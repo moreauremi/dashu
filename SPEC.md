@@ -2228,3 +2228,98 @@ Par défaut, pour avancer :
 
 - **Word pour les notes d'audit seulement**, sous `/1life/audit` : l'export reste dans 1Life, hors de l'API, comme le reste du module. Un export Word de toutes les notes demanderait aussi sa route dans l'API (« L'API couvre tout le site ») : à décider plus tard.
 - **Le `.docx` le plus récent** du dossier des modèles, s'il y en a plusieurs.
+
+---
+
+# dashu — Module Portfolio
+
+Dec 1, 2026 · @Rémi Moreau
+
+## Contexte
+
+Demandé par Rémi le 1er décembre 2026 (phase 6 du plan homelab du portfolio, décision D5 : le tableau de bord du portfolio devient un module de dashu ; l'ancien `dashboard.remim.me` sera retiré). Cahier des charges d'origine : `docs/homelab/examples/dashu/module-portfolio.md` dans le dépôt du portfolio ; contrat de l'API : `docs/homelab/api/pilot.openapi.yaml` (même dépôt).
+
+Le portfolio (remim.me) est auto-hébergé sur le homelab et piloté par une petite API, « le pilote », joignable **seulement par Tailscale** (`https://portfolio.<tailnet>.ts.net`). dashu en est un client parmi d'autres (Hermès, la mini-interface de secours du pilote). **dashu ne contient aucune logique du portfolio** : il affiche ce que le pilote répond et lui transmet les actions.
+
+## Fonctionnement
+
+### Réglage
+
+- Deux réglages : l'adresse du pilote et le jeton `dashu` (portées `lecture`, `veille`, `publication`). Variables `PORTFOLIO_URL` et `PORTFOLIO_TOKEN` dans `dashu.env`, ou carte Réglages › Instance (administrateur) : une variable d'environnement l'emporte et verrouille la carte, comme `BASE_URL` et Google. Le jeton saisi sur le site est rangé chiffré en base (même clé que le secret Google) et **n'est jamais réaffiché** : la carte dit seulement « Jeton enregistré ». Un changement relance dashu (`crate::restart`), comme les autres réglages de l'instance.
+- Sans adresse ni jeton, le module n'existe pas : ni widget au catalogue, ni commande, ni page (404).
+- **Réservé à l'administrateur de l'instance** (le compte qui règle le jeton) : pour tout autre compte, le widget n'est pas au catalogue, ses adresses répondent 404 et les commandes ne sont pas proposées. Le jeton publie sur le site de Rémi : un membre d'un espace partagé ne doit pas pouvoir s'en servir.
+
+### Appels au pilote
+
+- Toujours **depuis le serveur** de dashu, jamais depuis le navigateur. Le jeton part dans l'en-tête `Authorization: Bearer …` et nulle part ailleurs ; aucune redirection n'est suivie.
+- **Délai de 5 secondes** pour les lectures (état, actualités, visites). Les actions longues ont le leur : 2 minutes pour celles qui passent par l'IA du pilote (brouillon, reformulation), 15 minutes pour republier et revenir en arrière (le pilote attend la fin de `portfolio-deploy`).
+- **État mis en cache 60 secondes** (`/api/etat` et `/api/visites?jours=30`), un échec 15 secondes (le pilote arrêté ne ralentit pas chaque affichage). Le cache est vidé après chaque action qui écrit.
+- Une erreur du pilote (`{ "erreur": "…" }`) est montrée telle quelle : messages en français, sans secret. Pilote injoignable, délai dépassé ou réponse illisible : « Portfolio injoignable ».
+
+### 1. Widget « Portfolio »
+
+Un widget de plus au catalogue du dashboard modulaire, à placer dans l'espace de son choix (Taff ou École). Chargé à part par htmx comme les autres : un pilote lent ou arrêté ne retarde ni ne casse le reste du dashboard, le widget dit « Portfolio injoignable ».
+
+```
+┌ Portfolio ──────────────────────────── Synthèses ┐
+│ En ligne · version du 7 déc. 07:04   remim.me ↗  │
+│ Veille : lundi 07:09 ✓ · prochaine lundi 14 déc. │
+│                                                  │
+│ Cybersécurité       14 à traiter · synthèse 17 nov.
+│ IA                  18 à traiter · aucune synthèse (en retard)
+│                                                  │
+│ 412 visites (30 j)        [Écrire une synthèse]  │
+└──────────────────────────────────────────────────┘
+```
+
+- Données : `GET /api/etat` et `GET /api/visites?jours=30`.
+- Un sujet sans synthèse, ou dont la dernière date de plus de 21 jours, est mis en avant (« en retard »), même règle que `rappel-syntheses.mjs`.
+- Visites indisponibles (GoatCounter non configuré, 503) : la ligne le dit, le reste s'affiche.
+- En petit carré (1 × 1) : en ligne ou non, et le nombre d'actualités à traiter.
+
+### 2. Page « Synthèses » (`/portfolio/syntheses`)
+
+- Choix du sujet (liste tirée de `/api/etat`), « Relancer la collecte ».
+- **À traiter** : `GET /api/veille/{sujet}/actualites?a_traiter=true`, des cases à cocher (numéro, titre, source, date, lien) ; « Retirer » sur chacune (hors sujet), **avec confirmation**.
+- **Ma synthèse** : l'avis (texte de Rémi), « Préparer le brouillon » → `POST /api/syntheses { sujet, ids, avis }`.
+- **Brouillon n° N** : titre et texte modifiables, sources ; « Reformuler la sélection » (le passage sélectionné dans le texte, ou tout le texte sans sélection) → `POST /api/syntheses/{id}/reformuler`, la proposition s'affiche dessous, avec « Remplacer la sélection » ; « Publier » **avec confirmation** → `POST /api/syntheses/{id}/publier { titre, texte }` ; « Abandonner » avec confirmation → `DELETE /api/syntheses/{id}`.
+- Le brouillon en cours est gardé dans la session (le pilote n'a pas de route pour le relire) : on peut quitter la page et y revenir. Publié ou abandonné, il disparaît.
+- Navigation htmx, utilisable au clavier et dans l'app iPhone (champs de 16 px au moins, aucun défilement horizontal à 375 px).
+
+### 3. Barre de commandes
+
+- `/portfolio synthese` : ouvre la page « Synthèses ».
+- `/portfolio republier` : confirmation (second Entrée), puis `POST /api/publier` ; la dernière ligne de la sortie s'affiche.
+- `/portfolio retour` : confirmation, puis `POST /api/retour-arriere`.
+
+## Modèle de données
+
+Aucune migration. Deux clés de plus dans `instance_settings` : `portfolio_url`, `portfolio_token` (chiffré, base64). Le brouillon en cours vit dans la session (table des sessions existante).
+
+## Sécurité
+
+- **Le jeton** n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux, ni dans un `{:?}` de la configuration. Il ne se lit pas depuis le site, même par l'administrateur.
+- **Aucun appel depuis le navigateur** : la CSP reste inchangée (`connect-src 'self'`).
+- **Ce que répond le pilote est échappé** par askama (titres, résumés, sorties de publication) ; les liens des actualités ne sont rendus que s'ils commencent par `https://` ou `http://`, avec `rel="noopener noreferrer"`.
+- Tout `POST` porte le jeton CSRF ; publier, retirer, revenir en arrière et abandonner demandent une confirmation. Ni `style=` ni script en ligne.
+- Le sujet et les numéros passés au pilote sont vérifiés (lettres, chiffres, tirets) avant d'entrer dans une adresse.
+
+## Critères d'acceptation
+
+- [ ] Le widget affiche l'état réel : on le compare à `ssh portfolio@portfolio etat`
+- [ ] Une synthèse écrite depuis l'iPhone est en ligne sur remim.me/veille moins de 2 minutes après « Publier », et son commit porte l'auteur « Tableau de bord »
+- [ ] Le jeton n'apparaît ni dans le HTML, ni dans les réponses, ni dans les journaux de dashu (test automatique)
+- [ ] Pilote arrêté : le dashboard s'affiche quand même, et le widget dit « Portfolio injoignable » (test automatique avec un faux serveur)
+- [ ] Les actions qui publient ou retirent demandent une confirmation
+- [ ] Les tests existants de dashu passent toujours, et Lighthouse mobile du dashboard reste ≥ 95
+- [ ] Réservé à l'administrateur ; sans réglage, le module n'existe pas
+- [ ] Tests dans `tests/portfolio.rs`, avec un faux pilote local et sans aucun appel réel ; STATUS et README à jour
+
+## Décisions
+
+Par défaut, pour avancer (à confirmer par Rémi à la relecture de la PR) :
+
+- **Administrateur seulement**, plutôt qu'un outil réservé (`dashu tools grant`) : le jeton est un réglage de l'instance, celui qui le règle est celui qui s'en sert. Pas d'entrée dans la barre latérale : on arrive à la page par le widget ou par `/portfolio synthese`.
+- **Brouillon dans la session**, pas en base : il n'existe qu'entre « Préparer » et « Publier », et le pilote garde le sien.
+- **« Abandonner » confirmé aussi**, bien que le cahier des charges ne le demande pas : le brouillon ne pourrait plus être publié.
+- **Pas de bouton « Republier » ni « Revenir en arrière » sur le widget** : seulement dans la barre de commandes, comme le dit le cahier des charges.

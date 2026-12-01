@@ -67,12 +67,11 @@ pub fn shows(masked: &[&str], href: &str) -> bool {
     !masked.contains(&href)
 }
 
-/// Types de widgets disponibles sur ce serveur.
-fn catalog(state: &AppState) -> Vec<&'static Kind> {
-    let files = state.config.files.is_some();
+/// Types de widgets que ce compte peut ajouter sur ce serveur.
+fn catalog(hidden: &[&str]) -> Vec<&'static Kind> {
     layout::KINDS
         .iter()
-        .filter(|k| files || k.key != "files")
+        .filter(|k| !hidden.contains(&k.key))
         .collect()
 }
 
@@ -120,11 +119,12 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         12..=17 => "Bon après-midi",
         _ => "Bonsoir",
     };
-    let widgets = layout::load(&state.db, ctx.active.id, state.config.files.is_some()).await?;
+    let hidden = layout::hidden(&state, ctx.user.id).await?;
+    let widgets = layout::load(&state.db, ctx.active.id, &hidden).await?;
     let page = DashboardPage {
         masked: masked_links(&ctx),
         widgets,
-        catalog: catalog(&state),
+        catalog: catalog(&hidden),
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
         time: time::hm(now),
@@ -135,7 +135,8 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
 
 /// `GET /dashboard/grid` : la grille seule, rechargée après l'ajout d'un widget.
 pub async fn grid(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
-    let widgets = layout::load(&state.db, ctx.active.id, state.config.files.is_some()).await?;
+    let hidden = layout::hidden(&state, ctx.user.id).await?;
+    let widgets = layout::load(&state.db, ctx.active.id, &hidden).await?;
     Ok(web::html(GridFragment {
         masked: masked_links(&ctx),
         widgets,
@@ -159,7 +160,20 @@ pub async fn save_layout(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<LayoutForm>,
 ) -> AppResult<Response> {
-    let widgets = layout::parse(&form.layout).map_err(AppError::BadRequest)?;
+    let mut widgets = layout::parse(&form.layout).map_err(AppError::BadRequest)?;
+    // Un widget que ce compte ne voit pas (Portfolio, posé par
+    // l'administrateur dans un espace partagé) reste à sa place pour les
+    // autres : sa page ne le montrait pas, il n'a pas été retiré.
+    let hidden = layout::hidden(&state, ctx.user.id).await?;
+    for kept in layout::load_all(&state.db, ctx.active.id)
+        .await?
+        .into_iter()
+        .filter(|w| hidden.contains(&w.kind.key) && w.kind.key != "files")
+    {
+        if !widgets.iter().any(|w| w.kind.key == kept.kind.key) {
+            widgets.push(kept);
+        }
+    }
     let keep_empty = form.empty.as_deref() == Some("1");
     let value = (!widgets.is_empty() || keep_empty).then_some(widgets.as_slice());
     layout::save(&state.db, ctx.user.id, ctx.active.id, value).await?;

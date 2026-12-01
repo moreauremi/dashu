@@ -346,8 +346,8 @@ pub(crate) async fn dashboard_read(
     slug: &str,
 ) -> ApiResult<DashboardOut> {
     let space = user.space_at(slug)?;
-    let files = state.config.files.is_some();
-    let widgets = layout::load(&state.db, space.id, files).await?;
+    let hidden = layout::hidden(state, user.id).await?;
+    let widgets = layout::load(&state.db, space.id, &hidden).await?;
     Ok(DashboardOut {
         space: space.slug.clone(),
         layout: layout::encode(&widgets),
@@ -363,7 +363,7 @@ pub(crate) async fn dashboard_read(
         available: layout::KINDS
             .iter()
             .map(|k| k.key)
-            .filter(|key| files || *key != "files")
+            .filter(|key| !hidden.contains(key))
             .collect(),
     })
 }

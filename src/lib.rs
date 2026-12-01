@@ -20,6 +20,7 @@ pub mod mcp;
 pub mod notes;
 pub mod oauth;
 pub mod onelife;
+pub mod portfolio;
 pub mod registry;
 pub mod restart;
 pub mod settings;
@@ -79,6 +80,8 @@ pub struct AppState {
     pub setup_code: Arc<str>,
     /// Relance demandée après un changement des réglages de l'instance.
     pub restart: Arc<restart::Restart>,
+    /// Le pilote du portfolio (module Portfolio), `None` s'il n'est pas réglé.
+    pub portfolio: Option<Arc<portfolio::pilot::Pilot>>,
 }
 
 impl AppState {
@@ -92,7 +95,12 @@ impl AppState {
             .redirect(reqwest::redirect::Policy::limited(3))
             .user_agent(concat!("dashu/", env!("CARGO_PKG_VERSION")))
             .build()?;
+        let portfolio = match &config.portfolio {
+            Some(portfolio) => Some(Arc::new(portfolio::pilot::Pilot::new(portfolio)?)),
+            None => None,
+        };
         Ok(Self {
+            portfolio,
             db,
             config: Arc::new(config),
             http,
@@ -197,6 +205,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/widgets/files", get(dashboard::recent_files))
         .route("/widgets/calendar", get(dashboard::calendar_widget))
         .route("/widgets/settings", get(dashboard::quick_settings))
+        .route("/widgets/portfolio", get(portfolio::widget))
         .route("/dashboard/grid", get(dashboard::grid))
         .route("/dashboard/layout", post(dashboard::save_layout))
         .route("/tasks", post(dashboard::add_task))
@@ -346,6 +355,20 @@ pub fn build_router(state: AppState) -> Router {
             "/1life/{module}",
             get(onelife::module).fallback(web::error::not_found),
         )
+        // Module Portfolio : administrateur seulement, 404 sinon
+        .route(portfolio::PAGE, get(portfolio::page))
+        .route("/portfolio/collecte", post(portfolio::collect))
+        .route(
+            "/portfolio/actualites/retirer",
+            post(portfolio::remove_news),
+        )
+        .route("/portfolio/brouillon", post(portfolio::prepare))
+        .route("/portfolio/brouillon/modifier", post(portfolio::edit))
+        .route(
+            "/portfolio/brouillon/publier",
+            get(portfolio::publish_page).post(portfolio::publish),
+        )
+        .route("/portfolio/brouillon/abandonner", post(portfolio::abandon))
         // Agenda
         .route("/calendar", get(calendar::page))
         .route("/calendar/refresh", post(calendar::refresh))
@@ -397,6 +420,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/settings/instance/google/remove",
             post(settings::instance::remove_google),
+        )
+        .route(
+            "/settings/instance/portfolio",
+            post(settings::instance::set_portfolio),
+        )
+        .route(
+            "/settings/instance/portfolio/remove",
+            post(settings::instance::remove_portfolio),
         )
         .route(
             "/settings/instance/emails",

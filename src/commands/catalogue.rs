@@ -387,6 +387,37 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         download.off(ON_FILE)
     });
 
+    // Module Portfolio : seulement pour l'administrateur, pilote réglé.
+    if crate::portfolio::for_user(state, ctx.user.id)
+        .await?
+        .is_some()
+    {
+        tree.push(Node::group(
+            "portfolio",
+            "Portfolio (remim.me) : synthèse, republier, revenir en arrière",
+            vec![
+                Node::new(
+                    "synthese",
+                    "Écrire une synthèse de veille",
+                    Action::GoPage(crate::portfolio::PAGE),
+                )
+                .aliases(&["syntheses", "ecrire"]),
+                Node::new("republier", "Republier le site", Action::PortfolioRepublish)
+                    .aliases(&["publier"])
+                    .confirm(format!("Republier remim.me (quelques minutes) ? {CONFIRM}")),
+                Node::new(
+                    "retour",
+                    "Revenir à la version précédente du site",
+                    Action::PortfolioRollback,
+                )
+                .aliases(&["retour-arriere", "rollback"])
+                .confirm(format!(
+                    "Remettre en ligne la version précédente de remim.me ? {CONFIRM}"
+                )),
+            ],
+        ));
+    }
+
     // Réglages et compte.
     tree.extend([
         Node::group(

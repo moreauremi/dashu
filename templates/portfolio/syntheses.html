@@ -1,0 +1,145 @@
+{% extends "layout.html" %}
+{% block title %}Synthèses · Portfolio · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Page « Synthèses » du module Portfolio (src/portfolio/mod.rs). Tout passe
+    par le serveur de dashu, qui appelle le pilote du portfolio ; le brouillon
+    en cours est gardé dans la session. -#}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="back-link" href="/">{{ crate::assets::icon("arrow-left")|safe }}<span>Dashboard</span></a>
+    <h1>Synthèses de veille</h1>
+  </div>
+  <a class="btn" href="https://remim.me/veille" target="_blank" rel="noopener noreferrer">remim.me/veille ↗</a>
+</header>
+
+{% if let Some(message) = unreachable %}
+<p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+{% endif %}
+
+{% if let Some(topic) = topic %}
+<section class="card" aria-label="Sujet et collecte">
+  <div class="card-body pf-toolbar">
+    <form class="pf-topic-form" method="get" action="/portfolio/syntheses">
+      <label class="field">
+        <span class="field-label">Sujet</span>
+        <select name="sujet" hx-get="/portfolio/syntheses" hx-trigger="change" hx-push-url="true" hx-target="#app" hx-select="#app" hx-swap="outerHTML">
+          {%- for t in topics %}
+          <option value="{{ t.id }}"{% if t.id == topic.id %} selected{% endif %}>{{ t.name }} ({{ t.to_process }} à traiter{% if t.late %}, en retard{% endif %})</option>
+          {%- endfor %}
+        </select>
+      </label>
+      <noscript><button class="btn" type="submit">Afficher</button></noscript>
+    </form>
+    <form method="post" action="/portfolio/collecte">
+      <input type="hidden" name="sujet" value="{{ topic.id }}">
+      <button class="btn" type="submit">{{ crate::assets::icon("refresh")|safe }}<span>Relancer la collecte</span></button>
+    </form>
+  </div>
+</section>
+
+<div class="pf-columns">
+  <section class="card" aria-labelledby="pf-news-title">
+    <div class="card-head"><h2 id="pf-news-title">À traiter{% if let Ok(list) = news %} · {{ list.len() }}{% endif %}</h2></div>
+    <div class="card-body">
+      <p class="hint">{{ topic.name }} : {{ topic.last }}{% if topic.late %} · <strong class="pf-badge">en retard</strong>{% endif %}<br>Coche les actualités dont parle ta synthèse.</p>
+      {% match news %}
+      {% when Err(message) %}
+      <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+      {% when Ok(list) %}
+      {% if list.is_empty() %}
+      <p class="empty">Rien à traiter depuis la dernière synthèse.</p>
+      {% else %}
+      <ul class="pf-news" role="list">
+        {% for item in list %}
+        <li>
+          <label class="pf-pick">
+            <input type="checkbox" name="ids" value="{{ item.id }}" form="pf-prepare"{% if item.picked %} checked{% endif %}>
+            <span class="pf-n">{{ item.n }}</span>
+            <span class="pf-news-text">
+              <span class="pf-news-title">{{ item.title }}</span>
+              <span class="muted">{{ item.source }} · {{ item.date }}</span>
+              {% if !item.summary.is_empty() %}<span class="pf-summary">{{ item.summary }}</span>{% endif %}
+            </span>
+          </label>
+          <div class="pf-news-actions">
+            {% if let Some(url) = item.url %}<a class="btn pf-small" href="{{ url }}" target="_blank" rel="noopener noreferrer">Lire ↗</a>{% endif %}
+            <form method="post" action="/portfolio/actualites/retirer" hx-confirm="Retirer « {{ item.title }} » de la veille (hors sujet) ? Un commit part sur le portfolio.">
+              <input type="hidden" name="sujet" value="{{ topic.id }}">
+              <input type="hidden" name="id" value="{{ item.id }}">
+              <button class="btn pf-small btn-danger-outline" type="submit">Retirer</button>
+            </form>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% endmatch %}
+    </div>
+  </section>
+
+  <section class="card form-card" aria-labelledby="pf-avis-title">
+    <div class="card-head"><h2 id="pf-avis-title">Ma synthèse</h2></div>
+    <div class="card-body">
+      <form id="pf-prepare" class="stack" method="post" action="/portfolio/brouillon">
+        <input type="hidden" name="sujet" value="{{ topic.id }}">
+        <label class="field">
+          <span class="field-label">Avis (mon texte)</span>
+          <textarea class="pf-textarea" name="avis" rows="8" maxlength="{{ max_text }}" required aria-describedby="pf-avis-hint">{{ avis }}</textarea>
+          <span id="pf-avis-hint" class="hint">Ce que tu en retiens, avec tes mots : l'IA du pilote le met en forme sans rien ajouter. Rien n'est publié à cette étape.</span>
+        </label>
+        <div><button class="btn btn-primary" type="submit">Préparer le brouillon</button></div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endif %}
+
+{% if let Some(b) = brouillon %}
+<section class="card form-card" id="pf-brouillon" aria-labelledby="pf-brouillon-title">
+  <div class="card-head"><h2 id="pf-brouillon-title">Brouillon n° {{ b.id }}{% if !brouillon_topic.is_empty() %} · {{ brouillon_topic }}{% endif %}</h2></div>
+  <div class="card-body">
+    <form class="stack" method="post" action="/portfolio/brouillon/modifier" data-pf-draft>
+      <input type="hidden" name="id" value="{{ b.id }}">
+      {#- Sélection dans le texte, en caractères : tenue à jour par app.js. -#}
+      <input type="hidden" name="debut" value="" data-pf-start>
+      <input type="hidden" name="fin" value="" data-pf-end>
+      {#- Entrée dans le titre : simple enregistrement (premier bouton). -#}
+      <button class="sr-only" type="submit" name="faire" value="enregistrer" tabindex="-1">Enregistrer</button>
+      <label class="field">
+        <span class="field-label">Titre</span>
+        <input type="text" name="titre" value="{{ b.titre }}" maxlength="300" required>
+      </label>
+      <label class="field">
+        <span class="field-label">Texte (Markdown)</span>
+        <textarea class="pf-textarea" name="texte" rows="14" required data-pf-text>{{ b.texte }}</textarea>
+        <span class="hint">Sélectionne un passage puis « Reformuler la sélection » ; sans sélection, tout le texte est reformulé.</span>
+      </label>
+      {% if let Some(p) = proposition %}
+      <div class="pf-proposal" role="status">
+        <p class="field-label">Proposition</p>
+        <p class="pf-proposal-text">{{ p }}</p>
+        <button class="btn pf-small" type="submit" name="faire" value="remplacer">Remplacer la sélection</button>
+      </div>
+      {% endif %}
+      {% if !b.sources.is_empty() %}
+      <div>
+        <p class="field-label">Sources (ajoutées à la publication)</p>
+        <ol class="pf-sources">
+          {% for s in b.sources %}<li>{{ s.titre }} <span class="muted">· {{ s.source }}</span></li>{% endfor %}
+        </ol>
+      </div>
+      {% endif %}
+      <div class="space-actions">
+        <button class="btn" type="submit" name="faire" value="reformuler">Reformuler la sélection</button>
+        <button class="btn" type="submit" name="faire" value="enregistrer">Enregistrer</button>
+        <button class="btn btn-primary" type="submit" name="faire" value="publier">Publier…</button>
+      </div>
+    </form>
+    <form class="pf-abandon" method="post" action="/portfolio/brouillon/abandonner" hx-confirm="Abandonner le brouillon n° {{ b.id }} ? Il ne pourra plus être publié.">
+      <input type="hidden" name="id" value="{{ b.id }}">
+      <button class="btn btn-danger-outline" type="submit">Abandonner</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

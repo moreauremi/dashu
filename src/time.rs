@@ -106,6 +106,15 @@ pub fn date_short(date: NaiveDate) -> String {
     )
 }
 
+/// « 10 nov. » (« 1er déc. »)
+pub fn day_month_short(date: NaiveDate) -> String {
+    format!(
+        "{} {}",
+        day_number(date),
+        MONTHS_SHORT[date.month0() as usize]
+    )
+}
+
 /// « 10 novembre » (« 1er » pour le premier du mois)
 pub fn day_month(date: NaiveDate) -> String {
     format!("{} {}", day_number(date), MONTHS[date.month0() as usize])

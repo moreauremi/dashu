@@ -1,0 +1,27 @@
+{% extends "layout.html" %}
+{% block title %}Publier · Portfolio · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Confirmation avant de publier une synthèse sur remim.me
+    (src/portfolio/mod.rs). Rien ne part sans ce second clic. -#}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="back-link" href="{{ back }}">{{ crate::assets::icon("arrow-left")|safe }}<span>Synthèses</span></a>
+    <h1>Publier la synthèse ?</h1>
+  </div>
+</header>
+
+<section class="card form-card" aria-labelledby="pf-confirm-title">
+  <div class="card-head"><h2 id="pf-confirm-title">{{ published_title }}</h2></div>
+  <div class="card-body stack">
+    <p>Elle part sur <strong>remim.me/veille</strong> : un commit d'auteur « Tableau de bord », puis la publication du site, en ligne dans une minute environ. Le bloc « Sources » est ajouté.</p>
+    <pre class="pf-preview">{{ brouillon.texte }}</pre>
+    <div class="space-actions">
+      <form method="post" action="/portfolio/brouillon/publier">
+        <input type="hidden" name="id" value="{{ brouillon.id }}">
+        <button class="btn btn-primary" type="submit">Oui, publier</button>
+      </form>
+      <a class="btn" href="{{ back }}">Revenir au brouillon</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

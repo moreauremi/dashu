@@ -71,6 +71,10 @@ pub enum Action {
     Sidebar,
     Refresh,
     Logout,
+    /// Module Portfolio : republier le site (`POST /api/publier`).
+    PortfolioRepublish,
+    /// Module Portfolio : revenir à la version précédente.
+    PortfolioRollback,
 }
 
 impl Action {

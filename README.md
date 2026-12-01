@@ -152,6 +152,8 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `ANTHROPIC_API_KEY` | non | Clé de l'API d'Anthropic, pour « Générer l'audit » dans 1Life (voir « IA de 1Life »). Tapée sur le serveur, jamais affichée ni journalisée. Sans elle, le bouton est grisé : « IA non configurée ». |
 | `ONELIFE_AI_MODELS` | non | Modèles d'IA proposés, séparés par des virgules ; le premier est le défaut. Par défaut `claude-haiku-5-5,claude-sonnet-5-5`. |
 | `ANTHROPIC_BASE_URL` | non | Adresse de l'API d'Anthropic, `https://api.anthropic.com` par défaut. Ne sert qu'aux tests. |
+| `PORTFOLIO_URL` | avec `PORTFOLIO_TOKEN` | Module Portfolio : adresse du pilote du portfolio, par Tailscale (`https://portfolio.<tailnet>.ts.net`, sans chemin). Sinon, Réglages › Instance. Voir « Module Portfolio ». |
+| `PORTFOLIO_TOKEN` | avec `PORTFOLIO_URL` | Jeton `dashu` du pilote (portées `lecture`, `veille`, `publication`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
 | `BIND_ADDR` | non | Adresse d'écoute, `0.0.0.0:3000` par défaut ; `127.0.0.1:3000` en production. |
@@ -228,6 +230,22 @@ Sans clé, rien n'est envoyé : le bouton est grisé et la page dit « IA non co
 **Les garde-fous.** Une génération à la fois par compte, 20 par jour. Une demande d'environ 80 000 tokens au plus : au-delà de 100 000, Haiku 5.5 coûte cinq fois plus, et rien n'est envoyé. 16 000 tokens de réponse au plus, 5 minutes au plus. Une réponse coupée, une clé refusée, un quota atteint ou une API en panne : un message clair sur la page de l'audit, et rien n'est créé.
 
 **Confidentialité.** Ce qui part chez Anthropic : une consigne générique (dans le code), le modèle d'audit aux variables remplies (le nom et les coordonnées du client que porte la fiche, le nom du consultant) et le texte des notes de l'audit. Rien d'autre : ni fichiers, ni images (leurs liens restent tels quels dans le texte), ni les autres notes. Selon les conditions commerciales d'Anthropic, ce qui passe par l'API ne sert pas, par défaut, à entraîner ses modèles ; la durée de conservation dépend du compte (à vérifier dans la console d'Anthropic). Le document produit est rangé dans dashu, comme les autres notes. L'IA n'a aucun outil : elle reçoit du texte et renvoie du texte.
+
+### Module Portfolio
+
+Le module Portfolio pilote remim.me depuis le dashboard : un widget (état du site et de la veille, sujets à traiter, visites), la page « Synthèses » (`/portfolio/syntheses` : choisir des actualités, écrire son avis, préparer le brouillon par l'IA du pilote, le relire, le reformuler, le publier) et trois commandes (`/portfolio synthese`, `/portfolio republier`, `/portfolio retour`). dashu ne contient aucune logique du portfolio : il appelle l'API du **pilote**, qui tourne dans le conteneur du portfolio et n'est joignable que par Tailscale. Contrat : `docs/homelab/api/pilot.openapi.yaml` dans le dépôt du portfolio.
+
+- **Pour l'administrateur seulement** (le compte qui règle le jeton). Pour les autres comptes, le widget n'est pas au catalogue, les commandes ne sont pas proposées et les adresses répondent 404.
+- **Le jeton** se crée dans le conteneur du portfolio, par Rémi lui-même :
+
+  ```bash
+  runuser -u portfolio -- node pilot/tokens.mjs creer dashu lecture,veille,publication
+  ```
+
+  Puis, au choix : Réglages › Instance › Portfolio (adresse et jeton ; le jeton est rangé chiffré en base et n'est jamais réaffiché ; dashu redémarre), ou les deux lignes `PORTFOLIO_URL=` et `PORTFOLIO_TOKEN=` dans `/etc/dashu/dashu.env`, puis `systemctl restart dashu` (la carte est alors verrouillée).
+- **Le widget** s'ajoute par le mode édition du dashboard, dans l'espace de son choix. Il est chargé à part : pilote lent ou arrêté, le reste du dashboard s'affiche, et le widget dit « Portfolio injoignable ». Délai de 5 secondes ; état gardé 60 secondes (un échec, 15 secondes).
+- **Confirmations** : publier passe par une page « Publier la synthèse ? » ; retirer une actualité et abandonner un brouillon demandent une confirmation ; `/portfolio republier` et `/portfolio retour`, un second Entrée.
+- **Le brouillon en cours** est gardé dans la session : on peut quitter la page et y revenir.
 
 ### Modèles d'audit
 
@@ -882,6 +900,7 @@ Le même exercice avec un fichier : `systemctl start dashu-backup`, supprimer un
 - **Flux iCal** : l'URL Pronote contient un jeton d'accès. Elle n'est jamais réaffichée en entier ni écrite dans les logs. Seules les URL `https` publiques sont acceptées.
 - **API** : désactivée tant que `API_TOKEN` est vide. Le jeton (32 caractères minimum) est comparé en temps constant et n'apparaît jamais dans les logs. L'API n'agit que sur le compte `API_USER_EMAIL` et ne peut ni supprimer une note, ni toucher aux réglages, au mot de passe ou aux sources iCal.
 - **IA de 1Life** : la clé d'Anthropic (`ANTHROPIC_API_KEY`) ne part que dans l'en-tête de la requête ; elle n'apparaît ni dans les pages, ni dans les logs, ni dans un affichage de la configuration. L'IA n'a aucun outil, et sa réponse devient une note ordinaire, nettoyée par ammonia comme les autres. Voir « Confidentialité » dans « IA de 1Life ».
+- **Module Portfolio** : le pilote est appelé par le serveur de dashu, jamais par le navigateur (la CSP reste `connect-src 'self'`) ; aucune redirection n'est suivie. Le jeton `dashu` ne part que dans l'en-tête `Authorization` ; il n'apparaît ni dans les pages, ni dans les réponses, ni dans les logs, ni dans un affichage de la configuration (test `le_jeton_n_est_jamais_expose`). Rangé en base, il est chiffré comme le secret Google. Ce que répond le pilote est échappé ; un lien d'actualité n'est rendu que s'il est en `http(s)`.
 - **Service** : utilisateur système sans shell, écoute sur `127.0.0.1` seulement, système en lecture seule sauf `/var/lib/dashu`, aucune capacité Linux (`deploy/lxc/hardening.conf`). Configuration lisible par root et le groupe `dashu` seulement.
 - **Image Docker** (variante) : image `scratch` (le binaire seul), utilisateur sans privilège, système de fichiers en lecture seule, aucune capacité Linux, aucun port publié.
 
