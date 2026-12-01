@@ -1071,3 +1071,46 @@ async fn le_jeton_n_est_jamais_expose() {
     assert!(logs.contains("portfolio"), "journaux vides ?");
     assert!(!logs.contains(TOKEN), "jeton dans les journaux");
 }
+
+#[tokio::test]
+async fn l_ia_travaille_surcouche_et_boutons() {
+    let fake = fake_pilot().await;
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    // L'avis : la surcouche, la zone pour lecteurs d'écran, le libellé du
+    // bouton, et les boutons désactivés pendant l'appel.
+    let page = alice.get("/portfolio/syntheses?sujet=cybersecurite").await;
+    let body = &page.body;
+    assert!(body.contains(
+        r##"action="/portfolio/brouillon" hx-disabled-elt="#pf-prepare button[type=submit]""##
+    ));
+    assert!(
+        body.contains(r#"data-pf-ai="L'IA rédige le brouillon…""#)
+            || body.contains("data-pf-ai=\"L&#39;IA rédige le brouillon…\"")
+    );
+    assert_eq!(body.matches("data-pf-ai-zone").count(), 1);
+    assert!(body.contains(r#"<span class="sr-only" role="status" data-pf-ai-status></span>"#));
+    assert_eq!(body.matches(r#"class="pf-dot""#).count(), 12);
+    // Au repos, rien n'est occupé.
+    assert!(!body.contains("aria-busy"));
+
+    // Le brouillon : sa propre zone, et « Reformuler » seul porte un libellé.
+    let response = alice
+        .post(
+            "/portfolio/brouillon",
+            &[
+                ("sujet", "cybersecurite"),
+                ("ids", "8399b40c8498"),
+                ("avis", "Un avis assez long pour le pilote, bien sûr."),
+            ],
+        )
+        .await;
+    let body = alice.follow(response).await.body;
+    assert_eq!(body.matches("data-pf-ai-zone").count(), 2);
+    assert_eq!(body.matches("data-pf-ai=").count(), 2);
+    assert!(body.contains(r#"value="reformuler" data-pf-ai="#));
+    assert!(
+        body.contains(r#"data-pf-draft hx-disabled-elt="[data-pf-draft] button[type=submit]""#)
+    );
+}

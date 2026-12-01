@@ -1511,4 +1511,52 @@
   }
   // Poignées de sélection de l'iPhone : seul `selectionchange` les suit.
   document.addEventListener("selectionchange", () => syncDraftSelection(document.activeElement));
+
+  // ---------------------------------------- Portfolio : l'IA travaille
+
+  // « Préparer le brouillon » et « Reformuler la sélection » attendent l'IA
+  // du pilote (10 s, parfois une minute). Pendant l'appel, une vague de
+  // pointillés couvre le champ concerné (templates/portfolio/_ia.html), avec
+  // le libellé du bouton (`data-pf-ai`), répété dans une zone role="status".
+  // Les boutons, eux, sont désactivés par htmx (`hx-disabled-elt`).
+  // Le bouton qui envoie le formulaire, retenu avant que htmx ne l'envoie.
+  const submitters = new WeakMap();
+  document.addEventListener(
+    "submit",
+    (event) => {
+      if (event.target instanceof HTMLFormElement) submitters.set(event.target, event.submitter);
+    },
+    true,
+  );
+
+  function aiZone(form) {
+    // Le champ du formulaire, ou celui que vise son attribut `form`.
+    return $("[data-pf-ai-zone]", form);
+  }
+
+  function setAiBusy(zone, label) {
+    zone.classList.toggle("pf-ai-busy", Boolean(label));
+    if (label) zone.setAttribute("aria-busy", "true");
+    else zone.removeAttribute("aria-busy");
+    $("[data-pf-ai-label]", zone).textContent = label || "";
+    $("[data-pf-ai-status]", zone).textContent = label || "";
+  }
+
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    const form = event.detail.elt;
+    if (!(form instanceof HTMLFormElement)) return;
+    const button = submitters.get(form) || event.detail.requestConfig?.triggeringEvent?.submitter;
+    const label = button?.dataset?.pfAi;
+    const zone = label && aiZone(form);
+    if (zone) setAiBusy(zone, label);
+  });
+  // Réponse arrivée (la page est alors remplacée) ou échec réseau : on retire
+  // la surcouche, pour ne jamais la laisser tourner.
+  for (const type of ["htmx:afterRequest", "htmx:sendError", "htmx:timeout"]) {
+    document.addEventListener(type, (event) => {
+      const form = event.detail.elt;
+      const zone = form instanceof HTMLFormElement && aiZone(form);
+      if (zone) setAiBusy(zone, "");
+    });
+  }
 })();
