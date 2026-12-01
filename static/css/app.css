@@ -6856,3 +6856,28 @@ ol.setup-hint {
 .pf-abandon {
   margin-top: 12px;
 }
+
+/* Zones de texte du module (avis, brouillon) : comme les autres champs. */
+.pf-textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 8px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--text);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.pf-textarea:focus-visible {
+  border-color: var(--accent);
+  outline-offset: 0;
+}
+
+/* Écran tactile : 16 px au moins, sinon iOS zoome sur le champ. */
+@media (pointer: coarse) {
+  .pf-textarea {
+    font-size: 16px;
+  }
+}
