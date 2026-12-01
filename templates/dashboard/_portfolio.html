@@ -1,0 +1,38 @@
+{#- Widget « Portfolio » (src/portfolio/mod.rs) : l'état du site et de la
+    veille, lus par le serveur auprès du pilote du portfolio. Pilote arrêté :
+    « Portfolio injoignable », le reste du dashboard n'en dépend pas. -#}
+<div id="w-portfolio" class="widget-body portfolio-widget">
+  {% match state %}
+  {% when Err(message) %}
+  <p class="empty with-icon status-warn" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+  {% when Ok(s) %}
+  {% if compact %}
+  <p class="pf-compact">
+    <span class="with-icon {% if s.online %}status-ok{% else %}status-warn{% endif %}">{% if s.online %}{{ crate::assets::icon("check")|safe }}En ligne{% else %}{{ crate::assets::icon("alert")|safe }}Hors ligne{% endif %}</span>
+    <a href="/portfolio/syntheses">{{ s.to_process }} à traiter</a>
+  </p>
+  {% else %}
+  <ul class="quick-facts pf-facts" role="list">
+    <li>
+      <span class="with-icon {% if s.online %}status-ok{% else %}status-warn{% endif %}">{% if s.online %}{{ crate::assets::icon("check")|safe }}{% else %}{{ crate::assets::icon("alert")|safe }}{% endif %}{{ s.site }}</span>
+      <a class="pf-site" href="https://remim.me" target="_blank" rel="noopener noreferrer">remim.me ↗</a>
+    </li>
+    <li class="{% if !s.collect_ok %}status-warn{% endif %}">{{ crate::assets::icon("refresh")|safe }}{{ s.collect }}</li>
+  </ul>
+  {% if !s.topics.is_empty() %}
+  <ul class="pf-topics" role="list">
+    {% for t in s.topics %}
+    <li{% if t.late %} class="pf-late"{% endif %}>
+      <a href="/portfolio/syntheses?sujet={{ t.id }}">{{ t.name }}</a>
+      <span class="muted">{{ t.to_process }} à traiter · {{ t.last }}{% if t.late %} <strong class="pf-badge">en retard</strong>{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="pf-foot">
+    <span class="muted">{{ s.visits }}</span>
+    <a class="btn pf-small" href="/portfolio/syntheses">{{ crate::assets::icon("pencil")|safe }}<span>Écrire une synthèse</span></a>
+  </p>
+  {% endif %}
+  {% endmatch %}
+</div>

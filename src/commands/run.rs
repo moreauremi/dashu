@@ -250,6 +250,32 @@ pub async fn run(
             auth::logout(ctx.session.clone()).await?;
             load("/login")
         }
+        Action::PortfolioRepublish | Action::PortfolioRollback => {
+            // La commande n'est proposée qu'à qui peut s'en servir.
+            let pilot = crate::portfolio::for_user(&state, ctx.user.id)
+                .await?
+                .ok_or(AppError::NotFound)?;
+            let (result, done) = if action == Action::PortfolioRepublish {
+                (pilot.republish().await, "Site republié")
+            } else {
+                (pilot.rollback().await, "Version précédente remise en ligne")
+            };
+            tracing::info!(
+                user_id = ctx.user.id,
+                ?action,
+                ok = result.is_ok(),
+                "portfolio : commande"
+            );
+            let output = result.map_err(|error| refuse(error.with_output()))?;
+            let line = crate::portfolio::pilot::last_line(&output);
+            ctx.flash_ok(if line.is_empty() {
+                format!("{done}.")
+            } else {
+                format!("{done} : {line}")
+            })
+            .await?;
+            go(&page, &here)
+        }
         Action::AddSpace => add_space(ctx, state, arg, &here).await,
         Action::AddAgenda => add_agenda(ctx, state, &arg, &here).await,
     }

@@ -42,6 +42,11 @@ pub struct InstanceCard {
     pub google_locked: bool,
     pub emails: Vec<EmailRow>,
     pub emails_locked: bool,
+    /// Adresse du pilote du portfolio, s'il est réglé. Le jeton n'est jamais
+    /// réaffiché : seulement s'il est enregistré.
+    pub portfolio_url: Option<String>,
+    pub portfolio_token: bool,
+    pub portfolio_locked: bool,
 }
 
 /// Le compte est-il l'administrateur de l'instance ?
@@ -113,7 +118,21 @@ impl InstanceCard {
                 email: email.clone(),
             })
             .collect();
+        let (portfolio_url, portfolio_token) = if from_env.portfolio {
+            match &state.config.portfolio {
+                Some(p) => (Some(p.url.clone()), true),
+                None => (None, false),
+            }
+        } else {
+            match &stored.portfolio {
+                Some((url, _)) => (Some(url.clone()), true),
+                None => (None, false),
+            }
+        };
         let card = Self {
+            portfolio_url,
+            portfolio_token,
+            portfolio_locked: from_env.portfolio,
             base_url,
             base_url_locked: from_env.base_url,
             google_id,
@@ -262,6 +281,76 @@ pub async fn remove_email(
     tracing::info!(
         user_id = ctx.user.id,
         "instance : adresse autorisée retirée"
+    );
+    restart(&state, &ctx).await
+}
+
+#[derive(Deserialize)]
+pub struct PortfolioForm {
+    url: String,
+    /// Vide : le jeton déjà enregistré reste.
+    #[serde(default)]
+    token: String,
+}
+
+/// `POST /settings/instance/portfolio` : adresse du pilote du portfolio et
+/// jeton `dashu` (module Portfolio). Le jeton n'est ni journalisé ni
+/// réaffiché.
+pub async fn set_portfolio(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<PortfolioForm>,
+) -> AppResult<Response> {
+    require_admin(&state, &ctx).await?;
+    if state.config.from_env.portfolio {
+        ctx.flash_error(LOCKED).await?;
+        return Ok(see_other(BACK));
+    }
+    let Some(url) = instance::normalize_base_url(&form.url) else {
+        ctx.flash_error(
+            "Adresse du pilote invalide : https://portfolio.<tailnet>.ts.net, sans chemin.",
+        )
+        .await?;
+        return Ok(see_other(BACK));
+    };
+    let token = form.token.trim();
+    let stored = instance::load(&state.db, &state.config.session_secret).await?;
+    if token.is_empty() && stored.portfolio.is_none() {
+        ctx.flash_error("Il faut le jeton « dashu » du pilote.")
+            .await?;
+        return Ok(see_other(BACK));
+    }
+    if !token.is_empty() && !crate::config::valid_portfolio_token(token) {
+        ctx.flash_error(
+            "Jeton invalide : colle le jeton « dashu » tel que pilot/tokens.mjs l'a affiché.",
+        )
+        .await?;
+        return Ok(see_other(BACK));
+    }
+    let mut db = state.db.acquire().await?;
+    instance::set_portfolio(
+        &mut db,
+        &state.config.session_secret,
+        &url,
+        (!token.is_empty()).then_some(token),
+    )
+    .await?;
+    tracing::info!(user_id = ctx.user.id, %url, jeton_change = !token.is_empty(), "instance : pilote du portfolio réglé");
+    restart(&state, &ctx).await
+}
+
+/// `POST /settings/instance/portfolio/remove` : le module Portfolio disparaît.
+pub async fn remove_portfolio(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    require_admin(&state, &ctx).await?;
+    if state.config.from_env.portfolio {
+        ctx.flash_error(LOCKED).await?;
+        return Ok(see_other(BACK));
+    }
+    let mut db = state.db.acquire().await?;
+    instance::remove_portfolio(&mut db).await?;
+    tracing::info!(
+        user_id = ctx.user.id,
+        "instance : pilote du portfolio retiré"
     );
     restart(&state, &ctx).await
 }

@@ -41,6 +41,30 @@
     </form>
     {% endif %}
 
+    <h3 class="instance-title">Portfolio</h3>
+    {% if portfolio_locked %}
+    <p class="hint">Réglé sur le serveur (<code>PORTFOLIO_URL</code>, <code>PORTFOLIO_TOKEN</code>){% if let Some(url) = portfolio_url %} : {{ url }}{% endif %}.</p>
+    {% else %}
+    {% if let Some(url) = portfolio_url %}
+    <p class="with-icon status-ok">{{ crate::assets::icon("check")|safe }}Pilote : {{ url }} · jeton enregistré</p>
+    <form method="post" action="/settings/instance/portfolio/remove" hx-confirm="Retirer le pilote du portfolio ? Le widget et la page Synthèses disparaissent.">
+      <button class="btn" type="submit">Retirer le pilote</button>
+    </form>
+    {% endif %}
+    <form class="stack form-narrow" method="post" action="/settings/instance/portfolio">
+      <p class="hint">Le pilote du portfolio (remim.me), joignable par Tailscale seulement. Le jeton « dashu » se crée dans son conteneur ; il n'est jamais réaffiché ici.</p>
+      <label class="field">
+        <span class="field-label">Adresse du pilote</span>
+        <input type="url" name="url" value="{% if let Some(url) = portfolio_url %}{{ url }}{% endif %}" placeholder="https://portfolio.tailnet.ts.net" inputmode="url" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span class="field-label">Jeton « dashu »{% if portfolio_token %} (vide : garder l'actuel){% endif %}</span>
+        <input type="password" name="token" autocomplete="off" spellcheck="false"{% if !portfolio_token %} required{% endif %}>
+      </label>
+      <div><button class="btn" type="submit">{% if portfolio_url.is_some() %}Enregistrer{% else %}Activer le module Portfolio{% endif %}</button></div>
+    </form>
+    {% endif %}
+
     <h3 class="instance-title">Adresses autorisées</h3>
     {% if emails_locked %}
     <p class="hint">Fixées sur le serveur (<code>ALLOWED_EMAILS</code>, <code>dashu-compte</code>) :</p>

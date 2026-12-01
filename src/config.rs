@@ -54,6 +54,9 @@ pub struct Config {
     /// L'IA de 1Life (module Audit) : la clé d'Anthropic et les modèles
     /// proposés. Sans clé, la génération n'est pas proposée.
     pub ai: AiConfig,
+    /// Module Portfolio (SPEC, « Module Portfolio ») : l'adresse du pilote du
+    /// portfolio et le jeton `dashu`. `None` : le module n'existe pas.
+    pub portfolio: Option<PortfolioConfig>,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
     pub from_env: FromEnv,
@@ -68,6 +71,56 @@ pub struct FromEnv {
     pub google: bool,
     /// `ALLOWED_EMAILS`.
     pub allowed_emails: bool,
+    /// `PORTFOLIO_URL` ou `PORTFOLIO_TOKEN`.
+    pub portfolio: bool,
+}
+
+/// Le pilote du portfolio (SPEC, « Module Portfolio ») : une API joignable par
+/// Tailscale seulement, appelée par le serveur de dashu, jamais par le
+/// navigateur.
+#[derive(Clone)]
+pub struct PortfolioConfig {
+    /// `https://portfolio.<tailnet>.ts.net`, sans barre finale.
+    pub url: String,
+    /// Le jeton `dashu` du pilote. Jamais affiché ni journalisé.
+    pub token: String,
+    /// Délai d'une lecture (état, actualités, visites) : 5 secondes (moins
+    /// dans les tests). Les actions longues ont le leur (`crate::portfolio`).
+    pub timeout: std::time::Duration,
+}
+
+/// Délai d'une lecture du pilote.
+pub const PORTFOLIO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl PortfolioConfig {
+    pub fn new(url: String, token: String) -> Self {
+        Self {
+            url,
+            token,
+            timeout: PORTFOLIO_TIMEOUT,
+        }
+    }
+}
+
+/// Le jeton n'apparaît jamais dans un `{:?}` (logs, messages d'erreur).
+impl std::fmt::Debug for PortfolioConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PortfolioConfig")
+            .field("url", &self.url)
+            .field("token", &"<masqué>")
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+/// Jeton du pilote acceptable : celui de `pilot/tokens.mjs` (base64url, 43
+/// caractères), ou tout jeton de 16 à 256 caractères sans espace ni symbole
+/// qui ferait sortir de l'en-tête.
+pub fn valid_portfolio_token(token: &str) -> bool {
+    (16..=256).contains(&token.len())
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.~+/=".contains(&b))
 }
 
 /// Adresse publique par défaut, sans `BASE_URL` ni réglage en base.
@@ -311,6 +364,7 @@ impl Config {
             google: env.get("GOOGLE_CLIENT_ID").is_some()
                 || env.get("GOOGLE_CLIENT_SECRET").is_some(),
             allowed_emails: env.get("ALLOWED_EMAILS").is_some(),
+            portfolio: env.get("PORTFOLIO_URL").is_some() || env.get("PORTFOLIO_TOKEN").is_some(),
         };
 
         let base_url = env
@@ -344,6 +398,28 @@ impl Config {
             client_secret,
             endpoints: GoogleEndpoints::default(),
         });
+
+        // Le pilote du portfolio : les deux variables, ou le réglage en base.
+        let portfolio = if from_env.portfolio {
+            match (env.get("PORTFOLIO_URL"), env.get("PORTFOLIO_TOKEN")) {
+                (Some(url), Some(token)) => {
+                    let url = crate::instance::normalize_base_url(&url).context(
+                        "PORTFOLIO_URL invalide (attendu : https://portfolio.<tailnet>.ts.net, sans chemin)",
+                    )?;
+                    let token = token.trim().to_string();
+                    if !valid_portfolio_token(&token) {
+                        bail!(
+                            "PORTFOLIO_TOKEN invalide : le jeton « dashu » créé par pilot/tokens.mjs"
+                        );
+                    }
+                    Some((url, token))
+                }
+                _ => bail!("PORTFOLIO_URL et PORTFOLIO_TOKEN vont ensemble : il manque l'un des deux"),
+            }
+        } else {
+            stored.portfolio
+        }
+        .map(|(url, token)| PortfolioConfig::new(url, token));
 
         let api = match env.get("API_TOKEN") {
             None => None,
@@ -411,6 +487,7 @@ impl Config {
                 .map(|email| email.trim().to_lowercase())
                 .filter(|email| !email.is_empty()),
             ai: AiConfig::from_env(env),
+            portfolio,
             files,
             from_env,
         })

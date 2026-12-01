@@ -22,7 +22,7 @@ pub struct Kind {
     pub link: Option<(&'static str, &'static str)>,
 }
 
-pub const KINDS: [Kind; 6] = [
+pub const KINDS: [Kind; 7] = [
     Kind {
         key: "calendar",
         title: "Calendrier",
@@ -64,6 +64,15 @@ pub const KINDS: [Kind; 6] = [
         tool: "Réglages",
         icon: "settings",
         link: Some(("/settings", "Réglages")),
+    },
+    // Module Portfolio : seulement pour l'administrateur, pilote réglé
+    // (voir [`hidden`]).
+    Kind {
+        key: "portfolio",
+        title: "Portfolio",
+        tool: "Portfolio",
+        icon: "link",
+        link: Some((crate::portfolio::PAGE, "Synthèses")),
     },
 ];
 
@@ -131,22 +140,40 @@ pub fn encode(widgets: &[Widget]) -> String {
         .join(",")
 }
 
-/// Disposition de l'espace. `files` : faux si les fichiers ne sont pas
-/// activés sur ce serveur (le widget Fichiers est alors retiré).
-pub async fn load(db: &SqlitePool, space_id: i64, files: bool) -> AppResult<Vec<Widget>> {
+/// Types de widgets que ce compte ne peut pas avoir sur ce serveur : Fichiers
+/// si les fichiers ne sont pas activés, Portfolio hors de l'administrateur
+/// ou sans pilote réglé.
+pub async fn hidden(state: &crate::AppState, user_id: i64) -> AppResult<Vec<&'static str>> {
+    let mut hidden = Vec::new();
+    if state.config.files.is_none() {
+        hidden.push("files");
+    }
+    if crate::portfolio::for_user(state, user_id).await?.is_none() {
+        hidden.push("portfolio");
+    }
+    Ok(hidden)
+}
+
+/// Disposition de l'espace, sans les widgets `hidden` (voir [`hidden`]).
+pub async fn load(db: &SqlitePool, space_id: i64, hidden: &[&str]) -> AppResult<Vec<Widget>> {
+    Ok(load_all(db, space_id)
+        .await?
+        .into_iter()
+        .filter(|w| !hidden.contains(&w.kind.key))
+        .collect())
+}
+
+/// Disposition enregistrée de l'espace, avec tous ses widgets.
+pub async fn load_all(db: &SqlitePool, space_id: i64) -> AppResult<Vec<Widget>> {
     let saved = sqlx::query_scalar!("SELECT dashboard FROM spaces WHERE id = ?", space_id)
         .fetch_optional(db)
         .await?
         .flatten();
     // Une disposition illisible (écrite à la main dans la base ?) ne doit pas
     // casser la page d'accueil : on revient à celle par défaut.
-    let widgets = saved
+    Ok(saved
         .and_then(|text| parse(&text).ok())
-        .unwrap_or_else(|| parse(DEFAULT).expect("disposition par défaut valide"));
-    Ok(widgets
-        .into_iter()
-        .filter(|w| files || w.kind.key != "files")
-        .collect())
+        .unwrap_or_else(|| parse(DEFAULT).expect("disposition par défaut valide")))
 }
 
 /// Enregistre la disposition d'un espace ; `None` revient à celle par défaut.

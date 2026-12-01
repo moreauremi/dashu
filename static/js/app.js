@@ -1491,4 +1491,24 @@
       input.value = "";
     }
   });
+
+  // -------------------------------------------------- Portfolio : brouillon
+
+  // « Reformuler la sélection » (src/portfolio) : le passage sélectionné
+  // dans le texte du brouillon part avec le formulaire, compté en caractères
+  // (et non en unités UTF-16, comme `selectionStart`), pour que le serveur
+  // découpe le même passage.
+  function syncDraftSelection(text) {
+    if (!(text instanceof HTMLTextAreaElement) || !text.matches("[data-pf-text]")) return;
+    const form = text.closest("[data-pf-draft]");
+    if (!form) return;
+    const chars = (end) => Array.from(text.value.slice(0, end)).length;
+    $("[data-pf-start]", form).value = String(chars(text.selectionStart));
+    $("[data-pf-end]", form).value = String(chars(text.selectionEnd));
+  }
+  for (const type of ["select", "keyup", "mouseup", "touchend", "input"]) {
+    document.addEventListener(type, (event) => syncDraftSelection(event.target), true);
+  }
+  // Poignées de sélection de l'iPhone : seul `selectionchange` les suit.
+  document.addEventListener("selectionchange", () => syncDraftSelection(document.activeElement));
 })();

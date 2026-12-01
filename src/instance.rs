@@ -16,15 +16,33 @@ pub const BASE_URL: &str = "base_url";
 pub const GOOGLE_CLIENT_ID: &str = "google_client_id";
 /// Chiffré avec la clé tirée du secret de session, en base64.
 pub const GOOGLE_CLIENT_SECRET: &str = "google_client_secret";
+/// Adresse du pilote du portfolio (SPEC, « Module Portfolio »).
+pub const PORTFOLIO_URL: &str = "portfolio_url";
+/// Jeton `dashu` du pilote, chiffré comme le secret Google, en base64.
+pub const PORTFOLIO_TOKEN: &str = "portfolio_token";
 
 /// Ce que la base sait de l'instance.
-#[derive(Debug, Default, Clone)]
+#[derive(Default, Clone)]
 pub struct Stored {
     pub base_url: Option<String>,
     /// Identifiant et secret (en clair) du client Google.
     pub google: Option<(String, String)>,
     /// En minuscules.
     pub allowed_emails: Vec<String>,
+    /// Adresse et jeton (en clair) du pilote du portfolio.
+    pub portfolio: Option<(String, String)>,
+}
+
+/// Pas de jeton dans un `{:?}`.
+impl std::fmt::Debug for Stored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Stored")
+            .field("base_url", &self.base_url)
+            .field("google", &self.google.as_ref().map(|(id, _)| id))
+            .field("allowed_emails", &self.allowed_emails)
+            .field("portfolio", &self.portfolio.as_ref().map(|(url, _)| url))
+            .finish()
+    }
 }
 
 /// Lit les réglages de l'instance. S'il y a des comptes mais pas
@@ -35,6 +53,7 @@ pub async fn load(db: &SqlitePool, session_secret: &str) -> anyhow::Result<Store
 
     let mut stored = Stored::default();
     let (mut client_id, mut sealed) = (None, None);
+    let (mut portfolio_url, mut portfolio_sealed) = (None, None);
     let rows = sqlx::query!(r#"SELECT key AS "key!", value FROM instance_settings"#)
         .fetch_all(db)
         .await?;
@@ -43,6 +62,8 @@ pub async fn load(db: &SqlitePool, session_secret: &str) -> anyhow::Result<Store
             BASE_URL => stored.base_url = Some(row.value),
             GOOGLE_CLIENT_ID => client_id = Some(row.value),
             GOOGLE_CLIENT_SECRET => sealed = Some(row.value),
+            PORTFOLIO_URL => portfolio_url = Some(row.value),
+            PORTFOLIO_TOKEN => portfolio_sealed = Some(row.value),
             _ => {}
         }
     }
@@ -55,6 +76,15 @@ pub async fn load(db: &SqlitePool, session_secret: &str) -> anyhow::Result<Store
             Some(secret) => stored.google = Some((client_id, secret)),
             None => tracing::warn!(
                 "secret Google illisible (le secret de session a changé ?) : connexion Google désactivée, à régler de nouveau dans Réglages › Instance"
+            ),
+        }
+    }
+
+    if let (Some(url), Some(sealed)) = (portfolio_url, portfolio_sealed) {
+        match open_sealed(session_secret, &sealed) {
+            Some(token) => stored.portfolio = Some((url, token)),
+            None => tracing::warn!(
+                "jeton du portfolio illisible (le secret de session a changé ?) : module Portfolio désactivé, à régler de nouveau dans Réglages › Instance"
             ),
         }
     }
@@ -123,6 +153,37 @@ pub async fn set_google(
     let sealed = STANDARD.encode(seal_with(session_secret, client_secret));
     set(&mut *db, GOOGLE_CLIENT_ID, client_id).await?;
     set(&mut *db, GOOGLE_CLIENT_SECRET, &sealed).await
+}
+
+/// Un secret rangé en base (base64 du secret chiffré), en clair ; `None`
+/// s'il ne se déchiffre pas.
+fn open_sealed(session_secret: &str, sealed: &str) -> Option<String> {
+    STANDARD
+        .decode(sealed)
+        .ok()
+        .and_then(|bytes| open_with(session_secret, &bytes))
+}
+
+/// Enregistre l'adresse du pilote du portfolio et, s'il est donné, son jeton
+/// (chiffré comme le secret Google). Sans jeton, celui d'avant reste.
+pub async fn set_portfolio(
+    db: &mut SqliteConnection,
+    session_secret: &str,
+    url: &str,
+    token: Option<&str>,
+) -> sqlx::Result<()> {
+    set(&mut *db, PORTFOLIO_URL, url).await?;
+    if let Some(token) = token {
+        let sealed = STANDARD.encode(seal_with(session_secret, token));
+        set(&mut *db, PORTFOLIO_TOKEN, &sealed).await?;
+    }
+    Ok(())
+}
+
+/// Retire le pilote du portfolio : le module disparaît.
+pub async fn remove_portfolio(db: &mut SqliteConnection) -> sqlx::Result<()> {
+    remove(&mut *db, PORTFOLIO_URL).await?;
+    remove(&mut *db, PORTFOLIO_TOKEN).await
 }
 
 /// Retire le client Google : plus de connexion avec Google.

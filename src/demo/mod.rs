@@ -94,10 +94,13 @@ async fn run(
         downloader_email: Some(fixtures.user.email.clone()),
         // 1Life n'est pas dans la démo : pas de clé.
         ai: crate::config::AiConfig::default(),
+        // Le module Portfolio non plus : pas de pilote.
+        portfolio: None,
         from_env: FromEnv {
             base_url: true,
             google: true,
             allowed_emails: true,
+            portfolio: true,
         },
     };
     let files_dir = scratch.join("fichiers");

@@ -16,6 +16,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use dashu::config::{
     AiConfig, ApiConfig, Config, Env, FilesConfig, FromEnv, GoogleConfig, GoogleEndpoints,
+    PortfolioConfig,
 };
 use dashu::{AppState, auth, build_router, db};
 use tower::ServiceExt;
@@ -112,6 +113,26 @@ impl TestApp {
     /// configurée ».
     pub async fn with_ai_without_key(base: &str) -> Self {
         Self::with_ai_key(base, None).await
+    }
+
+    /// Comme [`TestApp::new`], avec le module Portfolio branché sur `base` :
+    /// un faux pilote local (tests/portfolio.rs). Délai de lecture court.
+    pub async fn with_portfolio(base: &str, token: &str, timeout: std::time::Duration) -> Self {
+        let mut portfolio = PortfolioConfig::new(base.to_string(), token.to_string());
+        portfolio.timeout = timeout;
+        let app = Self::build_with(
+            Some(ApiConfig {
+                token: API_TOKEN.into(),
+                user_email: ALICE.into(),
+            }),
+            true,
+            None,
+            move |config| config.portfolio = Some(portfolio),
+        )
+        .await;
+        app.add_user(ALICE).await;
+        app.add_user(BOB).await;
+        app
     }
 
     async fn with_ai_key(base: &str, key: Option<&str>) -> Self {
@@ -229,6 +250,7 @@ impl TestApp {
             base_url: true,
             google: google.is_some(),
             allowed_emails: true,
+            portfolio: false,
         };
         let mut config = Config {
             database_url: format!("sqlite://{}", db_path.display()),
@@ -247,6 +269,7 @@ impl TestApp {
             work_dir: files.then(|| work_dir.clone()),
             downloader_email: None,
             ai: AiConfig::default(),
+            portfolio: None,
             from_env,
         };
         tweak(&mut config);
