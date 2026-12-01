@@ -80,14 +80,17 @@
   <section class="card form-card" aria-labelledby="pf-avis-title">
     <div class="card-head"><h2 id="pf-avis-title">Ma synthèse</h2></div>
     <div class="card-body">
-      <form id="pf-prepare" class="stack" method="post" action="/portfolio/brouillon">
+      <form id="pf-prepare" class="stack" method="post" action="/portfolio/brouillon" hx-disabled-elt="#pf-prepare button[type=submit]">
         <input type="hidden" name="sujet" value="{{ topic.id }}">
         <label class="field">
           <span class="field-label">Avis (mon texte)</span>
-          <textarea class="pf-textarea" name="avis" rows="8" maxlength="{{ max_text }}" required aria-describedby="pf-avis-hint">{{ avis }}</textarea>
+          <span class="pf-ai-zone" data-pf-ai-zone>
+            <textarea class="pf-textarea" name="avis" rows="8" maxlength="{{ max_text }}" required aria-describedby="pf-avis-hint">{{ avis }}</textarea>
+            {% include "portfolio/_ia.html" %}
+          </span>
           <span id="pf-avis-hint" class="hint">Ce que tu en retiens, avec tes mots : l'IA du pilote le met en forme sans rien ajouter. Rien n'est publié à cette étape.</span>
         </label>
-        <div><button class="btn btn-primary" type="submit">Préparer le brouillon</button></div>
+        <div><button class="btn btn-primary" type="submit" data-pf-ai="L'IA rédige le brouillon…">Préparer le brouillon</button></div>
       </form>
     </div>
   </section>
@@ -98,7 +101,7 @@
 <section class="card form-card" id="pf-brouillon" aria-labelledby="pf-brouillon-title">
   <div class="card-head"><h2 id="pf-brouillon-title">Brouillon n° {{ b.id }}{% if !brouillon_topic.is_empty() %} · {{ brouillon_topic }}{% endif %}</h2></div>
   <div class="card-body">
-    <form class="stack" method="post" action="/portfolio/brouillon/modifier" data-pf-draft>
+    <form class="stack" method="post" action="/portfolio/brouillon/modifier" data-pf-draft hx-disabled-elt="[data-pf-draft] button[type=submit]">
       <input type="hidden" name="id" value="{{ b.id }}">
       {#- Sélection dans le texte, en caractères : tenue à jour par app.js. -#}
       <input type="hidden" name="debut" value="" data-pf-start>
@@ -111,7 +114,10 @@
       </label>
       <label class="field">
         <span class="field-label">Texte (Markdown)</span>
-        <textarea class="pf-textarea" name="texte" rows="14" required data-pf-text>{{ b.texte }}</textarea>
+        <span class="pf-ai-zone" data-pf-ai-zone>
+          <textarea class="pf-textarea" name="texte" rows="14" required data-pf-text>{{ b.texte }}</textarea>
+          {% include "portfolio/_ia.html" %}
+        </span>
         <span class="hint">Sélectionne un passage puis « Reformuler la sélection » ; sans sélection, tout le texte est reformulé.</span>
       </label>
       {% if let Some(p) = proposition %}
@@ -130,7 +136,7 @@
       </div>
       {% endif %}
       <div class="space-actions">
-        <button class="btn" type="submit" name="faire" value="reformuler">Reformuler la sélection</button>
+        <button class="btn" type="submit" name="faire" value="reformuler" data-pf-ai="L'IA reformule…">Reformuler la sélection</button>
         <button class="btn" type="submit" name="faire" value="enregistrer">Enregistrer</button>
         <button class="btn btn-primary" type="submit" name="faire" value="publier">Publier…</button>
       </div>

@@ -2323,3 +2323,29 @@ Par défaut, pour avancer (à confirmer par Rémi à la relecture de la PR) :
 - **Brouillon dans la session**, pas en base : il n'existe qu'entre « Préparer » et « Publier », et le pilote garde le sien.
 - **« Abandonner » confirmé aussi**, bien que le cahier des charges ne le demande pas : le brouillon ne pourrait plus être publié.
 - **Pas de bouton « Republier » ni « Revenir en arrière » sur le widget** : seulement dans la barre de commandes, comme le dit le cahier des charges.
+
+---
+
+# dashu — Module Portfolio : l'IA travaille
+
+Dec 1, 2026 · @Rémi Moreau
+
+## Contexte
+
+Demandé par Rémi le 1er décembre 2026, après la mise en service du module Portfolio : « Préparer le brouillon » marche, mais l'appel à l'IA du pilote prend une dizaine de secondes (jusqu'à une minute) sans que rien ne bouge ; on croit que le bouton ne marche pas.
+
+## Fonctionnement
+
+- Pendant l'appel de « Préparer le brouillon » et de « Reformuler la sélection », une surcouche couvre la zone de texte concernée (l'avis, puis le texte du brouillon) : une **vague de pointillés** animée et un court libellé, « L'IA rédige le brouillon… » ou « L'IA reformule… ». Le libellé vient du bouton (`data-pf-ai`).
+- Les boutons du formulaire sont désactivés pendant l'appel (`hx-disabled-elt`, avec un sélecteur CSS : `find` ne garderait que le premier bouton) : pas de double envoi. Les autres boutons du brouillon (Enregistrer, Remplacer, Publier…) les désactivent aussi, sans surcouche : ils ne passent pas par l'IA.
+- La zone porte `aria-busy="true"` pendant l'appel ; le libellé est répété dans une zone `role="status"`, vide au repos, pour les lecteurs d'écran.
+- `prefers-reduced-motion: reduce` : pas de vague, seulement le libellé (points de suspension fixes).
+- Réponse arrivée, erreur ou délai dépassé : la surcouche disparaît.
+- CSS et JavaScript locaux seulement (CSP inchangée), dans les deux thèmes.
+
+## Critères d'acceptation
+
+- [ ] Pendant un appel lent, la vague et le libellé couvrent le champ, et les boutons sont désactivés ; ils disparaissent à la réponse
+- [ ] En mouvement réduit, pas de vague : le libellé seul
+- [ ] `aria-busy` et la zone `role="status"` (test de gabarit pour leur présence)
+- [ ] Vérifié dans le navigateur contre un faux pilote lent, dans les deux thèmes

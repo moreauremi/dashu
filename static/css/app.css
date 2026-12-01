@@ -6881,3 +6881,85 @@ ol.setup-hint {
     font-size: 16px;
   }
 }
+
+/* --- Portfolio : l'IA travaille (templates/portfolio/_ia.html) ---------
+   Pendant l'appel au pilote, une vague de pointillés couvre le champ. */
+
+.pf-ai-zone {
+  position: relative;
+  display: block;
+}
+
+.pf-ai-overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--field) 82%, transparent);
+  backdrop-filter: blur(1.5px);
+  cursor: progress;
+}
+
+.pf-ai-busy .pf-ai-overlay {
+  display: flex;
+}
+
+.pf-wave {
+  display: flex;
+  gap: 7px;
+  height: 22px;
+  align-items: center;
+}
+
+.pf-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.35;
+  animation: pf-wave 1.2s ease-in-out infinite;
+}
+
+/* Un léger décalage d'un point à l'autre : la vague avance de gauche à droite. */
+.pf-dot:nth-child(2) { animation-delay: 0.08s; }
+.pf-dot:nth-child(3) { animation-delay: 0.16s; }
+.pf-dot:nth-child(4) { animation-delay: 0.24s; }
+.pf-dot:nth-child(5) { animation-delay: 0.32s; }
+.pf-dot:nth-child(6) { animation-delay: 0.4s; }
+.pf-dot:nth-child(7) { animation-delay: 0.48s; }
+.pf-dot:nth-child(8) { animation-delay: 0.56s; }
+.pf-dot:nth-child(9) { animation-delay: 0.64s; }
+.pf-dot:nth-child(10) { animation-delay: 0.72s; }
+.pf-dot:nth-child(11) { animation-delay: 0.8s; }
+.pf-dot:nth-child(12) { animation-delay: 0.88s; }
+
+@keyframes pf-wave {
+  0%,
+  100% {
+    transform: translateY(5px);
+    opacity: 0.35;
+  }
+
+  50% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}
+
+.pf-ai-label {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* Mouvement réduit : pas de vague, seulement le libellé (ses points de
+   suspension restent fixes). */
+@media (prefers-reduced-motion: reduce) {
+  .pf-wave {
+    display: none;
+  }
+}

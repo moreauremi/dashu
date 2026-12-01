@@ -622,6 +622,16 @@ Cahier des charges dans `SPEC.md` (« Module Portfolio »), demandé par Rémi l
 - [ ] Le conteneur de dashu (CT 101) joint `portfolio.<tailnet>.ts.net` par Tailscale (MagicDNS), depuis le bac à sable systemd de dashu.
 - [ ] Étapes, dans l'ordre, chacune avec l'accord de Rémi : relecture et fusion de la PR ; `dashu-update` ; Rémi crée le jeton (`runuser -u portfolio -- node pilot/tokens.mjs creer dashu lecture,veille,publication` dans le CT 102) et le tape dans Réglages › Instance › Portfolio (ou `dashu.env`) ; ajout du widget dans Taff ou École ; une première synthèse réelle, sur ordinateur et sur iPhone.
 
+## Module Portfolio : l'IA travaille : avancement
+
+Demandé par Rémi le 1er décembre 2026 (`SPEC.md`, « Module Portfolio : l'IA travaille ») : pendant l'appel à l'IA du pilote, rien ne bougeait. Branche `portfolio-ia-en-cours`, partie de `v1`, **pas encore fusionnée ni déployée**.
+
+- [x] Pendant « Préparer le brouillon » et « Reformuler la sélection », une vague de pointillés et le libellé (« L'IA rédige le brouillon… », « L'IA reformule… ») couvrent le champ concerné ; `aria-busy="true"` sur la zone, libellé répété dans la zone `role="status"` ; tous les boutons du formulaire désactivés ; tout disparaît à la réponse. Vu dans le navigateur contre un faux pilote qui répond en 6 secondes, en thème clair (l'avis) et sombre (le brouillon) ; aucune erreur CSP.
+- [x] Défaut vu dans le navigateur et corrigé : `hx-disabled-elt="find …"` ne désactivait que le premier bouton du brouillon ; un sélecteur CSS les désactive tous.
+- [x] Mouvement réduit : pas de vague, le libellé seul. Vu dans le navigateur en appliquant au document les règles du bloc `prefers-reduced-motion` de la feuille de style (le navigateur intégré n'émule pas cette préférence) ; pas encore vu avec le réglage « Réduire les animations » du système.
+- [x] Test de gabarit `l_ia_travaille_surcouche_et_boutons` (`tests/portfolio.rs`) : surcouche et zone `role="status"` sur l'avis puis sur le brouillon, libellé sur les seuls boutons qui appellent l'IA, `hx-disabled-elt`, rien d'occupé au repos. `cargo fmt`, clippy et `cargo test` passent en local.
+- [ ] Sur le serveur après `dashu-update`, avec l'accord de Rémi : une vraie préparation et une vraie reformulation, sur ordinateur et sur iPhone.
+
 ## Écarts par rapport au cahier des charges
 
 - **Déploiement sans Docker.** La spec prévoyait Docker Compose (dashu + `cloudflared`). dashu tourne en binaire natif sous systemd dans un LXC, avec `cloudflared` installé comme service à côté : une couche de moins sur un vieux serveur. Le `Dockerfile` et le `docker-compose.yml` restent maintenus (l'image est construite par la CI) et décrits dans le README comme variante.
