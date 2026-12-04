@@ -42,11 +42,7 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 Rien pour la v1. À garder en tête :
 
 - **Commandes du serveur indépendantes du `PATH`** (4 décembre 2026) : `dashu-quota list` répondait « dashu: not found » sur le serveur, parce que `runuser` lançait le binaire par son nom seul ; le même défaut touchait `dashu-compte mot-de-passe` et les commandes `dashu tools` du README. Corrigé : chaque script de `deploy/lxc` pose un `PATH` complet au début et appelle `/usr/local/bin/dashu` par son chemin complet ; nouvelle commande `dashu-tools` (comme `dashu-quota`, pour `dashu tools`) ; `dashu-update` et `install.sh` installent toutes les commandes `dashu-*` du dossier (plus de liste à tenir) et ajoutent une fois le `PATH` complet au `~/.bashrc` de root. Test `tests/deploy/chemins.sh` (CI), qui échoue sur l'ancienne version ; `tests/deploy/installation.sh` vérifie `dashu-quota`, `dashu-tools` et la ligne du `.bashrc`. Le serveur est à jour (4 décembre 2026). Reste à vérifier : `dashu-tools` est bien dans `/usr/local/sbin` (l'ancien `dashu-update` ne le connaissait pas ; sinon, relancer `dashu-update` une fois, la nouvelle version installe toutes les commandes), puis essayer `dashu-quota list` et `dashu-tools list`.
-- **Ajouter un compte depuis dashu : impossible sur le serveur de Rémi** (signalé par Rémi le 4 décembre 2026). Réglages › Instance montre les adresses autorisées, mais sans le bouton « Autoriser ».
-  - Cause : `ALLOWED_EMAILS` est posée dans `/etc/dashu/dashu.env` (serveur installé à la main, avant l'assistant), et une variable d'environnement prime sur la base (`src/config.rs`). C'est le choix de la spec « Installation simple » : un serveur configuré par fichier ne voit aucun changement. `dashu-compte ajouter` réécrit cette même ligne, ce qui garde le verrou.
-  - La table `allowed_emails` est vide sur ce serveur : la migration 0021 n'y a rien recopié. Retirer la ligne de `dashu.env` à la main ne suffit donc pas : la liste serait vide, `API_USER_EMAIL` hors liste, et dashu refuserait de démarrer.
-  - Même sans verrou, la carte autorise une adresse sans créer le compte : il naît à la première connexion Google. Un compte à mot de passe passe toujours par `dashu-compte mot-de-passe` (pas de page d'inscription, voir « Écarts »).
-  - En attendant : `dashu-compte ajouter <email>` en root dans le conteneur. Correction à décider avec Rémi.
+- **Ajouter un compte depuis dashu** (signalé par Rémi le 4 décembre 2026) : Réglages › Instance montrait les adresses autorisées sans le bouton « Autoriser ». `ALLOWED_EMAILS` est dans `/etc/dashu/dashu.env` (serveur installé à la main, avant l'assistant), l'environnement prime sur la base, et la table `allowed_emails` de ce serveur est vide (la migration 0021 n'y a rien recopié). Corrigé par `dashu-compte basculer` (voir « Adresses autorisées depuis le site : avancement »). Reste, après `dashu-update` : lancer `dashu-compte basculer` une fois, puis autoriser une adresse depuis la carte.
 
 Fait le 11 novembre : script de mesure injecté par Cloudflare désactivé (Web Analytics), client OAuth Google créé, `BASE_URL` passé à `https://app.dashu.dev`. Le soir, les sauvegardes sont passées sur le second disque, comme le demandait la spec (voir « v2 : avancement »).
 
@@ -425,7 +421,7 @@ Demandée par Rémi le 23 novembre 2026, cahier des charges dans `SPEC.md` (« I
 - [x] Adresse, Google et adresses autorisées s'y changent, puis dashu se relance ; après la relance, tout vient de la base et une adresse retirée ne se connecte plus. Une valeur de l'environnement s'affiche verrouillée et ne se change pas (message « défini sur le serveur », rien en base, pas de relance). Tests `adresse_google_et_adresses_se_changent_puis_dashu_se_relance`, `l_environnement_verrouille_ses_reglages`.
 - [x] Ni sa propre adresse, ni celle de l'API, ni la dernière ne se retirent ; adresse, email ou client Google invalides sont refusés sans relance. Test `garde_fous`.
 - [x] Le secret Google n'est jamais réaffiché, ni dans la carte ni dans la page (vérifié par le test), et il est chiffré en base.
-- Sur le serveur de Rémi (tout dans `dashu.env`), la carte est en lecture seule : adresse, Google et adresses « définis sur le serveur ». On ne peut donc pas y autoriser une adresse (voir « Ce qu'il reste »).
+- Sur le serveur de Rémi (tout dans `dashu.env`), la carte est en lecture seule : adresse, Google et adresses « définis sur le serveur ». Pour y autoriser une adresse : `dashu-compte basculer`, une fois (voir « Adresses autorisées depuis le site : avancement »).
 
 **Étape 6, page d'accueil** (24 novembre 2026, PR #78 vers `main`). La section Installer de dashu.dev donne la commande du script et l'image Docker, avec le premier lancement et la licence.
 
@@ -637,6 +633,18 @@ Demandé par Rémi le 1er décembre 2026 (`SPEC.md`, « Module Portfolio : l'IA 
 - [x] Mouvement réduit : pas de vague, le libellé seul. Vu dans le navigateur en appliquant au document les règles du bloc `prefers-reduced-motion` de la feuille de style (le navigateur intégré n'émule pas cette préférence) ; pas encore vu avec le réglage « Réduire les animations » du système.
 - [x] Test de gabarit `l_ia_travaille_surcouche_et_boutons` (`tests/portfolio.rs`) : surcouche et zone `role="status"` sur l'avis puis sur le brouillon, libellé sur les seuls boutons qui appellent l'IA, `hx-disabled-elt`, rien d'occupé au repos. `cargo fmt`, clippy et `cargo test` passent en local.
 - [ ] Sur le serveur, avec l'accord de Rémi : une vraie préparation et une vraie reformulation, sur ordinateur et sur iPhone.
+
+## Adresses autorisées depuis le site : avancement
+
+Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« Adresses autorisées depuis le site »). Branche `adresses-depuis-le-site`, partie de `v1`, **pas encore fusionnée ni essayée sur le serveur**. Aucune migration.
+
+- [x] Avec `ALLOWED_EMAILS` posée, la carte reste verrouillée et indique `dashu-compte basculer`. Test `l_environnement_verrouille_ses_reglages`.
+- [x] `dashu allowed-emails from-env` recopie la liste telle que dashu la lit (minuscules, espaces retirés) et remplace celle de la base : une adresse retirée du fichier entre deux bascules ne revient pas. Sans la variable, ou avec une configuration que dashu refuserait (compte de l'API hors liste), rien n'est écrit. Test `basculer_range_les_adresses_du_fichier_dans_la_base` (`tests/instance.rs`).
+- [x] Après la bascule et la relance, la carte n'est plus verrouillée : l'administratrice autorise une adresse, dashu se relance et l'adresse est en base (même test).
+- [x] `dashu-compte basculer` : la ligne `ALLOWED_EMAILS` quitte `dashu.env`, le reste du fichier et ses droits ne bougent pas, dashu redémarre une fois ; recopie ratée : rien ne change ; redémarrage raté : l'ancien fichier revient ; seconde fois : « déjà dans la base » ; liste vide : refus. `tests/deploy/comptes.sh` (CI), qui échoue sur l'ancienne version du script ; `tests/deploy/chemins.sh` passe (binaire appelé par son chemin complet sous `runuser`).
+- [x] `cargo fmt`, `cargo clippy --all-targets -- -D warnings` et `cargo test` passent en local (macOS). Les étapes Linux de la CI : sur la PR.
+- Pas vu dans le navigateur : seule une phrase de la carte verrouillée change ; la carte déverrouillée est celle de l'étape 5 de « Installation simple », déjà vue.
+- [ ] Sur le serveur de Rémi, après `dashu-update` : `dashu-compte basculer`, puis une adresse autorisée depuis la carte, sur ordinateur et sur iPhone.
 
 ## Écarts par rapport au cahier des charges
 

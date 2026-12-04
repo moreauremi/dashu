@@ -5,7 +5,9 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{ALICE, BOB, PASSWORD, TestApp};
+use common::{ALICE, API_TOKEN, BOB, PASSWORD, TestApp};
+use dashu::config::Env;
+use dashu::instance;
 
 async fn stored(app: &TestApp, key: &str) -> Option<String> {
     sqlx::query_scalar::<_, String>("SELECT value FROM instance_settings WHERE key = ?")
@@ -212,6 +214,10 @@ async fn l_environnement_verrouille_ses_reglages() {
     assert!(page.body.contains("id=\"instance\""));
     assert!(page.body.contains("Définie sur le serveur"));
     assert!(page.body.contains("Fixées sur le serveur"));
+    assert!(
+        page.body.contains("dashu-compte basculer"),
+        "la carte dit comment gérer les adresses ici"
+    );
     assert!(!page.body.contains("action=\"/settings/instance/address\""));
 
     let r = alice
@@ -233,4 +239,91 @@ async fn l_environnement_verrouille_ses_reglages() {
     assert_eq!(stored(&app, "base_url").await, None);
     assert!(allowed(&app).await.is_empty());
     assert!(!app.state.restart.asked());
+}
+
+/// L'environnement que `dashu-compte basculer` donne à `dashu allowed-emails
+/// from-env` : celui du service (dashu.env), sur la base de l'application.
+fn server_env(app: &TestApp, allowed_emails: Option<&str>) -> Env {
+    let config = &app.state.config;
+    let mut pairs = vec![
+        ("DATABASE_URL", config.database_url.as_str()),
+        ("SESSION_SECRET", config.session_secret.as_str()),
+        ("API_TOKEN", API_TOKEN),
+        ("API_USER_EMAIL", ALICE),
+    ];
+    if let Some(emails) = allowed_emails {
+        pairs.push(("ALLOWED_EMAILS", emails));
+    }
+    Env::from_pairs(pairs)
+}
+
+#[tokio::test]
+async fn basculer_range_les_adresses_du_fichier_dans_la_base() {
+    // Comme le serveur de Rémi : ALLOWED_EMAILS dans dashu.env, rien en base.
+    let app = TestApp::new().await;
+    assert!(app.state.config.from_env.allowed_emails);
+    assert!(allowed(&app).await.is_empty());
+
+    // Sans la variable, il n'y a rien à recopier : la base ne change pas.
+    assert!(
+        instance::import_from_env(&server_env(&app, None))
+            .await
+            .is_err()
+    );
+    assert!(allowed(&app).await.is_empty());
+
+    // La liste est recopiée telle que dashu la lit : minuscules, sans espaces.
+    let copied = instance::import_from_env(&server_env(
+        &app,
+        Some(" Alice@Example.test , bob@example.test,ancienne@example.test"),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(copied, vec![ALICE, BOB, "ancienne@example.test"]);
+    assert_eq!(
+        allowed(&app).await,
+        vec!["alice@example.test", "ancienne@example.test", BOB]
+    );
+
+    // Une seconde fois, la liste de la base est remplacée, pas complétée :
+    // une adresse retirée du fichier entre-temps ne revient pas.
+    instance::import_from_env(&server_env(
+        &app,
+        Some("alice@example.test,bob@example.test"),
+    ))
+    .await
+    .unwrap();
+    assert_eq!(allowed(&app).await, vec![ALICE, BOB]);
+
+    // Une configuration que dashu refuserait (compte de l'API hors liste) ne
+    // touche pas à la base.
+    assert!(
+        instance::import_from_env(&server_env(&app, Some("bob@example.test")))
+            .await
+            .is_err()
+    );
+    assert_eq!(allowed(&app).await, vec![ALICE, BOB]);
+
+    // La variable retirée de dashu.env, dashu redémarre sur la base : la
+    // carte n'est plus verrouillée, l'administratrice ajoute une adresse.
+    let after = app.restarted(&[]).await;
+    assert!(!after.state.config.from_env.allowed_emails);
+    assert_eq!(after.state.config.allowed_emails, vec![ALICE, BOB]);
+    let mut alice = after.client();
+    alice.login(ALICE, PASSWORD).await;
+    let page = alice.get("/settings").await;
+    assert!(!page.body.contains("Fixées sur le serveur"));
+    assert!(page.body.contains("action=\"/settings/instance/emails\""));
+    let r = alice
+        .post(
+            "/settings/instance/emails",
+            &[("email", "carole@example.test")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert!(after.state.restart.asked(), "l'ajout relance dashu");
+    assert_eq!(
+        allowed(&after).await,
+        vec![ALICE, BOB, "carole@example.test"]
+    );
 }

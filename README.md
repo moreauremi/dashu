@@ -138,7 +138,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | Variable | Obligatoire | Rôle |
 | --- | --- | --- |
 | `SESSION_SECRET` | non | Clé de signature du cookie de session, 64 caractères minimum. La changer déconnecte tout le monde. Sans elle, dashu en crée une au premier démarrage, dans un fichier `secret` à côté de la base (lisible par dashu seul, sauvegardé par `dashu-backup`). |
-| `ALLOWED_EMAILS` | non | Emails autorisés, séparés par des virgules. Retirer un email coupe l'accès de ce compte immédiatement. Sur le serveur, `dashu-compte` l'ajoute ou le retire sans ouvrir le fichier (voir « Comptes et connexion »). Sans elle, la liste est rangée dans la base : l'assistant du premier lancement y met le premier compte, Réglages › Instance la tient à jour. |
+| `ALLOWED_EMAILS` | non | Emails autorisés, séparés par des virgules. Retirer un email coupe l'accès de ce compte immédiatement. Sur le serveur, `dashu-compte` l'ajoute ou le retire sans ouvrir le fichier (voir « Comptes et connexion ») ; `dashu-compte basculer` la range dans la base, pour la gérer dans Réglages › Instance. Sans elle, la liste est rangée dans la base : l'assistant du premier lancement y met le premier compte, Réglages › Instance la tient à jour. |
 | `BASE_URL` | non | URL publique, sans barre finale (`https://app.dashu.dev`). Sert aussi d'adresse de retour à Google. En `https`, le cookie devient `Secure` et l'en-tête HSTS est envoyé. Sans elle : l'adresse donnée au premier lancement (Réglages › Instance), sinon `http://localhost:3000`. |
 | `DATABASE_URL` | non | Emplacement de la base. Par défaut `sqlite://dashu.db` ; en production `sqlite:///var/lib/dashu/dashu.db` (Docker : `sqlite:///data/dashu.db`). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | non | Identifiants OAuth de Google. Sans eux, le bouton « Continuer avec Google » n'est pas affiché, sauf s'ils sont donnés au premier lancement ou dans Réglages › Instance (rangés en base, le secret chiffré). |
@@ -265,7 +265,7 @@ L'administrateur (le compte créé au premier lancement ; sur une base plus anci
 - **la connexion avec Google** : l'identifiant et le secret du client, avec l'adresse de retour à déclarer. Le secret est chiffré en base et n'est jamais réaffiché. On peut le remplacer ou retirer la connexion ;
 - **les adresses autorisées** : en ajouter, en retirer. Ni sa propre adresse, ni celle de l'API, ni la dernière ne se retirent. Une adresse retirée perd l'accès, ses données restent.
 
-Un changement est rangé en base, puis dashu se relance pour le prendre : quelques secondes de coupure. Une valeur donnée par l'environnement (`BASE_URL`, `GOOGLE_CLIENT_ID`, `ALLOWED_EMAILS`) s'affiche « définie sur le serveur » et ne se change pas depuis le site : c'est le cas du serveur de Rémi, configuré par `dashu.env`. Les autres comptes ne voient pas la carte, et ses adresses leur répondent 404.
+Un changement est rangé en base, puis dashu se relance pour le prendre : quelques secondes de coupure. Une valeur donnée par l'environnement (`BASE_URL`, `GOOGLE_CLIENT_ID`, `ALLOWED_EMAILS`) s'affiche « définie sur le serveur » et ne se change pas depuis le site : c'est le cas du serveur de Rémi, configuré par `dashu.env`. Pour les adresses autorisées, `dashu-compte basculer` range une fois la liste dans la base : elle se gère ensuite dans la carte (voir « Gérer les adresses depuis le site » plus bas). Les autres comptes ne voient pas la carte, et ses adresses leur répondent 404.
 
 **Ajouter quelqu'un.** Chaque adresse autorisée a son propre compte, ses espaces, ses notes, ses fichiers et son agenda ; il ne voit rien des autres (isolement testé), sauf les espaces qu'on partage avec lui (voir plus bas). Il partage en revanche le disque (pas de quota par compte) et les sauvegardes. Sur le serveur, en root dans le conteneur, [`dashu-compte`](deploy/lxc/dashu-compte) tient la liste à jour sans ouvrir `/etc/dashu/dashu.env` :
 
@@ -280,6 +280,16 @@ dashu-compte mot-de-passe quelqu.un@gmail.com
 ```
 
 `dashu-compte liste` montre les adresses autorisées ; `dashu-compte retirer <email>` coupe l'accès (les données restent dans la base). Le script refuse une adresse mal formée, le retrait de l'adresse de l'API (dashu ne démarrerait plus) et celui de la dernière adresse. Si dashu ne repart pas après le changement, l'ancien fichier est remis. Hermès n'y a pas accès.
+
+**Gérer les adresses depuis le site.** Tant que `ALLOWED_EMAILS` est dans `dashu.env`, Réglages › Instance montre la liste sans pouvoir la changer. Pour autoriser une adresse depuis le site (ordinateur ou iPhone), une fois, en root dans le conteneur :
+
+```bash
+dashu-compte basculer
+```
+
+dashu recopie la liste du fichier dans sa base (`dashu allowed-emails from-env`, sous l'utilisateur dashu), puis la ligne `ALLOWED_EMAILS` quitte `dashu.env` et dashu redémarre ; s'il ne répond pas, l'ancien fichier est remis. Ensuite, la carte autorise et retire les adresses (compte administrateur seulement), `dashu-compte ajouter` et `retirer` y renvoient, `liste` et `mot-de-passe` marchent comme avant. Autoriser une adresse ne crée pas le compte : il naît à la première connexion Google, ou par `dashu-compte mot-de-passe`. Pour revenir au fichier, remettre la ligne `ALLOWED_EMAILS` à la main : elle reprend aussitôt la priorité.
+
+Attention à une restauration (`dashu-restore`) d'une base sauvegardée **avant** la bascule : sa liste est vide, et dashu refuserait de démarrer (le compte de l'API n'y serait pas). Remettre alors la ligne `ALLOWED_EMAILS` dans `dashu.env`, redémarrer, puis relancer `dashu-compte basculer`.
 
 La mise à jour qui apporte `dashu-compte` ne l'installe pas encore (c'est l'ancien `dashu-update` qui tourne) : une fois, après elle, `install -m 755 /opt/dashu/src/deploy/lxc/dashu-compte /usr/local/sbin/`. Les suivantes le tiennent à jour.
 

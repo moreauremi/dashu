@@ -212,6 +212,44 @@ pub async fn allow(
     Ok(())
 }
 
+/// Remplace toute la liste des adresses autorisées de la base par celle-ci,
+/// en une transaction : tout ou rien.
+pub async fn replace_allowed_emails(db: &SqlitePool, emails: &[String]) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query!("DELETE FROM allowed_emails")
+        .execute(&mut *tx)
+        .await?;
+    for email in emails {
+        allow(&mut *tx, email, None).await?;
+    }
+    tx.commit().await
+}
+
+/// `dashu allowed-emails from-env`, lancée par `dashu-compte basculer` :
+/// recopie dans la base la liste de `ALLOWED_EMAILS`, telle que dashu la lit
+/// (minuscules, espaces retirés). Le script retire ensuite la variable de
+/// `dashu.env` : la liste se gère alors dans Réglages › Instance. La liste
+/// de la base est remplacée, pas complétée : une adresse retirée du fichier
+/// ne doit pas revenir. Rend les adresses recopiées.
+pub async fn import_from_env(env: &crate::config::Env) -> anyhow::Result<Vec<String>> {
+    let (config, db) = crate::config::Config::load(env).await?;
+    let result = async {
+        if !config.from_env.allowed_emails {
+            anyhow::bail!(
+                "ALLOWED_EMAILS n'est pas posée : les adresses autorisées sont déjà dans la base (Réglages › Instance)"
+            );
+        }
+        if config.allowed_emails.is_empty() {
+            anyhow::bail!("ALLOWED_EMAILS est vide : rien à recopier");
+        }
+        replace_allowed_emails(&db, &config.allowed_emails).await?;
+        Ok(config.allowed_emails.clone())
+    }
+    .await;
+    db.close().await;
+    result
+}
+
 /// Retire une adresse autorisée. Les données du compte restent.
 pub async fn disallow(db: impl SqliteExecutor<'_>, email: &str) -> sqlx::Result<()> {
     let email = email.trim().to_lowercase();

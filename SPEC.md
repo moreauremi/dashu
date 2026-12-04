@@ -2349,3 +2349,45 @@ Demandé par Rémi le 1er décembre 2026, après la mise en service du module Po
 - [ ] En mouvement réduit, pas de vague : le libellé seul
 - [ ] `aria-busy` et la zone `role="status"` (test de gabarit pour leur présence)
 - [ ] Vérifié dans le navigateur contre un faux pilote lent, dans les deux thèmes
+
+# dashu — Adresses autorisées depuis le site
+
+Dec 4, 2026 · @Rémi Moreau
+
+## Contexte
+
+Demandé par Rémi le 4 décembre 2026 : « j'aimerais pouvoir ajouter les mails depuis mon compte dashu et vue web ». Réglages › Instance sait déjà autoriser une adresse (« Installation simple », étape 5), mais seulement quand `ALLOWED_EMAILS` n'est pas posée. Le serveur de Rémi a été installé à la main, avant l'assistant : la liste est dans `/etc/dashu/dashu.env`, la carte l'affiche en lecture seule, et il faut passer par `dashu-compte` dans le terminal. La table `allowed_emails` de sa base est vide : la migration 0021 n'y a rien recopié. Retirer la ligne à la main ferait donc refuser le démarrage (`API_USER_EMAIL` hors liste).
+
+## Fonctionnement
+
+- **Une bascule, une fois, en root sur le serveur** : `dashu-compte basculer`.
+  1. dashu recopie la liste de `ALLOWED_EMAILS` dans sa base (`dashu allowed-emails from-env`, sous l'utilisateur dashu, avec la configuration du service). La configuration est lue et vérifiée comme au démarrage : si dashu la refuserait, rien n'est recopié. La liste de la base est **remplacée**, pas complétée : une adresse retirée du fichier ne revient pas.
+  2. La ligne `ALLOWED_EMAILS` quitte `dashu.env` (le reste du fichier, ses droits et son propriétaire ne changent pas), puis dashu redémarre et lit la base. S'il ne répond pas, l'ancien fichier est remis.
+- Ensuite, tout se fait dans Réglages › Instance, avec le compte administrateur : autoriser une adresse, en retirer une (ni la sienne, ni celle de l'API, ni la dernière), comme sur une instance installée par l'assistant. `dashu-compte ajouter` et `retirer` renvoient vers la carte ; `liste` lit la base ; `mot-de-passe` marche comme avant.
+- Tant que la ligne est là, la carte verrouillée dit comment la gérer ici (`dashu-compte basculer`).
+- Rien ne change pour un serveur qui ne bascule pas : la variable garde la priorité.
+- La page autorise une adresse, elle ne crée pas de compte : il naît à la première connexion Google ; un compte à mot de passe passe toujours par `dashu-compte mot-de-passe` (pas de page d'inscription, décision de la v1).
+
+## Sécurité
+
+- **Qui peut autoriser** : après la bascule, l'administrateur de l'instance (le plus ancien compte), depuis le site. C'est le fonctionnement prévu pour une instance installée par l'assistant ; une session volée de ce compte pourrait autoriser une adresse. Les autres comptes reçoivent 404 sur la carte et ses routes.
+- **Hermès et l'API n'y touchent pas** : ni route d'API, ni outil du connecteur, ni action de `dashu-admin` (toujours six).
+- La bascule ne s'exécute qu'en root dans le conteneur ; la base n'est écrite que sous l'utilisateur dashu (une base ouverte en root laisserait des fichiers que dashu ne pourrait plus écrire).
+- **Restauration** : une base sauvegardée avant la bascule a une liste vide. Restaurée après la bascule, dashu refuserait de démarrer (compte de l'API hors liste). Il faut alors remettre la ligne `ALLOWED_EMAILS` dans `dashu.env`, puis relancer la bascule (README).
+
+## Critères d'acceptation
+
+- [ ] Avec `ALLOWED_EMAILS` posée, la carte reste verrouillée et indique `dashu-compte basculer` (test `l_environnement_verrouille_ses_reglages`)
+- [ ] `dashu allowed-emails from-env` recopie la liste telle que dashu la lit, remplace celle de la base, et refuse sans rien écrire une variable absente ou une configuration que dashu refuserait (test `basculer_range_les_adresses_du_fichier_dans_la_base`)
+- [ ] Après la bascule et le redémarrage, la carte n'est plus verrouillée et l'administrateur autorise une adresse (même test)
+- [ ] `dashu-compte basculer` retire la ligne sans toucher au reste ni aux droits, redémarre une fois ; recopie ratée : rien ne change ; redémarrage raté : l'ancien fichier revient ; seconde fois : rien à faire ; liste vide : refus (`tests/deploy/comptes.sh`, dans la CI)
+- [ ] Sur le serveur de Rémi : bascule faite, une adresse autorisée depuis la carte, sur ordinateur et sur iPhone
+- [ ] STATUS et README à jour
+
+## Décisions
+
+Prises le 4 décembre 2026 :
+
+- **Bascule explicite plutôt que fusion du fichier et de la base** (options présentées à Rémi, la moins chère retenue) : une seule source de vérité. Fusionner `ALLOWED_EMAILS` et la base aurait évité la commande, mais une adresse aurait pu se trouver aux deux endroits, et la retirer du fichier n'aurait plus suffi à couper l'accès.
+- **Pas de retour automatique** : pour revenir au fichier, on remet la ligne `ALLOWED_EMAILS` à la main ; elle reprend aussitôt la priorité.
+- **Comptes à mot de passe** : toujours en ligne de commande. Une invitation par lien depuis la carte reste possible plus tard, avec sa propre spec.

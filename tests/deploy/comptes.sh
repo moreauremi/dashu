@@ -89,4 +89,56 @@ if "$SCRIPT" retirer remi@example.com 2>/dev/null; then fail "retrait accepté a
 cmp -s "$DASHU_ENV_FILE" "$TMP/avant" || fail "le fichier a changé"
 [ "$(restarts)" = "$BEFORE_RESTARTS" ] || fail "dashu a redémarré pour rien"
 
+# Basculer : dashu recopie la liste dans sa base (simulé ici), puis la ligne
+# quitte dashu.env, le reste du fichier et ses droits ne bougent pas, et
+# dashu redémarre une fois.
+cat > "$DASHU_ENV_FILE" <<'ENV'
+SESSION_SECRET=ne-pas-toucher
+ALLOWED_EMAILS=remi@example.com,killian@example.com
+BASE_URL=https://app.dashu.dev
+API_TOKEN=0123456789abcdef0123456789abcdef
+API_USER_EMAIL=remi@example.com
+ENV
+chmod 640 "$DASHU_ENV_FILE"
+BEFORE_OTHERS="$(others)"
+imports() { wc -l < "$TMP/imports" 2>/dev/null | tr -d ' ' || echo 0; }
+export DASHU_IMPORT="echo import >> '$TMP/imports'"
+
+# La recopie échoue : rien ne change, pas de redémarrage.
+cp -p "$DASHU_ENV_FILE" "$TMP/avant"
+BEFORE_RESTARTS="$(restarts)"
+if DASHU_IMPORT=false "$SCRIPT" basculer 2>/dev/null; then fail "l'échec de la recopie n'est pas signalé"; fi
+cmp -s "$DASHU_ENV_FILE" "$TMP/avant" || fail "le fichier a changé alors que la recopie a échoué"
+[ "$(restarts)" = "$BEFORE_RESTARTS" ] || fail "dashu a redémarré alors que la recopie a échoué"
+
+# dashu ne repart pas : l'ancien fichier revient, tel quel.
+if DASHU_CHECK=false "$SCRIPT" basculer 2>/dev/null; then fail "l'échec du redémarrage n'est pas signalé"; fi
+cmp -s "$DASHU_ENV_FILE" "$TMP/avant" || fail "l'ancien fichier n'a pas été remis après la bascule ratée"
+[ "$(mode)" = "-rw-r-----" ] || fail "droits changés après le retour : $(mode)"
+[ -z "$(find "$TMP" -name '.dashu.env*')" ] || fail "un fichier temporaire est resté après la bascule ratée"
+
+# Bascule réussie.
+BEFORE_RESTARTS="$(restarts)"
+BEFORE_IMPORTS="$(imports)"
+OUT="$("$SCRIPT" basculer)"
+if grep -q '^ALLOWED_EMAILS=' "$DASHU_ENV_FILE"; then fail "la ligne ALLOWED_EMAILS est restée"; fi
+[ "$(others)" = "$BEFORE_OTHERS" ] || fail "le reste du fichier a changé pendant la bascule"
+[ "$(mode)" = "-rw-r-----" ] || fail "droits changés par la bascule : $(mode)"
+[ "$(imports)" = $((BEFORE_IMPORTS + 1)) ] || fail "la liste devait être recopiée une fois"
+[ "$(restarts)" = $((BEFORE_RESTARTS + 1)) ] || fail "dashu devait redémarrer une fois"
+case "$OUT" in *"Réglages › Instance"*) ;; *) fail "pas de renvoi vers Réglages › Instance : $OUT" ;; esac
+[ -z "$(find "$TMP" -name '.dashu.env*')" ] || fail "un fichier temporaire est resté après la bascule"
+
+# Une seconde fois : déjà fait, rien ne bouge.
+cp -p "$DASHU_ENV_FILE" "$TMP/avant"
+"$SCRIPT" basculer | grep -q "déjà dans la base" || fail "la seconde bascule n'est pas signalée"
+cmp -s "$DASHU_ENV_FILE" "$TMP/avant" || fail "la seconde bascule a changé le fichier"
+[ "$(imports)" = $((BEFORE_IMPORTS + 1)) ] || fail "recopie inutile"
+[ "$(restarts)" = $((BEFORE_RESTARTS + 1)) ] || fail "redémarrage inutile"
+
+# Liste vide : rien à ranger, refus.
+printf 'SESSION_SECRET=x\nALLOWED_EMAILS=\n' > "$DASHU_ENV_FILE"
+if "$SCRIPT" basculer 2>/dev/null; then fail "bascule acceptée avec une liste vide"; fi
+grep -q '^ALLOWED_EMAILS=$' "$DASHU_ENV_FILE" || fail "la liste vide a été retirée"
+
 echo "comptes autorisés : ok"

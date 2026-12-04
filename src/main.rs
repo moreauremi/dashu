@@ -9,6 +9,7 @@
 //!   dashu download [--check]     téléchargeur de liens (voir src/tools/telechargeur.rs)
 //!   dashu version                version et commit du binaire (lus par dashu-update)
 //!   dashu tools list|grant|revoke   accès aux outils réservés (voir src/registry.rs)
+//!   dashu allowed-emails from-env   range ALLOWED_EMAILS dans la base (voir src/instance.rs)
 //!   dashu demo-export <dossier>  démo statique (feature `demo`, voir src/demo)
 
 use std::net::SocketAddr;
@@ -51,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
         ["tools", "list"] => tools_list().await,
         ["tools", "grant", email, tool] => tools_grant(email, tool, true).await,
         ["tools", "revoke", email, tool] => tools_grant(email, tool, false).await,
+        ["allowed-emails", "from-env"] => allowed_emails_from_env().await,
         #[cfg(feature = "demo")]
         ["demo-export", out] => dashu::demo::export(std::path::Path::new(out), "/demo").await,
         #[cfg(feature = "demo")]
@@ -77,6 +79,7 @@ async fn main() -> anyhow::Result<()> {
   dashu tools list             outils réservés et comptes autorisés
   dashu tools grant <email> <outil>    autorise un compte à un outil réservé
   dashu tools revoke <email> <outil>   retire cette autorisation
+  dashu allowed-emails from-env   recopie ALLOWED_EMAILS dans la base (dashu-compte basculer)
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)
@@ -208,6 +211,18 @@ async fn set_password(email: &str) -> anyhow::Result<()> {
     instance::ensure_admin(&pool).await?;
     pool.close().await;
     eprintln!("Mot de passe enregistré pour {email}.");
+    Ok(())
+}
+
+/// `dashu allowed-emails from-env` : recopie ALLOWED_EMAILS dans la base
+/// (voir `instance::import_from_env`), pour `dashu-compte basculer`.
+async fn allowed_emails_from_env() -> anyhow::Result<()> {
+    let emails = instance::import_from_env(&Env::load()).await?;
+    println!(
+        "{} adresse(s) rangée(s) dans la base : {}",
+        emails.len(),
+        emails.join(", ")
+    );
     Ok(())
 }
 
