@@ -494,13 +494,27 @@ installer_conversions() {
 
 # ---------- Services ----------
 
+# Le shell ouvert par `pct enter` n'a pas toujours /usr/local/sbin ni
+# /usr/local/bin dans son PATH : dashu-update, dashu-quota… n'y seraient pas
+# trouvés. On les ajoute une fois au ~/.bashrc de root, avec une marque pour
+# ne jamais doubler la ligne.
+chemin_root() {
+  local rc=/root/.bashrc marque='# PATH ajouté par dashu'
+  grep -qF "$marque" "$rc" 2>/dev/null && return 0
+  printf '\n%s\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"\n' "$marque" >> "$rc" || true
+}
+
 installer_scripts() {
-  local script
-  for script in dashu-update dashu-backup dashu-backup-files dashu-restore dashu-admin dashu-compte dashu-quota dashu-telechargeur; do
-    [ -f "$SHARE/deploy/lxc/$script" ] || continue
-    install -m 755 "$SHARE/deploy/lxc/$script" "/usr/local/sbin/.$script.new"
+  # Toutes les commandes dashu-* du dossier (sans extension : ni .service,
+  # ni .nft), comme dashu-update.
+  local f script
+  for f in "$SHARE"/deploy/lxc/dashu-*; do
+    script="$(basename "$f")"
+    [ -f "$f" ] && [ -x "$f" ] && [[ "$script" != *.* ]] || continue
+    install -m 755 "$f" "/usr/local/sbin/.$script.new"
     mv -f "/usr/local/sbin/.$script.new" "/usr/local/sbin/$script"
   done
+  chemin_root
 }
 
 installer_services() {
@@ -537,7 +551,7 @@ installer_services() {
 # qu'en cas d'erreur.
 definir_mot_de_passe() {
   local sortie
-  if ! sortie="$(printf '%s\n' "$2" | runuser -u dashu -- sh -c 'set -a; . /etc/dashu/dashu.env; exec dashu set-password "$0"' "$1" 2>&1)"; then
+  if ! sortie="$(printf '%s\n' "$2" | runuser -u dashu -- sh -c 'set -a; . /etc/dashu/dashu.env; exec /usr/local/bin/dashu set-password "$0"' "$1" 2>&1)"; then
     warn "$sortie"
     return 1
   fi

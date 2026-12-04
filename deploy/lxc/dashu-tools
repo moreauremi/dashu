@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Outils réservés à des comptes choisis (README, « Outils réservés »), en
+# root dans le conteneur :
+#
+#   dashu-tools list                    outils et comptes autorisés
+#   dashu-tools grant <email> <outil>   donne l'accès (ex. : 1life)
+#   dashu-tools revoke <email> <outil>  le retire
+#
+# C'est la commande `dashu tools` du binaire, lancée comme le service : sous
+# l'utilisateur dashu (une base ouverte en root laisserait des fichiers que
+# dashu ne pourrait plus écrire), avec sa configuration (DATABASE_URL). Hors
+# de dashu-admin : Hermès n'y a pas accès.
+set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+ENV_FILE="${DASHU_ENV_FILE:-/etc/dashu/dashu.env}"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "dashu-tools se lance en root (sudo dashu-tools …)." >&2
+  exit 2
+fi
+
+# Chemin complet aussi après runuser, qui remet son propre PATH.
+exec runuser -u dashu -- sh -c 'set -a; . "$0"; exec /usr/local/bin/dashu tools "$@"' "$ENV_FILE" "$@"

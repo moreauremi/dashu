@@ -190,18 +190,18 @@ Certains outils n'existent que pour des comptes choisis : aujourd'hui **1Life**,
 L'accès se donne **seulement en ligne de commande, sur le serveur**. Aucune page, aucune route de l'API ni du connecteur ne le permet, et Hermès n'a pas cette action.
 
 ```bash
-runuser -u dashu -- sh -c 'set -a; . /etc/dashu/dashu.env; exec dashu tools list'
+dashu-tools list
 ```
 
 ```bash
-runuser -u dashu -- sh -c 'set -a; . /etc/dashu/dashu.env; exec dashu tools grant "$0" 1life' toi@example.com
+dashu-tools grant toi@example.com 1life
 ```
 
 ```bash
-runuser -u dashu -- sh -c 'set -a; . /etc/dashu/dashu.env; exec dashu tools revoke "$0" 1life' toi@example.com
+dashu-tools revoke toi@example.com 1life
 ```
 
-`runuser` lance la commande sous le compte `dashu`, propriétaire de la base, avec sa configuration (`DATABASE_URL`). Le compte doit s'être connecté au moins une fois. Une fois autorisé, l'outil apparaît dans Réglages › Espaces, **masqué** : on l'affiche dans l'espace voulu (Taff, par exemple). Retirer l'accès le fait disparaître partout ; ses réglages par espace restent pour une autorisation future.
+En root dans le conteneur. [`dashu-tools`](deploy/lxc/dashu-tools) lance `dashu tools` sous le compte `dashu`, propriétaire de la base, avec sa configuration (`DATABASE_URL`). Le compte doit s'être connecté au moins une fois. Une fois autorisé, l'outil apparaît dans Réglages › Espaces, **masqué** : on l'affiche dans l'espace voulu (Taff, par exemple). Retirer l'accès le fait disparaître partout ; ses réglages par espace restent pour une autorisation future.
 
 ### IA de 1Life
 
@@ -520,13 +520,13 @@ Ce qui est installé :
 | `dashu.service` | Le service, sous l'utilisateur `dashu`, 256 Mo de mémoire au plus (ralenti au-delà de 192 Mo plutôt que tué), durci (`deploy/lxc/hardening.conf` : système en lecture seule sauf `/var/lib/dashu`, aucune capacité). |
 | `dashu-tunnel.service` | Le tunnel Cloudflare, si cet accès est choisi. Son jeton est dans `/etc/dashu/tunnel.env` (root seulement). |
 | `dashu-backup.timer` | La sauvegarde, chaque nuit à 3 h 30. |
-| `dashu-update`, `dashu-backup`, `dashu-restore`, `dashu-admin`, `dashu-compte` | Les scripts d'exploitation, dans `/usr/local/sbin`. |
+| `dashu-update`, `dashu-backup`, `dashu-restore`, `dashu-admin`, `dashu-compte`, `dashu-quota`, `dashu-tools`, `dashu-telechargeur` | Les scripts d'exploitation, dans `/usr/local/sbin` : tous les fichiers `dashu-*` sans extension de `deploy/lxc`, remis à jour par `dashu-update`. |
 
 Après une modification de `/etc/dashu/dashu.env` : `systemctl restart dashu`.
 
 `dashu-update` remplace le binaire et les scripts, pas les fichiers `.service` déjà installés. Sur un serveur installé avant le 25 novembre 2026, la limite douce de 192 Mo se pose une fois, à chaud et sans redémarrage : `systemctl set-property dashu MemoryHigh=192M` (systemd la garde dans `/etc/systemd/system.control/`).
 
-Si le shell ouvert par `pct enter` ne trouve pas `dashu-update`, `dashu-restore` ou `typst`, c'est que `/usr/local/sbin` ou `/usr/local/bin` manque dans son `PATH` : `echo 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"' >> ~/.bashrc`, puis rouvrir le shell. Les services de dashu ne sont pas concernés : systemd leur donne un `PATH` complet.
+Le shell ouvert par `pct enter` n'a pas toujours `/usr/local/sbin` ni `/usr/local/bin` dans son `PATH` (la liste des dossiers où le shell cherche les commandes). `install.sh` et `dashu-update` les ajoutent une fois au `~/.bashrc` de root (ligne marquée « PATH ajouté par dashu ») : rouvrir le shell après la première mise à jour. Les scripts, eux, ne dépendent pas de ce `PATH` : chacun pose le sien, et appelle le binaire par son chemin complet sous `runuser`, qui remet son propre `PATH`. Le test `tests/deploy/chemins.sh`, rejoué par la CI, le vérifie. Les services de dashu ne sont pas concernés : systemd leur donne un `PATH` complet.
 
 ### 3. Tailscale
 

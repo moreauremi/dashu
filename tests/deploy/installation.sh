@@ -164,9 +164,10 @@ grep -qx 'FILES_DIR=/srv/dashu/fichiers' /etc/dashu/dashu.env || fail "fichiers 
 systemctl is-active --quiet dashu-worker || fail "service de conversion arrêté"
 systemctl is-enabled --quiet dashu-backup.timer || fail "sauvegarde nocturne non programmée"
 [ "$(cat /etc/dashu/source)" = binaire ] || fail "mode de mise à jour"
-for s in dashu-update dashu-backup dashu-restore dashu-admin dashu-compte; do
+for s in dashu-update dashu-backup dashu-restore dashu-admin dashu-compte dashu-quota dashu-tools; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done
+[ "$(grep -cF '# PATH ajouté par dashu' /root/.bashrc)" = 1 ] || fail "PATH de root non ajouté (ou doublé) dans /root/.bashrc"
 [ -f /opt/dashu/share/deploy/hermes/SKILL.md ] || fail "fichiers d'Hermès absents de /opt/dashu/share"
 # Sortie lue en entier : un grep -q dans le tube couperait dashu-admin
 # (écriture refusée), et pipefail compterait l'échec.

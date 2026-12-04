@@ -11,6 +11,9 @@
 # disque, avec le même horodatage : dashu-restore remet ensemble une base et
 # ses fichiers.
 set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
 DIR=/var/backups/dashu
 STAMP="$(date +%F_%H%M%S)"

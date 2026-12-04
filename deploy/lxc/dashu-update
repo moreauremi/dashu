@@ -47,16 +47,30 @@ healthy() {
   return 1
 }
 
+# Le shell ouvert par `pct enter` n'a pas toujours /usr/local/sbin ni
+# /usr/local/bin dans son PATH : dashu-update, dashu-quota… n'y seraient pas
+# trouvés. On les ajoute une fois au ~/.bashrc de root, avec une marque pour
+# ne jamais doubler la ligne.
+chemin_root() {
+  local rc=/root/.bashrc marque='# PATH ajouté par dashu'
+  grep -qF "$marque" "$rc" 2>/dev/null && return 0
+  printf '\n%s\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"\n' "$marque" >> "$rc" || true
+}
+
 # Les scripts d'exploitation viennent avec le binaire (dossier en argument) :
 # on les remet à jour avec lui. Écriture puis renommage, pour ne jamais
 # modifier sur place un script en cours d'exécution (celui-ci compris).
 install_scripts() {
-  local script
-  for script in dashu-update dashu-backup dashu-backup-files dashu-restore dashu-admin dashu-compte dashu-quota dashu-telechargeur; do
-    [ -f "$1/$script" ] || continue
-    install -m 755 "$1/$script" "/usr/local/sbin/.$script.new"
+  # Toutes les commandes dashu-* du dossier (sans extension : ni .service,
+  # ni .nft) : une commande nouvelle est installée sans qu'on y pense.
+  local f script
+  for f in "$1"/dashu-*; do
+    script="$(basename "$f")"
+    [ -f "$f" ] && [ -x "$f" ] && [[ "$script" != *.* ]] || continue
+    install -m 755 "$f" "/usr/local/sbin/.$script.new"
     mv -f "/usr/local/sbin/.$script.new" "/usr/local/sbin/$script"
   done
+  chemin_root
 }
 
 # Remplace le binaire en service par celui donné, après un instantané de la

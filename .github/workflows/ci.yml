@@ -58,6 +58,10 @@ jobs:
       # une adresse autorisée, les refus, le retour si dashu ne repart pas.
       - name: Comptes autorisés (script du serveur)
         run: bash tests/deploy/comptes.sh
+      # Commandes du serveur (deploy/lxc) : PATH complet en tête, binaire par
+      # son chemin complet sous runuser, toutes installées par dashu-update.
+      - name: Chemins des commandes du serveur
+        run: bash tests/deploy/chemins.sh
       # Le service dashu du serveur tourne dans un bac à sable systemd
       # (deploy/lxc/hardening.conf) que ni Windows ni « cargo test » n'ont :
       # bit setgid refusé, un point de montage par ReadWritePaths. La

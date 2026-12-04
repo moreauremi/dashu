@@ -28,6 +28,9 @@
 # Le fichier, le redémarrage et le contrôle se changent par l'environnement
 # (tests de la CI, tests/deploy/comptes.sh).
 set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
 ENV_FILE="${DASHU_ENV_FILE:-/etc/dashu/dashu.env}"
 RESTART="${DASHU_RESTART:-systemctl restart dashu}"
@@ -215,7 +218,7 @@ case "${1:-}" in
     fi
     # Comme le README (« Installation ») : la commande de dashu, sous son
     # utilisateur, avec sa configuration. Elle demande le mot de passe.
-    exec runuser -u dashu -- sh -c 'set -a; . "$1"; exec dashu set-password "$0"' "$email" "$ENV_FILE"
+    exec runuser -u dashu -- sh -c 'set -a; . "$1"; exec /usr/local/bin/dashu set-password "$0"' "$email" "$ENV_FILE"
     ;;
 
   *) usage ;;
