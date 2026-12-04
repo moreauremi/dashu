@@ -2490,3 +2490,78 @@ Prises le 4 décembre 2026 :
 - **Sous-pages** plutôt qu'une page avec menu collé (choix de Rémi) : sur iPhone, une liste de menus comme les Réglages d'iOS.
 - **Pas de double authentification** pour l'instant (non retenue par Rémi).
 - **Export sans compression** : les fichiers lourds (photos, vidéos, PDF) sont déjà compressés ; stocker tel quel garde dashu léger et l'archive écrite au fil de l'eau.
+
+# dashu — Tâches avancées et rappels
+
+Dec 4, 2026 · @Rémi Moreau
+
+## Contexte
+
+Demandé par Rémi le 4 décembre 2026, une fois les rappels sur l'iPhone en service : « une gestion de tâches et rappels avancés, les invitations font aussi des notifs, pareil pour les compressions, conversions ». Une tâche n'avait qu'un titre, un jour et une case, et n'existait que dans le widget du dashboard. Choix de Rémi : une page Tâches **en Kanban**, l'heure et un rappel par tâche, les tâches récurrentes, priorité, note et sous-tâches ; côté rappels, le récap du soir, la relance des tâches en retard, les changements Pronote, des heures calmes, et **chaque type de notification activable et désactivable**.
+
+## Ordre de livraison
+
+Un lot à la fois, poussé sur `v1` avec ses tests :
+
+1. Notifications des invitations et des outils ; un interrupteur par type
+2. Page Tâches en Kanban, et le détail d'une tâche (heure, priorité, note, sous-tâches)
+3. Tâches récurrentes
+4. Rappel par tâche, récap du soir, relance des tâches en retard, heures calmes
+5. Changements de l'emploi du temps Pronote
+
+## Lot 1 — Invitations, outils, interrupteurs
+
+- **Invitation reçue** : l'invité reçoit « Alex t'invite dans Projet BTS », qui ouvre Réglages › Espaces. **Invitation acceptée** : le propriétaire reçoit « Léa a rejoint Projet BTS ».
+- **Outils** : une compression, une conversion ou un téléchargement de lien terminé (« Cours.mp4 est compressée ») ou en échec, vers le compte qui l'a lancé, et seulement s'il a duré plus de 20 secondes (une photo convertie en 7 s ne mérite pas de notification). Le toucher ouvre le fichier.
+- Réglages › Notifications : une carte « Ce qui est notifié », une ligne par type avec son interrupteur et, s'il en a, son réglage (heure, minutes). Les types existants (tâches du jour, événements, cours) y passent ; les lots suivants y ajoutent les leurs.
+
+## Lot 2 — Page Tâches en Kanban
+
+- **Un outil Tâches** (registre : barre latérale, `/go taches`, barre du téléphone, masquable par espace) : `/e/<espace>/tasks`. Perso montre les tâches de tous les espaces, avec leur pastille.
+- **Trois colonnes** : À faire, En cours, Fait. On glisse une carte d'une colonne à l'autre (souris et doigt) ; chaque carte a aussi un menu « Déplacer vers… » (clavier, lecteur d'écran). Fait montre les tâches cochées des 7 derniers jours, avec « Voir les plus anciennes ». Sur téléphone, une colonne à la fois, choisie par des onglets avec leur nombre.
+- **Filtres** : toutes, aujourd'hui, en retard, à venir, sans date. Dans une colonne : priorité haute d'abord, puis l'échéance.
+- **Une carte** : titre, échéance (jour et heure), priorité haute signalée, sous-tâches faites sur total, espace (dans Perso). Ajout rapide en haut d'À faire.
+- **Le détail d'une tâche** (`/tasks/{id}`) : titre, espace, échéance (jour et heure, facultatifs), priorité (basse, normale, haute), note (texte libre), sous-tâches (ajouter, cocher, retirer). Le widget du dashboard et la barre de commandes gardent leur comportement ; cocher depuis le Kanban vaut cocher depuis le widget.
+- Modèle : `tasks.doing`, `due_time` (`HH:MM`, heure de Paris), `priority`, `note` ; table `task_items` (sous-tâches). Une tâche cochée quitte « en cours ».
+- API et connecteur : les tâches portent ces champs, et `status` (`todo`, `doing`, `done`) se lit et se change.
+
+## Lot 3 — Tâches récurrentes
+
+- Répéter : chaque jour, chaque jour de semaine (lundi à vendredi), chaque semaine (jours choisis), chaque mois (le même jour ; le 31 devient le dernier jour des mois courts).
+- Cocher une tâche récurrente la garde cochée et crée la suivante (titre, note, priorité, heure, sous-tâches décochées, rappel), à la prochaine date après son échéance (ou après aujourd'hui sans échéance). Décocher retire la suivante si elle n'a pas été touchée. Arrêter la répétition ne supprime rien.
+
+## Lot 4 — Rappels avancés
+
+- **Rappel par tâche** : aucun, à l'heure, 1 h avant, le matin même (à l'heure des tâches du jour), la veille au soir (à l'heure du récap). « À l'heure » et « 1 h avant » demandent une heure d'échéance. Une tâche cochée avant n'est pas rappelée.
+- **Récap du soir** (21 h par défaut, coupé par défaut) : « Demain : 3 tâches · premier cours à 8 h (Maths) ».
+- **Relance des tâches en retard** : jointe au rappel du matin (« 2 en retard · 3 pour aujourd'hui »), tant qu'elles ne sont pas cochées.
+- **Heures calmes** (par exemple 22 h à 7 h, coupées par défaut) : rien ne part dedans ; ce qui y tombe part à la fin, dans l'ordre. Un rappel d'événement devenu inutile (l'événement a commencé) ne part pas.
+- Chaque type a son interrupteur (lot 1).
+
+## Lot 5 — Changements Pronote
+
+- À chaque synchro d'un agenda iCal, dashu compare avec la précédente sur les 14 prochains jours : cours ajouté, supprimé ou annulé, déplacé (autre heure ou autre salle). Une notification par synchro qui change quelque chose : « Emploi du temps : Maths de mardi 8 h annulé · Anglais déplacé à 10 h ».
+- Avant d'écrire la détection, regarder comment le vrai flux de Pronote marque un cours annulé (cours retiré du flux, ou titre ou statut changé), et le noter ici.
+- Pas de notification à la première synchro d'un agenda (tout serait « ajouté »), ni pour les cours passés.
+
+## Sécurité
+
+- Une notification ne part que vers les appareils du compte concerné : l'invité, le propriétaire, le compte qui a lancé l'outil. Les tâches d'un espace partagé suivent les droits de `space_access` ; le rappel d'une tâche partagée va à qui l'a demandé sur la tâche, et seulement s'il a encore accès à l'espace.
+- Le contenu reste court : titre de la tâche, de l'espace ou du fichier, heure. Rien n'est envoyé par l'API, le connecteur ni Hermès.
+
+## Critères d'acceptation
+
+- [ ] Lot 1 : invitation reçue et acceptée notifiées au bon compte ; un outil de plus de 20 s notifié une fois, pas un outil court ; chaque interrupteur coupe son type et lui seul
+- [ ] Lot 2 : les trois colonnes, le glisser et le menu « Déplacer vers… », les filtres, le détail complet ; Perso réunit les espaces ; un autre compte ne voit ni ne change une tâche qui n'est pas à lui ; l'API et le connecteur lisent et changent les nouveaux champs
+- [ ] Lot 3 : la suivante au bon jour pour chaque règle (fin de mois comprise) ; décocher la retire ; pas de doublon si on coche deux fois
+- [ ] Lot 4 : chaque rappel par tâche part une fois au bon moment ; récap et relance ; rien pendant les heures calmes, tout à la fin, sauf ce qui est devenu inutile
+- [ ] Lot 5 : ajout, suppression, déplacement détectés sur un vrai flux enregistré ; rien à la première synchro
+- [ ] Vu sur ordinateur et iPhone (le glisser au doigt) ; STATUS et README à jour à chaque lot
+
+## Décisions
+
+Prises le 4 décembre 2026 :
+
+- **Kanban** plutôt qu'une liste triée (choix de Rémi) ; sur téléphone, une colonne à la fois.
+- **Outils : 20 secondes** au moins pour être notifié, ou un échec.
+- **Pas de tri manuel** dans une colonne pour l'instant : priorité, puis échéance.
