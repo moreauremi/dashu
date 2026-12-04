@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO tasks (user_id, space_id, title, note, priority, due_date, due_time, repeat, created_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "22ba4d7c96bee94287d83e9a6eab578d3de1a8c5a6d5771ea72efd4e76c722b2"
+}

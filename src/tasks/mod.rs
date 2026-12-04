@@ -1,6 +1,6 @@
 //! Page Tâches (SPEC, « Tâches avancées et rappels », lot 2) : un Kanban à
 //! trois colonnes (À faire, En cours, Fait) et le détail d'une tâche (heure,
-//! priorité, note, sous-tâches).
+//! priorité, note, sous-tâches, répétition : lot 3, voir `repeat`).
 //!
 //! Les tâches restent celles du widget du dashboard et de la barre de
 //! commandes : cocher ici vaut cocher là-bas. Une tâche cochée quitte « En
@@ -20,6 +20,8 @@ use crate::auth::session::{Ctx, Shell};
 use crate::spaces::{Space, SpaceTag};
 use crate::time;
 use crate::web::{self, AppError, AppResult, local_path, see_other};
+
+pub mod repeat;
 
 /// Priorités, de la plus basse à la plus haute.
 pub const PRIORITIES: &[&str] = &["low", "normal", "high"];
@@ -82,13 +84,20 @@ pub fn status_of(done: bool, doing: bool) -> &'static str {
 
 /// Change la colonne d'une tâche. Cochée, elle garde son heure de fin si
 /// elle l'était déjà ; décochée, elle la perd. Rend `false` si la tâche
-/// n'est pas accessible. Aussi pour l'API.
+/// n'est pas accessible.
+///
+/// Toutes les coches passent par ici (Kanban, détail, widget, barre de
+/// commandes, API, connecteur) : une tâche récurrente qu'on coche crée la
+/// suivante, et la retire si on la décoche (voir `repeat`).
 pub async fn set_status(db: &SqlitePool, user: i64, id: i64, status: &str) -> AppResult<bool> {
     let (done, doing) = match status {
         "todo" => (false, false),
         "doing" => (false, true),
         "done" => (true, false),
         _ => return Err(AppError::BadRequest("Statut inconnu.".into())),
+    };
+    let Some(was_done) = done_of(db, user, id).await? else {
+        return Ok(false);
     };
     let now = time::now();
     // Dans le SET, les colonnes désignent encore les anciennes valeurs.
@@ -106,7 +115,27 @@ pub async fn set_status(db: &SqlitePool, user: i64, id: i64, status: &str) -> Ap
     .execute(db)
     .await?
     .rows_affected();
-    Ok(changed > 0)
+    if changed == 0 {
+        return Ok(false);
+    }
+    if done && !was_done {
+        repeat::spawn_next(db, id).await?;
+    } else if !done && was_done {
+        repeat::drop_next(db, id).await?;
+    }
+    Ok(true)
+}
+
+/// Si la tâche est cochée ; `None` si le compte n'y a pas accès.
+pub async fn done_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<bool>> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT done AS "done!: bool" FROM tasks
+           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
+        id,
+        user
+    )
+    .fetch_optional(db)
+    .await?)
 }
 
 // ------------------------------------------------------------------ Kanban
@@ -124,6 +153,8 @@ pub struct Card {
     /// « 2/5 » : sous-tâches faites sur le total ; vide sans sous-tâche.
     pub items: String,
     pub status: &'static str,
+    /// « chaque jour », « lun., jeu. » ; vide si la tâche ne se répète pas.
+    pub repeat: String,
 }
 
 pub struct Column {
@@ -233,7 +264,7 @@ pub async fn board(
 
     let rows = sqlx::query!(
         r#"SELECT t.id AS "id!", t.title, t.space_id, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.done_at,
+                  t.due_date, t.due_time, t.priority, t.done_at, t.repeat,
                   (SELECT count(*) FROM task_items i WHERE i.task_id = t.id) AS "items!: i64",
                   (SELECT count(*) FROM task_items i WHERE i.task_id = t.id AND i.done = 1) AS "items_done!: i64"
            FROM tasks t
@@ -281,6 +312,12 @@ pub async fn board(
                 String::new()
             },
             status,
+            repeat: row
+                .repeat
+                .as_deref()
+                .and_then(repeat::Rule::parse)
+                .map(|r| r.label())
+                .unwrap_or_default(),
         };
         match status {
             "done" => done_at.push((row.done_at.unwrap_or(0), card)),
@@ -413,6 +450,12 @@ struct DetailPage {
     priority: String,
     note: String,
     status: String,
+    /// Répétition : vide, `daily`, `weekdays`, `weekly`, `monthly`.
+    repeat: String,
+    /// Les sept cases de « chaque semaine » : (numéro ISO, nom court, cochée).
+    days: Vec<(u32, &'static str, bool)>,
+    /// « Chaque mois » : le jour rangé, s'il y en a un.
+    month_day: Option<u32>,
     items: Vec<Item>,
     items_done: usize,
     items_max: usize,
@@ -426,7 +469,7 @@ struct DetailPage {
 async fn task_of(db: &SqlitePool, user: i64, id: i64) -> AppResult<TaskRow> {
     sqlx::query_as!(
         TaskRow,
-        r#"SELECT id AS "id!", title, space_id, due_date, due_time, priority, note,
+        r#"SELECT id AS "id!", title, space_id, due_date, due_time, priority, note, repeat,
                   done AS "done!: bool", doing AS "doing!: bool", created_at
            FROM tasks
            WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
@@ -446,6 +489,7 @@ struct TaskRow {
     due_time: Option<String>,
     priority: String,
     note: String,
+    repeat: Option<String>,
     done: bool,
     doing: bool,
     created_at: i64,
@@ -482,6 +526,20 @@ struct Values {
     priority: String,
     note: String,
     status: String,
+    repeat: String,
+    repeat_days: Vec<u32>,
+}
+
+/// Une règle rangée en ce que montre le formulaire : le choix, les jours de
+/// la semaine.
+fn repeat_parts(stored: Option<&str>) -> (String, Vec<u32>) {
+    match stored.and_then(repeat::Rule::parse) {
+        None => (String::new(), Vec::new()),
+        Some(repeat::Rule::Daily) => ("daily".into(), Vec::new()),
+        Some(repeat::Rule::Weekdays) => ("weekdays".into(), Vec::new()),
+        Some(repeat::Rule::Weekly(days)) => ("weekly".into(), days),
+        Some(repeat::Rule::Monthly(_)) => ("monthly".into(), Vec::new()),
+    }
 }
 
 async fn render_detail(
@@ -502,6 +560,17 @@ async fn render_detail(
         priority: values.priority,
         note: values.note,
         status: values.status,
+        repeat: values.repeat,
+        days: (1..=7)
+            .map(|n| {
+                let day = chrono::Weekday::try_from(n as u8 - 1).unwrap_or(chrono::Weekday::Mon);
+                (n, time::weekday_short(day), values.repeat_days.contains(&n))
+            })
+            .collect(),
+        month_day: match task.repeat.as_deref().and_then(repeat::Rule::parse) {
+            Some(repeat::Rule::Monthly(day)) => Some(day),
+            _ => None,
+        },
         items_done: items.iter().filter(|i| i.done).count(),
         items,
         items_max: ITEMS_MAX as usize,
@@ -527,6 +596,14 @@ pub async fn detail(
         priority: task.priority.clone(),
         note: task.note.clone(),
         status: status_of(task.done, task.doing).to_string(),
+        repeat: String::new(),
+        repeat_days: Vec::new(),
+    };
+    let (kind, days) = repeat_parts(task.repeat.as_deref());
+    let values = Values {
+        repeat: kind,
+        repeat_days: days,
+        ..values
     };
     render_detail(&ctx, &state.db, &task, values, None).await
 }
@@ -543,6 +620,30 @@ pub struct SaveForm {
     #[serde(default)]
     note: String,
     status: String,
+    /// Vide, `daily`, `weekdays`, `weekly` (avec les cases `d1` à `d7`), `monthly`.
+    #[serde(default)]
+    repeat: String,
+    d1: Option<String>,
+    d2: Option<String>,
+    d3: Option<String>,
+    d4: Option<String>,
+    d5: Option<String>,
+    d6: Option<String>,
+    d7: Option<String>,
+}
+
+impl SaveForm {
+    /// Jours cochés pour « chaque semaine » (1 = lundi).
+    fn days(&self) -> Vec<u32> {
+        [
+            &self.d1, &self.d2, &self.d3, &self.d4, &self.d5, &self.d6, &self.d7,
+        ]
+        .iter()
+        .zip(1..)
+        .filter(|(on, _)| on.is_some())
+        .map(|(_, n)| n)
+        .collect()
+    }
 }
 
 /// Une saisie à enregistrer : titre, jour, heure ; sinon le message.
@@ -572,6 +673,10 @@ pub async fn save(
     let priority = parse_priority(&form.priority).map_err(AppError::BadRequest)?;
     let status = parse_status(&form.status).map_err(AppError::BadRequest)?;
     let space = ctx.space_by_id(form.space_id).ok_or(AppError::NotFound)?.id;
+    if !["", "daily", "weekdays", "weekly", "monthly"].contains(&form.repeat.as_str()) {
+        return Err(AppError::BadRequest("Répétition inconnue.".into()));
+    }
+    let days = form.days();
     let (title, due, at) = match check(&form) {
         Ok(values) => values,
         Err(message) => {
@@ -583,18 +688,45 @@ pub async fn save(
                 priority: priority.into(),
                 note: form.note,
                 status: status.into(),
+                repeat: form.repeat,
+                repeat_days: days,
             };
             return render_detail(&ctx, &state.db, &task, values, Some(message)).await;
         }
     };
     let note: String = form.note.trim().chars().take(NOTE_MAX).collect();
+    // Chaque mois : le jour de l'échéance ; sans échéance, le jour déjà
+    // rangé, sinon aujourd'hui. Chaque semaine sans case : le jour de
+    // l'échéance (ou d'aujourd'hui).
+    let anchor = due
+        .as_deref()
+        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+    let kept = match (
+        form.repeat.as_str(),
+        anchor,
+        task.repeat.as_deref().and_then(repeat::Rule::parse),
+    ) {
+        ("monthly", None, Some(rule @ repeat::Rule::Monthly(_))) => Some(rule),
+        _ => None,
+    };
+    let rule = match kept {
+        Some(rule) => Some(rule),
+        None => repeat::from_input(
+            &form.repeat,
+            &days,
+            anchor.unwrap_or_else(|| time::paris_date(time::now())),
+        )
+        .map_err(AppError::BadRequest)?,
+    };
+    let rule = rule.map(|r| r.store());
     sqlx::query!(
-        "UPDATE tasks SET title = ?, due_date = ?, due_time = ?, priority = ?, note = ? WHERE id = ?",
+        "UPDATE tasks SET title = ?, due_date = ?, due_time = ?, priority = ?, note = ?, repeat = ? WHERE id = ?",
         title,
         due,
         at,
         priority,
         note,
+        rule,
         id
     )
     .execute(&state.db)

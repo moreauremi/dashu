@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT done AS \"done!: bool\" FROM tasks\n           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "done!: bool",
+        "ordinal": 0,
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7dd79460f1009eb76f7b79b5d0d1b5ee74e4c6ed0720a4e97fe66421297fce8b"
+}

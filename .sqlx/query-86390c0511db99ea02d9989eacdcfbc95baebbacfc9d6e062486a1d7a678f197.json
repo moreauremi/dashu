@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.repeat, o.due_date, n.id AS \"next!: i64\", n.created_at AS next_created,\n                  n.due_date AS next_due,\n                  (n.done = 0 AND n.doing = 0 AND n.title = o.title AND n.note = o.note\n                   AND n.priority = o.priority AND n.space_id = o.space_id\n                   AND n.due_time IS o.due_time AND n.repeat IS o.repeat) AS \"same!: bool\"\n           FROM tasks o JOIN tasks n ON n.id = o.next_id\n           WHERE o.id = ? AND o.done = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "repeat",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "due_date",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "next!: i64",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "next_created",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "next_due",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "same!: bool",
+        "ordinal": 5,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "86390c0511db99ea02d9989eacdcfbc95baebbacfc9d6e062486a1d7a678f197"
+}

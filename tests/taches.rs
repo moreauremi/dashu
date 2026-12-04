@@ -704,3 +704,296 @@ async fn le_connecteur_change_la_colonne() {
         (Some("high"), Some("Vite"))
     );
 }
+
+// ---------------------------------------------------------------------
+// Lot 3 : tâches récurrentes
+// ---------------------------------------------------------------------
+
+/// (id, échéance, faite) des tâches de ce titre, dans l'ordre de création.
+async fn copies(app: &TestApp, title: &str) -> Vec<(i64, Option<String>, bool)> {
+    sqlx::query_as("SELECT id, due_date, done FROM tasks WHERE title = ? ORDER BY id")
+        .bind(title)
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap()
+}
+
+/// Enregistre le détail d'une tâche avec une règle de répétition.
+async fn save_repeat(
+    client: &mut Client,
+    id: i64,
+    space: i64,
+    due: &str,
+    repeat: &str,
+    extra: &[(&str, &str)],
+) -> common::TestResponse {
+    let space = space.to_string();
+    let mut form: Vec<(&str, &str)> = vec![
+        ("title", "Arroser les plantes"),
+        ("space_id", &space),
+        ("due_date", due),
+        ("due_time", "08:00"),
+        ("priority", "high"),
+        ("note", "Le ficus aussi"),
+        ("status", "todo"),
+        ("repeat", repeat),
+    ];
+    form.extend_from_slice(extra);
+    client.post(&format!("/tasks/{id}"), &form).await
+}
+
+#[tokio::test]
+async fn cocher_une_tache_recurrente_cree_la_suivante_une_fois() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    let id = add_task(&app, perso, "Arroser les plantes", None).await;
+    let today = day(0);
+    save_repeat(&mut alice, id, perso, &today, "daily", &[]).await;
+    alice
+        .post(&format!("/tasks/{id}/items"), &[("title", "Salon")])
+        .await;
+    let item: i64 = sqlx::query_scalar("SELECT id FROM task_items WHERE task_id = ?")
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    alice
+        .post(&format!("/tasks/{id}/items/{item}/toggle"), &[])
+        .await;
+
+    // Cochée (glisser vers Fait) : elle reste cochée, la suivante est demain,
+    // avec la même note, priorité, heure, règle, et ses sous-tâches décochées.
+    set_status(&mut alice, id, "done").await;
+    let list = copies(&app, "Arroser les plantes").await;
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert_eq!(list[0], (id, Some(today.clone()), true));
+    let next = list[1].0;
+    assert_eq!(list[1], (next, Some(day(1)), false));
+    let (done, doing, priority, at, note) = task_row(&app, next).await;
+    assert!(!done && !doing);
+    assert_eq!(
+        (priority.as_str(), at.as_deref(), note.as_str()),
+        ("high", Some("08:00"), "Le ficus aussi")
+    );
+    let (repeat, items): (Option<String>, String) = sqlx::query_as(
+        "SELECT repeat, (SELECT group_concat(title || ':' || done) FROM task_items WHERE task_id = tasks.id) FROM tasks WHERE id = ?",
+    )
+    .bind(next)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        (repeat.as_deref(), items.as_str()),
+        (Some("daily"), "Salon:0")
+    );
+    let board = alice.get("/e/perso/tasks").await;
+    assert!(column(&board.body, "todo").contains("chaque jour"));
+
+    // Cochée deux fois : pas de doublon.
+    set_status(&mut alice, id, "done").await;
+    alice
+        .post(&format!("/tasks/{id}/status"), &[("status", "done")])
+        .await;
+    assert_eq!(copies(&app, "Arroser les plantes").await.len(), 2);
+
+    // Décochée : la suivante, intacte, disparaît ; recochée, elle revient.
+    set_status(&mut alice, id, "todo").await;
+    assert_eq!(copies(&app, "Arroser les plantes").await.len(), 1);
+    alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
+    let list = copies(&app, "Arroser les plantes").await;
+    assert_eq!(list.len(), 2, "le widget coche aussi");
+    let next = list[1].0;
+
+    // Une suivante qu'on a touchée reste quand on décoche, et recocher ne
+    // la double pas.
+    sqlx::query("UPDATE tasks SET note = 'Et le cactus' WHERE id = ?")
+        .bind(next)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
+    assert_eq!(copies(&app, "Arroser les plantes").await.len(), 2);
+    alice.post(&format!("/tasks/{id}/toggle"), &[]).await;
+    assert_eq!(copies(&app, "Arroser les plantes").await.len(), 2);
+
+    // Une sous-tâche cochée compte aussi comme touchée.
+    let other = add_task(&app, perso, "Sortir les poubelles", Some(&today)).await;
+    sqlx::query("UPDATE tasks SET repeat = 'weekly:1,4' WHERE id = ?")
+        .bind(other)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    alice
+        .post(&format!("/tasks/{other}/items"), &[("title", "Verre")])
+        .await;
+    set_status(&mut alice, other, "done").await;
+    let follow: i64 = copies(&app, "Sortir les poubelles").await[1].0;
+    sqlx::query("UPDATE task_items SET done = 1 WHERE task_id = ?")
+        .bind(follow)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    set_status(&mut alice, other, "todo").await;
+    assert_eq!(copies(&app, "Sortir les poubelles").await.len(), 2);
+}
+
+#[tokio::test]
+async fn chaque_regle_au_bon_jour() {
+    let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
+    // 4 décembre 2026 : un vendredi.
+    let cases = [
+        ("daily", "2026-12-04", "2026-12-05"),
+        ("weekdays", "2026-12-04", "2026-12-07"),
+        ("weekly:1,3", "2026-12-04", "2026-12-07"),
+        ("weekly:1,3", "2026-12-07", "2026-12-09"),
+        ("weekly", "2026-12-04", "2026-12-11"),
+        ("monthly", "2027-01-31", "2027-02-28"),
+        ("monthly:31", "2027-02-28", "2027-03-31"),
+        ("monthly", "2026-12-15", "2027-01-15"),
+    ];
+    for (n, (rule, due, expected)) in cases.iter().enumerate() {
+        let title = format!("Règle {n}");
+        let (status, task) = app
+            .api(
+                Method::POST,
+                "/api/v1/tasks",
+                Some(json!({ "title": title, "space": "perso", "due_date": due, "repeat": rule })),
+                T,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+        let id = task["id"].as_i64().unwrap();
+        let (_, done) = app
+            .api(
+                Method::PATCH,
+                &format!("/api/v1/tasks/{id}"),
+                Some(json!({ "done": true })),
+                T,
+            )
+            .await;
+        assert_eq!(done["status"], "done");
+        let list = copies(&app, &title).await;
+        assert_eq!(list.len(), 2, "{rule}");
+        assert_eq!(list[1].1.as_deref(), Some(*expected), "{rule} après {due}");
+    }
+
+    // Sans échéance : après aujourd'hui.
+    let perso = app.space_id(ALICE, "perso").await;
+    let id = add_task(&app, perso, "Sans date", None).await;
+    sqlx::query("UPDATE tasks SET repeat = 'daily' WHERE id = ?")
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    app.api(
+        Method::PATCH,
+        &format!("/api/v1/tasks/{id}"),
+        Some(json!({ "status": "done" })),
+        T,
+    )
+    .await;
+    assert_eq!(copies(&app, "Sans date").await[1].1, Some(day(1)));
+    // Et la décocher par l'API retire la suivante.
+    app.api(
+        Method::PATCH,
+        &format!("/api/v1/tasks/{id}"),
+        Some(json!({ "done": false })),
+        T,
+    )
+    .await;
+    assert_eq!(copies(&app, "Sans date").await.len(), 1);
+
+    // Ce que l'API lit et refuse.
+    let (_, task) = app
+        .api(Method::GET, &format!("/api/v1/tasks/{id}"), None, T)
+        .await;
+    assert_eq!(task["repeat"], "daily");
+    for bad in ["yearly", "weekly:8", "monthly:32"] {
+        let (status, body) = app
+            .api(
+                Method::PATCH,
+                &format!("/api/v1/tasks/{id}"),
+                Some(json!({ "repeat": bad })),
+                T,
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad} {body}");
+    }
+    let (_, task) = app
+        .api(
+            Method::PATCH,
+            &format!("/api/v1/tasks/{id}"),
+            Some(json!({ "repeat": "" })),
+            T,
+        )
+        .await;
+    assert_eq!(task["repeat"], Value::Null);
+}
+
+#[tokio::test]
+async fn le_detail_regle_la_repetition() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    let id = add_task(&app, perso, "Arroser les plantes", None).await;
+    let stored = |app: &TestApp| {
+        let db = app.state.db.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT repeat FROM tasks WHERE id = ?")
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+
+    // Chaque semaine, lundi et jeudi.
+    save_repeat(
+        &mut alice,
+        id,
+        perso,
+        "2026-12-04",
+        "weekly",
+        &[("d1", "on"), ("d4", "on")],
+    )
+    .await;
+    assert_eq!(stored(&app).await.as_deref(), Some("weekly:1,4"));
+    let page = alice.get(&format!("/tasks/{id}")).await;
+    assert!(page.body.contains("<option value=\"weekly\" selected>"));
+    assert!(page.body.contains("name=\"d1\" checked"));
+    assert!(page.body.contains("name=\"d4\" checked"));
+    assert!(!page.body.contains("name=\"d2\" checked"));
+    // Sans case : le jour de l'échéance (un vendredi).
+    save_repeat(&mut alice, id, perso, "2026-12-04", "weekly", &[]).await;
+    assert_eq!(stored(&app).await.as_deref(), Some("weekly:5"));
+    // Chaque mois : le jour de l'échéance, affiché dans le choix.
+    save_repeat(&mut alice, id, perso, "2027-01-31", "monthly", &[]).await;
+    assert_eq!(stored(&app).await.as_deref(), Some("monthly:31"));
+    let page = alice.get(&format!("/tasks/{id}")).await;
+    assert!(page.body.contains("Chaque mois (le 31)"));
+    // Un choix inconnu (formulaire trafiqué) : 400.
+    let forged = save_repeat(&mut alice, id, perso, "2027-01-31", "yearly", &[]).await;
+    assert_eq!(forged.status, StatusCode::BAD_REQUEST);
+
+    // Ne plus répéter ne supprime rien : ni la tâche cochée, ni la suivante.
+    set_status(&mut alice, id, "done").await;
+    assert_eq!(copies(&app, "Arroser les plantes").await.len(), 2);
+    let space = perso.to_string();
+    alice
+        .post(
+            &format!("/tasks/{id}"),
+            &[
+                ("title", "Arroser les plantes"),
+                ("space_id", &space),
+                ("due_date", "2027-01-31"),
+                ("priority", "high"),
+                ("status", "done"),
+                ("repeat", ""),
+            ],
+        )
+        .await;
+    assert_eq!(stored(&app).await, None);
+    assert_eq!(copies(&app, "Arroser les plantes").await.len(), 2);
+}

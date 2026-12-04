@@ -401,6 +401,8 @@ pub(crate) struct TaskOut {
     note: String,
     /// Sous-tâches, dans l'ordre.
     items: Vec<TaskItemOut>,
+    /// Répétition : `daily`, `weekdays`, `weekly:1,3,5`, `monthly:31`, ou `null`.
+    repeat: Option<String>,
     space: String,
 }
 
@@ -421,6 +423,7 @@ struct TaskRow {
     due_time: Option<String>,
     priority: String,
     note: String,
+    repeat: Option<String>,
     space_id: i64,
 }
 
@@ -436,6 +439,7 @@ impl TaskRow {
             priority: self.priority,
             note: self.note,
             items,
+            repeat: self.repeat,
             space: user.slug_of(self.space_id),
         }
     }
@@ -482,7 +486,7 @@ pub(crate) async fn tasks_list(
     let rows = sqlx::query_as!(
         TaskRow,
         r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.note, t.space_id
+                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id
            FROM tasks t
            WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)
              AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)
@@ -530,7 +534,7 @@ async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskO
     let task = sqlx::query_as!(
         TaskRow,
         r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.note, t.space_id
+                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id
            FROM tasks t
            WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
@@ -571,6 +575,18 @@ pub(crate) struct NewTask {
     /// `low`, `normal` (par défaut) ou `high`.
     priority: Option<String>,
     note: Option<String>,
+    /// `daily`, `weekdays`, `weekly` (ou `weekly:1,3,5`), `monthly` (ou `monthly:15`).
+    repeat: Option<String>,
+}
+
+/// Une répétition saisie, rangée sous sa forme courte ; `None` : aucune.
+fn api_repeat(raw: &str, anchor: Option<&str>) -> ApiResult<Option<String>> {
+    let anchor = anchor
+        .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .unwrap_or_else(|| time::paris_date(time::now()));
+    crate::tasks::repeat::from_input(raw, &[], anchor)
+        .map(|rule| rule.map(|r| r.store()))
+        .map_err(|message| ApiError::bad_request(format!("repeat : {message}")))
 }
 
 fn api_time(raw: &str) -> ApiResult<Option<String>> {
@@ -630,10 +646,11 @@ pub(crate) async fn task_create(
     };
     let priority = api_priority(task.priority.as_deref().unwrap_or("normal"))?;
     let note = api_note(task.note.as_deref().unwrap_or(""))?;
+    let repeat = api_repeat(task.repeat.as_deref().unwrap_or(""), Some(&due))?;
 
     let id = sqlx::query!(
-        "INSERT INTO tasks (user_id, space_id, title, due_date, due_time, priority, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (user_id, space_id, title, due_date, due_time, priority, note, repeat, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         user.id,
         space,
         title,
@@ -641,6 +658,7 @@ pub(crate) async fn task_create(
         at,
         priority,
         note,
+        repeat,
         now
     )
     .execute(&state.db)
@@ -660,12 +678,14 @@ pub(crate) struct TaskChanges {
     pub(crate) due_time: Option<String>,
     pub(crate) priority: Option<String>,
     pub(crate) note: Option<String>,
+    /// Règle de répétition ; chaîne vide : ne plus répéter (rien n'est supprimé).
+    pub(crate) repeat: Option<String>,
     /// Déplace la tâche vers cet espace.
     pub(crate) space: Option<String>,
 }
 
 /// `PATCH /api/v1/tasks/{id}` `{"done": true}` (champs facultatifs : title,
-/// done ou status, due_date, due_time, priority, note, space)
+/// done ou status, due_date, due_time, priority, note, repeat, space)
 async fn update_task(
     user: ApiUser,
     State(state): State<AppState>,
@@ -725,6 +745,22 @@ pub(crate) async fn task_update(
         None => None,
     };
     let current = fetch_task(&state.db, user, id).await?;
+    // `done` est une autre façon de dire la colonne : cocher, ou décocher une
+    // tâche faite (une tâche en cours le reste).
+    let status = match (status, changes.done) {
+        (Some(status), _) => Some(status),
+        (None, Some(true)) => Some("done"),
+        (None, Some(false)) if current.done => Some("todo"),
+        _ => None,
+    };
+    // `Some(None)` : ne plus répéter.
+    let repeat: Option<Option<String>> = match changes.repeat.as_deref() {
+        Some(raw) => Some(api_repeat(
+            raw,
+            due.as_deref().or(current.due_date.as_deref()),
+        )?),
+        None => None,
+    };
     // Une heure demande un jour.
     let day_after = due.clone().or(current.due_date);
     let time_after = match &at {
@@ -734,32 +770,30 @@ pub(crate) async fn task_update(
     if time_after.is_some() && day_after.is_none() {
         return Err(ApiError::bad_request("due_time demande un due_date"));
     }
-    let now = time::now();
     let set_time = at.is_some();
     let at = at.flatten();
+    let set_repeat = repeat.is_some();
+    let repeat = repeat.flatten();
 
-    // Dans le SET, les colonnes désignent encore les anciennes valeurs : une
-    // tâche qu'on coche garde sa date de fin si elle était déjà cochée, et
-    // quitte « en cours ».
+    // La colonne (et donc la coche) change après, par `set_status` : une
+    // tâche récurrente qu'on coche crée la suivante avec ces valeurs.
     let changed = sqlx::query!(
         "UPDATE tasks SET
            title = COALESCE(?1, title),
            due_date = COALESCE(?2, due_date),
-           done_at = CASE WHEN ?3 IS NULL THEN done_at WHEN ?3 THEN COALESCE(done_at, ?4) ELSE NULL END,
-           doing = CASE WHEN ?3 THEN 0 ELSE doing END,
-           done = COALESCE(?3, done),
-           due_time = CASE WHEN ?5 THEN ?6 ELSE due_time END,
-           priority = COALESCE(?7, priority),
-           note = COALESCE(?8, note)
+           due_time = CASE WHEN ?3 THEN ?4 ELSE due_time END,
+           priority = COALESCE(?5, priority),
+           note = COALESCE(?6, note),
+           repeat = CASE WHEN ?7 THEN ?8 ELSE repeat END
          WHERE id = ?9 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?10)",
         title,
         due,
-        changes.done,
-        now,
         set_time,
         at,
         priority,
         note,
+        set_repeat,
+        repeat,
         id,
         user.id
     )

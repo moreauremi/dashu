@@ -50,6 +50,27 @@
         </div>
         <p class="hint">Jour et heure sont facultatifs ; une heure demande un jour.</p>
 
+        {#- Les jours ne servent qu'à « Chaque semaine » : cachés sinon (CSS, :has). -#}
+        <div class="task-repeat">
+          <label class="field">
+            <span class="field-label">Répéter</span>
+            <select name="repeat">
+              <option value=""{% if repeat.is_empty() %} selected{% endif %}>Jamais</option>
+              <option value="daily"{% if repeat == "daily" %} selected{% endif %}>Chaque jour</option>
+              <option value="weekdays"{% if repeat == "weekdays" %} selected{% endif %}>En semaine (lundi à vendredi)</option>
+              <option value="weekly"{% if repeat == "weekly" %} selected{% endif %}>Chaque semaine</option>
+              <option value="monthly"{% if repeat == "monthly" %} selected{% endif %}>Chaque mois{% if let Some(day) = month_day %} (le {{ day }}){% endif %}</option>
+            </select>
+          </label>
+          <fieldset class="task-days">
+            <legend class="field-label">Les jours</legend>
+            {%- for (n, label, on) in days %}
+            <label class="task-day"><input type="checkbox" name="d{{ n }}"{% if *on %} checked{% endif %}><span>{{ label }}</span></label>
+            {%- endfor %}
+          </fieldset>
+          <p class="hint">Cocher la tâche crée la suivante, au prochain jour de la règle après son échéance. Chaque mois : le jour de l'échéance (le 31 devient le dernier jour des mois courts). Ne plus répéter ne supprime rien.</p>
+        </div>
+
         <label class="field">
           <span class="field-label">Espace</span>
           <select name="space_id">

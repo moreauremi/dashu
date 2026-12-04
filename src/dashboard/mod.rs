@@ -549,22 +549,13 @@ pub async fn toggle_task(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    let now = time::now();
-    // Dans le SET, `done` désigne encore l'ancienne valeur : une tâche qu'on
-    // coche reçoit l'heure courante, une tâche qu'on décoche la perd.
-    let changed = sqlx::query!(
-        "UPDATE tasks SET done_at = CASE WHEN done THEN NULL ELSE ? END, done = NOT done, doing = 0
-         WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-        now,
-        id,
-        ctx.user.id
-    )
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if changed == 0 {
-        return Err(AppError::NotFound);
-    }
+    // Comme sur le Kanban : une tâche cochée quitte « En cours », et une
+    // tâche récurrente crée la suivante.
+    let done = crate::tasks::done_of(&state.db, ctx.user.id, id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let status = if done { "todo" } else { "done" };
+    crate::tasks::set_status(&state.db, ctx.user.id, id, status).await?;
     tasks_widget(&state.db, &ctx, None).await
 }
 
@@ -597,19 +588,13 @@ pub(crate) async fn set_task_done(
     id: i64,
     done: bool,
 ) -> AppResult<bool> {
-    let at = done.then(time::now);
-    let changed = sqlx::query!(
-        "UPDATE tasks SET done = ?, done_at = ?, doing = 0 WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) AND done <> ?",
-        done,
-        at,
-        id,
-        user,
-        done
-    )
-    .execute(db)
-    .await?
-    .rows_affected();
-    Ok(changed > 0)
+    match crate::tasks::done_of(db, user, id).await? {
+        Some(was) if was != done => {
+            let status = if done { "done" } else { "todo" };
+            crate::tasks::set_status(db, user, id, status).await
+        }
+        _ => Ok(false),
+    }
 }
 
 // ---------------------------------------------------------------------

@@ -57,6 +57,10 @@ fn note_prop() -> Value {
     json!({ "type": "string", "maxLength": 4000, "description": "Note libre sur la tâche" })
 }
 
+fn repeat_prop() -> Value {
+    json!({ "type": "string", "description": "Répétition : daily (chaque jour), weekdays (lundi à vendredi), weekly (le jour de l'échéance) ou weekly:1,3,5 (jours ISO, 1 = lundi), monthly (le jour de l'échéance ; le 31 devient le dernier jour des mois courts) ou monthly:15 ; chaîne vide pour ne plus répéter. Cocher la tâche crée la suivante." })
+}
+
 fn id_prop(what: &str) -> Value {
     json!({ "type": "integer", "description": format!("Identifiant de {what}") })
 }
@@ -114,6 +118,7 @@ const TOOLS: &[Tool] = &[
                 "due_time": time_prop(),
                 "priority": priority_prop(),
                 "note": note_prop(),
+                "repeat": repeat_prop(),
             })
         },
         required: &["title", "space"],
@@ -121,7 +126,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "modifier_tache",
         title: "Modifier une tâche",
-        description: "Change le titre, l'échéance (jour, heure), la priorité ou la note d'une tâche, la coche et la décoche, ou la change de colonne (status).",
+        description: "Change le titre, l'échéance (jour, heure), la priorité, la note ou la répétition d'une tâche, la coche et la décoche, ou la change de colonne (status). Cocher une tâche récurrente crée la suivante.",
         kind: Kind::Write,
         properties: || {
             json!({
@@ -133,6 +138,7 @@ const TOOLS: &[Tool] = &[
                 "due_time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^$", "description": "Heure prévue HH:MM, heure de Paris ; chaîne vide pour la retirer" },
                 "priority": priority_prop(),
                 "note": note_prop(),
+                "repeat": repeat_prop(),
             })
         },
         required: &["id"],
@@ -874,6 +880,7 @@ struct TaskEdit {
     due_time: Option<String>,
     priority: Option<String>,
     note: Option<String>,
+    repeat: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1041,6 +1048,7 @@ async fn run(
                 due_time: edit.due_time,
                 priority: edit.priority,
                 note: edit.note,
+                repeat: edit.repeat,
                 space: None,
             };
             to_value(api::task_update(state, user, edit.id, changes).await?)

@@ -3519,6 +3519,48 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: contents;
 }
 
+.task-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Les jours ne servent qu'à « Chaque semaine ». */
+.task-days {
+  display: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.task-repeat:has(option[value="weekly"]:checked) .task-days {
+  display: flex;
+}
+
+.task-days legend {
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.task-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  padding: 0 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.task-day:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .card-head + .task-add {
   border-top: 0;
 }

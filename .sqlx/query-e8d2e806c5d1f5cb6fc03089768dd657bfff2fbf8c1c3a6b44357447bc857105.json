@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.space_id\n           FROM tasks t\n           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)\n             AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)\n           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at\n           LIMIT 500",
+  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id\n           FROM tasks t\n           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)\n             AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)\n           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at\n           LIMIT 500",
   "describe": {
     "columns": [
       {
@@ -44,8 +44,13 @@
         "type_info": "Text"
       },
       {
-        "name": "space_id",
+        "name": "repeat",
         "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "space_id",
+        "ordinal": 9,
         "type_info": "Integer"
       }
     ],
@@ -61,8 +66,9 @@
       true,
       false,
       false,
+      true,
       false
     ]
   },
-  "hash": "7430af845400214f99180a9f7c20dbd4a622c8042e5ef4fd3c9fe2ca7ae445ed"
+  "hash": "e8d2e806c5d1f5cb6fc03089768dd657bfff2fbf8c1c3a6b44357447bc857105"
 }

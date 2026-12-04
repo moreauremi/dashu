@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO task_items (task_id, title, done, position)\n         SELECT ?, title, 0, position FROM task_items WHERE task_id = ? ORDER BY position, id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b09c04eab4deaa54c15b4f68200aeb73254eaea44e29925f5d6015f842af5490"
+}

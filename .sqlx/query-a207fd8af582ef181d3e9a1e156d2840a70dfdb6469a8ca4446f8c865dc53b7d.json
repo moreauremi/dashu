@@ -1,0 +1,68 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT user_id, space_id, title, note, priority, due_date, due_time, repeat, next_id\n           FROM tasks WHERE id = ? AND done = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "space_id",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "note",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "priority",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "due_date",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "due_time",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "repeat",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "next_id",
+        "ordinal": 8,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "a207fd8af582ef181d3e9a1e156d2840a70dfdb6469a8ca4446f8c865dc53b7d"
+}

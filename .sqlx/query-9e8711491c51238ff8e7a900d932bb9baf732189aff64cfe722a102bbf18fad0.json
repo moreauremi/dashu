@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", title, space_id, due_date, due_time, priority, note,\n                  done AS \"done!: bool\", doing AS \"doing!: bool\", created_at\n           FROM tasks\n           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "query": "SELECT id AS \"id!\", title, space_id, due_date, due_time, priority, note, repeat,\n                  done AS \"done!: bool\", doing AS \"doing!: bool\", created_at\n           FROM tasks\n           WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
   "describe": {
     "columns": [
       {
@@ -39,18 +39,23 @@
         "type_info": "Text"
       },
       {
-        "name": "done!: bool",
+        "name": "repeat",
         "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "done!: bool",
+        "ordinal": 8,
         "type_info": "Bool"
       },
       {
         "name": "doing!: bool",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer"
       },
       {
         "name": "created_at",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer"
       }
     ],
@@ -65,10 +70,11 @@
       true,
       false,
       false,
+      true,
       false,
       false,
       false
     ]
   },
-  "hash": "53ba918e6a252a34c8ef37a8afdcb535ce01a5ff6fe2fc6008262637e0086ee6"
+  "hash": "9e8711491c51238ff8e7a900d932bb9baf732189aff64cfe722a102bbf18fad0"
 }

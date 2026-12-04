@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET title = ?, due_date = ?, due_time = ?, priority = ?, note = ?, repeat = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "e6ddd7fc718846b3715f0accba53a2cdf1e9542d2c335efa4f21f9e6962f9fca"
+}

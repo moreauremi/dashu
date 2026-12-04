@@ -58,10 +58,11 @@
         </form>
         <div class="board-card-main">
           <a class="board-card-title" href="/tasks/{{ card.id }}" draggable="false">{{ card.title }}</a>
-          {%- if card.priority == "high" || !card.due.is_empty() || !card.items.is_empty() || card.tag.is_some() %}
+          {%- if card.priority == "high" || !card.due.is_empty() || !card.repeat.is_empty() || !card.items.is_empty() || card.tag.is_some() %}
           <p class="board-card-meta">
             {%- if card.priority == "high" %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}Priorité haute</span>{% endif %}
             {%- if !card.due.is_empty() %}<span class="board-due{% if card.late %} is-late{% endif %}">{{ crate::assets::icon("clock")|safe }}{{ card.due }}</span>{% endif %}
+            {%- if !card.repeat.is_empty() %}<span class="board-repeat" title="Se répète">{{ crate::assets::icon("refresh")|safe }}{{ card.repeat }}</span>{% endif %}
             {%- if !card.items.is_empty() %}<span class="board-items" title="Sous-tâches faites">{{ crate::assets::icon("tasks")|safe }}{{ card.items }}</span>{% endif %}
             {%- if let Some(space) = card.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
           </p>

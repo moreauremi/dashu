@@ -753,7 +753,16 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« T�
 - [x] La démo de dashu.dev/demo a son Kanban (tâches en cours, priorités, heures, sous-tâches). Test `tests/demo.rs`.
 - [ ] Sur l'iPhone, dans l'app installée : glisser une carte au doigt.
 
-**Lots 3 à 5** : à venir.
+**Lot 3, tâches récurrentes** (4 décembre 2026). Migration 0036 (`tasks.repeat`, `tasks.next_id`). Règles et dates dans `src/tasks/repeat.rs`. Toutes les coches (Kanban, détail, widget, barre de commandes, API, connecteur) passent par `tasks::set_status`, qui crée ou retire la suivante.
+
+- [x] Chaque jour, en semaine, chaque semaine (jours choisis, sinon le jour de l'échéance), chaque mois (le jour de l'échéance). La suivante tombe au bon jour pour chaque règle, fin de mois comprise (31 janvier, 28 février, 31 mars ; 29 février les années bissextiles). Tests unitaires `prochaines_dates`, test `chaque_regle_au_bon_jour`.
+- [x] Cocher garde la tâche cochée et crée la suivante (titre, espace, note, priorité, heure, règle, sous-tâches décochées) ; sans échéance, après aujourd'hui. Cocher deux fois ne la double pas. Test `cocher_une_tache_recurrente_cree_la_suivante_une_fois`.
+- [x] Décocher retire la suivante si personne n'y a touché ; modifiée (texte, colonne, sous-tâche cochée…), elle reste, et recocher ne la double pas. Même test.
+- [x] Le détail règle la répétition (jours de la semaine en cases, montrées pour « Chaque semaine » seulement) ; ne plus répéter ne supprime rien. Test `le_detail_regle_la_repetition`. La carte du Kanban montre la règle (« chaque jour », « lun., jeu. »).
+- [x] L'API et le connecteur lisent et changent `repeat` (forme courte ; `""` l'arrête) ; une règle inconnue est refusée. Test `chaque_regle_au_bon_jour`.
+- Le rappel par tâche (lot 4) sera recopié sur la suivante quand il existera.
+
+**Lots 4 et 5** : à venir.
 
 ## Écarts par rapport au cahier des charges
 

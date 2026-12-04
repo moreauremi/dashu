@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.space_id\n           FROM tasks t\n           WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "query": "SELECT t.id AS \"id!\", t.title, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id\n           FROM tasks t\n           WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
   "describe": {
     "columns": [
       {
@@ -44,8 +44,13 @@
         "type_info": "Text"
       },
       {
-        "name": "space_id",
+        "name": "repeat",
         "ordinal": 8,
+        "type_info": "Text"
+      },
+      {
+        "name": "space_id",
+        "ordinal": 9,
         "type_info": "Integer"
       }
     ],
@@ -61,8 +66,9 @@
       true,
       false,
       false,
+      true,
       false
     ]
   },
-  "hash": "ecfcf63926981518b26a454257931f693de390af576de2e02c01a2e7234c6d50"
+  "hash": "820e499fa88edaeea50729ff9ba00b03c173acb30a68e354096a7bc881a6a462"
 }
