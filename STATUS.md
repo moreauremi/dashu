@@ -1,6 +1,6 @@
 # État de la v1
 
-Mis à jour le 4 décembre 2026, branche `v1`. Version en service sur le serveur : la dernière de `v1` (a8c6654, PR #105), d'après Rémi le 4 décembre 2026 ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
+Mis à jour le 4 décembre 2026, branche `v1`. Version en service sur le serveur : b1830f0 (Réglages en menus, lots 1 à 7), mise à jour par Rémi le 4 décembre 2026 ; avant, la dernière de `v1` (a8c6654, PR #105) ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
 
 **Façon de livrer, depuis le 4 décembre 2026** (demandé par Rémi) : plus de PR. Les commits vont directement sur `v1` ; la CI de `v1` ne publie le binaire du canal `v1` que si tout passe, puis Rémi lance `dashu-update`. Ce qui est sur `v1` est donc en service au premier `dashu-update` après une CI verte. La dernière PR est la #106.
 
@@ -724,7 +724,8 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Réglages des rappels : valeurs connues seulement (400 sinon, rien ne change), « Coupé » partout possible. Test `reglages_des_rappels`. Le service worker est servi à `/sw.js`, sans connexion, et n'ouvre que des pages du site. Test `le_service_worker_est_servi_a_la_racine`.
 - [x] Vu dans Chrome sans écran (instance locale), clair et sombre, ordinateur et téléphone. **De bout en bout avec un vrai service** : permission accordée par le protocole DevTools, Chrome s'abonne auprès de Google (FCM), « Envoyer une notification d'essai » part, acceptée par Google (« dernier envoi à l'instant »).
 - Écart : les réglages des rappels ne sont pas dans l'API ni le connecteur (rien n'y déclenche de notification, comme le veut la spec ; les réglages pourront y entrer si Hermès en a besoin).
-- [ ] Sur l'iPhone, dans l'app installée : activer, recevoir l'essai, puis un vrai rappel (service d'Apple, pas encore essayé).
+- [x] Sur l'iPhone, dans l'app installée, après `dashu-update` (version b1830f0) : activé et notification d'essai reçue par le service d'Apple, le 4 décembre 2026 (« niquel ça marche », Rémi).
+- [ ] Un vrai rappel (tâches du jour, événement, cours) reçu sur l'iPhone.
 
 ## Écarts par rapport au cahier des charges
 
