@@ -18,6 +18,9 @@
 #
 # Les chemins se changent par l'environnement (tests de la CI).
 set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
 SRC="${DASHU_FILES_DIR:-/srv/dashu/fichiers}"
 ROOT="${DASHU_FILES_BACKUP_DIR:-/var/backups/dashu-fichiers}"

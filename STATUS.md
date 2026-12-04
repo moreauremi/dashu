@@ -41,7 +41,7 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 
 Rien pour la v1. À garder en tête :
 
-- **Si `/usr/local/sbin` ou `/usr/local/bin` manque dans le `PATH`** du shell ouvert par `pct enter` : `echo 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"' >> ~/.bashrc`. Sans `/usr/local/bin`, `command -v typst` répond « absent » alors que Typst est bien là (relevé le 23 novembre 2026) ; les services, eux, le trouvent.
+- **Commandes du serveur indépendantes du `PATH`** (4 décembre 2026) : `dashu-quota list` répondait « dashu: not found » sur le serveur, parce que `runuser` lançait le binaire par son nom seul ; le même défaut touchait `dashu-compte mot-de-passe` et les commandes `dashu tools` du README. Corrigé : chaque script de `deploy/lxc` pose un `PATH` complet au début et appelle `/usr/local/bin/dashu` par son chemin complet ; nouvelle commande `dashu-tools` (comme `dashu-quota`, pour `dashu tools`) ; `dashu-update` et `install.sh` installent toutes les commandes `dashu-*` du dossier (plus de liste à tenir) et ajoutent une fois le `PATH` complet au `~/.bashrc` de root. Test `tests/deploy/chemins.sh` (CI), qui échoue sur l'ancienne version ; `tests/deploy/installation.sh` vérifie `dashu-quota`, `dashu-tools` et la ligne du `.bashrc`. Reste : sur le serveur, après `dashu-update`, installer une fois `dashu-tools` (l'ancien `dashu-update` ne le connaît pas) et essayer `dashu-quota list` et `dashu-tools list`.
 
 Fait le 11 novembre : script de mesure injecté par Cloudflare désactivé (Web Analytics), client OAuth Google créé, `BASE_URL` passé à `https://app.dashu.dev`. Le soir, les sauvegardes sont passées sur le second disque, comme le demandait la spec (voir « v2 : avancement »).
 

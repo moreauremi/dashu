@@ -17,6 +17,9 @@
 # dashu, remplacement, redémarrage. Si dashu ne répond pas ensuite, la base
 # d'avant est remise en place automatiquement.
 set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
 DIR=/var/backups/dashu
 FILES_BACKUP=/var/backups/dashu-fichiers

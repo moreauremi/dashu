@@ -7,6 +7,9 @@
 # La commande demandée arrive dans SSH_ORIGINAL_COMMAND ; seules six actions
 # fixes existent. Pas de restauration ici : elle se fait à la main.
 set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 set -f
 read -r -a ARGS <<< "${SSH_ORIGINAL_COMMAND:-$*}"
 ACTION="${ARGS[0]:-}"
