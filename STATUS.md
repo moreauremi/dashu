@@ -1,6 +1,8 @@
 # État de la v1
 
-Mis à jour le 4 décembre 2026, branche `v1`. Version en service sur le serveur : la dernière de `v1` (a8c6654, PR #105), d'après Rémi le 4 décembre 2026 ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. Tout ce qui est fusionné dans `v1` est donc en service ; « pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
+Mis à jour le 4 décembre 2026, branche `v1`. Version en service sur le serveur : la dernière de `v1` (a8c6654, PR #105), d'après Rémi le 4 décembre 2026 ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
+
+**Façon de livrer, depuis le 4 décembre 2026** (demandé par Rémi) : plus de PR. Les commits vont directement sur `v1` ; la CI de `v1` ne publie le binaire du canal `v1` que si tout passe, puis Rémi lance `dashu-update`. Ce qui est sur `v1` est donc en service au premier `dashu-update` après une CI verte. La dernière PR est la #106.
 
 **En bref.** La v1 est terminée : **tous les critères d'acceptation sont vérifiés**, la plupart sur le serveur réel. dashu tourne sur le homelab, dans un conteneur LXC Debian du serveur Proxmox, joignable sur `https://app.dashu.dev` (tunnel Cloudflare) et sur le réseau Tailscale. Il sert au quotidien, sur ordinateur et sur iPhone (en app sur l'écran d'accueil). La CI GitHub tourne à chaque PR.
 
@@ -42,7 +44,7 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 Rien pour la v1. À garder en tête :
 
 - **Commandes du serveur indépendantes du `PATH`** (4 décembre 2026) : `dashu-quota list` répondait « dashu: not found » sur le serveur, parce que `runuser` lançait le binaire par son nom seul ; le même défaut touchait `dashu-compte mot-de-passe` et les commandes `dashu tools` du README. Corrigé : chaque script de `deploy/lxc` pose un `PATH` complet au début et appelle `/usr/local/bin/dashu` par son chemin complet ; nouvelle commande `dashu-tools` (comme `dashu-quota`, pour `dashu tools`) ; `dashu-update` et `install.sh` installent toutes les commandes `dashu-*` du dossier (plus de liste à tenir) et ajoutent une fois le `PATH` complet au `~/.bashrc` de root. Test `tests/deploy/chemins.sh` (CI), qui échoue sur l'ancienne version ; `tests/deploy/installation.sh` vérifie `dashu-quota`, `dashu-tools` et la ligne du `.bashrc`. Le serveur est à jour (4 décembre 2026). Reste à vérifier : `dashu-tools` est bien dans `/usr/local/sbin` (l'ancien `dashu-update` ne le connaissait pas ; sinon, relancer `dashu-update` une fois, la nouvelle version installe toutes les commandes), puis essayer `dashu-quota list` et `dashu-tools list`.
-- **Ajouter un compte depuis dashu** (signalé par Rémi le 4 décembre 2026) : Réglages › Instance montrait les adresses autorisées sans le bouton « Autoriser ». `ALLOWED_EMAILS` est dans `/etc/dashu/dashu.env` (serveur installé à la main, avant l'assistant), l'environnement prime sur la base, et la table `allowed_emails` de ce serveur est vide (la migration 0021 n'y a rien recopié). Corrigé par `dashu-compte basculer` (voir « Adresses autorisées depuis le site : avancement »). Reste, après `dashu-update` : lancer `dashu-compte basculer` une fois, puis autoriser une adresse depuis la carte.
+- **Ajouter un compte depuis dashu** (signalé par Rémi le 4 décembre 2026) : Réglages › Instance montrait les adresses autorisées sans le bouton « Autoriser ». `ALLOWED_EMAILS` est dans `/etc/dashu/dashu.env` (serveur installé à la main, avant l'assistant), l'environnement prime sur la base, et la table `allowed_emails` de ce serveur est vide (la migration 0021 n'y a rien recopié). Corrigé par `dashu-compte basculer` (PR #106, voir « Adresses autorisées depuis le site : avancement »). Reste, après `dashu-update` : lancer `dashu-compte basculer` une fois, puis autoriser une adresse depuis la carte.
 
 Fait le 11 novembre : script de mesure injecté par Cloudflare désactivé (Web Analytics), client OAuth Google créé, `BASE_URL` passé à `https://app.dashu.dev`. Le soir, les sauvegardes sont passées sur le second disque, comme le demandait la spec (voir « v2 : avancement »).
 
@@ -636,13 +638,13 @@ Demandé par Rémi le 1er décembre 2026 (`SPEC.md`, « Module Portfolio : l'IA 
 
 ## Adresses autorisées depuis le site : avancement
 
-Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« Adresses autorisées depuis le site »). Branche `adresses-depuis-le-site`, partie de `v1`, **pas encore fusionnée ni essayée sur le serveur**. Aucune migration.
+Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« Adresses autorisées depuis le site »). PR #106, fusionnée le 4 décembre 2026 sans attendre la fin de sa CI, à la demande de Rémi (la publication du binaire attend, elle, la CI verte de `v1`). **Pas encore essayée sur le serveur.** Aucune migration.
 
 - [x] Avec `ALLOWED_EMAILS` posée, la carte reste verrouillée et indique `dashu-compte basculer`. Test `l_environnement_verrouille_ses_reglages`.
 - [x] `dashu allowed-emails from-env` recopie la liste telle que dashu la lit (minuscules, espaces retirés) et remplace celle de la base : une adresse retirée du fichier entre deux bascules ne revient pas. Sans la variable, ou avec une configuration que dashu refuserait (compte de l'API hors liste), rien n'est écrit. Test `basculer_range_les_adresses_du_fichier_dans_la_base` (`tests/instance.rs`).
 - [x] Après la bascule et la relance, la carte n'est plus verrouillée : l'administratrice autorise une adresse, dashu se relance et l'adresse est en base (même test).
 - [x] `dashu-compte basculer` : la ligne `ALLOWED_EMAILS` quitte `dashu.env`, le reste du fichier et ses droits ne bougent pas, dashu redémarre une fois ; recopie ratée : rien ne change ; redémarrage raté : l'ancien fichier revient ; seconde fois : « déjà dans la base » ; liste vide : refus. `tests/deploy/comptes.sh` (CI), qui échoue sur l'ancienne version du script ; `tests/deploy/chemins.sh` passe (binaire appelé par son chemin complet sous `runuser`).
-- [x] `cargo fmt`, `cargo clippy --all-targets -- -D warnings` et `cargo test` passent en local (macOS). Les étapes Linux de la CI : sur la PR.
+- [x] `cargo fmt`, `cargo clippy --all-targets -- -D warnings` et `cargo test` passent en local (macOS). Les étapes Linux de la CI : sur `v1`.
 - Pas vu dans le navigateur : seule une phrase de la carte verrouillée change ; la carte déverrouillée est celle de l'étape 5 de « Installation simple », déjà vue.
 - [ ] Sur le serveur de Rémi, après `dashu-update` : `dashu-compte basculer`, puis une adresse autorisée depuis la carte, sur ordinateur et sur iPhone.
 

@@ -429,7 +429,7 @@ curl -fsSL https://github.com/moreauremi/dashu/releases/latest/download/SHA256SU
 
 `dashu version` affiche la version et le commit dont le binaire est issu (`dashu 1.0.0 <commit>`).
 
-**Publier une version stable.** Mettre le numéro à jour dans `Cargo.toml` (par une PR), puis, une fois fusionné sur `v1` :
+**Publier une version stable.** Mettre le numéro à jour dans `Cargo.toml` (un commit sur `v1`), puis, une fois la CI de `v1` verte :
 
 ```bash
 git tag v1.0.0 origin/v1 && git push origin v1.0.0
