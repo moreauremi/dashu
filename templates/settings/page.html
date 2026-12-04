@@ -496,10 +496,49 @@
   {% endif %}
 
   {% if section == "donnees" %}
+  {#- Stockage (src/settings/donnees.rs) : le même calcul que la jauge de
+      Fichiers ; des barres natives (<progress>), rien de calculé en style. -#}
+  <section class="card" id="stockage" aria-labelledby="s-storage">
+    <header class="card-head"><h2 id="s-storage">Stockage</h2></header>
+    <div class="card-body">
+      {% if let Some(storage) = storage %}
+      <div class="quota{% if storage.usage.alert() %} is-alert{% endif %}">
+        <progress class="quota-bar" value="{{ storage.usage.bar() }}" max="{{ storage.usage.cap }}" aria-label="Espace utilisé">{{ storage.usage.percent() }} %</progress>
+        <span class="quota-label">{{ storage.usage.label() }}</span>
+      </div>
+      {% if storage.rows.is_empty() %}
+      <p class="hint">Aucun fichier pour l'instant.</p>
+      {% else %}
+      <ul class="storage-list" role="list">
+        {% for row in storage.rows %}
+        <li class="storage-row"{% if !row.color.is_empty() %} data-accent="{{ row.color }}"{% endif %}>
+          <span class="storage-name">{% if row.color.is_empty() %}{{ crate::assets::icon("trash")|safe }}{% else %}<span class="dot" aria-hidden="true"></span>{% endif %}{{ row.name }}</span>
+          <span class="storage-size">{{ row.label }}<span class="muted"> · {{ row.count_label() }}</span></span>
+          <progress class="storage-bar" value="{{ row.size }}" max="{{ storage.usage.used.max(1) }}" aria-hidden="true"></progress>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p class="hint">Les fichiers que tu as envoyés, corbeille comprise. Temporaire (onglet Outils) : {{ storage.temporary.label }}, hors plafond. Le plafond ne se change que sur le serveur (<code>dashu quota</code>).</p>
+      {% else %}
+      <p class="hint">Les fichiers ne sont pas activés sur ce serveur.</p>
+      {% endif %}
+    </div>
+  </section>
+
   <section class="card" id="corbeille" aria-labelledby="s-trash">
     <header class="card-head"><h2 id="s-trash">Corbeille</h2></header>
     <div class="card-body">
-      <p class="hint">Ce que tu supprimes (notes, fichiers, dossiers, espaces) reste 30 jours dans la corbeille, d'où tu peux le restaurer.</p>
+      <form class="stack" method="post" action="/settings/donnees/corbeille">
+        <div class="space-choices settings-choices" role="radiogroup" aria-label="Durée de la corbeille">
+          <span class="space-choices-label">Garder</span>
+          <label class="space-choice"><input class="sr-only" type="radio" name="days" value="7"{% if trash_days == 7 %} checked{% endif %}>7 jours</label>
+          <label class="space-choice"><input class="sr-only" type="radio" name="days" value="30"{% if trash_days == 30 %} checked{% endif %}>30 jours</label>
+          <label class="space-choice"><input class="sr-only" type="radio" name="days" value="90"{% if trash_days == 90 %} checked{% endif %}>90 jours</label>
+        </div>
+        <p class="hint">Ce que tu supprimes (notes, fichiers, dossiers, espaces) reste ce temps dans la corbeille, d'où tu peux le restaurer, puis s'efface tout seul. Dans tes espaces partagés, ta durée vaut aussi pour ce que les membres suppriment. Une durée plus courte efface dans l'heure ce qui la dépasse déjà.</p>
+        <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+      </form>
       <div><a class="btn" href="/e/{{ overview_slug }}/files?dossier=corbeille">{{ crate::assets::icon("trash")|safe }}{% if trash_count == 0 %}Ouvrir la corbeille (vide){% else if trash_count == 1 %}Ouvrir la corbeille (1 élément){% else %}Ouvrir la corbeille ({{ trash_count }} éléments){% endif %}</a></div>
     </div>
   </section>

@@ -738,6 +738,9 @@ struct DeletePage {
     /// Espaces qui peuvent recevoir le contenu.
     others: Vec<Space>,
     content: Content,
+    /// Jours de garde de la corbeille : le réglage du propriétaire, qui seul
+    /// supprime un espace.
+    keep_days: i64,
 }
 
 /// `GET /settings/spaces/{id}/delete` : confirmation, avec ce que contient
@@ -762,6 +765,7 @@ pub async fn delete_page(
         space,
         others,
         content,
+        keep_days: ctx.user.trash_days,
         shell: ctx.shell("settings").await?,
     };
     Ok(web::html(page))

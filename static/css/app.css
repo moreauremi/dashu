@@ -2448,6 +2448,56 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-size: 14px;
 }
 
+/* Réglages › Données : une ligne par espace, sa taille, et sa part de ce
+   qu'occupe le compte (barre native, couleur de l'espace). */
+.storage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.storage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.storage-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.storage-name .i {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+
+.storage-size {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.storage-bar {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 4px;
+}
+
+.storage-row:not([data-accent]) .storage-bar::-webkit-progress-value {
+  background: var(--text-3);
+}
+
+.storage-row:not([data-accent]) .storage-bar::-moz-progress-bar {
+  background: var(--text-3);
+}
+
 /* Réglages › Agenda et tâches : heures de la grille, côte à côte. */
 .hours-pick {
   display: flex;
@@ -4429,6 +4479,48 @@ input.note-title::placeholder {
 
 .quota.is-alert .quota-bar {
   accent-color: var(--danger);
+}
+
+.quota-label {
+  white-space: nowrap;
+}
+
+/* Jauges (plafond, stockage par espace) dessinées par la feuille : Safari
+   sur iPhone ignore accent-color sur <progress>, et la valeur s'y voyait à
+   peine. Couleur de l'espace (data-accent), du danger au-delà de 90 %. */
+.quota-bar,
+.storage-bar {
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.quota-bar::-webkit-progress-bar,
+.storage-bar::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.quota-bar::-webkit-progress-value,
+.storage-bar::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.quota-bar::-moz-progress-bar,
+.storage-bar::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.quota.is-alert .quota-bar::-webkit-progress-value {
+  background: var(--danger);
+}
+
+.quota.is-alert .quota-bar::-moz-progress-bar {
+  background: var(--danger);
 }
 
 .folder-name,

@@ -25,7 +25,7 @@ use super::{ApiError, ApiResult, ApiUser, contenu};
 use crate::AppState;
 use crate::dashboard::layout;
 use crate::registry;
-use crate::settings::{self, agenda, display, profile};
+use crate::settings::{self, agenda, display, donnees, profile};
 use crate::spaces::{self, Person, Space, SpaceForm};
 use crate::tabbar;
 
@@ -759,6 +759,8 @@ pub(crate) struct SettingsOut {
     /// Heures de la grille ; `null` : automatique (8 h, 18 h).
     calendar_start_hour: Option<i64>,
     calendar_end_hour: Option<i64>,
+    /// Jours de garde de la corbeille de ses espaces : 7, 30 ou 90.
+    trash_days: i64,
 }
 
 /// `GET /api/v1/settings`
@@ -778,7 +780,7 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
                   launch_screen AS "launch_screen!: bool",
                   note_width, note_font,
                   spellcheck AS "spellcheck!: bool",
-                  done_tasks, cal_week, cal_start_hour, cal_end_hour
+                  done_tasks, cal_week, cal_start_hour, cal_end_hour, trash_days
            FROM users WHERE id = ?"#,
         user.id
     )
@@ -811,6 +813,7 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
         calendar_week: row.cal_week,
         calendar_start_hour: row.cal_start_hour,
         calendar_end_hour: row.cal_end_hour,
+        trash_days: row.trash_days,
     })
 }
 
@@ -840,6 +843,7 @@ pub(crate) struct SettingsChanges {
     calendar_start_hour: Option<Option<u32>>,
     #[serde(default, deserialize_with = "contenu::some")]
     calendar_end_hour: Option<Option<u32>>,
+    trash_days: Option<i64>,
 }
 
 /// `PATCH /api/v1/settings` : les champs donnés changent, les autres restent.
@@ -931,6 +935,11 @@ pub(crate) async fn settings_update(
         )
         .map_err(ApiError::bad_request)?;
     }
+    let trash_days = changes
+        .trash_days
+        .map(donnees::parse_days)
+        .transpose()
+        .map_err(ApiError::bad_request)?;
     let tabs = match &changes.mobile_tabs {
         Some(keys) => {
             // `encode` ignore un raccourci inconnu ; ici, on le dit.
@@ -984,6 +993,9 @@ pub(crate) async fn settings_update(
     }
     display::store(&state.db, user.id, &display).await?;
     agenda::store(&state.db, user.id, &planning).await?;
+    if let Some(days) = trash_days {
+        donnees::store_days(&state.db, user.id, days).await?;
+    }
     settings_read(state, user).await
 }
 

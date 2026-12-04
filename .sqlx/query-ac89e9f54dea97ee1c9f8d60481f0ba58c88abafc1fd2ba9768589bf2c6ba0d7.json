@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET trash_days = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ac89e9f54dea97ee1c9f8d60481f0ba58c88abafc1fd2ba9768589bf2c6ba0d7"
+}

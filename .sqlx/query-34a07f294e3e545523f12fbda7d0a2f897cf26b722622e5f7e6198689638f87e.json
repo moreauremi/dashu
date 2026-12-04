@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT trash_op AS \"op!: i64\" FROM folders\n           WHERE trash_root = 1 AND trash_op IS NOT NULL AND deleted_at < ?1 - 86400 * (\n               SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id\n               WHERE s.id = folders.space_id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "op!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "34a07f294e3e545523f12fbda7d0a2f897cf26b722622e5f7e6198689638f87e"
+}

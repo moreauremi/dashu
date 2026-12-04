@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT u.trash_days AS \"days!: i64\"\n           FROM spaces s JOIN users u ON u.id = s.user_id WHERE s.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "days!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "821e14855bb422efb5b27e9b20182491471a5b94ed4161f77b849a565e8ed5c9"
+}

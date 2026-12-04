@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notes WHERE trash_root = 1 AND deleted_at < ?1 - 86400 * (\n             SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id\n             WHERE s.id = notes.space_id)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "cef59aa3daa17f4ee4538c6332d89d4893cd083456d2d051122dcdbc08e18fa3"
+}

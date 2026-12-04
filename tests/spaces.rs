@@ -180,7 +180,10 @@ async fn supprimer_un_espace_en_transferant_son_contenu() {
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("Cet espace contient 1 fichier ("));
     assert!(page.body.contains("1 note et 1 tâche"));
-    assert!(page.body.contains("restent 30 jours dans la corbeille"));
+    assert!(
+        page.body.contains("restent 30 jours dans la corbeille"),
+        "durée par défaut"
+    );
     assert!(page.body.contains("Le transférer dans"));
     assert!(
         page.body

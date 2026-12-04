@@ -8,6 +8,7 @@
 pub mod agenda;
 pub mod connexions;
 pub mod display;
+pub mod donnees;
 pub mod instance;
 pub mod profile;
 pub mod space_tools;
@@ -75,7 +76,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         slug: "donnees",
         label: "Données",
-        hint: "Corbeille",
+        hint: "Stockage, corbeille",
         icon: "archive",
     },
     Menu {
@@ -127,6 +128,10 @@ struct SettingsPage {
     cal_week: String,
     start_choices: Vec<agenda::HourChoice>,
     end_choices: Vec<agenda::HourChoice>,
+    /// Données : stockage (`None` sans fichiers sur ce serveur) et durée de
+    /// la corbeille.
+    storage: Option<donnees::Storage>,
+    trash_days: i64,
     has_password: bool,
     google_linked: bool,
     google_enabled: bool,
@@ -263,6 +268,8 @@ async fn render(
         cal_week: ctx.user.cal_week.clone(),
         start_choices: Vec::new(),
         end_choices: Vec::new(),
+        storage: None,
+        trash_days: ctx.user.trash_days,
         space_tools: HashMap::new(),
         first_name: String::new(),
         last_name: String::new(),
@@ -340,6 +347,7 @@ async fn render(
                 connexions::ConnexionsCard::render_html(state, ctx.user.id).await?;
         }
         "donnees" => {
+            page.storage = donnees::storage(state, ctx.user.id).await?;
             page.trash_count = crate::trash::page::count(&state.db, ctx.user.id).await?;
             page.overview_slug = ctx
                 .spaces

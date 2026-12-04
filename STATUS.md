@@ -684,7 +684,17 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Vu dans Chrome sans écran (instance locale) : la carte en clair, et une semaine de 5 jours de 7 h à 20 h avec « + 1 ce week-end », en sombre.
 - [ ] Sur le serveur, avec le vrai flux Pronote.
 
-**Lots 4 à 7** : à venir.
+**Lot 4, données** (4 décembre 2026). Dans Données, une carte « Stockage » et la durée dans la carte « Corbeille ». Migration 0031 (`users.trash_days`, 30 par défaut).
+
+- [x] Durée de la corbeille : 7, 30 ou 90 jours ; une autre valeur, 400, rien ne change. Test `la_duree_se_regle_et_les_valeurs_inconnues_sont_refusees` (`tests/reglages_donnees.rs`), test unitaire `seules_les_durees_connues_passent`.
+- [x] La purge suit le propriétaire de l'espace : une note de l'espace d'Alice (7 jours) supprimée par Bob (90 jours) il y a 10 jours part ; celle de Bob reste ; un fichier et un espace entier d'Alice partent à 8 jours ; à 90 jours, 60 jours restent et 100 partent. Test `la_purge_suit_le_proprietaire_de_l_espace` (avec `trash::purge_at`).
+- [x] Le message après une suppression, la page Corbeille (« reste 7 jours », « effacé dans 7 jours »), la ligne Corbeille de Fichiers et la page de suppression d'un espace donnent la vraie durée ; Bob qui supprime chez Alice voit celle d'Alice. Les confirmations ne citent plus de durée (« Tu pourras l'y restaurer »). Test `les_messages_et_la_corbeille_donnent_la_vraie_duree`.
+- [x] Stockage : chaque espace du plus lourd au plus léger, puis la corbeille, avec leur part ; le total suit la jauge de Fichiers (corbeille comprise, sans Temporaire, montré à part) ; les fichiers d'un autre compte n'y sont pas ; sans `FILES_DIR`, la carte le dit. Tests `le_stockage_par_espace`, `sans_fichiers_la_carte_le_dit`.
+- [x] L'API (`trash_days`) et le connecteur suivent ; leurs descriptions de la corbeille ne promettent plus 30 jours. Test `l_api_lit_et_change_la_corbeille`.
+- [x] Vu dans Chrome sans écran (instance locale), ordinateur en clair et téléphone en sombre. Défaut vu et corrigé : les barres `<progress>` comptaient sur `accent-color`, que Safari ignore ; elles sont maintenant dessinées par la feuille, la jauge de Fichiers comprise. Le total ne passe plus à la ligne sur téléphone.
+- [ ] Sur le serveur, avec les vrais fichiers.
+
+**Lots 5 à 7** : à venir.
 
 ## Écarts par rapport au cahier des charges
 

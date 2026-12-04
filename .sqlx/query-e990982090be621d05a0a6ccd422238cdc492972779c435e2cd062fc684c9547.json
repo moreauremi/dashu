@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT trash_days FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "trash_days",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e990982090be621d05a0a6ccd422238cdc492972779c435e2cd062fc684c9547"
+}

@@ -71,6 +71,8 @@ pub struct User {
     pub cal_start_hour: Option<i64>,
     pub cal_end_hour: Option<i64>,
     pub cal_week: String,
+    /// Jours de garde de la corbeille de ses espaces : 7, 30 ou 90.
+    pub trash_days: i64,
 }
 
 impl User {
@@ -377,7 +379,8 @@ impl FromRequestParts<AppState> for Ctx {
                       launch_screen AS "launch_screen!: bool",
                       note_width, note_font,
                       spellcheck AS "spellcheck!: bool",
-                      done_tasks, cal_start_hour, cal_end_hour, cal_week
+                      done_tasks, cal_start_hour, cal_end_hour, cal_week,
+                      trash_days
                FROM users WHERE id = ?"#,
             user_id
         )

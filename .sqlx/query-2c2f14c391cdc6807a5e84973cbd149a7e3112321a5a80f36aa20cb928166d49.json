@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\" FROM spaces WHERE deleted_at < ?",
+  "query": "SELECT space_id FROM files WHERE id = ?",
   "describe": {
     "columns": [
       {
-        "name": "id!",
+        "name": "space_id",
         "ordinal": 0,
         "type_info": "Integer"
       }
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "2026fb894c76d9ad1be85e97dab2c053be6d4ed1b0f11e5a6be9212898bcd930"
+  "hash": "2c2f14c391cdc6807a5e84973cbd149a7e3112321a5a80f36aa20cb928166d49"
 }

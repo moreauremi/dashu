@@ -98,7 +98,7 @@
               <button type="submit">{% if item.pinned %}{{ crate::assets::icon("pin-off")|safe }}Désépingler{% else %}{{ crate::assets::icon("pin")|safe }}Épingler{% endif %}</button>
             </form>
             <div class="pop-sep" role="separator"></div>
-            <form method="post" action="/notes/{{ item.id }}/delete" hx-confirm="Mettre cette note à la corbeille ? Elle y reste 30 jours.">
+            <form method="post" action="/notes/{{ item.id }}/delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
               <input type="hidden" name="next" value="{{ here }}">
               <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
             </form>

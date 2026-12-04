@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\" FROM spaces WHERE deleted_at < ?1 - 86400 * (\n               SELECT trash_days FROM users WHERE id = spaces.user_id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "263f477f753e4c6f151373be517655a44ca433a8fb847ab88c756fbeec7ffa37"
+}

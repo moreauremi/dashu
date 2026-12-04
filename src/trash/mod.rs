@@ -1,8 +1,8 @@
 //! Corbeille (SPEC, « API complète et corbeille »).
 //!
 //! Supprimer une note, un fichier, un dossier ou un espace, depuis le site
-//! comme depuis l'API, le met de côté 30 jours au lieu de l'effacer : une
-//! erreur, la sienne ou celle d'un assistant, se rattrape.
+//! comme depuis l'API, le met de côté (30 jours par défaut) au lieu de
+//! l'effacer : une erreur, la sienne ou celle d'un assistant, se rattrape.
 //!
 //! Comment ce qui est dans la corbeille disparaît de partout : une note, un
 //! fichier ou un dossier supprimé passe dans l'espace « corbeille » de son
@@ -19,7 +19,10 @@
 //!   membre voit ce qui y a été supprimé et peut le restaurer. Un espace
 //!   supprimé ne se voit et ne se restaure que par son propriétaire.
 //! * Supprimer définitivement et vider la corbeille : sur le site seulement.
-//! * Au bout de 30 jours, dashu efface tout seul, fichiers du disque compris.
+//! * Au bout de 30 jours (7 ou 90 selon le réglage du propriétaire de
+//!   l'espace, Réglages › Données), dashu efface tout seul, fichiers du
+//!   disque compris. La corbeille d'un espace suit son propriétaire, y
+//!   compris pour ce qu'un membre y a supprimé.
 //! * Les tâches, les événements et les fichiers de Temporaire (onglet
 //!   Outils) ne passent pas par la corbeille.
 
@@ -32,8 +35,45 @@ use crate::folders::{self, Folder};
 use crate::time;
 use crate::web::{AppError, AppResult};
 
-/// Jours avant l'effacement définitif.
+/// Jours avant l'effacement définitif, par défaut (`users.trash_days`).
 pub const KEEP_DAYS: i64 = 30;
+/// Durées possibles, réglées par compte.
+pub const KEEP_CHOICES: &[i64] = &[7, 30, 90];
+
+/// Jours de garde dans la corbeille d'un espace (ou de son espace
+/// corbeille, qui a le même propriétaire) : le réglage de son propriétaire.
+pub async fn days_of_space(db: &SqlitePool, space_id: i64) -> sqlx::Result<i64> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT u.trash_days AS "days!: i64"
+           FROM spaces s JOIN users u ON u.id = s.user_id WHERE s.id = ?"#,
+        space_id
+    )
+    .fetch_optional(db)
+    .await?
+    .unwrap_or(KEEP_DAYS))
+}
+
+/// Jours de garde d'une note mise à la corbeille (pour le message).
+pub async fn days_of_note(db: &SqlitePool, note_id: i64) -> sqlx::Result<i64> {
+    let space = sqlx::query_scalar!("SELECT space_id FROM notes WHERE id = ?", note_id)
+        .fetch_optional(db)
+        .await?;
+    match space {
+        Some(space) => days_of_space(db, space).await,
+        None => Ok(KEEP_DAYS),
+    }
+}
+
+/// Jours de garde d'un fichier mis à la corbeille (pour le message).
+pub async fn days_of_file(db: &SqlitePool, file_id: i64) -> sqlx::Result<i64> {
+    let space = sqlx::query_scalar!("SELECT space_id FROM files WHERE id = ?", file_id)
+        .fetch_optional(db)
+        .await?;
+    match space {
+        Some(space) => days_of_space(db, space).await,
+        None => Ok(KEEP_DAYS),
+    }
+}
 /// Ce qui passe par le site (par opposition à un jeton ou une application).
 pub const VIA_SITE: &str = "le site";
 
@@ -780,27 +820,40 @@ async fn remove_from_disk(state: &AppState, keys: Vec<String>) {
     }
 }
 
-/// Efface ce qui est dans la corbeille depuis plus de 30 jours.
+/// Efface ce qui est dans la corbeille depuis plus longtemps que le réglage
+/// du propriétaire de son espace (30 jours par défaut). Un élément de la
+/// corbeille est rangé dans l'espace corbeille de son espace, qui a le même
+/// propriétaire.
 pub async fn purge(state: &AppState) -> AppResult<()> {
-    let limit = time::now() - KEEP_DAYS * 24 * 3600;
+    purge_at(state, time::now()).await
+}
+
+/// [`purge`], à l'heure donnée (tests).
+pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     let db = &state.db;
     let mut keys = sqlx::query_scalar!(
-        r#"DELETE FROM files WHERE deleted_at < ? AND trash_root = 1
+        r#"DELETE FROM files WHERE trash_root = 1 AND deleted_at < ?1 - 86400 * (
+               SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id
+               WHERE s.id = files.space_id)
            RETURNING storage_key AS "storage_key!""#,
-        limit
+        now
     )
     .fetch_all(db)
     .await?;
     sqlx::query!(
-        "DELETE FROM notes WHERE deleted_at < ? AND trash_root = 1",
-        limit
+        "DELETE FROM notes WHERE trash_root = 1 AND deleted_at < ?1 - 86400 * (
+             SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id
+             WHERE s.id = notes.space_id)",
+        now
     )
     .execute(db)
     .await?;
     let ops = sqlx::query_scalar!(
         r#"SELECT trash_op AS "op!: i64" FROM folders
-           WHERE deleted_at < ? AND trash_root = 1 AND trash_op IS NOT NULL"#,
-        limit
+           WHERE trash_root = 1 AND trash_op IS NOT NULL AND deleted_at < ?1 - 86400 * (
+               SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id
+               WHERE s.id = folders.space_id)"#,
+        now
     )
     .fetch_all(db)
     .await?;
@@ -808,8 +861,9 @@ pub async fn purge(state: &AppState) -> AppResult<()> {
         keys.extend(erase_op(db, op).await?);
     }
     let spaces = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM spaces WHERE deleted_at < ?"#,
-        limit
+        r#"SELECT id AS "id!" FROM spaces WHERE deleted_at < ?1 - 86400 * (
+               SELECT trash_days FROM users WHERE id = spaces.user_id)"#,
+        now
     )
     .fetch_all(db)
     .await?;
@@ -820,12 +874,15 @@ pub async fn purge(state: &AppState) -> AppResult<()> {
     let count = keys.len();
     remove_from_disk(state, keys).await;
     if count > 0 {
-        tracing::info!(files = count, "corbeille : effacement après 30 jours");
+        tracing::info!(
+            files = count,
+            "corbeille : effacement des éléments trop anciens"
+        );
     }
     Ok(())
 }
 
-/// L'effacement des plus de 30 jours : au démarrage, puis toutes les heures.
+/// L'effacement des éléments trop anciens : au démarrage, puis toutes les heures.
 pub fn spawn_purge(state: AppState) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));

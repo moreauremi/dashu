@@ -11,7 +11,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
-use super::{KEEP_DAYS, Kind};
+use super::Kind;
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::spaces::person_name;
@@ -232,11 +232,22 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
     let visible = visible(&ctx, &state.db).await?;
     let mine = visible.iter().filter(|e| e.by == Some(ctx.user.id)).count();
     let others = visible.len() - mine;
+    // Chaque espace garde sa corbeille selon le réglage de son propriétaire.
+    let mut keep = std::collections::HashMap::new();
+    for entry in &visible {
+        if let std::collections::hash_map::Entry::Vacant(slot) = keep.entry(entry.space_id) {
+            slot.insert(super::days_of_space(&state.db, entry.space_id).await?);
+        }
+    }
     let rows = visible
         .into_iter()
         .filter(|e| kind.is_none_or(|k| e.kind == k))
         .map(|entry| {
-            let end = entry.deleted_at + KEEP_DAYS * 24 * 3600;
+            let days = keep
+                .get(&entry.space_id)
+                .copied()
+                .unwrap_or(super::KEEP_DAYS);
+            let end = entry.deleted_at + days * 24 * 3600;
             let days = ((end - now) / (24 * 3600)).max(0);
             // Le dossier d'origine, s'il existe encore (sinon l'espace).
             let origin = match entry.kind {
@@ -284,7 +295,7 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
         },
         mine,
         others,
-        keep_days: KEEP_DAYS,
+        keep_days: ctx.user.trash_days,
         shell: ctx.shell("files").await?,
     };
     Ok(web::html(page))

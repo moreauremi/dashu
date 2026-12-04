@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.name, s.color,\n                  (s.trash_of IS NOT NULL OR s.deleted_at IS NOT NULL) AS \"trash!: bool\",\n                  count(*) AS \"files!: i64\", coalesce(sum(f.size), 0) AS \"size!: i64\"\n           FROM files f JOIN spaces s ON s.id = f.space_id\n           WHERE f.user_id = ? AND f.expires_at IS NULL\n           GROUP BY f.space_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "color",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "trash!: bool",
+        "ordinal": 2,
+        "type_info": "Null"
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 3,
+        "type_info": "Null"
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 4,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "e4721fa97bf0331b0623f1deedfe9f9846f10d9a1f54371ba4c0c4c3485a178f"
+}

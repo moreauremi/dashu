@@ -250,7 +250,7 @@
           <button type="button" popovertarget="pm-convert-{{ item.id }}" title="Crée une copie, l'original est gardé">{{ crate::assets::icon("convert")|safe }}Convertir…</button>
           {% endif %}
           <div class="pop-sep" role="separator"></div>
-          <form method="post" action="/files/{{ item.id }}/delete" hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Il y reste 30 jours.">
+          <form method="post" action="/files/{{ item.id }}/delete" hx-confirm="Mettre « {{ item.name }} » à la corbeille ? Tu pourras l'y restaurer.">
             <input type="hidden" name="next" value="{{ here }}">
             <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
           </form>

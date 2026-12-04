@@ -739,14 +739,18 @@ async fn root_rows(
     .await?;
     // La corbeille : ce qui a été supprimé, dans tous les espaces.
     let trashed = crate::trash::page::count(db, user).await?;
+    // La durée de ses propres espaces (Réglages › Données).
+    let days = sqlx::query_scalar!("SELECT trash_days FROM users WHERE id = ?", user)
+        .fetch_one(db)
+        .await?;
     let trash_row = FolderRow {
         id: None,
         name: "Corbeille".into(),
         href: crate::trash::page::PLACE.into(),
         summary: match trashed {
-            0 => "Vide · ce qui est supprimé y reste 30 jours".into(),
-            1 => "1 élément · effacé 30 jours après sa suppression".into(),
-            n => format!("{n} éléments · effacés 30 jours après leur suppression"),
+            0 => format!("Vide · ce qui est supprimé y reste {days} jours"),
+            1 => format!("1 élément · effacé {days} jours après sa suppression"),
+            n => format!("{n} éléments · effacés {days} jours après leur suppression"),
         },
         empty: trashed == 0,
         icon: "trash",
@@ -1722,9 +1726,10 @@ pub async fn delete(
         }
         None => {
             crate::trash::file(&state.db, crate::trash::Who::site(ctx.user.id), id).await?;
+            let days = crate::trash::days_of_file(&state.db, id).await?;
             ctx.flash_link(
                 "ok",
-                "Fichier mis dans la corbeille, pour 30 jours",
+                &format!("Fichier mis dans la corbeille, pour {days} jours"),
                 crate::trash::page::PLACE,
                 "Ouvrir la corbeille",
             )

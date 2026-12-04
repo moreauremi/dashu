@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM files WHERE trash_root = 1 AND deleted_at < ?1 - 86400 * (\n               SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id\n               WHERE s.id = files.space_id)\n           RETURNING storage_key AS \"storage_key!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "storage_key!",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "07bfdd009f4887f1b4c159626bf9bbd354ece54b0f263e29b325baf61ac41cd8"
+}

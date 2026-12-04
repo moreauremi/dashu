@@ -14,7 +14,7 @@
   </div>
 </header>
 
-<p class="muted files-hint">{% if shell.active.is_overview() %}Ce qui a été supprimé dans tous tes espaces.{% else %}Ce qui a été supprimé dans {{ shell.active.name }}.{% endif %} Chaque élément reste {{ keep_days }} jours, puis s'efface tout seul, fichiers du serveur compris. Dans un espace partagé, la corbeille est commune à ses membres.</p>
+<p class="muted files-hint">{% if shell.active.is_overview() %}Ce qui a été supprimé dans tous tes espaces.{% else %}Ce qui a été supprimé dans {{ shell.active.name }}.{% endif %} Chaque élément reste {{ keep_days }} jours (Réglages › Données), puis s'efface tout seul, fichiers du serveur compris. Dans un espace partagé, la corbeille est commune à ses membres et suit la durée de son propriétaire.</p>
 
 <nav class="chips" aria-label="Filtrer par sorte">
   {% for filter in filters %}

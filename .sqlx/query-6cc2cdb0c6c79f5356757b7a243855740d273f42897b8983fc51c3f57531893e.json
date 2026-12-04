@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"files!: i64\", coalesce(sum(size), 0) AS \"size!: i64\"\n           FROM files WHERE user_id = ? AND expires_at IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "files!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6cc2cdb0c6c79f5356757b7a243855740d273f42897b8983fc51c3f57531893e"
+}

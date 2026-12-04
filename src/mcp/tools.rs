@@ -227,7 +227,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "supprimer_note",
         title: "Supprimer une note",
-        description: "Met une note dans la corbeille : elle disparaît de partout, et se restaure pendant 30 jours.",
+        description: "Met une note dans la corbeille : elle disparaît de partout, et se restaure pendant la durée de la corbeille (réglée par le propriétaire de l'espace, 30 jours par défaut).",
         kind: Kind::Destructive,
         properties: || json!({ "id": id_prop("la note") }),
         required: &["id"],
@@ -299,7 +299,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "supprimer_fichier",
         title: "Supprimer un fichier",
-        description: "Met un fichier dans la corbeille (30 jours pour le restaurer) ; ses liens de partage sont révoqués.",
+        description: "Met un fichier dans la corbeille (restaurable pendant sa durée : 30 jours par défaut, selon le propriétaire de l'espace) ; ses liens de partage sont révoqués.",
         kind: Kind::Destructive,
         properties: || json!({ "id": id_prop("le fichier") }),
         required: &["id"],
@@ -373,7 +373,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "supprimer_dossier",
         title: "Supprimer un dossier",
-        description: "Met un dossier dans la corbeille avec tout ce qu'il contient (notes, fichiers, sous-dossiers) ; 30 jours pour le restaurer.",
+        description: "Met un dossier dans la corbeille avec tout ce qu'il contient (notes, fichiers, sous-dossiers) ; restaurable pendant la durée de la corbeille (30 jours par défaut, selon le propriétaire de l'espace).",
         kind: Kind::Destructive,
         properties: || json!({ "id": id_prop("le dossier") }),
         required: &["id"],
@@ -594,7 +594,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "supprimer_espace",
         title: "Supprimer un espace",
-        description: "Met un espace dans la corbeille (propriétaire seulement, pas Perso) : ses membres perdent l'accès. Dire quoi faire du contenu : content « trash » (il part avec l'espace, 30 jours pour le restaurer) ou transfer_to (il passe dans cet autre espace).",
+        description: "Met un espace dans la corbeille (propriétaire seulement, pas Perso) : ses membres perdent l'accès. Dire quoi faire du contenu : content « trash » (il part avec l'espace, restaurable pendant la durée de la corbeille du compte, 30 jours par défaut) ou transfer_to (il passe dans cet autre espace).",
         kind: Kind::Destructive,
         properties: || {
             json!({
@@ -729,7 +729,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "lire_reglages",
         title: "Lire les réglages",
-        description: "Profil et affichage du compte : prénom, nom, thème, taille de l'interface, barre latérale, raccourcis du téléphone, espace du moment, animations, écran de lancement, largeur et police des notes, correcteur orthographique, tâches cochées, semaine et heures de l'agenda.",
+        description: "Profil et affichage du compte : prénom, nom, thème, taille de l'interface, barre latérale, raccourcis du téléphone, espace du moment, animations, écran de lancement, largeur et police des notes, correcteur orthographique, tâches cochées, semaine et heures de l'agenda, durée de la corbeille.",
         kind: Kind::Read,
         properties: || json!({}),
         required: &[],
@@ -757,6 +757,7 @@ const TOOLS: &[Tool] = &[
                 "calendar_week": { "type": "string", "enum": ["auto", "5", "7"], "description": "Semaine de l'agenda : le week-end s'il s'y passe quelque chose, 5 jours, 7 jours" },
                 "calendar_start_hour": { "type": ["integer", "null"], "minimum": 0, "maximum": 23, "description": "Début de la grille de l'agenda ; null : automatique (8 h)" },
                 "calendar_end_hour": { "type": ["integer", "null"], "minimum": 1, "maximum": 24, "description": "Fin de la grille ; null : automatique (18 h)" },
+                "trash_days": { "type": "integer", "enum": [7, 30, 90], "description": "Jours de garde de la corbeille des espaces du compte (aussi pour ce que ses membres y suppriment)" },
             })
         },
         required: &[],

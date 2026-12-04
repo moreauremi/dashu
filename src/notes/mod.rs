@@ -1094,11 +1094,13 @@ pub async fn delete(
     Path(id): Path<i64>,
     axum::Form(form): axum::Form<DeleteForm>,
 ) -> AppResult<Response> {
-    // Dans la corbeille, pas effacée : 30 jours pour la restaurer.
+    // Dans la corbeille, pas effacée : le temps réglé par le propriétaire
+    // de l'espace (30 jours par défaut) pour la restaurer.
     crate::trash::note(&state.db, crate::trash::Who::site(ctx.user.id), id).await?;
+    let days = crate::trash::days_of_note(&state.db, id).await?;
     ctx.flash_link(
         "ok",
-        "Note mise dans la corbeille, pour 30 jours",
+        &format!("Note mise dans la corbeille, pour {days} jours"),
         crate::trash::page::PLACE,
         "Ouvrir la corbeille",
     )
