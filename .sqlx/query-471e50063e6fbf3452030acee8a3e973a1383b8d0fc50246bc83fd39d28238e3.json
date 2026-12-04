@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.space_id, n.folder_id, n.title, n.body_md, n.updated_at\n           FROM notes n JOIN spaces s ON s.id = n.space_id\n           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL\n             AND n.deleted_at IS NULL\n           ORDER BY n.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "space_id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "folder_id",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "body_md",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "471e50063e6fbf3452030acee8a3e973a1383b8d0fc50246bc83fd39d28238e3"
+}

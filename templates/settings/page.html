@@ -526,6 +526,17 @@
     </div>
   </section>
 
+  {#- Export (src/export/mod.rs) : une vraie navigation, l'archive arrive en
+      téléchargement, écrite au fil de l'eau. -#}
+  <section class="card" id="export" aria-labelledby="s-export">
+    <header class="card-head"><h2 id="s-export">Exporter mes données</h2></header>
+    <div class="card-body">
+      <p>Une archive ZIP de tout ce qui t'appartient : tes notes en Markdown, tes fichiers avec leur nom, rangés par espace et par dossier, tes tâches (tableur) et tes événements (agenda à importer).</p>
+      <div><a class="btn" href="/settings/donnees/export.zip" hx-boost="false" download>{{ crate::assets::icon("download")|safe }}Télécharger l'archive</a></div>
+      <p class="hint">Les espaces que tu as rejoints, la corbeille et Temporaire n'y sont pas. Sans compression : l'archive fait à peu près la taille de tes fichiers ; elle s'écrit pendant le téléchargement.</p>
+    </div>
+  </section>
+
   <section class="card" id="corbeille" aria-labelledby="s-trash">
     <header class="card-head"><h2 id="s-trash">Corbeille</h2></header>
     <div class="card-body">

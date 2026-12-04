@@ -76,7 +76,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         slug: "donnees",
         label: "Données",
-        hint: "Stockage, corbeille",
+        hint: "Stockage, export, corbeille",
         icon: "archive",
     },
     Menu {

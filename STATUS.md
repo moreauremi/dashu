@@ -694,7 +694,16 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Vu dans Chrome sans écran (instance locale), ordinateur en clair et téléphone en sombre. Défaut vu et corrigé : les barres `<progress>` comptaient sur `accent-color`, que Safari ignore ; elles sont maintenant dessinées par la feuille, la jauge de Fichiers comprise. Le total ne passe plus à la ligne sur téléphone.
 - [ ] Sur le serveur, avec les vrais fichiers.
 
-**Lots 5 à 7** : à venir.
+**Lot 6, exporter mes données** (4 décembre 2026). Dans Données, « Télécharger l'archive » (`GET /settings/donnees/export.zip`). Fait avant le lot 5, qui touche aux sessions et sera présenté à Rémi avant d'être poussé. Aucune migration, aucune dépendance : l'écrivain ZIP est dans `src/export/zip.rs`.
+
+- [x] L'archive se lit avec un outil standard : Python `zipfile` (avec la vérification de chaque CRC-32) dans les tests, et à la main `unzip -t` et `ditto -x -k` (l'utilitaire d'archive de macOS) sur une archive d'une instance locale. Tests `l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre` (`tests/export.rs`), tests unitaires du CRC-32 (valeur de référence), de l'heure DOS, de la structure ZIP64 et d'une entrée plus grosse que le tampon.
+- [x] Elle contient ce qu'elle annonce : notes en Markdown rangées par espace et par dossier (`notes/École/Réseaux _ TD/VLAN.md`, noms nettoyés, doublons « (2) »), fichiers tels quels, `taches.csv` (séparateur `;`, champs entre guillemets, pas de formule exécutable), `agenda.ics` (texte échappé, lignes pliées à 75 octets), `LISEZMOI.txt`.
+- [x] Rien d'un autre compte : ni les notes de Bob, ni celles de l'espace de Bob qu'Alice a rejoint ; l'export de Bob, lui, les contient. Ni la corbeille, ni Temporaire. Même test.
+- [x] Écrite au fil de l'eau (tampon de 64 Kio entre l'écriture et la réponse), jamais recompressée (`Content-Disposition`) ; un export à la fois par compte (sinon le message, et retour à Données) ; un fichier absent du disque est noté dans `erreurs.txt`, l'export continue. Test `un_export_a_la_fois_et_un_fichier_absent_est_signale`. Sans connexion : vers la page de connexion (`il_faut_etre_connecte`).
+- [x] Vu dans Chrome sans écran (instance locale) : la carte, en sombre.
+- [ ] Sur le serveur : un vrai export (taille, durée, mémoire du service pendant l'export) et l'ouverture de l'archive sur l'iPhone (app Fichiers).
+
+**Lots 5 et 7** : à venir (sensibles : présentés à Rémi avant d'être poussés).
 
 ## Écarts par rapport au cahier des charges
 

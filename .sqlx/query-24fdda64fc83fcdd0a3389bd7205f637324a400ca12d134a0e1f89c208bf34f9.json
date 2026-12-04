@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!\", f.parent_id, f.name FROM folders f\n           JOIN spaces s ON s.id = f.space_id\n           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL\n             AND f.deleted_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "parent_id",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "24fdda64fc83fcdd0a3389bd7205f637324a400ca12d134a0e1f89c208bf34f9"
+}

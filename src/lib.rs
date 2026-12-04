@@ -13,6 +13,7 @@ pub mod dashboard;
 pub mod db;
 #[cfg(feature = "demo")]
 pub mod demo;
+pub mod export;
 pub mod files;
 pub mod folders;
 pub mod instance;
@@ -82,6 +83,8 @@ pub struct AppState {
     pub restart: Arc<restart::Restart>,
     /// Le pilote du portfolio (module Portfolio), `None` s'il n'est pas réglé.
     pub portfolio: Option<Arc<portfolio::pilot::Pilot>>,
+    /// Comptes dont l'export des données est en cours (un à la fois).
+    pub exports: export::Running,
 }
 
 impl AppState {
@@ -111,6 +114,7 @@ impl AppState {
             installed: Arc::default(),
             setup_code: setup::new_code().into(),
             restart: Arc::default(),
+            exports: Arc::default(),
         })
     }
 }
@@ -415,6 +419,7 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/donnees/corbeille",
             post(settings::donnees::save_trash),
         )
+        .route("/settings/donnees/export.zip", get(export::download))
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/settings/password", post(settings::set_password))
         // Réglages › Instance, pour l'administrateur

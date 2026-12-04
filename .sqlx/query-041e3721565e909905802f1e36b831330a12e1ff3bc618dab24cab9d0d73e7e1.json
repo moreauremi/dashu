@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.space_id, t.title, t.due_date, t.done AS \"done!: bool\", t.done_at, t.created_at\n           FROM tasks t JOIN spaces s ON s.id = t.space_id\n           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL\n           ORDER BY t.space_id, t.done, t.due_date, t.created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "space_id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "due_date",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "done!: bool",
+        "ordinal": 3,
+        "type_info": "Bool"
+      },
+      {
+        "name": "done_at",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "041e3721565e909905802f1e36b831330a12e1ff3bc618dab24cab9d0d73e7e1"
+}

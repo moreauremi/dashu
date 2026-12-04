@@ -1,0 +1,530 @@
+//! Exporter mes données (SPEC, « Réglages en menus », lot 6) : une archive
+//! ZIP de tout ce qui appartient au compte, téléchargée depuis Réglages ›
+//! Données.
+//!
+//! * `notes/<espace>/<dossier>/…/<titre>.md` : chaque note, en Markdown
+//!   (le titre en `# Titre`, comme « Télécharger » d'une note) ;
+//! * `fichiers/<espace>/<dossier>/…/<nom>` : chaque fichier, tel quel ;
+//! * `taches.csv` (séparateur `;`, pour Excel en français) ;
+//! * `agenda.ics` : les événements créés dans dashu ;
+//! * `LISEZMOI.txt` : ce qu'il y a dedans, et ce qui n'y est pas.
+//!
+//! Seuls les espaces du compte (archivés compris) : ni les espaces rejoints,
+//! qui appartiennent à leur propriétaire, ni la corbeille, ni Temporaire.
+//!
+//! L'archive s'écrit au fil de l'eau dans la réponse (`zip`) : la mémoire de
+//! dashu ne dépend pas de la taille du compte. Un export à la fois par
+//! compte ; un fichier absent du disque est noté dans `erreurs.txt` au lieu
+//! d'arrêter l'export.
+
+pub mod zip;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use tokio::io::AsyncWrite;
+
+use crate::AppState;
+use crate::auth::session::Ctx;
+use crate::time;
+use crate::web::{AppResult, see_other};
+
+use self::zip::{ZipWriter, dos_time};
+
+/// Comptes dont un export est en cours.
+pub type Running = Arc<Mutex<HashSet<i64>>>;
+
+/// Tant qu'elle vit, l'export du compte est « en cours ».
+struct Guard {
+    running: Running,
+    user: i64,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        if let Ok(mut set) = self.running.lock() {
+            set.remove(&self.user);
+        }
+    }
+}
+
+/// `GET /settings/donnees/export.zip`
+pub async fn download(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    let user = ctx.user.id;
+    let started = state
+        .exports
+        .lock()
+        .map(|mut set| set.insert(user))
+        .unwrap_or(false);
+    if !started {
+        ctx.flash_error("Un export est déjà en cours : attends qu'il se termine.")
+            .await?;
+        return Ok(see_other("/settings/donnees"));
+    }
+    let guard = Guard {
+        running: state.exports.clone(),
+        user,
+    };
+    let email = ctx.user.email.clone();
+    let now = time::now();
+    let (writer, reader) = tokio::io::duplex(64 * 1024);
+    let task_state = state.clone();
+    tokio::spawn(async move {
+        let _guard = guard;
+        if let Err(error) = write(&task_state, user, &email, now, writer).await {
+            // Le plus souvent : le téléchargement a été interrompu.
+            tracing::warn!(user_id = user, "export interrompu : {error}");
+        }
+    });
+
+    let filename = format!(
+        "hermes-dashboard-{}.zip",
+        time::paris_date(now).format("%Y-%m-%d")
+    );
+    let mut response = Body::from_stream(tokio_util::io::ReaderStream::new(reader)).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        crate::files::attachment(&filename),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(crate::files::FILE_CSP),
+    );
+    tracing::info!(user_id = user, "export des données");
+    Ok(response)
+}
+
+/// Un nom sûr pour un chemin d'archive : sans séparateur ni caractère que
+/// Windows refuse, sans point ni espace aux bouts, 120 caractères au plus.
+fn clean(name: &str, fallback: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(120)
+        .collect();
+    let cleaned = cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if cleaned.is_empty() {
+        fallback.to_string()
+    } else {
+        cleaned.to_string()
+    }
+}
+
+/// Garde les chemins uniques (sans tenir compte de la casse, pour macOS et
+/// Windows) : « Note.md », puis « Note (2).md ».
+#[derive(Default)]
+struct Names(HashSet<String>);
+
+impl Names {
+    fn unique(&mut self, path: &str) -> String {
+        if self.0.insert(path.to_lowercase()) {
+            return path.to_string();
+        }
+        let (stem, ext) = match path.rfind('.') {
+            Some(dot) if dot > path.rfind('/').map_or(0, |s| s + 1) => path.split_at(dot),
+            _ => (path, ""),
+        };
+        (2..)
+            .map(|n| format!("{stem} ({n}){ext}"))
+            .find(|candidate| self.0.insert(candidate.to_lowercase()))
+            .expect("un nom libre")
+    }
+}
+
+/// Heure et date DOS d'un instant, à l'heure de Paris.
+fn modified(ts: i64) -> (u16, u16) {
+    dos_time(time::paris(ts).naive_local())
+}
+
+/// Écrit l'archive du compte dans `out`.
+async fn write<W: AsyncWrite + Unpin>(
+    state: &AppState,
+    user: i64,
+    email: &str,
+    now: i64,
+    out: W,
+) -> anyhow::Result<()> {
+    let db = &state.db;
+    let mut zip = ZipWriter::new(out);
+    let stamp = modified(now);
+
+    // Les espaces du compte, archivés compris ; un dossier par espace, au
+    // nom unique.
+    let spaces = sqlx::query!(
+        r#"SELECT id AS "id!", name FROM spaces
+           WHERE user_id = ? AND trash_of IS NULL AND deleted_at IS NULL
+           ORDER BY position, id"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    let mut space_dirs: HashMap<i64, String> = HashMap::new();
+    let mut taken = Names::default();
+    for space in &spaces {
+        let dir = taken.unique(&clean(&space.name, "Espace"));
+        space_dirs.insert(space.id, dir);
+    }
+    let space_names: HashMap<i64, String> = spaces.iter().map(|s| (s.id, s.name.clone())).collect();
+
+    // Les dossiers de ces espaces : leur chemin, depuis l'espace.
+    let folders = sqlx::query!(
+        r#"SELECT f.id AS "id!", f.parent_id, f.name FROM folders f
+           JOIN spaces s ON s.id = f.space_id
+           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+             AND f.deleted_at IS NULL"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    let parents: HashMap<i64, (Option<i64>, String)> = folders
+        .into_iter()
+        .map(|f| (f.id, (f.parent_id, clean(&f.name, "Dossier"))))
+        .collect();
+    let folder_path = |mut id: Option<i64>| {
+        let mut parts = Vec::new();
+        // Cinq niveaux au plus ; la borne protège d'une boucle en base.
+        while let Some(current) = id {
+            let Some((parent, name)) = parents.get(&current) else {
+                break;
+            };
+            parts.push(name.clone());
+            id = *parent;
+            if parts.len() > 8 {
+                break;
+            }
+        }
+        parts.reverse();
+        parts
+    };
+    let place = |root: &str, space: i64, folder: Option<i64>| {
+        let mut path = vec![root.to_string(), space_dirs[&space].clone()];
+        path.extend(folder_path(folder));
+        path.join("/")
+    };
+
+    let mut names = Names::default();
+    let readme = readme(email, now);
+    zip.add_bytes("LISEZMOI.txt", stamp, readme.as_bytes())
+        .await?;
+
+    // Notes.
+    let notes = sqlx::query!(
+        r#"SELECT n.space_id, n.folder_id, n.title, n.body_md, n.updated_at
+           FROM notes n JOIN spaces s ON s.id = n.space_id
+           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+             AND n.deleted_at IS NULL
+           ORDER BY n.id"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    for note in &notes {
+        let dir = place("notes", note.space_id, note.folder_id);
+        let path = names.unique(&format!("{dir}/{}.md", clean(&note.title, "Sans titre")));
+        let body = crate::notes::export::markdown_file(&note.title, &note.body_md);
+        zip.add_bytes(&path, modified(note.updated_at), body.as_bytes())
+            .await?;
+    }
+
+    // Fichiers, lus sur le disque au fil de l'eau.
+    let mut missing = Vec::new();
+    if let Some(files) = &state.config.files {
+        let rows = sqlx::query!(
+            r#"SELECT f.space_id, f.folder_id, f.name, f.storage_key, f.updated_at
+               FROM files f JOIN spaces s ON s.id = f.space_id
+               WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+                 AND f.deleted_at IS NULL AND f.expires_at IS NULL
+               ORDER BY f.id"#,
+            user
+        )
+        .fetch_all(db)
+        .await?;
+        for file in rows {
+            let dir = place("fichiers", file.space_id, file.folder_id);
+            let path = names.unique(&format!("{dir}/{}", clean(&file.name, "fichier")));
+            let stored = crate::files::stored_path(&files.dir, &file.storage_key);
+            match tokio::fs::File::open(&stored).await {
+                Ok(content) => {
+                    zip.add_reader(&path, modified(file.updated_at), content)
+                        .await?;
+                }
+                Err(_) => missing.push(path),
+            }
+        }
+    }
+
+    // Tâches.
+    let tasks = sqlx::query!(
+        r#"SELECT t.space_id, t.title, t.due_date, t.done AS "done!: bool", t.done_at, t.created_at
+           FROM tasks t JOIN spaces s ON s.id = t.space_id
+           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+           ORDER BY t.space_id, t.done, t.due_date, t.created_at"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    let mut csv = String::from("\u{feff}espace;titre;échéance;faite;cochée le;créée le\r\n");
+    for task in &tasks {
+        let day = |ts: i64| time::paris(ts).format("%Y-%m-%d %H:%M").to_string();
+        let row = [
+            space_names.get(&task.space_id).cloned().unwrap_or_default(),
+            task.title.clone(),
+            task.due_date.clone().unwrap_or_default(),
+            if task.done { "oui" } else { "non" }.to_string(),
+            task.done_at.map(day).unwrap_or_default(),
+            day(task.created_at),
+        ];
+        csv.push_str(
+            &row.iter()
+                .map(|v| csv_field(v))
+                .collect::<Vec<_>>()
+                .join(";"),
+        );
+        csv.push_str("\r\n");
+    }
+    zip.add_bytes("taches.csv", stamp, csv.as_bytes()).await?;
+
+    // Événements créés dans dashu.
+    let events = sqlx::query!(
+        r#"SELECT e.id AS "id!", e.space_id, e.title, e.location, e.starts_at, e.ends_at,
+                  e.all_day AS "all_day!: bool", e.updated_at
+           FROM events e JOIN spaces s ON s.id = e.space_id
+           WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
+           ORDER BY e.starts_at"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    let mut ics = Ics::new(now);
+    for event in &events {
+        ics.event(&IcsEvent {
+            id: event.id,
+            title: &event.title,
+            location: &event.location,
+            category: space_names.get(&event.space_id).map_or("", String::as_str),
+            starts_at: event.starts_at,
+            ends_at: event.ends_at,
+            all_day: event.all_day,
+            updated_at: event.updated_at,
+        });
+    }
+    zip.add_bytes("agenda.ics", stamp, ics.finish().as_bytes())
+        .await?;
+
+    if !missing.is_empty() {
+        let text = format!(
+            "Ces fichiers sont en base mais absents du disque du serveur : ils ne sont pas dans l'archive.\r\n\r\n{}\r\n",
+            missing.join("\r\n")
+        );
+        zip.add_bytes("erreurs.txt", stamp, text.as_bytes()).await?;
+    }
+    zip.finish().await?;
+    Ok(())
+}
+
+fn readme(email: &str, now: i64) -> String {
+    let when = time::paris(now).format("%d/%m/%Y à %H:%M");
+    format!(
+        "Export de {app}, le {when} (heure de Paris), compte {email}.\r\n\
+         \r\n\
+         notes/      une note par fichier Markdown (.md), rangées par espace et par dossier\r\n\
+         fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
+         taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
+         agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
+         \r\n\
+         Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
+         propriétaire), la corbeille, Temporaire, les agendas iCal importés (Pronote),\r\n\
+         les réglages et les jetons.\r\n",
+        app = crate::assets::APP_NAME,
+    )
+}
+
+/// Un champ CSV : entre guillemets s'il contient `;`, `"` ou un retour à la
+/// ligne (les guillemets doublés). Un champ qui commence par `=`, `+`, `-`
+/// ou `@` est précédé d'une apostrophe : un tableur ne doit pas l'exécuter
+/// comme une formule.
+fn csv_field(value: &str) -> String {
+    let value = if value.starts_with(['=', '+', '-', '@']) {
+        format!("'{value}")
+    } else {
+        value.to_string()
+    };
+    if value.contains([';', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value
+    }
+}
+
+struct IcsEvent<'a> {
+    id: i64,
+    title: &'a str,
+    location: &'a str,
+    category: &'a str,
+    starts_at: i64,
+    ends_at: i64,
+    all_day: bool,
+    updated_at: i64,
+}
+
+/// Un agenda iCalendar (RFC 5545) : lignes en CRLF, pliées à 75 octets.
+struct Ics {
+    out: String,
+    stamp: String,
+}
+
+fn utc(ts: i64) -> String {
+    chrono::DateTime::from_timestamp(ts, 0)
+        .unwrap_or_default()
+        .format("%Y%m%dT%H%M%SZ")
+        .to_string()
+}
+
+/// Échappe un texte iCalendar : `\`, `;`, `,` et les retours à la ligne.
+fn ics_text(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace(';', "\\;")
+        .replace(',', "\\,")
+        .replace("\r\n", "\\n")
+        .replace(['\n', '\r'], "\\n")
+}
+
+impl Ics {
+    fn new(now: i64) -> Self {
+        let mut ics = Ics {
+            out: String::new(),
+            stamp: utc(now),
+        };
+        ics.line("BEGIN:VCALENDAR");
+        ics.line("VERSION:2.0");
+        ics.line(&format!("PRODID:-//{}//dashu//FR", crate::assets::APP_NAME));
+        ics.line("CALSCALE:GREGORIAN");
+        ics
+    }
+
+    /// Ajoute une ligne, pliée : 75 octets au plus, la suite après un
+    /// retour et une espace, sans couper un caractère.
+    fn line(&mut self, text: &str) {
+        let mut width = 0;
+        for c in text.chars() {
+            let len = c.len_utf8();
+            if width + len > 75 {
+                self.out.push_str("\r\n ");
+                width = 1;
+            }
+            self.out.push(c);
+            width += len;
+        }
+        self.out.push_str("\r\n");
+    }
+
+    fn event(&mut self, event: &IcsEvent<'_>) {
+        self.line("BEGIN:VEVENT");
+        self.line(&format!("UID:evenement-{}@dashu", event.id));
+        let stamp = self.stamp.clone();
+        self.line(&format!("DTSTAMP:{stamp}"));
+        self.line(&format!("LAST-MODIFIED:{}", utc(event.updated_at)));
+        if event.all_day {
+            let day = |ts: i64| time::paris_date(ts).format("%Y%m%d").to_string();
+            self.line(&format!("DTSTART;VALUE=DATE:{}", day(event.starts_at)));
+            self.line(&format!("DTEND;VALUE=DATE:{}", day(event.ends_at)));
+        } else {
+            self.line(&format!("DTSTART:{}", utc(event.starts_at)));
+            self.line(&format!("DTEND:{}", utc(event.ends_at)));
+        }
+        self.line(&format!("SUMMARY:{}", ics_text(event.title)));
+        if !event.location.is_empty() {
+            self.line(&format!("LOCATION:{}", ics_text(event.location)));
+        }
+        if !event.category.is_empty() {
+            self.line(&format!("CATEGORIES:{}", ics_text(event.category)));
+        }
+        self.line("END:VEVENT");
+    }
+
+    fn finish(mut self) -> String {
+        self.line("END:VCALENDAR");
+        self.out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noms_surs_et_uniques() {
+        assert_eq!(clean("Cours / TD : réseaux?", "x"), "Cours _ TD _ réseaux_");
+        assert_eq!(clean("  ..  ", "Sans titre"), "Sans titre");
+        assert_eq!(clean("..", "Sans titre"), "Sans titre");
+        assert_eq!(clean("a\u{0}b", "x"), "a_b");
+        assert_eq!(clean(&"é".repeat(200), "x").chars().count(), 120);
+        let mut names = Names::default();
+        assert_eq!(names.unique("notes/Perso/Note.md"), "notes/Perso/Note.md");
+        assert_eq!(
+            names.unique("notes/Perso/note.md"),
+            "notes/Perso/note (2).md"
+        );
+        assert_eq!(
+            names.unique("notes/Perso/Note.md"),
+            "notes/Perso/Note (3).md"
+        );
+        assert_eq!(names.unique("fichiers/v1.2/sans"), "fichiers/v1.2/sans");
+        assert_eq!(names.unique("fichiers/v1.2/sans"), "fichiers/v1.2/sans (2)");
+    }
+
+    #[test]
+    fn champs_csv() {
+        assert_eq!(csv_field("simple"), "simple");
+        assert_eq!(csv_field("a;b"), "\"a;b\"");
+        assert_eq!(csv_field("il a dit \"oui\""), "\"il a dit \"\"oui\"\"\"");
+        assert_eq!(csv_field("=SOMME(A1)"), "'=SOMME(A1)");
+        assert_eq!(csv_field("-2"), "'-2");
+    }
+
+    #[test]
+    fn agenda_ics() {
+        let mut ics = Ics::new(0);
+        ics.event(&IcsEvent {
+            id: 7,
+            title: "Cours, TD; réseau\\x",
+            location: "",
+            category: "École",
+            starts_at: 1_765_184_400, // 8 décembre 2025, 9 h UTC
+            ends_at: 1_765_188_000,
+            all_day: false,
+            updated_at: 0,
+        });
+        let long = "é".repeat(60);
+        ics.line(&format!("SUMMARY:{long}"));
+        let text = ics.finish();
+        assert!(text.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+        assert!(text.contains("SUMMARY:Cours\\, TD\\; réseau\\\\x\r\n"));
+        assert!(text.contains("UID:evenement-7@dashu\r\n"));
+        assert!(text.contains("DTSTART:20251208T090000Z\r\n"));
+        assert!(text.ends_with("END:VCALENDAR\r\n"));
+        for line in text.split("\r\n") {
+            assert!(line.len() <= 75, "ligne trop longue : {line}");
+        }
+    }
+}
