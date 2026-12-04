@@ -67,7 +67,7 @@
 
     <h3 class="instance-title">Adresses autorisées</h3>
     {% if emails_locked %}
-    <p class="hint">Fixées sur le serveur (<code>ALLOWED_EMAILS</code>, <code>dashu-compte</code>) :</p>
+    <p class="hint">Fixées sur le serveur (<code>ALLOWED_EMAILS</code>, <code>dashu-compte</code>). Pour les gérer ici, lance une fois <code>dashu-compte basculer</code> en root sur le serveur :</p>
     {% else %}
     <p class="hint">Chaque adresse a son propre compte, qui naît à sa première connexion (Google, ou <code>dashu-compte mot-de-passe</code> sur le serveur). Retirer une adresse coupe son accès ; ses données restent.</p>
     {% endif %}
