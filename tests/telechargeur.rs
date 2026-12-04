@@ -298,3 +298,63 @@ async fn un_lien_symbolique_n_est_pas_range() {
     assert_eq!(files, 0);
     assert!(secret.exists());
 }
+
+/// Le fichier des DNS du conteneur est remplacé (Tailscale le fait toutes les
+/// 9 à 10 heures) : le montage de l'unité saute, et le service n'a plus ses
+/// DNS. Il s'arrête alors sans prendre la tâche qui arrive, pour que systemd
+/// le relance avec les siens ; un fichier réécrit à l'identique ne l'arrête
+/// pas.
+#[tokio::test]
+async fn sans_ses_dns_le_service_s_arrete_sans_prendre_de_tache() {
+    use std::time::{Duration, Instant};
+
+    let app = TestApp::with_downloader().await;
+    let resolv = app.work_dir.join("resolv.conf");
+    let publics = "nameserver 1.1.1.1\nnameserver 9.9.9.9\n";
+    std::fs::create_dir_all(&app.work_dir).unwrap();
+    std::fs::write(&resolv, publics).unwrap();
+
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (work, path) = (app.work_dir.clone(), resolv.clone());
+    std::thread::spawn(move || {
+        let _ = tx.send(telechargeur::run_with(&work, None, &path));
+    });
+    // Il a démarré : il a écrit son état.
+    let status = app.work_dir.join(telechargeur::DIR).join("service");
+    let start = Instant::now();
+    while !status.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "service pas démarré"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Réécrit à l'identique : le service continue (plus d'un tour de boucle).
+    std::fs::write(&resolv, publics).unwrap();
+    assert!(rx.recv_timeout(Duration::from_secs(3)).is_err());
+
+    // Remplacé comme le fait Tailscale : un autre fichier renommé par-dessus.
+    let other = app.work_dir.join("resolv.conf.tailscale");
+    std::fs::write(&other, "nameserver 100.100.100.100\n").unwrap();
+    std::fs::rename(&other, &resolv).unwrap();
+    // Une tâche arrive.
+    let job = telechargeur::job_dir(&app.work_dir, 1);
+    std::fs::create_dir_all(&job).unwrap();
+    let spec = telechargeur::DownloadSpec {
+        url: VIDEO.into(),
+        to: telechargeur::Format::Mp3,
+        max_bytes: MAX_UPLOAD,
+    };
+    std::fs::write(job.join("job.json"), serde_json::to_vec(&spec).unwrap()).unwrap();
+
+    let stopped = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("le service aurait dû s'arrêter");
+    let error = format!("{:#}", stopped.unwrap_err());
+    assert!(error.contains("resolv.conf"), "{error}");
+    assert!(
+        !job.join("started").exists(),
+        "la tâche attend le service relancé"
+    );
+}

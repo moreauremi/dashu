@@ -16,7 +16,9 @@
 //! Le service a Internet, mais pas le réseau de la maison : `IPAddressDeny`
 //! (deploy/lxc/dashu-download.service). Dans un conteneur, systemd peut
 //! ignorer ce filtre et lancer le service sans lui : le service le vérifie
-//! donc lui-même ([`firewall_active`]) et ne télécharge rien sans lui.
+//! donc lui-même ([`firewall_active`]) et ne télécharge rien sans lui. Il
+//! surveille aussi ses DNS ([`Dns`]), qui sautent quand le fichier
+//! `/etc/resolv.conf` du conteneur est remplacé.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -548,9 +550,62 @@ fn check_and_report(dir: &FsPath) -> bool {
     active
 }
 
-/// Boucle du service : un téléchargement à la fois. Ne rend jamais la main,
-/// sauf erreur au démarrage.
+/// Fichier des DNS, lu par yt-dlp comme par tout programme.
+pub const RESOLV_CONF: &str = "/etc/resolv.conf";
+
+/// Les DNS du service, tels qu'au démarrage.
+///
+/// L'unité pose le fichier du service (des résolveurs publics) sur
+/// `/etc/resolv.conf` (`BindReadOnlyPaths`). Quand le fichier du conteneur
+/// est remplacé par un autre, le noyau décroche ce montage : le service
+/// retombe sur le résolveur de Tailscale, que son pare-feu bloque, et plus
+/// aucun nom ne se résout. Tailscale le remplace toutes les 9 à 10 heures
+/// sur le serveur (vu le 4 décembre 2026 : tous les téléchargements
+/// échouaient depuis une semaine). Un montage ne se refait pas sans droits :
+/// le service s'arrête donc, entre deux téléchargements, dès que le fichier
+/// a changé, et systemd le relance (`Restart=on-failure`) avec le sien.
+pub struct Dns {
+    path: PathBuf,
+    start: Option<Vec<u8>>,
+}
+
+impl Dns {
+    pub fn new(path: &FsPath) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            start: fs::read(path).ok(),
+        }
+    }
+
+    /// Erreur si le fichier n'est plus celui du démarrage.
+    pub fn check(&self) -> anyhow::Result<()> {
+        if fs::read(&self.path).ok() == self.start {
+            return Ok(());
+        }
+        tracing::error!(
+            path = %self.path.display(),
+            "DNS du service remplacés (fichier du conteneur réécrit, par Tailscale ?) : arrêt, systemd relance le service avec les siens"
+        );
+        anyhow::bail!(
+            "{} a changé depuis le démarrage : le service n'a plus ses DNS",
+            self.path.display()
+        )
+    }
+}
+
+/// Boucle du service : un téléchargement à la fois. Ne rend la main qu'en
+/// erreur : au démarrage, ou quand ses DNS ont sauté ([`Dns`]).
 pub fn run(work_dir: &FsPath, cookies: Option<PathBuf>) -> anyhow::Result<()> {
+    run_with(work_dir, cookies, FsPath::new(RESOLV_CONF))
+}
+
+/// [`run`], avec le fichier des DNS à surveiller (pour les tests).
+pub fn run_with(
+    work_dir: &FsPath,
+    cookies: Option<PathBuf>,
+    resolv: &FsPath,
+) -> anyhow::Result<()> {
+    let dns = Dns::new(resolv);
     let dir = work_dir.join(DIR);
     fs::create_dir_all(&dir).with_context(|| format!("dossier {}", dir.display()))?;
     recover_with(
@@ -566,7 +621,11 @@ pub fn run(work_dir: &FsPath, cookies: Option<PathBuf>) -> anyhow::Result<()> {
     }
     let mut ticks: u32 = 0;
     loop {
+        dns.check()?;
         for job in ready_jobs(&dir) {
+            // Avant de prendre la tâche : sinon, elle échouerait. Laissée
+            // là, elle part avec le service relancé.
+            dns.check()?;
             if !claim(&job) {
                 continue;
             }
@@ -728,7 +787,15 @@ pub fn progress(line: &str) -> Option<u8> {
 pub fn explain(detail: &str) -> &'static str {
     let detail = detail.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| detail.contains(word));
-    if has(&["private video", "video is private"]) {
+    // D'abord : sans DNS, yt-dlp n'atteint même pas la plateforme.
+    if has(&[
+        "failed to resolve",
+        "name resolution",
+        "name or service not known",
+        "nodename nor servname",
+    ]) {
+        "Le serveur n'a pas trouvé la plateforme (DNS) : le téléchargeur se relance tout seul, réessaie dans une minute."
+    } else if has(&["private video", "video is private"]) {
         "Vidéo privée : elle ne se télécharge pas."
     } else if has(&["confirm your age", "age-restricted", "age restricted"]) {
         "Vidéo réservée aux adultes : il faut le cookie de session d'un compte (README, « Téléchargeur de liens »)."
@@ -870,6 +937,14 @@ mod tests {
         assert!(explain("ERROR: [youtube] abc: Video unavailable").contains("introuvable"));
         assert!(explain("WARNING: No supported JavaScript runtime").contains("Deno"));
         assert!(explain("ERROR: Unsupported URL: https://x").contains("vidéo"));
+        // Vu sur le serveur le 4 décembre 2026, quand le service avait perdu
+        // ses DNS.
+        assert!(
+            explain(
+                "ERROR: [youtube] Hzvfy7QVWZo: Unable to download API page: HTTPSConnection(host='www.youtube.com', port=443): Failed to resolve 'www.youtube.com' ([Errno -3] Temporary failure in name resolution)"
+            )
+            .contains("DNS")
+        );
         assert_eq!(explain("ERROR: quelque chose d'autre"), FAILED);
     }
 
