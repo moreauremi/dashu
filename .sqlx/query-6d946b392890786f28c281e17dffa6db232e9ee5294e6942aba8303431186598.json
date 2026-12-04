@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET\n            done_tasks = COALESCE(?, done_tasks),\n            cal_week = COALESCE(?, cal_week),\n            cal_start_hour = CASE WHEN ? THEN ? ELSE cal_start_hour END,\n            cal_end_hour = CASE WHEN ? THEN ? ELSE cal_end_hour END\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "6d946b392890786f28c281e17dffa6db232e9ee5294e6942aba8303431186598"
+}

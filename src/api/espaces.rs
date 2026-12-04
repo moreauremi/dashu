@@ -25,7 +25,7 @@ use super::{ApiError, ApiResult, ApiUser, contenu};
 use crate::AppState;
 use crate::dashboard::layout;
 use crate::registry;
-use crate::settings::{self, display, profile};
+use crate::settings::{self, agenda, display, profile};
 use crate::spaces::{self, Person, Space, SpaceForm};
 use crate::tabbar;
 
@@ -752,6 +752,13 @@ pub(crate) struct SettingsOut {
     /// `sans`, `serif` ou `mono`.
     note_font: String,
     spellcheck: bool,
+    /// Tâches cochées : `now`, `midnight` ou `never`.
+    done_tasks: String,
+    /// Semaine de l'agenda : `auto`, `5` ou `7`.
+    calendar_week: String,
+    /// Heures de la grille ; `null` : automatique (8 h, 18 h).
+    calendar_start_hour: Option<i64>,
+    calendar_end_hour: Option<i64>,
 }
 
 /// `GET /api/v1/settings`
@@ -770,7 +777,8 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
                   reduce_motion AS "reduce_motion!: bool",
                   launch_screen AS "launch_screen!: bool",
                   note_width, note_font,
-                  spellcheck AS "spellcheck!: bool"
+                  spellcheck AS "spellcheck!: bool",
+                  done_tasks, cal_week, cal_start_hour, cal_end_hour
            FROM users WHERE id = ?"#,
         user.id
     )
@@ -799,6 +807,10 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
         note_width: row.note_width,
         note_font: row.note_font,
         spellcheck: row.spellcheck,
+        done_tasks: row.done_tasks,
+        calendar_week: row.cal_week,
+        calendar_start_hour: row.cal_start_hour,
+        calendar_end_hour: row.cal_end_hour,
     })
 }
 
@@ -821,6 +833,13 @@ pub(crate) struct SettingsChanges {
     note_width: Option<String>,
     note_font: Option<String>,
     spellcheck: Option<bool>,
+    done_tasks: Option<String>,
+    calendar_week: Option<String>,
+    /// `null` : automatique.
+    #[serde(default, deserialize_with = "contenu::some")]
+    calendar_start_hour: Option<Option<u32>>,
+    #[serde(default, deserialize_with = "contenu::some")]
+    calendar_end_hour: Option<Option<u32>>,
 }
 
 /// `PATCH /api/v1/settings` : les champs donnés changent, les autres restent.
@@ -882,6 +901,36 @@ pub(crate) async fn settings_update(
             .map_err(ApiError::bad_request)?,
         spellcheck: changes.spellcheck,
     };
+    let planning = agenda::Changes {
+        done_tasks: changes
+            .done_tasks
+            .as_deref()
+            .map(agenda::parse_done)
+            .transpose()
+            .map_err(ApiError::bad_request)?,
+        week: changes
+            .calendar_week
+            .as_deref()
+            .map(agenda::parse_week)
+            .transpose()
+            .map_err(ApiError::bad_request)?,
+        start_hour: changes.calendar_start_hour,
+        end_hour: changes.calendar_end_hour,
+    };
+    if planning.start_hour.is_some() || planning.end_hour.is_some() {
+        // Les heures se vérifient avec celle qui reste.
+        let current = settings_read(state, user).await?;
+        let kept = |h: Option<i64>| h.and_then(|h| u32::try_from(h).ok());
+        agenda::check_hours(
+            planning
+                .start_hour
+                .unwrap_or_else(|| kept(current.calendar_start_hour)),
+            planning
+                .end_hour
+                .unwrap_or_else(|| kept(current.calendar_end_hour)),
+        )
+        .map_err(ApiError::bad_request)?;
+    }
     let tabs = match &changes.mobile_tabs {
         Some(keys) => {
             // `encode` ignore un raccourci inconnu ; ici, on le dit.
@@ -934,6 +983,7 @@ pub(crate) async fn settings_update(
         settings::store_moment(&state.db, user.id, moment).await?;
     }
     display::store(&state.db, user.id, &display).await?;
+    agenda::store(&state.db, user.id, &planning).await?;
     settings_read(state, user).await
 }
 

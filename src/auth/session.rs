@@ -65,6 +65,12 @@ pub struct User {
     pub note_width: String,
     pub note_font: String,
     pub spellcheck: bool,
+    /// Agenda et tâches (voir `settings::agenda`) : quand une tâche cochée
+    /// disparaît, heures de la grille (`None` : automatique), semaine.
+    pub done_tasks: String,
+    pub cal_start_hour: Option<i64>,
+    pub cal_end_hour: Option<i64>,
+    pub cal_week: String,
 }
 
 impl User {
@@ -370,7 +376,8 @@ impl FromRequestParts<AppState> for Ctx {
                       reduce_motion AS "reduce_motion!: bool",
                       launch_screen AS "launch_screen!: bool",
                       note_width, note_font,
-                      spellcheck AS "spellcheck!: bool"
+                      spellcheck AS "spellcheck!: bool",
+                      done_tasks, cal_start_hour, cal_end_hour, cal_week
                FROM users WHERE id = ?"#,
             user_id
         )

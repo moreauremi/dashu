@@ -202,8 +202,16 @@ pub async fn calendar_widget(
     Query(size): Query<SizeQuery>,
 ) -> AppResult<Response> {
     let columns = size.get().map_or(layout::MAX_SPAN, |(w, _)| w);
-    let (grid, has_sources) =
-        calendar::widget_grid(&state.db, ctx.user.id, &ctx.active, columns, time::now()).await?;
+    let prefs = calendar::Prefs::of(&ctx.user);
+    let (grid, has_sources) = calendar::widget_grid(
+        &state.db,
+        ctx.user.id,
+        &ctx.active,
+        columns,
+        time::now(),
+        &prefs,
+    )
+    .await?;
     Ok(web::html(CalendarWidget {
         grid,
         has_sources,
@@ -354,34 +362,58 @@ pub(crate) struct DayTask {
 }
 
 /// Tâches du jour : celles d'aujourd'hui, celles en retard pas encore
-/// faites, et celles cochées aujourd'hui (elles restent visibles, barrées,
-/// jusqu'à minuit). Perso : celles de tous les espaces. Aussi lues par la
-/// barre de commandes (`/done`, `/undone`, `/delete task`).
-pub(crate) async fn day_tasks(db: &SqlitePool, ctx: &Ctx) -> AppResult<Vec<DayTask>> {
+/// faites, et celles cochées, barrées, selon `done_rule` (réglage du compte,
+/// Réglages › Agenda et tâches) : `now`, elles disparaissent tout de suite ;
+/// `midnight`, elles restent jusqu'à minuit ; `never`, elles restent. Perso :
+/// celles de tous les espaces. Aussi lues par la barre de commandes
+/// (`/done`, `/undone`, `/delete task`), qui garde au moins celles du jour
+/// (voir [`command_rule`]).
+pub(crate) async fn day_tasks(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    done_rule: &str,
+) -> AppResult<Vec<DayTask>> {
     let scope = ctx.scope(false);
     let today = time::paris_date(time::now());
     let today_iso = today.format("%Y-%m-%d").to_string();
     let midnight = time::day_start(today);
+    // Depuis quand une tâche cochée reste visible ; NULL : jamais.
+    let done_since: Option<i64> = match done_rule {
+        "now" => None,
+        "never" => Some(0),
+        _ => Some(midnight),
+    };
     Ok(sqlx::query_as!(
         DayTask,
         r#"SELECT id AS "id!", space_id, title, done AS "done!: bool", due_date
            FROM tasks
            WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)
              AND ((done = 0 AND (due_date IS NULL OR due_date <= ?3))
-               OR (done = 1 AND done_at >= ?4))
+               OR (done = 1 AND ?4 IS NOT NULL AND COALESCE(done_at, 0) >= ?4))
            ORDER BY done, due_date, created_at"#,
         ctx.user.id,
         scope,
         today_iso,
-        midnight
+        done_since
     )
     .fetch_all(db)
     .await?)
 }
 
+/// La règle des tâches cochées pour la barre de commandes : au moins celles
+/// du jour, même quand le compte les fait disparaître tout de suite, pour
+/// qu'un `/undone` retrouve la tâche qu'on vient de cocher.
+pub(crate) fn command_rule(ctx: &Ctx) -> &'static str {
+    if ctx.user.done_tasks == "never" {
+        "never"
+    } else {
+        "midnight"
+    }
+}
+
 async fn tasks_widget(db: &SqlitePool, ctx: &Ctx, notice: Option<String>) -> AppResult<Response> {
     let today = time::paris_date(time::now());
-    let tasks: Vec<TaskItem> = day_tasks(db, ctx)
+    let tasks: Vec<TaskItem> = day_tasks(db, ctx, &ctx.user.done_tasks)
         .await?
         .into_iter()
         .map(|t| {

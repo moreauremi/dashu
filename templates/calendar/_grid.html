@@ -37,4 +37,7 @@
     </div>
   </div>
   {% if grid.is_empty %}<p class="cal-empty muted">Rien de prévu sur cette période</p>{% endif %}
+  {#- Semaine de 5 jours (Réglages › Agenda et tâches) : le week-end n'est
+      pas dans la grille, mais ce qui s'y passe n'est pas perdu. -#}
+  {% if grid.weekend_hidden > 0 %}<p class="cal-weekend muted"><a href="{{ grid.weekend_href }}">+ {{ grid.weekend_hidden }} ce week-end</a></p>{% endif %}
 </div>

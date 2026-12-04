@@ -674,7 +674,17 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - Correction : la question posée à Rémi disait le correcteur coupé ; l'éditeur l'allumait déjà. Il reste allumé par défaut.
 - [ ] Sur l'iPhone, en app : animations réduites et correcteur coupé.
 
-**Lots 3 à 7** : à venir.
+**Lot 3, agenda et tâches** (4 décembre 2026). Dans Agenda et tâches, une carte « Affichage ». Migration 0030 (colonnes de `users`, valeurs d'avant par défaut).
+
+- [x] Tâches cochées : tout de suite (plus aucune dans le widget), à minuit (comme avant), jamais (même celle d'hier, barrée, en bas). La barre de commandes garde au moins celles du jour, pour qu'un `/undone` retrouve la tâche qu'on vient de cocher. Test `les_taches_cochees_suivent_le_reglage` (`tests/reglages_agenda.rs`).
+- [x] Semaine : 5 jours en automatique sans week-end, 7 si on le demande ; un événement le samedi donne 7 jours en automatique ; en 5 jours il n'est pas dans la grille, « + 1 ce week-end » mène à la page du samedi, qui le montre. Tests `semaine_de_cinq_ou_sept_jours`, `le_widget_calendrier_suit_la_semaine`.
+- [x] Heures de la grille : 8 h à 18 h en automatique, 7 h à 20 h réglées ; un cours à 6 h élargit la grille ; retour à automatique. Test `les_heures_de_la_grille_ne_cachent_rien`, test unitaire `heures_de_la_grille`.
+- [x] Des heures qui ne vont pas ensemble : le message, rien ne change ; une valeur inconnue : 400 ; la carte montre le réglage enregistré. Test `les_saisies_refusees_ne_changent_rien`.
+- [x] L'API et le connecteur lisent et changent ces réglages (`null` : automatique ; les heures vérifiées avec celle qui reste). Test `l_api_lit_et_change_l_agenda`.
+- [x] Vu dans Chrome sans écran (instance locale) : la carte en clair, et une semaine de 5 jours de 7 h à 20 h avec « + 1 ce week-end », en sombre.
+- [ ] Sur le serveur, avec le vrai flux Pronote.
+
+**Lots 4 à 7** : à venir.
 
 ## Écarts par rapport au cahier des charges
 

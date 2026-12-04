@@ -1830,7 +1830,8 @@ ul.dash-options {
   z-index: 5;
 }
 
-.widget-cal .cal-empty {
+.widget-cal .cal-empty,
+.widget-cal .cal-weekend {
   flex: none;
 }
 
@@ -2445,6 +2446,18 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   align-items: center;
   gap: 8px;
   font-size: 14px;
+}
+
+/* Réglages › Agenda et tâches : heures de la grille, côte à côte. */
+.hours-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hours-pick .field {
+  flex: 1 1 160px;
+  max-width: 220px;
 }
 
 /* Réglages › Apparence : les choix à gauche (ils sont centrés ailleurs), et
@@ -5464,9 +5477,15 @@ a.cal-allday.is-own:hover {
   background: var(--accent);
 }
 
-.cal-empty {
+.cal-empty,
+.cal-weekend {
   padding: 12px 16px;
   border-top: 1px solid var(--border);
+}
+
+/* Semaine de 5 jours : « + 2 ce week-end », vers la page du samedi. */
+.cal-weekend a {
+  color: inherit;
 }
 
 /* ---------- 10. Réglages, connexion, erreurs ---------- */

@@ -5,6 +5,7 @@
 //! `/settings/<menu>`, qui ne charge que ce qu'elle montre. `/settings` est la
 //! liste des menus sur téléphone ; sur ordinateur, le menu et Compte.
 
+pub mod agenda;
 pub mod connexions;
 pub mod display;
 pub mod instance;
@@ -120,6 +121,12 @@ struct SettingsPage {
     menus: Vec<MenuEntry>,
     /// Écran de lancement gardé (menu Apparence).
     launch_screen: bool,
+    /// Agenda et tâches : règle des tâches cochées, semaine, heures de la
+    /// grille proposées (voir `agenda`).
+    done_tasks: String,
+    cal_week: String,
+    start_choices: Vec<agenda::HourChoice>,
+    end_choices: Vec<agenda::HourChoice>,
     has_password: bool,
     google_linked: bool,
     google_enabled: bool,
@@ -252,6 +259,10 @@ async fn render(
         index,
         menus,
         launch_screen: ctx.user.launch_screen,
+        done_tasks: ctx.user.done_tasks.clone(),
+        cal_week: ctx.user.cal_week.clone(),
+        start_choices: Vec::new(),
+        end_choices: Vec::new(),
         space_tools: HashMap::new(),
         first_name: String::new(),
         last_name: String::new(),
@@ -304,6 +315,17 @@ async fn render(
             page.moment_id = ctx.user.moment_space.unwrap_or(0);
         }
         "agenda" => {
+            let hour = |h: Option<i64>| h.and_then(|h| u32::try_from(h).ok());
+            page.start_choices = agenda::hour_choices(
+                0..=23,
+                hour(ctx.user.cal_start_hour),
+                crate::calendar::view::DEFAULT_FIRST_HOUR,
+            );
+            page.end_choices = agenda::hour_choices(
+                1..=24,
+                hour(ctx.user.cal_end_hour),
+                crate::calendar::view::DEFAULT_LAST_HOUR,
+            );
             page.sources = calendar_sources(state, &ctx).await?;
             page.google_calendar = crate::calendar::google::linked(state, ctx.user.id).await?;
             page.google_pending = sqlx::query_scalar!(

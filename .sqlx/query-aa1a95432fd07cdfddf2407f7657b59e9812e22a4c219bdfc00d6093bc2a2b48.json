@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT email, first_name, last_name, theme, ui_size, mobile_tabs, moment_space,\n                  sidebar_floating AS \"sidebar_floating!: bool\",\n                  avatar IS NOT NULL AS \"has_avatar!: bool\",\n                  reduce_motion AS \"reduce_motion!: bool\",\n                  launch_screen AS \"launch_screen!: bool\",\n                  note_width, note_font,\n                  spellcheck AS \"spellcheck!: bool\"\n           FROM users WHERE id = ?",
+  "query": "SELECT email, first_name, last_name, theme, ui_size, mobile_tabs, moment_space,\n                  sidebar_floating AS \"sidebar_floating!: bool\",\n                  avatar IS NOT NULL AS \"has_avatar!: bool\",\n                  reduce_motion AS \"reduce_motion!: bool\",\n                  launch_screen AS \"launch_screen!: bool\",\n                  note_width, note_font,\n                  spellcheck AS \"spellcheck!: bool\",\n                  done_tasks, cal_week, cal_start_hour, cal_end_hour\n           FROM users WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -72,6 +72,26 @@
         "name": "spellcheck!: bool",
         "ordinal": 13,
         "type_info": "Integer"
+      },
+      {
+        "name": "done_tasks",
+        "ordinal": 14,
+        "type_info": "Text"
+      },
+      {
+        "name": "cal_week",
+        "ordinal": 15,
+        "type_info": "Text"
+      },
+      {
+        "name": "cal_start_hour",
+        "ordinal": 16,
+        "type_info": "Integer"
+      },
+      {
+        "name": "cal_end_hour",
+        "ordinal": 17,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -91,8 +111,12 @@
       false,
       false,
       false,
-      false
+      false,
+      false,
+      false,
+      true,
+      true
     ]
   },
-  "hash": "4f38815cbbb3b93072fa4b343d5fbc02f7c6832180d7ae0fede6316965cae873"
+  "hash": "aa1a95432fd07cdfddf2407f7657b59e9812e22a4c219bdfc00d6093bc2a2b48"
 }

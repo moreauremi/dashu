@@ -14,8 +14,10 @@ use crate::time;
 const SLOT_MINUTES: u32 = 5;
 const SLOTS_PER_HOUR: u32 = 60 / SLOT_MINUTES;
 /// Plage affichée par défaut ; elle s'étend si un événement en sort.
-const DEFAULT_FIRST_HOUR: u32 = 8;
-const DEFAULT_LAST_HOUR: u32 = 18;
+/// Heures de la grille quand le compte ne les a pas réglées (Réglages ›
+/// Agenda et tâches) ; un événement en dehors l'élargit toujours.
+pub const DEFAULT_FIRST_HOUR: u32 = 8;
+pub const DEFAULT_LAST_HOUR: u32 = 18;
 /// Hauteur minimale d'un événement : 3 rangées (15 minutes), pour rester lisible.
 const MIN_SLOTS: u32 = 3;
 /// Au-delà de 4 événements simultanés, les suivants partagent la dernière colonne.
@@ -64,6 +66,10 @@ pub struct Grid {
     pub hours_count: u32,
     pub first_hour: u32,
     pub is_empty: bool,
+    /// Semaine de 5 jours réglée sur le compte : événements du week-end
+    /// laissés hors de la grille, et la page du samedi pour les voir.
+    pub weekend_hidden: usize,
+    pub weekend_href: String,
 }
 
 impl Grid {
@@ -143,6 +149,18 @@ struct Placed<'a> {
 }
 
 pub fn build(dates: &[NaiveDate], events: &[EventRow], now: i64) -> Grid {
+    build_with(dates, events, now, (DEFAULT_FIRST_HOUR, DEFAULT_LAST_HOUR))
+}
+
+/// Comme [`build`], avec les heures de la grille réglées par le compte
+/// (`(début, fin)`) : la grille les montre au moins, et s'élargit pour un
+/// événement en dehors.
+pub fn build_with(
+    dates: &[NaiveDate],
+    events: &[EventRow],
+    now: i64,
+    (min_first, min_last): (u32, u32),
+) -> Grid {
     let today = time::paris_date(now);
 
     // 1. Répartition des événements par jour.
@@ -198,13 +216,13 @@ pub fn build(dates: &[NaiveDate], events: &[EventRow], now: i64) -> Grid {
     let first_hour = all_timed()
         .map(|p| p.start_min / 60)
         .min()
-        .unwrap_or(DEFAULT_FIRST_HOUR)
-        .min(DEFAULT_FIRST_HOUR);
+        .unwrap_or(min_first)
+        .min(min_first);
     let last_hour = all_timed()
         .map(|p| p.end_min.div_ceil(60))
         .max()
-        .unwrap_or(DEFAULT_LAST_HOUR)
-        .clamp(DEFAULT_LAST_HOUR, 24);
+        .unwrap_or(min_last)
+        .clamp(min_last, 24);
     let hours_count = last_hour - first_hour;
     let total_slots = hours_count * SLOTS_PER_HOUR;
     let to_slot =
@@ -297,6 +315,8 @@ pub fn build(dates: &[NaiveDate], events: &[EventRow], now: i64) -> Grid {
         hours_count,
         first_hour,
         is_empty,
+        weekend_hidden: 0,
+        weekend_href: String::new(),
     }
 }
 

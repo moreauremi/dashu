@@ -366,6 +366,52 @@
   {% endif %}
 
   {% if section == "agenda" %}
+  {#- Affichage de l'agenda et des tâches (src/settings/agenda.rs). -#}
+  <section class="card" id="affichage-agenda" aria-labelledby="s-agenda-display">
+    <header class="card-head"><h2 id="s-agenda-display">Affichage</h2></header>
+    <div class="card-body">
+      <form class="stack" method="post" action="/settings/agenda/affichage">
+        <fieldset class="space-rules">
+          <legend>Tâches cochées</legend>
+          <div class="space-choices settings-choices" role="radiogroup" aria-label="Tâches cochées">
+            <label class="space-choice"><input class="sr-only" type="radio" name="done_tasks" value="now"{% if done_tasks == "now" %} checked{% endif %}>Disparaissent tout de suite</label>
+            <label class="space-choice"><input class="sr-only" type="radio" name="done_tasks" value="midnight"{% if done_tasks == "midnight" %} checked{% endif %}>Restent jusqu'à minuit</label>
+            <label class="space-choice"><input class="sr-only" type="radio" name="done_tasks" value="never"{% if done_tasks == "never" %} checked{% endif %}>Restent visibles</label>
+          </div>
+          <p class="hint">Dans le widget des tâches, barrées, en bas de la liste.</p>
+        </fieldset>
+        <fieldset class="space-rules">
+          <legend>Semaine de l'agenda</legend>
+          <div class="space-choices settings-choices" role="radiogroup" aria-label="Semaine de l'agenda">
+            <label class="space-choice"><input class="sr-only" type="radio" name="week" value="auto"{% if cal_week == "auto" %} checked{% endif %}>Automatique</label>
+            <label class="space-choice"><input class="sr-only" type="radio" name="week" value="5"{% if cal_week == "5" %} checked{% endif %}>5 jours, lundi à vendredi</label>
+            <label class="space-choice"><input class="sr-only" type="radio" name="week" value="7"{% if cal_week == "7" %} checked{% endif %}>7 jours, lundi à dimanche</label>
+          </div>
+          <p class="hint">Automatique : le week-end seulement s'il s'y passe quelque chose. En 5 jours, ce qui tombe le week-end est signalé sous la grille.</p>
+        </fieldset>
+        <fieldset class="space-rules">
+          <legend>Heures de la grille</legend>
+          <div class="hours-pick">
+            <label class="field">
+              <span class="field-label">De</span>
+              <select name="start_hour">
+                {% for choice in start_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">À</span>
+              <select name="end_hour">
+                {% for choice in end_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+              </select>
+            </label>
+          </div>
+          <p class="hint">Sur la page Agenda et le widget Calendrier. Un événement en dehors élargit la grille : rien n'est caché.</p>
+        </fieldset>
+        <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+      </form>
+    </div>
+  </section>
+
   <section class="card" id="agendas" aria-labelledby="s-calendars">
     <header class="card-head"><h2 id="s-calendars">Agendas iCal</h2></header>
     <div class="card-body">

@@ -206,7 +206,7 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
     ];
 
     // Les tâches du jour : à cocher, à décocher, à supprimer.
-    let tasks = dashboard::day_tasks(&state.db, ctx).await?;
+    let tasks = dashboard::day_tasks(&state.db, ctx, dashboard::command_rule(ctx)).await?;
     let task_choices = |done: Option<bool>| -> Vec<Choice> {
         tasks
             .iter()

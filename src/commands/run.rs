@@ -289,15 +289,16 @@ async fn task(
     arg: &str,
     page: &str,
 ) -> AppResult<Response> {
-    let tasks: Vec<dashboard::DayTask> = dashboard::day_tasks(&state.db, &ctx)
-        .await?
-        .into_iter()
-        .filter(|t| match action {
-            Action::Done => !t.done,
-            Action::Undone => t.done,
-            _ => true,
-        })
-        .collect();
+    let tasks: Vec<dashboard::DayTask> =
+        dashboard::day_tasks(&state.db, &ctx, dashboard::command_rule(&ctx))
+            .await?
+            .into_iter()
+            .filter(|t| match action {
+                Action::Done => !t.done,
+                Action::Undone => t.done,
+                _ => true,
+            })
+            .collect();
     let task =
         find_by_title(&tasks, |t| t.title.as_str(), arg, "Aucune tâche du jour").map_err(refuse)?;
     let user = ctx.user.id;

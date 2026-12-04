@@ -68,6 +68,76 @@ struct CalendarPage {
     issues: Vec<SourceIssue>,
 }
 
+/// Affichage de l'agenda réglé sur le compte (Réglages › Agenda et tâches).
+pub struct Prefs {
+    /// Heures montrées au moins par la grille.
+    pub hours: (u32, u32),
+    /// `auto`, `5` ou `7`.
+    pub week: String,
+}
+
+impl Prefs {
+    pub fn of(user: &crate::auth::session::User) -> Self {
+        let hour =
+            |h: Option<i64>, default: u32| h.and_then(|h| u32::try_from(h).ok()).unwrap_or(default);
+        Prefs {
+            hours: (
+                hour(user.cal_start_hour, view::DEFAULT_FIRST_HOUR),
+                hour(user.cal_end_hour, view::DEFAULT_LAST_HOUR),
+            ),
+            week: user.cal_week.clone(),
+        }
+    }
+}
+
+/// Les jours d'une semaine à afficher, selon le réglage : le week-end
+/// toujours (`7`), jamais (`5`), ou s'il s'y passe quelque chose (`auto`).
+/// Rend aussi le nombre d'événements du week-end laissés hors de la grille.
+pub(crate) fn week_days(
+    monday: NaiveDate,
+    events: &[EventRow],
+    week: &str,
+) -> (Vec<NaiveDate>, usize) {
+    let saturday = time::day_start(monday + Duration::days(5));
+    let next_monday = time::day_start(monday + Duration::days(7));
+    let on_weekend = events
+        .iter()
+        .filter(|e| e.ends_at > saturday && e.starts_at < next_monday)
+        .count();
+    let (count, hidden) = match week {
+        "7" => (7, 0),
+        "5" => (5, on_weekend),
+        _ if on_weekend > 0 => (7, 0),
+        _ => (5, 0),
+    };
+    (
+        (0..count).map(|i| monday + Duration::days(i)).collect(),
+        hidden,
+    )
+}
+
+/// La grille d'une semaine ou de quelques jours, aux heures du compte, avec
+/// la mention du week-end laissé de côté.
+fn grid_for(
+    dates: &[NaiveDate],
+    events: &[EventRow],
+    now: i64,
+    prefs: &Prefs,
+    hidden: usize,
+) -> view::Grid {
+    let mut grid = view::build_with(dates, events, now, prefs.hours);
+    if hidden > 0
+        && let Some(friday) = dates.last()
+    {
+        grid.weekend_hidden = hidden;
+        grid.weekend_href = format!(
+            "/calendar?view=day&date={}",
+            (*friday + Duration::days(1)).format("%Y-%m-%d")
+        );
+    }
+    grid
+}
+
 /// `GET /calendar?view=week&date=2026-11-10`
 pub async fn page(
     ctx: Ctx,
@@ -98,17 +168,13 @@ pub async fn page(
     };
     let events = events_between(&state.db, user, space, overview, first, last).await?;
 
-    let dates: Vec<NaiveDate> = if is_week {
-        // Samedi et dimanche ne s'affichent que s'il s'y passe quelque chose.
-        let saturday = time::day_start(monday + Duration::days(5));
-        let weekend = events.iter().any(|e| e.ends_at > saturday);
-        (0..if weekend { 7 } else { 5 })
-            .map(|i| monday + Duration::days(i))
-            .collect()
+    let prefs = Prefs::of(&ctx.user);
+    let (dates, hidden) = if is_week {
+        week_days(monday, &events, &prefs.week)
     } else {
-        vec![date]
+        (vec![date], 0)
     };
-    let grid = view::build(&dates, &events, now);
+    let grid = grid_for(&dates, &events, now, &prefs, hidden);
 
     let step = if is_week { 7 } else { 1 };
     let view_name = if is_week { "week" } else { "day" };
@@ -235,6 +301,7 @@ pub async fn widget_grid(
     space: &Space,
     columns: u8,
     now: i64,
+    prefs: &Prefs,
 ) -> AppResult<(Grid, bool)> {
     let overview = is_overview(space);
     let today = time::paris_date(now);
@@ -245,17 +312,14 @@ pub async fn widget_grid(
         _ => (monday, monday + Duration::days(6)),
     };
     let events = events_between(db, user, space.id, overview, first, last).await?;
-    let dates: Vec<NaiveDate> = match columns {
-        1 | 2 => (0..=(last - first).num_days())
-            .map(|i| first + Duration::days(i))
-            .collect(),
-        _ => {
-            let saturday = time::day_start(monday + Duration::days(5));
-            let weekend = events.iter().any(|e| e.ends_at > saturday);
-            (0..if weekend { 7 } else { 5 })
-                .map(|i| monday + Duration::days(i))
-                .collect()
-        }
+    let (dates, hidden) = match columns {
+        1 | 2 => (
+            (0..=(last - first).num_days())
+                .map(|i| first + Duration::days(i))
+                .collect(),
+            0,
+        ),
+        _ => week_days(monday, &events, &prefs.week),
     };
     let has_sources = sqlx::query_scalar!(
         // Un agenda iCal ou un événement de dashu : il y a quelque chose à montrer.
@@ -271,7 +335,7 @@ pub async fn widget_grid(
     .fetch_one(db)
     .await?
         > 0;
-    Ok((view::build(&dates, &events, now), has_sources))
+    Ok((grid_for(&dates, &events, now, prefs, hidden), has_sources))
 }
 
 #[derive(Deserialize)]

@@ -410,6 +410,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/profile/avatar", get(settings::profile::avatar))
         .route("/settings/size", post(settings::profile::set_size))
         .route("/settings/display", post(settings::display::save))
+        .route("/settings/agenda/affichage", post(settings::agenda::save))
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/settings/password", post(settings::set_password))
         // Réglages › Instance, pour l'administrateur

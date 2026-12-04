@@ -729,7 +729,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "lire_reglages",
         title: "Lire les réglages",
-        description: "Profil et affichage du compte : prénom, nom, thème, taille de l'interface, barre latérale, raccourcis du téléphone, espace du moment, animations, écran de lancement, largeur et police des notes, correcteur orthographique.",
+        description: "Profil et affichage du compte : prénom, nom, thème, taille de l'interface, barre latérale, raccourcis du téléphone, espace du moment, animations, écran de lancement, largeur et police des notes, correcteur orthographique, tâches cochées, semaine et heures de l'agenda.",
         kind: Kind::Read,
         properties: || json!({}),
         required: &[],
@@ -753,6 +753,10 @@ const TOOLS: &[Tool] = &[
                 "note_width": { "type": "string", "enum": ["normal", "wide"], "description": "Largeur du texte des notes" },
                 "note_font": { "type": "string", "enum": ["sans", "serif", "mono"], "description": "Police des notes : sans empattement, avec empattement, à chasse fixe" },
                 "spellcheck": { "type": "boolean", "description": "Correcteur orthographique de l'éditeur de notes" },
+                "done_tasks": { "type": "string", "enum": ["now", "midnight", "never"], "description": "Une tâche cochée disparaît du widget : tout de suite, à minuit, jamais" },
+                "calendar_week": { "type": "string", "enum": ["auto", "5", "7"], "description": "Semaine de l'agenda : le week-end s'il s'y passe quelque chose, 5 jours, 7 jours" },
+                "calendar_start_hour": { "type": ["integer", "null"], "minimum": 0, "maximum": 23, "description": "Début de la grille de l'agenda ; null : automatique (8 h)" },
+                "calendar_end_hour": { "type": ["integer", "null"], "minimum": 1, "maximum": 24, "description": "Fin de la grille ; null : automatique (18 h)" },
             })
         },
         required: &[],
