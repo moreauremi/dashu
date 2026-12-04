@@ -519,6 +519,80 @@
   {% endif %}
   {% endif %}
 
+  {% if section == "notifications" %}
+  {#- Notifications (src/push) : l'abonnement se fait dans le navigateur
+      (static/js/app.js, data-push), le reste par des formulaires. -#}
+  <section class="card" id="cet-appareil" aria-labelledby="s-push-here">
+    <header class="card-head"><h2 id="s-push-here">Cet appareil</h2></header>
+    <div class="card-body" data-push data-key="{{ vapid_public }}">
+      <p data-push-status role="status">Vérification de cet appareil…</p>
+      <div class="space-actions">
+        <button class="btn btn-primary" type="button" data-push-enable hidden>{{ crate::assets::icon("bell")|safe }}Activer sur cet appareil</button>
+        <button class="btn" type="button" data-push-disable hidden>Désactiver sur cet appareil</button>
+      </div>
+      <p class="hint">Sur iPhone : seulement dans l'app installée sur l'écran d'accueil (Safari, Partager, « Sur l'écran d'accueil »), iOS 16.4 ou plus. Le système demande la permission une fois ; elle se retire ensuite dans ses réglages.</p>
+    </div>
+  </section>
+
+  <section class="card" id="abonnements" aria-labelledby="s-push-devices">
+    <header class="card-head"><h2 id="s-push-devices">Appareils qui reçoivent les notifications</h2></header>
+    <div class="card-body">
+      {% if push_devices.is_empty() %}
+      <p class="hint">Aucun pour l'instant.</p>
+      {% else %}
+      <ul class="device-list" role="list">
+        {% for device in push_devices %}
+        <li class="device-row">
+          <span class="device-main">
+            <span class="device-name">{{ device.label }}</span>
+            <span class="muted{% if device.failing %} status-warn{% endif %}">Activé {{ device.since }} · {{ device.status }}</span>
+          </span>
+          <form method="post" action="/settings/notifications/{{ device.id }}/delete">
+            <button class="btn" type="submit">Retirer</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="/settings/notifications/essai">
+        <button class="btn" type="submit">Envoyer une notification d'essai</button>
+      </form>
+    </div>
+  </section>
+
+  {% if let Some(reminders) = reminders %}
+  <section class="card" id="rappels" aria-labelledby="s-reminders">
+    <header class="card-head"><h2 id="s-reminders">Rappels</h2></header>
+    <div class="card-body">
+      <form class="stack" method="post" action="/settings/notifications/rappels">
+        <div class="hours-pick">
+          <label class="field">
+            <span class="field-label">Tâches du jour</span>
+            <select name="tasks_hour">
+              {% for choice in task_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Événements de dashu</span>
+            <select name="events">
+              {% for choice in event_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Cours (agendas iCal)</span>
+            <select name="courses">
+              {% for choice in course_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+        <p class="hint">Les tâches qui arrivent à échéance aujourd'hui, en une notification, à l'heure choisie ; les événements et les cours, quelques minutes avant leur début. Chaque rappel ne part qu'une fois, vers tous les appareils activés.</p>
+        <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+  {% endif %}
+
   {% if section == "connexions" %}
   {#- Connexions : jetons d'accès (settings/_connexions.html, déjà rendu). -#}
   {{ connexions_html|safe }}

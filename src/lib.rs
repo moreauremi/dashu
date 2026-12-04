@@ -22,6 +22,7 @@ pub mod notes;
 pub mod oauth;
 pub mod onelife;
 pub mod portfolio;
+pub mod push;
 pub mod registry;
 pub mod restart;
 pub mod settings;
@@ -87,6 +88,8 @@ pub struct AppState {
     pub exports: export::Running,
     /// Appareils connectés : dernière note de chaque session.
     pub devices_seen: settings::appareils::Seen,
+    /// Notifications web : clés VAPID, client des envois.
+    pub push: Arc<push::Push>,
 }
 
 impl AppState {
@@ -118,6 +121,7 @@ impl AppState {
             restart: Arc::default(),
             exports: Arc::default(),
             devices_seen: Arc::default(),
+            push: Arc::new(push::Push::new()?),
         })
     }
 }
@@ -431,6 +435,19 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/sessions/revoke-others",
             post(settings::appareils::revoke_others),
         )
+        .route("/settings/notifications/abonnement", post(push::subscribe))
+        .route(
+            "/settings/notifications/desabonnement",
+            post(push::unsubscribe),
+        )
+        .route("/settings/notifications/essai", post(push::test))
+        .route(
+            "/settings/notifications/rappels",
+            post(push::save_reminders),
+        )
+        .route("/settings/notifications/{id}/delete", post(push::remove))
+        // Le service worker des notifications, à la racine (tout le site).
+        .route("/sw.js", get(push::service_worker))
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/settings/password", post(settings::set_password))
         // Réglages › Instance, pour l'administrateur

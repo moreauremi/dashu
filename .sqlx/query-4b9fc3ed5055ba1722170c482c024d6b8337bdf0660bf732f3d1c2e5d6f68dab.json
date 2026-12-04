@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT remind_tasks_hour, remind_events, remind_courses FROM users WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "remind_tasks_hour",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "remind_events",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "remind_courses",
+        "ordinal": 2,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4b9fc3ed5055ba1722170c482c024d6b8337bdf0660bf732f3d1c2e5d6f68dab"
+}

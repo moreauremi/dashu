@@ -79,6 +79,10 @@
     const scroller = $(".cal-scroll");
     if (today && scroller) scroller.scrollLeft = today.offsetLeft - $(".cal-corner").offsetWidth;
 
+    // Réglages › Notifications : l'état de cet appareil.
+    const push = $("[data-push]");
+    if (push) pushState(push);
+
     bindWheel();
     $$("[data-tab-picker]").forEach(limitTabs);
     updateClock();
@@ -1489,6 +1493,114 @@
     } catch {
       say("Cette image n'a pas pu être lue. Essaie une photo JPEG ou PNG.");
       input.value = "";
+    }
+  });
+
+  // ------------------------------------------ Notifications (Réglages)
+
+  // Réglages › Notifications (src/push) : abonner cet appareil. Le
+  // navigateur demande la permission, obtient une adresse auprès du service
+  // de notification de son système, et l'envoie au serveur avec ses clés.
+  // Les notifications arrivent au service worker (/sw.js).
+  const pushSupported = () =>
+    "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+
+  const pushPost = (path, body) =>
+    fetch(path, {
+      method: "POST",
+      headers: {
+        "X-CSRF-Token": JSON.parse($("#app").getAttribute("hx-headers"))["X-CSRF-Token"],
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+  // Clé publique VAPID (base64url) en octets, pour `applicationServerKey`.
+  const keyBytes = (b64) => {
+    const s = b64.replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(s + "=".repeat((4 - (s.length % 4)) % 4));
+    return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  };
+
+  async function pushState(box) {
+    const status = $("[data-push-status]", box);
+    const on = $("[data-push-enable]", box);
+    const off = $("[data-push-disable]", box);
+    const show = (text, enable, disable) => {
+      status.textContent = text;
+      on.hidden = !enable;
+      off.hidden = !disable;
+    };
+    if (!pushSupported()) {
+      show(
+        standalone
+          ? "Cet appareil ne gère pas les notifications web (iOS 16.4 ou plus)."
+          : "Ce navigateur ne gère pas les notifications web. Sur iPhone, ouvre l'app depuis l'écran d'accueil.",
+        false,
+        false,
+      );
+      return;
+    }
+    if (Notification.permission === "denied") {
+      show("Les notifications sont bloquées pour ce site : autorise-les dans les réglages du système.", false, false);
+      return;
+    }
+    try {
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      const subscription = registration && (await registration.pushManager.getSubscription());
+      if (subscription && Notification.permission === "granted") {
+        // Garde le serveur à jour (adresse renouvelée par le système).
+        await pushPost("/settings/notifications/abonnement", subscription.toJSON());
+        show("Activé sur cet appareil.", false, true);
+      } else {
+        show("Pas encore activé sur cet appareil.", true, false);
+      }
+    } catch {
+      show("Pas encore activé sur cet appareil.", true, false);
+    }
+  }
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-push-enable], [data-push-disable]");
+    if (!button) return;
+    const box = button.closest("[data-push]");
+    const status = $("[data-push-status]", box);
+    button.disabled = true;
+    try {
+      if (button.matches("[data-push-enable]")) {
+        // La permission d'abord, directement dans le geste (exigé par iOS).
+        const permission = await Notification.requestPermission();
+        if (permission !== "granted") {
+          status.textContent = "Permission refusée : rien n'est activé.";
+          return;
+        }
+        const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        await navigator.serviceWorker.ready;
+        // Un ancien abonnement (autre clé du serveur) gênerait le nouveau.
+        const old = await registration.pushManager.getSubscription();
+        if (old) await old.unsubscribe();
+        const subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: keyBytes(box.dataset.key),
+        });
+        const response = await pushPost("/settings/notifications/abonnement", subscription.toJSON());
+        if (!response.ok) {
+          await subscription.unsubscribe();
+          throw new Error(await response.text());
+        }
+      } else {
+        const registration = await navigator.serviceWorker.getRegistration("/");
+        const subscription = registration && (await registration.pushManager.getSubscription());
+        if (subscription) {
+          await pushPost("/settings/notifications/desabonnement", { endpoint: subscription.endpoint });
+          await subscription.unsubscribe();
+        }
+      }
+      window.location.reload();
+    } catch (error) {
+      status.textContent = `Échec : ${error && error.message ? error.message : "réessaie."}`;
+    } finally {
+      button.disabled = false;
     }
   });
 

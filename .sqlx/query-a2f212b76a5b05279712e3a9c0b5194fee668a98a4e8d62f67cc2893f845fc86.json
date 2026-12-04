@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.source_id, c.uid, c.title, c.location, c.starts_at\n                   FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id\n                   WHERE s.user_id = ?1 AND c.all_day = 0\n                     AND c.starts_at > ?2 AND c.starts_at <= ?2 + ?3 * 60\n                   ORDER BY c.starts_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "source_id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "uid",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "location",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "starts_at",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a2f212b76a5b05279712e3a9c0b5194fee668a98a4e8d62f67cc2893f845fc86"
+}

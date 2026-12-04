@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT u.id AS \"id!\", u.remind_tasks_hour, u.remind_events, u.remind_courses\n           FROM users u JOIN push_subscriptions p ON p.user_id = u.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "remind_tasks_hour",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "remind_events",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "remind_courses",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "fa73fe3d7487775edcfe9690f91cd10e1fc0c9b55b0a436658e02cc071ad07e5"
+}

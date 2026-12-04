@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "endpoint",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "p256dh",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "auth",
+        "ordinal": 3,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1f32ba1a2d3f33b4488b7cc480ceba1ce570c380e5e8668e664db29902a24679"
+}

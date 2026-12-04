@@ -1,0 +1,826 @@
+//! Rappels sur l'iPhone : notifications web (SPEC, « Réglages en menus »,
+//! lot 7), dans Réglages › Notifications.
+//!
+//! * Un appareil s'abonne depuis la page (static/js/app.js) : son
+//!   navigateur obtient une adresse auprès du service de notification de son
+//!   système (Apple, Google, Mozilla, Microsoft) et nous l'envoie avec ses
+//!   clés. Sur iPhone, seulement dans l'app installée sur l'écran d'accueil
+//!   (iOS 16.4 et plus).
+//! * **Pas de requête vers n'importe où** : seules les adresses `https` de
+//!   ces services sont acceptées, à l'abonnement et à chaque envoi
+//!   ([`check_endpoint`]), et le client HTTP ne suit aucune redirection. Un
+//!   abonnement truqué ne peut pas faire viser à dashu le réseau de la maison.
+//! * Le message est chiffré pour l'appareil et l'envoi signé (VAPID), voir
+//!   [`crypto`]. Les clés VAPID sont créées au premier besoin et rangées en
+//!   base, la privée chiffrée comme le secret Google.
+//! * Les rappels ([`remind`], chaque minute) : les tâches du jour à l'heure
+//!   choisie, les événements de dashu et les cours des agendas iCal quelques
+//!   minutes avant. Chacun ne part qu'une fois (`push_sent`).
+//! * Ni l'API, ni le connecteur, ni Hermès ne déclenchent de notification.
+
+pub mod crypto;
+
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use anyhow::Context as _;
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use chrono::Timelike;
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+
+use crate::AppState;
+use crate::auth::session::Ctx;
+use crate::calendar::google::{open_with, seal_with};
+use crate::time;
+use crate::web::{AppError, AppResult, see_other};
+
+use self::crypto::Vapid;
+
+/// Minutes de rappel possibles avant un événement ou un cours (0 : coupé).
+pub const DELAYS: &[i64] = &[0, 5, 10, 15, 30, 60];
+/// Heures possibles du rappel des tâches du jour.
+pub const TASK_HOURS: std::ops::RangeInclusive<i64> = 5..=22;
+/// Appareils abonnés au plus, par compte.
+const MAX_PER_USER: i64 = 10;
+const VAPID_PRIVATE: &str = "vapid_private";
+const VAPID_PUBLIC: &str = "vapid_public";
+const BACK: &str = "/settings/notifications";
+
+/// Services de notification acceptés : l'hôte lui-même ou un sous-domaine.
+const SERVICES: &[&str] = &[
+    "push.apple.com",
+    "fcm.googleapis.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
+];
+
+/// Ce que les notifications partagent dans l'application.
+pub struct Push {
+    vapid: tokio::sync::OnceCell<Arc<Vapid>>,
+    /// Client des envois : délai court, aucune redirection suivie.
+    http: reqwest::Client,
+    /// Origines de plus acceptées (`http://127.0.0.1:1234`) : seulement pour
+    /// le faux service des tests, aucune variable ni route ne la remplit.
+    pub test_origins: RwLock<Vec<String>>,
+}
+
+impl Push {
+    pub fn new() -> anyhow::Result<Self> {
+        Ok(Push {
+            vapid: tokio::sync::OnceCell::new(),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(concat!("dashu/", env!("CARGO_PKG_VERSION")))
+                .build()?,
+            test_origins: RwLock::new(Vec::new()),
+        })
+    }
+}
+
+/// Une adresse d'abonnement acceptable : `https`, sans identifiant ni port
+/// autre que 443, chez un service connu. Sinon le motif du refus.
+pub fn check_endpoint(raw: &str, test_origins: &[String]) -> Result<url::Url, &'static str> {
+    if raw.len() > 2048 {
+        return Err("adresse trop longue");
+    }
+    let url = url::Url::parse(raw).map_err(|_| "adresse illisible")?;
+    if test_origins
+        .iter()
+        .any(|origin| *origin == url.origin().ascii_serialization())
+    {
+        return Ok(url);
+    }
+    if url.scheme() != "https" {
+        return Err("adresse non https");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("adresse avec identifiant");
+    }
+    if url.port().is_some_and(|p| p != 443) {
+        return Err("port inattendu");
+    }
+    let Some(url::Host::Domain(host)) = url.host() else {
+        return Err("adresse IP refusée");
+    };
+    let host = host.to_ascii_lowercase();
+    if SERVICES
+        .iter()
+        .any(|service| host == *service || host.ends_with(&format!(".{service}")))
+    {
+        Ok(url)
+    } else {
+        Err("service de notification inconnu")
+    }
+}
+
+fn test_origins(state: &AppState) -> Vec<String> {
+    state
+        .push
+        .test_origins
+        .read()
+        .map(|origins| origins.clone())
+        .unwrap_or_default()
+}
+
+/// Les clés VAPID du serveur : celles de la base, ou de nouvelles. Une clé
+/// illisible (secret de session changé) est remplacée, et les abonnements,
+/// liés à l'ancienne, effacés : les appareils se réabonnent.
+pub async fn vapid(state: &AppState) -> anyhow::Result<Arc<Vapid>> {
+    state
+        .push
+        .vapid
+        .get_or_try_init(|| async { load_or_create(state).await.map(Arc::new) })
+        .await
+        .cloned()
+}
+
+async fn load_or_create(state: &AppState) -> anyhow::Result<Vapid> {
+    let db = &state.db;
+    let secret = &state.config.session_secret;
+    let sealed = sqlx::query_scalar!(
+        "SELECT value FROM instance_settings WHERE key = ?",
+        VAPID_PRIVATE
+    )
+    .fetch_optional(db)
+    .await?;
+    if let Some(sealed) = sealed {
+        let pkcs8 = STANDARD
+            .decode(sealed)
+            .ok()
+            .and_then(|bytes| open_with(secret, &bytes))
+            .and_then(|b64| STANDARD.decode(b64).ok());
+        if let Some(vapid) = pkcs8.and_then(|p| Vapid::from_pkcs8(&p).ok()) {
+            return Ok(vapid);
+        }
+        tracing::warn!("notifications : clé VAPID illisible, une nouvelle est créée");
+        sqlx::query!("DELETE FROM push_subscriptions")
+            .execute(db)
+            .await?;
+    }
+    let (vapid, pkcs8) = Vapid::generate().map_err(|e| anyhow::anyhow!(e))?;
+    let sealed = STANDARD.encode(seal_with(secret, &STANDARD.encode(pkcs8)));
+    crate::instance::set(db, VAPID_PRIVATE, &sealed).await?;
+    crate::instance::set(db, VAPID_PUBLIC, &vapid.public).await?;
+    Ok(vapid)
+}
+
+/// Le contenu d'une notification, lu par le service worker (`/sw.js`).
+#[derive(Serialize)]
+pub struct Payload {
+    pub title: String,
+    pub body: String,
+    /// Page ouverte au toucher (une adresse de dashu).
+    pub url: String,
+    /// Une notification de même étiquette remplace la précédente.
+    pub tag: String,
+}
+
+/// Une réponse d'un service de notification.
+enum Sent {
+    Ok,
+    /// 404 ou 410 : l'appareil s'est désabonné, l'adresse ne sert plus.
+    Gone,
+    Failed(String),
+}
+
+/// Ce qu'un envoi à tous les appareils d'un compte a donné.
+#[derive(Default, Debug)]
+pub struct Report {
+    pub sent: usize,
+    pub gone: usize,
+    pub failed: usize,
+}
+
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        let cut: String = text.chars().take(max - 1).collect();
+        format!("{cut}…")
+    }
+}
+
+/// Envoie `payload` à tous les appareils abonnés du compte.
+pub async fn notify(
+    state: &AppState,
+    user: i64,
+    payload: &Payload,
+    urgent: bool,
+) -> anyhow::Result<Report> {
+    let subscriptions = sqlx::query!(
+        r#"SELECT id AS "id!", endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?"#,
+        user
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let mut report = Report::default();
+    if subscriptions.is_empty() {
+        return Ok(report);
+    }
+    let vapid = vapid(state).await?;
+    let payload = Payload {
+        title: truncate(&payload.title, 120),
+        body: truncate(&payload.body, 400),
+        url: payload.url.clone(),
+        tag: payload.tag.clone(),
+    };
+    let plaintext = serde_json::to_vec(&payload)?;
+    let now = time::now();
+    for sub in subscriptions {
+        match send_one(
+            state,
+            &vapid,
+            &sub.endpoint,
+            &sub.p256dh,
+            &sub.auth,
+            &plaintext,
+            urgent,
+            now,
+        )
+        .await
+        {
+            Sent::Ok => {
+                report.sent += 1;
+                sqlx::query!(
+                    "UPDATE push_subscriptions SET last_ok_at = ?, last_error = NULL WHERE id = ?",
+                    now,
+                    sub.id
+                )
+                .execute(&state.db)
+                .await?;
+            }
+            Sent::Gone => {
+                report.gone += 1;
+                sqlx::query!("DELETE FROM push_subscriptions WHERE id = ?", sub.id)
+                    .execute(&state.db)
+                    .await?;
+            }
+            Sent::Failed(error) => {
+                report.failed += 1;
+                tracing::warn!(user_id = user, "notifications : envoi refusé ({error})");
+                sqlx::query!(
+                    "UPDATE push_subscriptions SET last_error = ? WHERE id = ?",
+                    error,
+                    sub.id
+                )
+                .execute(&state.db)
+                .await?;
+            }
+        }
+    }
+    Ok(report)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn send_one(
+    state: &AppState,
+    vapid: &Vapid,
+    endpoint: &str,
+    p256dh: &str,
+    auth: &str,
+    plaintext: &[u8],
+    urgent: bool,
+    now: i64,
+) -> Sent {
+    // Revérifiée à chaque envoi : la liste des services a pu changer.
+    let url = match check_endpoint(endpoint, &test_origins(state)) {
+        Ok(url) => url,
+        Err(why) => return Sent::Failed(why.into()),
+    };
+    let (Some(p256dh), Some(auth)) = (crypto::b64url(p256dh), crypto::b64url(auth)) else {
+        return Sent::Failed("clés illisibles".into());
+    };
+    let body = match crypto::encrypt(&p256dh, &auth, plaintext) {
+        Ok(body) => body,
+        Err(why) => return Sent::Failed(why.into()),
+    };
+    let subject = if state.config.base_url.starts_with("https://") {
+        state.config.base_url.clone()
+    } else {
+        "mailto:dashu@localhost".into()
+    };
+    let authorization = match vapid.authorization(
+        &url.origin().ascii_serialization(),
+        &subject,
+        now,
+        12 * 3600,
+    ) {
+        Ok(value) => value,
+        Err(why) => return Sent::Failed(why.into()),
+    };
+    let response = state
+        .push
+        .http
+        .post(url)
+        .header(header::AUTHORIZATION, authorization)
+        .header(header::CONTENT_ENCODING, "aes128gcm")
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header("TTL", if urgent { "3600" } else { "43200" })
+        .header("Urgency", if urgent { "high" } else { "normal" })
+        .body(body)
+        .send()
+        .await;
+    match response {
+        Ok(r) if r.status().is_success() => Sent::Ok,
+        Ok(r) if matches!(r.status().as_u16(), 404 | 410) => Sent::Gone,
+        Ok(r) => Sent::Failed(format!("réponse {}", r.status().as_u16())),
+        Err(e) => Sent::Failed(if e.is_timeout() {
+            "délai dépassé".into()
+        } else {
+            "service injoignable".into()
+        }),
+    }
+}
+
+// ------------------------------------------------------------------ Rappels
+
+/// Réserve un rappel : vrai s'il n'était pas déjà parti (et ne repartira
+/// pas, même si deux passes se croisent).
+async fn claim(db: &SqlitePool, user: i64, key: &str, now: i64) -> sqlx::Result<bool> {
+    Ok(sqlx::query!(
+        "INSERT OR IGNORE INTO push_sent (user_id, key, sent_at) VALUES (?, ?, ?)",
+        user,
+        key,
+        now
+    )
+    .execute(db)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+fn hhmm(ts: i64) -> String {
+    time::paris(ts).format("%H:%M").to_string()
+}
+
+/// « à 14:00 · dans 15 min · Salle B »
+fn when(starts_at: i64, now: i64, location: &str) -> String {
+    let minutes = ((starts_at - now) + 59) / 60;
+    let mut text = format!("à {} · dans {minutes} min", hhmm(starts_at));
+    if !location.trim().is_empty() {
+        text.push_str(" · ");
+        text.push_str(location.trim());
+    }
+    text
+}
+
+fn day_href(ts: i64) -> String {
+    format!(
+        "/calendar?view=day&date={}",
+        time::paris_date(ts).format("%Y-%m-%d")
+    )
+}
+
+/// Une passe des rappels, à l'heure `now` : pour chaque compte qui a au
+/// moins un appareil abonné, ce qui doit partir maintenant et n'est pas
+/// encore parti.
+pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
+    let db = &state.db;
+    let users = sqlx::query!(
+        r#"SELECT DISTINCT u.id AS "id!", u.remind_tasks_hour, u.remind_events, u.remind_courses
+           FROM users u JOIN push_subscriptions p ON p.user_id = u.id"#
+    )
+    .fetch_all(db)
+    .await?;
+    let local = time::paris(now);
+    let today = local.date_naive();
+    let today_iso = today.format("%Y-%m-%d").to_string();
+    for user in users {
+        // Les tâches du jour, une fois, à partir de l'heure choisie.
+        if let Some(hour) = user.remind_tasks_hour
+            && i64::from(local.hour()) >= hour
+            && claim(db, user.id, &format!("taches:{today_iso}"), now).await?
+        {
+            let titles = sqlx::query_scalar!(
+                r#"SELECT title FROM tasks
+                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
+                     AND done = 0 AND due_date = ?2
+                   ORDER BY created_at"#,
+                user.id,
+                today_iso
+            )
+            .fetch_all(db)
+            .await?;
+            if !titles.is_empty() {
+                let title = match titles.len() {
+                    1 => "1 tâche pour aujourd'hui".to_string(),
+                    n => format!("{n} tâches pour aujourd'hui"),
+                };
+                let payload = Payload {
+                    title,
+                    body: titles.join(" · "),
+                    url: "/".into(),
+                    tag: format!("taches-{today_iso}"),
+                };
+                notify(state, user.id, &payload, false).await?;
+            }
+        }
+
+        // Les événements de dashu, quelques minutes avant.
+        if user.remind_events > 0 {
+            let events = sqlx::query!(
+                r#"SELECT id AS "id!", title, location, starts_at FROM events
+                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
+                     AND all_day = 0 AND starts_at > ?2 AND starts_at <= ?2 + ?3 * 60
+                   ORDER BY starts_at"#,
+                user.id,
+                now,
+                user.remind_events
+            )
+            .fetch_all(db)
+            .await?;
+            for event in events {
+                let key = format!("evenement:{}:{}", event.id, event.starts_at);
+                if claim(db, user.id, &key, now).await? {
+                    let payload = Payload {
+                        title: event.title,
+                        body: when(event.starts_at, now, &event.location),
+                        url: day_href(event.starts_at),
+                        tag: format!("evenement-{}", event.id),
+                    };
+                    notify(state, user.id, &payload, true).await?;
+                }
+            }
+        }
+
+        // Les cours des agendas iCal du compte, de même.
+        if user.remind_courses > 0 {
+            let courses = sqlx::query!(
+                r#"SELECT c.source_id, c.uid, c.title, c.location, c.starts_at
+                   FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id
+                   WHERE s.user_id = ?1 AND c.all_day = 0
+                     AND c.starts_at > ?2 AND c.starts_at <= ?2 + ?3 * 60
+                   ORDER BY c.starts_at"#,
+                user.id,
+                now,
+                user.remind_courses
+            )
+            .fetch_all(db)
+            .await?;
+            for course in courses {
+                let key = format!(
+                    "cours:{}:{}:{}",
+                    course.source_id, course.uid, course.starts_at
+                );
+                if claim(db, user.id, &key, now).await? {
+                    let payload = Payload {
+                        title: course.title,
+                        body: when(course.starts_at, now, &course.location),
+                        url: day_href(course.starts_at),
+                        tag: format!("cours-{}-{}", course.source_id, course.starts_at),
+                    };
+                    notify(state, user.id, &payload, true).await?;
+                }
+            }
+        }
+    }
+    let old = now - 3 * 24 * 3600;
+    sqlx::query!("DELETE FROM push_sent WHERE sent_at < ?", old)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Les rappels, chaque minute.
+pub fn spawn_reminders(state: AppState) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            if let Err(error) = remind(&state, time::now()).await {
+                tracing::warn!("notifications : rappels en échec ({error:#})");
+            }
+        }
+    });
+}
+
+// ------------------------------------------------------------------ Réglages
+
+/// Ce qui est rappelé, pour la page.
+pub struct Prefs {
+    pub tasks_hour: Option<i64>,
+    pub events: i64,
+    pub courses: i64,
+}
+
+pub async fn prefs(db: &SqlitePool, user: i64) -> AppResult<Prefs> {
+    let row = sqlx::query!(
+        "SELECT remind_tasks_hour, remind_events, remind_courses FROM users WHERE id = ?",
+        user
+    )
+    .fetch_one(db)
+    .await?;
+    Ok(Prefs {
+        tasks_hour: row.remind_tasks_hour,
+        events: row.remind_events,
+        courses: row.remind_courses,
+    })
+}
+
+/// Un appareil abonné, pour la page.
+pub struct SubscriptionRow {
+    pub id: i64,
+    pub label: String,
+    pub since: String,
+    /// « dernier envoi il y a 2 h », ou l'erreur du dernier envoi.
+    pub status: String,
+    pub failing: bool,
+}
+
+pub async fn subscriptions(db: &SqlitePool, user: i64) -> AppResult<Vec<SubscriptionRow>> {
+    let now = time::now();
+    let rows = sqlx::query!(
+        r#"SELECT id AS "id!", user_agent, created_at, last_ok_at, last_error
+           FROM push_subscriptions WHERE user_id = ? ORDER BY created_at"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| SubscriptionRow {
+            id: row.id,
+            label: crate::settings::appareils::device_label(&row.user_agent),
+            since: time::ago(row.created_at, now),
+            status: match (&row.last_error, row.last_ok_at) {
+                (Some(error), _) => format!("dernier envoi en échec : {error}"),
+                (None, Some(ok)) => format!("dernier envoi {}", time::ago(ok, now)),
+                (None, None) => "aucun envoi pour l'instant".into(),
+            },
+            failing: row.last_error.is_some(),
+        })
+        .collect())
+}
+
+#[derive(Deserialize)]
+pub struct Keys {
+    p256dh: String,
+    auth: String,
+}
+
+/// Ce que `PushSubscription.toJSON()` donne.
+#[derive(Deserialize)]
+pub struct SubscriptionIn {
+    endpoint: String,
+    keys: Keys,
+}
+
+fn refused(message: &str) -> Response {
+    (StatusCode::BAD_REQUEST, message.to_string()).into_response()
+}
+
+/// `POST /settings/notifications/abonnement` (JSON, depuis app.js) : abonne
+/// cet appareil. Une adresse déjà connue (le même navigateur, un autre
+/// compte) passe à ce compte.
+pub async fn subscribe(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<SubscriptionIn>,
+) -> AppResult<Response> {
+    if let Err(why) = check_endpoint(&body.endpoint, &test_origins(&state)) {
+        tracing::warn!(
+            user_id = ctx.user.id,
+            "notifications : abonnement refusé ({why})"
+        );
+        return Ok(refused("Ce service de notification n'est pas accepté."));
+    }
+    let keys_ok = crypto::b64url(&body.keys.p256dh).is_some_and(|k| k.len() == 65 && k[0] == 4)
+        && crypto::b64url(&body.keys.auth).is_some_and(|a| a.len() == 16);
+    if !keys_ok {
+        return Ok(refused("Clés de l'appareil invalides."));
+    }
+    let count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!: i64" FROM push_subscriptions WHERE user_id = ? AND endpoint <> ?"#,
+        ctx.user.id,
+        body.endpoint
+    )
+    .fetch_one(&state.db)
+    .await?;
+    if count >= MAX_PER_USER {
+        return Ok(refused("Dix appareils au plus : retires-en un d'abord."));
+    }
+    let user_agent: String = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .chars()
+        .take(300)
+        .collect();
+    let now = time::now();
+    sqlx::query!(
+        "INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (endpoint) DO UPDATE SET
+             user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth,
+             user_agent = excluded.user_agent, last_error = NULL",
+        ctx.user.id,
+        body.endpoint,
+        body.keys.p256dh,
+        body.keys.auth,
+        user_agent,
+        now
+    )
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+pub struct EndpointIn {
+    endpoint: String,
+}
+
+/// `POST /settings/notifications/desabonnement` (JSON) : cet appareil ne
+/// reçoit plus rien.
+pub async fn unsubscribe(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Json(body): Json<EndpointIn>,
+) -> AppResult<Response> {
+    sqlx::query!(
+        "DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?",
+        ctx.user.id,
+        body.endpoint
+    )
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /settings/notifications/{id}/delete` : retire un appareil de la
+/// liste. Celui d'un autre compte : 404.
+pub async fn remove(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let done = sqlx::query!(
+        "DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?",
+        id,
+        ctx.user.id
+    )
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if done == 0 {
+        return Err(AppError::NotFound);
+    }
+    ctx.flash_ok("Appareil retiré : il ne reçoit plus de notification")
+        .await?;
+    Ok(see_other(BACK))
+}
+
+/// `POST /settings/notifications/essai` : une notification à tous les
+/// appareils du compte.
+pub async fn test(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    let payload = Payload {
+        title: "Notification d'essai".into(),
+        body: format!("{} t'enverra tes rappels ici.", crate::assets::APP_NAME),
+        url: BACK.into(),
+        tag: "essai".into(),
+    };
+    let report = notify(&state, ctx.user.id, &payload, true)
+        .await
+        .context("notification d'essai")?;
+    if report.sent + report.gone + report.failed == 0 {
+        ctx.flash_error("Aucun appareil n'est activé : active d'abord celui-ci.")
+            .await?;
+    } else if report.failed > 0 || report.gone > 0 {
+        ctx.flash_error(format!(
+            "Envoyée à {} appareil(s) ; {} en échec, {} disparu(s) (retiré(s)).",
+            report.sent, report.failed, report.gone
+        ))
+        .await?;
+    } else {
+        ctx.flash_ok(format!(
+            "Notification envoyée à {} appareil(s)",
+            report.sent
+        ))
+        .await?;
+    }
+    Ok(see_other(BACK))
+}
+
+#[derive(Deserialize)]
+pub struct RemindersForm {
+    #[serde(default)]
+    tasks_hour: String,
+    events: String,
+    courses: String,
+}
+
+/// `POST /settings/notifications/rappels`. Une valeur inconnue : 400.
+pub async fn save_reminders(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<RemindersForm>,
+) -> AppResult<Response> {
+    let bad = || AppError::BadRequest("Réglage de rappel inconnu.".into());
+    let tasks_hour = match form.tasks_hour.trim() {
+        "" => None,
+        raw => Some(
+            raw.parse::<i64>()
+                .ok()
+                .filter(|h| TASK_HOURS.contains(h))
+                .ok_or_else(bad)?,
+        ),
+    };
+    let delay = |raw: &str| {
+        raw.trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|m| DELAYS.contains(m))
+            .ok_or_else(bad)
+    };
+    let events = delay(&form.events)?;
+    let courses = delay(&form.courses)?;
+    sqlx::query!(
+        "UPDATE users SET remind_tasks_hour = ?, remind_events = ?, remind_courses = ? WHERE id = ?",
+        tasks_hour,
+        events,
+        courses,
+        ctx.user.id
+    )
+    .execute(&state.db)
+    .await?;
+    ctx.flash_ok("Rappels enregistrés").await?;
+    Ok(see_other(BACK))
+}
+
+/// `GET /sw.js` : le service worker, à la racine pour couvrir tout le site.
+/// Il ne fait que recevoir les notifications et ouvrir la bonne page.
+pub async fn service_worker() -> Response {
+    let mut response = include_str!("sw.js").into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/javascript; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seuls_les_services_connus() {
+        let ok = |u: &str| check_endpoint(u, &[]).is_ok();
+        assert!(ok("https://web.push.apple.com/QGq7x"));
+        assert!(ok("https://fcm.googleapis.com/fcm/send/abc:xyz"));
+        assert!(ok(
+            "https://updates.push.services.mozilla.com/wpush/v2/gAAA"
+        ));
+        assert!(ok("https://wns2-par02p.notify.windows.com/w/?token=abc"));
+        assert!(ok("https://web.push.apple.com:443/x"));
+        for bad in [
+            "http://web.push.apple.com/x",
+            "https://web.push.apple.com.evil.example/x",
+            "https://evilpush.apple.com/x",
+            "https://push.apple.com.example/x",
+            "https://127.0.0.1/x",
+            "https://[::1]/x",
+            "https://192.168.1.10/x",
+            "https://web.push.apple.com:8443/x",
+            "https://user:pass@web.push.apple.com/x",
+            "https://dashu.local/x",
+            "file:///etc/passwd",
+            "pas une adresse",
+        ] {
+            assert!(!ok(bad), "{bad}");
+        }
+        // L'origine d'un faux service, seulement si on la donne.
+        assert!(
+            check_endpoint("http://127.0.0.1:4000/p", &["http://127.0.0.1:4000".into()]).is_ok()
+        );
+        assert!(
+            check_endpoint("http://127.0.0.1:4001/p", &["http://127.0.0.1:4000".into()]).is_err()
+        );
+    }
+
+    #[test]
+    fn textes_des_rappels() {
+        assert_eq!(truncate("abc", 5), "abc");
+        assert_eq!(truncate("abcdef", 4), "abc…");
+        // 14:00 à Paris le 8 décembre 2025 = 13:00 UTC.
+        let start = 1_765_198_800;
+        assert_eq!(
+            when(start, start - 15 * 60, " Salle B "),
+            "à 14:00 · dans 15 min · Salle B"
+        );
+        assert_eq!(when(start, start - 30, ""), "à 14:00 · dans 1 min");
+        assert_eq!(day_href(start), "/calendar?view=day&date=2025-12-08");
+    }
+}

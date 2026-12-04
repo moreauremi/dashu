@@ -791,6 +791,19 @@ impl Client {
         .await
     }
 
+    /// `POST` d'un corps JSON, jeton CSRF en en-tête, comme `fetch` dans
+    /// static/js/app.js.
+    pub async fn post_json(&mut self, path: &str, body: &serde_json::Value) -> TestResponse {
+        self.send(
+            Method::POST,
+            path,
+            Some(SentBody::Json(body.to_string())),
+            CsrfMode::Header,
+            true,
+        )
+        .await
+    }
+
     pub async fn delete(&mut self, path: &str) -> TestResponse {
         self.send(Method::DELETE, path, None, CsrfMode::Header, false)
             .await
@@ -877,6 +890,10 @@ impl Client {
                 request = request.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
                 Body::from(form)
             }
+            Some(SentBody::Json(json)) => {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+                Body::from(json)
+            }
             Some(SentBody::Raw(bytes, announce)) => {
                 request = request.header(header::CONTENT_TYPE, "application/octet-stream");
                 if announce {
@@ -927,6 +944,7 @@ impl Client {
 
 enum SentBody {
     Form(String),
+    Json(String),
     /// Contenu brut ; le booléen dit si la taille est annoncée (Content-Length).
     Raw(Vec<u8>, bool),
 }

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", title, location, starts_at FROM events\n                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)\n                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)\n                     AND all_day = 0 AND starts_at > ?2 AND starts_at <= ?2 + ?3 * 60\n                   ORDER BY starts_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "location",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "starts_at",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ce8ab2f3d4f94e70f424b22f75e069c128ba0fa33ed27560e0db1f74c37d895d"
+}

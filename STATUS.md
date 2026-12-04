@@ -714,7 +714,17 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Vu dans Chrome sans écran (instance locale), avec une session iPhone ajoutée par curl.
 - [ ] Sur le serveur, avec l'iPhone et le Mac.
 
-**Lot 7** : à venir (sensible : présenté à Rémi avant d'être poussé).
+**Lot 7, rappels sur l'iPhone** (4 décembre 2026). Nouveau menu Notifications. Migration 0033 (`push_subscriptions`, `push_sent`, réglages des rappels sur `users`). Ses points sensibles (requêtes sortantes vers les services de notification, clés en base, pas de changement de CSP : le service worker de `/sw.js` est déjà permis par `script-src 'self'`) ont été annoncés à Rémi avant de l'écrire (« pousse vas y »). Aucune dépendance de plus : `ring` fait le chiffrement et la signature.
+
+- [x] Le chiffrement suit la RFC 8291 : ses vecteurs de test (annexe A, relus sur rfc-editor.org) sont reproduits octet pour octet (IKM, PRK, CEK, nonce, message entier). Aller-retour avec une vraie clé ECDH, déchiffré comme le ferait l'appareil ; deux envois du même texte diffèrent. Tests `vecteurs_de_la_rfc_8291`, `aller_retour_avec_une_vraie_cle`, `refus` (`src/push/crypto.rs`).
+- [x] La signature VAPID (JWT ES256) se vérifie avec la clé publique que reçoit le navigateur ; la clé gardée en base redonne la même. Tests `jeton_vapid_signe_et_verifiable`, et `essai_chiffre_pour_l_appareil_et_signe_par_le_serveur` (`tests/notifications.rs`, faux service local : en-têtes, audience, signature, message déchiffré).
+- [x] Un abonnement hors des services connus (http, adresse IP, réseau local, faux sous-domaine, identifiant, autre port) est refusé sans aucune requête ; des clés invalides aussi ; l'adresse n'est jamais montrée. Tests `seuls_les_services_connus` (unitaire, douze cas) et `seuls_les_services_connus_sont_acceptes`.
+- [x] Un rappel part une seule fois : tâches du jour à l'heure choisie (urgence normale), un événement 10 min avant (urgence haute), pas celui dans 30 min, rien vers l'appareil d'un autre compte ; cours iCal coupés par défaut, puis envoyés une fois réglés. Test `un_rappel_part_une_seule_fois`.
+- [x] Un appareil qui répond « disparu » (410) est effacé ; on ne retire ni ne désabonne que ses propres appareils (404 sinon). Tests `un_appareil_disparu_est_efface`, `retirer_et_desabonner_seulement_les_siens`.
+- [x] Réglages des rappels : valeurs connues seulement (400 sinon, rien ne change), « Coupé » partout possible. Test `reglages_des_rappels`. Le service worker est servi à `/sw.js`, sans connexion, et n'ouvre que des pages du site. Test `le_service_worker_est_servi_a_la_racine`.
+- [x] Vu dans Chrome sans écran (instance locale), clair et sombre, ordinateur et téléphone. **De bout en bout avec un vrai service** : permission accordée par le protocole DevTools, Chrome s'abonne auprès de Google (FCM), « Envoyer une notification d'essai » part, acceptée par Google (« dernier envoi à l'instant »).
+- Écart : les réglages des rappels ne sont pas dans l'API ni le connecteur (rien n'y déclenche de notification, comme le veut la spec ; les réglages pourront y entrer si Hermès en a besoin).
+- [ ] Sur l'iPhone, dans l'app installée : activer, recevoir l'essai, puis un vrai rappel (service d'Apple, pas encore essayé).
 
 ## Écarts par rapport au cahier des charges
 

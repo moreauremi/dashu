@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", user_agent, created_at, last_ok_at, last_error\n           FROM push_subscriptions WHERE user_id = ? ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "user_agent",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "last_ok_at",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "last_error",
+        "ordinal": 4,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "c19fde834aeb3b80d46221fdb14eb6107db597e6ca907b78767a4c38b6974f4f"
+}

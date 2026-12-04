@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT title FROM tasks\n                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)\n                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)\n                     AND done = 0 AND due_date = ?2\n                   ORDER BY created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "title",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8f9c60c4f1571c0af54baf884e14d9e64139f2e0c8ecd7b45286a95507ef6794"
+}

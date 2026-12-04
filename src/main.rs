@@ -117,6 +117,8 @@ async fn serve() -> anyhow::Result<()> {
     // 1Life : une génération coupée par l'arrêt du serveur est marquée échouée.
     dashu::onelife::audit::recover(&pool).await?;
     tools::spawn_collector(state.clone());
+    // Rappels sur l'iPhone (notifications web), chaque minute.
+    dashu::push::spawn_reminders(state.clone());
     tokio::spawn(db::session_store(&pool).continuously_delete_expired(Duration::from_secs(3600)));
     // Appareils connectés : les lignes des sessions disparues, toutes les heures.
     let devices_pool = pool.clone();

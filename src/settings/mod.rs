@@ -69,6 +69,12 @@ pub const MENUS: &[Menu] = &[
         icon: "calendar",
     },
     Menu {
+        slug: "notifications",
+        label: "Notifications",
+        hint: "Rappels sur l'iPhone et l'ordinateur",
+        icon: "bell",
+    },
+    Menu {
         slug: "connexions",
         label: "Connexions",
         hint: "Claude, API et jetons d'accès",
@@ -131,6 +137,16 @@ struct SettingsPage {
     end_choices: Vec<agenda::HourChoice>,
     /// Compte : les appareils connectés.
     devices: Vec<appareils::Device>,
+    /// Notifications : la clé publique VAPID (pour l'abonnement), les
+    /// appareils abonnés, les rappels.
+    vapid_public: String,
+    push_devices: Vec<crate::push::SubscriptionRow>,
+    reminders: Option<crate::push::Prefs>,
+    /// Choix des rappels : heure des tâches, minutes avant un événement ou
+    /// un cours.
+    task_choices: Vec<agenda::HourChoice>,
+    event_choices: Vec<agenda::HourChoice>,
+    course_choices: Vec<agenda::HourChoice>,
     /// Données : stockage (`None` sans fichiers sur ce serveur) et durée de
     /// la corbeille.
     storage: Option<donnees::Storage>,
@@ -272,6 +288,12 @@ async fn render(
         start_choices: Vec::new(),
         end_choices: Vec::new(),
         devices: Vec::new(),
+        vapid_public: String::new(),
+        push_devices: Vec::new(),
+        reminders: None,
+        task_choices: Vec::new(),
+        event_choices: Vec::new(),
+        course_choices: Vec::new(),
         storage: None,
         trash_days: ctx.user.trash_days,
         space_tools: HashMap::new(),
@@ -351,6 +373,49 @@ async fn render(
             )
             .fetch_one(&state.db)
             .await?;
+        }
+        "notifications" => {
+            page.vapid_public = crate::push::vapid(state)
+                .await
+                .map_err(AppError::Internal)?
+                .public
+                .clone();
+            page.push_devices = crate::push::subscriptions(&state.db, ctx.user.id).await?;
+            let prefs = crate::push::prefs(&state.db, ctx.user.id).await?;
+            let choice = |value: String, label: String, selected: bool| agenda::HourChoice {
+                value,
+                label,
+                selected,
+            };
+            page.task_choices = std::iter::once(choice(
+                String::new(),
+                "Coupé".into(),
+                prefs.tasks_hour.is_none(),
+            ))
+            .chain(crate::push::TASK_HOURS.map(|h| {
+                choice(
+                    h.to_string(),
+                    format!("À {h} h"),
+                    prefs.tasks_hour == Some(h),
+                )
+            }))
+            .collect();
+            let delays = |current: i64| {
+                crate::push::DELAYS
+                    .iter()
+                    .map(|&m| {
+                        let label = if m == 0 {
+                            "Coupé".to_string()
+                        } else {
+                            format!("{m} min avant")
+                        };
+                        choice(m.to_string(), label, current == m)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            page.event_choices = delays(prefs.events);
+            page.course_choices = delays(prefs.courses);
+            page.reminders = Some(prefs);
         }
         "connexions" => {
             page.connexions_html =

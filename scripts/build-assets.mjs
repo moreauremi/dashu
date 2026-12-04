@@ -84,6 +84,7 @@ const icons = {
   dashboard: "layout-dashboard",
   notes: "notebook-text",
   calendar: "calendar-days",
+  bell: "bell",
   settings: "settings",
   search: "search",
   plus: "plus",

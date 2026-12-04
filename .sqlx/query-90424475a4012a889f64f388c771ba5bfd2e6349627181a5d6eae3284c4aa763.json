@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM push_sent WHERE sent_at < ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "90424475a4012a889f64f388c771ba5bfd2e6349627181a5d6eae3284c4aa763"
+}
