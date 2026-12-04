@@ -739,7 +739,21 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« T�
 - Comme le veut la spec, une invitation faite par l'API ou le connecteur ne notifie pas.
 - [ ] Sur l'iPhone : une vraie invitation et une vraie compression.
 
-**Lots 2 à 5** : à venir.
+**Lot 2, page Tâches en Kanban** (4 décembre 2026). Migration 0035 (`tasks.doing`, `due_time`, `priority`, `note`, table `task_items`). Module `src/tasks/`, gabarits `templates/tasks/`, glisser dans `static/js/tasks.js`. Tests `tests/taches.rs`.
+
+- [x] Un outil Tâches dans le registre (barre latérale, `/go taches`, `g t`, barre du téléphone au choix, masquable par espace), à `/e/<espace>/tasks`. Test `un_outil_masque_ramene_a_l_accueil` ; les tests de `tests/outils_par_espace.rs` le comptent parmi les outils.
+- [x] Trois colonnes, À faire, En cours, Fait ; Fait montre les sept derniers jours, puis « Voir les plus anciennes ». Le glisser et le menu « Déplacer vers… » envoient le même formulaire (`POST /tasks/{id}/status`). Tests `trois_colonnes_et_le_glisser`, `filtres_tri_et_fait_sur_sept_jours`.
+- [x] Le glisser, vérifié dans Chrome (instance locale) : à la souris en tenant la carte, vers En cours ; au doigt (écran tactile émulé, 390 px) par la poignée, vers l'onglet Fait, sans faire défiler la page ; un simple clic sur la poignée ouvre toujours le menu ; aucune erreur de console. Au doigt, la copie de la carte passe sous le doigt pour laisser voir la cible.
+- [x] Filtres (toutes, aujourd'hui, en retard, à venir, sans date) ; dans une colonne, priorité haute d'abord, puis l'échéance. Test `filtres_tri_et_fait_sur_sept_jours`.
+- [x] Perso réunit les espaces, avec leur pastille, et choisit l'espace d'une tâche ajoutée. Test `perso_reunit_les_espaces_avec_leur_pastille` ; ajout rapide : `ajout_rapide`.
+- [x] Le détail (`/tasks/{id}`) : titre, colonne, priorité, jour et heure, espace, note, sous-tâches (50 au plus). Une saisie refusée (une heure sans jour) revient avec le message et ce qui était tapé. Tests `le_detail_enregistre_tout`, `sous_taches`.
+- [x] Cochée depuis le widget, la barre de commandes, l'API ou le Kanban, une tâche quitte « En cours ».
+- [x] Un autre compte ne voit ni ne change une tâche, une sous-tâche, un statut qui n'est pas à lui (404). Test `un_autre_compte_ne_voit_ni_ne_change`.
+- [x] L'API et le connecteur lisent et changent `status`, `due_time`, `priority`, `note`, et lisent `items` ; `done` et `status` ensemble sont refusés, une heure sans jour aussi. Tests `l_api_lit_et_change_les_nouveaux_champs`, `le_connecteur_change_la_colonne`.
+- [x] La démo de dashu.dev/demo a son Kanban (tâches en cours, priorités, heures, sous-tâches). Test `tests/demo.rs`.
+- [ ] Sur l'iPhone, dans l'app installée : glisser une carte au doigt.
+
+**Lots 3 à 5** : à venir.
 
 ## Écarts par rapport au cahier des charges
 

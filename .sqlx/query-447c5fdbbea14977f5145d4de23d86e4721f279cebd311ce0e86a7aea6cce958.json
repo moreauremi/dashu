@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM task_items WHERE id = ? AND task_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "447c5fdbbea14977f5145d4de23d86e4721f279cebd311ce0e86a7aea6cce958"
+}

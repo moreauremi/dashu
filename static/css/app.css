@@ -1224,7 +1224,8 @@ select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5b5ae' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
-input::placeholder {
+input::placeholder,
+textarea::placeholder {
   color: var(--text-3);
   opacity: 1;
 }
@@ -2690,7 +2691,8 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 }
 
 /* Notes d'une fiche : texte brut sur plusieurs lignes, même cadre qu'un champ. */
-.client-notes {
+.client-notes,
+.task-note {
   width: 100%;
   min-height: 120px;
   padding: 8px 12px;
@@ -2702,7 +2704,8 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   resize: vertical;
 }
 
-.client-notes:focus-visible {
+.client-notes:focus-visible,
+.task-note:focus-visible {
   border-color: var(--accent);
   outline-offset: 0;
 }
@@ -3290,6 +3293,242 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   flex: none;
   width: var(--control);
   padding: 0;
+}
+
+/* ---------- Page Tâches : le Kanban (static/js/tasks.js pour le glisser) ---------- */
+
+.board-filters {
+  margin-bottom: 0;
+}
+
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.board-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--text) 3%, var(--surface));
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
+}
+
+/* La colonne (ou l'onglet) où la carte glissée va tomber. */
+.board-col.is-drop-target,
+.board-tabs > a.is-drop-target {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+}
+
+.board-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px;
+}
+
+.board-col-head h2 {
+  color: var(--text-2);
+}
+
+/* Assez haute pour recevoir une carte quand la colonne est vide. */
+.board-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 4px 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.board-card > form {
+  display: contents;
+}
+
+/* Centrée sur la première ligne du titre. */
+.board-card .check {
+  margin-top: 2px;
+}
+
+.board-card-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.board-card-title {
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.board-card-title:hover {
+  text-decoration: underline;
+}
+
+.board-card.is-done .board-card-title {
+  color: var(--text-3);
+  font-weight: 400;
+  text-decoration: line-through;
+}
+
+.board-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-card-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.board-card-meta .i {
+  width: 12px;
+  height: 12px;
+}
+
+.board-high,
+.board-due.is-late {
+  color: var(--warn);
+}
+
+/* La poignée : on la glisse au doigt sans faire défiler la page. */
+.board-grip {
+  flex: none;
+  margin-top: -4px;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+}
+
+.board-card.is-dragging {
+  opacity: 0.4;
+}
+
+/* Copie de la carte qui suit le pointeur ; position et largeur viennent
+   d'une feuille construite par tasks.js (pas de style en ligne, CSP). */
+.board-ghost {
+  position: fixed;
+  z-index: 60;
+  margin: 0;
+  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.45);
+  cursor: grabbing;
+  pointer-events: none;
+  rotate: 1.5deg;
+}
+
+.board-ghost.is-touch {
+  opacity: 0.92;
+  scale: 0.9;
+  transform-origin: 80% 0;
+}
+
+.board-empty {
+  padding: 12px 8px;
+  color: var(--text-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+.board-more {
+  align-self: center;
+  padding: 4px 8px;
+}
+
+.board-add {
+  padding: 0;
+  border-top: 0;
+}
+
+.board-tabs {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Une colonne à la fois : les onglets en tiennent lieu de titre. */
+  .board-tabs {
+    display: flex;
+    margin-bottom: 12px;
+  }
+
+  .board-tabs > a {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .board-col,
+  .board-col-head {
+    display: none;
+  }
+
+  .board[data-column="todo"] .board-col[data-status="todo"],
+  .board[data-column="doing"] .board-col[data-status="doing"],
+  .board[data-column="done"] .board-col[data-status="done"] {
+    display: flex;
+  }
+}
+
+/* Détail d'une tâche. */
+.task-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 640px;
+}
+
+.task-detail-title {
+  overflow-wrap: anywhere;
+}
+
+.task-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.task-items > li > form {
+  display: contents;
+}
+
+.card-head + .task-add {
+  border-top: 0;
+}
+
+.task-detail .task-add {
+  padding: 8px;
+}
+
+.task-items-full {
+  padding: 12px 16px;
 }
 
 .note-links a {
@@ -6733,7 +6972,8 @@ ol.setup-hint {
   input[type="time"],
   input[type="number"],
   select,
-  .client-notes {
+  .client-notes,
+  .task-note {
     /* 16 px : en dessous, iOS zoome sur le champ quand on le touche. */
     font-size: 16px;
   }

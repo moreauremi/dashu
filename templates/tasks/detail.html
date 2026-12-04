@@ -1,0 +1,109 @@
+{% extends "layout.html" %}
+{% block title %}{{ title }} · Tâches · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="back-link" href="{{ back }}">{{ crate::assets::icon("arrow-left")|safe }}Tâches</a>
+    <h1 class="task-detail-title">{{ title }}</h1>
+    <p class="hint">Créée {{ created }}</p>
+  </div>
+</header>
+
+<div class="task-detail">
+  <section class="card form-card">
+    <div class="card-body">
+      {% if let Some(error) = error %}
+      <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ error }}</span></p>
+      {% endif %}
+
+      <form class="stack" method="post" action="/tasks/{{ id }}">
+        <label class="field">
+          <span class="field-label">Titre</span>
+          <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off">
+        </label>
+
+        <div class="task-fields">
+          <label class="field">
+            <span class="field-label">Colonne</span>
+            <select name="status">
+              <option value="todo"{% if status == "todo" %} selected{% endif %}>À faire</option>
+              <option value="doing"{% if status == "doing" %} selected{% endif %}>En cours</option>
+              <option value="done"{% if status == "done" %} selected{% endif %}>Fait</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Priorité</span>
+            <select name="priority">
+              <option value="low"{% if priority == "low" %} selected{% endif %}>Basse</option>
+              <option value="normal"{% if priority == "normal" %} selected{% endif %}>Normale</option>
+              <option value="high"{% if priority == "high" %} selected{% endif %}>Haute</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Jour</span>
+            <input type="date" name="due_date" value="{{ due_date }}">
+          </label>
+          <label class="field">
+            <span class="field-label">Heure</span>
+            <input type="time" name="due_time" value="{{ due_time }}" step="300">
+          </label>
+        </div>
+        <p class="hint">Jour et heure sont facultatifs ; une heure demande un jour.</p>
+
+        <label class="field">
+          <span class="field-label">Espace</span>
+          <select name="space_id">
+            {% for space in spaces %}
+            <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+
+        <label class="field">
+          <span class="field-label">Note</span>
+          <textarea class="task-note" name="note" rows="5" maxlength="4000" placeholder="Facultatif">{{ note }}</textarea>
+        </label>
+
+        <div class="space-actions">
+          <button class="btn btn-primary" type="submit">Enregistrer</button>
+          <a class="btn" href="{{ back }}">Retour</a>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card form-card" aria-labelledby="items-title">
+    <header class="card-head">
+      <h2 id="items-title">Sous-tâches</h2>
+      {%- if !items.is_empty() %}<span class="chip-count">{{ items_done }}/{{ items.len() }}</span>{% endif %}
+    </header>
+    {%- if !items.is_empty() %}
+    <ul class="tasks task-items" role="list">
+      {%- for item in items %}
+      <li class="task{% if item.done %} is-done{% endif %}">
+        <form method="post" action="/tasks/{{ id }}/items/{{ item.id }}/toggle">
+          <button class="check" type="submit" role="checkbox" aria-checked="{{ item.done }}" aria-label="{{ item.title }}">{{ crate::assets::icon("check")|safe }}</button>
+        </form>
+        <span class="task-title">{{ item.title }}</span>
+        <form method="post" action="/tasks/{{ id }}/items/{{ item.id }}/delete">
+          <button class="icon-btn icon-btn-sm task-delete" type="submit" aria-label="Retirer la sous-tâche « {{ item.title }} »">{{ crate::assets::icon("x")|safe }}</button>
+        </form>
+      </li>
+      {%- endfor %}
+    </ul>
+    {%- endif %}
+    {%- if items.len() < items_max %}
+    <form class="task-add" method="post" action="/tasks/{{ id }}/items">
+      <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Ajouter une sous-tâche" aria-label="Nouvelle sous-tâche">
+      <button class="btn" type="submit" aria-label="Ajouter la sous-tâche">{{ crate::assets::icon("plus")|safe }}</button>
+    </form>
+    {%- else %}
+    <p class="hint task-items-full">{{ items_max }} sous-tâches au plus.</p>
+    {%- endif %}
+  </section>
+
+  <form method="post" action="/tasks/{{ id }}/delete" hx-confirm="Supprimer « {{ title }} » ?">
+    <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer la tâche</button>
+  </form>
+</div>
+{% endblock %}

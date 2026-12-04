@@ -390,15 +390,61 @@ pub(crate) struct TaskOut {
     id: i64,
     title: String,
     done: bool,
+    /// Colonne du Kanban : `todo`, `doing` ou `done`.
+    status: &'static str,
     /// Jour prévu, `AAAA-MM-JJ`, ou `null`.
     due_date: Option<String>,
+    /// Heure prévue, `HH:MM` à l'heure de Paris, ou `null`.
+    due_time: Option<String>,
+    /// `low`, `normal` ou `high`.
+    priority: String,
+    note: String,
+    /// Sous-tâches, dans l'ordre.
+    items: Vec<TaskItemOut>,
     space: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct TaskItemOut {
+    id: i64,
+    title: String,
+    done: bool,
+}
+
+/// Une ligne de `tasks`, avant d'y joindre les sous-tâches.
+struct TaskRow {
+    id: i64,
+    title: String,
+    done: bool,
+    doing: bool,
+    due_date: Option<String>,
+    due_time: Option<String>,
+    priority: String,
+    note: String,
+    space_id: i64,
+}
+
+impl TaskRow {
+    fn out(self, user: &ApiUser, items: Vec<TaskItemOut>) -> TaskOut {
+        TaskOut {
+            id: self.id,
+            title: self.title,
+            done: self.done,
+            status: crate::tasks::status_of(self.done, self.doing),
+            due_date: self.due_date,
+            due_time: self.due_time,
+            priority: self.priority,
+            note: self.note,
+            items,
+            space: user.slug_of(self.space_id),
+        }
+    }
 }
 
 #[derive(Deserialize)]
 pub(crate) struct TaskListQuery {
     space: Option<String>,
-    /// `open` (par défaut), `done` ou `all`.
+    /// `open` (par défaut : à faire et en cours), `todo`, `doing`, `done` ou `all`.
     status: Option<String>,
 }
 
@@ -418,44 +464,73 @@ pub(crate) async fn tasks_list(
     query: TaskListQuery,
 ) -> ApiResult<Vec<TaskOut>> {
     let space = user.space_filter(query.space.as_deref())?;
-    let done: Option<bool> = match query.status.as_deref().unwrap_or("open") {
-        "open" => Some(false),
-        "done" => Some(true),
-        "all" => None,
-        other => {
-            return Err(ApiError::bad_request(format!(
-                "status inconnu « {other} » : open, done ou all"
-            )));
-        }
-    };
+    // (fait, en cours) : `None` pour ne pas filtrer.
+    let (done, doing): (Option<bool>, Option<bool>) =
+        match query.status.as_deref().unwrap_or("open") {
+            "open" => (Some(false), None),
+            "todo" => (Some(false), Some(false)),
+            "doing" => (Some(false), Some(true)),
+            "done" => (Some(true), None),
+            "all" => (None, None),
+            other => {
+                return Err(ApiError::bad_request(format!(
+                    "status inconnu « {other} » : open, todo, doing, done ou all"
+                )));
+            }
+        };
 
-    let tasks = sqlx::query!(
-        r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.due_date, t.space_id
+    let rows = sqlx::query_as!(
+        TaskRow,
+        r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
+                  t.due_date, t.due_time, t.priority, t.note, t.space_id
            FROM tasks t
-           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2) AND (?3 IS NULL OR t.done = ?3)
-           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.created_at
+           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)
+             AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)
+           ORDER BY t.done, t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at
            LIMIT 500"#,
         user.id,
         space,
-        done
+        done,
+        doing
+    )
+    .fetch_all(&state.db)
+    .await?;
+    // Les sous-tâches de toutes ces tâches, en une requête.
+    let mut items: HashMap<i64, Vec<TaskItemOut>> = HashMap::new();
+    let wanted: std::collections::HashSet<i64> = rows.iter().map(|t| t.id).collect();
+    for item in sqlx::query!(
+        r#"SELECT i.task_id, i.id AS "id!", i.title, i.done AS "done!: bool"
+           FROM task_items i JOIN tasks t ON t.id = i.task_id
+           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)
+           ORDER BY i.task_id, i.position, i.id"#,
+        user.id,
+        space
     )
     .fetch_all(&state.db)
     .await?
-    .into_iter()
-    .map(|t| TaskOut {
-        id: t.id,
-        title: t.title,
-        done: t.done,
-        due_date: t.due_date,
-        space: user.slug_of(t.space_id),
-    })
-    .collect();
-    Ok(tasks)
+    {
+        if wanted.contains(&item.task_id) {
+            items.entry(item.task_id).or_default().push(TaskItemOut {
+                id: item.id,
+                title: item.title,
+                done: item.done,
+            });
+        }
+    }
+    Ok(rows
+        .into_iter()
+        .map(|t| {
+            let list = items.remove(&t.id).unwrap_or_default();
+            t.out(user, list)
+        })
+        .collect())
 }
 
 async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskOut> {
-    let task = sqlx::query!(
-        r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.due_date, t.space_id
+    let task = sqlx::query_as!(
+        TaskRow,
+        r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
+                  t.due_date, t.due_time, t.priority, t.note, t.space_id
            FROM tasks t
            WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
@@ -464,13 +539,16 @@ async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskO
     .fetch_optional(db)
     .await?
     .ok_or_else(|| ApiError::not_found("tâche"))?;
-    Ok(TaskOut {
-        id: task.id,
-        title: task.title,
-        done: task.done,
-        due_date: task.due_date,
-        space: user.slug_of(task.space_id),
-    })
+    let items = crate::tasks::items_of(db, id)
+        .await?
+        .into_iter()
+        .map(|i| TaskItemOut {
+            id: i.id,
+            title: i.title,
+            done: i.done,
+        })
+        .collect();
+    Ok(task.out(user, items))
 }
 
 /// `GET /api/v1/tasks/{id}`
@@ -488,6 +566,32 @@ pub(crate) struct NewTask {
     space: String,
     /// `AAAA-MM-JJ`. Absent : aujourd'hui, comme depuis le dashboard.
     due_date: Option<String>,
+    /// `HH:MM`, heure de Paris.
+    due_time: Option<String>,
+    /// `low`, `normal` (par défaut) ou `high`.
+    priority: Option<String>,
+    note: Option<String>,
+}
+
+fn api_time(raw: &str) -> ApiResult<Option<String>> {
+    crate::tasks::parse_time(raw)
+        .map_err(|_| ApiError::bad_request("due_time : heure attendue au format HH:MM"))
+}
+
+fn api_priority(raw: &str) -> ApiResult<&'static str> {
+    crate::tasks::parse_priority(raw)
+        .map_err(|_| ApiError::bad_request("priority : low, normal ou high"))
+}
+
+fn api_note(raw: &str) -> ApiResult<String> {
+    let note = raw.trim();
+    if note.chars().count() > crate::tasks::NOTE_MAX {
+        return Err(ApiError::bad_request(format!(
+            "note trop longue ({} caractères au plus)",
+            crate::tasks::NOTE_MAX
+        )));
+    }
+    Ok(note.to_string())
 }
 
 /// `POST /api/v1/tasks` `{"title": "…", "space": "ecole", "due_date": "2026-11-20"}`
@@ -520,13 +624,23 @@ pub(crate) async fn task_create(
     }
     .format("%Y-%m-%d")
     .to_string();
+    let at = match task.due_time.as_deref() {
+        Some(t) => api_time(t)?,
+        None => None,
+    };
+    let priority = api_priority(task.priority.as_deref().unwrap_or("normal"))?;
+    let note = api_note(task.note.as_deref().unwrap_or(""))?;
 
     let id = sqlx::query!(
-        "INSERT INTO tasks (user_id, space_id, title, due_date, created_at) VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO tasks (user_id, space_id, title, due_date, due_time, priority, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         user.id,
         space,
         title,
         due,
+        at,
+        priority,
+        note,
         now
     )
     .execute(&state.db)
@@ -535,17 +649,23 @@ pub(crate) async fn task_create(
     fetch_task(&state.db, user, id).await
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 pub(crate) struct TaskChanges {
     pub(crate) title: Option<String>,
     pub(crate) done: Option<bool>,
+    /// `todo`, `doing` ou `done` : la colonne du Kanban. Pas avec `done`.
+    pub(crate) status: Option<String>,
     pub(crate) due_date: Option<String>,
+    /// `HH:MM` ; chaîne vide : plus d'heure.
+    pub(crate) due_time: Option<String>,
+    pub(crate) priority: Option<String>,
+    pub(crate) note: Option<String>,
     /// Déplace la tâche vers cet espace.
     pub(crate) space: Option<String>,
 }
 
 /// `PATCH /api/v1/tasks/{id}` `{"done": true}` (champs facultatifs : title,
-/// done, due_date, space)
+/// done ou status, due_date, due_time, priority, note, space)
 async fn update_task(
     user: ApiUser,
     State(state): State<AppState>,
@@ -576,26 +696,70 @@ pub(crate) async fn task_update(
         Some(d) => Some(parse_date(d, "due_date")?.format("%Y-%m-%d").to_string()),
         None => None,
     };
+    if changes.done.is_some() && changes.status.is_some() {
+        return Err(ApiError::bad_request("done ou status, pas les deux"));
+    }
+    let status = match changes.status.as_deref() {
+        Some(s) => Some(
+            crate::tasks::parse_status(s)
+                .map_err(|_| ApiError::bad_request("status : todo, doing ou done"))?,
+        ),
+        None => None,
+    };
+    // `Some(None)` : retirer l'heure.
+    let at: Option<Option<String>> = match changes.due_time.as_deref() {
+        Some(t) => Some(api_time(t)?),
+        None => None,
+    };
+    let priority = match changes.priority.as_deref() {
+        Some(p) => Some(api_priority(p)?),
+        None => None,
+    };
+    let note = match changes.note.as_deref() {
+        Some(n) => Some(api_note(n)?),
+        None => None,
+    };
     // L'espace cible est vérifié avant toute écriture.
     let target = match changes.space.as_deref() {
         Some(slug) => Some(user.space(slug)?.id),
         None => None,
     };
+    let current = fetch_task(&state.db, user, id).await?;
+    // Une heure demande un jour.
+    let day_after = due.clone().or(current.due_date);
+    let time_after = match &at {
+        Some(t) => t.clone(),
+        None => current.due_time,
+    };
+    if time_after.is_some() && day_after.is_none() {
+        return Err(ApiError::bad_request("due_time demande un due_date"));
+    }
     let now = time::now();
+    let set_time = at.is_some();
+    let at = at.flatten();
 
     // Dans le SET, les colonnes désignent encore les anciennes valeurs : une
-    // tâche qu'on coche garde sa date de fin si elle était déjà cochée.
+    // tâche qu'on coche garde sa date de fin si elle était déjà cochée, et
+    // quitte « en cours ».
     let changed = sqlx::query!(
         "UPDATE tasks SET
            title = COALESCE(?1, title),
            due_date = COALESCE(?2, due_date),
            done_at = CASE WHEN ?3 IS NULL THEN done_at WHEN ?3 THEN COALESCE(done_at, ?4) ELSE NULL END,
-           done = COALESCE(?3, done)
-         WHERE id = ?5 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?6)",
+           doing = CASE WHEN ?3 THEN 0 ELSE doing END,
+           done = COALESCE(?3, done),
+           due_time = CASE WHEN ?5 THEN ?6 ELSE due_time END,
+           priority = COALESCE(?7, priority),
+           note = COALESCE(?8, note)
+         WHERE id = ?9 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?10)",
         title,
         due,
         changes.done,
         now,
+        set_time,
+        at,
+        priority,
+        note,
         id,
         user.id
     )
@@ -604,6 +768,9 @@ pub(crate) async fn task_update(
     .rows_affected();
     if changed == 0 {
         return Err(ApiError::not_found("tâche"));
+    }
+    if let Some(status) = status {
+        crate::tasks::set_status(&state.db, user.id, id, status).await?;
     }
     if let Some(space) = target {
         crate::dashboard::move_task_to(&state.db, user.id, id, space).await?;

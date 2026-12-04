@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE task_items SET done = NOT done WHERE id = ? AND task_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "798cc7da8916598616f4e94803264deb5d58bb78b614c3e833cf76246e23c014"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET\n           title = COALESCE(?1, title),\n           due_date = COALESCE(?2, due_date),\n           done_at = CASE WHEN ?3 IS NULL THEN done_at WHEN ?3 THEN COALESCE(done_at, ?4) ELSE NULL END,\n           doing = CASE WHEN ?3 THEN 0 ELSE doing END,\n           done = COALESCE(?3, done),\n           due_time = CASE WHEN ?5 THEN ?6 ELSE due_time END,\n           priority = COALESCE(?7, priority),\n           note = COALESCE(?8, note)\n         WHERE id = ?9 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?10)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": []
+  },
+  "hash": "40c6584f0bd46827dc45a4141228040a4ad21eac176449465e13e0375bc93ed1"
+}

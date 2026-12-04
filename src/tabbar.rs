@@ -21,12 +21,18 @@ pub struct Tab {
 pub const MAX: usize = 4;
 
 /// Toutes les entrées possibles, dans l'ordre où elles s'affichent.
-pub const ALL: [Tab; 7] = [
+pub const ALL: [Tab; 8] = [
     Tab {
         key: "dashboard",
         label: "Dashboard",
         icon: "dashboard",
         href: "/",
+    },
+    Tab {
+        key: "tasks",
+        label: "Tâches",
+        icon: "tasks",
+        href: "/tasks",
     },
     Tab {
         key: "notes",

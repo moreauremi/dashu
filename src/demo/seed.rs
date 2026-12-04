@@ -81,6 +81,18 @@ struct Task {
     days: i64,
     #[serde(default)]
     done: bool,
+    /// Colonne « En cours » du Kanban.
+    #[serde(default)]
+    doing: bool,
+    /// `low`, `normal` (par défaut) ou `high`.
+    #[serde(default)]
+    priority: Option<String>,
+    /// Heure prévue, `HH:MM`.
+    #[serde(default)]
+    time: Option<String>,
+    /// Sous-tâches : (titre, faite).
+    #[serde(default)]
+    items: Vec<(String, bool)>,
 }
 
 #[derive(Deserialize)]
@@ -261,22 +273,41 @@ pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> any
     // --- Tâches -------------------------------------------------------------
     for task in &fx.tasks {
         let due = shift(today, task.days)?.format("%Y-%m-%d").to_string();
-        let created = browser
-            .api(
-                Method::POST,
-                "/tasks",
-                Some(json!({ "title": task.title, "space": task.space, "due_date": due })),
-            )
-            .await?;
-        if task.done {
-            let id = id_of(&created)?;
+        let mut new = json!({ "title": task.title, "space": task.space, "due_date": due });
+        if let Some(priority) = &task.priority {
+            new["priority"] = json!(priority);
+        }
+        if let Some(at) = &task.time {
+            new["due_time"] = json!(at);
+        }
+        let created = browser.api(Method::POST, "/tasks", Some(new)).await?;
+        let id = id_of(&created)?;
+        let status = match (task.done, task.doing) {
+            (true, _) => Some("done"),
+            (false, true) => Some("doing"),
+            _ => None,
+        };
+        if let Some(status) = status {
             browser
                 .api(
                     Method::PATCH,
                     &format!("/tasks/{id}"),
-                    Some(json!({ "done": true })),
+                    Some(json!({ "status": status })),
                 )
                 .await?;
+        }
+        // Les sous-tâches ne passent pas par l'API : directement en base.
+        for (position, (title, done)) in task.items.iter().enumerate() {
+            let position = position as i64;
+            sqlx::query(
+                "INSERT INTO task_items (task_id, title, done, position) VALUES (?, ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(title)
+            .bind(done)
+            .bind(position)
+            .execute(&state.db)
+            .await?;
         }
     }
 

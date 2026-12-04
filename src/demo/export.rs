@@ -137,6 +137,7 @@ pub async fn crawl(
     for slug in &slugs {
         for page in [
             "/",
+            "/tasks",
             "/notes",
             "/files",
             "/calendar",

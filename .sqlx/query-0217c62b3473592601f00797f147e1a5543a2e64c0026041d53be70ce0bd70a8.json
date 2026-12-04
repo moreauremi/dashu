@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET done_at = CASE WHEN done THEN NULL ELSE ? END, done = NOT done, doing = 0\n         WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0217c62b3473592601f00797f147e1a5543a2e64c0026041d53be70ce0bd70a8"
+}

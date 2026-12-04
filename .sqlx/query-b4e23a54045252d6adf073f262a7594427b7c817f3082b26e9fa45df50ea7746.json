@@ -1,0 +1,80 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id!\", t.title, t.space_id, t.done AS \"done!: bool\", t.doing AS \"doing!: bool\",\n                  t.due_date, t.due_time, t.priority, t.done_at,\n                  (SELECT count(*) FROM task_items i WHERE i.task_id = t.id) AS \"items!: i64\",\n                  (SELECT count(*) FROM task_items i WHERE i.task_id = t.id AND i.done = 1) AS \"items_done!: i64\"\n           FROM tasks t\n           WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)\n             AND (?2 IS NULL AND t.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR t.space_id = ?2)\n             AND (t.done = 0 OR COALESCE(t.done_at, 0) >= ?3)\n             AND (?4 = 'toutes'\n                  OR (?4 = 'aujourdhui' AND t.due_date = ?5)\n                  OR (?4 = 'retard' AND t.due_date < ?5)\n                  OR (?4 = 'avenir' AND t.due_date > ?5)\n                  OR (?4 = 'sansdate' AND t.due_date IS NULL))\n           ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END,\n                    t.due_date IS NULL, t.due_date, t.due_time IS NULL, t.due_time, t.created_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "space_id",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "done!: bool",
+        "ordinal": 3,
+        "type_info": "Bool"
+      },
+      {
+        "name": "doing!: bool",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "due_date",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "due_time",
+        "ordinal": 6,
+        "type_info": "Text"
+      },
+      {
+        "name": "priority",
+        "ordinal": 7,
+        "type_info": "Text"
+      },
+      {
+        "name": "done_at",
+        "ordinal": 8,
+        "type_info": "Integer"
+      },
+      {
+        "name": "items!: i64",
+        "ordinal": 9,
+        "type_info": "Null"
+      },
+      {
+        "name": "items_done!: i64",
+        "ordinal": 10,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      null,
+      null
+    ]
+  },
+  "hash": "b4e23a54045252d6adf073f262a7594427b7c817f3082b26e9fa45df50ea7746"
+}

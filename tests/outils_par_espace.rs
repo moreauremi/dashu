@@ -73,7 +73,7 @@ async fn masquer_puis_reafficher_un_outil_sans_rien_perdre() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "notes", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "notes", "files", "calendar", "tools"]
     );
 
     let hidden = toggle(&mut alice, ecole, "files", false).await;
@@ -86,7 +86,7 @@ async fn masquer_puis_reafficher_un_outil_sans_rien_perdre() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "notes", "calendar", "tools"]
+        ["dashboard", "tasks", "notes", "calendar", "tools"]
     );
     alice.with_header("x-espace", "ecole");
     let tree = alice.catalogue("/").await;
@@ -187,19 +187,22 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
     toggle(&mut alice, ecole, "tools", false).await;
 
     let page = alice.get("/e/ecole/").await;
-    assert_eq!(sidebar(&page.body), ["dashboard", "notes", "calendar"]);
+    assert_eq!(
+        sidebar(&page.body),
+        ["dashboard", "tasks", "notes", "calendar"]
+    );
     for other in ["perso", "taff"] {
         let page = alice.get(&format!("/e/{other}/")).await;
         assert_eq!(
             sidebar(&page.body),
-            ["dashboard", "notes", "files", "calendar", "tools"],
+            ["dashboard", "tasks", "notes", "files", "calendar", "tools"],
             "{other}"
         );
     }
     // Bob, son propre École : rien de masqué. Et il ne règle pas l'espace
     // d'Alice.
     let page = bob.get("/e/ecole/").await;
-    assert_eq!(sidebar(&page.body).len(), 5);
+    assert_eq!(sidebar(&page.body).len(), 6);
     assert_eq!(
         toggle(&mut bob, ecole, "notes", false).await.status,
         StatusCode::NOT_FOUND
@@ -208,7 +211,7 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
     // Espace partagé : chaque membre a son réglage.
     let slug = app.share_space(ALICE, "ecole", BOB).await;
     let page = bob.get(&format!("/e/{slug}/")).await;
-    assert_eq!(sidebar(&page.body).len(), 5, "Bob garde tout");
+    assert_eq!(sidebar(&page.body).len(), 6, "Bob garde tout");
     assert_eq!(
         toggle(&mut bob, ecole, "notes", false).await.status,
         StatusCode::SEE_OTHER
@@ -216,10 +219,13 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
     let page = bob.get(&format!("/e/{slug}/")).await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "files", "calendar", "tools"]
+        ["dashboard", "tasks", "files", "calendar", "tools"]
     );
     let page = alice.get("/e/ecole/").await;
-    assert_eq!(sidebar(&page.body), ["dashboard", "notes", "calendar"]);
+    assert_eq!(
+        sidebar(&page.body),
+        ["dashboard", "tasks", "notes", "calendar"]
+    );
 }
 
 #[tokio::test]
@@ -274,7 +280,7 @@ async fn interrupteur_htmx_renvoie_le_bloc_et_la_barre_laterale() {
     assert!(response.body.contains(r#"hx-swap-oob="true""#));
     assert_eq!(
         sidebar(&response.body),
-        ["dashboard", "notes", "calendar", "tools"]
+        ["dashboard", "tasks", "notes", "calendar", "tools"]
     );
 
     // Un autre espace que l'actif : le bloc seul.
@@ -339,7 +345,7 @@ async fn la_migration_ne_masque_rien() {
         let page = alice.get(&format!("/e/{space}/")).await;
         assert_eq!(
             sidebar(&page.body),
-            ["dashboard", "notes", "files", "calendar", "tools"]
+            ["dashboard", "tasks", "notes", "files", "calendar", "tools"]
         );
     }
 }
@@ -396,7 +402,7 @@ async fn l_api_travaille_sur_un_outil_masque_et_regle_les_outils() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "notes", "calendar", "tools"]
+        ["dashboard", "tasks", "notes", "calendar", "tools"]
     );
 
     // Refus, sans rien écrire : outil inconnu, accueil, espace d'un autre.
@@ -458,7 +464,7 @@ async fn le_connecteur_claude_lit_et_regle_les_outils() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(
         sidebar(&page.body),
-        ["dashboard", "notes", "files", "tools"]
+        ["dashboard", "tasks", "notes", "files", "tools"]
     );
 
     let result = call("lire_outils_espace", json!({ "space": "ecole" })).await;

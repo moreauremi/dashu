@@ -1,0 +1,96 @@
+{% extends "layout.html" %}
+{% block title %}Tâches · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>Tâches</h1>
+  <nav class="chips board-filters" aria-label="Filtrer les tâches">
+    {%- for filter in filters %}
+    <a class="chip" href="{{ filter.href }}"{% if filter.active %} aria-current="true"{% endif %}>{{ filter.label }}</a>
+    {%- endfor %}
+  </nav>
+</header>
+
+{#- Téléphone : une colonne à la fois, choisie par ces onglets. Un onglet
+    reçoit aussi une carte qu'on glisse dessus (static/js/tasks.js). -#}
+<nav class="segmented board-tabs" aria-label="Colonnes">
+  {%- for tab in tabs %}
+  <a href="{{ tab.href }}" data-drop-status="{{ tab.key }}"{% if tab.active %} aria-current="true"{% endif %}>{{ tab.label }}<span class="chip-count">{{ tab.count }}</span></a>
+  {%- endfor %}
+</nav>
+
+<div class="board" data-column="{{ column }}">
+  {%- for col in columns %}
+  <section class="board-col" data-status="{{ col.key }}" data-drop-status="{{ col.key }}" aria-labelledby="col-{{ col.key }}">
+    <header class="board-col-head">
+      <h2 id="col-{{ col.key }}">{{ col.label }}</h2>
+      <span class="chip-count">{{ col.cards.len() }}</span>
+    </header>
+
+    {% if col.key == "todo" -%}
+    <form class="task-add board-add" method="post" action="/tasks/quick">
+      <input type="hidden" name="next" value="{{ here }}">
+      {%- if shell.active.is_overview() %}
+      {#- Perso : l'espace de la nouvelle tâche, comme dans le widget du
+          dashboard (app.js, « data-set-space »). -#}
+      <input type="hidden" name="space_id" value="{{ space_id }}" data-space-value>
+      <button class="btn task-space" type="button" popovertarget="pm-board-space" data-accent="{{ shell.active.color }}" aria-label="Espace de la tâche : {{ shell.active.name }}" data-space-button><span class="dot" aria-hidden="true"></span><span data-space-label>{{ shell.active.name }}</span></button>
+      <div id="pm-board-space" class="pop-menu" popover>
+        <p class="pop-title">Ajouter dans</p>
+        {%- for space in spaces %}
+        <button type="button" data-set-space="{{ space.id }}" data-name="{{ space.name }}" data-color="{{ space.color }}" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+        {%- endfor %}
+      </div>
+      {%- else %}
+      <input type="hidden" name="space_id" value="{{ space_id }}">
+      {%- endif %}
+      <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Ajouter une tâche" aria-label="Nouvelle tâche">
+      <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}</button>
+    </form>
+    {%- endif %}
+
+    <ul class="board-cards" role="list">
+      {%- for card in col.cards %}
+      <li class="board-card{% if card.status == "done" %} is-done{% endif %}" data-task="{{ card.id }}" data-status="{{ card.status }}">
+        <form method="post" action="/tasks/{{ card.id }}/status">
+          <input type="hidden" name="status" value="{% if card.status == "done" %}todo{% else %}done{% endif %}">
+          <input type="hidden" name="next" value="{{ here }}">
+          <button class="check" type="submit" role="checkbox" aria-checked="{{ card.status == "done" }}" aria-label="Fait : {{ card.title }}">{{ crate::assets::icon("check")|safe }}</button>
+        </form>
+        <div class="board-card-main">
+          <a class="board-card-title" href="/tasks/{{ card.id }}" draggable="false">{{ card.title }}</a>
+          {%- if card.priority == "high" || !card.due.is_empty() || !card.items.is_empty() || card.tag.is_some() %}
+          <p class="board-card-meta">
+            {%- if card.priority == "high" %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}Priorité haute</span>{% endif %}
+            {%- if !card.due.is_empty() %}<span class="board-due{% if card.late %} is-late{% endif %}">{{ crate::assets::icon("clock")|safe }}{{ card.due }}</span>{% endif %}
+            {%- if !card.items.is_empty() %}<span class="board-items" title="Sous-tâches faites">{{ crate::assets::icon("tasks")|safe }}{{ card.items }}</span>{% endif %}
+            {%- if let Some(space) = card.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+          </p>
+          {%- endif %}
+        </div>
+        {#- La poignée : on la glisse (souris ou doigt), ou on la touche
+            pour le menu « Déplacer vers… » (clavier, lecteur d'écran). -#}
+        <button class="icon-btn icon-btn-sm board-grip" type="button" popovertarget="pm-card-{{ card.id }}" title="Déplacer vers… (ou glisser la carte)" aria-label="Déplacer « {{ card.title }} » vers une autre colonne">{{ crate::assets::icon("move")|safe }}</button>
+        <div id="pm-card-{{ card.id }}" class="pop-menu" popover>
+          <p class="pop-title">Déplacer vers</p>
+          {%- for other in columns %}{% if other.key != card.status %}
+          <form method="post" action="/tasks/{{ card.id }}/status">
+            <input type="hidden" name="status" value="{{ other.key }}">
+            <input type="hidden" name="next" value="{{ here }}">
+            <button type="submit">{{ other.label }}</button>
+          </form>
+          {%- endif %}{% endfor %}
+        </div>
+      </li>
+      {%- endfor %}
+    </ul>
+
+    {%- if col.cards.is_empty() %}
+    <p class="board-empty">{% if col.key == "todo" %}Rien à faire{% else if col.key == "doing" %}Rien en cours{% else %}Rien de fait ces 7 derniers jours{% endif %}</p>
+    {%- endif %}
+    {%- if col.key == "done" && !all_done %}
+    <a class="card-link board-more" href="{{ all_done_href }}">Voir les plus anciennes</a>
+    {%- endif %}
+  </section>
+  {%- endfor %}
+</div>
+{% endblock %}

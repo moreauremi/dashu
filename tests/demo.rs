@@ -33,6 +33,8 @@ async fn export_de_la_demo() {
         "e/perso/notes/index.html",
         "e/ecole/index.html",
         "e/ecole/notes/index.html",
+        "e/ecole/tasks/index.html",
+        "e/perso/tasks/index.html",
         "e/ecole/calendar/index.html",
         "e/ecole/files/index.html",
         "e/taff/notes/index.html",

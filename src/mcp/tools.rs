@@ -45,6 +45,18 @@ fn date_prop(what: &str) -> Value {
     json!({ "type": "string", "description": format!("{what}, au format AAAA-MM-JJ"), "pattern": "^\\d{4}-\\d{2}-\\d{2}$" })
 }
 
+fn time_prop() -> Value {
+    json!({ "type": "string", "description": "Heure prévue, HH:MM, heure de Paris (demande un jour)", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" })
+}
+
+fn priority_prop() -> Value {
+    json!({ "type": "string", "enum": ["low", "normal", "high"], "description": "Priorité : basse, normale (par défaut), haute" })
+}
+
+fn note_prop() -> Value {
+    json!({ "type": "string", "maxLength": 4000, "description": "Note libre sur la tâche" })
+}
+
 fn id_prop(what: &str) -> Value {
     json!({ "type": "integer", "description": format!("Identifiant de {what}") })
 }
@@ -79,12 +91,12 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "lister_taches",
         title: "Lister les tâches",
-        description: "Les tâches d'un espace, ou de tous : ouvertes (par défaut), faites ou toutes.",
+        description: "Les tâches d'un espace, ou de tous : ouvertes (par défaut : à faire et en cours), à faire, en cours, faites ou toutes. Chacune avec son statut (colonne du Kanban), son échéance (jour, heure), sa priorité, sa note et ses sous-tâches.",
         kind: Kind::Read,
         properties: || {
             json!({
                 "space": space_prop("(toutes si absent)"),
-                "status": { "type": "string", "enum": ["open", "done", "all"], "description": "open (par défaut), done ou all" },
+                "status": { "type": "string", "enum": ["open", "todo", "doing", "done", "all"], "description": "open (par défaut : todo et doing), todo, doing, done ou all" },
             })
         },
         required: &[],
@@ -99,6 +111,9 @@ const TOOLS: &[Tool] = &[
                 "title": { "type": "string", "maxLength": 200, "description": "Titre de la tâche" },
                 "space": space_prop("où la créer"),
                 "due_date": date_prop("Jour prévu (aujourd'hui par défaut)"),
+                "due_time": time_prop(),
+                "priority": priority_prop(),
+                "note": note_prop(),
             })
         },
         required: &["title", "space"],
@@ -106,14 +121,18 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "modifier_tache",
         title: "Modifier une tâche",
-        description: "Change le titre ou l'échéance d'une tâche, ou la coche et la décoche.",
+        description: "Change le titre, l'échéance (jour, heure), la priorité ou la note d'une tâche, la coche et la décoche, ou la change de colonne (status).",
         kind: Kind::Write,
         properties: || {
             json!({
                 "id": id_prop("la tâche"),
                 "title": { "type": "string", "maxLength": 200, "description": "Nouveau titre" },
                 "done": { "type": "boolean", "description": "true : faite ; false : à faire" },
+                "status": { "type": "string", "enum": ["todo", "doing", "done"], "description": "Colonne du Kanban : à faire, en cours, fait (pas avec done)" },
                 "due_date": date_prop("Nouveau jour prévu"),
+                "due_time": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$|^$", "description": "Heure prévue HH:MM, heure de Paris ; chaîne vide pour la retirer" },
+                "priority": priority_prop(),
+                "note": note_prop(),
             })
         },
         required: &["id"],
@@ -850,7 +869,11 @@ struct TaskEdit {
     id: i64,
     title: Option<String>,
     done: Option<bool>,
+    status: Option<String>,
     due_date: Option<String>,
+    due_time: Option<String>,
+    priority: Option<String>,
+    note: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1013,7 +1036,11 @@ async fn run(
             let changes = api::TaskChanges {
                 title: edit.title,
                 done: edit.done,
+                status: edit.status,
                 due_date: edit.due_date,
+                due_time: edit.due_time,
+                priority: edit.priority,
+                note: edit.note,
                 space: None,
             };
             to_value(api::task_update(state, user, edit.id, changes).await?)
@@ -1021,10 +1048,8 @@ async fn run(
         "deplacer_tache" => {
             let edit: MoveToSpace = args(arguments)?;
             let changes = api::TaskChanges {
-                title: None,
-                done: None,
-                due_date: None,
                 space: Some(edit.space),
+                ..Default::default()
             };
             to_value(api::task_update(state, user, edit.id, changes).await?)
         }

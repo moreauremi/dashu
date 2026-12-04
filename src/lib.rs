@@ -29,6 +29,7 @@ pub mod settings;
 pub mod setup;
 pub mod spaces;
 pub mod tabbar;
+pub mod tasks;
 pub mod time;
 pub mod tools;
 pub mod trash;
@@ -219,10 +220,21 @@ pub fn build_router(state: AppState) -> Router {
         .route("/widgets/portfolio", get(portfolio::widget))
         .route("/dashboard/grid", get(dashboard::grid))
         .route("/dashboard/layout", post(dashboard::save_layout))
-        .route("/tasks", post(dashboard::add_task))
+        .route("/tasks", get(tasks::board).post(dashboard::add_task))
+        .route("/tasks/quick", post(tasks::quick_add))
         .route("/tasks/{id}/toggle", post(dashboard::toggle_task))
         .route("/tasks/{id}/move", post(dashboard::move_task))
-        .route("/tasks/{id}", delete(dashboard::delete_task))
+        .route("/tasks/{id}/status", post(tasks::move_to))
+        .route("/tasks/{id}/delete", post(tasks::delete))
+        .route("/tasks/{id}/items", post(tasks::add_item))
+        .route("/tasks/{id}/items/{item}/toggle", post(tasks::toggle_item))
+        .route("/tasks/{id}/items/{item}/delete", post(tasks::delete_item))
+        .route(
+            "/tasks/{id}",
+            get(tasks::detail)
+                .post(tasks::save)
+                .delete(dashboard::delete_task),
+        )
         // Notes
         .route("/notes", get(notes::list).post(notes::create))
         .route("/notes/new", get(notes::new_page))
