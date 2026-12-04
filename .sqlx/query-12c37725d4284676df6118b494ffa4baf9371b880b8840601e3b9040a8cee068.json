@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\",\n                      done_tasks, cal_start_hour, cal_end_hour, cal_week,\n                      trash_days\n               FROM users WHERE id = ?",
+  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\",\n                      done_tasks, cal_start_hour, cal_end_hour, cal_week,\n                      trash_days, session_epoch\n               FROM users WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -122,6 +122,11 @@
         "name": "trash_days",
         "ordinal": 23,
         "type_info": "Integer"
+      },
+      {
+        "name": "session_epoch",
+        "ordinal": 24,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -151,8 +156,9 @@
       true,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "a170a7614aa45ee60781d0fb0313bc6bb83194b6fd265d442a0370e9b132eb8e"
+  "hash": "12c37725d4284676df6118b494ffa4baf9371b880b8840601e3b9040a8cee068"
 }

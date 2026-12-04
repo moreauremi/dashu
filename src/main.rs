@@ -118,6 +118,17 @@ async fn serve() -> anyhow::Result<()> {
     dashu::onelife::audit::recover(&pool).await?;
     tools::spawn_collector(state.clone());
     tokio::spawn(db::session_store(&pool).continuously_delete_expired(Duration::from_secs(3600)));
+    // Appareils connectés : les lignes des sessions disparues, toutes les heures.
+    let devices_pool = pool.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            tick.tick().await;
+            if let Err(error) = dashu::settings::appareils::prune(&devices_pool).await {
+                tracing::warn!("appareils : ménage impossible ({error})");
+            }
+        }
+    });
 
     let app = build_router(state.clone());
     let listener = tokio::net::TcpListener::bind(bind_addr)

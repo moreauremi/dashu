@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO user_sessions (session_id, user_id, created_at, last_seen_at, user_agent)\n         VALUES (?1, ?2, ?3, ?3, ?4)\n         ON CONFLICT (session_id) DO UPDATE SET\n             last_seen_at = excluded.last_seen_at, user_agent = excluded.user_agent",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "49e2655a3161fc9302643856dbe68c59a14647271b742108d1c6c842a7bc6e79"
+}

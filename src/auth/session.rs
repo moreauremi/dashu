@@ -22,6 +22,10 @@ use crate::web::{self, AppError, AppResult, csrf};
 
 /// Clés du contenu de la session (stocké côté serveur, dans SQLite).
 pub const USER_ID: &str = "uid";
+/// Génération des sessions du compte au moment de la connexion (voir
+/// `settings::appareils`) : si `users.session_epoch` a changé depuis, la
+/// session ne vaut plus rien. Absente (session d'avant) : 0.
+pub const EPOCH: &str = "epoch";
 pub const ACTIVE_SPACE: &str = "space";
 const FLASH: &str = "flash";
 /// Page demandée sans être connecté : la connexion y ramène.
@@ -73,6 +77,8 @@ pub struct User {
     pub cal_week: String,
     /// Jours de garde de la corbeille de ses espaces : 7, 30 ou 90.
     pub trash_days: i64,
+    /// Génération des sessions du compte (voir [`EPOCH`]).
+    pub session_epoch: i64,
 }
 
 impl User {
@@ -339,6 +345,11 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
     // connu avant la connexion (fixation de session) ne vaut plus rien.
     session.cycle_id().await?;
     session.insert(USER_ID, user_id).await?;
+    // La génération des sessions du compte, que cette session garde.
+    let epoch = sqlx::query_scalar!("SELECT session_epoch FROM users WHERE id = ?", user_id)
+        .fetch_one(&state.db)
+        .await?;
+    session.insert(EPOCH, epoch).await?;
     session.remove::<String>(ACTIVE_SPACE).await?;
     csrf::rotate(session).await?;
     session.set_expiry(Some(Expiry::OnInactivity(Duration::days(LOGGED_IN_DAYS))));
@@ -380,7 +391,7 @@ impl FromRequestParts<AppState> for Ctx {
                       note_width, note_font,
                       spellcheck AS "spellcheck!: bool",
                       done_tasks, cal_start_hour, cal_end_hour, cal_week,
-                      trash_days
+                      trash_days, session_epoch
                FROM users WHERE id = ?"#,
             user_id
         )
@@ -397,6 +408,18 @@ impl FromRequestParts<AppState> for Ctx {
                 return Err(login_redirect(parts));
             }
         };
+
+        // Session d'une génération dépassée (« Déconnecter tous les autres
+        // appareils », mot de passe changé) : elle ne vaut plus rien.
+        let epoch = session
+            .get::<i64>(EPOCH)
+            .await
+            .map_err(|e| internal(e.into()))?
+            .unwrap_or(0);
+        if epoch != user.session_epoch {
+            let _ = session.flush().await;
+            return Err(login_redirect(parts));
+        }
 
         // Fond de l'avatar par défaut : tiré au hasard la première fois, puis gardé.
         if user.avatar_color.is_empty() {
@@ -503,6 +526,17 @@ impl FromRequestParts<AppState> for Ctx {
         let tools = registry::load(&state.db, user.id, active.id)
             .await
             .map_err(internal)?;
+
+        // Appareils connectés : la session de cette requête est notée (au
+        // plus toutes les cinq minutes).
+        if let Some(id) = session.id() {
+            let user_agent = parts
+                .headers
+                .get(axum::http::header::USER_AGENT)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            crate::settings::appareils::touch(state, &id.to_string(), user.id, user_agent).await;
+        }
 
         Ok(Self {
             user,

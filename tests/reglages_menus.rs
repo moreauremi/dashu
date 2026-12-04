@@ -74,7 +74,10 @@ async fn l_accueil_liste_les_menus_et_montre_compte() {
     let page = alice.get("/settings").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("settings-layout is-index"));
-    assert!(page.body.contains("Profil, mot de passe, compte Google"));
+    assert!(
+        page.body
+            .contains("Profil, mot de passe, Google, appareils")
+    );
     assert!(
         page.body.contains("id=\"profil\""),
         "Compte, sur ordinateur"

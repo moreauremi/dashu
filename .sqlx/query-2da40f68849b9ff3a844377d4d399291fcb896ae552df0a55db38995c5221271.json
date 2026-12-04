@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?\n           RETURNING session_epoch AS \"epoch!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "epoch!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2da40f68849b9ff3a844377d4d399291fcb896ae552df0a55db38995c5221271"
+}

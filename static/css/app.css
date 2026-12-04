@@ -2498,6 +2498,45 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   background: var(--text-3);
 }
 
+/* Réglages › Compte : appareils connectés, une ligne chacun. */
+.device-list {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.device-row + .device-row {
+  border-top: 1px solid var(--border);
+}
+
+.device-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.device-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.device-main .muted {
+  font-size: 13px;
+}
+
 /* Réglages › Agenda et tâches : heures de la grille, côte à côte. */
 .hours-pick {
   display: flex;

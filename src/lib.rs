@@ -85,6 +85,8 @@ pub struct AppState {
     pub portfolio: Option<Arc<portfolio::pilot::Pilot>>,
     /// Comptes dont l'export des données est en cours (un à la fois).
     pub exports: export::Running,
+    /// Appareils connectés : dernière note de chaque session.
+    pub devices_seen: settings::appareils::Seen,
 }
 
 impl AppState {
@@ -115,6 +117,7 @@ impl AppState {
             setup_code: setup::new_code().into(),
             restart: Arc::default(),
             exports: Arc::default(),
+            devices_seen: Arc::default(),
         })
     }
 }
@@ -420,6 +423,14 @@ pub fn build_router(state: AppState) -> Router {
             post(settings::donnees::save_trash),
         )
         .route("/settings/donnees/export.zip", get(export::download))
+        .route(
+            "/settings/sessions/{id}/revoke",
+            post(settings::appareils::revoke),
+        )
+        .route(
+            "/settings/sessions/revoke-others",
+            post(settings::appareils::revoke_others),
+        )
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/settings/password", post(settings::set_password))
         // Réglages › Instance, pour l'administrateur

@@ -137,6 +137,35 @@
       {% endif %}
     </div>
   </section>
+
+  {#- Appareils connectés (src/settings/appareils.rs) : chaque ligne porte
+      son numéro, jamais l'identifiant de session. -#}
+  <section class="card" id="appareils" aria-labelledby="s-devices">
+    <header class="card-head"><h2 id="s-devices">Appareils connectés</h2></header>
+    <div class="card-body">
+      {% if !devices.is_empty() %}
+      <ul class="device-list" role="list">
+        {% for device in devices %}
+        <li class="device-row">
+          <span class="device-main">
+            <span class="device-name">{{ device.label }}{% if device.current %} <span class="space-tag">cet appareil</span>{% endif %}</span>
+            <span class="muted">Connecté {{ device.since }} · actif {{ device.seen }}</span>
+          </span>
+          {% if !device.current %}
+          <form method="post" action="/settings/sessions/{{ device.id }}/revoke">
+            <button class="btn" type="submit">Déconnecter</button>
+          </form>
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <form method="post" action="/settings/sessions/revoke-others" hx-confirm="Déconnecter tous les autres appareils ? Ils devront se reconnecter.">
+        <button class="btn btn-danger-outline" type="submit">Déconnecter tous les autres appareils</button>
+      </form>
+      <p class="hint">Les sessions ouvertes sur le site et dans l'app, vues depuis la mise à jour du 4 décembre 2026 ; « tous les autres » coupe aussi celles qui n'ont pas servi depuis. Changer ton mot de passe déconnecte les autres appareils. Les jetons et le connecteur Claude se gèrent dans Connexions.</p>
+    </div>
+  </section>
   {% endif %}
 
   {% if section == "apparence" %}

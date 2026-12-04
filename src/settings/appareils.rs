@@ -1,0 +1,268 @@
+//! Appareils connectés (SPEC, « Réglages en menus », lot 5), dans Réglages ›
+//! Compte : les sessions ouvertes du compte, et les couper.
+//!
+//! * Chaque requête connectée note sa session dans `user_sessions` (au plus
+//!   toutes les cinq minutes, ou quand le navigateur change, grâce à une
+//!   mémoire en processus) : appareil et
+//!   navigateur (User-Agent), première fois vue, dernière activité. Pas
+//!   d'adresse IP.
+//! * « Déconnecter » un appareil efface sa session (table `sessions` de
+//!   tower-sessions, lue à chaque requête : l'effet est immédiat).
+//! * « Déconnecter tous les autres » et un changement de mot de passe
+//!   augmentent `users.session_epoch` : une session dont la génération ne
+//!   correspond plus est refusée (`auth::session`), même une session pas
+//!   encore vue depuis cette mise à jour. Celle qui demande garde la nouvelle
+//!   génération.
+//! * On ne voit et ne coupe que ses propres sessions ; le formulaire porte
+//!   un numéro de ligne, jamais l'identifiant de session.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use axum::extract::{Path, State};
+use axum::response::Response;
+use tower_sessions::Session;
+
+use crate::AppState;
+use crate::auth::session::{Ctx, EPOCH};
+use crate::time;
+use crate::web::{AppError, AppResult, see_other};
+
+/// Délai entre deux notes de la même session.
+const SEEN_EVERY: i64 = 300;
+/// Au-delà, la mémoire en processus repart de zéro (elle ne sert qu'à
+/// éviter une écriture par requête).
+const SEEN_MAX: usize = 10_000;
+const BACK: &str = "/settings/compte";
+
+/// Dernière note de chaque session, en processus : quand, et l'empreinte
+/// du User-Agent noté.
+pub type Seen = Arc<Mutex<HashMap<String, (i64, u64)>>>;
+
+/// Note la session de cette requête. Une erreur n'empêche pas la page : elle
+/// est seulement journalisée.
+pub async fn touch(state: &AppState, session_id: &str, user: i64, user_agent: &str) {
+    let now = time::now();
+    let user_agent: String = user_agent.chars().take(300).collect();
+    let print = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        user_agent.hash(&mut hasher);
+        hasher.finish()
+    };
+    {
+        let Ok(mut seen) = state.devices_seen.lock() else {
+            return;
+        };
+        if seen
+            .get(session_id)
+            .is_some_and(|(last, ua)| now - last < SEEN_EVERY && *ua == print)
+        {
+            return;
+        }
+        if seen.len() >= SEEN_MAX {
+            seen.clear();
+        }
+        seen.insert(session_id.to_string(), (now, print));
+    }
+    let result = sqlx::query!(
+        "INSERT INTO user_sessions (session_id, user_id, created_at, last_seen_at, user_agent)
+         VALUES (?1, ?2, ?3, ?3, ?4)
+         ON CONFLICT (session_id) DO UPDATE SET
+             last_seen_at = excluded.last_seen_at, user_agent = excluded.user_agent",
+        session_id,
+        user,
+        now,
+        user_agent
+    )
+    .execute(&state.db)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!("appareils : session non notée ({error})");
+    }
+}
+
+/// « iPhone · Safari », d'après le User-Agent.
+pub fn device_label(user_agent: &str) -> String {
+    let ua = user_agent;
+    let device = if ua.contains("iPhone") {
+        "iPhone"
+    } else if ua.contains("iPad") {
+        "iPad"
+    } else if ua.contains("Android") {
+        "Android"
+    } else if ua.contains("Macintosh") || ua.contains("Mac OS X") {
+        "Mac"
+    } else if ua.contains("Windows") {
+        "Windows"
+    } else if ua.contains("CrOS") {
+        "Chromebook"
+    } else if ua.contains("Linux") {
+        "Linux"
+    } else {
+        "Appareil inconnu"
+    };
+    let browser = if ua.contains("Edg/") || ua.contains("EdgiOS") {
+        Some("Edge")
+    } else if ua.contains("Firefox/") || ua.contains("FxiOS") {
+        Some("Firefox")
+    } else if ua.contains("Chrome/") || ua.contains("CriOS") {
+        Some("Chrome")
+    } else if ua.contains("Safari/") || ua.contains("AppleWebKit") {
+        Some("Safari")
+    } else {
+        None
+    };
+    match browser {
+        Some(browser) => format!("{device} · {browser}"),
+        None => device.to_string(),
+    }
+}
+
+/// Un appareil de la carte.
+pub struct Device {
+    /// Numéro de ligne (`user_sessions.id`), pas l'identifiant de session.
+    pub id: i64,
+    pub label: String,
+    pub current: bool,
+    /// « il y a 3 jours »
+    pub since: String,
+    pub seen: String,
+}
+
+/// Les sessions vivantes du compte, la plus récente d'abord ; `current` :
+/// celle de la requête.
+pub async fn list(
+    db: &sqlx::SqlitePool,
+    user: i64,
+    current: Option<&str>,
+) -> AppResult<Vec<Device>> {
+    let now = time::now();
+    let rows = sqlx::query!(
+        r#"SELECT d.id AS "id!", d.session_id, d.created_at, d.last_seen_at, d.user_agent
+           FROM user_sessions d JOIN sessions s ON s.id = d.session_id
+           WHERE d.user_id = ? AND datetime(s.expiry_date) > datetime('now')
+           ORDER BY d.last_seen_at DESC"#,
+        user
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| Device {
+            id: row.id,
+            label: device_label(&row.user_agent),
+            current: current == Some(row.session_id.as_str()),
+            since: time::ago(row.created_at, now),
+            seen: time::ago(row.last_seen_at, now),
+        })
+        .collect())
+}
+
+/// L'identifiant de la session de la requête, s'il existe déjà.
+pub fn current_id(session: &Session) -> Option<String> {
+    session.id().map(|id| id.to_string())
+}
+
+/// Coupe toutes les sessions du compte sauf celle-ci : nouvelle génération
+/// (gardée par cette session), et les sessions notées effacées.
+pub async fn sign_out_others(state: &AppState, user: i64, session: &Session) -> AppResult<()> {
+    let epoch = sqlx::query_scalar!(
+        r#"UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?
+           RETURNING session_epoch AS "epoch!: i64""#,
+        user
+    )
+    .fetch_one(&state.db)
+    .await?;
+    session.insert(EPOCH, epoch).await?;
+    let keep = current_id(session).unwrap_or_default();
+    let mut tx = state.db.begin().await?;
+    sqlx::query!(
+        "DELETE FROM sessions WHERE id IN (
+             SELECT session_id FROM user_sessions WHERE user_id = ?1 AND session_id <> ?2)",
+        user,
+        keep
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM user_sessions WHERE user_id = ? AND session_id <> ?",
+        user,
+        keep
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    tracing::info!(user_id = user, "appareils : autres sessions coupées");
+    Ok(())
+}
+
+/// `POST /settings/sessions/{id}/revoke` : déconnecte un appareil du compte.
+/// Une ligne d'un autre compte : 404, comme une ligne inconnue.
+pub async fn revoke(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let row = sqlx::query!(
+        "SELECT session_id FROM user_sessions WHERE id = ? AND user_id = ?",
+        id,
+        ctx.user.id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .ok_or(AppError::NotFound)?;
+    if current_id(&ctx.session).as_deref() == Some(row.session_id.as_str()) {
+        ctx.flash_error(
+            "C'est cet appareil : pour en sortir, « Se déconnecter » en bas de la barre latérale.",
+        )
+        .await?;
+        return Ok(see_other(BACK));
+    }
+    let mut tx = state.db.begin().await?;
+    sqlx::query!("DELETE FROM sessions WHERE id = ?", row.session_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("DELETE FROM user_sessions WHERE id = ?", id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    tracing::info!(user_id = ctx.user.id, "appareils : une session coupée");
+    ctx.flash_ok("Appareil déconnecté").await?;
+    Ok(see_other(BACK))
+}
+
+/// `POST /settings/sessions/revoke-others`
+pub async fn revoke_others(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    sign_out_others(&state, ctx.user.id, &ctx.session).await?;
+    ctx.flash_ok("Les autres appareils sont déconnectés")
+        .await?;
+    Ok(see_other(BACK))
+}
+
+/// Efface les lignes des sessions disparues (expirées, déconnectées).
+pub async fn prune(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+    sqlx::query!("DELETE FROM user_sessions WHERE session_id NOT IN (SELECT id FROM sessions)")
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appareil_et_navigateur() {
+        let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1";
+        assert_eq!(device_label(iphone), "iPhone · Safari");
+        let mac_chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        assert_eq!(device_label(mac_chrome), "Mac · Chrome");
+        let windows_edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+        assert_eq!(device_label(windows_edge), "Windows · Edge");
+        let firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+        assert_eq!(device_label(firefox), "Linux · Firefox");
+        assert_eq!(device_label(""), "Appareil inconnu");
+        assert_eq!(device_label("curl/8.4.0"), "Appareil inconnu");
+    }
+}

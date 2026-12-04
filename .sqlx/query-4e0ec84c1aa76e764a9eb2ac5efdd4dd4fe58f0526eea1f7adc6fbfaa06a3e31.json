@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM user_sessions WHERE session_id NOT IN (SELECT id FROM sessions)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "4e0ec84c1aa76e764a9eb2ac5efdd4dd4fe58f0526eea1f7adc6fbfaa06a3e31"
+}

@@ -703,7 +703,18 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Vu dans Chrome sans écran (instance locale) : la carte, en sombre.
 - [ ] Sur le serveur : un vrai export (taille, durée, mémoire du service pendant l'export) et l'ouverture de l'archive sur l'iPhone (app Fichiers).
 
-**Lots 5 et 7** : à venir (sensibles : présentés à Rémi avant d'être poussés).
+**Lot 5, appareils connectés** (4 décembre 2026). Dans Compte, une carte « Appareils connectés ». Migration 0032 : `user_sessions`, `users.session_epoch`, et la table `sessions` de tower-sessions déclarée à l'identique (`CREATE TABLE IF NOT EXISTS`, sans effet sur une base existante) pour que ses requêtes soient vérifiées à la compilation. **Touche aux sessions : présenté à Rémi avant d'être poussé.**
+
+- [x] La liste montre les sessions du compte seulement (appareil et navigateur, depuis quand, dernière activité), « cet appareil » marqué, un bouton par autre appareil ; aucun identifiant de session dans la page. Test `les_appareils_du_compte_et_seulement_eux` (`tests/appareils.rs`), test unitaire `appareil_et_navigateur`.
+- [x] « Déconnecter » coupe vraiment la session : la page suivante de cet appareil redemande la connexion, les autres restent. Une ligne d'un autre compte : 404, rien ne change ; sa propre session : refusé, avec le message. Test `deconnecter_un_appareil_coupe_vraiment_sa_session`.
+- [x] « Déconnecter tous les autres » coupe toutes les autres sessions du compte, même une session jamais notée (d'avant la mise à jour) ; celle qui demande reste, les autres comptes ne bougent pas, une nouvelle connexion marche. Test `tous_les_autres_meme_ceux_pas_encore_vus`.
+- [x] Changer son mot de passe coupe les autres appareils ; un mot de passe refusé ne coupe rien. Test `changer_son_mot_de_passe_coupe_les_autres` ; `changement_de_mot_de_passe` (`tests/auth.rs`) suit le nouveau message.
+- [x] Les lignes des sessions disparues s'effacent toutes les heures. Test `le_menage_efface_les_sessions_disparues`.
+- [x] Une session d'avant la mise à jour (sans génération) vaut 0, comme `users.session_epoch` au départ : personne n'est déconnecté par la mise à jour elle-même (lu dans le code, `auth::session`).
+- [x] Vu dans Chrome sans écran (instance locale), avec une session iPhone ajoutée par curl.
+- [ ] Sur le serveur, avec l'iPhone et le Mac.
+
+**Lot 7** : à venir (sensible : présenté à Rémi avant d'être poussé).
 
 ## Écarts par rapport au cahier des charges
 

@@ -6,6 +6,7 @@
 //! liste des menus sur téléphone ; sur ordinateur, le menu et Compte.
 
 pub mod agenda;
+pub mod appareils;
 pub mod connexions;
 pub mod display;
 pub mod donnees;
@@ -46,7 +47,7 @@ pub const MENUS: &[Menu] = &[
     Menu {
         slug: "compte",
         label: "Compte",
-        hint: "Profil, mot de passe, compte Google",
+        hint: "Profil, mot de passe, Google, appareils",
         icon: "user",
     },
     Menu {
@@ -128,6 +129,8 @@ struct SettingsPage {
     cal_week: String,
     start_choices: Vec<agenda::HourChoice>,
     end_choices: Vec<agenda::HourChoice>,
+    /// Compte : les appareils connectés.
+    devices: Vec<appareils::Device>,
     /// Données : stockage (`None` sans fichiers sur ce serveur) et durée de
     /// la corbeille.
     storage: Option<donnees::Storage>,
@@ -268,6 +271,7 @@ async fn render(
         cal_week: ctx.user.cal_week.clone(),
         start_choices: Vec::new(),
         end_choices: Vec::new(),
+        devices: Vec::new(),
         storage: None,
         trash_days: ctx.user.trash_days,
         space_tools: HashMap::new(),
@@ -299,6 +303,12 @@ async fn render(
 
     match section {
         "compte" => {
+            page.devices = appareils::list(
+                &state.db,
+                ctx.user.id,
+                appareils::current_id(&ctx.session).as_deref(),
+            )
+            .await?;
             page.first_name = ctx.user.first_name.clone();
             page.last_name = ctx.user.last_name.clone();
         }
@@ -554,7 +564,11 @@ pub async fn set_password(
     )
     .execute(&state.db)
     .await?;
-    ctx.flash_ok("Mot de passe enregistré").await?;
+    // Un mot de passe changé coupe les autres appareils (Appareils
+    // connectés) ; celui-ci reste connecté.
+    appareils::sign_out_others(&state, ctx.user.id, &ctx.session).await?;
+    ctx.flash_ok("Mot de passe enregistré ; les autres appareils sont déconnectés")
+        .await?;
     Ok(back())
 }
 
