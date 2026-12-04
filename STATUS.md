@@ -727,6 +727,20 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Sur l'iPhone, dans l'app installée, après `dashu-update` (version b1830f0) : activé et notification d'essai reçue par le service d'Apple, le 4 décembre 2026 (« niquel ça marche », Rémi).
 - [ ] Un vrai rappel (tâches du jour, événement, cours) reçu sur l'iPhone.
 
+## Tâches avancées et rappels : avancement
+
+Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« Tâches avancées et rappels »), cinq lots poussés un par un sur `v1`.
+
+**Lot 1, invitations, outils, interrupteurs** (4 décembre 2026). Migration 0034 (`notify_invitations`, `notify_jobs`, allumés par défaut). La carte « Rappels » de Notifications devient « Ce qui est notifié ».
+
+- [x] Une invitation faite depuis le site prévient l'invité (« Invitation dans « École » », vers Réglages › Espaces) ; l'acceptation prévient le propriétaire (« … a rejoint « École » », vers la page Membres) ; rien vers les autres. L'envoi part en tâche de fond, la page ne l'attend pas. Test `une_invitation_previent_l_invite_puis_le_proprietaire` (`tests/notifications.rs`).
+- [x] Un outil (compression, conversion, téléchargement) qui finit ou échoue après plus de 20 secondes est notifié une fois, avec le fichier obtenu ou l'erreur ; pas un outil court, ni une vignette, ni une tâche en cours. Le relevé des outils ne notifie que les branches où la tâche se termine. Test `un_outil_long_est_notifie_pas_un_court`.
+- [x] Chaque interrupteur coupe son type et lui seul. Tests `l_interrupteur_des_invitations_les_coupe`, `un_outil_long_est_notifie_pas_un_court`.
+- Comme le veut la spec, une invitation faite par l'API ou le connecteur ne notifie pas.
+- [ ] Sur l'iPhone : une vraie invitation et une vraie compression.
+
+**Lots 2 à 5** : à venir.
+
 ## Écarts par rapport au cahier des charges
 
 - **Déploiement sans Docker.** La spec prévoyait Docker Compose (dashu + `cloudflared`). dashu tourne en binaire natif sous systemd dans un LXC, avec `cloudflared` installé comme service à côté : une couche de moins sur un vieux serveur. Le `Dockerfile` et le `docker-compose.yml` restent maintenus (l'image est construite par la CI) et décrits dans le README comme variante.

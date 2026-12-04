@@ -504,6 +504,128 @@ pub fn spawn_reminders(state: AppState) {
     });
 }
 
+// ------------------------------------------------- Invitations et outils
+
+/// Un type de notification qu'on coupe à part (Réglages › Notifications).
+#[derive(Clone, Copy)]
+pub enum Kind {
+    /// Invitation reçue, invitation acceptée.
+    Invitations,
+    /// Compression, conversion, téléchargement terminé ou en échec.
+    Jobs,
+}
+
+/// Le compte veut-il ce type de notification ?
+async fn wants(db: &SqlitePool, user: i64, kind: Kind) -> sqlx::Result<bool> {
+    let row = sqlx::query!(
+        r#"SELECT notify_invitations AS "invitations!: bool", notify_jobs AS "jobs!: bool"
+           FROM users WHERE id = ?"#,
+        user
+    )
+    .fetch_optional(db)
+    .await?;
+    Ok(row.is_some_and(|r| match kind {
+        Kind::Invitations => r.invitations,
+        Kind::Jobs => r.jobs,
+    }))
+}
+
+/// Envoie en tâche de fond, si le compte veut ce type : la page qui l'a
+/// déclenché n'attend pas les services de notification.
+pub fn send_later(state: &AppState, user: i64, kind: Kind, payload: Payload) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        let result = async {
+            if wants(&state.db, user, kind).await? {
+                notify(&state, user, &payload, false).await?;
+            }
+            anyhow::Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(
+                user_id = user,
+                "notifications : envoi impossible ({error:#})"
+            );
+        }
+    });
+}
+
+/// Durée en dessous de laquelle un outil n'est pas notifié : une photo
+/// convertie en 7 s n'en mérite pas.
+pub const JOB_MIN_SECONDS: i64 = 20;
+
+/// Un outil vient de finir (`tools::collect`) : la notification de son
+/// compte, s'il a duré assez longtemps et si le compte la veut. Les vignettes
+/// (travail interne) ne sont jamais notifiées.
+pub async fn job_finished(state: &AppState, id: i64, now: i64) -> anyhow::Result<()> {
+    let db = &state.db;
+    let Some(job) = sqlx::query!(
+        r#"SELECT user_id, kind, source_name, status, error, result_file_id, created_at
+           FROM jobs WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(db)
+    .await?
+    else {
+        return Ok(());
+    };
+    if job.kind == "thumbnail"
+        || !matches!(job.status.as_str(), "done" | "failed")
+        || now - job.created_at < JOB_MIN_SECONDS
+        || !wants(db, job.user_id, Kind::Jobs).await?
+    {
+        return Ok(());
+    }
+    let (what, done) = match job.kind.as_str() {
+        "compress" => ("Compression", "terminée"),
+        "download" => ("Téléchargement", "terminé"),
+        _ => ("Conversion", "terminée"),
+    };
+    let payload = if job.status == "done" {
+        let result = match job.result_file_id {
+            Some(file) => {
+                sqlx::query_scalar!("SELECT name FROM files WHERE id = ?", file)
+                    .fetch_optional(db)
+                    .await?
+            }
+            None => None,
+        };
+        Payload {
+            title: format!("{what} {done}"),
+            body: result.unwrap_or_else(|| job.source_name.clone()),
+            url: job
+                .result_file_id
+                .map_or_else(|| "/tools".to_string(), |file| format!("/files/{file}")),
+            tag: format!("outil-{id}"),
+        }
+    } else {
+        Payload {
+            title: format!("{what} en échec"),
+            body: format!(
+                "{} : {}",
+                job.source_name,
+                job.error.as_deref().unwrap_or("erreur inconnue")
+            ),
+            url: "/tools".into(),
+            tag: format!("outil-{id}"),
+        }
+    };
+    notify(state, job.user_id, &payload, false).await?;
+    Ok(())
+}
+
+/// Comme [`job_finished`], en tâche de fond : le relevé des outils ne
+/// l'attend pas.
+pub fn job_finished_later(state: &AppState, id: i64) {
+    let state = state.clone();
+    tokio::spawn(async move {
+        if let Err(error) = job_finished(&state, id, time::now()).await {
+            tracing::warn!(job = id, "notifications : outil non notifié ({error:#})");
+        }
+    });
+}
+
 // ------------------------------------------------------------------ Réglages
 
 /// Ce qui est rappelé, pour la page.
@@ -511,11 +633,15 @@ pub struct Prefs {
     pub tasks_hour: Option<i64>,
     pub events: i64,
     pub courses: i64,
+    pub invitations: bool,
+    pub jobs: bool,
 }
 
 pub async fn prefs(db: &SqlitePool, user: i64) -> AppResult<Prefs> {
     let row = sqlx::query!(
-        "SELECT remind_tasks_hour, remind_events, remind_courses FROM users WHERE id = ?",
+        r#"SELECT remind_tasks_hour, remind_events, remind_courses,
+                  notify_invitations AS "invitations!: bool", notify_jobs AS "jobs!: bool"
+           FROM users WHERE id = ?"#,
         user
     )
     .fetch_one(db)
@@ -524,6 +650,8 @@ pub async fn prefs(db: &SqlitePool, user: i64) -> AppResult<Prefs> {
         tasks_hour: row.remind_tasks_hour,
         events: row.remind_events,
         courses: row.remind_courses,
+        invitations: row.invitations,
+        jobs: row.jobs,
     })
 }
 
@@ -718,6 +846,9 @@ pub struct RemindersForm {
     tasks_hour: String,
     events: String,
     courses: String,
+    /// Cases : absentes, elles valent « non ».
+    invitations: Option<String>,
+    jobs: Option<String>,
 }
 
 /// `POST /settings/notifications/rappels`. Une valeur inconnue : 400.
@@ -745,11 +876,17 @@ pub async fn save_reminders(
     };
     let events = delay(&form.events)?;
     let courses = delay(&form.courses)?;
+    let invitations = form.invitations.is_some();
+    let jobs = form.jobs.is_some();
     sqlx::query!(
-        "UPDATE users SET remind_tasks_hour = ?, remind_events = ?, remind_courses = ? WHERE id = ?",
+        "UPDATE users SET remind_tasks_hour = ?, remind_events = ?, remind_courses = ?,
+             notify_invitations = ?, notify_jobs = ?
+         WHERE id = ?",
         tasks_hour,
         events,
         courses,
+        invitations,
+        jobs,
         ctx.user.id
     )
     .execute(&state.db)

@@ -522,3 +522,176 @@ async fn le_service_worker_est_servi_a_la_racine() {
             .contains("target.origin !== self.location.origin")
     );
 }
+
+/// Attend que le faux service ait reçu `count` envois (les invitations
+/// partent en tâche de fond), deux secondes au plus.
+async fn wait_for(got: &Got, count: usize) {
+    for _ in 0..40 {
+        if got.lock().unwrap().len() >= count {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+fn body_of(got: &Got, path: &str) -> Vec<u8> {
+    got.lock()
+        .unwrap()
+        .iter()
+        .find(|(p, _, _)| p == path)
+        .map(|(_, _, body)| body.clone())
+        .expect("envoi reçu")
+}
+
+#[tokio::test]
+async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (origin, got) = fake_service(&app).await;
+    let mut alice_phone = device();
+    let mut bob_phone = device();
+    subscribe(&mut alice, &format!("{origin}/alice"), &alice_phone).await;
+    subscribe(&mut bob, &format!("{origin}/bob"), &bob_phone).await;
+
+    let ecole = app.space_id(ALICE, "ecole").await;
+    alice
+        .post(
+            &format!("/settings/spaces/{ecole}/invitations"),
+            &[("email", BOB)],
+        )
+        .await;
+    wait_for(&got, 1).await;
+    let message = decrypt(&mut bob_phone, &body_of(&got, "/bob"));
+    assert_eq!(message["title"], "Invitation dans « École »");
+    assert_eq!(message["url"], "/settings/espaces#invitations");
+    assert_eq!(got.lock().unwrap().len(), 1, "rien pour Alice");
+
+    let invitation: i64 = sqlx::query_scalar("SELECT id FROM space_invitations")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    bob.post(&format!("/settings/invitations/{invitation}/accept"), &[])
+        .await;
+    wait_for(&got, 2).await;
+    let message = decrypt(&mut alice_phone, &body_of(&got, "/alice"));
+    assert_eq!(message["title"], format!("{BOB} a rejoint « École »"));
+    assert_eq!(message["url"], format!("/settings/spaces/{ecole}/members"));
+}
+
+#[tokio::test]
+async fn l_interrupteur_des_invitations_les_coupe() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (origin, got) = fake_service(&app).await;
+    subscribe(&mut bob, &format!("{origin}/bob"), &device()).await;
+    // Bob coupe les invitations, garde les outils.
+    bob.post(
+        "/settings/notifications/rappels",
+        &[
+            ("tasks_hour", "8"),
+            ("events", "15"),
+            ("courses", "0"),
+            ("jobs", "on"),
+        ],
+    )
+    .await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    alice
+        .post(
+            &format!("/settings/spaces/{ecole}/invitations"),
+            &[("email", BOB)],
+        )
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert!(got.lock().unwrap().is_empty());
+    let page = bob.get("/settings/notifications").await;
+    assert!(page.body.contains("name=\"jobs\" checked"));
+    assert!(!page.body.contains("name=\"invitations\" checked"));
+}
+
+#[tokio::test]
+async fn un_outil_long_est_notifie_pas_un_court() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (origin, got) = fake_service(&app).await;
+    let mut phone = device();
+    let endpoint = format!("{origin}/alice");
+    subscribe(&mut alice, &endpoint, &phone).await;
+    let alice_id = app.user_id(ALICE).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    let now = time::now();
+    let job = |kind: &'static str, status: &'static str, age: i64, error: Option<&'static str>| {
+        let db = app.state.db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "INSERT INTO jobs (user_id, space_id, kind, source_name, source_size, status, error, created_at, updated_at)
+                 VALUES (?, ?, ?, 'Cours.mov', 1000, ?, ?, ?, ?) RETURNING id",
+            )
+            .bind(alice_id)
+            .bind(perso)
+            .bind(kind)
+            .bind(status)
+            .bind(error)
+            .bind(now - age)
+            .bind(now)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+
+    // Une compression de 60 s : notifiée.
+    let long = job("compress", "done", 60, None).await;
+    dashu::push::job_finished(&app.state, long, now)
+        .await
+        .unwrap();
+    assert_eq!(got.lock().unwrap().len(), 1);
+    let message = decrypt(&mut phone, &body_of(&got, "/alice"));
+    assert_eq!(message["title"], "Compression terminée");
+    assert_eq!(message["body"], "Cours.mov");
+
+    // Courte, vignette, encore en cours : rien.
+    for id in [
+        job("convert", "done", 5, None).await,
+        job("thumbnail", "done", 60, None).await,
+        job("compress", "running", 60, None).await,
+    ] {
+        dashu::push::job_finished(&app.state, id, now)
+            .await
+            .unwrap();
+    }
+    assert_eq!(got.lock().unwrap().len(), 1);
+
+    // Un échec long : notifié, avec l'erreur (nouvelles clés pour le lire).
+    let mut phone = device();
+    subscribe(&mut alice, &endpoint, &phone).await;
+    let failed = job("convert", "failed", 90, Some("format illisible")).await;
+    dashu::push::job_finished(&app.state, failed, now)
+        .await
+        .unwrap();
+    let got_now = got.lock().unwrap().clone();
+    assert_eq!(got_now.len(), 2);
+    let message = decrypt(&mut phone, &got_now[1].2);
+    assert_eq!(message["title"], "Conversion en échec");
+    assert_eq!(message["body"], "Cours.mov : format illisible");
+
+    // L'interrupteur des outils coupé : plus rien.
+    alice
+        .post(
+            "/settings/notifications/rappels",
+            &[
+                ("tasks_hour", "8"),
+                ("events", "15"),
+                ("courses", "0"),
+                ("invitations", "on"),
+            ],
+        )
+        .await;
+    let again = job("compress", "done", 60, None).await;
+    dashu::push::job_finished(&app.state, again, now)
+        .await
+        .unwrap();
+    assert_eq!(got.lock().unwrap().len(), 2);
+}

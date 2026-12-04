@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET remind_tasks_hour = ?, remind_events = ?, remind_courses = ?,\n             notify_invitations = ?, notify_jobs = ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "5bcd7bdda6f53d599f38f68d3dee21f3b0c55e1437f74dec27e5a3785228c44d"
+}

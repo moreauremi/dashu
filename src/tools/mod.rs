@@ -1036,6 +1036,7 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
             fail(state, job.id, silent).await?;
             let _ = tokio::fs::remove_dir_all(&dir).await;
         } else if dir.join("started").exists() {
+            // Toujours en cours : rien à notifier.
             let progress = read_small(&dir.join("progress"))
                 .await
                 .and_then(|p| p.parse::<i64>().ok())
@@ -1052,6 +1053,15 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
                 .execute(&state.db)
                 .await?;
             }
+            continue;
+        } else {
+            // En attente de son tour : rien de neuf.
+            continue;
+        }
+        // La tâche vient de finir ou d'échouer : sa notification, si elle en
+        // mérite une (`push::job_finished`).
+        if !thumbnail {
+            crate::push::job_finished_later(state, job.id);
         }
     }
     Ok(())

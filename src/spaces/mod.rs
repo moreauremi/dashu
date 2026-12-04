@@ -1300,7 +1300,29 @@ pub async fn invite(
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
     match invite_to(&state, ctx.user.id, space, &form.email).await? {
-        Ok((_, email)) => {
+        Ok((invitation, email)) => {
+            let invited = sqlx::query_scalar!(
+                "SELECT user_id FROM space_invitations WHERE id = ?",
+                invitation
+            )
+            .fetch_optional(&state.db)
+            .await?;
+            if let Some(invited) = invited {
+                crate::push::send_later(
+                    &state,
+                    invited,
+                    crate::push::Kind::Invitations,
+                    crate::push::Payload {
+                        title: format!("Invitation dans « {} »", space.name),
+                        body: format!(
+                            "{} t'invite à rejoindre cet espace.",
+                            ctx.user.display_name()
+                        ),
+                        url: "/settings/espaces#invitations".into(),
+                        tag: format!("invitation-{invitation}"),
+                    },
+                );
+            }
             ctx.flash_ok(format!("Invitation envoyée à {email}"))
                 .await?;
             Ok(see_other(&members_url(id)))
@@ -1474,7 +1496,25 @@ pub async fn accept_invitation(
     Path(inv): Path<i64>,
 ) -> AppResult<Response> {
     match accept_for(&state.db, ctx.user.id, &ctx.all_spaces(), inv).await? {
-        Ok((_, name)) => ctx.flash_ok(format!("Tu as rejoint « {name} »")).await?,
+        Ok((space_id, name)) => {
+            let owner = sqlx::query_scalar!("SELECT user_id FROM spaces WHERE id = ?", space_id)
+                .fetch_optional(&state.db)
+                .await?;
+            if let Some(owner) = owner {
+                crate::push::send_later(
+                    &state,
+                    owner,
+                    crate::push::Kind::Invitations,
+                    crate::push::Payload {
+                        title: format!("{} a rejoint « {name} »", ctx.user.display_name()),
+                        body: "Invitation acceptée.".into(),
+                        url: members_url(space_id),
+                        tag: format!("membre-{space_id}-{}", ctx.user.id),
+                    },
+                );
+            }
+            ctx.flash_ok(format!("Tu as rejoint « {name} »")).await?
+        }
         Err(message) => ctx.flash_error(message).await?,
     }
     Ok(see_other(BACK))

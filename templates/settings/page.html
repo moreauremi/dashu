@@ -562,7 +562,7 @@
 
   {% if let Some(reminders) = reminders %}
   <section class="card" id="rappels" aria-labelledby="s-reminders">
-    <header class="card-head"><h2 id="s-reminders">Rappels</h2></header>
+    <header class="card-head"><h2 id="s-reminders">Ce qui est notifié</h2></header>
     <div class="card-body">
       <form class="stack" method="post" action="/settings/notifications/rappels">
         <div class="hours-pick">
@@ -585,7 +585,14 @@
             </select>
           </label>
         </div>
-        <p class="hint">Les tâches qui arrivent à échéance aujourd'hui, en une notification, à l'heure choisie ; les événements et les cours, quelques minutes avant leur début. Chaque rappel ne part qu'une fois, vers tous les appareils activés.</p>
+        <p class="hint">Les tâches qui arrivent à échéance aujourd'hui, en une notification, à l'heure choisie ; les événements et les cours, quelques minutes avant leur début.</p>
+        <fieldset class="space-rules">
+          <legend>Aussi</legend>
+          <label class="check-row"><input type="checkbox" name="invitations"{% if reminders.invitations %} checked{% endif %}><span>Invitations aux espaces (reçue, acceptée)</span></label>
+          <label class="check-row"><input type="checkbox" name="jobs"{% if reminders.jobs %} checked{% endif %}><span>Compressions, conversions et téléchargements terminés ou en échec</span></label>
+          <p class="hint">Seulement ceux qui ont duré plus de 20 secondes.</p>
+        </fieldset>
+        <p class="hint">Chaque notification ne part qu'une fois, vers tous les appareils activés.</p>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
       </form>
     </div>
