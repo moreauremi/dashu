@@ -87,6 +87,7 @@
             hx-post="/notes/{{ id }}" hx-trigger="input delay:2s, flush, submit"
             hx-target="#save-status" hx-swap="innerHTML" hx-sync="this:replace">
         <input class="note-title" type="text" name="title" value="{{ title }}" maxlength="200" autocomplete="off"
+               spellcheck="{{ shell.spellcheck }}" autocorrect="{% if shell.spellcheck %}on{% else %}off{% endif %}"
                placeholder="Sans titre" aria-label="Titre de la note">
         {#- Source Markdown de la note. L'éditeur la lit à l'ouverture et la
             réécrit à chaque modification ; c'est elle qui part au serveur. -#}
@@ -103,7 +104,9 @@
 
       {#- Rendu du serveur (nettoyé par ammonia), affiché le temps que
           l'éditeur se charge, puis remplacé par lui. -#}
-      <div id="editor" class="editor" data-icons="{{ crate::assets::url("icons.svg") }}">
+      {#- data-spellcheck : correcteur orthographique (Réglages › Apparence),
+          lu par l'éditeur (frontend/editor.js). -#}
+      <div id="editor" class="editor" data-icons="{{ crate::assets::url("icons.svg") }}" data-spellcheck="{% if shell.spellcheck %}on{% else %}off{% endif %}">
         <article class="prose note-body" aria-label="Contenu de la note">{{ body_html|safe }}</article>
       </div>
     </div>

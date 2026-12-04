@@ -25,8 +25,12 @@
                    (fondu court, sans écran vide) là où le navigateur la gère ;
                    les fragments (widgets, recherche…) gardent leur propre hx-swap -#}
 {#- data-size : taille de l'interface (zoom de toute l'app) ; data-sidebar :
-    barre latérale détachée, cachée à gauche (voir .sidebar-edge). -#}
-<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %} hx-boost="true" hx-swap="innerHTML transition:true" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
+    barre latérale détachée, cachée à gauche (voir .sidebar-edge).
+    Affichage réglé sur le compte (Réglages › Apparence) : data-motion
+    « reduced » coupe les animations (et la View Transition des changements
+    de page) ; data-note-width et data-note-font, la largeur et la police
+    des notes. -#}
+<div id="app" class="app" data-accent="{% if shell.is_settings() %}neutral{% else %}{{ shell.active.color }}{% endif %}" data-theme="{{ shell.theme }}"{% if !shell.ui_size.is_empty() %} data-size="{{ shell.ui_size }}"{% endif %}{% if shell.sidebar_floating %} data-sidebar="floating"{% endif %}{% if shell.reduce_motion %} data-motion="reduced"{% endif %}{% if shell.note_width != "normal" %} data-note-width="{{ shell.note_width }}"{% endif %}{% if shell.note_font != "sans" %} data-note-font="{{ shell.note_font }}"{% endif %} hx-boost="true" hx-swap="innerHTML{% if !shell.reduce_motion %} transition:true{% endif %}" hx-headers='{"X-CSRF-Token":"{{ shell.csrf }}","X-Espace":"{{ shell.active.slug }}"}'>
   <a class="skip-link" href="#main">Aller au contenu</a>
   {#- Démo statique de dashu.dev/demo (feature `demo`, src/demo) : rappel
       permanent que rien n'est réel, retour au site, remise à zéro (demo.js). -#}

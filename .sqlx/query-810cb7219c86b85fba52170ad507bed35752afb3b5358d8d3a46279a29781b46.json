@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET\n            reduce_motion = COALESCE(?, reduce_motion),\n            launch_screen = COALESCE(?, launch_screen),\n            note_width = COALESCE(?, note_width),\n            note_font = COALESCE(?, note_font),\n            spellcheck = COALESCE(?, spellcheck)\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "810cb7219c86b85fba52170ad507bed35752afb3b5358d8d3a46279a29781b46"
+}

@@ -2427,7 +2427,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 - **Réduire les animations** : un interrupteur du compte. Allumé, il fait comme `prefers-reduced-motion` : ni écran de lancement, ni glissement entre espaces, ni transition de page, ni vague de l'IA. Éteint, la préférence du système compte toujours.
 - **Écran de lancement** : garder ou couper le logo animé à l'ouverture de l'app.
 - **Notes** : largeur du texte (normale ou large) et police (sans empattement, celle de l'app ; avec empattement, celle du système ; à chasse fixe, JetBrains Mono). Aucun fichier de police en plus.
-- **Correcteur orthographique** dans l'éditeur de notes : coupé par défaut (comme aujourd'hui), allumé à la demande.
+- **Correcteur orthographique** dans l'éditeur de notes (et la correction en tapant de Safari) : allumé par défaut, comme aujourd'hui, coupé à la demande. (La question posée à Rémi le disait coupé : c'était faux, l'éditeur l'allumait déjà.)
 - Enregistrés sur le compte, ils suivent d'un appareil à l'autre, comme le thème. Migration : colonnes de `users`, avec les valeurs d'aujourd'hui par défaut.
 
 ## Lot 3 — Agenda et tâches

@@ -729,7 +729,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "lire_reglages",
         title: "Lire les réglages",
-        description: "Profil et affichage du compte : prénom, nom, thème, taille de l'interface, barre latérale, raccourcis du téléphone, espace du moment.",
+        description: "Profil et affichage du compte : prénom, nom, thème, taille de l'interface, barre latérale, raccourcis du téléphone, espace du moment, animations, écran de lancement, largeur et police des notes, correcteur orthographique.",
         kind: Kind::Read,
         properties: || json!({}),
         required: &[],
@@ -748,6 +748,11 @@ const TOOLS: &[Tool] = &[
                 "sidebar_floating": { "type": "boolean", "description": "true : barre latérale détachée ; false : ancrée" },
                 "mobile_tabs": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 4, "description": "Raccourcis de la barre du téléphone (voir lire_reglages)" },
                 "moment_space": { "type": ["string", "null"], "description": "Slug de l'espace des jours sans cours ; null : le dernier utilisé" },
+                "reduce_motion": { "type": "boolean", "description": "true : aucune animation" },
+                "launch_screen": { "type": "boolean", "description": "false : pas d'écran de lancement à l'ouverture de l'app" },
+                "note_width": { "type": "string", "enum": ["normal", "wide"], "description": "Largeur du texte des notes" },
+                "note_font": { "type": "string", "enum": ["sans", "serif", "mono"], "description": "Police des notes : sans empattement, avec empattement, à chasse fixe" },
+                "spellcheck": { "type": "boolean", "description": "Correcteur orthographique de l'éditeur de notes" },
             })
         },
         required: &[],

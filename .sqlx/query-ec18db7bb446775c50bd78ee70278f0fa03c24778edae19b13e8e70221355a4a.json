@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space\n               FROM users WHERE id = ?",
+  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\"\n               FROM users WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -72,6 +72,31 @@
         "name": "moment_space",
         "ordinal": 13,
         "type_info": "Integer"
+      },
+      {
+        "name": "reduce_motion!: bool",
+        "ordinal": 14,
+        "type_info": "Integer"
+      },
+      {
+        "name": "launch_screen!: bool",
+        "ordinal": 15,
+        "type_info": "Integer"
+      },
+      {
+        "name": "note_width",
+        "ordinal": 16,
+        "type_info": "Text"
+      },
+      {
+        "name": "note_font",
+        "ordinal": 17,
+        "type_info": "Text"
+      },
+      {
+        "name": "spellcheck!: bool",
+        "ordinal": 18,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -91,8 +116,13 @@
       false,
       true,
       false,
-      true
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
     ]
   },
-  "hash": "1ce5aaff5136be31809a0f4f34a63a5e61d0e2e757ec71d7d65f873c7fe99c4e"
+  "hash": "ec18db7bb446775c50bd78ee70278f0fa03c24778edae19b13e8e70221355a4a"
 }

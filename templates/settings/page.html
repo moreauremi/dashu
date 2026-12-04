@@ -159,6 +159,39 @@
     </div>
   </section>
 
+  {#- Affichage (src/settings/display.rs) : un seul formulaire, une case
+      décochée vaut « non ». -#}
+  <section class="card" id="affichage" aria-labelledby="s-display">
+    <header class="card-head"><h2 id="s-display">Animations et notes</h2></header>
+    <div class="card-body">
+      <form class="stack" method="post" action="/settings/display">
+        <fieldset class="space-rules">
+          <legend>Animations</legend>
+          <label class="check-row"><input type="checkbox" name="reduce_motion"{% if shell.reduce_motion %} checked{% endif %}><span>Réduire les animations</span></label>
+          <p class="hint">Ni glissement entre les espaces, ni transition de page, ni écran de lancement, ni vague de l'IA. Décoché, l'app suit le réglage du système.</p>
+          <label class="check-row"><input type="checkbox" name="launch_screen"{% if launch_screen %} checked{% endif %}><span>Écran de lancement à l'ouverture de l'app</span></label>
+        </fieldset>
+        <fieldset class="space-rules">
+          <legend>Notes</legend>
+          <div class="space-choices settings-choices" role="radiogroup" aria-label="Largeur du texte">
+            <span class="space-choices-label">Largeur</span>
+            <label class="space-choice"><input class="sr-only" type="radio" name="note_width" value="normal"{% if shell.note_width == "normal" %} checked{% endif %}>Normale</label>
+            <label class="space-choice"><input class="sr-only" type="radio" name="note_width" value="wide"{% if shell.note_width == "wide" %} checked{% endif %}>Large</label>
+          </div>
+          <div class="space-choices settings-choices" role="radiogroup" aria-label="Police">
+            <span class="space-choices-label">Police</span>
+            <label class="space-choice font-sample" data-font="sans"><input class="sr-only" type="radio" name="note_font" value="sans"{% if shell.note_font == "sans" %} checked{% endif %}>Sans empattement</label>
+            <label class="space-choice font-sample" data-font="serif"><input class="sr-only" type="radio" name="note_font" value="serif"{% if shell.note_font == "serif" %} checked{% endif %}>Avec empattement</label>
+            <label class="space-choice font-sample" data-font="mono"><input class="sr-only" type="radio" name="note_font" value="mono"{% if shell.note_font == "mono" %} checked{% endif %}>Chasse fixe</label>
+          </div>
+          <label class="check-row"><input type="checkbox" name="spellcheck"{% if shell.spellcheck %} checked{% endif %}><span>Correcteur orthographique</span></label>
+          <p class="hint">Souligne les fautes dans le texte des notes ; sur iPhone, corrige aussi en tapant.</p>
+        </fieldset>
+        <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+      </form>
+    </div>
+  </section>
+
   <section class="card" id="raccourcis" aria-labelledby="s-tabs">
     <header class="card-head"><h2 id="s-tabs">Raccourcis du téléphone</h2></header>
     <div class="card-body">

@@ -25,7 +25,7 @@ use super::{ApiError, ApiResult, ApiUser, contenu};
 use crate::AppState;
 use crate::dashboard::layout;
 use crate::registry;
-use crate::settings::{self, profile};
+use crate::settings::{self, display, profile};
 use crate::spaces::{self, Person, Space, SpaceForm};
 use crate::tabbar;
 
@@ -744,6 +744,14 @@ pub(crate) struct SettingsOut {
     mobile_tabs: Vec<&'static str>,
     /// Espace des jours sans cours ; `null` : le dernier utilisé.
     moment_space: Option<String>,
+    /// Affichage (voir `settings::display`).
+    reduce_motion: bool,
+    launch_screen: bool,
+    /// `normal` ou `wide`.
+    note_width: String,
+    /// `sans`, `serif` ou `mono`.
+    note_font: String,
+    spellcheck: bool,
 }
 
 /// `GET /api/v1/settings`
@@ -758,7 +766,11 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
     let row = sqlx::query!(
         r#"SELECT email, first_name, last_name, theme, ui_size, mobile_tabs, moment_space,
                   sidebar_floating AS "sidebar_floating!: bool",
-                  avatar IS NOT NULL AS "has_avatar!: bool"
+                  avatar IS NOT NULL AS "has_avatar!: bool",
+                  reduce_motion AS "reduce_motion!: bool",
+                  launch_screen AS "launch_screen!: bool",
+                  note_width, note_font,
+                  spellcheck AS "spellcheck!: bool"
            FROM users WHERE id = ?"#,
         user.id
     )
@@ -782,6 +794,11 @@ pub(crate) async fn settings_read(state: &AppState, user: &ApiUser) -> ApiResult
                 .find(|s| s.id == id)
                 .map(|s| s.slug.clone())
         }),
+        reduce_motion: row.reduce_motion,
+        launch_screen: row.launch_screen,
+        note_width: row.note_width,
+        note_font: row.note_font,
+        spellcheck: row.spellcheck,
     })
 }
 
@@ -799,6 +816,11 @@ pub(crate) struct SettingsChanges {
     /// Slug d'un espace en service ; `null` : le dernier utilisé.
     #[serde(default, deserialize_with = "contenu::some")]
     moment_space: Option<Option<String>>,
+    reduce_motion: Option<bool>,
+    launch_screen: Option<bool>,
+    note_width: Option<String>,
+    note_font: Option<String>,
+    spellcheck: Option<bool>,
 }
 
 /// `PATCH /api/v1/settings` : les champs donnés changent, les autres restent.
@@ -843,6 +865,23 @@ pub(crate) async fn settings_update(
         .map(profile::parse_size)
         .transpose()
         .map_err(ApiError::bad_request)?;
+    let display = display::Changes {
+        reduce_motion: changes.reduce_motion,
+        launch_screen: changes.launch_screen,
+        note_width: changes
+            .note_width
+            .as_deref()
+            .map(display::parse_width)
+            .transpose()
+            .map_err(ApiError::bad_request)?,
+        note_font: changes
+            .note_font
+            .as_deref()
+            .map(display::parse_font)
+            .transpose()
+            .map_err(ApiError::bad_request)?,
+        spellcheck: changes.spellcheck,
+    };
     let tabs = match &changes.mobile_tabs {
         Some(keys) => {
             // `encode` ignore un raccourci inconnu ; ici, on le dit.
@@ -894,6 +933,7 @@ pub(crate) async fn settings_update(
     if let Some(moment) = moment {
         settings::store_moment(&state.db, user.id, moment).await?;
     }
+    display::store(&state.db, user.id, &display).await?;
     settings_read(state, user).await
 }
 

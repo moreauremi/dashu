@@ -663,7 +663,18 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« R�
 - [x] Vu dans Chrome sans écran, sur une instance locale : accueil, Apparence et Espaces sur ordinateur (1 280 px), accueil et Agenda et tâches en taille iPhone (390 px), clair et sombre ; pas de débordement. Une description coupée sur téléphone (Espaces) raccourcie.
 - [ ] Sur l'iPhone, en app, après `dashu-update`.
 
-**Lots 2 à 7** : à venir.
+**Lot 2, affichage** (4 décembre 2026). Dans Apparence, une carte « Animations et notes ». Migration 0029 (colonnes de `users`, valeurs d'avant par défaut).
+
+- [x] Par défaut, rien ne change : pas de `data-motion`, View Transition et écran de lancement comme avant, correcteur allumé. Test `par_defaut_rien_ne_change` (`tests/reglages_affichage.rs`).
+- [x] Les réglages s'enregistrent (une case décochée vaut « non ») et l'habillage les porte sur toutes les pages : `data-motion="reduced"` coupe les animations et la View Transition (hx-swap sans `transition:true`) et l'écran de lancement ; `data-note-width`, `data-note-font` ; l'éditeur lit `data-spellcheck` (et `autocorrect` pour Safari). Réduire les animations l'emporte sur l'écran de lancement. Test `les_reglages_s_enregistrent_et_changent_l_affichage`.
+- [x] Une largeur ou une police inconnue : 400, rien ne change. Test `une_valeur_inconnue_est_refusee` et test unitaire `seules_les_valeurs_connues_passent`.
+- [x] L'API (`GET`, `PATCH /api/v1/settings`) et le connecteur (`lire_reglages`, `modifier_reglages`) lisent et changent ces réglages ; une valeur inconnue ne change rien d'autre. Test `l_api_lit_et_change_l_affichage`.
+- [x] Éditeur reconstruit (`npm run build`, `static/js/editor.js`).
+- [x] Vu dans Chrome sans écran (instance locale) : la carte en sombre sur ordinateur et en clair sur téléphone ; une note avec empattement et en largeur large.
+- Correction : la question posée à Rémi disait le correcteur coupé ; l'éditeur l'allumait déjà. Il reste allumé par défaut.
+- [ ] Sur l'iPhone, en app : animations réduites et correcteur coupé.
+
+**Lots 3 à 7** : à venir.
 
 ## Écarts par rapport au cahier des charges
 

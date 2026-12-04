@@ -83,6 +83,7 @@ function parsePastedText(text, $context, plain) {
 
 function initEditor() {
   const host = document.getElementById("editor");
+  const spell = host?.dataset.spellcheck !== "off";
   const form = document.getElementById("note-form");
   const page = host?.closest(".editor-page");
   if (!host || !form || !page || host.pmView || host.dataset.starting) return;
@@ -182,7 +183,10 @@ function initEditor() {
         "aria-label": "Contenu de la note",
         "aria-multiline": "true",
         role: "textbox",
-        spellcheck: "true",
+        // Correcteur orthographique, réglé sur le compte (Réglages ›
+        // Apparence) ; autocorrect : la correction en tapant de Safari.
+        spellcheck: spell ? "true" : "false",
+        autocorrect: spell ? "on" : "off",
       },
       dispatchTransaction,
       clipboardTextParser: parsePastedText,

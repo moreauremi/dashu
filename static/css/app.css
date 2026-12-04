@@ -2447,6 +2447,21 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-size: 14px;
 }
 
+/* Réglages › Apparence : les choix à gauche (ils sont centrés ailleurs), et
+   chaque police montrée dans sa police. */
+.settings-choices {
+  justify-content: flex-start;
+}
+
+.font-sample[data-font="serif"] {
+  font-family: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+}
+
+.font-sample[data-font="mono"] {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
 /* 1Life : son icône devant le titre, puis une carte par module
    (templates/onelife/home.html). */
 .onelife-title {
@@ -3605,6 +3620,29 @@ input.note-title::placeholder {
 
 .editor {
   min-width: 0;
+}
+
+/* Notes : largeur du texte et police, réglées sur le compte (Réglages ›
+   Apparence, data-note-width et data-note-font sur #app). Avec empattement :
+   celle du système (New York sur iPhone et Mac), aucun fichier de plus. */
+.app[data-note-width="wide"] .note-sheet {
+  max-width: calc(120ch + 96px);
+}
+
+.app[data-note-width="wide"] .note-sheet .prose {
+  max-width: 120ch;
+}
+
+.app[data-note-font="serif"] .note-sheet :is(.note-title, .prose) {
+  font-family: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
+}
+
+.app[data-note-font="mono"] .note-sheet :is(.note-title, .prose) {
+  font-family: var(--font-mono);
+}
+
+.app[data-note-font="mono"] .note-sheet .prose {
+  font-size: 14px;
 }
 
 /* Rendu d'une note. Le HTML vient du Markdown, nettoyé par ammonia (aperçu
@@ -6576,6 +6614,23 @@ ol.setup-hint {
   .splash {
     display: none;
   }
+}
+
+/* Réduire les animations, réglé sur le compte (Réglages › Apparence) : la
+   même chose que la préférence du système ci-dessus. L'écran de lancement
+   n'est alors pas rendu, et les changements de page se font sans View
+   Transition (hx-swap de #app, templates/layout.html). */
+.app[data-motion="reduced"],
+.app[data-motion="reduced"] *,
+.app[data-motion="reduced"] *::before,
+.app[data-motion="reduced"] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+
+.app[data-motion="reduced"] .pf-wave {
+  display: none;
 }
 
 /* Ranger en glissant (onglet Fichiers, files.js) : la ligne qu'on glisse

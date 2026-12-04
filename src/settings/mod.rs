@@ -6,6 +6,7 @@
 //! liste des menus sur téléphone ; sur ordinateur, le menu et Compte.
 
 pub mod connexions;
+pub mod display;
 pub mod instance;
 pub mod profile;
 pub mod space_tools;
@@ -117,6 +118,8 @@ struct SettingsPage {
     index: bool,
     /// Les menus visibles par ce compte.
     menus: Vec<MenuEntry>,
+    /// Écran de lancement gardé (menu Apparence).
+    launch_screen: bool,
     has_password: bool,
     google_linked: bool,
     google_enabled: bool,
@@ -248,6 +251,7 @@ async fn render(
         menu_label,
         index,
         menus,
+        launch_screen: ctx.user.launch_screen,
         space_tools: HashMap::new(),
         first_name: String::new(),
         last_name: String::new(),

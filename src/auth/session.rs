@@ -58,6 +58,13 @@ pub struct User {
     /// « Espace du moment » à l'ouverture : l'espace des jours sans cours,
     /// `None` si le réglage est désactivé.
     pub moment_space: Option<i64>,
+    /// Affichage (voir `settings::display`) : pas d'animation, écran de
+    /// lancement, largeur et police des notes, correcteur.
+    pub reduce_motion: bool,
+    pub launch_screen: bool,
+    pub note_width: String,
+    pub note_font: String,
+    pub spellcheck: bool,
 }
 
 impl User {
@@ -156,8 +163,16 @@ pub struct Shell {
     /// Outils affichés dans l'espace actif (barre latérale).
     pub tools: Vec<&'static Tool>,
     /// Écran de lancement (logo sur fond noir) : seulement au chargement
-    /// complet, jamais pendant une navigation htmx.
+    /// complet, jamais pendant une navigation htmx, ni si le compte l'a
+    /// coupé ou a réduit les animations.
     pub launch: bool,
+    /// Pas d'animation, réglé sur le compte (`data-motion` sur `#app`).
+    pub reduce_motion: bool,
+    /// Largeur (`normal`, `wide`) et police (`sans`, `serif`, `mono`) des notes.
+    pub note_width: String,
+    pub note_font: String,
+    /// Correcteur orthographique de l'éditeur de notes.
+    pub spellcheck: bool,
     /// Début des adresses de l'espace actif : `/e/ecole`.
     pub base: String,
     /// Conversions en cours : l'indicateur de la barre latérale.
@@ -209,7 +224,11 @@ impl Ctx {
                 })
                 .collect(),
             tools: self.tools.visible().collect(),
-            launch: self.launch,
+            launch: self.launch && self.user.launch_screen && !self.user.reduce_motion,
+            reduce_motion: self.user.reduce_motion,
+            note_width: self.user.note_width.clone(),
+            note_font: self.user.note_font.clone(),
+            spellcheck: self.user.spellcheck,
             jobs_active: self.jobs.0,
             jobs_href: crate::tools::jobs_link(self.jobs.1, self.jobs.2, &self.all_spaces()),
         })
@@ -347,7 +366,11 @@ impl FromRequestParts<AppState> for Ctx {
                       mobile_tabs, first_name, last_name, avatar_color,
                       avatar IS NOT NULL AS "has_avatar!: bool", avatar_version,
                       ui_size, sidebar_floating AS "sidebar_floating!: bool",
-                      moment_space
+                      moment_space,
+                      reduce_motion AS "reduce_motion!: bool",
+                      launch_screen AS "launch_screen!: bool",
+                      note_width, note_font,
+                      spellcheck AS "spellcheck!: bool"
                FROM users WHERE id = ?"#,
             user_id
         )
