@@ -220,7 +220,7 @@ async fn les_agendas_sont_cloisonnes() {
     assert_eq!(response.status, StatusCode::NOT_FOUND);
 
     // L'URL du flux est un secret : même Alice ne la revoit jamais en entier.
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/agenda").await;
     assert!(settings.body.contains("https://campus.example.test/…"));
     assert!(!settings.body.contains("SECRET-ALICE"));
 }

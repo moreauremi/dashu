@@ -3,9 +3,9 @@
     {% if has_sources %}
     <p class="empty">Aucun cours à venir</p>
     {% else if overview %}
-    <p class="empty">Aucun agenda pour l'instant : ici, ceux de tous les espaces se rejoignent. <a href="/settings#agendas">Ajouter un flux iCal</a></p>
+    <p class="empty">Aucun agenda pour l'instant : ici, ceux de tous les espaces se rejoignent. <a href="/settings/agenda#agendas">Ajouter un flux iCal</a></p>
     {% else %}
-    <p class="empty">Pas d'agenda dans cet espace. <a href="/settings#agendas">Ajouter un flux iCal</a></p>
+    <p class="empty">Pas d'agenda dans cet espace. <a href="/settings/agenda#agendas">Ajouter un flux iCal</a></p>
     {% endif %}
   {% else %}
   <ul class="courses" role="list">

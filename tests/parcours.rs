@@ -159,7 +159,7 @@ async fn creer_un_espace_y_emmene_l_onglet() {
         )
         .await;
     let go = hx_location(&created);
-    assert_eq!(go["path"], "/settings#espaces");
+    assert_eq!(go["path"], "/settings/espaces");
     assert_eq!(go["headers"]["X-Espace"], "sport");
 
     // Refusé (nom déjà pris) : retour simple aux réglages, l'onglet reste.
@@ -172,7 +172,7 @@ async fn creer_un_espace_y_emmene_l_onglet() {
         )
         .await;
     assert_eq!(refused.status, StatusCode::SEE_OTHER);
-    assert_eq!(refused.location(), "/settings#espaces");
+    assert_eq!(refused.location(), "/settings/espaces");
 }
 
 #[tokio::test]
@@ -488,7 +488,7 @@ async fn refuser_une_invitation_ramene_aux_espaces() {
     let declined = bob
         .post(&format!("/settings/invitations/{invitation}/decline"), &[])
         .await;
-    assert_eq!(declined.location(), "/settings#espaces");
+    assert_eq!(declined.location(), "/settings/espaces");
 }
 
 // ---------------------------------------------------------------------

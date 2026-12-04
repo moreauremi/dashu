@@ -397,6 +397,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/cmd/suggest", get(commands::suggest))
         // Réglages
         .route("/settings", get(settings::page))
+        // Un menu de Réglages (compte, apparence, espaces…) ; les adresses
+        // fixes de /settings/… (trash, spaces…) passent avant.
+        .route("/settings/{menu}", get(settings::menu_page))
         .route("/settings/theme", post(settings::set_theme))
         .route("/settings/profile", post(settings::profile::save_profile))
         .route("/settings/avatar", post(settings::profile::upload_avatar))

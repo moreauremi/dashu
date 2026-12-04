@@ -54,7 +54,7 @@ async fn inviter_puis_accepter() {
     assert!(page.contains("Invitation envoyée"));
     assert!(page.contains("Invitations en attente"));
 
-    let settings = bob.get("/settings").await;
+    let settings = bob.get("/settings/espaces").await;
     assert!(settings.body.contains("Invitations"));
     assert!(settings.body.contains("Accepter"));
     assert!(settings.body.contains("Refuser"));
@@ -77,11 +77,11 @@ async fn inviter_puis_accepter() {
     assert_eq!(position, 3);
     assert_eq!(bob.get("/e/ecole-2/").await.status, StatusCode::OK);
 
-    let settings = bob.get("/settings").await;
+    let settings = bob.get("/settings/espaces").await;
     assert!(settings.body.contains("Partagé par"));
     assert!(!settings.body.contains("invité par"));
     // Alice voit qu'elle partage avec une personne.
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(settings.body.contains("Partagé avec 1 personne"));
     assert!(!settings.body.contains("1 personnes"));
 }

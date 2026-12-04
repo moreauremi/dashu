@@ -646,7 +646,24 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« Ad
 - [x] `dashu-compte basculer` : la ligne `ALLOWED_EMAILS` quitte `dashu.env`, le reste du fichier et ses droits ne bougent pas, dashu redémarre une fois ; recopie ratée : rien ne change ; redémarrage raté : l'ancien fichier revient ; seconde fois : « déjà dans la base » ; liste vide : refus. `tests/deploy/comptes.sh` (CI), qui échoue sur l'ancienne version du script ; `tests/deploy/chemins.sh` passe (binaire appelé par son chemin complet sous `runuser`).
 - [x] `cargo fmt`, `cargo clippy --all-targets -- -D warnings` et `cargo test` passent en local (macOS). Les étapes Linux de la CI : sur `v1`.
 - Pas vu dans le navigateur : seule une phrase de la carte verrouillée change ; la carte déverrouillée est celle de l'étape 5 de « Installation simple », déjà vue.
-- [ ] Sur le serveur de Rémi, après `dashu-update` : `dashu-compte basculer`, puis une adresse autorisée depuis la carte, sur ordinateur et sur iPhone.
+- [x] Sur le serveur de Rémi : `dashu-update` puis `dashu-compte basculer`, faits le 4 décembre 2026 (« ok c'est bon », Rémi). Reste à noter : une adresse autorisée depuis la carte sur iPhone.
+
+## Réglages en menus : avancement
+
+Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« Réglages en menus, et nouveaux réglages »), sept lots poussés un par un sur `v1`.
+
+**Lot 1, menus** (4 décembre 2026). Réglages passe d'une page de 13 cartes à huit menus en sous-pages (`/settings/<menu>`) ; Notifications arrivera avec le lot 7.
+
+- [x] `/settings` liste les menus (Instance seulement pour l'administrateur) et montre Compte ; une sous-page a « Réglages » au-dessus de son titre. Test `l_accueil_liste_les_menus_et_montre_compte` (`tests/reglages_menus.rs`).
+- [x] Chaque carte est dans son menu, et seulement là ; le menu courant est marqué. Test `chaque_carte_est_dans_son_menu_et_seulement_la`.
+- [x] `/settings/instance` répond 404 à un compte non administrateur, un menu inconnu aussi. Tests `instance_et_menu_inconnu`, `seul_l_administrateur_voit_et_change_l_instance`.
+- [x] Chaque formulaire revient à la page de son menu (profil, mot de passe, thème, raccourcis, ouverture, agendas, espaces, Instance, Google Agenda). Test `chaque_formulaire_revient_a_son_menu`, et les tests existants, passés aux nouvelles adresses.
+- [x] Les invitations en attente se signalent par un nombre sur Espaces, et se trouvent dans Espaces. Test `les_invitations_se_signalent_sur_espaces`.
+- [x] Les liens vers Réglages (barre latérale, dashboard, widget des réglages, agenda, pages d'un espace) mènent au bon menu ; plus aucune ancre `/settings#…`. Test `les_liens_vers_reglages_menent_au_bon_menu`.
+- [x] Vu dans Chrome sans écran, sur une instance locale : accueil, Apparence et Espaces sur ordinateur (1 280 px), accueil et Agenda et tâches en taille iPhone (390 px), clair et sombre ; pas de débordement. Une description coupée sur téléphone (Espaces) raccourcie.
+- [ ] Sur l'iPhone, en app, après `dashu-update`.
+
+**Lots 2 à 7** : à venir.
 
 ## Écarts par rapport au cahier des charges
 

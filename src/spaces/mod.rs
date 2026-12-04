@@ -109,7 +109,7 @@ pub const MAX_SPACES: usize = 8;
 pub const NAME_MAX_CHARS: usize = 24;
 
 /// Retour aux réglages, sur la carte des espaces.
-const BACK: &str = "/settings#espaces";
+const BACK: &str = "/settings/espaces";
 
 /// Retour aux réglages après une action qui fait quitter l'espace actif
 /// (archivé, supprimé, quitté) : l'onglet passe sur `next`, ou sur le premier

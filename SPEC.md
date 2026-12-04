@@ -2391,3 +2391,102 @@ Prises le 4 décembre 2026 :
 - **Bascule explicite plutôt que fusion du fichier et de la base** (options présentées à Rémi, la moins chère retenue) : une seule source de vérité. Fusionner `ALLOWED_EMAILS` et la base aurait évité la commande, mais une adresse aurait pu se trouver aux deux endroits, et la retirer du fichier n'aurait plus suffi à couper l'accès.
 - **Pas de retour automatique** : pour revenir au fichier, on remet la ligne `ALLOWED_EMAILS` à la main ; elle reprend aussitôt la priorité.
 - **Comptes à mot de passe** : toujours en ligne de commande. Une invitation par lien depuis la carte reste possible plus tard, avec sa propre spec.
+
+# dashu — Réglages en menus, et nouveaux réglages
+
+Dec 4, 2026 · @Rémi Moreau
+
+## Contexte
+
+Demandé par Rémi le 4 décembre 2026 : « range les paramètres dans des menus triés, et avant ça propose d'autres paramètres qui pourraient être intéressants ». Réglages était une seule page de 13 cartes. Rémi a choisi des **sous-pages** et, parmi les réglages proposés : réduire les animations, écran de lancement, largeur et police des notes, correcteur orthographique, tâches cochées, heures de l'agenda, semaine de 5 ou 7 jours (ajout de Rémi), durée de la corbeille, stockage par espace, appareils connectés, export des données, rappels sur l'iPhone. Écartée pour l'instant : la double authentification.
+
+## Ordre de livraison
+
+Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
+
+1. Menus : Réglages en sous-pages
+2. Affichage : animations, écran de lancement, notes, correcteur
+3. Agenda et tâches : tâches cochées, heures de la grille, semaine
+4. Données : stockage par espace, durée de la corbeille
+5. Appareils connectés
+6. Exporter mes données
+7. Rappels sur l'iPhone (menu Notifications)
+
+## Lot 1 — Menus
+
+- **Huit menus, dans cet ordre** : Compte (profil, mot de passe, compte Google, plus tard les appareils), Apparence (thème, taille, raccourcis du téléphone, puis les réglages du lot 2), Espaces (invitations reçues, espaces et leurs outils, ouverture de l'app), Agenda et tâches (agendas iCal, Google Agenda, puis le lot 3), Notifications (lot 7, absent avant), Connexions (jetons pour Claude et l'API), Données (corbeille, puis le lot 4 et l'export), Instance (administrateur seulement).
+- Chaque menu a son adresse : `/settings/compte`, `/settings/apparence`, `/settings/espaces`, `/settings/agenda`, `/settings/notifications`, `/settings/connexions`, `/settings/donnees`, `/settings/instance`. Une page ne charge que ce qu'elle montre.
+- **`/settings`** : sur téléphone, la liste des menus (icône, nom, ce qu'on y trouve), chacun mène à sa page, qui a un retour « Réglages ». Sur ordinateur, le menu à gauche et Compte à droite. Sur une sous-page, le menu reste à gauche sur ordinateur, avec le menu courant marqué.
+- Les invitations en attente se signalent par un nombre sur « Espaces ».
+- Chaque formulaire revient à la page de son menu (plus aux ancres de l'ancienne page). Les liens vers Réglages ailleurs dans l'app (barre latérale, dashboard, agenda, barre de commandes, pages d'un espace) pointent vers le bon menu.
+- `/settings/instance` répond 404 à un compte qui n'est pas administrateur, comme ses routes.
+- Les routes des formulaires (`POST /settings/…`) ne changent pas : l'API, Hermès et le connecteur ne sont pas touchés.
+
+## Lot 2 — Affichage (menu Apparence)
+
+- **Réduire les animations** : un interrupteur du compte. Allumé, il fait comme `prefers-reduced-motion` : ni écran de lancement, ni glissement entre espaces, ni transition de page, ni vague de l'IA. Éteint, la préférence du système compte toujours.
+- **Écran de lancement** : garder ou couper le logo animé à l'ouverture de l'app.
+- **Notes** : largeur du texte (normale ou large) et police (sans empattement, celle de l'app ; avec empattement, celle du système ; à chasse fixe, JetBrains Mono). Aucun fichier de police en plus.
+- **Correcteur orthographique** dans l'éditeur de notes : coupé par défaut (comme aujourd'hui), allumé à la demande.
+- Enregistrés sur le compte, ils suivent d'un appareil à l'autre, comme le thème. Migration : colonnes de `users`, avec les valeurs d'aujourd'hui par défaut.
+
+## Lot 3 — Agenda et tâches
+
+- **Tâches cochées** : disparaître tout de suite, à minuit (comme aujourd'hui), ou rester visibles (barrées, en bas de la liste). Réglage d'affichage : l'API ne change pas.
+- **Heures de la grille** : heure de début et de fin de la grille de l'agenda (page Agenda et widget Calendrier), ou automatique (comme aujourd'hui). Un événement en dehors élargit la grille : rien n'est jamais caché.
+- **Semaine** : 5 jours (lundi à vendredi), 7 jours (lundi à dimanche), ou automatique (le week-end s'il s'y passe quelque chose, comme aujourd'hui). En 5 jours, un événement du week-end est signalé sous la grille (« + 2 ce week-end ») plutôt que perdu.
+
+## Lot 4 — Données
+
+- **Stockage** : la place prise par chaque espace à soi, par Temporaire et par la corbeille, et le total sur le plafond du compte (le même calcul que la jauge de Fichiers et que `dashu quota`).
+- **Durée de la corbeille** : 7, 30 (par défaut) ou 90 jours, réglée par compte. La corbeille d'un espace suit le réglage de son propriétaire, y compris pour ce qu'un membre y a supprimé. Le texte « 30 jours » du site, de l'API et du connecteur suit le réglage.
+
+## Lot 5 — Appareils connectés (menu Compte)
+
+- La liste des sessions ouvertes du compte : appareil et navigateur (tirés du User-Agent : iPhone, Mac, Windows…), date de connexion, dernière activité ; « cet appareil » marqué. Pas d'adresse IP gardée.
+- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils.
+- Sécurité : on ne voit et ne coupe que ses propres sessions ; le formulaire ne porte pas l'identifiant de session, seulement un numéro de ligne vérifié côté serveur ; jeton CSRF.
+
+## Lot 6 — Exporter mes données (menu Données)
+
+- Une archive ZIP de tout ce qui appartient au compte, téléchargée directement : notes en Markdown rangées par espace et par dossier, fichiers avec leur nom, tâches (`taches.csv`), événements créés dans dashu (`agenda.ics`), et un `LISEZMOI.txt`. Les espaces rejoints, la corbeille et Temporaire n'y sont pas.
+- L'archive est écrite au fil de l'eau (fichiers stockés sans compression, format ZIP64 au-delà de 4 Go) : la mémoire de dashu ne dépend pas de la taille du compte. Un export à la fois par compte.
+
+## Lot 7 — Rappels sur l'iPhone (menu Notifications)
+
+- **Notifications web** (Web Push) dans l'app installée sur l'écran d'accueil (iOS 16.4 et plus ; aussi sur ordinateur). « Activer sur cet appareil » demande la permission au système ; chaque appareil s'active à part, et la liste des appareils activés se gère dans le menu.
+- **Ce qui est rappelé** : les tâches qui arrivent à échéance (le jour même, à une heure choisie, 8 h par défaut), les événements créés dans dashu (5, 10, 15, 30 ou 60 minutes avant), les cours des agendas iCal (même choix, coupé par défaut). Chaque type se coupe à part. Un bouton envoie une notification d'essai.
+- Un service worker (`/sw.js`, servi par dashu à une adresse fixe) reçoit les notifications et ouvre la bonne page au toucher.
+- Clés VAPID (la signature qui prouve aux services de notification que les envois viennent de dashu) créées au premier démarrage et rangées en base, la clé privée chiffrée comme le secret Google. Contenu chiffré de bout en bout (RFC 8291) avec `ring`, déjà là : pas de nouvelle dépendance.
+
+### Sécurité
+
+- **Pas de requête vers n'importe où** : l'adresse d'abonnement donnée par le navigateur n'est acceptée que chez les services de notification connus (Apple, Google, Mozilla, Microsoft), en `https`, sinon refusée. Sans cette liste, un abonnement truqué ferait faire à dashu des requêtes vers le réseau de la maison.
+- Un abonnement qui répond « disparu » (404, 410) est effacé. Le texte d'une notification ne contient que le titre de la tâche ou de l'événement et l'heure.
+- Seul le compte voit et coupe ses appareils. Ni l'API, ni le connecteur, ni Hermès ne déclenchent de notification.
+
+## Critères d'acceptation
+
+Lot 1 :
+- [ ] `/settings` montre les huit menus (Instance seulement pour l'administrateur, Notifications à partir du lot 7) et, sur ordinateur, Compte
+- [ ] Chaque carte d'avant se trouve dans son menu, et seulement là ; chaque formulaire revient à la page de son menu
+- [ ] `/settings/instance` répond 404 à un compte non administrateur ; un menu inconnu répond 404
+- [ ] Le nombre d'invitations en attente s'affiche sur « Espaces »
+- [ ] Les liens vers Réglages ailleurs dans l'app mènent au bon menu
+- [ ] Vu dans le navigateur, ordinateur et téléphone, thèmes clair et sombre
+
+Lots 2 à 7 : un test d'intégration par réglage (valeur enregistrée, effet sur la page, refus d'une valeur inconnue), plus :
+- [ ] Lot 3 : en 5 jours, un événement du week-end est signalé ; une heure de grille ne cache jamais un événement
+- [ ] Lot 4 : la corbeille d'un espace partagé suit le réglage de son propriétaire ; la purge efface au bon jour pour 7 et 90 jours
+- [ ] Lot 5 : un autre compte ne peut pas couper une session qui n'est pas la sienne ; « déconnecter » coupe vraiment la session (la page suivante redemande la connexion) ; changer le mot de passe coupe les autres
+- [ ] Lot 6 : l'archive se lit avec un outil standard et contient ce qu'elle annonce ; un compte n'y trouve rien d'un autre
+- [ ] Lot 7 : un abonnement hors des services connus est refusé sans requête ; un rappel part une seule fois ; le chiffrement suit les vecteurs de test de la RFC 8291
+- [ ] STATUS et README à jour à chaque lot
+
+## Décisions
+
+Prises le 4 décembre 2026 :
+
+- **Sous-pages** plutôt qu'une page avec menu collé (choix de Rémi) : sur iPhone, une liste de menus comme les Réglages d'iOS.
+- **Pas de double authentification** pour l'instant (non retenue par Rémi).
+- **Export sans compression** : les fichiers lourds (photos, vidéos, PDF) sont déjà compressés ; stocker tel quel garde dashu léger et l'archive écrite au fil de l'eau.

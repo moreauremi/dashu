@@ -78,7 +78,7 @@ async fn masquer_puis_reafficher_un_outil_sans_rien_perdre() {
 
     let hidden = toggle(&mut alice, ecole, "files", false).await;
     assert_eq!(hidden.status, StatusCode::SEE_OTHER);
-    assert_eq!(hidden.location(), "/settings#espaces");
+    assert_eq!(hidden.location(), "/settings/espaces");
     let settings = alice.follow(hidden).await;
     assert!(settings.body.contains("Fichiers masqué dans École"));
 
@@ -158,7 +158,7 @@ async fn adresse_d_un_outil_masque_ramene_a_l_accueil() {
     assert!(home.body.contains("Cet outil est masqué dans cet espace."));
     assert!(
         home.body
-            .contains(r#"<a href="/settings#espaces">Ouvrir les réglages</a>"#)
+            .contains(r#"<a href="/settings/espaces">Ouvrir les réglages</a>"#)
     );
 
     // Avec des paramètres, et pour l'agenda aussi.
@@ -243,7 +243,7 @@ async fn l_accueil_ne_se_masque_pas_et_un_outil_inconnu_est_refuse() {
     let page = alice.get("/e/ecole/").await;
     assert_eq!(sidebar(&page.body)[0], "dashboard");
     // Les réglages ne proposent pas d'interrupteur pour l'accueil.
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(!settings.body.contains("/tools/dashboard"));
 }
 
@@ -295,7 +295,7 @@ async fn chaque_outil_du_registre_apparait_partout() {
     let ecole = app.space_id(ALICE, "ecole").await;
 
     let page = alice.get("/e/ecole/").await;
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     alice.with_header("x-espace", "ecole");
     let tree = alice.catalogue("/").await;
     let words = go_words(&tree);

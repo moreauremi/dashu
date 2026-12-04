@@ -140,7 +140,7 @@ async fn les_regles_d_un_espace_a_l_arrivee() {
             ],
         )
         .await;
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(settings.body.contains("name=\"auto_mp4\" checked"));
 
     upload_in(&mut alice, "clip.mov", b"video", ecole).await;

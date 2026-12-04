@@ -401,7 +401,7 @@ async fn un_evenement_reste_a_son_auteur() {
 async fn sans_google_pas_de_google_agenda() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/agenda").await;
     assert!(!settings.body.contains("id=\"google-agenda\""));
     assert_eq!(
         alice.get("/settings/google-calendar/connect").await.status,
@@ -418,7 +418,7 @@ async fn relier_google_agenda() {
     let mut alice = app.logged_in(ALICE).await;
 
     // Pas encore relié : la carte propose de le faire.
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/agenda").await;
     assert!(settings.body.contains("Connecter Google Agenda"));
 
     // Un retour de Google qui n'est pas le nôtre ne relie rien.
@@ -429,12 +429,12 @@ async fn relier_google_agenda() {
 
     // Permission « agenda » décochée chez Google : refusé.
     let back = connect(&mut alice, &base, "sans-permission").await;
-    assert_eq!(back.location(), "/settings#google-agenda");
+    assert_eq!(back.location(), "/settings/agenda");
     let page = alice.follow(back).await;
     assert!(page.body.contains("pas été accordée"));
 
     let back = connect(&mut alice, &base, "bon-code").await;
-    assert_eq!(back.location(), "/settings#google-agenda");
+    assert_eq!(back.location(), "/settings/agenda");
     let page = alice.follow(back).await;
     assert!(page.body.contains("alice.perso@gmail.test"));
     assert!(page.body.contains("Déconnecter Google Agenda"));
@@ -466,7 +466,7 @@ async fn relier_google_agenda() {
     let out = alice
         .post("/settings/google-calendar/disconnect", &[])
         .await;
-    assert_eq!(out.location(), "/settings#google-agenda");
+    assert_eq!(out.location(), "/settings/agenda");
     assert_eq!(calls(&fake, "POST", "/revoke")[0]["token"], REFRESH);
     let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM google_accounts")
         .fetch_one(&app.state.db)
@@ -603,7 +603,7 @@ async fn google_indisponible_puis_reprise() {
     assert_eq!(error.as_deref(), Some("Google répond 503"));
     let edit = alice.get(&format!("/calendar/events/{id}")).await;
     assert!(edit.body.contains("Pas encore dans Google Agenda"));
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/agenda").await;
     assert!(
         settings
             .body

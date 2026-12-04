@@ -36,7 +36,7 @@ async fn barre_laterale_reglages_en_bas_sans_theme() {
     )
     .unwrap();
     assert!(!nav.contains("href=\"/settings\""));
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/apparence").await;
     assert!(settings.body.contains("action=\"/settings/theme\""));
 }
 

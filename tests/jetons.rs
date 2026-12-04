@@ -57,7 +57,7 @@ async fn un_jeton_s_affiche_une_fois_et_seule_son_empreinte_est_gardee() {
     assert_ne!(stored, token);
 
     // Réaffichée, la carte donne le nom, jamais le jeton.
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/connexions").await;
     assert!(page.body.contains("Claude Code du Mac"));
     assert!(page.body.contains("jamais utilisé"));
     assert!(!page.body.contains(&token));
@@ -72,7 +72,7 @@ async fn un_jeton_s_affiche_une_fois_et_seule_son_empreinte_est_gardee() {
         .await
         .unwrap();
     assert!(used.is_some(), "dernière utilisation notée");
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/connexions").await;
     assert!(
         page.body.contains("utilisé à l&#39;instant") || page.body.contains("utilisé à l'instant")
     );
@@ -226,7 +226,7 @@ async fn revoque_expire_tout_revoquer_ou_compte_retire_coupent_l_acces() {
         .await
         .unwrap();
     assert_eq!(ok(&second).await, StatusCode::UNAUTHORIZED);
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/connexions").await;
     assert!(page.body.contains("Deuxième"));
     assert!(page.body.contains("expiré"));
     assert!(page.body.contains(">Supprimer</button>"));

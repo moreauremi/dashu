@@ -646,7 +646,7 @@ async fn reglages_du_compte() {
 
     // Le site lit les mêmes réglages.
     let mut site = app.logged_in(ALICE).await;
-    let page = site.get("/settings").await;
+    let page = site.get("/settings/compte").await;
     assert!(page.body.contains("value=\"Alice\""));
 
     // Les champs absents restent ; null désactive l'espace du moment.

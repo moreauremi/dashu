@@ -625,7 +625,7 @@ async fn les_reglages_au_clavier() {
     assert_eq!(created["path"], "/e/sport/");
     assert_eq!(created["headers"]["X-Espace"], "sport");
     let again = hx_location(&alice.command("/add space sport", "/").await);
-    assert_eq!(again["path"], "/settings#espaces");
+    assert_eq!(again["path"], "/settings/espaces");
     assert!(
         alice
             .get("/settings")

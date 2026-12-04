@@ -795,7 +795,7 @@ async fn reglage_dans_reglages_instance() {
     let app = TestApp::by_wizard().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/instance").await;
     assert!(settings.body.contains("Activer le module Portfolio"));
 
     // Un jeton qui n'en est pas un est refusé.
@@ -866,7 +866,7 @@ async fn variables_d_environnement() {
         .await;
     assert!(restarted.state.config.portfolio.is_some());
     let mut alice = restarted.logged_in(ALICE).await;
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/instance").await;
     assert!(settings.body.contains("<code>PORTFOLIO_URL</code>"));
     assert!(!settings.body.contains(TOKEN));
     // Verrouillé : la carte ne le change pas.

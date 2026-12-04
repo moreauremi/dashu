@@ -28,6 +28,12 @@ async fn les_reglages_n_ont_ni_ile_ni_couleur_d_espace() {
     // Toutes les pages de Réglages, même ouvertes depuis l'espace École.
     for path in [
         "/settings".to_string(),
+        "/settings/compte".to_string(),
+        "/settings/apparence".to_string(),
+        "/settings/espaces".to_string(),
+        "/settings/agenda".to_string(),
+        "/settings/connexions".to_string(),
+        "/settings/donnees".to_string(),
         format!("/settings/spaces/{ecole}/members"),
         format!("/settings/spaces/{ecole}/delete"),
     ] {
@@ -42,7 +48,7 @@ async fn les_reglages_n_ont_ni_ile_ni_couleur_d_espace() {
     }
 
     // Les espaces gardent leur couleur dans la liste des réglages.
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(settings.body.contains("data-accent=\"blue\""));
 
     // Retour à une page d'espace : l'île revient.

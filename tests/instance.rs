@@ -32,14 +32,21 @@ async fn seul_l_administrateur_voit_et_change_l_instance() {
     alice.login(ALICE, PASSWORD).await;
     let page = alice.get("/settings").await;
     assert!(
-        page.body.contains("id=\"instance\""),
-        "Alice est l'administratrice"
+        page.body.contains("href=\"/settings/instance\""),
+        "Alice est l'administratrice : le menu Instance"
     );
+    let page = alice.get("/settings/instance").await;
+    assert!(page.body.contains("id=\"instance\""));
 
     let mut bob = app.client();
     bob.login(BOB, PASSWORD).await;
     let page = bob.get("/settings").await;
+    assert!(!page.body.contains("href=\"/settings/instance\""));
     assert!(!page.body.contains("id=\"instance\""));
+    assert_eq!(
+        bob.get("/settings/instance").await.status,
+        StatusCode::NOT_FOUND
+    );
     for (path, form) in [
         (
             "/settings/instance/address",
@@ -72,7 +79,7 @@ async fn adresse_google_et_adresses_se_changent_puis_dashu_se_relance() {
     let app = TestApp::by_wizard().await;
     let mut alice = app.client();
     alice.login(ALICE, PASSWORD).await;
-    alice.get("/settings").await;
+    alice.get("/settings/instance").await;
 
     // L'adresse.
     let r = alice
@@ -82,13 +89,13 @@ async fn adresse_google_et_adresses_se_changent_puis_dashu_se_relance() {
         )
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
-    assert_eq!(r.location(), "/settings#instance");
+    assert_eq!(r.location(), "/settings/instance");
     assert_eq!(
         stored(&app, "base_url").await.as_deref(),
         Some("https://dashu.exemple.fr")
     );
     assert!(app.state.restart.asked(), "un changement relance dashu");
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/instance").await;
     assert!(
         page.body.contains("redémarre"),
         "message après l'enregistrement"
@@ -110,7 +117,7 @@ async fn adresse_google_et_adresses_se_changent_puis_dashu_se_relance() {
         .await;
     let sealed = stored(&app, "google_client_secret").await.unwrap();
     assert!(!sealed.contains("secret-google"));
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/instance").await;
     assert!(page.body.contains("client.apps.googleusercontent.com"));
     assert!(!page.body.contains("secret-google"));
 
@@ -146,7 +153,7 @@ async fn adresse_google_et_adresses_se_changent_puis_dashu_se_relance() {
     // Retirer Google : plus de bouton après la relance.
     let mut alice = after.client();
     alice.login(ALICE, PASSWORD).await;
-    alice.get("/settings").await;
+    alice.get("/settings/instance").await;
     alice.post("/settings/instance/google/remove", &[]).await;
     assert_eq!(stored(&after, "google_client_id").await, None);
     let again = after.restarted(&[]).await;
@@ -158,7 +165,7 @@ async fn garde_fous() {
     let app = TestApp::by_wizard().await;
     let mut alice = app.client();
     alice.login(ALICE, PASSWORD).await;
-    alice.get("/settings").await;
+    alice.get("/settings/instance").await;
 
     // Saisies invalides : rien ne change, pas de relance.
     for (path, form, message) in [
@@ -185,7 +192,7 @@ async fn garde_fous() {
     ] {
         let r = alice.post(path, &form).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{path}");
-        let page = alice.get("/settings").await;
+        let page = alice.get("/settings/instance").await;
         assert!(page.body.contains(message), "{message}");
     }
     assert!(!app.state.restart.asked());
@@ -200,7 +207,7 @@ async fn garde_fous() {
         .post("/settings/instance/emails/remove", &[("email", BOB)])
         .await;
     assert_eq!(allowed(&app).await, vec![ALICE.to_string()]);
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/instance").await;
     assert!(page.body.contains("ton adresse"));
 }
 
@@ -210,7 +217,7 @@ async fn l_environnement_verrouille_ses_reglages() {
     let app = TestApp::new().await;
     let mut alice = app.client();
     alice.login(ALICE, PASSWORD).await;
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/instance").await;
     assert!(page.body.contains("id=\"instance\""));
     assert!(page.body.contains("Définie sur le serveur"));
     assert!(page.body.contains("Fixées sur le serveur"));
@@ -234,7 +241,7 @@ async fn l_environnement_verrouille_ses_reglages() {
         )
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/instance").await;
     assert!(page.body.contains("défini sur le serveur"));
     assert_eq!(stored(&app, "base_url").await, None);
     assert!(allowed(&app).await.is_empty());
@@ -311,7 +318,7 @@ async fn basculer_range_les_adresses_du_fichier_dans_la_base() {
     assert_eq!(after.state.config.allowed_emails, vec![ALICE, BOB]);
     let mut alice = after.client();
     alice.login(ALICE, PASSWORD).await;
-    let page = alice.get("/settings").await;
+    let page = alice.get("/settings/instance").await;
     assert!(!page.body.contains("Fixées sur le serveur"));
     assert!(page.body.contains("action=\"/settings/instance/emails\""));
     let r = alice

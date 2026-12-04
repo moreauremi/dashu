@@ -5438,6 +5438,140 @@ a.cal-allday.is-own:hover {
   flex-direction: column;
   gap: 16px;
   max-width: 760px;
+  min-width: 0;
+}
+
+/* Réglages en menus (templates/settings/_menu.html). Sur ordinateur : le menu
+   à gauche, collé en haut, la page du menu à droite. Sur téléphone : /settings
+   (is-index) montre la liste des menus seule, une sous-page son contenu seul,
+   avec « Réglages » au-dessus du titre pour revenir. */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 760px);
+  gap: 24px;
+  align-items: start;
+}
+
+.settings-menu {
+  position: sticky;
+  top: 16px;
+}
+
+.settings-menu ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-menu a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--row);
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  text-decoration: none;
+  transition: background-color var(--fast) var(--ease);
+}
+
+.settings-menu a:hover {
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+  color: var(--text);
+}
+
+.settings-menu a[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.settings-menu-icon {
+  display: inline-flex;
+  flex: none;
+}
+
+.settings-menu-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.settings-menu-hint {
+  display: none;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.settings-menu-chevron {
+  display: none;
+  color: var(--text-3);
+}
+
+@media (max-width: 860px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-layout.is-index > .settings,
+  .settings-layout:not(.is-index) > .settings-menu {
+    display: none;
+  }
+
+  /* La liste des menus, comme une carte : une ligne par menu. */
+  .settings-menu {
+    position: static;
+  }
+
+  .settings-menu ul {
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .settings-menu li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .settings-menu a {
+    gap: 12px;
+    min-height: 60px;
+    padding: 10px 16px;
+    border-radius: 0;
+    color: var(--text);
+  }
+
+  .settings-menu a[aria-current="page"] {
+    background: none;
+    box-shadow: none;
+  }
+
+  .settings-menu-hint {
+    display: block;
+  }
+
+  .settings-menu-chevron {
+    display: inline-flex;
+  }
 }
 
 .form-narrow {

@@ -249,7 +249,7 @@ pub async fn callback(
             )
             .await?;
         }
-        return Ok(see_other("/settings"));
+        return Ok(see_other("/settings/compte"));
     }
 
     let user_id = find_or_create_user(&state, &identity).await?;

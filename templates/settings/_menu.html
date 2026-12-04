@@ -1,0 +1,20 @@
+{#- Menus de Réglages (src/settings/mod.rs, MENUS). Sur ordinateur, à gauche
+    de chaque page, le menu courant marqué. Sur téléphone, seulement sur
+    /settings, en liste : chaque ligne dit ce qu'on y trouve. -#}
+<nav class="settings-menu" aria-label="Menus des réglages">
+  <ul role="list">
+    {% for entry in menus %}
+    <li>
+      <a href="/settings/{{ entry.menu.slug }}"{% if entry.menu.slug == section %} aria-current="page"{% endif %}>
+        <span class="settings-menu-icon" aria-hidden="true">{{ crate::assets::icon(entry.menu.icon)|safe }}</span>
+        <span class="settings-menu-text">
+          <span class="settings-menu-label">{{ entry.menu.label }}</span>
+          <span class="settings-menu-hint">{{ entry.menu.hint }}</span>
+        </span>
+        {% if entry.badge > 0 %}<span class="settings-badge" title="{{ entry.badge }} invitation{% if entry.badge > 1 %}s{% endif %} en attente">{{ entry.badge }}<span class="sr-only"> invitation{% if entry.badge > 1 %}s{% endif %} en attente</span></span>{% endif %}
+        <span class="settings-menu-chevron" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</nav>

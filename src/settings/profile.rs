@@ -28,7 +28,7 @@ pub const NAME_MAX_CHARS: usize = 40;
 const AVATAR_SIDE: u32 = 256;
 
 /// Retour aux réglages, sur la carte du profil.
-const BACK: &str = "/settings#profil";
+const BACK: &str = "/settings/compte";
 
 #[derive(Deserialize)]
 pub struct ProfileForm {

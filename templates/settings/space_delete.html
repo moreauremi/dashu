@@ -9,10 +9,10 @@
   <div class="card-body">
     {% if space.is_overview() %}
     <p>« {{ space.name }} » ne se supprime pas : son agenda réunit ceux de tous les espaces, c'est ta vue d'ensemble. Tu peux le renommer, changer sa couleur ou son icône : il garde ce rôle.</p>
-    <div class="space-actions"><a class="btn" href="/settings#espaces">Retour aux réglages</a></div>
+    <div class="space-actions"><a class="btn" href="/settings/espaces">Retour aux réglages</a></div>
     {% else if others.is_empty() %}
     <p>C'est ton seul espace : il en faut au moins un. Crée-en un autre avant de supprimer celui-ci.</p>
-    <div class="space-actions"><a class="btn" href="/settings#espaces">Retour aux réglages</a></div>
+    <div class="space-actions"><a class="btn" href="/settings/espaces">Retour aux réglages</a></div>
     {% else %}
     <form class="stack" method="post" action="/settings/spaces/{{ space.id }}/delete">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
@@ -48,7 +48,7 @@
       {% endif %}
 
       <div class="space-actions">
-        <a class="btn" href="/settings#espaces">Annuler</a>
+        <a class="btn" href="/settings/espaces">Annuler</a>
         <button class="btn btn-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer l'espace</button>
       </div>
     </form>

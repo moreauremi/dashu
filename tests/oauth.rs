@@ -255,7 +255,7 @@ async fn de_l_enregistrement_aux_outils() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // L'autorisation apparaît dans Réglages › Connexions.
-    let settings = browser.get("/settings").await;
+    let settings = browser.get("/settings/connexions").await;
     assert!(settings.body.contains("application autorisée"));
     assert!(settings.body.contains("autorisé le"));
 }
@@ -557,7 +557,7 @@ async fn un_second_compte_branche_son_propre_claude() {
     );
     // Les autorisations de Bob ne paraissent pas chez Alice.
     let mut alice = app.logged_in(ALICE).await;
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/connexions").await;
     assert!(!settings.body.contains("application autorisée"));
 }
 

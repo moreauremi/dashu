@@ -346,7 +346,7 @@ pub async fn guard(ctx: &crate::auth::session::Ctx, id: &str) -> AppResult<Optio
     if ctx.tools.is_shown(id) {
         return Ok(None);
     }
-    ctx.flash_link("error", HIDDEN, "/settings#espaces", "Ouvrir les réglages")
+    ctx.flash_link("error", HIDDEN, "/settings/espaces", "Ouvrir les réglages")
         .await?;
     // `spaces::url::rewrite` remet l'espace de la requête devant « / ».
     Ok(Some(crate::web::see_other("/")))

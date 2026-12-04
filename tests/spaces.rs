@@ -56,7 +56,7 @@ async fn creer_puis_modifier_un_espace() {
         )
         .await;
     assert_eq!(created.status, StatusCode::SEE_OTHER);
-    assert_eq!(created.location(), "/settings#espaces");
+    assert_eq!(created.location(), "/settings/espaces");
     let page = alice.follow(created).await;
     assert!(page.body.contains("Espace « Vie de famille » créé"));
     // Il devient l'espace actif, et l'île le montre avec sa couleur et son
@@ -301,7 +301,7 @@ async fn espace_vide_et_perso_protege() {
 
     // Perso ne se supprime pas, même quand il reste d'autres espaces : pas de
     // bouton, une page qui explique, et un refus si on force.
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(
         !settings
             .body

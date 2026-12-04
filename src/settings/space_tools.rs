@@ -92,5 +92,5 @@ pub async fn set(
     let verb = if shown { "affiché" } else { "masqué" };
     ctx.flash_ok(format!("{} {verb} dans {}", tool.name, space.name))
         .await?;
-    Ok(see_other("/settings#espaces"))
+    Ok(see_other("/settings/espaces"))
 }

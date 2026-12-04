@@ -43,7 +43,7 @@ const CALENDAR_SCOPE: &str = "https://www.googleapis.com/auth/calendar.events";
 /// Ce qu'on garde en session entre le départ chez Google et le retour.
 const FLOW_KEY: &str = "google_calendar";
 /// Retour dans les réglages, sur la carte Google Agenda.
-const BACK: &str = "/settings#google-agenda";
+const BACK: &str = "/settings/agenda";
 /// Nouvel essai de ce qui n'est pas passé.
 const RETRY_EVERY: Duration = Duration::from_secs(5 * 60);
 

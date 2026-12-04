@@ -1,5 +1,9 @@
 //! Réglages : thème, espaces (gérés par `crate::spaces`), raccourcis du
 //! téléphone, mot de passe, compte Google lié, sources iCal, connexions.
+//!
+//! Rangés en menus (SPEC, « Réglages en menus ») : une page par menu,
+//! `/settings/<menu>`, qui ne charge que ce qu'elle montre. `/settings` est la
+//! liste des menus sur téléphone ; sur ordinateur, le menu et Compte.
 
 pub mod connexions;
 pub mod instance;
@@ -25,6 +29,71 @@ use crate::web::{self, AppError, AppResult, local_path, see_other};
 
 const SOURCE_NAME_MAX_CHARS: usize = 60;
 
+/// Un menu de Réglages : son adresse (`/settings/<slug>`), son nom, ce qu'on
+/// y trouve (montré sur téléphone), son icône.
+pub struct Menu {
+    pub slug: &'static str,
+    pub label: &'static str,
+    pub hint: &'static str,
+    pub icon: &'static str,
+}
+
+/// Les menus, dans l'ordre. Instance n'apparaît que pour l'administrateur.
+pub const MENUS: &[Menu] = &[
+    Menu {
+        slug: "compte",
+        label: "Compte",
+        hint: "Profil, mot de passe, compte Google",
+        icon: "user",
+    },
+    Menu {
+        slug: "apparence",
+        label: "Apparence",
+        hint: "Thème, taille, raccourcis du téléphone",
+        icon: "sun",
+    },
+    Menu {
+        slug: "espaces",
+        label: "Espaces",
+        hint: "Espaces, outils, invitations, ouverture",
+        icon: "home",
+    },
+    Menu {
+        slug: "agenda",
+        label: "Agenda et tâches",
+        hint: "Agendas iCal, Google Agenda",
+        icon: "calendar",
+    },
+    Menu {
+        slug: "connexions",
+        label: "Connexions",
+        hint: "Claude, API et jetons d'accès",
+        icon: "link",
+    },
+    Menu {
+        slug: "donnees",
+        label: "Données",
+        hint: "Corbeille",
+        icon: "archive",
+    },
+    Menu {
+        slug: "instance",
+        label: "Instance",
+        hint: "Adresse, Google, adresses autorisées",
+        icon: "tools",
+    },
+];
+
+/// Le menu montré par `/settings` sur ordinateur.
+const HOME: &str = "compte";
+
+/// Une ligne du menu : le menu, et un nombre à signaler (invitations en
+/// attente sur Espaces), 0 sinon.
+struct MenuEntry {
+    menu: &'static Menu,
+    badge: usize,
+}
+
 struct SourceRow {
     id: i64,
     name: String,
@@ -40,6 +109,14 @@ struct SourceRow {
 #[template(path = "settings/page.html")]
 struct SettingsPage {
     shell: Shell,
+    /// Le menu affiché (`Menu::slug`).
+    section: &'static str,
+    /// Son nom, pour le titre.
+    menu_label: &'static str,
+    /// `/settings` : sur téléphone, la liste des menus seule.
+    index: bool,
+    /// Les menus visibles par ce compte.
+    menus: Vec<MenuEntry>,
     has_password: bool,
     google_linked: bool,
     google_enabled: bool,
@@ -117,8 +194,145 @@ pub(crate) async fn received_invitations(
     Ok(invitations)
 }
 
-/// `GET /settings`
+/// `GET /settings` : la liste des menus sur téléphone ; sur ordinateur, le
+/// menu et Compte.
 pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    render(ctx, &state, HOME, true).await
+}
+
+/// `GET /settings/{menu}` : la page d'un menu. Un menu inconnu, ou Instance
+/// pour un compte qui n'est pas administrateur : 404.
+pub async fn menu_page(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> AppResult<Response> {
+    let menu = MENUS
+        .iter()
+        .find(|m| m.slug == slug)
+        .ok_or(AppError::NotFound)?;
+    render(ctx, &state, menu.slug, false).await
+}
+
+async fn render(
+    ctx: Ctx,
+    state: &AppState,
+    section: &'static str,
+    index: bool,
+) -> AppResult<Response> {
+    let admin = instance::is_admin(&state.db, ctx.user.id).await?;
+    if section == "instance" && !admin {
+        return Err(AppError::NotFound);
+    }
+    // Toujours lues : leur nombre s'affiche sur le menu Espaces.
+    let invitations = received_invitations(&state.db, ctx.user.id).await?;
+    let menus = MENUS
+        .iter()
+        .filter(|m| m.slug != "instance" || admin)
+        .map(|menu| MenuEntry {
+            menu,
+            badge: if menu.slug == "espaces" {
+                invitations.len()
+            } else {
+                0
+            },
+        })
+        .collect();
+    let menu_label = MENUS
+        .iter()
+        .find(|m| m.slug == section)
+        .map_or("", |m| m.label);
+
+    let mut page = SettingsPage {
+        section,
+        menu_label,
+        index,
+        menus,
+        space_tools: HashMap::new(),
+        first_name: String::new(),
+        last_name: String::new(),
+        profile_max: profile::NAME_MAX_CHARS,
+        tab_choices: Vec::new(),
+        tab_max: tabbar::MAX,
+        new_color: "",
+        new_icon: "",
+        max_spaces: spaces::MAX_SPACES,
+        name_max: spaces::NAME_MAX_CHARS,
+        moment_id: 0,
+        invitations: Vec::new(),
+        shared: HashMap::new(),
+        connexions_html: String::new(),
+        instance_html: String::new(),
+        trash_count: 0,
+        overview_slug: String::new(),
+        has_password: ctx.user.has_password,
+        google_linked: ctx.user.google_linked,
+        google_enabled: state.google.is_some(),
+        google_calendar: None,
+        google_pending: 0,
+        sources: Vec::new(),
+        min_password: password::MIN_LENGTH,
+        shell: ctx.shell("settings").await?,
+    };
+
+    match section {
+        "compte" => {
+            page.first_name = ctx.user.first_name.clone();
+            page.last_name = ctx.user.last_name.clone();
+        }
+        "apparence" => {
+            let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());
+            page.tab_choices = tabbar::ALL
+                .iter()
+                .map(|tab| (tab, current.contains(&tab)))
+                .collect();
+        }
+        "espaces" => {
+            page.invitations = invitations;
+            page.shared = sharing_labels(state, &ctx).await?;
+            for space in &ctx.spaces {
+                page.space_tools.insert(
+                    space.id,
+                    registry::load(&state.db, ctx.user.id, space.id).await?,
+                );
+            }
+            (page.new_color, page.new_icon) = spaces::suggestion(&ctx.spaces);
+            page.moment_id = ctx.user.moment_space.unwrap_or(0);
+        }
+        "agenda" => {
+            page.sources = calendar_sources(state, &ctx).await?;
+            page.google_calendar = crate::calendar::google::linked(state, ctx.user.id).await?;
+            page.google_pending = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!: i64" FROM events WHERE user_id = ? AND google = 1 AND google_dirty > 0"#,
+                ctx.user.id
+            )
+            .fetch_one(&state.db)
+            .await?;
+        }
+        "connexions" => {
+            page.connexions_html =
+                connexions::ConnexionsCard::render_html(state, ctx.user.id).await?;
+        }
+        "donnees" => {
+            page.trash_count = crate::trash::page::count(&state.db, ctx.user.id).await?;
+            page.overview_slug = ctx
+                .spaces
+                .iter()
+                .find(|s| s.is_overview())
+                .unwrap_or(&ctx.active)
+                .slug
+                .clone();
+        }
+        "instance" => {
+            page.instance_html = instance::InstanceCard::render_html(state, &ctx).await?;
+        }
+        _ => {}
+    }
+    Ok(web::html(page))
+}
+
+/// Les sources iCal du compte, pour Agenda et tâches.
+async fn calendar_sources(state: &AppState, ctx: &Ctx) -> AppResult<Vec<SourceRow>> {
     let now = time::now();
     let sources = sqlx::query!(
         r#"SELECT id AS "id!", space_id, name, ical_url, last_fetched_at, last_error
@@ -144,16 +358,12 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         }
     })
     .collect();
+    Ok(sources)
+}
 
-    let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());
-    let tab_choices = tabbar::ALL
-        .iter()
-        .map(|tab| (tab, current.contains(&tab)))
-        .collect();
-
-    let invitations = received_invitations(&state.db, ctx.user.id).await?;
-
-    // Espaces rejoints : qui les partage. Espaces à soi : avec combien de personnes.
+/// Mention de partage de chaque espace : qui partage un espace rejoint, avec
+/// combien de personnes un espace à soi est partagé.
+async fn sharing_labels(state: &AppState, ctx: &Ctx) -> AppResult<HashMap<i64, String>> {
     let mut shared = HashMap::new();
     for space in ctx.all_spaces().iter().filter(|s| !s.mine) {
         let owner = sqlx::query!(
@@ -186,55 +396,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         };
         shared.insert(count.space_id, label);
     }
-
-    let mut space_tools = HashMap::new();
-    for space in &ctx.spaces {
-        space_tools.insert(
-            space.id,
-            registry::load(&state.db, ctx.user.id, space.id).await?,
-        );
-    }
-
-    let (new_color, new_icon) = spaces::suggestion(&ctx.spaces);
-    let page = SettingsPage {
-        space_tools,
-        first_name: ctx.user.first_name.clone(),
-        last_name: ctx.user.last_name.clone(),
-        profile_max: profile::NAME_MAX_CHARS,
-        tab_choices,
-        tab_max: tabbar::MAX,
-        new_color,
-        new_icon,
-        max_spaces: spaces::MAX_SPACES,
-        name_max: spaces::NAME_MAX_CHARS,
-        moment_id: ctx.user.moment_space.unwrap_or(0),
-        invitations,
-        shared,
-        connexions_html: connexions::ConnexionsCard::render_html(&state, ctx.user.id).await?,
-        instance_html: instance::InstanceCard::render_html(&state, &ctx).await?,
-        trash_count: crate::trash::page::count(&state.db, ctx.user.id).await?,
-        overview_slug: ctx
-            .spaces
-            .iter()
-            .find(|s| s.is_overview())
-            .unwrap_or(&ctx.active)
-            .slug
-            .clone(),
-        has_password: ctx.user.has_password,
-        google_linked: ctx.user.google_linked,
-        google_enabled: state.google.is_some(),
-        google_calendar: crate::calendar::google::linked(&state, ctx.user.id).await?,
-        google_pending: sqlx::query_scalar!(
-            r#"SELECT count(*) AS "n!: i64" FROM events WHERE user_id = ? AND google = 1 AND google_dirty > 0"#,
-            ctx.user.id
-        )
-        .fetch_one(&state.db)
-        .await?,
-        sources,
-        min_password: password::MIN_LENGTH,
-        shell: ctx.shell("settings").await?,
-    };
-    Ok(web::html(page))
+    Ok(shared)
 }
 
 #[derive(Deserialize)]
@@ -305,7 +467,7 @@ pub async fn set_tabs(
         }
         Err(message) => ctx.flash_error(message).await?,
     }
-    Ok(see_other("/settings#raccourcis"))
+    Ok(see_other("/settings/apparence"))
 }
 
 #[derive(Deserialize)]
@@ -321,7 +483,7 @@ pub async fn set_password(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<PasswordForm>,
 ) -> AppResult<Response> {
-    let back = || see_other("/settings");
+    let back = || see_other("/settings/compte");
 
     // Changer un mot de passe existant demande de le connaître : une session
     // laissée ouverte sur un poste ne suffit pas à prendre le compte.
@@ -368,7 +530,7 @@ pub async fn unlink_google(ctx: Ctx, State(state): State<AppState>) -> AppResult
     if !ctx.user.has_password {
         ctx.flash_error("Définis d'abord un mot de passe, sinon tu ne pourrais plus te connecter.")
             .await?;
-        return Ok(see_other("/settings"));
+        return Ok(see_other("/settings/compte"));
     }
     sqlx::query!(
         "UPDATE users SET google_sub = NULL WHERE id = ?",
@@ -377,7 +539,7 @@ pub async fn unlink_google(ctx: Ctx, State(state): State<AppState>) -> AppResult
     .execute(&state.db)
     .await?;
     ctx.flash_ok("Compte Google délié").await?;
-    Ok(see_other("/settings"))
+    Ok(see_other("/settings/compte"))
 }
 
 #[derive(Deserialize)]
@@ -431,7 +593,7 @@ pub async fn add_calendar(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<CalendarForm>,
 ) -> AppResult<Response> {
-    let back = || see_other("/settings#agendas");
+    let back = || see_other("/settings/agenda");
     let Some(space) = ctx.space_by_id(form.space_id) else {
         return Err(AppError::NotFound);
     };
@@ -479,7 +641,7 @@ pub async fn delete_calendar(
         return Err(AppError::NotFound);
     }
     ctx.flash_ok("Agenda supprimé").await?;
-    Ok(see_other("/settings#agendas"))
+    Ok(see_other("/settings/agenda"))
 }
 
 #[derive(Deserialize)]
@@ -531,5 +693,5 @@ pub async fn set_moment(
         None => "L'app s'ouvrira sur le dernier espace utilisé",
     })
     .await?;
-    Ok(see_other("/settings#ouverture"))
+    Ok(see_other("/settings/espaces"))
 }

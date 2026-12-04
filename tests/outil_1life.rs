@@ -73,7 +73,7 @@ async fn un_compte_non_autorise_recoit_404_partout() {
     assert_eq!(bob.post("/1life", &[]).await.status, StatusCode::NOT_FOUND);
 
     // Ni dans les réglages, ni dans la barre de commandes, ni dans la barre.
-    let settings = bob.get("/settings").await;
+    let settings = bob.get("/settings/espaces").await;
     assert!(!settings.body.contains("1life") && !settings.body.contains("1Life"));
     let tree = bob.catalogue("/").await;
     assert!(!go_words(&tree).contains(&"1life".to_string()));
@@ -115,7 +115,7 @@ async fn grant_puis_revoke_par_la_commande() {
     // Autorisée : 1Life apparaît dans ses réglages, masqué par défaut.
     let mut alice = app.logged_in(ALICE).await;
     let taff = app.space_id(ALICE, "taff").await;
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(
         settings
             .body
@@ -152,7 +152,7 @@ async fn grant_puis_revoke_par_la_commande() {
             "{page}"
         );
     }
-    let settings = alice.get("/settings").await;
+    let settings = alice.get("/settings/espaces").await;
     assert!(!settings.body.contains("/tools/1life"));
 }
 
