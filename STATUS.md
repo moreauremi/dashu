@@ -1,12 +1,39 @@
 # État de la v1
 
-Mis à jour le 4 décembre 2026, branche `v1`. Version en service sur le serveur : b1830f0 (Réglages en menus, lots 1 à 7), mise à jour par Rémi le 4 décembre 2026 ; avant, la dernière de `v1` (a8c6654, PR #105) ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
+Mis à jour le 7 décembre 2026, branche `v1`. Version en service sur le serveur : b1830f0 (Réglages en menus, lots 1 à 7), mise à jour par Rémi le 4 décembre 2026 ; avant, la dernière de `v1` (a8c6654, PR #105) ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
 
 **Façon de livrer, depuis le 4 décembre 2026** (demandé par Rémi) : plus de PR. Les commits vont directement sur `v1` ; la CI de `v1` ne publie le binaire du canal `v1` que si tout passe, puis Rémi lance `dashu-update`. Ce qui est sur `v1` est donc en service au premier `dashu-update` après une CI verte. La dernière PR est la #106.
 
 **En bref.** La v1 est terminée : **tous les critères d'acceptation sont vérifiés**, la plupart sur le serveur réel. dashu tourne sur le homelab, dans un conteneur LXC Debian du serveur Proxmox, joignable sur `https://app.dashu.dev` (tunnel Cloudflare) et sur le réseau Tailscale. Il sert au quotidien, sur ordinateur et sur iPhone (en app sur l'écran d'accueil). La CI GitHub tourne à chaque PR.
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
+
+## À faire par Rémi (récapitulatif du 7 décembre 2026)
+
+Le code ne fermera plus ces cases : il faut le serveur, l'iPhone ou une décision. 46 cases sont vides ; voici où elles mènent, regroupées. Cette liste n'a pas de cases : on coche dans la section de chaque point.
+
+**Une décision ou un accord**
+
+- **1Life, accord écrit de l'entreprise** avant le premier audit réel (section « 1Life — Fiche client, réglages et Audit »).
+
+**Des commandes sur le serveur**
+
+- `dashu-tools` présent dans `/usr/local/sbin`, puis `dashu-quota list` et `dashu-tools list` (« Ce qu'il reste »).
+- `dashu-compte basculer` une fois, puis autoriser une adresse depuis Réglages › Instance (« Ce qu'il reste »).
+- 1Life Audit : `ANTHROPIC_API_KEY`, dossier des modèles, `modele-audit.md` et le `.docx` de référence, après l'accord ci-dessus.
+- Portfolio : jeton, joignabilité de `portfolio.<tailnet>.ts.net` depuis le bac à sable, critères 1, 2 et 6 (« Module Portfolio »).
+- Uptime Kuma sur l'hôte ; second disque toujours monté après un redémarrage de l'hôte (« v2 : avancement »).
+
+**Des essais en vrai, sur ordinateur et sur iPhone**
+
+- Fichiers : tags et recherche, partage par lien, un vrai `.md` en PDF, renommer, menu « … », retour, un PDF scanné, télécharger une note en PDF (« v2 : avancement »).
+- Éditeur de notes sur l'iPhone, et Lighthouse de la page éditeur sur le serveur.
+- À deux comptes réels : espaces partagés, notes en temps réel par le tunnel et par Tailscale.
+- Connecteur Claude : Claude Code avec un jeton personnel, puis claude.ai et l'app iPhone.
+- Installation : chaque mode d'accès, `docker run` de l'image publiée, la commande de la page sur une machine neuve.
+- Outils par espace, Parcours et espaces, cinq niveaux de dossiers, 1Life Clients : sur le serveur et sur l'iPhone.
+- Réglages en menus et Tâches : animations et correcteur sur l'iPhone, vrai flux Pronote, vrais fichiers, un vrai export ZIP, appareils connectés, un vrai rappel reçu, une invitation, une carte glissée au doigt.
+- La démo dashu.dev/demo sur l'iPhone.
 
 ## Critères d'acceptation
 
@@ -583,9 +610,10 @@ Cahier des charges dans `SPEC.md` (« 1Life — Fiche client et réglages », «
 
 - [x] « Exporter en Word » sur la page de l'audit et dans l'en-tête de l'éditeur d'une note d'audit ; le `.docx` passe par le service de conversion (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`) ; sans dossier des modèles, pas de référence ; avec un `.docx` fabriqué par le test dans le dossier, il arrive tel quel dans le dossier de la tâche (`reference.docx`) ; une note qui n'est pas de l'audit répond 404, une note ordinaire n'a pas les boutons. Test `exporter_en_word_avec_le_document_de_reference`.
 - [x] Le service passe `--reference-doc` à pandoc, avant la sortie et l'entrée, toujours avec `--sandbox`, et seulement pour Word. Test unitaire `document_de_reference_word`.
-- [ ] `--sandbox` et `--reference-doc` ensemble dans le vrai bac à sable du service : ajouté au test `documents_dans_le_bac_a_sable` (étape de la CI « Documents dans le bac à sable du service de conversion », avec le document de référence par défaut de pandoc). Pas de pandoc sous Windows : vérifié par la CI seulement.
+- [x] `--sandbox` et `--reference-doc` ensemble dans le vrai bac à sable du service : vérifié par la CI de `v1`, verte depuis la fusion de la PR #102 (relevé le 7 décembre 2026 sur le run du 4 décembre). Ajouté au test `documents_dans_le_bac_a_sable` (étape de la CI « Documents dans le bac à sable du service de conversion », avec le document de référence par défaut de pandoc). Pas de pandoc sous Windows : vérifié par la CI seulement.
 - [x] Vu dans le navigateur (instance locale jetable, faux serveur Anthropic local, aucun appel réel) : encart Identité enregistré pendant la frappe (« Enregistré à 16:18 ») ; « Commencer un audit » depuis la fiche, prérempli, ouvre l'éditeur dans « Taff / Clients / Atelier Test / Audit » ; notes tapées puis « Générer l'audit » tout de suite depuis l'en-tête (les notes partent d'abord) ; la page de l'audit se recharge seule sur la v1 (Haiku 5.5, 2 310 + 640 tokens, 0,0006 $), les points non repris en cases et « Nom du consultant » à compléter ; la note générée n'a ni la consigne recopiée ni la ligne séparatrice ; fenêtre « Ranger » du dossier des modèles avec tous les niveaux. En largeur téléphone (375 px) : fiche, page de l'audit, liste, réglages, aide et formulaire sans défilement horizontal, champs à 16 px, aucun `style=`. Aucune erreur CSP dans la console. Le volet du navigateur était masqué : vérifié surtout par le DOM et les mesures. L'export Word n'a pas été essayé en local (pas de pandoc sous Windows).
 - Tests existants adaptés : `un_compte_autorise_active_1life_par_espace` (`tests/outil_1life.rs`) et `cr_et_taches_restent_bientot_et_clients_reste_hors_de_l_api` (renommé) : Audit n'est plus « Bientôt », Compte rendu et Tâches le restent.
+- [ ] **Accord écrit de l'entreprise avant le premier audit réel** (relevé le 7 décembre 2026, rien dans la spec à ce sujet) : les notes prises chez un client (raison sociale, SIRET, contact, constats) partent vers l'API d'Anthropic depuis le serveur de la maison, et y restent avec leurs sauvegardes ; le modèle d'audit et la méthode du cabinet sont dans un dépôt public (AGPL). À faire valider : l'envoi à un service d'IA, le stockage hors du système de l'entreprise, ce que disent les contrats des clients (confidentialité, RGPD), et la publication du code de 1Life.
 - [ ] Sur le serveur : taper `ANTHROPIC_API_KEY` dans `/etc/dashu/dashu.env`, choisir le dossier des modèles, déposer `modele-audit.md` et le `.docx` de référence, puis un premier audit réel, sur ordinateur et sur iPhone.
 
 ## Démo statique de dashu.dev/demo : avancement
@@ -598,7 +626,11 @@ Demandée par Rémi le 26 novembre 2026 (bouton « Tester » de dashu.dev), opti
 - [x] Toute écriture est arrêtée dans le navigateur (`static/js/demo.js`) avec ce message ; l'éditeur affiche « Démo : non enregistré ». Thème et taille de l'interface gardés dans le navigateur.
 - [x] Vu dans le navigateur (export servi en local) : dashboard et widgets, changement d'espace par l'île, notes et filtre par tag, éditeur, dossiers de fichiers, lecteur PDF, agenda et emploi du temps, Outils, Réglages (thème clair gardé de page en page), remise à zéro ; en 375 px, sans défilement horizontal. Aucune requête hors de `/demo`, aucune erreur CSP.
 - Limites voulues : la recherche libre et la barre de commandes n'exécutent rien (message) ; les dates relatives (« à l'instant ») sont celles de la construction, refaite chaque nuit.
-- [ ] Après fusion de `feat/demo` dans `v1`, puis de `tester-demo` dans `main` (dans cet ordre) : premier « Publier dashu.dev » et essai sur dashu.dev/demo, ordinateur et iPhone.
+- [x] Publiée sur dashu.dev/demo, vue le 7 décembre 2026 sur ordinateur et en largeur téléphone (375 px, émulée) : dashboard, Tâches, Notes, Fichiers, Agenda.
+- [x] **Reconstruction de chaque nuit réparée** (7 décembre 2026). La démo était figée au 4 décembre (« Bon après-midi » à 9 h 39) : le cron était dans le `pages.yml` de `main`, alors que GitHub ne lance un `schedule` que depuis la branche par défaut du dépôt, ici `v1`. Aucun lancement planifié n'existait dans l'historique. Le `pages.yml` de `v1`, une copie de novembre qui aurait publié l'ancien dossier `website/` de `v1` à la place du site (« Run workflow » propose `v1` par défaut), est devenu un relais : chaque nuit à 4 h UTC, ou lancé à la main, il relance celui de `main`. Le dossier `website/` de `v1` est supprimé. Reste à voir le premier lancement de la nuit dans l'onglet Actions.
+- [x] Bandeau en bas à droite sur ordinateur (7 décembre 2026) : en haut à droite, il recouvrait l'île entre 860 et environ 1 100 px de large ; sur téléphone, la fin de page défile au-dessus de lui.
+- [x] Salutation du dashboard à l'heure de la visite (7 décembre 2026) : écrite la nuit, elle disait « Bon après-midi » à 9 h 39 ; `demo.js` la recalcule à l'heure de Paris (`data-greeting`), avec les tranches du serveur.
+- [ ] Essai sur l'iPhone.
 
 ## Module Portfolio : avancement
 
