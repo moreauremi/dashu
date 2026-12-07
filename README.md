@@ -455,7 +455,7 @@ tailnet ──HTTPS──> tailscale serve ────────────�
 | --- | --- |
 | `https://app.dashu.dev` | L'application, depuis n'importe où (tunnel Cloudflare). C'est le `BASE_URL`. |
 | `https://dashu.<tailnet>.ts.net` | La même application, pour les appareils du réseau Tailscale. Reste joignable si Cloudflare tombe. |
-| `https://dashu.dev` | La page d'accueil publique du projet (dossier `website/`, GitHub Pages). |
+| `https://dashu.dev` | La page d'accueil publique du projet (dossier `website/` de la branche `main`, GitHub Pages). |
 
 Une autre méthode, avec Docker, est décrite plus bas : [Variante : Docker](#variante--docker).
 
@@ -959,9 +959,10 @@ dashu/
 ├── deploy/lxc/             installation sans Docker : install.sh, services systemd, dashu-update, -backup, -restore, -admin
 ├── deploy/hermes/          commande `dashu` et skill de l'assistant Hermès, et leur install.sh
 ├── scripts/                backup.sh (variante Docker), build-assets.mjs, dev.cmd
-├── Dockerfile, docker-compose.yml
-└── website/                page d'accueil publique de dashu.dev (GitHub Pages)
+└── Dockerfile, docker-compose.yml
 ```
+
+La page d'accueil publique de dashu.dev (`website/`) vit sur la branche `main`, pas ici.
 
 **Modifier une requête SQL.** Les requêtes sont vérifiées à la compilation contre le schéma, à partir du dossier `.sqlx` (le fichier `.cargo/config.toml` active ce mode hors-ligne). Après avoir touché à une requête ou à une migration, régénérer ces métadonnées avec [sqlx-cli](https://crates.io/crates/sqlx-cli) :
 
@@ -1011,7 +1012,7 @@ python -m http.server 8000 --directory out
 
 Puis ouvrir http://localhost:8000/demo/. `--base /autre` change le préfixe.
 
-**Mise à jour de dashu.dev/demo.** Le workflow « Publier dashu.dev » (`.github/workflows/pages.yml`, branche `main`) reconstruit la démo depuis `v1` : chaque nuit à 4 h (UTC), à chaque fusion sur `v1` (la CI le relance), ou à la main (« Run workflow » dans l'onglet Actions). Modifier les données : `src/demo/fixtures.json`, puis une PR vers `v1`.
+**Mise à jour de dashu.dev/demo.** Le workflow « Publier dashu.dev » (`.github/workflows/pages.yml` de la branche `main`) reconstruit la démo depuis `v1` : chaque nuit à 4 h (UTC), à chaque push sur `v1` (la CI le relance), ou à la main (« Run workflow » dans l'onglet Actions, sur `v1` ou `main`). Le cron est dans le `pages.yml` de `v1`, qui ne publie rien lui-même et relance celui de `main` : GitHub ne lance un `schedule` que depuis la branche par défaut du dépôt, ici `v1`. Modifier les données : `src/demo/fixtures.json`, puis un commit sur `v1`.
 
 ## Choix techniques à connaître
 

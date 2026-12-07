@@ -1,35 +1,41 @@
-# Publie le dossier website/ sur GitHub Pages à chaque push sur main.
-# Réglage à faire une fois : Settings > Pages > Source = « GitHub Actions ».
+# Relais de « Publier dashu.dev » sur la branche v1.
+#
+# La vraie publication de dashu.dev (page d'accueil et démo sous /demo) est
+# le pages.yml de la branche main. Ce fichier-ci, sur v1, ne publie rien : il
+# relance celui de main. Il existe pour deux raisons.
+#
+# 1. v1 est la branche par défaut du dépôt. GitHub ne lance un `schedule` que
+#    depuis la branche par défaut : le cron posé dans le pages.yml de main ne
+#    partait donc jamais, et la démo restait figée au jour de la dernière
+#    publication (relevé le 7 décembre 2026 : bloquée au 4). C'est ce cron-ci
+#    qui la reconstruit chaque nuit.
+# 2. « Run workflow » propose v1 par défaut. L'ancienne version de ce fichier
+#    publiait alors le dossier website/ de v1, une copie de novembre, à la
+#    place du site et de la démo. Lancé depuis v1, il relance maintenant main.
+#
+# La CI de v1 (job « demo » de ci.yml) relance aussi main après chaque push.
 name: Publier dashu.dev
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "website/**"
-      - ".github/workflows/pages.yml"
+  schedule:
+    # 4 h UTC, comme prévu dans le pages.yml de main.
+    - cron: "0 4 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  deploy:
+  relancer:
+    name: Relancer la publication depuis main
+    # Ne tourne que lancé depuis v1 : sur main, c'est le pages.yml de main
+    # qui s'exécute, pas celui-ci.
+    if: github.ref == 'refs/heads/v1'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      actions: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: website
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Relancer pages.yml sur main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --ref main --repo "$GITHUB_REPOSITORY"
