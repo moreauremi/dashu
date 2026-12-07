@@ -242,8 +242,27 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", applyLook);
-  document.addEventListener("htmx:afterSettle", applyLook);
+  // La salutation du dashboard a été écrite à la construction de la démo
+  // (la nuit) : on la recalcule à l'heure de Paris, avec les mêmes tranches
+  // que src/dashboard/mod.rs (5 h, 12 h, 18 h), comme l'heure affichée.
+  function refreshGreeting() {
+    const node = $("[data-greeting]");
+    if (!node) return;
+    // formatToParts, pas format : en français, format() donne « 10 h ».
+    const parts = new Intl.DateTimeFormat("fr-FR", { hour: "numeric", hourCycle: "h23", timeZone: "Europe/Paris" })
+      .formatToParts(new Date());
+    const hour = Number(parts.find((part) => part.type === "hour")?.value);
+    if (Number.isNaN(hour)) return;
+    node.textContent = hour >= 5 && hour < 12 ? "Bonjour" : hour >= 12 && hour < 18 ? "Bon après-midi" : "Bonsoir";
+  }
+
+  function onPage() {
+    applyLook();
+    refreshGreeting();
+  }
+
+  document.addEventListener("DOMContentLoaded", onPage);
+  document.addEventListener("htmx:afterSettle", onPage);
 
   // Fichiers glissés sur la page : rien n'est envoyé.
   ["dragover", "drop"].forEach((type) =>

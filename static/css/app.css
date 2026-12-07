@@ -1332,6 +1332,31 @@ select:focus-visible {
   border-style: dashed;
 }
 
+/* Sur téléphone, les filtres (tags des notes et des fichiers, sortes de la
+   corbeille) tiennent sur une ligne qui défile de côté : quinze tags sur
+   plusieurs lignes prenaient la moitié de l'écran avant la première note.
+   La ligne va d'un bord à l'autre de l'écran (16 px de marge de .main sur
+   téléphone). Les filtres des tâches, cinq et dans l'en-tête, ne changent
+   pas. */
+@media (max-width: 640px) {
+  .chips:not(.board-filters) {
+    flex-wrap: nowrap;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .chips:not(.board-filters)::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chips:not(.board-filters) > .chip {
+    flex-shrink: 0;
+  }
+}
+
 .alert {
   display: flex;
   align-items: flex-start;
@@ -7227,12 +7252,15 @@ ol.setup-hint {
 
 /* ---------- Démo statique (dashu.dev/demo, feature `demo`) ---------- */
 
-/* Bandeau « Mode démo » : une pastille fixe en haut à droite, hors de la
-   grille de #app ; sur téléphone, en bas à gauche, au-dessus des raccourcis. */
+/* Bandeau « Mode démo » : une pastille fixe en bas à droite, hors de la
+   grille de #app ; sur téléphone, en bas à gauche, au-dessus des raccourcis.
+   Pas en haut : entre 860 et 1 100 px de large, elle recouvrait l'île
+   (centrée sur la fenêtre) et les boutons d'en-tête des pages. En bas à
+   droite, rien d'autre ne s'affiche en démo (ni envoi ni conversion). */
 .demo-banner {
   position: fixed;
-  top: 16px;
   right: 16px;
+  bottom: 16px;
   z-index: 30;
   display: flex;
   align-items: center;
@@ -7271,7 +7299,6 @@ ol.setup-hint {
 
 @media (max-width: 860px) {
   .demo-banner {
-    top: auto;
     right: auto;
     left: 8px;
     bottom: calc(68px + env(safe-area-inset-bottom, 0px));
@@ -7281,6 +7308,13 @@ ol.setup-hint {
 
   .demo-long {
     display: none;
+  }
+
+  /* La pastille flotte au-dessus des raccourcis : la fin de la page doit
+     pouvoir défiler au-dessus d'elle, sinon le bas du dernier bloc reste
+     caché derrière. */
+  .app:has(> .demo-banner) > .main {
+    padding-bottom: calc(144px + env(safe-area-inset-bottom, 0px));
   }
 
   /* L'éditeur de notes n'a pas de raccourcis en bas. */
