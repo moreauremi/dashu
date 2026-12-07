@@ -6,7 +6,13 @@
 # src/demo et le README de v1) démarre l'application avec des données
 # fictives et en écrit les pages. Ses dates partent du jour de la
 # construction : le site est reconstruit chaque nuit, et la CI de v1 relance
-# ce workflow après chaque fusion.
+# ce workflow après chaque push sur v1.
+#
+# Le cron de la nuit n'est pas ici : GitHub ne lance un `schedule` que depuis
+# la branche par défaut du dépôt, qui est v1. C'est le pages.yml de v1, un
+# simple relais, qui relance celui-ci chaque nuit à 4 h UTC (et quand on
+# clique « Run workflow » en laissant v1). Le cron qui était ici n'est jamais
+# parti : la démo est restée figée au 4 décembre 2026.
 name: Publier dashu.dev
 
 on:
@@ -15,8 +21,6 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/pages.yml"
-  schedule:
-    - cron: "0 4 * * *"
   workflow_dispatch:
 
 permissions:
