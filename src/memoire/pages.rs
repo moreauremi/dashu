@@ -497,9 +497,8 @@ struct GraphPage {
     current: &'static str,
     banner: Option<Banner>,
     notes: usize,
+    /// Liens distincts entre deux notes (voir `Graphe::nb_liens`).
     links: usize,
-    /// Les types de note, pour la légende des couleurs.
-    kinds: Vec<&'static str>,
 }
 
 /// `GET /memoire/graphe` : la page du graphe. Le dessin est fait dans le
@@ -519,8 +518,7 @@ pub async fn graph(
         current: "graphe",
         banner,
         notes: graph.noeuds.len(),
-        links: graph.aretes.len(),
-        kinds: NoteType::ALL.iter().map(|t| t.as_str()).collect(),
+        links: graph.nb_liens(),
     }))
 }
 

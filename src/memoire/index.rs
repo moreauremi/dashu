@@ -702,8 +702,8 @@ pub async fn proches(pool: &SqlitePool, slug: &str, n: usize) -> sqlx::Result<Ve
 /// Le graphe des notes non archivées ; les arêtes vers une note absente
 /// sont gardées.
 pub async fn graphe(pool: &SqlitePool) -> sqlx::Result<Graphe> {
-    let noeuds: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT slug, title, type FROM notes WHERE archived_at IS NULL ORDER BY slug",
+    let noeuds: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT slug, title, type, pinned FROM notes WHERE archived_at IS NULL ORDER BY slug",
     )
     .fetch_all(pool)
     .await?;
@@ -721,11 +721,12 @@ pub async fn graphe(pool: &SqlitePool) -> sqlx::Result<Graphe> {
     Ok(Graphe {
         noeuds: noeuds
             .iter()
-            .map(|(slug, title, t)| Noeud {
+            .map(|(slug, title, t, pinned)| Noeud {
                 slug: slug.clone(),
                 title: title.clone(),
                 note_type: t.parse().unwrap_or(NoteType::Reference),
                 degre: degre.get(slug.as_str()).copied().unwrap_or(0),
+                epinglee: *pinned,
             })
             .collect(),
         aretes: aretes.into_iter().map(|(a, b)| [a, b]).collect(),

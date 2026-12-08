@@ -8036,9 +8036,32 @@ ol.setup-hint {
   cursor: grabbing;
 }
 
+/* Pied de la carte, symétrique de l'en-tête : un trait en haut, le même retrait
+   de 16 px, de l'air autour. L'aide à gauche, la légende à droite ; sur écran
+   étroit la légende passe dessous. */
+.mem-graph-card {
+  margin-bottom: 24px;
+}
+
+.mem-graph-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 32px;
+  padding: 16px;
+  border-top: 1px solid var(--border);
+}
+
 .mem-graph-status {
-  padding: 8px 16px 12px;
+  flex: 1 1 320px;
+  max-width: 64ch;
   font-size: 13px;
+  line-height: 20px;
+}
+
+.mem-graph-status:empty {
+  display: none;
 }
 
 .mem-probe {
@@ -8050,13 +8073,10 @@ ol.setup-hint {
   pointer-events: none;
 }
 
-.mem-ink-user { color: var(--orange); }
-.mem-ink-feedback { color: var(--rose); }
-.mem-ink-project { color: var(--blue); }
-.mem-ink-reference { color: var(--teal); }
-.mem-ink-decision { color: var(--violet); }
-.mem-ink-journal { color: var(--green); }
-.mem-ink-index { color: var(--warn); }
+/* La couleur d'une note est celle de l'espace actif (--accent suit le
+   data-accent de #app) ; le type n'a plus de couleur. Le remplissage des notes
+   ordinaires est blanc, aussi en thème sombre. */
+.mem-ink-white { color: #ffffff; }
 .mem-ink-missing { color: var(--text-3); }
 .mem-ink-text { color: var(--text); }
 .mem-ink-muted { color: var(--text-2); }
@@ -8086,30 +8106,79 @@ ol.setup-hint {
   }
 }
 
-/* Légende du graphe : un point par type, de la couleur du type. */
+/* Légende du graphe : contour = note, plein = épinglée, pointillé = à écrire. */
 .mem-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 0 16px 14px;
+  align-items: center;
+  gap: 8px 24px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .mem-legend li {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .mem-dot {
+  flex: none;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: currentColor;
 }
 
+.mem-dot-note {
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  background: #ffffff;
+}
+
+.mem-dot-pinned {
+  background: var(--accent);
+}
+
 .mem-dot-missing {
   border: 1.5px dashed currentColor;
   background: none;
+}
+
+/* Bascule 2D / 3D : un seul bouton, la dimension active est en relief. */
+.mem-graph-head {
+  justify-content: flex-start;
+}
+
+.mem-dim {
+  display: inline-flex;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mem-dim[hidden] {
+  display: none;
+}
+
+.mem-dim-opt {
+  min-width: 34px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  text-align: center;
+}
+
+.mem-dim[aria-pressed="false"] .mem-dim-opt[data-dim="2d"],
+.mem-dim[aria-pressed="true"] .mem-dim-opt[data-dim="3d"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border);
 }

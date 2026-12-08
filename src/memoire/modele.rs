@@ -629,6 +629,28 @@ pub struct Graphe {
     pub aretes: Vec<[String; 2]>,
 }
 
+impl Graphe {
+    /// Le nombre de liens tel que le graphe les montre : les paires de notes
+    /// distinctes reliées dans un sens ou dans l'autre. Un lien dans les deux
+    /// sens, répété, ou d'une note vers elle-même ne compte pas deux fois (ni
+    /// du tout pour ce dernier). Les liens vers une note à écrire comptent :
+    /// le graphe les dessine. `static/js/memoire.js` applique la même règle.
+    pub fn nb_liens(&self) -> usize {
+        let mut paires: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
+        for [a, b] in &self.aretes {
+            if a == b {
+                continue;
+            }
+            paires.insert(if a < b {
+                (a.as_str(), b.as_str())
+            } else {
+                (b.as_str(), a.as_str())
+            });
+        }
+        paires.len()
+    }
+}
+
 /// Un nœud du graphe.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Noeud {
@@ -639,6 +661,9 @@ pub struct Noeud {
     /// Nombre de liens (entrants et sortants).
     #[serde(default)]
     pub degre: u32,
+    /// Note épinglée (à la main, jamais par MCP) : le graphe la dessine pleine.
+    #[serde(default)]
+    pub epinglee: bool,
 }
 
 /// Un run dans une liste.
@@ -997,6 +1022,14 @@ mod tests {
 
         let graphe: Graphe = serde_json::from_str("{}").unwrap();
         assert!(graphe.noeuds.is_empty() && graphe.aretes.is_empty());
+        assert_eq!(graphe.nb_liens(), 0);
+
+        // Un lien dans les deux sens, répété ou vers soi-même ne compte qu'une fois.
+        let graphe: Graphe = serde_json::from_str(
+            r#"{"aretes": [["a","b"],["b","a"],["a","b"],["a","a"],["a","absente"],["c","a"]]}"#,
+        )
+        .unwrap();
+        assert_eq!(graphe.nb_liens(), 3);
 
         let etat: QuotaEtat = serde_json::from_str("{}").unwrap();
         assert!(etat.comptes.is_empty() && etat.alerte.is_none());

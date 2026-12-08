@@ -403,14 +403,20 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
         },
         ["api", "graphe"] => Json(json!({
             "noeuds": [
-                { "slug": "profil-remi", "title": "Profil Rémi", "type": "user", "degre": 3 },
-                { "slug": "gardien-quota", "title": "Gardien de quota", "type": "decision", "degre": 2 },
+                { "slug": "profil-remi", "title": "Profil Rémi", "type": "user", "degre": 3, "epinglee": true },
+                { "slug": "gardien-quota", "title": "Gardien de quota", "type": "decision", "degre": 2, "epinglee": false },
                 { "slug": "grille-routage", "title": "Grille de routage", "type": "reference", "degre": 1 }
             ],
+            // Cinq arêtes pour trois liens : un lien dans les deux sens, un
+            // lien répété et un lien d'une note vers elle-même ne comptent pas
+            // deux fois (voir `Graphe::nb_liens`).
             "aretes": [
                 ["profil-remi", "gardien-quota"],
+                ["gardien-quota", "profil-remi"],
                 ["profil-remi", "note-absente"],
-                ["gardien-quota", "grille-routage"]
+                ["gardien-quota", "grille-routage"],
+                ["gardien-quota", "grille-routage"],
+                ["grille-routage", "grille-routage"]
             ]
         }))
         .into_response(),
@@ -949,12 +955,16 @@ async fn le_graphe_json_et_la_page_du_canvas() {
     let graph: Value = serde_json::from_str(&json_page.body).unwrap();
     let nodes = graph["noeuds"].as_array().unwrap();
     assert_eq!(nodes.len(), 3);
-    for key in ["slug", "title", "type", "degre"] {
+    for key in ["slug", "title", "type", "degre", "epinglee"] {
         assert!(nodes[0].get(key).is_some(), "{key}");
     }
     assert_eq!(nodes[0]["slug"], "profil-remi");
+    // Le graphe dit quelle note est épinglée ; le champ absent vaut faux.
+    assert_eq!(nodes[0]["epinglee"], true);
+    assert_eq!(nodes[1]["epinglee"], false);
+    assert_eq!(nodes[2]["epinglee"], false);
     let edges = graph["aretes"].as_array().unwrap();
-    assert_eq!(edges.len(), 3);
+    assert_eq!(edges.len(), 6);
     assert_eq!(edges[0], json!(["profil-remi", "gardien-quota"]));
     // Les liens manquants y sont aussi : le canvas les dessine creux.
     assert!(edges.iter().any(|e| e[1] == "note-absente"));
@@ -968,9 +978,28 @@ async fn le_graphe_json_et_la_page_du_canvas() {
         r#"data-json="/memoire/graphe.json""#,
         r#"data-note="/memoire/n/""#,
         "3 notes · 3 liens",
-        "note manquante",
+        // La bascule 2D / 3D : un vrai bouton, avec son état pour les lecteurs
+        // d'écran ; le module l'affiche et la branche.
+        r#"<button class="mem-dim" type="button" data-mem-dim aria-pressed="false""#,
+        ">2D</span>",
+        ">3D</span>",
+        // La légende : contour, plein, pointillé (la couleur ne porte plus le type).
+        "contour = note",
+        "plein = épinglée",
+        "pointillé = à écrire",
+        // Un seul pied de carte : l'aide écrite par le module, la légende, et
+        // le repli sans JavaScript dans un <noscript> (pas de seconde aide).
+        r#"<div class="mem-graph-foot">"#,
+        r#"<p class="mem-graph-status muted" role="status"></p>"#,
+        "<noscript>",
     ] {
         assert!(body.contains(expected), "{expected} absent : {body}");
+    }
+    // Plus de légende par type, ni de lien compté en double.
+    assert!(!body.contains(r#"class="hint""#), "doublon d'aide : {body}");
+    assert_eq!(body.matches("liste des notes").count(), 1, "{body}");
+    for old in ["note manquante", "mem-ink-project", "62 liens", "6 liens"] {
+        assert!(!body.contains(old), "{old} encore là : {body}");
     }
     // Le module est chargé par son adresse avec empreinte, comme pdf.js.
     let script = between(body, r#"data-script=""#, "\"").expect("data-script");
@@ -1016,6 +1045,30 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
         "couleurs lues sur le thème"
     );
     assert!(module.contains("removeEventListener"));
+    // La 3D : choix gardé, rotation lente coupée si mouvement réduit, aucune
+    // bibliothèque ni WebGL.
+    assert!(module.contains("localStorage"));
+    assert!(module.contains("prefers-reduced-motion"));
+    assert!(module.contains("data-mem-dim"));
+    // Commandes d'orbite : molette normalisée et pincement du trackpad sans
+    // zoom de la page, clic droit sans menu, double-clic qui recadre, glisser
+    // qui n'ouvre jamais une note, inclinaison bornée.
+    for expected in [
+        "deltaMode",
+        "ctrlKey",
+        "preventDefault",
+        "contextmenu",
+        "dblclick",
+        "PITCH_MAX",
+        "CLICK_SLOP",
+        "INERTIA",
+    ] {
+        assert!(module.contains(expected), "{expected}");
+    }
+    assert!(!module.contains("getContext(\"webgl") && !module.contains("three.js"));
+    // La couleur de l'espace est lue à l'exécution, pas écrite en dur.
+    assert!(module.contains("mem-ink-"));
+    assert!(!module.contains("#b04a0c") && !module.contains("var(--orange)"));
     // Aucune dépendance, aucun style en ligne, aucun code évalué.
     for forbidden in [
         "import ",

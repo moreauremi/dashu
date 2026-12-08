@@ -292,7 +292,17 @@ async fn le_service_reel_et_dashu_de_bout_en_bout() {
     ] {
         assert!(aretes.contains(&arete), "{arete} absente : {aretes:?}");
     }
-    assert_eq!(alice.get("/memoire/graphe").await.status, StatusCode::OK);
+    // L'épinglée est dite épinglée dans le graphe, l'autre non.
+    let noeuds = graphe["noeuds"].as_array().unwrap();
+    let epinglee =
+        |slug: &str| noeuds.iter().find(|n| n["slug"] == slug).unwrap()["epinglee"].clone();
+    assert_eq!(epinglee("profil-remi"), true);
+    assert_eq!(epinglee("gardien-quota"), false);
+    // La page : trois arêtes (un lien dans les deux sens, un lien vers une
+    // note à écrire) font deux liens distincts, pas trois.
+    let page = alice.get("/memoire/graphe").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("2 notes · 2 liens"), "{}", page.body);
 
     // Les runs : liste, détail (rapport rendu, capture), image relayée.
     let runs = alice.get("/memoire/runs").await;
