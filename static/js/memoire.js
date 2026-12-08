@@ -155,6 +155,11 @@ class Graph {
     this.reduced =
       window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
       !!document.querySelector('[data-motion="reduced"]');
+    // L'aide suit l'appareil ; l'écouteur est retiré par `stop` comme les autres.
+    this.touchQuery = window.matchMedia("(hover: none) and (pointer: coarse)");
+    this.on(this.touchQuery, "change", () => {
+      if (this.nodes.length) this.sayHelp();
+    });
     this.makeProbes();
     this.observe();
     this.bind();
@@ -191,13 +196,23 @@ class Graph {
    *  nombres de notes et de liens sont dans l'en-tête de la carte. */
   sayHelp() {
     const empty = this.nodes.every((n) => n.type === MISSING);
-    this.say(
-      empty
-        ? "La mémoire ne contient encore aucune note."
-        : this.dim === 3
-          ? "Glisse pour tourner, clic droit ou Maj + glisser pour déplacer, molette pour zoomer, double-clic pour recadrer, clique une note pour l'ouvrir."
-          : "Glisse pour déplacer, molette ou pincement pour zoomer, double-clic dans le vide pour recadrer, clique une note pour l'ouvrir.",
-    );
+    // Au doigt, sans souris : ni molette, ni clic droit, ni double-clic fiable.
+    const touch = this.touchQuery?.matches;
+    let text;
+    if (empty) text = "La mémoire ne contient encore aucune note.";
+    else if (touch) {
+      text =
+        this.dim === 3
+          ? "Glisse un doigt pour tourner, pince pour zoomer, deux doigts pour déplacer, touche une note pour l'ouvrir."
+          : "Glisse un doigt pour déplacer, pince à deux doigts pour zoomer, touche une note pour l'ouvrir.";
+    } else if (this.dim === 3) {
+      text =
+        "Glisse pour tourner, clic droit ou Maj + glisser pour déplacer, molette pour zoomer, double-clic pour recadrer, clique une note pour l'ouvrir.";
+    } else {
+      text =
+        "Glisse pour déplacer, molette ou pincement pour zoomer, double-clic dans le vide pour recadrer, clique une note pour l'ouvrir.";
+    }
+    this.say(text);
   }
 
   stop() {
