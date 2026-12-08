@@ -2,7 +2,7 @@
 
 dashu est le tableau de bord perso de Rémi (tâches, notes Markdown, emploi du temps Pronote, trois espaces Perso, École et Taff). Un seul binaire Rust, en service sur son homelab. `SPEC.md` est le cahier des charges, `STATUS.md` l'état vérifié de chaque critère, `README.md` l'installation et l'exploitation. Les lire avant tout changement de fond.
 
-**Nom affiché : Dashu** (depuis le 8 décembre 2026 ; on n'emploie plus « Hermes Dashboard »). En minuscules, dashu reste le nom dans le code, les commandes, les services et les variables. Le logo « Morse » (un tiret, deux points, puis le mot) est dans `static/logo.svg`, en trois morceaux (`tiret`, `points`, `mot`) ; favicon et icônes de l'app dans `static/favicon.svg` et `static/icons/`. Hermès, l'assistant du serveur (`deploy/hermes/`), est un autre sujet : il garde son nom. Le nom passe par `assets::APP_NAME`, le logo par `assets::logo()` (`static/logo.svg`).
+**Nom affiché : Dashu** (depuis le 8 décembre 2026 ; on n'emploie plus « Hermes Dashboard »). En minuscules, dashu reste le nom dans le code, les commandes, les services et les variables. Le logo « Morse » (un tiret, deux points, puis le mot) est dans `static/logo.svg`, en morceaux : `tiret` et `points` pour le symbole, une lettre par morceau (`l-d` à `l-u`) pour le morphing (`assets::logo_complet`) ; favicon et icônes de l'app dans `static/favicon.svg` et `static/icons/`. Hermès, l'assistant du serveur (`deploy/hermes/`), est un autre sujet : il garde son nom. Le nom passe par `assets::APP_NAME`, le logo par `assets::logo()` (`static/logo.svg`).
 
 Le contexte privé (infra, adresses, historique, suite prévue) est dans `PASSATION.md`, qui n'est jamais versionné. S'il est présent à la racine, le lire en début de session.
 
