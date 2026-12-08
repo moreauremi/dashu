@@ -315,20 +315,20 @@ async fn nom_et_logo_dashu() {
     );
 
     // Les trois morceaux du logo viennent du même fichier, avec empreinte.
-    let hash = common::between(&page.body, "<use href=\"/static/logo.", "#h\"")
+    let hash = common::between(&page.body, "<use href=\"/static/logo.", "#tiret\"")
         .expect("logo sur la page de connexion");
     let logo = format!("/static/logo.{hash}");
     assert!(
         logo.ends_with(".svg") && logo != "/static/logo.svg",
         "{logo}"
     );
-    for part in ["#ermes", "#slash"] {
+    for part in ["#points", "#mot"] {
         assert!(page.body.contains(&format!("{logo}{part}")), "{part}");
     }
     let response = visitor.get(&logo).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header("content-type"), "image/svg+xml");
-    for id in ["id=\"h\"", "id=\"ermes\"", "id=\"slash\""] {
+    for id in ["id=\"tiret\"", "id=\"points\"", "id=\"mot\""] {
         assert!(response.body.contains(id), "{id}");
     }
 

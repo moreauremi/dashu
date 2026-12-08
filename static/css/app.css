@@ -338,12 +338,13 @@ html {
   top: 12px;
 }
 
-/* Logo provisoire (assets::logo, static/logo.svg) : il prend la couleur du texte.
-   --logo-h fixe sa hauteur, la largeur suit le rapport du viewBox (972 × 186). */
+/* Logo « Morse » (assets::logo, static/logo.svg) : il prend la couleur du texte.
+   --logo-h fixe sa hauteur, la largeur suit le rapport du viewBox
+   (3527,7 × 739,7, assets::LOGO_VIEWBOX). */
 .logo {
   --logo-h: 16px;
   display: block;
-  width: calc(var(--logo-h) * 972 / 186);
+  width: calc(var(--logo-h) * 3527.7 / 739.7);
   height: var(--logo-h);
   fill: currentColor;
   fill-rule: evenodd;
@@ -354,10 +355,11 @@ html {
   text-decoration: none;
 }
 
-/* Logo en icône « H/ » (assets::logo_mark), dans la barre latérale. */
+/* Logo en icône, le symbole seul et carré (assets::logo_mark), dans la
+   barre latérale. */
 .logo-mark {
   --logo-h: 22px;
-  width: calc(var(--logo-h) * 244 / 186);
+  width: var(--logo-h);
 }
 
 /* Barre latérale : surface neutre, navigation seulement. Le choix de l'espace
@@ -6521,25 +6523,37 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
-/* Connexion : le logo se déplie une fois, de l'icône H/ au mot complet. La
-   barre glisse du H jusqu'à sa place pendant que « ermes » apparaît (même
-   mouvement que le logo animé, sans le recentrage). Coupé si l'utilisateur
-   réduit les animations (voir la fin du fichier). */
-.logo-anim .logo-slash {
-  animation: logo-slash 1s cubic-bezier(0.7, 0, 0.2, 1) 0.3s both;
+/* Connexion : le logo se déplie une fois. Le symbole part du centre (1445,8
+   unités du logo vers la droite) et glisse à sa place pendant que le mot
+   apparaît ; les deux points tombent sous le tiret, comme un D en morse
+   qu'on écrit. Coupé si l'utilisateur réduit les animations (voir la fin du
+   fichier). */
+.logo-anim .logo-symbole {
+  animation: logo-symbole 0.9s cubic-bezier(0.7, 0, 0.2, 1) 0.45s both;
 }
 
-.logo-anim .logo-ermes {
-  animation: logo-ermes 0.6s ease-out 0.8s both;
+.logo-anim .logo-points {
+  animation: logo-points 0.45s cubic-bezier(0.3, 0, 0.2, 1.3) 0.1s both;
 }
 
-@keyframes logo-slash {
+.logo-anim .logo-mot {
+  animation: logo-mot 0.6s ease-out 0.85s both;
+}
+
+@keyframes logo-symbole {
   from {
-    transform: translateX(-728px);
+    transform: translateX(1445.8px);
   }
 }
 
-@keyframes logo-ermes {
+@keyframes logo-points {
+  from {
+    opacity: 0;
+    transform: translateY(-160px);
+  }
+}
+
+@keyframes logo-mot {
   from {
     opacity: 0;
   }
@@ -6550,11 +6564,10 @@ ol.setup-hint {
 }
 
 /* Écran de lancement (layout.html, au chargement complet seulement) : fond
-   noir, grand logo complet qui se replie en H/ (même mouvement que le logo
-   animé de dashu.dev), puis l'écran s'efface. 1,5 s en tout. « ermes »
-   disparaît, la barre rejoint le H (728 unités du logo vers la gauche) et
-   l'ensemble glisse de 364 unités pour que H/ reste au centre. Retiré par
-   app.js à la fin ; caché si l'utilisateur réduit les animations. */
+   noir, grand logo complet qui se replie sur son symbole, puis l'écran
+   s'efface. 1,5 s en tout. Le mot disparaît et l'ensemble glisse de 1445,8
+   unités du logo pour que le symbole finisse au centre. Retiré par app.js à
+   la fin ; caché si l'utilisateur réduit les animations. */
 .splash {
   position: fixed;
   inset: 0;
@@ -6570,12 +6583,8 @@ ol.setup-hint {
   --logo-h: min(6.5vw, 48px);
 }
 
-.splash .logo-ermes {
+.splash .logo-mot {
   animation: splash-fade 0.3s ease-in 0.25s forwards;
-}
-
-.splash .logo-slash {
-  animation: splash-join 0.65s cubic-bezier(0.7, 0, 0.2, 1) 0.3s forwards;
 }
 
 .splash-all {
@@ -6588,15 +6597,9 @@ ol.setup-hint {
   }
 }
 
-@keyframes splash-join {
-  to {
-    transform: translateX(-728px);
-  }
-}
-
 @keyframes splash-center {
   to {
-    transform: translateX(364px);
+    transform: translateX(-1445.8px);
   }
 }
 

@@ -58,23 +58,27 @@ pub fn icon(name: &str) -> String {
 /// gardent leur nom de code, dashu.
 pub const APP_NAME: &str = "Dashu";
 
-/// Logo provisoire, à refaire (`static/logo.svg`), en trois morceaux : le H, « ermes » et la
-/// barre. La page de connexion les anime séparément (`.logo-anim` dans
-/// app.css). Il prend la couleur du texte et porte le nom de l'application.
+/// Logo de Dashu, « Morse » (`static/logo.svg`) : le D en morse, un tiret et
+/// deux points, qui dessine aussi un petit tableau de bord, puis le mot.
+/// Trois morceaux, que la page de connexion et l'écran de lancement animent
+/// séparément (`.logo-anim` et `.splash` dans app.css). Il prend la couleur du
+/// texte et porte le nom de l'application.
 pub fn logo() -> String {
     let file = url("logo.svg");
     format!(
-        r#"<svg class="logo" viewBox="127 54 972 186" role="img" aria-label="{APP_NAME}" focusable="false"><use href="{file}#h"/><use class="logo-ermes" href="{file}#ermes"/><use class="logo-slash" href="{file}#slash"/></svg>"#
+        r#"<svg class="logo" viewBox="{LOGO_VIEWBOX}" role="img" aria-label="{APP_NAME}" focusable="false"><g class="logo-symbole"><use href="{file}#tiret"/><use class="logo-points" href="{file}#points"/></g><use class="logo-mot" href="{file}#mot"/></svg>"#
     )
 }
 
-/// Logo provisoire en icône, « H/ » : le H et la barre rapprochée, comme à la
-/// fin de l'écran de lancement (la barre recule de 728 unités). Pour la
-/// barre latérale, où le mot entier prenait trop de place.
+/// Cadre du logo complet, dans les unités de `static/logo.svg` (le symbole
+/// occupe le carré 0 0 636,2 636,2, le mot dépasse un peu en haut).
+pub const LOGO_VIEWBOX: &str = "0 -51.8 3527.7 739.7";
+
+/// Logo en icône : le symbole seul, pour la barre latérale.
 pub fn logo_mark() -> String {
     let file = url("logo.svg");
     format!(
-        r#"<svg class="logo logo-mark" viewBox="127 54 244 186" role="img" aria-label="{APP_NAME}" focusable="false"><use href="{file}#h"/><use href="{file}#slash" transform="translate(-728 0)"/></svg>"#
+        r#"<svg class="logo logo-mark" viewBox="0 0 636.2 636.2" role="img" aria-label="{APP_NAME}" focusable="false"><use href="{file}#tiret"/><use href="{file}#points"/></svg>"#
     )
 }
 
