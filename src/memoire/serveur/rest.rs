@@ -254,7 +254,15 @@ async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request)
     if annonce.is_some_and(|n| n > RUN_TAILLE_MAX) {
         return Err(trop_gros());
     }
-    match runs::recevoir(&s.pool, &s.runs, req.into_body(), crate::time::now()).await {
+    match runs::recevoir(
+        &s.pool,
+        &s.runs,
+        req.into_body(),
+        crate::time::now(),
+        &s.comptes,
+    )
+    .await
+    {
         Ok(run) => {
             tracing::info!(jeton = j.nom, run = run.id, "run déposé");
             Ok((StatusCode::CREATED, Json(run)).into_response())
@@ -298,6 +306,13 @@ async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Byte
     for r in &releves {
         quota::valider(r).map_err(|m| http_error(StatusCode::BAD_REQUEST, &m))?;
     }
+    // Les comptes permis, puis l'enregistrement, sous le même verrou.
+    let comptes: Vec<&str> = releves.iter().map(|r| r.compte.as_str()).collect();
+    let _garde = s
+        .comptes
+        .verifier_tous(&s.pool, &comptes)
+        .await
+        .map_err(|m| http_error(StatusCode::BAD_REQUEST, &m))?;
     let now = crate::time::now();
     for r in &releves {
         quota::enregistrer(&s.pool, r, now).await.map_err(interne)?;
@@ -312,9 +327,14 @@ async fn vault_zip(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
     j.exiger(Scope::Lecture)?;
     let fichiers = s.vault.tous_les_fichiers().await.map_err(interne)?;
     let (writer, reader) = tokio::io::duplex(64 * 1024);
+    let vault = s.vault.clone();
     tokio::spawn(async move {
         let mut zip = ZipWriter::new(writer);
         for (nom, path) in fichiers {
+            // Revérifié à l'ouverture : ni lien symbolique, ni sortie du vault.
+            if vault.verifier_fichier(&path).await.is_err() {
+                continue;
+            }
             let Ok(file) = tokio::fs::File::open(&path).await else {
                 continue;
             };

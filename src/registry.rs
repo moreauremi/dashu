@@ -13,6 +13,7 @@
 use axum::response::Response;
 use sqlx::SqlitePool;
 
+use crate::AppState;
 use crate::web::AppResult;
 
 /// Un outil de la barre latérale.
@@ -213,8 +214,12 @@ impl Shown {
     }
 }
 
-/// Réglage d'un compte dans un espace.
-pub async fn load(db: &SqlitePool, user_id: i64, space_id: i64) -> AppResult<Shown> {
+/// Réglage d'un compte dans un espace. La mémoire de Claude n'existe que si
+/// `MEMOIRE_URL` et `MEMOIRE_TOKEN` sont réglés : sans eux, même un compte
+/// autorisé ne la voit ni dans la barre latérale, ni dans `/go`, ni dans la
+/// barre du téléphone, ni dans les réglages des espaces.
+pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Shown> {
+    let db = &state.db;
     let rows = sqlx::query!(
         r#"SELECT tool, shown AS "shown!: bool" FROM space_tools
            WHERE user_id = ? AND space_id = ?"#,
@@ -224,7 +229,10 @@ pub async fn load(db: &SqlitePool, user_id: i64, space_id: i64) -> AppResult<Sho
     .fetch_all(db)
     .await?;
     let rows: Vec<(String, bool)> = rows.into_iter().map(|r| (r.tool, r.shown)).collect();
-    let granted = granted(db, user_id).await?;
+    let mut granted = granted(db, user_id).await?;
+    if state.memoire.is_none() {
+        granted.retain(|g| g != "memoire");
+    }
     Ok(Shown::from_rows(&rows, &granted))
 }
 

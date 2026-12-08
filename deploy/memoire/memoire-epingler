@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Épingle une note de la mémoire (son corps entre en entier dans `contexte`,
+# au début de chaque session de Claude), ou retire l'épingle.
+#
+#   memoire-epingler <slug>              épingle la note
+#   memoire-epingler --retirer <slug>    la désépingle
+#
+# Seul moyen côté serveur : ni MCP ni l'API n'épinglent, pour qu'une note
+# piégée (une consigne glissée dans un texte lu par Claude) ne s'installe pas
+# pour de bon. Dans Obsidian, mettre « pinned: true » dans l'en-tête de la
+# note marche aussi. C'est `dashu memoire epingler`, lancé sous l'utilisateur
+# memoire (qui possède le vault) avec /etc/memoire/memoire.env ; le service
+# prend le changement au balayage suivant (30 secondes au plus).
+set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+usage() {
+  echo "usage : memoire-epingler <slug> | memoire-epingler --retirer <slug>" >&2
+  exit 2
+}
+
+[ "$(id -u)" -eq 0 ] || {
+  echo "À lancer en root (sudo memoire-epingler …)." >&2
+  exit 1
+}
+case "$#:${1:-}" in
+  1:-* | 0:*) usage ;;
+  1:*) COMMANDE=epingler SLUG="$1" ;;
+  2:--retirer) COMMANDE=desepingler SLUG="$2" ;;
+  *) usage ;;
+esac
+
+# L'environnement est lu par un sh lancé sous memoire : root ne le copie pas.
+exec runuser -u memoire -- sh -c 'set -a; . /etc/memoire/memoire.env; exec /usr/local/bin/dashu memoire "$@"' sh "$COMMANDE" "$SLUG"

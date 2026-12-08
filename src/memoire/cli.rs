@@ -6,6 +6,11 @@
 //! * `dashu memoire jeton liste` : nom, portée, création, dernière
 //!   utilisation, jamais le jeton ;
 //! * `dashu memoire jeton revoquer <nom>` ;
+//! * `dashu memoire epingler <slug>` / `desepingler <slug>` : épingle une note
+//!   (son corps entre en entier dans `contexte`) ou la désépingle. Seul
+//!   moyen côté serveur : ni MCP ni l'API n'épinglent, pour qu'une note
+//!   piégée ne s'installe pas au début de toutes les sessions. Marche
+//!   service arrêté ou non (le balayage suivant le prend en compte) ;
 //! * `dashu memoire reindexer` : reconstruit notes, liens, recherche et runs
 //!   à partir des fichiers ; jetons, relevés de quota et révisions restent,
 //!   les compteurs de lecture repartent de zéro. Marche service arrêté.
@@ -26,6 +31,8 @@ const USAGE: &str = "usage :
   dashu memoire jeton creer <nom> <lecture|journal|ecriture>
   dashu memoire jeton liste
   dashu memoire jeton revoquer <nom>
+  dashu memoire epingler <slug>                   épingle une note (jamais par MCP)
+  dashu memoire desepingler <slug>                la désépingle
   dashu memoire reindexer                         reconstruit l'index depuis le vault et les runs";
 
 /// Point d'entrée de `dashu memoire <args…>` (`args` : ce qui suit `memoire`).
@@ -103,6 +110,32 @@ pub async fn executer(
             } else {
                 anyhow::bail!("aucun jeton « {nom} »")
             }
+        }
+        [commande @ ("epingler" | "desepingler"), slug] => {
+            let vault = Vault::new(&config.vault);
+            let epingler = *commande == "epingler";
+            if vault.epingler(slug, epingler).await? {
+                writeln!(
+                    out,
+                    "{} : {slug} (pris en compte au prochain balayage, 30 s au plus).",
+                    if epingler {
+                        "Épinglée"
+                    } else {
+                        "Désépinglée"
+                    }
+                )?;
+            } else {
+                writeln!(
+                    out,
+                    "« {slug} » est déjà {}.",
+                    if epingler {
+                        "épinglée"
+                    } else {
+                        "désépinglée"
+                    }
+                )?;
+            }
+            Ok(())
         }
         ["reindexer"] => {
             let pool = index::ouvrir(&config.database_url).await?;

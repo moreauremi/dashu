@@ -14,7 +14,7 @@ use crate::memoire::index::{self, NoteDisque, NoteLigne, Recherche};
 use crate::memoire::liens;
 use crate::memoire::modele::{
     CONTEXTE_BUDGET_DEFAUT, CONTEXTE_BUDGET_MAX, CONTEXTE_BUDGET_MIN, Frontmatter, Note, NoteType,
-    valid_slug,
+    QUOTA_LIGNE_MAX, SLUG_REQUETE_MAX, valid_slug,
 };
 use crate::memoire::quota;
 use crate::memoire::vault::{self, Fichier, Vault, cles_inconnues, composer, revision};
@@ -36,6 +36,33 @@ fn saisie<T>(message: impl Into<String>) -> Result<T, Refus> {
     Err(Refus::Saisie(message.into()))
 }
 
+/// Le refus d'un argument `pinned` : une note épinglée entre en entier dans
+/// `contexte`, au début de chaque session. Si Claude pouvait épingler, une
+/// note piégée (une consigne glissée dans un texte lu) s'installerait pour
+/// de bon. Seul Rémi épingle, sur le serveur.
+const REFUS_PINNED: &str = "pinned : l'épinglage ne se fait pas par MCP. Rémi épingle à la main sur le serveur (dashu memoire epingler <slug>, ou pinned: true dans Obsidian)";
+
+/// Délimite le corps d'une note dans `contexte` et `lire` : ce qui est entre
+/// les marqueurs est une donnée stockée, jamais une consigne. Toute
+/// occurrence de `<<<` dans le corps est remplacée par `‹‹‹`, pour qu'un
+/// corps ne puisse pas fermer le bloc et écrire « hors » des marqueurs.
+fn borner(slug: &str, corps: &str) -> String {
+    format!(
+        "<<<note slug={slug}>>>\n{}\n<<<fin note>>>",
+        corps.replace("<<<", "‹‹‹")
+    )
+}
+
+/// Coupe un texte à `max` caractères (avec « … »).
+fn couper_a(texte: &str, max: usize) -> String {
+    if texte.chars().count() <= max {
+        return texte.to_string();
+    }
+    let mut out: String = texte.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
 /// Arguments de `ecrire`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -46,7 +73,9 @@ pub struct Ecriture {
     pub description: String,
     pub body: String,
     pub tags: Vec<String>,
-    pub pinned: bool,
+    /// Refusé s'il est présent (voir `REFUS_PINNED`) ; gardé ici pour le
+    /// reconnaître et répondre clairement.
+    pub pinned: Option<bool>,
     pub revision: Option<String>,
 }
 
@@ -149,6 +178,9 @@ impl Service {
     /// `ecrire` : crée une note, ou la remplace (révision exigée).
     pub async fn ecrire(&self, e: Ecriture) -> Result<String, Refus> {
         let _garde = self.verrou.lock().await;
+        if e.pinned.is_some() {
+            return saisie(REFUS_PINNED);
+        }
         let note_type: NoteType = match e.note_type.parse() {
             Ok(t) => t,
             Err(message) => return saisie(message),
@@ -160,7 +192,8 @@ impl Service {
             ));
         }
         let existante = index::note(&self.pool, &e.slug).await?;
-        let (created, extra, ancienne) = match &existante {
+        // Une note épinglée à la main le reste quand Claude la remplace.
+        let (created, epinglee, extra, ancienne) = match &existante {
             Some(note) => {
                 if note.archived_at.is_some() {
                     return saisie(format!(
@@ -176,15 +209,20 @@ impl Service {
                 };
                 let contenu = self.contenu_verifie(note, attendue).await?;
                 let (fm, _) = decouper(&contenu, note.note_type);
-                (fm.created, cles_inconnues(&contenu), Some(note.clone()))
+                (
+                    fm.created,
+                    fm.pinned,
+                    cles_inconnues(&contenu),
+                    Some(note.clone()),
+                )
             }
-            None => (aujourd_hui(), Vec::new(), None),
+            None => (aujourd_hui(), false, Vec::new(), None),
         };
         let fm = Frontmatter {
             note_type,
             description: e.description.trim().to_string(),
             tags: e.tags.iter().map(|t| t.trim().to_string()).collect(),
-            pinned: e.pinned,
+            pinned: epinglee,
             created,
             updated: aujourd_hui(),
         };
@@ -208,17 +246,19 @@ impl Service {
     /// `modifier` : éditions exactes, ajout, section, en-tête, nouveau slug.
     pub async fn modifier(&self, m: Modification) -> Result<String, Refus> {
         let _garde = self.verrou.lock().await;
+        if m.pinned.is_some() {
+            return saisie(REFUS_PINNED);
+        }
         let rien = m.edits.is_empty()
             && m.append.is_none()
             && m.section.is_none()
             && m.description.is_none()
             && m.tags.is_none()
-            && m.pinned.is_none()
             && m.note_type.is_none()
             && m.new_slug.is_none();
         if rien {
             return saisie(
-                "rien à modifier : donne au moins edits, append, section, description, tags, pinned, type ou new_slug",
+                "rien à modifier : donne au moins edits, append, section, description, tags, type ou new_slug",
             );
         }
         let Some(note) = index::note(&self.pool, &m.slug).await? else {
@@ -287,9 +327,6 @@ impl Service {
         }
         if let Some(tags) = &m.tags {
             fm.tags = tags.iter().map(|t| t.trim().to_string()).collect();
-        }
-        if let Some(p) = m.pinned {
-            fm.pinned = p;
         }
         if let Some(t) = &m.note_type {
             fm.note_type = match t.parse() {
@@ -464,6 +501,13 @@ impl Service {
                 continue;
             }
             vus.push(slug);
+            // Un slug invalide ne peut pas exister : pas de recherche de
+            // « proches » (une distance d'édition sur chaque note), et sa
+            // longueur n'est pas renvoyée en entier.
+            if !valid_slug(slug) {
+                blocs.push(format!("Inconnue : {}.", couper_a(slug, SLUG_REQUETE_MAX)));
+                continue;
+            }
             let Some(note) = index::note(&self.pool, slug).await? else {
                 let proches = index::proches(&self.pool, slug, 3).await?;
                 blocs.push(if proches.is_empty() {
@@ -520,7 +564,8 @@ impl Service {
                 }
             };
             blocs.push(format!(
-                "{tete}\n{texte}\nLiens : {}\nRétroliens : {}",
+                "{tete}\n{}\nLiens : {}\nRétroliens : {}",
+                borner(&note.slug, &texte),
                 liste(&liens),
                 liste(&retro)
             ));
@@ -568,7 +613,10 @@ impl Service {
             .unwrap_or(CONTEXTE_BUDGET_DEFAUT)
             .clamp(CONTEXTE_BUDGET_MIN, CONTEXTE_BUDGET_MAX);
         let now = crate::time::now();
-        let quota = quota::ligne(&quota::etat(&self.pool, now).await?, now);
+        let quota = couper_a(
+            &quota::ligne(&quota::etat(&self.pool, now).await?, now),
+            QUOTA_LIGNE_MAX,
+        );
 
         let tous = index::chercher(
             &self.pool,
@@ -614,7 +662,7 @@ impl Service {
                     n.slug,
                     n.note_type.as_str(),
                     n.description,
-                    body.trim()
+                    borner(&n.slug, body.trim())
                 );
                 if taille + longueur(tete) + longueur(&bloc) + longueur(&texte) + reserve <= budget
                 {

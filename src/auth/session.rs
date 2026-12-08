@@ -523,7 +523,7 @@ impl FromRequestParts<AppState> for Ctx {
             (0, false, None)
         };
 
-        let tools = registry::load(&state.db, user.id, active.id)
+        let tools = registry::load(state, user.id, active.id)
             .await
             .map_err(internal)?;
 

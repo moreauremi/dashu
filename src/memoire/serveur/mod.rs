@@ -12,6 +12,10 @@
 //!   sans jeton, inconnu ou révoqué, 401 ; portée insuffisante, 403 ;
 //! * 1 Mo par requête, sauf `POST /api/runs` (`RUN_TAILLE_MAX`, puis 413) ;
 //! * par jeton, 60 appels d'un coup puis un par seconde (tower_governor) ;
+//! * par adresse, `ECHECS_MAX` échecs d'authentification par minute : au-delà,
+//!   429 pour tout (sauf `/health`) jusqu'à la fin de la minute, jetons
+//!   valides compris. Derrière `tailscale serve`, tout arrive de 127.0.0.1 :
+//!   l'adresse retenue est alors la dernière de `X-Forwarded-For` ;
 //! * les journaux gardent le nom du jeton et la route ou l'outil, jamais le
 //!   jeton ni le contenu.
 //!
@@ -22,12 +26,13 @@ pub mod mcp;
 pub mod notes;
 pub mod rest;
 
-use std::net::SocketAddr;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -43,6 +48,7 @@ use tower_governor::key_extractor::KeyExtractor;
 
 use super::index;
 use super::modele::{PORT_DEFAUT, RESCAN_SECONDES, RUNS_QUOTA_OCTETS, RUNS_RETENTION_JOURS, Scope};
+use super::quota::GardeComptes;
 use super::runs;
 use super::vault::Vault;
 use crate::mcp::rpc::http_error;
@@ -51,6 +57,8 @@ use crate::mcp::rpc::http_error;
 pub const CORPS_MAX_REQUETE: usize = 1024 * 1024;
 /// Appels d'un coup par jeton, avant la limite d'un par seconde.
 pub const RAFALE: u32 = 60;
+/// Échecs d'authentification tolérés par adresse et par minute.
+pub const ECHECS_MAX: u32 = 20;
 
 /// Réglage du service.
 #[derive(Clone, Debug)]
@@ -67,6 +75,12 @@ pub struct ServiceConfig {
     pub taches_de_fond: bool,
     /// Appels d'un coup par jeton (limite de débit).
     pub rafale: u32,
+    /// Les comptes permis (`MEMOIRE_COMPTES`) ; sans, quatre comptes
+    /// distincts au plus (voir `quota::GardeComptes`).
+    pub comptes: Option<Vec<String>>,
+    /// Échecs d'authentification tolérés par adresse et par minute, avant
+    /// de répondre 429 à tout (voir `Echecs`).
+    pub echecs_max: u32,
 }
 
 impl ServiceConfig {
@@ -83,6 +97,8 @@ impl ServiceConfig {
             rescan: Duration::from_secs(RESCAN_SECONDES),
             taches_de_fond: true,
             rafale: RAFALE,
+            comptes: None,
+            echecs_max: ECHECS_MAX,
         }
     }
 
@@ -95,11 +111,14 @@ impl ServiceConfig {
                 .filter(|v| !v.trim().is_empty())
                 .unwrap_or_else(|| default.to_string())
         };
-        ServiceConfig::new(
+        let mut config = ServiceConfig::new(
             var("DATABASE_URL", "sqlite:///var/lib/memoire/index.db"),
             var("MEMOIRE_VAULT", "/srv/memoire/vault"),
             var("MEMOIRE_RUNS", "/srv/memoire/runs"),
-        )
+        );
+        config.comptes =
+            GardeComptes::depuis_texte(std::env::var("MEMOIRE_COMPTES").ok().as_deref());
+        config
     }
 }
 
@@ -108,6 +127,9 @@ pub struct Service {
     pub pool: SqlitePool,
     pub vault: Vault,
     pub runs: PathBuf,
+    /// Les comptes qui peuvent déposer un relevé ou un run.
+    pub comptes: GardeComptes,
+    echecs: Echecs,
     config: ServiceConfig,
     /// Une écriture (ou un balayage) à la fois : le vault et l'index restent
     /// d'accord.
@@ -126,6 +148,8 @@ impl Service {
             pool,
             vault,
             runs: config.runs.clone(),
+            comptes: GardeComptes::new(config.comptes.clone()),
+            echecs: Echecs::new(config.echecs_max),
             config,
             verrou: Mutex::new(()),
         });
@@ -245,9 +269,13 @@ pub async fn serve_on(
 ) -> anyhow::Result<()> {
     let router = app(config).await?;
     tracing::info!("mémoire en service sur {}", listener.local_addr()?);
-    axum::serve(listener, router)
-        .with_graceful_shutdown(arret())
-        .await?;
+    // L'adresse du pair sert à limiter les échecs d'authentification.
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(arret())
+    .await?;
     Ok(())
 }
 
@@ -320,7 +348,12 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
     if req.uri().path() == "/health" {
         return next.run(req).await;
     }
+    let adresse = adresse_client(&req);
+    if service.echecs.bloque(&adresse) {
+        return trop_d_echecs();
+    }
     let Some(presente) = bearer(req.headers()) else {
+        service.echecs.noter(&adresse);
         return non_autorise();
     };
     match index::authentifier(&service.pool, presente, crate::time::now()).await {
@@ -328,7 +361,10 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
             req.extensions_mut().insert(Jeton { nom, scope });
             next.run(req).await
         }
-        Ok(None) => non_autorise(),
+        Ok(None) => {
+            service.echecs.noter(&adresse);
+            non_autorise()
+        }
         Err(error) => {
             tracing::error!("authentification : {error}");
             http_error(StatusCode::INTERNAL_SERVER_ERROR, "erreur interne")
@@ -345,6 +381,80 @@ fn non_autorise() -> Response {
         header::WWW_AUTHENTICATE,
         header::HeaderValue::from_static("Bearer"),
     );
+    response
+}
+
+/// L'adresse du client : celle du pair ; si le pair est le serveur lui-même
+/// (`tailscale serve` relaie depuis 127.0.0.1), la dernière adresse de
+/// `X-Forwarded-For`, que le relais ajoute. Sans adresse de pair (tests
+/// sans socket) : une clé unique.
+fn adresse_client(req: &Request) -> String {
+    let Some(pair) = req.extensions().get::<ConnectInfo<SocketAddr>>() else {
+        return "inconnue".into();
+    };
+    let ip = pair.0.ip();
+    if ip.is_loopback()
+        && let Some(relayee) = req
+            .headers()
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .and_then(|v| v.trim().parse::<IpAddr>().ok())
+    {
+        return relayee.to_string();
+    }
+    ip.to_string()
+}
+
+/// Les échecs d'authentification, par adresse, sur une fenêtre fixe d'une
+/// minute. Une adresse qui atteint le maximum est bloquée jusqu'à la fin de
+/// sa fenêtre : deviner un jeton est ainsi très lent, et une inondation de
+/// jetons faux ne charge pas la base.
+pub struct Echecs {
+    max: u32,
+    table: std::sync::Mutex<HashMap<String, (u32, Instant)>>,
+}
+
+const FENETRE_ECHECS: Duration = Duration::from_secs(60);
+
+impl Echecs {
+    fn new(max: u32) -> Self {
+        Echecs {
+            max: max.max(1),
+            table: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn bloque(&self, adresse: &str) -> bool {
+        let table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        table
+            .get(adresse)
+            .is_some_and(|(n, debut)| *n >= self.max && debut.elapsed() < FENETRE_ECHECS)
+    }
+
+    fn noter(&self, adresse: &str) {
+        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        if table.len() > 10_000 {
+            table.retain(|_, (_, debut)| debut.elapsed() < FENETRE_ECHECS);
+        }
+        let entree = table
+            .entry(adresse.to_string())
+            .or_insert((0, Instant::now()));
+        if entree.1.elapsed() >= FENETRE_ECHECS {
+            *entree = (0, Instant::now());
+        }
+        entree.0 += 1;
+    }
+}
+
+fn trop_d_echecs() -> Response {
+    let mut response = http_error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "trop d'échecs d'authentification : réessaie dans une minute",
+    );
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, header::HeaderValue::from_static("60"));
     response
 }
 

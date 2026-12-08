@@ -43,7 +43,7 @@ pub(crate) async fn set_tool(
     id: &str,
     shown: bool,
 ) -> AppResult<Option<&'static Tool>> {
-    let current = registry::load(&state.db, user_id, space_id).await?;
+    let current = registry::load(state, user_id, space_id).await?;
     let Some(tool) = current.tool(id) else {
         return Ok(None);
     };
@@ -75,7 +75,7 @@ pub async fn set(
         .ok_or(AppError::NotFound)?;
 
     if web::is_fragment_request(&headers) {
-        let tools = registry::load(&state.db, ctx.user.id, space.id).await?;
+        let tools = registry::load(&state, ctx.user.id, space.id).await?;
         let nav = (space.id == ctx.active.id).then(|| tools.visible().collect());
         let tabs = crate::tabbar::selected(ctx.user.mobile_tabs.as_deref())
             .into_iter()

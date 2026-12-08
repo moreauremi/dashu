@@ -147,7 +147,16 @@ utilisateur_et_dossiers() {
   id memoire >/dev/null 2>&1 || useradd --system --home-dir /var/lib/memoire --shell /usr/sbin/nologin memoire
   # /srv/memoire reste à root ; seuls les dossiers de données sont à memoire.
   install -d -m 755 /srv/memoire /etc/memoire
-  install -d -o memoire -g memoire -m 750 /var/lib/memoire /srv/memoire/vault /srv/memoire/runs /var/backups/memoire
+  install -d -o memoire -g memoire -m 750 /var/lib/memoire /srv/memoire/vault /srv/memoire/runs
+  # Les sauvegardes sont à root (0700) : memoire, qui écrit dans le vault, ne
+  # doit ni y lire ni y poser de lien que root suivrait en restaurant. Une
+  # installation d'avant ce réglage les avait à memoire : root les reprend
+  # (chown -h : sans suivre de lien).
+  if [ -d /var/backups/memoire ] && [ "$(stat -c %u /var/backups/memoire)" != 0 ]; then
+    info "Les sauvegardes passent à root (elles étaient à memoire)."
+    chown -hR root:root /var/backups/memoire
+  fi
+  install -d -o root -g root -m 700 /var/backups/memoire
   if ! mountpoint -q /var/backups/memoire; then
     warn "Rien n'est monté sur /var/backups/memoire : les sauvegardes resteraient sur le disque du système."
   fi
@@ -212,14 +221,10 @@ installer_services() {
   systemctl start memoire-backup.timer
   systemctl restart memoire
   if ! repond; then
-    warn "La mémoire ne démarre pas avec le durcissement systemd : nouvel essai sans."
-    rm -f /etc/systemd/system/memoire.service.d/hardening.conf
-    systemctl daemon-reload
-    systemctl restart memoire
-    repond || {
-      journalctl -u memoire -n 30 --no-pager
-      die "La mémoire ne démarre pas."
-    }
+    # Le durcissement n'est jamais retiré en silence : sans lui, le service
+    # tournerait moins protégé sans que personne le sache.
+    journalctl -u memoire -n 30 --no-pager || true
+    die "La mémoire ne démarre pas (le durcissement systemd, hardening.conf, est gardé). Lis le journal : journalctl -u memoire -n 50. Si le conteneur refuse une option, retire-la à la main de /etc/systemd/system/memoire.service.d/hardening.conf, puis : systemctl daemon-reload && systemctl restart memoire."
   fi
   info "La mémoire répond sur la machine (127.0.0.1:3100)."
 }
@@ -278,6 +283,7 @@ resume() {
   echo
   info "Mettre à jour         : memoire-update"
   info "Sauvegarde            : chaque nuit à 3 h 45 dans /var/backups/memoire ; restaurer : memoire-restore"
+  info "Épingler une note     : memoire-epingler <slug>   (jamais par MCP ; retirer : memoire-epingler --retirer <slug>)"
   info "Journal               : journalctl -u memoire"
 }
 

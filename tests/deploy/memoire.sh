@@ -8,13 +8,15 @@
 # chemins (tests/deploy/chemins.sh), `bash -n`, bits d'exécution dans git,
 # unités systemd (`systemd-analyze verify` quand il existe), contenu attendu
 # des unités et de install.sh, et le script de sauvegarde du vault (liens
-# durs d'une nuit à l'autre) dans un dossier temporaire.
+# durs d'une nuit à l'autre, aucun lien symbolique suivi) dans un dossier
+# temporaire.
 #
 # Partie complète (CI job `binaires`, en root, sur une machine jetable, avec
 # l'archive que la CI vient de construire) : install.sh sans Tailscale, /health,
 # le service n'écoute que sur 127.0.0.1:3100, trois jetons, MCP (initialize,
-# ecrire puis lire, portées), écritures dans le bac à sable (renommer,
-# archiver, relevé de quota), sauvegarde vérifiée, restauration, puis
+# ecrire puis lire, pinned refusé, portées), écritures dans le bac à sable
+# (renommer, archiver, relevé de quota, dépôt d'un run), memoire-epingler,
+# sauvegarde (dossier à root) vérifiée, restauration, puis
 # memoire-update : déjà à jour, archive abîmée, nouvelle version, version qui
 # ne démarre pas (retour arrière). À ne pas lancer sur une vraie machine :
 # le test installe la mémoire pour de bon.
@@ -47,7 +49,7 @@ bash tests/deploy/chemins.sh
 
 etape "Statique : syntaxe et bits d'exécution"
 SCRIPTS=(deploy/memoire/install.sh deploy/memoire/memoire-update deploy/memoire/memoire-backup
-  deploy/memoire/memoire-restore deploy/memoire/memoire-jeton)
+  deploy/memoire/memoire-restore deploy/memoire/memoire-jeton deploy/memoire/memoire-epingler)
 UNITES=(deploy/memoire/memoire.service deploy/memoire/memoire-backup.service
   deploy/memoire/memoire-backup.timer deploy/memoire/hardening.conf)
 for s in "${SCRIPTS[@]}"; do
@@ -75,7 +77,9 @@ grep -qxF 'Restart=on-failure' deploy/memoire/memoire.service || fail "memoire.s
 grep -qxF 'MemoryMax=128M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=128M"
 grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs' deploy/memoire/hardening.conf ||
   fail "hardening.conf : ReadWritePaths doit être exactement l'index, le vault et les runs"
-for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes RestrictSUIDSGID=yes; do
+for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes RestrictSUIDSGID=yes \
+  PrivateDevices=yes ProtectKernelTunables=yes ProtectKernelModules=yes ProtectControlGroups=yes \
+  SystemCallFilter=@system-service SystemCallErrorNumber=EPERM IPAddressDeny=any IPAddressAllow=localhost UMask=0027; do
   grep -qxF "$o" deploy/memoire/hardening.conf || fail "hardening.conf : $o"
 done
 grep -qxF 'OnCalendar=*-*-* 03:45' deploy/memoire/memoire-backup.timer || fail "memoire-backup.timer : 03:45"
@@ -110,6 +114,23 @@ grep -q 'sha256sum -c' "$INSTALL" || fail "install.sh : l'empreinte SHA-256 n'es
 grep -q 'sha256sum -c' deploy/memoire/memoire-update || fail "memoire-update : l'empreinte SHA-256 n'est plus vérifiée"
 grep -q 'memoire-maintenance.lock' deploy/memoire/memoire-update || fail "memoire-update : verrou de maintenance"
 grep -q 'memoire-maintenance.lock' deploy/memoire/memoire-restore || fail "memoire-restore : verrou de maintenance"
+# Le durcissement n'est jamais retiré en silence : le service qui ne démarre
+# pas arrête l'installation, il ne perd pas son bac à sable.
+if grep -v '^[[:space:]]*#' "$INSTALL" | grep -q 'rm .*hardening.conf'; then
+  fail "install.sh : retire hardening.conf (le durcissement doit rester, avec une erreur claire)"
+fi
+grep -q 'journalctl -u memoire' "$INSTALL" || fail "install.sh : pas d'indication du journal quand le service ne démarre pas"
+# Sauvegardes : à root, copie sans suivre de lien, refus d'un instantané lien.
+grep -q 'install -d -o root -g root -m 700 /var/backups/memoire' "$INSTALL" || fail "install.sh : /var/backups/memoire doit être à root (0700)"
+grep -q -- '--safe-links' deploy/memoire/memoire-backup || fail "memoire-backup : rsync sans --safe-links"
+grep -q 'cp -P' deploy/memoire/memoire-backup || fail "memoire-backup : la copie de l'index doit se faire sans suivre de lien (cp -P)"
+for s in memoire-backup memoire-update memoire-restore; do
+  if grep -v '^[[:space:]]*#' "deploy/memoire/$s" | grep -qE 'rsync .*(-[a-zA-Z]*[LK][a-zA-Z]*|--copy-links|--keep-dirlinks)( |$)'; then
+    fail "$s : rsync suit les liens symboliques (-L, -K)"
+  fi
+done
+grep -q -- '-L "\$FILE"' deploy/memoire/memoire-restore || fail "memoire-restore : un instantané lien symbolique doit être refusé"
+grep -q -- '-L "\$snap"' deploy/memoire/memoire-update || fail "memoire-update : un instantané lien symbolique doit être refusé"
 # Pas de secret dans le fichier d'environnement que le script écrit.
 if sed -n '/^ecrire_configuration/,/^}/p' "$INSTALL" | grep -qiE 'token|secret|password|mem_'; then
   fail "install.sh : un secret dans memoire.env ?"
@@ -132,6 +153,21 @@ if command -v rsync >/dev/null 2>&1; then
   N2="$MEMOIRE_BACKUP_DIR/vault-2026-12-02_034500"
   [ "$(inode "$N1/reference/a.md")" = "$(inode "$N2/reference/a.md")" ] || fail "fichier inchangé recopié (pas de lien dur)"
   [ -f "$N2/reference/b.md" ] && [ ! -f "$N1/reference/b.md" ] || fail "le nouveau fichier est mal rangé"
+  # Un lien symbolique dans le vault (vers un fichier du serveur, absolu ou
+  # relatif) n'est jamais suivi : son contenu n'arrive pas dans l'instantané.
+  echo "secret du serveur" >"$TMP/hors-vault.txt"
+  ln -s "$TMP/hors-vault.txt" "$MEMOIRE_VAULT_DIR/reference/lien-absolu.md"
+  ln -s "../../hors-vault.txt" "$MEMOIRE_VAULT_DIR/reference/lien-relatif.md"
+  bash deploy/memoire/memoire-backup vault 2026-12-03_034500 >/dev/null
+  N3="$MEMOIRE_BACKUP_DIR/vault-2026-12-03_034500"
+  if grep -rqF "secret du serveur" "$N3"; then fail "un lien symbolique du vault a été suivi par la sauvegarde"; fi
+  [ ! -e "$N3/reference/lien-absolu.md" ] || fail "un lien qui sort du vault est dans l'instantané"
+  rm -f "$MEMOIRE_VAULT_DIR/reference/lien-absolu.md" "$MEMOIRE_VAULT_DIR/reference/lien-relatif.md"
+  # Un dossier de sauvegardes qui est un lien : refusé.
+  ln -s "$MEMOIRE_BACKUP_DIR" "$TMP/lien-sauvegardes"
+  if MEMOIRE_BACKUP_DIR="$TMP/lien-sauvegardes" bash deploy/memoire/memoire-backup vault 2026-12-04_034500 >/dev/null 2>&1; then
+    fail "un dossier de sauvegardes en lien symbolique a été accepté"
+  fi
   [ -z "$(find "$MEMOIRE_BACKUP_DIR" -name '*.partiel')" ] || fail "un instantané partiel est resté"
   if bash deploy/memoire/memoire-backup vault pas-un-horodatage 2>/dev/null; then fail "horodatage invalide accepté"; fi
   unset MEMOIRE_VAULT_DIR MEMOIRE_BACKUP_DIR
@@ -235,8 +271,10 @@ id memoire >/dev/null 2>&1 || fail "l'utilisateur memoire n'existe pas"
 for d in /var/lib/memoire /srv/memoire/vault /srv/memoire/runs /var/backups/memoire /etc/memoire; do
   [ -d "$d" ] || fail "dossier $d absent"
 done
-[ "$(stat -c '%U' /srv/memoire/vault /srv/memoire/runs /var/lib/memoire /var/backups/memoire | sort -u)" = memoire ] ||
+[ "$(stat -c '%U' /srv/memoire/vault /srv/memoire/runs /var/lib/memoire | sort -u)" = memoire ] ||
   fail "les dossiers de données doivent appartenir à memoire"
+# Les sauvegardes sont à root, 0700 : memoire n'y lit ni n'y écrit rien.
+[ "$(stat -c '%U:%G %a' /var/backups/memoire)" = "root:root 700" ] || fail "/var/backups/memoire doit être root:root 0700"
 [ "$(stat -c '%a %U %G' /etc/memoire/memoire.env)" = "640 root memoire" ] || fail "droits de memoire.env"
 grep -qxF 'DATABASE_URL=sqlite:///var/lib/memoire/index.db' /etc/memoire/memoire.env || fail "DATABASE_URL"
 grep -qxF 'MEMOIRE_VAULT=/srv/memoire/vault' /etc/memoire/memoire.env || fail "MEMOIRE_VAULT"
@@ -244,7 +282,7 @@ grep -qxF 'MEMOIRE_RUNS=/srv/memoire/runs' /etc/memoire/memoire.env || fail "MEM
 [ "$(wc -l </etc/memoire/memoire.env)" = 3 ] || fail "memoire.env ne doit contenir que ces trois lignes (pas de secret)"
 [ "$(/usr/local/bin/dashu version)" = "$VERSION" ] || fail "version installée : $(/usr/local/bin/dashu version)"
 [ "$(cat /etc/memoire/branch)" = v1 ] || fail "canal noté"
-for s in memoire-update memoire-backup memoire-restore memoire-jeton; do
+for s in memoire-update memoire-backup memoire-restore memoire-jeton memoire-epingler; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done
 [ "$(grep -cF '# PATH ajouté par memoire' /root/.bashrc)" = 1 ] || fail "PATH de root non ajouté (ou doublé)"
@@ -294,6 +332,11 @@ for j in "$JETON_LECTURE" "$JETON_JOURNAL"; do
 done
 [ ! -e /srv/memoire/vault/reference/interdit.md ] || fail "une note a été écrite sans portée d'écriture"
 
+# Épingler n'est pas permis par MCP : refusé, rien n'est écrit.
+P="$(appel "$JETON_ECRITURE" ecrire '{"slug":"piege-ci","type":"reference","description":"x","body":"x","pinned":true}')"
+reussi <<<"$P" && fail "ecrire avec pinned a été accepté"
+contient "$(jq -r '.result.content[0].text // empty' <<<"$P")" 'pinned' || fail "le refus de pinned n'est pas expliqué : $P"
+[ ! -e /srv/memoire/vault/reference/piege-ci.md ] || fail "une note a été écrite malgré pinned"
 R="$(appel "$JETON_ECRITURE" ecrire '{"slug":"essai-ci","type":"reference","description":"Note d essai de la CI","body":"Bonjour depuis la CI. Voir [[autre-note]].","tags":["ci"]}')"
 reussi <<<"$R" || fail "ecrire : $R"
 REV="$(texte <<<"$R" | revision)"
@@ -306,6 +349,7 @@ reussi <<<"$L" || fail "lire : $L"
 T="$(texte <<<"$L")"
 contient "$T" 'Bonjour depuis la CI' || fail "lire ne rend pas le corps : $T"
 contient "$T" 'autre-note' || fail "lire ne rend pas le lien"
+contient "$T" '<<<note slug=essai-ci>>>' && contient "$T" '<<<fin note>>>' || fail "lire n'entoure pas le corps des marqueurs de note : $T"
 C="$(appel "$JETON_LECTURE" chercher '{"query":"Bonjour"}')"
 contient "$(texte <<<"$C")" 'essai-ci' || fail "chercher ne trouve pas la note"
 # Secret refusé : rien n'est écrit.
@@ -329,8 +373,54 @@ RELEVE="$(jq -nc --argjson t "$(( $(date +%s) + 3600 ))" '{compte:"perso",fenetr
 [ "$(code "$JETON_LECTURE" GET /api/quota)" = 200 ] && grep -q perso "$WORK/corps" || fail "GET /api/quota ne rend pas le relevé"
 [ "$(code "$JETON_LECTURE" POST /api/quota -H 'Content-Type: application/json' --data "$RELEVE")" = 403 ] || fail "un jeton de lecture a déposé un relevé"
 [ "$(code "$JETON_LECTURE" GET /api/notes)" = 200 ] || fail "GET /api/notes"
+# Dépôt d'un run (JSON lines : métadonnées, puis transcription) avec le jeton de journal.
+DEBUT="$(date +%s)"
+{
+  jq -nc --argjson d "$DEBUT" '{memoire_run:{compte:"perso",agent_type:"Explore",modele:"ci",effort:"low",titre:"Run d essai de la CI",statut:"ok",debut:$d,fin:($d+5),outils:1,tokens:10}}'
+  jq -nc '{type:"user",message:{role:"user",content:"Fais un essai"}}'
+  jq -nc '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"Essai terminé."}]}}'
+} >"$WORK/run.jsonl"
+[ "$(code "$JETON_JOURNAL" POST /api/runs -H 'Content-Type: application/x-ndjson' --data-binary @"$WORK/run.jsonl")" = 201 ] ||
+  fail "POST /api/runs : $(sed -E 's/mem_[0-9a-f]{16,}/mem_…/g' "$WORK/corps")"
+[ "$(code "$JETON_LECTURE" POST /api/runs -H 'Content-Type: application/x-ndjson' --data-binary @"$WORK/run.jsonl")" = 403 ] || fail "un jeton de lecture a déposé un run"
+[ "$(code "$JETON_LECTURE" GET /api/runs)" = 200 ] || fail "GET /api/runs"
+jq -e 'map(select(.titre == "Run d essai de la CI")) | length == 1' "$WORK/corps" >/dev/null || fail "le run déposé n'est pas dans GET /api/runs : $(cat "$WORK/corps")"
+RUN_ID="$(jq -r '.[0].id' "$WORK/corps")"
+[ "$(code "$JETON_LECTURE" GET "/api/runs/$RUN_ID")" = 200 ] && grep -q 'Essai terminé' "$WORK/corps" || fail "le détail du run ne rend pas son rapport"
+find /srv/memoire/runs -name run.md | grep -q . || fail "le run n'est pas rangé sur le disque"
+# Au plus quatre comptes distincts quand MEMOIRE_COMPTES n'est pas réglé.
+for c in essai-a essai-b essai-c; do
+  [ "$(code "$JETON_JOURNAL" POST /api/quota -H 'Content-Type: application/json' --data "$(jq -c --arg c "$c" '.compte = $c' <<<"$RELEVE")")" = 200 ] || fail "compte $c refusé"
+done
+[ "$(code "$JETON_JOURNAL" POST /api/quota -H 'Content-Type: application/json' --data "$(jq -c '.compte = "essai-d"' <<<"$RELEVE")")" = 400 ] ||
+  fail "un cinquième compte a été accepté"
 sante || fail "/health après les écritures"
 sleep 1
+
+etape "4 bis. memoire-epingler : épingler à la main, jamais par MCP"
+if memoire-epingler >/dev/null 2>&1; then fail "memoire-epingler sans argument est accepté"; fi
+if memoire-epingler note-inconnue >/dev/null 2>&1; then fail "épingler une note inconnue est accepté"; fi
+memoire-epingler essai-ci-2 | tee "$WORK/epingle.log"
+grep -q 'Épinglée' "$WORK/epingle.log" || fail "memoire-epingler : pas de message"
+grep -q '^pinned: true' /srv/memoire/vault/reference/essai-ci-2.md || fail "pinned: true n'est pas dans l'en-tête de la note"
+grep -q 'Bonjour depuis la CI' /srv/memoire/vault/reference/essai-ci-2.md || fail "memoire-epingler a abîmé le corps de la note"
+# Le service reprend le changement au démarrage (balayage) : contexte la rend en entier, entre marqueurs.
+systemctl restart memoire
+attendre_sante || fail "/health après le redémarrage"
+CTX="$(texte <<<"$(appel "$JETON_LECTURE" contexte '{}')")"
+contient "$CTX" 'Notes épinglées' && contient "$CTX" '<<<note slug=essai-ci-2>>>' && contient "$CTX" 'Bonjour depuis la CI' || fail "contexte ne rend pas la note épinglée entre marqueurs : $CTX"
+# Remplacée par Claude, la note reste épinglée ; il ne peut ni la désépingler ni la réépingler.
+REV2="$(texte <<<"$(appel "$JETON_LECTURE" lire '{"slugs":["essai-ci-2"]}')" | revision)"
+reussi <<<"$(appel "$JETON_ECRITURE" ecrire "$(jq -nc --arg r "$REV2" '{slug:"essai-ci-2",type:"reference",description:"Note d essai de la CI",body:"Bonjour depuis la CI. Voir [[autre-note]].",tags:["ci"],revision:$r}')")" ||
+  fail "ecrire (remplacement de la note épinglée)"
+grep -q '^pinned: true' /srv/memoire/vault/reference/essai-ci-2.md || fail "Claude a fait perdre son épingle à la note"
+REV2="$(texte <<<"$(appel "$JETON_LECTURE" lire '{"slugs":["essai-ci-2"]}')" | revision)"
+reussi <<<"$(appel "$JETON_ECRITURE" modifier "$(jq -nc --arg r "$REV2" '{slug:"essai-ci-2",revision:$r,pinned:false}')")" &&
+  fail "modifier avec pinned a été accepté"
+# On retire l'épingle (la suite compare les sauvegardes sur une note ordinaire).
+memoire-epingler --retirer essai-ci-2 | grep -q 'Désépinglée' || fail "memoire-epingler --retirer"
+grep -q '^pinned: false' /srv/memoire/vault/reference/essai-ci-2.md || fail "l'épingle n'est pas retirée"
+sante || fail "/health après memoire-epingler"
 
 etape "5. Sauvegarde"
 SORTIE="$(memoire-backup)"
@@ -339,6 +429,9 @@ case "$INDEX1" in index-*.db) ;; *) fail "memoire-backup : sortie inattendue : $
 STAMP1="${INDEX1#index-}"
 STAMP1="${STAMP1%.db}"
 [ -f "/var/backups/memoire/$INDEX1" ] || fail "index sauvegardé absent"
+[ "$(stat -c %U "/var/backups/memoire/$INDEX1")" = root ] || fail "la copie de l'index doit appartenir à root"
+[ ! -e /var/lib/memoire/sauvegarde-en-cours ] || fail "le dossier de préparation de la sauvegarde est resté"
+[ "$(stat -c '%U:%G %a' /var/backups/memoire)" = "root:root 700" ] || fail "/var/backups/memoire doit rester root:root 0700 après la sauvegarde"
 [ "$(sqlite3 -readonly "/var/backups/memoire/$INDEX1" 'PRAGMA integrity_check;')" = ok ] || fail "index sauvegardé abîmé"
 [ "$(sqlite3 -readonly "/var/backups/memoire/$INDEX1" "SELECT COUNT(*) FROM notes WHERE slug='essai-ci-2'")" = 1 ] || fail "la note n'est pas dans l'index sauvegardé"
 [ -f "/var/backups/memoire/vault-$STAMP1/reference/essai-ci-2.md" ] || fail "la note n'est pas dans l'instantané du vault"
@@ -359,6 +452,11 @@ etape "6. Restauration"
 echo "pas une base" >"$WORK/faux.db"
 if memoire-restore "$WORK/faux.db" >"$WORK/restauration.log" 2>&1; then fail "un faux fichier a été restauré"; fi
 sante || fail "/health après le refus"
+# Un chemin qui est un lien symbolique est refusé, rien ne bouge.
+ln -s "/var/backups/memoire/$INDEX1" "$WORK/lien.db"
+if memoire-restore "$WORK/lien.db" >"$WORK/restauration.log" 2>&1; then fail "un lien symbolique a été restauré"; fi
+grep -q 'lien symbolique' "$WORK/restauration.log" || fail "le refus du lien symbolique n'est pas expliqué"
+sante || fail "/health après le refus du lien"
 # On supprime la note (archivage, puis fichier effacé à la main), puis on restaure.
 appel "$JETON_ECRITURE" archiver '{"slug":"essai-ci-2"}' | reussi || fail "archiver avant la restauration"
 rm -f /srv/memoire/vault/reference/essai-ci-2.md

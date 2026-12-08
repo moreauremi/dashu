@@ -15,7 +15,9 @@
 mod common;
 
 use std::io::Write;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use axum::Json;
@@ -69,6 +71,9 @@ struct FakeState {
     slow: Option<Duration>,
     /// Le prochain appel dont le chemin commence ainsi reçoit ce statut.
     refuse: Option<(String, u16)>,
+    /// `/api/vault.zip` : `continu` (sans taille annoncée, 3 Mio), `coupe`
+    /// (le service coupe la connexion en route) ; sinon le zip habituel.
+    zip: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -93,6 +98,10 @@ impl Fake {
 
     fn slow(&self, delay: Duration) {
         self.state.lock().unwrap().slow = Some(delay);
+    }
+
+    fn zip(&self, mode: &'static str) {
+        self.state.lock().unwrap().zip = Some(mode);
     }
 
     fn refuse(&self, prefix: &str, status: u16) {
@@ -176,7 +185,8 @@ fn note_json(slug: &str) -> Option<Value> {
             note["body_md"] = json!(
                 "# Profil Rémi\n\nVoir [[gardien-quota]], [[grille-routage|la grille]] et [[note-absente]].\n\n\
                  Vers soi-même : [[profil-remi]].\n\n\
-                 <script>alert('xss')</script>\n\n<img src=x onerror=alert(1)>\n\n`[[dans-du-code]]`\n"
+                 <script>alert('xss')</script>\n\n<img src=x onerror=alert(1)>\n\n`[[dans-du-code]]`\n\n\
+                 ![pixel](https://tracker.example/p.png)\n\n<img src=\"https://tracker.example/q.png\" alt=\"q\">\n"
             );
             note["revision"] = json!("a1b2c3d4e5f6");
             note["liens"] = json!([
@@ -229,6 +239,43 @@ fn png() -> Vec<u8> {
     bytes
 }
 
+/// Un corps rendu en continu (sans taille annoncée) : `restant` octets, puis,
+/// si `coupe`, une erreur (hyper coupe alors la connexion).
+struct Flux {
+    restant: usize,
+    coupe: bool,
+}
+
+impl tokio::io::AsyncRead for Flux {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        if self.restant == 0 {
+            return Poll::Ready(if self.coupe {
+                Err(std::io::Error::other("coupé"))
+            } else {
+                Ok(())
+            });
+        }
+        let n = self.restant.min(buf.remaining()).min(64 * 1024);
+        buf.put_slice(&vec![b'z'; n]);
+        self.restant -= n;
+        Poll::Ready(Ok(()))
+    }
+}
+
+fn en_continu(content_type: &'static str, restant: usize, coupe: bool) -> Response {
+    let mut response =
+        axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(Flux { restant, coupe }))
+            .into_response();
+    response
+        .headers_mut()
+        .insert("content-type", content_type.parse().unwrap());
+    response
+}
+
 /// Un zip du vault : un fichier `.md` par note.
 async fn vault_zip() -> Vec<u8> {
     let mut zip = dashu::export::zip::ZipWriter::new(Vec::new());
@@ -277,7 +324,7 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
         .unwrap_or_default()
         .to_string();
     let has_origin = request.headers().contains_key("origin");
-    let (slow, quota, refused) = {
+    let (slow, quota, refused, zip) = {
         let mut s = state.lock().unwrap();
         s.seen.push(Seen {
             method: method.clone(),
@@ -292,7 +339,7 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             }
             _ => None,
         };
-        (s.slow, s.quota.clone(), refused)
+        (s.slow, s.quota.clone(), refused, s.zip)
     };
     if let Some(delay) = slow {
         tokio::time::sleep(delay).await;
@@ -385,7 +432,8 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             };
             let mut run = run;
             run["rapport_md"] = json!(
-                "# Rapport\n\nTout est **ok**.\n\n<script>alert('rapport')</script>\n\n[[pas-un-lien-wiki]]\n"
+                "# Rapport\n\nTout est **ok**.\n\n<script>alert('rapport')</script>\n\n[[pas-un-lien-wiki]]\n\n\
+                 ![pixel](https://tracker.example/r.png)\n\n<img src=\"//tracker.example/s.png\" alt=\"s\">\n"
             );
             run["fichiers"] = json!(["001.png", "run.md", "transcript.jsonl.gz"]);
             Json(run).into_response()
@@ -407,12 +455,16 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             "transcript.jsonl.gz" => {
                 ([("content-type", "application/gzip")], vec![0x1f, 0x8b]).into_response()
             }
+            // Plus que le plafond (20 Mio), sans taille annoncée.
+            "gros.png" => en_continu("image/png", 21 * 1024 * 1024, false),
             _ => not_found(),
         },
         ["api", "quota"] => Json(quota).into_response(),
-        ["api", "vault.zip"] => {
-            ([("content-type", "application/zip")], vault_zip().await).into_response()
-        }
+        ["api", "vault.zip"] => match zip {
+            Some("continu") => en_continu("application/zip", 3 * 1024 * 1024, false),
+            Some("coupe") => en_continu("application/zip", 200_000, true),
+            _ => ([("content-type", "application/zip")], vault_zip().await).into_response(),
+        },
         _ => not_found(),
     }
 }
@@ -424,6 +476,7 @@ async fn fake_service() -> Fake {
         quota: quota_calm(),
         slow: None,
         refuse: None,
+        zip: None,
     }));
     let router = axum::Router::new()
         .fallback(service)
@@ -576,6 +629,18 @@ async fn sans_reglage_l_outil_n_existe_pas() {
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{page}");
         assert_eq!(response.body, inconnue.body, "{page}");
     }
+    // Autorisée et « affichée », mais sans MEMOIRE_URL ni MEMOIRE_TOKEN :
+    // ni barre latérale, ni /go, ni réglages des espaces.
+    let accueil = alice.get("/").await;
+    assert_eq!(accueil.status, StatusCode::OK);
+    assert!(!sidebar(&accueil.body).contains(&"memoire".to_string()));
+    assert!(
+        !accueil.body.contains(r#"data-tool="memoire""#)
+            && !accueil.body.contains(r#"href="/memoire""#)
+    );
+    assert!(!go_words(&alice.catalogue("/").await).contains(&"memoire".to_string()));
+    let reglages = alice.get("/settings/espaces").await;
+    assert!(!reglages.body.contains("/tools/memoire"));
     // Pas de carte dans Réglages › Instance : l'outil se règle par l'environnement.
     let instance = alice.get("/settings/instance").await;
     assert!(!instance.body.contains("MEMOIRE_URL") && !instance.body.contains("MEMOIRE_TOKEN"));
@@ -810,6 +875,15 @@ async fn la_note_rend_les_liens_wiki_et_nettoie_le_contenu() {
     assert!(prose.contains("[[dans-du-code]]"));
     assert!(!prose.contains("/memoire/n/dans-du-code"));
 
+    // Une image distante ne se charge pas : lien en Markdown, adresse retirée
+    // en HTML (sinon la page prévient l'auteur de la note de chaque lecture).
+    assert!(!prose.contains("<img src=\"https:"), "{prose}");
+    assert!(!prose.contains("q.png"), "{prose}");
+    assert!(
+        prose.contains(r#"<a href="https://tracker.example/p.png""#)
+            && prose.contains("[image] pixel"),
+        "{prose}"
+    );
     // Un <script> dans une note n'est pas exécuté, ni rien d'actif.
     assert!(!body.contains("alert("), "{body}");
     assert!(!body.contains("onerror"));
@@ -1036,6 +1110,10 @@ async fn le_detail_d_un_run_montre_le_rapport_et_les_captures() {
     }
     // Le rapport est nettoyé ; seules les images sont montrées.
     assert!(!body.contains("alert("), "{body}");
+    // Aucune image distante dans le rapport : un lien, ou rien.
+    assert!(!body.contains("<img src=\"https://tracker"), "{body}");
+    assert!(!body.contains("s.png"), "{body}");
+    assert!(body.contains("[image] pixel"), "{body}");
     assert!(!body.contains("run.md") && !body.contains("transcript"));
     assert!(!body.contains("/memoire/n/pas-un-lien-wiki"));
     // Le service a reçu l'identifiant en deux morceaux de chemin.
@@ -1089,18 +1167,30 @@ async fn les_fichiers_des_runs_sont_relayes_isoles_et_jamais_en_html() {
     assert_eq!(file.header("cache-control"), "private, no-store");
 
     // Jamais du HTML, ni un type qu'on ne montre pas : 404.
-    for name in [
-        "piege.png",
-        "page.html",
-        "transcript.jsonl.gz",
-        "inconnu.png",
-    ] {
+    for name in ["piege.png", "inconnu.png"] {
         let response = alice
             .get(&format!("/memoire/runs/{RUN_A_HREF}/fichiers/{name}"))
             .await;
         assert_eq!(response.status, StatusCode::NOT_FOUND, "{name}");
         assert!(!response.body.contains("alert(1)"), "{name}");
     }
+    // Un nom qui n'est pas celui d'une image (rapport, transcription, GIF…)
+    // n'est même pas demandé au service.
+    let before = fake.seen().len();
+    for name in [
+        "run.md",
+        "transcript.jsonl",
+        "transcript.jsonl.gz",
+        "page.html",
+        "001.gif",
+        "sans-extension",
+    ] {
+        let response = alice
+            .get(&format!("/memoire/runs/{RUN_A_HREF}/fichiers/{name}"))
+            .await;
+        assert_eq!(response.status, StatusCode::NOT_FOUND, "{name}");
+    }
+    assert_eq!(fake.seen().len(), before, "{:?}", fake.targets());
     // Un nom hors règle (`..`, majuscules, barre) ne part pas au service.
     let before = fake.seen().len();
     for bad in [
@@ -1598,4 +1688,88 @@ async fn la_configuration_veut_les_deux_variables_sans_rien_reveler() {
     // Et sans, l'outil disparaît.
     let again = restarted.restarted(&[]).await;
     assert!(again.state.memoire.is_none());
+}
+
+// ---------------------------------------------------------------------
+// Lecture bornée et en continu des réponses du service
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn une_reponse_plus_grosse_que_le_plafond_est_abandonnee() {
+    let fake = fake_service().await;
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    // 21 Mio sans taille annoncée (le plafond d'une capture est de 20 Mio) :
+    // la lecture s'arrête au plafond, dashu répond « injoignable ».
+    let reponse = alice
+        .get(&format!("/memoire/runs/{RUN_A_HREF}/fichiers/gros.png"))
+        .await;
+    assert_eq!(reponse.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        reponse.body.contains("Mémoire injoignable"),
+        "{}",
+        reponse.body
+    );
+    assert!(reponse.bytes.len() < 100_000);
+}
+
+#[tokio::test]
+async fn le_zip_du_vault_est_relaye_en_continu() {
+    let fake = fake_service().await;
+    fake.zip("continu");
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let zip = alice.get("/memoire/vault.zip").await;
+    assert_eq!(zip.status, StatusCode::OK);
+    assert_eq!(zip.header("content-type"), "application/zip");
+    assert!(zip.header("content-disposition").starts_with("attachment"));
+    // Relayé morceau par morceau : aucune taille annoncée, tout est arrivé.
+    assert_eq!(zip.header("content-length"), "");
+    assert_eq!(zip.bytes.len(), 3 * 1024 * 1024);
+    assert!(zip.bytes.iter().all(|b| *b == b'z'));
+}
+
+#[tokio::test]
+async fn un_zip_coupe_par_le_service_n_est_pas_pris_pour_un_zip_complet() {
+    use tokio::io::AsyncReadExt;
+    let fake = fake_service().await;
+    fake.zip("coupe");
+    let mut config = dashu::config::MemoireConfig::new(fake.base.clone(), TOKEN.into());
+    config.timeout = TIMEOUT;
+    let client = dashu::memoire::client::Memoire::new(&config).unwrap();
+    let mut flux = client.vault_zip().await.unwrap();
+    let mut recu = Vec::new();
+    let fin = flux.read_to_end(&mut recu).await;
+    // La fin du flux est une erreur, pas un EOF : le navigateur voit un
+    // téléchargement interrompu.
+    assert!(fin.is_err(), "{} octets lus sans erreur", recu.len());
+}
+
+// ---------------------------------------------------------------------
+// Quota : le cumul et le conseil viennent du service
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn le_quota_prend_le_cumul_et_le_conseil_du_service() {
+    let fake = fake_service().await;
+    // Le calcul local donnerait 46 % (rythme 50) et conseillerait « école » ;
+    // le service dit autre chose, et c'est lui qui est affiché.
+    let mut quota = quota_calm();
+    quota["cumul"] = json!({ "pourcentage": 70.0, "rythme": 50.0, "ecart": 20.0 });
+    quota["conseille"] = json!("perso");
+    fake.set_quota(quota);
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/memoire/quota").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let body = &page.body;
+    for expected in [
+        "Les deux comptes, cumulé",
+        "70 %",
+        "en avance de 20 points",
+        "Compte conseillé : perso",
+    ] {
+        assert!(body.contains(expected), "{expected} absent : {body}");
+    }
+    assert!(!body.contains("46 %") && !body.contains("Compte conseillé : école"));
 }

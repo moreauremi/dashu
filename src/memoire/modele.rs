@@ -69,6 +69,14 @@ pub const CORPS_MAX: usize = 100_000;
 pub const TAGS_MAX: usize = 20;
 /// Longueur maximale d'un tag (minuscules, chiffres et tirets).
 pub const TAG_LONGUEUR_MAX: usize = 32;
+/// Longueur maximale d'un slug demandé à `lire` (au-delà, il ne peut pas
+/// exister : inutile de chercher des « proches »).
+pub const SLUG_REQUETE_MAX: usize = 100;
+/// Nombre maximal de comptes distincts quand `MEMOIRE_COMPTES` n'est pas
+/// réglé : un jeton « journal » volé ne peut pas inonder `contexte`.
+pub const COMPTES_MAX: usize = 4;
+/// Longueur maximale de la ligne de quota de `contexte`, en caractères.
+pub const QUOTA_LIGNE_MAX: usize = 300;
 
 /// Fenêtre de quota de cinq heures (valeur du champ `fenetre`).
 pub const FENETRE_5H: &str = "five_hour";

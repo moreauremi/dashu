@@ -443,7 +443,7 @@ pub(crate) async fn tools_read(
     slug: &str,
 ) -> ApiResult<ToolsOut> {
     let space = user.space_at(slug)?;
-    let shown = registry::load(&state.db, user.id, space.id).await?;
+    let shown = registry::load(state, user.id, space.id).await?;
     Ok(ToolsOut {
         space: space.slug.clone(),
         tools: shown
@@ -486,7 +486,7 @@ pub(crate) async fn tools_write(
     let space = user.space_at(slug)?;
     // Tout se vérifie avant d'écrire : une erreur ne laisse rien à moitié.
     // Un outil réservé à d'autres comptes répond comme un outil inconnu.
-    let current = registry::load(&state.db, user.id, space.id).await?;
+    let current = registry::load(state, user.id, space.id).await?;
     for id in body.tools.keys() {
         match current.tool(id) {
             None => return Err(ApiError::bad_request(format!("outil inconnu : {id}"))),

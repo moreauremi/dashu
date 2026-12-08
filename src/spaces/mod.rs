@@ -223,14 +223,14 @@ pub async fn switch(
         .find(|s| s.slug == form.slug)
         .ok_or(AppError::NotFound)?;
     ctx.session.insert(ACTIVE_SPACE, &form.slug).await?;
-    let next = switch_target(&state.db, &ctx, target, local_path(form.next.as_deref())).await?;
+    let next = switch_target(&state, &ctx, target, local_path(form.next.as_deref())).await?;
     url::go_to(&headers, &next, &form.slug)
 }
 
 /// La page où arriver en changeant d'espace : la même, dans le nouvel espace,
 /// quand elle y a un sens.
 async fn switch_target(
-    db: &SqlitePool,
+    state: &AppState,
     ctx: &Ctx,
     target: &Space,
     next: &str,
@@ -249,7 +249,7 @@ async fn switch_target(
                 id,
                 ctx.user.id
             )
-            .fetch_optional(db)
+            .fetch_optional(&state.db)
             .await?
             .is_some(),
             Err(_) => false,
@@ -259,7 +259,7 @@ async fn switch_target(
     // Un outil masqué dans le nouvel espace : son accueil, sans message
     // d'erreur (changer d'espace n'est pas une faute).
     if let Some(tool) = crate::registry::at(path)
-        && !crate::registry::load(db, ctx.user.id, target.id)
+        && !crate::registry::load(state, ctx.user.id, target.id)
             .await?
             .is_shown(tool.id)
     {

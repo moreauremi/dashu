@@ -25,6 +25,8 @@ fn main() {
     println!("cargo:rerun-if-changed=static");
     // sqlx::migrate!() lit ce dossier à la compilation.
     println!("cargo:rerun-if-changed=migrations");
+    // Idem pour l'index de la mémoire de Claude (`dashu memoire`).
+    println!("cargo:rerun-if-changed=migrations_memoire");
 
     // Commit dont le binaire est issu, affiché par `dashu version`. La CI le
     // fournit, comme dashu-update quand il compile ; « inconnu » sinon.

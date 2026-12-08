@@ -12,6 +12,11 @@
 //!   (et de leurs pendants sous `archives/`) ; il ignore la racine,
 //!   `.obsidian/`, les fichiers cachés (dont nos temporaires) et les liens
 //!   symboliques.
+//! * Aucune lecture ne suit un lien symbolique : un lien posé dans le vault
+//!   (par erreur, ou par quelqu'un qui peut écrire dans le dossier) ne doit
+//!   pas faire lire `/etc/passwd` ni un autre fichier du serveur. Chaque
+//!   lecture vérifie que le chemin est un fichier ordinaire (`symlink_metadata`)
+//!   et que son chemin réel reste sous la racine du vault.
 //!
 //! Ici aussi les règles d'écriture d'une note (limites, secrets) et la
 //! conservation des clés inconnues de l'en-tête.
@@ -20,7 +25,9 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::modele::{CORPS_MAX, Frontmatter, NoteType, TAG_LONGUEUR_MAX, TAGS_MAX, valid_slug};
+use super::modele::{
+    CORPS_MAX, Frontmatter, NoteType, SLUG_MAX, TAG_LONGUEUR_MAX, TAGS_MAX, valid_slug,
+};
 
 /// Dossier des notes archivées, à la racine du vault.
 pub const ARCHIVES: &str = "archives";
@@ -111,14 +118,81 @@ impl Vault {
         Ok(())
     }
 
+    /// Refuse un chemin qui n'est pas un fichier ordinaire (un lien
+    /// symbolique, un dossier…) ou dont le chemin réel sort du vault. Un
+    /// fichier absent rend `NotFound`, comme une lecture ordinaire.
+    pub async fn verifier_fichier(&self, path: &Path) -> std::io::Result<()> {
+        let meta = tokio::fs::symlink_metadata(path).await?;
+        if !meta.file_type().is_file() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "pas un fichier ordinaire (lien symbolique ?) : refusé",
+            ));
+        }
+        self.verifier_sous_la_racine(path).await
+    }
+
+    /// Le chemin réel de `path` doit rester sous la racine réelle du vault.
+    async fn verifier_sous_la_racine(&self, path: &Path) -> std::io::Result<()> {
+        let racine = tokio::fs::canonicalize(&self.racine).await?;
+        let reel = tokio::fs::canonicalize(path).await?;
+        if reel.starts_with(&racine) {
+            Ok(())
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "chemin hors du vault : refusé",
+            ))
+        }
+    }
+
+    /// Lit une note. Ne suit aucun lien symbolique (voir `verifier_fichier`).
     pub async fn lire(&self, relatif: &str) -> std::io::Result<String> {
-        tokio::fs::read_to_string(self.absolu(relatif)).await
+        let path = self.absolu(relatif);
+        self.verifier_fichier(&path).await?;
+        tokio::fs::read_to_string(&path).await
+    }
+
+    /// Épingle (`vrai`) ou désépingle une note du vault : seule la clé
+    /// `pinned` de l'en-tête change (écriture atomique, le reste de
+    /// l'en-tête et le corps sont gardés, `updated` aussi). Rend `false` si la
+    /// note était déjà dans cet état. C'est l'unique moyen d'épingler côté
+    /// serveur : ni MCP ni l'API ne le permettent.
+    pub async fn epingler(&self, slug: &str, epingler: bool) -> anyhow::Result<bool> {
+        if !valid_slug(slug) {
+            anyhow::bail!(
+                "slug invalide « {slug} » : minuscules sans accent, chiffres et tirets, {SLUG_MAX} caractères au plus"
+            );
+        }
+        let fichiers = self.lister().await?;
+        let Some(fichier) = fichiers.iter().find(|f| f.slug == slug && !f.archived) else {
+            if fichiers.iter().any(|f| f.slug == slug) {
+                anyhow::bail!("« {slug} » est archivée : restaure-la d'abord");
+            }
+            anyhow::bail!("note inconnue : « {slug} »");
+        };
+        let contenu = self.lire(&fichier.chemin).await?;
+        let (mut fm, corps) = Frontmatter::parse(&contenu)
+            .map_err(|e| anyhow::anyhow!("en-tête illisible dans « {slug} » : {e}"))?;
+        if fm.pinned == epingler {
+            return Ok(false);
+        }
+        fm.pinned = epingler;
+        let neuf = composer(&fm, &cles_inconnues(&contenu), corps);
+        self.ecrire(&fichier.chemin, &neuf).await?;
+        Ok(true)
     }
 
     /// Écrit le fichier atomiquement (temporaire dans le même dossier, puis
     /// renommage). Rend sa date de modification et sa taille.
     pub async fn ecrire(&self, relatif: &str, contenu: &str) -> std::io::Result<(i64, i64)> {
         let path = self.absolu(relatif);
+        // Le dossier de destination ne doit pas être un lien qui sort du vault.
+        if let Some(parent) = path.parent()
+            && tokio::fs::try_exists(parent).await.unwrap_or(false)
+        {
+            self.verifier_sous_la_racine(parent).await?;
+        }
         ecrire_atomique(&path, contenu.as_bytes()).await?;
         let meta = tokio::fs::metadata(&path).await?;
         Ok((mtime_ns(&meta), meta.len() as i64))
@@ -154,6 +228,13 @@ impl Vault {
     pub async fn lister(&self) -> std::io::Result<Vec<Fichier>> {
         let mut out = Vec::new();
         for archived in [false, true] {
+            // Le dossier `archives` lui-même ne doit pas être un lien.
+            if archived {
+                match tokio::fs::symlink_metadata(self.racine.join(ARCHIVES)).await {
+                    Ok(meta) if meta.is_dir() => {}
+                    _ => continue,
+                }
+            }
             for t in NoteType::ALL {
                 let mut dir = self.racine.clone();
                 if archived {
@@ -164,6 +245,9 @@ impl Vault {
                 match tokio::fs::symlink_metadata(&dir).await {
                     Ok(meta) if meta.is_dir() => {}
                     _ => continue,
+                }
+                if self.verifier_sous_la_racine(&dir).await.is_err() {
+                    continue;
                 }
                 let mut entries = tokio::fs::read_dir(&dir).await?;
                 while let Some(entry) = entries.next_entry().await? {
@@ -227,7 +311,10 @@ impl Vault {
                 };
                 if meta.is_dir() {
                     pile.push((relatif, entry.path()));
-                } else if meta.file_type().is_file() && !est_temporaire(&name) {
+                } else if meta.file_type().is_file()
+                    && !est_temporaire(&name)
+                    && self.verifier_sous_la_racine(&entry.path()).await.is_ok()
+                {
                     out.push((relatif, entry.path()));
                 }
             }

@@ -33,10 +33,11 @@ use http_body_util::BodyExt;
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::SqlitePool;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
+use tokio::sync::Semaphore;
 
 use super::modele::{RUN_TAILLE_MAX, Run, RunResume, slugify};
-use super::quota::compte_valide;
+use super::quota::{GardeComptes, compte_valide};
 
 /// Dossier de préparation des dépôts, sous la racine des runs.
 const RECEPTION: &str = ".reception";
@@ -44,6 +45,31 @@ const RECEPTION: &str = ".reception";
 const CAPTURES_MAX: usize = 500;
 /// Runs par page de `GET /api/runs`.
 pub const PAGE: i64 = 50;
+/// Longueur maximale d'une ligne dont on extrait le texte et les images
+/// (8 Mio). Une ligne plus longue reste dans la transcription, mais n'est
+/// jamais gardée en mémoire : son rapport et ses images sont ignorés.
+pub const LIGNE_EXTRACTION_MAX: usize = 8 * 1024 * 1024;
+/// Octets de captures (décodées) gardés par run, au plus (40 Mio).
+pub const CAPTURES_OCTETS_MAX: u64 = 40 * 1024 * 1024;
+
+/// Un seul dépôt est lu à la fois : l'extraction d'une ligne peut prendre
+/// quelques dizaines de Mo, et le service n'a que 128 Mo. Les autres
+/// dépôts attendent leur tour (le flux est déjà sur le disque).
+static DEPOTS: Semaphore = Semaphore::const_new(1);
+
+/// Les plafonds de la lecture d'un dépôt (réglables par les tests).
+#[derive(Clone, Copy, Debug)]
+struct Limites {
+    ligne: usize,
+    captures_octets: u64,
+}
+
+impl Limites {
+    const DEFAUT: Limites = Limites {
+        ligne: LIGNE_EXTRACTION_MAX,
+        captures_octets: CAPTURES_OCTETS_MAX,
+    };
+}
 
 /// Les métadonnées d'un run (première ligne du dépôt).
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -92,11 +118,61 @@ pub fn nom_valide(nom: &str) -> bool {
         })
 }
 
-/// Ce que la lecture de la transcription a trouvé.
-#[derive(Default)]
-struct Extraction {
-    rapport: String,
-    captures: Vec<(Vec<u8>, &'static str)>,
+/// Lit une ligne sans jamais garder plus de `max` octets en mémoire.
+///
+/// Chaque morceau lu est aussitôt écrit dans `sortie` (la transcription,
+/// brute, avec sa fin de ligne). Les `max` premiers octets (sans la fin de
+/// ligne) vont dans `tampon` ; au-delà, le tampon est vidé et la ligne est
+/// dite « trop longue ». Rend `None` à la fin du flux, sinon `Some(trop
+/// longue)`.
+async fn lire_ligne<R, W>(
+    lecteur: &mut R,
+    tampon: &mut Vec<u8>,
+    max: usize,
+    mut sortie: Option<&mut W>,
+) -> std::io::Result<Option<bool>>
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    tampon.clear();
+    let mut vu = false;
+    let mut trop_longue = false;
+    loop {
+        let morceau = lecteur.fill_buf().await?;
+        if morceau.is_empty() {
+            if !vu {
+                return Ok(None);
+            }
+            // Dernière ligne sans fin de ligne : on la termine.
+            if let Some(sortie) = sortie.as_deref_mut() {
+                sortie.write_all(b"\n").await?;
+            }
+            return Ok(Some(trop_longue));
+        }
+        vu = true;
+        let (pris, fini) = match morceau.iter().position(|&b| b == b'\n') {
+            Some(i) => (i + 1, true),
+            None => (morceau.len(), false),
+        };
+        let donnees = &morceau[..pris];
+        if let Some(sortie) = sortie.as_deref_mut() {
+            sortie.write_all(donnees).await?;
+        }
+        if !trop_longue {
+            let contenu = donnees.strip_suffix(b"\n").unwrap_or(donnees);
+            if tampon.len() + contenu.len() > max {
+                trop_longue = true;
+                *tampon = Vec::new();
+            } else {
+                tampon.extend_from_slice(contenu);
+            }
+        }
+        lecteur.consume(pris);
+        if fini {
+            return Ok(Some(trop_longue));
+        }
+    }
 }
 
 /// Le texte d'un message de l'assistant, s'il en est un.
@@ -223,7 +299,7 @@ pub fn lire_run_md(text: &str) -> Option<(MetaRun, String)> {
 fn verifier(meta: &mut MetaRun, now: i64) -> Result<(), ErreurRun> {
     if !compte_valide(&meta.compte) {
         return Err(ErreurRun::Invalide(
-            "compte invalide : une étiquette (minuscules, chiffres, - et _), jamais une adresse"
+            "compte invalide : une étiquette (minuscules sans accent, chiffres et -, 24 caractères au plus), jamais une adresse"
                 .into(),
         ));
     }
@@ -244,11 +320,23 @@ pub async fn recevoir(
     racine: &Path,
     body: Body,
     now: i64,
+    comptes: &GardeComptes,
+) -> Result<RunResume, ErreurRun> {
+    recevoir_avec(pool, racine, body, now, comptes, Limites::DEFAUT).await
+}
+
+async fn recevoir_avec(
+    pool: &SqlitePool,
+    racine: &Path,
+    body: Body,
+    now: i64,
+    comptes: &GardeComptes,
+    limites: Limites,
 ) -> Result<RunResume, ErreurRun> {
     let nonce: u64 = rand::random();
     let tmp = racine.join(RECEPTION).join(format!("{nonce:016x}"));
     tokio::fs::create_dir_all(tmp.join("captures")).await?;
-    let result = preparer(pool, racine, &tmp, body, now).await;
+    let result = preparer(pool, racine, &tmp, body, now, comptes, limites).await;
     if tokio::fs::try_exists(&tmp).await.unwrap_or(false) {
         let _ = tokio::fs::remove_dir_all(&tmp).await;
     }
@@ -261,6 +349,8 @@ async fn preparer(
     tmp: &Path,
     mut body: Body,
     now: i64,
+    comptes: &GardeComptes,
+    limites: Limites,
 ) -> Result<RunResume, ErreurRun> {
     // 1. Le flux, sur le disque, compté.
     let brut = tmp.join("depot.jsonl");
@@ -281,51 +371,101 @@ async fn preparer(
         out.flush().await?;
     }
 
-    // 2. Métadonnées, transcription, rapport et captures.
-    let mut lines = BufReader::new(tokio::fs::File::open(&brut).await?).lines();
+    // 2. Métadonnées, transcription, rapport et captures : un dépôt à la
+    // fois, une ligne en mémoire à la fois, chaque capture sur le disque
+    // aussitôt décodée.
+    let _tour = DEPOTS
+        .acquire()
+        .await
+        .map_err(|e| ErreurRun::Interne(e.into()))?;
+    let mut lecteur = BufReader::with_capacity(64 * 1024, tokio::fs::File::open(&brut).await?);
     let mut meta: Option<MetaRun> = None;
     let mut transcript =
         BufWriter::new(tokio::fs::File::create(tmp.join("transcript.jsonl")).await?);
-    let mut extraction = Extraction::default();
-    while let Some(line) = lines.next_line().await? {
-        if meta.is_none() {
-            if line.trim().is_empty() {
-                continue;
+    let mut rapport = String::new();
+    let mut fichiers: Vec<(String, i64, &'static str)> = Vec::new();
+    let mut captures_octets: u64 = 0;
+    let mut tampon: Vec<u8> = Vec::new();
+    loop {
+        let trop_longue = if meta.is_none() {
+            // Première ligne (hors lignes vides) : les métadonnées, qui ne
+            // vont pas dans la transcription.
+            match lire_ligne(
+                &mut lecteur,
+                &mut tampon,
+                limites.ligne,
+                None::<&mut BufWriter<tokio::fs::File>>,
+            )
+            .await?
+            {
+                None => break,
+                Some(trop_longue) => {
+                    if tampon.iter().all(u8::is_ascii_whitespace) && !trop_longue {
+                        continue;
+                    }
+                    if trop_longue {
+                        return Err(ErreurRun::Invalide(
+                            "première ligne trop longue pour des métadonnées".into(),
+                        ));
+                    }
+                    let attendu = || {
+                        ErreurRun::Invalide(
+                            "première ligne : {\"memoire_run\": {…}} attendu".into(),
+                        )
+                    };
+                    let v: Value = serde_json::from_slice(&tampon).map_err(|_| attendu())?;
+                    let m = v.get("memoire_run").cloned().ok_or_else(attendu)?;
+                    meta = Some(serde_json::from_value(m).map_err(|e| {
+                        ErreurRun::Invalide(format!("métadonnées illisibles : {e}"))
+                    })?);
+                    continue;
+                }
             }
-            let v: Value = serde_json::from_str(&line).map_err(|_| {
-                ErreurRun::Invalide("première ligne : {\"memoire_run\": {…}} attendu".into())
-            })?;
-            let m = v.get("memoire_run").cloned().ok_or_else(|| {
-                ErreurRun::Invalide("première ligne : {\"memoire_run\": {…}} attendu".into())
-            })?;
-            meta = Some(
-                serde_json::from_value(m)
-                    .map_err(|e| ErreurRun::Invalide(format!("métadonnées illisibles : {e}")))?,
-            );
+        } else {
+            match lire_ligne(
+                &mut lecteur,
+                &mut tampon,
+                limites.ligne,
+                Some(&mut transcript),
+            )
+            .await?
+            {
+                None => break,
+                Some(trop_longue) => trop_longue,
+            }
+        };
+        if trop_longue {
             continue;
         }
-        transcript.write_all(line.as_bytes()).await?;
-        transcript.write_all(b"\n").await?;
-        if let Ok(v) = serde_json::from_str::<Value>(&line) {
-            if let Some(texte) = texte_assistant(&v) {
-                extraction.rapport = texte;
+        let Ok(v) = serde_json::from_slice::<Value>(&tampon) else {
+            continue;
+        };
+        if let Some(texte) = texte_assistant(&v) {
+            rapport = texte;
+        }
+        let mut trouvees = Vec::new();
+        images(&v, &mut trouvees);
+        for (octets, ext) in trouvees {
+            if fichiers.len() >= CAPTURES_MAX
+                || captures_octets + octets.len() as u64 > limites.captures_octets
+            {
+                continue;
             }
-            images(&v, &mut extraction.captures);
+            captures_octets += octets.len() as u64;
+            let nom = format!("{:03}.{ext}", fichiers.len() + 1);
+            tokio::fs::write(tmp.join("captures").join(&nom), &octets).await?;
+            fichiers.push((nom, octets.len() as i64, "capture"));
         }
     }
+    drop(tampon);
     transcript.flush().await?;
     drop(transcript);
+    drop(lecteur);
     tokio::fs::remove_file(&brut).await?;
     let mut meta = meta.ok_or_else(|| ErreurRun::Invalide("dépôt vide".into()))?;
     verifier(&mut meta, now)?;
 
-    let mut fichiers: Vec<(String, i64, &'static str)> = Vec::new();
-    for (i, (bytes, ext)) in extraction.captures.iter().enumerate() {
-        let nom = format!("{:03}.{ext}", i + 1);
-        tokio::fs::write(tmp.join("captures").join(&nom), bytes).await?;
-        fichiers.push((nom, bytes.len() as i64, "capture"));
-    }
-    let md = run_md(&meta, &extraction.rapport);
+    let md = run_md(&meta, &rapport);
     tokio::fs::write(tmp.join("run.md"), &md).await?;
     let taille_transcript = tokio::fs::metadata(tmp.join("transcript.jsonl"))
         .await?
@@ -339,6 +479,13 @@ async fn preparer(
             "transcription",
         ),
     );
+
+    // Le compte est permis (voir `GardeComptes`) ; le verrou est gardé
+    // jusqu'à l'indexation, pour que deux dépôts ne dépassent pas le plafond.
+    let _compte = comptes
+        .verifier(pool, &meta.compte)
+        .await
+        .map_err(ErreurRun::Invalide)?;
 
     // 3. Le dossier final : `<AAAA-MM-JJ>/<HHMMSS>-<agent>`.
     let debut = chrono::DateTime::from_timestamp(meta.debut, 0).unwrap_or_default();
@@ -700,6 +847,198 @@ mod tests {
         assert_eq!(back.fin, Some(160));
         assert_eq!(back.tokens, 42);
         assert_eq!(rapport, "Rapport\n");
+    }
+
+    // --- Dépôt : mémoire bornée (lignes, captures, un dépôt à la fois) ---
+
+    async fn banc() -> (SqlitePool, PathBuf) {
+        let n: u64 = rand::random();
+        let dir = std::env::temp_dir().join(format!("memoire-runs-{n:016x}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool =
+            crate::memoire::index::ouvrir(&format!("sqlite://{}", dir.join("index.db").display()))
+                .await
+                .unwrap();
+        (pool, dir.join("runs"))
+    }
+
+    fn ligne_image(octets: usize) -> String {
+        let data = STANDARD.encode(vec![7u8; octets]);
+        serde_json::json!({"type":"assistant","message":{"role":"assistant","content":[
+            {"type":"text","text":"Voir la capture."},
+            {"type":"image","source":{"type":"base64","media_type":"image/png","data":data}}
+        ]}})
+        .to_string()
+    }
+
+    const META: &str =
+        r#"{"memoire_run":{"compte":"perso","agent_type":"Explore","debut":1765190100}}"#;
+
+    #[tokio::test]
+    async fn lire_ligne_ne_garde_pas_une_ligne_trop_longue() {
+        let texte = format!(
+            "court
+{}
+dernier",
+            "x".repeat(10_000)
+        );
+        let mut lecteur = BufReader::with_capacity(64, texte.as_bytes());
+        let mut sortie: Vec<u8> = Vec::new();
+        let mut tampon = Vec::new();
+        let mut vues = Vec::new();
+        while let Some(trop) = lire_ligne(&mut lecteur, &mut tampon, 100, Some(&mut sortie))
+            .await
+            .unwrap()
+        {
+            vues.push((trop, tampon.len()));
+        }
+        assert_eq!(vues, vec![(false, 5), (true, 0), (false, 7)]);
+        // La transcription garde tout, fin de ligne comprise.
+        assert_eq!(
+            sortie,
+            format!(
+                "{texte}
+"
+            )
+            .as_bytes()
+        );
+    }
+
+    #[tokio::test]
+    async fn depot_ligne_au_dela_du_plafond_ecrite_mais_pas_extraite() {
+        let (pool, racine) = banc().await;
+        // Plus de 8 Mio sur une seule ligne : la capture est ignorée, la
+        // ligne reste dans la transcription, rien ne plante.
+        let enorme = ligne_image(7 * 1024 * 1024);
+        assert!(enorme.len() > LIGNE_EXTRACTION_MAX);
+        let ok = ligne_image(1000);
+        let corps = format!(
+            "{META}
+{enorme}
+{}
+{ok}
+",
+            r#"{"type":"assistant","message":{"role":"assistant","content":"Fin."}}"#
+        );
+        let run = recevoir(
+            &pool,
+            &racine,
+            Body::from(corps.clone()),
+            1_765_190_500,
+            &GardeComptes::default(),
+        )
+        .await
+        .unwrap();
+        let dir = dossier(&racine, &run.id);
+        let captures: Vec<_> = std::fs::read_dir(dir.join("captures"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(captures, vec!["001.png"]);
+        assert_eq!(
+            std::fs::metadata(dir.join("captures/001.png"))
+                .unwrap()
+                .len(),
+            1000
+        );
+        let transcription = std::fs::read_to_string(dir.join("transcript.jsonl")).unwrap();
+        assert!(transcription.contains(&enorme));
+        assert_eq!(transcription.lines().count(), 3);
+        let detail = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
+        assert!(
+            detail.rapport_md.starts_with("Voir la capture."),
+            "{}",
+            detail.rapport_md
+        );
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn depot_captures_ecrites_au_fil_de_l_eau_et_plafonnees() {
+        let (pool, racine) = banc().await;
+        let limites = Limites {
+            ligne: 2000,
+            captures_octets: 1500,
+        };
+        // Trois captures de 600 octets : la troisième dépasse 1500.
+        let l = ligne_image(600);
+        assert!(l.len() < limites.ligne);
+        let corps = format!(
+            "{META}
+{l}
+{l}
+{l}
+"
+        );
+        let run = recevoir_avec(
+            &pool,
+            &racine,
+            Body::from(corps),
+            1_765_190_500,
+            &GardeComptes::default(),
+            limites,
+        )
+        .await
+        .unwrap();
+        let detail = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
+        let captures: Vec<_> = detail
+            .fichiers
+            .iter()
+            .filter(|f| f.ends_with(".png"))
+            .collect();
+        assert_eq!(captures.len(), 2, "{:?}", detail.fichiers);
+        // Le dossier de préparation est vide : rien ne traîne.
+        assert_eq!(
+            std::fs::read_dir(racine.join(RECEPTION)).unwrap().count(),
+            0
+        );
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn depot_premiere_ligne_trop_longue_refusee() {
+        let (pool, racine) = banc().await;
+        let limites = Limites {
+            ligne: 100,
+            captures_octets: 100,
+        };
+        let meta = format!(
+            r#"{{"memoire_run":{{"compte":"perso","titre":"{}"}}}}"#,
+            "x".repeat(200)
+        );
+        let erreur = recevoir_avec(
+            &pool,
+            &racine,
+            Body::from(meta),
+            1,
+            &GardeComptes::default(),
+            limites,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(erreur, ErreurRun::Invalide(_)), "{erreur:?}");
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn un_seul_depot_a_la_fois() {
+        // Le permis est pris : un second dépôt attend sans rien lire.
+        let permis = DEPOTS.acquire().await.unwrap();
+        let (pool, racine) = banc().await;
+        let corps = format!(
+            "{META}
+"
+        );
+        let comptes = GardeComptes::default();
+        let attente = recevoir(&pool, &racine, Body::from(corps), 1, &comptes);
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(300), attente)
+                .await
+                .is_err(),
+            "le dépôt aurait dû attendre le permis"
+        );
+        drop(permis);
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
     }
 
     #[test]

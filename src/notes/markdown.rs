@@ -31,16 +31,37 @@ const HL_PREFIX: &str = "hl-";
 /// Grammaires de coloration, chargées à la première note contenant du code.
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 
-static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[]));
+static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[], false));
 
 /// Le nettoyage des notes de la mémoire : le même, plus les deux classes des
 /// liens wiki (sur `<a>` et `<span>`, et nulle part ailleurs).
 static WIKI_SANITIZER: LazyLock<Builder<'static>> =
-    LazyLock::new(|| sanitizer(&["wiki-lien", "wiki-manquant"]));
+    LazyLock::new(|| sanitizer(&["wiki-lien", "wiki-manquant"], true));
+
+/// Le nettoyage des rapports de run : celui des notes, sans classe de lien
+/// wiki, mais comme la mémoire sans image distante.
+static RUN_SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[], true));
+
+/// Une adresse d'image qui sort de dashu : avec un schéma (`http:`,
+/// `https:`, `data:`…) ou protocole relatif (`//hôte/…`). Seule une adresse
+/// relative est « locale ».
+fn est_distante(src: &str) -> bool {
+    let src = src.trim_start_matches(|c: char| c.is_whitespace() || c.is_control());
+    if src.starts_with("//") || src.starts_with('\\') || src.starts_with("/\\") {
+        return true;
+    }
+    let schema = src.split(['/', '?', '#']).next().unwrap_or("");
+    schema.contains(':')
+}
 
 /// Le nettoyeur ammonia. `classes` : les seules classes, hors coloration du
 /// code, qu'une note peut garder (des noms exacts, pas un motif).
-fn sanitizer(classes: &'static [&'static str]) -> Builder<'static> {
+/// `sans_images_distantes` : l'`src` d'un `<img>` qui sort de dashu est
+/// retiré. Une image distante se chargerait toute seule à l'ouverture de la
+/// page : elle révélerait l'adresse de Rémi et le moment de sa lecture à
+/// celui qui a écrit la note (ou le rapport), et pourrait porter des données
+/// dans l'adresse.
+fn sanitizer(classes: &'static [&'static str], sans_images_distantes: bool) -> Builder<'static> {
     let mut builder = Builder::default();
     builder
         // Cases à cocher des listes de tâches : `- [ ] à faire`. Le type et
@@ -54,7 +75,8 @@ fn sanitizer(classes: &'static [&'static str]) -> Builder<'static> {
         .add_tag_attributes("span", ["class"])
         .add_tag_attributes("code", ["class"])
         .add_tag_attributes("pre", ["class"])
-        .attribute_filter(move |_element, attribute, value| match attribute {
+        .attribute_filter(move |element, attribute, value| match attribute {
+            "src" if sans_images_distantes && element == "img" && est_distante(value) => None,
             "class" => {
                 let kept: Vec<&str> = value
                     .split_whitespace()
@@ -85,7 +107,17 @@ fn options() -> Options {
 /// Rend une note en HTML prêt à être inséré dans la page.
 pub fn render(markdown: &str) -> String {
     SANITIZER
-        .clean(&unsafe_html(markdown, options(), None))
+        .clean(&unsafe_html(markdown, options(), None, false))
+        .to_string()
+}
+
+/// Rend le rapport d'un run de la mémoire de Claude : comme [`render`], mais
+/// une image distante (`http:`, `https:`, `//`, `data:`) devient un simple
+/// lien, ou disparaît si elle est écrite en HTML. Un agent peut y avoir
+/// recopié du texte venu du web.
+pub fn render_run(markdown: &str) -> String {
+    RUN_SANITIZER
+        .clean(&unsafe_html(markdown, options(), None, true))
         .to_string()
 }
 
@@ -93,7 +125,9 @@ pub fn render(markdown: &str) -> String {
 /// avec les liens wiki d'Obsidian. `[[slug]]`, `[[slug|libellé]]` et
 /// `[[slug#titre]]` deviennent des liens vers `<base>/<slug>` ; ceux d'un bloc
 /// de code restent du texte. Tous les liens sont supposés vers une note qui
-/// existe ; voir [`render_wiki_with`] pour marquer les manquants.
+/// existe ; voir [`render_wiki_with`] pour marquer les manquants. Comme pour
+/// [`render_run`], une image distante n'est jamais chargée : elle devient un
+/// lien (Markdown) ou perd son adresse (HTML).
 pub fn render_wiki(markdown: &str, base: &str) -> String {
     render_wiki_with(markdown, base, |_| true)
 }
@@ -112,6 +146,7 @@ pub fn render_wiki_with(markdown: &str, base: &str, exists: impl Fn(&str) -> boo
             markdown,
             options() | Options::ENABLE_WIKILINKS,
             Some(&wiki),
+            true,
         ))
         .to_string()
 }
@@ -147,7 +182,12 @@ impl Wiki<'_> {
 
 /// Le HTML brut de la note, avant le nettoyage : tout ce qu'il contient est
 /// encore à ne pas croire.
-fn unsafe_html(markdown: &str, options: Options, wiki: Option<&Wiki>) -> String {
+fn unsafe_html(
+    markdown: &str,
+    options: Options,
+    wiki: Option<&Wiki>,
+    sans_images_distantes: bool,
+) -> String {
     let mut events = Vec::new();
     // Bloc de code en cours : (langage, contenu accumulé).
     let mut code: Option<(String, String)> = None;
@@ -155,6 +195,8 @@ fn unsafe_html(markdown: &str, options: Options, wiki: Option<&Wiki>) -> String 
     // (`Some("")` : lien wiki invalide, seul son texte reste), ou `None` pour
     // un lien ordinaire, que pulldown-cmark referme lui-même.
     let mut links: Vec<Option<&'static str>> = Vec::new();
+    // Pour chaque image ouverte, vrai si elle est devenue un lien.
+    let mut images: Vec<bool> = Vec::new();
 
     for event in Parser::new_ext(markdown, options) {
         match event {
@@ -187,6 +229,29 @@ fn unsafe_html(markdown: &str, options: Options, wiki: Option<&Wiki>) -> String 
                     links.push(Some(close));
                 }
                 None => links.push(Some("")),
+            },
+            Event::Start(Tag::Image {
+                dest_url,
+                title,
+                id,
+                ..
+            }) if sans_images_distantes && est_distante(&dest_url) => {
+                images.push(true);
+                events.push(Event::Start(Tag::Link {
+                    link_type: LinkType::Inline,
+                    dest_url,
+                    title,
+                    id,
+                }));
+                events.push(Event::Text("[image] ".into()));
+            }
+            Event::Start(start @ Tag::Image { .. }) => {
+                images.push(false);
+                events.push(Event::Start(start));
+            }
+            Event::End(TagEnd::Image) => match images.pop() {
+                Some(true) => events.push(Event::End(TagEnd::Link)),
+                _ => events.push(Event::End(TagEnd::Image)),
             },
             Event::Start(start @ Tag::Link { .. }) => {
                 links.push(None);
@@ -442,6 +507,68 @@ mod tests {
         let html = render_wiki("[x](https://example.com) [[a]]", "/memoire/n");
         assert!(html.contains(r#"href="https://example.com""#));
         assert!(html.contains("/memoire/n/a"));
+    }
+
+    #[test]
+    fn images_distantes_deviennent_des_liens_dans_la_memoire() {
+        for rendu in [
+            |m: &str| render_wiki(m, "/memoire/n"),
+            |m: &str| render_run(m),
+        ] {
+            let html = rendu(
+                "![logo](https://exemple.test/p.png) ![x](//exemple.test/p.png) ![y](data:image/png;base64,AAAA) ![ok](captures/001.png)",
+            );
+            assert!(!html.contains("<img src=\"https:"), "{html}");
+            assert!(!html.contains("<img src=\"//"), "{html}");
+            assert!(!html.contains("data:"), "{html}");
+            // En lien, l'adresse reste visible et cliquable, rien ne se charge.
+            assert!(
+                html.contains(r#"<a href="https://exemple.test/p.png""#),
+                "{html}"
+            );
+            assert!(html.contains("[image] logo</a>"), "{html}");
+            // Une image relative reste une image.
+            assert!(html.contains(r#"<img src="captures/001.png""#), "{html}");
+            // En HTML brut : l'adresse est retirée, l'élément ne charge rien.
+            let brut = rendu(
+                r#"<img src="http://exemple.test/t.gif" alt="a"><img src="HTTPS://exemple.test/u.gif"><img src=" //exemple.test/v.gif"><img src="/local.png">"#,
+            );
+            for banni in ["http://", "HTTPS://", "//exemple"] {
+                assert!(!brut.contains(banni), "{banni} : {brut}");
+            }
+            assert!(brut.contains(r#"src="/local.png""#), "{brut}");
+        }
+        // `render` (les notes de dashu) ne change pas.
+        assert!(
+            render("![l](https://exemple.test/p.png)")
+                .contains(r#"<img src="https://exemple.test/p.png""#)
+        );
+    }
+
+    #[test]
+    fn adresses_d_image_distantes() {
+        for distante in [
+            "http://a/b.png",
+            "https://a/b.png",
+            "//a/b.png",
+            "data:image/png;base64,AA",
+            "  https://a/b.png",
+            "\\a\\b.png",
+            "javascript:x",
+        ] {
+            assert!(est_distante(distante), "{distante}");
+        }
+        for locale in [
+            "b.png",
+            "./b.png",
+            "/b.png",
+            "../b.png",
+            "a/b:c.png",
+            "?x=a:b",
+            "#a:b",
+        ] {
+            assert!(!est_distante(locale), "{locale}");
+        }
     }
 
     #[test]

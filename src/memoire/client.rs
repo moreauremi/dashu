@@ -9,13 +9,18 @@
 //!
 //! Les réponses sont les DTO de [`super::modele`].
 
+use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
+use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
 
-use super::modele::{Graphe, Note, NoteResume, QuotaEtat, Run, RunResume};
+use super::modele::{Graphe, Note, NoteResume, Run, RunResume};
+use super::quota::Verdict;
 use crate::config::MemoireConfig;
 
 /// Message montré quand le service ne répond pas.
@@ -68,8 +73,33 @@ pub struct Fichier {
     pub bytes: Vec<u8>,
 }
 
+/// Le zip du vault en cours de lecture. Il se lit comme un fichier ; s'il a
+/// été arrêté (trop gros, coupé par le service), la fin du flux est une
+/// erreur, pas un EOF.
+pub struct FluxZip {
+    lecteur: tokio::io::DuplexStream,
+    echec: Arc<AtomicBool>,
+}
+
+impl AsyncRead for FluxZip {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let avant = buf.filled().len();
+        let result = Pin::new(&mut self.lecteur).poll_read(cx, buf);
+        if matches!(result, Poll::Ready(Ok(()))
+            if buf.filled().len() == avant && self.echec.load(Ordering::SeqCst))
+        {
+            return Poll::Ready(Err(std::io::Error::other("zip du vault interrompu")));
+        }
+        result
+    }
+}
+
 /// Le quota en cache : l'heure de lecture, et ce qu'elle a donné.
-type Cached = Option<(Instant, Result<Arc<QuotaEtat>, MemoireError>)>;
+type Cached = Option<(Instant, Result<Arc<Verdict>, MemoireError>)>;
 
 /// Le service de la mémoire, tel que dashu le voit.
 pub struct Memoire {
@@ -109,7 +139,8 @@ impl Memoire {
     }
 
     /// Un `GET` : `path` commence par `/api/`, `query` est encodé ici.
-    /// Rend le statut, le type annoncé et le corps (limité à `max` octets).
+    /// Rend le type annoncé et le corps, lu au fil de l'eau et limité à `max`
+    /// octets (au-delà, la lecture s'arrête : jamais tout en mémoire).
     async fn get(
         &self,
         path: &str,
@@ -117,6 +148,36 @@ impl Memoire {
         timeout: Duration,
         max: usize,
     ) -> Result<(String, Vec<u8>), MemoireError> {
+        let (content_type, mut response) = self.envoyer(path, query, timeout, max).await?;
+        let mut bytes: Vec<u8> = Vec::new();
+        loop {
+            match response.chunk().await {
+                Ok(Some(chunk)) => {
+                    if bytes.len() + chunk.len() > max {
+                        tracing::warn!(chemin = path, "mémoire : réponse trop grosse");
+                        return Err(MemoireError::Unreachable);
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    tracing::warn!(chemin = path, erreur = %error.without_url(), "mémoire : réponse coupée");
+                    return Err(MemoireError::Unreachable);
+                }
+            }
+        }
+        Ok((content_type, bytes))
+    }
+
+    /// Envoie le `GET` et vérifie le statut (redirection, taille annoncée,
+    /// 404, refus) ; le corps d'une réponse réussie reste à lire.
+    async fn envoyer(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        timeout: Duration,
+        max: usize,
+    ) -> Result<(String, reqwest::Response), MemoireError> {
         let response = self
             .http
             .get(format!("{}{path}", self.url))
@@ -149,16 +210,8 @@ impl Memoire {
             .and_then(|v| v.to_str().ok())
             .unwrap_or_default()
             .to_string();
-        let bytes = response.bytes().await.map_err(|error| {
-            tracing::warn!(chemin = path, erreur = %error.without_url(), "mémoire : réponse coupée");
-            MemoireError::Unreachable
-        })?;
-        if bytes.len() > max {
-            tracing::warn!(chemin = path, "mémoire : réponse trop grosse");
-            return Err(MemoireError::Unreachable);
-        }
         if status.is_success() {
-            return Ok((content_type, bytes.to_vec()));
+            return Ok((content_type, response));
         }
         if status == StatusCode::NOT_FOUND {
             return Err(MemoireError::NotFound);
@@ -252,17 +305,50 @@ impl Memoire {
         })
     }
 
-    /// Le vault entier, en zip.
-    pub async fn vault_zip(&self) -> Result<Vec<u8>, MemoireError> {
-        let (_, bytes) = self
-            .get("/api/vault.zip", &[], ZIP_TIMEOUT, FILE_MAX)
+    /// Le vault entier, en zip, lu au fil de l'eau : l'appelant le relaie au
+    /// navigateur sans le garder en mémoire. Au plus `FILE_MAX` octets et
+    /// `ZIP_TIMEOUT` en tout (le délai de la requête couvre le corps) ; au-delà,
+    /// ou si le service coupe, la lecture se termine par une erreur (le
+    /// navigateur ne prend pas un zip tronqué pour un zip complet).
+    pub async fn vault_zip(&self) -> Result<FluxZip, MemoireError> {
+        let (_, mut response) = self
+            .envoyer("/api/vault.zip", &[], ZIP_TIMEOUT, FILE_MAX)
             .await?;
-        Ok(bytes)
+        let (mut ecrivain, lecteur) = tokio::io::duplex(64 * 1024);
+        let echec = Arc::new(AtomicBool::new(false));
+        let drapeau = echec.clone();
+        tokio::spawn(async move {
+            let mut total = 0usize;
+            loop {
+                match response.chunk().await {
+                    Ok(Some(chunk)) => {
+                        total += chunk.len();
+                        if total > FILE_MAX {
+                            tracing::warn!("mémoire : zip du vault trop gros, arrêté");
+                            drapeau.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        if ecrivain.write_all(&chunk).await.is_err() {
+                            // Le navigateur est parti.
+                            break;
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(erreur = %error.without_url(), "mémoire : zip du vault coupé");
+                        drapeau.store(true, Ordering::SeqCst);
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(FluxZip { lecteur, echec })
     }
 
-    /// Le quota de tous les comptes et l'alerte du gardien, en cache 60
-    /// secondes (un échec, 15 secondes).
-    pub async fn quota(&self) -> Result<Arc<QuotaEtat>, MemoireError> {
+    /// Le quota de tous les comptes, l'alerte du gardien, le rythme cumulé et
+    /// le compte conseillé (ces deux-là seulement si le service les envoie),
+    /// en cache 60 secondes (un échec, 15 secondes).
+    pub async fn quota(&self) -> Result<Arc<Verdict>, MemoireError> {
         let mut cache = self.quota.lock().await;
         if let Some((at, result)) = cache.as_ref() {
             let ttl = if result.is_ok() {
@@ -274,10 +360,7 @@ impl Memoire {
                 return result.clone();
             }
         }
-        let result = self
-            .json::<QuotaEtat>("/api/quota", &[])
-            .await
-            .map(Arc::new);
+        let result = self.json::<Verdict>("/api/quota", &[]).await.map(Arc::new);
         *cache = Some((Instant::now(), result.clone()));
         result
     }
@@ -304,6 +387,16 @@ fn slug_segment(slug: &str) -> Result<&str, MemoireError> {
     } else {
         Err(invalid())
     }
+}
+
+/// Un nom de capture qu'on relaie : un nom de fichier valable qui finit en
+/// `.png`, `.jpg`, `.jpeg` ou `.webp`. Tout autre nom (rapport, transcription)
+/// n'a aucune raison d'aller jusqu'au service.
+pub fn image_name(name: &str) -> bool {
+    valid_file_name(name)
+        && name.rsplit_once('.').is_some_and(|(stem, ext)| {
+            !stem.is_empty() && ["png", "jpg", "jpeg", "webp"].contains(&ext)
+        })
 }
 
 /// Un nom de fichier de run : lettres minuscules, chiffres, `.`, `-` et `_`,
@@ -366,6 +459,17 @@ mod tests {
             assert!(slug_segment(bad).is_err(), "{bad}");
         }
         assert!(valid_file_name("001.png"));
+        assert!(image_name("001.png") && image_name("a.jpg") && image_name("a.webp"));
+        for non_image in [
+            "run.md",
+            "transcript.jsonl",
+            "a.gif",
+            "png",
+            ".png",
+            "a.html",
+        ] {
+            assert!(!image_name(non_image), "{non_image}");
+        }
         for bad in [
             "", "../a.png", "a/b.png", "A.png", ".png", "a b.png", "a..png",
         ] {

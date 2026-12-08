@@ -6,17 +6,24 @@
 #   memoire-backup vault <horodatage>   le vault seulement (tests)
 #
 # - L'index (SQLite) : `dashu backup` fait une copie à chaud (VACUUM INTO)
-#   sans arrêter le service, puis la rouvre pour la vérifier. Fichier
-#   index-<horodatage>.db.
+#   sans arrêter le service, puis la rouvre pour la vérifier. Il tourne sous
+#   l'utilisateur memoire et écrit dans un dossier de préparation à lui ;
+#   root copie ensuite le fichier dans /var/backups/memoire, sans suivre de
+#   lien, et le revérifie. Fichier index-<horodatage>.db.
 # - Le vault (les notes Markdown) : un instantané vault-<horodatage>, dossier
 #   complet mais incrémental. Un fichier inchangé depuis la veille n'est pas
 #   recopié : c'est un lien dur vers l'instantané précédent (rsync
-#   --link-dest), comme dashu-backup-files.
+#   --link-dest), comme dashu-backup-files. C'est root qui lit le vault, que
+#   memoire peut modifier : rsync ne suit aucun lien symbolique (ni -L ni -K ;
+#   --safe-links ignore ceux qui sortent du vault, --no-D les fichiers
+#   spéciaux).
 # - Les runs ne sont pas sauvegardés : le service les efface lui-même au bout
 #   de 90 jours.
 #
 # Tout va dans /var/backups/memoire, sur le second disque (ssd2) : chaque
-# sauvegarde est sur un autre disque que ce qu'elle protège. Sont gardés
+# sauvegarde est sur un autre disque que ce qu'elle protège. Ce dossier est à
+# root (0700) : memoire, qui écrit dans le vault, ne peut ni y lire ni y
+# remplacer quoi que ce soit. Sont gardés
 # 14 jours les sauvegardes de la nuit, 30 jours celles faites avant une mise à
 # jour ou une restauration (memoire-restore remet ensemble un index et son
 # vault).
@@ -34,6 +41,56 @@ KEEP_SAFE_DAYS=30
 # Un instantané de la nuit : vault-AAAA-MM-JJ_HHMMSS (ni partiel, ni « avant
 # restauration »).
 NUIT='.*/vault-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}'
+
+# Le dossier des sauvegardes est à root, 0700, et n'est pas un lien. Une
+# installation d'avant ce réglage l'avait à memoire : root le reprend (et son
+# contenu, sans suivre de lien). Hors root (tests), on ne vérifie que le lien.
+securiser_dossier() {
+  if [ -L "$DIR" ]; then
+    echo "$DIR est un lien symbolique : refusé." >&2
+    exit 5
+  fi
+  [ "$(id -u)" -eq 0 ] || return 0
+  if [ -d "$DIR" ] && [ "$(stat -c %u "$DIR")" != 0 ]; then
+    echo "Les sauvegardes appartenaient à memoire : elles passent à root (0700)." >&2
+    chown -hR root:root "$DIR"
+  fi
+  install -d -o root -g root -m 700 "$DIR"
+  [ "$(stat -c %u "$DIR")" = 0 ] || {
+    echo "$DIR n'appartient pas à root : refusé." >&2
+    exit 5
+  }
+}
+
+# Le binaire de l'index tourne sous l'utilisateur memoire, qui ne doit rien
+# pouvoir écrire dans $DIR (à root, 0700) : il écrit dans un dossier de
+# préparation à lui ($STAGE), puis root copie le fichier SANS suivre de lien,
+# le revérifie et le range sous son nom définitif. Un lien posé par memoire à
+# la place du fichier est refusé, jamais suivi.
+STAGE="${MEMOIRE_STAGE_DIR:-/var/lib/memoire/sauvegarde-en-cours}"
+
+sauvegarder_index() { # sauvegarder_index <destination, dans $DIR>
+  local dest="$1" nom
+  nom="$(basename "$dest")"
+  rm -rf "$STAGE"
+  install -d -o memoire -g memoire -m 700 "$STAGE"
+  runuser -u memoire -- env DATABASE_URL=sqlite:///var/lib/memoire/index.db \
+    /usr/local/bin/dashu backup "$STAGE/$nom"
+  if [ -L "$STAGE" ] || [ ! -f "$STAGE/$nom" ] || [ -L "$STAGE/$nom" ]; then
+    echo "La copie de l'index n'est pas un fichier ordinaire (lien ou fichier absent) : refusée." >&2
+    rm -rf "$STAGE"
+    return 1
+  fi
+  cp -P --no-preserve=all "$STAGE/$nom" "$dest.partiel"
+  rm -rf "$STAGE"
+  if [ -L "$dest.partiel" ] || [ ! -f "$dest.partiel" ] ||
+    [ "$(sqlite3 -readonly "$dest.partiel" 'PRAGMA integrity_check;' 2>/dev/null || true)" != ok ]; then
+    rm -f "$dest.partiel"
+    echo "La copie de l'index est abîmée : refusée." >&2
+    return 1
+  fi
+  mv "$dest.partiel" "$dest"
+}
 
 valid_stamp() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]]; }
 
@@ -57,7 +114,7 @@ snapshot_vault() { # snapshot_vault <horodatage>
   prev="$(latest)"
   rm -rf "$work"
   # lost+found : le dossier de l'ext4 d'un volume monté, pas une note.
-  rsync -a --delete --exclude '/lost+found/' ${prev:+--link-dest="$prev"} "$VAULT/" "$work/"
+  rsync -a --no-D --safe-links --delete --exclude '/lost+found/' ${prev:+--link-dest="$prev"} "$VAULT/" "$work/"
   mv "$work" "$snap"
   # L'âge d'un instantané est celui de sa création (rsync recopie la date du
   # dossier source).
@@ -80,6 +137,7 @@ if [ "${1:-}" = vault ]; then
     echo "usage : memoire-backup vault <AAAA-MM-JJ_HHMMSS>" >&2
     exit 2
   }
+  securiser_dossier
   snapshot_vault "$2"
   exit 0
 fi
@@ -93,11 +151,10 @@ fi
 if ! mountpoint -q "$DIR"; then
   echo "Attention : aucun volume monté sur $DIR, les sauvegardes restent sur le disque du système." >&2
 fi
-install -d -o memoire -g memoire -m 750 "$DIR"
+securiser_dossier
 
 STAMP="$(date +%F_%H%M%S)"
-runuser -u memoire -- env DATABASE_URL=sqlite:///var/lib/memoire/index.db \
-  /usr/local/bin/dashu backup "$DIR/index-$STAMP.db"
+sauvegarder_index "$DIR/index-$STAMP.db"
 snapshot_vault "$STAMP"
 purge
 echo "$DIR/index-$STAMP.db"

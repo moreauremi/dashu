@@ -22,8 +22,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use super::modele::{
-    Alerte, FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Fenetre, NIVEAU_BASCULER,
-    NIVEAU_PREPARER, QUOTA_ALERTE, QUOTA_BASCULE, QuotaCompte, QuotaEtat, QuotaReleve, rythme,
+    Alerte, COMPTES_MAX, FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Fenetre,
+    NIVEAU_BASCULER, NIVEAU_PREPARER, QUOTA_ALERTE, QUOTA_BASCULE, QuotaCompte, QuotaEtat,
+    QuotaReleve, rythme,
 };
 
 /// Un relevé tel que l'index le garde.
@@ -62,21 +63,107 @@ pub struct Verdict {
     pub conseille: Option<String>,
 }
 
-/// Une étiquette de compte : 1 à 32 caractères, minuscules (accents
-/// permis), chiffres, `-` et `_`. Jamais une adresse e-mail.
+/// Une étiquette de compte : 1 à 24 caractères parmi `a-z`, `0-9` et `-`.
+/// Jamais une adresse e-mail.
 pub fn compte_valide(compte: &str) -> bool {
-    let n = compte.chars().count();
-    (1..=32).contains(&n)
+    (1..=24).contains(&compte.len())
         && compte
-            .chars()
-            .all(|c| c.is_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Les comptes que le service accepte. Un jeton « journal » volé pourrait
+/// sinon créer des comptes à volonté, et leurs étiquettes finiraient dans
+/// `contexte`, lu par Claude au début de chaque session.
+///
+/// * `MEMOIRE_COMPTES` réglé (étiquettes séparées par des virgules) : ces
+///   comptes seulement ;
+/// * sinon : `COMPTES_MAX` comptes distincts au plus, de tous les temps
+///   (relevés de quota et runs confondus) ; un cinquième est refusé.
+#[derive(Default)]
+pub struct GardeComptes {
+    /// Les comptes permis, si `MEMOIRE_COMPTES` est réglé.
+    pub autorises: Option<Vec<String>>,
+    /// Pris pendant « vérifier puis enregistrer » : deux dépôts en même
+    /// temps ne dépassent pas le plafond.
+    verrou: tokio::sync::Mutex<()>,
+}
+
+impl GardeComptes {
+    pub fn new(autorises: Option<Vec<String>>) -> Self {
+        GardeComptes {
+            autorises,
+            verrou: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// Lit `MEMOIRE_COMPTES` : étiquettes séparées par des virgules ; les
+    /// étiquettes invalides sont ignorées. `None` si la variable est vide ou
+    /// absente.
+    pub fn depuis_texte(texte: Option<&str>) -> Option<Vec<String>> {
+        let liste: Vec<String> = texte?
+            .split(',')
+            .map(|c| c.trim().to_string())
+            .filter(|c| compte_valide(c))
+            .collect();
+        (!liste.is_empty()).then_some(liste)
+    }
+
+    /// Vérifie qu'un compte peut écrire ; l'appelant garde le verrou rendu
+    /// jusqu'à avoir enregistré son relevé ou son run.
+    pub async fn verifier(
+        &self,
+        pool: &SqlitePool,
+        compte: &str,
+    ) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
+        self.verifier_tous(pool, &[compte]).await
+    }
+
+    /// Comme `verifier`, pour plusieurs comptes d'un coup (un seul verrou).
+    pub async fn verifier_tous(
+        &self,
+        pool: &SqlitePool,
+        comptes: &[&str],
+    ) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
+        let garde = self.verrou.lock().await;
+        if let Some(autorises) = &self.autorises {
+            return match comptes.iter().find(|c| !autorises.iter().any(|a| a == **c)) {
+                None => Ok(garde),
+                Some(c) => Err(format!(
+                    "compte « {c} » refusé : le service n'accepte que les comptes de MEMOIRE_COMPTES"
+                )),
+            };
+        }
+        let connus: Vec<(String,)> =
+            sqlx::query_as("SELECT compte FROM quota UNION SELECT compte FROM runs")
+                .fetch_all(pool)
+                .await
+                .map_err(|e| {
+                    tracing::error!("comptes connus : {e}");
+                    "erreur interne".to_string()
+                })?;
+        let mut nouveaux: Vec<&str> = Vec::new();
+        for c in comptes {
+            if !connus.iter().any(|(k,)| k == c) && !nouveaux.contains(c) {
+                nouveaux.push(c);
+            }
+        }
+        if let Some(premier) = nouveaux.first()
+            && connus.len() + nouveaux.len() > COMPTES_MAX
+        {
+            return Err(format!(
+                "compte « {premier} » refusé : {COMPTES_MAX} comptes distincts au plus (réglage MEMOIRE_COMPTES pour nommer ceux qui sont permis)"
+            ));
+        }
+        Ok(garde)
+    }
 }
 
 /// Vérifie un relevé reçu ; message en français.
 pub fn valider(releve: &QuotaReleve) -> Result<(), String> {
     if !compte_valide(&releve.compte) {
         return Err(
-            "étiquette de compte invalide : minuscules, chiffres, - et _, 32 caractères au plus"
+            "étiquette de compte invalide : minuscules sans accent, chiffres et -, 24 caractères au plus"
                 .into(),
         );
     }
@@ -343,8 +430,23 @@ mod tests {
     #[test]
     fn comptes() {
         assert!(compte_valide("perso"));
-        assert!(compte_valide("école"));
+        assert!(compte_valide("perso-2"));
+        assert!(compte_valide(&"a".repeat(24)));
+        assert!(!compte_valide(&"a".repeat(25)));
+        assert!(!compte_valide("école"));
+        assert!(!compte_valide("a_b"));
+        assert!(!compte_valide("Perso"));
         assert!(!compte_valide("remi@example.com"));
         assert!(!compte_valide(""));
+    }
+
+    #[test]
+    fn comptes_de_l_environnement() {
+        assert_eq!(GardeComptes::depuis_texte(None), None);
+        assert_eq!(GardeComptes::depuis_texte(Some(" , ")), None);
+        assert_eq!(
+            GardeComptes::depuis_texte(Some("perso, taff,Mauvais,a@b")),
+            Some(vec!["perso".to_string(), "taff".to_string()])
+        );
     }
 }

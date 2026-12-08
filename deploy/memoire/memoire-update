@@ -10,6 +10,9 @@
 #
 # - Archive qui ne correspond pas à son empreinte (SHA256SUMS) : rien ne
 #   change en service.
+# - L'instantané de l'index passe par un dossier de préparation de memoire,
+#   puis root le copie sans suivre de lien dans /var/backups/memoire (à
+#   root, 0700) : voir memoire-backup.
 # - Même version que celle en service : « Déjà à jour ».
 # - Sinon : instantané de l'index (avant-maj-*.db dans /var/backups/memoire),
 #   ancien binaire gardé (/usr/local/bin/dashu.prev), échange d'un coup, puis
@@ -38,6 +41,36 @@ exec 9>/run/memoire-maintenance.lock
 flock -n 9 || {
   echo "Une autre opération (mise à jour ou restauration) est en cours : attends qu'elle se termine." >&2
   exit 1
+}
+
+# Le binaire de l'index tourne sous l'utilisateur memoire, qui ne doit rien
+# pouvoir écrire dans $DIR (à root, 0700) : il écrit dans un dossier de
+# préparation à lui ($STAGE), puis root copie le fichier SANS suivre de lien,
+# le revérifie et le range sous son nom définitif. Un lien posé par memoire à
+# la place du fichier est refusé, jamais suivi.
+STAGE="${MEMOIRE_STAGE_DIR:-/var/lib/memoire/sauvegarde-en-cours}"
+
+sauvegarder_index() { # sauvegarder_index <destination, dans $DIR>
+  local dest="$1" nom
+  nom="$(basename "$dest")"
+  rm -rf "$STAGE"
+  install -d -o memoire -g memoire -m 700 "$STAGE"
+  runuser -u memoire -- env DATABASE_URL=sqlite:///var/lib/memoire/index.db \
+    /usr/local/bin/dashu backup "$STAGE/$nom"
+  if [ -L "$STAGE" ] || [ ! -f "$STAGE/$nom" ] || [ -L "$STAGE/$nom" ]; then
+    echo "La copie de l'index n'est pas un fichier ordinaire (lien ou fichier absent) : refusée." >&2
+    rm -rf "$STAGE"
+    return 1
+  fi
+  cp -P --no-preserve=all "$STAGE/$nom" "$dest.partiel"
+  rm -rf "$STAGE"
+  if [ -L "$dest.partiel" ] || [ ! -f "$dest.partiel" ] ||
+    [ "$(sqlite3 -readonly "$dest.partiel" 'PRAGMA integrity_check;' 2>/dev/null || true)" != ok ]; then
+    rm -f "$dest.partiel"
+    echo "La copie de l'index est abîmée : refusée." >&2
+    return 1
+  fi
+  mv "$dest.partiel" "$dest"
 }
 
 healthy() {
@@ -79,8 +112,8 @@ replace_binary() {
   local snap=""
   if [ -f "$DB" ]; then
     snap="$SAUVEGARDES/avant-maj-$(date +%F_%H%M%S).db"
-    install -d -o memoire -g memoire -m 750 "$SAUVEGARDES"
-    runuser -u memoire -- env DATABASE_URL=sqlite:///var/lib/memoire/index.db /usr/local/bin/dashu backup "$snap"
+    install -d -o root -g root -m 700 "$SAUVEGARDES"
+    sauvegarder_index "$snap"
   fi
   cp /usr/local/bin/dashu /usr/local/bin/dashu.prev
   install -m 755 "$1" /usr/local/bin/.dashu.new
@@ -92,8 +125,13 @@ replace_binary() {
   systemctl stop memoire
   install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu
   if [ -n "$snap" ]; then
-    rm -f "$DB-wal" "$DB-shm"
-    install -o memoire -g memoire -m 640 "$snap" "$DB"
+    # Jamais un lien : install suivrait le lien jusqu'à un autre fichier.
+    if [ -L "$snap" ] || [ ! -f "$snap" ]; then
+      echo "L'instantané $snap n'est pas un fichier ordinaire : index non remis en place."
+    else
+      rm -f "$DB-wal" "$DB-shm"
+      install -o memoire -g memoire -m 640 "$snap" "$DB"
+    fi
   fi
   # Les redémarrages ratés de la nouvelle version ont pu épuiser le quota de
   # systemd (« start request repeated too quickly ») : on le remet à zéro.

@@ -347,7 +347,7 @@ async fn render(
             for space in &ctx.spaces {
                 page.space_tools.insert(
                     space.id,
-                    registry::load(&state.db, ctx.user.id, space.id).await?,
+                    registry::load(state, ctx.user.id, space.id).await?,
                 );
             }
             (page.new_color, page.new_icon) = spaces::suggestion(&ctx.spaces);

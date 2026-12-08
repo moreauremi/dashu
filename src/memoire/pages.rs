@@ -31,6 +31,7 @@ use super::modele::{
     FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType, QUOTA_ALERTE, QuotaCompte,
     QuotaEtat, rythme,
 };
+use super::quota::Verdict;
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::notes::markdown;
@@ -92,7 +93,7 @@ pub struct Banner {
 /// service injoignable n'ajoute rien : la page dit déjà pourquoi.
 async fn banner(memoire: &Memoire) -> Option<Banner> {
     let quota = memoire.quota().await.ok()?;
-    banner_of(&quota)
+    banner_of(&quota.etat)
 }
 
 /// L'alerte d'un quota déjà lu, en bandeau : « Bascule maintenant vers le
@@ -598,13 +599,13 @@ pub async fn runs(
         Ok(runs) => runs,
         Err(error) => return error_page(&ctx, "runs", &error).await,
     };
-    let banner = quota.as_ref().ok().and_then(|q| banner_of(q));
+    let banner = quota.as_ref().ok().and_then(|q| banner_of(&q.etat));
 
     // Les comptes connus du quota, et ceux des runs montrés ; les statuts
     // habituels, et ceux des runs montrés.
     let mut accounts: BTreeSet<String> = runs.iter().map(|r| r.compte.clone()).collect();
     if let Ok(quota) = &quota {
-        accounts.extend(quota.comptes.iter().map(|c| c.compte.clone()));
+        accounts.extend(quota.etat.comptes.iter().map(|c| c.compte.clone()));
     }
     accounts.extend(account.clone());
     let mut statuses: BTreeSet<String> = ["ok", "echec"].map(String::from).into();
@@ -749,7 +750,7 @@ pub async fn run(
         tools: resume.outils,
         tokens: thousands(resume.tokens),
         // Le rapport est le texte d'un agent : même nettoyage que les notes.
-        report_html: markdown::render(&run.rapport_md),
+        report_html: markdown::render_run(&run.rapport_md),
         shots,
     }))
 }
@@ -783,6 +784,11 @@ pub async fn run_file(
     Path((day, run, name)): Path<(String, String, String)>,
 ) -> AppResult<Response> {
     let (_ctx, memoire) = entered!(state, ctx);
+    // Seules les captures sont relayées : tout autre nom (rapport,
+    // transcription) est refusé ici, sans appeler le service.
+    if !crate::memoire::client::image_name(&name) {
+        return Err(AppError::NotFound);
+    }
     let id = format!("{day}/{run}");
     let file = match memoire.run_file(&id, &name).await {
         Ok(file) => file,
@@ -930,9 +936,18 @@ fn advised_account(accounts: &[QuotaCompte], now: i64) -> Option<String> {
         .map(|(name, _)| name)
 }
 
-/// Ce que la page « Quota » montre, calculé à l'instant `now`.
-fn quota_view(quota: &QuotaEtat, now: i64) -> QuotaView {
-    let advised = advised_account(&quota.comptes, now);
+/// Ce que la page « Quota » montre, à l'instant `now`. Le rythme cumulé et
+/// le compte conseillé viennent du service quand il les envoie (une seule
+/// source de vérité, `memoire::quota`) ; le calcul d'ici ne sert que si le
+/// service ne les envoie pas (service plus ancien).
+fn quota_view(verdict: &Verdict, now: i64) -> QuotaView {
+    let quota = &verdict.etat;
+    let du_service = verdict.cumul.is_some() || verdict.conseille.is_some();
+    let advised = if du_service {
+        verdict.conseille.clone()
+    } else {
+        advised_account(&quota.comptes, now)
+    };
     let accounts: Vec<AccountView> = quota
         .comptes
         .iter()
@@ -983,6 +998,10 @@ fn quota_view(quota: &QuotaEtat, now: i64) -> QuotaView {
             })
             .collect(),
     );
+    let (seven, pace) = match &verdict.cumul {
+        Some(cumul) => (Some(cumul.pourcentage), Some(cumul.rythme)),
+        None => (seven, pace),
+    };
     let total = match (seven, pace) {
         (Some(seven), Some(pace)) => Some(TotalView {
             five_percent: five.unwrap_or(0.0).round() as u32,
@@ -1029,7 +1048,7 @@ pub async fn quota(
     Ok(web::html(QuotaPage {
         shell: ctx.shell(TOOL).await?,
         current: "quota",
-        banner: banner_of(&quota),
+        banner: banner_of(&quota.etat),
         view: quota_view(&quota, time::now()),
     }))
 }
@@ -1044,11 +1063,12 @@ pub async fn vault_zip(
     State(state): State<AppState>,
 ) -> AppResult<Response> {
     let (_ctx, memoire) = entered!(state, ctx);
-    let bytes = memoire
+    let flux = memoire
         .vault_zip()
         .await
         .map_err(|error| AppError::Unavailable(error.message()))?;
-    let mut response = Body::from(bytes).into_response();
+    // Relayé au fil de l'eau : le zip ne passe jamais en entier par la mémoire.
+    let mut response = Body::from_stream(tokio_util::io::ReaderStream::new(flux)).into_response();
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,
@@ -1073,6 +1093,7 @@ pub async fn vault_zip(
 mod tests {
     use super::*;
     use crate::memoire::modele::{Alerte, FENETRE_5H_SECS};
+    use crate::memoire::quota::RythmeCumule;
 
     const NOW: i64 = 1_800_000_000;
 
@@ -1105,12 +1126,15 @@ mod tests {
     fn quota_par_compte_et_cumule() {
         // Mi-fenêtre : rythme de 50 %.
         let half = FENETRE_7J_SECS / 2;
-        let quota = QuotaEtat {
-            comptes: vec![
-                account("perso", 40.0, 62.0, half),
-                account("ecole", 10.0, 30.0, half),
-            ],
-            alerte: None,
+        let quota = Verdict {
+            etat: QuotaEtat {
+                comptes: vec![
+                    account("perso", 40.0, 62.0, half),
+                    account("ecole", 10.0, 30.0, half),
+                ],
+                alerte: None,
+            },
+            ..Default::default()
         };
         let view = quota_view(&quota, NOW);
         let perso = &view.accounts[0];
@@ -1130,13 +1154,45 @@ mod tests {
     }
 
     #[test]
+    fn le_service_a_le_dernier_mot_sur_le_cumul_et_le_conseil() {
+        let half = FENETRE_7J_SECS / 2;
+        let etat = QuotaEtat {
+            comptes: vec![
+                account("perso", 40.0, 62.0, half),
+                account("ecole", 10.0, 30.0, half),
+            ],
+            alerte: None,
+        };
+        // Le calcul d'ici conseillerait « ecole » et trouverait 46 % ; le
+        // service dit autre chose : c'est lui qui est affiché.
+        let quota = Verdict {
+            etat,
+            cumul: Some(RythmeCumule {
+                pourcentage: 70.0,
+                rythme: 50.0,
+                ecart: 20.0,
+            }),
+            conseille: Some("perso".into()),
+        };
+        let view = quota_view(&quota, NOW);
+        let total = view.total.unwrap();
+        assert_eq!((total.seven_percent, total.seven_pace), (70, 50));
+        assert_eq!(total.gap, "en avance de 20 points");
+        assert!(view.accounts[0].advised && !view.accounts[1].advised);
+        assert!(view.advice.unwrap().contains("perso"));
+    }
+
+    #[test]
     fn fenetre_remise_a_zero_compte_pour_zero() {
         let half = FENETRE_7J_SECS / 2;
         let mut old = account("ecole", 99.0, 97.0, -10);
         old.five_hour = Some(window(99.0, -10, FENETRE_5H_SECS));
-        let quota = QuotaEtat {
-            comptes: vec![account("perso", 20.0, 40.0, half), old],
-            alerte: None,
+        let quota = Verdict {
+            etat: QuotaEtat {
+                comptes: vec![account("perso", 20.0, 40.0, half), old],
+                alerte: None,
+            },
+            ..Default::default()
         };
         let view = quota_view(&quota, NOW);
         let ecole = &view.accounts[1];
@@ -1149,18 +1205,21 @@ mod tests {
     #[test]
     fn pas_de_conseil_au_dela_de_95() {
         let half = FENETRE_7J_SECS / 2;
-        let quota = QuotaEtat {
-            comptes: vec![
-                account("perso", 96.0, 70.0, half),
-                account("ecole", 10.0, 20.0, half),
-            ],
-            alerte: Some(Alerte {
-                niveau: "preparer".into(),
-                compte: "perso".into(),
-                fenetre: "five_hour".into(),
-                vers: Some("ecole".into()),
-                message: "Prépare-toi à basculer".into(),
-            }),
+        let quota = Verdict {
+            etat: QuotaEtat {
+                comptes: vec![
+                    account("perso", 96.0, 70.0, half),
+                    account("ecole", 10.0, 20.0, half),
+                ],
+                alerte: Some(Alerte {
+                    niveau: "preparer".into(),
+                    compte: "perso".into(),
+                    fenetre: "five_hour".into(),
+                    vers: Some("ecole".into()),
+                    message: "Prépare-toi à basculer".into(),
+                }),
+            },
+            ..Default::default()
         };
         let view = quota_view(&quota, NOW);
         // « perso » dépasse 95 % : il n'est pas conseillé, et pendant une
