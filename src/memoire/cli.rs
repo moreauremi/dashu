@@ -1,10 +1,122 @@
-//! Phase « service » : les commandes `dashu memoire …`.
+//! Les commandes `dashu memoire …`, sur le serveur de la mémoire.
 //!
-//! Contiendra le lancement du service (`dashu memoire`), la gestion des
-//! jetons (`jeton creer|liste|revoquer`) et `reindexer`. Pour l'instant, la
-//! commande répond qu'elle n'est pas encore disponible.
+//! * `dashu memoire` : le service, sur `127.0.0.1:3100` ;
+//! * `dashu memoire jeton creer <nom> <lecture|journal|ecriture>` : affiche le
+//!   jeton une seule fois (seule son empreinte SHA-256 est gardée) ;
+//! * `dashu memoire jeton liste` : nom, portée, création, dernière
+//!   utilisation, jamais le jeton ;
+//! * `dashu memoire jeton revoquer <nom>` ;
+//! * `dashu memoire reindexer` : reconstruit notes, liens, recherche et runs
+//!   à partir des fichiers ; jetons, relevés de quota et révisions restent,
+//!   les compteurs de lecture repartent de zéro. Marche service arrêté.
+//!
+//! Réglage par l'environnement seulement (`ServiceConfig::from_env`), sans
+//! aucune variable de dashu.
+
+use std::io::Write;
+
+use super::index;
+use super::modele::Scope;
+use super::runs;
+use super::serveur::{self, ServiceConfig};
+use super::vault::Vault;
+
+const USAGE: &str = "usage :
+  dashu memoire                                   lance le service (127.0.0.1:3100)
+  dashu memoire jeton creer <nom> <lecture|journal|ecriture>
+  dashu memoire jeton liste
+  dashu memoire jeton revoquer <nom>
+  dashu memoire reindexer                         reconstruit l'index depuis le vault et les runs";
 
 /// Point d'entrée de `dashu memoire <args…>` (`args` : ce qui suit `memoire`).
-pub async fn run(_args: &[&str]) -> anyhow::Result<()> {
-    anyhow::bail!("dashu memoire : pas encore disponible")
+pub async fn run(args: &[&str]) -> anyhow::Result<()> {
+    let config = ServiceConfig::from_env();
+    if args.is_empty() {
+        init_tracing();
+        return serveur::serve(config).await;
+    }
+    let mut out = std::io::stdout();
+    executer(&config, args, &mut out).await
+}
+
+fn init_tracing() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| "info,sqlx=warn".into());
+    // Couleurs seulement dans un terminal (journald, sinon, classe les
+    // lignes en « blob »).
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()))
+        .try_init();
+}
+
+fn date(ts: i64) -> String {
+    chrono::DateTime::from_timestamp(ts, 0)
+        .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_default()
+}
+
+/// Les commandes autres que le service, écrites dans `out` (testable).
+pub async fn executer(
+    config: &ServiceConfig,
+    args: &[&str],
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    match args {
+        ["jeton", "creer", nom, portee] => {
+            let scope: Scope = portee.parse().map_err(anyhow::Error::msg)?;
+            let pool = index::ouvrir(&config.database_url).await?;
+            let jeton = index::creer_jeton(&pool, nom, scope, crate::time::now()).await?;
+            writeln!(
+                out,
+                "Jeton « {nom} » (portée {scope}), affiché une seule fois :"
+            )?;
+            writeln!(out, "{jeton}")?;
+            Ok(())
+        }
+        ["jeton", "liste"] => {
+            let pool = index::ouvrir(&config.database_url).await?;
+            let jetons = index::lister_jetons(&pool).await?;
+            if jetons.is_empty() {
+                writeln!(out, "Aucun jeton.")?;
+            }
+            for j in jetons {
+                let dernier = j
+                    .last_used_at
+                    .map_or_else(|| "jamais utilisé".to_string(), date);
+                writeln!(
+                    out,
+                    "{}\t{}\tcréé {}\t{}",
+                    j.name,
+                    j.scope,
+                    date(j.created_at),
+                    dernier
+                )?;
+            }
+            Ok(())
+        }
+        ["jeton", "revoquer", nom] => {
+            let pool = index::ouvrir(&config.database_url).await?;
+            if index::revoquer_jeton(&pool, nom).await? {
+                writeln!(out, "Jeton « {nom} » révoqué.")?;
+                Ok(())
+            } else {
+                anyhow::bail!("aucun jeton « {nom} »")
+            }
+        }
+        ["reindexer"] => {
+            let pool = index::ouvrir(&config.database_url).await?;
+            let vault = Vault::new(&config.vault);
+            vault.preparer().await?;
+            let bilan = index::synchroniser(&pool, &vault, true, crate::time::now()).await?;
+            let nb_runs = runs::reindexer(&pool, &config.runs).await?;
+            writeln!(
+                out,
+                "Index reconstruit : {} notes, {} retirées, {nb_runs} runs.",
+                bilan.indexees, bilan.retirees
+            )?;
+            Ok(())
+        }
+        _ => anyhow::bail!("{USAGE}"),
+    }
 }

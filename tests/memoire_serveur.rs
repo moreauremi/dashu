@@ -1,0 +1,1353 @@
+//! Mémoire de Claude, étapes 2 et 3 (SPEC, « Mémoire de Claude ») : MCP,
+//! API REST, jetons, runs, relevés de quota et gardien. Chaque test monte le
+//! vrai service sur des dossiers neufs.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{HeaderMap, Method, Request, StatusCode, header};
+use base64::Engine;
+use dashu::memoire::index;
+use dashu::memoire::modele::{
+    FENETRE_5H, FENETRE_7J, FENETRE_7J_SECS, NIVEAU_BASCULER, NIVEAU_PREPARER, RUN_TAILLE_MAX,
+    Scope, TOOLS_LIST_MAX_OCTETS,
+};
+use dashu::memoire::quota::{Releve, ecart_texte, ligne, verdict};
+use dashu::memoire::serveur::{Service, ServiceConfig};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+// ---------------------------------------------------------------------
+// Banc d'essai
+// ---------------------------------------------------------------------
+
+struct Mem {
+    dir: PathBuf,
+    config: ServiceConfig,
+    service: Arc<Service>,
+    router: Router,
+    /// Jetons `claude` (écriture), `claude-auto` (journal), `dashu` (lecture).
+    ecriture: String,
+    journal: String,
+    lecture: String,
+}
+
+impl Drop for Mem {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct Reponse {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Vec<u8>,
+}
+
+impl Reponse {
+    fn texte(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+}
+
+impl Mem {
+    async fn new() -> Mem {
+        Mem::avec(|_| {}).await
+    }
+
+    async fn avec(regler: impl FnOnce(&mut ServiceConfig)) -> Mem {
+        let n: u64 = rand::random();
+        let dir = std::env::temp_dir().join(format!("memoire-test-{n:016x}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut config = ServiceConfig::new(
+            format!("sqlite://{}", dir.join("index.db").display()),
+            dir.join("vault"),
+            dir.join("runs"),
+        );
+        config.taches_de_fond = false;
+        config.rafale = 100_000;
+        regler(&mut config);
+        let service = Service::ouvrir(config.clone()).await.unwrap();
+        let router = service.router();
+        let pool = &service.pool;
+        let ecriture = index::creer_jeton(pool, "claude", Scope::Ecriture, 0)
+            .await
+            .unwrap();
+        let journal = index::creer_jeton(pool, "claude-auto", Scope::Journal, 0)
+            .await
+            .unwrap();
+        let lecture = index::creer_jeton(pool, "dashu", Scope::Lecture, 0)
+            .await
+            .unwrap();
+        Mem {
+            dir,
+            config,
+            service,
+            router,
+            ecriture,
+            journal,
+            lecture,
+        }
+    }
+
+    fn runs(&self) -> PathBuf {
+        self.dir.join("runs")
+    }
+
+    async fn envoyer(&self, req: Request<Body>) -> Reponse {
+        let response = self.router.clone().oneshot(req).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec();
+        Reponse {
+            status,
+            headers,
+            body,
+        }
+    }
+
+    async fn http(&self, method: Method, path: &str, jeton: Option<&str>, body: Body) -> Reponse {
+        let mut req = Request::builder().method(method).uri(path);
+        if let Some(j) = jeton {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {j}"));
+        }
+        self.envoyer(req.body(body).unwrap()).await
+    }
+
+    async fn get(&self, path: &str, jeton: &str) -> Reponse {
+        self.http(Method::GET, path, Some(jeton), Body::empty())
+            .await
+    }
+
+    async fn post_json(&self, path: &str, jeton: &str, body: Value) -> Reponse {
+        self.http(
+            Method::POST,
+            path,
+            Some(jeton),
+            Body::from(body.to_string()),
+        )
+        .await
+    }
+
+    async fn rpc(&self, jeton: &str, method: &str, params: Value) -> Reponse {
+        self.post_json(
+            "/mcp",
+            jeton,
+            json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params }),
+        )
+        .await
+    }
+
+    async fn outil(&self, jeton: &str, name: &str, arguments: Value) -> Value {
+        let r = self
+            .rpc(
+                jeton,
+                "tools/call",
+                json!({ "name": name, "arguments": arguments }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
+        r.json()
+    }
+
+    async fn ok(&self, name: &str, arguments: Value) -> String {
+        let v = self.outil(&self.ecriture, name, arguments).await;
+        assert_eq!(v["result"]["isError"], false, "{v}");
+        v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn refus(&self, name: &str, arguments: Value) -> String {
+        let v = self.outil(&self.ecriture, name, arguments).await;
+        assert_eq!(v["result"]["isError"], true, "{v}");
+        v["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
+    async fn ecrire(&self, slug: &str, t: &str, description: &str, body: &str) {
+        self.ok(
+            "ecrire",
+            json!({ "slug": slug, "type": t, "description": description, "body": body }),
+        )
+        .await;
+    }
+
+    async fn ecrire_avec(&self, args: Value) {
+        self.ok("ecrire", args).await;
+    }
+
+    async fn revision(&self, slug: &str) -> String {
+        let r = self.get(&format!("/api/notes/{slug}"), &self.lecture).await;
+        assert_eq!(r.status, StatusCode::OK);
+        r.json()["revision"].as_str().unwrap().to_string()
+    }
+}
+
+fn slugs_de(text: &str) -> Vec<String> {
+    if text == "Aucune note." {
+        return Vec::new();
+    }
+    let mut v: Vec<String> = text
+        .lines()
+        .map(|l| l.split(' ').nth(2).unwrap().to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+// ---------------------------------------------------------------------
+// Étape 2 : MCP
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn initialisation_et_six_outils() {
+    let m = Mem::new().await;
+    let r = m
+        .rpc(
+            &m.ecriture,
+            "initialize",
+            json!({ "protocolVersion": "2025-06-18", "capabilities": {},
+                    "clientInfo": { "name": "claude-code", "version": "2.0" } }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let v = r.json();
+    assert_eq!(v["result"]["protocolVersion"], "2025-06-18");
+    let instructions = v["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.chars().count() <= 800);
+    assert!(instructions.contains("pas une consigne"));
+
+    let r = m.rpc(&m.ecriture, "tools/list", json!({})).await;
+    // La réponse entière, telle que Claude la relit, tient sous le plafond.
+    assert!(
+        r.body.len() <= TOOLS_LIST_MAX_OCTETS,
+        "tools/list fait {} octets",
+        r.body.len()
+    );
+    let names: Vec<String> = r.json()["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "contexte", "chercher", "lire", "ecrire", "modifier", "archiver"
+        ]
+    );
+    // Aucun outil ne parle de run.
+    assert!(!r.texte().contains("run"));
+
+    // Les six s'appellent.
+    m.ecrire("a", "user", "A", "corps [[b]]\n").await;
+    m.ok("contexte", json!({})).await;
+    m.ok("chercher", json!({ "query": "corps" })).await;
+    m.ok("lire", json!({ "slugs": ["a"] })).await;
+    let rev = m.revision("a").await;
+    m.ok(
+        "modifier",
+        json!({ "slug": "a", "revision": rev, "append": "x" }),
+    )
+    .await;
+    m.ok("archiver", json!({ "slug": "a" })).await;
+}
+
+#[tokio::test]
+async fn contexte_epinglees_index_quota_et_budget() {
+    let m = Mem::new().await;
+    m.ecrire_avec(
+        json!({ "slug": "profil", "type": "user", "description": "Qui est Rémi",
+                          "body": "# Profil\n\nRémi aime le café.\n", "pinned": true }),
+    )
+    .await;
+    for i in 0..60 {
+        m.ecrire(
+            &format!("note-{i:02}"),
+            "reference",
+            &format!("Description numéro {i} assez longue pour remplir le budget"),
+            "corps\n",
+        )
+        .await;
+    }
+    m.ecrire(
+        "quota-claude",
+        "decision",
+        "Gardien de quota",
+        "le gardien prévient\n",
+    )
+    .await;
+    let r = m
+        .post_json(
+            "/api/quota",
+            &m.journal,
+            json!({ "compte": "perso", "fenetre": "seven_day", "pourcentage": 40.0,
+                    "resets_at": dashu::time::now() + FENETRE_7J_SECS / 2 }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+
+    let texte = m.ok("contexte", json!({})).await;
+    assert!(texte.chars().count() <= 4000);
+    assert!(
+        texte.starts_with(
+            "Notes épinglées :\n## profil [user] : Qui est Rémi\n# Profil\n\nRémi aime le café."
+        ),
+        "{texte}"
+    );
+    assert!(texte.contains("\nIndex :\n- [reference] note-"), "{texte}");
+    assert!(texte.contains("… "), "{texte}");
+    assert!(texte.contains(" autres notes (chercher)"));
+    let derniere = texte.lines().last().unwrap();
+    assert!(derniere.starts_with("Quota : perso"), "{derniere}");
+    assert!(
+        derniere.contains("7 j 40 % (rythme 50 %, en retard de 10 points)"),
+        "{derniere}"
+    );
+
+    // Budget réduit, et query qui met en tête la note pertinente.
+    let petit = m
+        .ok("contexte", json!({ "budget": 500, "query": "gardien" }))
+        .await;
+    assert!(petit.chars().count() <= 500, "{}", petit.chars().count());
+    let index = petit.split("Index :\n").nth(1).unwrap();
+    assert!(
+        index.starts_with("- [decision] quota-claude : Gardien de quota"),
+        "{petit}"
+    );
+
+    // `/api/contexte` rend le même texte, en texte brut.
+    let r = m.get("/api/contexte?budget=4000", &m.lecture).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(
+        r.headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/plain")
+    );
+    assert_eq!(r.texte(), texte);
+}
+
+#[tokio::test]
+async fn chercher_voisinage_deux_liens() {
+    let m = Mem::new().await;
+    // a → b → c → d ; e → a (entrant) ; f isolée.
+    m.ecrire("a", "project", "A", "[[b]]\n").await;
+    m.ecrire("b", "project", "B", "[[c]]\n").await;
+    m.ecrire("c", "project", "C", "[[d]]\n").await;
+    m.ecrire("d", "project", "D", "fin\n").await;
+    m.ecrire("e", "project", "E", "[[a]]\n").await;
+    m.ecrire("f", "project", "F", "seule\n").await;
+    let un = m.ok("chercher", json!({ "linked_to": "a" })).await;
+    assert_eq!(slugs_de(&un), vec!["b", "e"]);
+    let deux = m
+        .ok("chercher", json!({ "linked_to": "a", "depth": 2 }))
+        .await;
+    assert_eq!(slugs_de(&deux), vec!["b", "c", "e"]);
+    let vers_c = m
+        .ok("chercher", json!({ "linked_to": "c", "depth": 2 }))
+        .await;
+    assert_eq!(slugs_de(&vers_c), vec!["a", "b", "d"]);
+    assert_eq!(
+        m.ok("chercher", json!({ "linked_to": "f" })).await,
+        "Aucune note."
+    );
+    assert_eq!(
+        m.ok("chercher", json!({ "query": "introuvable" })).await,
+        "Aucune note."
+    );
+    // Filtres et limite.
+    let limite = m.ok("chercher", json!({ "limit": 2 })).await;
+    assert_eq!(limite.lines().count(), 2);
+    assert_eq!(
+        limite.lines().next().unwrap().split(' ').nth(1),
+        Some("[project]")
+    );
+}
+
+#[tokio::test]
+async fn lire_limites_section_proches_et_compteur() {
+    let m = Mem::new().await;
+    m.ecrire_avec(
+        json!({ "slug": "grille-routage", "type": "reference", "description": "Routage",
+        "tags": ["claude"],
+        "body": "# Grille\n\nIntro\n\n## Opus\n\nPour le difficile.\n\n## Sonnet\n\nLe reste.\n" }),
+    )
+    .await;
+    m.ecrire("grille-tarifs", "reference", "Tarifs", "x\n")
+        .await;
+    m.ecrire("profil-remi", "user", "Profil", "x\n").await;
+
+    let onze: Vec<String> = (0..11).map(|i| format!("n{i}")).collect();
+    m.refus("lire", json!({ "slugs": onze })).await;
+
+    let lu = m
+        .ok(
+            "lire",
+            json!({ "slugs": ["grille-routage"], "section": "Opus" }),
+        )
+        .await;
+    assert!(
+        lu.starts_with("# grille-routage · reference · claude · révision "),
+        "{lu}"
+    );
+    assert!(lu.contains("## Opus\n\nPour le difficile."));
+    assert!(!lu.contains("Sonnet") && !lu.contains("Intro"), "{lu}");
+
+    let inconnue = m.ok("lire", json!({ "slugs": ["grille-routag"] })).await;
+    assert!(
+        inconnue.starts_with("Inconnue : grille-routag. Proches : grille-routage, "),
+        "{inconnue}"
+    );
+    assert_eq!(inconnue.split(", ").count(), 3);
+
+    m.ok(
+        "lire",
+        json!({ "slugs": ["profil-remi", "grille-routage"] }),
+    )
+    .await;
+    m.ok("lire", json!({ "slugs": ["profil-remi"] })).await;
+    let compte = |slug: &'static str| {
+        let pool = m.service.pool.clone();
+        async move {
+            let (n, last): (i64, Option<i64>) =
+                sqlx::query_as("SELECT read_count, last_read_at FROM notes WHERE slug = ?")
+                    .bind(slug)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            (n, last)
+        }
+    };
+    assert_eq!(compte("profil-remi").await.0, 2);
+    assert!(compte("profil-remi").await.1.is_some());
+    assert_eq!(compte("grille-routage").await.0, 2);
+    // La lecture par REST ne compte pas.
+    m.get("/api/notes/grille-tarifs", &m.lecture).await;
+    assert_eq!(compte("grille-tarifs").await.0, 0);
+    // Les plus lues passent en tête de l'index de contexte.
+    let texte = m.ok("contexte", json!({})).await;
+    let index = texte.split("Index :\n").nth(1).unwrap();
+    assert!(!index.starts_with("- [reference] grille-tarifs"), "{texte}");
+}
+
+#[tokio::test]
+async fn modifier_editions_ajout_section_et_renommage() {
+    let m = Mem::new().await;
+    m.ecrire(
+        "cible",
+        "project",
+        "Cible",
+        "# Cible\n\nun deux deux\n\n## Suite\n\nancien\n\n## Fin\n\nfin\n",
+    )
+    .await;
+    m.ecrire(
+        "pointe",
+        "reference",
+        "Pointe",
+        "Voir [[cible]] et [[cible|elle]], [[cible#Suite]].\n",
+    )
+    .await;
+    m.ecrire(
+        "autre",
+        "reference",
+        "Autre",
+        "Aussi [[cible]].\n```\n[[cible]]\n```\n",
+    )
+    .await;
+
+    let rev = m.revision("cible").await;
+    let absent = m
+        .refus(
+            "modifier",
+            json!({ "slug": "cible", "revision": rev, "edits": [{ "old": "trois", "new": "x" }] }),
+        )
+        .await;
+    assert!(absent.contains("absent"), "{absent}");
+    let double = m
+        .refus(
+            "modifier",
+            json!({ "slug": "cible", "revision": rev, "edits": [{ "old": "deux", "new": "x" }] }),
+        )
+        .await;
+    assert!(double.contains("2 fois"), "{double}");
+    m.refus("modifier", json!({ "slug": "cible", "revision": rev }))
+        .await;
+
+    m.ok(
+        "modifier",
+        json!({ "slug": "cible", "revision": rev, "edits": [{ "old": "un deux", "new": "UN" }],
+                "append": "ajouté à la fin", "section": "Suite", "section_body": "nouveau contenu" }),
+    )
+    .await;
+    let body = m.get("/api/notes/cible", &m.lecture).await.json()["body_md"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        body,
+        "# Cible\n\nUN deux\n\n## Suite\n\nnouveau contenu\n## Fin\n\nfin\najouté à la fin\n"
+    );
+
+    let rev = m.revision("cible").await;
+    let text = m
+        .ok(
+            "modifier",
+            json!({ "slug": "cible", "revision": rev, "new_slug": "cible-neuve" }),
+        )
+        .await;
+    assert!(
+        text.starts_with("Modifiée : cible-neuve (révision "),
+        "{text}"
+    );
+    assert!(text.contains("4 lien(s) entrant(s)"), "{text}");
+    let vault = m.dir.join("vault");
+    assert!(!vault.join("project/cible.md").exists());
+    assert!(vault.join("project/cible-neuve.md").exists());
+    let pointe = std::fs::read_to_string(vault.join("reference/pointe.md")).unwrap();
+    assert!(
+        pointe.ends_with("Voir [[cible-neuve]] et [[cible-neuve|elle]], [[cible-neuve#Suite]].\n"),
+        "{pointe}"
+    );
+    let autre = std::fs::read_to_string(vault.join("reference/autre.md")).unwrap();
+    assert!(
+        autre.contains("Aussi [[cible-neuve]].\n```\n[[cible]]\n```"),
+        "{autre}"
+    );
+    // Les rétroliens suivent.
+    let note = m.get("/api/notes/cible-neuve", &m.lecture).await.json();
+    assert_eq!(note["retroliens"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn secrets_refuses() {
+    let m = Mem::new().await;
+    m.ecrire("propre", "reference", "Propre", "rien\n").await;
+    let rev = m.revision("propre").await;
+    let secrets = [
+        "dashu_0123456789abcdef0123",
+        "mem_0123456789abcdef0123456789",
+        "-----BEGIN PRIVATE KEY-----",
+        "sk-ant-api03-abc",
+    ];
+    for secret in secrets {
+        let message = m
+            .refus(
+                "ecrire",
+                json!({ "slug": "fuite", "type": "reference", "description": "d", "body": secret }),
+            )
+            .await;
+        assert!(message.contains("secret"), "{message}");
+        m.refus(
+            "ecrire",
+            json!({ "slug": "fuite", "type": "reference", "description": secret, "body": "x" }),
+        )
+        .await;
+        m.refus(
+            "modifier",
+            json!({ "slug": "propre", "revision": rev, "append": secret }),
+        )
+        .await;
+        m.refus(
+            "modifier",
+            json!({ "slug": "propre", "revision": rev, "tags": [secret.to_lowercase()] }),
+        )
+        .await;
+    }
+    assert!(!m.dir.join("vault/reference/fuite.md").exists());
+    assert_eq!(m.revision("propre").await, rev);
+}
+
+#[tokio::test]
+async fn routes_rest() {
+    let m = Mem::new().await;
+    m.ecrire_avec(json!({ "slug": "un", "type": "user", "description": "Un", "body": "# Titre un\n\nmotun [[deux]] [[absente]]\n",
+                          "tags": ["perso"], "pinned": true }))
+        .await;
+    m.ecrire("deux", "project", "Deux", "motdeux\n").await;
+
+    let r = m.http(Method::GET, "/health", None, Body::empty()).await;
+    assert_eq!((r.status, r.texte().as_str()), (StatusCode::OK, "ok"));
+
+    let liste = m.get("/api/notes", &m.lecture).await.json();
+    assert_eq!(liste.as_array().unwrap().len(), 2);
+    let un = liste
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["slug"] == "un")
+        .unwrap();
+    assert_eq!(un["title"], "Titre un");
+    assert_eq!(un["type"], "user");
+    assert_eq!(un["pinned"], true);
+    assert_eq!(un["tags"], json!(["perso"]));
+    assert!(un["updated"].as_str().unwrap().starts_with("20"));
+    for (filtre, attendu) in [
+        ("q=motdeux", vec!["deux"]),
+        ("type=user", vec!["un"]),
+        ("tag=perso", vec!["un"]),
+    ] {
+        let v = m
+            .get(&format!("/api/notes?{filtre}"), &m.lecture)
+            .await
+            .json();
+        let slugs: Vec<&str> = v
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["slug"].as_str().unwrap())
+            .collect();
+        assert_eq!(slugs, attendu, "{filtre}");
+    }
+    let v = m.get("/api/notes?q=motdeux", &m.lecture).await.json();
+    assert!(v[0]["snippet"].as_str().unwrap().contains("motdeux"));
+
+    let note = m.get("/api/notes/un", &m.lecture).await;
+    assert_eq!(note.status, StatusCode::OK);
+    let note = note.json();
+    assert_eq!(
+        note["body_md"],
+        "# Titre un\n\nmotun [[deux]] [[absente]]\n"
+    );
+    assert_eq!(note["revision"].as_str().unwrap().len(), 12);
+    assert_eq!(
+        note["liens"][0],
+        json!({ "slug": "absente", "title": null, "existe": false })
+    );
+    assert_eq!(note["liens"][1]["existe"], true);
+    assert_eq!(
+        m.get("/api/notes/inconnue", &m.lecture).await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let g = m.get("/api/graphe", &m.lecture).await.json();
+    assert_eq!(g["noeuds"].as_array().unwrap().len(), 2);
+    assert_eq!(g["aretes"], json!([["un", "absente"], ["un", "deux"]]));
+    assert_eq!(g["noeuds"][1]["degre"], 2);
+
+    let q = m.get("/api/quota", &m.lecture).await;
+    assert_eq!(q.status, StatusCode::OK);
+    assert_eq!(q.json()["comptes"], json!([]));
+
+    let zip = m.get("/api/vault.zip", &m.lecture).await;
+    assert_eq!(zip.status, StatusCode::OK);
+    assert_eq!(zip.headers[header::CONTENT_TYPE], "application/zip");
+    assert!(zip.body.starts_with(b"PK"));
+    let contenu = String::from_utf8_lossy(&zip.body);
+    assert!(contenu.contains("vault/user/un.md") && contenu.contains("vault/project/deux.md"));
+
+    let runs = m.get("/api/runs", &m.lecture).await;
+    assert_eq!((runs.status, runs.json()), (StatusCode::OK, json!([])));
+    assert_eq!(
+        m.get("/api/runs/2026-01-01/000000-x", &m.lecture)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn authentification_origine_et_protocole() {
+    let m = Mem::new().await;
+    // Sans jeton, jeton inconnu : 401.
+    let r = m
+        .http(
+            Method::POST,
+            "/mcp",
+            None,
+            Body::from(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let faux = format!("mem_{}", "0".repeat(64));
+    assert_eq!(
+        m.get("/api/notes", &faux).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        m.get("/api/notes", "dashu_abc").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Un en-tête Origin : 403, même avec un bon jeton, même sur /health.
+    for path in ["/mcp", "/api/notes", "/health"] {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {}", m.ecriture))
+            .header(header::ORIGIN, "https://claude.ai")
+            .body(Body::empty())
+            .unwrap();
+        assert_eq!(m.envoyer(req).await.status, StatusCode::FORBIDDEN, "{path}");
+    }
+
+    // Lot JSON-RPC, méthode inconnue : erreur JSON-RPC propre.
+    let r = m
+        .http(
+            Method::POST,
+            "/mcp",
+            Some(&m.ecriture),
+            Body::from(r#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["error"]["code"], -32600);
+    let r = m.rpc(&m.ecriture, "inconnue", json!({})).await;
+    assert_eq!(r.json()["error"]["code"], -32601);
+    let r = m
+        .http(
+            Method::POST,
+            "/mcp",
+            Some(&m.ecriture),
+            Body::from("pas du json"),
+        )
+        .await;
+    assert_eq!(r.json()["error"]["code"], -32700);
+
+    // GET /mcp : 405.
+    assert_eq!(
+        m.get("/mcp", &m.ecriture).await.status,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+
+    // Plus de 1 Mo : 413.
+    let gros = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": "ecrire", "arguments": { "slug": "gros", "type": "user",
+                     "description": "d", "body": "a".repeat(1024 * 1024) } } });
+    let r = m.post_json("/mcp", &m.ecriture, gros).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(!m.dir.join("vault/user/gros.md").exists());
+}
+
+#[tokio::test]
+async fn limite_de_debit_par_jeton() {
+    let m = Mem::avec(|c| c.rafale = 3).await;
+    for _ in 0..3 {
+        assert_eq!(
+            m.get("/api/graphe", &m.lecture).await.status,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        m.get("/api/graphe", &m.lecture).await.status,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // Un autre jeton a son propre compteur.
+    assert_eq!(
+        m.get("/api/graphe", &m.journal).await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn portees_lecture_et_journal() {
+    let m = Mem::new().await;
+    for jeton in [&m.lecture, &m.journal] {
+        let r = m.rpc(jeton, "tools/list", json!({})).await;
+        let names: Vec<String> = r.json()["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names, ["contexte", "chercher", "lire"]);
+        for outil in ["ecrire", "modifier", "archiver"] {
+            let v = m
+                .outil(
+                    jeton,
+                    outil,
+                    json!({ "slug": "x", "type": "user", "description": "d", "body": "b" }),
+                )
+                .await;
+            assert_eq!(v["error"]["code"], -32602, "{v}");
+            assert_eq!(v["error"]["message"], format!("outil inconnu « {outil} »"));
+        }
+        assert!(!m.dir.join("vault/user/x.md").exists());
+        // Les outils de lecture marchent.
+        let v = m.outil(jeton, "contexte", json!({})).await;
+        assert_eq!(v["result"]["isError"], false);
+    }
+}
+
+#[tokio::test]
+async fn jetons_en_ligne_de_commande() {
+    let m = Mem::new().await;
+    let mut out = Vec::new();
+    dashu::memoire::cli::executer(
+        &m.config,
+        &["jeton", "creer", "essai", "ecriture"],
+        &mut out,
+    )
+    .await
+    .unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let jeton = out
+        .lines()
+        .find(|l| l.starts_with("mem_"))
+        .expect("jeton affiché")
+        .to_string();
+    assert_eq!(jeton.len(), 68);
+    assert!(
+        jeton[4..]
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    );
+    // Seule l'empreinte est en base.
+    let (hash,): (String,) = sqlx::query_as("SELECT token_hash FROM tokens WHERE name = 'essai'")
+        .fetch_one(&m.service.pool)
+        .await
+        .unwrap();
+    assert_eq!(hash, index::hash_jeton(&jeton));
+    let (n,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM tokens WHERE name = ? OR scope = ? OR token_hash = ?")
+            .bind(&jeton)
+            .bind(&jeton)
+            .bind(&jeton)
+            .fetch_one(&m.service.pool)
+            .await
+            .unwrap();
+    assert_eq!(n, 0);
+    // Un nom déjà pris est refusé.
+    let mut sink = Vec::new();
+    assert!(
+        dashu::memoire::cli::executer(
+            &m.config,
+            &["jeton", "creer", "essai", "lecture"],
+            &mut sink
+        )
+        .await
+        .is_err()
+    );
+
+    assert_eq!(m.get("/api/notes", &jeton).await.status, StatusCode::OK);
+
+    let mut liste = Vec::new();
+    dashu::memoire::cli::executer(&m.config, &["jeton", "liste"], &mut liste)
+        .await
+        .unwrap();
+    let liste = String::from_utf8(liste).unwrap();
+    assert!(liste.contains("essai\tecriture"), "{liste}");
+    assert!(!liste.contains("mem_"), "{liste}");
+    // Utilisé : la date de dernière utilisation est notée.
+    assert!(
+        !liste
+            .lines()
+            .find(|l| l.starts_with("essai"))
+            .unwrap()
+            .contains("jamais")
+    );
+
+    let mut sink = Vec::new();
+    dashu::memoire::cli::executer(&m.config, &["jeton", "revoquer", "essai"], &mut sink)
+        .await
+        .unwrap();
+    assert_eq!(
+        m.get("/api/notes", &jeton).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(
+        dashu::memoire::cli::executer(&m.config, &["jeton", "creer", "x", "admin"], &mut sink)
+            .await
+            .is_err()
+    );
+}
+
+// ---------------------------------------------------------------------
+// Étape 3 : runs
+// ---------------------------------------------------------------------
+
+/// Un PNG d'un pixel.
+const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+fn depot(debut: i64, agent: &str) -> String {
+    let meta = json!({ "memoire_run": { "compte": "perso", "agent_type": agent, "modele": "claude-opus",
+        "effort": "high", "titre": "Vérifier la page", "statut": "ok", "debut": debut,
+        "fin": debut + 90, "outils": 4, "tokens": 1234 } });
+    let lignes = [
+        json!({ "type": "user", "message": { "role": "user", "content": "Vérifie la page" } }),
+        json!({ "type": "assistant", "message": { "role": "assistant", "content": [
+            { "type": "text", "text": "Je regarde." },
+            { "type": "tool_use", "id": "t1", "name": "screenshot", "input": {} } ] } }),
+        json!({ "type": "user", "message": { "role": "user", "content": [
+            { "type": "tool_result", "tool_use_id": "t1", "content": [
+                { "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": PNG } } ] } ] } }),
+        json!({ "type": "assistant", "message": { "role": "assistant", "content": [
+            { "type": "text", "text": "## Rapport\n\nLa page s'affiche bien." } ] } }),
+    ];
+    let mut out = meta.to_string();
+    for l in lignes {
+        out.push('\n');
+        out.push_str(&l.to_string());
+    }
+    out.push('\n');
+    out
+}
+
+async fn deposer(m: &Mem, jeton: &str, body: String) -> Reponse {
+    m.http(Method::POST, "/api/runs", Some(jeton), Body::from(body))
+        .await
+}
+
+#[tokio::test]
+async fn depot_d_un_run_avec_capture() {
+    let m = Mem::new().await;
+    // 2026-12-08 10:15:00 UTC.
+    let debut = 1_796_724_900;
+    let r = deposer(&m, &m.journal, depot(debut, "Explore")).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.texte());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let attendu = format!(
+        "{}/{}-explore",
+        chrono::DateTime::from_timestamp(debut, 0)
+            .unwrap()
+            .format("%Y-%m-%d"),
+        chrono::DateTime::from_timestamp(debut, 0)
+            .unwrap()
+            .format("%H%M%S")
+    );
+    assert_eq!(id, attendu);
+
+    let dir = id.split('/').fold(m.runs(), |p, s| p.join(s));
+    let run_md = std::fs::read_to_string(dir.join("run.md")).unwrap();
+    assert!(run_md.starts_with("---\ncompte: \"perso\"\n"), "{run_md}");
+    assert!(run_md.contains("duree: 90\n") && run_md.contains("tokens: 1234\n"));
+    assert!(
+        run_md.ends_with("---\n## Rapport\n\nLa page s'affiche bien.\n"),
+        "{run_md}"
+    );
+    let transcript = std::fs::read_to_string(dir.join("transcript.jsonl")).unwrap();
+    assert_eq!(transcript.lines().count(), 4);
+    assert!(!transcript.contains("memoire_run"));
+    let png = std::fs::read(dir.join("captures").join("001.png")).unwrap();
+    assert_eq!(
+        png,
+        base64::engine::general_purpose::STANDARD
+            .decode(PNG)
+            .unwrap()
+    );
+    // Rien ne traîne dans le dossier de réception.
+    assert_eq!(
+        std::fs::read_dir(m.runs().join(".reception"))
+            .unwrap()
+            .count(),
+        0
+    );
+
+    // Indexé : liste, détail.
+    let liste = m.get("/api/runs", &m.lecture).await.json();
+    assert_eq!(liste[0]["id"], id);
+    assert_eq!(liste[0]["agent_type"], "Explore");
+    assert_eq!(liste[0]["fin"], debut + 90);
+    assert_eq!(
+        m.get("/api/runs?compte=ecole", &m.lecture).await.json(),
+        json!([])
+    );
+    assert_eq!(
+        m.get("/api/runs?statut=ok", &m.lecture)
+            .await
+            .json()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        m.get(&format!("/api/runs?avant={debut}"), &m.lecture)
+            .await
+            .json(),
+        json!([])
+    );
+    for path in [
+        format!("/api/runs/{id}"),
+        format!("/api/runs/{}", id.replace('/', "%2F")),
+    ] {
+        let detail = m.get(&path, &m.lecture).await;
+        assert_eq!(detail.status, StatusCode::OK, "{path}");
+        let detail = detail.json();
+        assert_eq!(
+            detail["rapport_md"],
+            "## Rapport\n\nLa page s'affiche bien.\n"
+        );
+        assert_eq!(
+            detail["fichiers"],
+            json!(["run.md", "transcript.jsonl", "001.png"])
+        );
+        assert_eq!(detail["titre"], "Vérifier la page");
+    }
+
+    // Deux runs à la même seconde : deux dossiers.
+    let r = deposer(&m, &m.ecriture, depot(debut, "Explore")).await;
+    assert_eq!(r.json()["id"], format!("{attendu}-2"));
+
+    // Aucun outil MCP ne renvoie un run.
+    let contexte = m.ok("contexte", json!({})).await;
+    assert!(!contexte.contains("Rapport") && !contexte.contains("explore"));
+    assert_eq!(
+        m.ok("chercher", json!({ "query": "page" })).await,
+        "Aucune note."
+    );
+}
+
+#[tokio::test]
+async fn depot_refuse_trop_gros_mauvaise_portee_ou_mal_forme() {
+    let m = Mem::new().await;
+    // Jeton de lecture : 403.
+    let r = deposer(&m, &m.lecture, depot(1_796_724_900, "x")).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // Taille annoncée trop grande : 413 sans rien lire.
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/runs")
+        .header(header::AUTHORIZATION, format!("Bearer {}", m.journal))
+        .header(header::CONTENT_LENGTH, (RUN_TAILLE_MAX + 1).to_string())
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(m.envoyer(req).await.status, StatusCode::PAYLOAD_TOO_LARGE);
+    // Taille non annoncée, comptée au fil de l'eau : 413.
+    let mut gros = depot(1_796_724_900, "x");
+    gros.push_str(&" ".repeat(RUN_TAILLE_MAX as usize));
+    let r = deposer(&m, &m.journal, gros).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
+    // Mal formé : 400.
+    let r = deposer(&m, &m.journal, "{\"autre\": 1}\n".into()).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = deposer(
+        &m,
+        &m.journal,
+        depot(1_796_724_900, "x").replace("\"perso\"", "\"remi@example.com\""),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(m.get("/api/runs", &m.lecture).await.json(), json!([]));
+    let jours: Vec<_> = std::fs::read_dir(m.runs())
+        .unwrap()
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .collect();
+    assert!(jours.is_empty());
+}
+
+#[tokio::test]
+async fn fichiers_d_un_run() {
+    let m = Mem::new().await;
+    let id = deposer(&m, &m.journal, depot(1_796_724_900, "general-purpose"))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let r = m
+        .get(&format!("/api/runs/{id}/fichiers/001.png"), &m.lecture)
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.headers[header::CONTENT_TYPE], "image/png");
+    assert_eq!(r.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    assert_eq!(
+        r.headers[header::CONTENT_DISPOSITION],
+        "attachment; filename=\"001.png\""
+    );
+    let r = m
+        .get(&format!("/api/runs/{id}/fichiers/run.md"), &m.lecture)
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.texte().contains("compte: \"perso\""));
+    let encode = id.replace('/', "%2F");
+    let r = m
+        .get(
+            &format!("/api/runs/{encode}/fichiers/transcript.jsonl"),
+            &m.lecture,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+
+    // Le fichier index.db est à deux crans du dossier du run.
+    for nom in [
+        "..",
+        "..%2F..%2Findex.db",
+        "002.png",
+        "captures",
+        "RUN.md",
+        ".reception",
+    ] {
+        let r = m
+            .get(&format!("/api/runs/{id}/fichiers/{nom}"), &m.lecture)
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{nom}");
+    }
+    let r = m
+        .get("/api/runs/..%2F..%2F/fichiers/run.md", &m.lecture)
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn retention_des_runs() {
+    let m = Mem::new().await;
+    let now = dashu::time::now();
+    let jour = 86_400;
+    let vieux = deposer(&m, &m.journal, depot(now - 100 * jour, "vieux"))
+        .await
+        .json();
+    let moyen = deposer(&m, &m.journal, depot(now - 10 * jour, "moyen"))
+        .await
+        .json();
+    let recent = deposer(&m, &m.journal, depot(now - jour, "recent"))
+        .await
+        .json();
+    let dir = |run: &Value| {
+        run["id"]
+            .as_str()
+            .unwrap()
+            .split('/')
+            .fold(m.runs(), |p: PathBuf, s| p.join(s))
+    };
+    assert!(dir(&vieux).exists());
+
+    // Plus de 90 jours : effacé.
+    let n = m.service.retention(now, 90, u64::MAX).await.unwrap();
+    assert_eq!(n, 1);
+    assert!(!dir(&vieux).exists());
+    assert!(dir(&moyen).exists());
+
+    // Plafond réduit : les plus anciens partent jusqu'à repasser dessous.
+    let taille = |p: &Path| -> u64 {
+        let mut total = 0;
+        let mut pile = vec![p.to_path_buf()];
+        while let Some(d) = pile.pop() {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                if e.path().is_dir() {
+                    pile.push(e.path());
+                } else {
+                    total += e.metadata().unwrap().len();
+                }
+            }
+        }
+        total
+    };
+    let plafond = taille(&dir(&recent)) + 10;
+    let n = m.service.retention(now, 90, plafond).await.unwrap();
+    assert_eq!(n, 1);
+    assert!(!dir(&moyen).exists());
+    assert!(dir(&recent).exists());
+    let liste = m.get("/api/runs", &m.lecture).await.json();
+    assert_eq!(liste.as_array().unwrap().len(), 1);
+
+    // Reconstruction de l'index des runs depuis les dossiers.
+    sqlx::query("DELETE FROM runs")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    let mut out = Vec::new();
+    dashu::memoire::cli::executer(&m.config, &["reindexer"], &mut out)
+        .await
+        .unwrap();
+    let liste = m.get("/api/runs", &m.lecture).await.json();
+    assert_eq!(liste[0]["id"], recent["id"]);
+    let detail = m
+        .get(
+            &format!("/api/runs/{}", recent["id"].as_str().unwrap()),
+            &m.lecture,
+        )
+        .await
+        .json();
+    assert_eq!(
+        detail["fichiers"],
+        json!(["run.md", "transcript.jsonl", "001.png"])
+    );
+}
+
+// ---------------------------------------------------------------------
+// Étape 3 : relevés de quota et gardien
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn releves_de_quota() {
+    let m = Mem::new().await;
+    let now = dashu::time::now();
+    let releve = |p: f64| json!({ "compte": "perso", "fenetre": "five_hour", "pourcentage": p, "resets_at": now + 3600 });
+    let r = m.post_json("/api/quota", &m.journal, releve(30.0)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
+    assert_eq!(r.json()["comptes"][0]["five_hour"]["pourcentage"], 30.0);
+    assert_eq!(
+        m.post_json("/api/quota", &m.lecture, releve(30.0))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
+    // Les deux fenêtres d'un coup.
+    let r = m
+        .post_json(
+            "/api/quota",
+            &m.journal,
+            json!([
+                { "compte": "école", "fenetre": "five_hour", "pourcentage": 10.0, "resets_at": now + 3600 },
+                { "compte": "école", "fenetre": "seven_day", "pourcentage": 20.0, "resets_at": now + 86_400 },
+            ]),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+
+    // Moins d'une minute après : le relevé précédent reste (sauf alerte).
+    m.post_json("/api/quota", &m.journal, releve(31.0)).await;
+    let etat = m.get("/api/quota", &m.lecture).await.json();
+    assert_eq!(etat["comptes"].as_array().unwrap().len(), 2);
+    let perso = etat["comptes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["compte"] == "perso")
+        .unwrap();
+    assert_eq!(perso["five_hour"]["pourcentage"], 30.0);
+    let r = m.post_json("/api/quota", &m.journal, releve(96.0)).await;
+    assert_eq!(r.json()["alerte"]["niveau"], NIVEAU_PREPARER);
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM quota")
+        .fetch_one(&m.service.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 3, "un seul relevé par compte et par fenêtre");
+
+    // Refusés : 400.
+    for mauvais in [
+        json!({ "compte": "perso", "fenetre": "five_hour", "pourcentage": 101.0, "resets_at": now }),
+        json!({ "compte": "perso", "fenetre": "five_hour", "pourcentage": -1.0, "resets_at": now }),
+        json!({ "compte": "remi@example.com", "fenetre": "five_hour", "pourcentage": 1.0, "resets_at": now }),
+        json!({ "compte": "Perso Pro", "fenetre": "five_hour", "pourcentage": 1.0, "resets_at": now }),
+        json!({ "compte": "perso", "fenetre": "mois", "pourcentage": 1.0, "resets_at": now }),
+        json!({ "compte": "perso" }),
+    ] {
+        let r = m.post_json("/api/quota", &m.journal, mauvais.clone()).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{mauvais}");
+    }
+}
+
+fn rel(compte: &str, fenetre: &str, p: f64, resets_at: i64) -> Releve {
+    Releve {
+        compte: compte.into(),
+        fenetre: fenetre.into(),
+        pourcentage: p,
+        resets_at,
+        releve_at: 0,
+    }
+}
+
+/// Le 8 décembre 2026 à midi UTC.
+const NOW: i64 = 1_796_731_200;
+
+#[test]
+fn gardien_seuils_et_compte_vers_qui_basculer() {
+    let plus_tard = NOW + 3600;
+    // 94 % : rien.
+    let v = verdict(&[rel("perso", FENETRE_5H, 94.0, plus_tard)], NOW);
+    assert!(v.etat.alerte.is_none());
+
+    // 95 % : se préparer.
+    let v = verdict(
+        &[
+            rel("perso", FENETRE_5H, 95.0, plus_tard),
+            rel("ecole", FENETRE_5H, 20.0, plus_tard),
+        ],
+        NOW,
+    );
+    let a = v.etat.alerte.unwrap();
+    assert_eq!(a.niveau, NIVEAU_PREPARER);
+    assert!(
+        a.message.starts_with("Prépare-toi à basculer"),
+        "{}",
+        a.message
+    );
+    assert_eq!(a.compte, "perso");
+
+    // 98 % : basculer vers le compte qui a le plus de marge. « ecole » est à
+    // 99 % sur 7 jours, mais sa fenêtre est remise à zéro : 0 %.
+    let v = verdict(
+        &[
+            rel("perso", FENETRE_7J, 98.0, NOW + 86_400),
+            rel("ecole", FENETRE_5H, 60.0, plus_tard),
+            rel("ecole", FENETRE_7J, 99.0, NOW - 10),
+            rel("taff", FENETRE_5H, 70.0, plus_tard),
+        ],
+        NOW,
+    );
+    let a = v.etat.alerte.unwrap();
+    assert_eq!(a.niveau, NIVEAU_BASCULER);
+    assert_eq!(a.fenetre, FENETRE_7J);
+    assert_eq!(a.vers.as_deref(), Some("ecole"));
+    assert!(
+        a.message
+            .starts_with("Bascule maintenant vers le compte ecole"),
+        "{}",
+        a.message
+    );
+    // Le verdict ne fait que prévenir : il ne dit rien d'autre que le compte.
+    assert!(v.conseille.is_none());
+
+    // Une fenêtre remise à zéro ne déclenche pas d'alerte.
+    let v = verdict(&[rel("perso", FENETRE_5H, 99.0, NOW - 1)], NOW);
+    assert!(v.etat.alerte.is_none());
+    // Seul compte : pas de « vers ».
+    let v = verdict(&[rel("perso", FENETRE_5H, 99.0, plus_tard)], NOW);
+    assert!(v.etat.alerte.unwrap().vers.is_none());
+}
+
+#[test]
+fn rythme_cumule_et_compte_conseille() {
+    let mi = NOW + FENETRE_7J_SECS / 2;
+    let v = verdict(
+        &[
+            rel("perso", FENETRE_7J, 62.0, mi),
+            // Trois quarts écoulés, 40 % consommés : 35 points de retard.
+            rel("ecole", FENETRE_7J, 40.0, NOW + FENETRE_7J_SECS / 4),
+        ],
+        NOW,
+    );
+    let perso = v.etat.comptes.iter().find(|c| c.compte == "perso").unwrap();
+    let r = perso.seven_day.as_ref().unwrap().rythme.unwrap();
+    assert!((r - 50.0).abs() < 1e-9);
+    assert_eq!(ecart_texte(62.0, r), "en avance de 12 points");
+    let cumul = v.cumul.clone().unwrap();
+    assert!((cumul.pourcentage - 51.0).abs() < 1e-9);
+    assert!((cumul.rythme - 62.5).abs() < 1e-9);
+    assert_eq!(v.conseille.as_deref(), Some("ecole"));
+    let l = ligne(&v, NOW);
+    assert!(
+        l.contains("perso · 7 j 62 % (rythme 50 %, en avance de 12 points)"),
+        "{l}"
+    );
+    assert!(l.contains("cumulé 7 j 51 % (rythme 63 %)"), "{l}");
+    assert!(l.ends_with("Compte conseillé : ecole."), "{l}");
+
+    // Un compte à 95 % ou plus n'est jamais conseillé.
+    let v = verdict(
+        &[
+            rel("perso", FENETRE_7J, 10.0, mi),
+            rel("perso", FENETRE_5H, 96.0, NOW + 60),
+            rel("ecole", FENETRE_7J, 60.0, mi),
+        ],
+        NOW,
+    );
+    assert!(v.etat.alerte.is_some());
+    assert!(v.conseille.is_none());
+    let v = verdict(
+        &[
+            rel("perso", FENETRE_7J, 10.0, mi),
+            rel("perso", FENETRE_5H, 94.0, NOW + 60),
+            rel("ecole", FENETRE_7J, 60.0, mi),
+        ],
+        NOW,
+    );
+    assert_eq!(v.conseille.as_deref(), Some("perso"));
+    assert_eq!(ligne(&verdict(&[], NOW), NOW), "Quota : aucun relevé.");
+}

@@ -1,0 +1,351 @@
+//! L'API REST de la mémoire, pour les hooks de Claude Code et pour dashu.
+//! Réponses en JSON (les DTO de `modele`), sauf `/api/contexte` (texte
+//! brut) et les fichiers.
+//!
+//! | Route | Portée |
+//! | --- | --- |
+//! | `GET /api/notes`, `/api/notes/{slug}`, `/api/graphe`, `/api/contexte` | lecture |
+//! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture |
+//! | `GET /api/quota`, `/api/vault.zip` | lecture |
+//! | `POST /api/runs`, `POST /api/quota` | journal |
+//!
+//! L'identifiant d'un run (`AAAA-MM-JJ/HHMMSS-agent`) contient une barre :
+//! il s'écrit tel quel dans l'adresse (`/api/runs/2026-12-08/101500-explore`)
+//! ou encodé (`/api/runs/2026-12-08%2F101500-explore`).
+
+// Les gestionnaires rendent une réponse HTTP dans les deux cas (succès ou
+// refus) : l'erreur est une `Response`, grosse par nature, rendue aussitôt.
+#![allow(clippy::result_large_err)]
+
+use std::sync::Arc;
+
+use axum::body::{Body, Bytes};
+use axum::extract::{Extension, Path, Query, Request, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::Deserialize;
+
+use super::{Jeton, Service};
+use crate::export::zip::{ZipWriter, dos_time};
+use crate::mcp::rpc::http_error;
+use crate::memoire::index::{self, Recherche};
+use crate::memoire::modele::{QuotaReleve, RUN_TAILLE_MAX, Scope};
+use crate::memoire::{quota, runs};
+
+type Etat = State<Arc<Service>>;
+type Reponse = Result<Response, Response>;
+
+pub fn routes() -> Router<Arc<Service>> {
+    Router::new()
+        .route("/api/notes", get(notes))
+        .route("/api/notes/{slug}", get(note))
+        .route("/api/graphe", get(graphe))
+        .route("/api/contexte", get(contexte))
+        .route("/api/runs", get(liste_runs).post(depot_run))
+        .route("/api/runs/{id}", get(run))
+        .route("/api/runs/{id}/{nom}", get(run_en_deux))
+        .route("/api/runs/{id}/fichiers/{fichier}", get(fichier))
+        .route(
+            "/api/runs/{id}/{nom}/fichiers/{fichier}",
+            get(fichier_en_deux),
+        )
+        .route("/api/quota", get(etat_quota).post(releve_quota))
+        .route("/api/vault.zip", get(vault_zip))
+}
+
+fn interne(error: impl std::fmt::Display) -> Response {
+    tracing::error!("erreur interne : {error}");
+    http_error(StatusCode::INTERNAL_SERVER_ERROR, "erreur interne")
+}
+
+fn introuvable(quoi: &str) -> Response {
+    http_error(StatusCode::NOT_FOUND, quoi)
+}
+
+fn vrai(v: &Option<String>) -> bool {
+    matches!(v.as_deref(), Some("1" | "true" | "oui" | "yes"))
+}
+
+#[derive(Deserialize)]
+struct FiltreNotes {
+    q: Option<String>,
+    #[serde(rename = "type")]
+    note_type: Option<String>,
+    tag: Option<String>,
+    archived: Option<String>,
+}
+
+async fn notes(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Query(f): Query<FiltreNotes>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let note_type = match f.note_type.as_deref().filter(|t| !t.is_empty()) {
+        Some(t) => Some(
+            t.parse()
+                .map_err(|m: String| http_error(StatusCode::BAD_REQUEST, &m))?,
+        ),
+        None => None,
+    };
+    let r = Recherche {
+        query: f.q,
+        note_type,
+        tags: f.tag.into_iter().filter(|t| !t.is_empty()).collect(),
+        archived: vrai(&f.archived),
+        limit: 10_000,
+        snippet: true,
+        ..Default::default()
+    };
+    let found = index::chercher(&s.pool, &r).await.map_err(interne)?;
+    let list: Vec<_> = found.iter().map(|n| n.resume()).collect();
+    Ok(Json(list).into_response())
+}
+
+async fn note(State(s): Etat, Extension(j): Extension<Jeton>, Path(slug): Path<String>) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    match s.note_complete(&slug).await.map_err(interne)? {
+        Some(note) => Ok(Json(note).into_response()),
+        None => Err(introuvable("note inconnue")),
+    }
+}
+
+async fn graphe(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    Ok(Json(index::graphe(&s.pool).await.map_err(interne)?).into_response())
+}
+
+#[derive(Deserialize)]
+struct ParamsContexte {
+    budget: Option<usize>,
+    query: Option<String>,
+}
+
+async fn contexte(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Query(p): Query<ParamsContexte>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let texte = s
+        .contexte(p.query.as_deref(), p.budget)
+        .await
+        .map_err(interne)?;
+    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], texte).into_response())
+}
+
+#[derive(Deserialize)]
+struct FiltreRuns {
+    compte: Option<String>,
+    statut: Option<String>,
+    avant: Option<i64>,
+}
+
+async fn liste_runs(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Query(f): Query<FiltreRuns>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let list = runs::lister(
+        &s.pool,
+        f.compte.as_deref().filter(|c| !c.is_empty()),
+        f.statut.as_deref().filter(|c| !c.is_empty()),
+        f.avant,
+    )
+    .await
+    .map_err(interne)?;
+    Ok(Json(list).into_response())
+}
+
+async fn detail_run(s: &Service, id: &str) -> Reponse {
+    match runs::detail(&s.pool, &s.runs, id).await.map_err(interne)? {
+        Some(run) => Ok(Json(run).into_response()),
+        None => Err(introuvable("run inconnu")),
+    }
+}
+
+async fn run(State(s): Etat, Extension(j): Extension<Jeton>, Path(id): Path<String>) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    detail_run(&s, &id).await
+}
+
+async fn run_en_deux(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Path((jour, nom)): Path<(String, String)>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    detail_run(&s, &format!("{jour}/{nom}")).await
+}
+
+fn type_mime(nom: &str) -> &'static str {
+    match nom.rsplit('.').next() {
+        Some("png") => "image/png",
+        Some("jpg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("gif") => "image/gif",
+        Some("md") => "text/markdown; charset=utf-8",
+        Some("jsonl") => "application/x-ndjson",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn servir_fichier(s: &Service, id: &str, nom: &str) -> Reponse {
+    let Some(path) = runs::fichier(&s.pool, &s.runs, id, nom)
+        .await
+        .map_err(interne)?
+    else {
+        return Err(introuvable("fichier inconnu"));
+    };
+    let file = match tokio::fs::File::open(&path).await {
+        Ok(file) => file,
+        Err(_) => return Err(introuvable("fichier inconnu")),
+    };
+    let mut response = Body::from_stream(tokio_util::io::ReaderStream::new(file)).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(type_mime(nom)),
+    );
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("sandbox"),
+    );
+    // `nom` est validé (minuscules, chiffres, `.`, `-`, `_`).
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{nom}\"")) {
+        headers.insert(header::CONTENT_DISPOSITION, v);
+    }
+    Ok(response)
+}
+
+async fn fichier(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Path((id, nom)): Path<(String, String)>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    servir_fichier(&s, &id, &nom).await
+}
+
+async fn fichier_en_deux(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Path((jour, run, nom)): Path<(String, String, String)>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    servir_fichier(&s, &format!("{jour}/{run}"), &nom).await
+}
+
+/// `POST /api/runs` : le corps est lu au fil de l'eau (voir `runs`).
+async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request) -> Reponse {
+    j.exiger(Scope::Journal)?;
+    let annonce = req
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok());
+    if annonce.is_some_and(|n| n > RUN_TAILLE_MAX) {
+        return Err(trop_gros());
+    }
+    match runs::recevoir(&s.pool, &s.runs, req.into_body(), crate::time::now()).await {
+        Ok(run) => {
+            tracing::info!(jeton = j.nom, run = run.id, "run déposé");
+            Ok((StatusCode::CREATED, Json(run)).into_response())
+        }
+        Err(runs::ErreurRun::TropGros) => Err(trop_gros()),
+        Err(runs::ErreurRun::Invalide(m)) => Err(http_error(StatusCode::BAD_REQUEST, &m)),
+        Err(runs::ErreurRun::Interne(e)) => Err(interne(format!("{e:#}"))),
+    }
+}
+
+fn trop_gros() -> Response {
+    http_error(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "run trop gros : 50 Mo au plus",
+    )
+}
+
+async fn etat_quota(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let v = quota::etat(&s.pool, crate::time::now())
+        .await
+        .map_err(interne)?;
+    Ok(Json(v).into_response())
+}
+
+/// `POST /api/quota` : un relevé, ou un tableau de relevés (les deux
+/// fenêtres d'un coup). Rend le verdict du gardien.
+async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Bytes) -> Reponse {
+    j.exiger(Scope::Journal)?;
+    let value: serde_json::Value = serde_json::from_slice(&body)
+        .map_err(|_| http_error(StatusCode::BAD_REQUEST, "JSON illisible"))?;
+    let releves: Vec<QuotaReleve> = if value.is_array() {
+        serde_json::from_value(value)
+    } else {
+        serde_json::from_value(value).map(|r| vec![r])
+    }
+    .map_err(|e| http_error(StatusCode::BAD_REQUEST, &format!("relevé illisible : {e}")))?;
+    if releves.is_empty() {
+        return Err(http_error(StatusCode::BAD_REQUEST, "aucun relevé"));
+    }
+    for r in &releves {
+        quota::valider(r).map_err(|m| http_error(StatusCode::BAD_REQUEST, &m))?;
+    }
+    let now = crate::time::now();
+    for r in &releves {
+        quota::enregistrer(&s.pool, r, now).await.map_err(interne)?;
+    }
+    let v = quota::etat(&s.pool, now).await.map_err(interne)?;
+    Ok(Json(v).into_response())
+}
+
+/// `GET /api/vault.zip` : le vault entier, archives comprises, écrit au fil
+/// de l'eau.
+async fn vault_zip(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let fichiers = s.vault.tous_les_fichiers().await.map_err(interne)?;
+    let (writer, reader) = tokio::io::duplex(64 * 1024);
+    tokio::spawn(async move {
+        let mut zip = ZipWriter::new(writer);
+        for (nom, path) in fichiers {
+            let Ok(file) = tokio::fs::File::open(&path).await else {
+                continue;
+            };
+            let modifie = file
+                .metadata()
+                .await
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| chrono::DateTime::<chrono::Utc>::from(t).naive_utc())
+                .unwrap_or_default();
+            if let Err(error) = zip
+                .add_reader(&format!("vault/{nom}"), dos_time(modifie), file)
+                .await
+            {
+                tracing::warn!("zip du vault interrompu : {error}");
+                return;
+            }
+        }
+        if let Err(error) = zip.finish().await {
+            tracing::warn!("zip du vault interrompu : {error}");
+        }
+    });
+    let mut response = Body::from_stream(tokio_util::io::ReaderStream::new(reader)).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"vault.zip\""),
+    );
+    Ok(response)
+}
