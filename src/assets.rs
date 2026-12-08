@@ -86,22 +86,33 @@ pub fn logo_complet(class: &str, filter_id: &str, morph: Morph) -> String {
         .iter()
         .map(|l| format!(r#"<use class="logo-l logo-l-{l}" href="{file}#l-{l}"/>"#))
         .collect();
-    // Le flou, en unités du logo, au fil de l'animation (mêmes instants que
-    // le CSS : les lettres bougent entre 0,25 et 1 s, ou 0,45 et 1,4 s).
-    let (blur, flou) = match morph {
-        Morph::Replie => (
-            0,
-            r#"<animate attributeName="stdDeviation" values="0;30;30;0" keyTimes="0;0.35;0.7;1" begin="0.25s" dur="0.8s" fill="freeze"/>"#,
-        ),
-        Morph::Ouvre => (
-            30,
-            r#"<animate attributeName="stdDeviation" values="30;30;0" keyTimes="0;0.45;1" begin="0.45s" dur="0.95s" fill="freeze"/>"#,
-        ),
+    // Le filtre au fil de l'animation (mêmes instants que le CSS : les
+    // lettres bougent entre 0,25 et 1 s, ou 0,45 et 1,4 s). Le flou (en
+    // unités du logo) et le seuil montent ensemble puis retombent : au début
+    // et à la fin, le filtre ne change rien (flou nul, matrice identité), donc
+    // ni saut quand il est posé ni bords crénelés. Le seuil reste doux (pente
+    // 10), sinon les bords des gouttes pixelisent.
+    let (begin, dur, key_times) = match morph {
+        Morph::Replie => ("0.25s", "0.8s", "0;0.3;0.7;1"),
+        Morph::Ouvre => ("0.35s", "1.05s", "0;0.2;0.55;1"),
     };
+    let anim = |attr: &str, values: &str| {
+        format!(
+            r#"<animate attributeName="{attr}" values="{values}" keyTimes="{key_times}" begin="{begin}" dur="{dur}" fill="freeze"/>"#
+        )
+    };
+    let flou = anim("stdDeviation", "0;26;26;0");
+    let seuil = anim("values", &format!("{GOO_ID};{GOO};{GOO};{GOO_ID}"));
     format!(
-        r#"<svg class="{class}" viewBox="{LOGO_VIEWBOX}" role="img" aria-label="{APP_NAME}" focusable="false"><defs><filter id="{filter_id}" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="{blur}">{flou}</feGaussianBlur><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 24 -10"/></filter></defs><g class="logo-tout"><g class="logo-goo"><use href="{file}#tiret"/><use class="logo-points" href="{file}#points"/>{lettres}</g></g></svg>"#
+        r#"<svg class="{class}" viewBox="{LOGO_VIEWBOX}" role="img" aria-label="{APP_NAME}" focusable="false"><defs><filter id="{filter_id}" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="0">{flou}</feGaussianBlur><feColorMatrix values="{GOO_ID}">{seuil}</feColorMatrix></filter></defs><g class="logo-tout"><g class="logo-goo"><use href="{file}#tiret"/><use class="logo-points" href="{file}#points"/>{lettres}</g></g></svg>"#
     )
 }
+
+/// Matrices du filtre « goo » : identité (sans effet), puis seuil sur
+/// l'opacité (alpha × 10 − 4,2), qui redonne des bords nets aux formes floues
+/// et les fait se fondre quand elles se touchent.
+const GOO_ID: &str = "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0";
+const GOO: &str = "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 10 -4.2";
 
 /// Cadre du logo complet, dans les unités de `static/logo.svg` (le symbole
 /// occupe le carré 0 0 636,2 636,2, le mot dépasse un peu en haut).
