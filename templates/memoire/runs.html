@@ -1,0 +1,42 @@
+{% extends "layout.html" %}
+{% block title %}Runs · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Les runs des sous-agents de Claude, du plus récent au plus ancien,
+    filtrables par compte et par statut (src/memoire/pages.rs). -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+
+{% if !account_chips.is_empty() %}
+<nav class="chips" aria-label="Filtrer par compte">
+  {% for chip in account_chips %}
+  <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+  {% endfor %}
+</nav>
+{% endif %}
+<nav class="chips" aria-label="Filtrer par statut">
+  {% for chip in status_chips %}
+  <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+  {% endfor %}
+  {% if filtered %}<a class="chip chip-clear" href="/memoire/runs">{{ crate::assets::icon("x")|safe }}Retirer les filtres</a>{% endif %}
+</nav>
+
+{% if runs.is_empty() %}
+<div class="empty-state">
+  {% if filtered %}<p>Aucun run ne correspond</p>{% else %}<p>Aucun run pour l'instant</p>{% endif %}
+</div>
+{% else %}
+<ul class="note-list" role="list">
+  {% for run in runs %}
+  <li class="note-item">
+    <a class="note-row" href="{{ run.href }}">
+      <span class="note-row-title"><span>{{ run.title }}</span></span>
+      <span class="note-row-excerpt">{{ run.started }}{% if let Some(d) = run.duration %} · {{ d }}{% endif %} · {{ run.agent }}{% if !run.model.is_empty() %} · {{ run.model }}{% endif %}{% if !run.effort.is_empty() %} ({{ run.effort }}){% endif %} · {{ run.tools }} outils · {{ run.tokens }} tokens</span>
+      <span class="note-row-meta">
+        {% if !run.account.is_empty() %}<span class="tag">{{ run.account }}</span>{% endif %}
+        <span class="tag mem-status{% if !run.ok %} mem-status-bad{% endif %}">{{ run.status }}</span>
+      </span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

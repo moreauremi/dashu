@@ -138,6 +138,21 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         reserved: true,
     },
+    // Réservé aussi : la mémoire de Claude, en lecture seule (src/memoire).
+    // Pas d'espace dans l'adresse : la mémoire est commune à tous les espaces.
+    Tool {
+        id: "memoire",
+        name: "Mémoire",
+        icon: "brain",
+        route: "/memoire",
+        scoped: false,
+        key: "",
+        command: "memoire",
+        aliases: &["cerveau", "vault"],
+        default_shown: false,
+        maskable: true,
+        reserved: true,
+    },
 ];
 
 /// Message montré quand on ouvre l'adresse d'un outil masqué.

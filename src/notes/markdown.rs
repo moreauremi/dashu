@@ -16,7 +16,7 @@ use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use ammonia::Builder;
-use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd, html};
 use syntect::html::{ClassStyle, ClassedHTMLGenerator};
 use syntect::parsing::SyntaxSet;
 use syntect::util::LinesWithEndings;
@@ -31,7 +31,16 @@ const HL_PREFIX: &str = "hl-";
 /// Grammaires de coloration, chargées à la première note contenant du code.
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
 
-static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
+static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| sanitizer(&[]));
+
+/// Le nettoyage des notes de la mémoire : le même, plus les deux classes des
+/// liens wiki (sur `<a>` et `<span>`, et nulle part ailleurs).
+static WIKI_SANITIZER: LazyLock<Builder<'static>> =
+    LazyLock::new(|| sanitizer(&["wiki-lien", "wiki-manquant"]));
+
+/// Le nettoyeur ammonia. `classes` : les seules classes, hors coloration du
+/// code, qu'une note peut garder (des noms exacts, pas un motif).
+fn sanitizer(classes: &'static [&'static str]) -> Builder<'static> {
     let mut builder = Builder::default();
     builder
         // Cases à cocher des listes de tâches : `- [ ] à faire`. Le type et
@@ -45,11 +54,11 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
         .add_tag_attributes("span", ["class"])
         .add_tag_attributes("code", ["class"])
         .add_tag_attributes("pre", ["class"])
-        .attribute_filter(|_element, attribute, value| match attribute {
+        .attribute_filter(move |_element, attribute, value| match attribute {
             "class" => {
                 let kept: Vec<&str> = value
                     .split_whitespace()
-                    .filter(|c| c.starts_with(HL_PREFIX))
+                    .filter(|c| c.starts_with(HL_PREFIX) || classes.contains(c))
                     .collect();
                 if kept.is_empty() {
                     None
@@ -62,8 +71,11 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
         // Les liens sortants ne transmettent ni l'adresse de la note ni
         // l'accès à la fenêtre d'origine.
         .link_rel(Some("noopener noreferrer nofollow"));
+    if !classes.is_empty() {
+        builder.add_tag_attributes("a", ["class"]);
+    }
     builder
-});
+}
 
 /// Extensions Markdown reconnues, au rendu comme dans les extraits.
 fn options() -> Options {
@@ -72,11 +84,77 @@ fn options() -> Options {
 
 /// Rend une note en HTML prêt à être inséré dans la page.
 pub fn render(markdown: &str) -> String {
-    let options = options();
+    SANITIZER
+        .clean(&unsafe_html(markdown, options(), None))
+        .to_string()
+}
 
+/// Rend une note de la mémoire de Claude (`src/memoire`) : comme [`render`],
+/// avec les liens wiki d'Obsidian. `[[slug]]`, `[[slug|libellé]]` et
+/// `[[slug#titre]]` deviennent des liens vers `<base>/<slug>` ; ceux d'un bloc
+/// de code restent du texte. Tous les liens sont supposés vers une note qui
+/// existe ; voir [`render_wiki_with`] pour marquer les manquants.
+pub fn render_wiki(markdown: &str, base: &str) -> String {
+    render_wiki_with(markdown, base, |_| true)
+}
+
+/// Comme [`render_wiki`], où `exists(slug)` dit si la note visée existe. Un
+/// lien vers une note absente n'est pas cliquable : un `<span
+/// class="wiki-manquant">`, que la feuille de style marque. Un lien dont le
+/// slug est invalide reste du texte.
+pub fn render_wiki_with(markdown: &str, base: &str, exists: impl Fn(&str) -> bool) -> String {
+    let wiki = Wiki {
+        base: base.trim_end_matches('/'),
+        exists: &exists,
+    };
+    WIKI_SANITIZER
+        .clean(&unsafe_html(
+            markdown,
+            options() | Options::ENABLE_WIKILINKS,
+            Some(&wiki),
+        ))
+        .to_string()
+}
+
+/// Où mènent les liens wiki, et quelles notes existent.
+struct Wiki<'a> {
+    base: &'a str,
+    exists: &'a dyn Fn(&str) -> bool,
+}
+
+impl Wiki<'_> {
+    /// La balise ouvrante d'un lien wiki (`dest` : `slug` ou `slug#titre`) et
+    /// la balise fermante qui va avec, ou `None` si le slug n'est pas valable.
+    fn open(&self, dest: &str) -> Option<(String, &'static str)> {
+        let slug = dest.split('#').next().unwrap_or("").trim();
+        // Un slug valable ne contient ni guillemet ni chevron : rien à échapper.
+        if !crate::memoire::modele::valid_slug(slug) {
+            return None;
+        }
+        Some(if (self.exists)(slug) {
+            (
+                format!(r#"<a class="wiki-lien" href="{}/{slug}">"#, self.base),
+                "</a>",
+            )
+        } else {
+            (
+                r#"<span class="wiki-manquant" title="Note manquante">"#.to_string(),
+                "</span>",
+            )
+        })
+    }
+}
+
+/// Le HTML brut de la note, avant le nettoyage : tout ce qu'il contient est
+/// encore à ne pas croire.
+fn unsafe_html(markdown: &str, options: Options, wiki: Option<&Wiki>) -> String {
     let mut events = Vec::new();
     // Bloc de code en cours : (langage, contenu accumulé).
     let mut code: Option<(String, String)> = None;
+    // Pour chaque lien ouvert, la balise fermante à poser à sa place
+    // (`Some("")` : lien wiki invalide, seul son texte reste), ou `None` pour
+    // un lien ordinaire, que pulldown-cmark referme lui-même.
+    let mut links: Vec<Option<&'static str>> = Vec::new();
 
     for event in Parser::new_ext(markdown, options) {
         match event {
@@ -99,13 +177,32 @@ pub fn render(markdown: &str) -> String {
                     events.push(Event::Html(highlight(&lang, &source).into()));
                 }
             }
+            Event::Start(Tag::Link {
+                link_type: LinkType::WikiLink { .. },
+                dest_url,
+                ..
+            }) => match wiki.and_then(|w| w.open(&dest_url)) {
+                Some((open, close)) => {
+                    events.push(Event::Html(open.into()));
+                    links.push(Some(close));
+                }
+                None => links.push(Some("")),
+            },
+            Event::Start(start @ Tag::Link { .. }) => {
+                links.push(None);
+                events.push(Event::Start(start));
+            }
+            Event::End(TagEnd::Link) => match links.pop() {
+                Some(Some(close)) => events.push(Event::Html(close.into())),
+                _ => events.push(Event::End(TagEnd::Link)),
+            },
             other => events.push(other),
         }
     }
 
-    let mut unsafe_html = String::with_capacity(markdown.len() * 3 / 2);
-    html::push_html(&mut unsafe_html, events.into_iter());
-    SANITIZER.clean(&unsafe_html).to_string()
+    let mut out = String::with_capacity(markdown.len() * 3 / 2);
+    html::push_html(&mut out, events.into_iter());
+    out
 }
 
 /// Colore un bloc de code. Langage inconnu ou absent : texte brut échappé.
@@ -298,5 +395,66 @@ mod tests {
             plain("## Objectif\n\nFiltrer le \u{1}VLAN\u{2} 10 :\n\n- [x] Règle **deny**"),
             "Objectif Filtrer le \u{1}VLAN\u{2} 10 : Règle deny"
         );
+    }
+    // --- Liens wiki de la mémoire de Claude (`render_wiki`) ---
+
+    #[test]
+    fn liens_wiki_vers_la_note() {
+        let html = render_wiki(
+            "Voir [[gardien-quota]], [[profil-remi|Rémi]] et [[regle#section]].",
+            "/memoire/n",
+        );
+        assert!(
+            html.contains(r#"href="/memoire/n/gardien-quota""#),
+            "{html}"
+        );
+        assert!(html.contains(r#"href="/memoire/n/profil-remi""#));
+        assert!(html.contains(">Rémi</a>"));
+        assert!(html.contains(r#"href="/memoire/n/regle""#));
+        assert!(html.contains(r#"class="wiki-lien""#));
+    }
+
+    #[test]
+    fn lien_wiki_manquant_n_est_pas_un_lien() {
+        let html = render_wiki_with("[[absente]] et [[presente]]", "/memoire/n", |s| {
+            s == "presente"
+        });
+        assert!(html.contains(r#"<span class="wiki-manquant""#), "{html}");
+        assert!(!html.contains("/memoire/n/absente"));
+        assert!(html.contains("/memoire/n/presente"));
+    }
+
+    #[test]
+    fn liens_wiki_ignores_dans_le_code_et_si_invalides() {
+        let html = render_wiki(
+            "`[[dans-code]]`
+
+```
+[[bloc]]
+```
+
+[[../evil]] [[A B]]",
+            "/memoire/n",
+        );
+        assert!(!html.contains("href"), "{html}");
+        assert!(html.contains("[[dans-code]]") && html.contains("[[bloc]]"));
+        // Un lien ordinaire reste un lien ordinaire.
+        let html = render_wiki("[x](https://example.com) [[a]]", "/memoire/n");
+        assert!(html.contains(r#"href="https://example.com""#));
+        assert!(html.contains("/memoire/n/a"));
+    }
+
+    #[test]
+    fn rendu_wiki_nettoie_comme_render() {
+        let html = render_wiki(
+            "<script>alert(1)</script><a class=\"btn\" href=\"javascript:alert(2)\" onclick=\"x()\">z</a> [[a]]",
+            "/memoire/n",
+        );
+        for forbidden in ["<script", "javascript:", "onclick", r#"class="btn""#] {
+            assert!(!html.contains(forbidden), "{forbidden} : {html}");
+        }
+        // `render` ne connaît pas les liens wiki, et ne laisse passer aucune classe sur <a>.
+        let plain = render("[[a]] <a class=\"wiki-lien\" href=\"/x\">y</a>");
+        assert!(!plain.contains("wiki-lien") && plain.contains("[[a]]"));
     }
 }

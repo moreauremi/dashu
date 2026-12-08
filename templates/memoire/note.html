@@ -1,0 +1,60 @@
+{% extends "layout.html" %}
+{% block title %}{{ title }} · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Une note de la mémoire de Claude (src/memoire/pages.rs). Le corps est du
+    Markdown rendu par `notes::markdown::render_wiki_with` : nettoyé par ammonia,
+    liens [[slug]] cliquables, liens manquants marqués. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+<a class="back-link" href="/memoire">{{ crate::assets::icon("arrow-left")|safe }}<span>Notes</span></a>
+
+<div class="mem-note-layout">
+  <article class="mem-note" aria-labelledby="mem-note-title">
+    <header class="mem-note-head">
+      <h2 id="mem-note-title" class="mem-note-title">{% if pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}{{ title }}</h2>
+      {% if !description.is_empty() %}<p class="mem-note-desc">{{ description }}</p>{% endif %}
+      <p class="mem-meta">
+        <span class="tag">{{ note_type }}</span>
+        {% for name in tags %}<span class="tag">#{{ name }}</span>{% endfor %}
+        <span class="muted">modifiée le {{ updated }}</span>
+        <span class="muted">révision <code>{{ revision }}</code></span>
+        <span class="muted">slug <code>{{ slug }}</code></span>
+      </p>
+    </header>
+    <div class="prose mem-prose">{{ html|safe }}</div>
+  </article>
+
+  <aside class="mem-side" aria-label="Liens de la note">
+    <section class="card" aria-labelledby="mem-links-title">
+      <div class="card-head"><h2 id="mem-links-title">Liens sortants · {{ links.len() }}</h2></div>
+      <div class="card-body">
+        {% if links.is_empty() %}
+        <p class="muted">Cette note ne pointe vers aucune autre.</p>
+        {% else %}
+        <ul class="mem-link-list" role="list">
+          {% for link in links %}
+          <li>
+            {% if link.exists %}<a href="/memoire/n/{{ link.slug }}">{{ link.title }}</a>
+            {% else %}<span class="wiki-manquant" title="Note manquante">{{ link.slug }}</span> <span class="muted">manquante</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </section>
+    <section class="card" aria-labelledby="mem-back-title">
+      <div class="card-head"><h2 id="mem-back-title">Rétroliens · {{ backlinks.len() }}</h2></div>
+      <div class="card-body">
+        {% if backlinks.is_empty() %}
+        <p class="muted">Aucune note ne pointe vers celle-ci.</p>
+        {% else %}
+        <ul class="mem-link-list" role="list">
+          {% for link in backlinks %}
+          <li><a href="/memoire/n/{{ link.slug }}">{{ link.title }}</a></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+    </section>
+  </aside>
+</div>
+{% endblock %}

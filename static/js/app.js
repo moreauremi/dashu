@@ -88,6 +88,7 @@
     updateClock();
     updateNowLine();
     pdfViewer();
+    memoireGraph();
     setupPage();
   }
 
@@ -140,6 +141,27 @@
         pdfModule = null;
         const status = $("[data-pdf] .pdf-status");
         if (status) status.textContent = "Le lecteur de PDF ne s'est pas chargé : recharge la page, ou télécharge le fichier.";
+      },
+    );
+  }
+
+  // Graphe de la mémoire de Claude (static/js/memoire.js, écrit à la main) :
+  // chargé de la même façon que le lecteur de PDF, à la première page de
+  // graphe, puis gardé. À chaque page, il se branche sur le nouveau canvas, ou
+  // arrête son animation et rend sa mémoire s'il n'y en a pas.
+  let memoireModule = null;
+  function memoireGraph() {
+    const el = $("[data-memoire-graph]");
+    if (!memoireModule) {
+      if (!el) return;
+      memoireModule = import(el.dataset.script);
+    }
+    memoireModule.then(
+      (module) => module.mount($("[data-memoire-graph]")),
+      () => {
+        memoireModule = null;
+        const status = $("[data-memoire-graph] .mem-graph-status");
+        if (status) status.textContent = "Le graphe ne s'est pas chargé : recharge la page, ou ouvre la liste des notes.";
       },
     );
   }

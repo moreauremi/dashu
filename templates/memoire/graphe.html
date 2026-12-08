@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{% block title %}Graphe · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Le graphe des notes (src/memoire/pages.rs). Le dessin est fait sur un
+    <canvas> par static/js/memoire.js, chargé comme le lecteur de PDF (app.js,
+    memoireGraph) ; les données viennent de /memoire/graphe.json, jamais du
+    service directement. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+<section class="card" aria-labelledby="mem-graph-title">
+  <div class="card-head">
+    <h2 id="mem-graph-title">Graphe</h2>
+    <span class="muted">{{ notes }} notes · {{ links }} liens</span>
+  </div>
+  <div class="mem-graph" data-memoire-graph data-script="{{ crate::assets::url("js/memoire.js") }}" data-json="/memoire/graphe.json" data-note="/memoire/n/">
+    <canvas class="mem-canvas" tabindex="0" role="img" aria-label="Graphe des notes et de leurs liens. Un clic sur une note l'ouvre."></canvas>
+    <p class="mem-graph-status muted" role="status">Chargement du graphe…</p>
+  </div>
+  <ul class="mem-legend" role="list" aria-label="Types de note">
+    {% for kind in kinds %}
+    <li><span class="mem-dot mem-ink-{{ kind }}" aria-hidden="true"></span>{{ kind }}</li>
+    {% endfor %}
+    <li><span class="mem-dot mem-dot-missing mem-ink-missing" aria-hidden="true"></span>note manquante</li>
+  </ul>
+</section>
+<p class="hint">Glisse pour déplacer, molette ou deux doigts pour zoomer, clic sur une note pour l'ouvrir. Sans JavaScript, la <a href="/memoire">liste des notes</a> donne les mêmes liens.</p>
+{% endblock %}

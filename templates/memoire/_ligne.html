@@ -1,0 +1,15 @@
+{#- Une ligne de la liste des notes. Variable : note (NoteRow). -#}
+<li class="note-item">
+  <a class="note-row" href="/memoire/n/{{ note.slug }}">
+    <span class="note-row-title">
+      {% if note.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}
+      <span>{{ note.title }}</span>
+    </span>
+    <span class="note-row-excerpt">{% if let Some(snippet) = note.snippet %}{{ snippet|safe }}{% else %}{{ note.description }}{% endif %}</span>
+    <span class="note-row-meta">
+      <span class="tag">{{ note.note_type }}</span>
+      {% for name in note.tags %}<span class="tag">#{{ name }}</span>{% endfor %}
+      <span class="muted">{{ note.updated }}</span>
+    </span>
+  </a>
+</li>

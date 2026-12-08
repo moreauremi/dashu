@@ -86,6 +86,9 @@ pub struct AppState {
     pub restart: Arc<restart::Restart>,
     /// Le pilote du portfolio (module Portfolio), `None` s'il n'est pas réglé.
     pub portfolio: Option<Arc<portfolio::pilot::Pilot>>,
+    /// Le service de la mémoire de Claude (outil « Mémoire »), `None` s'il
+    /// n'est pas réglé (`MEMOIRE_URL` et `MEMOIRE_TOKEN`).
+    pub memoire: Option<Arc<memoire::client::Memoire>>,
     /// Comptes dont l'export des données est en cours (un à la fois).
     pub exports: export::Running,
     /// Appareils connectés : dernière note de chaque session.
@@ -109,8 +112,13 @@ impl AppState {
             Some(portfolio) => Some(Arc::new(portfolio::pilot::Pilot::new(portfolio)?)),
             None => None,
         };
+        let memoire = match &config.memoire {
+            Some(memoire) => Some(Arc::new(memoire::client::Memoire::new(memoire)?)),
+            None => None,
+        };
         Ok(Self {
             portfolio,
+            memoire,
             db,
             config: Arc::new(config),
             http,
@@ -378,6 +386,45 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/1life/{module}",
             get(onelife::module).fallback(web::error::not_found),
+        )
+        // Mémoire de Claude : outil réservé en lecture seule, 404 pour tout
+        // compte non autorisé ou si le service n'est pas réglé. Que des GET :
+        // toute autre méthode répond 404, comme une adresse inconnue.
+        .route(
+            "/memoire",
+            get(memoire::pages::list).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/n/{slug}",
+            get(memoire::pages::note).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/graphe",
+            get(memoire::pages::graph).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/graphe.json",
+            get(memoire::pages::graph_json).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/runs",
+            get(memoire::pages::runs).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/runs/{jour}/{nom}",
+            get(memoire::pages::run).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/runs/{jour}/{nom}/fichiers/{fichier}",
+            get(memoire::pages::run_file).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/quota",
+            get(memoire::pages::quota).fallback(web::error::not_found),
+        )
+        .route(
+            "/memoire/vault.zip",
+            get(memoire::pages::vault_zip).fallback(web::error::not_found),
         )
         // Module Portfolio : administrateur seulement, 404 sinon
         .route(portfolio::PAGE, get(portfolio::page))

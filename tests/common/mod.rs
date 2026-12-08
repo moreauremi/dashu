@@ -16,7 +16,7 @@ use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use dashu::config::{
     AiConfig, ApiConfig, Config, Env, FilesConfig, FromEnv, GoogleConfig, GoogleEndpoints,
-    PortfolioConfig,
+    MemoireConfig, PortfolioConfig,
 };
 use dashu::{AppState, auth, build_router, db};
 use tower::ServiceExt;
@@ -128,6 +128,26 @@ impl TestApp {
             true,
             None,
             move |config| config.portfolio = Some(portfolio),
+        )
+        .await;
+        app.add_user(ALICE).await;
+        app.add_user(BOB).await;
+        app
+    }
+
+    /// Comme [`TestApp::new`], avec l'outil « Mémoire » branché sur `base` :
+    /// un faux service local (tests/memoire_dashu.rs). Délai court.
+    pub async fn with_memoire(base: &str, token: &str, timeout: std::time::Duration) -> Self {
+        let mut memoire = MemoireConfig::new(base.to_string(), token.to_string());
+        memoire.timeout = timeout;
+        let app = Self::build_with(
+            Some(ApiConfig {
+                token: API_TOKEN.into(),
+                user_email: ALICE.into(),
+            }),
+            true,
+            None,
+            move |config| config.memoire = Some(memoire),
         )
         .await;
         app.add_user(ALICE).await;
@@ -270,6 +290,7 @@ impl TestApp {
             downloader_email: None,
             ai: AiConfig::default(),
             portfolio: None,
+            memoire: None,
             from_env,
         };
         tweak(&mut config);

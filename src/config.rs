@@ -57,6 +57,9 @@ pub struct Config {
     /// Module Portfolio (SPEC, « Module Portfolio ») : l'adresse du pilote du
     /// portfolio et le jeton `dashu`. `None` : le module n'existe pas.
     pub portfolio: Option<PortfolioConfig>,
+    /// L'outil « Mémoire » (SPEC, « Mémoire de Claude », étape 5) : l'adresse
+    /// du service et le jeton `dashu`. `None` : l'outil n'existe pas.
+    pub memoire: Option<MemoireConfig>,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
     pub from_env: FromEnv,
@@ -121,6 +124,58 @@ pub fn valid_portfolio_token(token: &str) -> bool {
         && token
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_.~+/=".contains(&b))
+}
+
+/// Le service de la mémoire de Claude (SPEC, « Mémoire de Claude ») : une API
+/// joignable par Tailscale seulement, appelée par le serveur de dashu, jamais
+/// par le navigateur. Réglée par l'environnement seulement (pas de carte dans
+/// Réglages › Instance).
+#[derive(Clone)]
+pub struct MemoireConfig {
+    /// `https://memoire.<tailnet>.ts.net`, sans barre finale.
+    pub url: String,
+    /// Le jeton `dashu` du service, de portée lecture (`mem_…`). Jamais
+    /// affiché ni journalisé.
+    pub token: String,
+    /// Délai d'un appel : 5 secondes (moins dans les tests).
+    pub timeout: std::time::Duration,
+}
+
+/// Délai d'un appel au service de la mémoire.
+pub const MEMOIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl MemoireConfig {
+    pub fn new(url: String, token: String) -> Self {
+        Self {
+            url,
+            token,
+            timeout: MEMOIRE_TIMEOUT,
+        }
+    }
+}
+
+/// Le jeton n'apparaît jamais dans un `{:?}` (logs, messages d'erreur).
+impl std::fmt::Debug for MemoireConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MemoireConfig")
+            .field("url", &self.url)
+            .field("token", &"<masqué>")
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+/// Jeton de la mémoire acceptable : `mem_` suivi de lettres, chiffres, tirets
+/// ou soulignés (le service en fabrique de 64 caractères hexadécimaux).
+pub fn valid_memoire_token(token: &str) -> bool {
+    token
+        .strip_prefix(crate::memoire::modele::JETON_PREFIXE)
+        .is_some_and(|rest| {
+            (8..=256).contains(&rest.len())
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
 }
 
 /// Adresse publique par défaut, sans `BASE_URL` ni réglage en base.
@@ -421,6 +476,25 @@ impl Config {
         }
         .map(|(url, token)| PortfolioConfig::new(url, token));
 
+        // La mémoire de Claude : les deux variables, ou aucune. Les messages ne
+        // citent jamais la valeur du jeton.
+        let memoire = match (env.get("MEMOIRE_URL"), env.get("MEMOIRE_TOKEN")) {
+            (None, None) => None,
+            (Some(url), Some(token)) => {
+                let url = crate::instance::normalize_base_url(&url).context(
+                    "MEMOIRE_URL invalide (attendu : https://memoire.<tailnet>.ts.net, sans chemin)",
+                )?;
+                let token = token.trim().to_string();
+                if !valid_memoire_token(&token) {
+                    bail!(
+                        "MEMOIRE_TOKEN invalide : le jeton « dashu » créé par `memoire-jeton creer dashu lecture` (il commence par mem_)"
+                    );
+                }
+                Some(MemoireConfig::new(url, token))
+            }
+            _ => bail!("MEMOIRE_URL et MEMOIRE_TOKEN vont ensemble : il manque l'un des deux"),
+        };
+
         let api = match env.get("API_TOKEN") {
             None => None,
             Some(token) => {
@@ -488,6 +562,7 @@ impl Config {
                 .filter(|email| !email.is_empty()),
             ai: AiConfig::from_env(env),
             portfolio,
+            memoire,
             files,
             from_env,
         })

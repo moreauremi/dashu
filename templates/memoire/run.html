@@ -1,0 +1,55 @@
+{% extends "layout.html" %}
+{% block title %}{{ title }} · Runs · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Un run : l'en-tête, le rapport final (Markdown nettoyé par ammonia) et les
+    captures d'écran, relayées par /memoire/runs/{jour}/{nom}/fichiers/{fichier}
+    (src/memoire/pages.rs). -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+<a class="back-link" href="/memoire/runs">{{ crate::assets::icon("arrow-left")|safe }}<span>Runs</span></a>
+
+<section class="card" aria-labelledby="mem-run-title">
+  <div class="card-head"><h2 id="mem-run-title">{{ title }}</h2></div>
+  <div class="card-body">
+    <p class="mem-meta">
+      {% if !account.is_empty() %}<span class="tag">{{ account }}</span>{% endif %}
+      <span class="tag mem-status{% if !ok %} mem-status-bad{% endif %}">{{ status }}</span>
+      {% if !agent.is_empty() %}<span class="muted">agent {{ agent }}</span>{% endif %}
+      {% if !model.is_empty() %}<span class="muted">{{ model }}{% if !effort.is_empty() %} ({{ effort }}){% endif %}</span>{% endif %}
+      <span class="muted">début {{ started }}</span>
+      {% if let Some(ended) = ended %}<span class="muted">fin {{ ended }}</span>{% endif %}
+      {% if let Some(duration) = duration %}<span class="muted">durée {{ duration }}</span>{% endif %}
+      <span class="muted">{{ tools }} outils</span>
+      <span class="muted">{{ tokens }} tokens</span>
+    </p>
+  </div>
+</section>
+
+<section class="card mem-section" aria-labelledby="mem-report-title">
+  <div class="card-head"><h2 id="mem-report-title">Rapport</h2></div>
+  <div class="card-body">
+    {% if report_html.is_empty() %}
+    <p class="muted">Pas de rapport pour ce run.</p>
+    {% else %}
+    <div class="prose mem-prose">{{ report_html|safe }}</div>
+    {% endif %}
+  </div>
+</section>
+
+{% if !shots.is_empty() %}
+<section class="card mem-section" aria-labelledby="mem-shots-title">
+  <div class="card-head"><h2 id="mem-shots-title">Captures · {{ shots.len() }}</h2></div>
+  <div class="card-body">
+    <ul class="mem-shots" role="list">
+      {% for shot in shots %}
+      <li>
+        <a href="{{ shot.src }}" hx-boost="false" target="_blank" rel="noopener noreferrer">
+          <img src="{{ shot.src }}" alt="Capture {{ shot.name }}" loading="lazy">
+        </a>
+        <span class="muted">{{ shot.name }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

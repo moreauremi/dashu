@@ -1,0 +1,61 @@
+{% extends "layout.html" %}
+{% block title %}Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Les notes de la mémoire de Claude : liste, recherche, filtres de type et
+    de tag, épinglées en tête (src/memoire/pages.rs). Lecture seule. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+
+{#- Recherche au fil de la frappe : htmx redemande la page et n'en garde que
+    #mem-results (hx-select). Sans JavaScript, Entrée envoie le formulaire. -#}
+<form class="searchbar mem-search" action="/memoire" method="get" role="search">
+  {{ crate::assets::icon("search")|safe }}
+  <input type="search" name="q" value="{{ q }}" autocomplete="off" placeholder="Rechercher dans la mémoire" aria-label="Rechercher dans la mémoire"
+         hx-get="/memoire" hx-trigger="input changed delay:250ms" hx-include="closest form"
+         hx-target="#mem-results" hx-select="#mem-results" hx-swap="outerHTML" hx-push-url="true">
+  {% if let Some(t) = note_type %}<input type="hidden" name="type" value="{{ t }}">{% endif %}
+  {% if let Some(t) = tag %}<input type="hidden" name="tag" value="{{ t }}">{% endif %}
+</form>
+
+<div id="mem-results">
+  <nav class="chips" aria-label="Filtrer par type">
+    {% for chip in type_chips %}
+    <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+    {% endfor %}
+    {% if filtered %}<a class="chip chip-clear" href="{{ clear_href }}">{{ crate::assets::icon("x")|safe }}Retirer les filtres</a>{% endif %}
+  </nav>
+  {% if !tag_chips.is_empty() %}
+  <nav class="chips" aria-label="Filtrer par tag">
+    {% for chip in tag_chips %}
+    <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}{% if let Some(n) = chip.count %}<span class="chip-count">{{ n }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+
+  {% if pinned.is_empty() && notes.is_empty() %}
+  <div class="empty-state">
+    {% if filtered %}<p>Aucune note ne correspond</p>{% else %}<p>La mémoire ne contient encore aucune note</p>{% endif %}
+  </div>
+  {% else %}
+  {% if !pinned.is_empty() %}
+  <section class="note-group" aria-label="Notes épinglées">
+    <h2 class="note-group-title">{{ crate::assets::icon("pin")|safe }}<span>Épinglées</span><span class="chip-count">{{ pinned.len() }}</span></h2>
+    <ul class="note-list" role="list">
+      {% for note in pinned %}
+      {% include "memoire/_ligne.html" %}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% if !notes.is_empty() %}
+  <section class="note-group" aria-label="Notes">
+    {% if !pinned.is_empty() %}<h2 class="note-group-title">{{ crate::assets::icon("notes")|safe }}<span>Notes</span><span class="chip-count">{{ notes.len() }}</span></h2>{% endif %}
+    <ul class="note-list" role="list">
+      {% for note in notes %}
+      {% include "memoire/_ligne.html" %}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

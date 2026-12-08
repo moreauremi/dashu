@@ -176,6 +176,8 @@ const icons = {
   "col-del": "table-columns-split",
   // Menu « … » des lignes de l'onglet Fichiers.
   more: "ellipsis",
+  // Outil « Mémoire » (src/memoire) : l'icône de l'outil réservé.
+  brain: "brain",
   // Lecteur de PDF : zoom.
   "zoom-in": "zoom-in",
   "zoom-out": "zoom-out",

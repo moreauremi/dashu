@@ -1,0 +1,8 @@
+{% extends "layout.html" %}
+{% block title %}Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Le service de la mémoire ne répond pas (src/memoire/pages.rs) : le message,
+    dans l'habillage de l'outil. Le reste de dashu marche. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+<p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+{% endblock %}
