@@ -6523,39 +6523,124 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
-/* Connexion : le logo se déplie une fois. Le symbole part du centre (1445,8
-   unités du logo vers la droite) et glisse à sa place pendant que le mot
-   apparaît ; les deux points tombent sous le tiret, comme un D en morse
-   qu'on écrit. Coupé si l'utilisateur réduit les animations (voir la fin du
-   fichier). */
-.logo-anim .logo-symbole {
-  animation: logo-symbole 0.9s cubic-bezier(0.7, 0, 0.2, 1) 0.45s both;
+/* Morphing du logo (assets::logo_complet). Chaque lettre de « dashu » glisse
+   vers le symbole en rétrécissant et s'y fond : le d et le h dans le tiret,
+   le a et le u dans le point de droite, le s dans celui de gauche. Le filtre
+   « goo » (flou puis seuil) fait fondre les formes qui se touchent, comme des
+   gouttes ; il n'est posé que pendant l'animation (passage à none à la fin),
+   le logo au repos reste net. Les déplacements sont en unités du logo :
+   centre de la lettre vers centre de sa cible. L'ensemble glisse de 1445,8
+   unités pour que le symbole finisse au centre. */
+/* Les lettres et le flou débordent du cadre pendant le glissement. */
+.logo-anim .logo,
+.splash .logo {
+  overflow: visible;
 }
 
-.logo-anim .logo-points {
-  animation: logo-points 0.45s cubic-bezier(0.3, 0, 0.2, 1.3) 0.1s both;
+.logo-l {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
-.logo-anim .logo-mot {
-  animation: logo-mot 0.6s ease-out 0.85s both;
+.logo-points {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
-@keyframes logo-symbole {
+@keyframes logo-l-d {
+  to {
+    transform: translate(-879.5px, -169.8px) scale(0.12);
+  }
+}
+
+@keyframes logo-l-a {
+  to {
+    transform: translate(-1246.3px, 71.9px) scale(0.12);
+  }
+}
+
+@keyframes logo-l-s {
+  to {
+    transform: translate(-2093.7px, 70.5px) scale(0.12);
+  }
+}
+
+@keyframes logo-l-h {
+  to {
+    transform: translate(-2433.2px, -164.7px) scale(0.12);
+  }
+}
+
+@keyframes logo-l-u {
+  to {
+    transform: translate(-2807.1px, 65.8px) scale(0.12);
+  }
+}
+
+@keyframes logo-absorbe {
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+/* Connexion : le logo se déplie une fois, le morphing à l'envers. Le
+   symbole part du centre, les lettres en sortent comme des gouttes qui
+   prennent forme, le d d'abord. Coupé si l'utilisateur réduit les
+   animations (voir la fin du fichier). */
+.logo-anim .logo-tout {
+  animation: logo-ouvre 0.9s cubic-bezier(0.7, 0, 0.2, 1) 0.3s both;
+}
+
+.logo-anim .logo-goo {
+  animation: logo-goo 1.6s linear both;
+}
+
+.logo-anim .logo-l {
+  animation-duration: 0.65s;
+  animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+  animation-direction: reverse;
+  animation-fill-mode: both;
+}
+
+.logo-anim .logo-l-d {
+  animation-name: logo-l-d;
+  animation-delay: 0.45s;
+}
+
+.logo-anim .logo-l-a {
+  animation-name: logo-l-a;
+  animation-delay: 0.52s;
+}
+
+.logo-anim .logo-l-s {
+  animation-name: logo-l-s;
+  animation-delay: 0.59s;
+}
+
+.logo-anim .logo-l-h {
+  animation-name: logo-l-h;
+  animation-delay: 0.66s;
+}
+
+.logo-anim .logo-l-u {
+  animation-name: logo-l-u;
+  animation-delay: 0.73s;
+}
+
+@keyframes logo-ouvre {
   from {
     transform: translateX(1445.8px);
   }
 }
 
-@keyframes logo-points {
-  from {
-    opacity: 0;
-    transform: translateY(-160px);
+@keyframes logo-goo {
+  0%,
+  99% {
+    filter: url(#logo-goo);
   }
-}
 
-@keyframes logo-mot {
-  from {
-    opacity: 0;
+  100% {
+    filter: none;
   }
 }
 
@@ -6564,9 +6649,8 @@ ol.setup-hint {
 }
 
 /* Écran de lancement (layout.html, au chargement complet seulement) : fond
-   noir, grand logo complet qui se replie sur son symbole, puis l'écran
-   s'efface. 1,5 s en tout. Le mot disparaît et l'ensemble glisse de 1445,8
-   unités du logo pour que le symbole finisse au centre. Retiré par app.js à
+   noir, grand logo complet dont les lettres fondent dans le symbole (voir
+   « Morphing du logo »), puis l'écran s'efface. 1,5 s en tout. Retiré par app.js à
    la fin ; caché si l'utilisateur réduit les animations. */
 .splash {
   position: fixed;
@@ -6583,23 +6667,52 @@ ol.setup-hint {
   --logo-h: min(6.5vw, 48px);
 }
 
-.splash .logo-mot {
-  animation: splash-fade 0.3s ease-in 0.25s forwards;
-}
-
-.splash-all {
+.splash .logo-tout {
   animation: splash-center 0.65s cubic-bezier(0.7, 0, 0.2, 1) 0.3s forwards;
 }
 
-@keyframes splash-fade {
-  to {
-    opacity: 0;
-  }
+.splash .logo-goo {
+  filter: url(#splash-goo);
+}
+
+.splash .logo-l {
+  animation-duration: 0.55s;
+  animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
+  animation-fill-mode: both;
+}
+
+.splash .logo-l-d {
+  animation-name: logo-l-d;
+  animation-delay: 0.25s;
+}
+
+.splash .logo-l-a {
+  animation-name: logo-l-a;
+  animation-delay: 0.3s;
+}
+
+.splash .logo-l-s {
+  animation-name: logo-l-s;
+  animation-delay: 0.35s;
+}
+
+.splash .logo-l-h {
+  animation-name: logo-l-h;
+  animation-delay: 0.4s;
+}
+
+.splash .logo-l-u {
+  animation-name: logo-l-u;
+  animation-delay: 0.45s;
+}
+
+.splash .logo-points {
+  animation: logo-absorbe 0.3s ease-out 0.75s;
 }
 
 @keyframes splash-center {
   to {
-    transform: translateX(-1445.8px);
+    transform: translateX(1445.8px);
   }
 }
 

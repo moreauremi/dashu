@@ -322,13 +322,13 @@ async fn nom_et_logo_dashu() {
         logo.ends_with(".svg") && logo != "/static/logo.svg",
         "{logo}"
     );
-    for part in ["#points", "#mot"] {
+    for part in ["#points", "#l-d", "#l-a", "#l-s", "#l-h", "#l-u"] {
         assert!(page.body.contains(&format!("{logo}{part}")), "{part}");
     }
     let response = visitor.get(&logo).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header("content-type"), "image/svg+xml");
-    for id in ["id=\"tiret\"", "id=\"points\"", "id=\"mot\""] {
+    for id in ["id=\"tiret\"", "id=\"points\"", "id=\"l-d\"", "id=\"l-u\""] {
         assert!(response.body.contains(id), "{id}");
     }
 

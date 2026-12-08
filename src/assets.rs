@@ -59,14 +59,47 @@ pub fn icon(name: &str) -> String {
 pub const APP_NAME: &str = "Dashu";
 
 /// Logo de Dashu, « Morse » (`static/logo.svg`) : le D en morse, un tiret et
-/// deux points, qui dessine aussi un petit tableau de bord, puis le mot.
-/// Trois morceaux, que la page de connexion et l'écran de lancement animent
-/// séparément (`.logo-anim` et `.splash` dans app.css). Il prend la couleur du
-/// texte et porte le nom de l'application.
+/// deux points, qui dessine aussi un petit tableau de bord, puis le mot. Il
+/// prend la couleur du texte et porte le nom de l'application.
 pub fn logo() -> String {
+    logo_complet("logo", "logo-goo", Morph::Ouvre)
+}
+
+/// Sens du morphing : le logo qui se déplie (connexion), ou qui se replie
+/// sur son symbole (écran de lancement).
+pub enum Morph {
+    Ouvre,
+    Replie,
+}
+
+/// Logo complet, morceau par morceau, pour qu'on puisse l'animer : le
+/// symbole, puis chaque lettre du mot à part. Le filtre `goo` (flou puis seuil
+/// sur l'opacité) fond les formes qui se touchent, comme des gouttes : c'est
+/// lui qui donne le morphing des lettres dans le symbole (`.logo-anim` et
+/// `.splash` dans app.css). Son flou monte pendant que les lettres fondent
+/// puis retombe à zéro (`<animate>` SVG, que la CSP laisse passer) ; il n'est
+/// posé par le CSS que pendant l'animation, le logo au repos reste net.
+/// `filter_id` doit être unique dans la page.
+pub fn logo_complet(class: &str, filter_id: &str, morph: Morph) -> String {
     let file = url("logo.svg");
+    let lettres: String = ["d", "a", "s", "h", "u"]
+        .iter()
+        .map(|l| format!(r#"<use class="logo-l logo-l-{l}" href="{file}#l-{l}"/>"#))
+        .collect();
+    // Le flou, en unités du logo, au fil de l'animation (mêmes instants que
+    // le CSS : les lettres bougent entre 0,25 et 1 s, ou 0,45 et 1,4 s).
+    let (blur, flou) = match morph {
+        Morph::Replie => (
+            0,
+            r#"<animate attributeName="stdDeviation" values="0;30;30;0" keyTimes="0;0.35;0.7;1" begin="0.25s" dur="0.8s" fill="freeze"/>"#,
+        ),
+        Morph::Ouvre => (
+            30,
+            r#"<animate attributeName="stdDeviation" values="30;30;0" keyTimes="0;0.45;1" begin="0.45s" dur="0.95s" fill="freeze"/>"#,
+        ),
+    };
     format!(
-        r#"<svg class="logo" viewBox="{LOGO_VIEWBOX}" role="img" aria-label="{APP_NAME}" focusable="false"><g class="logo-symbole"><use href="{file}#tiret"/><use class="logo-points" href="{file}#points"/></g><use class="logo-mot" href="{file}#mot"/></svg>"#
+        r#"<svg class="{class}" viewBox="{LOGO_VIEWBOX}" role="img" aria-label="{APP_NAME}" focusable="false"><defs><filter id="{filter_id}" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="{blur}">{flou}</feGaussianBlur><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 24 -10"/></filter></defs><g class="logo-tout"><g class="logo-goo"><use href="{file}#tiret"/><use class="logo-points" href="{file}#points"/>{lettres}</g></g></svg>"#
     )
 }
 

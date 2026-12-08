@@ -273,7 +273,7 @@ async fn ecran_de_lancement_au_chargement_seulement() {
     let splash =
         common::between(&page.body, "<div class=\"splash\"", "</div>").expect("écran de lancement");
     assert!(splash.contains("aria-hidden=\"true\""));
-    for part in ["#tiret\"", "#points\"", "#mot\""] {
+    for part in ["#tiret\"", "#points\"", "#l-d\"", "#l-u\""] {
         assert!(splash.contains(part), "{part}");
     }
     // Il passe avant le reste de la page, pour être affiché en premier.
