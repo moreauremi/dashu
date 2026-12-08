@@ -22,6 +22,7 @@
 //! * aucun cookie lu ni posé : pas de CSRF à prévoir, et une session ouverte
 //!   n'ouvre pas `/mcp`.
 
+pub mod rpc;
 mod tools;
 
 use std::sync::Arc;
@@ -43,10 +44,10 @@ use crate::AppState;
 use crate::api::ApiUser;
 use crate::auth::ratelimit::ClientIp;
 use crate::auth::tokens::{self, TokenOwner};
+use rpc::{
+    INTERNAL_ERROR, INVALID_PARAMS, INVALID_REQUEST, METHOD_NOT_FOUND, PARSE_ERROR, http_error,
+};
 
-/// Versions du protocole que dashu sait parler, de la plus récente à la plus
-/// ancienne. Un client qui en demande une autre reçoit la plus récente.
-const PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 /// 15 Mo par requête : de quoi envoyer un fichier de 10 Mo en base64.
 const MAX_BODY: usize = 15 * 1024 * 1024;
 /// 60 appels d'un coup par jeton, puis un par seconde.
@@ -136,30 +137,6 @@ fn too_many_requests(error: GovernorError) -> Response {
 // JSON-RPC
 // ---------------------------------------------------------------------
 
-/// Codes d'erreur de JSON-RPC 2.0.
-const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
-const METHOD_NOT_FOUND: i64 = -32601;
-const INVALID_PARAMS: i64 = -32602;
-const INTERNAL_ERROR: i64 = -32603;
-
-fn rpc_result(id: &Value, result: Value) -> Response {
-    Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })).into_response()
-}
-
-fn rpc_error(id: &Value, code: i64, message: impl Into<String>) -> Response {
-    Json(json!({
-        "jsonrpc": "2.0",
-        "id": id,
-        "error": { "code": code, "message": message.into() },
-    }))
-    .into_response()
-}
-
-fn http_error(status: StatusCode, message: &str) -> Response {
-    (status, Json(json!({ "error": message }))).into_response()
-}
-
 /// `GET` et `DELETE /mcp` : pas de flux ouvert ni de session à fermer.
 async fn not_allowed() -> Response {
     let mut response = http_error(
@@ -223,17 +200,17 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
 
     let message: Value = match serde_json::from_slice(&body) {
         Ok(message) => message,
-        Err(_) => return rpc_error(&Value::Null, PARSE_ERROR, "JSON illisible"),
+        Err(_) => return rpc::error(&Value::Null, PARSE_ERROR, "JSON illisible"),
     };
     if message.is_array() {
-        return rpc_error(
+        return rpc::error(
             &Value::Null,
             INVALID_REQUEST,
             "pas de requête par lots : un message à la fois",
         );
     }
     let Some(object) = message.as_object() else {
-        return rpc_error(&Value::Null, INVALID_REQUEST, "objet JSON-RPC attendu");
+        return rpc::error(&Value::Null, INVALID_REQUEST, "objet JSON-RPC attendu");
     };
     let method = object.get("method").and_then(Value::as_str);
     let id = object.get("id").cloned();
@@ -243,17 +220,14 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
         return StatusCode::ACCEPTED.into_response();
     };
     if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return rpc_error(&id, INVALID_REQUEST, "jsonrpc doit valoir \"2.0\"");
+        return rpc::error(&id, INVALID_REQUEST, "jsonrpc doit valoir \"2.0\"");
     }
     let params = object.get("params").cloned().unwrap_or(Value::Null);
 
     match method {
         "initialize" => {
-            let asked = params.get("protocolVersion").and_then(Value::as_str);
-            let version = asked
-                .filter(|v| PROTOCOL_VERSIONS.contains(v))
-                .unwrap_or(PROTOCOL_VERSIONS[0]);
-            rpc_result(
+            let version = rpc::negotiate(params.get("protocolVersion").and_then(Value::as_str));
+            rpc::result(
                 &id,
                 json!({
                     "protocolVersion": version,
@@ -267,14 +241,14 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
                 }),
             )
         }
-        "ping" => rpc_result(&id, json!({})),
-        "tools/list" => rpc_result(&id, json!({ "tools": tools::list() })),
+        "ping" => rpc::result(&id, json!({})),
+        "tools/list" => rpc::result(&id, json!({ "tools": tools::list() })),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
-                return rpc_error(&id, INVALID_PARAMS, "nom d'outil manquant");
+                return rpc::error(&id, INVALID_PARAMS, "nom d'outil manquant");
             };
             if !tools::exists(name) {
-                return rpc_error(&id, INVALID_PARAMS, format!("outil inconnu « {name} »"));
+                return rpc::error(&id, INVALID_PARAMS, format!("outil inconnu « {name} »"));
             }
             let arguments = params
                 .get("arguments")
@@ -283,7 +257,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
                 .unwrap_or_else(|| json!({}));
             let user = match ApiUser::load(&state, owner.user_id, owner.name.clone()).await {
                 Ok(user) => user,
-                Err(_) => return rpc_error(&id, INTERNAL_ERROR, "erreur interne"),
+                Err(_) => return rpc::error(&id, INTERNAL_ERROR, "erreur interne"),
             };
             tracing::info!(
                 user = owner.user_id,
@@ -291,9 +265,9 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
                 tool = name,
                 "outil MCP"
             );
-            rpc_result(&id, tools::call(&state, &user, name, arguments).await)
+            rpc::result(&id, tools::call(&state, &user, name, arguments).await)
         }
-        other => rpc_error(
+        other => rpc::error(
             &id,
             METHOD_NOT_FOUND,
             format!("méthode inconnue « {other} »"),

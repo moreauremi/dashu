@@ -18,6 +18,7 @@ pub mod files;
 pub mod folders;
 pub mod instance;
 pub mod mcp;
+pub mod memoire;
 pub mod notes;
 pub mod oauth;
 pub mod onelife;

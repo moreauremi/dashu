@@ -16,26 +16,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use crate::AppState;
 use crate::api::{self, ApiError, ApiUser};
 
-/// Nature d'un outil, traduite en annotations MCP.
-#[derive(Clone, Copy)]
-enum Kind {
-    /// Ne change rien.
-    Read,
-    /// Crée ou modifie, sans rien perdre.
-    Write,
-    /// Supprime, remplace ou fait sortir d'un espace partagé.
-    Destructive,
-}
-
-struct Tool {
-    name: &'static str,
-    title: &'static str,
-    description: &'static str,
-    kind: Kind,
-    /// Propriétés du schéma d'entrée (JSON Schema).
-    properties: fn() -> Value,
-    required: &'static [&'static str],
-}
+use super::rpc::{self, Kind, Tool, failure, success};
 
 fn space_prop(what: &str) -> Value {
     json!({ "type": "string", "description": format!("Identifiant court de l'espace {what} (slug, voir lister_espaces)") })
@@ -810,51 +791,8 @@ pub fn exists(name: &str) -> bool {
 }
 
 /// Réponse à `tools/list`.
-pub fn list() -> Vec<Value> {
-    TOOLS
-        .iter()
-        .map(|tool| {
-            let (read_only, destructive) = match tool.kind {
-                Kind::Read => (true, false),
-                Kind::Write => (false, false),
-                Kind::Destructive => (false, true),
-            };
-            json!({
-                "name": tool.name,
-                "title": tool.title,
-                "description": tool.description,
-                "inputSchema": {
-                    "type": "object",
-                    "properties": (tool.properties)(),
-                    "required": tool.required,
-                    "additionalProperties": false,
-                },
-                "annotations": {
-                    "title": tool.title,
-                    "readOnlyHint": read_only,
-                    "destructiveHint": destructive,
-                    "idempotentHint": read_only,
-                    "openWorldHint": false,
-                },
-            })
-        })
-        .collect()
-}
-
-/// Résultat d'outil réussi : la réponse de l'API, en JSON.
-fn success(value: Value) -> Value {
-    json!({
-        "content": [{ "type": "text", "text": serde_json::to_string_pretty(&value).unwrap_or_default() }],
-        "isError": false,
-    })
-}
-
-/// Résultat d'outil en erreur : le message de l'API, que Claude peut lire.
-fn failure(message: &str) -> Value {
-    json!({
-        "content": [{ "type": "text", "text": message }],
-        "isError": true,
-    })
+pub fn list() -> Value {
+    rpc::list(TOOLS)
 }
 
 /// Arguments lus comme ceux de la route d'API correspondante.

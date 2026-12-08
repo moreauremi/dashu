@@ -10,6 +10,7 @@
 //!   dashu version                version et commit du binaire (lus par dashu-update)
 //!   dashu tools list|grant|revoke   accès aux outils réservés (voir src/registry.rs)
 //!   dashu allowed-emails from-env   range ALLOWED_EMAILS dans la base (voir src/instance.rs)
+//!   dashu memoire …              mémoire commune de Claude (voir src/memoire)
 //!   dashu demo-export <dossier>  démo statique (feature `demo`, voir src/demo)
 
 use std::net::SocketAddr;
@@ -49,6 +50,7 @@ async fn main() -> anyhow::Result<()> {
                 std::process::exit(1);
             }
         }
+        ["memoire", rest @ ..] => dashu::memoire::cli::run(rest).await,
         ["tools", "list"] => tools_list().await,
         ["tools", "grant", email, tool] => tools_grant(email, tool, true).await,
         ["tools", "revoke", email, tool] => tools_grant(email, tool, false).await,
@@ -83,6 +85,7 @@ async fn main() -> anyhow::Result<()> {
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)
+  dashu memoire …              mémoire commune de Claude (service, jetons, réindexation)
   dashu version                affiche la version et le commit
   dashu demo-export <dossier> [--base /demo]   démo statique (binaire construit avec --features demo)"
             );

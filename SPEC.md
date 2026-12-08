@@ -2565,3 +2565,412 @@ Prises le 4 décembre 2026 :
 - **Kanban** plutôt qu'une liste triée (choix de Rémi) ; sur téléphone, une colonne à la fois.
 - **Outils : 20 secondes** au moins pour être notifié, ou un échec.
 - **Pas de tri manuel** dans une colonne pour l'instant : priorité, puis échéance.
+
+# dashu — Mémoire de Claude
+
+Dec 8, 2026 · @Rémi Moreau
+
+## Contexte
+
+Demandé par Rémi le 8 décembre 2026, sur le modèle de l'installation de son professeur : plusieurs comptes Claude **sans mémoire ni réglage propre**, qui puisent tous dans une **mémoire commune**.
+
+- Les informations vivent dans un **vault Obsidian** : un dossier de fichiers Markdown qu'Obsidian ouvre tel quel.
+- Les **runs** sont rangés à part. Un run est le travail complet d'un sous-agent : sa tâche, sa transcription, ses captures d'écran et son rapport final.
+- Un **gardien de quota** prévient avant qu'un compte atteigne 100 % de sa limite d'usage. Il garde chaque compte entre 95 et 98 %, et lisse la consommation sur la semaine.
+
+Aujourd'hui, chaque profil de Claude Code a sa propre mémoire intégrée, en fichiers dans `~/.claude`. Elle ne se partage pas entre comptes, ne se lit pas depuis dashu, et n'a ni recherche ni liens.
+
+Consigne de Rémi : « optimiser au maximum ». Le rappel doit être rapide et économe en **tokens** (l'unité dans laquelle Claude compte ce qu'il lit et écrit). La construction doit coûter le moins possible, en réutilisant le code et l'outillage de dashu. Le CLAUDE.md global reste le socle : si la mémoire est injoignable, Claude travaille comme avant.
+
+Le service tourne dans un **nouveau conteneur LXC** du homelab, `memoire`, joignable seulement par Tailscale et isolé de dashu. Le jeton de Claude ne touche donc que la mémoire, jamais dashu. Claude y accède directement par MCP (voir « Connecteur Claude (MCP) ») ; dashu l'affiche dans un outil « Mémoire », en lecture seule.
+
+## Fonctionnement
+
+### Étape 1 : le vault et son index
+
+**Le vault est la source de vérité.** Chaque note est un vrai fichier Markdown : `/srv/memoire/vault/<type>/<slug>.md`. Le **slug** est l'identifiant court d'une note, dans un lien ou une adresse (`profil-remi`, `grille-routage`).
+
+- Sept types, un dossier chacun : `user`, `feedback`, `project`, `reference`, `decision`, `journal`, `index`. Les quatre premiers sont ceux de l'ancienne mémoire de Claude Code.
+- Un slug est unique dans tout le vault, tous types confondus : lettres minuscules sans accent, chiffres et tirets, 64 caractères au plus.
+- Le fichier commence par un **en-tête YAML**, le bloc entre deux lignes `---` qu'Obsidian appelle « propriétés ». Six clés, compatibles avec Obsidian et avec l'ancienne mémoire de Claude Code :
+
+```
+---
+type: decision
+description: Le changement de compte Claude se fait toujours à la main
+tags: [claude, quota]
+pinned: false
+created: 2026-12-08
+updated: 2026-12-08
+---
+# Changement de compte
+
+Le gardien prévient, Rémi bascule. Voir [[gardien-quota]].
+```
+
+- `description` est obligatoire, 200 caractères au plus. C'est l'accroche que Claude lit pour décider d'ouvrir la note.
+- Le titre est le premier titre `# ` du corps, sinon le slug.
+- Limites : corps de 100 000 caractères au plus ; 20 tags au plus, chacun en minuscules, chiffres et tirets, 32 caractères au plus.
+- Les clés inconnues de l'en-tête (ajoutées par Obsidian, `aliases` par exemple) sont gardées telles quelles à la réécriture.
+- **Les liens** s'écrivent comme dans Obsidian : `[[slug]]`, `[[slug|libellé]]`, `[[slug#titre]]`. Ceux d'un bloc de code sont ignorés. Un lien vers une note absente est permis : il reste, marqué « manquant ».
+
+**Écriture atomique.** Seul le service écrit dans le vault. Il écrit d'abord un fichier temporaire dans le même dossier, puis le renomme à la place de la note. Un arrêt brutal laisse l'ancienne version ou la nouvelle, jamais un fichier coupé. L'index est mis à jour dans la même opération.
+
+**Modifications faites hors du service** (le vault ouvert dans Obsidian, synchronisé) :
+
+- Toutes les 30 secondes, le service balaie le vault. Il compare la date de modification de chaque fichier, puis son empreinte, et réindexe ce qui a changé.
+- Un fichier supprimé sort de l'index.
+- Les fichiers hors des sept dossiers de type (racine, `.obsidian/`) sont ignorés, comme les liens symboliques.
+- Un fichier à l'en-tête illisible, ou sans description, est indexé quand même, avec un avertissement dans les journaux.
+
+**Révision.** Une **empreinte** est un résumé court calculé à partir d'un contenu : un seul caractère changé la change. La révision d'une note est l'empreinte SHA-256 de son fichier (12 premiers caractères hexadécimaux). `modifier`, et `ecrire` sur une note qui existe, exigent la révision lue. Si le fichier a changé entre-temps, l'écriture est refusée et rien n'est écrit.
+
+**Archiver** déplace le fichier dans `/srv/memoire/vault/archives/<type>/<slug>.md`. Une note archivée sort de `contexte` et de `chercher` (sauf demande), mais se lit toujours. La restaurer la remet à sa place.
+
+**L'index SQLite** (`/var/lib/memoire/index.db`) n'est qu'un index : métadonnées, liens, recherche plein texte, compteurs de lecture, historique des révisions (50 instantanés par note). `dashu memoire reindexer` le reconstruit à partir du vault.
+
+**La recherche** passe par FTS5, le moteur plein texte de SQLite. Elle porte sur le slug, le titre, la description, les tags et le corps, sans tenir compte des accents (`remove_diacritics`). Elle essaie d'abord tous les mots, puis n'importe lequel. Pondération bm25 (le classement de FTS5) :
+
+| Champ | Poids |
+| --- | --- |
+| slug | 10 |
+| titre | 8 |
+| description | 5 |
+| tags | 5 |
+| corps | 1 |
+
+### Étape 2 : MCP et API REST
+
+Le service est une sous-commande du binaire dashu : `dashu memoire`, code dans `src/memoire/`. Il démarre sans aucune variable de dashu (ni `Config::load`, ni la base de dashu). Il écoute sur `127.0.0.1:3100` ; `tailscale serve` le publie en HTTPS sur `https://memoire.<tailnet>.ts.net` et se charge du chiffrement (TLS).
+
+**MCP.** Même transport que le connecteur de dashu : un message JSON-RPC par `POST /mcp`, réponse en JSON ; `GET /mcp` répond 405 ; ni session, ni lot. Le code JSON-RPC est extrait de `src/mcp/` vers `src/mcp/rpc.rs` et partagé, sans changement de comportement pour dashu.
+
+Claude Code se branche une fois, pour tous les projets :
+
+```
+claude mcp add --scope user --transport http memoire https://memoire.<tailnet>.ts.net/mcp --header "Authorization: Bearer mem_…"
+```
+
+**Six outils**, aux réponses en texte compact, pas en JSON : moins de tokens.
+
+| Outil | Arguments | Réponse | Portée |
+| --- | --- | --- | --- |
+| `contexte` | `query` (facultatif), `budget` (caractères ; 4000 par défaut, de 500 à 20 000) | Les notes épinglées en entier ; puis l'index, une ligne par note, `- [type] slug : description`, les plus lues d'abord (avec `query` : les plus pertinentes d'abord, classement bm25) ; enfin la ligne de quota. Coupé au budget, avec « … N autres notes (chercher) » | lecture |
+| `chercher` | `query`, `type`, `tags`, `limit` (8 par défaut, 30 au plus), `linked_to` et `depth` (1 ou 2, 1 par défaut), `archived` (non par défaut) | Une ligne par note, au format de l'index. Avec `linked_to` : les notes à `depth` liens au plus, dans les deux sens. Rien : « Aucune note. » | lecture |
+| `lire` | `slugs` (1 à 10), `section` (un titre ; avec une seule note) | Par note : `# slug · type · tags · révision`, le corps (ou la section seule), puis `Liens :` et `Rétroliens :`. Slug inconnu : « Inconnue : x. Proches : a, b, c » (les 3 plus proches) | lecture |
+| `ecrire` | `slug`, `type`, `description`, `body`, `tags`, `pinned`, `revision` (obligatoire si la note existe) | « Écrite : slug (révision …) » | écriture |
+| `modifier` | `slug`, `revision`, et au moins un de : `edits` (paires `old` / `new`, chaque `old` présent une seule fois), `append` (ajout à la fin), `section` et `section_body` (remplace le contenu sous ce titre), `description`, `tags`, `pinned`, `type`, `new_slug` | « Modifiée : slug (révision …) » ; avec `new_slug`, le nombre de liens entrants réécrits | écriture |
+| `archiver` | `slug`, `restaurer` (non par défaut) | « Archivée : slug » ou « Restaurée : slug » | écriture |
+
+- `tools/list` fait **3,5 Ko au plus**, descriptions comprises : Claude le relit à chaque session.
+- `lire` compte les lectures (`read_count`, `last_read_at`) : l'index de `contexte` met en tête les notes qui servent.
+- `new_slug` renomme le fichier et réécrit `[[ancien]]` en `[[nouveau]]` dans chaque note qui pointait vers lui, chacune en écriture atomique.
+- Une erreur de saisie (slug invalide, description trop longue, `old` absent ou en double, révision périmée, secret détecté) revient en résultat d'outil en erreur, avec un message en français : Claude corrige et réessaie.
+- Les **instructions du serveur**, un texte que Claude lit à la connexion, rappellent en quelques lignes quand lire et quand écrire.
+
+**API REST**, pour les hooks et pour dashu. Réponses en JSON, sauf mention.
+
+| Route | Portée | Réponse |
+| --- | --- | --- |
+| `GET /health` | aucune | `ok` (200) |
+| `GET /api/notes` | lecture | Liste : slug, type, titre, description, tags, épinglée, date de mise à jour. Filtres `q`, `type`, `tag`, `archived` |
+| `GET /api/notes/{slug}` | lecture | La note : Markdown, révision, liens, rétroliens. 404 si inconnue |
+| `GET /api/graphe` | lecture | Nœuds (slug, type, titre) et arêtes (source, cible), liens manquants compris |
+| `GET /api/contexte?budget=4000` | lecture | Texte brut, le même que l'outil `contexte` |
+| `GET /api/runs` | lecture | Liste, 50 par page ; filtres `compte`, `statut`, `avant` |
+| `GET /api/runs/{id}` | lecture | En-tête du run, rapport final, liste des fichiers |
+| `GET /api/runs/{id}/fichiers/{nom}` | lecture | Le fichier, en pièce jointe |
+| `GET /api/quota` | lecture | Dernier relevé par compte et par fenêtre, rythme, niveau d'alerte, compte vers qui basculer, compte conseillé |
+| `GET /api/vault.zip` | lecture | Le vault entier en zip, archives comprises |
+| `POST /api/runs` | journal | Dépôt d'un run (multipart, 50 Mo au plus) : 201 avec son identifiant |
+| `POST /api/quota` | journal | Dépôt d'un relevé : 200 avec le verdict du gardien |
+
+**Ligne de commande**, sur le serveur :
+
+- `dashu memoire` : le service.
+- `dashu memoire jeton creer <nom> <portée>` : affiche le jeton une seule fois. `dashu memoire jeton liste` : nom, portée, création, dernière utilisation, jamais le jeton. `dashu memoire jeton revoquer <nom>`.
+- `dashu memoire reindexer` : reconstruit les notes, les liens, la recherche et les runs à partir des fichiers, en une transaction. Les jetons, les relevés de quota et les révisions restent ; les compteurs de lecture repartent de zéro.
+
+### Étape 3 : runs, relevés de quota et gardien
+
+**Runs.** À la fin de chaque sous-agent, un hook de Claude Code (étape 6) envoie le run au service, en arrière-plan : la transcription, le compte, l'agent, le modèle, l'effort, la tâche, le statut, la durée et les tokens. Zéro token : Claude n'écrit rien lui-même.
+
+- Rangement : `/srv/memoire/runs/<AAAA-MM-JJ>/<HHMMSS>-<agent>/` (heure UTC, comme les sauvegardes), sur le second disque.
+  - `run.md` : en-tête YAML (compte, modèle, effort, tâche, statut, durée, tokens), puis le rapport final.
+  - `transcript.jsonl.gz` : la transcription brute, compressée.
+  - `captures/*.png` : les captures d'écran trouvées dans la transcription (`001.png`, `002.png`…).
+- Le service extrait lui-même le rapport (le dernier message de l'agent) et les captures (les images de la transcription).
+- Chaque run est indexé (tables `runs` et `run_fichiers`).
+- **Rétention** : 90 jours et 10 Go au plus. Chaque nuit, les runs de plus de 90 jours sont effacés, puis les plus anciens jusqu'à repasser sous 10 Go.
+- **Jamais dans le contexte de Claude** : aucun outil MCP ne renvoie un run. Claude ne lit un rapport que si Rémi le lui demande, par `GET /api/runs/{id}`.
+
+**Relevés de quota.** La barre d'état de Claude Code (étape 6) connaît l'usage du compte : fenêtre de 5 heures et fenêtre de 7 jours, en pourcentage, avec leur date de remise à zéro. Elle envoie ce relevé à `POST /api/quota` au plus une fois par minute, avec l'étiquette du compte (« perso », « école »), jamais son adresse e-mail. Le service garde le dernier relevé de chaque compte et de chaque fenêtre.
+
+**Le gardien** prévient dès qu'il faut changer de compte :
+
+| Seuil, sur la fenêtre de 5 h ou de 7 jours | Alerte |
+| --- | --- |
+| 95 % | « Prépare-toi à basculer » |
+| 98 % | « Bascule maintenant vers le compte X » |
+
+- **X est le compte qui a le plus de marge** : 100 moins son plus fort pourcentage, d'après son dernier relevé. Une fenêtre dont la date de remise à zéro est passée compte pour 0 %. Les relevés n'existent que pendant qu'une session tourne : le compte inactif est estimé ainsi.
+- **Rythme** : la part écoulée de la fenêtre de 7 jours. À trois jours et demi de la remise à zéro, le rythme est de 50 %. Un compte à 62 % pour un rythme de 50 % est **en avance de 12 points**. Le rythme se calcule par compte, et pour les deux comptes cumulés (moyenne des pourcentages contre moyenne des parts écoulées).
+- **Compte conseillé**, hors alerte : celui qui a le plus de retard sur son rythme, parmi les comptes sous 95 %. Il garde les deux comptes au même rythme.
+- Le verdict (niveau, compte vers qui basculer, rythme, compte conseillé) revient dans la réponse de `POST /api/quota`, dans `GET /api/quota`, dans la ligne de quota de `contexte` et dans le bandeau de dashu.
+- **Le gardien ne change jamais de compte.** Il prévient, c'est tout. Le changement reste le geste de Rémi (voir « Décisions »).
+
+### Étape 4 : déploiement dans son propre conteneur
+
+Tout ce qui tourne sur le serveur est dans `deploy/memoire/`, sur le modèle de `deploy/lxc/` :
+
+- `install.sh` : l'installation de dashu, allégée. Utilisateur `memoire`, binaire du canal `v1`, dossiers, service, `tailscale serve`.
+- `memoire.service`, limité à 128 Mo de mémoire (`MemoryMax=128M`), et son bac à sable `hardening.conf` : lecture seule sauf `/var/lib/memoire`, `/srv/memoire/vault` et `/srv/memoire/runs` (`ReadWritePaths=`). Chaque renommage reste dans un même dossier, donc sur un même point de montage (piège EXDEV, voir CLAUDE.md).
+- `memoire-update`, adapté de `dashu-update` : vérifie `SHA256SUMS`, prend un instantané de l'index, échange le binaire d'un coup, contrôle `/health`, et revient à l'ancien en cas d'échec. Le service ne change qu'au lancement de `memoire-update`, pas à chaque mise à jour de dashu.
+- `memoire-backup`, avec son `.service` et son `.timer`, chaque nuit :
+  - l'index par `dashu backup` (via `DATABASE_URL`) ;
+  - le vault par instantanés `rsync --link-dest`, comme `dashu-backup-files` : un dossier complet par nuit, où un fichier inchangé est un lien dur vers la veille ;
+  - les deux dans `/var/backups/memoire`, sur le second disque (`ssd2`), alors que le vault et l'index sont sur le premier : chaque sauvegarde est sur un autre disque que ce qu'elle protège. Conservées 14 jours, comme celles de dashu.
+  - Les runs ne sont pas sauvegardés.
+- `memoire-restore` : remet l'index et le vault d'une sauvegarde choisie.
+- `memoire-jeton` : `dashu memoire jeton`, avec l'environnement du service.
+
+**Les étapes de Rémi**, commandes exactes fournies au moment venu :
+
+1. **Proxmox** :
+   - `pct create <ID> … --hostname memoire --cores 1 --memory 512 --swap 256 --rootfs local-lvm:4 --unprivileged 1 --features nesting=1 --onboot 1` ;
+   - `pct set <ID> -mp0 local-lvm:4,mp=/srv/memoire/vault` : le vault ;
+   - `pct set <ID> -mp1 ssd2:4,mp=/var/backups/memoire` : sauvegardes de l'index et du vault, sur l'autre disque ;
+   - `pct set <ID> -mp2 ssd2:12,mp=/srv/memoire/runs` : les runs, non sauvegardés ;
+   - les deux lignes `/dev/net/tun` de Tailscale (comme pour dashu), puis `pct start <ID>`.
+2. **Dans le conteneur** :
+   - `curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/memoire/install.sh | bash` ; Rémi ouvre lui-même le lien de connexion Tailscale ;
+   - `memoire-jeton creer claude ecriture`, puis `memoire-jeton creer claude-auto journal`, puis `memoire-jeton creer dashu lecture`. Chaque jeton s'affiche une seule fois, et c'est Rémi qui le copie.
+3. **Conteneur dashu** : `MEMOIRE_URL` et `MEMOIRE_TOKEN` (le jeton `dashu`) dans `/etc/dashu/dashu.env`, `dashu-update`, `systemctl restart dashu`, puis `dashu tools grant <email> memoire`.
+4. **PC** :
+   - la commande `claude mcp add` de l'étape 2, avec le jeton `claude` ;
+   - `setx MEMOIRE_TOKEN_AUTO mem_…`, avec le jeton `claude-auto`, pour les hooks ;
+   - les étiquettes des comptes dans `~/.claude/memoire-comptes.json` ;
+   - connexion du second compte : `claude-2.cmd`, puis `/login`.
+5. **Recommandé** : une règle d'accès Tailscale (ACL) qui limite `memoire` au PC et au conteneur dashu.
+6. **En option, plus tard** : Syncthing par Tailscale, pour ouvrir le vault dans Obsidian sur le PC. Le service relit les fichiers modifiés (étape 1).
+
+### Étape 5 : l'outil « Mémoire » de dashu
+
+Un **outil réservé**, comme 1Life (« Outils par espace ») : il n'existe que pour les comptes autorisés par `dashu tools grant <email> memoire`. Pour tout autre compte, et sans session, ses adresses répondent 404. Icône `brain`.
+
+- **Réglage** : `MEMOIRE_URL` (`https://memoire.<tailnet>.ts.net`, sans chemin) et `MEMOIRE_TOKEN` (le jeton `dashu`, portée lecture), dans `dashu.env`. Les deux ou aucune : une seule des deux, et dashu refuse de démarrer, avec un message clair. Sans elles, l'outil n'existe pas. Ni carte Réglages › Instance, ni widget.
+- **Appels toujours depuis le serveur** de dashu, jamais depuis le navigateur. Client sur le modèle de `src/portfolio/pilot.rs` : délai de 5 secondes, aucune redirection suivie. Service injoignable : « Mémoire injoignable », et le reste de dashu marche.
+- **Lecture seule** : aucun formulaire, aucune écriture vers le service.
+
+| Page | Adresse | Contenu |
+| --- | --- | --- |
+| Notes | `/memoire` | Liste et recherche ; filtres par type et par tag ; épinglées en tête |
+| Note | `/memoire/notes/{slug}` | Rendu Markdown, `[[liens]]` cliquables (lien manquant marqué), rétroliens ; type, tags, dates, révision |
+| Graphe | `/memoire/graphe` | Les notes et leurs liens ; un clic sur un nœud ouvre la note |
+| Runs | `/memoire/runs` | Liste filtrable par compte et par statut ; détail `/memoire/runs/{id}` avec le rapport et les captures |
+| Quota | `/memoire/quota` | Par compte et cumulé : 5 h, 7 jours, rythme, niveau, compte conseillé |
+| Vault | `/memoire/vault.zip` | Bouton « Télécharger le vault » (zip) |
+
+- **Le rendu** passe par une nouvelle fonction, `render_wiki()`, dans `src/notes/markdown.rs` : pulldown-cmark, liens wiki, puis nettoyage par ammonia. `render()` reste intact.
+- **Le graphe** est un module ES écrit à la main, `static/js/memoire.js`. Disposition par forces (les nœuds se repoussent, les liens les rapprochent) sur un `<canvas>`, sans dépendance. Chargé comme `pdfViewer()`, rebranché à chaque navigation dans `onPage` (`memoireGraph()`). Les données viennent de dashu (`/memoire/graphe.json`), jamais du service directement. Conforme à la CSP : ni script ni style en ligne.
+- **Fichiers des runs** : servis en pièce jointe, ou en image isolée (`Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`), jamais exécutés dans la page.
+- **Bandeau** : à 95 % ou plus sur un compte, chaque page de l'outil montre en haut l'alerte du gardien (« Bascule maintenant vers le compte école »). Le quota est mis en cache 60 secondes.
+
+### Étape 6 : côté Claude Code
+
+Ces fichiers vivent sur le PC de Rémi, hors du dépôt. Ils sont décrits ici pour que le système tienne sur une page.
+
+**Un profil par compte**, comme chez le professeur de Rémi :
+
+- Chaque compte a son dossier, `~/.claude` (compte 1) et `~/.claude-2` (compte 2), choisi par `CLAUDE_CONFIG_DIR`, la méthode documentée par Anthropic. Chaque dossier ne contient en propre que son identifiant de connexion.
+- `sync-profils.ps1` copie à l'identique, depuis `~/.claude` : CLAUDE.md, `settings.json`, `hooks/` et la déclaration MCP. Jamais l'identifiant de connexion.
+- Lanceurs `claude-1.cmd` et `claude-2.cmd` pour la ligne de commande.
+- App de bureau : un sous-agent vérifie d'abord qu'elle respecte `CLAUDE_CONFIG_DIR` au lancement (la documentation l'évoque sans le garantir). Si oui : deux raccourcis, « Claude (compte 1) » et « Claude (compte 2) ». Sinon : changement de compte dans l'app, sur le même `~/.claude`.
+- **Mémoire intégrée coupée** : `autoMemoryEnabled: false` dans les deux profils. Les fichiers de l'ancienne mémoire passent dans le vault par `ecrire`, avec les notes de départ (profil de Rémi, règles d'orchestrateur, grille de routage, projets). Une seule mémoire.
+
+**Hooks.** Un hook est un script que Claude Code lance de lui-même à un moment précis de la session.
+
+| Moment | Script | Ce qu'il fait |
+| --- | --- | --- |
+| `SessionStart` | `memoire-contexte.ps1` | `GET /api/contexte?budget=4000`, délai de 2 secondes ; le texte entre dans le contexte (environ 1 000 à 1 200 tokens). Échec : rien, en silence |
+| `SubagentStop` | `memoire-run.ps1` | Envoie le run en arrière-plan (`POST /api/runs`), sans bloquer la session |
+| `UserPromptSubmit` | `memoire-gardien.ps1` | Lit le cache local ; à 95 % ou plus, injecte l'alerte dans la session |
+| Barre d'état | `memoire-statusline.ps1` | Lit `rate_limits.five_hour` et `rate_limits.seven_day` (`used_percentage`, `resets_at`) ; affiche « perso 5 h 61 % · 7 j 42 % (rythme 38 %) » ; écrit le cache `~/.claude/memoire-quota.json` ; envoie le relevé au plus une fois par minute |
+
+- Les hooks utilisent le jeton `claude-auto` (variable `MEMOIRE_TOKEN_AUTO`), de portée journal : ils ne peuvent pas écrire de note.
+- L'étiquette du compte vient de `~/.claude/memoire-comptes.json` (« perso », « école »). Aucune adresse e-mail n'est envoyée.
+- Les champs exacts reçus par `SubagentStop`, `UserPromptSubmit` et la barre d'état sont vérifiés par un sous-agent avant d'écrire les scripts. S'il en manque un à `SubagentStop`, Claude journalise lui-même chaque rapport.
+
+**Alertes du gardien**, à chaque seuil franchi :
+
+- **Notification Windows**, une seule fois par seuil, même si Rémi ne regarde pas la session. Sans module tiers.
+- **Message dans la session** : le hook `UserPromptSubmit` injecte l'alerte, et Claude la dit tout de suite, avant de continuer. Il ne lance plus de nouveau sous-agent lourd jusqu'à la bascule.
+- **Bandeau dans dashu** (étape 5).
+- Le changement de compte reste toujours le geste de Rémi.
+
+**Lissage sur la semaine**, règles écrites dans le CLAUDE.md global :
+
+- En avance de plus de 10 points sur le rythme, Claude descend d'un cran dans sa grille de routage : opus vers sonnet, sonnet vers haiku là où c'est acceptable, effort réduit.
+- Il dit quel compte le gardien conseille, pour garder les deux au rythme.
+
+**CLAUDE.md global** : adresse de la mémoire, règles de lecture et d'écriture, réaction aux alertes, lissage. Il reste le socle si le service est injoignable.
+
+## Modèle de données
+
+**Fichiers.**
+
+| Chemin | Contenu | Disque |
+| --- | --- | --- |
+| `/srv/memoire/vault/<type>/<slug>.md` | Les notes, source de vérité | premier (`local-lvm`) |
+| `/srv/memoire/vault/archives/<type>/<slug>.md` | Les notes archivées | premier |
+| `/srv/memoire/runs/<AAAA-MM-JJ>/<HHMMSS>-<agent>/` | `run.md`, `transcript.jsonl.gz`, `captures/*.png` | second (`ssd2`), non sauvegardé |
+| `/var/lib/memoire/index.db` | L'index SQLite | premier (racine du conteneur) |
+| `/var/backups/memoire` | Sauvegardes de l'index et du vault, 14 jours | second (`ssd2`) |
+
+**Index** (`migrations_memoire/0001_init.sql`, à part des migrations de dashu). Requêtes par `sqlx::query_as`, à l'exécution, couvertes par les tests. Dates en secondes Unix UTC, comme dans dashu.
+
+| Table | Colonnes | Remarques |
+| --- | --- | --- |
+| `notes` | id, slug, chemin, title, type, description, tags, pinned, hash, mtime, created\_at, updated\_at, archived\_at, read\_count, last\_read\_at | `slug` unique. `type` ∈ user, feedback, project, reference, decision, journal, index. `hash` est la révision |
+| `links` | source\_id, target\_slug | Un lien vers une note absente est gardé |
+| `revisions` | note\_id, hash, contenu, created\_at | 50 instantanés par note ; au-delà, le plus ancien est effacé |
+| `notes_fts` | slug, title, description, body, tags | FTS5, `remove_diacritics` ; poids bm25 du tableau de l'étape 1 |
+| `tokens` | id, name, scope, token\_hash, created\_at, last\_used\_at | `name` unique ; `scope` ∈ lecture, journal, ecriture. `last_used_at` écrit au plus une fois par minute |
+| `runs` | id, chemin, compte, agent, modele, effort, tache, statut, duree, tokens, created\_at | Un run par dossier |
+| `run_fichiers` | run\_id, nom, taille, type | Rapport, transcription, captures |
+| `quota` | compte, fenetre, pourcentage, resets\_at, releve\_at | Clé (compte, fenetre) : le dernier relevé seulement. `fenetre` ∈ 5h, 7j |
+
+**Jetons.** `mem_` suivi de 64 caractères hexadécimaux (32 octets aléatoires). La base n'en garde que l'empreinte SHA-256, comme `src/auth/tokens.rs`. Le préfixe `mem_` fait repérer un jeton oublié dans un fichier d'un coup d'œil ou d'un `grep`.
+
+| Nom | Portée | Ce qu'elle permet | Utilisé par |
+| --- | --- | --- | --- |
+| `claude` | écriture | Tout : lecture, dépôt, les six outils | Claude, par MCP |
+| `claude-auto` | journal | Lecture, dépôt des runs et des relevés de quota ; aucune note | Les hooks et la barre d'état |
+| `dashu` | lecture | Lecture seule | L'outil « Mémoire » de dashu |
+
+Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
+
+**Environnement du service** (`/etc/memoire/memoire.env`), avec ses valeurs par défaut : `DATABASE_URL=sqlite:///var/lib/memoire/index.db`, `MEMOIRE_VAULT=/srv/memoire/vault`, `MEMOIRE_RUNS=/srv/memoire/runs`. L'adresse d'écoute est fixe.
+
+## Sécurité
+
+- **Isolé de dashu.** Conteneur à part, jeton à part : un jeton de la mémoire n'ouvre rien dans dashu, et le jeton `dashu` de la mémoire ne fait que lire.
+- **Réseau.** Le service n'écoute que sur `127.0.0.1:3100`. Seul `tailscale serve` le publie, en HTTPS, sur le tailnet. Ni Cloudflare, ni adresse publique. Une règle d'accès Tailscale le limite au PC et au conteneur dashu (recommandé).
+- **Trois jetons, trois portées.** Sans jeton, jeton inconnu ou révoqué : 401. Route d'une portée supérieure : 403. Les outils d'écriture sont **masqués** dans `tools/list` pour les portées lecture et journal ; appelés quand même, ils répondent comme un outil inconnu (erreur JSON-RPC).
+- **Origine.** Toute requête qui porte un en-tête `Origin` reçoit 403. Ni les hooks, ni Claude Code, ni le serveur de dashu n'en envoient : une page web ouverte dans le navigateur ne peut donc pas appeler la mémoire.
+- **Pas de secret dans le vault.** `ecrire` et `modifier` refusent un contenu (corps, description, tags) qui ressemble à un secret : `dashu_` ou `mem_` suivis de 16 caractères hexadécimaux ou plus, `-----BEGIN`, `sk-ant-`. Rien n'est écrit.
+- **Chemins.** Un slug est vérifié avant de devenir un chemin. Un nom de fichier de run n'accepte que lettres minuscules, chiffres, `.`, `-` et `_`, sans `..`. Le balayage ignore les liens symboliques.
+- **Limites.** 1 Mo par requête, sauf `POST /api/runs` (50 Mo ; au-delà, 413). Par jeton, 60 appels d'un coup, puis un par seconde (tower_governor, comme `/mcp` de dashu).
+- **Les jetons ne se lisent nulle part** : ni en base (empreinte seulement), ni dans les journaux, ni dans une adresse. Les journaux gardent le nom du jeton et l'outil ou la route, jamais le contenu.
+- **Runs.** Les transcriptions sont brutes : elles peuvent contenir tout ce que l'agent a vu. Elles restent sur le serveur, ne s'affichent dans dashu qu'au compte autorisé, et ne reviennent jamais d'elles-mêmes dans le contexte de Claude. Fichiers servis en pièce jointe ou isolés (`sandbox`, `nosniff`).
+- **Côté dashu.** `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux, ni dans un `{:?}` de la configuration. Les appels partent du serveur : la CSP reste inchangée (`connect-src 'self'`). Les notes passent par ammonia avant affichage. Outil réservé : 404 pour tout autre compte.
+- **Aucun changement de compte automatique.** Ni le service ni les scripts ne changent de compte, ne copient un identifiant de connexion d'un profil à l'autre, ni ne relancent Claude sur un autre compte (voir « Décisions »).
+
+## Prérequis
+
+- Le stockage `ssd2` (second disque) déjà déclaré dans Proxmox, comme pour dashu.
+- Tailscale dans le nouveau conteneur (`/dev/net/tun`), avec HTTPS activé sur le tailnet pour `tailscale serve`.
+- Le conteneur dashu sur le tailnet (déjà le cas).
+- Un binaire du canal `v1` qui contient `dashu memoire` (CI verte).
+- Sur le PC : une version de Claude Code qui donne `rate_limits` à la barre d'état et le hook `SubagentStop` ; PowerShell de Windows.
+- claude.ai (web et mobile) ne peut pas joindre une adresse Tailscale : la mémoire sert Claude Code sur le PC (et l'app de bureau, selon la vérification de l'étape 6).
+
+## Critères d'acceptation
+
+Étape 1 :
+
+- [ ] `ecrire` crée `/srv/memoire/vault/<type>/<slug>.md`, avec l'en-tête YAML (type, description, tags, pinned, created, updated), lisible tel quel par Obsidian
+- [ ] Refusés, sans rien écrire : slug invalide ou pris par une autre note, type inconnu, description vide ou de plus de 200 caractères, corps de plus de 100 000 caractères, plus de 20 tags
+- [ ] Écriture atomique : fichier temporaire puis renommage dans le même dossier ; une écriture coupée avant le renommage (test) laisse l'ancienne version intacte, et aucun fichier temporaire n'est indexé
+- [ ] Un fichier modifié, ajouté ou supprimé hors du service est réindexé en 30 secondes au plus (recherche, liens, rétroliens) ; `.obsidian/` et les liens symboliques sont ignorés ; les clés inconnues de l'en-tête survivent à une réécriture
+- [ ] `modifier` ou `ecrire` avec une révision périmée est refusé, et le fichier ne change pas
+- [ ] `[[x]]`, `[[x|libellé]]` et `[[x#titre]]` sont reconnus, ceux d'un bloc de code ignorés, un lien vers une note absente gardé
+- [ ] Recherche : « decision » trouve « décision » ; un mot du slug ou du titre passe avant le même mot dans le corps ; tous les mots d'abord, puis n'importe lequel
+- [ ] 50 révisions au plus par note : la 51e efface la plus ancienne
+- [ ] `dashu memoire reindexer` sur un index vidé redonne les mêmes notes, liens et résultats de recherche ; les jetons restent valides
+- [ ] Archiver déplace le fichier dans `archives/<type>/` ; la note sort de `contexte` et de `chercher`, `lire` la donne toujours ; restaurer la remet à sa place
+
+Étape 2 :
+
+- [ ] Claude Code se branche avec le jeton `claude`, liste les six outils et les appelle
+- [ ] `tools/list` pèse 3,5 Ko au plus (mesuré par un test)
+- [ ] `contexte` rend les notes épinglées, puis une ligne `- [type] slug : description` par note, puis la ligne de quota, sans dépasser le budget (4000 caractères par défaut) ; au-delà, « … N autres notes »
+- [ ] `chercher` avec `linked_to` et `depth` 2 rend les notes à deux liens au plus, dans les deux sens ; sans résultat, « Aucune note. »
+- [ ] `lire` : 11 slugs refusés ; `section` ne rend que cette section ; un slug inconnu rend les 3 plus proches ; chaque lecture est comptée
+- [ ] `modifier` : un `old` absent ou présent deux fois est refusé ; `append` et `section` marchent ; `new_slug` renomme le fichier et réécrit tous les liens entrants
+- [ ] Un contenu qui ressemble à un secret (`dashu_…`, `mem_…`, `-----BEGIN`, `sk-ant-`) est refusé par `ecrire` et `modifier`, avec un message clair, et rien n'est écrit
+- [ ] Chaque route REST du tableau répond comme décrit ; `/api/contexte` rend le même texte que l'outil `contexte`
+- [ ] Sans jeton ou avec un jeton révoqué : 401 ; en-tête `Origin` : 403 ; lot JSON-RPC ou méthode inconnue : erreur JSON-RPC propre ; `GET /mcp` : 405 ; requête de plus de 1 Mo : 413
+- [ ] Jetons `dashu` et `claude-auto` : `tools/list` ne montre que `contexte`, `chercher` et `lire` ; `ecrire` appelé quand même répond comme un outil inconnu, et rien n'est écrit
+- [ ] `dashu memoire jeton creer` affiche une fois un jeton `mem_` suivi de 64 caractères hexadécimaux, et n'en garde que l'empreinte ; `liste` ne le montre jamais ; `revoquer` coupe à la requête suivante (401)
+- [ ] Le transport JSON-RPC est dans `src/mcp/rpc.rs`, et `tests/mcp.rs` passe sans modification
+
+Étape 3 :
+
+- [ ] `POST /api/runs` avec une transcription qui contient une capture répond 201 et crée `<AAAA-MM-JJ>/<HHMMSS>-<agent>/` avec `run.md` (en-tête et rapport final), `transcript.jsonl.gz` et `captures/001.png`, indexés
+- [ ] Un dépôt de plus de 50 Mo est refusé (413) ; un dépôt avec le jeton `dashu` aussi (403)
+- [ ] `GET /api/runs/{id}/fichiers/{nom}` sert le fichier en pièce jointe, avec `nosniff` ; un nom avec `..` ou hors du run : 404
+- [ ] Rétention : un run de plus de 90 jours est effacé ; au-delà du plafond, les plus anciens partent jusqu'à repasser dessous (test avec un plafond réduit)
+- [ ] Aucun outil MCP ne renvoie un run, ni sa transcription
+- [ ] `POST /api/quota` garde le dernier relevé par compte et par fenêtre ; un pourcentage hors de 0 à 100 ou une étiquette invalide : 400
+- [ ] Gardien : à 94 %, rien ; à 95 %, « Prépare-toi à basculer » ; à 98 %, « Bascule maintenant vers le compte X », X étant le compte qui a le plus de marge, une fenêtre remise à zéro comptant pour 0 % (tests à dates fixées)
+- [ ] Rythme : à mi-fenêtre de 7 jours, 50 % ; un compte à 62 % est « en avance de 12 points » ; rythme cumulé et compte conseillé justes sur des cas écrits à l'avance
+- [ ] Aucune route ni commande ne change de compte
+
+Étape 4 :
+
+- [ ] `install.sh` installe le service dans un conteneur Debian neuf : `/health` répond `ok` sur `127.0.0.1:3100`, et le service n'écoute sur aucune autre adresse (vérifié dans la CI)
+- [ ] Dans le bac à sable (`MemoryMax=128M`, écriture dans les trois dossiers seulement), écrire, renommer, archiver une note et déposer un run marchent (rejoué dans la CI)
+- [ ] `memoire-update` vérifie `SHA256SUMS`, échange le binaire, contrôle `/health`, et revient à l'ancien si le nouveau ne répond pas (rejoué dans la CI)
+- [ ] `memoire-backup` sauvegarde l'index et le vault dans `/var/backups/memoire` ; un fichier inchangé est un lien dur vers la veille ; `memoire-restore` redonne les mêmes notes (vérifié dans la CI)
+- [ ] `tests/deploy/chemins.sh` et `tests/deploy/memoire.sh` passent ; la CI joue `ecrire` puis `lire` en MCP sur le service installé
+- [ ] En production : conteneur créé selon les six étapes, `https://memoire.<tailnet>.ts.net/health` répond depuis le PC, trois jetons créés ; un exercice de restauration fait
+
+Étape 5 :
+
+- [ ] Sans `MEMOIRE_URL` ni `MEMOIRE_TOKEN`, l'outil n'existe pas (404) ; une seule des deux : dashu refuse de démarrer, avec un message clair
+- [ ] Un compte non autorisé, ou sans session, reçoit 404 sur toutes les adresses `/memoire/*` ; `dashu tools grant <email> memoire` ouvre l'outil
+- [ ] Notes : liste, recherche, filtres ; Note : rendu, `[[liens]]` cliquables, lien manquant marqué, rétroliens ; un `<script>` dans une note n'est pas exécuté
+- [ ] Graphe : nœuds et liens dessinés sur `<canvas>`, clic vers la note ; aucune erreur de CSP ni de console ; toujours là après une navigation htmx
+- [ ] Runs : filtres par compte et par statut ; détail avec le rapport et les captures ; fichiers servis en pièce jointe ou isolés (`sandbox`)
+- [ ] Quota par compte et cumulé ; bandeau d'alerte en haut des pages de l'outil à 95 % et à 98 %
+- [ ] « Télécharger le vault » rend un zip qui contient tous les fichiers `.md` du vault
+- [ ] Service arrêté : « Mémoire injoignable » en 5 secondes au plus, et le reste de dashu marche (test avec un faux service)
+- [ ] `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux (test automatique)
+- [ ] `tests/memoire_dashu.rs` joue l'outil contre le vrai routeur du service ; l'outil n'envoie aucune écriture au service
+
+Étape 6 :
+
+- [ ] Une nouvelle session reçoit le contexte au démarrage, et les outils `memoire` répondent ; service arrêté, la session démarre quand même, 2 secondes plus tard au plus, sans message d'erreur
+- [ ] Après `sync-profils.ps1`, les deux profils ont les mêmes CLAUDE.md, `settings.json`, `hooks/` et déclaration MCP, et `autoMemoryEnabled: false` ; l'identifiant de connexion n'est jamais copié
+- [ ] Les anciens fichiers de mémoire sont dans le vault ; Claude Code ne crée plus de fichier de mémoire locale
+- [ ] Une note écrite par Claude apparaît dans dashu et comme fichier `.md` dans le vault
+- [ ] Un sous-agent qui prend une capture d'écran donne un run complet dans dashu, étiqueté au bon compte
+- [ ] La barre d'état affiche « <compte> 5 h …% · 7 j …% (rythme …%) » et envoie au plus un relevé par minute, sans adresse e-mail
+- [ ] Un relevé simulé à 95 % puis à 98 % donne une seule notification Windows par seuil, le message dans la session (« bascule vers … ») et le bandeau de dashu, **sans aucun changement de compte automatique**
+- [ ] Après la bascule faite à la main, la nouvelle session a le même contexte, et étiquette ses runs et ses relevés au bon compte
+- [ ] STATUS et README à jour
+
+## Décisions
+
+Prises avec Rémi le 8 décembre 2026 :
+
+- **Un conteneur LXC à part**, joignable par Tailscale seulement, isolé de dashu : le jeton de Claude ne touche que la mémoire.
+- **Une sous-commande du même binaire**, `dashu memoire` (code dans `src/memoire/`), plutôt qu'un programme à part. Ni la CI ni la publication ne changent : l'archive du canal `v1` sert aux deux. Les types sont partagés entre le service et l'outil de dashu.
+- **Le vault Markdown est la source de vérité** ; SQLite n'en est que l'index, reconstructible par `reindexer`. Les notes restent lisibles et modifiables dans Obsidian, et survivent au service.
+- **Claude y accède directement par MCP** ; dashu ne fait qu'afficher.
+- **Une seule mémoire** : la mémoire intégrée de Claude Code est coupée (`autoMemoryEnabled: false`), ses fichiers migrés.
+- **Le changement de compte se fait toujours à la main.** Le gardien prévient dès qu'il faut changer et dit vers quel compte, mais ne bascule jamais lui-même. C'est conforme à la politique d'usage d'Anthropic, qui interdit de contourner les restrictions des produits.
+- **Runs gardés 90 jours, 10 Go au plus, jamais réinjectés dans le contexte de Claude.** Ils servent à Rémi, dans dashu. Un rapport ne revient à Claude que sur demande explicite.
+
+Par défaut, pour avancer :
+
+- **Outil de dashu en lecture seule en v1.** Écrire depuis dashu demanderait un jeton d'écriture dans dashu ; on verra si le besoin se présente.
+- **Réglage par variables d'environnement seulement**, côté service comme côté dashu : ni carte Réglages › Instance, ni secret en base.
+- **Aucune nouvelle dépendance Cargo ni npm.** pulldown-cmark (0.13.6, vérifié dans `Cargo.lock`) gère les liens wiki ; sha2, tower_governor, reqwest et l'écriture de zip (`src/export/zip.rs`) sont déjà là. L'en-tête YAML est lu et écrit à la main ; le graphe est dessiné sans bibliothèque.
+- **Requêtes de l'index à l'exécution** (`sqlx::query_as`), et non vérifiées à la compilation comme celles de dashu : compensé par les tests, et l'index se reconstruit.
+- **Adresse d'écoute fixe**, `127.0.0.1:3100` : pas de variable pour l'ouvrir par erreur.
+- **Archives dans `vault/archives/`**, pour que l'en-tête garde exactement ses six clés.
+- **Dernier relevé seulement**, par compte et par fenêtre : pas d'historique du quota.
+- **Le gardien calcule côté serveur** : lui seul connaît les relevés des deux comptes. Le cache du PC permet d'alerter même service injoignable, mais sans compte vers qui basculer.
+- **Noms d'outils en français, sans accent**, comme le connecteur de dashu.

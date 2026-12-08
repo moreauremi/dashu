@@ -796,6 +796,84 @@ Demandé par Rémi le 4 décembre 2026, cahier des charges dans `SPEC.md` (« T�
 
 **Lots 4 et 5** : à venir.
 
+## Mémoire de Claude : avancement
+
+Demandé par Rémi le 8 décembre 2026, cahier des charges dans `SPEC.md` (« Mémoire de Claude »), écrit le 8 décembre 2026 d'après le plan validé avec Rémi. Rien n'est encore fait : aucun critère n'est vérifié. Le service (`dashu memoire`), le déploiement (`deploy/memoire/`) et l'outil de dashu viennent par commits sur `v1` ; la partie Claude Code (étape 6) vit sur le PC de Rémi, hors du dépôt.
+
+**Étape 1, le vault et son index** : à faire.
+
+- [ ] `ecrire` crée `/srv/memoire/vault/<type>/<slug>.md`, avec l'en-tête YAML (type, description, tags, pinned, created, updated), lisible tel quel par Obsidian
+- [ ] Refusés, sans rien écrire : slug invalide ou pris par une autre note, type inconnu, description vide ou de plus de 200 caractères, corps de plus de 100 000 caractères, plus de 20 tags
+- [ ] Écriture atomique : fichier temporaire puis renommage dans le même dossier ; une écriture coupée avant le renommage (test) laisse l'ancienne version intacte, et aucun fichier temporaire n'est indexé
+- [ ] Un fichier modifié, ajouté ou supprimé hors du service est réindexé en 30 secondes au plus (recherche, liens, rétroliens) ; `.obsidian/` et les liens symboliques sont ignorés ; les clés inconnues de l'en-tête survivent à une réécriture
+- [ ] `modifier` ou `ecrire` avec une révision périmée est refusé, et le fichier ne change pas
+- [ ] `[[x]]`, `[[x|libellé]]` et `[[x#titre]]` sont reconnus, ceux d'un bloc de code ignorés, un lien vers une note absente gardé
+- [ ] Recherche : « decision » trouve « décision » ; un mot du slug ou du titre passe avant le même mot dans le corps ; tous les mots d'abord, puis n'importe lequel
+- [ ] 50 révisions au plus par note : la 51e efface la plus ancienne
+- [ ] `dashu memoire reindexer` sur un index vidé redonne les mêmes notes, liens et résultats de recherche ; les jetons restent valides
+- [ ] Archiver déplace le fichier dans `archives/<type>/` ; la note sort de `contexte` et de `chercher`, `lire` la donne toujours ; restaurer la remet à sa place
+
+**Étape 2, MCP et API REST** : à faire.
+
+- [ ] Claude Code se branche avec le jeton `claude`, liste les six outils et les appelle
+- [ ] `tools/list` pèse 3,5 Ko au plus (mesuré par un test)
+- [ ] `contexte` rend les notes épinglées, puis une ligne `- [type] slug : description` par note, puis la ligne de quota, sans dépasser le budget (4000 caractères par défaut) ; au-delà, « … N autres notes »
+- [ ] `chercher` avec `linked_to` et `depth` 2 rend les notes à deux liens au plus, dans les deux sens ; sans résultat, « Aucune note. »
+- [ ] `lire` : 11 slugs refusés ; `section` ne rend que cette section ; un slug inconnu rend les 3 plus proches ; chaque lecture est comptée
+- [ ] `modifier` : un `old` absent ou présent deux fois est refusé ; `append` et `section` marchent ; `new_slug` renomme le fichier et réécrit tous les liens entrants
+- [ ] Un contenu qui ressemble à un secret (`dashu_…`, `mem_…`, `-----BEGIN`, `sk-ant-`) est refusé par `ecrire` et `modifier`, avec un message clair, et rien n'est écrit
+- [ ] Chaque route REST du tableau répond comme décrit ; `/api/contexte` rend le même texte que l'outil `contexte`
+- [ ] Sans jeton ou avec un jeton révoqué : 401 ; en-tête `Origin` : 403 ; lot JSON-RPC ou méthode inconnue : erreur JSON-RPC propre ; `GET /mcp` : 405 ; requête de plus de 1 Mo : 413
+- [ ] Jetons `dashu` et `claude-auto` : `tools/list` ne montre que `contexte`, `chercher` et `lire` ; `ecrire` appelé quand même répond comme un outil inconnu, et rien n'est écrit
+- [ ] `dashu memoire jeton creer` affiche une fois un jeton `mem_` suivi de 64 caractères hexadécimaux, et n'en garde que l'empreinte ; `liste` ne le montre jamais ; `revoquer` coupe à la requête suivante (401)
+- [ ] Le transport JSON-RPC est dans `src/mcp/rpc.rs`, et `tests/mcp.rs` passe sans modification
+
+**Étape 3, runs, relevés de quota et gardien** : à faire.
+
+- [ ] `POST /api/runs` avec une transcription qui contient une capture répond 201 et crée `<AAAA-MM-JJ>/<HHMMSS>-<agent>/` avec `run.md` (en-tête et rapport final), `transcript.jsonl.gz` et `captures/001.png`, indexés
+- [ ] Un dépôt de plus de 50 Mo est refusé (413) ; un dépôt avec le jeton `dashu` aussi (403)
+- [ ] `GET /api/runs/{id}/fichiers/{nom}` sert le fichier en pièce jointe, avec `nosniff` ; un nom avec `..` ou hors du run : 404
+- [ ] Rétention : un run de plus de 90 jours est effacé ; au-delà du plafond, les plus anciens partent jusqu'à repasser dessous (test avec un plafond réduit)
+- [ ] Aucun outil MCP ne renvoie un run, ni sa transcription
+- [ ] `POST /api/quota` garde le dernier relevé par compte et par fenêtre ; un pourcentage hors de 0 à 100 ou une étiquette invalide : 400
+- [ ] Gardien : à 94 %, rien ; à 95 %, « Prépare-toi à basculer » ; à 98 %, « Bascule maintenant vers le compte X », X étant le compte qui a le plus de marge, une fenêtre remise à zéro comptant pour 0 % (tests à dates fixées)
+- [ ] Rythme : à mi-fenêtre de 7 jours, 50 % ; un compte à 62 % est « en avance de 12 points » ; rythme cumulé et compte conseillé justes sur des cas écrits à l'avance
+- [ ] Aucune route ni commande ne change de compte
+
+**Étape 4, déploiement dans son propre conteneur** : à faire.
+
+- [ ] `install.sh` installe le service dans un conteneur Debian neuf : `/health` répond `ok` sur `127.0.0.1:3100`, et le service n'écoute sur aucune autre adresse (vérifié dans la CI)
+- [ ] Dans le bac à sable (`MemoryMax=128M`, écriture dans les trois dossiers seulement), écrire, renommer, archiver une note et déposer un run marchent (rejoué dans la CI)
+- [ ] `memoire-update` vérifie `SHA256SUMS`, échange le binaire, contrôle `/health`, et revient à l'ancien si le nouveau ne répond pas (rejoué dans la CI)
+- [ ] `memoire-backup` sauvegarde l'index et le vault dans `/var/backups/memoire` ; un fichier inchangé est un lien dur vers la veille ; `memoire-restore` redonne les mêmes notes (vérifié dans la CI)
+- [ ] `tests/deploy/chemins.sh` et `tests/deploy/memoire.sh` passent ; la CI joue `ecrire` puis `lire` en MCP sur le service installé
+- [ ] En production : conteneur créé selon les six étapes, `https://memoire.<tailnet>.ts.net/health` répond depuis le PC, trois jetons créés ; un exercice de restauration fait
+
+**Étape 5, l'outil « Mémoire » de dashu** : à faire.
+
+- [ ] Sans `MEMOIRE_URL` ni `MEMOIRE_TOKEN`, l'outil n'existe pas (404) ; une seule des deux : dashu refuse de démarrer, avec un message clair
+- [ ] Un compte non autorisé, ou sans session, reçoit 404 sur toutes les adresses `/memoire/*` ; `dashu tools grant <email> memoire` ouvre l'outil
+- [ ] Notes : liste, recherche, filtres ; Note : rendu, `[[liens]]` cliquables, lien manquant marqué, rétroliens ; un `<script>` dans une note n'est pas exécuté
+- [ ] Graphe : nœuds et liens dessinés sur `<canvas>`, clic vers la note ; aucune erreur de CSP ni de console ; toujours là après une navigation htmx
+- [ ] Runs : filtres par compte et par statut ; détail avec le rapport et les captures ; fichiers servis en pièce jointe ou isolés (`sandbox`)
+- [ ] Quota par compte et cumulé ; bandeau d'alerte en haut des pages de l'outil à 95 % et à 98 %
+- [ ] « Télécharger le vault » rend un zip qui contient tous les fichiers `.md` du vault
+- [ ] Service arrêté : « Mémoire injoignable » en 5 secondes au plus, et le reste de dashu marche (test avec un faux service)
+- [ ] `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux (test automatique)
+- [ ] `tests/memoire_dashu.rs` joue l'outil contre le vrai routeur du service ; l'outil n'envoie aucune écriture au service
+
+**Étape 6, côté Claude Code** : à faire.
+
+- [ ] Une nouvelle session reçoit le contexte au démarrage, et les outils `memoire` répondent ; service arrêté, la session démarre quand même, 2 secondes plus tard au plus, sans message d'erreur
+- [ ] Après `sync-profils.ps1`, les deux profils ont les mêmes CLAUDE.md, `settings.json`, `hooks/` et déclaration MCP, et `autoMemoryEnabled: false` ; l'identifiant de connexion n'est jamais copié
+- [ ] Les anciens fichiers de mémoire sont dans le vault ; Claude Code ne crée plus de fichier de mémoire locale
+- [ ] Une note écrite par Claude apparaît dans dashu et comme fichier `.md` dans le vault
+- [ ] Un sous-agent qui prend une capture d'écran donne un run complet dans dashu, étiqueté au bon compte
+- [ ] La barre d'état affiche « <compte> 5 h …% · 7 j …% (rythme …%) » et envoie au plus un relevé par minute, sans adresse e-mail
+- [ ] Un relevé simulé à 95 % puis à 98 % donne une seule notification Windows par seuil, le message dans la session (« bascule vers … ») et le bandeau de dashu, **sans aucun changement de compte automatique**
+- [ ] Après la bascule faite à la main, la nouvelle session a le même contexte, et étiquette ses runs et ses relevés au bon compte
+- [ ] STATUS et README à jour
+
 ## Écarts par rapport au cahier des charges
 
 - **Déploiement sans Docker.** La spec prévoyait Docker Compose (dashu + `cloudflared`). dashu tourne en binaire natif sous systemd dans un LXC, avec `cloudflared` installé comme service à côté : une couche de moins sur un vieux serveur. Le `Dockerfile` et le `docker-compose.yml` restent maintenus (l'image est construite par la CI) et décrits dans le README comme variante.
