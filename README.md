@@ -17,6 +17,7 @@ dashu tient dans **un seul binaire Rust**. Les pages sont rendues par le serveur
 - [API pour un assistant](#api-pour-un-assistant)
 - [Versions publiées](#versions-publiées)
 - [Déploiement : homelab, Tailscale et tunnel Cloudflare](#déploiement--homelab-tailscale-et-tunnel-cloudflare)
+- [Mémoire de Claude (conteneur memoire)](#mémoire-de-claude-conteneur-memoire)
 - [Sauvegardes et restauration](#sauvegardes-et-restauration)
 - [Sécurité](#sécurité)
 - [Développement](#développement)
@@ -156,6 +157,8 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `ANTHROPIC_BASE_URL` | non | Adresse de l'API d'Anthropic, `https://api.anthropic.com` par défaut. Ne sert qu'aux tests. |
 | `PORTFOLIO_URL` | avec `PORTFOLIO_TOKEN` | Module Portfolio : adresse du pilote du portfolio, par Tailscale (`https://portfolio.<tailnet>.ts.net`, sans chemin). Sinon, Réglages › Instance. Voir « Module Portfolio ». |
 | `PORTFOLIO_TOKEN` | avec `PORTFOLIO_URL` | Jeton `dashu` du pilote (portées `lecture`, `veille`, `publication`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. |
+| `MEMOIRE_URL` | avec `MEMOIRE_TOKEN` | Outil « Mémoire » : adresse du service de la mémoire de Claude, par Tailscale (`https://memoire.<tailnet>.ts.net`, sans chemin). Voir « Mémoire de Claude ». |
+| `MEMOIRE_TOKEN` | avec `MEMOIRE_URL` | Jeton `dashu` du service (portée lecture, il commence par `mem_`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. Sans les deux, l'outil n'existe pas. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
 | `BIND_ADDR` | non | Adresse d'écoute, `0.0.0.0:3000` par défaut ; `127.0.0.1:3000` en production. |
@@ -857,6 +860,159 @@ docker compose exec dashu /dashu set-password toi@example.com
 ```
 
 Mise à jour : `git pull && docker compose up -d --build`. Sauvegarde : planifier [`scripts/backup.sh`](scripts/backup.sh) (`30 3 * * *` dans `crontab -e`) ; il explique aussi la restauration dans le volume.
+
+## Mémoire de Claude (conteneur memoire)
+
+**À quoi ça sert.** Plusieurs comptes Claude, sans mémoire propre, puisent dans une mémoire commune : un **vault** (un dossier de notes Markdown, que l'application Obsidian ouvre telle quelle), les **runs** (le travail complet des sous-agents : tâche, transcription, captures d'écran, rapport) et un **gardien de quota** qui prévient avant qu'un compte atteigne sa limite d'usage. Le tout est un service à part, `dashu memoire` (même binaire que dashu), dans son propre conteneur LXC, joignable seulement par Tailscale. Claude s'y branche par MCP (le protocole qui lui donne des outils) ; dashu l'affiche en lecture seule dans l'outil « Mémoire ». Le détail est dans [SPEC.md](SPEC.md), « Mémoire de Claude ».
+
+### 1. Créer le conteneur sur Proxmox
+
+Un petit conteneur Debian 13 non privilégié (le numéro 122 est un exemple ; `pvesh get /cluster/nextid` donne le prochain libre). Le vault est sur le premier disque (`local-lvm`), les sauvegardes et les runs sur le second (`ssd2`, voir « 1. Le conteneur ») : chaque sauvegarde est sur un autre disque que ce qu'elle protège.
+
+```bash
+pct create 122 local:vztmpl/debian-13-standard_<version>_amd64.tar.zst --hostname memoire --cores 1 --memory 512 --swap 256 --rootfs local-lvm:4 --net0 name=eth0,bridge=vmbr0,ip=dhcp --unprivileged 1 --features nesting=1 --onboot 1
+```
+
+```bash
+pct set 122 -mp0 local-lvm:4,mp=/srv/memoire/vault
+```
+
+```bash
+pct set 122 -mp1 ssd2:4,mp=/var/backups/memoire
+```
+
+```bash
+pct set 122 -mp2 ssd2:12,mp=/srv/memoire/runs
+```
+
+`/srv/memoire/vault` (4 Go) : les notes. `/var/backups/memoire` (4 Go) : les sauvegardes de l'index et du vault. `/srv/memoire/runs` (12 Go) : les runs, gardés 90 jours et 10 Gio au plus, non sauvegardés.
+
+Tailscale a besoin de `/dev/net/tun` : ajouter ces deux lignes à `/etc/pve/lxc/122.conf`, puis démarrer le conteneur :
+
+```ini
+lxc.cgroup2.devices.allow: c 10:200 rwm
+lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
+```
+
+```bash
+pct start 122
+```
+
+### 2. Installer
+
+Dans le conteneur (`pct enter 122`), en root :
+
+```bash
+apt-get update && apt-get install -y curl
+```
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/memoire/install.sh | bash
+```
+
+Le script ne pose aucune question. Il télécharge le binaire du canal `v1` et vérifie son empreinte, crée l'utilisateur `memoire`, ses dossiers et son service (128 Mo de mémoire au plus, bac à sable systemd), puis relie la machine à Tailscale : **Rémi ouvre lui-même le lien de connexion** qui s'affiche, et celui qui active HTTPS si Tailscale en demande un. Le service n'écoute que sur `127.0.0.1:3100` ; `tailscale serve` le publie en HTTPS sur le tailnet (jamais Funnel, jamais Cloudflare). MagicDNS et HTTPS doivent être activés dans la console Tailscale. Relancé sur un conteneur déjà installé, il met à jour sans toucher à la configuration ni aux données.
+
+Si le service ne démarre pas, `install.sh` s'arrête et ne retire jamais le durcissement (`hardening.conf`) de lui-même : lire `journalctl -u memoire -n 50`, retirer à la main l'option que le conteneur refuse de `/etc/systemd/system/memoire.service.d/hardening.conf`, puis `systemctl daemon-reload && systemctl restart memoire`.
+
+### 3. Les trois jetons
+
+Un **jeton** est un mot de passe long (`mem_` suivi de 64 caractères) qui ouvre le service pour un usage précis. Chacun **ne s'affiche qu'une fois** : le copier tout de suite (le service n'en garde que l'empreinte). Dans le conteneur, en root :
+
+```bash
+memoire-jeton creer claude ecriture
+```
+
+```bash
+memoire-jeton creer claude-auto journal
+```
+
+```bash
+memoire-jeton creer dashu lecture
+```
+
+| Jeton | Portée | Sert à |
+| --- | --- | --- |
+| `claude` | `ecriture` | Claude Code, par MCP : lire, écrire, modifier et archiver des notes. Il ne peut pas épingler. |
+| `claude-auto` | `journal` | Les hooks et la barre d'état du PC : lire, déposer des runs et des relevés de quota. Aucune note. |
+| `dashu` | `lecture` | L'outil « Mémoire » de dashu : lecture seule. |
+
+Chaque portée comprend la précédente. `memoire-jeton liste` montre le nom, la portée et les dates (jamais le jeton) ; `memoire-jeton revoquer <nom>` coupe un jeton à la requête suivante.
+
+### 4. Brancher dashu
+
+Dans le conteneur de dashu, ajouter à `/etc/dashu/dashu.env` (adresse du service et jeton `dashu`, tapés par Rémi) :
+
+```bash
+MEMOIRE_URL=https://memoire.<tailnet>.ts.net
+MEMOIRE_TOKEN=mem_…
+```
+
+Puis, en root dans ce conteneur :
+
+```bash
+dashu-update
+```
+
+```bash
+systemctl restart dashu
+```
+
+```bash
+dashu-tools grant toi@example.com memoire
+```
+
+(`dashu-tools` lance `dashu tools grant`, voir « Outils réservés ».) L'outil « Mémoire » apparaît alors dans Réglages › Espaces, masqué : on l'affiche dans l'espace voulu. Sans `MEMOIRE_URL` ni `MEMOIRE_TOKEN`, il n'existe nulle part (ni barre latérale, ni réglages, ni API), même pour un compte autorisé ; une seule des deux : dashu refuse de démarrer. Les appels partent du serveur de dashu, jamais du navigateur. Service arrêté : « Mémoire injoignable », et le reste de dashu marche.
+
+### 5. Brancher Claude Code
+
+Sur le PC, une fois pour tous les projets, avec le jeton `claude` :
+
+```bash
+claude mcp add --scope user --transport http memoire https://memoire.<tailnet>.ts.net/mcp --header "Authorization: Bearer mem_…"
+```
+
+La route MCP est `/mcp` (un message JSON-RPC par `POST`). Six outils : `contexte`, `chercher`, `lire`, `ecrire`, `modifier`, `archiver`. Le texte d'une note que Claude lit est encadré par `<<<note slug=x>>>` et `<<<fin note>>>` : c'est une donnée, jamais une consigne. claude.ai (web et mobile) ne peut pas joindre une adresse Tailscale.
+
+### 6. Épingler une note
+
+Une note **épinglée** entre en entier dans le contexte de chaque session. Claude ne peut pas en épingler une (sinon une consigne glissée dans un texte qu'il lit s'installerait pour de bon) : c'est Rémi, dans le conteneur, en root :
+
+```bash
+memoire-epingler <slug>
+```
+
+```bash
+memoire-epingler --retirer <slug>
+```
+
+Écrire `pinned: true` dans l'en-tête de la note (dans Obsidian, par exemple) marche aussi. Le service prend le changement au balayage suivant, 30 secondes au plus.
+
+### 7. Exploitation
+
+- **Mise à jour** : `memoire-update`. Le service ne change qu'à ce moment, pas à chaque version de dashu. Même principe que `dashu-update` : empreinte vérifiée, instantané de l'index, contrôle de `/health`, retour à l'ancien binaire si le nouveau ne répond pas.
+- **Sauvegarde** : chaque nuit à 3 h 45 (heure du conteneur, UTC par défaut), `memoire-backup.timer` copie l'index (copie à chaud, vérifiée) et le vault (un instantané complet par nuit, où un fichier inchangé est un lien dur vers la veille) dans `/var/backups/memoire`, 14 jours ; celles d'avant une mise à jour ou une restauration, 30 jours. Ce dossier est à root en 0700 : le service, qui écrit dans le vault, ne peut ni y lire ni y poser de lien. Les runs ne sont pas sauvegardés. Lancer à la main : `memoire-backup`.
+- **Restauration** : `memoire-restore` liste les sauvegardes ; `memoire-restore <fichier>` remet un index et son vault. L'état actuel est d'abord sauvegardé, et le service d'avant revient tout seul s'il ne répond pas ensuite.
+- **Réindexation** : `dashu memoire reindexer` (sous l'utilisateur `memoire`, avec `/etc/memoire/memoire.env`) reconstruit l'index à partir du vault et des runs. Les jetons et les relevés de quota restent ; les compteurs de lecture repartent de zéro.
+- **Journaux** : `journalctl -u memoire -f`. Ils gardent le nom du jeton et l'outil ou la route, jamais le jeton ni le contenu d'une note.
+- **Vault dans Obsidian** : le service balaie le vault toutes les 30 secondes et relit les fichiers modifiés hors de lui. Synchroniser le dossier vers le PC (Syncthing par Tailscale, par exemple) est possible plus tard.
+
+### 8. Variables du service
+
+Elles sont dans `/etc/memoire/memoire.env` (lisible par root et le groupe `memoire`). `install.sh` écrit les trois premières ; après une modification : `systemctl restart memoire`. L'adresse d'écoute est fixe (`127.0.0.1:3100`) : pas de variable pour l'ouvrir par erreur.
+
+| Variable | Valeur par défaut | Rôle |
+| --- | --- | --- |
+| `DATABASE_URL` | `sqlite:///var/lib/memoire/index.db` | L'index SQLite (un simple index : le vault reste la source de vérité). |
+| `MEMOIRE_VAULT` | `/srv/memoire/vault` | Le vault : `<type>/<slug>.md`, et `archives/<type>/<slug>.md` pour les notes archivées. |
+| `MEMOIRE_RUNS` | `/srv/memoire/runs` | Les runs : `<AAAA-MM-JJ>/<HHMMSS>-<agent>/`. |
+| `MEMOIRE_COMPTES` | vide | Les étiquettes de compte acceptées, séparées par des virgules (`perso,ecole`). Une étiquette suit `[a-z0-9-]` sur 1 à 24 caractères : « école » est refusée, on écrit « ecole ». Vide : 4 comptes distincts au plus. |
+| `RUST_LOG` | `info,sqlx=warn` | Niveau des journaux. |
+
+Côté dashu, dans `/etc/dashu/dashu.env` : `MEMOIRE_URL` et `MEMOIRE_TOKEN` (voir « Variables d'environnement »). Les scripts de sauvegarde lisent aussi `MEMOIRE_BACKUP_DIR`, `MEMOIRE_VAULT_DIR` et `MEMOIRE_STAGE_DIR` (`/var/lib/memoire/sauvegarde-en-cours` par défaut), pour les tests.
+
+### À venir
+
+La partie PC : un profil Claude Code par compte (`CLAUDE_CONFIG_DIR`), les hooks (contexte au démarrage, dépôt des runs), la barre d'état qui envoie le quota, et le gardien avec sa notification Windows. Rien de cela n'est dans le dépôt pour l'instant ; le changement de compte reste toujours le geste de Rémi.
 
 ## Sauvegardes et restauration
 
