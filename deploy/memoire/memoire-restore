@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Remet en service une sauvegarde de la mémoire (l'index et le vault).
+#
+#   memoire-restore              liste les sauvegardes, la plus récente en premier
+#   memoire-restore <fichier>    restaure ce fichier d'index (nom dans
+#                                /var/backups/memoire, ou chemin complet)
+#
+# Une sauvegarde de la nuit (index-<horodatage>.db) a son vault, copié le même
+# soir (vault-<horodatage>) : les deux reviennent ensemble, et le vault actuel
+# est remplacé par celui de ce soir-là (une note écrite depuis disparaît du
+# vault, mais reste dans la copie d'avant, voir ci-dessous). Une sauvegarde
+# faite avant une mise à jour (avant-maj-*.db) n'a pas de vault : seul
+# l'index revient, puis il est reconstruit d'après le vault actuel.
+#
+# Rien n'est perdu : avant de toucher à quoi que ce soit, l'index et le vault
+# actuels sont eux-mêmes sauvegardés (avant-restauration-<horodatage>.db et
+# vault-avant-restauration-<horodatage>). Pour annuler une restauration, il
+# suffit de restaurer ce fichier-là.
+#
+# Étapes : vérification du fichier choisi, copie de l'état actuel, arrêt du
+# service, remplacement, reconstruction de l'index d'après les fichiers
+# (`dashu memoire reindexer` : les compteurs de lecture repartent de zéro,
+# les jetons restent), redémarrage. Si le service ne répond pas ensuite, l'état
+# d'avant est remis en place automatiquement.
+#
+# Les chemins se changent par l'environnement (tests).
+set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+DIR="${MEMOIRE_BACKUP_DIR:-/var/backups/memoire}"
+VAULT="${MEMOIRE_VAULT_DIR:-/srv/memoire/vault}"
+DB=/var/lib/memoire/index.db
+
+healthy() {
+  for _ in $(seq 1 20); do
+    curl -fsS --max-time 2 http://127.0.0.1:3100/health >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Contenu d'un index, pour comparer d'un coup d'œil avant et après.
+summary() {
+  sqlite3 -readonly "$1" \
+    "SELECT n || ' note' || IIF(n > 1, 's', '') FROM (SELECT COUNT(*) AS n FROM notes)"
+}
+
+# Le dossier du vault qui va avec un fichier d'index, d'après son nom :
+#   index-<horodatage>.db               -> vault-<horodatage>
+#   avant-restauration-<horodatage>.db  -> vault-avant-restauration-<horodatage>
+#   avant-maj-*.db                      -> aucun
+vault_de() {
+  local nom
+  nom="$(basename "$1" .db)"
+  case "$nom" in
+    index-*) printf '%s/vault-%s' "$DIR" "${nom#index-}" ;;
+    avant-restauration-*) printf '%s/vault-%s' "$DIR" "$nom" ;;
+  esac
+}
+
+# Met en place un index (et, s'il y en a un, un vault), service arrêté, puis
+# reconstruit l'index d'après les fichiers.
+put_in_place() { # put_in_place <index> [<dossier du vault>]
+  systemctl stop memoire
+  rm -f "$DB-wal" "$DB-shm"
+  install -o memoire -g memoire -m 640 "$1" "$DB"
+  if [ -n "${2:-}" ]; then
+    rsync -a --delete --exclude '/lost+found/' "$2/" "$VAULT/"
+    chown -R memoire:memoire "$VAULT"
+  fi
+  runuser -u memoire -- sh -c 'set -a; . /etc/memoire/memoire.env; exec /usr/local/bin/dashu memoire reindexer' ||
+    echo "La reconstruction de l'index a échoué (voir ci-dessus)." >&2
+  systemctl reset-failed memoire 2>/dev/null || true
+  systemctl start memoire
+}
+
+if [ "$#" -eq 0 ]; then
+  echo "Sauvegardes disponibles (la plus récente en premier ; « + vault » : les notes de"
+  echo "ce soir-là reviennent avec l'index) :"
+  find "$DIR" -maxdepth 1 -name '*.db' -printf '%T@\t%TF %TH:%TM\t%s\t%f\n' 2>/dev/null |
+    sort -rn | while IFS=$'\t' read -r _ when size name; do
+      extra=""
+      v="$(vault_de "$name")"
+      [ -n "$v" ] && [ -d "$v" ] && extra="  + vault"
+      printf '  %s  %6.0f Ko  %s%s\n' "$when" "$((size / 1024))" "$name" "$extra"
+    done
+  echo
+  echo "Restaurer : memoire-restore <nom du fichier>"
+  exit 0
+fi
+
+[ "$(id -u)" -eq 0 ] || {
+  echo "À lancer en root (sudo memoire-restore …)." >&2
+  exit 1
+}
+FILE="$1"
+[ -f "$FILE" ] || FILE="$DIR/$1"
+[ -f "$FILE" ] || {
+  echo "Sauvegarde introuvable : $1" >&2
+  exit 2
+}
+command -v rsync >/dev/null || {
+  echo "rsync manque : apt-get install rsync" >&2
+  exit 4
+}
+# Une seule opération de maintenance à la fois (mise à jour, restauration).
+exec 9>/run/memoire-maintenance.lock
+flock -n 9 || {
+  echo "Une autre opération (mise à jour ou restauration) est en cours : attends qu'elle se termine." >&2
+  exit 1
+}
+
+# 1. Le fichier choisi doit être un index sain, sinon on ne touche à rien.
+CHECK="$(sqlite3 -readonly "$FILE" 'PRAGMA integrity_check;' 2>&1 || true)"
+if [ "$CHECK" != "ok" ]; then
+  echo "Ce fichier n'est pas une base saine, rien n'a été touché : $CHECK" >&2
+  exit 1
+fi
+CONTENT="$(summary "$FILE" 2>/dev/null)" || {
+  echo "Ce fichier n'est pas un index de la mémoire, rien n'a été touché." >&2
+  exit 1
+}
+VAULT_CHOISI="$(vault_de "$FILE")"
+if [ -n "$VAULT_CHOISI" ] && [ ! -d "$VAULT_CHOISI" ]; then
+  VAULT_CHOISI=""
+fi
+echo "Sauvegarde choisie : $(basename "$FILE") ($CONTENT)${VAULT_CHOISI:+, avec son vault}"
+
+# 2. Copie de l'état actuel : c'est lui qu'on restaure pour tout annuler.
+STAMP="$(date +%F_%H%M%S)"
+SAFE="$DIR/avant-restauration-$STAMP.db"
+SAFE_VAULT="$DIR/vault-avant-restauration-$STAMP"
+runuser -u memoire -- env DATABASE_URL=sqlite://$DB /usr/local/bin/dashu backup "$SAFE"
+rsync -a --exclude '/lost+found/' "$VAULT/" "$SAFE_VAULT/"
+echo "État actuel mis de côté : $(basename "$SAFE") ($(summary "$SAFE"))"
+
+# 3. Remplacement, puis vérification que le service répond.
+put_in_place "$FILE" "$VAULT_CHOISI"
+if healthy; then
+  echo "Restauration terminée : la mémoire tourne sur $(basename "$FILE")."
+  echo "Pour revenir à l'état d'avant : memoire-restore $(basename "$SAFE")"
+  exit 0
+fi
+
+echo "Le service ne répond pas avec cette sauvegarde : retour à l'état d'avant." >&2
+put_in_place "$SAFE" "$SAFE_VAULT"
+if healthy; then
+  echo "État d'avant remis en place, le service répond." >&2
+else
+  echo "Le service ne répond toujours pas : regarde journalctl -u memoire -n 50." >&2
+fi
+exit 1

@@ -1,0 +1,6 @@
+[Unit]
+Description=Sauvegarde de la mémoire de Claude (index et vault)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/memoire-backup

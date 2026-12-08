@@ -1,0 +1,20 @@
+[Unit]
+Description=Mémoire de Claude (vault de notes, runs et quota)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=memoire
+Group=memoire
+EnvironmentFile=/etc/memoire/memoire.env
+WorkingDirectory=/var/lib/memoire
+ExecStart=/usr/local/bin/dashu memoire
+Restart=on-failure
+RestartSec=3
+MemoryMax=128M
+# Avant la limite dure, une limite douce : le noyau récupère la mémoire du
+# service (pages de fichiers comprises) au lieu de le tuer à MemoryMax.
+MemoryHigh=96M
+
+[Install]
+WantedBy=multi-user.target

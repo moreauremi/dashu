@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Gère les jetons de la mémoire, avec l'environnement du service.
+#
+#   memoire-jeton creer <nom> <lecture|journal|ecriture>   affiche le jeton, une seule fois
+#   memoire-jeton liste                                    nom, portée, dates (jamais le jeton)
+#   memoire-jeton revoquer <nom>
+#
+# C'est `dashu memoire jeton`, lancé sous l'utilisateur memoire (qui possède
+# l'index) avec /etc/memoire/memoire.env : sans lui, la commande chercherait
+# une autre base. Le jeton n'est écrit nulle part : c'est à toi de le copier.
+set -euo pipefail
+# PATH complet : le shell de `pct enter` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+[ "$(id -u)" -eq 0 ] || {
+  echo "À lancer en root (sudo memoire-jeton …)." >&2
+  exit 1
+}
+if [ "$#" -eq 0 ]; then
+  echo "usage : memoire-jeton creer <nom> <lecture|journal|ecriture> | liste | revoquer <nom>" >&2
+  exit 2
+fi
+
+# L'environnement est lu par un sh lancé sous memoire : root ne le copie pas.
+exec runuser -u memoire -- sh -c 'set -a; . /etc/memoire/memoire.env; exec /usr/local/bin/dashu memoire jeton "$@"' sh "$@"

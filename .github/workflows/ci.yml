@@ -62,6 +62,11 @@ jobs:
       # son chemin complet sous runuser, toutes installées par dashu-update.
       - name: Chemins des commandes du serveur
         run: bash tests/deploy/chemins.sh
+      # La mémoire de Claude (deploy/memoire), partie statique : syntaxe, bits
+      # d'exécution, unités systemd, install.sh, instantanés du vault en liens
+      # durs. L'installation pour de vrai est dans le job « binaires ».
+      - name: Mémoire de Claude, scripts du serveur (statique)
+        run: bash tests/deploy/memoire.sh
       # Le service dashu du serveur tourne dans un bac à sable systemd
       # (deploy/lxc/hardening.conf) que ni Windows ni « cargo test » n'ont :
       # bit setgid refusé, un point de montage par ReadWritePaths. La
@@ -245,6 +250,15 @@ jobs:
         run: |
           docker rm -f dashu
           sudo bash tests/deploy/installation.sh "dashu-${{ matrix.arch }}-linux.tar.gz"
+      # La mémoire de Claude (deploy/memoire), pour de vrai sur cette machine
+      # jetable, avec la même archive : install.sh sans Tailscale, /health,
+      # écoute sur 127.0.0.1:3100 seulement, trois jetons, MCP (écrire puis
+      # lire), bac à sable systemd, sauvegarde, restauration, memoire-update
+      # (déjà à jour, archive abîmée, nouvelle version, retour arrière).
+      - name: Mémoire de Claude, installation, sauvegarde et mises à jour
+        timeout-minutes: 15
+        run: |
+          sudo bash tests/deploy/memoire.sh --archive "dashu-${{ matrix.arch }}-linux.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: dashu-${{ matrix.arch }}

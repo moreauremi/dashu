@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Met à jour la mémoire (le binaire dashu qui porte `dashu memoire`).
+#
+#   memoire-update
+#
+# Le service ne change qu'au lancement de cette commande : ni la sortie d'une
+# nouvelle version de dashu ni la CI ne touchent au conteneur. Le canal
+# (stable ou v1) est noté dans /etc/memoire/branch ; seul le mode « binaire »
+# existe (téléchargement de l'archive publiée par la CI).
+#
+# - Archive qui ne correspond pas à son empreinte (SHA256SUMS) : rien ne
+#   change en service.
+# - Même version que celle en service : « Déjà à jour ».
+# - Sinon : instantané de l'index (avant-maj-*.db dans /var/backups/memoire),
+#   ancien binaire gardé (/usr/local/bin/dashu.prev), échange d'un coup, puis
+#   /health pendant 20 secondes. Si le nouveau binaire ne répond pas : retour
+#   à l'ancien binaire et à l'index d'avant. Le vault n'est jamais touché :
+#   ce sont des fichiers, et l'index se reconstruit (dashu memoire reindexer).
+#
+# DASHU_TELECHARGEMENT remplace l'adresse du dossier qui contient les
+# archives et SHA256SUMS (tests de la CI, tests/deploy/memoire.sh).
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+REPO_URL="https://github.com/moreauremi/dashu"
+CANAL="$(cat /etc/memoire/branch 2>/dev/null || echo v1)"
+DEPLOYED=/etc/memoire/deployed-commit
+SHARE=/opt/memoire/share
+DB=/var/lib/memoire/index.db
+SAUVEGARDES=/var/backups/memoire
+
+[ "$(id -u)" -eq 0 ] || {
+  echo "À lancer en root (sudo memoire-update)." >&2
+  exit 1
+}
+# Une seule opération de maintenance à la fois (mise à jour, restauration).
+exec 9>/run/memoire-maintenance.lock
+flock -n 9 || {
+  echo "Une autre opération (mise à jour ou restauration) est en cours : attends qu'elle se termine." >&2
+  exit 1
+}
+
+healthy() {
+  for _ in $(seq 1 20); do
+    curl -fsS --max-time 2 http://127.0.0.1:3100/health >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+
+# Le shell ouvert par `pct enter` n'a pas toujours /usr/local/sbin ni
+# /usr/local/bin dans son PATH : memoire-update, memoire-jeton… n'y seraient
+# pas trouvés. On les ajoute une fois au ~/.bashrc de root, avec une marque
+# pour ne jamais doubler la ligne.
+chemin_root() {
+  local rc=/root/.bashrc marque='# PATH ajouté par memoire'
+  grep -qF "$marque" "$rc" 2>/dev/null && return 0
+  printf '\n%s\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"\n' "$marque" >>"$rc" || true
+}
+
+# Les scripts d'exploitation viennent avec le binaire (dossier en argument) :
+# on les remet à jour avec lui. Écriture puis renommage, pour ne jamais
+# modifier sur place un script en cours d'exécution (celui-ci compris).
+install_scripts() {
+  local f script
+  for f in "$1"/memoire-*; do
+    script="$(basename "$f")"
+    [ -f "$f" ] && [ -x "$f" ] && [[ "$script" != *.* ]] || continue
+    install -m 755 "$f" "/usr/local/sbin/.$script.new"
+    mv -f "/usr/local/sbin/.$script.new" "/usr/local/sbin/$script"
+  done
+  chemin_root
+}
+
+# Remplace le binaire en service par celui donné, après un instantané de
+# l'index ; si la nouvelle version ne répond pas, remet l'ancien binaire et
+# l'index d'avant, et sort en erreur.
+replace_binary() {
+  local snap=""
+  if [ -f "$DB" ]; then
+    snap="$SAUVEGARDES/avant-maj-$(date +%F_%H%M%S).db"
+    install -d -o memoire -g memoire -m 750 "$SAUVEGARDES"
+    runuser -u memoire -- env DATABASE_URL=sqlite:///var/lib/memoire/index.db /usr/local/bin/dashu backup "$snap"
+  fi
+  cp /usr/local/bin/dashu /usr/local/bin/dashu.prev
+  install -m 755 "$1" /usr/local/bin/.dashu.new
+  mv -f /usr/local/bin/.dashu.new /usr/local/bin/dashu
+  systemctl restart memoire
+  healthy && return 0
+
+  echo "La nouvelle version ne démarre pas : retour à la précédente."
+  systemctl stop memoire
+  install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu
+  if [ -n "$snap" ]; then
+    rm -f "$DB-wal" "$DB-shm"
+    install -o memoire -g memoire -m 640 "$snap" "$DB"
+  fi
+  # Les redémarrages ratés de la nouvelle version ont pu épuiser le quota de
+  # systemd (« start request repeated too quickly ») : on le remet à zéro.
+  systemctl reset-failed memoire 2>/dev/null || true
+  systemctl start memoire
+  if healthy; then
+    echo "L'ancienne version répond de nouveau ; l'index est celui d'avant la mise à jour."
+  else
+    echo "Attention : l'ancienne version ne répond pas non plus (journalctl -u memoire -n 30)."
+  fi
+  exit 1
+}
+
+case "$(uname -m)" in
+  x86_64 | amd64) ARCH=x86_64 ;;
+  aarch64 | arm64) ARCH=aarch64 ;;
+  *)
+    echo "Processeur $(uname -m) sans binaire publié (x86_64 ou aarch64)."
+    exit 1
+    ;;
+esac
+if [ -n "${DASHU_TELECHARGEMENT:-}" ]; then
+  BASE="${DASHU_TELECHARGEMENT%/}"
+else
+  case "$CANAL" in
+    stable) BASE="$REPO_URL/releases/latest/download" ;;
+    v1) BASE="$REPO_URL/releases/download/canal-v1" ;;
+    *)
+      echo "Canal inconnu dans /etc/memoire/branch : $CANAL (stable ou v1)."
+      exit 1
+      ;;
+  esac
+fi
+NAME="dashu-$ARCH-linux.tar.gz"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+echo "Téléchargement de la version du canal $CANAL..."
+curl -fsSL --retry 3 -o "$WORK/SHA256SUMS" "$BASE/SHA256SUMS"
+curl -fsSL --retry 3 -o "$WORK/$NAME" "$BASE/$NAME"
+if ! (cd "$WORK" && grep "  $NAME\$" SHA256SUMS | sha256sum -c --quiet -); then
+  echo "L'archive ne correspond pas à son empreinte (SHA256SUMS) : la version en service ne change pas."
+  exit 1
+fi
+tar -xzf "$WORK/$NAME" -C "$WORK"
+NEW="$("$WORK/dashu/dashu" version)"
+CURRENT="$(/usr/local/bin/dashu version 2>/dev/null || true)"
+if [ "$NEW" = "$CURRENT" ]; then
+  echo "Déjà à jour : $CURRENT"
+  exit 0
+fi
+
+echo "Mise à jour : ${CURRENT:-version inconnue} -> $NEW"
+replace_binary "$WORK/dashu/dashu"
+echo "${NEW##* }" >"$DEPLOYED"
+# Services et scripts de la nouvelle version, remplacés d'un coup ; puis les
+# scripts d'exploitation. Les services (memoire.service, hardening.conf…) ne
+# changent qu'en relançant install.sh.
+rm -rf "$SHARE.new" "$SHARE.old"
+cp -a "$WORK/dashu" "$SHARE.new"
+rm -f "$SHARE.new/dashu"
+[ -d "$SHARE" ] && mv "$SHARE" "$SHARE.old"
+mv "$SHARE.new" "$SHARE"
+rm -rf "$SHARE.old"
+install_scripts "$SHARE/deploy/memoire"
+echo "Mise à jour terminée : $NEW"
