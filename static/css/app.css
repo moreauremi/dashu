@@ -6531,10 +6531,20 @@ ol.setup-hint {
    le logo au repos reste net. Les déplacements sont en unités du logo :
    centre de la lettre vers centre de sa cible. L'ensemble glisse de 1445,8
    unités pour que le symbole finisse au centre. */
-/* Les lettres et le flou débordent du cadre pendant le glissement. */
+/* Les lettres et le flou débordent du cadre pendant le glissement. Le logo
+   animé est dessiné 4 fois plus grand puis réduit (scale 0.25) : le filtre
+   « goo » est alors calculé sur 4 fois plus de pixels, sinon Safari le rend
+   en basse résolution et les bords pixelisent. Les marges négatives rendent
+   à la mise en page la taille normale. */
 .logo-anim .logo,
 .splash .logo {
   overflow: visible;
+  width: calc(var(--logo-h) * 3527.7 / 739.7 * 4);
+  height: calc(var(--logo-h) * 4);
+  margin-right: calc(var(--logo-h) * 3527.7 / 739.7 * -3);
+  margin-bottom: calc(var(--logo-h) * -3);
+  transform: scale(0.25);
+  transform-origin: 0 0;
 }
 
 .logo-l {

@@ -91,7 +91,7 @@ pub fn logo_complet(class: &str, filter_id: &str, morph: Morph) -> String {
     // unités du logo) et le seuil montent ensemble puis retombent : au début
     // et à la fin, le filtre ne change rien (flou nul, matrice identité), donc
     // ni saut quand il est posé ni bords crénelés. Le seuil reste doux (pente
-    // 10), sinon les bords des gouttes pixelisent.
+    // 8), sinon les bords des gouttes pixelisent.
     let (begin, dur, key_times) = match morph {
         Morph::Replie => ("0.25s", "0.8s", "0;0.3;0.7;1"),
         Morph::Ouvre => ("0.35s", "1.05s", "0;0.2;0.55;1"),
@@ -109,10 +109,10 @@ pub fn logo_complet(class: &str, filter_id: &str, morph: Morph) -> String {
 }
 
 /// Matrices du filtre « goo » : identité (sans effet), puis seuil sur
-/// l'opacité (alpha × 10 − 4,2), qui redonne des bords nets aux formes floues
+/// l'opacité (alpha × 8 − 3,4), qui redonne des bords nets aux formes floues
 /// et les fait se fondre quand elles se touchent.
 const GOO_ID: &str = "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0";
-const GOO: &str = "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 10 -4.2";
+const GOO: &str = "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 8 -3.4";
 
 /// Cadre du logo complet, dans les unités de `static/logo.svg` (le symbole
 /// occupe le carré 0 0 636,2 636,2, le mot dépasse un peu en haut).
