@@ -1,19 +1,20 @@
 /* En-tête : le logo se replie sur son symbole dès que la page défile (voir
    .compact et « Morphing du logo » dans site.css), et se déplie revenu en
-   haut. Pendant le mouvement, la classe .morph pose le filtre « goo » et son
-   flou monte puis retombe (animation SVG relancée à chaque fois). */
+   haut. Pendant le mouvement, la classe .morph pose le filtre « goo » : son
+   flou et son seuil montent ensemble puis retombent à zéro (animations SVG
+   relancées à chaque fois), sans saut ni bords crénelés. */
 (() => {
   const bar = document.querySelector(".bar");
   const logo = bar.querySelector(".logo");
-  const blur = logo.querySelector("animate");
+  const anims = logo.querySelectorAll("animate");
   const calme = matchMedia("(prefers-reduced-motion: reduce)");
   let fin;
   const morph = (delai) => {
-    if (calme.matches || !blur) return;
+    if (calme.matches || !anims.length) return;
     clearTimeout(fin);
     setTimeout(() => {
       logo.classList.add("morph");
-      blur.beginElement();
+      anims.forEach((a) => a.beginElement());
       fin = setTimeout(() => logo.classList.remove("morph"), 950);
     }, delai);
   };
