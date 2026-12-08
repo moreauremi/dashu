@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Hermes Dashboard",
-  "short_name": "Dashboard",
+  "name": "Dashu",
+  "short_name": "Dashu",
   "description": "Tâches, notes et agenda, par espace.",
   "lang": "fr",
   "start_url": "/",

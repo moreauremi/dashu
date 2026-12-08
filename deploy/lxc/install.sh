@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installe Hermes Dashboard (dashu) sur Linux, en posant les questions au fur
+# Installe Dashu sur Linux, en posant les questions au fur
 # et à mesure (SPEC, « Installation simple ») :
 #
 #   curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/lxc/install.sh | sudo bash
@@ -645,7 +645,7 @@ resume() {
 
 installation_neuve() {
   if [ -n "$INTERACTIF" ]; then
-    say "Installation de Hermes Dashboard (dashu)"
+    say "Installation de Dashu"
     info "Quelques questions, puis le script fait le reste (2 à 5 minutes)."
     choisir_acces
     if oui_non "Activer les fichiers (envoi, aperçu, partage par lien, dossiers) ?" o; then

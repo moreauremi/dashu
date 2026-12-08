@@ -20,8 +20,7 @@ use crate::instance;
 use crate::web::{AppError, AppResult, see_other};
 
 const BACK: &str = "/settings/instance";
-const RESTARTING: &str =
-    "Enregistré. Hermes Dashboard redémarre pour l'appliquer (quelques secondes).";
+const RESTARTING: &str = "Enregistré. Dashu redémarre pour l'appliquer (quelques secondes).";
 const LOCKED: &str = "Ce réglage est défini sur le serveur (dashu.env) : il se change là-bas.";
 
 pub struct EmailRow {

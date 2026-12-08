@@ -1,6 +1,6 @@
-# Hermes Dashboard (dashu)
+# Dashu
 
-Depuis le 12 novembre 2026, l'application s'affiche sous le nom **Hermes Dashboard**, avec le logo Hermes commun aux projets de Rémi. Le nom de code reste dashu : dépôt, binaire, commandes (`dashu set-password`, `dashu-update`…), services et variables d'environnement ne changent pas.
+Depuis le 8 décembre 2026, l'application s'affiche sous le nom **Dashu** (avant : Hermes Dashboard). Le logo actuel, « H/ », est provisoire : un nouveau logo viendra. En minuscules, le nom dashu reste celui du dépôt, du binaire, des commandes (`dashu set-password`, `dashu-update`…), des services et des variables d'environnement.
 
 Espace de travail personnel tout-en-un, auto-hébergé : un dashboard, des notes, un emploi du temps et des fichiers rangés en dossiers, répartis en espaces (Perso, École et Taff au départ, puis ceux qu'on crée) derrière une seule connexion.
 

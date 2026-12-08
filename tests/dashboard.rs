@@ -265,7 +265,7 @@ async fn widget_calendrier() {
 #[tokio::test]
 async fn ecran_de_lancement_au_chargement_seulement() {
     // Au chargement complet (adresse tapée, app ouverte), la page commence
-    // par l'écran de lancement : fond noir et logo Hermes qui se replie.
+    // par l'écran de lancement : fond noir et logo qui se replie.
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get("/").await;

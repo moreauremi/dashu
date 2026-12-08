@@ -109,7 +109,7 @@ async fn compte_google_refuse_message_clair() {
     assert_eq!(page.status, StatusCode::OK);
     assert!(
         page.body
-            .contains("Ce compte Google n&#39;a pas accès à Hermes Dashboard.")
+            .contains("Ce compte Google n&#39;a pas accès à Dashu.")
     );
     assert!(!page.body.contains(BAD_CREDENTIALS));
 }
@@ -287,7 +287,7 @@ async fn manifeste_pour_l_ecran_d_accueil() {
     let json: serde_json::Value = serde_json::from_str(&response.body).expect("JSON valide");
     assert_eq!(json["display"], "standalone");
     assert_eq!(json["start_url"], "/");
-    assert_eq!(json["name"], "Hermes Dashboard");
+    assert_eq!(json["name"], "Dashu");
     // Les icônes citées portent une empreinte et existent.
     for icon in json["icons"].as_array().expect("icônes") {
         let src = icon["src"].as_str().unwrap();
@@ -300,17 +300,19 @@ async fn manifeste_pour_l_ecran_d_accueil() {
 }
 
 #[tokio::test]
-async fn nom_et_logo_hermes_dashboard() {
-    // Le nom affiché est « Hermes Dashboard » et le logo vient de
+async fn nom_et_logo_dashu() {
+    // Le nom affiché est « Dashu » et le logo vient de
     // static/logo.svg ; le code, lui, garde le nom dashu.
     let app = TestApp::new().await;
     let mut visitor = app.client();
     let page = visitor.get("/login").await;
+    assert!(page.body.contains("<title>Connexion · Dashu</title>"));
+    assert!(!page.body.contains(">dashu<"));
+    // Nom sous l'icône de l'écran d'accueil de l'iPhone.
     assert!(
         page.body
-            .contains("<title>Connexion · Hermes Dashboard</title>")
+            .contains("<meta name=\"apple-mobile-web-app-title\" content=\"Dashu\">")
     );
-    assert!(!page.body.contains(">dashu<"));
 
     // Les trois morceaux du logo viennent du même fichier, avec empreinte.
     let hash = common::between(&page.body, "<use href=\"/static/logo.", "#h\"")
@@ -335,12 +337,9 @@ async fn nom_et_logo_hermes_dashboard() {
     let page = alice.get("/").await;
     assert!(
         page.body
-            .contains("<title>Dashboard · Perso · Hermes Dashboard</title>")
+            .contains("<title>Dashboard · Perso · Dashu</title>")
     );
-    assert!(
-        page.body
-            .contains("role=\"img\" aria-label=\"Hermes Dashboard\"")
-    );
+    assert!(page.body.contains("role=\"img\" aria-label=\"Dashu\""));
 }
 
 #[tokio::test]

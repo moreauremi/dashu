@@ -86,12 +86,12 @@
     </form>
 
     {% else %}
-    <p class="auth-lead">C'est prêt. Hermes Dashboard redémarre pour prendre ses réglages, la page se recharge toute seule dans quelques secondes.</p>
+    <p class="auth-lead">C'est prêt. Dashu redémarre pour prendre ses réglages, la page se recharge toute seule dans quelques secondes.</p>
     {% if let Some(warning) = warning %}
     <p class="alert" role="status">{{ warning }}</p>
     {% endif %}
     <p class="muted setup-hint">Compte : {{ email }}<br>Adresse : {{ base_url }}</p>
-    <a class="btn btn-primary btn-block" href="/" data-setup-reload>Ouvrir Hermes Dashboard</a>
+    <a class="btn btn-primary btn-block" href="/" data-setup-reload>Ouvrir Dashu</a>
     {% endif %}
   </div>
 </main>

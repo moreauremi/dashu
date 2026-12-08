@@ -611,7 +611,7 @@ Proposé après un audit du fonctionnement des espaces et des outils, accepté e
 Lot 1 (rapide) :
 
 - **B. Choisir l'espace, corriger après.** Le formulaire d'ajout de tâche et la zone d'envoi de fichiers proposent l'espace (l'espace actif par défaut ; dans Perso, tous les espaces). « Déplacer vers… » existe pour les notes (déjà), les tâches et les fichiers. Une vignette et un grand aperçu suivent leur fichier.
-- **D. Toujours savoir où on est.** Le titre de l'onglet porte l'espace (« Notes · École · Hermes Dashboard ») ; l'en-tête de chaque page rappelle « École / Notes » ; un liseré de la couleur de l'espace borde le haut du contenu ; chaque bouton du sélecteur d'espaces porte le nom de son espace (infobulle et lecteur d'écran).
+- **D. Toujours savoir où on est.** Le titre de l'onglet porte l'espace (« Notes · École · Dashu ») ; l'en-tête de chaque page rappelle « École / Notes » ; un liseré de la couleur de l'espace borde le haut du contenu ; chaque bouton du sélecteur d'espaces porte le nom de son espace (infobulle et lecteur d'écran).
 - **G. Les outils viennent au fichier.** Un menu « Convertir » par fichier ne propose que ce qui est possible pour son type, avec les outils déjà installés sur le serveur : photo (HEIC comprise) vers JPEG, PNG ou WebP ; vidéo vers MP4 ; vidéo ou audio vers MP3 ; PDF : compresser, extraire des pages (« 2-4 »). La compression reste dans ce menu. Un onglet **Outils** reçoit un fichier pas encore rangé : déposé, il est gardé 24 heures hors des listes ; on le convertit, puis on garde le fichier (ou son résultat) dans un espace, ou on le télécharge.
 - **H. Le suivi partout.** Tant qu'une conversion tourne, la barre latérale l'indique sur toutes les pages (« 1 conversion en cours ») ; à la fin, un message dit ce qui est prêt, avec un lien.
 
@@ -1136,7 +1136,7 @@ Dès cette étape, Claude Code se branche avec un jeton personnel :
 claude mcp add --transport http dashu https://app.dashu.dev/mcp --header "Authorization: Bearer dashu_…"
 ```
 
-Dans Claude, le connecteur porte le nom affiché de l'application, « Hermes Dashboard » (`assets::APP_NAME`).
+Dans Claude, le connecteur porte le nom affiché de l'application, « Dashu » (`assets::APP_NAME`).
 
 **Les outils** font ce que fait l'API, ni plus ni moins. Ils appellent les mêmes fonctions que les routes de l'API, avec les mêmes règles et les mêmes limites (titre de tâche de 200 caractères, note de 200 000, 20 tags par requête) : un seul code à entretenir. Chaque outil porte une **annotation** qui dit à Claude s'il lit, écrit ou détruit. Claude s'en sert pour demander confirmation, selon ses propres réglages.
 
@@ -1169,7 +1169,7 @@ Les premiers outils couvrent l'API d'aujourd'hui. Chaque lot de « API complète
 
 - Dans les réglages des connecteurs de Claude, on ajoute un connecteur personnalisé avec l'adresse `https://app.dashu.dev/mcp`. Claude ouvre une page de dashu.
 - Pas connecté à dashu : la page de connexion habituelle (mot de passe ou Google), puis retour à l'autorisation.
-- Connecté : une page **Autoriser Claude**, au nom et au logo d'Hermes Dashboard, montre le nom du client, l'adresse où il sera renvoyé, le compte (« alice@… ») et ce qu'il pourra faire : ce que l'API permet à ce moment-là (au bout des lots de « API complète et corbeille » : tout, sauf ce qui protège le compte). Deux boutons : **Autoriser** et **Refuser**.
+- Connecté : une page **Autoriser Claude**, au nom et au logo de Dashu, montre le nom du client, l'adresse où il sera renvoyé, le compte (« alice@… ») et ce qu'il pourra faire : ce que l'API permet à ce moment-là (au bout des lots de « API complète et corbeille » : tout, sauf ce qui protège le compte). Deux boutons : **Autoriser** et **Refuser**.
 - Après Autoriser, l'accès apparaît dans Réglages › Connexions (« Claude, autorisé le 20 novembre »), révocable comme un jeton.
 - Un connecteur ajouté sur claude.ai suit dans l'app iPhone et dans Claude Desktop. Claude Code passe par la même page, sans jeton à coller (`claude mcp add --transport http dashu https://app.dashu.dev/mcp`, puis `/mcp` pour se connecter).
 

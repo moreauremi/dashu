@@ -338,7 +338,7 @@ html {
   top: 12px;
 }
 
-/* Logo Hermes (assets::logo, static/logo.svg) : il prend la couleur du texte.
+/* Logo provisoire (assets::logo, static/logo.svg) : il prend la couleur du texte.
    --logo-h fixe sa hauteur, la largeur suit le rapport du viewBox (972 × 186). */
 .logo {
   --logo-h: 16px;
@@ -6521,7 +6521,7 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
-/* Connexion : le logo se déplie une fois, de l'icône H/ au mot Hermes/. La
+/* Connexion : le logo se déplie une fois, de l'icône H/ au mot complet. La
    barre glisse du H jusqu'à sa place pendant que « ermes » apparaît (même
    mouvement que le logo animé, sans le recentrage). Coupé si l'utilisateur
    réduit les animations (voir la fin du fichier). */
@@ -6550,7 +6550,7 @@ ol.setup-hint {
 }
 
 /* Écran de lancement (layout.html, au chargement complet seulement) : fond
-   noir, grand logo Hermes/ qui se replie en H/ (même mouvement que le logo
+   noir, grand logo complet qui se replie en H/ (même mouvement que le logo
    animé de dashu.dev), puis l'écran s'efface. 1,5 s en tout. « ermes »
    disparaît, la barre rejoint le H (728 unités du logo vers la gauche) et
    l'ensemble glisse de 364 unités pour que H/ reste au centre. Retiré par

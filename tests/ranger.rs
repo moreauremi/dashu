@@ -292,16 +292,10 @@ async fn on_sait_toujours_dans_quel_espace_on_est() {
     alice.post("/space", &[("slug", "ecole")]).await;
 
     for (path, title) in [
-        ("/notes", "<title>Notes · École · Hermes Dashboard</title>"),
-        (
-            "/files",
-            "<title>Fichiers · École · Hermes Dashboard</title>",
-        ),
-        (
-            "/calendar",
-            "<title>Agenda · École · Hermes Dashboard</title>",
-        ),
-        ("/", "<title>Dashboard · École · Hermes Dashboard</title>"),
+        ("/notes", "<title>Notes · École · Dashu</title>"),
+        ("/files", "<title>Fichiers · École · Dashu</title>"),
+        ("/calendar", "<title>Agenda · École · Dashu</title>"),
+        ("/", "<title>Dashboard · École · Dashu</title>"),
     ] {
         let page = alice.get(path).await;
         assert!(page.body.contains(title), "{path}");

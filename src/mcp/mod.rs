@@ -56,7 +56,7 @@ const BURST: u32 = 60;
 const CLAUDE_ORIGINS: [&str; 2] = ["https://claude.ai", "https://claude.com"];
 
 /// Texte que Claude lit à la connexion.
-const INSTRUCTIONS: &str = "Hermes Dashboard (dashu) est l'espace de travail personnel de son utilisateur : \
+const INSTRUCTIONS: &str = "Dashu est l'espace de travail personnel de son utilisateur : \
 tâches, notes Markdown et agenda, rangés en espaces (Perso, École, Taff, et ceux qu'il a créés ou rejoints). \
 Désigne un espace par son identifiant court (slug), donné par lister_espaces. Perso est la vue d'ensemble : \
 en lecture, il réunit le contenu de tous les espaces.\n\n\

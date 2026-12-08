@@ -38,7 +38,7 @@ FROM scratch
 
 # Relie l'image publiée (ghcr.io/moreauremi/dashu) au dépôt sur GitHub.
 LABEL org.opencontainers.image.source="https://github.com/moreauremi/dashu" \
-      org.opencontainers.image.description="Hermes Dashboard (dashu) : tâches, notes, fichiers, emploi du temps" \
+      org.opencontainers.image.description="Dashu : tâches, notes, fichiers, emploi du temps" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 COPY --from=build /dashu /dashu

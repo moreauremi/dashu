@@ -28,10 +28,7 @@ async fn une_adresse_ouvre_son_espace() {
     // La session est sur Taff ; l'adresse demande École.
     let page = alice.get("/e/ecole/notes").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(
-        page.body
-            .contains("<title>Notes · École · Hermes Dashboard</title>")
-    );
+    assert!(page.body.contains("<title>Notes · École · Dashu</title>"));
     assert!(page.body.contains("Cours de réseau"));
     // Les liens de la page gardent l'espace, et htmx le joint à ses requêtes.
     assert!(page.body.contains("href=\"/e/ecole/notes\""));

@@ -137,11 +137,7 @@ async fn l_archive_contient_ce_qu_elle_annonce_et_rien_d_un_autre() {
             .header("content-disposition")
             .starts_with("attachment")
     );
-    assert!(
-        response
-            .header("content-disposition")
-            .contains("hermes-dashboard-")
-    );
+    assert!(response.header("content-disposition").contains("dashu-"));
     assert!(
         response.header("content-encoding").is_empty(),
         "jamais recompressée"

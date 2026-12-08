@@ -56,9 +56,9 @@ pub fn icon(name: &str) -> String {
 
 /// Nom affiché de l'application. Le projet, le binaire et les commandes
 /// gardent leur nom de code, dashu.
-pub const APP_NAME: &str = "Hermes Dashboard";
+pub const APP_NAME: &str = "Dashu";
 
-/// Logo Hermes (`static/logo.svg`) en trois morceaux : le H, « ermes » et la
+/// Logo provisoire, à refaire (`static/logo.svg`), en trois morceaux : le H, « ermes » et la
 /// barre. La page de connexion les anime séparément (`.logo-anim` dans
 /// app.css). Il prend la couleur du texte et porte le nom de l'application.
 pub fn logo() -> String {
@@ -68,7 +68,7 @@ pub fn logo() -> String {
     )
 }
 
-/// Logo Hermes en icône, « H/ » : le H et la barre rapprochée, comme à la
+/// Logo provisoire en icône, « H/ » : le H et la barre rapprochée, comme à la
 /// fin de l'écran de lancement (la barre recule de 728 unités). Pour la
 /// barre latérale, où le mot entier prenait trop de place.
 pub fn logo_mark() -> String {
