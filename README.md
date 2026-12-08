@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/logo-hermes.svg" alt="Dashu" width="560">
+  <img src=".github/logo-dashu.svg" alt="Dashu" width="560">
 </p>
 
 <p align="center">

@@ -44,22 +44,30 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 /* Barre */
 .bar{position:sticky;top:0;z-index:10;background:color-mix(in oklab,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
 .bar-in{height:60px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-/* Logo provisoire, à refaire (logo.svg, le même que dans l'application) : couleur du texte,
-   --logo-h fixe la hauteur, la largeur suit le viewBox (972 × 186). */
-.logo{--logo-h:20px;display:block;width:calc(var(--logo-h)*972/186);height:var(--logo-h);fill:currentColor;fill-rule:evenodd}
+/* Logo « Morse » (logo.svg, le même que dans l'application) : le D en morse,
+   un tiret et deux points, puis le mot. Couleur du texte ; --logo-h fixe la
+   hauteur, la largeur suit le viewBox (3527,7 × 739,7). */
+.logo{--logo-h:20px;display:block;width:calc(var(--logo-h)*3527.7/739.7);height:var(--logo-h);fill:currentColor;overflow:visible}
 .wordmark{display:flex;align-items:center;color:var(--text);text-decoration:none}
-/* Logo de l'en-tête. Au chargement, il se déplie une fois de l'icône H/ au mot
-   complet. Dès qu'on fait défiler la page, il se replie en H/ : « ermes »
-   s'efface puis la barre rejoint le H (classe .compact, posée par le script en
-   bas de page). Revenu en haut, il se déplie dans l'autre sens. */
-.bar .logo-slash{transition:transform .8s cubic-bezier(.7,0,.2,1)}
-.bar .logo-ermes{transition:opacity .45s cubic-bezier(.7,0,.2,1) .5s}
-.bar.compact .logo-slash{transform:translateX(-728px);transition-delay:.2s}
-.bar.compact .logo-ermes{opacity:0;transition-delay:0s}
-.logo-anim .logo-slash{animation:logo-slash 1s cubic-bezier(.7,0,.2,1) .3s backwards}
-.logo-anim .logo-ermes{animation:logo-ermes .6s ease-out .8s backwards}
-@keyframes logo-slash{from{transform:translateX(-728px)}}
-@keyframes logo-ermes{from{opacity:0}}
+/* Morphing du logo de l'en-tête, comme dans l'application. Dès qu'on fait
+   défiler la page, chaque lettre glisse vers le symbole en rétrécissant et s'y
+   fond (d et h dans le tiret, a, s et u dans les points) ; revenu en haut,
+   elles en ressortent. Au chargement, il se déplie une fois. Le filtre « goo »
+   (flou puis seuil) fait couler les formes comme des gouttes ; site.js ne le
+   pose (classe .morph) que pendant le mouvement, le logo au repos reste net.
+   Déplacements en unités du logo, du centre de la lettre au centre de sa cible. */
+.logo-l{transform-box:fill-box;transform-origin:center;transition:transform .55s cubic-bezier(.6,0,.4,1)}
+.logo.morph .logo-goo{filter:url(#logo-goo)}
+.bar.compact .logo-l-d,.logo-anim .logo-l-d{--to:translate(-879.5px,-169.8px) scale(.12)}
+.bar.compact .logo-l-a,.logo-anim .logo-l-a{--to:translate(-1246.3px,71.9px) scale(.12)}
+.bar.compact .logo-l-s,.logo-anim .logo-l-s{--to:translate(-2093.7px,70.5px) scale(.12)}
+.bar.compact .logo-l-h,.logo-anim .logo-l-h{--to:translate(-2433.2px,-164.7px) scale(.12)}
+.bar.compact .logo-l-u,.logo-anim .logo-l-u{--to:translate(-2807.1px,65.8px) scale(.12)}
+.bar.compact .logo-l{transform:var(--to)}
+.logo-l-a{transition-delay:.04s}.logo-l-s{transition-delay:.08s}.logo-l-h{transition-delay:.12s}.logo-l-u{transition-delay:.16s}
+.logo-anim .logo-l{animation:logo-ouvre .65s cubic-bezier(.6,0,.4,1) .3s backwards}
+.logo-anim .logo-l-a{animation-delay:.37s}.logo-anim .logo-l-s{animation-delay:.44s}.logo-anim .logo-l-h{animation-delay:.51s}.logo-anim .logo-l-u{animation-delay:.58s}
+@keyframes logo-ouvre{from{transform:var(--to)}}
 .nav{display:flex;align-items:center;gap:4px}
 .nav a.link{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--text-2);font-size:15px}
 .nav a.link:hover{color:var(--text);background:var(--surface-2)}
@@ -267,4 +275,4 @@ footer a{color:var(--text-2);text-underline-offset:3px}
     .feat,.carte,.step,.fact,section.block h2,section.block .intro{animation:fade linear both;animation-timeline:view();animation-range:entry 0% cover 22%}
   }
 }
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.logo use{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.logo use{animation:none!important;transition:none!important}.logo.morph .logo-goo{filter:none}}
