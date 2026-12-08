@@ -1,9 +1,9 @@
 <p align="center">
-  <img src=".github/logo-hermes.svg" alt="Hermes Dashboard" width="560">
+  <img src=".github/logo-hermes.svg" alt="Dashu" width="560">
 </p>
 
 <p align="center">
-  <strong>Hermes Dashboard</strong> · tableau de bord, notes, emploi du temps et fichiers, auto-hébergés
+  <strong>Dashu</strong> · tableau de bord, notes, emploi du temps et fichiers, auto-hébergés
 </p>
 
 <p align="center">
@@ -14,7 +14,7 @@
 
 ---
 
-Hermes Dashboard réunit un tableau de bord, des notes, l'emploi du temps Pronote et des fichiers, rangés par espaces et par dossiers, seul ou à plusieurs : un espace se partage sur invitation, et une note s'écrit à deux en direct. Il tient dans **un seul binaire Rust**, hébergé à la maison.
+Dashu réunit un tableau de bord, des notes, l'emploi du temps Pronote et des fichiers, rangés par espaces et par dossiers, seul ou à plusieurs : un espace se partage sur invitation, et une note s'écrit à deux en direct. Il tient dans **un seul binaire Rust**, hébergé à la maison.
 
 Le nom de code du projet reste **dashu** : c'est le nom du dépôt, du binaire et des commandes (`dashu set-password`, `dashu-update`…).
 
