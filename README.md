@@ -1166,7 +1166,7 @@ atelier-portfolio etat
 
 - **CLAUDE.md global** : il vit dans l'atelier, un par profil (`/srv/atelier/profils/<compte>/CLAUDE.md`). Claude ne peut le modifier qu'avec un clic. Sa version de référence est la note `claude-md-global` de la mémoire, que l'orchestrateur du PC met à jour quand le CLAUDE.md du PC change : au démarrage d'une session, si elle diffère, Claude montre les différences à Rémi et la recopie avec un clic. Rien ne s'installe tout seul (Taildrop n'est plus utilisé).
 - **Mémoire de Claude** : les hooks et le serveur MCP `memoire` passent par le **relais** local (`atelier-relais`, sous `atelier-cles`, `http://127.0.0.1:7311`), qui ajoute le jeton `atelier-auto` (contexte, runs, quota, note `claude-md-global`) ou `atelier` (MCP), et refuse tout autre chemin. Les jetons sont dans `/etc/atelier/secrets/` (root, 0700) et dans les credentials du relais, jamais lisibles par Claude.
-- **Bac à sable** : `cat /var/lib/atelier/bac-a-sable` dit `complet` (les commandes de Claude ont leur propre `/proc`) ou `affaibli` (le noyau a refusé un `/proc` neuf dans ce conteneur ; mode « imbriqué », voir SPEC, « Sécurité »).
+- **Bac à sable** : `cat /var/lib/atelier/bac-a-sable` dit `complet` (les commandes de Claude ont leur propre `/proc`) ou `indisponible` (le noyau a refusé un `/proc` neuf dans ce conteneur : les commandes Bash de Claude sont alors refusées, et `creer.sh` finit en `✘ 9b`). Vérifie `nesting=1` (`pct config <n°>` sur l'hôte), puis relance. N'active jamais `enableWeakerNestedSandbox` : Claude sortirait du bac à sable (SPEC, « Sécurité »).
 - **Pas de sauvegarde** : le code est sur GitHub, les profils se refont par `atelier-connexion`.
 
 ### 5. Révocation

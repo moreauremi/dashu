@@ -1015,7 +1015,7 @@ for r in ("Read(//run/atelier/**)", "Read(//run/atelier-cles/**)", "Edit(//run/a
 exige(not sb.get("network", {}).get("allowAllUnixSockets"), "sandbox.network.allowAllUnixSockets ne doit pas être posé")
 exige(sb.get("allowUnsandboxedCommands") is False, "sandbox.allowUnsandboxedCommands doit valoir false")
 exige(sb.get("enableWeakerNestedSandbox") is False,
-      "enableWeakerNestedSandbox doit valoir false dans le dépôt (install.sh ne l'active que si le noyau refuse un /proc neuf)")
+      "enableWeakerNestedSandbox doit valoir false dans le dépôt (install.sh ne l'active jamais : seconde revue)")
 dw = sb.get("filesystem", {}).get("denyWrite", [])
 for c in ("compte1", "compte2"):
     for f in ("dashu/CLAUDE.md", "dashu/.claude"):
@@ -1085,6 +1085,10 @@ section_atelier_statique() {
   grep -q '^filtre_seccomp() {' deploy/atelier/install.sh && grep -q '@anthropic-ai/sandbox-runtime' deploy/atelier/install.sh ||
     fail "install.sh doit poser le filtre seccomp du bac à sable (@anthropic-ai/sandbox-runtime)"
   ok "socket du gardien dans /run/atelier-cles, dossier caché au bac à sable ; filtre seccomp posé par install.sh"
+  # Seconde revue : aucun script n'active le mode imbriqué du bac à sable.
+  ! grep -rnE 'enableWeakerNestedSandbox[^,]*(= *|: *)true' deploy/atelier ||
+    fail "un script de deploy/atelier active le mode imbriqué du bac à sable"
+  ok "aucun script n'active le mode imbriqué du bac à sable"
   "$PY" -I -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' deploy/atelier/atelier-relais ||
     fail "atelier-relais : erreur de syntaxe Python"
   [ "$(head -n 1 deploy/atelier/atelier-relais)" = '#!/usr/bin/python3' ] || fail "atelier-relais : première ligne"
@@ -1803,7 +1807,7 @@ sh_c() { # sh_c <ctid> <utilisateur> -c <script> sh [arguments…]
     *BackendState*) echo Running; exit 0 ;;
     *Self.Tags*) [ -f "$ST/sans-tag" ] || echo tag:atelier; exit 0 ;;
     *'.Peer[]'*)
-      case "$3" in dashu) echo 100.64.0.25 ;; memoire) echo 100.64.0.24 ;; portfolio) echo 100.64.0.26 ;; esac
+      case "$2" in dashu) echo 100.64.0.25 ;; memoire) echo 100.64.0.24 ;; portfolio) echo 100.64.0.26 ;; esac
       exit 0
       ;;
     *'id atelier'*) [ ! -f "$ST/non-installe" ]; exit $? ;;
@@ -2035,6 +2039,8 @@ lxc.cgroup2.devices.allow: c 10:200 rwm
 lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
 EOF
   : > "$st/tty"
+  mkdir -p "$st/ct-123/var/lib/atelier"
+  echo complet > "$st/ct-123/var/lib/atelier/bac-a-sable"
   echo 100.64.0.7 > "$st/ip"
   echo ok > "$st/mode-creer"
   : > "$st/jetons-liste"
@@ -2328,6 +2334,21 @@ section_creer() {
   grep -qE '✔ 7\. ' <<< "$SORTIE" || fail "sans étiquette : l'étape 7 ne doit pas en dépendre"
   ok "sans étiquette tag:atelier : ✘ 4b, règle d'accès prête à coller (adresses lues sur le tailnet), les autres étapes continuent"
 
+  # -------- Seconde revue : un bac à sable « indisponible » (ou « affaibli », d'une
+  # ancienne installation) est un ✘, jamais accepté ; le reste continue.
+  for n in indisponible affaibli; do
+    nouvel_etat "bac-$n"
+    printf '%s\033[2J\n' "$n" > "$ST/ct-123/var/lib/atelier/bac-a-sable"
+    lancer_creer "$ST"
+    [ "$CODE" != 0 ] || fail "bac à sable $n : creer.sh doit finir en erreur"
+    recap_ko 9b
+    contient "$SORTIE" "Bac à sable « $n[2J »" "bac à sable $n : état cité, filtré"
+    contient "$SORTIE" "nesting=1" "bac à sable $n : correction"
+    absent "$SORTIE" $'\033[2J' "bac à sable $n : séquence d'échappement"
+    grep -qE '✔ 8\. ' <<< "$SORTIE" || fail "bac à sable $n : l'étape 8 ne doit pas en dépendre"
+  done
+  ok "bac à sable indisponible ou affaibli : ✘ 9b, jamais le mode imbriqué, texte du conteneur filtré"
+
   # -------- m4 : du texte venu d'un conteneur ne pilote pas l'écran de l'hôte.
   grep -q '^nettoyer_ecran() { LC_ALL=C tr -d' deploy/atelier/creer.sh || fail "creer.sh : filtre de l'écran absent"
   [ "$(printf 'a\033[2Jb\tc\n' | bash -c "$(grep '^nettoyer_ecran()' deploy/atelier/creer.sh); nettoyer_ecran")" = "$(printf 'a[2Jb\tc')" ] ||
@@ -2469,6 +2490,11 @@ section_atelier_installation() {
   done
   [ ! -e /etc/atelier/branch ] || fail "/etc/atelier/branch existe encore (l'atelier suit un commit, pas v1)"
   [ -s /var/lib/atelier/bac-a-sable ] || fail "/var/lib/atelier/bac-a-sable manque"
+  # Seconde revue : jamais de mode imbriqué, que le noyau de cette machine donne
+  # ou non un /proc neuf au bac à sable (sur les runners de GitHub, AppArmor peut le refuser).
+  grep -qxE 'complet|indisponible' /var/lib/atelier/bac-a-sable || fail "bac à sable : $(cat /var/lib/atelier/bac-a-sable)"
+  jq -e '.sandbox.enableWeakerNestedSandbox == false' /etc/claude-code/managed-settings.json > /dev/null ||
+    fail "install.sh a activé le mode imbriqué du bac à sable"
   # Sans --commit ni --archive : refus, rien n'est téléchargé (I3).
   rm -f /etc/atelier/commit
   ! bash deploy/atelier/install.sh --sans-tailscale --sans-claude --sans-rust > /dev/null 2>&1 || fail "install.sh sans empreinte doit refuser"

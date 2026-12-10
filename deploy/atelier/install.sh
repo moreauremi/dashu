@@ -385,26 +385,35 @@ chemin_root() {
 
 # ---------- Bac à sable ----------
 
-# Défense contre /proc/<pid>/root (constat B1). Le réglage imposé du dépôt
-# demande le bac à sable complet (enableWeakerNestedSandbox: false) : les
-# commandes de Claude ont leur propre espace de processus et un /proc neuf,
-# où les processus hors du bac à sable n'existent pas. Si le noyau refuse ce
-# /proc neuf dans ce conteneur, on essaie encore ; s'il le refuse toujours,
-# le mode « imbriqué » est activé, sinon rien ne tournerait
-# (failIfUnavailable), et l'écart est noté dans /var/lib/atelier/bac-a-sable
-# (atelier-etat et le récapitulatif de creer.sh le disent).
+# Défense contre /proc/<pid>/root (constat B1). Le réglage imposé demande le
+# bac à sable complet (enableWeakerNestedSandbox: false) : les commandes de
+# Claude ont leur propre espace de processus et un /proc neuf, où les
+# processus hors du bac à sable n'existent pas.
+#
+# Le mode « imbriqué » n'est JAMAIS activé par ce script (seconde revue) : par
+# /proc/<pid>/root d'un processus claude, une commande du bac à sable verrait
+# et écrirait tout ce que voit atelier, hors du bac à sable (instantanés du
+# shell, profil, socket du gardien). Elle en sortirait, et un push ou une
+# mise en production partirait sans clic. Si le noyau refuse le /proc neuf,
+# l'état « indisponible » est noté dans /var/lib/atelier/bac-a-sable : les
+# réglages imposés (failIfUnavailable) font alors refuser toute commande Bash
+# de Claude, sans rien ouvrir. creer.sh le signale en ✘ ; la correction se
+# fait sur l'hôte (conteneur non privilégié avec nesting=1), jamais en
+# affaiblissant le bac à sable.
 bac_a_sable() {
-  local f=/etc/claude-code/managed-settings.json etat=complet tmp
+  local etat=complet
   if ! command -v bwrap >/dev/null; then
-    etat="inconnu (bubblewrap absent)"
+    etat="indisponible (bubblewrap absent)"
   elif ! runuser -u atelier -- bwrap --unshare-user --unshare-pid --unshare-net --die-with-parent \
     --ro-bind / / --proc /proc --dev /dev /bin/true >/dev/null 2>&1; then
-    etat=affaibli
-    tmp="$(mktemp "$f.XXXXXX")"
-    jq '.sandbox.enableWeakerNestedSandbox = true' "$f" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$f"
-    warn "Le noyau refuse un /proc neuf au bac à sable dans ce conteneur : mode « imbriqué » activé."
-    warn "Les secrets restent hors d'atteinte (gardien des clés), mais une commande de Claude peut écrire, sans clic, dans les fichiers d'atelier (SPEC, « Sécurité »)."
+    etat=indisponible
+    warn "Le noyau refuse un /proc neuf au bac à sable dans ce conteneur : les commandes Bash de Claude seront refusées."
+    warn "Le mode « imbriqué » n'est pas activé : il laisserait Claude sortir du bac à sable (SPEC, « Sécurité »)."
+    warn "Vérifie sur l'hôte que le conteneur a nesting=1 (pct config <n°>), puis relance ce script."
   fi
+  # Jamais de mode imbriqué, même posé à la main avant cette version.
+  jq -e '.sandbox.enableWeakerNestedSandbox == false' /etc/claude-code/managed-settings.json >/dev/null ||
+    die "/etc/claude-code/managed-settings.json n'impose pas enableWeakerNestedSandbox: false : rien ne démarre ainsi."
   printf '%s\n' "$etat" >/var/lib/atelier/bac-a-sable
   chmod 644 /var/lib/atelier/bac-a-sable
   info "Bac à sable : $etat"

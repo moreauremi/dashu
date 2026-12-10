@@ -28,7 +28,8 @@
 #    7. les clés SSH à commande forcée vers dashu, la mémoire et le portfolio,
 #       générées sous atelier-cles (le gardien des clés), jamais sous atelier ;
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
-#    9. les services et les timers ;
+#    9. les services et les timers ; 9 bis : le bac à sable complet (jamais
+#       le mode « imbriqué », qui laisserait Claude en sortir) ;
 #   10. les connexions (QUESTION 3 : compte1 puis compte2, un lien et un code) ;
 #   11. le récapitulatif ✔ / ✘ et la commande pour entrer dans le conteneur.
 #
@@ -818,6 +819,23 @@ configurer_services() {
   done
 }
 
+# ---------- 9 bis. Bac à sable ----------
+
+# L'état noté par install.sh (/var/lib/atelier/bac-a-sable) : une donnée,
+# comparée à « complet », jamais exécutée. Sinon, les commandes Bash de Claude
+# sont refusées (failIfUnavailable) : l'atelier ne sert à rien tant que le
+# noyau refuse au bac à sable un /proc neuf. Le mode « imbriqué » n'est jamais
+# la solution (SPEC, « Sécurité », seconde revue).
+verifier_bac_a_sable() {
+  local etat
+  etat="$(dans cat /var/lib/atelier/bac-a-sable </dev/null 2>/dev/null | head -n 1 | nettoyer_ecran | cut -c1-60 || true)"
+  if [ "$etat" = complet ]; then
+    deja "bac à sable complet (/proc neuf, espace de processus à part)"
+    exit 3
+  fi
+  echec "Bac à sable « ${etat:-inconnu} » : les commandes Bash de Claude seront refusées. Vérifie que le conteneur $CTID a nesting=1 (pct config $CTID), puis relance. N'active jamais le mode « imbriqué » : Claude en sortirait."
+}
+
 # ---------- 10. Connexions ----------
 
 connecte() {
@@ -911,6 +929,7 @@ main() {
   etape 7 "Clés SSH vers dashu, la mémoire et le portfolio" poser_cles 3 4 5
   etape 8 "GitHub (clé de déploiement)" configurer_github 3
   etape 9 "Services" configurer_services 3
+  etape 9b "Bac à sable" verifier_bac_a_sable 3
   etape 10 "Connexions de compte1 et compte2" connexions 3 6 9
   recapitulatif || exit 1
 }
