@@ -1318,6 +1318,9 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
       "deploy/atelier/$n" > "$T/$n"
   done
+  # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
+  chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
+    "$T/atelier-portfolio" "$T/atelier-push"
   ! grep -E '^[^#]*(/usr/bin/ssh|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
     fail "copie de test : chemin de production non remplacé"
 }
