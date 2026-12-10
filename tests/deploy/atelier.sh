@@ -50,7 +50,7 @@ absent() { ! grep -qF -- "$2" <<< "$1" || fail "$3 : « $2 » ne devrait pas fig
 
 section_hooks_statique() {
   local SCRIPTS=(memoire-commun.sh memoire-contexte.sh memoire-gardien.sh memoire-run.sh
-    memoire-statusline.sh memoire-releve.sh controle-push.sh)
+    memoire-statusline.sh memoire-releve.sh controle-push.sh controle-web.sh)
   local s f
   etape "Hooks, statique : syntaxe, bits d'exécution, règles du jeton"
   for s in "${SCRIPTS[@]}"; do
@@ -395,6 +395,55 @@ EOF
   ENTREE=''; lancer controle-push.sh
   [ -z "$SORTIE" ] && [ "$CODE" = 0 ] || fail "controle-push : entrée vide"
   ok "25 commandes jugées comme attendu, sortie 0 partout"
+
+  # -------------------------------------------------------------- controle-web
+  etape "Hooks : controle-web.sh (D7 : un domaine hors liste demande un clic)"
+  local url hote_attendu
+  verifier_web() {  # verifier_web <ask|rien> <url> [hôte cité dans la raison]
+    attendu="$1"; url="$2"; hote_attendu="${3:-}"
+    json="$(jq -nc --arg u "$url" '{hook_event_name: "PreToolUse", tool_name: "WebFetch", tool_input: {url: $u, prompt: "résume"}}')"
+    ENTREE="$json"; lancer controle-web.sh
+    [ "$CODE" = 0 ] || fail "controle-web « $url » : code $CODE"
+    if [ "$attendu" = ask ]; then
+      [ -n "$SORTIE" ] || fail "controle-web : « $url » devrait demander un clic"
+      [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")" = ask ] || fail "controle-web « $url » : pas « ask » : $SORTIE"
+      [ "$(jq -r '.hookSpecificOutput.hookEventName' <<< "$SORTIE")" = PreToolUse ] || fail "controle-web « $url » : hookEventName : $SORTIE"
+      [ -n "$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<< "$SORTIE")" ] || fail "controle-web « $url » : raison manquante"
+      if [ -n "$hote_attendu" ]; then contient "$SORTIE" "« $hote_attendu »" "controle-web « $url » : l'hôte cité"; fi
+    else
+      [ -z "$SORTIE" ] || fail "controle-web : « $url » devrait passer sans rien dire, a dit : $SORTIE"
+    fi
+  }
+  for url in 'https://github.com/moreauremi/dashu' 'https://docs.rs/serde/latest/serde/' 'https://code.claude.com/docs/en/hooks' \
+    'https://crates.io/crates/jq' 'https://doc.rust-lang.org/std/' 'https://raw.githubusercontent.com/moreauremi/dashu/v1/README.md' \
+    'https://api.github.com/meta' 'https://GITHUB.COM./x' 'https://github.com:443/x' 'https://user:mot@github.com/x' \
+    'http://platform.claude.com/docs?x=1#a' 'https://support.claude.com' 'https://docs.github.com/en/rest'; do
+    verifier_web rien "$url"
+  done
+  verifier_web ask 'https://github.com.evil.net/x' github.com.evil.net
+  verifier_web ask 'https://evil.net/github.com' evil.net
+  verifier_web ask 'https://github.com@evil.net/' evil.net
+  verifier_web ask 'https://github.com:mot@evil.net:8443/x' evil.net
+  verifier_web ask 'https://evil.net?u=https://github.com' evil.net
+  verifier_web ask 'https://evil.net#@github.com/' evil.net
+  verifier_web ask 'https://evil.net\@github.com/' evil.net
+  verifier_web ask 'https://notgithub.com/' notgithub.com
+  verifier_web ask 'https://githubusercontent.com/x' githubusercontent.com
+  verifier_web ask 'https://EVIL.NET./x' evil.net
+  verifier_web ask 'https://example.org/page' example.org
+  verifier_web ask 'https://93.184.216.34/x' 93.184.216.34
+  verifier_web ask 'ftp://github.com/x'
+  verifier_web ask 'github.com/x'
+  verifier_web ask 'https://[::1]/x'
+  verifier_web ask 'https://git hub.com/x'
+  verifier_web ask 'https://github..com/x'
+  verifier_web ask ''
+  ENTREE='{"tool_name":"WebFetch","tool_input":{}}'; lancer controle-web.sh
+  contient "$SORTIE" '"permissionDecision":"ask"' "controle-web : pas d'URL"
+  ENTREE='pas du json'; lancer controle-web.sh
+  [ "$CODE" = 0 ] || fail "controle-web : entrée illisible : code $CODE"
+  contient "$SORTIE" '"permissionDecision":"ask"' "controle-web : JSON illisible"
+  ok "13 URL de la liste passent, hôtes étrangers et pièges demandent un clic, sortie 0 partout"
 
   # -------------------------------------------------------------- barre d'état, alerte, gardien
   etape "Hooks : memoire-statusline.sh, alerte à 95 % et 98 %, memoire-gardien.sh"
