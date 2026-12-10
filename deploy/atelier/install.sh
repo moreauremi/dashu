@@ -161,7 +161,7 @@ utilisateur_et_dossiers() {
     # shell : Claude Code lance ses commandes avec.
     useradd --system --create-home --home-dir /home/atelier --shell /bin/bash atelier
   fi
-  if id -nG atelier | tr ' ' '\n' | grep -qxE 'sudo|wheel|adm'; then
+  if id -nG atelier | tr ' ' '\n' | grep -xE 'sudo|wheel|adm' >/dev/null; then
     die "L'utilisateur atelier appartient à un groupe d'administration (sudo, wheel ou adm) : retire-le (gpasswd -d atelier <groupe>), puis relance."
   fi
   passwd -l atelier >/dev/null 2>&1 || true
@@ -325,6 +325,7 @@ cles_github() {
 chemin_root() {
   local rc=/root/.bashrc marque='# PATH ajouté par atelier'
   grep -qF "$marque" "$rc" 2>/dev/null && return 0
+  # shellcheck disable=SC2016 # le $PATH écrit dans .bashrc doit rester littéral
   printf '\n%s\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"\n' "$marque" >>"$rc" || true
 }
 

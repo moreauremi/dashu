@@ -143,6 +143,7 @@ main() {
   transcription="$(printf '%s' "$entree" | jq -r '.agent_transcript_path // empty' 2>/dev/null)"
   dernier_msg="$(printf '%s' "$entree" | jq -r '.last_assistant_message // empty' 2>/dev/null)"
   effort="$(printf '%s' "$entree" | jq -r '(.effort // "") | if type == "string" then . elif type == "object" then (.level // .value // .name // "") else "" end' 2>/dev/null)"
+  # shellcheck disable=SC2088 # « ~/ » est reçu tel quel dans le JSON : on compare le texte, on ne le développe pas
   case "$transcription" in "~/"*) transcription="${HOME:-}/${transcription#\~/}" ;; esac
   [ -f "$transcription" ] || transcription=""
 

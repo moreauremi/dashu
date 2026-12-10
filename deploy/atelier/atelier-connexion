@@ -88,11 +88,13 @@ connecte() { sous_atelier "$1" claude auth status >/dev/null 2>&1; }
 # ---------- Profil ----------
 
 # Filtre jq : la confiance dans le dossier et le serveur MCP de la mémoire.
+# shellcheck disable=SC2016 # les $ sont ceux de jq
 FILTRE='
   .projects = (.projects // {})
   | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})
   | .mcpServers = (.mcpServers // {})
   | .mcpServers.memoire = {type: "http", url: $url, headersHelper: $entetes}'
+# shellcheck disable=SC2016 # les $ sont ceux de jq
 VERIF='
   (.projects[$code].hasTrustDialogAccepted == true)
   and (.mcpServers.memoire == {type: "http", url: $url, headersHelper: $entetes})'
@@ -174,7 +176,7 @@ premier_lancement() { # premier_lancement <compte>
       sleep 2
       continue
     fi
-    if printf '%s\n' "$ecran" | grep -qE 'Trust .*\? \[y/N\]'; then
+    if printf '%s\n' "$ecran" | grep -E 'Trust .*\? \[y/N\]' >/dev/null; then
       [ "$reponses_trust" -lt 2 ] || {
         warn "« Trust … ? » reste à l'écran malgré la réponse."
         break

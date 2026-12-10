@@ -74,7 +74,7 @@ iso() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
 fin_connexion() { # fin_connexion <compte>
   local compte="$1" texte ligne premiere json
   texte="$(claude_compte "$compte" auth status --text 2>/dev/null || true)"
-  ligne="$(printf '%s\n' "$texte" | grep -m1 '^Sign-in' || true)"
+  ligne="$(printf '%s\n' "$texte" | grep '^Sign-in' | head -n 1 || true)"
   if [ -n "$ligne" ]; then
     case "$ligne" in
       *"any day now"* | *"may have ended"*)

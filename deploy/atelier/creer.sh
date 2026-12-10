@@ -112,7 +112,7 @@ par_nom() {
   return 0
 }
 
-en_marche() { pct status "$1" 2>/dev/null | grep -qx 'status: running'; }
+en_marche() { pct status "$1" 2>/dev/null | grep -x 'status: running' >/dev/null; }
 
 # Clé publique valide ? (une seule ligne, motif CLE_RE, longueur raisonnable)
 cle_valide() {
@@ -256,7 +256,7 @@ lignes_tun() {
   local conf="/etc/pve/lxc/$CTID.conf" manque=() l nouveau
   [ -f "$conf" ] || echec "$conf introuvable."
   for l in "$TUN_1" "$TUN_2"; do
-    config_principale | grep -qxF -- "$l" || manque+=("$l")
+    config_principale | grep -xF -- "$l" >/dev/null || manque+=("$l")
   done
   [ "${#manque[@]}" -gt 0 ] || return 3
   if grep -q '^\[' "$conf"; then
@@ -301,19 +301,19 @@ creer_conteneur() {
     fait=1
   else
     # Un conteneur privilégié n'est jamais complété : il faut le refaire.
-    config_principale | grep -qx 'unprivileged: 1' ||
+    config_principale | grep -x 'unprivileged: 1' >/dev/null ||
       echec "Le conteneur $CTID n'est pas « non privilégié » : l'atelier ne tourne pas dans un conteneur privilégié. Rien n'est modifié."
-    config_principale | grep -qE '^features:.*nesting=1' ||
+    config_principale | grep -E '^features:.*nesting=1' >/dev/null ||
       echec "Le conteneur $CTID n'a pas nesting=1 (systemd et le bac à sable en ont besoin) : pct set $CTID --features nesting=1, puis relance."
   fi
 
   # Le disque de données, monté sur /srv/atelier. Jamais recréé : s'il manque
   # mais qu'un volume de ssd2 est détaché (unusedN), c'est lui qu'on remonte.
-  if config_principale | grep -qE '^mp[0-9]+: .*,mp=/srv/atelier(,|$)'; then
+  if config_principale | grep -E '^mp[0-9]+: .*,mp=/srv/atelier(,|$)' >/dev/null; then
     [ "$fait" = 1 ] || deja "volume monté sur /srv/atelier"
   else
     local k=0 libres
-    while config_principale | grep -q "^mp$k:"; do k=$((k + 1)); done
+    while config_principale | grep "^mp$k:" >/dev/null; do k=$((k + 1)); done
     libres="$(config_principale | sed -nE "s/^unused[0-9]+: ($STOCKAGE_DONNEES:vm-$CTID-disk-[0-9]+)$/\1/p")"
     if [ -n "$libres" ] && [ "$(printf '%s\n' "$libres" | wc -l)" -eq 1 ]; then
       pct set "$CTID" "-mp$k" "$libres,mp=/srv/atelier" >/dev/null || echec "Remontage de $libres impossible."
@@ -337,7 +337,7 @@ creer_conteneur() {
     *) echec "Ajout de /dev/net/tun impossible." ;;
   esac
 
-  if ! config_principale | grep -qx 'onboot: 1'; then
+  if ! config_principale | grep -x 'onboot: 1' >/dev/null; then
     pct set "$CTID" --onboot 1 >/dev/null
     ok "démarrage avec l'hôte (onboot)"
     fait=1
@@ -644,6 +644,7 @@ poser_cles() {
   fi
   case "$rc" in 3) ;; 0) [ "$tous" = 1 ] || tous=0 ;; *) tous=1 ;; esac
 
+  # shellcheck disable=SC2015 # ok() réussit toujours : le « || » ne sert qu'à l'échec de la commande
   # Essai réel, en lecture seule, depuis le compte atelier.
   if [ "$tous" != 1 ]; then
     sous_atelier /usr/local/bin/atelier-dashu status </dev/null >/dev/null 2>&1 &&

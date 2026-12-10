@@ -33,9 +33,11 @@ alerte_connexion() {
     reste=$((fin - now))
     if [ "$reste" -le $((ALERTE_JOURS * 86400)) ]; then
       if [ "$reste" -ge 0 ]; then
+        # shellcheck disable=SC2016 # les accents graves sont du texte, pas une substitution
         printf 'La connexion de %s finit le %s : ouvre la console du conteneur atelier et tape `atelier-connexion %s`. Préviens Rémi tout de suite.\n' \
           "$compte" "$(mc_date_paris_longue "$fin")" "$compte"
       else
+        # shellcheck disable=SC2016 # idem
         printf 'La connexion de %s a fini le %s : ouvre la console du conteneur atelier et tape `atelier-connexion %s`. Préviens Rémi tout de suite.\n' \
           "$compte" "$(mc_date_paris_longue "$fin")" "$compte"
       fi

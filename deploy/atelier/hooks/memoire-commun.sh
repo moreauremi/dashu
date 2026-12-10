@@ -24,6 +24,7 @@ export PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/us
 
 MC_URL="${MEMOIRE_URL:-https://memoire.tailb0920f.ts.net}"
 MC_URL="${MC_URL%/}"
+# shellcheck disable=SC2034 # lu par les scripts qui sourcent ce fichier
 MC_FENETRE_5H=$((5 * 3600))
 MC_FENETRE_7J=$((7 * 24 * 3600))
 
