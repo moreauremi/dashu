@@ -92,7 +92,7 @@ paquets_de_base() {
   # bubblewrap et socat : le bac à sable de Claude Code sous Linux (doc).
   apt-get install -y -q curl ca-certificates gnupg tmux git jq bubblewrap socat \
     build-essential pkg-config nodejs npm openssh-client unattended-upgrades \
-    tar gzip util-linux procps >/dev/null
+    tar gzip util-linux procps tzdata >/dev/null
   # Mises à jour de sécurité de Debian chaque jour (unattended-upgrades).
   # claude-code n'y passe pas : atelier-update s'en charge, avec le
   # redémarrage des serveurs.
