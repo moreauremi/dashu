@@ -146,6 +146,12 @@ etape "Statique : memoire-admin (commande forcée de l'atelier)"
 ADMIN=deploy/memoire/memoire-admin
 ADM="$(mktemp -d)"
 mkdir -p "$ADM/bin"
+# memoire-admin met les chemins du système en tête du PATH : une copie sans
+# cette ligne (et seulement elle) laisse passer les faux programmes.
+grep -c '^export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:\$PATH"$' "$ADMIN" | grep -qx 1 ||
+  fail "memoire-admin : le PATH doit commencer par les chemins du système, comme dashu-admin"
+sed '/^export PATH=/d' "$ADMIN" >"$ADM/memoire-admin"
+ADMIN_COPIE="$ADM/memoire-admin"
 for faux in systemctl journalctl systemd-run curl memoire-update memoire-backup; do
   printf '#!/bin/sh\necho "%s $*" >>"$ADMIN_JOURNAL"\n' "$faux" >"$ADM/bin/$faux"
   chmod +x "$ADM/bin/$faux"
@@ -156,7 +162,7 @@ printf '#!/bin/sh\necho "systemctl $*" >>"$ADMIN_JOURNAL"\ncase "$1" in is-activ
 export ADMIN_JOURNAL="$ADM/journal"
 # admin <commande> : lance memoire-admin comme sshd (SSH_ORIGINAL_COMMAND),
 # avec les faux en tête du PATH.
-admin() { : >"$ADMIN_JOURNAL"; SSH_ORIGINAL_COMMAND="$1" PATH="$ADM/bin:$PATH" bash "$ADMIN" >"$ADM/sortie" 2>"$ADM/erreur"; }
+admin() { : >"$ADMIN_JOURNAL"; SSH_ORIGINAL_COMMAND="$1" PATH="$ADM/bin:$PATH" bash "$ADMIN_COPIE" >"$ADM/sortie" 2>"$ADM/erreur"; }
 # Permis : l'action est reconnue et lance la bonne commande.
 admin status || fail "memoire-admin status refusé : $(cat "$ADM/erreur")"
 grep -qxF 'santé : ok' "$ADM/sortie" || fail "memoire-admin status : pas de santé"
@@ -177,7 +183,7 @@ admin backup || fail "memoire-admin backup refusé : $(cat "$ADM/erreur")"
 grep -qxF 'systemctl start memoire-backup.service' "$ADMIN_JOURNAL" || fail "memoire-admin backup : $(cat "$ADMIN_JOURNAL")"
 # Sans SSH_ORIGINAL_COMMAND, les arguments servent (essai à la main).
 : >"$ADMIN_JOURNAL"
-(unset SSH_ORIGINAL_COMMAND; PATH="$ADM/bin:$PATH" bash "$ADMIN" restart >/dev/null 2>&1) || fail "memoire-admin restart (argument) refusé"
+(unset SSH_ORIGINAL_COMMAND; PATH="$ADM/bin:$PATH" bash "$ADMIN_COPIE" restart >/dev/null 2>&1) || fail "memoire-admin restart (argument) refusé"
 # Refusé : message sur stderr, code non nul, et rien de lancé.
 refuse() { # refuse <demande> : code 2, stderr non vide, journal vide
   local code=0

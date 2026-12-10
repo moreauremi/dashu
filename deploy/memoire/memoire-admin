@@ -20,11 +20,11 @@
 # et au tiret, puis découpée en mots, et le seul paramètre (N) est un entier
 # de 1 à 500.
 set -euo pipefail
-# PATH complet : le shell de `pct enter` et runuser en donnent un sans
-# /usr/local/bin ni /usr/local/sbin. Le PATH reçu reste en tête : sous sshd
-# c'est celui de root, posé par l'administrateur, jamais par le client ; les
-# tests (tests/deploy/memoire.sh) y glissent de faux systemctl, journalctl…
-export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# PATH complet, chemins du système EN TÊTE, comme dashu-admin : un PATH reçu
+# (réglage de sshd changé plus tard, par exemple) ne remplace jamais
+# systemctl, journalctl ni curl. Les tests (tests/deploy/memoire.sh) lancent
+# une copie sans cette ligne pour y glisser leurs faux programmes.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 set -f
 
 refuser() { # refuser <message> : stderr, code 2
