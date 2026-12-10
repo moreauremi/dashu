@@ -897,7 +897,7 @@ Légende : comme pour la mémoire. « À confirmer en CI » : ne se vérifie que
 
 **Écarts connus.**
 
-- Tout est à faire : `deploy/memoire/memoire-admin`, `deploy/atelier/` (dans le conteneur et `creer.sh` sur l'hôte), les hooks bash, les tests et la CI, la section du README.
+- Fait : `deploy/memoire/memoire-admin`, six actions, testé dans `tests/deploy/memoire.sh` (CI incluse). Reste à faire : `deploy/atelier/` (dans le conteneur et `creer.sh` sur l'hôte), les hooks bash, les tests et la CI, la section du README.
 - Plusieurs points de la doc de Claude Code restent à éprouver (voir « Points ouverts » de la spec) : `/login` depuis l'app, la barre d'état en mode serveur, les questions du premier lancement, systemd avec tmux, les réglages imposés dans les sessions du serveur.
 
 **Création, `creer.sh`** : à faire.

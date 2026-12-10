@@ -284,6 +284,7 @@ resume() {
   info "Mettre à jour         : memoire-update"
   info "Sauvegarde            : chaque nuit à 3 h 45 dans /var/backups/memoire ; restaurer : memoire-restore"
   info "Épingler une note     : memoire-epingler <slug>   (jamais par MCP ; retirer : memoire-epingler --retirer <slug>)"
+  info "Administration (atelier) : memoire-admin, commande forcée de la clé atelier-memoire-admin (six actions ; aucune clé n'est créée ici)"
   info "Journal               : journalctl -u memoire"
 }
 

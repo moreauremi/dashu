@@ -7,7 +7,9 @@
 # Partie statique, lancée partout (CI job `rust`, poste de travail) : règles de
 # chemins (tests/deploy/chemins.sh), `bash -n`, bits d'exécution dans git,
 # unités systemd (`systemd-analyze verify` quand il existe), contenu attendu
-# des unités et de install.sh, et le script de sauvegarde du vault (liens
+# des unités et de install.sh, memoire-admin (commande forcée de l'atelier : six
+# actions, refus du reste, avec de faux systemctl et journalctl), et le script
+# de sauvegarde du vault (liens
 # durs d'une nuit à l'autre, aucun lien symbolique suivi) dans un dossier
 # temporaire.
 #
@@ -49,7 +51,8 @@ bash tests/deploy/chemins.sh
 
 etape "Statique : syntaxe et bits d'exécution"
 SCRIPTS=(deploy/memoire/install.sh deploy/memoire/memoire-update deploy/memoire/memoire-backup
-  deploy/memoire/memoire-restore deploy/memoire/memoire-jeton deploy/memoire/memoire-epingler)
+  deploy/memoire/memoire-restore deploy/memoire/memoire-jeton deploy/memoire/memoire-epingler
+  deploy/memoire/memoire-admin)
 UNITES=(deploy/memoire/memoire.service deploy/memoire/memoire-backup.service
   deploy/memoire/memoire-backup.timer deploy/memoire/hardening.conf)
 for s in "${SCRIPTS[@]}"; do
@@ -135,6 +138,74 @@ grep -q -- '-L "\$snap"' deploy/memoire/memoire-update || fail "memoire-update :
 if sed -n '/^ecrire_configuration/,/^}/p' "$INSTALL" | grep -qiE 'token|secret|password|mem_'; then
   fail "install.sh : un secret dans memoire.env ?"
 fi
+
+etape "Statique : memoire-admin (commande forcée de l'atelier)"
+# De faux systemctl, journalctl, systemd-run, curl, memoire-update et
+# memoire-backup, en tête du PATH, notent leurs arguments : on vérifie ce que
+# memoire-admin lance, sans rien toucher sur la machine.
+ADMIN=deploy/memoire/memoire-admin
+ADM="$(mktemp -d)"
+mkdir -p "$ADM/bin"
+for faux in systemctl journalctl systemd-run curl memoire-update memoire-backup; do
+  printf '#!/bin/sh\necho "%s $*" >>"$ADMIN_JOURNAL"\n' "$faux" >"$ADM/bin/$faux"
+  chmod +x "$ADM/bin/$faux"
+done
+# `curl` répond « ok » à /health ; `systemctl is-active` répond « inactive ».
+printf '#!/bin/sh\necho "curl $*" >>"$ADMIN_JOURNAL"\necho ok\n' >"$ADM/bin/curl"
+printf '#!/bin/sh\necho "systemctl $*" >>"$ADMIN_JOURNAL"\ncase "$1" in is-active) echo inactive; exit 3 ;; esac\n' >"$ADM/bin/systemctl"
+export ADMIN_JOURNAL="$ADM/journal"
+# admin <commande> : lance memoire-admin comme sshd (SSH_ORIGINAL_COMMAND),
+# avec les faux en tête du PATH.
+admin() { : >"$ADMIN_JOURNAL"; SSH_ORIGINAL_COMMAND="$1" PATH="$ADM/bin:$PATH" bash "$ADMIN" >"$ADM/sortie" 2>"$ADM/erreur"; }
+# Permis : l'action est reconnue et lance la bonne commande.
+admin status || fail "memoire-admin status refusé : $(cat "$ADM/erreur")"
+grep -qxF 'santé : ok' "$ADM/sortie" || fail "memoire-admin status : pas de santé"
+grep -qF 'systemctl is-active memoire' "$ADMIN_JOURNAL" || fail "memoire-admin status : pas de systemctl is-active memoire"
+admin logs || fail "memoire-admin logs refusé : $(cat "$ADM/erreur")"
+grep -qxF 'journalctl -u memoire -n 50 --no-pager -o short-iso' "$ADMIN_JOURNAL" || fail "memoire-admin logs : 50 lignes par défaut : $(cat "$ADMIN_JOURNAL")"
+admin "logs 7" || fail "memoire-admin logs 7 refusé : $(cat "$ADM/erreur")"
+grep -qxF 'journalctl -u memoire -n 7 --no-pager -o short-iso' "$ADMIN_JOURNAL" || fail "memoire-admin logs 7 : $(cat "$ADMIN_JOURNAL")"
+admin "logs 500" || fail "memoire-admin logs 500 refusé"
+admin restart || fail "memoire-admin restart refusé : $(cat "$ADM/erreur")"
+grep -qxF 'systemctl restart memoire' "$ADMIN_JOURNAL" || fail "memoire-admin restart : $(cat "$ADMIN_JOURNAL")"
+admin update || fail "memoire-admin update refusé : $(cat "$ADM/erreur")"
+grep -qF 'systemd-run --quiet --collect --unit=memoire-update' "$ADMIN_JOURNAL" || fail "memoire-admin update : pas de systemd-run : $(cat "$ADMIN_JOURNAL")"
+grep -qF '/usr/local/sbin/memoire-update' "$ADMIN_JOURNAL" || fail "memoire-admin update : memoire-update non lancé"
+admin update-status || fail "memoire-admin update-status refusé : $(cat "$ADM/erreur")"
+grep -qxF 'aucune mise à jour en cours' "$ADM/sortie" || fail "memoire-admin update-status : $(cat "$ADM/sortie")"
+admin backup || fail "memoire-admin backup refusé : $(cat "$ADM/erreur")"
+grep -qxF 'systemctl start memoire-backup.service' "$ADMIN_JOURNAL" || fail "memoire-admin backup : $(cat "$ADMIN_JOURNAL")"
+# Sans SSH_ORIGINAL_COMMAND, les arguments servent (essai à la main).
+: >"$ADMIN_JOURNAL"
+(unset SSH_ORIGINAL_COMMAND; PATH="$ADM/bin:$PATH" bash "$ADMIN" restart >/dev/null 2>&1) || fail "memoire-admin restart (argument) refusé"
+# Refusé : message sur stderr, code non nul, et rien de lancé.
+refuse() { # refuse <demande> : code 2, stderr non vide, journal vide
+  local code=0
+  admin "$1" || code=$?
+  [ "$code" -ne 0 ] || fail "memoire-admin a accepté : « $1 »"
+  [ "$code" -eq 2 ] || fail "memoire-admin « $1 » : code $code au lieu de 2"
+  [ -s "$ADM/erreur" ] || fail "memoire-admin « $1 » : pas de message sur stderr"
+  [ ! -s "$ADM/sortie" ] || fail "memoire-admin « $1 » : sortie standard non vide"
+  [ ! -s "$ADMIN_JOURNAL" ] || fail "memoire-admin « $1 » a lancé : $(cat "$ADMIN_JOURNAL")"
+}
+for demande in 'epingler x' 'epingler' 'jeton creer x' 'jeton liste' 'restore' 'reindexer' 'status; id' \
+  'status && id' 'status | cat' 'status > /tmp/x' 'status `id`' 'logs 99999999' 'logs 0' 'logs 501' 'logs -1' \
+  'logs abc' 'logs 5 6' 'status x' 'restart now' 'update --force' 'backup tout' '$(id)' '${IFS}' \
+  'STATUS' 'status
+id' '' ' ' 'ls' '-h' '../status' "status'"; do
+  refuse "$demande"
+done
+# Aucune de ces six actions ne passe par un shell : ni eval, ni bash -c dans le script.
+if grep -v '^[[:space:]]*#' "$ADMIN" | grep -qE '(^|[^a-z_])eval( |$)|bash -c|sh -c'; then
+  fail "memoire-admin : eval ou shell -c"
+fi
+# Le script ne nomme ni épingle, ni jeton, ni restauration : il n'a aucun chemin vers eux.
+if grep -v '^[[:space:]]*#' "$ADMIN" | grep -qE 'memoire-(epingler|jeton|restore)|reindex'; then
+  fail "memoire-admin appelle epingler, jeton, restore ou reindexer"
+fi
+rm -rf "$ADM"
+unset ADMIN_JOURNAL
+echo "memoire-admin : ok"
 
 etape "Statique : instantanés du vault (memoire-backup vault)"
 if command -v rsync >/dev/null 2>&1; then
@@ -282,9 +353,17 @@ grep -qxF 'MEMOIRE_RUNS=/srv/memoire/runs' /etc/memoire/memoire.env || fail "MEM
 [ "$(wc -l </etc/memoire/memoire.env)" = 3 ] || fail "memoire.env ne doit contenir que ces trois lignes (pas de secret)"
 [ "$(/usr/local/bin/dashu version)" = "$VERSION" ] || fail "version installée : $(/usr/local/bin/dashu version)"
 [ "$(cat /etc/memoire/branch)" = v1 ] || fail "canal noté"
-for s in memoire-update memoire-backup memoire-restore memoire-jeton memoire-epingler; do
+for s in memoire-update memoire-backup memoire-restore memoire-jeton memoire-epingler memoire-admin; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done
+# memoire-admin (la commande forcée de la clé de l'atelier) est posé comme les
+# autres, par root ; install.sh ne crée aucune clé et ne touche pas à
+# authorized_keys.
+[ "$(stat -c '%U:%G %a' /usr/local/sbin/memoire-admin)" = "root:root 755" ] || fail "memoire-admin doit être root:root 0755"
+cmp -s deploy/memoire/memoire-admin /usr/local/sbin/memoire-admin || fail "memoire-admin installé diffère de celui du dépôt"
+if grep -qs 'memoire-admin' /root/.ssh/authorized_keys; then fail "install.sh a posé une clé à commande forcée"; fi
+ADMIN_SANTE="$(SSH_ORIGINAL_COMMAND=status /usr/local/sbin/memoire-admin)"
+grep -qxF 'santé : ok' <<<"$ADMIN_SANTE" || fail "memoire-admin status : $ADMIN_SANTE"
 [ "$(grep -cF '# PATH ajouté par memoire' /root/.bashrc)" = 1 ] || fail "PATH de root non ajouté (ou doublé)"
 systemctl is-active --quiet memoire || fail "service arrêté"
 systemctl is-enabled --quiet memoire || fail "service non activé au démarrage"
