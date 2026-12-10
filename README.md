@@ -1087,7 +1087,7 @@ Une seconde règle pour que la clé de déploiement ne puisse écrire que `v1` :
 4. **Branch rules** : **Restrict creations**, **Restrict updates**, **Restrict deletions**, **Block force pushes**.
 5. **Create**.
 
-Rémi, administrateur du dépôt, garde tous ses droits (dont `main` et `gh-pages` pour le site) ; une clé de déploiement, qui n'est pas dans la liste des exceptions, ne peut plus créer ni mettre à jour aucune branche autre que `v1`. Les étiquettes (tags) ne sont pas couvertes : une règle de tags (« New tag ruleset », **Include all tags**, **Restrict creations / updates / deletions**, bypass **Repository admin**) ferme aussi ce chemin. À vérifier une fois sur place : qu'un push de la clé vers une autre branche est bien refusé. De toute façon, le gardien des clés ne pousse que vers `v1`.
+Rémi, administrateur du dépôt, garde tous ses droits (dont `main` et `gh-pages` pour le site) ; une clé de déploiement, qui n'est pas dans la liste des exceptions, ne peut plus créer ni mettre à jour aucune branche autre que `v1`. Les étiquettes (tags) ne sont pas couvertes. **Il ne faut pas poser de règle sur toutes les étiquettes** : la CI déplace l'étiquette `canal-v1` à chaque push sur `v1` (job « publier la version »), et une telle règle bloquerait la publication. À vérifier une fois sur place : qu'un push de la clé vers une autre branche est bien refusé. De toute façon, le gardien des clés ne pousse que vers `v1`.
 
 ### 2. Au quotidien
 
