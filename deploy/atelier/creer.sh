@@ -441,6 +441,8 @@ configurer_tailscale() {
 # (100.64.0.0/10), ou « 100.x.y.z » si elle manque.
 ip_de() { # ip_de <nom>
   local ip
+  # Guillemets simples voulus : $1 s'étend dans le sh -c, pas ici.
+  # shellcheck disable=SC2016
   ip="$(dans sh -c 'tailscale status --json | jq -r --arg n "$1" "[.Peer[]? | select(.HostName == \$n) | .TailscaleIPs[0]] | first // empty"' sh "$1" </dev/null 2>/dev/null | head -n 1 || true)"
   if ip_tailscale_valide "$ip"; then printf '%s' "$ip"; else printf '100.x.y.z'; fi
 }
