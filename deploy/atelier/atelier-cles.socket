@@ -3,13 +3,22 @@
 #
 # La socket appartient à root, groupe atelier, en 0660 : seuls root et
 # l'utilisateur atelier (Claude, ses commandes hors du bac à sable) peuvent
-# s'y connecter. Les commandes du bac à sable, elles, n'atteignent pas de
-# socket Unix (bac à sable : réseau et sockets coupés).
+# s'y connecter.
+#
+# Elle vit dans son propre dossier, /run/atelier-cles (seconde revue) : les
+# réglages imposés cachent ce dossier entier au bac à sable (denyRead), si
+# bien qu'une commande de Claude ne la voit pas. Sous Linux, le bac à sable
+# ne bloque les sockets Unix que si son filtre seccomp est installé (doc,
+# « Set up Linux and WSL2 ») : sans lui, une socket visible serait
+# joignable, et un push partirait sans clic. install.sh pose aussi le
+# filtre ; les deux protections se doublent.
 [Unit]
 Description=Atelier : socket du gardien des clés
 
 [Socket]
-ListenStream=/run/atelier-cles.sock
+ListenStream=/run/atelier-cles/socket
+# Le dossier, créé par systemd, reste à root ; seule la socket est au groupe atelier.
+DirectoryMode=0755
 SocketUser=root
 SocketGroup=atelier
 SocketMode=0660

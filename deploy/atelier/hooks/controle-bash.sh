@@ -72,7 +72,7 @@ for m in atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-cl
     break
   fi
 done
-[[ $commande == *atelier-cles.sock* ]] && sensible=1
+[[ $commande == *atelier-cles* ]] && sensible=1
 [ -n "$sensible" ] || exit 0
 
 # Espaces de tête et de fin écartés ; rien d'autre n'est toléré.

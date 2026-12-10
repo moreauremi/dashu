@@ -490,7 +490,7 @@ EOF
     'atelier-dashu "status"' 'atelier-dashu epingler x' 'atelier-portfolio etat; id' 'atelier-portfolio status' \
     'atelier-push HEAD' 'atelier-push 0123456' 'atelier-push 0123456789abcdef0123456789abcdef01234567 main' \
     'atelier-push 0123456789abcdef0123456789abcdef01234567; id' 'bash -c "atelier-dashu status"' \
-    'echo status | socat - UNIX-CONNECT:/run/atelier-cles.sock' '/usr/local/lib/atelier/atelier-cles-appel "push x"' \
+    'echo status | socat - UNIX-CONNECT:/run/atelier-cles/socket' '/usr/local/lib/atelier/atelier-cles-appel "push x"' \
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1; id' 'sh /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1'; do
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
   done
@@ -1004,6 +1004,15 @@ for r in ("settings.json", "settings.local.json", ".credentials.json", ".claude.
 for r in ("Read(//var/lib/atelier-cles/**)", "Read(//etc/atelier/**)", "Read(//proc/*/root/**)",
           "Read(//proc/*/cwd/**)", "Read(//proc/*/fd/**)", "Read(//proc/*/environ)", "Read(//proc/*/mem)"):
     exige(r in deny, "%s doit être refusé" % r)
+# Seconde revue : les sockets de l'atelier (gardien des clés, tmux) sont
+# cachées au bac à sable, et le dossier entier, pas seulement le fichier. Sans
+# filtre seccomp, le bac à sable ne bloque pas les sockets Unix (doc).
+dr = sb.get("filesystem", {}).get("denyRead", [])
+for c in ("/run/atelier", "/run/atelier-cles", "/run/tailscale", "/run/user"):
+    exige(c in dr, "sandbox.filesystem.denyRead : %s manque" % c)
+for r in ("Read(//run/atelier/**)", "Read(//run/atelier-cles/**)", "Edit(//run/atelier-cles/**)"):
+    exige(r in deny, "%s doit être refusé" % r)
+exige(not sb.get("network", {}).get("allowAllUnixSockets"), "sandbox.network.allowAllUnixSockets ne doit pas être posé")
 exige(sb.get("allowUnsandboxedCommands") is False, "sandbox.allowUnsandboxedCommands doit valoir false")
 exige(sb.get("enableWeakerNestedSandbox") is False,
       "enableWeakerNestedSandbox doit valoir false dans le dépôt (install.sh ne l'active que si le noyau refuse un /proc neuf)")
@@ -1063,6 +1072,19 @@ section_atelier_statique() {
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
   ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update et atelier-push en « ask », chemins I6, env fixé"
+  # La socket du gardien : la même pour l'unité et le client, dans un dossier
+  # que le bac à sable cache tout entier (seconde revue).
+  local ecoute client
+  ecoute="$(sed -n 's/^ListenStream=//p' deploy/atelier/atelier-cles.socket)"
+  client="$(sed -n 's/^SOCKET=//p' deploy/atelier/atelier-cles-appel)"
+  [ "$ecoute" = /run/atelier-cles/socket ] && [ "$client" = "$ecoute" ] ||
+    fail "socket du gardien : unité « $ecoute », client « $client » (attendu /run/atelier-cles/socket des deux côtés)"
+  # (grep et non jq --arg : sous Git Bash, un argument en /… passé à un programme Windows devient un chemin C:/….)
+  jq -r '.sandbox.filesystem.denyRead[]' deploy/atelier/managed-settings.json | tr -d '\r' | grep -qxF "${ecoute%/*}" ||
+    fail "le dossier de la socket du gardien (${ecoute%/*}) n'est pas caché au bac à sable"
+  grep -q '^filtre_seccomp() {' deploy/atelier/install.sh && grep -q '@anthropic-ai/sandbox-runtime' deploy/atelier/install.sh ||
+    fail "install.sh doit poser le filtre seccomp du bac à sable (@anthropic-ai/sandbox-runtime)"
+  ok "socket du gardien dans /run/atelier-cles, dossier caché au bac à sable ; filtre seccomp posé par install.sh"
   "$PY" -I -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' deploy/atelier/atelier-relais ||
     fail "atelier-relais : erreur de syntaxe Python"
   [ "$(head -n 1 deploy/atelier/atelier-relais)" = '#!/usr/bin/python3' ] || fail "atelier-relais : première ligne"
@@ -1189,7 +1211,7 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
       "deploy/atelier/$n" > "$T/$n"
   done
-  ! grep -E '^[^#]*(/usr/bin/ssh|/var/lib/atelier-cles|/run/atelier-cles.sock|github\.com:)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
+  ! grep -E '^[^#]*(/usr/bin/ssh|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
     fail "copie de test : chemin de production non remplacé"
 }
 
@@ -2439,7 +2461,8 @@ section_atelier_installation() {
     systemctl is-enabled --quiet "$f" || fail "$f n'est pas activée"
   done
   systemctl is-active --quiet atelier-cles.socket || fail "atelier-cles.socket n'écoute pas"
-  [ "$(stat -c '%U:%G %a' /run/atelier-cles.sock)" = "root:atelier 660" ] || fail "socket du gardien : $(stat -c '%U:%G %a' /run/atelier-cles.sock)"
+  [ "$(stat -c '%U:%G %a' /run/atelier-cles/socket)" = "root:atelier 660" ] || fail "socket du gardien : $(stat -c '%U:%G %a' /run/atelier-cles/socket)"
+  [ "$(stat -c '%U:%G' /run/atelier-cles)" = "root:root" ] || fail "dossier de la socket du gardien : $(stat -c '%U:%G' /run/atelier-cles)"
   [ ! -e /etc/systemd/system/atelier-taildrop.timer ] || fail "la minuterie Taildrop est encore installée"
   for c in compte1 compte2; do
     systemctl is-enabled --quiet "atelier@$c" || fail "atelier@$c n'est pas activée"

@@ -1,4 +1,4 @@
-# Le gardien des clés, une instance par connexion à /run/atelier-cles.sock
+# Le gardien des clés, une instance par connexion à /run/atelier-cles/socket
 # (atelier-cles.socket). Sous l'utilisateur atelier-cles, seul à lire
 # /var/lib/atelier-cles (clés SSH, dépôt nu de préparation des push).
 # La demande et la réponse passent par la connexion ; le journal va dans

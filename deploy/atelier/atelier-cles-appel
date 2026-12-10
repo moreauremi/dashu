@@ -16,7 +16,7 @@ set -f
 export PATH="/usr/bin:/bin"
 export LC_ALL=C.UTF-8
 
-SOCKET=/run/atelier-cles.sock
+SOCKET=/run/atelier-cles/socket
 SOCAT=/usr/bin/socat
 
 PAQUET=""

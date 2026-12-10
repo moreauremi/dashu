@@ -13,6 +13,8 @@
 #     build-essential, Node.js, unattended-upgrades) ;
 #   - Claude Code par le dépôt apt signé d'Anthropic (canal stable), après
 #     vérification de l'empreinte de la clé ; le binaire appartient à root ;
+#   - le filtre seccomp du bac à sable (npm : @anthropic-ai/sandbox-runtime),
+#     qui refuse les sockets Unix aux commandes de Claude ;
 #   - Rust (rustup) sous l'utilisateur atelier ;
 #   - les fichiers de deploy/atelier, pris dans l'archive des sources de CE
 #     commit (github.com/moreauremi/dashu/archive/<empreinte>.tar.gz : le
@@ -228,6 +230,25 @@ installer_claude() {
   info "Claude Code $v ($(command -v claude), à root)"
   if ! dpkg --compare-versions "$v" ge "$CLAUDE_MIN"; then
     warn "Claude Code $v est plus ancien que $CLAUDE_MIN (SPEC, « Prérequis ») : certaines fonctions manqueront."
+  fi
+}
+
+# Le filtre seccomp du bac à sable (doc, « Set up Linux and WSL2 » : paquet npm
+# @anthropic-ai/sandbox-runtime). Sous Linux, c'est lui qui refuse aux
+# commandes de Claude d'ouvrir une socket Unix ; sans lui, toute socket visible
+# dans le bac à sable serait joignable (seconde revue). Les sockets de
+# l'atelier (gardien des clés, tmux) sont en plus cachées au bac à sable
+# (denyRead) : le filtre double cette protection et couvre les autres
+# (tailscaled, systemd, D-Bus). Un échec n'arrête pas l'installation, mais
+# se voit : l'avertissement ici, et /sandbox (onglet Dependencies) dans une session.
+filtre_seccomp() {
+  say "Filtre seccomp du bac à sable (sockets Unix)"
+  if npm install -g --no-fund --no-audit --loglevel=error @anthropic-ai/sandbox-runtime >/dev/null 2>&1 &&
+    npm ls -g --depth=0 @anthropic-ai/sandbox-runtime >/dev/null 2>&1; then
+    info "@anthropic-ai/sandbox-runtime installé : les commandes de Claude n'ouvrent aucune socket Unix."
+  else
+    warn "Le filtre seccomp du bac à sable ne s'installe pas (npm install -g @anthropic-ai/sandbox-runtime) : relance ce script."
+    warn "Sans lui, seules les règles denyRead cachent les sockets de l'atelier aux commandes de Claude."
   fi
 }
 
@@ -525,6 +546,7 @@ main() {
   obtenir_archive
   installer_archive
   [ -n "$SANS_CLAUDE" ] || installer_claude
+  [ -n "$SANS_CLAUDE" ] || filtre_seccomp
   [ -n "$SANS_RUST" ] || installer_rust
   installer_fichiers
   bac_a_sable

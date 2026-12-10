@@ -2,7 +2,7 @@
 # Le gardien des clés de l'atelier (SPEC, « Atelier », étape 10, décision B1).
 #
 # Tourne sous l'utilisateur atelier-cles, jamais sous atelier : un processus
-# par connexion à la socket /run/atelier-cles.sock (atelier-cles.socket,
+# par connexion à la socket /run/atelier-cles/socket (atelier-cles.socket,
 # Accept=yes, socket 0660 root:atelier). L'entrée et la sortie standard sont
 # la connexion ; le journal (stderr) va dans journald.
 #
