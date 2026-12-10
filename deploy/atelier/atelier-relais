@@ -4,7 +4,7 @@
 Tourne sous l'utilisateur atelier-cles (atelier-relais.service), jamais sous
 atelier. Il reçoit les deux jetons de la mémoire par LoadCredential= (dans
 $CREDENTIALS_DIRECTORY, lisible par atelier-cles seul) et écoute sur
-127.0.0.1:7311. Claude Code (serveur MCP `memoire` du profil) et les hooks de
+127.0.0.1:7311. Claude Code (serveur MCP `memoire`, managed-mcp.json) et les hooks de
 l'atelier lui parlent en HTTP simple, sans aucun jeton ; il ajoute l'en-tête
 Authorization et transmet en HTTPS à https://memoire.tailb0920f.ts.net,
 uniquement pour ces chemins :

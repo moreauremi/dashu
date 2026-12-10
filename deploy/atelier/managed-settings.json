@@ -67,9 +67,14 @@
       "Edit(//srv/atelier/profils/*/agents/**)",
       "Edit(//srv/atelier/profils/*/commands/**)",
       "Edit(//srv/atelier/profils/*/output-styles/**)",
+      "Edit(//srv/atelier/profils/*/*/**)",
+      "Edit(//srv/atelier/profils/*/*.json)",
+      "Edit(//srv/atelier/profils/*/.*)",
       "Edit(//home/atelier/**)"
     ]
   },
+  "plansDirectory": "./plans",
+  "disableClaudeAiConnectors": true,
   "allowManagedPermissionRulesOnly": true,
   "allowManagedHooksOnly": true,
   "skipAutoPermissionPrompt": true,

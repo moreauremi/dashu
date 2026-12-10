@@ -20,12 +20,11 @@
 # coller ici), préparation du profil, premier lancement, redémarrage, puis
 # vérification par `claude auth status`. L'autre compte n'est pas touché.
 #
-# Le profil (.claude.json du CLAUDE_CONFIG_DIR) reçoit, sans toucher au reste :
-#   - la confiance dans le dossier de travail, par la clé que la doc cite :
-#     projects["/srv/atelier/code/<compte>"].hasTrustDialogAccepted = true ;
-#   - le serveur MCP `memoire` (portée utilisateur), vers le relais local de
-#     l'atelier (http://127.0.0.1:7311/mcp) : le relais, sous atelier-cles,
-#     ajoute lui-même le jeton ; aucun programme d'en-têtes, aucun jeton côté atelier.
+# Le profil (.claude.json du CLAUDE_CONFIG_DIR) reçoit, sans toucher au reste,
+# la confiance dans le dossier de travail, par la clé que la doc cite :
+# projects["/srv/atelier/code/<compte>"].hasTrustDialogAccepted = true.
+# Le serveur MCP `memoire` n'y est plus (seconde revue) : il est déclaré par
+# /etc/claude-code/managed-mcp.json, à root, qui écarte tout autre serveur.
 # Claude Code écrit aussi ce fichier : il n'est modifié que serveur arrêté, et
 # toujours sous atelier (root n'y suit aucun lien posé par atelier).
 #
@@ -47,7 +46,6 @@ export LC_ALL=C.UTF-8
 
 PROFILS="${ATELIER_PROFILS:-/srv/atelier/profils}"
 CODE="${ATELIER_CODE:-/srv/atelier/code}"
-MEMOIRE_URL="http://127.0.0.1:7311/mcp"
 SECRETS=/etc/atelier/secrets
 
 if [ -t 1 ]; then
@@ -90,22 +88,17 @@ connecte() { sous_atelier "$1" claude auth status >/dev/null 2>&1; }
 
 # ---------- Profil ----------
 
-# Filtre jq : la confiance dans le dossier et le serveur MCP de la mémoire.
+# Filtre jq : la confiance dans le dossier de travail.
 # shellcheck disable=SC2016 # les $ sont ceux de jq
 FILTRE='
   .projects = (.projects // {})
-  | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})
-  | .mcpServers = (.mcpServers // {})
-  | .mcpServers.memoire = {type: "http", url: $url}'
+  | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})'
 # shellcheck disable=SC2016 # les $ sont ceux de jq
-VERIF='
-  (.projects[$code].hasTrustDialogAccepted == true)
-  and (.mcpServers.memoire == {type: "http", url: $url})'
+VERIF='.projects[$code].hasTrustDialogAccepted == true'
 
 profil_a_jour() { # profil_a_jour <compte>
   local f="$PROFILS/$1/.claude.json"
-  sous_atelier "$1" jq -e --arg code "$CODE/$1" --arg url "$MEMOIRE_URL" \
-    "$VERIF" "$f" >/dev/null 2>&1
+  sous_atelier "$1" jq -e --arg code "$CODE/$1" "$VERIF" "$f" >/dev/null 2>&1
 }
 
 # Écrit le profil, sous atelier, par renommage. Le serveur doit être arrêté.
@@ -118,10 +111,10 @@ ecrire_profil() { # ecrire_profil <compte>
     tmp="$(mktemp "$1/.claude.json.XXXXXX")"
     if [ -s "$f" ]; then src="$f"; else src=/dev/null; fi
     if [ "$src" = /dev/null ]; then echo "{}"; else cat "$src"; fi |
-      jq --arg code "$2" --arg url "$3" "$4" >"$tmp"
+      jq --arg code "$2" "$3" >"$tmp"
     chmod 600 "$tmp"
     mv -f "$tmp" "$f"
-  ' sh "$PROFILS/$compte" "$CODE/$compte" "$MEMOIRE_URL" "$FILTRE"
+  ' sh "$PROFILS/$compte" "$CODE/$compte" "$FILTRE"
 }
 
 # Les dossiers d'un compte (SPEC, « Modèle de données », constat I6), comme
@@ -129,31 +122,38 @@ ecrire_profil() { # ecrire_profil <compte>
 #   - le profil est à root, groupe atelier, en 1770 (bit « sticky ») : Claude y
 #     crée ses fichiers (connexion, historique, état des hooks) mais ne peut
 #     ni effacer ni renommer ceux de root ;
-#   - skills/, agents/, commands/, output-styles/ et settings*.json du profil
-#     sont à root, en lecture seule : aucune consigne permanente n'y entre ;
+#   - skills/, agents/, commands/, output-styles/, rules/ et settings*.json
+#     du profil sont à root, en lecture seule : aucune consigne permanente
+#     n'y entre (les règles Edit des réglages imposés ferment en plus tout
+#     sous-dossier du profil, seconde revue) ;
 #   - CLAUDE.md du profil reste à atelier : l'outil Edit le modifie, avec un
 #     clic (règle `ask`) ;
-#   - le dossier de travail est à root ; seul son clone dashu/ est à atelier,
-#     si bien qu'aucun CLAUDE.md ni .claude/ ne peut naître à sa racine.
+#   - le dossier de travail est à root ; seuls son clone dashu/ et plans/
+#     (les plans du mode plan : plansDirectory des réglages imposés, le
+#     profil leur étant fermé) sont à atelier, si bien qu'aucun CLAUDE.md
+#     ni .claude/ ne peut naître à sa racine.
+# root n'écrit dans le profil que par un fichier créé par mktemp (jamais un
+# nom qu'atelier aurait pu poser avant, lien compris), puis un renommage.
 dossiers() { # dossiers <compte>
-  local p="$PROFILS/$1" d f
+  local p="$PROFILS/$1" d f tmp
   install -d -o root -g root -m 755 "$PROFILS" "$CODE"
   install -d -o root -g atelier -m 1770 "$p"
-  for d in skills agents commands output-styles; do
+  for d in skills agents commands output-styles rules; do
     if [ -L "$p/$d" ] || { [ -e "$p/$d" ] && [ ! -d "$p/$d" ]; }; then rm -f -- "$p/$d"; fi
     install -d -o root -g root -m 755 "$p/$d"
   done
   for f in settings.json settings.local.json; do
     if [ -L "$p/$f" ] || [ -d "$p/$f" ]; then rm -rf -- "${p:?}/$f"; fi
     if [ ! -f "$p/$f" ] || [ "$(stat -c %U "$p/$f" 2>/dev/null || echo root)" != root ]; then
-      rm -f -- "$p/$f"
-      echo '{}' >"$p/.$f.root"
-      install -o root -g root -m 644 "$p/.$f.root" "$p/$f"
-      rm -f -- "$p/.$f.root"
+      tmp="$(mktemp "$p/.$f.XXXXXX")"
+      echo '{}' >"$tmp"
+      chown root:root "$tmp"
+      chmod 644 "$tmp"
+      mv -fT "$tmp" "$p/$f"
     fi
   done
   install -d -o root -g root -m 755 "$CODE/$1"
-  install -d -o atelier -g atelier -m 755 "$CODE/$1/dashu"
+  install -d -o atelier -g atelier -m 755 "$CODE/$1/dashu" "$CODE/$1/plans"
 }
 
 # ---------- Premier lancement ----------
@@ -247,7 +247,7 @@ preparer() { # preparer <compte> : profil à jour ; redémarre seulement s'il a 
   local compte="$1" actif=""
   dossiers "$compte"
   if profil_a_jour "$compte"; then
-    ok "$compte : profil déjà prêt (confiance du dossier, serveur MCP memoire)"
+    ok "$compte : profil déjà prêt (confiance du dossier)"
     return 0
   fi
   if systemctl is-active --quiet "atelier@$compte"; then
@@ -255,7 +255,7 @@ preparer() { # preparer <compte> : profil à jour ; redémarre seulement s'il a 
     systemctl stop "atelier@$compte"
   fi
   ecrire_profil "$compte"
-  ok "$compte : profil préparé (confiance du dossier, serveur MCP memoire)"
+  ok "$compte : profil préparé (confiance du dossier)"
   [ -z "$actif" ] || systemctl start "atelier@$compte"
 }
 
@@ -275,7 +275,7 @@ connexion() { # connexion <compte> <avec login : 1 ou vide>
   ok "$compte : connecté"
   ecrire_profil "$compte"
   profil_a_jour "$compte" || die "Le profil de $compte n'a pas pu être préparé ($PROFILS/$compte/.claude.json)."
-  ok "$compte : profil prêt (confiance du dossier, serveur MCP memoire)"
+  ok "$compte : profil prêt (confiance du dossier)"
   jetons_presents || die "Jetons de la mémoire absents de $SECRETS : le service ne peut pas démarrer (creer.sh les pose)."
   systemctl enable "atelier@$compte" >/dev/null 2>&1 || true
   say "Premier lancement de atelier@$compte"

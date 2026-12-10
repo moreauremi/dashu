@@ -330,6 +330,12 @@ installer_fichiers() {
   install -d -o root -g root -m 755 /etc/claude-code
   jq empty "$d/managed-settings.json" || die "managed-settings.json n'est pas du JSON valide : rien n'est remplacé."
   poser 644 "$d/managed-settings.json" /etc/claude-code/managed-settings.json
+  # Le seul serveur MCP des sessions (seconde revue) : avec ce fichier, Claude
+  # Code ignore ceux du .claude.json d'un profil, des .mcp.json, des plugins,
+  # et les connecteurs de claude.ai du compte (doc, « exclusive control »).
+  jq -e '.mcpServers | keys == ["memoire"]' "$d/managed-mcp.json" >/dev/null ||
+    die "managed-mcp.json doit déclarer le seul serveur memoire : rien n'est remplacé."
+  poser 644 "$d/managed-mcp.json" /etc/claude-code/managed-mcp.json
   poser 644 "$d/CLAUDE-atelier.md" /etc/claude-code/CLAUDE.md
 
   # git : push par SSH, hooks de dépôt coupés.

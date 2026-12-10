@@ -923,7 +923,7 @@ script_a_tester() { # script_a_tester <source> <copie> [expressions sed…]
 # Contrôle de managed-settings.json (python : jq manque sous Git Bash).
 ecrire_controle_reglages() {
   cat > "$1" << 'PY'
-import json, os, sys
+import json, os, re, sys
 
 fichier, dossier_hooks = sys.argv[1:3]
 d = json.load(open(fichier, encoding="utf-8"))
@@ -1000,6 +1000,40 @@ for r in ("skills", "agents", "commands", "output-styles"):
     exige("Edit(//srv/atelier/profils/*/%s/**)" % r in deny, "Edit des %s du profil doit être refusé" % r)
 for r in ("settings.json", "settings.local.json", ".credentials.json", ".claude.json"):
     exige("Edit(//srv/atelier/profils/*/%s)" % r in deny, "Edit de %s du profil doit être refusé" % r)
+
+
+# Seconde revue : dans un profil, Edit ne touche que CLAUDE.md (avec un clic).
+# Les règles sont des motifs gitignore : « * » dans un seul segment, « ** » à
+# travers les dossiers ; un motif « x/** » couvre ce qui est dans x.
+def vers_regex(motif):
+    sortie, i = "", 0
+    while i < len(motif):
+        if motif.startswith("**", i):
+            sortie, i = sortie + ".*", i + 2
+        elif motif[i] == "*":
+            sortie, i = sortie + "[^/]*", i + 1
+        else:
+            sortie, i = sortie + re.escape(motif[i]), i + 1
+    return re.compile("^/" + sortie + "$")
+
+
+refus_edit = [vers_regex(r[len("Edit(//"):-1]) for r in deny if r.startswith("Edit(//") and r.endswith(")")]
+
+
+def edit_refuse(chemin):
+    return any(m.match(chemin) for m in refus_edit)
+
+
+P = "/srv/atelier/profils/compte1/"
+for f in ("shell-snapshots/snapshot-bash-1-abc.sh", "session-env/abc/sessionstart-hook-1.sh", "rules/consigne.md",
+          "plugins/x/plugin.json", "projects/-srv-atelier-code-compte1/s.jsonl", "memoire/memoire-alerte.txt",
+          "memoire/CLAUDE.md.propose", "skills/x/SKILL.md", "workflows/x.md", "keybindings.json", "settings.json",
+          ".claude.json", ".credentials.json", "scheduled_tasks.json"):
+    exige(edit_refuse(P + f), "Edit de %s dans le profil doit être refusé" % f)
+exige(not edit_refuse(P + "CLAUDE.md"), "aucune règle deny ne doit couvrir le CLAUDE.md du profil (deny passe avant ask)")
+exige(not edit_refuse("/srv/atelier/code/compte1/plans/plan-1.md"), "les plans du dossier de travail doivent rester modifiables")
+exige(d.get("plansDirectory") == "./plans", "plansDirectory doit valoir ./plans (le profil est fermé aux plans)")
+exige(d.get("disableClaudeAiConnectors") is True, "disableClaudeAiConnectors doit valoir true")
 # B1 : rien chez le gardien des clés, ni /proc/<pid>/root, cwd, fd, environ.
 for r in ("Read(//var/lib/atelier-cles/**)", "Read(//etc/atelier/**)", "Read(//proc/*/root/**)",
           "Read(//proc/*/cwd/**)", "Read(//proc/*/fd/**)", "Read(//proc/*/environ)", "Read(//proc/*/mem)"):
@@ -1072,6 +1106,14 @@ section_atelier_statique() {
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
   ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update et atelier-push en « ask », chemins I6, env fixé"
+  # Seconde revue : un seul serveur MCP, déclaré à root (managed-mcp.json,
+  # « exclusive control ») ; le profil n'en déclare plus.
+  [ "$(jq -c . deploy/atelier/managed-mcp.json | tr -d '\r')" = '{"mcpServers":{"memoire":{"type":"http","url":"http://127.0.0.1:7311/mcp"}}}' ] ||
+    fail "managed-mcp.json : le seul serveur memoire, vers le relais, attendu : $(jq -c . deploy/atelier/managed-mcp.json)"
+  grep -q 'poser 644 "$d/managed-mcp.json" /etc/claude-code/managed-mcp.json' deploy/atelier/install.sh ||
+    fail "install.sh ne pose pas /etc/claude-code/managed-mcp.json"
+  ! grep -n 'mcpServers' deploy/atelier/atelier-connexion || fail "atelier-connexion déclare encore un serveur MCP dans le profil"
+  ok "managed-mcp.json : le seul serveur memoire, posé par install.sh ; aucun serveur MCP dans les profils"
   # La socket du gardien : la même pour l'unité et le client, dans un dossier
   # que le bac à sable cache tout entier (seconde revue).
   local ecoute client
@@ -2400,16 +2442,19 @@ section_atelier_installation() {
   for c in compte1 compte2; do
     # I6 : profil à root (groupe atelier, sticky), consignes permanentes à root.
     verifier "/srv/atelier/profils/$c" root:atelier 1770
-    for d in skills agents commands output-styles; do verifier "/srv/atelier/profils/$c/$d" root:root 755; done
+    for d in skills agents commands output-styles rules; do verifier "/srv/atelier/profils/$c/$d" root:root 755; done
     verifier "/srv/atelier/profils/$c/settings.json" root:root 644
     verifier "/srv/atelier/profils/$c/settings.local.json" root:root 644
     verifier "/srv/atelier/code/$c" root:root 755
     verifier "/srv/atelier/code/$c/dashu" atelier:atelier 755
+    verifier "/srv/atelier/code/$c/plans" atelier:atelier 755
   done
   verifier /etc/atelier root:root 755
   verifier /etc/atelier/secrets root:root 700
   verifier /etc/claude-code root:root 755
   verifier /etc/claude-code/managed-settings.json root:root 644
+  verifier /etc/claude-code/managed-mcp.json root:root 644
+  cmp -s deploy/atelier/managed-mcp.json /etc/claude-code/managed-mcp.json || fail "managed-mcp.json installé différent"
   verifier /etc/claude-code/CLAUDE.md root:root 644
   verifier /home/atelier/.ssh atelier:atelier 700
   verifier /var/lib/atelier root:root 755
