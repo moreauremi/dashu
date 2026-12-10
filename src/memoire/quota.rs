@@ -184,12 +184,28 @@ pub fn valider(releve: &QuotaReleve) -> Result<(), String> {
 /// Enregistre un relevé, au plus un par minute par compte et par fenêtre
 /// (sauf à partir du seuil d'alerte : il passe toujours). Rend vrai s'il a
 /// été gardé.
+///
+/// Garde-fou : dans une même fenêtre, le pourcentage consommé ne baisse
+/// jamais. Un relevé est donc ignoré (sans erreur) si un relevé existe, si
+/// sa fenêtre n'est pas finie (`resets_at` après `now`), si le nouveau est
+/// dans la même fenêtre (`resets_at` à moins d'une demi-durée d'écart ; la
+/// barre d'état et `get_usage` diffèrent d'une dizaine de minutes) et si son
+/// pourcentage est plus bas. C'est une barre d'état périmée, d'une session
+/// qui vient de démarrer. La condition est dans la requête : atomique.
 pub async fn enregistrer(pool: &SqlitePool, releve: &QuotaReleve, now: i64) -> sqlx::Result<bool> {
+    let duree = if releve.fenetre == FENETRE_5H {
+        FENETRE_5H_SECS
+    } else {
+        FENETRE_7J_SECS
+    };
     let done = sqlx::query(
         "INSERT INTO quota (compte, fenetre, pourcentage, resets_at, releve_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (compte, fenetre) DO UPDATE SET
             pourcentage = excluded.pourcentage, resets_at = excluded.resets_at, releve_at = excluded.releve_at
-         WHERE quota.releve_at <= ? OR excluded.pourcentage >= ?",
+         WHERE (quota.releve_at <= ? OR excluded.pourcentage >= ?)
+           AND NOT (quota.resets_at > ?
+                    AND abs(excluded.resets_at - quota.resets_at) < ?
+                    AND excluded.pourcentage < quota.pourcentage)",
     )
     .bind(&releve.compte)
     .bind(&releve.fenetre)
@@ -198,6 +214,8 @@ pub async fn enregistrer(pool: &SqlitePool, releve: &QuotaReleve, now: i64) -> s
     .bind(now)
     .bind(now - 60)
     .bind(QUOTA_ALERTE)
+    .bind(now)
+    .bind(duree / 2)
     .execute(pool)
     .await?;
     Ok(done.rows_affected() > 0)

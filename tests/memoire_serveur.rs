@@ -1247,6 +1247,87 @@ async fn releves_de_quota() {
     }
 }
 
+/// Le garde-fou : dans une même fenêtre, le pourcentage ne baisse jamais ; un
+/// relevé périmé (session qui démarre) n'écrase pas le bon.
+#[tokio::test]
+async fn releve_perime_n_ecrase_pas_le_bon() {
+    use dashu::memoire::modele::{FENETRE_5H_SECS, QuotaReleve};
+    use dashu::memoire::quota::enregistrer;
+
+    let m = Mem::new().await;
+    let pool = &m.service.pool;
+    let q = |compte: &str, p: f64, resets_at: i64| QuotaReleve {
+        compte: compte.into(),
+        fenetre: FENETRE_5H.into(),
+        pourcentage: p,
+        resets_at,
+    };
+    async fn lire_en(pool: &sqlx::SqlitePool, compte: &str) -> (f64, i64) {
+        sqlx::query_as("SELECT pourcentage, resets_at FROM quota WHERE compte = ? AND fenetre = ?")
+            .bind(compte)
+            .bind(FENETRE_5H)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+    macro_rules! lire {
+        ($c:expr) => {
+            lire_en(pool, $c)
+        };
+    }
+    let fin = NOW + 3600;
+
+    assert!(enregistrer(pool, &q("a", 85.0, fin), NOW).await.unwrap());
+    enregistrer(pool, &q("b", 40.0, fin), NOW).await.unwrap();
+
+    // Plus bas, même fenêtre : ignoré (la minute de répit est passée).
+    let t = NOW + 120;
+    assert!(!enregistrer(pool, &q("a", 0.0, fin), t).await.unwrap());
+    assert_eq!(lire!("a").await, (85.0, fin));
+
+    // Même fenêtre, remise à zéro décalée de 10 minutes : toujours ignoré.
+    assert!(
+        !enregistrer(pool, &q("a", 10.0, fin + 600), t)
+            .await
+            .unwrap()
+    );
+    assert_eq!(lire!("a").await, (85.0, fin));
+
+    // Plus haut : enregistré.
+    assert!(enregistrer(pool, &q("a", 90.0, fin), t).await.unwrap());
+    assert_eq!(lire!("a").await.0, 90.0);
+
+    // Égal : enregistré.
+    assert!(
+        enregistrer(pool, &q("a", 90.0, fin + 300), t + 120)
+            .await
+            .unwrap()
+    );
+    assert_eq!(lire!("a").await, (90.0, fin + 300));
+
+    // Plus bas mais d'une nouvelle fenêtre (une durée complète après) :
+    // enregistré.
+    let nouvelle = fin + 300 + FENETRE_5H_SECS;
+    assert!(
+        enregistrer(pool, &q("a", 3.0, nouvelle), t + 240)
+            .await
+            .unwrap()
+    );
+    assert_eq!(lire!("a").await, (3.0, nouvelle));
+
+    // Plus bas après la fin de la fenêtre enregistrée : enregistré.
+    let apres = nouvelle + 10;
+    assert!(
+        enregistrer(pool, &q("a", 1.0, apres + 600), apres)
+            .await
+            .unwrap()
+    );
+    assert_eq!(lire!("a").await.0, 1.0);
+
+    // L'autre compte n'a pas bougé.
+    assert_eq!(lire!("b").await, (40.0, fin));
+}
+
 fn rel(compte: &str, fenetre: &str, p: f64, resets_at: i64) -> Releve {
     Releve {
         compte: compte.into(),
