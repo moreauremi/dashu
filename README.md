@@ -1015,6 +1015,161 @@ Côté dashu, dans `/etc/dashu/dashu.env` : `MEMOIRE_URL` et `MEMOIRE_TOKEN` (vo
 
 La partie PC : un profil Claude Code par compte (`CLAUDE_CONFIG_DIR`), les hooks (contexte au démarrage, dépôt des runs), la barre d'état qui envoie le quota, et le gardien avec sa notification Windows. Rien de cela n'est dans le dépôt pour l'instant ; le changement de compte reste toujours le geste de Rémi.
 
+## Atelier (conteneur atelier)
+
+**À quoi ça sert.** Une seule instance de Claude Code tourne sur le serveur, dans son propre conteneur LXC `atelier`, et jamais sur l'hôte Proxmox. Rémi la pilote avec **Remote Control** (l'app Claude du PC, du Mac ou de l'iPhone se branche sur une session qui tourne sur le serveur) : plus rien à installer ni à reconnecter sur chaque appareil. Les deux comptes (`compte1`, `compte2`) se connectent là, et nulle part ailleurs. Remote Control n'ouvre aucun port : le processus sort en HTTPS vers l'API d'Anthropic. La mémoire de Claude (section précédente) est jointe par le tailnet. Le détail et les décisions sont dans [SPEC.md](SPEC.md), « Atelier : Claude Code sur le serveur » ; l'état vérifié de chaque critère est dans [STATUS.md](STATUS.md) (le code est écrit et testé avec de faux outils, pas encore essayé sur place).
+
+### 1. Création
+
+Une seule commande, **sur l'hôte Proxmox** (`root@pve`). Le script vient toujours de GitHub ; rien de l'atelier ne s'exécute sur l'hôte.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/atelier/creer.sh | bash
+```
+
+Il crée le conteneur (Debian 13, non privilégié, 2 cœurs, 4 Go de mémoire, 8 Go sur `local-lvm`, 40 Go sur `ssd2` pour `/srv/atelier`), y installe Claude Code et ses scripts, pose les jetons de la mémoire sans jamais les afficher, crée les clés SSH vers dashu, la mémoire et le portfolio, démarre les services, puis finit sur un récapitulatif `✔` / `✘`. Il se relance sans risque : ce qui existe est noté « déjà fait », ce qui manque est remis, les données de `/srv/atelier` ne bougent jamais. Il lit ses réponses sur le terminal : sans terminal, il s'arrête avant de rien créer.
+
+Il ne pose que trois questions, dans cet ordre :
+
+1. **Tailscale** : un lien à ouvrir pour relier l'atelier au tailnet (nom `atelier`, jamais étiqueté, sinon Taildrop ne marche pas).
+2. **GitHub** : une clé publique à coller dans les réglages du dépôt, avec le lien exact et la case « Allow write access ». Le script attend tout seul, sans touche à presser. C'est une **clé de déploiement** : une clé SSH attachée à un seul dépôt.
+3. **Les connexions** : `compte1`, puis `compte2`, chacune par un lien à ouvrir et un code à coller. Le script dit quel compte choisir dans le navigateur.
+
+Au premier lancement de chaque serveur, le script répond `y` à la question « Enable Remote Control? » (la doc n'offre aucun réglage pour la supprimer) et le dit dans le récapitulatif.
+
+Pour un homelab différent, deux variables d'environnement : `ATELIER_PONT` (pont réseau, `vmbr0` par défaut) et `PORTFOLIO_PILOTE` (chemin de la commande forcée du portfolio, si elle n'est pas lisible dans ses `authorized_keys`).
+
+### 2. Au quotidien
+
+Rémi n'a que quatre gestes :
+
+1. Ouvrir l'app Claude, onglet **Code**, session `atelier-compte1` (ou `atelier-compte2`). Elle est déjà là : le serveur tourne en permanence.
+2. Cliquer **Autoriser** quand l'app le demande : un `git push`, une modification du `CLAUDE.md`, une adresse web hors de la liste permise. Le reste passe sans question.
+3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. C'est une nouvelle conversation, pas la suite de l'ancienne ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte.
+4. Reconnecter un compte (section suivante), environ une fois par mois.
+
+### 3. Connexions
+
+Une connexion dure environ quatre semaines. Claude prévient 5 jours avant, avec la date, dans la session des deux comptes. Dans la **console du conteneur `atelier`** (interface web de Proxmox, utilisable depuis le téléphone), en root :
+
+```bash
+atelier-connexion compte1
+```
+
+```bash
+atelier-connexion compte2
+```
+
+Un lien à ouvrir sur n'importe quel appareil, un code à coller ; la session reprend toute seule et l'autre compte n'est pas touché. Si une session est tombée avant la date, c'est le même geste.
+
+### 4. Exploitation
+
+Toutes les commandes se tapent en root **dans le conteneur `atelier`** (`pct enter <n°>` depuis l'hôte, ou sa console web), sauf mention contraire.
+
+- **État** : fin de connexion de chaque compte, version de Claude Code, dernier redémarrage, compte connecté dans chaque profil (un mauvais compte est signalé au lieu d'être étiqueté faux). Le timer quotidien met les mêmes fichiers à jour.
+
+```bash
+atelier-etat
+```
+
+- **Journaux** : un service par compte (`atelier@compte1`, `atelier@compte2`), plus `atelier-update`, `atelier-etat` et `atelier-taildrop`.
+
+```bash
+journalctl -u atelier@compte1 -n 50
+```
+
+Pour voir l'écran de la session (tmux garde un terminal vivant en arrière-plan ; Ctrl+B puis d pour en sortir), en root :
+
+```bash
+runuser -u atelier -- tmux -S /run/atelier/compte1/tmux attach
+```
+
+- **Mises à jour de nuit** : `atelier-update.timer`, vers 4 h (heure du conteneur, UTC), met à jour le paquet `claude-code` (dépôt apt signé d'Anthropic). Les serveurs ne redémarrent que si la version a changé, l'un après l'autre ; une tâche en cours à ce moment est interrompue, puis la session revient. Les mises à jour de sécurité de Debian passent par `unattended-upgrades`. À la main :
+
+```bash
+atelier-update
+```
+
+- **CI de dashu** : état du dernier run de `v1`, sans jeton (l'API de GitHub répond sans authentification pour un dépôt public, 60 appels par heure et par adresse IP ; la commande espace ses appels).
+
+```bash
+atelier-ci
+```
+
+- **Autres conteneurs** : trois commandes qui passent par une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe. Claude les utilise ; la liste est vérifiée des deux côtés.
+
+```bash
+atelier-dashu status
+```
+
+```bash
+atelier-memoire status
+```
+
+```bash
+atelier-portfolio etat
+```
+
+`atelier-dashu` et `atelier-memoire` acceptent `status`, `logs [N]`, `restart`, `update`, `update-status` et `backup` ; jamais d'épinglage, de jeton ni de restauration. `atelier-portfolio` ne sait qu'`etat`. La clé vers dashu est à part de celle d'Hermès.
+
+- **CLAUDE.md global** : il vit dans l'atelier, un par profil (`/srv/atelier/profils/<compte>/CLAUDE.md`). Claude ne peut le modifier qu'avec un clic. La copie du PC passe par **Taildrop** (le partage de fichiers de Tailscale entre les appareils personnels). Sur le PC, en PowerShell :
+
+```powershell
+tailscale file cp "$env:USERPROFILE\.claude\CLAUDE.md" atelier:
+```
+
+Le timer `atelier-taildrop` relève le dossier toutes les 2 minutes et n'installe qu'un fichier nommé exactement `CLAUDE.md` (texte UTF-8, 64 Kio au plus) dans les deux profils ; tout autre fichier est effacé et noté dans le journal.
+
+- **Mémoire de Claude** : les hooks y déposent le contexte, les runs et les relevés de quota avec le jeton `atelier-auto`, et le serveur MCP `memoire` avec le jeton `atelier`. Ces jetons sont dans `/etc/atelier/secrets/` (root, 0700), jamais dans l'environnement d'un processus ni lisibles par Claude.
+- **Pas de sauvegarde** : le code est sur GitHub, les profils se refont par `atelier-connexion`.
+
+### 5. Révocation
+
+Chaque accès se coupe seul, sans toucher au PC ni à Hermès.
+
+- **Vers dashu**, sur le conteneur dashu, en root :
+
+```bash
+sed -i '/ atelier-dashu-admin$/d' /root/.ssh/authorized_keys
+```
+
+- **Vers la mémoire**, sur le conteneur memoire, en root :
+
+```bash
+sed -i '/ atelier-memoire-admin$/d' /root/.ssh/authorized_keys
+```
+
+- **Vers le portfolio** : supprimer la ligne `atelier-portfolio` du fichier `authorized_keys` de l'utilisateur `portfolio`, dans le conteneur portfolio.
+- **Les jetons de la mémoire**, sur le conteneur memoire, en root. `atelier` coupe le MCP de l'atelier, `atelier-auto` coupe ses hooks :
+
+```bash
+memoire-jeton revoquer atelier
+```
+
+```bash
+memoire-jeton revoquer atelier-auto
+```
+
+- **Le push GitHub** : supprimer la clé de déploiement `atelier-deploy` dans les réglages du dépôt (Settings, Deploy keys). Rien d'autre ne change.
+
+Relancer `creer.sh` recrée ce qui a été révoqué (clé, jeton) : à ne faire que si l'on veut l'atelier de retour.
+
+### 6. Tests
+
+Sans serveur ni jeton réel, sous Git Bash ou Linux (il faut `bash`, `curl`, `jq` et `python3`) :
+
+```bash
+bash tests/deploy/atelier.sh
+```
+
+Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun `set -x`), `hooks` (chaque hook contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, faux `ssh`), `atelier-secret`, `memoire-entetes`, `atelier-claudemd`, `atelier-ci`, `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
+
+```bash
+sudo bash tests/deploy/atelier.sh --archive dashu-amd64-linux.tar.gz
+```
+
+Les tests de la mémoire : `bash tests/deploy/memoire.sh`.
+
 ## Sauvegardes et restauration
 
 **Export par compte.** Chacun télécharge ses propres données dans Réglages › Données (une archive ZIP écrite au fil de l'eau, sans compression, ZIP64 au-delà de 4 Go ; un export à la fois par compte ; un fichier absent du disque est noté dans `erreurs.txt`). Ce n'est pas une sauvegarde du serveur : la base et les fichiers se sauvegardent chaque nuit (ci-dessous).

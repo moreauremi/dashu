@@ -891,59 +891,59 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 
 ## Atelier : avancement
 
-Demandé par Rémi le 10 décembre 2026, cahier des charges dans `SPEC.md` (« Atelier : Claude Code sur le serveur »), avec l'exigence d'un usage sans couture : une commande d'installation, des jetons jamais vus, un geste par validation. État du 10 décembre 2026 : **cahier des charges écrit, rien de construit**. Aucun script de `deploy/atelier/` n'existe encore.
+Demandé par Rémi le 10 décembre 2026, cahier des charges dans `SPEC.md` (« Atelier : Claude Code sur le serveur »), avec l'exigence d'un usage sans couture : une commande d'installation, des jetons jamais vus, un geste par validation. État du 10 décembre 2026 : **le code de `deploy/atelier/` est écrit et testé avec de faux outils ; rien n'a encore tourné dans un vrai conteneur ni sur l'hôte Proxmox, et aucun critère n'est vérifié.**
 
-Légende : comme pour la mémoire. « À confirmer en CI » : ne se vérifie que dans la CI (`tests/deploy/atelier.sh`, systemd, faux `pct`). « À confirmer en production » : ne se vérifie que dans le conteneur ou sur l'hôte de Rémi.
+Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé sous Git Bash avec de faux `pct`, `pvesh`, `tailscale`, `ssh`, `curl` et un faux service de mémoire, la section de test est citée. Ce test ne prouve que la logique des scripts, pas leur effet réel. « À vérifier sur place » : ne se vérifie que sur l'hôte de Rémi, dans le conteneur `atelier` ou dans l'app Claude. « À faire » : rien d'écrit pour ce critère. La section `atelier-installation` (installation pour de vrai, en root, dans la CI) est écrite mais n'a pas encore tourné.
 
 **Écarts connus.**
 
-- Fait : `deploy/memoire/memoire-admin`, six actions, testé dans `tests/deploy/memoire.sh` (CI incluse). Reste à faire : `deploy/atelier/` (dans le conteneur et `creer.sh` sur l'hôte), les hooks bash, les tests et la CI, la section du README.
-- Plusieurs points de la doc de Claude Code restent à éprouver (voir « Points ouverts » de la spec) : `/login` depuis l'app, la barre d'état en mode serveur, les questions du premier lancement, systemd avec tmux, les réglages imposés dans les sessions du serveur.
+- Fait : `deploy/memoire/memoire-admin`, six actions, testé dans `tests/deploy/memoire.sh` (CI incluse). Fait aussi : `deploy/atelier/` (scripts du conteneur, `creer.sh`, hooks bash), `tests/deploy/atelier.sh`, les étapes de CI et la section du README.
+- Plusieurs points de la doc de Claude Code restent à éprouver (voir « Points ouverts » de la spec) : `/login` depuis l'app, la barre d'état en mode serveur, les questions du premier lancement, systemd avec tmux, les réglages imposés dans les sessions du serveur, `pct exec` et l'entrée standard, `git push --dry-run` contre GitHub, la commande forcée du pilote du portfolio.
 
-**Création, `creer.sh`** : à faire.
+**Création, `creer.sh`** : code écrit, testé avec de faux outils ; à vérifier sur place.
 
-- [ ] `creer.sh` crée le conteneur (non privilégié, `nesting=1`, disque sur `ssd2`, `/dev/net/tun`), l'installe, et finit sur un récapitulatif sans `✘`. À confirmer en production.
-- [ ] Relancer `creer.sh` ne casse rien : tout est `✔ déjà fait` ; un élément retiré à la main est remis ; les données de `/srv/atelier` ne bougent pas. À confirmer en CI (faux `pct`), puis en production.
-- [ ] Trois questions seulement (Tailscale, GitHub, connexions), dans cet ordre ; sans terminal, arrêt avant de rien créer. À confirmer en CI.
-- [ ] Aucun jeton dans `ps`, un journal ou à l'écran ; `atelier-secret` refuse un nom ou une valeur hors liste. À confirmer en CI, puis en production.
-- [ ] `/etc/atelier/secrets/` à root en 0700 (fichiers en 0600), illisible par `atelier` ; `atelier` sans groupe `sudo`. À confirmer en CI.
-- [ ] Rien de l'atelier ne s'exécute sur l'hôte. À confirmer en CI.
+- [ ] `creer.sh` crée le conteneur (non privilégié, `nesting=1`, disque sur `ssd2`, `/dev/net/tun`), l'installe, et finit sur un récapitulatif sans `✘`. Testé avec de faux outils (section `creer`) ; à vérifier sur place (hôte).
+- [ ] Relancer `creer.sh` ne casse rien : tout est `✔ déjà fait` ; un élément retiré à la main est remis ; les données de `/srv/atelier` ne bougent pas. Testé avec de faux outils (section `creer`, faux `pct`) ; à vérifier sur place.
+- [ ] Trois questions seulement (Tailscale, GitHub, connexions), dans cet ordre ; sans terminal, arrêt avant de rien créer. Testé avec de faux outils (section `creer`) ; à vérifier sur place.
+- [ ] Aucun jeton dans `ps`, un journal ou à l'écran ; `atelier-secret` refuse un nom ou une valeur hors liste. Testé avec de faux outils (sections `creer` et `atelier-secret`) ; à vérifier sur place (`pct exec` transmet-il bien l'entrée standard ?).
+- [ ] `/etc/atelier/secrets/` à root en 0700 (fichiers en 0600), illisible par `atelier` ; `atelier` sans groupe `sudo`. Testé avec de faux outils (section `atelier-secret`, droits simulés sans root) ; la section `atelier-installation` (vrai root, CI) n'a pas encore tourné ; à vérifier sur place.
+- [ ] Rien de l'atelier ne s'exécute sur l'hôte. Testé avec de faux outils (section `creer`) ; à vérifier sur place.
 
-**Services et premier lancement** : à faire.
+**Services et premier lancement** : code écrit (`atelier@.service`, `atelier-serveur`, `atelier-connexion`), sans test de comportement ; à vérifier sur place.
 
-- [ ] `atelier@compte1` et `atelier@compte2` actifs, chaque session dans l'app du bon compte seulement. À confirmer en production.
-- [ ] Le premier lancement ne pose aucune question à Rémi ; une question inconnue est signalée, jamais devinée. À confirmer en production.
-- [ ] `kill` de `claude` : relance en 30 s, session de retour ; arrêt par Ctrl+C envoyé à tmux, sessions remises en service. À confirmer en production.
-- [ ] Depuis l'iPhone : nouvelle session, modification de fichier, permission acceptée dans l'app, notification reçue. À confirmer en production.
+- [ ] `atelier@compte1` et `atelier@compte2` actifs, chaque session dans l'app du bon compte seulement. À vérifier sur place.
+- [ ] Le premier lancement ne pose aucune question à Rémi ; une question inconnue est signalée, jamais devinée. À vérifier sur place.
+- [ ] `kill` de `claude` : relance en 30 s, session de retour ; arrêt par Ctrl+C envoyé à tmux, sessions remises en service. À vérifier sur place.
+- [ ] Depuis l'iPhone : nouvelle session, modification de fichier, permission acceptée dans l'app, notification reçue. À vérifier sur place.
 
-**Connexions et mises à jour** : à faire.
+**Connexions et mises à jour.**
 
-- [ ] `atelier-etat` donne la fin de connexion de chaque compte ; alerte à 5 jours dans la session des deux comptes. À confirmer en CI (date simulée), puis en production.
-- [ ] `atelier-connexion <compte>` redonne une session en ligne sans toucher à l'autre compte. À confirmer en production.
-- [ ] `atelier-update` : redémarrage des deux serveurs, un par un, seulement si la version a changé. À confirmer en CI (version simulée).
+- [ ] `atelier-etat` donne la fin de connexion de chaque compte ; alerte à 5 jours dans la session des deux comptes. Code écrit, testé avec de faux outils (sections `atelier-etat` et `hooks`, date simulée) ; à vérifier sur place.
+- [ ] `atelier-connexion <compte>` redonne une session en ligne sans toucher à l'autre compte. Code écrit ; à vérifier sur place.
+- [ ] `atelier-update` : redémarrage des deux serveurs, un par un, seulement si la version a changé. Code écrit, testé avec de faux outils (section `atelier-update`, version simulée) ; à vérifier sur place.
 
-**Permissions, CLAUDE.md et GitHub** : à faire.
+**Permissions, CLAUDE.md et GitHub.**
 
-- [ ] `git push` demande un clic ; `git -C … push` et `git -c … push` demandent un clic ou échouent faute de clé. À confirmer en production.
-- [ ] Le CLAUDE.md arrive par Taildrop sans geste ; un autre nom, un fichier trop gros ou binaire est refusé. À confirmer en CI (`atelier-claudemd`), puis en production (Taildrop).
-- [ ] Modifier le CLAUDE.md d'un profil demande un clic ; l'écriture par Bash est refusée. À confirmer en production.
-- [ ] Mode `auto` actif ; `bypassPermissions` refusé ; réglages imposés, hooks et réglages de profil hors d'atteinte de Claude. À confirmer en production.
-- [ ] Clone et fetch par HTTPS sous le bac à sable ; push par la clé de déploiement après un clic ; clé introuvable pour Bash et Read. À confirmer en production.
-- [ ] `atelier-ci` rend l'état du dernier run de `v1` sans jeton, au plus 3 appels par minute. À confirmer en CI (faux service), puis en production.
+- [ ] `git push` demande un clic ; `git -C … push` et `git -c … push` demandent un clic ou échouent faute de clé. Hook et règle `ask` écrits, décisions du hook testées avec de faux outils (section `hooks`) ; le clic dans l'app est à vérifier sur place.
+- [ ] Le CLAUDE.md arrive par Taildrop sans geste ; un autre nom, un fichier trop gros ou binaire est refusé. Code écrit, testé avec de faux outils (section `atelier-claudemd`) ; à vérifier sur place (Taildrop).
+- [ ] Modifier le CLAUDE.md d'un profil demande un clic ; l'écriture par Bash est refusée. Règles écrites dans `managed-settings.json` (contrôlées par la section `atelier-statique`) ; à vérifier sur place.
+- [ ] Mode `auto` actif ; `bypassPermissions` refusé ; réglages imposés, hooks et réglages de profil hors d'atteinte de Claude. Réglages écrits et contrôlés par la section `atelier-statique` (contenu seulement) ; à vérifier sur place.
+- [ ] Clone et fetch par HTTPS sous le bac à sable ; push par la clé de déploiement après un clic ; clé introuvable pour Bash et Read. Code écrit (`gitconfig`, `atelier-serveur`, `creer.sh`) ; à vérifier sur place.
+- [ ] `atelier-ci` rend l'état du dernier run de `v1` sans jeton, au plus 3 appels par minute. Code écrit, testé avec de faux outils (section `atelier-ci`, faux `curl`) ; à vérifier sur place.
 
-**Mémoire, hooks et gardien** : à faire.
+**Mémoire, hooks et gardien.**
 
-- [ ] Contexte reçu au démarrage, `chercher` répond, un sous-agent donne un run au bon compte et sans secret. À confirmer en CI (hooks contre un faux service), puis en production.
-- [ ] `CLAUDE_CODE_BRIDGE_SESSION_ID` présent dans un hook ; `barre-vue.txt` dit si la barre d'état tourne en mode serveur. À confirmer en production.
-- [ ] Relevé simulé à 95 puis 98 % : alerte dans la session, bandeau, aucun changement de compte. À confirmer en CI, puis en production.
-- [ ] Après une bascule, même contexte de mémoire ; un commit de `code/compte1/dashu` se récupère dans `code/compte2/dashu` sans push. À confirmer en production.
+- [ ] Contexte reçu au démarrage, `chercher` répond, un sous-agent donne un run au bon compte et sans secret. Hooks écrits, testés contre un faux service (section `hooks`, faux secrets filtrés) ; à vérifier sur place.
+- [ ] `CLAUDE_CODE_BRIDGE_SESSION_ID` présent dans un hook ; `barre-vue.txt` dit si la barre d'état tourne en mode serveur. Traces écrites (`barre-vue.txt`, `contexte-vu.txt`) et testées avec de faux outils (section `hooks`) ; à vérifier sur place, c'est la seule façon de le savoir.
+- [ ] Relevé simulé à 95 puis 98 % : alerte dans la session, bandeau, aucun changement de compte. Testé avec de faux outils (section `hooks`, barre d'état, `memoire-releve.sh`, `memoire-gardien.sh`) ; à vérifier sur place.
+- [ ] Après une bascule, même contexte de mémoire ; un commit de `code/compte1/dashu` se récupère dans `code/compte2/dashu` sans push. À vérifier sur place.
 
-**Secrets, accès et révocation** : à faire.
+**Secrets, accès et révocation.**
 
-- [ ] Claude ne lit pas `/etc/atelier/`, `/run/credentials/`, `/proc/*/environ`, `.credentials.json` ni `~/.ssh`. À confirmer en production.
-- [ ] `atelier-dashu`, `atelier-memoire` et `atelier-portfolio` : actions de la liste seulement ; refus de `"status; id"` et d'`epingler`. À confirmer en CI, puis en production.
-- [ ] Révoquer une clé de l'atelier coupe l'atelier, pas Hermès ni le PC ; supprimer la clé de déploiement coupe le push. À confirmer en production.
-- [ ] `tests/deploy/atelier.sh` et `tests/deploy/memoire.sh` passent ; README à jour. À faire.
+- [ ] Claude ne lit pas `/etc/atelier/`, `/run/credentials/`, `/proc/*/environ`, `.credentials.json` ni `~/.ssh`. Règles écrites et contrôlées dans leur contenu (section `atelier-statique`) ; à vérifier sur place.
+- [ ] `atelier-dashu`, `atelier-memoire` et `atelier-portfolio` : actions de la liste seulement ; refus de `"status; id"` et d'`epingler`. Testé avec de faux outils (section `atelier-commandes`, faux `ssh`) ; à vérifier sur place. La commande forcée du pilote du portfolio n'a pas été relue dans son dépôt.
+- [ ] Révoquer une clé de l'atelier coupe l'atelier, pas Hermès ni le PC ; supprimer la clé de déploiement coupe le push. À vérifier sur place.
+- [ ] `tests/deploy/atelier.sh` et `tests/deploy/memoire.sh` passent ; README à jour. Écrits ; `atelier.sh` passe sous Git Bash avec de faux outils, pas encore vu en CI ; README à jour (section « Atelier »).
 
 ## Écarts par rapport au cahier des charges
 
