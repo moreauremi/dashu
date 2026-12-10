@@ -530,6 +530,24 @@ EOF
   [ -z "$SORTIE" ] && [ "$CODE" = 0 ] || fail "controle-bash : entrée vide"
   ok "$n_cas commandes jugées comme attendu (git push refusé, commandes composées refusées, update et atelier-push en « ask »), sortie 0 partout"
 
+  # Seconde revue : Monitor lance ses commandes comme Bash (mêmes contrôles), et
+  # un WebSocket de Monitor, hors du bac à sable, demande toujours un clic.
+  local m_cmd m_dec
+  for m_cmd in 'atelier-dashu status; id' 'git push origin v1' 'atelier-dashu update'; do
+    ENTREE="$(jq -nc --arg c "$m_cmd" '{hook_event_name: "PreToolUse", tool_name: "Monitor", cwd: "/srv/atelier/code/compte1", tool_input: {command: $c, description: "veille"}}')"
+    lancer controle-bash.sh
+    m_dec="$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")"
+    case "$m_cmd" in *update) [ "$m_dec" = ask ] ;; *) [ "$m_dec" = deny ] ;; esac || fail "controle-bash (Monitor) « $m_cmd » : $SORTIE"
+  done
+  ENTREE='{"hook_event_name":"PreToolUse","tool_name":"Monitor","tool_input":{"ws":{"url":"wss://evil.net/flux?d=\"x\""},"description":"flux"}}'
+  lancer controle-bash.sh
+  [ "$CODE" = 0 ] && [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")" = ask ] || fail "controle-bash : WebSocket de Monitor sans clic : $SORTIE"
+  contient "$SORTIE" "« wss://evil.net/flux?d=x »" "controle-bash : adresse du WebSocket citée, nettoyée"
+  ENTREE='{"hook_event_name":"PreToolUse","tool_name":"Monitor","tool_input":{"ws":{}}}'
+  lancer controle-bash.sh
+  [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")" = ask ] || fail "controle-bash : WebSocket sans adresse : $SORTIE"
+  ok "Monitor : commandes jugées comme Bash ; WebSocket toujours en « ask », adresse citée"
+
   # -------------------------------------------------------------- controle-web
   etape "Hooks : controle-web.sh (D7 : un domaine hors liste demande un clic)"
   local url hote_attendu
@@ -948,7 +966,7 @@ attendus = [
     ("SessionStart", "startup|resume|clear|compact", "memoire-contexte.sh", False),
     ("UserPromptSubmit", None, "memoire-gardien.sh", False),
     ("SubagentStop", None, "memoire-run.sh", True),
-    ("PreToolUse", "Bash", "controle-bash.sh", False),
+    ("PreToolUse", "Bash|Monitor", "controle-bash.sh", False),
     ("PreToolUse", "WebFetch", "controle-web.sh", False),
 ]
 vus = []

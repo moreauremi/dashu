@@ -3152,7 +3152,7 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 | `SessionStart` | `memoire-contexte.sh` | `GET /api/contexte?budget=4000`, délai 3 s ; ajoute le compte, l'alerte de fin de connexion et le CLAUDE.md global proposé (étape 7) |
 | `UserPromptSubmit` | `memoire-gardien.sh` | Affiche `memoire-alerte.txt` du profil, s'il existe |
 | `SubagentStop` (async) | `memoire-run.sh` | Dépose le run (JSON lines), file d'attente de 20 dépôts et 7 jours ; **filtre les secrets** (étape 10) |
-| `PreToolUse` (Bash) | `controle-bash.sh` | Refuse `git push` ; exige que les commandes hors du bac à sable soient écrites seules et telles quelles ; demande un clic pour `atelier-push` (avec le titre du commit) et pour `update` (étapes 7 et 8) |
+| `PreToolUse` (Bash, Monitor) | `controle-bash.sh` | Refuse `git push` ; exige que les commandes hors du bac à sable soient écrites seules et telles quelles ; demande un clic pour `atelier-push` (avec le titre du commit), pour `update` (étapes 7 et 8) et pour tout WebSocket ouvert par Monitor (D7) |
 | `PreToolUse` (`WebFetch`) | `controle-web.sh` | Demande un clic pour tout domaine hors de la liste permise (D7, étape 7) |
 | Barre d'état | `memoire-statusline.sh` | Lit `rate_limits`, écrit le cache et l'alerte, envoie le relevé (une fois par minute) |
 | À la main | `memoire-releve.sh` | Même relevé, à partir de pourcentages donnés |
@@ -3185,6 +3185,7 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 - **Web (D7)** : `WebFetch` permis sans question vers `code.claude.com`, `platform.claude.com`, `support.claude.com`, `github.com`, `docs.github.com`, `raw.githubusercontent.com`, `crates.io`, `docs.rs`, `doc.rust-lang.org` (la doc de `std` ; `docs.rs/std` y renvoie, à vérifier) ; demandé partout ailleurs. `WebSearch` : demandé.
   - **Pourquoi un hook et pas une règle `ask`** : une règle `ask` générale sur `WebFetch` annulerait la liste permise (l'ordre est `deny`, puis `ask`, puis `allow`), et en mode `auto` un domaine hors liste passerait par le classifieur au lieu de demander un clic. D'où le hook `PreToolUse` `controle-web.sh` (matcher `WebFetch`), qui demande un clic pour tout domaine hors de la liste.
   - **Réseau du bac à sable** : les domaines `WebFetch` permis s'ajoutent à ceux du réseau du bac à sable (doc), et `allowManagedDomainsOnly: true` bloque tout le reste.
+  - **Monitor** (seconde revue) : l'outil lance ses commandes comme Bash (mêmes règles et mêmes exceptions au bac à sable, doc), donc le hook `controle-bash.sh` le juge aussi (matcher `Bash|Monitor`). Un Monitor peut aussi ouvrir un WebSocket, depuis le processus `claude`, hors du bac à sable et de sa liste de domaines : le hook demande un clic à chaque fois, comme pour un `WebFetch` hors liste.
 
 ### Étape 8 : accès à GitHub, sans geste récurrent (D3)
 

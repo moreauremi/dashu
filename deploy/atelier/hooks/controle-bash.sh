@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Hook PreToolUse (matcher « Bash ») : les commandes qui sortent du bac à sable
-# s'écrivent seules et telles quelles, et `git push` direct est refusé
+# Hook PreToolUse (matcher « Bash|Monitor ») : les commandes qui sortent du bac
+# à sable s'écrivent seules et telles quelles, et `git push` direct est refusé
 # (SPEC, « Atelier », étapes 7 et 8 ; constats I1, I2 et I9).
 #
 # Lit le JSON de l'événement sur l'entrée standard (tool_input.command, cwd).
+# Monitor lance ses commandes comme Bash (mêmes règles, mêmes exceptions au
+# bac à sable, doc) : il passe par les mêmes contrôles (seconde revue). Un
+# Monitor qui ouvre un WebSocket (tool_input.ws) tourne dans le processus
+# claude, hors du bac à sable et de sa liste de domaines : « ask », toujours,
+# comme un WebFetch hors liste (D7).
 #
 # 1. Une commande qui contient les mots « git » et « push » (« git push »,
 #    « git -C x push », « a && git push »…) : REFUSÉE (deny). Sous atelier, il
@@ -33,19 +38,6 @@
 set -uo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
-entree="$(cat 2>/dev/null)" || entree=""
-[ -n "$entree" ] || exit 0
-
-if commande="$(printf '%s' "$entree" | jq -er '.tool_input.command | strings' 2>/dev/null)"; then
-  dossier="$(printf '%s' "$entree" | jq -r '.cwd // empty' 2>/dev/null)" || dossier=""
-elif printf '%s' "$entree" | jq -e . >/dev/null 2>&1; then
-  exit 0 # JSON lisible, mais pas de commande : rien à juger
-else
-  commande="$entree"
-  dossier=""
-fi
-[ -n "$commande" ] || exit 0
-
 # decider <deny|ask> <raison>
 decider() {
   if command -v jq >/dev/null 2>&1; then
@@ -57,6 +49,22 @@ decider() {
   fi
   exit 0
 }
+
+entree="$(cat 2>/dev/null)" || entree=""
+[ -n "$entree" ] || exit 0
+
+if commande="$(printf '%s' "$entree" | jq -er '.tool_input.command | strings' 2>/dev/null)"; then
+  dossier="$(printf '%s' "$entree" | jq -r '.cwd // empty' 2>/dev/null)" || dossier=""
+elif printf '%s' "$entree" | jq -e '(.tool_input | type) == "object" and (.tool_input | has("ws"))' >/dev/null 2>&1; then
+  ws="$(printf '%s' "$entree" | jq -r '.tool_input.ws.url? // empty | strings' 2>/dev/null | tr -cd 'A-Za-z0-9:/._?=&%-' | cut -c1-120)"
+  decider ask "Monitor ouvre un WebSocket vers « ${ws:-adresse illisible} » : hors du bac à sable et de la liste permise, il demande ton clic (contrôle de l'atelier)."
+elif printf '%s' "$entree" | jq -e . >/dev/null 2>&1; then
+  exit 0 # JSON lisible, mais pas de commande : rien à juger
+else
+  commande="$entree"
+  dossier=""
+fi
+[ -n "$commande" ] || exit 0
 
 # Un mot entier : ni lettre, ni chiffre, ni « _ » de chaque côté.
 mot() { [[ $commande =~ (^|[^[:alnum:]_])$1([^[:alnum:]_]|$) ]]; }
