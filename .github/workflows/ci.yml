@@ -68,10 +68,12 @@ jobs:
       - name: Mémoire de Claude, scripts du serveur (statique)
         run: bash tests/deploy/memoire.sh
       # L'atelier (deploy/atelier), partie sans installation : syntaxe et
-      # shellcheck de tous les scripts, réglages imposés, hooks contre un faux
-      # service, commandes à liste fixe (faux ssh), atelier-secret,
-      # atelier-claudemd, atelier-ci, atelier-etat, atelier-update, et creer.sh
-      # contre de faux pct (relance sans dégât, aucun jeton visible nulle part).
+      # shellcheck de tous les scripts, réglages imposés, hooks à travers le
+      # vrai relais contre un faux service, commandes à liste fixe jusqu'au
+      # gardien des clés (faux socat et ssh), atelier-push contre de faux
+      # dépôts GitHub locaux, atelier-secret, atelier-ci, atelier-etat,
+      # atelier-update, et creer.sh contre de faux pct (relance sans dégât,
+      # aucun jeton visible, empreinte de commit exigée).
       # Sans root : id, chown et install sont simulés ; l'étape « Atelier,
       # installation » rejoue ces scripts en vrai root.
       - name: Atelier, scripts du serveur (statique)
@@ -276,14 +278,15 @@ jobs:
       # la même archive (qui porte deploy/atelier, hooks compris) : install.sh
       # sans Tailscale, sans Claude Code ni Rust ; droits et propriétaires du
       # modèle de données, atelier sans sudo, hooks en 0755, unités en place,
-      # réglages imposés à root. Puis, atelier créé, les scripts de root
-      # (atelier-secret, atelier-claudemd, atelier-etat, atelier-update) en
-      # vrai root, avec les vrais droits et propriétaires.
+      # réglages imposés à root, gardien des clés (atelier-cles) hors de portée
+      # d'atelier, y compris par /proc/<pid>/root. Puis, atelier créé, les
+      # scripts de root (atelier-secret, atelier-etat, atelier-update) en vrai
+      # root, avec les vrais droits et propriétaires.
       - name: Atelier, installation
         timeout-minutes: 20
         run: |
           sudo bash tests/deploy/atelier.sh --archive "dashu-${{ matrix.arch }}-linux.tar.gz"
-          sudo bash tests/deploy/atelier.sh --section atelier-secret --section atelier-claudemd \
+          sudo bash tests/deploy/atelier.sh --section atelier-secret \
             --section atelier-etat --section atelier-update
       - uses: actions/upload-artifact@v4
         with:

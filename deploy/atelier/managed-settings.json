@@ -1,5 +1,14 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "ATELIER_RELAIS": "http://127.0.0.1:7311",
+    "PATH": "/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin",
+    "BASH_ENV": "",
+    "ENV": "",
+    "LD_PRELOAD": "",
+    "LD_LIBRARY_PATH": "",
+    "NODE_OPTIONS": ""
+  },
   "permissions": {
     "defaultMode": "auto",
     "disableBypassPermissionsMode": "disable",
@@ -15,19 +24,36 @@
       "WebFetch(domain:doc.rust-lang.org)"
     ],
     "ask": [
-      "Bash(git push *)",
+      "Bash(atelier-push *)",
+      "Bash(atelier-dashu update*)",
+      "Bash(atelier-memoire update*)",
       "Edit(//srv/atelier/profils/*/CLAUDE.md)",
+      "Edit(//srv/atelier/code/**/CLAUDE.md)",
+      "Edit(//srv/atelier/code/**/CLAUDE.local.md)",
+      "Edit(//srv/atelier/code/**/.claude/**)",
+      "Edit(//srv/atelier/cache/**/CLAUDE.md)",
+      "Edit(//srv/atelier/cache/**/.claude/**)",
       "WebSearch"
     ],
     "deny": [
+      "Bash(git push*)",
       "Read(//etc/atelier/**)",
+      "Read(//var/lib/atelier-cles/**)",
       "Read(//run/credentials/**)",
       "Read(//run/atelier/**)",
       "Read(//proc/*/environ)",
+      "Read(//proc/*/root/**)",
+      "Read(//proc/*/cwd/**)",
+      "Read(//proc/*/fd/**)",
+      "Read(//proc/*/map_files/**)",
+      "Read(//proc/*/mem)",
       "Read(//srv/atelier/profils/*/.credentials.json)",
       "Read(//srv/atelier/profils/*/.claude.json)",
+      "Read(//srv/atelier/profils/*/.claude.json.backup*)",
+      "Read(//srv/atelier/profils/*/backups/**)",
       "Read(//home/atelier/.ssh/**)",
       "Edit(//etc/atelier/**)",
+      "Edit(//var/lib/atelier-cles/**)",
       "Edit(//run/credentials/**)",
       "Edit(//run/atelier/**)",
       "Edit(//proc/**)",
@@ -35,6 +61,10 @@
       "Edit(//srv/atelier/profils/*/.claude.json)",
       "Edit(//srv/atelier/profils/*/settings.json)",
       "Edit(//srv/atelier/profils/*/settings.local.json)",
+      "Edit(//srv/atelier/profils/*/skills/**)",
+      "Edit(//srv/atelier/profils/*/agents/**)",
+      "Edit(//srv/atelier/profils/*/commands/**)",
+      "Edit(//srv/atelier/profils/*/output-styles/**)",
       "Edit(//home/atelier/**)"
     ]
   },
@@ -88,7 +118,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/usr/local/lib/atelier/hooks/controle-push.sh",
+            "command": "/usr/local/lib/atelier/hooks/controle-bash.sh",
             "timeout": 10
           }
         ]
@@ -109,12 +139,13 @@
     "enabled": true,
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
-    "enableWeakerNestedSandbox": true,
+    "enableWeakerNestedSandbox": false,
     "excludedCommands": [
-      "git push *",
       "atelier-dashu *",
       "atelier-memoire *",
-      "atelier-portfolio *"
+      "atelier-portfolio *",
+      "atelier-push *",
+      "/usr/local/lib/atelier/hooks/memoire-releve.sh *"
     ],
     "filesystem": {
       "allowWrite": [
@@ -122,12 +153,22 @@
       ],
       "denyRead": [
         "/etc/atelier",
+        "/var/lib/atelier-cles",
         "/run/credentials",
         "/run/atelier",
-        "/proc/*/environ",
-        "/srv/atelier/profils/*/.credentials.json",
-        "/srv/atelier/profils/*/.claude.json",
+        "/srv/atelier/profils/compte1/.credentials.json",
+        "/srv/atelier/profils/compte2/.credentials.json",
+        "/srv/atelier/profils/compte1/.claude.json",
+        "/srv/atelier/profils/compte2/.claude.json",
         "/home/atelier/.ssh"
+      ],
+      "denyWrite": [
+        "/srv/atelier/code/compte1/dashu/CLAUDE.md",
+        "/srv/atelier/code/compte2/dashu/CLAUDE.md",
+        "/srv/atelier/code/compte1/dashu/.claude",
+        "/srv/atelier/code/compte2/dashu/.claude",
+        "/srv/atelier/code/compte1/dashu/.git/hooks",
+        "/srv/atelier/code/compte2/dashu/.git/hooks"
       ]
     },
     "network": {
@@ -144,6 +185,7 @@
     "credentials": {
       "files": [
         { "path": "/etc/atelier/secrets", "mode": "deny" },
+        { "path": "/var/lib/atelier-cles", "mode": "deny" },
         { "path": "/run/credentials", "mode": "deny" },
         { "path": "/srv/atelier/profils/compte1/.credentials.json", "mode": "deny" },
         { "path": "/srv/atelier/profils/compte2/.credentials.json", "mode": "deny" },

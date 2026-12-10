@@ -8,10 +8,16 @@
 #   * l'alerte de fin de connexion : à 5 jours ou moins de la fin, pour
 #     n'importe quel compte, d'après /var/lib/atelier/fin-connexion.txt
 #     (une ligne par compte : « compte1 2027-01-05T10:00:00Z », écrite par
-#     atelier-etat ; ATELIER_FIN_CONNEXION remplace le chemin, pour les tests).
+#     atelier-etat ; ATELIER_FIN_CONNEXION remplace le chemin, pour les tests) ;
+#   * le CLAUDE.md global proposé (SPEC, étape 7, constat I4) : la note
+#     `claude-md-global` de la mémoire porte la version de référence, écrite
+#     par l'orchestrateur du PC. Si elle diffère du CLAUDE.md du profil, elle
+#     est rangée dans $CLAUDE_CONFIG_DIR/memoire/CLAUDE.md.propose et la
+#     session le dit. Rien n'est installé ici : Claude la recopie avec l'outil
+#     Write, et la règle `ask` demande le clic de Rémi.
 #
 # GET /api/contexte?budget=4000, délai de 3 s. Mémoire injoignable : une ligne
-# courte. Sort toujours avec 0, sans jamais afficher le jeton.
+# courte. Sort toujours avec 0. Aucun jeton ici : le relais de l'atelier l'ajoute.
 set -uo pipefail
 
 # shellcheck source=memoire-commun.sh
@@ -45,6 +51,32 @@ alerte_connexion() {
   done < "$f"
 }
 
+# proposition_claudemd : la note claude-md-global, si elle diffère du
+# CLAUDE.md du profil (64 Kio au plus, texte sans octet nul).
+proposition_claudemd() {
+  local propose="$MC_ETAT/CLAUDE.md.propose" actuel="$MC_PROFIL/CLAUDE.md" tmp taille date
+  mc_requete GET /api/notes/claude-md-global "" "" 3 || { rm -f "$propose"; return 0; }
+  tmp="$propose.tmp"
+  printf '%s' "$MC_TEXTE" | jq -j '.body_md // empty' 2>/dev/null | tr -d '\r' > "$tmp" || { rm -f "$tmp"; return 0; }
+  taille="$(wc -c < "$tmp")"
+  if [ "$taille" -eq 0 ] || [ "$taille" -gt 65536 ] || [ "$(tr -d '\000' < "$tmp" | wc -c)" -ne "$taille" ]; then
+    rm -f "$tmp"
+    return 0
+  fi
+  # Mêmes textes au retour à la ligne final près : rien à proposer.
+  if [ -f "$actuel" ] && [ "$(cat "$tmp")" = "$(cat "$actuel")" ]; then
+    rm -f "$tmp" "$propose"
+    return 0
+  fi
+  mv -f "$tmp" "$propose"
+  date="$(printf '%s' "$MC_TEXTE" | jq -r '.updated // empty' 2>/dev/null | tr -cd '0-9T:Z.+-' | cut -c1-25)"
+  {
+    printf 'Le CLAUDE.md global de référence (note claude-md-global de la mémoire%s) diffère de celui de ton profil. ' "${date:+, mise à jour $date}"
+    printf 'Dis-le à Rémi et montre-lui les différences entre %s et %s. ' "$propose" "$actuel"
+    printf "Seulement s'il est d'accord, recopie le fichier proposé tel quel avec l'outil Write dans %s : il cliquera « Autoriser ».\n" "$actuel"
+  }
+}
+
 # trace_hook : une trace que le hook tourne, et si Remote Control est connecté
 # (CLAUDE_CODE_BRIDGE_SESSION_ID posé dans les sous-processus des hooks, d'après
 # la doc). Aucun secret : oui ou non.
@@ -69,6 +101,7 @@ main() {
     printf 'Compte Claude de cette session : %s.\n' "$MC_COMPTE"
   fi
   alerte_connexion 2>/dev/null || true
+  proposition_claudemd 2>/dev/null || true
 }
 
 main || true

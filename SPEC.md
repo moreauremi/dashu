@@ -3040,11 +3040,11 @@ Dec 10, 2026 · @Rémi Moreau
 Rémi veut le moins de gestes possible : cliquer, et changer de compte quand le quota est dépassé. Voici tout ce qu'il fait, une fois l'atelier installé.
 
 1. **Ouvrir l'app Claude** (PC, Mac ou iPhone), onglet **Code**, session `atelier-compte1` (ou `atelier-compte2`). Elle est déjà là : le serveur tourne en permanence. Une nouvelle conversation se crée depuis l'app, sans rien toucher au serveur.
-2. **Cliquer « Autoriser »** quand l'app demande une validation : un `git push`, une modification du CLAUDE.md, une adresse web hors de la liste permise. Le reste passe sans question.
+2. **Cliquer « Autoriser »** quand l'app demande une validation : un push (`atelier-push`, avec l'empreinte et le titre du commit), une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`), une modification d'un CLAUDE.md ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
 3. **Changer de compte dans l'app** quand Claude dit « bascule » (alerte du gardien à 95 % et 98 %) ou quand la limite est atteinte. La session de l'autre compte est déjà en ligne : elle repart avec la mémoire commune (le contexte est injecté au démarrage). **C'est une nouvelle conversation, pas la suite de l'ancienne** : l'historique reste chez le compte quitté. Le code commité se récupère sans geste (chaque compte a son dossier de travail, sur la même machine). Le travail non commité reste où il est : le CLAUDE.md de l'atelier demande à Claude de committer avant de dire « bascule ».
 4. **Reconnecter un compte, environ une fois par mois et par compte.** Claude prévient 5 jours avant, avec la date. Le geste : ouvrir la console du conteneur `atelier` dans Proxmox (interface web, utilisable depuis le téléphone) et taper `atelier-connexion compte1` (ou `compte2`) : un lien à ouvrir, un code à coller. La session reprend toute seule. La doc n'indique pas de `/login` depuis l'app (voir « Points ouverts ») : la console reste le seul chemin prévu.
 
-Rien d'autre. Pas de mise à jour à lancer, pas de commande de mémoire ou de GitHub, pas de terminal au jour le jour.
+Rien d'autre. Pas de mise à jour à lancer, pas de commande de mémoire ou de GitHub, pas de terminal au jour le jour. Deux gestes uniques, à l'installation, décrits clic par clic dans le README : la règle d'accès Tailscale (étiquette `tag:atelier`) et la règle de branche sur GitHub.
 
 ## Contexte
 
@@ -3060,13 +3060,15 @@ Rémi ne veut plus rien installer ni reconnecter sur chacun de ses appareils (PC
 
 ### Étape 1 : une commande pour tout créer (`creer.sh`)
 
-Rémi tape une seule commande, **sur l'hôte Proxmox** (`root@pve`) :
+Rémi tape une seule commande, **sur l'hôte Proxmox** (`root@pve`), avec l'empreinte `C` d'un commit relu (l'orchestrateur la lui donne, remplie) :
 
 ```
-curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/atelier/creer.sh | bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier/creer.sh" | bash -s -- --commit "$C"
 ```
 
-- **Le script vient toujours de GitHub. Rien de l'atelier ne s'exécute en root sur l'hôte** : ni script, ni fichier, ni sortie lue comme du code. Ce que l'hôte lit dans les conteneurs (état, listes) n'est jamais exécuté. Tout est dans des fonctions, appelées par la dernière ligne : avec `curl … | bash`, bash lit le script en entier avant d'agir.
+- **Le script vient de GitHub, à un commit relu, jamais de `v1`** (constat I3). L'atelier peut écrire `v1` (étape 8) : un script pris sur `v1` et lancé en root sur l'hôte serait un chemin de l'atelier vers l'hôte. `creer.sh` refuse de démarrer sans `--commit <40 caractères>`. Tout ce qu'il fait installer vient du **même commit** : `install.sh` de l'atelier (qui prend ses fichiers dans l'archive des sources de ce commit, `github.com/moreauremi/dashu/archive/<C>.tar.gz`, et note `C` dans `/etc/atelier/commit`) et `memoire-admin`. Changer de `C` suppose de relire `git log -p <ancien>..<nouveau> -- deploy/`.
+- **Rien de l'atelier ne s'exécute en root sur l'hôte** : ni script, ni fichier, ni sortie lue comme du code. Ce que l'hôte lit dans les conteneurs (état, listes) n'est jamais exécuté, et le texte venu d'un conteneur passe par un filtre qui retire les caractères de contrôle avant l'écran (m4). Tout est dans des fonctions, appelées par la dernière ligne : avec `curl … | bash`, bash lit le script en entier avant d'agir.
 - **Il se relance sans risque.** Chaque étape regarde d'abord ce qui existe, dit `✔ déjà fait` et passe. Il répare ou complète : un conteneur arrêté est redémarré, un montage ou une ligne `/dev/net/tun` manquants sont remis, un jeton absent est recréé. Il ne recrée jamais un conteneur, un montage, une clé ou une connexion qui marchent, et ne touche jamais aux données de `/srv/atelier`.
 - Les questions sont lues sur le terminal (`/dev/tty`), pas sur l'entrée du script. Sans terminal, il s'arrête avant de rien créer.
 
@@ -3074,20 +3076,21 @@ curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/atelier/
 
 1. **Numéro du conteneur** : celui du conteneur qui s'appelle déjà `atelier`, sinon 123 s'il est libre (`pct status 123` répond « does not exist ») **et libre de toute VM aussi** (le numéro est partagé entre conteneurs et machines virtuelles), sinon `pvesh get /cluster/nextid`.
 2. **Création** : Debian 13, non privilégié, `nesting=1`, 2 cœurs, 4 Go de mémoire, 1 Go d'échange, 8 Go sur `local-lvm`, `onboot`, disque de 40 Go sur `ssd2` monté sur `/srv/atelier`, `/dev/net/tun` ajouté (deux lignes dans `/etc/pve/lxc/<n°>.conf`, posées une fois), démarrage. Le modèle Debian est téléchargé par `pveam` s'il manque.
-3. **Installation dans le conteneur** : `pct exec` lance, **dans le conteneur**, `install.sh` de l'atelier, téléchargé depuis GitHub (voir étape 2), avec `--sans-tailscale` : Tailscale n'est installé et relié qu'à l'étape 4, là où Rémi ouvre son lien.
+3. **Installation dans le conteneur** : `pct exec` lance, **dans le conteneur**, `install.sh` de l'atelier, téléchargé depuis GitHub au commit `C` (voir étape 2), avec `--sans-tailscale --commit C` : Tailscale n'est installé et relié qu'à l'étape 4, là où Rémi ouvre son lien. Un atelier installé depuis un autre commit est réinstallé.
 4. **Tailscale** : installé puis relié ici, première question de Rémi (voir plus bas). L'adresse Tailscale de l'atelier, lue dans le conteneur, doit être dans `100.64.0.0/10` ; sinon le script s'arrête.
-5. **La mémoire** (conteneur `memoire`, trouvé par son nom comme dans `deploy/hermes/install.sh`) : son `install.sh` n'est relancé que si `memoire-admin` manque (avec `--sans-tailscale` : la mémoire est déjà sur le tailnet) ; il y pose `memoire-admin` (étape 9) et ses scripts à jour. `creer.sh` y installe aussi `openssh-server` s'il manque, pour recevoir une clé SSH.
+   4 bis. **Règle d'accès** (constat I7) : le script vérifie que l'atelier porte l'étiquette `tag:atelier`. Sinon, `✘ 4b`, avec le texte exact à coller dans la politique du tailnet (les adresses de dashu, memoire et portfolio lues sur le tailnet) et le geste pour étiqueter la machine ; les autres étapes continuent. Geste unique de Rémi, décrit clic par clic dans le README.
+5. **La mémoire** (conteneur `memoire`, trouvé par son nom) : `memoire-admin` **du commit `C`** est téléchargé sur l'hôte comme une donnée (jamais exécuté là) et posé tel quel dans le conteneur (`pct push`, root, 0755), s'il diffère de celui en place (constat I8). L'`install.sh` de la mémoire n'est plus relancé. `memoire-jeton` doit déjà exister. `creer.sh` y installe aussi `openssh-server` s'il manque, pour recevoir une clé SSH.
 6. **Jetons** : `atelier` (écriture) et `atelier-auto` (journal) sont créés dans la mémoire, puis **écrits directement dans le conteneur `atelier`**, sans jamais passer par les yeux ni les mains de Rémi (voir « Les jetons ne sont jamais vus »).
-7. **Clés SSH à commande forcée** vers dashu, la mémoire et le portfolio (étape 9) : générées dans l'atelier, autorisées dans chaque cible, clés d'hôte notées. **La clé publique et l'adresse IP lues dans un conteneur sont validées** (une seule ligne `ssh-ed25519 …` ; une adresse de `100.64.0.0/10`) **avant toute écriture dans un autre conteneur** : ce que l'hôte lit est une donnée, jamais exécutée.
+7. **Clés SSH à commande forcée** vers dashu, la mémoire et le portfolio (étape 9) : générées dans l'atelier **sous `atelier-cles`, le gardien des clés** (étape 10), autorisées dans chaque cible, clés d'hôte notées chez le gardien. **La clé publique et l'adresse IP lues dans un conteneur sont validées** (une seule ligne `ssh-ed25519 …` ; une adresse de `100.64.0.0/10`) **avant toute écriture dans un autre conteneur** : ce que l'hôte lit est une donnée, jamais exécutée.
 8. **GitHub** : deuxième question de Rémi.
-9. **Services** : `atelier@compte1`, `atelier@compte2`, les timers (état, mises à jour, Taildrop).
+9. **Services** : `atelier@compte1`, `atelier@compte2`, les timers (état, mises à jour), la socket du gardien des clés et le relais de la mémoire.
 10. **Connexions** : troisième question de Rémi (une par compte) ; le premier lancement de Remote Control se fait seul (étape 3).
 11. **Récapitulatif** `✔` / `✘`, et la commande exacte pour entrer dans le conteneur. Le code de sortie est non nul s'il reste un `✘`.
 
 **Ce qu'il demande à Rémi, et rien d'autre, dans cet ordre :**
 
-1. **Un lien Tailscale** à ouvrir, pour relier l'atelier à son tailnet (nom `atelier`, jamais étiqueté : Taildrop, étape 7, n'accepte que ses appareils personnels).
-2. **GitHub** (décision D3) : le script affiche une clé publique et le lien exact `https://github.com/moreauremi/dashu/settings/keys/new`. Rémi la colle, coche « Allow write access », valide. Le script attend tout seul (il vérifie l'accès toutes les 5 secondes, 10 minutes au plus) : pas de touche à presser. La vérification d'écriture est un `git push --dry-run` vers `refs/heads/atelier-essai-ecriture` (une branche qui n'existe pas et que le test ne crée pas) ; qu'un essai à blanc contrôle bien le droit d'écriture est à confirmer contre GitHub (voir « Points ouverts »).
+1. **Un lien Tailscale** à ouvrir, pour relier l'atelier à son tailnet (nom `atelier`). L'étiquette `tag:atelier` se pose ensuite une fois, avec la règle d'accès (4 bis).
+2. **GitHub** (décision D3) : le script affiche une clé publique (celle du gardien des clés) et le lien exact `https://github.com/moreauremi/dashu/settings/keys/new`. Rémi la colle, coche « Allow write access », valide. Le script attend tout seul (il vérifie l'accès toutes les 5 secondes, 10 minutes au plus) : pas de touche à presser. La vérification d'écriture est un `git push --dry-run` vers `refs/heads/atelier-essai-ecriture` (une branche qui n'existe pas et que le test ne crée pas) ; qu'un essai à blanc contrôle bien le droit d'écriture est à confirmer contre GitHub (voir « Points ouverts »).
 3. **La connexion de `compte1`, puis de `compte2`** : un lien à ouvrir, un code à coller, chacune. Le script dit quel compte choisir dans le navigateur.
 
 **Les jetons ne sont jamais vus.**
@@ -3099,10 +3102,11 @@ curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/atelier/
 ### Étape 2 : le conteneur et Claude Code
 
 - Debian 13, **non privilégié**, `nesting=1` (systemd et le bac à sable en ont besoin), Tailscale (`/dev/net/tun`).
-- `install.sh` de l'atelier ne pose aucune question. Il tourne dans le conteneur, sur le modèle de `deploy/memoire/install.sh` : archive du canal `v1` vérifiée par `SHA256SUMS`, paquets (`tmux`, `git`, `jq`, `curl`, `bubblewrap`, `socat`, `build-essential`, Node.js, Rust sous `atelier`), Tailscale, utilisateur, dossiers, services.
+- `install.sh` de l'atelier ne pose aucune question. Il tourne dans le conteneur : fichiers de l'archive des sources du commit donné (`--commit`, exigé ; `--archive` pour la CI), paquets (`tmux`, `git`, `jq`, `curl`, `bubblewrap`, `socat`, `python3`, `build-essential`, Node.js, Rust sous `atelier`), Tailscale, utilisateurs, dossiers, clone de dashu, services. Il vérifie aussi que le bac à sable peut monter un `/proc` neuf (étape 10).
 - Utilisateur système `atelier`, sans `sudo`, sans mot de passe. Claude tourne sous ce compte ; root n'est utilisé que par les scripts d'installation et par Rémi.
+- Utilisateur système **`atelier-cles`**, le gardien des clés (étape 10) : sans shell (`nologin`), sans mot de passe, hors du groupe `atelier`.
 - Claude Code s'installe par le **dépôt apt signé d'Anthropic** (canal `stable`, empreinte de clé `31DDDE24…BAA929FF1A7ECACE` vérifiée). Le binaire appartient à root : Claude ne peut pas le remplacer. Mises à jour : étape 5.
-- Données sur le second disque : `/srv/atelier`, avec `profils/compte1`, `profils/compte2` (un `CLAUDE_CONFIG_DIR` par compte : réglages, `CLAUDE.md`, historique, identifiant de connexion), `code/compte1`, `code/compte2` (dossiers de travail, étape 3) et `cache` (Cargo et npm).
+- Données sur le second disque : `/srv/atelier`, avec `profils/compte1`, `profils/compte2` (un `CLAUDE_CONFIG_DIR` par compte : réglages, `CLAUDE.md`, historique, identifiant de connexion), `code/compte1`, `code/compte2` (dossiers de travail, étape 3, chacun avec son clone `dashu/`) et `cache` (Cargo, npm, dépôts d'essai).
 
 ### Étape 3 : un serveur Remote Control par compte, dans tmux, sous systemd
 
@@ -3145,16 +3149,16 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 
 | Moment | Script | Rôle |
 | --- | --- | --- |
-| `SessionStart` | `memoire-contexte.sh` | `GET /api/contexte?budget=4000`, délai 3 s ; ajoute le compte et l'alerte de fin de connexion |
+| `SessionStart` | `memoire-contexte.sh` | `GET /api/contexte?budget=4000`, délai 3 s ; ajoute le compte, l'alerte de fin de connexion et le CLAUDE.md global proposé (étape 7) |
 | `UserPromptSubmit` | `memoire-gardien.sh` | Affiche `memoire-alerte.txt` du profil, s'il existe |
 | `SubagentStop` (async) | `memoire-run.sh` | Dépose le run (JSON lines), file d'attente de 20 dépôts et 7 jours ; **filtre les secrets** (étape 10) |
-| `PreToolUse` (Bash) | `controle-push.sh` | Demande un clic pour toute commande qui contient `git` et `push` (étape 7) |
+| `PreToolUse` (Bash) | `controle-bash.sh` | Refuse `git push` ; exige que les commandes hors du bac à sable soient écrites seules et telles quelles ; demande un clic pour `atelier-push` (avec le titre du commit) et pour `update` (étapes 7 et 8) |
 | `PreToolUse` (`WebFetch`) | `controle-web.sh` | Demande un clic pour tout domaine hors de la liste permise (D7, étape 7) |
 | Barre d'état | `memoire-statusline.sh` | Lit `rate_limits`, écrit le cache et l'alerte, envoie le relevé (une fois par minute) |
 | À la main | `memoire-releve.sh` | Même relevé, à partir de pourcentages donnés |
 
 - **`memoire-contexte.sh` écrit en texte simple** (la sortie standard de `SessionStart` est ajoutée telle quelle au contexte, doc), pas en JSON. **État des hooks** (file d'attente des runs, cache, alerte, trace) dans `$CLAUDE_CONFIG_DIR/memoire/`.
-- Code commun dans `memoire-commun.sh` (curl, jq). Le jeton `atelier-auto` (journal) vient du fichier de credential du service (étape 10), jamais d'une variable d'environnement, jamais affiché ni écrit.
+- Code commun dans `memoire-commun.sh` (curl, jq). **Aucun jeton dans les hooks** : ils parlent au relais local de l'atelier (`ATELIER_RELAIS`, `http://127.0.0.1:7311`, fixé par les réglages imposés), qui ajoute le jeton `atelier-auto` (étape 10).
 - **Étiquette du compte** : fixée par le service (`MEMOIRE_COMPTE=%i`), les mêmes `compte1` et `compte2` que sur le PC. Au démarrage, `atelier-etat` compare l'`accountUuid` du profil à celui noté la première fois ; s'il change (mauvais compte connecté dans un profil), il le signale au lieu d'étiqueter faux.
 - **Les hooks tournent bien en Remote Control** : la doc dit que `CLAUDE_CODE_BRIDGE_SESSION_ID` est posé « dans les sous-processus des hooks » tant que Remote Control est connecté. À vérifier quand même par un critère.
 - **La barre d'état, elle, n'est pas documentée en mode serveur** (« no local interactive session »). Le script laisse une trace (`barre-vue.txt`, comme sur le PC) ; `memoire-contexte.sh` en laisse une autre (`contexte-vu.txt`). Les deux notent `bridge=oui` ou `bridge=non` selon que `CLAUDE_CODE_BRIDGE_SESSION_ID` est posé : c'est ainsi qu'on saura, sur place, si les hooks tournent bien en Remote Control. Si elle ne tourne pas : voir « Points ouverts » ; on n'utilise aucune API non documentée.
@@ -3164,17 +3168,18 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 
 - **Réglages imposés** dans `/etc/claude-code/managed-settings.json` (à root, lecture seule pour `atelier`). Claude ne peut ni les modifier ni les contourner par un réglage de projet ou d'utilisateur :
   - `permissions.defaultMode: "auto"` et `--permission-mode auto` : le mode `auto`, comme sur le PC (D4). Un classifieur relit chaque action risquée avant qu'elle parte ; il est disponible sur tous les forfaits (doc), et la doc dit que sur Pro ses vérifications ne sont pas facturées en plus ;
-  - `permissions.ask` : `Bash(git push *)`, `Edit(//srv/atelier/profils/*/CLAUDE.md)` ; les règles `ask` passent **avant** le classifieur, donc l'app demande toujours un clic (doc) ;
+  - `permissions.ask` : `Bash(atelier-push *)`, `Bash(atelier-dashu update*)`, `Bash(atelier-memoire update*)` (I2), `Edit(//srv/atelier/profils/*/CLAUDE.md)`, et dans les dossiers de travail et le cache `Edit(…/**/CLAUDE.md)`, `Edit(…/**/CLAUDE.local.md)`, `Edit(…/**/.claude/**)` (I6 ; la doc dit que les règles `Edit` valent pour Write aussi) ; les règles `ask` passent **avant** le classifieur, donc l'app demande toujours un clic (doc) ;
+  - `permissions.deny` : `Bash(git push*)` ; Read et Edit sur les secrets (étape 10) ; Edit sur `skills/`, `agents/`, `commands/`, `output-styles/` et `settings*.json` des profils ;
+  - `env` : `ATELIER_RELAIS`, `PATH` (chemins du système d'abord, `~/.cargo/bin` en dernier, m3), et `BASH_ENV`, `ENV`, `LD_PRELOAD`, `LD_LIBRARY_PATH`, `NODE_OPTIONS` vides : un réglage de projet ne peut ni détourner les hooks ni glisser un programme dans un processus hors du bac à sable (une clé des réglages imposés l'emporte sur tout autre niveau, doc) ;
   - `permissions.disableBypassPermissionsMode: "disable"`, `allowManagedPermissionRulesOnly: true` (Claude ne peut pas s'ajouter de règle d'autorisation) et `allowManagedHooksOnly: true` (aucun hook posé par Claude ne tourne) ;
   - hooks et `statusLine` (étape 6), bac à sable (étape 10), `autoMemoryEnabled: false`.
-- **Un `git push` se valide d'un clic « Autoriser »** dans l'app (D4). La règle `Bash(git push *)` ne reconnaît que les commandes écrites ainsi : `git -C x push` ou `git -c … push` lui échappent (doc). Deux garde-fous : le hook `controle-push.sh` (il lit la commande entière et demande un clic dès que `git` et `push` y figurent), et surtout la clé GitHub (étape 8), qui ne peut servir qu'à une commande `git push *` écrite telle quelle, donc validée.
+- **Un push se valide d'un clic « Autoriser »** dans l'app (D4), sur `atelier-push <empreinte>` : l'app montre l'empreinte, le hook ajoute le titre du commit, et la cible ne dépend de rien que Claude puisse écrire (étape 8). `git push` est refusé (règle `deny` et hook : `git -C x push` ou `git -c … push` échappent à la règle, pas au hook) ; il n'y a de toute façon aucune clé sous `atelier`.
+- **Commandes composées (I9)**. La doc dit qu'une commande ne sort du bac à sable que si **chacune** de ses parties est une exception, et qu'un `cd`, une redirection ou un `$(…)` la gardent dedans. Le hook `controle-bash.sh` ferme le trou même si ce n'était pas le cas : toute commande qui cite `atelier-dashu`, `atelier-memoire`, `atelier-portfolio`, `atelier-push`, le client ou la socket du gardien, ou `memoire-releve.sh` doit être exactement l'une des formes permises, sinon elle est refusée.
 - **CLAUDE.md en deux parties** :
   - `/etc/claude-code/CLAUDE.md` (versionné dans `deploy/atelier/CLAUDE-atelier.md`, public, sans rien de privé) : ce qui change sur l'atelier. Pas de `get_usage` (quota par la barre d'état ou `memoire-releve.sh`), pas de navigateur ni de session annexe, commandes `atelier-dashu`, `atelier-memoire`, `atelier-portfolio`, `atelier-ci`, jamais d'épinglage, commiter avant de dire « bascule ».
-  - **Le CLAUDE.md global de Rémi vit dans l'atelier**, un par profil, `/srv/atelier/profils/<compte>/CLAUDE.md` (D5). Claude peut le modifier, mais seulement avec un clic (règle `ask` ci-dessus) ; l'écriture par Bash est impossible, le bac à sable n'écrit que dans le dossier de travail.
-- **Copie initiale, sans aucun geste de Rémi** : l'orchestrateur envoie le fichier du PC par **Taildrop** (le partage de fichiers de Tailscale entre ses propres appareils). Sur le PC, en PowerShell : `tailscale file cp "$env:USERPROFILE\.claude\CLAUDE.md" atelier:`.
-  - `atelier-taildrop.timer` (toutes les 2 minutes, root) lance `tailscale file get --conflict=overwrite /var/lib/atelier/taildrop`, puis `atelier-claudemd`, qui **n'installe qu'un fichier nommé exactement `CLAUDE.md`** (fichier ordinaire, 64 Kio au plus, texte UTF-8) dans les deux profils, à `atelier` en 0644. L'ancien est gardé une fois (`CLAUDE.md.avant-taildrop`). Tout autre fichier est effacé et noté dans le journal.
-  - Taildrop n'accepte que des fichiers venus des appareils personnels de Rémi ; ni un appareil partagé, ni un appareil étiqueté (doc). `tailscale file cp` existe dans le client Windows (vérifié sur le PC, version 1.104.7).
-- **Mémoire par MCP** : serveur `memoire` dans le `.claude.json` de chaque profil, avec un `headersHelper` (script de root, `/usr/local/lib/atelier/memoire-entetes`) qui lit le jeton `atelier` dans le credential du service et écrit l'en-tête `Authorization`. Le jeton n'est dans aucune variable d'environnement (étape 10). **Pourquoi le profil et pas les réglages imposés** : la doc décrit `headersHelper` en portée utilisateur, où il tourne sans condition de confiance ; `managedMcpServers` le refuse. Le serveur MCP reste donc dans le `.claude.json` du profil, posé par `atelier-connexion`.
+  - **Le CLAUDE.md global de Rémi vit dans l'atelier**, un par profil, `/srv/atelier/profils/<compte>/CLAUDE.md` (D5). Claude peut le modifier, mais seulement avec un clic (règle `ask` ci-dessus) ; l'écriture par Bash est impossible (le bac à sable protège le contenu de `CLAUDE_CONFIG_DIR`, doc).
+- **Copie depuis le PC, sans geste de Rémi, jamais installée seule** (constat I4, Taildrop retiré). La version de référence est la note `claude-md-global` de la mémoire, que l'orchestrateur du PC tient à jour quand le CLAUDE.md du PC change. Au démarrage d'une session, `memoire-contexte.sh` la lit par le relais (`GET /api/notes/claude-md-global`, jeton journal, ce seul chemin) ; si elle diffère du CLAUDE.md du profil (64 Kio au plus, sans octet nul), il la range dans `$CLAUDE_CONFIG_DIR/memoire/CLAUDE.md.propose` et le dit à Claude, qui montre les différences à Rémi et, s'il est d'accord, la recopie avec Write : un clic. Qui que soit l'auteur de la note (l'orchestrateur, ou une injection qui l'aurait réécrite), rien n'entre sans ce clic. Taildrop disparaît : l'atelier étiqueté `tag:atelier` (I7) ne peut plus en recevoir, et il ne savait pas qui envoyait.
+- **Mémoire par MCP** : serveur `memoire` dans le `.claude.json` de chaque profil, adresse `http://127.0.0.1:7311/mcp` : le relais local (étape 10). Ni jeton, ni `headersHelper` côté `atelier`. Le serveur MCP reste dans le `.claude.json` du profil, posé par `atelier-connexion`.
 - **Web (D7)** : `WebFetch` permis sans question vers `code.claude.com`, `platform.claude.com`, `support.claude.com`, `github.com`, `docs.github.com`, `raw.githubusercontent.com`, `crates.io`, `docs.rs`, `doc.rust-lang.org` (la doc de `std` ; `docs.rs/std` y renvoie, à vérifier) ; demandé partout ailleurs. `WebSearch` : demandé.
   - **Pourquoi un hook et pas une règle `ask`** : une règle `ask` générale sur `WebFetch` annulerait la liste permise (l'ordre est `deny`, puis `ask`, puis `allow`), et en mode `auto` un domaine hors liste passerait par le classifieur au lieu de demander un clic. D'où le hook `PreToolUse` `controle-web.sh` (matcher `WebFetch`), qui demande un clic pour tout domaine hors de la liste.
   - **Réseau du bac à sable** : les domaines `WebFetch` permis s'ajoutent à ceux du réseau du bac à sable (doc), et `allowManagedDomainsOnly: true` bloque tout le reste.
@@ -3183,19 +3188,19 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 
 Claude doit pouvoir cloner, committer, pousser sur `moreauremi/dashu` et suivre la CI. Le dépôt est public.
 
-- **Clé de déploiement** (« deploy key » : une clé SSH attachée à un seul dépôt, avec ou sans droit d'écriture ; elle n'expire pas, doc). Générée dans l'atelier (`~/.ssh/atelier-deploy`, ed25519, sans phrase de passe) ; Rémi ne colle que la clé publique (étape 1).
-- **Le fetch passe par HTTPS** (dépôt public, aucun identifiant, dans le bac à sable) ; seul le **push** passe par SSH : `/etc/gitconfig` (à root) réécrit les adresses de push (`pushInsteadOf`), fixe `core.sshCommand` (clé, `IdentitiesOnly`, `StrictHostKeyChecking=yes`, `known_hosts` rempli par les clés SSH publiées par `api.github.com/meta`) et pointe `core.hooksPath` vers un dossier vide de root.
-- **`/etc/gitconfig` ne suffit pas.** Le bac à sable ne protège `.git/config` et `.git/hooks` que dans le dossier de travail lui-même (doc, « Protected paths ») : ceux des clones restent écrivables, et un `.git/config` piégé passerait avant le réglage de root. `atelier-serveur` impose donc aussi des variables d'environnement, qui passent avant tout fichier de configuration :
-  - `GIT_SSH_COMMAND` (la clé, `IdentitiesOnly`, `StrictHostKeyChecking=yes`) et `GIT_ALLOW_PROTOCOL=ssh:https` ;
-  - `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*` et `GIT_CONFIG_VALUE_*` : `core.hooksPath` (dossier vide de root), `core.fsmonitor` (faux), `credential.helper` (vide), `push.gpgSign` (faux), `push.recurseSubmodules` (non) ;
-  - `GIT_ASKPASS=/bin/false` (et `GIT_TERMINAL_PROMPT=0`).
-- **`git push *` est la seule commande hors du bac à sable** (`sandbox.excludedCommands`, comme la doc le montre pour git sur SSH) : le bac à sable n'a pas de route directe vers le port 22, et il cache `~/.ssh`. Une commande qui ajoute un `cd`, un `git -C` ou une substitution reste dans le bac à sable : elle échoue faute de clé. La clé ne sert donc qu'à une commande `git push *` écrite telle quelle, que la règle `ask` soumet à un clic.
+- **Clé de déploiement** (« deploy key » : une clé SSH attachée à un seul dépôt, avec ou sans droit d'écriture ; elle n'expire pas, doc). Générée dans l'atelier **sous `atelier-cles`** (`/var/lib/atelier-cles/ssh/atelier-deploy`, ed25519, sans phrase de passe) ; Rémi ne colle que la clé publique (étape 1). `atelier` ne peut pas la lire.
+- **Le fetch passe par HTTPS** (dépôt public, aucun identifiant, dans le bac à sable). `/etc/gitconfig` (à root) pointe `core.hooksPath` vers un dossier vide de root. Comme le `.git/config` d'un clone l'emporte sur lui et s'écrit depuis le bac à sable, `atelier-serveur` impose aussi `GIT_CONFIG_*` (`core.hooksPath`, `core.fsmonitor`, `credential.helper`, `push.*`), `GIT_ALLOW_PROTOCOL=https` et `GIT_ASKPASS=/bin/false`.
+- **Le push passe par une seule commande, `atelier-push <empreinte>`** (constats B1 et I1), hors du bac à sable (`excludedCommands`) et soumise à un clic (`ask`) :
+  1. sous `atelier`, elle prépare un **bundle** git (un paquet des commits à envoyer) **sans exécuter git dans le clone** : un dépôt nu temporaire, à elle, emprunte les objets du clone (`objects/info/alternates`) ; ni le `.git/config` du clone, ni ses crochets, ni ses variables ne jouent ;
+  2. elle l'envoie au **gardien des clés** (étape 10) par sa socket ;
+  3. le gardien, sous `atelier-cles`, importe le paquet dans **son** dépôt nu (configuration à lui, objets vérifiés), lit `v1` sur GitHub en HTTPS anonyme, vérifie que le paquet porte exactement l'empreinte demandée et que ce commit **descend** de `v1`, puis pousse `<empreinte>:refs/heads/v1` vers `git@github.com:moreauremi/dashu.git`, adresse et branche écrites dans le script, sans `+`, sans étiquette, sans crochet. Un commit qui ne descend pas de `v1` (ce serait un force-push) est refusé.
+  Pourquoi une socket et pas `sudo` : `NoNewPrivileges=yes` (service `atelier@`) interdit tout programme setuid, et une socket activée par systemd (`root:atelier`, 0660, une instance par connexion) n'ajoute aucun binaire privilégié ; la demande tient en une ligne d'une liste fermée.
 - **Suivre la CI sans jeton de plus** : l'API de GitHub répond sans authentification pour un dépôt public (essayé sur `GET /repos/moreauremi/dashu/actions/runs?branch=v1` : 200 ; limite de 60 requêtes par heure et par adresse IP, doc). `atelier-ci` (commande de root, dans le bac à sable : `curl` vers `api.github.com`) rend l'état du dernier run de `v1` (en cours, vert, rouge, avec le lien), garde la réponse 20 secondes et refuse d'appeler plus d'une fois toutes les 20 secondes : une CI de 5 minutes coûte 15 requêtes.
 - **Révocation** : supprimer la clé dans les réglages du dépôt coupe le push ; rien d'autre ne change. Le même pire cas qu'un jeton volé (pousser sur ce dépôt), sans date d'expiration à renouveler.
 
 ### Étape 9 : accès aux autres conteneurs
 
-Toujours par **clé SSH à commande forcée**, une clé par cible, générée dans l'atelier, avec `restrict,from="<IP Tailscale de l'atelier>",command="…"` (le `from` est rempli par `creer.sh`). Les clés privées sont dans `~/.ssh` (caché au bac à sable, refusé à l'outil Read). Claude n'appelle jamais `ssh` : il passe par trois commandes installées par root, **hors du bac à sable** (`excludedCommands`), qui ne transmettent qu'une action de leur liste. Le serveur refuse de toute façon tout le reste : la liste est vérifiée des deux côtés.
+Toujours par **clé SSH à commande forcée**, une clé par cible, générée dans l'atelier, avec `restrict,from="<IP Tailscale de l'atelier>",command="…"` (le `from` est rempli par `creer.sh`). Les clés privées sont **chez le gardien des clés** (`/var/lib/atelier-cles/ssh`, étape 10) : `atelier` ne peut pas les lire. Claude n'appelle jamais `ssh` : il passe par trois commandes installées par root, **hors du bac à sable** (`excludedCommands`), qui ne transmettent qu'une action de leur liste au gardien ; le gardien la vérifie encore et lance `ssh` avec sa clé. Le serveur en face refuse de toute façon tout le reste : la liste est vérifiée trois fois. `atelier-dashu update` et `atelier-memoire update` demandent un clic (I2) ; les actions de lecture, `restart` et `backup` n'en demandent pas (ni code nouveau, ni donnée lue ou effacée).
 
 | Commande | Cible | Actions |
 | --- | --- | --- |
@@ -3207,44 +3212,59 @@ Les conteneurs sont trouvés par leur nom. Révoquer l'atelier pour une cible : 
 
 ### Étape 10 : bac à sable et secrets
 
-- **Les secrets ne sont jamais dans l'environnement d'un processus.** Le bac à sable d'un conteneur non privilégié exige `enableWeakerNestedSandbox`, qui monte le `/proc` du conteneur au lieu d'un neuf : la doc dit qu'il « expose des informations sur les processus » aux commandes du bac à sable. Un jeton passé par `EnvironmentFile=` se lirait dans `/proc/<pid>/environ` du processus `claude`, qui appartient au même compte. Donc :
-  - `/etc/atelier/secrets/MEMOIRE_TOKEN` et `MEMOIRE_TOKEN_AUTO`, **à root en 0600**, dans un dossier à root en 0700 ; `atelier` ne peut pas les lire ;
-  - le service les reçoit par `LoadCredential=` : systemd en fait une copie dans `/run/credentials/atelier@<compte>.service/`, que lisent le service et ses hooks ; le bac à sable la masque (`filesystem.denyRead`), et l'outil Read la refuse ;
-  - le hook et le `headersHelper` y lisent le jeton ; aucune variable ne le porte.
-- **Bac à sable** (bubblewrap) pour toutes les commandes Bash : `sandbox.enabled`, `allowUnsandboxedCommands: false` (le bac à sable devient obligatoire : un dépôt ne peut plus l'assouplir), `failIfUnavailable: true`, `enableWeakerNestedSandbox: true`. Réseau limité à `github.com`, `api.github.com`, `crates.io`, `static.crates.io`, `index.crates.io`, `registry.npmjs.org`. Écriture dans le dossier de travail du compte et dans `/srv/atelier/cache` (`CARGO_HOME`, cache npm). Exceptions (`excludedCommands`) : `git push *` (étape 8), `atelier-dashu *`, `atelier-memoire *`, `atelier-portfolio *`.
-- **Le bac à sable ne protège pas l'outil Read ni l'outil Edit** (doc : « A `denyRead` entry doesn't stop the Read tool »). Règles de permission en plus : `Read` refusé sur `//etc/atelier/**`, `//run/credentials/**`, `//run/atelier/**`, `//proc/*/environ`, `//srv/atelier/profils/*/.credentials.json`, `//srv/atelier/profils/*/.claude.json`, `//home/atelier/.ssh/**` ; `Edit` refusé sur les mêmes chemins (avec `//proc/**` en entier), sur `//home/atelier/**` et sur `settings.json` et `settings.local.json` des profils. **`Read(//proc/*/environ)` et non `//proc/**`** : refuser tout `/proc` casserait cargo et node dans le bac à sable. **`/run/atelier/**` est refusé à Read, à Edit et au bac à sable** (`denyRead`), parce que la socket tmux des serveurs y vit : un `tmux send-keys` depuis une commande de Claude sortirait sinon du bac à sable. `credentials.files` en `deny` sur les mêmes chemins pour Bash. `/etc/gitconfig`, `/etc/claude-code/**` et le dossier des hooks sont à root.
+- **Le gardien des clés (constat B1, décision de Rémi du 10 décembre 2026).** La revue a montré que, depuis le bac à sable « imbriqué », `/proc/<pid>/root` (et `cwd`, `fd`) d'un processus du **même utilisateur** donne la vue de ce processus, hors du bac à sable : tout fichier lisible par `atelier` l'était donc par une commande de Claude. D'où un second utilisateur système, **`atelier-cles`** (sans shell, sans mot de passe, hors du groupe `atelier`), qui détient **seul** :
+  - la clé de déploiement GitHub et les trois clés SSH (dashu, memoire, portfolio), dans `/var/lib/atelier-cles` (0700) ;
+  - par son **relais**, les deux jetons de la mémoire.
+  Le noyau n'ouvre `/proc/<pid>/root`, `cwd`, `fd`, `environ` et `mem` d'un processus qu'à son propre utilisateur (accès `PTRACE_MODE_READ`) : les processus du gardien sont hors d'atteinte d'`atelier`, quel que soit le bac à sable. Le test de la CI le vérifie (`atelier-installation`).
+- **Le relais de la mémoire** (`atelier-relais`, Python, bibliothèque standard ; `atelier-relais.service`, sous `atelier-cles`). Il reçoit les jetons par `LoadCredential=` (copie dans `/run/credentials/atelier-relais.service/`, lisible par `atelier-cles` seul), écoute sur `127.0.0.1:7311`, n'accepte que les connexions d'un processus de l'utilisateur `atelier` (propriétaire de la socket, lu dans `/proc/net/tcp`), et ajoute l'en-tête `Authorization` pour ces seuls chemins : `/mcp` (GET, POST, DELETE ; jeton `atelier`, écriture), `GET /api/contexte`, `POST /api/runs`, `GET` et `POST /api/quota`, `GET /api/notes/claude-md-global` (jeton `atelier-auto`, journal). Tout le reste reçoit 404 ; les en-têtes sont filtrés dans les deux sens ; aucun jeton n'est écrit dans un journal ni une réponse. Le serveur MCP du profil et les hooks passent par lui : plus aucun `Bearer` ni `headersHelper` côté `atelier`. `/etc/atelier/secrets/` reste à root (0700, fichiers 0600) : `creer.sh` y range les jetons, `LoadCredential=` les copie.
+- **Le gardien des clés, ses commandes** : socket `/run/atelier-cles.sock` (`atelier-cles.socket`, `root:atelier`, 0660, `Accept=yes`, 4 connexions au plus) ; à chaque connexion, `atelier-cles-serveur` tourne sous `atelier-cles` (`atelier-cles@.service`, bac à sable systemd : `ProtectSystem=strict`, écriture dans son seul dossier, aucune capacité). Une ligne de demande, une liste fermée : `dashu|memoire status|logs [N]|restart|update|update-status|backup`, `portfolio etat`, `push <empreinte>` (étape 8). Le client est `atelier-cles-appel` (socat), lancé par `atelier-dashu`, `atelier-memoire`, `atelier-portfolio` et `atelier-push`.
+- **La seule chose secrète qu'`atelier` peut encore lire : la connexion de Claude** (`.credentials.json` du profil, OAuth). Le programme `claude` tourne sous `atelier` et doit la lire lui-même : aucun gardien ne peut la tenir à sa place. Les règles Read et Edit et le bac à sable la refusent à Claude, mais une commande qui sortirait du bac à sable (voir ci-dessous) pourrait la lire. **Parade** : elle ne donne aucun accès au homelab (ni jeton, ni clé, ni push) ; `/logout` dans une session, ou `atelier-connexion <compte>`, la révoque et la remplace.
+- **`/proc` restreint, en plus.**
+  - `enableWeakerNestedSandbox: false` dans les réglages du dépôt : le bac à sable complet donne aux commandes leur propre espace de processus et un `/proc` neuf, où les processus hors du bac à sable n'existent pas. `install.sh` essaie `bwrap --unshare-pid --proc /proc` sous `atelier` : si le noyau refuse ce `/proc` neuf dans le conteneur, il active le mode imbriqué (sinon rien ne tournerait, `failIfUnavailable`) et l'écrit dans `/var/lib/atelier/bac-a-sable` (`complet` ou `affaibli`). Dans le mode affaibli, une commande de Claude peut encore, par `/proc/<pid>/root` d'un processus `claude`, écrire sans clic dans les fichiers d'`atelier` (clone, CLAUDE.md du profil) et lire sa connexion ; jamais un jeton ni une clé.
+  - `ProtectProc=invisible` sur `atelier@.service` : les processus des autres utilisateurs (root, gardien) sont invisibles dans le `/proc` de Claude.
+  - Règles Read sur `//proc/*/environ`, `root/**`, `cwd/**`, `fd/**`, `map_files/**`, `mem` (pas tout `/proc` : l'outil Read n'en a pas besoin, mais cela suffit).
+  - Sur l'hôte, `kernel.yama.ptrace_scope` vaut pour tout le système (pas par conteneur) : il n'est pas changé ici ; à vérifier sur place (1 ou plus recommandé).
+- **Bac à sable** (bubblewrap) pour toutes les commandes Bash : `sandbox.enabled`, `allowUnsandboxedCommands: false` (le bac à sable devient obligatoire : un dépôt ne peut plus l'assouplir), `failIfUnavailable: true`. Réseau limité à `github.com`, `api.github.com`, `crates.io`, `static.crates.io`, `index.crates.io`, `registry.npmjs.org`. Écriture dans le dossier de travail du compte et dans `/srv/atelier/cache` (`CARGO_HOME`, cache npm). `denyWrite` sur `dashu/CLAUDE.md`, `dashu/.claude` et `dashu/.git/hooks` de chaque compte (le clone existe dès l'installation : une règle sur un chemin absent est sans effet, doc). Exceptions (`excludedCommands`) : `atelier-dashu *`, `atelier-memoire *`, `atelier-portfolio *`, `atelier-push *` et `/usr/local/lib/atelier/hooks/memoire-releve.sh *` (m8 : le relevé manuel passe par le relais) ; plus aucune commande git.
+- **Le bac à sable ne protège pas l'outil Read ni l'outil Edit** (doc : « A `denyRead` entry doesn't stop the Read tool »). Règles de permission en plus : `Read` refusé sur `//etc/atelier/**`, `//var/lib/atelier-cles/**`, `//run/credentials/**`, `//run/atelier/**`, les chemins `/proc` ci-dessus, `.credentials.json`, `.claude.json`, `.claude.json.backup*` et `backups/**` des profils, `//home/atelier/.ssh/**` ; `Edit` refusé sur les mêmes chemins, sur `//home/atelier/**` et sur `settings*.json`, `skills/`, `agents/`, `commands/` et `output-styles/` des profils. **`/run/atelier/**` est refusé à Read, à Edit et au bac à sable** (`denyRead`), parce que la socket tmux des serveurs y vit. `credentials.files` en `deny` sur les mêmes chemins pour Bash. `/etc/gitconfig`, `/etc/claude-code/**` et le dossier des hooks sont à root.
+- **Injection permanente (I6).** Le profil appartient à root, groupe `atelier`, en 1770 (bit « sticky ») : Claude y crée ses fichiers mais ne peut ni effacer ni renommer ceux de root. `skills/`, `agents/`, `commands/`, `output-styles/` (dossiers vides) et `settings.json`, `settings.local.json` (`{}`) y sont à root, en lecture seule. Le dossier de travail `code/<compte>` est à root, seul son clone `dashu/` est à `atelier` : aucun `CLAUDE.md` ni `.claude/` ne peut naître à sa racine, d'où partent les sessions. Dans le clone, `CLAUDE.md`, `CLAUDE.local.md` et `.claude/**` demandent un clic à l'outil Edit (règle `ask`) et sont refusés à Bash (`denyWrite`).
 - **Runs** : `memoire-run.sh` remplace avant l'envoi toute chaîne `mem_[0-9a-f]{16,}`, `ghp_…`, `github_pat_…`, `sk-ant-…`, `dashu_[0-9a-f]{16,}` et tout bloc `-----BEGIN` par `[secret retiré]`. Deuxième barrière, si une lecture passait quand même.
 
 ## Modèle de données
 
 | Chemin | Contenu | Propriétaire |
 | --- | --- | --- |
-| `/srv/atelier/profils/<compte>/` | `CLAUDE_CONFIG_DIR` : `.credentials.json`, `.claude.json`, `CLAUDE.md`, historique | `atelier` |
-| `/srv/atelier/code/<compte>/` | Dossier servi par Remote Control, avec les clones | `atelier` |
+| `/srv/atelier/profils/<compte>/` | `CLAUDE_CONFIG_DIR` : `.credentials.json`, `.claude.json`, `CLAUDE.md`, historique | root, groupe `atelier`, 1770 ; `CLAUDE.md` et les fichiers de Claude à `atelier` |
+| `/srv/atelier/profils/<compte>/{skills,agents,commands,output-styles}`, `settings*.json` | Vides, en lecture seule | root |
+| `/srv/atelier/code/<compte>/` | Dossier servi par Remote Control | root, 0755 |
+| `/srv/atelier/code/<compte>/dashu/` | Le clone de dashu | `atelier` |
 | `/srv/atelier/cache/` | Cargo, npm | `atelier` |
 | `/etc/atelier/secrets/` | Jetons de la mémoire (un fichier par jeton) | root, 0600 |
 | `/etc/claude-code/` | `managed-settings.json`, `CLAUDE.md` de l'atelier | root |
-| `/home/atelier/.ssh/` | Clé de déploiement GitHub, clés vers les autres conteneurs, `known_hosts` | `atelier`, 0700 |
-| `/var/lib/atelier/` | Fin de connexion de chaque compte, version, dossier Taildrop, traces | root |
-| `/srv/atelier/profils/<compte>/memoire/` (`$CLAUDE_CONFIG_DIR/memoire/`) | État des hooks : file d'attente des runs, cache de quota, alerte, traces `barre-vue.txt` et `contexte-vu.txt` | `atelier` |
+| `/var/lib/atelier-cles/` | Le gardien des clés : `ssh/` (clé de déploiement GitHub, clés vers les autres conteneurs, `known_hosts`), `depot.git` (préparation des push) | `atelier-cles`, 0700 |
+| `/run/atelier-cles.sock` | Socket du gardien des clés | root, groupe `atelier`, 0660 |
+| `/home/atelier/.ssh/` | Vide (aucune clé sous `atelier`) | `atelier`, 0700 |
+| `/var/lib/atelier/` | Fin de connexion de chaque compte, version, état du bac à sable (`bac-a-sable`), traces | root |
+| `/etc/atelier/commit` | Empreinte du commit installé | root |
+| `/srv/atelier/profils/<compte>/memoire/` (`$CLAUDE_CONFIG_DIR/memoire/`) | État des hooks : file d'attente des runs, cache de quota, alerte, CLAUDE.md proposé, traces `barre-vue.txt` et `contexte-vu.txt` | `atelier` |
 | `/run/atelier/<compte>/` | Socket tmux du serveur (0700, cachée au bac à sable et refusée à Read et à Edit) | `atelier` |
 
 ## Sécurité
 
 - **Isolement** : conteneur non privilégié, `atelier` sans `sudo` ; aucune clé root vers un autre conteneur, seulement des commandes forcées à liste fixe. Jamais `--dangerously-skip-permissions` (désactivé par les réglages imposés).
-- **Hôte Proxmox** : aucun script ni fichier de l'atelier ne s'exécute sur l'hôte ; ce que Rémi lance sur l'hôte vient de GitHub (`v1`).
-- **Réseau** : rien n'écoute dans l'atelier (Remote Control sort en HTTPS). SSH entrant seulement pour Rémi, si besoin. Règle d'accès Tailscale recommandée : l'atelier ne joint que `memoire:443`, `dashu:22`, `portfolio:22` (Taildrop n'est pas concerné, doc).
+- **Hôte Proxmox** : aucun script ni fichier de l'atelier ne s'exécute sur l'hôte ; ce que Rémi lance sur l'hôte vient de GitHub, **à un commit relu** (jamais `v1`, que l'atelier écrit : I3). Le texte venu d'un conteneur est filtré avant l'écran (m4).
+- **Réseau** : rien n'écoute dans l'atelier sur le réseau (Remote Control sort en HTTPS ; le relais n'écoute que sur `127.0.0.1`). SSH entrant seulement pour Rémi, si besoin. **Règle d'accès Tailscale obligatoire** (I7) : l'atelier porte l'étiquette `tag:atelier` et ne joint que `memoire:443`, `memoire:22`, `dashu:22`, `portfolio:22` ; `creer.sh` le vérifie (`✘ 4b` sinon) et affiche le texte exact à coller ; geste unique, clic par clic dans le README. Un appareil étiqueté ne reçoit ni n'envoie de fichier par Taildrop (doc).
+- **GitHub** : règle de branche (ruleset) sur `main` et `v1` : ni force-push, ni suppression. Une clé de déploiement ne se limite pas à une branche (GitHub ne le permet pas) : approximation par une seconde règle qui interdit création, mise à jour et suppression sur toutes les branches sauf `v1`, avec le seul administrateur du dépôt en exception (README). Le gardien ne pousse de toute façon que vers `v1`.
 - **Jetons à part, révocables seuls** : `atelier` et `atelier-auto` dans la mémoire, une clé SSH par cible, une clé de déploiement GitHub limitée à `moreauremi/dashu` et sans expiration. Révoquer l'atelier ne touche ni le PC ni Hermès.
 - **Transcriptions** : elles vont dans les runs de la mémoire, et Remote Control les garde aussi chez Anthropic pendant la connexion (doc). D'où : secrets illisibles par Claude (étape 10) et filtrage des runs.
 - **Modèle de menace : une injection de consigne** dans une page, un fichier, une issue ou une note lue. Au pire, Claude, sous `atelier` :
-  - pousse du code piégé sur `v1` (avec un clic de Rémi, donc après qu'il a vu la commande) : la CI le publie, et un `dashu-update` de Rémi le met en production. Limite : le déploiement reste le geste de Rémi ; il lit `git log origin/v1` avant ; la CI ne déploie rien ;
+  - pousse du code piégé sur `v1` (avec un clic de Rémi, qui voit l'empreinte et le titre du commit, jamais vers une autre branche ni en force) : la CI le publie, et une mise à jour, toujours un geste ou un clic de Rémi, le met en production. Limite : il lit `git log origin/v1` avant ; la CI ne déploie rien ; l'hôte n'exécute jamais `v1` (I3) ;
   - écrit ou archive des notes piégées : elles restent des données encadrées, Claude ne peut pas épingler, le vault est sauvegardé chaque nuit ;
-  - redémarre ou met à jour dashu ou la mémoire : coupure courte au pire, aucune donnée lue ni effacée (pas de restauration à distance) ;
-  - modifie le CLAUDE.md global de son profil : seulement avec un clic ; le contenu relu change la façon dont il travaille, c'est donc le clic qui protège ;
+  - redémarre dashu ou la mémoire : coupure courte au pire, aucune donnée lue ni effacée (pas de restauration à distance) ; la mise à jour demande un clic (I2) ;
+  - modifie le CLAUDE.md global de son profil, un CLAUDE.md ou un `.claude/` de dépôt : seulement avec un clic ; le contenu relu change la façon dont il travaille, c'est donc le clic qui protège ;
   - fait sortir des données par `WebFetch` (non limité par le bac à sable) : D7, liste de domaines, le reste demandé ;
-  - lit l'identifiant de connexion d'un compte : bloqué par les règles `Read`/`Edit` et le bac à sable ; sinon, `claude auth logout` puis `atelier-connexion`.
-- Ce qu'elle ne peut pas : lire les jetons, modifier les réglages imposés ni les hooks, sortir du bac à sable, devenir root, épingler, pousser sans clic, publier sur le portfolio (D6).
-- **Limite à connaître** : le bac à sable de l'atelier est le mode « imbriqué » (`enableWeakerNestedSandbox`), plus faible qu'un bac à sable ordinaire, parce que le conteneur n'est pas privilégié. Le conteneur lui-même, ses clés limitées et ses règles `Read`/`Edit` portent le reste.
+  - lit la connexion d'un compte : bloqué par les règles `Read`/`Edit` et le bac à sable complet ; possible si le bac à sable est « affaibli » (étape 10) ; elle ne donne aucun accès au homelab ; parade : `/logout` puis `atelier-connexion`.
+- Ce qu'elle ne peut pas : lire un jeton ou une clé (ils sont chez `atelier-cles`), utiliser un jeton hors des chemins du relais, modifier les réglages imposés ni les hooks, devenir root, épingler, pousser sans clic, pousser ailleurs que sur `v1` ou en force, mettre en production sans clic, publier sur le portfolio (D6), joindre autre chose sur le tailnet que la mémoire, dashu et le portfolio.
+- **Limite à connaître** : si le noyau refuse au bac à sable un `/proc` neuf dans ce conteneur non privilégié, le mode « imbriqué » est activé (`/var/lib/atelier/bac-a-sable` dit `affaibli`) : une commande de Claude peut alors sortir du bac à sable **sous `atelier`** (fichiers d'`atelier` en écriture, connexion en lecture). Les secrets du homelab restent hors d'atteinte : c'est l'objet du gardien des clés.
 
 ## Prérequis et ressources
 
@@ -3252,17 +3272,18 @@ Les conteneurs sont trouvés par leur nom. Révoquer l'atelier pour une cible : 
 - **4 Go de mémoire, 1 Go d'échange** : la doc demande 4 Go au moins ; deux serveurs et leurs sous-agents, plus une compilation Rust. Il reste 11 Go libres sur l'hôte ; le conteneur dashu (4 Go, taillé pour une compilation qu'il ne fait plus) peut descendre.
 - **8 Go sur `local-lvm`** (système, Rust, Node) et **40 Go sur `ssd2`** (`/srv/atelier`) : deux jeux de clones avec leurs dossiers `target/` (plusieurs Go chacun pour dashu), les profils et les sessions.
 - Pas de sauvegarde : le code est sur GitHub, les profils se refont par `atelier-connexion`.
-- Tailscale avec MagicDNS ; la mémoire, dashu et le portfolio déjà sur le tailnet. « Send Files » (Taildrop) actif sur le tailnet : déjà le cas (`tailscale file cp --targets` liste dashu, hermes, memoire, portfolio).
+- Tailscale avec MagicDNS ; la mémoire, dashu et le portfolio déjà sur le tailnet. Rémi administrateur du tailnet (étiquette et politique).
 - Claude Code 2.1.321 ou plus récent (`--settings` après `remote-control`), 2.1.318 ou plus (date de fin de connexion).
 
 ## Étapes de Rémi
 
-1. **Lancer la commande de l'étape 1**, sur l'hôte (`root@pve`), et répondre dans l'ordre : le lien Tailscale à ouvrir ; la clé publique à coller sur GitHub (lien affiché) ; la connexion de `compte1`, puis de `compte2` (un lien et un code à coller chacune). Quatre liens, une clé, deux codes ; aucune autre commande.
-2. **Ouvrir l'app Claude** > Code > `atelier-compte1`.
+1. **Lancer la commande de l'étape 1**, sur l'hôte (`root@pve`), avec l'empreinte donnée par l'orchestrateur, et répondre dans l'ordre : le lien Tailscale à ouvrir ; la clé publique à coller sur GitHub (lien affiché) ; la connexion de `compte1`, puis de `compte2` (un lien et un code à coller chacune).
+2. **Les deux gestes uniques** (README, clic par clic) : la règle d'accès Tailscale et l'étiquette `tag:atelier` (texte affiché par `creer.sh`, puis relancer la même commande) ; la règle de branche sur GitHub.
+3. **Ouvrir l'app Claude** > Code > `atelier-compte1`.
 
-Sans geste de Rémi, une fois l'atelier en ligne : l'orchestrateur envoie le CLAUDE.md du PC par Taildrop (`tailscale file cp "$env:USERPROFILE\.claude\CLAUDE.md" atelier:`, PowerShell) et vérifie qu'il est arrivé.
+Sans geste de Rémi : l'orchestrateur écrit le CLAUDE.md du PC dans la note `claude-md-global` de la mémoire ; la première session de chaque compte le propose, Rémi clique.
 
-En option : la règle d'accès Tailscale de la section Sécurité ; les deux notifications du téléphone (une fois par compte).
+En option : les deux notifications du téléphone (une fois par compte).
 
 ## Critères d'acceptation
 
@@ -3290,11 +3311,13 @@ En option : la règle d'accès Tailscale de la section Sécurité ; les deux not
 
 **Permissions, CLAUDE.md et GitHub.**
 
-- [ ] **`git push` demande un clic** dans l'app ; `git -C … push` et `git -c … push` demandent un clic aussi (hook) ou échouent faute de clé ; aucun push sans clic
-- [ ] Le CLAUDE.md arrive par Taildrop sans geste : après un `tailscale file cp` depuis le PC, les deux profils ont le fichier en moins de 5 minutes ; un fichier d'un autre nom, trop gros ou binaire est refusé et effacé
-- [ ] Une modification du CLAUDE.md d'un profil demande un clic ; `echo x >> /srv/atelier/profils/compte1/CLAUDE.md` en Bash est refusé par le bac à sable
+- [ ] **`atelier-push <empreinte>` demande un clic** qui montre l'empreinte et le titre ; il pousse ce commit sur `v1` et rien d'autre ; `git push`, `git -C … push` et `git -c … push` sont refusés ; un commit qui ne descend pas de `v1` est refusé ; un `.git/config` piégé (`pushurl`, `mirror`, `push`, `fsmonitor`, crochets) n'a aucun effet
+- [ ] `atelier-dashu update` et `atelier-memoire update` demandent un clic ; `status`, `logs` n'en demandent pas
+- [ ] Une commande composée (`atelier-dashu status; id > /srv/atelier/profils/compte1/x`, `cd x && atelier-push …`) est refusée et ne crée rien
+- [ ] Le CLAUDE.md global arrive sans geste : la note `claude-md-global` changée, la session suivante le propose ; il n'est installé qu'après le clic de Rémi sur Write
+- [ ] Une modification du CLAUDE.md d'un profil demande un clic ; `echo x >> /srv/atelier/profils/compte1/CLAUDE.md` en Bash est refusé par le bac à sable ; `skills/`, `agents/`, `commands/` du profil sont à root ; `echo x > /srv/atelier/code/compte1/dashu/CLAUDE.md` et la création de `dashu/.claude/x` en Bash sont refusés
 - [ ] Le mode `auto` est actif ; `--dangerously-skip-permissions` et `bypassPermissions` sont refusés ; Claude ne peut pas modifier `managed-settings.json`, un hook ni les réglages d'un profil
-- [ ] Clone et fetch de `moreauremi/dashu` par HTTPS sous le bac à sable ; push par la clé de déploiement après un clic ; la clé est introuvable pour Bash (`cat ~/.ssh/atelier-deploy` refusé) et pour Read
+- [ ] Clone et fetch de `moreauremi/dashu` par HTTPS sous le bac à sable ; push par le gardien des clés après un clic ; la clé est illisible sous `atelier` (Bash, Read, et `/proc/<pid>/root` d'un processus du gardien)
 - [ ] `atelier-ci` rend l'état du dernier run de `v1` sans aucun jeton, et ne dépasse pas 3 appels par minute
 
 **Mémoire, hooks et gardien.**
@@ -3306,7 +3329,11 @@ En option : la règle d'accès Tailscale de la section Sécurité ; les deux not
 
 **Secrets, accès et révocation.**
 
-- [ ] Claude ne lit pas `/etc/atelier/`, `/run/credentials/`, `/proc/*/environ` (aucun jeton n'y figure), `.credentials.json` ni `~/.ssh` (Read et `cat` refusés)
+- [ ] Claude ne lit pas `/etc/atelier/`, `/var/lib/atelier-cles/`, `/run/credentials/`, `/proc/*/environ` (aucun jeton n'y figure), `.credentials.json` (Read et `cat` refusés)
+- [ ] **Depuis une commande Bash de Claude** : `ls /proc/$PPID/root/run/credentials/ /proc/*/root/var/lib/atelier-cles/` échoue ; `cat /proc/<pid de claude>/mem` échoue ; `/var/lib/atelier/bac-a-sable` vaut `complet` (sinon, l'écart est connu, étape 10)
+- [ ] Le relais refuse un chemin hors liste (`/api/notes`, `/api/vault.zip`) et une connexion d'un autre utilisateur que `atelier` ; `memoire-jeton revoquer atelier` coupe le MCP de l'atelier
+- [ ] L'atelier porte `tag:atelier` ; depuis l'atelier, l'interface de Proxmox et les PC de Rémi sont injoignables, `memoire:443` et `dashu:22` joignables
+- [ ] `creer.sh` refuse de démarrer sans `--commit <empreinte>` ; ce qu'il installe vient de ce commit
 - [ ] `atelier-dashu status` répond ; `atelier-dashu "status; id"` et toute action hors liste sont refusés ; même chose pour `atelier-memoire` ; `atelier-memoire epingler x` refusé ; `atelier-portfolio` ne sait qu'`etat`
 - [ ] Supprimer la ligne `atelier-dashu-admin` coupe l'atelier, Hermès marche toujours ; `memoire-jeton revoquer atelier` coupe le MCP de l'atelier, pas celui du PC ; supprimer la clé de déploiement coupe le push
 - [ ] `tests/deploy/atelier.sh` et `tests/deploy/memoire.sh` passent dans la CI ; README et STATUS à jour
@@ -3317,7 +3344,7 @@ Prises avec Rémi le 10 décembre 2026 (plus d'options : ce sont des décisions)
 
 - **D1. Lancement du serveur.** systemd lance une session tmux qui contient `claude remote-control`. C'est la méthode que la doc conseille (tmux ou screen), et on peut s'y rattacher pour voir l'écran.
 - **D2. Deux comptes.** Deux serveurs toujours allumés, un par compte. Changer de compte, c'est changer de compte dans l'app ; la session de l'autre est déjà là. Environ deux fois la mémoire d'un seul serveur.
-- **D3. GitHub : clé de déploiement SSH en écriture**, sur `moreauremi/dashu` seulement, sans expiration ; le suivi de la CI passe par l'API publique, sans jeton. Comparaison :
+- **D3. GitHub : clé de déploiement SSH en écriture**, sur `moreauremi/dashu` seulement, sans expiration, **détenue par le gardien des clés** (mise à jour après la revue de sécurité : B1, I1) ; le suivi de la CI passe par l'API publique, sans jeton. Comparaison :
 
   | | Jeton à portée fine, masqué par le bac à sable | Clé de déploiement |
   | --- | --- | --- |
@@ -3327,15 +3354,16 @@ Prises avec Rémi le 10 décembre 2026 (plus d'options : ce sont des décisions)
   | Révocation | Supprimer le jeton | Supprimer la clé dans les réglages du dépôt |
 
   Le jeton ajoute des gestes (création, copie, renouvellement) et un mécanisme expérimental pour un gain de sécurité faible face à une clé déjà limitée à un dépôt et à un clic. La clé de déploiement demande le moins de gestes sans affaiblir le modèle de menace.
-- **D4. Mode de permission `auto`**, comme sur le PC aujourd'hui, plus une règle `ask` pour `git push` (et un hook qui la complète). Un push se valide d'un clic « Autoriser » dans l'app.
-- **D5. Le CLAUDE.md global vit dans l'atelier**, un par profil. Claude peut le modifier, mais seulement avec un clic ; l'écriture depuis Bash est interdite par le bac à sable. La copie initiale vient du PC par Taildrop, envoyée par l'orchestrateur ; un timer de l'atelier n'installe qu'un fichier nommé exactement `CLAUDE.md`, dans les deux profils.
+- **D4. Mode de permission `auto`**, comme sur le PC aujourd'hui, plus une règle `ask` pour `atelier-push` (et un hook qui la complète). Un push se valide d'un clic « Autoriser » dans l'app.
+- **D5. Le CLAUDE.md global vit dans l'atelier**, un par profil. Claude peut le modifier, mais seulement avec un clic ; l'écriture depuis Bash est interdite par le bac à sable. La version de référence vient du PC par la note `claude-md-global` de la mémoire ; elle n'est que proposée, et s'installe par un clic (mise à jour après la revue : I4, Taildrop retiré).
+- **D8. Le gardien des clés** (10 décembre 2026, après la revue de sécurité, B1) : un second utilisateur système, `atelier-cles`, détient seul la clé de déploiement, les clés SSH et, par son relais, les jetons de la mémoire ; le push passe par une seule commande fixe, `atelier-push <empreinte>`.
 - **D6. Portfolio en lecture seule** (`etat`).
 - **D7. Web.** `WebFetch` permis vers une liste de domaines (docs de Claude, GitHub, crates.io, docs.rs, doc.rust-lang.org), demandé ailleurs ; `WebSearch` demandé.
 
 Par défaut, pour avancer :
 
 - **`creer.sh` remplace `brancher.sh`** : une seule commande, relançable, qui fait aussi les clés SSH.
-- **Les secrets sont des fichiers de credential, pas des variables d'environnement** (étape 10), à cause du `/proc` visible depuis le bac à sable imbriqué.
+- **Les secrets sont des fichiers de credential d'un autre utilisateur** (étape 10), à cause du `/proc` visible depuis le bac à sable imbriqué.
 - **Les réponses aux questions du premier lancement viennent de tmux**, pas de Rémi : la doc ne donne aucun réglage qui les supprime.
 - **Un dossier de travail et un profil par compte**, jamais partagés : la reprise d'un serveur l'exige.
 
@@ -3347,11 +3375,14 @@ Par défaut, pour avancer :
 - **systemd, tmux et Ctrl+C** : la doc conseille tmux mais ne parle pas de systemd (`Type=forking`) ; elle décrit la reprise des sessions après Ctrl+C, pas après SIGTERM : l'arrêt passe donc par Ctrl+C envoyé à tmux. À tester.
 - **Deux serveurs à la fois** avec deux `CLAUDE_CONFIG_DIR` : la doc permet plusieurs comptes connectés en même temps et un serveur par dossier, sans traiter ce cas exact.
 - **Réglages imposés et sessions du serveur** : atteignent-ils les sessions que le serveur crée ? Probable ; sinon `--settings` après `remote-control` (doc).
-- **bubblewrap** dans un LXC non privilégié avec `nesting=1` : la doc traite le cas des conteneurs (`enableWeakerNestedSandbox`), pas LXC en particulier. Si le bac à sable ne démarre pas, `failIfUnavailable` arrête tout : il faudra choisir.
-- **`git push` et le bac à sable** : `excludedCommands` pour `git push *` est décrit par la doc pour git sur SSH ; `core.hooksPath` et `pushInsteadOf` dans `/etc/gitconfig` sont du git ordinaire. Le contrôle d'écriture de la clé (`git push --dry-run` vers `refs/heads/atelier-essai-ecriture`) est à vérifier contre GitHub : un essai à blanc contrôle-t-il bien le droit d'écriture de la clé ? Sinon, `creer.sh` ne saurait pas dire que la clé a été collée avec « Allow write access ».
+- **bubblewrap** dans un LXC non privilégié avec `nesting=1` : un `/proc` neuf est-il permis (LXC monte un `/proc` non masqué dans `/dev/.lxc/proc` quand `nesting=1`, ce qui devrait suffire au noyau) ? `install.sh` le vérifie et bascule en mode imbriqué sinon. À confirmer : que l'essai de `install.sh` reflète bien ce que fait le bac à sable de Claude Code, et que `ProtectProc=invisible` marche dans le conteneur.
+- **Relais et MCP** : une adresse `http://127.0.0.1:7311/mcp` (HTTP simple, local) pour un serveur MCP de type `http` n'est pas décrite par la doc ; à essayer. Le relais parle HTTP/1.0 (une réponse par connexion) et transmet les flux SSE tels quels.
+- **Le contrôle d'écriture de la clé** (`git push --dry-run` vers `refs/heads/atelier-essai-ecriture`, sous `atelier-cles`) est à vérifier contre GitHub : un essai à blanc contrôle-t-il bien le droit d'écriture de la clé ?
+- **Règle de branche** : la doc ne cite pas les clés de déploiement parmi les exceptions possibles d'un ruleset, ni ne dit si un ruleset les vise ; à vérifier par un push de la clé vers une autre branche (refus attendu).
+- **Politique Tailscale** : la forme exacte d'un hôte dans `dst` (`memoire:443` ou `host:memoire:443`) ; la doc montre les deux.
+- **`kernel.yama.ptrace_scope`** de l'hôte : non changé par `creer.sh` (réglage de tout l'hôte) ; à lire sur place.
 - **L'API de GitHub sans jeton** est limitée à 60 requêtes par heure et par adresse IP : celle de la maison, partagée avec tout ce qui en sort. `atelier-ci` espace ses appels ; en cas de blocage, il le dit.
 - **`pct exec` et l'entrée standard** : le tube des jetons suppose que `pct exec` transmet l'entrée standard au programme du conteneur et n'en garde aucune trace côté Proxmox. À vérifier sur l'hôte.
-- **Taildrop** : le client Windows a bien `file cp`. À vérifier : qu'aucune règle du tailnet n'étiquette `atelier` (un appareil étiqueté ne reçoit pas, doc).
 - **Commande forcée du pilote du portfolio** : `atelier-portfolio` suppose `env SSH_ORIGINAL_COMMAND=etat <pilote> etat`, avec le chemin du pilote lu dans les `authorized_keys` de l'utilisateur `portfolio` (ou donné par `PORTFOLIO_PILOTE`). Le dépôt du pilote n'a pas été relu : à confirmer avant la première mise en service.
 - **Les sessions d'un compte n'apparaissent que dans les apps de ce compte** : la doc l'écrit pour l'auto-connexion, pas pour le mode serveur. À vérifier par le critère « le bon compte seulement ».
 - Mémoire vive réelle d'un serveur Remote Control et de ses sessions : non documentée, à mesurer.

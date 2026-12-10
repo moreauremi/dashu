@@ -1,0 +1,34 @@
+# Le relais de la mémoire (SPEC, « Atelier », étape 10, constat B1). Sous
+# l'utilisateur atelier-cles : lui seul reçoit les deux jetons de la mémoire
+# (LoadCredential=, copiés par systemd dans /run/credentials/atelier-relais.service,
+# lisibles par atelier-cles seul). Il écoute sur 127.0.0.1:7311 et n'accepte
+# que les connexions des processus de l'utilisateur atelier.
+[Unit]
+Description=Atelier : relais de la mémoire (jetons gardés hors de portée de Claude)
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+User=atelier-cles
+Group=atelier-cles
+ExecStart=/usr/bin/python3 -I /usr/local/lib/atelier/atelier-relais
+LoadCredential=MEMOIRE_TOKEN:/etc/atelier/secrets/MEMOIRE_TOKEN
+LoadCredential=MEMOIRE_TOKEN_AUTO:/etc/atelier/secrets/MEMOIRE_TOKEN_AUTO
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

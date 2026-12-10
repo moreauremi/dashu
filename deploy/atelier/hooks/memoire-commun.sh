@@ -4,25 +4,28 @@
 # dossier (${BASH_SOURCE[0]}). Ce fichier ne fait rien tout seul.
 #
 # Portage de memoire-commun.ps1 (le PC de Rémi). Règles :
-# * le jeton ne passe jamais par un argument de processus (visible dans `ps`),
-#   ni par une variable exportée, ni par l'écran, ni par un journal : il est lu
-#   dans le fichier de credential du service (builtin `read`) et transmis à
-#   curl par son entrée standard (builtin `printf`, `curl --config -`) ;
-# * aucun accès réseau ailleurs que vers le service mémoire ;
+# * aucun jeton ici : les hooks parlent au relais local de l'atelier
+#   (atelier-relais, sous l'utilisateur atelier-cles, http://127.0.0.1:7311),
+#   qui ajoute lui-même le jeton « atelier-auto » pour les seuls chemins
+#   permis (/api/contexte, /api/runs, /api/quota, /api/notes/claude-md-global).
+#   Claude, sous atelier, ne peut lire aucun jeton (SPEC, étape 10) ;
+# * aucun accès réseau ailleurs que vers ce relais ;
 # * les scripts appelants sortent toujours avec 0 (le code 2 bloquerait Rémi) ;
 # * pas de « set -x » ici ni ailleurs.
 #
-# Environnement reçu du service systemd :
+# Environnement reçu du service systemd et des réglages imposés :
 #   CLAUDE_CONFIG_DIR   /srv/atelier/profils/<compte>
 #   MEMOIRE_COMPTE      compte1 ou compte2
-#   CREDENTIALS_DIRECTORY   contient MEMOIRE_TOKEN et MEMOIRE_TOKEN_AUTO
-#   MEMOIRE_URL         (facultatif) remplace l'adresse du service, pour les tests
+#   ATELIER_RELAIS      adresse du relais ; fixée par les réglages imposés
+#                       (env de managed-settings.json, qu'aucun réglage de
+#                       projet ne remplace) ; les tests en donnent une autre
 # L'état des hooks vit dans $CLAUDE_CONFIG_DIR/memoire/ (0700).
 
-# Un PATH complet à la fin, sans toucher à l'ordre de celui qu'on reçoit.
-export PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Les chemins du système d'abord (un PATH reçu ne remplace ni curl ni jq), puis
+# celui qu'on reçoit.
+export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-/usr/bin:/bin}"
 
-MC_URL="${MEMOIRE_URL:-https://memoire.tailb0920f.ts.net}"
+MC_URL="${ATELIER_RELAIS:-http://127.0.0.1:7311}"
 MC_URL="${MC_URL%/}"
 # shellcheck disable=SC2034 # lu par les scripts qui sourcent ce fichier
 MC_FENETRE_5H=$((5 * 3600))
@@ -105,51 +108,29 @@ mc_erreur() {
 # Réseau (service mémoire seulement)
 # ---------------------------------------------------------------------
 
-# mc_jeton_fichier : le fichier de credential du jeton « journal ».
-mc_jeton_fichier() {
-  [ -n "${CREDENTIALS_DIRECTORY:-}" ] || return 1
-  printf '%s/MEMOIRE_TOKEN_AUTO' "${CREDENTIALS_DIRECTORY%/}"
-}
-
 # mc_requete <méthode> <chemin> [fichier-corps] [type] [délai]
 # Résultat : MC_CODE (0 : pas de réponse), MC_TEXTE (corps), MC_ERREUR.
-# Rend 0 si le service a répondu 2xx. Le jeton est lu ici, dans une variable
-# locale non exportée, et n'est écrit que sur le tube de curl.
+# Rend 0 si le service a répondu 2xx. Aucun jeton : le relais l'ajoute.
 mc_requete() {
   local methode="$1" chemin="$2" corps="${3:-}" type="${4:-application/json}" delai="${5:-5}"
-  local f jeton="" sortie code rc
+  local sortie code rc
   local -a opts
   MC_CODE=0
   MC_TEXTE=""
   MC_ERREUR=""
-  f="$(mc_jeton_fichier)" || { MC_ERREUR="jeton absent"; return 1; }
-  { IFS= read -r jeton < "$f"; } 2>/dev/null || true
-  jeton="${jeton%$'\r'}"
-  if [ -z "$jeton" ]; then
-    MC_ERREUR="jeton absent ou illisible"
-    return 1
-  fi
-  # Le jeton entre dans une ligne de configuration de curl : on refuse tout
-  # ce qui ne ressemble pas à un jeton (pas de guillemet, pas de retour à la ligne).
-  if ! [[ $jeton =~ ^[A-Za-z0-9_.-]{8,200}$ ]]; then
-    MC_ERREUR="jeton illisible"
-    return 1
-  fi
   mc_assurer_etat
   sortie="$(umask 077; mktemp "${MC_ETAT:-/tmp}/.reponse.XXXXXX" 2>/dev/null || mktemp 2>/dev/null)" || {
     MC_ERREUR="pas de fichier temporaire"
     return 1
   }
-  opts=(-s --connect-timeout 3 --max-time "$delai" -o "$sortie" -w '%{http_code}'
+  opts=(-s --noproxy '*' --connect-timeout 3 --max-time "$delai" -o "$sortie" -w '%{http_code}'
     -A memoire-claude-atelier -H 'Accept: application/json, text/plain' -H 'Expect:')
   if [ "$methode" = POST ]; then
     opts+=(-X POST -H "Content-Type: $type")
     if [ -n "$corps" ]; then opts+=(--data-binary "@$corps"); else opts+=(--data-binary ''); fi
   fi
-  code="$(printf 'header = "Authorization: Bearer %s"\n' "$jeton" |
-    curl --config - "${opts[@]}" "$MC_URL$chemin" 2>/dev/null)"
+  code="$(curl "${opts[@]}" "$MC_URL$chemin" </dev/null 2>/dev/null)"
   rc=$?
-  jeton=""
   if [[ $code =~ ^[0-9]{3}$ ]]; then
     MC_CODE=$((10#$code))
   else

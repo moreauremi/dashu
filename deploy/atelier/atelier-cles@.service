@@ -1,0 +1,31 @@
+# Le gardien des clés, une instance par connexion à /run/atelier-cles.sock
+# (atelier-cles.socket). Sous l'utilisateur atelier-cles, seul à lire
+# /var/lib/atelier-cles (clés SSH, dépôt nu de préparation des push).
+# La demande et la réponse passent par la connexion ; le journal va dans
+# journald (journalctl -u 'atelier-cles@*').
+[Unit]
+Description=Atelier : gardien des clés (une demande)
+
+[Service]
+Type=simple
+User=atelier-cles
+Group=atelier-cles
+ExecStart=/usr/local/lib/atelier/atelier-cles-serveur
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=900
+# Bac à sable systemd : rien d'écrit hors de son dossier, aucun privilège.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/atelier-cles
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077

@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 # Crée l'atelier (Claude Code sur le serveur) en une commande, et le répare
-# (SPEC, « Atelier », étape 1). En root, SUR L'HÔTE PROXMOX (root@pve) :
+# (SPEC, « Atelier », étape 1). En root, SUR L'HÔTE PROXMOX (root@pve), avec
+# l'empreinte d'un commit RELU (constats I3 et I8 : jamais la branche v1, que
+# l'atelier peut écrire ; voir le README, « Atelier », pour choisir C) :
 #
-#   curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/atelier/creer.sh | bash
+#   C=<empreinte complète du commit relu>
+#   curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier/creer.sh" | bash -s -- --commit "$C"
+#
+# Tout ce que le script fait installer vient de ce même commit : install.sh de
+# l'atelier (qui prend ses fichiers dans l'archive des sources de ce commit)
+# et memoire-admin, posé dans le conteneur memoire tel quel (un fichier, lu
+# comme une donnée sur l'hôte et jamais exécuté ici).
 #
 # Ce qu'il fait seul, dans l'ordre :
 #    1. numéro du conteneur : celui qui s'appelle déjà « atelier », sinon 123
@@ -11,11 +19,14 @@
 #       mémoire, 1 Go d'échange, 8 Go sur local-lvm, onboot, 40 Go sur ssd2
 #       montés sur /srv/atelier, /dev/net/tun, démarrage ;
 #    3. installation dans le conteneur (install.sh de l'atelier, depuis GitHub) ;
-#    4. Tailscale (QUESTION 1 : un lien à ouvrir) ;
-#    5. la mémoire (conteneur « memoire ») : memoire-admin en place ;
+#    4. Tailscale (QUESTION 1 : un lien à ouvrir) ; puis l'étiquette
+#       tag:atelier et la règle d'accès (constat I7) : vérifiées ici, posées
+#       une fois par Rémi dans la console (le script affiche le texte exact) ;
+#    5. la mémoire (conteneur « memoire ») : memoire-admin de ce commit posé ;
 #    6. les jetons de la mémoire, du conteneur memoire au conteneur atelier,
 #       sans jamais passer par l'écran ;
-#    7. les clés SSH à commande forcée vers dashu, la mémoire et le portfolio ;
+#    7. les clés SSH à commande forcée vers dashu, la mémoire et le portfolio,
+#       générées sous atelier-cles (le gardien des clés), jamais sous atelier ;
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
 #    9. les services et les timers ;
 #   10. les connexions (QUESTION 3 : compte1 puis compte2, un lien et un code) ;
@@ -60,12 +71,16 @@ TAILLE_DONNEES=40
 STOCKAGE_MODELES=local
 PONT="${ATELIER_PONT:-vmbr0}"
 COMPTES=(compte1 compte2)
-DEPOT_BRUT="https://raw.githubusercontent.com/moreauremi/dashu/v1"
+# DEPOT_BRUT : https://raw.githubusercontent.com/moreauremi/dashu/<empreinte>,
+# fixé par --commit (main).
+DEPOT_BRUT=""
 GITHUB_DEPOT="moreauremi/dashu"
 GITHUB_LIEN_CLE="https://github.com/moreauremi/dashu/settings/keys/new"
 TUN_1="lxc.cgroup2.devices.allow: c 10:200 rwm"
 TUN_2="lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file"
-SSH_ATELIER=/home/atelier/.ssh
+# Les clés vivent chez le gardien des clés (utilisateur atelier-cles, 0700),
+# jamais sous atelier, l'utilisateur de Claude (SPEC, étape 10, constat B1).
+SSH_CLES=/var/lib/atelier-cles/ssh
 # Une clé publique acceptée : une ligne, ed25519, commentaire facultatif sans
 # espace ni guillemet.
 CLE_RE='^ssh-ed25519 [A-Za-z0-9+/]+={0,2}( [A-Za-z0-9@._-]+)?$'
@@ -92,6 +107,11 @@ echec() {
   exit 1
 }
 question() { printf '\n%s%s>>> %s%s\n' "$GRAS" "$JAUNE" "$*" "$NORMAL"; }
+# Le texte venu d'un conteneur, sans caractère de contrôle (ni séquence
+# d'échappement, ni effacement de ligne) : un conteneur compromis ne peut pas
+# maquiller l'écran de l'hôte (m4). Garde les retours à la ligne et les
+# tabulations.
+nettoyer_ecran() { LC_ALL=C tr -d '\000-\010\013-\037\177'; }
 
 # ---------- Outils ----------
 
@@ -102,6 +122,12 @@ dans() { pct exec "$CTID" -- "$@"; }
 sous_atelier() {
   pct exec "$CTID" -- runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 \
     PATH=/usr/local/bin:/usr/bin:/bin "$@"
+}
+
+# Commande sous le gardien des clés (atelier-cles), dans un environnement vide.
+sous_cles() {
+  pct exec "$CTID" -- runuser -u atelier-cles -- env -i HOME=/var/lib/atelier-cles USER=atelier-cles LANG=C.UTF-8 \
+    PATH=/usr/bin:/bin "$@"
 }
 
 # Numéro d'un conteneur par son nom (dernière colonne de `pct list`), ou rien.
@@ -363,9 +389,12 @@ creer_conteneur() {
 
 installer_atelier() {
   # shellcheck disable=SC2016
-  if dans sh -c 'id atelier >/dev/null 2>&1 && command -v claude >/dev/null &&
+  # Déjà installé, ET depuis ce commit : rien à faire. Un autre commit : on
+  # réinstalle (mise à jour des scripts de root vers le commit relu).
+  if dans sh -c 'id atelier >/dev/null 2>&1 && id atelier-cles >/dev/null 2>&1 && command -v claude >/dev/null &&
       [ -x /usr/local/sbin/atelier-connexion ] && [ -x /usr/local/sbin/atelier-secret ] &&
-      [ -f /etc/claude-code/managed-settings.json ] && [ -f /etc/systemd/system/atelier@.service ]' </dev/null; then
+      [ -f /etc/claude-code/managed-settings.json ] && [ -f /etc/systemd/system/atelier@.service ] &&
+      [ "$(cat /etc/atelier/commit 2>/dev/null)" = "$1" ]' sh "$COMMIT" </dev/null; then
     deja "atelier installé (mises à jour : atelier-update, chaque nuit)"
     exit 3
   fi
@@ -375,8 +404,8 @@ installer_atelier() {
     echec "curl ne s'installe pas dans le conteneur."
   # Tailscale à part (étape 4) : c'est la première question de Rémi.
   # shellcheck disable=SC2016
-  dans bash -c 'set -o pipefail; curl -fsSL "$1" | bash -s -- --sans-tailscale' sh \
-    "$DEPOT_BRUT/deploy/atelier/install.sh" </dev/null ||
+  dans bash -c 'set -o pipefail; curl -fsSL "$1" | bash -s -- --sans-tailscale --commit "$2"' sh \
+    "$DEPOT_BRUT/deploy/atelier/install.sh" "$COMMIT" </dev/null 2> >(nettoyer_ecran >&2) | nettoyer_ecran ||
     echec "install.sh a échoué dans le conteneur (relance creer.sh : il reprend)."
   ok "atelier installé"
 }
@@ -396,38 +425,90 @@ configurer_tailscale() {
     deja "atelier sur le tailnet"
   else
     question "QUESTION 1 sur 3 — Tailscale : ouvre le lien qui va s'afficher et relie l'atelier à ton compte (nom : atelier)."
-    info "Ne lui donne aucune étiquette (tag) : Taildrop ne livrerait plus le CLAUDE.md du PC."
-    # Jamais --advertise-tags (doc de Tailscale : un appareil étiqueté ne reçoit pas de Taildrop).
-    dans tailscale up --hostname "$NOM" </dev/tty >/dev/tty 2>&1 || echec "tailscale up n'a pas abouti."
+    dans tailscale up --hostname "$NOM" </dev/tty 2>&1 | nettoyer_ecran >/dev/tty || echec "tailscale up n'a pas abouti."
     fait=1
   fi
   ip="$(dans tailscale ip -4 </dev/null 2>/dev/null | head -n 1 || true)"
   ip_tailscale_valide "$ip" || echec "L'atelier n'a pas d'adresse Tailscale valide."
-  if [ "$(dans sh -c 'tailscale status --json | jq -r "(.Self.Tags // []) | length"' </dev/null 2>/dev/null)" != 0 ]; then
-    warn "L'atelier porte une étiquette Tailscale : Taildrop ne lui livrera rien (CLAUDE.md depuis le PC)."
-  fi
   ok "adresse Tailscale de l'atelier : $ip"
   [ "$fait" = 1 ] || exit 3
+}
+
+# ---------- 4 bis. Règle d'accès Tailscale (constat I7) ----------
+
+# L'adresse Tailscale d'un appareil du tailnet, lue dans l'atelier et validée
+# (100.64.0.0/10), ou « 100.x.y.z » si elle manque.
+ip_de() { # ip_de <nom>
+  local ip
+  ip="$(dans sh -c 'tailscale status --json | jq -r --arg n "$1" "[.Peer[]? | select(.HostName == \$n) | .TailscaleIPs[0]] | first // empty"' sh "$1" </dev/null 2>/dev/null | head -n 1 || true)"
+  if ip_tailscale_valide "$ip"; then printf '%s' "$ip"; else printf '100.x.y.z'; fi
+}
+
+regle_tailscale() {
+  local tags
+  tags="$(dans sh -c 'tailscale status --json | jq -r "(.Self.Tags // []) | join(\" \")"' </dev/null 2>/dev/null || true)"
+  if [ "$tags" = "tag:atelier" ]; then
+    deja "étiquette tag:atelier (la règle d'accès du tailnet limite l'atelier)"
+    exit 3
+  fi
+  warn "L'atelier n'a pas encore l'étiquette tag:atelier : rien ne limite encore ce qu'il joint sur le tailnet."
+  info "Geste unique, dans la console de Tailscale (README, « Atelier », « Règle d'accès Tailscale ») :"
+  info "1. Access controls : ajoute ces blocs à la politique (adresses lues sur ton tailnet) :"
+  echo
+  cat <<EOF
+  "tagOwners": { "tag:atelier": ["autogroup:admin"] },
+  "hosts": {
+    "dashu": "$(ip_de dashu)",
+    "memoire": "$(ip_de memoire)",
+    "portfolio": "$(ip_de portfolio)"
+  },
+  "acls": [
+    { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
+    { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"] }
+  ]
+EOF
+  echo
+  info "   (la règle « src: * » par défaut doit disparaître : elle laisserait tout passer.)"
+  info "2. Machines : atelier > ⋯ > Edit ACL tags > tag:atelier > Save."
+  info "Puis relance la même commande : cette étape passera en ✔."
+  exit 1
 }
 
 # ---------- 5. La mémoire ----------
 
 preparer_memoire() {
-  local mid
+  local mid tmp attendu present
   mid="$(par_nom memoire)"
   [ -n "$mid" ] || echec "Conteneur « memoire » introuvable (voir le README, « Mémoire de Claude »)."
   en_marche "$mid" || echec "Le conteneur memoire ($mid) est arrêté : pct start $mid, puis relance."
-  if pct exec "$mid" -- sh -c '[ -x /usr/local/sbin/memoire-admin ] && [ -x /usr/local/sbin/memoire-jeton ]' </dev/null; then
-    deja "memoire-admin et memoire-jeton dans le conteneur memoire ($mid)"
+  pct exec "$mid" -- test -x /usr/local/sbin/memoire-jeton </dev/null ||
+    echec "memoire-jeton manque dans le conteneur memoire : installe d'abord la mémoire (README, « Mémoire de Claude »)."
+  # memoire-admin de CE commit : téléchargé ici comme une donnée (jamais
+  # exécuté sur l'hôte), puis posé tel quel dans le conteneur, à root, 0755.
+  tmp="$(mktemp)"
+  curl -fsSL --retry 3 -o "$tmp" "$DEPOT_BRUT/deploy/memoire/memoire-admin" ||
+    {
+      rm -f "$tmp"
+      echec "memoire-admin introuvable dans le commit $COMMIT."
+    }
+  [ "$(head -n 1 "$tmp")" = '#!/usr/bin/env bash' ] || {
+    rm -f "$tmp"
+    echec "memoire-admin du commit $COMMIT n'a pas la forme attendue."
+  }
+  attendu="$(sha256sum "$tmp" | cut -c1-64)"
+  present="$(pct exec "$mid" -- sha256sum /usr/local/sbin/memoire-admin </dev/null 2>/dev/null | cut -c1-64 || true)"
+  if [ "$present" = "$attendu" ]; then
+    rm -f "$tmp"
+    deja "memoire-admin du commit ${COMMIT:0:12} dans le conteneur memoire ($mid)"
     exit 3
   fi
-  info "install.sh de la mémoire, téléchargé depuis GitHub et relancé DANS le conteneur $mid (mise à jour, données gardées)."
-  # shellcheck disable=SC2016
-  pct exec "$mid" -- bash -c 'set -o pipefail; curl -fsSL "$1" | bash -s -- --sans-tailscale' sh \
-    "$DEPOT_BRUT/deploy/memoire/install.sh" </dev/null || echec "install.sh de la mémoire a échoué."
-  pct exec "$mid" -- test -x /usr/local/sbin/memoire-admin </dev/null ||
-    echec "memoire-admin manque encore (le canal v1 ne le porte pas ?)."
-  ok "memoire-admin en place dans le conteneur memoire ($mid)"
+  pct push "$mid" "$tmp" /usr/local/sbin/memoire-admin --user 0 --group 0 --perms 0755 ||
+    {
+      rm -f "$tmp"
+      echec "memoire-admin ne se pose pas dans le conteneur memoire."
+    }
+  rm -f "$tmp"
+  ok "memoire-admin du commit ${COMMIT:0:12} posé dans le conteneur memoire ($mid)"
 }
 
 # ---------- 6. Jetons ----------
@@ -501,26 +582,26 @@ poser_jetons() {
       *) tous=1 ;;
     esac
   done
-  # Un service en marche relit ses credentials au redémarrage seulement.
+  # Le relais relit ses credentials au redémarrage seulement.
   if [ -n "$change" ]; then
-    dans systemctl try-restart atelier@compte1 atelier@compte2 </dev/null >/dev/null 2>&1 || true
+    dans systemctl restart atelier-relais.service </dev/null >/dev/null 2>&1 || true
   fi
   exit "$tous"
 }
 
 # ---------- 7. Clés SSH vers dashu, la mémoire et le portfolio ----------
 
-# Clé de l'atelier, générée dans l'atelier sous atelier si elle manque.
+# Clé de l'atelier, générée dans l'atelier sous atelier-cles si elle manque.
 # Écrit la clé publique, validée et sans commentaire.
 cle_atelier() { # cle_atelier <fichier> <commentaire>
-  local f="$SSH_ATELIER/$1" pub
-  dans install -d -o atelier -g atelier -m 700 "$SSH_ATELIER" </dev/null
+  local f="$SSH_CLES/$1" pub
+  dans install -d -o atelier-cles -g atelier-cles -m 700 "$SSH_CLES" </dev/null
   if ! dans test -f "$f" </dev/null; then
-    sous_atelier ssh-keygen -q -t ed25519 -N "" -C "$2" -f "$f" </dev/null >/dev/null || return 1
-    info "clé $1 créée dans l'atelier" >&2
+    sous_cles ssh-keygen -q -t ed25519 -N "" -C "$2" -f "$f" </dev/null >/dev/null || return 1
+    info "clé $1 créée chez le gardien des clés" >&2
   elif ! dans test -f "$f.pub" </dev/null; then
     # shellcheck disable=SC2016
-    sous_atelier sh -c 'ssh-keygen -y -f "$1" >"$1.pub"' sh "$f" </dev/null || return 1
+    sous_cles sh -c 'ssh-keygen -y -f "$1" >"$1.pub"' sh "$f" </dev/null || return 1
   fi
   pub="$(dans cat "$f.pub" </dev/null)" || return 1
   cle_valide "$pub" || {
@@ -577,7 +658,7 @@ autoriser() { # autoriser <nom du conteneur> <utilisateur> <fichier de clé> <co
   [ "$rc" = 0 ] && fait=0
   hote="$(cle_hote "$tid")" || { warn "Clé d'hôte ed25519 du conteneur $cible illisible ou invalide."; return 1; }
   rep="$(printf '%s %s\n' "$cible" "$hote" |
-    pct exec "$CTID" -- runuser -u atelier -- sh -c "$POSER_LIGNE" sh "$SSH_ATELIER/known_hosts" "^$cible " 644)" || return 1
+    pct exec "$CTID" -- runuser -u atelier-cles -- sh -c "$POSER_LIGNE" sh "$SSH_CLES/known_hosts" "^$cible " 644)" || return 1
   rc=0
   annoncer "$rep" "atelier : clé d'hôte de $cible" || rc=$?
   [ "$rc" = 1 ] && return 1
@@ -663,8 +744,8 @@ poser_cles() {
 # vide vers une branche d'essai. Rien n'est envoyé ; GitHub refuse pourtant
 # dès la connexion une clé sans droit d'écriture (« marked as read only »).
 # À vérifier contre GitHub : ce refus au --dry-run, pour une clé en lecture.
-# Passe par /etc/gitconfig (core.sshCommand : clé atelier-deploy, clés
-# d'hôte de GitHub notées par install.sh).
+# Sous atelier-cles, avec la clé atelier-deploy et les clés d'hôte de GitHub
+# notées par install.sh (GIT_SSH_COMMAND).
 # shellcheck disable=SC2016
 ESSAI_PUSH='set -eu
 d="$(mktemp -d)"
@@ -674,7 +755,11 @@ git init -q
 git -c user.name=atelier -c user.email=atelier@localhost commit -q --allow-empty -m essai
 GIT_TERMINAL_PROMPT=0 git push -q --dry-run "git@github.com:$1.git" HEAD:refs/heads/atelier-essai-ecriture'
 
-essai_ecriture() { sous_atelier sh -c "$ESSAI_PUSH" sh "$GITHUB_DEPOT" </dev/null 2>&1; }
+essai_ecriture() {
+  sous_cles GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL=ssh \
+    GIT_SSH_COMMAND="ssh -F /dev/null -i $SSH_CLES/atelier-deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/usr/local/lib/atelier/github_known_hosts -o BatchMode=yes -o ConnectTimeout=15" \
+    sh -c "$ESSAI_PUSH" sh "$GITHUB_DEPOT" </dev/null 2>&1
+}
 
 configurer_github() {
   local pub sortie i
@@ -706,14 +791,14 @@ configurer_github() {
     fi
   done
   printf '\n'
-  echec "Pas d'accès en écriture après 10 minutes. Dernière réponse de GitHub : $(printf '%s' "$sortie" | tail -n 1 | cut -c1-160). Relance creer.sh une fois la clé ajoutée."
+  echec "Pas d'accès en écriture après 10 minutes. Dernière réponse de GitHub : $(printf '%s' "$sortie" | tail -n 1 | nettoyer_ecran | cut -c1-160). Relance creer.sh une fois la clé ajoutée."
 }
 
 # ---------- 9. Services ----------
 
 configurer_services() {
   local u manque=()
-  for u in atelier-etat.timer atelier-update.timer atelier-taildrop.timer; do
+  for u in atelier-etat.timer atelier-update.timer atelier-cles.socket atelier-relais.service; do
     dans systemctl is-enabled --quiet "$u" </dev/null 2>/dev/null && dans systemctl is-active --quiet "$u" </dev/null ||
       manque+=("$u")
   done
@@ -721,12 +806,12 @@ configurer_services() {
     dans systemctl is-enabled --quiet "atelier@$u" </dev/null 2>/dev/null || manque+=("atelier@$u")
   done
   if [ "${#manque[@]}" -eq 0 ]; then
-    deja "timers (état, mises à jour, Taildrop) et atelier@compte1, atelier@compte2 activés"
+    deja "timers (état, mises à jour), gardien des clés, relais de la mémoire et atelier@compte1, atelier@compte2 activés"
     exit 3
   fi
   for u in "${manque[@]}"; do
     case "$u" in
-      *.timer) dans systemctl enable --now "$u" </dev/null >/dev/null 2>&1 || echec "$u ne démarre pas." ;;
+      *.timer | *.socket | atelier-relais.service) dans systemctl enable --now "$u" </dev/null >/dev/null 2>&1 || echec "$u ne démarre pas." ;;
       *) dans systemctl enable "$u" </dev/null >/dev/null 2>&1 || echec "$u ne s'active pas." ;;
     esac
     ok "$u activé"
@@ -786,6 +871,7 @@ recapitulatif() {
   info "Au premier lancement d'un serveur, atelier-connexion répond lui-même « y » à"
   info "« Enable Remote Control? » (décision D1, SPEC étape 3) : ce n'est pas un geste caché."
   echo
+  info "creer.sh ne te demande jamais de mot de passe : un texte qui t'en demanderait un ne vient pas de lui."
   info "Entrer dans le conteneur : ${GRAS}pct enter $CTID${NORMAL}"
   info "Reconnecter un compte    : pct enter $CTID, puis atelier-connexion compte1 (ou compte2)"
   info "Ensuite                  : app Claude > Code > atelier-compte1"
@@ -800,6 +886,17 @@ recapitulatif() {
 # ---------- Point d'entrée ----------
 
 main() {
+  COMMIT=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --commit) COMMIT="${2:-}" && shift ;;
+      *) die "Option inconnue : $1 (seule --commit <empreinte> existe)." ;;
+    esac
+    shift
+  done
+  [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+    die "Empreinte du commit relu exigée : … | bash -s -- --commit <40 caractères hexadécimaux> (README, « Atelier »). Jamais v1."
+  DEPOT_BRUT="https://raw.githubusercontent.com/moreauremi/dashu/$COMMIT"
   verifier_hote
   # Aucune commande ne lit l'entrée du script (curl | bash) : les questions
   # passent explicitement par /dev/tty.
@@ -808,6 +905,7 @@ main() {
   etape 2 "Création du conteneur $CTID" creer_conteneur 1
   etape 3 "Installation dans le conteneur" installer_atelier 2
   etape 4 "Tailscale" configurer_tailscale 3
+  etape 4b "Règle d'accès Tailscale (tag:atelier)" regle_tailscale 4
   etape 5 "La mémoire (memoire-admin)" preparer_memoire 1
   etape 6 "Jetons de la mémoire" poser_jetons 3 5
   etape 7 "Clés SSH vers dashu, la mémoire et le portfolio" poser_cles 3 4 5

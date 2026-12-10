@@ -1,0 +1,259 @@
+#!/usr/bin/python3
+"""Relais de la mémoire pour l'atelier (SPEC, « Atelier », étape 10, constat B1).
+
+Tourne sous l'utilisateur atelier-cles (atelier-relais.service), jamais sous
+atelier. Il reçoit les deux jetons de la mémoire par LoadCredential= (dans
+$CREDENTIALS_DIRECTORY, lisible par atelier-cles seul) et écoute sur
+127.0.0.1:7311. Claude Code (serveur MCP `memoire` du profil) et les hooks de
+l'atelier lui parlent en HTTP simple, sans aucun jeton ; il ajoute l'en-tête
+Authorization et transmet en HTTPS à https://memoire.tailb0920f.ts.net,
+uniquement pour ces chemins :
+
+    /mcp                              GET, POST, DELETE   jeton « atelier » (écriture)
+    /api/contexte                     GET                 jeton « atelier-auto » (journal)
+    /api/runs                         POST                jeton « atelier-auto »
+    /api/quota                        GET, POST           jeton « atelier-auto »
+    /api/notes/claude-md-global       GET                 jeton « atelier-auto »
+
+Tout le reste reçoit 404. L'appelant est contrôlé : la connexion doit venir
+d'un processus de l'utilisateur atelier (propriétaire de la socket, lu dans
+/proc/net/tcp). Aucun jeton n'est écrit ailleurs que dans l'en-tête envoyé à
+la mémoire : ni journal, ni réponse, ni erreur.
+
+Bibliothèque standard de Python seulement. Options (les tests s'en servent ;
+le service n'en passe aucune) :
+    --amont URL                  https://memoire.tailb0920f.ts.net, ou
+                                 http://127.0.0.1:<port> (tests)
+    --ecoute HÔTE:PORT           127.0.0.1:7311 (port 0 : au choix du système)
+    --ecrire-port FICHIER        écrit le port choisi (tests)
+    --jetons DOSSIER             à la place de $CREDENTIALS_DIRECTORY (tests)
+    --utilisateur NOM            atelier
+    --sans-controle-appelant     tests hors Linux seulement
+"""
+
+import argparse
+import http.client
+import http.server
+import os
+import re
+import ssl
+import sys
+import urllib.parse
+
+AMONT_PRODUCTION = "https://memoire.tailb0920f.ts.net"
+CORPS_MAX = 50 * 1024 * 1024
+JETON_RE = re.compile(r"^mem_[0-9a-f]{64}$")
+REQUETE_RE = re.compile(r"^[A-Za-z0-9=&_.%+-]{0,400}$")
+# En-têtes transmis dans chaque sens : rien d'autre ne passe (ni Cookie, ni
+# Authorization venue de l'appelant, ni Host).
+ENTETES_REQUETE = ("Content-Type", "Accept", "Mcp-Session-Id", "Mcp-Protocol-Version",
+                   "Last-Event-ID", "User-Agent")
+ENTETES_REPONSE = ("Content-Type", "Content-Length", "Mcp-Session-Id", "Cache-Control",
+                   "Retry-After", "Content-Encoding")
+
+ECRITURE = "MEMOIRE_TOKEN"
+JOURNAL = "MEMOIRE_TOKEN_AUTO"
+
+
+def route(methode, cible):
+    """(jeton, cible transmise) pour une demande permise, sinon None."""
+    parts = urllib.parse.urlsplit(cible)
+    if parts.scheme or parts.netloc or parts.fragment:
+        return None
+    chemin, requete = parts.path, parts.query
+    if not REQUETE_RE.match(requete):
+        return None
+    if chemin == "/mcp" and methode in ("GET", "POST", "DELETE") and requete == "":
+        return ECRITURE, chemin
+    if chemin == "/api/contexte" and methode == "GET":
+        return JOURNAL, chemin + ("?" + requete if requete else "")
+    if chemin == "/api/runs" and methode == "POST" and requete == "":
+        return JOURNAL, chemin
+    if chemin == "/api/quota" and methode in ("GET", "POST") and requete == "":
+        return JOURNAL, chemin
+    if chemin == "/api/notes/claude-md-global" and methode == "GET" and requete == "":
+        return JOURNAL, chemin
+    return None
+
+
+def uid_de_la_connexion(port_client, port_serveur):
+    """Uid du propriétaire de la socket 127.0.0.1:port_client → :port_serveur."""
+    for fichier in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(fichier, encoding="ascii") as f:
+                lignes = f.readlines()[1:]
+        except OSError:
+            continue
+        for ligne in lignes:
+            champs = ligne.split()
+            if len(champs) < 8:
+                continue
+            local, distant = champs[1], champs[2]
+            try:
+                p_local = int(local.rsplit(":", 1)[1], 16)
+                p_distant = int(distant.rsplit(":", 1)[1], 16)
+            except (IndexError, ValueError):
+                continue
+            if p_local == port_client and p_distant == port_serveur:
+                return int(champs[7])
+    return None
+
+
+class Relais(http.server.BaseHTTPRequestHandler):
+    # HTTP/1.0 : une réponse par connexion, close à la fin ; un flux SSE de
+    # /mcp passe tel qu'il arrive.
+    protocol_version = "HTTP/1.0"
+    server_version = "atelier-relais"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        # Jamais d'en-tête ni de corps dans le journal : méthode, chemin, code.
+        pass
+
+    def noter(self, code):
+        chemin = urllib.parse.urlsplit(self.path).path
+        sys.stderr.write("atelier-relais : %s %s -> %s\n" % (self.command, chemin[:80], code))
+
+    def refuser(self, code, texte):
+        corps = (texte + "\n").encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(corps)))
+        self.end_headers()
+        self.wfile.write(corps)
+        self.noter(code)
+
+    def appelant_permis(self):
+        conf = self.server.conf
+        if conf.sans_controle:
+            return True
+        hote, port = self.client_address[:2]
+        if hote not in ("127.0.0.1", "::ffff:127.0.0.1"):
+            return False
+        uid = uid_de_la_connexion(port, self.server.server_address[1])
+        return uid is not None and uid == conf.uid
+
+    def jeton(self, nom):
+        try:
+            with open(os.path.join(self.server.conf.jetons, nom), encoding="ascii") as f:
+                valeur = f.readline().strip()
+        except OSError:
+            return None
+        return valeur if JETON_RE.match(valeur) else None
+
+    def traiter(self):
+        r = route(self.command, self.path)
+        if r is None:
+            return self.refuser(404, "chemin refusé par le relais de l'atelier")
+        if not self.appelant_permis():
+            return self.refuser(403, "appelant refusé par le relais de l'atelier")
+        nom_jeton, cible = r
+        if self.headers.get("Transfer-Encoding"):
+            return self.refuser(411, "corps sans longueur refusé")
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return self.refuser(400, "longueur invalide")
+        if n < 0 or n > CORPS_MAX:
+            return self.refuser(413, "corps trop gros")
+        corps = self.rfile.read(n) if n else None
+        jeton = self.jeton(nom_jeton)
+        if jeton is None:
+            return self.refuser(503, "jeton de la mémoire absent ou illisible chez le relais")
+        entetes = {k: self.headers[k] for k in ENTETES_REQUETE if self.headers.get(k)}
+        entetes["Authorization"] = "Bearer " + jeton
+        jeton = None
+        conf = self.server.conf
+        try:
+            if conf.amont.scheme == "https":
+                conn = http.client.HTTPSConnection(conf.amont.hostname, conf.amont.port or 443,
+                                                   timeout=300, context=ssl.create_default_context())
+            else:
+                conn = http.client.HTTPConnection(conf.amont.hostname, conf.amont.port, timeout=300)
+            conn.request(self.command, cible, body=corps, headers=entetes)
+            entetes = None
+            rep = conn.getresponse()
+        except (OSError, http.client.HTTPException):
+            return self.refuser(502, "mémoire injoignable")
+        self.send_response(rep.status)
+        for k in ENTETES_REPONSE:
+            v = rep.getheader(k)
+            if v and "\n" not in v and "\r" not in v:
+                self.send_header(k, v)
+        self.end_headers()
+        try:
+            while True:
+                morceau = rep.read1(65536)
+                if not morceau:
+                    break
+                self.wfile.write(morceau)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException):
+            pass
+        finally:
+            conn.close()
+        self.noter(rep.status)
+
+    do_GET = traiter
+    do_POST = traiter
+    do_DELETE = traiter
+
+    def do_PUT(self):
+        self.refuser(405, "méthode refusée")
+
+    do_PATCH = do_PUT
+    do_HEAD = do_PUT
+    do_OPTIONS = do_PUT
+
+
+class Conf:
+    pass
+
+
+def amont_valide(url):
+    u = urllib.parse.urlsplit(url)
+    if url == AMONT_PRODUCTION:
+        return u
+    if u.scheme == "http" and u.hostname == "127.0.0.1" and u.port and not u.path.strip("/"):
+        return u
+    raise SystemExit("atelier-relais : amont refusé (seulement %s, ou http://127.0.0.1:<port> pour les tests)"
+                     % AMONT_PRODUCTION)
+
+
+def main():
+    p = argparse.ArgumentParser(description="Relais de la mémoire pour l'atelier")
+    p.add_argument("--amont", default=AMONT_PRODUCTION)
+    p.add_argument("--ecoute", default="127.0.0.1:7311")
+    p.add_argument("--ecrire-port")
+    p.add_argument("--jetons", default=os.environ.get("CREDENTIALS_DIRECTORY", ""))
+    p.add_argument("--utilisateur", default="atelier")
+    p.add_argument("--sans-controle-appelant", action="store_true")
+    a = p.parse_args()
+
+    conf = Conf()
+    conf.amont = amont_valide(a.amont)
+    conf.jetons = a.jetons
+    if not conf.jetons:
+        raise SystemExit("atelier-relais : pas de dossier de jetons (CREDENTIALS_DIRECTORY)")
+    conf.sans_controle = a.sans_controle_appelant
+    conf.uid = None
+    if not conf.sans_controle:
+        import pwd  # pylint: disable=import-outside-toplevel (absent sous Windows)
+        conf.uid = pwd.getpwnam(a.utilisateur).pw_uid
+    hote, _, port = a.ecoute.rpartition(":")
+    if hote != "127.0.0.1":
+        raise SystemExit("atelier-relais : écoute sur 127.0.0.1 seulement")
+
+    serveur = http.server.ThreadingHTTPServer((hote, int(port)), Relais)
+    serveur.daemon_threads = True
+    serveur.conf = conf
+    if a.ecrire_port:
+        with open(a.ecrire_port + ".tmp", "w", encoding="ascii") as f:
+            f.write(str(serveur.server_address[1]))
+        os.replace(a.ecrire_port + ".tmp", a.ecrire_port)
+    sys.stderr.write("atelier-relais : écoute sur %s:%d\n" % serveur.server_address[:2])
+    serveur.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

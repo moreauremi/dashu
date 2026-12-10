@@ -11,9 +11,7 @@
 #
 # tmux est un programme qui garde un terminal vivant en arrière-plan. Son
 # serveur est un enfant de ce script : il reste dans le groupe de contrôle
-# (cgroup) et l'espace de montage du service, donc il voit le dossier des
-# credentials (/run/credentials/atelier@<compte>.service) et il est tué avec
-# le service. Une socket par compte, dans le dossier d'exécution du service
+# (cgroup) et l'espace de montage du service, et il est tué avec le service. Une socket par compte, dans le dossier d'exécution du service
 # (/run/atelier/<compte>/tmux, 0700 à atelier), que le bac à sable cache aux
 # commandes de Claude : depuis le bac à sable, personne ne peut piloter tmux
 # (send-keys, run-shell) pour sortir du bac à sable.
@@ -43,31 +41,28 @@ CODE="/srv/atelier/code/$COMPTE"
 TMUX_=(/usr/bin/tmux -f /dev/null -S "$SOCKET")
 
 demarrer() {
-  [ -n "${CREDENTIALS_DIRECTORY:-}" ] || refuser "CREDENTIALS_DIRECTORY absent : à lancer par atelier@$COMPTE.service"
   [ -d "$CODE" ] || refuser "dossier de travail absent : $CODE (lance install.sh)"
   # Un serveur tmux resté d'un lancement précédent (arrêt brutal) : on repart
   # de zéro, sinon new-session refuserait le nom.
   "${TMUX_[@]}" kill-server 2>/dev/null || true
 
-  # Ce que reçoivent `claude`, ses sessions, ses hooks et le headersHelper.
-  # Tout est passé par -e : tmux ne transmet d'office à une session que
-  # quelques variables (update-environment), pas celles du service.
+  # Ce que reçoivent `claude`, ses sessions et ses hooks. Tout est passé par
+  # -e : tmux ne transmet d'office à une session que quelques variables
+  # (update-environment), pas celles du service.
   #
-  # Aucune valeur secrète ici : CREDENTIALS_DIRECTORY n'est qu'un chemin. Les
-  # jetons restent dans des fichiers que le bac à sable cache.
+  # Aucun secret ici, aucun chemin vers un secret : les jetons sont chez le
+  # relais (ATELIER_RELAIS), les clés chez le gardien des clés.
   #
-  # Les variables GIT_* protègent `git push`, la seule commande git qui tourne
-  # hors du bac à sable (sandbox.excludedCommands) : la configuration d'un
-  # clone (.git/config d'un sous-dossier) est écrivable depuis le bac à sable,
-  # et /etc/gitconfig ne l'emporte pas sur elle. Une variable d'environnement,
-  # si : la commande `ssh` (GIT_SSH_COMMAND), les hooks (core.hooksPath, par
-  # GIT_CONFIG_*), les protocoles (GIT_ALLOW_PROTOCOL : ni file, ni ext, ni
-  # assistant de dépôt distant) et l'aide aux identifiants restent ceux de
-  # root, quoi qu'écrive un clone.
-  local ssh_git="ssh -F /dev/null -i /home/atelier/.ssh/atelier-deploy -o IdentitiesOnly=yes"
-  ssh_git+=" -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/usr/local/lib/atelier/github_known_hosts"
-  ssh_git+=" -o BatchMode=yes -o ConnectTimeout=15"
-
+  # Les variables GIT_* : la configuration d'un clone (.git/config d'un
+  # sous-dossier) est écrivable depuis le bac à sable, et /etc/gitconfig ne
+  # l'emporte pas sur elle. Une variable d'environnement, si : les crochets
+  # (core.hooksPath), fsmonitor, l'aide aux identifiants et les protocoles
+  # (GIT_ALLOW_PROTOCOL : HTTPS seulement, ni ssh, ni file, ni ext) restent
+  # ceux de root. Il n'existe aucun push par git ici (atelier-push).
+  #
+  # PATH : les chemins du système d'abord, la chaîne Rust en dernier (une
+  # écriture dans ~/.cargo/bin ne cache ni git ni une commande atelier-*). Les
+  # réglages imposés (env) fixent le même PATH pour les sessions.
   local env=(
     -e "HOME=/home/atelier"
     -e "USER=atelier"
@@ -75,18 +70,17 @@ demarrer() {
     -e "LANG=C.UTF-8"
     -e "LC_ALL=C.UTF-8"
     -e "TERM=xterm-256color"
-    -e "PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+    -e "PATH=/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin"
     -e "CLAUDE_CONFIG_DIR=/srv/atelier/profils/$COMPTE"
     -e "MEMOIRE_COMPTE=$COMPTE"
-    -e "CREDENTIALS_DIRECTORY=$CREDENTIALS_DIRECTORY"
+    -e "ATELIER_RELAIS=http://127.0.0.1:7311"
     # Rust : la chaîne d'outils reste dans le dossier de atelier (hors
     # d'atteinte du bac à sable) ; le registre et les téléchargements vont
     # dans le cache, où le bac à sable écrit.
     -e "RUSTUP_HOME=/home/atelier/.rustup"
     -e "CARGO_HOME=/srv/atelier/cache/cargo"
     -e "npm_config_cache=/srv/atelier/cache/npm"
-    -e "GIT_SSH_COMMAND=$ssh_git"
-    -e "GIT_ALLOW_PROTOCOL=ssh:https"
+    -e "GIT_ALLOW_PROTOCOL=https"
     -e "GIT_TERMINAL_PROMPT=0"
     -e "GIT_ASKPASS=/bin/false"
     -e "SSH_ASKPASS=/bin/false"

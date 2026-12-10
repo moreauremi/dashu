@@ -898,7 +898,8 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 **Écarts connus.**
 
 - Fait : `deploy/memoire/memoire-admin`, six actions, testé dans `tests/deploy/memoire.sh` (CI incluse). Fait aussi : `deploy/atelier/` (scripts du conteneur, `creer.sh`, hooks bash), `tests/deploy/atelier.sh`, les étapes de CI et la section du README.
-- Plusieurs points de la doc de Claude Code restent à éprouver (voir « Points ouverts » de la spec) : `/login` depuis l'app, la barre d'état en mode serveur, les questions du premier lancement, systemd avec tmux, les réglages imposés dans les sessions du serveur, `pct exec` et l'entrée standard, `git push --dry-run` contre GitHub, la commande forcée du pilote du portfolio.
+- **Revue de sécurité du 10 décembre 2026** (1 bloquant, 9 importants, 12 mineurs) : corrigée dans le code le même jour, pas encore relue une seconde fois ni essayée sur place. Le bloquant (B1, `/proc/<pid>/root` depuis le bac à sable imbriqué) a conduit au **gardien des clés** : l'utilisateur `atelier-cles` détient seul la clé GitHub, les clés SSH et, par son relais, les jetons de la mémoire ; le push passe par `atelier-push <empreinte>` ; Taildrop est retiré ; `creer.sh` exige l'empreinte d'un commit relu ; deux gestes uniques (règle d'accès Tailscale, règle de branche GitHub) sont décrits dans le README. Mineurs restés ouverts : m2 (quota : compte pris dans le corps, `resets_at` sans borne haute), m5 (`claude auth login` sans nouveau pseudo-terminal), m6 (filtre des runs : jetons Cloudflare et Google), m9, m10 (`deploy/hermes/install.sh` lu dans le conteneur dashu), m11, m12 (réserve sur le pilote du portfolio), et le PATH reçu en tête dans `atelier-etat`, `atelier-update` et `atelier-connexion` (lancés par root ou systemd seulement).
+- Plusieurs points de la doc de Claude Code restent à éprouver (voir « Points ouverts » de la spec) : un `/proc` neuf pour le bac à sable dans le LXC (`/var/lib/atelier/bac-a-sable`), un serveur MCP en `http://127.0.0.1`, `/login` depuis l'app, la barre d'état en mode serveur, les questions du premier lancement, systemd avec tmux, les réglages imposés dans les sessions du serveur, `pct exec` et l'entrée standard, `git push --dry-run` contre GitHub, la commande forcée du pilote du portfolio.
 
 **Création, `creer.sh`** : code écrit, testé avec de faux outils ; à vérifier sur place.
 
@@ -907,7 +908,8 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 - [ ] Trois questions seulement (Tailscale, GitHub, connexions), dans cet ordre ; sans terminal, arrêt avant de rien créer. Testé avec de faux outils (section `creer`) ; à vérifier sur place.
 - [ ] Aucun jeton dans `ps`, un journal ou à l'écran ; `atelier-secret` refuse un nom ou une valeur hors liste. Testé avec de faux outils (sections `creer` et `atelier-secret`) ; à vérifier sur place (`pct exec` transmet-il bien l'entrée standard ?).
 - [ ] `/etc/atelier/secrets/` à root en 0700 (fichiers en 0600), illisible par `atelier` ; `atelier` sans groupe `sudo`. Testé avec de faux outils (section `atelier-secret`, droits simulés sans root) ; la section `atelier-installation` (vrai root, CI) n'a pas encore tourné ; à vérifier sur place.
-- [ ] Rien de l'atelier ne s'exécute sur l'hôte. Testé avec de faux outils (section `creer`) ; à vérifier sur place.
+- [ ] Rien de l'atelier ne s'exécute sur l'hôte ; ce que l'hôte lance vient d'un commit relu (`--commit` exigé), jamais de `v1` ; `memoire-admin` de ce commit posé tel quel. Testé avec de faux outils (section `creer` : arrêt sans empreinte, `memoire-admin` identique, rien lu sur `v1`, texte des conteneurs filtré) ; à vérifier sur place.
+- [ ] L'atelier porte `tag:atelier` et la règle d'accès le limite à `memoire:443`, `memoire:22`, `dashu:22`, `portfolio:22`. `creer.sh` le vérifie et affiche le texte exact (section `creer`, étiquette absente) ; à vérifier sur place (console Tailscale, essai de connexion vers Proxmox qui doit échouer).
 
 **Services et premier lancement** : code écrit (`atelier@.service`, `atelier-serveur`, `atelier-connexion`), sans test de comportement ; à vérifier sur place.
 
@@ -924,11 +926,12 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 
 **Permissions, CLAUDE.md et GitHub.**
 
-- [ ] `git push` demande un clic ; `git -C … push` et `git -c … push` demandent un clic ou échouent faute de clé. Hook et règle `ask` écrits, décisions du hook testées avec de faux outils (section `hooks`) ; le clic dans l'app est à vérifier sur place.
-- [ ] Le CLAUDE.md arrive par Taildrop sans geste ; un autre nom, un fichier trop gros ou binaire est refusé. Code écrit, testé avec de faux outils (section `atelier-claudemd`) ; à vérifier sur place (Taildrop).
-- [ ] Modifier le CLAUDE.md d'un profil demande un clic ; l'écriture par Bash est refusée. Règles écrites dans `managed-settings.json` (contrôlées par la section `atelier-statique`) ; à vérifier sur place.
+- [ ] `atelier-push <empreinte>` demande un clic (empreinte et titre) et pousse ce commit sur `v1`, rien d'autre ; `git push` sous toutes ses formes est refusé ; un commit qui ne descend pas de `v1`, un paquet d'un autre commit, une autre cible sont refusés ; un `.git/config` piégé n'a aucun effet. Testé contre de faux dépôts GitHub locaux (section `gardien`) et décisions du hook (section `hooks`) ; le clic dans l'app et le push réel sont à vérifier sur place.
+- [ ] `atelier-dashu update` et `atelier-memoire update` demandent un clic ; une commande composée qui cite une commande hors du bac à sable est refusée (I9). Règles `ask` (section `atelier-statique`) et hook `controle-bash.sh` (section `hooks`, 25 formes refusées) ; à vérifier sur place.
+- [ ] Le CLAUDE.md global arrive sans geste par la note `claude-md-global`, proposé, jamais installé seul. Testé avec de faux outils (section `hooks`) ; à vérifier sur place.
+- [ ] Modifier le CLAUDE.md d'un profil, ou un `CLAUDE.md` ou `.claude/` de dépôt, demande un clic ; l'écriture par Bash est refusée ; `skills/`, `agents/`, `commands/` et réglages du profil sont à root. Règles écrites (section `atelier-statique`), propriétaires vérifiés par la section `atelier-installation` (CI, pas encore tournée) ; à vérifier sur place.
 - [ ] Mode `auto` actif ; `bypassPermissions` refusé ; réglages imposés, hooks et réglages de profil hors d'atteinte de Claude. Réglages écrits et contrôlés par la section `atelier-statique` (contenu seulement) ; à vérifier sur place.
-- [ ] Clone et fetch par HTTPS sous le bac à sable ; push par la clé de déploiement après un clic ; clé introuvable pour Bash et Read. Code écrit (`gitconfig`, `atelier-serveur`, `creer.sh`) ; à vérifier sur place.
+- [ ] Clone et fetch par HTTPS sous le bac à sable ; push par le gardien des clés après un clic ; clé illisible sous `atelier`. Code écrit (`atelier-push`, `atelier-cles-serveur`, `creer.sh`) ; la séparation des utilisateurs est vérifiée par la section `atelier-installation` (CI) ; à vérifier sur place.
 - [ ] `atelier-ci` rend l'état du dernier run de `v1` sans jeton, au plus 3 appels par minute. Code écrit, testé avec de faux outils (section `atelier-ci`, faux `curl`) ; à vérifier sur place.
 
 **Mémoire, hooks et gardien.**
@@ -940,9 +943,11 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 
 **Secrets, accès et révocation.**
 
-- [ ] Claude ne lit pas `/etc/atelier/`, `/run/credentials/`, `/proc/*/environ`, `.credentials.json` ni `~/.ssh`. Règles écrites et contrôlées dans leur contenu (section `atelier-statique`) ; à vérifier sur place.
-- [ ] `atelier-dashu`, `atelier-memoire` et `atelier-portfolio` : actions de la liste seulement ; refus de `"status; id"` et d'`epingler`. Testé avec de faux outils (section `atelier-commandes`, faux `ssh`) ; à vérifier sur place. La commande forcée du pilote du portfolio n'a pas été relue dans son dépôt.
+- [ ] Claude ne lit ni jeton ni clé : ni par chemin (`/etc/atelier/`, `/var/lib/atelier-cles/`, `/run/credentials/`), ni par `/proc/<pid>/root|cwd|fd|environ|mem` d'un processus du gardien ; `.credentials.json` refusé à Read. Règles écrites (section `atelier-statique`) ; la séparation d'uid est éprouvée par la section `atelier-installation` (CI, root) ; à vérifier sur place, avec `/var/lib/atelier/bac-a-sable` qui doit valoir `complet`.
+- [ ] Le relais de la mémoire : jeton choisi selon le chemin, chemins hors liste refusés, rien qui fuit, flux SSE de `/mcp` transmis. Testé avec le vrai relais contre un faux service (section `hooks`) ; le contrôle de l'appelant (`/proc/net/tcp`) et le MCP réel sont à vérifier sur place.
+- [ ] `atelier-dashu`, `atelier-memoire` et `atelier-portfolio` : actions de la liste seulement, vérifiées par la commande et par le gardien ; refus de `"status; id"` et d'`epingler`. Testé jusqu'au gardien (section `atelier-commandes`, faux `socat` et `ssh`) ; à vérifier sur place. La commande forcée du pilote du portfolio n'a pas été relue dans son dépôt.
 - [ ] Révoquer une clé de l'atelier coupe l'atelier, pas Hermès ni le PC ; supprimer la clé de déploiement coupe le push. À vérifier sur place.
+- [ ] Règle de branche GitHub : ni force-push ni suppression sur `main` et `v1` ; la clé de déploiement ne crée ni ne met à jour d'autre branche que `v1`. Geste unique décrit dans le README ; à vérifier sur place (GitHub ne permet pas de limiter une clé de déploiement à une branche : approximation par ruleset).
 - [ ] `tests/deploy/atelier.sh` et `tests/deploy/memoire.sh` passent ; README à jour. Écrits ; `atelier.sh` passe sous Git Bash avec de faux outils, pas encore vu en CI ; README à jour (section « Atelier »).
 
 ## Écarts par rapport au cahier des charges

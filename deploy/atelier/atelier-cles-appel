@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Client du gardien des clés (atelier-cles-serveur), pour atelier-dashu,
+# atelier-memoire, atelier-portfolio et atelier-push. Tourne sous atelier :
+#
+#   atelier-cles-appel <demande>                    demande d'une ligne
+#   atelier-cles-appel --paquet <demande> < bundle  push : le paquet suit
+#
+# Envoie la demande (et le paquet) sur la socket du gardien, montre sa
+# réponse et sort avec le code qu'il donne (dernière ligne « @@code <n> »).
+# Aucun secret ne passe ici : le gardien garde ses clés.
+#
+# Fichier de root, PATH fixe, chemins absolus ; les tests en font une copie
+# où SOCKET et SOCAT sont remplacés (sed).
+set -euo pipefail
+set -f
+export PATH="/usr/bin:/bin"
+export LC_ALL=C.UTF-8
+
+SOCKET=/run/atelier-cles.sock
+SOCAT=/usr/bin/socat
+
+PAQUET=""
+if [ "${1:-}" = --paquet ]; then
+  PAQUET=1
+  shift
+fi
+[ $# -eq 1 ] && [[ "$1" =~ ^[a-z0-9\ -]{1,120}$ ]] || {
+  echo "atelier-cles-appel : demande invalide." >&2
+  exit 2
+}
+DEMANDE="$1"
+[ -S "$SOCKET" ] || {
+  echo "atelier-cles-appel : le gardien des clés ne répond pas ($SOCKET absente : systemctl status atelier-cles.socket)." >&2
+  exit 1
+}
+
+envoyer() {
+  printf '%s\n' "$DEMANDE"
+  [ -z "$PAQUET" ] || cat
+}
+
+code=""
+# -t : attendre la réponse après la fin de l'envoi ; -T : une connexion
+# muette 15 minutes est coupée.
+while IFS= read -r ligne || [ -n "$ligne" ]; do
+  if [[ "$ligne" =~ ^@@code\ ([0-9]{1,3})$ ]]; then
+    code="${BASH_REMATCH[1]}"
+  else
+    printf '%s\n' "$ligne"
+  fi
+done < <(envoyer | "$SOCAT" -t 900 -T 900 - "UNIX-CONNECT:$SOCKET" 2>/dev/null)
+
+if [ -z "$code" ]; then
+  echo "atelier-cles-appel : le gardien des clés n'a pas répondu jusqu'au bout." >&2
+  exit 1
+fi
+exit "$((10#$code))"

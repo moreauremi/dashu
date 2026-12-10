@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# Le gardien des clés de l'atelier (SPEC, « Atelier », étape 10, décision B1).
+#
+# Tourne sous l'utilisateur atelier-cles, jamais sous atelier : un processus
+# par connexion à la socket /run/atelier-cles.sock (atelier-cles.socket,
+# Accept=yes, socket 0660 root:atelier). L'entrée et la sortie standard sont
+# la connexion ; le journal (stderr) va dans journald.
+#
+# atelier-cles détient seul, dans /var/lib/atelier-cles (0700) :
+#   ssh/atelier-deploy            clé de déploiement GitHub (écriture)
+#   ssh/atelier-dashu-admin       clé vers dashu-admin (conteneur dashu)
+#   ssh/atelier-memoire-admin     clé vers memoire-admin (conteneur memoire)
+#   ssh/atelier-portfolio         clé vers le pilote du portfolio
+#   ssh/known_hosts               clés d'hôte de dashu, memoire, portfolio
+#   depot.git                     dépôt nu, à lui, pour préparer un push
+# Claude, sous atelier, ne peut lire aucun de ces fichiers, ni par chemin, ni
+# par /proc/<pid>/{root,cwd,fd,environ} d'un processus du gardien : l'uid est
+# différent, et le noyau refuse ces liens à un autre utilisateur.
+#
+# La demande tient en une ligne, puis, pour un push seulement, un « bundle »
+# git (un paquet d'objets dans un fichier) jusqu'à la fin de l'entrée :
+#
+#   dashu status | logs [N] | restart | update | update-status | backup
+#   memoire status | logs [N] | restart | update | update-status | backup
+#   portfolio etat
+#   push <empreinte de 40 caractères>
+#
+# La sortie est le texte à montrer, puis une dernière ligne « @@code <n> » que
+# le client (atelier-cles-appel) transforme en code de sortie.
+#
+# push : pousse EXACTEMENT ce commit vers refs/heads/v1 de
+# git@github.com:moreauremi/dashu.git, adresse écrite ici. Sans force, sans
+# autre refspec, sans étiquette. Refusé si le commit n'est pas un descendant
+# de v1 tel que GitHub le donne à l'instant (lu en HTTPS anonyme). Le gardien
+# n'exécute jamais git dans un dépôt d'atelier : il importe le bundle dans son
+# propre dépôt nu, dont il écrit seul la configuration. Ni le .git/config
+# d'un clone, ni une variable d'environnement de Claude n'ont d'effet ici.
+#
+# Les tests (tests/deploy/atelier.sh) remplacent les constantes ci-dessous
+# dans une copie (sed) : ce script ne lit aucune variable d'environnement.
+set -euo pipefail
+set -f
+CHEMINS="/usr/bin:/bin"
+export PATH="$CHEMINS"
+export LC_ALL=C.UTF-8
+umask 077
+
+DOSSIER=/var/lib/atelier-cles
+GIT=/usr/bin/git
+SSH=/usr/bin/ssh
+CONNUS_GITHUB=/usr/local/lib/atelier/github_known_hosts
+# Lecture de v1 : HTTPS anonyme (dépôt public). Push : SSH, clé de déploiement.
+URL_LECTURE="https://github.com/moreauremi/dashu.git"
+PROTO_LECTURE=https
+URL_PUSH="git@github.com:moreauremi/dashu.git"
+PROTO_PUSH=ssh
+BRANCHE=v1
+BUNDLE_MAX=$((256 * 1024 * 1024))
+
+SSH_DIR="$DOSSIER/ssh"
+DEPOT="$DOSSIER/depot.git"
+
+fin() { # fin <code> : la dernière ligne, lue par le client
+  printf '@@code %s\n' "$1"
+  exit 0
+}
+refuser() {
+  printf 'gardien des clés : %s\n' "$1"
+  echo "gardien des clés : refus : $1" >&2
+  fin 2
+}
+journal() { echo "gardien des clés : $*" >&2; }
+
+# ---------- Demande ----------
+
+LIGNE=""
+IFS= read -r -t 30 -n 160 LIGNE || [ -n "$LIGNE" ] || refuser "aucune demande reçue"
+[[ "$LIGNE" =~ ^[a-z0-9\ -]{1,120}$ ]] || refuser "caractère interdit ou demande trop longue"
+read -r -a A <<<"$LIGNE"
+[ "${#A[@]}" -ge 1 ] || refuser "aucune demande"
+
+# ---------- dashu, memoire, portfolio : SSH à commande forcée ----------
+
+ssh_cible() { # ssh_cible <hôte> <utilisateur> <clé> <envoi>
+  local code=0
+  [ -r "$SSH_DIR/$3" ] || {
+    printf 'gardien des clés : clé %s absente (relance creer.sh sur l'\''hôte Proxmox).\n' "$3"
+    fin 1
+  }
+  journal "ssh $2@$1 : $4"
+  "$SSH" -F /dev/null -i "$SSH_DIR/$3" -o IdentitiesOnly=yes -o BatchMode=yes \
+    -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" \
+    -o ConnectTimeout=10 -o ServerAliveInterval=15 -T \
+    -l "$2" "$1" "$4" </dev/null 2>&1 || code=$?
+  fin "$code"
+}
+
+admin() { # admin <dashu|memoire> <mots…>
+  local cible="$1" action envoi n
+  shift
+  [ $# -ge 1 ] || refuser "$cible : aucune action"
+  action="$1"
+  case "$action" in
+    status | restart | update | update-status | backup)
+      [ $# -eq 1 ] || refuser "$cible : l'action $action ne prend aucun paramètre"
+      envoi="$action"
+      ;;
+    logs)
+      [ $# -le 2 ] || refuser "$cible : logs ne prend qu'un nombre de lignes"
+      n="${2:-50}"
+      [[ "$n" =~ ^[0-9]{1,3}$ ]] && [ "$((10#$n))" -ge 1 ] && [ "$((10#$n))" -le 500 ] ||
+        refuser "$cible : nombre de lignes invalide (de 1 à 500)"
+      envoi="logs $((10#$n))"
+      ;;
+    *) refuser "$cible : action refusée ($action)" ;;
+  esac
+  ssh_cible "$cible" root "atelier-$cible-admin" "$envoi"
+}
+
+# ---------- push ----------
+
+# git sous un environnement vide : ni configuration système ni globale, aucun
+# programme d'aide, aucune question.
+git_() {
+  env -i HOME="$DOSSIER" PATH="$CHEMINS" LC_ALL=C.UTF-8 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false "$@"
+}
+# git dans le dépôt du gardien, crochets coupés, objets vérifiés à l'entrée.
+depot() { # depot <VARIABLE=valeur…> -- <arguments de git…>
+  local vars=()
+  while [ "$1" != -- ]; do
+    vars+=("$1")
+    shift
+  done
+  shift
+  git_ "${vars[@]}" "$GIT" -c core.hooksPath=/dev/null -c core.fsmonitor=false -c transfer.fsckObjects=true \
+    -c fetch.fsckObjects=true -c credential.helper= -c push.gpgSign=false -c push.recurseSubmodules=no \
+    --git-dir="$DEPOT" "$@"
+}
+
+push() { # push <empreinte>
+  local sha base recu titre tmp taille
+  [ $# -eq 1 ] || refuser "push : une seule empreinte attendue, ni branche ni option"
+  sha="$1"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuser "push : empreinte complète de 40 caractères attendue"
+  [ -r "$SSH_DIR/atelier-deploy" ] || {
+    echo "gardien des clés : clé de déploiement absente (relance creer.sh sur l'hôte Proxmox)."
+    fin 1
+  }
+  tmp="$(mktemp -d "$DOSSIER/.envoi.XXXXXX")"
+  # shellcheck disable=SC2064 # le chemin est fixé maintenant
+  trap "rm -rf '$tmp'" EXIT
+  head -c $((BUNDLE_MAX + 1)) >"$tmp/envoi.bundle"
+  taille="$(wc -c <"$tmp/envoi.bundle")"
+  [ "$taille" -gt 0 ] || refuser "push : aucun paquet de commits reçu"
+  [ "$taille" -le "$BUNDLE_MAX" ] || refuser "push : paquet trop gros (256 Mio au plus)"
+
+  [ -d "$DEPOT" ] || git_ "$GIT" init -q --bare "$DEPOT" >&2
+
+  # v1 tel que GitHub le donne maintenant.
+  depot GIT_ALLOW_PROTOCOL="$PROTO_LECTURE" -- fetch -q --no-tags --no-recurse-submodules "$URL_LECTURE" \
+    "+refs/heads/$BRANCHE:refs/remotes/origin/$BRANCHE" >&2 ||
+    {
+      echo "gardien des clés : lecture de $BRANCHE sur GitHub impossible (réseau ?)."
+      fin 1
+    }
+  base="$(depot -- rev-parse --verify -q "refs/remotes/origin/$BRANCHE^{commit}")" ||
+    refuser "push : $BRANCHE introuvable sur GitHub"
+
+  # Le paquet : une seule référence, refs/atelier/push, qui vaut exactement l'empreinte.
+  [ "$(depot -- bundle list-heads "$tmp/envoi.bundle" 2>/dev/null)" = "$sha refs/atelier/push" ] ||
+    refuser "push : le paquet reçu ne porte pas exactement ce commit"
+  depot GIT_ALLOW_PROTOCOL=file -- fetch -q --no-tags "$tmp/envoi.bundle" \
+    "+refs/atelier/push:refs/atelier/recu" >&2 ||
+    refuser "push : paquet illisible, incomplet (fais git fetch, puis recommence) ou objets invalides"
+  recu="$(depot -- rev-parse --verify -q "refs/atelier/recu^{commit}")" || refuser "push : pas un commit"
+  [ "$recu" = "$sha" ] || refuser "push : le paquet ne porte pas ce commit"
+
+  if [ "$sha" = "$base" ]; then
+    printf 'gardien des clés : %s est déjà le sommet de %s, rien à pousser.\n' "${sha:0:7}" "$BRANCHE"
+    fin 0
+  fi
+  depot -- merge-base --is-ancestor "$base" "$sha" ||
+    refuser "push : ${sha:0:7} ne descend pas de $BRANCHE (${base:0:7}) : récupère $BRANCHE (git fetch), reprends ton travail dessus (rebase), puis recommence. Jamais de force."
+
+  titre="$(depot -- log -1 --format=%s "$sha" | tr -cd '[:print:]' | cut -c1-100)"
+  journal "push ${sha:0:12} vers $BRANCHE (au-dessus de ${base:0:12})"
+  # Une seule refspec, sans « + » : GitHub refuse aussi tout ce qui ne serait
+  # pas une avance rapide.
+  if depot GIT_ALLOW_PROTOCOL="$PROTO_PUSH" \
+    GIT_SSH_COMMAND="$SSH -F /dev/null -i $SSH_DIR/atelier-deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$CONNUS_GITHUB -o BatchMode=yes -o ConnectTimeout=15" \
+    -- push -q --no-verify --no-follow-tags "$URL_PUSH" "$sha:refs/heads/$BRANCHE" 2>&1; then
+    depot -- update-ref "refs/remotes/origin/$BRANCHE" "$sha" >&2 || true
+    printf 'gardien des clés : poussé %s « %s » sur %s de moreauremi/dashu.\n' "${sha:0:7}" "$titre" "$BRANCHE"
+    fin 0
+  fi
+  echo "gardien des clés : GitHub a refusé le push (voir ci-dessus)."
+  fin 1
+}
+
+case "${A[0]}" in
+  dashu | memoire) admin "${A[@]}" ;;
+  portfolio)
+    [ "${#A[@]}" -eq 2 ] && [ "${A[1]}" = etat ] || refuser "portfolio : seule l'action etat existe"
+    ssh_cible portfolio portfolio atelier-portfolio etat
+    ;;
+  push) push "${A[@]:1}" ;;
+  *) refuser "demande inconnue (${A[0]})" ;;
+esac

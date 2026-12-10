@@ -2,38 +2,46 @@
 # Installe l'atelier : Claude Code sur le serveur, piloté par Remote Control
 # (SPEC, « Atelier », étape 2). Tourne DANS le conteneur atelier (Debian 13,
 # non privilégié, nesting=1), lancé par creer.sh depuis l'hôte Proxmox, ou à
-# la main :
+# la main, toujours avec l'empreinte d'un commit relu (constats I3 et I8 :
+# jamais la branche v1, que l'atelier peut écrire) :
 #
-#   curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/atelier/install.sh | bash
+#   C=<empreinte complète du commit relu>
+#   curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier/install.sh" | bash -s -- --commit "$C"
 #
 # Le script ne pose aucune question. Il installe :
-#   - les paquets (tmux, git, jq, curl, bubblewrap, socat, build-essential,
-#     Node.js, unattended-upgrades) ;
+#   - les paquets (tmux, git, jq, curl, bubblewrap, socat, python3,
+#     build-essential, Node.js, unattended-upgrades) ;
 #   - Claude Code par le dépôt apt signé d'Anthropic (canal stable), après
 #     vérification de l'empreinte de la clé ; le binaire appartient à root ;
 #   - Rust (rustup) sous l'utilisateur atelier ;
-#   - les fichiers de deploy/atelier, pris dans l'archive du canal v1 (la même
-#     que celle de dashu), vérifiée par SHA256SUMS : réglages imposés
-#     (/etc/claude-code), hooks, commandes atelier-*, services et timers ;
+#   - les fichiers de deploy/atelier, pris dans l'archive des sources de CE
+#     commit (github.com/moreauremi/dashu/archive/<empreinte>.tar.gz : le
+#     contenu est celui du commit relu, quoi que devienne v1) : réglages
+#     imposés (/etc/claude-code), hooks, commandes atelier-*, services ;
 #   - l'utilisateur atelier (sans sudo, sans mot de passe) et ses dossiers ;
+#   - le gardien des clés : l'utilisateur atelier-cles (sans shell ni
+#     connexion), seul à détenir les clés SSH (GitHub, dashu, memoire,
+#     portfolio) et, par son relais, les jetons de la mémoire ;
 #   - Tailscale : la première fois, un lien à ouvrir s'affiche (creer.sh le
 #     présente comme la première question).
 #
-# Il ne touche jamais aux jetons (atelier-secret), aux clés SSH (creer.sh),
+# Il ne touche jamais aux jetons (atelier-secret), aux clés SSH (creer.sh, qui
+# les fait générer sous atelier-cles),
 # aux connexions des comptes (atelier-connexion) ni aux données de
 # /srv/atelier. Relancé, il met tout à jour et remet en place ce qui manque.
 #
 #   bash install.sh [options]
 #
-#   --canal stable|v1       suite de versions suivie (v1 par défaut)
-#   --archive <fichier>     installe cette archive au lieu de la télécharger
-#                           (tests de la CI)
+#   --commit <empreinte>    le commit relu dont viennent les fichiers (exigé,
+#                           sauf avec --archive)
+#   --archive <fichier>     installe cette archive (dashu/deploy/atelier) au
+#                           lieu de la télécharger (tests de la CI)
 #   --sans-tailscale        n'installe ni ne configure Tailscale (tests de la CI)
 #   --sans-claude           n'installe pas Claude Code (tests de la CI)
 #   --sans-rust             n'installe pas Rust (tests de la CI)
 #
-# DASHU_TELECHARGEMENT remplace l'adresse du dossier qui contient les
-# archives et SHA256SUMS (tests de la CI, tests/deploy/atelier.sh).
+# Relancé sans --commit, il reprend l'empreinte notée la première fois
+# (/etc/atelier/commit).
 #
 # Tout le script est dans des fonctions, appelées par la dernière ligne :
 # avec « curl … | bash », bash lit ainsi tout le script avant d'exécuter quoi
@@ -80,8 +88,7 @@ verifier_machine() {
   [ -d /run/systemd/system ] || die "systemd est nécessaire et ne tourne pas ici."
   command -v apt-get >/dev/null || die "Ce script vise Debian et ses dérivées (apt)."
   case "$(uname -m)" in
-    x86_64 | amd64) ARCH=x86_64 ;;
-    aarch64 | arm64) ARCH=aarch64 ;;
+    x86_64 | amd64 | aarch64 | arm64) ;;
     *) die "Processeur $(uname -m) non pris en charge : x86_64 ou aarch64 (ARM 64 bits) seulement." ;;
   esac
 }
@@ -90,7 +97,7 @@ paquets_de_base() {
   say "Paquets du système"
   apt-get update -q
   # bubblewrap et socat : le bac à sable de Claude Code sous Linux (doc).
-  apt-get install -y -q curl ca-certificates gnupg tmux git jq bubblewrap socat \
+  apt-get install -y -q curl ca-certificates gnupg tmux git jq bubblewrap socat python3 \
     build-essential pkg-config nodejs npm openssh-client unattended-upgrades \
     tar gzip util-linux procps tzdata >/dev/null
   # Mises à jour de sécurité de Debian chaque jour (unattended-upgrades).
@@ -102,39 +109,25 @@ APT::Periodic::Unattended-Upgrade "1";
 EOF
 }
 
-# ---------- Version à installer ----------
+# ---------- Fichiers à installer ----------
 
-url_versions() {
-  if [ -n "${DASHU_TELECHARGEMENT:-}" ]; then
-    printf '%s' "${DASHU_TELECHARGEMENT%/}"
-    return
-  fi
-  case "$CANAL" in
-    stable) printf '%s/releases/latest/download' "$REPO_URL" ;;
-    v1) printf '%s/releases/download/canal-v1' "$REPO_URL" ;;
-    *) die "Canal inconnu : $CANAL (stable ou v1)." ;;
-  esac
-}
-
-# Télécharge l'archive, la vérifie et l'extrait dans $TRAVAIL/dashu.
+# Les fichiers de CE commit, dans $TRAVAIL/dashu : l'archive des sources que
+# GitHub sert pour une empreinte donnée (son contenu ne change pas quand v1
+# avance), ou une archive locale (CI).
 obtenir_archive() {
-  local nom="dashu-$ARCH-linux.tar.gz" base
   if [ -n "$ARCHIVE" ]; then
     say "Archive locale $ARCHIVE"
-    cp "$ARCHIVE" "$TRAVAIL/$nom"
+    tar -xzf "$ARCHIVE" -C "$TRAVAIL"
   else
-    base="$(url_versions)"
-    say "Téléchargement des fichiers de l'atelier ($CANAL, $ARCH)"
-    curl -fsSL --retry 3 -o "$TRAVAIL/SHA256SUMS" "$base/SHA256SUMS" ||
-      die "Téléchargement impossible : $base/SHA256SUMS (pas encore de version publiée sur ce canal ?)."
-    curl -fsSL --retry 3 -o "$TRAVAIL/$nom" "$base/$nom" || die "Téléchargement impossible : $base/$nom."
-    (cd "$TRAVAIL" && grep "  $nom\$" SHA256SUMS | sha256sum -c --quiet -) ||
-      die "L'archive ne correspond pas à son empreinte (SHA256SUMS) : rien n'est installé."
-    info "Empreinte SHA-256 vérifiée."
+    say "Téléchargement des fichiers de l'atelier (commit ${COMMIT:0:12})"
+    curl -fsSL --retry 3 -o "$TRAVAIL/sources.tar.gz" "$REPO_URL/archive/$COMMIT.tar.gz" ||
+      die "Téléchargement impossible : $REPO_URL/archive/$COMMIT.tar.gz (empreinte inconnue de GitHub ?)."
+    tar -xzf "$TRAVAIL/sources.tar.gz" -C "$TRAVAIL"
+    [ -d "$TRAVAIL/dashu-$COMMIT" ] || die "Archive des sources inattendue : dashu-$COMMIT manque."
+    mv "$TRAVAIL/dashu-$COMMIT" "$TRAVAIL/dashu"
   fi
-  tar -xzf "$TRAVAIL/$nom" -C "$TRAVAIL"
   [ -d "$TRAVAIL/dashu/deploy/atelier" ] ||
-    die "Archive trop ancienne : deploy/atelier manque (le canal ne porte pas encore l'atelier)."
+    die "deploy/atelier manque dans ces fichiers (commit trop ancien ?)."
 }
 
 # Le contenu de l'archive (sans le binaire dashu, inutile ici) dans
@@ -149,7 +142,8 @@ installer_archive() {
   mv "$SHARE.new" "$SHARE"
   rm -rf "$SHARE.old"
   install -d -m 755 /etc/atelier
-  printf '%s\n' "$CANAL" >/etc/atelier/branch
+  rm -f /etc/atelier/branch
+  if [ -n "$COMMIT" ]; then printf '%s\n' "$COMMIT" >/etc/atelier/commit; fi
 }
 
 # ---------- Utilisateur et dossiers ----------
@@ -168,6 +162,21 @@ utilisateur_et_dossiers() {
   install -d -o atelier -g atelier -m 750 /home/atelier
   install -d -o atelier -g atelier -m 700 /home/atelier/.ssh
 
+  # Le gardien des clés (SPEC, étape 10, constat B1) : un autre uid que Claude,
+  # sans shell, sans mot de passe, hors de tout groupe d'atelier. Ses fichiers
+  # (clés, dépôt nu) sont dans /var/lib/atelier-cles, en 0700.
+  if ! id atelier-cles >/dev/null 2>&1; then
+    useradd --system --no-create-home --home-dir /var/lib/atelier-cles --shell /usr/sbin/nologin atelier-cles
+  fi
+  passwd -l atelier-cles >/dev/null 2>&1 || true
+  if id -nG atelier-cles | tr ' ' '\n' | grep -xE 'atelier|sudo|wheel|adm' >/dev/null; then
+    die "L'utilisateur atelier-cles appartient au groupe atelier ou à un groupe d'administration : retire-le, puis relance."
+  fi
+  if id -nG atelier | tr ' ' '\n' | grep -xF atelier-cles >/dev/null; then
+    die "L'utilisateur atelier appartient au groupe atelier-cles : retire-le (gpasswd -d atelier atelier-cles), puis relance."
+  fi
+  install -d -o atelier-cles -g atelier-cles -m 700 /var/lib/atelier-cles /var/lib/atelier-cles/ssh
+
   # /srv/atelier : le second disque (ssd2), monté par creer.sh.
   if ! mountpoint -q /srv/atelier; then
     warn "Rien n'est monté sur /srv/atelier : profils et clones sont sur le disque du système (Proxmox : pct set <ID> -mp0 …)."
@@ -175,18 +184,17 @@ utilisateur_et_dossiers() {
   install -d -o root -g root -m 755 /srv/atelier /srv/atelier/profils /srv/atelier/code
   install -d -o atelier -g atelier -m 755 /srv/atelier/cache
   install -d -o atelier -g atelier -m 755 /srv/atelier/cache/cargo /srv/atelier/cache/npm /srv/atelier/cache/ci
-  local c
-  for c in "${COMPTES[@]}"; do
-    install -d -o atelier -g atelier -m 700 "/srv/atelier/profils/$c"
-    install -d -o atelier -g atelier -m 755 "/srv/atelier/code/$c"
-  done
+  # Profils et dossiers de travail : la même forme que pose atelier-connexion
+  # (SPEC, « Modèle de données », constat I6), une fois qu'il est installé.
 
   # Secrets : à root, fermés (atelier-secret les écrit).
   install -d -o root -g root -m 755 /etc/atelier
   install -d -o root -g root -m 700 /etc/atelier/secrets
-  # État lisible par atelier et ses hooks ; Taildrop fermé.
+  # État lisible par atelier et ses hooks.
   install -d -o root -g root -m 755 /var/lib/atelier
-  install -d -o root -g root -m 700 /var/lib/atelier/taildrop
+  # Taildrop n'est plus un chemin d'installation (constat I4) : l'ancien
+  # dossier de réception part.
+  rm -rf /var/lib/atelier/taildrop
 }
 
 # ---------- Claude Code ----------
@@ -260,17 +268,22 @@ installer_fichiers() {
   local d="$SHARE/deploy/atelier" f
 
   # Commandes de root (sbin) et commandes que Claude appelle (bin), à root.
-  for f in atelier-connexion atelier-etat atelier-update atelier-secret atelier-taildrop atelier-claudemd; do
+  for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
     poser 755 "$d/$f" "/usr/local/sbin/$f"
   done
-  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio; do
+  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push; do
     poser 755 "$d/$f" "/usr/local/bin/$f"
   done
+  # Restes de l'ancienne installation (Taildrop, headersHelper) : retirés.
+  rm -f /usr/local/sbin/atelier-taildrop /usr/local/sbin/atelier-claudemd "$LIB/memoire-entetes"
 
   # /usr/local/lib/atelier : à root, comme tous ses parents.
   install -d -o root -g root -m 755 "$LIB" "$LIB/git-hooks"
-  poser 755 "$d/memoire-entetes" "$LIB/memoire-entetes"
   poser 755 "$d/atelier-serveur" "$LIB/atelier-serveur"
+  # Le gardien des clés, son client et le relais de la mémoire.
+  poser 755 "$d/atelier-cles-serveur" "$LIB/atelier-cles-serveur"
+  poser 755 "$d/atelier-cles-appel" "$LIB/atelier-cles-appel"
+  poser 755 "$d/atelier-relais" "$LIB/atelier-relais"
   # Le dossier des hooks git reste vide : core.hooksPath y pointe.
   find "$LIB/git-hooks" -mindepth 1 -delete
 
@@ -301,6 +314,26 @@ installer_fichiers() {
   # git : push par SSH, hooks de dépôt coupés.
   poser 644 "$d/gitconfig" /etc/gitconfig
   cles_github
+  dossiers_des_comptes
+}
+
+# Profils et dossiers de travail (atelier-connexion --dossiers), puis le clone
+# de dashu, sous atelier, en HTTPS anonyme : son CLAUDE.md et son .claude/
+# existent ainsi dès le premier démarrage, et les règles du bac à sable qui
+# les protègent (denyWrite) s'appliquent (une règle sur un chemin absent est
+# sans effet, doc). Le clone n'est jamais touché s'il existe déjà.
+dossiers_des_comptes() {
+  local c dest
+  for c in "${COMPTES[@]}"; do
+    /usr/local/sbin/atelier-connexion --dossiers "$c" || die "Dossiers de $c : échec."
+    dest="/srv/atelier/code/$c/dashu"
+    if [ -z "$SANS_CLAUDE" ] && [ ! -e "$dest/.git" ] && [ -z "$(ls -A "$dest" 2>/dev/null)" ]; then
+      runuser -u atelier -- env -i HOME=/home/atelier PATH=/usr/bin:/bin GIT_ALLOW_PROTOCOL=https \
+        git clone -q https://github.com/moreauremi/dashu.git "$dest" ||
+        warn "Clone de dashu dans $dest impossible : Claude le refera (git clone https://github.com/moreauremi/dashu.git .)."
+    fi
+    [ ! -d "$dest/.git" ] || runuser -u atelier -- mkdir -p "$dest/.claude"
+  done
 }
 
 # Clés SSH publiées par GitHub (api.github.com/meta), pour
@@ -329,17 +362,48 @@ chemin_root() {
   printf '\n%s\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"\n' "$marque" >>"$rc" || true
 }
 
+# ---------- Bac à sable ----------
+
+# Défense contre /proc/<pid>/root (constat B1). Le réglage imposé du dépôt
+# demande le bac à sable complet (enableWeakerNestedSandbox: false) : les
+# commandes de Claude ont leur propre espace de processus et un /proc neuf,
+# où les processus hors du bac à sable n'existent pas. Si le noyau refuse ce
+# /proc neuf dans ce conteneur, on essaie encore ; s'il le refuse toujours,
+# le mode « imbriqué » est activé, sinon rien ne tournerait
+# (failIfUnavailable), et l'écart est noté dans /var/lib/atelier/bac-a-sable
+# (atelier-etat et le récapitulatif de creer.sh le disent).
+bac_a_sable() {
+  local f=/etc/claude-code/managed-settings.json etat=complet tmp
+  if ! command -v bwrap >/dev/null; then
+    etat="inconnu (bubblewrap absent)"
+  elif ! runuser -u atelier -- bwrap --unshare-user --unshare-pid --unshare-net --die-with-parent \
+    --ro-bind / / --proc /proc --dev /dev /bin/true >/dev/null 2>&1; then
+    etat=affaibli
+    tmp="$(mktemp "$f.XXXXXX")"
+    jq '.sandbox.enableWeakerNestedSandbox = true' "$f" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$f"
+    warn "Le noyau refuse un /proc neuf au bac à sable dans ce conteneur : mode « imbriqué » activé."
+    warn "Les secrets restent hors d'atteinte (gardien des clés), mais une commande de Claude peut écrire, sans clic, dans les fichiers d'atelier (SPEC, « Sécurité »)."
+  fi
+  printf '%s\n' "$etat" >/var/lib/atelier/bac-a-sable
+  chmod 644 /var/lib/atelier/bac-a-sable
+  info "Bac à sable : $etat"
+}
+
 # ---------- Services ----------
 
 installer_services() {
   say "Services"
   local d="$SHARE/deploy/atelier" f c
+  # Taildrop retiré (constat I4) : minuterie arrêtée, unités effacées.
+  systemctl disable --now atelier-taildrop.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/atelier-taildrop.service /etc/systemd/system/atelier-taildrop.timer
   for f in atelier@.service atelier-etat.service atelier-etat.timer atelier-update.service \
-    atelier-update.timer atelier-taildrop.service atelier-taildrop.timer; do
+    atelier-update.timer atelier-cles.socket atelier-cles@.service atelier-relais.service; do
     poser 644 "$d/$f" "/etc/systemd/system/$f"
   done
   systemctl daemon-reload
-  systemctl enable --now atelier-etat.timer atelier-update.timer atelier-taildrop.timer >/dev/null 2>&1
+  systemctl enable --now atelier-etat.timer atelier-update.timer atelier-cles.socket >/dev/null 2>&1
+  systemctl enable atelier-relais.service >/dev/null 2>&1
   for c in "${COMPTES[@]}"; do
     systemctl enable "atelier@$c" >/dev/null 2>&1
   done
@@ -354,6 +418,8 @@ installer_services() {
       info "atelier@$c : pas encore démarré (jetons de la mémoire absents : creer.sh les pose)."
       continue
     fi
+    systemctl restart atelier-relais.service || warn "Le relais de la mémoire ne démarre pas : journalctl -u atelier-relais -n 50"
+
     if ! runuser -u atelier -- env -i HOME=/home/atelier PATH=/usr/local/bin:/usr/bin:/bin \
       CLAUDE_CONFIG_DIR="/srv/atelier/profils/$c" claude auth status >/dev/null 2>&1; then
       info "atelier@$c : pas encore démarré ($c n'est pas connecté : atelier-connexion $c)."
@@ -384,8 +450,8 @@ configurer_tailscale() {
     curl -fsSL https://tailscale.com/install.sh | sh >/dev/null
   fi
   if ! tailscale status >/dev/null 2>&1; then
-    # Jamais d'étiquette (--advertise-tags) : Taildrop ne livre pas à un
-    # appareil étiqueté (doc de Tailscale).
+    # L'étiquette tag:atelier se pose dans la console de Tailscale (geste unique
+    # de Rémi, README), après la règle d'accès qui la limite.
     info "Ouvre le lien qui va s'afficher pour relier l'atelier à ton compte Tailscale (nom : atelier)."
     tailscale up --hostname atelier
   fi
@@ -396,9 +462,6 @@ configurer_tailscale() {
   }
   if [ "$(tailscale status --json | jq -r '.CurrentTailnet.MagicDNSEnabled // false')" != true ]; then
     warn "MagicDNS est coupé : active-le dans la console Tailscale (DNS > MagicDNS) ; l'atelier trouve dashu, memoire et portfolio par leur nom."
-  fi
-  if [ "$(tailscale status --json | jq -r '(.Self.Tags // []) | length')" != 0 ]; then
-    warn "L'atelier porte une étiquette Tailscale : Taildrop ne lui livrera rien (CLAUDE.md depuis le PC)."
   fi
   info "Atelier sur le tailnet : $TS_NOM ($(tailscale ip -4 2>/dev/null | head -1))"
 }
@@ -427,10 +490,10 @@ usage() {
 }
 
 main() {
-  CANAL=v1 CANAL_DONNE="" ARCHIVE="" SANS_TAILSCALE="" SANS_CLAUDE="" SANS_RUST="" TS_NOM=""
+  COMMIT="" ARCHIVE="" SANS_TAILSCALE="" SANS_CLAUDE="" SANS_RUST="" TS_NOM=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --canal) CANAL="${2:?--canal stable|v1}" CANAL_DONNE=1 && shift ;;
+      --commit) COMMIT="${2:?--commit <empreinte>}" && shift ;;
       --archive) ARCHIVE="$(realpath "${2:?--archive <fichier>}")" && shift ;;
       --sans-tailscale) SANS_TAILSCALE=1 ;;
       --sans-claude) SANS_CLAUDE=1 ;;
@@ -445,8 +508,14 @@ main() {
   verifier_machine
   # Aucune commande lancée ensuite ne lit l'entrée du script (curl | bash).
   exec </dev/null
-  # Relance : le canal noté la première fois, sauf --canal.
-  [ -n "$CANAL_DONNE" ] || [ ! -f /etc/atelier/branch ] || CANAL="$(cat /etc/atelier/branch)"
+  # Relance : l'empreinte notée la première fois, sauf --commit.
+  if [ -z "$COMMIT" ] && [ -z "$ARCHIVE" ] && [ -f /etc/atelier/commit ]; then
+    COMMIT="$(head -n 1 /etc/atelier/commit)"
+  fi
+  if [ -z "$ARCHIVE" ]; then
+    [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+      die "Empreinte du commit relu exigée : --commit <40 caractères hexadécimaux> (jamais une branche : SPEC, I3)."
+  fi
 
   TRAVAIL="$(mktemp -d)"
   trap 'rm -rf "$TRAVAIL"' EXIT
@@ -458,6 +527,7 @@ main() {
   [ -n "$SANS_CLAUDE" ] || installer_claude
   [ -n "$SANS_RUST" ] || installer_rust
   installer_fichiers
+  bac_a_sable
   if [ -z "$SANS_TAILSCALE" ] && ! configurer_tailscale; then
     warn "Tailscale n'est pas en place : ni mémoire, ni dashu, ni Taildrop. Corrige, puis relance ce script."
   fi

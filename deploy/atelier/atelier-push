@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Le seul chemin d'un push depuis l'atelier (SPEC, « Atelier », étape 8,
+# constats B1 et I1) :
+#
+#   atelier-push <empreinte complète du commit>     (git rev-parse HEAD)
+#
+# Pousse EXACTEMENT ce commit vers v1 de moreauremi/dashu. Lancé depuis un
+# clone (dossier courant ou l'un de ses parents). La règle `ask` des réglages
+# imposés et le hook controle-bash.sh demandent un clic à Rémi : l'app montre
+# la commande, donc le commit, et le hook ajoute son titre. `git push` direct
+# est refusé (règle `deny` et hook) : sous atelier, il n'existe aucune clé.
+#
+# Ce que fait ce script, sous atelier, hors du bac à sable
+# (sandbox.excludedCommands) :
+#   1. il prépare un « bundle » git (un paquet des commits à envoyer) SANS
+#      exécuter git dans le clone : un dépôt nu temporaire, à lui, emprunte
+#      les objets du clone (objects/info/alternates). Ni le .git/config du
+#      clone, ni ses crochets, ni ses variables ne jouent ;
+#   2. il l'envoie au gardien des clés (atelier-cles-appel), qui vérifie que
+#      le commit descend de v1 sur GitHub et pousse avec SA clé, vers une
+#      adresse et une branche écrites chez lui.
+#
+# Aucun argument libre : une empreinte de 40 caractères hexadécimaux, rien
+# d'autre (ni branche, ni option, ni force).
+set -euo pipefail
+set -f
+CHEMINS="/usr/bin:/bin"
+export PATH="$CHEMINS"
+export LC_ALL=C.UTF-8
+umask 077
+
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
+GIT=/usr/bin/git
+BRANCHE=v1
+
+refuser() {
+  echo "atelier-push : $1" >&2
+  echo "usage : atelier-push <empreinte complète du commit> (git rev-parse HEAD), depuis le clone" >&2
+  exit 2
+}
+
+[ $# -eq 1 ] || refuser "un seul paramètre : l'empreinte du commit"
+SHA="$1"
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || refuser "empreinte complète de 40 caractères hexadécimaux attendue"
+
+# Le clone : le dossier courant ou l'un de ses parents, avec un .git/objects
+# ordinaire (ni lien, ni fichier .git qui renvoie ailleurs).
+CLONE="$PWD"
+while [ ! -d "$CLONE/.git/objects" ] || [ -L "$CLONE/.git" ] || [ -L "$CLONE/.git/objects" ]; do
+  [ "$(dirname "$CLONE")" != "$CLONE" ] || refuser "lance-moi depuis un clone (aucun .git trouvé au-dessus de $PWD)"
+  CLONE="$(dirname "$CLONE")"
+done
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+# git dans le dépôt temporaire : environnement vide, aucune configuration lue.
+g() {
+  env -i HOME="$T" PATH="$CHEMINS" LC_ALL=C.UTF-8 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_TERMINAL_PROMPT=0 "$GIT" -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$T/r" "$@"
+}
+env -i HOME="$T" PATH="$CHEMINS" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" init -q --bare "$T/r"
+# Chemin absolu des objets du clone (pwd -W : forme native sous Git Bash,
+# pour les tests ; sous Linux, pwd).
+OBJETS="$(cd "$CLONE/.git/objects" && { pwd -W 2>/dev/null || pwd; })"
+printf '%s\n' "$OBJETS" >"$T/r/objects/info/alternates"
+
+[ "$(g cat-file -t "$SHA" 2>/dev/null)" = commit ] || refuser "commit $SHA introuvable dans le clone $CLONE"
+
+# Ce que le clone croit être v1 sur GitHub : les objets déjà là-bas ne
+# repartent pas. Lu comme une donnée (fichier de référence ou packed-refs).
+BASE=""
+if [ -f "$CLONE/.git/refs/remotes/origin/$BRANCHE" ]; then
+  IFS= read -r BASE <"$CLONE/.git/refs/remotes/origin/$BRANCHE" || true
+elif [ -f "$CLONE/.git/packed-refs" ]; then
+  BASE="$(grep -E "^[0-9a-f]{40} refs/remotes/origin/$BRANCHE\$" "$CLONE/.git/packed-refs" | head -n 1 | cut -c1-40 || true)"
+fi
+EXCLURE=()
+if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && [ "$(g cat-file -t "$BASE" 2>/dev/null)" = commit ]; then
+  if [ "$BASE" = "$SHA" ] || g merge-base --is-ancestor "$SHA" "$BASE"; then
+    echo "atelier-push : ${SHA:0:7} est déjà dans $BRANCHE (d'après le dernier git fetch) : rien à pousser."
+    exit 0
+  fi
+  EXCLURE=("^$BASE")
+fi
+
+TITRE="$(g log -1 --format=%s "$SHA" | tr -cd '[:print:]' | cut -c1-100)"
+g update-ref refs/atelier/push "$SHA"
+g bundle create -q "$T/envoi.bundle" refs/atelier/push "${EXCLURE[@]}" ||
+  refuser "paquet impossible à préparer (le commit manque d'objets ?)"
+echo "atelier-push : ${SHA:0:7} « $TITRE » → $BRANCHE de moreauremi/dashu, par le gardien des clés"
+
+code=0
+"$APPEL" --paquet "push $SHA" <"$T/envoi.bundle" || code=$?
+exit "$code"

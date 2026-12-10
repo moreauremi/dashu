@@ -1,0 +1,21 @@
+# La socket du gardien des clés (SPEC, « Atelier », étape 10, constat B1).
+# Une connexion = un processus atelier-cles@.service, sous atelier-cles.
+#
+# La socket appartient à root, groupe atelier, en 0660 : seuls root et
+# l'utilisateur atelier (Claude, ses commandes hors du bac à sable) peuvent
+# s'y connecter. Les commandes du bac à sable, elles, n'atteignent pas de
+# socket Unix (bac à sable : réseau et sockets coupés).
+[Unit]
+Description=Atelier : socket du gardien des clés
+
+[Socket]
+ListenStream=/run/atelier-cles.sock
+SocketUser=root
+SocketGroup=atelier
+SocketMode=0660
+Accept=yes
+MaxConnections=4
+MaxConnectionsPerSource=4
+
+[Install]
+WantedBy=sockets.target

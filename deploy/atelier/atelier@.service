@@ -5,12 +5,10 @@
 #   claude remote-control --name atelier-%i --spawn same-dir --permission-mode auto
 # dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur).
 #
-# Les jetons de la mémoire arrivent par LoadCredential= : systemd en fait une
-# copie dans /run/credentials/atelier@%i.service/ (variable
-# CREDENTIALS_DIRECTORY), que lisent le headersHelper et les hooks. Jamais par
-# une variable d'environnement : depuis le bac à sable imbriqué, /proc/<pid>/
-# environ du processus claude se lirait (SPEC, étape 10). Un fichier de jeton
-# absent empêche le service de démarrer : atelier-secret les pose d'abord.
+# Aucun secret ici (SPEC, étape 10, constat B1) : ni jeton, ni clé. Les jetons
+# de la mémoire sont chez le relais (atelier-relais.service) et les clés SSH
+# chez le gardien des clés (atelier-cles.socket), tous deux sous l'utilisateur
+# atelier-cles. Claude et ses hooks leur parlent sans rien détenir.
 #
 # Arrêt : Ctrl+C envoyé à la session tmux (la doc décrit la reprise des
 # sessions après Ctrl+C), puis fin de la session. Au redémarrage,
@@ -18,8 +16,8 @@
 # pendant environ 4 heures après l'arrêt (doc).
 [Unit]
 Description=Atelier : serveur Remote Control de Claude Code (%i)
-Wants=network-online.target
-After=network-online.target tailscaled.service
+Wants=network-online.target atelier-relais.service atelier-cles.socket
+After=network-online.target tailscaled.service atelier-relais.service atelier-cles.socket
 ConditionPathIsDirectory=/srv/atelier/profils/%i
 ConditionPathIsDirectory=/srv/atelier/code/%i
 # Après 10 minutes sans réseau, le serveur s'arrête de lui-même (doc) :
@@ -41,10 +39,11 @@ WorkingDirectory=/srv/atelier/code/%i
 RuntimeDirectory=atelier/%i
 RuntimeDirectoryMode=0700
 Environment=HOME=/home/atelier LANG=C.UTF-8
-LoadCredential=MEMOIRE_TOKEN:/etc/atelier/secrets/MEMOIRE_TOKEN
-LoadCredential=MEMOIRE_TOKEN_AUTO:/etc/atelier/secrets/MEMOIRE_TOKEN_AUTO
-# À vérifier sur place : que le serveur tmux, enfant de ExecStart, voit bien
-# /run/credentials/atelier@%i.service (même espace de montage que le service).
+# /proc de ce service : les processus des autres utilisateurs (root, le
+# gardien des clés) y sont invisibles (hidepid). Défense en plus : un uid
+# différent suffit déjà à fermer /proc/<pid>/root, cwd, fd et environ.
+# À vérifier sur place : que ProtectProc= marche dans un LXC non privilégié.
+ProtectProc=invisible
 ExecStart=/usr/local/lib/atelier/atelier-serveur demarrer %i
 ExecStop=/usr/local/lib/atelier/atelier-serveur arreter %i
 TimeoutStopSec=60

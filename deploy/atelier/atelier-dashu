@@ -3,11 +3,16 @@
 #
 #   atelier-dashu status | logs [N] | restart | update | update-status | backup
 #
-# Passe par SSH, avec la clé atelier-dashu-admin (à part de celle d'Hermès),
-# vers le conteneur dashu, où cette clé est limitée à la commande forcée
-# dashu-admin (restrict,from="<IP de l'atelier>",command="…"). La liste des
-# actions est vérifiée ici ET là-bas : ce qui n'y est pas est refusé des deux
-# côtés.
+# Passe par le gardien des clés (atelier-cles-appel, puis atelier-cles-serveur
+# sous l'utilisateur atelier-cles) : lui seul détient la clé
+# atelier-dashu-admin (à part de celle d'Hermès), limitée dans le conteneur
+# dashu à la commande forcée dashu-admin (restrict,from="<IP de l'atelier>",
+# command="…"). Claude ne peut ni lire cette clé ni appeler ssh lui-même. La
+# liste des actions est vérifiée ici, chez le gardien ET là-bas.
+#
+# `update` met en production : la règle `ask` des réglages imposés et le hook
+# controle-bash.sh demandent un clic à Rémi (SPEC, I2). Les autres actions
+# passent sans clic.
 #
 # Cette commande tourne hors du bac à sable (sandbox.excludedCommands) : elle
 # appartient à root, ne lit aucune variable d'environnement de l'appelant
@@ -20,9 +25,8 @@ export PATH="/usr/bin:/bin"
 export LC_ALL=C.UTF-8
 
 NOM=atelier-dashu
-HOTE=dashu # nom MagicDNS du conteneur, sur le tailnet
-UTILISATEUR=root
-CLE=/home/atelier/.ssh/atelier-dashu-admin
+CIBLE=dashu
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
 
 refuser() {
   echo "$NOM : $1" >&2
@@ -53,12 +57,4 @@ case "$ACTION" in
   *) refuser "action refusée : $ACTION" ;;
 esac
 
-[ -r "$CLE" ] || {
-  echo "$NOM : clé $CLE absente (relance creer.sh sur l'hôte Proxmox)." >&2
-  exit 1
-}
-# -F /dev/null : aucune configuration SSH de l'utilisateur n'est lue.
-exec /usr/bin/ssh -F /dev/null -i "$CLE" -o IdentitiesOnly=yes -o BatchMode=yes \
-  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/atelier/.ssh/known_hosts \
-  -o ConnectTimeout=10 -o ServerAliveInterval=15 -T \
-  -l "$UTILISATEUR" "$HOTE" "$ENVOI"
+exec "$APPEL" "$CIBLE $ENVOI"

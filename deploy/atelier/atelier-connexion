@@ -12,6 +12,8 @@
 #   atelier-connexion --preparer compte1     prépare seulement le profil ; ne
 #                                            redémarre que s'il a fallu le
 #                                            changer (install.sh)
+#   atelier-connexion --dossiers compte1     pose seulement les dossiers du compte
+#                                            (profil, dossier de travail ; install.sh)
 #
 # La connexion : arrêt du serveur du compte, `claude auth login` sous atelier
 # avec le bon profil (un lien à ouvrir sur n'importe quel appareil, un code à
@@ -21,8 +23,9 @@
 # Le profil (.claude.json du CLAUDE_CONFIG_DIR) reçoit, sans toucher au reste :
 #   - la confiance dans le dossier de travail, par la clé que la doc cite :
 #     projects["/srv/atelier/code/<compte>"].hasTrustDialogAccepted = true ;
-#   - le serveur MCP `memoire` (portée utilisateur), avec le headersHelper de
-#     root qui lit le jeton dans le credential du service.
+#   - le serveur MCP `memoire` (portée utilisateur), vers le relais local de
+#     l'atelier (http://127.0.0.1:7311/mcp) : le relais, sous atelier-cles,
+#     ajoute lui-même le jeton ; aucun programme d'en-têtes, aucun jeton côté atelier.
 # Claude Code écrit aussi ce fichier : il n'est modifié que serveur arrêté, et
 # toujours sous atelier (root n'y suit aucun lien posé par atelier).
 #
@@ -37,14 +40,14 @@
 # ATELIER_PROFILS et ATELIER_CODE remplacent /srv/atelier/profils et
 # /srv/atelier/code (tests).
 set -euo pipefail
-# PATH reçu en tête : les tests y glissent de faux systemctl, runuser, claude.
-export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Les chemins du système en tête (comme dashu-admin) : les tests suppriment
+# cette ligne dans leur copie pour glisser de faux systemctl, runuser, claude.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 export LC_ALL=C.UTF-8
 
 PROFILS="${ATELIER_PROFILS:-/srv/atelier/profils}"
 CODE="${ATELIER_CODE:-/srv/atelier/code}"
-MEMOIRE_URL="https://memoire.tailb0920f.ts.net/mcp"
-ENTETES=/usr/local/lib/atelier/memoire-entetes
+MEMOIRE_URL="http://127.0.0.1:7311/mcp"
 SECRETS=/etc/atelier/secrets
 
 if [ -t 1 ]; then
@@ -73,7 +76,7 @@ sous_atelier() { # sous_atelier <compte> <commande…>
   local compte="$1"
   shift
   runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" \
-    PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
+    PATH=/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin \
     CLAUDE_CONFIG_DIR="$PROFILS/$compte" MEMOIRE_COMPTE="$compte" "$@"
 }
 
@@ -93,15 +96,15 @@ FILTRE='
   .projects = (.projects // {})
   | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})
   | .mcpServers = (.mcpServers // {})
-  | .mcpServers.memoire = {type: "http", url: $url, headersHelper: $entetes}'
+  | .mcpServers.memoire = {type: "http", url: $url}'
 # shellcheck disable=SC2016 # les $ sont ceux de jq
 VERIF='
   (.projects[$code].hasTrustDialogAccepted == true)
-  and (.mcpServers.memoire == {type: "http", url: $url, headersHelper: $entetes})'
+  and (.mcpServers.memoire == {type: "http", url: $url})'
 
 profil_a_jour() { # profil_a_jour <compte>
   local f="$PROFILS/$1/.claude.json"
-  sous_atelier "$1" jq -e --arg code "$CODE/$1" --arg url "$MEMOIRE_URL" --arg entetes "$ENTETES" \
+  sous_atelier "$1" jq -e --arg code "$CODE/$1" --arg url "$MEMOIRE_URL" \
     "$VERIF" "$f" >/dev/null 2>&1
 }
 
@@ -115,16 +118,42 @@ ecrire_profil() { # ecrire_profil <compte>
     tmp="$(mktemp "$1/.claude.json.XXXXXX")"
     if [ -s "$f" ]; then src="$f"; else src=/dev/null; fi
     if [ "$src" = /dev/null ]; then echo "{}"; else cat "$src"; fi |
-      jq --arg code "$2" --arg url "$3" --arg entetes "$4" "$5" >"$tmp"
+      jq --arg code "$2" --arg url "$3" "$4" >"$tmp"
     chmod 600 "$tmp"
     mv -f "$tmp" "$f"
-  ' sh "$PROFILS/$compte" "$CODE/$compte" "$MEMOIRE_URL" "$ENTETES" "$FILTRE"
+  ' sh "$PROFILS/$compte" "$CODE/$compte" "$MEMOIRE_URL" "$FILTRE"
 }
 
+# Les dossiers d'un compte (SPEC, « Modèle de données », constat I6), comme
+# install.sh :
+#   - le profil est à root, groupe atelier, en 1770 (bit « sticky ») : Claude y
+#     crée ses fichiers (connexion, historique, état des hooks) mais ne peut
+#     ni effacer ni renommer ceux de root ;
+#   - skills/, agents/, commands/, output-styles/ et settings*.json du profil
+#     sont à root, en lecture seule : aucune consigne permanente n'y entre ;
+#   - CLAUDE.md du profil reste à atelier : l'outil Edit le modifie, avec un
+#     clic (règle `ask`) ;
+#   - le dossier de travail est à root ; seul son clone dashu/ est à atelier,
+#     si bien qu'aucun CLAUDE.md ni .claude/ ne peut naître à sa racine.
 dossiers() { # dossiers <compte>
+  local p="$PROFILS/$1" d f
   install -d -o root -g root -m 755 "$PROFILS" "$CODE"
-  install -d -o atelier -g atelier -m 700 "$PROFILS/$1"
-  install -d -o atelier -g atelier -m 755 "$CODE/$1"
+  install -d -o root -g atelier -m 1770 "$p"
+  for d in skills agents commands output-styles; do
+    if [ -L "$p/$d" ] || { [ -e "$p/$d" ] && [ ! -d "$p/$d" ]; }; then rm -f -- "$p/$d"; fi
+    install -d -o root -g root -m 755 "$p/$d"
+  done
+  for f in settings.json settings.local.json; do
+    if [ -L "$p/$f" ] || [ -d "$p/$f" ]; then rm -rf -- "${p:?}/$f"; fi
+    if [ ! -f "$p/$f" ] || [ "$(stat -c %U "$p/$f" 2>/dev/null || echo root)" != root ]; then
+      rm -f -- "$p/$f"
+      echo '{}' >"$p/.$f.root"
+      install -o root -g root -m 644 "$p/.$f.root" "$p/$f"
+      rm -f -- "$p/.$f.root"
+    fi
+  done
+  install -d -o root -g root -m 755 "$CODE/$1"
+  install -d -o atelier -g atelier -m 755 "$CODE/$1/dashu"
 }
 
 # ---------- Premier lancement ----------
@@ -261,6 +290,7 @@ main() {
   case "${1:-}" in
     --sans-login) mode=sans-login && shift ;;
     --preparer) mode=preparer && shift ;;
+    --dossiers) mode=dossiers && shift ;;
     -h | --help | "") usage ;;
   esac
   [ $# -eq 1 ] || usage
@@ -274,6 +304,7 @@ main() {
     login) connexion "$1" 1 ;;
     sans-login) connexion "$1" "" ;;
     preparer) preparer "$1" ;;
+    dossiers) dossiers "$1" ;;
   esac
 }
 
