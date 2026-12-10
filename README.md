@@ -1005,7 +1005,7 @@ Elles sont dans `/etc/memoire/memoire.env` (lisible par root et le groupe `memoi
 | `DATABASE_URL` | `sqlite:///var/lib/memoire/index.db` | L'index SQLite (un simple index : le vault reste la source de vérité). |
 | `MEMOIRE_VAULT` | `/srv/memoire/vault` | Le vault : `<type>/<slug>.md`, et `archives/<type>/<slug>.md` pour les notes archivées. |
 | `MEMOIRE_RUNS` | `/srv/memoire/runs` | Les runs : `<AAAA-MM-JJ>/<HHMMSS>-<agent>/`. |
-| `MEMOIRE_COMPTES` | vide | Les étiquettes de compte acceptées, séparées par des virgules (`perso,ecole`). Une étiquette suit `[a-z0-9-]` sur 1 à 24 caractères : « école » est refusée, on écrit « ecole ». Vide : 4 comptes distincts au plus. |
+| `MEMOIRE_COMPTES` | vide | Les étiquettes de compte acceptées, séparées par des virgules (`compte1,compte2`). Une étiquette suit `[a-z0-9-]` sur 1 à 24 caractères : « école » est refusée, on écrit « ecole ». Vide : 4 comptes distincts au plus. |
 | `RUST_LOG` | `info,sqlx=warn` | Niveau des journaux. |
 
 Côté dashu, dans `/etc/dashu/dashu.env` : `MEMOIRE_URL` et `MEMOIRE_TOKEN` (voir « Variables d'environnement »). Les scripts de sauvegarde lisent aussi `MEMOIRE_BACKUP_DIR`, `MEMOIRE_VAULT_DIR` et `MEMOIRE_STAGE_DIR` (`/var/lib/memoire/sauvegarde-en-cours` par défaut), pour les tests.
