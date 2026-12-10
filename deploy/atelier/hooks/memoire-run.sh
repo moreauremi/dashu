@@ -40,6 +40,9 @@ filtrer_secrets() {
     -e 's/gh[pousr]_[A-Za-z0-9]{10,}/[secret retiré]/g' \
     -e 's/github_pat_[A-Za-z0-9_]{10,}/[secret retiré]/g' \
     -e 's/sk-ant-[A-Za-z0-9_-]{10,}/[secret retiré]/g' \
+    -e 's/GOCSPX-[A-Za-z0-9_-]{20,}/[secret retiré]/g' \
+    -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[secret retiré]/g' \
+    -e 's/eyJ[A-Za-z0-9+\/_=-]{30,}/[secret retiré]/g' \
     -e 's/-----BEGIN [A-Z0-9 ]+-----(([^-]|-{1,4}[^-])*)-----END [A-Z0-9 ]+-----/[secret retiré]/g' \
     -e 's/-----BEGIN [A-Z0-9 ]+-----([A-Za-z0-9+\/=]|\\)*/[secret retiré]/g'
 }

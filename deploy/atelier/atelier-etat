@@ -63,7 +63,7 @@ claude_compte() { # claude_compte <compte> <arguments…>
   local compte="$1"
   shift
   timeout 60 runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 \
-    PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
+    PATH=/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin \
     CLAUDE_CONFIG_DIR="$PROFILS/$compte" claude "$@"
 }
 
@@ -132,7 +132,9 @@ for compte in "${COMPTES[@]}"; do
   # À vérifier sur place : le chemin de l'identifiant dans .claude.json
   # (.oauthAccount.accountUuid) n'est pas documenté ; absent, la vérification
   # est sautée.
-  uuid="$(jq -r '.oauthAccount.accountUuid // empty' "$profil/.claude.json" 2>/dev/null || true)"
+  # Lu sous atelier, avec un délai : le fichier appartient à atelier (un lien
+  # ou un tube posé là ne fait rien lire à root, ni ne le bloque).
+  uuid="$(timeout 10 runuser -u atelier -- jq -r '.oauthAccount.accountUuid // empty' "$profil/.claude.json" 2>/dev/null || true)"
   if [[ "$uuid" =~ ^[0-9a-fA-F-]{8,64}$ ]]; then
     note="$VAR/uuid-$compte"
     if [ ! -s "$note" ]; then
