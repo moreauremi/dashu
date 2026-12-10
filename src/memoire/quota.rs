@@ -8,7 +8,7 @@
 //! * **alerte** à 95 % (« Prépare-toi à basculer ») et à 98 % (« Bascule
 //!   maintenant vers le compte X »), X étant le compte qui a le plus de
 //!   marge (100 moins son plus fort pourcentage ; une fenêtre dont la remise
-//!   à zéro est passée compte pour 0 %) ;
+//!   à zéro est passée est reportée à la prochaine et compte pour 0 %) ;
 //! * **rythme** : la part écoulée de la fenêtre (`modele::rythme`), par
 //!   compte et cumulé (moyenne des pourcentages contre moyenne des parts
 //!   écoulées, sur 7 jours) ;
@@ -24,7 +24,7 @@ use sqlx::SqlitePool;
 use super::modele::{
     Alerte, COMPTES_MAX, FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Fenetre,
     NIVEAU_BASCULER, NIVEAU_PREPARER, QUOTA_ALERTE, QUOTA_BASCULE, QuotaCompte, QuotaEtat,
-    QuotaReleve, rythme,
+    QuotaReleve, lire_fenetre,
 };
 
 /// Un relevé tel que l'index le garde.
@@ -216,7 +216,9 @@ pub async fn etat(pool: &SqlitePool, now: i64) -> sqlx::Result<Verdict> {
     Ok(verdict(&releves(pool).await?, now))
 }
 
-/// Pourcentage effectif d'une fenêtre : 0 si sa remise à zéro est passée.
+/// Pourcentage effectif d'une fenêtre : 0 si sa remise à zéro est passée
+/// (`verdict` a déjà reporté les fenêtres dépassées ; ceci protège un
+/// `Fenetre` venu d'ailleurs).
 fn effectif(f: &Fenetre, now: i64) -> f64 {
     if f.resets_at <= now {
         0.0
@@ -270,11 +272,14 @@ pub fn verdict(releves: &[Releve], now: i64) -> Verdict {
         } else {
             FENETRE_7J_SECS
         };
+        // Fenêtre lue une seule fois (`lire_fenetre`) : remise à zéro passée
+        // reportée, pourcentage estimé à 0, rythme de la fenêtre reportée.
+        let lue = lire_fenetre(r.pourcentage, r.resets_at, now, secs);
         let f = Fenetre {
-            pourcentage: r.pourcentage,
-            resets_at: r.resets_at,
+            pourcentage: lue.pourcentage,
+            resets_at: lue.resets_at,
             releve_at: r.releve_at,
-            rythme: Some(rythme(r.pourcentage, r.resets_at, now, secs)),
+            rythme: Some(lue.rythme),
         };
         if r.fenetre == FENETRE_5H {
             comptes[i].five_hour = Some(f);
@@ -419,6 +424,101 @@ pub fn ligne(v: &Verdict, now: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NOW: i64 = 1_796_731_200;
+
+    fn rel(compte: &str, fenetre: &str, p: f64, resets_at: i64) -> Releve {
+        Releve {
+            compte: compte.into(),
+            fenetre: fenetre.into(),
+            pourcentage: p,
+            resets_at,
+            releve_at: 0,
+        }
+    }
+
+    fn sept(v: &Verdict, compte: &str) -> Fenetre {
+        v.etat
+            .comptes
+            .iter()
+            .find(|c| c.compte == compte)
+            .unwrap()
+            .seven_day
+            .clone()
+            .unwrap()
+    }
+
+    #[test]
+    fn fenetre_de_7_jours_depassee_d_un_peu() {
+        // Remise à zéro il y a 1 jour : nouvelle fenêtre, 1/7 écoulé.
+        let resets = NOW - 86_400;
+        let v = verdict(&[rel("perso", FENETRE_7J, 80.0, resets)], NOW);
+        let f = sept(&v, "perso");
+        assert_eq!(f.pourcentage, 0.0);
+        assert_eq!(f.resets_at, resets + FENETRE_7J_SECS);
+        assert!((f.rythme.unwrap() - 100.0 / 7.0).abs() < 1e-9);
+        let l = ligne(&v, NOW);
+        assert!(
+            l.contains("perso · 7 j 0 % (rythme 14 %, en retard de 14 points)"),
+            "{l}"
+        );
+    }
+
+    #[test]
+    fn fenetre_de_7_jours_depassee_de_plusieurs_fenetres() {
+        // Dépassée de 2 fenêtres et demie : k = 3, 50 % écoulés.
+        let resets = NOW - 2 * FENETRE_7J_SECS - FENETRE_7J_SECS / 2;
+        let v = verdict(&[rel("perso", FENETRE_7J, 80.0, resets)], NOW);
+        let f = sept(&v, "perso");
+        assert_eq!(f.resets_at, resets + 3 * FENETRE_7J_SECS);
+        assert!(f.resets_at > NOW);
+        assert!((f.rythme.unwrap() - 50.0).abs() < 1e-9);
+        // Pile à la remise à zéro : nouvelle fenêtre, 0 % écoulé.
+        let v = verdict(&[rel("perso", FENETRE_7J, 80.0, NOW)], NOW);
+        let f = sept(&v, "perso");
+        assert_eq!(f.resets_at, NOW + FENETRE_7J_SECS);
+        assert_eq!(f.rythme.unwrap(), 0.0);
+    }
+
+    #[test]
+    fn fenetre_de_5_heures_depassee() {
+        // Remise à zéro il y a 1 h : 1/5 écoulé, 0 % consommé.
+        let resets = NOW - 3600;
+        let v = verdict(&[rel("perso", FENETRE_5H, 97.0, resets)], NOW);
+        let f = v.etat.comptes[0].five_hour.clone().unwrap();
+        assert_eq!(f.pourcentage, 0.0);
+        assert_eq!(f.resets_at, resets + FENETRE_5H_SECS);
+        assert!((f.rythme.unwrap() - 20.0).abs() < 1e-9);
+        assert!(v.etat.alerte.is_none());
+    }
+
+    #[test]
+    fn cumul_et_conseil_apres_remise_a_zero() {
+        // « perso » : semaine remise à zéro il y a 1 jour, sans relevé depuis
+        // (0 %, rythme 14 %). « ecole » : mi-semaine à 50 % (rythme 50 %).
+        let v = verdict(
+            &[
+                rel("perso", FENETRE_7J, 90.0, NOW - 86_400),
+                rel("ecole", FENETRE_7J, 50.0, NOW + FENETRE_7J_SECS / 2),
+            ],
+            NOW,
+        );
+        let cumul = v.cumul.clone().unwrap();
+        assert!((cumul.pourcentage - 25.0).abs() < 1e-9);
+        assert!((cumul.rythme - (100.0 / 7.0 + 50.0) / 2.0).abs() < 1e-9);
+        // perso : 0 - 14 = -14 ; ecole : 50 - 50 = 0 : perso est en retard.
+        assert_eq!(v.conseille.as_deref(), Some("perso"));
+        let l = ligne(&v, NOW);
+        assert!(
+            l.contains("ecole · 7 j 50 % (rythme 50 %, au rythme)"),
+            "{l}"
+        );
+        assert!(
+            l.contains("perso · 7 j 0 % (rythme 14 %, en retard de 14 points)"),
+            "{l}"
+        );
+        assert!(l.ends_with("Compte conseillé : perso."), "{l}");
+    }
 
     #[test]
     fn ecarts() {

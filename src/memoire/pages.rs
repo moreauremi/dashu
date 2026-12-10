@@ -28,8 +28,8 @@ use serde_json::json;
 
 use super::client::{self, Memoire, MemoireError, RunFilters};
 use super::modele::{
-    FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType, QUOTA_ALERTE, QuotaCompte,
-    QuotaEtat, rythme,
+    FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType,
+    QUOTA_ALERTE, QuotaCompte, QuotaEtat, lire_fenetre,
 };
 use super::quota::Verdict;
 use crate::AppState;
@@ -871,17 +871,19 @@ fn gap_label(percent: f64, pace: f64) -> String {
 /// Une fenêtre telle que le gardien la lit : une remise à zéro passée compte
 /// pour 0 %.
 fn window_view(window: &Fenetre, secs: i64, with_pace: bool, now: i64) -> WindowView {
-    let stale = window.resets_at <= now;
-    let percent = if stale {
-        0.0
-    } else {
-        window.pourcentage.clamp(0.0, 100.0)
-    };
-    let pace = (with_pace && !stale).then(|| {
-        window
-            .rythme
-            .unwrap_or_else(|| rythme(percent, window.resets_at, now, secs))
-            .clamp(0.0, 100.0)
+    // Lecture commune (`lire_fenetre`) : remise à zéro passée reportée.
+    let lue = lire_fenetre(window.pourcentage, window.resets_at, now, secs);
+    let stale = lue.reportee;
+    let percent = lue.pourcentage.clamp(0.0, 100.0);
+    let pace = with_pace.then(|| {
+        // Un rythme déjà calculé par le service vaut pour une fenêtre à jour ;
+        // pour une fenêtre reportée ici, on recalcule.
+        if stale {
+            lue.rythme
+        } else {
+            window.rythme.unwrap_or(lue.rythme)
+        }
+        .clamp(0.0, 100.0)
     });
     WindowView {
         percent: percent.round() as u32,
@@ -892,23 +894,17 @@ fn window_view(window: &Fenetre, secs: i64, with_pace: bool, now: i64) -> Window
         } else {
             ""
         },
-        reset: if stale {
-            "remise à zéro passée".into()
-        } else {
-            format!("remise à zéro {}", stamp_label(window.resets_at))
-        },
+        reset: format!("remise à zéro {}", stamp_label(lue.resets_at)),
         stale,
     }
 }
 
 /// Le pourcentage effectif d'une fenêtre, pour comparer les comptes.
-fn effective(window: &Option<Fenetre>, now: i64) -> Option<f64> {
+fn effective(window: &Option<Fenetre>, secs: i64, now: i64) -> Option<f64> {
     window.as_ref().map(|w| {
-        if w.resets_at <= now {
-            0.0
-        } else {
-            w.pourcentage.clamp(0.0, 100.0)
-        }
+        lire_fenetre(w.pourcentage, w.resets_at, now, secs)
+            .pourcentage
+            .clamp(0.0, 100.0)
     })
 }
 
@@ -918,17 +914,18 @@ fn advised_account(accounts: &[QuotaCompte], now: i64) -> Option<String> {
     accounts
         .iter()
         .filter(|a| {
-            [&a.five_hour, &a.seven_day]
-                .iter()
-                .filter_map(|w| effective(w, now))
-                .all(|p| p < QUOTA_ALERTE)
+            [
+                effective(&a.five_hour, FENETRE_5H_SECS, now),
+                effective(&a.seven_day, FENETRE_7J_SECS, now),
+            ]
+            .into_iter()
+            .flatten()
+            .all(|p| p < QUOTA_ALERTE)
         })
         .filter_map(|a| {
-            let window = a.seven_day.as_ref().filter(|w| w.resets_at > now)?;
-            let pace = window.rythme.unwrap_or_else(|| {
-                rythme(window.pourcentage, window.resets_at, now, FENETRE_7J_SECS)
-            });
-            Some((a.compte.clone(), pace - window.pourcentage))
+            let window = a.seven_day.as_ref()?;
+            let lue = lire_fenetre(window.pourcentage, window.resets_at, now, FENETRE_7J_SECS);
+            Some((a.compte.clone(), lue.rythme - lue.pourcentage))
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(name, _)| name)
@@ -954,7 +951,7 @@ fn quota_view(verdict: &Verdict, now: i64) -> QuotaView {
             five: a
                 .five_hour
                 .as_ref()
-                .map(|w| window_view(w, super::modele::FENETRE_5H_SECS, false, now)),
+                .map(|w| window_view(w, FENETRE_5H_SECS, false, now)),
             seven: a
                 .seven_day
                 .as_ref()
@@ -971,14 +968,14 @@ fn quota_view(verdict: &Verdict, now: i64) -> QuotaView {
         quota
             .comptes
             .iter()
-            .filter_map(|a| effective(&a.five_hour, now))
+            .filter_map(|a| effective(&a.five_hour, FENETRE_5H_SECS, now))
             .collect(),
     );
     let seven = mean(
         quota
             .comptes
             .iter()
-            .filter_map(|a| effective(&a.seven_day, now))
+            .filter_map(|a| effective(&a.seven_day, FENETRE_7J_SECS, now))
             .collect(),
     );
     let pace = mean(
@@ -987,11 +984,11 @@ fn quota_view(verdict: &Verdict, now: i64) -> QuotaView {
             .iter()
             .filter_map(|a| a.seven_day.as_ref())
             .map(|w| {
-                if w.resets_at <= now {
-                    0.0
+                let lue = lire_fenetre(w.pourcentage, w.resets_at, now, FENETRE_7J_SECS);
+                if lue.reportee {
+                    lue.rythme
                 } else {
-                    w.rythme
-                        .unwrap_or_else(|| rythme(w.pourcentage, w.resets_at, now, FENETRE_7J_SECS))
+                    w.rythme.unwrap_or(lue.rythme)
                 }
             })
             .collect(),
@@ -1090,7 +1087,7 @@ pub async fn vault_zip(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memoire::modele::{Alerte, FENETRE_5H_SECS};
+    use crate::memoire::modele::{Alerte, rythme};
     use crate::memoire::quota::RythmeCumule;
 
     const NOW: i64 = 1_800_000_000;

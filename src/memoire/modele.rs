@@ -770,21 +770,65 @@ pub struct Alerte {
     pub message: String,
 }
 
+/// Une fenêtre de quota lue à l'instant `now`, remise à zéro reportée si
+/// besoin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FenetreLue {
+    /// Pourcentage effectif : 0 si la remise à zéro enregistrée est passée
+    /// (aucun relevé n'est venu depuis).
+    pub pourcentage: f64,
+    /// Prochaine remise à zéro, toujours après `now` (sauf durée nulle).
+    pub resets_at: i64,
+    /// Part écoulée de la fenêtre en cours, de 0 à 100.
+    pub rythme: f64,
+    /// Vrai si la remise à zéro enregistrée était passée et a été reportée.
+    pub reportee: bool,
+}
+
+/// L'unique lecture d'une fenêtre de quota, utilisée partout (ligne de
+/// `contexte`, cumulé, compte conseillé, `/api/quota`, page Quota).
+///
+/// Quand `resets_at <= now`, la fenêtre a été remise à zéro sans nouveau
+/// relevé : elle est **reportée** à `resets_at + k × fenetre_secs`, avec le
+/// plus petit `k` qui la place après `now`, le pourcentage estimé est 0, et le
+/// rythme se calcule sur cette fenêtre reportée (la part écoulée depuis la
+/// vraie remise à zéro).
+pub fn lire_fenetre(pourcentage: f64, resets_at: i64, now: i64, fenetre_secs: i64) -> FenetreLue {
+    if fenetre_secs <= 0 {
+        return FenetreLue {
+            pourcentage,
+            resets_at,
+            rythme: 0.0,
+            reportee: false,
+        };
+    }
+    let reportee = resets_at <= now;
+    let resets_at = if reportee {
+        let k = (now - resets_at) / fenetre_secs + 1;
+        resets_at + k * fenetre_secs
+    } else {
+        resets_at
+    };
+    let restant = (resets_at - now).clamp(0, fenetre_secs);
+    let ecoule = fenetre_secs - restant;
+    FenetreLue {
+        pourcentage: if reportee { 0.0 } else { pourcentage },
+        resets_at,
+        rythme: ecoule as f64 * 100.0 / fenetre_secs as f64,
+        reportee,
+    }
+}
+
 /// Part de la fenêtre déjà écoulée, de 0 à 100 : une fenêtre de
 /// `fenetre_secs` secondes qui se remet à zéro à `resets_at`, vue à `now`
-/// (secondes Unix). Au-delà de `resets_at`, la fenêtre est finie : 100.
+/// (secondes Unix). Une remise à zéro passée est reportée (`lire_fenetre`).
 ///
 /// Comparé au pourcentage consommé, c'est le « rythme » : consommer 42 %
 /// quand 38 % de la fenêtre est écoulé, c'est 4 points d'avance. Le
 /// pourcentage n'entre pas dans le calcul ; il est dans la signature pour
 /// que l'appelant garde ses deux valeurs côte à côte.
-pub fn rythme(_pourcentage: f64, resets_at: i64, now: i64, fenetre_secs: i64) -> f64 {
-    if fenetre_secs <= 0 {
-        return 0.0;
-    }
-    let restant = (resets_at - now).clamp(0, fenetre_secs);
-    let ecoule = fenetre_secs - restant;
-    ecoule as f64 * 100.0 / fenetre_secs as f64
+pub fn rythme(pourcentage: f64, resets_at: i64, now: i64, fenetre_secs: i64) -> f64 {
+    lire_fenetre(pourcentage, resets_at, now, fenetre_secs).rythme
 }
 
 #[cfg(test)]
@@ -1084,9 +1128,12 @@ mod tests {
         let reste = cinq * 62 / 100;
         let r = rythme(0.0, 5_000 + reste, 5_000, cinq);
         assert!((r - 38.0).abs() < 1e-9);
-        // Fenêtre finie, ou remise à zéro dépassée.
-        assert_eq!(rythme(10.0, 1_000, 1_000, semaine), 100.0);
-        assert_eq!(rythme(10.0, 500, 1_000, semaine), 100.0);
+        // Remise à zéro dépassée : fenêtre reportée, pile à la remise à zéro
+        // la nouvelle fenêtre commence (0 %).
+        assert_eq!(rythme(10.0, 1_000, 1_000, semaine), 0.0);
+        // Dépassée de 500 s : 500 s écoulées de la nouvelle fenêtre.
+        let r = rythme(10.0, 500, 1_000, semaine);
+        assert!((r - 500.0 * 100.0 / semaine as f64).abs() < 1e-9);
         // Remise à zéro plus loin qu'une fenêtre (horloge décalée) : borné.
         assert_eq!(rythme(10.0, 1_000 + 2 * semaine, 1_000, semaine), 0.0);
         // Durée absurde.

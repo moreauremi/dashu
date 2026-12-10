@@ -1366,6 +1366,28 @@ fn rythme_cumule_et_compte_conseille() {
     assert_eq!(ligne(&verdict(&[], NOW), NOW), "Quota : aucun relevé.");
 }
 
+#[test]
+fn rythme_juste_apres_une_remise_a_zero() {
+    // Remise à zéro hebdomadaire il y a 2 h, sans nouveau relevé : 0 %, et
+    // un rythme de 2/168 (1 %), pas de 100 %.
+    let resets = NOW - 2 * 3600;
+    let v = verdict(
+        &[
+            rel("compte1", FENETRE_5H, 30.0, resets),
+            rel("compte1", FENETRE_7J, 70.0, resets),
+        ],
+        NOW,
+    );
+    let f = v.etat.comptes[0].seven_day.clone().unwrap();
+    assert_eq!(f.resets_at, resets + FENETRE_7J_SECS);
+    let l = ligne(&v, NOW);
+    assert!(
+        l.contains("compte1 5 h 0 % · 7 j 0 % (rythme 1 %, en retard de 1 point)"),
+        "{l}"
+    );
+    assert!(!l.contains("rythme 100 %"), "{l}");
+}
+
 // ---------------------------------------------------------------------
 // Épingler : jamais par MCP, et le contenu des notes reste une donnée
 // ---------------------------------------------------------------------
