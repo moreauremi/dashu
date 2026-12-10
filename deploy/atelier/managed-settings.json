@@ -75,6 +75,17 @@
   },
   "plansDirectory": "./plans",
   "disableClaudeAiConnectors": true,
+  "strictPluginOnlyCustomization": ["skills", "agents"],
+  "claudeMdExcludes": [
+    "/srv/atelier/code/*/*/*/**/CLAUDE.md",
+    "/srv/atelier/code/*/plans/CLAUDE.md",
+    "/srv/atelier/code/**/CLAUDE.local.md",
+    "/srv/atelier/code/**/AGENTS.md",
+    "/srv/atelier/code/*/*/*/**/.claude/rules/**",
+    "/srv/atelier/cache/**/CLAUDE.md",
+    "/srv/atelier/cache/**/CLAUDE.local.md",
+    "/srv/atelier/cache/**/AGENTS.md"
+  ],
   "allowManagedPermissionRulesOnly": true,
   "allowManagedHooksOnly": true,
   "skipAutoPermissionPrompt": true,

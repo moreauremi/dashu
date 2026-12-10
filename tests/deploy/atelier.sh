@@ -1052,6 +1052,46 @@ exige(not edit_refuse(P + "CLAUDE.md"), "aucune règle deny ne doit couvrir le C
 exige(not edit_refuse("/srv/atelier/code/compte1/plans/plan-1.md"), "les plans du dossier de travail doivent rester modifiables")
 exige(d.get("plansDirectory") == "./plans", "plansDirectory doit valoir ./plans (le profil est fermé aux plans)")
 exige(d.get("disableClaudeAiConnectors") is True, "disableClaudeAiConnectors doit valoir true")
+# Seconde revue : consignes chargées à la demande. Un CLAUDE.md, un AGENTS.md ou
+# des skills dans un sous-dossier d'un clone (que Bash écrit dans le bac à sable)
+# ou d'une crate du cache de Cargo n'entrent pas dans la session ; seul le
+# CLAUDE.md à la racine du clone compte (et il demande un clic).
+verrous = d.get("strictPluginOnlyCustomization")
+exige(isinstance(verrous, list) and {"skills", "agents"} <= set(verrous),
+      "strictPluginOnlyCustomization doit verrouiller skills et agents : %r" % verrous)
+
+
+def glob_regex(motif):
+    sortie, i = "", 0
+    while i < len(motif):
+        if motif.startswith("**/", i):
+            sortie, i = sortie + "(?:.*/)?", i + 3
+        elif motif.startswith("**", i):
+            sortie, i = sortie + ".*", i + 2
+        elif motif[i] == "*":
+            sortie, i = sortie + "[^/]*", i + 1
+        else:
+            sortie, i = sortie + re.escape(motif[i]), i + 1
+    return re.compile("^" + sortie + "$")
+
+
+exclus = [glob_regex(m) for m in d.get("claudeMdExcludes", [])]
+
+
+def exclu(chemin):
+    return any(m.match(chemin) for m in exclus)
+
+
+C = "/srv/atelier/code/compte1/"
+for f in ("dashu/src/CLAUDE.md", "dashu/src/web/CLAUDE.md", "dashu/frontend/node_modules/x/CLAUDE.md",
+          "dashu/CLAUDE.local.md", "dashu/src/AGENTS.md", "dashu/AGENTS.md", "dashu/src/.claude/rules/x.md",
+          "plans/CLAUDE.md", "plans/x/CLAUDE.md", "autre/sous/CLAUDE.md"):
+    exige(exclu(C + f), "claudeMdExcludes doit écarter %s" % f)
+for f in ("/srv/atelier/cache/cargo/registry/src/index.crates.io-x/serde-1.0.0/CLAUDE.md",
+          "/srv/atelier/cache/npm/_cacache/x/AGENTS.md"):
+    exige(exclu(f), "claudeMdExcludes doit écarter %s" % f)
+exige(not exclu(C + "dashu/CLAUDE.md"), "claudeMdExcludes ne doit pas écarter le CLAUDE.md du dépôt dashu")
+exige(not exclu("/srv/atelier/profils/compte1/CLAUDE.md"), "claudeMdExcludes ne doit pas écarter le CLAUDE.md du profil")
 # B1 : rien chez le gardien des clés, ni /proc/<pid>/root, cwd, fd, environ.
 for r in ("Read(//var/lib/atelier-cles/**)", "Read(//etc/atelier/**)", "Read(//proc/*/root/**)",
           "Read(//proc/*/cwd/**)", "Read(//proc/*/fd/**)", "Read(//proc/*/environ)", "Read(//proc/*/mem)"):
