@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# État de l'atelier (SPEC, « Atelier », étapes 4, 5 et 6) :
+#
+#   atelier-etat                 affiche l'état et met les fichiers à jour
+#   atelier-etat --silencieux    met les fichiers à jour, n'affiche que les
+#                                alertes (atelier-etat.timer)
+#
+# Pour chaque compte (compte1, compte2) :
+#
+#   - la fin de la connexion : `claude auth status --text`, ligne
+#     « Sign-in ends: between A and B » (Claude Code 2.1.318 ou plus) ; la plus
+#     proche des deux dates compte. « any day now » ou « may have ended » :
+#     maintenant. Sans cette ligne, repli sur loginExpiresAt du JSON de
+#     `claude auth status` (la date la plus tardive, faute de mieux) ;
+#   - le compte connecté dans le profil : son identifiant (accountUuid) est
+#     noté la première fois ; s'il change ensuite (mauvais compte connecté
+#     dans un profil), atelier-etat le signale au lieu de laisser étiqueter
+#     faux.
+#
+# Fichiers écrits dans /var/lib/atelier (dossier 0755, fichiers 0644, à root,
+# lisibles par atelier et ses hooks) :
+#
+#   fin-connexion.txt     une ligne par compte, « <compte> <date ISO 8601 UTC> »,
+#                         par exemple « compte1 2027-01-05T00:00:00Z » ; un
+#                         compte sans ligne : date inconnue
+#   comptes-douteux.txt   une ligne par profil dont le compte a changé,
+#                         « <compte> <message> » ; absent si tout va bien
+#   uuid-<compte>         l'identifiant noté la première fois
+#   version.txt           version du paquet claude-code installé
+#
+# ATELIER_VAR et ATELIER_PROFILS remplacent /var/lib/atelier et
+# /srv/atelier/profils (tests, tests/deploy/atelier.sh).
+set -euo pipefail
+# PATH reçu en tête : les tests y glissent de faux claude, runuser, dpkg-query.
+export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C.UTF-8
+
+VAR="${ATELIER_VAR:-/var/lib/atelier}"
+PROFILS="${ATELIER_PROFILS:-/srv/atelier/profils}"
+COMPTES=(compte1 compte2)
+PREVENIR_JOURS=5
+
+SILENCIEUX=""
+case "${1:-}" in
+  "") ;;
+  --silencieux) SILENCIEUX=1 ;;
+  *)
+    echo "usage : atelier-etat [--silencieux]" >&2
+    exit 2
+    ;;
+esac
+[ "$(id -u)" -eq 0 ] || {
+  echo "atelier-etat : à lancer en root." >&2
+  exit 1
+}
+
+dire() { [ -n "$SILENCIEUX" ] || printf '%s\n' "$*"; }
+alerte() { printf '[!] %s\n' "$*" >&2; }
+
+# `claude` sous atelier, avec le profil du compte. Environnement vide : aucune
+# variable de root ne passe.
+claude_compte() { # claude_compte <compte> <arguments…>
+  local compte="$1"
+  shift
+  timeout 60 runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 \
+    PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
+    CLAUDE_CONFIG_DIR="$PROFILS/$compte" claude "$@"
+}
+
+# Date ISO 8601 UTC, à la seconde.
+iso() { date -u -d "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
+
+# Fin de connexion d'un compte, sur stdout (vide si inconnue).
+fin_connexion() { # fin_connexion <compte>
+  local compte="$1" texte ligne premiere json
+  texte="$(claude_compte "$compte" auth status --text 2>/dev/null || true)"
+  ligne="$(printf '%s\n' "$texte" | grep -m1 '^Sign-in' || true)"
+  if [ -n "$ligne" ]; then
+    case "$ligne" in
+      *"any day now"* | *"may have ended"*)
+        date -u +%Y-%m-%dT%H:%M:%SZ
+        return
+        ;;
+    esac
+    # « between A and B (B précis) » : A, la plus proche, à minuit UTC.
+    premiere="$(printf '%s\n' "$ligne" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1 || true)"
+    if [ -n "$premiere" ]; then
+      iso "$premiere"
+      return
+    fi
+  fi
+  json="$(claude_compte "$compte" auth status 2>/dev/null || true)"
+  premiere="$(printf '%s' "$json" | jq -r '.loginExpiresAt // empty' 2>/dev/null || true)"
+  [ -z "$premiere" ] || iso "$premiere" || true
+}
+
+ecrire() { # ecrire <fichier> : stdin → fichier, 0644, par renommage
+  local tmp
+  tmp="$(mktemp "$1.XXXXXX")"
+  cat >"$tmp"
+  chmod 644 "$tmp"
+  mv -f "$tmp" "$1"
+}
+
+install -d -o root -g root -m 755 "$VAR"
+
+FINS="" DOUTEUX=""
+maintenant="$(date -u +%s)"
+for compte in "${COMPTES[@]}"; do
+  profil="$PROFILS/$compte"
+  if [ ! -d "$profil" ]; then
+    dire "$compte : pas de profil ($profil)"
+    continue
+  fi
+  service="$(systemctl is-active "atelier@$compte" 2>/dev/null || true)"
+  if claude_compte "$compte" auth status >/dev/null 2>&1; then connecte=oui; else connecte=non; fi
+
+  fin="$(fin_connexion "$compte")"
+  if [ -n "$fin" ]; then
+    FINS+="$compte $fin"$'\n'
+    jours=$((($(date -u -d "$fin" +%s) - maintenant) / 86400))
+    dire "$compte : service ${service:-inconnu}, connecté : $connecte, fin de connexion : $fin (dans $jours j)"
+    if [ "$jours" -le "$PREVENIR_JOURS" ]; then
+      alerte "La connexion de $compte finit le ${fin%%T*} : ouvre la console du conteneur atelier et tape « atelier-connexion $compte »."
+    fi
+  else
+    dire "$compte : service ${service:-inconnu}, connecté : $connecte, fin de connexion : inconnue"
+    [ "$connecte" = oui ] || alerte "$compte n'est pas connecté : atelier-connexion $compte"
+  fi
+
+  # Compte connecté dans ce profil.
+  # À vérifier sur place : le chemin de l'identifiant dans .claude.json
+  # (.oauthAccount.accountUuid) n'est pas documenté ; absent, la vérification
+  # est sautée.
+  uuid="$(jq -r '.oauthAccount.accountUuid // empty' "$profil/.claude.json" 2>/dev/null || true)"
+  if [[ "$uuid" =~ ^[0-9a-fA-F-]{8,64}$ ]]; then
+    note="$VAR/uuid-$compte"
+    if [ ! -s "$note" ]; then
+      printf '%s\n' "$uuid" | ecrire "$note"
+    elif [ "$(cat "$note")" != "$uuid" ]; then
+      message="le profil $compte est connecté à un autre compte Claude que la première fois : vérifie le compte choisi au navigateur, puis atelier-connexion $compte (ou efface $note si le changement est voulu)"
+      DOUTEUX+="$compte $message"$'\n'
+      alerte "$message"
+    fi
+  fi
+done
+
+printf '%s' "$FINS" | ecrire "$VAR/fin-connexion.txt"
+if [ -n "$DOUTEUX" ]; then
+  printf '%s' "$DOUTEUX" | ecrire "$VAR/comptes-douteux.txt"
+else
+  rm -f "$VAR/comptes-douteux.txt"
+fi
+
+version="$(dpkg-query -W -f='${Version}' claude-code 2>/dev/null || true)"
+printf '%s\n' "${version:-inconnue}" | ecrire "$VAR/version.txt"
+dire "Claude Code : ${version:-non installé}"
+dire "Dernier redémarrage par atelier-update : $(cat "$VAR/dernier-redemarrage.txt" 2>/dev/null || echo aucun)"

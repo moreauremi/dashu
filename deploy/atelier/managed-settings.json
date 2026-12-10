@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "defaultMode": "auto",
+    "disableBypassPermissionsMode": "disable",
+    "allow": [
+      "WebFetch(domain:code.claude.com)",
+      "WebFetch(domain:platform.claude.com)",
+      "WebFetch(domain:support.claude.com)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:docs.github.com)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "WebFetch(domain:crates.io)",
+      "WebFetch(domain:docs.rs)",
+      "WebFetch(domain:doc.rust-lang.org)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Edit(//srv/atelier/profils/*/CLAUDE.md)",
+      "WebSearch"
+    ],
+    "deny": [
+      "Read(//etc/atelier/**)",
+      "Read(//run/credentials/**)",
+      "Read(//run/atelier/**)",
+      "Read(//proc/*/environ)",
+      "Read(//srv/atelier/profils/*/.credentials.json)",
+      "Read(//srv/atelier/profils/*/.claude.json)",
+      "Read(//home/atelier/.ssh/**)",
+      "Edit(//etc/atelier/**)",
+      "Edit(//run/credentials/**)",
+      "Edit(//run/atelier/**)",
+      "Edit(//proc/**)",
+      "Edit(//srv/atelier/profils/*/.credentials.json)",
+      "Edit(//srv/atelier/profils/*/.claude.json)",
+      "Edit(//srv/atelier/profils/*/settings.json)",
+      "Edit(//srv/atelier/profils/*/settings.local.json)",
+      "Edit(//home/atelier/**)"
+    ]
+  },
+  "allowManagedPermissionRulesOnly": true,
+  "allowManagedHooksOnly": true,
+  "skipAutoPermissionPrompt": true,
+  "autoMemoryEnabled": false,
+  "statusLine": {
+    "type": "command",
+    "command": "/usr/local/lib/atelier/hooks/memoire-statusline.sh"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/atelier/hooks/memoire-contexte.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/atelier/hooks/memoire-gardien.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/atelier/hooks/memoire-run.sh",
+            "timeout": 120,
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/atelier/hooks/controle-push.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "enableWeakerNestedSandbox": true,
+    "excludedCommands": [
+      "git push *",
+      "atelier-dashu *",
+      "atelier-memoire *",
+      "atelier-portfolio *"
+    ],
+    "filesystem": {
+      "allowWrite": [
+        "/srv/atelier/cache"
+      ],
+      "denyRead": [
+        "/etc/atelier",
+        "/run/credentials",
+        "/run/atelier",
+        "/proc/*/environ",
+        "/srv/atelier/profils/*/.credentials.json",
+        "/srv/atelier/profils/*/.claude.json",
+        "/home/atelier/.ssh"
+      ]
+    },
+    "network": {
+      "allowManagedDomainsOnly": true,
+      "allowedDomains": [
+        "github.com",
+        "api.github.com",
+        "crates.io",
+        "static.crates.io",
+        "index.crates.io",
+        "registry.npmjs.org"
+      ]
+    },
+    "credentials": {
+      "files": [
+        { "path": "/etc/atelier/secrets", "mode": "deny" },
+        { "path": "/run/credentials", "mode": "deny" },
+        { "path": "/srv/atelier/profils/compte1/.credentials.json", "mode": "deny" },
+        { "path": "/srv/atelier/profils/compte2/.credentials.json", "mode": "deny" },
+        { "path": "/srv/atelier/profils/compte1/.claude.json", "mode": "deny" },
+        { "path": "/srv/atelier/profils/compte2/.claude.json", "mode": "deny" },
+        { "path": "/home/atelier/.ssh", "mode": "deny" }
+      ]
+    }
+  }
+}

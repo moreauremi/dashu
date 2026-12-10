@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Lance ou arrête le serveur Remote Control d'un compte, dans sa session tmux
+# (SPEC, « Atelier », étape 3). Appelé par atelier@.service, sous l'utilisateur
+# atelier :
+#
+#   atelier-serveur demarrer <compte>   ExecStart : session tmux détachée qui
+#                                       contient `claude remote-control`
+#   atelier-serveur arreter <compte>    ExecStop : Ctrl+C dans la session (la
+#                                       doc décrit la reprise après Ctrl+C, pas
+#                                       après un signal), attente, puis fin
+#
+# tmux est un programme qui garde un terminal vivant en arrière-plan. Son
+# serveur est un enfant de ce script : il reste dans le groupe de contrôle
+# (cgroup) et l'espace de montage du service, donc il voit le dossier des
+# credentials (/run/credentials/atelier@<compte>.service) et il est tué avec
+# le service. Une socket par compte, dans le dossier d'exécution du service
+# (/run/atelier/<compte>/tmux, 0700 à atelier), que le bac à sable cache aux
+# commandes de Claude : depuis le bac à sable, personne ne peut piloter tmux
+# (send-keys, run-shell) pour sortir du bac à sable.
+#
+# Pour voir l'écran (root, dans le conteneur) :
+#   runuser -u atelier -- tmux -S /run/atelier/compte1/tmux attach
+# (Ctrl+B puis d pour se détacher sans rien arrêter.)
+set -euo pipefail
+set -f
+export PATH="/usr/local/bin:/usr/bin:/bin"
+
+refuser() {
+  echo "atelier-serveur : $1" >&2
+  echo "usage : atelier-serveur demarrer|arreter compte1|compte2" >&2
+  exit 2
+}
+
+[ $# -eq 2 ] || refuser "deux paramètres attendus"
+ACTION="$1" COMPTE="$2"
+case "$COMPTE" in
+  compte1 | compte2) ;;
+  *) refuser "compte inconnu" ;;
+esac
+
+SOCKET="/run/atelier/$COMPTE/tmux"
+CODE="/srv/atelier/code/$COMPTE"
+TMUX_=(/usr/bin/tmux -f /dev/null -S "$SOCKET")
+
+demarrer() {
+  [ -n "${CREDENTIALS_DIRECTORY:-}" ] || refuser "CREDENTIALS_DIRECTORY absent : à lancer par atelier@$COMPTE.service"
+  [ -d "$CODE" ] || refuser "dossier de travail absent : $CODE (lance install.sh)"
+  # Un serveur tmux resté d'un lancement précédent (arrêt brutal) : on repart
+  # de zéro, sinon new-session refuserait le nom.
+  "${TMUX_[@]}" kill-server 2>/dev/null || true
+
+  # Ce que reçoivent `claude`, ses sessions, ses hooks et le headersHelper.
+  # Tout est passé par -e : tmux ne transmet d'office à une session que
+  # quelques variables (update-environment), pas celles du service.
+  #
+  # Aucune valeur secrète ici : CREDENTIALS_DIRECTORY n'est qu'un chemin. Les
+  # jetons restent dans des fichiers que le bac à sable cache.
+  #
+  # Les variables GIT_* protègent `git push`, la seule commande git qui tourne
+  # hors du bac à sable (sandbox.excludedCommands) : la configuration d'un
+  # clone (.git/config d'un sous-dossier) est écrivable depuis le bac à sable,
+  # et /etc/gitconfig ne l'emporte pas sur elle. Une variable d'environnement,
+  # si : la commande `ssh` (GIT_SSH_COMMAND), les hooks (core.hooksPath, par
+  # GIT_CONFIG_*), les protocoles (GIT_ALLOW_PROTOCOL : ni file, ni ext, ni
+  # assistant de dépôt distant) et l'aide aux identifiants restent ceux de
+  # root, quoi qu'écrive un clone.
+  local ssh_git="ssh -F /dev/null -i /home/atelier/.ssh/atelier-deploy -o IdentitiesOnly=yes"
+  ssh_git+=" -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/usr/local/lib/atelier/github_known_hosts"
+  ssh_git+=" -o BatchMode=yes -o ConnectTimeout=15"
+
+  local env=(
+    -e "HOME=/home/atelier"
+    -e "USER=atelier"
+    -e "SHELL=/bin/bash"
+    -e "LANG=C.UTF-8"
+    -e "LC_ALL=C.UTF-8"
+    -e "TERM=xterm-256color"
+    -e "PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+    -e "CLAUDE_CONFIG_DIR=/srv/atelier/profils/$COMPTE"
+    -e "MEMOIRE_COMPTE=$COMPTE"
+    -e "CREDENTIALS_DIRECTORY=$CREDENTIALS_DIRECTORY"
+    # Rust : la chaîne d'outils reste dans le dossier de atelier (hors
+    # d'atteinte du bac à sable) ; le registre et les téléchargements vont
+    # dans le cache, où le bac à sable écrit.
+    -e "RUSTUP_HOME=/home/atelier/.rustup"
+    -e "CARGO_HOME=/srv/atelier/cache/cargo"
+    -e "npm_config_cache=/srv/atelier/cache/npm"
+    -e "GIT_SSH_COMMAND=$ssh_git"
+    -e "GIT_ALLOW_PROTOCOL=ssh:https"
+    -e "GIT_TERMINAL_PROMPT=0"
+    -e "GIT_ASKPASS=/bin/false"
+    -e "SSH_ASKPASS=/bin/false"
+    -e "GIT_CONFIG_COUNT=5"
+    -e "GIT_CONFIG_KEY_0=core.hooksPath"
+    -e "GIT_CONFIG_VALUE_0=/usr/local/lib/atelier/git-hooks"
+    -e "GIT_CONFIG_KEY_1=core.fsmonitor"
+    -e "GIT_CONFIG_VALUE_1=false"
+    -e "GIT_CONFIG_KEY_2=credential.helper"
+    -e "GIT_CONFIG_VALUE_2="
+    -e "GIT_CONFIG_KEY_3=push.gpgSign"
+    -e "GIT_CONFIG_VALUE_3=false"
+    -e "GIT_CONFIG_KEY_4=push.recurseSubmodules"
+    -e "GIT_CONFIG_VALUE_4=no"
+  )
+
+  # --spawn same-dir explicite : pas de question sur le mode de création des
+  # sessions. Les réglages imposés viennent de /etc/claude-code. Si un essai
+  # montre qu'ils n'atteignent pas les sessions du serveur, ajouter
+  # `--settings <fichier>` APRÈS remote-control (placé avant, le serveur
+  # refuse de démarrer, doc).
+  "${TMUX_[@]}" new-session -d -s atelier -x 200 -y 50 -c "$CODE" "${env[@]}" -- \
+    /usr/bin/claude remote-control --name "atelier-$COMPTE" --spawn same-dir --permission-mode auto
+  # Garder l'écran après la fin de claude ferait vivre le service pour rien :
+  # la session tmux finit avec claude, le service aussi, et systemd relance.
+}
+
+vivante() { "${TMUX_[@]}" has-session -t atelier 2>/dev/null; }
+
+arreter() {
+  vivante || exit 0
+  # Ctrl+C, comme sur un clavier. Un second Ctrl+C si le premier ne suffit
+  # pas (une confirmation à l'écran, par exemple).
+  # À vérifier sur place : le nombre de Ctrl+C qu'attend `claude
+  # remote-control` pour s'arrêter.
+  "${TMUX_[@]}" send-keys -t atelier C-c 2>/dev/null || true
+  for i in $(seq 1 40); do
+    vivante || exit 0
+    [ "$i" -ne 5 ] || "${TMUX_[@]}" send-keys -t atelier C-c 2>/dev/null || true
+    sleep 1
+  done
+  echo "atelier-serveur : claude ne s'est pas arrêté après Ctrl+C : fin de la session tmux." >&2
+  "${TMUX_[@]}" kill-server 2>/dev/null || true
+}
+
+case "$ACTION" in
+  demarrer) demarrer ;;
+  arreter) arreter ;;
+  *) refuser "action inconnue" ;;
+esac

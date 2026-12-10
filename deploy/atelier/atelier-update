@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Met à jour Claude Code dans l'atelier (SPEC, « Atelier », étape 5). Lancé
+# chaque nuit par atelier-update.timer, ou à la main (root) :
+#
+#   atelier-update
+#
+# Un paquet apt ne se met pas à jour tout seul (doc) : apt-get update, puis
+# apt-get install --only-upgrade claude-code, depuis le dépôt signé
+# d'Anthropic (canal stable). Les mises à jour de sécurité de Debian passent
+# par unattended-upgrades, à part.
+#
+# Les serveurs ne redémarrent que si la version de claude-code a changé
+# (comparée avant et après) : un binaire changé sous un serveur en marche peut
+# faire échouer ses nouvelles sessions (doc). Ils redémarrent l'un après
+# l'autre, par l'arrêt propre du service (Ctrl+C dans tmux), et seulement
+# ceux qui tournaient. Les sessions reprennent au redémarrage (doc : environ
+# 4 heures après l'arrêt) ; une tâche en cours est interrompue.
+#
+# ATELIER_VAR remplace /var/lib/atelier (tests).
+set -euo pipefail
+# PATH reçu en tête : les tests y glissent de faux apt-get, dpkg-query,
+# systemctl.
+export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+
+VAR="${ATELIER_VAR:-/var/lib/atelier}"
+COMPTES=(compte1 compte2)
+
+[ "$(id -u)" -eq 0 ] || {
+  echo "atelier-update : à lancer en root." >&2
+  exit 1
+}
+[ $# -eq 0 ] || {
+  echo "usage : atelier-update" >&2
+  exit 2
+}
+exec 9>/run/atelier-update.lock
+flock -n 9 || {
+  echo "atelier-update : une mise à jour est déjà en cours." >&2
+  exit 1
+}
+
+version() { dpkg-query -W -f='${Version}' claude-code 2>/dev/null || true; }
+
+avant="$(version)"
+[ -n "$avant" ] || {
+  echo "atelier-update : le paquet claude-code n'est pas installé (relance install.sh)." >&2
+  exit 1
+}
+apt-get update -q -o Dpkg::Use-Pty=0 >/dev/null
+apt-get install -y -q --only-upgrade -o Dpkg::Use-Pty=0 claude-code >/dev/null
+apres="$(version)"
+
+if [ "$apres" = "$avant" ]; then
+  echo "Claude Code $avant : déjà à jour, aucun redémarrage."
+  atelier-etat --silencieux || true
+  exit 0
+fi
+echo "Claude Code : $avant → $apres"
+
+# Le service est-il revenu, avec sa session tmux vivante ?
+revenu() { # revenu <compte>
+  local c="$1"
+  for _ in $(seq 1 60); do
+    if systemctl is-active --quiet "atelier@$c" &&
+      runuser -u atelier -- tmux -f /dev/null -S "/run/atelier/$c/tmux" has-session -t atelier 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+echec=0
+for c in "${COMPTES[@]}"; do
+  systemctl is-active --quiet "atelier@$c" || {
+    echo "atelier@$c : arrêté, laissé tel quel."
+    continue
+  }
+  echo "atelier@$c : redémarrage…"
+  systemctl restart "atelier@$c"
+  if revenu "$c"; then
+    echo "atelier@$c : revenu."
+  else
+    echo "atelier@$c : ne revient pas ; regarde : journalctl -u atelier@$c -n 50" >&2
+    echec=1
+  fi
+done
+install -d -o root -g root -m 755 "$VAR"
+printf '%s claude-code %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$apres" >"$VAR/dernier-redemarrage.txt"
+chmod 644 "$VAR/dernier-redemarrage.txt"
+atelier-etat --silencieux || true
+exit "$echec"

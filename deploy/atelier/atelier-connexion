@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+# Connexion d'un compte Claude dans l'atelier, et premier lancement de son
+# serveur Remote Control (SPEC, « Atelier », étapes 3 et 4). En root, dans le
+# conteneur atelier (console de Proxmox) :
+#
+#   atelier-connexion compte1                connexion (environ une fois par
+#                                            mois et par compte)
+#   atelier-connexion --sans-login compte1   prépare le profil, fait le
+#                                            premier lancement et redémarre,
+#                                            sans se reconnecter (creer.sh,
+#                                            quand la connexion marche déjà)
+#   atelier-connexion --preparer compte1     prépare seulement le profil ; ne
+#                                            redémarre que s'il a fallu le
+#                                            changer (install.sh)
+#
+# La connexion : arrêt du serveur du compte, `claude auth login` sous atelier
+# avec le bon profil (un lien à ouvrir sur n'importe quel appareil, un code à
+# coller ici), préparation du profil, premier lancement, redémarrage, puis
+# vérification par `claude auth status`. L'autre compte n'est pas touché.
+#
+# Le profil (.claude.json du CLAUDE_CONFIG_DIR) reçoit, sans toucher au reste :
+#   - la confiance dans le dossier de travail, par la clé que la doc cite :
+#     projects["/srv/atelier/code/<compte>"].hasTrustDialogAccepted = true ;
+#   - le serveur MCP `memoire` (portée utilisateur), avec le headersHelper de
+#     root qui lit le jeton dans le credential du service.
+# Claude Code écrit aussi ce fichier : il n'est modifié que serveur arrêté, et
+# toujours sous atelier (root n'y suit aucun lien posé par atelier).
+#
+# Premier lancement : `claude remote-control` demande une fois
+# « Enable Remote Control? (y/n) », et « Trust <dossier>? [y/N] » si la
+# confiance n'est pas déjà posée. Ce script lit l'écran de la session tmux et
+# ne répond `y` qu'à ces textes-là, comme sur un clavier (décision D1). Toute
+# autre question est laissée telle quelle et signalée, jamais devinée.
+# Réussite : la session est toujours vivante 20 secondes après la dernière
+# réponse, sans question à l'écran.
+#
+# ATELIER_PROFILS et ATELIER_CODE remplacent /srv/atelier/profils et
+# /srv/atelier/code (tests).
+set -euo pipefail
+# PATH reçu en tête : les tests y glissent de faux systemctl, runuser, claude.
+export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C.UTF-8
+
+PROFILS="${ATELIER_PROFILS:-/srv/atelier/profils}"
+CODE="${ATELIER_CODE:-/srv/atelier/code}"
+MEMOIRE_URL="https://memoire.tailb0920f.ts.net/mcp"
+ENTETES=/usr/local/lib/atelier/memoire-entetes
+SECRETS=/etc/atelier/secrets
+
+if [ -t 1 ]; then
+  GRAS=$'\033[1m' JAUNE=$'\033[33m' ROUGE=$'\033[31m' VERT=$'\033[32m' NORMAL=$'\033[0m'
+else
+  GRAS="" JAUNE="" ROUGE="" VERT="" NORMAL=""
+fi
+say() { printf '\n%s==> %s%s\n' "$GRAS" "$*" "$NORMAL"; }
+info() { printf '    %s\n' "$*"; }
+ok() { printf '    %s✔%s %s\n' "$VERT" "$NORMAL" "$*"; }
+warn() { printf '%s[!]%s %s\n' "$JAUNE" "$NORMAL" "$*" >&2; }
+die() {
+  printf '%s[x]%s %s\n' "$ROUGE" "$NORMAL" "$*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" 2>/dev/null | sed '$d; s/^# \{0,1\}//'
+  exit 2
+}
+
+# ---------- Outils ----------
+
+# Commande sous atelier, avec le profil du compte, dans un environnement vide.
+sous_atelier() { # sous_atelier <compte> <commande…>
+  local compte="$1"
+  shift
+  runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 TERM="${TERM:-xterm-256color}" \
+    PATH=/home/atelier/.cargo/bin:/usr/local/bin:/usr/bin:/bin \
+    CLAUDE_CONFIG_DIR="$PROFILS/$compte" MEMOIRE_COMPTE="$compte" "$@"
+}
+
+tmux_compte() { # tmux_compte <compte> <arguments tmux…>
+  local compte="$1"
+  shift
+  runuser -u atelier -- tmux -f /dev/null -S "/run/atelier/$compte/tmux" "$@"
+}
+
+connecte() { sous_atelier "$1" claude auth status >/dev/null 2>&1; }
+
+# ---------- Profil ----------
+
+# Filtre jq : la confiance dans le dossier et le serveur MCP de la mémoire.
+FILTRE='
+  .projects = (.projects // {})
+  | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})
+  | .mcpServers = (.mcpServers // {})
+  | .mcpServers.memoire = {type: "http", url: $url, headersHelper: $entetes}'
+VERIF='
+  (.projects[$code].hasTrustDialogAccepted == true)
+  and (.mcpServers.memoire == {type: "http", url: $url, headersHelper: $entetes})'
+
+profil_a_jour() { # profil_a_jour <compte>
+  local f="$PROFILS/$1/.claude.json"
+  sous_atelier "$1" jq -e --arg code "$CODE/$1" --arg url "$MEMOIRE_URL" --arg entetes "$ENTETES" \
+    "$VERIF" "$f" >/dev/null 2>&1
+}
+
+# Écrit le profil, sous atelier, par renommage. Le serveur doit être arrêté.
+ecrire_profil() { # ecrire_profil <compte>
+  local compte="$1"
+  # shellcheck disable=SC2016 # $1… sont pour le shell lancé sous atelier
+  sous_atelier "$compte" /bin/sh -c '
+    set -eu
+    f="$1/.claude.json"
+    tmp="$(mktemp "$1/.claude.json.XXXXXX")"
+    if [ -s "$f" ]; then src="$f"; else src=/dev/null; fi
+    if [ "$src" = /dev/null ]; then echo "{}"; else cat "$src"; fi |
+      jq --arg code "$2" --arg url "$3" --arg entetes "$4" "$5" >"$tmp"
+    chmod 600 "$tmp"
+    mv -f "$tmp" "$f"
+  ' sh "$PROFILS/$compte" "$CODE/$compte" "$MEMOIRE_URL" "$ENTETES" "$FILTRE"
+}
+
+dossiers() { # dossiers <compte>
+  install -d -o root -g root -m 755 "$PROFILS" "$CODE"
+  install -d -o atelier -g atelier -m 700 "$PROFILS/$1"
+  install -d -o atelier -g atelier -m 755 "$CODE/$1"
+}
+
+# ---------- Premier lancement ----------
+
+# Dernière ligne non vide de l'écran.
+derniere_ligne() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -1; }
+
+# L'écran montre-t-il une question (texte qui attend une réponse) ?
+question_a_l_ecran() {
+  local l
+  l="$(derniere_ligne "$1")"
+  [[ "$l" =~ \?[[:space:]]*(\[[yYnN/]+\]|\([yYnN/]+\))?[[:space:]]*$ ]] ||
+    [[ "$1" == *"(y/n)"* ]] || [[ "$1" == *"[y/N]"* ]] || [[ "$1" == *"[Y/n]"* ]]
+}
+
+premier_lancement() { # premier_lancement <compte>
+  local compte="$1" ecran debut derniere_reponse reponses_rc=0 reponses_trust=0 inconnue=0 maintenant
+  systemctl reset-failed "atelier@$compte" >/dev/null 2>&1 || true
+  systemctl start "atelier@$compte"
+  debut="$(date +%s)"
+  derniere_reponse="$debut"
+  while :; do
+    sleep 2
+    maintenant="$(date +%s)"
+    if ! tmux_compte "$compte" has-session -t atelier 2>/dev/null; then
+      if [ $((maintenant - debut)) -gt 10 ]; then
+        warn "La session tmux de $compte s'est arrêtée. Journal : journalctl -u atelier@$compte -n 50"
+        return 1
+      fi
+      continue
+    fi
+    ecran="$(tmux_compte "$compte" capture-pane -p -t atelier 2>/dev/null || true)"
+
+    if [[ "$ecran" == *"Enable Remote Control?"* ]]; then
+      [ "$reponses_rc" -lt 3 ] || {
+        warn "« Enable Remote Control? » reste à l'écran malgré la réponse."
+        break
+      }
+      # Une touche, comme au clavier. Entrée seulement si la question reste.
+      # À vérifier sur place : y seul, ou y puis Entrée.
+      if [ "$reponses_rc" -eq 0 ]; then
+        tmux_compte "$compte" send-keys -t atelier y
+      else
+        tmux_compte "$compte" send-keys -t atelier Enter
+      fi
+      reponses_rc=$((reponses_rc + 1))
+      derniere_reponse="$maintenant"
+      ok "$compte : « Enable Remote Control? » → y (réponse du script, décision D1)"
+      sleep 2
+      continue
+    fi
+    if printf '%s\n' "$ecran" | grep -qE 'Trust .*\? \[y/N\]'; then
+      [ "$reponses_trust" -lt 2 ] || {
+        warn "« Trust … ? » reste à l'écran malgré la réponse."
+        break
+      }
+      tmux_compte "$compte" send-keys -t atelier y Enter
+      reponses_trust=$((reponses_trust + 1))
+      derniere_reponse="$maintenant"
+      ok "$compte : « Trust $CODE/$compte? » → y"
+      continue
+    fi
+    if question_a_l_ecran "$ecran"; then
+      inconnue=$((inconnue + 1))
+      # Laisser quelques secondes : une ligne de chargement peut passer.
+      [ "$inconnue" -ge 5 ] && break
+      continue
+    fi
+    inconnue=0
+    if [ $((maintenant - derniere_reponse)) -ge 20 ]; then
+      ok "$compte : le serveur tourne (session tmux vivante, aucune question à l'écran)."
+      return 0
+    fi
+    if [ $((maintenant - debut)) -gt 180 ]; then
+      break
+    fi
+  done
+  warn "Une question inconnue attend dans la session de $compte ; pour la voir :"
+  warn "  runuser -u atelier -- tmux -S /run/atelier/$compte/tmux attach    (Ctrl+B puis d pour sortir)"
+  warn "Dernière ligne : $(derniere_ligne "${ecran:-}" | cut -c1-160)"
+  return 1
+}
+
+jetons_presents() {
+  [ -s "$SECRETS/MEMOIRE_TOKEN" ] && [ -s "$SECRETS/MEMOIRE_TOKEN_AUTO" ]
+}
+
+# ---------- Actions ----------
+
+preparer() { # preparer <compte> : profil à jour ; redémarre seulement s'il a changé
+  local compte="$1" actif=""
+  dossiers "$compte"
+  if profil_a_jour "$compte"; then
+    ok "$compte : profil déjà prêt (confiance du dossier, serveur MCP memoire)"
+    return 0
+  fi
+  if systemctl is-active --quiet "atelier@$compte"; then
+    actif=1
+    systemctl stop "atelier@$compte"
+  fi
+  ecrire_profil "$compte"
+  ok "$compte : profil préparé (confiance du dossier, serveur MCP memoire)"
+  [ -z "$actif" ] || systemctl start "atelier@$compte"
+}
+
+connexion() { # connexion <compte> <avec login : 1 ou vide>
+  local compte="$1" login="$2"
+  command -v claude >/dev/null || die "Claude Code n'est pas installé (relance install.sh)."
+  dossiers "$compte"
+  say "Connexion de $compte"
+  systemctl stop "atelier@$compte" 2>/dev/null || true
+  if [ -n "$login" ]; then
+    [ -t 0 ] && [ -t 1 ] || die "La connexion demande un terminal (console du conteneur atelier) : un lien à ouvrir, un code à coller."
+    info "Un lien va s'afficher : ouvre-le sur n'importe quel appareil, choisis dans le navigateur"
+    info "le compte Claude prévu pour ${GRAS}$compte${NORMAL}, puis colle ici le code donné."
+    sous_atelier "$compte" claude auth login || die "La connexion de $compte n'a pas abouti."
+  fi
+  connecte "$compte" || die "$compte n'est pas connecté : atelier-connexion $compte"
+  ok "$compte : connecté"
+  ecrire_profil "$compte"
+  profil_a_jour "$compte" || die "Le profil de $compte n'a pas pu être préparé ($PROFILS/$compte/.claude.json)."
+  ok "$compte : profil prêt (confiance du dossier, serveur MCP memoire)"
+  jetons_presents || die "Jetons de la mémoire absents de $SECRETS : le service ne peut pas démarrer (creer.sh les pose)."
+  systemctl enable "atelier@$compte" >/dev/null 2>&1 || true
+  say "Premier lancement de atelier@$compte"
+  premier_lancement "$compte" || die "Le serveur de $compte n'est pas en ligne (voir ci-dessus)."
+  connecte "$compte" || die "$compte n'est plus connecté après le lancement."
+  atelier-etat --silencieux || true
+  say "${VERT}$compte est en ligne${NORMAL} : app Claude > Code > atelier-$compte"
+}
+
+main() {
+  local mode=login
+  case "${1:-}" in
+    --sans-login) mode=sans-login && shift ;;
+    --preparer) mode=preparer && shift ;;
+    -h | --help | "") usage ;;
+  esac
+  [ $# -eq 1 ] || usage
+  case "$1" in
+    compte1 | compte2) ;;
+    *) die "Compte inconnu : $1 (compte1 ou compte2)." ;;
+  esac
+  [ "$(id -u)" -eq 0 ] || die "À lancer en root, dans le conteneur atelier."
+  id atelier >/dev/null 2>&1 || die "L'utilisateur atelier n'existe pas (lance install.sh)."
+  case "$mode" in
+    login) connexion "$1" 1 ;;
+    sans-login) connexion "$1" "" ;;
+    preparer) preparer "$1" ;;
+  esac
+}
+
+main "$@"

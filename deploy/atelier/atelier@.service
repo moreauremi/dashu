@@ -1,0 +1,61 @@
+# Atelier : un serveur Remote Control de Claude Code par compte (SPEC,
+# « Atelier », étape 3). atelier@compte1 et atelier@compte2, démarrés au boot.
+#
+# Le service lance, sous atelier, une session tmux qui contient
+#   claude remote-control --name atelier-%i --spawn same-dir --permission-mode auto
+# dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur).
+#
+# Les jetons de la mémoire arrivent par LoadCredential= : systemd en fait une
+# copie dans /run/credentials/atelier@%i.service/ (variable
+# CREDENTIALS_DIRECTORY), que lisent le headersHelper et les hooks. Jamais par
+# une variable d'environnement : depuis le bac à sable imbriqué, /proc/<pid>/
+# environ du processus claude se lirait (SPEC, étape 10). Un fichier de jeton
+# absent empêche le service de démarrer : atelier-secret les pose d'abord.
+#
+# Arrêt : Ctrl+C envoyé à la session tmux (la doc décrit la reprise des
+# sessions après Ctrl+C), puis fin de la session. Au redémarrage,
+# `claude remote-control` remet en service les sessions qu'il servait,
+# pendant environ 4 heures après l'arrêt (doc).
+[Unit]
+Description=Atelier : serveur Remote Control de Claude Code (%i)
+Wants=network-online.target
+After=network-online.target tailscaled.service
+ConditionPathIsDirectory=/srv/atelier/profils/%i
+ConditionPathIsDirectory=/srv/atelier/code/%i
+# Après 10 minutes sans réseau, le serveur s'arrête de lui-même (doc) :
+# systemd le relance sans fin, toutes les 30 secondes.
+StartLimitIntervalSec=0
+
+[Service]
+# tmux se détache : le client lancé par ExecStart rend la main, le serveur
+# tmux reste. systemd le prend pour processus principal ; quand claude finit,
+# la session et le serveur tmux finissent, et Restart= relance.
+# À vérifier sur place : que systemd devine bien le PID du serveur tmux
+# (GuessMainPID) et relance après un `kill` du processus claude.
+Type=forking
+User=atelier
+Group=atelier
+WorkingDirectory=/srv/atelier/code/%i
+# /run/atelier/%i (0700 à atelier) : la socket de tmux. Le bac à sable de
+# Claude cache /run/atelier.
+RuntimeDirectory=atelier/%i
+RuntimeDirectoryMode=0700
+Environment=HOME=/home/atelier LANG=C.UTF-8
+LoadCredential=MEMOIRE_TOKEN:/etc/atelier/secrets/MEMOIRE_TOKEN
+LoadCredential=MEMOIRE_TOKEN_AUTO:/etc/atelier/secrets/MEMOIRE_TOKEN_AUTO
+# À vérifier sur place : que le serveur tmux, enfant de ExecStart, voit bien
+# /run/credentials/atelier@%i.service (même espace de montage que le service).
+ExecStart=/usr/local/lib/atelier/atelier-serveur demarrer %i
+ExecStop=/usr/local/lib/atelier/atelier-serveur arreter %i
+TimeoutStopSec=60
+Restart=always
+RestartSec=30
+# Ni setuid ni nouveaux privilèges pour Claude et ses commandes. bubblewrap
+# (le bac à sable) passe par les espaces de noms d'utilisateur, sans setuid.
+# À vérifier sur place : que le bac à sable démarre avec ce réglage ; sinon,
+# le retirer (failIfUnavailable arrête claude au démarrage, rien ne tourne
+# sans bac à sable).
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

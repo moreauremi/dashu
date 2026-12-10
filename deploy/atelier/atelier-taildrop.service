@@ -1,0 +1,10 @@
+# Récupère les fichiers reçus par Taildrop et n'installe que CLAUDE.md dans
+# les profils (atelier-taildrop, puis atelier-claudemd). Lancé par
+# atelier-taildrop.timer.
+[Unit]
+Description=Atelier : CLAUDE.md reçu par Taildrop
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atelier-taildrop

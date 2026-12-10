@@ -1,0 +1,12 @@
+# Met à jour Claude Code (paquet apt claude-code) et ne redémarre les
+# serveurs que si la version a changé (atelier-update). Lancé par
+# atelier-update.timer.
+[Unit]
+Description=Atelier : mise à jour de Claude Code
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atelier-update
+TimeoutStartSec=30min

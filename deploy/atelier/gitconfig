@@ -1,0 +1,24 @@
+# /etc/gitconfig de l'atelier (SPEC, « Atelier », étape 8), à root, 0644.
+#
+# Le fetch passe par HTTPS (dépôt public, aucun identifiant, dans le bac à
+# sable) ; seul le push passe par SSH, avec la clé de déploiement GitHub.
+#
+# Attention : la configuration d'un dépôt (.git/config) l'emporte sur ce
+# fichier, et celle d'un clone rangé dans un sous-dossier du dossier de
+# travail s'écrit depuis le bac à sable. Pour `git push`, la seule commande
+# git hors du bac à sable, les mêmes réglages sont donc aussi imposés par des
+# variables d'environnement, qui l'emportent sur tout fichier :
+# GIT_SSH_COMMAND, GIT_CONFIG_* et GIT_ALLOW_PROTOCOL, posées par
+# atelier-serveur pour chaque serveur Remote Control.
+[url "git@github.com:"]
+	pushInsteadOf = https://github.com/
+[core]
+	sshCommand = ssh -F /dev/null -i /home/atelier/.ssh/atelier-deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/usr/local/lib/atelier/github_known_hosts -o BatchMode=yes -o ConnectTimeout=15
+	# Un dossier vide, à root : aucun hook de dépôt ne tourne.
+	hooksPath = /usr/local/lib/atelier/git-hooks
+	fsmonitor = false
+[push]
+	gpgSign = false
+	recurseSubmodules = no
+[init]
+	defaultBranch = main

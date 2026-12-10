@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# État de la CI de dashu sur la branche v1, sans aucun jeton (SPEC, « Atelier »,
+# étape 8) :
+#
+#   atelier-ci
+#
+# Rend l'état du dernier run de v1 : en cours, vert, rouge (ou annulé), avec
+# le commit, son titre et le lien. Le dépôt est public : l'API de GitHub
+# répond sans authentification, mais pas plus de 60 fois par heure et par
+# adresse IP (celle de la maison, partagée). D'où :
+#
+#   - la réponse est gardée 20 secondes ;
+#   - jamais plus d'un appel toutes les 20 secondes, même raté (une CI de
+#     5 minutes suivie de bout en bout coûte 15 requêtes) ;
+#   - une limite atteinte est dite, avec l'heure où elle se lève.
+#
+# Commande de root, lancée DANS le bac à sable : curl ne joint que
+# api.github.com (liste du bac à sable), et le cache est dans
+# /srv/atelier/cache/ci, où le bac à sable écrit. Les deux comptes partagent
+# ce cache : ils partagent aussi l'adresse IP.
+#
+# ATELIER_CI_CACHE et ATELIER_CI_API remplacent le dossier du cache et
+# l'adresse de l'API (tests, tests/deploy/atelier.sh). La commande tourne dans
+# le bac à sable : ces variables n'ouvrent rien de plus que lui.
+set -euo pipefail
+set -f
+export LC_ALL=C.UTF-8
+
+DEPOT=moreauremi/dashu
+BRANCHE=v1
+CACHE="${ATELIER_CI_CACHE:-/srv/atelier/cache/ci}"
+API="${ATELIER_CI_API:-https://api.github.com}"
+DELAI=20
+
+refuser() {
+  echo "atelier-ci : $1" >&2
+  echo "usage : atelier-ci   (aucun paramètre : dernier run de $BRANCHE)" >&2
+  exit 2
+}
+[ $# -eq 0 ] || refuser "aucun paramètre attendu"
+command -v jq >/dev/null || {
+  echo "atelier-ci : jq manque." >&2
+  exit 1
+}
+
+mkdir -p "$CACHE"
+REPONSE="$CACHE/runs-$BRANCHE.json"
+DERNIER="$CACHE/dernier-appel"
+exec 9>"$CACHE/verrou"
+flock -w 30 9 || {
+  echo "atelier-ci : un autre appel est en cours." >&2
+  exit 1
+}
+
+maintenant="$(date +%s)"
+dernier="$(cat "$DERNIER" 2>/dev/null || echo 0)"
+[[ "$dernier" =~ ^[0-9]{1,12}$ ]] || dernier=0
+ecart=$((maintenant - dernier))
+gardee=""
+
+if [ "$ecart" -ge 0 ] && [ "$ecart" -lt "$DELAI" ]; then
+  if [ -s "$REPONSE" ]; then
+    gardee="réponse gardée depuis ${ecart} s"
+  else
+    echo "atelier-ci : un appel a eu lieu il y a ${ecart} s ; réessaie dans $((DELAI - ecart)) s." >&2
+    exit 1
+  fi
+else
+  # L'appel compte dès qu'il part, même s'il échoue.
+  printf '%s\n' "$maintenant" >"$DERNIER"
+  TMP="$(mktemp "$CACHE/.reponse.XXXXXX")"
+  ENTETES="$(mktemp "$CACHE/.entetes.XXXXXX")"
+  trap 'rm -f "$TMP" "$ENTETES"' EXIT
+  code="$(curl -sS --max-time 15 -o "$TMP" -D "$ENTETES" -w '%{http_code}' \
+    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+    -H 'User-Agent: atelier-ci' \
+    "$API/repos/$DEPOT/actions/runs?branch=$BRANCHE&per_page=1" 2>/dev/null || true)"
+  case "$code" in
+    200)
+      jq -e '.workflow_runs | type == "array"' "$TMP" >/dev/null 2>&1 || {
+        echo "atelier-ci : réponse illisible de l'API de GitHub." >&2
+        exit 1
+      }
+      mv -f "$TMP" "$REPONSE"
+      ;;
+    403 | 429)
+      reset="$(tr -d '\r' <"$ENTETES" | awk -F': ' 'tolower($1)=="x-ratelimit-reset" {print $2}' | head -1)"
+      if [[ "$reset" =~ ^[0-9]+$ ]]; then
+        echo "atelier-ci : limite de l'API de GitHub atteinte (60 requêtes par heure pour l'adresse de la maison) ; elle se lève à $(TZ=Europe/Paris date -d "@$reset" '+%H:%M') (heure de Paris)." >&2
+      else
+        echo "atelier-ci : l'API de GitHub refuse (HTTP $code) : limite atteinte ?" >&2
+      fi
+      exit 1
+      ;;
+    000 | "")
+      echo "atelier-ci : api.github.com ne répond pas." >&2
+      exit 1
+      ;;
+    *)
+      echo "atelier-ci : l'API de GitHub répond HTTP $code." >&2
+      exit 1
+      ;;
+  esac
+fi
+
+jq -r --arg gardee "$gardee" '
+  .workflow_runs[0] as $r
+  | if $r == null then "aucun run sur cette branche"
+    else
+      (if $r.status != "completed" then "en cours (\($r.status))"
+       elif $r.conclusion == "success" then "vert"
+       elif $r.conclusion == "cancelled" then "annulé"
+       elif $r.conclusion == "skipped" then "sauté"
+       else "rouge (\($r.conclusion))" end) as $etat
+      | "état    : \($etat)",
+        "commit  : \(($r.head_sha // "")[0:7]) \($r.display_title // "")",
+        "workflow: \($r.name // "?") (run \($r.run_number // "?"))",
+        "depuis  : \($r.run_started_at // $r.created_at // "?")",
+        "lien    : \($r.html_url // "?")"
+    end,
+    (if $gardee != "" then "(\($gardee))" else empty end)
+' "$REPONSE"

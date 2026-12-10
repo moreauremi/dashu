@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# État du portfolio depuis l'atelier, en lecture seule (SPEC, « Atelier »,
+# étape 9, décision D6) :
+#
+#   atelier-portfolio etat
+#
+# Une seule action : `etat`, celle que le pilote du portfolio (dépôt du
+# portfolio, conteneur portfolio) sert déjà par `ssh portfolio@portfolio etat`.
+# Passe par SSH avec la clé atelier-portfolio, à part de toutes les autres ;
+# côté portfolio, cette clé est limitée à la commande forcée du pilote
+# (restrict,from="<IP de l'atelier>",command="…"). Rien qui publie, republie
+# ou revient en arrière : l'atelier ne touche jamais au site.
+#
+# À vérifier sur place : la commande forcée exacte du pilote (dans le dépôt
+# du portfolio, absent de ce PC) et l'utilisateur SSH (`portfolio`, d'après
+# la SPEC). Si le pilote demande un autre mot que `etat`, seule la variable
+# ENVOI change ici.
+#
+# Hors du bac à sable (sandbox.excludedCommands) : fichier de root, PATH fixe,
+# chemins absolus, aucun paramètre libre.
+set -euo pipefail
+set -f
+export PATH="/usr/bin:/bin"
+export LC_ALL=C.UTF-8
+
+NOM=atelier-portfolio
+HOTE=portfolio # nom MagicDNS du conteneur, sur le tailnet
+UTILISATEUR=portfolio
+CLE=/home/atelier/.ssh/atelier-portfolio
+ENVOI=etat
+
+refuser() {
+  echo "$NOM : $1" >&2
+  echo "action possible : etat (lecture seule)" >&2
+  exit 2
+}
+
+[ $# -eq 1 ] || refuser "une seule action attendue"
+[ "$1" = etat ] || refuser "action refusée (seul « etat » existe ici)"
+
+[ -r "$CLE" ] || {
+  echo "$NOM : clé $CLE absente (relance creer.sh sur l'hôte Proxmox)." >&2
+  exit 1
+}
+exec /usr/bin/ssh -F /dev/null -i "$CLE" -o IdentitiesOnly=yes -o BatchMode=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/atelier/.ssh/known_hosts \
+  -o ConnectTimeout=10 -o ServerAliveInterval=15 -T \
+  -l "$UTILISATEUR" "$HOTE" "$ENVOI"

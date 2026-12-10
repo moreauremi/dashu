@@ -1,0 +1,13 @@
+# Au démarrage, puis chaque jour : la fin de connexion de chaque compte est
+# relue, pour prévenir 5 jours avant.
+[Unit]
+Description=Atelier : état des connexions, au démarrage et chaque jour
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*-*-* 06:00:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

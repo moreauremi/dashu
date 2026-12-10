@@ -1,0 +1,13 @@
+# Chaque nuit vers 4 h (heure du conteneur, UTC), avec un délai aléatoire.
+# Une tâche en cours à cette heure est interrompue si la version change ;
+# la session revient au redémarrage.
+[Unit]
+Description=Atelier : mise à jour de Claude Code chaque nuit
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

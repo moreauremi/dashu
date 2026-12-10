@@ -1,0 +1,10 @@
+# Date de fin de connexion de chaque compte, version de Claude Code, compte
+# connecté dans chaque profil (atelier-etat). Lancé par atelier-etat.timer.
+[Unit]
+Description=Atelier : état des connexions et de Claude Code
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atelier-etat --silencieux
