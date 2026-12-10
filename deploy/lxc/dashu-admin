@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# Administration à distance, pour un assistant (Hermès) qui se connecte en SSH
-# avec une clé limitée à ce seul programme, dans /root/.ssh/authorized_keys :
+# Administration à distance, pour un assistant qui se connecte en SSH avec une
+# clé limitée à ce seul programme, dans /root/.ssh/authorized_keys. Deux clés,
+# chacune sur sa ligne, qui se révoquent séparément :
 #
-#   restrict,command="/usr/local/sbin/dashu-admin" ssh-ed25519 AAAA… hermes
+#   restrict,command="/usr/local/sbin/dashu-admin" ssh-ed25519 AAAA… hermes-dashu-admin
+#   restrict,from="<IP Tailscale de l'atelier>",command="/usr/local/sbin/dashu-admin" ssh-ed25519 AAAA… atelier-dashu-admin
+#
+# La première est celle d'Hermès (deploy/hermes/install.sh) ; la seconde,
+# `atelier-dashu-admin`, celle de l'atelier (Claude Code sur le serveur),
+# posée par deploy/atelier/creer.sh. Révoquer l'atelier seul, sans toucher à
+# Hermès : sed -i '/ atelier-dashu-admin$/d' /root/.ssh/authorized_keys
 #
 # La commande demandée arrive dans SSH_ORIGINAL_COMMAND ; seules six actions
-# fixes existent. Pas de restauration ici : elle se fait à la main.
+# fixes existent, les mêmes pour les deux clés. Pas de restauration ici : elle
+# se fait à la main.
 set -euo pipefail
 # PATH complet : le shell de `pct enter` et runuser en donnent un sans
 # /usr/local/bin ni /usr/local/sbin.

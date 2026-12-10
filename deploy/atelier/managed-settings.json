@@ -92,6 +92,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/lib/atelier/hooks/controle-web.sh",
+            "timeout": 10
+          }
+        ]
       }
     ]
   },
