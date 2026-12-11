@@ -38,11 +38,11 @@ User=atelier
 Group=atelier
 WorkingDirectory=/srv/atelier/code/%i
 # /run/atelier/%i (0700 à atelier) : la socket de tmux et le compteur de la garde
-# (echecs). Preserve : le dossier ne doit pas être effacé à chaque arrêt, sinon le
-# compteur repartirait à zéro à chaque relance. Le bac à sable de Claude cache /run/atelier.
+# (echecs). Preserve=restart : le dossier est gardé lors des relances de Restart=always (sinon
+# le compteur repartirait à zéro à chaque relance), effacé après un arrêt voulu. Le bac à sable de Claude cache /run/atelier.
 RuntimeDirectory=atelier/%i
 RuntimeDirectoryMode=0700
-RuntimeDirectoryPreserve=yes
+RuntimeDirectoryPreserve=restart
 Environment=HOME=/home/atelier LANG=C.UTF-8
 # /proc de ce service : les processus des autres utilisateurs (root, le
 # gardien des clés) y sont invisibles (hidepid). Défense en plus : un uid

@@ -1928,6 +1928,7 @@ $SERVEUR"
   lancer premier_lancement "Enable Remote Control? (y/n)
 y
 Connected
+────────────────────
 https://claude.ai/code/session_0123abcd
 Ctrl+C to quit"
   attendu_code 0 "adresse seule"
@@ -1954,11 +1955,28 @@ d"
   contient "$SORTIE" "aucune question à l'écran" "(y/n) plus haut"
   ok "(y/n) hors du bas de l'écran : pas une question (succès après 20 secondes)"
 
-  # « Trust … ? » en bas : y puis Entrée, une seule fois.
+  # « Trust … ? » et « Enable Remote Control? » au milieu d'une ligne : aucune touche.
   lancer premier_lancement "Trust /srv/atelier/code/compte1? [y/N]" "Working..." "Working..."
-  attendu_code 0 "Trust"
-  [ "$(touches)" = "y Enter" ] || fail "Trust : « y Enter » attendu, reçu : $(touches)"
-  ok "« Trust … ? » en bas : y puis Entrée"
+  [ -z "$(touches)" ] || fail "Trust : aucune touche attendue, reçu : $(touches)"
+  lancer premier_lancement "Option: Enable Remote Control? (y/n) puis la suite" "Working..." "Working..."
+  [ -z "$(touches)" ] || fail "question au milieu d'une ligne : aucune touche attendue, reçu : $(touches)"
+  lancer premier_lancement "Dis-moi : Enable Remote Control? (y/n)" "Working..." "Working..."
+  [ -z "$(touches)" ] || fail "question en fin de phrase : aucune touche attendue, reçu : $(touches)"
+  ok "« Trust … ? » et question au milieu d'une ligne : aucune touche"
+
+  # Texte de la conversation (au-dessus de la ligne ─) : pas de faux succès, pas de faux échec.
+  lancer serveur_deja_en_ligne "Remote Control active · https://claude.ai/code/session_x
+────────────────────
+❯"
+  attendu_code 1 "marqueur dans la conversation"
+  lancer serveur_deja_en_ligne "https://claude.ai/code/session_x
+❯"
+  attendu_code 1 "adresse sans ligne ─"
+  lancer serveur_deja_en_ligne "Previous session is unavailable
+────────────────────
+  Remote Control active · https://claude.ai/code/session_x"
+  attendu_code 0 "échec dans la conversation"
+  ok "marqueurs cherchés sous la dernière ligne ─ seulement"
 
   # La question reste la dernière ligne : y, puis Entrée (une fois), puis le serveur.
   lancer premier_lancement "$QUESTION" "$QUESTION" "$SERVEUR" "$SERVEUR"
@@ -1974,13 +1992,14 @@ Starting..." "$SERVEUR" "$SERVEUR"
   ok "question plus la dernière ligne : pas d'Entrée à l'aveugle"
 
   # Reprise sans Remote Control : échec signalé, aucune touche, jamais « en ligne ».
-  lancer premier_lancement "Previous session is unavailable — run /remote-control to start a new one
+  lancer premier_lancement "────────────────────
+Previous session is unavailable — run /remote-control to start a new one
 ❯"
   attendu_code 1 "session précédente indisponible"
   contient "$SORTIE" "Previous session is unavailable" "session précédente indisponible"
   [ -z "$(touches)" ] || fail "session précédente indisponible : aucune touche attendue, reçu : $(touches)"
-  lancer serveur_deja_en_ligne "Previous session is unavailable
-$SERVEUR"
+  lancer serveur_deja_en_ligne "$SERVEUR
+Previous session is unavailable"
   attendu_code 1 "session précédente indisponible, pas en ligne"
   ok "« Previous session is unavailable » : échec signalé, pas en ligne, aucune touche"
 
@@ -2096,6 +2115,20 @@ EOF
   [ "$(cut -d' ' -f2 "$T/echecs-compte1")" = 0 ] || fail "session tenue : compteur à 0 attendu : $(cat "$T/echecs-compte1")"
   printf 'abc def\n' > "$T/echecs-compte1"
   lancer compte1; [ "$RES" = "$AVEC" ] || fail "compteur illisible : --continue attendu"
+  # Compteur « 08 1 » (zéro de tête, octal) : pas de plantage ; hostiles : rien n'est exécuté.
+  printf '08 1\n' > "$T/echecs-compte1"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "compteur 08 1 : --continue attendu, reçu : $RES"
+  printf '%s 08\n' "$(date +%s)" > "$T/echecs-compte1"
+  lancer compte1; [ "$RES" = "$SANS" ] || fail "compteur « <heure> 08 » : sans --continue attendu (8 échecs), reçu : $RES"
+  rm -f "$T/pwn"
+  printf '$(touch %s/pwn) 1\n' "$T" > "$T/echecs-compte1"
+  lancer compte1
+  printf '%s a[$(touch %s/pwn)]\n' "$(date +%s)" "$T" > "$T/echecs-compte1"
+  lancer compte1
+  printf 'a[$(touch %s/pwn)] 1\n' "$T" > "$T/echecs-compte1"
+  lancer compte1
+  [ ! -e "$T/pwn" ] || fail "compteur hostile : une commande a été exécutée"
+  ok "garde : « 08 1 » sans plantage ; compteurs hostiles : rien d'exécuté"
   rm -f "$T/echecs-compte1"
   mkdir "$T/echecs-compte1"
   lancer compte1; [ "$RES" = "$SANS" ] || fail "compteur non écrit : pas de --continue attendu"

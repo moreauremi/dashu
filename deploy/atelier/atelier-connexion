@@ -173,14 +173,18 @@ derniere_ligne() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -1; }
 # la fenêtre, et ne compte plus.
 bas_ecran() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -3; }
 
-# Les 6 dernières lignes non vides : le bas d'une session interactive (zone de
-# saisie, pied de page, barre d'état) est plus haut que 3 lignes.
-pied_ecran() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -6; }
+# Le pied de l'écran : les lignes non vides sous la DERNIÈRE ligne horizontale
+# (───), qui sépare la conversation de la zone de saisie. Un texte de la
+# conversation (au-dessus) ne doit donner ni faux succès ni faux échec. Aucune
+# ligne horizontale : rien (le repli « 20 s sans question » reste).
+pied_ecran() {
+  printf '%s\n' "$1" | awk '/^[[:space:]]*───/ { n = 0; t = 1; next } t && NF { l[++n] = $0 } END { for (i = 1; i <= n; i++) print l[i] }'
+}
 
 # La session interactive est-elle en ligne avec Remote Control ? Écran exact non
 # connu (doc : indicateur « Remote Control active », adresse de la session sur
-# claude.ai/code) : on ne reconnaît que ces deux marqueurs, jamais « y » à un
-# texte inconnu. Ils n'existent qu'une fois la question répondue : la réponse
+# claude.ai/code) : on ne reconnaît que ces deux marqueurs, dans le pied de
+# l'écran seulement, jamais « y » à un texte inconnu. Ils n'existent qu'une fois la question répondue : la réponse
 # « y » ne doit plus être répétée, ni Entrée envoyée. Reprise sans Remote Control
 # (« Previous session is unavailable ») : pas en ligne.
 serveur_en_marche() { # serveur_en_marche <écran>
@@ -210,8 +214,16 @@ question_a_l_ecran() {
     [[ "$bas" == *"(y/n)"* ]] || [[ "$bas" == *"[y/N]"* ]] || [[ "$bas" == *"[Y/n]"* ]]
 }
 
+# « Enable Remote Control? (y/n) » : une LIGNE ENTIÈRE, pas un bout de phrase.
+QUESTION_RC='^[[:space:]]*Enable Remote Control\? \(y/n\)[[:space:]]*$'
+bas_a_question_rc() { # bas_a_question_rc <bas>
+  local l
+  while IFS= read -r l; do [[ "$l" =~ $QUESTION_RC ]] && return 0; done <<< "$1"
+  return 1
+}
+
 premier_lancement() { # premier_lancement <compte>
-  local compte="$1" ecran debut derniere_reponse reponses_rc=0 reponses_trust=0 inconnue=0 stable=0 maintenant bas
+  local compte="$1" ecran debut derniere_reponse reponses_rc=0 inconnue=0 stable=0 maintenant bas
   systemctl reset-failed "atelier@$compte" >/dev/null 2>&1 || true
   systemctl start "atelier@$compte"
   debut="$(date +%s)"
@@ -250,7 +262,7 @@ premier_lancement() { # premier_lancement <compte>
     fi
     stable=0
 
-    if [[ "$bas" == *"Enable Remote Control?"* ]]; then
+    if bas_a_question_rc "$bas"; then
       [ "$reponses_rc" -lt 3 ] || {
         warn "« Enable Remote Control? » reste à l'écran malgré la réponse."
         break
@@ -259,7 +271,7 @@ premier_lancement() { # premier_lancement <compte>
       # encore la dernière ligne. À vérifier sur place : y seul, ou y puis Entrée.
       if [ "$reponses_rc" -eq 0 ]; then
         tmux_compte "$compte" send-keys -t atelier y
-      elif [[ "$(derniere_ligne "$ecran")" == *"Enable Remote Control?"* ]]; then
+      elif [[ "$(derniere_ligne "$ecran")" =~ $QUESTION_RC ]]; then
         tmux_compte "$compte" send-keys -t atelier Enter
       else
         continue
@@ -268,17 +280,6 @@ premier_lancement() { # premier_lancement <compte>
       derniere_reponse="$maintenant"
       ok "$compte : « Enable Remote Control? » → y (réponse du script, décision D1)"
       sleep 2
-      continue
-    fi
-    if printf '%s\n' "$bas" | grep -E 'Trust .*\? \[y/N\]' >/dev/null; then
-      [ "$reponses_trust" -lt 2 ] || {
-        warn "« Trust … ? » reste à l'écran malgré la réponse."
-        break
-      }
-      tmux_compte "$compte" send-keys -t atelier y Enter
-      reponses_trust=$((reponses_trust + 1))
-      derniere_reponse="$maintenant"
-      ok "$compte : « Trust $CODE/$compte? » → y"
       continue
     fi
     if question_a_l_ecran "$ecran"; then

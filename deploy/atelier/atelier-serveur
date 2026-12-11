@@ -52,7 +52,7 @@ SOCKET="/run/atelier/$COMPTE/tmux"
 CODE="/srv/atelier/code/$COMPTE"
 PROFIL="/srv/atelier/profils/$COMPTE"
 # Compteur de la garde : dans le dossier d'exécution du service (RuntimeDirectory,
-# gardé entre deux relances par RuntimeDirectoryPreserve=yes ; caché au bac à
+# gardé entre deux relances par RuntimeDirectoryPreserve=restart ; caché au bac à
 # sable, comme la socket). Contenu : « <heure du dernier démarrage> <échecs de suite> ».
 ECHECS="/run/atelier/$COMPTE/echecs"
 TENUE=300      # une session qui dure moins de 300 s n'a pas tenu
@@ -80,8 +80,8 @@ continuer() {
   [ ! -f "$ECHECS" ] || read -r debut n < "$ECHECS" || true
   [[ "$debut" =~ ^[0-9]+$ ]] || debut=0
   [[ "$n" =~ ^[0-9]+$ ]] || n=0
-  if [ $((maintenant - debut)) -lt "$TENUE" ]; then n=$((n + 1)); else n=0; fi
-  if [ "$n" -ge "$MAX_ECHECS" ]; then
+  if [ $((maintenant - 10#$debut)) -lt "$TENUE" ]; then n=$((10#$n + 1)); else n=0; fi
+  if [ $((10#$n)) -ge "$MAX_ECHECS" ]; then
     echo "atelier-serveur : $n démarrages de suite sans tenir $TENUE s : nouvelle conversation, sans --continue." >&2
     n=0
     printf '%s %s\n' "$maintenant" "$n" > "$ECHECS" || true
