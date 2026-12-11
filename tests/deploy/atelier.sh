@@ -1864,10 +1864,12 @@ EOF
   G="$T/atelier-cles-serveur"
   TOK="github_pat_$(printf 'A1b2C3d4_%.0s' 1 2 3 4 5 6 7 8)"
 
-  run_ci() { # run_ci <status> <conclusion|null> [branche] [événement] [dépôt] [id]
+  run_ci() { # run_ci <status> <conclusion|null> [branche] [événement] [dépôt] [id] [essai|null]
     jq -nc --arg s "$1" --arg c "$2" --arg b "${3:-v1}" --arg e "${4:-push}" --arg r "${5:-moreauremi/dashu}" --arg i "${6:-4242}" \
+      --arg a "${7:-1}" \
       '{workflow_runs: [{id: $i, status: $s, conclusion: (if $c == "null" then null else $c end), head_branch: $b, event: $e,
-        head_repository: {full_name: $r}, head_sha: "abcdef1234567890", display_title: "Atelier : essai", name: "CI"}]}' |
+        head_repository: {full_name: $r}, head_sha: "abcdef1234567890", display_title: "Atelier : essai", name: "CI",
+        run_attempt: (if $a == "null" then null else ($a | tonumber? // $a) end)}]}' |
       sed 's/"id":"\([0-9]*\)"/"id":\1/' > "$FAUX/runs.body"
   }
   jobs_ci() {
@@ -1900,6 +1902,8 @@ EOF
     printf 'jeton github_pat_%s et ghp_%s et Bearer %s\n' "$(printf 'B%.0s' $(seq 1 30))" "$(printf 'c%.0s' $(seq 1 30))" "$(printf 'd0%.0s' $(seq 1 15))"
     printf 'cle mem_%s fin\n' "$(printf 'ab%.0s' $(seq 1 32))"
     printf -- '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\n'
+    # C1 (CSI d'un octet, U+009B), bidi, étiquettes invisibles, largeur nulle, octet hors UTF-8 ; « é » reste.
+    printf 'unicode \302\233[2Jc1 \342\200\256bidi\342\200\254 tag\363\240\201\201\363\240\201\202 zw\342\200\213x \377 caf\303\251\n'
     printf '##[error]Process completed with exit code 101.\n'
     for n in 1 2 3 4 5 6; do printf 'Post job cleanup %d\n' "$n"; done
   } > "$FAUX/blob.body"
@@ -1942,6 +1946,9 @@ EOF
   [ "$(grep -c '^20' <<< "$SORTIE")" -le 150 ] || fail "journal : plus de 150 lignes"
   [ "$(printf '%s' "$SORTIE" | tr -cd '\033\007\r' | wc -c | tr -d ' ')" = 0 ] || fail "journal : séquence de terminal ou retour chariot"
   contient "$SORTIE" "error: test failed" "journal : le texte reste, sans les séquences"
+  contient "$SORTIE" "[2Jc1 bidi tag zwx � café" "journal : C1, bidi, étiquettes, largeur nulle retirés ; hors UTF-8 remplacé ; « é » gardé"
+  [ "$(printf '%s' "$SORTIE" | LC_ALL=C grep -c $'\302[\200-\237]\\|\342\200[\213-\217\252-\256]\\|\363\240\\|\377')" = 0 ] ||
+    fail "journal : un contrôle C1, un caractère invisible ou un octet hors UTF-8 est resté"
   contient "$SORTIE" "[secret retiré]" "journal : secrets masqués"
   for n in github_pat_BBBB ghp_cccc "$TOK" mem_abab Bearer\ d0d0 MIIEvQ "PRIVATE KEY"; do
     absent "$SORTIE" "$n" "journal : un secret est resté"
@@ -2085,13 +2092,26 @@ EOF
     contient "$SORTIE" "rien à relancer" "relance d'un run « $n »"
     ! grep -q '^POST' "$FAUX/calls.log" || fail "relance d'un run « $n » : un POST est parti"
   done
+  # Sans clic (D10) : deux relances au plus par run (essais 1 et 2) ; essai 3, absent ou illisible : aucun POST.
+  neuf_ci
+  run_ci completed failure v1 push moreauremi/dashu 4242 2
+  lancer_ci relancer
+  attendu_code 0 "relance de l'essai 2"
+  for n in 3 50 null x; do
+    neuf_ci
+    run_ci completed failure v1 push moreauremi/dashu 4242 "$n"
+    lancer_ci relancer
+    attendu_code 1 "relance de l'essai « $n »"
+    contient "$SORTIE" "2 relances au plus par run" "relance de l'essai « $n »"
+    ! grep -q '^POST' "$FAUX/calls.log" || fail "relance de l'essai « $n » : un POST est parti"
+  done
   neuf_ci
   run_ci completed failure
   echo 403 > "$FAUX/rerun.code"
   lancer_ci relancer
   attendu_code 1 "relance refusée par GitHub"
   contient "$SORTIE" "Actions : read and write" "relance refusée par GitHub"
-  ok "relancer : un seul POST rerun-failed-jobs sur le run rouge de v1 ; run vert, en cours, annulé : aucun POST ; refus de GitHub dit"
+  ok "relancer : un seul POST rerun-failed-jobs sur le run rouge de v1 ; run vert, en cours, annulé, déjà relancé deux fois : aucun POST ; refus de GitHub dit"
 
   # --- Fréquence : un appel par action toutes les 20 s ; chaque action a sa propre mesure.
   neuf_ci

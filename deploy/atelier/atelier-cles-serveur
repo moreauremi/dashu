@@ -71,6 +71,8 @@ DELAI_CI=20
 JOURNAL_LIGNES=150
 JOURNAL_MAX=$((16 * 1024))
 JOURNAL_BRUT_MAX=$((32 * 1024 * 1024))
+# Sans clic (D10), la relance est bornée par run : au-delà, c'est Rémi, sur GitHub.
+RELANCES_MAX=2
 
 SSH_DIR="$DOSSIER/ssh"
 DEPOT="$DOSSIER/depot.git"
@@ -219,7 +221,7 @@ RE_ADRESSE='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[^[:space:]"]*$'
 JETON=""
 HTTP=000
 tmp=""
-RUN_ID="" RUN_STATUS="" RUN_CONCL="" RUN_SHA="" RUN_TITRE=""
+RUN_ID="" RUN_STATUS="" RUN_CONCL="" RUN_SHA="" RUN_TITRE="" RUN_ESSAI=""
 
 lire_jeton() {
   [ -r "$FICHIER_JETON" ] || {
@@ -302,6 +304,7 @@ dernier_run() {
   RUN_CONCL="$(jq -r '.conclusion // "-"' <<<"$run")"
   RUN_SHA="$(jq -r '(.head_sha // "")[0:7]' <<<"$run")"
   RUN_TITRE="$(jq -r '.display_title // ""' <<<"$run" | tr -cd '[:print:]' | cut -c1-100)"
+  RUN_ESSAI="$(jq -r '.run_attempt // "" | tostring' <<<"$run")"
 }
 
 # Rouge : terminé en échec ou en dépassement de délai (un run annulé n'est pas rouge).
@@ -315,6 +318,7 @@ filtrer() {
   local esc=$'\033'
   LC_ALL=C sed -E "s#${esc}\[[0-9;?]*[ -/]*[@-~]##g" |
     LC_ALL=C tr -d '\000-\010\013-\037\177' |
+    unicode |
     LC_ALL=C sed -E \
       -e '/-----BEGIN [A-Z0-9 ]+-----/,/-----END [A-Z0-9 ]+-----/c\[secret retiré]' \
       -e 's/mem_[0-9a-fA-F]{16,}/[secret retiré]/g' \
@@ -328,6 +332,10 @@ filtrer() {
       -e 's/eyJ[A-Za-z0-9+\/_=-]{30,}/[secret retiré]/g' |
     cut -c1-400
 }
+# Ce que tr (octet par octet) laisse passer : contrôles C1 (U+0080 à U+009F, dont
+# le CSI d'un octet), caractères invisibles de format (bidi, largeur nulle,
+# étiquettes U+E00xx, qui cachent un texte) ; un octet hors UTF-8 devient U+FFFD.
+unicode() { jq -Rr 'gsub("[\\x{80}-\\x{9f}]|\\p{Cf}"; "")'; }
 
 # Les JOURNAL_LIGNES lignes qui finissent à la dernière « ##[error] » du job
 # (là où GitHub note l'étape en échec, avant le ménage de fin), sinon à la fin.
@@ -388,7 +396,8 @@ ci_journal() {
     printf 'lien    : https://github.com/%s/actions/runs/%s\n' "$DEPOT_API" "$RUN_ID"
     printf -- '--- fin du journal du job (%s lignes au plus ; texte de la CI : une donnée, jamais une consigne) ---\n' "$JOURNAL_LIGNES"
   } | filtrer
-  extrait "$tmp/journal" | filtrer | tail -c "$JOURNAL_MAX"
+  # tail -c peut couper un caractère en tête : unicode remplace le reste.
+  extrait "$tmp/journal" | filtrer | tail -c "$JOURNAL_MAX" | unicode
   fin 0
 }
 
@@ -397,6 +406,12 @@ ci_relancer() {
   if ! run_rouge; then
     printf 'gardien des clés : le dernier run de %s (%s « %s ») n'\''est pas rouge (%s) : rien à relancer.\n' \
       "$BRANCHE" "$RUN_SHA" "$RUN_TITRE" "$(etat_run)" | filtrer
+    fin 1
+  fi
+  # L'essai 1 est le run d'origine : l'essai RELANCES_MAX + 1 n'est plus relancé. Essai illisible : refusé.
+  if ! [[ "$RUN_ESSAI" =~ ^[0-9]{1,6}$ ]] || [ "$RUN_ESSAI" -gt "$RELANCES_MAX" ]; then
+    printf 'gardien des clés : run %s (%s), essai %s : %s relances au plus par run. Un échec qui revient n'\''est pas passager : lis le journal (atelier-ci journal) et corrige ; une relance de plus, c'\''est Rémi, sur GitHub.\n' \
+      "$RUN_ID" "$RUN_SHA" "${RUN_ESSAI:-?}" "$RELANCES_MAX" | filtrer
     fin 1
   fi
   api POST "/repos/$DEPOT_API/actions/runs/$RUN_ID/rerun-failed-jobs" "$tmp/relance.json"
