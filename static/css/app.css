@@ -374,7 +374,13 @@ html {
   height: calc(100dvh / var(--zoom, 1));
   padding: 16px 12px 12px;
   overflow-y: auto;
-  background: var(--surface);
+  /* Trame de points qui s'efface en montant (façon bannière GitHub) : le
+     voile `--surface` cache les points vers le haut. Fond seulement : sous le
+     contenu, sans effet sur les clics, ni image ni style en ligne. */
+  background:
+    linear-gradient(to top, transparent, var(--surface) 55%),
+    radial-gradient(circle, color-mix(in oklab, var(--accent) 45%, transparent) 1px, transparent 1.6px) 0 0 / 14px 14px,
+    var(--surface);
   border-right: 1px solid var(--border);
 }
 
@@ -754,50 +760,6 @@ html {
   margin-top: auto;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-}
-
-.mini-switch {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: color-mix(in oklab, var(--text) 7%, transparent);
-}
-
-.mini-switch button {
-  display: grid;
-  place-items: center;
-  height: 28px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-2);
-}
-
-.mini-switch button:hover {
-  color: var(--text);
-}
-
-.mini-switch button[aria-pressed="true"] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 0 0 1px var(--border);
-}
-
-/* Taille de l'interface : trois « A » de plus en plus grands. */
-.size-a {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-.size-a-s {
-  font-size: 10px;
-}
-
-.size-a-l {
-  font-size: 16px;
 }
 
 .sidebar-foot > .nav {

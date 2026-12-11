@@ -23,10 +23,10 @@ async fn barre_laterale_reglages_en_bas_sans_theme() {
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get("/").await;
     let foot = common::between(&page.body, "class=\"sidebar-foot\"", "</nav>").unwrap();
-    // Réglages, la taille de l'interface et le compte sont en bas ; le thème
-    // ne se choisit plus que dans Réglages.
+    // Réglages et le compte sont en bas ; le thème et la taille de l'interface
+    // ne se choisissent que dans Réglages.
     assert!(foot.contains("href=\"/settings\""));
-    assert!(foot.contains("action=\"/settings/size\""));
+    assert!(!page.body.contains("action=\"/settings/size\""));
     assert!(foot.contains("class=\"account-link\""));
     assert!(!page.body.contains("action=\"/settings/theme\""));
     let nav = common::between(
@@ -38,6 +38,12 @@ async fn barre_laterale_reglages_en_bas_sans_theme() {
     assert!(!nav.contains("href=\"/settings\""));
     let settings = alice.get("/settings/apparence").await;
     assert!(settings.body.contains("action=\"/settings/theme\""));
+    assert!(settings.body.contains("action=\"/settings/size\""));
+    assert!(
+        settings
+            .body
+            .contains("aria-label=\"Taille de l'interface\"")
+    );
 }
 
 #[tokio::test]
@@ -163,7 +169,12 @@ async fn taille_et_barre_detachee() {
     assert_eq!(changed.location(), "/notes");
     let page = alice.get("/notes").await;
     assert!(page.body.contains("data-size=\"large\""));
-    assert!(page.body.contains("value=\"large\" aria-pressed=\"true\""));
+    let reglages = alice.get("/settings/apparence").await;
+    assert!(
+        reglages
+            .body
+            .contains("value=\"large\" aria-pressed=\"true\"")
+    );
     alice.post("/settings/size", &[("size", "normal")]).await;
     assert!(!alice.get("/").await.body.contains("data-size="));
     assert_eq!(

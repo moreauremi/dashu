@@ -99,18 +99,12 @@
       {% include "_nav_tools.html" %}
     </div>
 
-    {#- En bas : les réglages, la taille de l'interface, le compte. Le thème
-        se choisit dans Réglages. -#}
+    {#- En bas : les réglages, le compte. Le thème et la taille de l'interface
+        se choisissent dans Réglages. -#}
     <div class="sidebar-foot">
       <ul class="nav" role="list">
         <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span></a></li>
       </ul>
-      <form class="mini-switch size-switch" method="post" action="/settings/size" role="group" aria-label="Taille de l'interface">
-        <input type="hidden" name="next" value="{{ shell.path }}">
-        <button name="size" value="small" aria-pressed="{{ shell.ui_size == "small" }}" aria-label="Interface plus petite" title="Plus petite"><span class="size-a size-a-s" aria-hidden="true">A</span></button>
-        <button name="size" value="normal" aria-pressed="{{ shell.ui_size.is_empty() }}" aria-label="Interface de taille normale" title="Normale"><span class="size-a" aria-hidden="true">A</span></button>
-        <button name="size" value="large" aria-pressed="{{ shell.ui_size == "large" }}" aria-label="Interface plus grande" title="Plus grande"><span class="size-a size-a-l" aria-hidden="true">A</span></button>
-      </form>
       <div class="account">
         <a class="account-link" href="/settings/compte" title="{{ shell.email }}">
           {% include "_avatar.html" %}
