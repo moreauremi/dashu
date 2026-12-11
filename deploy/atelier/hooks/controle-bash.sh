@@ -120,7 +120,7 @@ if [[ $c =~ $PUSH ]]; then
     if env -i PATH="$PATH" HOME="$t" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git init -q --bare "$t/r" >/dev/null 2>&1; then
       printf '%s\n' "$d/.git/objects" >"$t/r/objects/info/alternates"
       titre="$(env -i PATH="$PATH" HOME="$t" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        git --git-dir="$t/r" log -1 --format=%s "$sha" 2>/dev/null | tr -cd '[:print:]' | cut -c1-100)"
+        git --git-dir="$t/r" log -1 --format=%s "$sha" 2>/dev/null | tr -d '\000-\037\177' | jq -Rr 'gsub("[\\x{80}-\\x{9f}]|\\p{Cf}"; "") | .[0:100]')"
     fi
     rm -rf "$t"
   fi

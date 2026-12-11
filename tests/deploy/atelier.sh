@@ -1454,7 +1454,7 @@ section_gardien() {
   mkdir -p "$(dirname "$C")"
   git clone -q "$G" "$C"
   gitq -C "$C" checkout -q v1
-  gitq -C "$C" commit -q --allow-empty -m "B : travail de l'atelier"
+  gitq -C "$C" commit -q --allow-empty -m "B : travail de l'atelier, sécurité"
   B="$(git -C "$C" rev-parse HEAD)"
   # Un .git/config piégé : ni la cible, ni un programme du clone ne doivent jouer.
   piege="$T/piege-lance"
@@ -1479,7 +1479,8 @@ section_gardien() {
   executer bash -c 'cd "$1/sous" 2>/dev/null || cd "$1"; bash "$2" "$3"' _ "$C" "$T/atelier-push" "$B"
   [ "$CODE" = 0 ] || fail "atelier-push B : code $CODE : $SORTIE"
   contient "$SORTIE" "poussé ${B:0:7}" "atelier-push B"
-  contient "$SORTIE" "« B : travail de l'atelier »" "atelier-push B : titre"
+  [ "$(grep -o "« B : travail de l'atelier, sécurité »" <<< "$SORTIE" | wc -l)" = 2 ] ||
+    fail "atelier-push B : le titre accentué doit sortir deux fois (client, gardien) : $SORTIE"
   [ "$(git -C "$G" rev-parse v1)" = "$B" ] || fail "v1 ne vaut pas B après le push"
   [ "$(git -C "$G" rev-parse main)" = "$A" ] || fail "main a changé : la refspec du clone a joué"
   [ ! -e "$T/autre.git" ] || fail "la pushurl du clone a été suivie"
@@ -1563,6 +1564,9 @@ section_atelier_secret() {
   FAUX="$T/bin"
   mkdir -p "$FAUX"
   faux_root "$FAUX"
+  # mktemp note ses arguments : root ne doit jamais créer de fichier dans le dossier d'atelier-cles.
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/mktemp.log"\nexec %s "$@"\n' "$T" "$(command -v mktemp)" > "$FAUX/mktemp"
+  chmod +x "$FAUX/mktemp"
   DOSSIER="$T/etc/secrets"
   CLES="$T/var/atelier-cles"
   # Le script place /usr/local/... avant le PATH reçu : sans root, une copie sans
@@ -1675,6 +1679,14 @@ section_atelier_secret() {
   attendu_code 0 "jeton GitHub remplacé"
   printf '%s\n' "${GH}Z" | cmp -s - "$CLES/github-token" || fail "le jeton GitHub n'a pas été remplacé"
   [ "$(ls -A "$CLES" | wc -l | tr -d ' ')" = 1 ] || fail "fichiers en trop chez le gardien : $(ls -A "$CLES")"
+  # Un lien posé chez le gardien : remplacé par le renommage, jamais suivi ; rien de créé dans son dossier.
+  ln -sf "$T/cible" "$CLES/github-token"
+  secret "${GH}Y" GITHUB_TOKEN
+  attendu_code 0 "jeton GitHub sur un lien"
+  [ ! -e "$T/cible" ] && [ ! -L "$CLES/github-token" ] || fail "le lien de github-token a été suivi"
+  printf '%s\n' "${GH}Y" | cmp -s - "$CLES/github-token" || fail "jeton GitHub : lien non remplacé"
+  ! grep -qF -- "$CLES" "$T/mktemp.log" || fail "root a créé un fichier dans le dossier d'atelier-cles : $(cat "$T/mktemp.log")"
+  [ "$(ls -A "$T/var" | wc -l | tr -d ' ')" = 1 ] || fail "reste d'un dossier temporaire : $(ls -A "$T/var")"
   # Saisie masquée au clavier (seulement si `script` fournit un pseudo-terminal) : rien ne s'affiche.
   # La saisie arrive une seconde après l'invite, comme au clavier (avant, le terminal l'afficherait encore).
   if [ -n "$LINUX" ] && command -v script > /dev/null 2>&1; then
@@ -1743,9 +1755,19 @@ EOF
   contient "$SORTIE" "commit  : abcdef1 Atelier : essai" "en cours"
   contient "$SORTIE" "https://github.com/moreauremi/dashu/actions/runs/1" "en cours"
   absent "$SORTIE" "gardée" "premier appel"
-  grep -q 'api.invalide.test/repos/moreauremi/dashu/actions/runs?branch=v1&per_page=1' "$FAUX/curl.log" || fail "adresse de l'API : $(cat "$FAUX/curl.log")"
+  grep -q 'api.invalide.test/repos/moreauremi/dashu/actions/workflows/ci.yml/runs?branch=v1&per_page=1' "$FAUX/curl.log" || fail "adresse de l'API : $(cat "$FAUX/curl.log")"
   ! grep -qiE 'authorization|token|bearer' "$FAUX/curl.log" || fail "atelier-ci ne doit envoyer aucun jeton"
-  ok "en cours : état, commit, lien ; aucun jeton envoyé"
+  ok "en cours : état, commit, lien ; aucun jeton envoyé ; workflow ci.yml"
+
+  # Le titre vient de GitHub : ni ESC, ni C1, ni bidi (JSON : \\u001b, \\u009b, \\u202e) ; « é » reste.
+  neuf
+  echo 200 > "$FAUX/code"
+  run_json in_progress null | sed 's/Atelier : essai/Atel\\u001b[31mier\\u009b\\u202e é/' > "$FAUX/reponse.json"
+  ci
+  attendu_code 0 "titre filtré"
+  contient "$SORTIE" "commit  : abcdef1 Atel[31mier é" "titre : contrôles retirés, accent gardé"
+  [ "$(printf '%s' "$SORTIE" | LC_ALL=C grep -c $'\033\\|\302[\200-\237]\\|\342\200[\252-\256]')" = 0 ] || fail "titre : un contrôle est resté"
+  ok "atelier-ci : titre sans caractères de contrôle ni bidi, accent gardé"
 
   # Cache de 20 s : un second appel tout de suite ne rappelle pas l'API, même si la réponse a changé.
   run_json completed failure > "$FAUX/reponse.json"
@@ -1846,7 +1868,7 @@ case "$url" in
   *"/rerun-failed-jobs") nom=rerun; defaut=201 ;;
   *"/actions/jobs/"*"/logs") nom=logs; defaut=302 ;;
   *"/jobs?"*) nom=jobs; defaut=200 ;;
-  *"/actions/runs?"*) nom=runs; defaut=200 ;;
+  *"/workflows/ci.yml/runs?"*) nom=runs; defaut=200 ;;
   "https://blob.invalide.test/"*) nom=blob; defaut=200 ;;
   *) nom=autre; defaut=404 ;;
 esac
@@ -1961,7 +1983,7 @@ EOF
   # Les appels : le dernier run de v1 (branche et événement dans l'adresse), puis ses jobs, la redirection, le journal.
   [ "$(appels_ci)" = 4 ] || fail "journal : $(appels_ci) appels au lieu de 4 : $(cat "$FAUX/calls.log")"
   mapfile -t L < "$FAUX/calls.log"
-  [ "${L[0]}" = "GET http://api.invalide.test/repos/moreauremi/dashu/actions/runs?branch=v1&event=push&per_page=1 auth=oui env=0" ] ||
+  [ "${L[0]}" = "GET http://api.invalide.test/repos/moreauremi/dashu/actions/workflows/ci.yml/runs?branch=v1&event=push&per_page=1 auth=oui env=0" ] ||
     fail "journal : premier appel : ${L[0]}"
   [ "${L[1]}" = "GET http://api.invalide.test/repos/moreauremi/dashu/actions/runs/4242/jobs?filter=latest&per_page=100 auth=oui env=0" ] ||
     fail "journal : deuxième appel : ${L[1]}"
@@ -1969,6 +1991,10 @@ EOF
   # La redirection est suivie SANS le jeton (une autre adresse ne le reçoit jamais).
   [ "${L[3]}" = "GET https://blob.invalide.test/journal?sig=abc auth=non env=0" ] || fail "journal : la redirection a reçu le jeton ou n'est pas suivie : ${L[3]}"
   ! grep -qF -- "$TOK" "$FAUX/args.log" || fail "le jeton est dans un argument de curl"
+  # -q d'abord : le gardien ne lit jamais ~/.curlrc.
+  [ "$(grep -c '^APPEL$' "$FAUX/args.log")" = 4 ] &&
+    awk '/^APPEL$/ { getline; if ($0 != "-q") mauvais = 1 } END { exit mauvais }' "$FAUX/args.log" ||
+    fail "gardien : chaque appel de curl doit commencer par -q : $(tr '\n' ' ' < "$FAUX/args.log")"
   [ "$(grep -cF -- "Authorization: Bearer $TOK" "$FAUX/stdin.log")" = 3 ] || fail "le jeton devait arriver trois fois par l'entrée standard de curl"
   [ -z "$(grep -rlF --exclude=github-token -- "$TOK" "$T/cles" 2> /dev/null || true)" ] || fail "le jeton est écrit ailleurs que dans github-token"
   ok "journal d'un run rouge : job et étape en échec, 150 lignes au plus finissant à l'erreur, terminal et secrets retirés ; jeton par l'entrée standard, jamais en argument ni en environnement ; redirection suivie sans jeton"

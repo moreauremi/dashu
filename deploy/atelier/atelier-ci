@@ -4,7 +4,7 @@
 #
 #   atelier-ci
 #
-# Rend l'état du dernier run de v1 : en cours, vert, rouge (ou annulé), avec
+# Rend l'état du dernier run de v1 du workflow CI : en cours, vert, rouge (ou annulé), avec
 # le commit, son titre et le lien. Le dépôt est public : l'API de GitHub
 # répond sans authentification, mais pas plus de 60 fois par heure et par
 # adresse IP (celle de la maison, partagée). D'où :
@@ -39,6 +39,8 @@ export LC_ALL=C.UTF-8
 
 DEPOT=moreauremi/dashu
 BRANCHE=v1
+# Le workflow « CI » (.github/workflows/ci.yml), le même que celui du gardien.
+WORKFLOW=ci.yml
 CACHE="${ATELIER_CI_CACHE:-/srv/atelier/cache/ci}"
 API="${ATELIER_CI_API:-https://api.github.com}"
 DELAI=20
@@ -93,7 +95,7 @@ else
   code="$(curl -sS --max-time 15 -o "$TMP" -D "$ENTETES" -w '%{http_code}' \
     -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
     -H 'User-Agent: atelier-ci' \
-    "$API/repos/$DEPOT/actions/runs?branch=$BRANCHE&per_page=1" 2>/dev/null || true)"
+    "$API/repos/$DEPOT/actions/workflows/$WORKFLOW/runs?branch=$BRANCHE&per_page=1" 2>/dev/null || true)"
   case "$code" in
     200)
       jq -e '.workflow_runs | type == "array"' "$TMP" >/dev/null 2>&1 || {
@@ -132,7 +134,7 @@ jq -r --arg gardee "$gardee" '
        elif $r.conclusion == "skipped" then "sauté"
        else "rouge (\($r.conclusion))" end) as $etat
       | "état    : \($etat)",
-        "commit  : \(($r.head_sha // "")[0:7]) \($r.display_title // "")",
+        "commit  : \(($r.head_sha // "")[0:7]) \($r.display_title // "" | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}]|\\p{Cf}"; "") | .[0:100])",
         "workflow: \($r.name // "?") (run \($r.run_number // "?"))",
         "depuis  : \($r.run_started_at // $r.created_at // "?")",
         "lien    : \($r.html_url // "?")"

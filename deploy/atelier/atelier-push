@@ -83,7 +83,7 @@ if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && [ "$(g cat-file -t "$BASE" 2>/dev/null)" =
   EXCLURE=("^$BASE")
 fi
 
-TITRE="$(g log -1 --format=%s "$SHA" | tr -cd '[:print:]' | cut -c1-100)"
+TITRE="$(g log -1 --format=%s "$SHA" | tr -d '\000-\037\177' | jq -Rr 'gsub("[\\x{80}-\\x{9f}]|\\p{Cf}"; "") | .[0:100]')"
 g update-ref refs/atelier/push "$SHA"
 g bundle create -q "$T/envoi.bundle" refs/atelier/push "${EXCLURE[@]}" ||
   refuser "paquet impossible à préparer (le commit manque d'objets ?)"

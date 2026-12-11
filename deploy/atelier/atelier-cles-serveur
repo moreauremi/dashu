@@ -62,6 +62,7 @@ PROTO_LECTURE=https
 URL_PUSH="git@github.com:moreauremi/dashu.git"
 PROTO_PUSH=ssh
 BRANCHE=v1
+WORKFLOW=ci.yml # le workflow « CI » ; atelier-ci le suit aussi
 BUNDLE_MAX=$((256 * 1024 * 1024))
 CURL=/usr/bin/curl
 API="https://api.github.com"
@@ -200,7 +201,7 @@ push() { # push <empreinte>
   depot -- merge-base --is-ancestor "$base" "$sha" ||
     refuser "push : ${sha:0:7} ne descend pas de $BRANCHE (${base:0:7}) : récupère $BRANCHE (git fetch), reprends ton travail dessus (rebase), puis recommence. Jamais de force."
 
-  titre="$(depot -- log -1 --format=%s "$sha" | tr -cd '[:print:]' | cut -c1-100)"
+  titre="$(depot -- log -1 --format=%s "$sha" | titre100)"
   journal "push ${sha:0:12} vers $BRANCHE (au-dessus de ${base:0:12})"
   # Une seule refspec, sans « + » : GitHub refuse aussi tout ce qui ne serait
   # pas une avance rapide.
@@ -263,7 +264,7 @@ api() {
   local plus=()
   [ -z "${4:-}" ] || plus=(-D "$4")
   HTTP="$(printf 'header = "Authorization: Bearer %s"\n' "$JETON" |
-    "$CURL" -sS -K - --proto '=https' --max-time 20 -X "$1" -H 'Accept: application/vnd.github+json' \
+    "$CURL" -q -sS -K - --proto '=https' --max-time 20 -X "$1" -H 'Accept: application/vnd.github+json' \
       -H 'X-GitHub-Api-Version: 2022-11-28' -H 'User-Agent: atelier-cles' -o "$3" -w '%{http_code}' \
       "${plus[@]}" "$API$2" 2>/dev/null)" || HTTP=000
   [[ "$HTTP" =~ ^[0-9]{3}$ ]] || HTTP=000
@@ -286,7 +287,7 @@ verifier_api() { # verifier_api <ce qu'on faisait>
 # d'une autre branche, d'un autre événement ou d'un autre dépôt est écarté.
 dernier_run() {
   local run
-  api GET "/repos/$DEPOT_API/actions/runs?branch=$BRANCHE&event=push&per_page=1" "$tmp/runs.json"
+  api GET "/repos/$DEPOT_API/actions/workflows/$WORKFLOW/runs?branch=$BRANCHE&event=push&per_page=1" "$tmp/runs.json"
   verifier_api "lecture du dernier run de $BRANCHE"
   run="$(jq -c --arg b "$BRANCHE" --arg d "$DEPOT_API" '
     [.workflow_runs[]? | select(.head_branch == $b and .event == "push" and .head_repository.full_name == $d)][0] // empty
@@ -303,7 +304,7 @@ dernier_run() {
   RUN_STATUS="$(jq -r '.status // "?"' <<<"$run")"
   RUN_CONCL="$(jq -r '.conclusion // "-"' <<<"$run")"
   RUN_SHA="$(jq -r '(.head_sha // "")[0:7]' <<<"$run")"
-  RUN_TITRE="$(jq -r '.display_title // ""' <<<"$run" | tr -cd '[:print:]' | cut -c1-100)"
+  RUN_TITRE="$(jq -r '.display_title // ""' <<<"$run" | titre100)"
   RUN_ESSAI="$(jq -r '.run_attempt // "" | tostring' <<<"$run")"
 }
 
@@ -336,6 +337,8 @@ filtrer() {
 # le CSI d'un octet), caractères invisibles de format (bidi, largeur nulle,
 # étiquettes U+E00xx, qui cachent un texte) ; un octet hors UTF-8 devient U+FFFD.
 unicode() { jq -Rr 'gsub("[\\x{80}-\\x{9f}]|\\p{Cf}"; "")'; }
+# Un titre sur une ligne : contrôles ASCII retirés, puis unicode ; 100 caractères (pas 100 octets : « é » reste entier).
+titre100() { tr -d '\000-\037\177' | jq -Rr 'gsub("[\\x{80}-\\x{9f}]|\\p{Cf}"; "") | .[0:100]'; }
 
 # Les JOURNAL_LIGNES lignes qui finissent à la dernière « ##[error] » du job
 # (là où GitHub note l'étape en échec, avant le ménage de fin), sinon à la fin.
@@ -378,7 +381,7 @@ ci_journal() {
       echo "gardien des clés : adresse du journal refusée (HTTPS attendu)."
       fin 1
     }
-    code="$("$CURL" -sS --proto '=https' --max-time 60 --max-filesize "$JOURNAL_BRUT_MAX" -o "$tmp/journal" -w '%{http_code}' "$loc" \
+    code="$("$CURL" -q -sS --proto '=https' --max-time 60 --max-filesize "$JOURNAL_BRUT_MAX" -o "$tmp/journal" -w '%{http_code}' "$loc" \
       </dev/null 2>/dev/null)" || code=000
     [[ "$code" =~ ^2[0-9][0-9]$ ]] || {
       echo "gardien des clés : journal du job $job_id introuvable ou trop gros (HTTP $code)."
