@@ -335,7 +335,7 @@ extrait() { # extrait <fichier>
   tr -d '\r' <"$1" | awk -v n="$JOURNAL_LIGNES" '
     { l[NR] = $0 }
     /##\[error\]/ { e = NR }
-    END { f = e ? e + 2 : NR; if (f > NR) f = NR; d = f - n + 1; if (d < 1) d = 1; for (i = d; i <= f; i++) print l[i] }'
+    END { f = e ? e : NR; d = f - n + 1; if (d < 1) d = 1; for (i = d; i <= f; i++) print l[i] }'
 }
 
 ci_journal() {

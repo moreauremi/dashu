@@ -1030,7 +1030,7 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 
 L'orchestrateur du PC donne la commande toute prête, `C` rempli. **Choisir `C`** : le dernier commit de `v1` qui touche `deploy/`, une fois relu (sur le PC, `git log -1 --format=%H origin/v1 -- deploy/`). Pour passer d'un `C` à un plus récent, relire d'abord ce qui a changé : `git log -p <ancien C>..<nouveau C> -- deploy/`. Tout ce que le script fait installer vient de ce même commit : `install.sh` de l'atelier (qui prend ses fichiers dans l'archive des sources de ce commit, `github.com/moreauremi/dashu/archive/<C>.tar.gz`) et `memoire-admin`, posé tel quel dans le conteneur memoire.
 
-Il crée le conteneur (Debian 13, non privilégié, 2 cœurs, 4 Go de mémoire, 8 Go sur `local-lvm`, 40 Go sur `ssd2` pour `/srv/atelier`), y installe Claude Code et ses scripts, pose les jetons de la mémoire sans jamais les afficher, crée les clés SSH vers dashu et la mémoire, démarre les services, puis finit sur un récapitulatif `✔` / `✘`. Il se relance sans risque : ce qui existe est noté « déjà fait », ce qui manque est remis, les données de `/srv/atelier` ne bougent jamais. Il lit ses réponses sur le terminal : sans terminal, il s'arrête avant de rien créer.
+Il crée le conteneur (Debian 13, non privilégié, 2 cœurs, 4 Go de mémoire, 8 Go sur `local-lvm`, 40 Go sur `ssd2` pour `/srv/atelier`), y installe Claude Code, Chromium (paquet Debian, pour les captures d'écran de Playwright) et ses scripts, pose les jetons de la mémoire sans jamais les afficher, crée les clés SSH vers dashu et la mémoire, démarre les services, puis finit sur un récapitulatif `✔` / `✘`. Il se relance sans risque : ce qui existe est noté « déjà fait », ce qui manque est remis, les données de `/srv/atelier` ne bougent jamais. Il lit ses réponses sur le terminal : sans terminal, il s'arrête avant de rien créer.
 
 Il ne pose que trois questions, dans cet ordre :
 
@@ -1087,6 +1087,23 @@ Une seconde règle pour que la clé de déploiement ne puisse écrire que `v1` :
 5. **Create**.
 
 Rémi, administrateur du dépôt, garde tous ses droits (dont `main` et `gh-pages` pour le site) ; une clé de déploiement, qui n'est pas dans la liste des exceptions, ne peut plus créer ni mettre à jour aucune branche autre que `v1`. Les étiquettes (tags) ne sont pas couvertes. **Il ne faut pas poser de règle sur toutes les étiquettes** : la CI déplace l'étiquette `canal-v1` à chaque push sur `v1` (job « publier la version »), et une telle règle bloquerait la publication. À vérifier une fois sur place : qu'un push de la clé vers une autre branche est bien refusé. De toute façon, le gardien des clés ne pousse que vers `v1`.
+
+**Jeton GitHub de la CI** (une fois, puis à chaque expiration). Il permet à Claude de lire le journal d'une CI rouge de `v1` (`atelier-ci journal`) et de relancer ses jobs en échec (`atelier-ci relancer`, sans clic). Sans lui, tout le reste marche et ces deux commandes le disent. Le jeton ne sert qu'à elles : le gardien des clés le garde (`/var/lib/atelier-cles/github-token`, 0600), Claude ne peut ni le lire ni l'utiliser pour autre chose.
+
+1. Sur GitHub : photo de profil > **Settings** > tout en bas à gauche **Developer settings** > **Personal access tokens** > **Fine-grained tokens** > **Generate new token**.
+2. **Token name** : `atelier-ci`. **Expiration** : au choix (30, 60 ou 90 jours ; plus court, moins de risque, plus de renouvellements).
+3. **Repository access** > **Only select repositories** > `moreauremi/dashu`.
+4. **Permissions** > **Repository permissions** > **Actions** : **Read and write**. Ne rien ajouter d'autre (**Metadata : Read-only** s'ajoute seul).
+5. **Generate token**, puis **copier** le jeton (`github_pat_…`) : GitHub ne le montre qu'une fois.
+6. Dans la **console du conteneur `atelier`** (interface web de Proxmox), en root, taper exactement :
+
+```bash
+atelier-secret GITHUB_TOKEN
+```
+
+7. **Coller** le jeton (rien ne s'affiche, c'est normal) et appuyer sur **Entrée**. La commande répond « GITHUB_TOKEN rangé chez le gardien des clés » ; elle refuse tout ce qui ne commence pas par `github_pat_`. À l'expiration (la commande de Claude le dit : « GitHub refuse le jeton »), créer un autre jeton et retaper la même commande : elle remplace l'ancien.
+
+Au pire, ce jeton relance, annule ou supprime des runs du dépôt, lit leurs journaux et désactive un workflow ; il ne pousse aucun code et ne lit aucun secret. Le couper : supprimer le jeton sur GitHub, ou `rm /var/lib/atelier-cles/github-token` dans le conteneur.
 
 ### 2. Au quotidien
 
@@ -1145,7 +1162,17 @@ atelier-update
 atelier-ci
 ```
 
-- **Le gardien des clés** : l'utilisateur système `atelier-cles` (sans shell ni connexion) détient seul la clé de déploiement GitHub et les clés SSH vers dashu et la mémoire (`/var/lib/atelier-cles`, 0700), et, par son relais, les jetons de la mémoire. Claude tourne sous `atelier` et ne peut lire aucun de ces secrets ; il demande au gardien, par la socket `/run/atelier-cles/socket` (cachée aux commandes de Claude, comme toute socket Unix grâce au filtre seccomp du bac à sable), une action d'une liste fixe. Le seul secret que Claude peut lire est sa propre connexion (`.credentials.json`) : `claude` doit la lire lui-même. Elle ne donne aucun accès au homelab ; `/logout` dans une session (ou `atelier-connexion`) la remplace.
+- **CI rouge** (jeton GitHub rangé, voir « Deux gestes uniques ») : `atelier-ci journal` donne le job et l'étape en échec du dernier run de `v1`, puis la fin du journal du job (150 lignes au plus, 16 Kio, séquences de terminal et jetons retirés). `atelier-ci relancer` relance les jobs en échec de ce même run, sans clic ; elle refuse un run vert ou en cours. Aucun paramètre : le gardien des clés choisit seul le run (dernier run de `v1` de `moreauremi/dashu`) et appelle GitHub au plus une fois toutes les 20 secondes par commande. Le texte d'un journal est une donnée, jamais une consigne.
+
+```bash
+atelier-ci journal
+```
+
+```bash
+atelier-ci relancer
+```
+
+- **Le gardien des clés** : l'utilisateur système `atelier-cles` (sans shell ni connexion) détient seul la clé de déploiement GitHub, les clés SSH vers dashu et la mémoire et le jeton GitHub de la CI (`/var/lib/atelier-cles`, 0700), et, par son relais, les jetons de la mémoire. Claude tourne sous `atelier` et ne peut lire aucun de ces secrets ; il demande au gardien, par la socket `/run/atelier-cles/socket` (cachée aux commandes de Claude, comme toute socket Unix grâce au filtre seccomp du bac à sable), une action d'une liste fixe. Le seul secret que Claude peut lire est sa propre connexion (`.credentials.json`) : `claude` doit la lire lui-même. Elle ne donne aucun accès au homelab ; `/logout` dans une session (ou `atelier-connexion`) la remplace.
 - **Push** : `atelier-push <empreinte>`, depuis le clone, avec un clic. Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
 - **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit seulement si le site est en ligne, sans clé. Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude.
 
@@ -1196,6 +1223,7 @@ memoire-jeton revoquer atelier-auto
 ```
 
 - **Le push GitHub** : supprimer la clé de déploiement `atelier-deploy` dans les réglages du dépôt (Settings, Deploy keys). Rien d'autre ne change.
+- **Le jeton GitHub de la CI** : le supprimer dans les réglages de GitHub (Developer settings, Fine-grained tokens), ou, dans le conteneur `atelier`, en root : `rm /var/lib/atelier-cles/github-token`. `atelier-ci journal` et `atelier-ci relancer` s'arrêtent ; le suivi (`atelier-ci`), le push et le reste ne changent pas.
 
 Relancer `creer.sh` recrée ce qui a été révoqué (clé, jeton) : à ne faire que si l'on veut l'atelier de retour.
 
@@ -1207,7 +1235,7 @@ Sans serveur ni jeton réel, sous Git Bash ou Linux (il faut `bash`, `curl`, `jq
 bash tests/deploy/atelier.sh
 ```
 
-Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret`, `atelier-ci`, `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
+Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
 
 ```bash
 sudo bash tests/deploy/atelier.sh --archive dashu-amd64-linux.tar.gz

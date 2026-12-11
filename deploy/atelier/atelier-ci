@@ -27,7 +27,7 @@
 # (SPEC, D9 et D10) :
 #
 #   atelier-ci journal     fin du journal du job en échec du dernier run de v1
-#   atelier-ci relancer    relance ses jobs en échec (un clic de Rémi)
+#   atelier-ci relancer    relance ses jobs en échec (sans clic, D10)
 #
 # Ces deux formes sortent du bac à sable (sandbox.excludedCommands) : elles ne
 # font que transmettre la demande au gardien (atelier-cles-appel), qui seul lit

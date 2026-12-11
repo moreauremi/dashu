@@ -525,7 +525,7 @@ EOF
     'atelier-memoire backup' 'atelier-dashu update-status' 'atelier-portfolio' '  atelier-portfolio ' '  atelier-dashu status  ' \
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 12 --cinq-reset 2026-12-10T15:30:00Z --sept 2 --sept-reset 2026-12-14T09:00:00Z' \
     'git status' 'ls -la' 'cargo test' 'echo pushing the button' 'npm run push' 'git commit -m "mise a jour du gitignore"' \
-    'git log --oneline' 'git pull origin v1' 'git fetch --all' 'gitpush' 'atelier-ci' 'atelier-ci journal' '  atelier-ci journal  ' \
+    'git log --oneline' 'git pull origin v1' 'git fetch --all' 'gitpush' 'atelier-ci' 'atelier-ci journal' '  atelier-ci journal  ' 'atelier-ci relancer' \
     'git checkout atelier-ci-journal' 'git log --oneline atelier-ci-journal'; do
     verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
@@ -533,10 +533,6 @@ EOF
   verifier_bash ask 'atelier-dashu update'
   contient "$SORTIE" "met en production" "controle-bash : update"
   verifier_bash ask 'atelier-memoire update'
-  # D10 : relancer la CI demande un clic ; lire le journal n'en demande pas.
-  verifier_bash ask 'atelier-ci relancer'
-  contient "$SORTIE" "Relancer les jobs en échec" "controle-bash : relancer"
-  n_cas=$((n_cas + 1))
   # atelier-push : un clic, avec le titre du commit lu sans exécuter git dans le clone.
   local depot_essai sha_essai
   depot_essai="$TMP/clone-essai"
@@ -1041,8 +1037,10 @@ exige(d.get("allowManagedPermissionRulesOnly") is True, "allowManagedPermissionR
 exige(d.get("allowManagedHooksOnly") is True, "allowManagedHooksOnly")
 ask, deny, allow = p.get("ask", []), p.get("deny", []), p.get("allow", [])
 # I1 et I2 : un clic pour un push et pour une mise en production ; git push refusé.
-for r in ("Bash(atelier-push *)", "Bash(atelier-dashu update*)", "Bash(atelier-memoire update*)", "Bash(atelier-ci relancer*)"):
+for r in ("Bash(atelier-push *)", "Bash(atelier-dashu update*)", "Bash(atelier-memoire update*)"):
     exige(r in ask, "%s doit être en « ask »" % r)
+# D10 : relancer la CI passe sans clic, comme lire son journal.
+exige(not any("atelier-ci" in r for r in ask), "atelier-ci ne doit pas être en « ask » : %r" % ask)
 exige("Bash(git push*)" in deny, "Bash(git push*) doit être en « deny »")
 exige(not any(r.startswith("Bash(") for r in allow), "aucune règle Bash en « allow » : %r" % allow)
 # I6 : CLAUDE.md et .claude/ des dossiers de travail demandent un clic ; le
@@ -1202,7 +1200,7 @@ section_atelier_statique() {
   ecrire_controle_reglages "$T/controle.py"
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
-  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update, atelier-push et atelier-ci relancer en « ask », chemins I6, env fixé"
+  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update et atelier-push en « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
   # Seconde revue : un seul serveur MCP, déclaré à root (managed-mcp.json,
   # « exclusive control ») ; le profil n'en déclare plus.
   [ "$(jq -c . deploy/atelier/managed-mcp.json | tr -d '\r')" = '{"mcpServers":{"memoire":{"type":"http","url":"http://127.0.0.1:7311/mcp"}}}' ] ||
@@ -1938,8 +1936,7 @@ EOF
   contient "$SORTIE" "panicked at src/main.rs" "journal"
   contient "$SORTIE" "##[error]Process completed with exit code 101." "journal : fin à l'erreur de l'étape"
   contient "$SORTIE" "ligne-300 du journal" "journal : la fin"
-  contient "$SORTIE" "Post job cleanup 2" "journal : deux lignes après l'erreur"
-  absent "$SORTIE" "Post job cleanup 3" "journal : le ménage de fin de job"
+  absent "$SORTIE" "Post job cleanup 1" "journal : fin à la dernière ligne ##[error], sans le ménage de fin de job"
   absent "$SORTIE" "ligne-001 " "journal : le début du journal"
   absent "$SORTIE" "ligne-100 " "journal : seulement les 150 dernières lignes"
   [ "$(grep -c '^20' <<< "$SORTIE")" -le 150 ] || fail "journal : plus de 150 lignes"
@@ -3481,6 +3478,12 @@ section_atelier_installation() {
   done
   kill "$pid_cles" 2> /dev/null || true
   rm -f /var/lib/atelier-cles/ssh/essai-secret
+  # D9 : le jeton GitHub rangé par atelier-secret est au gardien (0600), illisible sous atelier.
+  printf 'github_pat_%s\n' "$(printf 'A%.0s' $(seq 1 40))" | /usr/local/sbin/atelier-secret GITHUB_TOKEN > /dev/null ||
+    fail "atelier-secret GITHUB_TOKEN a échoué"
+  verifier /var/lib/atelier-cles/github-token atelier-cles:atelier-cles 600
+  ! runuser -u atelier -- cat /var/lib/atelier-cles/github-token > /dev/null 2>&1 || fail "atelier lit le jeton GitHub du gardien"
+  rm -f /var/lib/atelier-cles/github-token
   ok "atelier-cles : autre uid, sans shell ; atelier ne lit ni ses clés, ni les jetons, ni /proc/<pid>/root|cwd|fd|environ|mem de ses processus"
 
   # Les hooks : copiés en 0755 à root, tous ceux du dépôt, et les chemins du réglage imposé existent.
