@@ -1017,7 +1017,7 @@ La partie PC : un profil Claude Code par compte (`CLAUDE_CONFIG_DIR`), les hooks
 
 ## Atelier (conteneur atelier)
 
-**À quoi ça sert.** Une seule instance de Claude Code tourne sur le serveur, dans son propre conteneur LXC `atelier`, et jamais sur l'hôte Proxmox. Rémi la pilote avec **Remote Control** (l'app Claude du PC, du Mac ou de l'iPhone se branche sur une session qui tourne sur le serveur) : plus rien à installer ni à reconnecter sur chaque appareil. Les deux comptes (`compte1`, `compte2`) se connectent là, et nulle part ailleurs. Remote Control n'ouvre aucun port : le processus sort en HTTPS vers l'API d'Anthropic. La mémoire de Claude (section précédente) est jointe par le tailnet. Le détail et les décisions sont dans [SPEC.md](SPEC.md), « Atelier : Claude Code sur le serveur » ; l'état vérifié de chaque critère est dans [STATUS.md](STATUS.md) (le code est écrit et testé avec de faux outils, pas encore essayé sur place).
+**À quoi ça sert.** Une session interactive de Claude Code tourne par compte sur le serveur (dans tmux), dans son propre conteneur LXC `atelier`, et jamais sur l'hôte Proxmox. Rémi la pilote avec **Remote Control** (l'app Claude du PC, du Mac ou de l'iPhone se branche sur une session qui tourne sur le serveur ; une session interactive et non le mode serveur, parce que seule la session interactive fait tourner la barre d'état qui envoie le quota) : plus rien à installer ni à reconnecter sur chaque appareil. Les deux comptes (`compte1`, `compte2`) se connectent là, et nulle part ailleurs. Remote Control n'ouvre aucun port : le processus sort en HTTPS vers l'API d'Anthropic. La mémoire de Claude (section précédente) est jointe par le tailnet. Le détail et les décisions sont dans [SPEC.md](SPEC.md), « Atelier : Claude Code sur le serveur » ; l'état vérifié de chaque critère est dans [STATUS.md](STATUS.md) (le code est écrit et testé avec de faux outils, pas encore essayé sur place).
 
 ### 1. Création
 
@@ -1038,7 +1038,7 @@ Il ne pose que trois questions, dans cet ordre :
 2. **GitHub** : une clé publique à coller dans les réglages du dépôt, avec le lien exact et la case « Allow write access ». Le script attend tout seul, sans touche à presser. C'est une **clé de déploiement** : une clé SSH attachée à un seul dépôt.
 3. **Les connexions** : `compte1`, puis `compte2`, chacune par un lien à ouvrir et un code à coller. Le script dit quel compte choisir dans le navigateur.
 
-Au premier lancement de chaque serveur, le script répond `y` à la question « Enable Remote Control? » (la doc n'offre aucun réglage pour la supprimer) et le dit dans le récapitulatif.
+Au premier lancement de chaque session, le script répond `y` à la question « Enable Remote Control? » si elle apparaît (la doc n'offre aucun réglage pour la supprimer) et le dit dans le récapitulatif.
 
 `creer.sh` ne demande jamais de mot de passe : un texte qui en demanderait un à l'écran ne vient pas de lui.
 
@@ -1092,9 +1092,9 @@ Rémi, administrateur du dépôt, garde tous ses droits (dont `main` et `gh-page
 
 Rémi n'a que quatre gestes :
 
-1. Ouvrir l'app Claude, onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : le serveur tourne en permanence. (Ces noms s'appliquent au prochain redémarrage de chaque serveur ; avant, la session s'appelle encore `atelier-compte1` ou `atelier-compte2`.)
+1. Ouvrir l'app Claude, onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : la session tourne en permanence, avec **une seule conversation par compte** (reprise après un redémarrage par `--continue`). Pour repartir d'une page blanche, taper `/clear` dans l'app ; il n'y a plus de « nouvelle conversation » depuis l'app.
 2. Cliquer **Autoriser** quand l'app le demande : un push (`atelier-push`, l'app montre l'empreinte et le titre du commit), une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`), une modification d'un `CLAUDE.md` ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
-3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. C'est une nouvelle conversation, pas la suite de l'ancienne ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte.
+3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. L'autre compte a sa propre conversation : ce n'est pas la suite de l'ancienne, la continuité passe par la mémoire commune (`/clear` pour repartir à neuf) ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte.
 4. Reconnecter un compte (section suivante), environ une fois par mois.
 
 ### 3. Connexions
@@ -1133,7 +1133,7 @@ Pour voir l'écran de la session (tmux garde un terminal vivant en arrière-plan
 runuser -u atelier -- tmux -S /run/atelier/compte1/tmux attach
 ```
 
-- **Mises à jour de nuit** : `atelier-update.timer`, vers 4 h (heure du conteneur, UTC), met à jour le paquet `claude-code` (dépôt apt signé d'Anthropic). Les serveurs ne redémarrent que si la version a changé, l'un après l'autre ; une tâche en cours à ce moment est interrompue, puis la session revient. Les mises à jour de sécurité de Debian passent par `unattended-upgrades`. À la main :
+- **Mises à jour de nuit** : `atelier-update.timer`, vers 4 h (heure du conteneur, UTC), met à jour le paquet `claude-code` (dépôt apt signé d'Anthropic). Les sessions ne redémarrent que si la version a changé, l'une après l'autre ; une tâche en cours à ce moment est interrompue, puis la conversation reprend (`--continue`). Les mises à jour de sécurité de Debian passent par `unattended-upgrades`. À la main :
 
 ```bash
 atelier-update

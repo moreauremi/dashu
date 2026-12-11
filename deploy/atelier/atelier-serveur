@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Lance ou arrête le serveur Remote Control d'un compte, dans sa session tmux
-# (SPEC, « Atelier », étape 3). Appelé par atelier@.service, sous l'utilisateur
-# atelier :
+# Lance ou arrête la session Claude Code interactive d'un compte, avec Remote
+# Control, dans sa session tmux (SPEC, « Atelier », étape 3). Appelé par
+# atelier@.service, sous l'utilisateur atelier :
 #
 #   atelier-serveur demarrer <compte>   ExecStart : session tmux détachée qui
-#                                       contient `claude remote-control`
-#   atelier-serveur arreter <compte>    ExecStop : Ctrl+C dans la session (la
-#                                       doc décrit la reprise après Ctrl+C, pas
-#                                       après un signal), attente, puis fin
+#                                       contient `claude --remote-control`
+#   atelier-serveur arreter <compte>    ExecStop : deux Ctrl+C dans la session,
+#                                       attente, puis fin de tmux
+#
+# `--continue` reprend la conversation du compte s'il y en a une ; après 3
+# échecs de suite au démarrage, on repart d'une conversation neuve (garde
+# ci-dessous). Les réglages imposés de /etc/claude-code valent pour toute
+# session : aucun --settings.
 #
 # tmux est un programme qui garde un terminal vivant en arrière-plan. Son
 # serveur est un enfant de ce script : il reste dans le groupe de contrôle
@@ -46,7 +50,47 @@ NOM_SESSION="Chat (${COMPTE#compte})"
 
 SOCKET="/run/atelier/$COMPTE/tmux"
 CODE="/srv/atelier/code/$COMPTE"
+PROFIL="/srv/atelier/profils/$COMPTE"
+# Compteur de la garde : dans le dossier d'exécution du service (RuntimeDirectory,
+# gardé entre deux relances par RuntimeDirectoryPreserve=yes ; caché au bac à
+# sable, comme la socket). Contenu : « <heure du dernier démarrage> <échecs de suite> ».
+ECHECS="/run/atelier/$COMPTE/echecs"
+TENUE=300      # une session qui dure moins de 300 s n'a pas tenu
+MAX_ECHECS=3
 TMUX_=(/usr/bin/tmux -f /dev/null -S "$SOCKET")
+
+# Y a-t-il déjà une conversation de ce compte dans ce dossier de travail ?
+# Claude Code range les conversations dans $CLAUDE_CONFIG_DIR/projects/<dossier>/
+# *.jsonl ; le nom du dossier est le chemin de travail dont tout caractère hors
+# lettres et chiffres devient « - » (/srv/atelier/code/compte1 donne
+# -srv-atelier-code-compte1, vu dans un profil). Chercher le fichier plutôt que
+# demander à claude (sans conversation, `--continue` n'a rien à reprendre).
+conversation_existe() {
+  compgen -G "$PROFIL/projects/$(printf '%s' "$CODE" | sed 's/[^A-Za-z0-9]/-/g')/*.jsonl" > /dev/null
+}
+
+# Garde anti-boucle : Restart=always (RestartSec=30, sans limite) relancerait sans
+# fin une conversation qui fait planter claude au démarrage. Moins de TENUE
+# secondes depuis le démarrage précédent : il n'a pas tenu, un échec de plus ;
+# sinon le compteur repart à zéro. À MAX_ECHECS échecs de suite, ce démarrage-ci
+# se fait sans --continue. Rend 0 si --continue est permis et utile.
+continuer() {
+  local maintenant debut=0 n=0
+  maintenant="$(date +%s)"
+  [ ! -f "$ECHECS" ] || read -r debut n < "$ECHECS" || true
+  [[ "$debut" =~ ^[0-9]+$ ]] || debut=0
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  if [ $((maintenant - debut)) -lt "$TENUE" ]; then n=$((n + 1)); else n=0; fi
+  if [ "$n" -ge "$MAX_ECHECS" ]; then
+    echo "atelier-serveur : $n démarrages de suite sans tenir $TENUE s : nouvelle conversation, sans --continue." >&2
+    n=0
+    printf '%s %s\n' "$maintenant" "$n" > "$ECHECS" || true
+    return 1
+  fi
+  # Compteur illisible ou non écrit : pas de --continue, la garde ne verrait rien.
+  printf '%s %s\n' "$maintenant" "$n" > "$ECHECS" || return 1
+  conversation_existe
+}
 
 demarrer() {
   [ -d "$CODE" ] || refuser "dossier de travail absent : $CODE (lance install.sh)"
@@ -105,13 +149,10 @@ demarrer() {
     -e "GIT_CONFIG_VALUE_4=no"
   )
 
-  # --spawn same-dir explicite : pas de question sur le mode de création des
-  # sessions. Les réglages imposés viennent de /etc/claude-code. Si un essai
-  # montre qu'ils n'atteignent pas les sessions du serveur, ajouter
-  # `--settings <fichier>` APRÈS remote-control (placé avant, le serveur
-  # refuse de démarrer, doc).
-  "${TMUX_[@]}" new-session -d -s atelier -x 200 -y 50 -c "$CODE" "${env[@]}" -- \
-    /usr/bin/claude remote-control --name "$NOM_SESSION" --spawn same-dir --permission-mode auto
+  local cmd=(/usr/bin/claude)
+  ! continuer || cmd+=(--continue)
+  cmd+=(--remote-control "$NOM_SESSION" --permission-mode auto)
+  "${TMUX_[@]}" new-session -d -s atelier -x 200 -y 50 -c "$CODE" "${env[@]}" -- "${cmd[@]}"
   # Garder l'écran après la fin de claude ferait vivre le service pour rien :
   # la session tmux finit avec claude, le service aussi, et systemd relance.
 }
@@ -120,15 +161,21 @@ vivante() { "${TMUX_[@]}" has-session -t atelier 2>/dev/null; }
 
 arreter() {
   vivante || exit 0
-  # Ctrl+C, comme sur un clavier. Un second Ctrl+C si le premier ne suffit
-  # pas (une confirmation à l'écran, par exemple).
-  # À vérifier sur place : le nombre de Ctrl+C qu'attend `claude
-  # remote-control` pour s'arrêter.
-  "${TMUX_[@]}" send-keys -t atelier C-c 2>/dev/null || true
-  for i in $(seq 1 40); do
+  # Deux Ctrl+C rapprochés, comme sur un clavier : en interactif le premier
+  # interrompt la tâche ou efface la saisie, le second quitte ; `/exit` serait
+  # tapé dans la saisie et attendrait la fin d'une tâche. La conversation est
+  # écrite au fil de l'eau : rien ne se perd. La paire est renvoyée toutes les
+  # 10 s (une confirmation à l'écran, une paire trop espacée), puis kill-server.
+  # À vérifier sur place : que deux Ctrl+C à 1 s d'écart suffisent.
+  for i in $(seq 0 39); do
     vivante || exit 0
-    [ "$i" -ne 5 ] || "${TMUX_[@]}" send-keys -t atelier C-c 2>/dev/null || true
-    sleep 1
+    if [ $((i % 10)) -eq 0 ]; then
+      "${TMUX_[@]}" send-keys -t atelier C-c 2>/dev/null || true
+      sleep 1
+      "${TMUX_[@]}" send-keys -t atelier C-c 2>/dev/null || true
+    else
+      sleep 1
+    fi
   done
   echo "atelier-serveur : claude ne s'est pas arrêté après Ctrl+C : fin de la session tmux." >&2
   "${TMUX_[@]}" kill-server 2>/dev/null || true

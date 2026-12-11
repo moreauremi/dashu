@@ -38,7 +38,7 @@ main() {
     if [ "$p5" != - ] || [ "$p7" != - ]; then a_rl=oui; fi
   fi
 
-  # --- Trace : la barre d'état tourne-t-elle dans une session du mode serveur ? ---
+  # --- Trace : la barre d'état tourne-t-elle, et Remote Control est-il connecté ? ---
   pont=non
   [ -n "${CLAUDE_CODE_BRIDGE_SESSION_ID:-}" ] && pont=oui
   cfg=vide

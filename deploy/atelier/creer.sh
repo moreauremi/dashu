@@ -838,10 +838,10 @@ connexions() {
   for c in "${COMPTES[@]}"; do
     if connecte "$c"; then
       if dans systemctl is-active --quiet "atelier@$c" </dev/null; then
-        deja "$c connecté, serveur atelier@$c en ligne"
+        deja "$c connecté, session atelier@$c en ligne"
         continue
       fi
-      info "$c connecté, serveur arrêté : premier lancement (atelier-connexion --sans-login $c)."
+      info "$c connecté, session arrêtée : premier lancement (atelier-connexion --sans-login $c)."
       if dans /usr/local/sbin/atelier-connexion --sans-login "$c" </dev/null; then
         [ "$tous" = 1 ] || tous=0
       else
@@ -877,8 +877,8 @@ recapitulatif() {
     esac
   done
   echo
-  info "Au premier lancement d'un serveur, atelier-connexion répond lui-même « y » à"
-  info "« Enable Remote Control? » (décision D1, SPEC étape 3) : ce n'est pas un geste caché."
+  info "Au premier lancement d'une session, atelier-connexion répond lui-même « y » à"
+  info "« Enable Remote Control? », si elle est posée (décision D1, SPEC étape 3) : ce n'est pas un geste caché."
   echo
   info "creer.sh ne te demande jamais de mot de passe : un texte qui t'en demanderait un ne vient pas de lui."
   info "Entrer dans le conteneur : ${GRAS}pct enter $CTID${NORMAL}"

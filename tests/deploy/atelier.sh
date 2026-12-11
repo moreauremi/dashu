@@ -43,8 +43,9 @@
 #   atelier-secret       noms, valeurs, entrée, droits (jamais de « mem_ » affiché) ;
 #   atelier-ci           en cours / vert / rouge, cache de 20 s, 403 (faux curl) ;
 #   atelier-etat         fin de connexion, fichiers, changement d'accountUuid ;
-#   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), serveur déjà en ligne ;
-#   atelier-serveur      le nom de session « Chat (n) » arrive intact à claude par tmux (faux tmux, faux claude) ;
+#   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), session déjà en ligne ;
+#   atelier-serveur      commande de claude (nom « Chat (n) » intact, --continue si une conversation existe),
+#                        garde anti-boucle (3 échecs), arrêt par deux Ctrl+C (faux tmux, faux claude) ;
 #   atelier-update       redémarrage seulement si la version change ;
 #   creer                creer.sh contre de faux pct, pvesh, pveam, pvesm, tailscale,
 #                        memoire-jeton (copie dont /etc/pve et /dev/tty pointent dans
@@ -1902,15 +1903,15 @@ EOF
   touches() { cat "$D/touches" 2> /dev/null || true; }
   local QUESTION='Remote Control lets you use this session from other devices.
 Enable Remote Control? (y/n)'
-  local SERVEUR='Remote Control active
-https://claude.ai/code/session_0123abcd
-space to show QR code'
+  local SERVEUR='❯
+────────────────────
+  Remote Control active · https://claude.ai/code/session_0123abcd'
 
   # La question en bas : un seul y, puis l'écran du serveur.
   lancer premier_lancement "$QUESTION" "$SERVEUR" "$SERVEUR"
   attendu_code 0 "question en bas"
   [ "$(touches)" = "y" ] || fail "question en bas : un seul « y » attendu, reçu : $(touches)"
-  contient "$SORTIE" "le serveur tourne" "question en bas"
+  contient "$SORTIE" "la session tourne" "question en bas"
   ok "« Enable Remote Control? » en bas : un seul y, puis le serveur en marche"
 
   # La question répondue reste plus haut, l'écran du serveur en bas : succès, aucune touche.
@@ -1972,6 +1973,23 @@ Starting..." "$SERVEUR" "$SERVEUR"
   [ "$(touches)" = "y" ] || fail "question plus la dernière ligne : un seul y attendu, reçu : $(touches)"
   ok "question plus la dernière ligne : pas d'Entrée à l'aveugle"
 
+  # Reprise sans Remote Control : échec signalé, aucune touche, jamais « en ligne ».
+  lancer premier_lancement "Previous session is unavailable — run /remote-control to start a new one
+❯"
+  attendu_code 1 "session précédente indisponible"
+  contient "$SORTIE" "Previous session is unavailable" "session précédente indisponible"
+  [ -z "$(touches)" ] || fail "session précédente indisponible : aucune touche attendue, reçu : $(touches)"
+  lancer serveur_deja_en_ligne "Previous session is unavailable
+$SERVEUR"
+  attendu_code 1 "session précédente indisponible, pas en ligne"
+  ok "« Previous session is unavailable » : échec signalé, pas en ligne, aucune touche"
+
+  # Question de reprise inconnue : jamais de réponse devinée.
+  lancer premier_lancement "Resume this conversation? (y/n)"
+  attendu_code 1 "Resume"
+  [ -z "$(touches)" ] || fail "Resume this conversation? : aucune touche attendue, reçu : $(touches)"
+  ok "« Resume this conversation? » : question inconnue, aucune touche"
+
   # Serveur déjà en ligne (relance) : reconnu, sans touche ni redémarrage.
   lancer serveur_deja_en_ligne "$SERVEUR"
   attendu_code 0 "serveur déjà en ligne"
@@ -1990,8 +2008,8 @@ Starting..." "$SERVEUR" "$SERVEUR"
 # ====================================================================
 
 section_atelier_serveur() {
-  local T FAUX c nom attendu
-  etape "atelier-serveur : « Chat (1) » et « Chat (2) » arrivent intacts à claude, à travers tmux (faux tmux, faux claude)"
+  local T FAUX c nom attendu dossier maintenant RES=""
+  etape "atelier-serveur : commande de claude, --continue, garde anti-boucle, arrêt (faux tmux, faux claude)"
   T="$(nouveau_tmp)"
   FAUX="$T/bin"
   mkdir -p "$FAUX" "$T/code/compte1" "$T/code/compte2"
@@ -2017,22 +2035,73 @@ EOF
   chmod +x "$FAUX/claude" "$FAUX/tmux"
   sed -e "s#/usr/bin/tmux#$FAUX/tmux#" -e "s#/usr/bin/claude#$FAUX/claude#" \
     -e "s#^SOCKET=.*#SOCKET=\"$T/tmux-\$COMPTE\"#" -e "s#^CODE=.*#CODE=\"$T/code/\$COMPTE\"#" \
+    -e "s#^PROFIL=.*#PROFIL=\"$T/profils/\$COMPTE\"#" -e "s#^ECHECS=.*#ECHECS=\"$T/echecs-\$COMPTE\"#" \
     deploy/atelier/atelier-serveur > "$T/atelier-serveur"
   chmod +x "$T/atelier-serveur"
-  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv)' "$T/atelier-serveur" ||
+  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv|^PROFIL="/srv|^ECHECS="/run)' "$T/atelier-serveur" ||
     fail "copie de test : chemin de production non remplacé"
+  ! grep -E '^[^#]*(claude remote-control|--spawn|--settings)' deploy/atelier/atelier-serveur ||
+    fail "atelier-serveur : le mode serveur ou --settings est encore passé à claude"
+  lancer() { # lancer <compte> : arguments reçus par claude, séparés par « | »
+    rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
+    executer bash "$T/atelier-serveur" demarrer "$1"
+    [ -f "$FAUX/claude.log" ] || fail "$1 : claude n'a pas été lancé : $SORTIE"
+    RES="$(tr '\n' '|' < "$FAUX/claude.log")"
+  }
+  local SANS="--remote-control|Chat (1)|--permission-mode|auto|"
+  local AVEC="--continue|$SANS"
+
+  # Sans conversation : pas de --continue ; le nom arrive intact.
   for c in 1 2; do
     nom="Chat ($c)"
-    rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
-    executer bash "$T/atelier-serveur" demarrer "compte$c"
-    attendu=$'remote-control\n--name\n'"$nom"$'\n--spawn\nsame-dir\n--permission-mode\nauto'
-    [ -f "$FAUX/claude.log" ] || fail "compte$c : claude n'a pas été lancé : $SORTIE"
-    [ "$(cat "$FAUX/claude.log")" = "$attendu" ] || fail "compte$c : claude a reçu : $(tr '\n' '|' < "$FAUX/claude.log")"
+    attendu="--remote-control|$nom|--permission-mode|auto|"
+    lancer "compte$c"; [ "$RES" = "$attendu" ] || fail "compte$c : claude a reçu : $RES"
     # tmux a reçu l'argument en un seul morceau, après « -- », jamais dans une chaîne de shell.
     grep -qxF -- "$nom" "$FAUX/tmux.log" || fail "compte$c : tmux n'a pas reçu « $nom » en un seul argument"
     grep -qx -- "-s" "$FAUX/tmux.log" && grep -qx -- "atelier" "$FAUX/tmux.log" || fail "compte$c : session tmux « atelier » attendue"
     ! grep -q 'atelier-compte' "$FAUX/tmux.log" "$FAUX/claude.log" || fail "compte$c : l'ancien nom atelier-compte$c est encore passé"
   done
+  ok "sans conversation : claude --remote-control « Chat (N) » --permission-mode auto, le nom en un seul argument"
+
+  # Avec une conversation (un *.jsonl dans le dossier encodé du chemin de travail) : --continue.
+  rm -f "$T"/echecs-*
+  dossier="$T/profils/compte1/projects/$(printf '%s' "$T/code/compte1" | sed 's/[^A-Za-z0-9]/-/g')"
+  mkdir -p "$dossier"
+  : > "$dossier/ab12.txt" # pas une conversation
+  lancer compte1; [ "$RES" = "$SANS" ] || fail "un fichier .txt n'est pas une conversation"
+  rm -f "$T"/echecs-*
+  : > "$dossier/ab12.jsonl"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "conversation existante : --continue attendu, reçu : $RES"
+  rm -f "$T"/echecs-*
+  lancer compte2; [ "$RES" = "--remote-control|Chat (2)|--permission-mode|auto|" ] || fail "compte2 n'a pas de conversation : pas de --continue"
+  ok "--continue seulement s'il existe un .jsonl de ce compte dans son dossier de travail"
+
+  # Garde : 3 démarrages de suite sans tenir (moins de 300 s l'un de l'autre), le 4e sans --continue.
+  rm -f "$T"/echecs-*
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "garde : 1er démarrage"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "garde : 2e démarrage"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "garde : 3e démarrage"
+  [ "$(cut -d' ' -f2 "$T/echecs-compte1")" = 2 ] || fail "garde : 2 échecs notés attendus : $(cat "$T/echecs-compte1")"
+  lancer compte1; [ "$RES" = "$SANS" ] || fail "garde : 4e démarrage sans --continue attendu"
+  contient "$SORTIE" "sans --continue" "garde : message dans le journal"
+  [ "$(cut -d' ' -f2 "$T/echecs-compte1")" = 0 ] || fail "garde : compteur remis à zéro attendu : $(cat "$T/echecs-compte1")"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "garde : après la remise à zéro, --continue revient"
+  ok "garde : 3 démarrages sans tenir, le suivant repart sans --continue, puis --continue revient"
+
+  # Une session qui a tenu (démarrage précédent vieux de plus de 300 s) remet le compteur à zéro ;
+  # un compteur illisible aussi ; un compteur qu'on ne peut pas écrire : pas de --continue.
+  maintenant="$(date +%s)"
+  printf '%s 2\n' $((maintenant - 1000)) > "$T/echecs-compte1"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "session tenue : --continue attendu"
+  [ "$(cut -d' ' -f2 "$T/echecs-compte1")" = 0 ] || fail "session tenue : compteur à 0 attendu : $(cat "$T/echecs-compte1")"
+  printf 'abc def\n' > "$T/echecs-compte1"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "compteur illisible : --continue attendu"
+  rm -f "$T/echecs-compte1"
+  mkdir "$T/echecs-compte1"
+  lancer compte1; [ "$RES" = "$SANS" ] || fail "compteur non écrit : pas de --continue attendu"
+  rmdir "$T/echecs-compte1"
+  ok "garde : session tenue ou compteur illisible = remise à zéro ; compteur non écrit = pas de --continue"
+
   # Seuls compte1 et compte2.
   for c in compte3 compte0 compte "compte1 x" 'compte1;id' ""; do
     rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
@@ -2040,7 +2109,35 @@ EOF
     [ "$CODE" = 2 ] || fail "compte « $c » : refus attendu (code 2), code $CODE"
     [ ! -e "$FAUX/claude.log" ] || fail "compte « $c » : claude lancé"
   done
-  ok "« Chat (1) » et « Chat (2) » : un seul argument pour tmux, exactement le même pour claude ; autres comptes refusés"
+  ok "autres comptes refusés"
+
+  # Arrêt : deux Ctrl+C rapprochés, sans kill-server si la session finit ; sinon kill-server.
+  cat > "$FAUX/tmux" << 'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+for a in "$@"; do
+  case "$a" in
+    send-keys) echo send-keys >> "$d/arret.log"; echo x >> "$d/touches" ;;
+    kill-server) echo kill-server >> "$d/arret.log" ;;
+    has-session) [ "$(wc -l < "$d/touches" 2> /dev/null || echo 0)" -lt "${FIN_APRES:-2}" ]; exit $? ;;
+  esac
+done
+exit 0
+EOF
+  chmod +x "$FAUX/tmux"
+  rm -f "$FAUX/arret.log" "$FAUX/touches"
+  executer env FIN_APRES=2 bash "$T/atelier-serveur" arreter compte1
+  attendu_code 0 "arrêt"
+  [ "$(grep -c '^send-keys$' "$FAUX/arret.log")" = 2 ] || fail "arrêt : deux Ctrl+C attendus : $(tr '\n' ' ' < "$FAUX/arret.log")"
+  ! grep -q kill-server "$FAUX/arret.log" || fail "arrêt : kill-server inutile quand claude finit"
+  # La session ne finit jamais (copie à 3 tours au lieu de 40) : repli kill-server.
+  sed 's/seq 0 39/seq 0 2/' "$T/atelier-serveur" > "$T/atelier-serveur-court"
+  rm -f "$FAUX/arret.log" "$FAUX/touches"
+  executer env FIN_APRES=999 bash "$T/atelier-serveur-court" arreter compte1
+  attendu_code 0 "arrêt, session qui ne finit pas"
+  grep -q kill-server "$FAUX/arret.log" || fail "arrêt : kill-server attendu quand claude ne finit pas"
+  contient "$SORTIE" "fin de la session tmux" "arrêt, repli"
+  ok "arrêt : deux Ctrl+C, puis kill-server seulement si la session reste"
 }
 
 # ====================================================================

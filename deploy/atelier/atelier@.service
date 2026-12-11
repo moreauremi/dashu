@@ -1,29 +1,30 @@
-# Atelier : un serveur Remote Control de Claude Code par compte (SPEC,
-# « Atelier », étape 3). atelier@compte1 et atelier@compte2, démarrés au boot.
+# Atelier : une session interactive de Claude Code avec Remote Control par compte
+# (SPEC, « Atelier », étape 3). atelier@compte1 et atelier@compte2, démarrés au boot.
 #
 # Le service lance, sous atelier, une session tmux qui contient
-#   claude remote-control --name "Chat (N)" --spawn same-dir --permission-mode auto
+#   claude [--continue] --remote-control "Chat (N)" --permission-mode auto
 # dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur). N est
 # le numéro du compte : la session s'appelle « Chat (1) » pour compte1, « Chat (2) »
-# pour compte2 dans l'app Claude (Code).
+# pour compte2 dans l'app Claude (Code). Une session interactive, et non le mode
+# serveur : seule la session interactive fait tourner la barre d'état (quota).
 #
 # Aucun secret ici (SPEC, étape 10, constat B1) : ni jeton, ni clé. Les jetons
 # de la mémoire sont chez le relais (atelier-relais.service) et les clés SSH
 # chez le gardien des clés (atelier-cles.socket), tous deux sous l'utilisateur
 # atelier-cles. Claude et ses hooks leur parlent sans rien détenir.
 #
-# Arrêt : Ctrl+C envoyé à la session tmux (la doc décrit la reprise des
-# sessions après Ctrl+C), puis fin de la session. Au redémarrage,
-# `claude remote-control` remet en service les sessions qu'il servait,
-# pendant environ 4 heures après l'arrêt (doc).
+# Arrêt : deux Ctrl+C envoyés à la session tmux, puis fin de la session. Au
+# redémarrage, `--continue` reprend la conversation ; après 3 démarrages de suite
+# qui ne tiennent pas, atelier-serveur repart d'une conversation neuve.
 [Unit]
-Description=Atelier : serveur Remote Control de Claude Code (%i)
+Description=Atelier : session Claude Code avec Remote Control (%i)
 Wants=network-online.target atelier-relais.service atelier-cles.socket
 After=network-online.target tailscaled.service atelier-relais.service atelier-cles.socket
 ConditionPathIsDirectory=/srv/atelier/profils/%i
 ConditionPathIsDirectory=/srv/atelier/code/%i
-# Après 10 minutes sans réseau, le serveur s'arrête de lui-même (doc) :
-# systemd le relance sans fin, toutes les 30 secondes.
+# Si claude s'arrête (plantage, kill), systemd le relance sans fin, toutes les
+# 30 secondes ; la garde de atelier-serveur évite de relancer sans fin une
+# conversation cassée.
 StartLimitIntervalSec=0
 
 [Service]
@@ -36,10 +37,12 @@ Type=forking
 User=atelier
 Group=atelier
 WorkingDirectory=/srv/atelier/code/%i
-# /run/atelier/%i (0700 à atelier) : la socket de tmux. Le bac à sable de
-# Claude cache /run/atelier.
+# /run/atelier/%i (0700 à atelier) : la socket de tmux et le compteur de la garde
+# (echecs). Preserve : le dossier ne doit pas être effacé à chaque arrêt, sinon le
+# compteur repartirait à zéro à chaque relance. Le bac à sable de Claude cache /run/atelier.
 RuntimeDirectory=atelier/%i
 RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
 Environment=HOME=/home/atelier LANG=C.UTF-8
 # /proc de ce service : les processus des autres utilisateurs (root, le
 # gardien des clés) y sont invisibles (hidepid). Défense en plus : un uid

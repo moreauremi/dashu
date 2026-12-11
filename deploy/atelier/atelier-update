@@ -9,12 +9,12 @@
 # d'Anthropic (canal stable). Les mises à jour de sécurité de Debian passent
 # par unattended-upgrades, à part.
 #
-# Les serveurs ne redémarrent que si la version de claude-code a changé
-# (comparée avant et après) : un binaire changé sous un serveur en marche peut
-# faire échouer ses nouvelles sessions (doc). Ils redémarrent l'un après
-# l'autre, par l'arrêt propre du service (Ctrl+C dans tmux), et seulement
-# ceux qui tournaient. Les sessions reprennent au redémarrage (doc : environ
-# 4 heures après l'arrêt) ; une tâche en cours est interrompue.
+# Les sessions ne redémarrent que si la version de claude-code a changé
+# (comparée avant et après) : un binaire changé sous une session en marche peut
+# la faire échouer (doc). Elles redémarrent l'une après
+# l'autre, par l'arrêt propre du service (deux Ctrl+C dans tmux), et seulement
+# ceux qui tournaient. La conversation reprend au redémarrage (--continue, voir
+# atelier-serveur) ; une tâche en cours est interrompue.
 #
 # ATELIER_VAR remplace /var/lib/atelier (tests).
 set -euo pipefail

@@ -11,7 +11,7 @@ Installé dans `/etc/claude-code/CLAUDE.md` (fichier de root). Ce fichier dit se
 ## Ce qui n'existe pas ici
 
 - **Pas de `get_usage`**, pas de navigateur intégré, pas de `start_session`, de carte « New task » ni de `hand_off_to_session` : ce sont des outils de l'app de bureau.
-- **Quota** : la barre d'état le relève toute seule quand elle tourne. Sinon, demande à Rémi de taper `/usage` dans l'app, puis relève les chiffres à la main :
+- **Quota** : la barre d'état tourne dans ta session interactive et envoie le relevé toute seule. Si elle se tait, demande à Rémi de taper `/usage` dans l'app, puis relève les chiffres à la main :
   `/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq <pct> --cinq-reset <ISO> --sept <pct> --sept-reset <ISO>`
   (seule et telle quelle, chemin complet compris : elle tourne hors du bac à sable).
   Les règles du gardien (95 %, 98 %, lissage) restent celles du CLAUDE.md global.
@@ -20,7 +20,7 @@ Installé dans `/etc/claude-code/CLAUDE.md` (fichier de root). Ce fichier dit se
 ## Changement de compte
 
 - Le changement de compte reste le geste de Rémi. Tu ne bascules jamais toi-même.
-- **Avant de dire « bascule »**, commite le travail en cours (un commit sur la branche, sans pousser si ce n'est pas demandé) : l'autre compte reprend dans **une nouvelle conversation**, avec la mémoire commune, mais pas avec ton historique.
+- **Avant de dire « bascule »**, commite le travail en cours (un commit sur la branche, sans pousser si ce n'est pas demandé) : l'autre compte a sa propre conversation (une seule par compte) : il reprend avec la mémoire commune, mais pas avec ton historique. Rémi repart d'une page blanche avec `/clear` depuis l'app.
 - Pour reprendre un commit fait par l'autre compte, sans push : depuis ton clone,
   `GIT_ALLOW_PROTOCOL=file:https git fetch /srv/atelier/code/<autre compte>/<dépôt> <branche>`
   (lecture seule, dans le bac à sable).

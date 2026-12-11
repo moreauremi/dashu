@@ -59,7 +59,7 @@ COMPTES=(compte1 compte2)
 CLE_URL="https://downloads.claude.ai/keys/claude-code.asc"
 CLE_EMPREINTE="31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"
 APT_DEPOT="https://downloads.claude.ai/claude-code/apt/stable stable main"
-# Versions minimales (SPEC, « Prérequis ») : --settings après remote-control
+# Versions minimales (SPEC, « Prérequis ») : --remote-control avec un nom
 # (2.1.321), date de fin de connexion (2.1.318).
 CLAUDE_MIN="2.1.321"
 export DEBIAN_FRONTEND=noninteractive
@@ -104,7 +104,7 @@ paquets_de_base() {
     tar gzip util-linux procps tzdata >/dev/null
   # Mises à jour de sécurité de Debian chaque jour (unattended-upgrades).
   # claude-code n'y passe pas : atelier-update s'en charge, avec le
-  # redémarrage des serveurs.
+  # redémarrage des sessions.
   cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -509,12 +509,12 @@ resume() {
   info "Claude Code    : $(dpkg-query -W -f='${Version}' claude-code 2>/dev/null || echo 'non installé')"
   info "Tailscale      : ${TS_NOM:-non configuré}"
   info "Réglages       : /etc/claude-code/managed-settings.json, /etc/claude-code/CLAUDE.md"
-  info "Serveurs       : atelier@compte1, atelier@compte2 (systemctl status 'atelier@*')"
+  info "Sessions       : atelier@compte1, atelier@compte2 (systemctl status 'atelier@*')"
   echo
   info "Jetons de la mémoire : posés par creer.sh (atelier-secret), jamais à la main."
   info "Connecter un compte  : atelier-connexion compte1   (puis compte2)"
   info "État                 : atelier-etat"
-  info "Voir un serveur      : runuser -u atelier -- tmux -S /run/atelier/compte1/tmux attach"
+  info "Voir une session     : runuser -u atelier -- tmux -S /run/atelier/compte1/tmux attach"
   info "Journal              : journalctl -u atelier@compte1"
 }
 

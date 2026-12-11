@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Connexion d'un compte Claude dans l'atelier, et premier lancement de son
-# serveur Remote Control (SPEC, « Atelier », étapes 3 et 4). En root, dans le
+# session Claude Code avec Remote Control (SPEC, « Atelier », étapes 3 et 4). En root, dans le
 # conteneur atelier (console de Proxmox) :
 #
 #   atelier-connexion compte1                connexion (environ une fois par
@@ -28,16 +28,20 @@
 # Claude Code écrit aussi ce fichier : il n'est modifié que serveur arrêté, et
 # toujours sous atelier (root n'y suit aucun lien posé par atelier).
 #
-# Premier lancement : `claude remote-control` demande une fois
+# Premier lancement : la session interactive peut demander une fois
 # « Enable Remote Control? (y/n) », et « Trust <dossier>? [y/N] » si la
 # confiance n'est pas déjà posée. Ce script lit l'écran de la session tmux et
 # ne répond `y` qu'à ces textes-là, comme sur un clavier (décision D1). Toute
-# autre question est laissée telle quelle et signalée, jamais devinée.
+# autre question (« Resume this conversation? » par exemple) est laissée telle
+# quelle et signalée, jamais devinée.
 # Une question ne compte qu'en bas de l'écran (3 dernières lignes non vides).
-# Réussite : l'écran du serveur en marche (adresse claude.ai/code ou « space to
-# show QR code »), vu deux fois de suite, sans plus aucune touche ; ou la session
-# toujours vivante 20 secondes après la dernière réponse, sans question à l'écran.
-# Un serveur déjà en ligne n'est pas relancé par --sans-login.
+# Réussite : l'écran de la session en ligne (« Remote Control active » ou une
+# adresse claude.ai/code, dans les 6 dernières lignes), vu deux fois de suite,
+# sans plus aucune touche ; ou la session toujours vivante 20 secondes après la
+# dernière réponse, sans question à l'écran. L'écran exact n'est pas connu :
+# marqueurs prudents, à confirmer sur place (SPEC, « Points ouverts »).
+# « Previous session is unavailable » (reprise sans Remote Control) = échec signalé.
+# Une session déjà en ligne n'est pas relancée par --sans-login.
 #
 # ATELIER_PROFILS et ATELIER_CODE remplacent /srv/atelier/profils et
 # /srv/atelier/code (tests).
@@ -169,20 +173,25 @@ derniere_ligne() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -1; }
 # la fenêtre, et ne compte plus.
 bas_ecran() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -3; }
 
-# Le serveur Remote Control tourne-t-il déjà ? Son écran (doc officielle,
-# « claude remote-control ») affiche l'adresse de la session, sur claude.ai/code,
-# et propose la touche espace pour montrer ou cacher un QR code. Ces marqueurs
-# n'existent qu'une fois la question répondue : la réponse « y » ne doit plus
-# être répétée, ni Entrée envoyée.
+# Les 6 dernières lignes non vides : le bas d'une session interactive (zone de
+# saisie, pied de page, barre d'état) est plus haut que 3 lignes.
+pied_ecran() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -6; }
+
+# La session interactive est-elle en ligne avec Remote Control ? Écran exact non
+# connu (doc : indicateur « Remote Control active », adresse de la session sur
+# claude.ai/code) : on ne reconnaît que ces deux marqueurs, jamais « y » à un
+# texte inconnu. Ils n'existent qu'une fois la question répondue : la réponse
+# « y » ne doit plus être répétée, ni Entrée envoyée. Reprise sans Remote Control
+# (« Previous session is unavailable ») : pas en ligne.
 serveur_en_marche() { # serveur_en_marche <écran>
-  local bas adresse='https://claude\.ai/code/[^[:space:]]'
-  bas="$(bas_ecran "$1")"
-  [[ "$bas" == *"space to show QR code"* ]] || [[ "$bas" == *"space to hide QR code"* ]] ||
-    [[ "$bas" =~ $adresse ]]
+  local pied adresse='https://claude\.ai/code/[^[:space:]]'
+  pied="$(pied_ecran "$1")"
+  [[ "$pied" != *"Previous session is unavailable"* ]] || return 1
+  [[ "$pied" == *"Remote Control active"* ]] || [[ "$pied" =~ $adresse ]]
 }
 
-# Le compte a-t-il son serveur en ligne : service actif, session tmux vivante,
-# écran du serveur en marche ?
+# Le compte a-t-il sa session en ligne : service actif, session tmux vivante,
+# écran de la session en marche ?
 serveur_deja_en_ligne() { # serveur_deja_en_ligne <compte>
   local compte="$1" ecran
   systemctl is-active --quiet "atelier@$compte" 2>/dev/null || return 1
@@ -223,12 +232,18 @@ premier_lancement() { # premier_lancement <compte>
     ecran="$(tmux_compte "$compte" capture-pane -p -t atelier 2>/dev/null || true)"
     bas="$(bas_ecran "$ecran")"
 
-    # L'écran du serveur en marche : succès, sans aucune touche, une fois vu
+    if [[ "$(pied_ecran "$ecran")" == *"Previous session is unavailable"* ]]; then
+      warn "$compte : la conversation reprise n'a plus sa session Remote Control (« Previous session is unavailable »)."
+      warn "  Elle tourne sans Remote Control : tape /remote-control dans la session (tmux attach), ou /clear."
+      return 1
+    fi
+
+    # L'écran de la session en ligne : succès, sans aucune touche, une fois vu
     # deux fois de suite (la session tmux toujours vivante entre les deux).
     if serveur_en_marche "$ecran"; then
       stable=$((stable + 1))
       if [ "$stable" -ge 2 ]; then
-        ok "$compte : le serveur tourne (écran du serveur, session tmux vivante)."
+        ok "$compte : la session tourne (écran en ligne, session tmux vivante)."
         return 0
       fi
       continue
@@ -274,7 +289,7 @@ premier_lancement() { # premier_lancement <compte>
     fi
     inconnue=0
     if [ $((maintenant - derniere_reponse)) -ge 20 ]; then
-      ok "$compte : le serveur tourne (session tmux vivante, aucune question à l'écran)."
+      ok "$compte : la session tourne (session tmux vivante, aucune question à l'écran)."
       return 0
     fi
   done
@@ -311,7 +326,7 @@ connexion() { # connexion <compte> <avec login : 1 ou vide>
   command -v claude >/dev/null || die "Claude Code n'est pas installé (relance install.sh)."
   dossiers "$compte"
   say "Connexion de $compte"
-  # Sans login, un serveur déjà en ligne (écran du serveur) n'est pas relancé.
+  # Sans login, une session déjà en ligne (écran en ligne) n'est pas relancée.
   if [ -z "$login" ] && connecte "$compte" && profil_a_jour "$compte" && serveur_deja_en_ligne "$compte"; then
     ok "$compte : connecté, serveur déjà en ligne (rien à relancer)"
     atelier-etat --silencieux || true

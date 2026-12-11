@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Relevé manuel de quota : à utiliser quand la barre d'état ne tourne pas dans
-# une session (mode serveur de Remote Control : voir la SPEC, « Points
+# une session (ou se tait : voir la SPEC, « Points
 # ouverts »). Claude lit le quota (la commande /usage dans l'app, ou ce que
 # Rémi lui dit), puis appelle :
 #
