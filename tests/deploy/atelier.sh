@@ -43,6 +43,7 @@
 #   atelier-secret       noms, valeurs, entrée, droits (jamais de « mem_ » affiché) ;
 #   atelier-ci           en cours / vert / rouge, cache de 20 s, 403 (faux curl) ;
 #   atelier-etat         fin de connexion, fichiers, changement d'accountUuid ;
+#   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), serveur déjà en ligne ;
 #   atelier-update       redémarrage seulement si la version change ;
 #   creer                creer.sh contre de faux pct, pvesh, pveam, pvesm, tailscale,
 #                        memoire-jeton (copie dont /etc/pve et /dev/tty pointent dans
@@ -65,7 +66,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
-  atelier-ci atelier-etat atelier-update creer)
+  atelier-ci atelier-etat atelier-connexion atelier-update creer)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -1769,6 +1770,145 @@ Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
   grep -q 'PATH=/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin' deploy/atelier/atelier-etat ||
     fail "atelier-etat : PATH de claude, ~/.cargo/bin en dernier"
   ok "atelier-etat : profil lu sous atelier, ~/.cargo/bin en dernier"
+}
+
+# ====================================================================
+# Section : atelier-connexion
+# ====================================================================
+
+section_atelier_connexion() {
+  local T FAUX D S n
+  etape "atelier-connexion : premier lancement lu en bas de l'écran (faux tmux aux écrans successifs)"
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  D="$T/etat"
+  mkdir -p "$FAUX" "$D"
+  # Une copie sans le PATH imposé ni l'appel de main : on source les fonctions.
+  S="$T/atelier-connexion"
+  sed -e '/^export PATH=/d' -e '/^main "\$@"$/d' deploy/atelier/atelier-connexion > "$S"
+  # Faux runuser : retire « -u atelier -- », lance la suite.
+  printf '#!/usr/bin/env bash\nshift 3\nexec "$@"\n' > "$FAUX/runuser"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAUX/systemctl"
+  # Faux tmux : capture-pane rend l'écran suivant (ecran-1, ecran-2…, le dernier
+  # se répète) ; send-keys note les touches ; has-session réussit.
+  cat > "$FAUX/tmux" << 'EOF'
+#!/usr/bin/env bash
+D="$(dirname "$0")/../etat"
+shift 4
+case "$1" in
+  has-session) exit 0 ;;
+  send-keys) shift 3; echo "$*" >> "$D/touches" ;;
+  capture-pane)
+    n=$(( $(cat "$D/n" 2> /dev/null || echo 0) + 1 ))
+    echo "$n" > "$D/n"
+    while [ "$n" -gt 1 ] && [ ! -f "$D/ecran-$n" ]; do n=$((n - 1)); done
+    cat "$D/ecran-$n"
+    ;;
+esac
+EOF
+  # Horloge simulée : sleep l'avance, date +%s la lit (les 20 secondes passent sans attendre).
+  printf '#!/usr/bin/env bash\necho $(( $(cat "$(dirname "$0")/../etat/horloge") + ${1:-0} )) > "$(dirname "$0")/../etat/horloge"\n' > "$FAUX/sleep"
+  cat > "$FAUX/date" << 'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = +%s ]; then cat "$(dirname "$0")/../etat/horloge"; exit 0; fi
+PATH="${PATH#*:}" exec date "$@"
+EOF
+  chmod +x "$FAUX/runuser" "$FAUX/systemctl" "$FAUX/tmux" "$FAUX/sleep" "$FAUX/date"
+
+  # lancer <fonction> [écrans…] : un écran par argument ; les touches sont dans $D/touches.
+  lancer() {
+    local f="$1" i=1
+    shift
+    rm -f "$D"/ecran-* "$D/n" "$D/touches"
+    echo 1000 > "$D/horloge"
+    for e in "$@"; do printf '%s\n' "$e" > "$D/ecran-$i"; i=$((i + 1)); done
+    # shellcheck disable=SC2016 # $1 et $2 sont pour le bash lancé ici
+    executer env PATH="$FAUX:$PATH" bash -c 'source "$1"; "$2" compte1' bash "$S" "$f"
+  }
+  touches() { cat "$D/touches" 2> /dev/null || true; }
+  local QUESTION='Remote Control lets you use this session from other devices.
+Enable Remote Control? (y/n)'
+  local SERVEUR='Remote Control active
+https://claude.ai/code/session_0123abcd
+space to show QR code'
+
+  # La question en bas : un seul y, puis l'écran du serveur.
+  lancer premier_lancement "$QUESTION" "$SERVEUR" "$SERVEUR"
+  attendu_code 0 "question en bas"
+  [ "$(touches)" = "y" ] || fail "question en bas : un seul « y » attendu, reçu : $(touches)"
+  contient "$SORTIE" "le serveur tourne" "question en bas"
+  ok "« Enable Remote Control? » en bas : un seul y, puis le serveur en marche"
+
+  # La question répondue reste plus haut, l'écran du serveur en bas : succès, aucune touche.
+  lancer premier_lancement "Enable Remote Control? (y/n)
+y
+Starting the server...
+$SERVEUR"
+  attendu_code 0 "question répondue plus haut"
+  [ -z "$(touches)" ] || fail "question répondue plus haut : aucune touche attendue, reçu : $(touches)"
+  absent "$SORTIE" "→ y" "question répondue plus haut"
+  ok "question répondue plus haut, serveur en bas : succès sans touche"
+
+  # L'adresse seule (sans l'invite du QR code) suffit aussi.
+  lancer premier_lancement "Enable Remote Control? (y/n)
+y
+Connected
+https://claude.ai/code/session_0123abcd
+Ctrl+C to quit"
+  attendu_code 0 "adresse seule"
+  [ -z "$(touches)" ] || fail "adresse seule : aucune touche attendue"
+  ok "adresse de la session en bas : serveur en marche"
+
+  # Question inconnue en bas : échec, avec le message actuel, aucune touche.
+  lancer premier_lancement "Welcome
+Ready to proceed? (y/n)"
+  attendu_code 1 "question inconnue"
+  contient "$SORTIE" "Une question inconnue attend dans la session de compte1" "question inconnue"
+  contient "$SORTIE" "Dernière ligne : Ready to proceed? (y/n)" "question inconnue"
+  [ -z "$(touches)" ] || fail "question inconnue : aucune touche attendue, reçu : $(touches)"
+  ok "question inconnue en bas : échec signalé, aucune touche"
+
+  # (y/n) loin au-dessus, rien en bas : ce n'est plus une question.
+  lancer premier_lancement "Earlier (y/n)
+a
+b
+c
+d"
+  attendu_code 0 "(y/n) plus haut"
+  [ -z "$(touches)" ] || fail "(y/n) plus haut : aucune touche attendue"
+  contient "$SORTIE" "aucune question à l'écran" "(y/n) plus haut"
+  ok "(y/n) hors du bas de l'écran : pas une question (succès après 20 secondes)"
+
+  # « Trust … ? » en bas : y puis Entrée, une seule fois.
+  lancer premier_lancement "Trust /srv/atelier/code/compte1? [y/N]" "Working..." "Working..."
+  attendu_code 0 "Trust"
+  [ "$(touches)" = "y Enter" ] || fail "Trust : « y Enter » attendu, reçu : $(touches)"
+  ok "« Trust … ? » en bas : y puis Entrée"
+
+  # La question reste la dernière ligne : y, puis Entrée (une fois), puis le serveur.
+  lancer premier_lancement "$QUESTION" "$QUESTION" "$SERVEUR" "$SERVEUR"
+  attendu_code 0 "question qui reste"
+  [ "$(touches)" = "$(printf 'y\nEnter')" ] || fail "question qui reste : y puis Entrée attendus, reçu : $(touches)"
+  ok "question toujours dernière ligne : y puis Entrée"
+
+  # La question reste dans le bas, mais n'est plus la dernière ligne : pas d'Entrée.
+  lancer premier_lancement "$QUESTION" "Enable Remote Control? (y/n)
+Starting..." "$SERVEUR" "$SERVEUR"
+  attendu_code 0 "question plus la dernière ligne"
+  [ "$(touches)" = "y" ] || fail "question plus la dernière ligne : un seul y attendu, reçu : $(touches)"
+  ok "question plus la dernière ligne : pas d'Entrée à l'aveugle"
+
+  # Serveur déjà en ligne (relance) : reconnu, sans touche ni redémarrage.
+  lancer serveur_deja_en_ligne "$SERVEUR"
+  attendu_code 0 "serveur déjà en ligne"
+  [ -z "$(touches)" ] || fail "serveur déjà en ligne : aucune touche attendue"
+  lancer serveur_deja_en_ligne "$QUESTION"
+  attendu_code 1 "question à l'écran : pas en ligne"
+  ok "serveur déjà en ligne reconnu à son écran ; une question à l'écran ne l'est pas"
+
+  grep -q 'serveur_deja_en_ligne "\$compte"; then' deploy/atelier/atelier-connexion ||
+    fail "connexion --sans-login doit laisser en paix un serveur déjà en ligne"
+  ok "atelier-connexion --sans-login : un serveur déjà en ligne n'est pas arrêté"
 }
 
 # ====================================================================

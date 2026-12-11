@@ -33,8 +33,11 @@
 # confiance n'est pas déjà posée. Ce script lit l'écran de la session tmux et
 # ne répond `y` qu'à ces textes-là, comme sur un clavier (décision D1). Toute
 # autre question est laissée telle quelle et signalée, jamais devinée.
-# Réussite : la session est toujours vivante 20 secondes après la dernière
-# réponse, sans question à l'écran.
+# Une question ne compte qu'en bas de l'écran (3 dernières lignes non vides).
+# Réussite : l'écran du serveur en marche (adresse claude.ai/code ou « space to
+# show QR code »), vu deux fois de suite, sans plus aucune touche ; ou la session
+# toujours vivante 20 secondes après la dernière réponse, sans question à l'écran.
+# Un serveur déjà en ligne n'est pas relancé par --sans-login.
 #
 # ATELIER_PROFILS et ATELIER_CODE remplacent /srv/atelier/profils et
 # /srv/atelier/code (tests).
@@ -161,16 +164,45 @@ dossiers() { # dossiers <compte>
 # Dernière ligne non vide de l'écran.
 derniere_ligne() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -1; }
 
-# L'écran montre-t-il une question (texte qui attend une réponse) ?
+# Le bas de l'écran : les 3 dernières lignes non vides. Une question n'attend
+# une réponse que là : une fois répondue, elle reste affichée plus haut dans
+# la fenêtre, et ne compte plus.
+bas_ecran() { printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -3; }
+
+# Le serveur Remote Control tourne-t-il déjà ? Son écran (doc officielle,
+# « claude remote-control ») affiche l'adresse de la session, sur claude.ai/code,
+# et propose la touche espace pour montrer ou cacher un QR code. Ces marqueurs
+# n'existent qu'une fois la question répondue : la réponse « y » ne doit plus
+# être répétée, ni Entrée envoyée.
+serveur_en_marche() { # serveur_en_marche <écran>
+  local bas adresse='https://claude\.ai/code/[^[:space:]]'
+  bas="$(bas_ecran "$1")"
+  [[ "$bas" == *"space to show QR code"* ]] || [[ "$bas" == *"space to hide QR code"* ]] ||
+    [[ "$bas" =~ $adresse ]]
+}
+
+# Le compte a-t-il son serveur en ligne : service actif, session tmux vivante,
+# écran du serveur en marche ?
+serveur_deja_en_ligne() { # serveur_deja_en_ligne <compte>
+  local compte="$1" ecran
+  systemctl is-active --quiet "atelier@$compte" 2>/dev/null || return 1
+  tmux_compte "$compte" has-session -t atelier 2>/dev/null || return 1
+  ecran="$(tmux_compte "$compte" capture-pane -p -t atelier 2>/dev/null || true)"
+  serveur_en_marche "$ecran"
+}
+
+# L'écran montre-t-il une question (texte qui attend une réponse) ? Seulement
+# en bas de l'écran : la dernière ligne, ou (y/n), [y/N], [Y/n] dans les 3 dernières.
 question_a_l_ecran() {
-  local l
+  local l bas
   l="$(derniere_ligne "$1")"
+  bas="$(bas_ecran "$1")"
   [[ "$l" =~ \?[[:space:]]*(\[[yYnN/]+\]|\([yYnN/]+\))?[[:space:]]*$ ]] ||
-    [[ "$1" == *"(y/n)"* ]] || [[ "$1" == *"[y/N]"* ]] || [[ "$1" == *"[Y/n]"* ]]
+    [[ "$bas" == *"(y/n)"* ]] || [[ "$bas" == *"[y/N]"* ]] || [[ "$bas" == *"[Y/n]"* ]]
 }
 
 premier_lancement() { # premier_lancement <compte>
-  local compte="$1" ecran debut derniere_reponse reponses_rc=0 reponses_trust=0 inconnue=0 maintenant
+  local compte="$1" ecran debut derniere_reponse reponses_rc=0 reponses_trust=0 inconnue=0 stable=0 maintenant bas
   systemctl reset-failed "atelier@$compte" >/dev/null 2>&1 || true
   systemctl start "atelier@$compte"
   debut="$(date +%s)"
@@ -185,19 +217,37 @@ premier_lancement() { # premier_lancement <compte>
       fi
       continue
     fi
+    if [ $((maintenant - debut)) -gt 180 ]; then
+      break
+    fi
     ecran="$(tmux_compte "$compte" capture-pane -p -t atelier 2>/dev/null || true)"
+    bas="$(bas_ecran "$ecran")"
 
-    if [[ "$ecran" == *"Enable Remote Control?"* ]]; then
+    # L'écran du serveur en marche : succès, sans aucune touche, une fois vu
+    # deux fois de suite (la session tmux toujours vivante entre les deux).
+    if serveur_en_marche "$ecran"; then
+      stable=$((stable + 1))
+      if [ "$stable" -ge 2 ]; then
+        ok "$compte : le serveur tourne (écran du serveur, session tmux vivante)."
+        return 0
+      fi
+      continue
+    fi
+    stable=0
+
+    if [[ "$bas" == *"Enable Remote Control?"* ]]; then
       [ "$reponses_rc" -lt 3 ] || {
         warn "« Enable Remote Control? » reste à l'écran malgré la réponse."
         break
       }
-      # Une touche, comme au clavier. Entrée seulement si la question reste.
-      # À vérifier sur place : y seul, ou y puis Entrée.
+      # Une touche, comme au clavier. Entrée seulement si la question est
+      # encore la dernière ligne. À vérifier sur place : y seul, ou y puis Entrée.
       if [ "$reponses_rc" -eq 0 ]; then
         tmux_compte "$compte" send-keys -t atelier y
-      else
+      elif [[ "$(derniere_ligne "$ecran")" == *"Enable Remote Control?"* ]]; then
         tmux_compte "$compte" send-keys -t atelier Enter
+      else
+        continue
       fi
       reponses_rc=$((reponses_rc + 1))
       derniere_reponse="$maintenant"
@@ -205,7 +255,7 @@ premier_lancement() { # premier_lancement <compte>
       sleep 2
       continue
     fi
-    if printf '%s\n' "$ecran" | grep -E 'Trust .*\? \[y/N\]' >/dev/null; then
+    if printf '%s\n' "$bas" | grep -E 'Trust .*\? \[y/N\]' >/dev/null; then
       [ "$reponses_trust" -lt 2 ] || {
         warn "« Trust … ? » reste à l'écran malgré la réponse."
         break
@@ -226,9 +276,6 @@ premier_lancement() { # premier_lancement <compte>
     if [ $((maintenant - derniere_reponse)) -ge 20 ]; then
       ok "$compte : le serveur tourne (session tmux vivante, aucune question à l'écran)."
       return 0
-    fi
-    if [ $((maintenant - debut)) -gt 180 ]; then
-      break
     fi
   done
   warn "Une question inconnue attend dans la session de $compte ; pour la voir :"
@@ -264,6 +311,13 @@ connexion() { # connexion <compte> <avec login : 1 ou vide>
   command -v claude >/dev/null || die "Claude Code n'est pas installé (relance install.sh)."
   dossiers "$compte"
   say "Connexion de $compte"
+  # Sans login, un serveur déjà en ligne (écran du serveur) n'est pas relancé.
+  if [ -z "$login" ] && connecte "$compte" && profil_a_jour "$compte" && serveur_deja_en_ligne "$compte"; then
+    ok "$compte : connecté, serveur déjà en ligne (rien à relancer)"
+    atelier-etat --silencieux || true
+    say "${VERT}$compte est en ligne${NORMAL} : app Claude > Code > atelier-$compte"
+    return 0
+  fi
   systemctl stop "atelier@$compte" 2>/dev/null || true
   if [ -n "$login" ]; then
     [ -t 0 ] && [ -t 1 ] || die "La connexion demande un terminal (console du conteneur atelier) : un lien à ouvrir, un code à coller."
