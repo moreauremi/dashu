@@ -22,6 +22,17 @@
 # ATELIER_CI_CACHE et ATELIER_CI_API remplacent le dossier du cache et
 # l'adresse de l'API (tests, tests/deploy/atelier.sh). La commande tourne dans
 # le bac à sable : ces variables n'ouvrent rien de plus que lui.
+#
+# Deux formes de plus, avec le jeton GitHub « Actions » du gardien des clés
+# (SPEC, D9 et D10) :
+#
+#   atelier-ci journal     fin du journal du job en échec du dernier run de v1
+#   atelier-ci relancer    relance ses jobs en échec (un clic de Rémi)
+#
+# Ces deux formes sortent du bac à sable (sandbox.excludedCommands) : elles ne
+# font que transmettre la demande au gardien (atelier-cles-appel), qui seul lit
+# le jeton, choisit le run (dernier run de v1) et limite les appels. Rien de la
+# commande appelante n'y est lu : ni variable, ni paramètre libre.
 set -euo pipefail
 set -f
 export LC_ALL=C.UTF-8
@@ -31,13 +42,21 @@ BRANCHE=v1
 CACHE="${ATELIER_CI_CACHE:-/srv/atelier/cache/ci}"
 API="${ATELIER_CI_API:-https://api.github.com}"
 DELAI=20
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
 
 refuser() {
   echo "atelier-ci : $1" >&2
-  echo "usage : atelier-ci   (aucun paramètre : dernier run de $BRANCHE)" >&2
+  echo "usage : atelier-ci | atelier-ci journal | atelier-ci relancer   (dernier run de $BRANCHE ; aucun autre paramètre)" >&2
   exit 2
 }
-[ $# -eq 0 ] || refuser "aucun paramètre attendu"
+case "${1:-}" in
+  journal | relancer)
+    [ $# -eq 1 ] || refuser "l'action $1 ne prend aucun paramètre"
+    export PATH="/usr/bin:/bin"
+    exec "$APPEL" "ci $1"
+    ;;
+esac
+[ $# -eq 0 ] || refuser "aucun paramètre attendu (journal ou relancer seulement)"
 command -v jq >/dev/null || {
   echo "atelier-ci : jq manque." >&2
   exit 1

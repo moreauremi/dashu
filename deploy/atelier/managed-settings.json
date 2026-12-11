@@ -27,6 +27,7 @@
       "Bash(atelier-push *)",
       "Bash(atelier-dashu update*)",
       "Bash(atelier-memoire update*)",
+      "Bash(atelier-ci relancer*)",
       "Edit(//srv/atelier/profils/*/CLAUDE.md)",
       "Edit(//srv/atelier/code/**/CLAUDE.md)",
       "Edit(//srv/atelier/code/**/CLAUDE.local.md)",
@@ -157,6 +158,8 @@
       "atelier-portfolio",
       "atelier-portfolio *",
       "atelier-push *",
+      "atelier-ci journal",
+      "atelier-ci relancer",
       "/usr/local/lib/atelier/hooks/memoire-releve.sh *"
     ],
     "filesystem": {

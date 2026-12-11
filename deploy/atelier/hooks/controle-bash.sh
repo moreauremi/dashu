@@ -14,7 +14,7 @@
 #    « git -C x push », « a && git push »…) : REFUSÉE (deny). Sous atelier, il
 #    n'existe aucune clé GitHub ; le seul push est `atelier-push <empreinte>`.
 # 2. Une commande qui cite atelier-dashu, atelier-memoire, atelier-portfolio,
-#    atelier-push, atelier-cles-appel, la socket du gardien ou
+#    atelier-push, atelier-ci, atelier-cles-appel, la socket du gardien ou
 #    memoire-releve.sh (les commandes hors du bac à sable, ou leur client) doit
 #    être EXACTEMENT l'une de ces formes, sans « ; », « & », « | », « $ »,
 #    accent grave, parenthèse, redirection ni retour à la ligne :
@@ -24,6 +24,8 @@
 #      atelier-portfolio                                 → rien
 #      atelier-push <40 caractères hexadécimaux>         → « ask », avec le titre
 #                                                          du commit (I1)
+#      atelier-ci | atelier-ci journal                   → rien (la suite décide)
+#      atelier-ci relancer                               → « ask » : un clic (D10)
 #      /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq … --sept-reset …
 #                                                        → rien
 #    Toute autre forme est REFUSÉE (deny). La doc dit qu'une commande composée
@@ -34,7 +36,8 @@
 # Le titre du commit est lu sans exécuter git dans le clone : un dépôt nu
 # temporaire emprunte ses objets (objects/info/alternates) ; la configuration
 # du clone n'est jamais lue. Sort toujours avec 0. Si le JSON est illisible,
-# ou si jq manque, le texte reçu est jugé tel quel.
+# ou si jq manque, le texte reçu est jugé tel quel. « atelier-ci » suivi d'un
+# tiret (le nom d'une branche, par exemple) n'est pas la commande.
 set -uo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
@@ -81,6 +84,8 @@ for m in atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-cl
   fi
 done
 [[ $commande == *atelier-cles* ]] && sensible=1
+# atelier-ci : un mot entier que ne suit pas un tiret (atelier-ci-journal est une branche).
+[[ $commande =~ (^|[^[:alnum:]_])atelier-ci([^[:alnum:]_-]|$) ]] && sensible=1
 [ -n "$sensible" ] || exit 0
 
 # Espaces de tête et de fin écartés ; rien d'autre n'est toléré.
@@ -92,10 +97,15 @@ ADMIN='^atelier-(dashu|memoire) (status|restart|update-status|backup|logs( [0-9]
 MAJ='^atelier-(dashu|memoire) update$'
 PORTFOLIO='^atelier-portfolio$'
 PUSH='^atelier-push ([0-9a-f]{40})$'
+CI='^atelier-ci( journal)?$'
+CI_RELANCE='^atelier-ci relancer$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
 
-if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]]; then
+if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]]; then
   exit 0
+fi
+if [[ $c =~ $CI_RELANCE ]]; then
+  decider ask "Relancer les jobs en échec du dernier run de v1 de moreauremi/dashu (par le jeton Actions du gardien des clés) ?"
 fi
 if [[ $c =~ $MAJ ]]; then
   decider ask "« $c » met en production le canal v1 : la mise à jour reste ta décision (contrôle de l'atelier)."
@@ -123,4 +133,4 @@ if [[ $c =~ $PUSH ]]; then
   decider ask "Pousser le commit $sha sur v1 de moreauremi/dashu (sans force, par le gardien des clés) ? Titre illisible ici : vérifie-le."
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer »."

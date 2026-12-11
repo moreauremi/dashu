@@ -15,6 +15,7 @@
 #     vérification de l'empreinte de la clé ; le binaire appartient à root ;
 #   - le filtre seccomp du bac à sable (npm : @anthropic-ai/sandbox-runtime),
 #     qui refuse les sockets Unix aux commandes de Claude ;
+#   - Chromium (paquet Debian chromium), pour les captures d'écran de dashu ;
 #   - Rust (rustup) sous l'utilisateur atelier ;
 #   - les fichiers de deploy/atelier, pris dans l'archive des sources de CE
 #     commit (github.com/moreauremi/dashu/archive/<empreinte>.tar.gz : le
@@ -27,8 +28,8 @@
 #   - Tailscale : la première fois, un lien à ouvrir s'affiche (creer.sh le
 #     présente comme la première question).
 #
-# Il ne touche jamais aux jetons (atelier-secret), aux clés SSH (creer.sh, qui
-# les fait générer sous atelier-cles),
+# Il ne touche jamais aux jetons (atelier-secret, jeton GitHub compris), aux
+# clés SSH (creer.sh, qui les fait générer sous atelier-cles),
 # aux connexions des comptes (atelier-connexion) ni aux données de
 # /srv/atelier. Relancé, il met tout à jour et remet en place ce qui manque.
 #
@@ -39,7 +40,9 @@
 #   --archive <fichier>     installe cette archive (dashu/deploy/atelier) au
 #                           lieu de la télécharger (tests de la CI)
 #   --sans-tailscale        n'installe ni ne configure Tailscale (tests de la CI)
-#   --sans-claude           n'installe pas Claude Code (tests de la CI)
+#   --sans-claude           n'installe ni Claude Code, ni son filtre seccomp, ni
+#                           Chromium (tests de la CI : le paquet chromium
+#                           n'existe pas sur Ubuntu)
 #   --sans-rust             n'installe pas Rust (tests de la CI)
 #
 # Relancé sans --commit, il reprend l'empreinte notée la première fois
@@ -230,6 +233,20 @@ installer_claude() {
   info "Claude Code $v ($(command -v claude), à root)"
   if ! dpkg --compare-versions "$v" ge "$CLAUDE_MIN"; then
     warn "Claude Code $v est plus ancien que $CLAUDE_MIN (SPEC, « Prérequis ») : certaines fonctions manqueront."
+  fi
+}
+
+# Chromium pour les captures d'écran de dashu (SPEC, D11) : le paquet Debian,
+# parce que le bac à sable de Claude ne joint pas le CDN des navigateurs de
+# Playwright. Claude installe `playwright-core` (npm) à la demande et lance
+# /usr/bin/chromium avec --no-sandbox (le bac à sable de l'atelier l'englobe).
+# Un échec n'arrête pas l'installation : il se voit ici, et le reste marche.
+installer_chromium() {
+  say "Chromium (captures, Playwright)"
+  if apt-get install -y -q chromium >/dev/null 2>&1 && [ -x /usr/bin/chromium ]; then
+    info "Chromium $(dpkg-query -W -f='${Version}' chromium 2>/dev/null || echo '?') (/usr/bin/chromium)"
+  else
+    warn "Le paquet chromium ne s'installe pas (Debian seulement) : pas de captures d'écran. Relance ce script."
   fi
 }
 
@@ -562,6 +579,7 @@ main() {
   installer_archive
   [ -n "$SANS_CLAUDE" ] || installer_claude
   [ -n "$SANS_CLAUDE" ] || filtre_seccomp
+  [ -n "$SANS_CLAUDE" ] || installer_chromium
   [ -n "$SANS_RUST" ] || installer_rust
   installer_fichiers
   bac_a_sable

@@ -42,6 +42,10 @@
 #                        jamais un commit qui ne descend pas de v1 (force) ;
 #   atelier-secret       noms, valeurs, entrée, droits (jamais de « mem_ » affiché) ;
 #   atelier-ci           en cours / vert / rouge, cache de 20 s, 403 (faux curl) ;
+#   atelier-ci-journal   atelier-ci journal et relancer jusqu'au gardien (faux curl, fausse API) :
+#                        jeton absent ou mal formé, jamais en argument ni affiché, run de v1
+#                        seulement, journal filtré et borné, redirection suivie sans jeton,
+#                        un appel par action toutes les 20 s, formes refusées ;
 #   atelier-etat         fin de connexion, fichiers, changement d'accountUuid ;
 #   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), session déjà en ligne ;
 #   atelier-serveur      commande de claude (nom « Chat (n) » intact, --continue si une conversation existe),
@@ -68,7 +72,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
-  atelier-ci atelier-etat atelier-connexion atelier-serveur atelier-update creer)
+  atelier-ci atelier-ci-journal atelier-etat atelier-connexion atelier-serveur atelier-update creer)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -111,7 +115,7 @@ section_hooks_statique() {
   local lignes
   lignes="$(grep -nE 'Bearer|Authorization|CREDENTIALS_DIRECTORY|MEMOIRE_TOKEN|headersHelper|memoire-entetes' \
     deploy/atelier/hooks/*.sh deploy/atelier/atelier-dashu deploy/atelier/atelier-memoire \
-    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-cles-appel \
+    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-cles-appel \
     deploy/atelier/atelier-serveur deploy/atelier/atelier@.service || true)"
   ! grep -n "headersHelper" deploy/atelier/atelier-connexion || fail "atelier-connexion pose encore un headersHelper"
   [ -z "$lignes" ] || fail "un jeton ou son chemin est cité côté atelier : $lignes"
@@ -509,6 +513,9 @@ EOF
     'atelier-portfolio etat' 'atelier-portfolio; id' 'atelier-portfolio x' \
     'atelier-push HEAD' 'atelier-push 0123456' 'atelier-push 0123456789abcdef0123456789abcdef01234567 main' \
     'atelier-push 0123456789abcdef0123456789abcdef01234567; id' 'bash -c "atelier-dashu status"' \
+    'atelier-ci journal; id' 'atelier-ci relancer 4242' 'atelier-ci x' 'atelier-ci journal | tee x' 'cd /tmp && atelier-ci relancer' \
+    '/usr/local/bin/atelier-ci journal' 'atelier-ci $(id)' 'atelier-ci journal > /srv/atelier/profils/compte1/x' 'X=1 atelier-ci relancer' \
+    'atelier-ci journal 150' 'atelier-ci  Journal' 'atelier-ci relancer; atelier-ci relancer' \
     'echo status | socat - UNIX-CONNECT:/run/atelier-cles/socket' '/usr/local/lib/atelier/atelier-cles-appel "push x"' \
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1; id' 'sh /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1'; do
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
@@ -518,13 +525,18 @@ EOF
     'atelier-memoire backup' 'atelier-dashu update-status' 'atelier-portfolio' '  atelier-portfolio ' '  atelier-dashu status  ' \
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 12 --cinq-reset 2026-12-10T15:30:00Z --sept 2 --sept-reset 2026-12-14T09:00:00Z' \
     'git status' 'ls -la' 'cargo test' 'echo pushing the button' 'npm run push' 'git commit -m "mise a jour du gitignore"' \
-    'git log --oneline' 'git pull origin v1' 'git fetch --all' 'gitpush' 'atelier-ci'; do
+    'git log --oneline' 'git pull origin v1' 'git fetch --all' 'gitpush' 'atelier-ci' 'atelier-ci journal' '  atelier-ci journal  ' \
+    'git checkout atelier-ci-journal' 'git log --oneline atelier-ci-journal'; do
     verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
   # I2 : une mise en production demande un clic.
   verifier_bash ask 'atelier-dashu update'
   contient "$SORTIE" "met en production" "controle-bash : update"
   verifier_bash ask 'atelier-memoire update'
+  # D10 : relancer la CI demande un clic ; lire le journal n'en demande pas.
+  verifier_bash ask 'atelier-ci relancer'
+  contient "$SORTIE" "Relancer les jobs en échec" "controle-bash : relancer"
+  n_cas=$((n_cas + 1))
   # atelier-push : un clic, avec le titre du commit lu sans exécuter git dans le clone.
   local depot_essai sha_essai
   depot_essai="$TMP/clone-essai"
@@ -1017,6 +1029,7 @@ for c in tous:
 # Hors du bac à sable : seulement les commandes de root à liste fixe ; plus
 # jamais git push (constats I1 et B1).
 attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *",
+                  "atelier-ci journal", "atelier-ci relancer",
                   "/usr/local/lib/atelier/hooks/memoire-releve.sh *"])
 sb = d.get("sandbox", {})
 exclues = sb.get("excludedCommands")
@@ -1028,7 +1041,7 @@ exige(d.get("allowManagedPermissionRulesOnly") is True, "allowManagedPermissionR
 exige(d.get("allowManagedHooksOnly") is True, "allowManagedHooksOnly")
 ask, deny, allow = p.get("ask", []), p.get("deny", []), p.get("allow", [])
 # I1 et I2 : un clic pour un push et pour une mise en production ; git push refusé.
-for r in ("Bash(atelier-push *)", "Bash(atelier-dashu update*)", "Bash(atelier-memoire update*)"):
+for r in ("Bash(atelier-push *)", "Bash(atelier-dashu update*)", "Bash(atelier-memoire update*)", "Bash(atelier-ci relancer*)"):
     exige(r in ask, "%s doit être en « ask »" % r)
 exige("Bash(git push*)" in deny, "Bash(git push*) doit être en « deny »")
 exige(not any(r.startswith("Bash(") for r in allow), "aucune règle Bash en « allow » : %r" % allow)
@@ -1189,7 +1202,7 @@ section_atelier_statique() {
   ecrire_controle_reglages "$T/controle.py"
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
-  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update et atelier-push en « ask », chemins I6, env fixé"
+  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update, atelier-push et atelier-ci relancer en « ask », chemins I6, env fixé"
   # Seconde revue : un seul serveur MCP, déclaré à root (managed-mcp.json,
   # « exclusive control ») ; le profil n'en déclare plus.
   [ "$(jq -c . deploy/atelier/managed-mcp.json | tr -d '\r')" = '{"mcpServers":{"memoire":{"type":"http","url":"http://127.0.0.1:7311/mcp"}}}' ] ||
@@ -1211,6 +1224,14 @@ section_atelier_statique() {
   grep -q '^filtre_seccomp() {' deploy/atelier/install.sh && grep -q '@anthropic-ai/sandbox-runtime' deploy/atelier/install.sh ||
     fail "install.sh doit poser le filtre seccomp du bac à sable (@anthropic-ai/sandbox-runtime)"
   ok "socket du gardien dans /run/atelier-cles, dossier caché au bac à sable ; filtre seccomp posé par install.sh"
+  # D11 : Chromium du système pour les captures, hors des tests de la CI (Ubuntu n'a pas le paquet).
+  grep -q 'apt-get install -y -q chromium' deploy/atelier/install.sh || fail "install.sh n'installe pas le paquet chromium"
+  grep -qF '[ -n "$SANS_CLAUDE" ] || installer_chromium' deploy/atelier/install.sh || fail "install.sh : chromium doit se sauter avec --sans-claude"
+  grep -qF "executablePath: '/usr/bin/chromium'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : la ligne « Captures » manque ou n'indique pas /usr/bin/chromium"
+  grep -q -- "--no-sandbox" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : --no-sandbox manque dans « Captures »"
+  grep -q 'atelier-ci journal' deploy/atelier/CLAUDE-atelier.md && grep -q 'atelier-ci relancer' deploy/atelier/CLAUDE-atelier.md ||
+    fail "CLAUDE-atelier.md ne dit pas atelier-ci journal et relancer"
+  ok "Chromium posé par install.sh (sauté avec --sans-claude) ; CLAUDE-atelier.md : captures (executablePath, --no-sandbox), atelier-ci journal et relancer"
   # Seconde revue : aucun script n'active le mode imbriqué du bac à sable.
   ! grep -rnE 'enableWeakerNestedSandbox[^,]*(= *|: *)true' deploy/atelier ||
     fail "un script de deploy/atelier active le mode imbriqué du bac à sable"
@@ -1384,20 +1405,21 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
   sed -e "s#^DOSSIER=.*#DOSSIER=$T/cles#" -e "s#^SSH=.*#SSH=$FAUX/ssh#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" \
     -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" -e "s#^URL_LECTURE=.*#URL_LECTURE=\"$T/github.git\"#" \
     -e "s#^URL_PUSH=.*#URL_PUSH=\"$T/github.git\"#" -e 's#^PROTO_LECTURE=.*#PROTO_LECTURE=file#' \
-    -e 's#^PROTO_PUSH=.*#PROTO_PUSH=file#' deploy/atelier/atelier-cles-serveur > "$T/atelier-cles-serveur"
+    -e 's#^PROTO_PUSH=.*#PROTO_PUSH=file#' -e "s#^CURL=.*#CURL=$FAUX/curl#" -e 's#^API=.*#API="http://api.invalide.test"#' \
+    deploy/atelier/atelier-cles-serveur > "$T/atelier-cles-serveur"
   # Le faux socat : la « connexion » est le vrai serveur (copie), entrée et sortie comprises.
   printf '#!/usr/bin/env bash\nexec bash "%s"\n' "$T/atelier-cles-serveur" > "$FAUX/socat"
   chmod +x "$FAUX/socat"
   sed -e "s#^SOCKET=.*#SOCKET=$T/atelier-cles.sock#" -e "s#^SOCAT=.*#SOCAT=$FAUX/socat#" \
     -e 's#\[ -S "\$SOCKET" \]#[ -n "$SOCKET" ]#' deploy/atelier/atelier-cles-appel > "$T/atelier-cles-appel"
-  for n in atelier-dashu atelier-memoire atelier-push; do
+  for n in atelier-dashu atelier-memoire atelier-push atelier-ci; do
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
       "deploy/atelier/$n" > "$T/$n"
   done
   # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
   chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
-    "$T/atelier-push"
-  ! grep -E '^[^#]*(/usr/bin/ssh|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
+    "$T/atelier-push" "$T/atelier-ci"
+  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:|https://api\.github\.com)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
     fail "copie de test : chemin de production non remplacé"
 }
 
@@ -1532,13 +1554,14 @@ lancer_entree() {
 }
 
 section_atelier_secret() {
-  local T FAUX S DOSSIER TOK TOK2 n v
-  etape "atelier-secret : noms, valeurs, entrée, droits"
+  local T FAUX S DOSSIER CLES TOK TOK2 GH n v
+  etape "atelier-secret : noms, valeurs, entrée, droits (jetons de la mémoire, jeton GitHub)"
   T="$(nouveau_tmp)"
   FAUX="$T/bin"
   mkdir -p "$FAUX"
   faux_root "$FAUX"
   DOSSIER="$T/etc/secrets"
+  CLES="$T/var/atelier-cles"
   # Le script place /usr/local/... avant le PATH reçu : sans root, une copie sans
   # cette ligne laisse passer les faux outils.
   S="$(script_a_tester deploy/atelier/atelier-secret "$T/atelier-secret" '/^export PATH=/d')"
@@ -1546,7 +1569,7 @@ section_atelier_secret() {
   TOK="mem_$(printf 'a1b2c3d4%.0s' 1 2 3 4 5 6 7 8)"
   TOK2="mem_$(printf '0f1e2d3c%.0s' 1 2 3 4 5 6 7 8)"
   secret() { # secret <entrée> <paramètres…> : le script, avec l'entrée donnée
-    lancer_entree "$1" env PATH="$FAUX:$PATH" ATELIER_SECRETS="$DOSSIER" bash "$S" "${@:2}"
+    lancer_entree "$1" env PATH="$FAUX:$PATH" ATELIER_SECRETS="$DOSSIER" ATELIER_CLES="$CLES" bash "$S" "${@:2}"
   }
 
   # Mauvais nom.
@@ -1610,6 +1633,62 @@ section_atelier_secret() {
   printf '%s\n' "$TOK2" | cmp -s - "$DOSSIER/MEMOIRE_TOKEN" || fail "le jeton n'a pas été remplacé"
   [ "$(ls -A "$DOSSIER" | wc -l)" -eq 2 ] || fail "fichiers en trop dans le dossier des secrets : $(ls -A "$DOSSIER")"
   ok "jeton rangé (0600 dans un dossier 0700 sous Linux), remplacé sans reste, jamais affiché"
+
+  # Le jeton GitHub (D9) : chez le gardien des clés, pas dans /etc/atelier/secrets.
+  GH="github_pat_$(printf 'A1b2C3d4_%.0s' 1 2 3 4 5 6 7 8)"
+  secret "$GH" GITHUB_TOKEN
+  attendu_code 2 "dossier du gardien absent"
+  contient "$SORTIE" "dossier du gardien des clés" "dossier du gardien absent"
+  absent "$SORTIE" "$GH" "dossier du gardien absent : la valeur est affichée"
+  mkdir -p "$CLES"
+  chmod 700 "$CLES"
+  for v in "" "github_pat_" "github_pat_$(printf 'a%.0s' $(seq 1 19))" "github_pat_$(printf 'a%.0s' $(seq 1 256))" "github_pat_aaaaaaaaaaaaaaaaaaaaaa bb" \
+    "github_pat_aaaaaaaaaaaaaaaaaaaa-bb" "ghp_$(printf 'a%.0s' $(seq 1 36))" "$TOK" "xgithub_pat_$(printf 'a%.0s' $(seq 1 30))" "${GH}x y" "pas un jeton"; do
+    secret "$v" GITHUB_TOKEN
+    attendu_code 2 "jeton GitHub refusé"
+    case "$v" in github_pat_?????* | ghp_* | xgithub_pat_*) absent "$SORTIE" "${v:0:20}" "jeton GitHub refusé : la valeur est affichée" ;; esac
+    [ ! -e "$CLES/github-token" ] || fail "une valeur refusée a été écrite chez le gardien"
+  done
+  # Un jeton GitHub n'entre pas sous un nom de la mémoire, ni l'inverse.
+  secret "$GH" MEMOIRE_TOKEN
+  attendu_code 2 "jeton GitHub sous un nom de la mémoire"
+  secret "$TOK" GITHUB_TOKEN
+  attendu_code 2 "jeton de la mémoire sous GITHUB_TOKEN"
+  [ ! -e "$CLES/github-token" ] && [ ! -e "$DOSSIER/GITHUB_TOKEN" ] || fail "un secret au mauvais nom a été écrit"
+  secret "$GH" GITHUB_TOKEN
+  attendu_code 0 "jeton GitHub accepté"
+  absent "$SORTIE" "$GH" "jeton GitHub : la valeur est affichée"
+  contient "$SORTIE" "GITHUB_TOKEN rangé chez le gardien des clés" "jeton GitHub"
+  printf '%s\n' "$GH" | cmp -s - "$CLES/github-token" || fail "github-token : contenu différent du jeton donné"
+  [ ! -e "$DOSSIER/GITHUB_TOKEN" ] || fail "le jeton GitHub est aussi dans /etc/atelier/secrets"
+  if [ -n "$LINUX" ]; then
+    [ "$(stat -c %a "$CLES/github-token")" = 600 ] || fail "github-token : droits $(stat -c %a "$CLES/github-token") au lieu de 600"
+    if [ -n "$EST_ROOT" ] && id atelier-cles > /dev/null 2>&1; then
+      [ "$(stat -c %U:%G "$CLES/github-token")" = atelier-cles:atelier-cles ] || fail "github-token n'est pas à atelier-cles"
+    fi
+  fi
+  # Renouvellement : le nouveau jeton, aucun fichier temporaire laissé.
+  secret "${GH}Z" GITHUB_TOKEN
+  attendu_code 0 "jeton GitHub remplacé"
+  printf '%s\n' "${GH}Z" | cmp -s - "$CLES/github-token" || fail "le jeton GitHub n'a pas été remplacé"
+  [ "$(ls -A "$CLES" | wc -l | tr -d ' ')" = 1 ] || fail "fichiers en trop chez le gardien : $(ls -A "$CLES")"
+  # Saisie masquée au clavier (seulement si `script` fournit un pseudo-terminal) : rien ne s'affiche.
+  # La saisie arrive une seconde après l'invite, comme au clavier (avant, le terminal l'afficherait encore).
+  if [ -n "$LINUX" ] && command -v script > /dev/null 2>&1; then
+    rm -f "$CLES/github-token"
+    CODE=0
+    SORTIE="$({ sleep 1; printf '  %s \n' "$GH"; } | env PATH="$FAUX:$PATH" ATELIER_SECRETS="$DOSSIER" ATELIER_CLES="$CLES" script -qec "bash '$S' GITHUB_TOKEN" /dev/null 2>&1)" || CODE=$?
+    absent "$SORTIE" "$GH" "saisie masquée : la valeur est affichée"
+    if [ -f "$CLES/github-token" ]; then
+      printf '%s\n' "$GH" | cmp -s - "$CLES/github-token" || fail "saisie masquée : jeton écrit différent (espaces non retirées ?)"
+      ok "GITHUB_TOKEN au clavier : saisie masquée, espaces de collage retirées, rien d'affiché"
+    else
+      echo "  (saisie masquée non vérifiée : « script » n'a pas transmis l'entrée au pseudo-terminal ici)"
+    fi
+  else
+    echo "  (saisie masquée : sautée, il faut Linux et la commande « script »)"
+  fi
+  ok "jeton GitHub : refusé hors format (github_pat_…, 20 à 255 caractères) ou sous un autre nom, rangé chez le gardien des clés (0600) et non dans /etc/atelier/secrets, renouvelé sans reste, jamais affiché"
 }
 
 # ====================================================================
@@ -1721,6 +1800,365 @@ EOF
   attendu_code 1 "réseau coupé"
   contient "$SORTIE" "ne répond pas" "réseau coupé"
   ok "403 : limite et heure dites, pas de nouvel appel avant 20 s ; sans en-tête et réseau coupé : messages clairs"
+}
+
+# ====================================================================
+# Section : atelier-ci-journal (atelier-ci journal et relancer, par le gardien des clés)
+# ====================================================================
+
+section_atelier_ci_journal() {
+  local T FAUX TOK G n L
+  etape "atelier-ci journal et relancer : jeton chez le gardien, run de v1 seulement, sortie filtrée, un appel par action toutes les 20 s"
+  besoin jq atelier-ci-journal || return 0
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  mkdir -p "$FAUX" "$T/cles/ssh"
+  faux_flock "$FAUX"
+  # Faux curl de l'API : route selon l'adresse, lit ses réponses dans son dossier
+  # (<route>.body, <route>.code), note chaque appel (méthode, adresse, jeton reçu
+  # sur l'entrée standard ou non, jeton visible dans l'environnement ou non) et
+  # tous ses arguments, à part.
+  cat > "$FAUX/curl" << 'EOF'
+#!/usr/bin/env bash
+D="$(dirname "$0")"
+{ echo APPEL; printf '%s\n' "$@"; } >> "$D/args.log"
+sortie="" entetes="" methode=GET url="" conf=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) sortie="$2"; shift ;;
+    -D) entetes="$2"; shift ;;
+    -X) methode="$2"; shift ;;
+    -H | --max-time | --proto | --max-filesize | -w | -K) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+if [ ! -t 0 ]; then conf="$(cat)"; fi
+printf '%s\n' "$conf" >> "$D/stdin.log"
+case "$conf" in *"Authorization: Bearer github_pat_"*) auth=oui ;; *) auth=non ;; esac
+printf '%s %s auth=%s env=%s\n' "$methode" "$url" "$auth" "$(env | grep -c 'github_pat_')" >> "$D/calls.log"
+if [ -f "$D/reseau-coupe" ]; then printf 000; exit 6; fi
+case "$url" in
+  *"/rerun-failed-jobs") nom=rerun; defaut=201 ;;
+  *"/actions/jobs/"*"/logs") nom=logs; defaut=302 ;;
+  *"/jobs?"*) nom=jobs; defaut=200 ;;
+  *"/actions/runs?"*) nom=runs; defaut=200 ;;
+  "https://blob.invalide.test/"*) nom=blob; defaut=200 ;;
+  *) nom=autre; defaut=404 ;;
+esac
+code="$(cat "$D/$nom.code" 2> /dev/null || echo "$defaut")"
+if [ -n "$entetes" ]; then
+  if [ "$nom" = logs ] && [ "$code" = 302 ]; then
+    printf 'HTTP/2 302\r\nLocation: %s\r\n\r\n' "$(cat "$D/location")" > "$entetes"
+  else
+    : > "$entetes"
+  fi
+fi
+if [ -n "$sortie" ]; then
+  if [ -f "$D/$nom.body" ]; then cat "$D/$nom.body" > "$sortie"; else : > "$sortie"; fi
+fi
+printf '%s' "$code"
+EOF
+  chmod +x "$FAUX/curl"
+  # Le gardien pose PATH sur celui du test (copies_gardien) : flock, jq, awk, sed en viennent.
+  PATH="$FAUX:$PATH" copies_gardien "$T" "$FAUX"
+  G="$T/atelier-cles-serveur"
+  TOK="github_pat_$(printf 'A1b2C3d4_%.0s' 1 2 3 4 5 6 7 8)"
+
+  run_ci() { # run_ci <status> <conclusion|null> [branche] [événement] [dépôt] [id]
+    jq -nc --arg s "$1" --arg c "$2" --arg b "${3:-v1}" --arg e "${4:-push}" --arg r "${5:-moreauremi/dashu}" --arg i "${6:-4242}" \
+      '{workflow_runs: [{id: $i, status: $s, conclusion: (if $c == "null" then null else $c end), head_branch: $b, event: $e,
+        head_repository: {full_name: $r}, head_sha: "abcdef1234567890", display_title: "Atelier : essai", name: "CI"}]}' |
+      sed 's/"id":"\([0-9]*\)"/"id":\1/' > "$FAUX/runs.body"
+  }
+  jobs_ci() {
+    jq -nc '{jobs: [{id: 111, name: "Format", conclusion: "success", steps: []},
+      {id: 222, name: "Clippy et tests", conclusion: "failure",
+       steps: [{name: "Checkout", conclusion: "success"}, {name: "cargo test", conclusion: "failure"}]}]}' > "$FAUX/jobs.body"
+  }
+  appels_ci() { if [ -f "$FAUX/calls.log" ]; then wc -l < "$FAUX/calls.log" | tr -d ' '; else echo 0; fi; }
+  neuf_ci() { # neuf : journaux, réponses et état de fréquence remis à zéro
+    rm -f "$FAUX"/*.log "$FAUX"/*.code "$FAUX/reseau-coupe" "$T"/cles/ci-*
+    printf 'https://blob.invalide.test/journal?sig=abc\n' > "$FAUX/location"
+  }
+  vieillir_ci() { # vieillir : le dernier appel de chaque action date de 60 s
+    printf '%s\n' "$(($(date +%s) - 60))" | tee "$T/cles/ci-journal" > "$T/cles/ci-relancer"
+  }
+  lancer_ci() { executer bash "$T/atelier-ci" "$@"; }
+  journal_gardien() { # le gardien lui-même, sans le client
+    CODE=0
+    SORTIE="$(printf '%s\n' "$1" | bash "$G" 2> /dev/null)" || CODE=$?
+  }
+
+  # Un journal de job : 300 lignes, l'échec, des séquences de terminal, de faux jetons, une fausse clé,
+  # l'erreur de l'étape, puis le ménage de fin de job.
+  {
+    printf '\357\273\2672026-12-11T10:00:00.0000000Z ##[group]Run cargo test\n'
+    for n in $(seq 1 300); do printf '2026-12-11T10:00:%02d.0000000Z ligne-%03d du journal\n' $((n % 60)) "$n"; done
+    printf 'test result: FAILED. 1 passed; 1 failed\r\n'
+    printf "thread 'x' panicked at src/main.rs:1:1:\n"
+    printf '\033[31merror\033[0m: test failed \033]0;titre\007fin\n'
+    printf 'jeton github_pat_%s et ghp_%s et Bearer %s\n' "$(printf 'B%.0s' $(seq 1 30))" "$(printf 'c%.0s' $(seq 1 30))" "$(printf 'd0%.0s' $(seq 1 15))"
+    printf 'cle mem_%s fin\n' "$(printf 'ab%.0s' $(seq 1 32))"
+    printf -- '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----\n'
+    printf '##[error]Process completed with exit code 101.\n'
+    for n in 1 2 3 4 5 6; do printf 'Post job cleanup %d\n' "$n"; done
+  } > "$FAUX/blob.body"
+
+  # --- Le jeton : absent, mal formé. Aucun appel à GitHub.
+  neuf_ci
+  run_ci completed failure
+  jobs_ci
+  lancer_ci journal
+  attendu_code 1 "jeton absent"
+  contient "$SORTIE" "jeton GitHub absent" "jeton absent"
+  contient "$SORTIE" "atelier-secret GITHUB_TOKEN" "jeton absent : le geste"
+  [ "$(appels_ci)" = 0 ] || fail "jeton absent : un appel est parti"
+  for n in "ghp_$(printf 'a%.0s' $(seq 1 36))" "github_pat_court" "github_pat_$(printf 'a%.0s' $(seq 1 20)) x" "mem_$(printf 'a%.0s' $(seq 1 64))" ""; do
+    printf '%s\n' "$n" > "$T/cles/github-token"
+    lancer_ci relancer
+    attendu_code 1 "jeton mal formé"
+    contient "$SORTIE" "n'a pas le bon format" "jeton mal formé"
+    [ -z "$n" ] || absent "$SORTIE" "$n" "jeton mal formé : la valeur est affichée"
+    [ "$(appels_ci)" = 0 ] || fail "jeton mal formé : un appel est parti"
+  done
+  ok "jeton absent ou mal formé : dit avec le geste de Rémi, aucun appel à GitHub, valeur jamais affichée"
+
+  # --- Un run rouge de v1 : le journal, filtré et borné ; le jeton n'est ni dans un argument ni dans l'environnement.
+  printf '%s\n' "$TOK" > "$T/cles/github-token"
+  neuf_ci
+  lancer_ci journal
+  attendu_code 0 "journal d'un run rouge"
+  contient "$SORTIE" "run     : 4242 « Atelier : essai » (abcdef1)" "journal"
+  contient "$SORTIE" "job     : Clippy et tests" "journal : le job en échec, pas le premier"
+  contient "$SORTIE" "étape   : cargo test" "journal : l'étape en échec"
+  contient "$SORTIE" "https://github.com/moreauremi/dashu/actions/runs/4242" "journal : lien"
+  contient "$SORTIE" "test result: FAILED" "journal"
+  contient "$SORTIE" "panicked at src/main.rs" "journal"
+  contient "$SORTIE" "##[error]Process completed with exit code 101." "journal : fin à l'erreur de l'étape"
+  contient "$SORTIE" "ligne-300 du journal" "journal : la fin"
+  contient "$SORTIE" "Post job cleanup 2" "journal : deux lignes après l'erreur"
+  absent "$SORTIE" "Post job cleanup 3" "journal : le ménage de fin de job"
+  absent "$SORTIE" "ligne-001 " "journal : le début du journal"
+  absent "$SORTIE" "ligne-100 " "journal : seulement les 150 dernières lignes"
+  [ "$(grep -c '^20' <<< "$SORTIE")" -le 150 ] || fail "journal : plus de 150 lignes"
+  [ "$(printf '%s' "$SORTIE" | tr -cd '\033\007\r' | wc -c | tr -d ' ')" = 0 ] || fail "journal : séquence de terminal ou retour chariot"
+  contient "$SORTIE" "error: test failed" "journal : le texte reste, sans les séquences"
+  contient "$SORTIE" "[secret retiré]" "journal : secrets masqués"
+  for n in github_pat_BBBB ghp_cccc "$TOK" mem_abab Bearer\ d0d0 MIIEvQ "PRIVATE KEY"; do
+    absent "$SORTIE" "$n" "journal : un secret est resté"
+  done
+  # Les appels : le dernier run de v1 (branche et événement dans l'adresse), puis ses jobs, la redirection, le journal.
+  [ "$(appels_ci)" = 4 ] || fail "journal : $(appels_ci) appels au lieu de 4 : $(cat "$FAUX/calls.log")"
+  mapfile -t L < "$FAUX/calls.log"
+  [ "${L[0]}" = "GET http://api.invalide.test/repos/moreauremi/dashu/actions/runs?branch=v1&event=push&per_page=1 auth=oui env=0" ] ||
+    fail "journal : premier appel : ${L[0]}"
+  [ "${L[1]}" = "GET http://api.invalide.test/repos/moreauremi/dashu/actions/runs/4242/jobs?filter=latest&per_page=100 auth=oui env=0" ] ||
+    fail "journal : deuxième appel : ${L[1]}"
+  [ "${L[2]}" = "GET http://api.invalide.test/repos/moreauremi/dashu/actions/jobs/222/logs auth=oui env=0" ] || fail "journal : troisième appel : ${L[2]}"
+  # La redirection est suivie SANS le jeton (une autre adresse ne le reçoit jamais).
+  [ "${L[3]}" = "GET https://blob.invalide.test/journal?sig=abc auth=non env=0" ] || fail "journal : la redirection a reçu le jeton ou n'est pas suivie : ${L[3]}"
+  ! grep -qF -- "$TOK" "$FAUX/args.log" || fail "le jeton est dans un argument de curl"
+  [ "$(grep -cF -- "Authorization: Bearer $TOK" "$FAUX/stdin.log")" = 3 ] || fail "le jeton devait arriver trois fois par l'entrée standard de curl"
+  [ -z "$(grep -rlF --exclude=github-token -- "$TOK" "$T/cles" 2> /dev/null || true)" ] || fail "le jeton est écrit ailleurs que dans github-token"
+  ok "journal d'un run rouge : job et étape en échec, 150 lignes au plus finissant à l'erreur, terminal et secrets retirés ; jeton par l'entrée standard, jamais en argument ni en environnement ; redirection suivie sans jeton"
+
+  # --- La taille : 16 Kio au plus, la fin gardée.
+  neuf_ci
+  {
+    for n in $(seq 1 400); do printf '%s\n' "$(printf 'x%.0s' $(seq 1 395))"; done
+    printf '##[error]Process completed with exit code 2.\n'
+  } > "$FAUX/blob.body"
+  lancer_ci journal
+  attendu_code 0 "journal long"
+  [ "$(printf '%s' "$SORTIE" | wc -c | tr -d ' ')" -le 17000 ] || fail "journal long : $(printf '%s' "$SORTIE" | wc -c) octets"
+  contient "$SORTIE" "##[error]Process completed with exit code 2." "journal long : la fin est gardée"
+  # Sans ligne « ##[error] » : les 150 dernières lignes.
+  neuf_ci
+  for n in $(seq 1 400); do printf 'ligne-%03d\n' "$n"; done > "$FAUX/blob.body"
+  lancer_ci journal
+  contient "$SORTIE" "ligne-400" "journal sans erreur marquée : la fin"
+  contient "$SORTIE" "ligne-251" "journal sans erreur marquée : 150 lignes"
+  absent "$SORTIE" "ligne-250" "journal sans erreur marquée : pas plus de 150 lignes"
+  ok "journal borné (16 Kio, 150 lignes), fin gardée ; sans « ##[error] », les 150 dernières lignes"
+
+  # --- Pas rouge : le dit, sans demander les jobs ; autre branche, autre dépôt, autre événement, identifiant louche : écartés.
+  neuf_ci
+  run_ci completed success
+  lancer_ci journal
+  attendu_code 0 "run vert"
+  contient "$SORTIE" "n'est pas rouge (success)" "run vert"
+  [ "$(appels_ci)" = 1 ] || fail "run vert : $(appels_ci) appels"
+  neuf_ci
+  run_ci in_progress null
+  lancer_ci journal
+  attendu_code 0 "run en cours"
+  contient "$SORTIE" "n'est pas rouge (en cours : in_progress)" "run en cours"
+  neuf_ci
+  run_ci completed cancelled
+  lancer_ci journal
+  contient "$SORTIE" "n'est pas rouge (cancelled)" "run annulé"
+  for n in "main push moreauremi/dashu" "v1 pull_request moreauremi/dashu" "v1 push autre/depot" "v10 push moreauremi/dashu"; do
+    neuf_ci
+    # shellcheck disable=SC2086 # trois mots voulus
+    run_ci completed failure $n
+    lancer_ci journal
+    attendu_code 1 "run écarté ($n)"
+    contient "$SORTIE" "aucun run de v1" "run écarté ($n)"
+    [ "$(appels_ci)" = 1 ] || fail "run écarté ($n) : $(appels_ci) appels (ni jobs ni journal attendus)"
+    vieillir_ci
+    lancer_ci relancer
+    attendu_code 1 "relance d'un run écarté ($n)"
+    ! grep -q POST "$FAUX/calls.log" || fail "relance d'un run écarté ($n) : un POST est parti"
+  done
+  neuf_ci
+  run_ci completed failure v1 push moreauremi/dashu '4242; id'
+  lancer_ci journal
+  attendu_code 1 "identifiant louche"
+  contient "$SORTIE" "identifiant de run illisible" "identifiant louche"
+  [ "$(appels_ci)" = 1 ] || fail "identifiant louche : $(appels_ci) appels"
+  ok "run vert, en cours, annulé : dit sans appeler les jobs ; autre branche, autre événement, autre dépôt, identifiant louche : écartés (ni journal ni relance)"
+
+  # --- Redirection ou journal en défaut.
+  neuf_ci
+  run_ci completed failure
+  jobs_ci
+  printf 'http://blob.invalide.test/journal\n' > "$FAUX/location"
+  lancer_ci journal
+  attendu_code 1 "redirection en HTTP"
+  contient "$SORTIE" "adresse du journal refusée" "redirection en HTTP"
+  [ "$(appels_ci)" = 3 ] || fail "redirection en HTTP : le journal a été demandé quand même"
+  neuf_ci
+  echo 404 > "$FAUX/blob.code"
+  lancer_ci journal
+  attendu_code 1 "journal expiré"
+  contient "$SORTIE" "introuvable ou trop gros (HTTP 404)" "journal expiré"
+  neuf_ci
+  echo 404 > "$FAUX/logs.code"
+  lancer_ci journal
+  attendu_code 1 "journal 404"
+  contient "$SORTIE" "introuvable (HTTP 404)" "journal 404"
+  neuf_ci
+  printf '{"jobs":[{"id":5,"name":"x","conclusion":"success","steps":[]}]}' > "$FAUX/jobs.body"
+  lancer_ci journal
+  attendu_code 1 "aucun job en échec"
+  contient "$SORTIE" "aucun de ses jobs n'est en échec" "aucun job en échec"
+  ok "redirection hors HTTPS, journal expiré, aucun job en échec : dits clairement, rien d'autre demandé"
+
+  # --- Les erreurs de l'API : dites clairement, le corps de GitHub jamais montré, le jeton jamais cité.
+  jobs_ci
+  for n in "401|refuse le jeton (expiré ou révoqué)" "403|Actions : read and write" "429|limite de l'API" "404|introuvable (HTTP 404)" \
+    "500|GitHub répond HTTP 500"; do
+    neuf_ci
+    printf '{"message":"CANARI-CORPS"}' > "$FAUX/runs.body"
+    echo "${n%%|*}" > "$FAUX/runs.code"
+    lancer_ci journal
+    attendu_code 1 "HTTP ${n%%|*}"
+    contient "$SORTIE" "${n#*|}" "HTTP ${n%%|*}"
+    absent "$SORTIE" CANARI-CORPS "HTTP ${n%%|*} : le corps de la réponse est affiché"
+    absent "$SORTIE" "$TOK" "HTTP ${n%%|*} : le jeton est cité"
+  done
+  neuf_ci
+  : > "$FAUX/reseau-coupe"
+  lancer_ci journal
+  attendu_code 1 "réseau coupé"
+  contient "$SORTIE" "ne répond pas" "réseau coupé"
+  ok "401, 403, 429, 404, 500, réseau coupé : messages clairs, corps de la réponse et jeton jamais affichés"
+
+  # --- Relancer : un POST sur le run rouge de v1, rien sur un run vert ou en cours.
+  neuf_ci
+  run_ci completed failure
+  lancer_ci relancer
+  attendu_code 0 "relance"
+  contient "$SORTIE" "jobs en échec du run 4242 (abcdef1) relancés" "relance"
+  [ "$(appels_ci)" = 2 ] || fail "relance : $(appels_ci) appels au lieu de 2"
+  mapfile -t L < "$FAUX/calls.log"
+  [ "${L[1]}" = "POST http://api.invalide.test/repos/moreauremi/dashu/actions/runs/4242/rerun-failed-jobs auth=oui env=0" ] || fail "relance : ${L[1]}"
+  [ "$(grep -c '^POST' "$FAUX/calls.log")" = 1 ] || fail "relance : un seul POST attendu"
+  ! grep -qF -- "$TOK" "$FAUX/args.log" || fail "relance : le jeton est dans un argument de curl"
+  absent "$SORTIE" "$TOK" "relance : le jeton est affiché"
+  # Le gardien refuse de relancer un run qui n'est pas rouge.
+  for n in "completed success" "in_progress null" "completed cancelled" "queued null"; do
+    neuf_ci
+    # shellcheck disable=SC2086 # deux mots voulus
+    run_ci $n
+    lancer_ci relancer
+    attendu_code 1 "relance d'un run « $n »"
+    contient "$SORTIE" "rien à relancer" "relance d'un run « $n »"
+    ! grep -q '^POST' "$FAUX/calls.log" || fail "relance d'un run « $n » : un POST est parti"
+  done
+  neuf_ci
+  run_ci completed failure
+  echo 403 > "$FAUX/rerun.code"
+  lancer_ci relancer
+  attendu_code 1 "relance refusée par GitHub"
+  contient "$SORTIE" "Actions : read and write" "relance refusée par GitHub"
+  ok "relancer : un seul POST rerun-failed-jobs sur le run rouge de v1 ; run vert, en cours, annulé : aucun POST ; refus de GitHub dit"
+
+  # --- Fréquence : un appel par action toutes les 20 s ; chaque action a sa propre mesure.
+  neuf_ci
+  run_ci completed failure
+  jobs_ci
+  lancer_ci journal
+  attendu_code 0 "premier journal"
+  n="$(appels_ci)"
+  lancer_ci journal
+  attendu_code 1 "second journal tout de suite"
+  contient "$SORTIE" "un appel a eu lieu il y a" "second journal"
+  contient "$SORTIE" "réessaie dans" "second journal"
+  [ "$(appels_ci)" = "$n" ] || fail "second journal : GitHub a été appelé malgré la limite"
+  lancer_ci relancer
+  attendu_code 0 "relance juste après un journal (autre action)"
+  lancer_ci relancer
+  attendu_code 1 "seconde relance tout de suite"
+  contient "$SORTIE" "un appel a eu lieu il y a" "seconde relance"
+  [ "$(grep -c '^POST' "$FAUX/calls.log")" = 1 ] || fail "seconde relance : un second POST est parti"
+  vieillir_ci
+  lancer_ci journal
+  attendu_code 0 "journal après 20 s"
+  # Un appel refusé n'est pas un appel : la mesure ne repart pas de zéro.
+  printf '%s\n' "$(($(date +%s) - 15))" > "$T/cles/ci-journal"
+  lancer_ci journal
+  attendu_code 1 "journal à 15 s"
+  contient "$SORTIE" "réessaie dans" "journal à 15 s"
+  [ "$(printf '%s' "$SORTIE" | grep -o 'dans [0-9]* s' | grep -o '[0-9]*')" -le 5 ] || fail "journal à 15 s : $SORTIE"
+  ok "un appel par action toutes les 20 s : refusé sans appeler GitHub, le temps à attendre dit, les deux actions comptent à part"
+
+  # --- Formes refusées : par le client, puis par le gardien lui-même. Aucun appel.
+  neuf_ci
+  run_ci completed failure
+  for n in "journal 1" "relancer 4242" "relancer journal" "x" "logs" "rerun" "JOURNAL" "journal; id" '$(id)' "--help" "-v"; do
+    # shellcheck disable=SC2086 # plusieurs mots voulus
+    lancer_ci $n
+    attendu_code 2 "atelier-ci « $n »"
+  done
+  lancer_ci ""
+  attendu_code 2 "atelier-ci avec un paramètre vide"
+  for n in "ci" "ci x" "ci journal x" "ci relancer 4242" "ci logs" "ci rerun" "ci journal relancer" "ci Journal" "ci journal; id" "cj journal" \
+    "ci api" "ci run 4242" "ci /repos/x" "ci journal main" "ci journal  v1 2"; do
+    journal_gardien "$n"
+    contient "$SORTIE" "@@code 2" "gardien « $n »"
+  done
+  [ "$(appels_ci)" = 0 ] || fail "formes refusées : GitHub a été appelé"
+  ! ls "$T"/cles/ci-* > /dev/null 2>&1 || fail "formes refusées : la mesure de fréquence a bougé"
+  ok "atelier-ci : 12 formes refusées par le client, 15 par le gardien (code 2), GitHub jamais appelé"
+
+  # --- Le script : une seule adresse d'API et un seul dépôt écrits en dur, le jeton seulement sur l'entrée standard de curl.
+  [ "$(grep -c '^API="https://api.github.com"$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : adresse de l'API non écrite en dur"
+  [ "$(grep -c '^DEPOT_API=moreauremi/dashu$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : dépôt de l'API non écrit en dur"
+  [ "$(grep -c 'Authorization' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : l'en-tête Authorization doit apparaître une fois"
+  grep -qF "HTTP=\"\$(printf 'header = \"Authorization: Bearer %s\"\\n' \"\$JETON\" |" deploy/atelier/atelier-cles-serveur ||
+    fail "atelier-cles-serveur : le jeton ne passe plus par printf vers l'entrée standard de curl"
+  [ -z "$(grep -n 'JETON' deploy/atelier/atelier-cles-serveur | grep -E 'echo|printf|journal "|-H |--header|-u ' | grep -vF "printf 'header = ")" ] ||
+    fail "atelier-cles-serveur : le jeton figure dans un affichage ou un argument"
+  ! grep -nE '^[[:space:]]*set +-[a-zA-Z]*x|xtrace' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : set -x interdit (le jeton)"
+  ! grep -nE '(^|[^A-Za-z_])export +JETON|declare +-x +JETON' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : le jeton ne doit jamais être exporté"
+  [ "$(grep -c -- '-X "\$1"' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : une seule fonction d'appel de l'API"
+  [ "$(grep -cE '^[[:space:]]*api (GET|POST) ' deploy/atelier/atelier-cles-serveur)" = 4 ] || fail "atelier-cles-serveur : les appels de l'API ne sont plus les quatre attendus"
+  grep -q 'api POST "/repos/\$DEPOT_API/actions/runs/\$RUN_ID/rerun-failed-jobs"' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : le seul POST attendu a changé"
+  [ "$(grep -cE '^[[:space:]]*api POST ' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : un seul POST attendu"
+  ok "gardien : adresse et dépôt en dur, Authorization une seule fois (printf vers curl -K -), jamais exporté, un seul POST (rerun-failed-jobs)"
 }
 
 # ====================================================================
