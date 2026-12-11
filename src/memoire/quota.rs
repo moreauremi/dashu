@@ -182,8 +182,12 @@ pub fn valider(releve: &QuotaReleve) -> Result<(), String> {
 }
 
 /// Enregistre un relevé, au plus un par minute par compte et par fenêtre
-/// (sauf à partir du seuil d'alerte : il passe toujours). Rend vrai s'il a
-/// été gardé.
+/// (sauf s'il est plus haut que l'enregistré, ou à partir du seuil
+/// d'alerte : il passe toujours). Rend vrai s'il a été gardé.
+///
+/// Un relevé plus haut passe toujours : sans cela, un relevé périmé arrivé
+/// quelques secondes avant le bon (celui de `get_usage`) faisait jeter le
+/// bon par le répit d'une minute (constaté le 11 décembre 2026).
 ///
 /// Garde-fou : dans une même fenêtre, le pourcentage consommé ne baisse
 /// jamais. Un relevé est donc ignoré (sans erreur) si un relevé existe, si
@@ -202,7 +206,7 @@ pub async fn enregistrer(pool: &SqlitePool, releve: &QuotaReleve, now: i64) -> s
         "INSERT INTO quota (compte, fenetre, pourcentage, resets_at, releve_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (compte, fenetre) DO UPDATE SET
             pourcentage = excluded.pourcentage, resets_at = excluded.resets_at, releve_at = excluded.releve_at
-         WHERE (quota.releve_at <= ? OR excluded.pourcentage >= ?)
+         WHERE (quota.releve_at <= ? OR excluded.pourcentage > quota.pourcentage OR excluded.pourcentage >= ?)
            AND NOT (quota.resets_at > ?
                     AND abs(excluded.resets_at - quota.resets_at) < ?
                     AND excluded.pourcentage < quota.pourcentage)",

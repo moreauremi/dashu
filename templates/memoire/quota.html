@@ -47,7 +47,7 @@
       <div class="mem-window{% if w.stale %} mem-window-stale{% endif %}">
         <div class="mem-window-head"><span>5 heures</span><strong>{{ w.percent }} %</strong></div>
         <progress class="mem-bar{% if w.level == "alerte" %} mem-bar-alerte{% endif %}" value="{{ w.percent }}" max="100" aria-label="Compte {{ account.name }}, 5 heures">{{ w.percent }} %</progress>
-        <p class="muted mem-gap">{{ w.reset }}</p>
+        <p class="muted mem-gap">{{ w.reset }} · {{ w.age }}</p>
       </div>
       {% endif %}
       {% if let Some(w) = account.seven %}
@@ -58,7 +58,7 @@
         <div class="mem-window-head"><span class="muted">Rythme (part écoulée)</span><span class="muted">{{ pace }} %</span></div>
         <progress class="mem-bar mem-bar-pace" value="{{ pace }}" max="100" aria-label="Rythme du compte {{ account.name }}">{{ pace }} %</progress>
         {% endif %}
-        <p class="muted mem-gap">{% if let Some(gap) = w.gap %}{{ gap }} · {% endif %}{{ w.reset }}</p>
+        <p class="muted mem-gap">{% if let Some(gap) = w.gap %}{{ gap }} · {% endif %}{{ w.reset }} · {{ w.age }}</p>
       </div>
       {% endif %}
       {% if account.five.is_none() && account.seven.is_none() %}

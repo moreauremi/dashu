@@ -1285,6 +1285,8 @@ async fn le_quota_par_compte_et_cumule() {
         "5 heures",
         "7 jours",
         "remise à zéro",
+        // L'âge de chaque relevé (le faux service les date de 20 s).
+        "relevé il y a 2", // 20 s, ou 21 selon la seconde
         // Rythme : à mi-fenêtre 50 %, un compte à 62 % est en avance de 12 points.
         "en avance de 12 points",
         "en retard de 20 points",

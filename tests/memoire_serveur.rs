@@ -1211,8 +1211,8 @@ async fn releves_de_quota() {
         .await;
     assert_eq!(r.status, StatusCode::OK);
 
-    // Moins d'une minute après : le relevé précédent reste (sauf alerte).
-    m.post_json("/api/quota", &m.journal, releve(31.0)).await;
+    // Moins d'une minute après : un relevé plus bas ne remplace pas le précédent.
+    m.post_json("/api/quota", &m.journal, releve(29.0)).await;
     let etat = m.get("/api/quota", &m.lecture).await.json();
     assert_eq!(etat["comptes"].as_array().unwrap().len(), 2);
     let perso = etat["comptes"]
@@ -1960,4 +1960,39 @@ async fn les_liens_symboliques_ne_sont_jamais_suivis() {
     assert!(texte.contains("vault/reference/normale.md"));
     assert!(!texte.contains("lien.md"));
     assert!(!texte.contains("SECRET DU SERVEUR") && !texte.contains("PIEGE"));
+}
+
+/// Le 11 décembre 2026 : une barre d'état périmée (8 %) arrive, puis moins
+/// d'une minute après le bon relevé de `get_usage` (40 %). Le répit d'une
+/// minute ne doit pas jeter le bon : un relevé plus haut passe toujours.
+#[tokio::test]
+async fn un_releve_plus_haut_passe_malgre_le_repit_d_une_minute() {
+    use dashu::memoire::modele::QuotaReleve;
+    use dashu::memoire::quota::enregistrer;
+
+    let m = Mem::new().await;
+    let pool = &m.service.pool;
+    let q = |p: f64| QuotaReleve {
+        compte: "compte2".into(),
+        fenetre: FENETRE_5H.into(),
+        pourcentage: p,
+        resets_at: NOW + 3600,
+    };
+    let lire = || async {
+        let (p,): (f64,) = sqlx::query_as("SELECT pourcentage FROM quota WHERE compte = 'compte2'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        p
+    };
+
+    assert!(enregistrer(pool, &q(8.0), NOW).await.unwrap());
+    // 30 secondes plus tard : le bon relevé, plus haut, est gardé.
+    assert!(enregistrer(pool, &q(40.0), NOW + 30).await.unwrap());
+    assert_eq!(lire().await, 40.0);
+    // Un relevé périmé juste après : ignoré.
+    assert!(!enregistrer(pool, &q(8.0), NOW + 40).await.unwrap());
+    assert_eq!(lire().await, 40.0);
+    // Le même chiffre dans la minute : ignoré (répit).
+    assert!(!enregistrer(pool, &q(40.0), NOW + 50).await.unwrap());
 }

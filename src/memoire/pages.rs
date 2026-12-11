@@ -829,8 +829,12 @@ pub struct WindowView {
     gap: Option<String>,
     /// `alerte` (95 % ou plus), sinon vide : la couleur de la barre.
     level: &'static str,
-    /// « se remet à zéro à 10:15 », ou « remise à zéro passée ».
+    /// « remise à zéro 12 déc. 10:15 », ou « remise à zéro passée » pour une
+    /// fenêtre périmée.
     reset: String,
+    /// « relevé il y a 2 h 05 » : l'âge du relevé, pour ne pas croire frais
+    /// un chiffre qui ne l'est pas.
+    age: String,
     /// Relevé périmé : la date de remise à zéro est passée, le compte compte
     /// pour 0 %.
     stale: bool,
@@ -894,7 +898,12 @@ fn window_view(window: &Fenetre, secs: i64, with_pace: bool, now: i64) -> Window
         } else {
             ""
         },
-        reset: format!("remise à zéro {}", stamp_label(lue.resets_at)),
+        reset: if stale {
+            "remise à zéro passée, pas de nouveau relevé".into()
+        } else {
+            format!("remise à zéro {}", stamp_label(lue.resets_at))
+        },
+        age: format!("relevé il y a {}", duration_label(now - window.releve_at)),
         stale,
     }
 }
@@ -1195,6 +1204,19 @@ mod tests {
         assert!(ecole.seven.as_ref().unwrap().stale);
         assert_eq!(ecole.seven.as_ref().unwrap().level, "");
         assert_eq!(ecole.five.as_ref().unwrap().percent, 0);
+        // L'âge du relevé est visible, et la remise à zéro passée est dite.
+        assert_eq!(ecole.seven.as_ref().unwrap().age, "relevé il y a 30 s");
+        assert!(ecole.seven.as_ref().unwrap().reset.contains("passée"));
+        let perso = &view.accounts[0];
+        assert!(
+            perso
+                .seven
+                .as_ref()
+                .unwrap()
+                .reset
+                .starts_with("remise à zéro ")
+        );
+        assert!(!perso.seven.as_ref().unwrap().reset.contains("passée"));
     }
 
     #[test]
