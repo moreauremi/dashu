@@ -36,6 +36,14 @@ case "$COMPTE" in
   *) refuser "compte inconnu" ;;
 esac
 
+# Nom de la session dans l'app Claude (Code) : « Chat (1) » pour compte1,
+# « Chat (2) » pour compte2. Il contient une espace et des parenthèses. tmux
+# lance la commande de new-session sans shell quand elle est donnée en
+# plusieurs arguments après « -- » : `claude` reçoit donc exactement
+# l'argument « Chat (1) », sans guillemet ni échappement à prévoir. Le contrôle
+# plus haut n'accepte que compte1 et compte2.
+NOM_SESSION="Chat (${COMPTE#compte})"
+
 SOCKET="/run/atelier/$COMPTE/tmux"
 CODE="/srv/atelier/code/$COMPTE"
 TMUX_=(/usr/bin/tmux -f /dev/null -S "$SOCKET")
@@ -103,7 +111,7 @@ demarrer() {
   # `--settings <fichier>` APRÈS remote-control (placé avant, le serveur
   # refuse de démarrer, doc).
   "${TMUX_[@]}" new-session -d -s atelier -x 200 -y 50 -c "$CODE" "${env[@]}" -- \
-    /usr/bin/claude remote-control --name "atelier-$COMPTE" --spawn same-dir --permission-mode auto
+    /usr/bin/claude remote-control --name "$NOM_SESSION" --spawn same-dir --permission-mode auto
   # Garder l'écran après la fin de claude ferait vivre le service pour rien :
   # la session tmux finit avec claude, le service aussi, et systemd relance.
 }

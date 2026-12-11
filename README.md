@@ -1092,7 +1092,7 @@ Rémi, administrateur du dépôt, garde tous ses droits (dont `main` et `gh-page
 
 Rémi n'a que quatre gestes :
 
-1. Ouvrir l'app Claude, onglet **Code**, session `atelier-compte1` (ou `atelier-compte2`). Elle est déjà là : le serveur tourne en permanence.
+1. Ouvrir l'app Claude, onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : le serveur tourne en permanence. (Ces noms s'appliquent au prochain redémarrage de chaque serveur ; avant, la session s'appelle encore `atelier-compte1` ou `atelier-compte2`.)
 2. Cliquer **Autoriser** quand l'app le demande : un push (`atelier-push`, l'app montre l'empreinte et le titre du commit), une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`), une modification d'un `CLAUDE.md` ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
 3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. C'est une nouvelle conversation, pas la suite de l'ancienne ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte.
 4. Reconnecter un compte (section suivante), environ une fois par mois.
@@ -1207,7 +1207,7 @@ Sans serveur ni jeton réel, sous Git Bash ou Linux (il faut `bash`, `curl`, `jq
 bash tests/deploy/atelier.sh
 ```
 
-Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret`, `atelier-ci`, `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
+Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret`, `atelier-ci`, `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
 
 ```bash
 sudo bash tests/deploy/atelier.sh --archive dashu-amd64-linux.tar.gz

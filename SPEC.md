@@ -3039,7 +3039,7 @@ Dec 10, 2026 · @Rémi Moreau
 
 Rémi veut le moins de gestes possible : cliquer, et changer de compte quand le quota est dépassé. Voici tout ce qu'il fait, une fois l'atelier installé.
 
-1. **Ouvrir l'app Claude** (PC, Mac ou iPhone), onglet **Code**, session `atelier-compte1` (ou `atelier-compte2`). Elle est déjà là : le serveur tourne en permanence. Une nouvelle conversation se crée depuis l'app, sans rien toucher au serveur.
+1. **Ouvrir l'app Claude** (PC, Mac ou iPhone), onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : le serveur tourne en permanence. Une nouvelle conversation se crée depuis l'app, sans rien toucher au serveur.
 2. **Cliquer « Autoriser »** quand l'app demande une validation : un push (`atelier-push`, avec l'empreinte et le titre du commit), une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`), une modification d'un CLAUDE.md ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
 3. **Changer de compte dans l'app** quand Claude dit « bascule » (alerte du gardien à 95 % et 98 %) ou quand la limite est atteinte. La session de l'autre compte est déjà en ligne : elle repart avec la mémoire commune (le contexte est injecté au démarrage). **C'est une nouvelle conversation, pas la suite de l'ancienne** : l'historique reste chez le compte quitté. Le code commité se récupère sans geste (chaque compte a son dossier de travail, sur la même machine). Le travail non commité reste où il est : le CLAUDE.md de l'atelier demande à Claude de committer avant de dire « bascule ».
 4. **Reconnecter un compte, environ une fois par mois et par compte.** Claude prévient 5 jours avant, avec la date. Le geste : ouvrir la console du conteneur `atelier` dans Proxmox (interface web, utilisable depuis le téléphone) et taper `atelier-connexion compte1` (ou `compte2`) : un lien à ouvrir, un code à coller. La session reprend toute seule. La doc n'indique pas de `/login` depuis l'app (voir « Points ouverts ») : la console reste le seul chemin prévu.
@@ -3113,7 +3113,8 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 **tmux** est un programme qui garde un terminal vivant en arrière-plan ; on peut s'y rattacher pour voir l'écran. La doc de Remote Control conseille tmux ou screen pour qu'une session survive à la déconnexion.
 
 - Service systemd `atelier@.service`, une instance par compte : `atelier@compte1`, `atelier@compte2`, démarrés au boot. Chacun lance, sous `atelier`, une session tmux (un serveur tmux par compte, `tmux -L compte1`) qui contient :
-  `claude remote-control --name atelier-%i --spawn same-dir --permission-mode auto`
+  `claude remote-control --name "Chat (N)" --spawn same-dir --permission-mode auto`
+  où N est le numéro du compte (`compte1` donne `Chat (1)`, `compte2` donne `Chat (2)`) : c'est le nom de la session dans l'app Claude. Le nom contient une espace et des parenthèses ; `atelier-serveur` le passe comme **un seul argument**, tmux lançant la commande sans shell quand elle est donnée en plusieurs arguments après `--`. Un test le vérifie (faux `tmux`, faux `claude`). **Le nouveau nom s'applique au prochain redémarrage de chaque serveur** (avant, la session s'appelle encore `atelier-compte1` ou `atelier-compte2`). Les noms internes ne changent pas : services `atelier`, sockets et sessions tmux, dossiers, profils.
   avec `CLAUDE_CONFIG_DIR=/srv/atelier/profils/%i` et `MEMOIRE_COMPTE=%i` (l'étiquette du compte pour le gardien).
 - `--spawn same-dir` explicite évite la question du mode de création des sessions. Les réglages imposés (étape 7) viennent de `managed-settings.json`. Le drapeau `--settings` ne sert que si l'essai montre que les sessions du serveur ne les reçoivent pas ; s'il sert, il va **après** `remote-control` (placé avant, le serveur refuse de démarrer).
 - **Un dossier de travail par compte** (`/srv/atelier/code/%i`), avec ses clones : la doc dit que la reprise d'un serveur suppose qu'aucun autre `claude remote-control` ne tourne dans le même dossier.
@@ -3286,7 +3287,7 @@ Les conteneurs sont trouvés par leur nom. Révoquer l'atelier pour une cible : 
 
 1. **Lancer la commande de l'étape 1**, sur l'hôte (`root@pve`), avec l'empreinte donnée par l'orchestrateur, et répondre dans l'ordre : le lien Tailscale à ouvrir ; la clé publique à coller sur GitHub (lien affiché) ; la connexion de `compte1`, puis de `compte2` (un lien et un code à coller chacune).
 2. **Les deux gestes uniques** (README, clic par clic) : la règle d'accès Tailscale et l'étiquette `tag:atelier` (texte affiché par `creer.sh`, puis relancer la même commande) ; la règle de branche sur GitHub.
-3. **Ouvrir l'app Claude** > Code > `atelier-compte1`.
+3. **Ouvrir l'app Claude** > Code > **Chat (1)** (compte1) ou **Chat (2)** (compte2).
 
 Sans geste de Rémi : l'orchestrateur écrit le CLAUDE.md du PC dans la note `claude-md-global` de la mémoire ; la première session de chaque compte le propose, Rémi clique.
 

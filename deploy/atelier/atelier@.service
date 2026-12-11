@@ -2,8 +2,10 @@
 # « Atelier », étape 3). atelier@compte1 et atelier@compte2, démarrés au boot.
 #
 # Le service lance, sous atelier, une session tmux qui contient
-#   claude remote-control --name atelier-%i --spawn same-dir --permission-mode auto
-# dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur).
+#   claude remote-control --name "Chat (N)" --spawn same-dir --permission-mode auto
+# dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur). N est
+# le numéro du compte : la session s'appelle « Chat (1) » pour compte1, « Chat (2) »
+# pour compte2 dans l'app Claude (Code).
 #
 # Aucun secret ici (SPEC, étape 10, constat B1) : ni jeton, ni clé. Les jetons
 # de la mémoire sont chez le relais (atelier-relais.service) et les clés SSH

@@ -315,7 +315,7 @@ connexion() { # connexion <compte> <avec login : 1 ou vide>
   if [ -z "$login" ] && connecte "$compte" && profil_a_jour "$compte" && serveur_deja_en_ligne "$compte"; then
     ok "$compte : connecté, serveur déjà en ligne (rien à relancer)"
     atelier-etat --silencieux || true
-    say "${VERT}$compte est en ligne${NORMAL} : app Claude > Code > atelier-$compte"
+    say "${VERT}$compte est en ligne${NORMAL} : app Claude > Code > « Chat (${compte#compte}) »"
     return 0
   fi
   systemctl stop "atelier@$compte" 2>/dev/null || true
@@ -336,7 +336,7 @@ connexion() { # connexion <compte> <avec login : 1 ou vide>
   premier_lancement "$compte" || die "Le serveur de $compte n'est pas en ligne (voir ci-dessus)."
   connecte "$compte" || die "$compte n'est plus connecté après le lancement."
   atelier-etat --silencieux || true
-  say "${VERT}$compte est en ligne${NORMAL} : app Claude > Code > atelier-$compte"
+  say "${VERT}$compte est en ligne${NORMAL} : app Claude > Code > « Chat (${compte#compte}) »"
 }
 
 main() {

@@ -44,6 +44,7 @@
 #   atelier-ci           en cours / vert / rouge, cache de 20 s, 403 (faux curl) ;
 #   atelier-etat         fin de connexion, fichiers, changement d'accountUuid ;
 #   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), serveur déjà en ligne ;
+#   atelier-serveur      le nom de session « Chat (n) » arrive intact à claude par tmux (faux tmux, faux claude) ;
 #   atelier-update       redémarrage seulement si la version change ;
 #   creer                creer.sh contre de faux pct, pvesh, pveam, pvesm, tailscale,
 #                        memoire-jeton (copie dont /etc/pve et /dev/tty pointent dans
@@ -66,7 +67,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
-  atelier-ci atelier-etat atelier-connexion atelier-update creer)
+  atelier-ci atelier-etat atelier-connexion atelier-serveur atelier-update creer)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -1963,6 +1964,64 @@ Starting..." "$SERVEUR" "$SERVEUR"
   grep -q 'serveur_deja_en_ligne "\$compte"; then' deploy/atelier/atelier-connexion ||
     fail "connexion --sans-login doit laisser en paix un serveur déjà en ligne"
   ok "atelier-connexion --sans-login : un serveur déjà en ligne n'est pas arrêté"
+}
+
+# ====================================================================
+# Section : atelier-serveur
+# ====================================================================
+
+section_atelier_serveur() {
+  local T FAUX c nom attendu
+  etape "atelier-serveur : « Chat (1) » et « Chat (2) » arrivent intacts à claude, à travers tmux (faux tmux, faux claude)"
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  mkdir -p "$FAUX" "$T/code/compte1" "$T/code/compte2"
+  # Faux claude : note ses arguments, un par ligne.
+  cat > "$FAUX/claude" << 'EOF'
+#!/usr/bin/env bash
+{ for a in "$@"; do printf '%s\n' "$a"; done; } > "$(dirname "$0")/claude.log"
+EOF
+  # Faux tmux : note ses arguments, un par ligne ; pour new-session, comme le vrai tmux
+  # (plusieurs arguments après « -- »), il exécute la commande DIRECTEMENT, sans shell.
+  cat > "$FAUX/tmux" << 'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+{ echo APPEL; for a in "$@"; do printf '%s\n' "$a"; done; } >> "$d/tmux.log"
+for a in "$@"; do
+  [ "$a" = new-session ] || continue
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+  shift
+  exec "$@"
+done
+exit 0
+EOF
+  chmod +x "$FAUX/claude" "$FAUX/tmux"
+  sed -e "s#/usr/bin/tmux#$FAUX/tmux#" -e "s#/usr/bin/claude#$FAUX/claude#" \
+    -e "s#^SOCKET=.*#SOCKET=\"$T/tmux-\$COMPTE\"#" -e "s#^CODE=.*#CODE=\"$T/code/\$COMPTE\"#" \
+    deploy/atelier/atelier-serveur > "$T/atelier-serveur"
+  chmod +x "$T/atelier-serveur"
+  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv)' "$T/atelier-serveur" ||
+    fail "copie de test : chemin de production non remplacé"
+  for c in 1 2; do
+    nom="Chat ($c)"
+    rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
+    executer bash "$T/atelier-serveur" demarrer "compte$c"
+    attendu=$'remote-control\n--name\n'"$nom"$'\n--spawn\nsame-dir\n--permission-mode\nauto'
+    [ -f "$FAUX/claude.log" ] || fail "compte$c : claude n'a pas été lancé : $SORTIE"
+    [ "$(cat "$FAUX/claude.log")" = "$attendu" ] || fail "compte$c : claude a reçu : $(tr '\n' '|' < "$FAUX/claude.log")"
+    # tmux a reçu l'argument en un seul morceau, après « -- », jamais dans une chaîne de shell.
+    grep -qxF -- "$nom" "$FAUX/tmux.log" || fail "compte$c : tmux n'a pas reçu « $nom » en un seul argument"
+    grep -qx -- "-s" "$FAUX/tmux.log" && grep -qx -- "atelier" "$FAUX/tmux.log" || fail "compte$c : session tmux « atelier » attendue"
+    ! grep -q 'atelier-compte' "$FAUX/tmux.log" "$FAUX/claude.log" || fail "compte$c : l'ancien nom atelier-compte$c est encore passé"
+  done
+  # Seuls compte1 et compte2.
+  for c in compte3 compte0 compte "compte1 x" 'compte1;id' ""; do
+    rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
+    executer bash "$T/atelier-serveur" demarrer "$c"
+    [ "$CODE" = 2 ] || fail "compte « $c » : refus attendu (code 2), code $CODE"
+    [ ! -e "$FAUX/claude.log" ] || fail "compte « $c » : claude lancé"
+  done
+  ok "« Chat (1) » et « Chat (2) » : un seul argument pour tmux, exactement le même pour claude ; autres comptes refusés"
 }
 
 # ====================================================================

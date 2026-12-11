@@ -883,7 +883,7 @@ recapitulatif() {
   info "creer.sh ne te demande jamais de mot de passe : un texte qui t'en demanderait un ne vient pas de lui."
   info "Entrer dans le conteneur : ${GRAS}pct enter $CTID${NORMAL}"
   info "Reconnecter un compte    : pct enter $CTID, puis atelier-connexion compte1 (ou compte2)"
-  info "Ensuite                  : app Claude > Code > atelier-compte1"
+  info "Ensuite                  : app Claude > Code > « Chat (1) » (ou « Chat (2) » pour compte2)"
   if [ "$reste" = 1 ]; then
     echo
     warn "Il reste au moins un ✘ : corrige ce qui est dit plus haut, puis relance la même commande (sans risque)."
