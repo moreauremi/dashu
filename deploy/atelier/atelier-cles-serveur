@@ -10,8 +10,7 @@
 #   ssh/atelier-deploy            clé de déploiement GitHub (écriture)
 #   ssh/atelier-dashu-admin       clé vers dashu-admin (conteneur dashu)
 #   ssh/atelier-memoire-admin     clé vers memoire-admin (conteneur memoire)
-#   ssh/atelier-portfolio         clé vers le pilote du portfolio
-#   ssh/known_hosts               clés d'hôte de dashu, memoire, portfolio
+#   ssh/known_hosts               clés d'hôte de dashu et memoire
 #   depot.git                     dépôt nu, à lui, pour préparer un push
 # Claude, sous atelier, ne peut lire aucun de ces fichiers, ni par chemin, ni
 # par /proc/<pid>/{root,cwd,fd,environ} d'un processus du gardien : l'uid est
@@ -22,7 +21,6 @@
 #
 #   dashu status | logs [N] | restart | update | update-status | backup
 #   memoire status | logs [N] | restart | update | update-status | backup
-#   portfolio etat
 #   push <empreinte de 40 caractères>
 #
 # La sortie est le texte à montrer, puis une dernière ligne « @@code <n> » que
@@ -79,7 +77,7 @@ IFS= read -r -t 30 -n 160 LIGNE || [ -n "$LIGNE" ] || refuser "aucune demande re
 read -r -a A <<<"$LIGNE"
 [ "${#A[@]}" -ge 1 ] || refuser "aucune demande"
 
-# ---------- dashu, memoire, portfolio : SSH à commande forcée ----------
+# ---------- dashu, memoire : SSH à commande forcée ----------
 
 ssh_cible() { # ssh_cible <hôte> <utilisateur> <clé> <envoi>
   local code=0
@@ -200,10 +198,6 @@ push() { # push <empreinte>
 
 case "${A[0]}" in
   dashu | memoire) admin "${A[@]}" ;;
-  portfolio)
-    [ "${#A[@]}" -eq 2 ] && [ "${A[1]}" = etat ] || refuser "portfolio : seule l'action etat existe"
-    ssh_cible portfolio portfolio atelier-portfolio etat
-    ;;
   push) push "${A[@]:1}" ;;
   *) refuser "demande inconnue (${A[0]})" ;;
 esac

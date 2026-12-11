@@ -1,39 +1,82 @@
 #!/usr/bin/env bash
-# État du portfolio depuis l'atelier, en lecture seule (SPEC, « Atelier »,
-# étape 9, décision D6) :
+# Le portfolio est-il en ligne ? (SPEC, « Atelier », étape 9, décision D6,
+# changée par Rémi le 11 décembre 2026.)
 #
-#   atelier-portfolio etat
+#   atelier-portfolio
 #
-# Une seule action : `etat`, celle que le pilote du portfolio (dépôt du
-# portfolio, conteneur portfolio) sert déjà par `ssh portfolio@portfolio etat`.
-# Passe par le gardien des clés (atelier-cles-appel), qui seul détient la clé
-# atelier-portfolio, à part de toutes les autres ; côté portfolio, cette clé
-# est limitée à la commande forcée du pilote
-# (restrict,from="<IP de l'atelier>",command="…"). Rien qui publie, republie
-# ou revient en arrière : l'atelier ne touche jamais au site.
+# Aucun argument. Une seule requête HTTPS « GET » vers l'adresse fixe
+# https://remim.me/, une ligne en réponse :
 #
-# À vérifier sur place : la commande forcée exacte du pilote (dans le dépôt
-# du portfolio, absent de ce PC) et l'utilisateur SSH (`portfolio`, d'après
-# la SPEC). Si le pilote demande un autre mot que `etat`, seul le gardien
-# (atelier-cles-serveur) change.
+#   portfolio : en ligne (200, 180 ms)
+#   portfolio : hors ligne (délai dépassé)
+#   portfolio : hors ligne (503)
 #
-# Hors du bac à sable (sandbox.excludedCommands) : fichier de root, PATH fixe,
-# chemins absolus, aucun paramètre libre.
+# Code de sortie : 0 si le site répond 2xx ou 3xx, 1 sinon, 2 si on lui passe
+# un argument. Ni clé, ni jeton, ni SSH, ni accès au conteneur portfolio :
+# le constat du 11 décembre est que ce conteneur n'a aucune commande SSH à
+# laquelle brancher l'atelier (la seule clé de l'utilisateur portfolio est
+# celle du Mac, avec git-shell) et que le pilote n'a qu'une API web à jeton.
+# Rémi veut seulement savoir si le site est en ligne.
+#
+# Choix : HORS du bac à sable (sandbox.excludedCommands), comme les autres
+# atelier-*. Raison : la solution « dans le bac à sable » demanderait
+# d'ajouter remim.me à sandbox.network.allowedDomains, ce qui ouvrirait ce
+# domaine à toutes les commandes de Claude (curl, git, pip…) pour une seule
+# requête de lecture. Hors du bac à sable, le réseau du bac à sable ne bouge
+# pas et la commande se limite à ce fichier de root :
+#   - appartient à root, PATH fixe, chemins absolus ;
+#   - curl est lancé sous « env -i » (aucune variable de l'appelant : ni
+#     proxy, ni CURL_CA_BUNDLE, ni HOME) avec -q en premier argument (pas de
+#     ~/.curlrc), HTTPS seulement, aucune redirection suivie, pas de -k,
+#     5 secondes au plus ;
+#   - l'adresse est écrite ici : aucun paramètre libre.
+#
+# Les tests (tests/deploy/atelier.sh) en font une copie où CURL et URL sont
+# remplacés (sed) : ce script ne lit aucune variable d'environnement.
 set -euo pipefail
 set -f
 export PATH="/usr/bin:/bin"
 export LC_ALL=C.UTF-8
 
 NOM=atelier-portfolio
-APPEL=/usr/local/lib/atelier/atelier-cles-appel
+CURL=/usr/bin/curl
+URL="https://remim.me/"
 
-refuser() {
-  echo "$NOM : $1" >&2
-  echo "action possible : etat (lecture seule)" >&2
+if [ $# -ne 0 ]; then
+  echo "$NOM : aucun argument (il dit seulement si le portfolio est en ligne)." >&2
   exit 2
+fi
+
+code=0
+sortie="$(/usr/bin/env -i PATH="$PATH" LC_ALL=C.UTF-8 "$CURL" -q --silent \
+  --proto '=https' --max-redirs 0 --connect-timeout 5 --max-time 5 \
+  --output /dev/null --write-out '%{http_code} %{time_total}' "$URL" 2>/dev/null </dev/null)" || code=$?
+
+if [ "$code" -ne 0 ]; then
+  case "$code" in
+    28) raison="délai dépassé" ;;
+    6 | 7) raison="injoignable" ;;
+    35 | 51 | 58 | 60 | 77 | 83) raison="certificat ou TLS refusé" ;;
+    *) raison="erreur curl $code" ;;
+  esac
+  echo "portfolio : hors ligne ($raison)"
+  exit 1
+fi
+
+http="${sortie%% *}"
+duree="${sortie#* }"
+[[ "$http" =~ ^[0-9]{3}$ ]] && [[ "$duree" =~ ^[0-9]+\.?[0-9]*$ ]] || {
+  echo "portfolio : hors ligne (réponse illisible)"
+  exit 1
 }
+entier="${duree%%.*}"
+frac="${duree#*.}"
+[ "$frac" != "$duree" ] || frac=0
+ms=$((10#$entier * 1000 + 10#${frac:0:3}))
 
-[ $# -eq 1 ] || refuser "une seule action attendue"
-[ "$1" = etat ] || refuser "action refusée (seul « etat » existe ici)"
-
-exec "$APPEL" "portfolio etat"
+if [ "$http" -ge 200 ] && [ "$http" -lt 400 ]; then
+  echo "portfolio : en ligne ($http, $ms ms)"
+  exit 0
+fi
+echo "portfolio : hors ligne ($http)"
+exit 1

@@ -25,7 +25,7 @@
 #    5. la mémoire (conteneur « memoire ») : memoire-admin de ce commit posé ;
 #    6. les jetons de la mémoire, du conteneur memoire au conteneur atelier,
 #       sans jamais passer par l'écran ;
-#    7. les clés SSH à commande forcée vers dashu, la mémoire et le portfolio,
+#    7. les clés SSH à commande forcée vers dashu et la mémoire,
 #       générées sous atelier-cles (le gardien des clés), jamais sous atelier ;
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
 #    9. les services et les timers ; 9 bis : le bac à sable complet (jamais
@@ -45,15 +45,12 @@
 #     jamais évaluée (ni eval, ni source, ni nom de fichier venu d'un conteneur) ;
 #   - une clé publique lue dans l'atelier doit être une seule ligne
 #     « ssh-ed25519 <base64> [commentaire] », son IP Tailscale une adresse
-#     100.64.0.0/10 : sinon rien n'est écrit chez dashu, la mémoire ou le
-#     portfolio ;
+#     100.64.0.0/10 : sinon rien n'est écrit chez dashu ou la mémoire ;
 #   - les jetons vont de `memoire-jeton creer` à `atelier-secret` par un seul
 #     tube : ni variable, ni argument, ni fichier, ni écran.
 #
 # Réglages possibles (variables d'environnement, pour un homelab différent) :
 #   ATELIER_PONT          pont réseau du conteneur (vmbr0)
-#   PORTFOLIO_PILOTE      chemin de la commande forcée du pilote du portfolio
-#                         (sinon lue dans ses authorized_keys, voir l'étape 7)
 #
 # Tout le script est dans des fonctions, appelées par la dernière ligne : avec
 # « curl … | bash », bash lit ainsi tout le script avant d'agir.
@@ -488,12 +485,11 @@ regle_tailscale() {
   "tagOwners": { "tag:atelier": ["autogroup:admin"] },
   "hosts": {
     "dashu": "$(ip_de dashu)",
-    "memoire": "$(ip_de memoire)",
-    "portfolio": "$(ip_de portfolio)"
+    "memoire": "$(ip_de memoire)"
   },
   "acls": [
     { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
-    { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"] }
+    { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22"] }
   ]
 EOF
   echo
@@ -618,7 +614,7 @@ poser_jetons() {
   exit "$tous"
 }
 
-# ---------- 7. Clés SSH vers dashu, la mémoire et le portfolio ----------
+# ---------- 7. Clés SSH vers dashu et la mémoire ----------
 
 # Clé de l'atelier, générée dans l'atelier sous atelier-cles si elle manque.
 # Écrit la clé publique, validée et sans commentaire.
@@ -695,23 +691,8 @@ autoriser() { # autoriser <nom du conteneur> <utilisateur> <fichier de clé> <co
   return "$fait"
 }
 
-# Commande forcée du pilote du portfolio : PORTFOLIO_PILOTE, sinon la seule
-# commande forcée (un chemin, sans espace) des autres clés de portfolio.
-# À vérifier sur place : le chemin du pilote (son dépôt n'est pas ici).
-pilote_portfolio() { # pilote_portfolio <conteneur> <authorized_keys>
-  local p
-  if [ -n "${PORTFOLIO_PILOTE:-}" ]; then
-    p="$PORTFOLIO_PILOTE"
-  else
-    p="$(pct exec "$1" -- cat "$2" </dev/null 2>/dev/null | grep -v ' atelier-portfolio$' |
-      sed -nE 's/^(.*,)?command="([^" ]+)".*$/\2/p' | sort -u || true)"
-  fi
-  [[ "$p" =~ ^/[A-Za-z0-9/._-]+$ ]] && [[ "$p" != *..* ]] || return 1
-  printf '%s' "$p"
-}
-
 poser_cles() {
-  local rc tous=3 pid home ak pilote
+  local rc tous=3
   IP_ATELIER="$(dans tailscale ip -4 </dev/null 2>/dev/null | head -n 1 || true)"
   ip_tailscale_valide "$IP_ATELIER" || echec "Adresse Tailscale de l'atelier absente ou invalide : aucune clé n'est autorisée."
   info "from=\"$IP_ATELIER\" sur chaque ligne autorisée."
@@ -731,29 +712,6 @@ poser_cles() {
   autoriser memoire root atelier-memoire-admin /usr/local/sbin/memoire-admin /root/.ssh/authorized_keys || rc=$?
   case "$rc" in 3) ;; 0) [ "$tous" = 1 ] || tous=0 ;; *) tous=1 ;; esac
 
-  # Le portfolio : le pilote, sous l'utilisateur portfolio, réduit à « etat »
-  # (décision D6) côté serveur aussi : SSH_ORIGINAL_COMMAND est imposé.
-  rc=1
-  pid="$(par_nom portfolio)"
-  if [ -z "$pid" ]; then
-    warn "Conteneur « portfolio » introuvable."
-  else
-    home="$(pct exec "$pid" -- getent passwd portfolio </dev/null 2>/dev/null | cut -d: -f6 || true)"
-    if ! [[ "$home" =~ ^/[A-Za-z0-9/._-]+$ ]] || [[ "$home" == *..* ]]; then
-      warn "Utilisateur portfolio introuvable dans le conteneur portfolio."
-    else
-      ak="$home/.ssh/authorized_keys"
-      if ! pilote="$(pilote_portfolio "$pid" "$ak")"; then
-        warn "Commande forcée du pilote du portfolio introuvable : relance avec PORTFOLIO_PILOTE=<chemin> (dépôt du portfolio)."
-      else
-        info "pilote du portfolio : $pilote"
-        rc=0
-        autoriser portfolio portfolio atelier-portfolio "env SSH_ORIGINAL_COMMAND=etat $pilote etat" "$ak" || rc=$?
-      fi
-    fi
-  fi
-  case "$rc" in 3) ;; 0) [ "$tous" = 1 ] || tous=0 ;; *) tous=1 ;; esac
-
   # shellcheck disable=SC2015 # ok() réussit toujours : le « || » ne sert qu'à l'échec de la commande
   # Essai réel, en lecture seule, depuis le compte atelier.
   if [ "$tous" != 1 ]; then
@@ -761,9 +719,14 @@ poser_cles() {
       ok "atelier-dashu status répond" || { warn "atelier-dashu status ne répond pas."; tous=1; }
     sous_atelier /usr/local/bin/atelier-memoire status </dev/null >/dev/null 2>&1 &&
       ok "atelier-memoire status répond" || { warn "atelier-memoire status ne répond pas."; tous=1; }
-    sous_atelier /usr/local/bin/atelier-portfolio etat </dev/null >/dev/null 2>&1 &&
-      ok "atelier-portfolio etat répond" || { warn "atelier-portfolio etat ne répond pas."; tous=1; }
   fi
+  # Le portfolio n'a ni clé ni accès : une seule requête HTTPS vers remim.me.
+  # Un site qui ne répond pas avertit seulement, sans mettre l'étape en ✘ (il
+  # peut être arrêté pour une autre raison ; rien ici ne dépend de lui).
+  # shellcheck disable=SC2015 # ok() réussit toujours : le « || » ne sert qu'à l'échec de la commande
+  sous_atelier /usr/local/bin/atelier-portfolio </dev/null >/dev/null 2>&1 &&
+    ok "atelier-portfolio : le portfolio est en ligne" ||
+    warn "atelier-portfolio : le portfolio ne répond pas (remim.me). Sans gravité pour l'atelier."
   exit "$tous"
 }
 
@@ -954,7 +917,7 @@ main() {
   etape 4b "Règle d'accès Tailscale (tag:atelier)" regle_tailscale 4
   etape 5 "La mémoire (memoire-admin)" preparer_memoire 1
   etape 6 "Jetons de la mémoire" poser_jetons 3 5
-  etape 7 "Clés SSH vers dashu, la mémoire et le portfolio" poser_cles 3 4 5
+  etape 7 "Clés SSH vers dashu et la mémoire" poser_cles 3 4 5
   etape 8 "GitHub (clé de déploiement)" configurer_github 3
   etape 9 "Services" configurer_services 3
   etape 9b "Bac à sable" verifier_bac_a_sable 3

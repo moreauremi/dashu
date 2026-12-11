@@ -35,7 +35,7 @@
 # Sections des scripts du serveur (deploy/atelier) :
 #   atelier-statique     bash -n, bits d'exécution, shellcheck, managed-settings.json
 #                        (six hooks par chemin absolu, excludedCommands, réglages imposés) ;
-#   atelier-commandes    atelier-dashu, -memoire, -portfolio jusqu'au gardien des
+#   atelier-commandes    atelier-dashu, -memoire, -portfolio (en ligne ?) jusqu'au gardien des
 #                        clés (faux socat qui lance le vrai serveur, faux ssh) ;
 #   gardien              atelier-push et le gardien contre de faux dépôts GitHub
 #                        locaux : seul le commit demandé part, vers v1 seulement,
@@ -489,6 +489,7 @@ EOF
     'cd /tmp && atelier-dashu status' 'X=1 atelier-dashu status' '/usr/local/bin/atelier-dashu status' \
     'atelier-dashu $(id)' 'atelier-dashu `id`' $'atelier-dashu status\nid' 'atelier-dashu status &' \
     'atelier-dashu "status"' 'atelier-dashu epingler x' 'atelier-portfolio etat; id' 'atelier-portfolio status' \
+    'atelier-portfolio etat' 'atelier-portfolio; id' 'atelier-portfolio x' \
     'atelier-push HEAD' 'atelier-push 0123456' 'atelier-push 0123456789abcdef0123456789abcdef01234567 main' \
     'atelier-push 0123456789abcdef0123456789abcdef01234567; id' 'bash -c "atelier-dashu status"' \
     'echo status | socat - UNIX-CONNECT:/run/atelier-cles/socket' '/usr/local/lib/atelier/atelier-cles-appel "push x"' \
@@ -497,7 +498,7 @@ EOF
   done
   # Formes permises, seules et telles quelles.
   for c in 'atelier-dashu status' 'atelier-dashu logs' 'atelier-dashu logs 120' 'atelier-memoire restart' \
-    'atelier-memoire backup' 'atelier-dashu update-status' 'atelier-portfolio etat' '  atelier-dashu status  ' \
+    'atelier-memoire backup' 'atelier-dashu update-status' 'atelier-portfolio' '  atelier-portfolio ' '  atelier-dashu status  ' \
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 12 --cinq-reset 2026-12-10T15:30:00Z --sept 2 --sept-reset 2026-12-14T09:00:00Z' \
     'git status' 'ls -la' 'cargo test' 'echo pushing the button' 'npm run push' 'git commit -m "mise a jour du gitignore"' \
     'git log --oneline' 'git pull origin v1' 'git fetch --all' 'gitpush' 'atelier-ci'; do
@@ -997,7 +998,7 @@ for c in tous:
 
 # Hors du bac à sable : seulement les commandes de root à liste fixe ; plus
 # jamais git push (constats I1 et B1).
-attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio *", "atelier-push *",
+attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *",
                   "/usr/local/lib/atelier/hooks/memoire-releve.sh *"])
 sb = d.get("sandbox", {})
 exclues = sb.get("excludedCommands")
@@ -1209,7 +1210,7 @@ section_atelier_statique() {
 
 section_atelier_commandes() {
   local T FAUX n a L k
-  etape "Commandes : atelier-dashu, atelier-memoire, atelier-portfolio jusqu'au gardien des clés (faux socat, faux ssh)"
+  etape "Commandes : atelier-dashu, atelier-memoire jusqu'au gardien des clés (faux socat, faux ssh) ; atelier-portfolio (faux curl)"
   T="$(nouveau_tmp)"
   FAUX="$T/bin"
   mkdir -p "$FAUX" "$T/cles/ssh"
@@ -1224,7 +1225,6 @@ EOF
   copies_gardien "$T" "$FAUX"
   : > "$T/cles/ssh/atelier-dashu-admin"
   : > "$T/cles/ssh/atelier-memoire-admin"
-  : > "$T/cles/ssh/atelier-portfolio"
 
   refuse() { # refuse <script> [arguments…]
     : > "$FAUX/appels.log"
@@ -1248,7 +1248,7 @@ EOF
     for a in BatchMode=yes StrictHostKeyChecking=yes IdentitiesOnly=yes; do
       grep -qx -- "$a" "$FAUX/appels.log" || fail "$s : option $a absente"
     done
-    grep -qx -- "$T/cles/ssh/atelier-$([ "$hote" = portfolio ] && echo portfolio || echo "$hote-admin")" "$FAUX/appels.log" ||
+    grep -qx -- "$T/cles/ssh/atelier-$hote-admin" "$FAUX/appels.log" ||
       fail "$s : la clé du gardien n'est pas celle attendue"
   }
 
@@ -1274,15 +1274,69 @@ EOF
     ok "$n : 21 demandes refusées sans ssh, six actions transmises telles quelles par le gardien, avec SA clé"
   done
 
-  for a in "" status ETAT "etat; id" logs restart backup; do refuse atelier-portfolio "$a"; done
-  refuse atelier-portfolio
-  refuse atelier-portfolio etat x
-  accepte atelier-portfolio etat portfolio portfolio etat
-  ok "atelier-portfolio : seul « etat » passe, lu en lecture seule"
+  # atelier-portfolio : plus de gardien ni de clé, un seul « GET » vers remim.me (faux curl).
+  local P="$T/portfolio" CURLS
+  CURLS="$P/curl.log"
+  mkdir -p "$P"
+  grep -qx 'URL="https://remim.me/"' deploy/atelier/atelier-portfolio || fail "atelier-portfolio : l'adresse fixe a changé"
+  ! grep -qE 'atelier-cles-appel|ssh|APPEL=' deploy/atelier/atelier-portfolio ||
+    fail "atelier-portfolio : plus aucun gardien des clés ni SSH ici"
+  cat > "$P/curl" << 'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+{ echo APPEL; for a in "$@"; do printf '%s\n' "$a"; done; echo "ENV:$(env | grep -cE '^(HTTPS?_PROXY|CURL_CA_BUNDLE|ALL_PROXY|CANARI)=')"; } >> "$d/curl.log"
+[ ! -f "$d/curl.exit" ] || exit "$(cat "$d/curl.exit")"
+printf '%s' "$(cat "$d/curl.reponse")"
+EOF
+  chmod +x "$P/curl"
+  sed -e "s#^CURL=.*#CURL=$P/curl#" -e "s#^URL=.*#URL=\"https://faux.invalide/\"#" deploy/atelier/atelier-portfolio > "$P/atelier-portfolio"
+  chmod +x "$P/atelier-portfolio"
+  portfolio() { # portfolio <code attendu> <phrase attendue> <réponse du faux curl> [code de sortie de curl]
+    : > "$CURLS"
+    rm -f "$P/curl.exit"
+    printf '%s' "$3" > "$P/curl.reponse"
+    [ -z "${4:-}" ] || printf '%s' "$4" > "$P/curl.exit"
+    executer env CANARI=1 HTTPS_PROXY=http://pirate.invalide:3128 CURL_CA_BUNDLE=/tmp/pirate bash "$P/atelier-portfolio"
+    [ "$CODE" = "$1" ] || fail "atelier-portfolio : code $CODE au lieu de $1 : $SORTIE"
+    [ "$SORTIE" = "$2" ] || fail "atelier-portfolio : « $SORTIE » au lieu de « $2 »"
+    [ "$(grep -c '^APPEL$' "$CURLS")" = 1 ] || fail "atelier-portfolio : une seule requête attendue"
+  }
+  portfolio 0 "portfolio : en ligne (200, 180 ms)" "200 0.180123"
+  portfolio 0 "portfolio : en ligne (301, 1002 ms)" "301 1.002000"
+  portfolio 0 "portfolio : en ligne (204, 7 ms)" "204 0.007"
+  portfolio 0 "portfolio : en ligne (200, 3000 ms)" "200 3"
+  portfolio 1 "portfolio : hors ligne (503)" "503 0.050000"
+  portfolio 1 "portfolio : hors ligne (404)" "404 0.050000"
+  portfolio 1 "portfolio : hors ligne (délai dépassé)" "000 5.000000" 28
+  portfolio 1 "portfolio : hors ligne (injoignable)" "" 7
+  portfolio 1 "portfolio : hors ligne (certificat ou TLS refusé)" "" 60
+  portfolio 1 "portfolio : hors ligne (erreur curl 56)" "" 56
+  portfolio 1 "portfolio : hors ligne (réponse illisible)" "n'importe quoi"
+  # Les options de curl : -q d'abord, HTTPS seulement, rien de suivi, 5 s, ni -k ni -L ; aucune variable de l'appelant.
+  portfolio 0 "portfolio : en ligne (200, 10 ms)" "200 0.010"
+  mapfile -t L < "$CURLS"
+  [ "${L[1]}" = -q ] || fail "atelier-portfolio : -q doit être le premier argument de curl (vu : ${L[1]})"
+  [ "${L[${#L[@]} - 2]}" = "https://faux.invalide/" ] || fail "atelier-portfolio : l'adresse n'est pas le dernier argument"
+  [ "${L[${#L[@]} - 1]}" = "ENV:0" ] || fail "atelier-portfolio : curl voit une variable de l'appelant (${L[${#L[@]} - 1]})"
+  for a in '=https' '--max-redirs' '0' '--max-time' '5' '--connect-timeout'; do
+    printf '%s\n' "${L[@]}" | grep -qxF -- "$a" || fail "atelier-portfolio : « $a » absent des arguments de curl"
+  done
+  ! printf '%s\n' "${L[@]}" | grep -qxE -- '-k|--insecure|-L|--location|-x|--proxy|--config|-K' ||
+    fail "atelier-portfolio : option de curl interdite"
+  # Un argument, quel qu'il soit : refusé (code 2), aucune requête.
+  for a in etat status "" -v https://example.com 'x; id' --version; do
+    : > "$CURLS"
+    executer bash "$P/atelier-portfolio" "$a"
+    [ "$CODE" = 2 ] || fail "atelier-portfolio « $a » : refus attendu (code 2), code $CODE : $SORTIE"
+    [ ! -s "$CURLS" ] || fail "atelier-portfolio « $a » : une requête est partie malgré le refus"
+  done
+  executer bash "$P/atelier-portfolio" etat x
+  [ "$CODE" = 2 ] || fail "atelier-portfolio avec deux arguments : code $CODE"
+  ok "atelier-portfolio : en ligne (2xx, 3xx) ou hors ligne (4xx, 5xx, délai, TLS), curl -q sous env -i, un argument refusé"
 
   # Le gardien lui-même refuse ce que les clients ne lui enverraient jamais.
   local d
-  for d in "dashu status; id" "dashu epingler" "memoire restore" "portfolio status" "portfolio etat x" "jeton creer" \
+  for d in "dashu status; id" "dashu epingler" "memoire restore" "portfolio status" "portfolio etat" "portfolio etat x" "jeton creer" \
     "DASHU status" "push" "push 0123" "push main" "ssh dashu" "$(printf 'a%.0s' $(seq 1 130))"; do
     : > "$FAUX/appels.log"
     CODE=0
@@ -1297,7 +1351,7 @@ EOF
   [ "$CODE" = 1 ] || fail "clé absente : code $CODE"
   contient "$SORTIE" "relance creer.sh" "clé absente"
   [ ! -s "$FAUX/appels.log" ] || fail "clé absente : ssh lancé"
-  ok "gardien : 12 demandes refusées (code 2, aucun ssh), clé absente signalée"
+  ok "gardien : 13 demandes refusées (code 2, aucun ssh), clé absente signalée"
 }
 
 # Copies de test du gardien, de son client et des commandes : les constantes de
@@ -1315,13 +1369,13 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
   chmod +x "$FAUX/socat"
   sed -e "s#^SOCKET=.*#SOCKET=$T/atelier-cles.sock#" -e "s#^SOCAT=.*#SOCAT=$FAUX/socat#" \
     -e 's#\[ -S "\$SOCKET" \]#[ -n "$SOCKET" ]#' deploy/atelier/atelier-cles-appel > "$T/atelier-cles-appel"
-  for n in atelier-dashu atelier-memoire atelier-portfolio atelier-push; do
+  for n in atelier-dashu atelier-memoire atelier-push; do
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
       "deploy/atelier/$n" > "$T/$n"
   done
   # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
   chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
-    "$T/atelier-portfolio" "$T/atelier-push"
+    "$T/atelier-push"
   ! grep -E '^[^#]*(/usr/bin/ssh|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
     fail "copie de test : chemin de production non remplacé"
 }
@@ -2095,6 +2149,7 @@ runuser_cmd() { # runuser_cmd <ctid> -u <utilisateur> -- <commande…>
       exit 0
       ;;
     sh) shift; sh_c "$c" "$u" "$@" ;;
+    /usr/local/bin/atelier-portfolio) [ ! -e "$ST/portfolio-hors-ligne" ] || exit 1; exit 0 ;;
     /usr/local/bin/atelier-* | claude) exit 0 ;;
   esac
   echo "faux pct : commande runuser non prévue : $*" >&2
@@ -2343,7 +2398,7 @@ section_creer() {
     shift
     sed -e "s#/etc/pve#$st/pve#g" -e "s#/dev/tty#$st/tty#g" deploy/atelier/creer.sh > "$st/creer.sh"
     CODE=0
-    env FAUX_ST="$st" FAUX_FIX="$FIX" PATH="$FAUX:$PATH" PORTFOLIO_PILOTE=/opt/portfolio/pilote "$@" \
+    env FAUX_ST="$st" FAUX_FIX="$FIX" PATH="$FAUX:$PATH" "$@" \
       bash "$st/creer.sh" --commit "$COMMIT_ESSAI" > "$st/ecran.txt" 2>&1 < /dev/null || CODE=$?
     SORTIE="$(cat "$st/ecran.txt")"
   }
@@ -2409,12 +2464,17 @@ section_creer() {
   grep -q 'hermes-dashu-admin' "$ak" || fail "la ligne d'Hermès a disparu"
   grep -qE '^restrict,from="100\.64\.0\.7",command="/usr/local/sbin/dashu-admin" ssh-ed25519 [A-Za-z0-9+/]+ atelier-dashu-admin$' "$ak" || fail "authorized_keys de dashu : $(cat "$ak")"
   grep -qE '^restrict,from="100\.64\.0\.7",command="/usr/local/sbin/memoire-admin" ssh-ed25519 [A-Za-z0-9+/]+ atelier-memoire-admin$' "$ST/ct-124/root/.ssh/authorized_keys" || fail "authorized_keys de la mémoire"
-  grep -qE '^restrict,from="100\.64\.0\.7",command="env SSH_ORIGINAL_COMMAND=etat /opt/portfolio/pilote etat" ssh-ed25519 [A-Za-z0-9+/]+ atelier-portfolio$' "$ST/ct-126/home/portfolio/.ssh/authorized_keys" || fail "authorized_keys du portfolio"
   grep -q 'moi@pc' "$ST/ct-124/root/.ssh/authorized_keys" || fail "la clé de Rémi dans la mémoire a disparu"
-  for n in dashu memoire portfolio; do
-    grep -q "^$n ssh-ed25519 " "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : $n manque"
-  done
-  ok "premier passage : clés créées, jetons rangés sans affichage, trois cibles autorisées (from=IP, commande forcée), ligne d'Hermès intacte, aucun ✘"
+  # Le portfolio n'a plus de clé : rien n'est écrit chez lui (seule la ligne de Rémi y reste), ni clé, ni clé d'hôte.
+  [ "$(cat "$ST/ct-126/home/portfolio/.ssh/authorized_keys")" = "$(cat "$ST0/ct-126/home/portfolio/.ssh/authorized_keys")" ] ||
+    fail "authorized_keys du portfolio modifié"
+  ! journal | grep -qE '^pct exec 126' || fail "creer.sh a touché au conteneur portfolio : $(journal | grep -E '^pct exec 126' | head -n 3)"
+  [ ! -e "$ST/key-atelier-portfolio" ] || fail "une clé atelier-portfolio a été créée"
+  ! grep -q portfolio "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : le portfolio ne devrait plus y figurer"
+  contient "$SORTIE" "atelier-portfolio : le portfolio est en ligne" "essai du portfolio"
+  grep -q "^dashu ssh-ed25519 " "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : dashu manque"
+  grep -q "^memoire ssh-ed25519 " "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : memoire manque"
+  ok "premier passage : clés créées, jetons rangés sans affichage, deux cibles autorisées (from=IP, commande forcée), ligne d'Hermès intacte, rien écrit chez le portfolio, aucun ✘"
   # I8 : memoire-admin du commit donné, posé comme un fichier, jamais exécuté sur l'hôte.
   cmp -s deploy/memoire/memoire-admin "$ST/ct-124/usr/local/sbin/memoire-admin" || fail "memoire-admin posé diffère de celui du commit"
   journal | grep -qF "curl -fsSL --retry 3 -o" || fail "memoire-admin n'a pas été téléchargé"
@@ -2459,6 +2519,17 @@ section_creer() {
   [ "$(lignes_cle atelier-dashu-admin "$ST/ct-125/root/.ssh/authorized_keys")" = 1 ] || fail "relance : ligne dupliquée"
   sans_jeton "relance"
   ok "relance sur un atelier complet : étapes 2 à 10 « déjà fait », aucun create / creer / revoquer / ssh-keygen, authorized_keys identiques, code 0"
+
+  # -------- Portfolio hors ligne : un avertissement seulement, l'étape 7 reste en ✔, code 0.
+  nouvel_etat portfolio-hors-ligne
+  : > "$ST/portfolio-hors-ligne"
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "portfolio hors ligne : code $CODE : $SORTIE"
+  ! grep -q '✘' <<< "$SORTIE" || fail "portfolio hors ligne : un ✘ : $SORTIE"
+  grep -qE '✔ 7\. ' <<< "$SORTIE" || fail "portfolio hors ligne : l'étape 7 doit rester en ✔ : $SORTIE"
+  contient "$SORTIE" "le portfolio ne répond pas" "portfolio hors ligne : avertissement"
+  absent "$SORTIE" "le portfolio est en ligne" "portfolio hors ligne"
+  ok "portfolio hors ligne : avertissement seulement, étape 7 en ✔, code 0"
 
   # -------- authorized_keys : une ligne de l'atelier qui change est remplacée, Hermès reste.
   nouvel_etat cle-changee
@@ -2595,7 +2666,7 @@ section_creer() {
     "$trop"; do
     i=$((i + 1))
     nouvel_etat "cle-piegee-$i"
-    for n in atelier-dashu-admin atelier-memoire-admin atelier-portfolio atelier-deploy; do
+    for n in atelier-dashu-admin atelier-memoire-admin atelier-deploy; do
       : > "$ST/key-$n"
       printf '%s\n' "$piege" > "$ST/pub-$n"
     done
@@ -2641,8 +2712,9 @@ section_creer() {
   contient "$SORTIE" '"tag:atelier": ["autogroup:admin"]' "sans étiquette : tagOwners"
   contient "$SORTIE" '"dashu": "100.64.0.25"' "sans étiquette : adresse de dashu"
   contient "$SORTIE" '"memoire": "100.64.0.24"' "sans étiquette : adresse de la mémoire"
-  contient "$SORTIE" '"portfolio": "100.64.0.26"' "sans étiquette : adresse du portfolio"
-  contient "$SORTIE" '"src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"]' "sans étiquette : règle"
+  absent "$SORTIE" '"portfolio"' "sans étiquette : plus de portfolio dans les hôtes de la règle d'accès"
+  absent "$SORTIE" 'portfolio:22' "sans étiquette : plus de portfolio:22 dans la règle d'accès"
+  contient "$SORTIE" '"src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22"]' "sans étiquette : règle"
   contient "$SORTIE" "Edit ACL tags" "sans étiquette : geste"
   grep -qE '✔ 7\. ' <<< "$SORTIE" || fail "sans étiquette : l'étape 7 ne doit pas en dépendre"
   ok "sans étiquette tag:atelier : ✘ 4b, règle d'accès prête à coller (adresses lues sur le tailnet), les autres étapes continuent"

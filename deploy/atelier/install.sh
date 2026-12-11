@@ -22,8 +22,8 @@
 #     imposés (/etc/claude-code), hooks, commandes atelier-*, services ;
 #   - l'utilisateur atelier (sans sudo, sans mot de passe) et ses dossiers ;
 #   - le gardien des clés : l'utilisateur atelier-cles (sans shell ni
-#     connexion), seul à détenir les clés SSH (GitHub, dashu, memoire,
-#     portfolio) et, par son relais, les jetons de la mémoire ;
+#     connexion), seul à détenir les clés SSH (GitHub, dashu et memoire)
+#     et, par son relais, les jetons de la mémoire ;
 #   - Tailscale : la première fois, un lien à ouvrir s'affiche (creer.sh le
 #     présente comme la première question).
 #
@@ -497,7 +497,7 @@ configurer_tailscale() {
     return 1
   }
   if [ "$(tailscale status --json | jq -r '.CurrentTailnet.MagicDNSEnabled // false')" != true ]; then
-    warn "MagicDNS est coupé : active-le dans la console Tailscale (DNS > MagicDNS) ; l'atelier trouve dashu, memoire et portfolio par leur nom."
+    warn "MagicDNS est coupé : active-le dans la console Tailscale (DNS > MagicDNS) ; l'atelier trouve dashu et memoire par leur nom."
   fi
   info "Atelier sur le tailnet : $TS_NOM ($(tailscale ip -4 2>/dev/null | head -1))"
 }

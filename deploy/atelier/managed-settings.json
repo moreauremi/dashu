@@ -161,6 +161,7 @@
     "excludedCommands": [
       "atelier-dashu *",
       "atelier-memoire *",
+      "atelier-portfolio",
       "atelier-portfolio *",
       "atelier-push *",
       "/usr/local/lib/atelier/hooks/memoire-releve.sh *"

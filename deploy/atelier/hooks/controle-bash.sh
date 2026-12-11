@@ -21,7 +21,7 @@
 #      atelier-dashu|atelier-memoire status|restart|update-status|backup|logs [N]
 #                                                        → rien (la suite décide)
 #      atelier-dashu|atelier-memoire update              → « ask » : un clic (I2)
-#      atelier-portfolio etat                            → rien
+#      atelier-portfolio                                 → rien
 #      atelier-push <40 caractères hexadécimaux>         → « ask », avec le titre
 #                                                          du commit (I1)
 #      /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq … --sept-reset …
@@ -90,7 +90,7 @@ c="${c%"${c##*[![:blank:]]}"}"
 
 ADMIN='^atelier-(dashu|memoire) (status|restart|update-status|backup|logs( [0-9]{1,3})?)$'
 MAJ='^atelier-(dashu|memoire) update$'
-PORTFOLIO='^atelier-portfolio etat$'
+PORTFOLIO='^atelier-portfolio$'
 PUSH='^atelier-push ([0-9a-f]{40})$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
 
@@ -123,4 +123,4 @@ if [[ $c =~ $PUSH ]]; then
   decider ask "Pousser le commit $sha sur v1 de moreauremi/dashu (sans force, par le gardien des clés) ? Titre illisible ici : vérifie-le."
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio etat », « atelier-push <empreinte de 40 caractères> »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> »."

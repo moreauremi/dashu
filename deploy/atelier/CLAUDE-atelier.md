@@ -38,13 +38,13 @@ Si le contexte de démarrage annonce la fin prochaine de la connexion d'un compt
 
 ## Les autres conteneurs
 
-Trois commandes, chacune limitée à une liste d'actions (le gardien des clés et le serveur en face vérifient la même liste). Écris-les seules et telles quelles, sans `cd`, `;`, `&&`, tube, redirection ni chemin : toute autre forme est refusée.
+Trois commandes. `atelier-dashu` et `atelier-memoire` sont chacune limitées à une liste d'actions (le gardien des clés et le serveur en face vérifient la même liste) ; `atelier-portfolio` ne prend aucun argument. Écris-les seules et telles quelles, sans `cd`, `;`, `&&`, tube, redirection ni chemin : toute autre forme est refusée.
 
 | Commande | Actions |
 | --- | --- |
 | `atelier-dashu` | `status`, `logs [N]`, `restart`, `update`, `update-status`, `backup` |
 | `atelier-memoire` | les mêmes six ; jamais d'épinglage, de jeton ni de restauration |
-| `atelier-portfolio` | `etat` seulement (lecture) |
+| `atelier-portfolio` | aucun argument : dit seulement si le portfolio est en ligne (requête HTTPS vers remim.me) |
 
 Une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`) reste une décision de Rémi : ne la lance que s'il la demande ; elle demande de toute façon son clic.
 

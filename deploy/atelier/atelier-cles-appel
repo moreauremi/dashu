@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Client du gardien des clés (atelier-cles-serveur), pour atelier-dashu,
-# atelier-memoire, atelier-portfolio et atelier-push. Tourne sous atelier :
+# atelier-memoire et atelier-push. Tourne sous atelier :
 #
 #   atelier-cles-appel <demande>                    demande d'une ligne
 #   atelier-cles-appel --paquet <demande> < bundle  push : le paquet suit
