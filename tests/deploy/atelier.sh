@@ -1907,6 +1907,7 @@ FAUX="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 . "$FAUX/noter.sh"
 noter pct "$@"
+case "${1:-}" in create | set | start) echo "$1 $(umask)" >> "$ST/umask.log" ;; esac
 
 sh_c() { # sh_c <ctid> <utilisateur> -c <script> sh [arguments…]
   local c="$1" script mapped
@@ -2016,14 +2017,27 @@ dans() { # dans <ctid> <commande…>
 cmd="${1:-}"
 shift || true
 case "$cmd" in
-  list) printf 'VMID       Status     Lock         Name\n123        running                 atelier\n124        running                 memoire\n125        running                 dashu\n126        running                 portfolio\n' ;;
+  list)
+    printf 'VMID       Status     Lock         Name\n'
+    [ -f "$ST/sans-atelier" ] || printf '123        running                 atelier\n'
+    printf '124        running                 memoire\n125        running                 dashu\n126        running                 portfolio\n'
+    ;;
   status)
     case "${1:-}" in
-      123 | 124 | 125 | 126) echo "status: running" ;;
+      123) [ ! -f "$ST/sans-atelier" ] || { echo "Configuration file 'nodes/pve/lxc/123.conf' does not exist" >&2; exit 2; }
+        if [ -f "$ST/arrete" ]; then echo "status: stopped"; else echo "status: running"; fi ;;
+      124 | 125 | 126) echo "status: running" ;;
       *) echo "Configuration file 'nodes/pve/lxc/${1:-}.conf' does not exist" >&2; exit 2 ;;
     esac
     ;;
-  create | set | start | reboot | stop | enter) exit 0 ;;
+  create)
+    if [ -f "$ST/create-echoue" ]; then
+      echo "MESSAGE-TAR-FICTIF : tar xpf a échoué (code 2)"
+      exit 255
+    fi
+    ;;
+  start) rm -f "$ST/arrete" ;;
+  set | reboot | stop | enter) exit 0 ;;
   push)
     # pct push <ctid> <fichier de l'hôte> <chemin dans le conteneur> [options]
     mkdir -p "$(dirname "$ST/ct-$1$3")"
@@ -2065,6 +2079,8 @@ EOF
 ST="\${FAUX_ST:?}"
 . "\$(dirname "\$0")/noter.sh"
 noter $o "\$@"
+# pveam list : un modèle Debian 13 déjà présent.
+[ "$o" != pveam ] || [ "\${1:-}" != list ] || printf 'NAME SIZE\\nlocal:vztmpl/debian-13-standard_13.0-1_amd64.tar.zst 120MB\\n'
 exit 0
 EOF
   done
@@ -2358,6 +2374,48 @@ section_creer() {
   [ "$(grep -c '^lxc.mount.entry' <<< "$principale")" = 1 ] && [ "$(grep -c '^lxc.cgroup2.devices.allow' <<< "$principale")" = 1 ] || fail "tun avec instantané : section principale : $principale"
   [ "$(grep -c 'snaptime: 1' "$ST/pve/lxc/123.conf")" = 1 ] || fail "tun avec instantané : l'instantané a été abîmé"
   ok "réparations : lignes tun posées une seule fois (un redémarrage), y compris avant un instantané"
+
+  # -------- umask : les commandes de Proxmox tournent en 022 (le tar du conteneur non
+  # privilégié doit entrer dans /var/lib/lxc/<n°>), pas en 077 comme le script.
+  nouvel_etat umask-pct
+  rm -f "$ST/umask.log"
+  sed -i '/^mp0:/d' "$ST/pve/lxc/123.conf"
+  sed -i '/^lxc\./d' "$ST/pve/lxc/123.conf"
+  : > "$ST/arrete"
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "umask : code $CODE : $SORTIE"
+  for n in set start; do
+    grep -qx "$n 0022" "$ST/umask.log" || fail "umask : pct $n doit tourner en 0022 : $(cat "$ST/umask.log")"
+  done
+  ! grep -vqE ' 0022$' "$ST/umask.log" || fail "umask : un appel pct hors 0022 : $(cat "$ST/umask.log")"
+
+  # -------- pct create qui échoue : son message (sortie normale) doit s'afficher, avec le ✘.
+  nouvel_etat create-echoue
+  rm -f "$ST/umask.log"
+  : > "$ST/sans-atelier"
+  : > "$ST/create-echoue"
+  lancer_creer "$ST"
+  [ "$CODE" != 0 ] || fail "pct create en échec : creer.sh doit finir en erreur"
+  contient "$SORTIE" "MESSAGE-TAR-FICTIF" "pct create en échec : le message de pct"
+  contient "$SORTIE" "pct create a échoué" "pct create en échec"
+  grep -qx 'create 0022' "$ST/umask.log" || fail "umask : pct create doit tourner en 0022 : $(cat "$ST/umask.log")"
+  ok "umask 022 pour pct create, set et start ; le message d'un pct create en échec est affiché"
+
+  # -------- Conteneur créé à la main (pct create hors du script) : sans tun, arrêté.
+  # La relance ne recrée rien : elle pose les lignes tun et démarre le conteneur.
+  nouvel_etat cree-a-la-main
+  sed -i '/^lxc\./d' "$ST/pve/lxc/123.conf"
+  : > "$ST/arrete"
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "conteneur créé à la main : code $CODE : $SORTIE"
+  [ "$(compte 'pct create')" = 0 ] || fail "conteneur créé à la main : pct create lancé"
+  [ "$(compte 'pct start 123')" = 1 ] || fail "conteneur créé à la main : un seul pct start attendu : $(journal | grep 'pct start')"
+  [ "$(compte 'pct reboot')" = 0 ] || fail "conteneur créé à la main : pas de redémarrage d'un conteneur arrêté"
+  [ "$(compte '^pct set 123 -mp')" = 0 ] || fail "conteneur créé à la main : le volume ne doit pas être touché"
+  [ "$(lignes_cle '^lxc.cgroup2.devices.allow: c 10:200 rwm$' "$ST/pve/lxc/123.conf")" = 1 ] &&
+    [ "$(lignes_cle '^lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file$' "$ST/pve/lxc/123.conf")" = 1 ] || fail "conteneur créé à la main : lignes tun : $(cat "$ST/pve/lxc/123.conf")"
+  [ ! -f "$ST/arrete" ] || fail "conteneur créé à la main : non démarré"
+  ok "conteneur créé à la main (sans tun, arrêté) : aucun pct create, tun posé, conteneur démarré"
 
   nouvel_etat secret-absent
   rm -f "$ST/secret-MEMOIRE_TOKEN"

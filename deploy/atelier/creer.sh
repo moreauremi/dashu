@@ -61,6 +61,32 @@ set -euo pipefail
 set +x
 umask 077
 
+# Les commandes de Proxmox tournent avec umask 022, pas 077. `pct create` d'un
+# conteneur non privilégié crée /var/lib/lxc/<n°> avec les droits de l'umask
+# reçu ; en 0700 (réservé à root), le `tar` lancé sous l'utilisateur décalé du
+# conteneur (uid 100000) n'y entre pas et échoue (code 2). Le reste du script
+# garde 077. Chaque enveloppe est un sous-shell : l'umask ne déborde pas, et
+# l'entrée standard, la sortie et le code de sortie passent tels quels (tubes
+# des jetons compris : rien n'est lu ni écrit en plus).
+pct() { (umask 022 && command pct "$@"); }
+pveam() { (umask 022 && command pveam "$@"); }
+pvesm() { (umask 022 && command pvesm "$@"); }
+pvesh() { (umask 022 && command pvesh "$@"); }
+
+# Lance une commande de Proxmox, muette si tout va bien. En cas d'échec, ses 30
+# dernières lignes (c'est là que Proxmox écrit les messages de tar, de lvm…)
+# passent sur la sortie d'erreur, puis le code de sortie est rendu. Jamais pour
+# une commande qui touche aux jetons (memoire-jeton, atelier-secret) : leur
+# sortie n'est ni capturée ni affichée.
+lancer() { # lancer <commande…>
+  local t rc=0
+  t="$(mktemp)" || return 1
+  "$@" >"$t" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || tail -n 30 "$t" >&2
+  rm -f "$t"
+  return "$rc"
+}
+
 # ---------- Constantes ----------
 
 NOM=atelier
@@ -222,7 +248,7 @@ verifier_hote() {
   [ "$(id -u)" -eq 0 ] || die "À lancer en root, sur l'hôte Proxmox."
   local c
   for c in pct pvesh pveam pvesm; do
-    command -v "$c" >/dev/null || die "$c introuvable : ce script tourne sur l'hôte Proxmox (root@pve), pas dans un conteneur."
+    [ -n "$(type -P "$c")" ] || die "$c introuvable : ce script tourne sur l'hôte Proxmox (root@pve), pas dans un conteneur."
   done
   # Les trois questions se font sur le terminal, jamais sur l'entrée du
   # script (curl | bash). Sans terminal : arrêt avant de rien créer.
@@ -266,10 +292,10 @@ modele_debian() {
     grep -E "$motif" | sort -V | tail -n 1 || true)"
   if [ -z "$m" ]; then
     info "Modèle Debian 13 absent : téléchargement (pveam)." >&2
-    pveam update >/dev/null || echec "pveam update a échoué."
+    lancer pveam update || echec "pveam update a échoué."
     m="$(pveam available --section system | awk '{print $2}' | grep -E "$motif" | sort -V | tail -n 1 || true)"
     [ -n "$m" ] || echec "Aucun modèle debian-13-standard dans pveam available."
-    pveam download "$STOCKAGE_MODELES" "$m" >/dev/null || echec "pveam download $STOCKAGE_MODELES $m a échoué."
+    lancer pveam download "$STOCKAGE_MODELES" "$m" || echec "pveam download $STOCKAGE_MODELES $m a échoué."
   fi
   printf '%s:vztmpl/%s' "$STOCKAGE_MODELES" "$m"
 }
@@ -312,17 +338,17 @@ attendre_reseau() {
 
 creer_conteneur() {
   local fait=0 rc
-  pvesm status --storage "$STOCKAGE_DONNEES" >/dev/null 2>&1 ||
+  lancer pvesm status --storage "$STOCKAGE_DONNEES" ||
     echec "Stockage $STOCKAGE_DONNEES introuvable (le second disque : voir le README, « Second disque »)."
   if [ -z "$EXISTE" ]; then
-    pvesm status --storage "$STOCKAGE_SYSTEME" >/dev/null 2>&1 || echec "Stockage $STOCKAGE_SYSTEME introuvable."
+    lancer pvesm status --storage "$STOCKAGE_SYSTEME" || echec "Stockage $STOCKAGE_SYSTEME introuvable."
     local modele
     modele="$(modele_debian)"
     info "Création du conteneur $CTID ($modele)"
-    pct create "$CTID" "$modele" --hostname "$NOM" --ostype debian --unprivileged 1 --features nesting=1 \
+    lancer pct create "$CTID" "$modele" --hostname "$NOM" --ostype debian --unprivileged 1 --features nesting=1 \
       --cores 2 --memory 4096 --swap 1024 --rootfs "$STOCKAGE_SYSTEME:$TAILLE_SYSTEME" \
       --mp0 "$STOCKAGE_DONNEES:$TAILLE_DONNEES,mp=/srv/atelier" \
-      --net0 "name=eth0,bridge=$PONT,ip=dhcp" --onboot 1 >/dev/null ||
+      --net0 "name=eth0,bridge=$PONT,ip=dhcp" --onboot 1 ||
       echec "pct create a échoué."
     ok "conteneur $CTID créé (non privilégié, nesting=1, $TAILLE_DONNEES Go sur $STOCKAGE_DONNEES dans /srv/atelier)"
     fait=1
@@ -343,12 +369,12 @@ creer_conteneur() {
     while config_principale | grep "^mp$k:" >/dev/null; do k=$((k + 1)); done
     libres="$(config_principale | sed -nE "s/^unused[0-9]+: ($STOCKAGE_DONNEES:vm-$CTID-disk-[0-9]+)$/\1/p")"
     if [ -n "$libres" ] && [ "$(printf '%s\n' "$libres" | wc -l)" -eq 1 ]; then
-      pct set "$CTID" "-mp$k" "$libres,mp=/srv/atelier" >/dev/null || echec "Remontage de $libres impossible."
+      lancer pct set "$CTID" "-mp$k" "$libres,mp=/srv/atelier" || echec "Remontage de $libres impossible."
       ok "volume $libres remonté sur /srv/atelier (données gardées)"
     elif [ -n "$libres" ]; then
       echec "Plusieurs volumes détachés sur $STOCKAGE_DONNEES : remonte le bon à la main (pct set $CTID -mp$k <volume>,mp=/srv/atelier)."
     else
-      pct set "$CTID" "-mp$k" "$STOCKAGE_DONNEES:$TAILLE_DONNEES,mp=/srv/atelier" >/dev/null || echec "Montage sur /srv/atelier impossible."
+      lancer pct set "$CTID" "-mp$k" "$STOCKAGE_DONNEES:$TAILLE_DONNEES,mp=/srv/atelier" || echec "Montage sur /srv/atelier impossible."
       ok "volume de $TAILLE_DONNEES Go créé sur $STOCKAGE_DONNEES, monté sur /srv/atelier"
     fi
     fait=1
@@ -365,7 +391,7 @@ creer_conteneur() {
   esac
 
   if ! config_principale | grep -x 'onboot: 1' >/dev/null; then
-    pct set "$CTID" --onboot 1 >/dev/null
+    lancer pct set "$CTID" --onboot 1 || echec "pct set $CTID --onboot 1 a échoué."
     ok "démarrage avec l'hôte (onboot)"
     fait=1
   fi
@@ -373,12 +399,12 @@ creer_conteneur() {
   if en_marche "$CTID"; then
     if [ -n "$tun_ajoute" ]; then
       info "Redémarrage du conteneur pour /dev/net/tun."
-      pct reboot "$CTID" >/dev/null || echec "pct reboot $CTID a échoué."
+      lancer pct reboot "$CTID" || echec "pct reboot $CTID a échoué."
     else
       [ -z "$EXISTE" ] || deja "conteneur en marche"
     fi
   else
-    pct start "$CTID" >/dev/null || echec "pct start $CTID a échoué."
+    lancer pct start "$CTID" || echec "pct start $CTID a échoué."
     ok "conteneur démarré"
     fait=1
   fi
@@ -814,8 +840,8 @@ configurer_services() {
   fi
   for u in "${manque[@]}"; do
     case "$u" in
-      *.timer | *.socket | atelier-relais.service) dans systemctl enable --now "$u" </dev/null >/dev/null 2>&1 || echec "$u ne démarre pas." ;;
-      *) dans systemctl enable "$u" </dev/null >/dev/null 2>&1 || echec "$u ne s'active pas." ;;
+      *.timer | *.socket | atelier-relais.service) lancer dans systemctl enable --now "$u" </dev/null || echec "$u ne démarre pas." ;;
+      *) lancer dans systemctl enable "$u" </dev/null || echec "$u ne s'active pas." ;;
     esac
     ok "$u activé"
   done
