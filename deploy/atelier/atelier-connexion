@@ -22,7 +22,9 @@
 #
 # Le profil (.claude.json du CLAUDE_CONFIG_DIR) reçoit, sans toucher au reste,
 # la confiance dans le dossier de travail, par la clé que la doc cite :
-# projects["/srv/atelier/code/<compte>"].hasTrustDialogAccepted = true.
+# projects["/srv/atelier/code/<compte>"].hasTrustDialogAccepted = true, et la fin
+# du premier lancement : hasCompletedOnboarding = true, lastOnboardingVersion si
+# absente (le 11 décembre 2026, deux sessions sont restées sur l'écran du thème).
 # Le serveur MCP `memoire` n'y est plus (seconde revue) : il est déclaré par
 # /etc/claude-code/managed-mcp.json, à root, qui écarte tout autre serveur.
 # Claude Code écrit aussi ce fichier : il n'est modifié que serveur arrêté, et
@@ -95,13 +97,17 @@ connecte() { sous_atelier "$1" claude auth status >/dev/null 2>&1; }
 
 # ---------- Profil ----------
 
-# Filtre jq : la confiance dans le dossier de travail.
+# Filtre jq : la confiance dans le dossier de travail, et la fin du premier
+# lancement (sans elle, la session attend le choix du thème, sans alerte).
+# lastOnboardingVersion n'est posée que si elle manque, et si $ver est connue.
 # shellcheck disable=SC2016 # les $ sont ceux de jq
 FILTRE='
   .projects = (.projects // {})
-  | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})'
+  | .projects[$code] = ((.projects[$code] // {}) + {hasTrustDialogAccepted: true})
+  | .hasCompletedOnboarding = true
+  | if $ver != "" then .lastOnboardingVersion //= $ver else . end'
 # shellcheck disable=SC2016 # les $ sont ceux de jq
-VERIF='.projects[$code].hasTrustDialogAccepted == true'
+VERIF='.projects[$code].hasTrustDialogAccepted == true and .hasCompletedOnboarding == true'
 
 profil_a_jour() { # profil_a_jour <compte>
   local f="$PROFILS/$1/.claude.json"
@@ -110,7 +116,9 @@ profil_a_jour() { # profil_a_jour <compte>
 
 # Écrit le profil, sous atelier, par renommage. Le serveur doit être arrêté.
 ecrire_profil() { # ecrire_profil <compte>
-  local compte="$1"
+  local compte="$1" ver
+  # Numéro de Claude Code (« 2.1.332 (Claude Code) » -> 2.1.332) ; vide s'il ne se lit pas.
+  ver="$(sous_atelier "$compte" claude --version 2>/dev/null | grep -oE '[0-9]+(\.[0-9]+)+' | head -n1 || true)"
   # shellcheck disable=SC2016 # $1… sont pour le shell lancé sous atelier
   sous_atelier "$compte" /bin/sh -c '
     set -eu
@@ -118,10 +126,10 @@ ecrire_profil() { # ecrire_profil <compte>
     tmp="$(mktemp "$1/.claude.json.XXXXXX")"
     if [ -s "$f" ]; then src="$f"; else src=/dev/null; fi
     if [ "$src" = /dev/null ]; then echo "{}"; else cat "$src"; fi |
-      jq --arg code "$2" "$3" >"$tmp"
+      jq --arg code "$2" --arg ver "$4" "$3" >"$tmp"
     chmod 600 "$tmp"
     mv -f "$tmp" "$f"
-  ' sh "$PROFILS/$compte" "$CODE/$compte" "$FILTRE"
+  ' sh "$PROFILS/$compte" "$CODE/$compte" "$FILTRE" "$ver"
 }
 
 # Les dossiers d'un compte (SPEC, « Modèle de données », constat I6), comme

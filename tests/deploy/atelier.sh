@@ -2480,6 +2480,49 @@ Previous session is unavailable"
   grep -q 'serveur_deja_en_ligne "\$compte"; then' deploy/atelier/atelier-connexion ||
     fail "connexion --sans-login doit laisser en paix un serveur déjà en ligne"
   ok "atelier-connexion --sans-login : un serveur déjà en ligne n'est pas arrêté"
+
+  # Profil : confiance et fin du premier lancement. Sans runuser ni env -i : le faux
+  # claude (version 9.8.7) et jq sont ceux du PATH de test.
+  local P="$T/profils/compte1" C="$T/code"
+  mkdir -p "$P" "$C"
+  printf '#!/usr/bin/env bash\necho "9.8.7 (Claude Code)"\n' > "$FAUX/claude"
+  chmod +x "$FAUX/claude"
+  profil() { # profil <fonction> : lance une fonction d'atelier-connexion sur le profil de test
+    # shellcheck disable=SC2016 # $1 et $2 sont pour le bash lancé ici
+    executer env PATH="$FAUX:$PATH" ATELIER_PROFILS="$T/profils" ATELIER_CODE="$C" bash -c '
+      source "$1"
+      sous_atelier() { shift; "$@"; }
+      dossiers() { :; }
+      "$2" compte1' bash "$S" "$1"
+  }
+  # Profil sans les clés : tout le reste est gardé.
+  printf '{"oauthAccount":{"accountUuid":"u1"},"projects":{"/x":{"a":1}}}' > "$P/.claude.json"
+  profil ecrire_profil
+  attendu_code 0 "profil : écriture"
+  jq -e '.hasCompletedOnboarding == true and .lastOnboardingVersion == "9.8.7"
+    and .oauthAccount.accountUuid == "u1" and .projects["/x"].a == 1
+    and .projects[$c].hasTrustDialogAccepted == true and (has("theme") | not)' --arg c "$C/compte1" "$P/.claude.json" > /dev/null ||
+    fail "profil : clés attendues absentes ou autres clés abîmées : $(cat "$P/.claude.json")"
+  ok "profil : première fin de lancement écrite, version lue, le reste intact, theme non touché"
+  # Une version déjà posée est gardée.
+  printf '{"lastOnboardingVersion":"1.0.0"}' > "$P/.claude.json"
+  profil ecrire_profil
+  jq -e '.lastOnboardingVersion == "1.0.0" and .hasCompletedOnboarding == true' "$P/.claude.json" > /dev/null ||
+    fail "profil : lastOnboardingVersion existante écrasée : $(cat "$P/.claude.json")"
+  # Version illisible : hasCompletedOnboarding écrite quand même, pas de version.
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$FAUX/claude"
+  printf '{}' > "$P/.claude.json"
+  profil ecrire_profil
+  jq -e '.hasCompletedOnboarding == true and (has("lastOnboardingVersion") | not)' "$P/.claude.json" > /dev/null ||
+    fail "profil : sans version lisible, seule hasCompletedOnboarding est attendue : $(cat "$P/.claude.json")"
+  ok "profil : version déjà posée gardée ; version illisible = pas de clé de version"
+  # --preparer réécrit un profil où seule hasCompletedOnboarding manque.
+  printf '#!/usr/bin/env bash\necho "9.8.7 (Claude Code)"\n' > "$FAUX/claude"
+  printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}' "$C/compte1" > "$P/.claude.json"
+  profil preparer
+  jq -e '.hasCompletedOnboarding == true' "$P/.claude.json" > /dev/null ||
+    fail "--preparer n'a pas réécrit un profil sans hasCompletedOnboarding : $(cat "$P/.claude.json")"
+  ok "--preparer : un profil où seule hasCompletedOnboarding manque est réécrit"
 }
 
 # ====================================================================
