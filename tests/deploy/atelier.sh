@@ -1113,10 +1113,13 @@ for f in ("/srv/atelier/cache/cargo/registry/src/index.crates.io-x/serde-1.0.0/C
     exige(exclu(f), "claudeMdExcludes doit écarter %s" % f)
 exige(not exclu(C + "dashu/CLAUDE.md"), "claudeMdExcludes ne doit pas écarter le CLAUDE.md du dépôt dashu")
 exige(not exclu("/srv/atelier/profils/compte1/CLAUDE.md"), "claudeMdExcludes ne doit pas écarter le CLAUDE.md du profil")
-# B1 : rien chez le gardien des clés, ni /proc/<pid>/root, cwd, fd, environ.
-for r in ("Read(//var/lib/atelier-cles/**)", "Read(//etc/atelier/**)", "Read(//proc/*/root/**)",
-          "Read(//proc/*/cwd/**)", "Read(//proc/*/fd/**)", "Read(//proc/*/environ)", "Read(//proc/*/mem)"):
+# B1 : rien chez le gardien des clés.
+for r in ("Read(//var/lib/atelier-cles/**)", "Read(//etc/atelier/**)"):
     exige(r in deny, "%s doit être refusé" % r)
+# Aucune règle /proc : Claude Code les recopie dans le bac à sable, où bubblewrap
+# refuse de démarrer car le /proc neuf n'a pas ces PID (SPEC, Atelier, étape 10).
+exige("/proc" not in json.dumps(d.get("permissions", {})) and "/proc" not in json.dumps(sb),
+      "aucune règle de permissions ni entrée de sandbox ne doit contenir /proc")
 # Seconde revue : les sockets de l'atelier (gardien des clés, tmux) sont
 # cachées au bac à sable, et le dossier entier, pas seulement le fichier. Sans
 # filtre seccomp, le bac à sable ne bloque pas les sockets Unix (doc).
