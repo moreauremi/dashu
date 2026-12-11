@@ -645,10 +645,9 @@ EOF
   [ -s "$PROFIL/memoire/cache-etat.json" ] || fail "cache-etat.json absent"
   ok "ligne, trace, cache, envoi du relevé (compte conseillé gardé)"
 
-  # Au plus une fois par minute.
+  # Un relevé qui change part tout de suite, même dans la minute (11 décembre 2026).
   ENTREE="$(barre 96 10 45)"; lancer memoire-statusline.sh
-  sleep 1
-  [ "$(nb_requetes '"methode": "POST", "chemin": "/api/quota"')" = 1 ] || fail "deuxième envoi dans la minute : $(cat "$SERVICE/requetes.jsonl")"
+  attendre_requetes '"methode": "POST", "chemin": "/api/quota"' 2 || fail "relevé à 96 % non envoyé dans la minute : $(cat "$SERVICE/requetes.jsonl")"
   contient "$SORTIE" "ALERTE 5 h à 96 %, prépare-toi" "alerte 95 %"
   [ -s "$PROFIL/memoire/memoire-alerte.txt" ] || fail "alerte à 96 % : fichier absent"
   local alerte
@@ -658,7 +657,7 @@ EOF
   contient "$alerte" "Ne lance plus de sous-agent lourd." "alerte 95 %"
   lancer memoire-gardien.sh
   [ "$SORTIE" = "$alerte" ] || fail "gardien : « $SORTIE » au lieu de « $alerte »"
-  ok "une seule requête par minute, alerte à 96 %, gardien"
+  ok "relevé qui change envoyé tout de suite, alerte à 96 %, gardien"
 
   ENTREE="$(barre 98.4 10 45)"; lancer memoire-statusline.sh
   contient "$SORTIE" "ALERTE 5 h à 98 % → bascule vers compte2" "alerte 98 %"
@@ -702,6 +701,8 @@ EOF
   etape "Hooks : memoire-releve.sh"
   nouveau_profil releve compte2
   local nb_avant
+  # Les envois détachés de la barre (un par relevé qui change : 50, 96, 98,4, 20/96,5 et 40/20) doivent être finis avant de compter.
+  attendre_requetes '"methode": "POST", "chemin": "/api/quota"' 5 || fail "envois de la barre non finis : $(cat "$SERVICE/requetes.jsonl")"
   nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/quota"')"
   lancer memoire-releve.sh --cinq 95.5 --cinq-reset "$(iso $((now + 7200)))" --sept 30 --sept-reset "$(iso $((now + 5 * 86400)))"
   [ "$CODE" = 0 ] || fail "releve : code $CODE : $(cat "$TMP/stderr")"
