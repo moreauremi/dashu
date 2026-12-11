@@ -15,8 +15,8 @@
 # Ce qu'il fait seul, dans l'ordre :
 #    1. numéro du conteneur : celui qui s'appelle déjà « atelier », sinon 123
 #       s'il est libre, sinon `pvesh get /cluster/nextid` ;
-#    2. création : Debian 13, non privilégié, nesting=1, 2 cœurs, 4 Go de
-#       mémoire, 1 Go d'échange, 8 Go sur local-lvm, onboot, 40 Go sur ssd2
+#    2. création : Debian 13, non privilégié, nesting=1, 2 cœurs, 6 Go de
+#       mémoire, 2 Go d'échange, 8 Go sur local-lvm, onboot, 40 Go sur ssd2
 #       montés sur /srv/atelier, /dev/net/tun, démarrage ;
 #    3. installation dans le conteneur (install.sh de l'atelier, depuis GitHub) ;
 #    4. Tailscale (QUESTION 1 : un lien à ouvrir) ; puis l'étiquette
@@ -343,7 +343,7 @@ creer_conteneur() {
     modele="$(modele_debian)"
     info "Création du conteneur $CTID ($modele)"
     lancer pct create "$CTID" "$modele" --hostname "$NOM" --ostype debian --unprivileged 1 --features nesting=1 \
-      --cores 2 --memory 4096 --swap 1024 --rootfs "$STOCKAGE_SYSTEME:$TAILLE_SYSTEME" \
+      --cores 2 --memory 6144 --swap 2048 --rootfs "$STOCKAGE_SYSTEME:$TAILLE_SYSTEME" \
       --mp0 "$STOCKAGE_DONNEES:$TAILLE_DONNEES,mp=/srv/atelier" \
       --net0 "name=eth0,bridge=$PONT,ip=dhcp" --onboot 1 ||
       echec "pct create a échoué."

@@ -120,6 +120,11 @@ section_hooks_statique() {
   ! grep -n "headersHelper" deploy/atelier/atelier-connexion || fail "atelier-connexion pose encore un headersHelper"
   [ -z "$lignes" ] || fail "un jeton ou son chemin est cité côté atelier : $lignes"
   ok "syntaxe, bits, aucun jeton côté atelier"
+  for r in MemoryMax= MemoryHigh= MemorySwapMax= OOMPolicy=continue; do
+    grep -q "^$r" deploy/atelier/atelier@.service || fail "atelier@.service : $r manque (plafond de mémoire par session)"
+  done
+  grep -qF -- '-e "CARGO_BUILD_JOBS=1"' deploy/atelier/atelier-serveur || fail "atelier-serveur : CARGO_BUILD_JOBS=1 manque"
+  ok "plafond de mémoire par session, cargo à une tâche"
   if command -v shellcheck > /dev/null 2>&1; then
     # SC1091 : le fichier sourcé est suivi à la main (« source= »).
     shellcheck -x -e SC1091 -s bash "${SCRIPTS[@]/#/deploy/atelier/hooks/}" || fail "shellcheck"
@@ -3272,6 +3277,7 @@ section_creer() {
   [ "$CODE" != 0 ] || fail "pct create en échec : creer.sh doit finir en erreur"
   contient "$SORTIE" "MESSAGE-TAR-FICTIF" "pct create en échec : le message de pct"
   contient "$SORTIE" "pct create a échoué" "pct create en échec"
+  journal | grep 'pct create' | grep -qF -- '--memory 6144 --swap 2048' || fail "pct create : 6 Go de mémoire et 2 Go d'échange attendus : $(journal | grep 'pct create')"
   grep -qx 'create 0022' "$ST/umask.log" || fail "umask : pct create doit tourner en 0022 : $(cat "$ST/umask.log")"
   ok "umask 022 pour pct create, set et start ; le message d'un pct create en échec est affiché"
 

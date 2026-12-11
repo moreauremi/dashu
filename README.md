@@ -1030,7 +1030,7 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 
 L'orchestrateur du PC donne la commande toute prête, `C` rempli. **Choisir `C`** : le dernier commit de `v1` qui touche `deploy/`, une fois relu (sur le PC, `git log -1 --format=%H origin/v1 -- deploy/`). Pour passer d'un `C` à un plus récent, relire d'abord ce qui a changé : `git log -p <ancien C>..<nouveau C> -- deploy/`. Tout ce que le script fait installer vient de ce même commit : `install.sh` de l'atelier (qui prend ses fichiers dans l'archive des sources de ce commit, `github.com/moreauremi/dashu/archive/<C>.tar.gz`) et `memoire-admin`, posé tel quel dans le conteneur memoire.
 
-Il crée le conteneur (Debian 13, non privilégié, 2 cœurs, 4 Go de mémoire, 8 Go sur `local-lvm`, 40 Go sur `ssd2` pour `/srv/atelier`), y installe Claude Code, Chromium (paquet Debian, pour les captures d'écran de Playwright) et ses scripts, pose les jetons de la mémoire sans jamais les afficher, crée les clés SSH vers dashu et la mémoire, démarre les services, puis finit sur un récapitulatif `✔` / `✘`. Il se relance sans risque : ce qui existe est noté « déjà fait », ce qui manque est remis, les données de `/srv/atelier` ne bougent jamais. Il lit ses réponses sur le terminal : sans terminal, il s'arrête avant de rien créer.
+Il crée le conteneur (Debian 13, non privilégié, 2 cœurs, 6 Go de mémoire et 2 Go d'échange, 8 Go sur `local-lvm`, 40 Go sur `ssd2` pour `/srv/atelier`), y installe Claude Code, Chromium (paquet Debian, pour les captures d'écran de Playwright) et ses scripts, pose les jetons de la mémoire sans jamais les afficher, crée les clés SSH vers dashu et la mémoire, démarre les services, puis finit sur un récapitulatif `✔` / `✘`. Il se relance sans risque : ce qui existe est noté « déjà fait », ce qui manque est remis, les données de `/srv/atelier` ne bougent jamais. Il lit ses réponses sur le terminal : sans terminal, il s'arrête avant de rien créer.
 
 Il ne pose que trois questions, dans cet ordre :
 
@@ -1132,6 +1132,7 @@ Un lien à ouvrir sur n'importe quel appareil, un code à coller ; la session re
 
 Toutes les commandes se tapent en root **dans le conteneur `atelier`** (`pct enter <n°>` depuis l'hôte, ou sa console web), sauf mention contraire.
 
+- **Mémoire** : le conteneur a 6 Go et 2 Go d'échange ; chaque session (`atelier@compteN`) est freinée à 2 Go (`MemoryHigh`), 2,5 Go au plus (`MemoryMax`), et cargo compile une tâche à la fois (`CARGO_BUILD_JOBS=1`). Pour un atelier créé avant le 11 décembre 2026, **sur l'hôte** : `pct set 123 --memory 6144 --swap 2048`.
 - **État** : fin de connexion de chaque compte, version de Claude Code, dernier redémarrage, compte connecté dans chaque profil (un mauvais compte est signalé au lieu d'être étiqueté faux). Le timer quotidien met les mêmes fichiers à jour.
 
 ```bash

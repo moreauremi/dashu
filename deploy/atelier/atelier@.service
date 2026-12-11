@@ -60,6 +60,17 @@ RestartSec=30
 # le retirer (failIfUnavailable arrête claude au démarrage, rien ne tourne
 # sans bac à sable).
 NoNewPrivileges=yes
+# Plafond de mémoire de la session entière (tmux, claude et leurs commandes : un
+# même cgroup). Incident du 11 décembre 2026 : deux sessions et une compilation
+# ont rempli les 4 Go du conteneur, le noyau a tourné en boucle au lieu de tuer.
+# Au-delà de 2 Go, le noyau freine la session et la fait échanger.
+MemoryHigh=2G
+# Limite dure : au-delà, le noyau tue un processus de cette session seulement.
+MemoryMax=2560M
+# Échange borné : une session ne peut pas vider seule le swap du conteneur.
+MemorySwapMax=512M
+# Un processus tué (rustc, ld) ne stoppe pas la session ; si claude meurt, Restart= relance.
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target
