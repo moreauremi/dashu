@@ -1057,6 +1057,10 @@ for r in ("skills", "agents", "commands", "output-styles"):
     exige("Edit(//srv/atelier/profils/*/%s/**)" % r in deny, "Edit des %s du profil doit être refusé" % r)
 for r in ("settings.json", "settings.local.json", ".credentials.json", ".claude.json"):
     exige("Edit(//srv/atelier/profils/*/%s)" % r in deny, "Edit de %s du profil doit être refusé" % r)
+# Les sous-dossiers du profil sont fermés par « */*/* » (trois niveaux, le dessous suit). L'ancien
+# « */*/** » pouvait couvrir aussi le CLAUDE.md du profil, et un deny passe avant un ask.
+exige("Edit(//srv/atelier/profils/*/*/*)" in deny, "Edit des sous-dossiers du profil doit être refusé (*/*/*)")
+exige("Edit(//srv/atelier/profils/*/*/**)" not in deny, "l'ancienne règle */*/** ne doit plus être en « deny »")
 
 
 # Seconde revue : dans un profil, Edit ne touche que CLAUDE.md (avec un clic).
@@ -1071,7 +1075,8 @@ def vers_regex(motif):
             sortie, i = sortie + "[^/]*", i + 1
         else:
             sortie, i = sortie + re.escape(motif[i]), i + 1
-    return re.compile("^/" + sortie + "$")
+    # Un motif qui couvre un dossier couvre aussi ce qu'il contient (doc : « Edit(src/*) » vise src/deep/a.ts).
+    return re.compile("^/" + sortie + "(?:/.*)?$")
 
 
 refus_edit = [vers_regex(r[len("Edit(//"):-1]) for r in deny if r.startswith("Edit(//") and r.endswith(")")]
