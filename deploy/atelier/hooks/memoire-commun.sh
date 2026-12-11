@@ -329,7 +329,7 @@ mc_envoyer() {
 # Écrit le cache, memoire-alerte.txt, et affiche la ligne de la barre d'état.
 mc_releve() {
   local mode="$1" p5="$2" r5="$3" p7="$4" r7="$5" ctx="$6"
-  local now compte esc parts="" pc pire="" nom stamp dernier rythme7 vers pcn fen
+  local now compte esc parts="" pc pire="" nom stamp signe envoye dernier rythme7 vers pcn fen
   local n5p=- n5r=- n7p=- n7r=-
   now="$(mc_maintenant)"
   compte="$MC_COMPTE"
@@ -403,15 +403,20 @@ mc_releve() {
     mc_erreur alerte "écriture de memoire-alerte.txt impossible"
 
   # --- Envoi au service, au plus une fois par minute et par compte ---
+  # Sauf si les pourcentages ont changé : le timbre les garde, car un relevé
+  # arrivé moins d'une minute après un envoi restait sur le PC (11 décembre 2026).
   if [ "$n5p" != - ] || [ "$n7p" != - ]; then
     stamp="$MC_ETAT/envoi-$compte.stamp"
+    signe="$n5p;$n7p"
     dernier=0
+    envoye=
     if [ -r "$stamp" ]; then
-      read -r dernier < "$stamp" 2>/dev/null || dernier=0
+      dernier="$(stat -c %Y "$stamp" 2>/dev/null)" || dernier=0
       [[ $dernier =~ ^[0-9]+$ ]] || dernier=0
+      read -r envoye < "$stamp" 2>/dev/null || envoye=
     fi
-    if [ $((now - dernier)) -ge 60 ]; then
-      printf '%s\n' "$now" > "$stamp" 2>/dev/null
+    if [ $((now - dernier)) -ge 60 ] || [ "$envoye" != "$signe" ]; then
+      printf '%s\n' "$signe" > "$stamp" 2>/dev/null
       if [ "$mode" = direct ]; then
         mc_envoyer "$compte"
       else

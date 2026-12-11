@@ -393,6 +393,21 @@ EOF
     ok "alerte de fin de connexion (fuseau Europe/Paris absent ici : heure de Paris non vérifiée)"
   fi
 
+  etape "Hooks : l'envoi du quota part dès que les pourcentages changent"
+  local envois
+  envois="$(CLAUDE_CONFIG_DIR="$TMP/profil-envoi/compte1" bash -c '
+    source "$1"; mc_init
+    n=0; mc_envoyer() { n=$((n + 1)); }
+    r=$(( $(date +%s) + 3600 ))
+    mc_releve direct 20 "$r" 40 "$r" "" > /dev/null  # 1 : premier envoi
+    mc_releve direct 21 "$r" 40 "$r" "" > /dev/null  # 2 : plus haut, une seconde après
+    mc_releve direct 21 "$r" 40 "$r" "" > /dev/null  # identique : pas d envoi
+    touch -d "2 minutes ago" "$MC_ETAT/envoi-$MC_COMPTE.stamp"
+    mc_releve direct 21 "$r" 40 "$r" "" > /dev/null  # 3 : même relevé, timbre vieux
+    echo $n' _ "$HOOKS/memoire-commun.sh")"
+  [ "$envois" = 3 ] || fail "envoi du quota : $envois envois au lieu de 3"
+  ok "relevé plus haut envoyé tout de suite, relevé identique retenu, timbre de 2 min : envoi"
+
   etape "Hooks : jeton absent, illisible ou refusé chez le relais, relais coupé"
   # Le relais relit son fichier de jeton à chaque demande : on le change sous lui.
   mv "$CREDS/MEMOIRE_TOKEN_AUTO" "$TMP/jeton-de-cote"
