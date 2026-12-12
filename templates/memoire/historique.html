@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{% block title %}Historique · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- La vue d'ensemble de l'usage de Claude (src/memoire/pages.rs). Les chiffres
+    arrivent avec les étapes 2 à 4 du plan de SPEC.md : rien d'inventé d'ici là. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+
+<div class="empty-state">
+  <p>Statistiques à venir</p>
+  <p class="muted">En attendant, la liste des <a href="/memoire/runs">runs</a>.</p>
+</div>
+{% endblock %}

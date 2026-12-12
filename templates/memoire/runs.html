@@ -38,5 +38,8 @@
   </li>
   {% endfor %}
 </ul>
+{% if let Some(older) = older %}
+<p class="mem-more"><a class="btn" href="{{ older }}">Plus anciens</a></p>
+{% endif %}
 {% endif %}
 {% endblock %}

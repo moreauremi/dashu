@@ -65,6 +65,8 @@ impl MemoireError {
 pub struct RunFilters<'a> {
     pub compte: Option<&'a str>,
     pub statut: Option<&'a str>,
+    /// Secondes Unix : les runs commencés avant cet instant (page suivante).
+    pub avant: Option<i64>,
 }
 
 /// Un fichier relayé : son type (déjà vérifié par l'appelant) et son contenu.
@@ -280,6 +282,10 @@ impl Memoire {
         }
         if let Some(statut) = filters.statut {
             query.push(("statut", statut));
+        }
+        let avant = filters.avant.map(|a| a.to_string());
+        if let Some(avant) = &avant {
+            query.push(("avant", avant));
         }
         self.json("/api/runs", &query).await
     }

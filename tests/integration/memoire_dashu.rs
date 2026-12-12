@@ -39,6 +39,7 @@ const PAGES: &[&str] = &[
     "/memoire/n/profil-remi",
     "/memoire/graphe",
     "/memoire/graphe.json",
+    "/memoire/historique",
     "/memoire/runs",
     "/memoire/runs/2026-12-08/101500-explorateur",
     "/memoire/runs/2026-12-08/101500-explorateur/fichiers/001.png",
@@ -420,11 +421,28 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
         ["api", "runs"] => {
             let compte = param(&query, "compte");
             let statut = param(&query, "statut");
-            let list: Vec<Value> = runs()
+            let avant = param(&query, "avant").and_then(|a| a.parse::<i64>().ok());
+            // Le compte « masse » a de quoi remplir une page (50), puis un reste.
+            let all = if compte == Some("masse") {
+                (0..51)
+                    .map(|i| {
+                        json!({
+                            "id": format!("2026-12-01/{i:06}-masse"), "compte": "masse",
+                            "agent_type": "masse", "titre": format!("Run {i}"), "statut": "ok",
+                            "debut": 1_790_000_000_i64 - i, "outils": 1, "tokens": 1
+                        })
+                    })
+                    .collect()
+            } else {
+                runs()
+            };
+            let mut list: Vec<Value> = all
                 .into_iter()
+                .filter(|r| avant.is_none_or(|a| r["debut"].as_i64().unwrap() < a))
                 .filter(|r| compte.is_none_or(|c| r["compte"] == c))
                 .filter(|r| statut.is_none_or(|s| r["statut"] == s))
                 .collect();
+            list.truncate(50);
             Json(list).into_response()
         }
         ["api", "runs", day, run_name] => {
@@ -740,7 +758,7 @@ async fn la_liste_les_epinglees_en_tete_et_la_recherche() {
         "Épinglées",
         // Les onglets, le téléchargement du vault.
         r#"href="/memoire/graphe""#,
-        r#"href="/memoire/runs""#,
+        r#"href="/memoire/historique""#,
         r#"href="/memoire/quota""#,
         "Télécharger le vault",
         r#"href="/memoire/vault.zip""#,
@@ -1101,6 +1119,73 @@ async fn les_runs_se_filtrent_par_compte_et_par_statut() {
 }
 
 #[tokio::test]
+async fn l_onglet_historique_est_actif_et_les_runs_se_paginent() {
+    let fake = fake_service().await;
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let overview = alice.get("/memoire/historique").await;
+    assert_eq!(overview.status, StatusCode::OK, "{}", overview.body);
+    let on = |body: &str, chip: &str| body.contains(&format!(r#"aria-current="true">{chip}</a>"#));
+    // Puce Historique + « Vue d'ensemble » ; « Runs » n'est pas allumée.
+    assert!(on(&overview.body, "Historique") && on(&overview.body, "Vue d'ensemble"));
+    assert!(!on(&overview.body, "Runs") && !on(&overview.body, "Notes"));
+    assert!(overview.body.contains("Statistiques à venir"));
+    assert!(overview.body.contains(r#"aria-label="Historique""#));
+    let runs = alice.get("/memoire/runs").await;
+    // Puce Historique + « Runs ».
+    assert!(on(&runs.body, "Historique") && on(&runs.body, "Runs"));
+    assert!(!on(&runs.body, "Vue d'ensemble"));
+    let notes = alice.get("/memoire").await;
+    assert!(!notes.body.contains(r#"aria-label="Historique""#));
+    let run = alice.get(&format!("/memoire/runs/{RUN_A_HREF}")).await;
+    assert!(run.body.contains("Historique › Runs"), "{}", run.body);
+    assert!(run.body.contains(r#"aria-label="Historique""#));
+    for page in [&overview, &runs, &run] {
+        assert!(!page.body.contains(r#"style=""#));
+        clean("historique", page);
+    }
+
+    // Page non pleine : pas de lien.
+    assert!(!runs.body.contains("Plus anciens"));
+    // Page pleine : le lien garde le filtre et porte l'instant du plus ancien.
+    let full = alice.get("/memoire/runs?compte=masse").await;
+    let last = 1_790_000_000_i64 - 49;
+    let older = format!(r#"href="/memoire/runs?compte=masse&#38;avant={last}""#);
+    assert!(
+        full.body.contains("Plus anciens") && full.body.contains(&older),
+        "{}",
+        full.body
+    );
+    let next = alice
+        .get(&format!("/memoire/runs?compte=masse&avant={last}"))
+        .await;
+    assert!(next.body.contains("Run 50"));
+    assert!(!next.body.contains("Run 49"));
+    assert!(!next.body.contains("Plus anciens"));
+    assert!(
+        fake.targets()
+            .iter()
+            .any(|t| t == &format!("/api/runs?compte=masse&avant={last}")),
+        "{:?}",
+        fake.targets()
+    );
+    // Un `avant` mal formé ou nul est ignoré, jamais transmis.
+    let before = fake.seen().len();
+    for bad in ["abc", "-5", "0", "1e9", "9999999999999999999999"] {
+        let page = alice.get(&format!("/memoire/runs?avant={bad}")).await;
+        assert_eq!(page.status, StatusCode::OK, "{bad}");
+    }
+    assert!(
+        fake.seen()[before..]
+            .iter()
+            .all(|s| !s.target.contains("avant")),
+        "{:?}",
+        fake.targets()
+    );
+}
+
+#[tokio::test]
 async fn le_detail_d_un_run_montre_le_rapport_et_les_captures() {
     let fake = fake_service().await;
     let app = app_with(&fake.base).await;
@@ -1400,7 +1485,10 @@ async fn service_arrete_memoire_injoignable_et_le_reste_de_dashu_marche() {
             response.body
         );
         // La page reste dans son habillage : onglets et barre latérale.
-        assert!(response.body.contains(r#"href="/memoire/runs""#), "{page}");
+        assert!(
+            response.body.contains(r#"href="/memoire/historique""#),
+            "{page}"
+        );
         assert_eq!(response.status, StatusCode::OK, "{page}");
         clean(page, &response);
     }
@@ -1519,7 +1607,8 @@ async fn l_outil_n_envoie_que_des_lectures_et_n_a_aucune_route_d_ecriture() {
     assert_eq!(fake.seen().len(), before);
     // Que des GET, avec le jeton, et jamais d'en-tête `Origin` (le service le refuse).
     let seen = fake.seen();
-    assert!(seen.len() >= PAGES.len());
+    // La vue d'ensemble n'appelle que le quota, déjà en cache.
+    assert!(seen.len() >= PAGES.len() - 1);
     for call in &seen {
         assert_eq!(call.method, "GET", "{}", call.target);
         assert_eq!(

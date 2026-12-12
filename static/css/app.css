@@ -8802,6 +8802,10 @@ ol.setup-hint {
   margin-bottom: 20px;
 }
 
+.mem-more {
+  margin-top: 16px;
+}
+
 /* Bandeau du gardien de quota, en haut de chaque page de l'outil. */
 .mem-banner {
   display: flex;

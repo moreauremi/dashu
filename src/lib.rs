@@ -426,6 +426,10 @@ pub fn build_router(state: AppState) -> Router {
             get(memoire::pages::graph_json).fallback(web::error::not_found),
         )
         .route(
+            "/memoire/historique",
+            get(memoire::pages::historique).fallback(web::error::not_found),
+        )
+        .route(
             "/memoire/runs",
             get(memoire::pages::runs).fallback(web::error::not_found),
         )

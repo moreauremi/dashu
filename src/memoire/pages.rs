@@ -549,6 +549,8 @@ pub async fn graph_json(
 pub struct RunsQuery {
     compte: Option<String>,
     statut: Option<String>,
+    /// Secondes Unix, texte : une valeur mal formée est ignorée, pas refusée.
+    avant: Option<String>,
 }
 
 pub struct RunRow {
@@ -576,6 +578,13 @@ struct RunsPage {
     status_chips: Vec<Chip>,
     filtered: bool,
     runs: Vec<RunRow>,
+    /// Le lien « Plus anciens », quand la page est pleine.
+    older: Option<String>,
+}
+
+/// L'instant `avant` de l'adresse : un entier strictement positif, sinon rien.
+fn before(value: Option<&str>) -> Option<i64> {
+    value?.parse().ok().filter(|&t| t > 0)
 }
 
 /// `GET /memoire/runs` : les runs, filtrables par compte et par statut.
@@ -590,12 +599,13 @@ pub async fn runs(
     let filters = RunFilters {
         compte: account.as_deref(),
         statut: status.as_deref(),
+        avant: before(query.avant.as_deref()),
     };
 
     let (runs, quota) = tokio::join!(memoire.runs(&filters), memoire.quota());
     let runs = match runs {
         Ok(runs) => runs,
-        Err(error) => return error_page(&ctx, "runs", &error).await,
+        Err(error) => return error_page(&ctx, "historique-runs", &error).await,
     };
     let banner = quota.as_ref().ok().and_then(|q| banner_of(&q.etat));
 
@@ -662,14 +672,51 @@ pub async fn runs(
         })
         .collect();
 
+    // Page pleine : il y en a peut-être d'autres, après le plus ancien montré.
+    let older = runs
+        .last()
+        .filter(|_| runs.len() >= super::runs::PAGE as usize)
+        .map(|last| {
+            href(
+                "/memoire/runs",
+                &[
+                    ("compte", account.as_deref().unwrap_or("")),
+                    ("statut", status.as_deref().unwrap_or("")),
+                    ("avant", &last.debut.to_string()),
+                ],
+            )
+        });
     Ok(web::html(RunsPage {
         shell: ctx.shell(TOOL).await?,
-        current: "runs",
+        current: "historique-runs",
         banner,
         filtered: account.is_some() || status.is_some(),
         account_chips,
         status_chips,
         runs: rows,
+        older,
+    }))
+}
+
+#[derive(Template)]
+#[template(path = "memoire/historique.html")]
+struct HistoryPage {
+    shell: Shell,
+    current: &'static str,
+    banner: Option<Banner>,
+}
+
+/// `GET /memoire/historique` : la vue d'ensemble de l'usage (étapes 2 à 4 du
+/// plan de SPEC.md : pour l'instant, rien à montrer).
+pub async fn historique(
+    ctx: Result<Ctx, Response>,
+    State(state): State<AppState>,
+) -> AppResult<Response> {
+    let (ctx, memoire) = entered!(state, ctx);
+    Ok(web::html(HistoryPage {
+        shell: ctx.shell(TOOL).await?,
+        current: "historique",
+        banner: banner(&memoire).await,
     }))
 }
 
@@ -713,7 +760,7 @@ pub async fn run(
     let run = match run {
         Ok(run) => run,
         Err(MemoireError::NotFound) => return Err(AppError::NotFound),
-        Err(error) => return error_page(&ctx, "runs", &error).await,
+        Err(error) => return error_page(&ctx, "historique-runs", &error).await,
     };
 
     let resume = &run.resume;
@@ -729,7 +776,7 @@ pub async fn run(
         .collect();
     Ok(web::html(RunPage {
         shell: ctx.shell(TOOL).await?,
-        current: "runs",
+        current: "historique-runs",
         banner,
         title: if resume.titre.trim().is_empty() {
             resume.id.clone()
