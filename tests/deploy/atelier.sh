@@ -756,10 +756,11 @@ EOF
   local S_SRT S_PXPASS
   S_SRT="srt.$(printf 'ZmF1eFV0aWw%.0s' 1 2 3 4)"
   S_PXPASS="$(printf 'fa0e1d2c%.0s' 1 2 3 4)"
+  local S_CLPASS="$(printf 'c1a0b9d8%.0s' 1 2 3 4)"
   transcription="$TMP/agent-essai.jsonl"
   cat > "$transcription" << EOF
 {"type":"user","timestamp":"2026-12-10T10:00:00.000Z","message":{"role":"user","content":"Clé $S_MEM dans le dépôt : explore-le et dis-moi ce que fait X"}}
-{"type":"assistant","timestamp":"2026-12-10T10:00:05.000Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40},"content":[{"type":"text","text":"Je lis. $S_GHP puis $S_PAT puis $S_ANT puis $S_DASHU puis $S_GOOG puis $S_CF puis $S_JWT puis HTTPS_PROXY=http://$S_SRT:$S_PXPASS@127.0.0.1:3128 et https://github.com/moreauremi/dashu et http://localhost:8080/x@y"},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/x"}}]}}
+{"type":"assistant","timestamp":"2026-12-10T10:00:05.000Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40},"content":[{"type":"text","text":"Je lis. $S_GHP puis $S_PAT puis $S_ANT puis $S_DASHU puis $S_GOOG puis $S_CF puis $S_JWT puis HTTPS_PROXY=http://$S_SRT:$S_PXPASS@127.0.0.1:3128 et CLOUDSDK_PROXY_PASSWORD=$S_CLPASS et https://github.com/moreauremi/dashu et http://localhost:8080/x@y"},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/x"}}]}}
 {"type":"assistant","timestamp":"2026-12-10T10:00:06.000Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40},"content":[{"type":"tool_use","id":"toolu_2","name":"Grep","input":{"pattern":"$S_MEM2"}}]}}
 {"type":"user","timestamp":"2026-12-10T10:00:07.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}
 {"type":"assistant","timestamp":"2026-12-10T10:00:30.000Z","message":{"id":"msg_2","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":1,"output_tokens":2},"content":[{"type":"text","text":"Fin. Voici une clé : -----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAA+/==\\nAAAA\\n-----END OPENSSH PRIVATE KEY-----\\nvoilà, bonne journée"}]}}
@@ -788,7 +789,7 @@ EOF
   contient "$(jq -r '.memoire_run.titre' <<< "$meta")" "Clé [secret retiré] dans le dépôt" "run : titre sans secret"
   [ "$(jq -c . "$corps" | wc -l)" -eq 6 ] || fail "run : 1 ligne de méta + 5 de transcription, reçu : $(wc -l < "$corps") lignes"
   local secret
-  for secret in "$S_MEM" "$S_MEM2" "$S_GHP" "$S_PAT" "$S_ANT" "$S_DASHU" "$S_GOOG" "$S_CF" "$S_JWT" "s1Gn4tUr3" "${S_MEM#mem_}" "${S_GHP#ghp_}" "b3BlbnNzaC1rZXktdjEAAAAA" "BEGIN OPENSSH" "END OPENSSH" "$S_SRT" "$S_PXPASS" "$TOKEN" "$TOKEN_ENTREE"; do
+  for secret in "$S_MEM" "$S_MEM2" "$S_GHP" "$S_PAT" "$S_ANT" "$S_DASHU" "$S_GOOG" "$S_CF" "$S_JWT" "s1Gn4tUr3" "${S_MEM#mem_}" "${S_GHP#ghp_}" "b3BlbnNzaC1rZXktdjEAAAAA" "BEGIN OPENSSH" "END OPENSSH" "$S_SRT" "$S_PXPASS" "$S_CLPASS" "$TOKEN" "$TOKEN_ENTREE"; do
     ! grep -qF -- "$secret" "$corps" || fail "run : un secret est arrivé au service : ${secret:0:12}…"
   done
   [ "$(grep -o '\[secret retiré\]' "$corps" | wc -l)" -ge 8 ] || fail "run : « [secret retiré] » attendu au moins 8 fois, vu $(grep -o '\[secret retiré\]' "$corps" | wc -l)"

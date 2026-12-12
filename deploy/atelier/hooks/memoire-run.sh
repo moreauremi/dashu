@@ -45,6 +45,7 @@ filtrer_secrets() {
     -e 's/sk-ant-[A-Za-z0-9_-]{10,}/[secret retiré]/g' \
     -e 's#(://[^:@/[:space:]"\\]+):[^@/[:space:]"\\]+@#\1:[secret retiré]@#g' \
     -e 's/srt\.[A-Za-z0-9_=-]{20,}/[secret retiré]/g' \
+    -e 's/([A-Z0-9_]*PASSWORD=)[^[:space:]"\\]+/\1[secret retiré]/g' \
     -e 's/GOCSPX-[A-Za-z0-9_-]{20,}/[secret retiré]/g' \
     -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[secret retiré]/g' \
     -e 's/eyJ[A-Za-z0-9+\/_=-]{30,}/[secret retiré]/g' \
