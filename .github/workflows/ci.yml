@@ -94,6 +94,18 @@ jobs:
           command -v jq > /dev/null && command -v shellcheck > /dev/null ||
             { sudo apt-get update -q && sudo apt-get install -y -q jq shellcheck; }
           bash tests/deploy/valideur.sh
+      # La page de validation (deploy/valider) : la vraie valider.js sous node
+      # (faux DOM, faux fetch, fausses passkeys : challenge, corps du POST,
+      # encadré, refus, enregistrement, empreinte de la clé = celle de
+      # l'agent), publier.sh contre de faux clones git, verifier.sh contre un
+      # faux curl, et la même empreinte de page partout. Node est celui du
+      # runner (rien à installer).
+      - name: Page de validation (deploy/valider)
+        timeout-minutes: 10
+        run: |
+          command -v shellcheck > /dev/null ||
+            { sudo apt-get update -q && sudo apt-get install -y -q shellcheck; }
+          bash tests/deploy/valider.sh
       # Le service dashu du serveur tourne dans un bac à sable systemd
       # (deploy/lxc/hardening.conf) que ni Windows ni « cargo test » n'ont :
       # bit setgid refusé, un point de montage par ReadWritePaths. La

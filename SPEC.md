@@ -3754,8 +3754,8 @@ Scripts existants :
 
 Page publiée (`tests/deploy/valider.sh`, contre un faux `curl` et un dépôt git de test) :
 
-- [ ] `publier.sh --commit C` copie exactement les trois fichiers de `deploy/valider/` tels qu'ils sont à `C` (pas ceux du dossier de travail), fait un commit local, n'envoie rien, et affiche l'empreinte ; sans `--commit` de 40 caractères, refus (test : `valider-publier`)
-- [ ] `verifier.sh --commit C` dit « identique » quand les octets servis sont ceux de `C`, et liste chaque écart (octet changé, fichier absent ou en trop) avec le code 1 (test : `valider-verifier`)
+- [x] `publier.sh --commit C` copie exactement les trois fichiers de `deploy/valider/` tels qu'ils sont à `C` (pas ceux du dossier de travail), fait un commit local, n'envoie rien, et affiche l'empreinte ; sans `--commit` de 40 caractères, refus (test : `valider-publier`)
+- [x] `verifier.sh --commit C` dit « identique » quand les octets servis sont ceux de `C`, et liste chaque écart (octet changé, fichier absent ou en trop) avec le code 1 (test : `valider-verifier`)
 - [ ] `publier.sh`, `verifier.sh` et la page donnent la même empreinte pour les mêmes trois fichiers (le calcul de la page est relevé dans Safari, voir plus bas)
 
 dashu (`tests/validation.rs`) :

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Valider une mise à jour</title>
+<link rel="stylesheet" href="valider.css">
+<script src="valider.js" defer></script>
+</head>
+<body>
+<main>
+  <p class="marque">Dashu</p>
+  <h1>Valider une mise à jour</h1>
+  <p id="message" role="status">Chargement…</p>
+
+  <section id="demande" hidden aria-labelledby="demande-titre">
+    <h2 id="demande-titre"></h2>
+    <p id="commit-titre" class="titre-commit"></p>
+    <p><code id="commit-sha"></code></p>
+    <p id="ci"></p>
+
+    <h3>Ce qui sera fait</h3>
+    <ul id="actions"></ul>
+
+    <h3 id="depuis"></h3>
+    <ul id="commits"></ul>
+
+    <h3>Ce qui change dans deploy/</h3>
+    <p id="deploy-vide" hidden>Rien dans deploy/.</p>
+    <ul id="deploy"></ul>
+
+    <p><a id="lien" class="lien" hidden target="_blank" rel="noopener noreferrer">Voir tout le diff sur GitHub</a></p>
+    <p id="valable"></p>
+
+    <div class="boutons">
+      <button id="oui" class="principal" type="button" disabled>Oui</button>
+      <button id="non" type="button" disabled>Non</button>
+    </div>
+  </section>
+
+  <section id="enregistrement" hidden aria-labelledby="enregistrement-titre">
+    <h2 id="enregistrement-titre">Enregistrer la clé de cet iPhone</h2>
+    <p>Cette clé (une passkey, protégée par Face ID) servira à dire Oui aux mises à jour. Elle est liée à ce site.</p>
+    <div class="boutons">
+      <button id="creer" class="principal" type="button" disabled>Créer la clé</button>
+    </div>
+    <div id="cle" hidden>
+      <h3>Empreinte de la clé</h3>
+      <p><code id="empreinte-cle"></code></p>
+      <p>Compare-la avec celle de la console de l'hôte. Réponds oui là-bas seulement si elle est identique.</p>
+    </div>
+  </section>
+</main>
+<footer>Empreinte de la page : <code id="empreinte-page">calcul…</code></footer>
+</body>
+</html>

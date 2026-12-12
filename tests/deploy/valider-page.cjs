@@ -1,0 +1,538 @@
+// Test de la page de validation (deploy/valider/valider.js), lancé par
+// tests/deploy/valider.sh (qui fournit une clé P-256 faite par openssl et
+// l'empreinte que l'agent de l'hôte en calcule) :
+//
+//   SPKI=<fichier DER> EMPREINTE_AGENT="xxxx xxxx xxxx xxxx xxxx" node tests/deploy/valider-page.cjs
+//
+// La vraie page tourne contre un faux DOM, un faux fetch et de fausses
+// passkeys (navigator.credentials). crypto.subtle est celui de Node
+// (webcrypto). Aucun réseau. Une section par comportement, un échec arrête tout.
+"use strict";
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const { createHash, webcrypto } = require("node:crypto");
+
+const ICI = path.resolve(__dirname, "../../deploy/valider");
+const CODE = fs.readFileSync(path.join(ICI, "valider.js"), "utf8");
+const HTML = fs.readFileSync(path.join(ICI, "index.html"), "utf8");
+const SPKI = new Uint8Array(fs.readFileSync(process.env.SPKI ?? ""));
+const EMPREINTE_AGENT = process.env.EMPREINTE_AGENT ?? "";
+assert.equal(SPKI.length, 91, "SPKI=<fichier DER de 91 octets> manque");
+assert.match(EMPREINTE_AGENT, /^[0-9a-f]{4}( [0-9a-f]{4}){4}$/, "EMPREINTE_AGENT manque");
+
+const APP = "https://app.dashu.dev";
+const ID = "0123456789abcdef0123456789abcdef";
+const S = "2".repeat(40);
+const DEPUIS = "1".repeat(40);
+const b64u = (b) => Buffer.from(b).toString("base64url");
+const sha = (b) => createHash("sha256").update(b).digest();
+const maintenant = () => Math.floor(Date.now() / 1000);
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- Faux DOM : les éléments de index.html, rien de plus ----------
+
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.attrs = {};
+    this.listeners = {};
+    this.hidden = false;
+    this.disabled = false;
+    this.className = "";
+    this._texte = "";
+  }
+  set textContent(v) {
+    this._texte = String(v);
+    this.children = [];
+  }
+  get textContent() {
+    return this._texte + this.children.map((c) => c.textContent).join("");
+  }
+  set innerHTML(v) {
+    throw new Error("innerHTML interdit");
+  }
+  set outerHTML(v) {
+    throw new Error("outerHTML interdit");
+  }
+  insertAdjacentHTML() {
+    throw new Error("insertAdjacentHTML interdit");
+  }
+  append(...n) {
+    this.children.push(...n);
+  }
+  replaceChildren(...n) {
+    this._texte = "";
+    this.children = n;
+  }
+  setAttribute(k, v) {
+    this.attrs[k] = String(v);
+  }
+  addEventListener(type, f) {
+    (this.listeners[type] ??= []).push(f);
+  }
+  click() {
+    if (this.disabled) return;
+    for (const f of this.listeners.click ?? []) f();
+  }
+  tous() {
+    return [this, ...this.children.flatMap((c) => c.tous())];
+  }
+}
+
+// Les éléments sont ceux de l'index.html : un getElementById sur un id absent
+// du HTML renvoie null et fait échouer la page.
+function faireDocument() {
+  const elements = {};
+  for (const m of HTML.matchAll(/<(\w+)([^>]*?)\sid="([^"]+)"([^>]*)>/g)) {
+    const e = new Element(m[1]);
+    e.hidden = /\shidden(\s|$)/.test(m[2] + " " + m[4]);
+    e.disabled = /\sdisabled(\s|$)/.test(m[2] + " " + m[4]);
+    elements[m[3]] = e;
+  }
+  return { elements, getElementById: (id) => elements[id] ?? null, createElement: (t) => new Element(t) };
+}
+
+// ---------- Le monde de la page ----------
+
+// opts : hash, top (false : dans un cadre), serveur (id → {status, octets}),
+// get / create (fausses passkeys), post (code de réponse), pied (fichiers).
+async function charger(opts) {
+  const document = faireDocument();
+  const appels = [];
+  const window = {};
+  window.top = opts.top === false ? {} : window;
+  const fetch = async (url, o = {}) => {
+    appels.push({ url, o });
+    if (url.startsWith(APP)) {
+      if (o.method === "POST") {
+        if (opts.post === "reseau") throw new TypeError("réseau");
+        return { status: opts.post ?? 204, ok: (opts.post ?? 204) < 300, arrayBuffer: async () => new ArrayBuffer(0) };
+      }
+      if (opts.serveur === "reseau") throw new TypeError("réseau");
+      const r = opts.serveur ?? { status: 404 };
+      const buf = r.octets ? Uint8Array.from(r.octets).buffer : new ArrayBuffer(0);
+      return { status: r.status ?? 200, ok: (r.status ?? 200) < 300, arrayBuffer: async () => buf };
+    }
+    const f = (opts.pied ?? {})[url];
+    if (!f) return { status: 404, ok: false, arrayBuffer: async () => new ArrayBuffer(0) };
+    return { status: 200, ok: true, arrayBuffer: async () => Uint8Array.from(f).buffer };
+  };
+  const navigator = { credentials: { get: opts.get, create: opts.create } };
+  const location = { hash: opts.hash ?? "" };
+  new Function("window", "document", "location", "fetch", "navigator", "crypto", CODE)(
+    window, document, location, fetch, navigator, webcrypto,
+  );
+  const el = document.elements;
+  const monde = {
+    el, appels,
+    message: () => el.message.textContent,
+    posts: () => appels.filter((a) => a.o.method === "POST"),
+    // Attend qu'une condition soit vraie (les promesses de la page courent seules).
+    async jusqua(cond, quoi) {
+      for (let i = 0; i < 400; i++) {
+        if (cond()) return;
+        await attendre(5);
+      }
+      assert.fail(`délai dépassé : ${quoi} ; message : « ${el.message.textContent} »`);
+    },
+    tout: () => Object.values(el).flatMap((e) => e.tous()),
+  };
+  return monde;
+}
+
+// ---------- Fabriques ----------
+
+const octets = (obj, sep = "") => Buffer.from(typeof obj === "string" ? obj : JSON.stringify(obj, null, sep === "" ? 0 : sep));
+
+const demande = (sur = {}) => ({
+  v: 1, genre: "demande", id: ID, cree: maintenant() - 60, expire: maintenant() + 43200,
+  depot: "moreauremi/dashu", branche: "v1", commit: S, titre: "Corrige la sauvegarde", run: 20412345678,
+  depuis: DEPUIS, actions: ["memoire", "dashu", "atelier"],
+  commits: [{ sha: "abc1234", titre: "Premier" }, { sha: "def5678", titre: "Second" }], commits_total: 7,
+  deploy: [
+    { fichier: "deploy/lxc/dashu-update", etat: "modified", plus: 4, moins: 1, portee: "dashu" },
+    { fichier: "deploy/atelier/creer.sh", etat: "modified", plus: 12, moins: 3, portee: "hote" },
+  ],
+  deploy_total: 2, lien: `https://github.com/moreauremi/dashu/compare/${DEPUIS}...${S}`, ...sur,
+});
+
+const serveur = (o) => ({ [ID]: o });
+const avec = (b) => ({ serveur: { status: 200, octets: b } });
+
+// Fausse passkey : une assertion dont chaque champ est reconnaissable.
+const ASSERTION = {
+  rawId: Uint8Array.from([1, 2, 3, 4]),
+  response: {
+    clientDataJSON: Buffer.from('{"type":"webauthn.get"}'),
+    authenticatorData: Uint8Array.from({ length: 37 }, (_, i) => i),
+    signature: Uint8Array.from([0x30, 0x44, 1, 2, 3, 4, 5, 6, 7, 8]),
+  },
+};
+
+let n = 0;
+async function section(nom, f) {
+  await f();
+  n++;
+  console.log(`  ok : ${nom}`);
+}
+
+// ---------- Sections ----------
+
+(async () => {
+  await section("Oui : challenge = SHA-256 des octets EXACTS reçus, corps POST exact", async () => {
+    // Espaces, indentation, A : une re-sérialisation changerait l'empreinte.
+    const brut = octets(demande(), 2).toString().replace("Corrige", "Corrig\\u0065");
+    const appelsGet = [];
+    const m = await charger({
+      hash: `#${ID}`, ...avec(Buffer.from(brut)),
+      get: async (o) => (appelsGet.push(o), ASSERTION),
+    });
+    assert.equal(m.el.oui.disabled, true, "Oui désactivé au départ");
+    await m.jusqua(() => !m.el.oui.disabled, "Oui actif");
+    assert.equal(m.el.demande.hidden, false, "encadré affiché avant Oui");
+    assert.equal(m.el.non.disabled, false);
+    m.el.oui.click();
+    await m.jusqua(() => m.posts().length === 1, "POST");
+    assert.equal(appelsGet.length, 1);
+    const { publicKey: pk } = appelsGet[0];
+    assert.deepEqual(Buffer.from(pk.challenge), sha(Buffer.from(brut)), "challenge = SHA-256 des octets reçus");
+    assert.notDeepEqual(Buffer.from(pk.challenge), sha(Buffer.from(JSON.stringify(JSON.parse(brut)))), "pas celui d'une re-sérialisation");
+    assert.equal(pk.rpId, "valider.dashu.dev");
+    assert.equal(pk.userVerification, "required");
+    assert.equal(pk.timeout, 120000);
+    assert.equal(pk.allowCredentials, undefined, "passkey trouvée sans liste");
+    const p = m.posts()[0];
+    assert.equal(p.url, `${APP}/validation/${ID}`);
+    assert.equal(p.o.credentials, "omit");
+    assert.deepEqual(p.o.headers, { "Content-Type": "text/plain" }, "requête simple : aucun autre en-tête");
+    assert.equal(
+      p.o.body,
+      JSON.stringify({
+        oui: {
+          clientDataJSON: b64u(ASSERTION.response.clientDataJSON),
+          authenticatorData: b64u(ASSERTION.response.authenticatorData),
+          signature: b64u(ASSERTION.response.signature),
+          id: b64u(ASSERTION.rawId),
+        },
+      }),
+    );
+    assert.doesNotMatch(p.o.body, /[+/=]/, "base64url sans remplissage");
+    await m.jusqua(() => /Réponse envoyée\. Le serveur la vérifie dans les 30 secondes/.test(m.message()), "message final");
+    assert.equal(m.el.oui.disabled && m.el.non.disabled, true, "plus de second envoi");
+    const get = m.appels.find((a) => a.url.startsWith(APP) && !a.o.method);
+    assert.equal(get.url, `${APP}/validation/${ID}`);
+    assert.equal(get.o.credentials, "omit");
+  });
+
+  await section("l'encadré : commit, titre, empreinte, CI, actions, deploy/ (hôte en rouge d'abord), lien, validité", async () => {
+    const m = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => ASSERTION });
+    await m.jusqua(() => !m.el.oui.disabled, "encadré");
+    const e = m.el;
+    assert.equal(e["demande-titre"].textContent, `Mettre à jour vers ${S.slice(0, 7)} ?`);
+    assert.equal(e["commit-titre"].textContent, "Corrige la sauvegarde");
+    assert.equal(e["commit-sha"].textContent, S, "empreinte complète, 40 caractères");
+    assert.equal(e.ci.textContent, "CI verte, run n° 20412345678");
+    const actions = e.actions.children.map((c) => c.textContent);
+    assert.deepEqual(actions, [
+      "Mémoire : memoire-update, dans le conteneur memoire.",
+      "dashu : dashu-update, dans le conteneur dashu (quelques secondes de coupure).",
+      "Atelier : creer.sh en root sur l'hôte Proxmox ; Chat (1) et Chat (2) sont coupés.",
+    ]);
+    assert.equal(e.depuis.textContent, `Depuis ${DEPUIS.slice(0, 7)} : 7 commits`);
+    assert.deepEqual(e.commits.children.map((c) => c.textContent), ["abc1234 Premier", "def5678 Second", "… et 5 autres, plus anciens."]);
+    const [hote, autre] = e.deploy.children;
+    assert.equal(hote.className, "danger", "l'hôte est en rouge");
+    assert.match(hote.textContent, /^deploy\/atelier\/creer\.sh.*s'exécute en root sur l'hôte Proxmox/);
+    assert.equal(autre.className, "");
+    assert.match(autre.textContent, /^deploy\/lxc\/dashu-update.*modifié, \+4 −1 : conteneur dashu/);
+    assert.equal(e["deploy-vide"].hidden, true);
+    assert.equal(e.lien.hidden, false);
+    assert.equal(e.lien.attrs.href, `https://github.com/moreauremi/dashu/compare/${DEPUIS}...${S}`);
+    assert.match(e.valable.textContent, /^Valable jusqu'à \d{1,2} h \d{2}(, le .+)?\.$/);
+    // Sans changement dans deploy/ : « rien », et un seul commit au singulier.
+    const m2 = await charger({
+      hash: `#${ID}`, get: async () => ASSERTION,
+      ...avec(octets(demande({ deploy: [], deploy_total: 0, commits: [{ sha: "abc1234", titre: "Seul" }], commits_total: 1, actions: ["memoire", "dashu"] }))),
+    });
+    await m2.jusqua(() => !m2.el.oui.disabled, "encadré 2");
+    assert.equal(m2.el["deploy-vide"].hidden, false);
+    assert.equal(m2.el.deploy.children.length, 0);
+    assert.equal(m2.el.depuis.textContent, `Depuis ${DEPUIS.slice(0, 7)} : 1 commit`);
+    assert.equal(m2.el.actions.children.length, 2);
+  });
+
+  await section("Non : {\"non\":true}, aucune passkey demandée", async () => {
+    let get = 0;
+    const m = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => (get++, ASSERTION) });
+    await m.jusqua(() => !m.el.non.disabled, "encadré");
+    m.el.non.click();
+    await m.jusqua(() => m.posts().length === 1, "POST");
+    assert.equal(m.posts()[0].o.body, '{"non":true}');
+    assert.equal(get, 0);
+    await m.jusqua(() => /Non envoyé/.test(m.message()), "message");
+  });
+
+  await section("texte venu de la demande : textContent seulement, jamais interprété", async () => {
+    const piege = '<img src=x onerror=alert(1)><script>alert(2)</script>';
+    const m = await charger({
+      hash: `#${ID}`, get: async () => ASSERTION,
+      ...avec(octets(demande({ titre: piege, commits: [{ sha: "abc1234", titre: piege }], deploy: [{ fichier: `deploy/${piege}`, etat: "added", plus: 1, moins: 0, portee: "autre" }], deploy_total: 1 }))),
+    });
+    await m.jusqua(() => !m.el.oui.disabled, "encadré");
+    assert.equal(m.el["commit-titre"].textContent, piege);
+    assert.ok(m.el.commits.children[0].textContent.includes(piege));
+    assert.ok(m.el.deploy.children[0].textContent.includes(piege));
+    // Aucun élément créé par la page n'est autre chose que li, code et span.
+    const tags = new Set(m.tout().map((x) => x.tag));
+    for (const t of tags) assert.ok(["main", "p", "h1", "h2", "h3", "section", "ul", "li", "code", "span", "a", "div", "button", "footer"].includes(t), `élément inattendu : ${t}`);
+  });
+
+  const refusees = {
+    "pas du JSON": () => Buffer.from("pas du json"),
+    "UTF-8 invalide": () => Buffer.from([0x7b, 0xff, 0xfe, 0x7d]),
+    "BOM": () => Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), octets(demande())]),
+    "un tableau": () => octets([]),
+    "version 2": () => octets(demande({ v: 2 })),
+    "genre enregistrement": () => octets(demande({ genre: "enregistrement" })),
+    "autre identifiant": () => octets(demande({ id: "f".repeat(32) })),
+    "commit trop court": () => octets(demande({ commit: "abc" })),
+    "commit en majuscules": () => octets(demande({ commit: "A".repeat(40), lien: `https://github.com/moreauremi/dashu/compare/${DEPUIS}...${"A".repeat(40)}` })),
+    "demande expirée": () => octets(demande({ cree: maintenant() - 90000, expire: maintenant() - 10 })),
+    "autre dépôt": () => octets(demande({ depot: "autre/depot", lien: `https://github.com/autre/depot/compare/${DEPUIS}...${S}` })),
+    "action inconnue": () => octets(demande({ actions: ["memoire", "rm"] })),
+    "action en double": () => octets(demande({ actions: ["dashu", "dashu"] })),
+    "actions vides": () => octets(demande({ actions: [] })),
+    "caractère de contrôle dans le titre": () => octets(demande({ titre: "bonjour\u0007" })),
+    "retour à la ligne dans le titre": () => octets(demande({ titre: "a\nb" })),
+    "sens d'écriture inversé dans un nom de fichier": () => octets(demande({ deploy: [{ fichier: "deploy/‮gnp.sh", etat: "added", plus: 1, moins: 0, portee: "hote" }], deploy_total: 1 })),
+    "largeur nulle dans un titre de commit": () => octets(demande({ commits: [{ sha: "abc1234", titre: "ok​ok" }] })),
+    "contrôle C1": () => octets(demande({ titre: "a\u0085b" })),
+    "lien vers un autre site": () => octets(demande({ lien: "https://exemple.org/compare/x" })),
+    "lien javascript:": () => octets(demande({ lien: "javascript:alert(1)" })),
+    "lien sans le bon couple de commits": () => octets(demande({ lien: `https://github.com/moreauremi/dashu/compare/${S}...${DEPUIS}` })),
+    "portée inconnue": () => octets(demande({ deploy: [{ fichier: "deploy/x", etat: "added", plus: 1, moins: 0, portee: "root" }], deploy_total: 1 })),
+    "état inconnu": () => octets(demande({ deploy: [{ fichier: "deploy/x", etat: "x", plus: 1, moins: 0, portee: "autre" }], deploy_total: 1 })),
+    "nombre négatif": () => octets(demande({ deploy: [{ fichier: "deploy/x", etat: "added", plus: -1, moins: 0, portee: "autre" }], deploy_total: 1 })),
+    "total plus petit que la liste": () => octets(demande({ commits_total: 1 })),
+    "champ manquant": () => { const d = demande(); delete d.titre; return octets(d); },
+    "titre qui n'est pas du texte": () => octets(demande({ titre: { a: 1 } })),
+    "plus de 16 Kio": () => Buffer.alloc(16385, 0x20),
+    "réponse vide": () => Buffer.alloc(0),
+  };
+  await section(`refus d'une demande mal formée (${Object.keys(refusees).length} cas) : rien d'affiché, Oui et Non restent inactifs`, async () => {
+    for (const [nom, f] of Object.entries(refusees)) {
+      let get = 0;
+      const m = await charger({ hash: `#${ID}`, ...avec(f()), get: async () => (get++, ASSERTION) });
+      await m.jusqua(() => m.message() !== "Chargement…", nom);
+      await attendre(20);
+      assert.equal(m.el.message.className, "erreur", `${nom} : message d'erreur`);
+      assert.equal(m.el.demande.hidden, true, `${nom} : encadré caché`);
+      assert.equal(m.el.oui.disabled && m.el.non.disabled, true, `${nom} : boutons inactifs`);
+      assert.equal(m.el.lien.hidden, true, `${nom} : lien caché`);
+      assert.equal(get, 0);
+    }
+  });
+
+  await section("adresse et serveur : adresse mal formée (aucune requête vers dashu), 404, 500, hors ligne ; jamais de POST", async () => {
+    for (const [nom, o, requete] of [
+      ["sans id", { hash: "" }, false],
+      ["id trop court", { hash: "#abc" }, false],
+      ["id en majuscules", { hash: `#${ID.toUpperCase()}` }, false],
+      ["id suivi d'autre chose", { hash: `#${ID}&x=1` }, false],
+      ["genre inconnu", { hash: `#autre=${ID}` }, false],
+      ["404", { hash: `#${ID}`, serveur: { status: 404 } }, true],
+      ["500", { hash: `#${ID}`, serveur: { status: 500 } }, true],
+      ["hors ligne", { hash: `#${ID}`, serveur: "reseau" }, true],
+    ]) {
+      const m = await charger({ get: async () => ASSERTION, ...o });
+      await m.jusqua(() => m.message() !== "Chargement…", nom);
+      await attendre(20);
+      assert.equal(m.el.demande.hidden && m.el.enregistrement.hidden, true, nom);
+      assert.equal(m.el.oui.disabled, true, nom);
+      assert.equal(m.posts().length, 0, nom);
+      assert.equal(m.appels.some((a) => a.url.startsWith(APP)), requete, `${nom} : requête vers dashu`);
+      assert.equal(m.el.message.className, requete ? "erreur" : "", nom);
+    }
+  });
+
+  await section("dans un cadre : un message, aucune requête vers dashu, aucune passkey", async () => {
+    let get = 0;
+    const m = await charger({ hash: `#${ID}`, top: false, ...avec(octets(demande())), get: async () => (get++, ASSERTION) });
+    await m.jusqua(() => /cadre/.test(m.message()), "message de cadre");
+    await attendre(30);
+    assert.equal(m.appels.length, 0, "aucune requête du tout");
+    assert.equal(m.el.demande.hidden && m.el.enregistrement.hidden, true);
+    assert.equal(m.el.oui.disabled, true);
+  });
+
+  await section("erreurs du POST : 404, 409, 413, 429, 400, réseau ", async () => {
+    for (const [code, motif, ferme] of [[404, /introuvable/, false], [409, /déjà reçu/, true], [413, /trop grosse/, false], [429, /Trop de requêtes/, false], [400, /refusé/, false], [500, /inattendue de dashu \(code 500\)/, false], ["reseau", /Impossible de joindre/, false]]) {
+      const m = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => ASSERTION, post: code });
+      await m.jusqua(() => !m.el.oui.disabled, "encadré");
+      m.el.non.click();
+      await m.jusqua(() => m.posts().length === 1 && motif.test(m.message()), `message ${code}`);
+      await attendre(10);
+      assert.equal(m.el.message.className, "erreur");
+      assert.equal(m.el.oui.disabled, ferme, `${code} : boutons ${ferme ? "fermés" : "rouverts pour réessayer"}`);
+    }
+  });
+
+  await section("Face ID annulé ou autre erreur : rien n'est envoyé, on peut réessayer", async () => {
+    for (const [nom, motif] of [["NotAllowedError", /annulé, refusé ou expiré/], ["SecurityError", /SecurityError/]]) {
+      const m = await charger({
+        hash: `#${ID}`, ...avec(octets(demande())),
+        get: async () => { throw Object.assign(new Error("x"), { name: nom }); },
+      });
+      await m.jusqua(() => !m.el.oui.disabled, "encadré");
+      m.el.oui.click();
+      await m.jusqua(() => motif.test(m.message()), nom);
+      await attendre(10);
+      assert.equal(m.posts().length, 0);
+      assert.equal(m.el.oui.disabled, false);
+    }
+    const vide = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => ({ rawId: new Uint8Array(1), response: {} }) });
+    await vide.jusqua(() => !vide.el.oui.disabled, "encadré");
+    vide.el.oui.click();
+    await vide.jusqua(() => /n'a rien rendu/.test(vide.message()), "assertion vide");
+    assert.equal(vide.posts().length, 0);
+  });
+
+  await section("un double toucher n'envoie qu'une réponse", async () => {
+    let get = 0;
+    const m = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => (get++, await attendre(20), ASSERTION) });
+    await m.jusqua(() => !m.el.oui.disabled, "encadré");
+    m.el.oui.click();
+    m.el.oui.click();
+    m.el.non.click();
+    await m.jusqua(() => m.posts().length >= 1, "POST");
+    await attendre(60);
+    assert.equal(get, 1);
+    assert.equal(m.posts().length, 1);
+  });
+
+  // ---------- Enregistrement ----------
+
+  const ch32 = Buffer.alloc(32).map((_, i) => 200 - i);
+  const enreg = (sur = {}) => ({ v: 1, genre: "enregistrement", id: ID, challenge: b64u(ch32), expire: maintenant() + 600, ...sur });
+  const CDJ = Buffer.from('{"type":"webauthn.create"}');
+
+  // attestationObject « none », comme celui d'un iPhone : authData avec la clé COSE ES256.
+  const attestation = (spki, { credId = Buffer.alloc(32, 7), flags = 0x45, entete = "58" } = {}) => {
+    const x = spki.subarray(27, 59), y = spki.subarray(59, 91);
+    const cose = Buffer.concat([Buffer.from("a5010203262001215820", "hex"), x, Buffer.from("225820", "hex"), y]);
+    const ad = Buffer.concat([Buffer.alloc(32, 9), Buffer.from([flags, 0, 0, 0, 0]), Buffer.alloc(16), Buffer.from([credId.length >> 8, credId.length & 255]), credId, cose]);
+    const len = entete === "58" ? Buffer.from([0x58, ad.length]) : Buffer.from([0x59, ad.length >> 8, ad.length & 255]);
+    return Buffer.concat([Buffer.from("a363666d74646e6f6e65", "hex"), Buffer.from("6861747453746d74a0", "hex"), Buffer.from("686175746844617461", "hex"), len, ad]);
+  };
+  const creation = (response) => ({ rawId: Uint8Array.from([9, 8, 7]), response: { clientDataJSON: CDJ, ...response } });
+
+  await section("enregistrement : create avec les bons réglages, getPublicKey, empreinte = celle de l'agent, corps POST exact", async () => {
+    const appelsCreate = [];
+    const m = await charger({
+      hash: `#enregistrer=${ID}`, ...avec(octets(enreg())),
+      create: async (o) => (appelsCreate.push(o), creation({ getPublicKey: () => SPKI.buffer.slice(SPKI.byteOffset, SPKI.byteOffset + 91) })),
+    });
+    await m.jusqua(() => !m.el.creer.disabled, "bouton Créer");
+    assert.equal(m.el.enregistrement.hidden, false);
+    assert.equal(m.el.demande.hidden, true);
+    m.el.creer.click();
+    await m.jusqua(() => m.posts().length === 1, "POST");
+    const { publicKey: pk } = appelsCreate[0];
+    assert.deepEqual(Buffer.from(pk.challenge), ch32, "challenge de l'enregistrement, décodé");
+    assert.deepEqual(pk.rp, { id: "valider.dashu.dev", name: "Dashu" });
+    assert.deepEqual(pk.pubKeyCredParams, [{ type: "public-key", alg: -7 }]);
+    assert.deepEqual(pk.authenticatorSelection, { residentKey: "required", requireResidentKey: true, userVerification: "required" });
+    assert.equal(pk.attestation, "none");
+    assert.equal(pk.user.id.length, 16);
+    assert.equal(m.el["empreinte-cle"].textContent, EMPREINTE_AGENT, "même empreinte que dashu-valideur");
+    assert.equal(m.el.cle.hidden, false);
+    assert.equal(m.posts()[0].o.body, JSON.stringify({ cle: { clientDataJSON: b64u(CDJ), spki: b64u(SPKI), id: b64u([9, 8, 7]) } }));
+    assert.deepEqual(m.posts()[0].o.headers, { "Content-Type": "text/plain" });
+    await m.jusqua(() => /Clé envoyée\. Compare l'empreinte/.test(m.message()), "message");
+  });
+
+  await section("getPublicKey absent, nul ou en erreur : la SPKI est lue dans attestationObject, même empreinte", async () => {
+    for (const [nom, rep] of [
+      ["absent", { attestationObject: attestation(SPKI) }],
+      ["nul", { getPublicKey: () => null, attestationObject: attestation(SPKI) }],
+      ["en erreur", { getPublicKey: () => { throw new Error("non"); }, attestationObject: attestation(SPKI) }],
+      ["authData sur deux octets de longueur", { attestationObject: attestation(SPKI, { entete: "59", credId: Buffer.alloc(200, 3) }) }],
+    ]) {
+      const m = await charger({ hash: `#enregistrer=${ID}`, ...avec(octets(enreg())), create: async () => creation(rep) });
+      await m.jusqua(() => !m.el.creer.disabled, "bouton");
+      m.el.creer.click();
+      await m.jusqua(() => m.posts().length === 1, `POST (${nom})`);
+      assert.equal(m.el["empreinte-cle"].textContent, EMPREINTE_AGENT, nom);
+      assert.equal(JSON.parse(m.posts()[0].o.body).cle.spki, b64u(SPKI), `${nom} : même SPKI`);
+    }
+  });
+
+  await section("clé refusée avant envoi : pas P-256, attestation abîmée, extensions, pas de clé jointe", async () => {
+    const autre = Buffer.from(SPKI);
+    autre[10] ^= 0xff; // autre courbe : l'en-tête DER change
+    const cas = {
+      "SPKI d'une autre courbe": { getPublicKey: () => autre.buffer.slice(autre.byteOffset, autre.byteOffset + 91) },
+      "SPKI trop courte": { getPublicKey: () => SPKI.slice(0, 90).buffer },
+      "attestation sans authData": { attestationObject: Buffer.from("a0", "hex") },
+      "attestation tronquée": { attestationObject: attestation(SPKI).subarray(0, 100) },
+      "drapeau extensions levé": { attestationObject: attestation(SPKI, { flags: 0xc5 }) },
+      "pas de clé jointe": { attestationObject: attestation(SPKI, { flags: 0x05 }) },
+    };
+    for (const [nom, rep] of Object.entries(cas)) {
+      const m = await charger({ hash: `#enregistrer=${ID}`, ...avec(octets(enreg())), create: async () => creation(rep) });
+      await m.jusqua(() => !m.el.creer.disabled, "bouton");
+      m.el.creer.click();
+      await m.jusqua(() => m.el.message.className === "erreur", nom);
+      await attendre(10);
+      assert.equal(m.posts().length, 0, `${nom} : rien envoyé`);
+      assert.equal(m.el.cle.hidden, true, `${nom} : aucune empreinte affichée`);
+    }
+  });
+
+  await section("enregistrement refusé : mauvais genre, challenge de 31 octets, challenge non canonique, expiré, annulation", async () => {
+    for (const [nom, o] of Object.entries({
+      "une demande à l'adresse enregistrer": octets(demande()),
+      "challenge court": octets(enreg({ challenge: b64u(ch32.subarray(0, 31)) })),
+      "challenge avec un caractère de trop": octets(enreg({ challenge: b64u(ch32) + "A" })),
+      "challenge avec +": octets(enreg({ challenge: "+".repeat(43) })),
+      "expiré": octets(enreg({ expire: maintenant() - 1 })),
+      "autre id": octets(enreg({ id: "e".repeat(32) })),
+    })) {
+      const m = await charger({ hash: `#enregistrer=${ID}`, ...avec(o), create: async () => creation({}) });
+      await m.jusqua(() => m.message() !== "Chargement…", nom);
+      await attendre(10);
+      assert.equal(m.el.enregistrement.hidden, true, nom);
+      assert.equal(m.el.creer.disabled, true, nom);
+    }
+    const m = await charger({
+      hash: `#enregistrer=${ID}`, ...avec(octets(enreg())),
+      create: async () => { throw Object.assign(new Error("x"), { name: "NotAllowedError" }); },
+    });
+    await m.jusqua(() => !m.el.creer.disabled, "bouton");
+    m.el.creer.click();
+    await m.jusqua(() => /annulée ou expirée/.test(m.message()), "annulation");
+    await attendre(10);
+    assert.equal(m.el.creer.disabled, false, "on peut réessayer");
+    assert.equal(m.posts().length, 0);
+  });
+
+  await section("pied de page : SHA-256 des trois fichiers bout à bout, 16 caractères en 4 groupes ; « indisponible » sinon", async () => {
+    const fichiers = ["index.html", "valider.js", "valider.css"].map((f) => fs.readFileSync(path.join(ICI, f)));
+    const attendu = sha(Buffer.concat(fichiers)).toString("hex").slice(0, 16).replace(/(.{4})/g, "$1 ").trim();
+    const m = await charger({ hash: "", pied: { "./": fichiers[0], "valider.js": fichiers[1], "valider.css": fichiers[2] } });
+    await m.jusqua(() => m.el["empreinte-page"].textContent !== "", "pied");
+    assert.equal(m.el["empreinte-page"].textContent, attendu);
+    for (const a of m.appels) assert.equal(a.o.cache, "no-store");
+    if (process.env.EMPREINTE_PAGE) assert.equal(m.el["empreinte-page"].textContent, process.env.EMPREINTE_PAGE, "même empreinte que publier.sh");
+    const seul = await charger({ hash: "", pied: { "./": fichiers[0] } });
+    await seul.jusqua(() => seul.el["empreinte-page"].textContent !== "", "pied absent");
+    assert.equal(seul.el["empreinte-page"].textContent, "indisponible");
+  });
+
+  console.log(`valider-page.cjs : ${n} sections, tout passe`);
+})().catch((e) => {
+  console.error("ÉCHEC :", e && e.stack ? e.stack : e);
+  process.exit(1);
+});
