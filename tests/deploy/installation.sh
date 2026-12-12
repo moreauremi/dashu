@@ -250,7 +250,7 @@ CODE=0
 dashu-update --commit "$C1" >"$TMP/maj.log" 2>&1 || CODE=$?
 echo binaire >/etc/dashu/source
 [ "$CODE" = 1 ] || fail "mode sources : code 1 attendu, reçu $CODE"
-grep -qF "--commit n'existe qu'en mode binaire" "$TMP/maj.log" || fail "mode sources : message : $(cat "$TMP/maj.log")"
+grep -qF -- "--commit n'existe qu'en mode binaire" "$TMP/maj.log" || fail "mode sources : message : $(cat "$TMP/maj.log")"
 [ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "mode sources : la version a changé"
 # Le bon commit : installé.
 dashu-update --commit "$C1" | tee "$TMP/maj.log"
