@@ -752,10 +752,14 @@ EOF
   S_GOOG="GOCSPX-$(printf 'Ab_9-x%.0s' 1 2 3 4 5)"
   S_CF="eyJhIjoi$(printf 'MTIzNDU2Nzg5%.0s' 1 2 3 4)In0="
   S_JWT="eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJyZW1pIn0.$(printf 's1Gn4tUr3%.0s' 1 2 3)"
+  # Proxy du bac à sable de Claude : faux utilisateur « srt.… » et faux mot de passe dans l'URL.
+  local S_SRT S_PXPASS
+  S_SRT="srt.$(printf 'ZmF1eFV0aWw%.0s' 1 2 3 4)"
+  S_PXPASS="$(printf 'fa0e1d2c%.0s' 1 2 3 4)"
   transcription="$TMP/agent-essai.jsonl"
   cat > "$transcription" << EOF
 {"type":"user","timestamp":"2026-12-10T10:00:00.000Z","message":{"role":"user","content":"Clé $S_MEM dans le dépôt : explore-le et dis-moi ce que fait X"}}
-{"type":"assistant","timestamp":"2026-12-10T10:00:05.000Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40},"content":[{"type":"text","text":"Je lis. $S_GHP puis $S_PAT puis $S_ANT puis $S_DASHU puis $S_GOOG puis $S_CF puis $S_JWT"},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/x"}}]}}
+{"type":"assistant","timestamp":"2026-12-10T10:00:05.000Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40},"content":[{"type":"text","text":"Je lis. $S_GHP puis $S_PAT puis $S_ANT puis $S_DASHU puis $S_GOOG puis $S_CF puis $S_JWT puis HTTPS_PROXY=http://$S_SRT:$S_PXPASS@127.0.0.1:3128 et https://github.com/moreauremi/dashu et http://localhost:8080/x@y"},{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"/x"}}]}}
 {"type":"assistant","timestamp":"2026-12-10T10:00:06.000Z","message":{"id":"msg_1","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40},"content":[{"type":"tool_use","id":"toolu_2","name":"Grep","input":{"pattern":"$S_MEM2"}}]}}
 {"type":"user","timestamp":"2026-12-10T10:00:07.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}
 {"type":"assistant","timestamp":"2026-12-10T10:00:30.000Z","message":{"id":"msg_2","model":"claude-sonnet-5-5","role":"assistant","usage":{"input_tokens":1,"output_tokens":2},"content":[{"type":"text","text":"Fin. Voici une clé : -----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAA+/==\\nAAAA\\n-----END OPENSSH PRIVATE KEY-----\\nvoilà, bonne journée"}]}}
@@ -784,13 +788,16 @@ EOF
   contient "$(jq -r '.memoire_run.titre' <<< "$meta")" "Clé [secret retiré] dans le dépôt" "run : titre sans secret"
   [ "$(jq -c . "$corps" | wc -l)" -eq 6 ] || fail "run : 1 ligne de méta + 5 de transcription, reçu : $(wc -l < "$corps") lignes"
   local secret
-  for secret in "$S_MEM" "$S_MEM2" "$S_GHP" "$S_PAT" "$S_ANT" "$S_DASHU" "$S_GOOG" "$S_CF" "$S_JWT" "s1Gn4tUr3" "${S_MEM#mem_}" "${S_GHP#ghp_}" "b3BlbnNzaC1rZXktdjEAAAAA" "BEGIN OPENSSH" "END OPENSSH" "$TOKEN" "$TOKEN_ENTREE"; do
+  for secret in "$S_MEM" "$S_MEM2" "$S_GHP" "$S_PAT" "$S_ANT" "$S_DASHU" "$S_GOOG" "$S_CF" "$S_JWT" "s1Gn4tUr3" "${S_MEM#mem_}" "${S_GHP#ghp_}" "b3BlbnNzaC1rZXktdjEAAAAA" "BEGIN OPENSSH" "END OPENSSH" "$S_SRT" "$S_PXPASS" "$TOKEN" "$TOKEN_ENTREE"; do
     ! grep -qF -- "$secret" "$corps" || fail "run : un secret est arrivé au service : ${secret:0:12}…"
   done
   [ "$(grep -o '\[secret retiré\]' "$corps" | wc -l)" -ge 8 ] || fail "run : « [secret retiré] » attendu au moins 8 fois, vu $(grep -o '\[secret retiré\]' "$corps" | wc -l)"
+  # Seuls les identifiants de l'URL partent : l'hôte et les URL sans identifiants restent lisibles.
+  grep -qF '@127.0.0.1:3128' "$corps" && grep -qF 'https://github.com/moreauremi/dashu' "$corps" && grep -qF 'http://localhost:8080/x@y' "$corps" ||
+    fail "run : le masquage des identifiants d'URL a abîmé l'hôte ou une URL sans identifiants"
   grep -qF 'voilà, bonne journée' "$corps" || fail "run : le texte autour d'un bloc PEM a disparu"
   [ -z "$(find "$PROFIL/memoire/a-envoyer" -name '*.jsonl*' 2> /dev/null)" ] || fail "run : la file n'est pas vide : $(ls "$PROFIL/memoire/a-envoyer")"
-  ok "run : méta, tokens (message répété compté une fois), outils, titre ; 17 secrets absents du dépôt (Google, tunnel Cloudflare et JWT compris)"
+  ok "run : méta, tokens (message répété compté une fois), outils, titre ; 19 secrets absents du dépôt (Google, tunnel Cloudflare, JWT et identifiants de proxy dans une URL compris)"
 
   # Sans transcription : le dernier message sert de rapport (et il est filtré aussi).
   ENTREE="$(jq -nc --arg m "Rapport : la clé $S_MEM est dans X" '{hook_event_name: "SubagentStop", agent_type: "Plan", last_assistant_message: $m}')"

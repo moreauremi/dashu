@@ -9,7 +9,10 @@
 # un jeton ou à une clé est remplacé par « [secret retiré] » (SPEC, étape 10 :
 # deuxième barrière, si une lecture interdite passait quand même) :
 #   mem_<16 hexa ou plus>, ghp_… (et gho_, ghu_, ghs_, ghr_), github_pat_…,
-#   sk-ant-…, dashu_<16 hexa ou plus>, et tout bloc -----BEGIN … -----END …-----.
+#   sk-ant-…, dashu_<16 hexa ou plus>, le mot de passe de toute URL
+#   scheme://utilisateur:motdepasse@hôte (les proxys du bac à sable de Claude
+#   sont dans HTTP_PROXY, ALL_PROXY… avec un utilisateur « srt.… »), tout jeton
+#   « srt.… », et tout bloc -----BEGIN … -----END …-----.
 #
 # Le dépôt est d'abord rangé dans la file « a-envoyer » de l'état local
 # ($CLAUDE_CONFIG_DIR/memoire/), puis la file est vidée (du plus ancien au
@@ -40,6 +43,8 @@ filtrer_secrets() {
     -e 's/gh[pousr]_[A-Za-z0-9]{10,}/[secret retiré]/g' \
     -e 's/github_pat_[A-Za-z0-9_]{10,}/[secret retiré]/g' \
     -e 's/sk-ant-[A-Za-z0-9_-]{10,}/[secret retiré]/g' \
+    -e 's#(://[^:@/[:space:]"\\]+):[^@/[:space:]"\\]+@#\1:[secret retiré]@#g' \
+    -e 's/srt\.[A-Za-z0-9_=-]{20,}/[secret retiré]/g' \
     -e 's/GOCSPX-[A-Za-z0-9_-]{20,}/[secret retiré]/g' \
     -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/[secret retiré]/g' \
     -e 's/eyJ[A-Za-z0-9+\/_=-]{30,}/[secret retiré]/g' \
