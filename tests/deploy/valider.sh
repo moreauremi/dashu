@@ -92,11 +92,12 @@ section_valider_statique() {
   grep -qF 'prefers-color-scheme: dark' "$V/valider.css" || fail "valider.css : thème sombre"
   if ! { grep -qE 'font: 17px' "$V/valider.css" && grep -qE 'min-height: 52px' "$V/valider.css"; }; then fail "valider.css : tailles tactiles"; fi
   # Rien qui interprète du texte comme du HTML ou du code.
-  lignes="$(grep -nE 'innerHTML|outerHTML|insertAdjacent|document\.write|createContextualFragment|DOMParser|[^a-zA-Z.]eval\(|new Function|setTimeout\(["'\'']|importScripts|localStorage|sessionStorage|document\.cookie|XMLHttpRequest|\.src *=|\.href *=|location *=|location\.(assign|replace|href)' "$V/valider.js" | grep -vE '^[0-9]+:\s*//' || true)"
+  lignes="$(grep -nE 'innerHTML|outerHTML|insertAdjacent|document\.write|createContextualFragment|DOMParser|[^a-zA-Z.]eval\(|new Function|setTimeout\(["'\'']|importScripts|localStorage|sessionStorage|document\.cookie|XMLHttpRequest|\.src *=|\.href *=|location *=|location\.(assign|href)' "$V/valider.js" | grep -vE '^[0-9]+:\s*//' || true)"
   [ -z "$lignes" ] || fail "valider.js : appel interdit : $lignes"
   # Les seules adresses : celle de dashu, le dépôt (lien), le domaine de la page.
   lignes="$(grep -oE 'https?://[A-Za-z0-9./_-]+' $V/valider.js | sort -u | tr '\n' ' ')"
   [ "$lignes" = 'https://app.dashu.dev https://github.com/ https://valider.dashu.dev ' ] || fail "valider.js : adresses inattendues : $lignes"
+  [ "$(grep -c 'location\.replace' "$V/valider.js")" = 1 ] && grep -qF 'location.replace(APP + "/")' "$V/valider.js" || fail "valider.js : seule la redirection vers APP est permise"
   grep -qF 'credentials: "omit"' "$V/valider.js" || fail "valider.js : credentials omit"
   ! grep -q 'cookie' "$V/valider.js" || fail "valider.js : cookie"
   # Les constantes du SPEC.

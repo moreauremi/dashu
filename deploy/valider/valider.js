@@ -231,6 +231,15 @@ async function envoyer(id, corps) {
   return r.status;
 }
 
+// Réponse acceptée : lien de secours, puis retour sur dashu après 2 s.
+function retour() {
+  const a = document.createElement("a");
+  a.textContent = "Retour à dashu";
+  a.setAttribute("href", APP + "/");
+  $("message").append(a);
+  setTimeout(() => location.replace(APP + "/"), 2000);
+}
+
 async function valider(octets, id) {
   // Le challenge est l'empreinte des octets exacts reçus : l'hôte calcule la
   // même sur sa copie, et la signature ne vaut que pour eux.
@@ -267,8 +276,8 @@ async function valider(octets, id) {
       if (code === 204) {
         message(
           oui
-            ? "Oui envoyé. Le serveur vérifie et lance la mise à jour ; une notification dira le résultat. Tu peux fermer cette page."
-            : "Non envoyé. Rien ne sera fait pour ce commit. Tu peux fermer cette page.",
+            ? "Oui envoyé. Le serveur vérifie et lance la mise à jour ; une notification dira le résultat. Retour à dashu… "
+            : "Non envoyé. Rien ne sera fait pour ce commit. Retour à dashu… ",
           "fini",
         );
       }
@@ -282,6 +291,7 @@ async function valider(octets, id) {
     if (code === 204 || code === 409) {
       $("demande").hidden = true;
       window.scrollTo(0, 0);
+      retour();
     } else verrou(false);
   };
   $("oui").addEventListener("click", () => dire(true));

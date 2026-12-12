@@ -120,13 +120,16 @@ async function charger(opts) {
     return { status: 200, ok: true, arrayBuffer: async () => Uint8Array.from(f).buffer };
   };
   const navigator = { credentials: { get: opts.get, create: opts.create } };
-  const location = { hash: opts.hash ?? "" };
-  new Function("window", "document", "location", "fetch", "navigator", "crypto", CODE)(
-    window, document, location, fetch, navigator, webcrypto,
+  const remplacements = [];
+  const minuteurs = [];
+  const location = { hash: opts.hash ?? "", replace: (u) => remplacements.push(u) };
+  const setTimeout = (f, ms) => minuteurs.push({ f, ms });
+  new Function("window", "document", "location", "fetch", "navigator", "crypto", "setTimeout", CODE)(
+    window, document, location, fetch, navigator, webcrypto, setTimeout,
   );
   const el = document.elements;
   const monde = {
-    el, appels,
+    el, appels, remplacements, minuteurs,
     message: () => el.message.textContent,
     posts: () => appels.filter((a) => a.o.method === "POST"),
     // Attend qu'une condition soit vraie (les promesses de la page courent seules).
@@ -219,7 +222,15 @@ async function section(nom, f) {
       }),
     );
     assert.doesNotMatch(p.o.body, /[+/=]/, "base64url sans remplissage");
-    await m.jusqua(() => /^Oui envoyé\. .*Tu peux fermer cette page\.$/.test(m.message()), "message final");
+    await m.jusqua(() => /^Oui envoyé\. .*Retour à dashu… Retour à dashu$/.test(m.message()), "message final");
+    const lien = m.el.message.children[0];
+    assert.equal(lien.tag, "a");
+    assert.equal(lien.attrs.href, `${APP}/`);
+    assert.equal(m.minuteurs.length, 1);
+    assert.equal(m.minuteurs[0].ms, 2000);
+    assert.deepEqual(m.remplacements, [], "pas de redirection avant le délai");
+    m.minuteurs[0].f();
+    assert.deepEqual(m.remplacements, [`${APP}/`]);
     assert.equal(m.el.message.className, "fini");
     assert.equal(m.el.demande.hidden, true, "l'écran de la demande est retiré");
     assert.equal(m.el.oui.disabled && m.el.non.disabled, true, "plus de second envoi");
@@ -273,7 +284,8 @@ async function section(nom, f) {
     await m.jusqua(() => m.posts().length === 1, "POST");
     assert.equal(m.posts()[0].o.body, '{"non":true}');
     assert.equal(get, 0);
-    await m.jusqua(() => /Non envoyé\. .*Tu peux fermer cette page\./.test(m.message()), "message");
+    await m.jusqua(() => /Non envoyé\. .*Retour à dashu… Retour à dashu$/.test(m.message()), "message");
+    assert.equal(m.minuteurs.length, 1);
     assert.equal(m.el.demande.hidden, true);
   });
 
@@ -380,6 +392,7 @@ async function section(nom, f) {
       assert.equal(m.el.message.className, "erreur");
       assert.equal(m.el.oui.disabled, ferme, `${code} : boutons ${ferme ? "fermés" : "rouverts pour réessayer"}`);
       assert.equal(m.el.demande.hidden, ferme, `${code} : écran de la demande ${ferme ? "retiré" : "gardé"}`);
+      assert.equal(m.minuteurs.length, ferme ? 1 : 0, `${code} : redirection ${ferme ? "prévue" : "aucune"}`);
     }
   });
 
@@ -455,6 +468,7 @@ async function section(nom, f) {
     assert.equal(m.posts()[0].o.body, JSON.stringify({ cle: { clientDataJSON: b64u(CDJ), spki: b64u(SPKI), id: b64u([9, 8, 7]) } }));
     assert.deepEqual(m.posts()[0].o.headers, { "Content-Type": "text/plain" });
     await m.jusqua(() => /Clé envoyée\. Compare l'empreinte/.test(m.message()), "message");
+    assert.equal(m.minuteurs.length, 0, "pas de redirection après l'enregistrement");
     assert.equal(m.el.message.className, "fini");
     assert.equal(m.el["creer-boutons"].hidden, true, "bouton retiré");
     assert.equal(m.el.cle.hidden, false, "empreinte de la clé toujours visible");
