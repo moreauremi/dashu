@@ -132,6 +132,8 @@ Lancer les tests :
 cargo test
 ```
 
+Les tests d'intégration (`tests/integration/`) sont un seul binaire, lié une fois. Pour n'en lancer qu'un fichier : `cargo test --test integration validation::` (le nom du fichier suivi de `::`).
+
 ## Variables d'environnement
 
 En local elles sont lues dans le fichier `.env` ; en production dans `/etc/dashu/dashu.env`, que systemd transmet au service (ou `.env` avec Docker). Ces fichiers ne sont jamais versionnés, seul `.env.example` l'est.
@@ -1441,7 +1443,7 @@ sqlx database create && sqlx migrate run && cargo sqlx prepare
 
 **Retoucher le CSS sans recompiler.** Les fichiers statiques sont embarqués dans le binaire. En développement, la variable `DASHU_STATIC_DIR=static` les fait relire sur le disque à chaque requête (c'est ce que fait `scripts/dev.cmd` sous Windows).
 
-**Le CSS est serré au build.** `static/css/app.css` reste lisible dans le dépôt (commentaires, indentation) ; `build.rs` en retire commentaires et espaces inutiles (`minify_css`) avant d'y calculer l'empreinte, et le binaire n'embarque que la version serrée (environ 25 % plus petite, 40 % en brotli). Pas de Node ni de dépendance : une dizaine de règles, testées par `tests/atelier.rs` (URL de polices réécrites avec empreinte, grille de l'agenda présente). Le mode `DASHU_STATIC_DIR` sert le source tel quel. Les scripts écrits à la main (`app.js`, `atelier.js`…) ne sont pas minifiés : le faire demande esbuild dans `npm run build` (sources à déplacer dans `frontend/`), à faire quand `npm install` est possible.
+**Le CSS est serré au build.** `static/css/app.css` reste lisible dans le dépôt (commentaires, indentation) ; `build.rs` en retire commentaires et espaces inutiles (`minify_css`) avant d'y calculer l'empreinte, et le binaire n'embarque que la version serrée (environ 25 % plus petite, 40 % en brotli). Pas de Node ni de dépendance : une dizaine de règles, testées par `tests/integration/atelier.rs` (URL de polices réécrites avec empreinte, grille de l'agenda présente). Le mode `DASHU_STATIC_DIR` sert le source tel quel. Les scripts écrits à la main (`app.js`, `atelier.js`…) ne sont pas minifiés : le faire demande esbuild dans `npm run build` (sources à déplacer dans `frontend/`), à faire quand `npm install` est possible.
 
 **Mettre à jour htmx, l'éditeur (ProseMirror), pdf.js ou les icônes, ou modifier `frontend/`.** Ces fichiers sont produits par un script et versionnés dans `static/` ; Node ne sert qu'à ça :
 

@@ -3,8 +3,8 @@
 //! Tables de `migrations_memoire/` : notes, liens, révisions, recherche plein
 //! texte (FTS5), jetons, runs, quota. Requêtes à l'exécution
 //! (`sqlx::query_as`) : le cache hors ligne `.sqlx/` ne connaît que la base
-//! de dashu. Elles sont couvertes par `tests/memoire_vault.rs` et
-//! `tests/memoire_serveur.rs`.
+//! de dashu. Elles sont couvertes par `tests/integration/memoire_vault.rs` et
+//! `tests/integration/memoire_serveur.rs`.
 //!
 //! Ici : ouverture de la base, indexation d'un fichier, balayage du vault
 //! (`synchroniser`) et reconstruction (`reindexer`), recherche, liens,

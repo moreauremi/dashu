@@ -1589,7 +1589,7 @@ La section Installer de dashu.dev donne la commande en une ligne et la variante 
 
 Toutes les étapes :
 
-- [ ] Chaque point a ses tests (`tests/installation.rs`, `tests/deploy/installation.sh`) ; STATUS et README à jour à chaque étape
+- [ ] Chaque point a ses tests (`tests/integration/installation.rs`, `tests/deploy/installation.sh`) ; STATUS et README à jour à chaque étape
 
 ## Ordre de livraison
 
@@ -1802,7 +1802,7 @@ Par défaut, pour avancer :
 
 - **Une écriture depuis un onglet sur un espace disparu est refusée** (409 et retour à l'accueil). Une page, elle, se rabat sur le dernier espace utilisé.
 - **Un formulaire classique** (sans en-tête d'onglet) garde ses adresses sans préfixe, comme avant.
-- **Le lot 1 dans sa PR, les lots 2 à 5 dans une seule** (demandé par Rémi le 27 novembre 2026), un commit par lot. Les tests sont dans `tests/parcours.rs`.
+- **Le lot 1 dans sa PR, les lots 2 à 5 dans une seule** (demandé par Rémi le 27 novembre 2026), un commit par lot. Les tests sont dans `tests/integration/parcours.rs`.
 
 ## Critères d'acceptation
 
@@ -1891,7 +1891,7 @@ Aucune migration : `folders.parent_id` permet déjà toute profondeur. La limite
 - [ ] Le fil d'Ariane d'un dossier du 5e niveau tient sur un écran de 375 px, sans défilement horizontal
 - [ ] Le sélecteur de l'éditeur et l'onglet Notes ne changent pas
 - [ ] `MAX_DEPTH` est la seule valeur de la limite ; « trois niveaux » et les anciennes formules n'apparaissent plus dans le code, les gabarits, `deploy`, les tests ni le README
-- [ ] Tests dans `tests/dossiers.rs` : 5e niveau accepté, 6e refusé, déplacement trop profond refusé, transfert au parent qui marche ; STATUS et README à jour
+- [ ] Tests dans `tests/integration/dossiers.rs` : 5e niveau accepté, 6e refusé, déplacement trop profond refusé, transfert au parent qui marche ; STATUS et README à jour
 
 ## Décisions
 
@@ -1903,7 +1903,7 @@ Prises par Rémi le 26 novembre 2026 :
 
 Par défaut, validées par Rémi le 26 novembre 2026 :
 
-- **On repart de la PR #94**, déjà fusionnée (quatre niveaux de dossiers) : on garde son code (`depth`, `height`, `descendants`, requêtes récursives de la corbeille) et on passe la limite de 4 à 5. Ses tests (`tests/dossiers_cinq_niveaux.rs`) rejoignent `tests/dossiers.rs`, adaptés à la nouvelle limite.
+- **On repart de la PR #94**, déjà fusionnée (quatre niveaux de dossiers) : on garde son code (`depth`, `height`, `descendants`, requêtes récursives de la corbeille) et on passe la limite de 4 à 5. Ses tests (`tests/dossiers_cinq_niveaux.rs`) rejoignent `tests/integration/dossiers.rs`, adaptés à la nouvelle limite.
 - **Fil d'Ariane sur téléphone** : sous 640 px, un « … » non cliquable remplace les pas du milieu ; on remonte par le dernier pas visible.
 - **Message de refus** : il nomme le dossier et la destination, et rappelle la limite. Rien n'est renommé ni rangé à moitié.
 - **Supprimer un espace avec transfert** : pas de règle nouvelle, les dossiers gardent leur niveau ; un test le vérifie.
@@ -1996,7 +1996,7 @@ La date, les horaires et l'envoi à Google sont ceux de l'événement (`events`)
 - [ ] Un compte non autorisé, ou sans session, reçoit 404 sur toutes les adresses du module (pages et formulaires, avec ou sans l'espace dans l'adresse)
 - [ ] Un client mis à la corbeille disparaît du module, puis revient à la restauration avec ses infos et ses journées
 - [ ] CR et Audit restent « Bientôt » ; rien de Clients dans l'API, le connecteur ni Hermès
-- [ ] Chaque point a son test dans `tests/outil_1life_clients.rs` ; STATUS et README à jour ; aucun vrai nom de client
+- [ ] Chaque point a son test dans `tests/integration/outil_1life_clients.rs` ; STATUS et README à jour ; aucun vrai nom de client
 
 ## Décisions
 
@@ -2010,7 +2010,7 @@ Prises par Rémi le 26 novembre 2026 :
 
 Par défaut, validées par Rémi le 26 novembre 2026 :
 
-1. **Le carnet de la PR #95 est remplacé.** Son code et ses pages partent. La table `onelife_clients` reste en base sans être lue, pour ne rien perdre de ce qui y a été saisi ; une migration la supprimera quand Rémi aura recopié ce qui compte. Ses 7 tests (`tests/outil_1life_clients.rs`) sont remplacés par ceux de ce module.
+1. **Le carnet de la PR #95 est remplacé.** Son code et ses pages partent. La table `onelife_clients` reste en base sans être lue, pour ne rien perdre de ce qui y a été saisi ; une migration la supprimera quand Rémi aura recopié ce qui compte. Ses 7 tests (`tests/integration/outil_1life_clients.rs`) sont remplacés par ceux de ce module.
 2. **Dossier des clients aux niveaux 1 à 3.** Un client y est alors au plus au niveau 4, et ses sous-dossiers au niveau 5. Plus bas, « Nouveau client » ne pourrait pas créer Audit, CR et Fichiers. Les espaces ne se choisissent pas (grisés dans la fenêtre).
 3. **Un dossier des clients par compte.** Deux comptes autorisés peuvent choisir le même dossier d'un espace partagé : ils voient alors les mêmes clients et les mêmes infos (le dernier enregistrement l'emporte), mais chacun ses journées.
 4. **Un événement par jour** : « 3 jours ouvrés » crée trois événements indépendants, chacun modifiable et supprimable seul. Les jours fériés ne sont pas sautés.
@@ -2076,7 +2076,7 @@ Migration 0028.
 - [ ] Un champ ajouté au registre apparaît dans l'encart et dans les variables sans autre changement (test qui parcourt le registre)
 - [ ] La page Réglages enregistre le consultant, l'approbateur, le modèle et le modèle d'IA ; le consultant vide reprend le nom du profil ; le dossier des modèles se choisit par la fenêtre « Ranger »
 - [ ] Un compte non autorisé reçoit 404 sur l'encart et sur les réglages ; un second compte ne voit pas les champs du premier
-- [ ] Tests dans `tests/outil_1life_clients.rs` ; STATUS et README à jour
+- [ ] Tests dans `tests/integration/outil_1life_clients.rs` ; STATUS et README à jour
 
 ## Décisions
 
@@ -2172,7 +2172,7 @@ Un audit se voit si sa note de notes se voit (`space_access`) : la note à la co
 - [ ] Le modèle intégré sert sans dossier des modèles ; un `.md` et une note du dossier servent de modèle
 - [ ] Deux comptes autorisés ne voient pas les audits l'un de l'autre ; un compte non autorisé ou sans session reçoit 404 partout
 - [ ] Les notes à la corbeille, l'audit disparaît ; restaurées, il revient
-- [ ] Tests dans `tests/outil_1life_audit.rs`, avec un faux serveur Anthropic local (`ANTHROPIC_BASE_URL`) et sans aucun appel réel ; STATUS et README à jour
+- [ ] Tests dans `tests/integration/outil_1life_audit.rs`, avec un faux serveur Anthropic local (`ANTHROPIC_BASE_URL`) et sans aucun appel réel ; STATUS et README à jour
 
 ## Décisions
 
@@ -2313,7 +2313,7 @@ Aucune migration. Deux clés de plus dans `instance_settings` : `portfolio_url`,
 - [ ] Les actions qui publient ou retirent demandent une confirmation
 - [ ] Les tests existants de dashu passent toujours, et Lighthouse mobile du dashboard reste ≥ 95
 - [ ] Réservé à l'administrateur ; sans réglage, le module n'existe pas
-- [ ] Tests dans `tests/portfolio.rs`, avec un faux pilote local et sans aucun appel réel ; STATUS et README à jour
+- [ ] Tests dans `tests/integration/portfolio.rs`, avec un faux pilote local et sans aucun appel réel ; STATUS et README à jour
 
 ## Décisions
 
@@ -2941,7 +2941,7 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - [ ] Sans jeton ou avec un jeton révoqué : 401 ; en-tête `Origin` : 403 ; plus de 20 échecs d'authentification en 60 s depuis une adresse : 429 avec `Retry-After: 60` ; lot JSON-RPC ou méthode inconnue : erreur JSON-RPC propre ; `GET /mcp` : 405 ; requête de plus de 1 Mo : 413
 - [ ] Jetons `dashu` et `claude-auto` : `tools/list` ne montre que `contexte`, `chercher` et `lire` ; `ecrire` appelé quand même répond comme un outil inconnu, et rien n'est écrit
 - [ ] `dashu memoire jeton creer` affiche une fois un jeton `mem_` suivi de 64 caractères hexadécimaux, et n'en garde que l'empreinte ; `liste` ne le montre jamais ; `revoquer` coupe à la requête suivante (401)
-- [ ] Le transport JSON-RPC est dans `src/mcp/rpc.rs`, et `tests/mcp.rs` passe sans modification
+- [ ] Le transport JSON-RPC est dans `src/mcp/rpc.rs`, et `tests/integration/mcp.rs` passe sans modification
 
 Étape 3 :
 
@@ -2979,7 +2979,7 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - [ ] Service arrêté : « Mémoire injoignable » en 5 secondes au plus, et le reste de dashu marche (test avec un faux service)
 - [ ] Sans les deux variables, l'outil est masqué partout (registre, réglages, API des espaces) ; une image distante d'une note devient un lien ; la page Quota reprend le `cumul` et le compte `conseille` du service
 - [ ] `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux (test automatique)
-- [ ] `tests/memoire_dashu.rs` joue l'outil contre le vrai routeur du service ; l'outil n'envoie aucune écriture au service
+- [ ] `tests/integration/memoire_dashu.rs` joue l'outil contre le vrai routeur du service ; l'outil n'envoie aucune écriture au service
 
 Étape 6 :
 
@@ -3758,7 +3758,7 @@ Page publiée (`tests/deploy/valider.sh`, contre un faux `curl` et un dépôt gi
 - [x] `verifier.sh --commit C` dit « identique » quand les octets servis sont ceux de `C`, et liste chaque écart (octet changé, fichier absent ou en trop) avec le code 1 (test : `valider-verifier`)
 - [ ] `publier.sh`, `verifier.sh` et la page donnent la même empreinte pour les mêmes trois fichiers (le calcul de la page est relevé dans Safari, voir plus bas)
 
-dashu (`tests/validation.rs`) :
+dashu (`tests/integration/validation.rs`) :
 
 - [x] `deposer` range les octets tels quels et annule la demande active précédente ; un id ou une date invalides sont refusés (test : `validation_deposer`)
 - [x] `GET /validation/<id>` rend les octets exacts, `Access-Control-Allow-Origin: https://valider.dashu.dev`, `no-store` ; 404 pour un id inconnu, annulé ou expiré (test : `validation_get_cors`)
@@ -3781,7 +3781,7 @@ Page et essais sur place :
 ## Ordre de livraison
 
 1. `dashu-update --commit`, `memoire-update --commit`, `creer.sh --sans-terminal`, avec leurs tests. Changement sensible (`deploy/lxc/`) : à signaler avant de pousser.
-2. dashu : la table, `dashu validation` et `dashu-validation`, les deux routes, la notification, le service worker, avec `tests/validation.rs`.
+2. dashu : la table, `dashu validation` et `dashu-validation`, les deux routes, la notification, le service worker, avec `tests/integration/validation.rs`.
 3. `deploy/hote/` : l'agent, ses unités, `installer.sh`, `tests/deploy/valideur.sh` dans la CI.
 4. `deploy/atelier/` : l'action `valider` du gardien, `atelier-valider`, le hook, la ligne des consignes de l'atelier, avec ses tests. Changement sensible (le gardien) : à signaler avant de pousser.
 5. `deploy/valider/` : la page, `publier.sh`, `verifier.sh`, avec `tests/deploy/valider.sh`.
