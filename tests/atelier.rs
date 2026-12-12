@@ -205,7 +205,11 @@ fn tous_les_liens_de_tete_de_carte_ont_leur_span() {
             let rest = &text[at..];
             let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
             let end = line.find("</a>").expect("lien fermé sur la ligne");
-            assert!(line[..end].contains("<span>"), "{} : {line}", file.display());
+            assert!(
+                line[..end].contains("<span>"),
+                "{} : {line}",
+                file.display()
+            );
             seen += 1;
         }
     }
