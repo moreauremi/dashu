@@ -1541,7 +1541,7 @@ La section Installer de dashu.dev donne la commande en une ligne et la variante 
 
 - [ ] `LICENSE` contient l'AGPL-3.0, `Cargo.toml` la déclare, le README le dit
 - [ ] `dashu version` affiche la version et le commit
-- [x] Un envoi de doc ou de tests seuls sur une autre branche que `v1` ne reconstruit pas le binaire (job `changements` de `ci.yml`) ; sur `v1` et sur un tag, le binaire est toujours construit et publié, pour que le sommet de `v1` proposé par l'agent de validation ait son binaire (`dashu-update --commit S` refuse sinon)
+- [x] Un envoi de doc ou de tests seuls ne reconstruit pas le binaire (job `changements` de `ci.yml`), `v1` comprise : sur `v1`, la comparaison part du commit de `canal-v1` (dernier binaire publié), et `canal-v1` n'est déplacée qu'à la fin de `publier` ; l'agent de validation propose le commit de `canal-v1`, pas le sommet (`dashu-update --commit S` refuse un commit sans binaire). Un nouveau tag `vX.Y.Z` construit toujours
 - [ ] Un push sur `v1` (CI verte) remplace la pré-version `v1` ; un tag `vX.Y.Z` crée une version ; chacune a les archives x86_64 et aarch64 et `SHA256SUMS`
 - [ ] Le binaire aarch64 démarre sur un runner ARM et répond à `/health`
 - [ ] L'image `ghcr.io/moreauremi/dashu` existe pour amd64 et arm64, fait moins de 30 Mo et répond à `/health`

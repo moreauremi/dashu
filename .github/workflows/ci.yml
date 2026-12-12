@@ -35,7 +35,11 @@ jobs:
   # Sont du code, donc à construire : tout autre fichier, deploy/ (même ses
   # .md, que l'archive embarque), un envoi forcé ou un tout premier envoi
   # (état précédent introuvable ou qui ne précède pas ce commit), une
-  # pull request.
+  # pull request. Sur v1, l'état précédent est le commit de canal-v1 (le
+  # dernier binaire publié), pas l'envoi précédent : un run annulé par un
+  # envoi plus récent (concurrency) ne laisse pas de code sans binaire.
+  # L'agent de validation de l'hôte propose le commit de canal-v1, jamais un
+  # sommet sans binaire (deploy/hote/dashu-valideur).
   changements:
     name: ce qui a changé
     runs-on: ubuntu-latest
@@ -52,6 +56,9 @@ jobs:
           EVENEMENT: ${{ github.event_name }}
         run: |
           code=true
+          if [ "$GITHUB_REF" = refs/heads/v1 ]; then
+            AVANT=$(git rev-parse -q --verify 'refs/tags/canal-v1^{commit}' || true)
+          fi
           if [ "$EVENEMENT" = push ] && [[ "$AVANT" =~ ^[0-9a-f]{40}$ ]] && [[ ! "$AVANT" =~ ^0+$ ]] \
             && git cat-file -e "$AVANT^{commit}" 2>/dev/null \
             && git merge-base --is-ancestor "$AVANT" "$GITHUB_SHA"; then
@@ -128,9 +135,10 @@ jobs:
       # L'agent de validation de l'hôte Proxmox (deploy/hote) : vérification
       # d'un Oui avec une vraie clé P-256 de test (signatures WebAuthn
       # fabriquées par openssl), refus et cas d'attaque, souhait de l'atelier,
-      # demandes (CI verte, sommet de v1, descend du dernier déployé, 5 par
-      # 24 h), résumé de deploy/, exécution dans l'ordre, enregistrement de la
-      # passkey, installer.sh, shellcheck. Contre de faux pct, curl et id.
+      # demandes (CI verte, sommet de v1, commit de canal-v1, descend du
+      # dernier déployé, 5 par 24 h), résumé de deploy/, exécution dans
+      # l'ordre, enregistrement de la passkey, installer.sh, shellcheck.
+      # Contre de faux pct, curl et id.
       - name: Agent de validation de l'hôte (deploy/hote)
         timeout-minutes: 10
         run: |
@@ -261,11 +269,10 @@ jobs:
   binaires:
     name: binaire et image (${{ matrix.arch }})
     needs: [rust, changements]
-    # Sur v1 et sur un tag, toujours construit : le canal publié doit porter
-    # le commit que l'agent de validation de l'hôte propose (il prend le
-    # sommet de v1 quand la CI est verte, et `dashu-update --commit` refuse
-    # un commit dont le binaire n'est pas publié). `publier` suit ce job.
-    if: needs.changements.outputs.code == 'true' || github.ref == 'refs/heads/v1' || startsWith(github.ref, 'refs/tags/v')
+    # Sauté (doc et tests seuls), il saute aussi `publier` : canal-v1 reste
+    # sur le dernier binaire publié. Un nouveau tag vX.Y.Z se construit
+    # toujours (pas d'état précédent).
+    if: needs.changements.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -401,6 +408,7 @@ jobs:
   # Une version publiée (release GitHub) : sur la branche v1, la pré-version
   # « canal-v1 » est remplacée (son tag ne peut pas s'appeler « v1 », le nom de
   # la branche) ; sur un tag vX.Y.Z, une vraie version, celle du canal stable.
+  # Ne tourne que si `binaires` a réussi (sauté : `publier` saute aussi).
   publier:
     name: publier la version
     needs: binaires
@@ -432,8 +440,6 @@ jobs:
       - name: Version du canal v1
         if: github.ref == 'refs/heads/v1'
         run: |
-          git tag -f canal-v1 "$GITHUB_SHA"
-          git push -f origin refs/tags/canal-v1
           notes="Canal v1 : la dernière version fusionnée sur la branche v1 (commit $GITHUB_SHA). Les installations du canal stable suivent les versions numérotées."
           if gh release view canal-v1 >/dev/null 2>&1; then
             # Les archives d'abord, SHA256SUMS en dernier : pendant l'envoi,
@@ -444,8 +450,13 @@ jobs:
             gh release edit canal-v1 --prerelease --latest=false --notes "$notes"
           else
             gh release create canal-v1 versions/dashu-*-linux.tar.gz versions/SHA256SUMS \
-              --prerelease --latest=false --title "Canal v1" --notes "$notes"
+              --target "$GITHUB_SHA" --prerelease --latest=false --title "Canal v1" --notes "$notes"
           fi
+          # L'étiquette en dernier : canal-v1 ne désigne jamais un commit dont
+          # les fichiers ne sont pas tous envoyés (run annulé en chemin), et
+          # le run suivant, comparé à canal-v1, reconstruit.
+          git tag -f canal-v1 "$GITHUB_SHA"
+          git push -f origin refs/tags/canal-v1
       - name: Version numérotée
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
