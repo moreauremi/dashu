@@ -2300,3 +2300,185 @@ async fn historique_chiffres_seulement_et_parametres_valides() {
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{q}");
     }
 }
+
+// ---------------------------------------------------------------------
+// Historique : usage de la conversation principale (`POST /api/usage`)
+// ---------------------------------------------------------------------
+
+fn depot_usage(debut: i64, session: &str, messages: i64) -> Value {
+    json!({ "compte": "perso", "session": session, "debut": debut, "fin": debut + 30,
+        "lignes": [{ "modele": "claude-opus-5-5", "palier": "standard", "messages": messages,
+            "entree": 10, "sortie": 500, "reflexion": 50, "cache_5m": 20, "cache_1h": 30,
+            "cache_lu": 4000, "recherches_web": 1 }] })
+}
+
+#[tokio::test]
+async fn usage_principal_depot_historique_portees_et_sommes() {
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;
+    let debut = dashu::time::now() - 3600;
+    let jour = debut / 86_400 * 86_400;
+    // Le jeton lecture ne dépose pas (403) ; sans jeton : 401.
+    let r = m
+        .post_json("/api/usage", &m.lecture, depot_usage(debut, "s1", 2))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.texte());
+    let r = m
+        .http(
+            Method::POST,
+            "/api/usage",
+            None,
+            Body::from(depot_usage(debut, "s1", 2).to_string()),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    // Rien n'a été écrit par ces refus.
+    let h = m.get("/api/historique", &m.lecture).await.json();
+    assert!(h["lignes"].as_array().unwrap().is_empty(), "{h}");
+
+    // Un dépôt (jeton journal) : 204, puis la ligne « principal » dans l'historique.
+    let r = m
+        .post_json("/api/usage", &m.journal, depot_usage(debut, "s1", 2))
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.texte());
+    let h = m.get("/api/historique", &m.lecture).await.json();
+    let lignes = h["lignes"].as_array().unwrap();
+    assert_eq!(lignes.len(), 1, "{h}");
+    let l = &lignes[0];
+    assert_eq!(l["agent"], "principal");
+    assert_eq!(l["compte"], "perso");
+    assert_eq!(l["modele"], "claude-opus-5-5");
+    assert_eq!(l["jour"], jour);
+    assert_eq!(l["statut"], "ok");
+    assert_eq!(
+        (l["messages"].as_i64(), l["sortie"].as_i64()),
+        (Some(2), Some(500))
+    );
+    // Aucun run n'est créé : la liste des runs reste vide.
+    assert_eq!(m.get("/api/runs", &m.lecture).await.json(), json!([]));
+
+    // Deux dépôts de la même session : la somme ; une autre session : sa propre ligne,
+    // regroupée avec la première dans l'historique (même jour, même modèle).
+    let r = m
+        .post_json("/api/usage", &m.journal, depot_usage(debut + 60, "s1", 3))
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let r = m
+        .post_json("/api/usage", &m.ecriture, depot_usage(debut + 90, "s2", 1))
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.texte());
+    let h = m.get("/api/historique", &m.lecture).await.json();
+    let lignes = h["lignes"].as_array().unwrap();
+    assert_eq!(lignes.len(), 1, "{h}");
+    let l = &lignes[0];
+    assert_eq!(l["messages"], 6);
+    assert_eq!(l["sortie"], 1500);
+    assert_eq!(l["cache_lu"], 12_000);
+    assert_eq!(l["cache_1h"], 90);
+    assert_eq!(l["recherches_web"], 3);
+    assert_eq!(l["runs"], 2, "deux sessions");
+    // Le filtre par compte fonctionne comme pour les runs.
+    let h = m
+        .get("/api/historique?compte=taff", &m.lecture)
+        .await
+        .json();
+    assert!(h["lignes"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn usage_principal_refuse_tout_ce_qui_est_invalide_sans_rien_ecrire() {
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into()])).await;
+    let debut = dashu::time::now() - 3600;
+    let depot = |champ: &str, v: Value| {
+        let mut d = depot_usage(debut, "s1", 2);
+        d[champ] = v;
+        d
+    };
+    let ligne = |champ: &str, v: Value| {
+        let mut d = depot_usage(debut, "s1", 2);
+        d["lignes"][0][champ] = v;
+        d
+    };
+    let mut en_trop = depot_usage(debut, "s1", 2);
+    en_trop["texte"] = json!("Bonjour, voici ma conversation");
+    let mut ligne_en_trop = depot_usage(debut, "s1", 2);
+    ligne_en_trop["lignes"][0]["texte"] = json!("Bonjour");
+    let mut sans_champ = depot_usage(debut, "s1", 2);
+    sans_champ["lignes"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("entree");
+    let refuses = [
+        depot("compte", json!("taff")), // hors de MEMOIRE_COMPTES
+        depot("compte", json!("École")),
+        depot("compte", json!("remi@example.com")),
+        depot("session", json!("")),
+        depot("session", json!("../../x")),
+        depot("session", json!("s".repeat(65))),
+        depot("lignes", json!([])),
+        depot(
+            "lignes",
+            json!(vec![depot_usage(debut, "s", 1)["lignes"][0].clone(); 33]),
+        ),
+        depot("debut", json!(debut + 3600)),   // après la fin
+        depot("debut", json!(debut - 86_400)), // pas le même jour que la fin
+        depot("debut", json!(dashu::time::now() - 100 * 86_400)),
+        depot("fin", json!(dashu::time::now() + 3 * 86_400)),
+        depot("debut", json!("maintenant")),
+        ligne("modele", json!("")),
+        ligne("modele", json!("claude\nopus")),
+        ligne("modele", json!("m".repeat(100))),
+        ligne("palier", json!("moyen")),
+        ligne("messages", json!(0)),
+        ligne("entree", json!(-1)),
+        ligne("sortie", json!(1_i64 << 41)),
+        ligne("cache_lu", json!(1.5)),
+        ligne("reflexion", json!("1")),
+        ligne("recherches_web", json!(null)),
+        en_trop,
+        ligne_en_trop,
+        sans_champ,
+    ];
+    for d in refuses {
+        let r = m.post_json("/api/usage", &m.journal, d.clone()).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{d} : {}", r.texte());
+    }
+    for corps in ["", "pas du json", "[]", "null", "{}"] {
+        let r = m
+            .http(
+                Method::POST,
+                "/api/usage",
+                Some(&m.journal),
+                Body::from(corps),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{corps}");
+    }
+    let h = m.get("/api/historique", &m.lecture).await.json();
+    assert!(h["lignes"].as_array().unwrap().is_empty(), "{h}");
+    // Un dépôt de plus de 1 Mo est refusé (limite de toute la mémoire hors dépôt de run).
+    let gros = format!(
+        "{{\"compte\":\"perso\",\"x\":\"{}\"}}",
+        "a".repeat(1_100_000)
+    );
+    let r = m
+        .http(
+            Method::POST,
+            "/api/usage",
+            Some(&m.journal),
+            Body::from(gros),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE);
+    // Sans MEMOIRE_COMPTES : 4 comptes au plus, de tous les temps (usage compris).
+    let m = Mem::new().await;
+    for compte in ["a", "b", "c", "d"] {
+        let mut d = depot_usage(debut, &format!("s-{compte}"), 1);
+        d["compte"] = json!(compte);
+        let r = m.post_json("/api/usage", &m.journal, d).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{compte} : {}", r.texte());
+    }
+    let mut d = depot_usage(debut, "s1", 1);
+    d["compte"] = json!("e");
+    let r = m.post_json("/api/usage", &m.journal, d).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.texte());
+}

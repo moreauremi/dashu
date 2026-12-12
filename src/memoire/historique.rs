@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use super::modele::{Historique, HistoriqueLigne, RunResume, UsageTotaux};
 use super::pages::thousands;
 use super::prix;
+use super::usage::AGENT_PRINCIPAL;
 use crate::config::TarifsModele;
 use crate::time;
 
@@ -231,6 +232,9 @@ pub struct Cartes {
     pub echecs: i64,
     pub duree_mediane: Option<i64>,
     pub tokens: Tokens,
+    /// Coût estimé des sous-agents seuls : la conversation principale n'est
+    /// pas un run, elle n'entre pas dans le coût moyen par run.
+    pub cout_runs: i64,
 }
 
 impl Cartes {
@@ -248,11 +252,11 @@ impl Cartes {
             .map_or("–".into(), super::pages::duration_label)
     }
 
-    /// Le coût estimé moyen d'un run : le total sur le nombre de runs de la
-    /// liste ; « – » sans run ou sans coût.
+    /// Le coût estimé moyen d'un run : le coût des sous-agents sur le nombre
+    /// de runs de la liste ; « – » sans run ou sans coût.
     pub fn cout_moyen_texte(&self) -> String {
-        if self.runs > 0 && self.tokens.cout > 0 {
-            argent((self.tokens.cout + self.runs / 2) / self.runs)
+        if self.runs > 0 && self.cout_runs > 0 {
+            argent((self.cout_runs + self.runs / 2) / self.runs)
         } else {
             "–".into()
         }
@@ -356,6 +360,7 @@ pub fn construire(
         echecs: runs.iter().filter(|r| r.echec).count() as i64,
         duree_mediane: mediane(runs.iter().filter_map(|r| r.duree).collect()),
         tokens: Tokens::default(),
+        cout_runs: 0,
     };
     let legende_cout = legende_cout(&lignes, tarifs);
     let mut jours: Vec<Jour> = (0..periode.jours())
@@ -371,7 +376,11 @@ pub fn construire(
         })
         .collect();
     for l in &lignes {
+        let avant = cartes.tokens.cout;
         cartes.tokens.ajouter_ligne(l, tarifs);
+        if l.agent != AGENT_PRINCIPAL {
+            cartes.cout_runs += cartes.tokens.cout - avant;
+        }
         let jour = &mut jours[((l.jour - depuis) / JOUR) as usize];
         jour.tokens.ajouter_ligne(l, tarifs);
         if let Some(c) = prix::cout(tarifs, &l.modele, &l.palier, &l.usage) {
@@ -1410,6 +1419,48 @@ mod tests {
             let somme: i64 = g.lignes.iter().map(|l| l.tokens.cout).sum();
             assert_eq!(somme, vue.cartes.tokens.cout, "{}", g.titre);
         }
+    }
+
+    #[test]
+    fn la_conversation_principale_compte_dans_les_tokens_pas_dans_les_runs() {
+        let aujourdhui = minuit(NOW);
+        let principal = ligne(aujourdhui, "cher", "perso", "principal", 0, 1_000_000, 0, 0);
+        let s = stats(
+            vec![
+                million(aujourdhui, "cher", "perso"), // un sous-agent : 10 $
+                principal,                            // la conversation principale : 10 $
+            ],
+            vec![run(aujourdhui + 5, Some(10), false, "perso")],
+        );
+        let vue = construire(&s, Periode::Sept, None, NOW, FAUSSE);
+        // Les tokens et le coût comptent les deux ; runs, échecs et durée, le seul sous-agent.
+        assert_eq!(vue.cartes.tokens.cout, 20_000_000);
+        assert_eq!(vue.cartes.tokens.sortie, 2_000_000);
+        assert_eq!(vue.cartes.runs, 1);
+        assert_eq!(vue.cartes.echecs, 0);
+        assert_eq!(vue.cartes.duree_mediane, Some(10));
+        // Le coût moyen par run ne divise pas le coût de la conversation principale.
+        assert_eq!(vue.cartes.cout_moyen_texte(), "10,00 $");
+        // La répartition par agent montre « principal » à part.
+        let agents = &vue.groupes[2];
+        assert!(agents.lignes.iter().any(|l| l.nom == "principal"));
+        // Rien d'autre que la conversation principale : pas de run, coût moyen « – ».
+        let seul = stats(
+            vec![ligne(
+                aujourdhui,
+                "cher",
+                "perso",
+                "principal",
+                0,
+                1_000_000,
+                0,
+                0,
+            )],
+            vec![],
+        );
+        let vue = construire(&seul, Periode::Sept, None, NOW, FAUSSE);
+        assert!(!vue.vide);
+        assert_eq!(vue.cartes.cout_moyen_texte(), "–");
     }
 
     #[test]

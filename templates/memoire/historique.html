@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% block title %}Historique · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
-{#- La vue d'ensemble de l'usage des sous-agents de Claude (src/memoire/pages.rs,
+{#- La vue d'ensemble de l'usage de Claude (sous-agents et conversation principale) (src/memoire/pages.rs,
     historique.rs) : cartes de chiffres, puis des graphiques en SVG rendus par
     le serveur, sans JavaScript. Positions dans les attributs, couleurs par
     classes (.hist-*) : ni style= ni script (CSP). Chaque graphique a son
@@ -19,7 +19,7 @@
   <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
   {% endfor %}
 </nav>
-<p class="hist-portee"><span class="tag">Sous-agents seulement pour l'instant</span> <span class="muted">Jours comptés en UTC (minuit UTC, c'est 1 h ou 2 h à Paris).</span></p>
+<p class="hist-portee"><span class="tag">Sous-agents et conversation principale de l'atelier</span> <span class="muted">Jours comptés en UTC (minuit UTC, c'est 1 h ou 2 h à Paris).</span> <span class="muted">Runs, échecs, durée médiane et coût moyen par run : sous-agents seulement ; tokens et coûts : conversation principale comprise (agent « principal »).</span></p>
 
 {% if let Some(avertissement) = vue.avertissement %}
 <p class="alert hist-alerte" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ avertissement }}</span></p>
@@ -28,7 +28,7 @@
 {% if vue.vide %}
 <div class="empty-state">
   <p>Aucune donnée sur cette période</p>
-  <p class="muted">Les sous-agents terminés apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
+  <p class="muted">Les sous-agents terminés et la conversation principale apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
 </div>
 {% else %}
 {% include "memoire/_prix.html" %}

@@ -23,6 +23,11 @@
 //! reçus avant (`usage_calcule = 0`) sont rattrapés en tâche de fond
 //! (`rattraper_usage`), un à la fois, depuis leur `transcript.jsonl`.
 //!
+//! **Conversation principale** : le hook `Stop` n'envoie pas de run mais un
+//! résumé déjà compté (`POST /api/usage`, `usage::DepotUsage`), additionné
+//! par `deposer_usage` dans `usage_runs` sous `principal/<jour>/<session>`.
+//! Il n'y a ni run ni fichier derrière ces lignes, et aucun texte.
+//!
 //! **Rétention** : au démarrage puis toutes les 24 h, les runs de plus de
 //! `RUNS_RETENTION_JOURS` jours partent, puis les plus anciens jusqu'à
 //! repasser sous `RUNS_QUOTA_OCTETS`.
@@ -46,7 +51,7 @@ use super::modele::{
     UsageTotaux, slugify,
 };
 use super::quota::{GardeComptes, compte_valide};
-use super::usage::{Extracteur, UsageRun};
+use super::usage::{AGENT_PRINCIPAL, DepotUsage, Extracteur, UsageRun};
 
 /// Dossier de préparation des dépôts, sous la racine des runs.
 const RECEPTION: &str = ".reception";
@@ -313,6 +318,10 @@ fn verifier(meta: &mut MetaRun, now: i64) -> Result<(), ErreurRun> {
         ));
     }
     meta.agent_type = couper(&meta.agent_type, 64);
+    // « principal » désigne la conversation principale dans `usage_runs`.
+    if meta.agent_type == AGENT_PRINCIPAL {
+        meta.agent_type = format!("{AGENT_PRINCIPAL}-agent");
+    }
     meta.modele = couper(&meta.modele, 64);
     meta.effort = couper(&meta.effort, 32);
     meta.statut = couper(&meta.statut, 32);
@@ -632,6 +641,64 @@ async fn ecrire_usage(
         .bind(chemin)
         .execute(&mut *conn)
         .await?;
+    Ok(())
+}
+
+/// Additionne le dépôt d'une conversation principale à `usage_runs`, sous
+/// `principal/<jour>/<session>` (agent `principal`, statut `ok`, sans durée
+/// ni outils : ces chiffres ne servent qu'aux runs). Un second dépôt de la
+/// même session et du même jour s'ajoute au premier : le hook n'envoie que
+/// les messages nouveaux. Rien n'est stocké hors des nombres et des
+/// étiquettes validées. Le compte est vérifié (`MEMOIRE_COMPTES`) et gardé
+/// jusqu'à l'écriture, comme pour un run.
+pub async fn deposer_usage(
+    pool: &SqlitePool,
+    comptes: &GardeComptes,
+    depot: &DepotUsage,
+    now: i64,
+) -> Result<(), ErreurRun> {
+    depot.valider(now).map_err(ErreurRun::Invalide)?;
+    let _compte = comptes
+        .verifier(pool, &depot.compte)
+        .await
+        .map_err(ErreurRun::Invalide)?;
+    let chemin = depot.chemin();
+    let mut tx = pool.begin().await?;
+    for l in &depot.lignes {
+        sqlx::query(
+            "INSERT INTO usage_runs (chemin, modele, palier, compte, agent, statut, debut,
+                                     messages, entree, sortie, reflexion, cache_5m, cache_1h,
+                                     cache_lu, recherches_web)
+             VALUES (?, ?, ?, ?, ?, 'ok', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (chemin, modele, palier) DO UPDATE SET
+                 debut = MIN(debut, excluded.debut),
+                 messages = messages + excluded.messages,
+                 entree = entree + excluded.entree,
+                 sortie = sortie + excluded.sortie,
+                 reflexion = reflexion + excluded.reflexion,
+                 cache_5m = cache_5m + excluded.cache_5m,
+                 cache_1h = cache_1h + excluded.cache_1h,
+                 cache_lu = cache_lu + excluded.cache_lu,
+                 recherches_web = recherches_web + excluded.recherches_web",
+        )
+        .bind(&chemin)
+        .bind(&l.modele)
+        .bind(&l.palier)
+        .bind(&depot.compte)
+        .bind(AGENT_PRINCIPAL)
+        .bind(depot.debut)
+        .bind(l.messages)
+        .bind(l.entree)
+        .bind(l.sortie)
+        .bind(l.reflexion)
+        .bind(l.cache_5m)
+        .bind(l.cache_1h)
+        .bind(l.cache_lu)
+        .bind(l.recherches_web)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -997,6 +1064,13 @@ pub async fn retention(
         total = total.saturating_sub(taille.max(0) as u64);
         effaces += 1;
     }
+    // La conversation principale n'a ni run ni dossier : ses lignes d'usage
+    // suivent la même durée de rétention.
+    sqlx::query("DELETE FROM usage_runs WHERE agent = ? AND debut < ?")
+        .bind(AGENT_PRINCIPAL)
+        .bind(now - jours * 86_400)
+        .execute(pool)
+        .await?;
     if effaces > 0 {
         tracing::info!(effaces, "rétention des runs");
     }
@@ -1058,7 +1132,10 @@ pub async fn reindexer(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize
         }
     }
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM usage_runs")
+    // Les lignes de la conversation principale ne viennent d'aucun dossier :
+    // elles restent.
+    sqlx::query("DELETE FROM usage_runs WHERE agent <> ?")
+        .bind(AGENT_PRINCIPAL)
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM runs").execute(&mut *tx).await?;
@@ -1343,6 +1420,115 @@ dernier",
         let detail = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
         assert_eq!(detail.resume.usage, Some(attendu));
         let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    fn depot_essai(session: &str, debut: i64, messages: i64) -> DepotUsage {
+        serde_json::from_value(serde_json::json!({
+            "compte": "compte1", "session": session, "debut": debut, "fin": debut + 10,
+            "lignes": [{"modele": "claude-opus-5-5", "palier": "standard", "messages": messages,
+                "entree": 10, "sortie": 5, "reflexion": 1, "cache_5m": 2, "cache_1h": 3,
+                "cache_lu": 100, "recherches_web": 1}]
+        }))
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn usage_principal_additionne_et_ne_garde_que_des_nombres() {
+        let (pool, racine) = banc().await;
+        let now = 1_797_076_800; // 12 décembre 2026, 12 h UTC
+        let comptes = GardeComptes::new(Some(vec!["compte1".into()]));
+        deposer_usage(&pool, &comptes, &depot_essai("s1", now - 120, 2), now)
+            .await
+            .unwrap();
+        deposer_usage(&pool, &comptes, &depot_essai("s1", now - 300, 3), now)
+            .await
+            .unwrap();
+        // Une autre session, un autre jour.
+        deposer_usage(
+            &pool,
+            &comptes,
+            &depot_essai("s2", now - 86_400 - 120, 1),
+            now,
+        )
+        .await
+        .unwrap();
+        let lignes: Vec<(String, String, String, String, i64, i64, i64, i64, i64, i64)> =
+            sqlx::query_as(
+                "SELECT chemin, agent, compte, statut, debut, messages, entree, cache_lu, cache_1h,
+                        recherches_web FROM usage_runs ORDER BY chemin",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(lignes.len(), 2, "{lignes:?}");
+        // Deux dépôts de s1 : sommes, et le plus ancien début.
+        assert_eq!(
+            lignes[1],
+            (
+                "principal/2026-12-12/s1".into(),
+                "principal".into(),
+                "compte1".into(),
+                "ok".into(),
+                now - 300,
+                5,
+                20,
+                200,
+                6,
+                2
+            )
+        );
+        assert_eq!(lignes[0].0, "principal/2026-12-11/s2");
+        // Aucun run, aucun fichier : rien d'autre que les nombres et les étiquettes.
+        let (runs,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(runs, 0);
+        // Compte hors de MEMOIRE_COMPTES, dépôt hors bornes : refusés, rien d'écrit.
+        let mut autre = depot_essai("s3", now - 60, 1);
+        autre.compte = "compte9".into();
+        let e = deposer_usage(&pool, &comptes, &autre, now)
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErreurRun::Invalide(m) if m.contains("compte9")));
+        let ancien = depot_essai("s4", now - 91 * 86_400, 1);
+        assert!(matches!(
+            deposer_usage(&pool, &comptes, &ancien, now).await,
+            Err(ErreurRun::Invalide(_))
+        ));
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM usage_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+        // La reconstruction depuis les dossiers garde ces lignes ; la rétention
+        // efface celles de plus de 90 jours, et elles seules.
+        reindexer(&pool, &racine).await.unwrap();
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM usage_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 2);
+        retention(&pool, &racine, now + 89 * 86_400, 90, u64::MAX)
+            .await
+            .unwrap();
+        let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM usage_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 1, "s2 (hier) a plus de 90 jours, pas s1 (aujourd'hui)");
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    #[test]
+    fn un_sous_agent_ne_se_fait_pas_passer_pour_la_conversation_principale() {
+        let mut meta = MetaRun {
+            compte: "perso".into(),
+            agent_type: "principal".into(),
+            ..Default::default()
+        };
+        verifier(&mut meta, 1).unwrap();
+        assert_eq!(meta.agent_type, "principal-agent");
     }
 
     #[test]

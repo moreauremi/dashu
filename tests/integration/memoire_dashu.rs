@@ -1228,8 +1228,9 @@ async fn l_onglet_historique_est_actif_et_les_runs_se_paginent() {
     assert!(
         overview
             .body
-            .contains("Sous-agents seulement pour l'instant")
+            .contains("Sous-agents et conversation principale de l'atelier")
     );
+    assert!(!overview.body.contains("seulement pour l'instant"));
     assert!(overview.body.contains(r#"aria-label="Historique""#));
     let runs = alice.get("/memoire/runs").await;
     // Puce Historique + « Runs ».
@@ -1669,6 +1670,40 @@ async fn la_liste_des_runs_sans_usage_n_a_ni_prix_ni_etiquette() {
 }
 
 #[tokio::test]
+async fn la_conversation_principale_compte_dans_les_tokens_pas_dans_les_runs() {
+    use dashu::memoire::historique::exact;
+
+    let fake = fake_service().await;
+    let aujourdhui = unix_now() / 86_400 * 86_400;
+    let mut lignes = historique_lignes(aujourdhui);
+    let sans = {
+        fake.set_stats(lignes.clone(), runs_statistiques(unix_now()));
+        let app = app_with(&fake.base).await;
+        let mut alice = app.logged_in(ALICE).await;
+        alice.get("/memoire/historique").await.body
+    };
+    // Une ligne de la conversation principale : 7 654 321 tokens de sortie.
+    lignes.push(json!({
+        "jour": aujourdhui, "modele": "sonnet", "palier": "standard", "compte": "perso",
+        "agent": "principal", "effort": "", "statut": "ok", "runs": 1, "duree": 0, "outils": 0,
+        "messages": 3, "entree": 11, "sortie": 7_654_321, "reflexion": 0, "cache_5m": 0,
+        "cache_1h": 0, "cache_lu": 0, "recherches_web": 0
+    }));
+    fake.set_stats(lignes, runs_statistiques(unix_now()));
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let avec = alice.get("/memoire/historique").await.body;
+    // Les runs, les échecs et la durée médiane restent ceux des sous-agents.
+    for carte in ["<dd>130</dd>", "13 sur 130", "<dd>10 min</dd>"] {
+        assert!(sans.contains(carte) && avec.contains(carte), "{carte}");
+    }
+    // Les tokens et la répartition par agent montrent la conversation principale.
+    assert!(!sans.contains(&exact(7_654_321)));
+    assert!(avec.contains(&exact(7_654_321)), "{avec}");
+    assert!(avec.contains("conversation principale comprise"));
+}
+
+#[tokio::test]
 async fn la_vue_d_ensemble_sans_donnee_et_avec_un_service_ancien() {
     // Aucun chiffre : un message, pas de graphique vide ni de division par zéro.
     let fake = fake_service().await;
@@ -1679,7 +1714,10 @@ async fn la_vue_d_ensemble_sans_donnee_et_avec_un_service_ancien() {
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(page.body.contains("Aucune donnée sur cette période"));
     assert!(!page.body.contains("hist-svg") && !page.body.contains("NaN"));
-    assert!(page.body.contains("Sous-agents seulement pour l'instant"));
+    assert!(
+        page.body
+            .contains("Sous-agents et conversation principale de l'atelier")
+    );
 
     // Un service d'avant l'historique répond 404 : la page le dit.
     let fake = fake_service().await;

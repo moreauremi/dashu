@@ -1004,7 +1004,7 @@ memoire-jeton creer dashu lecture
 | Jeton | Portée | Sert à |
 | --- | --- | --- |
 | `claude` | `ecriture` | Claude Code, par MCP : lire, écrire, modifier et archiver des notes. Il ne peut pas épingler. |
-| `claude-auto` | `journal` | Les hooks et la barre d'état du PC : lire, déposer des runs et des relevés de quota. Aucune note. |
+| `claude-auto` | `journal` | Les hooks et la barre d'état du PC : lire, déposer des runs, des relevés de quota et l'usage de la conversation principale. Aucune note. |
 | `dashu` | `lecture` | L'outil « Mémoire » de dashu : lecture seule. |
 
 Chaque portée comprend la précédente. `memoire-jeton liste` montre le nom, la portée et les dates (jamais le jeton) ; `memoire-jeton revoquer <nom>` coupe un jeton à la requête suivante.
@@ -1083,6 +1083,39 @@ Elles sont dans `/etc/memoire/memoire.env` (lisible par root et le groupe `memoi
 | `RUST_LOG` | `info,sqlx=warn` | Niveau des journaux. |
 
 Côté dashu, dans `/etc/dashu/dashu.env` : `MEMOIRE_URL` et `MEMOIRE_TOKEN` (voir « Variables d'environnement »). Les scripts de sauvegarde lisent aussi `MEMOIRE_BACKUP_DIR`, `MEMOIRE_VAULT_DIR` et `MEMOIRE_STAGE_DIR` (`/var/lib/memoire/sauvegarde-en-cours` par défaut), pour les tests.
+
+### Conversation principale sur le PC
+
+Le service compte aussi la **conversation principale** (l'orchestrateur), pas seulement les sous-agents : l'onglet Historique de dashu en montre les tokens et le coût estimé (agent « principal »). Dans l'atelier, c'est le hook `Stop` (`deploy/atelier/hooks/memoire-usage.sh`). Sur le PC, son équivalent PowerShell (`~/.claude/hooks/`, hors du dépôt) reste à écrire par l'orchestrateur du PC ; voici ce qu'il doit faire.
+
+**Le hook.** Événement `Stop` (fin de chaque tour de la conversation principale), asynchrone, sortie toujours 0, temps borné, aucune erreur visible si le service est absent. Il reçoit `session_id` et `transcript_path` sur l'entrée standard et :
+
+1. lit la transcription (JSONL, une réponse de l'API par ligne `"type":"assistant"`) **à partir de l'offset gardé pour cette session**, jusqu'à la dernière ligne entière (la transcription s'écrit en différé : une ligne à moitié écrite attend le tour suivant) ;
+2. calcule lui-même l'usage par (modèle, palier) avec les règles de `src/memoire/usage.rs` : un `message.id` compte une fois (la première ligne fait foi, et on garde les 50 derniers identifiants comptés pour ne pas recompter un message dont les lignes se répartissent sur deux tours) ; `model` égal à `<synthetic>` et lignes `isSidechain` (sous-agents, comptés par `SubagentStop`) ignorés ; `entree` = `input_tokens`, `sortie` = `output_tokens`, `reflexion` = `output_tokens_details.thinking_tokens`, `cache_5m` et `cache_1h` = `cache_creation.ephemeral_5m_input_tokens` et `ephemeral_1h_input_tokens` (sans `cache_creation`, tout `cache_creation_input_tokens` va en `cache_5m`), `cache_lu` = `cache_read_input_tokens`, `recherches_web` = `server_tool_use.web_search_requests` ; `speed: fast` ajoute « (fast) » au modèle ; palier `long` si `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` dépasse 100 000, sinon `standard` ; chaque nombre est ramené entre 0 et 2^40 ;
+3. regroupe les messages **par jour UTC** (horodatage `timestamp` de la ligne), ignore ceux de plus de 89 jours, et envoie **un dépôt par jour** ;
+4. avance l'offset (par session, dans `~/.claude-memoire/`), de préférence après avoir rangé les dépôts dans une file d'attente locale (comme `memoire-run.ps1`) pour qu'un échec réseau n'en perde aucun. Une transcription plus courte que l'offset n'est pas recomptée : on repart de sa fin.
+
+Jamais une ligne de la conversation ne doit partir, ni être écrite dans l'état local ou le journal d'erreurs : les transcriptions peuvent contenir des secrets.
+
+**La route.** `POST /api/usage` avec le jeton `claude-auto` (portée `journal`) sur `https://memoire.<tailnet>.ts.net`, `Content-Type: application/json`, corps de 1 Mo au plus. Réponse 204 ; 400 si un champ est invalide (ne pas réessayer) ; 401, 403 ou 5xx : réessayer plus tard.
+
+```json
+{
+  "compte": "compte1",
+  "session": "d2b5c7e0-0000-4000-8000-000000000000",
+  "lignes": [
+    {"modele": "claude-opus-5-5", "palier": "standard", "messages": 12, "entree": 340,
+     "sortie": 21500, "reflexion": 8000, "cache_5m": 41000, "cache_1h": 0,
+     "cache_lu": 910000, "recherches_web": 0}
+  ],
+  "debut": 1797069605,
+  "fin": 1797072011
+}
+```
+
+Validation stricte, rien n'est écrit en cas de refus : aucun champ en plus ou en moins, des entiers (pas de décimaux ni de texte) ; `compte` une étiquette (`compte1`, `compte2`) dans `MEMOIRE_COMPTES` ; `session` de 1 à 64 caractères (lettres, chiffres, `-`, `_`) ; 1 à 32 lignes ; `modele` de 1 à 71 caractères (lettres, chiffres, `. _ : / ( ) -` et espace) ; `palier` `standard` ou `long` ; `messages` de 1 à 2^40 et les autres nombres de 0 à 2^40 ; `debut` ≤ `fin` (secondes Unix), **le même jour UTC**, pas plus de 90 jours en arrière ni d'un jour en avant.
+
+**Additif.** Le service range chaque ligne sous `principal/<jour UTC de debut>/<session>` et **additionne** les dépôts successifs de la même session et du même jour : le hook n'envoie donc que les messages **nouveaux** depuis son dernier envoi, jamais un cumul. Un dépôt reçu deux fois est compté deux fois. Rétention : 90 jours, comme les runs.
 
 ### À venir
 
@@ -1274,7 +1307,7 @@ atelier-portfolio
 
 - **CLAUDE.md global** : il vit dans l'atelier, un par profil (`/srv/atelier/profils/<compte>/CLAUDE.md`). Claude ne peut le modifier qu'avec un clic. Sa version de référence est la note `claude-md-global` de la mémoire, que l'orchestrateur du PC met à jour quand le CLAUDE.md du PC change : au démarrage d'une session, si elle diffère, Claude montre les différences à Rémi et la recopie avec un clic. Rien ne s'installe tout seul (Taildrop n'est plus utilisé).
 - **Serveurs MCP et profil** : `/etc/claude-code/managed-mcp.json` déclare le seul serveur `memoire` ; Claude Code ignore tout autre serveur (profil, `.mcp.json`, plugin) et ne charge pas les connecteurs de claude.ai du compte (dashu, etc.) dans l'atelier. Dans un profil, Claude ne modifie que `CLAUDE.md` (avec un clic) ; ses plans vont dans `/srv/atelier/code/<compte>/plans`.
-- **Mémoire de Claude** : les hooks et le serveur MCP `memoire` passent par le **relais** local (`atelier-relais`, sous `atelier-cles`, `http://127.0.0.1:7311`), qui ajoute le jeton `atelier-auto` (contexte, runs, quota, note `claude-md-global`) ou `atelier` (MCP), et refuse tout autre chemin. Les jetons sont dans `/etc/atelier/secrets/` (root, 0700) et dans les credentials du relais, jamais lisibles par Claude.
+- **Mémoire de Claude** : les hooks et le serveur MCP `memoire` passent par le **relais** local (`atelier-relais`, sous `atelier-cles`, `http://127.0.0.1:7311`), qui ajoute le jeton `atelier-auto` (contexte, runs, usage de la conversation principale, quota, note `claude-md-global`) ou `atelier` (MCP), et refuse tout autre chemin. Les jetons sont dans `/etc/atelier/secrets/` (root, 0700) et dans les credentials du relais, jamais lisibles par Claude.
 - **Bac à sable** : `cat /var/lib/atelier/bac-a-sable` dit `complet` (les commandes de Claude ont leur propre `/proc`) ou `indisponible` (le noyau a refusé un `/proc` neuf dans ce conteneur : les commandes Bash de Claude sont alors refusées, et `creer.sh` finit en `✘ 9b`). Vérifie `nesting=1` (`pct config <n°>` sur l'hôte), puis relance. N'active jamais `enableWeakerNestedSandbox` : Claude sortirait du bac à sable (SPEC, « Sécurité »).
 - **Pas de sauvegarde** : le code est sur GitHub, les profils se refont par `atelier-connexion`.
 
@@ -1317,7 +1350,7 @@ Sans serveur ni jeton réel, sous Git Bash ou Linux (il faut `bash`, `curl`, `jq
 bash tests/deploy/atelier.sh
 ```
 
-Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `valider` (`atelier-valider` jusqu'au gardien : le souhait, 10 minutes entre deux, tout argument refusé ; le hook la laisse passer seule et telle quelle), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
+Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, usage de la conversation principale (nombres seulement, rien recompté), CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `valider` (`atelier-valider` jusqu'au gardien : le souhait, 10 minutes entre deux, tout argument refusé ; le hook la laisse passer seule et telle quelle), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
 
 ```bash
 sudo bash tests/deploy/atelier.sh --archive dashu-amd64-linux.tar.gz

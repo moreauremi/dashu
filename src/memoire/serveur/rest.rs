@@ -7,7 +7,7 @@
 //! | `GET /api/notes`, `/api/notes/{slug}`, `/api/graphe`, `/api/contexte` | lecture |
 //! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture |
 //! | `GET /api/quota`, `/api/vault.zip`, `/api/historique` | lecture |
-//! | `POST /api/runs`, `POST /api/quota` | journal |
+//! | `POST /api/runs`, `POST /api/quota`, `POST /api/usage` | journal |
 //!
 //! L'identifiant d'un run (`AAAA-MM-JJ/HHMMSS-agent`) contient une barre :
 //! il s'écrit tel quel dans l'adresse (`/api/runs/2026-12-08/101500-explore`)
@@ -23,7 +23,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path, Query, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 
@@ -32,6 +32,7 @@ use crate::export::zip::{ZipWriter, dos_time};
 use crate::mcp::rpc::http_error;
 use crate::memoire::index::{self, Recherche};
 use crate::memoire::modele::{HISTORIQUE_JOURS_MAX, QuotaReleve, RUN_TAILLE_MAX, Scope};
+use crate::memoire::usage::DepotUsage;
 use crate::memoire::{quota, runs};
 
 type Etat = State<Arc<Service>>;
@@ -52,6 +53,7 @@ pub fn routes() -> Router<Arc<Service>> {
             get(fichier_en_deux),
         )
         .route("/api/quota", get(etat_quota).post(releve_quota))
+        .route("/api/usage", post(depot_usage))
         .route("/api/vault.zip", get(vault_zip))
         .route("/api/historique", get(historique))
 }
@@ -270,6 +272,27 @@ async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request)
         }
         Err(runs::ErreurRun::TropGros) => Err(trop_gros()),
         Err(runs::ErreurRun::Invalide(m)) => Err(http_error(StatusCode::BAD_REQUEST, &m)),
+        Err(runs::ErreurRun::Interne(e)) => Err(interne(format!("{e:#}"))),
+    }
+}
+
+/// `POST /api/usage` : l'usage déjà compté d'une conversation principale
+/// (voir `usage::DepotUsage`). Valide tout, additionne, répond 204.
+async fn depot_usage(State(s): Etat, Extension(j): Extension<Jeton>, body: Bytes) -> Reponse {
+    j.exiger(Scope::Journal)?;
+    let depot: DepotUsage = serde_json::from_slice(&body).map_err(|e| {
+        http_error(
+            StatusCode::BAD_REQUEST,
+            &format!("dépôt d'usage illisible : {e}"),
+        )
+    })?;
+    match runs::deposer_usage(&s.pool, &s.comptes, &depot, crate::time::now()).await {
+        Ok(()) => {
+            tracing::info!(jeton = j.nom, "usage de la conversation principale déposé");
+            Ok(StatusCode::NO_CONTENT.into_response())
+        }
+        Err(runs::ErreurRun::Invalide(m)) => Err(http_error(StatusCode::BAD_REQUEST, &m)),
+        Err(runs::ErreurRun::TropGros) => Err(trop_gros()),
         Err(runs::ErreurRun::Interne(e)) => Err(interne(format!("{e:#}"))),
     }
 }

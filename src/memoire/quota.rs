@@ -79,7 +79,8 @@ pub fn compte_valide(compte: &str) -> bool {
 /// * `MEMOIRE_COMPTES` réglé (étiquettes séparées par des virgules) : ces
 ///   comptes seulement ;
 /// * sinon : `COMPTES_MAX` comptes distincts au plus, de tous les temps
-///   (relevés de quota et runs confondus) ; un cinquième est refusé.
+///   (relevés de quota, runs et usage de la conversation principale
+///   confondus) ; un cinquième est refusé.
 #[derive(Default)]
 pub struct GardeComptes {
     /// Les comptes permis, si `MEMOIRE_COMPTES` est réglé.
@@ -134,14 +135,16 @@ impl GardeComptes {
                 )),
             };
         }
-        let connus: Vec<(String,)> =
-            sqlx::query_as("SELECT compte FROM quota UNION SELECT compte FROM runs")
-                .fetch_all(pool)
-                .await
-                .map_err(|e| {
-                    tracing::error!("comptes connus : {e}");
-                    "erreur interne".to_string()
-                })?;
+        let connus: Vec<(String,)> = sqlx::query_as(
+            "SELECT compte FROM quota UNION SELECT compte FROM runs
+             UNION SELECT compte FROM usage_runs WHERE agent = 'principal'",
+        )
+        .fetch_all(pool)
+        .await
+        .map_err(|e| {
+            tracing::error!("comptes connus : {e}");
+            "erreur interne".to_string()
+        })?;
         let mut nouveaux: Vec<&str> = Vec::new();
         for c in comptes {
             if !connus.iter().any(|(k,)| k == c) && !nouveaux.contains(c) {
