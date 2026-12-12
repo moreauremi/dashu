@@ -462,3 +462,45 @@ async fn perso_reunit_les_agendas_mais_pas_l_inverse() {
         .await;
     assert!(failed(perso).await);
 }
+
+/// Une journée entière apparaît si elle commence aujourd'hui ou plus tard, avec
+/// « Toute la journée » à la place des heures ; commencée avant aujourd'hui, elle
+/// n'y est plus (vacances en cours). Classée par début avec les événements à heure.
+#[tokio::test]
+async fn widget_prochain_evenement_journees_entieres() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let source_id = import_fixture(&app, "perso").await;
+    let now = time::now();
+    let today = time::paris_date(now);
+    let day = |n: i64| time::day_start(today + chrono::Duration::days(n));
+    let event = |uid: &str, starts_at, ends_at, all_day| ParsedEvent {
+        uid: uid.into(),
+        title: format!("{uid} - X"),
+        location: String::new(),
+        starts_at,
+        ends_at,
+        all_day,
+    };
+    let events = [
+        event("FERIE", day(0), day(1), true),
+        event("VACANCES", day(-1), day(2), true),
+        event("STAGE", day(2), day(5), true),
+        event("RDV", now + 3600, now + 5400, false),
+    ];
+    sync::store(&app.state.db, source_id, &events, now)
+        .await
+        .unwrap();
+
+    let body = alice.get_fragment("/widgets/courses?w=2&h=2").await.body;
+    assert!(body.contains("<strong>FERIE</strong>"));
+    assert!(body.contains("Toute la journée<"), "{body}");
+    assert!(!body.contains("VACANCES"), "commencée hier : absente");
+    assert!(body.contains("Toute la journée, jusqu&#39;au"), "{body}");
+    let (ferie, rdv, stage) = (
+        body.find("FERIE").unwrap(),
+        body.find("RDV").unwrap(),
+        body.find("STAGE").unwrap(),
+    );
+    assert!(ferie < rdv && rdv < stage, "classés par début");
+}

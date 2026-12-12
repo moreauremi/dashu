@@ -229,7 +229,7 @@ struct CourseItem {
     location: String,
     /// « Aujourd'hui », « Demain », « ven. 13 nov. »
     day: String,
-    /// « 08:00 – 09:55 »
+    /// « 08:00 – 09:55 », « Toute la journée »
     time: String,
     color: u8,
     /// Le cours a commencé et n'est pas fini.
@@ -249,6 +249,17 @@ struct CoursesWidget {
     overview: bool,
 }
 
+/// « Toute la journée », suivi de « jusqu'au ven. 13 nov. » si elle dure
+/// plusieurs jours (la fin d'une journée entière est exclusive : minuit suivant).
+fn all_day_label(starts_at: i64, ends_at: i64) -> String {
+    let last = time::paris_date(ends_at - 1);
+    if last > time::paris_date(starts_at) {
+        format!("Toute la journée, jusqu'au {}", time::date_short(last))
+    } else {
+        "Toute la journée".to_string()
+    }
+}
+
 /// `GET /widgets/courses?w=2&h=2` : les prochains événements de l'espace
 /// actif (autant que la taille du widget en montre ; 3 sans taille), ou de
 /// tous les espaces depuis Perso. Un événement venu d'un autre espace porte
@@ -263,22 +274,25 @@ pub async fn courses(
     let (user, space) = (ctx.user.id, ctx.active.id);
     let overview = calendar::is_overview(&ctx.active);
     let limit = size.items([1, 4, 7, 10], 3);
+    let today_start = time::day_start(today);
 
     let items = sqlx::query!(
         r#"SELECT e.title AS "title!: String", e.location AS "location!: String",
                   e.starts_at AS "starts_at!: i64", e.ends_at AS "ends_at!: i64",
+                  e.all_day AS "all_day!: bool",
                   CASE WHEN e.space_id = ?2 THEN '' ELSE sp.name END AS "tag!: String",
                   CASE WHEN e.space_id = ?2 THEN '' ELSE sp.color END AS "tag_color!: String"
            FROM agenda_items e
            JOIN spaces sp ON sp.id = e.space_id
-           WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND e.all_day = 0 AND e.ends_at > ?4
+           WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2) AND (e.all_day = 0 OR e.starts_at >= ?6) AND e.ends_at > ?4
            ORDER BY e.starts_at
            LIMIT ?5"#,
         user,
         space,
         overview,
         now,
-        limit
+        limit,
+        today_start
     )
     .fetch_all(&state.db)
     .await?
@@ -288,9 +302,13 @@ pub async fn courses(
         details: ical::details(&e.title),
         location: e.location,
         day: time::relative_day(time::paris_date(e.starts_at), today),
-        time: format!("{} – {}", time::hm(e.starts_at), time::hm(e.ends_at)),
+        time: if e.all_day {
+            all_day_label(e.starts_at, e.ends_at)
+        } else {
+            format!("{} – {}", time::hm(e.starts_at), time::hm(e.ends_at))
+        },
         color: ical::subject_color(&e.title),
-        ongoing: e.starts_at <= now,
+        ongoing: !e.all_day && e.starts_at <= now,
         tag: e.tag,
         tag_color: e.tag_color,
     })

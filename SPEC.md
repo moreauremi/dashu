@@ -165,7 +165,7 @@ Règles :
 ### Dashboard
 
 - En-tête : date du jour, heure, salutation.
-- Widget **Prochain événement** (clé interne `courses`, nom d'avant le 12 décembre 2026 : « Prochains cours ») : les 3 prochains événements de l'espace actif, quels qu'ils soient (cours iCal ou événements de dashu, hors journées entières), avec salle et heure.
+- Widget **Prochain événement** (clé interne `courses`, nom d'avant le 12 décembre 2026 : « Prochains cours ») : les 3 prochains événements de l'espace actif, quels qu'ils soient (cours iCal ou événements de dashu, journées entières comprises si elles commencent aujourd'hui ou plus tard : une journée entière commencée avant aujourd'hui, des vacances en cours par exemple, n'y figure pas), avec salle et heure (« Toute la journée » pour une journée entière).
 - Widget **Tâches du jour** : ajouter, cocher, supprimer, en place.
 - Widget **Notes récentes** : 5 dernières notes modifiées, plus les notes épinglées.
 - Chaque widget est un fragment HTMX chargé indépendamment : un widget lent ne bloque pas les autres.
