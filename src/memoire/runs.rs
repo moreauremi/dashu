@@ -1452,14 +1452,14 @@ dernier",
         )
         .await
         .unwrap();
-        let lignes: Vec<(String, String, String, String, i64, i64, i64, i64, i64, i64)> =
-            sqlx::query_as(
-                "SELECT chemin, agent, compte, statut, debut, messages, entree, cache_lu, cache_1h,
+        type Ligne = (String, String, String, String, i64, i64, i64, i64, i64, i64);
+        let lignes: Vec<Ligne> = sqlx::query_as(
+            "SELECT chemin, agent, compte, statut, debut, messages, entree, cache_lu, cache_1h,
                         recherches_web FROM usage_runs ORDER BY chemin",
-            )
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         assert_eq!(lignes.len(), 2, "{lignes:?}");
         // Deux dépôts de s1 : sommes, et le plus ancien début.
         assert_eq!(
