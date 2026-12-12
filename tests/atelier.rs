@@ -181,3 +181,112 @@ async fn les_fichiers_suivent_le_langage_atelier() {
     let title = between(&css, "\n.file-view-title h1 {", "}").expect("titre du fichier");
     assert!(title.contains("clamp(28px, 4vw, 40px)"));
 }
+
+/// Parcourt `templates/` : chaque `.card-link` porte son texte dans un
+/// `<span>` (le trait qui se trace au survol), icône éventuelle devant.
+#[test]
+fn tous_les_liens_de_tete_de_carte_ont_leur_span() {
+    fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, out);
+            } else if path.extension().is_some_and(|e| e == "html") {
+                out.push(path);
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(std::path::Path::new("templates"), &mut files);
+    let mut seen = 0;
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (at, _) in text.match_indices("class=\"card-link") {
+            let rest = &text[at..];
+            let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
+            let end = line.find("</a>").expect("lien fermé sur la ligne");
+            assert!(line[..end].contains("<span>"), "{} : {line}", file.display());
+            seen += 1;
+        }
+    }
+    assert!(seen >= 8, "{seen} liens vus");
+}
+
+/// Page d'erreur : le code en surtitre avant le titre, sans cadre ;
+/// connexion et partage gardent leur carte de 12 px.
+#[tokio::test]
+async fn la_page_d_erreur_suit_le_langage_atelier() {
+    let app = TestApp::new().await;
+    let mut visitor = app.client();
+    let page = visitor.get("/page-qui-nexiste-pas").await;
+    assert_eq!(page.status, StatusCode::NOT_FOUND);
+    let code = page.body.find("class=\"error-code\"").expect("code");
+    let title = page.body.find("<h1>Page introuvable</h1>").expect("titre");
+    assert!(code < title);
+
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let error = between(&css, "\n.error-card {", "}").expect("carte d'erreur");
+    assert!(error.contains("border: 0") && error.contains("background: none"));
+    assert!(css.contains(".error-code::before {"));
+    let card = between(&css, "\n.auth-card {", "}").expect("carte de connexion");
+    assert!(card.contains("border-radius: var(--radius-lg)"));
+    // Première installation : chaque partie a son intitulé en mono sous un filet.
+    let step = between(&css, "\n.setup-step {", "}").expect("partie de l'installation");
+    assert!(step.contains("var(--font-mono)") && step.contains("border-top"));
+}
+
+/// Agenda : le titre « Semaine du … » est plafonné à 40 px, sans interlettrage serré.
+#[tokio::test]
+async fn l_agenda_adapte_son_titre_long() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/e/perso/calendar").await;
+    assert!(page.body.contains("<header class=\"page-head cal-head\">"));
+    assert!(page.body.contains("<h1>Semaine du "));
+
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let title = between(&css, "\n.page-head.cal-head h1 {", "}").expect("titre de l'agenda");
+    assert!(title.contains("clamp(28px, 7vw, 40px)") && title.contains("letter-spacing: normal"));
+    let hours = between(&css, "\n.cal-hours span {", "}").expect("heures");
+    assert!(hours.contains("var(--font-mono)"));
+}
+
+/// Outils : le téléchargeur est une carte à tête, la liste des fichiers en
+/// attente reprend les lignes de 44 px de Fichiers.
+#[test]
+fn les_outils_suivent_le_langage_atelier() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let title = between(&css, "\n.link-title {", "}").expect("tête du téléchargeur");
+    assert!(title.contains("var(--font-mono)") && title.contains("var(--surface-2)"));
+    let row = between(&css, "\n.tool-row {", "}").expect("ligne d'outil");
+    assert!(row.contains("min-height: 44px"));
+    let list = between(&css, "\n.tool-list {", "}").expect("liste d'outils");
+    assert!(list.contains("border-radius: var(--radius-lg)"));
+    assert!(css.contains(".tool-row:hover .icon-btn,"));
+}
+
+/// 1Life : sur la page d'un module, le lien de retour et le titre sont dans
+/// le même bloc (le titre ne part plus à droite) ; « Bientôt » en mono.
+#[tokio::test]
+async fn onelife_suit_le_langage_atelier() {
+    let app = TestApp::new().await;
+    dashu::registry::grant(&app.state.db, ALICE, "1life")
+        .await
+        .unwrap();
+    let mut alice = app.logged_in(ALICE).await;
+    let taff = app.space_id(ALICE, "taff").await;
+    alice
+        .post(
+            &format!("/settings/spaces/{taff}/tools/1life"),
+            &[("shown", "1")],
+        )
+        .await;
+    let module = alice.get("/e/taff/1life/cr").await;
+    let head = between(&module.body, "<header class=\"page-head\">", "</header>").expect("tête");
+    assert!(head.trim_start().starts_with("<div>"), "{head}");
+    assert!(head.contains("<h1>Compte rendu</h1>"));
+
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let soon = between(&css, "\n.badge-soon {", "}").expect("badge");
+    assert!(soon.contains("var(--font-mono)"));
+}

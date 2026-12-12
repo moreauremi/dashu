@@ -3,8 +3,10 @@
 {#- Page d'un module de 1Life : vide tant que le module n'est pas fait. -#}
 {% block content %}
 <header class="page-head">
-  <a class="back-link" href="{{ shell.base }}/1life">{{ crate::assets::icon("arrow-left")|safe }}<span>1Life</span></a>
-  <h1>{{ module.name }}</h1>
+  <div>
+    <a class="back-link" href="{{ shell.base }}/1life">{{ crate::assets::icon("arrow-left")|safe }}<span>1Life</span></a>
+    <h1>{{ module.name }}</h1>
+  </div>
 </header>
 
 <div class="empty-state">

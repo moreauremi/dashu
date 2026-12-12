@@ -6,7 +6,7 @@
   <div class="card-head">
     <h2 id="infos-title">Infos</h2>
     {% if !infos.editing %}
-    <a class="card-link" href="{{ infos.fiche }}?modifier=1" hx-get="{{ infos.action }}?modifier=1" hx-target="#client-infos" hx-swap="outerHTML" hx-push-url="false">{{ crate::assets::icon("pencil")|safe }}Modifier</a>
+    <a class="card-link" href="{{ infos.fiche }}?modifier=1" hx-get="{{ infos.action }}?modifier=1" hx-target="#client-infos" hx-swap="outerHTML" hx-push-url="false">{{ crate::assets::icon("pencil")|safe }}<span>Modifier</span></a>
     {% endif %}
   </div>
   <div class="card-body">

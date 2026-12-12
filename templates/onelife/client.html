@@ -19,7 +19,7 @@
   <section class="card client-audits" aria-labelledby="audits-title">
     <div class="card-head">
       <h2 id="audits-title">Audits</h2>
-      <a class="card-link" href="{{ new_audit }}">{{ crate::assets::icon("plus")|safe }}Commencer un audit</a>
+      <a class="card-link" href="{{ new_audit }}">{{ crate::assets::icon("plus")|safe }}<span>Commencer un audit</span></a>
     </div>
     <div class="card-body">
       {% if audits.is_empty() %}
@@ -37,7 +37,7 @@
   <section class="card client-days" aria-labelledby="days-title">
     <div class="card-head">
       <h2 id="days-title">Prochaines journées</h2>
-      <a class="card-link" href="{{ new_day }}">{{ crate::assets::icon("plus")|safe }}Ajouter une journée</a>
+      <a class="card-link" href="{{ new_day }}">{{ crate::assets::icon("plus")|safe }}<span>Ajouter une journée</span></a>
     </div>
     <div class="card-body">
       <p class="client-next">{% if let Some(next) = next %}Prochaine journée : <strong>{{ next }}</strong>{% else %}Aucune journée prévue{% endif %}</p>
@@ -58,7 +58,7 @@
   <section class="card client-files" aria-labelledby="files-title">
     <div class="card-head">
       <h2 id="files-title">Fichiers</h2>
-      <a class="card-link" href="{{ panel.open }}">Ouvrir dans Fichiers</a>
+      <a class="card-link" href="{{ panel.open }}"><span>Ouvrir dans Fichiers</span></a>
     </div>
     <div class="card-body">
       {% if panel.crumbs.len() > 1 %}
