@@ -587,6 +587,26 @@ Le mode est noté dans `/etc/dashu/source`. En mode `sources` (un serveur instal
 - **Deux routes publiques** (avec `/health` et les fichiers statiques, les seules sans session ni jeton CSRF ; aucun cookie lu ni posé) : `GET /validation/<id>` rend les octets exacts en `application/json` (404 pour un id inconnu, mal formé, annulé ou expiré) et `POST /validation/<id>` reçoit la réponse de la page en `text/plain` (une requête « simple » : pas de pré-vol `OPTIONS`). Réponses lisibles par la page (`Access-Control-Allow-Origin: https://valider.dashu.dev`, jamais en cache), erreurs comprises. Le `POST` porte `{"oui":{"clientDataJSON":…,"authenticatorData":…,"signature":…,"id":…}}`, `{"non":true}` ou, pour l'enregistrement de la passkey, `{"cle":{"clientDataJSON":…,"spki":…,"id":…}}` ; chaque champ est vérifié par sa forme (base64url sans remplissage ; `authenticatorData` de 37 octets exactement, signature de 8 à 72 octets, `clientDataJSON` d'1 Kio au plus, `spki` de 91 octets, identifiant de 1 à 1 023 octets), sinon 400. 8 Kio au plus (413), une seule réponse par ligne (409 ensuite), 404 hors ligne active, 10 requêtes par minute et par adresse IP pour les deux routes (429).
 - **Notifications** : au passage suivant des rappels (une minute au plus), une notification « Mise à jour à valider » (`v1 abc1234 « titre » : mémoire, dashu, atelier`, qui ouvre `https://valider.dashu.dev/#<id>`) ou « Enregistrer la clé de validation », puis « Mise à jour faite : abc1234 » (ou « échouée », « refusée ») avec le texte du résultat, une fois chacune, à chaque appareil du compte administrateur. Pas d'interrupteur. Une notification qu'aucun appareil n'a reçue est retentée à chaque passage, jusqu'à l'expiration de la demande. Le service worker (`/sw.js`) ouvre, en plus de dashu, cette seule origine, et seulement par `openWindow`.
 
+**Validation des mises à jour sur l'iPhone, l'agent de l'hôte** (`deploy/hote/`, étape 3 de la livraison ; la commande `atelier-valider` et la page publiée viennent ensuite : tant qu'aucun souhait n'est écrit, l'agent ne fait rien). `dashu-valideur` tourne **en root sur l'hôte Proxmox**, toutes les 30 secondes (`dashu-valideur.timer`). Il lit le souhait de l'atelier (une date, par `pct exec`), regarde GitHub tant qu'un souhait attend (une requête toutes les 3 minutes au plus, sans jeton), écrit lui-même la demande quand la CI de `v1` est verte sur un sommet qui descend du dernier commit mené à bout (5 demandes par 24 heures au plus), la dépose dans dashu, puis relit la réponse. Un Oui est vérifié sur l'hôte (challenge = SHA-256 des octets de la demande, origine `https://valider.dashu.dev`, ni cadre ni `crossOrigin`, empreinte du site, Face ID ou code, signature ECDSA P-256 avec la clé enregistrée ici, usage unique) ; alors seulement partent, dans cet ordre, `memoire-update --commit S`, `dashu-update --commit S` et, si `deploy/atelier/` ou `memoire-admin` changent, `creer.sh --commit S --sans-terminal`. Un échec arrête la suite. L'agent n'a ni port, ni secret, ni binaire de dashu, et **ne se met jamais à jour lui-même** : le changer reste un geste de console, depuis un commit relu.
+
+Installation, une fois, à la console de l'hôte (`root@pve`), avec l'empreinte complète `C` d'un commit relu (jamais `v1`) ; elle installe `jq` s'il manque, l'agent et ses deux unités pris à ce commit, crée `/var/lib/dashu-valideur` (root, 0700) et y note `dernier` = `C` :
+
+```bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/hote/installer.sh" | bash -s -- --commit "$C"
+```
+
+Les commandes de Rémi, à la console de l'hôte :
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `dashu-valideur enregistrer` | Enregistre la passkey de l'iPhone : une notification « Enregistrer la clé de validation », la page crée la passkey et montre son empreinte ; l'agent montre la sienne et demande « Même empreinte que sur l'iPhone ? (oui/non) ». Seul `oui` écrit la clé (elle remplace l'ancienne). La page publiée doit avoir été vérifiée (`verifier.sh`) avant. |
+| `dashu-valideur oublier` | Efface la clé : plus aucun Oui n'est accepté. Retirer aussi la passkey de l'iPhone (Réglages › Mots de passe). |
+| `dashu-valideur etat` | Empreinte de la clé, `dernier`, souhait en attente, demande active, demandes des dernières 24 heures, dernière lecture de GitHub. |
+| `journalctl -u dashu-valideur` | Le journal : souhaits (nouveau, ignoré et pourquoi, expiré), demandes créées, réponses (acceptée, ou la raison du refus), actions (début, code, durée). |
+
+Mettre l'agent à jour : relancer `installer.sh` avec un nouveau commit relu (`dernier` repart de ce commit).
+
 **Passer un serveur qui compile aux binaires.** Avant, relever les mesures (temps de réponse et mémoire, comme dans STATUS) pour les comparer après :
 
 ```bash

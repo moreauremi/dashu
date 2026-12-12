@@ -1,0 +1,627 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # les filtres jq (« $c », « $o ») restent entre apostrophes : jq les lit, pas bash
+# L'agent de l'hôte (SPEC, « dashu — Validation des mises à jour sur
+# l'iPhone »). En root SUR L'HÔTE PROXMOX, posé une fois par Rémi avec
+# deploy/hote/installer.sh, depuis un commit relu. Il ne se met jamais à jour
+# lui-même : aucune action ne touche deploy/hote/ (sinon v1 changerait celui
+# qui vérifie v1).
+#
+#   dashu-valideur passe         un passage (dashu-valideur.timer, toutes les 30 s)
+#   dashu-valideur enregistrer   enregistre la passkey de l'iPhone (à la console)
+#   dashu-valideur oublier       efface la clé : plus aucun Oui n'est accepté
+#   dashu-valideur etat          clé, dernier commit mené à bout, souhait, demande…
+#
+# Un passage, sous verrou (flock) :
+#   1. demande active : `dashu-validation lire <id>` dans le conteneur dashu ;
+#      `attente`, `non` ou `oui <4 champs>`, comparé à une expression régulière
+#      avant tout usage ; un Oui est vérifié ici (verifier_oui), puis les
+#      actions partent, dans l'ordre fixe memoire, dashu, atelier ;
+#   2. le souhait de l'atelier (`head -c 64 /var/lib/atelier-cles/souhait`
+#      dans le conteneur atelier) : une date de 10 chiffres, rien d'autre ;
+#   3. si un souhait attend : GitHub (une lecture toutes les 3 minutes au
+#      plus), puis la demande, écrite par l'agent seul et déposée dans dashu.
+#
+# Sécurité : rien de ce qui vient de dashu, de l'atelier ou de GitHub n'est
+# exécuté ni interpolé dans une commande (ni eval, ni source, ni sh -c) ; tout
+# champ est comparé à une expression régulière stricte avant usage ; jq lit
+# le JSON (données passées par --arg et fichiers, jamais dans le filtre) ;
+# l'empreinte est calculée sur la copie de l'agent (demande.json), jamais sur
+# ce que dashu renvoie. Fichiers d'état : /var/lib/dashu-valideur (0700),
+# fichiers 0600.
+#
+# Tout le script est dans des fonctions, appelées par la dernière ligne : un
+# fichier remplacé pendant un passage ne change pas le passage en cours.
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+# Expressions régulières octet par octet ([a-z] n'est que l'ASCII).
+export LC_ALL=C
+umask 077
+
+# ---------- Constantes (une autre installation les change ici) ----------
+
+ETAT=/var/lib/dashu-valideur
+DEPOT=moreauremi/dashu
+BRANCHE=v1
+WORKFLOW=ci.yml
+API=https://api.github.com
+BRUT=https://raw.githubusercontent.com
+ORIGINE=https://valider.dashu.dev
+RPID=valider.dashu.dev
+SOUHAIT_ATELIER=/var/lib/atelier-cles/souhait
+# Le terminal de Rémi, pour la question de l'enregistrement.
+TERMINAL=/dev/tty
+# Entre deux lectures de la réponse, pendant l'enregistrement (secondes).
+PAUSE=3
+VALIDITE=43200      # une demande vaut 12 heures
+SOUHAIT_VIE=7200    # un souhait attend 2 heures au plus
+GITHUB_PAUSE=180    # une lecture de GitHub toutes les 3 minutes au plus
+PLAFOND=5           # demandes créées par 24 heures, au plus
+MAX_OCTETS=16384
+# Début fixe de la SPKI (DER) d'une clé P-256 non compressée : SEQUENCE,
+# id-ecPublicKey, prime256v1, BIT STRING, 0x04. Puis 64 octets (x, y).
+SPKI_P256=3059301306072a8648ce3d020106082a8648ce3d03010703420004
+
+maintenant() { date +%s; }
+
+# ---------- Outils ----------
+
+journal() { printf '%s\n' "$*"; }
+die() {
+  printf 'dashu-valideur : %s\n' "$*" >&2
+  exit 1
+}
+# Commandes de Proxmox avec umask 022, comme creer.sh : le reste du script
+# garde 077, et un umask hérité ne doit pas changer les droits de ce que les
+# scripts des conteneurs installent.
+pct() { (umask 022 && command pct "$@"); }
+# pct_exec <délai en s> <conteneur> -- <commande…> : `pct exec` borné dans le
+# temps (timeout lance le vrai pct, d'où l'umask posé ici aussi).
+pct_exec() { (umask 022 && exec timeout "$1" pct exec "${@:2}"); }
+# Texte venu d'un conteneur, pour le journal : sans caractère de contrôle.
+nettoyer() { tr -d '\000-\010\013-\037\177'; }
+
+# Numéro d'un conteneur par son nom (dernière colonne de `pct list`), ou rien.
+par_nom() {
+  local n
+  n="$(pct list 2>/dev/null | awk -v nom="$1" 'NR > 1 && $NF == nom {print $1; exit}')" || n=""
+  [[ "$n" =~ ^[0-9]{3,9}$ ]] && printf '%s' "$n"
+  return 0
+}
+
+# ecrire <fichier> <valeur> : d'un coup (temporaire puis rename), 0600.
+ecrire() {
+  local t
+  t="$(mktemp "$ETAT/.tmp.XXXXXX")"
+  printf '%s\n' "$2" >"$t"
+  chmod 600 "$t"
+  mv -f "$t" "$1"
+}
+# nombre <fichier> : son entier (12 chiffres au plus), ou 0.
+nombre() {
+  local v=""
+  [ -f "$1" ] && v="$(head -c 32 "$1")"
+  if [[ "$v" =~ ^[0-9]{1,12}$ ]]; then printf '%s' "$((10#$v))"; else printf 0; fi
+}
+# garder <fichier> <n> : ses n dernières lignes.
+garder() {
+  local t
+  [ -f "$1" ] || return 0
+  t="$(mktemp "$ETAT/.tmp.XXXXXX")"
+  tail -n "$2" "$1" >"$t"
+  chmod 600 "$t"
+  mv -f "$t" "$1"
+}
+
+b64u() { base64 -w0 | tr -- '+/' '-_' | tr -d '='; }
+# decoder <texte> <fichier> : base64url sans remplissage, canonique (le texte
+# réencodé est identique), décodé dans le fichier.
+decoder() {
+  local t="$1" p=""
+  [[ "$t" =~ ^[A-Za-z0-9_-]+$ ]] || return 1
+  case $((${#t} % 4)) in
+    1) return 1 ;;
+    2) p="==" ;;
+    3) p="=" ;;
+  esac
+  printf '%s%s' "$t" "$p" | tr -- '-_' '+/' | base64 -d >"$2" 2>/dev/null || return 1
+  [ "$(b64u <"$2")" = "$t" ]
+}
+hex() { od -An -v -tx1 | tr -d ' \n'; }
+taille() { wc -c <"$1" | tr -d ' '; }
+# Empreinte d'une clé publique, telle que la page l'affiche : SHA-256 de la
+# SPKI, 20 caractères hexadécimaux en 5 groupes.
+empreinte_spki() { sha256sum "$1" | cut -c1-20 | sed -E 's/(....)/\1 /g; s/ $//'; }
+
+# dashu <commande…> : `dashu-validation …` dans le conteneur dashu, 20 s au
+# plus. L'entrée standard est celle de l'appelant.
+dashu() {
+  local did
+  did="$(par_nom dashu)"
+  [ -n "$did" ] || return 1
+  pct_exec 20 "$did" -- /usr/local/sbin/dashu-validation "$@"
+}
+# lire_dashu <id> : la réponse de dashu, 16 Kio + 1 octet au plus, dans REPONSE.
+lire_dashu() {
+  REPONSE="$(dashu lire "$1" </dev/null 2>/dev/null | head -c $((MAX_OCTETS + 1)) | tr -d '\000')" || true
+}
+
+# api <chemin> <fichier> : une requête à l'API de GitHub, sans jeton.
+api() {
+  curl -fsS --proto '=https' --max-time 20 --max-filesize 5000000 \
+    -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+    -o "$2" "$API$1" 2>/dev/null
+}
+
+# recentes : nombre de demandes créées dans les dernières 24 heures.
+recentes() {
+  [ -f "$ETAT/demandees" ] || { echo 0 && return 0; }
+  awk -v l=$(($(maintenant) - 86400)) '$1 > l {n++} END {print n + 0}' "$ETAT/demandees"
+}
+
+# ---------- La demande active ----------
+
+# lire_demande : ID, EXPIRE, S et ACTIONS de la copie de l'agent (écrite par
+# lui, relue quand même avec les mêmes contrôles).
+lire_demande() {
+  local l
+  l="$(jq -r '[.id, (.expire | tostring), .commit, (.actions | join(","))] | join(" ")' "$ETAT/demande.json" 2>/dev/null)" || return 1
+  [[ "$l" =~ ^([0-9a-f]{32})\ ([0-9]{10})\ ([0-9a-f]{40})\ ((memoire|dashu|atelier)(,(memoire|dashu|atelier)){0,2})$ ]] || return 1
+  ID="${BASH_REMATCH[1]}" EXPIRE="${BASH_REMATCH[2]}" S="${BASH_REMATCH[3]}" ACTIONS="${BASH_REMATCH[4]}"
+}
+
+# cdj_vrai <filtre jq> [--arg …] : le filtre vaut true sur clientDataJSON
+# (un seul objet JSON). Le filtre est une constante de ce script.
+cdj_vrai() {
+  local f="$1"
+  shift
+  jq -e -s "$@" "length == 1 and (.[0] | type == \"object\") and (.[0] | $f)" "$TRAVAIL/cdj" >/dev/null 2>&1
+}
+
+# verifier_oui <clientDataJSON> <authenticatorData> <signature> <identifiant>
+# Dans l'ordre du SPEC ; au premier échec, RAISON et code 1.
+verifier_oui() {
+  local challenge n adh rph flags
+  RAISON=""
+  # 1. La demande active, non expirée, non consommée.
+  if [ -f "$ETAT/consommees" ] && grep -qxF -- "$ID" "$ETAT/consommees"; then
+    RAISON="demande déjà consommée (rejeu)" && return 1
+  fi
+  [ "$(maintenant)" -lt "$EXPIRE" ] || { RAISON="demande expirée" && return 1; }
+  [ -f "$ETAT/cle.pem" ] && [ -f "$ETAT/identifiant" ] ||
+    { RAISON="aucune clé enregistrée (dashu-valideur enregistrer)" && return 1; }
+  # 2. base64url et tailles ; l'identifiant de la passkey enregistrée.
+  decoder "$1" "$TRAVAIL/cdj" || { RAISON="clientDataJSON : base64url invalide" && return 1; }
+  decoder "$2" "$TRAVAIL/ad" || { RAISON="authenticatorData : base64url invalide" && return 1; }
+  decoder "$3" "$TRAVAIL/sig" || { RAISON="signature : base64url invalide" && return 1; }
+  decoder "$4" "$TRAVAIL/id" || { RAISON="identifiant : base64url invalide" && return 1; }
+  n="$(taille "$TRAVAIL/cdj")"
+  [ "$n" -ge 1 ] && [ "$n" -le 1024 ] || { RAISON="clientDataJSON : $n octets (1 024 au plus)" && return 1; }
+  n="$(taille "$TRAVAIL/ad")"
+  [ "$n" -eq 37 ] || { RAISON="authenticatorData : $n octets (37 attendus)" && return 1; }
+  n="$(taille "$TRAVAIL/sig")"
+  [ "$n" -ge 8 ] && [ "$n" -le 72 ] || { RAISON="signature : $n octets (72 au plus)" && return 1; }
+  [ "$4" = "$(head -c 2048 "$ETAT/identifiant")" ] || { RAISON="autre passkey que celle enregistrée" && return 1; }
+  # 3. clientDataJSON.
+  challenge="$(openssl dgst -sha256 -binary "$ETAT/demande.json" | b64u)"
+  cdj_vrai 'true' || { RAISON="clientDataJSON illisible" && return 1; }
+  cdj_vrai '.type == "webauthn.get"' || { RAISON="type autre que webauthn.get" && return 1; }
+  cdj_vrai '.challenge == $c' --arg c "$challenge" || { RAISON="challenge d'une autre demande" && return 1; }
+  cdj_vrai '.origin == $o' --arg o "$ORIGINE" || { RAISON="origine autre que $ORIGINE" && return 1; }
+  cdj_vrai '(has("crossOrigin") | not) or .crossOrigin == false' || { RAISON="crossOrigin vrai (page dans un cadre)" && return 1; }
+  cdj_vrai 'has("topOrigin") | not' || { RAISON="topOrigin présent (page dans un cadre)" && return 1; }
+  # 4. authenticatorData : empreinte du site, drapeaux UP et UV levés, ED baissé.
+  adh="$(hex <"$TRAVAIL/ad")"
+  rph="$(printf '%s' "$RPID" | sha256sum | cut -c1-64)"
+  [ "${adh:0:64}" = "$rph" ] || { RAISON="empreinte du site autre que $RPID" && return 1; }
+  flags=$((16#${adh:64:2}))
+  [ $((flags & 1)) -eq 1 ] || { RAISON="drapeau UP baissé (pas de présence)" && return 1; }
+  [ $((flags & 4)) -eq 4 ] || { RAISON="drapeau UV baissé (ni Face ID ni code)" && return 1; }
+  [ $((flags & 128)) -eq 0 ] || { RAISON="drapeau ED levé (extensions)" && return 1; }
+  # 5. ECDSA P-256 (DER) sur authenticatorData || SHA-256(clientDataJSON).
+  { cat "$TRAVAIL/ad" && openssl dgst -sha256 -binary "$TRAVAIL/cdj"; } >"$TRAVAIL/signe"
+  openssl dgst -sha256 -verify "$ETAT/cle.pem" -signature "$TRAVAIL/sig" "$TRAVAIL/signe" >/dev/null 2>&1 ||
+    { RAISON="signature invalide" && return 1; }
+  return 0
+}
+
+# resultat <faite|echouee|refusee> <texte> : déposé dans dashu (2 Kio au plus).
+resultat() {
+  printf '%s' "${2:0:2000}" | dashu resultat "$ID" "$1" >/dev/null 2>&1 ||
+    journal "demande $ID : résultat « $1 » non déposé dans dashu"
+}
+
+# consommer : l'id rejoint les 1 000 derniers consommés et la demande active
+# est oubliée, AVANT toute exécution : un second passage ne relance rien.
+consommer() {
+  printf '%s\n' "$ID" >>"$ETAT/consommees"
+  chmod 600 "$ETAT/consommees"
+  garder "$ETAT/consommees" 1000
+  rm -f "$ETAT/demande.json"
+}
+
+# une_action <memoire|dashu|atelier> : la commande du tableau du SPEC, telle quelle.
+une_action() {
+  local ct f
+  case "$1" in
+    memoire)
+      ct="$(par_nom memoire)"
+      [ -n "$ct" ] || { journal "conteneur memoire introuvable" && return 1; }
+      pct_exec 600 "$ct" -- /usr/local/sbin/memoire-update --commit "$S" </dev/null 2>&1 | nettoyer
+      ;;
+    dashu)
+      ct="$(par_nom dashu)"
+      [ -n "$ct" ] || { journal "conteneur dashu introuvable" && return 1; }
+      pct_exec 600 "$ct" -- /usr/local/sbin/dashu-update --commit "$S" </dev/null 2>&1 | nettoyer
+      ;;
+    atelier)
+      # Une adresse par empreinte : contenu fixe. Rangé dans un fichier,
+      # puis lancé : jamais curl | bash.
+      f="$TRAVAIL/creer.sh"
+      curl -fsSL --proto '=https' --max-time 120 --max-filesize 2000000 -o "$f" \
+        "$BRUT/$DEPOT/$S/deploy/atelier/creer.sh" || return
+      timeout 2700 bash "$f" --commit "$S" --sans-terminal </dev/null 2>&1 | nettoyer
+      ;;
+  esac
+}
+
+# executer : les actions de la demande, dans l'ordre fixe ; un échec arrête
+# la suite ; `dernier` ne devient S que si tout a réussi.
+executer() {
+  local a rc debut faites=()
+  for a in memoire dashu atelier; do
+    [[ ",$ACTIONS," == *",$a,"* ]] || continue
+    journal "action $a : début (${S:0:7})"
+    debut=$SECONDS rc=0
+    une_action "$a" || rc=$?
+    journal "action $a : code $rc, $((SECONDS - debut)) s"
+    if [ "$rc" -ne 0 ]; then
+      journal "demande $ID : échouée à $a, la suite n'est pas lancée"
+      resultat echouee "${S:0:7} : $a a échoué (code $rc)${faites[*]:+ ; faites : ${faites[*]}}. Journal : journalctl -u dashu-valideur."
+      return 0
+    fi
+    faites+=("$a")
+  done
+  ecrire "$ETAT/dernier" "$S"
+  journal "demande $ID : faite, dernier = $S"
+  resultat faite "${S:0:7} : ${faites[*]} à jour."
+}
+
+# traiter_demande : étape 1 d'un passage.
+traiter_demande() {
+  local cdj ad sig id
+  [ -f "$ETAT/demande.json" ] || return 0
+  if ! lire_demande; then
+    journal "demande.json illisible : oubliée"
+    rm -f "$ETAT/demande.json"
+    return 0
+  fi
+  if [ "$(maintenant)" -ge "$EXPIRE" ]; then
+    journal "demande $ID expirée sans réponse : close, ${S:0:7} n'est plus proposé"
+    dashu annuler "$ID" </dev/null >/dev/null 2>&1 || journal "demande $ID : annulation non déposée dans dashu"
+    rm -f "$ETAT/demande.json"
+    return 0
+  fi
+  lire_dashu "$ID"
+  if [ "${#REPONSE}" -gt "$MAX_OCTETS" ]; then
+    journal "demande $ID : réponse de dashu ignorée (plus de $MAX_OCTETS octets)"
+    return 0
+  fi
+  if [ "$REPONSE" = attente ]; then
+    return 0
+  elif [ "$REPONSE" = non ]; then
+    journal "demande $ID : Non de Rémi, ${S:0:7} n'est plus proposé"
+    rm -f "$ETAT/demande.json"
+    return 0
+  elif [[ "$REPONSE" =~ ^oui\ ([A-Za-z0-9_-]{1,2048})\ ([A-Za-z0-9_-]{1,2048})\ ([A-Za-z0-9_-]{1,2048})\ ([A-Za-z0-9_-]{1,2048})$ ]]; then
+    cdj="${BASH_REMATCH[1]}" ad="${BASH_REMATCH[2]}" sig="${BASH_REMATCH[3]}" id="${BASH_REMATCH[4]}"
+  else
+    journal "demande $ID : réponse de dashu ignorée (forme inconnue, ${#REPONSE} octets)"
+    return 0
+  fi
+  if ! verifier_oui "$cdj" "$ad" "$sig" "$id"; then
+    journal "demande $ID : Oui refusé : $RAISON"
+    consommer
+    resultat refusee "refusée : $RAISON"
+    return 0
+  fi
+  journal "demande $ID : Oui accepté pour ${S:0:7} (actions $ACTIONS)"
+  consommer
+  executer
+}
+
+# ---------- Le souhait de l'atelier ----------
+
+# lire_souhait : étape 2 d'un passage. `souhait` garde la dernière date lue,
+# `servi` celle du dernier souhait traité (une demande née, ou expiré).
+lire_souhait() {
+  local aid s now dernier rc=0
+  aid="$(par_nom atelier)"
+  [ -n "$aid" ] || { journal "souhait : conteneur atelier introuvable" && return 0; }
+  s="$(pct_exec 10 "$aid" -- head -c 64 "$SOUHAIT_ATELIER" </dev/null 2>/dev/null | tr -d '\000')" || rc=$?
+  # head sort avec le code 1 quand le fichier n'existe pas encore (aucun
+  # souhait depuis l'installation) : rien à noter. Conteneur arrêté (pct),
+  # délai dépassé (124) : noté.
+  [ "$rc" -ne 1 ] || [ -n "$s" ] || return 0
+  [ "$rc" -eq 0 ] || { journal "souhait : l'atelier ne répond pas (code $rc)" && return 0; }
+  [[ "$s" =~ ^[1-9][0-9]{9}$ ]] || { journal "souhait ignoré : forme inconnue (${#s} octets)" && return 0; }
+  now="$(maintenant)" dernier="$(nombre "$ETAT/souhait")"
+  [ "$s" -ne "$dernier" ] || return 0
+  [ "$s" -gt "$dernier" ] || { journal "souhait ignoré : plus ancien que le dernier lu" && return 0; }
+  [ "$s" -le "$now" ] || { journal "souhait ignoré : date dans le futur" && return 0; }
+  ecrire "$ETAT/souhait" "$s"
+  if [ $((now - s)) -ge "$SOUHAIT_VIE" ]; then
+    journal "souhait ignoré : plus de 2 heures"
+    ecrire "$ETAT/servi" "$s"
+    return 0
+  fi
+  journal "souhait nouveau : $s"
+}
+
+# souhait_attend : 0 si un souhait lu attend encore.
+souhait_attend() {
+  local s now
+  s="$(nombre "$ETAT/souhait")" now="$(maintenant)"
+  [ "$s" -gt "$(nombre "$ETAT/servi")" ] || return 1
+  if [ $((now - s)) -ge "$SOUHAIT_VIE" ]; then
+    journal "souhait $s expiré sans demande"
+    ecrire "$ETAT/servi" "$s"
+    return 1
+  fi
+}
+
+# ---------- Une demande nouvelle ----------
+
+# construire <id> <cree> <expire> <depuis> <run> : la demande, sur la sortie,
+# en JSON compact sans fin de ligne, d'après compare.json et runs.json.
+# Texte venu de GitHub : contrôles C0 et C1, séparateurs de ligne et
+# caractères invisibles de format retirés ; titres coupés à 100 caractères.
+construire() {
+  jq -cj --arg id "$1" --argjson cree "$2" --argjson expire "$3" --arg depuis "$4" --argjson run "$5" \
+    --arg depot "$DEPOT" --arg branche "$BRANCHE" --arg commit "$S" --slurpfile r "$TRAVAIL/runs.json" '
+    def propre: tostring | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]|\\p{Cf}"; "");
+    def titre100: tostring | split("\n")[0] | propre | .[0:100];
+    def portee: if . == "deploy/atelier/creer.sh" then "hote"
+      elif startswith("deploy/atelier/") then "atelier"
+      elif startswith("deploy/lxc/") then "dashu"
+      elif startswith("deploy/memoire/") then "memoire"
+      else "autre" end;
+    def entier: if type == "number" and . >= 0 then floor else 0 end;
+    [ .files[]? | objects | select((.filename | type) == "string")
+      | . as $x | [$x.filename, ($x.previous_filename | strings)] as $noms
+      | select($noms | any(startswith("deploy/")))
+      | { noms: $noms,
+          fichier: ($x.filename | propre | .[0:200]),
+          etat: (if ($x.status | IN("added", "removed", "modified", "renamed", "copied", "changed", "unchanged"))
+                 then $x.status else "autre" end),
+          plus: ($x.additions | entier), moins: ($x.deletions | entier),
+          portee: (if ($noms | any(. == "deploy/atelier/creer.sh")) then "hote"
+                   else ($noms | map(select(startswith("deploy/"))) | .[0] | portee) end) } ] as $deploy
+    | ([$deploy[].noms[] | select(startswith("deploy/atelier/") or . == "deploy/memoire/memoire-admin")]
+       | length > 0) as $atelier
+    | { v: 1, genre: "demande", id: $id, cree: $cree, expire: $expire,
+        depot: $depot, branche: $branche, commit: $commit,
+        titre: ($r[0].workflow_runs[0].head_commit.message // "" | titre100),
+        run: $run, depuis: $depuis,
+        actions: (["memoire", "dashu"] + (if $atelier then ["atelier"] else [] end)),
+        commits: ([ .commits[]? | objects | select((.sha | type) == "string" and (.sha | test("^[0-9a-f]{40}$")))
+                    | { sha: .sha[0:7], titre: (.commit.message // "" | titre100) } ] | .[-20:]),
+        commits_total: (.total_commits | entier),
+        deploy: ($deploy[:50] | map(del(.noms))),
+        deploy_total: ($deploy | length),
+        lien: "https://github.com/\($depot)/compare/\($depuis)...\($commit)" }
+  ' "$TRAVAIL/compare.json"
+}
+
+# chercher_demande : étape 3 d'un passage.
+chercher_demande() {
+  local now depuis ligne run statut conclusion sommet etat_cmp n id expire ancien="" s
+  souhait_attend || return 0
+  now="$(maintenant)"
+  [ $((now - $(nombre "$ETAT/github"))) -ge "$GITHUB_PAUSE" ] || return 0
+  ecrire "$ETAT/github" "$now"
+  n="$(recentes)"
+  [ "$n" -lt "$PLAFOND" ] ||
+    { journal "souhait en attente : plafond de $PLAFOND demandes en 24 heures atteint" && return 0; }
+  depuis="$(head -c 64 "$ETAT/dernier" 2>/dev/null | tr -d '\n')" || depuis=""
+  [[ "$depuis" =~ ^[0-9a-f]{40}$ ]] || { journal "dernier illisible : relancer installer.sh" && return 0; }
+
+  # Le dernier run de ci.yml sur v1, événement push.
+  api "/repos/$DEPOT/actions/workflows/$WORKFLOW/runs?branch=$BRANCHE&event=push&per_page=1" "$TRAVAIL/runs.json" ||
+    { journal "souhait en attente : GitHub injoignable (runs)" && return 0; }
+  ligne="$(jq -r --arg b "$BRANCHE" --arg d "$DEPOT" '
+    .workflow_runs[0]? // empty | objects
+    | select(.head_branch == $b and .event == "push" and .head_repository.full_name? == $d)
+    | [(.id | tostring), (.status | tostring), (.conclusion // "-" | tostring), (.head_sha | tostring)] | join(" ")
+  ' "$TRAVAIL/runs.json" 2>/dev/null)" || ligne=""
+  [[ "$ligne" =~ ^([0-9]{1,20})\ ([a-z_]{1,32})\ ([a-z_-]{1,32})\ ([0-9a-f]{40})$ ]] ||
+    { journal "souhait en attente : aucun run lisible de $BRANCHE" && return 0; }
+  run="${BASH_REMATCH[1]}" statut="${BASH_REMATCH[2]}" conclusion="${BASH_REMATCH[3]}" S="${BASH_REMATCH[4]}"
+  [ "$statut" = completed ] || { journal "souhait en attente : CI en cours (${S:0:7}, $statut)" && return 0; }
+  [ "$conclusion" = success ] || { journal "souhait en attente : CI $conclusion (${S:0:7})" && return 0; }
+  [ "$S" != "$depuis" ] || { journal "souhait en attente : rien de nouveau depuis ${depuis:0:7}" && return 0; }
+  if [ -f "$ETAT/demandees" ] && awk -v s="$S" '$2 == s {t = 1} END {exit !t}' "$ETAT/demandees"; then
+    journal "souhait en attente : ${S:0:7} déjà proposé" && return 0
+  fi
+
+  # Le sommet de v1, puis la comparaison depuis...S.
+  api "/repos/$DEPOT/branches/$BRANCHE" "$TRAVAIL/branche.json" ||
+    { journal "souhait en attente : GitHub injoignable (branche)" && return 0; }
+  sommet="$(jq -r '.commit.sha // "" | tostring' "$TRAVAIL/branche.json" 2>/dev/null)" || sommet=""
+  [ "$sommet" = "$S" ] || { journal "souhait en attente : le sommet de $BRANCHE a bougé" && return 0; }
+  api "/repos/$DEPOT/compare/$depuis...$S" "$TRAVAIL/compare.json" ||
+    { journal "souhait en attente : GitHub injoignable (comparaison)" && return 0; }
+  etat_cmp="$(jq -r '.status // "" | tostring' "$TRAVAIL/compare.json" 2>/dev/null)" || etat_cmp=""
+  [[ "$etat_cmp" =~ ^[a-z]{1,16}$ ]] || etat_cmp="?"
+  [ "$etat_cmp" = ahead ] ||
+    { journal "souhait en attente : ${S:0:7} ne descend pas de ${depuis:0:7} ($etat_cmp)" && return 0; }
+  # GitHub coupe la liste à 300 fichiers : un résumé coupé pourrait cacher
+  # un fichier de deploy/. Jamais de résumé trop court : pas de demande.
+  n="$(jq '[.files[]?] | length' "$TRAVAIL/compare.json" 2>/dev/null)" || n=300
+  [[ "$n" =~ ^[0-9]{1,6}$ ]] && [ "$n" -lt 300 ] ||
+    { journal "souhait en attente : 300 fichiers changés ou plus, résumé incomplet : mise à jour à la console" && return 0; }
+
+  # La demande, écrite une fois ; ses octets ne sont jamais réécrits.
+  id="$(openssl rand -hex 16)"
+  expire=$((now + VALIDITE))
+  [[ "$id" =~ ^[0-9a-f]{32}$ ]] || { journal "tirage de l'identifiant impossible" && return 0; }
+  construire "$id" "$now" "$expire" "$depuis" "$run" >"$ETAT/.demande.tmp" 2>/dev/null ||
+    { rm -f "$ETAT/.demande.tmp" && journal "demande impossible à construire" && return 0; }
+  n="$(taille "$ETAT/.demande.tmp")"
+  [ "$n" -le "$MAX_OCTETS" ] ||
+    { rm -f "$ETAT/.demande.tmp" && journal "demande de $n octets (plus de $MAX_OCTETS) : non créée" && return 0; }
+  dashu deposer "$id" "$expire" <"$ETAT/.demande.tmp" >/dev/null 2>&1 ||
+    { rm -f "$ETAT/.demande.tmp" && journal "dépôt dans dashu impossible : nouvel essai dans 3 minutes" && return 0; }
+  # L'ancienne demande, s'il y en a une (lire_demande changerait S).
+  ancien="$(jq -r '.id // ""' "$ETAT/demande.json" 2>/dev/null)" || ancien=""
+  [[ "$ancien" =~ ^[0-9a-f]{32}$ ]] || ancien=""
+  chmod 600 "$ETAT/.demande.tmp"
+  mv -f "$ETAT/.demande.tmp" "$ETAT/demande.json"
+  printf '%s %s\n' "$now" "$S" >>"$ETAT/demandees"
+  chmod 600 "$ETAT/demandees"
+  garder "$ETAT/demandees" 1000
+  s="$(nombre "$ETAT/souhait")"
+  ecrire "$ETAT/servi" "$s"
+  journal "demande créée : $id, $S, actions $(jq -r '.actions | join(",")' "$ETAT/demande.json")"
+  if [ -n "$ancien" ]; then
+    # Une seule demande active : l'ancienne est oubliée ici et annulée chez dashu.
+    dashu annuler "$ancien" </dev/null >/dev/null 2>&1 || true
+    journal "demande $ancien annulée par $id"
+  fi
+}
+
+# ---------- Les commandes ----------
+
+passe() {
+  traiter_demande
+  lire_souhait
+  chercher_demande
+}
+
+# enregistrer : la passkey de l'iPhone, à la console (SPEC, « Enregistrer la
+# passkey »). Rien n'est écrit sans le « oui » de Rémi, après comparaison de
+# l'empreinte affichée ici et sur l'iPhone.
+enregistrer() {
+  local id ch now expire i ligne cdj spki cid n rep
+  [ -n "$(par_nom dashu)" ] || die "conteneur dashu introuvable"
+  id="$(openssl rand -hex 16)" ch="$(openssl rand 32 | b64u)" now="$(maintenant)"
+  expire=$((now + 600))
+  [[ "$id" =~ ^[0-9a-f]{32}$ ]] && [[ "$ch" =~ ^[A-Za-z0-9_-]{43}$ ]] || die "tirage aléatoire impossible"
+  jq -ncj --arg id "$id" --arg c "$ch" --argjson e "$expire" \
+    '{v: 1, genre: "enregistrement", id: $id, challenge: $c, expire: $e}' >"$TRAVAIL/enregistrement.json"
+  if [ -f "$ETAT/demande.json" ] && lire_demande; then
+    # dashu n'a qu'une ligne en attente : le dépôt annule la demande active.
+    journal "demande $ID annulée par l'enregistrement"
+    dashu annuler "$ID" </dev/null >/dev/null 2>&1 || true
+    rm -f "$ETAT/demande.json"
+  fi
+  dashu deposer "$id" "$expire" <"$TRAVAIL/enregistrement.json" >/dev/null || die "dépôt dans dashu impossible"
+  echo "Sur l'iPhone : touche la notification « Enregistrer la clé de validation » (10 minutes au plus)."
+  ligne=""
+  for ((i = 0; i < 600 / (PAUSE > 0 ? PAUSE : 1); i++)); do
+    lire_dashu "$id"
+    if [[ "$REPONSE" =~ ^cle\ ([A-Za-z0-9_-]{1,2048})\ ([A-Za-z0-9_-]{1,2048})\ ([A-Za-z0-9_-]{1,2048})$ ]]; then
+      ligne=ok cdj="${BASH_REMATCH[1]}" spki="${BASH_REMATCH[2]}" cid="${BASH_REMATCH[3]}"
+      break
+    fi
+    [ "$REPONSE" = attente ] || [ -z "$REPONSE" ] ||
+      journal "enregistrement : réponse de dashu ignorée (forme inconnue, ${#REPONSE} octets)"
+    sleep "$PAUSE"
+  done
+  refuser() {
+    dashu annuler "$id" </dev/null >/dev/null 2>&1 || true
+    die "enregistrement refusé : $1. Rien n'est écrit."
+  }
+  [ -n "$ligne" ] || refuser "pas de réponse en 10 minutes"
+  decoder "$cdj" "$TRAVAIL/cdj" || refuser "clientDataJSON : base64url invalide"
+  decoder "$spki" "$TRAVAIL/spki" || refuser "clé : base64url invalide"
+  decoder "$cid" "$TRAVAIL/id" || refuser "identifiant : base64url invalide"
+  n="$(taille "$TRAVAIL/cdj")"
+  [ "$n" -ge 1 ] && [ "$n" -le 1024 ] || refuser "clientDataJSON : $n octets"
+  n="$(taille "$TRAVAIL/id")"
+  [ "$n" -ge 1 ] && [ "$n" -le 1023 ] || refuser "identifiant : $n octets"
+  cdj_vrai 'true' || refuser "clientDataJSON illisible"
+  cdj_vrai '.type == "webauthn.create"' || refuser "type autre que webauthn.create"
+  cdj_vrai '.challenge == $c' --arg c "$ch" || refuser "challenge autre que celui de cet enregistrement"
+  cdj_vrai '.origin == $o' --arg o "$ORIGINE" || refuser "origine autre que $ORIGINE"
+  cdj_vrai '(has("crossOrigin") | not) or .crossOrigin == false' || refuser "crossOrigin vrai"
+  cdj_vrai 'has("topOrigin") | not' || refuser "topOrigin présent"
+  [ "$(taille "$TRAVAIL/spki")" -eq 91 ] && [ "$(hex <"$TRAVAIL/spki" | cut -c1-54)" = "$SPKI_P256" ] ||
+    refuser "la clé n'est pas une clé P-256 (SPKI de 91 octets attendue)"
+  # openssl refuse aussi un point qui n'est pas sur la courbe.
+  openssl pkey -pubin -inform DER -in "$TRAVAIL/spki" -out "$TRAVAIL/cle.pem" 2>/dev/null ||
+    refuser "la clé P-256 est invalide (point hors de la courbe)"
+  echo
+  echo "Empreinte de la clé reçue : $(empreinte_spki "$TRAVAIL/spki")"
+  printf 'Même empreinte que sur l'\''iPhone ? (oui/non) '
+  rep=""
+  read -r rep <"$TERMINAL" || rep=""
+  [ "$rep" = oui ] || refuser "empreinte non confirmée"
+  chmod 600 "$TRAVAIL/cle.pem"
+  mv -f "$TRAVAIL/cle.pem" "$ETAT/cle.pem"
+  ecrire "$ETAT/identifiant" "$cid"
+  dashu annuler "$id" </dev/null >/dev/null 2>&1 || true
+  journal "clé enregistrée : $(empreinte_spki "$TRAVAIL/spki")"
+}
+
+oublier() {
+  rm -f "$ETAT/cle.pem" "$ETAT/identifiant"
+  journal "clé oubliée : plus aucun Oui n'est accepté. Retire aussi la passkey de l'iPhone (Réglages › Mots de passe)."
+}
+
+etat() {
+  local now s g n
+  now="$(maintenant)"
+  if [ -f "$ETAT/cle.pem" ] && openssl pkey -pubin -in "$ETAT/cle.pem" -outform DER -out "$TRAVAIL/spki" 2>/dev/null; then
+    echo "clé : $(empreinte_spki "$TRAVAIL/spki")"
+  else
+    echo "clé : aucune (dashu-valideur enregistrer)"
+  fi
+  echo "dernier : $(head -c 64 "$ETAT/dernier" 2>/dev/null | tr -cd '0-9a-f' || true)"
+  s="$(nombre "$ETAT/souhait")"
+  if [ "$s" -gt "$(nombre "$ETAT/servi")" ] && [ $((now - s)) -lt "$SOUHAIT_VIE" ]; then
+    echo "souhait : en attente depuis $(date -d "@$s" '+%d/%m %H:%M')"
+  else
+    echo "souhait : aucun en attente"
+  fi
+  if [ -f "$ETAT/demande.json" ] && lire_demande; then
+    echo "demande active : $ID, ${S:0:7}, $ACTIONS, jusqu'à $(date -d "@$EXPIRE" '+%d/%m %H:%M')"
+  else
+    echo "demande active : aucune"
+  fi
+  n="$(recentes)"
+  echo "demandes des dernières 24 heures : $n sur $PLAFOND"
+  g="$(nombre "$ETAT/github")"
+  if [ "$g" -gt 0 ]; then echo "dernière lecture de GitHub : $(date -d "@$g" '+%d/%m %H:%M')"; else echo "dernière lecture de GitHub : jamais"; fi
+}
+
+main() {
+  local cmd="${1:-}"
+  [ $# -eq 1 ] && [[ "$cmd" =~ ^(passe|enregistrer|oublier|etat)$ ]] || {
+    echo "usage : dashu-valideur passe|enregistrer|oublier|etat" >&2
+    exit 2
+  }
+  [ "$(id -u)" = 0 ] || die "à lancer en root, sur l'hôte Proxmox"
+  [ -d "$ETAT" ] || die "$ETAT manque : lancer d'abord installer.sh (README, « Validation des mises à jour sur l'iPhone »)"
+  TRAVAIL="$(mktemp -d)"
+  trap 'rm -rf "$TRAVAIL"' EXIT
+  if [ "$cmd" = etat ]; then
+    etat
+    return 0
+  fi
+  # Un seul passage à la fois ; une commande de la console attend la fin du
+  # passage en cours (1 h 10 au plus : trois mises à jour).
+  exec 9>>"$ETAT/verrou"
+  chmod 600 "$ETAT/verrou"
+  if [ "$cmd" = passe ]; then
+    flock -n 9 || { journal "un passage est déjà en cours" && return 0; }
+    passe
+  else
+    flock -w 4200 9 || die "un passage est en cours : réessaie plus tard"
+    case "$cmd" in
+      enregistrer) enregistrer ;;
+      oublier) oublier ;;
+    esac
+  fi
+}
+
+main "$@"

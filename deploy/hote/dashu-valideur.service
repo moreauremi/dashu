@@ -1,0 +1,16 @@
+# Un passage de l'agent de validation (SPEC, « dashu — Validation des mises à
+# jour sur l'iPhone »), lancé par dashu-valideur.timer. Root sur l'hôte : il
+# lance pct et creer.sh. systemd ne relance pas le service tant qu'un passage
+# tourne ; le verrou (flock) protège aussi des commandes de la console.
+[Unit]
+Description=dashu-valideur : un passage (validation des mises à jour sur l'iPhone)
+After=network-online.target pve-cluster.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dashu-valideur passe
+Environment=HOME=/root LANG=C.UTF-8
+UMask=0077
+# Trois mises à jour au plus : 10 + 10 + 45 minutes, plus les lectures.
+TimeoutStartSec=80min

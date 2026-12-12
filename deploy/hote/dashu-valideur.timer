@@ -1,0 +1,11 @@
+# Toutes les 30 secondes (SPEC, « L'agent de l'hôte »).
+[Unit]
+Description=dashu-valideur toutes les 30 secondes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

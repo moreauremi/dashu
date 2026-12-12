@@ -82,6 +82,18 @@ jobs:
           command -v jq > /dev/null && command -v shellcheck > /dev/null ||
             { sudo apt-get update -q && sudo apt-get install -y -q jq shellcheck; }
           bash tests/deploy/atelier.sh
+      # L'agent de validation de l'hôte Proxmox (deploy/hote) : vérification
+      # d'un Oui avec une vraie clé P-256 de test (signatures WebAuthn
+      # fabriquées par openssl), refus et cas d'attaque, souhait de l'atelier,
+      # demandes (CI verte, sommet de v1, descend du dernier déployé, 5 par
+      # 24 h), résumé de deploy/, exécution dans l'ordre, enregistrement de la
+      # passkey, installer.sh, shellcheck. Contre de faux pct, curl et id.
+      - name: Agent de validation de l'hôte (deploy/hote)
+        timeout-minutes: 10
+        run: |
+          command -v jq > /dev/null && command -v shellcheck > /dev/null ||
+            { sudo apt-get update -q && sudo apt-get install -y -q jq shellcheck; }
+          bash tests/deploy/valideur.sh
       # Le service dashu du serveur tourne dans un bac à sable systemd
       # (deploy/lxc/hardening.conf) que ni Windows ni « cargo test » n'ont :
       # bit setgid refusé, un point de montage par ReadWritePaths. La
