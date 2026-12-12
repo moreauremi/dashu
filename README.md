@@ -1181,7 +1181,7 @@ Au pire, ce jeton relance, annule ou supprime des runs du dépôt, lit leurs jou
 Rémi n'a que quatre gestes :
 
 1. Ouvrir l'app Claude, onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : la session tourne en permanence, avec **une seule conversation par compte** (reprise après un redémarrage par `--continue`). Pour repartir d'une page blanche, taper `/clear` dans l'app ; il n'y a plus de « nouvelle conversation » depuis l'app.
-2. Cliquer **Autoriser** quand l'app le demande : un push (`atelier-push`, l'app montre l'empreinte et le titre du commit), une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`), une modification d'un `CLAUDE.md` ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
+2. Cliquer **Autoriser** quand l'app le demande : une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`), une modification d'un `CLAUDE.md` ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
 3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. L'autre compte a sa propre conversation : ce n'est pas la suite de l'ancienne, la continuité passe par la mémoire commune (`/clear` pour repartir à neuf) ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte.
 4. Reconnecter un compte (section suivante), environ une fois par mois.
 
@@ -1251,7 +1251,7 @@ atelier-ci relancer
 atelier-valider
 ```
 
-- **Push** : `atelier-push <empreinte>`, depuis le clone, avec un clic. Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
+- **Push** : `atelier-push <empreinte>`, depuis le clone, sans clic (décision de Rémi du 12 décembre 2026 : sa garde est la validation sur l'iPhone avant toute mise en production). Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
 - **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit seulement si le site est en ligne, sans clé. Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude.
 
 ```bash

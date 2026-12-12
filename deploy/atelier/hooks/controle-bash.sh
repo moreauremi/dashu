@@ -22,8 +22,11 @@
 #                                                        → rien (la suite décide)
 #      atelier-dashu|atelier-memoire update              → « ask » : un clic (I2)
 #      atelier-portfolio                                 → rien
-#      atelier-push <40 caractères hexadécimaux>         → « ask », avec le titre
-#                                                          du commit (I1)
+#      atelier-push <40 caractères hexadécimaux>         → rien (sans clic, décision de
+#                                                          Rémi du 12 décembre 2026 : le
+#                                                          gardien borne le push à v1, sans
+#                                                          force ; Rémi valide la mise en
+#                                                          production sur l'iPhone)
 #      atelier-ci | atelier-ci journal | atelier-ci relancer
 #                                                        → rien (D10 : sans clic ; le
 #                                                          gardien borne l'action)
@@ -37,9 +40,7 @@
 #    ce hook ferme le trou même si ce n'était pas le cas.
 # 3. Le reste : rien, les règles et le classifieur décident.
 #
-# Le titre du commit est lu sans exécuter git dans le clone : un dépôt nu
-# temporaire emprunte ses objets (objects/info/alternates) ; la configuration
-# du clone n'est jamais lue. Sort toujours avec 0. Si le JSON est illisible,
+# Sort toujours avec 0. Si le JSON est illisible,
 # ou si jq manque, le texte reçu est jugé tel quel. « atelier-ci » ou
 # « atelier-valider » suivis d'un tiret (le nom d'une branche, par exemple)
 # ne sont pas la commande.
@@ -78,7 +79,7 @@ fi
 mot() { [[ $commande =~ (^|[^[:alnum:]_])$1([^[:alnum:]_]|$) ]]; }
 
 if mot git && mot push; then
-  decider deny "git push direct est refusé dans l'atelier (aucune clé ici). Pour pousser le commit courant sur v1 : atelier-push <empreinte complète> (git rev-parse HEAD), seule et telle quelle, depuis le clone ; Rémi cliquera « Autoriser »."
+  decider deny "git push direct est refusé dans l'atelier (aucune clé ici). Pour pousser le commit courant sur v1 : atelier-push <empreinte complète> (git rev-parse HEAD), seule et telle quelle, depuis le clone ; le gardien le pousse sans clic, seulement sur v1."
 fi
 
 sensible=""
@@ -106,33 +107,11 @@ CI='^atelier-ci( journal| relancer)?$'
 VALIDER='^atelier-valider$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
 
-if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]]; then
+if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]] || [[ $c =~ $PUSH ]]; then
   exit 0
 fi
 if [[ $c =~ $MAJ ]]; then
   decider ask "« $c » met en production le canal v1 : la mise à jour reste ta décision (contrôle de l'atelier)."
-fi
-if [[ $c =~ $PUSH ]]; then
-  sha="${BASH_REMATCH[1]}"
-  titre=""
-  # Le clone : cwd de la session ou l'un de ses parents.
-  d="$dossier"
-  while [ -n "$d" ] && [ ! -d "$d/.git/objects" ]; do
-    parent="$(dirname "$d")"
-    if [ "$parent" = "$d" ]; then d=""; else d="$parent"; fi
-  done
-  if [ -n "$d" ] && [ -d "$d/.git/objects" ] && t="$(mktemp -d 2>/dev/null)"; then
-    if env -i PATH="$PATH" HOME="$t" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git init -q --bare "$t/r" >/dev/null 2>&1; then
-      printf '%s\n' "$d/.git/objects" >"$t/r/objects/info/alternates"
-      titre="$(env -i PATH="$PATH" HOME="$t" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
-        git --git-dir="$t/r" log -1 --format=%s "$sha" 2>/dev/null | tr -d '\000-\037\177' | jq -Rr 'gsub("[\\x{80}-\\x{9f}]|\\p{Cf}"; "") | .[0:100]')"
-    fi
-    rm -rf "$t"
-  fi
-  if [ -n "$titre" ]; then
-    decider ask "Pousser ${sha:0:7} « $titre » sur v1 de moreauremi/dashu (sans force, par le gardien des clés) ?"
-  fi
-  decider ask "Pousser le commit $sha sur v1 de moreauremi/dashu (sans force, par le gardien des clés) ? Titre illisible ici : vérifie-le."
 fi
 
 decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."
