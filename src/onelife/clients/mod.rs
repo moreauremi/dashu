@@ -631,7 +631,7 @@ pub struct PanelFile {
 }
 
 /// La zone de dépôt de l'encart : celle de la page Fichiers
-/// (`static/js/files.js`), réglée sur le dossier montré.
+/// (`frontend/js/files.js`), réglée sur le dossier montré.
 pub struct Upload {
     pub folder: i64,
     pub max_bytes: u64,

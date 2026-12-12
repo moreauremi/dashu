@@ -521,7 +521,7 @@
 
   {% if section == "notifications" %}
   {#- Notifications (src/push) : l'abonnement se fait dans le navigateur
-      (static/js/app.js, data-push), le reste par des formulaires. -#}
+      (frontend/js/app.js, data-push), le reste par des formulaires. -#}
   <section class="card" id="cet-appareil" aria-labelledby="s-push-here">
     <header class="card-head"><h2 id="s-push-here">Cet appareil</h2></header>
     <div class="card-body" data-push data-key="{{ vapid_public }}">

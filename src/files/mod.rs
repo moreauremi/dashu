@@ -1038,7 +1038,7 @@ pub async fn move_to_space(
 // Envoi, par morceaux
 // ---------------------------------------------------------------------
 //
-// Un fichier part en morceaux de 50 Mo au plus (static/js/files.js) :
+// Un fichier part en morceaux de 50 Mo au plus (frontend/js/files.js) :
 // Cloudflare refuse toute requête de plus de 100 Mo, et un morceau raté se
 // renvoie seul. Le déroulé :
 //   1. `POST /files/uploads?name=…&size=…` ouvre un envoi et renvoie son

@@ -1,4 +1,4 @@
-//! Habillage « Atelier », micro-interactions (static/js/atelier.js, app.css) :
+//! Habillage « Atelier », micro-interactions (frontend/js/atelier.js, app.css) :
 //! les balises que le script et le CSS attendent dans les gabarits, et le
 //! chargement du script.
 

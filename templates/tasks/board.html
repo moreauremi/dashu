@@ -11,7 +11,7 @@
 </header>
 
 {#- Téléphone : une colonne à la fois, choisie par ces onglets. Un onglet
-    reçoit aussi une carte qu'on glisse dessus (static/js/tasks.js). -#}
+    reçoit aussi une carte qu'on glisse dessus (frontend/js/tasks.js). -#}
 <nav class="segmented board-tabs" aria-label="Colonnes">
   {%- for tab in tabs %}
   <a href="{{ tab.href }}" data-drop-status="{{ tab.key }}"{% if tab.active %} aria-current="true"{% endif %}>{{ tab.label }}<span class="chip-count">{{ tab.count }}</span></a>

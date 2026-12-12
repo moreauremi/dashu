@@ -1,6 +1,8 @@
 // Produit les fichiers statiques tiers de dashu dans static/ :
 //   - static/js/htmx.js        htmx minifié, copié tel quel depuis npm
 //   - static/js/editor.js      ProseMirror + notre code d'éditeur, bundle esbuild
+//   - static/js/{app,atelier,dashboard,demo,files,memoire,tasks}.js
+//                              nos scripts, écrits dans frontend/js/ et serrés par esbuild
 //   - static/js/pdf.js, pdf-worker.js, pdfjs/   lecteur de PDF (pdf.js de Mozilla)
 //   - static/icons.svg         sprite SVG unique, icônes Lucide (licence ISC)
 //
@@ -39,6 +41,23 @@ await build({
     "linkify-it": join(root, "frontend", "stub-linkify.js"),
   },
 });
+
+// --- Nos scripts (frontend/js/) ----------------------------------------
+// Sans bundle : chaque fichier reste seul, comme il est chargé par les pages.
+// memoire.js est un module (`import()` dans app.js), les autres des scripts
+// classiques, déjà en IIFE : esbuild ne renomme rien de global.
+for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "tasks"]) {
+  await build({
+    entryPoints: [join(root, "frontend", "js", `${name}.js`)],
+    outfile: out("js", `${name}.js`),
+    minify: true,
+    format: name === "memoire" ? "esm" : undefined,
+    charset: "utf8",
+    target: ["es2020"],
+    legalComments: "none",
+    logLevel: "info",
+  });
+}
 
 // --- Lecteur de PDF (pdf.js de Mozilla) -------------------------------
 // Version « legacy » : la version moderne demande les tout derniers

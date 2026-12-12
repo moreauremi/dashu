@@ -6,7 +6,7 @@
 //! espace (`/e/ecole/notes/12`) : le serveur l'accepte pour toutes les pages,
 //! et une page statique ne peut pas lire l'en-tête `X-Espace`.
 //!
-//! Correspondance adresse → fichier (même règle dans `static/js/demo.js`) :
+//! Correspondance adresse → fichier (même règle dans `frontend/js/demo.js`) :
 //!
 //!   /e/ecole/notes            e/ecole/notes/index.html
 //!   /e/ecole/notes?tag=Cours  e/ecole/notes/_q/tag-Cours/index.html

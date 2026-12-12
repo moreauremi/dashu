@@ -12,7 +12,7 @@
 //!   passe en haut de la suivante, voir `src/tools/pdf/gabarit.typst`).
 //!
 //! On télécharge la version enregistrée : la page envoie d'abord les
-//! modifications en attente (`static/js/app.js`, « Télécharger une note »).
+//! modifications en attente (`frontend/js/app.js`, « Télécharger une note »).
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};

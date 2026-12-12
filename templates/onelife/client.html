@@ -70,7 +70,7 @@
       {% endif %}
 
       {% if let Some(upload) = panel.upload %}
-      {#- La zone de dépôt de la page Fichiers (static/js/files.js), sur le
+      {#- La zone de dépôt de la page Fichiers (frontend/js/files.js), sur le
           dossier montré ; après l'envoi, files.js recharge #file-results. -#}
       <div class="dropzone client-drop" data-dropzone data-max="{{ upload.max_bytes }}" data-max-label="{{ upload.max_label }}" data-folder="{{ upload.folder }}">
         {{ crate::assets::icon("upload")|safe }}

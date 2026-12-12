@@ -272,14 +272,9 @@ async fn polices_atelier_servies_et_prechargees() {
         .expect("lien vers le CSS");
     let css = visitor.get(css).await.body;
 
-    // Inter (deux sous-ensembles) et IBM Plex Mono (deux graisses) : chacune
+    // Inter (un sous-ensemble) et IBM Plex Mono (deux graisses) : chacune
     // est citée dans le CSS avec son empreinte, et servie comme une police.
-    for font in [
-        "inter-latin",
-        "inter-latin-ext",
-        "ibm-plex-mono-400",
-        "ibm-plex-mono-600",
-    ] {
+    for font in ["inter-latin", "ibm-plex-mono-400", "ibm-plex-mono-600"] {
         let from = css
             .find(&format!("/static/fonts/{font}."))
             .unwrap_or_else(|| panic!("{font} absente du CSS"));

@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% block title %}Graphe · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
 {#- Le graphe des notes (src/memoire/pages.rs). Le dessin est fait sur un
-    <canvas> par static/js/memoire.js, chargé comme le lecteur de PDF (app.js,
+    <canvas> par frontend/js/memoire.js, chargé comme le lecteur de PDF (app.js,
     memoireGraph) ; les données viennent de /memoire/graphe.json, jamais du
     service directement. -#}
 {% block content %}

@@ -965,7 +965,8 @@ async fn le_graphe_json_et_la_page_du_canvas() {
     let module = alice.get(script).await;
     assert_eq!(module.status, StatusCode::OK);
     assert!(module.header("content-type").starts_with("text/javascript"));
-    assert!(module.body.contains("export function mount"));
+    // Le fichier servi est serré par esbuild : `export{x as mount}`.
+    assert!(module.body.contains(" as mount}"));
 
     // Conforme à la CSP : aucun script ni style en ligne dans la page, et la
     // politique du site n'a pas bougé (`connect-src 'self'`).
@@ -984,14 +985,14 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
     // Le comportement navigateur (canvas, htmx) ne se joue pas ici : on vérifie
     // ce que la page promet. Le chargeur est appelé à chaque page, comme celui
     // du PDF, et le module arrête sa boucle quand l'élément quitte la page.
-    let app_js = include_str!("../../static/js/app.js");
+    let app_js = include_str!("../../frontend/js/app.js");
     let on_page = between(app_js, "function onPage()", "function setupPage()").expect("onPage");
     assert!(on_page.contains("memoireGraph();"));
     let loader = between(app_js, "function memoireGraph()", "function limitTabs").expect("loader");
     assert!(loader.contains("import(el.dataset.script)"));
     assert!(loader.contains("module.mount("));
 
-    let module = include_str!("../../static/js/memoire.js");
+    let module = include_str!("../../frontend/js/memoire.js");
     assert!(module.contains("export function mount(el)"));
     assert!(
         module.contains("isConnected"),

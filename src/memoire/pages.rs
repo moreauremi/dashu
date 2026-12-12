@@ -502,7 +502,7 @@ struct GraphPage {
 }
 
 /// `GET /memoire/graphe` : la page du graphe. Le dessin est fait dans le
-/// navigateur (`static/js/memoire.js`) avec les données de `graphe.json`.
+/// navigateur (`frontend/js/memoire.js`) avec les données de `graphe.json`.
 pub async fn graph(
     ctx: Result<Ctx, Response>,
     State(state): State<AppState>,

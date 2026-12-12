@@ -2,7 +2,7 @@
 {% block title %}Dashboard · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- [data-dash] porte le mode édition (classe .editing, posée par
-    static/js/dashboard.js) : la grille, rechargée après un ajout, le garde. -#}
+    frontend/js/dashboard.js) : la grille, rechargée après un ajout, le garde. -#}
 <div class="dash" data-dash>
   <header class="page-head dash-head">
     {#- La date fait le titre ; la salutation (demandée par la spec) passe en

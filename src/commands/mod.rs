@@ -290,7 +290,7 @@ fn names(level: &[Node]) -> String {
 }
 
 /// Relit une ligne tapée dans la barre : la commande, puis le texte de son
-/// argument. Mêmes règles que la complétion du navigateur (`static/js/app.js`).
+/// argument. Mêmes règles que la complétion du navigateur (`frontend/js/app.js`).
 pub fn resolve<'a>(tree: &'a [Node], line: &'a str) -> Result<Resolved<'a>, String> {
     let Some(mut rest) = line.trim_start().strip_prefix('/') else {
         return Err("Une commande commence par « / ».".into());

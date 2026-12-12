@@ -2,7 +2,7 @@
 //!
 //! Chaque espace a sa disposition (voir [`layout`]) : quels widgets, dans
 //! quel ordre, de quelle taille. On la modifie sur la page même (mode
-//! édition, static/js/dashboard.js), qui l'envoie à `POST /dashboard/layout`.
+//! édition, frontend/js/dashboard.js), qui l'envoie à `POST /dashboard/layout`.
 //!
 //! La page ne contient que des emplacements vides. Chaque widget est un
 //! fragment chargé à part par htmx (`hx-trigger="load"`), qui reçoit sa
@@ -195,7 +195,7 @@ struct CalendarWidget {
 /// `GET /widgets/calendar?w=2&h=3` : la grille de la page Agenda, sur
 /// aujourd'hui (1 colonne), trois jours (2 colonnes) ou la semaine (au-delà ;
 /// aussi sans taille). La hauteur ne change que la part visible : le widget
-/// défile et s'ouvre sur l'heure en cours (static/js/dashboard.js).
+/// défile et s'ouvre sur l'heure en cours (frontend/js/dashboard.js).
 pub async fn calendar_widget(
     ctx: Ctx,
     State(state): State<AppState>,

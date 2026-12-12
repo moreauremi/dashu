@@ -1,7 +1,7 @@
 //! Rappels sur l'iPhone : notifications web (SPEC, « Réglages en menus »,
 //! lot 7), dans Réglages › Notifications.
 //!
-//! * Un appareil s'abonne depuis la page (static/js/app.js) : son
+//! * Un appareil s'abonne depuis la page (frontend/js/app.js) : son
 //!   navigateur obtient une adresse auprès du service de notification de son
 //!   système (Apple, Google, Mozilla, Microsoft) et nous l'envoie avec ses
 //!   clés. Sur iPhone, seulement dans l'app installée sur l'écran d'accueil

@@ -634,7 +634,7 @@ impl Graphe {
     /// distinctes reliées dans un sens ou dans l'autre. Un lien dans les deux
     /// sens, répété, ou d'une note vers elle-même ne compte pas deux fois (ni
     /// du tout pour ce dernier). Les liens vers une note à écrire comptent :
-    /// le graphe les dessine. `static/js/memoire.js` applique la même règle.
+    /// le graphe les dessine. `frontend/js/memoire.js` applique la même règle.
     pub fn nb_liens(&self) -> usize {
         let mut paires: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
         for [a, b] in &self.aretes {

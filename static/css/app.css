@@ -17,21 +17,14 @@
 
 /* ---------- 1. Polices (auto-hébergées) ---------- */
 
-/* Inter pour l'interface, IBM Plex Mono pour les métadonnées (licence OFL, voir
-   le README). Le latin-ext ne se télécharge que si un caractère l'exige. */
+/* Inter pour l'interface (sous-ensemble : français, graisses 400 à 700),
+   IBM Plex Mono pour les métadonnées (licence OFL, voir le README). */
 @font-face {
   font-family: "Inter";
   src: url(/static/fonts/inter-latin.woff2) format("woff2");
-  font-weight: 100 900;
+  font-weight: 400 700;
   font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Inter";
-  src: url(/static/fonts/inter-latin-ext.woff2) format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  unicode-range: U+20-7E, U+A0-FF, U+152-153, U+2009-200A, U+202F, U+2010-2015, U+2018-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122, U+2190-2193, U+2212;
 }
 @font-face {
   font-family: "IBM Plex Mono";
@@ -3780,7 +3773,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   color: var(--on-accent);
 }
 
-/* ---------- Page Tâches : le Kanban (static/js/tasks.js pour le glisser) ---------- */
+/* ---------- Page Tâches : le Kanban (frontend/js/tasks.js pour le glisser) ---------- */
 
 .board-filters {
   margin-bottom: 0;
@@ -4172,7 +4165,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Micro-interactions (static/js/atelier.js) ---------- */
+/* ---------- Micro-interactions (frontend/js/atelier.js) ---------- */
 
 /* Tout est coupé par « Réduire les animations », dans les deux cas : la règle
    générale de la section 12 (prefers-reduced-motion et .app[data-motion])
@@ -8796,7 +8789,7 @@ ol.setup-hint {
   }
 }
 
-/* --- Mémoire de Claude (templates/memoire, static/js/memoire.js) ---------
+/* --- Mémoire de Claude (templates/memoire, frontend/js/memoire.js) ---------
    Outil réservé, en lecture seule : notes, graphe, runs, quota. */
 
 .mem-title {

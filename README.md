@@ -721,7 +721,7 @@ Pour être prévenu, ajouter une notification (e-mail, Telegram, ntfy…) dans l
 
 Le contenu des fichiers va dans `FILES_DIR`, sur le second disque (`/srv/dashu/fichiers`) ; la base n'en garde que le nom, la taille, le type et l'empreinte SHA-256. Sur le disque, un fichier porte une clé aléatoire, jamais le nom choisi par l'utilisateur : un nom piégé comme `../../etc/passwd` ne peut désigner aucun autre fichier.
 
-- **Envoi, par morceaux** : l'offre gratuite de Cloudflare refuse toute requête de plus de 100 Mo. `static/js/files.js` découpe donc chaque fichier en morceaux de 50 Mo (deux fichiers à la fois, une barre de progression par fichier) :
+- **Envoi, par morceaux** : l'offre gratuite de Cloudflare refuse toute requête de plus de 100 Mo. `frontend/js/files.js` découpe donc chaque fichier en morceaux de 50 Mo (deux fichiers à la fois, une barre de progression par fichier) :
   1. `POST /files/uploads?name=…&size=…` ouvre l'envoi ; une taille au-delà de `MAX_UPLOAD_MB` est refusée tout de suite ;
   2. chaque morceau part dans un `PUT /files/uploads/{id}?offset=…`, et dashu l'ajoute au fichier partiel `FILES_DIR/.envois/<id>.part`, au fil de l'eau, en comptant les octets ;
   3. au dernier morceau, le fichier rejoint la liste.
@@ -1417,7 +1417,7 @@ dashu/
 │   └── web/                erreurs, CSRF, en-têtes de sécurité, /styleguide
 ├── templates/              gabarits askama : pages et fragments htmx (préfixe _)
 ├── static/                 CSS, JS, icônes, polices (embarqués dans le binaire)
-├── frontend/               source de l'éditeur de notes (ProseMirror), bundle static/js/editor.js
+├── frontend/               sources JS : éditeur de notes (ProseMirror, bundle static/js/editor.js) et nos scripts (js/, serrés vers static/js/)
 ├── tests/                  tests d'intégration + fixtures/pronote.ics
 ├── deploy/lxc/             installation sans Docker : install.sh, services systemd, dashu-update, -backup, -restore, -admin
 ├── deploy/hermes/          commande `dashu` et skill de l'assistant Hermès, et leur install.sh
@@ -1443,15 +1443,24 @@ export DATABASE_URL=sqlite://target/prepare.db
 sqlx database create && sqlx migrate run && cargo sqlx prepare
 ```
 
-**Retoucher le CSS sans recompiler.** Les fichiers statiques sont embarqués dans le binaire. En développement, la variable `DASHU_STATIC_DIR=static` les fait relire sur le disque à chaque requête (c'est ce que fait `scripts/dev.cmd` sous Windows).
+**Retoucher le CSS sans recompiler.** Les fichiers statiques sont embarqués dans le binaire. En développement, la variable `DASHU_STATIC_DIR=static` les fait relire sur le disque à chaque requête (c'est ce que fait `scripts/dev.cmd` sous Windows). Les scripts de `frontend/js/` n'y sont pas relus : après une retouche, `npm run build` les régénère dans `static/js/`.
 
-**Le CSS est serré au build.** `static/css/app.css` reste lisible dans le dépôt (commentaires, indentation) ; `build.rs` en retire commentaires et espaces inutiles (`minify_css`) avant d'y calculer l'empreinte, et le binaire n'embarque que la version serrée (environ 25 % plus petite, 40 % en brotli). Pas de Node ni de dépendance : une dizaine de règles, testées par `tests/integration/atelier.rs` (URL de polices réécrites avec empreinte, grille de l'agenda présente). Le mode `DASHU_STATIC_DIR` sert le source tel quel. Les scripts écrits à la main (`app.js`, `atelier.js`…) ne sont pas minifiés : le faire demande esbuild dans `npm run build` (sources à déplacer dans `frontend/`), à faire quand `npm install` est possible.
+**Le CSS est serré au build.** `static/css/app.css` reste lisible dans le dépôt (commentaires, indentation) ; `build.rs` en retire commentaires et espaces inutiles (`minify_css`) avant d'y calculer l'empreinte, et le binaire n'embarque que la version serrée (environ 25 % plus petite, 40 % en brotli). Pas de Node ni de dépendance : une dizaine de règles, testées par `tests/integration/atelier.rs` (URL de polices réécrites avec empreinte, grille de l'agenda présente). Le mode `DASHU_STATIC_DIR` sert le source tel quel. Les scripts écrits à la main (`frontend/js/` : `app.js`, `atelier.js`, `dashboard.js`, `demo.js`, `files.js`, `memoire.js`, `tasks.js`) sont serrés par esbuild dans `npm run build` (voir plus bas) : la version lisible est dans `frontend/js/`, celle que sert dashu dans `static/js/`.
 
-**Mettre à jour htmx, l'éditeur (ProseMirror), pdf.js ou les icônes, ou modifier `frontend/`.** Ces fichiers sont produits par un script et versionnés dans `static/` ; Node ne sert qu'à ça :
+**Mettre à jour htmx, l'éditeur (ProseMirror), pdf.js ou les icônes, ou modifier `frontend/` (éditeur et `frontend/js/`).** Ces fichiers sont produits par un script et versionnés dans `static/` ; Node ne sert qu'à ça :
 
 ```bash
 npm install && npm run build
 ```
+
+**Refaire le sous-ensemble d'Inter.** `static/fonts/inter-latin.woff2` n'est pas la police d'origine : `scripts/subset-fonts.mjs` en garde le français (latin de base, latin-1, `« » ’ … – — €`, quelques flèches), la graisse 400 à 700 et les seules fonctionnalités utilisées (crénage, chiffres tabulaires). Il part de `@fontsource-variable/inter` 5.3.0 (la même police, sous licence OFL). À relancer seulement pour changer la liste des caractères ; les deux paquets servent une fois et ne sont pas dans `package.json` :
+
+```bash
+npm install --no-save subset-font@2.9.0 @fontsource-variable/inter@5.3.0
+node scripts/subset-fonts.mjs
+```
+
+Le script affiche la `unicode-range` à recopier dans `@font-face` (`static/css/app.css`) si les plages changent.
 
 **Guide de style.** La page `/styleguide` (connecté) montre toutes les briques de l'interface dans les deux thèmes : couleurs, typographie (titre de page et surtitre, métadonnées en mono), boutons, champs, messages, cartes, lignes de 44 px, navigation, états vides, matières de l'agenda, note rendue. C'est la référence avant d'ajouter un écran : un composant nouveau s'y ajoute d'abord.
 
@@ -1461,7 +1470,7 @@ Le bouton « Tester » de dashu.dev ouvre une démo sans compte ni serveur : l'a
 
 **Comment elle est faite.** Rien n'est recopié à la main : la commande `dashu demo-export` démarre l'application complète dans le processus, sur une base jetable, la remplit avec `src/demo/fixtures.json` par l'API, puis parcourt les pages comme un visiteur connecté et les écrit dans un dossier (`src/demo/export.rs`). Les dates sont calculées depuis le jour de la construction : la démo est reconstruite chaque nuit, elle n'est jamais périmée. Le module n'existe qu'avec la feature Cargo `demo` ; le binaire du serveur ne le contient pas.
 
-**Dans le navigateur**, `static/js/demo.js` (chargé seulement dans ces pages) traduit chaque lien et chaque fragment htmx vers le fichier exporté, et arrête toute écriture avec le message « Disponible dans la version complète ». Le thème et la taille de l'interface se règlent quand même, gardés dans le navigateur ; « Réinitialiser la démo » les oublie. Un bandeau permanent rappelle que les données sont fictives.
+**Dans le navigateur**, `frontend/js/demo.js` (chargé seulement dans ces pages) traduit chaque lien et chaque fragment htmx vers le fichier exporté, et arrête toute écriture avec le message « Disponible dans la version complète ». Le thème et la taille de l'interface se règlent quand même, gardés dans le navigateur ; « Réinitialiser la démo » les oublie. Un bandeau permanent rappelle que les données sont fictives.
 
 Ce que la démo ne fait pas, par choix : rien ne s'enregistre (créer, modifier, supprimer), pas d'envoi de fichiers, pas de conversion ni de téléchargeur, pas de barre de commandes qui exécute, pas de 1Life ni d'administration. Une recherche ne trouve que ce qui a été exporté (les tags, pas le texte libre).
 
@@ -1485,8 +1494,8 @@ Puis ouvrir http://localhost:8000/demo/. `--base /autre` change le préfixe.
 
 | Sujet | Choix | Raison |
 | --- | --- | --- |
-| Dépendances front | htmx, pour l'éditeur ProseMirror (dont `prosemirror-collab`) et markdown-it, et pdf.js pour lire les PDF ; rien d'autre | Règle de la spec. `static/js/app.js` (barre de commandes, raccourcis, horloge) et `static/js/atelier.js` (micro-interactions : case cochée, chiffres qui roulent, ajout rapide) sont écrits à la main. esbuild et lucide-static ne servent qu'à fabriquer les fichiers de `static/` et ne sont pas servis. |
-| Polices : Inter et IBM Plex Mono (12 décembre 2026, habillage « Atelier ») | Inter pour l'interface, IBM Plex Mono pour les métadonnées (dates, compteurs, étiquettes, boutons). Auto-hébergées, quatre fichiers woff2 dans `static/fonts/` : `inter-latin`, `inter-latin-ext` (Inter variable, chargé seulement si un caractère l'exige), `ibm-plex-mono-400` et `-600`. | Justification exigée par la spec. Polices sous licence SIL Open Font License 1.1 : Inter (Rasmus Andersson, github.com/rsms/inter) et IBM Plex Mono (IBM, github.com/IBM/plex). Fichiers tirés du site du portfolio (remim.me), qui les sert lui-même ; ils sont versionnés tels quels, sans passer par npm. Elles remplacent Rethink Sans et JetBrains Mono, et `@fontsource-variable/*` quitte `package.json`. La police à chasse fixe des notes (Réglages › Apparence) est désormais IBM Plex Mono. Poids : 163 Ko de fichiers au total, dont 63 Ko (Inter latin, Plex Mono 400) pour une page ordinaire. |
+| Dépendances front | htmx, pour l'éditeur ProseMirror (dont `prosemirror-collab`) et markdown-it, et pdf.js pour lire les PDF ; rien d'autre | Règle de la spec. `frontend/js/app.js` (barre de commandes, raccourcis, horloge) et `frontend/js/atelier.js` (micro-interactions : case cochée, chiffres qui roulent, ajout rapide) sont écrits à la main (dans `frontend/js/`, serrés par esbuild vers `static/js/`). esbuild et lucide-static ne servent qu'à fabriquer les fichiers de `static/` et ne sont pas servis. Pour la police, `subset-font` (BSD-3-Clause, harfbuzz en wasm) ne tourne qu'à la main, une fois : il n'est pas dans `package.json`. |
+| Polices : Inter et IBM Plex Mono (12 décembre 2026, habillage « Atelier ») | Inter pour l'interface, IBM Plex Mono pour les métadonnées (dates, compteurs, étiquettes, boutons). Auto-hébergées, trois fichiers woff2 dans `static/fonts/` : `inter-latin` (Inter variable, sous-ensemble français, graisses 400 à 700), `ibm-plex-mono-400` et `-600`. | Justification exigée par la spec. Polices sous licence SIL Open Font License 1.1 : Inter (Rasmus Andersson, github.com/rsms/inter) et IBM Plex Mono (IBM, github.com/IBM/plex). Fichiers tirés du site du portfolio (remim.me), qui les sert lui-même ; Plex Mono est versionné tel quel ; Inter est allégé par `scripts/subset-fonts.mjs` (voir « Refaire le sous-ensemble d'Inter ») : les caractères hors du français (latin étendu : polonais, tchèque, turc…) s'affichent dans la police du système. Elles remplacent Rethink Sans et JetBrains Mono, et `@fontsource-variable/*` quitte `package.json`. La police à chasse fixe des notes (Réglages › Apparence) est désormais IBM Plex Mono. Poids : 56 Ko de fichiers au total (164 Ko avant l'allègement), dont 41 Ko (Inter, Plex Mono 400) pour une page ordinaire. |
 | Lecteur de PDF : pdf.js (`pdfjs-dist`, 18 novembre 2026) | Lire un PDF en entier dans dashu, sur ordinateur comme sur iPhone en mode app | Justification exigée par la spec. Avant, seule la première page s'affichait, en image. Écarté : le lecteur du navigateur dans un cadre, qui oblige à servir le PDF sans l'en-tête `sandbox` (Chrome refuse de l'afficher avec) et que Safari sur iPhone limite souvent à la première page ; et toutes les pages en images par le service de conversion (texte impossible à sélectionner, pas de zoom en mode app, place et calcul sur le serveur). pdf.js est la bibliothèque du lecteur de Firefox, maintenue par Mozilla, sans dépendance. On prend sa version « legacy », qui marche aussi sur des navigateurs pas tout à fait à jour, sans son interface (notre lecteur tient en un fichier, `frontend/pdf.js`), ni le moteur de JavaScript des PDF, ni les polices et tables de caractères optionnelles. Ses décodeurs d'images JBIG2 et JPEG 2000 (PDF scannés) sont pris en JavaScript : la CSP refuse WebAssembly. À mettre à jour quand Mozilla corrige une faille (`npm install pdfjs-dist@<version>`, puis `npm run build`). |
 | Éditeur de notes : ProseMirror (et non plus CodeMirror) | Une seule vue mise en forme, menu `/` (depuis le 13 novembre 2026) | Justification exigée par la spec. CodeMirror édite du texte brut : il fallait l'aperçu à côté. ProseMirror édite un document mis en forme (c'est la base de la plupart des éditeurs façon Notion) ; markdown-it lit le Markdown à l'ouverture, `prosemirror-markdown` le réécrit à chaque modification. Le serveur ne change pas : il reçoit toujours du Markdown. Le bundle pèse autant que l'ancien (environ 116 Ko en gzip) : les 2 000 entités HTML de markdown-it et la détection des adresses nues sont remplacées par deux petits fichiers (`frontend/stub-*.js`). Le code n'est pas coloré pendant l'édition (il l'est dans le rendu du serveur). |
 | sqlx 0.8 (et non 0.9) | Version imposée par `tower-sessions-sqlx-store` | Deux versions de sqlx ne peuvent pas lier SQLite dans le même binaire. |

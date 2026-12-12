@@ -2,7 +2,7 @@
 //! l'interface, barre latérale ancrée ou détachée.
 //!
 //! La photo est recadrée au carré et réduite dans le navigateur
-//! (static/js/app.js) avant l'envoi : le serveur ne reçoit qu'une petite
+//! (frontend/js/app.js) avant l'envoi : le serveur ne reçoit qu'une petite
 //! image. Il la relit quand même entièrement (limites strictes, contre une
 //! image piégée) et la réenregistre en JPEG de 256 px, sans ses métadonnées.
 

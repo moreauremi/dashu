@@ -12,7 +12,7 @@
 //!      les écrit dans le dossier, liens réécrits sous `/demo` (`export.rs`).
 //!
 //! Aucun gabarit n'est copié : les pages sortent des mêmes routes et des
-//! mêmes gabarits qu'en production. Dans le navigateur, `static/js/demo.js`
+//! mêmes gabarits qu'en production. Dans le navigateur, `frontend/js/demo.js`
 //! garde tout en local : rien n'est envoyé nulle part.
 //!
 //! Ce module n'existe que dans un binaire compilé avec `--features demo` ;

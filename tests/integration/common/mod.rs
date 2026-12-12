@@ -749,7 +749,7 @@ impl Client {
         .await
     }
 
-    /// Envoi d'un fichier comme static/js/files.js : ouverture de l'envoi,
+    /// Envoi d'un fichier comme frontend/js/files.js : ouverture de l'envoi,
     /// puis le contenu en un seul morceau. Renvoie la dernière réponse.
     pub async fn upload(&mut self, name: &str, content: &[u8]) -> TestResponse {
         self.upload_in_chunks(name, content, usize::MAX).await
@@ -866,7 +866,7 @@ impl Client {
     }
 
     /// `POST` d'un corps brut (une image, par exemple), jeton CSRF en en-tête
-    /// comme le fait static/js/app.js.
+    /// comme le fait frontend/js/app.js.
     pub async fn post_raw(&mut self, path: &str, bytes: &[u8]) -> TestResponse {
         self.send(
             Method::POST,
@@ -879,7 +879,7 @@ impl Client {
     }
 
     /// `POST` d'un corps JSON, jeton CSRF en en-tête, comme `fetch` dans
-    /// static/js/app.js.
+    /// frontend/js/app.js.
     pub async fn post_json(&mut self, path: &str, body: &serde_json::Value) -> TestResponse {
         self.send(
             Method::POST,
