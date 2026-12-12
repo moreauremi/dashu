@@ -3501,7 +3501,7 @@ Il veut : une notification de dashu sur l'iPhone, une page avec un texte explica
 
 ### Le souhait : `atelier-valider`
 
-- **Commande de l'atelier**, seule et telle quelle, **sans argument**, comme `atelier-dashu` : une action de plus sur la socket du gardien des clés, liste fermée. Elle s'ajoute à la table « Les autres conteneurs » et au `CLAUDE.md` des consignes de l'atelier (à root), avec le hook `controle-bash.sh` et la règle de permission qui la laissent passer. Sans clic « Autoriser » : elle ne peut que faire regarder l'agent (voir « Questions ouvertes »).
+- **Commande de l'atelier**, seule et telle quelle, **sans argument**, comme `atelier-dashu` : une action de plus sur la socket du gardien des clés, liste fermée. Elle s'ajoute à la table « Les autres conteneurs » et au `CLAUDE.md` des consignes de l'atelier (à root), avec le hook `controle-bash.sh` et la règle de permission qui la laissent passer. Sans clic « Autoriser » : elle ne peut que faire regarder l'agent (voir « Décisions »).
 - **Le gardien** écrit `/var/lib/atelier-cles/souhait` (0600, à lui) : une ligne, la date en secondes Unix, écrite d'un coup (fichier temporaire puis `rename`). **Anti-spam, premier étage** : il refuse si le dernier souhait a moins de 10 minutes. Réponse sur une ligne : « souhait enregistré : si la CI de v1 est verte, Rémi reçoit la notification » ou « trop tôt : réessaie dans N min ». Code 0 ou 1.
 - **Quand l'appeler** (consigne pour Claude) : après `atelier-push`, quand le travail est fini et que seule la mise en production manque. Il peut l'appeler tout de suite, sans attendre la CI. Puis il dit à Rémi de regarder son iPhone.
 - **L'agent lit le souhait** par `pct exec <atelier> -- head -c 64 /var/lib/atelier-cles/souhait`, 10 secondes au plus. La réponse est comparée à `^[0-9]{10}$` avant tout usage ; sinon elle est ignorée et notée au journal. Un souhait est **nouveau** s'il est plus grand que le dernier lu (fichier `souhait` de l'hôte) et vieux de moins de 2 heures. Si l'atelier est éteint ou ne répond pas : rien, noté au journal.
@@ -3798,6 +3798,7 @@ Tranchées par Rémi le 12 décembre 2026 (réponses aux questions ouvertes) :
 - **`update` reste dans `atelier-dashu` et `atelier-memoire`.** Raison : secours si le téléphone n'a plus de batterie ou n'est pas accessible. Le clic « Autoriser » reste leur garde.
 - **Demande valable 12 heures.** Raison : assez pour répondre dans la journée.
 - **`jq` sur l'hôte : oui.** Raison : lire du JSON dans bash sans écrire un analyseur ; seul paquet ajouté.
+- **`atelier-valider` sans clic « Autoriser ».** Raison : il ne peut que faire regarder l'agent (10 minutes entre deux appels, 3 demandes par jour au plus) ; la vraie garde est le Oui sur l'iPhone. Avec un clic, Rémi devrait être devant l'app Claude pour que Claude puisse demander, ce qui gâche l'intérêt de la fonctionnalité.
 - **Réglages GitHub** : source Pages « GitHub Actions », environnement `github-pages` limité à `main` (vérifié). Règle : ne jamais autoriser `v1` dans cet environnement. Même ainsi, `v1` influence dashu.dev par le build : d'où le dépôt à part.
 
 Proposées le 12 décembre 2026, à valider par Rémi :
@@ -3820,7 +3821,3 @@ Proposées le 12 décembre 2026, à valider par Rémi :
 - **`--commit` pour `dashu-update` et `memoire-update`** : sans lui, un push arrivé entre le Oui et l'exécution passerait sans validation.
 - **L'agent ne se met pas à jour lui-même** : sinon `v1` changerait celui qui vérifie `v1`.
 - **Un seul contrôle de la copie publiée, `verifier.sh`** : l'empreinte du pied de page n'est qu'un repère, une page piégée pouvant mentir.
-
-## Questions ouvertes pour Rémi
-
-1. **`atelier-valider` sans clic « Autoriser » ?** Proposé : sans clic, comme `atelier-ci relancer`. Il ne peut que faire regarder l'agent, avec 10 minutes entre deux appels et 3 demandes par jour au plus ; la vraie garde est le Oui sur l'iPhone. Avec un clic, Rémi devrait être devant l'app Claude pour que Claude puisse demander, ce qui gâche l'intérêt de la fonctionnalité.
