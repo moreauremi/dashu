@@ -69,7 +69,7 @@ const el = (tag, texte, classe) => {
 function message(texte, erreur) {
   const m = $("message");
   m.textContent = texte;
-  m.className = erreur ? "erreur" : "";
+  m.className = erreur === true ? "erreur" : erreur || "";
 }
 
 const hex = (octets) => Array.from(octets, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -267,8 +267,9 @@ async function valider(octets, id) {
       if (code === 204) {
         message(
           oui
-            ? "Réponse envoyée. Le serveur la vérifie dans les 30 secondes ; une notification dira le résultat."
-            : "Non envoyé. Rien ne sera fait pour ce commit.",
+            ? "Oui envoyé. Le serveur vérifie et lance la mise à jour ; une notification dira le résultat. Tu peux fermer cette page."
+            : "Non envoyé. Rien ne sera fait pour ce commit. Tu peux fermer cette page.",
+          "fini",
         );
       }
     } catch (e) {
@@ -277,8 +278,11 @@ async function valider(octets, id) {
       else message(`La passkey a échoué (${e && e.name ? e.name : "erreur"}). Rien n'a été envoyé.`, true);
     }
     occupe = false;
-    // Une réponse envoyée (204) ou déjà reçue (409) ferme la page ; sinon on peut réessayer.
-    if (code !== 204 && code !== 409) verrou(false);
+    // Une réponse envoyée (204) ou déjà reçue (409) remplace l'écran de la demande par le message ; sinon on peut réessayer.
+    if (code === 204 || code === 409) {
+      $("demande").hidden = true;
+      window.scrollTo(0, 0);
+    } else verrou(false);
   };
   $("oui").addEventListener("click", () => dire(true));
   $("non").addEventListener("click", () => dire(false));
@@ -348,7 +352,11 @@ async function enregistrer(octets, id) {
       $("cle").hidden = false;
       const code = await envoyer(id, JSON.stringify({ cle: { clientDataJSON: b64u(r.clientDataJSON), spki: b64u(spki), id: b64u(c.rawId) } }));
       fait = code === 204 || code === 409;
-      if (code === 204) message("Clé envoyée. Compare l'empreinte avec celle de la console de l'hôte : réponds oui là-bas seulement si elle est identique.");
+      if (code === 204) message("Clé envoyée. Compare l'empreinte ci-dessous avec celle de la console de l'hôte : réponds oui là-bas seulement si elle est identique. Tu peux ensuite fermer cette page.", "fini");
+      if (fait) {
+        $("creer-boutons").hidden = true;
+        window.scrollTo(0, 0);
+      }
     } catch (e) {
       if (e instanceof Refus) message(e.message, true);
       else if (e && e.name === "NotAllowedError") message("Création annulée ou expirée. Rien n'a été envoyé. Tu peux réessayer.", true);

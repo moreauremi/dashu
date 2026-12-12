@@ -101,7 +101,7 @@ function faireDocument() {
 async function charger(opts) {
   const document = faireDocument();
   const appels = [];
-  const window = {};
+  const window = { scrollTo: () => {} };
   window.top = opts.top === false ? {} : window;
   const fetch = async (url, o = {}) => {
     appels.push({ url, o });
@@ -219,7 +219,9 @@ async function section(nom, f) {
       }),
     );
     assert.doesNotMatch(p.o.body, /[+/=]/, "base64url sans remplissage");
-    await m.jusqua(() => /Réponse envoyée\. Le serveur la vérifie dans les 30 secondes/.test(m.message()), "message final");
+    await m.jusqua(() => /^Oui envoyé\. .*Tu peux fermer cette page\.$/.test(m.message()), "message final");
+    assert.equal(m.el.message.className, "fini");
+    assert.equal(m.el.demande.hidden, true, "l'écran de la demande est retiré");
     assert.equal(m.el.oui.disabled && m.el.non.disabled, true, "plus de second envoi");
     const get = m.appels.find((a) => a.url.startsWith(APP) && !a.o.method);
     assert.equal(get.url, `${APP}/validation/${ID}`);
@@ -271,7 +273,8 @@ async function section(nom, f) {
     await m.jusqua(() => m.posts().length === 1, "POST");
     assert.equal(m.posts()[0].o.body, '{"non":true}');
     assert.equal(get, 0);
-    await m.jusqua(() => /Non envoyé/.test(m.message()), "message");
+    await m.jusqua(() => /Non envoyé\. .*Tu peux fermer cette page\./.test(m.message()), "message");
+    assert.equal(m.el.demande.hidden, true);
   });
 
   await section("texte venu de la demande : textContent seulement, jamais interprété", async () => {
@@ -376,6 +379,7 @@ async function section(nom, f) {
       await attendre(10);
       assert.equal(m.el.message.className, "erreur");
       assert.equal(m.el.oui.disabled, ferme, `${code} : boutons ${ferme ? "fermés" : "rouverts pour réessayer"}`);
+      assert.equal(m.el.demande.hidden, ferme, `${code} : écran de la demande ${ferme ? "retiré" : "gardé"}`);
     }
   });
 
@@ -451,6 +455,9 @@ async function section(nom, f) {
     assert.equal(m.posts()[0].o.body, JSON.stringify({ cle: { clientDataJSON: b64u(CDJ), spki: b64u(SPKI), id: b64u([9, 8, 7]) } }));
     assert.deepEqual(m.posts()[0].o.headers, { "Content-Type": "text/plain" });
     await m.jusqua(() => /Clé envoyée\. Compare l'empreinte/.test(m.message()), "message");
+    assert.equal(m.el.message.className, "fini");
+    assert.equal(m.el["creer-boutons"].hidden, true, "bouton retiré");
+    assert.equal(m.el.cle.hidden, false, "empreinte de la clé toujours visible");
   });
 
   await section("getPublicKey absent, nul ou en erreur : la SPKI est lue dans attestationObject, même empreinte", async () => {

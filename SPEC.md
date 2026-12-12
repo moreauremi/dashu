@@ -3615,7 +3615,7 @@ dashu relaie seulement. Il ne vérifie rien, ne détient aucune clé, ne reçoit
   3. lecture du JSON ; `v` vaut 1, `genre` vaut `demande`, `id` est celui de l'adresse, chaque champ a sa forme ; un caractère de contrôle ou invisible : la page refuse d'afficher ;
   4. l'encadré, construit avec `textContent` seulement (jamais `innerHTML`) ;
   5. **Oui** : `navigator.credentials.get({ publicKey: { challenge, rpId: "valider.dashu.dev", userVerification: "required", timeout: 120000 } })` (passkey trouvée par l'iPhone, sans liste), puis le `POST` ; **Non** : le `POST` `{"non":true}` ;
-  6. « Réponse envoyée. Le serveur la vérifie dans les 30 secondes ; une notification dira le résultat. »
+  6. « Oui envoyé. Le serveur vérifie et lance la mise à jour ; une notification dira le résultat. Tu peux fermer cette page. » L'écran de la demande (encadré et boutons) est alors retiré : le message reste seul en haut de la page.
 - **L'encadré** :
   - « Mettre à jour vers abc1234 ? », puis le titre du commit, l'empreinte complète (40 caractères, à chasse fixe), « CI verte, run n° … » ;
   - **ce qui sera fait**, une phrase par action : « Mémoire : memoire-update, dans le conteneur memoire. » ; « dashu : dashu-update, dans le conteneur dashu (quelques secondes de coupure). » ; « Atelier : creer.sh en root sur l'hôte Proxmox ; Chat (1) et Chat (2) sont coupés. » ;

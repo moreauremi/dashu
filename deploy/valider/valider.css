@@ -93,6 +93,15 @@ p {
   font-weight: 600;
 }
 
+#message.fini {
+  padding: 16px;
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 600;
+}
+
 section {
   margin-top: 16px;
   padding: 16px;
