@@ -1634,8 +1634,12 @@ async fn les_prix_estimes_cartes_graphique_top_10_et_etiquette() {
     // et l'étiquette ; le run sans usage n'en a pas.
     let liste = alice.get("/memoire/runs").await;
     assert_eq!(liste.status, StatusCode::OK);
-    assert!(liste.body.contains("· 13,00 $</span>"), "{}", liste.body);
-    assert!(liste.body.contains("· sans tarif</span>"));
+    assert!(
+        liste.body.contains(" · 13,00 $ · testeur"),
+        "{}",
+        liste.body
+    );
+    assert!(liste.body.contains(" · sans tarif · testeur"));
     assert!(liste.body.contains(ETIQUETTE_PRIX));
     assert!(!liste.body.contains(r#"style=""#));
     clean("liste des runs", &liste);

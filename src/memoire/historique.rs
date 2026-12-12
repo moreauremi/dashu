@@ -591,6 +591,16 @@ pub fn pourcent(part: f64) -> String {
     format!("{:.1}\u{a0}%", part * 100.0).replace('.', ",")
 }
 
+/// Une graduation de coût : « 0,50 $ » sous 10 $, « 80 $ » au-delà (l'axe est
+/// étroit).
+fn argent_axe(micro: i64) -> String {
+    if micro < 10_000_000 {
+        argent(micro)
+    } else {
+        format!("{}\u{a0}$", thousands((micro + 500_000) / 1_000_000))
+    }
+}
+
 /// Un nom coupé à `max` caractères, avec « … ».
 fn court(nom: &str, max: usize) -> String {
     if nom.chars().count() <= max {
@@ -862,7 +872,7 @@ fn histo_cout(jours: &[Jour], legende: &[LegendeModele]) -> Histo {
         ),
         _ => "Coût estimé par jour : aucun coût sur la période.".into(),
     };
-    histogramme(&points, &CLASSES_MODELES, label, argent)
+    histogramme(&points, &CLASSES_MODELES, label, argent_axe)
 }
 
 // ---------------------------------------------------------------------
@@ -1215,6 +1225,15 @@ mod tests {
         let inconnu = construire(&stats, Periode::Trente, Some("nulle-part"), NOW, &[]);
         assert!(inconnu.vide && inconnu.cartes.runs == 0);
         assert!(inconnu.groupes.iter().all(|g| g.lignes.is_empty()));
+    }
+
+    #[test]
+    fn les_graduations_de_cout_restent_courtes() {
+        assert_eq!(argent_axe(0), "0,00 $");
+        assert_eq!(argent_axe(500_000), "0,50 $");
+        assert_eq!(argent_axe(9_990_000), "9,99 $");
+        assert_eq!(argent_axe(80_000_000), "80\u{a0}$");
+        assert_eq!(argent_axe(1_234_000_000), "1\u{202f}234\u{a0}$");
     }
 
     #[test]
