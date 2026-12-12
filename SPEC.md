@@ -2849,6 +2849,33 @@ Ces fichiers vivent sur le PC de Rémi, hors du dépôt. Ils sont décrits ici p
 
 **CLAUDE.md global** : adresse de la mémoire, règles de lecture et d'écriture, réaction aux alertes, lissage. Il reste le socle si le service est injoignable.
 
+### Historique : usage de Claude, tokens et prix estimés
+
+Demandé par Rémi le 12 décembre 2026. L'onglet **Historique** de l'outil « Mémoire » regroupe deux pages : **Vue d'ensemble** (`/memoire/historique`, les chiffres) et **Runs** (`/memoire/runs`, la liste existante ; ses adresses ne changent pas). Même règles que l'outil : lecture seule, `GET` seulement, tout passe par le serveur de dashu.
+
+**Décisions de Rémi (12 décembre 2026).**
+- **Les sous-agents et la conversation principale** sont mesurés. Pour la conversation principale, seul un résumé d'usage (jamais la transcription) est déposé : étape 5.
+- **Rétention des chiffres : 90 jours**, comme les runs.
+- **Tarifs dans le code** : `config::AI_PRICES` est étendu (entrée, sortie, cache écrit, cache lu). Tout montant porte la mention « valeur estimée au tarif de l'API : les comptes Pro sont un abonnement, rien n'est facturé ».
+
+**Étapes.**
+0. Ce texte et les critères d'acceptation.
+1. L'onglet Historique : puce « Historique », seconde rangée « Vue d'ensemble · Runs », page de vue d'ensemble sans chiffres pour l'instant, pagination « Plus anciens » de la liste des runs (paramètre `avant` du service).
+2. Extraction de l'usage côté service : migration `migrations_memoire/0002_usage.sql`, lecture des transcriptions des runs déjà reçus (rattrapage), `GET /api/historique` (agrégats seuls).
+3. Graphiques en SVG rendus par le serveur, sans JavaScript (modèle `src/onelife/clients/gantt.rs`), avec un tableau équivalent pour chacun.
+4. Prix estimés : calcul au tarif de `AI_PRICES`, par run, par jour, par groupe.
+5. Usage de la conversation principale : hook `Stop` ou `SessionEnd` (atelier et PC), route de dépôt portée par le jeton du journal.
+
+**Indicateurs** (sur une période de 7, 30 ou 90 jours).
+- Cartes : nombre de runs, part des échecs, tokens par catégorie (entrée, sortie, dont réflexion, cache écrit, cache lu), taux de cache (cache lu sur toute l'entrée), durée médiane, coût estimé total et par run.
+- Par jour, en barres empilées (par catégorie de tokens).
+- Répartition par modèle, par compte, par type d'agent et par effort.
+- Les 10 runs les plus chers, avec lien vers le run.
+
+**Confidentialité.** Outil réservé (404 pour les autres, avec ou sans session). `GET /api/historique` ne renvoie que des nombres et des étiquettes (modèle, compte, type d'agent, effort, identifiant de run) : ni tâche, ni rapport, ni transcription. Le texte venu des hooks (étiquettes comprises) est échappé à l'affichage et borné en longueur ; aucun attribut `style=` ni script en ligne (CSP).
+
+**Critères d'acceptation de l'Historique** : voir `STATUS.md` (« Mémoire de Claude »).
+
 ## Modèle de données
 
 **Fichiers.**
