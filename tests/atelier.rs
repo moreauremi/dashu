@@ -142,3 +142,19 @@ async fn la_page_taches_suit_le_langage_atelier() {
     // Les colonnes sont numérotées comme les cartes du Dashboard.
     assert!(css.contains("counter-increment: col;"));
 }
+
+/// Page Notes : ligne de 44 px à flèche, actions au survol seulement, liens
+/// du texte en pointillé, titre de l'éditeur en grand.
+#[test]
+fn les_notes_suivent_le_langage_atelier() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let row = between(&css, "\n.note-row {", "}").expect("ligne de note");
+    assert!(row.contains("min-height: 44px"));
+    assert!(css.contains(".note-row:hover::after {"));
+    let actions = between(&css, "\n.note-actions {", "\n.note-group-title").expect("actions");
+    assert!(actions.contains("@media (hover: hover)"));
+    let link = between(&css, "\n.prose a {", "}").expect("lien du texte");
+    assert!(link.contains("1px dotted"));
+    let title = between(&css, "input.note-title[type=\"text\"] {", "}").expect("titre");
+    assert!(title.contains("font-size: 48px") && title.contains("letter-spacing: -0.055em"));
+}
