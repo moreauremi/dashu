@@ -3,6 +3,7 @@
 #
 #   dashu-update                         télécharge la dernière version du canal
 #   dashu-update --depuis-les-sources    récupère le code et le compile
+#   dashu-update --commit <empreinte>    n'installe que ce commit (voir plus bas)
 #
 # Le canal (stable ou v1) est noté dans /etc/dashu/branch, le mode dans
 # /etc/dashu/source :
@@ -17,6 +18,15 @@
 # - Nouvelle version qui ne démarre pas : retour à l'ancien binaire et à la
 #   base d'avant la mise à jour.
 #
+# --commit <40 caractères hexadécimaux> (l'agent de validation, SPEC « Validation
+# des mises à jour sur l'iPhone ») : après la vérification de SHA256SUMS, le
+# commit du binaire téléchargé (dernier mot de `dashu version`) doit être
+# celui demandé. Sinon : « le canal … a changé », code 1, rien n'est installé
+# (une version plus récente a pu remplacer le canal depuis la validation). Mode
+# binaire seulement : en mode sources, l'option est refusée. Sans l'option,
+# rien ne change ; toute autre option est refusée (une faute de frappe sur
+# --commit ne doit jamais installer sans le contrôle).
+#
 # La version en service est notée dans /etc/dashu/deployed-commit (le commit
 # que donne `dashu version`).
 #
@@ -30,6 +40,26 @@ CANAL="$(cat /etc/dashu/branch 2>/dev/null || echo stable)"
 DEPLOYED=/etc/dashu/deployed-commit
 SHARE=/opt/dashu/share
 
+COMMIT="" SOURCES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --depuis-les-sources) SOURCES=1 ;;
+    --commit)
+      COMMIT="${2:-}"
+      [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+        printf -- '--commit demande l'\''empreinte complète du commit (40 caractères hexadécimaux, minuscules) : %q\n' "$COMMIT" >&2
+        exit 2
+      }
+      shift
+      ;;
+    *)
+      printf 'Option inconnue : %q (--depuis-les-sources ou --commit <empreinte>).\n' "$1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
 if [ -f /etc/dashu/source ]; then
   MODE="$(cat /etc/dashu/source)"
 elif [ -d /opt/dashu/src/.git ]; then
@@ -37,7 +67,11 @@ elif [ -d /opt/dashu/src/.git ]; then
 else
   MODE=binaire
 fi
-[ "${1:-}" = --depuis-les-sources ] && MODE=sources
+[ -z "$SOURCES" ] || MODE=sources
+if [ -n "$COMMIT" ] && [ "$MODE" != binaire ]; then
+  echo "--commit n'existe qu'en mode binaire : en mode sources, rien n'est installé."
+  exit 1
+fi
 
 healthy() {
   for _ in $(seq 1 20); do
@@ -143,6 +177,10 @@ if [ "$MODE" = binaire ]; then
   fi
   tar -xzf "$WORK/$NAME" -C "$WORK"
   NEW="$("$WORK/dashu/dashu" version)"
+  if [ -n "$COMMIT" ] && [ "${NEW##* }" != "$COMMIT" ]; then
+    echo "le canal $CANAL a changé (${NEW##* } au lieu de $COMMIT) : rien n'est installé"
+    exit 1
+  fi
   # Un binaire d'avant `dashu version` ne sait pas répondre : version inconnue.
   CURRENT="$(/usr/local/bin/dashu version 2>/dev/null || true)"
   if [ "$NEW" = "$CURRENT" ]; then

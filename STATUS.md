@@ -958,6 +958,14 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 - [ ] Règle de branche GitHub : ni force-push ni suppression sur `main` et `v1` ; la clé de déploiement ne crée ni ne met à jour d'autre branche que `v1`. Geste unique décrit dans le README ; à vérifier sur place (GitHub ne permet pas de limiter une clé de déploiement à une branche : approximation par ruleset).
 - [ ] `tests/deploy/atelier.sh` et `tests/deploy/memoire.sh` passent ; README à jour. Écrits ; `atelier.sh` passe sous Git Bash avec de faux outils, pas encore vu en CI ; README à jour (section « Atelier »).
 
+## Validation des mises à jour sur l'iPhone : avancement
+
+Demandée par Rémi le 12 décembre 2026, cahier des charges dans `SPEC.md` (« Validation des mises à jour sur l'iPhone »). **Étape 1 de l'ordre de livraison faite** (12 décembre 2026) : `dashu-update --commit`, `memoire-update --commit`, `creer.sh --sans-terminal`. Changement sensible (`deploy/lxc/`) : à relire avant de pousser. Les étapes 2 à 6 restent à faire.
+
+- [ ] `dashu-update --commit S` : autre commit refusé (code 1, rien d'installé), bon commit installé, « déjà à jour » si c'est celui en service, sans option comme avant, mode `sources` refusé, format et option inconnue refusés (code 2). Test : `tests/deploy/installation.sh`, étape « 3 bis » (section `update-commit`), qui tourne en root dans la CI. Vérifié ici seulement en local, sans root : les refus (format, option inconnue, mode `sources`, autre commit) contre une fausse archive servie en `file://`, et l'arrivée du bon commit jusqu'à « Mise à jour : … » ; l'installation elle-même est à confirmer en CI.
+- [ ] `memoire-update --commit S` : les mêmes cas, sauf le mode `sources` (il n'existe pas pour la mémoire). Test : `tests/deploy/memoire.sh`, étape « 7 bis » (partie complète, root, CI) ; les refus de format et d'option passent aussi dans la partie statique. Même réserve : le reste est à confirmer en CI.
+- [x] `creer.sh --sans-terminal` : aucun conteneur créé ; une étape qui poserait une question finit en ✘ sans attendre ; une relance sur un atelier complet finit en ✔. Testé avec de faux outils : `tests/deploy/atelier.sh --section creer-sans-terminal` (Tailscale non relié, clé GitHub sans écriture, compte non connecté, conteneur absent, atelier complet sans `/dev/tty`) ; la section `creer` passe toujours. À vérifier sur place, comme le reste de `creer.sh` : l'agent de l'hôte (étape 3).
+
 ## Écarts par rapport au cahier des charges
 
 - **Déploiement sans Docker.** La spec prévoyait Docker Compose (dashu + `cloudflared`). dashu tourne en binaire natif sous systemd dans un LXC, avec `cloudflared` installé comme service à côté : une couche de moins sur un vieux serveur. Le `Dockerfile` et le `docker-compose.yml` restent maintenus (l'image est construite par la CI) et décrits dans le README comme variante.

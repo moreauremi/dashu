@@ -3750,7 +3750,7 @@ Scripts existants :
 
 - [ ] `dashu-update --commit S` : binaire d'un autre commit, refus et rien d'installé ; bon commit, installé ; sans option, comme avant ; en mode `sources`, option refusée (test : `tests/deploy/installation.sh`, section `update-commit`)
 - [ ] `memoire-update --commit S` : les mêmes cas (test : `tests/deploy/memoire.sh`, section `update-commit`)
-- [ ] `creer.sh --sans-terminal` : aucun conteneur créé ; une étape qui poserait une question finit en ✘ sans attendre ; une relance sur un atelier complet finit en ✔ (test : `tests/deploy/atelier.sh`, section `creer-sans-terminal`)
+- [x] `creer.sh --sans-terminal` : aucun conteneur créé ; une étape qui poserait une question finit en ✘ sans attendre ; une relance sur un atelier complet finit en ✔ (test : `tests/deploy/atelier.sh`, section `creer-sans-terminal`)
 
 Page publiée (`tests/deploy/valider.sh`, contre un faux `curl` et un dépôt git de test) :
 

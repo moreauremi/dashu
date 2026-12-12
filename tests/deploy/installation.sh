@@ -11,7 +11,9 @@
 # 2. Connexion avec ce compte ; ancienne forme du script relancée : la
 #    configuration et la base ne bougent pas.
 # 3. dashu-update : « déjà à jour », archive abîmée refusée, nouvelle version
-#    installée, version qui ne démarre pas remplacée par la précédente.
+#    installée, version qui ne démarre pas remplacée par la précédente ;
+#    puis --commit (section update-commit) : autre commit refusé, format
+#    invalide et mode sources refusés, bon commit installé, sans option comme avant.
 # 4. Menu du script relancé : changer le mot de passe.
 #
 # Les versions sont servies par un petit serveur HTTP local
@@ -211,6 +213,52 @@ grep -q "L'ancienne version répond de nouveau" "$TMP/maj.log" || fail "dashu-up
 [ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "ancienne version non remise"
 [ "$(curl -fsS http://127.0.0.1:3000/health)" = ok ] || fail "/health après le retour arrière"
 connexion "$EMAIL" "$MDP" || fail "connexion après le retour arrière"
+
+etape "3 bis. dashu-update --commit (section update-commit)"
+C1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+C2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+# Le canal porte le commit C1 ; Rémi avait validé C2 : refus, rien n'est installé.
+archive_modifiee "9.9.11 $C1" oui "$TMP/c1.tar.gz"
+publier "$TMP/c1.tar.gz"
+AVANT_SHA="$(sha256sum /usr/local/bin/dashu)"
+CODE=0
+dashu-update --commit "$C2" >"$TMP/maj.log" 2>&1 || CODE=$?
+[ "$CODE" = 1 ] || fail "--commit d'un autre commit : code 1 attendu, reçu $CODE"
+grep -qF "a changé ($C1 au lieu de $C2) : rien n'est installé" "$TMP/maj.log" || fail "message du refus : $(cat "$TMP/maj.log")"
+[ "$(sha256sum /usr/local/bin/dashu)" = "$AVANT_SHA" ] || fail "le binaire a changé malgré le refus"
+[ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "la version a changé malgré le refus"
+[ "$(cat /etc/dashu/deployed-commit)" = essai ] || fail "deployed-commit a changé malgré le refus"
+# Un format invalide est refusé avant tout téléchargement.
+for mauvais in v1 "${C1:0:12}" "${C1^^}" "${C1}0"; do
+  if dashu-update --commit "$mauvais" >"$TMP/maj.log" 2>&1; then fail "--commit « $mauvais » accepté"; fi
+  [ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "--commit « $mauvais » : la version a changé"
+done
+# Une faute de frappe sur l'option ne doit jamais installer sans le contrôle.
+if dashu-update --comit "$C1" >"$TMP/maj.log" 2>&1; then fail "option inconnue acceptée"; fi
+[ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "option inconnue : la version a changé"
+# Mode sources : l'option est refusée, sans rien toucher.
+echo sources >/etc/dashu/source
+CODE=0
+dashu-update --commit "$C1" >"$TMP/maj.log" 2>&1 || CODE=$?
+echo binaire >/etc/dashu/source
+[ "$CODE" = 1 ] || fail "mode sources : code 1 attendu, reçu $CODE"
+grep -qF "--commit n'existe qu'en mode binaire" "$TMP/maj.log" || fail "mode sources : message : $(cat "$TMP/maj.log")"
+[ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "mode sources : la version a changé"
+# Le bon commit : installé.
+dashu-update --commit "$C1" | tee "$TMP/maj.log"
+grep -q "Mise à jour terminée" "$TMP/maj.log" || fail "--commit du bon commit : pas de mise à jour"
+[ "$(dashu version)" = "dashu 9.9.11 $C1" ] || fail "--commit : version non installée"
+[ "$(cat /etc/dashu/deployed-commit)" = "$C1" ] || fail "--commit : deployed-commit"
+connexion "$EMAIL" "$MDP" || fail "connexion après dashu-update --commit"
+# Déjà en service : « déjà à jour », code 0.
+dashu-update --commit "$C1" | tee "$TMP/maj.log"
+grep -q "Déjà à jour" "$TMP/maj.log" || fail "--commit du commit en service : « déjà à jour » attendu"
+# Sans l'option : comme avant.
+archive_modifiee "9.9.12 $C2" oui "$TMP/c2.tar.gz"
+publier "$TMP/c2.tar.gz"
+dashu-update | tee "$TMP/maj.log"
+[ "$(dashu version)" = "dashu 9.9.12 $C2" ] || fail "sans --commit : version non installée"
+connexion "$EMAIL" "$MDP" || fail "connexion après dashu-update sans option"
 
 etape "4. Menu : changer le mot de passe"
 repondre "$TMP/menu.log" 5 "$EMAIL" "$MDP2" "$MDP2" 6

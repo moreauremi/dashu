@@ -49,6 +49,13 @@
 #   - les jetons vont de `memoire-jeton creer` à `atelier-secret` par un seul
 #     tube : ni variable, ni argument, ni fichier, ni écran.
 #
+# Option --sans-terminal (SPEC, « Validation des mises à jour sur l'iPhone ») :
+# pour l'agent de l'hôte, qui n'a pas de terminal. Pas de contrôle de /dev/tty ;
+# aucun conteneur créé (« atelier » doit exister, sinon arrêt) ; une étape qui
+# poserait une question (Tailscale, clé GitHub, connexion d'un compte) finit
+# tout de suite en ✘, « à faire à la console : … », sans attendre. Le reste ne
+# change pas : une relance sur un atelier complet finit en ✔.
+#
 # Réglages possibles (variables d'environnement, pour un homelab différent) :
 #   ATELIER_PONT          pont réseau du conteneur (vmbr0)
 #
@@ -98,6 +105,7 @@ COMPTES=(compte1 compte2)
 # DEPOT_BRUT : https://raw.githubusercontent.com/moreauremi/dashu/<empreinte>,
 # fixé par --commit (main).
 DEPOT_BRUT=""
+SANS_TERMINAL=0
 GITHUB_DEPOT="moreauremi/dashu"
 GITHUB_LIEN_CLE="https://github.com/moreauremi/dashu/settings/keys/new"
 TUN_1="lxc.cgroup2.devices.allow: c 10:200 rwm"
@@ -129,6 +137,11 @@ die() {
 echec() {
   printf '    %s✘%s %s\n' "$ROUGE" "$NORMAL" "$*" >&2
   exit 1
+}
+# Pour --sans-terminal : une question qu'on ne peut pas poser. Écrit le ✘ ; à
+# l'appelant de sortir de l'étape (exit 1) ou de passer au suivant.
+a_la_console() { # a_la_console <ce qui manque> <le geste>
+  printf '    %s✘%s %s : à faire à la console : %s\n' "$ROUGE" "$NORMAL" "$1" "$2" >&2
 }
 question() { printf '\n%s%s>>> %s%s\n' "$GRAS" "$JAUNE" "$*" "$NORMAL"; }
 # Le texte venu d'un conteneur, sans caractère de contrôle (ni séquence
@@ -248,8 +261,9 @@ verifier_hote() {
     [ -n "$(type -P "$c")" ] || die "$c introuvable : ce script tourne sur l'hôte Proxmox (root@pve), pas dans un conteneur."
   done
   # Les trois questions se font sur le terminal, jamais sur l'entrée du
-  # script (curl | bash). Sans terminal : arrêt avant de rien créer.
-  if ! { : </dev/tty; } 2>/dev/null; then
+  # script (curl | bash). Sans terminal : arrêt avant de rien créer (sauf
+  # --sans-terminal, qui ne pose aucune question).
+  if [ "$SANS_TERMINAL" = 0 ] && ! { : </dev/tty; } 2>/dev/null; then
     die "Aucun terminal (/dev/tty) : lance la commande depuis la console ou une session SSH de l'hôte. Rien n'a été créé."
   fi
 }
@@ -264,6 +278,8 @@ choisir_numero() {
     EXISTE=1
     deja "conteneur « $NOM » : n° $CTID"
   else
+    [ "$SANS_TERMINAL" = 0 ] ||
+      die "Le conteneur « $NOM » n'existe pas : --sans-terminal ne crée aucun conteneur. Rien n'a été créé ; à faire à la console : lancer creer.sh sans --sans-terminal."
     local sortie
     sortie="$(pct status "$NUMERO_PREFERE" 2>&1 || true)"
     # Ni conteneur ni machine virtuelle sous ce numéro.
@@ -448,6 +464,10 @@ configurer_tailscale() {
   if [ "$etat" = Running ]; then
     deja "atelier sur le tailnet"
   else
+    if [ "$SANS_TERMINAL" = 1 ]; then
+      a_la_console "Tailscale n'est pas relié" "pct enter $CTID, puis tailscale up --hostname $NOM"
+      exit 1
+    fi
     question "QUESTION 1 sur 3 — Tailscale : ouvre le lien qui va s'afficher et relie l'atelier à ton compte (nom : atelier)."
     dans tailscale up --hostname "$NOM" </dev/tty 2>&1 | nettoyer_ecran >/dev/tty || echec "tailscale up n'a pas abouti."
     fait=1
@@ -762,6 +782,10 @@ configurer_github() {
     deja "clé de déploiement GitHub, accès en écriture"
     exit 3
   fi
+  if [ "$SANS_TERMINAL" = 1 ]; then
+    a_la_console "La clé de déploiement n'a pas l'accès en écriture au dépôt $GITHUB_DEPOT" "relance creer.sh sans --sans-terminal (il montre la clé à ajouter : $GITHUB_LIEN_CLE)"
+    exit 1
+  fi
   question "QUESTION 2 sur 3 — GitHub : ajoute cette clé de déploiement au dépôt $GITHUB_DEPOT."
   info "1. Ouvre : $GITHUB_LIEN_CLE"
   info "2. Title : atelier    Key : la ligne ci-dessous    coche « Allow write access »    Add key"
@@ -849,6 +873,11 @@ connexions() {
       fi
       continue
     fi
+    if [ "$SANS_TERMINAL" = 1 ]; then
+      a_la_console "$c n'est pas connecté" "pct enter $CTID, puis atelier-connexion $c"
+      tous=1
+      continue
+    fi
     question "QUESTION 3 sur 3 — connexion de $c : un lien à ouvrir, un code à coller."
     info "Dans le navigateur, choisis le compte Claude prévu pour $c."
     # Un vrai terminal pour claude auth login : lxc-attach (pct exec) ouvre
@@ -899,7 +928,8 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --commit) COMMIT="${2:-}" && shift ;;
-      *) die "Option inconnue : $1 (seule --commit <empreinte> existe)." ;;
+      --sans-terminal) SANS_TERMINAL=1 ;;
+      *) die "Option inconnue : $1 (--commit <empreinte> et --sans-terminal existent)." ;;
     esac
     shift
   done

@@ -54,6 +54,10 @@
 #   creer                creer.sh contre de faux pct, pvesh, pveam, pvesm, tailscale,
 #                        memoire-jeton (copie dont /etc/pve et /dev/tty pointent dans
 #                        le dossier du test) : relance, réparations, jetons, pièges ;
+#   creer-sans-terminal  creer.sh --sans-terminal (même faux Proxmox) : sans /dev/tty, aucun
+#                        conteneur créé, une étape qui poserait une question (Tailscale,
+#                        clé GitHub, connexion d'un compte) finit en ✘ sans attendre,
+#                        relance sur un atelier complet en ✔ ;
 #   atelier-installation install.sh --archive pour de vrai (CI, root, Linux) :
 #                        sudo bash tests/deploy/atelier.sh --archive <archive>.
 # Sans root, id, chown et install sont simulés (les droits et propriétaires ne
@@ -72,7 +76,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
-  atelier-ci atelier-ci-journal atelier-etat atelier-connexion atelier-serveur atelier-update creer)
+  atelier-ci atelier-ci-journal atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -2871,7 +2875,7 @@ sh_c() { # sh_c <ctid> <utilisateur> -c <script> sh [arguments…]
       mkdir -p "$(dirname "$mapped")"
       exec sh -c "$script" sh "$mapped" "$3" "$4"
       ;;
-    *BackendState*) echo Running; exit 0 ;;
+    *BackendState*) if [ -f "$ST/tailscale-arrete" ]; then echo Stopped; else echo Running; fi; exit 0 ;;
     *Self.Tags*) [ -f "$ST/sans-tag" ] || echo tag:atelier; exit 0 ;;
     *'.Peer[]'*)
       case "$2" in dashu) echo 100.64.0.25 ;; memoire) echo 100.64.0.24 ;; portfolio) echo 100.64.0.26 ;; esac
@@ -2907,7 +2911,8 @@ runuser_cmd() { # runuser_cmd <ctid> -u <utilisateur> -- <commande…>
       ;;
     sh) shift; sh_c "$c" "$u" "$@" ;;
     /usr/local/bin/atelier-portfolio) [ ! -e "$ST/portfolio-hors-ligne" ] || exit 1; exit 0 ;;
-    /usr/local/bin/atelier-* | claude) exit 0 ;;
+    claude) [ ! -f "$ST/non-connecte" ]; exit $? ;; # claude auth status
+    /usr/local/bin/atelier-*) exit 0 ;;
   esac
   echo "faux pct : commande runuser non prévue : $*" >&2
   exit 99
@@ -3508,6 +3513,98 @@ section_creer() {
   contient "$SORTIE" "pct enter 123" "récapitulatif"
   [ "$(compte 'pct create')" = 0 ] || fail "conteneur privilégié : pct create"
   ok "un conteneur privilégié n'est jamais complété : ✘ à l'étape 2, étapes suivantes non tentées, code non nul"
+}
+
+# ====================================================================
+# Section : creer-sans-terminal (creer.sh --sans-terminal, même faux Proxmox)
+# ====================================================================
+
+section_creer_sans_terminal() {
+  local T FAUX FIX ST0 ST TOK COMMIT_ESSAI=0123456789abcdef0123456789abcdef01234567 debut
+  etape "creer.sh --sans-terminal contre de faux pct, pvesh, pveam, pvesm, tailscale et memoire-jeton"
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  FIX="$T/fixture"
+  mkdir -p "$FAUX" "$FIX"
+  ecrire_faux_proxmox "$FAUX"
+  TOK="mem_$(printf 'c0ffee11%.0s' 1 2 3 4 5 6 7 8)"
+  printf '%s\n' "$TOK" > "$FIX/token"
+
+  # Comme dans la section creer, avec --sans-terminal : /etc/pve et /dev/tty pointent
+  # dans l'état ; ici, /dev/tty est absent (c'est le cas de l'agent de l'hôte).
+  lancer_sans_terminal() { # lancer_sans_terminal <état>
+    local st="$1"
+    sed -e "s#/etc/pve#$st/pve#g" -e "s#/dev/tty#$st/tty#g" deploy/atelier/creer.sh > "$st/creer.sh"
+    CODE=0
+    debut=$SECONDS
+    env FAUX_ST="$st" FAUX_FIX="$FIX" PATH="$FAUX:$PATH" \
+      timeout 120 bash "$st/creer.sh" --commit "$COMMIT_ESSAI" --sans-terminal > "$st/ecran.txt" 2>&1 < /dev/null || CODE=$?
+    SORTIE="$(cat "$st/ecran.txt")"
+  }
+  journal() { cat "$ST/appels.log" 2> /dev/null || true; }
+  nouvel_etat() { # nouvel_etat <nom> : copie de l'état de départ, sans /dev/tty
+    ST="$T/$1"
+    rm -rf "$ST"
+    cp -a "$ST0" "$ST"
+    rm -f "$ST/tty"
+    : > "$ST/appels.log"
+    : > "$ST/env.log"
+  }
+  # Une question qu'on ne peut pas poser : ✘ à l'étape $1, le texte « à faire à la
+  # console », aucune des commandes interactives $2, et pas d'attente.
+  refus_sans_question() { # refus_sans_question <étape> <libellé> <motif des commandes interdites>
+    [ "$CODE" != 0 ] || fail "$2 : creer.sh doit finir en erreur"
+    contient "$SORTIE" "✘ $1." "$2 : récapitulatif"
+    contient "$SORTIE" "à faire à la console" "$2"
+    absent "$SORTIE" ">>>" "$2 : une question a été posée"
+    ! journal | grep -qE "$3" || fail "$2 : commande interactive lancée : $(journal | grep -E "$3" | head -n 2)"
+    [ $((SECONDS - debut)) -lt 20 ] || fail "$2 : a attendu $((SECONDS - debut)) s"
+  }
+
+  ST0="$T/etat0"
+  etat_initial_creer "$ST0"
+
+  # -------- Atelier complet, sans /dev/tty : tout est « déjà fait », code 0.
+  nouvel_etat complet
+  lancer_sans_terminal "$ST"
+  [ "$CODE" = 0 ] || fail "atelier complet : code $CODE : $SORTIE"
+  ! grep -q '✘' <<< "$SORTIE" || fail "atelier complet : un ✘ : $SORTIE"
+  absent "$SORTIE" "Aucun terminal" "atelier complet"
+  contient "$SORTIE" "L'atelier est prêt" "atelier complet"
+  ! journal | grep -qE '^pct (create|set|start|reboot)' || fail "atelier complet : le conteneur a été modifié : $(journal | grep -E '^pct (create|set|start|reboot)')"
+  ok "atelier complet sans /dev/tty : étapes en ✔, code 0, rien de modifié"
+
+  # -------- Pas de conteneur « atelier » : arrêt, rien de créé.
+  nouvel_etat sans-atelier
+  : > "$ST/sans-atelier"
+  lancer_sans_terminal "$ST"
+  [ "$CODE" != 0 ] || fail "sans atelier : creer.sh doit s'arrêter"
+  contient "$SORTIE" "ne crée aucun conteneur" "sans atelier"
+  contient "$SORTIE" "Rien n'a été créé" "sans atelier"
+  ! journal | grep -qE '^pct (create|set|start|reboot)|^pct exec|^pvesm|^pveam' || fail "sans atelier : des commandes de création ont été lancées : $(journal | head -n 3)"
+  ok "sans conteneur atelier : arrêt, aucun pct create ni autre commande de création"
+
+  # -------- Chaque question devient un ✘ immédiat.
+  nouvel_etat tailscale-arrete
+  : > "$ST/tailscale-arrete"
+  lancer_sans_terminal "$ST"
+  refus_sans_question 4 "Tailscale non relié" 'tailscale up'
+  contient "$SORTIE" "tailscale up --hostname atelier" "Tailscale non relié : le geste"
+
+  nouvel_etat github-sans-ecriture
+  : > "$ST/pas-ecriture"
+  lancer_sans_terminal "$ST"
+  refus_sans_question 8 "clé GitHub sans écriture" 'tailscale up'
+  contient "$SORTIE" "settings/keys/new" "clé GitHub : le geste"
+
+  nouvel_etat compte-non-connecte
+  : > "$ST/non-connecte"
+  lancer_sans_terminal "$ST"
+  refus_sans_question 10 "compte non connecté" 'atelier-connexion compte[12]$'
+  contient "$SORTIE" "atelier-connexion compte1" "compte non connecté : le geste"
+  contient "$SORTIE" "atelier-connexion compte2" "compte non connecté : le second compte aussi"
+  grep -qE '✔ 9\. ' <<< "$SORTIE" || fail "compte non connecté : les étapes indépendantes doivent continuer"
+  ok "Tailscale non relié, clé GitHub refusée, compte non connecté : ✘ tout de suite avec « à faire à la console », aucune question, aucune attente"
 }
 
 # ====================================================================

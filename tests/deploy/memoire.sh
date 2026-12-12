@@ -104,6 +104,22 @@ else
   echo "systemd-analyze absent : unités seulement lues"
 fi
 
+etape "Statique : update-commit, arguments refusés avant toute action"
+# --commit veut 40 caractères hexadécimaux en minuscules ; toute autre option
+# est refusée (code 2), sans toucher à rien : ces refus passent avant le
+# contrôle de root et avant tout téléchargement.
+C40=0123456789abcdef0123456789abcdef01234567
+for s in deploy/memoire/memoire-update deploy/lxc/dashu-update; do
+  for arg in "--commit" "--commit v1" "--commit ${C40:0:39}" "--commit ${C40}0" "--commit ${C40^^}" \
+    "--commit ${C40:0:39}g" "--comit $C40" "$C40"; do
+    CODE=0
+    # shellcheck disable=SC2086 # le découpage de $arg en mots est voulu
+    SORTIE="$(bash "$s" $arg 2>&1 </dev/null)" || CODE=$?
+    [ "$CODE" = 2 ] || fail "$s $arg : code 2 attendu, reçu $CODE : $SORTIE"
+  done
+done
+echo "memoire-update et dashu-update : --commit mal formé et options inconnues refusés (code 2)"
+
 etape "Statique : install.sh"
 INSTALL=deploy/memoire/install.sh
 grep -q -- '--archive' "$INSTALL" || fail "install.sh : option --archive"
@@ -585,6 +601,44 @@ grep -q "L'ancienne version répond de nouveau" "$WORK/maj.log" || fail "memoire
 [ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "ancienne version non remise"
 attendre_sante || fail "/health après le retour arrière"
 appel "$JETON_LECTURE" lire '{"slugs":["essai-ci-2"]}' | reussi || fail "lire après le retour arrière"
+
+etape "7 bis. memoire-update --commit (section update-commit)"
+C1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+C2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+# Le canal porte le commit C1 ; Rémi avait validé C2 : refus, rien n'est installé.
+archive_modifiee "9.9.11 $C1" oui "$WORK/c1.tar.gz"
+publier "$WORK/c1.tar.gz"
+AVANT_SHA="$(sha256sum /usr/local/bin/dashu)"
+CODE=0
+memoire-update --commit "$C2" >"$WORK/maj.log" 2>&1 || CODE=$?
+[ "$CODE" = 1 ] || fail "--commit d'un autre commit : code 1 attendu, reçu $CODE"
+grep -qF "a changé ($C1 au lieu de $C2) : rien n'est installé" "$WORK/maj.log" || fail "message du refus : $(cat "$WORK/maj.log")"
+[ "$(sha256sum /usr/local/bin/dashu)" = "$AVANT_SHA" ] || fail "le binaire a changé malgré le refus"
+[ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "la version a changé malgré le refus"
+[ "$(cat /etc/memoire/deployed-commit)" = essai ] || fail "deployed-commit a changé malgré le refus"
+# Un format invalide est refusé avant tout téléchargement.
+for mauvais in v1 "${C1:0:12}" "${C1^^}" "${C1}0"; do
+  if memoire-update --commit "$mauvais" >"$WORK/maj.log" 2>&1; then fail "--commit « $mauvais » accepté"; fi
+  [ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "--commit « $mauvais » : la version a changé"
+done
+# Une faute de frappe sur l'option ne doit jamais installer sans le contrôle.
+if memoire-update --comit "$C1" >"$WORK/maj.log" 2>&1; then fail "option inconnue acceptée"; fi
+[ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "option inconnue : la version a changé"
+# Le bon commit : installé.
+memoire-update --commit "$C1" | tee "$WORK/maj.log"
+grep -q "Mise à jour terminée" "$WORK/maj.log" || fail "--commit du bon commit : pas de mise à jour"
+[ "$(/usr/local/bin/dashu version)" = "dashu 9.9.11 $C1" ] || fail "--commit : version non installée"
+[ "$(cat /etc/memoire/deployed-commit)" = "$C1" ] || fail "--commit : deployed-commit"
+attendre_sante || fail "/health après memoire-update --commit"
+# Déjà en service : « déjà à jour », code 0.
+memoire-update --commit "$C1" | tee "$WORK/maj.log"
+grep -q "Déjà à jour" "$WORK/maj.log" || fail "--commit du commit en service : « déjà à jour » attendu"
+# Sans l'option : comme avant.
+archive_modifiee "9.9.12 $C2" oui "$WORK/c2.tar.gz"
+publier "$WORK/c2.tar.gz"
+memoire-update | tee "$WORK/maj.log"
+[ "$(/usr/local/bin/dashu version)" = "dashu 9.9.12 $C2" ] || fail "sans --commit : version non installée"
+attendre_sante || fail "/health après memoire-update sans option"
 
 etape "8. Relance de install.sh sur une machine installée"
 AVANT="$(sha256sum /etc/memoire/memoire.env)"

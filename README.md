@@ -578,6 +578,8 @@ Le script télécharge la dernière version du canal (noté dans `/etc/dashu/bra
 
 Le mode est noté dans `/etc/dashu/source`. En mode `sources` (un serveur installé avant les binaires, avec le code dans `/opt/dashu/src`), le script récupère la branche et recompile, comme avant : 10 à 20 minutes ; si la compilation échoue, rien ne change en service. `dashu-update --depuis-les-sources` force ce mode une fois.
 
+`dashu-update --commit <empreinte>` (40 caractères hexadécimaux, en minuscules) n'installe que ce commit : après la vérification de `SHA256SUMS`, le commit du binaire téléchargé (dernier mot de `dashu version`) doit être celui demandé, sinon le script écrit « le canal v1 a changé (X au lieu de S) : rien n'est installé » et sort avec le code 1, sans rien changer. Une empreinte mal formée sort avec le code 2, et l'option est refusée en mode `sources`. Toute autre option est refusée (code 2) : une faute de frappe ne doit jamais installer sans ce contrôle. Sans l'option, rien ne change. C'est ce que l'agent de validation utilisera (SPEC, « Validation des mises à jour sur l'iPhone ») pour qu'une version poussée entre le « Oui » de Rémi et la mise à jour ne passe pas sans validation. Un `dashu-update` d'avant cette version ignore l'option : une première mise à jour normale, sans option, doit d'abord l'apporter.
+
 **Passer un serveur qui compile aux binaires.** Avant, relever les mesures (temps de réponse et mémoire, comme dans STATUS) pour les comparer après :
 
 ```bash
@@ -989,7 +991,7 @@ memoire-epingler --retirer <slug>
 
 ### 7. Exploitation
 
-- **Mise à jour** : `memoire-update`. Le service ne change qu'à ce moment, pas à chaque version de dashu. Même principe que `dashu-update` : empreinte vérifiée, instantané de l'index, contrôle de `/health`, retour à l'ancien binaire si le nouveau ne répond pas.
+- **Mise à jour** : `memoire-update`. Le service ne change qu'à ce moment, pas à chaque version de dashu. Même principe que `dashu-update` : empreinte vérifiée, instantané de l'index, contrôle de `/health`, retour à l'ancien binaire si le nouveau ne répond pas. `memoire-update --commit <empreinte>` fait comme `dashu-update --commit` (même contrôle, mêmes codes de sortie).
 - **Sauvegarde** : chaque nuit à 3 h 45 (heure du conteneur, UTC par défaut), `memoire-backup.timer` copie l'index (copie à chaud, vérifiée) et le vault (un instantané complet par nuit, où un fichier inchangé est un lien dur vers la veille) dans `/var/backups/memoire`, 14 jours ; celles d'avant une mise à jour ou une restauration, 30 jours. Ce dossier est à root en 0700 : le service, qui écrit dans le vault, ne peut ni y lire ni y poser de lien. Les runs ne sont pas sauvegardés. Lancer à la main : `memoire-backup`.
 - **Restauration** : `memoire-restore` liste les sauvegardes ; `memoire-restore <fichier>` remet un index et son vault. L'état actuel est d'abord sauvegardé, et le service d'avant revient tout seul s'il ne répond pas ensuite.
 - **Réindexation** : `dashu memoire reindexer` (sous l'utilisateur `memoire`, avec `/etc/memoire/memoire.env`) reconstruit l'index à partir du vault et des runs. Les jetons et les relevés de quota restent ; les compteurs de lecture repartent de zéro.
@@ -1031,6 +1033,8 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 L'orchestrateur du PC donne la commande toute prête, `C` rempli. **Choisir `C`** : le dernier commit de `v1` qui touche `deploy/`, une fois relu (sur le PC, `git log -1 --format=%H origin/v1 -- deploy/`). Pour passer d'un `C` à un plus récent, relire d'abord ce qui a changé : `git log -p <ancien C>..<nouveau C> -- deploy/`. Tout ce que le script fait installer vient de ce même commit : `install.sh` de l'atelier (qui prend ses fichiers dans l'archive des sources de ce commit, `github.com/moreauremi/dashu/archive/<C>.tar.gz`) et `memoire-admin`, posé tel quel dans le conteneur memoire.
 
 Il crée le conteneur (Debian 13, non privilégié, 2 cœurs, 6 Go de mémoire et 2 Go d'échange, 8 Go sur `local-lvm`, 40 Go sur `ssd2` pour `/srv/atelier`), y installe Claude Code, Chromium (paquets Debian `chromium` et `chromium-headless-shell`, ce dernier pour les captures d'écran de Playwright : le premier ne démarre pas dans le bac à sable) et ses scripts, pose les jetons de la mémoire sans jamais les afficher, crée les clés SSH vers dashu et la mémoire, démarre les services, puis finit sur un récapitulatif `✔` / `✘`. Il se relance sans risque : ce qui existe est noté « déjà fait », ce qui manque est remis, les données de `/srv/atelier` ne bougent jamais. Il lit ses réponses sur le terminal : sans terminal, il s'arrête avant de rien créer.
+
+`--sans-terminal` (pour l'agent de l'hôte, qui n'a pas de terminal : `… | bash -s -- --commit "$C" --sans-terminal`) ne contrôle pas `/dev/tty` et ne crée aucun conteneur : le conteneur `atelier` doit exister, sinon arrêt. Une étape qui poserait une question (Tailscale, clé GitHub, connexion d'un compte) finit tout de suite en `✘ … à faire à la console : …`, sans attendre, l'attente de 10 minutes de GitHub comprise. Le reste ne change pas : sur un atelier complet, la relance finit en `✔`.
 
 Il ne pose que trois questions, dans cet ordre :
 

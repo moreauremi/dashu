@@ -259,7 +259,8 @@ jobs:
           tar -tzf "dashu-${{ matrix.arch }}-linux.tar.gz"
       # Le script d'installation et dashu-update, pour de vrai, sur cette
       # machine jetable et avec cette archive : questions dans un terminal
-      # simulé, connexion, mises à jour, retour arrière, archive abîmée.
+      # simulé, connexion, mises à jour, retour arrière, archive abîmée, et
+      # dashu-update --commit (autre commit refusé, bon commit installé).
       - name: Installation et mises à jour (scripts du serveur)
         timeout-minutes: 20
         run: |
@@ -269,7 +270,7 @@ jobs:
       # jetable, avec la même archive : install.sh sans Tailscale, /health,
       # écoute sur 127.0.0.1:3100 seulement, trois jetons, MCP (écrire puis
       # lire), bac à sable systemd, sauvegarde, restauration, memoire-update
-      # (déjà à jour, archive abîmée, nouvelle version, retour arrière).
+      # (déjà à jour, archive abîmée, nouvelle version, retour arrière, --commit).
       - name: Mémoire de Claude, installation, sauvegarde et mises à jour
         timeout-minutes: 15
         run: |

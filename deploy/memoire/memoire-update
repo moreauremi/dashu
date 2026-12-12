@@ -2,6 +2,7 @@
 # Met à jour la mémoire (le binaire dashu qui porte `dashu memoire`).
 #
 #   memoire-update
+#   memoire-update --commit <empreinte>    n'installe que ce commit (voir plus bas)
 #
 # Le service ne change qu'au lancement de cette commande : ni la sortie d'une
 # nouvelle version de dashu ni la CI ne touchent au conteneur. Le canal
@@ -20,6 +21,14 @@
 #   à l'ancien binaire et à l'index d'avant. Le vault n'est jamais touché :
 #   ce sont des fichiers, et l'index se reconstruit (dashu memoire reindexer).
 #
+# --commit <40 caractères hexadécimaux> (l'agent de validation, SPEC « Validation
+# des mises à jour sur l'iPhone ») : après la vérification de SHA256SUMS, le
+# commit du binaire téléchargé (dernier mot de `dashu version`) doit être
+# celui demandé. Sinon : « le canal … a changé », code 1, rien n'est installé
+# (une version plus récente a pu remplacer le canal depuis la validation). Sans
+# l'option, rien ne change ; toute autre option est refusée (une faute de
+# frappe sur --commit ne doit jamais installer sans le contrôle).
+#
 # DASHU_TELECHARGEMENT remplace l'adresse du dossier qui contient les
 # archives et SHA256SUMS (tests de la CI, tests/deploy/memoire.sh).
 set -euo pipefail
@@ -31,6 +40,25 @@ DEPLOYED=/etc/memoire/deployed-commit
 SHARE=/opt/memoire/share
 DB=/var/lib/memoire/index.db
 SAUVEGARDES=/var/backups/memoire
+
+COMMIT=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --commit)
+      COMMIT="${2:-}"
+      [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || {
+        printf -- '--commit demande l'\''empreinte complète du commit (40 caractères hexadécimaux, minuscules) : %q\n' "$COMMIT" >&2
+        exit 2
+      }
+      shift
+      ;;
+    *)
+      printf 'Option inconnue : %q (--commit <empreinte> seulement).\n' "$1" >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
 
 [ "$(id -u)" -eq 0 ] || {
   echo "À lancer en root (sudo memoire-update)." >&2
@@ -178,6 +206,10 @@ if ! (cd "$WORK" && grep "  $NAME\$" SHA256SUMS | sha256sum -c --quiet -); then
 fi
 tar -xzf "$WORK/$NAME" -C "$WORK"
 NEW="$("$WORK/dashu/dashu" version)"
+if [ -n "$COMMIT" ] && [ "${NEW##* }" != "$COMMIT" ]; then
+  echo "le canal $CANAL a changé (${NEW##* } au lieu de $COMMIT) : rien n'est installé"
+  exit 1
+fi
 CURRENT="$(/usr/local/bin/dashu version 2>/dev/null || true)"
 if [ "$NEW" = "$CURRENT" ]; then
   echo "Déjà à jour : $CURRENT"
