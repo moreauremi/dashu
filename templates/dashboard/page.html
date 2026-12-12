@@ -5,12 +5,13 @@
     static/js/dashboard.js) : la grille, rechargée après un ajout, le garde. -#}
 <div class="dash" data-dash>
   <header class="page-head dash-head">
-    {#- La date fait le titre ; la salutation (demandée par la spec) passe dessous. -#}
+    {#- La date fait le titre ; la salutation (demandée par la spec) passe en
+        surtitre, au-dessus. data-greeting : la démo statique (demo.js) la
+        recalcule à l'heure de la visite, la page ayant été écrite à la
+        construction. -#}
     <div>
+      <p class="dash-eyebrow"><span data-greeting>{{ greeting }}</span> · {{ shell.active.name }}</p>
       <h1 class="cap-first">{{ date }}</h1>
-      {#- data-greeting : la démo statique (demo.js) la recalcule à l'heure
-          de la visite, la page ayant été écrite à la construction. -#}
-      <p class="muted"><span data-greeting>{{ greeting }}</span> · {{ shell.active.name }}</p>
     </div>
     <div class="dash-head-end">
       {#- L'heure est rendue par le serveur puis tenue à jour par app.js. -#}

@@ -304,3 +304,24 @@ async fn le_catalogue_des_widgets_garde_sa_marge() {
     assert!(css.contains("ul.dash-options {"));
     assert!(!css.contains("\n.dash-options {"));
 }
+
+/// Style « Atelier » : la salutation est un surtitre, posé au-dessus de la
+/// date qui fait le titre, et la trame de l'en-tête reste attachée à `.dash`
+/// (pas de surcouche `:has([data-dash])`).
+#[tokio::test]
+async fn l_entete_a_son_surtitre_au_dessus_de_la_date() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let page = alice.get("/").await;
+    let eyebrow = page.body.find("class=\"dash-eyebrow\"").expect("surtitre");
+    let title = page.body[eyebrow..]
+        .find("<h1")
+        .expect("titre après le surtitre");
+    // Salutation puis espace, dans le surtitre (avant le titre).
+    assert!(page.body[eyebrow..eyebrow + title].contains("data-greeting"));
+
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    assert!(css.contains(".dash::before {"));
+    assert!(!css.contains(":has([data-dash])"));
+}
