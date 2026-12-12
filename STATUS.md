@@ -226,6 +226,13 @@ Hors cible mais téléchargés : la police de l'interface (36 Ko) et le sprite d
 
 **Depuis le 12 décembre 2026 (habillage « Atelier », phase 1).** Les polices ont changé : Inter (48 Ko en latin, 85 Ko de latin-ext chargé seulement si un caractère l'exige) et IBM Plex Mono (15 Ko en 400, 15 Ko en 600), à la place de Rethink Sans (36 Ko) et JetBrains Mono (40 Ko). Le mono sert désormais partout (dates, compteurs, boutons) : une page ordinaire télécharge environ 63 Ko de polices, contre 36 Ko. `app.css` passe de 34 Ko à 38 Ko en gzip -9 (mesuré sur le fichier source, sans les classes de l'agenda de `build.rs`) : une page hors éditeur reste sous la cible de 60 Ko (environ 46 Ko estimés, HTML + CSS + JS). Lighthouse n'a pas été relancé : les scores ci-dessus datent d'avant l'habillage.
 
+**Habillage « Atelier », phase 2 (12 décembre 2026) : micro-interactions, Tâches, Notes, Fichiers.** Nouveau fichier `static/js/atelier.js` (13 Ko, 5 Ko en gzip) ; `app.css` passe à 41 Ko en gzip -9 : une page ordinaire reste sous la cible de 60 Ko (environ 54 Ko estimés, HTML + CSS + JS), mais avec peu de marge.
+- [x] Case cochée, ajout rapide, chiffres qui roulent, silhouette, fenêtres : animations mesurées dans Chrome sans écran avec `document.getAnimations()` et un échantillonnage toutes les 10 ms (case du widget, du Kanban et des sous-tâches : remplacement à environ 330 ms après le clic ; ajout : dissolution de 220 ms puis remplacement ; silhouette : 400 à 640 ms à l'écran, du premier au dernier widget). Avec « Réduire les animations » du système, et avec le réglage du compte : aucune animation, remplacement immédiat, aucun `data-new` ni ✓.
+- [x] Une action qui recharge la même page (case du Kanban, ajout) ne rejoue pas l'entrée de page (`data-still` sur `#app`).
+- [x] Le point « en cours » du Dashboard ne boucle plus (décision de Rémi) : la silhouette de chargement est la seule animation sans fin voulue par l'habillage.
+- [x] Tâches (Kanban, détail), Notes (liste, éditeur, texte rendu), Fichiers (liste, aperçu, partage, corbeille) vus en 1 440 px sombre et clair, et en 375 px ; tests `tests/atelier.rs`.
+- [ ] Au doigt et sur l'iPhone : poignée du Kanban, actions des lignes (visibles sans survol), entrée de page. Agenda, Outils, Réglages, connexion, partage public, 1Life, Mémoire, erreur et guide de style restent à passer (phase 3) : leur titre de page est déjà en grand, le reste est encore l'ancien dessin.
+
 Moyens imposés par la spec : compilation `release` avec LTO (fait), empreinte dans le nom des fichiers statiques et cache d'un an (fait, testé), compression brotli/gzip (fait), CodeMirror uniquement sur la page éditeur (fait), SQLite en mode WAL (fait).
 
 ## Dossiers : avancement
