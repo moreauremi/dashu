@@ -17,9 +17,15 @@
 
 use std::collections::BTreeMap;
 
-use super::modele::{Historique, HistoriqueLigne, UsageTotaux};
+use super::modele::{Historique, HistoriqueLigne, RunResume, UsageTotaux};
 use super::pages::thousands;
+use super::prix;
+use crate::config::TarifsModele;
 use crate::time;
+
+/// « 0,01 $ », « 0,184 $ » : le montant d'un coût estimé (le même texte que
+/// 1Life).
+pub use crate::onelife::generation::money as argent;
 
 /// Secondes dans un jour.
 pub const JOUR: i64 = 86_400;
@@ -83,8 +89,15 @@ pub fn fenetre(periode: Periode, now: i64) -> (i64, i64) {
 /// (`/api/runs`) sert au nombre de runs, à la part d'échecs et à la durée
 /// médiane : une ligne de `/api/historique` compte un run une fois par
 /// (modèle, palier), donc deux fois s'il en a changé.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunLeger {
+    /// `AAAA-MM-JJ/HHMMSS-agent`.
+    pub id: String,
+    pub titre: String,
+    pub agent: String,
+    pub modele: String,
+    /// Les tokens du run, sans détail par modèle (voir `prix::cout_run`).
+    pub usage: Option<UsageTotaux>,
     pub debut: i64,
     /// Secondes ; absente tant que le run n'est pas fini.
     pub duree: Option<i64>,
@@ -92,9 +105,14 @@ pub struct RunLeger {
     pub compte: String,
 }
 
-impl From<&super::modele::RunResume> for RunLeger {
-    fn from(r: &super::modele::RunResume) -> Self {
+impl From<&RunResume> for RunLeger {
+    fn from(r: &RunResume) -> Self {
         Self {
+            id: r.id.clone(),
+            titre: r.titre.clone(),
+            agent: r.agent_type.clone(),
+            modele: r.modele.clone(),
+            usage: r.usage,
             debut: r.debut,
             duree: r.fin.map(|fin| (fin - r.debut).max(0)),
             echec: r.statut == "echec",
@@ -125,9 +143,23 @@ pub struct Tokens {
     /// Cache écrit pour 5 minutes et pour 1 heure.
     pub cache_ecrit: i64,
     pub cache_lu: i64,
+    /// Coût estimé des lignes qui ont un tarif, en millionièmes de dollar.
+    pub cout: i64,
+    /// Tokens des lignes sans tarif (modèle inconnu) : hors du coût.
+    pub non_chiffres: i64,
 }
 
 impl Tokens {
+    /// Ajoute une ligne de l'API : ses tokens, et son coût ou, sans tarif,
+    /// ses tokens non chiffrés.
+    fn ajouter_ligne(&mut self, l: &HistoriqueLigne, tarifs: &[TarifsModele]) {
+        self.ajouter(&l.usage);
+        match prix::cout(tarifs, &l.modele, &l.palier, &l.usage) {
+            Some(c) => self.cout += c,
+            None => self.non_chiffres += prix::tokens(&l.usage),
+        }
+    }
+
     /// Ajoute un usage ; un nombre négatif venu du service compte zéro.
     fn ajouter(&mut self, u: &UsageTotaux) {
         let pos = |n: i64| n.max(0);
@@ -146,6 +178,27 @@ impl Tokens {
         self.reflexion += autre.reflexion;
         self.cache_ecrit += autre.cache_ecrit;
         self.cache_lu += autre.cache_lu;
+        self.cout += autre.cout;
+        self.non_chiffres += autre.non_chiffres;
+    }
+
+    /// Le coût en « 0,45 $ » ; « – » quand rien n'a de tarif.
+    pub fn cout_court(&self) -> String {
+        if self.cout == 0 && self.non_chiffres > 0 {
+            "–".into()
+        } else {
+            argent(self.cout)
+        }
+    }
+
+    /// Le coût d'une ligne de tableau : « sans tarif » en entier, ou le coût
+    /// suivi de ce qui n'est pas chiffré.
+    pub fn cout_texte(&self) -> String {
+        match (self.cout, self.non_chiffres) {
+            (_, 0) => argent(self.cout),
+            (0, _) => "sans tarif".into(),
+            (c, n) => format!("{} + {} sans tarif", argent(c), compact(n)),
+        }
     }
 
     /// Ce que les graphiques dessinent : le cache lu écraserait tout le
@@ -194,6 +247,16 @@ impl Cartes {
         self.duree_mediane
             .map_or("–".into(), super::pages::duration_label)
     }
+
+    /// Le coût estimé moyen d'un run : le total sur le nombre de runs de la
+    /// liste ; « – » sans run ou sans coût.
+    pub fn cout_moyen_texte(&self) -> String {
+        if self.runs > 0 && self.tokens.cout > 0 {
+            argent((self.tokens.cout + self.runs / 2) / self.runs)
+        } else {
+            "–".into()
+        }
+    }
 }
 
 /// Un jour de la période.
@@ -205,6 +268,26 @@ pub struct Jour {
     pub libelle: String,
     pub tokens: Tokens,
     pub runs: i64,
+    /// Coût estimé du jour par modèle de la légende (`Vue::legende_cout`).
+    pub couts: Vec<i64>,
+}
+
+/// Un modèle du graphique de coût : sa couleur et son nom.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LegendeModele {
+    pub classe: &'static str,
+    pub nom: String,
+}
+
+/// Un run parmi les plus chers de la période.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunCher {
+    pub href: String,
+    pub titre: String,
+    pub compte: String,
+    pub agent: String,
+    pub modele: String,
+    pub cout: String,
 }
 
 /// Une ligne d'un regroupement (un modèle, un compte…).
@@ -234,6 +317,11 @@ pub struct Vue {
     pub jours: Vec<Jour>,
     pub histo_tokens: Histo,
     pub histo_runs: Histo,
+    /// Coût par jour, empilé par modèle.
+    pub histo_cout: Histo,
+    pub legende_cout: Vec<LegendeModele>,
+    /// Les runs les plus chers, du plus cher au moins cher.
+    pub chers: Vec<RunCher>,
     pub groupes: Vec<Groupes>,
     /// Rien à montrer sur la période.
     pub vide: bool,
@@ -242,7 +330,13 @@ pub struct Vue {
 }
 
 /// Construit la vue d'une période, pour un compte ou pour tous.
-pub fn construire(stats: &Statistiques, periode: Periode, compte: Option<&str>, now: i64) -> Vue {
+pub fn construire(
+    stats: &Statistiques,
+    periode: Periode,
+    compte: Option<&str>,
+    now: i64,
+    tarifs: &[TarifsModele],
+) -> Vue {
     let (depuis, jusqua) = fenetre(periode, now);
     let dans = |t: i64| (depuis..jusqua).contains(&t);
     let lignes: Vec<&HistoriqueLigne> = stats
@@ -263,6 +357,7 @@ pub fn construire(stats: &Statistiques, periode: Periode, compte: Option<&str>, 
         duree_mediane: mediane(runs.iter().filter_map(|r| r.duree).collect()),
         tokens: Tokens::default(),
     };
+    let legende_cout = legende_cout(&lignes, tarifs);
     let mut jours: Vec<Jour> = (0..periode.jours())
         .map(|i| {
             let jour = depuis + i * JOUR;
@@ -271,14 +366,24 @@ pub fn construire(stats: &Statistiques, periode: Periode, compte: Option<&str>, 
                 libelle: time::day_month_short(time::paris_date(jour)),
                 tokens: Tokens::default(),
                 runs: 0,
+                couts: vec![0; legende_cout.len()],
             }
         })
         .collect();
     for l in &lignes {
-        cartes.tokens.ajouter(&l.usage);
-        jours[((l.jour - depuis) / JOUR) as usize]
-            .tokens
-            .ajouter(&l.usage);
+        cartes.tokens.ajouter_ligne(l, tarifs);
+        let jour = &mut jours[((l.jour - depuis) / JOUR) as usize];
+        jour.tokens.ajouter_ligne(l, tarifs);
+        if let Some(c) = prix::cout(tarifs, &l.modele, &l.palier, &l.usage) {
+            // Un modèle hors de la légende va dans « Autres », la dernière.
+            let place = legende_cout
+                .iter()
+                .position(|m| m.nom == l.modele)
+                .unwrap_or(legende_cout.len().saturating_sub(1));
+            if let Some(case) = jour.couts.get_mut(place) {
+                *case += c;
+            }
+        }
     }
     // Les runs du jour viennent de la liste des runs, rangée dans le même
     // jour UTC que les tokens du jour.
@@ -287,11 +392,12 @@ pub fn construire(stats: &Statistiques, periode: Periode, compte: Option<&str>, 
     }
 
     let groupes = vec![
-        grouper("modèle", "Modèle", &lignes, |l| &l.modele),
-        grouper("compte", "Compte", &lignes, |l| &l.compte),
-        grouper("type d'agent", "Agent", &lignes, |l| &l.agent),
-        grouper("effort", "Effort", &lignes, |l| &l.effort),
+        grouper("modèle", "Modèle", &lignes, tarifs, |l| &l.modele),
+        grouper("compte", "Compte", &lignes, tarifs, |l| &l.compte),
+        grouper("type d'agent", "Agent", &lignes, tarifs, |l| &l.agent),
+        grouper("effort", "Effort", &lignes, tarifs, |l| &l.effort),
     ];
+    let chers = runs_chers(&runs, tarifs);
 
     let mut avertissement = Vec::new();
     if stats.historique.tronque {
@@ -308,12 +414,83 @@ pub fn construire(stats: &Statistiques, periode: Periode, compte: Option<&str>, 
         compte: compte.map(str::to_string),
         histo_tokens: histo_tokens(&jours),
         histo_runs: histo_runs(&jours),
+        histo_cout: histo_cout(&jours, &legende_cout),
+        legende_cout,
+        chers,
         vide: cartes.runs == 0 && cartes.tokens.vide(),
         cartes,
         jours,
         groupes,
         avertissement: (!avertissement.is_empty()).then(|| avertissement.join(" ")),
     }
+}
+
+/// Modèles distincts dessinés au plus dans le graphique de coût ; le reste
+/// est regroupé en « Autres ».
+const MODELES_COUT_MAX: usize = 4;
+/// Une couleur par modèle de la légende, « Autres » comprise.
+pub const CLASSES_MODELES: [&str; MODELES_COUT_MAX + 1] =
+    ["hist-m1", "hist-m2", "hist-m3", "hist-m4", "hist-m5"];
+
+/// Les modèles du graphique de coût : les plus chers de la période, puis
+/// « Autres » s'il en reste. Un modèle sans tarif n'a pas de coût à dessiner.
+fn legende_cout(lignes: &[&HistoriqueLigne], tarifs: &[TarifsModele]) -> Vec<LegendeModele> {
+    let mut par_modele: BTreeMap<&str, i64> = BTreeMap::new();
+    for l in lignes {
+        if let Some(c) = prix::cout(tarifs, &l.modele, &l.palier, &l.usage).filter(|&c| c > 0) {
+            *par_modele.entry(&l.modele).or_default() += c;
+        }
+    }
+    let mut tries: Vec<(&str, i64)> = par_modele.into_iter().collect();
+    tries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+    let plus = tries.len() > MODELES_COUT_MAX;
+    let mut noms: Vec<String> = tries
+        .iter()
+        .take(MODELES_COUT_MAX)
+        .map(|(nom, _)| nom.to_string())
+        .collect();
+    if plus {
+        noms.push("Autres".into());
+    }
+    noms.into_iter()
+        .zip(CLASSES_MODELES)
+        .map(|(nom, classe)| LegendeModele { classe, nom })
+        .collect()
+}
+
+/// Runs montrés au plus dans « les plus chers ».
+const CHERS_MAX: usize = 10;
+/// Titre d'un run coupé à cette longueur, en caractères.
+const TITRE_MAX: usize = 80;
+
+/// Les runs les plus chers, du plus cher au moins cher (à égalité, le plus
+/// récent) ; un run sans usage, sans tarif ou à zéro n'y est pas.
+fn runs_chers(runs: &[&RunLeger], tarifs: &[TarifsModele]) -> Vec<RunCher> {
+    let mut chers: Vec<(i64, i64, &RunLeger)> = runs
+        .iter()
+        .filter_map(|r| {
+            let c = prix::cout_run(tarifs, &r.modele, r.usage.as_ref()?)?;
+            (c > 0).then_some((c, r.debut, *r))
+        })
+        .collect();
+    chers.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+    chers
+        .into_iter()
+        .take(CHERS_MAX)
+        .map(|(c, _, r)| RunCher {
+            href: super::pages::run_href(&r.id),
+            titre: court(
+                Some(r.titre.trim())
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or(&r.id),
+                TITRE_MAX,
+            ),
+            compte: r.compte.clone(),
+            agent: r.agent.clone(),
+            modele: r.modele.clone(),
+            cout: argent(c),
+        })
+        .collect()
 }
 
 /// La médiane (la moyenne des deux du milieu quand le nombre est pair).
@@ -333,6 +510,7 @@ fn grouper(
     titre: &'static str,
     colonne: &'static str,
     lignes: &[&HistoriqueLigne],
+    tarifs: &[TarifsModele],
     cle: impl Fn(&HistoriqueLigne) -> &str,
 ) -> Groupes {
     let mut par_nom: BTreeMap<&str, Tokens> = BTreeMap::new();
@@ -340,7 +518,7 @@ fn grouper(
         let nom = Some(cle(l))
             .filter(|n| !n.is_empty())
             .unwrap_or(NON_PRECISE);
-        par_nom.entry(nom).or_default().ajouter(&l.usage);
+        par_nom.entry(nom).or_default().ajouter_ligne(l, tarifs);
     }
     let mut groupes: Vec<Groupe> = par_nom
         .into_iter()
@@ -513,7 +691,12 @@ fn pas_graduation(max: i64) -> i64 {
 /// Les colonnes empilées de `points` (une classe CSS par valeur, de bas en
 /// haut). Une valeur négative compte zéro ; une barre ne dépasse jamais la
 /// zone de tracé.
-fn histogramme(points: &[Point], classes: &[&'static str], label: String) -> Histo {
+fn histogramme(
+    points: &[Point],
+    classes: &[&'static str],
+    label: String,
+    unite: fn(i64) -> String,
+) -> Histo {
     let n = points.len().max(1) as i64;
     let largeur_trace = LARGEUR - MARGE_G - MARGE_D;
     let base = MARGE_HAUT + TRACE;
@@ -570,7 +753,7 @@ fn histogramme(points: &[Point], classes: &[&'static str], label: String) -> His
         .into_iter()
         .map(|v| Graduation {
             y: base - echelle(v),
-            texte: compact(v),
+            texte: unite(v),
         })
         .collect();
     Histo {
@@ -617,7 +800,7 @@ fn histo_tokens(jours: &[Jour]) -> Histo {
         ),
         _ => "Tokens par jour : aucun token sur la période.".into(),
     };
-    histogramme(&points, &CLASSES_TOKENS, label)
+    histogramme(&points, &CLASSES_TOKENS, label, compact)
 }
 
 fn histo_runs(jours: &[Jour]) -> Histo {
@@ -641,7 +824,45 @@ fn histo_runs(jours: &[Jour]) -> Histo {
         ),
         _ => "Runs par jour : aucun run sur la période.".into(),
     };
-    histogramme(&points, &["hist-runs"], label)
+    histogramme(&points, &["hist-runs"], label, compact)
+}
+
+fn histo_cout(jours: &[Jour], legende: &[LegendeModele]) -> Histo {
+    let points: Vec<Point> = jours
+        .iter()
+        .map(|j| {
+            let total: i64 = j.couts.iter().sum();
+            let parts: Vec<String> = legende
+                .iter()
+                .zip(&j.couts)
+                .filter(|(_, c)| **c > 0)
+                .map(|(m, c)| format!("{} {}", m.nom, argent(*c)))
+                .collect();
+            Point {
+                libelle: j.libelle.clone(),
+                titre: if total > 0 {
+                    format!("{} : {} ({})", j.libelle, argent(total), parts.join(", "))
+                } else {
+                    format!("{} : aucun coût", j.libelle)
+                },
+                valeurs: j.couts.clone(),
+            }
+        })
+        .collect();
+    let totaux: Vec<i64> = jours.iter().map(|j| j.couts.iter().sum()).collect();
+    let total: i64 = totaux.iter().sum();
+    let label = match totaux.iter().enumerate().max_by_key(|(_, c)| **c) {
+        Some((i, pic)) if total > 0 => format!(
+            "Coût estimé par jour, du {} au {} : {} au total, pic le {} ({}).",
+            jours[0].libelle,
+            jours[jours.len() - 1].libelle,
+            argent(total),
+            jours[i].libelle,
+            argent(*pic)
+        ),
+        _ => "Coût estimé par jour : aucun coût sur la période.".into(),
+    };
+    histogramme(&points, &CLASSES_MODELES, label, argent)
 }
 
 // ---------------------------------------------------------------------
@@ -727,14 +948,15 @@ fn barres(titre: &str, groupes: &[Groupe]) -> Barres {
                 y_barre: y + 18,
                 nom: court(&g.nom, NOM_CARACTERES),
                 titre: format!(
-                    "{} : entrée {}, sortie {}, cache écrit {}, messages {}",
+                    "{} : entrée {}, sortie {}, cache écrit {}, messages {}, coût estimé {}",
                     g.nom,
                     compact(t.entree),
                     compact(t.sortie),
                     compact(t.cache_ecrit),
-                    t.messages
+                    t.messages,
+                    t.cout_texte()
                 ),
-                valeur: compact(t.dessine()),
+                valeur: format!("{} · {}", compact(t.dessine()), t.cout_court()),
                 segments,
             }
         })
@@ -808,6 +1030,7 @@ mod tests {
             duree,
             echec,
             compte: compte.into(),
+            ..Default::default()
         }
     }
 
@@ -918,7 +1141,7 @@ mod tests {
             runs: vec![run(aujourdhui + 60, Some(120), false, "perso")],
             runs_tronque: false,
         };
-        let vue = construire(&stats, Periode::Sept, None, NOW);
+        let vue = construire(&stats, Periode::Sept, None, NOW, &[]);
         assert_eq!(vue.cartes.runs, 1);
         assert_eq!(vue.cartes.echecs, 0);
         assert_eq!(vue.cartes.duree_mediane, Some(120));
@@ -954,7 +1177,7 @@ mod tests {
             runs_tronque: false,
         };
         // 30 jours : la ligne de il y a 40 jours n'y est pas.
-        let vue = construire(&stats, Periode::Trente, None, NOW);
+        let vue = construire(&stats, Periode::Trente, None, NOW, &[]);
         assert_eq!(vue.jours.len(), 30);
         assert_eq!(vue.jours[29].jour, aujourdhui);
         assert_eq!(vue.jours[28].jour, hier);
@@ -977,14 +1200,19 @@ mod tests {
         assert_eq!(noms(&vue.groupes[1]), ["école", "perso"]);
         assert_eq!(noms(&vue.groupes[2]), ["testeur", "explorateur"]);
         // Sept jours : plus de run de « il y a 40 jours », mais le reste.
-        assert_eq!(construire(&stats, Periode::Sept, None, NOW).cartes.runs, 3);
+        assert_eq!(
+            construire(&stats, Periode::Sept, None, NOW, &[])
+                .cartes
+                .runs,
+            3
+        );
         // Filtre par compte : les lignes et les runs de ce compte seulement.
-        let ecole = construire(&stats, Periode::Trente, Some("école"), NOW);
+        let ecole = construire(&stats, Periode::Trente, Some("école"), NOW, &[]);
         assert_eq!(ecole.cartes.runs, 1);
         assert_eq!(ecole.cartes.tokens.entree, 20);
         assert_eq!(noms(&ecole.groupes[1]), ["école"]);
         // Un compte inconnu n'a rien : la vue est vide, sans erreur.
-        let inconnu = construire(&stats, Periode::Trente, Some("nulle-part"), NOW);
+        let inconnu = construire(&stats, Periode::Trente, Some("nulle-part"), NOW, &[]);
         assert!(inconnu.vide && inconnu.cartes.runs == 0);
         assert!(inconnu.groupes.iter().all(|g| g.lignes.is_empty()));
     }
@@ -1018,7 +1246,7 @@ mod tests {
             },
             ..Default::default()
         };
-        let vue = construire(&stats, Periode::Sept, None, NOW);
+        let vue = construire(&stats, Periode::Sept, None, NOW, &[]);
         let modeles = &vue.groupes[0].lignes;
         assert_eq!(modeles.len(), GROUPES_MAX + 1);
         assert_eq!(modeles[0].nom, "m11");
@@ -1041,13 +1269,243 @@ mod tests {
             },
             ..Default::default()
         };
-        let vue = construire(&stats, Periode::Sept, None, NOW);
+        let vue = construire(&stats, Periode::Sept, None, NOW, &[]);
         let t = vue.cartes.tokens;
         assert_eq!(
             (t.entree, t.sortie, t.cache_ecrit, t.cache_lu, t.reflexion),
             (0, 10, 0, 0, 0)
         );
         assert_eq!(t.taux_cache(), None);
+    }
+
+    // --- Prix estimés, avec une fausse table (les vrais prix : `prix::tests`) ---
+
+    const fn t(e: f64, c5: f64, c1: f64, cl: f64, s: f64) -> crate::config::TarifMemoire {
+        crate::config::TarifMemoire {
+            entree: e,
+            cache_5m: c5,
+            cache_1h: c1,
+            cache_lu: cl,
+            sortie: s,
+        }
+    }
+
+    const fn modele(prefixe: &'static str, prix: f64) -> TarifsModele {
+        TarifsModele {
+            prefixe,
+            standard: t(prix, prix, prix, prix, prix),
+            long: None,
+            rapide: None,
+        }
+    }
+
+    /// Chaque modèle coûte `n` $ le million de tokens, toutes catégories.
+    const FAUSSE: &[TarifsModele] = &[
+        modele("cher", 10.0),
+        modele("moyen", 5.0),
+        modele("pas-cher", 1.0),
+        modele("m1", 1.0),
+        modele("m2", 2.0),
+        modele("m3", 3.0),
+        modele("m4", 4.0),
+        modele("m6", 6.0),
+    ];
+
+    /// Un million de tokens de sortie, rien d'autre.
+    fn million(jour: i64, modele: &str, compte: &str) -> HistoriqueLigne {
+        ligne(jour, modele, compte, "a", 0, 1_000_000, 0, 0)
+    }
+
+    fn stats(lignes: Vec<HistoriqueLigne>, runs: Vec<RunLeger>) -> Statistiques {
+        Statistiques {
+            historique: Historique {
+                lignes,
+                ..Default::default()
+            },
+            runs,
+            runs_tronque: false,
+        }
+    }
+
+    #[test]
+    fn le_cout_suit_les_lignes_et_isole_ce_qui_n_a_pas_de_tarif() {
+        let aujourdhui = minuit(NOW);
+        let mut longue = million(aujourdhui - JOUR, "cher", "perso");
+        longue.palier = "long".into();
+        let s = stats(
+            vec![
+                million(aujourdhui, "cher", "perso"),
+                million(aujourdhui, "pas-cher", "école"),
+                // Sans tarif : 500 + 200 + 100 + 0 + 300 tokens, hors du coût.
+                ligne(aujourdhui, "inconnu", "perso", "a", 500, 200, 100, 300),
+                longue,
+            ],
+            vec![
+                run(aujourdhui + 5, Some(10), false, "perso"),
+                run(aujourdhui + 6, Some(10), false, "perso"),
+                run(aujourdhui + 7, Some(10), false, "école"),
+                run(aujourdhui + 8, Some(10), false, "école"),
+            ],
+        );
+        let vue = construire(&s, Periode::Sept, None, NOW, FAUSSE);
+        // 10 $ + 1 $ + 10 $ (le palier long est le standard : pas de tarif long).
+        assert_eq!(vue.cartes.tokens.cout, 21_000_000);
+        assert_eq!(vue.cartes.tokens.non_chiffres, 1_100);
+        assert_eq!(vue.cartes.tokens.cout_court(), "21,00 $");
+        assert_eq!(
+            vue.cartes.tokens.cout_texte(),
+            "21,00 $ + 1,1\u{a0}k sans tarif"
+        );
+        // 21 $ sur 4 runs : 5,25 $.
+        assert_eq!(vue.cartes.cout_moyen_texte(), "5,25 $");
+        // Par jour : hier 10 $, aujourd'hui 11 $ ; par modèle de la légende.
+        let noms: Vec<_> = vue.legende_cout.iter().map(|m| m.nom.as_str()).collect();
+        assert_eq!(noms, ["cher", "pas-cher"]);
+        assert_eq!(vue.jours[5].couts, [10_000_000, 0]);
+        assert_eq!(vue.jours[6].couts, [10_000_000, 1_000_000]);
+        assert_eq!(vue.jours[6].tokens.cout, 11_000_000);
+        assert!(
+            vue.histo_cout.label.contains("21,00 $"),
+            "{}",
+            vue.histo_cout.label
+        );
+        assert!(vue.histo_cout.label.contains("pic le"));
+        verifier(&vue.histo_cout);
+        assert!(vue.histo_cout.colonnes[6].titre.contains("cher 10,00 $"));
+        // Les répartitions portent le coût : par modèle, par compte.
+        let cout = |g: &Groupes, nom: &str| g.lignes.iter().find(|l| l.nom == nom).unwrap().tokens;
+        assert_eq!(cout(&vue.groupes[0], "cher").cout, 20_000_000);
+        assert_eq!(cout(&vue.groupes[0], "inconnu").cout_texte(), "sans tarif");
+        assert_eq!(cout(&vue.groupes[0], "inconnu").cout_court(), "–");
+        assert_eq!(cout(&vue.groupes[1], "perso").cout, 20_000_000);
+        assert_eq!(cout(&vue.groupes[1], "école").cout, 1_000_000);
+        let barre = &vue.groupes[1].barres.lignes[0];
+        assert!(barre.valeur.ends_with("20,00 $"), "{}", barre.valeur);
+        assert!(
+            barre
+                .titre
+                .contains("coût estimé 20,00 $ + 1,1\u{a0}k sans tarif")
+        );
+        // La somme des groupes est le total (même modèle de calcul partout).
+        for g in &vue.groupes {
+            let somme: i64 = g.lignes.iter().map(|l| l.tokens.cout).sum();
+            assert_eq!(somme, vue.cartes.tokens.cout, "{}", g.titre);
+        }
+    }
+
+    #[test]
+    fn sans_aucun_tarif_le_cout_est_un_tiret() {
+        let s = stats(vec![million(minuit(NOW), "inconnu", "a")], vec![]);
+        let vue = construire(&s, Periode::Sept, None, NOW, FAUSSE);
+        assert_eq!(vue.cartes.tokens.cout_court(), "–");
+        assert_eq!(vue.cartes.tokens.non_chiffres, 1_000_000);
+        assert_eq!(vue.cartes.cout_moyen_texte(), "–");
+        assert!(vue.legende_cout.is_empty());
+        assert!(vue.chers.is_empty());
+        assert!(vue.histo_cout.label.contains("aucun coût"));
+        verifier(&vue.histo_cout);
+        // Sans table du tout, comme les tests plus haut : tout est sans tarif.
+        let sans = construire(&s, Periode::Sept, None, NOW, &[]);
+        assert_eq!(sans.cartes.tokens.cout, 0);
+    }
+
+    #[test]
+    fn la_legende_garde_quatre_modeles_et_range_le_reste_dans_autres() {
+        let aujourdhui = minuit(NOW);
+        // Six modèles de 1 à 6 $ : les quatre plus chers, puis « Autres ».
+        let lignes = ["m1", "m2", "m3", "m4", "cher", "m6"]
+            .iter()
+            .map(|m| million(aujourdhui, m, "a"))
+            .collect();
+        let vue = construire(&stats(lignes, vec![]), Periode::Sept, None, NOW, FAUSSE);
+        let noms: Vec<_> = vue.legende_cout.iter().map(|m| m.nom.as_str()).collect();
+        assert_eq!(noms, ["cher", "m6", "m4", "m3", "Autres"]);
+        let classes: Vec<_> = vue.legende_cout.iter().map(|m| m.classe).collect();
+        assert_eq!(classes, CLASSES_MODELES);
+        // m1 + m2 = 3 $ dans « Autres », et la somme du jour est le total.
+        let jour = vue.jours.last().unwrap();
+        assert_eq!(
+            jour.couts,
+            [10_000_000, 6_000_000, 4_000_000, 3_000_000, 3_000_000]
+        );
+        assert_eq!(jour.couts.iter().sum::<i64>(), vue.cartes.tokens.cout);
+        verifier(&vue.histo_cout);
+        assert_eq!(vue.histo_cout.colonnes.last().unwrap().segments.len(), 5);
+    }
+
+    #[test]
+    fn les_dix_runs_les_plus_chers() {
+        let aujourdhui = minuit(NOW);
+        let avec = |i: i64, modele: &str, sortie: i64, compte: &str| RunLeger {
+            id: format!("2026-12-12/{i:06}-a"),
+            titre: format!("Run {i}"),
+            agent: "testeur".into(),
+            modele: modele.into(),
+            usage: Some(UsageTotaux {
+                messages: 1,
+                sortie,
+                ..Default::default()
+            }),
+            debut: aujourdhui + i,
+            compte: compte.into(),
+            ..Default::default()
+        };
+        // 12 runs à « cher » : de 1 à 12 millions de tokens de sortie.
+        let mut runs: Vec<RunLeger> = (1..=12)
+            .map(|i| avec(i, "cher", i * 1_000_000, "a"))
+            .collect();
+        runs.push(avec(20, "inconnu", 900_000_000, "a")); // sans tarif
+        runs.push(avec(21, "cher", 0, "a")); // à zéro
+        let mut sans_usage = avec(22, "cher", 1, "a");
+        sans_usage.usage = None;
+        runs.push(sans_usage);
+        runs.push(avec(23, "cher", 99_000_000, "b")); // l'autre compte
+        let mut vieux = avec(24, "cher", 99_000_000, "a");
+        vieux.debut = aujourdhui - 40 * JOUR; // hors de la période
+        runs.push(vieux);
+        runs.push(RunLeger {
+            titre: format!("<b>{}</b>", "x".repeat(200)),
+            ..avec(25, "cher", 12_000_000, "a")
+        });
+
+        let s = stats(vec![], runs);
+        let vue = construire(&s, Periode::Sept, Some("a"), NOW, FAUSSE);
+        // Rien dans les lignes de l'API, mais les runs sont chiffrés.
+        assert_eq!(vue.chers.len(), CHERS_MAX);
+        // Run 25 et run 12 coûtent 120 $ : à égalité, le plus récent d'abord.
+        assert_eq!(vue.chers[0].cout, "120,00 $");
+        assert_eq!(
+            vue.chers[0].href,
+            super::super::pages::run_href("2026-12-12/000025-a")
+        );
+        let couts: Vec<&str> = vue.chers.iter().map(|r| r.cout.as_str()).collect();
+        assert_eq!(
+            couts,
+            [
+                "120,00 $", "120,00 $", "110,00 $", "100,00 $", "90,00 $", "80,00 $", "70,00 $",
+                "60,00 $", "50,00 $", "40,00 $"
+            ]
+        );
+        // Texte long : coupé ; le HTML reste du texte (l'échappement est celui d'askama).
+        assert!(vue.chers[0].titre.chars().count() <= TITRE_MAX);
+        assert!(vue.chers[0].titre.ends_with('…'));
+        assert_eq!(vue.chers[2].titre, "Run 11");
+        assert!(
+            vue.chers
+                .iter()
+                .all(|r| r.compte == "a" && r.modele == "cher")
+        );
+        // Titre vide : l'identifiant.
+        let mut sans_titre = avec(30, "cher", 1_000_000, "a");
+        sans_titre.titre = "  ".into();
+        let vue = construire(
+            &stats(vec![], vec![sans_titre]),
+            Periode::Sept,
+            None,
+            NOW,
+            FAUSSE,
+        );
+        assert_eq!(vue.chers[0].titre, "2026-12-12/000030-a");
     }
 
     /// Ce qu'un histogramme doit toujours tenir, quelles que soient les données.
@@ -1086,7 +1544,7 @@ mod tests {
             point("c", &[0, 0, 0]),
             point("d", &[-10, 30, -1]),
         ];
-        let h = histogramme(&points, &CLASSES_TOKENS, String::new());
+        let h = histogramme(&points, &CLASSES_TOKENS, String::new(), compact);
         verifier(&h);
         let total = |i: usize| {
             h.colonnes[i]
@@ -1125,11 +1583,12 @@ mod tests {
 
     #[test]
     fn histogramme_sans_donnee_ni_jour_ne_plante_pas() {
-        verifier(&histogramme(&[], &CLASSES_TOKENS, String::new()));
+        verifier(&histogramme(&[], &CLASSES_TOKENS, String::new(), compact));
         verifier(&histogramme(
             &[point("a", &[0, 0, 0])],
             &CLASSES_TOKENS,
             String::new(),
+            compact,
         ));
         // Des valeurs énormes ne débordent pas.
         let enorme = i64::MAX / 4;
@@ -1137,6 +1596,7 @@ mod tests {
             &[point("a", &[enorme, 0, 0])],
             &CLASSES_TOKENS,
             String::new(),
+            compact,
         ));
     }
 
@@ -1187,7 +1647,7 @@ mod tests {
             ..Default::default()
         };
         for periode in Periode::TOUTES {
-            let vue = construire(&stats, periode, None, NOW);
+            let vue = construire(&stats, periode, None, NOW, &[]);
             assert_eq!(vue.histo_tokens.colonnes.len() as i64, periode.jours());
             verifier(&vue.histo_tokens);
             verifier(&vue.histo_runs);
@@ -1199,7 +1659,7 @@ mod tests {
             assert!(vue.cartes.tokens.cache_lu > 0);
         }
         // Sur 7 jours, une barre n'est pas un mur.
-        let sept = construire(&stats, Periode::Sept, None, NOW);
+        let sept = construire(&stats, Periode::Sept, None, NOW, &[]);
         assert_eq!(sept.histo_tokens.colonnes[0].barre_largeur, BARRE_MAX);
     }
 

@@ -20,6 +20,7 @@ pub mod index;
 pub mod liens;
 pub mod modele;
 pub mod pages;
+pub mod prix;
 pub mod quota;
 pub mod runs;
 pub mod serveur;

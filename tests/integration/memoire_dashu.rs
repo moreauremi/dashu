@@ -509,7 +509,13 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
         ["api", "runs", day, run_name] => {
             // L'identifiant arrive en deux morceaux : le jour, puis le nom.
             let id = format!("{day}/{run_name}");
-            let Some(run) = runs().into_iter().find(|r| r["id"] == id.as_str()) else {
+            // Les runs imposés par un test (`set_stats`) ont aussi leur détail.
+            let imposes = stats.map(|(_, r)| r).unwrap_or_default();
+            let Some(run) = runs()
+                .into_iter()
+                .chain(imposes)
+                .find(|r| r["id"] == id.as_str())
+            else {
                 return not_found();
             };
             let mut run = run;
@@ -1334,16 +1340,18 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
         body.contains(&format!("<dd>{}</dd>", pourcent(taux))),
         "{body}"
     );
-    // Six graphiques SVG, chacun nommé, chacun avec son tableau.
-    assert_eq!(occurrences(body, r#"<svg class="hist-svg""#), 6);
+    // Sept graphiques SVG, chacun nommé, chacun avec son tableau.
+    assert_eq!(occurrences(body, r#"<svg class="hist-svg""#), 7);
     for svg in body.split(r#"<svg class="hist-svg""#).skip(1) {
         let balise = svg.split('>').next().unwrap();
         assert!(balise.contains(r#"role="img" aria-label=""#), "{balise}");
     }
-    assert_eq!(occurrences(body, r#"<table class="hist-table">"#), 6);
-    assert_eq!(occurrences(body, "<details"), 6);
+    assert_eq!(occurrences(body, r#"<table class="hist-table">"#), 7);
+    assert_eq!(occurrences(body, "<details"), 7);
     for titre in [
         "Tokens par jour",
+        "Coût estimé par jour",
+        "Les 10 runs les plus chers",
         "Runs par jour",
         "Par modèle",
         "Par compte",
@@ -1435,7 +1443,7 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
         "{}",
         sept.body
     );
-    assert_eq!(occurrences(&sept.body, r#"<svg class="hist-svg""#), 6);
+    assert_eq!(occurrences(&sept.body, r#"<svg class="hist-svg""#), 7);
     let tableau = between(&sept.body, "Tableau : tokens par jour", "</table>").unwrap();
     assert_eq!(occurrences(tableau, "<tr>"), 8);
     // Le compte « perso » n'a ni opus ni l'agent du script.
@@ -1475,6 +1483,185 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
     }
     let inconnu = alice.get("/memoire/historique?compte=inconnu").await;
     assert!(inconnu.body.contains(r#"aria-current="true">Tous</a>"#));
+}
+
+/// Une ligne de `/api/historique` d'aujourd'hui, avec de vrais identifiants de
+/// modèle (la table des tarifs les reconnaît).
+fn ligne_prix(modele: &str, palier: &str, usage: Value) -> Value {
+    let mut l = json!({
+        "jour": unix_now() / 86_400 * 86_400, "modele": modele, "palier": palier,
+        "compte": "perso", "agent": "testeur", "effort": "medium", "statut": "ok",
+        "runs": 1, "duree": 60, "outils": 1, "messages": 1, "entree": 0, "sortie": 0,
+        "reflexion": 0, "cache_5m": 0, "cache_1h": 0, "cache_lu": 0, "recherches_web": 0
+    });
+    for (cle, v) in usage.as_object().unwrap() {
+        l[cle] = v.clone();
+    }
+    l
+}
+
+/// Un run chiffrable : `sortie` tokens de sortie, au modèle donné.
+fn run_prix(i: i64, modele: &str, titre: &str, sortie: i64) -> Value {
+    let debut = unix_now() - 600 - i * 60;
+    json!({
+        "id": format!("2026-12-12/{i:06}-prix"), "compte": "perso", "agent_type": "testeur",
+        "modele": modele, "effort": "medium", "titre": titre, "statut": "ok",
+        "debut": debut, "fin": debut + 60, "outils": 1, "tokens": sortie,
+        "usage": { "messages": 1, "sortie": sortie }
+    })
+}
+
+const ETIQUETTE_PRIX: &str = "Valeur estimée au tarif de l'API (tarifs du 12 décembre 2026) : les comptes Pro sont un abonnement, rien de cela n'est facturé.";
+
+#[tokio::test]
+async fn les_prix_estimes_cartes_graphique_top_10_et_etiquette() {
+    use dashu::memoire::historique::exact;
+
+    let fake = fake_service().await;
+    let lignes = vec![
+        // Sonnet 5.5 : 1 M d'entrée à 2 $ et 1 M de sortie à 10 $ = 12 $.
+        ligne_prix(
+            "claude-sonnet-5-5",
+            "standard",
+            json!({ "entree": 1_000_000, "sortie": 1_000_000 }),
+        ),
+        // Haiku 5.5 au palier long : 1 M d'entrée à 0,50 $ et 1 M de cache lu à 0,05 $.
+        ligne_prix(
+            "claude-haiku-5-5-20260101",
+            "long",
+            json!({ "entree": 1_000_000, "cache_lu": 1_000_000 }),
+        ),
+        // Opus 5.5 : 0,5 M de sortie à 20 $ et 100 recherches à 0,01 $ = 11 $.
+        ligne_prix(
+            "claude-opus-5-5",
+            "standard",
+            json!({ "sortie": 500_000, "recherches_web": 100 }),
+        ),
+        // Sans tarif : ses tokens sont comptés à part, hors du coût.
+        ligne_prix(
+            "modele-inconnu",
+            "standard",
+            json!({ "entree": 1_000, "sortie": 234 }),
+        ),
+    ];
+    // 12 runs de plus en plus chers (Sonnet 5.5 : 10 $ le million de sortie),
+    // un modèle sans tarif, un run sans usage, et un titre qui porte du HTML.
+    let mut runs: Vec<Value> = (1..=12)
+        .map(|i| run_prix(i, "claude-sonnet-5-5", &format!("Run {i}"), i * 100_000))
+        .collect();
+    runs.push(run_prix(
+        13,
+        "claude-sonnet-5-5",
+        "<img src=x onerror=alert(1)>",
+        1_300_000,
+    ));
+    runs.push(run_prix(14, "modele-inconnu", "Sans tarif", 99_000_000));
+    let mut sans_usage = run_prix(15, "claude-sonnet-5-5", "Sans usage", 1);
+    sans_usage.as_object_mut().unwrap().remove("usage");
+    runs.push(sans_usage);
+    fake.set_stats(lignes, runs);
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let page = alice.get("/memoire/historique").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let body = &page.body;
+    // L'étiquette, une fois par page au moins.
+    assert!(body.contains(ETIQUETTE_PRIX), "{body}");
+    // 12 + 0,55 + 11 = 23,55 $ ; 1 234 tokens sans tarif ; 15 runs.
+    assert!(body.contains("<dd>23,55 $</dd>"), "{body}");
+    assert!(body.contains(&format!("{} tokens non chiffrés", exact(1_234))));
+    assert!(body.contains("<dt>Coût moyen par run</dt>"));
+    assert!(body.contains("<dd>1,57 $</dd>"), "{body}");
+    // Le graphique de coût : un SVG nommé, sa légende, son tableau.
+    assert!(
+        body.contains(r#"aria-label="Coût estimé par jour, du "#),
+        "{body}"
+    );
+    let cout = between(body, "Tableau : coût estimé par jour", "</table>").expect("tableau");
+    assert_eq!(occurrences(cout, "<tr>"), 31);
+    for modele in [
+        "claude-sonnet-5-5",
+        "claude-opus-5-5",
+        "claude-haiku-5-5-20260101",
+    ] {
+        assert!(
+            cout.contains(&format!(r#"<th scope="col">{modele}</th>"#)),
+            "{cout}"
+        );
+    }
+    assert!(cout.contains("<td>12,00 $</td>") && cout.contains("<td>11,00 $</td>"));
+    assert!(cout.contains("<td>0,55 $</td>"));
+    assert!(body.contains(r#"<rect class="hist-m1""#));
+    // La répartition par modèle porte le coût, « sans tarif » pour l'inconnu.
+    let par_modele = between(body, "Tableau : tokens par modèle", "</table>").expect("tableau");
+    assert!(par_modele.contains("<th scope=\"col\">Coût estimé</th>"));
+    assert!(par_modele.contains("<td>12,00 $</td>"), "{par_modele}");
+    assert!(par_modele.contains("<td>sans tarif</td>"), "{par_modele}");
+    // Les 10 runs les plus chers : du plus cher (13 : 13 $) au 4e (4 : 4 $),
+    // sans le run sans tarif, ni le run sans usage.
+    let chers = between(body, r#"<ol class="hist-chers">"#, "</ol>").expect("top 10");
+    assert_eq!(occurrences(chers, "<li>"), 10, "{chers}");
+    let ordre: Vec<usize> = ["13,00 $", "12,00 $", "11,00 $", "10,00 $", "1,00 $"]
+        .iter()
+        .filter_map(|c| chers.find(&format!(r#"<span class="hist-cher-cout">{c}</span>"#)))
+        .collect();
+    assert_eq!(ordre.len(), 4, "{chers}");
+    assert!(ordre.windows(2).all(|w| w[0] < w[1]));
+    assert!(
+        chers.contains(r#"href="/memoire/runs/2026-12-12/000012-prix""#),
+        "{chers}"
+    );
+    assert!(!chers.contains("Run 1<") && !chers.contains("Run 2<") && !chers.contains("Run 3<"));
+    assert!(!chers.contains("Sans tarif") && !chers.contains("Sans usage"));
+    assert!(body.contains("chiffré avec le modèle du run"));
+    // Le HTML d'un titre est échappé, jamais écrit tel quel.
+    assert!(!body.contains("<img src=x"), "{body}");
+    assert!(
+        body.contains("&#60;img src=x onerror=alert(1)&#62;"),
+        "{chers}"
+    );
+    assert!(!body.contains(r#"style=""#));
+    clean("prix", &page);
+
+    // Un seul compte : « perso » a tout ; un modèle sans tarif seul : un tiret.
+    let seul = alice
+        .get("/memoire/historique?periode=7&compte=perso")
+        .await;
+    assert!(seul.body.contains("<dd>23,55 $</dd>"));
+
+    // La liste des runs : le coût de chaque run, « sans tarif » pour l'inconnu,
+    // et l'étiquette ; le run sans usage n'en a pas.
+    let liste = alice.get("/memoire/runs").await;
+    assert_eq!(liste.status, StatusCode::OK);
+    assert!(liste.body.contains("· 13,00 $</span>"), "{}", liste.body);
+    assert!(liste.body.contains("· sans tarif</span>"));
+    assert!(liste.body.contains(ETIQUETTE_PRIX));
+    assert!(!liste.body.contains(r#"style=""#));
+    clean("liste des runs", &liste);
+
+    // Un run : son coût estimé et l'étiquette ; sans usage, ni l'un ni l'autre.
+    let un = alice.get("/memoire/runs/2026-12-12/000007-prix").await;
+    assert_eq!(un.status, StatusCode::OK, "{}", un.body);
+    assert!(un.body.contains("coût estimé 7,00 $"), "{}", un.body);
+    assert!(un.body.contains(ETIQUETTE_PRIX));
+    let inconnu = alice.get("/memoire/runs/2026-12-12/000014-prix").await;
+    assert!(inconnu.body.contains("coût estimé sans tarif"));
+    let sans = alice.get("/memoire/runs/2026-12-12/000015-prix").await;
+    assert_eq!(sans.status, StatusCode::OK);
+    assert!(!sans.body.contains("coût estimé") && !sans.body.contains("Valeur estimée"));
+    // Le service n'a reçu que des GET.
+    assert!(fake.seen().iter().all(|s| s.method == "GET"));
+}
+
+#[tokio::test]
+async fn la_liste_des_runs_sans_usage_n_a_ni_prix_ni_etiquette() {
+    let fake = fake_service().await;
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let liste = alice.get("/memoire/runs").await;
+    assert_eq!(liste.status, StatusCode::OK);
+    assert!(!liste.body.contains("Valeur estimée") && !liste.body.contains(" $"));
 }
 
 #[tokio::test]

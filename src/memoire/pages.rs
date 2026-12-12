@@ -32,6 +32,7 @@ use super::modele::{
     FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType,
     QUOTA_ALERTE, QuotaCompte, QuotaEtat, lire_fenetre,
 };
+use super::prix;
 use super::quota::Verdict;
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
@@ -230,7 +231,7 @@ fn label(value: Option<&str>) -> Option<String> {
 }
 
 /// L'identifiant d'un run dans une adresse de dashu : son `/` encodé.
-fn run_href(id: &str) -> String {
+pub(super) fn run_href(id: &str) -> String {
     format!("/memoire/runs/{id}")
 }
 
@@ -567,6 +568,8 @@ pub struct RunRow {
     duration: Option<String>,
     tools: i64,
     tokens: String,
+    /// Coût estimé, quand l'usage du run est connu (voir `run_cost`).
+    cost: Option<String>,
 }
 
 #[derive(Template)]
@@ -579,6 +582,8 @@ struct RunsPage {
     status_chips: Vec<Chip>,
     filtered: bool,
     runs: Vec<RunRow>,
+    /// Un coût est affiché : l'étiquette « valeur estimée » l'accompagne.
+    prices: bool,
     /// Le lien « Plus anciens », quand la page est pleine.
     older: Option<String>,
 }
@@ -651,7 +656,7 @@ pub async fn runs(
         })
         .collect();
 
-    let rows = runs
+    let rows: Vec<RunRow> = runs
         .iter()
         .map(|r| RunRow {
             href: run_href(&r.id),
@@ -670,6 +675,7 @@ pub async fn runs(
             duration: r.fin.map(|fin| duration_label(fin - r.debut)),
             tools: r.outils,
             tokens: thousands(r.tokens),
+            cost: run_cost(r),
         })
         .collect();
 
@@ -694,6 +700,7 @@ pub async fn runs(
         filtered: account.is_some() || status.is_some(),
         account_chips,
         status_chips,
+        prices: rows.iter().any(|r| r.cost.is_some()),
         runs: rows,
         older,
     }))
@@ -799,7 +806,13 @@ pub async fn historique(
         shell: ctx.shell(TOOL).await?,
         current: "historique",
         banner,
-        vue: historique::construire(&stats, periode, account.as_deref(), now),
+        vue: historique::construire(
+            &stats,
+            periode,
+            account.as_deref(),
+            now,
+            crate::config::TARIFS_MEMOIRE,
+        ),
         periodes,
         comptes,
     }))
@@ -828,8 +841,19 @@ struct RunPage {
     duration: Option<String>,
     tools: i64,
     tokens: String,
+    cost: Option<String>,
     report_html: String,
     shots: Vec<Shot>,
+}
+
+/// Le coût estimé d'un run, dit en « 0,12 $ » ou « sans tarif » (modèle
+/// inconnu) ; rien tant que son usage n'est pas calculé.
+fn run_cost(run: &super::modele::RunResume) -> Option<String> {
+    let usage = run.usage.as_ref().filter(|u| u.messages > 0)?;
+    Some(
+        prix::cout_run(crate::config::TARIFS_MEMOIRE, &run.modele, usage)
+            .map_or("sans tarif".into(), historique::argent),
+    )
 }
 
 /// `GET /memoire/runs/{jour}/{nom}` : le rapport final d'un run et ses
@@ -879,6 +903,7 @@ pub async fn run(
         duration: resume.fin.map(|fin| duration_label(fin - resume.debut)),
         tools: resume.outils,
         tokens: thousands(resume.tokens),
+        cost: run_cost(resume),
         // Le rapport est le texte d'un agent : même nettoyage que les notes.
         report_html: markdown::render_run(&run.rapport_md),
         shots,

@@ -13,9 +13,12 @@ use serde::Deserialize;
 
 use super::modele::UsageTotaux;
 
-/// Au-delà de cette entrée totale (entrée + cache écrit + cache lu), un
-/// message est compté au palier `long`. À aligner sur les tarifs confirmés.
-pub const PALIER_LONG_SEUIL: i64 = 200_000;
+/// Au-delà de cette entrée totale (entrée + cache écrit + cache lu), par
+/// requête, un message est compté au palier `long`. C'est le seuil de Haiku
+/// 5.5, le seul modèle à deux paliers (page des tarifs de l'API, lue le 12
+/// décembre 2026) ; les autres coûtent pareil sur tout le contexte (voir
+/// `config::TARIFS_MEMOIRE`).
+pub const PALIER_LONG_SEUIL: i64 = 100_000;
 pub const PALIER_STANDARD: &str = "standard";
 pub const PALIER_LONG: &str = "long";
 /// Lignes (modèle, palier) gardées par run, au plus : une transcription

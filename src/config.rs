@@ -314,6 +314,118 @@ pub fn ai_price(model: &str) -> Option<AiPrice> {
     AI_PRICES.iter().find(|(m, _)| *m == model).map(|(_, p)| *p)
 }
 
+/// Quand les tarifs de `TARIFS_MEMOIRE` ont été relevés sur la page officielle
+/// (https://platform.claude.com/docs/en/about-claude/pricing). Affiché sur la
+/// page Historique de la mémoire.
+pub const TARIFS_RELEVES_LE: &str = "12 décembre 2026";
+
+/// Prix d'un modèle pour l'Historique de la mémoire, en dollars par million de
+/// tokens, par catégorie de tokens.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TarifMemoire {
+    pub entree: f64,
+    /// Cache écrit pour 5 minutes.
+    pub cache_5m: f64,
+    /// Cache écrit pour 1 heure.
+    pub cache_1h: f64,
+    pub cache_lu: f64,
+    pub sortie: f64,
+}
+
+/// Les tarifs d'un modèle, reconnu par le début de son identifiant.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TarifsModele {
+    /// Début de l'identifiant (`claude-opus-5-5` couvre aussi
+    /// `claude-opus-5-5-20260101`) ; le plus long qui correspond l'emporte.
+    pub prefixe: &'static str,
+    pub standard: TarifMemoire,
+    /// Prompt au-delà de `usage::PALIER_LONG_SEUIL` : seul Haiku 5.5 a un
+    /// autre prix ; `None` = le prix standard sur tout le contexte.
+    pub long: Option<TarifMemoire>,
+    /// Mode rapide ; `None` = ce modèle n'en a pas (donc sans tarif).
+    pub rapide: Option<TarifMemoire>,
+}
+
+const fn t(entree: f64, cache_5m: f64, cache_1h: f64, cache_lu: f64, sortie: f64) -> TarifMemoire {
+    TarifMemoire {
+        entree,
+        cache_5m,
+        cache_1h,
+        cache_lu,
+        sortie,
+    }
+}
+
+/// Un modèle sans palier long ni mode rapide.
+const fn m(prefixe: &'static str, standard: TarifMemoire) -> TarifsModele {
+    TarifsModele {
+        prefixe,
+        standard,
+        long: None,
+        rapide: None,
+    }
+}
+
+const FABLE_5_1: TarifMemoire = t(10.0, 12.5, 20.0, 0.25, 50.0);
+const FABLE_5: TarifMemoire = t(10.0, 12.5, 20.0, 1.0, 50.0);
+const OPUS_5: TarifMemoire = t(5.0, 6.25, 10.0, 0.5, 25.0);
+const OPUS_4: TarifMemoire = t(15.0, 18.75, 30.0, 1.5, 75.0);
+const SONNET_4: TarifMemoire = t(3.0, 3.75, 6.0, 0.3, 15.0);
+const FABLE_5_2: TarifsModele = TarifsModele {
+    prefixe: "",
+    standard: t(8.0, 10.0, 16.0, 0.2, 40.0),
+    long: None,
+    rapide: Some(t(16.0, 20.0, 32.0, 0.4, 80.0)),
+};
+
+/// Les tarifs de l'API relevés le `TARIFS_RELEVES_LE`. Un modèle absent est
+/// « sans tarif » : exclu des totaux et compté à part. Mettre un tarif à jour
+/// = changer une ligne et `TARIFS_RELEVES_LE`.
+pub const TARIFS_MEMOIRE: &[TarifsModele] = &[
+    TarifsModele {
+        prefixe: "claude-fable-5-2",
+        ..FABLE_5_2
+    },
+    TarifsModele {
+        prefixe: "claude-mythos-5-2",
+        ..FABLE_5_2
+    },
+    m("claude-fable-5-1", FABLE_5_1),
+    m("claude-mythos-5-1", FABLE_5_1),
+    m("claude-fable-5", FABLE_5),
+    m("claude-mythos-5", FABLE_5),
+    TarifsModele {
+        prefixe: "claude-opus-5-5",
+        standard: t(4.0, 5.0, 8.0, 0.2, 20.0),
+        long: None,
+        rapide: Some(t(8.0, 10.0, 16.0, 0.4, 40.0)),
+    },
+    TarifsModele {
+        prefixe: "claude-opus-5",
+        standard: OPUS_5,
+        long: None,
+        rapide: Some(t(10.0, 12.5, 20.0, 1.0, 50.0)),
+    },
+    m("claude-opus-4-8", OPUS_5),
+    m("claude-opus-4-7", OPUS_5),
+    m("claude-opus-4-6", OPUS_5),
+    m("claude-opus-4-5", OPUS_5),
+    m("claude-opus-4-1", OPUS_4),
+    m("claude-opus-4", OPUS_4),
+    m("claude-sonnet-5-5", t(2.0, 2.5, 4.0, 0.1, 10.0)),
+    m("claude-sonnet-5", t(2.0, 2.5, 4.0, 0.2, 10.0)),
+    m("claude-sonnet-4-6", SONNET_4),
+    m("claude-sonnet-4-5", SONNET_4),
+    m("claude-sonnet-4", SONNET_4),
+    TarifsModele {
+        prefixe: "claude-haiku-5-5",
+        standard: t(0.1, 0.125, 0.2, 0.01, 0.5),
+        long: Some(t(0.5, 0.625, 1.0, 0.05, 2.5)),
+        rapide: None,
+    },
+    m("claude-haiku-4-5", t(1.0, 1.25, 2.0, 0.1, 5.0)),
+];
+
 /// Accès à l'API JSON (`/api/v1`) par un programme, par exemple un assistant.
 #[derive(Clone)]
 pub struct ApiConfig {

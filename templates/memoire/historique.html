@@ -31,6 +31,7 @@
   <p class="muted">Les sous-agents terminés apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
 </div>
 {% else %}
+{% include "memoire/_prix.html" %}
 {% let t = vue.cartes.tokens %}
 <dl class="hist-cartes" aria-label="Chiffres de la période">
   <div class="hist-carte"><dt>Runs</dt><dd>{{ vue.cartes.runs }}</dd></div>
@@ -54,6 +55,12 @@
   <div class="hist-carte"><dt>Taux de cache</dt>
     <dd>{{ t.taux_texte() }}</dd>
     <dd class="hist-sous">cache lu sur toute l'entrée</dd></div>
+  <div class="hist-carte"><dt>Coût estimé</dt>
+    <dd>{{ t.cout_court() }}</dd>
+    <dd class="hist-sous">{% if t.non_chiffres > 0 %}{{ crate::memoire::historique::exact(*t.non_chiffres) }} tokens non chiffrés{% else %}total de la période{% endif %}</dd></div>
+  <div class="hist-carte"><dt>Coût moyen par run</dt>
+    <dd>{{ vue.cartes.cout_moyen_texte() }}</dd>
+    <dd class="hist-sous">coût estimé sur les runs</dd></div>
 </dl>
 
 <div class="hist-graphes">
@@ -98,6 +105,73 @@
           </table>
         </div>
       </details>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="hist-cout-jour">
+    <div class="card-head"><h2 id="hist-cout-jour">Coût estimé par jour</h2></div>
+    <div class="card-body">
+      {% let g = vue.histo_cout %}
+      <svg class="hist-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ g.largeur }} {{ g.hauteur }}" role="img" aria-label="{{ g.label }}">
+        {%- for tick in g.graduations %}
+        <line class="hist-grille" x1="{{ g.gauche }}" y1="{{ tick.y }}" x2="{{ g.droite }}" y2="{{ tick.y }}"/>
+        <text class="hist-axe" x="{{ g.gauche - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.texte }}</text>
+        {%- endfor %}
+        {%- for c in g.colonnes %}
+        <g>
+          <title>{{ c.titre }}</title>
+          {%- for s in c.segments %}
+          <rect class="{{ s.classe }}" x="{{ c.barre_x }}" y="{{ s.y }}" width="{{ c.barre_largeur }}" height="{{ s.hauteur }}"/>
+          {%- endfor %}
+          <rect class="hist-survol" x="{{ c.x }}" y="0" width="{{ c.largeur }}" height="{{ g.base }}"/>
+        </g>
+        {%- endfor %}
+        {%- for e in g.etiquettes %}
+        <text class="hist-axe" x="{{ e.x }}" y="{{ g.base + 16 }}" text-anchor="middle">{{ e.texte }}</text>
+        {%- endfor %}
+      </svg>
+      {% if vue.legende_cout.is_empty() %}
+      <p class="muted">Aucun coût chiffré sur la période.</p>
+      {% else %}
+      <ul class="hist-legende" role="list">
+        {%- for m in vue.legende_cout %}
+        <li><span class="hist-pastille {{ m.classe }}"></span>{{ m.nom }}</li>
+        {%- endfor %}
+      </ul>
+      {% endif %}
+      <details class="hist-details">
+        <summary>Tableau des chiffres</summary>
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : coût estimé par jour">
+          <table class="hist-table">
+            <thead><tr><th scope="col">Jour</th><th scope="col">Total</th>{% for m in vue.legende_cout %}<th scope="col">{{ m.nom }}</th>{% endfor %}</tr></thead>
+            <tbody>
+              {%- for j in vue.jours %}
+              <tr><th scope="row">{{ j.libelle }}</th><td>{{ j.tokens.cout_texte() }}</td>{% for c in j.couts %}<td>{{ crate::memoire::historique::argent(c.to_owned()) }}</td>{% endfor %}</tr>
+              {%- endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="hist-chers">
+    <div class="card-head"><h2 id="hist-chers">Les 10 runs les plus chers</h2></div>
+    <div class="card-body">
+      {% if vue.chers.is_empty() %}
+      <p class="muted">Aucun run chiffré sur la période.</p>
+      {% else %}
+      <ol class="hist-chers">
+        {%- for r in vue.chers %}
+        <li>
+          <a href="{{ r.href }}">{{ r.titre }}</a>
+          <span class="hist-cher-cout">{{ r.cout }}</span>
+          <span class="muted">{% if !r.compte.is_empty() %}{{ r.compte }} · {% endif %}{% if !r.agent.is_empty() %}{{ r.agent }} · {% endif %}{{ r.modele }}</span>
+        </li>
+        {%- endfor %}
+      </ol>
+      <p class="muted hist-note">Un run à plusieurs modèles est chiffré avec le modèle du run, au palier standard : le coût est approché.</p>
+      {% endif %}
     </div>
   </section>
 
@@ -164,10 +238,10 @@
         <summary>Tableau des chiffres</summary>
         <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : tokens par {{ gr.titre }}">
           <table class="hist-table">
-            <thead><tr><th scope="col">{{ gr.colonne }}</th><th scope="col">Messages</th><th scope="col">Entrée</th><th scope="col">Sortie</th><th scope="col">Dont réflexion</th><th scope="col">Cache écrit</th><th scope="col">Cache lu</th></tr></thead>
+            <thead><tr><th scope="col">{{ gr.colonne }}</th><th scope="col">Messages</th><th scope="col">Entrée</th><th scope="col">Sortie</th><th scope="col">Dont réflexion</th><th scope="col">Cache écrit</th><th scope="col">Cache lu</th><th scope="col">Coût estimé</th></tr></thead>
             <tbody>
               {%- for l in gr.lignes %}
-              <tr><th scope="row">{{ l.nom }}</th><td>{{ crate::memoire::historique::exact(*l.tokens.messages) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.entree) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.sortie) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.reflexion) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.cache_ecrit) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.cache_lu) }}</td></tr>
+              <tr><th scope="row">{{ l.nom }}</th><td>{{ crate::memoire::historique::exact(*l.tokens.messages) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.entree) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.sortie) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.reflexion) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.cache_ecrit) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.cache_lu) }}</td><td>{{ l.tokens.cout_texte() }}</td></tr>
               {%- endfor %}
             </tbody>
           </table>

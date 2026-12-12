@@ -2121,6 +2121,94 @@ async fn usage_au_depot_rattrapage_reindexation_et_retention() {
     assert!(lignes_usage(&m).await.is_empty());
 }
 
+/// La migration 0003 vide l'usage calculé avec l'ancien seuil (200 000) et
+/// remet les runs à recalculer : le rattrapage du démarrage les relit avec le
+/// seuil de Haiku 5.5 (100 000, entrée + cache écrit + cache lu, par message).
+#[tokio::test]
+async fn migration_0003_recalcule_le_palier_long_au_dela_de_100_000() {
+    let m = Mem::new().await;
+    let mut corps = depot(dashu::time::now() - 3600, "Explore");
+    // 100 000 pile : standard ; 100 001 et 150 000 : long.
+    for (id, lu) in [("p1", 99_999), ("p2", 100_000), ("p3", 150_000)] {
+        let l = json!({ "type": "assistant", "message": { "id": id, "model": "claude-haiku-5-5", "role": "assistant",
+            "content": [{ "type": "text", "text": "x" }],
+            "usage": { "input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": lu } } });
+        corps.push_str(&format!("{l}\n"));
+    }
+    let r = deposer(&m, &m.journal, corps).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.texte());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let attendu: Vec<LigneUsage> = vec![
+        (
+            "claude-haiku-5-5".into(),
+            "long".into(),
+            2,
+            2,
+            4,
+            0,
+            0,
+            0,
+            250_000,
+            0,
+        ),
+        (
+            "claude-haiku-5-5".into(),
+            "standard".into(),
+            1,
+            1,
+            2,
+            0,
+            0,
+            0,
+            99_999,
+            0,
+        ),
+    ];
+    assert_eq!(lignes_usage(&m).await, attendu);
+
+    // L'index d'avant : tout au palier standard, usage marqué calculé.
+    sqlx::query("DELETE FROM usage_runs")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO usage_runs (chemin, modele, palier, messages, entree, sortie, cache_lu)
+         SELECT chemin, 'claude-haiku-5-5', 'standard', 3, 3, 6, 349999 FROM runs",
+    )
+    .execute(&m.service.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE runs SET usage_calcule = 1")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    assert_eq!(m.service.rattraper_usage().await.unwrap(), 0);
+
+    // La migration : plus rien de calculé, usage absent de l'API.
+    sqlx::raw_sql(include_str!(
+        "../../migrations_memoire/0003_usage_recalcul.sql"
+    ))
+    .execute(&m.service.pool)
+    .await
+    .unwrap();
+    assert!(lignes_usage(&m).await.is_empty());
+    let detail = m.get(&format!("/api/runs/{id}"), &m.lecture).await.json();
+    assert!(detail["usage"].is_null(), "{detail}");
+
+    // Le rattrapage recalcule, une fois, avec le bon seuil.
+    assert_eq!(m.service.rattraper_usage().await.unwrap(), 1);
+    assert_eq!(lignes_usage(&m).await, attendu);
+    assert_eq!(m.service.rattraper_usage().await.unwrap(), 0);
+    let h = m.get("/api/historique", &m.lecture).await.json();
+    let paliers: Vec<&str> = h["lignes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["palier"].as_str().unwrap())
+        .collect();
+    assert_eq!(paliers, ["long", "standard"], "{h}");
+}
+
 #[tokio::test]
 async fn historique_chiffres_seulement_et_parametres_valides() {
     let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;

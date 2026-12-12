@@ -20,7 +20,9 @@
       {% if let Some(duration) = duration %}<span class="muted">durée {{ duration }}</span>{% endif %}
       <span class="muted">{{ tools }} outils</span>
       <span class="muted">{{ tokens }} tokens</span>
+      {% if let Some(c) = cost %}<span class="muted">coût estimé {{ c }}</span>{% endif %}
     </p>
+    {% if cost.is_some() %}{% include "memoire/_prix.html" %}{% endif %}
   </div>
 </section>
 

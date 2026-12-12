@@ -9242,6 +9242,13 @@ ol.setup-hint {
   --hist-cache-ecrit: var(--violet);
   --hist-cache-lu: var(--text-3);
   --hist-runs: var(--text-2);
+  /* Les modèles du graphique de coût : d'autres teintes que les catégories de
+     tokens, « Autres » en gris. */
+  --hist-m1: var(--teal);
+  --hist-m2: var(--rose);
+  --hist-m3: var(--warn);
+  --hist-m4: var(--green);
+  --hist-m5: var(--text-3);
 }
 
 .hist-choix {
@@ -9387,6 +9394,31 @@ ol.setup-hint {
   background: var(--hist-runs);
 }
 
+.hist-m1 {
+  fill: var(--hist-m1);
+  background: var(--hist-m1);
+}
+
+.hist-m2 {
+  fill: var(--hist-m2);
+  background: var(--hist-m2);
+}
+
+.hist-m3 {
+  fill: var(--hist-m3);
+  background: var(--hist-m3);
+}
+
+.hist-m4 {
+  fill: var(--hist-m4);
+  background: var(--hist-m4);
+}
+
+.hist-m5 {
+  fill: var(--hist-m5);
+  background: var(--hist-m5);
+}
+
 .hist-pastille {
   display: inline-block;
   flex: none;
@@ -9410,6 +9442,46 @@ ol.setup-hint {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.hist-prix {
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.hist-chers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.hist-chers li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+}
+
+.hist-chers a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hist-cher-cout {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.hist-chers li > .muted {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.hist-note {
+  margin: 12px 0 0;
+  font-size: 12px;
 }
 
 .hist-details summary {

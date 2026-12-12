@@ -2856,14 +2856,15 @@ Demandé par Rémi le 12 décembre 2026. L'onglet **Historique** de l'outil « M
 **Décisions de Rémi (12 décembre 2026).**
 - **Les sous-agents et la conversation principale** sont mesurés. Pour la conversation principale, seul un résumé d'usage (jamais la transcription) est déposé : étape 5.
 - **Rétention des chiffres : 90 jours**, comme les runs.
-- **Tarifs dans le code** : `config::AI_PRICES` est étendu (entrée, sortie, cache écrit, cache lu). Tout montant porte la mention « valeur estimée au tarif de l'API : les comptes Pro sont un abonnement, rien n'est facturé ».
+- **Tarifs dans le code** : une table voisine de `config::AI_PRICES`, `config::TARIFS_MEMOIRE` (entrée, cache écrit 5 min et 1 h, cache lu, sortie, en dollars par million de tokens ; mode rapide ; palier long pour Haiku 5.5 seulement), relevée le `config::TARIFS_RELEVES_LE` (12 décembre 2026) sur la page officielle des tarifs. Les prix de 1Life ne changent pas. Tout montant porte la mention « Valeur estimée au tarif de l'API (tarifs du 12 décembre 2026) : les comptes Pro sont un abonnement, rien de cela n'est facturé. », sans conversion en euros.
+- **Palier long** : seul Haiku 5.5 a un autre prix au-delà de 100 000 tokens de prompt (entrée + cache écrit + cache lu, par requête). `usage::PALIER_LONG_SEUIL` vaut donc 100 000 et la migration `0003_usage_recalcul.sql` fait recalculer les runs déjà reçus.
 
 **Étapes.**
 0. Ce texte et les critères d'acceptation.
 1. L'onglet Historique : puce « Historique », seconde rangée « Vue d'ensemble · Runs », page de vue d'ensemble sans chiffres pour l'instant, pagination « Plus anciens » de la liste des runs (paramètre `avant` du service).
 2. Extraction de l'usage côté service : migration `migrations_memoire/0002_usage.sql`, lecture des transcriptions des runs déjà reçus (rattrapage), `GET /api/historique` (agrégats seuls).
 3. Graphiques en SVG rendus par le serveur, sans JavaScript (modèle `src/onelife/clients/gantt.rs`), avec un tableau équivalent pour chacun.
-4. Prix estimés : calcul au tarif de `AI_PRICES`, par run, par jour, par groupe.
+4. Prix estimés : calcul au tarif de `TARIFS_MEMOIRE` (`src/memoire/prix.rs`), par jour et par groupe (une ligne de l'API à la fois, modèle et palier connus) et par run (totaux du run, chiffrés avec le modèle du run). Un modèle sans tarif est exclu du total et ses tokens sont comptés à part (« N tokens non chiffrés »).
 5. Usage de la conversation principale : hook `Stop` ou `SessionEnd` (atelier et PC), route de dépôt portée par le jeton du journal.
 
 **Indicateurs** (sur une période de 7, 30 ou 90 jours).

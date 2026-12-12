@@ -29,7 +29,7 @@
   <li class="note-item">
     <a class="note-row" href="{{ run.href }}">
       <span class="note-row-title"><span>{{ run.title }}</span></span>
-      <span class="note-row-excerpt">{{ run.started }}{% if let Some(d) = run.duration %} · {{ d }}{% endif %} · {{ run.agent }}{% if !run.model.is_empty() %} · {{ run.model }}{% endif %}{% if !run.effort.is_empty() %} ({{ run.effort }}){% endif %} · {{ run.tools }} outils · {{ run.tokens }} tokens</span>
+      <span class="note-row-excerpt">{{ run.started }}{% if let Some(d) = run.duration %} · {{ d }}{% endif %} · {{ run.agent }}{% if !run.model.is_empty() %} · {{ run.model }}{% endif %}{% if !run.effort.is_empty() %} ({{ run.effort }}){% endif %} · {{ run.tools }} outils · {{ run.tokens }} tokens{% if let Some(c) = run.cost %} · {{ c }}{% endif %}</span>
       <span class="note-row-meta">
         {% if !run.account.is_empty() %}<span class="tag">{{ run.account }}</span>{% endif %}
         <span class="tag mem-status{% if !run.ok %} mem-status-bad{% endif %}">{{ run.status }}</span>
@@ -38,6 +38,7 @@
   </li>
   {% endfor %}
 </ul>
+{% if prices %}{% include "memoire/_prix.html" %}{% endif %}
 {% if let Some(older) = older %}
 <p class="mem-more"><a class="btn" href="{{ older }}">Plus anciens</a></p>
 {% endif %}
