@@ -21,7 +21,7 @@ cd "$ICI"
 AGENT="$ICI/deploy/hote/dashu-valideur"
 INSTALLER="$ICI/deploy/hote/installer.sh"
 SECTIONS=(valideur-statique valideur-assertion-valide valideur-refus valideur-sortie-piegee valideur-souhait
-  valideur-demande valideur-resume valideur-execution valideur-une-seule-demande valideur-github-limite
+  valideur-demande valideur-canal valideur-resume valideur-execution valideur-une-seule-demande valideur-github-limite
   valideur-verrou valideur-enregistrement valideur-installation)
 CHOIX=("${SECTIONS[@]}")
 while [ $# -gt 0 ]; do
@@ -142,6 +142,7 @@ echo "$url" >>"$W/curl.log"
 case "$url" in
   "https://api.github.com/repos/moreauremi/dashu/actions/workflows/ci.yml/runs?branch=v1&event=push&per_page=1") src=runs.json ;;
   https://api.github.com/repos/moreauremi/dashu/branches/v1) src=branche.json ;;
+  https://api.github.com/repos/moreauremi/dashu/compare/refs/tags/canal-v1...*) src=canal.json ;;
   https://api.github.com/repos/moreauremi/dashu/compare/*) src=compare.json ;;
   https://raw.githubusercontent.com/moreauremi/dashu/*/deploy/atelier/creer.sh) src=creer.sh ;;
   *) exit 22 ;;
@@ -174,13 +175,15 @@ avancer() { echo $(($(cat "$W/maintenant") + $1)) >"$W/maintenant"; }
 souhait() { printf '%s\n' "$1" >"$W/atelier/souhait"; }
 
 # github <S> <statut> <conclusion> [branche] [sommet] [comparaison] : l'état
-# de GitHub vu par le faux curl.
+# de GitHub vu par le faux curl. canal-v1 pointe sur S, sauf si le test l'a
+# fixé (fichier canal.fixe).
 github() {
   jq -n --arg s "$1" --arg st "$2" --arg c "$3" --arg b "${4:-v1}" '{workflow_runs: [{id: 20412345678,
     head_branch: $b, event: "push", status: $st, conclusion: (if $c == "null" then null else $c end), head_sha: $s,
     head_repository: {full_name: "moreauremi/dashu"}, head_commit: {message: "Titre du commit\n\nCorps du message"}}]}' \
     >"$W/gh/runs.json"
   jq -n --arg s "${5:-$1}" '{commit: {sha: $s}}' >"$W/gh/branche.json"
+  [ -f "$W/gh/canal.fixe" ] || canal "$1"
   [ ! -f "$W/gh/fichiers.json" ] || return 0
   jq -n --arg st "${6:-ahead}" --arg s "$1" '{status: $st, total_commits: 2,
     commits: [{sha: "4444444444444444444444444444444444444444", commit: {message: "Premier"}},
@@ -190,6 +193,11 @@ github() {
     >"$W/gh/compare.json"
 }
 github_vert() { github "$1" completed success; }
+# canal <B> [comparaison] [base commune] : la réponse de compare/refs/tags/canal-v1...<sommet>.
+canal() {
+  jq -n --arg b "$1" --arg st "${2:-identical}" --arg m "${3:-$1}" '{status: $st,
+    base_commit: {sha: $b, commit: {message: "Titre du commit\n\nCorps"}}, merge_base_commit: {sha: $m}}' >"$W/gh/canal.json"
+}
 
 # nouvelle_demande [S] : un souhait, une CI verte sur S, un passage ; l'id
 # de la demande dans ID.
@@ -615,6 +623,126 @@ nouvelle_demande_essai() {
   passe
 }
 
+# canal_essai <nom> : un monde neuf, le sommet de v1 = SD (vert), canal-v1
+# fixé par l'appelant ensuite (canal …), un souhait, sans passage.
+SD=5555555555555555555555555555555555555555
+canal_essai() {
+  preparer "$1"
+  touch "$W/gh/canal.fixe"
+  rm "$W/gh/canal.json"
+  github_vert "$SD"
+  souhait $((NOW - 30))
+}
+
+section_valideur_canal() {
+  local u
+  etape "valideur-canal : le commit proposé est celui de canal-v1, ancêtre du sommet vert de v1"
+  # Le sommet SD est un commit de doc seule au-dessus de S1 = canal-v1.
+  canal_essai canal-doc
+  canal "$S1" ahead "$S1"
+  touch "$W/gh/fichiers.json"
+  jq -n --arg s "$S1" '{status: "ahead", total_commits: 1, commits: [{sha: $s, commit: {message: "Code"}}],
+    files: [{filename: "deploy/lxc/dashu-update", status: "modified", additions: 1, deletions: 1}]}' >"$W/gh/compare.json"
+  passe
+  [ -f "$W/etat/demande.json" ] || fail "doc seule au-dessus de canal-v1 : pas de demande : $SORTIE"
+  jq -e --arg b "$S1" --arg d "$DEPUIS" '.commit == $b and .depuis == $d and .titre == "Titre du commit"
+    and .lien == "https://github.com/moreauremi/dashu/compare/\($d)...\($b)" and .actions == ["memoire", "dashu"]' \
+    "$W/etat/demande.json" >/dev/null || fail "doc seule : demande : $(cat "$W/etat/demande.json")"
+  printf '%s\n' "https://api.github.com/repos/moreauremi/dashu/actions/workflows/ci.yml/runs?branch=v1&event=push&per_page=1" \
+    "https://api.github.com/repos/moreauremi/dashu/branches/v1" \
+    "https://api.github.com/repos/moreauremi/dashu/compare/refs/tags/canal-v1...$SD" \
+    "https://api.github.com/repos/moreauremi/dashu/compare/$DEPUIS...$S1" | diff - "$W/curl.log" >/dev/null ||
+    fail "doc seule : requêtes : $(cat "$W/curl.log")"
+  [ "$(awk '{print $2}' "$W/etat/demandees")" = "$S1" ] || fail "doc seule : demandees : $(cat "$W/etat/demandees")"
+  ID="$(jq -r .id "$W/etat/demande.json")"
+  signer "$W/etat/demande.json" >"$W/dashu/lire"
+  passe
+  printf '%s\n' "pct exec 102 -- /usr/local/sbin/memoire-update --commit $S1" \
+    "pct exec 101 -- /usr/local/sbin/dashu-update --commit $S1" | diff - "$W/actions.log" >/dev/null ||
+    fail "doc seule : actions : $(cat "$W/actions.log")"
+  [ "$(cat "$W/etat/dernier")" = "$S1" ] || fail "doc seule : dernier"
+  ok "sommet de doc seule au-dessus de canal-v1 : canal-v1 proposé (diff depuis...canal-v1), --commit canal-v1, dernier = canal-v1"
+
+  # Ensuite, canal-v1 = dernier : rien à proposer, avec une seule requête par
+  # passage (canal-v1 déjà lu pour ce sommet), jusqu'à l'expiration du souhait.
+  avancer 300
+  souhait $(($(cat "$W/maintenant") - 30))
+  : >"$W/curl.log"
+  passe
+  contient "$SORTIE" "rien de nouveau depuis ${S1:0:7} (canal-v1 ; ${SD:0:7} sans nouveau binaire)" "canal-v1 = dernier"
+  [ "$(wc -l <"$W/curl.log")" = 1 ] || fail "canal-v1 = dernier, déjà lu : une requête attendue : $(cat "$W/curl.log")"
+  [ ! -f "$W/etat/demande.json" ] || fail "canal-v1 = dernier : demande"
+  ok "canal-v1 = dernier, déjà lu pour ce sommet : rien, une requête"
+  canal_essai canal-egal
+  canal "$DEPUIS" ahead "$DEPUIS"
+  passe
+  contient "$SORTIE" "rien de nouveau depuis ${DEPUIS:0:7} (canal-v1 ; ${SD:0:7} sans nouveau binaire)" "canal-v1 = dernier"
+  pas_de_demande "canal-v1 = dernier"
+  [ "$(wc -l <"$W/curl.log")" = 3 ] || fail "canal-v1 = dernier : trois requêtes attendues : $(cat "$W/curl.log")"
+  for u in 1 2 3; do avancer 180 && passe; done
+  [ "$(wc -l <"$W/curl.log")" = 6 ] || fail "canal-v1 = dernier : une requête par passage ensuite : $(cat "$W/curl.log")"
+  pas_de_demande "canal-v1 = dernier, passages suivants"
+  # Un fichier canal abîmé n'est pas cru : tout est relu.
+  printf 'x%s\n' "$SD $DEPUIS" >"$W/etat/canal"
+  avancer 180 && passe
+  [ "$(wc -l <"$W/curl.log")" = 9 ] || fail "fichier canal abîmé : trois requêtes attendues"
+  pas_de_demande "fichier canal abîmé"
+  avancer 7200 && passe
+  contient "$SORTIE" "expiré sans demande" "canal-v1 = dernier : expiration"
+  [ ! -f "$W/etat/demande.json" ] || fail "canal-v1 = dernier : demande après expiration"
+  ok "canal-v1 = dernier : rien, une requête par passage, fichier abîmé relu, puis le souhait expire"
+
+  # canal-v1 absent (404) ou réponse malformée : rien, journal clair.
+  canal_essai canal-absent
+  passe
+  contient "$SORTIE" "canal-v1 introuvable" "canal-v1 absent"
+  pas_de_demande "canal-v1 absent"
+  for u in "{}" "pas du json" '{"status":"ahead","base_commit":{"sha":"ABCDEF0123456789ABCDEF0123456789ABCDEF01"},"merge_base_commit":{"sha":"ABCDEF0123456789ABCDEF0123456789ABCDEF01"}}' \
+    '{"status":"ahead","base_commit":{"sha":"'"${S1:1}"'"},"merge_base_commit":{"sha":"'"${S1:1}"'"}}' \
+    '{"status":"ahead","base_commit":{"sha":"'"$S1"';touch '"$W"'/piege"},"merge_base_commit":{"sha":"'"$S1"'"}}' \
+    '{"status":"ahead","base_commit":{"sha":"$(touch '"$W"'/piege)"},"merge_base_commit":{"sha":"'"$S1"'"}}' \
+    '{"status":"ahead","base_commit":"'"$S1"'","merge_base_commit":{"sha":"'"$S1"'"}}' \
+    '{"status":"ahead","base_commit":{"sha":["'"$S1"'"]},"merge_base_commit":{"sha":"'"$S1"'"}}' \
+    '{"status":"ahead behind","base_commit":{"sha":"'"$S1"'"},"merge_base_commit":{"sha":"'"$S1"'"}}'; do
+    canal_essai canal-malforme
+    printf '%s' "$u" >"$W/gh/canal.json"
+    passe
+    contient "$SORTIE" "canal-v1 illisible" "canal-v1 malformé « ${u:0:60} »"
+    pas_de_demande "canal-v1 malformé « ${u:0:60} »"
+    [ ! -e "$W/etat/canal" ] || fail "canal-v1 malformé : noté"
+  done
+  [ ! -e "$W/piege" ] || fail "canal-v1 piégé exécuté"
+  ok "canal-v1 malformé (vide, non JSON, majuscules, 39 caractères, ;, \$(…), mauvais types, espace) : rien"
+
+  # canal-v1 qui n'est pas un ancêtre du sommet ; ou qui ne descend pas de dernier.
+  for u in "behind:$SD" "diverged:$DEPUIS" "ahead:$DEPUIS" "identical:$DEPUIS" "inconnu:$S1"; do
+    canal_essai canal-ancetre
+    canal "$S1" "${u%%:*}" "${u#*:}"
+    passe
+    contient "$SORTIE" "canal-v1 (${S1:0:7}) n'est pas un ancêtre de ${SD:0:7} (${u%%:*})" "canal-v1 ${u%%:*}"
+    pas_de_demande "canal-v1 ${u%%:*}, base commune $(cut -c1-7 <<<"${u#*:}")"
+  done
+  canal_essai canal-arriere
+  canal "$S2" ahead "$S2"
+  jq -n '{status: "behind", total_commits: 0, commits: [], files: []}' >"$W/gh/compare.json"
+  touch "$W/gh/fichiers.json"
+  passe
+  contient "$SORTIE" "${S2:0:7} ne descend pas de ${DEPUIS:0:7} (behind)" "canal-v1 derrière dernier"
+  pas_de_demande "canal-v1 derrière dernier"
+  ok "canal-v1 derrière ou à côté du sommet, base commune incohérente, ou derrière dernier : rien"
+
+  # Étiquette annotée : GitHub déréférence dans la comparaison (base_commit
+  # est le commit, jamais l'objet tag) ; l'agent ne lit que base_commit.
+  canal_essai canal-annotee
+  jq -n --arg b "$S1" --arg t "$(printf '%040x' 0x7a9)" '{status: "ahead",
+    url: "https://api.github.com/repos/moreauremi/dashu/compare/refs/tags/canal-v1...x",
+    object: {sha: $t, type: "tag"}, sha: $t,
+    base_commit: {sha: $b, commit: {message: "Titre du commit"}}, merge_base_commit: {sha: $b}}' >"$W/gh/canal.json"
+  passe
+  [ "$(jq -r .commit "$W/etat/demande.json" 2>/dev/null)" = "$S1" ] || fail "étiquette annotée : $SORTIE"
+  ok "étiquette annotée : le commit (base_commit), jamais l'objet tag"
+}
+
 section_valideur_resume() {
   local d
   etape "valideur-resume : fichiers de deploy/ seulement, portées, texte nettoyé, 20 commits"
@@ -752,7 +880,7 @@ section_valideur_une_seule_demande() {
 
 section_valideur_github_limite() {
   local n
-  etape "valideur-github-limite : aucune lecture sans souhait ; une par 3 minutes ; trois quand une demande naît"
+  etape "valideur-github-limite : aucune lecture sans souhait ; une par 3 minutes ; quatre quand une demande naît"
   preparer github
   for n in 1 2 3 4 5; do avancer 200 && passe; done
   [ ! -f "$W/curl.log" ] || fail "sans souhait : GitHub lu"
@@ -767,11 +895,11 @@ section_valideur_github_limite() {
   github_vert "$S1"
   : >"$W/curl.log"
   avancer 180 && passe
-  [ "$(wc -l <"$W/curl.log")" = 3 ] || fail "demande née : trois requêtes attendues, $(cat "$W/curl.log")"
+  [ "$(wc -l <"$W/curl.log")" = 4 ] || fail "demande née : quatre requêtes attendues, $(cat "$W/curl.log")"
   : >"$W/curl.log"
   for n in 1 2 3 4 5 6 7 8; do avancer 200 && passe; done
   [ ! -s "$W/curl.log" ] || fail "souhait consommé : GitHub encore lu"
-  ok "0 sans souhait, 1 par 3 minutes, 3 à la naissance, 0 ensuite"
+  ok "0 sans souhait, 1 par 3 minutes, 4 à la naissance, 0 ensuite"
 }
 
 section_valideur_verrou() {

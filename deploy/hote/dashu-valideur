@@ -20,6 +20,9 @@
 #      dans le conteneur atelier) : une date de 10 chiffres, rien d'autre ;
 #   3. si un souhait attend : GitHub (une lecture toutes les 3 minutes au
 #      plus), puis la demande, écrite par l'agent seul et déposée dans dashu.
+#      Le commit proposé est celui de l'étiquette canal-v1 (le dernier binaire
+#      publié), ancêtre du sommet vert de v1 : un commit de doc seule n'a pas
+#      de binaire, et dashu-update --commit le refuserait.
 #
 # Sécurité : rien de ce qui vient de dashu, de l'atelier ou de GitHub n'est
 # exécuté ni interpolé dans une commande (ni eval, ni source, ni sh -c) ; tout
@@ -42,6 +45,7 @@ umask 077
 ETAT=/var/lib/dashu-valideur
 DEPOT=moreauremi/dashu
 BRANCHE=v1
+CANAL=canal-v1      # l'étiquette du dernier binaire publié de BRANCHE
 WORKFLOW=ci.yml
 API=https://api.github.com
 BRUT=https://raw.githubusercontent.com
@@ -372,12 +376,12 @@ souhait_attend() {
 # ---------- Une demande nouvelle ----------
 
 # construire <id> <cree> <expire> <depuis> <run> : la demande, sur la sortie,
-# en JSON compact sans fin de ligne, d'après compare.json et runs.json.
+# en JSON compact sans fin de ligne, d'après compare.json et canal.json.
 # Texte venu de GitHub : contrôles C0 et C1, séparateurs de ligne et
 # caractères invisibles de format retirés ; titres coupés à 100 caractères.
 construire() {
   jq -cj --arg id "$1" --argjson cree "$2" --argjson expire "$3" --arg depuis "$4" --argjson run "$5" \
-    --arg depot "$DEPOT" --arg branche "$BRANCHE" --arg commit "$S" --slurpfile r "$TRAVAIL/runs.json" '
+    --arg depot "$DEPOT" --arg branche "$BRANCHE" --arg commit "$S" --slurpfile c "$TRAVAIL/canal.json" '
     def propre: tostring | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]|\\p{Cf}"; "");
     def titre100: tostring | split("\n")[0] | propre | .[0:100];
     def portee: if . == "deploy/atelier/creer.sh" then "hote"
@@ -400,7 +404,7 @@ construire() {
        | length > 0) as $atelier
     | { v: 1, genre: "demande", id: $id, cree: $cree, expire: $expire,
         depot: $depot, branche: $branche, commit: $commit,
-        titre: ($r[0].workflow_runs[0].head_commit.message // "" | titre100),
+        titre: ($c[0].base_commit.commit.message // "" | titre100),
         run: $run, depuis: $depuis,
         actions: (["memoire", "dashu"] + (if $atelier then ["atelier"] else [] end)),
         commits: ([ .commits[]? | objects | select((.sha | type) == "string" and (.sha | test("^[0-9a-f]{40}$")))
@@ -412,9 +416,21 @@ construire() {
   ' "$TRAVAIL/compare.json"
 }
 
+# rien_a_proposer <B> <depuis> <sommet> : vrai, et noté au journal, si le
+# binaire publié B est déjà en service (depuis) ou a déjà été proposé.
+rien_a_proposer() {
+  if [ "$1" = "$2" ]; then
+    journal "souhait en attente : rien de nouveau depuis ${2:0:7} ($CANAL ; ${3:0:7} sans nouveau binaire)"
+  elif [ -f "$ETAT/demandees" ] && awk -v s="$1" '$2 == s {t = 1} END {exit !t}' "$ETAT/demandees"; then
+    journal "souhait en attente : ${1:0:7} déjà proposé"
+  else
+    return 1
+  fi
+}
+
 # chercher_demande : étape 3 d'un passage.
 chercher_demande() {
-  local now depuis ligne run statut conclusion sommet etat_cmp n id expire ancien="" s
+  local now depuis ligne run statut conclusion sommet etat_cmp n id expire ancien="" s c b
   souhait_attend || return 0
   now="$(maintenant)"
   [ $((now - $(nombre "$ETAT/github"))) -ge "$GITHUB_PAUSE" ] || return 0
@@ -439,15 +455,39 @@ chercher_demande() {
   [ "$statut" = completed ] || { journal "souhait en attente : CI en cours (${S:0:7}, $statut)" && return 0; }
   [ "$conclusion" = success ] || { journal "souhait en attente : CI $conclusion (${S:0:7})" && return 0; }
   [ "$S" != "$depuis" ] || { journal "souhait en attente : rien de nouveau depuis ${depuis:0:7}" && return 0; }
-  if [ -f "$ETAT/demandees" ] && awk -v s="$S" '$2 == s {t = 1} END {exit !t}' "$ETAT/demandees"; then
-    journal "souhait en attente : ${S:0:7} déjà proposé" && return 0
+  # canal-v1 déjà lu pour ce sommet (fichier `canal` : « sommet B ») : elle ne
+  # bouge qu'avec un nouveau run vert, donc un nouveau sommet. « Rien à
+  # proposer » se sait alors sans autre requête.
+  c="$(head -c 128 "$ETAT/canal" 2>/dev/null)" || c=""
+  if [[ "$c" =~ ^([0-9a-f]{40})\ ([0-9a-f]{40})$ ]] && [ "${BASH_REMATCH[1]}" = "$S" ] &&
+    rien_a_proposer "${BASH_REMATCH[2]}" "$depuis" "$S"; then
+    return 0
   fi
 
-  # Le sommet de v1, puis la comparaison depuis...S.
+  # Le sommet de v1.
   api "/repos/$DEPOT/branches/$BRANCHE" "$TRAVAIL/branche.json" ||
     { journal "souhait en attente : GitHub injoignable (branche)" && return 0; }
   sommet="$(jq -r '.commit.sha // "" | tostring' "$TRAVAIL/branche.json" 2>/dev/null)" || sommet=""
   [ "$sommet" = "$S" ] || { journal "souhait en attente : le sommet de $BRANCHE a bougé" && return 0; }
+
+  # Le commit B de canal-v1 (le dernier binaire publié) : la comparaison
+  # canal-v1...S rend le commit (GitHub déréférence une étiquette annotée) et
+  # sa base commune avec S, qui vaut B seulement si B est un ancêtre de S.
+  api "/repos/$DEPOT/compare/refs/tags/$CANAL...$S" "$TRAVAIL/canal.json" ||
+    { journal "souhait en attente : $CANAL introuvable (étiquette absente ou GitHub injoignable)" && return 0; }
+  ligne="$(jq -r '[(.status // "" | tostring), (.base_commit.sha // "" | tostring),
+    (.merge_base_commit.sha // "" | tostring)] | join(" ")' "$TRAVAIL/canal.json" 2>/dev/null)" || ligne=""
+  [[ "$ligne" =~ ^([a-z]{1,16})\ ([0-9a-f]{40})\ ([0-9a-f]{40})$ ]] ||
+    { journal "souhait en attente : $CANAL illisible" && return 0; }
+  etat_cmp="${BASH_REMATCH[1]}" b="${BASH_REMATCH[2]}" c="${BASH_REMATCH[3]}"
+  [[ "$etat_cmp" =~ ^(ahead|identical)$ ]] && [ "$c" = "$b" ] ||
+    { journal "souhait en attente : $CANAL (${b:0:7}) n'est pas un ancêtre de ${S:0:7} ($etat_cmp)" && return 0; }
+  ecrire "$ETAT/canal" "$S $b"
+  ! rien_a_proposer "$b" "$depuis" "$S" || return 0
+  # Désormais, S est le commit proposé : celui du binaire publié.
+  S="$b"
+
+  # La comparaison depuis...S.
   api "/repos/$DEPOT/compare/$depuis...$S" "$TRAVAIL/compare.json" ||
     { journal "souhait en attente : GitHub injoignable (comparaison)" && return 0; }
   etat_cmp="$(jq -r '.status // "" | tostring' "$TRAVAIL/compare.json" 2>/dev/null)" || etat_cmp=""
