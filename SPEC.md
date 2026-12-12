@@ -3445,12 +3445,13 @@ Dec 12, 2026 · @Rémi Moreau
 
 ## Au quotidien
 
-1. Une notification de dashu arrive sur l'iPhone : « Mise à jour à valider ».
-2. Rémi la touche. Une page s'ouvre, avec un encadré : le commit, son titre, ce qui sera fait, ce qui change dans `deploy/`.
-3. Il touche **Oui**, puis Face ID. Ou **Non**.
-4. Une seconde notification dit « Mise à jour faite » ou « échouée ».
+1. Claude (dans l'atelier) a fini un travail à mettre en production et ne peut pas aller plus loin sans Rémi. Il le demande, avec une commande fermée (`atelier-valider`). Rémi n'a pas besoin d'avoir son PC.
+2. Quand la CI de `v1` est verte, une notification de dashu arrive sur l'iPhone : « Mise à jour à valider ».
+3. Rémi la touche. Une page s'ouvre, avec un encadré : le commit, son titre, ce qui sera fait, ce qui change dans `deploy/`.
+4. Il touche **Oui**, puis Face ID. Ou **Non**.
+5. Une seconde notification dit « Mise à jour faite » ou « échouée ».
 
-Plus de commande à taper pour une mise à jour. Trois gestes uniques, à l'installation : poser l'agent sur l'hôte (une commande à la console, depuis un commit relu), ajouter une ligne DNS, et enregistrer la passkey (une commande et un Face ID, voir plus bas).
+Plus de commande à taper pour une mise à jour. Quatre gestes uniques, à l'installation : poser l'agent sur l'hôte (une commande à la console, depuis un commit relu), ajouter une ligne DNS, publier la page (une commande depuis le PC) et enregistrer la passkey (une commande et un Face ID, voir plus bas).
 
 ## Contexte
 
@@ -3459,13 +3460,14 @@ Demandé par Rémi le 12 décembre 2026 : valider une mise à jour en faisant le
 - sur l'hôte Proxmox, `curl …/<C>/deploy/atelier/creer.sh | bash -s -- --commit <C>`, à l'empreinte `C` d'un commit relu ;
 - dans les conteneurs, `dashu-update` et `memoire-update` (ou il clique « Autoriser » quand Claude lance `atelier-dashu update` ou `atelier-memoire update`).
 
-Il veut : une notification de dashu sur l'iPhone, une page avec un texte explicatif encadré, deux boutons Oui et Non ; le Oui lance la mise à jour.
+Il veut : une notification de dashu sur l'iPhone, une page avec un texte explicatif encadré, deux boutons Oui et Non ; le Oui lance la mise à jour. Et que l'IA puisse la demander elle-même quand elle est bloquée, pour avancer même si Rémi n'a pas son PC.
 
 **Contraintes déjà posées** :
 
 - L'atelier n'a root ni sur l'hôte, ni dans son conteneur : il pourrait sinon lire les clés du gardien (`atelier-cles`).
 - Ni dashu seul, ni l'atelier seul, s'ils sont compromis, ne doivent pouvoir fabriquer un Oui valable.
 - On réutilise les notifications web (Web Push) du lot 7 de « Réglages en menus ». Cette partie rejoint l'« Alerte de bascule sur l'iPhone » : même canal, lot à part.
+- Les clics « Autoriser » de Claude Code (`atelier-push`, `update`, modification du `CLAUDE.md` global) se font déjà depuis l'iPhone, par Remote Control. Cette partie ne les remplace pas.
 
 **Vocabulaire** :
 
@@ -3475,24 +3477,35 @@ Il veut : une notification de dashu sur l'iPhone, une page avec un texte explica
 - **Signature ECDSA P-256** (ES256) : l'algorithme des passkeys d'Apple. Elle se vérifie avec la clé publique seule.
 - **Nonce** : une valeur aléatoire à usage unique. **Rejeu** : renvoyer une ancienne réponse valable pour la faire accepter une seconde fois.
 - **SPKI** : la forme standard (DER) d'une clé publique, celle qu'openssl lit. **base64url** : le base64 des adresses web (`-` et `_` au lieu de `+` et `/`).
+- **Souhait** : une simple date, écrite quand l'atelier demande une validation. Elle dit « regarde si une mise à jour est prête », jamais laquelle ni quoi faire.
+- **GitHub Pages** : l'hébergement de pages web de GitHub. Un dépôt n'a qu'un seul site Pages.
 
 **Premier constat, qui oriente tout : avec WebAuthn, ce que l'écran montre n'est pas signé.** Face ID n'affiche que le nom du site. C'est la page qui choisit le challenge et le texte affiché. Si dashu sert cette page, un dashu compromis montre « mise à jour de dashu » et fait signer autre chose. Or dashu peut être compromis depuis l'atelier : l'atelier pousse sur `v1`, puis `atelier-dashu update` met ce code en production (avec un clic, ou sans si une commande sort du bac à sable : voir « Atelier », « Limite à connaître »). **Une passkey sur une page de dashu ne suffit donc pas.**
 
-**Second constat : dashu.dev n'est pas indépendant de `v1` non plus.** La démo (`/demo`) est construite depuis `v1` par le `pages.yml` de `main`, et `v1` est la branche par défaut du dépôt. Une page de validation sur `dashu.dev` partagerait son origine avec du code que l'atelier écrit.
+**Second constat : dashu.dev n'est pas indépendant de `v1` non plus.** dashu.dev est construit en exécutant du code de `v1` : le `pages.yml` de `main` extrait `v1` et lance `dashu demo-export` (la démo `/demo`). L'atelier, qui pousse `v1`, peut donc changer ce site. Une page de validation sur dashu.dev partagerait son origine avec du code que l'atelier écrit. De plus, un dépôt n'a qu'un seul site Pages, et celui de dashu est déjà dashu.dev. **La page publiée vit donc dans un dépôt à part.**
 
 ## Fonctionnement
 
 ### Le schéma
 
-1. **L'agent de l'hôte**, `dashu-valideur` (root sur l'hôte Proxmox, posé une fois par Rémi depuis un commit relu), lit GitHub toutes les 10 minutes. Quand la CI de `v1` est verte sur un nouveau sommet `S`, il écrit lui-même la **demande** : l'empreinte `S`, son titre, les actions à faire, le résumé de `deploy/`, un nonce et une date d'expiration.
-2. Il la dépose dans dashu par `pct exec` : une commande lancée dans le conteneur depuis l'hôte, sans réseau ni jeton.
-3. dashu envoie la notification à l'iPhone de Rémi (Web Push du lot 7).
-4. Le toucher ouvre **la page de validation**, `https://valider.dashu.dev`, servie par GitHub Pages depuis un **dépôt à part** que l'atelier ne peut pas écrire. La page lit la demande chez dashu, calcule elle-même son empreinte SHA-256, et construit l'encadré à partir de ces mêmes octets.
-5. **Oui** : Face ID signe le challenge, qui est cette empreinte. La page renvoie l'assertion à dashu, qui la garde. **Non** : la page le dit à dashu, sans signature.
-6. L'agent relit dashu toutes les 30 secondes. Il vérifie lui-même l'assertion, avec la clé publique enregistrée chez lui, puis lance les actions de la demande, dans un ordre fixe, sans paramètre libre.
-7. Le résultat repart dans dashu, qui envoie la seconde notification.
+1. **L'atelier demande.** Quand Claude ne peut plus avancer sans Rémi (la mise en production), il lance `atelier-valider`. Le gardien des clés écrit un **souhait** : une date, dans un fichier que l'atelier ne peut pas écrire lui-même. Ce souhait ne crée aucune demande.
+2. **L'agent de l'hôte**, `dashu-valideur` (root sur l'hôte Proxmox, posé une fois par Rémi depuis un commit relu), lit ce fichier toutes les 30 secondes. Quand un souhait est nouveau, il lit GitHub, de temps en temps, jusqu'à ce que la CI de `v1` soit verte sur un sommet `S`. Alors il écrit lui-même la **demande** : l'empreinte `S`, son titre, les actions à faire, le résumé de `deploy/`, un nonce et une date d'expiration.
+3. Il la dépose dans dashu par `pct exec` : une commande lancée dans le conteneur depuis l'hôte, sans réseau ni jeton.
+4. dashu envoie la notification à l'iPhone de Rémi (Web Push du lot 7).
+5. Le toucher ouvre **la page de validation**, `https://valider.dashu.dev`, servie par GitHub Pages depuis un **dépôt à part** que l'atelier ne peut pas écrire. La page lit la demande chez dashu, calcule elle-même son empreinte SHA-256, et construit l'encadré à partir de ces mêmes octets.
+6. **Oui** : Face ID signe le challenge, qui est cette empreinte. La page renvoie l'assertion à dashu, qui la garde. **Non** : la page le dit à dashu, sans signature.
+7. L'agent relit dashu toutes les 30 secondes. Il vérifie lui-même l'assertion, avec la clé publique enregistrée chez lui, puis lance les actions de la demande, dans un ordre fixe, sans paramètre libre.
+8. Le résultat repart dans dashu, qui envoie la seconde notification.
 
-**Principe : le Oui décide quand, jamais quoi.** Le quoi (le commit, les actions) est fixé par l'agent de l'hôte, d'après GitHub. Personne d'autre ne crée de demande. dashu ne fait que relayer, sans clé ni vérification.
+**Principe : l'atelier demande, Rémi décide, l'hôte choisit le quoi.** Le souhait de l'atelier ne porte aucune donnée : il fait seulement regarder l'agent. Le Oui décide si, jamais quoi. Le quoi (le commit, les actions) est fixé par l'agent de l'hôte, d'après GitHub. Personne d'autre ne crée de demande. dashu ne fait que relayer, sans clé ni vérification.
+
+### Le souhait : `atelier-valider`
+
+- **Commande de l'atelier**, seule et telle quelle, **sans argument**, comme `atelier-dashu` : une action de plus sur la socket du gardien des clés, liste fermée. Elle s'ajoute à la table « Les autres conteneurs » et au `CLAUDE.md` des consignes de l'atelier (à root), avec le hook `controle-bash.sh` et la règle de permission qui la laissent passer. Sans clic « Autoriser » : elle ne peut que faire regarder l'agent (voir « Questions ouvertes »).
+- **Le gardien** écrit `/var/lib/atelier-cles/souhait` (0600, à lui) : une ligne, la date en secondes Unix, écrite d'un coup (fichier temporaire puis `rename`). **Anti-spam, premier étage** : il refuse si le dernier souhait a moins de 10 minutes. Réponse sur une ligne : « souhait enregistré : si la CI de v1 est verte, Rémi reçoit la notification » ou « trop tôt : réessaie dans N min ». Code 0 ou 1.
+- **Quand l'appeler** (consigne pour Claude) : après `atelier-push`, quand le travail est fini et que seule la mise en production manque. Il peut l'appeler tout de suite, sans attendre la CI. Puis il dit à Rémi de regarder son iPhone.
+- **L'agent lit le souhait** par `pct exec <atelier> -- head -c 64 /var/lib/atelier-cles/souhait`, 10 secondes au plus. La réponse est comparée à `^[0-9]{10}$` avant tout usage ; sinon elle est ignorée et notée au journal. Un souhait est **nouveau** s'il est plus grand que le dernier lu (fichier `souhait` de l'hôte) et vieux de moins de 2 heures. Si l'atelier est éteint ou ne répond pas : rien, noté au journal.
+- **Un souhait attend** tant qu'une condition de la demande manque (CI en cours ou rouge, sommet qui a bougé, rien de nouveau depuis `depuis`). Au bout de 2 heures, il expire sans bruit (une ligne au journal). Il ne choisit ni le commit ni les actions.
 
 ### La demande
 
@@ -3508,32 +3521,36 @@ L'agent écrit la demande une fois, en JSON, et garde ses octets tels quels (`de
 ```
 
 - **Quand une demande naît** (toutes les conditions, lues par l'agent sur l'API de GitHub, sans jeton) :
+  - un souhait nouveau attend (voir plus haut) ;
   - le dernier run du workflow `ci.yml` sur `v1` (événement `push`) est terminé en `success` ; son `head_sha` est `S` ;
   - le sommet de `v1`, relu juste après, vaut toujours `S` ;
   - `S` est différent de `depuis` ;
   - la comparaison `depuis...S` a l'état `ahead` : `S` descend de `depuis`, jamais de retour en arrière ;
-  - aucune demande n'a déjà été faite pour `S`.
+  - aucune demande n'a déjà été faite pour `S` ;
+  - **anti-spam, second étage, celui qui compte** : moins de 3 demandes créées dans les dernières 24 heures (fichier `demandees` de l'hôte). Au-delà, le souhait attend, puis expire.
+  - Une demande née consomme le souhait. Une CI verte sans souhait ne crée rien.
 - **`depuis`** : le dernier commit que l'agent a mené à bout (`/var/lib/dashu-valideur/dernier`), posé à l'installation de l'agent avec le commit relu. Il n'est jamais lu dans un conteneur : un conteneur compromis ne peut pas rétrécir le résumé. Si Rémi lance `creer.sh` à la main, `depuis` est en retard : le résumé montre plus de commits que nécessaire, jamais moins.
-- **Actions** : `memoire` et `dashu` toujours ; `atelier` seulement si un fichier de `deploy/atelier/` ou `deploy/memoire/memoire-admin` change entre `depuis` et `S`. Sinon, rien ne justifie de couper les sessions de Claude.
-- **Résumé** : tous les fichiers sous `deploy/` (50 au plus, `deploy_total` dit combien en tout), avec leur état et le nombre de lignes ajoutées et retirées. Chaque fichier a sa **portée**, calculée par l'agent d'après le chemin : `hote` pour `deploy/atelier/creer.sh` (il tourne en root sur l'hôte), `atelier` pour le reste de `deploy/atelier/`, `dashu` pour `deploy/lxc/`, `memoire` pour `deploy/memoire/`, `autre` sinon. Puis les 20 derniers titres de commit et leur nombre total.
+- **Actions** : `memoire` et `dashu` toujours ; `atelier` seulement si un fichier de `deploy/atelier/` ou `deploy/memoire/memoire-admin` change entre `depuis` et `S`. Sinon, rien ne justifie de couper les sessions de Claude. C'est la mise en production complète : v1 de la fonctionnalité.
+- **Résumé** : tous les fichiers sous `deploy/` (50 au plus, `deploy_total` dit combien en tout), avec leur état et le nombre de lignes ajoutées et retirées. Chaque fichier a sa **portée**, calculée par l'agent d'après le chemin : `hote` pour `deploy/atelier/creer.sh` (il tourne en root sur l'hôte), `atelier` pour le reste de `deploy/atelier/`, `dashu` pour `deploy/lxc/`, `memoire` pour `deploy/memoire/`, `autre` sinon (dont `deploy/valider/`, qui ne s'installe pas par cette mise à jour). Puis les 20 derniers titres de commit et leur nombre total.
 - **Texte venu de GitHub** (titres, noms de fichiers) : caractères de contrôle, contrôles C1 et caractères invisibles de format (inversion du sens d'écriture, largeur nulle) retirés, titres coupés à 100 caractères. C'est le filtre `titre100` du gardien des clés.
 - 16 Kio au plus. **Valable 12 heures.** **Une seule demande active** : une nouvelle annule la précédente (l'agent l'oublie, dashu la marque annulée).
-- **Non ou expirée** : pas de nouvelle demande pour ce même `S`. Le `S` suivant apportera une demande qui reprend ces changements (`depuis` n'a pas bougé).
+- **Non ou expirée** : ce même `S` n'est plus proposé. Au prochain souhait avec un nouveau `S`, la demande reprend ces changements (`depuis` n'a pas bougé).
 
 ### L'agent de l'hôte : `dashu-valideur`
 
 - **Fichiers**, dans `deploy/hote/` : `dashu-valideur` (bash), `dashu-valideur.service` (un passage puis fin) et `dashu-valideur.timer` (toutes les 30 secondes), `installer.sh`.
 - **Installation**, une fois, à la console de l'hôte, depuis un commit relu, comme `creer.sh` :
   `curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/hote/installer.sh" | bash -s -- --commit "$C"`
-  Il installe `jq` (paquet Debian) s'il manque, le script, les deux unités systemd et `/var/lib/dashu-valideur` (root, 0700), et écrit `dernier` = `C`.
+  Il installe `jq` (paquet Debian, accepté par Rémi) s'il manque, le script, les deux unités systemd et `/var/lib/dashu-valideur` (root, 0700), et écrit `dernier` = `C`.
 - **L'agent ne se met jamais à jour lui-même.** Aucune action ne touche `deploy/hote/`. Changer le vérificateur reste un geste de console, depuis un commit relu : sinon `v1` pourrait changer celui qui vérifie `v1`.
 - **Outils** : bash, curl, jq, openssl, base64, pct. Aucun binaire de dashu sur l'hôte (il est construit depuis `v1`), aucun port ouvert, aucun secret (la clé publique n'en est pas un).
 - **Un passage** (verrou `flock` ; systemd ne relance pas le timer tant qu'un passage tourne) :
   1. S'il y a une demande active : `pct exec <dashu> -- /usr/local/sbin/dashu-validation lire <id>`, 20 secondes et 16 Kio au plus. La réponse tient en une ligne, comparée à une expression régulière avant tout usage : `attente`, `non`, ou `oui <clientDataJSON> <authenticatorData> <signature> <identifiant>` (en base64url). Toute autre réponse est ignorée et notée au journal.
   2. `oui` et valable : exécution. `non` : la demande est close. Expirée : close aussi (`dashu-validation annuler <id>`).
-  3. Si la dernière lecture de GitHub date de plus de 10 minutes : une requête (le dernier run de `v1`) ; trois quand une demande naît (sommet de `v1`, comparaison). L'API sans jeton permet 60 requêtes par heure et par adresse IP, partagées avec `atelier-ci` : l'agent en prend 6 à 8.
+  3. Lecture du souhait (voir « Le souhait »), à chaque passage, même avec une demande active.
+  4. Si un souhait attend et que la dernière lecture de GitHub date de plus de 3 minutes : une requête (le dernier run de `v1`) ; trois quand une demande naît (sommet de `v1`, comparaison). Sans souhait qui attend, aucune requête. L'API sans jeton permet 60 requêtes par heure et par adresse IP, partagées avec `atelier-ci` : l'agent en prend 20 au plus par heure, et seulement pendant qu'un souhait attend.
 - Les conteneurs sont trouvés par leur nom (`dashu`, `memoire`, `atelier`), comme dans `creer.sh`.
-- **Journal** : journald (`journalctl -u dashu-valideur`). Une ligne par demande créée (id, `S`, actions), par réponse (acceptée, ou la raison du refus), par action (début, code de sortie, durée).
+- **Journal** : journald (`journalctl -u dashu-valideur`). Une ligne par souhait (nouveau, expiré, ignoré et pourquoi), par demande créée (id, `S`, actions), par réponse (acceptée, ou la raison du refus), par action (début, code de sortie, durée).
 
 **Vérification d'un Oui**, dans cet ordre. Au premier échec : refus, rien n'est exécuté, la raison va au journal et dans dashu (résultat « refusée : … »).
 
@@ -3562,11 +3579,12 @@ L'empreinte est toujours calculée sur la copie de l'agent, jamais sur ce que da
 
 - **`dashu-update --commit <40 hex>`** et **`memoire-update --commit <40 hex>`** : après la vérification de `SHA256SUMS`, le commit donné par le binaire téléchargé (`dashu version`, dernier mot) doit être celui demandé. Sinon : « le canal v1 a changé (X au lieu de S) : rien n'est installé », code 1. Sans l'option, rien ne change. En mode `sources`, l'option est refusée. Raison : entre le Oui et l'exécution, un push plus récent peut remplacer `canal-v1` ; sans ce contrôle, l'agent installerait un commit que Rémi n'a pas validé.
 - **`creer.sh --sans-terminal`** : pas de contrôle de `/dev/tty` ; aucun conteneur créé (le conteneur `atelier` doit exister, sinon arrêt) ; toute étape qui poserait une question finit tout de suite en ✘, « à faire à la console : … », sans attendre (l'attente de 10 minutes de GitHub comprise). Le reste ne change pas.
-- `dashu-admin` et `memoire-admin` ne changent pas (six actions) : l'agent ne s'en sert pas.
+- `dashu-admin` et `memoire-admin` ne changent pas (six actions) : l'agent ne s'en sert pas. Les commandes `update` d'`atelier-dashu` et d'`atelier-memoire` restent, comme secours (voir « Décisions »).
+- **`deploy/atelier/`** : l'action `valider` du gardien, `atelier-valider`, le hook, la règle de permission, la ligne du `CLAUDE.md` de l'atelier. Changement sensible (le gardien) : à signaler avant de pousser.
 
 ### dashu : relais et notifications
 
-dashu relaie seulement. Il ne vérifie rien et ne détient aucune clé.
+dashu relaie seulement. Il ne vérifie rien, ne détient aucune clé, ne reçoit jamais le souhait.
 
 - **Sous-commande `dashu validation`**, appelée par `/usr/local/sbin/dashu-validation` (root, dans le conteneur, comme `dashu-compte` ; installée par `dashu-update` avec les autres `dashu-*`) :
   - `deposer <id> <expire>` : les octets arrivent sur l'entrée standard (16 Kio au plus), rangés tels quels ; le genre est lu dans les octets (`demande` ou `enregistrement`) ; la ligne active précédente passe à `annulee` ;
@@ -3583,8 +3601,12 @@ dashu relaie seulement. Il ne vérifie rien et ne détient aucune clé.
 
 ### La page de validation
 
-- **`https://valider.dashu.dev`** : GitHub Pages d'un dépôt à part, `moreauremi/dashu-valider` : `index.html`, `valider.js`, `valider.css`, `CNAME`. Source « branche `main`, racine », **sans workflow Actions**. Écrite depuis le PC ; l'atelier ne peut pas l'écrire : sa clé de déploiement et son jeton Actions ne couvrent que `moreauremi/dashu`. Règle de branche : ni force-push, ni suppression.
-- **CSP** dans une balise `<meta>` (GitHub Pages n'envoie pas d'en-tête choisi) : `default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://app.dashu.dev; img-src 'self'; base-uri 'none'; form-action 'none'`. Aucun script d'ailleurs.
+- **Le code vit dans dashu**, dans `deploy/valider/` : `index.html`, `valider.js`, `valider.css`, `publier.sh`, `verifier.sh`. Il est public et relu comme le reste de `v1`, pour qu'un jour d'autres puissent installer la fonctionnalité chez eux. Chaque installation a de toute façon sa propre page : la passkey est liée au domaine. Les adresses (`app.dashu.dev`, `valider.dashu.dev`) sont des constantes en tête de `valider.js` et de l'agent ; une autre installation les change. Pas de réglage plus souple en v1.
+- **La copie publiée vit à part**, dans `moreauremi/dashu-valider` (GitHub Pages, source « branche `main`, racine », **sans workflow Actions**) : les trois fichiers de la page, tels quels, et `CNAME` (`valider.dashu.dev`). **Rémi la met à jour lui-même, depuis son PC, après relecture** : l'atelier ne peut pas l'écrire (sa clé de déploiement et son jeton Actions ne couvrent que `moreauremi/dashu`). Règle de branche : ni force-push, ni suppression.
+- **`publier.sh --commit <40 hex> <dossier du clone de dashu-valider>`**, lancé par Rémi : prend les trois fichiers de `deploy/valider/` **à ce commit** (`git archive`, pas le dossier de travail), les copie dans le clone, fait un commit local, affiche l'empreinte de la page. Rémi pousse lui-même.
+- **L'empreinte de la page** : SHA-256 de `index.html`, `valider.js` et `valider.css` mis bout à bout, dans cet ordre ; 16 caractères hexadécimaux, en 4 groupes. La page l'affiche en pied (elle relit ses trois fichiers, sans cache), `publier.sh` et `verifier.sh` l'affichent aussi.
+- **Vérifier que la copie publiée est un commit relu : `verifier.sh --commit <40 hex>`**, depuis le PC, à tout moment. Il télécharge les trois fichiers de `https://valider.dashu.dev/` et les mêmes de `raw.githubusercontent.com/moreauremi/dashu/<commit>/deploy/valider/`, compare leurs SHA-256, et dit « identique » ou la liste des écarts (code 1). **À lancer après chaque publication, et avant d'enregistrer la passkey.** L'empreinte du pied de page sert à repérer vite, sur l'iPhone, une publication oubliée ; elle ne prouve rien contre une page piégée, qui peut afficher la bonne : le vrai contrôle est `verifier.sh`.
+- **CSP** dans une balise `<meta>` (GitHub Pages n'envoie pas d'en-tête choisi) : `default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self'; base-uri 'none'; form-action 'none'`. Aucun script d'ailleurs.
 - **Jamais dans un cadre** : si `window.top !== window`, la page n'affiche qu'un message.
 - **Validation** (`#<id>`) :
   1. `fetch("https://app.dashu.dev/validation/<id>")`, octets gardés tels quels ;
@@ -3604,12 +3626,12 @@ dashu relaie seulement. Il ne vérifie rien et ne détient aucune clé.
 
 ### Enregistrer la passkey (une fois)
 
-1. À la console de l'hôte, Rémi tape `dashu-valideur enregistrer`. L'agent tire un challenge (32 octets aléatoires) et dépose un enregistrement valable 10 minutes : `{"v":1,"genre":"enregistrement","id":…,"challenge":…,"expire":…}`. dashu envoie « Enregistrer la clé de validation ».
+1. À la console de l'hôte, Rémi tape `dashu-valideur enregistrer`. L'agent tire un challenge (32 octets aléatoires) et dépose un enregistrement valable 10 minutes : `{"v":1,"genre":"enregistrement","id":…,"challenge":…,"expire":…}`. dashu envoie « Enregistrer la clé de validation ». La page publiée doit avoir été vérifiée (`verifier.sh`) avant.
 2. Sur l'iPhone, la page (`#enregistrer=<id>`) appelle `navigator.credentials.create` : site `valider.dashu.dev`, ES256 seulement (algorithme -7), `residentKey: "required"`, `userVerification: "required"`, `attestation: "none"`. Elle prend la clé publique en SPKI (`getPublicKey()`) et affiche son **empreinte** : SHA-256 de la SPKI, 20 caractères hexadécimaux en 5 groupes. Puis elle l'envoie à dashu.
 3. L'agent, à la console, attend la réponse (10 minutes au plus) et vérifie : `type` = `webauthn.create`, challenge, origine, `crossOrigin`, empreinte du site, UP et UV, clé P-256 (SPKI de 91 octets au début fixe). Il affiche l'empreinte qu'il calcule lui-même et demande, sur le terminal : « Même empreinte que sur l'iPhone ? (oui/non) ». `oui` : `cle.pem` et `identifiant` sont écrits (0600), à la place de l'ancienne clé.
 4. **Pourquoi comparer** : la clé publique passe par dashu. Un dashu compromis à ce moment-là pourrait mettre la sienne. Il ne pourrait pas lui donner la même empreinte (80 bits). Les deux écrans qui affichent l'empreinte, la page du dépôt à part et la console de l'hôte, ne dépendent pas de dashu.
 
-Trois commandes pour Rémi, à la console de l'hôte : `dashu-valideur enregistrer`, `dashu-valideur oublier` (efface la clé : plus aucun Oui n'est accepté ; retirer aussi la passkey de l'iPhone, Réglages › Mots de passe), `dashu-valideur etat` (empreinte de la clé, `dernier`, demande active, dernière lecture de GitHub). Le timer fait le reste.
+Trois commandes pour Rémi, à la console de l'hôte : `dashu-valideur enregistrer`, `dashu-valideur oublier` (efface la clé : plus aucun Oui n'est accepté ; retirer aussi la passkey de l'iPhone, Réglages › Mots de passe), `dashu-valideur etat` (empreinte de la clé, `dernier`, souhait en attente, demande active, nombre de demandes des dernières 24 heures, dernière lecture de GitHub). Le timer fait le reste.
 
 ## Modèle de données
 
@@ -3628,7 +3650,9 @@ Trois commandes pour Rémi, à la console de l'hôte : `dashu-valideur enregistr
 
 Les lignes de plus de 30 jours sont effacées.
 
-**Hôte**, `/var/lib/dashu-valideur/` (root, 0700, fichiers 0600) : `cle.pem` (clé publique), `identifiant` (de la passkey), `dernier` (commit mené à bout), `demande.json` (octets de la demande active), `consommees` (les 1 000 derniers id), `github` (date de la dernière lecture), `demandees` (les `S` déjà proposés).
+**Hôte**, `/var/lib/dashu-valideur/` (root, 0700, fichiers 0600) : `cle.pem` (clé publique), `identifiant` (de la passkey), `dernier` (commit mené à bout), `demande.json` (octets de la demande active), `consommees` (les 1 000 derniers id), `github` (date de la dernière lecture), `demandees` (une ligne par demande créée : sa date et son `S` ; les `S` déjà proposés, et le compte des 24 dernières heures), `souhait` (la dernière date de souhait lue), `servi` (la date du dernier souhait qui a donné une demande).
+
+**Atelier**, `/var/lib/atelier-cles/souhait` (gardien, 0600) : la date du dernier souhait.
 
 ## Sécurité
 
@@ -3636,19 +3660,28 @@ Les lignes de plus de 30 jours sont effacées.
 
 | Menace | Ce qui protège | Ce qui reste |
 | --- | --- | --- |
-| **dashu compromis** (code ou base) | Il n'a aucune clé. Il ne crée pas de demande : l'agent n'accepte que la sienne. Il ne change pas le texte affiché : la page n'est pas chez lui, et l'empreinte des octets est vérifiée par l'hôte. Il ne signe pas : la passkey n'est utilisable que depuis `valider.dashu.dev` | Bloquer (ne pas notifier, perdre une réponse), envoyer un faux Non, de fausses notifications. Jamais une exécution |
-| **Ce que l'hôte lit dans dashu** | Une ligne comparée à une expression régulière, bornée en taille et en temps, jamais exécutée | La même exposition à `pct exec` que `creer.sh` aujourd'hui : garder Proxmox à jour |
-| **Atelier compromis** (utilisateur `atelier`) | Aucun chemin vers l'hôte ni vers la passkey. Un commit piégé poussé sur `v1` (avec un clic, ou sans si une commande sort du bac à sable) devient, si la CI passe, une demande **avec le vrai résumé**, montré par une page que l'atelier ne contrôle pas | Que Rémi dise Oui sans lire. D'où `creer.sh` en rouge et le lien vers le diff. C'est le niveau d'aujourd'hui (Rémi colle l'empreinte que Claude lui donne), plus un résumé que l'atelier ne peut pas truquer |
+| **dashu compromis** (code ou base) | Il n'a aucune clé. Il ne crée pas de demande : l'agent n'accepte que la sienne, et ne lui demande jamais de souhait. Il ne change pas le texte affiché : la page n'est pas chez lui, et l'empreinte des octets est vérifiée par l'hôte. Il ne signe pas : la passkey n'est utilisable que depuis `valider.dashu.dev` | Bloquer (ne pas notifier, perdre une réponse), envoyer un faux Non, de fausses notifications. Jamais une exécution |
+| **Ce que l'hôte lit dans dashu et dans l'atelier** | Une ligne comparée à une expression régulière, bornée en taille et en temps, jamais exécutée | La même exposition à `pct exec` que `creer.sh` aujourd'hui : garder Proxmox à jour |
+| **Atelier compromis** (utilisateur `atelier`) | Aucun chemin vers l'hôte ni vers la passkey. Il peut seulement **demander** (`atelier-valider`) : un souhait n'est qu'une date, et l'agent ne crée une demande que pour le sommet vert de `v1`, au plus 3 par 24 heures. Un commit piégé poussé sur `v1` (avec un clic, ou sans si une commande sort du bac à sable) devient, si la CI passe, une demande **avec le vrai résumé**, montré par une page que l'atelier ne contrôle pas | Que Rémi dise Oui sans lire. D'où `creer.sh` en rouge et le lien vers le diff. C'est le niveau d'aujourd'hui (Rémi colle l'empreinte que Claude lui donne), plus un résumé que l'atelier ne peut pas truquer. Aussi : faire sonner l'iPhone jusqu'à 3 fois par jour pour rien |
+| **Souhaits en rafale**, ou souhait forgé (atelier, ou gardien des clés compromis) | Le gardien refuse sous 10 minutes ; l'agent n'accepte qu'une date de 10 chiffres, nouvelle, de moins de 2 heures, et limite à 3 demandes par 24 heures ; chaque demande reste liée au sommet vert de `v1` | Le plafond de 3 demandes par jour, atteint par du bruit, peut retarder une vraie demande : Rémi garde `update` en secours |
 | **Chaîne atelier puis dashu** (`v1` piégé, puis `atelier-dashu update`) | dashu compromis ne contrôle ni la page ni la clé | Rien vers l'hôte |
-| **Cloudflare Tunnel** | Entre l'iPhone et `app.dashu.dev`, il peut bloquer ou modifier, pas fabriquer : comme dashu compromis | La zone DNS de `dashu.dev` est chez Cloudflare : qui la contrôle peut faire pointer `valider.dashu.dev` ailleurs, avec un certificat valable, donc une page truquée à la bonne origine. Seul, il ne fait approuver que la demande active de l'hôte (code de `v1`, CI verte). Avec l'atelier compromis, il pourrait cacher un `creer.sh` piégé (question ouverte 1) |
+| **Cloudflare Tunnel et DNS** | Entre l'iPhone et `app.dashu.dev`, le tunnel peut bloquer ou modifier, pas fabriquer : comme dashu compromis | **Risque accepté par Rémi (12 décembre 2026)** : la zone DNS de `dashu.dev` est chez Cloudflare. Qui la contrôle peut faire pointer `valider.dashu.dev` ailleurs, avec un certificat valable, donc une page truquée à la bonne origine. Seul, il ne fait approuver que la demande active de l'hôte (code de `v1`, CI verte). Avec l'atelier compromis, il pourrait cacher un `creer.sh` piégé. Un domaine hors de Cloudflare supprimerait ce risque : à reprendre si Rémi le veut |
+| **Copie publiée différente du code relu** (dépôt `dashu-valider`) | Seul Rémi y écrit ; `publier.sh` copie un commit précis ; `verifier.sh` compare les octets servis au commit relu ; l'empreinte s'affiche en pied de page | Rémi doit lancer `verifier.sh` après chaque publication et avant d'enregistrer la passkey. Une page piégée peut mentir sur son empreinte : seul `verifier.sh` fait foi |
 | **Téléphone volé** | La passkey exige Face ID ou le code (UV). Avec le code, le voleur n'approuve que la demande active : le sommet vert de `v1` | Parade : `dashu-valideur oublier`, puis « Localiser » d'iCloud. Même chose pour un compte iCloud volé (les passkeys s'y synchronisent) |
 | **Rejeu d'un Oui** | Challenge = empreinte de la demande, qui contient un nonce ; demande consommée avant d'agir ; expiration à 12 heures ; une seule demande active | — |
 | **Oui pour un autre commit ou une autre action** | Commit et actions sont dans les octets signés ; l'agent agit avec sa copie, pas avec ce que dit dashu | — |
 | **Empreinte affichée ≠ empreinte exécutée** | La page affiche les octets dont elle calcule elle-même l'empreinte ; l'agent n'exécute que le `S` de sa copie ; `--commit S` refuse un binaire du canal qui a changé ; `creer.sh` vient de `raw.githubusercontent.com` à l'empreinte `S` (une adresse par empreinte : contenu fixe) | — |
-| **Page truquée** | Sur une autre origine, l'iPhone ne propose pas la passkey (`rpId`). Sur `app.dashu.dev` ou `dashu.dev` (démo construite depuis `v1`), l'origine signée n'est pas la bonne : refus. Dans un cadre posé par un autre site, `crossOrigin` est vrai : refus ; et la page refuse de s'afficher dans un cadre | Voir Cloudflare (DNS) |
+| **Page truquée** | Sur une autre origine, l'iPhone ne propose pas la passkey (`rpId`). Sur `app.dashu.dev` ou `dashu.dev` (dont le build exécute du code de `v1`), l'origine signée n'est pas la bonne : refus. Dans un cadre posé par un autre site, `crossOrigin` est vrai : refus ; et la page refuse de s'afficher dans un cadre | Voir Cloudflare (DNS) |
 | **Texte piégé** dans un titre ou un nom de fichier (caractères invisibles, sens d'écriture inversé) | Filtré par l'agent, refusé par la page, affiché en texte seulement | — |
 | **L'agent lui-même** (root sur l'hôte) | Petit : pas de port, pas de secret, pas de binaire de `v1`, pas de mise à jour par lui-même ; entrées bornées et vérifiées avant jq et openssl ; trois actions | Une faille de bash, jq ou openssl sur une entrée bornée |
 | **GitHub** (le service, ou le compte de Rémi) | — | Source du code, de la CI et de la page : hors de portée de cette fonctionnalité, comme aujourd'hui |
+
+### Réglages GitHub (règles)
+
+- **Dépôt `moreauremi/dashu`** : Settings › Pages, source « GitHub Actions » ; environnement `github-pages`, seule la branche `main` est autorisée à déployer. Vérifié par Rémi le 12 décembre 2026.
+- **Ne JAMAIS autoriser `v1` dans l'environnement `github-pages`** : un workflow de `v1` pourrait sinon publier sur dashu.dev.
+- **Même ainsi, `v1` influence dashu.dev par le build** : le `pages.yml` de `main` extrait `v1` et exécute son code (`dashu demo-export`). C'est la raison du dépôt à part pour la page de validation.
+- **Dépôt `moreauremi/dashu-valider`** : aucun workflow Actions, source « branche `main`, racine », ni force-push ni suppression, écrit par Rémi seul.
 
 ### Ce que la passkey apporte, et ce qu'elle n'apporte pas
 
@@ -3660,21 +3693,37 @@ Les lignes de plus de 30 jours sont effacées.
 ## Prérequis
 
 - **Hôte** : bash, curl, openssl et pct (déjà là) ; jq (paquet Debian, posé par `installer.sh`).
-- **DNS** : `valider.dashu.dev` en CNAME vers `moreauremi.github.io`, sans le proxy de Cloudflare (nuage gris) ; « Enforce HTTPS » coché dans GitHub Pages.
+- **DNS** : `valider.dashu.dev` en CNAME vers `moreauremi.github.io`, sans le proxy de Cloudflare (nuage gris) ; « Enforce HTTPS » coché dans les réglages Pages de `dashu-valider`.
+- **GitHub** : le dépôt `moreauremi/dashu-valider`, créé par Rémi ; les réglages de « Réglages GitHub (règles) ».
 - **Lot 7** (Web Push) en service ; l'app installée sur l'écran d'accueil de l'iPhone.
 - **Safari d'iOS 16 ou plus** (passkeys). `getPublicKey()` est à confirmer sur place ; sinon la page lit la clé dans `attestationObject`, dont la forme est fixe pour ES256, et en fait la SPKI.
 
 ## Hors périmètre (v1 de la fonctionnalité)
 
 - Choisir action par action : Oui fait tout, Non ne fait rien.
-- Autres actions : restauration, redémarrage, Hermès, canal `stable`, autres installations de dashu.
+- Autres actions que la mise en production complète (voir « Plus tard »).
 - La mise à jour de l'agent par lui-même.
 - Plusieurs passkeys, Android.
 - Un historique dans dashu : le journal est sur l'hôte.
 - L'alerte de bascule sur l'iPhone : lot à part, même canal.
-- Retirer `update` des commandes de l'atelier (question ouverte 4).
+- Une demande lancée à chaque CI verte, ou à heure fixe : décidé non (voir « Décisions »).
+- Une installation de la page chez un tiers, sans modifier les constantes : un seul domaine à la fois.
 - Vérifier la signature dans dashu aussi (avec `ring`) : inutile, l'hôte vérifie, et dashu n'est pas digne de confiance ici.
 - Signer les archives publiées (minisign) : toujours « Reste à trancher » dans « Installation simple ».
+
+### Plus tard
+
+Le même mécanisme (l'atelier souhaite, l'hôte construit une demande à liste fermée, Rémi dit Oui avec Face ID) pourrait servir à d'autres gestes qui exigent aujourd'hui le PC ou la console. Rien n'est spécifié ici : chacun aurait sa liste fermée et son résumé.
+
+- **Pourraient passer par là** :
+  - épingler une note de la mémoire (aujourd'hui `memoire-epingler <slug>` dans le conteneur `memoire`, geste de Rémi seul) : la demande montrerait le titre et la description de la note ;
+  - restaurer une sauvegarde de dashu ou de la mémoire (aujourd'hui `dashu-restore` et son équivalent, à la console) : la demande montrerait la date de la sauvegarde ;
+  - la mise à jour du canal `stable` ou d'autres installations de dashu.
+- **Ne le peuvent pas** :
+  - **saisir un secret** (`atelier-secret GITHUB_TOKEN`, jetons de la mémoire) : il passerait par une page web, dashu, le tunnel et une notification, alors qu'aujourd'hui il va du clavier de Rémi à un fichier de root. Le principe ici est que l'hôte choisit le quoi, et un secret est une donnée que l'hôte ne peut pas deviner ;
+  - **connecter un compte Claude** (`atelier-connexion`) : c'est une connexion à faire avec le compte de Rémi, dans un navigateur, avec un code à recopier à la console ; aucune liste fermée ne la remplace, et l'atelier ne lance jamais de connexion ;
+  - **changer l'agent lui-même** (`installer.sh`) : il ne se met jamais à jour tout seul (voir « Décisions »).
+- Les clics « Autoriser » de Claude Code se font déjà depuis l'iPhone par Remote Control : ils n'ont pas besoin de ce mécanisme.
 
 ## Critères d'acceptation
 
@@ -3683,19 +3732,31 @@ Agent de l'hôte (`tests/deploy/valideur.sh`, contre de faux `pct` et `curl`, av
 - [ ] Une assertion valable pour la demande active est acceptée, et les trois actions partent dans l'ordre, avec exactement les commandes du tableau (test : `valideur-assertion-valide`)
 - [ ] Refus, sans aucune commande lancée : origine `https://app.dashu.dev` ou `https://dashu.dev` ; `crossOrigin` vrai ; `topOrigin` présent ; `type` `webauthn.create` ; challenge d'une autre demande ; empreinte du site autre ; UP ou UV baissé ; ED levé ; signature modifiée d'un octet ; autre identifiant de passkey ; demande expirée ; demande consommée (rejeu) ; demande annulée par une plus récente ; tailles hors bornes ; base64url invalide (test : `valideur-refus`)
 - [ ] Une réponse de dashu piégée (`$(…)`, `;`, retour à la ligne, 20 Kio) est ignorée et notée au journal ; rien de ce que dashu renvoie n'est exécuté (test : `valideur-sortie-piegee`)
-- [ ] Demande créée seulement si le dernier run de `ci.yml` sur `v1` est vert, que son `head_sha` est le sommet de `v1` et que la comparaison est `ahead` ; run rouge, en cours, d'une autre branche, sommet qui a bougé, `diverged` ou `behind` : aucune demande ; une seule demande par `S` (test : `valideur-demande`)
+- [ ] Souhait : une date de 10 chiffres, plus grande que la dernière lue et de moins de 2 heures, est prise en compte ; une réponse piégée, trop longue, ancienne, déjà lue, ou un atelier qui ne répond pas, ne fait rien et est notée au journal ; un souhait expiré ne crée jamais de demande (test : `valideur-souhait`)
+- [ ] Demande créée seulement avec un souhait qui attend, si le dernier run de `ci.yml` sur `v1` est vert, que son `head_sha` est le sommet de `v1` et que la comparaison est `ahead` ; sans souhait, aucune demande, même avec une CI verte ; run rouge, en cours, d'une autre branche, sommet qui a bougé, `diverged` ou `behind` : le souhait attend, rien n'est créé ; une seule demande par `S` ; la quatrième demande en 24 heures n'est pas créée (test : `valideur-demande`)
 - [ ] Résumé : fichiers de `deploy/` seulement, portée `hote` pour `creer.sh`, contrôles et caractères invisibles retirés, 20 commits au plus ; `atelier` dans les actions seulement si `deploy/atelier/` ou `memoire-admin` changent (test : `valideur-resume`)
 - [ ] Un échec arrête la suite ; `dernier` ne devient `S` que si tout a réussi ; le résultat est déposé dans dashu (test : `valideur-execution`)
 - [ ] Une nouvelle demande annule l'ancienne, chez l'agent et dans dashu ; un Oui pour l'ancienne est refusé (test : `valideur-une-seule-demande`)
-- [ ] Au plus une lecture de l'API de GitHub toutes les 10 minutes, trois quand une demande naît (test : `valideur-github-limite`)
+- [ ] Aucune lecture de l'API de GitHub sans souhait qui attend ; au plus une toutes les 3 minutes avec un souhait, trois quand une demande naît (test : `valideur-github-limite`)
 - [ ] Enregistrement : l'empreinte est affichée ; « non » n'écrit rien ; une clé qui n'est pas P-256 est refusée ; une nouvelle clé remplace l'ancienne ; `oublier` efface la clé et tout Oui suivant est refusé (test : `valideur-enregistrement`)
 - [ ] `installer.sh` refuse de démarrer sans `--commit <40 caractères>` et écrit `dernier` ; aucune action ne touche `deploy/hote/` (test : `valideur-installation`)
+
+Atelier (`tests/deploy/atelier.sh`, section `valider`) :
+
+- [ ] `atelier-valider` écrit le souhait par le gardien ; avec un argument, refusé ; moins de 10 minutes après le précédent, refusé avec le délai restant ; l'utilisateur `atelier` ne peut ni lire ni écrire `souhait` lui-même (test : `atelier-valider`)
+- [ ] Le hook laisse passer `atelier-valider` seule et telle quelle, sans clic ; toute forme composée est refusée (test : `atelier-valider-hook`)
 
 Scripts existants :
 
 - [ ] `dashu-update --commit S` : binaire d'un autre commit, refus et rien d'installé ; bon commit, installé ; sans option, comme avant ; en mode `sources`, option refusée (test : `tests/deploy/installation.sh`, section `update-commit`)
 - [ ] `memoire-update --commit S` : les mêmes cas (test : `tests/deploy/memoire.sh`, section `update-commit`)
 - [ ] `creer.sh --sans-terminal` : aucun conteneur créé ; une étape qui poserait une question finit en ✘ sans attendre ; une relance sur un atelier complet finit en ✔ (test : `tests/deploy/atelier.sh`, section `creer-sans-terminal`)
+
+Page publiée (`tests/deploy/valider.sh`, contre un faux `curl` et un dépôt git de test) :
+
+- [ ] `publier.sh --commit C` copie exactement les trois fichiers de `deploy/valider/` tels qu'ils sont à `C` (pas ceux du dossier de travail), fait un commit local, n'envoie rien, et affiche l'empreinte ; sans `--commit` de 40 caractères, refus (test : `valider-publier`)
+- [ ] `verifier.sh --commit C` dit « identique » quand les octets servis sont ceux de `C`, et liste chaque écart (octet changé, fichier absent ou en trop) avec le code 1 (test : `valider-verifier`)
+- [ ] `publier.sh`, `verifier.sh` et la page donnent la même empreinte pour les mêmes trois fichiers (le calcul de la page est relevé dans Safari, voir plus bas)
 
 dashu (`tests/validation.rs`) :
 
@@ -3710,20 +3771,34 @@ dashu (`tests/validation.rs`) :
 Page et essais sur place :
 
 - [ ] La page refuse de s'afficher dans un cadre ; un caractère invisible dans la demande la fait refuser ; tout le texte passe par `textContent` (relu, vu dans Safari)
+- [ ] L'empreinte du pied de page est celle de `publier.sh` ; `verifier.sh` dit « identique » sur la page réellement servie
 - [ ] Enregistrement réel depuis l'iPhone : même empreinte sur l'iPhone et à la console ; une vraie assertion est relevée et ajoutée aux tests comme donnée (elle n'a rien de secret)
-- [ ] De bout en bout : un push sur `v1`, la CI verte, la notification en 11 minutes au plus, Oui avec Face ID, les mises à jour faites, la notification du résultat
-- [ ] Non : rien n'est fait, et aucune nouvelle demande pour ce commit
-- [ ] STATUS et README à jour (installation de l'agent, enregistrement, révocation)
+- [ ] De bout en bout : un push sur `v1`, `atelier-valider`, la CI verte, la notification en 5 minutes au plus après la CI, Oui avec Face ID, les mises à jour faites, la notification du résultat
+- [ ] Non : rien n'est fait, et ce commit n'est plus proposé
+- [x] Réglages GitHub : source Pages « GitHub Actions », environnement `github-pages` limité à `main` (vérifié par Rémi le 12 décembre 2026)
+- [ ] STATUS et README à jour (installation de l'agent, `atelier-valider`, publication et vérification de la page, enregistrement, révocation)
 
 ## Ordre de livraison
 
 1. `dashu-update --commit`, `memoire-update --commit`, `creer.sh --sans-terminal`, avec leurs tests. Changement sensible (`deploy/lxc/`) : à signaler avant de pousser.
 2. dashu : la table, `dashu validation` et `dashu-validation`, les deux routes, la notification, le service worker, avec `tests/validation.rs`.
 3. `deploy/hote/` : l'agent, ses unités, `installer.sh`, `tests/deploy/valideur.sh` dans la CI.
-4. La page, dans `moreauremi/dashu-valider`, depuis le PC.
-5. Sur place, par Rémi : `installer.sh` à la console de l'hôte (commit relu), le DNS, `dashu-valideur enregistrer`, l'essai de bout en bout.
+4. `deploy/atelier/` : l'action `valider` du gardien, `atelier-valider`, le hook, la ligne des consignes de l'atelier, avec ses tests. Changement sensible (le gardien) : à signaler avant de pousser.
+5. `deploy/valider/` : la page, `publier.sh`, `verifier.sh`, avec `tests/deploy/valider.sh`.
+6. Sur place, par Rémi : créer `moreauremi/dashu-valider` (réglages ci-dessus), publier la page avec `publier.sh` depuis un commit relu, `verifier.sh`, `installer.sh` à la console de l'hôte (commit relu), le DNS, `dashu-valideur enregistrer`, l'essai de bout en bout.
 
 ## Décisions
+
+Tranchées par Rémi le 12 décembre 2026 (réponses aux questions ouvertes) :
+
+- **Domaine `valider.dashu.dev` : oui.** Raison : un seul nom à ajouter, sur la zone qu'il a déjà. La zone DNS est chez Cloudflare, ce qui l'ajoute à la confiance pour l'affichage : Rémi l'accepte, et le risque reste écrit dans le modèle de menace.
+- **Le code de la page vit dans dashu (`deploy/valider/`) ; la copie publiée vit dans `moreauremi/dashu-valider`, mise à jour par Rémi lui-même depuis son PC, après relecture.** Raisons : le code est public et relu comme le reste, pour qu'un jour d'autres puissent l'installer ; un dépôt n'a qu'un seul site Pages et celui de dashu est déjà dashu.dev ; dashu.dev est construit en exécutant du code de `v1`, donc l'atelier, qui pousse `v1`, pourrait changer ce site. Rémi vérifie que la copie publiée est un commit relu avec `verifier.sh` et l'empreinte de la page.
+- **Une demande naît quand l'IA ne peut pas avancer seule, pas à chaque CI verte.** Raison : l'IA avance même si Rémi n'a pas son PC, et son téléphone ne sonne pas à chaque push. En v1 de la fonctionnalité, la demande porte la mise en production complète (`memoire-update`, `dashu-update`, `creer.sh` si `deploy/atelier` change).
+- **L'atelier demande par une action nouvelle et fermée** (`atelier-valider`, par le gardien des clés, sans argument), et l'agent de l'hôte continue de tout calculer et vérifier lui-même : CI verte, descend du dernier déployé, résumé de `deploy/`. Raison : l'atelier peut faire regarder l'agent, jamais fabriquer la demande. Anti-spam : un souhait toutes les 10 minutes au plus (gardien), 3 demandes par 24 heures au plus (hôte), 2 heures de validité du souhait. Ces trois valeurs sont des choix de départ, à ajuster à l'usage.
+- **`update` reste dans `atelier-dashu` et `atelier-memoire`.** Raison : secours si le téléphone n'a plus de batterie ou n'est pas accessible. Le clic « Autoriser » reste leur garde.
+- **Demande valable 12 heures.** Raison : assez pour répondre dans la journée.
+- **`jq` sur l'hôte : oui.** Raison : lire du JSON dans bash sans écrire un analyseur ; seul paquet ajouté.
+- **Réglages GitHub** : source Pages « GitHub Actions », environnement `github-pages` limité à `main` (vérifié). Règle : ne jamais autoriser `v1` dans cet environnement. Même ainsi, `v1` influence dashu.dev par le build : d'où le dépôt à part.
 
 Proposées le 12 décembre 2026, à valider par Rémi :
 
@@ -3733,8 +3808,9 @@ Proposées le 12 décembre 2026, à valider par Rémi :
   - un code à 6 chiffres (TOTP) tapé dans la page : il n'est pas lié au contenu (un dashu compromis le relaie pour autre chose) et demande plus de gestes. Écarté ;
   - une passkey sur une page de dashu : dashu choisit le texte affiché. Insuffisant ;
   - **une passkey sur une page à part, origine vérifiée par l'hôte : retenu.** Un toucher et Face ID, et aucune des compromissions isolées ne fabrique un Oui.
-- **Demandes créées par l'hôte seul, depuis le sommet vert de `v1`** : le Oui ne choisit jamais le code. C'est ce qui borne un dashu compromis, un téléphone volé ou une page truquée.
-- **`pct exec` plutôt qu'une connexion réseau** entre l'hôte et dashu : pas de port, pas de jeton, l'hôte tire. Même outil que `creer.sh`.
+- **Demandes créées par l'hôte seul, depuis le sommet vert de `v1`** : ni le souhait de l'atelier, ni le Oui ne choisissent le code. C'est ce qui borne un dashu compromis, un atelier compromis, un téléphone volé ou une page truquée.
+- **`pct exec` plutôt qu'une connexion réseau** entre l'hôte et dashu (et l'atelier, pour le souhait) : pas de port, pas de jeton, l'hôte tire. Même outil que `creer.sh`.
+- **Le souhait passe par un fichier du gardien, pas par dashu ni par GitHub** : dashu n'a pas à connaître la demande avant l'hôte, et un marqueur sur GitHub demanderait un commit de plus.
 - **openssl sur l'hôte, pas `ring`.** `ring` sait vérifier ECDSA P-256 (`ECDSA_P256_SHA256_ASN1`), mais il vit dans le binaire de dashu, construit depuis `v1` ; l'hôte n'exécute jamais `v1` (constat I3). openssl est déjà sur Proxmox. Aucune dépendance Cargo ni npm de plus.
 - **Pas de lecture du CBOR sur l'hôte** (le format binaire de l'attestation) : la page donne la clé en SPKI, que l'empreinte comparée à l'écran garantit.
 - **Compteur de signatures ignoré** : les passkeys d'iCloud renvoient toujours 0.
@@ -3743,14 +3819,8 @@ Proposées le 12 décembre 2026, à valider par Rémi :
 - **`depuis` tenu par l'hôte** : le résumé ne peut être que trop long, jamais trop court.
 - **`--commit` pour `dashu-update` et `memoire-update`** : sans lui, un push arrivé entre le Oui et l'exécution passerait sans validation.
 - **L'agent ne se met pas à jour lui-même** : sinon `v1` changerait celui qui vérifie `v1`.
-- **12 heures de validité, une demande à la fois** : assez pour répondre dans la journée ; une demande plus récente remplace l'ancienne.
+- **Un seul contrôle de la copie publiée, `verifier.sh`** : l'empreinte du pied de page n'est qu'un repère, une page piégée pouvant mentir.
 
 ## Questions ouvertes pour Rémi
 
-1. **Domaine de la page** : `valider.dashu.dev` ? La zone DNS est chez Cloudflare, qui entre alors dans la confiance pour l'affichage (voir le modèle de menace). Autre choix : un domaine hors de Cloudflare, rien que pour cette page.
-2. **Dépôt à part** `moreauremi/dashu-valider`, écrit depuis le PC et jamais depuis l'atelier : d'accord ? Qui l'écrit : Claude sur le PC, et toi qui relis ?
-3. **Fréquence** : une demande à chaque CI verte de `v1` (plusieurs notifications par jour), ou seulement quand `deploy/` change, ou au plus une par jour, à heure fixe ?
-4. **Une fois en place, retirer `update` d'`atelier-dashu` et d'`atelier-memoire` ?** Gain : plus aucune mise en production depuis l'atelier, même par une commande sortie du bac à sable. Coût : toute mise à jour passe par le téléphone.
-5. **12 heures de validité** pour une demande : ça te va ?
-6. **jq sur l'hôte Proxmox** : d'accord pour ce seul paquet en plus ?
-7. **Constat à vérifier dans les réglages de GitHub**, sans lien direct avec cette fonctionnalité : `v1` est la branche par défaut, et dashu.dev est publié par Actions. Un workflow de `v1` peut-il publier dashu.dev (environnement `github-pages`, règle des branches de déploiement) ? Si oui, l'atelier peut changer la page d'accueil.
+1. **`atelier-valider` sans clic « Autoriser » ?** Proposé : sans clic, comme `atelier-ci relancer`. Il ne peut que faire regarder l'agent, avec 10 minutes entre deux appels et 3 demandes par jour au plus ; la vraie garde est le Oui sur l'iPhone. Avec un clic, Rémi devrait être devant l'app Claude pour que Claude puisse demander, ce qui gâche l'intérêt de la fonctionnalité.
