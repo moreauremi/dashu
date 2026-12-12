@@ -12,6 +12,7 @@ uniquement pour ces chemins :
     /mcp                              GET, POST, DELETE   jeton « atelier » (écriture)
     /api/contexte                     GET                 jeton « atelier-auto » (journal)
     /api/runs                         POST                jeton « atelier-auto »
+    /api/usage                        POST                jeton « atelier-auto »
     /api/quota                        GET, POST           jeton « atelier-auto »
     /api/notes/claude-md-global       GET                 jeton « atelier-auto »
 
@@ -68,6 +69,8 @@ def route(methode, cible):
     if chemin == "/api/contexte" and methode == "GET":
         return JOURNAL, chemin + ("?" + requete if requete else "")
     if chemin == "/api/runs" and methode == "POST" and requete == "":
+        return JOURNAL, chemin
+    if chemin == "/api/usage" and methode == "POST" and requete == "":
         return JOURNAL, chemin
     if chemin == "/api/quota" and methode in ("GET", "POST") and requete == "":
         return JOURNAL, chemin

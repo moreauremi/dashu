@@ -29,12 +29,16 @@
 #   * memoire-releve.sh ; memoire-gardien.sh ;
 #   * runs : transcription avec de faux secrets (aucun n'arrive au service),
 #     jetons, outils, titre ; file d'attente (20 dépôts, 7 jours, réessai) ;
+#   * usage de la conversation principale (memoire-usage.sh, hook Stop) : des
+#     nombres seulement (aucune ligne de la conversation ne part), règles de
+#     src/memoire/usage.rs, rien recompté d'un tour à l'autre, ligne à moitié
+#     écrite attendue, sortie 0 sans service, file d'attente ;
 #   * aucun « mem_ » dans les sorties ni dans un fichier d'état ; les hooks
 #     n'ont accès à aucun jeton (pas de CREDENTIALS_DIRECTORY).
 #
 # Sections des scripts du serveur (deploy/atelier) :
 #   atelier-statique     bash -n, bits d'exécution, shellcheck, managed-settings.json
-#                        (six hooks par chemin absolu, excludedCommands, réglages imposés) ;
+#                        (sept hooks par chemin absolu, excludedCommands, réglages imposés) ;
 #   atelier-commandes    atelier-dashu, -memoire, -portfolio (en ligne ?) jusqu'au gardien des
 #                        clés (faux socat qui lance le vrai serveur, faux ssh) ;
 #   gardien              atelier-push et le gardien contre de faux dépôts GitHub
@@ -96,7 +100,7 @@ absent() { ! grep -qF -- "$2" <<< "$1" || fail "$3 : « $2 » ne devrait pas fig
 # ====================================================================
 
 section_hooks_statique() {
-  local SCRIPTS=(memoire-commun.sh memoire-contexte.sh memoire-gardien.sh memoire-run.sh
+  local SCRIPTS=(memoire-commun.sh memoire-contexte.sh memoire-gardien.sh memoire-run.sh memoire-usage.sh
     memoire-statusline.sh memoire-releve.sh controle-bash.sh controle-web.sh)
   local s f
   etape "Hooks, statique : syntaxe, bits d'exécution, règles du jeton"
@@ -159,7 +163,7 @@ trouver_python() {
   return 1
 }
 
-# Le faux service : GET /api/contexte, GET et POST /api/quota, POST /api/runs,
+# Le faux service : GET /api/contexte, GET et POST /api/quota, POST /api/runs et /api/usage,
 # GET /api/notes/claude-md-global (fichier note.json du dossier), et /mcp.
 # /api/* n'accepte que le jeton de $2 (MEMOIRE_TOKEN_AUTO), /mcp que celui de
 # $4 (MEMOIRE_TOKEN) : sinon 401. /mcp répond un flux SSE en deux morceaux,
@@ -238,6 +242,10 @@ class H(http.server.BaseHTTPRequestHandler):
             if os.path.exists(os.path.join(dossier, "refus400")):
                 return self.repondre(400, b"refuse")
             return self.repondre(201, b'{"id":"essai"}', "application/json")
+        if methode == "POST" and chemin == "/api/usage":
+            if os.path.exists(os.path.join(dossier, "refus400")):
+                return self.repondre(400, b"refuse")
+            return self.repondre(204)
         return self.repondre(404, b"inconnu")
 
     def do_GET(self):
@@ -476,7 +484,7 @@ EOF
   local avant_refus code_r c_r
   avant_refus="$(wc -l < "$SERVICE/requetes.jsonl")"
   for c_r in /api/notes /api/notes/autre /api/runs/x /api/vault.zip /api/graphe /mcp/../api/notes '/mcp?x=1' /health \
-    /api/contexte/../notes /api/quota/; do
+    /api/contexte/../notes /api/quota/ /api/usage; do
     code_r="$("$REAL_CURL" -s --noproxy '*' --path-as-is -o /dev/null -w '%{http_code}' "$URL$c_r")"
     [ "$code_r" = 404 ] || fail "relais : « $c_r » devait être refusé (404), reçu $code_r"
   done
@@ -489,7 +497,7 @@ EOF
   [ "$(wc -l < "$SERVICE/requetes.jsonl")" = "$avant_refus" ] || fail "relais : une demande refusée est arrivée au service"
   # Le relais n'écrit aucun jeton, ni dans son journal, ni dans une réponse.
   ! grep -qE 'mem_[0-9a-f]{16}|Bearer' "$TMP/relais.log" || fail "relais : un jeton dans son journal"
-  ok "relais : /mcp (jeton d'écriture, SSE, en-têtes filtrés), 11 chemins et 2 méthodes refusés sans rien transmettre"
+  ok "relais : /mcp (jeton d'écriture, SSE, en-têtes filtrés), 12 chemins (GET /api/usage compris) et 2 méthodes refusés sans rien transmettre"
 
   # -------------------------------------------------------------- controle-bash
   etape "Hooks : controle-bash.sh (git push refusé, commandes hors du bac à sable telles quelles)"
@@ -853,6 +861,152 @@ EOF
   mv -f "$TMP/jeton-de-cote" "$CREDS/MEMOIRE_TOKEN_AUTO"
   ok "file : panne, réessai, 20 dépôts, 7 jours, refus 400, jeton absent"
 
+  # -------------------------------------------------------------- usage de la conversation principale
+  etape "Hooks : memoire-usage.sh (des nombres seulement, rien recompté, file d'attente)"
+  nouveau_profil usage
+  local conv="$TMP/conversation.jsonl" t0 temoin="PHRASE-TEMOIN-DE-LA-CONVERSATION" corps_usage
+  t0="$(maintenant)"
+  # Dans les 1 000 premières secondes du jour UTC, les messages d'essai passeraient minuit : on prend la veille.
+  [ $((t0 % 86400)) -ge 1000 ] || t0=$((t0 - t0 % 86400 - 100))
+  ligne_u() {  # ligne_u <décalage en secondes> <id> <modèle> <usage JSON> [texte] [isSidechain]
+    jq -nc --arg ts "$(iso $((t0 - $1)))" --arg id "$2" --arg m "$3" --argjson u "$4" --arg t "${5:-bonjour}" --argjson side "${6:-false}" \
+      '{type: "assistant", isSidechain: $side, timestamp: $ts, message: {id: $id, model: $m, role: "assistant", usage: $u, content: [{type: "text", text: $t}]}}'
+  }
+  {
+    jq -nc --arg ts "$(iso $((t0 - 400)))" --arg t "$temoin : question de Rémi" '{type: "user", timestamp: $ts, message: {role: "user", content: $t}}'
+    ligne_u 300 msg_1 claude-opus-5-5 '{"input_tokens":10,"output_tokens":20,"cache_creation_input_tokens":30,"cache_read_input_tokens":40,"cache_creation":{"ephemeral_5m_input_tokens":10,"ephemeral_1h_input_tokens":20},"output_tokens_details":{"thinking_tokens":7},"server_tool_use":{"web_search_requests":2}}' "$temoin : réponse"
+    # Même message répété par bloc de contenu : compté une fois (la première ligne fait foi).
+    ligne_u 299 msg_1 claude-opus-5-5 '{"input_tokens":999,"output_tokens":999}' "$temoin : suite du message"
+    ligne_u 298 msg_2 '<synthetic>' '{"input_tokens":5,"output_tokens":5}'
+    ligne_u 297 msg_3 claude-opus-5-5 '{"input_tokens":5,"output_tokens":5}' sous-agent true
+    ligne_u 296 msg_4 claude-haiku-5-5 '{"input_tokens":1,"output_tokens":3,"cache_creation_input_tokens":50,"cache_read_input_tokens":100000,"speed":"fast"}'
+    ligne_u 295 msg_5 claude-haiku-5-5 '{"input_tokens":4,"cache_creation_input_tokens":50}'
+    # Un modèle au nom étrange : nettoyé avant l'envoi.
+    ligne_u 294 msg_6 'modele"; evil $(x) /' '{"input_tokens":2}'
+  } > "$conv"
+  entree_usage() { jq -nc --arg t "$conv" '{hook_event_name: "Stop", session_id: "sess-essai_1", transcript_path: $t, stop_hook_active: false}'; }
+  nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$CODE" = 0 ] && [ -z "$SORTIE" ] || fail "usage : code $CODE, sortie « $SORTIE »"
+  [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq $((nb_avant + 1)) ] || fail "usage : un dépôt attendu : $(cat "$SERVICE/requetes.jsonl")"
+  grep -F '"chemin": "/api/usage"' "$SERVICE/requetes.jsonl" | tail -n 1 | grep -qF '"auth": true' || fail "usage : jeton refusé"
+  grep -F '"chemin": "/api/usage"' "$SERVICE/requetes.jsonl" | tail -n 1 | grep -qF '"type": "application/json"' || fail "usage : Content-Type"
+  corps_usage="$SERVICE/$(dernier_corps '"methode": "POST", "chemin": "/api/usage"')"
+  [ "$(jq -r '.compte + " " + .session' "$corps_usage")" = "compte1 sess-essai_1" ] || fail "usage : compte et session : $(cat "$corps_usage")"
+  [ "$(jq -r '.debut' "$corps_usage")" = $((t0 - 300)) ] && [ "$(jq -r '.fin' "$corps_usage")" = $((t0 - 294)) ] || fail "usage : début et fin : $(cat "$corps_usage")"
+  # Les règles de usage.rs : opus (cache détaillé, réflexion, recherches), haiku standard (cache écrit seul)
+  # et long (100 051 tokens d'entrée), mode rapide en « (fast) ».
+  local ligne_opus ligne_hl ligne_hs
+  ligne_opus="$(jq -c '.lignes[] | select(.modele == "claude-opus-5-5")' "$corps_usage")"
+  [ "$ligne_opus" = '{"modele":"claude-opus-5-5","palier":"standard","messages":1,"entree":10,"sortie":20,"reflexion":7,"cache_5m":10,"cache_1h":20,"cache_lu":40,"recherches_web":2}' ] || fail "usage : opus : $ligne_opus"
+  ligne_hl="$(jq -c '.lignes[] | select(.modele == "claude-haiku-5-5 (fast)")' "$corps_usage")"
+  [ "$ligne_hl" = '{"modele":"claude-haiku-5-5 (fast)","palier":"long","messages":1,"entree":1,"sortie":3,"reflexion":0,"cache_5m":50,"cache_1h":0,"cache_lu":100000,"recherches_web":0}' ] || fail "usage : haiku rapide long : $ligne_hl"
+  ligne_hs="$(jq -c '.lignes[] | select(.modele == "claude-haiku-5-5")' "$corps_usage")"
+  [ "$ligne_hs" = '{"modele":"claude-haiku-5-5","palier":"standard","messages":1,"entree":4,"sortie":0,"reflexion":0,"cache_5m":50,"cache_1h":0,"cache_lu":0,"recherches_web":0}' ] || fail "usage : haiku standard : $ligne_hs"
+  [ "$(jq '.lignes | length' "$corps_usage")" -eq 4 ] || fail "usage : quatre lignes attendues (opus, haiku x2, modèle nettoyé) : $(cat "$corps_usage")"
+  jq -e '.lignes[] | select(.modele == "modele__ evil _(x) /" and .entree == 2)' "$corps_usage" > /dev/null || fail "usage : modèle étrange non nettoyé : $(cat "$corps_usage")"
+  # Rien de la conversation n'est parti : ni la phrase témoin, ni le texte, ni d'autre clé que les nombres et les étiquettes.
+  ! grep -qF -- "$temoin" "$corps_usage" || fail "usage : une ligne de la conversation est partie"
+  ! grep -qE 'bonjour|sous-agent|question|réponse' "$corps_usage" || fail "usage : du texte est parti : $(cat "$corps_usage")"
+  [ "$(jq -r '[paths(scalars) | map(tostring) | map(select(test("^[0-9]+$") | not)) | join(".")] | unique | join(",")' "$corps_usage")" = "compte,debut,fin,lignes.cache_1h,lignes.cache_5m,lignes.cache_lu,lignes.entree,lignes.messages,lignes.modele,lignes.palier,lignes.recherches_web,lignes.reflexion,lignes.sortie,session" ] ||
+    fail "usage : clés inattendues dans le dépôt"
+  # L'état local : un offset et des identifiants de message, jamais du texte ; la file est vide.
+  [ "$(jq -r '.offset' "$PROFIL/memoire/usage-principal/sess-essai_1.json")" = "$(wc -c < "$conv")" ] || fail "usage : offset"
+  [ "$(jq -c '.ids' "$PROFIL/memoire/usage-principal/sess-essai_1.json")" = '["msg_1","msg_4","msg_5","msg_6"]' ] || fail "usage : ids : $(cat "$PROFIL/memoire/usage-principal/sess-essai_1.json")"
+  ! grep -rqF -- "$temoin" "$PROFIL" || fail "usage : la conversation figure dans l'état local ou le journal : $(grep -rlF -- "$temoin" "$PROFIL")"
+  [ -z "$(find "$PROFIL/memoire/usage-a-envoyer" -name '*.json*' 2> /dev/null)" ] || fail "usage : la file n'est pas vide"
+  ok "usage : règles de usage.rs (doublon, synthétique, sous-agent, cache 5 min / 1 h, réflexion, recherches, rapide, palier long), des nombres seulement, état sans texte"
+
+  # Tour suivant : rien de nouveau, rien d'envoyé ; une ligne à moitié écrite attend ; puis seul le nouveau part.
+  nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$CODE" = 0 ] && [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq "$nb_avant" ] || fail "usage : rien de nouveau, rien à envoyer"
+  ligne_u 100 msg_7 claude-opus-5-5 '{"input_tokens":1,"output_tokens":2}' "$temoin : suite" > "$TMP/ligne-7"
+  head -c 60 "$TMP/ligne-7" >> "$conv"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq "$nb_avant" ] || fail "usage : une ligne à moitié écrite ne se compte pas"
+  tail -c +61 "$TMP/ligne-7" >> "$conv"
+  # Une ligne du même message msg_6 (déjà compté), puis un message nouveau d'un autre modèle.
+  ligne_u 90 msg_6 'modele"; evil $(x) /' '{"input_tokens":50}' >> "$conv"
+  ligne_u 80 msg_8 claude-sonnet-5-5 '{"input_tokens":3,"output_tokens":4}' >> "$conv"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq $((nb_avant + 1)) ] || fail "usage : un seul dépôt au tour suivant : $(cat "$SERVICE/requetes.jsonl")"
+  corps_usage="$SERVICE/$(dernier_corps '"methode": "POST", "chemin": "/api/usage"')"
+  [ "$(jq -r '[.lignes[] | .modele + ":" + (.messages | tostring) + ":" + (.entree | tostring)] | sort | join(" ")' "$corps_usage")" = "claude-opus-5-5:1:1 claude-sonnet-5-5:1:3" ] ||
+    fail "usage : le tour suivant ne doit contenir que msg_7 et msg_8 : $(cat "$corps_usage")"
+  ! grep -qF -- "$temoin" "$corps_usage" || fail "usage : une ligne de la conversation est partie (tour suivant)"
+  # Un fichier plus court que l'offset (transcription réécrite) : rien de recompté, on repart de sa fin.
+  head -n 2 "$conv" > "$TMP/court.jsonl"; cp "$TMP/court.jsonl" "$conv"
+  nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$CODE" = 0 ] && [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq "$nb_avant" ] || fail "usage : transcription raccourcie : rien à envoyer"
+  [ "$(jq -r '.offset' "$PROFIL/memoire/usage-principal/sess-essai_1.json")" = "$(wc -c < "$conv")" ] || fail "usage : offset après raccourcissement"
+  ok "usage : rien recompté d'un tour à l'autre (message déjà compté, ligne à moitié écrite, transcription raccourcie)"
+
+  # Deux jours : un dépôt par jour UTC. Messages de plus de 89 jours ignorés.
+  nouveau_profil usage-jours
+  {
+    ligne_u $((95 * 86400)) vieux claude-opus-5-5 '{"input_tokens":1}'
+    ligne_u $((t0 % 86400 + 100)) hier claude-opus-5-5 '{"input_tokens":2}'
+    ligne_u 5 aujourdhui claude-opus-5-5 '{"input_tokens":4}'
+  } > "$conv"
+  nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq $((nb_avant + 2)) ] || fail "usage : un dépôt par jour UTC attendu (hier et aujourd'hui) : $(tail -n 3 "$SERVICE/requetes.jsonl")"
+  corps_usage="$SERVICE/$(dernier_corps '"methode": "POST", "chemin": "/api/usage"')"
+  [ "$(jq -r '[.debut, .fin] | map(. / 86400 | floor) | unique | length' "$corps_usage")" = 1 ] || fail "usage : un dépôt tient dans un seul jour UTC"
+  [ "$(jq -rs '[.[] | .lignes[].entree] | sort | join(",")' "$SERVICE/$(grep -F '"chemin": "/api/usage"' "$SERVICE/requetes.jsonl" | tail -n 2 | head -n 1 | jq -r .corps)" "$corps_usage")" = "2,4" ] ||
+    fail "usage : hier 2 et aujourd'hui 4 attendus, le message de 95 jours ignoré"
+  ok "usage : un dépôt par jour UTC, messages de plus de 89 jours ignorés"
+
+  # Sans service : sortie 0, dépôt gardé dans la file ; puis réessai ; refus définitif ; entrées bizarres.
+  nouveau_profil usage-file
+  local file_usage="$PROFIL/memoire/usage-a-envoyer"
+  ligne_u 50 f1 claude-opus-5-5 '{"input_tokens":6}' > "$conv"
+  touch "$SERVICE/panne"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$CODE" = 0 ] && [ "$(find "$file_usage" -name '*.json' | wc -l)" -eq 1 ] || fail "usage : panne : le dépôt doit rester dans la file (code $CODE)"
+  grep -q 'HTTP 503' "$PROFIL/memoire/erreurs.log" || fail "usage : panne non journalisée"
+  rm -f "$SERVICE/panne"
+  nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')"
+  ligne_u 40 f2 claude-opus-5-5 '{"input_tokens":7}' >> "$conv"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$(nb_requetes '"methode": "POST", "chemin": "/api/usage"')" -eq $((nb_avant + 2)) ] || fail "usage : les deux dépôts devaient partir (réessai du premier)"
+  [ "$(find "$file_usage" -name '*.json*' | wc -l)" -eq 0 ] || fail "usage : file non vide après réessai"
+  # Service coupé : sortie 0, rien d'affiché, vite.
+  url_ok="$URL"; URL="http://127.0.0.1:1"
+  ligne_u 30 f3 claude-opus-5-5 '{"input_tokens":8}' >> "$conv"
+  debut="$(date +%s)"; ENTREE="$(entree_usage)"; lancer memoire-usage.sh; fin_s="$(date +%s)"
+  URL="$url_ok"
+  [ "$CODE" = 0 ] && [ -z "$SORTIE" ] && [ ! -s "$TMP/stderr" ] && [ $((fin_s - debut)) -le 15 ] || fail "usage : service coupé : code $CODE, sortie « $SORTIE », $((fin_s - debut)) s"
+  [ "$(find "$file_usage" -name '*.json' | wc -l)" -eq 1 ] || fail "usage : service coupé : le dépôt doit rester dans la file"
+  # Refus définitif (400) : le dépôt de la file et le nouveau sont refusés, aucun ne reste.
+  touch "$SERVICE/refus400"
+  ligne_u 20 f4 claude-opus-5-5 '{"input_tokens":9}' >> "$conv"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$(find "$file_usage" -name '*.json*' | wc -l)" -eq 0 ] || fail "usage : un refus 400 ne se réessaie pas : $(ls "$file_usage")"
+  grep -q 'refusé HTTP 400' "$PROFIL/memoire/erreurs.log" || fail "usage : refus non journalisé"
+  rm -f "$SERVICE/refus400"
+  # Plafonds : 25 dépôts et un de 9 jours, pendant une panne.
+  rm -f "${file_usage:?}"/*
+  touch "$SERVICE/panne"
+  for k in $(seq 1 25); do printf '{"compte":"compte1"}\n' > "$file_usage/$(printf '%010d' "$k")-aa.json"; done
+  printf '{"compte":"compte1"}\n' > "$file_usage/0000000099-vieux.json"
+  touch -d '9 days ago' "$file_usage/0000000099-vieux.json"
+  ligne_u 10 f5 claude-opus-5-5 '{"input_tokens":1}' >> "$conv"
+  ENTREE="$(entree_usage)"; lancer memoire-usage.sh
+  [ "$(find "$file_usage" -name '*.json' | wc -l)" -eq 20 ] || fail "usage : 20 dépôts au plus, vu $(find "$file_usage" -name '*.json' | wc -l)"
+  [ ! -e "$file_usage/0000000099-vieux.json" ] || fail "usage : le dépôt de 9 jours doit partir"
+  rm -f "$SERVICE/panne"
+  # Entrées inutilisables : pas du JSON, session invalide, transcription absente, rien du tout.
+  nb_avant="$(wc -l < "$SERVICE/requetes.jsonl")"
+  for ENTREE in 'pas du json' '{}' '{"session_id":"../x","transcript_path":"/etc/hostname"}' '{"session_id":"ok","transcript_path":"/n/existe/pas"}' '{"session_id":"ok"}'; do
+    lancer memoire-usage.sh
+    [ "$CODE" = 0 ] || fail "usage : entrée « $ENTREE » : code $CODE"
+  done
+  [ "$(wc -l < "$SERVICE/requetes.jsonl")" = "$nb_avant" ] || fail "usage : une entrée inutilisable a provoqué une requête"
+  ok "usage : file d'attente (panne, réessai, 400, 20 dépôts, 7 jours), service coupé en sortie 0, entrées inutilisables sans effet"
+
   # -------------------------------------------------------------- CLAUDE.md proposé (I4)
   etape "Hooks : CLAUDE.md global proposé par la note claude-md-global, jamais installé seul"
   nouveau_profil claudemd
@@ -1006,6 +1160,7 @@ attendus = [
     ("SessionStart", "startup|resume|clear|compact", "memoire-contexte.sh", False),
     ("UserPromptSubmit", None, "memoire-gardien.sh", False),
     ("SubagentStop", None, "memoire-run.sh", True),
+    ("Stop", None, "memoire-usage.sh", True),
     ("PreToolUse", "Bash|Monitor", "controle-bash.sh", False),
     ("PreToolUse", "WebFetch", "controle-web.sh", False),
 ]
@@ -1022,10 +1177,10 @@ sl = d.get("statusLine", {})
 exige(sl.get("type") == "command" and sl.get("command") == LIB + "memoire-statusline.sh", "statusLine : %r" % sl)
 vus.append(sl.get("command"))
 
-# Rien d'autre que ces six commandes, toutes par chemin absolu, toutes présentes.
+# Rien d'autre que ces sept commandes, toutes par chemin absolu, toutes présentes.
 tous = [h.get("command") for liste in d.get("hooks", {}).values() for e in liste for h in e.get("hooks", [])]
 tous.append(sl.get("command"))
-exige(len(tous) == 6 and sorted(tous) == sorted(vus), "six commandes de hook attendues, vues : %r" % tous)
+exige(len(tous) == 7 and sorted(tous) == sorted(vus), "sept commandes de hook attendues, vues : %r" % tous)
 for c in tous:
     exige(isinstance(c, str) and c.startswith(LIB) and "/" not in c[len(LIB):], "chemin de hook inattendu : %r" % c)
     if isinstance(c, str):
@@ -1219,7 +1374,7 @@ section_atelier_statique() {
   ecrire_controle_reglages "$T/controle.py"
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
-  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, ni update ni atelier-push en « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
+  ok "managed-settings.json : JSON valide, sept hooks, excludedCommands sans git, git push refusé, ni update ni atelier-push en « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
   # Seconde revue : un seul serveur MCP, déclaré à root (managed-mcp.json,
   # « exclusive control ») ; le profil n'en déclare plus.
   [ "$(jq -c . deploy/atelier/managed-mcp.json | tr -d '\r')" = '{"mcpServers":{"memoire":{"type":"http","url":"http://127.0.0.1:7311/mcp"}}}' ] ||

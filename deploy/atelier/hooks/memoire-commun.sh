@@ -7,7 +7,7 @@
 # * aucun jeton ici : les hooks parlent au relais local de l'atelier
 #   (atelier-relais, sous l'utilisateur atelier-cles, http://127.0.0.1:7311),
 #   qui ajoute lui-même le jeton « atelier-auto » pour les seuls chemins
-#   permis (/api/contexte, /api/runs, /api/quota, /api/notes/claude-md-global).
+#   permis (/api/contexte, /api/runs, /api/usage, /api/quota, /api/notes/claude-md-global).
 #   Claude, sous atelier, ne peut lire aucun jeton (SPEC, étape 10) ;
 # * aucun accès réseau ailleurs que vers ce relais ;
 # * les scripts appelants sortent toujours avec 0 (le code 2 bloquerait Rémi) ;
