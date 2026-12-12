@@ -64,6 +64,9 @@ fn main() {
         if logical == "css/app.css" {
             text.push_str(&grid);
         }
+        if logical.ends_with(".css") {
+            text = minify_css(&text);
+        }
         let processed = out.join(logical.replace('/', "_"));
         fs::write(&processed, &text).unwrap();
         entries.push((
@@ -105,6 +108,65 @@ fn walk(root: &Path, dir: &Path, files: &mut Vec<(String, PathBuf)>) {
             files.push((logical, path));
         }
     }
+}
+
+/// Retire commentaires et espaces inutiles d'un CSS (le source reste lisible
+/// dans `static/`, seul le binaire embarque la version serrée). Les chaînes et
+/// les `url(…)` sans guillemets sont recopiés tels quels. Une espace n'est
+/// retirée qu'autour de `{ } ; , > :`  (jamais avant `:` : `a :hover` n'est pas
+/// `a:hover`) ; ailleurs elle compte (`calc(1px + 2px)`, `a b`).
+fn minify_css(css: &str) -> String {
+    let chars: Vec<char> = css.chars().collect();
+    let mut out = String::with_capacity(css.len() / 2);
+    let mut pending = false;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        // Texte à recopier tel quel : (début, fin exclue).
+        let verbatim = match c {
+            '/' if chars.get(i + 1) == Some(&'*') => {
+                let end = (i + 2..chars.len().saturating_sub(1))
+                    .find(|&j| chars[j] == '*' && chars[j + 1] == '/')
+                    .map_or(chars.len(), |j| j + 2);
+                pending = true;
+                i = end;
+                continue;
+            }
+            c if c.is_whitespace() => {
+                pending = true;
+                i += 1;
+                continue;
+            }
+            '"' | '\'' => {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j] != c {
+                    j += if chars[j] == '\\' { 2 } else { 1 };
+                }
+                (i, (j + 1).min(chars.len()))
+            }
+            '\\' => (i, (i + 2).min(chars.len())),
+            'u' if chars[i..].starts_with(&['u', 'r', 'l', '('])
+                && !matches!(chars.get(i + 4), Some('"' | '\'')) =>
+            {
+                let end = (i..chars.len())
+                    .find(|&j| chars[j] == ')')
+                    .map_or(chars.len(), |j| j + 1);
+                (i, end)
+            }
+            _ => (i, i + 1),
+        };
+        let piece: String = chars[verbatim.0..verbatim.1].iter().collect();
+        if pending {
+            let before = out.chars().next_back();
+            if before.is_some_and(|b| !"{};,:>".contains(b)) && !"{};,>".contains(c) {
+                out.push(' ');
+            }
+            pending = false;
+        }
+        out.push_str(&piece);
+        i = verbatim.1;
+    }
+    out
 }
 
 /// `css/app.css` + contenu -> `css/app.3fa91c20d4.css`

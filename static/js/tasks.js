@@ -8,7 +8,7 @@
 //
 // Pointer events plutôt que le glisser-déposer HTML : un seul code pour la
 // souris et le doigt (l'iPhone ne glisse pas les éléments HTML d'une page).
-// Chargé une fois par base.html : les écouteurs sont posés sur `document`
+// Chargé par la page Tâches (board.html) : les écouteurs sont posés sur `document`
 // et survivent aux navigations htmx.
 
 (() => {

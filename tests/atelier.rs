@@ -337,3 +337,48 @@ fn pas_de_surcouche_ni_de_regle_orpheline() {
     let phone = between(&css, "@media (max-width: 727px) {", "\n}").expect("règle téléphone");
     assert!(phone.contains(".page-head h1") && phone.contains("letter-spacing: normal"));
 }
+
+#[tokio::test]
+async fn le_css_servi_est_serre_et_garde_ses_urls_a_empreinte() {
+    let app = TestApp::new().await;
+    let mut visitor = app.client();
+    let page = visitor.get("/login").await;
+    let href = between(&page.body, "href=\"/static/css/app.", "\"").expect("feuille de style");
+    let css = visitor.get(&format!("/static/css/app.{href}")).await.body;
+
+    let source = std::fs::read_to_string("static/css/app.css").unwrap();
+    assert!(
+        css.len() < source.len() * 3 / 4,
+        "CSS non minifié : {} contre {}",
+        css.len(),
+        source.len()
+    );
+    assert!(!css.contains("/*"), "commentaire resté");
+    // Les polices portent leur empreinte : le chemin du source a été réécrit.
+    assert!(!css.contains("/static/fonts/inter-latin.woff2"));
+    let font = between(&css, "url(/static/fonts/inter-latin.", ")").expect("police Inter");
+    assert_eq!(
+        visitor
+            .get(&format!("/static/fonts/inter-latin.{font}"))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    // Les espaces qui comptent restent (calc, sélecteur descendant), la grille est là.
+    assert!(css.contains("calc(") && !css.contains("calc(1px+"));
+    assert!(css.contains(".tgh1{grid-template-rows:repeat(12,var(--slot))}"));
+}
+
+#[tokio::test]
+async fn tasks_js_ne_charge_que_sur_la_page_taches() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(
+        alice
+            .get("/e/perso/tasks")
+            .await
+            .body
+            .contains("/static/js/tasks.")
+    );
+    assert!(!alice.get("/").await.body.contains("/static/js/tasks."));
+}
