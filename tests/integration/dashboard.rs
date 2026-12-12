@@ -27,7 +27,7 @@ async fn disposition_par_espace() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
-    // Par défaut : calendrier, prochains cours, tâches, notes, fichiers.
+    // Par défaut : calendrier, prochain événement, tâches, notes, fichiers.
     let page = alice.get("/").await;
     assert_eq!(page.status, StatusCode::OK);
     let default = layout(&[
@@ -301,6 +301,20 @@ async fn le_catalogue_des_widgets_garde_sa_marge() {
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     assert!(css.contains("ul.dash-options {"));
     assert!(!css.contains("\n.dash-options {"));
+}
+
+/// Une ligne de tâche passe à la ligne quand l'espace, le retard et les
+/// boutons ne laissent pas sa place au texte : sans cela, le texte était
+/// réduit à une lettre par ligne sur téléphone.
+#[tokio::test]
+async fn la_ligne_de_tache_passe_a_la_ligne_au_lieu_d_ecraser_le_texte() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let rule = |sel: &str| {
+        let at = css.find(&format!("\n{sel} {{")).expect(sel);
+        css[at..at + css[at..].find('}').unwrap()].to_string()
+    };
+    assert!(rule(".task").contains("flex-wrap: wrap"));
+    assert!(rule(".task-title").contains("flex: 1 1 14em"));
 }
 
 /// Style « Atelier » : la salutation est un surtitre, posé au-dessus de la

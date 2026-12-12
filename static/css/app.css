@@ -2343,10 +2343,11 @@ ul.note-links {
    détail d'une tâche). */
 .task {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 0 12px;
   min-height: 44px;
-  padding: 0 8px 0 16px;
+  padding: 4px 8px 4px 16px;
   transition: background-color 0.18s;
 }
 
@@ -2388,7 +2389,9 @@ ul.note-links {
 }
 
 .task-title {
-  flex: 1;
+  /* Base de 14 em : si l'espace, le retard et les boutons ne laissent pas
+     cette largeur au texte, ils passent à la ligne au lieu de l'écraser. */
+  flex: 1 1 14em;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -2401,6 +2404,11 @@ ul.note-links {
 .task-delete,
 .task-move {
   color: var(--text-3);
+}
+
+/* Les boutons restent à droite, sur la ligne du texte ou sur la suivante. */
+.task-move {
+  margin-left: auto;
 }
 
 /* Actions d'une tâche (widget, sous-tâches) : invisibles jusqu'au survol ou au clavier,
