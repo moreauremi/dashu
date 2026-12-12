@@ -948,6 +948,9 @@ async fn le_graphe_json_et_la_page_du_canvas() {
     let page = alice.get("/memoire/graphe").await;
     assert_eq!(page.status, StatusCode::OK);
     let body = &page.body;
+    // Le balayage « changer d'espace » ignore tout l'outil, repéré à ses onglets.
+    assert!(body.contains("mem-tabs"));
+    assert!(include_str!("../../frontend/js/app.js").contains("$(\".mem-tabs\")"));
     for expected in [
         "<canvas",
         "data-memoire-graph",

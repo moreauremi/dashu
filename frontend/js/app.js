@@ -394,6 +394,8 @@
     if ($("#app")?.hasAttribute("data-nav-open")) return false;
     // Dashboard en mode édition : le doigt déplace les widgets, pas l'espace.
     if ($(".dash.editing")) return false;
+    // Outil Mémoire (graphe 3D, runs, quota) : ses zones gèrent leurs gestes.
+    if ($(".mem-tabs")) return false;
     return !(target instanceof Element && target.closest("input, textarea, select, [contenteditable]"));
   }
 
