@@ -59,7 +59,7 @@ PAUSE=3
 VALIDITE=43200      # une demande vaut 12 heures
 SOUHAIT_VIE=7200    # un souhait attend 2 heures au plus
 GITHUB_PAUSE=180    # une lecture de GitHub toutes les 3 minutes au plus
-PLAFOND=5           # demandes créées par 24 heures, au plus
+PLAFOND=10           # demandes créées par 24 heures, au plus
 MAX_OCTETS=16384
 # Début fixe de la SPKI (DER) d'une clé P-256 non compressée : SEQUENCE,
 # id-ecPublicKey, prime256v1, BIT STRING, 0x04. Puis 64 octets (x, y).

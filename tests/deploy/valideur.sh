@@ -595,17 +595,17 @@ section_valideur_demande() {
   [ "$(wc -l <"$W/etat/demandees")" = 1 ] || fail "même S : seconde demande"
   ok "souhait consommé ; une seule demande par S"
 
-  etape "valideur-demande : plafond de 5 demandes par 24 heures"
+  etape "valideur-demande : plafond de 10 demandes par 24 heures"
   preparer plafond
-  for i in 1 2 3 4 5 6; do
+  for i in 1 2 3 4 5 6 7 8 9 10 11; do
     s="$(printf '%040x' "$((0xabc000 + i))")"
     nouvelle_demande_essai "$s"
-    if [ "$i" -le 5 ]; then
+    if [ "$i" -le 10 ]; then
       contient "$SORTIE" "demande créée" "demande n° $i"
     else
-      contient "$SORTIE" "plafond de 5 demandes en 24 heures atteint" "sixième demande"
-      [ "$(wc -l <"$W/etat/demandees")" = 5 ] || fail "sixième demande créée"
-      [ "$(jq -r .commit "$W/etat/demande.json")" != "$s" ] || fail "sixième demande active"
+      contient "$SORTIE" "plafond de 10 demandes en 24 heures atteint" "onzième demande"
+      [ "$(wc -l <"$W/etat/demandees")" = 10 ] || fail "onzième demande créée"
+      [ "$(jq -r .commit "$W/etat/demande.json")" != "$s" ] || fail "onzième demande active"
     fi
   done
   # 24 heures plus tard, la place se libère.
@@ -613,7 +613,7 @@ section_valideur_demande() {
   souhait $(($(cat "$W/maintenant") - 10))
   passe
   contient "$SORTIE" "demande créée" "après 24 heures"
-  ok "cinq demandes, la sixième attend ; 24 h plus tard, une de plus"
+  ok "dix demandes, la onzième attend ; 24 h plus tard, une de plus"
 }
 # nouvelle_demande_essai <S> : un souhait neuf, une CI verte sur S, un passage.
 nouvelle_demande_essai() {

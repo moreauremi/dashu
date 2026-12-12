@@ -51,7 +51,7 @@ Quatre commandes. `atelier-dashu` et `atelier-memoire` sont chacune limitées à
 
 Une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`) reste une décision de Rémi : ne la lance que s'il la demande ; elle demande de toute façon son clic.
 
-**`atelier-valider`**, sans clic : quand tu as fini un travail poussé sur `v1` (`atelier-push`) qui doit partir en production et que Rémi n'est pas là pour la lancer. Appelle-la juste après le push, sans attendre la CI ; puis dis à Rémi de regarder son iPhone. Elle n'écrit qu'un souhait (une date) : l'hôte attend la CI verte, choisit lui-même le commit et les actions, et Rémi décide avec Face ID. Une fois toutes les 10 minutes au plus (« trop tôt : réessaie dans N min ») ; ne la relance pas en boucle : 5 demandes par jour au plus arrivent sur l'iPhone.
+**`atelier-valider`**, sans clic : quand tu as fini un travail poussé sur `v1` (`atelier-push`) qui doit partir en production et que Rémi n'est pas là pour la lancer. Appelle-la juste après le push, sans attendre la CI ; puis dis à Rémi de regarder son iPhone. Elle n'écrit qu'un souhait (une date) : l'hôte attend la CI verte, choisit lui-même le commit et les actions, et Rémi décide avec Face ID. Une fois toutes les 10 minutes au plus (« trop tôt : réessaie dans N min ») ; ne la relance pas en boucle : 10 demandes par jour au plus arrivent sur l'iPhone (décision de Rémi du 12 décembre 2026).
 
 ## Secrets et fichiers protégés
 
