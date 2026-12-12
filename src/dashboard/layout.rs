@@ -32,7 +32,7 @@ pub const KINDS: [Kind; 7] = [
     },
     Kind {
         key: "courses",
-        title: "Prochains cours",
+        title: "Prochain événement",
         tool: "Agenda",
         icon: "clock",
         link: Some(("/calendar", "Agenda")),
@@ -88,7 +88,7 @@ pub const SIZES: [(&str, &str, u8, u8); 3] = [
 pub const MAX_SPAN: u8 = 4;
 
 /// Disposition d'un espace qui n'a jamais été réglée : le calendrier à
-/// gauche sur trois rangées, les prochains cours et les tâches à droite,
+/// gauche sur trois rangées, le prochain événement et les tâches à droite,
 /// puis les notes et les fichiers.
 pub const DEFAULT: &str = "calendar:2x3,courses:2x1,tasks:2x2,notes:2x1,files:2x1";
 

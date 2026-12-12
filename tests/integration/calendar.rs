@@ -325,6 +325,41 @@ async fn widget_prochains_cours() {
     assert!(!widget.body.contains("COURS3"), "seulement les 3 prochains");
 }
 
+/// Le widget « Prochain événement » montre n'importe quel événement de
+/// l'agenda, pas seulement les cours : ici un événement créé dans dashu.
+#[tokio::test]
+async fn widget_prochain_evenement_montre_tout_evenement() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    // Un agenda passé seulement : état vide, au nouveau libellé.
+    import_fixture(&app, "perso").await;
+    let widget = alice.get_fragment("/widgets/courses").await;
+    assert!(widget.body.contains("Aucun événement à venir"));
+
+    let now = time::now();
+    sqlx::query(
+        "INSERT INTO events (user_id, space_id, title, location, starts_at, ends_at, created_at, updated_at)
+         VALUES (?, ?, 'Dentiste', 'Cabinet', ?, ?, 0, 0)",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(app.space_id(ALICE, "perso").await)
+    .bind(now + 3600)
+    .bind(now + 5400)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let widget = alice.get_fragment("/widgets/courses").await;
+    assert!(widget.body.contains("<strong>Dentiste</strong>"));
+    assert!(widget.body.contains("Cabinet"));
+    assert!(!widget.body.contains("Aucun événement à venir"));
+
+    // Le titre de la carte.
+    let page = alice.get("/").await;
+    assert!(page.body.contains("Prochain événement"));
+    assert!(!page.body.contains("Prochains cours"));
+}
+
 #[tokio::test]
 async fn widget_de_perso_reunit_les_agendas() {
     let app = TestApp::new().await;

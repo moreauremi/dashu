@@ -220,7 +220,7 @@ pub async fn calendar_widget(
 }
 
 // ---------------------------------------------------------------------
-// Widget « Prochains cours »
+// Widget « Prochain événement » (clé `courses`, gardée : elle est rangée en base)
 // ---------------------------------------------------------------------
 
 struct CourseItem {

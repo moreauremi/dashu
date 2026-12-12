@@ -46,7 +46,7 @@ pub struct Space {
 }
 
 /// Slug de Perso, l'espace « vue d'ensemble » : son agenda (page Agenda,
-/// widget « Prochains cours », API), ses tâches, notes et fichiers réunissent
+/// widget « Prochain événement », API), ses tâches, notes et fichiers réunissent
 /// ceux de tous les espaces (sauf filtre « Seulement Perso »). Il ne se
 /// supprime pas ; renommé, il garde ce rôle (le slug ne change pas).
 pub const OVERVIEW: &str = "perso";

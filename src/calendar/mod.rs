@@ -23,7 +23,7 @@ use view::{EventRow, Grid};
 /// Perso sert de vue d'ensemble : son agenda réunit les agendas de tous les
 /// espaces (cours d'École, planning de Taff, ceux des espaces créés, et ses
 /// propres sources). Les autres espaces n'affichent que leurs propres sources.
-/// Même règle pour le widget « Prochains cours » et l'API.
+/// Même règle pour le widget « Prochain événement » et l'API.
 pub fn is_overview(space: &Space) -> bool {
     space.is_overview()
 }

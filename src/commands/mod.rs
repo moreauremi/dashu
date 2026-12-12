@@ -563,7 +563,7 @@ pub struct Vars {
     /// `#date` : la date du jour, à Paris.
     pub date: String,
     /// `#cours` : la matière du cours qui a lieu maintenant, comme l'écrit le
-    /// widget « Prochains cours » (dans Perso, celui de n'importe quel espace).
+    /// widget « Prochain événement » (dans Perso, celui de n'importe quel espace).
     pub course: Option<String>,
 }
 

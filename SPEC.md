@@ -24,7 +24,7 @@ La v1 couvre cinq modules. Tout le reste est explicitement hors périmètre et l
 | --- | --- | --- |
 | Authentification | Identifiants + Google, sessions, déconnexion, rate limiting | 2FA, gestion multi-utilisateurs avancée |
 | Espaces | Perso, École, Taff ; bascule rapide ; tout contenu rattaché à un espace | Espaces créés librement par l'utilisateur |
-| Dashboard d'accueil | Widgets par espace : prochains cours, tâches du jour, dernières notes, horloge/date | Widgets configurables par glisser-déposer |
+| Dashboard d'accueil | Widgets par espace : prochain événement, tâches du jour, dernières notes, horloge/date | Widgets configurables par glisser-déposer |
 | Notes Markdown | Créer, éditer (une seule vue mise en forme, menu `/`), supprimer, tags, recherche plein texte | Partage public, collaboration temps réel |
 | Emploi du temps | Import iCal Pronote Campus par URL, vue jour/semaine, rafraîchissement auto | Édition des cours, synchro Google Calendar |
 
@@ -165,7 +165,7 @@ Règles :
 ### Dashboard
 
 - En-tête : date du jour, heure, salutation.
-- Widget **Prochains cours** : les 3 prochains événements de l'espace actif, avec salle et heure.
+- Widget **Prochain événement** (clé interne `courses`, nom d'avant le 12 décembre 2026 : « Prochains cours ») : les 3 prochains événements de l'espace actif, quels qu'ils soient (cours iCal ou événements de dashu, hors journées entières), avec salle et heure.
 - Widget **Tâches du jour** : ajouter, cocher, supprimer, en place.
 - Widget **Notes récentes** : 5 dernières notes modifiées, plus les notes épinglées.
 - Chaque widget est un fragment HTMX chargé indépendamment : un widget lent ne bloque pas les autres.
@@ -684,7 +684,7 @@ Demandé par Rémi le 13 novembre 2026 : remplacer la palette `Ctrl+K` par des c
 - **Erreurs en rouge**, dans la barre, sans la fermer : commande inconnue, ambiguë, argument manquant, commande qui ne s'emploie pas sur cette page.
 - **Historique** : sur un `/` seul, `↑` rappelle les commandes précédentes (gardées dans le navigateur, 50 au plus).
 - **Une suppression se confirme** par un second `Entrée`.
-- **Variables** (demandées le 13 novembre 2026) : dans un texte que l'on écrit (titre d'une tâche, d'une note, d'un espace, nom d'un agenda, tag, recherche), `#date` devient la date du jour (`13/11/2026`) et `#cours` la matière du cours qui a lieu maintenant, comme l'écrit le widget « Prochains cours » (dans Perso, le cours de n'importe quel espace). `/add note #cours du #date` crée « MATHS du 13/11/2026 ». Hors d'un cours, `#cours` est refusé avec un message. Tout autre `#mot` reste tel quel (« Exercice #3 »). La complétion propose les deux, avec ce qu'elles donneront.
+- **Variables** (demandées le 13 novembre 2026) : dans un texte que l'on écrit (titre d'une tâche, d'une note, d'un espace, nom d'un agenda, tag, recherche), `#date` devient la date du jour (`13/11/2026`) et `#cours` la matière du cours qui a lieu maintenant, comme l'écrit le widget « Prochain événement » (dans Perso, le cours de n'importe quel espace). `/add note #cours du #date` crée « MATHS du 13/11/2026 ». Hors d'un cours, `#cours` est refusé avec un message. Tout autre `#mot` reste tel quel (« Exercice #3 »). La complétion propose les deux, avec ce qu'elles donneront.
 - Le résultat d'une commande s'annonce comme une action de l'interface : la page visée s'ouvre, avec le message habituel (« Tâche ajoutée »).
 
 ## Commandes
@@ -1047,7 +1047,7 @@ Demandé par Rémi le 17 novembre 2026 : ajouter des événements depuis l'Agend
 **Les événements de dashu.**
 
 - Un bouton **Nouvel événement** dans l'Agenda ouvre un formulaire : titre, jour, heure de début et de fin (ou « journée entière »), lieu, espace. L'espace proposé est l'espace actif.
-- L'événement apparaît dans l'Agenda, dans les widgets Calendrier et Prochains cours, dans la barre de commandes et dans l'API, comme un cours de Pronote. Perso le réunit avec ceux des autres espaces.
+- L'événement apparaît dans l'Agenda, dans les widgets Calendrier et Prochain événement, dans la barre de commandes et dans l'API, comme un cours de Pronote. Perso le réunit avec ceux des autres espaces.
 - Un clic sur un événement de dashu ouvre le même formulaire, pour le modifier ou le supprimer. Les événements des flux iCal restent en lecture seule.
 - Comme les agendas, un événement est **à son auteur**, même dans un espace partagé : les autres membres ne le voient pas. Un membre qui quitte un espace partagé retrouve ses événements dans son Perso.
 
