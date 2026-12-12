@@ -24,8 +24,6 @@
       "WebFetch(domain:doc.rust-lang.org)"
     ],
     "ask": [
-      "Bash(atelier-dashu update*)",
-      "Bash(atelier-memoire update*)",
       "Edit(//srv/atelier/profils/*/CLAUDE.md)",
       "Edit(//srv/atelier/code/**/CLAUDE.md)",
       "Edit(//srv/atelier/code/**/CLAUDE.local.md)",

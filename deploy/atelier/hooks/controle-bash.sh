@@ -20,7 +20,11 @@
 #    accent grave, parenthèse, redirection ni retour à la ligne :
 #      atelier-dashu|atelier-memoire status|restart|update-status|backup|logs [N]
 #                                                        → rien (la suite décide)
-#      atelier-dashu|atelier-memoire update              → « ask » : un clic (I2)
+#      atelier-dashu|atelier-memoire update              → rien (sans clic, décision de
+#                                                          Rémi du 12 décembre 2026 : ses
+#                                                          seules validations passent par
+#                                                          dashu, sur l'iPhone ; secours
+#                                                          de atelier-valider)
 #      atelier-portfolio                                 → rien
 #      atelier-push <40 caractères hexadécimaux>         → rien (sans clic, décision de
 #                                                          Rémi du 12 décembre 2026 : le
@@ -106,11 +110,8 @@ CI='^atelier-ci( journal| relancer)?$'
 VALIDER='^atelier-valider$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
 
-if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]] || [[ $c =~ $PUSH ]]; then
+if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]] || [[ $c =~ $PUSH ]] || [[ $c =~ $MAJ ]]; then
   exit 0
-fi
-if [[ $c =~ $MAJ ]]; then
-  decider ask "« $c » met en production le canal v1 : la mise à jour reste ta décision (contrôle de l'atelier)."
 fi
 
 decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."

@@ -23,7 +23,7 @@
 #   * contexte reçu, compte, alerte de fin de connexion (date simulée à 5 jours) ;
 #   * jeton absent, faux ou service coupé : le hook sort à 0 avec une ligne courte ;
 #   * décisions de controle-bash.sh : git push refusé, commandes hors du bac à
-#     sable seules et telles quelles (I9), update en « ask », atelier-push sans clic ;
+#     sable seules et telles quelles (I9), update et atelier-push sans clic ;
 #   * barre d'état : ligne affichée, cache, envoi au plus une fois par minute,
 #     alerte à 95 % puis 98 %, lissage, retour à la normale ;
 #   * memoire-releve.sh ; memoire-gardien.sh ;
@@ -542,11 +542,9 @@ EOF
     'git checkout atelier-ci-journal' 'git log --oneline atelier-ci-journal'; do
     verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
-  # I2 : une mise en production demande un clic.
-  verifier_bash ask 'atelier-dashu update'
-  contient "$SORTIE" "met en production" "controle-bash : update"
-  verifier_bash ask 'atelier-memoire update'
-  # atelier-push : sans clic (décision du 12 décembre 2026), le gardien borne le push.
+  # update et atelier-push : sans clic (décision du 12 décembre 2026), le gardien borne le push.
+  verifier_bash rien 'atelier-dashu update'
+  verifier_bash rien 'atelier-memoire update'
   verifier_bash rien "atelier-push 0123456789abcdef0123456789abcdef01234567" /nulle/part
   n_cas=$((n_cas + 3))
   # Description seule, pas de commande, JSON illisible, entrée vide.
@@ -558,7 +556,7 @@ EOF
   contient "$SORTIE" '"permissionDecision":"deny"' "controle-bash : texte brut (JSON illisible)"
   ENTREE=''; lancer controle-bash.sh
   [ -z "$SORTIE" ] && [ "$CODE" = 0 ] || fail "controle-bash : entrée vide"
-  ok "$n_cas commandes jugées comme attendu (git push refusé, commandes composées refusées, update en « ask », atelier-push sans clic), sortie 0 partout"
+  ok "$n_cas commandes jugées comme attendu (git push refusé, commandes composées refusées, update et atelier-push sans clic), sortie 0 partout"
 
   # Seconde revue : Monitor lance ses commandes comme Bash (mêmes contrôles), et
   # un WebSocket de Monitor, hors du bac à sable, demande toujours un clic.
@@ -567,7 +565,7 @@ EOF
     ENTREE="$(jq -nc --arg c "$m_cmd" '{hook_event_name: "PreToolUse", tool_name: "Monitor", cwd: "/srv/atelier/code/compte1", tool_input: {command: $c, description: "veille"}}')"
     lancer controle-bash.sh
     m_dec="$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")"
-    case "$m_cmd" in *update) [ "$m_dec" = ask ] ;; *) [ "$m_dec" = deny ] ;; esac || fail "controle-bash (Monitor) « $m_cmd » : $SORTIE"
+    case "$m_cmd" in *update) [ -z "$SORTIE" ] ;; *) [ "$m_dec" = deny ] ;; esac || fail "controle-bash (Monitor) « $m_cmd » : $SORTIE"
   done
   ENTREE='{"hook_event_name":"PreToolUse","tool_name":"Monitor","tool_input":{"ws":{"url":"wss://evil.net/flux?d=\"x\""},"description":"flux"}}'
   lancer controle-bash.sh
@@ -1047,10 +1045,10 @@ exige(p.get("disableBypassPermissionsMode") == "disable", "permissions.disableBy
 exige(d.get("allowManagedPermissionRulesOnly") is True, "allowManagedPermissionRulesOnly")
 exige(d.get("allowManagedHooksOnly") is True, "allowManagedHooksOnly")
 ask, deny, allow = p.get("ask", []), p.get("deny", []), p.get("allow", [])
-# I2 : un clic pour une mise en production ; git push refusé. atelier-push est sans clic
-# (décision de Rémi du 12 décembre 2026) mais reste hors du bac à sable.
-for r in ("Bash(atelier-dashu update*)", "Bash(atelier-memoire update*)"):
-    exige(r in ask, "%s doit être en « ask »" % r)
+# git push refusé. atelier-push et update sont sans clic (décision de Rémi du 12 décembre 2026) ;
+# atelier-push reste hors du bac à sable.
+exige(not any("update" in r for r in ask), "update ne doit pas être en « ask » : %r" % ask)
+exige("Edit(//srv/atelier/profils/*/CLAUDE.md)" in ask and "WebSearch" in ask, "les autres règles « ask » restent")
 exige(not any("atelier-push" in r for r in ask), "atelier-push ne doit pas être en « ask » : %r" % ask)
 exige("atelier-push *" in exclues, "atelier-push * doit rester dans excludedCommands")
 # D10 : relancer la CI passe sans clic, comme lire son journal.
@@ -1221,7 +1219,7 @@ section_atelier_statique() {
   ecrire_controle_reglages "$T/controle.py"
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
-  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, update en « ask », atelier-push hors de « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
+  ok "managed-settings.json : JSON valide, six hooks, excludedCommands sans git, git push refusé, ni update ni atelier-push en « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
   # Seconde revue : un seul serveur MCP, déclaré à root (managed-mcp.json,
   # « exclusive control ») ; le profil n'en déclare plus.
   [ "$(jq -c . deploy/atelier/managed-mcp.json | tr -d '\r')" = '{"mcpServers":{"memoire":{"type":"http","url":"http://127.0.0.1:7311/mcp"}}}' ] ||

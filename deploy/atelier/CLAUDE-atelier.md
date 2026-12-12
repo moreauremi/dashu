@@ -49,7 +49,7 @@ Quatre commandes. `atelier-dashu` et `atelier-memoire` sont chacune limitées à
 | `atelier-portfolio` | aucun argument : dit seulement si le portfolio est en ligne (requête HTTPS vers remim.me) |
 | `atelier-valider` | aucun argument : demande à Rémi, sur son iPhone, de valider la mise en production du sommet vert de `v1` |
 
-Une mise à jour en production (`atelier-dashu update`, `atelier-memoire update`) reste une décision de Rémi : ne la lance que s'il la demande ; elle demande de toute façon son clic.
+La voie normale d'une mise en production est `atelier-valider` (Rémi valide sur l'iPhone). `atelier-dashu update` et `atelier-memoire update` sont le secours, sans clic : à utiliser quand Rémi le demande, ou quand la validation iPhone est impossible (plafond de demandes atteint, iPhone indisponible) et qu'il a dit d'avancer. Dis-le toujours à Rémi dans le message qui suit.
 
 **`atelier-valider`**, sans clic : quand tu as fini un travail poussé sur `v1` (`atelier-push`) qui doit partir en production et que Rémi n'est pas là pour la lancer. Appelle-la juste après le push, sans attendre la CI ; puis dis à Rémi de regarder son iPhone. Elle n'écrit qu'un souhait (une date) : l'hôte attend la CI verte, choisit lui-même le commit et les actions, et Rémi décide avec Face ID. Une fois toutes les 10 minutes au plus (« trop tôt : réessaie dans N min ») ; ne la relance pas en boucle : 10 demandes par jour au plus arrivent sur l'iPhone (décision de Rémi du 12 décembre 2026).
 
