@@ -23,6 +23,7 @@
 #   memoire status | logs [N] | restart | update | update-status | backup
 #   push <empreinte de 40 caractères>
 #   ci journal | relancer
+#   valider
 #
 # La sortie est le texte à montrer, puis une dernière ligne « @@code <n> » que
 # le client (atelier-cles-appel) transforme en code de sortie.
@@ -42,6 +43,14 @@
 # passe par la configuration de curl, sur son entrée standard. Le run n'est
 # jamais donné par le client : c'est le dernier run de v1 que le gardien lit
 # lui-même sur l'API (adresse, dépôt et branche écrits ci-dessous).
+#
+# valider : le souhait de l'atelier (SPEC, « Validation des mises à jour sur
+# l'iPhone », « Le souhait »). Aucun paramètre. Écrit la date courante (une
+# ligne, secondes Unix) dans $DOSSIER/souhait, d'un coup (fichier temporaire
+# puis rename), 0600 à atelier-cles : Claude ne peut ni le lire ni l'écrire ;
+# l'agent de l'hôte (root, dashu-valideur) le lit par pct exec. Un souhait ne
+# dit ni quel commit, ni quoi faire. Refusé moins de 10 minutes après le
+# précédent (anti-spam, premier étage ; le second est sur l'hôte).
 #
 # Les tests (tests/deploy/atelier.sh) remplacent les constantes ci-dessous
 # dans une copie (sed) : ce script ne lit aucune variable d'environnement.
@@ -74,6 +83,9 @@ JOURNAL_MAX=$((16 * 1024))
 JOURNAL_BRUT_MAX=$((32 * 1024 * 1024))
 # Sans clic (D10), la relance est bornée par run : au-delà, c'est Rémi, sur GitHub.
 RELANCES_MAX=2
+# Le fichier que lit dashu-valideur (SOUHAIT_ATELIER) : même chemin, même forme.
+FICHIER_SOUHAIT="$DOSSIER/souhait"
+DELAI_SOUHAIT=600
 
 SSH_DIR="$DOSSIER/ssh"
 DEPOT="$DOSSIER/depot.git"
@@ -440,9 +452,41 @@ ci() { # ci journal | relancer
   "ci_$1"
 }
 
+# ---------- valider : le souhait ----------
+
+valider() {
+  local dernier=0 maintenant ecart tmp
+  [ $# -eq 0 ] || refuser "valider : aucun paramètre (le souhait n'est qu'une date)"
+  # Deux appels en même temps (quatre connexions possibles) : l'un après l'autre.
+  exec 7>"$DOSSIER/souhait-verrou"
+  flock -w 30 7 || {
+    echo "gardien des clés : valider : un autre appel est en cours, réessaie."
+    fin 1
+  }
+  [ ! -r "$FICHIER_SOUHAIT" ] || IFS= read -r dernier <"$FICHIER_SOUHAIT" || true
+  [[ "$dernier" =~ ^[0-9]{1,12}$ ]] || dernier=0
+  maintenant="$(date +%s)"
+  ecart=$((maintenant - 10#$dernier))
+  # Comme limiter : une date dans le futur (horloge reculée) ne bloque pas.
+  if [ "$ecart" -ge 0 ] && [ "$ecart" -lt "$DELAI_SOUHAIT" ]; then
+    printf 'gardien des clés : trop tôt : réessaie dans %s min.\n' "$(((DELAI_SOUHAIT - ecart + 59) / 60))"
+    fin 1
+  fi
+  tmp="$(mktemp "$DOSSIER/.souhait.XXXXXX")"
+  if ! printf '%s\n' "$maintenant" >"$tmp" || ! mv -f "$tmp" "$FICHIER_SOUHAIT"; then
+    rm -f "$tmp"
+    echo "gardien des clés : valider : le souhait n'a pas pu être écrit."
+    fin 1
+  fi
+  journal "valider : souhait $maintenant"
+  echo "gardien des clés : souhait enregistré : si la CI de v1 est verte, Rémi reçoit la notification."
+  fin 0
+}
+
 case "${A[0]}" in
   dashu | memoire) admin "${A[@]}" ;;
   push) push "${A[@]:1}" ;;
   ci) ci "${A[@]:1}" ;;
+  valider) valider "${A[@]:1}" ;;
   *) refuser "demande inconnue (${A[0]})" ;;
 esac

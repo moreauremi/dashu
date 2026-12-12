@@ -314,7 +314,7 @@ installer_fichiers() {
   for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
     poser 755 "$d/$f" "/usr/local/sbin/$f"
   done
-  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push; do
+  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-valider; do
     poser 755 "$d/$f" "/usr/local/bin/$f"
   done
   # Restes de l'ancienne installation (Taildrop, headersHelper) : retirés.

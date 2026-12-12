@@ -3744,7 +3744,7 @@ Agent de l'hôte (`tests/deploy/valideur.sh`, contre de faux `pct` et `curl`, av
 Atelier (`tests/deploy/atelier.sh`, section `valider`) :
 
 - [ ] `atelier-valider` écrit le souhait par le gardien ; avec un argument, refusé ; moins de 10 minutes après le précédent, refusé avec le délai restant ; l'utilisateur `atelier` ne peut ni lire ni écrire `souhait` lui-même (test : `atelier-valider`)
-- [ ] Le hook laisse passer `atelier-valider` seule et telle quelle, sans clic ; toute forme composée est refusée (test : `atelier-valider-hook`)
+- [x] Le hook laisse passer `atelier-valider` seule et telle quelle, sans clic ; toute forme composée est refusée (test : `atelier-valider-hook`)
 
 Scripts existants :
 

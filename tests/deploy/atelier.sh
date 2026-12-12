@@ -46,7 +46,11 @@
 #                        jeton absent ou mal formé, jamais en argument ni affiché, run de v1
 #                        seulement, journal filtré et borné, redirection suivie sans jeton,
 #                        un appel par action toutes les 20 s, formes refusées ;
-#   atelier-etat         fin de connexion, fichiers, changement d'accountUuid ;
+#   valider              atelier-valider jusqu'au gardien (faux socat) : le souhait (une date,
+#                        0600, écrit d'un coup, au chemin et à la forme que lit dashu-valideur),
+#                        10 min entre deux, tout argument refusé ; le hook la laisse passer seule
+#                        et telle quelle, sans clic, et refuse toute forme composée ;
+#   atelier-etat        fin de connexion, fichiers, changement d'accountUuid ;
 #   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), session déjà en ligne ;
 #   atelier-serveur      commande de claude (nom « Chat (n) » intact, --continue si une conversation existe),
 #                        garde anti-boucle (3 échecs), arrêt par deux Ctrl+C (faux tmux, faux claude) ;
@@ -76,7 +80,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
-  atelier-ci atelier-ci-journal atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
+  atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -119,7 +123,7 @@ section_hooks_statique() {
   local lignes
   lignes="$(grep -nE 'Bearer|Authorization|CREDENTIALS_DIRECTORY|MEMOIRE_TOKEN|headersHelper|memoire-entetes' \
     deploy/atelier/hooks/*.sh deploy/atelier/atelier-dashu deploy/atelier/atelier-memoire \
-    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-cles-appel \
+    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-valider deploy/atelier/atelier-cles-appel \
     deploy/atelier/atelier-serveur deploy/atelier/atelier@.service || true)"
   ! grep -n "headersHelper" deploy/atelier/atelier-connexion || fail "atelier-connexion pose encore un headersHelper"
   [ -z "$lignes" ] || fail "un jeton ou son chemin est cité côté atelier : $lignes"
@@ -1042,7 +1046,7 @@ for c in tous:
 # Hors du bac à sable : seulement les commandes de root à liste fixe ; plus
 # jamais git push (constats I1 et B1).
 attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *",
-                  "atelier-ci journal", "atelier-ci relancer",
+                  "atelier-ci journal", "atelier-ci relancer", "atelier-valider",
                   "/usr/local/lib/atelier/hooks/memoire-releve.sh *"])
 sb = d.get("sandbox", {})
 exclues = sb.get("excludedCommands")
@@ -1058,6 +1062,8 @@ for r in ("Bash(atelier-push *)", "Bash(atelier-dashu update*)", "Bash(atelier-m
     exige(r in ask, "%s doit être en « ask »" % r)
 # D10 : relancer la CI passe sans clic, comme lire son journal.
 exige(not any("atelier-ci" in r for r in ask), "atelier-ci ne doit pas être en « ask » : %r" % ask)
+# atelier-valider passe sans clic (décision de Rémi du 12 décembre 2026) : un souhait n'est qu'une date.
+exige(not any("atelier-valider" in r for r in ask + deny), "atelier-valider ne doit être ni en « ask » ni en « deny » : %r" % (ask + deny))
 exige("Bash(git push*)" in deny, "Bash(git push*) doit être en « deny »")
 exige(not any(r.startswith("Bash(") for r in allow), "aucune règle Bash en « allow » : %r" % allow)
 # I6 : CLAUDE.md et .claude/ des dossiers de travail demandent un clic ; le
@@ -1439,13 +1445,13 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
   chmod +x "$FAUX/socat"
   sed -e "s#^SOCKET=.*#SOCKET=$T/atelier-cles.sock#" -e "s#^SOCAT=.*#SOCAT=$FAUX/socat#" \
     -e 's#\[ -S "\$SOCKET" \]#[ -n "$SOCKET" ]#' deploy/atelier/atelier-cles-appel > "$T/atelier-cles-appel"
-  for n in atelier-dashu atelier-memoire atelier-push atelier-ci; do
+  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider; do
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
       "deploy/atelier/$n" > "$T/$n"
   done
   # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
   chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
-    "$T/atelier-push" "$T/atelier-ci"
+    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider"
   ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:|https://api\.github\.com)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
     fail "copie de test : chemin de production non remplacé"
 }
@@ -2231,6 +2237,139 @@ EOF
   grep -q 'api POST "/repos/\$DEPOT_API/actions/runs/\$RUN_ID/rerun-failed-jobs"' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : le seul POST attendu a changé"
   [ "$(grep -cE '^[[:space:]]*api POST ' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : un seul POST attendu"
   ok "gardien : adresse et dépôt en dur, Authorization une seule fois (printf vers curl -K -), jamais exporté, un seul POST (rerun-failed-jobs)"
+}
+
+# ====================================================================
+# Section : valider (atelier-valider, le souhait du gardien, le hook)
+# ====================================================================
+
+section_valider() {
+  local T FAUX S s s2 n
+  etape "atelier-valider : le souhait par le gardien (une date, 10 min entre deux), sans argument (test : atelier-valider)"
+  besoin jq valider || return 0
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  mkdir -p "$FAUX" "$T/cles/ssh"
+  faux_flock "$FAUX"
+  PATH="$FAUX:$PATH" copies_gardien "$T" "$FAUX"
+  S="$T/cles/souhait"
+  dater() { printf '%s\n' "$(($(date +%s) - $1))" > "$S"; } # dater <âge en secondes>
+
+  # Le chemin et la forme sont ceux que lit l'agent de l'hôte (head -c 64, une date de 10 chiffres).
+  grep -qx 'DOSSIER=/var/lib/atelier-cles' deploy/atelier/atelier-cles-serveur &&
+    grep -qx 'FICHIER_SOUHAIT="$DOSSIER/souhait"' deploy/atelier/atelier-cles-serveur &&
+    grep -qx 'SOUHAIT_ATELIER=/var/lib/atelier-cles/souhait' deploy/hote/dashu-valideur ||
+    fail "le fichier du souhait n'est plus le même chez le gardien et chez dashu-valideur"
+  grep -qF '[[ "$s" =~ ^[1-9][0-9]{9}$ ]]' deploy/hote/dashu-valideur || fail "dashu-valideur : la forme du souhait a changé"
+
+  # Premier souhait : écrit, une ligne, une date de 10 chiffres, maintenant, 0600, sans fichier temporaire laissé.
+  executer bash "$T/atelier-valider"
+  attendu_code 0 "premier souhait"
+  [ "$SORTIE" = "gardien des clés : souhait enregistré : si la CI de v1 est verte, Rémi reçoit la notification." ] ||
+    fail "premier souhait : réponse « $SORTIE »"
+  [ -f "$S" ] || fail "premier souhait : fichier absent"
+  s="$(head -c 64 "$S")"
+  [[ "$s" =~ ^[1-9][0-9]{9}$ ]] || fail "souhait : « $s » n'a pas la forme que lit dashu-valideur"
+  [ "$(wc -c < "$S" | tr -d ' ')" = 11 ] && [ "$(wc -l < "$S" | tr -d ' ')" = 1 ] || fail "souhait : une ligne de 10 chiffres attendue"
+  n=$(($(date +%s) - s))
+  [ "$n" -ge 0 ] && [ "$n" -le 5 ] || fail "souhait : la date n'est pas maintenant (écart $n s)"
+  if [ -n "$LINUX" ]; then
+    [ "$(stat -c %a "$S")" = 600 ] || fail "souhait : droits $(stat -c %a "$S") au lieu de 600"
+  fi
+  [ -z "$(find "$T/cles" -name '.souhait.*')" ] || fail "souhait : un fichier temporaire est resté"
+  ok "premier souhait : une ligne, 10 chiffres, maintenant, 0600, écrit d'un coup ; même chemin et même forme que dashu-valideur"
+
+  # Moins de 10 minutes après : refusé (code 1) avec le délai restant, rien d'écrit.
+  executer bash "$T/atelier-valider"
+  attendu_code 1 "second souhait tout de suite"
+  [ "$SORTIE" = "gardien des clés : trop tôt : réessaie dans 10 min." ] || fail "second souhait : réponse « $SORTIE »"
+  [ "$(head -c 64 "$S")" = "$s" ] || fail "second souhait : le fichier a changé"
+  for n in "300|5" "541|1" "599|1" "1|10" "60|9"; do
+    dater "${n%%|*}"
+    s2="$(head -c 64 "$S")"
+    executer bash "$T/atelier-valider"
+    attendu_code 1 "souhait à ${n%%|*} s"
+    contient "$SORTIE" "trop tôt : réessaie dans ${n#*|} min." "souhait à ${n%%|*} s"
+    [ "$(head -c 64 "$S")" = "$s2" ] || fail "souhait à ${n%%|*} s : le fichier a changé"
+  done
+  # 10 minutes ou plus, fichier illisible, ou date dans le futur (horloge reculée) : accepté, nouvelle date.
+  for n in 600 7200 "pas une date" "-3600"; do
+    if [[ "$n" =~ ^-?[0-9]+$ ]]; then dater "$n"; else printf '%s\n' "$n" > "$S"; fi
+    s2="$(head -c 64 "$S")"
+    executer bash "$T/atelier-valider"
+    attendu_code 0 "souhait après « $n »"
+    s="$(head -c 64 "$S")"
+    [[ "$s" =~ ^[1-9][0-9]{9}$ ]] && [ "$s" != "$s2" ] || fail "souhait après « $n » : « $s »"
+  done
+  ok "moins de 10 min : « trop tôt : réessaie dans N min » (arrondi au-dessus), code 1, rien d'écrit ; après 10 min, illisible ou futur : nouvelle date"
+
+  # Un argument, quel qu'il soit : refusé par le client (code 2), le gardien jamais joint.
+  rm -f "$S"
+  for n in x "" --force 1765540800 "x; id" '$(id)' valider status; do
+    executer bash "$T/atelier-valider" "$n"
+    attendu_code 2 "atelier-valider « $n »"
+    contient "$SORTIE" "aucun argument" "atelier-valider « $n »"
+    [ ! -e "$S" ] || fail "atelier-valider « $n » : un souhait est écrit"
+  done
+  executer bash "$T/atelier-valider" a b
+  attendu_code 2 "atelier-valider avec deux arguments"
+  # Le gardien lui-même : toute autre forme de « valider » est refusée (code 2), rien d'écrit.
+  for n in "valider x" "valider 1765540800" "valider --force" "valider valider" "VALIDER" "souhait" "valide" "validerx"; do
+    CODE=0
+    SORTIE="$(printf '%s\n' "$n" | bash "$T/atelier-cles-serveur" 2> /dev/null)" || CODE=$?
+    contient "$SORTIE" "@@code 2" "gardien « $n »"
+    [ ! -e "$S" ] || fail "gardien « $n » : un souhait est écrit"
+  done
+  ok "un argument (8 formes, et deux arguments) : refusé par le client, code 2 ; 8 formes refusées par le gardien ; aucun souhait écrit"
+
+  # Ni lu ni écrit par atelier : un fichier du gardien (0600, umask 077, dossier 0700 à
+  # atelier-cles), caché au bac à sable et aux outils Read et Edit. Vrai uid : section
+  # atelier-installation (CI, root).
+  grep -qx 'User=atelier-cles' deploy/atelier/atelier-cles@.service && grep -qx 'UMask=0077' deploy/atelier/atelier-cles@.service &&
+    grep -qx 'ReadWritePaths=/var/lib/atelier-cles' deploy/atelier/atelier-cles@.service || fail "atelier-cles@.service : utilisateur, umask ou dossier changés"
+  grep -qF 'install -d -o atelier-cles -g atelier-cles -m 700 /var/lib/atelier-cles' deploy/atelier/install.sh || fail "install.sh : /var/lib/atelier-cles n'est plus 0700 au gardien"
+  for n in '.sandbox.filesystem.denyRead | index("/var/lib/atelier-cles")' '.permissions.deny | index("Read(//var/lib/atelier-cles/**)")' \
+    '.permissions.deny | index("Edit(//var/lib/atelier-cles/**)")'; do
+    jq -e "$n != null" deploy/atelier/managed-settings.json > /dev/null || fail "managed-settings.json : $n"
+  done
+  ok "souhait chez le gardien : unité sous atelier-cles (umask 077), dossier 0700, caché au bac à sable, Read et Edit refusés"
+
+  etape "Hook : atelier-valider passe seule et telle quelle, sans clic ; toute forme composée est refusée (test : atelier-valider-hook)"
+  hook() { # hook <deny|rien> <commande> [outil]
+    local json
+    json="$(jq -nc --arg c "$2" --arg t "${3:-Bash}" '{hook_event_name: "PreToolUse", tool_name: $t, cwd: "/srv/atelier/code/compte1", tool_input: {command: $c, description: "essai"}}')"
+    CODE=0
+    SORTIE="$(printf '%s' "$json" | bash deploy/atelier/hooks/controle-bash.sh 2>&1)" || CODE=$?
+    [ "$CODE" = 0 ] || fail "controle-bash « $2 » : code $CODE"
+    if [ "$1" = rien ]; then
+      [ -z "$SORTIE" ] || fail "controle-bash : « $2 » devrait passer sans rien dire, a dit : $SORTIE"
+    else
+      [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")" = "$1" ] || fail "controle-bash « $2 » : « $1 » attendu : $SORTIE"
+    fi
+  }
+  local c n_ok=0 n_refus=0
+  for c in 'atelier-valider' '  atelier-valider  ' 'git checkout -b atelier-valider-hook' 'git log --oneline atelier-valider-x' \
+    'bash tests/deploy/atelier.sh --section valider'; do
+    hook rien "$c"
+    n_ok=$((n_ok + 1))
+  done
+  hook rien atelier-valider Monitor
+  for c in 'atelier-valider x' 'atelier-valider --force' 'atelier-valider 1765540800' 'atelier-valider; id' 'atelier-valider && id' \
+    'atelier-valider || true' 'atelier-valider | tee x' 'atelier-valider > /srv/atelier/profils/compte1/x' 'cd /tmp && atelier-valider' \
+    '/usr/local/bin/atelier-valider' 'X=1 atelier-valider' 'atelier-valider $(id)' 'atelier-valider `id`' $'atelier-valider\nid' \
+    'atelier-valider &' 'bash -c atelier-valider' 'echo atelier-valider' 'atelier-valider; atelier-valider' 'atelier-ci; atelier-valider' \
+    'atelier-valider "x"' 'atelier-valider.sh' 'sh /usr/local/bin/atelier-valider'; do
+    hook deny "$c"
+    contient "$SORTIE" "« atelier-valider »" "controle-bash « $c » : les formes permises sont dites"
+    n_refus=$((n_refus + 1))
+  done
+  hook deny 'atelier-valider; id' Monitor
+  # Sans clic : ni règle « ask » (contrôlé aussi par atelier-statique), ni cas « ask » du hook ; hors du bac à sable.
+  jq -e '(.permissions.ask | map(select(test("atelier-valider"))) | length) == 0 and (.sandbox.excludedCommands | index("atelier-valider")) != null' \
+    deploy/atelier/managed-settings.json > /dev/null || fail "managed-settings.json : atelier-valider doit être hors du bac à sable, sans « ask »"
+  [ -z "$(grep 'decider ask' deploy/atelier/hooks/controle-bash.sh | grep -i valider)" ] || fail "controle-bash.sh : atelier-valider ne doit jamais demander de clic"
+  grep -qF '| `atelier-valider` | aucun argument' deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : atelier-valider manque dans « Les autres conteneurs »"
+  ok "hook : $n_ok formes qui passent sans rien dire (dont Monitor et des noms de branche), $n_refus formes composées refusées (et Monitor) ; hors du bac à sable, aucune règle « ask » ; ligne des consignes de l'atelier"
 }
 
 # ====================================================================
@@ -3696,7 +3835,19 @@ section_atelier_installation() {
   verifier /var/lib/atelier-cles/github-token atelier-cles:atelier-cles 600
   ! runuser -u atelier -- cat /var/lib/atelier-cles/github-token > /dev/null 2>&1 || fail "atelier lit le jeton GitHub du gardien"
   rm -f /var/lib/atelier-cles/github-token
-  ok "atelier-cles : autre uid, sans shell ; atelier ne lit ni ses clés, ni les jetons, ni /proc/<pid>/root|cwd|fd|environ|mem de ses processus"
+  # Validation iPhone : atelier-valider sous atelier, par la vraie socket. Le souhait est au gardien (0600) :
+  # atelier ne le lit ni ne l'écrit ; root (l'agent de l'hôte, par pct exec) le lit, à la forme attendue.
+  rm -f /var/lib/atelier-cles/souhait
+  runuser -u atelier -- /usr/local/bin/atelier-valider > /dev/null 2>&1 || fail "atelier-valider sous atelier (vraie socket) a échoué"
+  verifier /var/lib/atelier-cles/souhait atelier-cles:atelier-cles 600
+  [[ "$(head -c 64 /var/lib/atelier-cles/souhait)" =~ ^[1-9][0-9]{9}$ ]] || fail "souhait illisible par l'agent de l'hôte : $(head -c 64 /var/lib/atelier-cles/souhait)"
+  ! runuser -u atelier -- cat /var/lib/atelier-cles/souhait > /dev/null 2>&1 || fail "atelier lit le souhait du gardien"
+  ! runuser -u atelier -- sh -c 'echo 1 > /var/lib/atelier-cles/souhait' > /dev/null 2>&1 || fail "atelier écrit le souhait du gardien"
+  c=0
+  runuser -u atelier -- /usr/local/bin/atelier-valider > /dev/null 2>&1 || c=$?
+  [ "$c" = 1 ] || fail "second atelier-valider tout de suite : code $c au lieu de 1 (trop tôt)"
+  rm -f /var/lib/atelier-cles/souhait /var/lib/atelier-cles/souhait-verrou
+  ok "atelier-cles : autre uid, sans shell ; atelier ne lit ni ses clés, ni les jetons, ni le souhait, ni /proc/<pid>/root|cwd|fd|environ|mem de ses processus"
 
   # Les hooks : copiés en 0755 à root, tous ceux du dépôt, et les chemins du réglage imposé existent.
   for f in deploy/atelier/hooks/*.sh; do
@@ -3715,7 +3866,7 @@ section_atelier_installation() {
   for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
     verifier "/usr/local/sbin/$f" root:root 755
   done
-  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push; do
+  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-valider; do
     verifier "/usr/local/bin/$f" root:root 755
   done
   [ ! -e /usr/local/sbin/atelier-taildrop ] && [ ! -e /usr/local/sbin/atelier-claudemd ] || fail "les commandes Taildrop sont encore installées"

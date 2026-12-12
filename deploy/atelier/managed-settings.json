@@ -159,6 +159,7 @@
       "atelier-push *",
       "atelier-ci journal",
       "atelier-ci relancer",
+      "atelier-valider",
       "/usr/local/lib/atelier/hooks/memoire-releve.sh *"
     ],
     "filesystem": {

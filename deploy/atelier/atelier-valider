@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Demande à Rémi de valider la mise en production, sur son iPhone (SPEC,
+# « dashu — Validation des mises à jour sur l'iPhone », « Le souhait ») :
+#
+#   atelier-valider
+#
+# Aucun argument. Passe par le gardien des clés (atelier-cles-appel, action
+# « valider »), qui écrit un souhait : une date, dans un fichier que Claude ne
+# peut ni lire ni écrire. L'agent de l'hôte (dashu-valideur) le lit, attend
+# que la CI de v1 soit verte, choisit lui-même le commit et les actions, et
+# Rémi reçoit la notification. Le souhait ne choisit rien : il fait regarder.
+#
+# Réponse sur une ligne : « souhait enregistré : … » (code 0) ou « trop tôt :
+# réessaie dans N min » (code 1 ; 10 minutes entre deux souhaits, chez le
+# gardien). Un argument, quel qu'il soit : refusé (code 2), rien n'est envoyé.
+#
+# Sans clic « Autoriser » (décision de Rémi du 12 décembre 2026) : hors du
+# bac à sable (sandbox.excludedCommands), seule et telle quelle (hook
+# controle-bash.sh). Fichier de root, PATH fixe, chemins absolus, aucune
+# variable de l'appelant lue.
+set -euo pipefail
+set -f
+export PATH="/usr/bin:/bin"
+export LC_ALL=C.UTF-8
+
+NOM=atelier-valider
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
+
+if [ $# -ne 0 ]; then
+  echo "$NOM : aucun argument (le souhait n'est qu'une date ; l'hôte choisit le commit et les actions)." >&2
+  exit 2
+fi
+exec "$APPEL" valider

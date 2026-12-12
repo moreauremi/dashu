@@ -14,7 +14,7 @@
 #    « git -C x push », « a && git push »…) : REFUSÉE (deny). Sous atelier, il
 #    n'existe aucune clé GitHub ; le seul push est `atelier-push <empreinte>`.
 # 2. Une commande qui cite atelier-dashu, atelier-memoire, atelier-portfolio,
-#    atelier-push, atelier-ci, atelier-cles-appel, la socket du gardien ou
+#    atelier-push, atelier-ci, atelier-valider, atelier-cles-appel, la socket du gardien ou
 #    memoire-releve.sh (les commandes hors du bac à sable, ou leur client) doit
 #    être EXACTEMENT l'une de ces formes, sans « ; », « & », « | », « $ »,
 #    accent grave, parenthèse, redirection ni retour à la ligne :
@@ -27,6 +27,9 @@
 #      atelier-ci | atelier-ci journal | atelier-ci relancer
 #                                                        → rien (D10 : sans clic ; le
 #                                                          gardien borne l'action)
+#      atelier-valider                                   → rien (sans clic : un souhait
+#                                                          n'est qu'une date ; le gardien
+#                                                          en refuse deux en 10 minutes)
 #      /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq … --sept-reset …
 #                                                        → rien
 #    Toute autre forme est REFUSÉE (deny). La doc dit qu'une commande composée
@@ -37,8 +40,9 @@
 # Le titre du commit est lu sans exécuter git dans le clone : un dépôt nu
 # temporaire emprunte ses objets (objects/info/alternates) ; la configuration
 # du clone n'est jamais lue. Sort toujours avec 0. Si le JSON est illisible,
-# ou si jq manque, le texte reçu est jugé tel quel. « atelier-ci » suivi d'un
-# tiret (le nom d'une branche, par exemple) n'est pas la commande.
+# ou si jq manque, le texte reçu est jugé tel quel. « atelier-ci » ou
+# « atelier-valider » suivis d'un tiret (le nom d'une branche, par exemple)
+# ne sont pas la commande.
 set -uo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin:${PATH:-}"
 
@@ -85,8 +89,8 @@ for m in atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-cl
   fi
 done
 [[ $commande == *atelier-cles* ]] && sensible=1
-# atelier-ci : un mot entier que ne suit pas un tiret (atelier-ci-journal est une branche).
-[[ $commande =~ (^|[^[:alnum:]_])atelier-ci([^[:alnum:]_-]|$) ]] && sensible=1
+# atelier-ci, atelier-valider : un mot entier que ne suit pas un tiret (atelier-ci-journal est une branche).
+[[ $commande =~ (^|[^[:alnum:]_])atelier-(ci|valider)([^[:alnum:]_-]|$) ]] && sensible=1
 [ -n "$sensible" ] || exit 0
 
 # Espaces de tête et de fin écartés ; rien d'autre n'est toléré.
@@ -99,9 +103,10 @@ MAJ='^atelier-(dashu|memoire) update$'
 PORTFOLIO='^atelier-portfolio$'
 PUSH='^atelier-push ([0-9a-f]{40})$'
 CI='^atelier-ci( journal| relancer)?$'
+VALIDER='^atelier-valider$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
 
-if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]]; then
+if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]]; then
   exit 0
 fi
 if [[ $c =~ $MAJ ]]; then
@@ -130,4 +135,4 @@ if [[ $c =~ $PUSH ]]; then
   decider ask "Pousser le commit $sha sur v1 de moreauremi/dashu (sans force, par le gardien des clés) ? Titre illisible ici : vérifie-le."
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."
