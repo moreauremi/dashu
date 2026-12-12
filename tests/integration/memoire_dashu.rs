@@ -72,6 +72,9 @@ struct FakeState {
     /// `/api/vault.zip` : `continu` (sans taille annoncée, 3 Mio), `coupe`
     /// (le service coupe la connexion en route) ; sinon le zip habituel.
     zip: Option<&'static str>,
+    /// Lignes de `/api/historique` et runs de `/api/runs` (sans filtre de
+    /// compte) imposés par un test ; sinon `historique_lignes` et `runs()`.
+    stats: Option<(Vec<Value>, Vec<Value>)>,
 }
 
 #[derive(Clone)]
@@ -100,6 +103,10 @@ impl Fake {
 
     fn zip(&self, mode: &'static str) {
         self.state.lock().unwrap().zip = Some(mode);
+    }
+
+    fn set_stats(&self, lignes: Vec<Value>, runs: Vec<Value>) {
+        self.state.lock().unwrap().stats = Some((lignes, runs));
     }
 
     fn refuse(&self, prefix: &str, status: u16) {
@@ -230,6 +237,56 @@ fn runs() -> Vec<Value> {
     ]
 }
 
+/// Les combinaisons de l'usage : (modèle, compte, agent, effort, poids). Un
+/// agent porte du HTML : il doit être échappé partout.
+const COMBOS: [(&str, &str, &str, &str, i64); 4] = [
+    ("haiku", "perso", "explorateur", "low", 1),
+    ("sonnet", "perso", "testeur", "medium", 3),
+    ("opus", "école", "architecte", "high", 2),
+    (
+        "sonnet (fast)",
+        "école",
+        "<script>alert('hist')</script>",
+        "medium",
+        1,
+    ),
+];
+
+/// Ce que renvoie `/api/historique` : 90 jours UTC finissant aujourd'hui
+/// (`aujourdhui` est un minuit UTC), une ligne par jour et par combinaison.
+fn historique_lignes(aujourdhui: i64) -> Vec<Value> {
+    let mut lignes = Vec::new();
+    for d in 0..90_i64 {
+        for (modele, compte, agent, effort, k) in COMBOS {
+            lignes.push(json!({
+                "jour": aujourdhui - d * 86_400, "modele": modele, "palier": "standard",
+                "compte": compte, "agent": agent, "effort": effort, "statut": "ok",
+                "runs": 1, "duree": 600, "outils": 5, "messages": 10 * k,
+                "entree": 1_000 * k + d, "sortie": 500 * k, "reflexion": 50 * k,
+                "cache_5m": 20_000 * k, "cache_1h": 5_000 * k, "cache_lu": 300_000 * k,
+                "recherches_web": 0
+            }));
+        }
+    }
+    lignes
+}
+
+/// 130 runs de 10 minutes, un toutes les 3 heures (16 jours) ; un sur dix en
+/// échec ; trois pages de 50, 50 et 30.
+fn runs_statistiques(now: i64) -> Vec<Value> {
+    (0..130_i64)
+        .map(|i| {
+            let debut = now - 600 - i * 3 * 3600;
+            json!({
+                "id": format!("2026-12-01/{i:06}-stat"), "compte": if i % 2 == 0 { "perso" } else { "école" },
+                "agent_type": "testeur", "modele": "sonnet", "effort": "medium",
+                "titre": format!("Run {i}"), "statut": if i % 10 == 0 { "echec" } else { "ok" },
+                "debut": debut, "fin": debut + 600, "outils": 1, "tokens": 1
+            })
+        })
+        .collect()
+}
+
 /// Le contenu d'une capture : la signature d'un PNG, puis du bruit.
 fn png() -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
@@ -322,7 +379,7 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
         .unwrap_or_default()
         .to_string();
     let has_origin = request.headers().contains_key("origin");
-    let (slow, quota, refused, zip) = {
+    let (slow, quota, refused, zip, stats) = {
         let mut s = state.lock().unwrap();
         s.seen.push(Seen {
             method: method.clone(),
@@ -337,7 +394,7 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             }
             _ => None,
         };
-        (s.slow, s.quota.clone(), refused, s.zip)
+        (s.slow, s.quota.clone(), refused, s.zip, s.stats.clone())
     };
     if let Some(delay) = slow {
         tokio::time::sleep(delay).await;
@@ -433,6 +490,10 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
                         })
                     })
                     .collect()
+            } else if let (Some((_, imposes)), None) = (&stats, compte) {
+                let mut imposes = imposes.clone();
+                imposes.sort_by_key(|r| std::cmp::Reverse(r["debut"].as_i64().unwrap()));
+                imposes
             } else {
                 runs()
             };
@@ -480,6 +541,30 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             "gros.png" => en_continu("image/png", 21 * 1024 * 1024, false),
             _ => not_found(),
         },
+        ["api", "historique"] => {
+            let (Some(depuis), Some(jusqua)) = (
+                param(&query, "depuis").and_then(|v| v.parse::<i64>().ok()),
+                param(&query, "jusqua").and_then(|v| v.parse::<i64>().ok()),
+            ) else {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    Json(json!({ "erreur": "depuis et jusqua attendus." })),
+                )
+                    .into_response();
+            };
+            let compte = param(&query, "compte");
+            let lignes = match stats {
+                Some((lignes, _)) => lignes,
+                None => historique_lignes(unix_now() / 86_400 * 86_400),
+            };
+            let lignes: Vec<Value> = lignes
+                .into_iter()
+                .filter(|l| (depuis..jusqua).contains(&l["jour"].as_i64().unwrap()))
+                .filter(|l| compte.is_none_or(|c| l["compte"] == c))
+                .collect();
+            Json(json!({ "depuis": depuis, "jusqua": jusqua, "lignes": lignes, "tronque": false }))
+                .into_response()
+        }
         ["api", "quota"] => Json(quota).into_response(),
         ["api", "vault.zip"] => match zip {
             Some("continu") => en_continu("application/zip", 3 * 1024 * 1024, false),
@@ -498,6 +583,7 @@ async fn fake_service() -> Fake {
         slow: None,
         refuse: None,
         zip: None,
+        stats: None,
     }));
     let router = axum::Router::new()
         .fallback(service)
@@ -1133,7 +1219,11 @@ async fn l_onglet_historique_est_actif_et_les_runs_se_paginent() {
     // Puce Historique + « Vue d'ensemble » ; « Runs » n'est pas allumée.
     assert!(on(&overview.body, "Historique") && on(&overview.body, "Vue d'ensemble"));
     assert!(!on(&overview.body, "Runs") && !on(&overview.body, "Notes"));
-    assert!(overview.body.contains("Statistiques à venir"));
+    assert!(
+        overview
+            .body
+            .contains("Sous-agents seulement pour l'instant")
+    );
     assert!(overview.body.contains(r#"aria-label="Historique""#));
     let runs = alice.get("/memoire/runs").await;
     // Puce Historique + « Runs ».
@@ -1186,6 +1276,238 @@ async fn l_onglet_historique_est_actif_et_les_runs_se_paginent() {
         "{:?}",
         fake.targets()
     );
+}
+
+/// Combien de fois une chaîne apparaît dans une page.
+fn occurrences(body: &str, motif: &str) -> usize {
+    body.matches(motif).count()
+}
+
+#[tokio::test]
+async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
+    use dashu::memoire::historique::{Periode, compact, exact, fenetre, pourcent};
+
+    let fake = fake_service().await;
+    let aujourdhui = unix_now() / 86_400 * 86_400;
+    let lignes = historique_lignes(aujourdhui);
+    fake.set_stats(lignes.clone(), runs_statistiques(unix_now()));
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let page = alice.get("/memoire/historique").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let body = &page.body;
+    // Cartes : 130 runs, un sur dix en échec, durée médiane de 10 minutes.
+    assert!(body.contains(r#"class="hist-cartes""#));
+    assert!(body.contains("<dd>130</dd>"), "{body}");
+    assert!(
+        body.contains(&format!("<dd>{}</dd>", pourcent(0.1))),
+        "{body}"
+    );
+    assert!(body.contains("13 sur 130"));
+    assert!(body.contains("<dd>10 min</dd>"));
+    // Tokens par catégorie : les mêmes chiffres que ceux de l'API, sur 30 jours.
+    let (depuis, _) = fenetre(Periode::Trente, unix_now());
+    let somme = |champ: &str, jour: Option<i64>| -> i64 {
+        lignes
+            .iter()
+            .filter(|l| l["jour"].as_i64().unwrap() >= depuis)
+            .filter(|l| jour.is_none_or(|j| l["jour"] == j))
+            .map(|l| l[champ].as_i64().unwrap())
+            .sum()
+    };
+    let entree = somme("entree", None);
+    let ecrit = somme("cache_5m", None) + somme("cache_1h", None);
+    let lu = somme("cache_lu", None);
+    assert!(body.contains(&format!("<dd>{}</dd>", compact(entree))));
+    assert!(body.contains(&format!(r#"<dd class="hist-sous">{}</dd>"#, exact(entree))));
+    assert!(body.contains(&format!("<dd>{}</dd>", compact(somme("sortie", None)))));
+    assert!(body.contains(&format!(
+        "dont réflexion {}",
+        exact(somme("reflexion", None))
+    )));
+    assert!(body.contains(&format!("5 min et 1 h : {}", exact(ecrit))));
+    assert!(body.contains(&exact(lu)));
+    // Taux de cache : cache lu sur toute l'entrée.
+    let taux = lu as f64 / (entree + ecrit + lu) as f64;
+    assert!(
+        body.contains(&format!("<dd>{}</dd>", pourcent(taux))),
+        "{body}"
+    );
+    // Six graphiques SVG, chacun nommé, chacun avec son tableau.
+    assert_eq!(occurrences(body, r#"<svg class="hist-svg""#), 6);
+    for svg in body.split(r#"<svg class="hist-svg""#).skip(1) {
+        let balise = svg.split('>').next().unwrap();
+        assert!(balise.contains(r#"role="img" aria-label=""#), "{balise}");
+    }
+    assert_eq!(occurrences(body, r#"<table class="hist-table">"#), 6);
+    assert_eq!(occurrences(body, "<details"), 6);
+    for titre in [
+        "Tokens par jour",
+        "Runs par jour",
+        "Par modèle",
+        "Par compte",
+        "Par type d&#39;agent",
+        "Par effort",
+    ] {
+        assert!(body.contains(titre), "{titre}");
+    }
+    assert!(body.contains(r#"aria-label="Tokens par jour, du "#));
+    // Les trois catégories dessinées ; le cache lu n'est pas une barre.
+    for classe in [
+        "hist-entree",
+        "hist-sortie",
+        "hist-cache-ecrit",
+        "hist-runs",
+    ] {
+        assert!(
+            body.contains(&format!(r#"<rect class="{classe}""#)),
+            "{classe}"
+        );
+    }
+    assert!(!body.contains(r#"<rect class="hist-cache-lu""#));
+    // Le tableau par jour porte les chiffres du dernier jour, et 30 jours.
+    let aujourd = somme("entree", Some(aujourdhui));
+    assert!(
+        body.contains(&format!("<td>{}</td>", exact(aujourd))),
+        "{body}"
+    );
+    let tableau = between(body, "Tableau : tokens par jour", "</table>").expect("tableau");
+    assert_eq!(occurrences(tableau, "<tr>"), 31);
+    // Les barres horizontales : un modèle, un compte, un agent.
+    assert!(body.contains(r#"<th scope="row">opus</th>"#));
+    assert!(body.contains(r#"<th scope="row">école</th>"#));
+    assert!(body.contains(r#"<th scope="row">testeur</th>"#));
+    assert!(body.contains(r#"<title>sonnet : entrée "#));
+    // Le texte venu des hooks est échappé, dans la page comme dans les <title>.
+    assert!(!body.contains("<script>alert('hist')"), "{body}");
+    assert!(body.contains("&#60;script&#62;alert(&#39;hist&#39;)"));
+    // Ni style en ligne, ni script ajouté, ni jeton.
+    assert!(!body.contains(r#"style=""#));
+    assert!(
+        !between(body, "<main", "</main>")
+            .unwrap()
+            .contains("<script")
+    );
+    clean("vue d'ensemble", &page);
+    // Les choix de période et de compte sont des liens ; 30 j est le choix actif.
+    assert!(body.contains(r#"aria-current="true">30 j</a>"#));
+    assert!(body.contains(r#"aria-current="true">Tous</a>"#));
+    assert!(body.contains(r#"href="/memoire/historique?periode=7""#));
+    assert!(body.contains(r#"href="/memoire/historique?periode=90""#));
+    assert!(body.contains(r#"href="/memoire/historique" aria-current="true">30 j</a>"#));
+    assert!(body.contains(r#"href="/memoire/historique?compte=perso""#));
+    assert!(body.contains(r#"href="/memoire/historique?compte=%C3%A9cole""#));
+
+    // Un appel pour l'usage (aucun filtre de compte envoyé), trois pages de
+    // runs (50, 50, 30), puis plus rien : le cache de 60 secondes sert la suite.
+    let appels = fake.targets();
+    let usage: Vec<&String> = appels
+        .iter()
+        .filter(|t| t.starts_with("/api/historique"))
+        .collect();
+    assert_eq!(usage.len(), 1, "{appels:?}");
+    assert!(usage[0].starts_with(&format!(
+        "/api/historique?depuis={depuis}&jusqua={}",
+        aujourdhui + 86_400
+    )));
+    assert!(!usage[0].contains("compte="));
+    let pages: Vec<&String> = appels
+        .iter()
+        .filter(|t| t.starts_with("/api/runs"))
+        .collect();
+    assert_eq!(pages.len(), 3, "{appels:?}");
+    assert_eq!(pages[0], "/api/runs");
+    assert!(pages[1].starts_with("/api/runs?avant=") && pages[2].starts_with("/api/runs?avant="));
+    let avant = appels.len();
+
+    // 7 jours, un compte : filtré ici même, sans rappeler le service.
+    let sept = alice
+        .get("/memoire/historique?periode=7&compte=perso")
+        .await;
+    assert_eq!(sept.status, StatusCode::OK);
+    assert_eq!(fake.targets().len(), avant, "{:?}", fake.targets());
+    assert!(sept.body.contains(r#"aria-current="true">7 j</a>"#));
+    assert!(sept.body.contains(r#"aria-current="true">perso</a>"#));
+    assert!(
+        sept.body
+            .contains(r#"href="/memoire/historique?periode=90&#38;compte=perso""#),
+        "{}",
+        sept.body
+    );
+    assert_eq!(occurrences(&sept.body, r#"<svg class="hist-svg""#), 6);
+    let tableau = between(&sept.body, "Tableau : tokens par jour", "</table>").unwrap();
+    assert_eq!(occurrences(tableau, "<tr>"), 8);
+    // Le compte « perso » n'a ni opus ni l'agent du script.
+    assert!(!sept.body.contains(r#"<th scope="row">opus</th>"#));
+    assert!(sept.body.contains(r#"<th scope="row">haiku</th>"#));
+    // Seuls les runs de « perso » sur 7 jours : 65 runs de 130, 56 d'entre
+    // eux dans les 7 derniers jours (un toutes les 3 h), à un ou deux près
+    // selon l'heure ; l'important est que « école » en soit exclu.
+    let (depuis7, _) = fenetre(Periode::Sept, unix_now());
+    let attendus = runs_statistiques(unix_now())
+        .iter()
+        .filter(|r| r["compte"] == "perso" && r["debut"].as_i64().unwrap() >= depuis7)
+        .count();
+    assert!(
+        sept.body.contains(&format!("<dd>{attendus}</dd>")),
+        "{}",
+        sept.body
+    );
+
+    // Paramètres invalides : les valeurs par défaut, sans erreur ni écho.
+    for adresse in [
+        "/memoire/historique?periode=14",
+        "/memoire/historique?periode=",
+        "/memoire/historique?periode=%3Cscript%3E&compte=%3Cscript%3Ealert(1)%3C/script%3E",
+        "/memoire/historique?periode=30&compte=inconnu",
+        "/memoire/historique?periode=9999999999999999999999",
+    ] {
+        let page = alice.get(adresse).await;
+        assert_eq!(page.status, StatusCode::OK, "{adresse}");
+        assert!(
+            page.body.contains(r#"aria-current="true">30 j</a>"#),
+            "{adresse}"
+        );
+        assert!(!page.body.contains("<script>alert(1)"), "{adresse}");
+        assert!(!page.body.contains(r#"style=""#), "{adresse}");
+        clean(adresse, &page);
+    }
+    let inconnu = alice.get("/memoire/historique?compte=inconnu").await;
+    assert!(inconnu.body.contains(r#"aria-current="true">Tous</a>"#));
+}
+
+#[tokio::test]
+async fn la_vue_d_ensemble_sans_donnee_et_avec_un_service_ancien() {
+    // Aucun chiffre : un message, pas de graphique vide ni de division par zéro.
+    let fake = fake_service().await;
+    fake.set_stats(vec![], vec![]);
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/memoire/historique").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Aucune donnée sur cette période"));
+    assert!(!page.body.contains("hist-svg") && !page.body.contains("NaN"));
+    assert!(page.body.contains("Sous-agents seulement pour l'instant"));
+
+    // Un service d'avant l'historique répond 404 : la page le dit.
+    let fake = fake_service().await;
+    fake.refuse("/api/historique", 404);
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/memoire/historique").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body
+            .contains("Statistiques indisponibles : service mémoire à mettre à jour"),
+        "{}",
+        page.body
+    );
+    // Les onglets restent là, et rien d'autre n'est cassé.
+    assert!(page.body.contains(r#"aria-label="Historique""#));
+    assert!(!page.body.contains("hist-svg"));
+    clean("service ancien", &page);
+    assert_eq!(alice.get("/memoire/runs").await.status, StatusCode::OK);
 }
 
 #[tokio::test]

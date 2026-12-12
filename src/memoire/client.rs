@@ -19,7 +19,8 @@ use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
 
-use super::modele::{Graphe, Note, NoteResume, Run, RunResume};
+use super::historique::{RunLeger, Statistiques};
+use super::modele::{Graphe, Historique, Note, NoteResume, Run, RunResume};
 use super::quota::Verdict;
 use crate::config::MemoireConfig;
 
@@ -29,6 +30,8 @@ pub const UNREACHABLE: &str = "Mémoire injoignable";
 /// Durée de vie du quota en cache (SPEC : 60 secondes), puis d'un échec.
 const CACHE_OK: Duration = Duration::from_secs(60);
 const CACHE_FAILED: Duration = Duration::from_secs(15);
+/// Pages de runs lues au plus pour les statistiques (50 runs par page).
+const RUNS_PAGES_MAX: usize = 40;
 /// Le vault entier peut peser : un délai plus large que pour une page.
 const ZIP_TIMEOUT: Duration = Duration::from_secs(60);
 /// Taille maximale d'un fichier qu'on veut bien relayer (zip compris).
@@ -103,6 +106,10 @@ impl AsyncRead for FluxZip {
 /// Le quota en cache : l'heure de lecture, et ce qu'elle a donné.
 type Cached = Option<(Instant, Result<Arc<Verdict>, MemoireError>)>;
 
+/// Les statistiques en cache : l'heure de lecture, la période lue
+/// (`depuis`, `jusqua`) et ce qu'elle a donné.
+type CachedStats = Option<(Instant, i64, i64, Result<Arc<Statistiques>, MemoireError>)>;
+
 /// Le service de la mémoire, tel que dashu le voit.
 pub struct Memoire {
     url: String,
@@ -112,6 +119,8 @@ pub struct Memoire {
     /// Dernier quota lu. Le verrou est gardé pendant la lecture : deux pages
     /// ouvertes ensemble ne font qu'un appel.
     quota: tokio::sync::Mutex<Cached>,
+    /// Dernières statistiques lues, même verrou : une seule lecture à la fois.
+    stats: tokio::sync::Mutex<CachedStats>,
 }
 
 /// Le jeton n'apparaît jamais dans un `{:?}`.
@@ -137,6 +146,7 @@ impl Memoire {
             timeout: config.timeout,
             http,
             quota: tokio::sync::Mutex::new(None),
+            stats: tokio::sync::Mutex::new(None),
         })
     }
 
@@ -288,6 +298,93 @@ impl Memoire {
             query.push(("avant", avant));
         }
         self.json("/api/runs", &query).await
+    }
+
+    /// L'usage par jour et par étiquettes (`GET /api/historique`), des runs
+    /// commencés dans `[depuis, jusqua[` (secondes Unix), pour un compte ou
+    /// pour tous. Un service d'avant l'historique répond 404 : `NotFound`.
+    pub async fn historique(
+        &self,
+        depuis: i64,
+        jusqua: i64,
+        compte: Option<&str>,
+    ) -> Result<Historique, MemoireError> {
+        let (depuis, jusqua) = (depuis.to_string(), jusqua.to_string());
+        let mut query = vec![("depuis", depuis.as_str()), ("jusqua", jusqua.as_str())];
+        if let Some(compte) = compte {
+            query.push(("compte", compte));
+        }
+        self.json("/api/historique", &query).await
+    }
+
+    /// Les runs commencés à partir de `depuis`, page après page (`avant`), au
+    /// plus `RUNS_PAGES_MAX` pages ; `true` si la liste a été coupée.
+    /// raccourci : deux runs commencés à la même seconde, à cheval sur deux
+    /// pages, perdent le second (le service pagine sur `debut`), à reprendre
+    /// si le service pagine un jour sur un curseur.
+    async fn runs_depuis(&self, depuis: i64) -> Result<(Vec<RunLeger>, bool), MemoireError> {
+        let mut runs = Vec::new();
+        let mut avant = None;
+        for _ in 0..RUNS_PAGES_MAX {
+            let page = self
+                .runs(&RunFilters {
+                    avant,
+                    ..Default::default()
+                })
+                .await?;
+            runs.extend(
+                page.iter()
+                    .filter(|r| r.debut >= depuis)
+                    .map(RunLeger::from),
+            );
+            let Some(dernier) = page.last().map(|r| r.debut) else {
+                return Ok((runs, false));
+            };
+            if page.len() < super::runs::PAGE as usize || dernier < depuis {
+                return Ok((runs, false));
+            }
+            if avant.is_some_and(|a| dernier >= a) {
+                // Le service n'avance pas : mieux vaut s'arrêter que boucler.
+                return Ok((runs, true));
+            }
+            avant = Some(dernier);
+        }
+        Ok((runs, true))
+    }
+
+    /// L'usage et les runs de `[depuis, jusqua[`, en cache 60 secondes (un
+    /// échec, 15) : une période plus courte que celle en cache s'en sert, les
+    /// pages filtrent elles-mêmes (voir `historique::construire`).
+    pub async fn statistiques(
+        &self,
+        depuis: i64,
+        jusqua: i64,
+    ) -> Result<Arc<Statistiques>, MemoireError> {
+        let mut cache = self.stats.lock().await;
+        if let Some((at, lu_depuis, lu_jusqua, result)) = cache.as_ref() {
+            let ttl = if result.is_ok() {
+                CACHE_OK
+            } else {
+                CACHE_FAILED
+            };
+            if *lu_jusqua == jusqua && depuis >= *lu_depuis && at.elapsed() < ttl {
+                return result.clone();
+            }
+        }
+        let (historique, runs) = tokio::join!(
+            self.historique(depuis, jusqua, None),
+            self.runs_depuis(depuis)
+        );
+        let result = match (historique, runs) {
+            (Ok(historique), Ok((runs, runs_tronque))) => Ok(Arc::new(Statistiques {
+                historique,
+                runs,
+                runs_tronque,
+            })),
+            (Err(error), _) | (_, Err(error)) => Err(error),
+        };
+        *cache = Some((Instant::now(), depuis, jusqua, result.clone()));
+        result
     }
 
     /// Un run : son rapport et la liste de ses fichiers.

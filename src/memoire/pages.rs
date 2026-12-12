@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::client::{self, Memoire, MemoireError, RunFilters};
+use super::historique;
 use super::modele::{
     FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType,
     QUOTA_ALERTE, QuotaCompte, QuotaEtat, lire_fenetre,
@@ -172,7 +173,7 @@ fn stamp_label(ts: i64) -> String {
 }
 
 /// « 12 min » ou « 1 h 05 », pour une durée en secondes.
-fn duration_label(seconds: i64) -> String {
+pub(super) fn duration_label(seconds: i64) -> String {
     let seconds = seconds.max(0);
     match seconds {
         0..=59 => format!("{seconds} s"),
@@ -182,7 +183,7 @@ fn duration_label(seconds: i64) -> String {
 }
 
 /// Un nombre avec une espace entre les milliers : « 12 345 ».
-fn thousands(n: i64) -> String {
+pub(super) fn thousands(n: i64) -> String {
     let digits = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -704,19 +705,103 @@ struct HistoryPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    vue: historique::Vue,
+    periodes: Vec<Chip>,
+    comptes: Vec<Chip>,
 }
 
-/// `GET /memoire/historique` : la vue d'ensemble de l'usage (étapes 2 à 4 du
-/// plan de SPEC.md : pour l'instant, rien à montrer).
+#[derive(Deserialize, Default)]
+pub struct HistoryQuery {
+    /// `7`, `30` ou `90` ; autre chose : 30.
+    periode: Option<String>,
+    /// Un compte connu ; autre chose : tous.
+    compte: Option<String>,
+}
+
+/// `GET /memoire/historique` : la vue d'ensemble de l'usage des sous-agents,
+/// en chiffres et en graphiques SVG (`historique.rs`). Un service d'avant
+/// l'historique (404 sur `/api/historique`) le dit au lieu d'échouer.
 pub async fn historique(
     ctx: Result<Ctx, Response>,
     State(state): State<AppState>,
+    Query(query): Query<HistoryQuery>,
 ) -> AppResult<Response> {
     let (ctx, memoire) = entered!(state, ctx);
+    let periode = query
+        .periode
+        .as_deref()
+        .and_then(historique::Periode::parse)
+        .unwrap_or_default();
+    let now = time::now();
+    let (since, until) = historique::fenetre(periode, now);
+    let (stats, quota) = tokio::join!(memoire.statistiques(since, until), memoire.quota());
+    let banner = quota.as_ref().ok().and_then(|q| banner_of(&q.etat));
+    let stats = match stats {
+        Ok(stats) => stats,
+        Err(MemoireError::NotFound) => {
+            return Ok(web::html(ErrorPage {
+                shell: ctx.shell(TOOL).await?,
+                current: "historique",
+                banner,
+                message: "Statistiques indisponibles : service mémoire à mettre à jour.".into(),
+            }));
+        }
+        Err(error) => return error_page(&ctx, "historique", &error).await,
+    };
+
+    // Les comptes connus : ceux du quota et ceux des chiffres reçus.
+    let mut accounts: BTreeSet<String> = stats
+        .historique
+        .lignes
+        .iter()
+        .map(|l| l.compte.clone())
+        .chain(stats.runs.iter().map(|r| r.compte.clone()))
+        .collect();
+    if let Ok(quota) = &quota {
+        accounts.extend(quota.etat.comptes.iter().map(|c| c.compte.clone()));
+    }
+    accounts.retain(|a| !a.is_empty());
+    let account = label(query.compte.as_deref()).filter(|a| accounts.contains(a));
+
+    let here = |periode: historique::Periode, account: Option<&str>| {
+        let key = if periode == historique::Periode::default() {
+            ""
+        } else {
+            periode.cle()
+        };
+        href(
+            "/memoire/historique",
+            &[("periode", key), ("compte", account.unwrap_or(""))],
+        )
+    };
+    let periodes = historique::Periode::TOUTES
+        .iter()
+        .map(|p| Chip {
+            label: format!("{} j", p.cle()),
+            href: here(*p, account.as_deref()),
+            active: *p == periode,
+            count: None,
+        })
+        .collect();
+    let mut comptes = vec![Chip {
+        label: "Tous".into(),
+        href: here(periode, None),
+        active: account.is_none(),
+        count: None,
+    }];
+    comptes.extend(accounts.iter().map(|a| Chip {
+        label: a.clone(),
+        href: here(periode, Some(a)),
+        active: account.as_deref() == Some(a.as_str()),
+        count: None,
+    }));
     Ok(web::html(HistoryPage {
         shell: ctx.shell(TOOL).await?,
         current: "historique",
-        banner: banner(&memoire).await,
+        banner,
+        vue: historique::construire(&stats, periode, account.as_deref(), now),
+        periodes,
+        comptes,
     }))
 }
 

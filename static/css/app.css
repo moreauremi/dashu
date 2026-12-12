@@ -9230,3 +9230,228 @@ ol.setup-hint {
   color: var(--text);
   box-shadow: 0 0 0 1px var(--border);
 }
+
+/* --- Historique de la mémoire (templates/memoire/historique.html, src/memoire/historique.rs) ---
+   Des cartes de chiffres et des graphiques SVG rendus par le serveur : positions
+   dans les attributs, couleurs par classes. Les teintes viennent du thème (clair
+   et sombre) ; le sens ne repose jamais sur la couleur seule (légende, <title>,
+   tableau). */
+:root {
+  --hist-entree: var(--blue);
+  --hist-sortie: var(--orange);
+  --hist-cache-ecrit: var(--violet);
+  --hist-cache-lu: var(--text-3);
+  --hist-runs: var(--text-2);
+}
+
+.hist-choix {
+  margin-bottom: 8px;
+}
+
+.hist-portee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 8px 0 16px;
+  font-size: 13px;
+}
+
+.hist-portee .tag {
+  color: var(--text);
+}
+
+.hist-cartes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.hist-carte {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.hist-carte dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.03em;
+}
+
+.hist-carte dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.hist-carte dd.hist-sous {
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.hist-alerte {
+  margin-bottom: 16px;
+  border-color: color-mix(in oklab, var(--warn) 50%, transparent);
+  background: color-mix(in oklab, var(--warn) 12%, var(--surface));
+  color: var(--warn);
+}
+
+.hist-graphes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 16px;
+}
+
+.hist-graphes > .card {
+  min-width: 0;
+}
+
+.hist-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: inherit;
+}
+
+.hist-grille {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.hist-axe {
+  fill: var(--text-2);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-nom {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.hist-valeur {
+  fill: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-fond {
+  fill: var(--surface-2);
+}
+
+.hist-survol {
+  fill: transparent;
+}
+
+.hist-survol:hover {
+  fill: color-mix(in oklab, var(--text) 8%, transparent);
+}
+
+/* Une classe, deux usages : remplissage d'un rect SVG, fond d'une pastille de légende. */
+.hist-entree {
+  fill: var(--hist-entree);
+  background: var(--hist-entree);
+}
+
+.hist-sortie {
+  fill: var(--hist-sortie);
+  background: var(--hist-sortie);
+}
+
+.hist-cache-ecrit {
+  fill: var(--hist-cache-ecrit);
+  background: var(--hist-cache-ecrit);
+}
+
+.hist-cache-lu {
+  fill: var(--hist-cache-lu);
+  background: var(--hist-cache-lu);
+}
+
+.hist-runs {
+  fill: var(--hist-runs);
+  background: var(--hist-runs);
+}
+
+.hist-pastille {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.hist-legende {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.hist-legende li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hist-details summary {
+  cursor: pointer;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.hist-table-wrap {
+  max-width: 100%;
+  margin-top: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.hist-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hist-table th,
+.hist-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hist-table th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--surface);
+  text-align: left;
+}
+
+.hist-table thead th {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.hist-table tbody th {
+  font-weight: 500;
+}

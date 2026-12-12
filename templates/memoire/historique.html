@@ -1,12 +1,182 @@
 {% extends "layout.html" %}
 {% block title %}Historique · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
-{#- La vue d'ensemble de l'usage de Claude (src/memoire/pages.rs). Les chiffres
-    arrivent avec les étapes 2 à 4 du plan de SPEC.md : rien d'inventé d'ici là. -#}
+{#- La vue d'ensemble de l'usage des sous-agents de Claude (src/memoire/pages.rs,
+    historique.rs) : cartes de chiffres, puis des graphiques en SVG rendus par
+    le serveur, sans JavaScript. Positions dans les attributs, couleurs par
+    classes (.hist-*) : ni style= ni script (CSP). Chaque graphique a son
+    tableau (<details>) ; les textes venus des hooks (modèle, compte, agent,
+    effort) passent par l'échappement d'askama, jamais par |safe. -#}
 {% block content %}
 {% include "memoire/_tete.html" %}
 
+<nav class="chips hist-choix" aria-label="Période">
+  {% for chip in periodes %}
+  <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+  {% endfor %}
+</nav>
+<nav class="chips hist-choix" aria-label="Compte">
+  {% for chip in comptes %}
+  <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
+  {% endfor %}
+</nav>
+<p class="hist-portee"><span class="tag">Sous-agents seulement pour l'instant</span> <span class="muted">Jours comptés en UTC (minuit UTC, c'est 1 h ou 2 h à Paris).</span></p>
+
+{% if let Some(avertissement) = vue.avertissement %}
+<p class="alert hist-alerte" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ avertissement }}</span></p>
+{% endif %}
+
+{% if vue.vide %}
 <div class="empty-state">
-  <p>Statistiques à venir</p>
-  <p class="muted">En attendant, la liste des <a href="/memoire/runs">runs</a>.</p>
+  <p>Aucune donnée sur cette période</p>
+  <p class="muted">Les sous-agents terminés apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
 </div>
+{% else %}
+{% let t = vue.cartes.tokens %}
+<dl class="hist-cartes" aria-label="Chiffres de la période">
+  <div class="hist-carte"><dt>Runs</dt><dd>{{ vue.cartes.runs }}</dd></div>
+  <div class="hist-carte"><dt>Échecs</dt>
+    <dd>{{ vue.cartes.echecs_texte() }}</dd>
+    <dd class="hist-sous">{{ vue.cartes.echecs }} sur {{ vue.cartes.runs }}</dd></div>
+  <div class="hist-carte"><dt>Durée médiane</dt>
+    <dd>{{ vue.cartes.mediane_texte() }}</dd></div>
+  <div class="hist-carte"><dt><span class="hist-pastille hist-entree"></span>Entrée</dt>
+    <dd>{{ crate::memoire::historique::compact(*t.entree) }}</dd>
+    <dd class="hist-sous">{{ crate::memoire::historique::exact(*t.entree) }}</dd></div>
+  <div class="hist-carte"><dt><span class="hist-pastille hist-sortie"></span>Sortie</dt>
+    <dd>{{ crate::memoire::historique::compact(*t.sortie) }}</dd>
+    <dd class="hist-sous">dont réflexion {{ crate::memoire::historique::exact(*t.reflexion) }}</dd></div>
+  <div class="hist-carte"><dt><span class="hist-pastille hist-cache-ecrit"></span>Cache écrit</dt>
+    <dd>{{ crate::memoire::historique::compact(*t.cache_ecrit) }}</dd>
+    <dd class="hist-sous">5 min et 1 h : {{ crate::memoire::historique::exact(*t.cache_ecrit) }}</dd></div>
+  <div class="hist-carte"><dt><span class="hist-pastille hist-cache-lu"></span>Cache lu</dt>
+    <dd>{{ crate::memoire::historique::compact(*t.cache_lu) }}</dd>
+    <dd class="hist-sous">{{ crate::memoire::historique::exact(*t.cache_lu) }}</dd></div>
+  <div class="hist-carte"><dt>Taux de cache</dt>
+    <dd>{{ t.taux_texte() }}</dd>
+    <dd class="hist-sous">cache lu sur toute l'entrée</dd></div>
+</dl>
+
+<div class="hist-graphes">
+  <section class="card" aria-labelledby="hist-tokens-jour">
+    <div class="card-head"><h2 id="hist-tokens-jour">Tokens par jour</h2></div>
+    <div class="card-body">
+      {% let g = vue.histo_tokens %}
+      <svg class="hist-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ g.largeur }} {{ g.hauteur }}" role="img" aria-label="{{ g.label }}">
+        {%- for tick in g.graduations %}
+        <line class="hist-grille" x1="{{ g.gauche }}" y1="{{ tick.y }}" x2="{{ g.droite }}" y2="{{ tick.y }}"/>
+        <text class="hist-axe" x="{{ g.gauche - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.texte }}</text>
+        {%- endfor %}
+        {%- for c in g.colonnes %}
+        <g>
+          <title>{{ c.titre }}</title>
+          {%- for s in c.segments %}
+          <rect class="{{ s.classe }}" x="{{ c.barre_x }}" y="{{ s.y }}" width="{{ c.barre_largeur }}" height="{{ s.hauteur }}"/>
+          {%- endfor %}
+          <rect class="hist-survol" x="{{ c.x }}" y="0" width="{{ c.largeur }}" height="{{ g.base }}"/>
+        </g>
+        {%- endfor %}
+        {%- for e in g.etiquettes %}
+        <text class="hist-axe" x="{{ e.x }}" y="{{ g.base + 16 }}" text-anchor="middle">{{ e.texte }}</text>
+        {%- endfor %}
+      </svg>
+      <ul class="hist-legende" role="list">
+        <li><span class="hist-pastille hist-entree"></span>Entrée</li>
+        <li><span class="hist-pastille hist-sortie"></span>Sortie</li>
+        <li><span class="hist-pastille hist-cache-ecrit"></span>Cache écrit</li>
+        <li class="muted">Cache lu : dans le tableau seulement</li>
+      </ul>
+      <details class="hist-details">
+        <summary>Tableau des chiffres</summary>
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : tokens par jour">
+          <table class="hist-table">
+            <thead><tr><th scope="col">Jour</th><th scope="col">Runs</th><th scope="col">Entrée</th><th scope="col">Sortie</th><th scope="col">Cache écrit</th><th scope="col">Cache lu</th></tr></thead>
+            <tbody>
+              {%- for j in vue.jours %}
+              <tr><th scope="row">{{ j.libelle }}</th><td>{{ j.runs }}</td><td>{{ crate::memoire::historique::exact(*j.tokens.entree) }}</td><td>{{ crate::memoire::historique::exact(*j.tokens.sortie) }}</td><td>{{ crate::memoire::historique::exact(*j.tokens.cache_ecrit) }}</td><td>{{ crate::memoire::historique::exact(*j.tokens.cache_lu) }}</td></tr>
+              {%- endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="hist-runs-jour">
+    <div class="card-head"><h2 id="hist-runs-jour">Runs par jour</h2></div>
+    <div class="card-body">
+      {% let g = vue.histo_runs %}
+      <svg class="hist-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ g.largeur }} {{ g.hauteur }}" role="img" aria-label="{{ g.label }}">
+        {%- for tick in g.graduations %}
+        <line class="hist-grille" x1="{{ g.gauche }}" y1="{{ tick.y }}" x2="{{ g.droite }}" y2="{{ tick.y }}"/>
+        <text class="hist-axe" x="{{ g.gauche - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.texte }}</text>
+        {%- endfor %}
+        {%- for c in g.colonnes %}
+        <g>
+          <title>{{ c.titre }}</title>
+          {%- for s in c.segments %}
+          <rect class="{{ s.classe }}" x="{{ c.barre_x }}" y="{{ s.y }}" width="{{ c.barre_largeur }}" height="{{ s.hauteur }}"/>
+          {%- endfor %}
+          <rect class="hist-survol" x="{{ c.x }}" y="0" width="{{ c.largeur }}" height="{{ g.base }}"/>
+        </g>
+        {%- endfor %}
+        {%- for e in g.etiquettes %}
+        <text class="hist-axe" x="{{ e.x }}" y="{{ g.base + 16 }}" text-anchor="middle">{{ e.texte }}</text>
+        {%- endfor %}
+      </svg>
+      <details class="hist-details">
+        <summary>Tableau des chiffres</summary>
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : runs par jour">
+          <table class="hist-table">
+            <thead><tr><th scope="col">Jour</th><th scope="col">Runs</th></tr></thead>
+            <tbody>
+              {%- for j in vue.jours %}
+              <tr><th scope="row">{{ j.libelle }}</th><td>{{ j.runs }}</td></tr>
+              {%- endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  {%- for gr in vue.groupes %}
+  <section class="card" aria-labelledby="hist-par-{{ loop.index }}">
+    <div class="card-head"><h2 id="hist-par-{{ loop.index }}">Par {{ gr.titre }}</h2></div>
+    <div class="card-body">
+      {% if gr.lignes.is_empty() %}
+      <p class="muted">Aucun token sur la période.</p>
+      {% else %}
+      {% let b = gr.barres %}
+      <svg class="hist-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ b.largeur }} {{ b.hauteur }}" role="img" aria-label="{{ b.label }}">
+        {%- for l in b.lignes %}
+        <g>
+          <title>{{ l.titre }}</title>
+          <text class="hist-nom" x="{{ crate::memoire::historique::MARGE_H }}" y="{{ l.y_texte }}">{{ l.nom }}</text>
+          <text class="hist-valeur" x="{{ b.droite }}" y="{{ l.y_texte }}" text-anchor="end">{{ l.valeur }}</text>
+          <rect class="hist-fond" x="{{ crate::memoire::historique::MARGE_H }}" y="{{ l.y_barre }}" width="{{ b.droite - crate::memoire::historique::MARGE_H }}" height="{{ crate::memoire::historique::BARRE }}" rx="3"/>
+          {%- for s in l.segments %}
+          <rect class="{{ s.classe }}" x="{{ s.x }}" y="{{ l.y_barre }}" width="{{ s.largeur }}" height="{{ crate::memoire::historique::BARRE }}"/>
+          {%- endfor %}
+        </g>
+        {%- endfor %}
+      </svg>
+      <details class="hist-details">
+        <summary>Tableau des chiffres</summary>
+        <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : tokens par {{ gr.titre }}">
+          <table class="hist-table">
+            <thead><tr><th scope="col">{{ gr.colonne }}</th><th scope="col">Messages</th><th scope="col">Entrée</th><th scope="col">Sortie</th><th scope="col">Dont réflexion</th><th scope="col">Cache écrit</th><th scope="col">Cache lu</th></tr></thead>
+            <tbody>
+              {%- for l in gr.lignes %}
+              <tr><th scope="row">{{ l.nom }}</th><td>{{ crate::memoire::historique::exact(*l.tokens.messages) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.entree) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.sortie) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.reflexion) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.cache_ecrit) }}</td><td>{{ crate::memoire::historique::exact(*l.tokens.cache_lu) }}</td></tr>
+              {%- endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
+    </div>
+  </section>
+  {%- endfor %}
+</div>
+{% endif %}
 {% endblock %}
