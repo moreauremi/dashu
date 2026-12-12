@@ -76,7 +76,7 @@ section_valider_statique() {
   csp="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self'; base-uri 'none'; form-action 'none'"
   grep -qF "<meta http-equiv=\"Content-Security-Policy\" content=\"$csp\">" "$V/index.html" || fail "index.html : CSP du SPEC"
   # Ni script ni style en ligne, ni gestionnaire d'événement, ni attribut style.
-  [ "$(grep -c '<script' $V/index.html)" = 1 ] && grep -qF '<script src="valider.js" defer></script>' "$V/index.html" || fail "index.html : un seul script, externe"
+  if ! { [ "$(grep -c '<script' "$V/index.html")" = 1 ] && grep -qF '<script src="valider.js" defer></script>' "$V/index.html"; }; then fail "index.html : un seul script, externe"; fi
   ! grep -qiE '<style|[[:space:]]style=|[[:space:]]on[a-z]+=|javascript:|<iframe|<form|<img|<object|<embed' "$V/index.html" || fail "index.html : élément ou attribut interdit"
   # Ressources : seulement les deux fichiers de la page ; rien d'externe.
   lignes="$(grep -oE '(src|href)="[^"]*"' "$V/index.html" | sort -u | tr '\n' ' ')"
@@ -90,7 +90,7 @@ section_valider_statique() {
   grep -qF 'name="viewport"' "$V/index.html" || fail "index.html : viewport"
   # Le thème suit le système ; texte et boutons assez grands pour un doigt.
   grep -qF 'prefers-color-scheme: dark' "$V/valider.css" || fail "valider.css : thème sombre"
-  grep -qE 'font: 17px' "$V/valider.css" && grep -qE 'min-height: 52px' "$V/valider.css" || fail "valider.css : tailles tactiles"
+  if ! { grep -qE 'font: 17px' "$V/valider.css" && grep -qE 'min-height: 52px' "$V/valider.css"; }; then fail "valider.css : tailles tactiles"; fi
   # Rien qui interprète du texte comme du HTML ou du code.
   lignes="$(grep -nE 'innerHTML|outerHTML|insertAdjacent|document\.write|createContextualFragment|DOMParser|[^a-zA-Z.]eval\(|new Function|setTimeout\(["'\'']|importScripts|localStorage|sessionStorage|document\.cookie|XMLHttpRequest|\.src *=|\.href *=|location *=|location\.(assign|replace|href)' "$V/valider.js" | grep -vE '^[0-9]+:\s*//' || true)"
   [ -z "$lignes" ] || fail "valider.js : appel interdit : $lignes"
