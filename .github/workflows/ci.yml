@@ -337,6 +337,29 @@ jobs:
           curl -fsS http://localhost:3000/health | grep -qx ok
           curl -fsS -o /dev/null http://localhost:3000/login
           docker logs dashu
+      # Publication : l'image de cette architecture part sur ghcr.io sans
+      # nom de version, désignée par son empreinte ; le job « publier » réunit
+      # ensuite les deux architectures sous les noms v1, X.Y.Z et latest.
+      # Juste après « Construire l'image », avant que les étapes suivantes
+      # n'écrivent dans le dossier (paquet/, archive) : le contexte est
+      # identique, donc toutes les couches viennent du cache, sans recompiler.
+      - name: Connexion à ghcr.io
+        if: env.PUBLIER == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Envoyer l'image
+        id: envoi
+        if: env.PUBLIER == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: DASHU_COMMIT=${{ github.sha }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.arch }}
       # L'archive d'une version : le binaire, les scripts et services du
       # serveur (deploy/), la licence. Son nom ne porte pas de numéro de
       # version, pour que l'adresse de téléchargement ne change jamais.
@@ -388,26 +411,6 @@ jobs:
           name: dashu-${{ matrix.arch }}
           path: dashu-${{ matrix.arch }}-linux.tar.gz
           retention-days: 14
-      # Publication : l'image de cette architecture part sur ghcr.io sans
-      # nom de version, désignée par son empreinte ; le job « publier » réunit
-      # ensuite les deux architectures sous les noms v1, X.Y.Z et latest.
-      - name: Connexion à ghcr.io
-        if: env.PUBLIER == 'true'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Envoyer l'image
-        id: envoi
-        if: env.PUBLIER == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: ${{ matrix.platform }}
-          build-args: DASHU_COMMIT=${{ github.sha }}
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.arch }}
       - name: Empreinte de l'image
         if: env.PUBLIER == 'true'
         run: |
