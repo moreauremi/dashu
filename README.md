@@ -426,6 +426,8 @@ Deux **canaux**, c'est-à-dire deux suites de versions :
 
 **Doc et tests seuls : pas de reconstruction.** Un envoi qui ne touche que des `*.md` à la racine et `tests/` (sauf `tests/deploy/`, rejoué par la CI) saute les jobs `binaires` et `publier` : le binaire ne change pas. Un envoi forcé, un premier envoi (dont un nouveau tag `vX.Y.Z`), une pull request, `deploy/` (même ses `.md`, que l'archive embarque) ou tout autre fichier construit tout. Sur `v1`, la comparaison part du commit de `canal-v1` (le dernier binaire publié), pas de l'envoi précédent : un run annulé par un envoi plus récent ne laisse pas de code sans binaire. `canal-v1` reste alors sur le dernier commit construit (l'étiquette n'est déplacée qu'à la fin de `publier`, une fois tous les fichiers envoyés), et l'agent de validation de l'hôte propose ce commit-là, jamais un sommet de doc seule, que `dashu-update --commit` refuserait. **Ordre de mise en place** : l'agent qui lit `canal-v1` (`deploy/hote/`) doit être installé sur l'hôte (`installer.sh` avec un commit qui le contient) avant que ce `ci.yml` n'arrive sur `v1` ; l'ancien agent proposerait le sommet, sans binaire, et la mise à jour échouerait (rien d'installé).
 
+**Ordre des jobs.** `binaires` (image et tests d'installation, un par architecture) tourne en même temps que `rust` (formatage, clippy, tests) : seul `publier` attend les deux, donc rien n'est publié ni `canal-v1` déplacé si un test échoue. L'image est construite par couches : les dépendances Rust, dans une couche à part (`Dockerfile`), ne se recompilent que si `Cargo.toml`, `Cargo.lock` ou `build.rs` changent ; le cache `type=gha` de la CI garde les couches, pas les montages `--mount=type=cache`. Le premier run après un tel changement (ou quand GitHub a vidé le cache) reste aussi long qu'avant.
+
 Chaque version contient `dashu-x86_64-linux.tar.gz`, `dashu-aarch64-linux.tar.gz` et `SHA256SUMS`, l'empreinte SHA-256 de chaque archive, qui permet de vérifier qu'elle est arrivée intacte. Une archive contient le binaire, le dossier `deploy/` (services et scripts du serveur) et la licence. Le nom des archives ne porte pas de numéro : l'adresse de téléchargement d'un canal ne change jamais.
 
 ```bash
@@ -928,7 +930,7 @@ docker compose up -d --build
 docker compose exec dashu /dashu set-password toi@example.com
 ```
 
-Mise à jour : `git pull && docker compose up -d --build`. Sauvegarde : planifier [`scripts/backup.sh`](scripts/backup.sh) (`30 3 * * *` dans `crontab -e`) ; il explique aussi la restauration dans le volume.
+Le `Dockerfile` compile d'abord les dépendances dans leur propre couche (sources factices, puis `COPY . .` et la vraie compilation) : une reconstruction qui ne touche pas `Cargo.toml`, `Cargo.lock` ni `build.rs` ne les recompile pas. Mise à jour : `git pull && docker compose up -d --build`. Sauvegarde : planifier [`scripts/backup.sh`](scripts/backup.sh) (`30 3 * * *` dans `crontab -e`) ; il explique aussi la restauration dans le volume.
 
 ## Mémoire de Claude (conteneur memoire)
 

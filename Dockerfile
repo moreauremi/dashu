@@ -18,17 +18,29 @@ WORKDIR /src
 # sans base de données sous la main.
 ENV SQLX_OFFLINE=true
 
+# Dépendances d'abord, dans leur propre couche : tant que Cargo.toml, Cargo.lock
+# et build.rs ne changent pas, Docker (et le cache `type=gha` de la CI, qui ne
+# garde que les couches, pas les montages de cache) ne les recompile pas.
+# build.rs est le vrai : sans dossier static/, il écrit une table vide.
+COPY Cargo.toml Cargo.lock build.rs ./
+COPY .cargo .cargo
+RUN mkdir src \
+    && touch src/lib.rs \
+    && echo 'fn main() {}' > src/main.rs \
+    && cargo build --release --locked
+
 COPY . .
 
 # Commit affiché par `dashu version` (build.rs le lit dans l'environnement).
-# La CI le passe avec --build-arg ; vide, il vaut « inconnu ».
+# La CI le passe avec --build-arg ; vide, il vaut « inconnu ». Déclaré après la
+# couche des dépendances : un commit différent ne la recompile pas.
 ARG DASHU_COMMIT=""
 
-# Les deux caches accélèrent les reconstructions sur le serveur
-# (`docker compose up -d --build`) : seules les crates modifiées recompilent.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
-    cargo build --release --locked \
+# touch : les sources factices de l'étape précédente doivent paraître plus
+# anciennes que les vraies (cargo compare les dates), et build.rs doit se
+# relancer pour embarquer static/, migrations et le commit.
+RUN touch src/lib.rs src/main.rs build.rs \
+    && cargo build --release --locked \
     && cp target/release/dashu /dashu \
     # Dossier de données appartenant à l'utilisateur non privilégié de l'image finale.
     && mkdir /data && chown 10001:10001 /data
