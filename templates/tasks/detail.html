@@ -10,7 +10,8 @@
 </header>
 
 <div class="task-detail">
-  <section class="card form-card">
+  <section class="card form-card" aria-labelledby="details-title">
+    <header class="card-head"><h2 id="details-title">Détails</h2></header>
     <div class="card-body">
       {% if let Some(error) = error %}
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ error }}</span></p>

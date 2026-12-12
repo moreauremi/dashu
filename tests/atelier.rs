@@ -111,3 +111,34 @@ fn le_css_des_micro_interactions() {
     assert!(css.contains("@media (prefers-reduced-motion: reduce)"));
     assert!(css.contains(".app[data-motion=\"reduced\"] *"));
 }
+
+/// Page Tâches : le détail a sa tête de carte, et le titre de page est grand
+/// (40 px au moins) avec l'interlettrage serré qui va avec.
+#[tokio::test]
+async fn la_page_taches_suit_le_langage_atelier() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    alice
+        .post(
+            "/tasks",
+            &[("title", "Rendre le TP"), ("space_id", &ecole.to_string())],
+        )
+        .await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM tasks")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let detail = alice.get(&format!("/tasks/{id}")).await;
+    assert!(
+        detail
+            .body
+            .contains("<header class=\"card-head\"><h2 id=\"details-title\">Détails</h2></header>")
+    );
+
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let title = between(&css, "\n.page-head h1 {", "}").expect("titre de page");
+    assert!(title.contains("clamp(40px") && title.contains("letter-spacing: -0.055em"));
+    // Les colonnes sont numérotées comme les cartes du Dashboard.
+    assert!(css.contains("counter-increment: col;"));
+}
