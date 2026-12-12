@@ -290,3 +290,46 @@ async fn onelife_suit_le_langage_atelier() {
     let soon = between(&css, "\n.badge-soon {", "}").expect("badge");
     assert!(soon.contains("var(--font-mono)"));
 }
+
+/// Le guide de style montre les composants Atelier : titre de page avec son
+/// surtitre, lignes de 44 px, lien de retour, métadonnées en mono.
+#[tokio::test]
+async fn le_guide_de_style_montre_les_composants_atelier() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/styleguide").await;
+    assert_eq!(page.status, StatusCode::OK);
+    // Une fois par thème.
+    for marker in [
+        "class=\"space-kicker\"",
+        "class=\"file-list\"",
+        "class=\"file-row\"",
+        "class=\"back-link\"",
+        "class=\"file-meta\"",
+        "class=\"empty-state\"",
+    ] {
+        assert_eq!(page.body.matches(marker).count() % 2, 0, "{marker}");
+        assert!(page.body.contains(marker), "{marker}");
+    }
+}
+
+/// Rien ne reste de la surcouche de l'essai, ni des règles et jetons morts retirés en phase 3.
+#[test]
+fn pas_de_surcouche_ni_de_regle_orpheline() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    for dead in [
+        ":has([data-dash])",
+        "atelier.css",
+        ".skeleton-5",
+        ".client-link",
+        "--line-active",
+        "--code-text",
+        "Rethink",
+        "JetBrains",
+    ] {
+        assert!(!css.contains(dead), "reste : {dead}");
+    }
+    // Pas d'interlettrage serré sous 40 px : jusqu'à 727 px, le titre de page reste à 40 px.
+    let phone = between(&css, "@media (max-width: 727px) {", "\n}").expect("règle téléphone");
+    assert!(phone.contains(".page-head h1") && phone.contains("letter-spacing: normal"));
+}

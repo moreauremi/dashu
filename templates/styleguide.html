@@ -37,11 +37,19 @@
     <h3 class="sg-title">Typographie</h3>
     <div class="sg-type">
       <p class="wordmark">{{ crate::assets::logo()|safe }}</p>
-      <h1>Titre de page · Inter 24</h1>
+      <header class="page-head">
+        <div>
+          <p class="space-kicker"><span class="dot" aria-hidden="true"></span>Perso</p>
+          <h1>Tâches</h1>
+        </div>
+      </header>
+      <p class="muted">Titre de page : Inter 500, de 40 à 56 px, interlettrage de -0,055 em au-delà de 40 px seulement ; surtitre précédé d'un trait de 28 px ; un filet dessous.</p>
+      <h1>Titre de contenu · Inter 24</h1>
       <h2>Titre de carte · 13 (en mono 12 dans une tête de carte)</h2>
-      <p>Texte courant en 15 px. L'interface est dense : on travaille longtemps dessus, tout ce qui sert doit tenir à l'écran.</p>
-      <p class="muted">Texte secondaire, pour les dates et les précisions.</p>
-      <p><code>IBM Plex Mono</code> pour les métadonnées, le code, l'éditeur et la barre de commandes : <kbd>/</kbd></p>
+      <p>Texte courant en 15/22. L'interface est dense : on travaille longtemps dessus, tout ce qui sert doit tenir à l'écran.</p>
+      <p class="muted">Texte secondaire, pour les précisions.</p>
+      <p><span class="file-meta">Note · 12 déc. · 1 240 o</span> <code>IBM Plex Mono</code> 12 px pour les métadonnées (dates, compteurs, étiquettes), le code, l'éditeur et la barre de commandes : <kbd>/</kbd></p>
+      <p class="prose">Un lien dans le texte : <a href="#main">soulignement pointillé</a>, plein et accent au survol.</p>
     </div>
 
     <h3 class="sg-title">Boutons</h3>
@@ -124,6 +132,33 @@
         </div>
       </section>
     </div>
+
+    <h3 class="sg-title">Lignes de 44 px</h3>
+    <p class="muted">Un filet d'un pixel entre deux lignes ; métadonnées en mono ; la flèche et les actions n'apparaissent qu'au survol ou au clavier.</p>
+    <ul class="file-list" role="list">
+      <li>
+        <div class="file-row">
+          <a class="file-name" href="#main"><span class="file-thumb file-thumb-icon">{{ crate::assets::icon("notes")|safe }}</span><span>Plan d'adressage</span></a>
+          <span class="file-meta">Note · 12 déc. <span class="tag">#réseau</span></span>
+          <div class="file-actions"><button class="icon-btn" type="button" aria-label="Actions sur l'exemple">{{ crate::assets::icon("more")|safe }}</button></div>
+        </div>
+      </li>
+      <li>
+        <div class="file-row">
+          <a class="file-name" href="#main"><span class="file-thumb file-thumb-icon">{{ crate::assets::icon("file")|safe }}</span><span>devis-serveur.pdf</span></a>
+          <span class="file-meta">PDF · 593 o · 12 déc.</span>
+          <div class="file-actions"><button class="icon-btn" type="button" aria-label="Actions sur l'exemple">{{ crate::assets::icon("more")|safe }}</button></div>
+        </div>
+      </li>
+    </ul>
+
+    <h3 class="sg-title">Navigation et états vides</h3>
+    <div class="sg-row">
+      <a class="back-link" href="#main">{{ crate::assets::icon("arrow-left")|safe }}<span>Retour</span></a>
+      <a class="card-link" href="#main"><span>Tous les fichiers</span></a>
+      <span class="chip-count">4</span>
+    </div>
+    <div class="empty-state"><p>Rien ici pour l'instant</p></div>
 
     <h3 class="sg-title">Matières de l'agenda</h3>
     <p class="muted">La couleur d'un cours est dérivée de son nom : 12 teintes, lisibles dans les deux thèmes.</p>

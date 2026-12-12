@@ -130,8 +130,6 @@
   --accent-soft: color-mix(in oklab, var(--accent) 15%, var(--surface));
   --accent-text: var(--accent);
   --selection: color-mix(in oklab, var(--accent) 30%, transparent);
-  --line-active: color-mix(in oklab, var(--text) 5%, transparent);
-  --code-text: var(--text);
 }
 
 /* ---------- 3. Base ---------- */
@@ -1002,6 +1000,13 @@ html {
   letter-spacing: -0.055em;
 }
 
+/* clamp() reste à 40 px jusqu'à 727 px de large : pas d'interlettrage serré tant que le titre ne dépasse pas 40 px. */
+@media (max-width: 727px) {
+  .page-head h1 {
+    letter-spacing: normal;
+  }
+}
+
 .page-head h1 + p {
   margin-top: 4px;
 }
@@ -1327,7 +1332,6 @@ select:focus-visible {
   padding-left: 36px;
 }
 
-/* Un tag a une seule forme : rectangle de 6 px, dans les lignes comme dans les filtres. */
 /* Un tag a une seule forme : un petit rectangle en mono, dans les lignes comme dans les filtres. */
 .tag {
   display: inline-flex;
@@ -1778,6 +1782,12 @@ select:focus-visible {
   letter-spacing: -0.055em;
 }
 
+@media (max-width: 667px) {
+  .dash-head h1 {
+    letter-spacing: normal;
+  }
+}
+
 /* L'heure : chiffres mono à chasse fixe. */
 .clock {
   color: var(--text);
@@ -2220,10 +2230,6 @@ ul.dash-options {
    que la page ne saute pas à l'arrivée du contenu. */
 .skeleton-3 {
   height: 132px;
-}
-
-.skeleton-5 {
-  height: 220px;
 }
 
 /* Compteur : suit directement la liste, en mono discret. */
@@ -3141,10 +3147,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-size: 14px;
 }
 
-.client-link {
-  overflow-wrap: anywhere;
-}
-
 /* Notes d'une fiche : texte brut sur plusieurs lignes, même cadre qu'un champ. */
 .client-notes,
 .task-note {
@@ -3876,7 +3878,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: contents;
 }
 
-/* Centrée sur la première ligne du titre. */
 /* Centrée sur la première ligne du titre (22 px de haut). */
 .board-card .check {
   margin-top: 3px;
