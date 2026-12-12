@@ -97,7 +97,9 @@ section_valider_statique() {
   # Les seules adresses : celle de dashu, le dépôt (lien), le domaine de la page.
   lignes="$(grep -oE 'https?://[A-Za-z0-9./_-]+' $V/valider.js | sort -u | tr '\n' ' ')"
   [ "$lignes" = 'https://app.dashu.dev https://github.com/ https://valider.dashu.dev ' ] || fail "valider.js : adresses inattendues : $lignes"
-  [ "$(grep -c 'location\.replace' "$V/valider.js")" = 1 ] && grep -qF 'location.replace(APP + "/")' "$V/valider.js" || fail "valider.js : seule la redirection vers APP est permise"
+  if [ "$(grep -c 'location\.replace' "$V/valider.js")" != 1 ] || ! grep -qF 'location.replace(APP + "/")' "$V/valider.js"; then
+    fail "valider.js : seule la redirection vers APP est permise"
+  fi
   grep -qF 'credentials: "omit"' "$V/valider.js" || fail "valider.js : credentials omit"
   ! grep -q 'cookie' "$V/valider.js" || fail "valider.js : cookie"
   # Les constantes du SPEC.
