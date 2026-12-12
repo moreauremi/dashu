@@ -90,6 +90,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: cargo fmt --check
         run: cargo fmt --all --check
+      # static/ est versionné, mais il vient de frontend/ (scripts, éditeur) et
+      # de npm (htmx, pdf.js, icônes) : on refait le build, qui doit donner les
+      # mêmes octets. Node est celui du runner. --ignore-scripts : aucun script
+      # d'installation des paquets ; esbuild n'en a pas besoin.
+      - name: Fichiers statiques à jour (npm run build)
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          if [ -n "$(git status --porcelain -- static/)" ]; then
+            git status --short -- static/
+            echo "::error::static/ n'est pas à jour : lance npm run build et versionne le résultat."
+            exit 1
+          fi
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: cargo test

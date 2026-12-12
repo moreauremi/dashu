@@ -1453,6 +1453,8 @@ sqlx database create && sqlx migrate run && cargo sqlx prepare
 npm install && npm run build
 ```
 
+La CI refait ce build (`npm ci --ignore-scripts`, `npm run build`) et échoue si `static/` en diffère : « static/ n'est pas à jour ». Le build est déterministe (deux builds de suite donnent les mêmes octets).
+
 **Refaire le sous-ensemble d'Inter.** `static/fonts/inter-latin.woff2` n'est pas la police d'origine : `scripts/subset-fonts.mjs` en garde le français (latin de base, latin-1, `« » ’ … – — €`, quelques flèches), la graisse 400 à 700 et les seules fonctionnalités utilisées (crénage, chiffres tabulaires). Il part de `@fontsource-variable/inter` 5.3.0 (la même police, sous licence OFL). À relancer seulement pour changer la liste des caractères ; les deux paquets servent une fois et ne sont pas dans `package.json` :
 
 ```bash
