@@ -9,7 +9,9 @@
     <li class="task{% if task.done %} is-done{% endif %}">
       <button class="check" type="button" role="checkbox" aria-checked="{{ task.done }}" aria-label="{{ task.title }}"
               hx-post="/tasks/{{ task.id }}/toggle" hx-target="#w-tasks" hx-swap="outerHTML">{{ crate::assets::icon("check")|safe }}</button>
-      <span class="task-title">{{ task.title }}</span>
+      {#- Le texte dans un élément en ligne : le trait qui le barre se dessine
+          ligne par ligne, de gauche à droite (app.css, .task-text). -#}
+      <span class="task-title"><span class="task-text">{{ task.title }}</span></span>
       {% if let Some(space) = task.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
       {% if let Some(since) = task.late_since %}<span class="live late"><span class="dot" aria-hidden="true"></span>depuis {{ since }}</span>{% endif %}
       {#- Menu de l'app (popover) : affiché par-dessus la page, aux couleurs
@@ -44,6 +46,7 @@
     {#- L'id permet à htmx de rendre le focus au champ après l'ajout. -#}
     <input id="task-new" type="text" name="title" maxlength="200" required autocomplete="off"
            placeholder="Ajouter une tâche" aria-label="Nouvelle tâche">
-    <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}</button>
+    {#- Le + devient ✓ un instant après l'ajout (atelier.js, app.css). -#}
+    <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>
   </form>
 </div>

@@ -44,7 +44,7 @@
       <input type="hidden" name="space_id" value="{{ space_id }}">
       {%- endif %}
       <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Ajouter une tâche" aria-label="Nouvelle tâche">
-      <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}</button>
+      <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>
     </form>
     {%- endif %}
 
@@ -57,7 +57,7 @@
           <button class="check" type="submit" role="checkbox" aria-checked="{{ card.status == "done" }}" aria-label="Fait : {{ card.title }}">{{ crate::assets::icon("check")|safe }}</button>
         </form>
         <div class="board-card-main">
-          <a class="board-card-title" href="/tasks/{{ card.id }}" draggable="false">{{ card.title }}</a>
+          <a class="board-card-title" href="/tasks/{{ card.id }}" draggable="false"><span class="task-text">{{ card.title }}</span></a>
           {%- if card.priority == "high" || !card.due.is_empty() || !card.repeat.is_empty() || !card.items.is_empty() || card.tag.is_some() %}
           <p class="board-card-meta">
             {%- if card.priority == "high" %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}Priorité haute</span>{% endif %}
@@ -89,7 +89,7 @@
     <p class="board-empty">{% if col.key == "todo" %}Rien à faire{% else if col.key == "doing" %}Rien en cours{% else %}Rien de fait ces 7 derniers jours{% endif %}</p>
     {%- endif %}
     {%- if col.key == "done" && !all_done %}
-    <a class="card-link board-more" href="{{ all_done_href }}">Voir les plus anciennes</a>
+    <a class="card-link board-more" href="{{ all_done_href }}"><span>Voir les plus anciennes</span></a>
     {%- endif %}
   </section>
   {%- endfor %}

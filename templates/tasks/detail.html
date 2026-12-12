@@ -105,7 +105,7 @@
         <form method="post" action="/tasks/{{ id }}/items/{{ item.id }}/toggle">
           <button class="check" type="submit" role="checkbox" aria-checked="{{ item.done }}" aria-label="{{ item.title }}">{{ crate::assets::icon("check")|safe }}</button>
         </form>
-        <span class="task-title">{{ item.title }}</span>
+        <span class="task-title"><span class="task-text">{{ item.title }}</span></span>
         <form method="post" action="/tasks/{{ id }}/items/{{ item.id }}/delete">
           <button class="icon-btn icon-btn-sm task-delete" type="submit" aria-label="Retirer la sous-tâche « {{ item.title }} »">{{ crate::assets::icon("x")|safe }}</button>
         </form>
@@ -116,7 +116,7 @@
     {%- if items.len() < items_max %}
     <form class="task-add" method="post" action="/tasks/{{ id }}/items">
       <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Ajouter une sous-tâche" aria-label="Nouvelle sous-tâche">
-      <button class="btn" type="submit" aria-label="Ajouter la sous-tâche">{{ crate::assets::icon("plus")|safe }}</button>
+      <button class="btn" type="submit" aria-label="Ajouter la sous-tâche">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>
     </form>
     {%- else %}
     <p class="hint task-items-full">{{ items_max }} sous-tâches au plus.</p>
