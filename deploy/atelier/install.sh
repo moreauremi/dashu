@@ -103,7 +103,9 @@ paquets_de_base() {
   say "Paquets du système"
   apt-get update -q
   # bubblewrap et socat : le bac à sable de Claude Code sous Linux (doc).
-  apt-get install -y -q curl ca-certificates gnupg tmux git jq bubblewrap socat python3 \
+  # shellcheck : la CI le lance sur tout le bash du dépôt ; sans lui ici, ses
+  # refus n'apparaissaient qu'après le push.
+  apt-get install -y -q curl ca-certificates gnupg tmux git jq shellcheck bubblewrap socat python3 \
     build-essential pkg-config nodejs npm openssh-client unattended-upgrades \
     tar gzip util-linux procps tzdata >/dev/null
   # Mises à jour de sécurité de Debian chaque jour (unattended-upgrades).

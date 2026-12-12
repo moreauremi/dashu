@@ -63,7 +63,7 @@ entree="$(cat 2>/dev/null)" || entree=""
 [ -n "$entree" ] || exit 0
 
 if commande="$(printf '%s' "$entree" | jq -er '.tool_input.command | strings' 2>/dev/null)"; then
-  dossier="$(printf '%s' "$entree" | jq -r '.cwd // empty' 2>/dev/null)" || dossier=""
+  : # la commande seule suffit
 elif printf '%s' "$entree" | jq -e '(.tool_input | type) == "object" and (.tool_input | has("ws"))' >/dev/null 2>&1; then
   ws="$(printf '%s' "$entree" | jq -r '.tool_input.ws.url? // empty | strings' 2>/dev/null | tr -cd 'A-Za-z0-9:/._?=&%-' | cut -c1-120)"
   decider ask "Monitor ouvre un WebSocket vers « ${ws:-adresse illisible} » : hors du bac à sable et de la liste permise, il demande ton clic (contrôle de l'atelier)."
@@ -71,7 +71,6 @@ elif printf '%s' "$entree" | jq -e . >/dev/null 2>&1; then
   exit 0 # JSON lisible, mais pas de commande : rien à juger
 else
   commande="$entree"
-  dossier=""
 fi
 [ -n "$commande" ] || exit 0
 
