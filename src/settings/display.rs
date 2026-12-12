@@ -16,7 +16,7 @@ use crate::web::{AppError, AppResult, see_other};
 /// Largeurs du texte des notes.
 pub const NOTE_WIDTHS: &[&str] = &["normal", "wide"];
 /// Polices des notes : celle de l'app, avec empattement (celle du système),
-/// à chasse fixe (JetBrains Mono).
+/// à chasse fixe (IBM Plex Mono, celle de l'app).
 pub const NOTE_FONTS: &[&str] = &["sans", "serif", "mono"];
 
 /// Une largeur connue, ou le message du refus.

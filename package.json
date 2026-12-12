@@ -1,14 +1,12 @@
 {
   "name": "dashu-assets",
   "private": true,
-  "description": "Outillage de build des fichiers statiques de dashu (htmx, CodeMirror, icônes, polices). Rien ici n'est servi tel quel : seul le contenu de static/ part dans le binaire.",
+  "description": "Outillage de build des fichiers statiques de dashu (htmx, ProseMirror, pdf.js, icônes). Rien ici n'est servi tel quel : seul le contenu de static/ part dans le binaire.",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-assets.mjs"
   },
   "devDependencies": {
-    "@fontsource-variable/jetbrains-mono": "5.3.0",
-    "@fontsource-variable/rethink-sans": "5.3.0",
     "esbuild": "0.28.2",
     "htmx.org": "2.0.11",
     "lucide-static": "1.71.0",

@@ -262,7 +262,37 @@ async fn fichiers_statiques_avec_empreinte_et_cache_d_un_an() {
     );
     assert!(response.header("content-type").starts_with("text/css"));
     // Les polices citées dans le CSS portent elles aussi une empreinte.
-    assert!(!response.body.contains("/static/fonts/rethink-sans.woff2"));
+    assert!(!response.body.contains("/static/fonts/inter-latin.woff2"));
+}
+
+#[tokio::test]
+async fn polices_atelier_servies_et_prechargees() {
+    let app = TestApp::new().await;
+    let mut visitor = app.client();
+    let page = visitor.get("/login").await;
+    let css =
+        common::between(&page.body, "rel=\"stylesheet\" href=\"", "\"").expect("lien vers le CSS");
+    let css = visitor.get(css).await.body;
+
+    // Inter (deux sous-ensembles) et IBM Plex Mono (deux graisses) : chacune
+    // est citée dans le CSS avec son empreinte, et servie comme une police.
+    for font in [
+        "inter-latin",
+        "inter-latin-ext",
+        "ibm-plex-mono-400",
+        "ibm-plex-mono-600",
+    ] {
+        let from = css
+            .find(&format!("/static/fonts/{font}."))
+            .unwrap_or_else(|| panic!("{font} absente du CSS"));
+        let url = &css[from..from + css[from..].find(')').unwrap()];
+        let response = visitor.get(url).await;
+        assert_eq!(response.status, StatusCode::OK, "{font}");
+        assert_eq!(response.header("content-type"), "font/woff2", "{font}");
+    }
+    // Seule la police de l'interface est préchargée (celle qui sert partout).
+    assert!(page.body.contains("fonts/inter-latin.") && page.body.contains("as=\"font\""));
+    assert!(!page.body.contains("rethink-sans"));
 }
 
 #[tokio::test]

@@ -15,19 +15,34 @@
  * (.tgh…, .gs…, .ge…).
  */
 
-/* ---------- 1. Polices (auto-hébergées, sous-ensemble latin) ---------- */
+/* ---------- 1. Polices (auto-hébergées) ---------- */
 
+/* Inter pour l'interface, IBM Plex Mono pour les métadonnées (licence OFL, voir
+   le README). Le latin-ext ne se télécharge que si un caractère l'exige. */
 @font-face {
-  font-family: "Rethink Sans";
-  src: url(/static/fonts/rethink-sans.woff2) format("woff2");
-  font-weight: 400 800;
+  font-family: "Inter";
+  src: url(/static/fonts/inter-latin.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  src: url(/static/fonts/inter-latin-ext.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  src: url(/static/fonts/ibm-plex-mono-400.woff2) format("woff2");
+  font-weight: 400;
   font-display: swap;
 }
-/* Téléchargée seulement par les pages qui affichent du code ou l'éditeur. */
 @font-face {
-  font-family: "JetBrains Mono";
-  src: url(/static/fonts/jetbrains-mono.woff2) format("woff2");
-  font-weight: 100 800;
+  font-family: "IBM Plex Mono";
+  src: url(/static/fonts/ibm-plex-mono-600.woff2) format("woff2");
+  font-weight: 500 600;
   font-display: swap;
 }
 
@@ -36,33 +51,35 @@
 :root {
   color-scheme: dark light;
 
-  --bg: light-dark(#f6f6f3, #0f0f0e);
-  --surface: light-dark(#ffffff, #181817);
-  --surface-2: light-dark(#eeeeea, #232321);
-  --field: light-dark(#ffffff, #121211);
-  --border: light-dark(#e2e2dd, #2c2c29);
-  --border-strong: light-dark(#c9c9c3, #42423e);
+  /* Palette « Atelier » (celle du portfolio) : noirs chauds et papier crème. */
+  --bg: light-dark(#fbfaf7, #0b0b0a);
+  --surface: light-dark(#f3f1ec, #131312);
+  --surface-2: light-dark(#ebe8e1, #1b1a18);
+  --field: light-dark(#fbfaf7, #0b0b0a);
+  --border: light-dark(#e2dfd8, #262421);
+  --border-strong: light-dark(#cbc6bd, #3a3733);
   /* Contour des champs : 3:1 au moins sur le fond (WCAG 1.4.11). */
-  --field-border: light-dark(#8c8c86, #6b6b65);
-  --text: light-dark(#141413, #edede9);
-  --text-2: light-dark(#4b4b46, #b5b5ae);
-  --text-3: light-dark(#6a6a64, #8f8f88);
+  --field-border: light-dark(#888278, #6f6a62);
+  --text: light-dark(#141413, #f2efe9);
+  --text-2: light-dark(#5f5b55, #a39d94);
+  --text-3: light-dark(#6f6a62, #8a847b);
 
-  /* Un accent par espace. Les trois passent 4,5:1 sur --surface dans leur thème. */
-  --orange: light-dark(#b04a0c, #f2935c);
-  --blue: light-dark(#1e56c4, #7daaf8);
-  --green: light-dark(#126b40, #5fcb99);
+  /* Un accent par espace, à utiliser rarement : sélection, action principale
+     au survol, élément actif. */
+  --orange: light-dark(#b83c0a, #f0894a);
+  --blue: light-dark(#2f5fd0, #7aa2ff);
+  --green: light-dark(#1f7a36, #4fd16b);
   /* Accents de plus, pour les espaces créés (src/spaces/mod.rs, COLORS). */
-  --violet: light-dark(#6d3fc0, #b69cf6);
+  --violet: light-dark(#8a3fd6, #c48bff);
   --rose: light-dark(#b0245e, #f28cb6);
   --teal: light-dark(#0a6b74, #58c6cf);
   /* Hors d'un espace (connexion, erreurs) l'accent est neutre. */
   --accent: var(--text);
-  --on-accent: light-dark(#ffffff, #10100f);
+  --on-accent: light-dark(#ffffff, #0b0b0a);
 
-  --danger: light-dark(#b3261e, #f28b82);
-  --warn: light-dark(#8a5a00, #e8b95b);
-  --ok: light-dark(#126b40, #5fcb99);
+  --danger: light-dark(#b3261e, #ff8a80);
+  --warn: light-dark(#8a5600, #e0a43a);
+  --ok: light-dark(#1f7a36, #4fd16b);
 
   /* Coloration du code dans les notes. */
   --syn-keyword: light-dark(#7a3eb8, #c4a2f5);
@@ -71,8 +88,11 @@
   --syn-function: light-dark(#1e56c4, #8db4f9);
   --syn-type: light-dark(#0e6a77, #7ccbd6);
 
-  --font-ui: "Rethink Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --font-ui: "Inter", "Helvetica Neue", "Segoe UI", Helvetica, Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  /* Métadonnées (mono) et libellés. */
+  --fs-meta: 12px;
+  --fs-label: 13px;
 
   /* Rayons : contrôle 8, carte 12, panneau 16. Un élément posé dans un autre
      prend le rayon du parent moins la marge qui les sépare. */
@@ -130,8 +150,9 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  /* Lignes de 20 px : une rangée d'une ou deux lignes tombe sur la grille de 4. */
-  font: 400 14px/20px var(--font-ui);
+  font: 400 15px/22px var(--font-ui);
+  font-feature-settings: "cv11", "ss01";
+  text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -189,7 +210,8 @@ button {
 }
 
 ::selection {
-  background: var(--selection);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 code,
@@ -203,11 +225,9 @@ kbd {
   padding: 0 6px;
   border: 1px solid var(--border-strong);
   border-radius: 4px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12px;
-  line-height: 18px;
+  background: transparent;
+  color: var(--text-3);
+  font: 400 11px/18px var(--font-mono);
   white-space: nowrap;
 }
 
@@ -267,11 +287,12 @@ mark {
   gap: 16px;
 }
 
+/* Repère d'espace : un petit carré (le « poste de charge »). */
 .dot {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 2px;
   background: var(--accent);
 }
 
@@ -370,17 +391,12 @@ html {
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   height: calc(100dvh / var(--zoom, 1));
   padding: 16px 12px 12px;
   overflow-y: auto;
-  /* Trame de points qui s'efface en montant (façon bannière GitHub) : le
-     voile `--surface` cache les points vers le haut. Fond seulement : sous le
-     contenu, sans effet sur les clics, ni image ni style en ligne. */
-  background:
-    linear-gradient(to top, transparent, var(--surface) 55%),
-    radial-gradient(circle, color-mix(in oklab, var(--accent) 45%, transparent) 1px, transparent 1.6px) 0 0 / 14px 14px,
-    var(--surface);
+  /* Fond plat : la trame de points est réservée à l'en-tête du dashboard. */
+  background: var(--bg);
   border-right: 1px solid var(--border);
 }
 
@@ -435,7 +451,7 @@ html {
     z-index: 40;
     width: var(--sidebar-w);
     height: auto;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-xl);
     box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.45);
     translate: calc(-100% - 16px) 0;
@@ -463,8 +479,9 @@ html {
 
 /* ---------- L'île : sélecteur d'espace flottant ---------- */
 
-/* Une pilule flottante en haut de l'écran, aux couleurs du thème. L'espace
-   actif s'élargit et montre son nom, les autres seulement leur icône. */
+/* Une pilule flottante en haut de l'écran, en verre dépoli avec un filet. L'espace
+   actif s'élargit, rempli de la couleur du texte, et montre son nom ; les autres
+   seulement leur icône. */
 .island {
   position: sticky;
   top: 16px;
@@ -478,10 +495,10 @@ html {
   margin-top: 16px;
   padding: 4px;
   border-radius: 999px;
-  background: var(--surface);
-  box-shadow:
-    0 0 0 1px var(--border),
-    0 12px 32px -14px rgb(0 0 0 / 0.35);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
   view-transition-name: island;
 }
 
@@ -499,7 +516,8 @@ html {
   border-radius: 999px;
   background: transparent;
   color: color-mix(in oklab, var(--accent) 70%, var(--text-3));
-  font: 500 13px/1 var(--font-ui);
+  font: 400 var(--fs-label)/1 var(--font-mono);
+  letter-spacing: 0.02em;
   cursor: pointer;
   transition:
     background-color var(--enter) var(--ease),
@@ -527,12 +545,13 @@ html {
 .isl-btn[aria-current="true"] {
   gap: 8px;
   padding: 0 14px 0 12px;
-  background: color-mix(in oklab, var(--accent) 14%, var(--surface));
-  color: var(--accent);
+  background: var(--text);
+  color: var(--bg);
 }
 
 .isl-btn[aria-current="true"] .isl-label {
   max-width: 9em;
+  color: var(--bg);
   opacity: 1;
 }
 
@@ -692,12 +711,13 @@ html {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: var(--row);
+  height: var(--control);
   padding: 0 8px 0 11px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: transparent;
   color: var(--text-2);
+  font-size: 14px;
   text-align: left;
   transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
@@ -714,7 +734,7 @@ html {
 .nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .nav a {
@@ -723,29 +743,54 @@ html {
   gap: 8px;
   height: var(--row);
   padding: 0 12px;
-  border-radius: var(--radius);
+  border-radius: 6px;
   color: var(--text-2);
+  font-size: 14px;
   text-decoration: none;
-  transition: background-color var(--fast) var(--ease);
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.nav a .i {
+  color: var(--text-3);
+  transition: color var(--fast) var(--ease);
 }
 
 .nav a:hover {
-  background: color-mix(in oklab, var(--text) 6%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
   color: var(--text);
 }
 
+.nav a:hover .i {
+  color: var(--text-2);
+}
+
+/* Page en cours : le texte passe en clair et un carré de la couleur de
+   l'espace s'affiche à droite. */
 .nav a[aria-current="page"] {
-  background: var(--surface-2);
   color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.nav a[aria-current="page"] .i {
+  color: var(--text);
+}
+
+.nav a[aria-current="page"]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 /* .btn.new-note : plus spécifique que .btn, défini plus bas dans la feuille. */
 .btn.new-note {
-  height: var(--row);
+  height: var(--control);
   margin-top: 8px;
   padding: 0 8px 0 11px;
   gap: 8px;
+  font: 400 14px/1 var(--font-ui);
+  letter-spacing: 0;
 }
 
 .new-note span {
@@ -786,15 +831,16 @@ html {
 }
 
 .account-link:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
 }
 
 .account-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
-  font-weight: 500;
+  color: var(--text-2);
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -808,10 +854,10 @@ html {
   height: 28px;
   overflow: hidden;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 11px;
-  font-weight: 600;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--border-strong);
+  color: var(--text);
+  font: 500 11px/1 var(--font-mono);
   letter-spacing: 0.02em;
   user-select: none;
 }
@@ -888,16 +934,16 @@ html {
   outline: none;
 }
 
-/* Liseré de la couleur de l'espace, en haut de la colonne de contenu : on
-   voit d'un coup d'œil dans quel espace on est. */
+/* Filet neutre d'un pixel en haut de la colonne de contenu. L'espace se lit
+   dans l'île et dans le carré de la barre latérale. */
 .app::before {
   position: fixed;
   z-index: 30;
   top: 0;
   right: 0;
   left: var(--sidebar-w);
-  height: 2px;
-  background: var(--accent);
+  height: 1px;
+  background: var(--border);
   content: "";
   pointer-events: none;
 }
@@ -945,26 +991,54 @@ html {
   left: 50%;
   bottom: 24px;
   z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   max-width: calc((100vw - 32px) / var(--zoom, 1));
-  padding: 8px 16px;
+  padding: 12px 16px;
   translate: -50% 0;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
-  transition: opacity var(--fast) var(--ease);
+  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.45);
+  font-size: var(--fs-label);
+  line-height: 20px;
+  animation: toast-in 280ms var(--ease) backwards;
+  transition:
+    opacity 200ms var(--ease),
+    transform 200ms var(--ease);
 }
 
-.toast-ok {
-  border-left: 3px solid var(--ok);
+/* Un carré d'état à la place de la bordure épaisse. */
+.toast::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--text-3);
 }
 
-.toast-error {
-  border-left: 3px solid var(--danger);
+.toast-ok::before {
+  background: var(--ok);
 }
 
+.toast-error::before {
+  background: var(--danger);
+}
+
+/* Il monte de 8 px en arrivant ; en partant (.is-leaving, posé par app.js
+   300 ms avant de le retirer) il redescend en fondu. Le centrage passe par
+   la propriété translate : transform reste libre. */
 .toast.is-leaving {
   opacity: 0;
+  transform: translateY(4px);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
 }
 
 /* Un fragment htmx qui arrive apparaît en fondu (htmx pose .htmx-added un court instant).
@@ -1020,29 +1094,38 @@ html {
   justify-content: center;
   gap: 8px;
   height: var(--control);
-  padding: 0 12px;
+  padding: 0 16px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+  border-radius: 999px;
+  background: transparent;
   color: var(--text);
-  font-weight: 500;
+  font: 500 var(--fs-meta)/1 var(--font-mono);
+  letter-spacing: 0.03em;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color var(--fast) var(--ease);
+  transition:
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease);
 }
 
+/* Pilule en mono : elle passe à l'accent au survol. */
 .btn:hover {
-  background: var(--surface-2);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
+/* Bouton principal : plein, couleur du texte, puis l'accent au survol. */
 .btn-primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--on-accent);
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
 }
 
 .btn-primary:hover {
-  background: color-mix(in oklab, var(--accent) 86%, var(--text));
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .btn-block {
@@ -1064,15 +1147,15 @@ html {
   height: var(--control);
   padding: 0;
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 6px;
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-3);
   text-decoration: none;
   transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
 .icon-btn:hover {
-  background: color-mix(in oklab, var(--text) 8%, transparent);
+  background: color-mix(in oklab, var(--text) 6%, transparent);
   color: var(--text);
 }
 
@@ -1159,6 +1242,8 @@ select {
   border-radius: var(--radius);
   background: var(--field);
   color: var(--text);
+  font-size: 14px;
+  transition: border-color var(--fast) var(--ease), box-shadow var(--fast) var(--ease);
 }
 
 /* Liste déroulante : la flèche du navigateur ne suit pas le padding et colle
@@ -1194,10 +1279,12 @@ textarea::placeholder {
   opacity: 1;
 }
 
+/* Focus : le contour passe à l'accent, avec un halo léger au lieu d'un second cadre. */
 input:focus-visible,
 select:focus-visible {
   border-color: var(--accent);
-  outline-offset: 0;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .searchbar {
@@ -1240,8 +1327,36 @@ select:focus-visible {
   align-items: center;
   gap: 8px;
   color: var(--text-2);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.02em;
   white-space: nowrap;
+}
+
+.live .dot {
+  border-radius: 50%;
+}
+
+/* « en cours » d'un widget : le point vert, avec son écho. */
+.dw .live:not(.late) .dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  background: var(--ok);
+}
+
+.dw .live:not(.late) .dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: live-ping 2.4s var(--ease) infinite;
+}
+
+@keyframes live-ping {
+  0% { transform: scale(1); opacity: 0.6; }
+  70%, 100% { transform: scale(2.8); opacity: 0; }
 }
 
 .live.late {
@@ -1373,6 +1488,38 @@ select:focus-visible {
   padding: 16px;
 }
 
+/* Liens dans le texte : soulignement pointillé, plein et accent au survol. */
+.empty a,
+.widget-notice a {
+  border-bottom: 1px dotted var(--text-2);
+  color: var(--text);
+  text-decoration: none;
+  transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
+}
+
+.empty a:hover,
+.widget-notice a:hover {
+  border-bottom: 1px solid var(--accent);
+  color: var(--accent-text);
+}
+
+/* Carte vide d'un widget : le texte au centre, sans décor. Le widget Tâches
+   garde son champ d'ajout en bas : il n'est pas concerné. */
+.dw .widget-body:not(#w-tasks):has(> .empty) {
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.dw .widget-body:not(#w-tasks) > .empty {
+  max-width: 30ch;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  text-align: center;
+  text-wrap: balance;
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -1494,6 +1641,7 @@ select:focus-visible {
   background: var(--surface);
 }
 
+/* Tête de carte : fond plus clair, intitulé en mono. */
 .card-head {
   display: flex;
   align-items: center;
@@ -1501,22 +1649,41 @@ select:focus-visible {
   gap: 12px;
   min-height: 40px;
   padding: 0 16px;
+  background: var(--surface-2);
   border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
 }
 
 .card-head h2 {
   color: var(--text-2);
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.03em;
 }
 
+/* Lien de tête de carte : « Agenda → », la flèche avance au survol. */
 .card-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /* --text-2 et non --text-3 : sur le fond de la tête de carte, en clair, --text-3 reste sous 4,5:1. */
   color: var(--text-2);
-  font-size: 13px;
+  font: 400 var(--fs-meta)/1 var(--font-mono);
+  letter-spacing: 0.03em;
   text-decoration: none;
+  transition: color var(--fast) var(--ease);
+}
+
+.card-link::after {
+  content: "→";
+  transition: transform var(--fast) var(--ease);
 }
 
 .card-link:hover {
   color: var(--accent-text);
-  text-decoration: underline;
+}
+
+.card-link:hover::after {
+  transform: translateX(3px);
 }
 
 .card-body {
@@ -1526,22 +1693,85 @@ select:focus-visible {
   padding: 16px;
 }
 
+/* En-tête du dashboard : surtitre, date en grand, heure en mono. */
 .dash-head {
   align-items: flex-end;
+  margin-bottom: 32px;
+  padding: 36px 0 28px;
+  border-bottom: 1px solid var(--border);
 }
 
-.clock {
+/* Trame de points de la couleur de l'espace sur toute la largeur de la colonne
+   de contenu (du bord de la barre latérale au bord droit), qui s'efface vers le
+   bas. Elle est posée sur .app, seul ancêtre positionné, et non sur l'en-tête,
+   qui s'arrête à la largeur de lecture. Fond seulement : z-index -1, sous le
+   contenu, sans effet sur les clics. */
+.app {
+  position: relative;
+}
+
+.dash::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--sidebar-w);
+  z-index: -1;
+  height: 340px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 60%, transparent) 1.1px, transparent 1.6px) 0 0 / 10px 10px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.55) 35%, transparent 92%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.55) 35%, transparent 92%);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+/* Barre latérale détachée, ou petit écran : la colonne de contenu part du bord. */
+.app[data-sidebar="floating"] .dash::before {
+  left: 0;
+}
+
+@media (max-width: 860px) {
+  .dash::before {
+    left: 0;
+  }
+}
+
+/* Surtitre précédé d'un trait de 28 px. */
+.dash-eyebrow {
+  margin-bottom: 16px;
   color: var(--text-2);
-  font-size: 24px;
-  font-weight: 400;
+  font: 400 var(--fs-label)/1.3 var(--font-ui);
+  letter-spacing: 0.01em;
+}
+
+.dash-eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 28px;
+  height: 1px;
+  margin-right: 12px;
+  vertical-align: middle;
+  background: var(--text-3);
+}
+
+.dash-head h1 {
+  font-size: clamp(40px, 6vw, 60px);
+  line-height: 1;
+  letter-spacing: -0.055em;
+}
+
+/* L'heure : chiffres mono à chasse fixe. */
+.clock {
+  color: var(--text);
+  font: 400 30px/1 var(--font-mono);
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
-  line-height: 32px;
 }
 
 .dash-head-end {
   display: flex;
-  align-items: flex-end;
-  gap: 16px;
+  align-items: center;
+  gap: 20px;
 }
 
 /* Dashboard en bento : 4 colonnes, des rangées de 140 px. Chaque widget
@@ -1553,6 +1783,7 @@ select:focus-visible {
   grid-auto-rows: 140px;
   grid-auto-flow: row dense;
   gap: 16px;
+  counter-reset: widget;
 }
 
 .dw {
@@ -1562,6 +1793,12 @@ select:focus-visible {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  counter-increment: widget;
+  transition: border-color 0.22s;
+}
+
+.dw:hover {
+  border-color: var(--border-strong);
 }
 
 .dw .card-head {
@@ -1575,6 +1812,13 @@ select:focus-visible {
   white-space: nowrap;
 }
 
+/* Numéro de la carte, en mono discret (« 01 », comme un N° d'ordre de fabrication). */
+.dw .card-head h2::before {
+  content: counter(widget, decimal-leading-zero);
+  margin-right: 12px;
+  color: var(--text-3);
+}
+
 /* Un widget ne défile jamais : ce qui ne tient pas est retiré à l'arrivée
    (dashboard.js, « fit »), avec un compteur de ce qui manque. */
 .dw .widget-body {
@@ -1586,7 +1830,8 @@ select:focus-visible {
 .widget-more {
   padding: 2px 16px 8px;
   color: var(--text-3);
-  font-size: 12px;
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
 }
 
 .w1 { grid-column: span 1; }
@@ -1602,8 +1847,37 @@ select:focus-visible {
   grid-column: 1 / -1;
 }
 
+/* Chargement d'un widget : la silhouette des lignes à venir, au rythme des
+   vraies (44 px, séparées d'un filet). Une ligne de texte longue, puis une plus
+   courte, et à droite la place d'une date ou d'un compte. Chaque fond est une
+   bande de 10 px dans une tuile de 88 px (deux lignes) répétée vers le bas : la
+   largeur de la tuile donne la longueur de la ligne. Elle respire sur place. */
 .dw .skeleton {
-  height: calc(100% - 16px);
+  --sk: color-mix(in srgb, var(--text) 8%, transparent);
+  --row1: linear-gradient(to bottom, transparent 17px, var(--sk) 17px 27px, transparent 27px);
+  --row2: linear-gradient(to bottom, transparent 61px, var(--sk) 61px 71px, transparent 71px);
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  background:
+    var(--row1) 16px 0 / 56% 88px repeat-y,
+    var(--row2) 16px 0 / 38% 88px repeat-y,
+    var(--row1) right 16px top 0 / 40px 88px repeat-y,
+    var(--row2) right 16px top 0 / 24px 88px repeat-y,
+    linear-gradient(to bottom, transparent 43px, var(--border) 43px 44px) 0 0 / 100% 44px repeat-y;
+  animation: skeleton-breathe 1.8s ease-in-out infinite;
+}
+
+/* En vague d'un widget à l'autre (délais négatifs : chaque widget part déjà
+   décalé, sans attendre). */
+.dw:nth-child(2) .skeleton { animation-delay: -0.15s; }
+.dw:nth-child(3) .skeleton { animation-delay: -0.3s; }
+.dw:nth-child(4) .skeleton { animation-delay: -0.45s; }
+.dw:nth-child(5) .skeleton { animation-delay: -0.6s; }
+.dw:nth-child(n + 6) .skeleton { animation-delay: -0.75s; }
+
+@keyframes skeleton-breathe {
+  50% { opacity: 0.45; }
 }
 
 /* Mode édition : les outils de chaque widget, la barre du haut, la poignée
@@ -1715,18 +1989,59 @@ select:focus-visible {
   width: min(520px, calc((100vw - 32px) / var(--zoom, 1)));
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text);
+  /* Fenêtre modale : fondu et montée de 8 px, le voile derrière en fondu. */
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition:
+    opacity 160ms var(--ease),
+    transform 160ms var(--ease),
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
+}
+
+.dash-catalog[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: 240ms;
 }
 
 .dash-catalog::backdrop {
   background: color-mix(in oklab, var(--bg) 60%, transparent);
+  opacity: 0;
+  transition:
+    opacity 160ms var(--ease),
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
+}
+
+.dash-catalog[open]::backdrop {
+  opacity: 1;
+  transition-duration: 240ms;
+}
+
+@starting-style {
+  .dash-catalog[open] {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  .dash-catalog[open]::backdrop {
+    opacity: 0;
+  }
 }
 
 .dash-catalog .card-head {
   display: flex;
   justify-content: space-between;
+}
+
+.dash-catalog .card-head h2 {
+  color: var(--text);
+  font: 500 15px/1.3 var(--font-ui);
+  letter-spacing: 0;
 }
 
 /* ul.… : passe devant ul[role="list"] { padding: 0 }, sinon les lignes
@@ -1895,19 +2210,58 @@ ul.dash-options {
   height: 172px;
 }
 
+/* Compteur : suit directement la liste, en mono discret. */
 .widget-count {
-  padding: 4px 16px 8px;
+  padding: 8px 16px 12px;
   color: var(--text-3);
-  font-size: 12px;
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Listes des widgets : 4 px de marge dans une carte de 12 px, donc des rangées
-   de 8 px de rayon. Texte à 16 px du bord, comme le titre de la carte.
-   Le sélecteur ul.… passe devant ul[role="list"] { padding: 0 }. */
+/* Listes : 4 px de marge, des rangées de 8 px de rayon. Le sélecteur ul.…
+   passe devant ul[role="list"] { padding: 0 }. */
 ul.courses,
 ul.tasks,
 ul.note-links {
   padding: 4px;
+}
+
+/* Dans un widget : des lignes de 44 px pleine largeur, séparées d'un filet,
+   le texte à 16 px du bord comme le titre de la carte. */
+.dw ul.courses,
+.dw ul.tasks,
+.dw ul.note-links {
+  padding: 0;
+}
+
+.dw .task,
+.dw .note-links a,
+.dw .course {
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 0;
+}
+
+.dw .task {
+  padding-right: 8px;
+}
+
+.dw .task + .task,
+.dw .note-links li + li,
+.dw .course + .course {
+  border-top: 1px solid var(--border);
+}
+
+.dw .task:hover,
+.dw .note-links a:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+.dw .course::before {
+  top: 0;
+  bottom: 0;
+  border-radius: 0;
 }
 
 .course {
@@ -1945,7 +2299,7 @@ ul.note-links {
 }
 
 .course-main strong {
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .course-main .muted {
@@ -1961,7 +2315,9 @@ ul.note-links {
   gap: 0 12px;
   grid-column: 1;
   color: var(--text-2);
-  font-size: 13px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1992,8 +2348,12 @@ ul.note-links {
   padding: 0;
   border: 1.5px solid var(--field-border);
   border-radius: 4px;
-  background: var(--field);
+  background: transparent;
   color: transparent;
+}
+
+.check:hover {
+  border-color: var(--accent);
 }
 
 .check .i {
@@ -2024,6 +2384,22 @@ ul.note-links {
   color: var(--text-3);
 }
 
+/* Actions d'une tâche d'un widget : invisibles jusqu'au survol ou au clavier,
+   la ligne reste nette. Sur écran tactile elles restent visibles. */
+@media (hover: hover) {
+  .dw .task .icon-btn {
+    opacity: 0;
+    transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+  }
+
+  .dw .task:hover .icon-btn,
+  .dw .task:focus-within .icon-btn,
+  .dw .task .icon-btn:popover-open,
+  .dw .task:has(:popover-open) .icon-btn {
+    opacity: 1;
+  }
+}
+
 /* Menus de l'app (popover) : placés sous leur bouton par app.js (« Menus »),
    aux couleurs du thème, au-dessus de tout. */
 .pop-menu {
@@ -2040,11 +2416,33 @@ ul.note-links {
   background: var(--surface);
   box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.4);
   color: var(--text);
+  /* Il sort de son bouton, aligné à droite (app.js, « Menus »), en fondu avec
+     une descente de 4 px, et repart plus vite. @starting-style donne l'état
+     d'avant l'ouverture ; allow-discrete garde le menu affiché le temps de
+     sa sortie. */
+  transform-origin: top right;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+  transition:
+    opacity 120ms var(--ease),
+    transform 120ms var(--ease),
+    overlay 120ms allow-discrete,
+    display 120ms allow-discrete;
 }
 
 .pop-menu:popover-open {
   display: flex;
   flex-direction: column;
+  opacity: 1;
+  transform: none;
+  transition-duration: 180ms;
+}
+
+@starting-style {
+  .pop-menu:popover-open {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
 }
 
 .pop-title {
@@ -2377,8 +2775,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   align-items: center;
   gap: 6px;
   color: var(--text-2);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
   font-weight: 400;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
@@ -3249,7 +3649,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 
 .widget-notice {
-  padding: 4px 12px 0;
+  padding: 4px 16px 0;
   color: var(--text-2);
   font-size: 12px;
 }
@@ -3262,13 +3662,32 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border-top: 1px solid var(--border);
 }
 
+/* Dans un widget : le champ d'ajout reste collé en bas de la carte. */
+.dw .task-add {
+  gap: 8px;
+  padding: 12px 16px;
+}
+
+.dw #w-tasks {
+  display: flex;
+  flex-direction: column;
+}
+
+.dw #w-tasks .task-add {
+  margin-top: auto;
+}
+
+.dw #w-tasks .widget-count {
+  margin-top: 0;
+}
+
 /* .btn.task-space : passe devant .task-add .btn (le bouton « + », carré). */
 .task-add .btn.task-space {
   flex: none;
   gap: 6px;
   width: auto;
   max-width: 40%;
-  padding: 0 10px;
+  padding: 0 12px;
   color: var(--text-2);
 }
 
@@ -3282,6 +3701,19 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   flex: none;
   width: var(--control);
   padding: 0;
+}
+
+/* Le bouton d'ajout est le bouton principal : plein, l'accent au survol. */
+.task-add .btn[type="submit"] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.task-add .btn[type="submit"]:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* ---------- Page Tâches : le Kanban (static/js/tasks.js pour le glisser) ---------- */
@@ -3566,7 +3998,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
   min-height: 36px;
   padding: 0 12px;
   border-radius: var(--radius);
@@ -3577,6 +4009,23 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 .note-links a:hover {
   background: color-mix(in oklab, var(--text) 5%, transparent);
+}
+
+/* Le titre passe à l'accent et la flèche avance au survol. */
+.note-links a::after {
+  content: "→";
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.note-links a:hover .note-link-title,
+.note-links a:hover::after {
+  color: var(--accent-text);
+}
+
+.note-links a:hover::after {
+  transform: translateX(4px);
 }
 
 .note-link-title {
@@ -3592,8 +4041,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 .note-links .muted {
   flex: none;
+  margin-left: auto;
   color: var(--text-3);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -3759,9 +4211,12 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: none;
 }
 
+/* Les présents se reconnaissent à leur couleur. */
 .live-peers .avatar {
   width: 24px;
   height: 24px;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 10px;
   box-shadow: 0 0 0 2px var(--surface);
 }
@@ -4891,16 +5346,48 @@ input.note-title::placeholder {
   background: var(--surface);
   box-shadow: 0 24px 60px -16px rgb(0 0 0 / 0.5);
   color: var(--text);
+  /* Même geste que les menus, un peu plus ample ; le voile se pose en fondu. */
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition:
+    opacity 160ms var(--ease),
+    transform 160ms var(--ease),
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
 }
 
 .pop-dialog:popover-open {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  opacity: 1;
+  transform: none;
+  transition-duration: 240ms;
 }
 
 .pop-dialog::backdrop {
   background: rgb(0 0 0 / 0.4);
+  opacity: 0;
+  transition:
+    opacity 160ms var(--ease),
+    overlay 160ms allow-discrete,
+    display 160ms allow-discrete;
+}
+
+.pop-dialog:popover-open::backdrop {
+  opacity: 1;
+  transition-duration: 240ms;
+}
+
+@starting-style {
+  .pop-dialog:popover-open {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  .pop-dialog:popover-open::backdrop {
+    opacity: 0;
+  }
 }
 
 .pop-dialog > .btn {
@@ -4911,7 +5398,7 @@ input.note-title::placeholder {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .pop-warning .pop-dialog-title .i {
@@ -6303,7 +6790,9 @@ a.cal-allday.is-own:hover {
 }
 
 .btn-danger:hover {
+  border-color: var(--danger);
   background: color-mix(in oklab, var(--danger) 88%, var(--text));
+  color: var(--on-accent);
 }
 
 .btn-danger-outline {
@@ -6312,7 +6801,9 @@ a.cal-allday.is-own:hover {
 }
 
 .btn-danger-outline:hover {
+  border-color: var(--danger);
   background: color-mix(in oklab, var(--danger) 10%, var(--surface));
+  color: var(--danger);
 }
 
 @media (max-width: 640px) {
@@ -7026,8 +7517,7 @@ ol.setup-hint {
   }
 
   .clock {
-    font-size: 20px;
-    line-height: 28px;
+    font-size: 22px;
   }
 
   /* Bento sur 2 colonnes : un widget large de 3 ou 4 en prend 2. */
@@ -7176,6 +7666,20 @@ ol.setup-hint {
 
 .app[data-motion="reduced"] .pf-wave {
   display: none;
+}
+
+/* Le voile d'une fenêtre est un pseudo-élément ::backdrop : le sélecteur * ne
+   l'atteint pas. */
+@media (prefers-reduced-motion: reduce) {
+  .pop-dialog::backdrop,
+  .dash-catalog::backdrop {
+    transition: none;
+  }
+}
+
+.app[data-motion="reduced"] .pop-dialog::backdrop,
+.app[data-motion="reduced"] .dash-catalog::backdrop {
+  transition: none;
 }
 
 /* Ranger en glissant (onglet Fichiers, files.js) : la ligne qu'on glisse

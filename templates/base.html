@@ -13,7 +13,7 @@
     - « style » n'est jamais recopié d'un élément à l'autre pendant un échange
       (attributesToSettle) : la CSP refuse tout attribut style. -#}
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0,"refreshOnHistoryMiss":false,"attributesToSettle":["class","width","height"],"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
-<link rel="preload" href="{{ crate::assets::url("fonts/rethink-sans.woff2") }}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{ crate::assets::url("fonts/inter-latin.woff2") }}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ crate::assets::url("css/app.css") }}">
 <link rel="icon" href="{{ crate::assets::url("favicon.svg") }}" type="image/svg+xml">
 {#- Ajoutée à l'écran d'accueil, dashu s'ouvre comme une app (manifeste :
@@ -22,8 +22,8 @@
 <link rel="manifest" href="{{ crate::assets::url("manifest.webmanifest") }}">
 <link rel="apple-touch-icon" href="{{ crate::assets::url("icons/apple-touch-icon.png") }}">
 <meta name="apple-mobile-web-app-title" content="{{ crate::assets::APP_NAME }}">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#181817" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131312" media="(prefers-color-scheme: dark)">
 {#- Démo statique (feature `demo`) : la page est un fichier, servi sans
     en-têtes ; la même CSP qu'en production arrive donc par une balise.
     demo.js passe avant htmx et app.js (sans defer). -#}

@@ -206,7 +206,7 @@
   // Barre d'état de l'app : couleur de la barre du haut (--surface) dans le
   // thème imposé par les réglages, sinon dans celui du système (les deux
   // balises theme-color de base.html, une par thème).
-  const BAR_COLOR = { light: "#ffffff", dark: "#181817" };
+  const BAR_COLOR = { light: "#f3f1ec", dark: "#131312" };
 
   function syncThemeColor() {
     const forced = BAR_COLOR[document.documentElement.dataset.theme];

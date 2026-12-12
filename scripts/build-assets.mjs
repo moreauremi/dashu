@@ -3,7 +3,6 @@
 //   - static/js/editor.js      ProseMirror + notre code d'éditeur, bundle esbuild
 //   - static/js/pdf.js, pdf-worker.js, pdfjs/   lecteur de PDF (pdf.js de Mozilla)
 //   - static/icons.svg         sprite SVG unique, icônes Lucide (licence ISC)
-//   - static/fonts/*.woff2     Rethink Sans et JetBrains Mono (licence OFL), sous-ensemble latin
 //
 // Le résultat est versionné dans Git : `cargo build` et l'image Docker n'ont
 // donc pas besoin de Node. On ne relance ce script que pour mettre à jour une
@@ -19,7 +18,6 @@ const nm = (...p) => join(root, "node_modules", ...p);
 const out = (...p) => join(root, "static", ...p);
 
 await mkdir(out("js"), { recursive: true });
-await mkdir(out("fonts"), { recursive: true });
 
 // --- htmx -------------------------------------------------------------
 await copyFile(nm("htmx.org", "dist", "htmx.min.js"), out("js", "htmx.js"));
@@ -67,16 +65,6 @@ await mkdir(out("js", "pdfjs"), { recursive: true });
 for (const decoder of ["jbig2_nowasm_fallback.js", "openjpeg_nowasm_fallback.js"]) {
   await copyFile(nm("pdfjs-dist", "wasm", decoder), out("js", "pdfjs", decoder));
 }
-
-// --- Polices ----------------------------------------------------------
-await copyFile(
-  nm("@fontsource-variable", "rethink-sans", "files", "rethink-sans-latin-wght-normal.woff2"),
-  out("fonts", "rethink-sans.woff2"),
-);
-await copyFile(
-  nm("@fontsource-variable", "jetbrains-mono", "files", "jetbrains-mono-latin-wght-normal.woff2"),
-  out("fonts", "jetbrains-mono.woff2"),
-);
 
 // --- Sprite d'icônes --------------------------------------------------
 // Nom dans dashu -> nom du fichier Lucide. On n'embarque que ce qui sert.

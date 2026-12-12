@@ -224,6 +224,8 @@ Mesures du 10 novembre 2026, avant les ajouts qui ont fait passer `app.js` de 3 
 
 Hors cible mais téléchargés : la police de l'interface (36 Ko) et le sprite d'icônes (2 Ko). La police de l'éditeur (40 Ko) n'est chargée que par les pages qui affichent du code.
 
+**Depuis le 12 décembre 2026 (habillage « Atelier », phase 1).** Les polices ont changé : Inter (48 Ko en latin, 85 Ko de latin-ext chargé seulement si un caractère l'exige) et IBM Plex Mono (15 Ko en 400, 15 Ko en 600), à la place de Rethink Sans (36 Ko) et JetBrains Mono (40 Ko). Le mono sert désormais partout (dates, compteurs, boutons) : une page ordinaire télécharge environ 63 Ko de polices, contre 36 Ko. `app.css` passe de 34 Ko à 38 Ko en gzip -9 (mesuré sur le fichier source, sans les classes de l'agenda de `build.rs`) : une page hors éditeur reste sous la cible de 60 Ko (environ 46 Ko estimés, HTML + CSS + JS). Lighthouse n'a pas été relancé : les scores ci-dessus datent d'avant l'habillage.
+
 Moyens imposés par la spec : compilation `release` avec LTO (fait), empreinte dans le nom des fichiers statiques et cache d'un an (fait, testé), compression brotli/gzip (fait), CodeMirror uniquement sur la page éditeur (fait), SQLite en mode WAL (fait).
 
 ## Dossiers : avancement
