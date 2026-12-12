@@ -1447,7 +1447,7 @@ sqlx database create && sqlx migrate run && cargo sqlx prepare
 npm install && npm run build
 ```
 
-**Guide de style.** La page `/styleguide` (connecté) montre toutes les briques de l'interface dans les deux thèmes. C'est la référence avant d'ajouter un écran.
+**Guide de style.** La page `/styleguide` (connecté) montre toutes les briques de l'interface dans les deux thèmes : couleurs, typographie (titre de page et surtitre, métadonnées en mono), boutons, champs, messages, cartes, lignes de 44 px, navigation, états vides, matières de l'agenda, note rendue. C'est la référence avant d'ajouter un écran : un composant nouveau s'y ajoute d'abord.
 
 ## Démo statique (dashu.dev/demo)
 

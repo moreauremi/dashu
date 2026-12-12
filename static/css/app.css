@@ -2772,7 +2772,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 .tool-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 4px 16px;
   align-items: center;
   min-height: 44px;
@@ -2788,15 +2788,9 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 
-.tool-row .file-meta {
-  grid-column: 1;
-}
-
 .tool-actions {
   display: flex;
   flex-wrap: wrap;
-  grid-column: 2;
-  grid-row: 1 / span 2;
   gap: 8px;
   align-items: center;
   justify-content: flex-end;
@@ -2822,8 +2816,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   }
 
   .tool-actions {
-    grid-column: 1;
-    grid-row: auto;
     justify-content: flex-start;
   }
 }
