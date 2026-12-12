@@ -15,7 +15,8 @@
 #     vérification de l'empreinte de la clé ; le binaire appartient à root ;
 #   - le filtre seccomp du bac à sable (npm : @anthropic-ai/sandbox-runtime),
 #     qui refuse les sockets Unix aux commandes de Claude ;
-#   - Chromium (paquet Debian chromium), pour les captures d'écran de dashu ;
+#   - Chromium (paquets Debian chromium et chromium-headless-shell), pour les
+#     captures d'écran de dashu ;
 #   - Rust (rustup) sous l'utilisateur atelier ;
 #   - les fichiers de deploy/atelier, pris dans l'archive des sources de CE
 #     commit (github.com/moreauremi/dashu/archive/<empreinte>.tar.gz : le
@@ -41,8 +42,8 @@
 #                           lieu de la télécharger (tests de la CI)
 #   --sans-tailscale        n'installe ni ne configure Tailscale (tests de la CI)
 #   --sans-claude           n'installe ni Claude Code, ni son filtre seccomp, ni
-#                           Chromium (tests de la CI : le paquet chromium
-#                           n'existe pas sur Ubuntu)
+#                           Chromium (tests de la CI : les paquets chromium
+#                           n'existent pas sur Ubuntu)
 #   --sans-rust             n'installe pas Rust (tests de la CI)
 #
 # Relancé sans --commit, il reprend l'empreinte notée la première fois
@@ -236,17 +237,21 @@ installer_claude() {
   fi
 }
 
-# Chromium pour les captures d'écran de dashu (SPEC, D11) : le paquet Debian,
+# Chromium pour les captures d'écran de dashu (SPEC, D11) : les paquets Debian,
 # parce que le bac à sable de Claude ne joint pas le CDN des navigateurs de
 # Playwright. Claude installe `playwright-core` (npm) à la demande et lance
-# /usr/bin/chromium avec --no-sandbox (le bac à sable de l'atelier l'englobe).
+# /usr/bin/chromium-headless-shell avec --no-sandbox (le bac à sable de l'atelier
+# l'englobe). Le paquet chromium (complet) ne démarre pas dans ce bac à sable :
+# son ProcessSingleton ouvre un socket Unix, que le filtre seccomp refuse. Le
+# headless shell n'en a pas besoin (Playwright lui parle par un tube) ; on garde
+# chromium, qui amène aussi chromium-common.
 # Un échec n'arrête pas l'installation : il se voit ici, et le reste marche.
 installer_chromium() {
   say "Chromium (captures, Playwright)"
-  if apt-get install -y -q chromium >/dev/null 2>&1 && [ -x /usr/bin/chromium ]; then
-    info "Chromium $(dpkg-query -W -f='${Version}' chromium 2>/dev/null || echo '?') (/usr/bin/chromium)"
+  if apt-get install -y -q chromium chromium-headless-shell >/dev/null 2>&1 && [ -x /usr/bin/chromium-headless-shell ]; then
+    info "Chromium headless shell $(dpkg-query -W -f='${Version}' chromium-headless-shell 2>/dev/null || echo '?') (/usr/bin/chromium-headless-shell)"
   else
-    warn "Le paquet chromium ne s'installe pas (Debian seulement) : pas de captures d'écran. Relance ce script."
+    warn "Les paquets chromium et chromium-headless-shell ne s'installent pas (Debian seulement) : pas de captures d'écran. Relance ce script."
   fi
 }
 

@@ -1233,9 +1233,10 @@ section_atelier_statique() {
     fail "install.sh doit poser le filtre seccomp du bac à sable (@anthropic-ai/sandbox-runtime)"
   ok "socket du gardien dans /run/atelier-cles, dossier caché au bac à sable ; filtre seccomp posé par install.sh"
   # D11 : Chromium du système pour les captures, hors des tests de la CI (Ubuntu n'a pas le paquet).
-  grep -q 'apt-get install -y -q chromium' deploy/atelier/install.sh || fail "install.sh n'installe pas le paquet chromium"
+  grep -q 'apt-get install -y -q chromium chromium-headless-shell' deploy/atelier/install.sh || fail "install.sh n'installe pas le paquet chromium-headless-shell"
   grep -qF '[ -n "$SANS_CLAUDE" ] || installer_chromium' deploy/atelier/install.sh || fail "install.sh : chromium doit se sauter avec --sans-claude"
-  grep -qF "executablePath: '/usr/bin/chromium'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : la ligne « Captures » manque ou n'indique pas /usr/bin/chromium"
+  grep -qF "executablePath: '/usr/bin/chromium-headless-shell'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : la ligne « Captures » manque ou n'indique pas /usr/bin/chromium-headless-shell"
+  ! grep -qF "executablePath: '/usr/bin/chromium'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : /usr/bin/chromium ne démarre pas dans le bac à sable"
   grep -q -- "--no-sandbox" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : --no-sandbox manque dans « Captures »"
   grep -q 'atelier-ci journal' deploy/atelier/CLAUDE-atelier.md && grep -q 'atelier-ci relancer' deploy/atelier/CLAUDE-atelier.md ||
     fail "CLAUDE-atelier.md ne dit pas atelier-ci journal et relancer"
@@ -1244,6 +1245,12 @@ section_atelier_statique() {
   ! grep -rnE 'enableWeakerNestedSandbox[^,]*(= *|: *)true' deploy/atelier ||
     fail "un script de deploy/atelier active le mode imbriqué du bac à sable"
   ok "aucun script n'active le mode imbriqué du bac à sable"
+  # Verrou : les sockets Unix restent fermées (sous Linux, allowAllUnixSockets ouvrirait aussi /tmp/cc-socks).
+  jq -e '.sandbox.network.allowAllUnixSockets == false' deploy/atelier/managed-settings.json > /dev/null ||
+    fail "managed-settings.json : sandbox.network.allowAllUnixSockets doit valoir false"
+  ! grep -rnE '(allowUnixSockets|allowAllUnixSockets)[^,]*(= *|: *)true' deploy/atelier ||
+    fail "un fichier de deploy/atelier ouvre les sockets Unix du bac à sable"
+  ok "sockets Unix du bac à sable verrouillées (allowAllUnixSockets: false, aucune clé ouverte)"
   "$PY" -I -c 'import ast, sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' deploy/atelier/atelier-relais ||
     fail "atelier-relais : erreur de syntaxe Python"
   [ "$(head -n 1 deploy/atelier/atelier-relais)" = '#!/usr/bin/python3' ] || fail "atelier-relais : première ligne"

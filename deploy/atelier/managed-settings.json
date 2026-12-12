@@ -190,6 +190,7 @@
     },
     "network": {
       "allowManagedDomainsOnly": true,
+      "allowAllUnixSockets": false,
       "allowedDomains": [
         "github.com",
         "api.github.com",
