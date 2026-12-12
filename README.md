@@ -1132,7 +1132,7 @@ Un lien à ouvrir sur n'importe quel appareil, un code à coller ; la session re
 
 Toutes les commandes se tapent en root **dans le conteneur `atelier`** (`pct enter <n°>` depuis l'hôte, ou sa console web), sauf mention contraire.
 
-- **Mémoire** : le conteneur a 6 Go et 2 Go d'échange ; chaque session (`atelier@compteN`) est freinée à 2 Go (`MemoryHigh`), 2,5 Go au plus (`MemoryMax`), et cargo compile une tâche à la fois (`CARGO_BUILD_JOBS=1`). Pour un atelier créé avant le 11 décembre 2026, **sur l'hôte** : `pct set 123 --memory 6144 --swap 2048`.
+- **Mémoire** : le conteneur a 6 Go et 2 Go d'échange ; chaque session (`atelier@compteN`) est freinée à 3 Go (`MemoryHigh`), 3,5 Go au plus (`MemoryMax`), et cargo compile une tâche à la fois (`CARGO_BUILD_JOBS=1`). Pour un atelier créé avant le 11 décembre 2026, **sur l'hôte** : `pct set 123 --memory 6144 --swap 2048`.  Pour un atelier installé avant le 12 décembre 2026, sur l'hôte : `pct exec 123 -- systemctl set-property atelier@compte1 MemoryHigh=3G MemoryMax=3584M`, puis de même pour `compte2`.
 - **État** : fin de connexion de chaque compte, version de Claude Code, dernier redémarrage, compte connecté dans chaque profil (un mauvais compte est signalé au lieu d'être étiqueté faux). Le timer quotidien met les mêmes fichiers à jour.
 
 ```bash
