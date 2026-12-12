@@ -103,8 +103,8 @@ paquets_de_base() {
   say "Paquets du système"
   apt-get update -q
   # bubblewrap et socat : le bac à sable de Claude Code sous Linux (doc).
-  # shellcheck : la CI le lance sur tout le bash du dépôt ; sans lui ici, ses
-  # refus n'apparaissaient qu'après le push.
+  # Le paquet de l'analyseur de bash (shellcheck) : la CI le lance sur tout le
+  # bash du dépôt ; sans lui ici, ses refus n'apparaissaient qu'après l'envoi.
   apt-get install -y -q curl ca-certificates gnupg tmux git jq shellcheck bubblewrap socat python3 \
     build-essential pkg-config nodejs npm openssh-client unattended-upgrades \
     tar gzip util-linux procps tzdata >/dev/null
