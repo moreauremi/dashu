@@ -2704,7 +2704,8 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 .file-expires {
   margin-top: 4px;
   color: var(--text-2);
-  font-size: 13px;
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
 }
 
 .tools-intro {
@@ -5391,7 +5392,7 @@ input.note-title::placeholder {
   margin-bottom: 16px;
   padding: 24px 16px;
   border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
+  border-radius: 12px;
   color: var(--text-2);
   text-align: center;
   transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
@@ -5461,7 +5462,7 @@ input.note-title::placeholder {
 .file-list {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: 12px;
   background: var(--surface);
 }
 
@@ -5469,12 +5470,19 @@ input.note-title::placeholder {
   border-top: 1px solid var(--border);
 }
 
+/* Une ligne de 44 px : vignette de 28 px, nom, métadonnées en mono, actions. */
 .file-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 4px 16px;
+  min-height: 44px;
   padding: 8px 8px 8px 16px;
+  transition: background-color 0.18s;
+}
+
+.file-row:hover {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
 }
 
 .file-name {
@@ -5483,16 +5491,16 @@ input.note-title::placeholder {
   gap: 12px;
   min-width: 0;
   color: var(--text);
-  font-weight: 500;
   text-decoration: none;
+  transition: color 0.18s;
 }
 
 /* Vignette à gauche du nom : la photo, une image de la vidéo, la première
    page du PDF ; sinon l'icône du type. */
 .file-thumb {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   object-fit: cover;
@@ -5504,12 +5512,12 @@ input.note-title::placeholder {
 }
 
 .file-thumb-icon .i {
-  width: 20px;
-  height: 20px;
+  width: 16px;
+  height: 16px;
 }
 
-.file-name:hover > span {
-  text-decoration: underline;
+.file-name:hover {
+  color: var(--accent-text);
 }
 
 .file-name > span {
@@ -5524,14 +5532,30 @@ input.note-title::placeholder {
 }
 
 .file-meta {
-  color: var(--text-2);
-  font-size: 0.875rem;
+  color: var(--text-3);
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 
 .file-actions {
   display: flex;
   gap: 2px;
+}
+
+/* Les actions d'une ligne n'apparaissent qu'au survol ou au clavier, sur les
+   écrans qui ont un survol ; ailleurs elles restent visibles. */
+@media (hover: hover) {
+  .file-actions .icon-btn {
+    opacity: 0;
+    transition: opacity 0.18s, background-color 0.18s, color 0.18s;
+  }
+
+  .file-row:hover .file-actions .icon-btn,
+  .file-row:focus-within .file-actions .icon-btn,
+  .file-actions .icon-btn:popover-open {
+    opacity: 1;
+  }
 }
 
 /* Dossiers (onglet Fichiers) : le fil d'Ariane au-dessus du titre, puis les
@@ -5545,8 +5569,9 @@ input.note-title::placeholder {
   flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  margin-bottom: 4px;
-  font-size: 0.875rem;
+  margin-bottom: 8px;
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.03em;
 }
 
 .crumb {
@@ -5555,8 +5580,7 @@ input.note-title::placeholder {
 }
 
 .crumb:hover {
-  color: var(--text);
-  text-decoration: underline;
+  color: var(--accent-text);
 }
 
 .crumb-sep {
@@ -5604,7 +5628,8 @@ input.note-title::placeholder {
   gap: 12px;
   margin-bottom: 16px;
   color: var(--text-2);
-  font-size: 13px;
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5673,8 +5698,8 @@ input.note-title::placeholder {
   gap: 12px;
   min-width: 0;
   color: var(--text);
-  font-weight: 500;
   text-decoration: none;
+  transition: color 0.18s;
 }
 
 .folder-name > span:last-child,
@@ -5686,7 +5711,7 @@ input.note-title::placeholder {
 
 .folder-name:hover,
 .note-file-name:hover {
-  text-decoration: underline;
+  color: var(--accent-text);
 }
 
 /* Le dossier d'un espace prend sa couleur ; un dossier, l'accent de l'espace actif. */
@@ -5911,8 +5936,19 @@ input.note-title::placeholder {
   min-width: 0;
 }
 
+/* Un nom de fichier peut être long : 40 px au plus, sans interlettrage serré. */
 .file-view-title h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+}
+
+.file-view-title > .muted {
+  margin-top: 12px;
+  color: var(--text-3);
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
 }
 
 .file-view-actions {
@@ -7296,8 +7332,30 @@ a.cal-allday.is-own:hover {
   grid-row: auto;
 }
 
-.trash-list + form {
-  margin-top: 12px;
+/* Corbeille : des lignes à filets dans la carte, « Vider » en pied. */
+.trash-row {
+  min-height: 44px;
+  padding: 12px 16px;
+}
+
+.trash-row:last-child {
+  border-bottom: 0;
+}
+
+.trash-row > .muted {
+  color: var(--text-3);
+  font: 400 var(--fs-meta)/1.3 var(--font-mono);
+  letter-spacing: 0.02em;
+}
+
+.trash-body > .empty {
+  padding: 40px 16px;
+  text-align: center;
+}
+
+.trash-foot {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
 }
 
 .auth {

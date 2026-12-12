@@ -22,10 +22,11 @@
   {% endfor %}
 </nav>
 
-<section class="card">
-  <div class="card-body">
+<section class="card trash-card" aria-labelledby="trash-title">
+  <header class="card-head"><h2 id="trash-title">Éléments</h2><span class="chip-count">{{ rows.len() }}</span></header>
+  <div class="trash-body">
     {% if rows.is_empty() %}
-    <p class="hint">Rien ici.</p>
+    <p class="empty">Rien ici.</p>
     {% else %}
     <ul class="sources trash-list" role="list">
       {% for row in rows %}
@@ -53,7 +54,7 @@
     {#- « Vider » n'efface que ce qu'on a supprimé soi-même : dans un espace
         partagé, ce que les autres membres ont supprimé reste restaurable. -#}
     {% if mine > 0 %}
-    <form method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 élément supprimé par un autre membre reste.{% else if others > 1 %} {{ others }} éléments supprimés par d'autres membres restent.{% endif %}">
+    <form class="trash-foot" method="post" action="/settings/trash/empty" hx-confirm="Vider la corbeille ? {% if mine == 1 %}1 élément que tu as supprimé sera effacé{% else %}{{ mine }} éléments que tu as supprimés seront effacés{% endif %} définitivement, sans retour possible.{% if others == 1 %} 1 élément supprimé par un autre membre reste.{% else if others > 1 %} {{ others }} éléments supprimés par d'autres membres restent.{% endif %}">
       <input type="hidden" name="next" value="{{ here }}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Vider la corbeille</button>
     </form>

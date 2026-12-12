@@ -158,3 +158,26 @@ fn les_notes_suivent_le_langage_atelier() {
     let title = between(&css, "input.note-title[type=\"text\"] {", "}").expect("titre");
     assert!(title.contains("font-size: 48px") && title.contains("letter-spacing: -0.055em"));
 }
+
+/// Page Fichiers : lignes de 44 px, actions au survol seulement, titre d'un
+/// fichier plafonné à 40 px, corbeille en carte à tête (« Éléments »).
+#[tokio::test]
+async fn les_fichiers_suivent_le_langage_atelier() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let trash = alice.get("/files?dossier=corbeille").await;
+    assert!(trash.body.contains("class=\"card trash-card\""));
+    assert!(trash.body.contains(
+        "<header class=\"card-head\"><h2 id=\"trash-title\">Éléments</h2><span class=\"chip-count\">0</span></header>"
+    ));
+    assert!(trash.body.contains("<p class=\"empty\">Rien ici.</p>"));
+
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let row = between(&css, "\n.file-row {", "}").expect("ligne de fichier");
+    assert!(row.contains("min-height: 44px"));
+    let actions = between(&css, "\n.file-actions {", "\n.crumbs").expect("actions");
+    assert!(actions.contains("@media (hover: hover)"));
+    let title = between(&css, "\n.file-view-title h1 {", "}").expect("titre du fichier");
+    assert!(title.contains("clamp(28px, 4vw, 40px)"));
+}
