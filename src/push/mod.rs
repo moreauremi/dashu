@@ -16,6 +16,8 @@
 //! * Les rappels ([`remind`], chaque minute) : les tâches du jour à l'heure
 //!   choisie, les événements de dashu et les cours des agendas iCal quelques
 //!   minutes avant. Chacun ne part qu'une fois (`push_sent`).
+//! * Les validations de mise à jour (`crate::validation`) passent par la même
+//!   boucle : leurs notifications partent à l'administrateur, une fois.
 //! * Ni l'API, ni le connecteur, ni Hermès ne déclenchent de notification.
 
 pub mod crypto;
@@ -383,6 +385,11 @@ fn day_href(ts: i64) -> String {
 /// encore parti.
 pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
     let db = &state.db;
+    // Les validations de mise à jour (src/validation) : leur échec ne bloque
+    // pas les rappels.
+    if let Err(error) = crate::validation::remind(state, now).await {
+        tracing::warn!("validation : notifications en échec ({error:#})");
+    }
     let users = sqlx::query!(
         r#"SELECT DISTINCT u.id AS "id!", u.remind_tasks_hour, u.remind_events, u.remind_courses
            FROM users u JOIN push_subscriptions p ON p.user_id = u.id"#

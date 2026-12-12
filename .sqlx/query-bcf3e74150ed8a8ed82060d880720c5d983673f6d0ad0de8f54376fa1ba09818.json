@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT statut, reponse FROM validations WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "statut",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "reponse",
+        "ordinal": 1,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "bcf3e74150ed8a8ed82060d880720c5d983673f6d0ad0de8f54376fa1ba09818"
+}

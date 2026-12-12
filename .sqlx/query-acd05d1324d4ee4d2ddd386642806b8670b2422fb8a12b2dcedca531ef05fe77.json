@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE validations SET statut = ?, reponse = ?, repondu_le = ?\n         WHERE id = ? AND statut = 'attente' AND expire_le > ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "acd05d1324d4ee4d2ddd386642806b8670b2422fb8a12b2dcedca531ef05fe77"
+}

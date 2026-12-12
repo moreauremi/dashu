@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM validations WHERE cree_le < ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "1f0bb6fabe3d5ab2717060bba3da2ffb54aafe047e49fd1a72d9511c06aedbd1"
+}

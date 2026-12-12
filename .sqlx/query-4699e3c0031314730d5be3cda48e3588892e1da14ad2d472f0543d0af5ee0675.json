@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", genre, octets FROM validations\n           WHERE statut = 'attente' AND notifie_le IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "genre",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "octets",
+        "ordinal": 2,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "4699e3c0031314730d5be3cda48e3588892e1da14ad2d472f0543d0af5ee0675"
+}

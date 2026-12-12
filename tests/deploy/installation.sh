@@ -166,9 +166,17 @@ grep -qx 'FILES_DIR=/srv/dashu/fichiers' /etc/dashu/dashu.env || fail "fichiers 
 systemctl is-active --quiet dashu-worker || fail "service de conversion arrêté"
 systemctl is-enabled --quiet dashu-backup.timer || fail "sauvegarde nocturne non programmée"
 [ "$(cat /etc/dashu/source)" = binaire ] || fail "mode de mise à jour"
-for s in dashu-update dashu-backup dashu-restore dashu-admin dashu-compte dashu-quota dashu-tools; do
+for s in dashu-update dashu-backup dashu-restore dashu-admin dashu-compte dashu-quota dashu-tools dashu-validation; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done
+# dashu-validation, comme l'agent de l'hôte le lance : dépôt (octets sur
+# l'entrée standard), lecture, annulation, puis plus rien à lire.
+VID=abababababababababababababababab
+printf '{"v":1,"genre":"enregistrement","id":"%s"}' "$VID" |
+  dashu-validation deposer "$VID" "$(($(date +%s) + 600))" >/dev/null || fail "dashu-validation deposer"
+[ "$(dashu-validation lire "$VID")" = attente ] || fail "dashu-validation lire"
+dashu-validation annuler "$VID" >/dev/null || fail "dashu-validation annuler"
+if dashu-validation lire "$VID" >/dev/null 2>&1; then fail "dashu-validation lit une demande annulée"; fi
 [ "$(grep -cF '# PATH ajouté par dashu' /root/.bashrc)" = 1 ] || fail "PATH de root non ajouté (ou doublé) dans /root/.bashrc"
 [ -f /opt/dashu/share/deploy/hermes/SKILL.md ] || fail "fichiers d'Hermès absents de /opt/dashu/share"
 # Sortie lue en entier : un grep -q dans le tube couperait dashu-admin

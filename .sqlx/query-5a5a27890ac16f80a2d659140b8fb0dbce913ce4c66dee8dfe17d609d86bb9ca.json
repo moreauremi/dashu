@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE validations SET statut = ?, resultat = ?\n         WHERE id = ? AND genre = 'demande' AND statut = 'oui'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5a5a27890ac16f80a2d659140b8fb0dbce913ce4c66dee8dfe17d609d86bb9ca"
+}

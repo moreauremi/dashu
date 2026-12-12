@@ -1,0 +1,32 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT genre, statut, expire_le FROM validations WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "genre",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "statut",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "expire_le",
+        "ordinal": 2,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "59dcf4928855783050a06b7beff7cfb7a621b18c01664c35b62fc1c2356e4126"
+}

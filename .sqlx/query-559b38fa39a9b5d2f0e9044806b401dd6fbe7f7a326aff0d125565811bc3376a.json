@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!\", statut, octets, resultat FROM validations\n           WHERE statut IN ('faite', 'echouee', 'refusee') AND resultat_notifie_le IS NULL\n             AND expire_le > ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "statut",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "octets",
+        "ordinal": 2,
+        "type_info": "Blob"
+      },
+      {
+        "name": "resultat",
+        "ordinal": 3,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "559b38fa39a9b5d2f0e9044806b401dd6fbe7f7a326aff0d125565811bc3376a"
+}

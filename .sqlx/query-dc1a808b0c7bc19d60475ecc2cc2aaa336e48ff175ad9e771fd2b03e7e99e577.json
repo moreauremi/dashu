@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE validations SET statut = 'annulee' WHERE id = ? AND statut IN ('attente', 'oui', 'non')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "dc1a808b0c7bc19d60475ecc2cc2aaa336e48ff175ad9e771fd2b03e7e99e577"
+}

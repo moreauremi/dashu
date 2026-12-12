@@ -11,6 +11,7 @@
 //!   dashu tools list|grant|revoke   accès aux outils réservés (voir src/registry.rs)
 //!   dashu allowed-emails from-env   range ALLOWED_EMAILS dans la base (voir src/instance.rs)
 //!   dashu memoire …              mémoire commune de Claude (voir src/memoire)
+//!   dashu validation …           relais des validations de mise à jour (voir src/validation)
 //!   dashu demo-export <dossier>  démo statique (feature `demo`, voir src/demo)
 
 use std::net::SocketAddr;
@@ -51,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         ["memoire", rest @ ..] => dashu::memoire::cli::run(rest).await,
+        ["validation", rest @ ..] => validation(rest).await,
         ["tools", "list"] => tools_list().await,
         ["tools", "grant", email, tool] => tools_grant(email, tool, true).await,
         ["tools", "revoke", email, tool] => tools_grant(email, tool, false).await,
@@ -86,6 +88,7 @@ async fn main() -> anyhow::Result<()> {
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)
   dashu memoire …              mémoire commune de Claude (service, jetons, réindexation)
+  dashu validation …           relais des validations de mise à jour (appelé par dashu-validation)
   dashu version                affiche la version et le commit
   dashu demo-export <dossier> [--base /demo]   démo statique (binaire construit avec --features demo)"
             );
@@ -361,6 +364,27 @@ async fn database() -> anyhow::Result<sqlx::SqlitePool> {
     db::connect(&url)
         .await
         .with_context(|| format!("ouverture de la base {url}"))
+}
+
+/// `dashu validation deposer|lire|resultat|annuler` : ce que l'agent de
+/// l'hôte commande (voir `dashu::validation`). Un refus : le motif sur la
+/// sortie d'erreur, code 1, rien sur la sortie standard.
+async fn validation(args: &[&str]) -> anyhow::Result<()> {
+    let pool = database().await?;
+    let result = dashu::validation::cli::executer(
+        &pool,
+        args,
+        &mut std::io::stdin().lock(),
+        &mut std::io::stdout(),
+        dashu::time::now(),
+    )
+    .await;
+    pool.close().await;
+    if let Err(error) = result {
+        eprintln!("{error:#}");
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 /// `dashu tools list` : les outils réservés et, pour chacun, les comptes

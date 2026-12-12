@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO validations (id, genre, octets, cree_le, expire_le) VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "f67b6f8e67e460e8f751e469f1dbb8d49c29102725d92971fd7d12a348b36305"
+}

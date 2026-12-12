@@ -3,7 +3,11 @@
 // Servi par dashu à /sw.js, une adresse fixe : il couvre tout le site. Il ne
 // met rien en cache et ne voit passer aucune requête : il reçoit seulement
 // les notifications (chiffrées par le serveur, déchiffrées par le navigateur)
-// et ouvre la page qu'elles désignent, sur ce site seulement.
+// et ouvre la page qu'elles désignent : ce site, et une seule autre origine,
+// la page de validation des mises à jour (src/validation).
+
+// La seule origine, en plus de dashu, qu'une notification ouvre.
+const VALIDER_ORIGIN = "https://valider.dashu.dev";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
@@ -28,6 +32,12 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = new URL((event.notification.data && event.notification.data.url) || "/", self.location.origin);
+  // La page de validation : une nouvelle fenêtre, jamais une fenêtre de
+  // dashu déjà ouverte (on ne la dirige pas hors de son site).
+  if (target.origin === VALIDER_ORIGIN) {
+    event.waitUntil(self.clients.openWindow(target.href));
+    return;
+  }
   // Jamais une autre adresse que ce site.
   if (target.origin !== self.location.origin) return;
   event.waitUntil(

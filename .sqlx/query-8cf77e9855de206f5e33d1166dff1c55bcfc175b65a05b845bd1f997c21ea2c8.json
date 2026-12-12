@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE validations SET notifie_le = ? WHERE id = ? AND notifie_le IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8cf77e9855de206f5e33d1166dff1c55bcfc175b65a05b845bd1f997c21ea2c8"
+}

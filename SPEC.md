@@ -3760,13 +3760,13 @@ Page publiée (`tests/deploy/valider.sh`, contre un faux `curl` et un dépôt gi
 
 dashu (`tests/validation.rs`) :
 
-- [ ] `deposer` range les octets tels quels et annule la demande active précédente ; un id ou une date invalides sont refusés (test : `validation_deposer`)
-- [ ] `GET /validation/<id>` rend les octets exacts, `Access-Control-Allow-Origin: https://valider.dashu.dev`, `no-store` ; 404 pour un id inconnu, annulé ou expiré (test : `validation_get_cors`)
-- [ ] `POST /validation/<id>` : une seule réponse (409 ensuite), 413 au-delà de 8 Kio, 404 hors ligne active, champs vérifiés par leur forme, 429 au-delà de 10 par minute ; aucun cookie lu ni posé (test : `validation_reponse`)
-- [ ] `lire` rend une ligne aux formats prévus, et rien d'autre (test : `validation_lire`)
-- [ ] La notification part une fois, aux appareils de l'administrateur seulement, avec l'adresse `https://valider.dashu.dev/#<id>` ; le résultat part une fois (test : `validation_notification`)
-- [ ] Le service worker n'ouvre que dashu et `https://valider.dashu.dev`, celle-ci par `openWindow` seulement (test : `validation_service_worker`)
-- [ ] La CSP des pages de dashu ne change pas (test : `tests/headers.rs` passe sans modification)
+- [x] `deposer` range les octets tels quels et annule la demande active précédente ; un id ou une date invalides sont refusés (test : `validation_deposer`)
+- [x] `GET /validation/<id>` rend les octets exacts, `Access-Control-Allow-Origin: https://valider.dashu.dev`, `no-store` ; 404 pour un id inconnu, annulé ou expiré (test : `validation_get_cors`)
+- [x] `POST /validation/<id>` : une seule réponse (409 ensuite), 413 au-delà de 8 Kio, 404 hors ligne active, champs vérifiés par leur forme, 429 au-delà de 10 par minute ; aucun cookie lu ni posé (test : `validation_reponse`)
+- [x] `lire` rend une ligne aux formats prévus, et rien d'autre (test : `validation_lire`)
+- [x] La notification part une fois, aux appareils de l'administrateur seulement, avec l'adresse `https://valider.dashu.dev/#<id>` ; le résultat part une fois (test : `validation_notification`)
+- [x] Le service worker n'ouvre que dashu et `https://valider.dashu.dev`, celle-ci par `openWindow` seulement (test : `validation_service_worker`)
+- [x] La CSP des pages de dashu ne change pas (test : `tests/headers.rs` passe sans modification)
 
 Page et essais sur place :
 

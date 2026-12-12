@@ -5,128 +5,15 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex};
-
-use axum::body::Bytes;
-use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use common::{ALICE, BOB, Client, TestApp};
+use common::{
+    ALICE, BOB, Client, Device, Got, TestApp, decrypt, device, fake_service, subscription,
+};
 use dashu::time;
-use ring::rand::{SecureRandom, SystemRandom};
-use ring::{aead, agreement, hkdf, signature};
+use ring::signature;
 use serde_json::json;
-
-/// Ce que le faux service a reçu : chemin, en-têtes, corps.
-type Got = Arc<Mutex<Vec<(String, HeaderMap, Vec<u8>)>>>;
-
-/// Démarre le faux service : 201 pour tout, 410 sous `/gone`.
-async fn fake_service(app: &TestApp) -> (String, Got) {
-    let got: Got = Arc::default();
-    let seen = got.clone();
-    let router = axum::Router::new().route(
-        "/{*rest}",
-        axum::routing::post(move |uri: Uri, headers: HeaderMap, body: Bytes| {
-            let seen = seen.clone();
-            async move {
-                seen.lock()
-                    .unwrap()
-                    .push((uri.path().to_string(), headers, body.to_vec()));
-                if uri.path().starts_with("/gone") {
-                    StatusCode::GONE
-                } else {
-                    StatusCode::CREATED
-                }
-            }
-        }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    app.state
-        .push
-        .test_origins
-        .write()
-        .unwrap()
-        .push(origin.clone());
-    (origin, got)
-}
-
-/// Un appareil : sa clé de chiffrement (utilisable une fois) et son secret.
-struct Device {
-    private: Option<agreement::EphemeralPrivateKey>,
-    public: Vec<u8>,
-    auth: [u8; 16],
-}
-
-fn device() -> Device {
-    let rng = SystemRandom::new();
-    let private = agreement::EphemeralPrivateKey::generate(&agreement::ECDH_P256, &rng).unwrap();
-    let public = private.compute_public_key().unwrap().as_ref().to_vec();
-    let mut auth = [0u8; 16];
-    rng.fill(&mut auth).unwrap();
-    Device {
-        private: Some(private),
-        public,
-        auth,
-    }
-}
-
-fn subscription(endpoint: &str, device: &Device) -> serde_json::Value {
-    json!({
-        "endpoint": endpoint,
-        "keys": {
-            "p256dh": URL_SAFE_NO_PAD.encode(&device.public),
-            "auth": URL_SAFE_NO_PAD.encode(device.auth),
-        }
-    })
-}
-
-struct Len(usize);
-impl hkdf::KeyType for Len {
-    fn len(&self) -> usize {
-        self.0
-    }
-}
-fn derive(salt: &[u8], ikm: &[u8], info: &[&[u8]], len: usize) -> Vec<u8> {
-    let mut out = vec![0u8; len];
-    hkdf::Salt::new(hkdf::HKDF_SHA256, salt)
-        .extract(ikm)
-        .expand(info, Len(len))
-        .unwrap()
-        .fill(&mut out)
-        .unwrap();
-    out
-}
-
-/// Déchiffre comme l'appareil (RFC 8291), indépendamment du serveur.
-fn decrypt(device: &mut Device, message: &[u8]) -> serde_json::Value {
-    let salt = &message[..16];
-    let id_len = message[20] as usize;
-    let as_public = &message[21..21 + id_len];
-    let mut record = message[21 + id_len..].to_vec();
-    let peer = agreement::UnparsedPublicKey::new(&agreement::ECDH_P256, as_public);
-    let ikm = agreement::agree_ephemeral(device.private.take().unwrap(), &peer, |secret| {
-        derive(
-            &device.auth,
-            secret,
-            &[b"WebPush: info\0", &device.public, as_public],
-            32,
-        )
-    })
-    .unwrap();
-    let cek = derive(salt, &ikm, &[b"Content-Encoding: aes128gcm\0"], 16);
-    let nonce = derive(salt, &ikm, &[b"Content-Encoding: nonce\0"], 12);
-    let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_128_GCM, &cek).unwrap());
-    let plain = key
-        .open_in_place(
-            aead::Nonce::try_assume_unique_for_key(&nonce).unwrap(),
-            aead::Aad::empty(),
-            &mut record,
-        )
-        .unwrap();
-    serde_json::from_slice(&plain[..plain.len() - 1]).unwrap()
-}
 
 async fn count(app: &TestApp, sql: &str) -> i64 {
     sqlx::query_scalar(sql)

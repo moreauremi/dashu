@@ -34,6 +34,7 @@ pub mod tasks;
 pub mod time;
 pub mod tools;
 pub mod trash;
+pub mod validation;
 pub mod web;
 
 /// Vrai dans le binaire de la démo statique (feature `demo`) : les gabarits
@@ -194,6 +195,24 @@ pub fn build_router(state: AppState) -> Router {
     });
     let share_limit =
         || GovernorLayer::new(share_config.clone()).error_handler(files::share::too_many_requests);
+    // Validation des mises à jour : 10 requêtes par minute et par adresse IP
+    // (dix d'abord, une de plus toutes les 6 s), pour les deux routes ensemble.
+    let validation_config = Arc::new(
+        GovernorConfigBuilder::default()
+            .period(Duration::from_secs(6))
+            .burst_size(10)
+            .key_extractor(auth::ratelimit::ClientIp)
+            .finish()
+            .expect("configuration du limiteur valide"),
+    );
+    let validation_limiter = validation_config.limiter().clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(300));
+        loop {
+            tick.tick().await;
+            validation_limiter.retain_recent();
+        }
+    });
 
     // --- Routes qui passent par la session et la protection CSRF ----------
     let app = Router::new()
@@ -628,6 +647,14 @@ pub fn build_router(state: AppState) -> Router {
         .merge(app)
         .layer(from_fn(web::error::error_pages))
         .merge(api::router())
+        // Validation des mises à jour : deux routes publiques (sans session
+        // ni CSRF), leurs erreurs restent du texte lisible par la page.
+        .merge(
+            validation::routes::router().layer(
+                GovernorLayer::new(validation_config)
+                    .error_handler(validation::routes::too_many_requests),
+            ),
+        )
         // Connecteur Claude (MCP) : comme l'API, sans session ni CSRF.
         .merge(mcp::router())
         // OAuth : découverte, enregistrement, jetons (sans session ni cookie).

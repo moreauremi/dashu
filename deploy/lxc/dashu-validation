@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Validation des mises à jour sur l'iPhone (SPEC, « dashu — Validation des
+# mises à jour sur l'iPhone »), en root dans le conteneur. C'est la seule
+# porte de l'agent de l'hôte (`dashu-valideur`) vers dashu, par
+# `pct exec <dashu> -- /usr/local/sbin/dashu-validation …` :
+#
+#   dashu-validation deposer <id> <expire>   les octets de la demande, sur
+#                                            l'entrée standard (16 Kio au plus)
+#   dashu-validation lire <id>               une ligne : attente, non,
+#                                            oui <4 champs> ou cle <3 champs>
+#   dashu-validation resultat <id> <faite|echouee|refusee>
+#                                            le texte du résultat, sur l'entrée
+#                                            standard (2 Kio au plus)
+#   dashu-validation annuler <id>
+#
+# C'est la commande `dashu validation` du binaire, lancée comme le service :
+# sous l'utilisateur dashu (une base ouverte en root laisserait des fichiers
+# que dashu ne pourrait plus écrire), avec sa configuration (DATABASE_URL).
+# dashu relaie seulement : il range, rend et notifie, sans clé ni
+# vérification ; chaque entrée est contrôlée par le binaire (identifiant de
+# 32 caractères hexadécimaux, date, forme des octets) avant tout usage.
+# Hors de dashu-admin, qui garde ses six actions : Hermès n'y a pas accès.
+set -euo pipefail
+# PATH complet : le shell de `pct exec` et runuser en donnent un sans
+# /usr/local/bin ni /usr/local/sbin.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+ENV_FILE="${DASHU_ENV_FILE:-/etc/dashu/dashu.env}"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "dashu-validation se lance en root." >&2
+  exit 2
+fi
+
+# Chemin complet aussi après runuser, qui remet son propre PATH. L'entrée
+# standard passe telle quelle.
+exec runuser -u dashu -- sh -c 'set -a; . "$0"; exec /usr/local/bin/dashu validation "$@"' "$ENV_FILE" "$@"

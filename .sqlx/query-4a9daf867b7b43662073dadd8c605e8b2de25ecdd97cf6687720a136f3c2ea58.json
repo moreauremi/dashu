@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT octets FROM validations\n         WHERE id = ? AND statut NOT IN ('annulee', 'expiree') AND expire_le > ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "octets",
+        "ordinal": 0,
+        "type_info": "Blob"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4a9daf867b7b43662073dadd8c605e8b2de25ecdd97cf6687720a136f3c2ea58"
+}
