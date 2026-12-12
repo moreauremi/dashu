@@ -6,7 +6,7 @@
 //! | --- | --- |
 //! | `GET /api/notes`, `/api/notes/{slug}`, `/api/graphe`, `/api/contexte` | lecture |
 //! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture |
-//! | `GET /api/quota`, `/api/vault.zip` | lecture |
+//! | `GET /api/quota`, `/api/vault.zip`, `/api/historique` | lecture |
 //! | `POST /api/runs`, `POST /api/quota` | journal |
 //!
 //! L'identifiant d'un run (`AAAA-MM-JJ/HHMMSS-agent`) contient une barre :
@@ -31,7 +31,7 @@ use super::{Jeton, Service};
 use crate::export::zip::{ZipWriter, dos_time};
 use crate::mcp::rpc::http_error;
 use crate::memoire::index::{self, Recherche};
-use crate::memoire::modele::{QuotaReleve, RUN_TAILLE_MAX, Scope};
+use crate::memoire::modele::{HISTORIQUE_JOURS_MAX, QuotaReleve, RUN_TAILLE_MAX, Scope};
 use crate::memoire::{quota, runs};
 
 type Etat = State<Arc<Service>>;
@@ -53,6 +53,7 @@ pub fn routes() -> Router<Arc<Service>> {
         )
         .route("/api/quota", get(etat_quota).post(releve_quota))
         .route("/api/vault.zip", get(vault_zip))
+        .route("/api/historique", get(historique))
 }
 
 fn interne(error: impl std::fmt::Display) -> Response {
@@ -271,6 +272,63 @@ async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request)
         Err(runs::ErreurRun::Invalide(m)) => Err(http_error(StatusCode::BAD_REQUEST, &m)),
         Err(runs::ErreurRun::Interne(e)) => Err(interne(format!("{e:#}"))),
     }
+}
+
+/// 1er janvier 2100 : au-delà, une date est une erreur.
+const DATE_MAX: i64 = 4_102_444_800;
+
+#[derive(Deserialize)]
+struct ParamsHistorique {
+    depuis: Option<String>,
+    jusqua: Option<String>,
+    compte: Option<String>,
+}
+
+/// `GET /api/historique?depuis=&jusqua=&compte=` : l'usage par jour et par
+/// étiquettes (voir `runs::historique`). Dates en secondes Unix, `jusqua`
+/// exclu ; par défaut, les `HISTORIQUE_JOURS_MAX` derniers jours. Ni tâche,
+/// ni rapport, ni transcription.
+async fn historique(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Query(p): Query<ParamsHistorique>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let refus = |m: &str| http_error(StatusCode::BAD_REQUEST, m);
+    let entier = |v: &Option<String>, nom: &str| -> Result<Option<i64>, Response> {
+        match v.as_deref().filter(|v| !v.is_empty()) {
+            None => Ok(None),
+            Some(v) => v
+                .parse::<i64>()
+                .ok()
+                .filter(|n| (0..=DATE_MAX).contains(n))
+                .map(Some)
+                .ok_or_else(|| refus(&format!("{nom} : secondes Unix attendues"))),
+        }
+    };
+    let periode = HISTORIQUE_JOURS_MAX * 86_400;
+    let jusqua = entier(&p.jusqua, "jusqua")?.unwrap_or_else(|| crate::time::now() + 1);
+    let depuis = entier(&p.depuis, "depuis")?.unwrap_or((jusqua - periode).max(0));
+    if depuis >= jusqua || jusqua - depuis > periode {
+        return Err(refus(&format!(
+            "période invalide : depuis < jusqua, {HISTORIQUE_JOURS_MAX} jours au plus"
+        )));
+    }
+    let compte = p.compte.as_deref().filter(|c| !c.is_empty());
+    if let Some(c) = compte {
+        let connu = quota::compte_valide(c)
+            && s.comptes
+                .autorises
+                .as_ref()
+                .is_none_or(|liste| liste.iter().any(|a| a == c));
+        if !connu {
+            return Err(refus("compte inconnu"));
+        }
+    }
+    let h = runs::historique(&s.pool, depuis, jusqua, compte)
+        .await
+        .map_err(interne)?;
+    Ok(Json(h).into_response())
 }
 
 fn trop_gros() -> Response {

@@ -22,4 +22,5 @@ pub mod pages;
 pub mod quota;
 pub mod runs;
 pub mod serveur;
+pub mod usage;
 pub mod vault;

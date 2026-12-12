@@ -304,6 +304,9 @@ publier() { # publier <archive> : dans le faux dépôt, avec son empreinte
 
 # Archive dont le binaire est un petit script : il répond « dashu <version> »
 # à `dashu version` et, sauf s'il doit échouer, lance le vrai binaire.
+# « non » : la version écrit dans l'index (comme une migration), note qu'elle
+# l'a fait dans /var/lib/memoire/trace-maj-ratee, puis ne démarre pas ; le
+# retour arrière doit remettre l'index d'avant.
 archive_modifiee() { # archive_modifiee <version> <démarre: oui|non> <sortie>
   local d="$WORK/modif"
   rm -rf "$d" && mkdir -p "$d"
@@ -312,7 +315,7 @@ archive_modifiee() { # archive_modifiee <version> <démarre: oui|non> <sortie>
   if [ "$2" = oui ]; then
     printf '#!/bin/sh\n[ "$1" = version ] && { echo "dashu %s"; exit 0; }\nexec /opt/memoire-essai-reel "$@"\n' "$1" >"$d/dashu/dashu"
   else
-    printf '#!/bin/sh\n[ "$1" = version ] && { echo "dashu %s"; exit 0; }\n[ "$1" = backup ] && exec /opt/memoire-essai-reel "$@"\nexit 1\n' "$1" >"$d/dashu/dashu"
+    printf '#!/bin/sh\n[ "$1" = version ] && { echo "dashu %s"; exit 0; }\n[ "$1" = backup ] && exec /opt/memoire-essai-reel "$@"\nsqlite3 /var/lib/memoire/index.db "CREATE TABLE IF NOT EXISTS trace_maj_ratee (x)" && touch /var/lib/memoire/trace-maj-ratee\nexit 1\n' "$1" >"$d/dashu/dashu"
   fi
   chmod 755 "$d/dashu/dashu"
   tar -czf "$3" -C "$d" dashu
@@ -479,7 +482,7 @@ DEBUT="$(date +%s)"
 {
   jq -nc --argjson d "$DEBUT" '{memoire_run:{compte:"perso",agent_type:"Explore",modele:"ci",effort:"low",titre:"Run d essai de la CI",statut:"ok",debut:$d,fin:($d+5),outils:1,tokens:10}}'
   jq -nc '{type:"user",message:{role:"user",content:"Fais un essai"}}'
-  jq -nc '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"Essai terminé."}]}}'
+  jq -nc '{type:"assistant",message:{id:"msg_ci",model:"claude-ci",role:"assistant",content:[{type:"text",text:"Essai terminé."}],usage:{input_tokens:3,output_tokens:4}}}'
 } >"$WORK/run.jsonl"
 [ "$(code "$JETON_JOURNAL" POST /api/runs -H 'Content-Type: application/x-ndjson' --data-binary @"$WORK/run.jsonl")" = 201 ] ||
   fail "POST /api/runs : $(sed -E 's/mem_[0-9a-f]{16,}/mem_…/g' "$WORK/corps")"
@@ -489,6 +492,10 @@ jq -e 'map(select(.titre == "Run d essai de la CI")) | length == 1' "$WORK/corps
 RUN_ID="$(jq -r '.[0].id' "$WORK/corps")"
 [ "$(code "$JETON_LECTURE" GET "/api/runs/$RUN_ID")" = 200 ] && grep -q 'Essai terminé' "$WORK/corps" || fail "le détail du run ne rend pas son rapport"
 find /srv/memoire/runs -name run.md | grep -q . || fail "le run n'est pas rangé sur le disque"
+# Index 0002 joué : l'usage du run est compté, l'historique répond.
+jq -e '.usage.entree == 3 and .usage.sortie == 4' "$WORK/corps" >/dev/null || fail "usage du run absent (migration 0002 ?) : $(cat "$WORK/corps")"
+[ "$(code "$JETON_LECTURE" GET /api/historique)" = 200 ] || fail "GET /api/historique"
+jq -e '.lignes | map(select(.modele == "claude-ci")) | length == 1' "$WORK/corps" >/dev/null || fail "historique : $(cat "$WORK/corps")"
 # Au plus quatre comptes distincts quand MEMOIRE_COMPTES n'est pas réglé.
 for c in essai-a essai-b essai-c; do
   [ "$(code "$JETON_JOURNAL" POST /api/quota -H 'Content-Type: application/json' --data "$(jq -c --arg c "$c" '.compte = $c' <<<"$RELEVE")")" = 200 ] || fail "compte $c refusé"
@@ -600,6 +607,12 @@ grep -q "retour à la précédente" "$WORK/maj.log" || fail "pas de retour arri�
 grep -q "L'ancienne version répond de nouveau" "$WORK/maj.log" || fail "memoire-update ne dit pas que l'ancienne version répond"
 [ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "ancienne version non remise"
 attendre_sante || fail "/health après le retour arrière"
+# L'index est l'instantané d'avant : la table écrite par la version ratée a disparu.
+[ -f /var/lib/memoire/trace-maj-ratee ] || fail "la version ratée n'a pas pu écrire dans l'index (sqlite3 ?)"
+[ "$(sqlite3 -readonly /var/lib/memoire/index.db "SELECT COUNT(*) FROM sqlite_master WHERE name = 'trace_maj_ratee'")" = 0 ] ||
+  fail "le retour arrière n'a pas remis l'instantané de l'index"
+[ "$(sqlite3 -readonly /var/lib/memoire/index.db "SELECT COUNT(*) FROM _sqlx_migrations WHERE version = 2 AND success = 1")" = 1 ] ||
+  fail "migration 0002 absente de l'index remis"
 appel "$JETON_LECTURE" lire '{"slugs":["essai-ci-2"]}' | reussi || fail "lire après le retour arrière"
 
 etape "7 bis. memoire-update --commit (section update-commit)"

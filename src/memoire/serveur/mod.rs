@@ -176,8 +176,23 @@ impl Service {
         runs::retention(&self.pool, &self.runs, now, jours, plafond).await
     }
 
-    /// Le balayage toutes les `rescan`, la rétention toutes les 24 h.
+    /// Calcule l'usage des runs reçus avant la migration 0002 (voir
+    /// `runs::rattraper_usage`).
+    pub async fn rattraper_usage(&self) -> anyhow::Result<usize> {
+        runs::rattraper_usage(&self.pool, &self.runs).await
+    }
+
+    /// Le balayage toutes les `rescan`, la rétention toutes les 24 h, et une
+    /// fois au démarrage le rattrapage de l'usage des runs.
     pub fn lancer_taches_de_fond(self: &Arc<Self>) {
+        let service = Arc::downgrade(self);
+        tokio::spawn(async move {
+            if let Some(service) = service.upgrade()
+                && let Err(error) = service.rattraper_usage().await
+            {
+                tracing::warn!("rattrapage de l'usage des runs : {error:#}");
+            }
+        });
         let service = Arc::downgrade(self);
         let periode = self.config.rescan;
         tokio::spawn(async move {

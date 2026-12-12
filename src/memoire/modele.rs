@@ -697,6 +697,73 @@ pub struct RunResume {
     pub outils: i64,
     #[serde(default)]
     pub tokens: i64,
+    /// Les tokens du run par catégorie, lus dans sa transcription ; absent
+    /// tant que le service ne l'a pas encore calculé (rattrapage).
+    #[serde(default)]
+    pub usage: Option<UsageTotaux>,
+}
+
+/// Des tokens comptés par catégorie (réponses de l'API dans une
+/// transcription, dédoublonnées par identifiant de message).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsageTotaux {
+    /// Réponses comptées.
+    pub messages: i64,
+    /// Entrée hors cache.
+    pub entree: i64,
+    /// Sortie, réflexion comprise.
+    pub sortie: i64,
+    /// Dont réflexion.
+    pub reflexion: i64,
+    /// Cache écrit pour 5 minutes.
+    pub cache_5m: i64,
+    /// Cache écrit pour 1 heure.
+    pub cache_1h: i64,
+    /// Cache lu.
+    pub cache_lu: i64,
+    pub recherches_web: i64,
+}
+
+/// Lignes au plus dans une réponse de `GET /api/historique`.
+pub const HISTORIQUE_LIGNES_MAX: i64 = 10_000;
+/// Période couverte au plus par `GET /api/historique` (et par défaut).
+pub const HISTORIQUE_JOURS_MAX: i64 = 366;
+
+/// Une ligne de `GET /api/historique` : des nombres et des étiquettes,
+/// jamais de texte de tâche, de rapport ni de transcription.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoriqueLigne {
+    /// Début du jour (UTC), en secondes Unix.
+    pub jour: i64,
+    /// Modèle de l'API, suivi de « (fast) » en mode rapide.
+    pub modele: String,
+    /// `standard` ou `long` (voir `usage::PALIER_LONG_SEUIL`).
+    pub palier: String,
+    pub compte: String,
+    pub agent: String,
+    pub effort: String,
+    pub statut: String,
+    /// Runs distincts de la ligne (un run à deux modèles compte dans deux
+    /// lignes).
+    pub runs: i64,
+    /// Durées cumulées des runs (secondes).
+    pub duree: i64,
+    pub outils: i64,
+    #[serde(flatten)]
+    pub usage: UsageTotaux,
+}
+
+/// La réponse de `GET /api/historique`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Historique {
+    pub depuis: i64,
+    pub jusqua: i64,
+    pub lignes: Vec<HistoriqueLigne>,
+    /// Plus de `HISTORIQUE_LIGNES_MAX` lignes : la fin est coupée.
+    pub tronque: bool,
 }
 
 /// Un run complet.

@@ -1996,3 +1996,219 @@ async fn un_releve_plus_haut_passe_malgre_le_repit_d_une_minute() {
     // Le même chiffre dans la minute : ignoré (répit).
     assert!(!enregistrer(pool, &q(40.0), NOW + 50).await.unwrap());
 }
+
+// ---------------------------------------------------------------------
+// Historique : usage par run (migration 0002) et `GET /api/historique`
+// ---------------------------------------------------------------------
+
+/// Un dépôt avec trois réponses de l'API : `m1` répétée sur deux lignes,
+/// une réponse `<synthetic>`, et `m2` au palier long.
+fn depot_avec_usage(debut: i64, agent: &str) -> String {
+    let mut out = depot(debut, agent);
+    let lignes = [
+        json!({ "type": "assistant", "message": { "id": "m1", "model": "claude-opus", "role": "assistant",
+            "content": [{ "type": "text", "text": "Premier bloc." }],
+            "usage": { "input_tokens": 10, "output_tokens": 50, "output_tokens_details": { "thinking_tokens": 20 },
+                "cache_creation_input_tokens": 300,
+                "cache_creation": { "ephemeral_5m_input_tokens": 100, "ephemeral_1h_input_tokens": 200 },
+                "cache_read_input_tokens": 1000, "server_tool_use": { "web_search_requests": 1 } } } }),
+        json!({ "type": "assistant", "message": { "id": "m1", "model": "claude-opus", "role": "assistant",
+            "content": [{ "type": "tool_use", "id": "t2", "name": "Read", "input": {} }],
+            "usage": { "input_tokens": 10, "output_tokens": 50, "cache_read_input_tokens": 1000 } } }),
+        json!({ "type": "assistant", "message": { "id": "s1", "model": "<synthetic>", "role": "assistant",
+            "content": [{ "type": "text", "text": "x" }], "usage": { "input_tokens": 99 } } }),
+        json!({ "type": "assistant", "message": { "id": "m2", "model": "claude-opus", "role": "assistant",
+            "content": [{ "type": "text", "text": "## Rapport\n\nLa page s'affiche bien." }],
+            "usage": { "input_tokens": 5, "output_tokens": 7, "cache_creation_input_tokens": 40,
+                "cache_read_input_tokens": 250000 } } }),
+    ];
+    for l in lignes {
+        out.push_str(&l.to_string());
+        out.push('\n');
+    }
+    out
+}
+
+type LigneUsage = (String, String, i64, i64, i64, i64, i64, i64, i64, i64);
+
+async fn lignes_usage(m: &Mem) -> Vec<LigneUsage> {
+    sqlx::query_as(
+        "SELECT modele, palier, messages, entree, sortie, reflexion, cache_5m, cache_1h, cache_lu,
+                recherches_web FROM usage_runs ORDER BY chemin, modele, palier",
+    )
+    .fetch_all(&m.service.pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn usage_au_depot_rattrapage_reindexation_et_retention() {
+    let m = Mem::new().await;
+    let now = dashu::time::now();
+    let r = deposer(&m, &m.journal, depot_avec_usage(now - 3600, "Explore")).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.texte());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+
+    let attendu: Vec<LigneUsage> = vec![
+        (
+            "claude-opus".into(),
+            "long".into(),
+            1,
+            5,
+            7,
+            0,
+            40,
+            0,
+            250_000,
+            0,
+        ),
+        (
+            "claude-opus".into(),
+            "standard".into(),
+            1,
+            10,
+            50,
+            20,
+            100,
+            200,
+            1000,
+            1,
+        ),
+    ];
+    assert_eq!(lignes_usage(&m).await, attendu);
+    let detail = m.get(&format!("/api/runs/{id}"), &m.lecture).await.json();
+    assert_eq!(detail["usage"]["messages"], 2);
+    assert_eq!(detail["usage"]["cache_lu"], 251_000);
+    let liste = m.get("/api/runs", &m.lecture).await.json();
+    assert_eq!(liste[0]["usage"]["sortie"], 57);
+
+    // Un run reçu avant la migration : usage absent, puis rattrapé.
+    sqlx::query("DELETE FROM usage_runs")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE runs SET usage_calcule = 0")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    let detail = m.get(&format!("/api/runs/{id}"), &m.lecture).await.json();
+    assert!(detail["usage"].is_null(), "{detail}");
+    assert_eq!(m.service.rattraper_usage().await.unwrap(), 1);
+    assert_eq!(lignes_usage(&m).await, attendu);
+    // Déjà fait : rien à refaire.
+    assert_eq!(m.service.rattraper_usage().await.unwrap(), 0);
+
+    // Réindexation : recalculé depuis la transcription, sans doublon.
+    let mut out = Vec::new();
+    dashu::memoire::cli::executer(&m.config, &["reindexer"], &mut out)
+        .await
+        .unwrap();
+    dashu::memoire::cli::executer(&m.config, &["reindexer"], &mut out)
+        .await
+        .unwrap();
+    assert_eq!(lignes_usage(&m).await, attendu);
+    let detail = m.get(&format!("/api/runs/{id}"), &m.lecture).await.json();
+    assert_eq!(detail["usage"]["messages"], 2);
+
+    // Rétention : les lignes partent avec le run.
+    assert_eq!(
+        m.service
+            .retention(now + 200 * 86_400, 90, u64::MAX)
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(lignes_usage(&m).await.is_empty());
+}
+
+#[tokio::test]
+async fn historique_chiffres_seulement_et_parametres_valides() {
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;
+    let now = dashu::time::now();
+    let debut = now - 2 * 86_400;
+    assert_eq!(
+        deposer(&m, &m.journal, depot_avec_usage(debut, "Explore"))
+            .await
+            .status,
+        StatusCode::CREATED
+    );
+    // Sans jeton, ou jeton inconnu : 401 ; en-tête Origin : 403.
+    let r = m
+        .http(Method::GET, "/api/historique", None, Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let r = m
+        .get("/api/historique", &format!("mem_{}", "0".repeat(64)))
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    let req = Request::builder()
+        .uri("/api/historique")
+        .header(header::AUTHORIZATION, format!("Bearer {}", m.lecture))
+        .header(header::ORIGIN, "https://exemple.fr")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(m.envoyer(req).await.status, StatusCode::FORBIDDEN);
+
+    // Les trois portées lisent.
+    for jeton in [&m.lecture, &m.journal, &m.ecriture] {
+        assert_eq!(m.get("/api/historique", jeton).await.status, StatusCode::OK);
+    }
+    let r = m.get("/api/historique", &m.lecture).await;
+    let h = r.json();
+    let lignes = h["lignes"].as_array().unwrap();
+    assert_eq!(lignes.len(), 2, "{h}");
+    assert_eq!(h["tronque"], false);
+    let standard = lignes.iter().find(|l| l["palier"] == "standard").unwrap();
+    assert_eq!(standard["jour"], debut / 86_400 * 86_400);
+    assert_eq!(standard["modele"], "claude-opus");
+    assert_eq!(standard["compte"], "perso");
+    assert_eq!(standard["agent"], "Explore");
+    assert_eq!(standard["effort"], "high");
+    assert_eq!(standard["statut"], "ok");
+    assert_eq!(standard["runs"], 1);
+    assert_eq!(standard["cache_1h"], 200);
+    assert_eq!(standard["reflexion"], 20);
+    // Ni tâche, ni rapport, ni transcription.
+    let texte = r.texte();
+    for interdit in [
+        "Vérifier",
+        "Rapport",
+        "affiche",
+        "Je regarde",
+        "Premier bloc",
+        "titre",
+        "tache",
+    ] {
+        assert!(!texte.contains(interdit), "{interdit} dans {texte}");
+    }
+
+    // Filtres : période et compte.
+    let mm = &m;
+    let vide = |q: String| async move {
+        let m = mm;
+        let r = m.get(&format!("/api/historique?{q}"), &m.lecture).await;
+        assert_eq!(r.status, StatusCode::OK, "{q} : {}", r.texte());
+        r.json()["lignes"].as_array().unwrap().is_empty()
+    };
+    assert!(vide(format!("depuis={}&jusqua={}", debut + 1, now)).await);
+    assert!(!vide(format!("depuis={debut}&jusqua={}", debut + 1)).await);
+    assert!(vide("compte=taff".into()).await);
+    assert!(!vide("compte=perso".into()).await);
+
+    // Paramètres invalides : 400.
+    for q in [
+        "depuis=abc".to_string(),
+        "depuis=-1".into(),
+        "jusqua=1.5".into(),
+        "depuis=10&jusqua=10".into(),
+        "depuis=20&jusqua=10".into(),
+        format!("depuis=0&jusqua={}", 400 * 86_400),
+        "jusqua=99999999999".into(),
+        "compte=autre".into(),
+        "compte=%C3%A9cole".into(),
+        "compte=remi%40example.com".into(),
+    ] {
+        let r = m.get(&format!("/api/historique?{q}"), &m.lecture).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{q}");
+    }
+}

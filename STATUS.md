@@ -912,11 +912,11 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [x] `tests/integration/memoire_dashu.rs` joue l'outil contre le vrai routeur ; aucune écriture vers le service. Tests `l_outil_n_envoie_que_des_lectures_et_n_a_aucune_route_d_ecriture`, `memoire_bout_en_bout::le_service_reel_et_dashu_de_bout_en_bout`.
 - [x] Outil masqué partout (registre, `/go`, réglages des espaces) sans les deux variables. Test `memoire_dashu::sans_reglage_l_outil_n_existe_pas`.
 
-**Historique** (demandé le 12 décembre 2026, plan en 5 étapes dans `SPEC.md`) : rien n'est encore coché.
+**Historique** (demandé le 12 décembre 2026, plan en 5 étapes dans `SPEC.md`) : étape 2 (service) faite.
 
 - [ ] Onglet Historique (puce active sur la vue d'ensemble et sur Runs), seconde rangée « Vue d'ensemble · Runs », 404 sans droit ou sans réglage.
 - [ ] Liste des runs paginée : « Plus anciens » quand la page est pleine, `avant` validé puis transmis au service.
-- [ ] Le service extrait l'usage (migration `0002_usage.sql`), rattrape les runs déjà reçus, garde 90 jours ; `GET /api/historique` ne renvoie ni tâche, ni rapport, ni transcription.
+- [x] Le service extrait l'usage (migration `0002_usage.sql`), rattrape les runs déjà reçus, garde 90 jours ; `GET /api/historique` ne renvoie ni tâche, ni rapport, ni transcription. Tests `usage::tests` (dédoublonnage par `message.id`, `<synthetic>`, cache 5 min / 1 h / repli, réflexion, palier, `fast`, lignes illisibles), `memoire_serveur::usage_au_depot_rattrapage_reindexation_et_retention`, `memoire_serveur::historique_chiffres_seulement_et_parametres_valides`, `runs::tests::usage_d_une_ligne_trop_longue_ignore` ; `tests/deploy/memoire.sh` vérifie l'index 0002 installé et le retour à l'instantané de l'index quand une mise à jour ne démarre pas. Le seuil du palier long (200 000 tokens d'entrée) reste à aligner sur les tarifs (étape 4) ; les jours sont en UTC.
 - [ ] Vue d'ensemble : cartes (runs, part des échecs, tokens par catégorie, taux de cache, durée médiane, coût estimé), barres empilées par jour, répartition par modèle, compte, type d'agent et effort, 10 runs les plus chers.
 - [ ] Graphiques en SVG rendus par le serveur, sans JavaScript, avec un tableau équivalent ; aucun `style="`, aucune violation de CSP.
 - [ ] Prix estimés par `config::AI_PRICES`, toujours accompagnés de « valeur estimée au tarif de l'API : les comptes Pro sont un abonnement, rien n'est facturé ».

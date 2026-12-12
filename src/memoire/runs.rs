@@ -18,6 +18,11 @@
 //! base64 de la transcription). Le dossier est préparé sous
 //! `<runs>/.reception/`, puis renommé : même point de montage.
 //!
+//! **Usage** : les tokens de chaque réponse de l'API (voir `usage`) sont
+//! comptés pendant la lecture du dépôt et rangés dans `usage_runs`. Les runs
+//! reçus avant (`usage_calcule = 0`) sont rattrapés en tâche de fond
+//! (`rattraper_usage`), un à la fois, depuis leur `transcript.jsonl`.
+//!
 //! **Rétention** : au démarrage puis toutes les 24 h, les runs de plus de
 //! `RUNS_RETENTION_JOURS` jours partent, puis les plus anciens jusqu'à
 //! repasser sous `RUNS_QUOTA_OCTETS`.
@@ -36,8 +41,12 @@ use sqlx::SqlitePool;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::Semaphore;
 
-use super::modele::{RUN_TAILLE_MAX, Run, RunResume, slugify};
+use super::modele::{
+    HISTORIQUE_LIGNES_MAX, Historique, HistoriqueLigne, RUN_TAILLE_MAX, Run, RunResume,
+    UsageTotaux, slugify,
+};
 use super::quota::{GardeComptes, compte_valide};
+use super::usage::{Extracteur, UsageRun};
 
 /// Dossier de préparation des dépôts, sous la racine des runs.
 const RECEPTION: &str = ".reception";
@@ -386,6 +395,7 @@ async fn preparer(
     let mut fichiers: Vec<(String, i64, &'static str)> = Vec::new();
     let mut captures_octets: u64 = 0;
     let mut tampon: Vec<u8> = Vec::new();
+    let mut usage = Extracteur::default();
     loop {
         let trop_longue = if meta.is_none() {
             // Première ligne (hors lignes vides) : les métadonnées, qui ne
@@ -437,6 +447,7 @@ async fn preparer(
         if trop_longue {
             continue;
         }
+        usage.ligne(&tampon);
         let Ok(v) = serde_json::from_slice::<Value>(&tampon) else {
             continue;
         };
@@ -505,8 +516,11 @@ async fn preparer(
     let chemin = format!("{jour}/{nom}");
     tokio::fs::rename(tmp, racine.join(&jour).join(&nom)).await?;
 
-    indexer(pool, &chemin, &meta, &fichiers, now).await?;
-    Ok(resume(&chemin, &meta))
+    let usage = usage.usage;
+    indexer(pool, &chemin, &meta, &fichiers, &usage).await?;
+    let mut run = resume(&chemin, &meta);
+    run.usage = Some(super::usage::total(usage.values()));
+    Ok(run)
 }
 
 fn resume(chemin: &str, meta: &MetaRun) -> RunResume {
@@ -522,6 +536,7 @@ fn resume(chemin: &str, meta: &MetaRun) -> RunResume {
         fin: meta.fin,
         outils: meta.outils,
         tokens: meta.tokens,
+        usage: None,
     }
 }
 
@@ -530,10 +545,10 @@ async fn indexer(
     chemin: &str,
     meta: &MetaRun,
     fichiers: &[(String, i64, &str)],
-    _now: i64,
+    usage: &UsageRun,
 ) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
-    indexer_dans(&mut tx, chemin, meta, fichiers).await?;
+    indexer_dans(&mut tx, chemin, meta, fichiers, usage).await?;
     tx.commit().await
 }
 
@@ -542,6 +557,7 @@ async fn indexer_dans(
     chemin: &str,
     meta: &MetaRun,
     fichiers: &[(String, i64, &str)],
+    usage: &UsageRun,
 ) -> sqlx::Result<()> {
     let taille: i64 = fichiers.iter().map(|f| f.1).sum();
     let (id,): (i64,) = sqlx::query_as(
@@ -574,7 +590,118 @@ async fn indexer_dans(
             .execute(&mut *conn)
             .await?;
     }
+    ecrire_usage(conn, chemin, usage).await
+}
+
+/// Remplace l'usage d'un run (ses étiquettes sont reprises de `runs`) et le
+/// marque calculé. Sans run de ce chemin (effacé entre-temps), rien n'est
+/// écrit.
+async fn ecrire_usage(
+    conn: &mut sqlx::SqliteConnection,
+    chemin: &str,
+    usage: &UsageRun,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM usage_runs WHERE chemin = ?")
+        .bind(chemin)
+        .execute(&mut *conn)
+        .await?;
+    for ((modele, palier), t) in usage {
+        sqlx::query(
+            "INSERT INTO usage_runs (chemin, modele, palier, compte, agent, effort, statut, debut,
+                                     duree, outils, messages, entree, sortie, reflexion, cache_5m,
+                                     cache_1h, cache_lu, recherches_web)
+             SELECT chemin, ?, ?, compte, agent, effort, statut, debut, duree, outils,
+                    ?, ?, ?, ?, ?, ?, ?, ?
+             FROM runs WHERE chemin = ?",
+        )
+        .bind(modele)
+        .bind(palier)
+        .bind(t.messages)
+        .bind(t.entree)
+        .bind(t.sortie)
+        .bind(t.reflexion)
+        .bind(t.cache_5m)
+        .bind(t.cache_1h)
+        .bind(t.cache_lu)
+        .bind(t.recherches_web)
+        .bind(chemin)
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::query("UPDATE runs SET usage_calcule = 1 WHERE chemin = ?")
+        .bind(chemin)
+        .execute(&mut *conn)
+        .await?;
     Ok(())
+}
+
+/// L'usage d'une transcription sur le disque, lue ligne à ligne (une ligne
+/// de `ligne_max` octets au plus en mémoire ; une plus longue est ignorée).
+/// Un lien symbolique n'est pas suivi : usage vide.
+async fn usage_du_fichier(chemin: &Path, ligne_max: usize) -> std::io::Result<UsageRun> {
+    let mut usage = Extracteur::default();
+    match tokio::fs::symlink_metadata(chemin).await {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Ok(usage.usage),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(usage.usage),
+        Err(e) => return Err(e),
+    }
+    let mut lecteur = BufReader::with_capacity(64 * 1024, tokio::fs::File::open(chemin).await?);
+    let mut tampon = Vec::new();
+    while let Some(trop_longue) = lire_ligne(
+        &mut lecteur,
+        &mut tampon,
+        ligne_max,
+        None::<&mut BufWriter<tokio::fs::File>>,
+    )
+    .await?
+    {
+        if !trop_longue {
+            usage.ligne(&tampon);
+        }
+    }
+    Ok(usage.usage)
+}
+
+/// Rattrapage : calcule l'usage des runs indexés sans (`usage_calcule = 0`),
+/// un run à la fois, sous le même permis que les dépôts (mémoire bornée).
+/// Rend le nombre de runs traités.
+pub async fn rattraper_usage(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize> {
+    let mut faits = 0;
+    let mut dernier = 0_i64;
+    loop {
+        let suivant: Option<(i64, String)> = sqlx::query_as(
+            "SELECT id, chemin FROM runs WHERE usage_calcule = 0 AND id > ? ORDER BY id LIMIT 1",
+        )
+        .bind(dernier)
+        .fetch_optional(pool)
+        .await?;
+        let Some((id, chemin)) = suivant else {
+            break;
+        };
+        dernier = id;
+        let usage = {
+            let _tour = DEPOTS.acquire().await?;
+            let fichier = dossier(racine, &chemin).join("transcript.jsonl");
+            match usage_du_fichier(&fichier, LIGNE_EXTRACTION_MAX).await {
+                Ok(usage) => usage,
+                // Illisible : compté vide, pour ne pas reboucler dessus.
+                Err(error) => {
+                    tracing::warn!(run = chemin, "usage illisible : {error}");
+                    UsageRun::new()
+                }
+            }
+        };
+        // Une transaction : une rétention ne passe pas entre deux requêtes.
+        let mut tx = pool.begin().await?;
+        ecrire_usage(&mut tx, &chemin, &usage).await?;
+        tx.commit().await?;
+        faits += 1;
+    }
+    if faits > 0 {
+        tracing::info!(runs = faits, "usage des runs rattrapé");
+    }
+    Ok(faits)
 }
 
 #[derive(sqlx::FromRow)]
@@ -590,6 +717,15 @@ struct RunBrut {
     fin: Option<i64>,
     outils: i64,
     tokens: i64,
+    usage_calcule: i64,
+    u_messages: i64,
+    u_entree: i64,
+    u_sortie: i64,
+    u_reflexion: i64,
+    u_cache_5m: i64,
+    u_cache_1h: i64,
+    u_cache_lu: i64,
+    u_recherches_web: i64,
 }
 
 impl From<RunBrut> for RunResume {
@@ -606,12 +742,29 @@ impl From<RunBrut> for RunResume {
             fin: r.fin,
             outils: r.outils,
             tokens: r.tokens,
+            usage: (r.usage_calcule != 0).then_some(UsageTotaux {
+                messages: r.u_messages,
+                entree: r.u_entree,
+                sortie: r.u_sortie,
+                reflexion: r.u_reflexion,
+                cache_5m: r.u_cache_5m,
+                cache_1h: r.u_cache_1h,
+                cache_lu: r.u_cache_lu,
+                recherches_web: r.u_recherches_web,
+            }),
         }
     }
 }
 
-const RUN_COLONNES: &str =
-    "chemin, compte, agent, modele, effort, tache, statut, debut, fin, outils, tokens";
+/// Les colonnes d'un run, avec les totaux de son usage (`FROM RUN_SOURCE`).
+const RUN_COLONNES: &str = "r.chemin, r.compte, r.agent, r.modele, r.effort, r.tache, r.statut,
+    r.debut, r.fin, r.outils, r.tokens, r.usage_calcule,
+    COALESCE(SUM(u.messages), 0) AS u_messages, COALESCE(SUM(u.entree), 0) AS u_entree,
+    COALESCE(SUM(u.sortie), 0) AS u_sortie, COALESCE(SUM(u.reflexion), 0) AS u_reflexion,
+    COALESCE(SUM(u.cache_5m), 0) AS u_cache_5m, COALESCE(SUM(u.cache_1h), 0) AS u_cache_1h,
+    COALESCE(SUM(u.cache_lu), 0) AS u_cache_lu,
+    COALESCE(SUM(u.recherches_web), 0) AS u_recherches_web";
+const RUN_SOURCE: &str = "runs r LEFT JOIN usage_runs u ON u.chemin = r.chemin";
 
 /// Les runs, du plus récent au plus ancien, 50 par page : `avant` (secondes
 /// Unix) donne la page suivante.
@@ -622,9 +775,9 @@ pub async fn lister(
     avant: Option<i64>,
 ) -> sqlx::Result<Vec<RunResume>> {
     let rows: Vec<RunBrut> = sqlx::query_as(&format!(
-        "SELECT {RUN_COLONNES} FROM runs
-         WHERE (?1 IS NULL OR compte = ?1) AND (?2 IS NULL OR statut = ?2) AND (?3 IS NULL OR created_at < ?3)
-         ORDER BY created_at DESC, id DESC LIMIT ?4"
+        "SELECT {RUN_COLONNES} FROM {RUN_SOURCE}
+         WHERE (?1 IS NULL OR r.compte = ?1) AND (?2 IS NULL OR r.statut = ?2) AND (?3 IS NULL OR r.created_at < ?3)
+         GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC LIMIT ?4"
     ))
     .bind(compte)
     .bind(statut)
@@ -635,13 +788,99 @@ pub async fn lister(
     Ok(rows.into_iter().map(Into::into).collect())
 }
 
+/// L'usage par jour (UTC) et par étiquettes, des runs commencés dans
+/// `[depuis, jusqua[` : des nombres et des étiquettes seulement.
+pub async fn historique(
+    pool: &SqlitePool,
+    depuis: i64,
+    jusqua: i64,
+    compte: Option<&str>,
+) -> sqlx::Result<Historique> {
+    let mut lignes: Vec<HistoriqueLigneBrute> = sqlx::query_as(
+        "SELECT (debut / 86400) * 86400 AS jour, modele, palier, compte, agent, effort, statut,
+                COUNT(*) AS runs, COALESCE(SUM(duree), 0) AS duree, SUM(outils) AS outils,
+                SUM(messages) AS messages, SUM(entree) AS entree, SUM(sortie) AS sortie,
+                SUM(reflexion) AS reflexion, SUM(cache_5m) AS cache_5m, SUM(cache_1h) AS cache_1h,
+                SUM(cache_lu) AS cache_lu, SUM(recherches_web) AS recherches_web
+         FROM usage_runs
+         WHERE debut >= ?1 AND debut < ?2 AND (?3 IS NULL OR compte = ?3)
+         GROUP BY jour, modele, palier, compte, agent, effort, statut
+         ORDER BY jour, modele, palier, compte, agent, effort, statut
+         LIMIT ?4",
+    )
+    .bind(depuis)
+    .bind(jusqua)
+    .bind(compte)
+    .bind(HISTORIQUE_LIGNES_MAX + 1)
+    .fetch_all(pool)
+    .await?;
+    let tronque = lignes.len() as i64 > HISTORIQUE_LIGNES_MAX;
+    lignes.truncate(HISTORIQUE_LIGNES_MAX as usize);
+    Ok(Historique {
+        depuis,
+        jusqua,
+        lignes: lignes.into_iter().map(Into::into).collect(),
+        tronque,
+    })
+}
+
+#[derive(sqlx::FromRow)]
+struct HistoriqueLigneBrute {
+    jour: i64,
+    modele: String,
+    palier: String,
+    compte: String,
+    agent: String,
+    effort: String,
+    statut: String,
+    runs: i64,
+    duree: i64,
+    outils: i64,
+    messages: i64,
+    entree: i64,
+    sortie: i64,
+    reflexion: i64,
+    cache_5m: i64,
+    cache_1h: i64,
+    cache_lu: i64,
+    recherches_web: i64,
+}
+
+impl From<HistoriqueLigneBrute> for HistoriqueLigne {
+    fn from(l: HistoriqueLigneBrute) -> Self {
+        HistoriqueLigne {
+            jour: l.jour,
+            modele: l.modele,
+            palier: l.palier,
+            compte: l.compte,
+            agent: l.agent,
+            effort: l.effort,
+            statut: l.statut,
+            runs: l.runs,
+            duree: l.duree,
+            outils: l.outils,
+            usage: UsageTotaux {
+                messages: l.messages,
+                entree: l.entree,
+                sortie: l.sortie,
+                reflexion: l.reflexion,
+                cache_5m: l.cache_5m,
+                cache_1h: l.cache_1h,
+                cache_lu: l.cache_lu,
+                recherches_web: l.recherches_web,
+            },
+        }
+    }
+}
+
 /// Un run complet : en-tête, rapport final, fichiers.
 pub async fn detail(pool: &SqlitePool, racine: &Path, id: &str) -> anyhow::Result<Option<Run>> {
-    let row: Option<RunBrut> =
-        sqlx::query_as(&format!("SELECT {RUN_COLONNES} FROM runs WHERE chemin = ?"))
-            .bind(id)
-            .fetch_optional(pool)
-            .await?;
+    let row: Option<RunBrut> = sqlx::query_as(&format!(
+        "SELECT {RUN_COLONNES} FROM {RUN_SOURCE} WHERE r.chemin = ? GROUP BY r.id"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -712,10 +951,16 @@ async fn effacer(pool: &SqlitePool, racine: &Path, id: i64, chemin: &str) -> any
     if let Some(parent) = dir.parent() {
         let _ = tokio::fs::remove_dir(parent).await;
     }
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM usage_runs WHERE chemin = ?")
+        .bind(chemin)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM runs WHERE id = ?")
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -801,14 +1046,24 @@ pub async fn reindexer(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize
                     noms.sort();
                     fichiers.extend(noms);
                 }
-                trouves.push((format!("{nom_jour}/{nom}"), meta, fichiers));
+                let usage =
+                    usage_du_fichier(&run.path().join("transcript.jsonl"), LIGNE_EXTRACTION_MAX)
+                        .await
+                        .unwrap_or_else(|error| {
+                            tracing::warn!(run = nom, "usage illisible : {error}");
+                            UsageRun::new()
+                        });
+                trouves.push((format!("{nom_jour}/{nom}"), meta, fichiers, usage));
             }
         }
     }
     let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM usage_runs")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM runs").execute(&mut *tx).await?;
-    for (chemin, meta, fichiers) in &trouves {
-        indexer_dans(&mut tx, chemin, meta, fichiers).await?;
+    for (chemin, meta, fichiers, usage) in &trouves {
+        indexer_dans(&mut tx, chemin, meta, fichiers, usage).await?;
     }
     tx.commit().await?;
     Ok(trouves.len())
@@ -1038,6 +1293,55 @@ dernier",
             "le dépôt aurait dû attendre le permis"
         );
         drop(permis);
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn usage_d_une_ligne_trop_longue_ignore() {
+        let (pool, racine) = banc().await;
+        let limites = Limites {
+            ligne: 400,
+            captures_octets: 100,
+        };
+        let usage = |id: &str, texte: &str| {
+            serde_json::json!({"type":"assistant","message":{"id":id,"model":"m","role":"assistant",
+                "content":[{"type":"text","text":texte}],"usage":{"input_tokens":1,"output_tokens":2}}})
+            .to_string()
+        };
+        let longue = usage("long", &"x".repeat(500));
+        assert!(longue.len() > limites.ligne);
+        let corps = format!(
+            "{META}\n{longue}\n{{\"usage\": illisible\n{}\n{}\n",
+            usage("a", "Fin."),
+            usage("a", "Fin.")
+        );
+        let run = recevoir_avec(
+            &pool,
+            &racine,
+            Body::from(corps),
+            1_765_190_500,
+            &GardeComptes::default(),
+            limites,
+        )
+        .await
+        .unwrap();
+        let attendu = UsageTotaux {
+            messages: 1,
+            entree: 1,
+            sortie: 2,
+            ..Default::default()
+        };
+        assert_eq!(run.usage, Some(attendu));
+        // Relu depuis le disque, avec le même plafond : même résultat.
+        let relu = usage_du_fichier(
+            &dossier(&racine, &run.id).join("transcript.jsonl"),
+            limites.ligne,
+        )
+        .await
+        .unwrap();
+        assert_eq!(super::super::usage::total(relu.values()), attendu);
+        let detail = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
+        assert_eq!(detail.resume.usage, Some(attendu));
         let _ = std::fs::remove_dir_all(racine.parent().unwrap());
     }
 
