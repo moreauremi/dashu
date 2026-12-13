@@ -2135,7 +2135,13 @@ EOF
     [ -z "$n" ] || absent "$SORTIE" "$n" "jeton mal formé : la valeur est affichée"
     [ "$(appels_ci)" = 0 ] || fail "jeton mal formé : un appel est parti"
   done
-  ok "jeton absent ou mal formé : dit avec le geste de Rémi, aucun appel à GitHub, valeur jamais affichée"
+  # Un fichier de 0 octet : le même message, pas une sortie muette (set -e sur read).
+  : > "$T/cles/github-token"
+  lancer_ci journal
+  attendu_code 1 "jeton vide (0 octet)"
+  contient "$SORTIE" "est vide ou n'a pas le bon format" "jeton vide (0 octet)"
+  [ "$(appels_ci)" = 0 ] || fail "jeton vide : un appel est parti"
+  ok "jeton absent, vide ou mal formé : dit avec le geste de Rémi, aucun appel à GitHub, valeur jamais affichée"
 
   # --- Un run rouge de v1 : le journal, filtré et borné ; le jeton n'est ni dans un argument ni dans l'environnement.
   printf '%s\n' "$TOK" > "$T/cles/github-token"
@@ -2180,7 +2186,22 @@ EOF
     fail "gardien : chaque appel de curl doit commencer par -q : $(tr '\n' ' ' < "$FAUX/args.log")"
   [ "$(grep -cF -- "Authorization: Bearer $TOK" "$FAUX/stdin.log")" = 3 ] || fail "le jeton devait arriver trois fois par l'entrée standard de curl"
   [ -z "$(grep -rlF --exclude=github-token -- "$TOK" "$T/cles" 2> /dev/null || true)" ] || fail "le jeton est écrit ailleurs que dans github-token"
-  ok "journal d'un run rouge : job et étape en échec, 150 lignes au plus finissant à l'erreur, terminal et secrets retirés ; jeton par l'entrée standard, jamais en argument ni en environnement ; redirection suivie sans jeton"
+  # La sortie d'erreur du gardien (journald) : ses lignes de journal, jamais le jeton (journal, relance, refus de GitHub).
+  neuf_ci
+  L=()
+  for n in "ci journal" "ci relancer" 401 "ci journal"; do
+    if [ "$n" = 401 ]; then
+      echo 401 > "$FAUX/runs.code"
+      rm -f "$T"/cles/ci-*
+      continue
+    fi
+    L+=("$(printf '%s\n' "$n" | bash "$G" 2>&1 > /dev/null)")
+  done
+  contient "${L[0]}" "ci journal : run 4242, job 222" "gardien : sortie d'erreur du journal"
+  contient "${L[1]}" "ci relancer : run 4242" "gardien : sortie d'erreur de la relance"
+  for n in "${L[@]}"; do absent "$n" "github_pat_" "gardien : le jeton est sur la sortie d'erreur"; done
+  rm -f "$FAUX/runs.code"
+  ok "journal d'un run rouge : job et étape en échec, 150 lignes au plus finissant à l'erreur, terminal et secrets retirés ; jeton par l'entrée standard, jamais en argument, en environnement ni sur la sortie d'erreur ; redirection suivie sans jeton"
 
   # --- La taille : 16 Kio au plus, la fin gardée.
   neuf_ci

@@ -1211,7 +1211,7 @@ atelier-secret GITHUB_TOKEN
 
 7. **Coller** le jeton (rien ne s'affiche, c'est normal) et appuyer sur **Entrée**. La commande répond « GITHUB_TOKEN rangé chez le gardien des clés » ; elle refuse tout ce qui ne commence pas par `github_pat_`. À l'expiration (la commande de Claude le dit : « GitHub refuse le jeton »), créer un autre jeton et retaper la même commande : elle remplace l'ancien.
 
-Au pire, ce jeton relance, annule ou supprime des runs du dépôt, lit leurs journaux et désactive un workflow ; il ne pousse aucun code et ne lit aucun secret. Le couper : supprimer le jeton sur GitHub, ou `rm /var/lib/atelier-cles/github-token` dans le conteneur.
+Au pire (s'il fuyait ou si Claude était détourné), ce jeton lit les journaux des runs du dépôt, relance, annule ou supprime des runs et leurs journaux, supprime des artefacts et des caches, désactive un workflow et lance un workflow qui accepte `workflow_dispatch` ; il ne pousse aucun code, ne lit aucun secret du dépôt ni aucun autre dépôt, et ne touche ni aux réglages ni aux clés. Le risque dure jusqu'à l'expiration choisie à l'étape 2. Le couper : supprimer le jeton sur GitHub, ou `rm /var/lib/atelier-cles/github-token` dans le conteneur.
 
 ### 2. Au quotidien
 
