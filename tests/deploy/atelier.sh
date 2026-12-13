@@ -541,6 +541,12 @@ EOF
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1; id' 'sh /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1'; do
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
   done
+  # Un nom coupé par des guillemets vides ou un antislash : la même commande pour bash, refusée.
+  for c in "atelier-portfoli''o" 'atelier-pu""sh 0123456789abcdef0123456789abcdef01234567' 'atelier-da\shu update' \
+    "atelier-c''i" "atelier-c''i journal" '"atelier-valider"' "'atelier-memoire' status" 'atelier-ci\ journal' \
+    "atelier-cl''es-appel x" '/usr/local/lib/atelier/hooks/memoire-rel""eve.sh --cinq 1' "gi''t pu''sh origin v1"; do
+    verifier_bash deny "$c"; n_cas=$((n_cas + 1))
+  done
   # Formes permises, seules et telles quelles.
   for c in 'atelier-dashu status' 'atelier-dashu logs' 'atelier-dashu logs 120' 'atelier-memoire restart' \
     'atelier-memoire backup' 'atelier-dashu update-status' 'atelier-portfolio' '  atelier-portfolio ' '  atelier-dashu status  ' \

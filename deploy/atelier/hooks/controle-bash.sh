@@ -39,7 +39,9 @@
 #                                                          en refuse deux en 10 minutes)
 #      /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq … --sept-reset …
 #                                                        → rien
-#    Toute autre forme est REFUSÉE (deny). La doc dit qu'une commande composée
+#    Toute autre forme est REFUSÉE (deny), y compris un nom coupé par des
+#    guillemets ou un antislash (« atelier-portfoli''o » : les mots se cherchent
+#    sur une copie sans eux). La doc dit qu'une commande composée
 #    ne sort du bac à sable que si chacune de ses parties est une exception :
 #    ce hook ferme le trou même si ce n'était pas le cas.
 # 3. Le reste : rien, les règles et le classifieur décident.
@@ -78,8 +80,12 @@ else
 fi
 [ -n "$commande" ] || exit 0
 
+# Les mots se cherchent sans antislash ni guillemets : « atelier-portfoli''o »
+# ou « atelier-da\shu » sont la commande pour bash, et refusés plus bas (seules
+# les formes exactes, sans guillemets, passent).
+mots="${commande//[\\\'\"]/}"
 # Un mot entier : ni lettre, ni chiffre, ni « _ » de chaque côté.
-mot() { [[ $commande =~ (^|[^[:alnum:]_])$1([^[:alnum:]_]|$) ]]; }
+mot() { [[ $mots =~ (^|[^[:alnum:]_])$1([^[:alnum:]_]|$) ]]; }
 
 if mot git && mot push; then
   decider deny "git push direct est refusé dans l'atelier (aucune clé ici). Pour pousser le commit courant sur v1 : atelier-push <empreinte complète> (git rev-parse HEAD), seule et telle quelle, depuis le clone ; le gardien le pousse sans clic, seulement sur v1."
@@ -92,9 +98,9 @@ for m in atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-cl
     break
   fi
 done
-[[ $commande == *atelier-cles* ]] && sensible=1
+[[ $mots == *atelier-cles* ]] && sensible=1
 # atelier-ci, atelier-valider : un mot entier que ne suit pas un tiret (atelier-ci-journal est une branche).
-[[ $commande =~ (^|[^[:alnum:]_])atelier-(ci|valider)([^[:alnum:]_-]|$) ]] && sensible=1
+[[ $mots =~ (^|[^[:alnum:]_])atelier-(ci|valider)([^[:alnum:]_-]|$) ]] && sensible=1
 [ -n "$sensible" ] || exit 0
 
 # Espaces de tête et de fin écartés ; rien d'autre n'est toléré.
