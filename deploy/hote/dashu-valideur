@@ -12,6 +12,12 @@
 #   dashu-valideur etat          clé, dernier commit mené à bout, souhait, demande…
 #
 # Un passage, sous verrou (flock) :
+#   0. la bascule entre les comptes de l'atelier (SPEC, « dashu — Bascule
+#      entre les comptes de l'atelier ») : `dashu-validation bascule-lire`
+#      rend « compte1|compte2 <date> » ou rien ; comparé à une expression
+#      régulière, de moins de 5 minutes, jamais lu, 6 par 24 heures au plus ;
+#      puis la commande fixe `/usr/local/sbin/atelier-bascule <compte>` dans
+#      l'atelier, et le résultat (un texte de ce script) déposé dans dashu ;
 #   1. demande active : `dashu-validation lire <id>` dans le conteneur dashu ;
 #      `attente`, `non` ou `oui <4 champs>`, comparé à une expression régulière
 #      avant tout usage ; un Oui est vérifié ici (verifier_oui), puis les
@@ -52,6 +58,7 @@ BRUT=https://raw.githubusercontent.com
 ORIGINE=https://valider.dashu.dev
 RPID=valider.dashu.dev
 SOUHAIT_ATELIER=/var/lib/atelier-cles/souhait
+ATELIER_BASCULE=/usr/local/sbin/atelier-bascule
 # Le terminal de Rémi, pour la question de l'enregistrement.
 TERMINAL=/dev/tty
 # Entre deux lectures de la réponse, pendant l'enregistrement (secondes).
@@ -60,6 +67,8 @@ VALIDITE=43200      # une demande vaut 12 heures
 SOUHAIT_VIE=7200    # un souhait attend 2 heures au plus
 GITHUB_PAUSE=180    # une lecture de GitHub toutes les 3 minutes au plus
 PLAFOND=10           # demandes créées par 24 heures, au plus
+BASCULE_VIE=300      # un souhait de bascule vaut 5 minutes
+BASCULE_PLAFOND=6    # bascules lancées par 24 heures, au plus
 MAX_OCTETS=16384
 # Début fixe de la SPKI (DER) d'une clé P-256 non compressée : SEQUENCE,
 # id-ecPublicKey, prime256v1, BIT STRING, 0x04. Puis 64 octets (x, y).
@@ -529,9 +538,82 @@ chercher_demande() {
   fi
 }
 
+# ---------- La bascule entre les comptes de l'atelier ----------
+
+# bascule_resultat <faite|refusee> <texte> : déposé dans dashu. Le texte est
+# écrit par ce script (le compte y est déjà validé), jamais lu d'un conteneur.
+bascule_resultat() {
+  printf '%s' "$2" | dashu bascule-resultat "$1" >/dev/null 2>&1 ||
+    journal "bascule : résultat « $1 » non déposé dans dashu"
+}
+
+# bascules_recentes : nombre de bascules lancées dans les dernières 24 heures.
+bascules_recentes() {
+  [ -f "$ETAT/bascules" ] || { echo 0 && return 0; }
+  awk -v l=$(($(maintenant) - 86400)) '$1 > l {n++} END {print n + 0}' "$ETAT/bascules"
+}
+
+# traiter_bascule : étape 0 d'un passage. `bascule-lue` garde la date du
+# dernier souhait lu (jamais deux fois le même), `bascules` les lancements.
+traiter_bascule() {
+  local ligne compte date now aid rc=0
+  # dashu arrêté, ou plus ancien que la bascule : rien à lire, sans bruit
+  # (un passage toutes les 30 s).
+  ligne="$(dashu bascule-lire </dev/null 2>/dev/null | head -c 128 | tr -d '\000')" || ligne=""
+  [ -n "$ligne" ] || return 0
+  [[ "$ligne" =~ ^(compte1|compte2)\ ([0-9]{10})$ ]] ||
+    { journal "bascule ignorée : forme inconnue (${#ligne} octets)" && return 0; }
+  compte="${BASH_REMATCH[1]}" date="$((10#${BASH_REMATCH[2]}))" now="$(maintenant)"
+  [ "$date" -gt "$(nombre "$ETAT/bascule-lue")" ] ||
+    { journal "bascule ignorée : déjà lue ou plus ancienne que la dernière" && return 0; }
+  # Notée lue avant tout lancement : un second passage ne relance rien.
+  ecrire "$ETAT/bascule-lue" "$date"
+  # Une minute d'avance tolérée (horloges de l'hôte et de dashu).
+  [ "$date" -le $((now + 60)) ] || { journal "bascule ignorée : date dans le futur" && return 0; }
+  if [ $((now - date)) -ge "$BASCULE_VIE" ]; then
+    journal "bascule vers $compte ignorée : plus de 5 minutes"
+    bascule_resultat refusee "refusée : demande de plus de 5 minutes, lue trop tard."
+    return 0
+  fi
+  if [ "$(bascules_recentes)" -ge "$BASCULE_PLAFOND" ]; then
+    journal "bascule vers $compte refusée : plafond de $BASCULE_PLAFOND en 24 heures atteint"
+    bascule_resultat refusee "refusée : plafond de $BASCULE_PLAFOND bascules en 24 heures atteint."
+    return 0
+  fi
+  aid="$(par_nom atelier)"
+  if [ -z "$aid" ]; then
+    journal "bascule vers $compte : conteneur atelier introuvable"
+    bascule_resultat refusee "refusée : conteneur atelier introuvable."
+    return 0
+  fi
+  printf '%s %s\n' "$now" "$compte" >>"$ETAT/bascules"
+  chmod 600 "$ETAT/bascules"
+  garder "$ETAT/bascules" 1000
+  journal "bascule vers $compte : début"
+  # La commande fixe, le compte validé pour seul argument ; 120 s au plus
+  # (l'arrêt de la session en prend jusqu'à 60).
+  pct_exec 120 "$aid" -- "$ATELIER_BASCULE" "$compte" </dev/null >"$TRAVAIL/bascule.txt" 2>&1 || rc=$?
+  head -c 2000 "$TRAVAIL/bascule.txt" | nettoyer
+  case "$rc" in
+    0)
+      journal "bascule vers $compte : faite"
+      bascule_resultat faite "$compte redémarré : la session lit la note relais puis reprend le travail."
+      ;;
+    3)
+      journal "bascule vers $compte : refusée, la session travaille"
+      bascule_resultat refusee "refusée : la session de $compte a travaillé il y a moins de 10 minutes."
+      ;;
+    *)
+      journal "bascule vers $compte : échec (code $rc)"
+      bascule_resultat refusee "refusée : atelier-bascule a échoué (code $rc), voir journalctl -u dashu-valideur."
+      ;;
+  esac
+}
+
 # ---------- Les commandes ----------
 
 passe() {
+  traiter_bascule
   traiter_demande
   lire_souhait
   chercher_demande
@@ -630,6 +712,7 @@ etat() {
   fi
   n="$(recentes)"
   echo "demandes des dernières 24 heures : $n sur $PLAFOND"
+  echo "bascules des dernières 24 heures : $(bascules_recentes) sur $BASCULE_PLAFOND"
   g="$(nombre "$ETAT/github")"
   if [ "$g" -gt 0 ]; then echo "dernière lecture de GitHub : $(date -d "@$g" '+%d/%m %H:%M')"; else echo "dernière lecture de GitHub : jamais"; fi
 }
