@@ -1347,7 +1347,10 @@ async fn les_courbes_de_quota_ont_leur_tableau_et_le_service_ancien_son_message(
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let body = &page.body;
     assert!(body.contains("Quota des comptes"));
-    assert!(body.contains(r#"<polyline class="hist-courbe-5h" points=""#), "{body}");
+    assert!(
+        body.contains(r#"<polyline class="hist-courbe-5h" points=""#),
+        "{body}"
+    );
     assert!(body.contains(r#"<polyline class="hist-courbe-7j" points=""#));
     // Un seul relevé (école) : pas de ligne, un rond.
     assert!(body.contains(r#"class="hist-courbe-5h-rond""#));

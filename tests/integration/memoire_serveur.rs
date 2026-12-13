@@ -1436,7 +1436,11 @@ async fn historique_du_quota() {
         .await
         .unwrap();
 
-    let url = format!("/api/quota/historique?depuis={}&jusqua={}", t0 - 10, t0 + 900);
+    let url = format!(
+        "/api/quota/historique?depuis={}&jusqua={}",
+        t0 - 10,
+        t0 + 900
+    );
     let r = m.get(&url, &m.lecture).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
     let j = r.json();
@@ -1449,7 +1453,11 @@ async fn historique_du_quota() {
     // La période est bornée : un point hors de [depuis, jusqua[ n'y est pas.
     let r = m
         .get(
-            &format!("/api/quota/historique?depuis={}&jusqua={}", t0 + 200, t0 + 900),
+            &format!(
+                "/api/quota/historique?depuis={}&jusqua={}",
+                t0 + 200,
+                t0 + 900
+            ),
             &m.lecture,
         )
         .await;

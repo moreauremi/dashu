@@ -21,12 +21,12 @@ use std::collections::BTreeMap;
 use chrono::{Duration, NaiveDate};
 
 use super::modele::{
-    FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Historique, HistoriqueLigne, RunResume,
-    UsageModele, UsageTotaux,
+    FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Historique, HistoriqueLigne,
+    RunResume, UsageModele, UsageTotaux,
 };
-use super::quota::{Releve, nom_fenetre};
 use super::pages::thousands;
 use super::prix;
+use super::quota::{Releve, nom_fenetre};
 use super::usage::AGENT_PRINCIPAL;
 use crate::config::TarifsModele;
 use crate::time;
@@ -1081,7 +1081,10 @@ pub struct CourbeQuota {
 /// Les courbes de quota, ou la raison de leur absence.
 #[derive(Clone, Debug)]
 pub enum Courbes {
-    Disponibles { comptes: Vec<CourbeQuota>, tronque: bool },
+    Disponibles {
+        comptes: Vec<CourbeQuota>,
+        tronque: bool,
+    },
     /// Service d'avant la route (404).
     ServiceAncien,
     /// Autre échec : la section le dit, la page reste utilisable.
@@ -1090,7 +1093,12 @@ pub enum Courbes {
 
 /// Construit les courbes de `[depuis, jusqua[` à partir des points du
 /// service, pour tous les comptes ou un seul.
-pub fn courbes_quota(points: &[Releve], depuis: i64, jusqua: i64, compte: Option<&str>) -> Vec<CourbeQuota> {
+pub fn courbes_quota(
+    points: &[Releve],
+    depuis: i64,
+    jusqua: i64,
+    compte: Option<&str>,
+) -> Vec<CourbeQuota> {
     let mut noms: Vec<&str> = points
         .iter()
         .map(|p| p.compte.as_str())
@@ -1101,15 +1109,25 @@ pub fn courbes_quota(points: &[Releve], depuis: i64, jusqua: i64, compte: Option
     let largeur_trace = LARGEUR - MARGE_G - MARGE_D;
     let base = MARGE_HAUT + TRACE;
     let span = (jusqua - depuis).max(1);
-    let x = |t: i64| MARGE_G + ((i128::from((t - depuis).clamp(0, span)) * i128::from(largeur_trace)) / i128::from(span)) as i64;
+    let x = |t: i64| {
+        MARGE_G
+            + ((i128::from((t - depuis).clamp(0, span)) * i128::from(largeur_trace))
+                / i128::from(span)) as i64
+    };
     let y = |p: f64| base - (p.clamp(0.0, 100.0) * TRACE as f64 / 100.0).round() as i64;
     let graduations = [0, 50, 100]
-        .map(|v| Graduation { y: y(v as f64), texte: format!("{v} %") })
+        .map(|v| Graduation {
+            y: y(v as f64),
+            texte: format!("{v} %"),
+        })
         .to_vec();
     let etiquettes: Vec<Etiquette> = (0..ETIQUETTES_MAX)
         .map(|i| {
             let t = depuis + span * i / ETIQUETTES_MAX;
-            Etiquette { x: x(t), texte: time::day_month_short(time::paris_date(t)) }
+            Etiquette {
+                x: x(t),
+                texte: time::day_month_short(time::paris_date(t)),
+            }
         })
         .collect();
 
@@ -1129,19 +1147,32 @@ pub fn courbes_quota(points: &[Releve], depuis: i64, jusqua: i64, compte: Option
                             .iter()
                             .map(|p| format!("{},{}", x(p.releve_at), y(p.pourcentage)))
                             .collect();
-                        morceaux.push(Morceau { classe, points: pts.join(" ") });
+                        morceaux.push(Morceau {
+                            classe,
+                            points: pts.join(" "),
+                        });
                     }
                     suite.clear();
                 };
                 let mut dernier: Option<&Releve> = None;
-                for p in points.iter().filter(|p| p.compte == nom && p.fenetre == fenetre) {
-                    if suite.last().is_some_and(|q| (p.resets_at - q.resets_at).abs() >= duree / 2) {
+                for p in points
+                    .iter()
+                    .filter(|p| p.compte == nom && p.fenetre == fenetre)
+                {
+                    if suite
+                        .last()
+                        .is_some_and(|q| (p.resets_at - q.resets_at).abs() >= duree / 2)
+                    {
                         fermer(&mut suite);
                     }
                     suite.push(p);
                     dernier = Some(p);
                     let case = jours.entry(time::paris_date(p.releve_at)).or_default();
-                    let m = if fenetre == FENETRE_5H { &mut case.0 } else { &mut case.1 };
+                    let m = if fenetre == FENETRE_5H {
+                        &mut case.0
+                    } else {
+                        &mut case.1
+                    };
                     *m = Some(m.map_or(p.pourcentage, |v| v.max(p.pourcentage)));
                 }
                 fermer(&mut suite);
@@ -1168,9 +1199,17 @@ pub fn courbes_quota(points: &[Releve], depuis: i64, jusqua: i64, compte: Option
                     sept: s.map(|v| v.round() as i64),
                 })
                 .collect();
-            let label = match ronds.iter().map(|r| r.titre.as_str()).collect::<Vec<_>>().as_slice() {
+            let label = match ronds
+                .iter()
+                .map(|r| r.titre.as_str())
+                .collect::<Vec<_>>()
+                .as_slice()
+            {
                 [] => format!("Quota du compte {nom} : aucun relevé."),
-                t => format!("Quota du compte {nom}, derniers relevés : {}.", t.join(" ; ")),
+                t => format!(
+                    "Quota du compte {nom}, derniers relevés : {}.",
+                    t.join(" ; ")
+                ),
             };
             CourbeQuota {
                 compte: nom.to_string(),
@@ -2166,7 +2205,7 @@ mod tests {
             .sum()
     }
 
-    fn point(compte: &str, fenetre: &str, p: f64, resets_at: i64, releve_at: i64) -> Releve {
+    fn releve(compte: &str, fenetre: &str, p: f64, resets_at: i64, releve_at: i64) -> Releve {
         Releve {
             compte: compte.into(),
             fenetre: fenetre.into(),
@@ -2183,13 +2222,13 @@ mod tests {
         let fin1 = depuis + 5 * 3_600;
         let fin2 = fin1 + FENETRE_5H_SECS;
         let points = vec![
-            point("a", FENETRE_5H, 0.0, fin1, depuis),
-            point("a", FENETRE_5H, 100.0, fin1, depuis + 5 * JOUR),
+            releve("a", FENETRE_5H, 0.0, fin1, depuis),
+            releve("a", FENETRE_5H, 100.0, fin1, depuis + 5 * JOUR),
             // Nouvelle fenêtre : la courbe ne relie pas les deux.
-            point("a", FENETRE_5H, 40.0, fin2, jusqua - 1),
-            point("a", FENETRE_5H, 60.0, fin2, jusqua - 1),
+            releve("a", FENETRE_5H, 40.0, fin2, jusqua - 1),
+            releve("a", FENETRE_5H, 60.0, fin2, jusqua - 1),
             // Un seul relevé : un rond, pas de ligne.
-            point("b", FENETRE_7J, 50.0, jusqua, depuis + JOUR),
+            releve("b", FENETRE_7J, 50.0, jusqua, depuis + JOUR),
         ];
         let c = courbes_quota(&points, depuis, jusqua, None);
         assert_eq!(c.len(), 2);
