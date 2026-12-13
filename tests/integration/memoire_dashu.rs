@@ -75,6 +75,8 @@ struct FakeState {
     /// Lignes de `/api/historique` et runs de `/api/runs` (sans filtre de
     /// compte) imposés par un test ; sinon `historique_lignes` et `runs()`.
     stats: Option<(Vec<Value>, Vec<Value>)>,
+    /// Points de `/api/quota/historique` ; sans eux, 404 (service ancien).
+    quota_points: Option<Vec<Value>>,
 }
 
 #[derive(Clone)]
@@ -107,6 +109,10 @@ impl Fake {
 
     fn set_stats(&self, lignes: Vec<Value>, runs: Vec<Value>) {
         self.state.lock().unwrap().stats = Some((lignes, runs));
+    }
+
+    fn set_quota_points(&self, points: Vec<Value>) {
+        self.state.lock().unwrap().quota_points = Some(points);
     }
 
     fn refuse(&self, prefix: &str, status: u16) {
@@ -385,7 +391,7 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
         .unwrap_or_default()
         .to_string();
     let has_origin = request.headers().contains_key("origin");
-    let (slow, quota, refused, zip, stats) = {
+    let (slow, quota, refused, zip, stats, quota_points) = {
         let mut s = state.lock().unwrap();
         s.seen.push(Seen {
             method: method.clone(),
@@ -400,7 +406,14 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             }
             _ => None,
         };
-        (s.slow, s.quota.clone(), refused, s.zip, s.stats.clone())
+        (
+            s.slow,
+            s.quota.clone(),
+            refused,
+            s.zip,
+            s.stats.clone(),
+            s.quota_points.clone(),
+        )
     };
     if let Some(delay) = slow {
         tokio::time::sleep(delay).await;
@@ -578,6 +591,10 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
                 .into_response()
         }
         ["api", "quota"] => Json(quota).into_response(),
+        ["api", "quota", "historique"] => match quota_points {
+            Some(points) => Json(json!({ "points": points, "tronque": false })).into_response(),
+            None => not_found(),
+        },
         ["api", "vault.zip"] => match zip {
             Some("continu") => en_continu("application/zip", 3 * 1024 * 1024, false),
             Some("coupe") => en_continu("application/zip", 200_000, true),
@@ -596,6 +613,7 @@ async fn fake_service() -> Fake {
         refuse: None,
         zip: None,
         stats: None,
+        quota_points: None,
     }));
     let router = axum::Router::new()
         .fallback(service)
@@ -1294,6 +1312,50 @@ async fn l_onglet_historique_est_actif_et_les_runs_se_paginent() {
 /// Combien de fois une chaîne apparaît dans une page.
 fn occurrences(body: &str, motif: &str) -> usize {
     body.matches(motif).count()
+}
+
+#[tokio::test]
+async fn les_courbes_de_quota_ont_leur_tableau_et_le_service_ancien_son_message() {
+    let fake = fake_service().await;
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    // Service ancien (404) : un message, la page reste là.
+    let page = alice.get("/memoire/historique").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(
+        page.body
+            .contains("disponible après la mise à jour du service"),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("hist-courbe-5h"));
+
+    let t = unix_now() - 3 * 3600;
+    let point = |compte: &str, fenetre: &str, p: f64, dt: i64| {
+        json!({ "compte": compte, "fenetre": fenetre, "pourcentage": p,
+                "resets_at": t + 5 * 3600, "releve_at": t + dt })
+    };
+    fake.set_quota_points(vec![
+        point("perso", "five_hour", 10.0, 0),
+        point("perso", "five_hour", 35.0, 1800),
+        point("perso", "seven_day", 20.0, 0),
+        point("perso", "seven_day", 22.0, 1800),
+        point("école", "five_hour", 5.0, 600),
+    ]);
+    let page = alice.get("/memoire/historique").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let body = &page.body;
+    assert!(body.contains("Quota des comptes"));
+    assert!(body.contains(r#"<polyline class="hist-courbe-5h" points=""#), "{body}");
+    assert!(body.contains(r#"<polyline class="hist-courbe-7j" points=""#));
+    // Un seul relevé (école) : pas de ligne, un rond.
+    assert!(body.contains(r#"class="hist-courbe-5h-rond""#));
+    assert!(body.contains("Tableau des chiffres : perso"));
+    assert!(body.contains("Tableau : quota du compte école"));
+    assert!(body.contains("<td>35 %</td>") && body.contains("<td>22 %</td>"));
+    assert!(!body.contains(r#"style=""#));
+    clean("historique", &page);
 }
 
 #[tokio::test]

@@ -1397,6 +1397,102 @@ async fn releve_perime_n_ecrase_pas_le_bon() {
     assert_eq!(lire!("b").await, (40.0, fin));
 }
 
+/// Historique du quota : un point par compte, fenêtre et tranche de 5
+/// minutes, seulement pour un relevé retenu ; route en lecture, paramètres
+/// validés ; rétention de 90 jours.
+#[tokio::test]
+async fn historique_du_quota() {
+    use dashu::memoire::modele::QuotaReleve;
+    use dashu::memoire::quota::enregistrer;
+
+    let m = Mem::new().await;
+    let pool = &m.service.pool;
+    let q = |compte: &str, fenetre: &str, p: f64, resets_at: i64| QuotaReleve {
+        compte: compte.into(),
+        fenetre: fenetre.into(),
+        pourcentage: p,
+        resets_at,
+    };
+    let t0 = NOW - NOW % 300;
+    let fin = t0 + 3600;
+    // Deux relevés dans la même tranche : un seul point, le dernier.
+    enregistrer(pool, &q("a", FENETRE_5H, 10.0, fin), t0)
+        .await
+        .unwrap();
+    enregistrer(pool, &q("a", FENETRE_5H, 12.0, fin), t0 + 100)
+        .await
+        .unwrap();
+    // Tranche suivante.
+    enregistrer(pool, &q("a", FENETRE_5H, 15.0, fin), t0 + 300)
+        .await
+        .unwrap();
+    // Relevé plus bas dans la même fenêtre : non retenu, donc pas de point.
+    assert!(
+        !enregistrer(pool, &q("a", FENETRE_5H, 5.0, fin), t0 + 700)
+            .await
+            .unwrap()
+    );
+    enregistrer(pool, &q("b", "seven_day", 40.0, t0 + 86_400), t0 + 10)
+        .await
+        .unwrap();
+
+    let url = format!("/api/quota/historique?depuis={}&jusqua={}", t0 - 10, t0 + 900);
+    let r = m.get(&url, &m.lecture).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
+    let j = r.json();
+    let points = j["points"].as_array().unwrap();
+    assert_eq!(points.len(), 3, "{j}");
+    assert_eq!(points[0]["compte"], "b");
+    assert_eq!(points[1]["pourcentage"], 12.0);
+    assert_eq!(points[2]["pourcentage"], 15.0);
+    assert_eq!(j["tronque"], false);
+    // La période est bornée : un point hors de [depuis, jusqua[ n'y est pas.
+    let r = m
+        .get(
+            &format!("/api/quota/historique?depuis={}&jusqua={}", t0 + 200, t0 + 900),
+            &m.lecture,
+        )
+        .await;
+    assert_eq!(r.json()["points"].as_array().unwrap().len(), 1);
+
+    // Paramètres invalides : 400.
+    for mauvais in [
+        "depuis=abc",
+        "jusqua=-1",
+        "depuis=200&jusqua=100",
+        "depuis=0&jusqua=100000000",
+        "jusqua=9999999999999",
+    ] {
+        let r = m
+            .get(&format!("/api/quota/historique?{mauvais}"), &m.lecture)
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{mauvais}");
+    }
+    // Sans jeton : refusé.
+    let r = m.get("/api/quota/historique", "").await;
+    assert_ne!(r.status, StatusCode::OK);
+
+    // Rétention : 90 jours.
+    m.service
+        .retention(t0 + 89 * 86_400, 90, u64::MAX)
+        .await
+        .unwrap();
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM quota_releves")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 3);
+    m.service
+        .retention(t0 + 91 * 86_400, 90, u64::MAX)
+        .await
+        .unwrap();
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM quota_releves")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+}
+
 fn rel(compte: &str, fenetre: &str, p: f64, resets_at: i64) -> Releve {
     Releve {
         compte: compte.into(),

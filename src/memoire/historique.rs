@@ -2165,4 +2165,65 @@ mod tests {
             .map(|s| s.largeur)
             .sum()
     }
+
+    fn point(compte: &str, fenetre: &str, p: f64, resets_at: i64, releve_at: i64) -> Releve {
+        Releve {
+            compte: compte.into(),
+            fenetre: fenetre.into(),
+            pourcentage: p,
+            resets_at,
+            releve_at,
+        }
+    }
+
+    #[test]
+    fn courbes_quota_geometrie_morceaux_et_tableau() {
+        let depuis = instant("2026-12-01T00:00:00Z");
+        let jusqua = depuis + 10 * JOUR;
+        let fin1 = depuis + 5 * 3_600;
+        let fin2 = fin1 + FENETRE_5H_SECS;
+        let points = vec![
+            point("a", FENETRE_5H, 0.0, fin1, depuis),
+            point("a", FENETRE_5H, 100.0, fin1, depuis + 5 * JOUR),
+            // Nouvelle fenêtre : la courbe ne relie pas les deux.
+            point("a", FENETRE_5H, 40.0, fin2, jusqua - 1),
+            point("a", FENETRE_5H, 60.0, fin2, jusqua - 1),
+            // Un seul relevé : un rond, pas de ligne.
+            point("b", FENETRE_7J, 50.0, jusqua, depuis + JOUR),
+        ];
+        let c = courbes_quota(&points, depuis, jusqua, None);
+        assert_eq!(c.len(), 2);
+        let a = &c[0];
+        assert_eq!(a.compte, "a");
+        let base = MARGE_HAUT + TRACE;
+        assert_eq!(a.morceaux.len(), 2);
+        let (x0, x1) = (MARGE_G, MARGE_G + (LARGEUR - MARGE_G - MARGE_D) / 2);
+        assert!(
+            a.morceaux[0]
+                .points
+                .starts_with(&format!("{x0},{base} {x1},{MARGE_HAUT}")),
+            "{}",
+            a.morceaux[0].points
+        );
+        // Tout reste dans la zone de tracé.
+        for m in &a.morceaux {
+            for xy in m.points.split(' ') {
+                let (x, y) = xy.split_once(',').unwrap();
+                let (x, y): (i64, i64) = (x.parse().unwrap(), y.parse().unwrap());
+                assert!((MARGE_G..=LARGEUR - MARGE_D).contains(&x), "{xy}");
+                assert!((MARGE_HAUT..=base).contains(&y), "{xy}");
+            }
+        }
+        // Tableau : plus haut pourcentage du jour.
+        assert_eq!(a.jours.len(), 2);
+        assert_eq!((a.jours[0].cinq, a.jours[0].sept), (Some(0), None));
+        assert_eq!(a.jours[1].cinq, Some(100));
+        let b = &c[1];
+        assert!(b.morceaux.is_empty());
+        assert_eq!(b.ronds.len(), 1);
+        assert_eq!(b.jours[0].sept, Some(50));
+        // Un compte demandé seul ; une période sans point : rien.
+        assert_eq!(courbes_quota(&points, depuis, jusqua, Some("b")).len(), 1);
+        assert!(courbes_quota(&[], depuis, jusqua, None).is_empty());
+    }
 }
