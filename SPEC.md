@@ -3888,3 +3888,61 @@ Proposées puis validées par Rémi le 12 décembre 2026 :
 - **`--commit` pour `dashu-update` et `memoire-update`** : sans lui, un push arrivé entre le Oui et l'exécution passerait sans validation.
 - **L'agent ne se met pas à jour lui-même** : sinon `v1` changerait celui qui vérifie `v1`.
 - **Un seul contrôle de la copie publiée, `verifier.sh`** : l'empreinte du pied de page n'est qu'un repère, une page piégée pouvant mentir.
+
+# dashu — Bascule entre les comptes de l'atelier
+
+Décidée par Rémi le 13 décembre 2026 (option B de l'étude, sans Face ID). Un bouton de dashu fait reprendre le travail de l'atelier par l'autre compte, sans `/clear` ni « reprends » à taper. Rémi change toujours lui-même de compte dans l'app Claude pour suivre la session : la bascule reste son geste, jamais celui d'une IA ni du gardien de quota.
+
+## Au quotidien
+
+1. À l'alerte du gardien (95 %), la session en cours met la note `relais` à jour et commite (`CLAUDE-atelier.md`) : à 100 %, elle ne pourra plus écrire.
+2. Rémi touche « Passer à compteX » : dans l'onglet Quota de l'outil Mémoire (un bouton par compte), ou la notification de bascule à 95 ou 98 %, qui ouvre la confirmation vers le compte conseillé. Il confirme.
+3. Dans les 30 secondes, l'agent de l'hôte lance la bascule : la session « Chat (X) » redémarre sur une conversation neuve, avec un premier message fixe (« Rémi a basculé vers ce compte par dashu. Lis la note relais de la mémoire, vérifie l'état réel (git, CI, production), puis reprends le travail en cours. »).
+4. Une notification dit « Bascule faite », ou « Bascule refusée » et pourquoi. Rémi passe sur le compte X dans l'app.
+
+## Fonctionnement
+
+Même chemin que la validation des mises à jour (souhait, hôte, commande fixe) :
+
+| Étape | Qui | Quoi |
+| --- | --- | --- |
+| Clic | dashu, `GET` puis `POST /memoire/bascule` | Administrateur, session web, jeton CSRF. Range `vers` (`compte1` ou `compte2`) et la date dans `bascules`. Plafonds : une toutes les 10 minutes, 6 par 24 heures (une seule requête SQL : deux clics croisés n'en font pas deux) |
+| Lecture | hôte, `pct exec <dashu> -- dashu-validation bascule-lire` | Une ligne `compte1\|compte2 <date à 10 chiffres>`, ou rien ; rendue une seule fois, seulement si elle a moins de 5 minutes (sinon `expiree`) |
+| Contrôle | hôte, `dashu-valideur` | `^(compte1\|compte2) [0-9]{10}$`, date plus récente que la dernière lue (`/var/lib/dashu-valideur/bascule-lue`, 0600, notée avant d'agir), pas plus d'une minute dans le futur, moins de 5 minutes, 6 bascules par 24 heures (`bascules`, 0600) |
+| Action | hôte, `pct exec <atelier> -- /usr/local/sbin/atelier-bascule <compte>` | Commande fixe, le compte validé pour seul argument, 120 s au plus |
+| Bascule | atelier, `atelier-bascule` (root) | Refuse (code 3) si un `.jsonl` de `/srv/atelier/profils/<compte>/projects/` (conversation ou sous-agent) a moins de 10 minutes ; sinon `runuser -u atelier -- touch /run/atelier/<compte>/bascule`, puis `systemctl restart atelier@<compte>` |
+| Démarrage | atelier, `atelier-serveur` (atelier) | Marqueur présent : il le retire et lance `claude --remote-control "Chat (X)" --permission-mode auto "<premier message>"`, sans `--continue`. Le redémarrage suivant reprend cette conversation (`--continue`) |
+| Résultat | hôte, `dashu-validation bascule-resultat <faite\|refusee>` | Un texte écrit par l'agent (le compte y est déjà validé), jamais lu d'un conteneur ; dashu le nettoie (200 caractères), notifie une fois les administrateurs |
+
+`RuntimeDirectoryPreserve=restart` garde `/run/atelier/<compte>` lors d'un `systemctl restart` (`man systemd.exec`, systemd 257 : redémarrage automatique et manuel), donc le marqueur survit à l'arrêt. Le premier message est un argument à part, en dernier (doc, « CLI reference » : `claude "query"` ouvre une session interactive avec ce premier message ; le nom suit `--remote-control`, dont il est l'argument facultatif). La doc ne montre pas les deux ensemble : à vérifier sur place.
+
+Un passage de l'agent est sous verrou : pendant une mise à jour validée (jusqu'à 1 h 10), la bascule attend le passage suivant, et un souhait de plus de 5 minutes est alors refusé (notifié).
+
+## Modèle de données
+
+`bascules` (migration `0038`) : `vers` (`compte1`, `compte2`), `cree_le`, puis l'état du souhait : `statut` (`attente`, `lue`, `expiree`, `faite`, `refusee`), `resultat` (200 caractères au plus), `notifie_le`. Aucun texte libre ne vient du clic. Les lignes de plus de 30 jours sont effacées.
+
+## Sécurité
+
+- **Qui peut déclencher** : seul un administrateur de dashu, par sa session web, avec le jeton CSRF. L'extracteur de session ne lit que le cookie : un jeton Bearer (API `/api/v1`, MCP de dashu, Hermès) n'a aucune route vers la bascule. Une bascule par une IA est interdite (décision de Rémi) ; `tests/integration/bascule.rs` le prouve (404 ou 403, aucune ligne rangée). Aucune commande de l'atelier ne la déclenche : `atelier-bascule` est à root, et seul l'hôte la lance.
+- **Chemins** : dashu ne range qu'un nom de compte et une date ; l'hôte ne lance que sa commande fixe ; `atelier-bascule` ne prend que `compte1` ou `compte2` ; le premier message est écrit dans `atelier-serveur`. **Jamais** de `tmux send-keys` ni de texte venu de dashu dans la session (l'autorité du clavier reste à Rémi).
+- **Pire cas, dashu compromis** : il range des souhaits à volonté, mais l'hôte en lance 6 par 24 heures au plus, chacun seulement vers une session au repos depuis 10 minutes. Effet : la conversation au repos d'un compte est remplacée par une neuve, qui lit la note `relais` et reprend le travail en cours. Rien n'est perdu (la conversation d'avant reste dans le profil, `claude --resume`), aucun texte n'est injecté. Il peut aussi bloquer (ne rien rendre) ou envoyer de fausses notifications.
+- **Pire cas, atelier compromis** : il ne peut pas lancer `atelier-bascule` (root). Il peut poser lui-même le marqueur dans `/run/atelier/<compte>` (son dossier) : au démarrage suivant, la session part sans `--continue`, avec le même premier message fixe. Rien de plus qu'un redémarrage.
+- **Pire cas, ce que lit l'hôte** : une ligne de 128 octets au plus, comparée à une expression régulière avant tout usage, comme le souhait de validation. Le code de sortie d'`atelier-bascule` choisit un texte de l'agent ; sa sortie ne va qu'au journal, nettoyée des contrôles.
+- **Plafonds** : 1 toutes les 10 minutes et 6 par 24 heures dans dashu ; 6 par 24 heures, 5 minutes de validité et usage unique dans l'agent de l'hôte ; refus si la session visée a travaillé depuis moins de 10 minutes.
+
+## Hors périmètre
+
+- Changer le compte de l'app Claude : impossible et non voulu (Rémi le fait).
+- Face ID pour la bascule (option B+ de l'étude) : écarté par Rémi, le délai lui ferait perdre son intérêt.
+- Copier la conversation d'un compte à l'autre (`--resume` d'une copie) : non documenté en interactif, écarté.
+- Une page « bascules en cours » dans dashu, une notification pour un souhait expiré sans être lu (agent arrêté) : non demandés.
+
+## Critères d'acceptation
+
+Dans `STATUS.md`, « Bascule entre les comptes de l'atelier : avancement ».
+
+## Ordre de déploiement
+
+1. dashu et l'atelier, par la validation Face ID (`atelier-valider`) : `deploy/atelier/` change, donc `creer.sh --sans-terminal` part aussi et installe `atelier-bascule` et le nouvel `atelier-serveur`. Aucun redémarrage des sessions n'est nécessaire : la bascule lance le nouveau script.
+2. Puis Rémi réinstalle l'agent de l'hôte à la console, avec le commit qui vient d'être mis en production (README, « Bascule entre les comptes de l'atelier »). Avant, le bouton range des souhaits qui expirent sans effet.

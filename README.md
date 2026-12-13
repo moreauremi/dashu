@@ -608,10 +608,26 @@ Les commandes de Rémi, à la console de l'hôte :
 | --- | --- |
 | `dashu-valideur enregistrer` | Enregistre la passkey de l'iPhone : une notification « Enregistrer la clé de validation », la page crée la passkey et montre son empreinte ; l'agent montre la sienne et demande « Même empreinte que sur l'iPhone ? (oui/non) ». Seul `oui` écrit la clé (elle remplace l'ancienne). La page publiée doit avoir été vérifiée (`verifier.sh`) avant. |
 | `dashu-valideur oublier` | Efface la clé : plus aucun Oui n'est accepté. Retirer aussi la passkey de l'iPhone (Réglages › Mots de passe). |
-| `dashu-valideur etat` | Empreinte de la clé, `dernier`, souhait en attente, demande active, demandes des dernières 24 heures, dernière lecture de GitHub. |
-| `journalctl -u dashu-valideur` | Le journal : souhaits (nouveau, ignoré et pourquoi, expiré), demandes créées, réponses (acceptée, ou la raison du refus), actions (début, code, durée). |
+| `dashu-valideur etat` | Empreinte de la clé, `dernier`, souhait en attente, demande active, demandes et bascules des dernières 24 heures, dernière lecture de GitHub. |
+| `journalctl -u dashu-valideur` | Le journal : souhaits (nouveau, ignoré et pourquoi, expiré), demandes créées, réponses (acceptée, ou la raison du refus), actions (début, code, durée), bascules (lancée, faite, refusée et pourquoi). |
 
 Mettre l'agent à jour : relancer `installer.sh` avec un nouveau commit relu (`dernier` repart de ce commit). L'agent ne se met jamais à jour lui-même : un changement de `deploy/hote/` n'agit qu'après cette réinstallation. C'est le cas du choix de `canal-v1` au lieu du sommet (12 décembre 2026) : **relancer `installer.sh` avec un commit qui le contient**, avant que la CI cesse de reconstruire sur `v1` pour la doc seule (voir « Versions publiées ») ; sinon l'ancien agent proposerait un sommet sans binaire, et `memoire-update --commit` le refuserait (demande échouée, rien d'installé).
+
+**Bascule entre les comptes de l'atelier** (SPEC, « Bascule entre les comptes de l'atelier », décision de Rémi du 13 décembre 2026). Dans l'onglet Quota de l'outil Mémoire, l'administrateur a un bouton « Passer à compteX » par compte ; la notification de bascule (95 et 98 %) ouvre la même confirmation vers le compte conseillé. Après « Oui », dashu range le souhait (le compte et la date, rien d'autre ; une bascule toutes les 10 minutes, 6 par 24 heures). L'agent de l'hôte le lit dans les 30 secondes (`dashu-validation bascule-lire`, une fois, 5 minutes au plus), lance `pct exec <atelier> -- /usr/local/sbin/atelier-bascule <compte>` (6 par 24 heures), et dépose le résultat, notifié « Bascule faite » ou « Bascule refusée » et pourquoi. `atelier-bascule` refuse si la session visée a travaillé depuis moins de 10 minutes (un `.jsonl` de son profil) ; sinon la session redémarre sur une conversation neuve, avec un premier message fixe écrit dans `atelier-serveur` (lire la note `relais`, vérifier l'état réel, reprendre). Rémi passe ensuite sur ce compte dans l'app Claude. Jamais par l'API, le MCP ni Hermès (route web de session seulement, avec le jeton CSRF), jamais de `tmux send-keys`.
+
+**Mise en place, dans cet ordre** (changement sensible : `deploy/hote/`, `deploy/atelier/`, `deploy/lxc/`) :
+
+1. dashu et l'atelier, par la validation Face ID (`atelier-valider`, puis Oui sur l'iPhone). `deploy/atelier/` change : la demande contient aussi `creer.sh --sans-terminal`, qui installe `atelier-bascule` et le nouvel `atelier-serveur`. Les sessions n'ont pas à redémarrer : la bascule lance le nouveau script.
+2. Puis Rémi réinstalle l'agent de l'hôte, à la console de l'hôte (`root@pve`), avec le commit qui vient de passer (`dernier`, celui que la validation a mené à bout, après relecture de `deploy/hote/` à ce commit) :
+
+```bash
+dashu-valideur etat
+C=<empreinte complète de la ligne « dernier »>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/hote/installer.sh" | bash -s -- --commit "$C"
+dashu-valideur etat
+```
+
+La dernière commande doit montrer « bascules des dernières 24 heures : 0 sur 6 ». Avant cette réinstallation, le bouton range des souhaits qui expirent sans effet (aucune notification).
 
 **Validation des mises à jour sur l'iPhone, la page** (`deploy/valider/`, étape 5 de la livraison). Une page web sans dépendance (`index.html`, `valider.js`, `valider.css`), servie à `https://valider.dashu.dev` par GitHub Pages **depuis un dépôt à part**, `moreauremi/dashu-valider`, que seul Rémi écrit : ni dashu ni l'atelier ne peuvent changer ce qu'elle affiche. Elle lit la demande chez dashu (`https://app.dashu.dev/validation/<id>`), calcule elle-même le SHA-256 des octets reçus (c'est le challenge de la passkey), affiche l'encadré (commit, titre, empreinte, actions, `deploy/` avec `creer.sh` en rouge, lien vers le diff) et n'active **Oui** qu'après l'avoir affiché ; Oui demande Face ID, Non n'envoie qu'un refus. Elle refuse de s'afficher dans un cadre, et refuse une demande mal formée ou qui contient un caractère invisible. Son pied de page montre l'**empreinte de la page** (SHA-256 des trois fichiers, 16 caractères en 4 groupes) : un repère contre une publication oubliée, pas une preuve (une page piégée peut afficher la bonne). Le seul contrôle qui fait foi est `verifier.sh`. Les adresses (`app.dashu.dev`, `valider.dashu.dev`, le dépôt) sont des constantes en tête de `valider.js` et de l'agent de l'hôte ; une autre installation les change.
 
@@ -1220,7 +1236,7 @@ Rémi n'a que quatre gestes :
 
 1. Ouvrir l'app Claude, onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : la session tourne en permanence, avec **une seule conversation par compte** (reprise après un redémarrage par `--continue`). Pour repartir d'une page blanche, taper `/clear` dans l'app ; il n'y a plus de « nouvelle conversation » depuis l'app.
 2. Cliquer **Autoriser** quand l'app le demande : une modification d'un `CLAUDE.md` ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
-3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. L'autre compte a sa propre conversation : ce n'est pas la suite de l'ancienne, la continuité passe par la mémoire commune (`/clear` pour repartir à neuf) ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte.
+3. Changer de compte dans l'app quand Claude dit « bascule » (alerte du gardien de quota à 95 % et 98 %) ou quand la limite est atteinte. L'autre compte a sa propre conversation : ce n'est pas la suite de l'ancienne, la continuité passe par la mémoire commune (`/clear` pour repartir à neuf) ; le code commité se retrouve, le travail non commité reste dans le dossier de l'autre compte. Plus court : « Passer à compteX » dans dashu (onglet Quota, ou la notification de bascule) redémarre la session de l'autre compte sur une conversation neuve qui lit la note `relais` et reprend seule ; il reste à changer de compte dans l'app.
 4. Reconnecter un compte (section suivante), environ une fois par mois.
 
 ### 3. Connexions
