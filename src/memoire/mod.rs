@@ -23,6 +23,7 @@ pub mod pages;
 pub mod prix;
 pub mod quota;
 pub mod runs;
+pub mod secrets;
 pub mod serveur;
 pub mod usage;
 pub mod vault;

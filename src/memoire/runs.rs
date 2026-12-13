@@ -51,6 +51,7 @@ use super::modele::{
     UsageModele, UsageTotaux, slugify,
 };
 use super::quota::{GardeComptes, compte_valide};
+use super::secrets;
 use super::usage::{AGENT_PRINCIPAL, DepotUsage, Extracteur, UsageRun};
 use crate::time;
 
@@ -66,6 +67,11 @@ pub const PAGE: i64 = 50;
 pub const LIGNE_EXTRACTION_MAX: usize = 8 * 1024 * 1024;
 /// Octets de captures (décodées) gardés par run, au plus (40 Mio).
 pub const CAPTURES_OCTETS_MAX: u64 = 40 * 1024 * 1024;
+
+/// Ce qui remplace, dans la transcription, une ligne trop grosse pour être
+/// triée (voir `preparer`).
+const LIGNE_ECARTEE: &[u8] =
+    b"{\"memoire_ligne_ecartee\":\"trop longue pour retirer les secrets\"}\n";
 
 /// Un seul dépôt est lu à la fois : l'extraction d'une ligne peut prendre
 /// quelques dizaines de Mo, et le service n'a que 128 Mo. Les autres
@@ -135,20 +141,16 @@ pub fn nom_valide(nom: &str) -> bool {
 
 /// Lit une ligne sans jamais garder plus de `max` octets en mémoire.
 ///
-/// Chaque morceau lu est aussitôt écrit dans `sortie` (la transcription,
-/// brute, avec sa fin de ligne). Les `max` premiers octets (sans la fin de
-/// ligne) vont dans `tampon` ; au-delà, le tampon est vidé et la ligne est
-/// dite « trop longue ». Rend `None` à la fin du flux, sinon `Some(trop
-/// longue)`.
-async fn lire_ligne<R, W>(
+/// Les `max` premiers octets (sans la fin de ligne) vont dans `tampon` ;
+/// au-delà, le tampon est vidé et la ligne est dite « trop longue ». Rend
+/// `None` à la fin du flux, sinon `Some(trop longue)`.
+async fn lire_ligne<R>(
     lecteur: &mut R,
     tampon: &mut Vec<u8>,
     max: usize,
-    mut sortie: Option<&mut W>,
 ) -> std::io::Result<Option<bool>>
 where
     R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
 {
     tampon.clear();
     let mut vu = false;
@@ -159,10 +161,6 @@ where
             if !vu {
                 return Ok(None);
             }
-            // Dernière ligne sans fin de ligne : on la termine.
-            if let Some(sortie) = sortie.as_deref_mut() {
-                sortie.write_all(b"\n").await?;
-            }
             return Ok(Some(trop_longue));
         }
         vu = true;
@@ -171,9 +169,6 @@ where
             None => (morceau.len(), false),
         };
         let donnees = &morceau[..pris];
-        if let Some(sortie) = sortie.as_deref_mut() {
-            sortie.write_all(donnees).await?;
-        }
         if !trop_longue {
             let contenu = donnees.strip_suffix(b"\n").unwrap_or(donnees);
             if tampon.len() + contenu.len() > max {
@@ -406,18 +401,12 @@ async fn preparer(
     let mut captures_octets: u64 = 0;
     let mut tampon: Vec<u8> = Vec::new();
     let mut usage = Extracteur::default();
+    let mut retires = 0;
     loop {
         let trop_longue = if meta.is_none() {
             // Première ligne (hors lignes vides) : les métadonnées, qui ne
             // vont pas dans la transcription.
-            match lire_ligne(
-                &mut lecteur,
-                &mut tampon,
-                limites.ligne,
-                None::<&mut BufWriter<tokio::fs::File>>,
-            )
-            .await?
-            {
+            match lire_ligne(&mut lecteur, &mut tampon, limites.ligne).await? {
                 None => break,
                 Some(trop_longue) => {
                     if tampon.iter().all(u8::is_ascii_whitespace) && !trop_longue {
@@ -442,23 +431,25 @@ async fn preparer(
                 }
             }
         } else {
-            match lire_ligne(
-                &mut lecteur,
-                &mut tampon,
-                limites.ligne,
-                Some(&mut transcript),
-            )
-            .await?
-            {
+            match lire_ligne(&mut lecteur, &mut tampon, limites.ligne).await? {
                 None => break,
                 Some(trop_longue) => trop_longue,
             }
         };
         if trop_longue {
+            // Trop grosse pour être filtrée : rien ne dit qu'elle est sans
+            // secret, elle n'est pas gardée.
+            transcript.write_all(LIGNE_ECARTEE).await?;
             continue;
         }
-        usage.ligne(&tampon);
-        let Ok(v) = serde_json::from_slice::<Value>(&tampon) else {
+        // Les secrets partent avant toute écriture sur le disque.
+        let ligne = String::from_utf8_lossy(&tampon);
+        let (ligne, n) = secrets::retirer_json(&ligne);
+        retires += n;
+        transcript.write_all(ligne.as_bytes()).await?;
+        transcript.write_all(b"\n").await?;
+        usage.ligne(ligne.as_bytes());
+        let Ok(v) = serde_json::from_str::<Value>(&ligne) else {
             continue;
         };
         if let Some(texte) = texte_assistant(&v) {
@@ -484,6 +475,23 @@ async fn preparer(
     drop(lecteur);
     tokio::fs::remove_file(&brut).await?;
     let mut meta = meta.ok_or_else(|| ErreurRun::Invalide("dépôt vide".into()))?;
+    // Le rapport et les métadonnées (le titre vient de la tâche, le type
+    // d'agent du hook) passent aussi par le tri.
+    let (propre, n) = secrets::retirer(&rapport);
+    retires += n;
+    rapport = propre.into_owned();
+    for texte in [
+        &mut meta.agent_type,
+        &mut meta.modele,
+        &mut meta.effort,
+        &mut meta.titre,
+    ] {
+        let (propre, n) = secrets::retirer(texte);
+        retires += n;
+        if n > 0 {
+            *texte = propre.into_owned();
+        }
+    }
     verifier(&mut meta, now)?;
 
     let md = run_md(&meta, &rapport);
@@ -525,6 +533,10 @@ async fn preparer(
     }
     let chemin = format!("{jour}/{nom}");
     tokio::fs::rename(tmp, racine.join(&jour).join(&nom)).await?;
+    if retires > 0 {
+        // Le nombre seulement, jamais ce qui a été retiré.
+        tracing::info!(run = chemin, "{retires} secrets retirés");
+    }
 
     let usage = usage.usage;
     indexer(pool, &chemin, &meta, &fichiers, &usage).await?;
@@ -725,14 +737,7 @@ async fn usage_du_fichier(chemin: &Path, ligne_max: usize) -> std::io::Result<Us
     }
     let mut lecteur = BufReader::with_capacity(64 * 1024, tokio::fs::File::open(chemin).await?);
     let mut tampon = Vec::new();
-    while let Some(trop_longue) = lire_ligne(
-        &mut lecteur,
-        &mut tampon,
-        ligne_max,
-        None::<&mut BufWriter<tokio::fs::File>>,
-    )
-    .await?
-    {
+    while let Some(trop_longue) = lire_ligne(&mut lecteur, &mut tampon, ligne_max).await? {
         if !trop_longue {
             usage.ligne(&tampon);
         }
@@ -1299,32 +1304,20 @@ dernier",
             "x".repeat(10_000)
         );
         let mut lecteur = BufReader::with_capacity(64, texte.as_bytes());
-        let mut sortie: Vec<u8> = Vec::new();
         let mut tampon = Vec::new();
         let mut vues = Vec::new();
-        while let Some(trop) = lire_ligne(&mut lecteur, &mut tampon, 100, Some(&mut sortie))
-            .await
-            .unwrap()
-        {
+        while let Some(trop) = lire_ligne(&mut lecteur, &mut tampon, 100).await.unwrap() {
             vues.push((trop, tampon.len()));
         }
         assert_eq!(vues, vec![(false, 5), (true, 0), (false, 7)]);
-        // La transcription garde tout, fin de ligne comprise.
-        assert_eq!(
-            sortie,
-            format!(
-                "{texte}
-"
-            )
-            .as_bytes()
-        );
     }
 
     #[tokio::test]
-    async fn depot_ligne_au_dela_du_plafond_ecrite_mais_pas_extraite() {
+    async fn depot_ligne_au_dela_du_plafond_ecartee_et_pas_extraite() {
         let (pool, racine) = banc().await;
         // Plus de 8 Mio sur une seule ligne : la capture est ignorée, la
-        // ligne reste dans la transcription, rien ne plante.
+        // ligne (qu'on ne peut pas trier) est remplacée par un repère, rien
+        // ne plante.
         let enorme = ligne_image(7 * 1024 * 1024);
         assert!(enorme.len() > LIGNE_EXTRACTION_MAX);
         let ok = ligne_image(1000);
@@ -1358,7 +1351,8 @@ dernier",
             1000
         );
         let transcription = std::fs::read_to_string(dir.join("transcript.jsonl")).unwrap();
-        assert!(transcription.contains(&enorme));
+        assert!(!transcription.contains(&enorme));
+        assert!(transcription.contains("memoire_ligne_ecartee"));
         assert_eq!(transcription.lines().count(), 3);
         let detail = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
         assert!(

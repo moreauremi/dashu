@@ -63,6 +63,8 @@ anyhow = "1.0.104"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "ansi", "env-filter", "json"] }
 url = "2"
+# Déjà tirée par syntect : tri des secrets d'un run (src/memoire/secrets.rs).
+fancy-regex = "0.16.2"
 
 # Démo statique de dashu.dev/demo (src/demo, commande `dashu demo-export`).
 # Jamais dans le binaire du serveur : la CI la construit à part.
