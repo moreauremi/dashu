@@ -201,6 +201,12 @@ pub struct LigneDepot {
 impl DepotUsage {
     /// Le chemin synthétique de la session pour ce jour (UTC) :
     /// `principal/<AAAA-MM-JJ>/<session>`. À appeler après `valider`.
+    /// raccourci : le jour du chemin reste UTC (le hook range par jour UTC et
+    /// `valider` refuse un dépôt à cheval sur deux jours UTC : passer à Paris
+    /// ferait refuser ceux d'un ancien hook) ; l'historique compte la ligne au
+    /// jour de Paris de son `debut`, le premier dépôt de la session ce jour
+    /// UTC, donc 1 h ou 2 h au plus de décalage ; à refaire si le hook range
+    /// un jour par Paris.
     pub fn chemin(&self) -> String {
         let jour = chrono::DateTime::from_timestamp(self.debut, 0).unwrap_or_default();
         format!(

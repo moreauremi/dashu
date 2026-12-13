@@ -19,7 +19,7 @@
   <a class="chip" href="{{ chip.href }}"{% if chip.active %} aria-current="true"{% endif %}>{{ chip.label }}</a>
   {% endfor %}
 </nav>
-<p class="hist-portee"><span class="tag">Sous-agents et conversation principale de l'atelier</span> <span class="muted">Jours comptés en UTC (minuit UTC, c'est 1 h ou 2 h à Paris).</span> <span class="muted">Runs, échecs, durée médiane et coût moyen par run : sous-agents seulement ; tokens et coûts : conversation principale comprise (agent « principal »).</span></p>
+<p class="hist-portee"><span class="tag">Sous-agents et conversation principale de l'atelier</span> <span class="muted">Runs, échecs, durée médiane et coût moyen par run : sous-agents seulement ; tokens et coûts : conversation principale comprise (agent « principal »).</span></p>
 
 {% if let Some(avertissement) = vue.avertissement %}
 <p class="alert hist-alerte" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ avertissement }}</span></p>
@@ -170,7 +170,7 @@
         </li>
         {%- endfor %}
       </ol>
-      <p class="muted hist-note">Un run à plusieurs modèles est chiffré avec le modèle du run, au palier standard : le coût est approché.</p>
+      <p class="muted hist-note">{% if vue.chers_approches %}Le service mémoire ne détaille pas encore l'usage par modèle : un run à plusieurs modèles est chiffré avec le modèle du run, au palier standard, et son coût est approché.{% else %}Chaque run est chiffré ligne à ligne, à son modèle et à son palier.{% endif %}</p>
       {% endif %}
     </div>
   </section>

@@ -48,10 +48,11 @@ use tokio::sync::Semaphore;
 
 use super::modele::{
     HISTORIQUE_LIGNES_MAX, Historique, HistoriqueLigne, RUN_TAILLE_MAX, Run, RunResume,
-    UsageTotaux, slugify,
+    UsageModele, UsageTotaux, slugify,
 };
 use super::quota::{GardeComptes, compte_valide};
 use super::usage::{AGENT_PRINCIPAL, DepotUsage, Extracteur, UsageRun};
+use crate::time;
 
 /// Dossier de préparation des dépôts, sous la racine des runs.
 const RECEPTION: &str = ".reception";
@@ -529,6 +530,14 @@ async fn preparer(
     indexer(pool, &chemin, &meta, &fichiers, &usage).await?;
     let mut run = resume(&chemin, &meta);
     run.usage = Some(super::usage::total(usage.values()));
+    run.usage_modeles = usage
+        .iter()
+        .map(|((modele, palier), u)| UsageModele {
+            modele: modele.clone(),
+            palier: palier.clone(),
+            usage: *u,
+        })
+        .collect();
     Ok(run)
 }
 
@@ -546,6 +555,7 @@ fn resume(chemin: &str, meta: &MetaRun) -> RunResume {
         outils: meta.outils,
         tokens: meta.tokens,
         usage: None,
+        usage_modeles: Vec::new(),
     }
 }
 
@@ -819,8 +829,61 @@ impl From<RunBrut> for RunResume {
                 cache_lu: r.u_cache_lu,
                 recherches_web: r.u_recherches_web,
             }),
+            usage_modeles: Vec::new(),
         }
     }
+}
+
+#[derive(sqlx::FromRow)]
+struct UsageModeleBrut {
+    chemin: String,
+    modele: String,
+    palier: String,
+    messages: i64,
+    entree: i64,
+    sortie: i64,
+    reflexion: i64,
+    cache_5m: i64,
+    cache_1h: i64,
+    cache_lu: i64,
+    recherches_web: i64,
+}
+
+/// Remplit `usage_modeles` des runs donnés, en une requête. Les runs dont
+/// l'usage n'est pas encore calculé n'ont aucune ligne : ils restent sans détail.
+async fn ajouter_usage_modeles(pool: &SqlitePool, runs: &mut [RunResume]) -> sqlx::Result<()> {
+    if runs.is_empty() {
+        return Ok(());
+    }
+    let chemins: Vec<&str> = runs.iter().map(|r| r.id.as_str()).collect();
+    let lignes: Vec<UsageModeleBrut> = sqlx::query_as(
+        "SELECT chemin, modele, palier, messages, entree, sortie, reflexion, cache_5m, cache_1h,
+                cache_lu, recherches_web
+         FROM usage_runs WHERE chemin IN (SELECT value FROM json_each(?1))
+         ORDER BY chemin, modele, palier",
+    )
+    .bind(serde_json::to_string(&chemins).unwrap_or_default())
+    .fetch_all(pool)
+    .await?;
+    for l in lignes {
+        if let Some(run) = runs.iter_mut().find(|r| r.id == l.chemin) {
+            run.usage_modeles.push(UsageModele {
+                modele: l.modele,
+                palier: l.palier,
+                usage: UsageTotaux {
+                    messages: l.messages,
+                    entree: l.entree,
+                    sortie: l.sortie,
+                    reflexion: l.reflexion,
+                    cache_5m: l.cache_5m,
+                    cache_1h: l.cache_1h,
+                    cache_lu: l.cache_lu,
+                    recherches_web: l.recherches_web,
+                },
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Les colonnes d'un run, avec les totaux de son usage (`FROM RUN_SOURCE`).
@@ -852,11 +915,27 @@ pub async fn lister(
     .bind(PAGE)
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().map(Into::into).collect())
+    let mut runs: Vec<RunResume> = rows.into_iter().map(Into::into).collect();
+    ajouter_usage_modeles(pool, &mut runs).await?;
+    Ok(runs)
 }
 
-/// L'usage par jour (UTC) et par étiquettes, des runs commencés dans
-/// `[depuis, jusqua[` : des nombres et des étiquettes seulement.
+/// Les débuts (secondes Unix) des jours de Paris qui couvrent
+/// `[depuis, jusqua[`, dans l'ordre : minuit à Paris, donc 23 h ou 25 h
+/// d'écart au changement d'heure (`time.rs` calcule le fuseau, pas ici).
+fn debuts_de_jours(depuis: i64, jusqua: i64) -> Vec<i64> {
+    let dernier = time::paris_date(jusqua - 1);
+    std::iter::successors(Some(time::paris_date(depuis)), |d| d.succ_opt())
+        .take_while(|d| *d <= dernier)
+        .map(time::day_start)
+        .collect()
+}
+
+/// L'usage par jour de Paris et par étiquettes, des runs commencés dans
+/// `[depuis, jusqua[` : des nombres et des étiquettes seulement. Le jour d'une
+/// ligne est celui de son début (`usage_runs.debut`) ; pour la conversation
+/// principale, c'est le début du premier dépôt de la session ce jour UTC (voir
+/// `deposer_usage`).
 pub async fn historique(
     pool: &SqlitePool,
     depuis: i64,
@@ -864,7 +943,8 @@ pub async fn historique(
     compte: Option<&str>,
 ) -> sqlx::Result<Historique> {
     let mut lignes: Vec<HistoriqueLigneBrute> = sqlx::query_as(
-        "SELECT (debut / 86400) * 86400 AS jour, modele, palier, compte, agent, effort, statut,
+        "SELECT (SELECT MAX(value) FROM json_each(?5) WHERE value <= debut) AS jour,
+                modele, palier, compte, agent, effort, statut,
                 COUNT(*) AS runs, COALESCE(SUM(duree), 0) AS duree, SUM(outils) AS outils,
                 SUM(messages) AS messages, SUM(entree) AS entree, SUM(sortie) AS sortie,
                 SUM(reflexion) AS reflexion, SUM(cache_5m) AS cache_5m, SUM(cache_1h) AS cache_1h,
@@ -879,6 +959,7 @@ pub async fn historique(
     .bind(jusqua)
     .bind(compte)
     .bind(HISTORIQUE_LIGNES_MAX + 1)
+    .bind(serde_json::to_string(&debuts_de_jours(depuis, jusqua)).unwrap_or_default())
     .fetch_all(pool)
     .await?;
     let tronque = lignes.len() as i64 > HISTORIQUE_LIGNES_MAX;
@@ -963,8 +1044,11 @@ pub async fn detail(pool: &SqlitePool, racine: &Path, id: &str) -> anyhow::Resul
         Ok(text) => lire_run_md(&text).map(|(_, r)| r).unwrap_or_default(),
         Err(_) => String::new(),
     };
+    let mut resume = [RunResume::from(row)];
+    ajouter_usage_modeles(pool, &mut resume).await?;
+    let [resume] = resume;
     Ok(Some(Run {
-        resume: row.into(),
+        resume,
         rapport_md: rapport,
         fichiers: noms.into_iter().map(|(n,)| n).collect(),
     }))
@@ -1419,6 +1503,209 @@ dernier",
         assert_eq!(super::super::usage::total(relu.values()), attendu);
         let detail = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
         assert_eq!(detail.resume.usage, Some(attendu));
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    /// Un instant lu « 2026-12-12T23:30:00Z ».
+    fn t(rfc3339: &str) -> i64 {
+        chrono::DateTime::parse_from_rfc3339(rfc3339)
+            .unwrap()
+            .timestamp()
+    }
+
+    #[test]
+    fn debuts_de_jours_de_paris_avec_les_jours_de_23_et_25_heures() {
+        // Hiver : minuit à Paris, 23 h UTC la veille.
+        assert_eq!(
+            debuts_de_jours(t("2026-12-10T00:00:00Z"), t("2026-12-12T23:00:00Z")),
+            [
+                t("2026-12-09T23:00:00Z"),
+                t("2026-12-10T23:00:00Z"),
+                t("2026-12-11T23:00:00Z")
+            ]
+        );
+        // La borne haute est exclue ; une seconde de plus ouvre un jour.
+        assert_eq!(
+            debuts_de_jours(t("2026-12-10T00:00:00Z"), t("2026-12-12T23:00:01Z")).len(),
+            4
+        );
+        // Fin d'heure d'été (25 octobre 2026, 25 heures) : 22 h UTC, puis 23 h.
+        assert_eq!(
+            debuts_de_jours(t("2026-10-24T12:00:00Z"), t("2026-10-26T12:00:00Z")),
+            [
+                t("2026-10-23T22:00:00Z"),
+                t("2026-10-24T22:00:00Z"),
+                t("2026-10-25T23:00:00Z")
+            ]
+        );
+        // Début d'heure d'été (28 mars 2027, 23 heures) : 23 h UTC, puis 22 h.
+        assert_eq!(
+            debuts_de_jours(t("2027-03-27T12:00:00Z"), t("2027-03-29T12:00:00Z")),
+            [
+                t("2027-03-26T23:00:00Z"),
+                t("2027-03-27T23:00:00Z"),
+                t("2027-03-28T22:00:00Z")
+            ]
+        );
+    }
+
+    async fn ligne_usage(pool: &SqlitePool, chemin: &str, debut: i64, entree: i64) {
+        sqlx::query(
+            "INSERT INTO usage_runs (chemin, modele, palier, compte, agent, debut, messages, entree)
+             VALUES (?, 'm', 'standard', 'c', 'a', ?, 1, ?)",
+        )
+        .bind(chemin)
+        .bind(debut)
+        .bind(entree)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    /// Les jours de l'historique sont des jours de Paris : 23 h 30 UTC est le
+    /// jour suivant, au changement d'heure comme le reste de l'année.
+    #[tokio::test]
+    async fn l_historique_groupe_par_jour_de_paris() {
+        let (pool, racine) = banc().await;
+        let cas = [
+            // (instant UTC, début du jour de Paris attendu)
+            ("2026-12-12T22:59:59Z", "2026-12-11T23:00:00Z"),
+            ("2026-12-12T23:00:00Z", "2026-12-12T23:00:00Z"),
+            ("2026-12-12T23:30:00Z", "2026-12-12T23:00:00Z"),
+            ("2026-12-13T10:00:00Z", "2026-12-12T23:00:00Z"),
+            // Heure d'été : minuit à Paris, c'est 22 h UTC.
+            ("2026-07-14T21:59:59Z", "2026-07-13T22:00:00Z"),
+            ("2026-07-14T22:00:00Z", "2026-07-14T22:00:00Z"),
+            // Jour de 25 heures (25 octobre 2026) : 0 h 30 CEST, puis 23 h 30 CET.
+            ("2026-10-24T22:30:00Z", "2026-10-24T22:00:00Z"),
+            ("2026-10-25T22:30:00Z", "2026-10-24T22:00:00Z"),
+            ("2026-10-25T23:00:00Z", "2026-10-25T23:00:00Z"),
+            // Jour de 23 heures (28 mars 2027).
+            ("2027-03-28T21:59:59Z", "2027-03-27T23:00:00Z"),
+            ("2027-03-28T22:00:00Z", "2027-03-28T22:00:00Z"),
+        ];
+        for (i, (instant, _)) in cas.iter().enumerate() {
+            ligne_usage(&pool, &format!("r/{i}"), t(instant), 1).await;
+        }
+        let h = historique(
+            &pool,
+            t("2026-07-01T00:00:00Z"),
+            t("2027-04-01T00:00:00Z"),
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(!h.tronque);
+        let mut obtenu: Vec<i64> = h.lignes.iter().map(|l| l.jour).collect();
+        let mut attendu: Vec<i64> = cas.iter().map(|(_, j)| t(j)).collect();
+        obtenu.sort_unstable();
+        attendu.sort_unstable();
+        attendu.dedup();
+        assert_eq!(obtenu, attendu);
+        // Deux lignes du même jour de Paris se somment.
+        let somme = |jour: &str| {
+            h.lignes
+                .iter()
+                .find(|l| l.jour == t(jour))
+                .map(|l| (l.usage.entree, l.runs))
+        };
+        assert_eq!(somme("2026-12-12T23:00:00Z"), Some((3, 3)));
+        assert_eq!(somme("2026-10-24T22:00:00Z"), Some((2, 2)));
+        // La borne basse est celle de `debut`, pas du jour : rien avant.
+        let h = historique(
+            &pool,
+            t("2026-12-12T23:30:00Z"),
+            t("2026-12-14T00:00:00Z"),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(h.lignes.len(), 1);
+        assert_eq!(h.lignes[0].jour, t("2026-12-12T23:00:00Z"));
+        assert_eq!(h.lignes[0].usage.entree, 2);
+        let _ = std::fs::remove_dir_all(racine.parent().unwrap());
+    }
+
+    /// Un run à deux modèles rend son usage par (modèle, palier), dans la
+    /// liste comme dans le détail, et la somme des lignes est le total.
+    #[tokio::test]
+    async fn un_run_rend_son_usage_par_modele_et_par_palier() {
+        let (pool, racine) = banc().await;
+        let api = |id: &str, modele: &str, entree: i64, sortie: i64| {
+            serde_json::json!({"type":"assistant","message":{"id":id,"model":modele,
+                "role":"assistant","content":[{"type":"text","text":"Fini."}],
+                "usage":{"input_tokens":entree,"output_tokens":sortie}}})
+            .to_string()
+        };
+        let corps = format!(
+            "{META}\n{}\n{}\n{}\n",
+            api("a", "claude-opus-5-5", 10, 5),
+            api("b", "claude-haiku-5-5", 100_001, 7),
+            api("c", "claude-haiku-5-5", 20, 1),
+        );
+        let run = recevoir(
+            &pool,
+            &racine,
+            Body::from(corps),
+            1_765_190_500,
+            &GardeComptes::default(),
+        )
+        .await
+        .unwrap();
+        let cles = |r: &RunResume| -> Vec<(String, String, i64, i64)> {
+            r.usage_modeles
+                .iter()
+                .map(|l| {
+                    (
+                        l.modele.clone(),
+                        l.palier.clone(),
+                        l.usage.entree,
+                        l.usage.sortie,
+                    )
+                })
+                .collect()
+        };
+        let attendu = vec![
+            (
+                "claude-haiku-5-5".to_string(),
+                "long".to_string(),
+                100_001,
+                7,
+            ),
+            (
+                "claude-haiku-5-5".to_string(),
+                "standard".to_string(),
+                20,
+                1,
+            ),
+            ("claude-opus-5-5".to_string(), "standard".to_string(), 10, 5),
+        ];
+        let mut recu = cles(&run);
+        recu.sort();
+        assert_eq!(recu, attendu);
+        let liste = lister(&pool, None, None, None).await.unwrap();
+        assert_eq!(liste.len(), 1);
+        assert_eq!(cles(&liste[0]), attendu);
+        let d = detail(&pool, &racine, &run.id).await.unwrap().unwrap();
+        assert_eq!(cles(&d.resume), attendu);
+        let somme = super::super::usage::total(d.resume.usage_modeles.iter().map(|l| &l.usage));
+        assert_eq!(Some(somme), d.resume.usage);
+        // L'ancien format reste lisible : un service sans le champ, un client sans détail.
+        let v = serde_json::to_value(&d.resume).unwrap();
+        let mut ancien = v.clone();
+        ancien.as_object_mut().unwrap().remove("usage_modeles");
+        let lu: RunResume = serde_json::from_value(ancien).unwrap();
+        assert!(lu.usage_modeles.is_empty());
+        assert_eq!(lu.usage, d.resume.usage);
+        // Un run sans usage ne porte pas le champ du tout.
+        let mut sans = d.resume.clone();
+        sans.usage_modeles.clear();
+        assert!(
+            serde_json::to_value(&sans)
+                .unwrap()
+                .get("usage_modeles")
+                .is_none()
+        );
         let _ = std::fs::remove_dir_all(racine.parent().unwrap());
     }
 

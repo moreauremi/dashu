@@ -7,7 +7,7 @@
 //! la sortie : elle n'est jamais comptée deux fois. Un modèle sans tarif
 //! donne `None` : l'appelant l'exclut du total et compte ses tokens à part.
 
-use super::modele::UsageTotaux;
+use super::modele::{UsageModele, UsageTotaux};
 use super::usage::{PALIER_LONG, PALIER_STANDARD};
 use crate::config::{TarifMemoire, TarifsModele};
 
@@ -71,12 +71,25 @@ pub fn cout(table: &[TarifsModele], modele: &str, palier: &str, u: &UsageTotaux)
     Some(micro.round() as i64 + u.recherches_web.max(0) * RECHERCHE_WEB_MICRO)
 }
 
-/// Le coût d'un run connu seulement par ses totaux.
-/// raccourci : un run à plusieurs modèles est chiffré avec le modèle du run,
-/// tout au palier standard (la liste des runs ne détaille ni l'un ni l'autre) ;
-/// à reprendre si `/api/runs` rend l'usage par modèle.
-pub fn cout_run(table: &[TarifsModele], modele: &str, u: &UsageTotaux) -> Option<i64> {
-    cout(table, modele, PALIER_STANDARD, u)
+/// Le coût d'un run. Avec le détail par (modèle, palier) du service, chaque
+/// ligne est chiffrée à son modèle et à son palier ; une ligne sans tarif est
+/// exclue, comme dans les totaux de la période (`None` si aucune ne l'est pas).
+/// Sans détail (service d'avant ce champ, run sans usage), repli sur les
+/// totaux au modèle du run, au palier standard : exact pour un run à un seul
+/// modèle, sauf s'il a dépassé le palier long de Haiku 5.5.
+pub fn cout_run(
+    table: &[TarifsModele],
+    modele: &str,
+    totaux: &UsageTotaux,
+    detail: &[UsageModele],
+) -> Option<i64> {
+    if detail.is_empty() {
+        return cout(table, modele, PALIER_STANDARD, totaux);
+    }
+    detail
+        .iter()
+        .filter_map(|l| cout(table, &l.modele, &l.palier, &l.usage))
+        .reduce(|a, b| a + b)
 }
 
 /// Tous les tokens d'un usage (réflexion déjà dans la sortie) : ce qu'on ne
@@ -244,11 +257,89 @@ mod tests {
         );
     }
 
+    fn ligne(modele: &str, palier: &str, u: UsageTotaux) -> UsageModele {
+        UsageModele {
+            modele: modele.into(),
+            palier: palier.into(),
+            usage: u,
+        }
+    }
+
     #[test]
-    fn cout_d_un_run_au_palier_standard() {
+    fn cout_d_un_run_sans_detail_repli_au_modele_du_run_et_au_palier_standard() {
         let u = usage(MILLION, 0, 0, 0, 0, 0);
-        assert_eq!(cout_run(FAUSSE, "m-a", &u), Some(1_000_000));
-        assert_eq!(cout_run(FAUSSE, "inconnu", &u), None);
+        assert_eq!(cout_run(FAUSSE, "m-a", &u, &[]), Some(1_000_000));
+        assert_eq!(cout_run(FAUSSE, "inconnu", &u, &[]), None);
+    }
+
+    #[test]
+    fn cout_d_un_run_a_plusieurs_modeles_ligne_a_ligne() {
+        let a = usage(MILLION, MILLION, 0, 0, 0, 0);
+        let c = usage(2 * MILLION, 0, 0, MILLION, 0, 1);
+        let detail = [
+            ligne("m-a", PALIER_STANDARD, a),
+            ligne("m-a", PALIER_LONG, a),
+            ligne("m-c", PALIER_STANDARD, c),
+        ];
+        let attendu = (1_000_000 + 10_000_000) // m-a standard
+            + (4_000_000 + 20_000_000) // m-a long
+            + (1_000_000 + 500_000 + 10_000); // m-c : 2 M d'entrée, 1 M cache 1 h, 1 recherche
+        // Le modèle du run n'y change rien : chaque ligne a le sien.
+        for modele in ["m-a", "m-c", "inconnu"] {
+            assert_eq!(
+                cout_run(FAUSSE, modele, &usage(0, 0, 0, 0, 0, 0), &detail),
+                Some(attendu),
+                "{modele}"
+            );
+        }
+        // Le repli sur les totaux se tromperait : tout à m-a, palier standard.
+        let totaux = super::super::usage::total([&a, &a, &c]);
+        assert_ne!(cout_run(FAUSSE, "m-a", &totaux, &[]), Some(attendu));
+        // Une ligne sans tarif est exclue du total ; aucune ligne chiffrable : rien.
+        let un_inconnu = [
+            ligne("m-a", PALIER_STANDARD, a),
+            ligne("x", PALIER_STANDARD, a),
+        ];
+        assert_eq!(cout_run(FAUSSE, "m-a", &a, &un_inconnu), Some(11_000_000));
+        assert_eq!(
+            cout_run(FAUSSE, "m-a", &a, &[ligne("x", PALIER_STANDARD, a)]),
+            None
+        );
+    }
+
+    /// Opus 5.5 et Haiku 5.5, dont le palier long coûte cinq fois plus : la
+    /// vraie table, comme sur la page d'un run.
+    #[test]
+    fn cout_exact_opus_et_haiku_au_palier_long() {
+        let detail = [
+            ligne(
+                "claude-opus-5-5",
+                PALIER_STANDARD,
+                usage(MILLION, MILLION, 0, 0, 0, 0),
+            ),
+            ligne(
+                "claude-haiku-5-5",
+                PALIER_LONG,
+                usage(MILLION, MILLION, 0, 0, 0, 0),
+            ),
+            ligne(
+                "claude-haiku-5-5",
+                PALIER_STANDARD,
+                usage(MILLION, MILLION, 0, 0, 0, 0),
+            ),
+        ];
+        // Opus : 4 $ + 20 $ ; Haiku long : 0,5 $ + 2,5 $ ; Haiku standard : 0,1 $ + 0,5 $.
+        let exact = 24_000_000 + 3_000_000 + 600_000;
+        let totaux = super::super::usage::total(detail.iter().map(|l| &l.usage));
+        assert_eq!(
+            cout_run(TARIFS_MEMOIRE, "claude-opus-5-5", &totaux, &detail),
+            Some(exact)
+        );
+        // Sans détail : 3 M d'entrée et 3 M de sortie au prix d'Opus, très au-dessus.
+        assert_eq!(
+            cout_run(TARIFS_MEMOIRE, "claude-opus-5-5", &totaux, &[]),
+            Some(3 * 4_000_000 + 3 * 20_000_000)
+        );
     }
 
     /// La vraie table : quelques valeurs, pour attraper une faute de recopie.

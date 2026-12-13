@@ -252,14 +252,20 @@ const COMBOS: [(&str, &str, &str, &str, i64); 4] = [
     ),
 ];
 
-/// Ce que renvoie `/api/historique` : 90 jours UTC finissant aujourd'hui
-/// (`aujourdhui` est un minuit UTC), une ligne par jour et par combinaison.
-fn historique_lignes(aujourdhui: i64) -> Vec<Value> {
+/// Minuit à Paris, `d` jours avant aujourd'hui : le `jour` que rend le service
+/// (heure d'été comprise, donc pas toujours 86 400 secondes d'écart).
+fn jour_paris(d: i64) -> i64 {
+    dashu::time::day_start(dashu::time::paris_date(unix_now()) - chrono::Duration::days(d))
+}
+
+/// Ce que renvoie `/api/historique` : 90 jours de Paris finissant aujourd'hui,
+/// une ligne par jour et par combinaison.
+fn historique_lignes() -> Vec<Value> {
     let mut lignes = Vec::new();
     for d in 0..90_i64 {
         for (modele, compte, agent, effort, k) in COMBOS {
             lignes.push(json!({
-                "jour": aujourdhui - d * 86_400, "modele": modele, "palier": "standard",
+                "jour": jour_paris(d), "modele": modele, "palier": "standard",
                 "compte": compte, "agent": agent, "effort": effort, "statut": "ok",
                 "runs": 1, "duree": 600, "outils": 5, "messages": 10 * k,
                 "entree": 1_000 * k + d, "sortie": 500 * k, "reflexion": 50 * k,
@@ -561,7 +567,7 @@ async fn service(State(state): State<Arc<Mutex<FakeState>>>, request: Request) -
             let compte = param(&query, "compte");
             let lignes = match stats {
                 Some((lignes, _)) => lignes,
-                None => historique_lignes(unix_now() / 86_400 * 86_400),
+                None => historique_lignes(),
             };
             let lignes: Vec<Value> = lignes
                 .into_iter()
@@ -1295,8 +1301,8 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
     use dashu::memoire::historique::{Periode, compact, exact, fenetre, pourcent};
 
     let fake = fake_service().await;
-    let aujourdhui = unix_now() / 86_400 * 86_400;
-    let lignes = historique_lignes(aujourdhui);
+    let aujourdhui = jour_paris(0);
+    let lignes = historique_lignes();
     fake.set_stats(lignes.clone(), runs_statistiques(unix_now()));
     let app = app_with(&fake.base).await;
     let mut alice = app.logged_in(ALICE).await;
@@ -1416,9 +1422,10 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
         .filter(|t| t.starts_with("/api/historique"))
         .collect();
     assert_eq!(usage.len(), 1, "{appels:?}");
+    // La fenêtre est faite de jours de Paris : de minuit à minuit.
     assert!(usage[0].starts_with(&format!(
         "/api/historique?depuis={depuis}&jusqua={}",
-        aujourdhui + 86_400
+        jour_paris(-1)
     )));
     assert!(!usage[0].contains("compte="));
     let pages: Vec<&String> = appels
@@ -1490,7 +1497,7 @@ async fn la_vue_d_ensemble_montre_cartes_graphiques_et_tableaux() {
 /// modèle (la table des tarifs les reconnaît).
 fn ligne_prix(modele: &str, palier: &str, usage: Value) -> Value {
     let mut l = json!({
-        "jour": unix_now() / 86_400 * 86_400, "modele": modele, "palier": palier,
+        "jour": jour_paris(0), "modele": modele, "palier": palier,
         "compte": "perso", "agent": "testeur", "effort": "medium", "statut": "ok",
         "runs": 1, "duree": 60, "outils": 1, "messages": 1, "entree": 0, "sortie": 0,
         "reflexion": 0, "cache_5m": 0, "cache_1h": 0, "cache_lu": 0, "recherches_web": 0
@@ -1659,6 +1666,110 @@ async fn les_prix_estimes_cartes_graphique_top_10_et_etiquette() {
     assert!(fake.seen().iter().all(|s| s.method == "GET"));
 }
 
+/// Un run à deux modèles (Opus 5.5 et Haiku 5.5 au palier long), avec ou sans
+/// le détail par (modèle, palier) que rend le service à jour.
+fn run_deux_modeles(avec_detail: bool) -> Value {
+    let m = 1_000_000_i64;
+    let ligne = |modele: &str, palier: &str| json!({ "modele": modele, "palier": palier, "messages": 1, "entree": m, "sortie": m });
+    let mut run = run_prix(1, "claude-opus-5-5", "Deux modèles", 2 * m);
+    run["usage"] = json!({ "messages": 2, "entree": 2 * m, "sortie": 2 * m });
+    if avec_detail {
+        run["usage_modeles"] = json!([
+            ligne("claude-haiku-5-5", "long"),
+            ligne("claude-opus-5-5", "standard"),
+        ]);
+    }
+    run
+}
+
+#[tokio::test]
+async fn le_cout_d_un_run_a_plusieurs_modeles_est_exact_et_se_replie_sur_un_service_ancien() {
+    // Opus 5.5 : 4 $ + 20 $ ; Haiku 5.5 au palier long : 0,50 $ + 2,50 $ = 27 $.
+    // Les totaux au prix d'Opus (le modèle du run) donneraient 48 $.
+    for (avec_detail, attendu, note) in [
+        (true, "27,00 $", "Chaque run est chiffré ligne à ligne"),
+        (
+            false,
+            "48,00 $",
+            "ne détaille pas encore l'usage par modèle",
+        ),
+    ] {
+        let fake = fake_service().await;
+        fake.set_stats(vec![], vec![run_deux_modeles(avec_detail)]);
+        let app = app_with(&fake.base).await;
+        let mut alice = app.logged_in(ALICE).await;
+
+        // Le top 10 de la vue d'ensemble.
+        let page = alice.get("/memoire/historique").await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let chers = between(&page.body, r#"<ol class="hist-chers">"#, "</ol>").expect("top 10");
+        assert!(
+            chers.contains(&format!(r#"<span class="hist-cher-cout">{attendu}</span>"#)),
+            "{chers}"
+        );
+        assert!(page.body.contains(note), "{}", page.body);
+        assert!(!page.body.contains(r#"style=""#));
+        // La liste des runs et la page du run : le même coût.
+        let liste = alice.get("/memoire/runs").await;
+        assert!(
+            liste.body.contains(&format!(" · {attendu} · testeur")),
+            "{}",
+            liste.body
+        );
+        assert!(!liste.body.contains(r#"style=""#));
+        let un = alice.get("/memoire/runs/2026-12-12/000001-prix").await;
+        assert_eq!(un.status, StatusCode::OK, "{}", un.body);
+        assert!(
+            un.body.contains(&format!("coût estimé {attendu}")),
+            "{}",
+            un.body
+        );
+        assert!(!un.body.contains(r#"style=""#));
+        clean("deux modèles", &un);
+    }
+}
+
+#[tokio::test]
+async fn les_jours_de_l_historique_sont_ceux_de_paris() {
+    // Un service à jour : ses jours sont des minuits de Paris. Aujourd'hui est
+    // la dernière colonne, quelle que soit l'heure UTC ; plus de mention UTC.
+    let fake = fake_service().await;
+    let aujourdhui = jour_paris(0);
+    let mut ligne = ligne_prix(
+        "claude-sonnet-5-5",
+        "standard",
+        json!({ "entree": 777_000 }),
+    );
+    ligne["jour"] = json!(aujourdhui);
+    let mut hier = ligne.clone();
+    hier["jour"] = json!(jour_paris(1));
+    hier["entree"] = json!(111_000);
+    fake.set_stats(vec![ligne, hier], vec![]);
+    let app = app_with(&fake.base).await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/memoire/historique?periode=7").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(!page.body.contains("UTC"), "{}", page.body);
+    let tableau = between(&page.body, "Tableau : tokens par jour", "</table>").expect("tableau");
+    let lignes: Vec<&str> = tableau.split("<tr>").collect();
+    // En-tête, puis 7 jours : l'avant-dernier porte 111 000, le dernier 777 000.
+    assert_eq!(lignes.len(), 1 + 1 + 7, "{tableau}");
+    assert!(lignes[8].contains(&dashu::memoire::historique::exact(777_000)));
+    assert!(lignes[7].contains(&dashu::memoire::historique::exact(111_000)));
+    let appels = fake.targets();
+    let appel = appels
+        .iter()
+        .find(|t| t.starts_with("/api/historique"))
+        .unwrap();
+    let (depuis, jusqua) =
+        dashu::memoire::historique::fenetre(dashu::memoire::historique::Periode::Sept, unix_now());
+    assert!(
+        appel.contains(&format!("jusqua={jusqua}")) && appel.contains(&format!("depuis={depuis}")),
+        "{appel}"
+    );
+    assert_eq!(jusqua, jour_paris(-1));
+}
+
 #[tokio::test]
 async fn la_liste_des_runs_sans_usage_n_a_ni_prix_ni_etiquette() {
     let fake = fake_service().await;
@@ -1674,8 +1785,8 @@ async fn la_conversation_principale_compte_dans_les_tokens_pas_dans_les_runs() {
     use dashu::memoire::historique::exact;
 
     let fake = fake_service().await;
-    let aujourdhui = unix_now() / 86_400 * 86_400;
-    let mut lignes = historique_lignes(aujourdhui);
+    let aujourdhui = jour_paris(0);
+    let mut lignes = historique_lignes();
     let sans = {
         fake.set_stats(lignes.clone(), runs_statistiques(unix_now()));
         let app = app_with(&fake.base).await;

@@ -1115,7 +1115,7 @@ Jamais une ligne de la conversation ne doit partir, ni être écrite dans l'éta
 
 Validation stricte, rien n'est écrit en cas de refus : aucun champ en plus ou en moins, des entiers (pas de décimaux ni de texte) ; `compte` une étiquette (`compte1`, `compte2`) dans `MEMOIRE_COMPTES` ; `session` de 1 à 64 caractères (lettres, chiffres, `-`, `_`) ; 1 à 32 lignes ; `modele` de 1 à 71 caractères (lettres, chiffres, `. _ : / ( ) -` et espace) ; `palier` `standard` ou `long` ; `messages` de 1 à 2^40 et les autres nombres de 0 à 2^40 ; `debut` ≤ `fin` (secondes Unix), **le même jour UTC**, pas plus de 90 jours en arrière ni d'un jour en avant.
 
-**Additif.** Le service range chaque ligne sous `principal/<jour UTC de debut>/<session>` et **additionne** les dépôts successifs de la même session et du même jour : le hook n'envoie donc que les messages **nouveaux** depuis son dernier envoi, jamais un cumul. Un dépôt reçu deux fois est compté deux fois. Rétention : 90 jours, comme les runs.
+**Additif.** Le service range chaque ligne sous `principal/<jour UTC de debut>/<session>` et **additionne** les dépôts successifs de la même session et du même jour : le hook n'envoie donc que les messages **nouveaux** depuis son dernier envoi, jamais un cumul. Un dépôt reçu deux fois est compté deux fois. Le chemin reste par jour UTC (le hook range ainsi) ; la page Historique, elle, compte la ligne au jour **de Paris** de son `debut` (le début du premier dépôt de la session ce jour UTC). Rétention : 90 jours, comme les runs.
 
 ### À venir
 

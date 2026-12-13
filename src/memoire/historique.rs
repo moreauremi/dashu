@@ -8,16 +8,19 @@
 //! `y`, `width` et `height`. Ni `style=` ni script (CSP) ; les couleurs
 //! viennent de classes (`.hist-entree`…) dans `app.css`.
 //!
-//! Les jours viennent du service en UTC (début de journée UTC, voir
-//! `HistoriqueLigne::jour`) : l'API ne donne aucun découpage horaire, on ne
-//! peut donc pas refaire des jours de Paris.
-//! raccourci : jours UTC (minuit UTC tombe à 1 h ou 2 h à Paris), à refaire
-//! en jours de Paris quand le service groupera par jour de Paris (la page le
-//! dit en clair).
+//! Les jours sont des jours de Paris (minuit à Paris, heure d'été comprise,
+//! par `time.rs`) : le service groupe ainsi, et dashu y range aussi les runs.
+//! Un jour fait donc 23, 24 ou 25 heures. Un service d'avant ce changement
+//! rend encore des jours UTC (minuit UTC) : chaque ligne est rangée dans le
+//! jour de Paris qui porte la même date, au pire un décalage d'un jour sur
+//! 1 h ou 2 h de chiffres, le temps de la mise à jour (le service est mis à
+//! jour avant dashu).
 
 use std::collections::BTreeMap;
 
-use super::modele::{Historique, HistoriqueLigne, RunResume, UsageTotaux};
+use chrono::{Duration, NaiveDate};
+
+use super::modele::{Historique, HistoriqueLigne, RunResume, UsageModele, UsageTotaux};
 use super::pages::thousands;
 use super::prix;
 use super::usage::AGENT_PRINCIPAL;
@@ -73,13 +76,19 @@ impl Periode {
     }
 }
 
-/// `[depuis, jusqua[` : les `jours` derniers jours UTC, aujourd'hui compris.
-/// Les deux bornes tombent sur un minuit UTC, donc chaque colonne du
-/// graphique est un jour entier ; `jusqua` ne change qu'une fois par jour
+/// `[depuis, jusqua[` : les `jours` derniers jours de Paris, aujourd'hui
+/// compris. Les deux bornes tombent sur un minuit à Paris, donc chaque colonne
+/// du graphique est un jour entier ; `jusqua` ne change qu'une fois par jour
 /// (le cache de `Memoire::statistiques` s'en sert).
 pub fn fenetre(periode: Periode, now: i64) -> (i64, i64) {
-    let jusqua = now.div_euclid(JOUR) * JOUR + JOUR;
-    (jusqua - periode.jours() * JOUR, jusqua)
+    let (premier, demain) = bornes(periode, now);
+    (time::day_start(premier), time::day_start(demain))
+}
+
+/// Le premier jour de la période et le lendemain du dernier (aujourd'hui).
+fn bornes(periode: Periode, now: i64) -> (NaiveDate, NaiveDate) {
+    let demain = time::paris_date(now) + Duration::days(1);
+    (demain - Duration::days(periode.jours()), demain)
 }
 
 // ---------------------------------------------------------------------
@@ -97,8 +106,10 @@ pub struct RunLeger {
     pub titre: String,
     pub agent: String,
     pub modele: String,
-    /// Les tokens du run, sans détail par modèle (voir `prix::cout_run`).
+    /// Les tokens du run, avec le détail par (modèle, palier) quand le
+    /// service le donne (voir `prix::cout_run`).
     pub usage: Option<UsageTotaux>,
+    pub usage_modeles: Vec<UsageModele>,
     pub debut: i64,
     /// Secondes ; absente tant que le run n'est pas fini.
     pub duree: Option<i64>,
@@ -114,6 +125,7 @@ impl From<&RunResume> for RunLeger {
             agent: r.agent_type.clone(),
             modele: r.modele.clone(),
             usage: r.usage,
+            usage_modeles: r.usage_modeles.clone(),
             debut: r.debut,
             duree: r.fin.map(|fin| (fin - r.debut).max(0)),
             echec: r.statut == "echec",
@@ -266,7 +278,7 @@ impl Cartes {
 /// Un jour de la période.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Jour {
-    /// Début du jour UTC, en secondes Unix.
+    /// Début du jour de Paris, en secondes Unix.
     pub jour: i64,
     /// « 12 déc. »
     pub libelle: String,
@@ -292,6 +304,9 @@ pub struct RunCher {
     pub agent: String,
     pub modele: String,
     pub cout: String,
+    /// Le service n'a pas détaillé l'usage par modèle : coût approché
+    /// (`prix::cout_run`).
+    pub approche: bool,
 }
 
 /// Une ligne d'un regroupement (un modèle, un compte…).
@@ -326,6 +341,8 @@ pub struct Vue {
     pub legende_cout: Vec<LegendeModele>,
     /// Les runs les plus chers, du plus cher au moins cher.
     pub chers: Vec<RunCher>,
+    /// Au moins un des runs les plus chers est chiffré sans détail.
+    pub chers_approches: bool,
     pub groupes: Vec<Groupes>,
     /// Rien à montrer sur la période.
     pub vide: bool,
@@ -341,8 +358,15 @@ pub fn construire(
     now: i64,
     tarifs: &[TarifsModele],
 ) -> Vue {
-    let (depuis, jusqua) = fenetre(periode, now);
+    let (premier, demain) = bornes(periode, now);
+    let (depuis, jusqua) = (time::day_start(premier), time::day_start(demain));
     let dans = |t: i64| (depuis..jusqua).contains(&t);
+    // Le jour (indice de `jours`) d'un instant de la période.
+    let indice = |t: i64| {
+        (time::paris_date(t) - premier)
+            .num_days()
+            .clamp(0, periode.jours() - 1) as usize
+    };
     let lignes: Vec<&HistoriqueLigne> = stats
         .historique
         .lignes
@@ -365,10 +389,10 @@ pub fn construire(
     let legende_cout = legende_cout(&lignes, tarifs);
     let mut jours: Vec<Jour> = (0..periode.jours())
         .map(|i| {
-            let jour = depuis + i * JOUR;
+            let date = premier + Duration::days(i);
             Jour {
-                jour,
-                libelle: time::day_month_short(time::paris_date(jour)),
+                jour: time::day_start(date),
+                libelle: time::day_month_short(date),
                 tokens: Tokens::default(),
                 runs: 0,
                 couts: vec![0; legende_cout.len()],
@@ -381,7 +405,7 @@ pub fn construire(
         if l.agent != AGENT_PRINCIPAL {
             cartes.cout_runs += cartes.tokens.cout - avant;
         }
-        let jour = &mut jours[((l.jour - depuis) / JOUR) as usize];
+        let jour = &mut jours[indice(l.jour)];
         jour.tokens.ajouter_ligne(l, tarifs);
         if let Some(c) = prix::cout(tarifs, &l.modele, &l.palier, &l.usage) {
             // Un modèle hors de la légende va dans « Autres », la dernière.
@@ -394,10 +418,10 @@ pub fn construire(
             }
         }
     }
-    // Les runs du jour viennent de la liste des runs, rangée dans le même
-    // jour UTC que les tokens du jour.
+    // Les runs du jour viennent de la liste des runs, rangés dans le même
+    // jour de Paris que les tokens du jour.
     for r in &runs {
-        jours[((r.debut - depuis) / JOUR) as usize].runs += 1;
+        jours[indice(r.debut)].runs += 1;
     }
 
     let groupes = vec![
@@ -425,6 +449,7 @@ pub fn construire(
         histo_runs: histo_runs(&jours),
         histo_cout: histo_cout(&jours, &legende_cout),
         legende_cout,
+        chers_approches: chers.iter().any(|r| r.approche),
         chers,
         vide: cartes.runs == 0 && cartes.tokens.vide(),
         cartes,
@@ -478,7 +503,7 @@ fn runs_chers(runs: &[&RunLeger], tarifs: &[TarifsModele]) -> Vec<RunCher> {
     let mut chers: Vec<(i64, i64, &RunLeger)> = runs
         .iter()
         .filter_map(|r| {
-            let c = prix::cout_run(tarifs, &r.modele, r.usage.as_ref()?)?;
+            let c = prix::cout_run(tarifs, &r.modele, r.usage.as_ref()?, &r.usage_modeles)?;
             (c > 0).then_some((c, r.debut, *r))
         })
         .collect();
@@ -498,6 +523,7 @@ fn runs_chers(runs: &[&RunLeger], tarifs: &[TarifsModele]) -> Vec<RunCher> {
             agent: r.agent.clone(),
             modele: r.modele.clone(),
             cout: argent(c),
+            approche: r.usage_modeles.is_empty(),
         })
         .collect()
 }
@@ -1006,8 +1032,21 @@ mod tests {
     /// Le 12 décembre 2026 à midi UTC.
     const NOW: i64 = 1_797_076_800;
 
+    /// Minuit à Paris du jour de `now`.
     fn minuit(now: i64) -> i64 {
-        now.div_euclid(JOUR) * JOUR
+        time::day_start(time::paris_date(now))
+    }
+
+    /// Minuit à Paris, `n` jours avant celui de `NOW` (négatif : après).
+    fn il_y_a(n: i64) -> i64 {
+        time::day_start(time::paris_date(NOW) - Duration::days(n))
+    }
+
+    /// Un instant lu « 2026-12-12T23:30:00Z ».
+    fn instant(rfc3339: &str) -> i64 {
+        chrono::DateTime::parse_from_rfc3339(rfc3339)
+            .unwrap()
+            .timestamp()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1068,19 +1107,162 @@ mod tests {
     }
 
     #[test]
-    fn la_fenetre_est_faite_de_jours_utc_entiers() {
+    fn la_fenetre_est_faite_de_jours_de_paris_entiers() {
         for periode in Periode::TOUTES {
             let (depuis, jusqua) = fenetre(periode, NOW);
-            assert_eq!(depuis % JOUR, 0);
-            assert_eq!(jusqua % JOUR, 0);
-            assert_eq!(jusqua - depuis, periode.jours() * JOUR);
-            // Aujourd'hui est le dernier jour.
-            assert_eq!(jusqua, minuit(NOW) + JOUR);
+            // Aujourd'hui (le 12 à Paris) est le dernier jour.
+            assert_eq!(jusqua, instant("2026-12-12T23:00:00Z"));
+            assert_eq!(minuit(depuis), depuis);
+            let attendu = periode.jours() * JOUR;
+            // Sur 90 jours, la fenêtre passe le changement d'heure du 25 octobre
+            // 2026 : un jour de 25 heures.
+            let attendu = if periode == Periode::QuatreVingtDix {
+                attendu + 3_600
+            } else {
+                attendu
+            };
+            assert_eq!(jusqua - depuis, attendu, "{periode:?}");
         }
-        // Une seconde avant minuit : encore le même jour.
-        let soir = minuit(NOW) + JOUR - 1;
-        assert_eq!(fenetre(Periode::Sept, soir).1, minuit(NOW) + JOUR);
-        assert_eq!(fenetre(Periode::Sept, soir + 1).1, minuit(NOW) + 2 * JOUR);
+        // L'hiver : 23 h UTC, c'est déjà demain à Paris.
+        let sept = |now: &str| fenetre(Periode::Sept, instant(now));
+        assert_eq!(
+            sept("2026-12-12T22:59:59Z").1,
+            instant("2026-12-12T23:00:00Z")
+        );
+        assert_eq!(
+            sept("2026-12-12T23:00:00Z").1,
+            instant("2026-12-13T23:00:00Z")
+        );
+        assert_eq!(
+            sept("2026-12-12T23:30:00Z").1,
+            instant("2026-12-13T23:00:00Z")
+        );
+        // L'été : 22 h UTC.
+        assert_eq!(
+            sept("2026-07-14T21:59:59Z").1,
+            instant("2026-07-14T22:00:00Z")
+        );
+        assert_eq!(
+            sept("2026-07-14T22:00:00Z").1,
+            instant("2026-07-15T22:00:00Z")
+        );
+        // Le jour de 23 heures (28 mars 2027), dans la période.
+        let (depuis, jusqua) = sept("2027-03-30T12:00:00Z");
+        assert_eq!(depuis, instant("2027-03-23T23:00:00Z"));
+        assert_eq!(jusqua - depuis, 7 * JOUR - 3_600);
+    }
+
+    /// Une vue sur 7 jours, avec une ligne par jour de Paris et des runs aux
+    /// heures données ; rend, par jour, (tokens d'entrée de la ligne, runs).
+    fn par_jour(now: &str, lignes_jour: &[i64], runs: &[&str]) -> Vec<(i64, i64, i64)> {
+        let stats = Statistiques {
+            historique: Historique {
+                lignes: lignes_jour
+                    .iter()
+                    .map(|j| ligne(*j, "m", "c", "a", j / 3_600, 0, 0, 0))
+                    .collect(),
+                ..Default::default()
+            },
+            runs: runs
+                .iter()
+                .map(|r| run(instant(r), None, false, "c"))
+                .collect(),
+            runs_tronque: false,
+        };
+        construire(&stats, Periode::Sept, None, instant(now), &[])
+            .jours
+            .iter()
+            .map(|j| (j.jour, j.tokens.entree, j.runs))
+            .collect()
+    }
+
+    #[test]
+    fn minuit_utc_n_est_pas_minuit_a_paris() {
+        // 23 h 30 UTC le 12 décembre = 0 h 30 le 13 à Paris : le jour d'après.
+        let jours = par_jour(
+            "2026-12-13T12:00:00Z",
+            &[],
+            &[
+                "2026-12-12T22:59:59Z",
+                "2026-12-12T23:00:00Z",
+                "2026-12-12T23:30:00Z",
+                "2026-12-13T10:00:00Z",
+            ],
+        );
+        let runs: Vec<i64> = jours.iter().map(|j| j.2).collect();
+        assert_eq!(runs, [0, 0, 0, 0, 0, 1, 3]);
+        assert_eq!(jours[6].0, instant("2026-12-12T23:00:00Z"));
+        // En été, c'est 22 h UTC.
+        let jours = par_jour(
+            "2026-07-15T12:00:00Z",
+            &[],
+            &["2026-07-14T21:59:59Z", "2026-07-14T22:00:00Z"],
+        );
+        let runs: Vec<i64> = jours.iter().map(|j| j.2).collect();
+        assert_eq!(runs, [0, 0, 0, 0, 0, 1, 1]);
+    }
+
+    #[test]
+    fn les_jours_de_23_et_25_heures_gardent_leurs_runs_et_leurs_lignes() {
+        // Fin d'heure d'été, le 25 octobre 2026 (25 heures).
+        let jours_ligne = [
+            instant("2026-10-24T22:00:00Z"), // le 25 à Paris
+            instant("2026-10-25T23:00:00Z"), // le 26
+        ];
+        let jours = par_jour(
+            "2026-10-27T12:00:00Z",
+            &jours_ligne,
+            &[
+                "2026-10-24T21:59:59Z", // le 24
+                "2026-10-24T22:00:00Z", // le 25, 0 h
+                "2026-10-25T22:59:59Z", // le 25, 23 h 59 (heure d'hiver)
+                "2026-10-25T23:00:00Z", // le 26, 0 h
+            ],
+        );
+        let (starts, entree, runs): (Vec<i64>, Vec<i64>, Vec<i64>) = (
+            jours.iter().map(|j| j.0).collect(),
+            jours.iter().map(|j| j.1).collect(),
+            jours.iter().map(|j| j.2).collect(),
+        );
+        assert_eq!(starts[5] - starts[4], 25 * 3_600); // du 25 au 26
+        assert_eq!(runs, [0, 0, 0, 1, 2, 1, 0]);
+        assert_eq!(entree.iter().filter(|e| **e > 0).count(), 2);
+        assert!(entree[4] > 0 && entree[5] > 0, "{entree:?}");
+        // Début d'heure d'été, le 28 mars 2027 (23 heures).
+        let jours = par_jour(
+            "2027-03-30T12:00:00Z",
+            &[
+                instant("2027-03-27T23:00:00Z"),
+                instant("2027-03-28T22:00:00Z"),
+            ],
+            &[
+                "2027-03-28T21:59:59Z", // le 28, 23 h 59
+                "2027-03-28T22:00:00Z", // le 29, 0 h
+                "2027-03-27T23:00:00Z", // le 28, 0 h
+            ],
+        );
+        let starts: Vec<i64> = jours.iter().map(|j| j.0).collect();
+        assert_eq!(starts[5] - starts[4], 23 * 3_600); // du 28 au 29
+        let runs: Vec<i64> = jours.iter().map(|j| j.2).collect();
+        assert_eq!(runs, [0, 0, 0, 0, 2, 1, 0]);
+        let entree: Vec<i64> = jours.iter().map(|j| j.1).collect();
+        assert!(entree[4] > 0 && entree[5] > 0, "{entree:?}");
+    }
+
+    #[test]
+    fn un_service_ancien_donne_des_jours_utc_ranges_dans_le_jour_de_meme_date() {
+        // Minuit UTC du 12 décembre : 1 h à Paris, le 12.
+        let jours = par_jour(
+            "2026-12-12T12:00:00Z",
+            &[instant("2026-12-12T00:00:00Z")],
+            &[],
+        );
+        assert_eq!(jours.len(), 7);
+        assert!(jours[6].1 > 0, "{jours:?}");
+        // Le premier jour d'une période n'est pas perdu non plus.
+        let premier = instant("2026-12-06T00:00:00Z");
+        let jours = par_jour("2026-12-12T12:00:00Z", &[premier], &[]);
+        assert!(jours[0].1 > 0, "{jours:?}");
     }
 
     #[test]
@@ -1173,8 +1355,8 @@ mod tests {
     #[test]
     fn regroupements_par_jour_compte_modele_et_filtre() {
         let aujourdhui = minuit(NOW);
-        let hier = aujourdhui - JOUR;
-        let tres_vieux = aujourdhui - 40 * JOUR;
+        let hier = il_y_a(1);
+        let tres_vieux = il_y_a(40);
         let stats = Statistiques {
             historique: Historique {
                 lignes: vec![
@@ -1183,7 +1365,7 @@ mod tests {
                     ligne(aujourdhui, "sonnet", "école", "testeur", 20, 15, 200, 3_000),
                     ligne(aujourdhui, "sonnet", "perso", "testeur", 30, 25, 0, 0),
                     // Hors de la période (futur) : ignorée.
-                    ligne(aujourdhui + JOUR, "opus", "perso", "a", 9, 9, 9, 9),
+                    ligne(il_y_a(-1), "opus", "perso", "a", 9, 9, 9, 9),
                 ],
                 ..Default::default()
             },
@@ -1358,7 +1540,7 @@ mod tests {
     #[test]
     fn le_cout_suit_les_lignes_et_isole_ce_qui_n_a_pas_de_tarif() {
         let aujourdhui = minuit(NOW);
-        let mut longue = million(aujourdhui - JOUR, "cher", "perso");
+        let mut longue = million(il_y_a(1), "cher", "perso");
         longue.palier = "long".into();
         let s = stats(
             vec![
@@ -1531,7 +1713,7 @@ mod tests {
         runs.push(sans_usage);
         runs.push(avec(23, "cher", 99_000_000, "b")); // l'autre compte
         let mut vieux = avec(24, "cher", 99_000_000, "a");
-        vieux.debut = aujourdhui - 40 * JOUR; // hors de la période
+        vieux.debut = il_y_a(40); // hors de la période
         runs.push(vieux);
         runs.push(RunLeger {
             titre: format!("<b>{}</b>", "x".repeat(200)),
@@ -1576,6 +1758,51 @@ mod tests {
             FAUSSE,
         );
         assert_eq!(vue.chers[0].titre, "2026-12-12/000030-a");
+    }
+
+    #[test]
+    fn le_cout_d_un_run_a_plusieurs_modeles_est_exact_et_le_repli_sert_sans_detail() {
+        use crate::config::TARIFS_MEMOIRE;
+        let million = |entree: i64, sortie: i64| UsageTotaux {
+            messages: 1,
+            entree,
+            sortie,
+            ..Default::default()
+        };
+        let m = 1_000_000;
+        let detail = vec![
+            UsageModele {
+                modele: "claude-opus-5-5".into(),
+                palier: "standard".into(),
+                usage: million(m, m),
+            },
+            UsageModele {
+                modele: "claude-haiku-5-5".into(),
+                palier: "long".into(),
+                usage: million(m, m),
+            },
+        ];
+        let totaux = million(2 * m, 2 * m);
+        let run = |id: &str, usage_modeles: Vec<UsageModele>| RunLeger {
+            id: format!("2026-12-12/{id}-a"),
+            titre: id.into(),
+            modele: "claude-opus-5-5".into(),
+            usage: Some(totaux),
+            usage_modeles,
+            debut: minuit(NOW) + 10,
+            compte: "a".into(),
+            ..Default::default()
+        };
+        // Opus 5.5 : 4 $ + 20 $ ; Haiku 5.5 au palier long : 0,5 $ + 2,5 $.
+        // Au modèle du run (Opus), les mêmes totaux auraient coûté 48 $.
+        let s = stats(vec![], vec![run("exact", detail), run("ancien", vec![])]);
+        let vue = construire(&s, Periode::Sept, None, NOW, TARIFS_MEMOIRE);
+        let couts: Vec<(&str, &str)> = vue
+            .chers
+            .iter()
+            .map(|r| (r.titre.as_str(), r.cout.as_str()))
+            .collect();
+        assert_eq!(couts, [("ancien", "48,00 $"), ("exact", "27,00 $")]);
     }
 
     /// Ce qu'un histogramme doit toujours tenir, quelles que soient les données.
@@ -1694,20 +1921,8 @@ mod tests {
 
     #[test]
     fn les_colonnes_tiennent_sur_7_30_et_90_jours() {
-        let aujourdhui = minuit(NOW);
         let lignes = (0..90)
-            .map(|i| {
-                ligne(
-                    aujourdhui - i * JOUR,
-                    "m",
-                    "c",
-                    "a",
-                    1_000 + i,
-                    500,
-                    2_000,
-                    9_000,
-                )
-            })
+            .map(|i| ligne(il_y_a(i), "m", "c", "a", 1_000 + i, 500, 2_000, 9_000))
             .collect();
         let stats = Statistiques {
             historique: Historique {

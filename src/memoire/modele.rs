@@ -701,6 +701,23 @@ pub struct RunResume {
     /// tant que le service ne l'a pas encore calculé (rattrapage).
     #[serde(default)]
     pub usage: Option<UsageTotaux>,
+    /// Le même usage par (modèle, palier), pour chiffrer un run à plusieurs
+    /// modèles ligne à ligne. Absent d'un service d'avant ce champ (et d'un
+    /// run sans usage) : l'appelant chiffre alors les totaux (`prix::cout_run`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usage_modeles: Vec<UsageModele>,
+}
+
+/// L'usage d'un run pour un modèle et un palier (`usage::PALIER_LONG_SEUIL`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsageModele {
+    /// Modèle de l'API, suivi de « (fast) » en mode rapide.
+    pub modele: String,
+    /// `standard` ou `long`.
+    pub palier: String,
+    #[serde(flatten)]
+    pub usage: UsageTotaux,
 }
 
 /// Des tokens comptés par catégorie (réponses de l'API dans une
@@ -735,7 +752,8 @@ pub const HISTORIQUE_JOURS_MAX: i64 = 366;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HistoriqueLigne {
-    /// Début du jour (UTC), en secondes Unix.
+    /// Début du jour de Paris (minuit à Paris, heure d'été comprise), en
+    /// secondes Unix. Avant le 13 décembre 2026, c'était un jour UTC.
     pub jour: i64,
     /// Modèle de l'API, suivi de « (fast) » en mode rapide.
     pub modele: String,

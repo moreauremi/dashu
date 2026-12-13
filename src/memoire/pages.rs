@@ -851,8 +851,13 @@ struct RunPage {
 fn run_cost(run: &super::modele::RunResume) -> Option<String> {
     let usage = run.usage.as_ref().filter(|u| u.messages > 0)?;
     Some(
-        prix::cout_run(crate::config::TARIFS_MEMOIRE, &run.modele, usage)
-            .map_or("sans tarif".into(), historique::argent),
+        prix::cout_run(
+            crate::config::TARIFS_MEMOIRE,
+            &run.modele,
+            usage,
+            &run.usage_modeles,
+        )
+        .map_or("sans tarif".into(), historique::argent),
     )
 }
 

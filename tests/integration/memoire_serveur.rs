@@ -2247,7 +2247,7 @@ async fn historique_chiffres_seulement_et_parametres_valides() {
     assert_eq!(lignes.len(), 2, "{h}");
     assert_eq!(h["tronque"], false);
     let standard = lignes.iter().find(|l| l["palier"] == "standard").unwrap();
-    assert_eq!(standard["jour"], debut / 86_400 * 86_400);
+    assert_eq!(standard["jour"], minuit_paris(debut));
     assert_eq!(standard["modele"], "claude-opus");
     assert_eq!(standard["compte"], "perso");
     assert_eq!(standard["agent"], "Explore");
@@ -2301,9 +2301,91 @@ async fn historique_chiffres_seulement_et_parametres_valides() {
     }
 }
 
+#[tokio::test]
+async fn historique_groupe_par_jour_de_paris_et_les_runs_detaillent_leurs_modeles() {
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into()])).await;
+    // Minuit à Paris d'il y a trois jours (le fuseau et l'heure d'été sont ceux
+    // de `time.rs`) : 23 h 30 la veille à Paris, puis 0 h 30 ; en UTC, l'écart
+    // est de 22 h 30 / 23 h 30 la veille, ou de 21 h 30 / 22 h 30 en été.
+    let minuit = minuit_paris(dashu::time::now() - 3 * 86_400);
+    let avant = minuit - 1800;
+    let apres = minuit + 1800;
+    for (session, debut) in [("avant", avant), ("apres", apres)] {
+        let r = m
+            .post_json("/api/usage", &m.journal, depot_usage(debut, session, 1))
+            .await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.texte());
+    }
+    let h = m.get("/api/historique", &m.lecture).await.json();
+    let mut jours: Vec<(i64, i64)> = h["lignes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["jour"].as_i64().unwrap(), l["runs"].as_i64().unwrap()))
+        .collect();
+    jours.sort_unstable();
+    assert_eq!(jours, [(minuit_paris(avant), 1), (minuit, 1)], "{h}");
+    assert_ne!(minuit_paris(avant), minuit);
+    // Une fenêtre qui commence à minuit à Paris ne compte que l'après.
+    let h = m
+        .get(
+            &format!("/api/historique?depuis={minuit}&jusqua={}", minuit + 86_400),
+            &m.lecture,
+        )
+        .await
+        .json();
+    let lignes = h["lignes"].as_array().unwrap();
+    assert_eq!(lignes.len(), 1, "{h}");
+    assert_eq!(lignes[0]["jour"], minuit);
+
+    // Un run à deux paliers (même modèle) : son usage par (modèle, palier)
+    // dans la liste et dans le détail ; un run sans usage n'a pas le champ.
+    let debut = dashu::time::now() - 600;
+    let r = deposer(&m, &m.journal, depot_avec_usage(debut, "Explore")).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.texte());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    let attendu = |run: &Value| {
+        let l = run["usage_modeles"].as_array().unwrap();
+        let cles: Vec<(&str, &str, i64)> = l
+            .iter()
+            .map(|x| {
+                (
+                    x["modele"].as_str().unwrap(),
+                    x["palier"].as_str().unwrap(),
+                    x["messages"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            cles,
+            [("claude-opus", "long", 1), ("claude-opus", "standard", 1)],
+            "{run}"
+        );
+        // La somme des lignes est le total du run.
+        let somme: i64 = l.iter().map(|x| x["cache_lu"].as_i64().unwrap()).sum();
+        assert_eq!(Some(somme), run["usage"]["cache_lu"].as_i64());
+    };
+    attendu(&m.get(&format!("/api/runs/{id}"), &m.lecture).await.json());
+    let liste = m.get("/api/runs", &m.lecture).await.json();
+    attendu(&liste[0]);
+    let autre = deposer(&m, &m.journal, depot(debut - 100, "Plan")).await;
+    assert_eq!(autre.status, StatusCode::CREATED, "{}", autre.texte());
+    let id_sans = autre.json()["id"].as_str().unwrap().to_string();
+    let sans = m
+        .get(&format!("/api/runs/{id_sans}"), &m.lecture)
+        .await
+        .json();
+    assert!(sans.get("usage_modeles").is_none(), "{sans}");
+}
+
 // ---------------------------------------------------------------------
 // Historique : usage de la conversation principale (`POST /api/usage`)
 // ---------------------------------------------------------------------
+
+/// Minuit à Paris du jour de `ts` : le `jour` de `/api/historique`.
+fn minuit_paris(ts: i64) -> i64 {
+    dashu::time::day_start(dashu::time::paris_date(ts))
+}
 
 fn depot_usage(debut: i64, session: &str, messages: i64) -> Value {
     json!({ "compte": "perso", "session": session, "debut": debut, "fin": debut + 30,
@@ -2315,8 +2397,9 @@ fn depot_usage(debut: i64, session: &str, messages: i64) -> Value {
 #[tokio::test]
 async fn usage_principal_depot_historique_portees_et_sommes() {
     let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;
-    let debut = dashu::time::now() - 3600;
-    let jour = debut / 86_400 * 86_400;
+    // Hier à midi à Paris : loin de minuit, la même journée de Paris pour tous les dépôts.
+    let debut = minuit_paris(dashu::time::now() - 86_400) + 12 * 3600;
+    let jour = minuit_paris(debut);
     // Le jeton lecture ne dépose pas (403) ; sans jeton : 401.
     let r = m
         .post_json("/api/usage", &m.lecture, depot_usage(debut, "s1", 2))
