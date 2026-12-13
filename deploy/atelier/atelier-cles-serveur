@@ -326,14 +326,18 @@ etat_run() { if [ "$RUN_STATUS" = completed ]; then echo "$RUN_CONCL"; else echo
 
 # Le texte venu de GitHub est une donnée : ni séquence de terminal, ni
 # caractère de contrôle (sauf tabulation et fin de ligne), ni rien qui
-# ressemble à un jeton ou à une clé, lignes coupées à 400 caractères.
+# ressemble à un jeton ou à une clé, lignes coupées à 400 caractères. Un bloc
+# de clé sans ligne de fin est masqué jusqu'à la fin de l'extrait, et le dit.
 filtrer() {
   local esc=$'\033'
   LC_ALL=C sed -E "s#${esc}\[[0-9;?]*[ -/]*[@-~]##g" |
     LC_ALL=C tr -d '\000-\010\013-\037\177' |
     unicode |
     LC_ALL=C sed -E \
-      -e '/-----BEGIN [A-Z0-9 ]+-----/,/-----END [A-Z0-9 ]+-----/c\[secret retiré]' \
+      -e '/-----BEGIN [A-Z0-9 ]+-----/,/-----END [A-Z0-9 ]+-----/{' \
+      -e '/-----END [A-Z0-9 ]+-----/c\[secret retiré]' \
+      -e "\$!d; s/.*/[bloc de clé masqué jusqu'à la fin de l'extrait]/" \
+      -e '}' \
       -e 's/mem_[0-9a-fA-F]{16,}/[secret retiré]/g' \
       -e 's/dashu_[0-9a-fA-F]{16,}/[secret retiré]/g' \
       -e 's/gh[pousr]_[A-Za-z0-9]{10,}/[secret retiré]/g' \

@@ -2198,7 +2198,15 @@ EOF
   contient "$SORTIE" "ligne-400" "journal sans erreur marquée : la fin"
   contient "$SORTIE" "ligne-251" "journal sans erreur marquée : 150 lignes"
   absent "$SORTIE" "ligne-250" "journal sans erreur marquée : pas plus de 150 lignes"
-  ok "journal borné (16 Kio, 150 lignes), fin gardée ; sans « ##[error] », les 150 dernières lignes"
+  # Un bloc de clé ouvert sans ligne de fin : masqué jusqu'à la fin de l'extrait, et dit.
+  neuf_ci
+  printf 'avant le bloc\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\nQUJDREVGR0hJSktMTU5PUFFS\n##[error]Process completed with exit code 1.\n' > "$FAUX/blob.body"
+  lancer_ci journal
+  attendu_code 0 "bloc de clé sans fin"
+  contient "$SORTIE" "avant le bloc" "bloc de clé sans fin : le texte d'avant"
+  contient "$SORTIE" "[bloc de clé masqué jusqu'à la fin de l'extrait]" "bloc de clé sans fin : la marque"
+  for n in b3BlbnNzaC1 QUJDREVGR0 "PRIVATE KEY"; do absent "$SORTIE" "$n" "bloc de clé sans fin : la clé est restée"; done
+  ok "journal borné (16 Kio, 150 lignes), fin gardée ; sans « ##[error] », les 150 dernières lignes ; bloc de clé sans fin masqué avec une marque"
 
   # --- Pas rouge : le dit, sans demander les jobs ; autre branche, autre dépôt, autre événement, identifiant louche : écartés.
   neuf_ci
