@@ -878,6 +878,7 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 **Étape 3, runs, relevés de quota et gardien** : fait, testé en local.
 
 - [x] `POST /api/runs` (JSON lines) répond 201 et crée `run.md`, `transcript.jsonl` et `captures/001.png`, indexés. Test `memoire_serveur::depot_d_un_run_avec_capture` ; plafonds de lecture : `runs::tests::depot_captures_ecrites_au_fil_de_l_eau_et_plafonnees`.
+- [x] Secrets retirés à la réception (13 décembre 2026) : `src/memoire/secrets.rs` (motifs du hook de l'atelier, `fancy-regex`, déjà dans `Cargo.lock` par syntect), appelé par `runs::preparer` sur chaque ligne de transcription, le rapport et les métadonnées, avant d'écrire. Tests `secrets::tests` (chaque motif, JSON valide, texte sans secret inchangé à l'octet près, motif qui casse une chaîne) et `memoire_serveur::un_run_depose_avec_des_secrets_les_perd_a_la_reception`. Écarts : une ligne de plus de 8 Mio est remplacée par un repère (elle ne peut pas être triée) ; les captures ne sont pas lues ; **les runs déjà rangés ne sont pas réécrits (reste à faire, voir README)**.
 - [x] Plus de 50 Mio : 413 ; jeton `dashu` : 403 ; dépôt mal formé : 400. Test `memoire_serveur::depot_refuse_trop_gros_mauvaise_portee_ou_mal_forme`.
 - [x] Fichier d'un run en pièce jointe, `nosniff`, `..` et hors du run : 404. Test `memoire_serveur::fichiers_d_un_run`.
 - [x] Rétention (90 jours, plafond réduit). Test `memoire_serveur::retention_des_runs`.
