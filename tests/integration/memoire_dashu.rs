@@ -91,8 +91,14 @@ impl Fake {
     }
 
     /// Les chemins reçus (sans les paramètres), pour un jeu de GET.
+    /// Les adresses appelées, sans l'historique du quota (relu à chaque page,
+    /// sans cache : ces tests comptent les appels des statistiques).
     fn targets(&self) -> Vec<String> {
-        self.seen().into_iter().map(|s| s.target).collect()
+        self.seen()
+            .into_iter()
+            .map(|s| s.target)
+            .filter(|t| !t.starts_with("/api/quota/historique"))
+            .collect()
     }
 
     fn set_quota(&self, quota: Value) {

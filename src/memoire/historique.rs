@@ -2254,9 +2254,10 @@ mod tests {
             }
         }
         // Tableau : plus haut pourcentage du jour.
-        assert_eq!(a.jours.len(), 2);
+        assert_eq!(a.jours.len(), 3);
         assert_eq!((a.jours[0].cinq, a.jours[0].sept), (Some(0), None));
         assert_eq!(a.jours[1].cinq, Some(100));
+        assert_eq!(a.jours[2].cinq, Some(60));
         let b = &c[1];
         assert!(b.morceaux.is_empty());
         assert_eq!(b.ronds.len(), 1);
