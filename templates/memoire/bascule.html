@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% block title %}Passer à {{ vers }} · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Confirmation de la bascule de l'atelier vers un compte
+    (src/memoire/pages.rs, src/validation/bascule.rs). Rien ne part sans ce
+    second clic ; le souhait ne porte que le compte et la date. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+
+<section class="card form-card" aria-labelledby="mem-bascule-title">
+  <div class="card-head"><h2 id="mem-bascule-title">Passer à {{ vers }} ?</h2></div>
+  <div class="card-body stack">
+    <p>La session « Chat ({{ vers.trim_start_matches("compte") }}) » de l'atelier redémarre sur une conversation neuve. Son premier message, toujours le même, lui demande de lire la note <strong>relais</strong> de la mémoire, de vérifier l'état réel (git, CI, production), puis de reprendre le travail en cours.</p>
+    <p class="muted">Refusée si cette session a travaillé dans les 10 dernières minutes. Une bascule toutes les 10 minutes, 6 par 24 heures. Dans l'app Claude, passe ensuite sur {{ vers }} pour la suivre.</p>
+    <div class="space-actions">
+      <form method="post" action="/memoire/bascule">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <input type="hidden" name="vers" value="{{ vers }}">
+        <button class="btn btn-primary" type="submit">Oui, passer à {{ vers }}</button>
+      </form>
+      <a class="btn" href="/memoire/quota">Annuler</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,7 +1,8 @@
 //! L'alerte de bascule sur l'iPhone (SPEC, « Mémoire de Claude », gardien de
 //! quota) : la même alerte que le gardien montre dans la conversation, par
 //! les notifications de dashu. Elle informe seulement : la bascule reste le
-//! geste de Rémi.
+//! geste de Rémi. Touchée, elle ouvre la confirmation « Passer à compteX »
+//! quand un compte est conseillé (`/memoire/bascule`), sinon l'onglet Quota.
 //!
 //! * Appelée par la passe des rappels ([`super::remind`], chaque minute), avec
 //!   le quota que le client de la mémoire garde 60 secondes. Sans service
@@ -93,7 +94,8 @@ fn heure(ts: i64, now: i64) -> String {
     texte
 }
 
-/// Le texte de la notification ; touchée, elle ouvre l'onglet Quota.
+/// Le texte de la notification ; touchée, elle ouvre la confirmation de la
+/// bascule vers le compte conseillé, ou l'onglet Quota s'il n'y en a pas.
 pub fn payload(a: &AQuota, now: i64) -> Payload {
     let etat = format!(
         "{} à {} % ({})",
@@ -120,10 +122,16 @@ pub fn payload(a: &AQuota, now: i64) -> Payload {
             format!("Aucun autre compte n'a de marge, {reset}"),
         ),
     };
+    let url = match &a.vers {
+        Some(v) if crate::validation::bascule::compte_valide(v) => {
+            format!("/memoire/bascule?vers={v}")
+        }
+        _ => "/memoire/quota".into(),
+    };
     Payload {
         title,
         body,
-        url: "/memoire/quota".into(),
+        url,
         // La seconde alerte remplace la première sur l'écran.
         tag: format!("quota-{}-{}", a.compte, a.fenetre),
     }
@@ -298,10 +306,17 @@ mod tests {
             p.body,
             "Bascule conseillée vers compte2, remise à zéro à 15 h 00"
         );
-        assert_eq!(p.url, "/memoire/quota");
+        assert_eq!(p.url, "/memoire/bascule?vers=compte2");
         let a = &a_notifier(&verdict(fenetre(98.2, 3600, 30), calme(), None), NOW)[0];
         let p = payload(a, NOW);
         assert_eq!(p.title, "Bascule maintenant vers compte2");
+        assert_eq!(p.url, "/memoire/bascule?vers=compte2");
+        // Aucun compte conseillé : l'onglet Quota.
+        let a = &a_notifier(
+            &verdict(fenetre(98.2, 3600, 30), fenetre(99.0, 3600, 30), None),
+            NOW,
+        )[0];
+        assert_eq!(payload(a, NOW).url, "/memoire/quota");
         assert_eq!(p.body, "compte1 à 98 % (5 h), remise à zéro à 15 h 00");
         // Un autre jour : le jour court devant l'heure (mercredi 16 à 9 h 05).
         assert_eq!(heure(NOW + 19 * 3600 + 5 * 60, NOW), "mer. 9 h 05");

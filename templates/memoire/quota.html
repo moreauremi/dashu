@@ -64,6 +64,9 @@
       {% if account.five.is_none() && account.seven.is_none() %}
       <p class="muted">Aucun relevé.</p>
       {% endif %}
+      {% if admin && crate::validation::bascule::compte_valide(account.name) %}
+      <a class="btn" href="/memoire/bascule?vers={{ account.name }}" data-bascule>Passer à {{ account.name }}</a>
+      {% endif %}
     </div>
   </section>
   {% endfor %}

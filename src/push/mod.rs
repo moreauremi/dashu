@@ -393,6 +393,10 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
     if let Err(error) = crate::validation::remind(state, now).await {
         tracing::warn!("validation : notifications en échec ({error:#})");
     }
+    // Les résultats des bascules entre comptes (src/validation/bascule.rs).
+    if let Err(error) = crate::validation::bascule::remind(state, now).await {
+        tracing::warn!("bascule : notifications en échec ({error:#})");
+    }
     // L'alerte de bascule (src/push/quota.rs), de même.
     if let Err(error) = quota::remind(state, now).await {
         tracing::warn!("quota : alerte de bascule en échec ({error:#})");

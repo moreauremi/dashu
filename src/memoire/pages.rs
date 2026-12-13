@@ -6,8 +6,11 @@
 //! (`dashu tools grant <email> memoire`) et seulement si le service est réglé
 //! (`MEMOIRE_URL` et `MEMOIRE_TOKEN`). Pour tout autre cas, sans session
 //! comprise, toutes ses adresses répondent 404 comme une adresse qui
-//! n'existe pas. Aucune adresse n'écrit : que des `GET`, et le client n'envoie
-//! que des `GET` au service.
+//! n'existe pas. Rien n'écrit dans la mémoire : le client n'envoie que des
+//! `GET` au service. Seule exception à « que des `GET` » : `POST
+//! /memoire/bascule` (administrateur, session web et jeton CSRF), qui range
+//! dans dashu le souhait de basculer l'atelier vers un compte
+//! (`crate::validation::bascule`).
 //!
 //! Tout passe par le serveur de dashu ([`super::client`]) : le navigateur ne
 //! parle jamais au service, ne voit jamais le jeton, et la CSP reste celle du
@@ -17,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use askama::Template;
+use axum::Form;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
@@ -38,7 +42,9 @@ use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::notes::markdown;
 use crate::registry;
+use crate::settings::instance::is_admin;
 use crate::time;
+use crate::validation::bascule;
 use crate::web::{self, AppError, AppResult};
 
 /// Identifiant de l'outil dans le registre.
@@ -1212,6 +1218,8 @@ struct QuotaPage {
     current: &'static str,
     banner: Option<Banner>,
     view: QuotaView,
+    /// Les boutons « Passer à compteX » : administrateur seulement.
+    admin: bool,
 }
 
 /// `GET /memoire/quota` : le quota par compte et cumulé, le rythme, et le
@@ -1230,7 +1238,84 @@ pub async fn quota(
         current: "quota",
         banner: banner_of(&quota.etat),
         view: quota_view(&quota, time::now()),
+        admin: is_admin(&state.db, ctx.user.id).await?,
     }))
+}
+
+// ---------------------------------------------------------------------
+// Bascule entre les comptes de l'atelier
+// ---------------------------------------------------------------------
+
+#[derive(Template)]
+#[template(path = "memoire/bascule.html")]
+struct BasculePage {
+    shell: Shell,
+    current: &'static str,
+    banner: Option<Banner>,
+    vers: String,
+}
+
+#[derive(Deserialize)]
+pub struct BasculeForm {
+    #[serde(default)]
+    vers: String,
+}
+
+/// L'outil, un administrateur et un compte connu ; sinon 404. Session web
+/// seulement : l'extracteur `Ctx` ne lit que le cookie de session, jamais un
+/// jeton Bearer (API, MCP, Hermès).
+async fn admin_seulement(state: &AppState, ctx: &Ctx, vers: &str) -> AppResult<()> {
+    if is_admin(&state.db, ctx.user.id).await? && bascule::compte_valide(vers) {
+        Ok(())
+    } else {
+        Err(AppError::NotFound)
+    }
+}
+
+/// `GET /memoire/bascule?vers=compteX` : la confirmation (rien ne part
+/// sans ce second clic).
+pub async fn bascule_page(
+    ctx: Result<Ctx, Response>,
+    State(state): State<AppState>,
+    Query(form): Query<BasculeForm>,
+) -> AppResult<Response> {
+    let (ctx, memoire) = entered!(state, ctx);
+    admin_seulement(&state, &ctx, &form.vers).await?;
+    Ok(web::html(BasculePage {
+        shell: ctx.shell(TOOL).await?,
+        current: "quota",
+        banner: banner(&memoire).await,
+        vers: form.vers,
+    }))
+}
+
+/// `POST /memoire/bascule` : range le souhait (compte et date), dans les
+/// plafonds ; l'agent de l'hôte le lit dans les 30 secondes.
+pub async fn basculer(
+    ctx: Result<Ctx, Response>,
+    State(state): State<AppState>,
+    Form(form): Form<BasculeForm>,
+) -> AppResult<Response> {
+    let (ctx, _) = entered!(state, ctx);
+    admin_seulement(&state, &ctx, &form.vers).await?;
+    match bascule::demander(&state.db, &form.vers, time::now()).await? {
+        bascule::Demande::Deposee => {
+            ctx.flash_ok(format!(
+                "Bascule vers {} demandée : une notification dira le résultat dans la minute.",
+                form.vers
+            ))
+            .await?
+        }
+        bascule::Demande::TropTot => {
+            ctx.flash_error("Bascule refusée : une seule toutes les 10 minutes.")
+                .await?
+        }
+        bascule::Demande::Plafond => {
+            ctx.flash_error("Bascule refusée : 6 bascules en 24 heures, plafond atteint.")
+                .await?
+        }
+    }
+    Ok(web::see_other("/memoire/quota"))
 }
 
 // ---------------------------------------------------------------------

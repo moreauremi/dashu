@@ -89,13 +89,13 @@ async fn une_notification_par_seuil_et_par_fenetre() {
     let base = service_memoire(quota(96.0, 3600, 30)).await;
     let (app, got, mut phone) = app_abonnee(&base).await;
 
-    // 96 % : une notification, qui ouvre l'onglet Quota ; deux passages, une
-    // seule.
+    // 96 % : une notification, qui ouvre la confirmation de la bascule vers
+    // le compte conseillé ; deux passages, une seule.
     dashu::push::remind(&app.state, time::now()).await.unwrap();
     assert_eq!(nombre(&got), 1);
     let message = decrypt(&mut phone, &got.lock().unwrap()[0].2);
     assert_eq!(message["title"], "Quota : compte1 à 96 % (5 h)");
-    assert_eq!(message["url"], "/memoire/quota");
+    assert_eq!(message["url"], "/memoire/bascule?vers=compte2");
     assert_eq!(got.lock().unwrap()[0].1["urgency"], "high");
     dashu::push::remind(&app.state, time::now() + 60)
         .await

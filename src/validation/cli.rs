@@ -6,6 +6,8 @@
 //!   dashu validation lire <id>                  une ligne, voir `lire`
 //!   dashu validation resultat <id> <faite|echouee|refusee>   texte sur l'entrée
 //!   dashu validation annuler <id>
+//!   dashu validation bascule-lire               une ligne `compte1|compte2 <date>`, ou rien
+//!   dashu validation bascule-resultat <faite|refusee>   texte court sur l'entrée
 //!
 //! Chaque entrée est vérifiée avant tout usage (voir le module parent).
 
@@ -14,13 +16,15 @@ use std::io::{Read, Write};
 use anyhow::ensure;
 use sqlx::SqlitePool;
 
-use super::{MAX_OCTETS, MAX_RESULTAT, annuler, deposer, lire, resultat};
+use super::{MAX_OCTETS, MAX_RESULTAT, annuler, bascule, deposer, lire, resultat};
 
 pub const USAGE: &str = "usage :
   dashu validation deposer <id> <expire>     range les octets de l'entrée standard (16 Kio au plus)
   dashu validation lire <id>                 attente, non, oui … ou cle …
   dashu validation resultat <id> <faite|echouee|refusee>   texte sur l'entrée standard (2 Kio au plus)
-  dashu validation annuler <id>";
+  dashu validation annuler <id>
+  dashu validation bascule-lire              compte1|compte2 <date>, ou rien
+  dashu validation bascule-resultat <faite|refusee>   texte sur l'entrée standard (512 octets au plus)";
 
 /// Lit l'entrée standard, `max` octets au plus : un octet de plus est refusé.
 fn entree(input: &mut impl Read, max: usize) -> anyhow::Result<Vec<u8>> {
@@ -52,6 +56,16 @@ pub async fn executer(
             writeln!(out, "résultat noté : {statut}")?;
         }
         ["annuler", id] => writeln!(out, "{id} : {}", annuler(db, id, now).await?)?,
+        ["bascule-lire"] => {
+            if let Some(ligne) = bascule::lire(db, now).await? {
+                writeln!(out, "{ligne}")?;
+            }
+        }
+        ["bascule-resultat", statut] => {
+            let texte = entree(input, bascule::MAX_ENTREE)?;
+            bascule::resultat(db, statut, &texte).await?;
+            writeln!(out, "résultat noté : {statut}")?;
+        }
         _ => anyhow::bail!("{USAGE}"),
     }
     Ok(())
