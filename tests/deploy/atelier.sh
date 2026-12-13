@@ -1403,7 +1403,8 @@ section_atelier_statique() {
     fail "install.sh doit poser le filtre seccomp du bac à sable (@anthropic-ai/sandbox-runtime)"
   ok "socket du gardien dans /run/atelier-cles, dossier caché au bac à sable ; filtre seccomp posé par install.sh"
   # D11 : Chromium du système pour les captures, hors des tests de la CI (Ubuntu n'a pas le paquet).
-  grep -q 'apt-get install -y -q chromium chromium-headless-shell' deploy/atelier/install.sh || fail "install.sh n'installe pas le paquet chromium-headless-shell"
+  grep -q 'apt-get install -y -q --no-install-recommends chromium chromium-headless-shell fonts-liberation' deploy/atelier/install.sh ||
+    fail "install.sh n'installe pas chromium-headless-shell sans les paquets recommandés (fonts-liberation à part)"
   grep -qF '[ -n "$SANS_CLAUDE" ] || installer_chromium' deploy/atelier/install.sh || fail "install.sh : chromium doit se sauter avec --sans-claude"
   grep -qF "executablePath: '/usr/bin/chromium-headless-shell'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : la ligne « Captures » manque ou n'indique pas /usr/bin/chromium-headless-shell"
   ! grep -qF "executablePath: '/usr/bin/chromium'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : /usr/bin/chromium ne démarre pas dans le bac à sable"

@@ -246,11 +246,13 @@ installer_claude() {
 # l'englobe). Le paquet chromium (complet) ne démarre pas dans ce bac à sable :
 # son ProcessSingleton ouvre un socket Unix, que le filtre seccomp refuse. Le
 # headless shell n'en a pas besoin (Playwright lui parle par un tube) ; on garde
-# chromium, qui amène aussi chromium-common.
+# chromium, qui amène aussi chromium-common. Sans les paquets recommandés
+# (upower, udev, notification-daemon, system-config-printer : un bureau) ;
+# fonts-liberation, seul recommandé utile, est demandé : le texte des captures.
 # Un échec n'arrête pas l'installation : il se voit ici, et le reste marche.
 installer_chromium() {
   say "Chromium (captures, Playwright)"
-  if apt-get install -y -q chromium chromium-headless-shell >/dev/null 2>&1 && [ -x /usr/bin/chromium-headless-shell ]; then
+  if apt-get install -y -q --no-install-recommends chromium chromium-headless-shell fonts-liberation >/dev/null 2>&1 && [ -x /usr/bin/chromium-headless-shell ]; then
     info "Chromium headless shell $(dpkg-query -W -f='${Version}' chromium-headless-shell 2>/dev/null || echo '?') (/usr/bin/chromium-headless-shell)"
   else
     warn "Les paquets chromium et chromium-headless-shell ne s'installent pas (Debian seulement) : pas de captures d'écran. Relance ce script."
