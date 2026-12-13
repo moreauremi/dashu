@@ -27,14 +27,31 @@ use super::modele::{
     QuotaReleve, lire_fenetre,
 };
 
+/// Un point d'historique par compte, fenêtre et tranche de cette durée.
+const HISTORIQUE_TRANCHE_SECS: i64 = 300;
+/// Points au plus dans une réponse de `GET /api/quota/historique`.
+pub const HISTORIQUE_QUOTA_LIGNES_MAX: i64 = 20_000;
+
 /// Un relevé tel que l'index le garde.
-#[derive(Clone, Debug, PartialEq, sqlx::FromRow)]
+#[derive(Clone, Debug, PartialEq, sqlx::FromRow, Serialize, Deserialize)]
 pub struct Releve {
     pub compte: String,
     pub fenetre: String,
     pub pourcentage: f64,
     pub resets_at: i64,
     pub releve_at: i64,
+}
+
+/// La réponse de `GET /api/quota/historique` : des chiffres seulement.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistoriqueQuota {
+    pub depuis: i64,
+    pub jusqua: i64,
+    /// Du plus ancien au plus récent.
+    pub points: Vec<Releve>,
+    /// Plus de `HISTORIQUE_QUOTA_LIGNES_MAX` points : les plus anciens manquent.
+    pub tronque: bool,
 }
 
 /// Le rythme des comptes cumulés, sur la fenêtre de 7 jours.
@@ -225,7 +242,57 @@ pub async fn enregistrer(pool: &SqlitePool, releve: &QuotaReleve, now: i64) -> s
     .bind(duree / 2)
     .execute(pool)
     .await?;
-    Ok(done.rows_affected() > 0)
+    let garde = done.rows_affected() > 0;
+    if garde {
+        // Le dernier relevé retenu de la tranche de 5 minutes remplace les
+        // précédents : un point par tranche.
+        sqlx::query(
+            "INSERT INTO quota_releves (compte, fenetre, tranche, pourcentage, resets_at, releve_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (compte, fenetre, tranche) DO UPDATE SET
+                pourcentage = excluded.pourcentage, resets_at = excluded.resets_at, releve_at = excluded.releve_at",
+        )
+        .bind(&releve.compte)
+        .bind(&releve.fenetre)
+        .bind(now / HISTORIQUE_TRANCHE_SECS)
+        .bind(releve.pourcentage)
+        .bind(releve.resets_at)
+        .bind(now)
+        .execute(pool)
+        .await?;
+    }
+    Ok(garde)
+}
+
+/// Les points de `[depuis, jusqua[`, du plus ancien au plus récent ; les
+/// `HISTORIQUE_QUOTA_LIGNES_MAX` plus récents au plus (`true` si coupé).
+pub async fn historique(
+    pool: &SqlitePool,
+    depuis: i64,
+    jusqua: i64,
+) -> sqlx::Result<(Vec<Releve>, bool)> {
+    let mut points: Vec<Releve> = sqlx::query_as(
+        "SELECT compte, fenetre, pourcentage, resets_at, releve_at FROM quota_releves
+         WHERE releve_at >= ? AND releve_at < ? ORDER BY releve_at DESC LIMIT ?",
+    )
+    .bind(depuis)
+    .bind(jusqua)
+    .bind(HISTORIQUE_QUOTA_LIGNES_MAX + 1)
+    .fetch_all(pool)
+    .await?;
+    let coupe = points.len() as i64 > HISTORIQUE_QUOTA_LIGNES_MAX;
+    points.truncate(HISTORIQUE_QUOTA_LIGNES_MAX as usize);
+    points.reverse();
+    Ok((points, coupe))
+}
+
+/// Rétention : efface les points de plus de `jours` jours ; rend leur nombre.
+pub async fn purger_releves(pool: &SqlitePool, now: i64, jours: i64) -> sqlx::Result<u64> {
+    let done = sqlx::query("DELETE FROM quota_releves WHERE releve_at < ?")
+        .bind(now - jours * 86_400)
+        .execute(pool)
+        .await?;
+    Ok(done.rows_affected())
 }
 
 pub async fn releves(pool: &SqlitePool) -> sqlx::Result<Vec<Releve>> {

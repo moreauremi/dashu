@@ -48,7 +48,7 @@ use tower_governor::key_extractor::KeyExtractor;
 
 use super::index;
 use super::modele::{PORT_DEFAUT, RESCAN_SECONDES, RUNS_QUOTA_OCTETS, RUNS_RETENTION_JOURS, Scope};
-use super::quota::GardeComptes;
+use super::quota::{self, GardeComptes};
 use super::runs;
 use super::vault::Vault;
 use crate::mcp::rpc::http_error;
@@ -173,6 +173,7 @@ impl Service {
 
     /// Rétention des runs (voir `runs::retention`).
     pub async fn retention(&self, now: i64, jours: i64, plafond: u64) -> anyhow::Result<usize> {
+        quota::purger_releves(&self.pool, now, jours).await?;
         runs::retention(&self.pool, &self.runs, now, jours, plafond).await
     }
 

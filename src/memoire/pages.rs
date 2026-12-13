@@ -713,6 +713,7 @@ struct HistoryPage {
     current: &'static str,
     banner: Option<Banner>,
     vue: historique::Vue,
+    courbes: historique::Courbes,
     periodes: Vec<Chip>,
     comptes: Vec<Chip>,
 }
@@ -741,7 +742,11 @@ pub async fn historique(
         .unwrap_or_default();
     let now = time::now();
     let (since, until) = historique::fenetre(periode, now);
-    let (stats, quota) = tokio::join!(memoire.statistiques(since, until), memoire.quota());
+    let (stats, quota, points) = tokio::join!(
+        memoire.statistiques(since, until),
+        memoire.quota(),
+        memoire.quota_historique(since, until)
+    );
     let banner = quota.as_ref().ok().and_then(|q| banner_of(&q.etat));
     let stats = match stats {
         Ok(stats) => stats,
@@ -802,10 +807,19 @@ pub async fn historique(
         active: account.as_deref() == Some(a.as_str()),
         count: None,
     }));
+    let courbes = match points {
+        Ok(h) => historique::Courbes::Disponibles {
+            comptes: historique::courbes_quota(&h.points, since, until, account.as_deref()),
+            tronque: h.tronque,
+        },
+        Err(MemoireError::NotFound) => historique::Courbes::ServiceAncien,
+        Err(_) => historique::Courbes::Indisponibles,
+    };
     Ok(web::html(HistoryPage {
         shell: ctx.shell(TOOL).await?,
         current: "historique",
         banner,
+        courbes,
         vue: historique::construire(
             &stats,
             periode,

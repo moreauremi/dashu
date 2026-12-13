@@ -6,7 +6,7 @@
 //! | --- | --- |
 //! | `GET /api/notes`, `/api/notes/{slug}`, `/api/graphe`, `/api/contexte` | lecture |
 //! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture |
-//! | `GET /api/quota`, `/api/vault.zip`, `/api/historique` | lecture |
+//! | `GET /api/quota`, `/api/quota/historique`, `/api/vault.zip`, `/api/historique` | lecture |
 //! | `POST /api/runs`, `POST /api/quota`, `POST /api/usage` | journal |
 //!
 //! L'identifiant d'un run (`AAAA-MM-JJ/HHMMSS-agent`) contient une barre :
@@ -53,6 +53,7 @@ pub fn routes() -> Router<Arc<Service>> {
             get(fichier_en_deux),
         )
         .route("/api/quota", get(etat_quota).post(releve_quota))
+        .route("/api/quota/historique", get(historique_quota))
         .route("/api/usage", post(depot_usage))
         .route("/api/vault.zip", get(vault_zip))
         .route("/api/historique", get(historique))
@@ -301,22 +302,24 @@ async fn depot_usage(State(s): Etat, Extension(j): Extension<Jeton>, body: Bytes
 const DATE_MAX: i64 = 4_102_444_800;
 
 #[derive(Deserialize)]
+struct ParamsPeriode {
+    depuis: Option<String>,
+    jusqua: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct ParamsHistorique {
     depuis: Option<String>,
     jusqua: Option<String>,
     compte: Option<String>,
 }
 
-/// `GET /api/historique?depuis=&jusqua=&compte=` : l'usage par jour et par
-/// étiquettes (voir `runs::historique`). Dates en secondes Unix, `jusqua`
-/// exclu ; par défaut, les `HISTORIQUE_JOURS_MAX` derniers jours. Ni tâche,
-/// ni rapport, ni transcription.
-async fn historique(
-    State(s): Etat,
-    Extension(j): Extension<Jeton>,
-    Query(p): Query<ParamsHistorique>,
-) -> Reponse {
-    j.exiger(Scope::Lecture)?;
+/// Valide `depuis` et `jusqua` (secondes Unix, `jusqua` exclu) : par défaut,
+/// les `HISTORIQUE_JOURS_MAX` derniers jours ; 400 sinon.
+fn periode_demandee(
+    depuis: &Option<String>,
+    jusqua: &Option<String>,
+) -> Result<(i64, i64), Response> {
     let refus = |m: &str| http_error(StatusCode::BAD_REQUEST, m);
     let entier = |v: &Option<String>, nom: &str| -> Result<Option<i64>, Response> {
         match v.as_deref().filter(|v| !v.is_empty()) {
@@ -330,13 +333,49 @@ async fn historique(
         }
     };
     let periode = HISTORIQUE_JOURS_MAX * 86_400;
-    let jusqua = entier(&p.jusqua, "jusqua")?.unwrap_or_else(|| crate::time::now() + 1);
-    let depuis = entier(&p.depuis, "depuis")?.unwrap_or((jusqua - periode).max(0));
+    let jusqua = entier(jusqua, "jusqua")?.unwrap_or_else(|| crate::time::now() + 1);
+    let depuis = entier(depuis, "depuis")?.unwrap_or((jusqua - periode).max(0));
     if depuis >= jusqua || jusqua - depuis > periode {
         return Err(refus(&format!(
             "période invalide : depuis < jusqua, {HISTORIQUE_JOURS_MAX} jours au plus"
         )));
     }
+    Ok((depuis, jusqua))
+}
+
+/// `GET /api/quota/historique?depuis=&jusqua=` : les points de quota par
+/// compte et par fenêtre (un par tranche de 5 minutes, 90 jours gardés).
+async fn historique_quota(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Query(p): Query<ParamsPeriode>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let (depuis, jusqua) = periode_demandee(&p.depuis, &p.jusqua)?;
+    let (points, tronque) = quota::historique(&s.pool, depuis, jusqua)
+        .await
+        .map_err(interne)?;
+    Ok(Json(quota::HistoriqueQuota {
+        depuis,
+        jusqua,
+        points,
+        tronque,
+    })
+    .into_response())
+}
+
+/// `GET /api/historique?depuis=&jusqua=&compte=` : l'usage par jour et par
+/// étiquettes (voir `runs::historique`). Dates en secondes Unix, `jusqua`
+/// exclu ; par défaut, les `HISTORIQUE_JOURS_MAX` derniers jours. Ni tâche,
+/// ni rapport, ni transcription.
+async fn historique(
+    State(s): Etat,
+    Extension(j): Extension<Jeton>,
+    Query(p): Query<ParamsHistorique>,
+) -> Reponse {
+    j.exiger(Scope::Lecture)?;
+    let (depuis, jusqua) = periode_demandee(&p.depuis, &p.jusqua)?;
+    let refus = |m: &str| http_error(StatusCode::BAD_REQUEST, m);
     let compte = p.compte.as_deref().filter(|c| !c.is_empty());
     if let Some(c) = compte {
         let connu = quota::compte_valide(c)

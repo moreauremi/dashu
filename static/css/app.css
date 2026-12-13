@@ -9427,6 +9427,39 @@ ol.setup-hint {
   border-radius: 2px;
 }
 
+.hist-quota {
+  margin-top: 16px;
+}
+
+.hist-quota-compte {
+  margin: 16px 0 4px;
+  font-size: 14px;
+}
+
+/* Les deux fenêtres de quota : mêmes teintes que leur pastille de légende. */
+.hist-courbe-5h,
+.hist-courbe-7j {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.hist-courbe-5h {
+  stroke: var(--hist-entree);
+}
+
+.hist-courbe-7j {
+  stroke: var(--hist-sortie);
+}
+
+.hist-courbe-5h-rond {
+  fill: var(--hist-entree);
+}
+
+.hist-courbe-7j-rond {
+  fill: var(--hist-sortie);
+}
+
 .hist-legende {
   display: flex;
   flex-wrap: wrap;

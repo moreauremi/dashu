@@ -20,7 +20,11 @@ use std::collections::BTreeMap;
 
 use chrono::{Duration, NaiveDate};
 
-use super::modele::{Historique, HistoriqueLigne, RunResume, UsageModele, UsageTotaux};
+use super::modele::{
+    FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Historique, HistoriqueLigne, RunResume,
+    UsageModele, UsageTotaux,
+};
+use super::quota::{Releve, nom_fenetre};
 use super::pages::thousands;
 use super::prix;
 use super::usage::AGENT_PRINCIPAL;
@@ -1023,6 +1027,167 @@ fn barres(titre: &str, groupes: &[Groupe]) -> Barres {
         lignes,
         label,
     }
+}
+
+// ---------------------------------------------------------------------
+// Courbes de quota (relevés de `GET /api/quota/historique`)
+// ---------------------------------------------------------------------
+
+/// Un morceau de courbe : une fenêtre de quota entre deux remises à zéro (la
+/// courbe retombe à chaque remise à zéro, on ne relie pas les deux fenêtres).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Morceau {
+    /// `hist-courbe-5h` ou `hist-courbe-7j`.
+    pub classe: &'static str,
+    /// Attribut `points` d'une `<polyline>` : « x,y x,y ».
+    pub points: String,
+}
+
+/// Le dernier point d'une fenêtre, marqué d'un rond (un seul relevé ne
+/// dessine aucune ligne).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rond {
+    pub classe: &'static str,
+    pub x: i64,
+    pub y: i64,
+    pub titre: String,
+}
+
+/// Un jour du tableau : le plus fort pourcentage de chaque fenêtre.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JourQuota {
+    pub libelle: String,
+    pub cinq: Option<i64>,
+    pub sept: Option<i64>,
+}
+
+/// La courbe d'un compte : 5 heures et 7 jours sur la période.
+#[derive(Clone, Debug)]
+pub struct CourbeQuota {
+    pub compte: String,
+    pub largeur: i64,
+    pub hauteur: i64,
+    pub base: i64,
+    pub gauche: i64,
+    pub droite: i64,
+    pub graduations: Vec<Graduation>,
+    pub etiquettes: Vec<Etiquette>,
+    pub morceaux: Vec<Morceau>,
+    pub ronds: Vec<Rond>,
+    pub jours: Vec<JourQuota>,
+    pub label: String,
+}
+
+/// Les courbes de quota, ou la raison de leur absence.
+#[derive(Clone, Debug)]
+pub enum Courbes {
+    Disponibles { comptes: Vec<CourbeQuota>, tronque: bool },
+    /// Service d'avant la route (404).
+    ServiceAncien,
+    /// Autre échec : la section le dit, la page reste utilisable.
+    Indisponibles,
+}
+
+/// Construit les courbes de `[depuis, jusqua[` à partir des points du
+/// service, pour tous les comptes ou un seul.
+pub fn courbes_quota(points: &[Releve], depuis: i64, jusqua: i64, compte: Option<&str>) -> Vec<CourbeQuota> {
+    let mut noms: Vec<&str> = points
+        .iter()
+        .map(|p| p.compte.as_str())
+        .filter(|c| compte.is_none_or(|k| k == *c))
+        .collect();
+    noms.sort_unstable();
+    noms.dedup();
+    let largeur_trace = LARGEUR - MARGE_G - MARGE_D;
+    let base = MARGE_HAUT + TRACE;
+    let span = (jusqua - depuis).max(1);
+    let x = |t: i64| MARGE_G + ((i128::from((t - depuis).clamp(0, span)) * i128::from(largeur_trace)) / i128::from(span)) as i64;
+    let y = |p: f64| base - (p.clamp(0.0, 100.0) * TRACE as f64 / 100.0).round() as i64;
+    let graduations = [0, 50, 100]
+        .map(|v| Graduation { y: y(v as f64), texte: format!("{v} %") })
+        .to_vec();
+    let etiquettes: Vec<Etiquette> = (0..ETIQUETTES_MAX)
+        .map(|i| {
+            let t = depuis + span * i / ETIQUETTES_MAX;
+            Etiquette { x: x(t), texte: time::day_month_short(time::paris_date(t)) }
+        })
+        .collect();
+
+    noms.into_iter()
+        .map(|nom| {
+            let mut morceaux = Vec::new();
+            let mut ronds = Vec::new();
+            let mut jours: BTreeMap<NaiveDate, (Option<f64>, Option<f64>)> = BTreeMap::new();
+            for (fenetre, classe, duree) in [
+                (FENETRE_5H, "hist-courbe-5h", FENETRE_5H_SECS),
+                (FENETRE_7J, "hist-courbe-7j", FENETRE_7J_SECS),
+            ] {
+                let mut suite: Vec<&Releve> = Vec::new();
+                let mut fermer = |suite: &mut Vec<&Releve>| {
+                    if suite.len() > 1 {
+                        let pts: Vec<String> = suite
+                            .iter()
+                            .map(|p| format!("{},{}", x(p.releve_at), y(p.pourcentage)))
+                            .collect();
+                        morceaux.push(Morceau { classe, points: pts.join(" ") });
+                    }
+                    suite.clear();
+                };
+                let mut dernier: Option<&Releve> = None;
+                for p in points.iter().filter(|p| p.compte == nom && p.fenetre == fenetre) {
+                    if suite.last().is_some_and(|q| (p.resets_at - q.resets_at).abs() >= duree / 2) {
+                        fermer(&mut suite);
+                    }
+                    suite.push(p);
+                    dernier = Some(p);
+                    let case = jours.entry(time::paris_date(p.releve_at)).or_default();
+                    let m = if fenetre == FENETRE_5H { &mut case.0 } else { &mut case.1 };
+                    *m = Some(m.map_or(p.pourcentage, |v| v.max(p.pourcentage)));
+                }
+                fermer(&mut suite);
+                if let Some(p) = dernier {
+                    ronds.push(Rond {
+                        classe,
+                        x: x(p.releve_at),
+                        y: y(p.pourcentage),
+                        titre: format!(
+                            "{} {} : {} %, {}",
+                            nom_fenetre(fenetre),
+                            time::day_month_short(time::paris_date(p.releve_at)),
+                            p.pourcentage.round() as i64,
+                            time::hm(p.releve_at)
+                        ),
+                    });
+                }
+            }
+            let jours: Vec<JourQuota> = jours
+                .into_iter()
+                .map(|(d, (c, s))| JourQuota {
+                    libelle: time::day_month_short(d),
+                    cinq: c.map(|v| v.round() as i64),
+                    sept: s.map(|v| v.round() as i64),
+                })
+                .collect();
+            let label = match ronds.iter().map(|r| r.titre.as_str()).collect::<Vec<_>>().as_slice() {
+                [] => format!("Quota du compte {nom} : aucun relevé."),
+                t => format!("Quota du compte {nom}, derniers relevés : {}.", t.join(" ; ")),
+            };
+            CourbeQuota {
+                compte: nom.to_string(),
+                largeur: LARGEUR,
+                hauteur: base + MARGE_BAS,
+                base,
+                gauche: MARGE_G,
+                droite: LARGEUR - MARGE_D,
+                graduations: graduations.clone(),
+                etiquettes: etiquettes.clone(),
+                morceaux,
+                ronds,
+                jours,
+                label,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

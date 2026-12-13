@@ -253,4 +253,58 @@
   {%- endfor %}
 </div>
 {% endif %}
+{#- Courbes de quota : une par compte, 5 heures et 7 jours, d'après les relevés
+    du gardien (GET /api/quota/historique). Même règles que les graphiques. -#}
+<section class="card hist-quota" aria-labelledby="hist-quota">
+  <div class="card-head"><h2 id="hist-quota">Quota des comptes</h2></div>
+  <div class="card-body">
+    {% match courbes %}
+    {% when crate::memoire::historique::Courbes::ServiceAncien %}
+    <p class="muted">Historique du quota : disponible après la mise à jour du service.</p>
+    {% when crate::memoire::historique::Courbes::Indisponibles %}
+    <p class="muted">Historique du quota indisponible pour l'instant.</p>
+    {% when crate::memoire::historique::Courbes::Disponibles with { comptes, tronque } %}
+    {% if comptes.is_empty() %}
+    <p class="muted">Aucun relevé de quota sur cette période.</p>
+    {% else %}
+    {% if *tronque %}<p class="muted">Trop de relevés : les plus anciens manquent.</p>{% endif %}
+    <ul class="hist-legende" role="list">
+      <li><span class="hist-pastille hist-entree"></span>5 heures</li>
+      <li><span class="hist-pastille hist-sortie"></span>7 jours</li>
+    </ul>
+    {% for g in comptes %}
+    <h3 class="hist-quota-compte">{{ g.compte }}</h3>
+    <svg class="hist-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {{ g.largeur }} {{ g.hauteur }}" role="img" aria-label="{{ g.label }}">
+      {%- for tick in g.graduations %}
+      <line class="hist-grille" x1="{{ g.gauche }}" y1="{{ tick.y }}" x2="{{ g.droite }}" y2="{{ tick.y }}"/>
+      <text class="hist-axe" x="{{ g.gauche - 6 }}" y="{{ tick.y + 4 }}" text-anchor="end">{{ tick.texte }}</text>
+      {%- endfor %}
+      {%- for m in g.morceaux %}
+      <polyline class="{{ m.classe }}" points="{{ m.points }}"/>
+      {%- endfor %}
+      {%- for r in g.ronds %}
+      <circle class="{{ r.classe }}-rond" cx="{{ r.x }}" cy="{{ r.y }}" r="3"><title>{{ r.titre }}</title></circle>
+      {%- endfor %}
+      {%- for e in g.etiquettes %}
+      <text class="hist-axe" x="{{ e.x }}" y="{{ g.base + 16 }}" text-anchor="middle">{{ e.texte }}</text>
+      {%- endfor %}
+    </svg>
+    <details class="hist-details">
+      <summary>Tableau des chiffres : {{ g.compte }}</summary>
+      <div class="hist-table-wrap" tabindex="0" role="region" aria-label="Tableau : quota du compte {{ g.compte }}">
+        <table class="hist-table">
+          <thead><tr><th scope="col">Jour</th><th scope="col">5 h, plus haut</th><th scope="col">7 j, plus haut</th></tr></thead>
+          <tbody>
+            {%- for j in g.jours %}
+            <tr><th scope="row">{{ j.libelle }}</th><td>{% if let Some(v) = j.cinq %}{{ v }} %{% else %}–{% endif %}</td><td>{% if let Some(v) = j.sept %}{{ v }} %{% else %}–{% endif %}</td></tr>
+            {%- endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endfor %}
+    {% endif %}
+    {% endmatch %}
+  </div>
+</section>
 {% endblock %}

@@ -21,7 +21,7 @@ use tokio::io::{AsyncRead, AsyncWriteExt, ReadBuf};
 
 use super::historique::{RunLeger, Statistiques};
 use super::modele::{Graphe, Historique, Note, NoteResume, Run, RunResume};
-use super::quota::Verdict;
+use super::quota::{HistoriqueQuota, Verdict};
 use crate::config::MemoireConfig;
 
 /// Message montré quand le service ne répond pas.
@@ -315,6 +315,21 @@ impl Memoire {
             query.push(("compte", compte));
         }
         self.json("/api/historique", &query).await
+    }
+
+    /// Les points de quota de `[depuis, jusqua[` (`GET /api/quota/historique`).
+    /// Un service d'avant cette route répond 404 : `NotFound`.
+    pub async fn quota_historique(
+        &self,
+        depuis: i64,
+        jusqua: i64,
+    ) -> Result<HistoriqueQuota, MemoireError> {
+        let (depuis, jusqua) = (depuis.to_string(), jusqua.to_string());
+        self.json(
+            "/api/quota/historique",
+            &[("depuis", depuis.as_str()), ("jusqua", jusqua.as_str())],
+        )
+        .await
     }
 
     /// Les runs commencés à partir de `depuis`, page après page (`avant`), au
