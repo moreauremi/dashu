@@ -4,6 +4,9 @@
 #   atelier-etat                 affiche l'état et met les fichiers à jour
 #   atelier-etat --silencieux    met les fichiers à jour, n'affiche que les
 #                                alertes (atelier-etat.timer)
+#   atelier-etat --ecrans        ne regarde que l'écran des sessions : y en a-t-il
+#                                une qui attend une réponse (atelier-ecrans.timer,
+#                                toutes les 2 minutes ; voir plus bas)
 #
 # Pour chaque compte (compte1, compte2) :
 #
@@ -17,6 +20,18 @@
 #     dans un profil), atelier-etat le signale au lieu de laisser étiqueter
 #     faux.
 #
+# Sessions qui attendent une question (--ecrans) : le 11 décembre 2026, deux
+# sessions sont restées sur l'écran du choix du thème, le service « active »,
+# sans alerte, et invisibles dans l'app. Pour chaque compte dont le service tourne,
+# l'écran de la session tmux est lu (tmux capture-pane) ; s'il n'a pas changé
+# depuis ATTENTE_MIN minutes (10) ET montre une question ou une invite qui attend
+# (mêmes motifs bornés qu'atelier-connexion, en bas de l'écran), le compte est
+# inscrit dans sessions-bloquees.txt et une alerte part, une seule fois tant que
+# l'écran ne change pas. Rien n'est jamais tapé dans la session : ni réponse
+# automatique, ni touche. L'alerte suit le canal de la fin de connexion : la
+# sortie d'erreur (journal du service) et un fichier que le hook UserPromptSubmit
+# (memoire-gardien.sh) dit à Claude de l'AUTRE compte, qui prévient Rémi.
+#
 # Fichiers écrits dans /var/lib/atelier (dossier 0755, fichiers 0644, à root,
 # lisibles par atelier et ses hooks) :
 #
@@ -25,11 +40,19 @@
 #                         compte sans ligne : date inconnue
 #   comptes-douteux.txt   une ligne par profil dont le compte a changé,
 #                         « <compte> <message> » ; absent si tout va bien
+#   sessions-bloquees.txt une ligne par session qui attend une réponse à l'écran,
+#                         « <compte> <date ISO 8601 UTC depuis laquelle l'écran
+#                         ne change pas> » (jamais un texte de l'écran : il
+#                         irait dans le contexte d'un autre compte) ; absent si
+#                         aucune
+#   ecran-<compte>        état de la veille de l'écran : empreinte, depuis
+#                         quand (secondes Unix), alerte déjà donnée (0 ou 1)
 #   uuid-<compte>         l'identifiant noté la première fois
 #   version.txt           version du paquet claude-code installé
 #
 # ATELIER_VAR et ATELIER_PROFILS remplacent /var/lib/atelier et
-# /srv/atelier/profils (tests, tests/deploy/atelier.sh).
+# /srv/atelier/profils, ATELIER_ATTENTE_MIN (minutes) et ATELIER_DELAI (secondes
+# de `claude auth status`) leurs valeurs par défaut (tests, tests/deploy/atelier.sh).
 set -euo pipefail
 # PATH reçu en tête : les tests y glissent de faux claude, runuser, dpkg-query.
 export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -39,13 +62,16 @@ VAR="${ATELIER_VAR:-/var/lib/atelier}"
 PROFILS="${ATELIER_PROFILS:-/srv/atelier/profils}"
 COMPTES=(compte1 compte2)
 PREVENIR_JOURS=5
+ATTENTE_MIN="${ATELIER_ATTENTE_MIN:-10}"
+DELAI="${ATELIER_DELAI:-30}"
 
-SILENCIEUX=""
+SILENCIEUX="" ECRANS=""
 case "${1:-}" in
   "") ;;
   --silencieux) SILENCIEUX=1 ;;
+  --ecrans) ECRANS=1 ;;
   *)
-    echo "usage : atelier-etat [--silencieux]" >&2
+    echo "usage : atelier-etat [--silencieux | --ecrans]" >&2
     exit 2
     ;;
 esac
@@ -59,12 +85,39 @@ alerte() { printf '[!] %s\n' "$*" >&2; }
 
 # `claude` sous atelier, avec le profil du compte. Environnement vide : aucune
 # variable de root ne passe.
+# L'entrée est /dev/null, et `timeout -k` achève ce qui ne rend pas la main.
+# Lancé depuis un terminal (atelier-update à la main, creer.sh), `timeout` met
+# claude dans un groupe de processus d'arrière-plan : s'il touche au terminal
+# (entrée standard, mode du terminal), le noyau l'arrête (SIGTTIN, SIGTTOU), et
+# SIGTERM ne le tue pas : la commande restait suspendue (constat du
+# 11 décembre 2026, « n'est pas connecté » à tort). Le timer, sans terminal,
+# n'y était pas exposé. Sans l'entrée du terminal, claude répond en 0,2 s.
 claude_compte() { # claude_compte <compte> <arguments…>
   local compte="$1"
   shift
-  timeout 60 runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 \
+  timeout -k 5 "$DELAI" runuser -u atelier -- env -i HOME=/home/atelier USER=atelier LANG=C.UTF-8 \
     PATH=/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin \
-    CLAUDE_CONFIG_DIR="$PROFILS/$compte" claude "$@"
+    CLAUDE_CONFIG_DIR="$PROFILS/$compte" claude "$@" </dev/null
+}
+
+# État de la connexion d'un compte, sur stdout : « oui » ou « non » (réponse
+# claire de `claude auth status` : loggedIn true ou false), sinon « inconnu (…) » :
+# délai dépassé (timeout rend 124, ou 137 s'il a fallu tuer), ou réponse
+# illisible. Un délai dépassé n'est jamais « non connecté ».
+etat_connexion() { # etat_connexion <compte>
+  local json rc=0
+  json="$(claude_compte "$1" auth status 2>/dev/null)" || rc=$?
+  case "$rc" in
+    124 | 137)
+      echo "inconnu (délai dépassé)"
+      return
+      ;;
+  esac
+  case "$(printf '%s' "$json" | jq -r '.loggedIn' 2>/dev/null)" in
+    true) echo oui ;;
+    false) echo non ;;
+    *) echo "inconnu (réponse illisible)" ;;
+  esac
 }
 
 # Date ISO 8601 UTC, à la seconde.
@@ -102,7 +155,71 @@ ecrire() { # ecrire <fichier> : stdin → fichier, 0644, par renommage
   mv -f "$tmp" "$1"
 }
 
+# ---------- Sessions qui attendent une réponse à l'écran (--ecrans) ----------
+
+tmux_compte() { # tmux_compte <compte> <arguments tmux…>
+  local compte="$1"
+  shift
+  timeout -k 2 10 runuser -u atelier -- tmux -f /dev/null -S "/run/atelier/$compte/tmux" "$@" </dev/null
+}
+
+# L'écran attend-il une réponse ? Mêmes motifs qu'atelier-connexion
+# (question_a_l_ecran), bornés au bas de l'écran (3 dernières lignes non vides) :
+# la dernière ligne finit par « ? » (ou « ? (y/n) »), (y/n), [y/N], [Y/n], et le
+# pied des menus de Claude Code. Un texte plus haut dans la fenêtre ne compte pas.
+# raccourci : une question d'un autre tour de phrase passe inaperçue ; à compléter
+# quand un écran inconnu bloquera une session.
+attend_une_reponse() { # attend_une_reponse <écran>
+  local bas l
+  bas="$(printf '%s\n' "$1" | sed '/^[[:space:]]*$/d' | tail -3)"
+  l="$(printf '%s\n' "$bas" | tail -1)"
+  [[ "$l" =~ \?[[:space:]]*(\[[yYnN/]+\]|\([yYnN/]+\))?[[:space:]]*$ ]] ||
+    [[ "$bas" == *"(y/n)"* || "$bas" == *"[y/N]"* || "$bas" == *"[Y/n]"* ]] ||
+    [[ "$bas" == *"Enter to confirm"* || "$bas" == *"Enter to select"* || "$bas" == *"Press Enter to continue"* ]] ||
+    [[ "$bas" == *"Esc to cancel"* ]]
+}
+
+ecrans() {
+  local compte ecran empreinte etat h depuis prevenu maintenant bloquees=""
+  maintenant="$(date -u +%s)"
+  for compte in "${COMPTES[@]}"; do
+    etat="$VAR/ecran-$compte"
+    ecran=""
+    if systemctl is-active --quiet "atelier@$compte" 2>/dev/null; then
+      ecran="$(tmux_compte "$compte" capture-pane -p -t atelier 2>/dev/null)" || ecran=""
+    fi
+    if [ -z "$ecran" ]; then
+      rm -f "$etat"
+      continue
+    fi
+    empreinte="$(printf '%s' "$ecran" | sha256sum | cut -d' ' -f1)"
+    h="" depuis="" prevenu=0
+    [ ! -f "$etat" ] || read -r h depuis prevenu < "$etat" || true
+    if [ "$h" != "$empreinte" ] || [[ ! "$depuis" =~ ^[0-9]+$ ]]; then
+      depuis="$maintenant" prevenu=0
+    fi
+    if [ $((maintenant - depuis)) -ge $((ATTENTE_MIN * 60)) ] && attend_une_reponse "$ecran"; then
+      bloquees+="$compte $(date -u -d "@$depuis" +%Y-%m-%dT%H:%M:%SZ)"$'\n'
+      if [ "$prevenu" != 1 ]; then
+        alerte "La session de $compte attend une réponse à l'écran depuis plus de $ATTENTE_MIN min : Rémi ne la voit plus dans l'app. Console du conteneur atelier : runuser -u atelier -- tmux -S /run/atelier/$compte/tmux attach (Ctrl+B puis d pour sortir)."
+        prevenu=1
+      fi
+    fi
+    printf '%s %s %s\n' "$empreinte" "$depuis" "$prevenu" | ecrire "$etat"
+  done
+  if [ -n "$bloquees" ]; then
+    printf '%s' "$bloquees" | ecrire "$VAR/sessions-bloquees.txt"
+  else
+    rm -f "$VAR/sessions-bloquees.txt"
+  fi
+}
+
 install -d -o root -g root -m 755 "$VAR"
+
+if [ -n "$ECRANS" ]; then
+  ecrans
+  exit 0
+fi
 
 FINS="" DOUTEUX=""
 maintenant="$(date -u +%s)"
@@ -113,9 +230,11 @@ for compte in "${COMPTES[@]}"; do
     continue
   fi
   service="$(systemctl is-active "atelier@$compte" 2>/dev/null || true)"
-  if claude_compte "$compte" auth status >/dev/null 2>&1; then connecte=oui; else connecte=non; fi
+  connecte="$(etat_connexion "$compte")"
 
-  fin="$(fin_connexion "$compte")"
+  # Délai dépassé : les deux appels de fin_connexion attendraient autant pour rien.
+  fin=""
+  [ "$connecte" = "inconnu (délai dépassé)" ] || fin="$(fin_connexion "$compte")"
   if [ -n "$fin" ]; then
     FINS+="$compte $fin"$'\n'
     jours=$((($(date -u -d "$fin" +%s) - maintenant) / 86400))
@@ -125,7 +244,11 @@ for compte in "${COMPTES[@]}"; do
     fi
   else
     dire "$compte : service ${service:-inconnu}, connecté : $connecte, fin de connexion : inconnue"
-    [ "$connecte" = oui ] || alerte "$compte n'est pas connecté : atelier-connexion $compte"
+    case "$connecte" in
+      oui) ;;
+      non) alerte "$compte n'est pas connecté : atelier-connexion $compte" ;;
+      *) alerte "L'état de la connexion de $compte est $connecte : relance atelier-etat, et vérifie à la main (claude auth status)." ;;
+    esac
   fi
 
   # Compte connecté dans ce profil.

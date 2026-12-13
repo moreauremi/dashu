@@ -1241,13 +1241,15 @@ Un lien à ouvrir sur n'importe quel appareil, un code à coller ; la session re
 Toutes les commandes se tapent en root **dans le conteneur `atelier`** (`pct enter <n°>` depuis l'hôte, ou sa console web), sauf mention contraire.
 
 - **Mémoire** : le conteneur a 6 Go et 2 Go d'échange ; chaque session (`atelier@compteN`) est freinée à 3 Go (`MemoryHigh`), 3,5 Go au plus (`MemoryMax`), et cargo compile une tâche à la fois (`CARGO_BUILD_JOBS=1`). Pour un atelier créé avant le 11 décembre 2026, **sur l'hôte** : `pct set 123 --memory 6144 --swap 2048`.  Pour un atelier installé avant le 12 décembre 2026, sur l'hôte : `pct exec 123 -- systemctl set-property atelier@compte1 MemoryHigh=3G MemoryMax=3584M`, puis de même pour `compte2`.
-- **État** : fin de connexion de chaque compte, version de Claude Code, dernier redémarrage, compte connecté dans chaque profil (un mauvais compte est signalé au lieu d'être étiqueté faux). Le timer quotidien met les mêmes fichiers à jour.
+- **État** : fin de connexion de chaque compte, version de Claude Code, dernier redémarrage, compte connecté dans chaque profil (un mauvais compte est signalé au lieu d'être étiqueté faux). Le timer quotidien met les mêmes fichiers à jour. Il dit « connecté : non » seulement sur une réponse claire de `claude auth status` ; sans réponse en 30 secondes, c'est « inconnu (délai dépassé) ».
+
+  **Session figée sur une question** : `atelier-ecrans.timer` (toutes les 2 minutes, `atelier-etat --ecrans`) lit l'écran de chaque session. Figé depuis 10 minutes sur une question (choix du thème, « Resume this conversation? », une question inconnue), il écrit une alerte dans le journal (`journalctl -u atelier-ecrans`) et dans `/var/lib/atelier/sessions-bloquees.txt` ; la session de l'autre compte le dit alors à Rémi à chaque message. Rien n'est jamais tapé dans la session bloquée : pour répondre, la commande `tmux attach` ci-dessous.
 
 ```bash
 atelier-etat
 ```
 
-- **Journaux** : un service par compte (`atelier@compte1`, `atelier@compte2`), plus `atelier-update`, `atelier-etat`, le relais de la mémoire (`atelier-relais`) et le gardien des clés (`atelier-cles@*`, une entrée par demande).
+- **Journaux** : un service par compte (`atelier@compte1`, `atelier@compte2`), plus `atelier-update`, `atelier-etat`, `atelier-ecrans`, le relais de la mémoire (`atelier-relais`) et le gardien des clés (`atelier-cles@*`, une entrée par demande).
 
 ```bash
 journalctl -u atelier@compte1 -n 50

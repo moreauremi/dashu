@@ -54,7 +54,9 @@
 #                        0600, écrit d'un coup, au chemin et à la forme que lit dashu-valideur),
 #                        10 min entre deux, tout argument refusé ; le hook la laisse passer seule
 #                        et telle quelle, sans clic, et refuse toute forme composée ;
-#   atelier-etat        fin de connexion, fichiers, changement d'accountUuid ;
+#   atelier-etat        fin de connexion, fichiers, changement d'accountUuid ; « non connecté » seulement sur
+#                        loggedIn false (délai dépassé = inconnu, claude sans l'entrée du terminal) ; sessions figées
+#                        sur une question (--ecrans : une alerte, jamais une touche) ;
 #   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), session déjà en ligne ;
 #   atelier-serveur      commande de claude (nom « Chat (n) » intact, --continue si une conversation existe),
 #                        garde anti-boucle (3 échecs), arrêt par deux Ctrl+C (faux tmux, faux claude) ;
@@ -334,7 +336,8 @@ EOF
   lancer() {
     local s="$1"; shift
     SORTIE="$(env -u CREDENTIALS_DIRECTORY CLAUDE_CONFIG_DIR="$PROFIL" MEMOIRE_COMPTE="$COMPTE" \
-      ATELIER_RELAIS="$URL" ATELIER_FIN_CONNEXION="$FIN" PATH="$FAUXBIN:$PATH" \
+      ATELIER_RELAIS="$URL" ATELIER_FIN_CONNEXION="$FIN" ATELIER_SESSIONS_BLOQUEES="$TMP/sessions-bloquees.txt" \
+      PATH="$FAUXBIN:$PATH" \
       bash "$HOOKS/$s" "$@" 2> "$TMP/stderr" <<< "$ENTREE")" && CODE=0 || CODE=$?
     ENTREE=""
     cat "$TMP/stderr" >> "$TMP/sorties/stderr.log"
@@ -704,6 +707,20 @@ EOF
   lancer memoire-gardien.sh
   [ -z "$SORTIE" ] || fail "gardien sans alerte : « $SORTIE »"
   ok "alerte sur 7 j, lissage, retour à la normale"
+
+  # Session de l'autre compte figée sur une question (atelier-etat --ecrans) : le gardien le dit,
+  # jamais pour sa propre session, et ignore une ligne mal formée.
+  printf 'compte2 2026-12-13T10:00:00Z\ncompte1 2026-12-13T10:00:00Z\n../x 2026-12-13T10:00:00Z\ncompte2 pas-une-date\n' > "$TMP/sessions-bloquees.txt"
+  lancer memoire-gardien.sh
+  contient "$SORTIE" "[Atelier] La session de compte2 attend une réponse à une question à l'écran depuis le " "session bloquée"
+  contient "$SORTIE" "tmux -S /run/atelier/compte2/tmux attach" "session bloquée"
+  absent "$SORTIE" "session de compte1" "sa propre session"
+  absent "$SORTIE" "../x" "compte mal formé"
+  [ "$(grep -c 'La session de' <<< "$SORTIE")" = 1 ] || fail "gardien : une seule alerte attendue : « $SORTIE »"
+  rm -f "$TMP/sessions-bloquees.txt"
+  lancer memoire-gardien.sh
+  [ -z "$SORTIE" ] || fail "gardien sans session bloquée : « $SORTIE »"
+  ok "gardien : session bloquée de l'autre compte annoncée, pas la sienne, lignes mal formées ignorées"
 
   # Session sans rate_limits : le dernier relevé connu sert encore ; entrée vide ou illisible : pas d'erreur.
   ENTREE='{"model":{"display_name":"Essai"},"context_window":{"used_percentage":12}}'; lancer memoire-statusline.sh
@@ -2581,27 +2598,64 @@ if [ "${1:-}" = env ]; then
     shift
   done
 fi
-[ "${1:-}" != tmux ] || exit 0
 exec "$@"
 EOF
   # Faux claude : « auth status [--text] », d'après scen/<compte>.{connecte,text,json}.
+  # Comme le vrai : sans connexion, loggedIn false et code 1. scen/<compte>.bloque : ne répond
+  # jamais (le constat du 11 décembre 2026) ; .illisible : répond n'importe quoi. Une entrée
+  # standard qui porte des données est notée (stdin-lu) : atelier-etat ne doit rien hériter
+  # du terminal (claude s'y arrêtait, en groupe d'arrière-plan sous timeout).
   cat > "$FAUX/claude" << 'EOF'
 #!/usr/bin/env bash
 c="$(basename "$CLAUDE_CONFIG_DIR")"
 S="$(dirname "$0")/scen"
-[ -f "$S/$c.connecte" ] || exit 1
+if read -r -t 0.3 _; then : > "$S/stdin-lu"; fi
+[ ! -f "$S/$c.bloque" ] || exec sleep 30
+[ ! -f "$S/$c.illisible" ] || { echo "Internal error"; exit 0; }
+if [ ! -f "$S/$c.connecte" ]; then
+  if [ "${3:-}" = --text ]; then echo "Not logged in. Run claude auth login to authenticate."; else echo '{"loggedIn": false}'; fi
+  exit 1
+fi
 if [ "${3:-}" = --text ]; then cat "$S/$c.text" 2> /dev/null; else cat "$S/$c.json" 2> /dev/null; fi
 exit 0
 EOF
-  printf '#!/usr/bin/env bash\necho active\n' > "$FAUX/systemctl"
+  # Faux tmux : « capture-pane » rend scen/<compte>.ecran ; tout appel est noté (tmux.log).
+  cat > "$FAUX/tmux" << 'EOF'
+#!/usr/bin/env bash
+S="$(dirname "$0")/scen"
+echo "$*" >> "$S/tmux.log"
+for c in compte1 compte2; do
+  case "$*" in
+    *"/run/atelier/$c/tmux capture-pane"*) cat "$S/$c.ecran" 2> /dev/null || exit 1; exit 0 ;;
+  esac
+done
+exit 1
+EOF
+  # Faux systemctl : scen/<compte>.arret = service arrêté.
+  cat > "$FAUX/systemctl" << 'EOF'
+#!/usr/bin/env bash
+S="$(dirname "$0")/scen"
+q=""
+[[ " $* " != *" --quiet "* ]] || q=1
+for c in compte1 compte2; do
+  case "$*" in
+    *"atelier@$c"*) [ ! -f "$S/$c.arret" ] || { [ -n "$q" ] || echo inactive; exit 3; } ;;
+  esac
+done
+[ -n "$q" ] || echo active
+EOF
   printf '#!/usr/bin/env bash\nprintf 2.1.400\n' > "$FAUX/dpkg-query"
-  chmod +x "$FAUX/runuser" "$FAUX/claude" "$FAUX/systemctl" "$FAUX/dpkg-query"
+  chmod +x "$FAUX/runuser" "$FAUX/claude" "$FAUX/tmux" "$FAUX/systemctl" "$FAUX/dpkg-query"
   S="$(script_a_tester deploy/atelier/atelier-etat "$T/atelier-etat")"
-  etat() { executer env PATH="$FAUX:$PATH" ATELIER_VAR="$VAR" ATELIER_PROFILS="$PROFILS" bash "$S" "$@"; }
+  # Une entrée standard qui porte des données, comme un terminal (voir le faux claude).
+  etat() { executer env PATH="$FAUX:$PATH" ATELIER_VAR="$VAR" ATELIER_PROFILS="$PROFILS" ATELIER_DELAI=2 bash "$S" "$@" <<< "saisie du terminal"; }
   scenario() { # scenario <compte> <texte de « auth status --text »> <json de « auth status »>
+    local j="$3"
+    [ -n "$j" ] || j='{"loggedIn":true}'
+    rm -f "$SCEN/$1.bloque" "$SCEN/$1.illisible"
     : > "$SCEN/$1.connecte"
     printf '%s' "$2" > "$SCEN/$1.text"
-    printf '%s' "$3" > "$SCEN/$1.json"
+    printf '%s' "$j" > "$SCEN/$1.json"
   }
   [ -n "$EST_ROOT" ] || echo "  (pas root : id, chown et install simulés ; propriétaires non vérifiés ici)"
 
@@ -2676,6 +2730,134 @@ Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
   grep -q 'PATH=/usr/local/bin:/usr/bin:/bin:/home/atelier/.cargo/bin' deploy/atelier/atelier-etat ||
     fail "atelier-etat : PATH de claude, ~/.cargo/bin en dernier"
   ok "atelier-etat : profil lu sous atelier, ~/.cargo/bin en dernier"
+
+  # ---- Fausse alerte « n'est pas connecté » (11 décembre 2026) : « non » seulement sur une réponse claire.
+  scenario compte1 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
+  scenario compte2 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
+  rm -f "$SCEN/stdin-lu" "$SCEN/compte1.connecte" "$SCEN/compte1.text" "$SCEN/compte1.json"
+  etat
+  attendu_code 0 "loggedIn false"
+  contient "$SORTIE" "compte1 : service active, connecté : non" "loggedIn false"
+  contient "$SORTIE" "[!] compte1 n'est pas connecté : atelier-connexion compte1" "loggedIn false"
+  ok "loggedIn false (code 1) : « non connecté »"
+
+  scenario compte1 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
+  : > "$SCEN/compte1.bloque"
+  SECONDS=0
+  etat
+  attendu_code 0 "claude ne répond pas"
+  [ "$SECONDS" -lt 12 ] || fail "claude muet : $SECONDS s (le délai doit borner l'attente)"
+  contient "$SORTIE" "compte1 : service active, connecté : inconnu (délai dépassé)" "claude ne répond pas"
+  contient "$SORTIE" "[!] L'état de la connexion de compte1 est inconnu (délai dépassé)" "claude ne répond pas"
+  absent "$SORTIE" "n'est pas connecté" "délai dépassé pris pour « non connecté »"
+  absent "$SORTIE" "compte1 : service active, connecté : oui" "délai dépassé"
+  grep -q '^compte2 ' "$VAR/fin-connexion.txt" || fail "le compte2, qui répond, perd sa fin de connexion"
+  ok "claude ne répond pas : « inconnu (délai dépassé) », jamais « non connecté », attente bornée (${SECONDS} s)"
+
+  scenario compte1 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
+  : > "$SCEN/compte1.illisible"
+  etat
+  attendu_code 0 "réponse illisible"
+  contient "$SORTIE" "connecté : inconnu (réponse illisible)" "réponse illisible"
+  absent "$SORTIE" "n'est pas connecté" "réponse illisible"
+  ok "réponse illisible : « inconnu (réponse illisible) », pas « non connecté »"
+
+  [ ! -e "$SCEN/stdin-lu" ] || fail "claude auth status hérite de l'entrée standard (le terminal) : il s'y arrête sous timeout"
+  grep -qF 'claude "$@" </dev/null' deploy/atelier/atelier-etat ||
+    fail "atelier-etat : claude doit lire /dev/null"
+  ok "claude ne reçoit pas l'entrée du terminal (cause du blocage sous timeout)"
+
+  # ---- Sessions figées sur une question (--ecrans).
+  local QUESTION NORMAL i
+  QUESTION='Resume this conversation?
+
+ ❯ 1. Resume from summary
+   2. Resume full session
+
+ Enter to confirm · Esc to cancel'
+  NORMAL='Souhaitez-vous que je continue ?
+
+● Fait.
+
+───────────────────────────────
+❯
+───────────────────────────────
+  ? for shortcuts
+compte2 · 5 h 10 %'
+  printf '%s\n' "$QUESTION" > "$SCEN/compte1.ecran"
+  printf '%s\n' "$NORMAL" > "$SCEN/compte2.ecran"
+  rm -f "$SCEN/tmux.log" "$VAR/sessions-bloquees.txt" "$VAR"/ecran-*
+  vieillir() { # vieillir <compte> : l'écran est figé depuis 11 minutes
+    local h d p
+    read -r h d p < "$VAR/ecran-$1"
+    printf '%s %s %s\n' "$h" "$(($(date -u +%s) - 660))" "$p" > "$VAR/ecran-$1"
+  }
+  etat --ecrans
+  attendu_code 0 "écrans, première vue"
+  [ -z "$SORTIE" ] || fail "première vue : alerte immédiate : $SORTIE"
+  [ -s "$VAR/ecran-compte1" ] || fail "ecran-compte1 absent"
+  vieillir compte1
+  vieillir compte2
+  etat --ecrans
+  attendu_code 0 "écran figé sur une question"
+  contient "$SORTIE" "[!] La session de compte1 attend une réponse à l'écran depuis plus de 10 min" "écran figé"
+  contient "$SORTIE" "tmux -S /run/atelier/compte1/tmux attach" "écran figé"
+  absent "$SORTIE" "compte2" "écran normal figé"
+  [ "$(wc -l < "$VAR/sessions-bloquees.txt" | tr -d ' ')" = 1 ] || fail "sessions-bloquees.txt : $(cat "$VAR/sessions-bloquees.txt")"
+  grep -qE '^compte1 [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$VAR/sessions-bloquees.txt" || fail "format : $(cat "$VAR/sessions-bloquees.txt")"
+  absent "$(cat "$VAR/sessions-bloquees.txt")" "Resume" "aucun texte de l'écran dans le fichier"
+  ok "écran figé depuis plus de 10 min sur une question : une alerte, et sessions-bloquees.txt (date seulement)"
+
+  local avant
+  avant="$(cat "$VAR/sessions-bloquees.txt")"
+  etat --ecrans
+  [ -z "$SORTIE" ] || fail "l'alerte est répétée à chaque passage : $SORTIE"
+  [ "$(cat "$VAR/sessions-bloquees.txt")" = "$avant" ] || fail "sessions-bloquees.txt change entre deux passages"
+  ok "passage suivant, même écran : pas de seconde alerte, le fichier reste"
+
+  # Jamais une touche : seulement capture-pane.
+  ! grep -v 'capture-pane' "$SCEN/tmux.log" || fail "atelier-etat --ecrans a envoyé autre chose que capture-pane à tmux"
+  ok "aucune touche envoyée (capture-pane seulement)"
+
+  printf '%s\n' "Choose the text style
+ ❯ 1. Dark mode
+   2. Light mode
+
+ Enter to select" > "$SCEN/compte1.ecran"
+  etat --ecrans
+  [ -z "$SORTIE" ] || fail "écran changé : alerte immédiate : $SORTIE"
+  [ ! -e "$VAR/sessions-bloquees.txt" ] || fail "écran changé : sessions-bloquees.txt reste"
+  vieillir compte1
+  etat --ecrans
+  contient "$SORTIE" "[!] La session de compte1 attend" "nouvelle question, nouvelle alerte"
+  printf '%s\n' "Un tout autre écran ?" > "$SCEN/compte1.ecran"
+  etat --ecrans
+  vieillir compte1
+  etat --ecrans
+  contient "$SORTIE" "[!] La session de compte1 attend" "question inconnue : alerte"
+  ok "écran qui change : plus d'alerte, compteur remis à zéro ; question inconnue : alerte seulement (rien n'est tapé)"
+
+  printf '%s\n' "$NORMAL" > "$SCEN/compte1.ecran"
+  etat --ecrans
+  vieillir compte1
+  etat --ecrans
+  [ -z "$SORTIE" ] || fail "écran normal figé : alerte : $SORTIE"
+  [ ! -e "$VAR/sessions-bloquees.txt" ] || fail "écran normal figé : sessions-bloquees.txt : $(cat "$VAR/sessions-bloquees.txt")"
+  ok "écran normal figé (question plus haut seulement) : rien"
+
+  printf '%s\n' "$QUESTION" > "$SCEN/compte1.ecran"
+  etat --ecrans
+  vieillir compte1
+  : > "$SCEN/compte1.arret"
+  etat --ecrans
+  [ -z "$SORTIE" ] || fail "service arrêté : alerte : $SORTIE"
+  [ ! -e "$VAR/ecran-compte1" ] || fail "service arrêté : ecran-compte1 gardé"
+  [ ! -e "$VAR/sessions-bloquees.txt" ] || fail "service arrêté : sessions-bloquees.txt gardé"
+  rm -f "$SCEN/compte1.arret"
+  ok "service arrêté : état effacé, rien"
+  grep -q '^ExecStart=/usr/local/sbin/atelier-etat --ecrans$' deploy/atelier/atelier-ecrans.service || fail "atelier-ecrans.service : ExecStart"
+  grep -q '^OnUnitActiveSec=2min$' deploy/atelier/atelier-ecrans.timer || fail "atelier-ecrans.timer : OnUnitActiveSec"
+  ok "atelier-ecrans.service et .timer (toutes les 2 minutes)"
 }
 
 # ====================================================================
@@ -4055,12 +4237,12 @@ section_atelier_installation() {
   ok "hooks copiés en 0755 à root, appelés par chemin absolu ; managed-settings.json à root, lisible ; commandes en place"
 
   # Les unités.
-  for f in atelier@.service atelier-etat.service atelier-etat.timer atelier-update.service atelier-update.timer \
-    atelier-cles.socket atelier-cles@.service atelier-relais.service; do
+  for f in atelier@.service atelier-etat.service atelier-etat.timer atelier-ecrans.service atelier-ecrans.timer \
+    atelier-update.service atelier-update.timer atelier-cles.socket atelier-cles@.service atelier-relais.service; do
     verifier "/etc/systemd/system/$f" root:root 644
     cmp -s "deploy/atelier/$f" "/etc/systemd/system/$f" || fail "$f : unité installée différente"
   done
-  for f in atelier-etat.timer atelier-update.timer atelier-cles.socket atelier-relais.service; do
+  for f in atelier-etat.timer atelier-ecrans.timer atelier-update.timer atelier-cles.socket atelier-relais.service; do
     systemctl is-enabled --quiet "$f" || fail "$f n'est pas activée"
   done
   systemctl is-active --quiet atelier-cles.socket || fail "atelier-cles.socket n'écoute pas"

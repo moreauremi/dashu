@@ -967,6 +967,7 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 
 **Connexions et mises à jour.**
 
+- [ ] `atelier-etat` : « non connecté » seulement sur `loggedIn: false`, « inconnu (délai dépassé) » sinon (cause du 11 décembre : `claude` arrêté par le terminal sous `timeout`, corrigée) ; `atelier-ecrans` : alerte quand une session reste figée 10 minutes sur une question. Code écrit, testé avec de faux outils (section `atelier-etat`, `hooks`) ; à vérifier sur place.
 - [ ] `atelier-etat` donne la fin de connexion de chaque compte ; alerte à 5 jours dans la session des deux comptes. Code écrit, testé avec de faux outils (sections `atelier-etat` et `hooks`, date simulée) ; à vérifier sur place.
 - [ ] `atelier-connexion <compte>` redonne une session en ligne sans toucher à l'autre compte. Code écrit ; à vérifier sur place.
 - [ ] `atelier-update` : redémarrage des deux serveurs, un par un, seulement si la version a changé. Code écrit, testé avec de faux outils (section `atelier-update`, version simulée) ; à vérifier sur place.

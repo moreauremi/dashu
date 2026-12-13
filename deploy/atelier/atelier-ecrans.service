@@ -1,0 +1,8 @@
+# Une session attend-elle une réponse à l'écran ? (atelier-etat --ecrans.) Lancé
+# par atelier-ecrans.timer.
+[Unit]
+Description=Atelier : une session attend-elle une réponse à l'écran ?
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/atelier-etat --ecrans

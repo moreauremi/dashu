@@ -1,0 +1,12 @@
+# Toutes les 2 minutes : l'écran d'une session figé depuis 10 minutes sur une
+# question donne l'alerte (atelier-etat --ecrans).
+[Unit]
+Description=Atelier : veille de l'écran des sessions, toutes les 2 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=2min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

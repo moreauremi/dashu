@@ -459,12 +459,12 @@ installer_services() {
   # Taildrop retiré (constat I4) : minuterie arrêtée, unités effacées.
   systemctl disable --now atelier-taildrop.timer >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/atelier-taildrop.service /etc/systemd/system/atelier-taildrop.timer
-  for f in atelier@.service atelier-etat.service atelier-etat.timer atelier-update.service \
-    atelier-update.timer atelier-cles.socket atelier-cles@.service atelier-relais.service; do
+  for f in atelier@.service atelier-etat.service atelier-etat.timer atelier-ecrans.service \
+    atelier-ecrans.timer atelier-update.service atelier-update.timer atelier-cles.socket atelier-cles@.service atelier-relais.service; do
     poser 644 "$d/$f" "/etc/systemd/system/$f"
   done
   systemctl daemon-reload
-  systemctl enable --now atelier-etat.timer atelier-update.timer atelier-cles.socket >/dev/null 2>&1
+  systemctl enable --now atelier-etat.timer atelier-ecrans.timer atelier-update.timer atelier-cles.socket >/dev/null 2>&1
   systemctl enable atelier-relais.service >/dev/null 2>&1
   for c in "${COMPTES[@]}"; do
     systemctl enable "atelier@$c" >/dev/null 2>&1

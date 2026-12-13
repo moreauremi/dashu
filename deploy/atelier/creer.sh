@@ -814,7 +814,7 @@ configurer_github() {
 
 configurer_services() {
   local u manque=()
-  for u in atelier-etat.timer atelier-update.timer atelier-cles.socket atelier-relais.service; do
+  for u in atelier-etat.timer atelier-ecrans.timer atelier-update.timer atelier-cles.socket atelier-relais.service; do
     dans systemctl is-enabled --quiet "$u" </dev/null 2>/dev/null && dans systemctl is-active --quiet "$u" </dev/null ||
       manque+=("$u")
   done
@@ -822,7 +822,7 @@ configurer_services() {
     dans systemctl is-enabled --quiet "atelier@$u" </dev/null 2>/dev/null || manque+=("atelier@$u")
   done
   if [ "${#manque[@]}" -eq 0 ]; then
-    deja "timers (état, mises à jour), gardien des clés, relais de la mémoire et atelier@compte1, atelier@compte2 activés"
+    deja "timers (état, écrans, mises à jour), gardien des clés, relais de la mémoire et atelier@compte1, atelier@compte2 activés"
     exit 3
   fi
   for u in "${manque[@]}"; do
