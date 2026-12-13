@@ -723,6 +723,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "chrono-tz",
+ "fancy-regex",
  "form_urlencoded",
  "futures-util",
  "http-body-util",
