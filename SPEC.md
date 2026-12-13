@@ -2841,6 +2841,10 @@ Ces fichiers vivent sur le PC de Rémi, hors du dépôt. Ils sont décrits ici p
 - **Notification Windows**, une seule fois par seuil, même si Rémi ne regarde pas la session. Sans module tiers.
 - **Message dans la session** : le hook `UserPromptSubmit` injecte l'alerte, et Claude la dit tout de suite, avant de continuer. Il ne lance plus de nouveau sous-agent lourd jusqu'à la bascule.
 - **Bandeau dans dashu** (étape 5).
+- **Notification sur l'iPhone** (décision de Rémi du 11 décembre 2026) : la passe des rappels de dashu (`src/push/quota.rs`, chaque minute) lit le quota par le client de la mémoire (cache de 60 secondes) et notifie les appareils du compte administrateur. Mêmes seuils que le gardien (95 et 98 %), sur la fenêtre de 5 h et sur celle de 7 jours, pour chaque compte. Texte : « Quota : compte1 à 96 % (5 h) » et « Bascule conseillée vers compte2, remise à zéro à 19 h 00 » ; à 98 % : « Bascule maintenant vers compte2 » (la remise à zéro est en heure de Paris, précédée du jour si ce n'est pas aujourd'hui). Le compte vers lequel basculer est celui du service (`quota::vers`, celui du bandeau). Un toucher ouvre l'onglet Quota.
+  - **Une seule notification par seuil, compte et fenêtre** : clé `quota:compte:fenêtre:seuil` dans `push_sent` (pas de migration), datée de la remise à zéro de la fenêtre. Une remise à zéro à moins d'une demi-fenêtre d'écart est la même fenêtre ; une autre est une nouvelle fenêtre, donc une nouvelle alerte. Arriver d'un coup à 98 % n'envoie que celle de 98 %. Un envoi qui n'atteint aucun appareil est retenté à la passe suivante.
+  - **Relevé périmé, rien** : plus vieux que 15 minutes (la barre d'état en envoie un par minute tant qu'une session tourne), il ne dit plus où en est le compte ; une fenêtre dont la remise à zéro est passée vaut 0 %. Sans `MEMOIRE_URL` ou service injoignable : rien, sans erreur.
+  - Pas d'interrupteur : comme les validations, c'est une alerte et non un rappel ; on la coupe en retirant l'appareil (Réglages › Notifications). Elle informe seulement.
 - Le changement de compte reste toujours le geste de Rémi.
 
 **Lissage sur la semaine**, règles écrites dans le CLAUDE.md global :
@@ -3414,6 +3418,7 @@ En option : les deux notifications du téléphone (une fois par compte).
 - [ ] Une session reçoit le contexte de la mémoire ; `chercher` répond ; un sous-agent donne un run étiqueté au bon compte, sans aucun secret (test avec un faux `mem_…` dans la transcription)
 - [ ] Hooks : `CLAUDE_CODE_BRIDGE_SESSION_ID` présent dans l'environnement d'un hook (trace) ; `barre-vue.txt` contient `rate_limits=oui` (la barre d'état tourne en session interactive ; essai du PC du 11 décembre 2026)
 - [ ] Relevé simulé à 95 puis 98 % (`memoire-releve.sh`) : alerte dans la session, bandeau de dashu, aucun changement de compte
+- [ ] La même alerte arrive sur l'iPhone (notification de dashu, une fois à 95 % et une fois à 98 % par compte et par fenêtre) et ouvre l'onglet Quota ; code et tests écrits (`tests/integration/quota_alerte.rs`), à vérifier sur l'iPhone
 - [ ] Après une bascule, la session de l'autre compte a le même contexte de mémoire ; un commit fait dans `code/compte1/dashu` se récupère dans `code/compte2/dashu` sans push
 
 **Secrets, accès et révocation.**
@@ -3762,7 +3767,7 @@ Les lignes de plus de 30 jours sont effacées.
 - La mise à jour de l'agent par lui-même.
 - Plusieurs passkeys, Android.
 - Un historique dans dashu : le journal est sur l'hôte.
-- L'alerte de bascule sur l'iPhone : lot à part, même canal.
+- L'alerte de bascule sur l'iPhone : faite à part (voir « Alertes du gardien » ; décision du 11 décembre 2026).
 - Une demande lancée à chaque CI verte, ou à heure fixe : décidé non (voir « Décisions »).
 - Une installation de la page chez un tiers, sans modifier les constantes : un seul domaine à la fois.
 - Vérifier la signature dans dashu aussi (avec `ring`) : inutile, l'hôte vérifie, et dashu n'est pas digne de confiance ici.

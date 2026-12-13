@@ -18,9 +18,12 @@
 //!   minutes avant. Chacun ne part qu'une fois (`push_sent`).
 //! * Les validations de mise à jour (`crate::validation`) passent par la même
 //!   boucle : leurs notifications partent à l'administrateur, une fois.
+//! * L'alerte de bascule du gardien de quota ([`quota`]) passe aussi par cette
+//!   boucle, vers l'administrateur, une fois par seuil et par fenêtre.
 //! * Ni l'API, ni le connecteur, ni Hermès ne déclenchent de notification.
 
 pub mod crypto;
+pub mod quota;
 
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -389,6 +392,10 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
     // pas les rappels.
     if let Err(error) = crate::validation::remind(state, now).await {
         tracing::warn!("validation : notifications en échec ({error:#})");
+    }
+    // L'alerte de bascule (src/push/quota.rs), de même.
+    if let Err(error) = quota::remind(state, now).await {
+        tracing::warn!("quota : alerte de bascule en échec ({error:#})");
     }
     let users = sqlx::query!(
         r#"SELECT DISTINCT u.id AS "id!", u.remind_tasks_hour, u.remind_events, u.remind_courses

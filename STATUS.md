@@ -933,6 +933,7 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [ ] Un sous-agent avec capture donne un run complet, au bon compte. À confirmer en production.
 - [ ] Barre d'état : « <compte> 5 h …% · 7 j …% (rythme …%) », un relevé par minute. À confirmer en production.
 - [ ] Relevés simulés à 95 % puis 98 % : une notification Windows par seuil, message dans la session, bandeau, aucun changement de compte. À confirmer en production.
+- [ ] **Alerte de bascule sur l'iPhone** (13 décembre 2026, demande de Rémi du 11) : la passe des rappels de dashu notifie l'administrateur à 95 % puis à 98 % (5 h et 7 jours), une fois par seuil, compte et fenêtre, rien si le relevé a plus de 15 minutes ou sans service mémoire (`src/push/quota.rs`). Testée : unitaires (seuils, compte vers lequel basculer, relevé périmé, textes et heure de Paris) et `tests/integration/quota_alerte.rs` (94 % rien, 96 % une, deux passages une, 98 % une seconde, nouvelle fenêtre de nouveau, relevé périmé, service absent ou arrêté, non-administrateur). Pas d'interrupteur. Reste : la voir arriver sur l'iPhone, après `dashu-update`.
 - [ ] Après la bascule à la main, même contexte et bons comptes. À confirmer en production.
 - [x] STATUS et README à jour (8 décembre 2026).
 

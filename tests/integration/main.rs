@@ -54,6 +54,7 @@ mod portfolio;
 mod preview;
 mod profile;
 mod quota;
+mod quota_alerte;
 mod ranger;
 mod reglages_affichage;
 mod reglages_agenda;

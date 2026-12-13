@@ -261,7 +261,22 @@ fn plus_fort(c: &QuotaCompte, now: i64) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn nom_fenetre(fenetre: &str) -> &'static str {
+/// Le compte vers lequel basculer depuis `compte`, à `p` % : celui qui a le
+/// plus de marge, s'il en a plus que `compte`.
+pub fn vers(comptes: &[QuotaCompte], compte: &str, p: f64, now: i64) -> Option<String> {
+    comptes
+        .iter()
+        .filter(|o| o.compte != compte)
+        .map(|o| (o, 100.0 - plus_fort(o, now)))
+        .filter(|(_, marge)| *marge > 100.0 - p)
+        .max_by(|a, b| {
+            a.1.total_cmp(&b.1)
+                .then_with(|| b.0.compte.cmp(&a.0.compte))
+        })
+        .map(|(o, _)| o.compte.clone())
+}
+
+pub fn nom_fenetre(fenetre: &str) -> &'static str {
     if fenetre == FENETRE_5H { "5 h" } else { "7 j" }
 }
 
@@ -326,17 +341,7 @@ pub fn verdict(releves: &[Releve], now: i64) -> Verdict {
         }
     }
     let alerte = pire.map(|(c, fenetre, p)| {
-        // Vers le compte qui a le plus de marge, s'il en a plus que celui-ci.
-        let vers = comptes
-            .iter()
-            .filter(|o| o.compte != c.compte)
-            .map(|o| (o, 100.0 - plus_fort(o, now)))
-            .filter(|(_, marge)| *marge > 100.0 - p)
-            .max_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then_with(|| b.0.compte.cmp(&a.0.compte))
-            })
-            .map(|(o, _)| o.compte.clone());
+        let vers = vers(&comptes, &c.compte, p, now);
         let basculer = p >= QUOTA_BASCULE;
         let etat = format!("{} à {} % ({})", c.compte, p.round(), nom_fenetre(fenetre));
         let message = match (basculer, &vers) {
