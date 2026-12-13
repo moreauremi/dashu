@@ -315,7 +315,7 @@ installer_fichiers() {
   local d="$SHARE/deploy/atelier" f
 
   # Commandes de root (sbin) et commandes que Claude appelle (bin), à root.
-  for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
+  for f in atelier-connexion atelier-etat atelier-update atelier-secret atelier-bascule; do
     poser 755 "$d/$f" "/usr/local/sbin/$f"
   done
   for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-valider; do

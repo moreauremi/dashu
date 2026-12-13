@@ -20,6 +20,8 @@ Installé dans `/etc/claude-code/CLAUDE.md` (fichier de root). Ce fichier dit se
 ## Changement de compte
 
 - Le changement de compte reste le geste de Rémi. Tu ne bascules jamais toi-même.
+- **À 95 % du quota (alerte du gardien), mets la note `relais` à jour et commite, avant de continuer** : la session quittée ne pourra peut-être plus écrire.
+- Rémi peut basculer d'un clic dans dashu (« Passer à compteX ») : la session de l'autre compte redémarre sur une conversation neuve, dont le premier message fixe dit de lire la note `relais` puis de reprendre. Aucune commande ici ne le déclenche.
 - **Avant de dire « bascule »**, commite le travail en cours (un commit sur la branche, sans pousser si ce n'est pas demandé) : l'autre compte a sa propre conversation (une seule par compte) : il reprend avec la mémoire commune, mais pas avec ton historique. Rémi repart d'une page blanche avec `/clear` depuis l'app.
 - Pour reprendre un commit fait par l'autre compte, sans push : depuis ton clone,
   `GIT_ALLOW_PROTOCOL=file:https git fetch /srv/atelier/code/<autre compte>/<dépôt> <branche>`

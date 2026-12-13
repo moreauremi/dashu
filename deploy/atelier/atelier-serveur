@@ -13,6 +13,12 @@
 # ci-dessous). Les réglages imposés de /etc/claude-code valent pour toute
 # session : aucun --settings.
 #
+# Bascule demandée par Rémi dans dashu (atelier-bascule, root, lancée par
+# l'agent de l'hôte) : un marqueur dans le dossier d'exécution du service.
+# Il est retiré, et la session démarre sans --continue avec PREMIER_MESSAGE,
+# écrit ici, jamais lu d'ailleurs (doc : `claude "texte"` ouvre une session
+# interactive avec ce premier message).
+#
 # tmux est un programme qui garde un terminal vivant en arrière-plan. Son
 # serveur est un enfant de ce script : il reste dans le groupe de contrôle
 # (cgroup) et l'espace de montage du service, et il est tué avec le service. Une socket par compte, dans le dossier d'exécution du service
@@ -55,6 +61,8 @@ PROFIL="/srv/atelier/profils/$COMPTE"
 # gardé entre deux relances par RuntimeDirectoryPreserve=restart ; caché au bac à
 # sable, comme la socket). Contenu : « <heure du dernier démarrage> <échecs de suite> ».
 ECHECS="/run/atelier/$COMPTE/echecs"
+BASCULE="/run/atelier/$COMPTE/bascule"
+PREMIER_MESSAGE="Rémi a basculé vers ce compte par dashu. Lis la note relais de la mémoire, vérifie l'état réel (git, CI, production), puis reprends le travail en cours."
 TENUE=300      # une session qui dure moins de 300 s n'a pas tenu
 MAX_ECHECS=3
 TMUX_=(/usr/bin/tmux -f /dev/null -S "$SOCKET")
@@ -151,9 +159,19 @@ demarrer() {
     -e "GIT_CONFIG_VALUE_4=no"
   )
 
-  local cmd=(/usr/bin/claude)
-  ! continuer || cmd+=(--continue)
-  cmd+=(--remote-control "$NOM_SESSION" --permission-mode auto)
+  local cmd=(/usr/bin/claude) premier=()
+  if [ -e "$BASCULE" ] || [ -L "$BASCULE" ]; then
+    rm -f "$BASCULE"
+    echo "atelier-serveur : bascule demandée par Rémi : nouvelle conversation, avec le premier message fixe." >&2
+    premier=("$PREMIER_MESSAGE")
+    # La garde compte ce démarrage aussi ; le suivant reprendra celle-ci.
+    continuer || true
+  elif continuer; then
+    cmd+=(--continue)
+  fi
+  # Le nom juste après --remote-control (son argument facultatif), le
+  # premier message en dernier : un argument à part, sans shell (tmux).
+  cmd+=(--remote-control "$NOM_SESSION" --permission-mode auto "${premier[@]}")
   "${TMUX_[@]}" new-session -d -s atelier -x 200 -y 50 -c "$CODE" "${env[@]}" -- "${cmd[@]}"
   # Garder l'écran après la fin de claude ferait vivre le service pour rien :
   # la session tmux finit avec claude, le service aussi, et systemd relance.

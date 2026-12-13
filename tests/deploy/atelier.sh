@@ -60,6 +60,10 @@
 #   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), session déjà en ligne ;
 #   atelier-serveur      commande de claude (nom « Chat (n) » intact, --continue si une conversation existe),
 #                        garde anti-boucle (3 échecs), arrêt par deux Ctrl+C (faux tmux, faux claude) ;
+#                        marqueur de bascule : sans --continue, premier message fixe, marqueur retiré ;
+#   bascule              atelier-bascule (faux systemctl, runuser, id) : argument compte1|compte2 seulement,
+#                        refus si un .jsonl du profil a moins de 10 minutes, sinon marqueur sous atelier
+#                        et redémarrage du service ; jamais de send-keys ;
 #   atelier-update       redémarrage seulement si la version change ;
 #   creer                creer.sh contre de faux pct, pvesh, pveam, pvesm, tailscale,
 #                        memoire-jeton (copie dont /etc/pve et /dev/tty pointent dans
@@ -86,7 +90,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
-  atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
+  atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur bascule atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -3111,9 +3115,10 @@ EOF
   sed -e "s#/usr/bin/tmux#$FAUX/tmux#" -e "s#/usr/bin/claude#$FAUX/claude#" \
     -e "s#^SOCKET=.*#SOCKET=\"$T/tmux-\$COMPTE\"#" -e "s#^CODE=.*#CODE=\"$T/code/\$COMPTE\"#" \
     -e "s#^PROFIL=.*#PROFIL=\"$T/profils/\$COMPTE\"#" -e "s#^ECHECS=.*#ECHECS=\"$T/echecs-\$COMPTE\"#" \
+    -e "s#^BASCULE=.*#BASCULE=\"$T/bascule-\$COMPTE\"#" \
     deploy/atelier/atelier-serveur > "$T/atelier-serveur"
   chmod +x "$T/atelier-serveur"
-  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv|^PROFIL="/srv|^ECHECS="/run)' "$T/atelier-serveur" ||
+  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv|^PROFIL="/srv|^ECHECS="/run|^BASCULE="/run)' "$T/atelier-serveur" ||
     fail "copie de test : chemin de production non remplacé"
   ! grep -E '^[^#]*(claude remote-control|--spawn|--settings)' deploy/atelier/atelier-serveur ||
     fail "atelier-serveur : le mode serveur ou --settings est encore passé à claude"
@@ -3150,6 +3155,30 @@ EOF
   rm -f "$T"/echecs-*
   lancer compte2; [ "$RES" = "--remote-control|Chat (2)|--permission-mode|auto|" ] || fail "compte2 n'a pas de conversation : pas de --continue"
   ok "--continue seulement s'il existe un .jsonl de ce compte dans son dossier de travail"
+
+  # Bascule (marqueur posé par atelier-bascule) : sans --continue, le premier message fixe
+  # en dernier argument, le marqueur retiré ; aucun send-keys (seul l'arrêt envoie Ctrl+C).
+  local message
+  message="$(sed -n 's/^PREMIER_MESSAGE="\(.*\)"$/\1/p' deploy/atelier/atelier-serveur)"
+  [ "$message" = "Rémi a basculé vers ce compte par dashu. Lis la note relais de la mémoire, vérifie l'état réel (git, CI, production), puis reprends le travail en cours." ] ||
+    fail "premier message de la bascule : « $message »"
+  [ -z "$(grep -n 'send-keys' deploy/atelier/atelier-serveur | grep -v '^[0-9]*:#' | grep -v 'send-keys -t atelier C-c' || true)" ] ||
+    fail "atelier-serveur : un send-keys autre que Ctrl+C"
+  rm -f "$T"/echecs-*
+  : > "$T/bascule-compte1"
+  lancer compte1; [ "$RES" = "$SANS$message|" ] || fail "bascule : claude a reçu : $RES"
+  [ ! -e "$T/bascule-compte1" ] || fail "bascule : marqueur non retiré"
+  ! grep -q send-keys "$FAUX/tmux.log" || fail "bascule : send-keys"
+  contient "$SORTIE" "bascule demandée par Rémi" "bascule : journal"
+  lancer compte1; [ "$RES" = "$AVEC" ] || fail "après la bascule : --continue attendu, reçu : $RES"
+  # Un marqueur en lien symbolique : seul le lien est retiré.
+  : > "$T/cible"
+  ln -s "$T/cible" "$T/bascule-compte1"
+  lancer compte1; [ "$RES" = "$SANS$message|" ] || fail "bascule (lien) : claude a reçu : $RES"
+  [ ! -L "$T/bascule-compte1" ] || fail "bascule (lien) : lien non retiré"
+  [ -f "$T/cible" ] || fail "bascule (lien) : la cible a été touchée"
+  rm -f "$T"/echecs-* "$T/cible"
+  ok "marqueur de bascule : sans --continue, premier message fixe, marqueur retiré, aucun send-keys"
 
   # Garde : 3 démarrages de suite sans tenir (moins de 300 s l'un de l'autre), le 4e sans --continue.
   rm -f "$T"/echecs-*
@@ -3227,6 +3256,106 @@ EOF
   grep -q kill-server "$FAUX/arret.log" || fail "arrêt : kill-server attendu quand claude ne finit pas"
   contient "$SORTIE" "fin de la session tmux" "arrêt, repli"
   ok "arrêt : deux Ctrl+C, puis kill-server seulement si la session reste"
+}
+
+# ====================================================================
+# Section : bascule (atelier-bascule)
+# ====================================================================
+
+section_bascule() {
+  local T FAUX a jsonl
+  etape "atelier-bascule : argument, session qui travaille, marqueur sous atelier, redémarrage (faux systemctl, runuser, id)"
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  mkdir -p "$FAUX" "$T/profils/compte1/projects/-srv-atelier-code-compte1" "$T/profils/compte2/projects" "$T/run/compte1" "$T/run/compte2"
+  cat > "$FAUX/id" << 'EOF'
+#!/usr/bin/env bash
+echo "${FAUX_UID:-0}"
+EOF
+  # Faux runuser : seulement « -u atelier -- <commande> », lancée telle quelle.
+  cat > "$FAUX/runuser" << 'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$(dirname "$0")/runuser.log"
+case "$1 $2 $3" in "-u atelier --") ;; *) exit 97 ;; esac
+shift 3
+exec "$@"
+EOF
+  cat > "$FAUX/systemctl" << 'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$(dirname "$0")/systemctl.log"
+exit "${FAUX_SYSTEMCTL:-0}"
+EOF
+  chmod +x "$FAUX"/*
+  sed -e "s#^export PATH=.*#export PATH=\"$FAUX:/usr/bin:/bin\"#" -e "s#^PROFILS=.*#PROFILS=$T/profils#" \
+    -e "s#^RUN=.*#RUN=$T/run#" deploy/atelier/atelier-bascule > "$T/atelier-bascule"
+  grep -q "^PROFILS=$T/profils\$" "$T/atelier-bascule" || fail "copie de test : PROFILS non remplacé"
+  grep -q "^RUN=$T/run\$" "$T/atelier-bascule" || fail "copie de test : RUN non remplacé"
+  grep -qxF 'PROFILS=/srv/atelier/profils' deploy/atelier/atelier-bascule || fail "PROFILS de production"
+  grep -qxF 'RUN=/run/atelier' deploy/atelier/atelier-bascule || fail "RUN de production"
+  ! grep -nE 'send-keys|tmux' deploy/atelier/atelier-bascule | grep -v '^[0-9]*:#' || fail "atelier-bascule : tmux"
+  lancer_bascule() { rm -f "$FAUX"/*.log; executer bash "$T/atelier-bascule" "$@"; }
+  rien_fait() { # rien_fait <libellé>
+    [ ! -e "$FAUX/systemctl.log" ] || fail "$1 : systemctl lancé : $(cat "$FAUX/systemctl.log")"
+    [ ! -e "$FAUX/runuser.log" ] || fail "$1 : marqueur posé"
+    [ ! -e "$T/run/compte1/bascule" ] || fail "$1 : marqueur présent (compte1)"
+    [ ! -e "$T/run/compte2/bascule" ] || fail "$1 : marqueur présent (compte2)"
+  }
+
+  lancer_bascule
+  attendu_code 2 "sans argument"
+  rien_fait "sans argument"
+  lancer_bascule compte1 compte2
+  attendu_code 2 "deux arguments"
+  rien_fait "deux arguments"
+  for a in compte3 compte0 "" "compte1 x" 'compte1;id' "compte1; rm -rf /" "\$(touch $T/pwn)" COMPTE1 "compte1
+"; do
+    lancer_bascule "$a"
+    attendu_code 2 "« $a »"
+    rien_fait "« $a »"
+  done
+  [ ! -e "$T/pwn" ] || fail "argument piégé : une commande a été exécutée"
+  FAUX_UID=1000 lancer_bascule compte1
+  attendu_code 1 "hors root"
+  rien_fait "hors root"
+  ok "argument compte1|compte2 seulement (code 2), root seulement, rien de fait sinon"
+
+  jsonl="$T/profils/compte1/projects/-srv-atelier-code-compte1/a.jsonl"
+  : > "$jsonl"
+  lancer_bascule compte1
+  attendu_code 3 "conversation récente"
+  contient "$SORTIE" "moins de 10 minutes" "conversation récente"
+  rien_fait "conversation récente"
+  touch -d '11 minutes ago' "$jsonl"
+  mkdir -p "$T/profils/compte1/projects/x/s1/subagents"
+  : > "$T/profils/compte1/projects/x/s1/subagents/agent.jsonl"
+  lancer_bascule compte1
+  attendu_code 3 "sous-agent récent"
+  rien_fait "sous-agent récent"
+  touch -d '11 minutes ago' "$T/profils/compte1/projects/x/s1/subagents/agent.jsonl"
+  : > "$T/profils/compte1/projects/x/note.txt"
+  ok "un .jsonl (conversation ou sous-agent) de moins de 10 minutes : refus (code 3), rien de fait"
+
+  lancer_bascule compte1
+  attendu_code 0 "session au repos"
+  [ -f "$T/run/compte1/bascule" ] || fail "marqueur absent"
+  [ "$(cat "$FAUX/runuser.log")" = "-u atelier -- touch $T/run/compte1/bascule" ] || fail "marqueur : $(cat "$FAUX/runuser.log")"
+  [ "$(cat "$FAUX/systemctl.log")" = "restart atelier@compte1.service" ] || fail "systemctl : $(cat "$FAUX/systemctl.log")"
+  [ ! -e "$T/run/compte2/bascule" ] || fail "marqueur posé pour l'autre compte"
+  # Sans conversation du tout : permis aussi.
+  lancer_bascule compte2
+  attendu_code 0 "compte2 sans conversation"
+  [ "$(cat "$FAUX/systemctl.log")" = "restart atelier@compte2.service" ] || fail "systemctl compte2"
+  rm -f "$T"/run/compte*/bascule
+  ok "au repos : marqueur posé sous atelier, puis systemctl restart atelier@<compte>.service"
+
+  rmdir "$T/run/compte2"
+  lancer_bascule compte2
+  attendu_code 1 "service arrêté"
+  rien_fait "service arrêté"
+  FAUX_SYSTEMCTL=1 lancer_bascule compte1
+  attendu_code 1 "redémarrage impossible"
+  [ ! -e "$T/run/compte1/bascule" ] || fail "redémarrage impossible : marqueur laissé"
+  ok "service arrêté ou redémarrage impossible : code 1, aucun marqueur laissé"
 }
 
 # ====================================================================
@@ -4227,7 +4356,7 @@ section_atelier_installation() {
   done < <(jq -r '[.statusLine.command, (.hooks[][].hooks[].command)] | .[]' /etc/claude-code/managed-settings.json)
   jq empty /etc/claude-code/managed-settings.json || fail "managed-settings.json installé : JSON invalide"
   # Les commandes.
-  for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
+  for f in atelier-connexion atelier-etat atelier-update atelier-secret atelier-bascule; do
     verifier "/usr/local/sbin/$f" root:root 755
   done
   for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-valider; do
