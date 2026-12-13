@@ -1051,6 +1051,75 @@ async fn depot_refuse_trop_gros_mauvaise_portee_ou_mal_forme() {
 }
 
 #[tokio::test]
+async fn un_run_depose_avec_des_secrets_les_perd_a_la_reception() {
+    let m = Mem::new().await;
+    // Des exemples factices, assemblés ici : aucun n'est un vrai secret.
+    let secrets = [
+        format!("mem_{}", "0123456789abcdef".repeat(4)),
+        "ghp_FAUXFAUXFAUX1234".to_string(),
+        "sk-ant-FAUX-FAUX-1234".to_string(),
+        format!("dashu_{}", "fedcba9876543210".repeat(2)),
+        "fauxmotdepasse".to_string(),
+        "FAUXCLEBASE64QUJDREVGR0hJ".to_string(),
+    ];
+    let meta = json!({ "memoire_run": { "compte": "perso", "agent_type": "Explore",
+        "titre": format!("Vérifier avec {}", secrets[1]), "statut": "ok", "debut": 1_796_724_900 } });
+    let lignes = [
+        json!({ "type": "user", "message": { "role": "user", "content":
+            format!("Authorization: Bearer {} et {}", secrets[0], secrets[3]) } }),
+        json!({ "type": "assistant", "message": { "role": "assistant", "content": [
+            { "type": "tool_use", "id": "t1", "name": "Bash", "input": { "command":
+                format!("export HTTP_PROXY=http://srtuser:{}@127.0.0.1:3128 GH_PASSWORD={}", secrets[4], secrets[4]) } } ] } }),
+        json!({ "type": "assistant", "message": { "role": "assistant", "content": [
+            { "type": "text", "text": format!("Rapport.\n-----BEGIN FAUX KEY-----\n{}\n-----END FAUX KEY-----\nclé {}", secrets[5], secrets[2]) } ] } }),
+    ];
+    let mut corps = meta.to_string();
+    for l in &lignes {
+        corps.push('\n');
+        corps.push_str(&l.to_string());
+    }
+    corps.push('\n');
+    let r = deposer(&m, &m.journal, corps).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.texte());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    assert!(!r.texte().contains(&secrets[1]), "{}", r.texte());
+
+    let dir = id.split('/').fold(m.runs(), |p, s| p.join(s));
+    let run_md = std::fs::read_to_string(dir.join("run.md")).unwrap();
+    let transcript = std::fs::read_to_string(dir.join("transcript.jsonl")).unwrap();
+    let detail = m.get(&format!("/api/runs/{id}"), &m.lecture).await.texte();
+    let encode = id.replace('/', "%2F");
+    let fichier = m
+        .get(&format!("/api/runs/{encode}/fichiers/run.md"), &m.lecture)
+        .await
+        .texte();
+    let liste = m.get("/api/runs", &m.lecture).await.texte();
+    for (nom, texte) in [
+        ("run.md", &run_md),
+        ("transcript.jsonl", &transcript),
+        ("/api/runs/<id>", &detail),
+        ("fichiers/run.md", &fichier),
+        ("/api/runs", &liste),
+    ] {
+        for secret in &secrets {
+            assert!(
+                !texte.contains(secret.as_str()),
+                "{nom} garde un secret : {texte}"
+            );
+        }
+    }
+    // Chaque ligne de la transcription reste du JSON valide, et la place du
+    // secret est marquée.
+    assert_eq!(transcript.lines().count(), 3);
+    for ligne in transcript.lines() {
+        serde_json::from_str::<Value>(ligne).unwrap();
+    }
+    assert!(run_md.contains("[secret retiré]"), "{run_md}");
+    assert!(transcript.contains("[secret retiré]"));
+    assert!(detail.contains("[secret retiré]"));
+}
+
+#[tokio::test]
 async fn fichiers_d_un_run() {
     let m = Mem::new().await;
     let id = deposer(&m, &m.journal, depot(1_796_724_900, "general-purpose"))
