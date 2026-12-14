@@ -91,12 +91,16 @@ jobs:
       # sur les fichiers téléchargés ci-dessus et le tokenizer du dépôt Hugging
       # Face à la même révision : mêmes poids, recette de la fiche du modèle
       # (moyenne sur le masque, normalisation L2), une phrase à la fois.
+      # Python figé : torch $TORCH n'a de roues que jusqu'à une certaine
+      # version de Python, et celle d'ubuntu-latest change sans prévenir.
+      - name: Python
+        if: steps.rev.outputs.existe == 'false'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Vecteurs de référence (transformers, torch CPU)
         if: steps.rev.outputs.existe == 'false'
         run: |
-          python3 -m venv "$RUNNER_TEMP/venv"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet --index-url https://download.pytorch.org/whl/cpu "torch==$TORCH"
-          "$RUNNER_TEMP/venv/bin/pip" install --quiet "transformers==$TRANSFORMERS"
           cat > "$RUNNER_TEMP/reference.py" <<'PY'
           import json, os, sys
           import torch, transformers
@@ -132,7 +136,20 @@ jobs:
                   "textes": vecteurs,
               }, f, ensure_ascii=False)
           PY
-          "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/reference.py" release release/reference.json
+          # En cas d'échec, la fin du journal part aussi en annotation : l'API
+          # publique de GitHub la rend, sans jeton (l'atelier peut la lire).
+          journal="$RUNNER_TEMP/reference.log"
+          if ! {
+            python -m venv "$RUNNER_TEMP/venv" &&
+            "$RUNNER_TEMP/venv/bin/pip" install --index-url https://download.pytorch.org/whl/cpu "torch==$TORCH" &&
+            "$RUNNER_TEMP/venv/bin/pip" install "transformers==$TRANSFORMERS" &&
+            "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/reference.py" release release/reference.json
+          } > "$journal" 2>&1; then
+            cat "$journal"
+            echo "::error title=Vecteurs de référence::$(tail -n 20 "$journal" | sed -e 's/%/%25/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')"
+            exit 1
+          fi
+          cat "$journal"
           ls -l release/reference.json
 
       - name: Empreintes
