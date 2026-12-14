@@ -151,6 +151,19 @@ jobs:
           MODELE_E5_DOSSIER="$RUNNER_TEMP/modele" cargo test --locked --lib -- --ignored --nocapture reference_officielle \
             | tee modele.log
           grep -q "test result: ok. 1 passed" modele.log
+          # Pic de mémoire résidente du test (chargement, lot de 16 passages
+          # de 512 jetons, une question), en annotation : l'API publique des
+          # annotations la rend sans jeton. MemoryMax de
+          # deploy/memoire/memoire.service se règle sur elle.
+          # VmHWM compte aussi les pages du fichier des poids projeté en
+          # mémoire (RssFile), que le noyau peut reprendre ; RssAnon non.
+          kio() { grep -o "$1: [0-9]* kB" modele.log | grep -o '[0-9]*' || true; }
+          hwm=$(kio VmHWM) rss=$(kio VmRSS) anon=$(kio RssAnon) fichier=$(kio RssFile)
+          if [ -n "$hwm" ] && [ -n "$rss" ] && [ -n "$anon" ] && [ -n "$fichier" ]; then
+            echo "::notice title=Mémoire du modèle::pic résident (VmHWM) $((hwm / 1024)) Mio ; en fin de test VmRSS $((rss / 1024)) Mio, dont RssAnon $((anon / 1024)) Mio et RssFile $((fichier / 1024)) Mio (chargement, lot de 16 passages de 512 jetons, une question : reference_officielle)"
+          else
+            echo "::warning title=Mémoire du modèle::mesure absente du journal du test"
+          fi
       # Démo statique de dashu.dev/demo (src/demo) : compilée seulement avec
       # la feature `demo`, jamais dans le binaire du serveur.
       - name: Démo statique (clippy et export)
@@ -432,6 +445,9 @@ jobs:
           file paquet/dashu/dashu | tee /dev/stderr | grep -q 'statically linked\|static-pie linked'
           paquet/dashu/dashu version | tee /dev/stderr | grep -qx "dashu [0-9.]* ${{ github.sha }}"
           cp -r deploy LICENSE paquet/dashu/
+          # Empreintes du modèle de vecteurs : memoire-update les lit ici
+          # (une seule source, celle que le binaire embarque).
+          cp src/memoire/vecteurs/modele.sha256 paquet/dashu/
           tar -czf "dashu-${{ matrix.arch }}-linux.tar.gz" -C paquet dashu
           tar -tzf "dashu-${{ matrix.arch }}-linux.tar.gz"
       # Le script d'installation et dashu-update, pour de vrai, sur cette

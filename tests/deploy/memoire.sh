@@ -13,6 +13,10 @@
 # durs d'une nuit à l'autre, aucun lien symbolique suivi) dans un dossier
 # temporaire.
 #
+# Partie statique aussi : memoire-modele (installation du modèle de vecteurs
+# depuis une fausse release en file://, release absente, empreinte fausse,
+# réinstallation sans téléchargement, une seule ligne MEMOIRE_MODELE).
+#
 # Partie complète (CI job `binaires`, en root, sur une machine jetable, avec
 # l'archive que la CI vient de construire) : install.sh sans Tailscale, /health,
 # le service n'écoute que sur 127.0.0.1:3100, trois jetons, MCP (initialize,
@@ -20,7 +24,8 @@
 # (renommer, archiver, relevé de quota, dépôt d'un run), memoire-epingler,
 # sauvegarde (dossier à root) vérifiée, restauration, puis
 # memoire-update : déjà à jour, archive abîmée, nouvelle version, version qui
-# ne démarre pas (retour arrière). À ne pas lancer sur une vraie machine :
+# ne démarre pas (retour arrière) ; unités systemd reposées et release du
+# modèle absente sans échec. À ne pas lancer sur une vraie machine :
 # le test installe la mémoire pour de bon.
 #
 # Les versions sont servies par un petit serveur HTTP local
@@ -52,7 +57,7 @@ bash tests/deploy/chemins.sh
 etape "Statique : syntaxe et bits d'exécution"
 SCRIPTS=(deploy/memoire/install.sh deploy/memoire/memoire-update deploy/memoire/memoire-backup
   deploy/memoire/memoire-restore deploy/memoire/memoire-jeton deploy/memoire/memoire-epingler
-  deploy/memoire/memoire-admin)
+  deploy/memoire/memoire-admin deploy/memoire/memoire-modele)
 UNITES=(deploy/memoire/memoire.service deploy/memoire/memoire-backup.service
   deploy/memoire/memoire-backup.timer deploy/memoire/hardening.conf)
 for s in "${SCRIPTS[@]}"; do
@@ -77,7 +82,8 @@ grep -qxF 'Group=memoire' deploy/memoire/memoire.service || fail "memoire.servic
 grep -qxF 'EnvironmentFile=/etc/memoire/memoire.env' deploy/memoire/memoire.service || fail "memoire.service : EnvironmentFile"
 grep -qxF 'ExecStart=/usr/local/bin/dashu memoire' deploy/memoire/memoire.service || fail "memoire.service : ExecStart"
 grep -qxF 'Restart=on-failure' deploy/memoire/memoire.service || fail "memoire.service : Restart=on-failure"
-grep -qxF 'MemoryMax=128M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=128M"
+grep -qxF 'MemoryMax=768M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=768M"
+grep -qxF 'MemoryHigh=704M' deploy/memoire/memoire.service || fail "memoire.service : MemoryHigh=704M"
 grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs' deploy/memoire/hardening.conf ||
   fail "hardening.conf : ReadWritePaths doit être exactement l'index, le vault et les runs"
 for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes RestrictSUIDSGID=yes \
@@ -154,6 +160,103 @@ grep -q -- '-L "\$snap"' deploy/memoire/memoire-update || fail "memoire-update :
 if sed -n '/^ecrire_configuration/,/^}/p' "$INSTALL" | grep -qiE 'token|secret|password|mem_'; then
   fail "install.sh : un secret dans memoire.env ?"
 fi
+
+etape "Statique : modèle de vecteurs (memoire-modele)"
+MODELE=deploy/memoire/memoire-modele
+# Une seule source d'empreintes : le fichier du binaire, copié dans l'archive.
+if grep -v '^[[:space:]]*#' "$MODELE" deploy/memoire/memoire-update | grep -qE '[0-9a-f]{64}'; then
+  fail "une empreinte SHA-256 est écrite en dur dans memoire-modele ou memoire-update"
+fi
+grep -q 'cp src/memoire/vecteurs/modele.sha256 paquet/dashu/' .github/workflows/ci.yml ||
+  fail "ci.yml : l'archive doit porter modele.sha256"
+grep -qF "installer_modele \"\$WORK/dashu\"" deploy/memoire/memoire-update || fail "memoire-update n'installe pas le modèle"
+grep -q 'systemctl daemon-reload' deploy/memoire/memoire-update || fail "memoire-update ne recharge pas les unités (daemon-reload)"
+# La révision du script est celle de la release (modele.yml) et des empreintes.
+REV_YML="$(sed -n 's/^  REVISION: \([0-9a-f]\{40\}\)$/\1/p' .github/workflows/modele.yml)"
+REV_SCRIPT="$(sed -n 's/^REV=\([0-9a-f]\{8\}\)$/\1/p' "$MODELE")"
+[ -n "$REV_SCRIPT" ] || fail "memoire-modele : pas de REV=<8 hexadécimaux>"
+[ "$REV_SCRIPT" = "${REV_YML:0:8}" ] || fail "memoire-modele : REV=$REV_SCRIPT, modele.yml : ${REV_YML:0:8}"
+grep -q "révision $REV_YML" src/memoire/vecteurs/modele.sha256 || fail "modele.sha256 ne parle pas de la révision $REV_YML"
+# HTTPS seulement (redirections comprises), --fail, jamais un script téléchargé exécuté.
+grep -qF -- "--proto '=https' --proto-redir '=https'" "$MODELE" || fail "memoire-modele : HTTPS seulement"
+grep -q 'curl -fsSL' "$MODELE" || fail "memoire-modele : curl sans --fail"
+if grep -v '^[[:space:]]*#' "$MODELE" | grep -qE '\| *(ba)?sh|github_token|GH_TOKEN|Authorization'; then
+  fail "memoire-modele : script exécuté depuis le réseau ou jeton"
+fi
+# Pour de vrai, sans root ni réseau : une fausse release dans un dossier
+# (file://), le modèle et memoire.env dans un dossier temporaire.
+TMP="$(mktemp -d)"
+mkdir -p "$TMP/release" "$TMP/fausse"
+printf '{"model_type":"bert"}\n' >"$TMP/release/config.json"
+printf '{"version":"1.0"}\n' >"$TMP/release/tokenizer.json"
+head -c 4096 /dev/urandom >"$TMP/release/model.safetensors"
+cp "$TMP/release/"* "$TMP/fausse/"
+echo "abîmé" >>"$TMP/fausse/model.safetensors"
+{
+  echo "# Empreintes de la fausse release, révision $REV_YML."
+  (cd "$TMP/release" && sha256sum config.json tokenizer.json model.safetensors)
+} >"$TMP/modele.sha256"
+printf 'DATABASE_URL=sqlite:///var/lib/memoire/index.db\nMEMOIRE_VAULT=/srv/memoire/vault\nMEMOIRE_RUNS=/srv/memoire/runs\n' >"$TMP/memoire.env"
+chmod 640 "$TMP/memoire.env"
+DEST="$TMP/modele/$REV_SCRIPT"
+modele() { # modele <dossier de la release> [empreintes] : code de memoire-modele, sortie dans $TMP/sortie
+  local code=0
+  MEMOIRE_MODELE_URL="file://$1" MEMOIRE_MODELE_RACINE="$TMP/modele" MEMOIRE_ENV_FILE="$TMP/memoire.env" \
+    bash "$MODELE" "${2:-$TMP/modele.sha256}" >"$TMP/sortie" 2>&1 || code=$?
+  return "$code"
+}
+lignes_modele() { grep -c '^MEMOIRE_MODELE=' "$TMP/memoire.env" || true; }
+# Un modèle valide déjà réglé (révision précédente) : il reste tant que la
+# nouvelle n'est pas installée.
+mkdir -p "$TMP/modele/ancienne"
+echo "MEMOIRE_MODELE=$TMP/modele/ancienne" >>"$TMP/memoire.env"
+ENV_AVANT="$(cat "$TMP/memoire.env")"
+# Release absente.
+if modele "$TMP/absente"; then fail "memoire-modele : release absente acceptée"; fi
+grep -q 'introuvable' "$TMP/sortie" || fail "release absente : message : $(cat "$TMP/sortie")"
+[ ! -e "$DEST" ] || fail "release absente : un modèle est installé"
+[ "$(cat "$TMP/memoire.env")" = "$ENV_AVANT" ] || fail "release absente : memoire.env a changé"
+[ -d "$TMP/modele/ancienne" ] || fail "release absente : l'ancien modèle est effacé"
+[ -z "$(find "$TMP/modele" -name '*.partiel')" ] || fail "release absente : un téléchargement partiel est resté"
+# Empreinte fausse.
+if modele "$TMP/fausse"; then fail "memoire-modele : empreinte fausse acceptée"; fi
+grep -q 'ne correspond pas à son empreinte' "$TMP/sortie" || fail "empreinte fausse : message : $(cat "$TMP/sortie")"
+[ ! -e "$DEST" ] || fail "empreinte fausse : un modèle est installé"
+[ "$(cat "$TMP/memoire.env")" = "$ENV_AVANT" ] || fail "empreinte fausse : memoire.env a changé"
+[ -z "$(find "$TMP/modele" -name '*.partiel')" ] || fail "empreinte fausse : un téléchargement partiel est resté"
+# Empreintes illisibles (TODO) ou absentes : rien ne se télécharge.
+sed 's/^[0-9a-f]\{64\}  model/TODO  model/' "$TMP/modele.sha256" >"$TMP/todo.sha256"
+if modele "$TMP/release" "$TMP/todo.sha256"; then fail "memoire-modele : empreinte TODO acceptée"; fi
+if modele "$TMP/release" "$TMP/inexistant.sha256"; then fail "memoire-modele : sans empreintes, accepté"; fi
+[ ! -e "$DEST" ] || fail "empreintes illisibles : un modèle est installé"
+# Installation : le modèle à sa place, lisible par le service, une seule
+# ligne MEMOIRE_MODELE, les autres lignes et les droits gardés, l'ancienne
+# révision effacée.
+modele "$TMP/release" || fail "memoire-modele : installation : $(cat "$TMP/sortie")"
+(cd "$DEST" && sha256sum --check --strict --quiet "$TMP/modele.sha256") || fail "installation : fichiers du modèle"
+[ "$(stat -c %a "$DEST")" = 755 ] || fail "installation : dossier du modèle illisible (droits $(stat -c %a "$DEST"))"
+[ "$(stat -c %a "$DEST/model.safetensors")" = 644 ] || fail "installation : poids illisibles"
+[ "$(lignes_modele)" = 1 ] || fail "installation : $(lignes_modele) lignes MEMOIRE_MODELE"
+grep -qxF "MEMOIRE_MODELE=$DEST" "$TMP/memoire.env" || fail "installation : MEMOIRE_MODELE : $(cat "$TMP/memoire.env")"
+grep -qxF 'MEMOIRE_RUNS=/srv/memoire/runs' "$TMP/memoire.env" || fail "installation : une ligne de memoire.env est perdue"
+[ "$(stat -c %a "$TMP/memoire.env")" = 640 ] || fail "installation : droits de memoire.env changés"
+[ "$(find "$TMP/modele" -mindepth 1 -maxdepth 1)" = "$DEST" ] || fail "installation : autre chose que $REV_SCRIPT dans le dossier des modèles"
+# Réinstallation : rien ne se télécharge (la release a disparu), rien ne change.
+INODE="$(stat -c %i "$DEST/model.safetensors")"
+ENV_APRES="$(cat "$TMP/memoire.env")"
+modele "$TMP/absente" || fail "memoire-modele : réinstallation : $(cat "$TMP/sortie")"
+grep -q 'déjà en place' "$TMP/sortie" || fail "réinstallation : message : $(cat "$TMP/sortie")"
+[ "$(stat -c %i "$DEST/model.safetensors")" = "$INODE" ] || fail "réinstallation : le modèle a été retéléchargé"
+[ "$(cat "$TMP/memoire.env")" = "$ENV_APRES" ] || fail "réinstallation : memoire.env a changé"
+# Un fichier abîmé sur place : retéléchargé ; une ligne MEMOIRE_MODELE en
+# double : ramenée à une.
+echo "abîmé" >>"$DEST/config.json"
+echo "MEMOIRE_MODELE=/ailleurs" >>"$TMP/memoire.env"
+modele "$TMP/release" || fail "memoire-modele : réparation : $(cat "$TMP/sortie")"
+(cd "$DEST" && sha256sum --check --strict --quiet "$TMP/modele.sha256") || fail "réparation : fichiers du modèle"
+[ "$(cat "$TMP/memoire.env")" = "$ENV_APRES" ] || fail "réparation : memoire.env : $(cat "$TMP/memoire.env")"
+rm -rf "$TMP"
+echo "memoire-modele : ok"
 
 etape "Statique : memoire-admin (commande forcée de l'atelier)"
 # De faux systemctl, journalctl, systemd-run, curl, memoire-update et
@@ -290,6 +393,9 @@ python3 -m http.server "$PORT" --bind 127.0.0.1 --directory "$DEPOT" >/dev/null 
 SERVEUR=$!
 trap 'kill $SERVEUR 2>/dev/null || true; rm -rf "$WORK"' EXIT
 export DASHU_TELECHARGEMENT="http://127.0.0.1:$PORT"
+# Pas de release du modèle dans le faux dépôt : memoire-update doit réussir
+# sans elle (l'installation du modèle est rejouée dans la partie statique).
+export MEMOIRE_MODELE_URL="http://127.0.0.1:$PORT/modele-absent"
 
 fail() {
   echo "ÉCHEC : $*" >&2
@@ -400,8 +506,8 @@ systemctl is-enabled --quiet memoire-backup.timer || fail "sauvegarde nocturne n
 PID="$(systemctl show -p MainPID --value memoire)"
 ECOUTE="$(ss -ltnpH | grep "pid=$PID," | awk '{print $4}' | sort -u || true)"
 [ "$ECOUTE" = 127.0.0.1:3100 ] || fail "le service écoute sur : ${ECOUTE:-rien} (attendu : 127.0.0.1:3100 seulement)"
-# MemoryMax=128M pris en compte par systemd.
-[ "$(systemctl show -p MemoryMax --value memoire)" = 134217728 ] || fail "MemoryMax=128M"
+# MemoryMax=768M pris en compte par systemd.
+[ "$(systemctl show -p MemoryMax --value memoire)" = 805306368 ] || fail "MemoryMax=768M"
 
 etape "2. Jetons"
 JETON_ECRITURE="$(creer_jeton claude ecriture)"
@@ -579,8 +685,16 @@ reussi <<<"$L" && contient "$(texte <<<"$L")" 'Bonjour depuis la CI' || fail "la
 ls /var/backups/memoire/avant-restauration-*.db >/dev/null 2>&1 || fail "l'état d'avant n'est pas mis de côté"
 
 etape "7. memoire-update"
+# Une unité d'avant (autre limite de mémoire) : « déjà à jour » la remet, et
+# la release du modèle absente ne fait pas échouer la mise à jour.
+sed -i 's/^MemoryMax=.*/MemoryMax=999M/' /etc/systemd/system/memoire.service
+systemctl daemon-reload
 memoire-update | tee "$WORK/maj.log"
 grep -q "Déjà à jour" "$WORK/maj.log" || fail "même version : « déjà à jour » attendu"
+grep -q "Modèle de vecteurs non installé" "$WORK/maj.log" || fail "release du modèle absente : pas de message"
+[ "$(systemctl show -p MemoryMax --value memoire)" = 805306368 ] || fail "« déjà à jour » n'a pas remis l'unité (MemoryMax)"
+attendre_sante || fail "/health après « déjà à jour »"
+if grep -q '^MEMOIRE_MODELE=' /etc/memoire/memoire.env; then fail "MEMOIRE_MODELE réglé sans modèle"; fi
 
 # Archive abîmée (empreinte d'une autre) : refusée, rien ne change.
 archive_modifiee "9.9.9 essai" oui "$WORK/nouvelle.tar.gz"
@@ -589,10 +703,14 @@ if memoire-update >"$WORK/maj.log" 2>&1; then fail "une archive abîmée est pas
 grep -q "ne correspond pas à son empreinte" "$WORK/maj.log" || fail "message de l'archive abîmée"
 [ "$(/usr/local/bin/dashu version)" = "$VERSION" ] || fail "la version a changé malgré l'archive abîmée"
 
-# Nouvelle version : installée, notée, le service répond, la note se lit.
+# Nouvelle version : installée, notée, le service répond, la note se lit ;
+# ses unités sont posées (daemon-reload), même sans le modèle.
+sed -i 's/^MemoryMax=.*/MemoryMax=999M/' /etc/systemd/system/memoire.service
+systemctl daemon-reload
 publier "$WORK/nouvelle.tar.gz"
 memoire-update | tee "$WORK/maj.log"
 grep -q "Mise à jour terminée" "$WORK/maj.log" || fail "mise à jour"
+[ "$(systemctl show -p MemoryMax --value memoire)" = 805306368 ] || fail "la mise à jour n'a pas posé l'unité (MemoryMax)"
 [ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "nouvelle version non installée"
 [ "$(cat /etc/memoire/deployed-commit)" = essai ] || fail "deployed-commit"
 attendre_sante || fail "/health après la mise à jour"

@@ -20,6 +20,15 @@
 #   /health pendant 20 secondes. Si le nouveau binaire ne répond pas : retour
 #   à l'ancien binaire et à l'index d'avant. Le vault n'est jamais touché :
 #   ce sont des fichiers, et l'index se reconstruit (dashu memoire reindexer).
+# - Les unités systemd (memoire.service, hardening.conf, sauvegarde) de la
+#   nouvelle version sont posées avant le redémarrage (daemon-reload) : une
+#   nouvelle limite de mémoire s'applique tout de suite. Retour arrière : celles
+#   de la version d'avant (/opt/memoire/share) sont remises.
+# - Le modèle de la recherche vectorielle (memoire-modele, avec les empreintes
+#   de l'archive) est installé ou contrôlé à chaque lancement, « déjà à jour »
+#   compris (les unités aussi, pour une version posée par un memoire-update
+#   d'avant ce réglage). Release absente ou empreinte fausse : un message, et la mise à
+#   jour du binaire réussit quand même (recherche par mots seulement).
 #
 # --commit <40 caractères hexadécimaux> (l'agent de validation, SPEC « Validation
 # des mises à jour sur l'iPhone ») : après la vérification de SHA256SUMS, le
@@ -101,6 +110,30 @@ sauvegarder_index() { # sauvegarder_index <destination, dans $DIR>
   mv "$dest.partiel" "$dest"
 }
 
+# Unités systemd du dossier donné (deploy/memoire d'une archive), puis
+# daemon-reload ; comme installer_services d'install.sh.
+installer_unites() {
+  local d="$1"
+  install -m 644 "$d/memoire.service" "$d/memoire-backup.service" "$d/memoire-backup.timer" /etc/systemd/system/
+  install -d /etc/systemd/system/memoire.service.d
+  install -m 644 "$d/hardening.conf" /etc/systemd/system/memoire.service.d/
+  systemctl daemon-reload
+}
+
+# Modèle de vecteurs de l'archive extraite en $1 ; un échec ne bloque jamais
+# la mise à jour.
+installer_modele() {
+  if ! bash "$1/deploy/memoire/memoire-modele" "$1/modele.sha256"; then
+    echo "Modèle de vecteurs non installé : la mémoire marche sans (recherche par mots). Relance memoire-update plus tard."
+  fi
+}
+
+# Ce qui décide du démarrage du service : environnement et unités.
+etat_service() {
+  cat /etc/memoire/memoire.env /etc/systemd/system/memoire.service \
+    /etc/systemd/system/memoire.service.d/hardening.conf 2>/dev/null || true
+}
+
 healthy() {
   for _ in $(seq 1 20); do
     curl -fsS --max-time 2 http://127.0.0.1:3100/health >/dev/null 2>&1 && return 0
@@ -116,6 +149,7 @@ healthy() {
 chemin_root() {
   local rc=/root/.bashrc marque='# PATH ajouté par memoire'
   grep -qF "$marque" "$rc" 2>/dev/null && return 0
+  # shellcheck disable=SC2016 # $PATH s'écrit tel quel dans .bashrc
   printf '\n%s\nexport PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:$PATH"\n' "$marque" >>"$rc" || true
 }
 
@@ -126,7 +160,7 @@ install_scripts() {
   local f script
   for f in "$1"/memoire-*; do
     script="$(basename "$f")"
-    [ -f "$f" ] && [ -x "$f" ] && [[ "$script" != *.* ]] || continue
+    if [ ! -f "$f" ] || [ ! -x "$f" ] || [[ "$script" == *.* ]]; then continue; fi
     install -m 755 "$f" "/usr/local/sbin/.$script.new"
     mv -f "/usr/local/sbin/.$script.new" "/usr/local/sbin/$script"
   done
@@ -146,12 +180,16 @@ replace_binary() {
   cp /usr/local/bin/dashu /usr/local/bin/dashu.prev
   install -m 755 "$1" /usr/local/bin/.dashu.new
   mv -f /usr/local/bin/.dashu.new /usr/local/bin/dashu
+  installer_unites "$(dirname "$1")/deploy/memoire"
   systemctl restart memoire
   healthy && return 0
 
   echo "La nouvelle version ne démarre pas : retour à la précédente."
   systemctl stop memoire
   install -m 755 /usr/local/bin/dashu.prev /usr/local/bin/dashu
+  if [ -d "$SHARE/deploy/memoire" ]; then
+    installer_unites "$SHARE/deploy/memoire"
+  fi
   if [ -n "$snap" ]; then
     # Jamais un lien : install suivrait le lien jusqu'à un autre fichier.
     if [ -L "$snap" ] || [ ! -f "$snap" ]; then
@@ -213,15 +251,28 @@ fi
 CURRENT="$(/usr/local/bin/dashu version 2>/dev/null || true)"
 if [ "$NEW" = "$CURRENT" ]; then
   echo "Déjà à jour : $CURRENT"
+  # Unités et modèle ont pu manquer (version posée par un memoire-update
+  # d'avant ce réglage, release absente) : on les remet, unités d'abord (la
+  # limite de mémoire avant le modèle), et on redémarre si l'un a changé.
+  AVANT="$(etat_service)"
+  installer_unites "$WORK/dashu/deploy/memoire"
+  installer_modele "$WORK/dashu"
+  if [ "$(etat_service)" != "$AVANT" ]; then
+    systemctl restart memoire
+    if ! healthy; then
+      echo "Attention : la mémoire ne répond pas après le réglage des unités ou du modèle (journalctl -u memoire -n 30)."
+    fi
+  fi
   exit 0
 fi
 
 echo "Mise à jour : ${CURRENT:-version inconnue} -> $NEW"
+# Avant le redémarrage : la nouvelle version démarre avec MEMOIRE_MODELE.
+installer_modele "$WORK/dashu"
 replace_binary "$WORK/dashu/dashu"
 echo "${NEW##* }" >"$DEPLOYED"
 # Services et scripts de la nouvelle version, remplacés d'un coup ; puis les
-# scripts d'exploitation. Les services (memoire.service, hardening.conf…) ne
-# changent qu'en relançant install.sh.
+# scripts d'exploitation. Les unités systemd sont déjà posées (replace_binary).
 rm -rf "$SHARE.new" "$SHARE.old"
 cp -a "$WORK/dashu" "$SHARE.new"
 rm -f "$SHARE.new/dashu"
