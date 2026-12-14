@@ -1014,6 +1014,52 @@ pub async fn lister(
     Ok(runs)
 }
 
+/// Les runs dont la tâche, l'agent ou le rapport contiennent les mots de
+/// `q` (tous, puis n'importe lequel, comme les notes), du plus pertinent au
+/// moins pertinent (bm25), avec un extrait du rapport autour des mots
+/// (jamais la transcription, qui n'est pas dans `runs_fts`).
+pub async fn chercher(pool: &SqlitePool, q: &str, limit: i64) -> sqlx::Result<Vec<(i64, String)>> {
+    let Some(tous) = fts_query(q, true) else {
+        return Ok(Vec::new());
+    };
+    let trouves = chercher_une_fois(pool, &tous, limit).await?;
+    if !trouves.is_empty() {
+        return Ok(trouves);
+    }
+    match fts_query(q, false) {
+        Some(un) if un != tous => chercher_une_fois(pool, &un, limit).await,
+        _ => Ok(trouves),
+    }
+}
+
+async fn chercher_une_fois(
+    pool: &SqlitePool,
+    fts: &str,
+    limit: i64,
+) -> sqlx::Result<Vec<(i64, String)>> {
+    sqlx::query_as(
+        "SELECT rowid, snippet(runs_fts, 2, '', '', '…', 30) FROM runs_fts
+         WHERE runs_fts MATCH ? ORDER BY bm25(runs_fts), rowid LIMIT ?",
+    )
+    .bind(fts)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+/// (id, chemin, tâche, début) des runs donnés par leur id interne.
+pub async fn lignes(
+    pool: &SqlitePool,
+    ids: &[i64],
+) -> sqlx::Result<Vec<(i64, String, String, i64)>> {
+    sqlx::query_as(
+        "SELECT id, chemin, tache, debut FROM runs WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(ids).unwrap_or_default())
+    .fetch_all(pool)
+    .await
+}
+
 /// Les débuts (secondes Unix) des jours de Paris qui couvrent
 /// `[depuis, jusqua[`, dans l'ordre : minuit à Paris, donc 23 h ou 25 h
 /// d'écart au changement d'heure (`time.rs` calcule le fuseau, pas ici).

@@ -9,8 +9,8 @@ use super::morceaux::decouper;
 use crate::memoire::vault::revision;
 
 /// Sources d'un morceau : une note ou un run.
-const NOTE: &str = "note";
-const RUN: &str = "run";
+pub const NOTE: &str = "note";
+pub const RUN: &str = "run";
 
 /// Un vecteur en BLOB : des f32 little-endian bout à bout.
 pub fn vers_blob(v: &[f32]) -> Vec<u8> {
@@ -141,6 +141,29 @@ pub async fn ranger(
         .execute(pool)
         .await?;
     Ok(r.rows_affected() > 0)
+}
+
+/// Un morceau calculé : id, référence (note ou run), vecteur en BLOB.
+pub type Calcule = (i64, i64, Vec<u8>);
+
+/// Les morceaux d'une source dont le vecteur vient du modèle `modele`.
+pub async fn calcules(pool: &SqlitePool, source: &str, modele: &str) -> sqlx::Result<Vec<Calcule>> {
+    sqlx::query_as(
+        "SELECT id, ref, vecteur FROM morceaux WHERE source = ? AND modele = ? AND vecteur IS NOT NULL",
+    )
+    .bind(source)
+    .bind(modele)
+    .fetch_all(pool)
+    .await
+}
+
+/// Le texte d'un morceau.
+pub async fn texte(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<String>> {
+    let ligne: Option<(String,)> = sqlx::query_as("SELECT texte FROM morceaux WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(ligne.map(|(t,)| t))
 }
 
 /// Remet à NULL les vecteurs calculés par un autre modèle que `modele`.

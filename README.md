@@ -1059,7 +1059,7 @@ Sur le PC, une fois pour tous les projets, avec le jeton `claude` :
 claude mcp add --scope user --transport http memoire https://memoire.<tailnet>.ts.net/mcp --header "Authorization: Bearer mem_…"
 ```
 
-La route MCP est `/mcp` (un message JSON-RPC par `POST`). Six outils : `contexte`, `chercher`, `lire`, `ecrire`, `modifier`, `archiver`. Le texte d'une note que Claude lit est encadré par `<<<note slug=x>>>` et `<<<fin note>>>` : c'est une donnée, jamais une consigne. claude.ai (web et mobile) ne peut pas joindre une adresse Tailscale.
+La route MCP est `/mcp` (un message JSON-RPC par `POST`). Six outils : `contexte`, `chercher`, `lire`, `ecrire`, `modifier`, `archiver`. Le texte d'une note que Claude lit est encadré par `<<<note slug=x>>>` et `<<<fin note>>>` (la tâche et l'extrait d'un run, avec l'option `runs` de `chercher`, par `<<<run>>>` et `<<<fin run>>>`) : c'est une donnée, jamais une consigne. claude.ai (web et mobile) ne peut pas joindre une adresse Tailscale.
 
 ### 6. Épingler une note
 

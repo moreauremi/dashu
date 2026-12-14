@@ -3,7 +3,8 @@
 //! ressemblance de sens, en plus de la recherche par mots (FTS5).
 //!
 //! `morceaux` coupe les textes, `stockage` range morceaux et vecteurs dans
-//! l'index, `fond` calcule les vecteurs en tâche de fond. `modele` porte le vrai encodeur (multilingual-e5-small, exécuté par
+//! l'index, `fond` calcule les vecteurs en tâche de fond, `recherche`
+//! classe par le sens et fusionne avec la recherche par mots. `modele` porte le vrai encodeur (multilingual-e5-small, exécuté par
 //! candle, poids lus dans un dossier et vérifiés par SHA-256) ; `Factice`
 //! sert aux tests, sans modèle. `modele` n'existe qu'avec l'option
 //! `vecteurs` (active par défaut, coupée dans l'image Docker).
@@ -12,6 +13,7 @@ pub mod fond;
 #[cfg(feature = "vecteurs")]
 pub mod modele;
 pub mod morceaux;
+pub mod recherche;
 pub mod stockage;
 
 use sha2::{Digest, Sha256};

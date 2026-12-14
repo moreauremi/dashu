@@ -51,7 +51,7 @@ use super::modele::{PORT_DEFAUT, RESCAN_SECONDES, RUNS_QUOTA_OCTETS, RUNS_RETENT
 use super::quota::{self, GardeComptes};
 use super::runs;
 use super::vault::Vault;
-use super::vecteurs::fond::{self, EncodeurInjecte};
+use super::vecteurs::fond::{self, EncodeurInjecte, EncodeurPartage};
 use crate::mcp::rpc::http_error;
 
 /// 1 Mo par requête (sauf le dépôt d'un run).
@@ -148,6 +148,11 @@ pub struct Service {
     /// Une écriture (ou un balayage) à la fois : le vault et l'index restent
     /// d'accord.
     verrou: Mutex<()>,
+    /// L'encodeur des vecteurs et la révision de son modèle, une fois chargé
+    /// par la tâche de fond (`vecteurs::fond`) ; les requêtes encodent leur
+    /// question avec lui (un seul exemplaire des poids en mémoire). Vide :
+    /// recherche par mots seule.
+    pub(crate) encodeur: std::sync::OnceLock<(EncodeurPartage, String)>,
 }
 
 impl Service {
@@ -166,6 +171,7 @@ impl Service {
             echecs: Echecs::new(config.echecs_max),
             config,
             verrou: Mutex::new(()),
+            encodeur: std::sync::OnceLock::new(),
         });
         let bilan = service.balayer().await?;
         tracing::info!(

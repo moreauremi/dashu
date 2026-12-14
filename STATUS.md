@@ -882,7 +882,7 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [x] Plus de 50 Mio : 413 ; jeton `dashu` : 403 ; dépôt mal formé : 400. Test `memoire_serveur::depot_refuse_trop_gros_mauvaise_portee_ou_mal_forme`.
 - [x] Fichier d'un run en pièce jointe, `nosniff`, `..` et hors du run : 404. Test `memoire_serveur::fichiers_d_un_run`.
 - [x] Rétention (90 jours, plafond réduit). Test `memoire_serveur::retention_des_runs`.
-- [x] Aucun outil MCP ne renvoie un run (la liste des outils ne parle pas de run). Test `memoire_serveur::initialisation_et_six_outils`.
+- [x] Aucun outil MCP ne renvoie un run (la liste des outils ne parle de run que pour l'option `runs` de `chercher`, ajoutée par la recherche vectorielle : ligne et extrait encadrés, jamais la transcription). Tests `memoire_serveur::initialisation_et_six_outils`, `memoire_serveur::chercher_avec_runs_donne_une_ligne_et_un_extrait_encadres`.
 - [x] `POST /api/quota` : dernier relevé par compte et fenêtre ; pourcentage, fenêtre ou étiquette invalide : 400 ; comptes permis. Tests `memoire_serveur::releves_de_quota`, `au_plus_quatre_comptes_sans_liste`, `memoire_comptes_limite_aux_comptes_nommes`, `la_ligne_de_quota_de_contexte_est_plafonnee`.
 - [x] Gardien : 94 %, 95 %, 98 %, fenêtre remise à zéro. Test `memoire_serveur::gardien_seuils_et_compte_vers_qui_basculer`.
 - [x] Rythme, cumul et compte conseillé. Tests `memoire_serveur::rythme_cumule_et_compte_conseille`, `modele::tests::rythme_is_elapsed_share`.

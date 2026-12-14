@@ -5,6 +5,10 @@
 //! Le modèle se charge une fois, au premier morceau à calculer. Absent,
 //! refusé ou en erreur : un message au journal, une seule fois, la tâche
 //! s'arrête et le service marche comme sans vecteurs.
+//!
+//! L'encodeur chargé est rangé dans le service (`Service::encodeur`) : les
+//! requêtes encodent leur question avec le même exemplaire des poids, jamais
+//! un second.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -53,9 +57,12 @@ pub fn lancer(service: &Arc<Service>, modele: Option<PathBuf>, injecte: Option<E
         return;
     }
     let pause = service.config().vecteurs_pause;
+    if let Some(i) = injecte {
+        let _ = service.encodeur.set((i.encodeur, i.revision));
+    }
     let service = Arc::downgrade(service);
     tokio::spawn(async move {
-        if let Err(error) = boucle(service, modele, injecte, pause).await {
+        if let Err(error) = boucle(service, modele, pause).await {
             tracing::warn!(
                 "recherche vectorielle inactive, la recherche par mots continue : {error:#}"
             );
@@ -66,10 +73,8 @@ pub fn lancer(service: &Arc<Service>, modele: Option<PathBuf>, injecte: Option<E
 async fn boucle(
     service: Weak<Service>,
     modele: Option<PathBuf>,
-    injecte: Option<EncodeurInjecte>,
     pause: Duration,
 ) -> anyhow::Result<()> {
-    let mut encodeur: Option<(EncodeurPartage, String)> = injecte.map(|i| (i.encodeur, i.revision));
     let mut calcules = 0usize;
     loop {
         let Some(s) = service.upgrade() else {
@@ -90,7 +95,7 @@ async fn boucle(
             tokio::time::sleep(pause).await;
             continue;
         }
-        if encodeur.is_none() {
+        let Some((enc, revision)) = s.encodeur.get().cloned() else {
             let dossier = modele.clone().expect("dossier ou encodeur injecté");
             tracing::info!(dossier = %dossier.display(), "chargement du modèle de vecteurs");
             let charge = charger(dossier).await?;
@@ -98,10 +103,9 @@ async fn boucle(
             if n > 0 {
                 tracing::info!(n, "vecteurs d'un autre modèle remis en attente");
             }
-            encodeur = Some(charge);
+            let _ = s.encodeur.set(charge);
             continue;
-        }
-        let (enc, revision) = encodeur.clone().expect("chargé plus haut");
+        };
         let textes: Vec<String> = lot
             .iter()
             .map(|(_, _, t)| format!("passage: {t}"))

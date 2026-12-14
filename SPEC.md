@@ -2918,7 +2918,7 @@ Décidée avec Rémi le 14 décembre 2026. **But** : retrouver une note ou un ru
 - **Tâche de fond** : si `MEMOIRE_MODELE` (le dossier du modèle) est donné et l'option compilée, une tâche charge le modèle une fois, au premier morceau à calculer, puis calcule par lots de 16 les vecteurs NULL (`passage: ` + texte) dans un fil à part, un lot à la fois, et s'endort quand il n'y a rien. Les requêtes ne l'attendent jamais. Un vecteur calculé pour un texte qui a changé entre-temps est jeté (garde sur l'empreinte).
 - **État** : `dashu memoire modele etat` donne les morceaux, les vecteurs calculés et ceux en attente (marche service arrêté ou non). Le journal dit la progression.
 - **Limites** : le service est limité aujourd'hui à `MemoryMax=128M` (et `MemoryHigh=96M`), à monter à `384M` à l'étape 6. Les poids f32 occupent à eux seuls 470 Mo une fois chargés (la table des mots en prend 384) : la valeur de l'étape 6 est à mesurer avec le vrai modèle, pas à supposer. Pas de GPU, pas de modèle plus gros, pas d'index approché : à ce volume (quelques milliers de morceaux), la recherche se fera par parcours complet.
-- **Recherche** (étape 4 faite, étape 5 pas encore) : similarité cosinus par parcours complet des vecteurs, fusionnée avec FTS5 par RRF (*reciprocal rank fusion*, k = 60). La question prend le préfixe `query: `. Les runs entrent dans FTS (`runs_fts`, `GET /api/runs?q=`), puis dans `chercher` par l'option `runs`.
+- **Recherche** (étapes 4 et 5 faites) : la question prend le préfixe `query: ` et s'encode avec l'encodeur déjà chargé par la tâche de fond (un seul exemplaire des poids), dans un fil à part ; similarité cosinus par parcours complet des vecteurs de la révision courante du modèle, un score par note ou run (son meilleur morceau), fusionnée avec le classement FTS5 par RRF (*reciprocal rank fusion*, k = 60 ; à égalité, l'ordre des mots d'abord). Les filtres de `chercher` (type, tags, archivées, voisinage) valent pour les deux classements. Modèle pas encore chargé, option coupée, aucun vecteur ou erreur d'encodage : le résultat est exactement celui de FTS5 seul. Le sens classe toutes les notes qui ont un vecteur : avec lui, `chercher` rend jusqu'à `limit` notes même quand aucun mot ne correspond. `contexte` avec `query` passe par la même recherche, dans le même budget. Les runs entrent dans FTS (`runs_fts`, `GET /api/runs?q=`) et dans `chercher` par l'option `runs` (`query` exigée) : après les notes, une ligne `- id · AAAA-MM-JJ HH:MM · <<<run>>>tâche<<<fin run>>>` puis l'extrait encadré de même (autour des mots du rapport, sinon le morceau le plus proche par le sens), chacun sur une ligne, coupé à 200 caractères, `<<<` devenant `‹‹‹`.
 - **Runs et MCP** (décision de Rémi, 14 décembre 2026) : Claude accède aux runs de façon minimale, par l'option `runs` de `chercher` seulement : des lignes « id · date · tâche » et un extrait encadré de 200 caractères au plus. Les transcriptions, les rapports entiers et les captures restent hors MCP.
 
 **Étape 3 : morceaux et tâche de fond**
@@ -2936,9 +2936,9 @@ Décidée avec Rémi le 14 décembre 2026. **But** : retrouver une note ou un ru
 - [x] Les morceaux des runs (`source = 'run'`) suivent l'arrivée et la rétention des runs (texte : tâche et rapport ; déclencheur `runs_efface` ; `reindexer` garde l'id du run et les vecteurs valables)
 
 **Étape 5 : `chercher` et `contexte`**
-- [ ] `chercher` fusionne FTS5 et vecteurs (RRF, k = 60) ; sans vecteurs, le résultat est celui d'aujourd'hui
-- [ ] Option `runs` de `chercher` : lignes « id · date · tâche » et extrait encadré de 200 caractères au plus ; la tâche et l'extrait sont des données ; aucune transcription ni capture
-- [ ] `contexte` avec `query` profite de la recherche par le sens, dans le même budget de tokens
+- [x] `chercher` fusionne FTS5 et vecteurs (RRF, k = 60) ; sans vecteurs, le résultat est celui d'aujourd'hui
+- [x] Option `runs` de `chercher` : lignes « id · date · tâche » et extrait encadré de 200 caractères au plus ; la tâche et l'extrait sont des données ; aucune transcription ni capture
+- [x] `contexte` avec `query` profite de la recherche par le sens, dans le même budget de tokens
 
 **Étape 6 : déploiement**
 - [ ] `memoire-update` installe le modèle dans `/opt/memoire/modele/<rev>/` (SHA-256 contrôlés) et règle `MEMOIRE_MODELE` ; sans la release, la mise à jour réussit quand même
@@ -3048,7 +3048,7 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - [ ] Un dépôt de plus de 50 Mio est refusé (413) ; un dépôt avec le jeton `dashu` aussi (403)
 - [ ] `GET /api/runs/{id}/fichiers/{nom}` sert le fichier en pièce jointe, avec `nosniff` ; un nom avec `..` ou hors du run : 404
 - [ ] Rétention : un run de plus de 90 jours est effacé ; au-delà du plafond, les plus anciens partent jusqu'à repasser dessous (test avec un plafond réduit)
-- [ ] Aucun outil MCP ne renvoie un run, ni sa transcription
+- [ ] Aucun outil MCP ne renvoie un run, ni sa transcription (sauf, depuis la recherche vectorielle, l'option `runs` de `chercher` : une ligne et un extrait encadrés, jamais la transcription)
 - [ ] `POST /api/quota` garde le dernier relevé par compte et par fenêtre ; un pourcentage hors de 0 à 100, une fenêtre autre que `five_hour` ou `seven_day`, une étiquette invalide (« école », une adresse e-mail) ou un compte hors de `MEMOIRE_COMPTES` : 400 ; sans `MEMOIRE_COMPTES`, un cinquième compte est refusé
 - [ ] Gardien : à 94 %, rien ; à 95 %, « Prépare-toi à basculer » ; à 98 %, « Bascule maintenant vers le compte X », X étant le compte qui a le plus de marge, une fenêtre remise à zéro comptant pour 0 % (tests à dates fixées)
 - [ ] Rythme : à mi-fenêtre de 7 jours, 50 % ; un compte à 62 % est « en avance de 12 points » ; rythme cumulé et compte conseillé justes sur des cas écrits à l'avance
