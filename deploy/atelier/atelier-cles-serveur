@@ -194,11 +194,10 @@ depot() { # depot <VARIABLE=valeur…> -- <arguments de git…>
     --git-dir="$DEPOT" "$@"
 }
 
-# recevoir <libellé> <empreinte> <conseil> : le paquet de l'entrée standard,
-# importé dans $DEPOT (qui existe) sous refs/atelier/recu. Il porte une seule
-# référence, refs/atelier/push, qui vaut exactement l'empreinte.
-recevoir() {
-  local taille recu
+# lire_paquet <libellé> : le paquet, lu en entier sur l'entrée standard avant
+# toute autre opération, dans $tmp/envoi.bundle.
+lire_paquet() {
+  local taille
   tmp="$(mktemp -d "$DOSSIER/.envoi.XXXXXX")"
   # shellcheck disable=SC2064 # le chemin est fixé maintenant
   trap "rm -rf '$tmp'" EXIT
@@ -206,6 +205,13 @@ recevoir() {
   taille="$(wc -c <"$tmp/envoi.bundle")"
   [ "$taille" -gt 0 ] || refuser "$1 : aucun paquet de commits reçu"
   [ "$taille" -le "$BUNDLE_MAX" ] || refuser "$1 : paquet trop gros (256 Mio au plus)"
+}
+
+# importer <libellé> <empreinte> <conseil> : le paquet lu, importé dans $DEPOT
+# (qui existe) sous refs/atelier/recu. Il porte une seule référence,
+# refs/atelier/push, qui vaut exactement l'empreinte.
+importer() {
+  local recu
   [ "$(depot -- bundle list-heads "$tmp/envoi.bundle" 2>/dev/null)" = "$2 refs/atelier/push" ] ||
     refuser "$1 : le paquet reçu ne porte pas exactement ce commit"
   depot GIT_ALLOW_PROTOCOL=file -- fetch -q --no-tags "$tmp/envoi.bundle" \
@@ -224,9 +230,10 @@ push() { # push <empreinte>
     echo "gardien des clés : clé de déploiement absente (relance creer.sh sur l'hôte Proxmox)."
     fin 1
   }
+  lire_paquet push
   [ -d "$DEPOT" ] || git_ "$GIT" init -q --bare "$DEPOT" >&2
 
-  # v1 tel que GitHub le donne maintenant (avant le paquet, qui s'appuie dessus).
+  # v1 tel que GitHub le donne maintenant (avant l'import du paquet, qui s'appuie dessus).
   depot GIT_ALLOW_PROTOCOL="$PROTO_LECTURE" -- fetch -q --no-tags --no-recurse-submodules "$URL_LECTURE" \
     "+refs/heads/$BRANCHE:refs/remotes/origin/$BRANCHE" >&2 ||
     {
@@ -235,7 +242,7 @@ push() { # push <empreinte>
     }
   base="$(depot -- rev-parse --verify -q "refs/remotes/origin/$BRANCHE^{commit}")" ||
     refuser "push : $BRANCHE introuvable sur GitHub"
-  recevoir push "$sha" "fais git fetch"
+  importer push "$sha" "fais git fetch"
 
   if [ "$sha" = "$base" ]; then
     printf 'gardien des clés : %s est déjà le sommet de %s, rien à pousser.\n' "${sha:0:7}" "$BRANCHE"
@@ -593,8 +600,9 @@ portfolio_pousser() { # portfolio_pousser <empreinte>
   [ $# -eq 1 ] || refuser "portfolio pousser : une seule empreinte attendue, ni branche ni option"
   sha="$1"
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuser "portfolio pousser : empreinte complète de 40 caractères attendue"
+  lire_paquet "portfolio pousser"
   miroir
-  recevoir "portfolio pousser" "$sha" "fais atelier-portfolio code puis git fetch"
+  importer "portfolio pousser" "$sha" "fais atelier-portfolio code puis git fetch"
   if [ "$sha" = "$ATELIER" ]; then
     printf 'gardien des clés : %s est déjà le sommet d'\''atelier, rien à pousser.\n' "${sha:0:7}"
     fin 0

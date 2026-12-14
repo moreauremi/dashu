@@ -4359,9 +4359,9 @@ section_creer() {
   contient "$SORTIE" '"tag:atelier": ["autogroup:admin"]' "sans étiquette : tagOwners"
   contient "$SORTIE" '"dashu": "100.64.0.25"' "sans étiquette : adresse de dashu"
   contient "$SORTIE" '"memoire": "100.64.0.24"' "sans étiquette : adresse de la mémoire"
-  absent "$SORTIE" '"portfolio"' "sans étiquette : plus de portfolio dans les hôtes de la règle d'accès"
-  absent "$SORTIE" 'portfolio:22' "sans étiquette : plus de portfolio:22 dans la règle d'accès"
-  contient "$SORTIE" '"src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22"]' "sans étiquette : règle"
+  # Depuis le 14 décembre 2026 (D12) : le dépôt du portfolio, port 22 seulement.
+  contient "$SORTIE" '"portfolio": "100.64.0.26"' "sans étiquette : adresse du portfolio"
+  contient "$SORTIE" '"src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"]' "sans étiquette : règle"
   contient "$SORTIE" "Edit ACL tags" "sans étiquette : geste"
   grep -qE '✔ 7\. ' <<< "$SORTIE" || fail "sans étiquette : l'étape 7 ne doit pas en dépendre"
   ok "sans étiquette tag:atelier : ✘ 4b, règle d'accès prête à coller (adresses lues sur le tailnet), les autres étapes continuent"
