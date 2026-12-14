@@ -257,6 +257,20 @@ pub async fn set_sidebar(
     Ok(see_other(local_path(form.next.as_deref())))
 }
 
+/// `POST /visite` : la visite guidée est terminée ou passée. Sans effet si
+/// elle l'était déjà (la date d'origine reste).
+pub async fn visite_vue(ctx: Ctx, State(state): State<AppState>) -> AppResult<StatusCode> {
+    let now = crate::time::now();
+    sqlx::query!(
+        "UPDATE users SET visite_vue_le = ? WHERE id = ? AND visite_vue_le IS NULL",
+        now,
+        ctx.user.id
+    )
+    .execute(&state.db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

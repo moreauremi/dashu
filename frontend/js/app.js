@@ -90,6 +90,7 @@
     pdfViewer();
     memoireGraph();
     setupPage();
+    tourPage();
   }
 
   // Premier lancement (/setup, src/setup.rs). L'adresse proposée est celle
@@ -1695,4 +1696,242 @@
       if (zone) setAiBusy(zone, "");
     });
   }
+
+  // ------------------------------------------------------- Visite guidée
+
+  // Première connexion d'un compte : le serveur pose `data-tour` (layout.html,
+  // SPEC « Visite guidée »). Le fond est assombri par l'ombre d'une « découpe »
+  // posée sur l'élément présenté ; une bulle explique à côté. La position de
+  // l'une et de l'autre passe par une feuille construite (la CSP refuse tout
+  // style en ligne), recalculée au redimensionnement et au défilement.
+  const tour = { root: null, i: 0, done: false, opener: null };
+  const tourSheet = new CSSStyleSheet();
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, tourSheet];
+
+  const isTouch = () => matchMedia("(pointer: coarse)").matches;
+
+  /** Visible à l'écran : ni masqué, ni hors champ (barre latérale repliée). */
+  function onScreen(el) {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  }
+
+  /**
+   * Un outil de la navigation : sa ligne de la barre latérale, sinon son
+   * onglet du téléphone, sinon (menu replié) une bulle centrée ; `null` si
+   * l'outil n'est pas affiché dans cet espace (l'étape saute).
+   */
+  const toolTarget = (id, route) => () => {
+    const side = $(`[data-tool="${id}"]`);
+    if (onScreen(side)) return { el: side };
+    const tab = $(`.tabbar a.tab[href$="${route}"]`);
+    if (onScreen(tab)) return { el: tab };
+    return side ? { el: null, menu: true } : null;
+  };
+
+  const inMenu = (touch) => (touch ? " Il est dans le menu, en haut à gauche." : "");
+
+  const TOUR_STEPS = [
+    {
+      title: "Bienvenue sur Dashu",
+      text: () => "Tes tâches, tes notes, ton agenda et tes fichiers, rangés par espace. La visite dure une minute. Tu peux la passer quand tu veux.",
+      find: () => ({ el: null }),
+    },
+    {
+      title: "Tes espaces",
+      text: (t) => `Perso, École, Taff… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche un nom, ou balaie l'écran de côté," : "Clique sur un nom"} pour en changer.`,
+      find: () => ({ el: onScreen($("[data-island]")) ? $("[data-island]") : null }),
+    },
+    {
+      title: "Tes notes",
+      text: (t, c) => `Écris et retrouve tes notes, rangées dans l'espace actif.${t ? "" : " La touche N en crée une."}${c.menu ? inMenu(t) : ""}`,
+      find: toolTarget("notes", "/notes"),
+    },
+    {
+      title: "Tes tâches",
+      text: (t, c) => `Ce que tu as à faire, avec une échéance et des rappels si tu veux.${c.menu ? inMenu(t) : ""}`,
+      find: toolTarget("tasks", "/tasks"),
+    },
+    {
+      title: "Ton agenda",
+      text: (t, c) => `Ton emploi du temps et tes événements, d'un coup d'œil.${c.menu ? inMenu(t) : ""}`,
+      find: toolTarget("calendar", "/calendar"),
+    },
+    {
+      title: "Les outils",
+      text: (t, c) => `Convertis des fichiers : images, PDF, audio, vidéo.${c.menu ? inMenu(t) : ""}`,
+      find: toolTarget("tools", "/tools"),
+    },
+    {
+      title: "Les réglages",
+      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} le menu, en haut à gauche : les réglages y sont, avec ton compte.` : "Apparence, espaces, outils de chaque espace, notifications et compte : tout se règle ici."),
+      find: () => {
+        const link = $('.sidebar-foot a[href="/settings"]');
+        if (onScreen(link)) return { el: link };
+        const tab = $('.tabbar a.tab[href$="/settings"]');
+        if (onScreen(tab)) return { el: tab };
+        const burger = $("[data-nav-toggle]");
+        return onScreen(burger) ? { el: burger, menu: true } : { el: null };
+      },
+    },
+    {
+      title: "À toi de jouer",
+      text: (t) => `${t ? "Le bouton Commandes, en haut, lance" : "La touche / ouvre la barre de commandes, qui lance"} n'importe quelle action sans chercher. Bonne découverte !`,
+      find: () => ({ el: null }),
+    },
+  ];
+
+  /** Étapes affichables sur cet écran, chacune avec son élément. */
+  function tourPlan() {
+    return TOUR_STEPS.flatMap((step) => {
+      const found = step.find();
+      return found ? [{ step, ...found }] : [];
+    });
+  }
+
+  function tourPage() {
+    const root = $("[data-tour]");
+    if (!root) return;
+    if (tour.done) {
+      root.hidden = true;
+      return;
+    }
+    if (tour.root === root) return;
+    tour.root = root;
+    if (!tour.opener) tour.opener = document.activeElement;
+    // Après l'écran de lancement, qui retire lui-même son élément (sous
+    // « réduire les animations » il reste dans la page, mais sans s'afficher).
+    const splash = () => {
+      const el = document.querySelector("[data-splash]");
+      return el && getComputedStyle(el).display !== "none";
+    };
+    const start = () => (splash() ? setTimeout(start, 300) : tourShow());
+    start();
+  }
+
+  function tourShow() {
+    const { root } = tour;
+    if (!root?.isConnected || tour.done) return;
+    root.hidden = false;
+    const plan = tourPlan();
+    tour.i = Math.max(0, Math.min(tour.i, plan.length - 1));
+    const { step, el, menu } = plan[tour.i];
+    const bubble = $(".tour-bubble", root);
+    $(".tour-count", root).textContent = `${tour.i + 1} / ${plan.length}`;
+    $(".tour-title", root).textContent = step.title;
+    $(".tour-text", root).textContent = step.text(isTouch(), { menu });
+    const last = tour.i === plan.length - 1;
+    $("[data-tour-prev]", root).hidden = tour.i === 0;
+    $("[data-tour-next]", root).textContent = last ? "Terminer" : "Suivant";
+    // Le dernier pas se passe de « Passer ».
+    $("[data-tour-skip]", root).hidden = last;
+    root.classList.toggle("is-center", !el);
+    if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    tourPlace(el, bubble);
+    // Le focus suit l'étape : un lecteur d'écran lit son titre et son texte.
+    if (document.activeElement !== bubble) bubble.focus({ preventScroll: true });
+  }
+
+  /** Découpe sur `el` (ou fond plein) et bulle à côté, en pixels du zoom de #app. */
+  function tourPlace(el, bubble) {
+    if (!el) {
+      tourSheet.replaceSync("");
+      return;
+    }
+    const zoom = Number(getComputedStyle($("#app")).getPropertyValue("--zoom")) || 1;
+    const pad = 6;
+    const gap = 14;
+    const edge = 8;
+    const r = el.getBoundingClientRect();
+    const hole = { x: r.left / zoom - pad, y: r.top / zoom - pad, w: r.width / zoom + 2 * pad, h: r.height / zoom + 2 * pad };
+    const vw = innerWidth / zoom;
+    const vh = innerHeight / zoom;
+    const size = bubble.getBoundingClientRect();
+    const w = size.width / zoom;
+    const h = size.height / zoom;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+    const centerX = clamp(hole.x + hole.w / 2 - w / 2, edge, vw - w - edge);
+    const centerY = clamp(hole.y + hole.h / 2 - h / 2, edge, vh - h - edge);
+    const sides = {
+      right: { x: hole.x + hole.w + gap, y: centerY, ok: hole.x + hole.w + gap + w <= vw - edge },
+      below: { x: centerX, y: hole.y + hole.h + gap, ok: hole.y + hole.h + gap + h <= vh - edge },
+      above: { x: centerX, y: hole.y - gap - h, ok: hole.y - gap - h >= edge },
+      left: { x: hole.x - gap - w, y: centerY, ok: hole.x - gap - w >= edge },
+    };
+    // Une cible collée au bord gauche (barre latérale) : la bulle va à droite ;
+    // sinon d'abord dessous, puis dessus.
+    const order = hole.x < 300 && hole.w < vw / 3 ? ["right", "below", "above", "left"] : ["below", "above", "right", "left"];
+    const side = sides[order.find((name) => sides[name].ok)] || { x: centerX, y: clamp(vh / 2 - h / 2, edge, vh - h - edge) };
+    const px = (n) => `${Math.round(n)}px`;
+    tourSheet.replaceSync(
+      `.tour-hole { left: ${px(hole.x)}; top: ${px(hole.y)}; width: ${px(hole.w)}; height: ${px(hole.h)}; } ` +
+        `.tour-bubble { left: ${px(side.x)}; top: ${px(side.y)}; }`,
+    );
+  }
+
+  /** Fin ou abandon : le serveur note la visite comme vue, le focus revient. */
+  function tourEnd() {
+    const { root, opener } = tour;
+    tour.done = true;
+    if (!root) return;
+    root.hidden = true;
+    // htmx envoie POST /visite (jeton CSRF repris de #app).
+    root.dispatchEvent(new Event("tour-done"));
+    tourSheet.replaceSync("");
+    const back = opener?.isConnected && opener !== document.body ? opener : $("#main");
+    back?.focus({ preventScroll: true });
+  }
+
+  function tourGo(step) {
+    const next = tour.i + step;
+    if (next >= tourPlan().length) return tourEnd();
+    tour.i = Math.max(0, next);
+    tourShow();
+  }
+
+  let tourFrame = 0;
+  function tourReflow() {
+    if (!tour.root || tour.done || tour.root.hidden || tourFrame) return;
+    tourFrame = requestAnimationFrame(() => {
+      tourFrame = 0;
+      tourShow();
+    });
+  }
+  addEventListener("resize", tourReflow);
+  addEventListener("scroll", tourReflow, { capture: true, passive: true });
+
+  document.addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!tour.root || tour.done || !target) return;
+    if (target.closest("[data-tour-next]")) tourGo(1);
+    else if (target.closest("[data-tour-prev]")) tourGo(-1);
+    else if (target.closest("[data-tour-skip]")) tourEnd();
+  });
+
+  // Tant que la visite est ouverte, le clavier lui appartient : les raccourcis
+  // de la page (« / », « g n »…) ne se déclenchent pas dessous.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (!tour.root || tour.done || tour.root.hidden) return;
+      if (event.key === "Escape") tourEnd();
+      else if (event.key === "ArrowRight") tourGo(1);
+      else if (event.key === "ArrowLeft") tourGo(-1);
+      else if (event.key === "Tab") {
+        // Le focus reste dans la bulle.
+        const buttons = $$("button", tour.root).filter((b) => !b.hidden);
+        const [first] = buttons;
+        const last = buttons[buttons.length - 1];
+        const active = document.activeElement;
+        const inside = buttons.includes(active);
+        if (event.shiftKey && (!inside || active === first)) last.focus();
+        else if (!event.shiftKey && (!inside || active === last)) first.focus();
+        else return event.stopPropagation();
+      } else return event.stopPropagation();
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
 })();

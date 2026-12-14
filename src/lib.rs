@@ -541,6 +541,7 @@ pub fn build_router(state: AppState) -> Router {
         // Le service worker des notifications, à la racine (tout le site).
         .route("/sw.js", get(push::service_worker))
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
+        .route("/visite", post(settings::profile::visite_vue))
         .route("/settings/password", post(settings::set_password))
         // Réglages › Instance, pour l'administrateur
         .route(

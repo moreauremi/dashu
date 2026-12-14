@@ -164,6 +164,27 @@
   {% let tab_oob = false %}
   {% include "_tabbar.html" %}
 
+  {#- Visite guidée de la première connexion (app.js, « Visite guidée »).
+      Le serveur ne fait que la déclencher (`data-tour`) ; le texte des
+      étapes, la découpe et la bulle viennent de app.js. À la fin ou en
+      passant, `tour-done` fait envoyer POST /visite par htmx (jeton CSRF
+      repris de #app). -#}
+  {% if shell.tour %}
+  <div id="tour" class="tour" data-tour hidden hx-post="/visite" hx-trigger="tour-done" hx-swap="none">
+    <div class="tour-hole"></div>
+    <div class="tour-bubble" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-text" tabindex="-1">
+      <p class="tour-count"></p>
+      <h2 id="tour-title" class="tour-title"></h2>
+      <p id="tour-text" class="tour-text"></p>
+      <div class="tour-actions">
+        <button class="tour-skip" type="button" data-tour-skip>Passer la visite</button>
+        <button class="btn" type="button" data-tour-prev>Précédent</button>
+        <button class="btn btn-primary" type="button" data-tour-next>Suivant</button>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   {#- Barre de commandes « / » (app.js, « Barre de commandes ») : la saisie
       est complétée dans le navigateur, puis envoyée à POST /cmd. Le serveur
       répond par la page à ouvrir (en-tête HX-Location) ou par un message

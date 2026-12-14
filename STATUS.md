@@ -1135,6 +1135,17 @@ Décidée par Rémi le 13 décembre 2026 (SPEC, « Bascule entre les comptes de 
 - [x] `atelier-serveur` : marqueur présent, sans `--continue`, premier message fixe en dernier argument, marqueur retiré (un lien : le lien seul), `--continue` au démarrage suivant ; aucun `send-keys` hors de l'arrêt (Ctrl+C). Test : `tests/deploy/atelier.sh --section atelier-serveur`.
 - [ ] Sur place : `claude --remote-control "Chat (2)" --permission-mode auto "<message>"` ouvre bien la session avec ce premier message, visible dans l'app (la doc ne montre pas la combinaison) ; le marqueur survit à `systemctl restart` dans le LXC ; `atelier-bascule` dans le vrai conteneur ; notification reçue sur l'iPhone.
 
+## Visite guidée : avancement
+
+Demandée par Rémi le 14 décembre 2026 (SPEC, « dashu — Visite guidée »). Code et tests écrits sur la branche locale `bienvenue`, pas encore poussés.
+
+- [x] Un compte neuf reçoit `data-tour` ; après `POST /visite`, plus. Test : `visite::un_compte_neuf_recoit_la_visite_jusqu_a_ce_qu_il_la_termine`
+- [x] `POST /visite` sans jeton CSRF : 403, rien de marqué. Test : `visite::sans_jeton_csrf_rien_n_est_marque`
+- [x] Les comptes existants avant la migration `0039` la voient aussi une fois (décision de Rémi). Test : `visite::les_comptes_existants_a_la_migration_voient_la_visite_une_fois`
+- [x] La démo statique ne la lance pas (`Shell::tour` est faux avec la feature `demo`).
+- [ ] Rendu et comportement (découpe, bulle, Échap, flèches, focus) : vus sur captures Playwright (ordinateur et téléphone, deux thèmes) ; pas de test automatique du JavaScript.
+- [ ] Sur place, sur un vrai iPhone : la bulle et la découpe avec la barre d'onglets et la barre d'accueil.
+
 ## Écarts par rapport au cahier des charges
 
 - **Déploiement sans Docker.** La spec prévoyait Docker Compose (dashu + `cloudflared`). dashu tourne en binaire natif sous systemd dans un LXC, avec `cloudflared` installé comme service à côté : une couche de moins sur un vieux serveur. Le `Dockerfile` et le `docker-compose.yml` restent maintenus (l'image est construite par la CI) et décrits dans le README comme variante.

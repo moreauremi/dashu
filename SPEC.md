@@ -4000,3 +4000,53 @@ Dans `STATUS.md`, « Bascule entre les comptes de l'atelier : avancement ».
 
 1. dashu et l'atelier, par la validation Face ID (`atelier-valider`) : `deploy/atelier/` change, donc `creer.sh --sans-terminal` part aussi et installe `atelier-bascule` et le nouvel `atelier-serveur`. Aucun redémarrage des sessions n'est nécessaire : la bascule lance le nouveau script.
 2. Puis Rémi réinstalle l'agent de l'hôte à la console, avec le commit qui vient d'être mis en production (README, « Bascule entre les comptes de l'atelier »). Avant, le bouton range des souhaits qui expirent sans effet.
+
+# dashu — Visite guidée
+
+Dec 14, 2026 · @Rémi Moreau
+
+## Contexte
+
+Au premier lancement d'un compte, rien n'explique l'interface : espaces, outils, réglages. Rémi demande une visite guidée : tout est assombri sauf l'élément présenté, une bulle explique pas à pas, et on peut la passer.
+
+## Déclenchement
+
+- Un compte porte `users.visite_vue_le` (migration `0039`) : vide tant que la visite n'a pas été terminée ou passée, sinon la date (secondes Unix). Un compte, neuf ou ancien, part avec la colonne vide.
+- La migration ne marque **aucun** compte : décision de Rémi du 14 décembre 2026, tous les comptes, ceux qui existent déjà compris, voient la visite une fois, à leur prochaine page.
+- Le serveur ajoute `data-tour` à la page (`layout.html`) tant que la colonne est vide ; jamais dans la démo statique. `app.js` lance la visite dans `onPage`, une fois l'écran de lancement effacé.
+- `POST /visite` (session et jeton CSRF, comme les autres formulaires) range la date et répond 204. Le client l'envoie à la fin **et** quand on passe. Fermer l'onglet en cours de route ne marque rien : la visite repart à la page suivante.
+
+## Étapes
+
+Chaque étape vise un vrai élément de la page (découpe dans le fond assombri) et une bulle à côté. Si l'élément n'est pas visible (barre latérale repliée sur téléphone, page sans île), l'étape prend l'élément équivalent de la barre d'onglets, ou une bulle centrée ; un outil masqué dans l'espace n'a pas d'étape.
+
+1. Bienvenue (centrée).
+2. Les espaces (l'île) : comment en changer (clic ou toucher, balayage sur téléphone).
+3. Les notes.
+4. Les tâches et l'agenda.
+5. Les outils (conversions).
+6. Les réglages.
+7. Fin (centrée) : la barre de commandes (`/`) et où retrouver l'aide.
+
+La bulle porte le titre, une ou deux phrases, « Précédent », « Suivant » (« Terminer » à la fin), « Passer la visite » et le numéro (« 2 / 6 »). Texte en français, phrases courtes ; au toucher : « touche », pas « clique ».
+
+## Accessibilité et sécurité
+
+- `role="dialog"`, `aria-modal`, titre et texte reliés par `aria-labelledby` et `aria-describedby`. Le focus entre dans la bulle et revient à l'élément précédent à la fin. Échap passe la visite ; flèches gauche et droite changent d'étape.
+- Pas d'animation sous `prefers-reduced-motion` ni avec « réduire les animations » ; thèmes clair et sombre ; couleur d'accent lue dans `--accent`.
+- CSP inchangée : aucun style en ligne. La position de la découpe et de la bulle vient d'une feuille construite (`CSSStyleSheet` + `adoptedStyleSheets`), recalculée au redimensionnement et au défilement. Aucune dépendance.
+
+## Hors périmètre
+
+Bouton « revoir la visite » dans les réglages, visite par espace ou par page, statistiques.
+
+## Critères d'acceptation
+
+- [ ] Un compte neuf reçoit `data-tour` dans la page ; après `POST /visite`, plus.
+- [ ] `POST /visite` sans jeton CSRF est refusé et ne marque rien.
+- [ ] Un compte qui existait avant la migration la reçoit aussi à sa prochaine page, puis plus après `POST /visite`.
+- [ ] La démo statique ne la lance pas.
+- [ ] Fond assombri sauf l'élément présenté, bulle à côté, numéro d'étape, Précédent, Suivant, Passer.
+- [ ] Échap passe ; flèches changent d'étape ; focus dans la bulle puis rendu.
+- [ ] Sur téléphone, les étapes visent la barre d'onglets ou une bulle centrée, sans casser.
+- [ ] Thèmes clair et sombre lisibles ; aucun style en ligne (CSP).

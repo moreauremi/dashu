@@ -79,6 +79,8 @@ pub struct User {
     pub trash_days: i64,
     /// Génération des sessions du compte (voir [`EPOCH`]).
     pub session_epoch: i64,
+    /// La visite guidée n'a pas encore été terminée ni passée.
+    pub visite_a_voir: bool,
 }
 
 impl User {
@@ -182,6 +184,9 @@ pub struct Shell {
     pub launch: bool,
     /// Pas d'animation, réglé sur le compte (`data-motion` sur `#app`).
     pub reduce_motion: bool,
+    /// Lancer la visite guidée (`data-tour`, app.js) : première connexion du
+    /// compte, jamais dans la démo statique (rien à enregistrer).
+    pub tour: bool,
     /// Largeur (`normal`, `wide`) et police (`sans`, `serif`, `mono`) des notes.
     pub note_width: String,
     pub note_font: String,
@@ -240,6 +245,7 @@ impl Ctx {
             tools: self.tools.visible().collect(),
             launch: self.launch && self.user.launch_screen && !self.user.reduce_motion,
             reduce_motion: self.user.reduce_motion,
+            tour: self.user.visite_a_voir && !crate::DEMO,
             note_width: self.user.note_width.clone(),
             note_font: self.user.note_font.clone(),
             spellcheck: self.user.spellcheck,
@@ -391,7 +397,8 @@ impl FromRequestParts<AppState> for Ctx {
                       note_width, note_font,
                       spellcheck AS "spellcheck!: bool",
                       done_tasks, cal_start_hour, cal_end_hour, cal_week,
-                      trash_days, session_epoch
+                      trash_days, session_epoch,
+                      visite_vue_le IS NULL AS "visite_a_voir!: bool"
                FROM users WHERE id = ?"#,
             user_id
         )

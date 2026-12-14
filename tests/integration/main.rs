@@ -72,3 +72,4 @@ mod telechargeur;
 mod tools;
 mod validation;
 mod version;
+mod visite;

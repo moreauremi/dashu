@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET visite_vue_le = ? WHERE id = ? AND visite_vue_le IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "12181ea763cafe0298b259115b2c7c8482d8d193bab983f2f6affd44a102c4c3"
+}
