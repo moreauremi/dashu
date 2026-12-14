@@ -40,7 +40,7 @@ env:
   # relevée : le workflow s'arrête alors avec une erreur. Le job `rust` de
   # ci.yml lit cette ligne (format `  REVISION: <40 hexadécimaux>`, rien
   # d'autre sur la ligne) pour savoir quelle release télécharger.
-  REVISION: A_COMPLETER
+  REVISION: 614241f622f53c4eeff9890bdc4f31cfecc418b3
   # Versions figées de l'implémentation de référence (CPU seulement).
   TORCH: "2.7.1"
   TRANSFORMERS: "4.53.3"
