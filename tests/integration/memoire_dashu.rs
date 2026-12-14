@@ -1152,6 +1152,15 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
     assert!(module.contains("localStorage"));
     assert!(module.contains("prefers-reduced-motion"));
     assert!(module.contains("data-mem-dim"));
+    // La 3D place toutes les notes sur une sphère : départ de Fibonacci, puis
+    // reprojection sur la sphère à chaque pas.
+    for expected in [
+        "sphereRadius",
+        "fibonacciPoint",
+        "projectOnSphere(p, this.sphereR)",
+    ] {
+        assert!(module.contains(expected), "{expected}");
+    }
     // Commandes d'orbite : molette normalisée et pincement du trackpad sans
     // zoom de la page, clic droit sans menu, double-clic qui recadre, glisser
     // qui n'ouvre jamais une note, inclinaison bornée.

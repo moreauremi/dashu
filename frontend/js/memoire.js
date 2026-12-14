@@ -2,15 +2,17 @@
 //
 // Module ES écrit à la main, sans dépendance, sans WebGL : tout est dessiné
 // sur un <canvas> 2D. Les notes et leurs liens sont placés par une disposition
-// par forces (les nœuds se repoussent, les liens les rapprochent, un rappel
-// doux les garde dans le cadre), en deux dimensions ou en trois :
+// par forces (les nœuds se repoussent, les liens les rapprochent), en deux
+// dimensions ou en trois :
 //
-//   2D  déplacement, zoom à la souris, au doigt et au clavier ; un nœud se
-//       déplace en le glissant.
-//   3D  projection en perspective sur le même canvas : glisser fait tourner la
-//       scène (deux axes), la molette zoome, les nœuds lointains sont plus
-//       petits et plus pâles et on dessine du plus loin au plus proche. Une
-//       rotation lente tourne tant qu'on ne touche à rien.
+//   2D  un rappel doux garde les nœuds dans le cadre ; déplacement, zoom à la
+//       souris, au doigt et au clavier ; un nœud se déplace en le glissant.
+//   3D  toutes les notes sont posées sur la surface d'une même sphère, comme
+//       un globe : les forces s'exercent, puis chaque nœud est ramené sur la
+//       sphère. Projection en perspective sur le même canvas : glisser fait
+//       tourner la sphère (deux axes), la molette zoome, les nœuds lointains
+//       sont plus petits et plus pâles et on dessine du plus loin au plus
+//       proche. Une rotation lente tourne tant qu'on ne touche à rien.
 //
 // Le bouton « 2D / 3D » de l'en-tête de la carte ([data-mem-dim]) bascule ; le
 // choix est gardé dans localStorage. Un clic sur une note l'ouvre.
@@ -46,8 +48,14 @@ const COOLING = 0.985; // l'agitation baisse à chaque image
 const SETTLED = 0.02; // en dessous, la disposition est posée
 const MAX_NODES = 1500; // au-delà, on ne dessine que les plus liés
 
-// Vue 3D : une caméra d'orbite classique (comme les contrôles d'orbite habituels, ou
-// le graphe d'Obsidian). Le pivot est le barycentre du graphe ; la scène tourne
+// Vue 3D : les nœuds sont sur une sphère centrée à l'origine ; son rayon vient
+// du nombre de nœuds, pour que la surface offre SPHERE_SPACING pixels de côté
+// à chacun (les liens y sont un peu plus courts, SPHERE_REST).
+const SPHERE_SPACING = 56;
+const SPHERE_REST = 34;
+
+// Une caméra d'orbite classique (comme les contrôles d'orbite habituels, ou
+// le graphe d'Obsidian). Le pivot est le centre de la sphère ; la scène tourne
 // en platine (le glisser horizontal tourne autour de la verticale du monde, le
 // vertical incline, sans jamais retourner la scène).
 const YAW0 = 0.6; // angle de départ autour de l'axe vertical
@@ -67,6 +75,42 @@ const LABEL_MAX = 28; // caractères
 const MAX_LABELS = 160; // au-delà, seules les plus importantes sont tentées
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+/** Le rayon de la sphère pour `n` nœuds : 4πR² = n · SPHERE_SPACING². */
+function sphereRadius(n) {
+  return SPHERE_SPACING * Math.sqrt(Math.max(n, 1) / (4 * Math.PI));
+}
+
+/** Le point `i` sur `n` de la spirale de Fibonacci à la surface de la sphère de
+ *  rayon `R` : une répartition régulière, la même à chaque chargement. */
+function fibonacciPoint(i, n, R) {
+  const y = 1 - (2 * (i + 0.5)) / Math.max(n, 1);
+  const r = Math.sqrt(Math.max(0, 1 - y * y));
+  const angle = i * 2.399963; // l'angle d'or
+  return { x: Math.cos(angle) * r * R, y: y * R, z: Math.sin(angle) * r * R };
+}
+
+/** Ramène `p` sur la sphère de rayon `R` (au pôle s'il est au centre) et lui
+ *  retire sa vitesse radiale : il ne glisse plus que sur la surface. */
+function projectOnSphere(p, R) {
+  const d = Math.hypot(p.x, p.y, p.z);
+  if (d < 1e-6) {
+    p.x = 0;
+    p.y = R;
+    p.z = 0;
+    return;
+  }
+  const ux = p.x / d;
+  const uy = p.y / d;
+  const uz = p.z / d;
+  p.x = ux * R;
+  p.y = uy * R;
+  p.z = uz * R;
+  const radial = p.vx * ux + p.vy * uy + p.vz * uz;
+  p.vx -= radial * ux;
+  p.vy -= radial * uy;
+  p.vz -= radial * uz;
+}
 
 let current = null; // le graphe monté : { el, stop }
 
@@ -237,12 +281,12 @@ class Graph {
       nodes = [...nodes].sort((a, b) => (b.degre || 0) - (a.degre || 0)).slice(0, MAX_NODES);
     }
     const n = nodes.length;
-    nodes.forEach((node, i) => this.addNode(node.slug, node.title, node.type, !!node.epinglee, i, n));
+    nodes.forEach((node, i) => this.addNode(node.slug, node.title, node.type, !!node.epinglee, i));
     // Un lien vers une note absente : un nœud creux, qui n'ouvre rien.
     for (const [from, to] of links) {
       for (const slug of [from, to]) {
         if (!this.bySlug.has(slug) && this.nodes.length < MAX_NODES + 200) {
-          this.addNode(slug, slug, MISSING, false, this.nodes.length, n + 1);
+          this.addNode(slug, slug, MISSING, false, this.nodes.length);
         }
       }
     }
@@ -264,16 +308,16 @@ class Graph {
     this.nodes.forEach((node) => {
       node.radius = 4.5 + Math.sqrt(node.degree) * 1.7 + (node.pinned ? 1 : 0);
     });
+    // Tous les nœuds, notes absentes comprises, sur la sphère de départ.
+    this.sphereR = sphereRadius(this.nodes.length);
+    this.nodes.forEach((node, i) => Object.assign(node.p3, fibonacciPoint(i, this.nodes.length, this.sphereR)));
   }
 
-  addNode(slug, title, type, pinned, i, total) {
-    // Départ stable d'un chargement à l'autre : spirale en 2D, sphère de
-    // Fibonacci en 3D.
+  addNode(slug, title, type, pinned, i) {
+    // Départ stable d'un chargement à l'autre : spirale en 2D (la sphère de
+    // Fibonacci de la 3D est posée à la fin de `load`).
     const angle = i * 2.399963;
     const r2 = 26 * Math.sqrt(i + 1);
-    const y3 = 1 - (2 * (i + 0.5)) / Math.max(total, 1);
-    const r3 = Math.sqrt(Math.max(0, 1 - y3 * y3));
-    const big = 46 * Math.cbrt(total + 1);
     const node = {
       index: this.nodes.length,
       slug,
@@ -285,14 +329,7 @@ class Graph {
       fixed: false,
       side: "r", // où l'étiquette s'est posée la dernière fois
       p2: { x: Math.cos(angle) * r2, y: Math.sin(angle) * r2, z: 0, vx: 0, vy: 0, vz: 0 },
-      p3: {
-        x: Math.cos(angle) * r3 * big,
-        y: y3 * big,
-        z: Math.sin(angle) * r3 * big,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-      },
+      p3: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
       // Cache de la projection à l'écran (voir `projectAll`).
       sx: 0,
       sy: 0,
@@ -396,11 +433,9 @@ class Graph {
   /** Poids du rappel vers le centre sur chaque axe : plus faible sur le grand
    *  côté du cadre, pour que la disposition le remplisse au lieu de se tasser
    *  en rond au milieu. */
-  gravity(dim) {
+  gravity() {
     const m = Math.min(this.width, this.height);
-    const kx = (m / this.width) ** (dim === 3 ? 1.2 : 3.5);
-    const ky = (m / this.height) ** (dim === 3 ? 1.2 : 3.5);
-    return [GRAVITY * kx, GRAVITY * ky, GRAVITY * kx];
+    return [GRAVITY * (m / this.width) ** 3.5, GRAVITY * (m / this.height) ** 3.5];
   }
 
   tick(dim) {
@@ -448,7 +483,7 @@ class Graph {
       const dy = b.y - a.y;
       const dz = three ? b.z - a.z : 0;
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-      const rest = REST + Math.sqrt(na.degree + nb.degree) * 4;
+      const rest = three ? SPHERE_REST : REST + Math.sqrt(na.degree + nb.degree) * 4;
       const force = (d - rest) * SPRING * pull;
       const fx = (dx / d) * force;
       const fy = (dy / d) * force;
@@ -460,15 +495,27 @@ class Graph {
       b.vy -= fy;
       b.vz -= fz;
     }
-    const [gx, gy, gz] = this.gravity(dim);
+    if (three) {
+      // Ni rappel ni recentrage : la sphère fixe la place des nœuds.
+      for (const p of P) {
+        p.vx *= DAMPING;
+        p.vy *= DAMPING;
+        p.vz *= DAMPING;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.z += p.vz;
+        projectOnSphere(p, this.sphereR);
+      }
+      layout.alpha *= COOLING;
+      return;
+    }
+    const [gx, gy] = this.gravity();
     let cx = 0;
     let cy = 0;
-    let cz = 0;
     for (let i = 0; i < n; i += 1) {
       const p = P[i];
       p.vx -= p.x * gx * pull;
       p.vy -= p.y * gy * pull;
-      if (three) p.vz -= p.z * gz * pull;
       if (this.nodes[i].fixed) {
         p.vx = 0;
         p.vy = 0;
@@ -476,24 +523,19 @@ class Graph {
       } else {
         p.vx *= DAMPING;
         p.vy *= DAMPING;
-        p.vz *= DAMPING;
         p.x += p.vx;
         p.y += p.vy;
-        if (three) p.z += p.vz;
       }
       cx += p.x;
       cy += p.y;
-      cz += p.z;
     }
     // Recentrage : la disposition reste autour de l'origine.
     if (n) {
       cx /= n;
       cy /= n;
-      cz /= n;
       for (const p of P) {
         p.x -= cx;
         p.y -= cy;
-        if (three) p.z -= cz;
       }
     }
     layout.alpha *= COOLING;
@@ -555,27 +597,12 @@ class Graph {
     return Math.max(this.width, this.height) / 2 / Math.tan(FOV / 2);
   }
 
-  /** Cadre toute la scène en 3D : le pivot est remis au barycentre, au milieu
-   *  du cadre, et la caméra recule juste assez pour que tout tienne, quel que
-   *  soit l'angle de la rotation autour de la verticale. */
+  /** Cadre toute la scène en 3D : le pivot est le centre de la sphère, au
+   *  milieu du cadre, et la caméra recule juste assez pour que tout tienne,
+   *  quel que soit l'angle de la rotation autour de la verticale. */
   fit3() {
     const P = this.pos[3];
-    let cx = 0;
-    let cy = 0;
-    let cz = 0;
-    for (const p of P) {
-      cx += p.x;
-      cy += p.y;
-      cz += p.z;
-    }
-    const n = Math.max(P.length, 1);
-    let R = 1;
-    for (const p of P) {
-      p.x -= cx / n;
-      p.y -= cy / n;
-      p.z -= cz / n;
-      R = Math.max(R, Math.hypot(p.x, p.y, p.z));
-    }
+    const R = this.sphereR;
     const { cam } = this;
     cam.R = R;
     cam.x = 0;
