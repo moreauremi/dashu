@@ -49,6 +49,34 @@ pub async fn mettre_a_jour_note(
     mettre_a_jour(conn, NOTE, note_id, &voulus).await
 }
 
+/// Rattrapage du démarrage : une note non archivée sans aucun morceau
+/// (indexée avant la migration 0005 et inchangée depuis, donc jamais relue
+/// par le balayage) reçoit les siens. Le texte vient de `notes_fts` (titre
+/// et corps, ceux que l'indexation découpe) : le vault n'est pas relu. Une
+/// note au corps vide n'a pas de morceau : elle repasse à chaque démarrage,
+/// sans rien écrire. Rend le nombre de notes qui ont reçu des morceaux.
+pub async fn rattraper_notes(pool: &SqlitePool) -> sqlx::Result<usize> {
+    let manquantes: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT n.id, f.title, f.body FROM notes n JOIN notes_fts f ON f.rowid = n.id
+         WHERE n.archived_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM morceaux m WHERE m.source = ? AND m.ref = n.id)",
+    )
+    .bind(NOTE)
+    .fetch_all(pool)
+    .await?;
+    let mut tx = pool.begin().await?;
+    let mut rattrapees = 0;
+    for (id, titre, corps) in &manquantes {
+        let voulus = decouper(titre, corps);
+        if !voulus.is_empty() {
+            mettre_a_jour(&mut tx, NOTE, *id, &voulus).await?;
+            rattrapees += 1;
+        }
+    }
+    tx.commit().await?;
+    Ok(rattrapees)
+}
+
 /// Recalcule les morceaux d'un run : sa tâche (en tête de chaque morceau)
 /// et son rapport, jamais sa transcription. Même règle que pour les notes.
 /// Un run effacé perd les siens par le déclencheur `runs_efface`.

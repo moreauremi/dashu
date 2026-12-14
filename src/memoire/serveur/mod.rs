@@ -183,6 +183,10 @@ impl Service {
             .retention(crate::time::now(), RUNS_RETENTION_JOURS, RUNS_QUOTA_OCTETS)
             .await?;
         runs::rattraper_recherche(&service.pool, &service.runs).await?;
+        let notes = super::vecteurs::stockage::rattraper_notes(&service.pool).await?;
+        if notes > 0 {
+            tracing::info!(notes, "morceaux des notes d'avant la recherche vectorielle");
+        }
         Ok(service)
     }
 

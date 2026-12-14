@@ -563,6 +563,29 @@ mod tests {
             println!("{cos:.7} (écart max {ecart:.1e}) {}", t.texte);
             assert!(cos >= 0.999, "cosinus {cos} pour {}", t.texte);
         }
+        // Mémoire du service (étape 6) : le pic de mémoire résidente du
+        // processus après un lot de 16 passages assez longs pour être coupés
+        // à 512 jetons (le pire lot de la tâche de fond) et une question. La
+        // CI en fait une annotation « Mémoire du modèle » ; MemoryMax de
+        // deploy/memoire/memoire.service se règle sur cette mesure.
+        let passage = format!(
+            "passage: Note : {}",
+            "la grille de routage choisit le modèle et l'effort de chaque tâche. ".repeat(60)
+        );
+        let lot = vec![passage.as_str(); 16];
+        assert_eq!(e5.encoder(&lot).unwrap().len(), 16);
+        e5.encoder(&["query: quel modèle pour quelle tâche ?"])
+            .unwrap();
+        let status = std::fs::read_to_string("/proc/self/status").unwrap();
+        // VmHWM compte aussi les pages du fichier projeté (mmap), que le
+        // noyau peut reprendre ; RssAnon est la part qu'il ne peut pas reprendre.
+        for cle in ["VmHWM:", "VmRSS:", "RssAnon:", "RssFile:"] {
+            let ligne = status.lines().find(|l| l.starts_with(cle)).unwrap();
+            println!(
+                "mémoire du modèle, {}",
+                ligne.split_whitespace().collect::<Vec<_>>().join(" ")
+            );
+        }
     }
 
     #[test]

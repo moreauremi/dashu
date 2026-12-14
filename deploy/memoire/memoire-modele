@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Installe le modèle de la recherche vectorielle (multilingual-e5-small, SPEC
+# « Recherche vectorielle de la mémoire », étape 6). Lancé par memoire-update,
+# en root, avec le fichier d'empreintes de l'archive qu'il vient de vérifier :
+#
+#   memoire-modele <fichier d'empreintes>     (/opt/memoire/share/modele.sha256)
+#
+# - Les trois fichiers viennent de la release GitHub modele-e5-small-<REV> de
+#   dashu, en HTTPS seulement, sans jeton. Chaque SHA-256 est contrôlé contre
+#   le fichier d'empreintes (src/memoire/vecteurs/modele.sha256, celui que le
+#   binaire embarque, copié dans l'archive par la CI) : aucune empreinte
+#   n'est écrite ici.
+# - Téléchargement dans un dossier temporaire voisin, puis renommage : jamais
+#   un modèle à moitié écrit dans /opt/memoire/modele/<REV>. Déjà en place et
+#   conforme : rien n'est téléchargé.
+# - Puis MEMOIRE_MODELE=/opt/memoire/modele/<REV> dans memoire.env (une seule
+#   ligne MEMOIRE_MODELE) et les autres révisions sont effacées.
+# - Release absente, empreinte fausse, place insuffisante : un message, code
+#   1, rien ne change (memoire.env et le modèle déjà en place restent).
+#
+# Le service lit le dossier en lecture seule (ProtectSystem=strict).
+#
+# Pour les tests (tests/deploy/memoire.sh) : MEMOIRE_MODELE_URL (dossier de la
+# release ; tout protocole est alors permis), MEMOIRE_MODELE_RACINE et
+# MEMOIRE_ENV_FILE.
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+# Révision du modèle : les 8 premiers caractères de REVISION dans
+# .github/workflows/modele.yml (vérifié par tests/deploy/memoire.sh).
+REV=614241f6
+FICHIERS=(config.json tokenizer.json model.safetensors)
+# model.safetensors fait 470 Mo : 600 Mio libres au moins avant de télécharger
+# (l'ancienne révision reste là jusqu'au renommage).
+PLACE_MIO=600
+
+if [ -n "${MEMOIRE_MODELE_URL:-}" ]; then
+  URL="${MEMOIRE_MODELE_URL%/}"
+  PROTOCOLES=()
+else
+  URL="https://github.com/moreauremi/dashu/releases/download/modele-e5-small-$REV"
+  # GitHub redirige vers son stockage : en HTTPS aussi, jamais autre chose.
+  PROTOCOLES=(--proto '=https' --proto-redir '=https')
+fi
+RACINE="${MEMOIRE_MODELE_RACINE:-/opt/memoire/modele}"
+ENV_FILE="${MEMOIRE_ENV_FILE:-/etc/memoire/memoire.env}"
+DEST="$RACINE/$REV"
+PARTIEL="$RACINE/.$REV.partiel"
+
+EMPREINTES="${1:-}"
+if [ $# -ne 1 ] || [ ! -f "$EMPREINTES" ]; then
+  echo "Modèle : fichier d'empreintes absent (${EMPREINTES:-non donné}) : modèle non installé." >&2
+  exit 1
+fi
+# Seules comptent les lignes « <sha256>  <fichier> » des trois fichiers, une
+# par fichier ; les commentaires sont ignorés.
+ATTENDUES="$(grep -E '^[0-9a-f]{64}  (config\.json|tokenizer\.json|model\.safetensors)$' "$EMPREINTES" || true)"
+if [ "$(cut -d' ' -f3 <<<"$ATTENDUES" | sort -u | wc -l)" != 3 ] || [ "$(wc -l <<<"$ATTENDUES")" != 3 ]; then
+  echo "Modèle : $EMPREINTES ne donne pas une empreinte par fichier : modèle non installé." >&2
+  exit 1
+fi
+
+if [ -L "$RACINE" ] || [ -L "$ENV_FILE" ] || [ ! -f "$ENV_FILE" ]; then
+  echo "Modèle : $RACINE ou $ENV_FILE est un lien symbolique, ou $ENV_FILE manque : modèle non installé." >&2
+  exit 1
+fi
+
+# conforme <dossier> : les trois fichiers sont là, ordinaires, et justes.
+conforme() {
+  local f
+  if [ ! -d "$1" ] || [ -L "$1" ]; then return 1; fi
+  for f in "${FICHIERS[@]}"; do
+    if [ ! -f "$1/$f" ] || [ -L "$1/$f" ]; then return 1; fi
+  done
+  (cd "$1" && sha256sum --check --strict --quiet - <<<"$ATTENDUES") >/dev/null 2>&1
+}
+
+if conforme "$DEST"; then
+  echo "Modèle $REV déjà en place ($DEST)."
+else
+  install -d -m 755 "$RACINE"
+  LIBRE="$(df -Pk "$RACINE" | awk 'NR == 2 { print $4 }')"
+  if ! [[ "$LIBRE" =~ ^[0-9]+$ ]] || [ "$LIBRE" -lt $((PLACE_MIO * 1024)) ]; then
+    echo "Modèle : ${LIBRE:-?} Kio libres sous $RACINE, $PLACE_MIO Mio nécessaires : modèle non installé." >&2
+    exit 1
+  fi
+  rm -rf "$PARTIEL"
+  trap 'rm -rf "$PARTIEL"' EXIT
+  install -d -m 700 "$PARTIEL"
+  echo "Téléchargement du modèle $REV (470 Mo)..."
+  for f in "${FICHIERS[@]}"; do
+    if ! curl -fsSL "${PROTOCOLES[@]}" --retry 3 --max-filesize 1000000000 -o "$PARTIEL/$f" "$URL/$f"; then
+      echo "Modèle : $URL/$f introuvable (release absente ?) : modèle non installé." >&2
+      exit 1
+    fi
+  done
+  if ! conforme "$PARTIEL"; then
+    echo "Modèle : un fichier téléchargé ne correspond pas à son empreinte SHA-256 : modèle non installé." >&2
+    exit 1
+  fi
+  chmod 644 "${FICHIERS[@]/#/$PARTIEL/}"
+  chmod 755 "$PARTIEL"
+  rm -rf "$DEST"
+  mv "$PARTIEL" "$DEST"
+  trap - EXIT
+  echo "Modèle $REV installé ($DEST)."
+fi
+
+# Une seule ligne MEMOIRE_MODELE, réécrite d'un coup (mêmes droits).
+LIGNE="MEMOIRE_MODELE=$DEST"
+if ! grep -qxF "$LIGNE" "$ENV_FILE" || [ "$(grep -c '^MEMOIRE_MODELE=' "$ENV_FILE")" != 1 ]; then
+  (
+    umask 077
+    { grep -v '^MEMOIRE_MODELE=' "$ENV_FILE" || true; echo "$LIGNE"; } >"$ENV_FILE.new"
+  )
+  chmod --reference="$ENV_FILE" "$ENV_FILE.new"
+  chown --reference="$ENV_FILE" "$ENV_FILE.new"
+  mv -f "$ENV_FILE.new" "$ENV_FILE"
+  echo "$LIGNE réglé dans $ENV_FILE."
+fi
+
+# Les autres révisions (et un téléchargement abandonné) ne servent plus.
+find "$RACINE" -mindepth 1 -maxdepth 1 ! -name "$REV" -exec rm -rf {} +

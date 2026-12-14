@@ -1515,6 +1515,64 @@ async fn runs_d_avant_la_recherche_rattrapes_au_demarrage() {
     assert_eq!(morceaux, 1);
 }
 
+/// (note, numéro, vecteur présent) de chaque morceau de note.
+async fn morceaux_des_notes(pool: &sqlx::SqlitePool) -> Vec<(String, i64, bool)> {
+    sqlx::query_as(
+        "SELECT n.slug, m.numero, m.vecteur IS NOT NULL FROM morceaux m
+         JOIN notes n ON n.id = m.ref WHERE m.source = 'note' ORDER BY n.slug, m.numero",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn notes_d_avant_les_morceaux_rattrapees_au_demarrage() {
+    let m = Mem::new().await;
+    m.ecrire("sans-morceau", "reference", "A", "La grille de routage.")
+        .await;
+    m.ecrire("deja", "reference", "B", "Un vecteur déjà calculé.")
+        .await;
+    m.ecrire("vide", "reference", "C", "").await;
+    m.ecrire("archivee", "reference", "D", "Texte archivé.")
+        .await;
+    m.ok("archiver", json!({ "slug": "archivee" })).await;
+    let pool = &m.service.pool;
+    // Comme un index d'avant la migration 0005 : « sans-morceau » n'a plus
+    // rien ; « deja » garde son morceau, avec un vecteur.
+    sqlx::query(
+        "DELETE FROM morceaux WHERE source = 'note'
+         AND ref = (SELECT id FROM notes WHERE slug = 'sans-morceau')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE morceaux SET vecteur = zeroblob(1536), modele = 'test' WHERE source = 'note'",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let attendu = vec![
+        ("deja".to_string(), 0, true),
+        ("sans-morceau".to_string(), 0, false),
+    ];
+    let service = Service::ouvrir(m.config.clone()).await.unwrap();
+    assert_eq!(morceaux_des_notes(&service.pool).await, attendu);
+    let (texte,): (String,) = sqlx::query_as(
+        "SELECT m.texte FROM morceaux m JOIN notes n ON n.id = m.ref
+         WHERE m.source = 'note' AND n.slug = 'sans-morceau'",
+    )
+    .fetch_one(&service.pool)
+    .await
+    .unwrap();
+    assert!(texte.contains("grille de routage"), "{texte}");
+    // Idempotent : rien ne manque plus, un second démarrage ne change rien.
+    assert_eq!(stockage::rattraper_notes(&service.pool).await.unwrap(), 0);
+    let service = Service::ouvrir(m.config.clone()).await.unwrap();
+    assert_eq!(morceaux_des_notes(&service.pool).await, attendu);
+}
+
 // ---------------------------------------------------------------------
 // Étape 3 : relevés de quota et gardien
 // ---------------------------------------------------------------------
