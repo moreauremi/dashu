@@ -12,14 +12,13 @@ ExecStart=/usr/local/bin/dashu memoire
 Restart=on-failure
 RestartSec=3
 # Avec le modèle de vecteurs chargé (multilingual-e5-small, 470 Mo de poids
-# f32). Valeur provisoire (plan : 550 à 600 Mo résidents), à confirmer par la
-# mesure de la CI : annotation « Mémoire du modèle » du job rust (pic de
-# mémoire résidente du test reference_officielle). memoire-update réinstalle
+# f32). Valeur mesurée par la CI du 14 déc. 2026 avec le vrai modèle : pic
+# résident 1241 Mio, 732 Mio anonymes après calcul. memoire-update réinstalle
 # cette unité (daemon-reload) : une nouvelle valeur s'applique à la mise à jour.
-MemoryMax=768M
+MemoryMax=1536M
 # Avant la limite dure, une limite douce : le noyau récupère la mémoire du
 # service (pages de fichiers comprises) au lieu de le tuer à MemoryMax.
-MemoryHigh=704M
+MemoryHigh=1280M
 
 [Install]
 WantedBy=multi-user.target

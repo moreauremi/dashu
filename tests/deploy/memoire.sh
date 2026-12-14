@@ -82,8 +82,8 @@ grep -qxF 'Group=memoire' deploy/memoire/memoire.service || fail "memoire.servic
 grep -qxF 'EnvironmentFile=/etc/memoire/memoire.env' deploy/memoire/memoire.service || fail "memoire.service : EnvironmentFile"
 grep -qxF 'ExecStart=/usr/local/bin/dashu memoire' deploy/memoire/memoire.service || fail "memoire.service : ExecStart"
 grep -qxF 'Restart=on-failure' deploy/memoire/memoire.service || fail "memoire.service : Restart=on-failure"
-grep -qxF 'MemoryMax=768M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=768M"
-grep -qxF 'MemoryHigh=704M' deploy/memoire/memoire.service || fail "memoire.service : MemoryHigh=704M"
+grep -qxF 'MemoryMax=1536M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=1536M"
+grep -qxF 'MemoryHigh=1280M' deploy/memoire/memoire.service || fail "memoire.service : MemoryHigh=1280M"
 grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs' deploy/memoire/hardening.conf ||
   fail "hardening.conf : ReadWritePaths doit être exactement l'index, le vault et les runs"
 for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes RestrictSUIDSGID=yes \
@@ -506,8 +506,8 @@ systemctl is-enabled --quiet memoire-backup.timer || fail "sauvegarde nocturne n
 PID="$(systemctl show -p MainPID --value memoire)"
 ECOUTE="$(ss -ltnpH | grep "pid=$PID," | awk '{print $4}' | sort -u || true)"
 [ "$ECOUTE" = 127.0.0.1:3100 ] || fail "le service écoute sur : ${ECOUTE:-rien} (attendu : 127.0.0.1:3100 seulement)"
-# MemoryMax=768M pris en compte par systemd.
-[ "$(systemctl show -p MemoryMax --value memoire)" = 805306368 ] || fail "MemoryMax=768M"
+# MemoryMax=1536M pris en compte par systemd.
+[ "$(systemctl show -p MemoryMax --value memoire)" = 1610612736 ] || fail "MemoryMax=1536M"
 
 etape "2. Jetons"
 JETON_ECRITURE="$(creer_jeton claude ecriture)"
@@ -692,7 +692,7 @@ systemctl daemon-reload
 memoire-update | tee "$WORK/maj.log"
 grep -q "Déjà à jour" "$WORK/maj.log" || fail "même version : « déjà à jour » attendu"
 grep -q "Modèle de vecteurs non installé" "$WORK/maj.log" || fail "release du modèle absente : pas de message"
-[ "$(systemctl show -p MemoryMax --value memoire)" = 805306368 ] || fail "« déjà à jour » n'a pas remis l'unité (MemoryMax)"
+[ "$(systemctl show -p MemoryMax --value memoire)" = 1610612736 ] || fail "« déjà à jour » n'a pas remis l'unité (MemoryMax)"
 attendre_sante || fail "/health après « déjà à jour »"
 if grep -q '^MEMOIRE_MODELE=' /etc/memoire/memoire.env; then fail "MEMOIRE_MODELE réglé sans modèle"; fi
 
@@ -710,7 +710,7 @@ systemctl daemon-reload
 publier "$WORK/nouvelle.tar.gz"
 memoire-update | tee "$WORK/maj.log"
 grep -q "Mise à jour terminée" "$WORK/maj.log" || fail "mise à jour"
-[ "$(systemctl show -p MemoryMax --value memoire)" = 805306368 ] || fail "la mise à jour n'a pas posé l'unité (MemoryMax)"
+[ "$(systemctl show -p MemoryMax --value memoire)" = 1610612736 ] || fail "la mise à jour n'a pas posé l'unité (MemoryMax)"
 [ "$(/usr/local/bin/dashu version)" = "dashu 9.9.9 essai" ] || fail "nouvelle version non installée"
 [ "$(cat /etc/memoire/deployed-commit)" = essai ] || fail "deployed-commit"
 attendre_sante || fail "/health après la mise à jour"
