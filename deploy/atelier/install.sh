@@ -200,6 +200,9 @@ utilisateur_et_dossiers() {
   install -d -o root -g root -m 700 /etc/atelier/secrets
   # État lisible par atelier et ses hooks.
   install -d -o root -g root -m 755 /var/lib/atelier
+  # Le paquet du portfolio (atelier-portfolio code) : écrit par le gardien,
+  # lu par Claude ; dans un parent à root, que Claude ne peut pas remplacer.
+  install -d -o atelier-cles -g atelier-cles -m 755 /var/lib/atelier/portfolio
   # Taildrop n'est plus un chemin d'installation (constat I4) : l'ancien
   # dossier de réception part.
   rm -rf /var/lib/atelier/taildrop

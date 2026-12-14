@@ -1,82 +1,145 @@
 #!/usr/bin/env bash
-# Le portfolio est-il en ligne ? (SPEC, « Atelier », étape 9, décision D6,
-# changée par Rémi le 11 décembre 2026.)
+# Le portfolio depuis l'atelier (SPEC, « Atelier », étape 9, décision D6 du
+# 11 décembre 2026, puis « Le code du portfolio », décision de Rémi du
+# 14 décembre 2026 : « par le gardien »).
 #
-#   atelier-portfolio
+#   atelier-portfolio                     le site est-il en ligne ?
+#   atelier-portfolio code                main et atelier, lus maintenant, dans
+#                                         un paquet que Claude clone
+#   atelier-portfolio pousser <empreinte> ce commit sur la branche atelier,
+#                                         depuis le clone, sans force
+#   atelier-portfolio publier             demande à Rémi (iPhone, Face ID) de
+#                                         publier atelier sur main
 #
-# Aucun argument. Une seule requête HTTPS « GET » vers l'adresse fixe
+# Sans argument : une seule requête HTTPS « GET » vers l'adresse fixe
 # https://remim.me/, une ligne en réponse :
 #
 #   portfolio : en ligne (200, 180 ms)
 #   portfolio : hors ligne (délai dépassé)
 #   portfolio : hors ligne (503)
 #
-# Code de sortie : 0 si le site répond 2xx ou 3xx, 1 sinon, 2 si on lui passe
-# un argument. Ni clé, ni jeton, ni SSH, ni accès au conteneur portfolio :
-# le constat du 11 décembre est que ce conteneur n'a aucune commande SSH à
-# laquelle brancher l'atelier (la seule clé de l'utilisateur portfolio est
-# celle du Mac, avec git-shell) et que le pilote n'a qu'une API web à jeton.
-# Rémi veut seulement savoir si le site est en ligne.
+# Code de sortie : 0 si le site répond 2xx ou 3xx, 1 sinon, 2 pour une
+# demande refusée. curl est lancé sous « env -i » (aucune variable de
+# l'appelant : ni proxy, ni CURL_CA_BUNDLE, ni HOME) avec -q en premier
+# argument (pas de ~/.curlrc), HTTPS seulement, aucune redirection suivie,
+# pas de -k, 5 secondes au plus ; l'adresse est écrite ici.
 #
-# Choix : HORS du bac à sable (sandbox.excludedCommands), comme les autres
-# atelier-*. Raison : la solution « dans le bac à sable » demanderait
-# d'ajouter remim.me à sandbox.network.allowedDomains, ce qui ouvrirait ce
-# domaine à toutes les commandes de Claude (curl, git, pip…) pour une seule
-# requête de lecture. Hors du bac à sable, le réseau du bac à sable ne bouge
-# pas et la commande se limite à ce fichier de root :
-#   - appartient à root, PATH fixe, chemins absolus ;
-#   - curl est lancé sous « env -i » (aucune variable de l'appelant : ni
-#     proxy, ni CURL_CA_BUNDLE, ni HOME) avec -q en premier argument (pas de
-#     ~/.curlrc), HTTPS seulement, aucune redirection suivie, pas de -k,
-#     5 secondes au plus ;
-#   - l'adresse est écrite ici : aucun paramètre libre.
+# code, pousser, publier : par le gardien des clés (atelier-cles-appel), qui
+# seul détient la clé atelier-portfolio-git, limitée dans le conteneur
+# portfolio à une commande forcée (lecture du dépôt, écriture de la seule
+# branche atelier, jamais main). Pour pousser, comme atelier-push : un paquet
+# (bundle) préparé SANS exécuter git dans le clone (un dépôt nu temporaire
+# emprunte ses objets) ; ni le .git/config du clone, ni ses crochets, ni ses
+# variables ne jouent. Rien ne part en ligne sans le Face ID de Rémi.
 #
-# Les tests (tests/deploy/atelier.sh) en font une copie où CURL et URL sont
-# remplacés (sed) : ce script ne lit aucune variable d'environnement.
+# HORS du bac à sable (sandbox.excludedCommands), comme les autres atelier-* :
+# appartient à root, PATH fixe, chemins absolus, aucune variable de
+# l'appelant lue. Les tests (tests/deploy/atelier.sh) en font une copie où
+# CURL, URL, APPEL, GIT et CHEMINS sont remplacés (sed).
 set -euo pipefail
 set -f
-export PATH="/usr/bin:/bin"
+CHEMINS="/usr/bin:/bin"
+export PATH="$CHEMINS"
 export LC_ALL=C.UTF-8
+umask 077
 
 NOM=atelier-portfolio
 CURL=/usr/bin/curl
 URL="https://remim.me/"
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
+GIT=/usr/bin/git
 
-if [ $# -ne 0 ]; then
-  echo "$NOM : aucun argument (il dit seulement si le portfolio est en ligne)." >&2
+refuser() {
+  echo "$NOM : $1" >&2
+  echo "usage : atelier-portfolio | atelier-portfolio code | atelier-portfolio pousser <empreinte complète> | atelier-portfolio publier" >&2
   exit 2
-fi
+}
 
-code=0
-sortie="$(/usr/bin/env -i PATH="$PATH" LC_ALL=C.UTF-8 "$CURL" -q --silent \
-  --proto '=https' --max-redirs 0 --connect-timeout 5 --max-time 5 \
-  --output /dev/null --write-out '%{http_code} %{time_total}' "$URL" 2>/dev/null </dev/null)" || code=$?
+en_ligne() {
+  local code=0 sortie raison http duree entier frac ms
+  sortie="$(/usr/bin/env -i PATH="$PATH" LC_ALL=C.UTF-8 "$CURL" -q --silent \
+    --proto '=https' --max-redirs 0 --connect-timeout 5 --max-time 5 \
+    --output /dev/null --write-out '%{http_code} %{time_total}' "$URL" 2>/dev/null </dev/null)" || code=$?
 
-if [ "$code" -ne 0 ]; then
-  case "$code" in
-    28) raison="délai dépassé" ;;
-    6 | 7) raison="injoignable" ;;
-    35 | 51 | 58 | 60 | 77 | 83) raison="certificat ou TLS refusé" ;;
-    *) raison="erreur curl $code" ;;
-  esac
-  echo "portfolio : hors ligne ($raison)"
-  exit 1
-fi
+  if [ "$code" -ne 0 ]; then
+    case "$code" in
+      28) raison="délai dépassé" ;;
+      6 | 7) raison="injoignable" ;;
+      35 | 51 | 58 | 60 | 77 | 83) raison="certificat ou TLS refusé" ;;
+      *) raison="erreur curl $code" ;;
+    esac
+    echo "portfolio : hors ligne ($raison)"
+    exit 1
+  fi
 
-http="${sortie%% *}"
-duree="${sortie#* }"
-[[ "$http" =~ ^[0-9]{3}$ ]] && [[ "$duree" =~ ^[0-9]+\.?[0-9]*$ ]] || {
-  echo "portfolio : hors ligne (réponse illisible)"
+  http="${sortie%% *}"
+  duree="${sortie#* }"
+  if ! [[ "$http" =~ ^[0-9]{3}$ ]] || ! [[ "$duree" =~ ^[0-9]+\.?[0-9]*$ ]]; then
+    echo "portfolio : hors ligne (réponse illisible)"
+    exit 1
+  fi
+  entier="${duree%%.*}"
+  frac="${duree#*.}"
+  [ "$frac" != "$duree" ] || frac=0
+  ms=$((10#$entier * 1000 + 10#${frac:0:3}))
+
+  if [ "$http" -ge 200 ] && [ "$http" -lt 400 ]; then
+    echo "portfolio : en ligne ($http, $ms ms)"
+    exit 0
+  fi
+  echo "portfolio : hors ligne ($http)"
   exit 1
 }
-entier="${duree%%.*}"
-frac="${duree#*.}"
-[ "$frac" != "$duree" ] || frac=0
-ms=$((10#$entier * 1000 + 10#${frac:0:3}))
 
-if [ "$http" -ge 200 ] && [ "$http" -lt 400 ]; then
-  echo "portfolio : en ligne ($http, $ms ms)"
-  exit 0
-fi
-echo "portfolio : hors ligne ($http)"
-exit 1
+# pousser <empreinte> : comme atelier-push, vers la branche atelier du portfolio.
+pousser() {
+  local sha="$1" clone objets base b exclure=() code=0
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuser "empreinte complète de 40 caractères hexadécimaux attendue"
+  # Le clone : le dossier courant ou l'un de ses parents, avec un .git/objects
+  # ordinaire (ni lien, ni fichier .git qui renvoie ailleurs).
+  clone="$PWD"
+  while [ ! -d "$clone/.git/objects" ] || [ -L "$clone/.git" ] || [ -L "$clone/.git/objects" ]; do
+    [ "$(dirname "$clone")" != "$clone" ] || refuser "lance-moi depuis le clone du portfolio (aucun .git trouvé au-dessus de $PWD)"
+    clone="$(dirname "$clone")"
+  done
+  T="$(mktemp -d)"
+  trap 'rm -rf "$T"' EXIT
+  env -i HOME="$T" PATH="$CHEMINS" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null "$GIT" init -q --bare "$T/r"
+  objets="$(cd "$clone/.git/objects" && { pwd -W 2>/dev/null || pwd; })"
+  printf '%s\n' "$objets" >"$T/r/objects/info/alternates"
+  [ "$(g cat-file -t "$sha" 2>/dev/null)" = commit ] || refuser "commit $sha introuvable dans le clone $clone"
+
+  # Ce que le clone croit être main et atelier là-bas (le paquet d'atelier-portfolio
+  # code) : leurs objets ne repartent pas. Lus comme des données.
+  for b in main atelier; do
+    base=""
+    if [ -f "$clone/.git/refs/remotes/origin/$b" ]; then
+      IFS= read -r base <"$clone/.git/refs/remotes/origin/$b" || true
+    elif [ -f "$clone/.git/packed-refs" ]; then
+      base="$(grep -E "^[0-9a-f]{40} refs/remotes/origin/$b\$" "$clone/.git/packed-refs" | head -n 1 | cut -c1-40 || true)"
+    fi
+    if [[ "$base" =~ ^[0-9a-f]{40}$ ]] && [ "$(g cat-file -t "$base" 2>/dev/null)" = commit ] && [ "$base" != "$sha" ] &&
+      ! g merge-base --is-ancestor "$sha" "$base"; then
+      exclure+=("^$base")
+    fi
+  done
+  g update-ref refs/atelier/push "$sha"
+  g bundle create -q "$T/envoi.bundle" refs/atelier/push "${exclure[@]}" ||
+    refuser "paquet impossible à préparer (le commit manque d'objets ?)"
+  echo "$NOM : ${sha:0:7} → atelier du portfolio, par le gardien des clés"
+  "$APPEL" --paquet "portfolio pousser $sha" <"$T/envoi.bundle" || code=$?
+  exit "$code"
+}
+# git dans le dépôt temporaire : environnement vide, aucune configuration lue.
+g() {
+  env -i HOME="$T" PATH="$CHEMINS" LC_ALL=C.UTF-8 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null \
+    GIT_TERMINAL_PROMPT=0 "$GIT" -c core.hooksPath=/dev/null -c core.fsmonitor=false --git-dir="$T/r" "$@"
+}
+
+case "$#:${1:-}" in
+  0:) en_ligne ;;
+  1:code) exec "$APPEL" "portfolio code" ;;
+  1:publier) exec "$APPEL" "portfolio publier" ;;
+  2:pousser) pousser "$2" ;;
+  *) refuser "demande refusée : rien, code, publier ou pousser <empreinte>" ;;
+esac

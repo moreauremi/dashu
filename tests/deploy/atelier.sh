@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur bascule atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -553,6 +553,16 @@ EOF
     "atelier-c''i" "atelier-c''i journal" '"atelier-valider"' "'atelier-memoire' status" 'atelier-ci\ journal' \
     "atelier-cl''es-appel x" '/usr/local/lib/atelier/hooks/memoire-rel""eve.sh --cinq 1' "gi''t pu''sh origin v1"; do
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
+  done
+  # Le code du portfolio (14 décembre 2026) : trois formes de plus, rien d'autre.
+  for c in 'atelier-portfolio code; id' 'atelier-portfolio pousser main' 'atelier-portfolio pousser 0123456' \
+    'atelier-portfolio pousser 0123456789abcdef0123456789abcdef01234567 main' 'atelier-portfolio publier && id' \
+    'cd /srv/atelier/cache/portfolio && atelier-portfolio pousser 0123456789abcdef0123456789abcdef01234567' \
+    'atelier-portfolio code x' 'atelier-portfolio Publier' 'atelier-portfolio pousser $(git rev-parse HEAD)'; do
+    verifier_bash deny "$c"; n_cas=$((n_cas + 1))
+  done
+  for c in 'atelier-portfolio code' 'atelier-portfolio publier' ' atelier-portfolio pousser 0123456789abcdef0123456789abcdef01234567 '; do
+    verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
   # Formes permises, seules et telles quelles.
   for c in 'atelier-dashu status' 'atelier-dashu logs' 'atelier-dashu logs 120' 'atelier-memoire restart' \
@@ -1528,8 +1538,8 @@ EOF
   CURLS="$P/curl.log"
   mkdir -p "$P"
   grep -qx 'URL="https://remim.me/"' deploy/atelier/atelier-portfolio || fail "atelier-portfolio : l'adresse fixe a changé"
-  ! grep -qE 'atelier-cles-appel|ssh|APPEL=' deploy/atelier/atelier-portfolio ||
-    fail "atelier-portfolio : plus aucun gardien des clés ni SSH ici"
+  ! grep -qE '(^|[^-])ssh' deploy/atelier/atelier-portfolio || fail "atelier-portfolio : jamais de ssh ici (le gardien seul)"
+  grep -qx 'APPEL=/usr/local/lib/atelier/atelier-cles-appel' deploy/atelier/atelier-portfolio || fail "atelier-portfolio : client du gardien"
   cat > "$P/curl" << 'EOF'
 #!/usr/bin/env bash
 d="$(dirname "$0")"
@@ -1573,20 +1583,27 @@ EOF
   ! printf '%s\n' "${L[@]}" | grep -qxE -- '-k|--insecure|-L|--location|-x|--proxy|--config|-K' ||
     fail "atelier-portfolio : option de curl interdite"
   # Un argument, quel qu'il soit : refusé (code 2), aucune requête.
-  for a in etat status "" -v https://example.com 'x; id' --version; do
+  # Une demande hors liste : refusée (code 2), aucune requête, aucun gardien (APPEL, chemin de
+  # production, n'existe pas ici : un appel sortirait en 126 ou 127).
+  for a in etat status "" -v https://example.com 'x; id' --version pousser "code x" "publier x" CODE "pousser main"; do
     : > "$CURLS"
     executer bash "$P/atelier-portfolio" "$a"
     [ "$CODE" = 2 ] || fail "atelier-portfolio « $a » : refus attendu (code 2), code $CODE : $SORTIE"
     [ ! -s "$CURLS" ] || fail "atelier-portfolio « $a » : une requête est partie malgré le refus"
   done
-  executer bash "$P/atelier-portfolio" etat x
-  [ "$CODE" = 2 ] || fail "atelier-portfolio avec deux arguments : code $CODE"
-  ok "atelier-portfolio : en ligne (2xx, 3xx) ou hors ligne (4xx, 5xx, délai, TLS), curl -q sous env -i, un argument refusé"
+  for a in "etat x" "code x" "publier x" "pousser main" "pousser 0123" "pousser $(printf 'a%.0s' $(seq 1 41))" "pousser --force" \
+    "pousser +$(printf 'a%.0s' $(seq 1 40))"; do
+    # shellcheck disable=SC2086 # deux mots voulus
+    executer bash "$P/atelier-portfolio" $a
+    [ "$CODE" = 2 ] || fail "atelier-portfolio $a : code $CODE : $SORTIE"
+  done
+  ok "atelier-portfolio : en ligne (2xx, 3xx) ou hors ligne (4xx, 5xx, délai, TLS), curl -q sous env -i ; demandes hors liste refusées"
 
   # Le gardien lui-même refuse ce que les clients ne lui enverraient jamais.
   local d
   for d in "dashu status; id" "dashu epingler" "memoire restore" "portfolio status" "portfolio etat" "portfolio etat x" "jeton creer" \
-    "DASHU status" "push" "push 0123" "push main" "ssh dashu" "$(printf 'a%.0s' $(seq 1 130))"; do
+    "DASHU status" "push" "push 0123" "push main" "ssh dashu" "$(printf 'a%.0s' $(seq 1 130))" "portfolio" "portfolio code x" \
+    "portfolio publier x" "portfolio pousser" "portfolio pousser main" "portfolio pousser 0123" "portfolio deploy"; do
     : > "$FAUX/appels.log"
     CODE=0
     SORTIE="$(printf '%s\n' "$d" | bash "$T/atelier-cles-serveur" 2>/dev/null)" || CODE=$?
@@ -1600,7 +1617,7 @@ EOF
   [ "$CODE" = 1 ] || fail "clé absente : code $CODE"
   contient "$SORTIE" "relance creer.sh" "clé absente"
   [ ! -s "$FAUX/appels.log" ] || fail "clé absente : ssh lancé"
-  ok "gardien : 13 demandes refusées (code 2, aucun ssh), clé absente signalée"
+  ok "gardien : 20 demandes refusées (code 2, aucun ssh), clé absente signalée"
 }
 
 # Copies de test du gardien, de son client et des commandes : les constantes de
@@ -1613,20 +1630,21 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
     -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" -e "s#^URL_LECTURE=.*#URL_LECTURE=\"$T/github.git\"#" \
     -e "s#^URL_PUSH=.*#URL_PUSH=\"$T/github.git\"#" -e 's#^PROTO_LECTURE=.*#PROTO_LECTURE=file#' \
     -e 's#^PROTO_PUSH=.*#PROTO_PUSH=file#' -e "s#^CURL=.*#CURL=$FAUX/curl#" -e 's#^API=.*#API="http://api.invalide.test"#' \
+    -e "s#^URL_PORTFOLIO=.*#URL_PORTFOLIO=\"portfolio@portfolio:$T/repo.git\"#" -e "s#^PARTAGE=.*#PARTAGE=$T/partage#" \
     deploy/atelier/atelier-cles-serveur > "$T/atelier-cles-serveur"
   # Le faux socat : la « connexion » est le vrai serveur (copie), entrée et sortie comprises.
   printf '#!/usr/bin/env bash\nexec bash "%s"\n' "$T/atelier-cles-serveur" > "$FAUX/socat"
   chmod +x "$FAUX/socat"
   sed -e "s#^SOCKET=.*#SOCKET=$T/atelier-cles.sock#" -e "s#^SOCAT=.*#SOCAT=$FAUX/socat#" \
     -e 's#\[ -S "\$SOCKET" \]#[ -n "$SOCKET" ]#' deploy/atelier/atelier-cles-appel > "$T/atelier-cles-appel"
-  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider; do
+  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider atelier-portfolio; do
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
       "deploy/atelier/$n" > "$T/$n"
   done
   # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
   chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
-    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider"
-  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/run/atelier-cles/|github\.com:|https://api\.github\.com)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
+    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider" "$T/atelier-portfolio"
+  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/var/lib/atelier/portfolio|/srv/portfolio/|/run/atelier-cles/|github\.com:|https://api\.github\.com)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
     fail "copie de test : chemin de production non remplacé"
 }
 
@@ -1746,9 +1764,204 @@ section_gardien() {
   [ "$(grep -c '^BRANCHE=v1$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : branche non écrite en dur"
   grep -qF -- '-- push -q --no-verify --no-follow-tags "$URL_PUSH" "$sha:refs/heads/$BRANCHE"' deploy/atelier/atelier-cles-serveur ||
     fail "atelier-cles-serveur : la commande de push n'est plus la seule attendue"
-  ! grep -nE -- '--force|--mirror|--all|--tags|\+\$sha|\+refs/heads' deploy/atelier/atelier-cles-serveur | grep -v 'refs/remotes/origin' ||
+  # Seule exception : la lecture du portfolio dans le miroir du gardien (un fetch, pas un push).
+  ! grep -nE -- '--force|--mirror|--all|--tags|\+\$sha|\+refs/heads' deploy/atelier/atelier-cles-serveur | grep -v 'refs/remotes/origin' |
+    grep -vF 'fetch -q --prune --no-tags --no-recurse-submodules "$URL_PORTFOLIO" "+refs/heads/*:refs/heads/*"' ||
     fail "atelier-cles-serveur : une option de force ou d'envoi en masse"
   ok "gardien : paquet d'un autre commit, autre cible, autre refspec, paquet illisible ou vide refusés ; adresse, branche et refspec écrites en dur"
+}
+
+# ====================================================================
+# Section : portfolio (le code du portfolio, par le gardien des clés)
+# ====================================================================
+
+# De bout en bout, avec le vrai git : atelier-portfolio (copie) → client → gardien
+# (copie) → faux ssh → la vraie commande forcée (copie) → git receive-pack ou
+# upload-pack → le vrai crochet pre-receive, sur un dépôt nu local qui joue
+# /srv/portfolio/repo.git. Puis portfolio-publier (copie) sur ce dépôt.
+section_portfolio() {
+  local T FAUX G CL A B C D M X sorties="" r
+  etape "Portfolio : code, pousser (atelier seule, sans force, au-dessus de main), publier ; commande forcée, pre-receive, portfolio-publier"
+  T="$(nouveau_tmp)"
+  FAUX="$T/bin"
+  mkdir -p "$FAUX" "$T/cles/ssh" "$T/partage" "$T/crochets"
+  # Le faux ssh : note ses arguments, puis joue sshd : la commande demandée devient
+  # SSH_ORIGINAL_COMMAND, et seule la commande forcée (copie) tourne.
+  cat > "$FAUX/ssh" << EOF
+#!/usr/bin/env bash
+{ echo APPEL; printf '%s\n' "\$@"; } >> "$FAUX/appels.log"
+for c; do :; done
+export SSH_ORIGINAL_COMMAND="\$c"
+exec "$T/portfolio-atelier-git"
+EOF
+  chmod +x "$FAUX/ssh"
+  copies_gardien "$T" "$FAUX"
+  printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\ncanari-secret-cle\n-----END OPENSSH PRIVATE KEY-----\n' > "$T/cles/ssh/atelier-portfolio-git"
+  G="$T/repo.git"
+  sed -e "s#^DEPOT=.*#DEPOT=$G#" -e "s#^CROCHETS=.*#CROCHETS=$T/crochets#" -e "s#^GIT=.*#GIT=$(command -v git)#" \
+    -e "s#^export PATH=.*#export PATH=\"$PATH\"#" deploy/portfolio/portfolio-atelier-git > "$T/portfolio-atelier-git"
+  sed -e "s#^export PATH=.*#export PATH=\"$PATH\"#" deploy/portfolio/pre-receive > "$T/crochets/pre-receive"
+  chmod +x "$T/portfolio-atelier-git" "$T/crochets/pre-receive"
+  gitq() { git -c user.name=essai -c user.email=essai@x -c init.defaultBranch=main "$@"; }
+  # Le dépôt du conteneur, avec un post-receive (celui du Mac, qui republierait) : jamais lancé pour l'atelier.
+  gitq init -q --bare "$G"
+  printf '#!/bin/sh\ntouch %s/republie\n' "$T" > "$G/hooks/post-receive"
+  chmod +x "$G/hooks/post-receive"
+  gitq init -q "$T/source"
+  gitq -C "$T/source" commit -q --allow-empty -m "A : le site"
+  A="$(git -C "$T/source" rev-parse HEAD)"
+  GIT_ALLOW_PROTOCOL=file git -C "$T/source" push -q "$G" HEAD:refs/heads/main
+  rm -f "$T/republie"
+  # lancer <dossier> <arguments…> : la copie d'atelier-portfolio, depuis ce dossier.
+  lancer() {
+    executer bash -c 'cd "$1" && shift && bash "$@"' _ "$1" "$T/atelier-portfolio" "${@:2}"
+    sorties+="$SORTIE"
+  }
+  sur() { git -C "$G" rev-parse -q --verify "refs/heads/$1" || echo absent; }
+  # Une demande directe par la commande forcée, sans le gardien (comme le ferait la clé volée).
+  direct() { GIT_SSH_COMMAND="$FAUX/ssh" GIT_ALLOW_PROTOCOL=ssh git -C "$CL" push "portfolio@portfolio:$G" "$@" 2>&1 || true; }
+
+  # code : un paquet de main, lisible, que l'on clone.
+  lancer "$T" code
+  attendu_code 0 "atelier-portfolio code"
+  contient "$SORTIE" "main    : ${A:0:7} « A : le site »" "code"
+  contient "$SORTIE" "pas encore de branche" "code"
+  [ -f "$T/partage/portfolio.bundle" ] || fail "code : aucun paquet"
+  [ -z "$LINUX" ] || [ "$(stat -c %a "$T/partage/portfolio.bundle")" = 644 ] || fail "code : paquet non lisible (0644)"
+  lancer "$T" code
+  attendu_code 1 "second code dans les 20 s"
+  contient "$SORTIE" "un appel a eu lieu il y a" "second code"
+  CL="$T/clone"
+  GIT_ALLOW_PROTOCOL=file git clone -q "$T/partage/portfolio.bundle" "$CL"
+  [ "$(git -C "$CL" rev-parse HEAD)" = "$A" ] || fail "clone du paquet : HEAD n'est pas main"
+  grep -qx -- "$T/cles/ssh/atelier-portfolio-git" "$FAUX/appels.log" || fail "code : la clé du gardien n'est pas celle attendue"
+  grep -qx -- "StrictHostKeyChecking=yes" "$FAUX/appels.log" || fail "code : StrictHostKeyChecking"
+  grep -qx -- "BatchMode=yes" "$FAUX/appels.log" || fail "code : BatchMode"
+  ok "code : main lu par la clé du gardien, paquet 0644 cloné ; un appel toutes les 20 s"
+
+  # publier sans atelier en avance : rien.
+  lancer "$CL" publier
+  attendu_code 1 "publier sans atelier"
+  contient "$SORTIE" "rien à publier" "publier sans atelier"
+  [ ! -e "$T/cles/souhait-portfolio" ] || fail "publier sans atelier : souhait écrit"
+
+  # pousser B : sur atelier seulement, sans republier ; le .git/config du clone ne joue pas.
+  gitq -C "$CL" commit -q --allow-empty -m "B : nouvelle page"
+  B="$(git -C "$CL" rev-parse HEAD)"
+  git -C "$CL" config core.fsmonitor "touch $T/piege"
+  lancer "$CL" pousser "$B"
+  attendu_code 0 "pousser B"
+  contient "$SORTIE" "poussé ${B:0:7} « B : nouvelle page » sur atelier du portfolio" "pousser B"
+  [ "$(sur atelier) $(sur main)" = "$B $A" ] || fail "pousser B : atelier $(sur atelier), main $(sur main)"
+  [ ! -e "$T/republie" ] || fail "pousser B : le post-receive du dépôt (republication) a tourné"
+  [ ! -e "$T/piege" ] || fail "pousser B : un programme du clone a tourné"
+  git -C "$CL" config --unset core.fsmonitor
+  ok "pousser : B sur atelier, main intact, aucun crochet du dépôt ni programme du clone"
+
+  # publier : le souhait (une date, 0600), puis « trop tôt ».
+  lancer "$CL" publier
+  attendu_code 0 "publier"
+  contient "$SORTIE" "souhait de publication enregistré" "publier"
+  grep -qxE '[1-9][0-9]{9}' "$T/cles/souhait-portfolio" || fail "publier : souhait mal formé"
+  [ -z "$LINUX" ] || [ "$(stat -c %a "$T/cles/souhait-portfolio")" = 600 ] || fail "publier : souhait non 0600"
+  lancer "$CL" publier
+  attendu_code 1 "second publier"
+  contient "$SORTIE" "trop tôt" "second publier"
+  ok "publier : souhait écrit (date, 0600) seulement si atelier est en avance ; 10 minutes entre deux"
+
+  # main : refusé par le gardien et par le crochet ; force, suppression, deux références : refusées.
+  CODE=0
+  SORTIE="$(printf 'portfolio pousser %s main\n' "$B" | bash "$T/atelier-cles-serveur" 2>/dev/null)" || CODE=$?
+  contient "$SORTIE" "@@code 2" "gardien : pousser vers main"
+  r="$(direct "$B:refs/heads/main")"
+  contient "$r" "seule refs/heads/atelier" "commande forcée : main"
+  gitq -C "$CL" checkout -q -b autre "$A"
+  gitq -C "$CL" commit -q --allow-empty -m "X : histoire réécrite"
+  X="$(git -C "$CL" rev-parse HEAD)"
+  lancer "$CL" pousser "$X"
+  attendu_code 2 "pousser X (force)"
+  contient "$SORTIE" "ne descend pas d'atelier" "pousser X"
+  r="$(direct -f "$X:refs/heads/atelier")"
+  contient "$r" "jamais de force" "commande forcée : force"
+  r="$(direct ":refs/heads/atelier")"
+  [ "$(sur atelier)" = "$B" ] || fail "suppression : atelier a disparu ($r)"
+  r="$(direct "$B:refs/heads/autre")"
+  [ "$(sur autre)" = absent ] || fail "commande forcée : une autre branche est créée ($r)"
+  [ "$(sur atelier) $(sur main)" = "$B $A" ] || fail "un refus a modifié le dépôt"
+  [ ! -e "$T/republie" ] || fail "un refus a lancé le post-receive"
+  ok "main (gardien et crochet), force, suppression, autre branche : refusés ; dépôt intact"
+
+  # Un commit qui ne contient pas main (la veille a avancé main) : refusé ; fusionné : accepté.
+  gitq -C "$T/source" commit -q --allow-empty -m "M : veille"
+  M="$(git -C "$T/source" rev-parse HEAD)"
+  GIT_ALLOW_PROTOCOL=file git -C "$T/source" push -q "$G" HEAD:refs/heads/main
+  rm -f "$T/republie"
+  gitq -C "$CL" checkout -q main
+  gitq -C "$CL" commit -q --allow-empty -m "C : suite"
+  C="$(git -C "$CL" rev-parse HEAD)"
+  lancer "$CL" pousser "$C"
+  attendu_code 2 "pousser C (sans main)"
+  contient "$SORTIE" "ne descend pas de main" "pousser C"
+  rm -f "$T/cles/portfolio-code"
+  lancer "$CL" code
+  attendu_code 0 "code après la veille"
+  contient "$SORTIE" "atelier : ${B:0:7} « B : nouvelle page », ne contient pas main" "code après la veille"
+  GIT_ALLOW_PROTOCOL=file git -C "$CL" fetch -q origin
+  gitq -C "$CL" merge -q --no-edit origin/main
+  D="$(git -C "$CL" rev-parse HEAD)"
+  lancer "$CL" pousser "$D"
+  attendu_code 0 "pousser D (fusion de main)"
+  [ "$(sur atelier) $(sur main)" = "$D $M" ] || fail "pousser D : atelier $(sur atelier), main $(sur main)"
+  ok "un commit sans main : refusé ; après atelier-portfolio code, fetch et fusion : poussé"
+
+  # La commande forcée : rien d'autre que les deux demandes git du dépôt.
+  for r in "git-upload-pack '/etc'" "git-receive-pack '$G'; id" "git-upload-pack $G" "ls" "" "git-upload-archive '$G'" \
+    "git-receive-pack '$G/../repo.git'"; do
+    CODE=0
+    SSH_ORIGINAL_COMMAND="$r" bash "$T/portfolio-atelier-git" < /dev/null > /dev/null 2>&1 || CODE=$?
+    [ "$CODE" = 1 ] || fail "commande forcée « $r » : refus attendu, code $CODE"
+  done
+  ok "commande forcée : toute autre demande refusée"
+
+  # portfolio-publier, dans le conteneur, sous root : faux runuser, id et portfolio-deploy.
+  local PB="$T/publier-bin"
+  mkdir -p "$PB"
+  printf '#!/usr/bin/env bash\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' > "$PB/runuser"
+  printf '#!/usr/bin/env bash\necho 0\n' > "$PB/id"
+  printf '#!/usr/bin/env bash\necho deploy >> "%s/deploys"\nexit "$(cat "%s/deploy-code" 2>/dev/null || echo 0)"\n' "$T" "$T" > "$PB/portfolio-deploy"
+  chmod +x "$PB"/*
+  sed -e "s#^DEPOT=.*#DEPOT=$G#" -e "s#^export PATH=.*#export PATH=\"$PB:$PATH\"#" deploy/portfolio/portfolio-publier > "$T/portfolio-publier"
+  executer bash "$T/portfolio-publier" lire
+  attendu_code 0 "portfolio-publier lire"
+  [ "$(sed -n 1,4p <<< "$SORTIE" | tr '\n' ' ')" = "main $M atelier $D avance oui total 3 " ] || fail "lire : $SORTIE"
+  [ "$(sed -n 5p <<< "$SORTIE")" = "$D Merge remote-tracking branch 'origin/main'" ] || fail "lire : premier commit : $SORTIE"
+  for r in "" "publier" "publier main" "publier ${D:0:7}" "lire x" "deploy"; do
+    # shellcheck disable=SC2086 # mots voulus
+    executer bash "$T/portfolio-publier" $r
+    attendu_code 2 "portfolio-publier « $r »"
+  done
+  executer bash "$T/portfolio-publier" publier "$X"
+  attendu_code 1 "publier X (pas une avance rapide)"
+  [ "$(sur main)" = "$M" ] || fail "publier X : main a bougé"
+  [ ! -e "$T/deploys" ] || fail "publier X : republication lancée"
+  executer bash "$T/portfolio-publier" publier "$D"
+  attendu_code 0 "publier D"
+  [ "$(sur main)" = "$D" ] || fail "publier D : main $(sur main)"
+  [ "$(wc -l < "$T/deploys")" = 1 ] || fail "publier D : une republication attendue"
+  [ ! -e "$T/republie" ] || fail "publier D : le post-receive a tourné (republication en double)"
+  executer bash "$T/portfolio-publier" publier "$D"
+  attendu_code 0 "publier D de nouveau"
+  contient "$SORTIE" "déjà main" "publier D de nouveau"
+  git -C "$G" update-ref refs/heads/main "$M"
+  echo 5 > "$T/deploy-code"
+  executer bash "$T/portfolio-publier" publier "$D"
+  attendu_code 1 "republication en échec"
+  contient "$SORTIE" "a échoué (code 5)" "republication en échec"
+  ok "portfolio-publier : lire, publier en avance rapide seulement puis une republication, échec dit"
+
+  absent "$sorties" "canari-secret-cle" "sorties de l'atelier"
+  absent "$sorties" "PRIVATE KEY" "sorties de l'atelier"
+  ok "aucune clé dans les sorties"
 }
 
 # ====================================================================
@@ -3542,7 +3755,11 @@ runuser_cmd() { # runuser_cmd <ctid> -u <utilisateur> -- <commande…>
       exit 0
       ;;
     sh) shift; sh_c "$c" "$u" "$@" ;;
-    /usr/local/bin/atelier-portfolio) [ ! -e "$ST/portfolio-hors-ligne" ] || exit 1; exit 0 ;;
+    /usr/local/bin/atelier-portfolio)
+      # « code » : le gardien lit le dépôt du portfolio ; sans argument : le site en ligne ?
+      if [ "${2:-}" = code ]; then [ ! -e "$ST/portfolio-code-ko" ]; else [ ! -e "$ST/portfolio-hors-ligne" ]; fi
+      exit $?
+      ;;
     claude) [ ! -f "$ST/non-connecte" ]; exit $? ;; # claude auth status
     /usr/local/bin/atelier-*) exit 0 ;;
   esac
@@ -3557,12 +3774,16 @@ dans() { # dans <ctid> <commande…>
     getent)
       case "${2:-}" in
         hosts) exit 0 ;;
-        passwd) echo "$3:x:1001:1001::/home/$3:/bin/bash"; exit 0 ;;
+        passwd)
+          if [ -e "$ST/portfolio-git-shell" ]; then echo "$3:x:1001:1001::/home/$3:/usr/bin/git-shell"; else echo "$3:x:1001:1001::/home/$3:/bin/bash"; fi
+          exit 0
+          ;;
       esac
       ;;
     test)
       case "${2:-}" in
         -c | -x) exit 0 ;;
+        -d) [ "${3:-}" != /srv/portfolio/repo.git ] || [ ! -e "$ST/sans-depot-portfolio" ]; exit $? ;;
         -s)
           case "${3:-}" in
             /etc/atelier/secrets/*) [ -f "$ST/secret-$(basename "$3")" ]; exit $? ;;
@@ -3656,6 +3877,9 @@ done
 case "\$url" in
   https://raw.githubusercontent.com/moreauremi/dashu/[0-9a-f]*/deploy/memoire/memoire-admin)
     cat "$ICI/deploy/memoire/memoire-admin" > "\${sortie:-/dev/stdout}"
+    ;;
+  https://raw.githubusercontent.com/moreauremi/dashu/[0-9a-f]*/deploy/portfolio/*)
+    cat "$ICI/deploy/portfolio/\${url##*/}" > "\${sortie:-/dev/stdout}"
     ;;
   *) echo "faux curl : adresse non prévue : \$url" >&2; exit 22 ;;
 esac
@@ -3859,16 +4083,25 @@ section_creer() {
   grep -qE '^restrict,from="100\.64\.0\.7",command="/usr/local/sbin/dashu-admin" ssh-ed25519 [A-Za-z0-9+/]+ atelier-dashu-admin$' "$ak" || fail "authorized_keys de dashu : $(cat "$ak")"
   grep -qE '^restrict,from="100\.64\.0\.7",command="/usr/local/sbin/memoire-admin" ssh-ed25519 [A-Za-z0-9+/]+ atelier-memoire-admin$' "$ST/ct-124/root/.ssh/authorized_keys" || fail "authorized_keys de la mémoire"
   grep -q 'moi@pc' "$ST/ct-124/root/.ssh/authorized_keys" || fail "la clé de Rémi dans la mémoire a disparu"
-  # Le portfolio n'a plus de clé : rien n'est écrit chez lui (seule la ligne de Rémi y reste), ni clé, ni clé d'hôte.
-  [ "$(cat "$ST/ct-126/home/portfolio/.ssh/authorized_keys")" = "$(cat "$ST0/ct-126/home/portfolio/.ssh/authorized_keys")" ] ||
-    fail "authorized_keys du portfolio modifié"
-  ! journal | grep -qE '^pct exec 126' || fail "creer.sh a touché au conteneur portfolio : $(journal | grep -E '^pct exec 126' | head -n 3)"
-  [ ! -e "$ST/key-atelier-portfolio" ] || fail "une clé atelier-portfolio a été créée"
-  ! grep -q portfolio "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : le portfolio ne devrait plus y figurer"
+  # Le portfolio (7 bis) : la clé atelier-portfolio-git, pour l'utilisateur portfolio, à commande
+  # forcée ; la ligne du Mac reste ; les trois scripts de CE commit posés ; clé d'hôte notée.
+  ak="$ST/ct-126/home/portfolio/.ssh/authorized_keys"
+  grep -q 'moi@pc' "$ak" || fail "la clé du Mac dans le portfolio a disparu"
+  grep -qE '^restrict,from="100\.64\.0\.7",command="/usr/local/sbin/portfolio-atelier-git" ssh-ed25519 [A-Za-z0-9+/]+ atelier-portfolio-git$' "$ak" ||
+    fail "authorized_keys du portfolio : $(cat "$ak")"
+  [ "$(wc -l < "$ak" | tr -d ' ')" = 2 ] || fail "authorized_keys du portfolio : deux lignes attendues : $(cat "$ak")"
+  cmp -s deploy/portfolio/portfolio-atelier-git "$ST/ct-126/usr/local/sbin/portfolio-atelier-git" || fail "portfolio-atelier-git posé diffère"
+  cmp -s deploy/portfolio/pre-receive "$ST/ct-126/usr/local/lib/portfolio-atelier/crochets/pre-receive" || fail "pre-receive posé diffère"
+  cmp -s deploy/portfolio/portfolio-publier "$ST/ct-126/usr/local/sbin/portfolio-publier" || fail "portfolio-publier posé diffère"
+  journal | grep -qF "raw.githubusercontent.com/moreauremi/dashu/$COMMIT_ESSAI/deploy/portfolio/pre-receive" ||
+    fail "pre-receive ne vient pas du commit donné"
+  grep -q "^portfolio ssh-ed25519 " "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : portfolio manque"
+  contient "$SORTIE" "atelier-portfolio code répond" "essai du code du portfolio"
+  grep -qE '✔ 7b\. ' <<< "$SORTIE" || fail "premier passage : 7b doit être en ✔ : $SORTIE"
   contient "$SORTIE" "atelier-portfolio : le portfolio est en ligne" "essai du portfolio"
   grep -q "^dashu ssh-ed25519 " "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : dashu manque"
   grep -q "^memoire ssh-ed25519 " "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "known_hosts : memoire manque"
-  ok "premier passage : clés créées, jetons rangés sans affichage, deux cibles autorisées (from=IP, commande forcée), ligne d'Hermès intacte, rien écrit chez le portfolio, aucun ✘"
+  ok "premier passage : clés créées, jetons rangés sans affichage, trois cibles autorisées (from=IP, commande forcée), lignes d'Hermès et du Mac intactes, scripts du portfolio de ce commit, aucun ✘"
   # I8 : memoire-admin du commit donné, posé comme un fichier, jamais exécuté sur l'hôte.
   cmp -s deploy/memoire/memoire-admin "$ST/ct-124/usr/local/sbin/memoire-admin" || fail "memoire-admin posé diffère de celui du commit"
   journal | grep -qF "curl -fsSL --retry 3 -o" || fail "memoire-admin n'a pas été téléchargé"
@@ -3902,7 +4135,7 @@ section_creer() {
   lancer_creer "$ST"
   [ "$CODE" = 0 ] || fail "relance : code $CODE : $SORTIE"
   ! grep -q '✘' <<< "$SORTIE" || fail "relance : un ✘ : $SORTIE"
-  for n in 2 3 4 5 6 7 8 9 10; do
+  for n in 2 3 4 5 6 7 7b 8 9 10; do
     grep -qE "✔ $n\\. .*\(déjà fait\)" <<< "$SORTIE" || fail "relance : l'étape $n n'est pas « déjà fait » : $SORTIE"
   done
   [ "$(compte 'pct create')" = 0 ] && [ "$(compte '^memoire-jeton creer')" = 0 ] && [ "$(compte '^memoire-jeton revoquer')" = 0 ] &&
@@ -3924,6 +4157,25 @@ section_creer() {
   contient "$SORTIE" "le portfolio ne répond pas" "portfolio hors ligne : avertissement"
   absent "$SORTIE" "le portfolio est en ligne" "portfolio hors ligne"
   ok "portfolio hors ligne : avertissement seulement, étape 7 en ✔, code 0"
+
+  # -------- Le code du portfolio : gardien muet (règle Tailscale sans portfolio:22), shell
+  # git-shell, dépôt absent : ✘ 7b avec la raison ; git-shell et dépôt absent : aucune clé autorisée.
+  nouvel_etat portfolio-code-ko
+  : > "$ST/portfolio-code-ko"
+  lancer_creer "$ST"
+  [ "$CODE" != 0 ] || fail "atelier-portfolio code muet : code 0"
+  recap_ko 7b
+  contient "$SORTIE" "portfolio:22" "atelier-portfolio code muet : la règle Tailscale est citée"
+  for n in portfolio-git-shell sans-depot-portfolio; do
+    nouvel_etat "$n"
+    printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIautre0123456789abcdef moi@pc\n' > "$ST/ct-126/home/portfolio/.ssh/authorized_keys"
+    : > "$ST/$n"
+    lancer_creer "$ST"
+    [ "$CODE" != 0 ] || fail "$n : code 0"
+    recap_ko 7b
+    ! grep -q atelier-portfolio-git "$ST/ct-126/home/portfolio/.ssh/authorized_keys" || fail "$n : la clé a été autorisée"
+  done
+  ok "code du portfolio : gardien muet, shell git-shell ou dépôt absent : ✘ 7b avec la raison, aucune clé autorisée sans dépôt ni shell"
 
   # -------- authorized_keys : une ligne de l'atelier qui change est remplacée, Hermès reste.
   nouvel_etat cle-changee

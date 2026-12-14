@@ -629,7 +629,7 @@ dashu-valideur etat
 
 La dernière commande doit montrer « bascules des dernières 24 heures : 0 sur 6 ». Avant cette réinstallation, le bouton range des souhaits qui expirent sans effet (aucune notification).
 
-**Validation des mises à jour sur l'iPhone, la page** (`deploy/valider/`, étape 5 de la livraison). Une page web sans dépendance (`index.html`, `valider.js`, `valider.css`), servie à `https://valider.dashu.dev` par GitHub Pages **depuis un dépôt à part**, `moreauremi/dashu-valider`, que seul Rémi écrit : ni dashu ni l'atelier ne peuvent changer ce qu'elle affiche. Elle lit la demande chez dashu (`https://app.dashu.dev/validation/<id>`), calcule elle-même le SHA-256 des octets reçus (c'est le challenge de la passkey), affiche l'encadré (commit, titre, empreinte, actions, `deploy/` avec `creer.sh` en rouge, lien vers le diff) et n'active **Oui** qu'après l'avoir affiché ; Oui demande Face ID, Non n'envoie qu'un refus. Elle refuse de s'afficher dans un cadre, et refuse une demande mal formée ou qui contient un caractère invisible. Son pied de page montre l'**empreinte de la page** (SHA-256 des trois fichiers, 16 caractères en 4 groupes) : un repère contre une publication oubliée, pas une preuve (une page piégée peut afficher la bonne). Le seul contrôle qui fait foi est `verifier.sh`. Les adresses (`app.dashu.dev`, `valider.dashu.dev`, le dépôt) sont des constantes en tête de `valider.js` et de l'agent de l'hôte ; une autre installation les change.
+**Validation des mises à jour sur l'iPhone, la page** (`deploy/valider/`, étape 5 de la livraison). Une page web sans dépendance (`index.html`, `valider.js`, `valider.css`), servie à `https://valider.dashu.dev` par GitHub Pages **depuis un dépôt à part**, `moreauremi/dashu-valider`, que seul Rémi écrit : ni dashu ni l'atelier ne peuvent changer ce qu'elle affiche. Elle lit la demande chez dashu (`https://app.dashu.dev/validation/<id>`), calcule elle-même le SHA-256 des octets reçus (c'est le challenge de la passkey), affiche l'encadré (commit, titre, empreinte, actions, `deploy/` avec `creer.sh` en rouge, lien vers le diff) et n'active **Oui** qu'après l'avoir affiché ; Oui demande Face ID, Non n'envoie qu'un refus. Une demande du portfolio (depuis le 14 décembre 2026) s'affiche « Portfolio : publier <commit> ? », avec ses commits depuis `main`, sans CI, sans `deploy/` ni lien vers GitHub ; la page refuse l'action `portfolio` mêlée à une mise à jour. Elle refuse de s'afficher dans un cadre, et refuse une demande mal formée ou qui contient un caractère invisible. Son pied de page montre l'**empreinte de la page** (SHA-256 des trois fichiers, 16 caractères en 4 groupes) : un repère contre une publication oubliée, pas une preuve (une page piégée peut afficher la bonne). Le seul contrôle qui fait foi est `verifier.sh`. Les adresses (`app.dashu.dev`, `valider.dashu.dev`, le dépôt) sont des constantes en tête de `valider.js` et de l'agent de l'hôte ; une autre installation les change.
 
 Les deux scripts sont en **bash** : sous Windows, les lancer dans **Git Bash** (pas dans PowerShell 5.1, ni dans le `bash` de WSL, qui ne voit pas les mêmes dossiers) ; le Mac convient aussi. Les commandes `git` ordinaires peuvent se lancer dans PowerShell, une par ligne (pas de `&&` en PowerShell 5.1).
 
@@ -1171,7 +1171,7 @@ Pour un homelab différent, une variable d'environnement : `ATELIER_PONT` (pont 
 
 ### Deux gestes uniques (une fois pour toutes)
 
-**Règle d'accès Tailscale.** Elle limite l'atelier à ce dont il a besoin : la mémoire (443 et 22) et dashu (22). Le portfolio n'y figure pas : `atelier-portfolio` joint remim.me par Internet, pas par le tailnet. Sans elle, l'atelier joint tout le tailnet. Dans la console de Tailscale (login.tailscale.com) :
+**Règle d'accès Tailscale.** Elle limite l'atelier à ce dont il a besoin : la mémoire (443 et 22), dashu (22) et le portfolio (22, pour le dépôt git, depuis le 14 décembre 2026 : seul le gardien des clés s'en sert, avec une clé à commande forcée). Sans elle, l'atelier joint tout le tailnet. Dans la console de Tailscale (login.tailscale.com) :
 
 1. **Access controls** : dans l'éditeur de la politique (« JSON editor »), ajouter les blocs ci-dessous. `creer.sh` les affiche avec les vraies adresses de dashu et memoire (lues sur le tailnet, étape 4b) : copier ceux de l'écran. Si la politique contient encore la règle par défaut `{"action": "accept", "src": ["*"], "dst": ["*:*"]}`, la **remplacer** par la première règle ci-dessous (`*` laisserait tout passer à l'atelier). S'il y a déjà des blocs `tagOwners`, `hosts` ou `acls`, ajouter les lignes dedans plutôt que d'en créer de nouveaux.
 
@@ -1179,13 +1179,16 @@ Pour un homelab différent, une variable d'environnement : `ATELIER_PONT` (pont 
 "tagOwners": { "tag:atelier": ["autogroup:admin"] },
 "hosts": {
   "dashu": "100.x.y.z",
-  "memoire": "100.x.y.z"
+  "memoire": "100.x.y.z",
+  "portfolio": "100.x.y.z"
 },
 "acls": [
   { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
-  { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22"] }
+  { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"] }
 ]
 ```
+
+Une règle posée avant le 14 décembre 2026 : ajouter seulement la ligne `"portfolio": "100.x.y.z"` dans `hosts` (l'adresse de la machine `portfolio`, page **Machines**, ou celle qu'affiche `creer.sh`) et `"portfolio:22"` à la fin de `dst`, puis **Save**.
 
 2. **Save**.
 3. **Machines** : ligne `atelier`, menu `⋯` tout à droite, **Edit ACL tags**, ajouter `tag:atelier`, **Save**.
@@ -1229,6 +1232,30 @@ atelier-secret GITHUB_TOKEN
 7. **Coller** le jeton (rien ne s'affiche, c'est normal) et appuyer sur **Entrée**. La commande répond « GITHUB_TOKEN rangé chez le gardien des clés » ; elle refuse tout ce qui ne commence pas par `github_pat_`. À l'expiration (la commande de Claude le dit : « GitHub refuse le jeton »), créer un autre jeton et retaper la même commande : elle remplace l'ancien.
 
 Au pire (s'il fuyait ou si Claude était détourné), ce jeton lit les journaux des runs du dépôt, relance, annule ou supprime des runs et leurs journaux, supprime des artefacts et des caches, désactive un workflow et lance un workflow qui accepte `workflow_dispatch` ; il ne pousse aucun code, ne lit aucun secret du dépôt ni aucun autre dépôt, et ne touche ni aux réglages ni aux clés. Le risque dure jusqu'à l'expiration choisie à l'étape 2. Le couper : supprimer le jeton sur GitHub, ou `rm /var/lib/atelier-cles/github-token` dans le conteneur.
+
+**Le code du portfolio** (décision de Rémi du 14 décembre 2026 : « par le gardien »). Claude lit le dépôt du portfolio (`/srv/portfolio/repo.git` du conteneur `portfolio`) et pousse sur sa seule branche `atelier` ; `main` (ce qui est en ligne) ne bouge qu'après ton Face ID. Gestes, **dans cet ordre**, une fois, avec `C` = un commit relu de `v1` qui contient ce travail (le même pour tous) :
+
+1. **Tailscale** : ajouter `portfolio` et `portfolio:22` à la règle de l'atelier (voir « Règle d'accès Tailscale » juste au-dessus).
+2. **La page de validation** : la republier depuis `C` (section « Validation des mises à jour sur l'iPhone, la page » : `publier.sh --commit C`, envoi, `verifier.sh --commit C`). L'ancienne page refuse une demande « portfolio » (« Demande mal formée ») : rien ne se fait, mais tu ne peux pas valider.
+3. **dashu et l'atelier à `C`** : la mise à jour ordinaire, sur l'iPhone (`atelier-valider`, Oui) ou `atelier-dashu update` puis la commande de création de l'atelier. dashu accepte alors les demandes « portfolio », et `creer.sh` (étape 7 bis) fait tout le reste dans le conteneur `portfolio`, par `pct`, sans que tu touches à une clé : il pose les trois scripts de `C` (`/usr/local/sbin/portfolio-atelier-git`, la commande forcée ; `/usr/local/lib/portfolio-atelier/crochets/pre-receive`, le crochet des seuls envois de l'atelier ; `/usr/local/sbin/portfolio-publier`, que seul l'hôte lance), fait générer la clé `atelier-portfolio-git` chez le gardien des clés, ajoute dans `~portfolio/.ssh/authorized_keys` la ligne `restrict,from="<IP de l'atelier>",command="/usr/local/sbin/portfolio-atelier-git" … atelier-portfolio-git` (la ligne du Mac ne bouge pas), note la clé d'hôte du portfolio et essaie `atelier-portfolio code`. Relancé, il ne refait rien. À la main, sur l'hôte Proxmox (`root@pve`), la même commande que d'habitude :
+
+```bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier/creer.sh" | bash -s -- --commit "$C"
+```
+
+4. **L'agent de l'hôte** (il propose la publication et l'exécute après ton Oui ; il ne se met jamais à jour seul), sur l'hôte Proxmox :
+
+```bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/hote/installer.sh" | bash -s -- --commit "$C"
+```
+
+Le récapitulatif de `creer.sh` doit montrer `✔ 7b.`. Un `✘ 7b` dit pourquoi : conteneur `portfolio` arrêté, dépôt absent, `portfolio:22` manquant dans la règle Tailscale, ou shell de connexion `git-shell` pour l'utilisateur `portfolio` (sshd lance la commande forcée par ce shell, que `git-shell` refuserait : `usermod -s /bin/sh portfolio` dans le conteneur ; la clé du Mac garde `git-shell` par sa propre commande forcée).
+
+**À vérifier sur place** (non essayé) : que `portfolio-deploy` est dans le `PATH` du conteneur et se lance sous l'utilisateur `portfolio`, comme le fait le pilote ; que le SSH du conteneur est OpenSSH avec `~portfolio/.ssh/authorized_keys` (pas Tailscale SSH) ; que l'historique du dépôt passe `git fsck` (le gardien et le crochet vérifient les objets).
+
+Au pire (si Claude était détourné) : il lit tout le dépôt du portfolio, écrit la branche `atelier` (jamais `main`, jamais en force, jamais une suppression), et demande une publication que tu peux refuser. Il ne lance ni `portfolio-deploy` ni le pilote, et ne lit rien d'autre dans le conteneur.
 
 ### 2. Au quotidien
 
@@ -1308,7 +1335,7 @@ atelier-valider
 ```
 
 - **Push** : `atelier-push <empreinte>`, depuis le clone, sans clic (décision de Rémi du 12 décembre 2026 : sa garde est la validation sur l'iPhone avant toute mise en production). Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
-- **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit seulement si le site est en ligne, sans clé. Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude.
+- **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit sans argument si le site est en ligne (une requête HTTPS, sans clé) ; avec `code`, `pousser <empreinte>` ou `publier`, elle passe par le gardien et la clé `atelier-portfolio-git` (voir « Le code du portfolio » ci-dessus). Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude.
 
 ```bash
 atelier-dashu status
@@ -1322,7 +1349,13 @@ atelier-memoire status
 atelier-portfolio
 ```
 
-`atelier-dashu` et `atelier-memoire` acceptent `status`, `logs [N]`, `restart`, `update`, `update-status` et `backup` ; jamais d'épinglage, de jeton ni de restauration. `update` ne demande aucun clic (décision de Rémi du 12 décembre 2026 : ses seules validations passent par dashu, sur l'iPhone) : c'est le secours d'`atelier-valider`, la voie normale. `atelier-portfolio` ne prend aucun argument : une seule requête HTTPS vers `https://remim.me/`, une ligne en réponse (`portfolio : en ligne (200, 180 ms)` ou `portfolio : hors ligne (délai dépassé)`), code 0 si le site répond 2xx ou 3xx, 1 sinon. Il n'a ni clé, ni jeton, ni accès au conteneur du portfolio (décision du 11 décembre 2026). La clé vers dashu est à part de celle d'Hermès.
+`atelier-dashu` et `atelier-memoire` acceptent `status`, `logs [N]`, `restart`, `update`, `update-status` et `backup` ; jamais d'épinglage, de jeton ni de restauration. `update` ne demande aucun clic (décision de Rémi du 12 décembre 2026 : ses seules validations passent par dashu, sur l'iPhone) : c'est le secours d'`atelier-valider`, la voie normale. `atelier-portfolio` sans argument : une seule requête HTTPS vers `https://remim.me/`, une ligne en réponse (`portfolio : en ligne (200, 180 ms)` ou `portfolio : hors ligne (délai dépassé)`), code 0 si le site répond 2xx ou 3xx, 1 sinon. Ses trois actions, sans clic :
+
+- `atelier-portfolio code` : le gardien lit `main` et `atelier` dans le conteneur (dans son propre miroir, `/var/lib/atelier-cles/portfolio.git`), puis range un paquet git (bundle) de ces deux branches dans `/var/lib/atelier/portfolio/portfolio.bundle` (0644, dossier à `atelier-cles` dans un parent à root : Claude le lit et le clone, sans pouvoir l'écrire). Le gardien n'exécute jamais git dans un dossier que Claude peut écrire. Un appel toutes les 20 secondes au plus.
+- `atelier-portfolio pousser <empreinte>`, depuis le clone du portfolio : comme `atelier-push`, exactement ce commit sur `atelier`, sans force ; refusé s'il ne descend pas de `main` ou de l'ancien `atelier`. Dans le conteneur, la commande forcée ne laisse passer que `git-upload-pack` et `git-receive-pack` de `/srv/portfolio/repo.git`, et pour la seconde, ses propres crochets (`core.hooksPath`) : le `pre-receive` n'accepte que `refs/heads/atelier`, une référence par envoi, ni suppression ni force, toujours au-dessus de `main` ; aucun `post-receive` du dépôt ne tourne, donc un envoi de l'atelier ne republie jamais le site.
+- `atelier-portfolio publier` : un souhait (une date, `/var/lib/atelier-cles/souhait-portfolio`), seulement si `atelier` est en avance sur `main`, un toutes les 10 minutes. L'agent de l'hôte (`dashu-valideur`) le lit, lance `portfolio-publier lire` dans le conteneur, et dépose la demande « portfolio : publier <commit> » (commits de `main..atelier`, 20 au plus). Ton Oui (Face ID) lance `portfolio-publier publier <commit>` en root par `pct exec` : `main` avance jusqu'à ce commit (avance rapide seulement, refusée si `main` a bougé entre-temps), puis `portfolio-deploy` republie. Plafond partagé avec les mises à jour (10 demandes par 24 heures) ; une seule demande à la fois : une publication attend la réponse à une mise à jour de dashu, et inversement.
+
+La clé vers dashu est à part de celle d'Hermès.
 
 - **CLAUDE.md global** : il vit dans l'atelier, un par profil (`/srv/atelier/profils/<compte>/CLAUDE.md`). Claude ne peut le modifier qu'avec un clic. Sa version de référence est la note `claude-md-global` de la mémoire, que l'orchestrateur du PC met à jour quand le CLAUDE.md du PC change : au démarrage d'une session, si elle diffère, Claude montre les différences à Rémi et la recopie avec un clic. Rien ne s'installe tout seul (Taildrop n'est plus utilisé).
 - **Serveurs MCP et profil** : `/etc/claude-code/managed-mcp.json` déclare le seul serveur `memoire` ; Claude Code ignore tout autre serveur (profil, `.mcp.json`, plugin) et ne charge pas les connecteurs de claude.ai du compte (dashu, etc.) dans l'atelier. Dans un profil, Claude ne modifie que `CLAUDE.md` (avec un clic) ; ses plans vont dans `/srv/atelier/code/<compte>/plans`.
@@ -1356,6 +1389,12 @@ memoire-jeton revoquer atelier
 memoire-jeton revoquer atelier-auto
 ```
 
+- **Vers le dépôt du portfolio**, dans le conteneur portfolio, en root (la ligne du Mac reste) :
+
+```bash
+sed -i '/ atelier-portfolio-git$/d' ~portfolio/.ssh/authorized_keys
+```
+
 - **Le push GitHub** : supprimer la clé de déploiement `atelier-deploy` dans les réglages du dépôt (Settings, Deploy keys). Rien d'autre ne change.
 - **Le jeton GitHub de la CI** : le supprimer dans les réglages de GitHub (Developer settings, Fine-grained tokens), ou, dans le conteneur `atelier`, en root : `rm /var/lib/atelier-cles/github-token`. `atelier-ci journal` et `atelier-ci relancer` s'arrêtent ; le suivi (`atelier-ci`), le push et le reste ne changent pas.
 
@@ -1369,7 +1408,7 @@ Sans serveur ni jeton réel, sous Git Bash ou Linux (il faut `bash`, `curl`, `jq
 bash tests/deploy/atelier.sh
 ```
 
-Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, usage de la conversation principale (nombres seulement, rien recompté), CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `valider` (`atelier-valider` jusqu'au gardien : le souhait, 10 minutes entre deux, tout argument refusé ; le hook la laisse passer seule et telle quelle), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
+Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, usage de la conversation principale (nombres seulement, rien recompté), CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `portfolio` (`atelier-portfolio code`, `pousser`, `publier` de bout en bout avec le vrai git : gardien, faux ssh, vraie commande forcée et vrai `pre-receive` sur un dépôt local ; `main`, force, suppression, autre branche, commit hors de `main` refusés ; aucun crochet du dépôt lancé ; `portfolio-publier` en avance rapide seulement ; aucune clé dans les sorties), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `valider` (`atelier-valider` jusqu'au gardien : le souhait, 10 minutes entre deux, tout argument refusé ; le hook la laisse passer seule et telle quelle), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
 
 ```bash
 sudo bash tests/deploy/atelier.sh --archive dashu-amd64-linux.tar.gz

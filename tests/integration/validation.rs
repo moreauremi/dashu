@@ -265,6 +265,15 @@ async fn validation_deposer() {
                 .replace("\"memoire\"", "\"redemarrage\"")
                 .into_bytes(),
         ),
+        // portfolio va seule, jamais avec une mise à jour de dashu.
+        (
+            bonne.clone(),
+            expire.clone(),
+            String::from_utf8(valable.clone())
+                .unwrap()
+                .replace("\"memoire\"", "\"portfolio\"")
+                .into_bytes(),
+        ),
     ];
     for (id, expire, octets) in cas {
         let refus = cli(&app, &["deposer", &id, &expire], &octets).await;

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Commande forcée de la clé « atelier-portfolio-git » (SPEC, « Atelier »,
+# « Le code du portfolio », décision de Rémi du 14 décembre 2026). Dans le
+# conteneur portfolio, à root, 0755, posée par creer.sh (étape 7b) ; la ligne
+# de ~portfolio/.ssh/authorized_keys est :
+#
+#   restrict,from="<IP Tailscale de l'atelier>",command="/usr/local/sbin/portfolio-atelier-git" ssh-ed25519 … atelier-portfolio-git
+#
+# La clé privée n'existe que chez le gardien des clés de l'atelier
+# (utilisateur atelier-cles). Deux demandes, et seulement ces deux octets
+# pour octets (ce que git envoie pour l'adresse portfolio@portfolio:<dépôt>) :
+#
+#   git-upload-pack '/srv/portfolio/repo.git'     lecture (fetch)
+#   git-receive-pack '/srv/portfolio/repo.git'    écriture, branche atelier seule
+#
+# Les crochets du dépôt ne jouent pas pour cette clé : core.hooksPath pointe
+# sur un dossier à root qui ne contient que pre-receive (refs/heads/atelier
+# seule, ni suppression, ni force, toujours au-dessus de main). Aucun
+# post-receive ne tourne donc pour l'atelier : son envoi ne republie jamais
+# le site, quel que soit le crochet du dépôt. Les envois du Mac (sa propre
+# clé, git-shell) ne passent pas par ici et ne changent pas.
+set -euo pipefail
+set -f
+export PATH="/usr/bin:/bin"
+export LC_ALL=C
+
+DEPOT=/srv/portfolio/repo.git
+CROCHETS=/usr/local/lib/portfolio-atelier/crochets
+GIT=/usr/bin/git
+ENVOI_MAX=$((256 * 1024 * 1024))
+
+case "${SSH_ORIGINAL_COMMAND:-}" in
+  "git-upload-pack '$DEPOT'")
+    exec "$GIT" -c core.hooksPath="$CROCHETS" upload-pack --strict "$DEPOT"
+    ;;
+  "git-receive-pack '$DEPOT'")
+    exec "$GIT" -c core.hooksPath="$CROCHETS" -c receive.fsckObjects=true -c receive.denyDeletes=true \
+      -c receive.denyNonFastForwards=true -c receive.maxInputSize="$ENVOI_MAX" receive-pack "$DEPOT"
+    ;;
+esac
+echo "portfolio-atelier-git : demande refusée (seuls git-upload-pack et git-receive-pack de $DEPOT)." >&2
+exit 1

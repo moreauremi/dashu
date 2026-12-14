@@ -25,7 +25,14 @@
 #                                                          seules validations passent par
 #                                                          dashu, sur l'iPhone ; secours
 #                                                          de atelier-valider)
-#      atelier-portfolio                                 → rien
+#      atelier-portfolio [code|publier]                  → rien
+#      atelier-portfolio pousser <40 caractères hexadécimaux>
+#                                                        → rien (sans clic, décision de
+#                                                          Rémi du 14 décembre 2026 : le
+#                                                          gardien n'écrit que la branche
+#                                                          atelier du portfolio, sans
+#                                                          force ; publier n'est qu'un
+#                                                          souhait : Face ID sur l'iPhone)
 #      atelier-push <40 caractères hexadécimaux>         → rien (sans clic, décision de
 #                                                          Rémi du 12 décembre 2026 : le
 #                                                          gardien borne le push à v1, sans
@@ -110,7 +117,7 @@ c="${c%"${c##*[![:blank:]]}"}"
 
 ADMIN='^atelier-(dashu|memoire) (status|restart|update-status|backup|logs( [0-9]{1,3})?)$'
 MAJ='^atelier-(dashu|memoire) update$'
-PORTFOLIO='^atelier-portfolio$'
+PORTFOLIO='^atelier-portfolio( code| publier| pousser [0-9a-f]{40})?$'
 PUSH='^atelier-push ([0-9a-f]{40})$'
 CI='^atelier-ci( journal| relancer)?$'
 VALIDER='^atelier-valider$'
@@ -120,4 +127,4 @@ if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c 
   exit 0
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."

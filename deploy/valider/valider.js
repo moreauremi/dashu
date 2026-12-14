@@ -24,7 +24,12 @@ const ACTIONS = {
   memoire: "Mémoire : memoire-update, dans le conteneur memoire.",
   dashu: "dashu : dashu-update, dans le conteneur dashu (quelques secondes de coupure).",
   atelier: "Atelier : creer.sh en root sur l'hôte Proxmox ; Chat (1) et Chat (2) sont coupés.",
+  portfolio: "Portfolio : main avance jusqu'à ce commit (avance rapide seulement), puis portfolio-deploy republie remim.me.",
 };
+// Une publication du portfolio (décision de Rémi du 14 décembre 2026) : dépôt
+// « portfolio » (le dépôt git du conteneur, pas GitHub), action portfolio
+// seule, ni CI, ni deploy/, ni lien.
+const PORTFOLIO = "portfolio";
 const ETATS = {
   added: "ajouté", removed: "supprimé", modified: "modifié", renamed: "renommé",
   copied: "copié", changed: "changé", unchanged: "inchangé", autre: "autre",
@@ -111,7 +116,8 @@ function lireDemande(octets, id) {
   forme("identifiant autre que celui de l'adresse", d.id === id);
   forme("cree", entier(d.cree));
   forme("expire", entier(d.expire) && d.expire > d.cree);
-  forme("depot", d.depot === DEPOT);
+  const portfolio = d.depot === PORTFOLIO;
+  forme("depot", d.depot === DEPOT || portfolio);
   texte("branche", d.branche, 64, 1);
   forme("branche", /^[A-Za-z0-9._/-]+$/.test(d.branche));
   forme("commit", hex40(d.commit));
@@ -120,6 +126,9 @@ function lireDemande(octets, id) {
   forme("run", entier(d.run));
   forme("actions", Array.isArray(d.actions) && d.actions.length >= 1 && d.actions.length <= 3);
   forme("actions", d.actions.every((a, i) => typeof a === "string" && Object.hasOwn(ACTIONS, a) && d.actions.indexOf(a) === i));
+  // L'action portfolio va seule, et seulement avec le dépôt portfolio.
+  forme("actions", portfolio === (d.actions.length === 1 && d.actions[0] === PORTFOLIO));
+  forme("actions", portfolio || !d.actions.includes(PORTFOLIO));
   forme("commits", Array.isArray(d.commits) && d.commits.length <= 20);
   for (const c of d.commits) {
     forme("commits", objet(c) && typeof c.sha === "string" && /^[0-9a-f]{7}$/.test(c.sha));
@@ -134,7 +143,8 @@ function lireDemande(octets, id) {
     forme("deploy (portée)", typeof f.portee === "string" && Object.hasOwn(PORTEES, f.portee));
   }
   forme("deploy_total", entier(d.deploy_total) && d.deploy_total >= d.deploy.length);
-  forme("lien", d.lien === `https://github.com/${DEPOT}/compare/${d.depuis}...${d.commit}`);
+  forme("lien", portfolio ? d.lien === "" : d.lien === `https://github.com/${DEPOT}/compare/${d.depuis}...${d.commit}`);
+  if (portfolio) forme("deploy", d.deploy_total === 0 && d.run === 0);
   if (Date.now() / 1000 >= d.expire) refus("Cette demande a expiré. Il n'y a rien à valider.");
   return d;
 }
@@ -165,10 +175,13 @@ function quand(secondes) {
 // ---------- L'encadré (textContent seulement) ----------
 
 function afficher(d) {
-  $("demande-titre").textContent = `Mettre à jour vers ${d.commit.slice(0, 7)} ?`;
+  const portfolio = d.depot === PORTFOLIO;
+  $("demande-titre").textContent = portfolio
+    ? `Portfolio : publier ${d.commit.slice(0, 7)} ?`
+    : `Mettre à jour vers ${d.commit.slice(0, 7)} ?`;
   $("commit-titre").textContent = d.titre;
   $("commit-sha").textContent = d.commit;
-  $("ci").textContent = `CI verte, run n° ${d.run}`;
+  $("ci").textContent = portfolio ? "Branche atelier du portfolio, en avance sur main (pas de CI)." : `CI verte, run n° ${d.run}`;
   $("actions").replaceChildren(...d.actions.map((a) => el("li", ACTIONS[a])));
 
   const n = d.commits_total;
@@ -194,7 +207,7 @@ function afficher(d) {
   $("deploy-vide").hidden = d.deploy_total > 0;
 
   $("lien").setAttribute("href", d.lien);
-  $("lien").hidden = false;
+  $("lien").hidden = portfolio;
   $("valable").textContent = `Valable jusqu'à ${quand(d.expire)}.`;
   message("Lis l'encadré, puis choisis.");
   $("demande").hidden = false;

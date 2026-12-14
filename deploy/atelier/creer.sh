@@ -27,6 +27,9 @@
 #       sans jamais passer par l'écran ;
 #    7. les clés SSH à commande forcée vers dashu et la mémoire,
 #       générées sous atelier-cles (le gardien des clés), jamais sous atelier ;
+#       7 bis : le code du portfolio (conteneur « portfolio ») : commande
+#       forcée, crochet pre-receive et portfolio-publier de ce commit posés,
+#       clé atelier-portfolio-git autorisée pour l'utilisateur portfolio ;
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
 #    9. les services et les timers ; 9 bis : le bac à sable complet (jamais
 #       le mode « imbriqué », qui laisserait Claude en sortir) ;
@@ -505,11 +508,12 @@ regle_tailscale() {
   "tagOwners": { "tag:atelier": ["autogroup:admin"] },
   "hosts": {
     "dashu": "$(ip_de dashu)",
-    "memoire": "$(ip_de memoire)"
+    "memoire": "$(ip_de memoire)",
+    "portfolio": "$(ip_de portfolio)"
   },
   "acls": [
     { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
-    { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22"] }
+    { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"] }
   ]
 EOF
   echo
@@ -740,13 +744,92 @@ poser_cles() {
     sous_atelier /usr/local/bin/atelier-memoire status </dev/null >/dev/null 2>&1 &&
       ok "atelier-memoire status répond" || { warn "atelier-memoire status ne répond pas."; tous=1; }
   fi
-  # Le portfolio n'a ni clé ni accès : une seule requête HTTPS vers remim.me.
-  # Un site qui ne répond pas avertit seulement, sans mettre l'étape en ✘ (il
+  # Le site en ligne : une seule requête HTTPS vers remim.me (le code du
+  # portfolio est l'étape 7 bis). Un site qui ne répond pas avertit seulement, sans mettre l'étape en ✘ (il
   # peut être arrêté pour une autre raison ; rien ici ne dépend de lui).
   # shellcheck disable=SC2015 # ok() réussit toujours : le « || » ne sert qu'à l'échec de la commande
   sous_atelier /usr/local/bin/atelier-portfolio </dev/null >/dev/null 2>&1 &&
     ok "atelier-portfolio : le portfolio est en ligne" ||
     warn "atelier-portfolio : le portfolio ne répond pas (remim.me). Sans gravité pour l'atelier."
+  exit "$tous"
+}
+
+# ---------- 7 bis. Le code du portfolio ----------
+
+# Les fichiers posés dans le conteneur portfolio, à root, 0755 : source dans
+# le dépôt (à ce commit), destination. Décision de Rémi du 14 décembre 2026.
+PORTFOLIO_FICHIERS=(
+  "deploy/portfolio/portfolio-atelier-git /usr/local/sbin/portfolio-atelier-git"
+  "deploy/portfolio/pre-receive /usr/local/lib/portfolio-atelier/crochets/pre-receive"
+  "deploy/portfolio/portfolio-publier /usr/local/sbin/portfolio-publier"
+)
+
+# Un script de CE commit, téléchargé ici comme une donnée (jamais exécuté sur
+# l'hôte), posé tel quel dans un conteneur, à root, 0755. Code 0 : posé ;
+# 3 : déjà là, identique ; 1 : échec.
+poser_du_commit() { # poser_du_commit <conteneur> <source dans le dépôt> <destination>
+  local tmp attendu present
+  tmp="$(mktemp)"
+  if ! curl -fsSL --retry 3 -o "$tmp" "$DEPOT_BRUT/$2" || [ "$(head -n 1 "$tmp")" != '#!/usr/bin/env bash' ]; then
+    rm -f "$tmp"
+    warn "$2 introuvable dans le commit $COMMIT, ou sans la forme attendue."
+    return 1
+  fi
+  attendu="$(sha256sum "$tmp" | cut -c1-64)"
+  present="$(pct exec "$1" -- sha256sum "$3" </dev/null 2>/dev/null | cut -c1-64 || true)"
+  if [ "$present" = "$attendu" ]; then
+    rm -f "$tmp"
+    deja "$3 du commit ${COMMIT:0:12}"
+    return 3
+  fi
+  if ! pct exec "$1" -- install -d -o root -g root -m 755 "${3%/*}" </dev/null ||
+    ! pct push "$1" "$tmp" "$3" --user 0 --group 0 --perms 0755; then
+    rm -f "$tmp"
+    warn "$3 ne se pose pas dans le conteneur $1."
+    return 1
+  fi
+  rm -f "$tmp"
+  ok "$3 du commit ${COMMIT:0:12} posé"
+}
+
+poser_portfolio() {
+  local pid ligne home shell spec rc tous=3 _x
+  pid="$(par_nom portfolio)"
+  [ -n "$pid" ] || echec "Conteneur « portfolio » introuvable."
+  en_marche "$pid" || echec "Le conteneur portfolio ($pid) est arrêté : pct start $pid, puis relance."
+  pct exec "$pid" -- test -d /srv/portfolio/repo.git </dev/null || echec "Dépôt /srv/portfolio/repo.git introuvable dans le conteneur portfolio."
+  # L'utilisateur portfolio : une donnée lue dans le conteneur, validée.
+  ligne="$(pct exec "$pid" -- getent passwd portfolio </dev/null 2>/dev/null | head -n 1 || true)"
+  IFS=: read -r _x _x _x _x _x home shell <<<"$ligne"
+  if ! [[ "$home" =~ ^/[A-Za-z0-9._/-]{1,100}$ ]] || [[ "$home" == *..* ]]; then
+    echec "Utilisateur portfolio introuvable, ou dossier personnel inattendu, dans le conteneur portfolio."
+  fi
+  # sshd lance la commande forcée par le shell de connexion : git-shell la refuserait.
+  if [[ "$shell" == */git-shell ]]; then
+    echec "Le shell de connexion de portfolio est git-shell : la commande forcée ne pourrait pas tourner (la clé du Mac garde git-shell par sa propre commande forcée). Dans le conteneur portfolio : usermod -s /bin/sh portfolio, puis relance."
+  fi
+  IP_ATELIER="$(dans tailscale ip -4 </dev/null 2>/dev/null | head -n 1 || true)"
+  ip_tailscale_valide "$IP_ATELIER" || echec "Adresse Tailscale de l'atelier absente ou invalide : aucune clé n'est autorisée."
+  for spec in "${PORTFOLIO_FICHIERS[@]}"; do
+    rc=0
+    # shellcheck disable=SC2086 # deux mots fixes, voulus
+    poser_du_commit "$pid" $spec || rc=$?
+    case "$rc" in 3) ;; 0) [ "$tous" = 1 ] || tous=0 ;; *) tous=1 ;; esac
+  done
+  [ "$tous" != 1 ] || echec "Les fichiers du portfolio ne sont pas tous posés : aucune clé n'est autorisée."
+  rc=0
+  autoriser portfolio portfolio atelier-portfolio-git /usr/local/sbin/portfolio-atelier-git "$home/.ssh/authorized_keys" || rc=$?
+  case "$rc" in 3) ;; 0) tous=0 ;; *) tous=1 ;; esac
+  # Essai réel, depuis le compte atelier : le gardien lit main et atelier.
+  if [ "$tous" = 1 ]; then
+    exit 1
+  fi
+  if sous_atelier /usr/local/bin/atelier-portfolio code </dev/null >/dev/null 2>&1; then
+    ok "atelier-portfolio code répond"
+  else
+    warn "atelier-portfolio code ne répond pas : portfolio:22 est-il dans la règle Tailscale de l'atelier (étape 4b, README « Deux gestes uniques ») ?"
+    exit 1
+  fi
   exit "$tous"
 }
 
@@ -948,6 +1031,7 @@ main() {
   etape 5 "La mémoire (memoire-admin)" preparer_memoire 1
   etape 6 "Jetons de la mémoire" poser_jetons 3 5
   etape 7 "Clés SSH vers dashu et la mémoire" poser_cles 3 4 5
+  etape 7b "Le code du portfolio (clé atelier-portfolio-git)" poser_portfolio 3 4
   etape 8 "GitHub (clé de déploiement)" configurer_github 3
   etape 9 "Services" configurer_services 3
   etape 9b "Bac à sable" verifier_bac_a_sable 3

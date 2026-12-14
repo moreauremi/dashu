@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Crochet pre-receive des seuls envois de l'atelier (portfolio-atelier-git le
+# désigne par core.hooksPath ; les envois du Mac ne le voient pas). Dans le
+# conteneur portfolio, /usr/local/lib/portfolio-atelier/crochets/pre-receive,
+# à root, 0755, posé par creer.sh (étape 7b).
+#
+# Accepte un envoi seulement s'il ne met à jour qu'une référence,
+# refs/heads/atelier, vers un commit qui :
+#   - n'est pas une suppression ;
+#   - descend de main (la publication sera une avance rapide) ;
+#   - descend de l'ancienne valeur d'atelier (jamais de force).
+# git (receive-pack) range les objets reçus en quarantaine : refusés, ils
+# disparaissent.
+set -euo pipefail
+export PATH="/usr/bin:/bin"
+export LC_ALL=C
+
+BRANCHE=refs/heads/atelier
+MAIN=refs/heads/main
+ZERO=0000000000000000000000000000000000000000
+
+refuser() {
+  echo "portfolio : refusé : $1" >&2
+  exit 1
+}
+
+n=0
+while read -r ancien nouveau ref; do
+  n=$((n + 1))
+  [ "$n" -eq 1 ] || refuser "une seule référence par envoi ($BRANCHE)"
+  [ "$ref" = "$BRANCHE" ] || refuser "seule $BRANCHE s'écrit depuis l'atelier (pas $ref)"
+  [[ "$ancien $nouveau" =~ ^[0-9a-f]{40}\ [0-9a-f]{40}$ ]] || refuser "empreinte illisible"
+  [ "$nouveau" != "$ZERO" ] || refuser "suppression de $BRANCHE"
+  [ "$(git cat-file -t "$nouveau" 2>/dev/null)" = commit ] || refuser "pas un commit"
+  main="$(git rev-parse --verify -q "$MAIN^{commit}")" || refuser "main introuvable"
+  git merge-base --is-ancestor "$main" "$nouveau" || refuser "${nouveau:0:7} ne descend pas de main (${main:0:7})"
+  [ "$ancien" = "$ZERO" ] || git merge-base --is-ancestor "$ancien" "$nouveau" ||
+    refuser "${nouveau:0:7} ne descend pas de l'ancien atelier (${ancien:0:7}) : jamais de force"
+done
+[ "$n" -eq 1 ] || refuser "aucune référence"

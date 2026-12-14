@@ -161,6 +161,12 @@ const demande = (sur = {}) => ({
   deploy_total: 2, lien: `https://github.com/moreauremi/dashu/compare/${DEPUIS}...${S}`, ...sur,
 });
 
+// Ce qui change pour une publication du portfolio (décision du 14 décembre 2026).
+const portfolio = (sur = {}) => ({
+  depot: "portfolio", branche: "main", titre: "Nouvelle page", run: 0, actions: ["portfolio"],
+  commits: [{ sha: S.slice(0, 7), titre: "Nouvelle page" }], commits_total: 1, deploy: [], deploy_total: 0, lien: "", ...sur,
+});
+
 const serveur = (o) => ({ [ID]: o });
 const avec = (b) => ({ serveur: { status: 200, octets: b } });
 
@@ -276,6 +282,23 @@ async function section(nom, f) {
     assert.equal(m2.el.actions.children.length, 2);
   });
 
+  await section("publication du portfolio : titre, sans CI, deploy/ vide, sans lien", async () => {
+    const m = await charger({
+      hash: `#${ID}`, get: async () => ASSERTION,
+      ...avec(octets(demande(portfolio()))),
+    });
+    await m.jusqua(() => !m.el.oui.disabled, "encadré du portfolio");
+    const e = m.el;
+    assert.equal(e["demande-titre"].textContent, `Portfolio : publier ${S.slice(0, 7)} ?`);
+    assert.equal(e.ci.textContent, "Branche atelier du portfolio, en avance sur main (pas de CI).");
+    assert.deepEqual(e.actions.children.map((c) => c.textContent), [
+      "Portfolio : main avance jusqu'à ce commit (avance rapide seulement), puis portfolio-deploy republie remim.me.",
+    ]);
+    assert.equal(e.depuis.textContent, `Depuis ${DEPUIS.slice(0, 7)} : 1 commit`);
+    assert.equal(e["deploy-vide"].hidden, false);
+    assert.equal(e.lien.hidden, true, "aucun lien vers GitHub");
+  });
+
   await section("Non : {\"non\":true}, aucune passkey demandée", async () => {
     let get = 0;
     const m = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => (get++, ASSERTION) });
@@ -319,6 +342,12 @@ async function section(nom, f) {
     "action inconnue": () => octets(demande({ actions: ["memoire", "rm"] })),
     "action en double": () => octets(demande({ actions: ["dashu", "dashu"] })),
     "actions vides": () => octets(demande({ actions: [] })),
+    "portfolio mêlé à une mise à jour": () => octets(demande({ actions: ["memoire", "portfolio"] })),
+    "portfolio sur le dépôt de dashu": () => octets(demande({ actions: ["portfolio"] })),
+    "dépôt portfolio, action dashu": () => octets(demande(portfolio({ actions: ["dashu"] }))),
+    "dépôt portfolio avec un lien": () => octets(demande(portfolio({ lien: "https://exemple.org/" }))),
+    "dépôt portfolio avec deploy/": () => octets(demande(portfolio({ deploy: [{ fichier: "deploy/x", etat: "added", plus: 1, moins: 0, portee: "hote" }], deploy_total: 1 }))),
+    "dépôt portfolio avec une CI": () => octets(demande(portfolio({ run: 42 }))),
     "caractère de contrôle dans le titre": () => octets(demande({ titre: "bonjour\u0007" })),
     "retour à la ligne dans le titre": () => octets(demande({ titre: "a\nb" })),
     "sens d'écriture inversé dans un nom de fichier": () => octets(demande({ deploy: [{ fichier: "deploy/‮gnp.sh", etat: "added", plus: 1, moins: 0, portee: "hote" }], deploy_total: 1 })),

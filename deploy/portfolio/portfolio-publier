@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# La publication du portfolio validée sur l'iPhone (SPEC, « Atelier », « Le
+# code du portfolio »). Dans le conteneur portfolio, à root, 0755, posé par
+# creer.sh (étape 7b). Lancé seulement par l'agent de l'hôte Proxmox
+# (dashu-valideur, root), par `pct exec <portfolio> -- …` : aucune clé SSH ne
+# mène ici, et l'atelier ne peut pas l'appeler.
+#
+#   portfolio-publier lire             l'état de main et atelier (une donnée
+#                                      pour l'agent, qui la vérifie) :
+#                                        main <empreinte>
+#                                        atelier <empreinte>|-
+#                                        avance oui|non      (main ancêtre d'atelier, atelier ≠ main)
+#                                        total <n>           (commits de main..atelier)
+#                                        <empreinte> <titre> (20 au plus, du plus récent au plus ancien)
+#   portfolio-publier publier <empreinte>
+#                                      main ← ce commit, en avance rapide
+#                                      seulement (comparer-et-échanger), puis
+#                                      portfolio-deploy republie le site
+#
+# git tourne sous l'utilisateur portfolio (le dépôt est à lui), sans
+# configuration globale ni crochet. update-ref ne lance aucun crochet du
+# dépôt : la republication est faite ici, une fois, par portfolio-deploy.
+set -euo pipefail
+set -f
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C
+
+DEPOT=/srv/portfolio/repo.git
+UTILISATEUR=portfolio
+# À vérifier sur place : portfolio-deploy est dans le PATH ci-dessus et se
+# lance sous l'utilisateur portfolio (comme le pilote, qui republie main).
+DEPLOIEMENT=portfolio-deploy
+ZERO=0000000000000000000000000000000000000000
+
+die() {
+  echo "portfolio-publier : $1" >&2
+  exit "${2:-1}"
+}
+
+g() {
+  runuser -u "$UTILISATEUR" -- env -i PATH="$PATH" LC_ALL=C HOME=/nonexistent GIT_CONFIG_NOSYSTEM=1 \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+    --git-dir="$DEPOT" "$@"
+}
+ref() { g rev-parse --verify -q "$1^{commit}" 2>/dev/null; }
+
+lire() {
+  local main atelier avance=non total=0
+  main="$(ref refs/heads/main)" || die "main introuvable dans $DEPOT"
+  atelier="$(ref refs/heads/atelier)" || atelier=-
+  if [ "$atelier" != - ] && [ "$atelier" != "$main" ] && g merge-base --is-ancestor "$main" "$atelier"; then
+    avance=oui
+    total="$(g rev-list --count "$main..$atelier")"
+  fi
+  printf 'main %s\natelier %s\navance %s\ntotal %s\n' "$main" "$atelier" "$avance" "$total"
+  [ "$avance" = non ] || g log -n 20 --format='%H %s' "$main..$atelier"
+}
+
+publier() {
+  local sha="$1" main code=0
+  if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || [ "$sha" = "$ZERO" ]; then
+    die "empreinte de 40 caractères attendue" 2
+  fi
+  [ "$(ref "$sha")" = "$sha" ] || die "${sha:0:7} n'est pas un commit du dépôt"
+  main="$(ref refs/heads/main)" || die "main introuvable dans $DEPOT"
+  if [ "$main" = "$sha" ]; then
+    echo "portfolio : ${sha:0:7} est déjà main, rien à publier."
+    return 0
+  fi
+  g merge-base --is-ancestor "$main" "$sha" ||
+    die "main (${main:0:7}) n'est pas un ancêtre de ${sha:0:7} : main a bougé depuis la demande (veille ?). L'atelier fusionne main dans atelier, puis redemande."
+  # Comparer-et-échanger : refusé si main a bougé entre la lecture et ici.
+  g update-ref -m "atelier : publication validée sur l'iPhone" refs/heads/main "$sha" "$main" ||
+    die "main a bougé pendant la publication : rien n'est changé."
+  echo "portfolio : main ${main:0:7} → ${sha:0:7}, republication…"
+  runuser -u "$UTILISATEUR" -- "$DEPLOIEMENT" </dev/null 2>&1 | tail -n 20 || code=$?
+  [ "$code" -eq 0 ] || die "main vaut ${sha:0:7}, mais $DEPLOIEMENT a échoué (code $code) : relance-le (dashu : /portfolio republier)."
+  echo "portfolio : ${sha:0:7} publié."
+}
+
+[ "$(id -u)" = 0 ] || die "à lancer en root (par l'agent de l'hôte)" 2
+case "$#:${1:-}" in
+  1:lire) lire ;;
+  2:publier) publier "$2" ;;
+  *) die "usage : portfolio-publier lire | publier <empreinte>" 2 ;;
+esac

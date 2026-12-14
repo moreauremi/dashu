@@ -46,7 +46,9 @@ const GARDE: i64 = 30 * 24 * 3600;
 /// Un résultat non notifié (aucun appareil) est encore tenté 24 h après
 /// l'expiration de la demande.
 const GRACE_RESULTAT: i64 = 24 * 3600;
-const ACTIONS: [&str; 3] = ["memoire", "dashu", "atelier"];
+/// `portfolio` : publication du portfolio, toujours seule (décision du
+/// 14 décembre 2026).
+const ACTIONS: [&str; 4] = ["memoire", "dashu", "atelier", "portfolio"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Genre {
@@ -144,13 +146,21 @@ impl Demande {
                     .actions
                     .iter()
                     .all(|a| ACTIONS.contains(&a.as_str())),
-            "actions : memoire, dashu ou atelier seulement"
+            "actions : memoire, dashu, atelier ou portfolio seulement"
+        );
+        ensure!(
+            !demande.portfolio() || demande.actions.len() == 1,
+            "actions : portfolio va seule"
         );
         Ok(demande)
     }
 
     fn court(&self) -> &str {
         &self.commit[..7]
+    }
+
+    fn portfolio(&self) -> bool {
+        self.actions.iter().any(|a| a == "portfolio")
     }
 }
 
@@ -490,6 +500,18 @@ fn payload_demande(id: &str, genre: &str, octets: &[u8]) -> Option<Payload> {
         });
     }
     let demande = Demande::lire(octets).ok()?;
+    if demande.portfolio() {
+        return Some(Payload {
+            title: "Portfolio à publier".into(),
+            body: format!(
+                "portfolio : publier {} « {} »",
+                demande.court(),
+                truncate(&clean(&demande.titre), 100)
+            ),
+            url: format!("{ORIGIN}/#{id}"),
+            tag: format!("validation-{id}"),
+        });
+    }
     let actions = demande
         .actions
         .iter()
@@ -517,7 +539,11 @@ fn payload_resultat(id: &str, statut: &str, octets: &[u8], texte: &str) -> Optio
         _ => "refusée",
     };
     Some(Payload {
-        title: format!("Mise à jour {issue} : {}", demande.court()),
+        title: if demande.portfolio() {
+            format!("Publication du portfolio {issue} : {}", demande.court())
+        } else {
+            format!("Mise à jour {issue} : {}", demande.court())
+        },
         body: clean(texte),
         url: "/".into(),
         tag: format!("validation-resultat-{id}"),
@@ -632,6 +658,22 @@ mod tests {
         // Sens d'écriture inversé, largeur nulle, marque d'ordre des octets.
         assert_eq!(clean("a\u{202e}b\u{200b}c\u{feff}d\u{2066}e"), "abcde");
         assert_eq!(clean("  Équipe ✔  "), "Équipe ✔");
+    }
+
+    #[test]
+    fn demande_du_portfolio() {
+        let octets = |actions: &str| {
+            format!(
+                r#"{{"branche":"main","commit":"{}","titre":"Nouvelle page","actions":{actions}}}"#,
+                "ab".repeat(20)
+            )
+        };
+        let p = payload_demande(&"a0".repeat(16), "demande", octets(r#"["portfolio"]"#).as_bytes())
+            .expect("demande du portfolio");
+        assert_eq!(p.title, "Portfolio à publier");
+        assert_eq!(p.body, "portfolio : publier abababa « Nouvelle page »");
+        assert!(Demande::lire(octets(r#"["dashu","portfolio"]"#).as_bytes()).is_err());
+        assert!(Demande::lire(octets(r#"["memoire","dashu"]"#).as_bytes()).is_ok());
     }
 
     #[test]

@@ -22,7 +22,7 @@ AGENT="$ICI/deploy/hote/dashu-valideur"
 INSTALLER="$ICI/deploy/hote/installer.sh"
 SECTIONS=(valideur-statique valideur-assertion-valide valideur-refus valideur-sortie-piegee valideur-souhait
   valideur-demande valideur-canal valideur-resume valideur-execution valideur-une-seule-demande valideur-github-limite
-  valideur-verrou valideur-enregistrement valideur-installation valideur-bascule)
+  valideur-verrou valideur-enregistrement valideur-installation valideur-bascule valideur-portfolio)
 CHOIX=("${SECTIONS[@]}")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -90,7 +90,7 @@ EOF
 printf 'pct %s\n' "$*" >>"$W/pct.log"
 case "$1" in
   list)
-    printf 'VMID       Status     Lock         Name\n101        running                 dashu\n102        running                 memoire\n123        running                 atelier\n'
+    printf 'VMID       Status     Lock         Name\n101        running                 dashu\n102        running                 memoire\n104        running                 portfolio\n123        running                 atelier\n'
     exit 0 ;;
   exec) ;;
   *) exit 2 ;;
@@ -100,9 +100,23 @@ ct="$2"
 shift 3
 case "$ct:$1" in
   123:head)
-    [ "$*" = "head -c 64 /var/lib/atelier-cles/souhait" ] || exit 98
+    case "$*" in
+      "head -c 64 /var/lib/atelier-cles/souhait") f=souhait ;;
+      "head -c 64 /var/lib/atelier-cles/souhait-portfolio") f=souhait-portfolio ;;
+      *) exit 98 ;;
+    esac
     [ ! -f "$W/atelier/code" ] || exit "$(cat "$W/atelier/code")"
-    exec head -c 64 "$W/atelier/souhait" 2>/dev/null ;;
+    exec head -c 64 "$W/atelier/$f" 2>/dev/null ;;
+  # Le portfolio : « lire » rend ce que le test a écrit ; « publier » est noté.
+  104:/usr/local/sbin/portfolio-publier)
+    case "$2" in
+      lire) [ $# -eq 2 ] || exit 2
+        cat "$W/portfolio-lire"
+        exit "$(cat "$W/code-portfolio-lire" 2>/dev/null || echo 0)" ;;
+      publier) [ $# -eq 3 ] || exit 2
+        printf 'pct exec %s -- %s\n' "$ct" "$*" >>"$W/actions.log"
+        exit "$(cat "$W/code-portfolio" 2>/dev/null || echo 0)" ;;
+    esac ;;
   101:/usr/local/sbin/dashu-validation)
     case "$2" in
       deposer) cat >"$W/dashu/depot-$3" && echo "$3" >"$W/dashu/actif" && echo "$4" >"$W/dashu/expire-$3"
@@ -1153,6 +1167,126 @@ section_valideur_bascule() {
   passe
   [ "$(bascule_lancees | wc -l)" = 7 ] || fail "24 heures après : bascule attendue"
   ok "code 3 : « travaillé il y a moins de 10 minutes » ; autre code : échec dit ; la 7e en 24 heures refusée, puis permise"
+}
+
+# portfolio_etat <main> <atelier> <avance> <total> [lignes « <empreinte> <titre> »…] :
+# ce que rend `portfolio-publier lire` dans le faux conteneur portfolio.
+portfolio_etat() {
+  {
+    printf 'main %s\natelier %s\navance %s\ntotal %s\n' "$1" "$2" "$3" "$4"
+    shift 4
+    [ $# -eq 0 ] || printf '%s\n' "$@"
+  } >"$W/portfolio-lire"
+}
+souhait_portfolio() { printf '%s\n' "$(($(cat "$W/maintenant") - 10))" >"$W/atelier/souhait-portfolio"; }
+
+section_valideur_portfolio() {
+  local M=5555555555555555555555555555555555555555 P=6666666666666666666666666666666666666666
+  local P0=7777777777777777777777777777777777777777 brut d
+  etape "valideur-portfolio : souhait de publication, demande « portfolio », Oui → portfolio-publier publier"
+  preparer portfolio
+  # Rien à publier : pas de branche atelier, ou pas en avance sur main.
+  for brut in "$M - non 0" "$M $M non 0" "$M $P non 0"; do
+    # shellcheck disable=SC2086 # quatre mots voulus
+    portfolio_etat $brut
+    avancer 60
+    souhait_portfolio
+    passe
+    contient "$SORTIE" "souhait-portfolio : rien à publier" "rien à publier ($brut)"
+    [ ! -f "$W/etat/demande.json" ] || fail "rien à publier ($brut) : une demande est née"
+  done
+  # Sorties piégées ou abîmées du conteneur : ignorées, aucune demande, rien exécuté.
+  for brut in "main $M; touch $W/piege\natelier $P\navance oui\ntotal 1\n$P x" \
+    "main $M\natelier \$(touch $W/piege)\navance oui\ntotal 1\n$P x" \
+    "main $M\natelier $P\navance oui\ntotal 1" \
+    "main $M\natelier $P\navance oui\ntotal 1\n$P0 pas le sommet" \
+    "main $M\natelier $P\navance oui\ntotal 2\n$P x\npas une empreinte"; do
+    printf '%b\n' "$brut" >"$W/portfolio-lire"
+    avancer 60
+    souhait_portfolio
+    passe
+    [ ! -f "$W/etat/demande.json" ] || fail "sortie piégée : une demande est née : $brut"
+    [ ! -e "$W/piege" ] || fail "sortie piégée exécutée"
+    contient "$SORTIE" "souhait-portfolio : " "sortie piégée"
+  done
+  [ ! -f "$W/curl.log" ] || fail "portfolio : GitHub lu"
+  rien_lance "portfolio, rien à publier"
+  ok "rien à publier, sorties piégées ou abîmées : aucune demande, rien lancé, GitHub jamais lu"
+
+  # Atelier en avance : la demande, écrite par l'agent, titres nettoyés.
+  portfolio_etat "$M" "$P" oui 2 "$P Nouvelle page $(printf '\033[31m')rouge" "$P0 Premier"
+  avancer 60
+  souhait_portfolio
+  passe
+  d="$W/etat/demande.json"
+  [ -f "$d" ] || fail "portfolio en avance : aucune demande : $SORTIE"
+  jq -e --arg m "$M" --arg p "$P" '.genre == "demande" and .depot == "portfolio" and .branche == "main"
+    and .commit == $p and .depuis == $m and .actions == ["portfolio"] and .run == 0 and .lien == ""
+    and .deploy == [] and .deploy_total == 0 and .commits_total == 2 and (.commits | length) == 2
+    and .commits[0].sha == "6666666" and .titre == "Nouvelle page [31mrouge"' "$d" >/dev/null ||
+    fail "demande du portfolio : $(cat "$d")"
+  ID="$(jq -r .id "$d")"
+  cmp -s "$d" "$W/dashu/depot-$ID" || fail "portfolio : octets déposés ≠ copie de l'agent"
+  [ "$(awk '{print $2}' "$W/etat/demandees")" = "$P" ] || fail "portfolio : demandees"
+  ok "demande « portfolio : publier 6666666 » : dépôt portfolio, action seule, sans lien ni CI, titres nettoyés, comptée"
+
+  # Le Oui : portfolio-publier publier <P>, rien d'autre ; dernier (dashu) ne bouge pas.
+  signer "$d" >"$W/dashu/lire"
+  passe
+  [ "$(cat "$W/actions.log")" = "pct exec 104 -- /usr/local/sbin/portfolio-publier publier $P" ] ||
+    fail "Oui du portfolio : actions : $(cat "$W/actions.log")"
+  [ "$(cat "$W/etat/dernier")" = "$DEPUIS" ] || fail "Oui du portfolio : dernier a bougé"
+  [ "$(cat "$W/dashu/resultat-faite")" = "portfolio : 6666666 publié." ] || fail "Oui du portfolio : résultat"
+  # Le même commit, redemandé : déjà proposé.
+  avancer 60
+  souhait_portfolio
+  passe
+  contient "$SORTIE" "6666666 déjà proposé" "même commit"
+  [ ! -f "$d" ] || fail "même commit : une demande est née"
+  ok "Oui : portfolio-publier publier P seulement, dernier inchangé, « faite » ; le même commit n'est pas reproposé"
+
+  # Échec de la publication : « échouée ».
+  preparer portfolio-echec
+  portfolio_etat "$M" "$P" oui 1 "$P Nouvelle page"
+  souhait_portfolio
+  passe
+  echo 3 >"$W/code-portfolio"
+  signer "$W/etat/demande.json" >"$W/dashu/lire"
+  passe
+  contient "$(cat "$W/dashu/resultat-echouee")" "portfolio a échoué (code 3)" "échec du portfolio"
+  ok "échec de portfolio-publier : « échouée » déposée"
+
+  # Une seule demande à la fois : celle de dashu n'est pas remplacée par la publication, ni l'inverse.
+  preparer portfolio-dashu
+  nouvelle_demande "$S1"
+  portfolio_etat "$M" "$P" oui 1 "$P Nouvelle page"
+  souhait_portfolio
+  passe
+  [ "$(jq -r '.actions | join(",")' "$W/etat/demande.json")" != portfolio ] || fail "la publication a remplacé la demande de dashu"
+  [ ! -f "$W/etat/servi-portfolio" ] || fail "le souhait de publication n'attend plus"
+  preparer portfolio-avant
+  portfolio_etat "$M" "$P" oui 1 "$P Nouvelle page"
+  souhait_portfolio
+  passe
+  rm -f "$W/curl.log"
+  avancer 300
+  souhait $(($(cat "$W/maintenant") - 30))
+  passe
+  [ "$(jq -r '.actions | join(",")' "$W/etat/demande.json")" = portfolio ] || fail "la demande de dashu a remplacé la publication"
+  [ ! -f "$W/curl.log" ] || fail "publication active : GitHub lu"
+  agent etat
+  contient "$SORTIE" "demande active : $(jq -r .id "$W/etat/demande.json"), 6666666, portfolio" "etat"
+  ok "une demande de dashu active : la publication attend ; une publication active : dashu attend"
+
+  # Plafond partagé : 10 demandes en 24 heures, quelles qu'elles soient.
+  preparer portfolio-plafond
+  for d in 1 2 3 4 5 6 7 8 9 10; do printf '%s %s\n' "$((NOW - d))" "$S1" >>"$W/etat/demandees"; done
+  portfolio_etat "$M" "$P" oui 1 "$P Nouvelle page"
+  souhait_portfolio
+  passe
+  contient "$SORTIE" "souhait-portfolio : plafond de 10 demandes en 24 heures atteint" "plafond"
+  [ ! -f "$W/etat/demande.json" ] || fail "plafond : une demande est née"
+  ok "plafond de 10 demandes en 24 heures, partagé avec dashu"
 }
 
 for s in "${CHOIX[@]}"; do

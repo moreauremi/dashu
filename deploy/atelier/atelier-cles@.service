@@ -19,6 +19,9 @@ RuntimeMaxSec=900
 NoNewPrivileges=yes
 ProtectSystem=strict
 ReadWritePaths=/var/lib/atelier-cles
+# Le paquet du portfolio que Claude lit (atelier-portfolio code). « - » : un
+# dossier absent ne bloque pas les autres demandes.
+ReadWritePaths=-/var/lib/atelier/portfolio
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

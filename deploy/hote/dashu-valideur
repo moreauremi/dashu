@@ -29,6 +29,14 @@
 #      Le commit proposé est celui de l'étiquette canal-v1 (le dernier binaire
 #      publié), ancêtre du sommet vert de v1 : un commit de doc seule n'a pas
 #      de binaire, et dashu-update --commit le refuserait.
+#   4. le souhait de publication du portfolio (`souhait-portfolio`, même
+#      forme, écrit par `atelier-portfolio publier`) ; s'il attend et
+#      qu'aucune demande de dashu n'est active (une seule demande à la fois) :
+#      `portfolio-publier lire` dans le conteneur portfolio, puis une demande
+#      « portfolio : publier <commit> » (action portfolio seule) si atelier
+#      est en avance sur main. Le Oui lance `portfolio-publier publier <S>` :
+#      main ← S en avance rapide, puis republication. Même plafond (10 par
+#      24 heures, partagé). Décision de Rémi du 14 décembre 2026.
 #
 # Sécurité : rien de ce qui vient de dashu, de l'atelier ou de GitHub n'est
 # exécuté ni interpolé dans une commande (ni eval, ni source, ni sh -c) ; tout
@@ -58,6 +66,8 @@ BRUT=https://raw.githubusercontent.com
 ORIGINE=https://valider.dashu.dev
 RPID=valider.dashu.dev
 SOUHAIT_ATELIER=/var/lib/atelier-cles/souhait
+SOUHAIT_PORTFOLIO=/var/lib/atelier-cles/souhait-portfolio
+PORTFOLIO_PUBLIER=/usr/local/sbin/portfolio-publier
 ATELIER_BASCULE=/usr/local/sbin/atelier-bascule
 # Le terminal de Rémi, pour la question de l'enregistrement.
 TERMINAL=/dev/tty
@@ -178,7 +188,7 @@ recentes() {
 lire_demande() {
   local l
   l="$(jq -r '[.id, (.expire | tostring), .commit, (.actions | join(","))] | join(" ")' "$ETAT/demande.json" 2>/dev/null)" || return 1
-  [[ "$l" =~ ^([0-9a-f]{32})\ ([0-9]{10})\ ([0-9a-f]{40})\ ((memoire|dashu|atelier)(,(memoire|dashu|atelier)){0,2})$ ]] || return 1
+  [[ "$l" =~ ^([0-9a-f]{32})\ ([0-9]{10})\ ([0-9a-f]{40})\ ((memoire|dashu|atelier)(,(memoire|dashu|atelier)){0,2}|portfolio)$ ]] || return 1
   ID="${BASH_REMATCH[1]}" EXPIRE="${BASH_REMATCH[2]}" S="${BASH_REMATCH[3]}" ACTIONS="${BASH_REMATCH[4]}"
 }
 
@@ -274,6 +284,12 @@ une_action() {
         "$BRUT/$DEPOT/$S/deploy/atelier/creer.sh" || return
       timeout 2700 bash "$f" --commit "$S" --sans-terminal </dev/null 2>&1 | nettoyer
       ;;
+    portfolio)
+      # main ← S en avance rapide, puis portfolio-deploy (15 minutes au plus, comme le pilote).
+      ct="$(par_nom portfolio)"
+      [ -n "$ct" ] || { journal "conteneur portfolio introuvable" && return 1; }
+      pct_exec 1200 "$ct" -- "$PORTFOLIO_PUBLIER" publier "$S" </dev/null 2>&1 | nettoyer
+      ;;
   esac
 }
 
@@ -281,7 +297,7 @@ une_action() {
 # la suite ; `dernier` ne devient S que si tout a réussi.
 executer() {
   local a rc debut faites=()
-  for a in memoire dashu atelier; do
+  for a in memoire dashu atelier portfolio; do
     [[ ",$ACTIONS," == *",$a,"* ]] || continue
     journal "action $a : début (${S:0:7})"
     debut=$SECONDS rc=0
@@ -294,6 +310,12 @@ executer() {
     fi
     faites+=("$a")
   done
+  if [ "$ACTIONS" = portfolio ]; then
+    # `dernier` est le dernier commit de dashu mené à bout : le portfolio n'y touche pas.
+    journal "demande $ID : faite, portfolio publié : $S"
+    resultat faite "portfolio : ${S:0:7} publié."
+    return 0
+  fi
   ecrire "$ETAT/dernier" "$S"
   journal "demande $ID : faite, dernier = $S"
   resultat faite "${S:0:7} : ${faites[*]} à jour."
@@ -344,43 +366,48 @@ traiter_demande() {
 
 # ---------- Le souhait de l'atelier ----------
 
-# lire_souhait : étape 2 d'un passage. `souhait` garde la dernière date lue,
-# `servi` celle du dernier souhait traité (une demande née, ou expiré).
+# lire_souhait <chemin dans l'atelier> <souhait|souhait-portfolio> : étapes 2
+# et 4 d'un passage. Le fichier d'état du même nom garde la dernière date lue,
+# `servi` (ou `servi-portfolio`) celle du dernier souhait traité (une demande
+# née, ou expiré).
 lire_souhait() {
-  local aid s now dernier rc=0
+  local aid s now dernier rc=0 n="$2"
   aid="$(par_nom atelier)"
-  [ -n "$aid" ] || { journal "souhait : conteneur atelier introuvable" && return 0; }
-  s="$(pct_exec 10 "$aid" -- head -c 64 "$SOUHAIT_ATELIER" </dev/null 2>/dev/null | tr -d '\000')" || rc=$?
+  [ -n "$aid" ] || { journal "$n : conteneur atelier introuvable" && return 0; }
+  s="$(pct_exec 10 "$aid" -- head -c 64 "$1" </dev/null 2>/dev/null | tr -d '\000')" || rc=$?
   # head sort avec le code 1 quand le fichier n'existe pas encore (aucun
   # souhait depuis l'installation) : rien à noter. Conteneur arrêté (pct),
   # délai dépassé (124) : noté.
   [ "$rc" -ne 1 ] || [ -n "$s" ] || return 0
-  [ "$rc" -eq 0 ] || { journal "souhait : l'atelier ne répond pas (code $rc)" && return 0; }
-  [[ "$s" =~ ^[1-9][0-9]{9}$ ]] || { journal "souhait ignoré : forme inconnue (${#s} octets)" && return 0; }
-  now="$(maintenant)" dernier="$(nombre "$ETAT/souhait")"
+  [ "$rc" -eq 0 ] || { journal "$n : l'atelier ne répond pas (code $rc)" && return 0; }
+  [[ "$s" =~ ^[1-9][0-9]{9}$ ]] || { journal "$n ignoré : forme inconnue (${#s} octets)" && return 0; }
+  now="$(maintenant)" dernier="$(nombre "$ETAT/$n")"
   [ "$s" -ne "$dernier" ] || return 0
-  [ "$s" -gt "$dernier" ] || { journal "souhait ignoré : plus ancien que le dernier lu" && return 0; }
-  [ "$s" -le "$now" ] || { journal "souhait ignoré : date dans le futur" && return 0; }
-  ecrire "$ETAT/souhait" "$s"
+  [ "$s" -gt "$dernier" ] || { journal "$n ignoré : plus ancien que le dernier lu" && return 0; }
+  [ "$s" -le "$now" ] || { journal "$n ignoré : date dans le futur" && return 0; }
+  ecrire "$ETAT/$n" "$s"
   if [ $((now - s)) -ge "$SOUHAIT_VIE" ]; then
-    journal "souhait ignoré : plus de 2 heures"
-    ecrire "$ETAT/servi" "$s"
+    journal "$n ignoré : plus de 2 heures"
+    ecrire "$ETAT/servi${n#souhait}" "$s"
     return 0
   fi
-  journal "souhait nouveau : $s"
+  journal "$n nouveau : $s"
 }
 
-# souhait_attend : 0 si un souhait lu attend encore.
+# souhait_attend <souhait|souhait-portfolio> : 0 si un souhait lu attend encore.
 souhait_attend() {
   local s now
-  s="$(nombre "$ETAT/souhait")" now="$(maintenant)"
-  [ "$s" -gt "$(nombre "$ETAT/servi")" ] || return 1
+  s="$(nombre "$ETAT/$1")" now="$(maintenant)"
+  [ "$s" -gt "$(nombre "$ETAT/servi${1#souhait}")" ] || return 1
   if [ $((now - s)) -ge "$SOUHAIT_VIE" ]; then
-    journal "souhait $s expiré sans demande"
-    ecrire "$ETAT/servi" "$s"
+    journal "$1 $s expiré sans demande"
+    ecrire "$ETAT/servi${1#souhait}" "$s"
     return 1
   fi
 }
+
+# actions_actives : les actions de la demande active (« portfolio », « memoire,dashu »…), ou rien.
+actions_actives() { jq -r '.actions | join(",")' "$ETAT/demande.json" 2>/dev/null || true; }
 
 # ---------- Une demande nouvelle ----------
 
@@ -439,8 +466,11 @@ rien_a_proposer() {
 
 # chercher_demande : étape 3 d'un passage.
 chercher_demande() {
-  local now depuis ligne run statut conclusion sommet etat_cmp n id expire ancien="" s c b
-  souhait_attend || return 0
+  local now depuis ligne run statut conclusion sommet etat_cmp n c b
+  souhait_attend souhait || return 0
+  # Une publication du portfolio attend la réponse de Rémi : elle n'est pas
+  # remplacée, le souhait attend (une seule demande à la fois chez dashu).
+  [ "$(actions_actives)" != portfolio ] || return 0
   now="$(maintenant)"
   [ $((now - $(nombre "$ETAT/github"))) -ge "$GITHUB_PAUSE" ] || return 0
   ecrire "$ETAT/github" "$now"
@@ -509,11 +539,21 @@ chercher_demande() {
   [[ "$n" =~ ^[0-9]{1,6}$ ]] && [ "$n" -lt 300 ] ||
     { journal "souhait en attente : 300 fichiers changés ou plus, résumé incomplet : mise à jour à la console" && return 0; }
 
-  # La demande, écrite une fois ; ses octets ne sont jamais réécrits.
+  deposer_demande souhait construire "$depuis" "$run"
+}
+
+# deposer_demande <souhait|souhait-portfolio> <fonction> <arguments…> : la
+# demande, écrite une fois par `<fonction> <id> <cree> <expire> <arguments…>`
+# (ses octets ne sont jamais réécrits), déposée dans dashu ; elle remplace la
+# demande active ; le souhait est servi. S est le commit proposé.
+deposer_demande() {
+  local n id now expire ancien s nom="$1" f="$2"
+  shift 2
+  now="$(maintenant)"
   id="$(openssl rand -hex 16)"
   expire=$((now + VALIDITE))
   [[ "$id" =~ ^[0-9a-f]{32}$ ]] || { journal "tirage de l'identifiant impossible" && return 0; }
-  construire "$id" "$now" "$expire" "$depuis" "$run" >"$ETAT/.demande.tmp" 2>/dev/null ||
+  "$f" "$id" "$now" "$expire" "$@" >"$ETAT/.demande.tmp" 2>/dev/null ||
     { rm -f "$ETAT/.demande.tmp" && journal "demande impossible à construire" && return 0; }
   n="$(taille "$ETAT/.demande.tmp")"
   [ "$n" -le "$MAX_OCTETS" ] ||
@@ -528,14 +568,85 @@ chercher_demande() {
   printf '%s %s\n' "$now" "$S" >>"$ETAT/demandees"
   chmod 600 "$ETAT/demandees"
   garder "$ETAT/demandees" 1000
-  s="$(nombre "$ETAT/souhait")"
-  ecrire "$ETAT/servi" "$s"
+  s="$(nombre "$ETAT/$nom")"
+  ecrire "$ETAT/servi${nom#souhait}" "$s"
   journal "demande créée : $id, $S, actions $(jq -r '.actions | join(",")' "$ETAT/demande.json")"
   if [ -n "$ancien" ]; then
     # Une seule demande active : l'ancienne est oubliée ici et annulée chez dashu.
     dashu annuler "$ancien" </dev/null >/dev/null 2>&1 || true
     journal "demande $ancien annulée par $id"
   fi
+}
+
+# ---------- La publication du portfolio ----------
+
+# construire_publication <id> <cree> <expire> <depuis> <total> : la demande,
+# en JSON compact sans fin de ligne, d'après portfolio-commits.txt (lignes
+# « <empreinte> <titre> » déjà vérifiées). Titres nettoyés comme ceux de GitHub.
+construire_publication() {
+  jq -Rncj --arg id "$1" --argjson cree "$2" --argjson expire "$3" --arg depuis "$4" --argjson total "$5" \
+    --arg commit "$S" '
+    def propre: tostring | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]|\\p{Cf}"; "");
+    def titre100: propre | .[0:100];
+    [inputs | capture("^(?<sha>[0-9a-f]{40}) (?<titre>.*)$")] as $c
+    | { v: 1, genre: "demande", id: $id, cree: $cree, expire: $expire,
+        depot: "portfolio", branche: "main", commit: $commit,
+        titre: ($c[0].titre | titre100), run: 0, depuis: $depuis,
+        actions: ["portfolio"],
+        commits: [$c[] | { sha: .sha[0:7], titre: (.titre | titre100) }],
+        commits_total: $total, deploy: [], deploy_total: 0, lien: "" }
+  ' "$TRAVAIL/portfolio-commits.txt"
+}
+
+servir_portfolio() { ecrire "$ETAT/servi-portfolio" "$(nombre "$ETAT/souhait-portfolio")"; }
+
+# chercher_publication : étape 4 d'un passage. Ce que rend portfolio-publier
+# est une donnée : chaque ligne est comparée à une expression régulière.
+chercher_publication() {
+  local a pid main atelier total L=()
+  souhait_attend souhait-portfolio || return 0
+  # Une demande de dashu attend la réponse de Rémi : la publication attend.
+  a="$(actions_actives)"
+  [ -z "$a" ] || [ "$a" = portfolio ] || return 0
+  if [ "$(recentes)" -ge "$PLAFOND" ]; then
+    journal "souhait-portfolio : plafond de $PLAFOND demandes en 24 heures atteint"
+    servir_portfolio
+    return 0
+  fi
+  pid="$(par_nom portfolio)"
+  [ -n "$pid" ] || { journal "souhait-portfolio : conteneur portfolio introuvable" && servir_portfolio && return 0; }
+  if ! pct_exec 30 "$pid" -- "$PORTFOLIO_PUBLIER" lire </dev/null 2>/dev/null | head -c "$MAX_OCTETS" | tr -d '\000' >"$TRAVAIL/portfolio.txt"; then
+    journal "souhait-portfolio : portfolio-publier lire a échoué"
+    servir_portfolio
+    return 0
+  fi
+  mapfile -t L <"$TRAVAIL/portfolio.txt"
+  if ! [[ "${L[0]:-} ${L[1]:-} ${L[2]:-} ${L[3]:-}" =~ ^main\ ([0-9a-f]{40})\ atelier\ ([0-9a-f]{40}|-)\ avance\ (oui|non)\ total\ ([0-9]{1,6})$ ]]; then
+    journal "souhait-portfolio : état du portfolio illisible"
+    servir_portfolio
+    return 0
+  fi
+  main="${BASH_REMATCH[1]}" atelier="${BASH_REMATCH[2]}" total="$((10#${BASH_REMATCH[4]}))"
+  if [ "${BASH_REMATCH[3]}" != oui ] || [ "$atelier" = - ] || [ "$atelier" = "$main" ] || [ "$total" -lt 1 ]; then
+    journal "souhait-portfolio : rien à publier (atelier n'est pas en avance sur main)"
+    servir_portfolio
+    return 0
+  fi
+  # 1 à 20 commits, du plus récent au plus ancien : le premier est atelier.
+  if [ "${#L[@]}" -lt 5 ] || [ "${#L[@]}" -gt 24 ] || [[ "${L[4]}" != "$atelier "* ]] ||
+    printf '%s\n' "${L[@]:4}" | grep -qvE '^[0-9a-f]{40} '; then
+    journal "souhait-portfolio : liste des commits illisible"
+    servir_portfolio
+    return 0
+  fi
+  if [ -f "$ETAT/demandees" ] && awk -v s="$atelier" '$2 == s {t = 1} END {exit !t}' "$ETAT/demandees"; then
+    journal "souhait-portfolio : ${atelier:0:7} déjà proposé"
+    servir_portfolio
+    return 0
+  fi
+  printf '%s\n' "${L[@]:4}" >"$TRAVAIL/portfolio-commits.txt"
+  S="$atelier"
+  deposer_demande souhait-portfolio construire_publication "$main" "$total"
 }
 
 # ---------- La bascule entre les comptes de l'atelier ----------
@@ -615,8 +726,10 @@ traiter_bascule() {
 passe() {
   traiter_bascule
   traiter_demande
-  lire_souhait
+  lire_souhait "$SOUHAIT_ATELIER" souhait
   chercher_demande
+  lire_souhait "$SOUHAIT_PORTFOLIO" souhait-portfolio
+  chercher_publication
 }
 
 # enregistrer : la passkey de l'iPhone, à la console (SPEC, « Enregistrer la
@@ -704,6 +817,12 @@ etat() {
     echo "souhait : en attente depuis $(date -d "@$s" '+%d/%m %H:%M')"
   else
     echo "souhait : aucun en attente"
+  fi
+  s="$(nombre "$ETAT/souhait-portfolio")"
+  if [ "$s" -gt "$(nombre "$ETAT/servi-portfolio")" ] && [ $((now - s)) -lt "$SOUHAIT_VIE" ]; then
+    echo "souhait de publication du portfolio : en attente depuis $(date -d "@$s" '+%d/%m %H:%M')"
+  else
+    echo "souhait de publication du portfolio : aucun en attente"
   fi
   if [ -f "$ETAT/demande.json" ] && lire_demande; then
     echo "demande active : $ID, ${S:0:7}, $ACTIONS, jusqu'à $(date -d "@$EXPIRE" '+%d/%m %H:%M')"
