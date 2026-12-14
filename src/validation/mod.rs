@@ -668,8 +668,12 @@ mod tests {
                 "ab".repeat(20)
             )
         };
-        let p = payload_demande(&"a0".repeat(16), "demande", octets(r#"["portfolio"]"#).as_bytes())
-            .expect("demande du portfolio");
+        let p = payload_demande(
+            &"a0".repeat(16),
+            "demande",
+            octets(r#"["portfolio"]"#).as_bytes(),
+        )
+        .expect("demande du portfolio");
         assert_eq!(p.title, "Portfolio à publier");
         assert_eq!(p.body, "portfolio : publier abababa « Nouvelle page »");
         assert!(Demande::lire(octets(r#"["dashu","portfolio"]"#).as_bytes()).is_err());

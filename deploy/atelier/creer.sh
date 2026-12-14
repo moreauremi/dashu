@@ -362,7 +362,7 @@ creer_conteneur() {
     modele="$(modele_debian)"
     info "Création du conteneur $CTID ($modele)"
     lancer pct create "$CTID" "$modele" --hostname "$NOM" --ostype debian --unprivileged 1 --features nesting=1 \
-      --cores 2 --memory 6144 --swap 2048 --rootfs "$STOCKAGE_SYSTEME:$TAILLE_SYSTEME" \
+      --cores 2 --memory 8192 --swap 2048 --rootfs "$STOCKAGE_SYSTEME:$TAILLE_SYSTEME" \
       --mp0 "$STOCKAGE_DONNEES:$TAILLE_DONNEES,mp=/srv/atelier" \
       --net0 "name=eth0,bridge=$PONT,ip=dhcp" --onboot 1 ||
       echec "pct create a échoué."

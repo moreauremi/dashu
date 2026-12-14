@@ -4255,7 +4255,7 @@ section_creer() {
   [ "$CODE" != 0 ] || fail "pct create en échec : creer.sh doit finir en erreur"
   contient "$SORTIE" "MESSAGE-TAR-FICTIF" "pct create en échec : le message de pct"
   contient "$SORTIE" "pct create a échoué" "pct create en échec"
-  journal | grep 'pct create' | grep -qF -- '--memory 6144 --swap 2048' || fail "pct create : 6 Go de mémoire et 2 Go d'échange attendus : $(journal | grep 'pct create')"
+  journal | grep 'pct create' | grep -qF -- '--memory 8192 --swap 2048' || fail "pct create : 8 Go de mémoire et 2 Go d'échange attendus : $(journal | grep 'pct create')"
   grep -qx 'create 0022' "$ST/umask.log" || fail "umask : pct create doit tourner en 0022 : $(cat "$ST/umask.log")"
   ok "umask 022 pour pct create, set et start ; le message d'un pct create en échec est affiché"
 
