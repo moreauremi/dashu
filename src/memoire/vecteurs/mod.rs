@@ -2,13 +2,17 @@
 //! (« embedding ») dont la proximité avec celui d'une question dit la
 //! ressemblance de sens, en plus de la recherche par mots (FTS5).
 //!
-//! `modele` porte le vrai encodeur (multilingual-e5-small, exécuté par
+//! `morceaux` coupe les textes, `stockage` range morceaux et vecteurs dans
+//! l'index, `fond` calcule les vecteurs en tâche de fond. `modele` porte le vrai encodeur (multilingual-e5-small, exécuté par
 //! candle, poids lus dans un dossier et vérifiés par SHA-256) ; `Factice`
 //! sert aux tests, sans modèle. `modele` n'existe qu'avec l'option
 //! `vecteurs` (active par défaut, coupée dans l'image Docker).
 
+pub mod fond;
 #[cfg(feature = "vecteurs")]
 pub mod modele;
+pub mod morceaux;
+pub mod stockage;
 
 use sha2::{Digest, Sha256};
 

@@ -5,8 +5,9 @@
 //! tels quels (`config.json`, `tokenizer.json`, `model.safetensors` en f32),
 //! dans un dossier. Leurs SHA-256 sont figés dans `modele.sha256` ; un
 //! fichier qui ne correspond pas est refusé avant d'être lu par candle ou
-//! tokenizers. Les octets vérifiés sont ceux qui sont chargés (pas de
-//! seconde lecture entre la vérification et le chargement).
+//! tokenizers. Les petits fichiers sont chargés depuis les octets vérifiés ;
+//! les poids sont hachés puis projetés en mémoire (mmap), pour ne pas
+//! doubler les 470 Mo en mémoire au chargement.
 //!
 //! L'encodeur (BERT ou XLM-RoBERTa, selon `model_type`) est adapté de
 //! candle-transformers, `src/models/bert.rs` (Copyright Hugging Face,
@@ -155,10 +156,24 @@ impl E5 {
         controler("config.json", &config, &attendues)?;
         let tokenizer = lire("tokenizer.json")?;
         controler("tokenizer.json", &tokenizer, &attendues)?;
-        // Lu en entier (pas de projection en mémoire) : le fichier ne peut
-        // plus changer entre la vérification et le chargement.
-        let poids = lire("model.safetensors")?;
-        controler("model.safetensors", &poids, &attendues)?;
+        // Les poids (470 Mo) ne sont pas lus en entier dans un Vec : hachés
+        // au fil du fichier, puis projetés en mémoire (mmap). Sans cela, le
+        // pic serait le double (le Vec, puis les tenseurs).
+        // raccourci : le fichier pourrait changer entre la vérification et la
+        // projection ; le dossier du modèle est à root, en lecture seule pour
+        // le service.
+        let chemin = dossier.join("model.safetensors");
+        let mut fichier = std::fs::File::open(&chemin)
+            .with_context(|| format!("model.safetensors introuvable dans {}", dossier.display()))?;
+        let mut hasher = Sha256::new();
+        std::io::copy(&mut fichier, &mut hasher)?;
+        let lue = format!("{:x}", hasher.finalize());
+        if !lue.eq_ignore_ascii_case(attendues["model.safetensors"]) {
+            bail!(
+                "model.safetensors : SHA-256 {lue}, attendu {} ; fichier refusé",
+                attendues["model.safetensors"]
+            );
+        }
 
         let config: Config = serde_json::from_slice(&config).context("config.json illisible")?;
         let mut tokenizer = Tokenizer::from_bytes(&tokenizer)
@@ -171,7 +186,8 @@ impl E5 {
         Self::construire(
             config,
             tokenizer,
-            VarBuilder::from_slice_safetensors(&poids, DType::F32, &Device::Cpu)?,
+            // SAFETY : fichier vérifié ci-dessus, jamais modifié par le service.
+            unsafe { VarBuilder::from_mmaped_safetensors(&[chemin], DType::F32, &Device::Cpu)? },
         )
     }
 

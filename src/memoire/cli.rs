@@ -16,6 +16,8 @@
 //!   les compteurs de lecture repartent de zéro. Marche service arrêté ;
 //! * `dashu memoire modele verifier <dossier>` : contrôle les SHA-256 des
 //!   fichiers du modèle de recherche vectorielle (`vecteurs::modele`) ;
+//! * `dashu memoire modele etat` : morceaux de texte, vecteurs calculés et en
+//!   attente (marche service arrêté ou non) ;
 //! * `dashu memoire modele encoder <dossier> <texte>` : charge le modèle et
 //!   affiche le nombre de dimensions et les 8 premières valeurs du vecteur.
 //!
@@ -29,8 +31,9 @@ use super::modele::Scope;
 use super::runs;
 use super::serveur::{self, ServiceConfig};
 use super::vault::Vault;
+use super::vecteurs;
 #[cfg(feature = "vecteurs")]
-use super::vecteurs::{self, Encodeur};
+use super::vecteurs::Encodeur;
 
 const USAGE: &str = "usage :
   dashu memoire                                   lance le service (127.0.0.1:3100)
@@ -41,6 +44,7 @@ const USAGE: &str = "usage :
   dashu memoire desepingler <slug>                la désépingle
   dashu memoire reindexer                         reconstruit l'index depuis le vault et les runs
   dashu memoire modele verifier <dossier>         contrôle les SHA-256 du modèle de vecteurs
+  dashu memoire modele etat                       morceaux, vecteurs calculés et en attente
   dashu memoire modele encoder <dossier> <texte>  encode le texte tel quel (préfixe query: ou passage:)";
 
 /// Point d'entrée de `dashu memoire <args…>` (`args` : ce qui suit `memoire`).
@@ -155,6 +159,16 @@ pub async fn executer(
                 out,
                 "Index reconstruit : {} notes, {} retirées, {nb_runs} runs.",
                 bilan.indexees, bilan.retirees
+            )?;
+            Ok(())
+        }
+        ["modele", "etat"] => {
+            let pool = index::ouvrir(&config.database_url).await?;
+            let e = vecteurs::stockage::etat(&pool).await?;
+            writeln!(
+                out,
+                "{} morceaux : {} vecteurs calculés, {} en attente.",
+                e.morceaux, e.calcules, e.en_attente
             )?;
             Ok(())
         }

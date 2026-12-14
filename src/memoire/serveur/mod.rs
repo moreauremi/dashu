@@ -51,6 +51,7 @@ use super::modele::{PORT_DEFAUT, RESCAN_SECONDES, RUNS_QUOTA_OCTETS, RUNS_RETENT
 use super::quota::{self, GardeComptes};
 use super::runs;
 use super::vault::Vault;
+use super::vecteurs::fond::{self, EncodeurInjecte};
 use crate::mcp::rpc::http_error;
 
 /// 1 Mo par requête (sauf le dépôt d'un run).
@@ -81,6 +82,13 @@ pub struct ServiceConfig {
     /// Échecs d'authentification tolérés par adresse et par minute, avant
     /// de répondre 429 à tout (voir `Echecs`).
     pub echecs_max: u32,
+    /// Dossier du modèle de vecteurs (`MEMOIRE_MODELE`) ; sans lui, ou sans
+    /// l'option `vecteurs`, aucun vecteur ne se calcule.
+    pub modele: Option<PathBuf>,
+    /// Un encodeur déjà prêt, à la place du dossier (tests).
+    pub encodeur: Option<EncodeurInjecte>,
+    /// Attente de la tâche des vecteurs quand il n'y a rien à calculer.
+    pub vecteurs_pause: Duration,
 }
 
 impl ServiceConfig {
@@ -99,6 +107,9 @@ impl ServiceConfig {
             rafale: RAFALE,
             comptes: None,
             echecs_max: ECHECS_MAX,
+            modele: None,
+            encodeur: None,
+            vecteurs_pause: Duration::from_secs(10),
         }
     }
 
@@ -118,6 +129,9 @@ impl ServiceConfig {
         );
         config.comptes =
             GardeComptes::depuis_texte(std::env::var("MEMOIRE_COMPTES").ok().as_deref());
+        config.modele = Some(var("MEMOIRE_MODELE", ""))
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
         config
     }
 }
@@ -165,6 +179,20 @@ impl Service {
         Ok(service)
     }
 
+    pub fn config(&self) -> &ServiceConfig {
+        &self.config
+    }
+
+    /// Lance le calcul des vecteurs en tâche de fond, si un encodeur est
+    /// configuré (voir `vecteurs::fond`).
+    pub fn lancer_vecteurs(self: &Arc<Self>) {
+        fond::lancer(
+            self,
+            self.config.modele.clone(),
+            self.config.encodeur.clone(),
+        );
+    }
+
     /// Réindexe ce qui a changé dans le vault hors du service.
     pub async fn balayer(&self) -> anyhow::Result<index::Bilan> {
         let _garde = self.verrou.lock().await;
@@ -183,9 +211,10 @@ impl Service {
         runs::rattraper_usage(&self.pool, &self.runs).await
     }
 
-    /// Le balayage toutes les `rescan`, la rétention toutes les 24 h, et une
+    /// Le calcul des vecteurs, le balayage toutes les `rescan`, la rétention toutes les 24 h, et une
     /// fois au démarrage le rattrapage de l'usage des runs.
     pub fn lancer_taches_de_fond(self: &Arc<Self>) {
+        self.lancer_vecteurs();
         let service = Arc::downgrade(self);
         tokio::spawn(async move {
             if let Some(service) = service.upgrade()

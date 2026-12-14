@@ -1,7 +1,7 @@
 //! L'index SQLite de la mémoire, reconstructible depuis le vault.
 //!
 //! Tables de `migrations_memoire/` : notes, liens, révisions, recherche plein
-//! texte (FTS5), jetons, runs, quota. Requêtes à l'exécution
+//! texte (FTS5), jetons, runs, quota, morceaux de texte et leurs vecteurs. Requêtes à l'exécution
 //! (`sqlx::query_as`) : le cache hors ligne `.sqlx/` ne connaît que la base
 //! de dashu. Elles sont couvertes par `tests/integration/memoire_vault.rs` et
 //! `tests/integration/memoire_serveur.rs`.
@@ -24,6 +24,7 @@ use super::modele::{
     Retrolien, Scope,
 };
 use super::vault::{Fichier, Vault, revision};
+use super::vecteurs::stockage;
 
 /// Ouvre (et crée au besoin) l'index, puis joue les migrations de
 /// `migrations_memoire/`.
@@ -282,6 +283,7 @@ pub async fn indexer(
     .bind(note.fm.tags.join(" "))
     .execute(&mut *conn)
     .await?;
+    stockage::mettre_a_jour_note(conn, id, &title, &note.body, f.archived).await?;
 
     let derniere: Option<(String,)> =
         sqlx::query_as("SELECT hash FROM revisions WHERE note_id = ? ORDER BY id DESC LIMIT 1")
@@ -312,6 +314,7 @@ pub async fn indexer(
 
 /// Retire une note de l'index (son fichier a disparu).
 pub async fn retirer(conn: &mut SqliteConnection, id: i64) -> sqlx::Result<()> {
+    stockage::retirer_note(conn, id).await?;
     sqlx::query("DELETE FROM notes_fts WHERE rowid = ?")
         .bind(id)
         .execute(&mut *conn)

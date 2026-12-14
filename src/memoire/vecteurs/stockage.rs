@@ -1,0 +1,167 @@
+//! La table `morceaux` de l'index : les morceaux de texte et leurs vecteurs.
+//!
+//! Compilée avec ou sans l'option `vecteurs` : les morceaux se préparent
+//! toujours, seul le calcul des vecteurs demande un encodeur.
+
+use sqlx::{SqliteConnection, SqlitePool};
+
+use super::morceaux::decouper;
+use crate::memoire::vault::revision;
+
+/// Source d'un morceau de note (l'autre valeur permise est `run`).
+const NOTE: &str = "note";
+
+/// Un vecteur en BLOB : des f32 little-endian bout à bout.
+pub fn vers_blob(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// L'inverse de `vers_blob` ; `None` si la longueur n'est pas celle de `dims` f32.
+pub fn depuis_blob(blob: &[u8], dims: usize) -> Option<Vec<f32>> {
+    if blob.len() != dims * 4 {
+        return None;
+    }
+    Some(
+        blob.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_le_bytes(*c))
+            .collect(),
+    )
+}
+
+/// Recalcule les morceaux d'une note d'après son texte. Un morceau dont
+/// l'empreinte ne change pas garde son vecteur ; un morceau changé repart à
+/// NULL ; les morceaux en trop sont effacés. Une note archivée n'en a plus.
+pub async fn mettre_a_jour_note(
+    conn: &mut SqliteConnection,
+    note_id: i64,
+    titre: &str,
+    corps: &str,
+    archivee: bool,
+) -> sqlx::Result<()> {
+    let voulus = if archivee {
+        Vec::new()
+    } else {
+        decouper(titre, corps)
+    };
+    let connus: Vec<(i64, String)> =
+        sqlx::query_as("SELECT numero, hash FROM morceaux WHERE source = ? AND ref = ?")
+            .bind(NOTE)
+            .bind(note_id)
+            .fetch_all(&mut *conn)
+            .await?;
+    for (numero, texte) in voulus.iter().enumerate() {
+        let hash = revision(texte.as_bytes());
+        if connus
+            .iter()
+            .any(|(n, h)| *n == numero as i64 && *h == hash)
+        {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO morceaux (source, ref, numero, texte, hash) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (source, ref, numero) DO UPDATE SET
+                texte = excluded.texte, hash = excluded.hash, vecteur = NULL, modele = NULL",
+        )
+        .bind(NOTE)
+        .bind(note_id)
+        .bind(numero as i64)
+        .bind(texte)
+        .bind(hash)
+        .execute(&mut *conn)
+        .await?;
+    }
+    sqlx::query("DELETE FROM morceaux WHERE source = ? AND ref = ? AND numero >= ?")
+        .bind(NOTE)
+        .bind(note_id)
+        .bind(voulus.len() as i64)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Efface les morceaux d'une note retirée de l'index.
+pub async fn retirer_note(conn: &mut SqliteConnection, note_id: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM morceaux WHERE source = ? AND ref = ?")
+        .bind(NOTE)
+        .bind(note_id)
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
+/// Un morceau à calculer : id, empreinte du texte, texte.
+pub type ACalculer = (i64, String, String);
+
+/// Les `n` premiers morceaux sans vecteur.
+pub async fn a_calculer(pool: &SqlitePool, n: i64) -> sqlx::Result<Vec<ACalculer>> {
+    sqlx::query_as("SELECT id, hash, texte FROM morceaux WHERE vecteur IS NULL ORDER BY id LIMIT ?")
+        .bind(n)
+        .fetch_all(pool)
+        .await
+}
+
+/// Range le vecteur d'un morceau, sauf si son texte a changé depuis
+/// (empreinte différente). Rend vrai si le vecteur est rangé.
+pub async fn ranger(
+    pool: &SqlitePool,
+    id: i64,
+    hash: &str,
+    vecteur: &[f32],
+    modele: &str,
+) -> sqlx::Result<bool> {
+    let r = sqlx::query("UPDATE morceaux SET vecteur = ?, modele = ? WHERE id = ? AND hash = ?")
+        .bind(vers_blob(vecteur))
+        .bind(modele)
+        .bind(id)
+        .bind(hash)
+        .execute(pool)
+        .await?;
+    Ok(r.rows_affected() > 0)
+}
+
+/// Remet à NULL les vecteurs calculés par un autre modèle que `modele`.
+pub async fn invalider_autres_modeles(pool: &SqlitePool, modele: &str) -> sqlx::Result<u64> {
+    let r = sqlx::query(
+        "UPDATE morceaux SET vecteur = NULL, modele = NULL WHERE vecteur IS NOT NULL AND modele IS NOT ?",
+    )
+    .bind(modele)
+    .execute(pool)
+    .await?;
+    Ok(r.rows_affected())
+}
+
+/// Où en sont les vecteurs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Etat {
+    pub morceaux: i64,
+    pub calcules: i64,
+    pub en_attente: i64,
+}
+
+pub async fn etat(pool: &SqlitePool) -> sqlx::Result<Etat> {
+    let (morceaux, calcules): (i64, i64) =
+        sqlx::query_as("SELECT COUNT(*), COUNT(vecteur) FROM morceaux")
+            .fetch_one(pool)
+            .await?;
+    Ok(Etat {
+        morceaux,
+        calcules,
+        en_attente: morceaux - calcules,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blob_aller_retour() {
+        let v = vec![0.5, -1.0, 3.25];
+        let b = vers_blob(&v);
+        assert_eq!(b.len(), 12);
+        assert_eq!(depuis_blob(&b, 3), Some(v));
+        assert_eq!(depuis_blob(&b, 4), None);
+    }
+}
