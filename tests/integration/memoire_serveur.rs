@@ -327,7 +327,9 @@ async fn contexte_epinglees_index_quota_et_budget() {
         ),
         "{texte}"
     );
-    assert!(texte.contains("\nIndex :\n- [reference] note-"), "{texte}");
+    // L'ordre de l'index dépend de la seconde d'écriture (updated_at) : on ne suppose pas quelle note vient en premier.
+    assert!(texte.contains("\nIndex :\n"), "{texte}");
+    assert!(texte.contains("\n- [reference] note-"), "{texte}");
     assert!(texte.contains("… "), "{texte}");
     assert!(texte.contains(" autres notes (chercher)"));
     let derniere = texte.lines().last().unwrap();
