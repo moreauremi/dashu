@@ -8,8 +8,9 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::morceaux::decouper;
 use crate::memoire::vault::revision;
 
-/// Source d'un morceau de note (l'autre valeur permise est `run`).
+/// Sources d'un morceau : une note ou un run.
 const NOTE: &str = "note";
+const RUN: &str = "run";
 
 /// Un vecteur en BLOB : des f32 little-endian bout à bout.
 pub fn vers_blob(v: &[f32]) -> Vec<u8> {
@@ -45,10 +46,31 @@ pub async fn mettre_a_jour_note(
     } else {
         decouper(titre, corps)
     };
+    mettre_a_jour(conn, NOTE, note_id, &voulus).await
+}
+
+/// Recalcule les morceaux d'un run : sa tâche (en tête de chaque morceau)
+/// et son rapport, jamais sa transcription. Même règle que pour les notes.
+/// Un run effacé perd les siens par le déclencheur `runs_efface`.
+pub async fn mettre_a_jour_run(
+    conn: &mut SqliteConnection,
+    run_id: i64,
+    tache: &str,
+    rapport: &str,
+) -> sqlx::Result<()> {
+    mettre_a_jour(conn, RUN, run_id, &decouper(tache, rapport)).await
+}
+
+async fn mettre_a_jour(
+    conn: &mut SqliteConnection,
+    source: &str,
+    id: i64,
+    voulus: &[String],
+) -> sqlx::Result<()> {
     let connus: Vec<(i64, String)> =
         sqlx::query_as("SELECT numero, hash FROM morceaux WHERE source = ? AND ref = ?")
-            .bind(NOTE)
-            .bind(note_id)
+            .bind(source)
+            .bind(id)
             .fetch_all(&mut *conn)
             .await?;
     for (numero, texte) in voulus.iter().enumerate() {
@@ -64,8 +86,8 @@ pub async fn mettre_a_jour_note(
              ON CONFLICT (source, ref, numero) DO UPDATE SET
                 texte = excluded.texte, hash = excluded.hash, vecteur = NULL, modele = NULL",
         )
-        .bind(NOTE)
-        .bind(note_id)
+        .bind(source)
+        .bind(id)
         .bind(numero as i64)
         .bind(texte)
         .bind(hash)
@@ -73,8 +95,8 @@ pub async fn mettre_a_jour_note(
         .await?;
     }
     sqlx::query("DELETE FROM morceaux WHERE source = ? AND ref = ? AND numero >= ?")
-        .bind(NOTE)
-        .bind(note_id)
+        .bind(source)
+        .bind(id)
         .bind(voulus.len() as i64)
         .execute(&mut *conn)
         .await?;

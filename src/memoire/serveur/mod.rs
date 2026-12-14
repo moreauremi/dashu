@@ -176,6 +176,7 @@ impl Service {
         service
             .retention(crate::time::now(), RUNS_RETENTION_JOURS, RUNS_QUOTA_OCTETS)
             .await?;
+        runs::rattraper_recherche(&service.pool, &service.runs).await?;
         Ok(service)
     }
 

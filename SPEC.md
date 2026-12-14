@@ -2686,7 +2686,7 @@ claude mcp add --scope user --transport http memoire https://memoire.<tailnet>.t
 | `GET /api/notes/{slug}` | lecture | La note : Markdown, révision, liens, rétroliens. 404 si inconnue |
 | `GET /api/graphe` | lecture | Nœuds (slug, type, titre, degré, épinglée) et arêtes (source, cible), liens manquants compris |
 | `GET /api/contexte?budget=4000` | lecture | Texte brut, le même que l'outil `contexte` |
-| `GET /api/runs` | lecture | Liste, 50 par page ; filtres `compte`, `statut`, `avant` |
+| `GET /api/runs` | lecture | Liste, 50 par page ; filtres `compte`, `statut`, `avant`, et `q` (mots de la tâche, de l'agent ou du rapport, jamais de la transcription : `runs_fts`, mêmes garde-fous FTS5 que les notes) |
 | `GET /api/runs/{id}` | lecture | En-tête du run, rapport final, liste des fichiers. L'identifiant `AAAA-MM-JJ/HHMMSS-agent` contient une barre : il s'écrit tel quel ou encodé (`%2F`) |
 | `GET /api/runs/{id}/fichiers/{nom}` | lecture | Le fichier, en pièce jointe, avec `nosniff` et `Content-Security-Policy: sandbox` |
 | `GET /api/quota` | lecture | Le verdict du gardien : dernier relevé par compte et par fenêtre (`five_hour`, `seven_day`), rythme, alerte (niveau, compte vers qui basculer), `cumul` (rythme des comptes cumulés) et `conseille` (compte conseillé) |
@@ -2918,7 +2918,7 @@ Décidée avec Rémi le 14 décembre 2026. **But** : retrouver une note ou un ru
 - **Tâche de fond** : si `MEMOIRE_MODELE` (le dossier du modèle) est donné et l'option compilée, une tâche charge le modèle une fois, au premier morceau à calculer, puis calcule par lots de 16 les vecteurs NULL (`passage: ` + texte) dans un fil à part, un lot à la fois, et s'endort quand il n'y a rien. Les requêtes ne l'attendent jamais. Un vecteur calculé pour un texte qui a changé entre-temps est jeté (garde sur l'empreinte).
 - **État** : `dashu memoire modele etat` donne les morceaux, les vecteurs calculés et ceux en attente (marche service arrêté ou non). Le journal dit la progression.
 - **Limites** : le service est limité aujourd'hui à `MemoryMax=128M` (et `MemoryHigh=96M`), à monter à `384M` à l'étape 6. Les poids f32 occupent à eux seuls 470 Mo une fois chargés (la table des mots en prend 384) : la valeur de l'étape 6 est à mesurer avec le vrai modèle, pas à supposer. Pas de GPU, pas de modèle plus gros, pas d'index approché : à ce volume (quelques milliers de morceaux), la recherche se fera par parcours complet.
-- **Recherche** (étapes 4 et 5, pas encore faite) : similarité cosinus par parcours complet des vecteurs, fusionnée avec FTS5 par RRF (*reciprocal rank fusion*, k = 60). La question prend le préfixe `query: `. Les runs entrent dans FTS (`runs_fts`, `GET /api/runs?q=`), puis dans `chercher` par l'option `runs`.
+- **Recherche** (étape 4 faite, étape 5 pas encore) : similarité cosinus par parcours complet des vecteurs, fusionnée avec FTS5 par RRF (*reciprocal rank fusion*, k = 60). La question prend le préfixe `query: `. Les runs entrent dans FTS (`runs_fts`, `GET /api/runs?q=`), puis dans `chercher` par l'option `runs`.
 - **Runs et MCP** (décision de Rémi, 14 décembre 2026) : Claude accède aux runs de façon minimale, par l'option `runs` de `chercher` seulement : des lignes « id · date · tâche » et un extrait encadré de 200 caractères au plus. Les transcriptions, les rapports entiers et les captures restent hors MCP.
 
 **Étape 3 : morceaux et tâche de fond**
@@ -2931,9 +2931,9 @@ Décidée avec Rémi le 14 décembre 2026. **But** : retrouver une note ou un ru
 - [ ] Sans l'option `vecteurs`, tout compile, clippy passe et les tests passent
 
 **Étape 4 : runs dans la recherche**
-- [ ] `runs_fts` indexe tâche, agent et rapport (jamais la transcription) ; reconstruit par `reindexer`
-- [ ] `GET /api/runs?q=` filtre par mots, avec les mêmes garde-fous FTS5 que les notes
-- [ ] Les morceaux des runs (`source = 'run'`) suivent l'arrivée et la rétention des runs
+- [x] `runs_fts` indexe tâche, agent et rapport (jamais la transcription) ; reconstruit par `reindexer` (migration 0006 ; les runs déjà rangés entrent au démarrage, `runs::rattraper_recherche`)
+- [x] `GET /api/runs?q=` filtre par mots, avec les mêmes garde-fous FTS5 que les notes
+- [x] Les morceaux des runs (`source = 'run'`) suivent l'arrivée et la rétention des runs (texte : tâche et rapport ; déclencheur `runs_efface` ; `reindexer` garde l'id du run et les vecteurs valables)
 
 **Étape 5 : `chercher` et `contexte`**
 - [ ] `chercher` fusionne FTS5 et vecteurs (RRF, k = 60) ; sans vecteurs, le résultat est celui d'aujourd'hui
@@ -2968,6 +2968,7 @@ Décidée avec Rémi le 14 décembre 2026. **But** : retrouver une note ou un ru
 | `tokens` | id, name, scope, token\_hash, created\_at, last\_used\_at | `name` unique ; `scope` ∈ lecture, journal, ecriture. `last_used_at` écrit au plus une fois par minute |
 | `runs` | id, chemin, compte, agent, modele, effort, tache, statut, debut, fin, duree, outils, tokens, taille, created\_at | Un run par dossier. `taille` sert au plafond de place |
 | `run_fichiers` | run\_id, nom, taille, type | `type` ∈ rapport, transcription, capture |
+| `runs_fts` | tache, agent, rapport | FTS5, `rowid` = `runs.id`, `remove_diacritics` (migration 0006) ; jamais la transcription |
 | `quota` | compte, fenetre, pourcentage, resets\_at, releve\_at | Clé (compte, fenetre) : le dernier relevé seulement. `fenetre` ∈ `five_hour`, `seven_day` |
 
 **Jetons.** `mem_` suivi de 64 caractères hexadécimaux (32 octets aléatoires). La base n'en garde que l'empreinte SHA-256, comme `src/auth/tokens.rs`. Le préfixe `mem_` fait repérer un jeton oublié dans un fichier d'un coup d'œil ou d'un `grep`.

@@ -1285,6 +1285,222 @@ async fn retention_des_runs() {
 }
 
 // ---------------------------------------------------------------------
+// Recherche vectorielle, étape 4 : runs dans la recherche
+// ---------------------------------------------------------------------
+
+/// `q` encodé pour une adresse.
+fn encoder_q(q: &str) -> String {
+    q.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+impl Mem {
+    /// Les ids des runs que rend `GET /api/runs?q=…&<suite>`.
+    async fn runs_q(&self, q: &str, suite: &str) -> Vec<String> {
+        let r = self
+            .get(
+                &format!("/api/runs?q={}{suite}", encoder_q(q)),
+                &self.lecture,
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "q={q:?} : {}", r.texte());
+        r.json()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|run| run["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// (lignes de `runs_fts`, morceaux de runs).
+    async fn recherche_des_runs(&self) -> (i64, i64) {
+        let pool = &self.service.pool;
+        let (fts,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM runs_fts")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        let (morceaux,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM morceaux WHERE source = 'run'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        (fts, morceaux)
+    }
+}
+
+#[tokio::test]
+async fn runs_cherches_par_mots_sans_la_transcription() {
+    let m = Mem::new().await;
+    let debut = dashu::time::now() - 3600;
+    let id = deposer(&m, &m.journal, depot(debut, "Explore"))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Tâche, agent, rapport (accents ignorés, préfixes acceptés).
+    for q in ["verifier", "explore", "affiche", "rapport page", "AFFICH"] {
+        assert_eq!(m.runs_q(q, "").await, std::slice::from_ref(&id), "q={q}");
+    }
+    // « regarde » n'est que dans la transcription : rien.
+    assert!(m.runs_q("regarde", "").await.is_empty());
+    // Tous les mots sont exigés.
+    assert!(m.runs_q("affiche introuvable", "").await.is_empty());
+    // Combinable avec les autres filtres.
+    assert!(m.runs_q("affiche", "&compte=ecole").await.is_empty());
+    assert_eq!(
+        m.runs_q("affiche", "&statut=ok").await,
+        std::slice::from_ref(&id)
+    );
+    assert!(
+        m.runs_q("affiche", &format!("&avant={debut}"))
+            .await
+            .is_empty()
+    );
+    // Syntaxe FTS5 dans la saisie : jamais d'erreur.
+    for q in [
+        "\"",
+        "\"affiche",
+        "*",
+        "affiche*",
+        "NEAR(affiche page)",
+        "-page",
+        "page -affiche",
+        "affiche\" OR \"x",
+        "AND",
+        "(",
+        "^page",
+        "page:affiche",
+        "",
+    ] {
+        m.runs_q(q, "").await;
+    }
+    assert_eq!(m.runs_q("\"affiche", "").await, std::slice::from_ref(&id));
+
+    // Les morceaux : tâche et rapport, jamais la transcription.
+    let textes: Vec<(String,)> = sqlx::query_as("SELECT texte FROM morceaux WHERE source = 'run'")
+        .fetch_all(&m.service.pool)
+        .await
+        .unwrap();
+    assert_eq!(textes.len(), 1);
+    assert!(textes[0].0.contains("Vérifier la page"));
+    assert!(textes[0].0.contains("La page s'affiche bien."));
+    assert!(!textes[0].0.contains("regarde"));
+}
+
+#[tokio::test]
+async fn retention_retire_recherche_et_morceaux_des_runs() {
+    let m = Mem::new().await;
+    let now = dashu::time::now();
+    deposer(&m, &m.journal, depot(now - 100 * 86_400, "vieux")).await;
+    let recent = deposer(&m, &m.journal, depot(now - 86_400, "recent"))
+        .await
+        .json();
+    assert_eq!(m.recherche_des_runs().await, (2, 2));
+    assert_eq!(m.service.retention(now, 90, u64::MAX).await.unwrap(), 1);
+    assert_eq!(m.recherche_des_runs().await, (1, 1));
+    assert_eq!(
+        m.runs_q("affiche", "").await,
+        [recent["id"].as_str().unwrap()]
+    );
+    assert!(m.runs_q("vieux", "").await.is_empty());
+}
+
+#[tokio::test]
+async fn reindexer_reconstruit_la_recherche_des_runs() {
+    let m = Mem::new().await;
+    let now = dashu::time::now();
+    let garde = deposer(&m, &m.journal, depot(now - 7200, "garde"))
+        .await
+        .json();
+    let parti = deposer(&m, &m.journal, depot(now - 3600, "parti"))
+        .await
+        .json();
+    let pool = &m.service.pool;
+    // Un vecteur déjà calculé, une recherche abîmée, un morceau orphelin, et
+    // un dossier effacé à la main.
+    sqlx::query("UPDATE morceaux SET vecteur = zeroblob(1536), modele = 'test'")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM runs_fts")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO morceaux (source, ref, numero, texte, hash) VALUES ('run', 999, 0, 'x', 'x')",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+    let dossier = parti["id"]
+        .as_str()
+        .unwrap()
+        .split('/')
+        .fold(m.runs(), |p: PathBuf, s| p.join(s));
+    std::fs::remove_dir_all(dossier).unwrap();
+
+    let mut out = Vec::new();
+    dashu::memoire::cli::executer(&m.config, &["reindexer"], &mut out)
+        .await
+        .unwrap();
+    assert_eq!(m.recherche_des_runs().await, (1, 1));
+    assert_eq!(
+        m.runs_q("affiche", "").await,
+        [garde["id"].as_str().unwrap()]
+    );
+    // Le morceau inchangé garde son vecteur.
+    let (calcules,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM morceaux WHERE source = 'run' AND modele = 'test'")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    assert_eq!(calcules, 1);
+}
+
+#[tokio::test]
+async fn runs_d_avant_la_recherche_rattrapes_au_demarrage() {
+    let m = Mem::new().await;
+    let id = deposer(&m, &m.journal, depot(dashu::time::now() - 3600, "Explore"))
+        .await
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // Comme un run reçu avant la migration 0006.
+    sqlx::query("DELETE FROM runs_fts")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM morceaux")
+        .execute(&m.service.pool)
+        .await
+        .unwrap();
+    let service = Service::ouvrir(m.config.clone()).await.unwrap();
+    let pool = &service.pool;
+    let trouves: Vec<(String,)> = sqlx::query_as(
+        "SELECT r.chemin FROM runs_fts JOIN runs r ON r.id = runs_fts.rowid
+         WHERE runs_fts MATCH 'affiche'",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(trouves, [(id,)]);
+    let (morceaux,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM morceaux WHERE source = 'run'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(morceaux, 1);
+}
+
+// ---------------------------------------------------------------------
 // Étape 3 : relevés de quota et gardien
 // ---------------------------------------------------------------------
 

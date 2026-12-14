@@ -46,6 +46,7 @@ use sqlx::SqlitePool;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader, BufWriter};
 use tokio::sync::Semaphore;
 
+use super::index::fts_query;
 use super::modele::{
     HISTORIQUE_LIGNES_MAX, Historique, HistoriqueLigne, RUN_TAILLE_MAX, Run, RunResume,
     UsageModele, UsageTotaux, slugify,
@@ -53,6 +54,7 @@ use super::modele::{
 use super::quota::{GardeComptes, compte_valide};
 use super::secrets;
 use super::usage::{AGENT_PRINCIPAL, DepotUsage, Extracteur, UsageRun};
+use super::vecteurs::stockage;
 use crate::time;
 
 /// Dossier de préparation des dépôts, sous la racine des runs.
@@ -539,7 +541,7 @@ async fn preparer(
     }
 
     let usage = usage.usage;
-    indexer(pool, &chemin, &meta, &fichiers, &usage).await?;
+    indexer(pool, &chemin, &meta, &rapport, &fichiers, &usage).await?;
     let mut run = resume(&chemin, &meta);
     run.usage = Some(super::usage::total(usage.values()));
     run.usage_modeles = usage
@@ -575,18 +577,22 @@ async fn indexer(
     pool: &SqlitePool,
     chemin: &str,
     meta: &MetaRun,
+    rapport: &str,
     fichiers: &[(String, i64, &str)],
     usage: &UsageRun,
 ) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
-    indexer_dans(&mut tx, chemin, meta, fichiers, usage).await?;
+    indexer_dans(&mut tx, chemin, meta, rapport, fichiers, usage).await?;
     tx.commit().await
 }
 
+/// Indexe un run, ou le met à jour s'il l'est déjà (même chemin, même id :
+/// ses morceaux inchangés gardent leur vecteur).
 async fn indexer_dans(
     conn: &mut sqlx::SqliteConnection,
     chemin: &str,
     meta: &MetaRun,
+    rapport: &str,
     fichiers: &[(String, i64, &str)],
     usage: &UsageRun,
 ) -> sqlx::Result<()> {
@@ -594,7 +600,13 @@ async fn indexer_dans(
     let (id,): (i64,) = sqlx::query_as(
         "INSERT INTO runs (chemin, compte, agent, modele, effort, tache, statut, debut, fin, duree,
                            outils, tokens, taille, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (chemin) DO UPDATE SET compte = excluded.compte, agent = excluded.agent,
+            modele = excluded.modele, effort = excluded.effort, tache = excluded.tache,
+            statut = excluded.statut, debut = excluded.debut, fin = excluded.fin,
+            duree = excluded.duree, outils = excluded.outils, tokens = excluded.tokens,
+            taille = excluded.taille, created_at = excluded.created_at
+         RETURNING id",
     )
     .bind(chemin)
     .bind(&meta.compte)
@@ -612,6 +624,10 @@ async fn indexer_dans(
     .bind(meta.debut)
     .fetch_one(&mut *conn)
     .await?;
+    sqlx::query("DELETE FROM run_fichiers WHERE run_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     for (nom, taille, kind) in fichiers {
         sqlx::query("INSERT INTO run_fichiers (run_id, nom, taille, type) VALUES (?, ?, ?, ?)")
             .bind(id)
@@ -621,7 +637,68 @@ async fn indexer_dans(
             .execute(&mut *conn)
             .await?;
     }
+    indexer_recherche(conn, id, &meta.titre, &meta.agent_type, rapport).await?;
     ecrire_usage(conn, chemin, usage).await
+}
+
+/// La recherche d'un run : `runs_fts` et ses morceaux, d'après sa tâche, son
+/// agent et son rapport. La transcription n'y entre jamais.
+async fn indexer_recherche(
+    conn: &mut sqlx::SqliteConnection,
+    id: i64,
+    tache: &str,
+    agent: &str,
+    rapport: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM runs_fts WHERE rowid = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("INSERT INTO runs_fts (rowid, tache, agent, rapport) VALUES (?, ?, ?, ?)")
+        .bind(id)
+        .bind(tache)
+        .bind(agent)
+        .bind(rapport)
+        .execute(&mut *conn)
+        .await?;
+    stockage::mettre_a_jour_run(conn, id, tache, rapport).await
+}
+
+/// Rattrapage : met dans la recherche les runs indexés avant la migration
+/// 0006 (sans ligne dans `runs_fts`), d'après leur `run.md`. Un `run.md`
+/// illisible compte pour un rapport vide, pour ne pas reboucler dessus.
+/// Rend le nombre de runs traités.
+pub async fn rattraper_recherche(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize> {
+    let manquants: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT id, chemin, tache, agent FROM runs
+         WHERE id NOT IN (SELECT rowid FROM runs_fts) ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await?;
+    for (id, chemin, tache, agent) in &manquants {
+        let rapport = match tokio::fs::read_to_string(dossier(racine, chemin).join("run.md")).await
+        {
+            Ok(text) => lire_run_md(&text).map(|(_, r)| r).unwrap_or_default(),
+            Err(error) => {
+                tracing::warn!(run = chemin, "rapport illisible : {error}");
+                String::new()
+            }
+        };
+        let mut tx = pool.begin().await?;
+        // Effacé entre-temps : rien à indexer.
+        let existe: Option<(i64,)> = sqlx::query_as("SELECT id FROM runs WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if existe.is_some() {
+            indexer_recherche(&mut tx, *id, tache, agent, &rapport).await?;
+        }
+        tx.commit().await?;
+    }
+    if !manquants.is_empty() {
+        tracing::info!(runs = manquants.len(), "runs mis dans la recherche");
+    }
+    Ok(manquants.len())
 }
 
 /// Remplace l'usage d'un run (ses étiquettes sont reprises de `runs`) et le
@@ -902,24 +979,36 @@ const RUN_COLONNES: &str = "r.chemin, r.compte, r.agent, r.modele, r.effort, r.t
 const RUN_SOURCE: &str = "runs r LEFT JOIN usage_runs u ON u.chemin = r.chemin";
 
 /// Les runs, du plus récent au plus ancien, 50 par page : `avant` (secondes
-/// Unix) donne la page suivante.
+/// Unix) donne la page suivante. `q` garde les runs dont la tâche, l'agent
+/// ou le rapport contiennent tous les mots (requête nettoyée par
+/// `index::fts_query`, comme pour les notes ; sans mot, aucun filtre).
 pub async fn lister(
     pool: &SqlitePool,
     compte: Option<&str>,
     statut: Option<&str>,
     avant: Option<i64>,
+    q: Option<&str>,
 ) -> sqlx::Result<Vec<RunResume>> {
-    let rows: Vec<RunBrut> = sqlx::query_as(&format!(
+    let fts = q.and_then(|q| fts_query(q, true));
+    let filtre_mots = if fts.is_some() {
+        " AND r.id IN (SELECT rowid FROM runs_fts WHERE runs_fts MATCH ?5)"
+    } else {
+        ""
+    };
+    let sql = format!(
         "SELECT {RUN_COLONNES} FROM {RUN_SOURCE}
-         WHERE (?1 IS NULL OR r.compte = ?1) AND (?2 IS NULL OR r.statut = ?2) AND (?3 IS NULL OR r.created_at < ?3)
+         WHERE (?1 IS NULL OR r.compte = ?1) AND (?2 IS NULL OR r.statut = ?2) AND (?3 IS NULL OR r.created_at < ?3){filtre_mots}
          GROUP BY r.id ORDER BY r.created_at DESC, r.id DESC LIMIT ?4"
-    ))
-    .bind(compte)
-    .bind(statut)
-    .bind(avant)
-    .bind(PAGE)
-    .fetch_all(pool)
-    .await?;
+    );
+    let mut requete = sqlx::query_as::<_, RunBrut>(&sql)
+        .bind(compte)
+        .bind(statut)
+        .bind(avant)
+        .bind(PAGE);
+    if let Some(fts) = &fts {
+        requete = requete.bind(fts);
+    }
+    let rows = requete.fetch_all(pool).await?;
     let mut runs: Vec<RunResume> = rows.into_iter().map(Into::into).collect();
     ajouter_usage_modeles(pool, &mut runs).await?;
     Ok(runs)
@@ -1188,7 +1277,7 @@ pub async fn reindexer(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize
                 let Ok(text) = tokio::fs::read_to_string(run.path().join("run.md")).await else {
                     continue;
                 };
-                let Some((meta, _)) = lire_run_md(&text) else {
+                let Some((meta, rapport)) = lire_run_md(&text) else {
                     continue;
                 };
                 let mut fichiers = vec![("run.md".to_string(), text.len() as i64, "rapport")];
@@ -1216,7 +1305,7 @@ pub async fn reindexer(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize
                             tracing::warn!(run = nom, "usage illisible : {error}");
                             UsageRun::new()
                         });
-                trouves.push((format!("{nom_jour}/{nom}"), meta, fichiers, usage));
+                trouves.push((format!("{nom_jour}/{nom}"), meta, rapport, fichiers, usage));
             }
         }
     }
@@ -1227,9 +1316,22 @@ pub async fn reindexer(pool: &SqlitePool, racine: &Path) -> anyhow::Result<usize
         .bind(AGENT_PRINCIPAL)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM runs").execute(&mut *tx).await?;
-    for (chemin, meta, fichiers, usage) in &trouves {
-        indexer_dans(&mut tx, chemin, meta, fichiers, usage).await?;
+    // Les runs sans dossier partent (le déclencheur `runs_efface` retire
+    // leur recherche et leurs morceaux) ; les autres sont mis à jour sur
+    // place, sous le même id : leurs vecteurs encore valables restent.
+    let chemins: Vec<&str> = trouves.iter().map(|t| t.0.as_str()).collect();
+    sqlx::query("DELETE FROM runs WHERE chemin NOT IN (SELECT value FROM json_each(?))")
+        .bind(serde_json::to_string(&chemins).unwrap_or_default())
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM runs_fts")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM morceaux WHERE source = 'run' AND ref NOT IN (SELECT id FROM runs)")
+        .execute(&mut *tx)
+        .await?;
+    for (chemin, meta, rapport, fichiers, usage) in &trouves {
+        indexer_dans(&mut tx, chemin, meta, rapport, fichiers, usage).await?;
     }
     tx.commit().await?;
     Ok(trouves.len())
@@ -1677,7 +1779,7 @@ dernier",
         let mut recu = cles(&run);
         recu.sort();
         assert_eq!(recu, attendu);
-        let liste = lister(&pool, None, None, None).await.unwrap();
+        let liste = lister(&pool, None, None, None, None).await.unwrap();
         assert_eq!(liste.len(), 1);
         assert_eq!(cles(&liste[0]), attendu);
         let d = detail(&pool, &racine, &run.id).await.unwrap().unwrap();

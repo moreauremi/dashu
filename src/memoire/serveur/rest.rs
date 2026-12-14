@@ -145,6 +145,7 @@ struct FiltreRuns {
     compte: Option<String>,
     statut: Option<String>,
     avant: Option<i64>,
+    q: Option<String>,
 }
 
 async fn liste_runs(
@@ -158,6 +159,7 @@ async fn liste_runs(
         f.compte.as_deref().filter(|c| !c.is_empty()),
         f.statut.as_deref().filter(|c| !c.is_empty()),
         f.avant,
+        f.q.as_deref(),
     )
     .await
     .map_err(interne)?;
