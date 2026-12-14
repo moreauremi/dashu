@@ -2701,7 +2701,7 @@ claude mcp add --scope user --transport http memoire https://memoire.<tailnet>.t
 - `dashu memoire` : le service.
 - `dashu memoire jeton creer <nom> <portée>` : affiche le jeton une seule fois. `dashu memoire jeton liste` : nom, portée, création, dernière utilisation, jamais le jeton. `dashu memoire jeton revoquer <nom>`.
 - `dashu memoire epingler <slug>` et `dashu memoire desepingler <slug>` : règlent `pinned` dans l'en-tête du fichier. Seul moyen côté serveur (voir « Épinglage »). Marchent service arrêté ou non.
-- `dashu memoire reindexer` : reconstruit les notes, les liens, la recherche et les runs à partir des fichiers, en une transaction. Les jetons, les relevés de quota et les révisions restent ; les compteurs de lecture repartent de zéro. Marche service arrêté.
+- `dashu memoire reindexer` : reconstruit les notes, les liens, la recherche, les morceaux (vecteurs gardés tant que le texte du morceau ne change pas) et les runs à partir des fichiers, en une transaction. Les jetons, les relevés de quota et les révisions restent ; les compteurs de lecture repartent de zéro. Marche service arrêté.
 
 Le service lit son réglage dans l'environnement seulement (`DATABASE_URL`, `MEMOIRE_VAULT`, `MEMOIRE_RUNS`, `MEMOIRE_COMPTES`), jamais une variable de dashu.
 
@@ -2718,7 +2718,7 @@ Le service lit son réglage dans l'environnement seulement (`DATABASE_URL`, `MEM
 - **Secrets retirés à la réception** (`src/memoire/secrets.rs`, décidé le 13 décembre 2026) : le hook du PC dépose les runs sans les filtrer (un jeton de la mémoire y est passé le 10 décembre 2026). Avant toute écriture sur le disque, le service remplace par `[secret retiré]` ce qui ressemble à un secret, dans chaque ligne de `transcript.jsonl`, dans le rapport (`run.md`) et dans les métadonnées (tâche, agent, modèle, effort) : `mem_` + 16 hexadécimaux ou plus, `dashu_` idem, `ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_…`, `github_pat_…`, `sk-ant-…`, le mot de passe d'une URL `schéma://utilisateur:motdepasse@hôte`, `srt.…`, `…PASSWORD=valeur`, `GOCSPX-…`, les JWT (`eyJ…`) et les blocs `-----BEGIN … -----`. Ce sont les motifs du hook de l'atelier (`memoire-run.sh`), recopiés : si l'un change, changer l'autre. Une ligne de transcription reste du JSON valide (si un motif cassait une chaîne, le remplacement est refait dans les chaînes de la valeur). Un texte sans secret ressort inchangé à l'octet près. Le journal dit « N secrets retirés » par run, jamais lesquels. Le service ne garde que l'empreinte SHA-256 de ses jetons : il les reconnaît par leur forme (`mem_` + hexadécimal), pas par leur valeur. Limites : les captures (images) ne sont pas lues ; les runs déjà rangés ne sont pas réécrits.
 - Chaque run est indexé (tables `runs` et `run_fichiers`).
 - **Rétention** : 90 jours (`RUNS_RETENTION_JOURS`) et 10 Gio au plus (`RUNS_QUOTA_OCTETS`). Au démarrage puis toutes les 24 heures, les runs de plus de 90 jours sont effacés, puis les plus anciens jusqu'à repasser sous 10 Gio.
-- **Jamais dans le contexte de Claude** : aucun outil MCP ne renvoie un run. Claude ne lit un rapport que si Rémi le lui demande, par `GET /api/runs/{id}`.
+- **Presque jamais dans le contexte de Claude** (décision de Rémi, 14 décembre 2026) : un run ne revient à Claude que par l'option `runs` de `chercher` (voir « Recherche vectorielle de la mémoire »), au minimum : une ligne « id · date · tâche » et un extrait encadré de 200 caractères au plus. Ni rapport, ni transcription, ni capture par MCP : Claude ne lit un rapport que si Rémi le lui demande, par `GET /api/runs/{id}`.
 
 **Relevés de quota.** La barre d'état de Claude Code (étape 6) connaît l'usage du compte : fenêtre de 5 heures et fenêtre de 7 jours, en pourcentage, avec leur date de remise à zéro. Elle envoie ce relevé à `POST /api/quota` au plus une fois par minute, avec l'étiquette du compte (« compte1 », « compte2 »), jamais son adresse e-mail. Le service garde le dernier relevé de chaque compte et de chaque fenêtre, et applique la même règle : un relevé qui arrive moins d'une minute après le précédent du même compte et de la même fenêtre est ignoré, sauf s'il est plus haut que l'enregistré ou à partir de 95 % (il passe toujours : un relevé périmé arrivé quelques secondes avant le bon, celui de `get_usage`, ne doit pas faire jeter le bon). Autre garde-fou : dans une même fenêtre, le pourcentage consommé ne baisse jamais, donc un relevé au pourcentage plus bas que le relevé enregistré est ignoré (sans erreur, la réponse reste 200) quand la fenêtre enregistrée n'est pas finie et que sa remise à zéro est à moins d'une demi-durée de celle du nouveau relevé (la barre d'état et `get_usage` diffèrent d'une dizaine de minutes) ; une barre d'état périmée, envoyée par une session qui démarre, n'écrase ainsi pas le bon relevé. Un relevé égal ou plus haut, ou d'une nouvelle fenêtre, s'enregistre normalement. **Fraîcheur** : les limites d'usage ne viennent que de la barre d'état (champ documenté `rate_limits`, mis à jour à chaque réponse de la session, absent d'un hook) ou de `get_usage` relevé à la main : rien n'est en temps réel. L'onglet Quota montre donc, sous chaque fenêtre, « relevé il y a 2 h 05 », et une fenêtre dont la remise à zéro est passée s'affiche à 0 % avec « remise à zéro passée, pas de nouveau relevé ». Côté PC, la barre d'état applique la même règle de non-baisse avant d'écrire son relevé local. **Historique des relevés** (13 décembre 2026) : la table `quota` ne garde que le dernier relevé ; un relevé *retenu* par la règle ci-dessus est aussi écrit dans `quota_releves` (migration 0004), au plus un point par compte, fenêtre et tranche de 5 minutes (le dernier de la tranche l'emporte), et rangé 90 jours comme les runs. Il alimente `GET /api/quota/historique` et les courbes de l'Historique.
 
@@ -2905,6 +2905,45 @@ Demandé par Rémi le 12 décembre 2026. L'onglet **Historique** de l'outil « M
 **Confidentialité.** Outil réservé (404 pour les autres, avec ou sans session). `GET /api/historique` ne renvoie que des nombres et des étiquettes (modèle, compte, type d'agent, effort, identifiant de run) : ni tâche, ni rapport, ni transcription. Le dépôt `POST /api/usage` n'accepte lui non plus que des nombres et des étiquettes bornées (aucun champ de texte libre). Le texte venu des hooks (étiquettes comprises) est échappé à l'affichage et borné en longueur ; aucun attribut `style=` ni script en ligne (CSP).
 
 **Critères d'acceptation de l'Historique** : voir `STATUS.md` (« Mémoire de Claude »).
+
+### Recherche vectorielle de la mémoire
+
+Décidée avec Rémi le 14 décembre 2026. **But** : retrouver une note ou un run par le sens (« la grille de routage » pour « quel modèle pour quelle tâche ? »), là où la recherche par mots (FTS5) ne trouve rien. Elle s'ajoute à FTS5, elle ne la remplace pas.
+
+- **Modèle** : multilingual-e5-small (384 dimensions, licence MIT), exécuté sur le processeur par candle. Les trois fichiers (`config.json`, `tokenizer.json`, `model.safetensors` en f32, 470 Mo environ) viennent de la release GitHub `modele-e5-small-614241f6` de dashu, construite par le workflow `modele.yml`. Leurs SHA-256 sont figés dans `src/memoire/vecteurs/modele.sha256` : `E5::charger` refuse un fichier qui ne correspond pas. Le modèle n'est ni dans le binaire ni dans le dépôt, et le service ne le télécharge jamais.
+- **Option de compilation `vecteurs`** (active par défaut ; coupée dans l'image Docker). Sans elle, tout compile et marche : pas d'encodeur, les morceaux se préparent quand même, aucun vecteur ne se calcule.
+- **Repli lexical, jamais d'échec** : si le modèle manque, est refusé (empreinte) ou échoue, le service le dit une fois au journal et marche comme avant (FTS5 seul). Aucune requête ne dépend du modèle.
+- **Découpage** (`vecteurs::morceaux`, fonction pure) : une note est coupée en morceaux de 300 mots au plus (le modèle tronque à 512 jetons), sur les frontières de titres et de paragraphes. Un titre ouvre un nouveau morceau quand le courant a déjà 200 mots ; un paragraphe plus long que le plafond est coupé par mots ; 40 mots du morceau précédent sont repris en tête du suivant ; le titre de la note est répété en tête de chaque morceau. Une note au corps vide n'a pas de morceau.
+- **Stockage** : table `morceaux` de l'index (migration 0005) : source (`note` ou `run`), identifiant, numéro, texte, empreinte du texte, vecteur (BLOB de 384 f32 little-endian, NULL tant qu'il n'est pas calculé) et révision du modèle qui l'a calculé. À chaque indexation d'une note, ses morceaux sont recalculés (texte) ; seuls ceux dont l'empreinte change repartent à NULL. Une note supprimée ou archivée perd ses morceaux. `reindexer` repasse tout ; les vecteurs encore valables restent.
+- **Tâche de fond** : si `MEMOIRE_MODELE` (le dossier du modèle) est donné et l'option compilée, une tâche charge le modèle une fois, au premier morceau à calculer, puis calcule par lots de 16 les vecteurs NULL (`passage: ` + texte) dans un fil à part, un lot à la fois, et s'endort quand il n'y a rien. Les requêtes ne l'attendent jamais. Un vecteur calculé pour un texte qui a changé entre-temps est jeté (garde sur l'empreinte).
+- **État** : `dashu memoire modele etat` donne les morceaux, les vecteurs calculés et ceux en attente (marche service arrêté ou non). Le journal dit la progression.
+- **Limites** : le service est limité aujourd'hui à `MemoryMax=128M` (et `MemoryHigh=96M`), à monter à `384M` à l'étape 6. Les poids f32 occupent à eux seuls 470 Mo une fois chargés (la table des mots en prend 384) : la valeur de l'étape 6 est à mesurer avec le vrai modèle, pas à supposer. Pas de GPU, pas de modèle plus gros, pas d'index approché : à ce volume (quelques milliers de morceaux), la recherche se fera par parcours complet.
+- **Recherche** (étapes 4 et 5, pas encore faite) : similarité cosinus par parcours complet des vecteurs, fusionnée avec FTS5 par RRF (*reciprocal rank fusion*, k = 60). La question prend le préfixe `query: `. Les runs entrent dans FTS (`runs_fts`, `GET /api/runs?q=`), puis dans `chercher` par l'option `runs`.
+- **Runs et MCP** (décision de Rémi, 14 décembre 2026) : Claude accède aux runs de façon minimale, par l'option `runs` de `chercher` seulement : des lignes « id · date · tâche » et un extrait encadré de 200 caractères au plus. Les transcriptions, les rapports entiers et les captures restent hors MCP.
+
+**Étape 3 : morceaux et tâche de fond**
+- [ ] Le découpage tient ses bornes (300 mots, titre répété, chevauchement) sur un texte vide, un très long paragraphe sans saut de ligne, des titres et de l'unicode
+- [ ] Une note écrite, modifiée ou archivée met ses morceaux à jour ; seuls les morceaux changés perdent leur vecteur ; une note supprimée ou archivée n'en garde aucun
+- [ ] La migration 0005 est ajoutée sans toucher aux précédentes ; `reindexer` reconstruit les morceaux et garde les vecteurs valables
+- [ ] Avec un encodeur injecté (`Factice`), les vecteurs NULL se calculent par lots, sans bloquer les requêtes ; sans encodeur, rien ne casse
+- [ ] Modèle absent, refusé ou en erreur : un message au journal, une seule fois, et le service marche
+- [ ] `dashu memoire modele etat` donne morceaux, vecteurs calculés et en attente
+- [ ] Sans l'option `vecteurs`, tout compile, clippy passe et les tests passent
+
+**Étape 4 : runs dans la recherche**
+- [ ] `runs_fts` indexe tâche, agent et rapport (jamais la transcription) ; reconstruit par `reindexer`
+- [ ] `GET /api/runs?q=` filtre par mots, avec les mêmes garde-fous FTS5 que les notes
+- [ ] Les morceaux des runs (`source = 'run'`) suivent l'arrivée et la rétention des runs
+
+**Étape 5 : `chercher` et `contexte`**
+- [ ] `chercher` fusionne FTS5 et vecteurs (RRF, k = 60) ; sans vecteurs, le résultat est celui d'aujourd'hui
+- [ ] Option `runs` de `chercher` : lignes « id · date · tâche » et extrait encadré de 200 caractères au plus ; la tâche et l'extrait sont des données ; aucune transcription ni capture
+- [ ] `contexte` avec `query` profite de la recherche par le sens, dans le même budget de tokens
+
+**Étape 6 : déploiement**
+- [ ] `memoire-update` installe le modèle dans `/opt/memoire/modele/<rev>/` (SHA-256 contrôlés) et règle `MEMOIRE_MODELE` ; sans la release, la mise à jour réussit quand même
+- [ ] `MemoryMax` monté à la valeur mesurée avec le vrai modèle (384 Mo si elle suffit)
+- [ ] `tests/deploy/memoire.sh` couvre l'installation du modèle, son absence et une empreinte fausse
 
 ## Modèle de données
 
