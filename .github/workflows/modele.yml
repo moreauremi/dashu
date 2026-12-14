@@ -1,0 +1,155 @@
+# Publie les poids de intfloat/multilingual-e5-small (MIT) en release GitHub
+# immuable `modele-e5-small-<8 premiers caractères de la révision>` : le
+# serveur de la mémoire n'a pas accès à Hugging Face, et la recherche
+# vectorielle (src/memoire/vecteurs) vérifie chaque fichier par SHA-256.
+#
+# La release contient les trois fichiers que lit `E5::charger` (config.json,
+# tokenizer.json, model.safetensors, tels quels), `reference.json` (vecteurs
+# calculés par l'implémentation officielle, Python, pour quelques phrases
+# fixes : le test `reference_officielle` du job `rust` de ci.yml les compare
+# à ceux de candle) et `SHA256SUMS`. Elle n'est jamais recréée ni écrasée : si
+# elle existe, le workflow le dit et s'arrête. Pour changer de modèle ou de
+# révision, on change REVISION ci-dessous (la release suivante a un autre nom).
+#
+# Lancement : à la main (workflow_dispatch) ou par un push sur v1 qui change
+# ce fichier (l'atelier ne peut pas lancer de workflow à la main).
+#
+# Après le premier run : les empreintes de SHA256SUMS (page de la release sur
+# github.com) se recopient dans src/memoire/vecteurs/modele.sha256.
+name: Modèle de vecteurs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [v1]
+    paths:
+      - ".github/workflows/modele.yml"
+
+permissions: {}
+
+# Un seul run à la fois : deux lancements ne se disputent pas la création.
+concurrency:
+  group: modele-vecteurs
+  cancel-in-progress: false
+
+env:
+  MODELE: intfloat/multilingual-e5-small
+  # Révision figée : commit Hugging Face de 40 caractères (page
+  # huggingface.co/intfloat/multilingual-e5-small, onglet « Files and
+  # versions », ou « Copy commit hash »). A_COMPLETER tant qu'elle n'est pas
+  # relevée : le workflow s'arrête alors avec une erreur. Le job `rust` de
+  # ci.yml lit cette ligne (format `  REVISION: <40 hexadécimaux>`, rien
+  # d'autre sur la ligne) pour savoir quelle release télécharger.
+  REVISION: A_COMPLETER
+  # Versions figées de l'implémentation de référence (CPU seulement).
+  TORCH: "2.7.1"
+  TRANSFORMERS: "4.53.3"
+
+jobs:
+  publier:
+    name: publier la release du modèle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Révision et release existante
+        id: rev
+        run: |
+          if ! [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::REVISION n'est pas un commit Hugging Face de 40 caractères : la relever puis la mettre en tête de .github/workflows/modele.yml."
+            exit 1
+          fi
+          tag="modele-e5-small-${REVISION:0:8}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Hugging Face doit confirmer que cette révision existe, et rendre
+          # son empreinte complète.
+          sha=$(curl -fsSL --retry 3 "https://huggingface.co/api/models/$MODELE/revision/$REVISION" | jq -r .sha)
+          echo "Révision Hugging Face : $sha"
+          test "$sha" = "$REVISION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "La release $tag existe déjà : rien à faire (jamais écrasée)." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "existe=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "existe=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Télécharger les fichiers du modèle
+        if: steps.rev.outputs.existe == 'false'
+        run: |
+          mkdir release
+          for f in config.json tokenizer.json model.safetensors; do
+            curl -fsSL --retry 3 -o "release/$f" "https://huggingface.co/$MODELE/resolve/$REVISION/$f"
+            test -s "release/$f"
+          done
+          ls -l release
+          grep -o '"model_type": *"[a-z-]*"' release/config.json
+
+      # Les vecteurs viennent de l'implémentation officielle (transformers),
+      # sur les fichiers téléchargés ci-dessus et le tokenizer du dépôt Hugging
+      # Face à la même révision : mêmes poids, recette de la fiche du modèle
+      # (moyenne sur le masque, normalisation L2), une phrase à la fois.
+      - name: Vecteurs de référence (transformers, torch CPU)
+        if: steps.rev.outputs.existe == 'false'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --index-url https://download.pytorch.org/whl/cpu "torch==$TORCH"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet "transformers==$TRANSFORMERS"
+          cat > "$RUNNER_TEMP/reference.py" <<'PY'
+          import json, os, sys
+          import torch, transformers
+          from transformers import AutoModel, AutoTokenizer
+
+          dossier, sortie = sys.argv[1], sys.argv[2]
+          modele, revision = os.environ["MODELE"], os.environ["REVISION"]
+          textes = [
+              "query: Comment réinitialiser mon mot de passe ?",
+              "passage: Pour réinitialiser votre mot de passe, ouvrez les réglages du compte puis choisissez « Mot de passe oublié ».",
+              "query: how do I back up my notes",
+              "passage: Dashu sauvegarde la base et les fichiers chaque nuit sur un second disque.",
+              "passage: Le chat dort sur le canapé.",
+          ]
+          tokenizer = AutoTokenizer.from_pretrained(modele, revision=revision)
+          model = AutoModel.from_pretrained(dossier, torch_dtype=torch.float32).eval()
+          vecteurs = []
+          for texte in textes:
+              lot = tokenizer(texte, max_length=512, truncation=True, return_tensors="pt")
+              with torch.no_grad():
+                  sortie_modele = model(**lot).last_hidden_state
+              masque = lot["attention_mask"].unsqueeze(-1).float()
+              moyenne = (sortie_modele * masque).sum(1) / masque.sum(1)
+              v = torch.nn.functional.normalize(moyenne, p=2, dim=1)[0]
+              assert v.shape[0] == 384, v.shape
+              vecteurs.append({"texte": texte, "vecteur": v.tolist()})
+          with open(sortie, "w", encoding="utf-8") as f:
+              json.dump({
+                  "modele": modele,
+                  "revision": revision,
+                  "torch": torch.__version__,
+                  "transformers": transformers.__version__,
+                  "textes": vecteurs,
+              }, f, ensure_ascii=False)
+          PY
+          "$RUNNER_TEMP/venv/bin/python" -I "$RUNNER_TEMP/reference.py" release release/reference.json
+          ls -l release/reference.json
+
+      - name: Empreintes
+        if: steps.rev.outputs.existe == 'false'
+        working-directory: release
+        run: |
+          sha256sum config.json tokenizer.json model.safetensors reference.json > SHA256SUMS
+          cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Jamais --clobber ; la release est une pré-version, jamais « latest »
+      # (le canal stable de dashu se lit sur la dernière version).
+      - name: Créer la release
+        if: steps.rev.outputs.existe == 'false'
+        env:
+          TAG: ${{ steps.rev.outputs.tag }}
+        run: |
+          notes="Poids de $MODELE à la révision $REVISION, tels que Hugging Face les sert (MIT), et vecteurs de référence (transformers $TRANSFORMERS, torch $TORCH). Release immuable : ne jamais la modifier ; une autre révision a une autre release. Les empreintes sont dans SHA256SUMS."
+          gh release create "$TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "Modèle e5-small ${REVISION:0:8}" --notes "$notes"
