@@ -111,6 +111,46 @@ jobs:
         run: cargo clippy --all-targets --no-default-features --locked -- -D warnings
       - name: cargo test
         run: cargo test --locked
+      # Le vrai modèle de vecteurs contre l'implémentation officielle : la
+      # release `modele-e5-small-<rev8>` (workflow modele.yml, dont la ligne
+      # REVISION donne <rev8>) porte les poids, SHA256SUMS et reference.json.
+      # Sans révision figée ou sans release (avant le premier run de
+      # modele.yml), l'étape le dit et passe : le premier push ne bloque pas v1.
+      - name: Modèle de vecteurs, release
+        id: modele
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rev=$(sed -n 's/^  REVISION: \([0-9a-f]\{40\}\)$/\1/p' .github/workflows/modele.yml)
+          if [ -z "$rev" ]; then
+            echo "Pas de révision figée dans modele.yml : test du modèle sauté."
+            exit 0
+          fi
+          tag="modele-e5-small-${rev:0:8}"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            echo "La release $tag n'existe pas encore (lancer modele.yml) : test du modèle sauté."
+            exit 0
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Modèle de vecteurs, cache
+        id: modele-cache
+        if: steps.modele.outputs.tag != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/modele
+          key: ${{ steps.modele.outputs.tag }}
+      - name: Modèle de vecteurs, téléchargement
+        if: steps.modele.outputs.tag != '' && steps.modele-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${{ steps.modele.outputs.tag }}" --dir "$RUNNER_TEMP/modele"
+      - name: Modèle de vecteurs, empreintes et test de référence
+        if: steps.modele.outputs.tag != ''
+        run: |
+          (cd "$RUNNER_TEMP/modele" && sha256sum -c SHA256SUMS)
+          MODELE_E5_DOSSIER="$RUNNER_TEMP/modele" cargo test --locked --lib -- --ignored --nocapture reference_officielle \
+            | tee modele.log
+          grep -q "test result: ok. 1 passed" modele.log
       # Démo statique de dashu.dev/demo (src/demo) : compilée seulement avec
       # la feature `demo`, jamais dans le binaire du serveur.
       - name: Démo statique (clippy et export)

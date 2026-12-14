@@ -499,6 +499,56 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Le vrai modèle contre l'implémentation officielle (transformers) :
+    /// `reference.json` de la release `modele-e5-small-<rev8>` (workflow
+    /// `modele.yml`). Lancé par le job `rust` de la CI quand la release
+    /// existe : `MODELE_E5_DOSSIER=<dossier de la release> cargo test --lib
+    /// -- --ignored reference_officielle`. Tant que `modele.sha256` a des
+    /// `TODO`, les empreintes sont celles du `SHA256SUMS` de la release (la
+    /// CI les a contrôlées avec `sha256sum -c`).
+    ///
+    /// Seuil : cosinus >= 0,999. Les deux côtés calculent en f32, seul l'ordre
+    /// des sommes diffère (écart de l'ordre de 1e-6 par composante, cosinus à
+    /// 1e-10 de 1) ; un vrai défaut (préfixe, moyenne sur le masque,
+    /// positions, tokenizer) fait tomber le cosinus bien plus bas, alors que
+    /// deux textes sans rapport ont déjà 0,7 à 0,9 avec E5.
+    #[test]
+    #[ignore = "demande le modèle : MODELE_E5_DOSSIER=<dossier de la release>"]
+    fn reference_officielle() {
+        #[derive(Deserialize)]
+        struct Reference {
+            textes: Vec<Texte>,
+        }
+        #[derive(Deserialize)]
+        struct Texte {
+            texte: String,
+            vecteur: Vec<f32>,
+        }
+        let dossier = PathBuf::from(std::env::var("MODELE_E5_DOSSIER").unwrap());
+        let e5 = if EMPREINTES.contains("TODO") {
+            let sommes = std::fs::read_to_string(dossier.join("SHA256SUMS")).unwrap();
+            E5::charger_avec(&dossier, &sommes).unwrap()
+        } else {
+            E5::charger(&dossier).unwrap()
+        };
+        let reference: Reference =
+            serde_json::from_slice(&std::fs::read(dossier.join("reference.json")).unwrap())
+                .unwrap();
+        assert!(reference.textes.len() >= 3);
+        for t in reference.textes {
+            let v = e5.encoder(&[&t.texte]).unwrap().remove(0);
+            assert_eq!(v.len(), t.vecteur.len(), "{}", t.texte);
+            let ecart = v
+                .iter()
+                .zip(&t.vecteur)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            let cos = cosinus(&v, &t.vecteur);
+            println!("{cos:.7} (écart max {ecart:.1e}) {}", t.texte);
+            assert!(cos >= 0.999, "cosinus {cos} pour {}", t.texte);
+        }
+    }
+
     #[test]
     fn empreintes_figees_lisibles() {
         // Tant que l'étape 2 ne les a pas remplies, le vrai modèle est
