@@ -5,9 +5,14 @@
 #   2. image finale vide (scratch) qui ne contient que ce binaire.
 # Pas de shell, pas de gestionnaire de paquets, pas de bibliothèque système :
 # rien d'autre à mettre à jour ni à attaquer que dashu lui-même.
+#
+# L'image est compilée SANS l'option `vecteurs` (recherche vectorielle de la
+# mémoire : candle et tokenizers) pour rester sous 30 Mo. Le binaire des
+# archives (serveur LXC, mémoire) l'a : étape `binaire`, que la CI construit
+# à part (`--target binaire`) ; l'image, étape finale, ne la construit pas.
 
-# ---------- Étape 1 : compilation ----------
-FROM rust:1-alpine AS build
+# ---------- Dépendances, sans l'option `vecteurs` ----------
+FROM rust:1-alpine AS deps
 
 # gcc et musl-dev : SQLite (embarqué par sqlx) et ring (TLS) contiennent du C.
 RUN apk add --no-cache gcc musl-dev
@@ -27,7 +32,10 @@ COPY .cargo .cargo
 RUN mkdir src \
     && touch src/lib.rs \
     && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release --locked
+    && cargo build --release --locked --no-default-features
+
+# ---------- Compilation de l'image (sans `vecteurs`) ----------
+FROM deps AS build
 
 COPY . .
 
@@ -40,10 +48,26 @@ ARG DASHU_COMMIT=""
 # anciennes que les vraies (cargo compare les dates), et build.rs doit se
 # relancer pour embarquer static/, migrations et le commit.
 RUN touch src/lib.rs src/main.rs build.rs \
-    && cargo build --release --locked \
+    && cargo build --release --locked --no-default-features \
     && cp target/release/dashu /dashu \
     # Dossier de données appartenant à l'utilisateur non privilégié de l'image finale.
     && mkdir /data && chown 10001:10001 /data
+
+# ---------- Binaire du serveur (avec `vecteurs`, options par défaut) ----------
+# Même schéma : les dépendances de candle dans leur couche, puis le vrai code.
+FROM deps AS deps-serveur
+RUN cargo build --release --locked
+
+FROM deps-serveur AS build-serveur
+COPY . .
+ARG DASHU_COMMIT=""
+RUN touch src/lib.rs src/main.rs build.rs \
+    && cargo build --release --locked \
+    && cp target/release/dashu /dashu
+
+# Étape sans image : la CI en extrait /dashu (`outputs: type=local`).
+FROM scratch AS binaire
+COPY --from=build-serveur /dashu /dashu
 
 # ---------- Étape 2 : image finale ----------
 FROM scratch

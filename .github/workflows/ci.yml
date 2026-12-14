@@ -105,6 +105,10 @@ jobs:
           fi
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
+      # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
+      # Le code et les tests doivent compiler sans elle.
+      - name: cargo clippy sans l'option vecteurs
+        run: cargo clippy --all-targets --no-default-features --locked -- -D warnings
       - name: cargo test
         run: cargo test --locked
       # Démo statique de dashu.dev/demo (src/demo) : compilée seulement avec
@@ -277,8 +281,9 @@ jobs:
 
   # Un job par architecture, chacun sur une machine de la même architecture :
   # pas de compilation croisée (ring et SQLite contiennent du C) ni
-  # d'émulation. Le binaire est celui de l'image : lié statiquement à musl,
-  # il tourne sur toute distribution Linux.
+  # d'émulation. Le binaire des archives est construit comme celui de l'image
+  # (musl, lié statiquement : il tourne sur toute distribution Linux), mais avec
+  # la recherche vectorielle en plus (voir le Dockerfile).
   binaires:
     name: binaire et image (${{ matrix.arch }})
     # N'attend pas `rust` (les deux tournent en même temps) : `publier` attend
@@ -318,6 +323,23 @@ jobs:
           build-args: DASHU_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
+      # Le binaire des archives n'est pas celui de l'image : il porte en plus la
+      # recherche vectorielle (option `vecteurs`, candle), que l'image n'a pas
+      # pour rester sous 30 Mo. Étape `binaire` du Dockerfile, extraite dans
+      # binaire/ ; son cache est à part (scope -serveur) pour ne pas écraser
+      # celui de l'image.
+      - name: Construire le binaire du serveur (avec la recherche vectorielle)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: binaire
+          platforms: ${{ matrix.platform }}
+          outputs: type=local,dest=binaire
+          build-args: DASHU_COMMIT=${{ github.sha }}
+          cache-from: |
+            type=gha,scope=${{ matrix.arch }}
+            type=gha,scope=${{ matrix.arch }}-serveur
+          cache-to: type=gha,scope=${{ matrix.arch }}-serveur,mode=max
       - name: Taille de l'image (cible de la spec, moins de 30 Mo)
         run: |
           size=$(docker image inspect dashu:ci --format '{{.Size}}')
@@ -366,9 +388,7 @@ jobs:
       - name: Binaire et archive
         run: |
           mkdir -p paquet/dashu
-          id=$(docker create dashu:ci)
-          docker cp "$id:/dashu" paquet/dashu/dashu
-          docker rm "$id"
+          install -m 755 binaire/dashu paquet/dashu/dashu
           file paquet/dashu/dashu | tee /dev/stderr | grep -q 'statically linked\|static-pie linked'
           paquet/dashu/dashu version | tee /dev/stderr | grep -qx "dashu [0-9.]* ${{ github.sha }}"
           cp -r deploy LICENSE paquet/dashu/

@@ -4,12 +4,15 @@
 //!
 //! `modele` porte le vrai encodeur (multilingual-e5-small, exécuté par
 //! candle, poids lus dans un dossier et vérifiés par SHA-256) ; `Factice`
-//! sert aux tests, sans modèle.
+//! sert aux tests, sans modèle. `modele` n'existe qu'avec l'option
+//! `vecteurs` (active par défaut, coupée dans l'image Docker).
 
+#[cfg(feature = "vecteurs")]
 pub mod modele;
 
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "vecteurs")]
 pub use modele::E5;
 
 /// Ce qui transforme des textes en vecteurs normalisés (norme 1), un par

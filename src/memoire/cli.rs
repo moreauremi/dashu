@@ -29,6 +29,7 @@ use super::modele::Scope;
 use super::runs;
 use super::serveur::{self, ServiceConfig};
 use super::vault::Vault;
+#[cfg(feature = "vecteurs")]
 use super::vecteurs::{self, Encodeur};
 
 const USAGE: &str = "usage :
@@ -157,6 +158,11 @@ pub async fn executer(
             )?;
             Ok(())
         }
+        #[cfg(not(feature = "vecteurs"))]
+        ["modele", "verifier" | "encoder", ..] => {
+            anyhow::bail!("recherche vectorielle absente de ce binaire (option vecteurs)")
+        }
+        #[cfg(feature = "vecteurs")]
         ["modele", "verifier", dossier] => {
             for ligne in vecteurs::modele::verifier(dossier.as_ref(), vecteurs::modele::EMPREINTES)?
             {
@@ -164,6 +170,7 @@ pub async fn executer(
             }
             Ok(())
         }
+        #[cfg(feature = "vecteurs")]
         ["modele", "encoder", dossier, texte] => {
             let e5 = vecteurs::E5::charger(dossier.as_ref())?;
             let v = e5.encoder(&[texte])?.remove(0);

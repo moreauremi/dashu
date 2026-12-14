@@ -811,6 +811,16 @@ async fn modele_de_vecteurs_en_ligne_de_commande() {
         );
         assert!(out.is_empty());
     }
+    // Binaire sans l'option `vecteurs` (image Docker) : message clair.
+    #[cfg(not(feature = "vecteurs"))]
+    {
+        let args = ["modele", "verifier", dossier];
+        let erreur = dashu::memoire::cli::executer(&m.config, &args, &mut Vec::new())
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(erreur.contains("option vecteurs"), "{erreur}");
+    }
     let usage = dashu::memoire::cli::executer(&m.config, &["modele"], &mut Vec::new())
         .await
         .unwrap_err()
