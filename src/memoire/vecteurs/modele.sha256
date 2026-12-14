@@ -1,0 +1,7 @@
+# SHA-256 des fichiers de intfloat/multilingual-e5-small (Hugging Face),
+# au format de sha256sum. Lu par src/memoire/vecteurs/modele.rs.
+# TODO (étape 2) : le workflow de récupération du modèle remplace les TODO
+# par les vraies empreintes. Tant qu'il reste un TODO, tout modèle est refusé.
+TODO  config.json
+TODO  tokenizer.json
+TODO  model.safetensors

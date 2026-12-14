@@ -66,6 +66,13 @@ url = "2"
 # Déjà tirée par syntect : tri des secrets d'un run (src/memoire/secrets.rs).
 fancy-regex = "0.16.2"
 
+# Recherche vectorielle de la mémoire (src/memoire/vecteurs) : encodeur
+# multilingual-e5-small sur le processeur, sans cuda/metal/mkl/accelerate ;
+# tokenizers sans onig (C) : fancy-regex, en pur Rust.
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+
 # Démo statique de dashu.dev/demo (src/demo, commande `dashu demo-export`).
 # Jamais dans le binaire du serveur : la CI la construit à part.
 [features]

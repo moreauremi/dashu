@@ -87,7 +87,7 @@ async fn main() -> anyhow::Result<()> {
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)
-  dashu memoire …              mémoire commune de Claude (service, jetons, réindexation)
+  dashu memoire …              mémoire commune de Claude (service, jetons, réindexation, modèle)
   dashu validation …           relais des validations de mise à jour (appelé par dashu-validation)
   dashu version                affiche la version et le commit
   dashu demo-export <dossier> [--base /demo]   démo statique (binaire construit avec --features demo)"

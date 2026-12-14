@@ -792,6 +792,32 @@ async fn portees_lecture_et_journal() {
     }
 }
 
+/// `dashu memoire modele …` : sans fichiers (ni, avant l'étape 2,
+/// d'empreintes figées), le modèle est refusé ; l'usage les cite.
+#[tokio::test]
+async fn modele_de_vecteurs_en_ligne_de_commande() {
+    let m = Mem::new().await;
+    let dossier = m.dir.join("modele-absent");
+    let dossier = dossier.to_str().unwrap();
+    for args in [
+        ["modele", "verifier", dossier].as_slice(),
+        &["modele", "encoder", dossier, "query: chat"],
+    ] {
+        let mut out = Vec::new();
+        assert!(
+            dashu::memoire::cli::executer(&m.config, args, &mut out)
+                .await
+                .is_err()
+        );
+        assert!(out.is_empty());
+    }
+    let usage = dashu::memoire::cli::executer(&m.config, &["modele"], &mut Vec::new())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(usage.contains("modele encoder <dossier> <texte>"));
+}
+
 #[tokio::test]
 async fn jetons_en_ligne_de_commande() {
     let m = Mem::new().await;

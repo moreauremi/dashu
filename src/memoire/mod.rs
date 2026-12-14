@@ -27,3 +27,4 @@ pub mod secrets;
 pub mod serveur;
 pub mod usage;
 pub mod vault;
+pub mod vecteurs;
