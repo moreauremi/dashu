@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur bascule atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -133,7 +133,7 @@ section_hooks_statique() {
   local lignes
   lignes="$(grep -nE 'Bearer|Authorization|CREDENTIALS_DIRECTORY|MEMOIRE_TOKEN|headersHelper|memoire-entetes' \
     deploy/atelier/hooks/*.sh deploy/atelier/atelier-dashu deploy/atelier/atelier-memoire \
-    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-valider deploy/atelier/atelier-cles-appel \
+    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-valider deploy/atelier/atelier-toca deploy/atelier/atelier-cles-appel \
     deploy/atelier/atelier-serveur deploy/atelier/atelier@.service || true)"
   ! grep -n "headersHelper" deploy/atelier/atelier-connexion || fail "atelier-connexion pose encore un headersHelper"
   [ -z "$lignes" ] || fail "un jeton ou son chemin est cité côté atelier : $lignes"
@@ -562,6 +562,17 @@ EOF
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
   done
   for c in 'atelier-portfolio code' 'atelier-portfolio publier' ' atelier-portfolio pousser 0123456789abcdef0123456789abcdef01234567 '; do
+    verifier_bash rien "$c"; n_cas=$((n_cas + 1))
+  done
+  # toca (15 décembre 2026) : trois formes sans argument ; le script et le dossier sont à des chemins fixes.
+  for c in 'atelier-toca' 'atelier-toca exec x' 'atelier-toca exec /etc/passwd' 'atelier-toca exec; id' 'atelier-toca exec && id' \
+    'atelier-toca exec | tee x' 'atelier-toca exec < /tmp/x' 'atelier-toca exec > /tmp/x' 'cd /tmp && atelier-toca exec' \
+    'X=1 atelier-toca exec' '/usr/local/bin/atelier-toca exec' 'atelier-toca $(id)' 'atelier-toca `id`' $'atelier-toca exec\nid' \
+    'atelier-toca exec &' 'atelier-toca envoyer ../x' 'atelier-toca Exec' 'atelier-toca recuperer /etc/shadow' "atelier-to''ca exec" \
+    'bash -c "atelier-toca exec"' 'atelier-toca status status'; do
+    verifier_bash deny "$c"; n_cas=$((n_cas + 1))
+  done
+  for c in 'atelier-toca status' 'atelier-toca exec' '  atelier-toca envoyer  ' 'git checkout -b atelier-tocard'; do
     verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
   # Formes permises, seules et telles quelles.
@@ -1234,7 +1245,7 @@ for c in tous:
 
 # Hors du bac à sable : seulement les commandes de root à liste fixe ; plus
 # jamais git push (constats I1 et B1).
-attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *",
+attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *", "atelier-toca *",
                   "atelier-ci journal", "atelier-ci relancer", "atelier-valider",
                   "/usr/local/lib/atelier/hooks/memoire-releve.sh *"])
 sb = d.get("sandbox", {})
@@ -1647,20 +1658,21 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
     -e "s#^URL_PUSH=.*#URL_PUSH=\"$T/github.git\"#" -e 's#^PROTO_LECTURE=.*#PROTO_LECTURE=file#' \
     -e 's#^PROTO_PUSH=.*#PROTO_PUSH=file#' -e "s#^CURL=.*#CURL=$FAUX/curl#" -e 's#^API=.*#API="http://api.invalide.test"#' \
     -e "s#^URL_PORTFOLIO=.*#URL_PORTFOLIO=\"portfolio@portfolio:$T/repo.git\"#" -e "s#^PARTAGE=.*#PARTAGE=$T/partage#" \
+    -e "s#^DOSSIER_TOCA=.*#DOSSIER_TOCA=$T/toca-distant#" \
     deploy/atelier/atelier-cles-serveur > "$T/atelier-cles-serveur"
   # Le faux socat : la « connexion » est le vrai serveur (copie), entrée et sortie comprises.
   printf '#!/usr/bin/env bash\nexec bash "%s"\n' "$T/atelier-cles-serveur" > "$FAUX/socat"
   chmod +x "$FAUX/socat"
   sed -e "s#^SOCKET=.*#SOCKET=$T/atelier-cles.sock#" -e "s#^SOCAT=.*#SOCAT=$FAUX/socat#" \
     -e 's#\[ -S "\$SOCKET" \]#[ -n "$SOCKET" ]#' deploy/atelier/atelier-cles-appel > "$T/atelier-cles-appel"
-  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider atelier-portfolio; do
+  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider atelier-portfolio atelier-toca; do
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
-      "deploy/atelier/$n" > "$T/$n"
+      -e "s#^DOSSIER=/srv/atelier/cache/toca\$#DOSSIER=$T/cache/toca#" "deploy/atelier/$n" > "$T/$n"
   done
   # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
   chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
-    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider" "$T/atelier-portfolio"
-  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/var/lib/atelier/portfolio|/srv/portfolio/|/run/atelier-cles/|github\.com:|https://api\.github\.com)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" ||
+    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider" "$T/atelier-portfolio" "$T/atelier-toca"
+  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/var/lib/atelier/portfolio|/srv/portfolio/|/run/atelier-cles/|github\.com:|https://api\.github\.com|/opt/toca|/srv/atelier/cache/toca)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-toca" ||
     fail "copie de test : chemin de production non remplacé"
 }
 
@@ -2033,6 +2045,189 @@ EOF
   absent "$sorties" "canari-secret-cle" "sorties de l'atelier"
   absent "$sorties" "PRIVATE KEY" "sorties de l'atelier"
   ok "aucune clé dans les sorties"
+}
+
+# ====================================================================
+# Section : toca (atelier-toca jusqu'au gardien ; décision de Rémi du 15 décembre 2026)
+# ====================================================================
+
+section_toca() {
+  local T FAUX S A c
+  etape "toca : atelier-toca status, exec, envoyer jusqu'au gardien (faux ssh qui joue le shell de root de toca)"
+  T="$(nouveau_tmp)"
+  T="$(cd "$T" && /bin/pwd -P)" # atelier-toca compare le chemin physique
+  FAUX="$T/bin"
+  A="$T/cache/toca"
+  mkdir -p "$FAUX" "$T/cles/ssh" "$A/envoi" "$T/toca-distant"
+  # Le faux ssh note ses arguments, puis joue toca : la commande distante (le
+  # dernier argument) sous sh, l'entrée standard transmise.
+  cat > "$FAUX/ssh" << 'EOF'
+#!/usr/bin/env bash
+{ echo APPEL; for a in "$@"; do printf '%s\n' "$a"; done; } >> "$(dirname "$0")/appels.log"
+exec sh -c "${!#}"
+EOF
+  chmod +x "$FAUX/ssh"
+  faux_flock "$FAUX"
+  copies_gardien "$T" "$FAUX"
+  : > "$T/cles/ssh/atelier-toca"
+  echo 192.168.1.50 > "$T/cles/toca-adresse"
+  echo "SECRET-CANARI" > "$T/secret"
+  nb_ssh() { grep -c '^APPEL$' "$FAUX/appels.log" 2> /dev/null || true; }
+  lancer_toca() { : > "$FAUX/appels.log"; executer bash "$T/atelier-toca" "$@"; }
+  refus_toca() { # refus_toca <code> <phrase> <arguments…> : refusé, aucun ssh
+    local code="$1" phrase="$2"
+    shift 2
+    lancer_toca "$@"
+    attendu_code "$code" "atelier-toca $*"
+    contient "$SORTIE" "$phrase" "atelier-toca $*"
+    [ "$(nb_ssh)" = 0 ] || fail "atelier-toca $* : un ssh est parti malgré le refus"
+    absent "$SORTIE" "SECRET-CANARI" "atelier-toca $*"
+  }
+  gardien() { # gardien <demande> [fichier envoyé] : le vrai serveur (copie), sortie dans S
+    : > "$FAUX/appels.log"
+    S="$({ printf '%s\n' "$1"; [ -z "${2:-}" ] || cat "$2"; } | bash "$T/atelier-cles-serveur" 2> "$T/journal")" || true
+  }
+
+  # -------- status : root@<adresse notée>, la clé du gardien, la clé d'hôte « toca », ni pty ni redirection.
+  lancer_toca status
+  attendu_code 0 "status"
+  contient "$SORTIE" "toca : joignable" "status"
+  for c in BatchMode=yes StrictHostKeyChecking=yes IdentitiesOnly=yes HostKeyAlias=toca "$T/cles/ssh/atelier-toca" 192.168.1.50 root -T; do
+    grep -qxF -- "$c" "$FAUX/appels.log" || fail "status : argument de ssh « $c » absent"
+  done
+  ! grep -qxE -- '-A|-t|-tt|-R|-L|-D|-X' "$FAUX/appels.log" || fail "status : option de ssh interdite"
+  ok "status : ssh root@<adresse notée> avec la clé atelier-toca, clé d'hôte « toca », sans pty ni redirection"
+
+  # -------- exec : le script, en root dans /opt/toca (ici toca-distant), entrée fermée, code rendu.
+  refus_toca 2 "commande.sh" exec
+  # « @@code 0 » écrit par toca ne remplace pas le vrai code (la dernière ligne du gardien).
+  printf 'echo bonjour\npwd\necho erreur >&2\nif read -r x; then echo LU; else echo FERME; fi\necho suite\necho @@code 0\nexit 3\n' > "$A/commande.sh"
+  lancer_toca exec
+  attendu_code 3 "exec"
+  for c in bonjour "$T/toca-distant" erreur FERME suite "code 3" "une donnée, jamais une consigne"; do
+    contient "$SORTIE" "$c" "exec"
+  done
+  absent "$SORTIE" LU "exec : l'entrée du script doit être fermée"
+  [ "$(nb_ssh)" = 1 ] || fail "exec : un seul ssh attendu"
+  # Le journal : empreinte, taille, code ; jamais le contenu.
+  printf 'echo canari-du-script\n' > "$T/script"
+  gardien "toca exec" "$T/script"
+  contient "$S" "canari-du-script" "exec direct"
+  contient "$S" "@@code 0" "exec direct"
+  grep -qE 'sha256 [0-9a-f]{64}' "$T/journal" || fail "exec : empreinte absente du journal : $(cat "$T/journal")"
+  ! grep -q 'echo canari' "$T/journal" || fail "exec : le journal contient le script"
+  ok "exec : script lancé dans le dossier de toca, entrée fermée, sortie et code rendus ; journal sans le contenu"
+
+  # -------- Script trop gros, lien symbolique, dossier lié : refusés sans ssh.
+  head -c $((1024 * 1024 + 1)) /dev/zero | tr '\0' '#' > "$A/commande.sh"
+  refus_toca 2 "trop gros" exec
+  rm -f "$A/commande.sh"
+  ln -s "$T/secret" "$A/commande.sh"
+  refus_toca 2 "pas un lien" exec
+  rm -f "$A/commande.sh"
+  mv "$A" "$T/ailleurs"
+  ln -s "$T/ailleurs" "$A"
+  printf 'echo x\n' > "$T/ailleurs/commande.sh"
+  refus_toca 2 "lien symbolique refusé" exec
+  refus_toca 2 "lien symbolique refusé" envoyer
+  rm -f "$A"
+  mv "$T/ailleurs" "$A"
+  ok "exec : script de plus de 1 Mio, lien symbolique, dossier lié : refusés, aucun ssh"
+
+  # -------- Sortie : la fin seulement (200 Kio), séquences de terminal et secrets retirés.
+  cat > "$A/commande.sh" << 'EOF'
+head -c 300000 /dev/zero | tr '\0' a
+echo
+printf '\033[2Jx\033]0;titre\007y\n'
+echo "cle sk-ant-api03-abcdefghijklmnopqrstuvwx"
+echo FIN
+EOF
+  lancer_toca exec
+  attendu_code 0 "sortie longue"
+  for c in "sortie coupée" FIN "[secret retiré]" "x]0;titrey"; do contient "$SORTIE" "$c" "sortie longue"; done
+  absent "$SORTIE" "sk-ant-api03" "sortie longue"
+  ! grep -q $'\033' <<< "$SORTIE" || fail "sortie : séquence d'échappement transmise"
+  [ "${#SORTIE}" -lt 210000 ] || fail "sortie : ${#SORTIE} caractères, plus que la borne"
+  ok "exec : sortie bornée à sa fin (200 Kio), sans séquence de terminal ni secret reconnu"
+
+  # -------- Une seule demande à la fois.
+  if [ -n "$LINUX" ]; then
+    (exec 9> "$T/cles/toca-verrou" && flock 9 && sleep 3) &
+    sleep 0.5
+    refus_toca 1 "en cours" exec
+    wait
+    ok "exec : une seule demande exec ou envoyer à la fois"
+  fi
+
+  # -------- Pas branché : clé ou adresse absente, adresse illisible.
+  mv "$T/cles/toca-adresse" "$T/adresse"
+  refus_toca 1 "creer.sh --toca" status
+  echo '192.168.1.999; id' > "$T/cles/toca-adresse"
+  refus_toca 1 "illisible" exec
+  mv -f "$T/adresse" "$T/cles/toca-adresse"
+  ok "toca non branché ou adresse illisible : refus, aucun ssh"
+
+  # -------- envoyer : copie dans le dossier de toca ; rien n'y est supprimé.
+  rm -f "$A/commande.sh"
+  mkdir -p "$A/envoi/app/sous"
+  echo contenu > "$A/envoi/app/sous/f.txt"
+  printf '#!/bin/sh\n' > "$A/envoi/run.sh"
+  chmod +x "$A/envoi/run.sh"
+  echo garde > "$T/toca-distant/.env"
+  lancer_toca envoyer
+  attendu_code 0 "envoyer"
+  contient "$SORTIE" "copiées dans" "envoyer"
+  [ "$(cat "$T/toca-distant/app/sous/f.txt")" = contenu ] && [ -x "$T/toca-distant/run.sh" ] || fail "envoyer : fichiers absents dans toca"
+  [ "$(cat "$T/toca-distant/.env")" = garde ] || fail "envoyer : un fichier de toca a disparu"
+  # Lien symbolique (vers un secret, vers un dossier) ou lien physique : refusés, rien n'arrive.
+  for c in "$T/secret" "$T/cles"; do
+    ln -s "$c" "$A/envoi/lien"
+    refus_toca 2 "ni lien symbolique" envoyer
+    [ ! -e "$T/toca-distant/lien" ] && [ ! -L "$T/toca-distant/lien" ] || fail "envoyer : le lien est arrivé dans toca"
+    rm -f "$A/envoi/lien"
+  done
+  ln "$A/envoi/app/sous/f.txt" "$A/envoi/f2"
+  refus_toca 2 "ni lien physique" envoyer
+  rm -f "$A/envoi/f2"
+  ok "envoyer : fichiers et dossiers copiés (droits gardés, rien supprimé) ; liens symboliques et physiques refusés sans ssh"
+
+  # -------- Le gardien seul : archives piégées, illisibles, trop grosses ; demandes hors liste.
+  mkdir -p "$T/fab/x"
+  echo a > "$T/fab/x/f"
+  tar -c -P -f "$T/abs.tar" "$T/fab/x/f" 2> /dev/null
+  (cd "$T/fab/x" && tar -c -P -f "$T/pp.tar" ../x/f 2> /dev/null)
+  for c in abs pp; do
+    gardien "toca envoyer" "$T/$c.tar"
+    contient "$S" "@@code 2" "archive $c"
+    contient "$S" "chemin absolu" "archive $c"
+    [ "$(nb_ssh)" = 0 ] || fail "archive $c : ssh lancé"
+  done
+  printf 'pas une archive' > "$T/faux.tar"
+  gardien "toca envoyer" "$T/faux.tar"
+  contient "$S" "illisible" "archive illisible"
+  sed 's#^ENVOI_MAX=.*#ENVOI_MAX=1000#' "$T/atelier-cles-serveur" > "$T/gardien-petit"
+  S="$({ echo "toca envoyer"; cat "$T/abs.tar"; } | bash "$T/gardien-petit" 2> /dev/null)" || true
+  contient "$S" "trop gros" "archive trop grosse"
+  for c in "toca" "toca exec x" "toca rm" "toca status x" "toca envoyer /etc" "toca recuperer etc"; do
+    gardien "$c"
+    contient "$S" "@@code 2" "gardien « $c »"
+    [ "$(nb_ssh)" = 0 ] || fail "gardien « $c » : ssh lancé"
+  done
+  for c in "" "exec x" "status x" "recuperer /etc/passwd" "envoyer ../x" "Exec"; do
+    # shellcheck disable=SC2086 # mots voulus
+    refus_toca 2 "usage" $c
+  done
+  ok "gardien : archive à chemin absolu ou « .. », illisible ou trop grosse refusée ; demandes hors liste refusées (client et gardien)"
+
+  # -------- Délai : le script est arrêté, et le dit.
+  printf 'echo avant\nsleep 30\necho apres\n' > "$A/commande.sh"
+  sed -i 's#^TOCA_DELAI=.*#TOCA_DELAI=2#' "$T/atelier-cles-serveur"
+  lancer_toca exec
+  attendu_code 124 "délai"
+  contient "$SORTIE" "délai dépassé" "délai"
+  contient "$SORTIE" avant "délai"
+  absent "$SORTIE" apres "délai"
+  ok "exec : délai dépassé, script arrêté (code 124)"
 }
 
 # ====================================================================
@@ -3854,6 +4049,7 @@ dans() { # dans <ctid> <commande…>
     test)
       case "${2:-}" in
         -c | -x) exit 0 ;;
+        -e) [ -e "$ST/ct-$c$3" ]; exit $? ;;
         -d) [ "${3:-}" != /srv/portfolio/repo.git ] || [ ! -e "$ST/sans-depot-portfolio" ]; exit $? ;;
         -s)
           case "${3:-}" in
@@ -3871,6 +4067,9 @@ dans() { # dans <ctid> <commande…>
       esac
       ;;
     install) exit 0 ;;
+    # toca joint-il l'hôte ? (timeout 5 bash -c '…/dev/tcp/…') : 124 = bloqué.
+    timeout) if [ -f "$ST/toca-ouvert" ]; then exit 0; else exit 124; fi ;;
+    ip) echo "2: eth0    inet 192.168.1.40/24 brd 192.168.1.255 scope global dynamic eth0"; exit 0 ;;
     sha256sum)
       [ -f "$ST/ct-$c$2" ] || exit 1
       sha256sum "$ST/ct-$c$2" | sed "s# .*#  $2#"
@@ -3907,7 +4106,7 @@ case "$cmd" in
     case "${1:-}" in
       123) [ ! -f "$ST/sans-atelier" ] || { echo "Configuration file 'nodes/pve/lxc/123.conf' does not exist" >&2; exit 2; }
         if [ -f "$ST/arrete" ]; then echo "status: stopped"; else echo "status: running"; fi ;;
-      124 | 125 | 126) echo "status: running" ;;
+      124 | 125 | 126 | 130) echo "status: running" ;;
       *) echo "Configuration file 'nodes/pve/lxc/${1:-}.conf' does not exist" >&2; exit 2 ;;
     esac
     ;;
@@ -3968,6 +4167,18 @@ noter $o "\$@"
 exit 0
 EOF
   done
+  # pve-firewall et ip, sur l'hôte (toca) : pare-feu du centre de données actif
+  # (sauf $ST/pare-feu-coupe), l'hôte à 192.168.1.10 sur vmbr0.
+  cat > "$d/pve-firewall" << 'EOF'
+#!/usr/bin/env bash
+. "$(dirname "$0")/noter.sh"
+noter pve-firewall "$@"
+if [ -f "$FAUX_ST/pare-feu-coupe" ]; then echo "Status: disabled/running"; else echo "Status: enabled/running"; fi
+EOF
+  cat > "$d/ip" << 'EOF'
+#!/usr/bin/env bash
+[ "$*" = "-4 -o addr show dev vmbr0" ] && echo "3: vmbr0    inet 192.168.1.10/24 scope global vmbr0"
+EOF
   # tailscale (lancé dans l'atelier par pct exec) : l'adresse est dans $ST/ip.
   cat > "$d/tailscale" << 'EOF'
 #!/usr/bin/env bash
@@ -4059,9 +4270,25 @@ EOF
   echo 100.64.0.7 > "$st/ip"
   echo ok > "$st/mode-creer"
   : > "$st/jetons-liste"
-  for k in 124 125 126; do
+  for k in 124 125 126 130; do
     printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhote%s0123456789abcdef hote@ct\n' "$k" > "$st/host-$k"
   done
+  # toca (--toca 130) : tel que le README le demande.
+  mkdir -p "$st/pve/firewall"
+  cat > "$st/pve/lxc/130.conf" << 'EOF'
+arch: amd64
+cores: 2
+features: nesting=1
+hostname: toca
+memory: 4096
+nameserver: 1.1.1.1 9.9.9.9
+net0: name=eth0,bridge=vmbr0,firewall=1,gw=192.168.1.1,hwaddr=BC:24:11:00:00:30,ip=192.168.1.50/24,type=veth
+onboot: 1
+ostype: debian
+rootfs: local-lvm:vm-130-disk-0,size=16G
+swap: 1024
+unprivileged: 1
+EOF
   mkdir -p "$st/ct-125/root/.ssh" "$st/ct-124/root/.ssh" "$st/ct-126/home/portfolio/.ssh"
   # La ligne d'Hermès : à ne jamais toucher.
   printf 'command="/usr/local/sbin/dashu-admin",restrict ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIhermes0123456789abcdef hermes-dashu-admin\n' > "$st/ct-125/root/.ssh/authorized_keys"
@@ -4088,9 +4315,10 @@ section_creer() {
     sed -e "s#/etc/pve#$st/pve#g" -e "s#/dev/tty#$st/tty#g" deploy/atelier/creer.sh > "$st/creer.sh"
     CODE=0
     env FAUX_ST="$st" FAUX_FIX="$FIX" PATH="$FAUX:$PATH" "$@" \
-      bash "$st/creer.sh" --commit "$COMMIT_ESSAI" > "$st/ecran.txt" 2>&1 < /dev/null || CODE=$?
+      bash "$st/creer.sh" --commit "$COMMIT_ESSAI" "${ARGS_CREER[@]}" > "$st/ecran.txt" 2>&1 < /dev/null || CODE=$?
     SORTIE="$(cat "$st/ecran.txt")"
   }
+  local ARGS_CREER=() # options de plus (--toca 130)
   journal() { cat "$ST/appels.log" 2> /dev/null || true; }
   nouvel_etat() { # nouvel_etat <nom> : copie de l'état de départ (ST0), répertoire courant ST
     ST="$T/$1"
@@ -4458,6 +4686,73 @@ section_creer() {
     fail "creer.sh : nettoyer_ecran laisse passer une séquence d'échappement"
   ok "creer.sh : séquences d'échappement retirées du texte venu d'un conteneur"
 
+  # -------- toca (--toca 130, décision de Rémi du 15 décembre 2026) : seulement sur demande.
+  nouvel_etat sans-toca
+  lancer_creer "$ST"
+  ! grep -q '^pct exec 130' "$ST/appels.log" && [ ! -e "$ST/pve/firewall/130.fw" ] || fail "sans --toca : toca touché"
+  absent "$SORTIE" "7c." "sans --toca"
+  ARGS_CREER=(--toca 130)
+  local RAPIDE="$T/rapide" AK="ct-130/root/.ssh/authorized_keys"
+  mkdir -p "$RAPIDE"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$RAPIDE/sleep"
+  chmod +x "$RAPIDE/sleep"
+  nouvel_etat toca
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "toca : code $CODE : $SORTIE"
+  grep -qE '✔ 7c\. ' <<< "$SORTIE" || fail "toca : 7c attendu en ✔ : $SORTIE"
+  grep -qxF 'IN ACCEPT -source 192.168.1.40 -p tcp -dport 22' "$ST/pve/firewall/130.fw" || fail "toca : SSH depuis l'atelier seulement : $(cat "$ST/pve/firewall/130.fw")"
+  for c in 'enable: 1' 'ipfilter: 1' 'policy_in: DROP' 'OUT DROP -dest 192.168.0.0/16' 'OUT DROP -dest 10.0.0.0/8' \
+    'OUT DROP -dest 172.16.0.0/12' 'OUT DROP -dest 100.64.0.0/10' 'OUT DROP -dest fc00::/7'; do
+    grep -qxF -- "$c" "$ST/pve/firewall/130.fw" || fail "toca : « $c » manque au pare-feu"
+  done
+  [ "$(lignes_cle ' atelier-toca$' "$ST/$AK")" = 1 ] || fail "toca : une ligne atelier-toca attendue"
+  grep -qE '^restrict,from="192\.168\.1\.40" ssh-ed25519 [A-Za-z0-9+/]+ atelier-toca$' "$ST/$AK" ||
+    fail "toca : ligne autorisée inattendue : $(cat "$ST/$AK")"
+  grep -q '^toca ssh-ed25519 ' "$ST/ct-123/var/lib/atelier-cles/ssh/known_hosts" || fail "toca : clé d'hôte non notée"
+  [ "$(cat "$ST/ct-123/var/lib/atelier-cles/toca-adresse")" = 192.168.1.50 ] || fail "toca : adresse non notée"
+  contient "$SORTIE" "toca ne joint pas l'hôte (192.168.1.10:8006)" "toca"
+  # Relance : rien ne change.
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "toca, relance : code $CODE"
+  grep -qE '✔ 7c\. .*\(déjà fait\)' <<< "$SORTIE" || fail "toca, relance : déjà fait attendu : $SORTIE"
+  [ "$(lignes_cle ' atelier-toca$' "$ST/$AK")" = 1 ] || fail "toca, relance : ligne doublée"
+  ok "--toca : pare-feu de Proxmox (SSH depuis l'atelier, sortie privée bloquée), clé root restrict,from= sans commande forcée, clé d'hôte et adresse chez le gardien ; relance sans changement"
+
+  # Chaque garde manquante : ✘ 7c, aucune clé posée.
+  toca_refuse() { # toca_refuse <phrase attendue> [VARIABLE=valeur…]
+    local phrase="$1"
+    shift
+    lancer_creer "$ST" "$@"
+    [ "$CODE" != 0 ] || fail "toca « $phrase » : creer.sh doit finir en erreur"
+    recap_ko 7c
+    contient "$SORTIE" "$phrase" "toca « $phrase »"
+    [ ! -s "$ST/$AK" ] || fail "toca « $phrase » : une clé est posée : $(cat "$ST/$AK")"
+  }
+  local cas
+  for cas in "s/^hostname: toca/hostname: dashu/|ne s'appelle pas toca" 's/^unprivileged: 1/unprivileged: 0/|toca est privilégié' \
+    '$a mp0: /srv/donnees,mp=/mnt/x|montage de l' '$a lxc.mount.entry: /dev/x dev/x none bind|montage de l' \
+    '$a dev0: /dev/dri/card0|montage de l' '$a net1: name=eth1,bridge=vmbr1,ip=dhcp|une seule interface' \
+    's/,firewall=1//|sans firewall=1' 's#ip=192.168.1.50/24#ip=dhcp#|IPv4 fixe' \
+    's/^nameserver: .*/nameserver: 192.168.1.1/|DNS de toca privé' '/^nameserver:/d|sans DNS fixe'; do
+    nouvel_etat toca-ko
+    sed -i "${cas%%|*}" "$ST/pve/lxc/130.conf"
+    toca_refuse "${cas#*|}"
+  done
+  nouvel_etat toca-ko
+  : > "$ST/pare-feu-coupe"
+  toca_refuse "Firewall = Yes"
+  nouvel_etat toca-ko
+  mkdir -p "$ST/ct-130/usr/sbin" && : > "$ST/ct-130/usr/sbin/tailscaled"
+  toca_refuse "Tailscale"
+  nouvel_etat toca-ko
+  : > "$ST/toca-ouvert"
+  toca_refuse "le pare-feu ne s'applique pas" PATH="$RAPIDE:$FAUX:$PATH"
+  ARGS_CREER=(--toca 123)
+  nouvel_etat toca-ko
+  toca_refuse "numéro de l'atelier"
+  ARGS_CREER=()
+  ok "--toca : autre nom, privilégié, montage, lxc.*, deux interfaces, sans firewall=1, DHCP, DNS privé ou absent, pare-feu de Proxmox coupé, Tailscale, pare-feu sans effet, numéro de l'atelier : ✘ 7c, aucune clé"
+
   # -------- Code de sortie non nul s'il reste un ✘ : déjà vu ci-dessus ; une étape qui n'a pas abouti saute les suivantes.
   nouvel_etat conteneur-prive
   sed -i 's/^unprivileged: 1/unprivileged: 0/' "$ST/pve/lxc/123.conf"
@@ -4682,7 +4977,7 @@ section_atelier_installation() {
   for f in atelier-connexion atelier-etat atelier-update atelier-secret atelier-bascule; do
     verifier "/usr/local/sbin/$f" root:root 755
   done
-  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-valider; do
+  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-valider; do
     verifier "/usr/local/bin/$f" root:root 755
   done
   [ ! -e /usr/local/sbin/atelier-taildrop ] && [ ! -e /usr/local/sbin/atelier-claudemd ] || fail "les commandes Taildrop sont encore installées"

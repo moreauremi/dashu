@@ -1262,6 +1262,37 @@ Le récapitulatif de `creer.sh` doit montrer `✔ 7b.`. Un `✘ 7b` dit pourquoi
 
 Au pire (si Claude était détourné) : il lit tout le dépôt du portfolio, écrit la branche `atelier` (jamais `main`, jamais en force, jamais une suppression), et demande une publication que tu peux refuser. Il ne lance ni `portfolio-deploy` ni le pilote, et ne lit rien d'autre dans le conteneur.
 
+**Le conteneur toca** (décision de Rémi du 15 décembre 2026 : « shell complet »). La maquette de Toca (logiciel de cuisine et de salle, qui appelle une API d'IA) tourne dans un conteneur `toca` où Claude est **root, sans clic**, par le gardien des clés : `atelier-toca status`, `atelier-toca exec` (le script `/srv/atelier/cache/toca/commande.sh`, 1 Mio au plus, lancé en root dans `/opt/toca`, 14 minutes au plus ; la fin de la sortie, 200 Kio, et le code reviennent) et `atelier-toca envoyer` (`/srv/atelier/cache/toca/envoi/` copié dans `/opt/toca`, 64 Mio au plus, fichiers et dossiers seulement). Le risque accepté : une consigne piégée (dans un fichier, une page, une réponse de l'IA) peut faire n'importe quoi **dans toca**. Tout est fait pour qu'elle n'en sorte pas :
+
+- **Clé** `atelier-toca` chez le gardien (Claude ne la lit pas), autorisée pour root avec `restrict` (ni pty, ni redirection de port) et `from="<IPv4 de l'atelier sur le réseau local>"`, sans commande forcée (voulu). Le gardien ne lit jamais un fichier de Claude : `atelier-toca` lui envoie le script ou l'archive sans suivre aucun lien symbolique (un lien vers `.credentials.json` partirait sinon vers toca) ; le gardien refuse dans l'archive tout ce qui n'est pas fichier ou dossier, et tout chemin absolu ou en `..`. Il nettoie la sortie (séquences de terminal, secrets reconnus) et ne journalise que l'empreinte, la taille, la durée et le code.
+- **Pare-feu de Proxmox** (`/etc/pve/firewall/<n°>.fw`, écrit par `creer.sh` ; celui du conteneur ne servirait à rien, root l'y efface) : entrée fermée sauf SSH depuis l'atelier ; sortie vers Internet (apt, API d'IA), jamais vers 10/8, 172.16/12, 192.168/16, 100.64/10 (Tailscale), 169.254/16, le multicast, fc00::/7 ni le lien local IPv6 ; `ipfilter` (toca ne peut pas prendre une autre adresse). `creer.sh` vérifie que toca ne joint plus le port 8006 de l'hôte avant de poser la clé.
+- **Le conteneur** : non privilégié, sans montage de l'hôte, sans périphérique ni ligne `lxc.*`, une seule interface, IPv4 fixe, DNS publics (le pare-feu bloque celui de la box), sans Tailscale ni clé vers une autre machine. Le seul secret : la clé de l'API d'IA, que tu tapes toi-même dans toca.
+
+Gestes, une fois :
+
+1. **Le pare-feu du centre de données** (s'il n'est pas déjà actif) : Datacenter > Firewall > Options : `Input Policy` = `ACCEPT` d'abord (rien ne change pour l'hôte ni pour les autres conteneurs, qui n'ont pas de règles), puis `Firewall` = `Yes`. Ou, sur l'hôte : `pvesh set /cluster/firewall/options --policy_in ACCEPT --enable 1`.
+2. **Créer toca** (Debian 13, numéro libre, ici 130 ; remplace l'adresse, le masque et la passerelle par ceux de ton réseau ; `nesting=1` seulement parce que systemd de Debian 13 le demande dans un conteneur non privilégié) :
+
+```bash
+pct create 130 local:vztmpl/<modèle debian-13> --hostname toca --unprivileged 1 --features nesting=1 \
+  --cores 2 --memory 4096 --swap 1024 --rootfs local-lvm:16 --onboot 1 \
+  --net0 name=eth0,bridge=vmbr0,firewall=1,ip=192.168.1.50/24,gw=192.168.1.1 \
+  --nameserver "1.1.1.1 9.9.9.9" && pct start 130
+```
+
+3. **Brancher toca à l'atelier** : la commande de création de l'atelier, à un commit relu qui contient ce travail, avec `--toca` et le numéro :
+
+```bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier/creer.sh" | bash -s -- --commit "$C" --toca 130
+```
+
+L'étape `7c` vérifie le conteneur (nom `toca`, sinon rien : une faute de numéro ne donne pas root sur dashu), écrit le pare-feu, vérifie qu'il agit, installe `openssh-server` dans toca, fait générer la clé chez le gardien, pose la ligne `restrict,from="<IP de l'atelier>" … atelier-toca` dans `/root/.ssh/authorized_keys` de toca, note la clé d'hôte et l'adresse de toca chez le gardien, puis essaie `atelier-toca status`. Une relance ordinaire (sans `--toca`) ne touche pas à toca : un accès révoqué le reste. L'atelier a son adresse par DHCP : réserve-la dans ta box ; si elle change, `atelier-toca` ne passe plus (le `from=` et le pare-feu la citent) : relance avec `--toca`.
+
+**À vérifier sur place** (non essayé) : que le pare-feu de Proxmox applique bien les règles du conteneur une fois le centre de données activé avec `Input Policy` = `ACCEPT` (l'étape le vérifie depuis toca vers le port 8006 de l'hôte) ; que les autres conteneurs et l'interface de Proxmox restent joignables comme avant.
+
+Au pire (si Claude était détourné) : root dans toca (la maquette, ses données, la clé de l'API d'IA, une sortie vers Internet sans filtre, donc aussi pour ce que Claude lit dans le bac à sable : code, notes de la mémoire). Rien vers le réseau local, le tailnet ni l'hôte ; rien vers l'atelier, que toca ne peut pas joindre.
+
 ### 2. Au quotidien
 
 Rémi n'a que quatre gestes :
@@ -1341,7 +1372,7 @@ atelier-valider
 
 - **Push** : `atelier-push <empreinte>`, depuis le clone, sans clic (décision de Rémi du 12 décembre 2026 : sa garde est la validation sur l'iPhone avant toute mise en production). Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
 - **Site** : `atelier-push site <empreinte>` (décision de Rémi du 15 décembre 2026), pour dashu.dev (`website/` de `main`, GitHub Pages) : même clé, même chemin, vers `main` ; refusé si le commit ne descend pas de `main` ou si un fichier hors de `website/` change entre `main` et lui.
-- **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit sans argument si le site est en ligne (une requête HTTPS, sans clé) ; avec `code`, `pousser <empreinte>` ou `publier`, elle passe par le gardien et la clé `atelier-portfolio-git` (voir « Le code du portfolio » ci-dessus). Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude.
+- **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit sans argument si le site est en ligne (une requête HTTPS, sans clé) ; avec `code`, `pousser <empreinte>` ou `publier`, elle passe par le gardien et la clé `atelier-portfolio-git` (voir « Le code du portfolio » ci-dessus). Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude. `atelier-toca` (`status`, `exec`, `envoyer`) donne un shell root sur le conteneur toca (voir « Le conteneur toca » ci-dessus).
 
 ```bash
 atelier-dashu status
@@ -1401,6 +1432,12 @@ memoire-jeton revoquer atelier-auto
 sed -i '/ atelier-portfolio-git$/d' ~portfolio/.ssh/authorized_keys
 ```
 
+- **Vers toca**, dans le conteneur toca, en root (ou arrêter le conteneur) :
+
+```bash
+sed -i '/ atelier-toca$/d' /root/.ssh/authorized_keys
+```
+
 - **Le push GitHub** : supprimer la clé de déploiement `atelier-deploy` dans les réglages du dépôt (Settings, Deploy keys). Rien d'autre ne change.
 - **Le jeton GitHub de la CI** : le supprimer dans les réglages de GitHub (Developer settings, Fine-grained tokens), ou, dans le conteneur `atelier`, en root : `rm /var/lib/atelier-cles/github-token`. `atelier-ci journal` et `atelier-ci relancer` s'arrêtent ; le suivi (`atelier-ci`), le push et le reste ne changent pas.
 
@@ -1414,7 +1451,7 @@ Sans serveur ni jeton réel, sous Git Bash ou Linux (il faut `bash`, `curl`, `jq
 bash tests/deploy/atelier.sh
 ```
 
-Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, usage de la conversation principale (nombres seulement, rien recompté), CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `portfolio` (`atelier-portfolio code`, `pousser`, `publier` de bout en bout avec le vrai git : gardien, faux ssh, vraie commande forcée et vrai `pre-receive` sur un dépôt local ; `main`, force, suppression, autre branche, commit hors de `main` refusés ; aucun crochet du dépôt lancé ; `portfolio-publier` en avance rapide seulement ; aucune clé dans les sorties), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `valider` (`atelier-valider` jusqu'au gardien : le souhait, 10 minutes entre deux, tout argument refusé ; le hook la laisse passer seule et telle quelle), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
+Une section à la fois avec `--section <nom>`. Les sections : `hooks-statique` (syntaxe, droits, aucun jeton côté atelier), `hooks` (chaque hook à travers le vrai relais, contre un faux service de mémoire : contexte, alertes, filtre des secrets des runs, usage de la conversation principale (nombres seulement, rien recompté), CLAUDE.md proposé ; décisions de `controle-bash.sh`), `atelier-statique` (syntaxe, réglages imposés), `atelier-commandes` (actions refusées hors liste, jusqu'au gardien des clés, faux `socat` et `ssh` ; `atelier-portfolio` contre un faux `curl`), `atelier-serveur` (le nom de session « Chat (n) » arrive intact à `claude`, faux `tmux` et faux `claude`), `gardien` (`atelier-push` contre de faux dépôts GitHub locaux : autre commit, autre cible, force refusés), `portfolio` (`atelier-portfolio code`, `pousser`, `publier` de bout en bout avec le vrai git : gardien, faux ssh, vraie commande forcée et vrai `pre-receive` sur un dépôt local ; `main`, force, suppression, autre branche, commit hors de `main` refusés ; aucun crochet du dépôt lancé ; `portfolio-publier` en avance rapide seulement ; aucune clé dans les sorties), `toca` (`atelier-toca` jusqu'au gardien, faux `ssh` qui joue le shell de toca : script trop gros, lien symbolique, dossier lié, archive à lien, à chemin absolu ou en `..` refusés sans ssh ; sortie bornée et nettoyée ; journal sans le script ; délai), `atelier-secret` (jetons de la mémoire et jeton GitHub), `atelier-ci` (état), `atelier-ci-journal` (journal et relance, jeton chez le gardien, faux `curl`), `valider` (`atelier-valider` jusqu'au gardien : le souhait, 10 minutes entre deux, tout argument refusé ; le hook la laisse passer seule et telle quelle), `atelier-etat`, `atelier-update` et `creer` (`creer.sh` contre de faux `pct`, `pvesh`, `pveam`, `pvesm`, `curl` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, empreinte exigée, étiquette Tailscale). La section `atelier-installation` installe l'atelier pour de bon : réservée à la CI (Linux, root) :
 
 ```bash
 sudo bash tests/deploy/atelier.sh --archive dashu-amd64-linux.tar.gz

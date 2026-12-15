@@ -30,6 +30,8 @@
 #       7 bis : le code du portfolio (conteneur « portfolio ») : commande
 #       forcée, crochet pre-receive et portfolio-publier de ce commit posés,
 #       clé atelier-portfolio-git autorisée pour l'utilisateur portfolio ;
+#       7 ter (seulement avec --toca <n°>) : le conteneur toca, shell root
+#       pour Claude par le gardien, isolé par le pare-feu de Proxmox ;
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
 #    9. les services et les timers ; 9 bis : le bac à sable complet (jamais
 #       le mode « imbriqué », qui laisserait Claude en sortir) ;
@@ -833,6 +835,157 @@ poser_portfolio() {
   exit "$tous"
 }
 
+# ---------- 7 ter. Le conteneur toca (--toca <n°>) ----------
+
+# Décision de Rémi du 15 décembre 2026 : Claude a un shell root COMPLET sur le
+# conteneur toca (maquette), sans clic, par le gardien des clés (atelier-toca).
+# Seulement avec --toca <n°> : une relance ordinaire ne recrée pas cet accès
+# s'il a été révoqué. Ce que l'étape garantit, sinon aucune clé n'est posée :
+#   - le conteneur s'appelle toca (une faute de numéro ne donne pas root sur
+#     dashu), non privilégié, sans montage de l'hôte, sans périphérique, sans
+#     ligne lxc.* brute, une seule interface (net0), IPv4 fixe, firewall=1,
+#     DNS publics (le pare-feu bloque les privés), sans Tailscale ;
+#   - le pare-feu de PROXMOX (pas celui du conteneur, que root y efface) :
+#     entrée fermée sauf SSH depuis l'atelier ; sortie vers Internet, jamais
+#     vers le réseau local, Tailscale, lien local ni multicast ; ipfilter
+#     (pas d'autre adresse que la sienne). Vérifié : toca ne joint plus le
+#     port 8006 de l'hôte ;
+#   - la clé atelier-toca (chez le gardien) pour root, restrict (ni pty, ni
+#     redirection), from=<IPv4 de l'atelier sur le réseau local>, sans
+#     commande forcée (voulu).
+TOCA_CTID=""
+DNS_PUBLICS="1.1.1.1 9.9.9.9"
+
+# IPv4 en quatre nombres (0 à 255).
+ipv4_valide() {
+  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  [[ "$1" =~ ^$o\.$o\.$o\.$o$ ]]
+}
+# Adresse non publique : réseau local, Tailscale, boucle, lien local.
+ipv4_privee() {
+  ipv4_valide "$1" || return 1
+  local a b
+  IFS=. read -r a b _ _ <<<"$1"
+  [ "$a" = 10 ] || [ "$a" = 127 ] || { [ "$a" = 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; } ||
+    { [ "$a" = 192 ] && [ "$b" = 168 ]; } || { [ "$a" = 169 ] && [ "$b" = 254 ]; } ||
+    { [ "$a" = 100 ] && [ "$b" -ge 64 ] && [ "$b" -le 127 ]; }
+}
+
+# Le pare-feu de toca (/etc/pve/firewall/<n°>.fw), réécrit à chaque passage.
+parefeu_toca() { # parefeu_toca <IPv4 de l'atelier>
+  local r
+  printf '[OPTIONS]\nenable: 1\nipfilter: 1\nmacfilter: 1\npolicy_in: DROP\npolicy_out: ACCEPT\n\n[RULES]\n'
+  printf 'IN ACCEPT -source %s -p tcp -dport 22\n' "$1"
+  for r in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16 224.0.0.0/4 255.255.255.255 fc00::/7; do
+    printf 'OUT DROP -dest %s\n' "$r"
+  done
+  printf 'OUT DROP -dest fe80::/10 -p tcp\nOUT DROP -dest fe80::/10 -p udp\n'
+}
+
+# toca joint-il le port 8006 de l'hôte ? Bloqué : le délai expire (code 124 de
+# timeout), le pare-feu jetant le paquet. Une réponse, même un refus, veut dire
+# que le paquet est passé.
+toca_bloque() { # toca_bloque <IPv4 de l'hôte>
+  local c=0
+  # shellcheck disable=SC2016 # $1 est pour le bash de toca
+  pct exec "$TOCA_CTID" -- timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/8006"' sh "$1" </dev/null >/dev/null 2>&1 || c=$?
+  [ "$c" = 124 ]
+}
+
+poser_toca() {
+  local conf net ip_toca pont ns ip_atelier ip_hote pub hote rep rc fait=3 f i
+  [[ "$TOCA_CTID" =~ ^[1-9][0-9]{2,8}$ ]] || echec "--toca : numéro de conteneur invalide."
+  [ "$TOCA_CTID" != "$CTID" ] || echec "--toca : c'est le numéro de l'atelier."
+  f="/etc/pve/lxc/$TOCA_CTID.conf"
+  [ -f "$f" ] || echec "Conteneur $TOCA_CTID introuvable."
+  # La configuration est une donnée : lue, comparée, jamais évaluée.
+  conf="$(awk '/^\[/ {exit} {print}' "$f")"
+  grep -qx 'hostname: toca' <<<"$conf" ||
+    echec "Le conteneur $TOCA_CTID ne s'appelle pas toca : aucune clé posée (une faute de numéro donnerait root sur un autre conteneur)."
+  grep -qx 'unprivileged: 1' <<<"$conf" || echec "toca est privilégié : refusé (root du conteneur serait root de l'hôte). Recrée-le non privilégié."
+  if grep -qE '^(mp[0-9]+: /|dev[0-9]+:|lxc\.)' <<<"$conf"; then
+    echec "toca a un montage de l'hôte, un périphérique ou une ligne lxc.* : refusé (README, « Le conteneur toca »)."
+  fi
+  net="$(grep -E '^net0:' <<<"$conf" || true)"
+  if [ "$(grep -cE '^net[0-9]+:' <<<"$conf")" != 1 ] || [ -z "$net" ]; then
+    echec "toca doit avoir une seule interface, net0."
+  fi
+  [[ ",${net#net0: }," == *,firewall=1,* ]] || echec "net0 de toca sans firewall=1 : pct set $TOCA_CTID --net0 <la même ligne>,firewall=1"
+  ip_toca="$(grep -oE ',ip=[0-9.]+/[0-9]+' <<<"$net" | head -n 1 | sed -E 's#^,ip=##; s#/.*##' || true)"
+  ipv4_privee "$ip_toca" || echec "toca doit avoir une IPv4 fixe du réseau local (ip=a.b.c.d/nn,gw=…, pas dhcp) : le pare-feu (ipfilter) et le gardien s'y fient."
+  pont="$(grep -oE ',bridge=[A-Za-z0-9_.-]+' <<<"$net" | head -n 1 | cut -d= -f2 || true)"
+  ns="$(grep -E '^nameserver: ' <<<"$conf" | cut -d' ' -f2- || true)"
+  [ -n "$ns" ] || echec "toca sans DNS fixe : le pare-feu bloque celui du réseau local. pct set $TOCA_CTID --nameserver \"$DNS_PUBLICS\", puis pct reboot $TOCA_CTID."
+  for i in $ns; do
+    if ! ipv4_valide "$i" || ipv4_privee "$i"; then
+      echec "DNS de toca privé ou illisible ($i) : le pare-feu le bloque. pct set $TOCA_CTID --nameserver \"$DNS_PUBLICS\", puis pct reboot $TOCA_CTID."
+    fi
+  done
+  en_marche "$TOCA_CTID" || echec "toca ($TOCA_CTID) est arrêté : pct start $TOCA_CTID, puis relance."
+  if pct exec "$TOCA_CTID" -- test -e /usr/sbin/tailscaled </dev/null 2>/dev/null; then
+    echec "Tailscale est installé dans toca : il contournerait le pare-feu. Dans toca : apt purge tailscale, puis relance."
+  fi
+  # Le pare-feu de Proxmox doit tourner pour le centre de données (geste de Rémi).
+  pve-firewall status 2>/dev/null | grep -q 'enabled/running' || {
+    warn "Le pare-feu de Proxmox n'est pas actif pour le centre de données : aucune règle de toca ne joue, aucune clé n'est posée."
+    info "Geste unique (README, « Le conteneur toca ») : Datacenter > Firewall > Options :"
+    info "Input Policy = ACCEPT d'abord (rien ne change pour l'hôte ni les autres conteneurs), puis Firewall = Yes."
+    info "En ligne de commande : pvesh set /cluster/firewall/options --policy_in ACCEPT --enable 1"
+    exit 1
+  }
+
+  ip_atelier="$(dans ip -4 -o addr show dev eth0 </dev/null 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)"
+  ipv4_privee "$ip_atelier" || echec "Adresse de l'atelier sur le réseau local (eth0) absente ou invalide : aucune clé n'est posée."
+  info "atelier : $ip_atelier (eth0) ; toca : $ip_toca. Si le bail DHCP de l'atelier change, relance creer.sh --toca."
+  mkdir -p /etc/pve/firewall
+  if [ "$(cat "/etc/pve/firewall/$TOCA_CTID.fw" 2>/dev/null)" = "$(parefeu_toca "$ip_atelier")" ]; then
+    deja "pare-feu de Proxmox pour toca"
+  else
+    parefeu_toca "$ip_atelier" >"/etc/pve/firewall/$TOCA_CTID.fw"
+    ok "pare-feu de Proxmox pour toca écrit (/etc/pve/firewall/$TOCA_CTID.fw)"
+    fait=0
+  fi
+  # Preuve : toca ne joint plus l'hôte (pve-firewall applique en 10 s environ).
+  ip_hote="$(ip -4 -o addr show dev "${pont:-vmbr0}" 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)"
+  if ipv4_valide "$ip_hote"; then
+    for i in 1 2 3 4 5 6; do
+      toca_bloque "$ip_hote" && break
+      [ "$i" = 6 ] && echec "toca joint encore $ip_hote:8006 après une minute : le pare-feu ne s'applique pas. Aucune clé n'est posée."
+      sleep 5
+    done
+    ok "vérifié : toca ne joint pas l'hôte ($ip_hote:8006)"
+  else
+    warn "L'hôte n'a pas d'IPv4 sur ${pont:-vmbr0} : vérification du pare-feu impossible depuis toca."
+  fi
+
+  serveur_ssh "$TOCA_CTID" || echec "Serveur SSH absent de toca (apt-get install openssh-server dans toca, puis relance)."
+  pub="$(cle_atelier atelier-toca atelier-toca)" || echec "Clé atelier-toca introuvable ou invalide."
+  rep="$(printf 'restrict,from="%s" %s atelier-toca\n' "$ip_atelier" "$pub" |
+    pct exec "$TOCA_CTID" -- sh -c "$POSER_LIGNE" sh /root/.ssh/authorized_keys ' atelier-toca$' 600)" || echec "authorized_keys de toca impossible à écrire."
+  rc=0
+  annoncer "$rep" "toca : autorisation atelier-toca (root, shell complet)" || rc=$?
+  [ "$rc" = 1 ] && exit 1
+  [ "$rc" = 0 ] && fait=0
+  hote="$(cle_hote "$TOCA_CTID")" || echec "Clé d'hôte ed25519 de toca illisible ou invalide."
+  rep="$(printf 'toca %s\n' "$hote" |
+    pct exec "$CTID" -- runuser -u atelier-cles -- sh -c "$POSER_LIGNE" sh "$SSH_CLES/known_hosts" '^toca ' 644)" || exit 1
+  rc=0
+  annoncer "$rep" "atelier : clé d'hôte de toca" || rc=$?
+  [ "$rc" = 1 ] && exit 1
+  [ "$rc" = 0 ] && fait=0
+  rep="$(printf '%s\n' "$ip_toca" |
+    pct exec "$CTID" -- runuser -u atelier-cles -- sh -c "$POSER_LIGNE" sh /var/lib/atelier-cles/toca-adresse '.' 600)" || exit 1
+  rc=0
+  annoncer "$rep" "atelier : adresse de toca ($ip_toca)" || rc=$?
+  [ "$rc" = 1 ] && exit 1
+  [ "$rc" = 0 ] && fait=0
+  # Essai réel, depuis le compte atelier.
+  sous_atelier /usr/local/bin/atelier-toca status </dev/null >/dev/null 2>&1 ||
+    echec "atelier-toca status ne répond pas (toca joignable depuis l'atelier sur le port 22 ?)."
+  ok "atelier-toca status répond"
+  exit "$fait"
+}
+
 # ---------- 8. GitHub ----------
 
 # Accès en ÉCRITURE de la clé de déploiement : `git push --dry-run` d'un dépôt
@@ -1012,7 +1165,8 @@ main() {
     case "$1" in
       --commit) COMMIT="${2:-}" && shift ;;
       --sans-terminal) SANS_TERMINAL=1 ;;
-      *) die "Option inconnue : $1 (--commit <empreinte> et --sans-terminal existent)." ;;
+      --toca) TOCA_CTID="${2:-}" && shift ;;
+      *) die "Option inconnue : $1 (--commit <empreinte>, --sans-terminal et --toca <n°> existent)." ;;
     esac
     shift
   done
@@ -1032,6 +1186,7 @@ main() {
   etape 6 "Jetons de la mémoire" poser_jetons 3 5
   etape 7 "Clés SSH vers dashu et la mémoire" poser_cles 3 4 5
   etape 7b "Le code du portfolio (clé atelier-portfolio-git)" poser_portfolio 3 4
+  [ -z "$TOCA_CTID" ] || etape 7c "Le conteneur toca ($TOCA_CTID, shell root par le gardien)" poser_toca 3
   etape 8 "GitHub (clé de déploiement)" configurer_github 3
   etape 9 "Services" configurer_services 3
   etape 9b "Bac à sable" verifier_bac_a_sable 3
