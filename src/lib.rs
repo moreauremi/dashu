@@ -41,6 +41,10 @@ pub mod web;
 /// ajoutent le bandeau et `demo.js`.
 pub const DEMO: bool = cfg!(feature = "demo");
 
+/// Options de compilation que `dashu version --options` liste (et que la
+/// carte Instance › Modules lira) : nom, et si ce binaire les porte.
+pub const OPTIONS: [(&str, bool); 1] = [("vecteurs", cfg!(feature = "vecteurs"))];
+
 use std::sync::Arc;
 use std::time::Duration;
 

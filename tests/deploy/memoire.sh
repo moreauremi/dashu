@@ -167,8 +167,20 @@ MODELE=deploy/memoire/memoire-modele
 if grep -v '^[[:space:]]*#' "$MODELE" deploy/memoire/memoire-update | grep -qE '[0-9a-f]{64}'; then
   fail "une empreinte SHA-256 est écrite en dur dans memoire-modele ou memoire-update"
 fi
-grep -q 'cp src/memoire/vecteurs/modele.sha256 paquet/dashu/' .github/workflows/ci.yml ||
-  fail "ci.yml : l'archive doit porter modele.sha256"
+grep -q 'cp src/memoire/vecteurs/modele.sha256 paquet-memoire/dashu/' .github/workflows/ci.yml ||
+  fail "ci.yml : l'archive dashu-memoire doit porter modele.sha256"
+# Deux archives : dashu (sans vecteurs, serveur web) et dashu-memoire (avec).
+grep -q 'memoire.sh --archive "dashu-memoire-' .github/workflows/ci.yml ||
+  fail "ci.yml : memoire.sh doit essayer l'archive dashu-memoire"
+grep -q 'verifier paquet-memoire/dashu/dashu oui' .github/workflows/ci.yml &&
+  grep -q 'verifier paquet/dashu/dashu non' .github/workflows/ci.yml ||
+  fail "ci.yml : les options de chaque archive ne sont pas contrôlées"
+grep -q 'NAME="dashu-memoire-\$ARCH-linux.tar.gz"' deploy/memoire/memoire-update ||
+  fail "memoire-update doit télécharger dashu-memoire"
+grep -q 'nom="dashu-memoire-\$ARCH-linux.tar.gz"' deploy/memoire/install.sh ||
+  fail "install.sh doit télécharger dashu-memoire"
+grep -q 'NAME="dashu-\$ARCH-linux.tar.gz"' deploy/lxc/dashu-update ||
+  fail "dashu-update doit rester sur l'archive dashu"
 grep -qF "installer_modele \"\$WORK/dashu\"" deploy/memoire/memoire-update || fail "memoire-update n'installe pas le modèle"
 grep -q 'systemctl daemon-reload' deploy/memoire/memoire-update || fail "memoire-update ne recharge pas les unités (daemon-reload)"
 # La révision du script est celle de la release (modele.yml) et des empreintes.
@@ -416,7 +428,7 @@ echo "Partie statique : tout est bon."
 
 [ "$(id -u)" -eq 0 ] || fail "la partie complète se lance en root, sur une machine jetable"
 case "$(uname -m)" in x86_64) ARCH=x86_64 ;; *) ARCH=aarch64 ;; esac
-NOM="dashu-$ARCH-linux.tar.gz"
+NOM="dashu-memoire-$ARCH-linux.tar.gz"
 PORT=8766
 
 WORK="$(mktemp -d)"
@@ -446,15 +458,17 @@ publier() { # publier <archive> : dans le faux dépôt, avec son empreinte
 # « non » : la version écrit dans l'index (comme une migration), note qu'elle
 # l'a fait dans /var/lib/memoire/trace-maj-ratee, puis ne démarre pas ; le
 # retour arrière doit remettre l'index d'avant.
-archive_modifiee() { # archive_modifiee <version> <démarre: oui|non> <sortie>
+# Le 4e argument (oui par défaut) est ce que répond `dashu version --options`
+# pour vecteurs.
+archive_modifiee() { # archive_modifiee <version> <démarre: oui|non> <sortie> [vecteurs: oui|non]
   local d="$WORK/modif"
   rm -rf "$d" && mkdir -p "$d"
   tar -xzf "$ARCHIVE" -C "$d"
   [ -x /opt/memoire-essai-reel ] || install -m 755 "$d/dashu/dashu" /opt/memoire-essai-reel
   if [ "$2" = oui ]; then
-    printf '#!/bin/sh\n[ "$1" = version ] && { echo "dashu %s"; exit 0; }\nexec /opt/memoire-essai-reel "$@"\n' "$1" >"$d/dashu/dashu"
+    printf '#!/bin/sh\nif [ "$1" = version ]; then [ "$2" = --options ] && echo "vecteurs=%s" || echo "dashu %s"; exit 0; fi\nexec /opt/memoire-essai-reel "$@"\n' "${4:-oui}" "$1" >"$d/dashu/dashu"
   else
-    printf '#!/bin/sh\n[ "$1" = version ] && { echo "dashu %s"; exit 0; }\n[ "$1" = backup ] && exec /opt/memoire-essai-reel "$@"\nsqlite3 /var/lib/memoire/index.db "CREATE TABLE IF NOT EXISTS trace_maj_ratee (x)" && touch /var/lib/memoire/trace-maj-ratee\nexit 1\n' "$1" >"$d/dashu/dashu"
+    printf '#!/bin/sh\nif [ "$1" = version ]; then [ "$2" = --options ] && echo "vecteurs=%s" || echo "dashu %s"; exit 0; fi\n[ "$1" = backup ] && exec /opt/memoire-essai-reel "$@"\nsqlite3 /var/lib/memoire/index.db "CREATE TABLE IF NOT EXISTS trace_maj_ratee (x)" && touch /var/lib/memoire/trace-maj-ratee\nexit 1\n' "${4:-oui}" "$1" >"$d/dashu/dashu"
   fi
   chmod 755 "$d/dashu/dashu"
   tar -czf "$3" -C "$d" dashu
@@ -497,7 +511,8 @@ creer_jeton() { # creer_jeton <nom> <portée> : le jeton, sans l'afficher
 revision() { sed -n 's/.*révision \([^) ]*\).*/\1/p' | head -1; }
 
 VERSION="$(tar -xzOf "$ARCHIVE" dashu/dashu >"$WORK/bin" && chmod +x "$WORK/bin" && "$WORK/bin" version)"
-echo "Version essayée : $VERSION"
+OPTIONS="$("$WORK/bin" version --options)"
+echo "Version essayée : $VERSION (${OPTIONS//$'\n'/ })"
 publier "$ARCHIVE"
 
 etape "1. Installation (sans Tailscale)"
@@ -735,6 +750,26 @@ memoire-update | tee "$WORK/maj.log"
 grep -q "Modèle de vecteurs non installé" "$WORK/maj.log" || fail "release du modèle absente : pas de message"
 sed -i '/^MEMOIRE_VECTEURS=/d' /etc/memoire/memoire.env
 attendre_sante || fail "/health après l'essai avec MEMOIRE_VECTEURS"
+
+# Même commit, autres options (un binaire sans `vecteurs` posé par un ancien
+# memoire-update, depuis l'archive dashu) : pas « déjà à jour », l'archive
+# dashu-memoire le remplace ; puis l'inverse, pour que la version essayée
+# (avec ses vraies options) revienne.
+OPTIONS_AUTRES="$([ "$OPTIONS" = vecteurs=oui ] && echo non || echo oui)"
+archive_modifiee "${VERSION#dashu }" oui "$WORK/autres-options.tar.gz" "$OPTIONS_AUTRES"
+publier "$WORK/autres-options.tar.gz"
+memoire-update | tee "$WORK/maj.log"
+grep -q "Même commit, autres options de compilation" "$WORK/maj.log" || fail "autres options : pas de mise à jour"
+[ "$(/usr/local/bin/dashu version --options)" = "vecteurs=$OPTIONS_AUTRES" ] || fail "autres options : binaire non remplacé"
+attendre_sante || fail "/health avec les autres options"
+publier "$ARCHIVE"
+memoire-update | tee "$WORK/maj.log"
+grep -q "Mise à jour terminée" "$WORK/maj.log" || fail "retour aux vraies options : pas de mise à jour"
+[ "$(/usr/local/bin/dashu version --options)" = "$OPTIONS" ] || fail "retour aux vraies options : binaire non remplacé"
+[ "$(/usr/local/bin/dashu version)" = "$VERSION" ] || fail "retour aux vraies options : version changée"
+attendre_sante || fail "/health après le retour aux vraies options"
+memoire-update | tee "$WORK/maj.log"
+grep -q "Déjà à jour" "$WORK/maj.log" || fail "mêmes version et options : « déjà à jour » attendu"
 
 # Archive abîmée (empreinte d'une autre) : refusée, rien ne change.
 archive_modifiee "9.9.9 essai" oui "$WORK/nouvelle.tar.gz"

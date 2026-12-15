@@ -334,9 +334,10 @@ jobs:
 
   # Un job par architecture, chacun sur une machine de la même architecture :
   # pas de compilation croisée (ring et SQLite contiennent du C) ni
-  # d'émulation. Le binaire des archives est construit comme celui de l'image
-  # (musl, lié statiquement : il tourne sur toute distribution Linux), mais avec
-  # la recherche vectorielle en plus (voir le Dockerfile).
+  # d'émulation. Le binaire de l'archive `dashu` est celui de l'image (musl, lié
+  # statiquement : il tourne sur toute distribution Linux), sans la recherche
+  # vectorielle ; l'archive `dashu-memoire` porte le même code avec elle (voir
+  # le Dockerfile).
   binaires:
     name: binaire et image (${{ matrix.arch }})
     # N'attend pas `rust` (les deux tournent en même temps) : `publier` attend
@@ -376,18 +377,18 @@ jobs:
           build-args: DASHU_COMMIT=${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,scope=${{ matrix.arch }},mode=max
-      # Le binaire des archives n'est pas celui de l'image : il porte en plus la
+      # Le binaire de la mémoire n'est pas celui de l'image : il porte en plus la
       # recherche vectorielle (option `vecteurs`, candle), que l'image n'a pas
-      # pour rester sous 30 Mo. Étape `binaire` du Dockerfile, extraite dans
-      # binaire/ ; son cache est à part (scope -serveur) pour ne pas écraser
-      # celui de l'image.
-      - name: Construire le binaire du serveur (avec la recherche vectorielle)
+      # pour rester sous 30 Mo. Étape `binaire-memoire` du Dockerfile, extraite
+      # dans binaire-memoire/ ; son cache est à part (scope -serveur) pour ne
+      # pas écraser celui de l'image.
+      - name: Construire le binaire de la mémoire (avec la recherche vectorielle)
         uses: docker/build-push-action@v6
         with:
           context: .
-          target: binaire
+          target: binaire-memoire
           platforms: ${{ matrix.platform }}
-          outputs: type=local,dest=binaire
+          outputs: type=local,dest=binaire-memoire
           build-args: DASHU_COMMIT=${{ github.sha }}
           cache-from: |
             type=gha,scope=${{ matrix.arch }}
@@ -435,21 +436,36 @@ jobs:
           build-args: DASHU_COMMIT=${{ github.sha }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.arch }}
-      # L'archive d'une version : le binaire, les scripts et services du
-      # serveur (deploy/), la licence. Son nom ne porte pas de numéro de
+      # Les archives d'une version : le binaire, les scripts et services du
+      # serveur (deploy/), la licence. Leur nom ne porte pas de numéro de
       # version, pour que l'adresse de téléchargement ne change jamais.
-      - name: Binaire et archive
+      #  - dashu-<arch> : le binaire de l'image (sans `vecteurs`), extrait de
+      #    l'image testée plus haut : ce qui est publié est ce qui a été testé ;
+      #  - dashu-memoire-<arch> : le binaire avec `vecteurs`, plus les
+      #    empreintes du modèle (memoire-update les lit ici : une seule source,
+      #    celle que le binaire embarque). Même contenu, même dossier `dashu/`.
+      - name: Binaires et archives
         run: |
-          mkdir -p paquet/dashu
+          verifier() { # verifier <binaire> <vecteurs : oui|non>
+            file "$1" | tee /dev/stderr | grep -q 'statically linked\|static-pie linked'
+            "$1" version | tee /dev/stderr | grep -qx "dashu [0-9.]* ${{ github.sha }}"
+            "$1" version --options | tee /dev/stderr | grep -qx "vecteurs=$2"
+          }
+          mkdir -p binaire paquet/dashu paquet-memoire/dashu
+          docker create --name extraction dashu:ci >/dev/null
+          docker cp extraction:/dashu binaire/dashu
+          docker rm extraction >/dev/null
           install -m 755 binaire/dashu paquet/dashu/dashu
-          file paquet/dashu/dashu | tee /dev/stderr | grep -q 'statically linked\|static-pie linked'
-          paquet/dashu/dashu version | tee /dev/stderr | grep -qx "dashu [0-9.]* ${{ github.sha }}"
+          install -m 755 binaire-memoire/dashu paquet-memoire/dashu/dashu
+          verifier paquet/dashu/dashu non
+          verifier paquet-memoire/dashu/dashu oui
           cp -r deploy LICENSE paquet/dashu/
-          # Empreintes du modèle de vecteurs : memoire-update les lit ici
-          # (une seule source, celle que le binaire embarque).
-          cp src/memoire/vecteurs/modele.sha256 paquet/dashu/
+          cp -r deploy LICENSE paquet-memoire/dashu/
+          cp src/memoire/vecteurs/modele.sha256 paquet-memoire/dashu/
           tar -czf "dashu-${{ matrix.arch }}-linux.tar.gz" -C paquet dashu
+          tar -czf "dashu-memoire-${{ matrix.arch }}-linux.tar.gz" -C paquet-memoire dashu
           tar -tzf "dashu-${{ matrix.arch }}-linux.tar.gz"
+          tar -tzf "dashu-memoire-${{ matrix.arch }}-linux.tar.gz" | grep -qx 'dashu/modele.sha256'
       # Le script d'installation et dashu-update, pour de vrai, sur cette
       # machine jetable et avec cette archive : questions dans un terminal
       # simulé, connexion, mises à jour, retour arrière, archive abîmée, et
@@ -460,14 +476,14 @@ jobs:
           docker rm -f dashu
           sudo bash tests/deploy/installation.sh "dashu-${{ matrix.arch }}-linux.tar.gz"
       # La mémoire de Claude (deploy/memoire), pour de vrai sur cette machine
-      # jetable, avec la même archive : install.sh sans Tailscale, /health,
+      # jetable, avec l'archive dashu-memoire : install.sh sans Tailscale, /health,
       # écoute sur 127.0.0.1:3100 seulement, trois jetons, MCP (écrire puis
       # lire), bac à sable systemd, sauvegarde, restauration, memoire-update
       # (déjà à jour, archive abîmée, nouvelle version, retour arrière, --commit).
       - name: Mémoire de Claude, installation, sauvegarde et mises à jour
         timeout-minutes: 15
         run: |
-          sudo bash tests/deploy/memoire.sh --archive "dashu-${{ matrix.arch }}-linux.tar.gz"
+          sudo bash tests/deploy/memoire.sh --archive "dashu-memoire-${{ matrix.arch }}-linux.tar.gz"
       # L'atelier (deploy/atelier), pour de vrai sur cette machine jetable, avec
       # la même archive (qui porte deploy/atelier, hooks compris) : install.sh
       # sans Tailscale, sans Claude Code ni Rust ; droits et propriétaires du
@@ -485,7 +501,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dashu-${{ matrix.arch }}
-          path: dashu-${{ matrix.arch }}-linux.tar.gz
+          path: |
+            dashu-${{ matrix.arch }}-linux.tar.gz
+            dashu-memoire-${{ matrix.arch }}-linux.tar.gz
           retention-days: 14
       - name: Empreinte de l'image
         if: env.PUBLIER == 'true'
@@ -532,6 +550,13 @@ jobs:
         run: |
           sha256sum dashu-*-linux.tar.gz > SHA256SUMS
           cat SHA256SUMS
+          # Les quatre archives, ni plus ni moins : memoire-update et
+          # dashu-update cherchent leur nom exact dans ce fichier.
+          for a in x86_64 aarch64; do
+            grep -q "  dashu-$a-linux.tar.gz\$" SHA256SUMS
+            grep -q "  dashu-memoire-$a-linux.tar.gz\$" SHA256SUMS
+          done
+          test "$(wc -l < SHA256SUMS)" = 4
       - name: Version du canal v1
         if: github.ref == 'refs/heads/v1'
         run: |

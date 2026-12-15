@@ -103,9 +103,10 @@ url_versions() {
   esac
 }
 
-# Télécharge l'archive, la vérifie et l'extrait dans $TRAVAIL/dashu.
+# Télécharge l'archive dashu-memoire (binaire avec la recherche vectorielle),
+# la vérifie et l'extrait dans $TRAVAIL/dashu.
 obtenir_archive() {
-  local nom="dashu-$ARCH-linux.tar.gz" base
+  local nom="dashu-memoire-$ARCH-linux.tar.gz" base
   if [ -n "$ARCHIVE" ]; then
     say "Archive locale $ARCHIVE"
     cp "$ARCHIVE" "$TRAVAIL/$nom"

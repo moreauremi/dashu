@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # Met à jour la mémoire (le binaire dashu qui porte `dashu memoire`).
+# Il télécharge l'archive `dashu-memoire-<arch>-linux.tar.gz`, celle dont le
+# binaire est compilé avec la recherche vectorielle (option `vecteurs`) :
+# l'archive `dashu` (serveur web) ne l'a pas. Le binaire garde son nom et son
+# chemin ici (/usr/local/bin/dashu, `dashu memoire` dans l'unité systemd).
 #
 #   memoire-update
 #   memoire-update --commit <empreinte>    n'installe que ce commit (voir plus bas)
@@ -14,7 +18,10 @@
 # - L'instantané de l'index passe par un dossier de préparation de memoire,
 #   puis root le copie sans suivre de lien dans /var/backups/memoire (à
 #   root, 0700) : voir memoire-backup.
-# - Même version que celle en service : « Déjà à jour ».
+# - Même version que celle en service (version et options de compilation,
+#   `dashu version --options`) : « Déjà à jour ». Les options comptent : un
+#   binaire sans `vecteurs` du même commit (posé par un ancien memoire-update
+#   depuis l'archive `dashu`) est remplacé par celui de l'archive dashu-memoire.
 # - Sinon : instantané de l'index (avant-maj-*.db dans /var/backups/memoire),
 #   ancien binaire gardé (/usr/local/bin/dashu.prev), échange d'un coup, puis
 #   /health pendant 20 secondes. Si le nouveau binaire ne répond pas : retour
@@ -245,7 +252,7 @@ else
       ;;
   esac
 fi
-NAME="dashu-$ARCH-linux.tar.gz"
+NAME="dashu-memoire-$ARCH-linux.tar.gz"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -263,7 +270,11 @@ if [ -n "$COMMIT" ] && [ "${NEW##* }" != "$COMMIT" ]; then
   exit 1
 fi
 CURRENT="$(/usr/local/bin/dashu version 2>/dev/null || true)"
-if [ "$NEW" = "$CURRENT" ]; then
+# Un binaire d'avant `version --options` ne répond pas : options vides, donc
+# différentes de celles de l'archive, qui le remplace.
+NEW_OPTIONS="$("$WORK/dashu/dashu" version --options 2>/dev/null || true)"
+CURRENT_OPTIONS="$(/usr/local/bin/dashu version --options 2>/dev/null || true)"
+if [ "$NEW" = "$CURRENT" ] && [ "$NEW_OPTIONS" = "$CURRENT_OPTIONS" ]; then
   echo "Déjà à jour : $CURRENT"
   # Unités et modèle ont pu manquer (version posée par un memoire-update
   # d'avant ce réglage, release absente) : on les remet, unités d'abord (la
@@ -281,6 +292,7 @@ if [ "$NEW" = "$CURRENT" ]; then
 fi
 
 echo "Mise à jour : ${CURRENT:-version inconnue} -> $NEW"
+[ "$NEW" != "$CURRENT" ] || echo "Même commit, autres options de compilation : ${CURRENT_OPTIONS//$'\n'/ } -> ${NEW_OPTIONS//$'\n'/ }"
 # Avant le redémarrage : la nouvelle version démarre avec MEMOIRE_MODELE.
 installer_modele "$WORK/dashu"
 replace_binary "$WORK/dashu/dashu"

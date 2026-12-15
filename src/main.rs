@@ -7,7 +7,7 @@
 //!   dashu healthcheck            interroge /health (pour le HEALTHCHECK Docker)
 //!   dashu worker                 service de conversion (voir src/tools/worker.rs)
 //!   dashu download [--check]     téléchargeur de liens (voir src/tools/telechargeur.rs)
-//!   dashu version                version et commit du binaire (lus par dashu-update)
+//!   dashu version [--options]    version et commit du binaire (lus par dashu-update) ; options compilées
 //!   dashu tools list|grant|revoke   accès aux outils réservés (voir src/registry.rs)
 //!   dashu allowed-emails from-env   range ALLOWED_EMAILS dans la base (voir src/instance.rs)
 //!   dashu memoire …              mémoire commune de Claude (voir src/memoire)
@@ -63,6 +63,14 @@ async fn main() -> anyhow::Result<()> {
         ["demo-export", out, "--base", base] => {
             dashu::demo::export(std::path::Path::new(out), base).await
         }
+        ["version", "--options"] => {
+            // Une ligne « nom=oui|non » par option : memoire-update s'en sert
+            // pour distinguer les deux archives d'un même commit.
+            for (nom, active) in dashu::OPTIONS {
+                println!("{nom}={}", if active { "oui" } else { "non" });
+            }
+            Ok(())
+        }
         ["version"] | ["--version"] => {
             // Une seule ligne, « dashu <version> <commit> » : dashu-update la
             // compare à celle de la version à installer.
@@ -89,7 +97,7 @@ async fn main() -> anyhow::Result<()> {
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)
   dashu memoire …              mémoire commune de Claude (service, jetons, réindexation, modèle)
   dashu validation …           relais des validations de mise à jour (appelé par dashu-validation)
-  dashu version                affiche la version et le commit
+  dashu version [--options]    affiche la version et le commit, ou les options compilées
   dashu demo-export <dossier> [--base /demo]   démo statique (binaire construit avec --features demo)"
             );
             std::process::exit(2);

@@ -7,9 +7,10 @@
 # rien d'autre à mettre à jour ni à attaquer que dashu lui-même.
 #
 # L'image est compilée SANS l'option `vecteurs` (recherche vectorielle de la
-# mémoire : candle et tokenizers) pour rester sous 30 Mo. Le binaire des
-# archives (serveur LXC, mémoire) l'a : étape `binaire`, que la CI construit
-# à part (`--target binaire`) ; l'image, étape finale, ne la construit pas.
+# mémoire : candle et tokenizers) pour rester sous 30 Mo. L'archive `dashu` (serveur
+# LXC) est ce même binaire, extrait de l'image par la CI. Seule l'archive
+# `dashu-memoire` porte `vecteurs` : étape `binaire-memoire`, que la CI
+# construit à part (`--target binaire-memoire`) ; l'image ne la construit pas.
 
 # ---------- Dépendances, sans l'option `vecteurs` ----------
 FROM rust:1-alpine AS deps
@@ -53,7 +54,7 @@ RUN touch src/lib.rs src/main.rs build.rs \
     # Dossier de données appartenant à l'utilisateur non privilégié de l'image finale.
     && mkdir /data && chown 10001:10001 /data
 
-# ---------- Binaire du serveur (avec `vecteurs`, options par défaut) ----------
+# ---------- Binaire de la mémoire (avec `vecteurs`, options par défaut) ----------
 # Même schéma : les dépendances de candle dans leur couche, puis le vrai code.
 FROM deps AS deps-serveur
 RUN cargo build --release --locked
@@ -66,7 +67,7 @@ RUN touch src/lib.rs src/main.rs build.rs \
     && cp target/release/dashu /dashu
 
 # Étape sans image : la CI en extrait /dashu (`outputs: type=local`).
-FROM scratch AS binaire
+FROM scratch AS binaire-memoire
 COPY --from=build-serveur /dashu /dashu
 
 # ---------- Étape 2 : image finale ----------

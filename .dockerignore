@@ -14,3 +14,10 @@ data
 *.db-shm
 *.db-wal
 *.md
+# Sorties de la CI (binaires extraits, archives) : jamais dans le contexte, pour
+# que « Envoyer l'image » retrouve les couches de « Construire l'image ».
+binaire
+binaire-memoire
+paquet
+paquet-memoire
+*.tar.gz
