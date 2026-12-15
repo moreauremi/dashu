@@ -4,7 +4,7 @@
 
 use crate::common::{ALICE, API_TOKEN, BOB, TestApp, between, command_node};
 use axum::http::{Method, StatusCode};
-use dashu::registry::TOOLS;
+use dashu::registry::{Acces, TOOLS};
 use serde_json::json;
 
 const T: Option<&str> = Some(API_TOKEN);
@@ -305,7 +305,10 @@ async fn chaque_outil_du_registre_apparait_partout() {
     let words = go_words(&tree);
     let shown = sidebar(&page.body);
 
-    for tool in TOOLS.iter().filter(|t| !t.reserved && t.default_shown) {
+    for tool in TOOLS
+        .iter()
+        .filter(|t| t.acces == Acces::Tous && t.default_shown)
+    {
         assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
         assert!(
             words.contains(&tool.command.to_string()),

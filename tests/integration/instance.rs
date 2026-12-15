@@ -332,3 +332,46 @@ async fn basculer_range_les_adresses_du_fichier_dans_la_base() {
         vec![ALICE, BOB, "carole@example.test"]
     );
 }
+
+/// Le bloc d'un module dans la carte (de son titre au suivant).
+fn bloc<'a>(page: &'a str, nom: &str) -> &'a str {
+    let debut = page
+        .find(&format!("<h3 class=\"module-name\">{nom}</h3>"))
+        .unwrap_or_else(|| panic!("module absent de la carte : {nom}"));
+    let reste = &page[debut + 1..];
+    &page[debut..debut + 1 + reste.find("</li>").unwrap()]
+}
+
+#[tokio::test]
+async fn la_carte_modules_montre_l_etat_reel_a_l_administrateur_seul() {
+    let app = TestApp::with_downloader().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/settings/instance").await.body;
+    assert!(page.contains("id=\"modules\""));
+
+    // Réglé : installé. Non réglé : absent, avec la commande à taper.
+    let telechargeur = bloc(&page, "Téléchargeur de liens");
+    assert!(telechargeur.contains("Installé") && !telechargeur.contains("Pour l'installer"));
+    let memoire = bloc(&page, "Mémoire (outil)");
+    assert!(memoire.contains("Absent") && memoire.contains("dashu.env"));
+    assert!(memoire.contains("Accès : Comptes autorisés"));
+    let portfolio = bloc(&page, "Portfolio");
+    assert!(portfolio.contains("Absent") && portfolio.contains("Accès : Administrateur"));
+    assert!(bloc(&page, "1Life").contains("ANTHROPIC_API_KEY"));
+    assert!(bloc(&page, "Connecteur Claude").contains("Accès : Tous les comptes"));
+    assert!(bloc(&page, "Recherche par le sens").contains("Dans le service mémoire"));
+
+    // Sans téléchargeur : absent, et la commande du README.
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/settings/instance").await.body;
+    let telechargeur = bloc(&page, "Téléchargeur de liens");
+    assert!(telechargeur.contains("Absent") && telechargeur.contains("dashu-telechargeur activer"));
+
+    let mut bob = app.logged_in(BOB).await;
+    assert_eq!(
+        bob.get("/settings/instance").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(!bob.get("/settings").await.body.contains("id=\"modules\""));
+}

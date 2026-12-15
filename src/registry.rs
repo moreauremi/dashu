@@ -16,6 +16,29 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::web::AppResult;
 
+/// Qui a accès à un outil ou à un module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Acces {
+    /// Tous les comptes.
+    Tous,
+    /// Les comptes que l'administrateur autorise (`dashu tools grant`).
+    Autorises,
+    /// L'administrateur seul. Aucun outil du registre ne l'est encore : les
+    /// outils d'administrateur (Portfolio, Validation) ont leurs propres pages.
+    Admin,
+}
+
+impl Acces {
+    /// Le libellé de la carte Instance › Modules.
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Acces::Tous => "Tous les comptes",
+            Acces::Autorises => "Comptes autorisés",
+            Acces::Admin => "Administrateur",
+        }
+    }
+}
+
 /// Un outil de la barre latérale.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Tool {
@@ -40,8 +63,8 @@ pub struct Tool {
     pub default_shown: bool,
     /// Faux pour l'accueil de l'espace, qui reste toujours.
     pub maskable: bool,
-    /// Réservé aux comptes autorisés sur le serveur (`dashu tools grant`).
-    pub reserved: bool,
+    /// Qui y a accès. `Autorises` : les comptes de `tool_grants`.
+    pub acces: Acces,
 }
 
 /// Tous les outils, dans l'ordre de la barre latérale.
@@ -57,7 +80,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["accueil"],
         default_shown: true,
         maskable: false,
-        reserved: false,
+        acces: Acces::Tous,
     },
     Tool {
         id: "tasks",
@@ -70,7 +93,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["tasks", "kanban"],
         default_shown: true,
         maskable: true,
-        reserved: false,
+        acces: Acces::Tous,
     },
     Tool {
         id: "notes",
@@ -83,7 +106,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &[],
         default_shown: true,
         maskable: true,
-        reserved: false,
+        acces: Acces::Tous,
     },
     Tool {
         id: "files",
@@ -96,7 +119,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["files"],
         default_shown: true,
         maskable: true,
-        reserved: false,
+        acces: Acces::Tous,
     },
     Tool {
         id: "calendar",
@@ -109,7 +132,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["calendar", "calendrier"],
         default_shown: true,
         maskable: true,
-        reserved: false,
+        acces: Acces::Tous,
     },
     Tool {
         id: "tools",
@@ -122,7 +145,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["tools"],
         default_shown: true,
         maskable: true,
-        reserved: false,
+        acces: Acces::Tous,
     },
     // Réservé : seulement pour les comptes autorisés par `dashu tools grant`,
     // et masqué tant qu'on ne l'affiche pas dans un espace (src/onelife).
@@ -137,7 +160,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["onelife"],
         default_shown: false,
         maskable: true,
-        reserved: true,
+        acces: Acces::Autorises,
     },
     // Réservé aussi : la mémoire de Claude, en lecture seule (src/memoire).
     // Pas d'espace dans l'adresse : la mémoire est commune à tous les espaces.
@@ -152,7 +175,7 @@ pub const TOOLS: &[Tool] = &[
         aliases: &["cerveau", "vault"],
         default_shown: false,
         maskable: true,
-        reserved: true,
+        acces: Acces::Autorises,
     },
 ];
 
@@ -186,7 +209,13 @@ impl Shown {
     pub fn from_rows(rows: &[(String, bool)], granted: &[String]) -> Self {
         let tools = TOOLS
             .iter()
-            .filter(|t| !t.reserved || granted.iter().any(|g| g == t.id))
+            .filter(|t| match t.acces {
+                Acces::Tous => true,
+                Acces::Autorises => granted.iter().any(|g| g == t.id),
+                // raccourci : fermé à tous ici, faute d'outil Admin ; à brancher
+                // sur `is_admin` quand il y en aura un.
+                Acces::Admin => false,
+            })
             .map(|t| {
                 let stored = rows.iter().find(|(id, _)| id == t.id).map(|(_, s)| *s);
                 let shown = !t.maskable || stored.unwrap_or(t.default_shown);
@@ -253,10 +282,14 @@ async fn granted(db: &SqlitePool, user_id: i64) -> AppResult<Vec<String>> {
 /// L'outil réservé qui porte cet identifiant, ou un message d'erreur.
 fn reserved(id: &str) -> anyhow::Result<&'static Tool> {
     match get(id) {
-        Some(tool) if tool.reserved => Ok(tool),
-        Some(_) => anyhow::bail!("{id} n'est pas un outil réservé : il est déjà à tout le monde"),
+        Some(tool) if tool.acces == Acces::Autorises => Ok(tool),
+        Some(_) => anyhow::bail!("{id} n'est pas un outil réservé : son accès ne s'accorde pas"),
         None => {
-            let known: Vec<&str> = TOOLS.iter().filter(|t| t.reserved).map(|t| t.id).collect();
+            let known: Vec<&str> = TOOLS
+                .iter()
+                .filter(|t| t.acces == Acces::Autorises)
+                .map(|t| t.id)
+                .collect();
             anyhow::bail!(
                 "outil réservé inconnu : {id} (outils réservés : {})",
                 known.join(", ")
@@ -312,7 +345,7 @@ pub async fn revoke(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bo
 /// Les outils réservés, chacun avec les adresses des comptes autorisés.
 pub async fn grants(db: &SqlitePool) -> anyhow::Result<Vec<(&'static Tool, Vec<String>)>> {
     let mut list = Vec::new();
-    for tool in TOOLS.iter().filter(|t| t.reserved) {
+    for tool in TOOLS.iter().filter(|t| t.acces == Acces::Autorises) {
         let emails = sqlx::query_scalar!(
             "SELECT u.email FROM tool_grants g JOIN users u ON u.id = g.user_id
              WHERE g.tool = ? ORDER BY u.email",
@@ -419,7 +452,7 @@ mod tests {
         assert!(
             TOOLS
                 .iter()
-                .filter(|t| !t.reserved)
+                .filter(|t| t.acces == Acces::Tous)
                 .all(|t| shown.is_shown(t.id) == t.default_shown)
         );
 

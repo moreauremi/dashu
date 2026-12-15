@@ -11,6 +11,7 @@ pub mod connexions;
 pub mod display;
 pub mod donnees;
 pub mod instance;
+pub mod modules;
 pub mod profile;
 pub mod space_tools;
 
@@ -434,6 +435,9 @@ async fn render(
         }
         "instance" => {
             page.instance_html = instance::InstanceCard::render_html(state, &ctx).await?;
+            if admin {
+                page.instance_html += &modules::ModulesCard::render_html(state)?;
+            }
         }
         _ => {}
     }

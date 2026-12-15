@@ -9679,3 +9679,53 @@ ol.setup-hint {
     transition: none;
   }
 }
+
+/* Réglages › Instance › Modules */
+.modules {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.module {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.module:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.module p {
+  margin: 0;
+}
+
+.module-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.module-name {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.module-etat {
+  color: var(--text-2);
+  font-size: var(--fs-label);
+}
+
+.module-ok {
+  color: var(--ok);
+}

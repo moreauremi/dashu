@@ -1,0 +1,25 @@
+<section class="card" id="modules" aria-labelledby="s-modules">
+  <header class="card-head"><h2 id="s-modules">Modules</h2></header>
+  <div class="card-body">
+    <p class="hint">Ce qui est installé sur ce serveur, d'après sa configuration. Pour installer un module, tape la commande indiquée sur le serveur.</p>
+    <ul class="modules" role="list">
+      {% for m in modules %}
+      <li class="module">
+        <div class="module-head">
+          <h3 class="module-name">{{ m.nom }}</h3>
+          {% match m.etat %}
+          {% when Etat::Installe %}<span class="module-etat module-ok with-icon">{{ crate::assets::icon("check")|safe }}Installé</span>
+          {% when Etat::Absent %}<span class="module-etat">Absent</span>
+          {% when Etat::Ailleurs %}<span class="module-etat">Dans le service mémoire</span>
+          {% endmatch %}
+        </div>
+        <p class="hint">{{ m.detail }}</p>
+        <p class="hint">Accès : {{ m.acces.libelle() }}</p>
+        {% if m.etat == Etat::Absent && !m.commande.is_empty() %}
+        <p class="hint">Pour l'installer : <code>{{ m.commande }}</code></p>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>

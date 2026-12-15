@@ -4068,3 +4068,18 @@ Bouton « revoir la visite » dans les réglages, visite par espace ou par page,
 - [ ] Échap passe ; flèches changent d'étape ; focus dans la bulle puis rendu.
 - [ ] Sur téléphone, les étapes visent la barre d'onglets ou une bulle centrée, sans casser.
 - [ ] Thèmes clair et sombre lisibles ; aucun style en ligne (CSP).
+
+# Librairie de modules
+
+Plan : des modules activables, sur le registre des outils existant (pas de manifeste ni de chargement à chaud). Étape 2.
+
+## Étape 2 : registre `acces` et carte Instance › Modules
+
+- Le champ `reserved` du registre devient `acces` : `Tous`, `Autorises` (comptes de `tool_grants`, `dashu tools grant`) ou `Admin`. 1Life et Mémoire sont `Autorises`, comme avant. Aucune migration.
+- Réglages › Instance › Modules, pour l'administrateur seul (404 pour les autres, comme Instance), en lecture seule : par module, son état (installé ou absent, lu dans la configuration existante), qui y a accès et, s'il est absent, la commande à taper sur le serveur. La recherche par le sens est dans le service mémoire : la carte l'indique sans le contrôler.
+
+### Critères d'acceptation
+
+- [ ] La carte montre au moins un module installé et un absent selon la configuration, avec la commande de l'absent.
+- [ ] Un compte qui n'est pas administrateur reçoit 404 sur la page et ne voit pas la carte.
+- [ ] 1Life et Mémoire gardent leur accès par autorisation (tests existants inchangés).
