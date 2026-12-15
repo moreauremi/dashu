@@ -3,8 +3,11 @@
 # constats B1 et I1) :
 #
 #   atelier-push <empreinte complète du commit>     (git rev-parse HEAD)
+#   atelier-push site <empreinte complète du commit>
 #
-# Pousse EXACTEMENT ce commit vers v1 de moreauremi/dashu. Lancé depuis un
+# Pousse EXACTEMENT ce commit vers v1 de moreauremi/dashu (avec « site » :
+# vers main, le site dashu.dev ; le gardien refuse alors tout fichier changé
+# hors de website/, décision de Rémi du 15 décembre 2026). Lancé depuis un
 # clone (dossier courant ou l'un de ses parents). La règle `ask` des réglages
 # imposés et le hook controle-bash.sh demandent un clic à Rémi : l'app montre
 # la commande, donc le commit, et le hook ajoute son titre. `git push` direct
@@ -17,11 +20,11 @@
 #      les objets du clone (objects/info/alternates). Ni le .git/config du
 #      clone, ni ses crochets, ni ses variables ne jouent ;
 #   2. il l'envoie au gardien des clés (atelier-cles-appel), qui vérifie que
-#      le commit descend de v1 sur GitHub et pousse avec SA clé, vers une
-#      adresse et une branche écrites chez lui.
+#      le commit descend de la branche sur GitHub et pousse avec SA clé, vers
+#      une adresse et une branche écrites chez lui.
 #
-# Aucun argument libre : une empreinte de 40 caractères hexadécimaux, rien
-# d'autre (ni branche, ni option, ni force).
+# Aucun argument libre : une empreinte de 40 caractères hexadécimaux, précédée
+# ou non du mot « site », rien d'autre (ni branche, ni option, ni force).
 set -euo pipefail
 set -f
 CHEMINS="/usr/bin:/bin"
@@ -32,14 +35,20 @@ umask 077
 APPEL=/usr/local/lib/atelier/atelier-cles-appel
 GIT=/usr/bin/git
 BRANCHE=v1
+DEMANDE=push
 
 refuser() {
   echo "atelier-push : $1" >&2
-  echo "usage : atelier-push <empreinte complète du commit> (git rev-parse HEAD), depuis le clone" >&2
+  echo "usage : atelier-push [site] <empreinte complète du commit> (git rev-parse HEAD), depuis le clone" >&2
   exit 2
 }
 
-[ $# -eq 1 ] || refuser "un seul paramètre : l'empreinte du commit"
+if [ $# -eq 2 ] && [ "$1" = site ]; then
+  BRANCHE=main
+  DEMANDE="push site"
+  shift
+fi
+[ $# -eq 1 ] || refuser "un seul paramètre : l'empreinte du commit (précédée de « site » pour main)"
 SHA="$1"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || refuser "empreinte complète de 40 caractères hexadécimaux attendue"
 
@@ -90,5 +99,5 @@ g bundle create -q "$T/envoi.bundle" refs/atelier/push "${EXCLURE[@]}" ||
 echo "atelier-push : ${SHA:0:7} « $TITRE » → $BRANCHE de moreauremi/dashu, par le gardien des clés"
 
 code=0
-"$APPEL" --paquet "push $SHA" <"$T/envoi.bundle" || code=$?
+"$APPEL" --paquet "$DEMANDE $SHA" <"$T/envoi.bundle" || code=$?
 exit "$code"

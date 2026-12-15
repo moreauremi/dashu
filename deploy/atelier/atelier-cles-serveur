@@ -23,7 +23,7 @@
 #
 #   dashu status | logs [N] | restart | update | update-status | backup
 #   memoire status | logs [N] | restart | update | update-status | backup
-#   push <empreinte de 40 caractères>
+#   push [site] <empreinte de 40 caractères>
 #   ci journal | relancer
 #   valider
 #   portfolio code | publier | pousser <empreinte de 40 caractères>
@@ -38,6 +38,10 @@
 # n'exécute jamais git dans un dépôt d'atelier : il importe le bundle dans son
 # propre dépôt nu, dont il écrit seul la configuration. Ni le .git/config
 # d'un clone, ni une variable d'environnement de Claude n'ont d'effet ici.
+#
+# push site : de même vers refs/heads/main (le site dashu.dev, GitHub Pages ;
+# décision de Rémi du 15 décembre 2026), refusé aussi si, entre main et ce
+# commit, un fichier hors de website/ change (jamais .github/).
 #
 # ci : journal et relance de la CI de dashu (SPEC, étape 8, D9 et D10), avec le
 # jeton GitHub « fine-grained » (Actions : read and write, dépôt dashu seul)
@@ -88,6 +92,9 @@ PROTO_LECTURE=https
 URL_PUSH="git@github.com:moreauremi/dashu.git"
 PROTO_PUSH=ssh
 BRANCHE=v1
+# push site : le site seul, sur main.
+BRANCHE_SITE=main
+DOSSIER_SITE=website/
 WORKFLOW=ci.yml # le workflow « CI » ; atelier-ci le suit aussi
 BUNDLE_MAX=$((256 * 1024 * 1024))
 CURL=/usr/bin/curl
@@ -221,45 +228,67 @@ importer() {
   [ "$recu" = "$2" ] || refuser "$1 : le paquet ne porte pas ce commit"
 }
 
-push() { # push <empreinte>
-  local sha base titre
-  [ $# -eq 1 ] || refuser "push : une seule empreinte attendue, ni branche ni option"
+# hors_site <base> <commit> : refuse si le passage de base à commit change un
+# fichier hors de DOSSIER_SITE. -z : un nom n'est jamais interprété ;
+# --no-renames : un renommage depuis l'extérieur compte comme une suppression.
+hors_site() {
+  local f hors="" n=0
+  depot -- diff-tree -r -z --name-only --no-renames "$1" "$2" >"$tmp/fichiers" ||
+    refuser "push site : comparaison avec $BRANCHE_SITE impossible"
+  while IFS= read -r -d '' f; do
+    [[ "$f" == "$DOSSIER_SITE"?* ]] && continue
+    n=$((n + 1))
+    [ "$n" -gt 3 ] || hors+="$f "
+  done <"$tmp/fichiers"
+  [ "$n" -eq 0 ] ||
+    refuser "push site : ${2:0:7} change $n fichier(s) hors de $DOSSIER_SITE ($(printf '%s' "${hors% }" | titre100)) : sur $BRANCHE_SITE, seul le site change."
+}
+
+push() { # push [site] <empreinte>
+  local sha base titre branche="$BRANCHE" quoi=push
+  if [ "${1:-}" = site ]; then
+    branche="$BRANCHE_SITE"
+    quoi="push site"
+    shift
+  fi
+  [ $# -eq 1 ] || refuser "$quoi : une seule empreinte attendue, ni branche ni option"
   sha="$1"
-  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuser "push : empreinte complète de 40 caractères attendue"
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuser "$quoi : empreinte complète de 40 caractères attendue"
   [ -r "$SSH_DIR/atelier-deploy" ] || {
     echo "gardien des clés : clé de déploiement absente (relance creer.sh sur l'hôte Proxmox)."
     fin 1
   }
-  lire_paquet push
+  lire_paquet "$quoi"
   [ -d "$DEPOT" ] || git_ "$GIT" init -q --bare "$DEPOT" >&2
 
-  # v1 tel que GitHub le donne maintenant (avant l'import du paquet, qui s'appuie dessus).
+  # La branche telle que GitHub la donne maintenant (avant l'import du paquet, qui s'appuie dessus).
   depot GIT_ALLOW_PROTOCOL="$PROTO_LECTURE" -- fetch -q --no-tags --no-recurse-submodules "$URL_LECTURE" \
-    "+refs/heads/$BRANCHE:refs/remotes/origin/$BRANCHE" >&2 ||
+    "+refs/heads/$branche:refs/remotes/origin/$branche" >&2 ||
     {
-      echo "gardien des clés : lecture de $BRANCHE sur GitHub impossible (réseau ?)."
+      echo "gardien des clés : lecture de $branche sur GitHub impossible (réseau ?)."
       fin 1
     }
-  base="$(depot -- rev-parse --verify -q "refs/remotes/origin/$BRANCHE^{commit}")" ||
-    refuser "push : $BRANCHE introuvable sur GitHub"
-  importer push "$sha" "fais git fetch"
+  base="$(depot -- rev-parse --verify -q "refs/remotes/origin/$branche^{commit}")" ||
+    refuser "$quoi : $branche introuvable sur GitHub"
+  importer "$quoi" "$sha" "fais git fetch"
 
   if [ "$sha" = "$base" ]; then
-    printf 'gardien des clés : %s est déjà le sommet de %s, rien à pousser.\n' "${sha:0:7}" "$BRANCHE"
+    printf 'gardien des clés : %s est déjà le sommet de %s, rien à pousser.\n' "${sha:0:7}" "$branche"
     fin 0
   fi
   depot -- merge-base --is-ancestor "$base" "$sha" ||
-    refuser "push : ${sha:0:7} ne descend pas de $BRANCHE (${base:0:7}) : récupère $BRANCHE (git fetch), reprends ton travail dessus (rebase), puis recommence. Jamais de force."
+    refuser "$quoi : ${sha:0:7} ne descend pas de $branche (${base:0:7}) : récupère $branche (git fetch), reprends ton travail dessus (git rebase origin/$branche), puis recommence. Jamais de force."
+  [ "$branche" != "$BRANCHE_SITE" ] || hors_site "$base" "$sha"
 
   titre="$(depot -- log -1 --format=%s "$sha" | titre100)"
-  journal "push ${sha:0:12} vers $BRANCHE (au-dessus de ${base:0:12})"
+  journal "$quoi ${sha:0:12} vers $branche (au-dessus de ${base:0:12})"
   # Une seule refspec, sans « + » : GitHub refuse aussi tout ce qui ne serait
   # pas une avance rapide.
   if depot GIT_ALLOW_PROTOCOL="$PROTO_PUSH" \
     GIT_SSH_COMMAND="$SSH -F /dev/null -i $SSH_DIR/atelier-deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$CONNUS_GITHUB -o BatchMode=yes -o ConnectTimeout=15" \
-    -- push -q --no-verify --no-follow-tags "$URL_PUSH" "$sha:refs/heads/$BRANCHE" 2>&1; then
-    depot -- update-ref "refs/remotes/origin/$BRANCHE" "$sha" >&2 || true
-    printf 'gardien des clés : poussé %s « %s » sur %s de moreauremi/dashu.\n' "${sha:0:7}" "$titre" "$BRANCHE"
+    -- push -q --no-verify --no-follow-tags "$URL_PUSH" "$sha:refs/heads/$branche" 2>&1; then
+    depot -- update-ref "refs/remotes/origin/$branche" "$sha" >&2 || true
+    printf 'gardien des clés : poussé %s « %s » sur %s de moreauremi/dashu.\n' "${sha:0:7}" "$titre" "$branche"
     fin 0
   fi
   echo "gardien des clés : GitHub a refusé le push (voir ci-dessus)."

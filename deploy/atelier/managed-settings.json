@@ -207,7 +207,12 @@
         "crates.io",
         "static.crates.io",
         "index.crates.io",
-        "registry.npmjs.org"
+        "registry.npmjs.org",
+        "images.nasa.gov",
+        "images-assets.nasa.gov",
+        "images-api.nasa.gov",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com"
       ]
     },
     "credentials": {

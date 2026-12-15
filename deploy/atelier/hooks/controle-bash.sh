@@ -38,6 +38,10 @@
 #                                                          gardien borne le push à v1, sans
 #                                                          force ; Rémi valide la mise en
 #                                                          production sur l'iPhone)
+#      atelier-push site <40 caractères hexadécimaux>    → rien (sans clic, décision de
+#                                                          Rémi du 15 décembre 2026 : le
+#                                                          gardien borne ce push à main,
+#                                                          sans force, website/ seul)
 #      atelier-ci | atelier-ci journal | atelier-ci relancer
 #                                                        → rien (D10 : sans clic ; le
 #                                                          gardien borne l'action)
@@ -95,7 +99,7 @@ mots="${commande//[\\\'\"]/}"
 mot() { [[ $mots =~ (^|[^[:alnum:]_])$1([^[:alnum:]_]|$) ]]; }
 
 if mot git && mot push; then
-  decider deny "git push direct est refusé dans l'atelier (aucune clé ici). Pour pousser le commit courant sur v1 : atelier-push <empreinte complète> (git rev-parse HEAD), seule et telle quelle, depuis le clone ; le gardien le pousse sans clic, seulement sur v1."
+  decider deny "git push direct est refusé dans l'atelier (aucune clé ici). Pour pousser le commit courant sur v1 : atelier-push <empreinte complète> (git rev-parse HEAD), seule et telle quelle, depuis le clone ; le gardien le pousse sans clic, seulement sur v1. Pour le site (website/ seul, sur main) : atelier-push site <empreinte complète>."
 fi
 
 sensible=""
@@ -118,7 +122,7 @@ c="${c%"${c##*[![:blank:]]}"}"
 ADMIN='^atelier-(dashu|memoire) (status|restart|update-status|backup|logs( [0-9]{1,3})?)$'
 MAJ='^atelier-(dashu|memoire) update$'
 PORTFOLIO='^atelier-portfolio( code| publier| pousser [0-9a-f]{40})?$'
-PUSH='^atelier-push ([0-9a-f]{40})$'
+PUSH='^atelier-push (site )?[0-9a-f]{40}$'
 CI='^atelier-ci( journal| relancer)?$'
 VALIDER='^atelier-valider$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
@@ -127,4 +131,4 @@ if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c 
   exit 0
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-push site <empreinte de 40 caractères> », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."

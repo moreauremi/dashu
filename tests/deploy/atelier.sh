@@ -578,6 +578,15 @@ EOF
   verifier_bash rien 'atelier-memoire update'
   verifier_bash rien "atelier-push 0123456789abcdef0123456789abcdef01234567" /nulle/part
   n_cas=$((n_cas + 3))
+  # Le site (15 décembre 2026) : « site » puis l'empreinte complète, rien d'autre.
+  verifier_bash rien "atelier-push site 0123456789abcdef0123456789abcdef01234567"; n_cas=$((n_cas + 1))
+  for c in 'atelier-push site' 'atelier-push site 0123456' 'atelier-push site HEAD' 'atelier-push main 0123456789abcdef0123456789abcdef01234567' \
+    'atelier-push Site 0123456789abcdef0123456789abcdef01234567' 'atelier-push site  0123456789abcdef0123456789abcdef01234567' \
+    'atelier-push 0123456789abcdef0123456789abcdef01234567 site' 'atelier-push site site 0123456789abcdef0123456789abcdef01234567' \
+    'atelier-push site 0123456789abcdef0123456789abcdef01234567; id' 'atelier-push site $(git rev-parse HEAD)' \
+    'atelier-push --site 0123456789abcdef0123456789abcdef01234567'; do
+    verifier_bash deny "$c"; n_cas=$((n_cas + 1))
+  done
   # Description seule, pas de commande, JSON illisible, entrée vide.
   ENTREE='{"tool_name":"Bash","tool_input":{"command":"ls","description":"git push plus tard"}}'; lancer controle-bash.sh
   [ -z "$SORTIE" ] || fail "controle-bash : la description ne compte pas : $SORTIE"
@@ -1232,6 +1241,13 @@ sb = d.get("sandbox", {})
 exclues = sb.get("excludedCommands")
 exige(isinstance(exclues, list) and sorted(exclues) == attendu, "excludedCommands : %r" % exclues)
 exige(not any("git" in e for e in exclues or []), "aucune commande git hors du bac à sable")
+# Réseau du bac à sable : exactement cette liste (NASA et binaires GitHub : décision de Rémi du 15 décembre 2026).
+reseau = sb.get("network", {})
+domaines = sorted(["github.com", "api.github.com", "crates.io", "static.crates.io", "index.crates.io", "registry.npmjs.org",
+                   "images.nasa.gov", "images-assets.nasa.gov", "images-api.nasa.gov",
+                   "release-assets.githubusercontent.com", "objects.githubusercontent.com"])
+exige(sorted(reseau.get("allowedDomains") or []) == domaines, "allowedDomains : %r" % reseau.get("allowedDomains"))
+exige(reseau.get("allowManagedDomainsOnly") is True, "network.allowManagedDomainsOnly")
 p = d.get("permissions", {})
 exige(p.get("disableBypassPermissionsMode") == "disable", "permissions.disableBypassPermissionsMode")
 exige(d.get("allowManagedPermissionRulesOnly") is True, "allowManagedPermissionRulesOnly")
@@ -1762,13 +1778,68 @@ section_gardien() {
   [ "$(grep -c '^URL_PUSH="git@github.com:moreauremi/dashu.git"$' deploy/atelier/atelier-cles-serveur)" = 1 ] ||
     fail "atelier-cles-serveur : adresse de push non écrite en dur"
   [ "$(grep -c '^BRANCHE=v1$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : branche non écrite en dur"
-  grep -qF -- '-- push -q --no-verify --no-follow-tags "$URL_PUSH" "$sha:refs/heads/$BRANCHE"' deploy/atelier/atelier-cles-serveur ||
+  [ "$(grep -c '^BRANCHE_SITE=main$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : branche du site non écrite en dur"
+  [ "$(grep -c -- '-- push -q' deploy/atelier/atelier-cles-serveur)" = 1 ] &&
+    grep -qF -- '-- push -q --no-verify --no-follow-tags "$URL_PUSH" "$sha:refs/heads/$branche"' deploy/atelier/atelier-cles-serveur ||
     fail "atelier-cles-serveur : la commande de push n'est plus la seule attendue"
   # Seule exception : la lecture du portfolio dans le miroir du gardien (un fetch, pas un push).
   ! grep -nE -- '--force|--mirror|--all|--tags|\+\$sha|\+refs/heads' deploy/atelier/atelier-cles-serveur | grep -v 'refs/remotes/origin' |
     grep -vF 'fetch -q --prune --no-tags --no-recurse-submodules "$URL_PORTFOLIO" "+refs/heads/*:refs/heads/*"' ||
     fail "atelier-cles-serveur : une option de force ou d'envoi en masse"
   ok "gardien : paquet d'un autre commit, autre cible, autre refspec, paquet illisible ou vide refusés ; adresse, branche et refspec écrites en dur"
+
+  # push site (15 décembre 2026) : ce commit sur main, sans force, website/ seul.
+  local S P F
+  site_commit() { # site_commit <titre> <fichier…> : un commit au-dessus de HEAD, qui crée ces fichiers
+    local t="$1" f
+    shift
+    for f in "$@"; do mkdir -p "$C/$(dirname "$f")" && printf '%s\n' "$t" > "$C/$f"; done
+    gitq -C "$C" add -- "$@" && gitq -C "$C" commit -q -m "$t"
+    git -C "$C" rev-parse HEAD
+  }
+  pousser_site() { executer bash -c 'cd "$1" && bash "$2" site "$3"' _ "$C" "$T/atelier-push" "$1"; }
+  git -C "$C" fetch -q origin
+  gitq -C "$C" checkout -q -b site origin/main
+  for a in "site" "site ${B:0:7}" "site $B main" "main $B" "--site $B"; do
+    # shellcheck disable=SC2086 # plusieurs paramètres voulus
+    executer bash -c 'cd "$1" && shift && bash "$@"' _ "$C" "$T/atelier-push" $a
+    [ "$CODE" = 2 ] || fail "atelier-push « $a » : refus attendu (code 2), code $CODE : $SORTIE"
+  done
+  S="$(site_commit "Site : page d'accueil" website/index.html website/css/site.css)"
+  pousser_site "$S"
+  [ "$CODE" = 0 ] || fail "atelier-push site S : code $CODE : $SORTIE"
+  contient "$SORTIE" "sur main de moreauremi/dashu" "atelier-push site S"
+  [ "$(git -C "$G" rev-parse main) $(git -C "$G" rev-parse v1)" = "$S $sha" ] || fail "push site : main doit valoir S et v1 rester intact"
+  ok "atelier-push site : un commit qui ne change que website/ et descend de main est poussé sur main, v1 intact ; formes invalides refusées"
+
+  # Un fichier hors de website/ (dont .github/, et un nom qui commence seulement par « website ») : refusé.
+  for F in .github/workflows/piege.yml websitex/index.html README.md; do
+    gitq -C "$C" checkout -q --detach "$S"
+    pousser_site "$(site_commit "Site : avec $F" website/a.html "$F")"
+    [ "$CODE" = 2 ] || fail "atelier-push site ($F) : refus attendu, code $CODE : $SORTIE"
+    contient "$SORTIE" "hors de website/" "atelier-push site ($F)"
+  done
+  # Un renommage de .github/ vers website/ : la suppression hors du site compte.
+  gitq -C "$C" checkout -q --detach "$S"
+  P="$(site_commit "piège" .github/x.yml)"
+  git -C "$C" push -q "$G" "$P:refs/heads/main"
+  gitq -C "$C" mv .github/x.yml website/x.yml
+  gitq -C "$C" commit -q -m "Site : renommage"
+  pousser_site "$(git -C "$C" rev-parse HEAD)"
+  [ "$CODE" = 2 ] || fail "atelier-push site (renommage depuis .github/) : refus attendu, code $CODE : $SORTIE"
+  contient "$SORTIE" "hors de website/" "atelier-push site (renommage)"
+  # Un commit qui ne descend pas de main (le sommet de v1, ou une réécriture) : refusé.
+  gitq -C "$C" checkout -q --detach "$S"
+  pousser_site "$(site_commit "Site : réécrit" website/index.html)"
+  [ "$CODE" = 2 ] || fail "atelier-push site (pas un descendant de main) : refus attendu, code $CODE : $SORTIE"
+  contient "$SORTIE" "ne descend pas de main" "atelier-push site (réécriture)"
+  contient "$SORTIE" "git rebase origin/main" "atelier-push site (aide)"
+  pousser_site "$sha"
+  [ "$CODE" = 2 ] || fail "atelier-push site (sommet de v1) : refus attendu, code $CODE : $SORTIE"
+  [ "$(git -C "$G" rev-parse main) $(git -C "$G" rev-parse v1)" = "$P $sha" ] || fail "un refus de push site a modifié GitHub"
+  [ "$(git -C "$G" for-each-ref --format='%(refname)' | sort | tr '\n' ' ')" = "refs/heads/main refs/heads/v1 " ] ||
+    fail "push site : une autre référence est apparue sur GitHub"
+  ok "atelier-push site : fichier hors de website/ (.github/, websitex/, README.md, renommage) et commit qui ne descend pas de main refusés, GitHub intact"
 }
 
 # ====================================================================

@@ -1339,6 +1339,7 @@ atelier-valider
 ```
 
 - **Push** : `atelier-push <empreinte>`, depuis le clone, sans clic (décision de Rémi du 12 décembre 2026 : sa garde est la validation sur l'iPhone avant toute mise en production). Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
+- **Site** : `atelier-push site <empreinte>` (décision de Rémi du 15 décembre 2026), pour dashu.dev (`website/` de `main`, GitHub Pages) : même clé, même chemin, vers `main` ; refusé si le commit ne descend pas de `main` ou si un fichier hors de `website/` change entre `main` et lui.
 - **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit sans argument si le site est en ligne (une requête HTTPS, sans clé) ; avec `code`, `pousser <empreinte>` ou `publier`, elle passe par le gardien et la clé `atelier-portfolio-git` (voir « Le code du portfolio » ci-dessus). Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude.
 
 ```bash
