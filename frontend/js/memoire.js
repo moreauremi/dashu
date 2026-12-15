@@ -50,9 +50,15 @@ const MAX_NODES = 1500; // au-delà, on ne dessine que les plus liés
 
 // Vue 3D : les nœuds sont sur une sphère centrée à l'origine ; son rayon vient
 // du nombre de nœuds, pour que la surface offre SPHERE_SPACING pixels de côté
-// à chacun (les liens y sont un peu plus courts, SPHERE_REST).
+// à chacun. Les liens y ont une longueur de repos en part du rayon (SPHERE_REST),
+// la répulsion y est plus forte (SPHERE_REPULSION) et un nœud très lié tire ses
+// voisins moins fort (son ressort est divisé par √(degré a · degré b) / SPHERE_DEGREE) :
+// sans cela, quelques notes-index reliées à presque tout rassemblent les autres
+// sur une calotte et laissent l'autre face vide.
 const SPHERE_SPACING = 56;
-const SPHERE_REST = 34;
+const SPHERE_REST = 0.6;
+const SPHERE_REPULSION = 18000;
+const SPHERE_DEGREE = 4;
 
 // Une caméra d'orbite classique (comme les contrôles d'orbite habituels, ou
 // le graphe d'Obsidian). Le pivot est le centre de la sphère ; la scène tourne
@@ -68,6 +74,8 @@ const INERTIA = 0.4; // secondes : la rotation lancée s'amortit en ce temps
 const NEAR = 0.08; // plan proche, en part du rayon de la scène : en deçà, un nœud est masqué
 const CLICK_SLOP = 5; // pixels : plus loin, un appui est un glisser, jamais un clic
 const DEPTH_FAR = 0.3; // opacité d'un nœud tout au fond
+const ARC_STEP = (8 * Math.PI) / 180; // un segment par 8° d'arc de lien, en 3D
+const ARC_MAX = 16; // segments au plus par lien
 
 // Étiquettes.
 const LABEL_FONT = 12;
@@ -445,6 +453,7 @@ class Graph {
     const n = P.length;
     const alpha = layout.alpha;
     const range2 = REPULSION_RANGE * REPULSION_RANGE;
+    const repulsion = three ? SPHERE_REPULSION : REPULSION;
     for (let i = 0; i < n; i += 1) {
       const a = P[i];
       for (let j = i + 1; j < n; j += 1) {
@@ -462,7 +471,7 @@ class Graph {
           d2 = dx * dx + dy * dy + dz * dz + 0.01;
         }
         const d = Math.sqrt(d2);
-        const force = (REPULSION * alpha) / (d2 + 30);
+        const force = (repulsion * alpha) / (d2 + 30);
         const fx = (dx / d) * force;
         const fy = (dy / d) * force;
         const fz = (dz / d) * force;
@@ -483,8 +492,9 @@ class Graph {
       const dy = b.y - a.y;
       const dz = three ? b.z - a.z : 0;
       const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-      const rest = three ? SPHERE_REST : REST + Math.sqrt(na.degree + nb.degree) * 4;
-      const force = (d - rest) * SPRING * pull;
+      const rest = three ? SPHERE_REST * this.sphereR : REST + Math.sqrt(na.degree + nb.degree) * 4;
+      const spring = three ? SPRING / Math.max(1, Math.sqrt(na.degree * nb.degree) / SPHERE_DEGREE) : SPRING;
+      const force = (d - rest) * spring * pull;
       const fx = (dx / d) * force;
       const fy = (dy / d) * force;
       const fz = (dz / d) * force;
@@ -779,6 +789,7 @@ class Graph {
       const cy = Math.cos(cam.yaw);
       const sp = Math.sin(cam.pitch);
       const cp = Math.cos(cam.pitch);
+      this.rot = { sy, cy, sp, cp };
       for (const node of this.nodes) {
         const p = node.p3;
         const x1 = p.x * cy + p.z * sy;
@@ -944,9 +955,69 @@ class Graph {
     if (hover && !lit) alpha *= 0.35;
     ctx.globalAlpha = alpha;
     ctx.beginPath();
-    ctx.moveTo(a.sx, a.sy);
-    ctx.lineTo(b.sx, b.sy);
+    if (three) this.traceArc(a.p3, b.p3);
+    else {
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+    }
     ctx.stroke();
+  }
+
+  /** Trace en 3D l'arc de grand cercle qui relie deux points de la sphère, sur le
+   *  chemin courant : chaque point est projeté comme les nœuds (même rotation,
+   *  même perspective), et le tracé s'interrompt là où un point passe sous le
+   *  plan proche. */
+  traceArc(pa, pb) {
+    const { ctx, cam } = this;
+    const { sy, cy, sp, cp } = this.rot;
+    const f = this.focal();
+    const near = cam.R * NEAR;
+    const R = this.sphereR;
+    const la = Math.hypot(pa.x, pa.y, pa.z) || 1;
+    const lb = Math.hypot(pb.x, pb.y, pb.z) || 1;
+    const u = [pa.x / la, pa.y / la, pa.z / la];
+    const v = [pb.x / lb, pb.y / lb, pb.z / lb];
+    const dot = clamp(u[0] * v[0] + u[1] * v[1] + u[2] * v[2], -1, 1);
+    const angle = Math.acos(dot);
+    // w : la direction, perpendiculaire à u, dans laquelle l'arc s'éloigne de u.
+    // Deux points confondus : rien à courber ; antipodaux : tout grand cercle
+    // convient, on en prend un.
+    let w = [v[0] - dot * u[0], v[1] - dot * u[1], v[2] - dot * u[2]];
+    let wl = Math.hypot(w[0], w[1], w[2]);
+    if (wl < 1e-6 && dot < 0) {
+      w = Math.abs(u[0]) < 0.9 ? [0, u[2], -u[1]] : [-u[2], 0, u[0]];
+      wl = Math.hypot(w[0], w[1], w[2]);
+    }
+    const steps = wl < 1e-6 ? 1 : clamp(Math.ceil(angle / ARC_STEP), 1, ARC_MAX);
+    let pen = false;
+    for (let k = 0; k <= steps; k += 1) {
+      let x = pa.x;
+      let y = pa.y;
+      let z = pa.z;
+      if (wl >= 1e-6) {
+        const c = Math.cos((k / steps) * angle) * R;
+        const s = (Math.sin((k / steps) * angle) * R) / wl;
+        x = u[0] * c + w[0] * s;
+        y = u[1] * c + w[1] * s;
+        z = u[2] * c + w[2] * s;
+      } else if (k === steps) {
+        x = pb.x;
+        y = pb.y;
+        z = pb.z;
+      }
+      const x1 = x * cy + z * sy;
+      const z1 = -x * sy + z * cy;
+      const d = cam.dist - (-y * sp + z1 * cp);
+      if (d < near) {
+        pen = false;
+        continue;
+      }
+      const sx = this.width / 2 + cam.x + (x1 * f) / d;
+      const sY = this.height / 2 + cam.y + ((y * cp + z1 * sp) * f) / d;
+      if (pen) ctx.lineTo(sx, sY);
+      else ctx.moveTo(sx, sY);
+      pen = true;
+    }
   }
 
   drawNode(node, hover, near, three) {

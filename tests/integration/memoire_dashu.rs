@@ -1153,11 +1153,12 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
     assert!(module.contains("prefers-reduced-motion"));
     assert!(module.contains("data-mem-dim"));
     // La 3D place toutes les notes sur une sphère : départ de Fibonacci, puis
-    // reprojection sur la sphère à chaque pas.
+    // reprojection sur la sphère à chaque pas ; les liens y sont des arcs de grand cercle.
     for expected in [
         "sphereRadius",
         "fibonacciPoint",
         "projectOnSphere(p, this.sphereR)",
+        "traceArc",
     ] {
         assert!(module.contains(expected), "{expected}");
     }
