@@ -1,6 +1,6 @@
 <div id="w-notes" class="widget-body">
   {% if pinned.is_empty() && recent.is_empty() %}
-  <p class="empty">{% if overview %}Aucune note, dans aucun espace.{% else %}Aucune note dans cet espace.{% endif %}{% if tool %} <a href="/notes/new">Écrire la première</a>{% endif %}</p>
+  <p class="empty">{{ crate::assets::icon("notes")|safe }}<span>{% if overview %}Aucune note, dans aucun espace.{% else %}Aucune note dans cet espace.{% endif %}</span>{% if tool %} <a href="/notes/new">Écrire la première</a>{% endif %}</p>
   {% else %}
   <ul class="note-links" data-fit role="list">
     {% for note in pinned %}

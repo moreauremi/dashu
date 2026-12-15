@@ -399,7 +399,7 @@ async fn widget_de_perso_reunit_les_agendas() {
     alice.post("/space", &[("slug", "taff")]).await;
     let widget = alice.get_fragment("/widgets/courses").await;
     assert!(!widget.body.contains("RESEAUX"));
-    assert!(widget.body.contains("Pas d'agenda dans cet espace"));
+    assert!(widget.body.contains("Aucun agenda"));
 
     // Renommé, Perso reste la vue d'ensemble.
     let perso = app.space_id(ALICE, "perso").await;

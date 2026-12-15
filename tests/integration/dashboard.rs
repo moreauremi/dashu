@@ -309,7 +309,7 @@ async fn widget_calendrier() {
     alice.post("/space", &[("slug", "taff")]).await;
     let taff = alice.get_fragment("/widgets/calendar?w=2&h=3").await;
     assert!(!taff.body.contains("RESEAUX"));
-    assert!(taff.body.contains("Pas d'agenda dans cet espace"));
+    assert!(taff.body.contains("Aucun agenda"));
 }
 
 #[tokio::test]
@@ -444,4 +444,25 @@ async fn l_entete_a_son_surtitre_au_dessus_de_la_date() {
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     assert!(css.contains(".dash::before {"));
     assert!(!css.contains(":has([data-dash])"));
+}
+
+/// États vides : un seul gabarit (icône, phrase courte), et les outils du mode
+/// édition passent sur une deuxième ligne en étroit.
+#[tokio::test]
+async fn les_etats_vides_ont_tous_une_icone_et_les_outils_une_deuxieme_ligne() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    assert!(css.contains(".dash.editing .dw-tools {\n    flex: 1 1 100%;"));
+
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    for widget in ["notes", "files", "tasks", "courses", "calendar"] {
+        let body = alice
+            .get_fragment(&format!("/widgets/{widget}?w=2&h=2"))
+            .await
+            .body;
+        assert!(
+            body.contains("<p class=\"empty\"><svg"),
+            "{widget} : pas d'icône"
+        );
+    }
 }

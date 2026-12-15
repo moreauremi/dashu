@@ -1516,21 +1516,53 @@ select:focus-visible {
   color: var(--accent-text);
 }
 
-/* Carte vide d'un widget : le texte au centre, sans décor. Le widget Tâches
-   garde son champ d'ajout en bas : il n'est pas concerné. */
+/* Carte vide d'un widget : un seul gabarit pour tous (icône, une phrase,
+   une action), centré dans le corps. Le champ d'ajout des Tâches reste en bas. */
 .dw .widget-body:not(#w-tasks):has(> .empty) {
   display: grid;
   place-items: center;
-  padding: 16px;
+  padding: 12px 16px;
 }
 
-.dw .widget-body:not(#w-tasks) > .empty {
+.dw .widget-body > .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   max-width: 30ch;
   padding: 0;
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.4;
   text-align: center;
   text-wrap: balance;
+}
+
+.dw .widget-body > .empty .i {
+  width: 20px;
+  height: 20px;
+}
+
+.dw .widget-body > .empty:not(.status-warn) .i {
+  color: var(--text-3);
+}
+
+.dw #w-tasks > .empty {
+  flex: 1;
+  justify-content: center;
+  min-height: 0;
+  align-self: center;
+  padding: 8px 16px;
+}
+
+/* 1 rangée (100 px) : l'icône passe à gauche de la phrase. */
+.dw.h1 .widget-body > .empty {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+  max-width: none;
+  font-size: 13px;
+  text-align: left;
 }
 
 /* État vide : le texte au centre, sans cadre ni décor. */
@@ -1936,6 +1968,30 @@ select:focus-visible {
 .dw:nth-child(5) .skeleton { animation-delay: -0.6s; }
 .dw:nth-child(n + 6) .skeleton { animation-delay: -0.75s; }
 
+/* Squelettes qui suivent la forme du widget (étape 5). Réglages : le sélecteur
+   de thème puis deux lignes ; Calendrier : un bloc d'heures ; Portfolio : une
+   pastille d'état puis des lignes. */
+.dw[data-kind="settings"] .skeleton {
+  background:
+    linear-gradient(var(--sk), var(--sk)) 16px 12px / calc(100% - 32px) 32px no-repeat,
+    linear-gradient(var(--sk), var(--sk)) 16px 60px / 62% 10px no-repeat,
+    linear-gradient(var(--sk), var(--sk)) 16px 84px / 44% 10px no-repeat;
+}
+
+.dw[data-kind="calendar"] .skeleton {
+  background:
+    linear-gradient(var(--sk), var(--sk)) 56px 18px / 50% 28px no-repeat,
+    linear-gradient(var(--sk), var(--sk)) 56px 74px / 38% 36px no-repeat,
+    linear-gradient(to bottom, transparent 27px, var(--border) 27px 28px, transparent 28px) 0 0 / 100% 56px repeat-y;
+}
+
+.dw[data-kind="portfolio"] .skeleton {
+  background:
+    linear-gradient(var(--sk), var(--sk)) 16px 14px / 30% 14px no-repeat,
+    linear-gradient(var(--sk), var(--sk)) 16px 48px / 56% 10px no-repeat,
+    linear-gradient(var(--sk), var(--sk)) 16px 72px / 38% 10px no-repeat;
+}
+
 @keyframes skeleton-breathe {
   50% { opacity: 0.45; }
 }
@@ -1958,6 +2014,28 @@ select:focus-visible {
   align-items: center;
   gap: 2px;
   margin-left: auto;
+}
+
+/* Mode édition, étape 5 : en étroit (1 colonne) les outils passent sur une
+   deuxième ligne de l'en-tête, le titre garde la première. */
+@container dw (max-width: 300px) {
+  .dash.editing .dw .card-head {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-bottom: 6px;
+  }
+
+  .dash.editing .dw .card-head h2 {
+    flex: 1 1 100%;
+    padding-top: 10px;
+    padding-bottom: 4px;
+  }
+
+  .dash.editing .dw-tools {
+    flex: 1 1 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
 }
 
 .dash.editing .dash-bar {

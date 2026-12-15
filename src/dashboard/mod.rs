@@ -195,7 +195,6 @@ pub async fn save_layout(
 struct CalendarWidget {
     grid: calendar::view::Grid,
     has_sources: bool,
-    overview: bool,
 }
 
 /// `GET /widgets/calendar?w=2&h=3` : la grille de la page Agenda, sur
@@ -218,11 +217,7 @@ pub async fn calendar_widget(
         &prefs,
     )
     .await?;
-    Ok(web::html(CalendarWidget {
-        grid,
-        has_sources,
-        overview: calendar::is_overview(&ctx.active),
-    }))
+    Ok(web::html(CalendarWidget { grid, has_sources }))
 }
 
 // ---------------------------------------------------------------------
@@ -251,8 +246,6 @@ struct CourseItem {
 struct CoursesWidget {
     items: Vec<CourseItem>,
     has_sources: bool,
-    /// Perso : les agendas de tous les espaces (voir `calendar::is_overview`).
-    overview: bool,
 }
 
 /// « Toute la journée », suivi de « jusqu'au ven. 13 nov. » si elle dure
@@ -335,11 +328,7 @@ pub async fn courses(
     .await?
         > 0;
 
-    Ok(web::html(CoursesWidget {
-        items,
-        has_sources,
-        overview,
-    }))
+    Ok(web::html(CoursesWidget { items, has_sources }))
 }
 
 // ---------------------------------------------------------------------

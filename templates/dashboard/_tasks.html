@@ -2,7 +2,7 @@
     renvoie ce même fragment, qui remplace l'ancien. -#}
 <div id="w-tasks" class="widget-body">
   {% if tasks.is_empty() %}
-  <p class="empty">Rien de prévu aujourd'hui</p>
+  <p class="empty">{{ crate::assets::icon("check")|safe }}<span>Rien de prévu aujourd'hui.</span></p>
   {% else %}
   <ul class="tasks" data-fit role="list">
     {% for task in tasks %}
