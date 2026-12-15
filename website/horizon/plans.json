@@ -88,10 +88,10 @@
   "retourne_180": true
  },
  {
-  "plan": "nuages-c",
+  "plan": "nuages-g",
   "source": "Earth from Space in 4K – Expedition 65 Edition (NASA, JSC, 2022)",
   "page": "https://images.nasa.gov/details/jsc2022m000172_Earth_in_4K_Expedition_65_Edition",
-  "debut_s": 1610,
+  "debut_s": 2015,
   "duree_s": 2.0,
   "retourne_180": true
  }
