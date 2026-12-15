@@ -1,45 +1,49 @@
-/* dashu.dev : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css) :
-   une couleur = light-dark(clair, sombre), un accent par espace. Aucune ressource externe. */
-@font-face{font-family:"Rethink Sans";src:url(fonts/rethink-sans.woff2) format("woff2");font-weight:400 800;font-display:swap}
+/* dashu.dev : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css,
+   palette « Atelier », Inter et IBM Plex Mono) : une couleur = light-dark(clair, sombre), un accent par espace.
+   Aucune ressource externe. */
+@font-face{font-family:"Inter";src:url(fonts/inter-latin.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+152-153,U+2009-200A,U+202F,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+20AC,U+2122,U+2190-2193,U+2212}
+@font-face{font-family:"IBM Plex Mono";src:url(fonts/ibm-plex-mono-400.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"IBM Plex Mono";src:url(fonts/ibm-plex-mono-600.woff2) format("woff2");font-weight:500 600;font-display:swap}
 :root{
   color-scheme:light dark;
-  --bg:light-dark(#f6f6f3,#0f0f0e);
-  --surface:light-dark(#ffffff,#181817);
-  --surface-2:light-dark(#eeeeea,#232321);
-  --border:light-dark(#e2e2dd,#2c2c29);
-  --border-strong:light-dark(#c9c9c3,#42423e);
-  --text:light-dark(#141413,#edede9);
-  --text-2:light-dark(#4b4b46,#b5b5ae);
-  --text-3:light-dark(#6a6a64,#8f8f88);
-  --orange:light-dark(#b04a0c,#f2935c);
-  --blue:light-dark(#1e56c4,#7daaf8);
-  --green:light-dark(#126b40,#5fcb99);
-  --violet:light-dark(#6d3fc0,#b69cf6);
+  --bg:light-dark(#fbfaf7,#0b0b0a);
+  --surface:light-dark(#f3f1ec,#131312);
+  --surface-2:light-dark(#ebe8e1,#1b1a18);
+  --border:light-dark(#e2dfd8,#262421);
+  --border-strong:light-dark(#cbc6bd,#3a3733);
+  --text:light-dark(#141413,#f2efe9);
+  --text-2:light-dark(#5f5b55,#a39d94);
+  --text-3:light-dark(#6f6a62,#8a847b);
+  --orange:light-dark(#b83c0a,#f0894a);
+  --blue:light-dark(#2f5fd0,#7aa2ff);
+  --green:light-dark(#1f7a36,#4fd16b);
+  --violet:light-dark(#8a3fd6,#c48bff);
   --rose:light-dark(#b0245e,#f28cb6);
-  --on-text:light-dark(#ffffff,#10100f);
-  --font:"Rethink Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --mono:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;
+  --on-text:light-dark(#ffffff,#0b0b0a);
+  --font:"Inter","Helvetica Neue","Segoe UI",Helvetica,Arial,sans-serif;
+  --mono:"IBM Plex Mono","SFMono-Regular",Menlo,Consolas,monospace;
+  --radius:8px;--radius-lg:12px;--radius-xl:16px;
   --ease:cubic-bezier(.22,1,.36,1);
   --gutter:16px;
 }
 @media (min-width:760px){:root{--gutter:32px}}
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:72px;-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.6 var(--font);-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.6 var(--font);font-feature-settings:"cv11","ss01";text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
 h1,h2,h3,p,ul,ol{margin:0}
 ul{padding:0;list-style:none}
 a{color:inherit}
-:focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:6px}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:6px}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 .wrap{max-width:1120px;margin:0 auto;padding-inline:max(var(--gutter),env(safe-area-inset-left,0px))}
 
 /* Boutons */
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:500 15px/1 var(--font);text-decoration:none;white-space:nowrap;transition:background-color 120ms var(--ease),border-color 120ms var(--ease)}
-.btn:hover{border-color:var(--border-strong)}
-.btn-primary{background:var(--text);border-color:var(--text);color:var(--on-text)}
-.btn-primary:hover{background:color-mix(in oklab,var(--text) 85%,var(--bg));border-color:transparent}
-.btn-lg{height:44px;padding:0 20px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--border-strong);background:transparent;color:var(--text);font:500 12px/1 var(--mono);letter-spacing:.03em;text-decoration:none;white-space:nowrap;transition:background-color 120ms var(--ease),border-color 120ms var(--ease),color 120ms var(--ease)}
+.btn:hover{border-color:var(--text-2);background:var(--surface-2)}
+.btn-primary{background:var(--text);border-color:var(--text);color:var(--bg)}
+.btn-primary:hover{background:color-mix(in oklab,var(--text) 82%,var(--bg));border-color:transparent;color:var(--bg)}
+.btn-lg{height:44px;padding:0 22px;font-size:13px}
 
 /* Barre */
 .bar{position:sticky;top:0;z-index:10;background:color-mix(in oklab,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
@@ -74,7 +78,7 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .logo-anim .logo-l-a{animation-delay:.37s}.logo-anim .logo-l-s{animation-delay:.44s}.logo-anim .logo-l-h{animation-delay:.51s}.logo-anim .logo-l-u{animation-delay:.58s}
 @keyframes logo-ouvre{from{transform:var(--to)}}
 .nav{display:flex;align-items:center;gap:4px}
-.nav a.link{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--text-2);font-size:15px}
+.nav a.link{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--text-2);font-size:14px}
 .nav a.link:hover{color:var(--text);background:var(--surface-2)}
 /* Sur téléphone : seuls GitHub et Captures restent, en icône sous 520 px. */
 @media (max-width:719px){.nav .link:not(.gh):not(.shots){display:none}}
@@ -84,64 +88,11 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 
 /* Hero */
 .hero{padding-block:72px 40px}
-.eyebrow{font-size:14px;color:var(--text-3)}
+.eyebrow{font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
 h1{margin-top:16px;max-width:24ch;font-size:clamp(40px,7vw,72px);line-height:1.02;letter-spacing:-.035em;font-weight:500;text-wrap:balance}
 h1 .spaces{display:block;color:var(--text-3)}
 .lead{margin-top:24px;max-width:600px;font-size:clamp(17px,2vw,19px);color:var(--text-2)}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
-
-/* Aperçu de l'application (données d'exemple, dessiné en HTML) */
-.shot{margin-top:56px;border:1px solid var(--border);border-radius:16px;background:var(--surface);box-shadow:0 1px 0 var(--border),0 24px 60px -32px color-mix(in oklab,var(--text) 35%,transparent);overflow:hidden}
-.shot-bar{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px;border-bottom:1px solid var(--border);background:var(--surface-2)}
-.shot-bar span{width:10px;height:10px;border-radius:50%;background:var(--border-strong)}
-.shot-bar em{margin-left:12px;font:400 12px/1 var(--mono);font-style:normal;color:var(--text-3)}
-.app{display:grid;grid-template-columns:200px 1fr;min-height:440px}
-.side{border-right:1px solid var(--border);padding:16px 12px;display:flex;flex-direction:column;gap:2px;font-size:14px}
-.side .logo{--logo-h:14px;margin:4px 8px 14px}
-.side svg.i{width:16px;height:16px;color:var(--text-3)}
-.side .sp,.side .nv{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:8px;color:var(--text-2)}
-.side .sp i{width:8px;height:8px;border-radius:50%}
-.side .sp.on{background:color-mix(in oklab,var(--blue) 13%,var(--surface));color:var(--blue);font-weight:500}
-.side hr{border:0;border-top:1px solid var(--border);margin:10px 4px}
-.side .nv.on{background:var(--surface-2);color:var(--text);font-weight:500}
-.side .nv.on svg.i{color:var(--text)}
-.side .foot{margin-top:auto;padding-top:8px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:2px}
-.side .me{display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;color:var(--text)}
-/* Photo de profil par défaut : les initiales sur une couleur tirée au hasard. */
-.av{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--violet);color:var(--on-text);font-size:11px;font-weight:600;letter-spacing:.02em}
-.main{padding:24px;display:flex;flex-direction:column;gap:20px;min-width:0}
-.main-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
-.main-head h3{font-size:22px;font-weight:500;letter-spacing:-.01em}
-.main-head p{font-size:14px;color:var(--text-3)}
-.edit{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;color:var(--text-2);white-space:nowrap}
-.edit svg.i{width:14px;height:14px}
-/* Grille bento, comme le dashboard de l'app : 4 colonnes, 2 sur téléphone. */
-.bento{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:156px;gap:14px}
-.w{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--surface);font-size:14px}
-.w.wide{grid-column:span 2}
-.w.tall{grid-row:span 2}
-.w h4{margin:0 0 8px;font-size:13px;font-weight:500;color:var(--text-2)}
-.row{display:flex;gap:10px;align-items:flex-start;padding:6px 0;border-top:1px solid var(--border);min-width:0}
-.row:first-of-type{border-top:0}
-.row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row small{display:block;color:var(--text-3);font-size:12px;overflow:hidden;text-overflow:ellipsis}
-.box{flex:none;width:16px;height:16px;margin-top:2px;border:1.5px solid var(--border-strong);border-radius:4px}
-.box.done{background:var(--blue);border-color:var(--blue)}
-.row.done span{color:var(--text-3);text-decoration:line-through}
-.thumb{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:6px;background:var(--surface-2);color:var(--text-3);font:600 9px/1 var(--font);letter-spacing:.03em}
-.thumb.photo{background:linear-gradient(135deg,color-mix(in oklab,var(--blue) 45%,var(--surface)),color-mix(in oklab,var(--green) 40%,var(--surface)))}
-/* Widget Calendrier : trois jours de 8 h à 12 h 30, une ligne par demi-heure. */
-.cal{flex:1;min-height:0;display:grid;grid-template-columns:30px repeat(3,minmax(0,1fr));grid-template-rows:20px repeat(9,minmax(0,1fr));column-gap:4px;font-size:11px}
-.cal .d{grid-row:1;text-align:center;font-size:12px;color:var(--text-3)}
-.cal .d.today{color:var(--text);font-weight:600}
-.cal .hr{grid-column:1;align-self:start;transform:translateY(-50%);color:var(--text-3);font-variant-numeric:tabular-nums}
-.cal .ln{grid-column:2/-1;align-self:start;border-top:1px solid var(--border)}
-.ev{margin:1px 0;min-height:0;overflow:hidden;padding:3px 6px;border-radius:6px;border-left:3px solid var(--c);background:color-mix(in oklab,var(--c) 14%,var(--surface));line-height:1.25;font-size:11.5px;hyphens:auto;overflow-wrap:anywhere}
-.ev small{display:block;color:var(--text-3);font-size:10.5px}
-.cal .now{grid-column:2;grid-row:2;align-self:center;z-index:1;height:2px;border-radius:1px;background:var(--rose)}
-.shot-cap{margin-top:12px;font-size:13px;color:var(--text-3)}
-@media (max-width:899px){.bento{grid-template-columns:1fr 1fr}}
-@media (max-width:719px){.app{grid-template-columns:1fr}.side{display:none}.main{padding:16px}.main-head h3{font-size:19px}.bento{grid-auto-rows:150px;gap:12px}}
 
 /* Haut de page « horizon » (horizon.js) : la Terre filmée depuis l'orbite, en pleine
    largeur ; le bord de la planète reste sur la même courbe, au même endroit (chaque plan
@@ -155,7 +106,7 @@ h1 .spaces{display:block;color:var(--text-3)}
 .horizon::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,5,7,.62) 0%,rgba(5,5,7,.38) 30%,rgba(5,5,7,0) 50%);pointer-events:none}
 .ciel-texte{padding-block:clamp(36px,9svh,104px) 0}
 .ciel-texte .eyebrow{color:rgba(244,242,238,.62)}
-.ciel-texte h1{margin-top:16px;max-width:16ch;font-size:clamp(36px,5.6vw,76px);line-height:1.02;letter-spacing:-.035em;font-weight:600;color:#fff;text-wrap:balance;text-shadow:0 1px 24px rgba(0,0,0,.35)}
+.ciel-texte h1{margin-top:16px;max-width:16ch;font-size:clamp(36px,5.6vw,76px);line-height:1.02;letter-spacing:-.035em;font-weight:500;color:#fff;text-wrap:balance;text-shadow:0 1px 24px rgba(0,0,0,.35)}
 /* Une phrase sous le titre : ce qu'est l'app, avant de défiler. */
 .ciel-texte .lead{margin-top:16px;max-width:34ch;color:rgba(244,242,238,.82);text-shadow:0 1px 16px rgba(0,0,0,.45)}
 .ciel-texte .cta{margin-top:28px}
@@ -164,11 +115,11 @@ h1 .spaces{display:block;color:var(--text-3)}
 .ciel-texte .btn-primary{background:#f4f2ee;border-color:#f4f2ee;color:#111}
 .ciel-texte .btn-primary:hover{background:#fff;border-color:#fff}
 .hero-ciel :focus-visible{outline-color:#fff}
-.pause{position:absolute;right:max(var(--gutter),env(safe-area-inset-right,0px));bottom:16px;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:0;border-radius:999px;background:rgba(10,10,10,.42);color:#fff;font:500 13px/1 var(--font);cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.pause{position:absolute;right:max(var(--gutter),env(safe-area-inset-right,0px));bottom:16px;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:0;border-radius:999px;background:rgba(10,10,10,.42);color:#fff;font:500 12px/1 var(--mono);letter-spacing:.03em;cursor:pointer;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .pause svg.i{width:14px;height:14px}
 .pause:hover{background:rgba(10,10,10,.6)}
 .pause[aria-pressed="true"] svg.i{display:none}
-.credit{margin-top:10px;font-size:12px;color:var(--text-3)}
+.credit{margin-top:10px;font:400 12px/1.5 var(--mono);color:var(--text-3)}
 .credit a{color:inherit;text-underline-offset:3px}
 @media (max-width:719px){.ciel-texte .cta .btn{flex:1 1 auto}}
 
@@ -181,8 +132,8 @@ h1 .spaces{display:block;color:var(--text-3)}
 .cartes{margin-top:32px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px 24px}
 @media (max-width:999px){.cartes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:539px){.cartes{grid-template-columns:1fr}}
-.carte img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:0 0;border-radius:8px;border:1px solid var(--border);background:var(--surface)}
-.carte .date{margin-top:16px;font-size:13px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.carte img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:0 0;border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface)}
+.carte .date{margin-top:16px;font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
 .carte h3{margin-top:4px;font-size:17px;font-weight:500;letter-spacing:-.01em}
 .carte p:last-child{margin-top:6px;font-size:15px;color:var(--text-2)}
 .apercu .shot{margin-top:40px}
@@ -200,7 +151,7 @@ h1 .spaces{display:block;color:var(--text-3)}
 
 /* Sections */
 section.block{padding-block:72px;border-top:1px solid var(--border)}
-.kicker{font-size:14px;color:var(--text-3);margin-bottom:12px}
+.kicker{font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3);margin-bottom:12px}
 h2{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.025em;font-weight:500;max-width:22ch;text-wrap:balance}
 .intro{margin-top:16px;max-width:620px;color:var(--text-2)}
 .grid{margin-top:48px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 32px}
@@ -210,9 +161,6 @@ h2{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.025em;font-we
 .feat .ic{display:flex;margin-bottom:12px;color:var(--text-3)}
 .feat h3{font-size:17px;font-weight:500;margin-bottom:8px}
 .feat p{font-size:15px;color:var(--text-2)}
-.tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
-.tag{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:13px;background:var(--surface-2);color:var(--text-2)}
-.tag i{width:7px;height:7px;border-radius:50%}
 
 .facts{margin-top:40px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--border);border-radius:12px;background:var(--surface);overflow:hidden}
 .fact{padding:20px;border-left:1px solid var(--border)}
@@ -229,17 +177,10 @@ h2{font-size:clamp(28px,4vw,40px);line-height:1.1;letter-spacing:-.025em;font-we
 .step.done::before{background:var(--green);border-color:var(--green)}
 .step.now::before{border-color:var(--green);box-shadow:0 0 0 4px color-mix(in oklab,var(--green) 22%,transparent)}
 .step h3{font-size:17px;font-weight:500}
-.step h3 small{font-size:13px;font-weight:400;color:var(--text-3);margin-left:8px}
+.step h3 small{font:400 12px/1.5 var(--mono);letter-spacing:.03em;color:var(--text-3);margin-left:8px}
 .step.now h3 small{color:var(--green)}
 .step p{font-size:15px;color:var(--text-2);margin-top:2px}
-/* Avancement de la version en cours : coché = en service sur le serveur. */
-.todo{margin-top:10px;display:grid;gap:6px;font-size:15px;color:var(--text-3)}
-.todo li{display:flex;gap:10px;align-items:flex-start}
-.todo svg.i{width:16px;height:16px;margin-top:4px}
-.todo li.ok{color:var(--text)}
-.todo li.ok svg.i{color:var(--green)}
-
-pre{margin:32px 0 0;padding:20px;border-radius:12px;background:var(--surface);border:1px solid var(--border);overflow-x:auto;font:400 14px/1.7 var(--mono)}
+pre{margin:32px 0 0;padding:20px;border-radius:var(--radius-lg);background:var(--surface);border:1px solid var(--border);overflow-x:auto;font:400 13px/1.7 var(--mono)}
 pre .c{color:var(--text-3)}
 .after{margin-top:16px;color:var(--text-2);max-width:620px}
 .after a{text-underline-offset:3px}
@@ -257,8 +198,8 @@ footer a{color:var(--text-2);text-underline-offset:3px}
 .hero-small h1{font-size:clamp(36px,6vw,56px)}
 .caps{margin-top:40px;display:grid;gap:56px}
 .cap{margin:0}
-.cap a{display:block;border-radius:14px}
-.cap img{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:0 1px 0 var(--border),0 24px 60px -32px color-mix(in oklab,var(--text) 35%,transparent)}
+.cap a{display:block;border-radius:var(--radius-xl)}
+.cap img{display:block;width:100%;height:auto;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface);box-shadow:0 24px 64px -16px rgb(0 0 0/.35)}
 .cap figcaption{margin-top:16px;max-width:680px}
 .cap h3{font-size:17px;font-weight:500;margin-bottom:4px}
 .cap p{font-size:15px;color:var(--text-2)}
