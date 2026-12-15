@@ -349,6 +349,30 @@ async fn les_widgets_se_resserrent_selon_la_largeur_de_leur_carte() {
     );
 }
 
+/// Étape 3 : une tâche tient sur une ligne (titre sur 2 lignes au plus, le
+/// retard sous le titre), « en cours » passe sous le titre en étroit, et à une
+/// rangée le widget Tâches ne montre ni compteur ni bouton d'espace.
+#[tokio::test]
+async fn les_widgets_courses_et_taches_se_resserrent() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    for needle in [
+        "-webkit-line-clamp: 2",
+        ".dw.h1 #w-tasks .widget-count",
+        ".dw.h1 #w-tasks .task-space",
+        ".dw .task-main",
+        ".dw .course .live",
+    ] {
+        assert!(css.contains(needle), "{needle}");
+    }
+
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.post("/tasks", &[("title", "Une tâche")]).await;
+    let tasks = alice.get_fragment("/widgets/tasks?w=1&h=1").await.body;
+    assert!(tasks.contains("task-main") && tasks.contains("Une tâche"));
+    assert!(tasks.contains("task-add"));
+}
+
 /// Style « Atelier » : la salutation est un surtitre, posé au-dessus de la
 /// date qui fait le titre, et la trame de l'en-tête reste attachée à `.dash`
 /// (pas de surcouche `:has([data-dash])`).

@@ -11,9 +11,11 @@
               hx-post="/tasks/{{ task.id }}/toggle" hx-target="#w-tasks" hx-swap="outerHTML">{{ crate::assets::icon("check")|safe }}</button>
       {#- Le texte dans un élément en ligne : le trait qui le barre se dessine
           ligne par ligne, de gauche à droite (app.css, .task-text). -#}
-      <span class="task-title"><span class="task-text">{{ task.title }}</span></span>
+      <span class="task-main">
+        <span class="task-title"><span class="task-text">{{ task.title }}</span></span>
+        {% if let Some(since) = task.late_since %}<span class="live late"><span class="dot" aria-hidden="true"></span><span class="clip">depuis {{ since }}</span></span>{% endif %}
+      </span>
       {% if let Some(space) = task.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
-      {% if let Some(since) = task.late_since %}<span class="live late"><span class="dot" aria-hidden="true"></span>depuis {{ since }}</span>{% endif %}
       {#- Menu de l'app (popover) : affiché par-dessus la page, aux couleurs
           du thème, jamais coupé par le bord du widget (voir app.js, « Menus »). -#}
       <button class="icon-btn icon-btn-sm task-move" type="button" popovertarget="pm-task-{{ task.id }}" title="Déplacer vers un autre espace" aria-label="Déplacer « {{ task.title }} » vers un autre espace">{{ crate::assets::icon("move")|safe }}</button>

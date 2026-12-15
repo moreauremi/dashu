@@ -9824,3 +9824,175 @@ ol.setup-hint {
 .module-ok {
   color: var(--ok);
 }
+
+/* ---------- Étape 3 des widgets : Prochain événement et Tâches ----------
+   Titre sur 2 lignes au plus (line-clamp), jamais sous 8 caractères ; les
+   éléments secondaires passent sous le titre ou s'effacent selon la largeur
+   de la carte (@container dw). */
+
+/* Texte qui finit par une ellipse dans un conteneur en flex (un nœud texte
+   directement dans un flex ne peut pas en avoir). */
+.clip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw .course-main strong,
+.dw .task-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.dw .course-main strong {
+  flex: 0 1 auto;
+  min-width: 8ch;
+}
+
+.dw .course-main .muted {
+  flex: 0 100 auto;
+}
+
+.dw .course-meta .with-icon,
+.dw .course-meta .space-of,
+.dw .course-meta .pal-space {
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+/* Tâche : [case] [titre, puis « depuis … »] [espace] [actions], sur une seule ligne. */
+.dw .task {
+  flex-wrap: nowrap;
+  gap: 0 12px;
+}
+
+.dw .task-main {
+  display: flex;
+  flex: 1 1 8ch;
+  flex-direction: column;
+  min-width: 8ch;
+  padding-block: 4px;
+}
+
+.dw .task-title {
+  flex: none;
+  min-width: 0;
+}
+
+.dw .task .live {
+  min-width: 0;
+}
+
+.dw .task-delete {
+  flex: none;
+}
+
+@container dw (max-width: 300px) {
+  .dw .course {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* « en cours » sous le titre, plus à droite : il chevauchait l'heure. */
+  .dw .course .live {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .dw .course-meta {
+    grid-row: 3;
+  }
+
+  .dw .course-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .dw .task {
+    gap: 0 8px;
+    padding-left: 12px;
+  }
+
+  .dw .task .space-of {
+    gap: 0;
+    font-size: 0;
+  }
+}
+
+@container dw (max-width: 200px) {
+  .dw .task-move,
+  .dw #w-tasks .task-space {
+    display: none;
+  }
+
+  /* 173 px : le titre prend ce qui reste, sans déborder de la carte. */
+  .dw .task-main {
+    min-width: 0;
+  }
+
+  .dw .course-main strong {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+
+.dw #w-tasks .task-add input {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/* Une rangée (100 px) : un événement, ou une tâche et le champ d'ajout,
+   sans bouton d'espace ni compteur (décision 5). */
+.dw.h1 .course-main .muted,
+.dw.h1 .course-meta .with-icon,
+.dw.h1 .course-meta .pal-space,
+.dw.h1 #w-tasks .widget-count,
+.dw.h1 #w-tasks .task-space,
+.dw.h1 .task .live {
+  display: none;
+}
+
+.dw.h1 .course .live {
+  grid-area: auto;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  gap: 0;
+  font-size: 0;
+}
+
+.dw.h1 .course-main strong {
+  padding-right: 12px;
+}
+
+.dw.h1 .task-title {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.dw.h1 .task-main {
+  padding-block: 0;
+}
+
+.dw.h1 .task {
+  min-height: 40px;
+  padding-block: 0;
+}
+
+.dw.h1 #w-tasks .task-add {
+  padding-block: 4px;
+}
+
+.dw.h1 #w-tasks .empty {
+  padding: 8px 16px;
+}
+
+/* Après un ajout dans un autre espace, la phrase prend la place de la liste. */
+.dw.h1 #w-tasks:has(.widget-notice) > ul.tasks {
+  display: none;
+}

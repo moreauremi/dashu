@@ -17,7 +17,7 @@
       </div>
       <div class="course-meta">
         <span>{{ course.day }} · {{ course.time }}</span>
-        {% if !course.location.is_empty() %}<span class="with-icon">{{ crate::assets::icon("map-pin")|safe }}{{ course.location }}</span>{% endif %}
+        {% if !course.location.is_empty() %}<span class="with-icon">{{ crate::assets::icon("map-pin")|safe }}<span class="clip">{{ course.location }}</span></span>{% endif %}
         {% if !course.tag.is_empty() %}<span class="pal-space" data-accent="{{ course.tag_color }}"><span class="dot" aria-hidden="true"></span>{{ course.tag }}</span>{% endif %}
       </div>
       {% if course.ongoing %}<span class="live"><span class="dot" aria-hidden="true"></span>en cours</span>{% endif %}
