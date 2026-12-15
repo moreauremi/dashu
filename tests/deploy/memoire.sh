@@ -504,6 +504,7 @@ attendre_sante() {
 # memoire-update, sortie à l'écran et dans maj.log ; un échec est dit, avec la fin de sa sortie.
 mise_a_jour() { # mise_a_jour <libellé>
   local c=0
+  systemctl reset-failed memoire.service 2>/dev/null || true # limite de redémarrages de systemd (10 s) vite atteinte sur machine rapide
   memoire-update >"$WORK/maj.log" 2>&1 || c=$?
   cat "$WORK/maj.log"
   [ "$c" = 0 ] || fail "$1 : memoire-update a rendu $c : $(tail -n 8 "$WORK/maj.log")"
@@ -805,6 +806,7 @@ appel "$JETON_LECTURE" lire '{"slugs":["essai-ci-2"]}' | reussi || fail "lire ap
 # Version qui ne démarre pas : retour à la précédente, index compris.
 archive_modifiee "9.9.10 casse" non "$WORK/casse.tar.gz"
 publier "$WORK/casse.tar.gz"
+systemctl reset-failed memoire.service 2>/dev/null || true # idem : sans cela, start-limit-hit empêche le retour arrière
 if memoire-update >"$WORK/maj.log" 2>&1; then fail "une version qui ne démarre pas est restée"; fi
 grep -q "retour à la précédente" "$WORK/maj.log" || fail "pas de retour arrière"
 grep -q "L'ancienne version répond de nouveau" "$WORK/maj.log" || fail "memoire-update ne dit pas que l'ancienne version répond"
