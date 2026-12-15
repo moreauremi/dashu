@@ -1,0 +1,13 @@
+{#- Réponse à un interrupteur de module : la carte, la barre latérale et celle
+    du téléphone (hx-swap-oob). -#}
+{% include "settings/_modules_compte.html" %}
+{% let nav_tools = nav %}
+{% let nav_base = base.as_str() %}
+{% let nav_current = "settings" %}
+{% let nav_oob = true %}
+{% include "_nav_tools.html" %}
+{% let tab_list = tabs.as_slice() %}
+{% let tab_base = base.as_str() %}
+{% let tab_current = "settings" %}
+{% let tab_oob = true %}
+{% include "_tabbar.html" %}

@@ -600,6 +600,10 @@
   {% endif %}
   {% endif %}
 
+  {% if section == "modules" %}
+  {{ modules_html|safe }}
+  {% endif %}
+
   {% if section == "connexions" %}
   {#- Connexions : jetons d'accès (settings/_connexions.html, déjà rendu). -#}
   {{ connexions_html|safe }}

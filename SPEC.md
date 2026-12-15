@@ -4083,3 +4083,16 @@ Plan : des modules activables, sur le registre des outils existant (pas de manif
 - [ ] La carte montre au moins un module installé et un absent selon la configuration, avec la commande de l'absent.
 - [ ] Un compte qui n'est pas administrateur reçoit 404 sur la page et ne voit pas la carte.
 - [ ] 1Life et Mémoire gardent leur accès par autorisation (tests existants inchangés).
+
+## Étape 3 : Réglages › Modules, l'interrupteur par compte
+
+- Une page `/settings/modules` (menu Modules), pour chaque compte, avec un interrupteur par module `Tous` installé. Il coupe le module pour tous les espaces du compte : plus de barre latérale, plus de choix dans les outils de l'espace, adresses en 404. `space_tools` (montrer ou masquer par espace) ne change pas.
+- Sémantique, sans migration : dans `tool_grants`, une ligne d'un outil `Tous` veut dire « coupé par ce compte » ; sans ligne, l'outil reste affiché (rien ne change pour les comptes existants). Pour un outil `Autorises`, la ligne l'accorde toujours (`dashu tools grant`).
+- Pas d'interrupteur pour l'accueil, ni pour les modules `Autorises` (affichés « Accordé par l'administrateur » s'ils le sont, absents sinon) : `POST /settings/modules/{id}` répond 404 pour eux. Un module non installé n'est pas proposé.
+
+### Critères d'acceptation
+
+- [ ] Couper un module `Tous` le retire de la barre latérale et du choix des outils de l'espace, et ses adresses répondent 404 ; le réactiver rétablit tout.
+- [ ] Un compte ne touche pas aux réglages d'un autre.
+- [ ] Une requête forgée sur un module `Autorises`, l'accueil, un module inconnu ou non installé répond 404 et n'écrit rien.
+- [ ] Les tests existants passent sans changer leurs attentes.

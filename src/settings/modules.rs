@@ -4,10 +4,15 @@
 //! second registre : un module est installé quand son réglage l'est.
 
 use askama::Template;
+use axum::extract::{Path, State};
+use axum::http::HeaderMap;
+use axum::response::Response;
+use serde::Deserialize;
 
 use crate::AppState;
-use crate::registry::{self, Acces};
-use crate::web::AppResult;
+use crate::auth::session::Ctx;
+use crate::registry::{self, Acces, Tool};
+use crate::web::{self, AppError, AppResult, see_other};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Etat {
@@ -121,4 +126,121 @@ impl ModulesCard {
         }
         .render()?)
     }
+}
+
+// ---------------------------------------------------------------------
+// Réglages › Modules, pour chaque compte (étape 3) : un interrupteur par
+// module `Tous` installé, qui le coupe pour tous les espaces du compte
+// (`registry::set_enabled`). Les modules `Autorises` n'ont pas d'interrupteur.
+// ---------------------------------------------------------------------
+
+pub enum EtatCompte {
+    Actif,
+    Coupe,
+    /// Module réservé, accordé par l'administrateur : rien à régler ici.
+    Accorde,
+}
+
+pub struct Ligne {
+    pub tool: &'static Tool,
+    pub etat: EtatCompte,
+}
+
+/// Le module est installé sur ce serveur (même lecture que la carte Instance).
+fn installe(state: &AppState, id: &str) -> bool {
+    let c = &state.config;
+    match id {
+        "files" => c.files.is_some(),
+        "tools" => c.work_dir.is_some(),
+        "memoire" => state.memoire.is_some(),
+        "1life" => c.ai.key.is_some(),
+        _ => true,
+    }
+}
+
+/// Les modules que ce compte voit : ceux qu'il règle, et les réservés qu'on
+/// lui a accordés. Les autres (absents, non accordés, accueil) n'y sont pas.
+async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
+    let rows = registry::granted(&state.db, user_id).await?;
+    let has = |t: &Tool| rows.iter().any(|g| g == t.id);
+    Ok(registry::TOOLS
+        .iter()
+        .filter(|t| t.maskable && installe(state, t.id))
+        .filter_map(|tool| {
+            let etat = match tool.acces {
+                Acces::Tous if has(tool) => EtatCompte::Coupe,
+                Acces::Tous => EtatCompte::Actif,
+                Acces::Autorises if has(tool) => EtatCompte::Accorde,
+                _ => return None,
+            };
+            Some(Ligne { tool, etat })
+        })
+        .collect())
+}
+
+#[derive(Template)]
+#[template(path = "settings/_modules_compte.html")]
+pub struct CompteCard {
+    pub lignes: Vec<Ligne>,
+}
+
+impl CompteCard {
+    pub async fn render_html(state: &AppState, user_id: i64) -> AppResult<String> {
+        Ok(Self {
+            lignes: lignes(state, user_id).await?,
+        }
+        .render()?)
+    }
+}
+
+/// Réponse htmx à un interrupteur : la carte, et la barre latérale avec celle
+/// du téléphone (hx-swap-oob).
+#[derive(Template)]
+#[template(path = "settings/modules_fragment.html")]
+struct Fragment {
+    lignes: Vec<Ligne>,
+    nav: Vec<&'static Tool>,
+    tabs: Vec<&'static crate::tabbar::Tab>,
+    base: String,
+}
+
+#[derive(Deserialize)]
+pub struct ModuleForm {
+    /// Case cochée : `1` ; décochée, le navigateur n'envoie rien.
+    actif: Option<String>,
+}
+
+/// `POST /settings/modules/{id}` : active (`actif=1`) ou coupe un module pour
+/// tout le compte. 404 pour tout ce qui n'a pas d'interrupteur : module
+/// inconnu, `Autorises` ou `Admin` (aucune requête ne les accorde), accueil,
+/// module non installé.
+pub async fn set(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    axum::Form(form): axum::Form<ModuleForm>,
+) -> AppResult<Response> {
+    let tool = registry::get(&id)
+        .filter(|t| t.acces == Acces::Tous && t.maskable && installe(&state, t.id))
+        .ok_or(AppError::NotFound)?;
+    let actif = form.actif.is_some();
+    registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
+
+    if web::is_fragment_request(&headers) {
+        let tools = registry::load(&state, ctx.user.id, ctx.active.id).await?;
+        let tabs = crate::tabbar::selected(ctx.user.mobile_tabs.as_deref())
+            .into_iter()
+            .filter(|tab| registry::tool_of_tab(tab.key).is_none_or(|id| tools.is_shown(id)))
+            .collect();
+        return Ok(web::html(Fragment {
+            lignes: lignes(&state, ctx.user.id).await?,
+            nav: tools.visible().collect(),
+            tabs,
+            base: format!("/e/{}", ctx.active.slug),
+        }));
+    }
+    let verbe = if actif { "activé" } else { "coupé" };
+    ctx.flash_ok(format!("{} {verbe}", tool.name)).await?;
+    Ok(see_other("/settings/modules"))
 }

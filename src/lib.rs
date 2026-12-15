@@ -507,6 +507,7 @@ pub fn build_router(state: AppState) -> Router {
         // Un menu de Réglages (compte, apparence, espaces…) ; les adresses
         // fixes de /settings/… (trash, spaces…) passent avant.
         .route("/settings/{menu}", get(settings::menu_page))
+        .route("/settings/modules/{id}", post(settings::modules::set))
         .route("/settings/theme", post(settings::set_theme))
         .route("/settings/profile", post(settings::profile::save_profile))
         .route("/settings/avatar", post(settings::profile::upload_avatar))

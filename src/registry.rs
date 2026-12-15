@@ -9,6 +9,12 @@
 //! Chaque compte choisit, espace par espace, les outils affichés (table
 //! `space_tools`). Pas de ligne : la valeur par défaut de l'entrée. C'est un
 //! réglage d'affichage, pas une permission : aucun droit d'accès n'en dépend.
+//!
+//! La table `tool_grants` a deux sens, selon l'accès de l'outil : pour un outil
+//! `Autorises`, une ligne l'accorde au compte (`dashu tools grant`) ; pour un
+//! outil `Tous`, une ligne le coupe pour tout le compte (Réglages › Modules).
+//! Sans ligne, un outil `Tous` reste affiché : aucune migration, rien ne change
+//! pour les comptes existants.
 
 use axum::response::Response;
 use sqlx::SqlitePool;
@@ -203,14 +209,15 @@ pub struct Shown {
 }
 
 impl Shown {
-    /// Réglage d'un compte, d'après ses lignes de `space_tools` et ses
-    /// autorisations : chaque outil du registre, sa ligne s'il en a une,
-    /// sinon sa valeur par défaut.
+    /// Réglage d'un compte, d'après ses lignes de `space_tools` et de
+    /// `tool_grants` (`granted`) : chaque outil du registre, sa ligne s'il en a
+    /// une, sinon sa valeur par défaut. Un outil `Tous` coupé par le compte
+    /// n'y figure pas.
     pub fn from_rows(rows: &[(String, bool)], granted: &[String]) -> Self {
         let tools = TOOLS
             .iter()
             .filter(|t| match t.acces {
-                Acces::Tous => true,
+                Acces::Tous => !t.maskable || !granted.iter().any(|g| g == t.id),
                 Acces::Autorises => granted.iter().any(|g| g == t.id),
                 // raccourci : fermé à tous ici, faute d'outil Admin ; à brancher
                 // sur `is_admin` quand il y en aura un.
@@ -265,8 +272,9 @@ pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Sh
     Ok(Shown::from_rows(&rows, &granted))
 }
 
-/// Outils réservés auxquels ce compte est autorisé (`tool_grants`).
-async fn granted(db: &SqlitePool, user_id: i64) -> AppResult<Vec<String>> {
+/// Les lignes de `tool_grants` du compte : outils réservés accordés, outils
+/// `Tous` coupés (voir l'en-tête du module).
+pub async fn granted(db: &SqlitePool, user_id: i64) -> AppResult<Vec<String>> {
     Ok(
         sqlx::query_scalar!("SELECT tool FROM tool_grants WHERE user_id = ?", user_id)
             .fetch_all(db)
@@ -314,12 +322,17 @@ async fn account(db: &SqlitePool, email: &str) -> anyhow::Result<i64> {
 pub async fn grant(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bool> {
     let tool = reserved(id)?;
     let user = account(db, email).await?;
+    Ok(put_row(db, user, tool.id).await?)
+}
+
+/// Écrit la ligne de `tool_grants`. Vrai si elle n'existait pas.
+async fn put_row(db: &SqlitePool, user: i64, tool: &str) -> Result<bool, sqlx::Error> {
     let now = crate::time::now();
     let done = sqlx::query!(
         "INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, ?, ?)
          ON CONFLICT (user_id, tool) DO NOTHING",
         user,
-        tool.id,
+        tool,
         now
     )
     .execute(db)
@@ -327,19 +340,42 @@ pub async fn grant(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<boo
     Ok(done.rows_affected() > 0)
 }
 
+/// Efface la ligne de `tool_grants`. Vrai si elle existait.
+async fn drop_row(db: &SqlitePool, user: i64, tool: &str) -> Result<bool, sqlx::Error> {
+    let done = sqlx::query!(
+        "DELETE FROM tool_grants WHERE user_id = ? AND tool = ?",
+        user,
+        tool
+    )
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+/// Active ou coupe un outil `Tous` masquable pour tout le compte (Réglages ›
+/// Modules). L'appelant a vérifié l'outil ; les outils réservés ne passent
+/// jamais ici : leur ligne les accorde.
+pub async fn set_enabled(
+    db: &SqlitePool,
+    user_id: i64,
+    tool: &Tool,
+    enabled: bool,
+) -> AppResult<()> {
+    debug_assert!(tool.acces == Acces::Tous && tool.maskable);
+    if enabled {
+        drop_row(db, user_id, tool.id).await?;
+    } else {
+        put_row(db, user_id, tool.id).await?;
+    }
+    Ok(())
+}
+
 /// Retire l'autorisation. Vrai si le compte l'avait. Ses réglages par espace
 /// restent, pour une autorisation future.
 pub async fn revoke(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bool> {
     let tool = reserved(id)?;
     let user = account(db, email).await?;
-    let done = sqlx::query!(
-        "DELETE FROM tool_grants WHERE user_id = ? AND tool = ?",
-        user,
-        tool.id
-    )
-    .execute(db)
-    .await?;
-    Ok(done.rows_affected() > 0)
+    Ok(drop_row(db, user, tool.id).await?)
 }
 
 /// Les outils réservés, chacun avec les adresses des comptes autorisés.
@@ -412,6 +448,10 @@ pub fn tool_of_tab(key: &str) -> Option<&'static str> {
 /// avec un message et un lien vers les réglages. `None` si l'outil est
 /// affiché.
 pub async fn guard(ctx: &crate::auth::session::Ctx, id: &str) -> AppResult<Option<Response>> {
+    // Module coupé par le compte (Réglages › Modules) : la page n'existe pas.
+    if ctx.tools.tool(id).is_none() {
+        return Err(crate::web::AppError::NotFound);
+    }
     if ctx.tools.is_shown(id) {
         return Ok(None);
     }
@@ -467,6 +507,11 @@ mod tests {
         // L'accueil ne se masque pas, même avec une ligne en base.
         assert!(shown.is_shown("dashboard"));
         assert!(!shown.is_shown("inconnu") && shown.tool("inconnu").is_none());
+        // Un outil `Tous` coupé par le compte disparaît ; l'accueil ne se coupe pas.
+        let off = vec!["notes".to_string(), "dashboard".to_string()];
+        let shown = Shown::from_rows(&[], &off);
+        assert!(shown.tool("notes").is_none() && !shown.is_shown("notes"));
+        assert!(shown.is_shown("dashboard") && shown.is_shown("tasks"));
         assert_eq!(at("/files?q=x").map(|t| t.id), Some("files"));
         assert_eq!(tool_of_tab("new-note"), Some("notes"));
         assert_eq!(tool_of_tab("search"), None);

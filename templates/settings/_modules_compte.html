@@ -1,0 +1,31 @@
+{#- Modules du compte (Réglages › Modules) : un interrupteur par module
+    installé que le compte règle lui-même. Chaque interrupteur s'enregistre
+    tout de suite (htmx), et la réponse remplace cette carte et la barre
+    latérale. Un module réservé n'a pas d'interrupteur : l'administrateur
+    l'accorde. Variable : lignes. -#}
+<section class="card" id="modules-compte" aria-labelledby="s-modules-compte">
+  <header class="card-head"><h2 id="s-modules-compte">Modules</h2></header>
+  <div class="card-body">
+    <p class="hint">Couper un module le retire de tous tes espaces : barre latérale, choix des outils de chaque espace et adresses. Rien n'est supprimé, tout revient quand tu le réactives. Le Dashboard reste toujours.</p>
+    <div class="tool-switches">
+      {% for l in lignes %}
+      {% match l.etat %}
+      {% when EtatCompte::Accorde %}
+      <div class="switch-row">
+        {{ crate::assets::icon(l.tool.icon)|safe }}
+        <span>{{ l.tool.name }}</span>
+        <span class="hint">Accordé par l'administrateur</span>
+      </div>
+      {% else %}
+      <form method="post" action="/settings/modules/{{ l.tool.id }}" hx-post="/settings/modules/{{ l.tool.id }}" hx-trigger="change" hx-target="#modules-compte" hx-swap="outerHTML">
+        <label class="switch-row">
+          <input class="switch" type="checkbox" role="switch" name="actif" value="1"{% match l.etat %}{% when EtatCompte::Actif %} checked{% else %}{% endmatch %}>
+          {{ crate::assets::icon(l.tool.icon)|safe }}
+          <span>{{ l.tool.name }}</span>
+        </label>
+      </form>
+      {% endmatch %}
+      {% endfor %}
+    </div>
+  </div>
+</section>

@@ -64,6 +64,12 @@ pub const MENUS: &[Menu] = &[
         icon: "home",
     },
     Menu {
+        slug: "modules",
+        label: "Modules",
+        hint: "Activer ou couper les outils du compte",
+        icon: "tools",
+    },
+    Menu {
         slug: "agenda",
         label: "Agenda et tâches",
         hint: "Agendas iCal, Google Agenda",
@@ -181,6 +187,8 @@ struct SettingsPage {
     shared: HashMap<i64, String>,
     /// Carte Connexions, déjà rendue (settings/_connexions.html).
     connexions_html: String,
+    /// Carte Modules du compte (settings/_modules_compte.html), déjà rendue.
+    modules_html: String,
     /// Carte Instance (settings/_instance.html), déjà rendue ; vide sauf
     /// pour l'administrateur.
     instance_html: String,
@@ -312,6 +320,7 @@ async fn render(
         shared: HashMap::new(),
         connexions_html: String::new(),
         instance_html: String::new(),
+        modules_html: String::new(),
         trash_count: 0,
         overview_slug: String::new(),
         has_password: ctx.user.has_password,
@@ -417,6 +426,9 @@ async fn render(
             page.event_choices = delays(prefs.events);
             page.course_choices = delays(prefs.courses);
             page.reminders = Some(prefs);
+        }
+        "modules" => {
+            page.modules_html = modules::CompteCard::render_html(state, ctx.user.id).await?;
         }
         "connexions" => {
             page.connexions_html =
