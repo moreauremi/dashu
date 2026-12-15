@@ -317,6 +317,38 @@ async fn la_ligne_de_tache_passe_a_la_ligne_au_lieu_d_ecraser_le_texte() {
     assert!(rule(".task-title").contains("flex: 1 1 14em"));
 }
 
+/// Socle des widgets : la carte est un conteneur, l'en-tête et les lignes de
+/// Notes et de Fichiers se resserrent selon sa largeur, et seuls les `li`
+/// marqués `data-fit` peuvent être retirés par `fit()`.
+#[tokio::test]
+async fn les_widgets_se_resserrent_selon_la_largeur_de_leur_carte() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    assert!(css.contains("container: dw / inline-size"));
+    for seuil in [420, 300, 200] {
+        assert!(css.contains(&format!("@container dw (max-width: {seuil}px)")));
+    }
+    assert!(css.contains("flex: 1 1 8ch"));
+
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let created = alice.post("/notes", &[]).await;
+    let id = crate::common::note_id(&created);
+    alice
+        .post(
+            &format!("/notes/{id}"),
+            &[("title", "Une note"), ("body_md", "")],
+        )
+        .await;
+    alice.upload("a.txt", b"contenu").await;
+    let notes = alice.get_fragment("/widgets/notes?w=2&h=2").await.body;
+    assert!(notes.contains("data-fit role") && notes.contains("row-date"));
+    // Le type du fichier et sa date sont deux éléments : le premier s'efface seul.
+    let files = alice.get_fragment("/widgets/files?w=2&h=2").await.body;
+    assert!(
+        files.contains("data-fit role") && files.contains("row-kind") && files.contains("row-date")
+    );
+}
+
 /// Style « Atelier » : la salutation est un surtitre, posé au-dessus de la
 /// date qui fait le titre, et la trame de l'en-tête reste attachée à `.dash`
 /// (pas de surcouche `:has([data-dash])`).

@@ -8,7 +8,7 @@
     <p class="empty">Pas d'agenda dans cet espace. <a href="/settings/agenda#agendas">Ajouter un flux iCal</a></p>
     {% endif %}
   {% else %}
-  <ul class="courses" role="list">
+  <ul class="courses" data-fit role="list">
     {% for course in items %}
     <li class="course ev-c{{ course.color }}">
       <div class="course-main">

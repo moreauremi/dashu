@@ -6,7 +6,7 @@
     <button name="theme" value="light" aria-pressed="{{ theme == "light" }}" title="Thème clair">{{ crate::assets::icon("sun")|safe }}{% if !compact %}<span>Clair</span>{% else %}<span class="sr-only">Clair</span>{% endif %}</button>
   </form>
   {% if !compact %}
-  <ul class="quick-facts" role="list">
+  <ul class="quick-facts" data-fit role="list">
     <li>
       {{ crate::assets::icon("calendar")|safe }}
       {% if calendars.is_empty() %}

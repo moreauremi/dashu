@@ -707,8 +707,10 @@ struct FileLink {
     name: String,
     /// Perso : l'espace d'un fichier venu d'ailleurs.
     space: Option<crate::spaces::SpaceTag>,
-    /// « PDF · 2,4 Mo · il y a 3 h »
-    meta: String,
+    /// « PDF · 2,4 Mo » : s'efface en premier quand la ligne se resserre.
+    kind: String,
+    /// « il y a 3 h »
+    ago: String,
     thumb: bool,
     icon: &'static str,
 }
@@ -761,12 +763,12 @@ pub async fn recent_files(
     .map(|row| FileLink {
         id: row.id,
         space: ctx.tag_of(row.space_id),
-        meta: format!(
-            "{} · {} · {}",
+        kind: format!(
+            "{} · {}",
             files::kind_label(&row.mime),
-            files::human_size(row.size),
-            time::ago(row.updated_at, now)
+            files::human_size(row.size)
         ),
+        ago: time::ago(row.updated_at, now),
         thumb: row.thumb == 1,
         icon: files::icon_for(&row.mime),
         name: row.name,

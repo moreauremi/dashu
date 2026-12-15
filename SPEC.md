@@ -169,6 +169,7 @@ Règles :
 - Widget **Tâches du jour** : ajouter, cocher, supprimer, en place.
 - Widget **Notes récentes** : 5 dernières notes modifiées, plus les notes épinglées.
 - Chaque widget est un fragment HTMX chargé indépendamment : un widget lent ne bloque pas les autres.
+- **Socle des widgets** (étape 2 du chantier « widgets du Dashboard ») : la carte d'un widget est un conteneur (`container: dw`), et ses règles de taille suivent sa largeur réelle, pas celle de l'écran. En étroit (300 px et moins), le lien d'en-tête ne garde que sa flèche (son texte reste lu par les lecteurs d'écran) ; en très étroit (200 px et moins), le numéro de la carte part aussi. Une ligne de Notes ou de Fichiers garde 8 caractères au moins à son titre : la flèche et le type du fichier, puis la date, puis le nom de l'espace s'effacent à l'écran, dans cet ordre. `fit()` ne retire que les `li` des listes marquées `data-fit`, pose « + N de plus » juste après la liste coupée, et l'ajoute au compteur propre du widget quand il en a un. Critère : à chaque taille permise, rien ne dépasse de la carte et un titre de ligne garde 8 caractères visibles ou finit par une ellipse.
 
 ### Notes
 

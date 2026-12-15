@@ -4,7 +4,7 @@
   {% if tasks.is_empty() %}
   <p class="empty">Rien de prévu aujourd'hui</p>
   {% else %}
-  <ul class="tasks" role="list">
+  <ul class="tasks" data-fit role="list">
     {% for task in tasks %}
     <li class="task{% if task.done %} is-done{% endif %}">
       <button class="check" type="button" role="checkbox" aria-checked="{{ task.done }}" aria-label="{{ task.title }}"

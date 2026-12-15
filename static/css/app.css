@@ -1808,6 +1808,10 @@ select:focus-visible {
 }
 
 .dw {
+  /* Les règles de taille des widgets suivent la largeur de leur carte
+     (@container dw), pas celle de l'écran : 1 colonne fait 173 px sur
+     téléphone et 262 px sur bureau. */
+  container: dw / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1831,6 +1835,37 @@ select:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Le titre passe avant le lien : en étroit, le lien ne garde que sa flèche
+   (son texte reste lu par les lecteurs d'écran), puis le numéro s'efface. */
+.dw .card-link {
+  flex: none;
+}
+
+@container dw (max-width: 300px) {
+  .dw .card-head {
+    gap: 8px;
+  }
+
+  .dw .card-link span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container dw (max-width: 200px) {
+  .dw .card-head {
+    padding-inline: 12px;
+  }
+
+  .dw .card-head h2::before {
+    display: none;
+  }
 }
 
 /* Numéro de la carte, en mono discret (« 01 », comme un N° d'ordre de fabrication). */
@@ -2262,6 +2297,66 @@ ul.note-links {
 
 .dw .note-links a:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+
+/* Ligne de liste de Notes et de Fichiers : [repère] [titre, 8 caractères au
+   moins] [méta]. Quand la carte se resserre, la méta s'efface à l'écran
+   (jamais pour un lecteur d'écran), dans cet ordre : flèche et type de
+   fichier, date, nom de l'espace (sa pastille de couleur reste). */
+.dw .note-links a {
+  gap: 12px;
+}
+
+.dw .note-links .note-link-title {
+  flex: 1 1 8ch;
+  min-width: 8ch;
+}
+
+/* Fichiers sur 3 colonnes : deux colonnes de texte de 400 px chacune. */
+.w3 .file-links .row-kind {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container dw (max-width: 420px) {
+  .dw .note-links a::after {
+    display: none;
+  }
+
+  .dw .note-links .row-kind {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container dw (max-width: 300px) {
+  .dw .note-links a {
+    gap: 8px;
+  }
+
+  .dw .note-links .row-date {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container dw (max-width: 200px) {
+  .dw .note-links .space-of {
+    gap: 0;
+    font-size: 0;
+  }
 }
 
 .dw .course::before {

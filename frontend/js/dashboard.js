@@ -280,8 +280,9 @@
   // « + N de plus » le dit. Le calendrier, lui, est placé (placeCalendar).
   //
   // Un widget qui a son propre compteur (« 5 fichiers dans cet espace »,
-  // « 1 sur 3 terminée ») le garde à la place de « + N de plus » : il dit le
-  // vrai total, alors que « + N » ne compte que ce qui est retiré ici.
+  // « 1 sur 3 terminée ») y ajoute « + N de plus » ; les autres posent une
+  // ligne « + N de plus » juste après la liste coupée. Seuls les <li> d'une liste
+  // marquée data-fit peuvent partir (pas ceux d'un bloc sans liste data-fit : état, formulaire).
   //
   // Au moins un élément reste : dans un petit widget, c'est la ligne de pied
   // qui part, pas le contenu. Avant, le pied prenait la place et tous les
@@ -291,23 +292,25 @@
     body.dataset.fitted = "";
     const overflows = () => body.scrollHeight > body.clientHeight + 1;
     if (!overflows()) return;
-    const items = [...body.querySelectorAll("li")];
+    const items = [...body.querySelectorAll("[data-fit] > li")];
     const count = body.querySelector(".widget-count");
+    const counted = count?.textContent ?? "";
     let hidden = 0;
     let more = null;
     while (overflows() && items.length > 1) {
       const item = items.pop();
       const list = item.parentElement;
-      item.remove();
-      if (list && !list.children.length) list.remove();
-      hidden += 1;
-      if (count) continue;
-      if (!more) {
+      if (!count && !more) {
         more = document.createElement("p");
         more.className = "widget-more";
-        body.append(more);
+        list.after(more);
       }
-      more.textContent = `+ ${hidden} de plus`;
+      item.remove();
+      if (!list.children.length) list.remove();
+      hidden += 1;
+      const text = `+ ${hidden} de plus`;
+      if (count) count.textContent = `${counted} · ${text}`;
+      else more.textContent = text;
     }
     // Toujours trop haut avec un seul élément : la ligne de pied part. Ce qui
     // dépasse encore est coupé par le widget (overflow hidden).

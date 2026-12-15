@@ -4,7 +4,7 @@
   {% else if items.is_empty() %}
   <p class="empty">{% if overview %}Aucun fichier, dans aucun espace.{% else %}Aucun fichier dans cet espace.{% endif %}{% if tool %} <a href="/files">En envoyer un</a>{% endif %}</p>
   {% else %}
-  <ul class="note-links file-links" role="list">
+  <ul class="note-links file-links" data-fit role="list">
     {% for file in items %}
     <li><a href="/files/{{ file.id }}">
       {% if file.thumb %}
@@ -14,7 +14,8 @@
       {% endif %}
       <span class="note-link-title">{{ file.name }}</span>
       {% if let Some(space) = file.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
-      <span class="muted">{{ file.meta }}</span>
+      <span class="muted row-kind">{{ file.kind }}</span>
+      <span class="muted row-date">{{ file.ago }}</span>
     </a></li>
     {% endfor %}
   </ul>
