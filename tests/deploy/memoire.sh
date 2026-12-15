@@ -498,9 +498,18 @@ code() { # code <jeton|-> <méthode> <chemin> [options curl…] : code HTTP
 }
 sante() { [ "$(curl -fsS --max-time 3 "$URL/health" 2>/dev/null || true)" = ok ]; }
 attendre_sante() {
-  for _ in $(seq 1 20); do sante && return 0; sleep 1; done
+  for _ in $(seq 1 40); do sante && return 0; sleep 1; done # 40 s : une machine arm peut être plus lente
   return 1
 }
+# memoire-update, sortie à l'écran et dans maj.log ; un échec est dit, avec la fin de sa sortie.
+mise_a_jour() { # mise_a_jour <libellé>
+  local c=0
+  memoire-update >"$WORK/maj.log" 2>&1 || c=$?
+  cat "$WORK/maj.log"
+  [ "$c" = 0 ] || fail "$1 : memoire-update a rendu $c : $(tail -n 8 "$WORK/maj.log")"
+}
+# Les options du binaire en service, pour les messages d'échec.
+etat_binaire() { echo "en service : $(/usr/local/bin/dashu version 2>&1 | tr '\n' ' ')/ $(/usr/local/bin/dashu version --options 2>&1 | tr '\n' ' ')"; }
 creer_jeton() { # creer_jeton <nom> <portée> : le jeton, sans l'afficher
   local sortie jeton
   sortie="$(memoire-jeton creer "$1" "$2" 2>&1)" || fail "memoire-jeton creer $1 : $(sed -E 's/mem_[0-9a-f]{16,}/mem_…/g' <<<"$sortie")"
@@ -510,8 +519,9 @@ creer_jeton() { # creer_jeton <nom> <portée> : le jeton, sans l'afficher
 }
 revision() { sed -n 's/.*révision \([^) ]*\).*/\1/p' | head -1; }
 
-VERSION="$(tar -xzOf "$ARCHIVE" dashu/dashu >"$WORK/bin" && chmod +x "$WORK/bin" && "$WORK/bin" version)"
-OPTIONS="$("$WORK/bin" version --options)"
+VERSION="$(tar -xzOf "$ARCHIVE" dashu/dashu >"$WORK/bin" && chmod +x "$WORK/bin" && "$WORK/bin" version)" ||
+  fail "le binaire de $ARCHIVE ne répond pas à « version » ($(uname -m))"
+OPTIONS="$("$WORK/bin" version --options)" || fail "le binaire de $ARCHIVE ne répond pas à « version --options » ($(uname -m))"
 echo "Version essayée : $VERSION (${OPTIONS//$'\n'/ })"
 publier "$ARCHIVE"
 
@@ -758,18 +768,18 @@ attendre_sante || fail "/health après l'essai avec MEMOIRE_VECTEURS"
 OPTIONS_AUTRES="$([ "$OPTIONS" = vecteurs=oui ] && echo non || echo oui)"
 archive_modifiee "${VERSION#dashu }" oui "$WORK/autres-options.tar.gz" "$OPTIONS_AUTRES"
 publier "$WORK/autres-options.tar.gz"
-memoire-update | tee "$WORK/maj.log"
-grep -q "Même commit, autres options de compilation" "$WORK/maj.log" || fail "autres options : pas de mise à jour"
-[ "$(/usr/local/bin/dashu version --options)" = "vecteurs=$OPTIONS_AUTRES" ] || fail "autres options : binaire non remplacé"
+mise_a_jour "autres options"
+grep -q "Même commit, autres options de compilation" "$WORK/maj.log" || fail "autres options : pas de mise à jour ($(etat_binaire))"
+[ "$(/usr/local/bin/dashu version --options)" = "vecteurs=$OPTIONS_AUTRES" ] || fail "autres options : binaire non remplacé ($(etat_binaire))"
 attendre_sante || fail "/health avec les autres options"
 publier "$ARCHIVE"
-memoire-update | tee "$WORK/maj.log"
-grep -q "Mise à jour terminée" "$WORK/maj.log" || fail "retour aux vraies options : pas de mise à jour"
-[ "$(/usr/local/bin/dashu version --options)" = "$OPTIONS" ] || fail "retour aux vraies options : binaire non remplacé"
-[ "$(/usr/local/bin/dashu version)" = "$VERSION" ] || fail "retour aux vraies options : version changée"
+mise_a_jour "retour aux vraies options"
+grep -q "Mise à jour terminée" "$WORK/maj.log" || fail "retour aux vraies options : pas de mise à jour ($(etat_binaire))"
+[ "$(/usr/local/bin/dashu version --options)" = "$OPTIONS" ] || fail "retour aux vraies options : binaire non remplacé ($(etat_binaire))"
+[ "$(/usr/local/bin/dashu version)" = "$VERSION" ] || fail "retour aux vraies options : version changée ($(etat_binaire))"
 attendre_sante || fail "/health après le retour aux vraies options"
-memoire-update | tee "$WORK/maj.log"
-grep -q "Déjà à jour" "$WORK/maj.log" || fail "mêmes version et options : « déjà à jour » attendu"
+mise_a_jour "mêmes version et options"
+grep -q "Déjà à jour" "$WORK/maj.log" || fail "mêmes version et options : « déjà à jour » attendu ($(etat_binaire))"
 
 # Archive abîmée (empreinte d'une autre) : refusée, rien ne change.
 archive_modifiee "9.9.9 essai" oui "$WORK/nouvelle.tar.gz"

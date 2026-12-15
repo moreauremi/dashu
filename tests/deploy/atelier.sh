@@ -2052,7 +2052,7 @@ EOF
 # ====================================================================
 
 section_toca() {
-  local T FAUX S A c
+  local T FAUX S A c pid_verrou
   etape "toca : atelier-toca status, exec, envoyer jusqu'au gardien (faux ssh qui joue le shell de root de toca)"
   T="$(nouveau_tmp)"
   T="$(cd "$T" && /bin/pwd -P)" # atelier-toca compare le chemin physique
@@ -2073,7 +2073,7 @@ EOF
   echo 192.168.1.50 > "$T/cles/toca-adresse"
   echo "SECRET-CANARI" > "$T/secret"
   nb_ssh() { grep -c '^APPEL$' "$FAUX/appels.log" 2> /dev/null || true; }
-  lancer_toca() { : > "$FAUX/appels.log"; executer bash "$T/atelier-toca" "$@"; }
+  lancer_toca() { : > "$FAUX/appels.log"; executer timeout 120 bash "$T/atelier-toca" "$@"; }
   refus_toca() { # refus_toca <code> <phrase> <arguments…> : refusé, aucun ssh
     local code="$1" phrase="$2"
     shift 2
@@ -2085,7 +2085,7 @@ EOF
   }
   gardien() { # gardien <demande> [fichier envoyé] : le vrai serveur (copie), sortie dans S
     : > "$FAUX/appels.log"
-    S="$({ printf '%s\n' "$1"; [ -z "${2:-}" ] || cat "$2"; } | bash "$T/atelier-cles-serveur" 2> "$T/journal")" || true
+    S="$({ printf '%s\n' "$1"; [ -z "${2:-}" ] || cat "$2"; } | timeout 120 bash "$T/atelier-cles-serveur" 2> "$T/journal")" || true
   }
 
   # -------- status : root@<adresse notée>, la clé du gardien, la clé d'hôte « toca », ni pty ni redirection.
@@ -2153,9 +2153,11 @@ EOF
   # -------- Une seule demande à la fois.
   if [ -n "$LINUX" ]; then
     (exec 9> "$T/cles/toca-verrou" && flock 9 && sleep 3) &
+    pid_verrou=$!
     sleep 0.5
     refus_toca 1 "en cours" exec
-    wait
+    # Pas de « wait » nu : il attendrait aussi le faux service et le relais de la section hooks (CI : tout d'un coup).
+    wait "$pid_verrou"
     ok "exec : une seule demande exec ou envoyer à la fois"
   fi
 
@@ -2206,7 +2208,7 @@ EOF
   gardien "toca envoyer" "$T/faux.tar"
   contient "$S" "illisible" "archive illisible"
   sed 's#^ENVOI_MAX=.*#ENVOI_MAX=1000#' "$T/atelier-cles-serveur" > "$T/gardien-petit"
-  S="$({ echo "toca envoyer"; cat "$T/abs.tar"; } | bash "$T/gardien-petit" 2> /dev/null)" || true
+  S="$({ echo "toca envoyer"; cat "$T/abs.tar"; } | timeout 120 bash "$T/gardien-petit" 2> /dev/null)" || true
   contient "$S" "trop gros" "archive trop grosse"
   for c in "toca" "toca exec x" "toca rm" "toca status x" "toca envoyer /etc" "toca recuperer etc"; do
     gardien "$c"
