@@ -103,6 +103,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
     // le réglage « espace du moment » choisit l'espace.
     if ctx.launch
         && !ctx.from_url
+        && !ctx.tools.is_cut("calendar")
         && let Some(fallback) = ctx.user.moment_space
     {
         let target = moment_space(&state.db, &ctx, fallback).await?;
@@ -165,10 +166,15 @@ pub async fn save_layout(
     // l'administrateur dans un espace partagé) reste à sa place pour les
     // autres : sa page ne le montrait pas, il n'a pas été retiré.
     let hidden = layout::hidden(&state, ctx.user.id).await?;
+    let cut = layout::cut_kinds(&state.db, ctx.user.id).await?;
     for kept in layout::load_all(&state.db, ctx.active.id)
         .await?
         .into_iter()
-        .filter(|w| hidden.contains(&w.kind.key) && w.kind.key != "files")
+        .filter(|w| {
+            // Fichiers non activés sur le serveur : le widget s'efface ; coupé
+            // par le compte, il revient avec le module.
+            hidden.contains(&w.kind.key) && (w.kind.key != "files" || cut.contains(&"files"))
+        })
     {
         if !widgets.iter().any(|w| w.kind.key == kept.kind.key) {
             widgets.push(kept);

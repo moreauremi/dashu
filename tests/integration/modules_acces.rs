@@ -380,3 +380,100 @@ async fn un_module_coupe_ne_rappelle_plus_rien() {
     dashu::push::remind(&app.state, now + 60).await.unwrap();
     assert_eq!(got.lock().unwrap().len(), 2);
 }
+
+/// Types de widgets posés dans la grille de la page.
+fn widget_kinds(body: &str) -> Vec<String> {
+    body.match_indices("class=\"card widget dw ")
+        .map(|(at, _)| {
+            between(&body[at..], "data-kind=\"", "\"")
+                .unwrap()
+                .to_string()
+        })
+        .collect()
+}
+
+/// Types de widgets que le catalogue propose d'ajouter.
+fn catalog_kinds(body: &str) -> Vec<String> {
+    body.match_indices("data-dash-option data-kind=\"")
+        .map(|(at, _)| {
+            between(&body[at..], "data-kind=\"", "\"")
+                .unwrap()
+                .to_string()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let all = ["calendar", "courses", "tasks", "notes", "files"];
+    let page = alice.get("/").await;
+    assert_eq!(widget_kinds(&page.body), all);
+
+    alice.post("/settings/modules/tasks", &[]).await;
+    alice.post("/settings/modules/calendar", &[]).await;
+    let page = alice.get("/").await;
+    assert_eq!(widget_kinds(&page.body), ["notes", "files"]);
+    // Ni affichés ni proposés ; « Réglages rapides » ne dépend d'aucun module.
+    let proposed = catalog_kinds(&page.body);
+    for gone in ["calendar", "courses", "tasks"] {
+        assert!(!proposed.iter().any(|k| k == gone), "{gone}");
+    }
+    assert!(proposed.iter().any(|k| k == "settings"));
+    // Le fragment du widget n'existe plus ; celui d'un module ouvert si.
+    for gone in ["calendar", "courses", "tasks"] {
+        let r = alice.get_fragment(&format!("/widgets/{gone}")).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{gone}");
+    }
+    assert_eq!(
+        alice.get_fragment("/widgets/notes").await.status,
+        StatusCode::OK
+    );
+    // La grille seule (rechargée après un ajout) suit aussi.
+    let grid = alice.get_fragment("/dashboard/grid").await;
+    assert_eq!(widget_kinds(&grid.body), ["notes", "files"]);
+
+    // Enregistrer une disposition garde les widgets coupés dans l'espace.
+    alice
+        .post("/dashboard/layout", &[("layout", "files:1x1,notes:2x1")])
+        .await;
+    // L'API et le connecteur voient la même chose.
+    let (_, api) = app
+        .api(Method::GET, "/api/v1/spaces/perso/dashboard", None, T)
+        .await;
+    assert_eq!(api["layout"], "files:1x1,notes:2x1");
+    let available: Vec<&str> = api["available"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap())
+        .collect();
+    assert_eq!(available, ["notes", "files", "settings"]);
+
+    // Bob n'est pas touché.
+    let page = bob.get("/").await;
+    assert_eq!(widget_kinds(&page.body), all);
+    assert_eq!(
+        bob.get_fragment("/widgets/tasks").await.status,
+        StatusCode::OK
+    );
+
+    // Réactivés : les widgets reviennent là où ils étaient.
+    alice
+        .post("/settings/modules/tasks", &[("actif", "1")])
+        .await;
+    alice
+        .post("/settings/modules/calendar", &[("actif", "1")])
+        .await;
+    let page = alice.get("/").await;
+    assert_eq!(
+        widget_kinds(&page.body),
+        ["files", "notes", "calendar", "courses", "tasks"]
+    );
+    assert_eq!(
+        alice.get_fragment("/widgets/tasks").await.status,
+        StatusCode::OK
+    );
+}

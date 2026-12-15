@@ -17,6 +17,9 @@ pub struct Kind {
     pub title: &'static str,
     /// Outil auquel il appartient, affiché dans le catalogue.
     pub tool: &'static str,
+    /// Identifiant (registre) du module dont il montre les données ; `None`
+    /// s'il n'en dépend pas. Un module coupé retire ses widgets.
+    pub module: Option<&'static str>,
     pub icon: &'static str,
     /// Lien de l'en-tête de la carte : (adresse, texte).
     pub link: Option<(&'static str, &'static str)>,
@@ -27,6 +30,7 @@ pub const KINDS: [Kind; 7] = [
         key: "calendar",
         title: "Calendrier",
         tool: "Agenda",
+        module: Some("calendar"),
         icon: "calendar",
         link: Some(("/calendar", "Agenda")),
     },
@@ -34,6 +38,7 @@ pub const KINDS: [Kind; 7] = [
         key: "courses",
         title: "Prochain événement",
         tool: "Agenda",
+        module: Some("calendar"),
         icon: "clock",
         link: Some(("/calendar", "Agenda")),
     },
@@ -41,6 +46,7 @@ pub const KINDS: [Kind; 7] = [
         key: "tasks",
         title: "Tâches du jour",
         tool: "Tâches",
+        module: Some("tasks"),
         icon: "tasks",
         link: None,
     },
@@ -48,6 +54,7 @@ pub const KINDS: [Kind; 7] = [
         key: "notes",
         title: "Notes",
         tool: "Notes",
+        module: Some("notes"),
         icon: "notes",
         link: Some(("/notes", "Toutes les notes")),
     },
@@ -55,6 +62,7 @@ pub const KINDS: [Kind; 7] = [
         key: "files",
         title: "Fichiers récents",
         tool: "Fichiers",
+        module: Some("files"),
         icon: "files",
         link: Some(("/files", "Tous les fichiers")),
     },
@@ -62,6 +70,7 @@ pub const KINDS: [Kind; 7] = [
         key: "settings",
         title: "Réglages rapides",
         tool: "Réglages",
+        module: None,
         icon: "settings",
         link: Some(("/settings", "Réglages")),
     },
@@ -71,6 +80,7 @@ pub const KINDS: [Kind; 7] = [
         key: "portfolio",
         title: "Portfolio",
         tool: "Portfolio",
+        module: None,
         icon: "link",
         link: Some((crate::portfolio::PAGE, "Synthèses")),
     },
@@ -140,11 +150,21 @@ pub fn encode(widgets: &[Widget]) -> String {
         .join(",")
 }
 
-/// Types de widgets que ce compte ne peut pas avoir sur ce serveur : Fichiers
-/// si les fichiers ne sont pas activés, Portfolio hors de l'administrateur
-/// ou sans pilote réglé.
+/// Types de widgets des modules que ce compte a coupés (Réglages › Modules).
+pub async fn cut_kinds(db: &SqlitePool, user_id: i64) -> AppResult<Vec<&'static str>> {
+    let cut = crate::registry::cut(db, user_id).await?;
+    Ok(KINDS
+        .iter()
+        .filter(|k| k.module.is_some_and(|m| cut.contains(&m)))
+        .map(|k| k.key)
+        .collect())
+}
+
+/// Types de widgets que ce compte ne peut pas avoir : Fichiers si les
+/// fichiers ne sont pas activés, Portfolio hors de l'administrateur ou sans
+/// pilote réglé, et ceux d'un module qu'il a coupé. Ni affichés, ni proposés.
 pub async fn hidden(state: &crate::AppState, user_id: i64) -> AppResult<Vec<&'static str>> {
-    let mut hidden = Vec::new();
+    let mut hidden = cut_kinds(&state.db, user_id).await?;
     if state.config.files.is_none() {
         hidden.push("files");
     }

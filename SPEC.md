@@ -4117,3 +4117,13 @@ Couper un module (Réglages › Modules) ne supprime rien : les données restent
 - [ ] La barre de commandes ne propose plus ni ne comprend les commandes du module ; `/open` ne trouve plus ses éléments.
 - [ ] La corbeille ne montre ni ne restaure les éléments du module ; aucun rappel ne part pour lui.
 - [ ] Les tests existants passent sans changer leurs attentes.
+
+### Dashboard
+
+- Chaque type de widget porte son module (`dashboard::layout::Kind::module` : Agenda pour `calendar` et `courses`, Tâches, Notes, Fichiers ; Réglages rapides et Portfolio n'en ont pas). Un module coupé retire ses widgets de la page, de la grille rechargée, du catalogue « Ajouter un widget » et de l'API (`layout`, `available`), comme le fait déjà un type que le compte ne peut pas avoir (`layout::hidden`). Leur fragment `/widgets/<type>` répond 404.
+- La disposition enregistrée garde les widgets coupés : réactiver le module les remet où ils étaient. Enregistrer une disposition ne les efface pas.
+- Le choix de l'« espace du moment » à l'ouverture de l'app ne lit plus l'agenda s'il est coupé.
+- Pas de recherche globale ni de palette à part : la barre de commandes (`/go`, `/open`, `/search`) est traitée plus haut.
+
+- [ ] Module coupé : ses widgets ne sont ni affichés, ni proposés au catalogue, ni listés par l'API ; leur fragment répond 404 ; un autre module et un autre compte gardent les leurs.
+- [ ] Réactivé : les widgets reviennent à leur place.

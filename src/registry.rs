@@ -300,12 +300,13 @@ pub async fn cut(db: &SqlitePool, user_id: i64) -> Result<Vec<&'static str>, sql
 /// fermer d'un coup toutes les routes d'un module coupé : pages, écritures,
 /// fragments, API REST. Les adresses d'un module partagent son premier
 /// segment, sauf les dossiers, les destinations et les conversions (Fichiers)
-/// et les événements (Agenda).
+/// les événements (Agenda) et les fragments `/widgets/<type>` (module du widget).
 pub fn module_of_path(path: &str) -> Option<&'static str> {
     let mut segments = path.split(['?', '#']).next()?.split('/').skip(1);
     match segments.next()? {
         "folders" | "destinations" | "jobs" => Some("files"),
         "events" => Some("calendar"),
+        "widgets" => crate::dashboard::layout::kind(segments.next()?)?.module,
         first => TOOLS
             .iter()
             .find(|t| {
