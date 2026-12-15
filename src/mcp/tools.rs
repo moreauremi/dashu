@@ -790,9 +790,39 @@ pub fn exists(name: &str) -> bool {
     TOOLS.iter().any(|t| t.name == name)
 }
 
-/// Réponse à `tools/list`.
-pub fn list() -> Value {
-    rpc::list(TOOLS)
+/// Le module du registre dont dépend cet outil ; `None` pour les espaces, les
+/// invitations, les réglages et l'avatar, qui n'en dépendent pas. Les
+/// conversions travaillent sur des fichiers : elles suivent Fichiers.
+pub fn module(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "lister_taches" | "creer_tache" | "modifier_tache" | "deplacer_tache"
+        | "supprimer_tache" => "tasks",
+        "chercher_notes" | "lire_note" | "creer_note" | "modifier_note" | "remplacer_note"
+        | "deplacer_note" | "ranger_note" | "supprimer_note" => "notes",
+        "lister_fichiers" | "lire_fichier" | "envoyer_fichier" | "modifier_fichier"
+        | "supprimer_fichier" | "lister_liens" | "creer_lien" | "revoquer_lien"
+        | "lister_dossiers" | "creer_dossier" | "modifier_dossier" | "supprimer_dossier"
+        | "formats_possibles" | "convertir" | "lister_conversions" | "suivre_conversion"
+        | "remplacer_original" => "files",
+        "lire_agenda"
+        | "creer_evenement"
+        | "modifier_evenement"
+        | "supprimer_evenement"
+        | "lister_sources_agenda"
+        | "ajouter_source_agenda"
+        | "retirer_source_agenda"
+        | "rafraichir_agenda" => "calendar",
+        _ => return None,
+    })
+}
+
+/// Réponse à `tools/list`, sans les outils des modules que le compte a coupés.
+pub fn list(cut: &[&str]) -> Value {
+    rpc::list(
+        TOOLS
+            .iter()
+            .filter(|t| module(t.name).is_none_or(|m| !cut.contains(&m))),
+    )
 }
 
 /// Arguments lus comme ceux de la route d'API correspondante.
@@ -972,6 +1002,9 @@ async fn run(
     name: &str,
     arguments: Value,
 ) -> Result<Value, ApiError> {
+    if let Some(module) = module(name) {
+        user.open(module)?;
+    }
     match name {
         "lister_espaces" => to_value(api::spaces_out(user)),
         "lister_taches" => to_value(api::tasks_list(state, user, args(arguments)?).await?),
@@ -1288,5 +1321,49 @@ async fn send_file(
             to_value(api::fetch_file(&state.db, user, file).await?)
         }
         _ => Err(ApiError::bad_request("envoi incomplet")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Un outil neuf sans module reste ouvert à tous : il faut le décider ici.
+    #[test]
+    fn outils_sans_module() {
+        let mut sans: Vec<&str> = TOOLS
+            .iter()
+            .map(|t| t.name)
+            .filter(|n| module(n).is_none())
+            .collect();
+        sans.sort_unstable();
+        let mut attendus = vec![
+            "accepter_invitation",
+            "annuler_invitation",
+            "archiver_espace",
+            "changer_avatar",
+            "creer_espace",
+            "desarchiver_espace",
+            "inviter_membre",
+            "lire_outils_espace",
+            "lire_reglages",
+            "lire_tableau_de_bord",
+            "lister_corbeille",
+            "lister_espaces",
+            "lister_invitations",
+            "lister_membres",
+            "modifier_espace",
+            "modifier_outils_espace",
+            "modifier_reglages",
+            "modifier_tableau_de_bord",
+            "quitter_espace",
+            "refuser_invitation",
+            "restaurer",
+            "retirer_avatar",
+            "retirer_membre",
+            "supprimer_espace",
+        ];
+        attendus.sort_unstable();
+        assert_eq!(sans, attendus);
     }
 }

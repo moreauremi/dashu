@@ -571,7 +571,11 @@ impl Vars {
     pub async fn now(ctx: &Ctx, state: &AppState) -> AppResult<Self> {
         let now = time::now();
         let overview = ctx.active.is_overview();
-        let title = sqlx::query_scalar!(
+        // Agenda coupé (Réglages › Modules) : aucun cours à lire.
+        let title = if ctx.tools.is_cut("calendar") {
+            None
+        } else {
+            sqlx::query_scalar!(
             r#"SELECT e.title AS "title!: String" FROM agenda_items e
                WHERE e.user_id = ?1 AND (?3 AND e.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR e.space_id = ?2)
                  AND e.all_day = 0 AND e.starts_at <= ?4 AND e.ends_at > ?4
@@ -583,7 +587,8 @@ impl Vars {
             now
         )
         .fetch_optional(&state.db)
-        .await?;
+        .await?
+        };
         Ok(Self {
             date: time::paris_date(now).format("%d/%m/%Y").to_string(),
             course: title
@@ -714,7 +719,12 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         }
     };
     let mut out = Vec::new();
+    // Un module coupé (Réglages › Modules) n'est plus fouillé.
+    let (notes_cut, files_cut) = (ctx.tools.is_cut("notes"), ctx.tools.is_cut("files"));
     let Some(fts) = notes::fts_query(q) else {
+        if notes_cut {
+            return Ok(out);
+        }
         let rows = sqlx::query!(
             r#"SELECT id AS "id!", title, space_id, substr(body_md, 1, 200) AS "head!: String"
                FROM notes WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) ORDER BY updated_at DESC LIMIT 5"#,
@@ -735,7 +745,10 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         return Ok(out);
     };
 
-    let rows = sqlx::query!(
+    let rows = if notes_cut {
+        Vec::new()
+    } else {
+        sqlx::query!(
         r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!",
                   snippet(notes_fts, 1, '', '', '…', 10) AS "snippet!: String"
            FROM notes_fts
@@ -747,7 +760,8 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         ctx.user.id
     )
     .fetch_all(&state.db)
-    .await?;
+    .await?
+    };
     for row in rows {
         let (slug, name) = space_of(row.space_id);
         out.push(Hit {
@@ -762,6 +776,9 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
     // Fichiers : chaque mot tapé doit se trouver dans le nom, accents et
     // majuscules ignorés. Les fichiers de l'onglet Outils (pas encore rangés)
     // n'y sont pas.
+    if files_cut {
+        return Ok(out);
+    }
     let words: Vec<String> = fold(q).split_whitespace().map(str::to_string).collect();
     let files = sqlx::query!(
         r#"SELECT id AS "id!", name, space_id FROM files

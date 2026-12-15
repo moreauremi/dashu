@@ -379,6 +379,25 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Le module du registre dont dépend l'élément. Un dossier garde des notes
+    /// et des fichiers, un espace les deux : aucun module ne les ferme.
+    pub fn module(self) -> Option<&'static str> {
+        match self {
+            Self::Note => Some("notes"),
+            Self::File => Some("files"),
+            Self::Folder | Self::Space => None,
+        }
+    }
+
+    /// Refuse (404) un élément d'un module que le compte a coupé.
+    async fn open(self, db: &SqlitePool, user: i64) -> AppResult<()> {
+        let cut = crate::registry::cut(db, user).await?;
+        match self.module() {
+            Some(module) if cut.contains(&module) => Err(AppError::NotFound),
+            _ => Ok(()),
+        }
+    }
+
     pub fn from_key(key: &str) -> Option<Self> {
         match key {
             "note" => Some(Self::Note),
@@ -461,6 +480,7 @@ impl Restored {
 /// Restaure un élément de la corbeille à sa place, ou à la racine de son
 /// espace si son dossier n'existe plus. Renvoie où il est revenu.
 pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResult<Restored> {
+    kind.open(db, user).await?;
     match kind {
         Kind::Note => {
             let row = sqlx::query!(
@@ -670,6 +690,7 @@ async fn restore_space(db: &SqlitePool, user: i64, id: i64) -> AppResult<String>
 /// à lui).
 pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResult<()> {
     let db = &state.db;
+    kind.open(db, user).await?;
     let keys = match kind {
         Kind::Note => {
             let deleted = sqlx::query!(

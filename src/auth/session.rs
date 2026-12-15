@@ -512,6 +512,15 @@ impl FromRequestParts<AppState> for Ctx {
             resolved.set(&active.slug);
         }
 
+        let tools = registry::load(state, user.id, active.id)
+            .await
+            .map_err(internal)?;
+        // Module coupé (Réglages › Modules) : aucune de ses adresses n'existe
+        // pour ce compte, pages, fragments et écritures comprises.
+        if registry::module_of_path(parts.uri.path()).is_some_and(|id| tools.is_cut(id)) {
+            return Err(AppError::NotFound.into_response());
+        }
+
         let csrf = csrf::token(&session).await.map_err(internal)?;
         let path = parts
             .uri
@@ -522,17 +531,16 @@ impl FromRequestParts<AppState> for Ctx {
         // retour arrière, fragment) : sans cet en-tête, la page se lance.
         let launch = !parts.headers.contains_key("hx-request");
         // Les conversions en cours ne servent qu'à l'habillage d'une page.
-        let jobs = if state.config.work_dir.is_some() && !web::is_fragment_request(&parts.headers) {
+        let jobs = if state.config.work_dir.is_some()
+            && !tools.is_cut("files")
+            && !web::is_fragment_request(&parts.headers)
+        {
             crate::tools::active_jobs(&state.db, user.id)
                 .await
                 .map_err(internal)?
         } else {
             (0, false, None)
         };
-
-        let tools = registry::load(state, user.id, active.id)
-            .await
-            .map_err(internal)?;
 
         // Appareils connectés : la session de cette requête est notée (au
         // plus toutes les cinq minutes).

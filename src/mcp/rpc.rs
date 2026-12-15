@@ -56,10 +56,10 @@ pub struct Tool {
 
 /// Réponse à `tools/list` : un tableau, un objet par outil, avec son schéma
 /// d'entrée (aucune propriété inconnue admise) et ses annotations.
-pub fn list(tools: &[Tool]) -> Value {
+pub fn list<'a>(tools: impl IntoIterator<Item = &'a Tool>) -> Value {
     Value::Array(
         tools
-            .iter()
+            .into_iter()
             .map(|tool| {
                 let (read_only, destructive) = match tool.kind {
                     Kind::Read => (true, false),

@@ -109,11 +109,16 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
     .fetch_all(db)
     .await?;
 
+    let cut = crate::registry::cut(db, user).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let Some(kind) = Kind::from_key(&row.kind) else {
             continue;
         };
+        // Un module coupé (Réglages › Modules) ne montre plus ses éléments.
+        if kind.module().is_some_and(|m| cut.contains(&m)) {
+            continue;
+        }
         let contents = match (kind, row.op) {
             (Kind::Folder, Some(op)) => folder_contents(db, op).await?,
             _ => String::new(),

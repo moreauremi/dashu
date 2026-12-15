@@ -40,6 +40,7 @@ use crate::AppState;
 use crate::auth::tokens;
 use crate::calendar::ical;
 use crate::notes::{self, markdown};
+use crate::registry;
 use crate::spaces::{self, Space};
 use crate::time;
 use crate::web::AppError;
@@ -223,9 +224,23 @@ pub struct ApiUser {
     /// de l'application autorisée (« Claude »), ou « Hermès » pour
     /// `API_TOKEN`. C'est la trace qu'affiche la corbeille.
     pub via: String,
+    /// Modules que le compte a coupés (Réglages › Modules, `registry::cut`).
+    cut: Vec<&'static str>,
 }
 
 impl ApiUser {
+    /// Refuse (404) un module que le compte a coupé : ses données restent,
+    /// mais l'API et le connecteur ne les ouvrent plus.
+    pub(crate) fn open(&self, module: &str) -> ApiResult<()> {
+        if self.cut.contains(&module) {
+            return Err(ApiError::new(
+                StatusCode::NOT_FOUND,
+                "module coupé pour ce compte (Réglages › Modules)",
+            ));
+        }
+        Ok(())
+    }
+
     /// Espace désigné par son identifiant court : `perso`, `ecole` ou `taff`.
     /// « École » (avec accent ou majuscule) est accepté aussi.
     fn space(&self, slug: &str) -> ApiResult<&Space> {
@@ -306,7 +321,12 @@ impl FromRequestParts<AppState> for ApiUser {
             path = parts.uri.path(),
             "appel d'API"
         );
-        Self::load(state, id, via).await
+        let user = Self::load(state, id, via).await?;
+        // Les routes d'un module coupé n'existent pas (même règle que les pages).
+        if let Some(module) = registry::module_of_path(parts.uri.path()) {
+            user.open(module)?;
+        }
+        Ok(user)
     }
 }
 
@@ -319,7 +339,13 @@ impl ApiUser {
             spaces::ensure_defaults(&state.db, id).await?;
             spaces = spaces::list(&state.db, id).await?;
         }
-        Ok(Self { id, spaces, via })
+        let cut = registry::cut(&state.db, id).await?;
+        Ok(Self {
+            id,
+            spaces,
+            via,
+            cut,
+        })
     }
 
     /// Qui agit, et par où : pour la corbeille.

@@ -43,7 +43,7 @@ fn item_id(page: &str, prefix: &str) -> Option<i64> {
 /// Ce qu'affiche la page (adresse sans l'espace) : une note, un fichier de
 /// l'utilisateur, ou rien de tel.
 pub async fn opened(ctx: &Ctx, state: &AppState, page: &str) -> AppResult<Opened> {
-    if let Some(id) = item_id(page, "/files/") {
+    if let Some(id) = item_id(page, "/files/").filter(|_| !ctx.tools.is_cut("files")) {
         let file = sqlx::query!(
             "SELECT space_id, name, mime, expires_at FROM files
              WHERE id = ?1 AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2))
@@ -62,7 +62,7 @@ pub async fn opened(ctx: &Ctx, state: &AppState, page: &str) -> AppResult<Opened
                 temporary: file.expires_at.is_some(),
             });
         }
-    } else if let Some(id) = item_id(page, "/notes/") {
+    } else if let Some(id) = item_id(page, "/notes/").filter(|_| !ctx.tools.is_cut("notes")) {
         let note = sqlx::query!(
             r#"SELECT space_id, title, pinned AS "pinned!: bool" FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
             id,
@@ -206,7 +206,11 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
     ];
 
     // Les tâches du jour : à cocher, à décocher, à supprimer.
-    let tasks = dashboard::day_tasks(&state.db, ctx, dashboard::command_rule(ctx)).await?;
+    let tasks = if ctx.tools.is_cut("tasks") {
+        Vec::new()
+    } else {
+        dashboard::day_tasks(&state.db, ctx, dashboard::command_rule(ctx)).await?
+    };
     let task_choices = |done: Option<bool>| -> Vec<Choice> {
         tasks
             .iter()
@@ -455,7 +459,41 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         Node::new("logout", "Se déconnecter", Action::Logout),
     ]);
 
-    Ok(tree)
+    Ok(tree
+        .into_iter()
+        .filter_map(|node| without_cut(node, ctx, ""))
+        .collect())
+}
+
+/// Le module dont dépend une commande (mots tapés, séparés par un espace).
+fn module_of(path: &str) -> Option<&'static str> {
+    Some(match path {
+        "search" | "tag" | "untag" | "pin" | "add note" => "notes",
+        "done" | "undone" | "add task" | "delete task" => "tasks",
+        "keep" | "download" | "convert" | "compress" | "add file" => "files",
+        "refresh" | "add agenda" => "calendar",
+        _ => return None,
+    })
+}
+
+/// La commande et ses sous-commandes, sans celles d'un module que le compte a
+/// coupé (Réglages › Modules) ; un groupe vidé disparaît aussi.
+fn without_cut(mut node: Node, ctx: &Ctx, parent: &str) -> Option<Node> {
+    let path = format!("{parent}{}", node.name);
+    // `/open` cherche dans les notes et les fichiers : il ne reste rien à
+    // ouvrir si les deux sont coupés.
+    let nothing_to_open = path == "open" && ctx.tools.is_cut("notes") && ctx.tools.is_cut("files");
+    if nothing_to_open || module_of(&path).is_some_and(|m| ctx.tools.is_cut(m)) {
+        return None;
+    }
+    let had_children = !node.children.is_empty();
+    let prefix = format!("{path} ");
+    node.children = node
+        .children
+        .into_iter()
+        .filter_map(|child| without_cut(child, ctx, &prefix))
+        .collect();
+    (!had_children || !node.children.is_empty() || node.run).then_some(node)
 }
 
 /// Titre d'une note tel qu'affiché.

@@ -4096,3 +4096,24 @@ Plan : des modules activables, sur le registre des outils existant (pas de manif
 - [ ] Un compte ne touche pas aux réglages d'un autre.
 - [ ] Une requête forgée sur un module `Autorises`, l'accueil, un module inconnu ou non installé répond 404 et n'écrit rien.
 - [ ] Les tests existants passent sans changer leurs attentes.
+
+## Étape 3b : un module coupé est fermé partout
+
+Couper un module (Réglages › Modules) ne supprime rien : les données restent, et le réactiver rétablit tout. Une seule définition de « coupé » (`registry::cut_of`, lue par `registry::cut`) sert à toutes les entrées ci-dessous.
+
+- **Adresses** (`registry::module_of_path`) : le premier segment de l'adresse désigne le module (`/tasks`, `/notes`, `/files`, `/calendar`, `/tools`), avec `/folders`, `/destinations` et `/jobs` pour Fichiers et `/events` pour Agenda. Les pages, les écritures, les fragments htmx et le serveur de notes en direct répondent 404 (extracteur `Ctx`) ; l'API REST `/api/v1/…` répond 404 avec `{"error": "module coupé pour ce compte (Réglages › Modules)"}` (extracteur `ApiUser`, jeton personnel ou `API_TOKEN`).
+- **Connecteur MCP** : `tools/list` ne contient plus les outils du module (`mcp::tools::module` : tâches, notes, fichiers et leurs conversions, agenda) ; un `tools/call` sur l'un d'eux revient comme les autres refus, un résultat d'outil en erreur (`isError`) au même message. Les outils des espaces, des invitations, des réglages et de l'avatar ne dépendent d'aucun module. Jeton personnel ou OAuth : même chemin.
+- **Barre de commandes** : ni `/search`, `/add task|note|file|agenda`, `/done`, `/undone`, `/delete task`, `/tag`, `/untag`, `/pin`, `/keep`, `/download`, `/convert`, `/compress`, `/refresh` du module coupé, ni la page ouverte qui en dépend ; `/open` ne cherche plus dans les notes ou les fichiers coupés (et disparaît si les deux le sont) ; `#cours` ne lit plus l'agenda coupé. Une ligne forgée est refusée.
+- **Corbeille** : les notes et les fichiers d'un module coupé n'y figurent plus (page, `GET /api/v1/trash`, « Vider ») et ne se restaurent ni ne s'effacent. Un dossier et un espace, qui gardent les deux sortes de contenus, restent visibles.
+- **Rappels** (notifications) : plus de rappel de tâches si Tâches est coupé, plus de rappel d'événements ni de cours si Agenda l'est.
+- **Laissé ouvert, volontairement** : l'export de toutes les données (Réglages › Données : droit de sortie), les liens de partage de fichiers déjà donnés (publics, hors compte), la synchronisation des agendas iCal et Google en arrière-plan (elle garde la copie à jour pour la réactivation), et les autres comptes, y compris dans un espace partagé : seul le compte qui a coupé ne voit plus le module.
+
+### Critères d'acceptation
+
+- [ ] Module coupé : les routes REST du module répondent 404, celles des autres modules et des espaces restent ouvertes ; réactivé, tout revient.
+- [ ] Module coupé : ses outils MCP sont absents de `tools/list` et refusés à l'appel ; réactivé, la liste est celle d'avant.
+- [ ] Un autre compte (même espace partagé) garde l'API, le connecteur et les pages.
+- [ ] Les écritures de pages (`POST /tasks/quick`…) répondent 404, et rien n'est créé.
+- [ ] La barre de commandes ne propose plus ni ne comprend les commandes du module ; `/open` ne trouve plus ses éléments.
+- [ ] La corbeille ne montre ni ne restaure les éléments du module ; aucun rappel ne part pour lui.
+- [ ] Les tests existants passent sans changer leurs attentes.

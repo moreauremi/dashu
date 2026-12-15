@@ -242,7 +242,10 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
             )
         }
         "ping" => rpc::result(&id, json!({})),
-        "tools/list" => rpc::result(&id, json!({ "tools": tools::list() })),
+        "tools/list" => match crate::registry::cut(&state.db, owner.user_id).await {
+            Ok(cut) => rpc::result(&id, json!({ "tools": tools::list(&cut) })),
+            Err(_) => rpc::error(&id, INTERNAL_ERROR, "erreur interne"),
+        },
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return rpc::error(&id, INVALID_PARAMS, "nom d'outil manquant");

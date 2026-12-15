@@ -411,8 +411,11 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
     let today = local.date_naive();
     let today_iso = today.format("%Y-%m-%d").to_string();
     for user in users {
+        // Un module coupé (Réglages › Modules) ne rappelle plus rien.
+        let cut = crate::registry::cut(db, user.id).await?;
         // Les tâches du jour, une fois, à partir de l'heure choisie.
         if let Some(hour) = user.remind_tasks_hour
+            && !cut.contains(&"tasks")
             && i64::from(local.hour()) >= hour
             && claim(db, user.id, &format!("taches:{today_iso}"), now).await?
         {
@@ -443,7 +446,7 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
         }
 
         // Les événements de dashu, quelques minutes avant.
-        if user.remind_events > 0 {
+        if user.remind_events > 0 && !cut.contains(&"calendar") {
             let events = sqlx::query!(
                 r#"SELECT id AS "id!", title, location, starts_at FROM events
                    WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
@@ -471,7 +474,7 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
         }
 
         // Les cours des agendas iCal du compte, de même.
-        if user.remind_courses > 0 {
+        if user.remind_courses > 0 && !cut.contains(&"calendar") {
             let courses = sqlx::query!(
                 r#"SELECT c.source_id, c.uid, c.title, c.location, c.starts_at
                    FROM calendar_events c JOIN calendar_sources s ON s.id = c.source_id

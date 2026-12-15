@@ -206,6 +206,8 @@ pub struct Shown {
     /// Outils réglables par ce compte, dans l'ordre du registre, chacun avec
     /// son état (affiché ou non).
     pub tools: Vec<(&'static Tool, bool)>,
+    /// Outils `Tous` que le compte a coupés (voir [`cut_of`]).
+    pub cut: Vec<&'static str>,
 }
 
 impl Shown {
@@ -214,10 +216,11 @@ impl Shown {
     /// une, sinon sa valeur par défaut. Un outil `Tous` coupé par le compte
     /// n'y figure pas.
     pub fn from_rows(rows: &[(String, bool)], granted: &[String]) -> Self {
+        let cut = cut_of(granted);
         let tools = TOOLS
             .iter()
             .filter(|t| match t.acces {
-                Acces::Tous => !t.maskable || !granted.iter().any(|g| g == t.id),
+                Acces::Tous => !cut.contains(&t.id),
                 Acces::Autorises => granted.iter().any(|g| g == t.id),
                 // raccourci : fermé à tous ici, faute d'outil Admin ; à brancher
                 // sur `is_admin` quand il y en aura un.
@@ -229,7 +232,12 @@ impl Shown {
                 (t, shown)
             })
             .collect();
-        Self { tools }
+        Self { tools, cut }
+    }
+
+    /// Le compte a coupé ce module (Réglages › Modules).
+    pub fn is_cut(&self, id: &str) -> bool {
+        self.cut.contains(&id)
     }
 
     /// Outils affichés, dans l'ordre du registre.
@@ -272,14 +280,47 @@ pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Sh
     Ok(Shown::from_rows(&rows, &granted))
 }
 
+/// Les outils `Tous` que ces lignes de `tool_grants` coupent. C'est la seule
+/// définition de « module coupé » : barre latérale, adresses, API REST,
+/// connecteur MCP, dashboard, barre de commandes et rappels la suivent.
+pub fn cut_of(granted: &[String]) -> Vec<&'static str> {
+    TOOLS
+        .iter()
+        .filter(|t| t.acces == Acces::Tous && t.maskable && granted.iter().any(|g| g == t.id))
+        .map(|t| t.id)
+        .collect()
+}
+
+/// Les modules que ce compte a coupés.
+pub async fn cut(db: &SqlitePool, user_id: i64) -> Result<Vec<&'static str>, sqlx::Error> {
+    Ok(cut_of(&granted(db, user_id).await?))
+}
+
+/// Le module dont dépend cette adresse (sans l'espace ni `/api/v1`), pour
+/// fermer d'un coup toutes les routes d'un module coupé : pages, écritures,
+/// fragments, API REST. Les adresses d'un module partagent son premier
+/// segment, sauf les dossiers, les destinations et les conversions (Fichiers)
+/// et les événements (Agenda).
+pub fn module_of_path(path: &str) -> Option<&'static str> {
+    let mut segments = path.split(['?', '#']).next()?.split('/').skip(1);
+    match segments.next()? {
+        "folders" | "destinations" | "jobs" => Some("files"),
+        "events" => Some("calendar"),
+        first => TOOLS
+            .iter()
+            .find(|t| {
+                t.acces == Acces::Tous && t.maskable && t.route.trim_start_matches('/') == first
+            })
+            .map(|t| t.id),
+    }
+}
+
 /// Les lignes de `tool_grants` du compte : outils réservés accordés, outils
 /// `Tous` coupés (voir l'en-tête du module).
-pub async fn granted(db: &SqlitePool, user_id: i64) -> AppResult<Vec<String>> {
-    Ok(
-        sqlx::query_scalar!("SELECT tool FROM tool_grants WHERE user_id = ?", user_id)
-            .fetch_all(db)
-            .await?,
-    )
+pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT tool FROM tool_grants WHERE user_id = ?", user_id)
+        .fetch_all(db)
+        .await
 }
 
 // ---------------------------------------------------------------------

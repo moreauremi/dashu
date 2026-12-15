@@ -41,6 +41,7 @@ mod memoire_serveur;
 mod memoire_vault;
 mod memoire_vecteurs;
 mod menu_actions;
+mod modules_acces;
 mod modules_compte;
 mod notes;
 mod notes_direct;
