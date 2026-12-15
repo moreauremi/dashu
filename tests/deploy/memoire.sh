@@ -256,6 +256,39 @@ modele "$TMP/release" || fail "memoire-modele : réparation : $(cat "$TMP/sortie
 (cd "$DEST" && sha256sum --check --strict --quiet "$TMP/modele.sha256") || fail "réparation : fichiers du modèle"
 [ "$(cat "$TMP/memoire.env")" = "$ENV_APRES" ] || fail "réparation : memoire.env : $(cat "$TMP/memoire.env")"
 rm -rf "$TMP"
+# memoire-update : installer_modele ne lance memoire-modele que si
+# MEMOIRE_VECTEURS=oui ; un memoire.env qui a MEMOIRE_MODELE sans la variable
+# est migré (une seule fois). Faux memoire-modele : il note son lancement.
+mkdir -p "$TMP/arch/deploy/memoire"
+printf '#!/bin/bash\necho lance >>"%s/lancements"\n' "$TMP" >"$TMP/arch/deploy/memoire/memoire-modele"
+eval "$(sed -n '/^installer_modele() {/,/^}/p' deploy/memoire/memoire-update)"
+export MEMOIRE_ENV_FILE="$TMP/vecteurs.env"
+lancements() { { cat "$TMP/lancements" 2>/dev/null || true; } | wc -l; }
+rm -f "$TMP/lancements"
+
+printf 'MEMOIRE_VAULT=/srv/memoire/vault\n' >"$MEMOIRE_ENV_FILE"
+installer_modele "$TMP/arch" >"$TMP/sortie"
+[ "$(lancements)" = 0 ] || fail "sans MEMOIRE_VECTEURS : memoire-modele lancé"
+grep -q 'non activée' "$TMP/sortie" || fail "sans MEMOIRE_VECTEURS : pas de message"
+[ "$(cat "$MEMOIRE_ENV_FILE")" = 'MEMOIRE_VAULT=/srv/memoire/vault' ] || fail "sans MEMOIRE_VECTEURS : memoire.env modifié"
+
+echo MEMOIRE_VECTEURS=oui >>"$MEMOIRE_ENV_FILE"
+installer_modele "$TMP/arch" >"$TMP/sortie"
+[ "$(lancements)" = 1 ] || fail "MEMOIRE_VECTEURS=oui : memoire-modele non lancé"
+
+printf 'MEMOIRE_VECTEURS=non\n' >"$MEMOIRE_ENV_FILE"
+installer_modele "$TMP/arch" >"$TMP/sortie"
+[ "$(lancements)" = 1 ] || fail "MEMOIRE_VECTEURS=non : memoire-modele lancé"
+
+printf 'MEMOIRE_VAULT=/v\nMEMOIRE_MODELE=/opt/memoire/modele/x\n' >"$MEMOIRE_ENV_FILE"
+installer_modele "$TMP/arch" >"$TMP/sortie"
+[ "$(grep -c '^MEMOIRE_VECTEURS=oui$' "$MEMOIRE_ENV_FILE")" = 1 ] || fail "migration : MEMOIRE_VECTEURS=oui non ajouté"
+[ "$(lancements)" = 2 ] || fail "migration : memoire-modele non lancé"
+installer_modele "$TMP/arch" >"$TMP/sortie"
+[ "$(grep -c '^MEMOIRE_VECTEURS=' "$MEMOIRE_ENV_FILE")" = 1 ] || fail "migration : ligne doublée"
+unset MEMOIRE_ENV_FILE
+echo "memoire-update : MEMOIRE_VECTEURS ok"
+
 echo "memoire-modele : ok"
 
 etape "Statique : memoire-admin (commande forcée de l'atelier)"
@@ -691,10 +724,17 @@ sed -i 's/^MemoryMax=.*/MemoryMax=999M/' /etc/systemd/system/memoire.service
 systemctl daemon-reload
 memoire-update | tee "$WORK/maj.log"
 grep -q "Déjà à jour" "$WORK/maj.log" || fail "même version : « déjà à jour » attendu"
-grep -q "Modèle de vecteurs non installé" "$WORK/maj.log" || fail "release du modèle absente : pas de message"
+grep -q "Recherche par le sens non activée" "$WORK/maj.log" || fail "sans MEMOIRE_VECTEURS : pas de message"
+if grep -q '^MEMOIRE_VECTEURS=' /etc/memoire/memoire.env; then fail "MEMOIRE_VECTEURS ajouté sans modèle installé"; fi
 [ "$(systemctl show -p MemoryMax --value memoire)" = 1610612736 ] || fail "« déjà à jour » n'a pas remis l'unité (MemoryMax)"
 attendre_sante || fail "/health après « déjà à jour »"
 if grep -q '^MEMOIRE_MODELE=' /etc/memoire/memoire.env; then fail "MEMOIRE_MODELE réglé sans modèle"; fi
+# Activée, release absente : message, et la mise à jour réussit quand même.
+echo MEMOIRE_VECTEURS=oui >>/etc/memoire/memoire.env
+memoire-update | tee "$WORK/maj.log"
+grep -q "Modèle de vecteurs non installé" "$WORK/maj.log" || fail "release du modèle absente : pas de message"
+sed -i '/^MEMOIRE_VECTEURS=/d' /etc/memoire/memoire.env
+attendre_sante || fail "/health après l'essai avec MEMOIRE_VECTEURS"
 
 # Archive abîmée (empreinte d'une autre) : refusée, rien ne change.
 archive_modifiee "9.9.9 essai" oui "$WORK/nouvelle.tar.gz"

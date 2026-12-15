@@ -25,7 +25,12 @@
 #   nouvelle limite de mémoire s'applique tout de suite. Retour arrière : celles
 #   de la version d'avant (/opt/memoire/share) sont remises.
 # - Le modèle de la recherche vectorielle (memoire-modele, avec les empreintes
-#   de l'archive) est installé ou contrôlé à chaque lancement, « déjà à jour »
+#   de l'archive) n'est téléchargé (470 Mo) que si l'administrateur l'active :
+#   MEMOIRE_VECTEURS=oui dans /etc/memoire/memoire.env. Sans la variable, rien
+#   n'est téléchargé ni effacé et la recherche reste par mots. Une installation
+#   qui a déjà MEMOIRE_MODELE sans MEMOIRE_VECTEURS est traitée comme activée :
+#   la ligne MEMOIRE_VECTEURS=oui est ajoutée une seule fois. Activé, le
+#   modèle est installé ou contrôlé à chaque lancement, « déjà à jour »
 #   compris (les unités aussi, pour une version posée par un memoire-update
 #   d'avant ce réglage). Release absente ou empreinte fausse : un message, et la mise à
 #   jour du binaire réussit quand même (recherche par mots seulement).
@@ -120,9 +125,18 @@ installer_unites() {
   systemctl daemon-reload
 }
 
-# Modèle de vecteurs de l'archive extraite en $1 ; un échec ne bloque jamais
-# la mise à jour.
+# Modèle de vecteurs de l'archive extraite en $1, seulement si MEMOIRE_VECTEURS=oui
+# (voir l'en-tête) ; un échec ne bloque jamais la mise à jour.
 installer_modele() {
+  local env="${MEMOIRE_ENV_FILE:-/etc/memoire/memoire.env}"
+  if ! grep -q '^MEMOIRE_VECTEURS=' "$env" 2>/dev/null && grep -q '^MEMOIRE_MODELE=' "$env" 2>/dev/null; then
+    echo "MEMOIRE_VECTEURS=oui" >>"$env"
+    echo "Modèle déjà installé : MEMOIRE_VECTEURS=oui ajouté à $env."
+  fi
+  if ! grep -qx 'MEMOIRE_VECTEURS=oui' "$env" 2>/dev/null; then
+    echo "Recherche par le sens non activée (MEMOIRE_VECTEURS=oui dans $env) : pas de modèle, recherche par mots."
+    return 0
+  fi
   if ! bash "$1/deploy/memoire/memoire-modele" "$1/modele.sha256"; then
     echo "Modèle de vecteurs non installé : la mémoire marche sans (recherche par mots). Relance memoire-update plus tard."
   fi
