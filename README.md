@@ -1640,7 +1640,6 @@ Puis ouvrir http://localhost:8000/demo/. `--base /autre` change le préfixe.
 ## Limites connues de la v1
 
 - Les récurrences iCal (`RRULE`) ne sont pas développées. Pronote n'en produit pas ; un autre calendrier pourrait en contenir.
-- Changer de mot de passe ne ferme pas les sessions déjà ouvertes sur d'autres appareils.
 - La validation d'une URL iCal porte sur le nom saisi : un nom public qui résoudrait vers une adresse privée n'est pas détecté.
 - `dashu set-password` affiche le mot de passe pendant la saisie.
 - La page d'onglet garde l'ancien titre d'une note tant qu'elle n'est pas rechargée.
