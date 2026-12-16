@@ -4469,3 +4469,48 @@ async fn commande_locataire_supprimer() {
     r.unwrap();
     assert!(out.contains("déjà absent"), "{out}");
 }
+
+/// Restauration d'un locataire : `reindexer <id>` refait son index d'après son
+/// vault, sans toucher à un autre locataire ni à `principal`.
+#[tokio::test]
+async fn commande_reindexer_un_locataire() {
+    let m = Mem::new().await;
+    let j = m.jeton_service().await;
+    let (a, b) = (m.creer_locataire().await, m.creer_locataire().await);
+    assert!(!m.ecrire_chez(&j, &a, "note-a", "contenu-a").await.0);
+    let source = m
+        .dir
+        .join("comptes")
+        .join(&a)
+        .join("vault/reference/note-a.md");
+    let copie = m.dir.join("comptes").join(&b).join("vault/reference");
+    std::fs::create_dir_all(&copie).unwrap();
+    std::fs::copy(&source, copie.join("note-a.md")).unwrap();
+    let lancer = |args: &[&str]| {
+        let config = m.config.clone();
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        async move {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let mut out = Vec::new();
+            let r = dashu::memoire::cli::executer(&config, &args, &mut out).await;
+            (r, String::from_utf8(out).unwrap())
+        }
+    };
+    let (r, out) = lancer(&["reindexer", &b]).await;
+    r.unwrap();
+    assert!(out.contains("1 notes"), "{out}");
+    // Un identifiant invalide ou `principal` : refusé.
+    for mauvais in ["principal", "..", "0123456789ABCDEF"] {
+        assert!(
+            lancer(&["reindexer", mauvais]).await.0.is_err(),
+            "{mauvais}"
+        );
+    }
+    // Un locataire sans dossier (restauration d'un supprimé) : dossiers et
+    // index recréés, vides.
+    let neuf = "0123456789abcdef";
+    let (r, out) = lancer(&["reindexer", neuf]).await;
+    r.unwrap();
+    assert!(out.contains("0 notes"), "{out}");
+    assert!(m.dir.join("comptes").join(neuf).join("index.db").is_file());
+}

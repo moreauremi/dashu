@@ -84,8 +84,8 @@ grep -qxF 'ExecStart=/usr/local/bin/dashu memoire' deploy/memoire/memoire.servic
 grep -qxF 'Restart=on-failure' deploy/memoire/memoire.service || fail "memoire.service : Restart=on-failure"
 grep -qxF 'MemoryMax=1536M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=1536M"
 grep -qxF 'MemoryHigh=1280M' deploy/memoire/memoire.service || fail "memoire.service : MemoryHigh=1280M"
-grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs' deploy/memoire/hardening.conf ||
-  fail "hardening.conf : ReadWritePaths doit être exactement l'index, le vault et les runs"
+grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs /srv/memoire/comptes' deploy/memoire/hardening.conf ||
+  fail "hardening.conf : ReadWritePaths doit être exactement l'index, le vault, les runs et les locataires"
 for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes RestrictSUIDSGID=yes \
   PrivateDevices=yes ProtectKernelTunables=yes ProtectKernelModules=yes ProtectControlGroups=yes \
   SystemCallFilter=@system-service SystemCallErrorNumber=EPERM IPAddressDeny=any IPAddressAllow=localhost UMask=0027; do
@@ -411,6 +411,89 @@ if command -v rsync >/dev/null 2>&1; then
   fi
   [ -z "$(find "$MEMOIRE_BACKUP_DIR" -name '*.partiel')" ] || fail "un instantané partiel est resté"
   if bash deploy/memoire/memoire-backup vault pas-un-horodatage 2>/dev/null; then fail "horodatage invalide accepté"; fi
+  # Les locataires (SPEC « Cycle de vie », exigence 15) : un instantané des
+  # vaults sans index ni runs, 30 jours de garde, et la restauration d'un seul
+  # locataire sans toucher aux autres ni à principal.
+  export MEMOIRE_COMPTES_DIR="$TMP/comptes" MEMOIRE_LOCK="$TMP/verrou"
+  LA=0123456789abcdef
+  LB=fedcba9876543210
+  mkdir -p "$MEMOIRE_COMPTES_DIR/$LA/vault/user" "$MEMOIRE_COMPTES_DIR/$LA/runs" "$MEMOIRE_COMPTES_DIR/$LB/vault/user"
+  echo "a1" >"$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md"
+  echo "b1" >"$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md"
+  echo "index" >"$MEMOIRE_COMPTES_DIR/$LA/index.db"
+  echo "wal" >"$MEMOIRE_COMPTES_DIR/$LA/index.db-wal"
+  bash deploy/memoire/memoire-backup comptes 2026-12-01_034500 >/dev/null
+  C1="$MEMOIRE_BACKUP_DIR/comptes-2026-12-01_034500"
+  [ -f "$C1/$LA/vault/user/a.md" ] && [ -f "$C1/$LB/vault/user/b.md" ] || fail "les vaults des locataires ne sont pas dans l'instantané"
+  [ ! -e "$C1/$LA/index.db" ] && [ ! -e "$C1/$LA/index.db-wal" ] && [ ! -e "$C1/$LA/runs" ] || fail "l'index ou les runs d'un locataire sont dans l'instantané"
+  echo "b2" >"$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md"
+  bash deploy/memoire/memoire-backup comptes 2026-12-02_034500 >/dev/null
+  C2="$MEMOIRE_BACKUP_DIR/comptes-2026-12-02_034500"
+  [ "$(inode "$C1/$LA/vault/user/a.md")" = "$(inode "$C2/$LA/vault/user/a.md")" ] || fail "comptes : fichier inchangé recopié (pas de lien dur)"
+  [ "$(cat "$C1/$LB/vault/user/b.md")" = b1 ] && [ "$(cat "$C2/$LB/vault/user/b.md")" = b2 ] || fail "comptes : les nuits se mélangent"
+  # Garde de 30 jours : un instantané plus vieux (et une copie « avant
+  # restauration ») disparaît, un de 29 jours reste.
+  mkdir -p "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500"
+  touch -d '31 days ago' "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500"
+  touch -d '29 days ago' "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500"
+  bash deploy/memoire/memoire-backup comptes 2026-12-03_034500 >/dev/null
+  [ ! -e "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" ] && [ ! -e "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500" ] ||
+    fail "comptes : un instantané de plus de 30 jours est resté"
+  [ -d "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500" ] && [ -d "$C1" ] || fail "comptes : un instantané récent a été effacé"
+  if bash deploy/memoire/memoire-backup comptes pas-un-horodatage 2>/dev/null; then fail "comptes : horodatage invalide accepté"; fi
+
+  # Restauration d'un seul locataire, avec de faux systemctl, runuser, curl,
+  # id (root), install et chown (l'utilisateur memoire n'existe pas ici).
+  REEL_INSTALL="$(command -v install)"
+  FAUX="$TMP/faux"
+  mkdir -p "$FAUX"
+  for faux in systemctl runuser; do
+    printf '#!/bin/sh\necho "%s $*" >>"%s/journal"\n' "$faux" "$FAUX" >"$FAUX/$faux"
+  done
+  printf '#!/bin/sh\nexit 0\n' >"$FAUX/curl"
+  printf '#!/bin/sh\nexit 0\n' >"$FAUX/chown"
+  printf '#!/bin/sh\n[ "$1" = -u ] && echo 0 || echo root\n' >"$FAUX/id"
+  printf '#!/usr/bin/env bash\na=(); while [ $# -gt 0 ]; do case "$1" in -o|-g) shift 2 ;; *) a+=("$1"); shift ;; esac; done\nexec %s "${a[@]}"\n' "$REEL_INSTALL" >"$FAUX/install"
+  chmod +x "$FAUX"/*
+  # Comme pour memoire-admin : sans la ligne qui met les chemins du système en
+  # tête du PATH, pour que les faux passent devant les vrais.
+  sed '/^export PATH=/d' deploy/memoire/memoire-restore >"$TMP/memoire-restore"
+  restaurer() { PATH="$FAUX:$PATH" bash "$TMP/memoire-restore" "$@"; }
+  mkdir -p "$MEMOIRE_VAULT_DIR/user"
+  echo "principal" >"$MEMOIRE_VAULT_DIR/user/p.md"
+  echo "a2" >"$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md"
+  echo "neuve" >"$MEMOIRE_COMPTES_DIR/$LA/vault/user/nouvelle.md"
+  echo "b3" >"$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md"
+  # Refus : principal, identifiants et horodatages invalides, sauvegarde absente,
+  # instantané en lien symbolique ; rien n'est touché.
+  for mauvais in principal ../x 0123456789ABCDEF 0123456789abcde; do
+    if restaurer --locataire "$mauvais" 2026-12-01_034500 >/dev/null 2>&1; then fail "restauration d'un locataire invalide : $mauvais"; fi
+  done
+  if restaurer --locataire "$LA" pas-un-horodatage >/dev/null 2>&1; then fail "restauration : horodatage invalide accepté"; fi
+  if restaurer --locataire "$LA" 2030-01-01_000000 >/dev/null 2>&1; then fail "restauration : sauvegarde absente acceptée"; fi
+  ln -s "$C1" "$MEMOIRE_BACKUP_DIR/comptes-2026-12-09_034500"
+  if restaurer --locataire "$LA" 2026-12-09_034500 >/dev/null 2>&1; then fail "restauration : instantané en lien symbolique accepté"; fi
+  rm "$MEMOIRE_BACKUP_DIR/comptes-2026-12-09_034500"
+  [ "$(cat "$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md")" = a2 ] || fail "un refus a touché au locataire"
+  [ ! -e "$FAUX/journal" ] || fail "un refus a arrêté le service"
+  restaurer --locataire "$LA" >"$TMP/liste.log"
+  grep -q '2026-12-02_034500' "$TMP/liste.log" && grep -q '2026-12-01_034500' "$TMP/liste.log" || fail "la liste des sauvegardes du locataire est incomplète"
+  restaurer --locataire "$LA" 2026-12-01_034500 >"$TMP/restauration.log" || fail "restauration d'un locataire : $(cat "$TMP/restauration.log")"
+  [ "$(cat "$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md")" = a1 ] || fail "la note du locataire n'est pas revenue"
+  [ ! -e "$MEMOIRE_COMPTES_DIR/$LA/vault/user/nouvelle.md" ] || fail "une note écrite depuis est restée"
+  [ ! -e "$MEMOIRE_COMPTES_DIR/$LA/index.db" ] && [ ! -e "$MEMOIRE_COMPTES_DIR/$LA/index.db-wal" ] || fail "l'ancien index est resté"
+  [ "$(cat "$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md")" = b3 ] || fail "la restauration a touché un autre locataire"
+  [ "$(cat "$MEMOIRE_VAULT_DIR/user/p.md")" = principal ] || fail "la restauration a touché principal"
+  grep -qxF 'systemctl stop memoire' "$FAUX/journal" && grep -qxF 'systemctl start memoire' "$FAUX/journal" || fail "le service n'a pas été arrêté puis relancé"
+  grep -q "memoire reindexer .* sh $LA\$" "$FAUX/journal" && ! grep -q "$LB" "$FAUX/journal" || fail "seul l'index du locataire restauré doit être refait"
+  AVANT="$(find "$MEMOIRE_BACKUP_DIR" -maxdepth 1 -name 'comptes-avant-restauration-*' -newer "$C2")"
+  [ "$(cat "$AVANT/$LA/vault/user/nouvelle.md")" = neuve ] || fail "l'état d'avant la restauration n'est pas gardé"
+  # Un locataire supprimé revient (dossier recréé).
+  rm -rf "${MEMOIRE_COMPTES_DIR:?}/$LA"
+  restaurer --locataire "$LA" 2026-12-01_034500 >/dev/null || fail "restauration d'un locataire supprimé"
+  [ "$(cat "$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md")" = a1 ] || fail "le locataire supprimé n'est pas revenu"
+  unset MEMOIRE_COMPTES_DIR MEMOIRE_LOCK
+  echo "locataires : ok"
   unset MEMOIRE_VAULT_DIR MEMOIRE_BACKUP_DIR
   rm -rf "$TMP"
   echo "instantanés : ok"
@@ -529,10 +612,10 @@ publier "$ARCHIVE"
 etape "1. Installation (sans Tailscale)"
 bash deploy/memoire/install.sh --sans-tailscale --archive "$ARCHIVE"
 id memoire >/dev/null 2>&1 || fail "l'utilisateur memoire n'existe pas"
-for d in /var/lib/memoire /srv/memoire/vault /srv/memoire/runs /var/backups/memoire /etc/memoire; do
+for d in /var/lib/memoire /srv/memoire/vault /srv/memoire/runs /srv/memoire/comptes /var/backups/memoire /etc/memoire; do
   [ -d "$d" ] || fail "dossier $d absent"
 done
-[ "$(stat -c '%U' /srv/memoire/vault /srv/memoire/runs /var/lib/memoire | sort -u)" = memoire ] ||
+[ "$(stat -c '%U' /srv/memoire/vault /srv/memoire/runs /srv/memoire/comptes /var/lib/memoire | sort -u)" = memoire ] ||
   fail "les dossiers de données doivent appartenir à memoire"
 # Les sauvegardes sont à root, 0700 : memoire n'y lit ni n'y écrit rien.
 [ "$(stat -c '%U:%G %a' /var/backups/memoire)" = "root:root 700" ] || fail "/var/backups/memoire doit être root:root 0700"

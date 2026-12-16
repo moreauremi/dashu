@@ -4,6 +4,18 @@
 #   memoire-restore              liste les sauvegardes, la plus récente en premier
 #   memoire-restore <fichier>    restaure ce fichier d'index (nom dans
 #                                /var/backups/memoire, ou chemin complet)
+#   memoire-restore --locataire <id>                 liste les sauvegardes de ce locataire
+#   memoire-restore --locataire <id> <horodatage>    restaure ce seul locataire
+#
+# Un seul locataire (SPEC « Cycle de vie ») : son vault revient de
+# comptes-<horodatage> (voir memoire-backup), son index est refait d'après ce
+# vault (`dashu memoire reindexer <id>`). Ni principal, ni les autres
+# locataires ne sont touchés ; le service s'arrête le temps de l'opération.
+# L'état d'avant est gardé dans comptes-avant-restauration-<horodatage> (30
+# jours). Pour un locataire supprimé, le dossier est recréé : il n'a plus de
+# compte dashu, la ligne memoire_locataires n'est pas remise (les notes se
+# récupèrent par zip ou à la main). Jamais principal : restaurer principal,
+# c'est la restauration ci-dessus.
 #
 # Une sauvegarde de la nuit (index-<horodatage>.db) a son vault, copié le même
 # soir (vault-<horodatage>) : les deux reviennent ensemble, et le vault actuel
@@ -35,6 +47,8 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
 DIR="${MEMOIRE_BACKUP_DIR:-/var/backups/memoire}"
 VAULT="${MEMOIRE_VAULT_DIR:-/srv/memoire/vault}"
+COMPTES="${MEMOIRE_COMPTES_DIR:-/srv/memoire/comptes}"
+LOCK="${MEMOIRE_LOCK:-/run/memoire-maintenance.lock}"
 DB=/var/lib/memoire/index.db
 
 # Le binaire de l'index tourne sous l'utilisateur memoire, qui ne doit rien
@@ -110,6 +124,89 @@ put_in_place() { # put_in_place <index> [<dossier du vault>]
   systemctl start memoire
 }
 
+# Remplace le vault d'un locataire par un dossier de sauvegarde, service
+# arrêté, puis refait son index (jamais celui des autres).
+remplacer_locataire() { # remplacer_locataire <id> <vault de la sauvegarde>
+  local id="$1" src="$2" base="$COMPTES/$1"
+  systemctl stop memoire
+  install -d -o memoire -g memoire -m 750 "$COMPTES" "$base" "$base/vault" "$base/runs"
+  rsync -a --no-D --safe-links --delete --exclude '/lost+found/' "$src/" "$base/vault/"
+  chown -R memoire:memoire "$base"
+  rm -f "$base/index.db" "$base/index.db-wal" "$base/index.db-shm"
+  # $1, ci-dessous, est celui de sh -c, pas de ce script.
+  # shellcheck disable=SC2016
+  runuser -u memoire -- sh -c 'set -a; . /etc/memoire/memoire.env; exec /usr/local/bin/dashu memoire reindexer "$1"' sh "$id" ||
+    echo "La reconstruction de l'index du locataire a échoué (voir ci-dessus)." >&2
+  systemctl reset-failed memoire 2>/dev/null || true
+  systemctl start memoire
+}
+
+restaurer_locataire() { # restaurer_locataire <id> [<horodatage>]
+  local id="$1" stamp="${2:-}" src safe d
+  [[ "$id" =~ ^[0-9a-f]{16}$ ]] || {
+    echo "usage : memoire-restore --locataire <identifiant, 16 chiffres hexadécimaux> [<AAAA-MM-JJ_HHMMSS>] (jamais principal)" >&2
+    exit 2
+  }
+  if [ -z "$stamp" ]; then
+    echo "Sauvegardes du locataire $id (la plus récente en premier) :"
+    for d in $(find "$DIR" -mindepth 1 -maxdepth 1 -type d -name 'comptes-[0-9]*' 2>/dev/null | sort -r); do
+      [ -d "$d/$id/vault" ] && echo "  ${d##*/comptes-}"
+    done
+    echo "Restaurer : memoire-restore --locataire $id <horodatage>"
+    exit 0
+  fi
+  [[ "$stamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]] || {
+    echo "Horodatage invalide : $stamp (AAAA-MM-JJ_HHMMSS)." >&2
+    exit 2
+  }
+  [ "$(id -u)" -eq 0 ] || {
+    echo "À lancer en root (sudo memoire-restore …)." >&2
+    exit 1
+  }
+  src="$DIR/comptes-$stamp/$id/vault"
+  if [ -L "$DIR/comptes-$stamp" ] || [ -L "$DIR/comptes-$stamp/$id" ] || [ -L "$src" ] || [ -L "$COMPTES/$id" ]; then
+    echo "Un chemin de cette restauration est un lien symbolique : refusé, rien n'a été touché." >&2
+    exit 1
+  fi
+  [ -d "$src" ] || {
+    echo "Pas de sauvegarde de $id à cette date : memoire-restore --locataire $id" >&2
+    exit 2
+  }
+  command -v rsync >/dev/null || {
+    echo "rsync manque : apt-get install rsync" >&2
+    exit 4
+  }
+  exec 9>"$LOCK"
+  flock -n 9 || {
+    echo "Une autre opération (mise à jour ou restauration) est en cours : attends qu'elle se termine." >&2
+    exit 1
+  }
+  # L'état actuel de ce locataire est mis de côté : c'est lui qu'on remet pour tout annuler.
+  safe=""
+  if [ -d "$COMPTES/$id/vault" ]; then
+    safe="$DIR/comptes-avant-restauration-$(date +%F_%H%M%S)"
+    rsync -a --no-D --safe-links "$COMPTES/$id/vault/" "$safe/$id/vault/"
+    echo "État actuel de $id mis de côté : $(basename "$safe")"
+  fi
+  remplacer_locataire "$id" "$src"
+  if healthy; then
+    echo "Restauration terminée : le locataire $id est revenu à la sauvegarde $stamp."
+    [ -z "$safe" ] || echo "Son état d'avant : $safe/$id/vault"
+    exit 0
+  fi
+  echo "Le service ne répond pas après cette restauration." >&2
+  if [ -n "$safe" ]; then
+    remplacer_locataire "$id" "$safe/$id/vault"
+    healthy && echo "État d'avant remis en place, le service répond." >&2
+  fi
+  echo "Regarde journalctl -u memoire -n 50." >&2
+  exit 1
+}
+
+if [ "${1:-}" = --locataire ]; then
+  restaurer_locataire "${2:-}" "${3:-}"
+fi
+
 if [ "$#" -eq 0 ]; then
   echo "Sauvegardes disponibles (la plus récente en premier ; « + vault » : les notes de"
   echo "ce soir-là reviennent avec l'index) :"
@@ -144,7 +241,7 @@ command -v rsync >/dev/null || {
   exit 4
 }
 # Une seule opération de maintenance à la fois (mise à jour, restauration).
-exec 9>/run/memoire-maintenance.lock
+exec 9>"$LOCK"
 flock -n 9 || {
   echo "Une autre opération (mise à jour ou restauration) est en cours : attends qu'elle se termine." >&2
   exit 1

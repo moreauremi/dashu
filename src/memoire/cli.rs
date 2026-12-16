@@ -18,7 +18,7 @@
 //!   moyen côté serveur : ni MCP ni l'API n'épinglent, pour qu'une note
 //!   piégée ne s'installe pas au début de toutes les sessions. Marche
 //!   service arrêté ou non (le balayage suivant le prend en compte) ;
-//! * `dashu memoire reindexer` : reconstruit notes, liens, recherche et runs
+//! * `dashu memoire reindexer [<id>]` (sans identifiant : `principal`) : reconstruit notes, liens, recherche et runs
 //!   à partir des fichiers ; jetons, relevés de quota et révisions restent,
 //!   les compteurs de lecture repartent de zéro. Marche service arrêté ;
 //! * `dashu memoire modele verifier <dossier>` : contrôle les SHA-256 des
@@ -53,7 +53,7 @@ const USAGE: &str = "usage :
   dashu memoire locataire supprimer <id>          supprime un locataire et tout son dossier (irréversible)
   dashu memoire epingler <slug>                   épingle une note (jamais par MCP)
   dashu memoire desepingler <slug>                la désépingle
-  dashu memoire reindexer                         reconstruit l'index depuis le vault et les runs
+  dashu memoire reindexer [<id>]                  reconstruit l'index depuis le vault et les runs (ou celui d'un locataire)
   dashu memoire modele verifier <dossier>         contrôle les SHA-256 du modèle de vecteurs
   dashu memoire modele etat                       morceaux, vecteurs calculés et en attente
   dashu memoire modele encoder <dossier> <texte>  encode le texte tel quel (préfixe query: ou passage:)";
@@ -197,6 +197,22 @@ pub async fn executer(
             writeln!(
                 out,
                 "Index reconstruit : {} notes, {} retirées, {nb_runs} runs.",
+                bilan.indexees, bilan.retirees
+            )?;
+            Ok(())
+        }
+        ["reindexer", id] => {
+            // Un locataire : son index est refait d'après son vault (restauration).
+            let l = Locataire::valider(id).map_err(anyhow::Error::msg)?;
+            serveur::espace::preparer_locataire(&config.racine, &l).await?;
+            let (vault, _) = l.chemins(&config.racine).expect("pas principal");
+            let index = l.index(&config.racine).expect("pas principal");
+            let pool = index::ouvrir(&format!("sqlite://{}", index.display())).await?;
+            let bilan =
+                index::synchroniser(&pool, &Vault::new(&vault), true, crate::time::now()).await?;
+            writeln!(
+                out,
+                "Index du locataire {id} reconstruit : {} notes, {} retirées.",
                 bilan.indexees, bilan.retirees
             )?;
             Ok(())

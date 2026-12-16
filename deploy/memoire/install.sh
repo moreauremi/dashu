@@ -148,7 +148,7 @@ utilisateur_et_dossiers() {
   id memoire >/dev/null 2>&1 || useradd --system --home-dir /var/lib/memoire --shell /usr/sbin/nologin memoire
   # /srv/memoire reste à root ; seuls les dossiers de données sont à memoire.
   install -d -m 755 /srv/memoire /etc/memoire
-  install -d -o memoire -g memoire -m 750 /var/lib/memoire /srv/memoire/vault /srv/memoire/runs
+  install -d -o memoire -g memoire -m 750 /var/lib/memoire /srv/memoire/vault /srv/memoire/runs /srv/memoire/comptes
   # Les sauvegardes sont à root (0700) : memoire, qui écrit dans le vault, ne
   # doit ni y lire ni y poser de lien que root suivrait en restaurant. Une
   # installation d'avant ce réglage les avait à memoire : root les reprend

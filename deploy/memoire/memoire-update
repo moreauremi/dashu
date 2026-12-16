@@ -127,6 +127,9 @@ sauvegarder_index() { # sauvegarder_index <destination, dans $DIR>
 installer_unites() {
   local d="$1"
   install -m 644 "$d/memoire.service" "$d/memoire-backup.service" "$d/memoire-backup.timer" /etc/systemd/system/
+  # Les locataires (hardening.conf l'ouvre en écriture) : le dossier doit exister
+  # avant le démarrage, sinon systemd refuse de lancer le service.
+  install -d -o memoire -g memoire -m 750 /srv/memoire/comptes
   install -d /etc/systemd/system/memoire.service.d
   install -m 644 "$d/hardening.conf" /etc/systemd/system/memoire.service.d/
   systemctl daemon-reload
