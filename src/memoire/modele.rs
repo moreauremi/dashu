@@ -175,7 +175,8 @@ impl FromStr for NoteType {
 // ---------------------------------------------------------------------
 
 /// Ce qu'un jeton a le droit de faire. L'ordre compte : écriture ⊇ journal ⊇
-/// lecture.
+/// lecture. `Service` est à part : il n'inclut aucune autre portée (ni n'est
+/// inclus) ; il sert seulement à agir chez un locataire autre que `principal`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
@@ -185,11 +186,16 @@ pub enum Scope {
     Journal,
     /// Tout, y compris écrire, modifier et archiver des notes.
     Ecriture,
+    /// Le jeton de service de dashu : un locataire non `principal`.
+    Service,
 }
 
 impl Scope {
     /// Cette portée suffit-elle pour une action qui demande `needed` ?
     pub fn allows(self, needed: Scope) -> bool {
+        if self == Scope::Service || needed == Scope::Service {
+            return self == needed;
+        }
         self >= needed
     }
 
@@ -198,6 +204,7 @@ impl Scope {
             Scope::Lecture => "lecture",
             Scope::Journal => "journal",
             Scope::Ecriture => "ecriture",
+            Scope::Service => "service",
         }
     }
 }
@@ -217,8 +224,9 @@ impl FromStr for Scope {
             "lecture" => Ok(Scope::Lecture),
             "journal" => Ok(Scope::Journal),
             "ecriture" | "écriture" => Ok(Scope::Ecriture),
+            "service" => Ok(Scope::Service),
             _ => Err(format!(
-                "portée inconnue « {s} » (attendu : lecture, journal, ecriture)"
+                "portée inconnue « {s} » (attendu : lecture, journal, ecriture, service)"
             )),
         }
     }
@@ -998,6 +1006,13 @@ mod tests {
         assert!(Scope::Lecture.allows(Scope::Lecture));
         assert!(!Scope::Lecture.allows(Scope::Journal));
         assert!(!Scope::Lecture.allows(Scope::Ecriture));
+        // `service` n'inclut rien et n'est inclus par rien.
+        assert!(Scope::Service.allows(Scope::Service));
+        for autre in [Scope::Lecture, Scope::Journal, Scope::Ecriture] {
+            assert!(!Scope::Service.allows(autre));
+            assert!(!autre.allows(Scope::Service));
+        }
+        assert_eq!("service".parse::<Scope>().unwrap(), Scope::Service);
         assert_eq!("écriture".parse::<Scope>().unwrap(), Scope::Ecriture);
         assert_eq!("journal".parse::<Scope>().unwrap(), Scope::Journal);
         assert!("admin".parse::<Scope>().is_err());

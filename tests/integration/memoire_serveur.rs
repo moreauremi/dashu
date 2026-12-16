@@ -804,6 +804,80 @@ async fn portees_lecture_et_journal() {
     }
 }
 
+/// Brique 2 du multi-locataire : la portée `service` exige `X-Memoire-Locataire`
+/// (400 absent ou invalide, 403 `principal`) et, tant que les routes n'utilisent
+/// pas le locataire, est refusée partout ; les autres portées refusent l'en-tête.
+#[tokio::test]
+async fn portee_service_et_en_tete_de_locataire() {
+    let m = Mem::new().await;
+    let service = index::creer_jeton(&m.service.pool, "dashu-service", Scope::Service, 0)
+        .await
+        .unwrap();
+    let appeler = |jeton: &str, locataire: Option<&str>| {
+        let mut req = Request::builder()
+            .uri("/api/notes")
+            .header(header::AUTHORIZATION, format!("Bearer {jeton}"));
+        if let Some(l) = locataire {
+            req = req.header("X-Memoire-Locataire", l);
+        }
+        m.envoyer(req.body(Body::empty()).unwrap())
+    };
+    // Sans en-tête, ou avec une valeur qui n'est pas un locataire : 400.
+    assert_eq!(
+        appeler(&service, None).await.status,
+        StatusCode::BAD_REQUEST
+    );
+    for mauvais in [
+        "..",
+        "../principal",
+        "ABCDEF0123456789",
+        "0123456789abcde",
+        "0123456789abcdef0",
+        "Principal",
+        "",
+    ] {
+        let r = appeler(&service, Some(mauvais)).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{mauvais:?}");
+    }
+    // `principal` : 403, même texte que le 400 (rien sur les locataires).
+    let sans = appeler(&service, None).await;
+    let principal = appeler(&service, Some("principal")).await;
+    assert_eq!(principal.status, StatusCode::FORBIDDEN);
+    assert_eq!(principal.texte(), sans.texte());
+    // Identifiant valide : refus total tant que les routes l'ignorent.
+    let r = appeler(&service, Some("0123456789abcdef")).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(r.texte().contains("pas encore disponible"));
+    // Pas de jeton `service` valide ailleurs que sur `/health`.
+    for jeton in [&m.ecriture, &m.journal, &m.lecture] {
+        assert_eq!(appeler(jeton, None).await.status, StatusCode::OK);
+        // Une autre portée avec l'en-tête : refusée, même `principal`.
+        for l in ["0123456789abcdef", "principal", ".."] {
+            assert_eq!(
+                appeler(jeton, Some(l)).await.status,
+                StatusCode::BAD_REQUEST
+            );
+        }
+    }
+}
+
+/// Les jetons existants (créés sans locataire) agissent chez `principal`.
+#[tokio::test]
+async fn jetons_existants_agissent_chez_principal() {
+    let m = Mem::new().await;
+    for (jeton, nom, portee) in [
+        (&m.ecriture, "claude", Scope::Ecriture),
+        (&m.journal, "claude-auto", Scope::Journal),
+        (&m.lecture, "dashu", Scope::Lecture),
+    ] {
+        let (n, p, l) = index::authentifier(&m.service.pool, jeton, 1)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!((n.as_str(), p, l.as_str()), (nom, portee, "principal"));
+    }
+}
+
 /// `dashu memoire modele …` : sans fichiers (ni, avant l'étape 2,
 /// d'empreintes figées), le modèle est refusé ; l'usage les cite.
 #[tokio::test]

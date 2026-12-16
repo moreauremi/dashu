@@ -47,6 +47,7 @@ use tower_governor::governor::GovernorConfigBuilder;
 use tower_governor::key_extractor::KeyExtractor;
 
 use super::index;
+use super::locataire::Locataire;
 use super::modele::{PORT_DEFAUT, RESCAN_SECONDES, RUNS_QUOTA_OCTETS, RUNS_RETENTION_JOURS, Scope};
 use super::quota::{self, GardeComptes};
 use super::runs;
@@ -370,7 +371,13 @@ async fn arret() {
 pub struct Jeton {
     pub nom: String,
     pub scope: Scope,
+    /// Le locataire où ce jeton agit : celui de la colonne `tokens.locataire`,
+    /// ou, pour la portée `service`, celui de l'en-tête `X-Memoire-Locataire`.
+    pub locataire: Locataire,
 }
+
+/// L'en-tête que la portée `service` doit porter, et que les autres refusent.
+const EN_TETE_LOCATAIRE: &str = "x-memoire-locataire";
 
 impl Jeton {
     /// 403 si la portée ne suffit pas.
@@ -413,8 +420,23 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
         return non_autorise();
     };
     match index::authentifier(&service.pool, presente, crate::time::now()).await {
-        Ok(Some((nom, scope))) => {
-            req.extensions_mut().insert(Jeton { nom, scope });
+        Ok(Some((nom, scope, colonne))) => {
+            let locataire = match locataire_de_la_requete(req.headers(), scope, colonne) {
+                Ok(l) => l,
+                Err(refus) => return refus,
+            };
+            tracing::debug!(jeton = %nom, locataire = locataire.as_str(), "jeton accepté");
+            // raccourci : refus total de la portée service, à retirer à la brique 3
+            // (les routes n'utilisent pas encore le locataire : un jeton service
+            // lirait `principal` par erreur).
+            if scope == Scope::Service {
+                return http_error(StatusCode::FORBIDDEN, "pas encore disponible");
+            }
+            req.extensions_mut().insert(Jeton {
+                nom,
+                scope,
+                locataire,
+            });
             next.run(req).await
         }
         Ok(None) => {
@@ -425,6 +447,38 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
             tracing::error!("authentification : {error}");
             http_error(StatusCode::INTERNAL_SERVER_ERROR, "erreur interne")
         }
+    }
+}
+
+/// Le locataire d'un appel. Portée `service` : l'en-tête est obligatoire et
+/// validé (400 sinon), `principal` est refusé (403), avec le même message
+/// dans les deux cas pour ne rien révéler des locataires. Autre portée :
+/// le locataire de la colonne, et l'en-tête est refusé (400).
+#[allow(clippy::result_large_err)]
+fn locataire_de_la_requete(
+    headers: &axum::http::HeaderMap,
+    scope: Scope,
+    colonne: Locataire,
+) -> Result<Locataire, Response> {
+    const MESSAGE: &str = "locataire absent ou refusé";
+    let mut valeurs = headers.get_all(EN_TETE_LOCATAIRE).iter();
+    let (premiere, autre) = (valeurs.next(), valeurs.next());
+    if scope != Scope::Service {
+        return match premiere {
+            None => Ok(colonne),
+            Some(_) => Err(http_error(StatusCode::BAD_REQUEST, MESSAGE)),
+        };
+    }
+    let locataire = match (premiere, autre) {
+        (Some(v), None) => v.to_str().ok().and_then(|v| Locataire::valider(v).ok()),
+        _ => None,
+    };
+    match locataire {
+        None => Err(http_error(StatusCode::BAD_REQUEST, MESSAGE)),
+        Some(l) if l.as_str() == Locataire::PRINCIPAL => {
+            Err(http_error(StatusCode::FORBIDDEN, MESSAGE))
+        }
+        Some(l) => Ok(l),
     }
 }
 

@@ -19,6 +19,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{SqliteConnection, SqlitePool};
 
 use super::liens;
+use super::locataire::Locataire;
 use super::modele::{
     Frontmatter, Graphe, JETON_PREFIXE, Lien, Noeud, NoteResume, NoteType, REVISIONS_GARDEES,
     Retrolien, Scope,
@@ -833,25 +834,26 @@ pub async fn revoquer_jeton(pool: &SqlitePool, nom: &str) -> sqlx::Result<bool> 
     Ok(done.rows_affected() > 0)
 }
 
-/// Le nom et la portée d'un jeton présenté, `None` s'il est inconnu ou
-/// révoqué. `last_used_at` est écrit au plus une fois par minute.
+/// Le nom, la portée et le locataire d'un jeton présenté, `None` s'il est
+/// inconnu ou révoqué (ou si son locataire stocké est invalide). `last_used_at` est écrit au plus une fois par minute.
 pub async fn authentifier(
     pool: &SqlitePool,
     presente: &str,
     now: i64,
-) -> sqlx::Result<Option<(String, Scope)>> {
+) -> sqlx::Result<Option<(String, Scope, Locataire)>> {
     if !forme_de_jeton(presente) {
         return Ok(None);
     }
-    let row: Option<(i64, String, String)> =
-        sqlx::query_as("SELECT id, name, scope FROM tokens WHERE token_hash = ?")
+    let row: Option<(i64, String, String, String)> =
+        sqlx::query_as("SELECT id, name, scope, locataire FROM tokens WHERE token_hash = ?")
             .bind(hash_jeton(presente))
             .fetch_optional(pool)
             .await?;
-    let Some((id, name, scope)) = row else {
+    let Some((id, name, scope, locataire)) = row else {
         return Ok(None);
     };
-    let Ok(scope) = scope.parse::<Scope>() else {
+    let (Ok(scope), Ok(locataire)) = (scope.parse::<Scope>(), Locataire::valider(&locataire))
+    else {
         return Ok(None);
     };
     sqlx::query(
@@ -862,7 +864,7 @@ pub async fn authentifier(
     .bind(now - 60)
     .execute(pool)
     .await?;
-    Ok(Some((name, scope)))
+    Ok(Some((name, scope, locataire)))
 }
 
 #[cfg(test)]
@@ -897,5 +899,46 @@ mod tests {
         assert_eq!(hash_jeton(&j).len(), 64);
         assert!(nom_de_jeton_valide("claude-auto"));
         assert!(!nom_de_jeton_valide("Claude"));
+    }
+
+    /// La migration 0007 garde les jetons d'avant (identifiant, portée) et
+    /// les met chez `principal` ; elle accepte ensuite la portée `service`.
+    #[tokio::test]
+    async fn migration_0007_garde_les_jetons_existants() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let mut avant = sqlx::migrate!("./migrations_memoire");
+        let toutes = avant.migrations.to_vec();
+        avant.migrations = toutes.iter().filter(|m| m.version < 7).cloned().collect();
+        avant.run(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO tokens (id, name, scope, token_hash, created_at) VALUES (42, 'ancien', 'ecriture', 'h', 5)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::migrate!("./migrations_memoire")
+            .run(&pool)
+            .await
+            .unwrap();
+        let row: (i64, String, String, i64, String) =
+            sqlx::query_as("SELECT id, name, scope, created_at, locataire FROM tokens")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            row,
+            (
+                42,
+                "ancien".into(),
+                "ecriture".into(),
+                5,
+                "principal".into()
+            )
+        );
+        creer_jeton(&pool, "svc", Scope::Service, 0).await.unwrap();
     }
 }
