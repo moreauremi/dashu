@@ -258,7 +258,7 @@ pub async fn page(
 /// l'espace, ou ceux de tous les espaces si `overview` ; cours des flux iCal
 /// et événements de dashu (vue `agenda_items`). Un événement venu d'un
 /// autre espace porte le nom et la couleur de cet espace.
-async fn events_between(
+pub(crate) async fn events_between(
     db: &SqlitePool,
     user: i64,
     space: i64,

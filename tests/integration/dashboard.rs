@@ -312,6 +312,88 @@ async fn widget_calendrier() {
     assert!(taff.body.contains("Aucun agenda"));
 }
 
+/// Widget « Mois » : jours chargés, aujourd'hui marqué, Perso qui réunit les
+/// espaces ; ajouté au catalogue seulement.
+#[tokio::test]
+async fn widget_mois() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    // Au catalogue (trois tailles), pas dans la disposition par défaut.
+    let page = alice.get("/").await;
+    assert!(
+        page.body
+            .contains("data-dash-pick data-kind=\"month\" data-w=\"2\" data-h=\"2\"")
+    );
+    assert!(!widgets(&page.body).iter().any(|(k, _)| k == "month"));
+
+    // Sans événement : le mois, aujourd'hui marqué et lisible sans la couleur.
+    let empty = alice.get_fragment("/e/perso/widgets/month?w=2&h=2").await;
+    assert_eq!(empty.status, StatusCode::OK);
+    assert!(empty.body.contains("aria-current=\"date\""));
+    assert!(
+        empty.body.contains("(aujourd&#39;hui), aucun événement"),
+        "{}",
+        empty.body
+    );
+    assert!(empty.body.contains("href=\"/calendar?view=day&#38;date="));
+
+    // Un cours dans École, un dans Taff : Perso réunit les deux, École un seul.
+    course_today(&app, "ecole", "RESEAUX - MARTIN P.").await;
+    course_today(&app, "taff", "REUNION").await;
+    let perso = alice.get_fragment("/e/perso/widgets/month?w=2&h=2").await;
+    assert!(
+        perso.body.contains("(aujourd&#39;hui), 2 événements"),
+        "{}",
+        perso.body
+    );
+    assert_eq!(perso.body.matches("<i></i>").count(), 2);
+    let ecole = alice.get_fragment("/e/ecole/widgets/month?w=2&h=2").await;
+    assert!(
+        ecole.body.contains("(aujourd&#39;hui), 1 événement\""),
+        "{}",
+        ecole.body
+    );
+
+    // 1 × 1 : le jour et son nombre d'événements, sans grille.
+    let small = alice.get_fragment("/e/perso/widgets/month?w=1&h=1").await;
+    assert!(small.body.contains("2 événements"));
+    assert!(!small.body.contains("month-grid"));
+}
+
+/// Module Agenda coupé : plus de widget « Mois » au catalogue, fragment en 404 ;
+/// un autre compte garde le sien ; réactivé, il revient.
+#[tokio::test]
+async fn widget_mois_module_agenda_coupe() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    alice.post("/settings/modules/calendar", &[]).await;
+    let page = alice.get("/").await;
+    assert!(!page.body.contains("data-kind=\"month\""));
+    assert_eq!(
+        alice.get_fragment("/widgets/month?w=2&h=2").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(
+        bob.get("/")
+            .await
+            .body
+            .contains("data-dash-pick data-kind=\"month\"")
+    );
+    assert_eq!(
+        bob.get_fragment("/widgets/month?w=2&h=2").await.status,
+        StatusCode::OK
+    );
+    alice
+        .post("/settings/modules/calendar", &[("actif", "1")])
+        .await;
+    assert_eq!(
+        alice.get_fragment("/widgets/month?w=2&h=2").await.status,
+        StatusCode::OK
+    );
+}
+
 #[tokio::test]
 async fn ecran_de_lancement_au_chargement_seulement() {
     // Au chargement complet (adresse tapée, app ouverte), la page commence

@@ -1,0 +1,26 @@
+<div id="w-month" class="widget-body widget-month">
+  {% if compact %}
+  {% if let Some(i) = today %}
+  {% let day = days[*i] %}
+  <a class="month-today" href="{{ day.href }}" aria-label="{{ day.label }}">
+    <span class="month-num">{{ day.number }}</span>
+    <span class="month-sub">{{ title }}</span>
+    <span class="month-count">{% if day.count == 0 %}Rien de prévu{% else if day.count == 1 %}1 événement{% else %}{{ day.count }} événements{% endif %}</span>
+  </a>
+  {% endif %}
+  {% else %}
+  <div class="month-title">{{ title }}</div>
+  <div class="month-head" aria-hidden="true"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
+  <ol class="month-grid" role="list" aria-label="{{ title }}">
+    {% for _ in lead %}<li aria-hidden="true"></li>{% endfor %}
+    {% for day in days %}
+    <li>
+      <a class="month-day{% if day.today %} is-today{% endif %}" href="{{ day.href }}" aria-label="{{ day.label }}"{% if day.today %} aria-current="date"{% endif %}>
+        <span class="month-n">{{ day.number }}</span>
+        <span class="month-dots" aria-hidden="true">{% for _ in 0..day.dots %}<i></i>{% endfor %}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+</div>

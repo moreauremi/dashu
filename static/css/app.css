@@ -10270,3 +10270,126 @@ ol.setup-hint {
     font-size: var(--fs-meta);
   }
 }
+
+/* Widget Mois (étape 6b) : mini-calendrier ; aujourd'hui = pastille pleine
+   (la forme, pas seulement la couleur) ; 1 × 1 = le jour et son nombre. */
+.widget-month {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 4px 12px 12px;
+}
+
+.month-title {
+  font-size: var(--fs-label);
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.month-head,
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.month-head {
+  color: var(--text-3);
+  font-size: var(--fs-meta);
+  text-align: center;
+}
+
+ul.month-grid,
+ol.month-grid {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+.month-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--fs-label);
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+}
+
+.month-day:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.month-n {
+  display: grid;
+  place-items: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  border-radius: 999px;
+}
+
+.month-day.is-today .month-n {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.month-dots {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+}
+
+.month-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+
+.month-today {
+  display: flex;
+  margin-block: -4px -12px;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  color: var(--text);
+  text-align: center;
+  text-decoration: none;
+}
+
+.month-num {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.month-sub,
+.month-count {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.month-count {
+  text-transform: none;
+}
+
+@container dw (max-width: 300px) {
+  .widget-month {
+    padding-inline: 8px;
+  }
+}

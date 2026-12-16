@@ -15,7 +15,7 @@ use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use chrono::{NaiveDate, Timelike};
+use chrono::{Datelike, NaiveDate, Timelike};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -218,6 +218,109 @@ pub async fn calendar_widget(
     )
     .await?;
     Ok(web::html(CalendarWidget { grid, has_sources }))
+}
+
+// ---------------------------------------------------------------------
+// Widget « Mois » : mini-calendrier, les jours chargés en points
+// ---------------------------------------------------------------------
+
+struct MonthDay {
+    number: u32,
+    /// Ouvre l'Agenda à ce jour.
+    href: String,
+    /// Lu par un lecteur d'écran : « mardi 17 novembre, 2 événements ».
+    label: String,
+    count: usize,
+    /// Points affichés (3 au plus) ; le nombre exact est dans `label`.
+    dots: usize,
+    today: bool,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/_month.html")]
+struct MonthWidget {
+    /// « novembre 2026 »
+    title: String,
+    /// Cases vides avant le 1er (semaine du lundi).
+    lead: Vec<()>,
+    days: Vec<MonthDay>,
+    /// 1 × 1 (et 1 rangée) : le jour et son nombre d'événements seulement.
+    compact: bool,
+    today: Option<usize>,
+}
+
+fn count_label(count: usize) -> String {
+    match count {
+        0 => "aucun événement".to_string(),
+        1 => "1 événement".to_string(),
+        n => format!("{n} événements"),
+    }
+}
+
+/// `GET /widgets/month?w=2&h=2` : le mois en cours de l'espace actif, ou de
+/// tous les espaces depuis Perso (mêmes événements que le calendrier). Chaque
+/// jour renvoie à l'Agenda ; aujourd'hui est marqué par la forme, pas
+/// seulement par la couleur.
+pub async fn month_widget(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(size): Query<SizeQuery>,
+) -> AppResult<Response> {
+    let today = time::paris_date(time::now());
+    let first = today.with_day(1).expect("le 1er existe");
+    let next = first
+        .checked_add_months(chrono::Months::new(1))
+        .expect("mois suivant");
+    let last = next - chrono::Duration::days(1);
+    let events = calendar::events_between(
+        &state.db,
+        ctx.user.id,
+        ctx.active.id,
+        calendar::is_overview(&ctx.active),
+        first,
+        last,
+    )
+    .await?;
+
+    // Un événement compte pour chaque jour du mois qu'il touche (la fin d'une
+    // journée entière est exclusive : on retire une seconde).
+    let mut counts = vec![0usize; last.day() as usize];
+    for e in &events {
+        let from = time::paris_date(e.starts_at).max(first);
+        let to = time::paris_date((e.ends_at - 1).max(e.starts_at)).min(last);
+        let mut day = from;
+        while day <= to {
+            counts[day.day0() as usize] += 1;
+            day += chrono::Duration::days(1);
+        }
+    }
+
+    let days = (first.day()..=last.day())
+        .map(|n| {
+            let date = first.with_day(n).expect("jour du mois");
+            let count = counts[(n - 1) as usize];
+            MonthDay {
+                number: n,
+                href: format!("/calendar?view=day&date={}", date.format("%Y-%m-%d")),
+                label: format!(
+                    "{}{}, {}",
+                    time::weekday_day_month(date),
+                    if date == today { " (aujourd'hui)" } else { "" },
+                    count_label(count)
+                ),
+                count,
+                dots: count.min(3),
+                today: date == today,
+            }
+        })
+        .collect::<Vec<_>>();
+    Ok(web::html(MonthWidget {
+        title: format!("{} {}", time::month_name(first.month0()), first.year()),
+        lead: vec![(); first.weekday().num_days_from_monday() as usize],
+        compact: size.get().is_some_and(|(w, h)| w < 2 || h < 2),
+        today: days.iter().position(|d| d.today),
+        days,
+    }))
 }
 
 // ---------------------------------------------------------------------

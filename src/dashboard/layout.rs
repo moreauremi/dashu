@@ -28,7 +28,7 @@ pub struct Kind {
     pub link: Option<(&'static str, &'static str)>,
 }
 
-pub const KINDS: [Kind; 8] = [
+pub const KINDS: [Kind; 9] = [
     Kind {
         key: "calendar",
         title: "Calendrier",
@@ -102,6 +102,16 @@ pub const KINDS: [Kind; 8] = [
         icon: "link",
         min_h: 1,
         link: Some((crate::portfolio::PAGE, "Synthèses")),
+    },
+    // Ajouté au catalogue seulement : jamais dans `DEFAULT`.
+    Kind {
+        key: "month",
+        title: "Mois",
+        tool: "Agenda",
+        module: Some("calendar"),
+        icon: "calendar",
+        min_h: 1,
+        link: Some(("/calendar", "Agenda")),
     },
 ];
 
