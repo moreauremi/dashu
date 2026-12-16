@@ -84,7 +84,7 @@ grep -qxF 'ExecStart=/usr/local/bin/dashu memoire' deploy/memoire/memoire.servic
 grep -qxF 'Restart=on-failure' deploy/memoire/memoire.service || fail "memoire.service : Restart=on-failure"
 grep -qxF 'MemoryMax=1536M' deploy/memoire/memoire.service || fail "memoire.service : MemoryMax=1536M"
 grep -qxF 'MemoryHigh=1280M' deploy/memoire/memoire.service || fail "memoire.service : MemoryHigh=1280M"
-grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs /srv/memoire/comptes' deploy/memoire/hardening.conf ||
+grep -qxF 'ReadWritePaths=/var/lib/memoire /srv/memoire/vault /srv/memoire/runs -/srv/memoire/comptes' deploy/memoire/hardening.conf ||
   fail "hardening.conf : ReadWritePaths doit être exactement l'index, le vault, les runs et les locataires"
 for o in NoNewPrivileges=yes ProtectSystem=strict ProtectHome=yes PrivateTmp=yes RestrictSUIDSGID=yes \
   PrivateDevices=yes ProtectKernelTunables=yes ProtectKernelModules=yes ProtectControlGroups=yes \
