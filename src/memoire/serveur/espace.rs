@@ -39,9 +39,9 @@ pub struct Espace {
     /// d'accord.
     pub(super) verrou: Mutex<()>,
     locataire: Locataire,
-    /// raccourci : vecteurs pour principal seulement, tour de rôle à faire
-    /// (SPEC, étape 4) ; les autres locataires cherchent par les mots.
-    encodeur: Option<Encodeur>,
+    /// Le même encodeur pour tous les espaces (un seul exemplaire des poids) ;
+    /// les vecteurs de chacun restent dans son index.
+    encodeur: Encodeur,
     /// `None` pour `principal`.
     pub(super) quotas: Option<Quotas>,
 }
@@ -53,7 +53,7 @@ impl Espace {
             vault,
             verrou: Mutex::new(()),
             locataire: Locataire::valider(Locataire::PRINCIPAL).expect("principal est valide"),
-            encodeur: Some(encodeur),
+            encodeur,
             quotas: None,
         })
     }
@@ -63,7 +63,7 @@ impl Espace {
     }
 
     pub(super) fn encodeur(&self) -> Option<&(EncodeurPartage, String)> {
-        self.encodeur.as_ref()?.get()
+        self.encodeur.get()
     }
 
     /// Ouvre l'espace d'un locataire dont le dossier existe déjà.
@@ -71,6 +71,7 @@ impl Espace {
         locataire: Locataire,
         racine: &Path,
         quotas: Quotas,
+        encodeur: Encodeur,
     ) -> anyhow::Result<Arc<Espace>> {
         let (vault, _) = locataire.chemins(racine).expect("pas principal");
         let index = locataire.index(racine).expect("pas principal");
@@ -89,7 +90,7 @@ impl Espace {
             vault,
             verrou: Mutex::new(()),
             locataire,
-            encodeur: None,
+            encodeur,
             quotas: Some(quotas),
         }))
     }
@@ -108,27 +109,48 @@ impl Service {
     #[allow(clippy::result_large_err)]
     pub async fn espace(&self, jeton: &Jeton) -> Result<Arc<Espace>, Response> {
         let l = &jeton.locataire;
-        let Some(base) = l.base(&self.config.racine) else {
+        if l.base(&self.config.racine).is_none() {
             return Ok(self.principal.clone());
+        }
+        match self.ouvrir_espace(l).await {
+            Ok(Some(e)) => Ok(e),
+            Ok(None) => Err(refus()),
+            Err(error) => {
+                tracing::error!(locataire = l.as_str(), "ouverture de l'espace : {error:#}");
+                Err(http_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "erreur interne",
+                ))
+            }
+        }
+    }
+
+    /// L'espace d'un locataire autre que `principal`, ouvert au besoin ;
+    /// `None` si son dossier n'existe pas (rien n'est créé). Le seul chemin
+    /// d'ouverture, pour les requêtes comme pour la tâche des vecteurs.
+    pub async fn ouvrir_espace(&self, l: &Locataire) -> anyhow::Result<Option<Arc<Espace>>> {
+        let Some(base) = l.base(&self.config.racine) else {
+            anyhow::bail!("{REFUS_LOCATAIRE}");
         };
         let mut ouverts = self.ouverts.lock().await;
         // Dossier supprimé (par `dashu memoire locataire supprimer`, dans un
         // autre processus) : l'espace ouvert n'existe plus.
         if !std::fs::symlink_metadata(&base).is_ok_and(|m| m.is_dir()) {
             ouverts.remove(l.as_str());
-            return Err(refus());
+            return Ok(None);
         }
         if let Some(e) = ouverts.get(l.as_str()) {
-            return Ok(e.clone());
+            return Ok(Some(e.clone()));
         }
-        let e = Espace::ouvrir(l.clone(), &self.config.racine, self.config.quotas)
-            .await
-            .map_err(|error| {
-                tracing::error!(locataire = l.as_str(), "ouverture de l'espace : {error:#}");
-                http_error(StatusCode::INTERNAL_SERVER_ERROR, "erreur interne")
-            })?;
+        let e = Espace::ouvrir(
+            l.clone(),
+            &self.config.racine,
+            self.config.quotas,
+            self.encodeur.clone(),
+        )
+        .await?;
         ouverts.insert(l.as_str().to_string(), e.clone());
-        Ok(e)
+        Ok(Some(e))
     }
 
     /// `DELETE /api/locataire` : retire l'espace de la table, attend

@@ -292,7 +292,7 @@ impl Espace {
             return saisie(message);
         }
         let contenu = composer(&fm, &extra, &e.body);
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let rev = self
             .enregistrer(&mut tx, &e.slug, note_type, &contenu)
             .await?;
@@ -437,7 +437,7 @@ impl Espace {
         }
 
         let contenu = composer(&fm, &extra, &body);
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         if nouveau_slug.is_some() {
             index::renommer(&mut tx, note.id, &slug).await?;
         }
@@ -509,7 +509,7 @@ impl Espace {
             mtime,
             taille,
         };
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         index::indexer(
             &mut tx,
             &NoteDisque::analyser(fichier, &contenu),
@@ -542,7 +542,7 @@ impl Espace {
             ));
         }
         self.vault.supprimer(&note.chemin).await?;
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         index::retirer(&mut tx, note.id).await?;
         tx.commit().await?;
         Ok(format!("Supprimée : {slug}"))

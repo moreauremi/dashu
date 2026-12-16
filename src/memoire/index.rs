@@ -402,7 +402,7 @@ pub async fn synchroniser(
         a_indexer.push((NoteDisque::analyser(fichier, &contenu), contenu));
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if complet {
         sqlx::query("DELETE FROM links").execute(&mut *tx).await?;
         sqlx::query("DELETE FROM notes_fts")

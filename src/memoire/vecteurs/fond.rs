@@ -1,8 +1,10 @@
-//! La tâche de fond : calcule les vecteurs des morceaux qui n'en ont pas.
+//! La tâche de fond : calcule les vecteurs des morceaux qui n'en ont pas, à
+//! tour de rôle : un lot pour `principal`, puis un lot par locataire présent
+//! sur le disque, chacun dans son propre index.
 //!
 //! Elle ne tourne que si un encodeur est donné : un dossier de modèle
 //! (`MEMOIRE_MODELE`, avec l'option `vecteurs`) ou un encodeur injecté (tests).
-//! Le modèle se charge une fois, au premier morceau à calculer. Absent,
+//! Le modèle se charge une fois, au démarrage de la tâche, pour tous les espaces. Absent,
 //! refusé ou en erreur : un message au journal, une seule fois, la tâche
 //! s'arrête et le service marche comme sans vecteurs.
 //!
@@ -10,13 +12,17 @@
 //! requêtes encodent leur question avec le même exemplaire des poids, jamais
 //! un second.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use sqlx::SqlitePool;
+
 use super::{Encodeur, stockage};
 use crate::memoire::serveur::Service;
+use crate::memoire::serveur::espace::lister_locataires;
 
 /// Morceaux calculés d'un coup (un lot à la fois, dans un fil à part).
 const LOT: i64 = 16;
@@ -76,57 +82,106 @@ async fn boucle(
     pause: Duration,
 ) -> anyhow::Result<()> {
     let mut calcules = 0usize;
+    // Les index dont les vecteurs d'un autre modèle sont déjà remis en attente.
+    let mut verifies = HashSet::new();
+    // Les locataires dont l'échec a déjà été signalé au journal.
+    let mut signales = HashSet::new();
     loop {
         let Some(s) = service.upgrade() else {
             return Ok(());
         };
-        let lot = stockage::a_calculer(&s.principal.pool, LOT).await?;
-        if lot.is_empty() {
+        // Chargé tout de suite, pas au premier morceau à calculer : après un
+        // redémarrage où tout est calculé, les requêtes ont besoin de lui.
+        let enc = match s.encodeur.get().cloned() {
+            Some(e) => e,
+            None => {
+                let dossier = modele.clone().expect("dossier ou encodeur injecté");
+                tracing::info!(dossier = %dossier.display(), "chargement du modèle de vecteurs");
+                let _ = s.encodeur.set(charger(dossier).await?);
+                continue;
+            }
+        };
+        // Tour de rôle : `principal` d'abord, puis un lot par locataire. Un
+        // locataire très actif ne retarde donc personne.
+        let mut faits = lot(&s.principal.pool, "principal", &enc, &mut verifies).await?;
+        let presents = lister_locataires(&s.config().racine).unwrap_or_else(|error| {
+            tracing::warn!("liste des locataires : {error:#}");
+            Vec::new()
+        });
+        for l in &presents {
+            let fait = match s.ouvrir_espace(l).await {
+                Ok(Some(e)) => lot(&e.pool, l.as_str(), &enc, &mut verifies).await,
+                // Supprimé depuis la liste : rien à faire, rien à recréer.
+                Ok(None) => continue,
+                Err(error) => Err(error),
+            };
+            match fait {
+                Ok(n) => {
+                    faits += n;
+                    signales.remove(l.as_str());
+                }
+                // Supprimé pendant le lot (pool fermé) : on passe au suivant.
+                Err(_) if !l.base(&s.config().racine).is_some_and(|b| b.is_dir()) => {}
+                Err(error) => {
+                    if signales.insert(l.as_str().to_string()) {
+                        tracing::warn!(locataire = l.as_str(), "vecteurs : {error:#}");
+                    }
+                }
+            }
+        }
+        calcules += faits;
+        drop(s);
+        if faits == 0 {
             if calcules > 0 {
-                let e = stockage::etat(&s.principal.pool).await?;
-                tracing::info!(
-                    calcules = e.calcules,
-                    morceaux = e.morceaux,
-                    "vecteurs à jour"
-                );
+                tracing::info!(calcules, "vecteurs à jour");
                 calcules = 0;
             }
-            drop(s);
             tokio::time::sleep(pause).await;
-            continue;
+        } else {
+            // Laisse la main aux requêtes entre deux tours.
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let Some((enc, revision)) = s.encodeur.get().cloned() else {
-            let dossier = modele.clone().expect("dossier ou encodeur injecté");
-            tracing::info!(dossier = %dossier.display(), "chargement du modèle de vecteurs");
-            let charge = charger(dossier).await?;
-            let n = stockage::invalider_autres_modeles(&s.principal.pool, &charge.1).await?;
-            if n > 0 {
-                tracing::info!(n, "vecteurs d'un autre modèle remis en attente");
-            }
-            let _ = s.encodeur.set(charge);
-            continue;
-        };
-        let textes: Vec<String> = lot
-            .iter()
-            .map(|(_, _, t)| format!("passage: {t}"))
-            .collect();
-        let vecteurs = tokio::task::spawn_blocking(move || {
-            let refs: Vec<&str> = textes.iter().map(String::as_str).collect();
-            enc.encoder(&refs)
-        })
-        .await??;
-        anyhow::ensure!(
-            vecteurs.len() == lot.len(),
-            "l'encodeur a rendu {} vecteurs pour {} textes",
-            vecteurs.len(),
-            lot.len()
-        );
-        for ((id, hash, _), v) in lot.iter().zip(&vecteurs) {
-            stockage::ranger(&s.principal.pool, *id, hash, v, &revision).await?;
-        }
-        calcules += lot.len();
-        drop(s);
-        // Laisse la main aux requêtes entre deux lots.
-        tokio::time::sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Un lot de morceaux sans vecteur dans l'index `pool` ; rend leur nombre.
+/// `cle` nomme l'index (`principal` ou l'identifiant d'un locataire) : à sa
+/// première visite, ses vecteurs d'un autre modèle repartent en attente.
+async fn lot(
+    pool: &SqlitePool,
+    cle: &str,
+    (enc, revision): &(EncodeurPartage, String),
+    verifies: &mut HashSet<String>,
+) -> anyhow::Result<usize> {
+    if !verifies.contains(cle) {
+        let n = stockage::invalider_autres_modeles(pool, revision).await?;
+        if n > 0 {
+            tracing::info!(n, cle, "vecteurs d'un autre modèle remis en attente");
+        }
+        verifies.insert(cle.to_string());
+    }
+    let lot = stockage::a_calculer(pool, LOT).await?;
+    if lot.is_empty() {
+        return Ok(0);
+    }
+    let textes: Vec<String> = lot
+        .iter()
+        .map(|(_, _, t)| format!("passage: {t}"))
+        .collect();
+    let enc = enc.clone();
+    let vecteurs = tokio::task::spawn_blocking(move || {
+        let refs: Vec<&str> = textes.iter().map(String::as_str).collect();
+        enc.encoder(&refs)
+    })
+    .await??;
+    anyhow::ensure!(
+        vecteurs.len() == lot.len(),
+        "l'encodeur a rendu {} vecteurs pour {} textes",
+        vecteurs.len(),
+        lot.len()
+    );
+    for ((id, hash, _), v) in lot.iter().zip(&vecteurs) {
+        stockage::ranger(pool, *id, hash, v, revision).await?;
+    }
+    Ok(lot.len())
 }

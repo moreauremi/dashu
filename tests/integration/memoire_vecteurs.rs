@@ -239,3 +239,162 @@ async fn reindexer_garde_les_vecteurs_valables() {
     .unwrap();
     assert_eq!(b.vecteurs().await, avant);
 }
+
+// --- Locataires : un encodeur, un lot par index, à tour de rôle ---
+
+use dashu::memoire::index::Recherche;
+use dashu::memoire::locataire::Locataire;
+use dashu::memoire::serveur::espace::Espace;
+use dashu::memoire::serveur::espace::{creer_locataire, supprimer_locataire};
+use dashu::memoire::vecteurs::Encodeur;
+
+/// Un encodeur qui a un sens : une dimension par idée, allumée par ses mots
+/// (« chat » et « félin » vont ensemble, pas « voiture »).
+struct Idees;
+
+impl Encodeur for Idees {
+    fn encoder(&self, textes: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
+        const IDEES: [&[&str]; 3] = [&["chat", "félin"], &["voiture", "auto"], &["pain"]];
+        Ok(textes
+            .iter()
+            .map(|t| {
+                let t = t.to_lowercase();
+                let mut v: Vec<f32> = IDEES
+                    .iter()
+                    .map(|mots| f32::from(mots.iter().any(|m| t.contains(m))))
+                    .collect();
+                let norme = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1.0);
+                v.iter_mut().for_each(|x| *x /= norme);
+                v
+            })
+            .collect())
+    }
+}
+
+async fn banc_sens() -> Banc {
+    let n: u64 = rand::random();
+    let dir = std::env::temp_dir().join(format!("memoire-vecteurs-{n:016x}"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut config = ServiceConfig::new(
+        format!("sqlite://{}", dir.join("index.db").display()),
+        dir.join("vault"),
+        dir.join("runs"),
+    );
+    config.taches_de_fond = false;
+    config.encodeur = Some(EncodeurInjecte {
+        encodeur: Arc::new(Idees),
+        revision: "test".into(),
+    });
+    config.vecteurs_pause = Duration::from_millis(20);
+    let service = Service::ouvrir(config).await.unwrap();
+    service.lancer_vecteurs();
+    Banc { dir, service }
+}
+
+impl Banc {
+    /// Crée un locataire sur le disque et ouvre son espace par le chemin du service.
+    async fn locataire(&self) -> (Locataire, Arc<Espace>) {
+        let l = creer_locataire(&self.dir).await.unwrap();
+        let e = self.service.ouvrir_espace(&l).await.unwrap().unwrap();
+        (l, e)
+    }
+}
+
+async fn noter(e: &Espace, slug: &str, corps: &str) {
+    e.ecrire(Ecriture {
+        slug: slug.into(),
+        note_type: "reference".into(),
+        description: "Note d'essai.".into(),
+        body: corps.into(),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+}
+
+async fn tout_calcule(e: &Espace) {
+    for _ in 0..250 {
+        let s = stockage::etat(&e.pool).await.unwrap();
+        if s.morceaux > 0 && s.en_attente == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("vecteurs non calculés");
+}
+
+async fn slugs(e: &Espace, question: &str) -> Vec<String> {
+    let r = Recherche {
+        query: Some(question.into()),
+        limit: 10,
+        ..Default::default()
+    };
+    e.rechercher(&r)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|n| n.slug)
+        .collect()
+}
+
+#[tokio::test]
+async fn chaque_locataire_cherche_par_le_sens_dans_son_seul_index() {
+    let b = banc_sens().await;
+    let (_, a) = b.locataire().await;
+    let (_, autre) = b.locataire().await;
+    noter(&b.service.principal, "p-chat", "Le chat de Rémi").await;
+    noter(&a, "a-chat", "Le chat de A dort").await;
+    noter(&a, "a-auto", "La voiture de A").await;
+    noter(&autre, "b-chat", "Le chat de B dort").await;
+    for e in [&*b.service.principal, &*a, &*autre] {
+        tout_calcule(e).await;
+    }
+    // « félin » n'est dans aucun texte : seul le sens trouve les chats.
+    assert_eq!(slugs(&a, "félin").await.first().unwrap(), "a-chat");
+    for (e, propres, marque) in [
+        (&*a, ["a-chat", "a-auto"].as_slice(), "de A"),
+        (&*autre, ["b-chat"].as_slice(), "de B"),
+        (&*b.service.principal, ["p-chat"].as_slice(), "de Rémi"),
+    ] {
+        let trouves = slugs(e, "félin").await;
+        assert!(!trouves.is_empty());
+        assert!(
+            trouves.iter().all(|s| propres.contains(&s.as_str())),
+            "{trouves:?}"
+        );
+        // Les morceaux et vecteurs d'un index ne viennent que de ses notes.
+        let textes: Vec<(String,)> = sqlx::query_as("SELECT texte FROM morceaux")
+            .fetch_all(&e.pool)
+            .await
+            .unwrap();
+        assert!(!textes.is_empty());
+        assert!(textes.iter().all(|(t,)| t.contains(marque)), "{textes:?}");
+    }
+}
+
+#[tokio::test]
+async fn locataire_supprime_pendant_le_tour_n_est_pas_recree() {
+    let b = banc_sens().await;
+    let (l, e) = b.locataire().await;
+    for i in 0..40 {
+        noter(&e, &format!("n{i}"), &format!("Le chat numéro {i}")).await;
+    }
+    supprimer_locataire(&b.dir, &l).await.unwrap();
+    // `principal` continue d'avancer : la tâche n'est pas tombée.
+    noter(&b.service.principal, "p", "Le chat de Rémi").await;
+    tout_calcule(&b.service.principal).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!l.base(&b.dir).unwrap().exists());
+    assert!(b.service.ouvrir_espace(&l).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn sans_vecteurs_les_locataires_cherchent_par_les_mots() {
+    let b = banc(false).await;
+    let (_, a) = b.locataire().await;
+    noter(&a, "a-chat", "Le chat de A dort").await;
+    assert_eq!(slugs(&a, "chat").await, ["a-chat"]);
+    assert!(slugs(&a, "félin").await.is_empty());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(stockage::etat(&a.pool).await.unwrap().calcules, 0);
+}
