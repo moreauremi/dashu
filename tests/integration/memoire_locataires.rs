@@ -271,7 +271,12 @@ async fn sans_jeton_service_un_compte_non_admin_n_a_pas_principal() {
     dashu::registry::grant(&app.state.db, BOB, "memoire")
         .await
         .unwrap();
-    afficher(&app, &mut bob, BOB).await;
+    // Ni barre latérale ni réglages : la page répondrait 404.
+    let (bob_id, espace) = (app.user_id(BOB).await, app.space_id(BOB, "perso").await);
+    let vu = dashu::registry::load(&app.state, bob_id, espace)
+        .await
+        .unwrap();
+    assert!(!vu.is_shown("memoire") && vu.tools.iter().all(|(t, _)| t.id != "memoire"));
     let page = bob.get("/memoire").await;
     assert_eq!(page.status, StatusCode::NOT_FOUND, "{}", page.body);
     assert_eq!(locataire_de(&app, BOB).await, None);

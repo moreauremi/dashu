@@ -274,7 +274,13 @@ pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Sh
     .await?;
     let rows: Vec<(String, bool)> = rows.into_iter().map(|r| (r.tool, r.shown)).collect();
     let mut granted = granted(db, user_id).await?;
-    if state.memoire.is_none() {
+    // Sans jeton service, seul l'administrateur a la mémoire : la page
+    // répondrait 404 aux autres (`memoire::pages::enter`).
+    let fermee = match &state.memoire {
+        None => true,
+        Some(m) => !m.ouverte() && !crate::settings::instance::is_admin(db, user_id).await?,
+    };
+    if fermee {
         granted.retain(|g| g != "memoire");
     }
     Ok(Shown::from_rows(&rows, &granted))
