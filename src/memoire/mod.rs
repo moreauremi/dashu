@@ -18,6 +18,7 @@ pub mod client;
 pub mod historique;
 pub mod index;
 pub mod liens;
+pub mod locataire;
 pub mod modele;
 pub mod pages;
 pub mod prix;
