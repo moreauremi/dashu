@@ -420,7 +420,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Mémoire de Claude : outil réservé en lecture seule, 404 pour tout
         // compte non autorisé ou si le service n'est pas réglé. Que des GET
-        // (sauf /memoire/bascule et /memoire/supprimer) : toute autre méthode répond 404, comme une
+        // (sauf /memoire/supprimer) : toute autre méthode répond 404, comme une
         // adresse inconnue.
         .route(
             "/memoire",
@@ -457,14 +457,6 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/memoire/quota",
             get(memoire::pages::quota).fallback(web::error::not_found),
-        )
-        // Le seul POST de l'outil : la bascule de l'atelier, administrateur
-        // et session web seulement (CSRF par la couche commune).
-        .route(
-            "/memoire/bascule",
-            get(memoire::pages::bascule_page)
-                .post(memoire::pages::basculer)
-                .fallback(web::error::not_found),
         )
         // « Supprimer ma mémoire » : comptes non administrateurs seulement.
         .route(

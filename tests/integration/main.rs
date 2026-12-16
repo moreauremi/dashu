@@ -14,7 +14,6 @@ mod api_outils;
 mod appareils;
 mod atelier;
 mod auth;
-mod bascule;
 mod calendar;
 mod commandes;
 mod conversions;

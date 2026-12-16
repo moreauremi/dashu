@@ -45,10 +45,10 @@ pub const RUNS_RETENTION_JOURS: i64 = 90;
 pub const RUNS_QUOTA_OCTETS: u64 = 10 * 1024 * 1024 * 1024;
 /// Intervalle du balayage du vault (modifications faites hors du service).
 pub const RESCAN_SECONDES: u64 = 30;
-/// Seuil (en %) où le gardien dit de se préparer à changer de compte.
+/// Seuil (en %) où le gardien dit de se préparer (finir proprement l'étape).
 pub const QUOTA_ALERTE: f64 = 95.0;
-/// Seuil (en %) où le gardien dit de changer de compte maintenant.
-pub const QUOTA_BASCULE: f64 = 98.0;
+/// Seuil (en %) où le gardien dit que la limite est là : s'arrêter proprement.
+pub const QUOTA_LIMITE: f64 = 98.0;
 /// Taille maximale (en octets) de la réponse à `tools/list` : le service la
 /// garde petite, Claude la relit à chaque session.
 pub const TOOLS_LIST_MAX_OCTETS: usize = 3584;
@@ -89,7 +89,7 @@ pub const FENETRE_7J_SECS: i64 = 7 * 24 * 3600;
 
 /// Valeurs du champ `niveau` d'une alerte de quota.
 pub const NIVEAU_PREPARER: &str = "preparer";
-pub const NIVEAU_BASCULER: &str = "basculer";
+pub const NIVEAU_LIMITE: &str = "limite";
 
 // ---------------------------------------------------------------------
 // Types de note
@@ -850,16 +850,13 @@ pub struct Fenetre {
     pub rythme: Option<f64>,
 }
 
-/// Une alerte du gardien : il prévient, il ne change jamais de compte.
+/// Une alerte du gardien : il prévient, c'est tout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Alerte {
-    /// `preparer` (95 %) ou `basculer` (98 %).
+    /// `preparer` (95 %) ou `limite` (98 %).
     pub niveau: String,
     pub compte: String,
     pub fenetre: String,
-    /// Le compte qui a le plus de marge, s'il y en a un.
-    #[serde(default)]
-    pub vers: Option<String>,
     pub message: String,
 }
 
@@ -879,7 +876,7 @@ pub struct FenetreLue {
 }
 
 /// L'unique lecture d'une fenêtre de quota, utilisée partout (ligne de
-/// `contexte`, cumulé, compte conseillé, `/api/quota`, page Quota).
+/// `contexte`, `/api/quota`, page Quota).
 ///
 /// Quand `resets_at <= now`, la fenêtre a été remise à zéro sans nouveau
 /// relevé : elle est **reportée** à `resets_at + k × fenetre_secs`, avec le
@@ -989,7 +986,7 @@ mod tests {
     fn limits_are_consistent() {
         const { assert!(CONTEXTE_BUDGET_DEFAUT <= CONTEXTE_BUDGET_MAX) };
         const { assert!(CHERCHER_LIMITE_DEFAUT <= CHERCHER_LIMITE_MAX) };
-        const { assert!(QUOTA_ALERTE < QUOTA_BASCULE) };
+        const { assert!(QUOTA_ALERTE < QUOTA_LIMITE) };
         assert_eq!(RUN_TAILLE_MAX, 52_428_800);
         assert_eq!(RUNS_QUOTA_OCTETS, 10_737_418_240);
         assert!(JETON_PREFIXE.ends_with('_'));

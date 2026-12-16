@@ -9002,7 +9002,7 @@ ol.setup-hint {
   color: var(--warn);
 }
 
-.mem-banner-basculer {
+.mem-banner-limite {
   border-color: color-mix(in oklab, var(--danger) 50%, transparent);
   background: color-mix(in oklab, var(--danger) 12%, var(--surface));
   color: var(--danger);
@@ -9221,17 +9221,6 @@ ol.setup-hint {
 
 .mem-gap {
   font-size: 13px;
-}
-
-.mem-advice {
-  margin-bottom: 16px;
-  border-color: color-mix(in oklab, var(--ok) 45%, transparent);
-  background: color-mix(in oklab, var(--ok) 10%, var(--surface));
-  color: var(--ok);
-}
-
-.mem-advised {
-  color: var(--ok);
 }
 
 /* Graphe : le canvas prend la largeur de la carte. Les éléments-témoins

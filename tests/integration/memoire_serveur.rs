@@ -11,8 +11,8 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use base64::Engine;
 use dashu::memoire::index;
 use dashu::memoire::modele::{
-    FENETRE_5H, FENETRE_7J, FENETRE_7J_SECS, NIVEAU_BASCULER, NIVEAU_PREPARER, RUN_TAILLE_MAX,
-    Scope, TOOLS_LIST_MAX_OCTETS,
+    FENETRE_5H, FENETRE_7J, FENETRE_7J_SECS, NIVEAU_LIMITE, NIVEAU_PREPARER, RUN_TAILLE_MAX, Scope,
+    TOOLS_LIST_MAX_OCTETS,
 };
 use dashu::memoire::quota::{Releve, ecart_texte, ligne, verdict};
 use dashu::memoire::serveur::{Service, ServiceConfig};
@@ -1931,108 +1931,54 @@ fn rel(compte: &str, fenetre: &str, p: f64, resets_at: i64) -> Releve {
 const NOW: i64 = 1_796_731_200;
 
 #[test]
-fn gardien_seuils_et_compte_vers_qui_basculer() {
+fn gardien_seuils() {
     let plus_tard = NOW + 3600;
     // 94 % : rien.
     let v = verdict(&[rel("perso", FENETRE_5H, 94.0, plus_tard)], NOW);
     assert!(v.etat.alerte.is_none());
 
     // 95 % : se préparer.
-    let v = verdict(
-        &[
-            rel("perso", FENETRE_5H, 95.0, plus_tard),
-            rel("ecole", FENETRE_5H, 20.0, plus_tard),
-        ],
-        NOW,
-    );
+    let v = verdict(&[rel("perso", FENETRE_5H, 95.0, plus_tard)], NOW);
     let a = v.etat.alerte.unwrap();
     assert_eq!(a.niveau, NIVEAU_PREPARER);
-    assert!(
-        a.message.starts_with("Prépare-toi à basculer"),
-        "{}",
-        a.message
-    );
+    assert!(a.message.starts_with("Prépare-toi"), "{}", a.message);
     assert_eq!(a.compte, "perso");
 
-    // 98 % : basculer vers le compte qui a le plus de marge. « ecole » est à
-    // 99 % sur 7 jours, mais sa fenêtre est remise à zéro : 0 %.
+    // 98 % : la limite, sur la fenêtre la plus haute.
     let v = verdict(
         &[
+            rel("perso", FENETRE_5H, 60.0, plus_tard),
             rel("perso", FENETRE_7J, 98.0, NOW + 86_400),
-            rel("ecole", FENETRE_5H, 60.0, plus_tard),
-            rel("ecole", FENETRE_7J, 99.0, NOW - 10),
-            rel("taff", FENETRE_5H, 70.0, plus_tard),
         ],
         NOW,
     );
     let a = v.etat.alerte.unwrap();
-    assert_eq!(a.niveau, NIVEAU_BASCULER);
+    assert_eq!(a.niveau, NIVEAU_LIMITE);
     assert_eq!(a.fenetre, FENETRE_7J);
-    assert_eq!(a.vers.as_deref(), Some("ecole"));
     assert!(
-        a.message
-            .starts_with("Bascule maintenant vers le compte ecole"),
+        a.message.starts_with("Limite proche : perso à 98 % (7 j)"),
         "{}",
         a.message
     );
-    // Le verdict ne fait que prévenir : il ne dit rien d'autre que le compte.
-    assert!(v.conseille.is_none());
 
     // Une fenêtre remise à zéro ne déclenche pas d'alerte.
     let v = verdict(&[rel("perso", FENETRE_5H, 99.0, NOW - 1)], NOW);
     assert!(v.etat.alerte.is_none());
-    // Seul compte : pas de « vers ».
-    let v = verdict(&[rel("perso", FENETRE_5H, 99.0, plus_tard)], NOW);
-    assert!(v.etat.alerte.unwrap().vers.is_none());
 }
 
 #[test]
-fn rythme_cumule_et_compte_conseille() {
+fn rythme_par_compte() {
     let mi = NOW + FENETRE_7J_SECS / 2;
-    let v = verdict(
-        &[
-            rel("perso", FENETRE_7J, 62.0, mi),
-            // Trois quarts écoulés, 40 % consommés : 35 points de retard.
-            rel("ecole", FENETRE_7J, 40.0, NOW + FENETRE_7J_SECS / 4),
-        ],
-        NOW,
-    );
+    let v = verdict(&[rel("perso", FENETRE_7J, 62.0, mi)], NOW);
     let perso = v.etat.comptes.iter().find(|c| c.compte == "perso").unwrap();
     let r = perso.seven_day.as_ref().unwrap().rythme.unwrap();
     assert!((r - 50.0).abs() < 1e-9);
     assert_eq!(ecart_texte(62.0, r), "en avance de 12 points");
-    let cumul = v.cumul.clone().unwrap();
-    assert!((cumul.pourcentage - 51.0).abs() < 1e-9);
-    assert!((cumul.rythme - 62.5).abs() < 1e-9);
-    assert_eq!(v.conseille.as_deref(), Some("ecole"));
     let l = ligne(&v, NOW);
-    assert!(
-        l.contains("perso · 7 j 62 % (rythme 50 %, en avance de 12 points)"),
-        "{l}"
+    assert_eq!(
+        l,
+        "Quota : perso · 7 j 62 % (rythme 50 %, en avance de 12 points)."
     );
-    assert!(l.contains("cumulé 7 j 51 % (rythme 63 %)"), "{l}");
-    assert!(l.ends_with("Compte conseillé : ecole."), "{l}");
-
-    // Un compte à 95 % ou plus n'est jamais conseillé.
-    let v = verdict(
-        &[
-            rel("perso", FENETRE_7J, 10.0, mi),
-            rel("perso", FENETRE_5H, 96.0, NOW + 60),
-            rel("ecole", FENETRE_7J, 60.0, mi),
-        ],
-        NOW,
-    );
-    assert!(v.etat.alerte.is_some());
-    assert!(v.conseille.is_none());
-    let v = verdict(
-        &[
-            rel("perso", FENETRE_7J, 10.0, mi),
-            rel("perso", FENETRE_5H, 94.0, NOW + 60),
-            rel("ecole", FENETRE_7J, 60.0, mi),
-        ],
-        NOW,
-    );
-    assert_eq!(v.conseille.as_deref(), Some("perso"));
     assert_eq!(ligne(&verdict(&[], NOW), NOW), "Quota : aucun relevé.");
 }
 
@@ -2576,13 +2522,13 @@ async fn un_releve_plus_haut_passe_malgre_le_repit_d_une_minute() {
     let m = Mem::new().await;
     let pool = &m.service.principal.pool;
     let q = |p: f64| QuotaReleve {
-        compte: "compte2".into(),
+        compte: "compte1".into(),
         fenetre: FENETRE_5H.into(),
         pourcentage: p,
         resets_at: NOW + 3600,
     };
     let lire = || async {
-        let (p,): (f64,) = sqlx::query_as("SELECT pourcentage FROM quota WHERE compte = 'compte2'")
+        let (p,): (f64,) = sqlx::query_as("SELECT pourcentage FROM quota WHERE compte = 'compte1'")
             .fetch_one(pool)
             .await
             .unwrap();

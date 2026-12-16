@@ -146,13 +146,11 @@ fn window(percent: f64, resets_in: i64, pace: f64) -> Value {
 
 const HALF_WEEK: i64 = 3 * 86_400 + 12 * 3600;
 
-/// Deux comptes à mi-semaine (rythme de 50 %) : « perso » à 62 % (en avance de
-/// 12 points), « école » à 30 %.
+/// À mi-semaine (rythme de 50 %) : « perso » à 62 % (en avance de 12 points).
 fn quota_calm() -> Value {
     json!({
         "comptes": [
-            { "compte": "perso", "five_hour": window(40.0, 3600, 20.0), "seven_day": window(62.0, HALF_WEEK, 50.0) },
-            { "compte": "école", "five_hour": window(10.0, 7200, 40.0), "seven_day": window(30.0, HALF_WEEK, 50.0) }
+            { "compte": "perso", "five_hour": window(40.0, 3600, 20.0), "seven_day": window(62.0, HALF_WEEK, 50.0) }
         ],
         "alerte": null
     })
@@ -161,14 +159,12 @@ fn quota_calm() -> Value {
 fn quota_alert(level: &str, five: f64, message: &str) -> Value {
     json!({
         "comptes": [
-            { "compte": "perso", "five_hour": window(five, 3600, 20.0), "seven_day": window(62.0, HALF_WEEK, 50.0) },
-            { "compte": "école", "five_hour": window(10.0, 7200, 40.0), "seven_day": window(30.0, HALF_WEEK, 50.0) }
+            { "compte": "perso", "five_hour": window(five, 3600, 20.0), "seven_day": window(62.0, HALF_WEEK, 50.0) }
         ],
         "alerte": {
             "niveau": level,
             "compte": "perso",
             "fenetre": "five_hour",
-            "vers": "école",
             "message": message
         }
     })
@@ -183,7 +179,7 @@ fn notes() -> Vec<Value> {
         }),
         json!({
             "slug": "gardien-quota", "title": "Gardien de quota", "type": "decision",
-            "description": "Le gardien prévient, Rémi bascule", "tags": ["claude", "quota"],
+            "description": "Le gardien prévient, Rémi décide", "tags": ["claude", "quota"],
             "pinned": false, "updated": "2026-12-07"
         }),
         json!({
@@ -2057,7 +2053,7 @@ async fn les_fichiers_des_runs_sont_relayes_isoles_et_jamais_en_html() {
 // ---------------------------------------------------------------------
 
 #[tokio::test]
-async fn le_quota_par_compte_et_cumule() {
+async fn le_quota_par_fenetre_et_rythme() {
     let fake = fake_service().await;
     let app = app_with(&fake.base).await;
     let mut alice = app.logged_in(ALICE).await;
@@ -2066,11 +2062,9 @@ async fn le_quota_par_compte_et_cumule() {
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let body = &page.body;
     for expected in [
-        // Par compte : barres de 5 h et de 7 jours.
+        // Barres de 5 h et de 7 jours.
         "perso",
-        "école",
         r#"<progress class="mem-bar" value="62" max="100""#,
-        r#"<progress class="mem-bar" value="30" max="100""#,
         r#"<progress class="mem-bar" value="40" max="100""#,
         "5 heures",
         "7 jours",
@@ -2079,17 +2073,11 @@ async fn le_quota_par_compte_et_cumule() {
         "relevé il y a 2", // 20 s, ou 21 selon la seconde
         // Rythme : à mi-fenêtre 50 %, un compte à 62 % est en avance de 12 points.
         "en avance de 12 points",
-        "en retard de 20 points",
-        // Cumulé : (62 + 30) / 2 = 46 contre un rythme de 50.
-        "Les deux comptes, cumulé",
-        "46 %",
-        "en retard de 4 points",
-        // Compte conseillé : celui qui a le plus de retard.
-        "compte conseillé",
-        "Compte conseillé : école",
     ] {
         assert!(body.contains(expected), "{expected} absent : {body}");
     }
+    // Plus de cumul ni de compte conseillé (un seul compte Claude).
+    assert!(!body.contains("cumulé") && !body.contains("conseillé"));
     // Hors alerte : pas de bandeau.
     assert!(!body.contains("data-mem-banner"));
     // Les barres sont des attributs, pas des styles en ligne.
@@ -2104,20 +2092,10 @@ async fn le_quota_par_compte_et_cumule() {
 }
 
 #[tokio::test]
-async fn le_bandeau_previent_a_95_et_dit_ou_basculer_a_98() {
+async fn le_bandeau_previent_a_95_et_a_98() {
     for (level, five, message, class) in [
-        (
-            "preparer",
-            95.0,
-            "Prépare-toi à basculer",
-            "mem-banner-preparer",
-        ),
-        (
-            "basculer",
-            98.0,
-            "Bascule maintenant vers le compte école",
-            "mem-banner-basculer",
-        ),
+        ("preparer", 95.0, "Prépare-toi", "mem-banner-preparer"),
+        ("limite", 98.0, "Limite proche", "mem-banner-limite"),
     ] {
         let fake = fake_service().await;
         fake.set_quota(quota_alert(level, five, message));
@@ -2153,14 +2131,6 @@ async fn le_bandeau_previent_a_95_et_dit_ou_basculer_a_98() {
         // Pas de bandeau hors de l'outil.
         let home = alice.get("/").await;
         assert!(!home.body.contains("data-mem-banner"));
-        // Le conseil (hors alerte) cède la place au bandeau.
-        assert!(
-            !alice
-                .get("/memoire/quota")
-                .await
-                .body
-                .contains("Compte conseillé :")
-        );
     }
 }
 
@@ -2622,33 +2592,4 @@ async fn un_zip_coupe_par_le_service_n_est_pas_pris_pour_un_zip_complet() {
     // La fin du flux est une erreur, pas un EOF : le navigateur voit un
     // téléchargement interrompu.
     assert!(fin.is_err(), "{} octets lus sans erreur", recu.len());
-}
-
-// ---------------------------------------------------------------------
-// Quota : le cumul et le conseil viennent du service
-// ---------------------------------------------------------------------
-
-#[tokio::test]
-async fn le_quota_prend_le_cumul_et_le_conseil_du_service() {
-    let fake = fake_service().await;
-    // Le calcul local donnerait 46 % (rythme 50) et conseillerait « école » ;
-    // le service dit autre chose, et c'est lui qui est affiché.
-    let mut quota = quota_calm();
-    quota["cumul"] = json!({ "pourcentage": 70.0, "rythme": 50.0, "ecart": 20.0 });
-    quota["conseille"] = json!("perso");
-    fake.set_quota(quota);
-    let app = app_with(&fake.base).await;
-    let mut alice = app.logged_in(ALICE).await;
-    let page = alice.get("/memoire/quota").await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    let body = &page.body;
-    for expected in [
-        "Les deux comptes, cumulé",
-        "70 %",
-        "en avance de 20 points",
-        "Compte conseillé : perso",
-    ] {
-        assert!(body.contains(expected), "{expected} absent : {body}");
-    }
-    assert!(!body.contains("46 %") && !body.contains("Compte conseillé : école"));
 }

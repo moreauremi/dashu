@@ -5,17 +5,15 @@
 //! service garde le dernier relevé par compte et par fenêtre, et en tire un
 //! verdict :
 //!
-//! * **alerte** à 95 % (« Prépare-toi à basculer ») et à 98 % (« Bascule
-//!   maintenant vers le compte X »), X étant le compte qui a le plus de
-//!   marge (100 moins son plus fort pourcentage ; une fenêtre dont la remise
-//!   à zéro est passée est reportée à la prochaine et compte pour 0 %) ;
+//! * **alerte** à 95 % (« Prépare-toi ») et à 98 % (« Limite proche ») ;
+//!   une fenêtre dont la remise à zéro est passée est reportée à la
+//!   prochaine et compte pour 0 % ;
 //! * **rythme** : la part écoulée de la fenêtre (`modele::rythme`), par
-//!   compte et cumulé (moyenne des pourcentages contre moyenne des parts
-//!   écoulées, sur 7 jours) ;
-//! * **compte conseillé**, hors alerte : celui qui a le plus de retard sur
-//!   son rythme de 7 jours, parmi les comptes sous 95 %.
+//!   compte.
 //!
-//! **Le gardien ne change jamais de compte** : il prévient, c'est tout.
+//! Depuis le 16 décembre 2026, un seul compte Claude : le relevé garde son
+//! étiquette de compte (les clients l'envoient), sans comparaison entre
+//! comptes. Le gardien prévient, c'est tout.
 //! Calculs purs (`verdict`, à dates fixées dans les tests), stockage à part.
 
 use serde::{Deserialize, Serialize};
@@ -23,7 +21,7 @@ use sqlx::SqlitePool;
 
 use super::modele::{
     Alerte, COMPTES_MAX, FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, Fenetre,
-    NIVEAU_BASCULER, NIVEAU_PREPARER, QUOTA_ALERTE, QUOTA_BASCULE, QuotaCompte, QuotaEtat,
+    NIVEAU_LIMITE, NIVEAU_PREPARER, QUOTA_ALERTE, QUOTA_LIMITE, QuotaCompte, QuotaEtat,
     QuotaReleve, lire_fenetre,
 };
 
@@ -54,30 +52,12 @@ pub struct HistoriqueQuota {
     pub tronque: bool,
 }
 
-/// Le rythme des comptes cumulés, sur la fenêtre de 7 jours.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct RythmeCumule {
-    /// Moyenne des pourcentages consommés.
-    pub pourcentage: f64,
-    /// Moyenne des parts écoulées.
-    pub rythme: f64,
-    /// `pourcentage - rythme` : positif, en avance ; négatif, en retard.
-    pub ecart: f64,
-}
-
-/// Le verdict complet du gardien : l'état (DTO `QuotaEtat`, champs à plat),
-/// plus le rythme cumulé et le compte conseillé. Un lecteur de `QuotaEtat`
-/// ignore ces deux champs.
+/// Le verdict du gardien : l'état (DTO `QuotaEtat`, champs à plat). Les
+/// champs d'un service plus ancien (`cumul`, `conseille`) sont ignorés.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Verdict {
     #[serde(flatten)]
     pub etat: QuotaEtat,
-    #[serde(default)]
-    pub cumul: Option<RythmeCumule>,
-    /// Hors alerte : le compte à utiliser pour garder les deux au même
-    /// rythme.
-    #[serde(default)]
-    pub conseille: Option<String>,
 }
 
 /// Une étiquette de compte : 1 à 24 caractères parmi `a-z`, `0-9` et `-`.
@@ -319,30 +299,6 @@ fn effectif(f: &Fenetre, now: i64) -> f64 {
     }
 }
 
-/// Le plus fort pourcentage effectif d'un compte.
-fn plus_fort(c: &QuotaCompte, now: i64) -> f64 {
-    [&c.five_hour, &c.seven_day]
-        .into_iter()
-        .flatten()
-        .map(|f| effectif(f, now))
-        .fold(0.0, f64::max)
-}
-
-/// Le compte vers lequel basculer depuis `compte`, à `p` % : celui qui a le
-/// plus de marge, s'il en a plus que `compte`.
-pub fn vers(comptes: &[QuotaCompte], compte: &str, p: f64, now: i64) -> Option<String> {
-    comptes
-        .iter()
-        .filter(|o| o.compte != compte)
-        .map(|o| (o, 100.0 - plus_fort(o, now)))
-        .filter(|(_, marge)| *marge > 100.0 - p)
-        .max_by(|a, b| {
-            a.1.total_cmp(&b.1)
-                .then_with(|| b.0.compte.cmp(&a.0.compte))
-        })
-        .map(|(o, _)| o.compte.clone())
-}
-
 pub fn nom_fenetre(fenetre: &str) -> &'static str {
     if fenetre == FENETRE_5H { "5 h" } else { "7 j" }
 }
@@ -408,70 +364,29 @@ pub fn verdict(releves: &[Releve], now: i64) -> Verdict {
         }
     }
     let alerte = pire.map(|(c, fenetre, p)| {
-        let vers = vers(&comptes, &c.compte, p, now);
-        let basculer = p >= QUOTA_BASCULE;
+        let limite = p >= QUOTA_LIMITE;
         let etat = format!("{} à {} % ({})", c.compte, p.round(), nom_fenetre(fenetre));
-        let message = match (basculer, &vers) {
-            (true, Some(v)) => format!("Bascule maintenant vers le compte {v} : {etat}."),
-            (true, None) => {
-                format!("Bascule maintenant : {etat}, aucun autre compte n'a de marge.")
-            }
-            (false, Some(v)) => format!("Prépare-toi à basculer (vers {v}) : {etat}."),
-            (false, None) => format!("Prépare-toi à basculer : {etat}."),
-        };
         Alerte {
-            niveau: if basculer {
-                NIVEAU_BASCULER
+            niveau: if limite {
+                NIVEAU_LIMITE
             } else {
                 NIVEAU_PREPARER
             }
             .into(),
             compte: c.compte.clone(),
             fenetre: fenetre.into(),
-            vers,
-            message,
+            message: if limite {
+                format!(
+                    "Limite proche : {etat}. Finis l'étape en cours, puis attends la remise à zéro."
+                )
+            } else {
+                format!("Prépare-toi : {etat}.")
+            },
         }
     });
-
-    // Rythme cumulé, sur 7 jours.
-    let sept: Vec<(f64, f64)> = comptes
-        .iter()
-        .filter_map(|c| c.seven_day.as_ref())
-        .map(|f| (effectif(f, now), f.rythme.unwrap_or(0.0)))
-        .collect();
-    let cumul = (!sept.is_empty()).then(|| {
-        let n = sept.len() as f64;
-        let pourcentage = sept.iter().map(|s| s.0).sum::<f64>() / n;
-        let rythme = sept.iter().map(|s| s.1).sum::<f64>() / n;
-        RythmeCumule {
-            pourcentage,
-            rythme,
-            ecart: pourcentage - rythme,
-        }
-    });
-
-    // Conseillé : le plus en retard sur son rythme de 7 jours, sous 95 %.
-    let conseille = if alerte.is_some() {
-        None
-    } else {
-        comptes
-            .iter()
-            .filter(|c| plus_fort(c, now) < QUOTA_ALERTE)
-            .filter_map(|c| {
-                let f = c.seven_day.as_ref()?;
-                Some((c, effectif(f, now) - f.rythme.unwrap_or(0.0)))
-            })
-            .min_by(|a, b| {
-                a.1.total_cmp(&b.1)
-                    .then_with(|| a.0.compte.cmp(&b.0.compte))
-            })
-            .map(|(c, _)| c.compte.clone())
-    };
 
     Verdict {
         etat: QuotaEtat { comptes, alerte },
-        cumul,
-        conseille,
     }
 }
 
@@ -499,19 +414,8 @@ pub fn ligne(v: &Verdict, now: i64) -> String {
         parts.push(s);
     }
     let mut out = format!("Quota : {}", parts.join(" ; "));
-    if v.etat.comptes.len() > 1
-        && let Some(c) = &v.cumul
-    {
-        out.push_str(&format!(
-            " ; cumulé 7 j {} % (rythme {} %)",
-            c.pourcentage.round(),
-            c.rythme.round()
-        ));
-    }
     if let Some(a) = &v.etat.alerte {
         out.push_str(&format!(". ALERTE : {}", a.message));
-    } else if let Some(c) = &v.conseille {
-        out.push_str(&format!(". Compte conseillé : {c}."));
     } else {
         out.push('.');
     }
@@ -590,31 +494,29 @@ mod tests {
     }
 
     #[test]
-    fn cumul_et_conseil_apres_remise_a_zero() {
-        // « perso » : semaine remise à zéro il y a 1 jour, sans relevé depuis
-        // (0 %, rythme 14 %). « ecole » : mi-semaine à 50 % (rythme 50 %).
-        let v = verdict(
-            &[
-                rel("perso", FENETRE_7J, 90.0, NOW - 86_400),
-                rel("ecole", FENETRE_7J, 50.0, NOW + FENETRE_7J_SECS / 2),
-            ],
-            NOW,
+    fn alertes_a_95_et_98() {
+        let v = verdict(&[rel("compte1", FENETRE_5H, 96.0, NOW + 3600)], NOW);
+        let a = v.etat.alerte.clone().unwrap();
+        assert_eq!(a.niveau, NIVEAU_PREPARER);
+        assert_eq!(a.message, "Prépare-toi : compte1 à 96 % (5 h).");
+        let v = verdict(&[rel("compte1", FENETRE_7J, 98.4, NOW + 3600)], NOW);
+        let a = v.etat.alerte.clone().unwrap();
+        assert_eq!(
+            (a.niveau.as_str(), a.fenetre.as_str()),
+            (NIVEAU_LIMITE, FENETRE_7J)
         );
-        let cumul = v.cumul.clone().unwrap();
-        assert!((cumul.pourcentage - 25.0).abs() < 1e-9);
-        assert!((cumul.rythme - (100.0 / 7.0 + 50.0) / 2.0).abs() < 1e-9);
-        // perso : 0 - 14 = -14 ; ecole : 50 - 50 = 0 : perso est en retard.
-        assert_eq!(v.conseille.as_deref(), Some("perso"));
+        assert!(
+            a.message
+                .starts_with("Limite proche : compte1 à 98 % (7 j)."),
+            "{}",
+            a.message
+        );
         let l = ligne(&v, NOW);
-        assert!(
-            l.contains("ecole · 7 j 50 % (rythme 50 %, au rythme)"),
-            "{l}"
-        );
-        assert!(
-            l.contains("perso · 7 j 0 % (rythme 14 %, en retard de 14 points)"),
-            "{l}"
-        );
-        assert!(l.ends_with("Compte conseillé : perso."), "{l}");
+        assert!(l.contains(". ALERTE : Limite proche"), "{l}");
+        // Un service plus ancien envoie encore `cumul` et `conseille` : ignorés.
+        let ancien: Verdict =
+            serde_json::from_str(r#"{"comptes":[],"alerte":null,"conseille":"compte1"}"#).unwrap();
+        assert_eq!(ancien, Verdict::default());
     }
 
     #[test]

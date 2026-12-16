@@ -1,13 +1,12 @@
-//! L'alerte de bascule sur l'iPhone (SPEC, « Mémoire de Claude », gardien de
+//! L'alerte de quota sur l'iPhone (SPEC, « Mémoire de Claude », gardien de
 //! quota) : la même alerte que le gardien montre dans la conversation, par
-//! les notifications de dashu. Elle informe seulement : la bascule reste le
-//! geste de Rémi. Touchée, elle ouvre la confirmation « Passer à compteX »
-//! quand un compte est conseillé (`/memoire/bascule`), sinon l'onglet Quota.
+//! les notifications de dashu. Elle informe seulement ; touchée, elle ouvre
+//! l'onglet Quota.
 //!
 //! * Appelée par la passe des rappels ([`super::remind`], chaque minute), avec
 //!   le quota que le client de la mémoire garde 60 secondes. Sans service
 //!   mémoire réglé, ou service injoignable : rien.
-//! * Mêmes seuils que le gardien (`QUOTA_ALERTE`, `QUOTA_BASCULE`), sur la
+//! * Mêmes seuils que le gardien (`QUOTA_ALERTE`, `QUOTA_LIMITE`), sur la
 //!   fenêtre de 5 h et sur celle de 7 jours, pour chaque compte.
 //! * **Une notification par seuil, compte et fenêtre** : la clé de `push_sent`
 //!   est `quota:compte:fenêtre:seuil`, et sa date est la remise à zéro de la
@@ -30,9 +29,9 @@ use chrono::{Datelike, Timelike};
 use super::Payload;
 use crate::AppState;
 use crate::memoire::modele::{
-    FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, QUOTA_ALERTE, QUOTA_BASCULE,
+    FENETRE_5H, FENETRE_5H_SECS, FENETRE_7J, FENETRE_7J_SECS, QUOTA_ALERTE, QUOTA_LIMITE,
 };
-use crate::memoire::quota::{Verdict, nom_fenetre, vers};
+use crate::memoire::quota::{Verdict, nom_fenetre};
 use crate::time;
 
 /// Âge au-delà duquel un relevé n'est plus cru, en secondes : 15 minutes
@@ -49,8 +48,6 @@ pub struct AQuota {
     pub seuil: i64,
     pub pourcentage: f64,
     pub resets_at: i64,
-    /// Le compte vers lequel basculer, s'il a plus de marge.
-    pub vers: Option<String>,
 }
 
 /// Ce qui franchit un seuil dans le verdict, à l'instant `now` : pour chaque
@@ -60,8 +57,8 @@ pub fn a_notifier(verdict: &Verdict, now: i64) -> Vec<AQuota> {
     for c in &verdict.etat.comptes {
         for (fenetre, f) in [(FENETRE_5H, &c.five_hour), (FENETRE_7J, &c.seven_day)] {
             let Some(f) = f else { continue };
-            let seuil = if f.pourcentage >= QUOTA_BASCULE {
-                QUOTA_BASCULE
+            let seuil = if f.pourcentage >= QUOTA_LIMITE {
+                QUOTA_LIMITE
             } else if f.pourcentage >= QUOTA_ALERTE {
                 QUOTA_ALERTE
             } else {
@@ -76,7 +73,6 @@ pub fn a_notifier(verdict: &Verdict, now: i64) -> Vec<AQuota> {
                 seuil: seuil as i64,
                 pourcentage: f.pourcentage,
                 resets_at: f.resets_at,
-                vers: vers(&verdict.etat.comptes, &c.compte, f.pourcentage, now),
             });
         }
     }
@@ -94,8 +90,7 @@ fn heure(ts: i64, now: i64) -> String {
     texte
 }
 
-/// Le texte de la notification ; touchée, elle ouvre la confirmation de la
-/// bascule vers le compte conseillé, ou l'onglet Quota s'il n'y en a pas.
+/// Le texte de la notification ; touchée, elle ouvre l'onglet Quota.
 pub fn payload(a: &AQuota, now: i64) -> Payload {
     let etat = format!(
         "{} à {} % ({})",
@@ -104,34 +99,15 @@ pub fn payload(a: &AQuota, now: i64) -> Payload {
         nom_fenetre(a.fenetre)
     );
     let reset = format!("remise à zéro à {}", heure(a.resets_at, now));
-    let (title, body) = match (a.seuil == QUOTA_BASCULE as i64, &a.vers) {
-        (true, Some(v)) => (
-            format!("Bascule maintenant vers {v}"),
-            format!("{etat}, {reset}"),
-        ),
-        (true, None) => (
-            format!("Bascule maintenant : {etat}"),
-            format!("Aucun autre compte n'a de marge, {reset}"),
-        ),
-        (false, Some(v)) => (
-            format!("Quota : {etat}"),
-            format!("Bascule conseillée vers {v}, {reset}"),
-        ),
-        (false, None) => (
-            format!("Quota : {etat}"),
-            format!("Aucun autre compte n'a de marge, {reset}"),
-        ),
-    };
-    let url = match &a.vers {
-        Some(v) if crate::validation::bascule::compte_valide(v) => {
-            format!("/memoire/bascule?vers={v}")
-        }
-        _ => "/memoire/quota".into(),
+    let title = if a.seuil == QUOTA_LIMITE as i64 {
+        format!("Limite proche : {etat}")
+    } else {
+        format!("Quota : {etat}")
     };
     Payload {
         title,
-        body,
-        url,
+        body: format!("Finis l'étape en cours, {reset}"),
+        url: "/memoire/quota".into(),
         // La seconde alerte remplace la première sur l'écran.
         tag: format!("quota-{}-{}", a.compte, a.fenetre),
     }
@@ -180,7 +156,7 @@ pub async fn passe(state: &AppState, now: i64, verdict: &Verdict) -> anyhow::Res
         let payload = payload(a, now);
         for &admin in &admins {
             // À 98 %, l'alerte de 95 % est réputée faite (jamais envoyée après).
-            if a.seuil == QUOTA_BASCULE as i64 {
+            if a.seuil == QUOTA_LIMITE as i64 {
                 claim(&state.db, admin, a, QUOTA_ALERTE as i64).await?;
             }
             if !claim(&state.db, admin, a, a.seuil).await? {
@@ -230,29 +206,17 @@ mod tests {
         })
     }
 
-    fn verdict(c1: Option<Fenetre>, c2: Option<Fenetre>, c2_sept: Option<Fenetre>) -> Verdict {
+    fn verdict(cinq: Option<Fenetre>, sept: Option<Fenetre>) -> Verdict {
         Verdict {
             etat: QuotaEtat {
-                comptes: vec![
-                    QuotaCompte {
-                        compte: "compte1".into(),
-                        five_hour: c1,
-                        seven_day: None,
-                    },
-                    QuotaCompte {
-                        compte: "compte2".into(),
-                        five_hour: c2,
-                        seven_day: c2_sept,
-                    },
-                ],
+                comptes: vec![QuotaCompte {
+                    compte: "compte1".into(),
+                    five_hour: cinq,
+                    seven_day: sept,
+                }],
                 alerte: None,
             },
-            ..Verdict::default()
         }
-    }
-
-    fn calme() -> Option<Fenetre> {
-        fenetre(30.0, 3600, 30)
     }
 
     #[test]
@@ -263,61 +227,45 @@ mod tests {
             (97.9, Some(95)),
             (98.0, Some(98)),
         ] {
-            let a = a_notifier(&verdict(fenetre(p, 3600, 30), calme(), None), NOW);
+            let a = a_notifier(&verdict(fenetre(p, 3600, 30), None), NOW);
             assert_eq!(a.first().map(|x| x.seuil), attendu, "{p} %");
         }
     }
 
     #[test]
-    fn compte_conseille_et_fenetre_de_sept_jours() {
-        let a = a_notifier(&verdict(fenetre(96.0, 3600, 30), calme(), None), NOW);
-        assert_eq!(a.len(), 1);
-        assert_eq!(a[0].compte, "compte1");
-        assert_eq!(a[0].vers.as_deref(), Some("compte2"));
-        // Aucun compte n'a plus de marge.
+    fn fenetre_de_sept_jours() {
         let a = a_notifier(
-            &verdict(fenetre(96.0, 3600, 30), fenetre(97.0, 3600, 30), None),
+            &verdict(fenetre(30.0, 3600, 30), fenetre(99.0, 86_400, 30)),
             NOW,
         );
-        assert_eq!(a.len(), 2);
-        assert_eq!(a[0].vers, None);
-        // La semaine compte aussi.
-        let a = a_notifier(&verdict(calme(), calme(), fenetre(99.0, 86_400, 30)), NOW);
-        assert_eq!((a[0].fenetre, a[0].seuil), (FENETRE_7J, 98));
-        assert_eq!(a[0].vers.as_deref(), Some("compte1"));
+        assert_eq!(a.len(), 1);
+        assert_eq!(
+            (a[0].compte.as_str(), a[0].fenetre, a[0].seuil),
+            ("compte1", FENETRE_7J, 98)
+        );
     }
 
     #[test]
     fn releve_perime_ou_fenetre_finie_rien() {
         let vieux = fenetre(99.0, 3600, PERIME + 1);
-        assert!(a_notifier(&verdict(vieux, calme(), None), NOW).is_empty());
+        assert!(a_notifier(&verdict(vieux, None), NOW).is_empty());
         let limite = fenetre(99.0, 3600, PERIME);
-        assert_eq!(a_notifier(&verdict(limite, calme(), None), NOW).len(), 1);
+        assert_eq!(a_notifier(&verdict(limite, None), NOW).len(), 1);
         let finie = fenetre(99.0, 0, 30);
-        assert!(a_notifier(&verdict(finie, calme(), None), NOW).is_empty());
+        assert!(a_notifier(&verdict(finie, None), NOW).is_empty());
     }
 
     #[test]
     fn textes_et_heure_de_paris() {
-        let a = &a_notifier(&verdict(fenetre(96.4, 3600, 30), calme(), None), NOW)[0];
+        let a = &a_notifier(&verdict(fenetre(96.4, 3600, 30), None), NOW)[0];
         let p = payload(a, NOW);
         assert_eq!(p.title, "Quota : compte1 à 96 % (5 h)");
-        assert_eq!(
-            p.body,
-            "Bascule conseillée vers compte2, remise à zéro à 15 h 00"
-        );
-        assert_eq!(p.url, "/memoire/bascule?vers=compte2");
-        let a = &a_notifier(&verdict(fenetre(98.2, 3600, 30), calme(), None), NOW)[0];
+        assert_eq!(p.body, "Finis l'étape en cours, remise à zéro à 15 h 00");
+        assert_eq!(p.url, "/memoire/quota");
+        let a = &a_notifier(&verdict(fenetre(98.2, 3600, 30), None), NOW)[0];
         let p = payload(a, NOW);
-        assert_eq!(p.title, "Bascule maintenant vers compte2");
-        assert_eq!(p.url, "/memoire/bascule?vers=compte2");
-        // Aucun compte conseillé : l'onglet Quota.
-        let a = &a_notifier(
-            &verdict(fenetre(98.2, 3600, 30), fenetre(99.0, 3600, 30), None),
-            NOW,
-        )[0];
-        assert_eq!(payload(a, NOW).url, "/memoire/quota");
-        assert_eq!(p.body, "compte1 à 98 % (5 h), remise à zéro à 15 h 00");
+        assert_eq!(p.title, "Limite proche : compte1 à 98 % (5 h)");
+        assert_eq!(p.url, "/memoire/quota");
         // Un autre jour : le jour court devant l'heure (mercredi 16 à 9 h 05).
         assert_eq!(heure(NOW + 19 * 3600 + 5 * 60, NOW), "mer. 9 h 05");
     }

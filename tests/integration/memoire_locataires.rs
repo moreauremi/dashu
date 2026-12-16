@@ -109,7 +109,6 @@ const RESERVEES: &[&str] = &[
     "/memoire/runs/2026-12-08/101500-explorateur",
     "/memoire/runs/2026-12-08/101500-explorateur/fichiers/001.png",
     "/memoire/quota",
-    "/memoire/bascule?vers=compte2",
 ];
 
 #[tokio::test]
@@ -168,7 +167,7 @@ async fn un_compte_non_administrateur_n_a_que_son_locataire() {
     assert!(brut.contains("mes-courses") && !brut.contains("profil-remi"));
     assert!(!brut.contains(SECRET_DE_REMI));
 
-    // Runs, Quota, Historique, bascule : 404 pour lui.
+    // Runs, Quota, Historique : 404 pour lui.
     for chemin in RESERVEES {
         assert_eq!(
             bob.get(chemin).await.status,
@@ -176,8 +175,6 @@ async fn un_compte_non_administrateur_n_a_que_son_locataire() {
             "{chemin}"
         );
     }
-    let bascule = bob.post("/memoire/bascule", &[("vers", "compte2")]).await;
-    assert_eq!(bascule.status, StatusCode::NOT_FOUND);
 
     // L'administratrice garde `principal`, avec ses onglets.
     let mut alice = app.logged_in(ALICE).await;

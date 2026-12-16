@@ -13,13 +13,10 @@
 //! * [`cli`] : `dashu validation deposer|lire|resultat|annuler`, appelé par
 //!   `/usr/local/sbin/dashu-validation` (deploy/lxc), en root, par l'hôte.
 //! * [`routes`] : les deux routes publiques `GET` et `POST /validation/<id>`.
-//! * [`bascule`] : la bascule entre les comptes de l'atelier, même chemin
-//!   (souhait rangé ici, lu et exécuté par l'hôte).
 //! * ici : le rangement (table `validations`), la saisie stricte de ce qui
 //!   vient de l'hôte, et les notifications ([`remind`], dans la boucle des
 //!   rappels de `push`).
 
-pub mod bascule;
 pub mod cli;
 pub mod routes;
 

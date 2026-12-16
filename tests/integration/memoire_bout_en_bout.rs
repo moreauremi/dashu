@@ -149,7 +149,7 @@ async fn le_service_reel_et_dashu_de_bout_en_bout() {
     reel.outil(
         "ecrire",
         json!({ "slug": "gardien-quota", "type": "decision",
-                "description": "Le gardien prévient, Rémi bascule", "tags": ["claude"],
+                "description": "Le gardien prévient, Rémi décide", "tags": ["claude"],
                 "body": "# Gardien de quota\n\nÀ 95 %, il prévient. Voir [[profil-remi]].\n" }),
     )
     .await;
@@ -340,11 +340,11 @@ async fn le_service_reel_et_dashu_de_bout_en_bout() {
         );
     }
 
-    // Le quota : par compte, cumulé, compte conseillé hors alerte (ici en
-    // alerte : le service parle par le bandeau), et le bandeau sur chaque page.
+    // Le quota par compte (ici en alerte : le service parle par le bandeau),
+    // et le bandeau sur chaque page.
     let quota = alice.get("/memoire/quota").await;
     assert_eq!(quota.status, StatusCode::OK, "{}", quota.body);
-    for attendu in ["perso", "ecole", "Les deux comptes, cumulé", "96"] {
+    for attendu in ["perso", "ecole", "96"] {
         assert!(
             quota.body.contains(attendu),
             "{attendu} absent : {}",

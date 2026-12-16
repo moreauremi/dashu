@@ -12,12 +12,6 @@
 #                                            le texte du résultat, sur l'entrée
 #                                            standard (2 Kio au plus)
 #   dashu-validation annuler <id>
-#   dashu-validation bascule-lire            le souhait de bascule de Rémi, une
-#                                            fois : « compte1|compte2 <date> »,
-#                                            ou rien
-#   dashu-validation bascule-resultat <faite|refusee>
-#                                            le texte du résultat, sur l'entrée
-#                                            standard (512 octets au plus)
 #
 # C'est la commande `dashu validation` du binaire, lancée comme le service :
 # sous l'utilisateur dashu (une base ouverte en root laisserait des fichiers

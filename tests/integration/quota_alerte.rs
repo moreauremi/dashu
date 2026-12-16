@@ -1,4 +1,4 @@
-//! L'alerte de bascule sur l'iPhone (SPEC, « Mémoire de Claude », gardien de
+//! L'alerte de quota sur l'iPhone (SPEC, « Mémoire de Claude », gardien de
 //! quota) : la passe des rappels lit le quota du service de la mémoire (un
 //! faux service local) et notifie l'administrateur une seule fois par seuil,
 //! compte et fenêtre. Un faux service de notification reçoit les envois.
@@ -21,12 +21,11 @@ fn fenetre(pourcentage: f64, resets_in: i64, age: i64) -> Value {
     json!({ "pourcentage": pourcentage, "resets_at": now + resets_in, "releve_at": now - age })
 }
 
-/// `compte1` à `pourcentage` sur 5 h, `compte2` tranquille.
+/// `compte1` à `pourcentage` sur 5 h.
 fn quota(pourcentage: f64, resets_in: i64, age: i64) -> Value {
     json!({
         "comptes": [
-            { "compte": "compte1", "five_hour": fenetre(pourcentage, resets_in, age) },
-            { "compte": "compte2", "five_hour": fenetre(20.0, 3600, 30) }
+            { "compte": "compte1", "five_hour": fenetre(pourcentage, resets_in, age) }
         ],
         "alerte": null
     })
@@ -89,13 +88,13 @@ async fn une_notification_par_seuil_et_par_fenetre() {
     let base = service_memoire(quota(96.0, 3600, 30)).await;
     let (app, got, mut phone) = app_abonnee(&base).await;
 
-    // 96 % : une notification, qui ouvre la confirmation de la bascule vers
-    // le compte conseillé ; deux passages, une seule.
+    // 96 % : une notification, qui ouvre l'onglet Quota ; deux passages,
+    // une seule.
     dashu::push::remind(&app.state, time::now()).await.unwrap();
     assert_eq!(nombre(&got), 1);
     let message = decrypt(&mut phone, &got.lock().unwrap()[0].2);
     assert_eq!(message["title"], "Quota : compte1 à 96 % (5 h)");
-    assert_eq!(message["url"], "/memoire/bascule?vers=compte2");
+    assert_eq!(message["url"], "/memoire/quota");
     assert_eq!(got.lock().unwrap()[0].1["urgency"], "high");
     dashu::push::remind(&app.state, time::now() + 60)
         .await
