@@ -9,12 +9,13 @@ use crate::memoire_bout_en_bout::demarrer;
 use crate::memoire_locataires::{CAROL, activer, dashu, locataire_de};
 use serde_json::{Value, json};
 
-const OUTILS: [&str; 5] = [
+const OUTILS: [&str; 6] = [
     "memoire_chercher",
     "memoire_lire",
     "memoire_ecrire",
     "memoire_modifier",
     "memoire_archiver",
+    "memoire_supprimer",
 ];
 const SECRET_DE_REMI: &str = "NOTE-PRIVEE-DE-REMI";
 
@@ -114,6 +115,15 @@ async fn chaque_compte_lit_et_ecrit_sa_memoire_par_mcp() {
     )
     .await;
     assert_eq!(r["isError"], true, "révision fausse refusée : {r}");
+
+    // supprimer : une note archivée seulement, et chez lui seulement.
+    ecrire(&app, &bob, "autre", "# Autre\n\nTexte.\n").await;
+    let r = call(&app, &bob, "memoire_supprimer", json!({ "slug": "autre" })).await;
+    assert_eq!(r["isError"], true, "non archivée : {r}");
+    let r = call(&app, &bob, "memoire_supprimer", json!({ "slug": "projet" })).await;
+    assert_eq!(r["isError"], false, "archivée : {r}");
+    let r = call(&app, &bob, "memoire_lire", json!({ "slugs": ["projet"] })).await;
+    assert!(texte(&r).contains("Inconnue : projet"), "supprimée : {r}");
 }
 
 #[tokio::test]

@@ -280,3 +280,123 @@ async fn un_compte_peut_couper_l_outil() {
     // Un autre compte n'est pas touché ; le locataire de Bob reste.
     assert!(locataire_de(&app, BOB).await.is_some());
 }
+
+#[tokio::test]
+async fn supprimer_ma_memoire() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    let mut bob = activer(&app, BOB).await;
+    let page = bob.get("/memoire").await;
+    assert!(page.body.contains("Supprimer ma mémoire"));
+    let id = locataire_de(&app, BOB).await.unwrap();
+    ecrire_chez(&reel, &id, "mes-courses", "# Courses\n\nMARQUE-DE-BOB\n").await;
+    lire(&mut bob, "/memoire", "mes-courses").await;
+    let dossier = reel.dir.join("comptes").join(&id);
+    assert!(dossier.is_dir());
+
+    // Sans jeton CSRF : refusé, rien n'est supprimé.
+    let r = bob.post_without_csrf("/memoire/supprimer", &[]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(dossier.is_dir());
+    assert_eq!(locataire_de(&app, BOB).await.as_deref(), Some(id.as_str()));
+
+    // Avec : le locataire et sa ligne disparaissent.
+    let r = bob.post("/memoire/supprimer", &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert!(!dossier.exists());
+    assert_eq!(locataire_de(&app, BOB).await, None);
+
+    // La mémoire repart vide, sur un autre identifiant.
+    let page = bob.get("/memoire").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains("mes-courses") && !page.body.contains("MARQUE-DE-BOB"));
+    let neuf = locataire_de(&app, BOB).await.unwrap();
+    assert_ne!(neuf, id);
+    assert!(reel.dir.join("comptes").join(&neuf).is_dir());
+
+    // Un compte qui n'a jamais ouvert l'outil : rien à supprimer, pas d'erreur.
+    let mut carol = activer(&app, CAROL).await;
+    assert_eq!(
+        carol.post("/memoire/supprimer", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(locataire_de(&app, CAROL).await, None);
+
+    // L'administratrice : ni bouton, ni route ; `principal` reste.
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    assert!(
+        !alice
+            .get("/memoire")
+            .await
+            .body
+            .contains("Supprimer ma mémoire")
+    );
+    assert_eq!(
+        alice.post("/memoire/supprimer", &[]).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(alice.get("/memoire").await.body.contains("profil-remi"));
+}
+
+#[tokio::test]
+async fn supprimer_ma_memoire_service_injoignable_garde_tout() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    let mut bob = activer(&app, BOB).await;
+    bob.get("/memoire").await;
+    let id = locataire_de(&app, BOB).await.unwrap();
+    // Le service ne répond plus : la ligne reste, l'appel peut recommencer.
+    let app_mort = TestApp::with_memoire_service(
+        "http://127.0.0.1:1",
+        &reel.lecture,
+        Some(reel.service.as_str()),
+        Duration::from_secs(1),
+    )
+    .await;
+    let base = app_mort.state.memoire.clone().unwrap();
+    app_mort.add_user(BOB).await;
+    let user = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email = ?")
+        .bind(BOB)
+        .fetch_one(&app_mort.state.db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, ?, 0)")
+        .bind(user)
+        .bind(&id)
+        .execute(&app_mort.state.db)
+        .await
+        .unwrap();
+    let r = dashu::memoire::locataire::supprimer_du_compte(&app_mort.state, &base, user).await;
+    assert!(r.is_err());
+    assert_eq!(
+        locataire_de(&app_mort, BOB).await.as_deref(),
+        Some(id.as_str())
+    );
+    assert!(reel.dir.join("comptes").join(&id).is_dir());
+}
+
+#[tokio::test]
+async fn l_export_d_un_compte_contient_son_vault_et_rien_de_principal() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    let mut bob = activer(&app, BOB).await;
+    bob.get("/memoire").await;
+    let id = locataire_de(&app, BOB).await.unwrap();
+    ecrire_chez(&reel, &id, "mes-courses", "# Courses\n\nMARQUE-DE-BOB\n").await;
+    lire(&mut bob, "/memoire", "mes-courses").await;
+    let r = bob.get("/settings/donnees/export.zip").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let brut = String::from_utf8_lossy(&r.bytes);
+    assert!(brut.contains("vault/"), "pas de memoire.zip");
+    assert!(brut.contains("mes-courses") && brut.contains("MARQUE-DE-BOB"));
+    assert!(!brut.contains("profil-remi") && !brut.contains(SECRET_DE_REMI));
+
+    // Un compte sans locataire : pas de memoire.zip. L'administratrice non plus.
+    let mut carol = activer(&app, CAROL).await;
+    let r = carol.get("/settings/donnees/export.zip").await;
+    assert!(!String::from_utf8_lossy(&r.bytes).contains("vault/"));
+    let mut alice = app.logged_in(ALICE).await;
+    let r = alice.get("/settings/donnees/export.zip").await;
+    assert!(!String::from_utf8_lossy(&r.bytes).contains("vault/"));
+}

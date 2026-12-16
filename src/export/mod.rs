@@ -30,6 +30,7 @@ use tokio::io::AsyncWrite;
 
 use crate::AppState;
 use crate::auth::session::Ctx;
+use crate::settings::instance::is_admin;
 use crate::time;
 use crate::web::{AppResult, see_other};
 
@@ -327,14 +328,55 @@ async fn write<W: AsyncWrite + Unpin>(
     zip.add_bytes("agenda.ics", stamp, ics.finish().as_bytes())
         .await?;
 
+    memoire(state, user, &mut zip, stamp, &mut missing).await?;
+
     if !missing.is_empty() {
         let text = format!(
-            "Ces fichiers sont en base mais absents du disque du serveur : ils ne sont pas dans l'archive.\r\n\r\n{}\r\n",
+            "Ces éléments ne sont pas dans l'archive (fichiers en base mais absents du disque du serveur, ou mémoire qui n'a pas répondu).\r\n\r\n{}\r\n",
             missing.join("\r\n")
         );
         zip.add_bytes("erreurs.txt", stamp, text.as_bytes()).await?;
     }
     zip.finish().await?;
+    Ok(())
+}
+
+/// `memoire.zip` : le vault du locataire du compte (SPEC, « Cycle de vie »),
+/// seulement pour un compte non administrateur qui en a un. Jamais `principal`.
+/// Mémoire injoignable : une ligne dans `erreurs.txt`, l'export continue.
+async fn memoire<W: AsyncWrite + Unpin>(
+    state: &AppState,
+    user: i64,
+    zip: &mut ZipWriter<W>,
+    stamp: (u16, u16),
+    missing: &mut Vec<String>,
+) -> anyhow::Result<()> {
+    let Some(base) = state.memoire.as_ref().filter(|m| m.ouverte()) else {
+        return Ok(());
+    };
+    if is_admin(&state.db, user)
+        .await
+        .map_err(|e| anyhow::anyhow!("{e:?}"))?
+    {
+        return Ok(());
+    }
+    let Some(id) = sqlx::query_scalar!(
+        "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
+        user
+    )
+    .fetch_optional(&state.db)
+    .await?
+    else {
+        return Ok(());
+    };
+    let Some(vue) = base.chez(&id) else {
+        missing.push("memoire.zip : mémoire non réglée".to_string());
+        return Ok(());
+    };
+    match vue.vault_zip().await {
+        Ok(flux) => zip.add_reader("memoire.zip", stamp, flux).await?,
+        Err(error) => missing.push(format!("memoire.zip : {}", error.message())),
+    }
     Ok(())
 }
 
@@ -347,6 +389,7 @@ fn readme(email: &str, now: i64) -> String {
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
+         memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
          propriétaire), la corbeille, Temporaire, les agendas iCal importés (Pronote),\r\n\
