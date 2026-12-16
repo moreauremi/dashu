@@ -21,7 +21,7 @@ SOMMAIRE
      1.2 ProseMirror et l'éditeur         MIT
      1.3 pdf.js 6.5.438                   Apache-2.0 (avec core-js : MIT ; OpenJPEG : BSD-2-Clause)
      1.4 Icônes Lucide 1.71.0             ISC (et MIT pour les icônes issues de Feather)
-  2. Polices : Inter 4.001, IBM Plex Mono 2.3   SIL OFL 1.1
+  2. Polices : Inter 4.001, IBM Plex Mono 2.5.0 SIL OFL 1.1
   3. Modèle d'embeddings multilingual-e5-small  MIT
   4. Crates Rust
 
