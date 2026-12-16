@@ -77,7 +77,7 @@ impl Mem {
         regler(&mut config);
         let service = Service::ouvrir(config.clone()).await.unwrap();
         let router = service.router();
-        let pool = &service.pool;
+        let pool = &service.principal.pool;
         let ecriture = index::creer_jeton(pool, "claude", Scope::Ecriture, 0)
             .await
             .unwrap();
@@ -194,7 +194,12 @@ impl Mem {
     /// Épingle (ou désépingle) à la main, comme Rémi sur le serveur, puis
     /// laisse le balayage prendre le changement.
     async fn epingler(&self, slug: &str, oui: bool) {
-        self.service.vault.epingler(slug, oui).await.unwrap();
+        self.service
+            .principal
+            .vault
+            .epingler(slug, oui)
+            .await
+            .unwrap();
         self.service.balayer().await.unwrap();
     }
 
@@ -442,7 +447,7 @@ async fn lire_limites_section_proches_et_compteur() {
     .await;
     m.ok("lire", json!({ "slugs": ["profil-remi"] })).await;
     let compte = |slug: &'static str| {
-        let pool = m.service.pool.clone();
+        let pool = m.service.principal.pool.clone();
         async move {
             let (n, last): (i64, Option<i64>) =
                 sqlx::query_as("SELECT read_count, last_read_at FROM notes WHERE slug = ?")
@@ -810,9 +815,14 @@ async fn portees_lecture_et_journal() {
 #[tokio::test]
 async fn portee_service_et_en_tete_de_locataire() {
     let m = Mem::new().await;
-    let service = index::creer_jeton(&m.service.pool, "dashu-service", Scope::Service, 0)
-        .await
-        .unwrap();
+    let service = index::creer_jeton(
+        &m.service.principal.pool,
+        "dashu-service",
+        Scope::Service,
+        0,
+    )
+    .await
+    .unwrap();
     let appeler = |jeton: &str, locataire: Option<&str>| {
         let mut req = Request::builder()
             .uri("/api/notes")
@@ -844,10 +854,10 @@ async fn portee_service_et_en_tete_de_locataire() {
     let principal = appeler(&service, Some("principal")).await;
     assert_eq!(principal.status, StatusCode::FORBIDDEN);
     assert_eq!(principal.texte(), sans.texte());
-    // Identifiant valide : refus total tant que les routes l'ignorent.
+    // Identifiant valide mais sans dossier : 403, même texte.
     let r = appeler(&service, Some("0123456789abcdef")).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert!(r.texte().contains("pas encore disponible"));
+    assert_eq!(r.texte(), sans.texte());
     // Pas de jeton `service` valide ailleurs que sur `/health`.
     for jeton in [&m.ecriture, &m.journal, &m.lecture] {
         assert_eq!(appeler(jeton, None).await.status, StatusCode::OK);
@@ -870,7 +880,7 @@ async fn jetons_existants_agissent_chez_principal() {
         (&m.journal, "claude-auto", Scope::Journal),
         (&m.lecture, "dashu", Scope::Lecture),
     ] {
-        let (n, p, l) = index::authentifier(&m.service.pool, jeton, 1)
+        let (n, p, l) = index::authentifier(&m.service.principal.pool, jeton, 1)
             .await
             .unwrap()
             .unwrap();
@@ -939,7 +949,7 @@ async fn jetons_en_ligne_de_commande() {
     );
     // Seule l'empreinte est en base.
     let (hash,): (String,) = sqlx::query_as("SELECT token_hash FROM tokens WHERE name = 'essai'")
-        .fetch_one(&m.service.pool)
+        .fetch_one(&m.service.principal.pool)
         .await
         .unwrap();
     assert_eq!(hash, index::hash_jeton(&jeton));
@@ -948,7 +958,7 @@ async fn jetons_en_ligne_de_commande() {
             .bind(&jeton)
             .bind(&jeton)
             .bind(&jeton)
-            .fetch_one(&m.service.pool)
+            .fetch_one(&m.service.principal.pool)
             .await
             .unwrap();
     assert_eq!(n, 0);
@@ -1353,7 +1363,7 @@ async fn retention_des_runs() {
 
     // Reconstruction de l'index des runs depuis les dossiers.
     sqlx::query("DELETE FROM runs")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     let mut out = Vec::new();
@@ -1412,7 +1422,7 @@ impl Mem {
 
     /// (lignes de `runs_fts`, morceaux de runs).
     async fn recherche_des_runs(&self) -> (i64, i64) {
-        let pool = &self.service.pool;
+        let pool = &self.service.principal.pool;
         let (fts,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM runs_fts")
             .fetch_one(pool)
             .await
@@ -1477,7 +1487,7 @@ async fn runs_cherches_par_mots_sans_la_transcription() {
 
     // Les morceaux : tâche et rapport, jamais la transcription.
     let textes: Vec<(String,)> = sqlx::query_as("SELECT texte FROM morceaux WHERE source = 'run'")
-        .fetch_all(&m.service.pool)
+        .fetch_all(&m.service.principal.pool)
         .await
         .unwrap();
     assert_eq!(textes.len(), 1);
@@ -1514,7 +1524,7 @@ async fn reindexer_reconstruit_la_recherche_des_runs() {
     let parti = deposer(&m, &m.journal, depot(now - 3600, "parti"))
         .await
         .json();
-    let pool = &m.service.pool;
+    let pool = &m.service.principal.pool;
     // Un vecteur déjà calculé, une recherche abîmée, un morceau orphelin, et
     // un dossier effacé à la main.
     sqlx::query("UPDATE morceaux SET vecteur = zeroblob(1536), modele = 'test'")
@@ -1567,15 +1577,15 @@ async fn runs_d_avant_la_recherche_rattrapes_au_demarrage() {
         .to_string();
     // Comme un run reçu avant la migration 0006.
     sqlx::query("DELETE FROM runs_fts")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     sqlx::query("DELETE FROM morceaux")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     let service = Service::ouvrir(m.config.clone()).await.unwrap();
-    let pool = &service.pool;
+    let pool = &service.principal.pool;
     let trouves: Vec<(String,)> = sqlx::query_as(
         "SELECT r.chemin FROM runs_fts JOIN runs r ON r.id = runs_fts.rowid
          WHERE runs_fts MATCH 'affiche'",
@@ -1613,7 +1623,7 @@ async fn notes_d_avant_les_morceaux_rattrapees_au_demarrage() {
     m.ecrire("archivee", "reference", "D", "Texte archivé.")
         .await;
     m.ok("archiver", json!({ "slug": "archivee" })).await;
-    let pool = &m.service.pool;
+    let pool = &m.service.principal.pool;
     // Comme un index d'avant la migration 0005 : « sans-morceau » n'a plus
     // rien ; « deja » garde son morceau, avec un vecteur.
     sqlx::query(
@@ -1634,19 +1644,24 @@ async fn notes_d_avant_les_morceaux_rattrapees_au_demarrage() {
         ("sans-morceau".to_string(), 0, false),
     ];
     let service = Service::ouvrir(m.config.clone()).await.unwrap();
-    assert_eq!(morceaux_des_notes(&service.pool).await, attendu);
+    assert_eq!(morceaux_des_notes(&service.principal.pool).await, attendu);
     let (texte,): (String,) = sqlx::query_as(
         "SELECT m.texte FROM morceaux m JOIN notes n ON n.id = m.ref
          WHERE m.source = 'note' AND n.slug = 'sans-morceau'",
     )
-    .fetch_one(&service.pool)
+    .fetch_one(&service.principal.pool)
     .await
     .unwrap();
     assert!(texte.contains("grille de routage"), "{texte}");
     // Idempotent : rien ne manque plus, un second démarrage ne change rien.
-    assert_eq!(stockage::rattraper_notes(&service.pool).await.unwrap(), 0);
+    assert_eq!(
+        stockage::rattraper_notes(&service.principal.pool)
+            .await
+            .unwrap(),
+        0
+    );
     let service = Service::ouvrir(m.config.clone()).await.unwrap();
-    assert_eq!(morceaux_des_notes(&service.pool).await, attendu);
+    assert_eq!(morceaux_des_notes(&service.principal.pool).await, attendu);
 }
 
 // ---------------------------------------------------------------------
@@ -1695,7 +1710,7 @@ async fn releves_de_quota() {
     let r = m.post_json("/api/quota", &m.journal, releve(96.0)).await;
     assert_eq!(r.json()["alerte"]["niveau"], NIVEAU_PREPARER);
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM quota")
-        .fetch_one(&m.service.pool)
+        .fetch_one(&m.service.principal.pool)
         .await
         .unwrap();
     assert_eq!(n, 3, "un seul relevé par compte et par fenêtre");
@@ -1725,7 +1740,7 @@ async fn releve_perime_n_ecrase_pas_le_bon() {
     use dashu::memoire::quota::enregistrer;
 
     let m = Mem::new().await;
-    let pool = &m.service.pool;
+    let pool = &m.service.principal.pool;
     let q = |compte: &str, p: f64, resets_at: i64| QuotaReleve {
         compte: compte.into(),
         fenetre: FENETRE_5H.into(),
@@ -1807,7 +1822,7 @@ async fn historique_du_quota() {
     use dashu::memoire::quota::enregistrer;
 
     let m = Mem::new().await;
-    let pool = &m.service.pool;
+    let pool = &m.service.principal.pool;
     let q = |compte: &str, fenetre: &str, p: f64, resets_at: i64| QuotaReleve {
         compte: compte.into(),
         fenetre: fenetre.into(),
@@ -2283,7 +2298,7 @@ async fn au_plus_quatre_comptes_sans_liste() {
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(DISTINCT compte) FROM quota")
-        .fetch_one(&m.service.pool)
+        .fetch_one(&m.service.principal.pool)
         .await
         .unwrap();
     assert_eq!(n, 4);
@@ -2499,8 +2514,22 @@ async fn les_liens_symboliques_ne_sont_jamais_suivis() {
     let note = vault.join("reference/normale.md");
     std::fs::remove_file(&note).unwrap();
     symlink(&secret, &note).unwrap();
-    assert!(m.service.vault.lire("reference/normale.md").await.is_err());
-    assert!(m.service.vault.lire("reference/lien.md").await.is_err());
+    assert!(
+        m.service
+            .principal
+            .vault
+            .lire("reference/normale.md")
+            .await
+            .is_err()
+    );
+    assert!(
+        m.service
+            .principal
+            .vault
+            .lire("reference/lien.md")
+            .await
+            .is_err()
+    );
     std::fs::remove_file(&note).unwrap();
     std::fs::write(&note, "---\ntype: reference\ndescription: x\n---\nok\n").unwrap();
     // `archives` est un lien vers un dossier extérieur : ignoré par le balayage.
@@ -2512,7 +2541,7 @@ async fn les_liens_symboliques_ne_sont_jamais_suivis() {
     )
     .unwrap();
     symlink(&dehors, vault.join("archives")).unwrap();
-    let fichiers = m.service.vault.lister().await.unwrap();
+    let fichiers = m.service.principal.vault.lister().await.unwrap();
     let noms: Vec<&str> = fichiers.iter().map(|f| f.chemin.as_str()).collect();
     assert_eq!(noms, ["reference/normale.md"], "{noms:?}");
     // Un dossier de type qui est un lien : ignoré aussi.
@@ -2524,7 +2553,7 @@ async fn les_liens_symboliques_ne_sont_jamais_suivis() {
         "---\ntype: project\ndescription: x\n---\nPIEGE\n",
     )
     .unwrap();
-    let fichiers = m.service.vault.lister().await.unwrap();
+    let fichiers = m.service.principal.vault.lister().await.unwrap();
     assert_eq!(fichiers.len(), 1);
 
     // Le zip du vault n'embarque ni le lien ni le contenu qu'il vise.
@@ -2545,7 +2574,7 @@ async fn un_releve_plus_haut_passe_malgre_le_repit_d_une_minute() {
     use dashu::memoire::quota::enregistrer;
 
     let m = Mem::new().await;
-    let pool = &m.service.pool;
+    let pool = &m.service.principal.pool;
     let q = |p: f64| QuotaReleve {
         compte: "compte2".into(),
         fenetre: FENETRE_5H.into(),
@@ -2610,7 +2639,7 @@ async fn lignes_usage(m: &Mem) -> Vec<LigneUsage> {
         "SELECT modele, palier, messages, entree, sortie, reflexion, cache_5m, cache_1h, cache_lu,
                 recherches_web FROM usage_runs ORDER BY chemin, modele, palier",
     )
-    .fetch_all(&m.service.pool)
+    .fetch_all(&m.service.principal.pool)
     .await
     .unwrap()
 }
@@ -2658,11 +2687,11 @@ async fn usage_au_depot_rattrapage_reindexation_et_retention() {
 
     // Un run reçu avant la migration : usage absent, puis rattrapé.
     sqlx::query("DELETE FROM usage_runs")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     sqlx::query("UPDATE runs SET usage_calcule = 0")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     let detail = m.get(&format!("/api/runs/{id}"), &m.lecture).await.json();
@@ -2742,18 +2771,18 @@ async fn migration_0003_recalcule_le_palier_long_au_dela_de_100_000() {
 
     // L'index d'avant : tout au palier standard, usage marqué calculé.
     sqlx::query("DELETE FROM usage_runs")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     sqlx::query(
         "INSERT INTO usage_runs (chemin, modele, palier, messages, entree, sortie, cache_lu)
          SELECT chemin, 'claude-haiku-5-5', 'standard', 3, 3, 6, 349999 FROM runs",
     )
-    .execute(&m.service.pool)
+    .execute(&m.service.principal.pool)
     .await
     .unwrap();
     sqlx::query("UPDATE runs SET usage_calcule = 1")
-        .execute(&m.service.pool)
+        .execute(&m.service.principal.pool)
         .await
         .unwrap();
     assert_eq!(m.service.rattraper_usage().await.unwrap(), 0);
@@ -2762,7 +2791,7 @@ async fn migration_0003_recalcule_le_palier_long_au_dela_de_100_000() {
     sqlx::raw_sql(include_str!(
         "../../migrations_memoire/0003_usage_recalcul.sql"
     ))
-    .execute(&m.service.pool)
+    .execute(&m.service.principal.pool)
     .await
     .unwrap();
     assert!(lignes_usage(&m).await.is_empty());
@@ -3195,7 +3224,7 @@ impl Mem {
     /// Attend que tous les morceaux aient leur vecteur.
     async fn vecteurs_calcules(&self) {
         for _ in 0..500 {
-            let e = stockage::etat(&self.service.pool).await.unwrap();
+            let e = stockage::etat(&self.service.principal.pool).await.unwrap();
             if e.morceaux > 0 && e.en_attente == 0 {
                 return;
             }
@@ -3207,7 +3236,7 @@ impl Mem {
     /// Le texte de `chercher` par les seuls mots (FTS5), comme avant l'étape 5.
     async fn par_mots(&self, q: &str) -> String {
         let notes = index::chercher(
-            &self.service.pool,
+            &self.service.principal.pool,
             &index::Recherche {
                 query: Some(q.into()),
                 limit: 8,
@@ -3439,6 +3468,588 @@ async fn contexte_avec_query_profite_du_sens_dans_son_budget() {
         assert!(
             r.starts_with("Index :\n- [decision] grille-b : La grille\n"),
             "{r}"
+        );
+    }
+}
+
+// ---------------------------------------------------------------------
+// Locataires : un espace par compte (SPEC, étapes 4 et 5, brique 3)
+// ---------------------------------------------------------------------
+
+const EN_TETE: &str = "X-Memoire-Locataire";
+
+/// Les routes de notes : un locataire `service` y lit son seul espace.
+const ROUTES_NOTES: &[&str] = &[
+    "/api/notes",
+    "/api/notes/{slug}",
+    "/api/graphe",
+    "/api/vault.zip",
+];
+
+/// Les routes réservées à `principal`, avec une adresse d'essai et les
+/// méthodes à essayer.
+const ROUTES_RESERVEES: &[(&str, &str, &[Method])] = &[
+    ("/api/contexte", "/api/contexte", &[Method::GET]),
+    ("/api/runs", "/api/runs", &[Method::GET, Method::POST]),
+    ("/api/runs/{id}", "/api/runs/x", &[Method::GET]),
+    (
+        "/api/runs/{id}/{nom}",
+        "/api/runs/2026-12-08/101500-explore",
+        &[Method::GET],
+    ),
+    (
+        "/api/runs/{id}/fichiers/{fichier}",
+        "/api/runs/x/fichiers/f.md",
+        &[Method::GET],
+    ),
+    (
+        "/api/runs/{id}/{nom}/fichiers/{fichier}",
+        "/api/runs/2026-12-08/101500-explore/fichiers/f.md",
+        &[Method::GET],
+    ),
+    ("/api/quota", "/api/quota", &[Method::GET, Method::POST]),
+    (
+        "/api/quota/historique",
+        "/api/quota/historique",
+        &[Method::GET],
+    ),
+    ("/api/usage", "/api/usage", &[Method::POST]),
+    ("/api/historique", "/api/historique", &[Method::GET]),
+];
+
+/// Les outils d'un jeton `service` : `contexte` (épinglage) en est absent.
+const OUTILS_SERVICE: &[&str] = &["chercher", "lire", "ecrire", "modifier", "archiver"];
+
+impl Mem {
+    /// `dashu memoire locataire creer` : l'identifiant affiché.
+    async fn creer_locataire(&self) -> String {
+        let mut out = Vec::new();
+        dashu::memoire::cli::executer(&self.config, &["locataire", "creer"], &mut out)
+            .await
+            .unwrap();
+        String::from_utf8(out).unwrap().trim().to_string()
+    }
+
+    async fn jeton_service(&self) -> String {
+        index::creer_jeton(
+            &self.service.principal.pool,
+            "dashu-service",
+            Scope::Service,
+            0,
+        )
+        .await
+        .unwrap()
+    }
+
+    async fn chez(
+        &self,
+        jeton: &str,
+        locataire: &str,
+        method: Method,
+        path: &str,
+        body: Body,
+    ) -> Reponse {
+        let req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {jeton}"))
+            .header(EN_TETE, locataire)
+            .body(body)
+            .unwrap();
+        self.envoyer(req).await
+    }
+
+    /// Un outil MCP chez un locataire : `(erreur ?, texte)`. Une erreur
+    /// JSON-RPC (outil inconnu) compte comme une erreur.
+    async fn outil_chez(
+        &self,
+        jeton: &str,
+        locataire: &str,
+        name: &str,
+        arguments: Value,
+    ) -> (bool, String) {
+        let r = self
+            .chez(
+                jeton,
+                locataire,
+                Method::POST,
+                "/mcp",
+                Body::from(
+                    json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                            "params": { "name": name, "arguments": arguments } })
+                    .to_string(),
+                ),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
+        let v = r.json();
+        match v.get("result") {
+            Some(res) => (
+                res["isError"] == true,
+                res["content"][0]["text"].as_str().unwrap().to_string(),
+            ),
+            None => (true, v["error"]["message"].as_str().unwrap().to_string()),
+        }
+    }
+}
+
+fn revision_de(lu: &str) -> String {
+    lu.split("révision ")
+        .nth(1)
+        .and_then(|s| s.split_whitespace().next())
+        .unwrap_or_else(|| panic!("pas de révision : {lu}"))
+        .to_string()
+}
+
+fn slugs_json(r: &Reponse) -> Vec<String> {
+    let mut v: Vec<String> = r
+        .json()
+        .as_array()
+        .unwrap_or_else(|| panic!("liste attendue : {}", r.texte()))
+        .iter()
+        .map(|n| n["slug"].as_str().unwrap().to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+#[tokio::test]
+async fn commandes_locataire_creer_et_liste() {
+    let m = Mem::new().await;
+    let liste = |m: &Mem| {
+        let config = m.config.clone();
+        async move {
+            let mut out = Vec::new();
+            dashu::memoire::cli::executer(&config, &["locataire", "liste"], &mut out)
+                .await
+                .unwrap();
+            String::from_utf8(out).unwrap()
+        }
+    };
+    assert_eq!(liste(&m).await, "Aucun locataire.\n");
+    let (a, b) = (m.creer_locataire().await, m.creer_locataire().await);
+    assert_ne!(a, b);
+    for id in [&a, &b] {
+        assert!(dashu::memoire::locataire::Locataire::valider(id).is_ok());
+        assert_ne!(id, "principal");
+        let base = m.dir.join("comptes").join(id);
+        assert!(base.join("vault").is_dir() && base.join("runs").is_dir());
+        assert!(base.join("index.db").is_file());
+    }
+    let mut attendu = [a, b];
+    attendu.sort();
+    assert_eq!(liste(&m).await, format!("{}\n{}\n", attendu[0], attendu[1]));
+    // Ni fichier ni dossier au nom douteux dans `comptes/`.
+    std::fs::create_dir(m.dir.join("comptes/PRINCIPAL")).unwrap();
+    std::fs::write(m.dir.join("comptes/0123456789abcdef"), "x").unwrap();
+    assert_eq!(liste(&m).await.lines().count(), 2);
+}
+
+#[tokio::test]
+async fn locataire_inconnu_403_et_rien_n_est_cree() {
+    let m = Mem::new().await;
+    let service = m.jeton_service().await;
+    let inconnu = "0123456789abcdef";
+    let refus = m
+        .chez(
+            &service,
+            "principal",
+            Method::GET,
+            "/api/notes",
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(refus.status, StatusCode::FORBIDDEN);
+    for (method, path) in [
+        (Method::GET, "/api/notes"),
+        (Method::GET, "/api/notes/x"),
+        (Method::GET, "/api/graphe"),
+        (Method::GET, "/api/vault.zip"),
+        (Method::GET, "/api/runs"),
+        (Method::POST, "/mcp"),
+    ] {
+        let r = m
+            .chez(&service, inconnu, method, path, Body::from("{}"))
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(r.texte(), refus.texte(), "{path}");
+    }
+    assert!(!m.dir.join("comptes").exists(), "rien ne doit être créé");
+    // Un dossier supprimé ferme l'espace, qui n'est pas recréé.
+    let a = m.creer_locataire().await;
+    let r = m
+        .chez(&service, &a, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    std::fs::remove_dir_all(m.dir.join("comptes").join(&a)).unwrap();
+    let r = m
+        .chez(&service, &a, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(!m.dir.join("comptes").join(&a).exists());
+}
+
+#[tokio::test]
+async fn portee_service_sur_les_routes_reservees_404() {
+    let m = Mem::new().await;
+    let service = m.jeton_service().await;
+    let a = m.creer_locataire().await;
+    // La table couvre toutes les routes déclarées : une route ajoutée sans
+    // cas ici fait échouer ce test (SPEC, exigences 3 et 7).
+    let source = include_str!("../../src/memoire/serveur/rest.rs");
+    assert_eq!(
+        source.matches(".route(").count(),
+        ROUTES_NOTES.len() + ROUTES_RESERVEES.len(),
+        "route de rest.rs absente de ROUTES_NOTES / ROUTES_RESERVEES"
+    );
+    for chemin in ROUTES_NOTES
+        .iter()
+        .chain(ROUTES_RESERVEES.iter().map(|r| &r.0))
+    {
+        assert!(source.contains(&format!("\"{chemin}\"")), "{chemin}");
+    }
+    for (_, essai, methodes) in ROUTES_RESERVEES {
+        for method in *methodes {
+            let r = m
+                .chez(&service, &a, method.clone(), essai, Body::from("{}"))
+                .await;
+            assert_eq!(r.status, StatusCode::NOT_FOUND, "{method} {essai}");
+        }
+    }
+    // Chez `principal`, ces routes répondent comme avant.
+    for (_, essai, methodes) in ROUTES_RESERVEES {
+        if methodes.contains(&Method::GET) && !essai.contains("/x") && !essai.contains("explore") {
+            let r = m.get(essai, &m.lecture).await;
+            assert_eq!(r.status, StatusCode::OK, "{essai}");
+        }
+    }
+}
+
+/// Deux locataires, une note de même slug : chacun ne voit et ne touche que
+/// les siennes, par chaque route de notes et chaque outil MCP ; `principal`
+/// reste intact (SPEC, exigences 3, 4 et 8).
+#[tokio::test]
+async fn isolation_entre_locataires_a_et_b() {
+    let m = Mem::new().await;
+    let service = m.jeton_service().await;
+    let (a, b) = (m.creer_locataire().await, m.creer_locataire().await);
+    let ecrire = |loc: &'static str, slug: &'static str, corps: &'static str| {
+        let (m, service, id) = (
+            &m,
+            service.clone(),
+            if loc == "a" { a.clone() } else { b.clone() },
+        );
+        async move {
+            let (erreur, texte) = m
+                .outil_chez(
+                    &service,
+                    &id,
+                    "ecrire",
+                    json!({ "slug": slug, "type": "reference",
+                            "description": format!("note de {loc}"), "body": corps }),
+                )
+                .await;
+            assert!(!erreur, "{texte}");
+        }
+    };
+    m.ecrire(
+        "commun",
+        "reference",
+        "note de principal",
+        "corps principal fleur",
+    )
+    .await;
+    m.ecrire(
+        "seul-principal",
+        "reference",
+        "note de principal",
+        "autre principal",
+    )
+    .await;
+    ecrire("a", "commun", "corps A fleur secretaa").await;
+    ecrire("a", "seul-a", "lien vers [[commun]]").await;
+    ecrire("b", "commun", "corps B fleur secretbb").await;
+    ecrire("b", "seul-b", "lien vers [[commun]]").await;
+
+    // --- REST : chaque route de notes -----------------------------------
+    let get = |id: &str, path: &str| {
+        let (m, service) = (&m, &service);
+        let (id, path) = (id.to_string(), path.to_string());
+        async move {
+            m.chez(service, &id, Method::GET, &path, Body::empty())
+                .await
+        }
+    };
+
+    // GET /api/notes
+    assert_eq!(
+        slugs_json(&get(&a, "/api/notes").await),
+        ["commun", "seul-a"]
+    );
+    assert_eq!(
+        slugs_json(&get(&b, "/api/notes").await),
+        ["commun", "seul-b"]
+    );
+    let chercher_rest = get(&a, "/api/notes?q=secretbb").await;
+    assert!(slugs_json(&chercher_rest).is_empty());
+    assert_eq!(
+        slugs_json(&get(&a, "/api/notes?q=secretaa").await),
+        ["commun"]
+    );
+    // GET /api/notes/{slug}
+    let na = get(&a, "/api/notes/commun").await;
+    assert!(na.texte().contains("corps A") && !na.texte().contains("corps B"));
+    let nb = get(&b, "/api/notes/commun").await;
+    assert!(nb.texte().contains("corps B") && !nb.texte().contains("corps A"));
+    assert_eq!(
+        get(&a, "/api/notes/seul-b").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&b, "/api/notes/seul-a").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&a, "/api/notes/seul-principal").await.status,
+        StatusCode::NOT_FOUND
+    );
+    // GET /api/graphe
+    let ga = get(&a, "/api/graphe").await.texte();
+    assert!(ga.contains("seul-a") && !ga.contains("seul-b") && !ga.contains("seul-principal"));
+    let gb = get(&b, "/api/graphe").await.texte();
+    assert!(gb.contains("seul-b") && !gb.contains("seul-a") && !gb.contains("seul-principal"));
+    // GET /api/vault.zip
+    let za = get(&a, "/api/vault.zip").await;
+    assert_eq!(za.status, StatusCode::OK);
+    let zip_a = String::from_utf8_lossy(&za.body).into_owned();
+    assert!(zip_a.contains("seul-a.md") && zip_a.contains("commun.md"));
+    for intrus in [
+        "seul-b",
+        "seul-principal",
+        "corps B",
+        "secretbb",
+        "corps principal",
+    ] {
+        assert!(!zip_a.contains(intrus), "zip de A : {intrus}");
+    }
+    let zip_b = String::from_utf8_lossy(&get(&b, "/api/vault.zip").await.body).into_owned();
+    assert!(zip_b.contains("seul-b.md"));
+    for intrus in ["seul-a", "seul-principal", "corps A", "secretaa"] {
+        assert!(!zip_b.contains(intrus), "zip de B : {intrus}");
+    }
+
+    // --- MCP : chaque outil ---------------------------------------------
+    let outil = |id: &str, name: &str, args: Value| {
+        let (m, service, id) = (&m, service.clone(), id.to_string());
+        let name = name.to_string();
+        async move { m.outil_chez(&service, &id, &name, args).await }
+    };
+    // tools/list : les cinq outils, jamais `contexte`.
+    let liste = m
+        .chez(
+            &service,
+            &a,
+            Method::POST,
+            "/mcp",
+            Body::from(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }).to_string()),
+        )
+        .await;
+    let mut noms: Vec<String> = liste.json()["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    noms.sort();
+    let mut attendus: Vec<&str> = OUTILS_SERVICE.to_vec();
+    attendus.sort();
+    assert_eq!(noms, attendus);
+    let complets = m.rpc(&m.ecriture, "tools/list", json!({})).await.json();
+    let mut tous: Vec<&str> = complets["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    tous.sort();
+    attendus.push("contexte");
+    attendus.sort();
+    assert_eq!(
+        tous, attendus,
+        "un outil de plus : l'ajouter à OUTILS_SERVICE ou le réserver"
+    );
+    assert!(outil(&a, "contexte", json!({})).await.0);
+
+    // lire
+    let (e, lu_a) = outil(&a, "lire", json!({ "slugs": ["commun"] })).await;
+    assert!(
+        !e && lu_a.contains("corps A") && !lu_a.contains("corps B"),
+        "{lu_a}"
+    );
+    assert!(
+        lu_a.contains("seul-a") && !lu_a.contains("seul-b"),
+        "rétroliens : {lu_a}"
+    );
+    let (_, lu_b) = outil(&b, "lire", json!({ "slugs": ["commun"] })).await;
+    assert!(
+        lu_b.contains("corps B") && lu_b.contains("seul-b") && !lu_b.contains("seul-a"),
+        "{lu_b}"
+    );
+    let (e, lu) = outil(&a, "lire", json!({ "slugs": ["seul-b"] })).await;
+    assert!(e || !lu.contains("lien vers"), "{lu}");
+    assert!(!lu.contains("secretbb"));
+    // chercher : mots, filtres, voisinage
+    let (_, t) = outil(&a, "chercher", json!({ "query": "secretbb" })).await;
+    assert_eq!(t, "Aucune note.");
+    let (_, t) = outil(&a, "chercher", json!({ "query": "fleur" })).await;
+    assert!(
+        t.contains("commun") && !t.contains("note de b") && !t.contains("note de principal"),
+        "{t}"
+    );
+    let (_, t) = outil(&a, "chercher", json!({ "linked_to": "commun" })).await;
+    assert!(t.contains("seul-a") && !t.contains("seul-b"), "{t}");
+    let (_, t) = outil(&a, "chercher", json!({ "linked_to": "seul-b" })).await;
+    assert!(
+        !t.contains("seul-b ") && !t.contains("seul-principal"),
+        "{t}"
+    );
+    assert!(
+        outil(&a, "chercher", json!({ "query": "x", "runs": true }))
+            .await
+            .0
+    );
+    // modifier : seul-b est inconnu de A ; commun de A change, pas celui de B
+    let rev_a = revision_de(&lu_a);
+    let (e, _) = outil(
+        &a,
+        "modifier",
+        json!({ "slug": "seul-b", "revision": rev_a, "append": "piraté" }),
+    )
+    .await;
+    assert!(e);
+    let (e, t) = outil(
+        &a,
+        "modifier",
+        json!({ "slug": "commun", "revision": rev_a, "append": "ajout-de-a" }),
+    )
+    .await;
+    assert!(!e, "{t}");
+    // ecrire : même slug, autre contenu ; un argument `locataire` forgé est sans effet
+    let (_, rev_a2) = outil(&a, "lire", json!({ "slugs": ["commun"] })).await;
+    let (_, _) = outil(
+        &a,
+        "ecrire",
+        json!({ "slug": "forge", "type": "reference", "description": "d", "body": "forgé",
+                "locataire": b }),
+    )
+    .await;
+    // archiver : seul-b est inconnu de A ; commun de A archivé, pas celui de B
+    let (e, _) = outil(&a, "archiver", json!({ "slug": "seul-b" })).await;
+    assert!(e);
+    let (e, t) = outil(&a, "archiver", json!({ "slug": "commun" })).await;
+    assert!(!e, "{t}");
+    let _ = rev_a2;
+
+    // --- État final : chacun chez soi ----------------------------------
+    assert_eq!(
+        slugs_json(&get(&b, "/api/notes").await),
+        ["commun", "seul-b"]
+    );
+    let (_, lu_b) = outil(&b, "lire", json!({ "slugs": ["commun"] })).await;
+    assert!(
+        lu_b.contains("corps B") && !lu_b.contains("ajout-de-a") && !lu_b.contains("archivée"),
+        "{lu_b}"
+    );
+    assert!(!get(&b, "/api/notes/forge").await.status.is_success());
+    let na = get(&a, "/api/notes?archived=1").await;
+    assert!(slugs_json(&na).contains(&"commun".to_string()));
+    // `principal` : mêmes deux notes, même contenu, aucun dossier étranger.
+    assert_eq!(
+        slugs_json(&m.get("/api/notes", &m.lecture).await),
+        ["commun", "seul-principal"]
+    );
+    let p = m.get("/api/notes/commun", &m.lecture).await.texte();
+    assert!(
+        p.contains("corps principal fleur") && !p.contains("corps A") && !p.contains("ajout-de-a")
+    );
+    let mut fichiers: Vec<String> = Vec::new();
+    for e in walk(&m.dir.join("vault")) {
+        fichiers.push(e.file_name().unwrap().to_string_lossy().into_owned());
+    }
+    fichiers.sort();
+    assert_eq!(fichiers, ["commun.md", "seul-principal.md"]);
+    // Les fichiers de chaque locataire sont sous son dossier.
+    assert!(
+        m.dir
+            .join("comptes")
+            .join(&a)
+            .join("vault/reference/seul-a.md")
+            .is_file()
+    );
+    assert!(
+        m.dir
+            .join("comptes")
+            .join(&b)
+            .join("vault/reference/seul-b.md")
+            .is_file()
+    );
+    assert!(
+        !m.dir
+            .join("comptes")
+            .join(&a)
+            .join("vault/reference/seul-b.md")
+            .exists()
+    );
+}
+
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Les trois jetons d'avant (écriture, journal, lecture) agissent chez
+/// `principal` comme avant : notes, contexte, runs.
+#[tokio::test]
+async fn jetons_existants_inchanges_chez_principal() {
+    let m = Mem::new().await;
+    m.ecrire("n1", "reference", "une note", "corps").await;
+    assert_eq!(slugs_json(&m.get("/api/notes", &m.lecture).await), ["n1"]);
+    assert_eq!(
+        m.get("/api/contexte", &m.lecture).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(m.get("/api/runs", &m.lecture).await.status, StatusCode::OK);
+    assert_eq!(m.get("/api/quota", &m.journal).await.status, StatusCode::OK);
+    assert_eq!(m.get("/api/notes", &m.journal).await.status, StatusCode::OK);
+    assert!(m.ok("contexte", json!({})).await.contains("n1"));
+    // Portée : la lecture n'écrit toujours pas, le journal ne lit pas les runs.
+    let v = m.outil(&m.lecture, "ecrire", json!({})).await;
+    assert!(v.get("error").is_some(), "{v}");
+}
+
+/// Le code des routes ne touche jamais `principal` directement : il passe
+/// par `espace(&jeton)` (notes) ou `reserve(&jeton)` (routes réservées).
+#[test]
+fn les_routes_ne_lisent_pas_principal_en_direct() {
+    for (nom, source) in [
+        ("rest.rs", include_str!("../../src/memoire/serveur/rest.rs")),
+        ("mcp.rs", include_str!("../../src/memoire/serveur/mcp.rs")),
+        (
+            "notes.rs",
+            include_str!("../../src/memoire/serveur/notes.rs"),
+        ),
+    ] {
+        assert!(
+            !source.contains(".principal"),
+            "{nom} lit `principal` en direct"
         );
     }
 }

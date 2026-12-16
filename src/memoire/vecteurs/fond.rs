@@ -80,10 +80,10 @@ async fn boucle(
         let Some(s) = service.upgrade() else {
             return Ok(());
         };
-        let lot = stockage::a_calculer(&s.pool, LOT).await?;
+        let lot = stockage::a_calculer(&s.principal.pool, LOT).await?;
         if lot.is_empty() {
             if calcules > 0 {
-                let e = stockage::etat(&s.pool).await?;
+                let e = stockage::etat(&s.principal.pool).await?;
                 tracing::info!(
                     calcules = e.calcules,
                     morceaux = e.morceaux,
@@ -99,7 +99,7 @@ async fn boucle(
             let dossier = modele.clone().expect("dossier ou encodeur injecté");
             tracing::info!(dossier = %dossier.display(), "chargement du modèle de vecteurs");
             let charge = charger(dossier).await?;
-            let n = stockage::invalider_autres_modeles(&s.pool, &charge.1).await?;
+            let n = stockage::invalider_autres_modeles(&s.principal.pool, &charge.1).await?;
             if n > 0 {
                 tracing::info!(n, "vecteurs d'un autre modèle remis en attente");
             }
@@ -122,7 +122,7 @@ async fn boucle(
             lot.len()
         );
         for ((id, hash, _), v) in lot.iter().zip(&vecteurs) {
-            stockage::ranger(&s.pool, *id, hash, v, &revision).await?;
+            stockage::ranger(&s.principal.pool, *id, hash, v, &revision).await?;
         }
         calcules += lot.len();
         drop(s);

@@ -20,8 +20,9 @@
 //!   jeton ni le contenu.
 //!
 //! Le serveur MCP est dans `mcp`, les opérations sur les notes dans `notes`,
-//! les routes REST dans `rest`.
+//! les routes REST dans `rest`, l'espace de chaque locataire dans `espace`.
 
+pub mod espace;
 pub mod mcp;
 pub mod notes;
 pub mod rest;
@@ -39,20 +40,20 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use serde_json::json;
-use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 use tower_governor::GovernorError;
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
 use tower_governor::key_extractor::KeyExtractor;
 
+use self::espace::{Espace, Ouverts};
 use super::index;
 use super::locataire::Locataire;
 use super::modele::{PORT_DEFAUT, RESCAN_SECONDES, RUNS_QUOTA_OCTETS, RUNS_RETENTION_JOURS, Scope};
 use super::quota::{self, GardeComptes};
 use super::runs;
 use super::vault::Vault;
-use super::vecteurs::fond::{self, EncodeurInjecte, EncodeurPartage};
+use super::vecteurs::fond::{self, EncodeurInjecte};
 use crate::mcp::rpc::http_error;
 
 /// 1 Mo par requête (sauf le dépôt d'un run).
@@ -71,6 +72,9 @@ pub struct ServiceConfig {
     pub vault: PathBuf,
     /// Les runs : `<runs>/<AAAA-MM-JJ>/<HHMMSS>-<agent>/`.
     pub runs: PathBuf,
+    /// Le dossier qui contient `comptes/<locataire>/` (`MEMOIRE_RACINE`) ;
+    /// par défaut, le dossier du vault.
+    pub racine: PathBuf,
     /// Intervalle du balayage du vault.
     pub rescan: Duration,
     /// Lancer le balayage périodique et la rétention quotidienne.
@@ -99,9 +103,11 @@ impl ServiceConfig {
         vault: impl Into<PathBuf>,
         runs: impl Into<PathBuf>,
     ) -> Self {
+        let vault = vault.into();
         ServiceConfig {
             database_url: database_url.into(),
-            vault: vault.into(),
+            racine: vault.parent().map_or_else(PathBuf::new, PathBuf::from),
+            vault,
             runs: runs.into(),
             rescan: Duration::from_secs(RESCAN_SECONDES),
             taches_de_fond: true,
@@ -128,6 +134,11 @@ impl ServiceConfig {
             var("MEMOIRE_VAULT", "/srv/memoire/vault"),
             var("MEMOIRE_RUNS", "/srv/memoire/runs"),
         );
+        if let Ok(racine) = std::env::var("MEMOIRE_RACINE")
+            && !racine.trim().is_empty()
+        {
+            config.racine = PathBuf::from(racine);
+        }
         config.comptes =
             GardeComptes::depuis_texte(std::env::var("MEMOIRE_COMPTES").ok().as_deref());
         config.modele = Some(var("MEMOIRE_MODELE", ""))
@@ -139,21 +150,23 @@ impl ServiceConfig {
 
 /// L'état partagé du service.
 pub struct Service {
-    pub pool: SqlitePool,
-    pub vault: Vault,
+    /// L'espace de `principal`. Une route de notes passe par `espace(&jeton)`,
+    /// une route réservée par `reserve(&jeton)` : jamais par ce champ (un test
+    /// de ce module le vérifie).
+    pub principal: Arc<Espace>,
+    /// Les runs de `principal` (aucun run chez les autres locataires).
     pub runs: PathBuf,
     /// Les comptes qui peuvent déposer un relevé ou un run.
     pub comptes: GardeComptes,
     echecs: Echecs,
     config: ServiceConfig,
-    /// Une écriture (ou un balayage) à la fois : le vault et l'index restent
-    /// d'accord.
-    verrou: Mutex<()>,
+    /// Les espaces des autres locataires, ouverts à la demande (voir `espace`).
+    ouverts: Ouverts,
     /// L'encodeur des vecteurs et la révision de son modèle, une fois chargé
     /// par la tâche de fond (`vecteurs::fond`) ; les requêtes encodent leur
     /// question avec lui (un seul exemplaire des poids en mémoire). Vide :
     /// recherche par mots seule.
-    pub(crate) encodeur: std::sync::OnceLock<(EncodeurPartage, String)>,
+    pub(crate) encodeur: espace::Encodeur,
 }
 
 impl Service {
@@ -164,15 +177,15 @@ impl Service {
         let vault = Vault::new(&config.vault);
         vault.preparer().await?;
         tokio::fs::create_dir_all(&config.runs).await?;
+        let encodeur = espace::Encodeur::default();
         let service = Arc::new(Service {
-            pool,
-            vault,
+            principal: Espace::principal(pool, vault, encodeur.clone()),
             runs: config.runs.clone(),
             comptes: GardeComptes::new(config.comptes.clone()),
             echecs: Echecs::new(config.echecs_max),
             config,
-            verrou: Mutex::new(()),
-            encodeur: std::sync::OnceLock::new(),
+            ouverts: Mutex::new(HashMap::new()),
+            encodeur,
         });
         let bilan = service.balayer().await?;
         tracing::info!(
@@ -183,8 +196,8 @@ impl Service {
         service
             .retention(crate::time::now(), RUNS_RETENTION_JOURS, RUNS_QUOTA_OCTETS)
             .await?;
-        runs::rattraper_recherche(&service.pool, &service.runs).await?;
-        let notes = super::vecteurs::stockage::rattraper_notes(&service.pool).await?;
+        runs::rattraper_recherche(&service.principal.pool, &service.runs).await?;
+        let notes = super::vecteurs::stockage::rattraper_notes(&service.principal.pool).await?;
         if notes > 0 {
             tracing::info!(notes, "morceaux des notes d'avant la recherche vectorielle");
         }
@@ -207,20 +220,21 @@ impl Service {
 
     /// Réindexe ce qui a changé dans le vault hors du service.
     pub async fn balayer(&self) -> anyhow::Result<index::Bilan> {
-        let _garde = self.verrou.lock().await;
-        index::synchroniser(&self.pool, &self.vault, false, crate::time::now()).await
+        let e = &self.principal;
+        let _garde = e.verrou.lock().await;
+        index::synchroniser(&e.pool, &e.vault, false, crate::time::now()).await
     }
 
     /// Rétention des runs (voir `runs::retention`).
     pub async fn retention(&self, now: i64, jours: i64, plafond: u64) -> anyhow::Result<usize> {
-        quota::purger_releves(&self.pool, now, jours).await?;
-        runs::retention(&self.pool, &self.runs, now, jours, plafond).await
+        quota::purger_releves(&self.principal.pool, now, jours).await?;
+        runs::retention(&self.principal.pool, &self.runs, now, jours, plafond).await
     }
 
     /// Calcule l'usage des runs reçus avant la migration 0002 (voir
     /// `runs::rattraper_usage`).
     pub async fn rattraper_usage(&self) -> anyhow::Result<usize> {
-        runs::rattraper_usage(&self.pool, &self.runs).await
+        runs::rattraper_usage(&self.principal.pool, &self.runs).await
     }
 
     /// Le calcul des vecteurs, le balayage toutes les `rescan`, la rétention toutes les 24 h, et une
@@ -380,6 +394,17 @@ pub struct Jeton {
 const EN_TETE_LOCATAIRE: &str = "x-memoire-locataire";
 
 impl Jeton {
+    /// Comme `exiger`, pour une route de notes : la portée `service` y a
+    /// droit (lire et, par MCP, écrire chez son locataire), jamais ailleurs.
+    #[allow(clippy::result_large_err)]
+    pub fn exiger_notes(&self, besoin: Scope) -> Result<(), Response> {
+        if self.scope == Scope::Service {
+            Ok(())
+        } else {
+            self.exiger(besoin)
+        }
+    }
+
     /// 403 si la portée ne suffit pas.
     #[allow(clippy::result_large_err)]
     pub fn exiger(&self, besoin: Scope) -> Result<(), Response> {
@@ -419,24 +444,23 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
         service.echecs.noter(&adresse);
         return non_autorise();
     };
-    match index::authentifier(&service.pool, presente, crate::time::now()).await {
+    match index::authentifier(&service.principal.pool, presente, crate::time::now()).await {
         Ok(Some((nom, scope, colonne))) => {
             let locataire = match locataire_de_la_requete(req.headers(), scope, colonne) {
                 Ok(l) => l,
                 Err(refus) => return refus,
             };
             tracing::debug!(jeton = %nom, locataire = locataire.as_str(), "jeton accepté");
-            // raccourci : refus total de la portée service, à retirer à la brique 3
-            // (les routes n'utilisent pas encore le locataire : un jeton service
-            // lirait `principal` par erreur).
-            if scope == Scope::Service {
-                return http_error(StatusCode::FORBIDDEN, "pas encore disponible");
-            }
-            req.extensions_mut().insert(Jeton {
+            let jeton = Jeton {
                 nom,
                 scope,
                 locataire,
-            });
+            };
+            // Un locataire sans dossier : 403 partout, même pour `tools/list`.
+            if let Err(refus) = service.espace(&jeton).await {
+                return refus;
+            }
+            req.extensions_mut().insert(jeton);
             next.run(req).await
         }
         Ok(None) => {
@@ -460,7 +484,7 @@ fn locataire_de_la_requete(
     scope: Scope,
     colonne: Locataire,
 ) -> Result<Locataire, Response> {
-    const MESSAGE: &str = "locataire absent ou refusé";
+    const MESSAGE: &str = espace::REFUS_LOCATAIRE;
     let mut valeurs = headers.get_all(EN_TETE_LOCATAIRE).iter();
     let (premiere, autre) = (valeurs.next(), valeurs.next());
     if scope != Scope::Service {

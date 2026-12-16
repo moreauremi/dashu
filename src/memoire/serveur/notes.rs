@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
-use super::Service;
+use super::espace::Espace;
 use crate::memoire::index::{self, NoteDisque, NoteLigne, Recherche};
 use crate::memoire::liens;
 use crate::memoire::modele::{
@@ -151,7 +151,7 @@ fn decouper(contenu: &str, note_type: NoteType) -> (Frontmatter, String) {
     }
 }
 
-impl Service {
+impl Espace {
     /// Le contenu actuel d'une note, après vérification de la révision.
     async fn contenu_verifie(&self, note: &NoteLigne, attendue: &str) -> Result<String, Refus> {
         let contenu = match self.vault.lire(&note.chemin).await {
@@ -605,7 +605,7 @@ impl Service {
         let sens = if q.trim().is_empty() {
             Vec::new()
         } else {
-            par_le_sens(&self.pool, self.encodeur.get(), stockage::NOTE, q).await
+            par_le_sens(&self.pool, self.encodeur(), stockage::NOTE, q).await
         };
         if sens.is_empty() {
             return Ok(index::chercher(&self.pool, r).await?);
@@ -648,6 +648,9 @@ impl Service {
         depth: usize,
         avec_runs: bool,
     ) -> Result<String, Refus> {
+        if avec_runs && !self.est_principal() {
+            return saisie("runs : option réservée au locataire principal");
+        }
         if let Some(slug) = linked_to {
             r.parmi = Some(index::voisins(&self.pool, slug, depth).await?);
         }
@@ -687,7 +690,7 @@ impl Service {
         let sens = if q.trim().is_empty() {
             Vec::new()
         } else {
-            par_le_sens(&self.pool, self.encodeur.get(), stockage::RUN, q).await
+            par_le_sens(&self.pool, self.encodeur(), stockage::RUN, q).await
         };
         let ids_mots: Vec<i64> = par_mots.iter().map(|(id, _)| *id).collect();
         let ids_sens: Vec<i64> = sens.iter().map(|(id, _)| *id).collect();

@@ -1099,10 +1099,13 @@ Elles sont dans `/etc/memoire/memoire.env` (lisible par root et le groupe `memoi
 | `DATABASE_URL` | `sqlite:///var/lib/memoire/index.db` | L'index SQLite (un simple index : le vault reste la source de vérité). |
 | `MEMOIRE_VAULT` | `/srv/memoire/vault` | Le vault : `<type>/<slug>.md`, et `archives/<type>/<slug>.md` pour les notes archivées. |
 | `MEMOIRE_RUNS` | `/srv/memoire/runs` | Les runs : `<AAAA-MM-JJ>/<HHMMSS>-<agent>/`. |
+| `MEMOIRE_RACINE` | le dossier du vault (`/srv/memoire`) | Le dossier qui contient `comptes/<locataire>/{vault,runs,index.db}`, l'espace de chaque locataire autre que `principal`. Un locataire n'existe que si son dossier existe : le service n'en crée jamais. (`MEMOIRE_COMPTES` est déjà pris : c'est la liste des étiquettes de compte, ci-dessous.) |
 | `MEMOIRE_MODELE` | vide | Dossier du modèle de recherche vectorielle (`config.json`, `tokenizer.json`, `model.safetensors`, SHA-256 contrôlés). Vide, absent ou refusé : un message au journal, et le service marche sans vecteurs. Réglé par `memoire-update` (`/opt/memoire/modele/<révision>`) quand il a installé le modèle. |
 | `MEMOIRE_VECTEURS` | absent | `oui` : `memoire-update` installe et contrôle le modèle (voir « Recherche vectorielle »). Absent ou autre : aucun téléchargement. Lue par `memoire-update` seulement, pas par le service. |
 | `MEMOIRE_COMPTES` | vide | Les étiquettes de compte acceptées, séparées par des virgules (`compte1,compte2`). Une étiquette suit `[a-z0-9-]` sur 1 à 24 caractères : « école » est refusée, on écrit « ecole ». Vide : 4 comptes distincts au plus. |
 | `RUST_LOG` | `info,sqlx=warn` | Niveau des journaux. |
+
+**Locataires** (un espace par compte, SPEC « Étapes 4 à 7 ») : `dashu memoire locataire creer` tire un identifiant (16 caractères hexadécimaux), crée ses dossiers et son index, et l'affiche ; `dashu memoire locataire liste` donne les identifiants existants. `principal` reste l'espace d'origine. Un jeton de portée `service` agit sur le locataire de son en-tête `X-Memoire-Locataire` : notes, graphe, zip, et les outils `chercher`, `lire`, `ecrire`, `modifier`, `archiver` ; runs, quota, usage, historique et `contexte` lui répondent 404. Pour l'instant, la recherche par le sens ne sert que `principal`. Pas encore de quotas ni de suppression.
 
 Côté dashu, dans `/etc/dashu/dashu.env` : `MEMOIRE_URL` et `MEMOIRE_TOKEN` (voir « Variables d'environnement »). Les scripts de sauvegarde lisent aussi `MEMOIRE_BACKUP_DIR`, `MEMOIRE_VAULT_DIR` et `MEMOIRE_STAGE_DIR` (`/var/lib/memoire/sauvegarde-en-cours` par défaut), pour les tests.
 

@@ -8,7 +8,8 @@
 //! `tools/list` pour les portées lecture et journal ; appelés quand même, ils
 //! répondent comme un outil inconnu (erreur JSON-RPC). La réponse à
 //! `tools/list` reste sous `TOOLS_LIST_MAX_OCTETS` : Claude la relit à chaque
-//! session. Seule l'option `runs` de `chercher` renvoie des runs, au
+//! session. La portée `service` écrit chez son locataire et n'a pas `contexte`.
+//! Seule l'option `runs` de `chercher` renvoie des runs, au
 //! minimum (une ligne et un extrait encadrés) : jamais un rapport entier, une
 //! transcription ni une capture.
 
@@ -23,6 +24,7 @@ use axum::routing::post;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::espace::Espace;
 use super::notes::{Ecriture, Modification, Refus};
 use super::{Jeton, Service};
 use crate::mcp::rpc::{
@@ -121,10 +123,14 @@ const ECRITURE: &[Tool] = &[
     },
 ];
 
-/// Les outils visibles pour une portée.
+/// Les outils visibles pour une portée. La portée `service` écrit chez son
+/// locataire, mais n'a pas `contexte` (l'épinglage est réservé à `principal`).
 fn outils(scope: Scope) -> Vec<&'static Tool> {
-    let mut out: Vec<&Tool> = LECTURE.iter().collect();
-    if scope.allows(Scope::Ecriture) {
+    let mut out: Vec<&Tool> = LECTURE
+        .iter()
+        .filter(|t| scope != Scope::Service || t.name != "contexte")
+        .collect();
+    if scope == Scope::Service || scope.allows(Scope::Ecriture) {
         out.extend(ECRITURE.iter());
     }
     out
@@ -221,8 +227,17 @@ async fn handle(
                 .cloned()
                 .filter(|a| !a.is_null())
                 .unwrap_or_else(|| json!({}));
-            tracing::info!(jeton = jeton.nom, outil = name, "outil MCP");
-            rpc::result(&id, appeler(&service, name, arguments).await)
+            let espace = match service.espace(&jeton).await {
+                Ok(e) => e,
+                Err(refus) => return refus,
+            };
+            tracing::info!(
+                jeton = jeton.nom,
+                locataire = jeton.locataire.as_str(),
+                outil = name,
+                "outil MCP"
+            );
+            rpc::result(&id, appeler(&espace, name, arguments).await)
         }
         other => rpc::error(
             &id,
@@ -271,11 +286,11 @@ struct ArgsArchiver {
     restaurer: bool,
 }
 
-async fn executer(service: &Service, name: &str, args: Value) -> Result<String, Refus> {
+async fn executer(espace: &Espace, name: &str, args: Value) -> Result<String, Refus> {
     match name {
         "contexte" => {
             let a: ArgsContexte = arguments(args)?;
-            Ok(service.contexte(a.query.as_deref(), a.budget).await?)
+            Ok(espace.contexte(a.query.as_deref(), a.budget).await?)
         }
         "chercher" => {
             let a: ArgsChercher = arguments(args)?;
@@ -300,26 +315,26 @@ async fn executer(service: &Service, name: &str, args: Value) -> Result<String, 
                 ..Default::default()
             };
             let depth = a.depth.unwrap_or(1).clamp(1, VOISINAGE_PROFONDEUR_MAX);
-            service
+            espace
                 .chercher(r, a.linked_to.as_deref(), depth, a.runs)
                 .await
         }
         "lire" => {
             let a: ArgsLire = arguments(args)?;
-            service.lire(&a.slugs, a.section.as_deref()).await
+            espace.lire(&a.slugs, a.section.as_deref()).await
         }
-        "ecrire" => service.ecrire(arguments::<Ecriture>(args)?).await,
-        "modifier" => service.modifier(arguments::<Modification>(args)?).await,
+        "ecrire" => espace.ecrire(arguments::<Ecriture>(args)?).await,
+        "modifier" => espace.modifier(arguments::<Modification>(args)?).await,
         "archiver" => {
             let a: ArgsArchiver = arguments(args)?;
-            service.archiver(&a.slug, a.restaurer).await
+            espace.archiver(&a.slug, a.restaurer).await
         }
         _ => Err(Refus::Saisie(format!("outil inconnu « {name} »"))),
     }
 }
 
-async fn appeler(service: &Service, name: &str, args: Value) -> Value {
-    match executer(service, name, args).await {
+async fn appeler(espace: &Espace, name: &str, args: Value) -> Value {
+    match executer(espace, name, args).await {
         Ok(text) => rpc::success_text(&text),
         Err(Refus::Saisie(message)) => rpc::failure(&message),
         Err(Refus::Interne(error)) => {

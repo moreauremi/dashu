@@ -6,12 +6,9 @@
 
 use std::path::{Path, PathBuf};
 
-// Pas encore branché dans le serveur (étapes suivantes de la SPEC).
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Locataire(String);
 
-#[allow(dead_code)]
 impl Locataire {
     pub const PRINCIPAL: &'static str = "principal";
 
@@ -34,15 +31,22 @@ impl Locataire {
         &self.0
     }
 
-    /// `(comptes/<id>/vault, comptes/<id>/runs)` sous `racine`. Pour
-    /// `principal`, `None` : son emplacement est celui de la configuration
-    /// actuelle (`MEMOIRE_VAULT`, `MEMOIRE_RUNS`), à l'appelant.
+    /// `<racine>/comptes/<id>` ; `None` pour `principal` (son emplacement est
+    /// celui de la configuration actuelle : `MEMOIRE_VAULT`, `MEMOIRE_RUNS`,
+    /// `DATABASE_URL`).
+    pub fn base(&self, racine: &Path) -> Option<PathBuf> {
+        (self.0 != Self::PRINCIPAL).then(|| racine.join("comptes").join(&self.0))
+    }
+
+    /// `(comptes/<id>/vault, comptes/<id>/runs)` sous `racine`.
     pub fn chemins(&self, racine: &Path) -> Option<(PathBuf, PathBuf)> {
-        if self.0 == Self::PRINCIPAL {
-            return None;
-        }
-        let base = racine.join("comptes").join(&self.0);
+        let base = self.base(racine)?;
         Some((base.join("vault"), base.join("runs")))
+    }
+
+    /// L'index SQLite du locataire : `comptes/<id>/index.db`.
+    pub fn index(&self, racine: &Path) -> Option<PathBuf> {
+        Some(self.base(racine)?.join("index.db"))
     }
 }
 
@@ -89,6 +93,10 @@ mod tests {
         let (v, r) = l.chemins(racine).unwrap();
         assert_eq!(v, racine.join("comptes/0123456789abcdef/vault"));
         assert_eq!(r, racine.join("comptes/0123456789abcdef/runs"));
+        assert_eq!(
+            l.index(racine).unwrap(),
+            racine.join("comptes/0123456789abcdef/index.db")
+        );
         assert!(
             Locataire::valider("principal")
                 .unwrap()

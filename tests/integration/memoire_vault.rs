@@ -64,7 +64,7 @@ impl Mem {
             service.lancer_taches_de_fond();
         }
         let router = service.router();
-        let jeton = index::creer_jeton(&service.pool, "claude", Scope::Ecriture, 0)
+        let jeton = index::creer_jeton(&service.principal.pool, "claude", Scope::Ecriture, 0)
             .await
             .unwrap();
         Mem {
@@ -305,7 +305,7 @@ async fn ecriture_atomique_et_temporaires_ignores() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), ancienne);
     assert!(m.chercher(json!({ "query": "motcoupe" })).await.is_empty());
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM notes")
-        .fetch_one(&m.service.pool)
+        .fetch_one(&m.service.principal.pool)
         .await
         .unwrap();
     assert_eq!(n, 1);
@@ -392,7 +392,7 @@ async fn modifications_hors_du_service_reindexees() {
     attendre(|| async {
         m.chercher(json!({ "query": "motexterne" })).await == vec!["ajoutee"]
             && m.chercher(json!({ "query": "nouveaumot" })).await == vec!["a-changer"]
-            && index::note(&m.service.pool, "a-supprimer")
+            && index::note(&m.service.principal.pool, "a-supprimer")
                 .await
                 .unwrap()
                 .is_none()
@@ -424,7 +424,7 @@ async fn modifications_hors_du_service_reindexees() {
         .unwrap();
         m.service.balayer().await.unwrap();
         assert!(
-            index::note(&m.service.pool, "lien")
+            index::note(&m.service.principal.pool, "lien")
                 .await
                 .unwrap()
                 .is_none()
@@ -605,12 +605,12 @@ async fn cinquante_revisions_au_plus() {
         )
         .await;
     }
-    let note = index::note(&m.service.pool, "versions")
+    let note = index::note(&m.service.principal.pool, "versions")
         .await
         .unwrap()
         .unwrap();
     assert_eq!(
-        index::nombre_de_revisions(&m.service.pool, note.id)
+        index::nombre_de_revisions(&m.service.principal.pool, note.id)
             .await
             .unwrap(),
         50
@@ -618,7 +618,7 @@ async fn cinquante_revisions_au_plus() {
     // La plus ancienne (v0) est partie, la plus récente est là.
     let (anciennes,): (i64,) =
         sqlx::query_as("SELECT COUNT(*) FROM revisions WHERE contenu LIKE '%v0' || char(10)")
-            .fetch_one(&m.service.pool)
+            .fetch_one(&m.service.principal.pool)
             .await
             .unwrap();
     assert_eq!(anciennes, 0);
@@ -650,7 +650,10 @@ async fn reindexer_redonne_le_meme_index() {
         "DELETE FROM links",
         "DELETE FROM notes",
     ] {
-        sqlx::query(sql).execute(&m.service.pool).await.unwrap();
+        sqlx::query(sql)
+            .execute(&m.service.principal.pool)
+            .await
+            .unwrap();
     }
     assert_eq!(m.get_json("/api/notes").await.1, json!([]));
 
@@ -667,7 +670,7 @@ async fn reindexer_redonne_le_meme_index() {
         m.chercher(json!({ "query": "projet profil" })).await,
         recherche_avant
     );
-    let note = index::note(&m.service.pool, "trois")
+    let note = index::note(&m.service.principal.pool, "trois")
         .await
         .unwrap()
         .unwrap();

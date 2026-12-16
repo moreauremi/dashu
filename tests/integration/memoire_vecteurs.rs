@@ -57,6 +57,7 @@ impl Banc {
     async fn ecrire(&self, slug: &str, body: &str, revision: Option<&str>) -> String {
         let texte = self
             .service
+            .principal
             .ecrire(Ecriture {
                 slug: slug.into(),
                 note_type: "reference".into(),
@@ -76,7 +77,7 @@ impl Banc {
     }
 
     async fn etat(&self) -> Etat {
-        stockage::etat(&self.service.pool).await.unwrap()
+        stockage::etat(&self.service.principal.pool).await.unwrap()
     }
 
     /// Attend que plus rien ne soit en attente (la tâche tourne seule).
@@ -93,7 +94,7 @@ impl Banc {
 
     async fn vecteurs(&self) -> Vec<(i64, Option<Vec<u8>>)> {
         sqlx::query_as("SELECT numero, vecteur FROM morceaux ORDER BY ref, numero")
-            .fetch_all(&self.service.pool)
+            .fetch_all(&self.service.principal.pool)
             .await
             .unwrap()
     }
@@ -145,7 +146,7 @@ async fn note_modifiee_seuls_les_morceaux_changes_sont_recalcules() {
 
 impl Banc {
     async fn revision(&self, slug: &str) -> String {
-        index::note(&self.service.pool, slug)
+        index::note(&self.service.principal.pool, slug)
             .await
             .unwrap()
             .unwrap()
@@ -160,9 +161,17 @@ async fn note_archivee_ou_retiree_plus_de_morceaux() {
     b.ecrire("a-retirer", "autre texte", None).await;
     assert_eq!(b.etat().await.morceaux, 2);
 
-    b.service.archiver("a-archiver", false).await.unwrap();
+    b.service
+        .principal
+        .archiver("a-archiver", false)
+        .await
+        .unwrap();
     assert_eq!(b.etat().await.morceaux, 1);
-    b.service.archiver("a-archiver", true).await.unwrap();
+    b.service
+        .principal
+        .archiver("a-archiver", true)
+        .await
+        .unwrap();
     assert_eq!(
         b.etat().await.morceaux,
         2,
@@ -170,7 +179,7 @@ async fn note_archivee_ou_retiree_plus_de_morceaux() {
     );
 
     // Le fichier disparaît : le balayage retire la note et ses morceaux.
-    let note = index::note(&b.service.pool, "a-retirer")
+    let note = index::note(&b.service.principal.pool, "a-retirer")
         .await
         .unwrap()
         .unwrap();
@@ -220,8 +229,13 @@ async fn reindexer_garde_les_vecteurs_valables() {
     b.ecrire("grille", &deux_sections(), None).await;
     b.attendre_calcul().await;
     let avant = b.vecteurs().await;
-    index::synchroniser(&b.service.pool, &b.service.vault, true, 1)
-        .await
-        .unwrap();
+    index::synchroniser(
+        &b.service.principal.pool,
+        &b.service.principal.vault,
+        true,
+        1,
+    )
+    .await
+    .unwrap();
     assert_eq!(b.vecteurs().await, avant);
 }

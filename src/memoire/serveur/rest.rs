@@ -4,10 +4,13 @@
 //!
 //! | Route | Portée |
 //! | --- | --- |
-//! | `GET /api/notes`, `/api/notes/{slug}`, `/api/graphe`, `/api/contexte` | lecture |
-//! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture |
-//! | `GET /api/quota`, `/api/quota/historique`, `/api/vault.zip`, `/api/historique` | lecture |
-//! | `POST /api/runs`, `POST /api/quota`, `POST /api/usage` | journal |
+//! | `GET /api/notes`, `/api/notes/{slug}`, `/api/graphe`, `/api/vault.zip` | lecture, ou `service` (son locataire) |
+//! | `GET /api/contexte` | lecture, `principal` seulement |
+//! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture, `principal` seulement |
+//! | `GET /api/quota`, `/api/quota/historique`, `/api/historique` | lecture, `principal` seulement |
+//! | `POST /api/runs`, `POST /api/quota`, `POST /api/usage` | journal, `principal` seulement |
+//!
+//! Un jeton d'un autre locataire reçoit 404 sur les routes « `principal` seulement ».
 //!
 //! L'identifiant d'un run (`AAAA-MM-JJ/HHMMSS-agent`) contient une barre :
 //! il s'écrit tel quel dans l'adresse (`/api/runs/2026-12-08/101500-explore`)
@@ -27,6 +30,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 
+use super::espace::Espace;
 use super::{Jeton, Service};
 use crate::export::zip::{ZipWriter, dos_time};
 use crate::mcp::rpc::http_error;
@@ -86,7 +90,8 @@ async fn notes(
     Extension(j): Extension<Jeton>,
     Query(f): Query<FiltreNotes>,
 ) -> Reponse {
-    j.exiger(Scope::Lecture)?;
+    j.exiger_notes(Scope::Lecture)?;
+    let e = s.espace(&j).await?;
     let note_type = match f.note_type.as_deref().filter(|t| !t.is_empty()) {
         Some(t) => Some(
             t.parse()
@@ -103,22 +108,29 @@ async fn notes(
         snippet: true,
         ..Default::default()
     };
-    let found = index::chercher(&s.pool, &r).await.map_err(interne)?;
+    let found = index::chercher(&e.pool, &r).await.map_err(interne)?;
     let list: Vec<_> = found.iter().map(|n| n.resume()).collect();
     Ok(Json(list).into_response())
 }
 
 async fn note(State(s): Etat, Extension(j): Extension<Jeton>, Path(slug): Path<String>) -> Reponse {
-    j.exiger(Scope::Lecture)?;
-    match s.note_complete(&slug).await.map_err(interne)? {
+    j.exiger_notes(Scope::Lecture)?;
+    match s
+        .espace(&j)
+        .await?
+        .note_complete(&slug)
+        .await
+        .map_err(interne)?
+    {
         Some(note) => Ok(Json(note).into_response()),
         None => Err(introuvable("note inconnue")),
     }
 }
 
 async fn graphe(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
-    j.exiger(Scope::Lecture)?;
-    Ok(Json(index::graphe(&s.pool).await.map_err(interne)?).into_response())
+    j.exiger_notes(Scope::Lecture)?;
+    let e = s.espace(&j).await?;
+    Ok(Json(index::graphe(&e.pool).await.map_err(interne)?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -132,8 +144,9 @@ async fn contexte(
     Extension(j): Extension<Jeton>,
     Query(p): Query<ParamsContexte>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
-    let texte = s
+    let texte = e
         .contexte(p.query.as_deref(), p.budget)
         .await
         .map_err(interne)?;
@@ -153,9 +166,10 @@ async fn liste_runs(
     Extension(j): Extension<Jeton>,
     Query(f): Query<FiltreRuns>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
     let list = runs::lister(
-        &s.pool,
+        &e.pool,
         f.compte.as_deref().filter(|c| !c.is_empty()),
         f.statut.as_deref().filter(|c| !c.is_empty()),
         f.avant,
@@ -166,16 +180,17 @@ async fn liste_runs(
     Ok(Json(list).into_response())
 }
 
-async fn detail_run(s: &Service, id: &str) -> Reponse {
-    match runs::detail(&s.pool, &s.runs, id).await.map_err(interne)? {
+async fn detail_run(s: &Service, e: &Espace, id: &str) -> Reponse {
+    match runs::detail(&e.pool, &s.runs, id).await.map_err(interne)? {
         Some(run) => Ok(Json(run).into_response()),
         None => Err(introuvable("run inconnu")),
     }
 }
 
 async fn run(State(s): Etat, Extension(j): Extension<Jeton>, Path(id): Path<String>) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
-    detail_run(&s, &id).await
+    detail_run(&s, e, &id).await
 }
 
 async fn run_en_deux(
@@ -183,8 +198,9 @@ async fn run_en_deux(
     Extension(j): Extension<Jeton>,
     Path((jour, nom)): Path<(String, String)>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
-    detail_run(&s, &format!("{jour}/{nom}")).await
+    detail_run(&s, e, &format!("{jour}/{nom}")).await
 }
 
 fn type_mime(nom: &str) -> &'static str {
@@ -199,8 +215,8 @@ fn type_mime(nom: &str) -> &'static str {
     }
 }
 
-async fn servir_fichier(s: &Service, id: &str, nom: &str) -> Reponse {
-    let Some(path) = runs::fichier(&s.pool, &s.runs, id, nom)
+async fn servir_fichier(s: &Service, e: &Espace, id: &str, nom: &str) -> Reponse {
+    let Some(path) = runs::fichier(&e.pool, &s.runs, id, nom)
         .await
         .map_err(interne)?
     else {
@@ -236,8 +252,9 @@ async fn fichier(
     Extension(j): Extension<Jeton>,
     Path((id, nom)): Path<(String, String)>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
-    servir_fichier(&s, &id, &nom).await
+    servir_fichier(&s, e, &id, &nom).await
 }
 
 async fn fichier_en_deux(
@@ -245,12 +262,14 @@ async fn fichier_en_deux(
     Extension(j): Extension<Jeton>,
     Path((jour, run, nom)): Path<(String, String, String)>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
-    servir_fichier(&s, &format!("{jour}/{run}"), &nom).await
+    servir_fichier(&s, e, &format!("{jour}/{run}"), &nom).await
 }
 
 /// `POST /api/runs` : le corps est lu au fil de l'eau (voir `runs`).
 async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Journal)?;
     let annonce = req
         .headers()
@@ -261,7 +280,7 @@ async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request)
         return Err(trop_gros());
     }
     match runs::recevoir(
-        &s.pool,
+        &e.pool,
         &s.runs,
         req.into_body(),
         crate::time::now(),
@@ -282,6 +301,7 @@ async fn depot_run(State(s): Etat, Extension(j): Extension<Jeton>, req: Request)
 /// `POST /api/usage` : l'usage déjà compté d'une conversation principale
 /// (voir `usage::DepotUsage`). Valide tout, additionne, répond 204.
 async fn depot_usage(State(s): Etat, Extension(j): Extension<Jeton>, body: Bytes) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Journal)?;
     let depot: DepotUsage = serde_json::from_slice(&body).map_err(|e| {
         http_error(
@@ -289,7 +309,7 @@ async fn depot_usage(State(s): Etat, Extension(j): Extension<Jeton>, body: Bytes
             &format!("dépôt d'usage illisible : {e}"),
         )
     })?;
-    match runs::deposer_usage(&s.pool, &s.comptes, &depot, crate::time::now()).await {
+    match runs::deposer_usage(&e.pool, &s.comptes, &depot, crate::time::now()).await {
         Ok(()) => {
             tracing::info!(jeton = j.nom, "usage de la conversation principale déposé");
             Ok(StatusCode::NO_CONTENT.into_response())
@@ -352,9 +372,10 @@ async fn historique_quota(
     Extension(j): Extension<Jeton>,
     Query(p): Query<ParamsPeriode>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
     let (depuis, jusqua) = periode_demandee(&p.depuis, &p.jusqua)?;
-    let (points, tronque) = quota::historique(&s.pool, depuis, jusqua)
+    let (points, tronque) = quota::historique(&e.pool, depuis, jusqua)
         .await
         .map_err(interne)?;
     Ok(Json(quota::HistoriqueQuota {
@@ -375,6 +396,7 @@ async fn historique(
     Extension(j): Extension<Jeton>,
     Query(p): Query<ParamsHistorique>,
 ) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
     let (depuis, jusqua) = periode_demandee(&p.depuis, &p.jusqua)?;
     let refus = |m: &str| http_error(StatusCode::BAD_REQUEST, m);
@@ -389,7 +411,7 @@ async fn historique(
             return Err(refus("compte inconnu"));
         }
     }
-    let h = runs::historique(&s.pool, depuis, jusqua, compte)
+    let h = runs::historique(&e.pool, depuis, jusqua, compte)
         .await
         .map_err(interne)?;
     Ok(Json(h).into_response())
@@ -403,8 +425,9 @@ fn trop_gros() -> Response {
 }
 
 async fn etat_quota(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Lecture)?;
-    let v = quota::etat(&s.pool, crate::time::now())
+    let v = quota::etat(&e.pool, crate::time::now())
         .await
         .map_err(interne)?;
     Ok(Json(v).into_response())
@@ -413,6 +436,7 @@ async fn etat_quota(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
 /// `POST /api/quota` : un relevé, ou un tableau de relevés (les deux
 /// fenêtres d'un coup). Rend le verdict du gardien.
 async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Bytes) -> Reponse {
+    let e = s.reserve(&j)?;
     j.exiger(Scope::Journal)?;
     let value: serde_json::Value = serde_json::from_slice(&body)
         .map_err(|_| http_error(StatusCode::BAD_REQUEST, "JSON illisible"))?;
@@ -432,24 +456,24 @@ async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Byte
     let comptes: Vec<&str> = releves.iter().map(|r| r.compte.as_str()).collect();
     let _garde = s
         .comptes
-        .verifier_tous(&s.pool, &comptes)
+        .verifier_tous(&e.pool, &comptes)
         .await
         .map_err(|m| http_error(StatusCode::BAD_REQUEST, &m))?;
     let now = crate::time::now();
     for r in &releves {
-        quota::enregistrer(&s.pool, r, now).await.map_err(interne)?;
+        quota::enregistrer(&e.pool, r, now).await.map_err(interne)?;
     }
-    let v = quota::etat(&s.pool, now).await.map_err(interne)?;
+    let v = quota::etat(&e.pool, now).await.map_err(interne)?;
     Ok(Json(v).into_response())
 }
 
 /// `GET /api/vault.zip` : le vault entier, archives comprises, écrit au fil
 /// de l'eau.
 async fn vault_zip(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
-    j.exiger(Scope::Lecture)?;
-    let fichiers = s.vault.tous_les_fichiers().await.map_err(interne)?;
+    j.exiger_notes(Scope::Lecture)?;
+    let vault = s.espace(&j).await?.vault.clone();
+    let fichiers = vault.tous_les_fichiers().await.map_err(interne)?;
     let (writer, reader) = tokio::io::duplex(64 * 1024);
-    let vault = s.vault.clone();
     tokio::spawn(async move {
         let mut zip = ZipWriter::new(writer);
         for (nom, path) in fichiers {

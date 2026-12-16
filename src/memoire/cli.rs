@@ -6,6 +6,10 @@
 //! * `dashu memoire jeton liste` : nom, portée, création, dernière
 //!   utilisation, jamais le jeton ;
 //! * `dashu memoire jeton revoquer <nom>` ;
+//! * `dashu memoire locataire creer` : tire un identifiant (16 caractères
+//!   hexadécimaux), crée `comptes/<id>/{vault,runs,index.db}` sous
+//!   `MEMOIRE_RACINE` et l'affiche ; `locataire liste` : les identifiants
+//!   existants. Un locataire n'existe que par son dossier ;
 //! * `dashu memoire epingler <slug>` / `desepingler <slug>` : épingle une note
 //!   (son corps entre en entier dans `contexte`) ou la désépingle. Seul
 //!   moyen côté serveur : ni MCP ni l'API n'épinglent, pour qu'une note
@@ -40,6 +44,8 @@ const USAGE: &str = "usage :
   dashu memoire jeton creer <nom> <lecture|journal|ecriture>
   dashu memoire jeton liste
   dashu memoire jeton revoquer <nom>
+  dashu memoire locataire creer                   crée un locataire et affiche son identifiant
+  dashu memoire locataire liste                   les identifiants des locataires
   dashu memoire epingler <slug>                   épingle une note (jamais par MCP)
   dashu memoire desepingler <slug>                la désépingle
   dashu memoire reindexer                         reconstruit l'index depuis le vault et les runs
@@ -122,6 +128,21 @@ pub async fn executer(
             } else {
                 anyhow::bail!("aucun jeton « {nom} »")
             }
+        }
+        ["locataire", "creer"] => {
+            let l = serveur::espace::creer_locataire(&config.racine).await?;
+            writeln!(out, "{}", l.as_str())?;
+            Ok(())
+        }
+        ["locataire", "liste"] => {
+            let ids = serveur::espace::lister_locataires(&config.racine)?;
+            if ids.is_empty() {
+                writeln!(out, "Aucun locataire.")?;
+            }
+            for l in ids {
+                writeln!(out, "{}", l.as_str())?;
+            }
+            Ok(())
         }
         [commande @ ("epingler" | "desepingler"), slug] => {
             let vault = Vault::new(&config.vault);
