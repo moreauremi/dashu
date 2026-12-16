@@ -846,7 +846,8 @@ impl Espace {
 
         let longueur = |s: &str| s.chars().count();
         // Réservé : la ligne de quota et la ligne « … N autres notes ».
-        let reserve = longueur(&quota) + 1 + 60;
+        // Plus le cadre de l'index (`borner`).
+        let reserve = longueur(&quota) + 1 + 60 + longueur(&borner("index", ""));
         let mut out = String::new();
         let mut taille = 0;
         let mut restantes: Vec<&NoteLigne> = Vec::new();
@@ -857,12 +858,12 @@ impl Espace {
             let mut bloc = String::new();
             for n in epinglees {
                 let body = self.corps(n).await.unwrap_or_default();
+                // La description est un texte stocké : dans le cadre, avec le corps.
                 let texte = format!(
-                    "## {} [{}] : {}\n{}\n\n",
+                    "## {} [{}]\n{}\n\n",
                     n.slug,
                     n.note_type.as_str(),
-                    n.description,
-                    borner(&n.slug, body.trim())
+                    borner(&n.slug, &format!("{}\n\n{}", n.description, body.trim()))
                 );
                 if taille + longueur(tete) + longueur(&bloc) + longueur(&texte) + reserve <= budget
                 {
@@ -895,7 +896,8 @@ impl Espace {
         }
         if !lignes.is_empty() {
             out.push_str(tete);
-            out.push_str(&lignes);
+            out.push_str(&borner("index", lignes.trim_end()));
+            out.push('\n');
         }
         if omises > 0 {
             out.push_str(&format!("… {omises} autres notes (chercher)\n"));
