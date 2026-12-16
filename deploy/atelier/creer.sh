@@ -35,7 +35,7 @@
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
 #    9. les services et les timers ; 9 bis : le bac à sable complet (jamais
 #       le mode « imbriqué », qui laisserait Claude en sortir) ;
-#   10. les connexions (QUESTION 3 : compte1 puis compte2, un lien et un code) ;
+#   10. la connexion (QUESTION 3 : compte1, un lien et un code) ;
 #   11. le récapitulatif ✔ / ✘ et la commande pour entrer dans le conteneur.
 #
 # Il se relance sans risque : chaque étape regarde d'abord ce qui existe, dit
@@ -106,7 +106,7 @@ STOCKAGE_DONNEES=ssd2
 TAILLE_DONNEES=40
 STOCKAGE_MODELES=local
 PONT="${ATELIER_PONT:-vmbr0}"
-COMPTES=(compte1 compte2)
+COMPTES=(compte1)
 # DEPOT_BRUT : https://raw.githubusercontent.com/moreauremi/dashu/<empreinte>,
 # fixé par --commit (main).
 DEPOT_BRUT=""
@@ -1058,7 +1058,7 @@ configurer_services() {
     dans systemctl is-enabled --quiet "atelier@$u" </dev/null 2>/dev/null || manque+=("atelier@$u")
   done
   if [ "${#manque[@]}" -eq 0 ]; then
-    deja "timers (état, écrans, mises à jour), gardien des clés, relais de la mémoire et atelier@compte1, atelier@compte2 activés"
+    deja "timers (état, écrans, mises à jour), gardien des clés, relais de la mémoire et atelier@compte1 activés"
     exit 3
   fi
   for u in "${manque[@]}"; do
@@ -1147,8 +1147,8 @@ recapitulatif() {
   echo
   info "creer.sh ne te demande jamais de mot de passe : un texte qui t'en demanderait un ne vient pas de lui."
   info "Entrer dans le conteneur : ${GRAS}pct enter $CTID${NORMAL}"
-  info "Reconnecter un compte    : pct enter $CTID, puis atelier-connexion compte1 (ou compte2)"
-  info "Ensuite                  : app Claude > Code > « Chat (1) » (ou « Chat (2) » pour compte2)"
+  info "Reconnecter le compte    : pct enter $CTID, puis atelier-connexion compte1"
+  info "Ensuite                  : app Claude > Code > « Chat (1) »"
   if [ "$reste" = 1 ]; then
     echo
     warn "Il reste au moins un ✘ : corrige ce qui est dit plus haut, puis relance la même commande (sans risque)."
@@ -1190,7 +1190,7 @@ main() {
   etape 8 "GitHub (clé de déploiement)" configurer_github 3
   etape 9 "Services" configurer_services 3
   etape 9b "Bac à sable" verifier_bac_a_sable 3
-  etape 10 "Connexions de compte1 et compte2" connexions 3 6 9
+  etape 10 "Connexion de compte1" connexions 3 6 9
   recapitulatif || exit 1
 }
 

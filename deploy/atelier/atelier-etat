@@ -8,7 +8,7 @@
 #                                une qui attend une réponse (atelier-ecrans.timer,
 #                                toutes les 2 minutes ; voir plus bas)
 #
-# Pour chaque compte (compte1, compte2) :
+# Pour le compte (compte1, le seul depuis le 16 décembre 2026) :
 #
 #   - la fin de la connexion : `claude auth status --text`, ligne
 #     « Sign-in ends: between A and B » (Claude Code 2.1.318 ou plus) ; la plus
@@ -28,9 +28,8 @@
 # (mêmes motifs bornés qu'atelier-connexion, en bas de l'écran), le compte est
 # inscrit dans sessions-bloquees.txt et une alerte part, une seule fois tant que
 # l'écran ne change pas. Rien n'est jamais tapé dans la session : ni réponse
-# automatique, ni touche. L'alerte suit le canal de la fin de connexion : la
-# sortie d'erreur (journal du service) et un fichier que le hook UserPromptSubmit
-# (memoire-gardien.sh) dit à Claude de l'AUTRE compte, qui prévient Rémi.
+# automatique, ni touche. L'alerte part sur la sortie d'erreur (journal du
+# service).
 #
 # Fichiers écrits dans /var/lib/atelier (dossier 0755, fichiers 0644, à root,
 # lisibles par atelier et ses hooks) :
@@ -42,9 +41,8 @@
 #                         « <compte> <message> » ; absent si tout va bien
 #   sessions-bloquees.txt une ligne par session qui attend une réponse à l'écran,
 #                         « <compte> <date ISO 8601 UTC depuis laquelle l'écran
-#                         ne change pas> » (jamais un texte de l'écran : il
-#                         irait dans le contexte d'un autre compte) ; absent si
-#                         aucune
+#                         ne change pas> » (jamais un texte de l'écran) ;
+#                         absent si aucune
 #   ecran-<compte>        état de la veille de l'écran : empreinte, depuis
 #                         quand (secondes Unix), alerte déjà donnée (0 ou 1)
 #   uuid-<compte>         l'identifiant noté la première fois
@@ -60,7 +58,7 @@ export LC_ALL=C.UTF-8
 
 VAR="${ATELIER_VAR:-/var/lib/atelier}"
 PROFILS="${ATELIER_PROFILS:-/srv/atelier/profils}"
-COMPTES=(compte1 compte2)
+COMPTES=(compte1)
 PREVENIR_JOURS=5
 ATTENTE_MIN="${ATELIER_ATTENTE_MIN:-10}"
 DELAI="${ATELIER_DELAI:-30}"

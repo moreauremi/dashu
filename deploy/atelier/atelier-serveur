@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lance ou arrête la session Claude Code interactive d'un compte, avec Remote
+# Lance ou arrête la session Claude Code interactive de l'atelier, avec Remote
 # Control, dans sa session tmux (SPEC, « Atelier », étape 3). Appelé par
 # atelier@.service, sous l'utilisateur atelier :
 #
@@ -11,17 +11,12 @@
 # `--continue` reprend la conversation du compte s'il y en a une ; après 3
 # échecs de suite au démarrage, on repart d'une conversation neuve (garde
 # ci-dessous). Les réglages imposés de /etc/claude-code valent pour toute
-# session : aucun --settings.
-#
-# Bascule demandée par Rémi dans dashu (atelier-bascule, root, lancée par
-# l'agent de l'hôte) : un marqueur dans le dossier d'exécution du service.
-# Il est retiré, et la session démarre sans --continue avec PREMIER_MESSAGE,
-# écrit ici, jamais lu d'ailleurs (doc : `claude "texte"` ouvre une session
-# interactive avec ce premier message).
+# session : aucun --settings. Depuis le 16 décembre 2026, un seul compte
+# Claude : compte1.
 #
 # tmux est un programme qui garde un terminal vivant en arrière-plan. Son
 # serveur est un enfant de ce script : il reste dans le groupe de contrôle
-# (cgroup) et l'espace de montage du service, et il est tué avec le service. Une socket par compte, dans le dossier d'exécution du service
+# (cgroup) et l'espace de montage du service, et il est tué avec le service. Sa socket est dans le dossier d'exécution du service
 # (/run/atelier/<compte>/tmux, 0700 à atelier), que le bac à sable cache aux
 # commandes de Claude : depuis le bac à sable, personne ne peut piloter tmux
 # (send-keys, run-shell) pour sortir du bac à sable.
@@ -35,24 +30,19 @@ export PATH="/usr/local/bin:/usr/bin:/bin"
 
 refuser() {
   echo "atelier-serveur : $1" >&2
-  echo "usage : atelier-serveur demarrer|arreter compte1|compte2" >&2
+  echo "usage : atelier-serveur demarrer|arreter compte1" >&2
   exit 2
 }
 
 [ $# -eq 2 ] || refuser "deux paramètres attendus"
 ACTION="$1" COMPTE="$2"
-case "$COMPTE" in
-  compte1 | compte2) ;;
-  *) refuser "compte inconnu" ;;
-esac
+[ "$COMPTE" = compte1 ] || refuser "compte inconnu"
 
-# Nom de la session dans l'app Claude (Code) : « Chat (1) » pour compte1,
-# « Chat (2) » pour compte2. Il contient une espace et des parenthèses. tmux
-# lance la commande de new-session sans shell quand elle est donnée en
-# plusieurs arguments après « -- » : `claude` reçoit donc exactement
-# l'argument « Chat (1) », sans guillemet ni échappement à prévoir. Le contrôle
-# plus haut n'accepte que compte1 et compte2.
-NOM_SESSION="Chat (${COMPTE#compte})"
+# Nom de la session dans l'app Claude (Code) : « Chat (1) ». Il contient une
+# espace et des parenthèses. tmux lance la commande de new-session sans shell
+# quand elle est donnée en plusieurs arguments après « -- » : `claude` reçoit
+# donc exactement l'argument « Chat (1) », sans guillemet ni échappement.
+NOM_SESSION="Chat (1)"
 
 SOCKET="/run/atelier/$COMPTE/tmux"
 CODE="/srv/atelier/code/$COMPTE"
@@ -61,13 +51,11 @@ PROFIL="/srv/atelier/profils/$COMPTE"
 # gardé entre deux relances par RuntimeDirectoryPreserve=restart ; caché au bac à
 # sable, comme la socket). Contenu : « <heure du dernier démarrage> <échecs de suite> ».
 ECHECS="/run/atelier/$COMPTE/echecs"
-BASCULE="/run/atelier/$COMPTE/bascule"
-PREMIER_MESSAGE="Rémi a basculé vers ce compte par dashu. Lis la note relais de la mémoire, vérifie l'état réel (git, CI, production), puis reprends le travail en cours."
 TENUE=300      # une session qui dure moins de 300 s n'a pas tenu
 MAX_ECHECS=3
 TMUX_=(/usr/bin/tmux -f /dev/null -S "$SOCKET")
 
-# Y a-t-il déjà une conversation de ce compte dans ce dossier de travail ?
+# Y a-t-il déjà une conversation dans ce dossier de travail ?
 # Claude Code range les conversations dans $CLAUDE_CONFIG_DIR/projects/<dossier>/
 # *.jsonl ; le nom du dossier est le chemin de travail dont tout caractère hors
 # lettres et chiffres devient « - » (/srv/atelier/code/compte1 donne
@@ -159,19 +147,12 @@ demarrer() {
     -e "GIT_CONFIG_VALUE_4=no"
   )
 
-  local cmd=(/usr/bin/claude) premier=()
-  if [ -e "$BASCULE" ] || [ -L "$BASCULE" ]; then
-    rm -f "$BASCULE"
-    echo "atelier-serveur : bascule demandée par Rémi : nouvelle conversation, avec le premier message fixe." >&2
-    premier=("$PREMIER_MESSAGE")
-    # La garde compte ce démarrage aussi ; le suivant reprendra celle-ci.
-    continuer || true
-  elif continuer; then
+  local cmd=(/usr/bin/claude)
+  if continuer; then
     cmd+=(--continue)
   fi
-  # Le nom juste après --remote-control (son argument facultatif), le
-  # premier message en dernier : un argument à part, sans shell (tmux).
-  cmd+=(--remote-control "$NOM_SESSION" --permission-mode auto "${premier[@]}")
+  # Le nom juste après --remote-control (son argument facultatif).
+  cmd+=(--remote-control "$NOM_SESSION" --permission-mode auto)
   "${TMUX_[@]}" new-session -d -s atelier -x 200 -y 50 -c "$CODE" "${env[@]}" -- "${cmd[@]}"
   # Garder l'écran après la fin de claude ferait vivre le service pour rien :
   # la session tmux finit avec claude, le service aussi, et systemd relance.

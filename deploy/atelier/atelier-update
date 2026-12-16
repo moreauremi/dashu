@@ -11,10 +11,10 @@
 #
 # Les sessions ne redémarrent que si la version de claude-code a changé
 # (comparée avant et après) : un binaire changé sous une session en marche peut
-# la faire échouer (doc). Elles redémarrent l'une après
-# l'autre, par l'arrêt propre du service (deux Ctrl+C dans tmux), et seulement
-# ceux qui tournaient. La conversation reprend au redémarrage (--continue, voir
-# atelier-serveur) ; une tâche en cours est interrompue.
+# la faire échouer (doc). La session redémarre par l'arrêt propre du service
+# (deux Ctrl+C dans tmux), et seulement si elle tournait. La conversation
+# reprend au redémarrage (--continue, voir atelier-serveur) ; une tâche en
+# cours est interrompue.
 #
 # ATELIER_VAR remplace /var/lib/atelier (tests).
 set -euo pipefail
@@ -24,7 +24,7 @@ export PATH="$PATH:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 
 VAR="${ATELIER_VAR:-/var/lib/atelier}"
-COMPTES=(compte1 compte2)
+COMPTES=(compte1)
 
 [ "$(id -u)" -eq 0 ] || {
   echo "atelier-update : à lancer en root." >&2

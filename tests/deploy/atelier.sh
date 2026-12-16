@@ -60,10 +60,6 @@
 #   atelier-connexion    premier lancement lu en bas de l'écran (faux tmux), session déjà en ligne ;
 #   atelier-serveur      commande de claude (nom « Chat (n) » intact, --continue si une conversation existe),
 #                        garde anti-boucle (3 échecs), arrêt par deux Ctrl+C (faux tmux, faux claude) ;
-#                        marqueur de bascule : sans --continue, premier message fixe, marqueur retiré ;
-#   bascule              atelier-bascule (faux systemctl, runuser, id) : argument compte1|compte2 seulement,
-#                        refus si un .jsonl du profil a moins de 10 minutes, sinon marqueur sous atelier
-#                        et redémarrage du service ; jamais de send-keys ;
 #   atelier-update       redémarrage seulement si la version change ;
 #   creer                creer.sh contre de faux pct, pvesh, pveam, pvesm, tailscale,
 #                        memoire-jeton (copie dont /etc/pve et /dev/tty pointent dans
@@ -90,7 +86,7 @@ ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
 SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca atelier-secret
-  atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur bascule atelier-update creer creer-sans-terminal)
+  atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
 
@@ -241,9 +237,9 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.repondre(200, open(f, "rb").read(), "application/json")
             return self.repondre(404, b"note inconnue")
         if methode == "GET" and chemin == "/api/contexte":
-            return self.repondre(200, "# Contexte factice\nDécision : le gardien ne bascule jamais.\n".encode("utf-8"))
+            return self.repondre(200, "# Contexte factice\nDécision : le gardien prévient seulement.\n".encode("utf-8"))
         if chemin == "/api/quota":
-            return self.repondre(200, b'{"comptes":[],"alerte":null,"conseille":"compte2"}', "application/json")
+            return self.repondre(200, b'{"comptes":[],"alerte":null}', "application/json")
         if methode == "POST" and chemin == "/api/runs":
             if os.path.exists(os.path.join(dossier, "refus400")):
                 return self.repondre(400, b"refuse")
@@ -340,7 +336,7 @@ EOF
   lancer() {
     local s="$1"; shift
     SORTIE="$(env -u CREDENTIALS_DIRECTORY CLAUDE_CONFIG_DIR="$PROFIL" MEMOIRE_COMPTE="$COMPTE" \
-      ATELIER_RELAIS="$URL" ATELIER_FIN_CONNEXION="$FIN" ATELIER_SESSIONS_BLOQUEES="$TMP/sessions-bloquees.txt" \
+      ATELIER_RELAIS="$URL" ATELIER_FIN_CONNEXION="$FIN" \
       PATH="$FAUXBIN:$PATH" \
       bash "$HOOKS/$s" "$@" 2> "$TMP/stderr" <<< "$ENTREE")" && CODE=0 || CODE=$?
     ENTREE=""
@@ -373,7 +369,7 @@ EOF
   lancer memoire-contexte.sh
   [ "$CODE" = 0 ] || fail "contexte : code $CODE"
   contient "$SORTIE" "# Contexte factice" "contexte"
-  contient "$SORTIE" "Décision : le gardien ne bascule jamais." "contexte (accents)"
+  contient "$SORTIE" "Décision : le gardien prévient seulement." "contexte (accents)"
   contient "$SORTIE" "Compte Claude de cette session : compte1." "contexte"
   absent "$SORTIE" "Mémoire injoignable" "contexte"
   [ "$(nb_requetes '"chemin": "/api/contexte?budget=4000", "auth": true')" -ge 1 ] ||
@@ -388,21 +384,15 @@ EOF
   etape "Hooks : alerte de fin de connexion (date simulée à 5 jours)"
   local maintenant_s
   maintenant_s="$(maintenant)"
-  {
-    printf 'compte1 %s\n' "$(iso $((maintenant_s + 4 * 86400 + 23 * 3600)))"
-    printf 'compte2 %s\n' "$(iso $((maintenant_s + 20 * 86400)))"
-  } > "$FIN"
+  printf 'compte1 %s\n' "$(iso $((maintenant_s + 4 * 86400 + 23 * 3600)))" > "$FIN"
   lancer memoire-contexte.sh
   contient "$SORTIE" "La connexion de compte1 finit le " "fin de connexion"
   contient "$SORTIE" 'atelier-connexion compte1`' "fin de connexion"
   contient "$SORTIE" "ouvre la console du conteneur atelier et tape" "fin de connexion"
-  absent "$SORTIE" "La connexion de compte2" "fin de connexion (compte2 est à 20 jours)"
-  # Les deux comptes, quel que soit celui de la session (compte2 à 3 jours, session de compte1).
-  printf 'compte1 %s\ncompte2 %s\n' "$(iso $((maintenant_s + 20 * 86400)))" "$(iso $((maintenant_s + 3 * 86400)))" > "$FIN"
+  # À 20 jours : rien.
+  printf 'compte1 %s\n' "$(iso $((maintenant_s + 20 * 86400)))" > "$FIN"
   lancer memoire-contexte.sh
-  contient "$SORTIE" "La connexion de compte2 finit le " "fin de connexion de l'autre compte"
-  contient "$SORTIE" 'atelier-connexion compte2`' "fin de connexion de l'autre compte"
-  absent "$SORTIE" "La connexion de compte1" "fin de connexion"
+  absent "$SORTIE" "La connexion de compte1" "fin de connexion (à 20 jours)"
   # Déjà finie.
   printf 'compte1 %s\n' "$(iso $((maintenant_s - 3600)))" > "$FIN"
   lancer memoire-contexte.sh
@@ -696,15 +686,12 @@ EOF
   [ -s "$PROFIL/memoire/quota-compte1.json" ] || fail "cache du quota absent"
   jq -e '.five_hour.pourcentage == 50 and .seven_day.pourcentage == 10 and .compte == "compte1"' "$PROFIL/memoire/quota-compte1.json" > /dev/null || fail "cache du quota : $(cat "$PROFIL/memoire/quota-compte1.json")"
   attendre_requetes '"methode": "POST", "chemin": "/api/quota"' 1 || fail "le relevé n'est pas parti : $(cat "$SERVICE/requetes.jsonl")"
-  attendre_requetes '"methode": "GET", "chemin": "/api/quota"' 1 || fail "l'état du quota n'est pas lu"
   local corps
   corps="$SERVICE/$(dernier_corps '"methode": "POST", "chemin": "/api/quota"')"
   [ "$(jq -c '[.[] | [.compte, .fenetre, (.pourcentage | floor)]]' "$corps")" = '[["compte1","five_hour",50],["compte1","seven_day",10]]' ] || fail "corps du relevé : $(cat "$corps")"
   jq -e '[.[] | select(.resets_at > 0)] | length == 2' "$corps" > /dev/null || fail "resets_at manquant : $(cat "$corps")"
   [ "$(nb_requetes '"auth": false')" -eq "$refus_avant" ] || fail "une requête sans bon jeton est partie"
-  for i in $(seq 1 50); do [ -s "$PROFIL/memoire/cache-etat.json" ] && break; sleep 0.2; done
-  [ -s "$PROFIL/memoire/cache-etat.json" ] || fail "cache-etat.json absent"
-  ok "ligne, trace, cache, envoi du relevé (compte conseillé gardé)"
+  ok "ligne, trace, cache, envoi du relevé"
 
   # Un relevé qui change part tout de suite, même dans la minute (11 décembre 2026).
   ENTREE="$(barre 96 10 45)"; lancer memoire-statusline.sh
@@ -714,20 +701,19 @@ EOF
   local alerte
   alerte="$(cat "$PROFIL/memoire/memoire-alerte.txt")"
   contient "$alerte" "[Gardien de quota] compte1 : fenêtre de 5 h à 96 %" "alerte 95 %"
-  contient "$alerte" "À 98 % : dis-lui « bascule maintenant vers compte2 »" "alerte 95 %"
+  contient "$alerte" "Préviens Rémi tout de suite, avant de continuer, et commite le travail en cours." "alerte 95 %"
   contient "$alerte" "Ne lance plus de sous-agent lourd." "alerte 95 %"
   lancer memoire-gardien.sh
   [ "$SORTIE" = "$alerte" ] || fail "gardien : « $SORTIE » au lieu de « $alerte »"
   ok "relevé qui change envoyé tout de suite, alerte à 96 %, gardien"
 
   ENTREE="$(barre 98.4 10 45)"; lancer memoire-statusline.sh
-  contient "$SORTIE" "ALERTE 5 h à 98 % → bascule vers compte2" "alerte 98 %"
+  contient "$SORTIE" "ALERTE 5 h à 98 %, limite" "alerte 98 %"
   alerte="$(cat "$PROFIL/memoire/memoire-alerte.txt")"
   contient "$alerte" "à 98 % (remise à zéro" "alerte 98 %"
-  contient "$alerte" "Préviens Rémi tout de suite, avant de continuer, et dis-lui « bascule maintenant vers compte2 »." "alerte 98 %"
-  absent "$alerte" "À 98 % : dis-lui" "alerte 98 % : plus de conditionnel"
+  contient "$alerte" "Préviens Rémi tout de suite, avant de continuer : la limite est là. Finis l'étape en cours et commite." "alerte 98 %"
   lancer memoire-gardien.sh
-  contient "$SORTIE" "bascule maintenant vers compte2" "gardien à 98 %"
+  contient "$SORTIE" "la limite est là" "gardien à 98 %"
   ok "alerte à 98 %"
 
   # La fenêtre de 7 jours peut donner l'alerte aussi, et le lissage s'ajoute.
@@ -741,20 +727,6 @@ EOF
   lancer memoire-gardien.sh
   [ -z "$SORTIE" ] || fail "gardien sans alerte : « $SORTIE »"
   ok "alerte sur 7 j, lissage, retour à la normale"
-
-  # Session de l'autre compte figée sur une question (atelier-etat --ecrans) : le gardien le dit,
-  # jamais pour sa propre session, et ignore une ligne mal formée.
-  printf 'compte2 2026-12-13T10:00:00Z\ncompte1 2026-12-13T10:00:00Z\n../x 2026-12-13T10:00:00Z\ncompte2 pas-une-date\n' > "$TMP/sessions-bloquees.txt"
-  lancer memoire-gardien.sh
-  contient "$SORTIE" "[Atelier] La session de compte2 attend une réponse à une question à l'écran depuis le " "session bloquée"
-  contient "$SORTIE" "tmux -S /run/atelier/compte2/tmux attach" "session bloquée"
-  absent "$SORTIE" "session de compte1" "sa propre session"
-  absent "$SORTIE" "../x" "compte mal formé"
-  [ "$(grep -c 'La session de' <<< "$SORTIE")" = 1 ] || fail "gardien : une seule alerte attendue : « $SORTIE »"
-  rm -f "$TMP/sessions-bloquees.txt"
-  lancer memoire-gardien.sh
-  [ -z "$SORTIE" ] || fail "gardien sans session bloquée : « $SORTIE »"
-  ok "gardien : session bloquée de l'autre compte annoncée, pas la sienne, lignes mal formées ignorées"
 
   # Session sans rate_limits : le dernier relevé connu sert encore ; entrée vide ou illisible : pas d'erreur.
   ENTREE='{"model":{"display_name":"Essai"},"context_window":{"used_percentage":12}}'; lancer memoire-statusline.sh
@@ -774,23 +746,22 @@ EOF
 
   # -------------------------------------------------------------- relevé manuel
   etape "Hooks : memoire-releve.sh"
-  nouveau_profil releve compte2
+  nouveau_profil releve compte1
   local nb_avant
   # Les envois détachés de la barre (un par relevé qui change : 50, 96, 98,4, 20/96,5 et 40/20) doivent être finis avant de compter.
   attendre_requetes '"methode": "POST", "chemin": "/api/quota"' 5 || fail "envois de la barre non finis : $(cat "$SERVICE/requetes.jsonl")"
   nb_avant="$(nb_requetes '"methode": "POST", "chemin": "/api/quota"')"
   lancer memoire-releve.sh --cinq 95.5 --cinq-reset "$(iso $((now + 7200)))" --sept 30 --sept-reset "$(iso $((now + 5 * 86400)))"
   [ "$CODE" = 0 ] || fail "releve : code $CODE : $(cat "$TMP/stderr")"
-  contient "$SORTIE" "compte2 · 5 h 96 % · 7 j 30 % (rythme " "releve"
+  contient "$SORTIE" "compte1 · 5 h 96 % · 7 j 30 % (rythme " "releve"
   contient "$SORTIE" "ALERTE 5 h à 96 %, prépare-toi" "releve"
-  contient "$(cat "$PROFIL/memoire/memoire-alerte.txt")" "[Gardien de quota] compte2 : fenêtre de 5 h à 96 %" "releve : alerte"
-  contient "$(cat "$PROFIL/memoire/memoire-alerte.txt")" "vers compte1" "releve : bascule vers l'autre compte"
+  contient "$(cat "$PROFIL/memoire/memoire-alerte.txt")" "[Gardien de quota] compte1 : fenêtre de 5 h à 96 %" "releve : alerte"
   # L'envoi est fait avant la fin de la commande (pas de poll : le bac à sable tuerait un processus détaché).
   [ "$(nb_requetes '"methode": "POST", "chemin": "/api/quota"')" -eq $((nb_avant + 1)) ] || fail "releve : l'envoi n'est pas fini à la sortie : $(cat "$SERVICE/requetes.jsonl")"
   corps="$SERVICE/$(dernier_corps '"methode": "POST", "chemin": "/api/quota"')"
-  [ "$(jq -c '[.[] | [.compte, .fenetre, (.pourcentage * 10 | round)]]' "$corps")" = '[["compte2","five_hour",955],["compte2","seven_day",300]]' ] || fail "releve : corps : $(cat "$corps")"
+  [ "$(jq -c '[.[] | [.compte, .fenetre, (.pourcentage * 10 | round)]]' "$corps")" = '[["compte1","five_hour",955],["compte1","seven_day",300]]' ] || fail "releve : corps : $(cat "$corps")"
   lancer memoire-releve.sh --cinq 99 --cinq-reset "$(iso $((now + 7200)))"
-  contient "$SORTIE" "ALERTE 5 h à 99 % → bascule vers compte1" "releve : 99 %"
+  contient "$SORTIE" "ALERTE 5 h à 99 %, limite" "releve : 99 %"
   contient "$SORTIE" "7 j 30 %" "releve : fenêtre de 7 j gardée"
   lancer memoire-releve.sh --cinq 99 --cinq-reset pas-une-date
   [ "$CODE" = 0 ] || fail "releve : date illisible : code $CODE"
@@ -1384,7 +1355,7 @@ exige(sb.get("allowUnsandboxedCommands") is False, "sandbox.allowUnsandboxedComm
 exige(sb.get("enableWeakerNestedSandbox") is False,
       "enableWeakerNestedSandbox doit valoir false dans le dépôt (install.sh ne l'active jamais : seconde revue)")
 dw = sb.get("filesystem", {}).get("denyWrite", [])
-for c in ("compte1", "compte2"):
+for c in ("compte1",):
     for f in ("dashu/CLAUDE.md", "dashu/.claude"):
         exige("/srv/atelier/code/%s/%s" % (c, f) in dw, "denyWrite : /srv/atelier/code/%s/%s manque" % (c, f))
 # Variables fixées par les réglages imposés (aucun réglage de projet ne les remplace).
@@ -3069,7 +3040,7 @@ section_atelier_etat() {
   VAR="$T/var"
   PROFILS="$T/profils"
   SCEN="$FAUX/scen"
-  mkdir -p "$FAUX" "$SCEN" "$PROFILS/compte1" "$PROFILS/compte2"
+  mkdir -p "$FAUX" "$SCEN" "$PROFILS/compte1"
   faux_root "$FAUX"
   # Faux runuser : retire « -u atelier -- env -i VAR=… », garde CLAUDE_CONFIG_DIR, lance la suite.
   cat > "$FAUX/runuser" << 'EOF'
@@ -3109,11 +3080,9 @@ EOF
 #!/usr/bin/env bash
 S="$(dirname "$0")/scen"
 echo "$*" >> "$S/tmux.log"
-for c in compte1 compte2; do
-  case "$*" in
-    *"/run/atelier/$c/tmux capture-pane"*) cat "$S/$c.ecran" 2> /dev/null || exit 1; exit 0 ;;
-  esac
-done
+case "$*" in
+  *"/run/atelier/compte1/tmux capture-pane"*) cat "$S/compte1.ecran" 2> /dev/null || exit 1; exit 0 ;;
+esac
 exit 1
 EOF
   # Faux systemctl : scen/<compte>.arret = service arrêté.
@@ -3122,11 +3091,9 @@ EOF
 S="$(dirname "$0")/scen"
 q=""
 [[ " $* " != *" --quiet "* ]] || q=1
-for c in compte1 compte2; do
-  case "$*" in
-    *"atelier@$c"*) [ ! -f "$S/$c.arret" ] || { [ -n "$q" ] || echo inactive; exit 3; } ;;
-  esac
-done
+case "$*" in
+  *"atelier@compte1"*) [ ! -f "$S/compte1.arret" ] || { [ -n "$q" ] || echo inactive; exit 3; } ;;
+esac
 [ -n "$q" ] || echo active
 EOF
   printf '#!/usr/bin/env bash\nprintf 2.1.400\n' > "$FAUX/dpkg-query"
@@ -3147,35 +3114,36 @@ EOF
   # « between A and B » (la plus proche), « any day now ».
   scenario compte1 "Signed in as x
 Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
-  scenario compte2 "Sign-in ends: any day now" ''
   etat
   attendu_code 0 "atelier-etat"
   contient "$SORTIE" "compte1 : service active" "affichage"
   contient "$SORTIE" "Claude Code : 2.1.400" "version"
-  [ "$(sed -n 1p "$VAR/fin-connexion.txt")" = "compte1 2099-06-15T00:00:00Z" ] || fail "compte1 : $(cat "$VAR/fin-connexion.txt")"
-  local l2 now fin
-  l2="$(sed -n 2p "$VAR/fin-connexion.txt")"
-  [[ "$l2" =~ ^compte2\ ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$ ]] || fail "compte2 « any day now » : $l2"
-  fin="$(date -u -d "${BASH_REMATCH[1]}" +%s)"
-  now="$(date -u +%s)"
-  [ $((now - fin)) -ge -5 ] && [ $((now - fin)) -le 120 ] || fail "« any day now » doit donner maintenant : $l2"
-  [ "$(wc -l < "$VAR/fin-connexion.txt" | tr -d ' ')" = 2 ] || fail "fin-connexion.txt : deux lignes attendues"
-  grep -qxE 'compte[12] [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "$VAR/fin-connexion.txt" || fail "format de fin-connexion.txt"
+  [ "$(cat "$VAR/fin-connexion.txt")" = "compte1 2099-06-15T00:00:00Z" ] || fail "compte1 : $(cat "$VAR/fin-connexion.txt")"
   [ "$(cat "$VAR/version.txt")" = 2.1.400 ] || fail "version.txt : $(cat "$VAR/version.txt")"
   if [ -n "$LINUX" ]; then
     [ "$(stat -c %a "$VAR/fin-connexion.txt")" = 644 ] || fail "fin-connexion.txt : droits $(stat -c %a "$VAR/fin-connexion.txt")"
     [ "$(stat -c %a "$VAR")" = 755 ] || fail "dossier d'état : droits $(stat -c %a "$VAR")"
     [ -z "$EST_ROOT" ] || [ "$(stat -c %U "$VAR/fin-connexion.txt")" = root ] || fail "fin-connexion.txt n'est pas à root"
   fi
+  local l1 now fin
+  scenario compte1 "Sign-in ends: any day now" ''
+  etat
+  l1="$(cat "$VAR/fin-connexion.txt")"
+  [[ "$l1" =~ ^compte1\ ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$ ]] || fail "compte1 « any day now » : $l1"
+  fin="$(date -u -d "${BASH_REMATCH[1]}" +%s)"
+  now="$(date -u +%s)"
+  [ $((now - fin)) -ge -5 ] && [ $((now - fin)) -le 120 ] || fail "« any day now » doit donner maintenant : $l1"
   ok "« between A and B », « any day now » : fichier « <compte> <ISO 8601 UTC> » (0644 sous Linux)"
 
-  # Repli : loginExpiresAt du JSON ; compte2 connecté mais sans date : aucune ligne.
+  # Repli : loginExpiresAt du JSON ; connecté mais sans date : aucune ligne.
   scenario compte1 "" '{"loggedIn":true,"loginExpiresAt":"2099-03-01T12:00:00Z"}'
-  scenario compte2 "" '{"loggedIn":true}'
   etat
   attendu_code 0 "repli loginExpiresAt"
   [ "$(cat "$VAR/fin-connexion.txt")" = "compte1 2099-03-01T12:00:00Z" ] || fail "repli : $(cat "$VAR/fin-connexion.txt")"
-  contient "$SORTIE" "fin de connexion : inconnue" "compte2 sans date"
+  scenario compte1 "" '{"loggedIn":true}'
+  etat
+  contient "$SORTIE" "fin de connexion : inconnue" "compte1 sans date"
+  [ ! -s "$VAR/fin-connexion.txt" ] || fail "date inconnue : $(cat "$VAR/fin-connexion.txt")"
   ok "repli sur loginExpiresAt ; date inconnue : pas de ligne"
 
   # Fin proche : alerte sur la sortie d'erreur, même en mode silencieux.
@@ -3189,7 +3157,6 @@ Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
 
   # Changement d'accountUuid.
   scenario compte1 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
-  scenario compte2 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
   printf '{"oauthAccount":{"accountUuid":"11111111-aaaa-bbbb-cccc-000000000001"}}' > "$PROFILS/compte1/.claude.json"
   etat
   attendu_code 0 "premier relevé de l'identifiant"
@@ -3218,7 +3185,6 @@ Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
 
   # ---- Fausse alerte « n'est pas connecté » (11 décembre 2026) : « non » seulement sur une réponse claire.
   scenario compte1 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
-  scenario compte2 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
   rm -f "$SCEN/stdin-lu" "$SCEN/compte1.connecte" "$SCEN/compte1.text" "$SCEN/compte1.json"
   etat
   attendu_code 0 "loggedIn false"
@@ -3236,7 +3202,6 @@ Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
   contient "$SORTIE" "[!] L'état de la connexion de compte1 est inconnu (délai dépassé)" "claude ne répond pas"
   absent "$SORTIE" "n'est pas connecté" "délai dépassé pris pour « non connecté »"
   absent "$SORTIE" "compte1 : service active, connecté : oui" "délai dépassé"
-  grep -q '^compte2 ' "$VAR/fin-connexion.txt" || fail "le compte2, qui répond, perd sa fin de connexion"
   ok "claude ne répond pas : « inconnu (délai dépassé) », jamais « non connecté », attente bornée (${SECONDS} s)"
 
   scenario compte1 "Sign-in ends: between 2099-06-15 and 2099-06-22" ''
@@ -3268,9 +3233,8 @@ Sign-in ends: between 2099-06-15 and 2099-06-22 (2099-06-22 is certain)" ''
 ❯
 ───────────────────────────────
   ? for shortcuts
-compte2 · 5 h 10 %'
+compte1 · 5 h 10 %'
   printf '%s\n' "$QUESTION" > "$SCEN/compte1.ecran"
-  printf '%s\n' "$NORMAL" > "$SCEN/compte2.ecran"
   rm -f "$SCEN/tmux.log" "$VAR/sessions-bloquees.txt" "$VAR"/ecran-*
   vieillir() { # vieillir <compte> : l'écran est figé depuis 11 minutes
     local h d p
@@ -3282,12 +3246,10 @@ compte2 · 5 h 10 %'
   [ -z "$SORTIE" ] || fail "première vue : alerte immédiate : $SORTIE"
   [ -s "$VAR/ecran-compte1" ] || fail "ecran-compte1 absent"
   vieillir compte1
-  vieillir compte2
   etat --ecrans
   attendu_code 0 "écran figé sur une question"
   contient "$SORTIE" "[!] La session de compte1 attend une réponse à l'écran depuis plus de 10 min" "écran figé"
   contient "$SORTIE" "tmux -S /run/atelier/compte1/tmux attach" "écran figé"
-  absent "$SORTIE" "compte2" "écran normal figé"
   [ "$(wc -l < "$VAR/sessions-bloquees.txt" | tr -d ' ')" = 1 ] || fail "sessions-bloquees.txt : $(cat "$VAR/sessions-bloquees.txt")"
   grep -qE '^compte1 [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$VAR/sessions-bloquees.txt" || fail "format : $(cat "$VAR/sessions-bloquees.txt")"
   absent "$(cat "$VAR/sessions-bloquees.txt")" "Resume" "aucun texte de l'écran dans le fichier"
@@ -3568,11 +3530,11 @@ Previous session is unavailable"
 # ====================================================================
 
 section_atelier_serveur() {
-  local T FAUX c nom attendu dossier maintenant RES=""
+  local T FAUX c dossier maintenant RES=""
   etape "atelier-serveur : commande de claude, --continue, garde anti-boucle, arrêt (faux tmux, faux claude)"
   T="$(nouveau_tmp)"
   FAUX="$T/bin"
-  mkdir -p "$FAUX" "$T/code/compte1" "$T/code/compte2"
+  mkdir -p "$FAUX" "$T/code/compte1"
   # Faux claude : note ses arguments, un par ligne.
   cat > "$FAUX/claude" << 'EOF'
 #!/usr/bin/env bash
@@ -3596,10 +3558,9 @@ EOF
   sed -e "s#/usr/bin/tmux#$FAUX/tmux#" -e "s#/usr/bin/claude#$FAUX/claude#" \
     -e "s#^SOCKET=.*#SOCKET=\"$T/tmux-\$COMPTE\"#" -e "s#^CODE=.*#CODE=\"$T/code/\$COMPTE\"#" \
     -e "s#^PROFIL=.*#PROFIL=\"$T/profils/\$COMPTE\"#" -e "s#^ECHECS=.*#ECHECS=\"$T/echecs-\$COMPTE\"#" \
-    -e "s#^BASCULE=.*#BASCULE=\"$T/bascule-\$COMPTE\"#" \
     deploy/atelier/atelier-serveur > "$T/atelier-serveur"
   chmod +x "$T/atelier-serveur"
-  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv|^PROFIL="/srv|^ECHECS="/run|^BASCULE="/run)' "$T/atelier-serveur" ||
+  ! grep -E '^[^#]*(/usr/bin/(tmux|claude)|^SOCKET="/run|^CODE="/srv|^PROFIL="/srv|^ECHECS="/run)' "$T/atelier-serveur" ||
     fail "copie de test : chemin de production non remplacé"
   ! grep -E '^[^#]*(claude remote-control|--spawn|--settings)' deploy/atelier/atelier-serveur ||
     fail "atelier-serveur : le mode serveur ou --settings est encore passé à claude"
@@ -3613,16 +3574,12 @@ EOF
   local AVEC="--continue|$SANS"
 
   # Sans conversation : pas de --continue ; le nom arrive intact.
-  for c in 1 2; do
-    nom="Chat ($c)"
-    attendu="--remote-control|$nom|--permission-mode|auto|"
-    lancer "compte$c"; [ "$RES" = "$attendu" ] || fail "compte$c : claude a reçu : $RES"
-    # tmux a reçu l'argument en un seul morceau, après « -- », jamais dans une chaîne de shell.
-    grep -qxF -- "$nom" "$FAUX/tmux.log" || fail "compte$c : tmux n'a pas reçu « $nom » en un seul argument"
-    grep -qx -- "-s" "$FAUX/tmux.log" && grep -qx -- "atelier" "$FAUX/tmux.log" || fail "compte$c : session tmux « atelier » attendue"
-    ! grep -q 'atelier-compte' "$FAUX/tmux.log" "$FAUX/claude.log" || fail "compte$c : l'ancien nom atelier-compte$c est encore passé"
-  done
-  ok "sans conversation : claude --remote-control « Chat (N) » --permission-mode auto, le nom en un seul argument"
+  lancer compte1; [ "$RES" = "$SANS" ] || fail "compte1 : claude a reçu : $RES"
+  # tmux a reçu l'argument en un seul morceau, après « -- », jamais dans une chaîne de shell.
+  grep -qxF -- "Chat (1)" "$FAUX/tmux.log" || fail "tmux n'a pas reçu « Chat (1) » en un seul argument"
+  grep -qx -- "-s" "$FAUX/tmux.log" && grep -qx -- "atelier" "$FAUX/tmux.log" || fail "session tmux « atelier » attendue"
+  ! grep -q 'atelier-compte' "$FAUX/tmux.log" "$FAUX/claude.log" || fail "l'ancien nom atelier-compte1 est encore passé"
+  ok "sans conversation : claude --remote-control « Chat (1) » --permission-mode auto, le nom en un seul argument"
 
   # Avec une conversation (un *.jsonl dans le dossier encodé du chemin de travail) : --continue.
   rm -f "$T"/echecs-*
@@ -3633,33 +3590,10 @@ EOF
   rm -f "$T"/echecs-*
   : > "$dossier/ab12.jsonl"
   lancer compte1; [ "$RES" = "$AVEC" ] || fail "conversation existante : --continue attendu, reçu : $RES"
-  rm -f "$T"/echecs-*
-  lancer compte2; [ "$RES" = "--remote-control|Chat (2)|--permission-mode|auto|" ] || fail "compte2 n'a pas de conversation : pas de --continue"
-  ok "--continue seulement s'il existe un .jsonl de ce compte dans son dossier de travail"
+  ok "--continue seulement s'il existe un .jsonl dans le dossier de travail"
 
-  # Bascule (marqueur posé par atelier-bascule) : sans --continue, le premier message fixe
-  # en dernier argument, le marqueur retiré ; aucun send-keys (seul l'arrêt envoie Ctrl+C).
-  local message
-  message="$(sed -n 's/^PREMIER_MESSAGE="\(.*\)"$/\1/p' deploy/atelier/atelier-serveur)"
-  [ "$message" = "Rémi a basculé vers ce compte par dashu. Lis la note relais de la mémoire, vérifie l'état réel (git, CI, production), puis reprends le travail en cours." ] ||
-    fail "premier message de la bascule : « $message »"
   [ -z "$(grep -n 'send-keys' deploy/atelier/atelier-serveur | grep -v '^[0-9]*:#' | grep -v 'send-keys -t atelier C-c' || true)" ] ||
     fail "atelier-serveur : un send-keys autre que Ctrl+C"
-  rm -f "$T"/echecs-*
-  : > "$T/bascule-compte1"
-  lancer compte1; [ "$RES" = "$SANS$message|" ] || fail "bascule : claude a reçu : $RES"
-  [ ! -e "$T/bascule-compte1" ] || fail "bascule : marqueur non retiré"
-  ! grep -q send-keys "$FAUX/tmux.log" || fail "bascule : send-keys"
-  contient "$SORTIE" "bascule demandée par Rémi" "bascule : journal"
-  lancer compte1; [ "$RES" = "$AVEC" ] || fail "après la bascule : --continue attendu, reçu : $RES"
-  # Un marqueur en lien symbolique : seul le lien est retiré.
-  : > "$T/cible"
-  ln -s "$T/cible" "$T/bascule-compte1"
-  lancer compte1; [ "$RES" = "$SANS$message|" ] || fail "bascule (lien) : claude a reçu : $RES"
-  [ ! -L "$T/bascule-compte1" ] || fail "bascule (lien) : lien non retiré"
-  [ -f "$T/cible" ] || fail "bascule (lien) : la cible a été touchée"
-  rm -f "$T"/echecs-* "$T/cible"
-  ok "marqueur de bascule : sans --continue, premier message fixe, marqueur retiré, aucun send-keys"
 
   # Garde : 3 démarrages de suite sans tenir (moins de 300 s l'un de l'autre), le 4e sans --continue.
   rm -f "$T"/echecs-*
@@ -3701,7 +3635,7 @@ EOF
   rmdir "$T/echecs-compte1"
   ok "garde : session tenue ou compteur illisible = remise à zéro ; compteur non écrit = pas de --continue"
 
-  # Seuls compte1 et compte2.
+  # Seul compte1.
   for c in compte3 compte0 compte "compte1 x" 'compte1;id' ""; do
     rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
     executer bash "$T/atelier-serveur" demarrer "$c"
@@ -3737,106 +3671,6 @@ EOF
   grep -q kill-server "$FAUX/arret.log" || fail "arrêt : kill-server attendu quand claude ne finit pas"
   contient "$SORTIE" "fin de la session tmux" "arrêt, repli"
   ok "arrêt : deux Ctrl+C, puis kill-server seulement si la session reste"
-}
-
-# ====================================================================
-# Section : bascule (atelier-bascule)
-# ====================================================================
-
-section_bascule() {
-  local T FAUX a jsonl
-  etape "atelier-bascule : argument, session qui travaille, marqueur sous atelier, redémarrage (faux systemctl, runuser, id)"
-  T="$(nouveau_tmp)"
-  FAUX="$T/bin"
-  mkdir -p "$FAUX" "$T/profils/compte1/projects/-srv-atelier-code-compte1" "$T/profils/compte2/projects" "$T/run/compte1" "$T/run/compte2"
-  cat > "$FAUX/id" << 'EOF'
-#!/usr/bin/env bash
-echo "${FAUX_UID:-0}"
-EOF
-  # Faux runuser : seulement « -u atelier -- <commande> », lancée telle quelle.
-  cat > "$FAUX/runuser" << 'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$(dirname "$0")/runuser.log"
-case "$1 $2 $3" in "-u atelier --") ;; *) exit 97 ;; esac
-shift 3
-exec "$@"
-EOF
-  cat > "$FAUX/systemctl" << 'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >> "$(dirname "$0")/systemctl.log"
-exit "${FAUX_SYSTEMCTL:-0}"
-EOF
-  chmod +x "$FAUX"/*
-  sed -e "s#^export PATH=.*#export PATH=\"$FAUX:/usr/bin:/bin\"#" -e "s#^PROFILS=.*#PROFILS=$T/profils#" \
-    -e "s#^RUN=.*#RUN=$T/run#" deploy/atelier/atelier-bascule > "$T/atelier-bascule"
-  grep -q "^PROFILS=$T/profils\$" "$T/atelier-bascule" || fail "copie de test : PROFILS non remplacé"
-  grep -q "^RUN=$T/run\$" "$T/atelier-bascule" || fail "copie de test : RUN non remplacé"
-  grep -qxF 'PROFILS=/srv/atelier/profils' deploy/atelier/atelier-bascule || fail "PROFILS de production"
-  grep -qxF 'RUN=/run/atelier' deploy/atelier/atelier-bascule || fail "RUN de production"
-  ! grep -nE 'send-keys|tmux' deploy/atelier/atelier-bascule | grep -v '^[0-9]*:#' || fail "atelier-bascule : tmux"
-  lancer_bascule() { rm -f "$FAUX"/*.log; executer bash "$T/atelier-bascule" "$@"; }
-  rien_fait() { # rien_fait <libellé>
-    [ ! -e "$FAUX/systemctl.log" ] || fail "$1 : systemctl lancé : $(cat "$FAUX/systemctl.log")"
-    [ ! -e "$FAUX/runuser.log" ] || fail "$1 : marqueur posé"
-    [ ! -e "$T/run/compte1/bascule" ] || fail "$1 : marqueur présent (compte1)"
-    [ ! -e "$T/run/compte2/bascule" ] || fail "$1 : marqueur présent (compte2)"
-  }
-
-  lancer_bascule
-  attendu_code 2 "sans argument"
-  rien_fait "sans argument"
-  lancer_bascule compte1 compte2
-  attendu_code 2 "deux arguments"
-  rien_fait "deux arguments"
-  for a in compte3 compte0 "" "compte1 x" 'compte1;id' "compte1; rm -rf /" "\$(touch $T/pwn)" COMPTE1 "compte1
-"; do
-    lancer_bascule "$a"
-    attendu_code 2 "« $a »"
-    rien_fait "« $a »"
-  done
-  [ ! -e "$T/pwn" ] || fail "argument piégé : une commande a été exécutée"
-  FAUX_UID=1000 lancer_bascule compte1
-  attendu_code 1 "hors root"
-  rien_fait "hors root"
-  ok "argument compte1|compte2 seulement (code 2), root seulement, rien de fait sinon"
-
-  jsonl="$T/profils/compte1/projects/-srv-atelier-code-compte1/a.jsonl"
-  : > "$jsonl"
-  lancer_bascule compte1
-  attendu_code 3 "conversation récente"
-  contient "$SORTIE" "moins de 10 minutes" "conversation récente"
-  rien_fait "conversation récente"
-  touch -d '11 minutes ago' "$jsonl"
-  mkdir -p "$T/profils/compte1/projects/x/s1/subagents"
-  : > "$T/profils/compte1/projects/x/s1/subagents/agent.jsonl"
-  lancer_bascule compte1
-  attendu_code 3 "sous-agent récent"
-  rien_fait "sous-agent récent"
-  touch -d '11 minutes ago' "$T/profils/compte1/projects/x/s1/subagents/agent.jsonl"
-  : > "$T/profils/compte1/projects/x/note.txt"
-  ok "un .jsonl (conversation ou sous-agent) de moins de 10 minutes : refus (code 3), rien de fait"
-
-  lancer_bascule compte1
-  attendu_code 0 "session au repos"
-  [ -f "$T/run/compte1/bascule" ] || fail "marqueur absent"
-  [ "$(cat "$FAUX/runuser.log")" = "-u atelier -- touch $T/run/compte1/bascule" ] || fail "marqueur : $(cat "$FAUX/runuser.log")"
-  [ "$(cat "$FAUX/systemctl.log")" = "restart atelier@compte1.service" ] || fail "systemctl : $(cat "$FAUX/systemctl.log")"
-  [ ! -e "$T/run/compte2/bascule" ] || fail "marqueur posé pour l'autre compte"
-  # Sans conversation du tout : permis aussi.
-  lancer_bascule compte2
-  attendu_code 0 "compte2 sans conversation"
-  [ "$(cat "$FAUX/systemctl.log")" = "restart atelier@compte2.service" ] || fail "systemctl compte2"
-  rm -f "$T"/run/compte*/bascule
-  ok "au repos : marqueur posé sous atelier, puis systemctl restart atelier@<compte>.service"
-
-  rmdir "$T/run/compte2"
-  lancer_bascule compte2
-  attendu_code 1 "service arrêté"
-  rien_fait "service arrêté"
-  FAUX_SYSTEMCTL=1 lancer_bascule compte1
-  attendu_code 1 "redémarrage impossible"
-  [ ! -e "$T/run/compte1/bascule" ] || fail "redémarrage impossible : marqueur laissé"
-  ok "service arrêté ou redémarrage impossible : code 1, aucun marqueur laissé"
 }
 
 # ====================================================================
@@ -3895,7 +3729,6 @@ EOF
     echo "${n:-0}"
   }
   : > "$FAUX/etat/actif-atelier@compte1"
-  : > "$FAUX/etat/actif-atelier@compte2"
 
   # Même version : aucun redémarrage.
   maj
@@ -3907,31 +3740,28 @@ EOF
   [ ! -e "$VAR/dernier-redemarrage.txt" ] || fail "dernier-redemarrage.txt écrit sans redémarrage"
   ok "même version : apt-get, aucun redémarrage"
 
-  # Nouvelle version, deux serveurs actifs : l'un après l'autre.
+  # Nouvelle version, serveur actif : redémarré, puis vérifié.
   : > "$FAUX/etat/journal"
   printf '2.1.401' > "$FAUX/etat/nouvelle"
   maj
   attendu_code 0 "nouvelle version"
   contient "$SORTIE" "2.1.400 → 2.1.401" "nouvelle version"
-  local r1 r2 v1
+  local r1 v1
   r1="$(numero 'systemctl restart atelier@compte1')"
-  r2="$(numero 'systemctl restart atelier@compte2')"
   v1="$(numero 'runuser -u atelier -- tmux')"
-  [ "$r1" -gt 0 ] && [ "$r2" -gt "$r1" ] || fail "redémarrages : compte1 ligne $r1, compte2 ligne $r2 ($(journal | tr '\n' '|'))"
-  [ "$v1" -gt "$r1" ] && [ "$v1" -lt "$r2" ] || fail "compte1 doit être revenu (session tmux vérifiée) avant le redémarrage de compte2"
-  [ "$(journal | grep -c 'systemctl restart')" = 2 ] || fail "deux redémarrages attendus"
+  [ "$r1" -gt 0 ] && [ "$v1" -gt "$r1" ] || fail "compte1 doit redémarrer puis revenir (session tmux vérifiée) : $(journal | tr '\n' '|')"
+  [ "$(journal | grep -c 'systemctl restart')" = 1 ] || fail "un redémarrage attendu"
   grep -qE '^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z claude-code 2\.1\.401$' "$VAR/dernier-redemarrage.txt" || fail "dernier-redemarrage.txt : $(cat "$VAR/dernier-redemarrage.txt")"
-  ok "nouvelle version : compte1 redémarre et revient, puis compte2"
+  ok "nouvelle version : compte1 redémarre et revient"
 
   # Un serveur arrêté reste arrêté.
   : > "$FAUX/etat/journal"
   printf '2.1.400' > "$FAUX/etat/version"
-  rm -f "$FAUX/etat/actif-atelier@compte2"
+  rm -f "$FAUX/etat/actif-atelier@compte1"
   maj
   attendu_code 0 "serveur arrêté"
-  contient "$SORTIE" "atelier@compte2 : arrêté, laissé tel quel" "serveur arrêté"
-  [ "$(journal | grep -c 'systemctl restart')" = 1 ] || fail "un seul redémarrage attendu (compte1) : $(journal | grep restart)"
-  ! journal | grep -q 'systemctl restart atelier@compte2' || fail "compte2 était arrêté : il ne devait pas redémarrer"
+  contient "$SORTIE" "atelier@compte1 : arrêté, laissé tel quel" "serveur arrêté"
+  ! journal | grep -q 'systemctl restart' || fail "compte1 était arrêté : il ne devait pas redémarrer"
   ok "un serveur arrêté n'est pas redémarré"
 
   # Paquet absent.
@@ -4852,9 +4682,8 @@ section_creer_sans_terminal() {
   nouvel_etat compte-non-connecte
   : > "$ST/non-connecte"
   lancer_sans_terminal "$ST"
-  refus_sans_question 10 "compte non connecté" 'atelier-connexion compte[12]$'
+  refus_sans_question 10 "compte non connecté" 'atelier-connexion compte1$'
   contient "$SORTIE" "atelier-connexion compte1" "compte non connecté : le geste"
-  contient "$SORTIE" "atelier-connexion compte2" "compte non connecté : le second compte aussi"
   grep -qE '✔ 9\. ' <<< "$SORTIE" || fail "compte non connecté : les étapes indépendantes doivent continuer"
   ok "Tailscale non relié, clé GitHub refusée, compte non connecté : ✘ tout de suite avec « à faire à la console », aucune question, aucune attente"
 }
@@ -4889,16 +4718,15 @@ section_atelier_installation() {
   verifier /srv/atelier/code root:root 755
   verifier /srv/atelier/cache atelier:atelier 755
   for d in cargo npm ci; do verifier "/srv/atelier/cache/$d" atelier:atelier 755; done
-  for c in compte1 compte2; do
-    # I6 : profil à root (groupe atelier, sticky), consignes permanentes à root.
-    verifier "/srv/atelier/profils/$c" root:atelier 1770
-    for d in skills agents commands output-styles rules; do verifier "/srv/atelier/profils/$c/$d" root:root 755; done
-    verifier "/srv/atelier/profils/$c/settings.json" root:root 644
-    verifier "/srv/atelier/profils/$c/settings.local.json" root:root 644
-    verifier "/srv/atelier/code/$c" root:root 755
-    verifier "/srv/atelier/code/$c/dashu" atelier:atelier 755
-    verifier "/srv/atelier/code/$c/plans" atelier:atelier 755
-  done
+  # I6 : profil à root (groupe atelier, sticky), consignes permanentes à root.
+  c=compte1
+  verifier "/srv/atelier/profils/$c" root:atelier 1770
+  for d in skills agents commands output-styles rules; do verifier "/srv/atelier/profils/$c/$d" root:root 755; done
+  verifier "/srv/atelier/profils/$c/settings.json" root:root 644
+  verifier "/srv/atelier/profils/$c/settings.local.json" root:root 644
+  verifier "/srv/atelier/code/$c" root:root 755
+  verifier "/srv/atelier/code/$c/dashu" atelier:atelier 755
+  verifier "/srv/atelier/code/$c/plans" atelier:atelier 755
   verifier /etc/atelier root:root 755
   verifier /etc/atelier/secrets root:root 700
   verifier /etc/claude-code root:root 755
@@ -4976,7 +4804,7 @@ section_atelier_installation() {
   done < <(jq -r '[.statusLine.command, (.hooks[][].hooks[].command)] | .[]' /etc/claude-code/managed-settings.json)
   jq empty /etc/claude-code/managed-settings.json || fail "managed-settings.json installé : JSON invalide"
   # Les commandes.
-  for f in atelier-connexion atelier-etat atelier-update atelier-secret atelier-bascule; do
+  for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
     verifier "/usr/local/sbin/$f" root:root 755
   done
   for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-valider; do
@@ -4998,9 +4826,7 @@ section_atelier_installation() {
   [ "$(stat -c '%U:%G %a' /run/atelier-cles/socket)" = "root:atelier 660" ] || fail "socket du gardien : $(stat -c '%U:%G %a' /run/atelier-cles/socket)"
   [ "$(stat -c '%U:%G' /run/atelier-cles)" = "root:root" ] || fail "dossier de la socket du gardien : $(stat -c '%U:%G' /run/atelier-cles)"
   [ ! -e /etc/systemd/system/atelier-taildrop.timer ] || fail "la minuterie Taildrop est encore installée"
-  for c in compte1 compte2; do
-    systemctl is-enabled --quiet "atelier@$c" || fail "atelier@$c n'est pas activée"
-  done
+  systemctl is-enabled --quiet atelier@compte1 || fail "atelier@compte1 n'est pas activée"
   [ ! -e /etc/atelier/branch ] || fail "/etc/atelier/branch existe encore (l'atelier suit un commit, pas v1)"
   [ -s /var/lib/atelier/bac-a-sable ] || fail "/var/lib/atelier/bac-a-sable manque"
   # Seconde revue : jamais de mode imbriqué, que le noyau de cette machine donne
@@ -5012,7 +4838,7 @@ section_atelier_installation() {
   rm -f /etc/atelier/commit
   ! bash deploy/atelier/install.sh --sans-tailscale --sans-claude --sans-rust > /dev/null 2>&1 || fail "install.sh sans empreinte doit refuser"
   ! bash deploy/atelier/install.sh --commit v1 --sans-tailscale --sans-claude --sans-rust > /dev/null 2>&1 || fail "install.sh --commit v1 doit refuser"
-  ok "huit unités en place ; minuteries, socket du gardien, relais et deux serveurs activés ; Taildrop retiré"
+  ok "huit unités en place ; minuteries, socket du gardien, relais et le serveur activés ; Taildrop retiré"
 }
 
 # ====================================================================

@@ -4,7 +4,8 @@
 # conteneur atelier (console de Proxmox) :
 #
 #   atelier-connexion compte1                connexion (environ une fois par
-#                                            mois et par compte)
+#                                            mois ; un seul compte Claude depuis
+#                                            le 16 décembre 2026)
 #   atelier-connexion --sans-login compte1   prépare le profil, fait le
 #                                            premier lancement et redémarre,
 #                                            sans se reconnecter (creer.sh,
@@ -18,7 +19,7 @@
 # La connexion : arrêt du serveur du compte, `claude auth login` sous atelier
 # avec le bon profil (un lien à ouvrir sur n'importe quel appareil, un code à
 # coller ici), préparation du profil, premier lancement, redémarrage, puis
-# vérification par `claude auth status`. L'autre compte n'est pas touché.
+# vérification par `claude auth status`.
 #
 # Le profil (.claude.json du CLAUDE_CONFIG_DIR) reçoit, sans toucher au reste,
 # la confiance dans le dossier de travail, par la clé que la doc cite :
@@ -373,8 +374,8 @@ main() {
   esac
   [ $# -eq 1 ] || usage
   case "$1" in
-    compte1 | compte2) ;;
-    *) die "Compte inconnu : $1 (compte1 ou compte2)." ;;
+    compte1) ;;
+    *) die "Compte inconnu : $1 (compte1 seulement)." ;;
   esac
   [ "$(id -u)" -eq 0 ] || die "À lancer en root, dans le conteneur atelier."
   id atelier >/dev/null 2>&1 || die "L'utilisateur atelier n'existe pas (lance install.sh)."

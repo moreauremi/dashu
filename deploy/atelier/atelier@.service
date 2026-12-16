@@ -1,11 +1,11 @@
-# Atelier : une session interactive de Claude Code avec Remote Control par compte
-# (SPEC, « Atelier », étape 3). atelier@compte1 et atelier@compte2, démarrés au boot.
+# Atelier : la session interactive de Claude Code avec Remote Control (SPEC,
+# « Atelier », étape 3). Un seul compte Claude depuis le 16 décembre 2026 :
+# atelier@compte1, démarré au boot.
 #
 # Le service lance, sous atelier, une session tmux qui contient
-#   claude [--continue] --remote-control "Chat (N)" --permission-mode auto
-# dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur). N est
-# le numéro du compte : la session s'appelle « Chat (1) » pour compte1, « Chat (2) »
-# pour compte2 dans l'app Claude (Code). Une session interactive, et non le mode
+#   claude [--continue] --remote-control "Chat (1)" --permission-mode auto
+# dans /srv/atelier/code/%i (voir /usr/local/lib/atelier/atelier-serveur), « Chat (1) »
+# dans l'app Claude (Code). Une session interactive, et non le mode
 # serveur : seule la session interactive fait tourner la barre d'état (quota).
 #
 # Aucun secret ici (SPEC, étape 10, constat B1) : ni jeton, ni clé. Les jetons

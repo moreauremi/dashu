@@ -57,7 +57,7 @@ set -euo pipefail
 REPO_URL="https://github.com/moreauremi/dashu"
 SHARE=/opt/atelier/share
 LIB=/usr/local/lib/atelier
-COMPTES=(compte1 compte2)
+COMPTES=(compte1)
 # Dépôt apt d'Anthropic (doc : code.claude.com/docs/en/setup, « Install with
 # Linux package managers »).
 CLE_URL="https://downloads.claude.ai/keys/claude-code.asc"
@@ -318,7 +318,7 @@ installer_fichiers() {
   local d="$SHARE/deploy/atelier" f
 
   # Commandes de root (sbin) et commandes que Claude appelle (bin), à root.
-  for f in atelier-connexion atelier-etat atelier-update atelier-secret atelier-bascule; do
+  for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
     poser 755 "$d/$f" "/usr/local/sbin/$f"
   done
   for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-valider; do
@@ -538,10 +538,10 @@ resume() {
   info "Claude Code    : $(dpkg-query -W -f='${Version}' claude-code 2>/dev/null || echo 'non installé')"
   info "Tailscale      : ${TS_NOM:-non configuré}"
   info "Réglages       : /etc/claude-code/managed-settings.json, /etc/claude-code/CLAUDE.md"
-  info "Sessions       : atelier@compte1, atelier@compte2 (systemctl status 'atelier@*')"
+  info "Session        : atelier@compte1 (systemctl status atelier@compte1)"
   echo
   info "Jetons de la mémoire : posés par creer.sh (atelier-secret), jamais à la main."
-  info "Connecter un compte  : atelier-connexion compte1   (puis compte2)"
+  info "Connecter le compte  : atelier-connexion compte1"
   info "État                 : atelier-etat"
   info "Voir une session     : runuser -u atelier -- tmux -S /run/atelier/compte1/tmux attach"
   info "Journal              : journalctl -u atelier@compte1"

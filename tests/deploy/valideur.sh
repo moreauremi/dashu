@@ -22,7 +22,7 @@ AGENT="$ICI/deploy/hote/dashu-valideur"
 INSTALLER="$ICI/deploy/hote/installer.sh"
 SECTIONS=(valideur-statique valideur-assertion-valide valideur-refus valideur-sortie-piegee valideur-souhait
   valideur-demande valideur-canal valideur-resume valideur-execution valideur-une-seule-demande valideur-github-limite
-  valideur-verrou valideur-enregistrement valideur-installation valideur-bascule valideur-portfolio)
+  valideur-verrou valideur-enregistrement valideur-installation valideur-portfolio)
 CHOIX=("${SECTIONS[@]}")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -127,16 +127,7 @@ case "$ct:$1" in
         exit 0 ;;
       resultat) cat >"$W/dashu/resultat-$4" && echo "$3" >"$W/dashu/resultat-id"; exit 0 ;;
       annuler) echo "$3" >>"$W/dashu/annulees"; exit 0 ;;
-      # La bascule : la ligne que le test a écrite (jamais consommée ici :
-      # l'agent doit refuser seul un souhait déjà lu), puis le résultat.
-      bascule-lire) [ $# -eq 2 ] || exit 2
-        cat "$W/dashu/bascule" 2>/dev/null; exit 0 ;;
-      bascule-resultat) [ $# -eq 3 ] || exit 2
-        cat >"$W/dashu/bascule-resultat-$3"; exit 0 ;;
     esac ;;
-  123:/usr/local/sbin/atelier-bascule)
-    shift && printf '%s\n' "$*" >>"$W/atelier/bascule.log"
-    exit "$(cat "$W/atelier/code-bascule" 2>/dev/null || echo 0)" ;;
   102:/usr/local/sbin/memoire-update | 101:/usr/local/sbin/dashu-update)
     printf 'pct exec %s -- %s\n' "$ct" "$*" >>"$W/actions.log"
     n="${1##*/}"
@@ -308,8 +299,6 @@ section_valideur_statique() {
   grep -qF -- '-- /usr/local/sbin/dashu-update --commit "$S"' deploy/hote/dashu-valideur || fail "commande dashu"
   grep -qF -- '"$BRUT/$DEPOT/$S/deploy/atelier/creer.sh"' deploy/hote/dashu-valideur || fail "adresse de creer.sh"
   grep -qF -- 'bash "$f" --commit "$S" --sans-terminal' deploy/hote/dashu-valideur || fail "commande atelier"
-  grep -qxF 'ATELIER_BASCULE=/usr/local/sbin/atelier-bascule' deploy/hote/dashu-valideur || fail "chemin d'atelier-bascule"
-  [ "$(grep -c -- '-- "[$]ATELIER_BASCULE" "[$]compte"' deploy/hote/dashu-valideur)" = 1 ] || fail "commande de bascule"
   ok "syntaxe, bits, unités, rien d'évalué, l'agent ne se met pas à jour"
   if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s bash deploy/hote/dashu-valideur deploy/hote/installer.sh || fail "shellcheck"
@@ -1073,100 +1062,6 @@ EOF
   done
   if command -v jq >/dev/null; then ! grep -q apt-get "$I/appels.log" || fail "jq présent : apt-get lancé"; fi
   ok "agent, unités, dossier d'état 0700, dernier = C (0600), timer démarré, fichiers pris au commit C"
-}
-
-# bascule_ligne <texte> : ce que dashu rend à `bascule-lire` (printf %b).
-bascule_ligne() { printf '%b' "$1" >"$W/dashu/bascule"; }
-bascule_lancees() { cat "$W/atelier/bascule.log" 2>/dev/null || true; }
-maintenant_test() { cat "$W/maintenant"; }
-
-section_valideur_bascule() {
-  local now l n
-  etape "valideur-bascule : un souhait valide lance atelier-bascule une fois, avec le compte"
-  preparer bascule
-  now="$(maintenant_test)"
-  passe
-  [ -z "$(bascule_lancees)" ] || fail "sans souhait : atelier-bascule lancé"
-  bascule_ligne "compte2 $((now - 20))\n"
-  passe
-  [ "$(bascule_lancees)" = compte2 ] || fail "atelier-bascule : $(bascule_lancees)"
-  grep -qxF "pct exec 123 -- /usr/local/sbin/atelier-bascule compte2" "$W/pct.log" || fail "commande fixe dans l'atelier"
-  [ "$(cat "$W/dashu/bascule-resultat-faite")" = "compte2 redémarré : la session lit la note relais puis reprend le travail." ] ||
-    fail "résultat « faite » : $(cat "$W/dashu/bascule-resultat-faite" 2>/dev/null)"
-  for f in bascule-lue bascules; do
-    [ "$(stat -c %a "$W/etat/$f")" = 600 ] || fail "$f : droits $(stat -c %a "$W/etat/$f")"
-  done
-  contient "$SORTIE" "bascule vers compte2 : faite" "journal"
-  passe
-  [ "$(bascule_lancees | wc -l)" = 1 ] || fail "déjà lu : relancé"
-  contient "$SORTIE" "déjà lue" "journal"
-  ok "atelier-bascule compte2 (commande fixe), une seule fois ; résultat déposé ; état 0600"
-
-  etape "valideur-bascule : souhaits piégés, rien n'est lancé"
-  rm -f "$W/dashu/bascule-resultat-"* "$W/pwn"
-  avancer 30
-  now="$(maintenant_test)"
-  for l in "compte1; rm -rf / $now" "compte1 \$(touch $W/pwn)" "\$(touch $W/pwn) $now" "compte1 \`touch $W/pwn\`" \
-    "compte3 $now" "compte1 $now x" "compte1  $now" "compte1 0$now" " compte1 $now" "compte1 $now\ncompte2 $now" \
-    "compte1\n$now" "compte1" "compte1 ${now:0:9}" "COMPTE1 $now" "compte1\t$now"; do
-    bascule_ligne "$l\n"
-    passe
-    contient "$SORTIE" "bascule ignorée : forme inconnue" "« $l »"
-  done
-  [ -z "$(bascule_lancees | sed 1d)" ] || fail "souhait piégé : atelier-bascule lancé : $(bascule_lancees)"
-  [ ! -e "$W/pwn" ] || fail "souhait piégé : une commande a été exécutée"
-  ls "$W/dashu/bascule-resultat-"* >/dev/null 2>&1 && fail "souhait piégé : résultat déposé"
-  # Date déjà lue ou plus ancienne, date dans le futur.
-  bascule_ligne "compte1 $((now - 100))\n"
-  passe
-  contient "$SORTIE" "déjà lue ou plus ancienne" "date ancienne"
-  bascule_ligne "compte1 $((now + 61))\n"
-  passe
-  contient "$SORTIE" "date dans le futur" "date future"
-  # Plus de 5 minutes : refusé, et dit à Rémi.
-  avancer 1000
-  now="$(maintenant_test)"
-  bascule_ligne "compte1 $((now - 300))\n"
-  passe
-  contient "$SORTIE" "plus de 5 minutes" "souhait vieux"
-  [ "$(cat "$W/dashu/bascule-resultat-refusee")" = "refusée : demande de plus de 5 minutes, lue trop tard." ] ||
-    fail "souhait vieux : résultat"
-  [ "$(bascule_lancees | wc -l)" = 1 ] || fail "souhait piégé ou vieux : atelier-bascule lancé"
-  ok "formes piégées (« ; », \$( ), compte3, espaces, deux lignes…), date lue, future ou vieille : rien de lancé, rien d'exécuté"
-
-  etape "valideur-bascule : refus de l'atelier, échec, plafond de 6 par 24 heures"
-  rm -f "$W/dashu/bascule-resultat-"*
-  avancer 60
-  echo 3 >"$W/atelier/code-bascule"
-  bascule_ligne "compte1 $(maintenant_test)\n"
-  passe
-  [ "$(cat "$W/dashu/bascule-resultat-refusee")" = "refusée : la session de compte1 a travaillé il y a moins de 10 minutes." ] ||
-    fail "code 3 : résultat $(cat "$W/dashu/bascule-resultat-refusee" 2>/dev/null)"
-  echo 1 >"$W/atelier/code-bascule"
-  avancer 60
-  bascule_ligne "compte2 $(maintenant_test)\n"
-  passe
-  contient "$(cat "$W/dashu/bascule-resultat-refusee")" "atelier-bascule a échoué (code 1)" "code 1"
-  rm -f "$W/atelier/code-bascule"
-  for n in 1 2 3; do
-    avancer 60
-    bascule_ligne "compte1 $(maintenant_test)\n"
-    passe
-  done
-  [ "$(bascule_lancees | wc -l)" = 6 ] || fail "6 bascules attendues : $(bascule_lancees | wc -l)"
-  rm -f "$W/dashu/bascule-resultat-"*
-  avancer 60
-  bascule_ligne "compte2 $(maintenant_test)\n"
-  passe
-  [ "$(bascule_lancees | wc -l)" = 6 ] || fail "plafond : une 7e bascule lancée"
-  [ "$(cat "$W/dashu/bascule-resultat-refusee")" = "refusée : plafond de 6 bascules en 24 heures atteint." ] || fail "plafond : résultat"
-  agent etat
-  contient "$SORTIE" "bascules des dernières 24 heures : 6 sur 6" "etat"
-  avancer 86400
-  bascule_ligne "compte2 $(maintenant_test)\n"
-  passe
-  [ "$(bascule_lancees | wc -l)" = 7 ] || fail "24 heures après : bascule attendue"
-  ok "code 3 : « travaillé il y a moins de 10 minutes » ; autre code : échec dit ; la 7e en 24 heures refusée, puis permise"
 }
 
 # portfolio_etat <main> <atelier> <avance> <total> [lignes « <empreinte> <titre> »…] :

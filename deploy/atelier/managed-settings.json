@@ -185,18 +185,13 @@
         "/run/tailscale",
         "/run/user",
         "/srv/atelier/profils/compte1/.credentials.json",
-        "/srv/atelier/profils/compte2/.credentials.json",
         "/srv/atelier/profils/compte1/.claude.json",
-        "/srv/atelier/profils/compte2/.claude.json",
         "/home/atelier/.ssh"
       ],
       "denyWrite": [
         "/srv/atelier/code/compte1/dashu/CLAUDE.md",
-        "/srv/atelier/code/compte2/dashu/CLAUDE.md",
         "/srv/atelier/code/compte1/dashu/.claude",
-        "/srv/atelier/code/compte2/dashu/.claude",
-        "/srv/atelier/code/compte1/dashu/.git/hooks",
-        "/srv/atelier/code/compte2/dashu/.git/hooks"
+        "/srv/atelier/code/compte1/dashu/.git/hooks"
       ]
     },
     "network": {
@@ -222,9 +217,7 @@
         { "path": "/var/lib/atelier-cles", "mode": "deny" },
         { "path": "/run/credentials", "mode": "deny" },
         { "path": "/srv/atelier/profils/compte1/.credentials.json", "mode": "deny" },
-        { "path": "/srv/atelier/profils/compte2/.credentials.json", "mode": "deny" },
         { "path": "/srv/atelier/profils/compte1/.claude.json", "mode": "deny" },
-        { "path": "/srv/atelier/profils/compte2/.claude.json", "mode": "deny" },
         { "path": "/home/atelier/.ssh", "mode": "deny" }
       ]
     }

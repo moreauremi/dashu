@@ -15,7 +15,7 @@
 #
 # Environnement reçu du service systemd et des réglages imposés :
 #   CLAUDE_CONFIG_DIR   /srv/atelier/profils/<compte>
-#   MEMOIRE_COMPTE      compte1 ou compte2
+#   MEMOIRE_COMPTE      compte1 (le seul compte Claude depuis le 16 décembre 2026)
 #   ATELIER_RELAIS      adresse du relais ; fixée par les réglages imposés
 #                       (env de managed-settings.json, qu'aucun réglage de
 #                       projet ne remplace) ; les tests en donnent une autre
@@ -44,7 +44,7 @@ mc_init() {
 }
 
 # mc_compte : l'étiquette du compte. Fixée par le service (MEMOIRE_COMPTE) ;
-# à défaut, le nom du dossier du profil (compte1, compte2) ; sinon compte1.
+# à défaut, le nom du dossier du profil ; sinon compte1.
 mc_compte() {
   local base
   if [[ ${MEMOIRE_COMPTE:-} =~ ^[a-z0-9-]{1,24}$ ]]; then
@@ -139,6 +139,7 @@ mc_requete() {
   if [ "$MC_CODE" -eq 0 ]; then
     MC_ERREUR="pas de réponse (curl $rc)"
   fi
+  # shellcheck disable=SC2034 # lu par les scripts qui sourcent ce fichier
   MC_TEXTE="$(cat "$sortie" 2>/dev/null)"
   rm -f "$sortie"
   [ "$MC_CODE" -ge 200 ] && [ "$MC_CODE" -lt 300 ]
@@ -224,22 +225,6 @@ mc_lire_quota() {
   : "${Q5P:=-}" "${Q5R:=-}" "${Q7P:=-}" "${Q7R:=-}"
 }
 
-# mc_autre_compte <compte> : le compte vers lequel basculer. Celui que le
-# service conseille (cache-etat.json, écrit par l'envoi), sinon l'autre étiquette.
-mc_autre_compte() {
-  local compte="$1" f="$MC_ETAT/cache-etat.json" v=""
-  if [ -r "$f" ]; then
-    v="$(jq -r --arg c "$compte" 'if (.alerte.compte // "") == $c and (.alerte.vers // "") != "" then .alerte.vers elif (.conseille // "") != "" and .conseille != $c then .conseille else empty end' "$f" 2>/dev/null)" || v=""
-  fi
-  if [[ $v =~ ^[a-z0-9-]{1,24}$ ]] && [ "$v" != "$compte" ]; then
-    printf '%s' "$v"
-  elif [ "$compte" = compte1 ]; then
-    printf 'compte2'
-  else
-    printf 'compte1'
-  fi
-}
-
 # ---------------------------------------------------------------------
 # Alerte pour Claude : texte prêt, affiché par memoire-gardien.sh
 # ---------------------------------------------------------------------
@@ -249,7 +234,7 @@ mc_autre_compte() {
 # lissage (plus de 10 points d'avance sur la semaine). Rien s'il n'y a rien à dire.
 mc_texte_alerte() {
   local compte="$1" now="$2" p5="$3" r5="$4" p7="$5" r7="$6"
-  local nom="" pc="" resets="" fen vers pcn heure rythme ecart
+  local nom="" pc="" resets="" fen pcn heure rythme ecart
   if [ "$p5" != - ] && [ "$r5" -gt "$now" ] && mc_ge "$p5" 95; then
     nom=5; pc="$p5"; resets="$r5"
   fi
@@ -257,14 +242,13 @@ mc_texte_alerte() {
     if [ -z "$nom" ] || mc_gt "$p7" "$pc"; then nom=7; pc="$p7"; resets="$r7"; fi
   fi
   if [ -n "$nom" ]; then
-    vers="$(mc_autre_compte "$compte")"
     pcn="$(mc_arrondi "$pc")"
     heure="$(mc_heure_paris "$resets")"
     [ "$nom" = 5 ] && fen='5 h' || fen='7 j'
     if mc_ge "$pc" 98; then
-      printf '[Gardien de quota] %s : fenêtre de %s à %s %% (remise à zéro %s). Préviens Rémi tout de suite, avant de continuer, et dis-lui « bascule maintenant vers %s ».\n' "$compte" "$fen" "$pcn" "$heure" "$vers"
+      printf "[Gardien de quota] %s : fenêtre de %s à %s %% (remise à zéro %s). Préviens Rémi tout de suite, avant de continuer : la limite est là. Finis l'étape en cours et commite.\n" "$compte" "$fen" "$pcn" "$heure"
     else
-      printf '[Gardien de quota] %s : fenêtre de %s à %s %% (remise à zéro %s). Préviens Rémi tout de suite, avant de continuer. À 98 %% : dis-lui « bascule maintenant vers %s ».\n' "$compte" "$fen" "$pcn" "$heure" "$vers"
+      printf "[Gardien de quota] %s : fenêtre de %s à %s %% (remise à zéro %s). Préviens Rémi tout de suite, avant de continuer, et commite le travail en cours.\n" "$compte" "$fen" "$pcn" "$heure"
     fi
     printf 'Ne lance plus de sous-agent lourd.\n'
   fi
@@ -293,8 +277,7 @@ mc_maj_alerte() {
 # Envoi du relevé au service
 # ---------------------------------------------------------------------
 
-# mc_envoyer <compte> : POST /api/quota avec le dernier relevé, puis
-# GET /api/quota dont l'état (compte conseillé, alertes) va dans cache-etat.json.
+# mc_envoyer <compte> : POST /api/quota avec le dernier relevé.
 mc_envoyer() {
   local compte="$1" now corps="" sep=""
   [[ $compte =~ ^[a-z0-9-]{1,24}$ ]] || return 0
@@ -313,11 +296,6 @@ mc_envoyer() {
   mc_requete POST /api/quota "$MC_ETAT/.corps-quota.$$" application/json 8 ||
     mc_erreur envoi-quota "POST HTTP $MC_CODE $MC_ERREUR"
   rm -f "$MC_ETAT/.corps-quota.$$"
-  if mc_requete GET /api/quota "" "" 8 && [ -n "$MC_TEXTE" ]; then
-    printf '%s\n' "$MC_TEXTE" | mc_ecrire_atomique "$MC_ETAT/cache-etat.json"
-  else
-    mc_erreur etat-quota "GET HTTP $MC_CODE $MC_ERREUR"
-  fi
   return 0
 }
 
@@ -329,7 +307,7 @@ mc_envoyer() {
 # Écrit le cache, memoire-alerte.txt, et affiche la ligne de la barre d'état.
 mc_releve() {
   local mode="$1" p5="$2" r5="$3" p7="$4" r7="$5" ctx="$6"
-  local now compte esc parts="" pc pire="" nom stamp signe envoye dernier rythme7 vers pcn fen
+  local now compte esc parts="" pc pire="" nom stamp signe envoye dernier rythme7 pcn fen
   local n5p=- n5r=- n7p=- n7r=-
   now="$(mc_maintenant)"
   compte="$MC_COMPTE"
@@ -387,11 +365,10 @@ mc_releve() {
     if [ -z "$pire" ] || mc_gt "$n7p" "$pc"; then pire=7; pc="$n7p"; fi
   fi
   if [ -n "$pire" ]; then
-    vers="$(mc_autre_compte "$compte")"
     pcn="$(mc_arrondi "$pc")"
     [ "$pire" = 5 ] && fen='5 h' || fen='7 j'
     if mc_ge "$pc" 98; then
-      parts="$parts · ${esc}[31mALERTE $fen à $pcn % → bascule vers $vers${esc}[0m"
+      parts="$parts · ${esc}[31mALERTE $fen à $pcn %, limite${esc}[0m"
     else
       parts="$parts · ${esc}[33mALERTE $fen à $pcn %, prépare-toi${esc}[0m"
     fi

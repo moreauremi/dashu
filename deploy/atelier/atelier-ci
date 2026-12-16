@@ -16,8 +16,7 @@
 #
 # Commande de root, lancée DANS le bac à sable : curl ne joint que
 # api.github.com (liste du bac à sable), et le cache est dans
-# /srv/atelier/cache/ci, où le bac à sable écrit. Les deux comptes partagent
-# ce cache : ils partagent aussi l'adresse IP.
+# /srv/atelier/cache/ci, où le bac à sable écrit.
 #
 # ATELIER_CI_CACHE et ATELIER_CI_API remplacent le dossier du cache et
 # l'adresse de l'API (tests, tests/deploy/atelier.sh). La commande tourne dans
