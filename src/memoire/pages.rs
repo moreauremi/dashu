@@ -57,10 +57,10 @@ const NOTE_BASE: &str = "/memoire/n";
 /// Masqué dans l'espace actif : retour à l'accueil de l'espace, comme les
 /// autres outils.
 ///
-/// Avec `MEMOIRE_TOKEN_SERVICE`, un compte qui n'est pas administrateur
-/// n'a que son locataire : le client rendu est le sien, et les pages
-/// réservées (`reserve`) répondent 404. L'administrateur, et tout le monde
-/// sans ce jeton, garde `principal`.
+/// Un compte qui n'est pas administrateur n'a que son locataire : le client
+/// rendu est le sien, et les pages réservées (`reserve`) répondent 404.
+/// Sans `MEMOIRE_TOKEN_SERVICE` (mémoire non ouverte), il reçoit 404 aussi :
+/// jamais `principal`, qui est la mémoire de l'administrateur.
 async fn enter(
     state: &AppState,
     ctx: Result<Ctx, Response>,
@@ -74,8 +74,8 @@ async fn enter(
     if let Some(back) = registry::guard(&ctx, TOOL).await? {
         return Ok(Err(back));
     }
-    if memoire.ouverte() && !is_admin(&state.db, ctx.user.id).await? {
-        if reserve {
+    if !is_admin(&state.db, ctx.user.id).await? {
+        if reserve || !memoire.ouverte() {
             return Err(AppError::NotFound);
         }
         let vue = locataire_du_compte(state, &memoire, ctx.user.id).await?;

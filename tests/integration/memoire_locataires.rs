@@ -256,7 +256,7 @@ async fn deux_comptes_deux_locataires_sans_rien_en_commun() {
 }
 
 #[tokio::test]
-async fn sans_jeton_service_le_comportement_est_celui_d_aujourd_hui() {
+async fn sans_jeton_service_un_compte_non_admin_n_a_pas_principal() {
     let reel = demarrer().await;
     let app = dashu(&reel, false).await;
     // Pas autorisé : 404, et pas d'interrupteur dans Réglages › Modules.
@@ -266,17 +266,16 @@ async fn sans_jeton_service_le_comportement_est_celui_d_aujourd_hui() {
         .post("/settings/modules/memoire", &[("actif", "1")])
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
-    // Autorisé par l'administrateur (dashu tools grant) : il voit `principal`,
-    // comme avant, et aucun locataire n'est créé.
+    // Autorisé par l'administrateur (dashu tools grant) : toujours 404, il ne
+    // voit jamais `principal`, et aucun locataire n'est créé.
     dashu::registry::grant(&app.state.db, BOB, "memoire")
         .await
         .unwrap();
     afficher(&app, &mut bob, BOB).await;
     let page = bob.get("/memoire").await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("profil-remi"));
+    assert_eq!(page.status, StatusCode::NOT_FOUND, "{}", page.body);
     assert_eq!(locataire_de(&app, BOB).await, None);
-    assert_eq!(bob.get("/memoire/runs").await.status, StatusCode::OK);
+    assert_eq!(bob.get("/memoire/runs").await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
