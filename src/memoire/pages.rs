@@ -32,7 +32,7 @@ use serde_json::json;
 
 use super::client::{self, Memoire, MemoireError, RunFilters};
 use super::historique;
-use super::locataire::Locataire;
+use super::locataire::locataire_du_compte;
 use super::modele::{
     FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType,
     QUOTA_ALERTE, QuotaCompte, QuotaEtat, lire_fenetre,
@@ -56,45 +56,6 @@ const NOTE_BASE: &str = "/memoire/n";
 // ---------------------------------------------------------------------
 // Accès à l'outil
 // ---------------------------------------------------------------------
-
-/// Le locataire de ce compte, créé au premier besoin : tiré par dashu,
-/// enregistré, puis créé dans le service (idempotent). Il ne vient que de la
-/// table `memoire_locataires`, jamais d'une requête.
-async fn locataire_du_compte(
-    state: &AppState,
-    memoire: &Memoire,
-    user_id: i64,
-) -> AppResult<Arc<Memoire>> {
-    let tire = Locataire::nouveau();
-    let tire = tire.as_str();
-    let now = time::now();
-    let neuf = sqlx::query!(
-        "INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, ?, ?)
-         ON CONFLICT (user_id) DO NOTHING",
-        user_id,
-        tire,
-        now
-    )
-    .execute(&state.db)
-    .await?
-    .rows_affected()
-        > 0;
-    if neuf && let Err(error) = memoire.creer_locataire(tire).await {
-        // Pas de ligne sans espace : la prochaine ouverture recommence.
-        sqlx::query!("DELETE FROM memoire_locataires WHERE user_id = ?", user_id)
-            .execute(&state.db)
-            .await?;
-        return Err(AppError::Unavailable(error.message()));
-    }
-    let id = sqlx::query_scalar!(
-        "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
-        user_id
-    )
-    .fetch_one(&state.db)
-    .await?;
-    let vue = memoire.chez(&id).ok_or(AppError::NotFound)?;
-    Ok(Arc::new(vue))
-}
 
 /// Le compte peut entrer : connecté, autorisé, et le service est réglé, sinon
 /// 404 (pas la page de connexion, ni 403 : rien ne dit que l'outil existe).

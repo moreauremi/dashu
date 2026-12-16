@@ -218,6 +218,62 @@ impl Memoire {
         })
     }
 
+    /// Appelle un outil du MCP du service (`POST /mcp`, `tools/call`) pour ce
+    /// locataire et rend son résultat tel quel (`content`, `isError`). Refusé
+    /// sur la vue de `principal` : le connecteur public n'y touche jamais.
+    pub async fn appeler_outil(
+        &self,
+        outil: &str,
+        arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, MemoireError> {
+        let Some(locataire) = &self.locataire else {
+            return Err(MemoireError::Unreachable);
+        };
+        let message = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": outil, "arguments": arguments },
+        });
+        let response = self
+            .http
+            .post(format!("{}/mcp", self.url))
+            .bearer_auth(&self.token)
+            .header("X-Memoire-Locataire", locataire)
+            .json(&message)
+            .timeout(self.timeout)
+            .send()
+            .await
+            .map_err(|error| {
+                tracing::warn!(erreur = %error.without_url(), "mémoire : outil injoignable");
+                MemoireError::Unreachable
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            tracing::info!(status = status.as_u16(), "mémoire : outil refusé");
+            return Err(MemoireError::Refused {
+                status: status.as_u16(),
+                message: default_message(status),
+            });
+        }
+        if response
+            .content_length()
+            .is_some_and(|n| n > 4 * 1024 * 1024)
+        {
+            return Err(MemoireError::Unreachable);
+        }
+        let mut reponse: serde_json::Value = response.json().await.map_err(|error| {
+            tracing::warn!(erreur = %error.without_url(), "mémoire : réponse d'outil illisible");
+            MemoireError::Unreachable
+        })?;
+        if let Some(erreur) = reponse.get("error") {
+            let message = erreur["message"].as_str().unwrap_or("appel refusé");
+            return Err(MemoireError::Refused {
+                status: 400,
+                message: message.into(),
+            });
+        }
+        Ok(reponse["result"].take())
+    }
+
     /// Un `GET` : `path` commence par `/api/`, `query` est encodé ici.
     /// Rend le type annoncé et le corps, lu au fil de l'eau et limité à `max`
     /// octets (au-delà, la lecture s'arrête : jamais tout en mémoire).

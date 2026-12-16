@@ -4,7 +4,12 @@
 //! exactement 16 chiffres hexadécimaux minuscules. Rien d'autre ne peut
 //! entrer dans un chemin de fichier.
 
+use super::client::Memoire;
+use crate::AppState;
+use crate::time;
+use crate::web::{AppError, AppResult};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Locataire(String);
@@ -48,6 +53,45 @@ impl Locataire {
     pub fn index(&self, racine: &Path) -> Option<PathBuf> {
         Some(self.base(racine)?.join("index.db"))
     }
+}
+
+/// Le locataire de ce compte, créé au premier besoin : tiré par dashu,
+/// enregistré, puis créé dans le service (idempotent). Il ne vient que de la
+/// table `memoire_locataires`, jamais d'une requête.
+pub async fn locataire_du_compte(
+    state: &AppState,
+    memoire: &Memoire,
+    user_id: i64,
+) -> AppResult<Arc<Memoire>> {
+    let tire = Locataire::nouveau();
+    let tire = tire.as_str();
+    let now = time::now();
+    let neuf = sqlx::query!(
+        "INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO NOTHING",
+        user_id,
+        tire,
+        now
+    )
+    .execute(&state.db)
+    .await?
+    .rows_affected()
+        > 0;
+    if neuf && let Err(error) = memoire.creer_locataire(tire).await {
+        // Pas de ligne sans espace : la prochaine ouverture recommence.
+        sqlx::query!("DELETE FROM memoire_locataires WHERE user_id = ?", user_id)
+            .execute(&state.db)
+            .await?;
+        return Err(AppError::Unavailable(error.message()));
+    }
+    let id = sqlx::query_scalar!(
+        "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
+        user_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+    let vue = memoire.chez(&id).ok_or(AppError::NotFound)?;
+    Ok(Arc::new(vue))
 }
 
 #[cfg(test)]

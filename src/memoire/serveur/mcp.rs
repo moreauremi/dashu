@@ -59,7 +59,7 @@ fn liste() -> Value {
     json!({ "type": "array", "items": { "type": "string" } })
 }
 
-const LECTURE: &[Tool] = &[
+pub(crate) const LECTURE: &[Tool] = &[
     Tool {
         name: "contexte",
         title: "Contexte",
@@ -89,7 +89,7 @@ const LECTURE: &[Tool] = &[
     },
 ];
 
-const ECRITURE: &[Tool] = &[
+pub(crate) const ECRITURE: &[Tool] = &[
     Tool {
         name: "ecrire",
         title: "Écrire",
