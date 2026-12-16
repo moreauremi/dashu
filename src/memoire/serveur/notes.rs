@@ -199,7 +199,7 @@ impl Espace {
                 .await?;
         if autres + 1 > q.notes {
             return saisie(format!(
-                "quota atteint : {} notes au plus. Archive ou supprime des notes. Rien n'est écrit",
+                "quota atteint : {} notes au plus, archives comprises. Rien n'est écrit",
                 q.notes
             ));
         }
