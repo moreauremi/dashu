@@ -3486,6 +3486,9 @@ const ROUTES_NOTES: &[&str] = &[
     "/api/vault.zip",
 ];
 
+/// La création d'un locataire : ni route de notes ni route réservée.
+const ROUTE_LOCATAIRE: &str = "/api/locataire";
+
 /// Les routes réservées à `principal`, avec une adresse d'essai et les
 /// méthodes à essayer.
 const ROUTES_RESERVEES: &[(&str, &str, &[Method])] = &[
@@ -3699,12 +3702,13 @@ async fn portee_service_sur_les_routes_reservees_404() {
     let source = include_str!("../../src/memoire/serveur/rest.rs");
     assert_eq!(
         source.matches(".route(").count(),
-        ROUTES_NOTES.len() + ROUTES_RESERVEES.len(),
+        ROUTES_NOTES.len() + ROUTES_RESERVEES.len() + 1,
         "route de rest.rs absente de ROUTES_NOTES / ROUTES_RESERVEES"
     );
     for chemin in ROUTES_NOTES
         .iter()
         .chain(ROUTES_RESERVEES.iter().map(|r| &r.0))
+        .chain([&ROUTE_LOCATAIRE])
     {
         assert!(source.contains(&format!("\"{chemin}\"")), "{chemin}");
     }
@@ -3723,6 +3727,65 @@ async fn portee_service_sur_les_routes_reservees_404() {
             assert_eq!(r.status, StatusCode::OK, "{essai}");
         }
     }
+}
+
+async fn creer(m: &Mem, jeton: &str, loc: &str) -> Reponse {
+    m.chez(jeton, loc, Method::POST, ROUTE_LOCATAIRE, Body::empty())
+        .await
+}
+
+#[tokio::test]
+async fn creation_d_un_locataire_par_le_service() {
+    let m = Mem::new().await;
+    let service = m.jeton_service().await;
+    let id = "0123456789abcdef";
+    // Création, puis idempotence : l'espace est utilisable, rien n'est écrasé.
+    let r = creer(&m, &service, id).await;
+    assert_eq!(
+        (r.status, r.texte().contains("true")),
+        (StatusCode::OK, true)
+    );
+    let r = m
+        .chez(&service, id, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    std::fs::write(m.dir.join("comptes").join(id).join("vault/marque.txt"), "x").unwrap();
+    let r = creer(&m, &service, id).await;
+    assert_eq!(
+        (r.status, r.texte().contains("false")),
+        (StatusCode::OK, true)
+    );
+    assert!(
+        m.dir
+            .join("comptes")
+            .join(id)
+            .join("vault/marque.txt")
+            .exists()
+    );
+    // `principal` : refusé, avec le message générique, rien n'est créé.
+    let refus = creer(&m, &service, "principal").await;
+    assert_eq!(refus.status, StatusCode::FORBIDDEN);
+    assert!(refus.texte().contains("locataire absent ou refusé"));
+    // Identifiants invalides : 400, aucun accès disque.
+    for mauvais in ["..", "0123456789ABCDEF", "0123456789abcde", "a/b"] {
+        let r = creer(&m, &service, mauvais).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{mauvais}");
+    }
+    assert_eq!(m.dir.join("comptes").read_dir().unwrap().count(), 1);
+    // Une autre portée : 403 (sans en-tête, et la lecture ne le tolère pas).
+    let r = m
+        .http(
+            Method::POST,
+            ROUTE_LOCATAIRE,
+            Some(&m.lecture),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = m
+        .http(Method::POST, ROUTE_LOCATAIRE, None, Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
 }
 
 /// Deux locataires, une note de même slug : chacun ne voit et ne touche que

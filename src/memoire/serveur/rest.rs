@@ -8,6 +8,7 @@
 //! | `GET /api/contexte` | lecture, `principal` seulement |
 //! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture, `principal` seulement |
 //! | `GET /api/quota`, `/api/quota/historique`, `/api/historique` | lecture, `principal` seulement |
+//! | `POST /api/locataire` | `service` seulement : crée l'espace du locataire de l'en-tête, sans effet s'il existe |
 //! | `POST /api/runs`, `POST /api/quota`, `POST /api/usage` | journal, `principal` seulement |
 //!
 //! Un jeton d'un autre locataire reçoit 404 sur les routes « `principal` seulement ».
@@ -61,6 +62,7 @@ pub fn routes() -> Router<Arc<Service>> {
         .route("/api/usage", post(depot_usage))
         .route("/api/vault.zip", get(vault_zip))
         .route("/api/historique", get(historique))
+        .route("/api/locataire", post(creer_locataire))
 }
 
 fn interne(error: impl std::fmt::Display) -> Response {
@@ -465,6 +467,22 @@ async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Byte
     }
     let v = quota::etat(&e.pool, now).await.map_err(interne)?;
     Ok(Json(v).into_response())
+}
+
+/// `POST /api/locataire` : dashu crée l'espace d'un compte à sa première
+/// ouverture. Le locataire est celui de l'en-tête, déjà validé par la garde
+/// (`principal` refusé) ; idempotent.
+async fn creer_locataire(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
+    if j.scope != Scope::Service {
+        return Err(http_error(
+            StatusCode::FORBIDDEN,
+            "portée insuffisante : service demandée",
+        ));
+    }
+    let cree = super::espace::preparer_locataire(&s.config.racine, &j.locataire)
+        .await
+        .map_err(interne)?;
+    Ok(Json(serde_json::json!({ "cree": cree })).into_response())
 }
 
 /// `GET /api/vault.zip` : le vault entier, archives comprises, écrit au fil

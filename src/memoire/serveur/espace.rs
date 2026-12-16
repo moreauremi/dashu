@@ -179,16 +179,26 @@ pub async fn creer_locataire(racine: &Path) -> anyhow::Result<Locataire> {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e.into()),
         }
-        let (vault, runs) = l.chemins(racine).expect("pas principal");
-        tokio::fs::create_dir(&vault).await?;
-        tokio::fs::create_dir(&runs).await?;
-        let index = l.index(racine).expect("pas principal");
-        index::ouvrir(&format!("sqlite://{}", index.display()))
-            .await?
-            .close()
-            .await;
+        preparer_locataire(racine, &l).await?;
         return Ok(l);
     }
+}
+
+/// Crée les dossiers et l'index d'un locataire, sans rien changer s'ils
+/// existent déjà. Rend `true` si le locataire vient d'être créé. Refuse
+/// `principal`.
+pub async fn preparer_locataire(racine: &Path, l: &Locataire) -> anyhow::Result<bool> {
+    let (Some((vault, runs)), Some(index)) = (l.chemins(racine), l.index(racine)) else {
+        anyhow::bail!("{REFUS_LOCATAIRE}");
+    };
+    let neuf = !tokio::fs::try_exists(&index).await?;
+    tokio::fs::create_dir_all(&vault).await?;
+    tokio::fs::create_dir_all(&runs).await?;
+    index::ouvrir(&format!("sqlite://{}", index.display()))
+        .await?
+        .close()
+        .await;
+    Ok(neuf)
 }
 
 /// `dashu memoire locataire liste` : les dossiers de `comptes/` dont le nom

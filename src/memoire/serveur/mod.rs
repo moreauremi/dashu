@@ -35,7 +35,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -462,8 +462,12 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
                 scope,
                 locataire,
             };
-            // Un locataire sans dossier : 403 partout, même pour `tools/list`.
-            if let Err(refus) = service.espace(&jeton).await {
+            // Un locataire sans dossier : 403 partout, même pour `tools/list`,
+            // sauf sa création par la portée `service`.
+            let creation = scope == Scope::Service
+                && req.method() == Method::POST
+                && req.uri().path() == "/api/locataire";
+            if !creation && let Err(refus) = service.espace(&jeton).await {
                 return refus;
             }
             req.extensions_mut().insert(jeton);
