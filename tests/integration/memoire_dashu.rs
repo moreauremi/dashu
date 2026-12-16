@@ -1158,6 +1158,8 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
         "export function placeNode",
         "trace(from, to, cross, three)",
         "GROW_DUR",
+        // Le point grossit visiblement avec le nombre de liens (4,2 px pour 1, 9 px pour 10).
+        "2 + 2.2 * Math.sqrt(node.degree)",
         "DRIFT",
         "this.reduced",
     ] {

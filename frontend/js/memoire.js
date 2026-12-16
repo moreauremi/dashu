@@ -111,7 +111,7 @@ export function constellationLayout(input, opts = {}) {
   const { degree, edges } = input;
   const pinned = input.pinned || [];
   const missing = input.missing || [];
-  const S = opts.S || 34; // écart entre deux couronnes (unités du monde)
+  const S = opts.S || 40; // écart entre deux couronnes (unités du monde)
   const aspect = opts.aspect || 1.7; // le cadre est large : les ancres s'étalent d'autant en 2D
   const n = degree.length;
   if (!n) return { n, S, aspect, anchors: [], isAnchor: new Uint8Array(0), group: new Int32Array(0), ring: new Int32Array(0), p2: [], p3: [], R: S };
@@ -773,7 +773,7 @@ class Graph {
       node.off = null; // décalage laissé par un glisser (2D)
       // Vitesses (rad/s) et phases de la dérive : propres à chaque note.
       node.drift = [0.25 + 0.5 * unit(seed[i], 3), 0.25 + 0.5 * unit(seed[i], 4), 6.283 * unit(seed[i], 5), 6.283 * unit(seed[i], 6)];
-      node.radius = node.type === MISSING ? 3 : Math.min(11, 2.2 + 1.5 * Math.sqrt(node.degree)); // grossit avec les liens
+      node.radius = node.type === MISSING ? 3 : Math.min(14, 2 + 2.2 * Math.sqrt(node.degree)); // 4,2 px (1 lien), 6,4 (4), 9 (10), 13 (25) : grossit visiblement avec les liens
     });
     this.edges.forEach((e) => (e.cross = L.group[e[0].index] !== L.group[e[1].index]));
     this.fit(); // cadre sur la disposition finale, avant de replier les notes sur leurs ancres
@@ -1133,6 +1133,9 @@ class Graph {
   projectAll() {
     const { width, height } = this;
     const zoom = clamp(this.zoomRel(), 0.65, 2);
+    // Un point ne dépasse jamais 0,3 écart de couronne (en pixels) : deux notes voisines ne se recouvrent pas,
+    // même quand le graphe est dense et que le cadrage le rapetisse.
+    const cap = 0.3 * this.L.S * (this.dim === 3 ? this.focal() / this.cam.dist : this.view.scale);
     if (this.dim === 3) {
       const { cam } = this;
       const f = this.focal();
@@ -1157,7 +1160,7 @@ class Graph {
         node.sy = height / 2 + cam.y + y2 * k;
         node.sz = z2;
         node.sp = clamp(cam.dist / Math.max(d, near), 0, 4);
-        node.rpx = node.radius * zoom * node.sp;
+        node.rpx = Math.min(node.radius * zoom * node.sp, cap * node.sp);
       }
     } else {
       const { view } = this;
@@ -1168,7 +1171,7 @@ class Graph {
         node.hidden = false;
         node.sz = 0;
         node.sp = 1;
-        node.rpx = node.radius * zoom;
+        node.rpx = Math.min(node.radius * zoom, cap);
       }
     }
   }
