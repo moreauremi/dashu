@@ -277,6 +277,14 @@ async fn sans_jeton_service_un_compte_non_admin_n_a_pas_principal() {
         .await
         .unwrap();
     assert!(!vu.is_shown("memoire") && vu.tools.iter().all(|(t, _)| t.id != "memoire"));
+    // L'administrateur, lui, garde la mémoire (`principal`) dans la barre latérale.
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    let (alice_id, espace) = (app.user_id(ALICE).await, app.space_id(ALICE, "perso").await);
+    let vu = dashu::registry::load(&app.state, alice_id, espace)
+        .await
+        .unwrap();
+    assert!(vu.is_shown("memoire"));
     let page = bob.get("/memoire").await;
     assert_eq!(page.status, StatusCode::NOT_FOUND, "{}", page.body);
     assert_eq!(locataire_de(&app, BOB).await, None);
