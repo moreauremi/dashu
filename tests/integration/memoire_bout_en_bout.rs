@@ -20,13 +20,15 @@ use serde_json::{Value, json};
 
 const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-struct Reel {
-    base: String,
-    dir: PathBuf,
-    ecriture: String,
+pub(crate) struct Reel {
+    pub(crate) base: String,
+    pub(crate) dir: PathBuf,
+    pub(crate) ecriture: String,
     journal: String,
-    lecture: String,
-    http: reqwest::Client,
+    pub(crate) lecture: String,
+    /// Le jeton de portée `service` (étape 5).
+    pub(crate) service: String,
+    pub(crate) http: reqwest::Client,
 }
 
 impl Drop for Reel {
@@ -49,7 +51,7 @@ async fn jeton(config: &ServiceConfig, nom: &str, portee: &str) -> String {
         .to_string()
 }
 
-async fn demarrer() -> Reel {
+pub(crate) async fn demarrer() -> Reel {
     let n: u64 = rand::random();
     let dir = std::env::temp_dir().join(format!("memoire-bout-en-bout-{n:016x}"));
     std::fs::create_dir_all(&dir).unwrap();
@@ -64,6 +66,7 @@ async fn demarrer() -> Reel {
     let ecriture = jeton(&config, "claude", "ecriture").await;
     let journal = jeton(&config, "claude-auto", "journal").await;
     let lecture = jeton(&config, "dashu", "lecture").await;
+    let service = jeton(&config, "dashu-service", "service").await;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -89,13 +92,14 @@ async fn demarrer() -> Reel {
         ecriture,
         journal,
         lecture,
+        service,
         http,
     }
 }
 
 impl Reel {
     /// Un outil MCP, avec le jeton d'écriture : le texte de la réponse.
-    async fn outil(&self, nom: &str, arguments: Value) -> String {
+    pub(crate) async fn outil(&self, nom: &str, arguments: Value) -> String {
         let reponse: Value = self
             .http
             .post(format!("{}/mcp", self.base))

@@ -1,0 +1,282 @@
+//! Mémoire multi-locataire côté dashu (SPEC, « Étapes 4 à 7 », étape 5) : avec
+//! `MEMOIRE_TOKEN_SERVICE`, chaque compte a l'outil Mémoire sur son propre
+//! locataire ; l'administrateur garde `principal`. Le VRAI service tourne
+//! (voir `memoire_bout_en_bout`), aucun faux.
+
+use std::time::Duration;
+
+use crate::common::*;
+use crate::memoire_bout_en_bout::{Reel, demarrer};
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+
+const CAROL: &str = "carol@example.test";
+/// Une note de `principal` : aucun autre compte ne doit jamais la voir.
+const SECRET_DE_REMI: &str = "NOTE-PRIVEE-DE-REMI";
+
+/// Dashu relié au vrai service, avec (ou sans) le jeton `service`. Alice
+/// (administratrice) a l'outil ; Bob et Carol ne l'ont pas encore.
+async fn dashu(reel: &Reel, service: bool) -> TestApp {
+    reel.outil(
+        "ecrire",
+        json!({ "slug": "profil-remi", "type": "user", "description": "Qui est Rémi",
+                "body": format!("# Profil\n\n{SECRET_DE_REMI}\n") }),
+    )
+    .await;
+    let app = TestApp::with_memoire_service(
+        &reel.base,
+        &reel.lecture,
+        service.then_some(reel.service.as_str()),
+        Duration::from_secs(5),
+    )
+    .await;
+    app.add_user(CAROL).await;
+    dashu::registry::grant(&app.state.db, ALICE, "memoire")
+        .await
+        .unwrap();
+    app
+}
+
+/// Affiche la Mémoire dans l'espace perso du compte.
+async fn afficher(app: &TestApp, client: &mut Client, email: &str) {
+    let espace = app.space_id(email, "perso").await;
+    let r = client
+        .post(
+            &format!("/settings/spaces/{espace}/tools/memoire"),
+            &[("shown", "1")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{email}");
+}
+
+/// Le compte active l'outil dans Réglages › Modules et l'affiche.
+async fn activer(app: &TestApp, email: &str) -> Client {
+    let mut client = app.logged_in(email).await;
+    let r = client
+        .post("/settings/modules/memoire", &[("actif", "1")])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{email} : {}", r.body);
+    afficher(app, &mut client, email).await;
+    client
+}
+
+async fn locataire_de(app: &TestApp, email: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT locataire FROM memoire_locataires WHERE user_id = (SELECT id FROM users WHERE email = ?)",
+    )
+    .bind(email)
+    .fetch_optional(&app.state.db)
+    .await
+    .unwrap()
+}
+
+/// Écrit une note chez un locataire, comme le fera le MCP de dashu : jeton
+/// `service` et en-tête du locataire.
+async fn ecrire_chez(reel: &Reel, locataire: &str, slug: &str, corps: &str) {
+    let reponse: Value = reel
+        .http
+        .post(format!("{}/mcp", reel.base))
+        .bearer_auth(&reel.service)
+        .header("X-Memoire-Locataire", locataire)
+        .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "ecrire", "arguments": {
+                "slug": slug, "type": "user", "description": "note du compte", "body": corps } } }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(reponse["result"]["isError"], false, "{reponse}");
+}
+
+/// Attend que l'index du service ait pris la note (balayage de fond).
+async fn lire(client: &mut Client, chemin: &str, attendu: &str) -> TestResponse {
+    let mut page = client.get(chemin).await;
+    for _ in 0..50 {
+        if page.body.contains(attendu) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        page = client.get(chemin).await;
+    }
+    page
+}
+
+const RESERVEES: &[&str] = &[
+    "/memoire/historique",
+    "/memoire/runs",
+    "/memoire/runs/2026-12-08/101500-explorateur",
+    "/memoire/runs/2026-12-08/101500-explorateur/fichiers/001.png",
+    "/memoire/quota",
+    "/memoire/bascule?vers=compte2",
+];
+
+#[tokio::test]
+async fn un_compte_non_administrateur_n_a_que_son_locataire() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    // L'outil est activable par tous (Réglages › Modules).
+    let mut bob = app.logged_in(BOB).await;
+    let modules = bob.get("/settings/modules").await;
+    assert!(modules.body.contains("/settings/modules/memoire"));
+    // Rien n'est créé tant que Bob n'a pas ouvert l'outil.
+    assert_eq!(locataire_de(&app, BOB).await, None);
+    let mut bob = activer(&app, BOB).await;
+    assert_eq!(locataire_de(&app, BOB).await, None);
+
+    // Première ouverture : un locataire est tiré, créé, enregistré.
+    let page = bob.get("/memoire").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let id = locataire_de(&app, BOB).await.expect("locataire enregistré");
+    assert!(
+        id.len() == 16
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    );
+    assert!(!page.body.contains("profil-remi") && !page.body.contains(SECRET_DE_REMI));
+    // Les onglets de l'administrateur ne sont pas proposés.
+    for onglet in ["/memoire/historique", "/memoire/quota"] {
+        assert!(!page.body.contains(onglet), "{onglet}");
+    }
+    // Rouvrir ne tire rien de nouveau.
+    bob.get("/memoire").await;
+    assert_eq!(locataire_de(&app, BOB).await.as_deref(), Some(id.as_str()));
+
+    // Ses notes, et seulement elles : liste, note, graphe, zip.
+    ecrire_chez(
+        &reel,
+        &id,
+        "mes-courses",
+        "# Courses\n\nDu pain, MARQUE-DE-BOB.\n",
+    )
+    .await;
+    let liste = lire(&mut bob, "/memoire", "mes-courses").await;
+    assert!(liste.body.contains("mes-courses"), "{}", liste.body);
+    assert!(!liste.body.contains("profil-remi"));
+    let note = bob.get("/memoire/n/mes-courses").await;
+    assert!(note.body.contains("MARQUE-DE-BOB"));
+    let note_de_remi = bob.get("/memoire/n/profil-remi").await;
+    assert_ne!(note_de_remi.status, StatusCode::OK);
+    assert!(!note_de_remi.body.contains(SECRET_DE_REMI));
+    let graphe = bob.get("/memoire/graphe.json").await;
+    assert!(graphe.body.contains("mes-courses") && !graphe.body.contains("profil-remi"));
+    let zip = bob.get("/memoire/vault.zip").await;
+    assert_eq!(zip.status, StatusCode::OK);
+    let brut = String::from_utf8_lossy(&zip.bytes);
+    assert!(brut.contains("mes-courses") && !brut.contains("profil-remi"));
+    assert!(!brut.contains(SECRET_DE_REMI));
+
+    // Runs, Quota, Historique, bascule : 404 pour lui.
+    for chemin in RESERVEES {
+        assert_eq!(
+            bob.get(chemin).await.status,
+            StatusCode::NOT_FOUND,
+            "{chemin}"
+        );
+    }
+    let bascule = bob.post("/memoire/bascule", &[("vers", "compte2")]).await;
+    assert_eq!(bascule.status, StatusCode::NOT_FOUND);
+
+    // L'administratrice garde `principal`, avec ses onglets.
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    let page = alice.get("/memoire").await;
+    assert!(page.body.contains("profil-remi"), "{}", page.body);
+    assert!(!page.body.contains("mes-courses"));
+    assert!(page.body.contains("/memoire/quota"));
+    assert_eq!(alice.get("/memoire/runs").await.status, StatusCode::OK);
+    assert_eq!(locataire_de(&app, ALICE).await, None);
+}
+
+#[tokio::test]
+async fn deux_comptes_deux_locataires_sans_rien_en_commun() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    let mut bob = activer(&app, BOB).await;
+    let mut carol = activer(&app, CAROL).await;
+    bob.get("/memoire").await;
+    carol.get("/memoire").await;
+    let (b, c) = (
+        locataire_de(&app, BOB).await.unwrap(),
+        locataire_de(&app, CAROL).await.unwrap(),
+    );
+    assert_ne!(b, c);
+    // Même slug chez les deux.
+    ecrire_chez(&reel, &b, "projet", "# Projet\n\nMARQUE-DE-BOB\n").await;
+    ecrire_chez(&reel, &c, "projet", "# Projet\n\nMARQUE-DE-CAROL\n").await;
+    let chez_bob = lire(&mut bob, "/memoire/n/projet", "MARQUE-DE-BOB").await;
+    let chez_carol = lire(&mut carol, "/memoire/n/projet", "MARQUE-DE-CAROL").await;
+    assert!(chez_bob.body.contains("MARQUE-DE-BOB") && !chez_bob.body.contains("MARQUE-DE-CAROL"));
+    assert!(
+        chez_carol.body.contains("MARQUE-DE-CAROL") && !chez_carol.body.contains("MARQUE-DE-BOB")
+    );
+
+    // Un paramètre ou un en-tête `locataire` forgé est ignoré : le locataire
+    // vient de la table.
+    for chemin in [
+        format!("/memoire/n/projet?locataire={c}"),
+        format!("/memoire/n/projet?locataire={c}&X-Memoire-Locataire={c}"),
+        format!("/memoire?locataire={c}"),
+        format!("/memoire/graphe.json?locataire=principal"),
+        format!("/memoire?locataire=principal"),
+    ] {
+        let r = bob.get(&chemin).await;
+        assert_eq!(r.status, StatusCode::OK, "{chemin}");
+        assert!(!r.body.contains("MARQUE-DE-CAROL"), "{chemin}");
+        assert!(
+            !r.body.contains(SECRET_DE_REMI) && !r.body.contains("profil-remi"),
+            "{chemin}"
+        );
+    }
+    let zip = bob.get(&format!("/memoire/vault.zip?locataire={c}")).await;
+    assert!(!String::from_utf8_lossy(&zip.bytes).contains("MARQUE-DE-CAROL"));
+    // Le service refuse que le jeton `service` lise `principal`, même en le demandant.
+    let r = reel
+        .http
+        .get(format!("{}/api/notes", reel.base))
+        .bearer_auth(&reel.service)
+        .header("X-Memoire-Locataire", "principal")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status(), 403);
+}
+
+#[tokio::test]
+async fn sans_jeton_service_le_comportement_est_celui_d_aujourd_hui() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, false).await;
+    // Pas autorisé : 404, et pas d'interrupteur dans Réglages › Modules.
+    let mut bob = app.logged_in(BOB).await;
+    assert_eq!(bob.get("/memoire").await.status, StatusCode::NOT_FOUND);
+    let r = bob
+        .post("/settings/modules/memoire", &[("actif", "1")])
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    // Autorisé par l'administrateur (dashu tools grant) : il voit `principal`,
+    // comme avant, et aucun locataire n'est créé.
+    dashu::registry::grant(&app.state.db, BOB, "memoire")
+        .await
+        .unwrap();
+    afficher(&app, &mut bob, BOB).await;
+    let page = bob.get("/memoire").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("profil-remi"));
+    assert_eq!(locataire_de(&app, BOB).await, None);
+    assert_eq!(bob.get("/memoire/runs").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn un_compte_peut_couper_l_outil() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    let mut bob = activer(&app, BOB).await;
+    assert_eq!(bob.get("/memoire").await.status, StatusCode::OK);
+    let r = bob.post("/settings/modules/memoire", &[]).await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER);
+    assert_eq!(bob.get("/memoire").await.status, StatusCode::NOT_FOUND);
+    // Un autre compte n'est pas touché ; le locataire de Bob reste.
+    assert!(locataire_de(&app, BOB).await.is_some());
+}

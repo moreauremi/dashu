@@ -2487,6 +2487,36 @@ async fn la_configuration_veut_les_deux_variables_sans_rien_reveler() {
     assert!(!format!("{config:?}").contains(TOKEN));
     assert!(!format!("{memoire:?}").contains(TOKEN));
 
+    // MEMOIRE_TOKEN_SERVICE : facultatif, validé, masqué, jamais seul.
+    assert!(memoire.service_token.is_none());
+    let service = format!("mem_{}", "ab".repeat(32));
+    let les_deux = || {
+        vec![
+            ("MEMOIRE_URL", fake.base.clone()),
+            ("MEMOIRE_TOKEN", TOKEN.to_string()),
+        ]
+    };
+    let mut avec = les_deux();
+    avec.push(("MEMOIRE_TOKEN_SERVICE", service.clone()));
+    let config = load(avec).await.unwrap();
+    let memoire = config.memoire.clone().unwrap();
+    assert_eq!(memoire.service_token.as_deref(), Some(service.as_str()));
+    assert!(!format!("{config:?}").contains(&service));
+    let mut mauvais = les_deux();
+    mauvais.push(("MEMOIRE_TOKEN_SERVICE", "pas-un-jeton".into()));
+    let message = format!("{:#}", load(mauvais).await.expect_err("refus"));
+    assert!(
+        message.contains("MEMOIRE_TOKEN_SERVICE invalide"),
+        "{message}"
+    );
+    let seul = load(vec![("MEMOIRE_TOKEN_SERVICE", service.clone())]).await;
+    let message = format!("{:#}", seul.expect_err("refus"));
+    assert!(
+        message.contains("MEMOIRE_TOKEN_SERVICE demande"),
+        "{message}"
+    );
+    assert!(!message.contains(&service), "{message}");
+
     // L'une sans l'autre : dashu refuse de démarrer, avec un message clair,
     // sans afficher le jeton.
     for (pairs, missing) in [

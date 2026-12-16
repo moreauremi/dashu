@@ -145,7 +145,19 @@ impl TestApp {
     /// Comme [`TestApp::new`], avec l'outil « Mémoire » branché sur `base` :
     /// un faux service local (tests/integration/memoire_dashu.rs). Délai court.
     pub async fn with_memoire(base: &str, token: &str, timeout: std::time::Duration) -> Self {
+        Self::with_memoire_service(base, token, None, timeout).await
+    }
+
+    /// Comme [`TestApp::with_memoire`], avec le jeton `service` : l'outil
+    /// s'ouvre à chaque compte, sur son locataire.
+    pub async fn with_memoire_service(
+        base: &str,
+        token: &str,
+        service: Option<&str>,
+        timeout: std::time::Duration,
+    ) -> Self {
         let mut memoire = MemoireConfig::new(base.to_string(), token.to_string());
+        memoire.service_token = service.map(String::from);
         memoire.timeout = timeout;
         let app = Self::build_with(
             Some(ApiConfig {
@@ -154,7 +166,11 @@ impl TestApp {
             }),
             true,
             None,
-            move |config| config.memoire = Some(memoire),
+            move |config| {
+                config.memoire = Some(memoire);
+                // Un troisième compte pour les tests de locataires.
+                config.allowed_emails.push("carol@example.test".into());
+            },
         )
         .await;
         app.add_user(ALICE).await;
