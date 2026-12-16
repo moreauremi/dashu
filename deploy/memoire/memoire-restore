@@ -185,6 +185,8 @@ restaurer_locataire() { # restaurer_locataire <id> [<horodatage>]
   safe=""
   if [ -d "$COMPTES/$id/vault" ]; then
     safe="$DIR/comptes-avant-restauration-$(date +%F_%H%M%S)"
+    # rsync ne crée que le dernier dossier de la destination.
+    install -d -o root -g root -m 700 "$safe/$id"
     rsync -a --no-D --safe-links "$COMPTES/$id/vault/" "$safe/$id/vault/"
     echo "État actuel de $id mis de côté : $(basename "$safe")"
   fi
