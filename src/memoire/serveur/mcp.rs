@@ -2,9 +2,9 @@
 //! réponse en JSON. Même transport que le connecteur de dashu (plomberie
 //! dans `crate::mcp::rpc`) : ni session, ni lot, `GET /mcp` répond 405.
 //!
-//! Six outils, aux réponses en texte compact (moins de tokens que du JSON) :
+//! Six outils (sept hors `principal`), aux réponses en texte compact (moins de tokens que du JSON) :
 //! `contexte`, `chercher`, `lire` (portée lecture), `ecrire`, `modifier`,
-//! `archiver` (portée écriture). Les outils d'écriture sont **masqués** dans
+//! `archiver`, `supprimer` (portée écriture ; `supprimer` hors `principal` seulement). Les outils d'écriture sont **masqués** dans
 //! `tools/list` pour les portées lecture et journal ; appelés quand même, ils
 //! répondent comme un outil inconnu (erreur JSON-RPC). La réponse à
 //! `tools/list` reste sous `TOOLS_LIST_MAX_OCTETS` : Claude la relit à chaque
@@ -32,6 +32,7 @@ use crate::mcp::rpc::{
     self, INVALID_PARAMS, INVALID_REQUEST, Kind, METHOD_NOT_FOUND, PARSE_ERROR, Tool, http_error,
 };
 use crate::memoire::index::Recherche;
+use crate::memoire::locataire::Locataire;
 use crate::memoire::modele::{
     CHERCHER_LIMITE_DEFAUT, CHERCHER_LIMITE_MAX, Scope, TAG_LONGUEUR_MAX, TAGS_MAX,
     VOISINAGE_PROFONDEUR_MAX,
@@ -122,24 +123,39 @@ pub(crate) const ECRITURE: &[Tool] = &[
         properties: || json!({ "slug": s(), "restaurer": b() }),
         required: &["slug"],
     },
+    Tool {
+        name: "supprimer",
+        title: "Supprimer",
+        description: "Supprime pour toujours une note déjà archivée (archiver d'abord). Libère de la place dans le quota.",
+        kind: Kind::Destructive,
+        properties: || json!({ "slug": s() }),
+        required: &["slug"],
+    },
 ];
 
 /// Les outils visibles pour une portée. La portée `service` écrit chez son
 /// locataire, mais n'a pas `contexte` (l'épinglage est réservé à `principal`).
-fn outils(scope: Scope) -> Vec<&'static Tool> {
+/// `supprimer` n'existe que hors `principal`.
+fn outils(jeton: &Jeton) -> Vec<&'static Tool> {
+    let scope = jeton.scope;
+    let principal = jeton.locataire.as_str() == Locataire::PRINCIPAL;
     let mut out: Vec<&Tool> = LECTURE
         .iter()
         .filter(|t| scope != Scope::Service || t.name != "contexte")
         .collect();
     if scope == Scope::Service || scope.allows(Scope::Ecriture) {
-        out.extend(ECRITURE.iter());
+        out.extend(
+            ECRITURE
+                .iter()
+                .filter(|t| !principal || t.name != "supprimer"),
+        );
     }
     out
 }
 
 /// La liste publiée par `tools/list` pour une portée.
-pub fn liste_des_outils(scope: Scope) -> Value {
-    let tools: Vec<Tool> = outils(scope)
+pub fn liste_des_outils(jeton: &Jeton) -> Value {
+    let tools: Vec<Tool> = outils(jeton)
         .into_iter()
         .map(|t| Tool {
             name: t.name,
@@ -215,12 +231,12 @@ async fn handle(
             )
         }
         "ping" => rpc::result(&id, json!({})),
-        "tools/list" => rpc::result(&id, json!({ "tools": liste_des_outils(jeton.scope) })),
+        "tools/list" => rpc::result(&id, json!({ "tools": liste_des_outils(&jeton) })),
         "tools/call" => {
             let Some(name) = params.get("name").and_then(Value::as_str) else {
                 return rpc::error(&id, INVALID_PARAMS, "nom d'outil manquant");
             };
-            if !outils(jeton.scope).iter().any(|t| t.name == name) {
+            if !outils(&jeton).iter().any(|t| t.name == name) {
                 return rpc::error(&id, INVALID_PARAMS, format!("outil inconnu « {name} »"));
             }
             let arguments = params
@@ -233,7 +249,7 @@ async fn handle(
                 Err(refus) => return refus,
             };
             let classe = match name {
-                "ecrire" | "modifier" | "archiver" => Classe::Ecriture,
+                "ecrire" | "modifier" | "archiver" | "supprimer" => Classe::Ecriture,
                 _ => Classe::Lecture,
             };
             if let Err(secondes) = service.limiter(&jeton, classe) {
@@ -336,6 +352,10 @@ async fn executer(espace: &Espace, name: &str, args: Value) -> Result<String, Re
         "archiver" => {
             let a: ArgsArchiver = arguments(args)?;
             espace.archiver(&a.slug, a.restaurer).await
+        }
+        "supprimer" => {
+            let a: ArgsArchiver = arguments(args)?;
+            espace.supprimer(&a.slug).await
         }
         _ => Err(Refus::Saisie(format!("outil inconnu « {name} »"))),
     }

@@ -9,7 +9,10 @@
 //! * `dashu memoire locataire creer` : tire un identifiant (16 caractères
 //!   hexadécimaux), crée `comptes/<id>/{vault,runs,index.db}` sous
 //!   `MEMOIRE_RACINE` et l'affiche ; `locataire liste` : les identifiants
-//!   existants. Un locataire n'existe que par son dossier ;
+//!   existants ; `locataire supprimer <id>` : supprime son dossier entier
+//!   (jamais `principal`). Un locataire n'existe que par son dossier. Pas de
+//!   balayage automatique des orphelins (dossier sans compte dashu) : `liste`
+//!   les montre, `supprimer` les enlève ;
 //! * `dashu memoire epingler <slug>` / `desepingler <slug>` : épingle une note
 //!   (son corps entre en entier dans `contexte`) ou la désépingle. Seul
 //!   moyen côté serveur : ni MCP ni l'API n'épinglent, pour qu'une note
@@ -31,6 +34,7 @@
 use std::io::Write;
 
 use super::index;
+use super::locataire::Locataire;
 use super::modele::Scope;
 use super::runs;
 use super::serveur::{self, ServiceConfig};
@@ -46,6 +50,7 @@ const USAGE: &str = "usage :
   dashu memoire jeton revoquer <nom>
   dashu memoire locataire creer                   crée un locataire et affiche son identifiant
   dashu memoire locataire liste                   les identifiants des locataires
+  dashu memoire locataire supprimer <id>          supprime un locataire et tout son dossier (irréversible)
   dashu memoire epingler <slug>                   épingle une note (jamais par MCP)
   dashu memoire desepingler <slug>                la désépingle
   dashu memoire reindexer                         reconstruit l'index depuis le vault et les runs
@@ -132,6 +137,19 @@ pub async fn executer(
         ["locataire", "creer"] => {
             let l = serveur::espace::creer_locataire(&config.racine).await?;
             writeln!(out, "{}", l.as_str())?;
+            Ok(())
+        }
+        ["locataire", "supprimer", id] => {
+            // L'identifiant exact, jamais `principal` : `supprimer_locataire` refuse.
+            let l = Locataire::valider(id).map_err(anyhow::Error::msg)?;
+            if serveur::espace::supprimer_locataire(&config.racine, &l).await? {
+                writeln!(
+                    out,
+                    "Locataire {id} supprimé (irréversible : seule la sauvegarde permet de revenir)."
+                )?;
+            } else {
+                writeln!(out, "Locataire {id} : déjà absent.")?;
+            }
             Ok(())
         }
         ["locataire", "liste"] => {

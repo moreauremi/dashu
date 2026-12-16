@@ -74,6 +74,13 @@ impl Espace {
     ) -> anyhow::Result<Arc<Espace>> {
         let (vault, _) = locataire.chemins(racine).expect("pas principal");
         let index = locataire.index(racine).expect("pas principal");
+        // L'index existe dès la création : s'il manque, le dossier est en cours
+        // de suppression, et l'ouvrir le recréerait. (Une suppression pile
+        // entre ce test et la fin de l'ouverture peut encore laisser un dossier
+        // vide : `locataire liste` le montre, `supprimer` l'enlève.)
+        if !tokio::fs::try_exists(&index).await? {
+            anyhow::bail!("{REFUS_LOCATAIRE}");
+        }
         let pool = index::ouvrir(&format!("sqlite://{}", index.display())).await?;
         let vault = Vault::new(&vault);
         vault.preparer().await?;
@@ -122,6 +129,26 @@ impl Service {
             })?;
         ouverts.insert(l.as_str().to_string(), e.clone());
         Ok(e)
+    }
+
+    /// `DELETE /api/locataire` : retire l'espace de la table, attend
+    /// l'écriture en cours, ferme le pool, puis supprime le dossier entier.
+    /// Idempotent ; refuse `principal`. `ouverts` reste pris jusqu'au bout :
+    /// personne ne rouvre l'espace pendant la suppression.
+    pub async fn supprimer_locataire(&self, l: &Locataire) -> anyhow::Result<bool> {
+        let Some(base) = l.base(&self.config.racine) else {
+            anyhow::bail!("{REFUS_LOCATAIRE}");
+        };
+        let mut ouverts = self.ouverts.lock().await;
+        let ouvert = ouverts.remove(l.as_str());
+        let _garde = match &ouvert {
+            Some(e) => Some(e.verrou.lock().await),
+            None => None,
+        };
+        if let Some(e) = &ouvert {
+            e.pool.close().await;
+        }
+        supprimer_dossier(&base).await
     }
 
     /// Compte un appel du locataire de ce jeton (après `espace`, qui a vérifié
@@ -199,6 +226,28 @@ pub async fn preparer_locataire(racine: &Path, l: &Locataire) -> anyhow::Result<
         .close()
         .await;
     Ok(neuf)
+}
+
+/// Supprime le dossier d'un locataire (`comptes/<id>`), et rien d'autre.
+/// `true` s'il existait ; absent : `false`, sans erreur. Un lien symbolique est
+/// enlevé lui-même, jamais suivi.
+pub async fn supprimer_dossier(base: &Path) -> anyhow::Result<bool> {
+    match tokio::fs::symlink_metadata(base).await {
+        Ok(m) if m.is_dir() => tokio::fs::remove_dir_all(base).await?,
+        Ok(_) => tokio::fs::remove_file(base).await?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    }
+    Ok(true)
+}
+
+/// `dashu memoire locataire supprimer <id>` (service arrêté ou non : le
+/// service voit le dossier disparaître). Refuse `principal`.
+pub async fn supprimer_locataire(racine: &Path, l: &Locataire) -> anyhow::Result<bool> {
+    let Some(base) = l.base(racine) else {
+        anyhow::bail!("{REFUS_LOCATAIRE}");
+    };
+    supprimer_dossier(&base).await
 }
 
 /// `dashu memoire locataire liste` : les dossiers de `comptes/` dont le nom

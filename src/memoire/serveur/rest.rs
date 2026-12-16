@@ -9,6 +9,7 @@
 //! | `GET /api/runs`, `/api/runs/{id}`, `/api/runs/{id}/fichiers/{nom}` | lecture, `principal` seulement |
 //! | `GET /api/quota`, `/api/quota/historique`, `/api/historique` | lecture, `principal` seulement |
 //! | `POST /api/locataire` | `service` seulement : crée l'espace du locataire de l'en-tête, sans effet s'il existe |
+//! | `DELETE /api/locataire` | `service` seulement : supprime l'espace entier du locataire de l'en-tête (dossier, index), sans effet s'il n'existe plus |
 //! | `POST /api/runs`, `POST /api/quota`, `POST /api/usage` | journal, `principal` seulement |
 //!
 //! Un jeton d'un autre locataire reçoit 404 sur les routes « `principal` seulement ».
@@ -62,7 +63,10 @@ pub fn routes() -> Router<Arc<Service>> {
         .route("/api/usage", post(depot_usage))
         .route("/api/vault.zip", get(vault_zip))
         .route("/api/historique", get(historique))
-        .route("/api/locataire", post(creer_locataire))
+        .route(
+            "/api/locataire",
+            post(creer_locataire).delete(supprimer_locataire),
+        )
 }
 
 fn interne(error: impl std::fmt::Display) -> Response {
@@ -469,20 +473,38 @@ async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Byte
     Ok(Json(v).into_response())
 }
 
+fn exiger_service(j: &Jeton) -> Result<(), Response> {
+    if j.scope == Scope::Service {
+        return Ok(());
+    }
+    Err(http_error(
+        StatusCode::FORBIDDEN,
+        "portée insuffisante : service demandée",
+    ))
+}
+
 /// `POST /api/locataire` : dashu crée l'espace d'un compte à sa première
 /// ouverture. Le locataire est celui de l'en-tête, déjà validé par la garde
 /// (`principal` refusé) ; idempotent.
 async fn creer_locataire(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
-    if j.scope != Scope::Service {
-        return Err(http_error(
-            StatusCode::FORBIDDEN,
-            "portée insuffisante : service demandée",
-        ));
-    }
+    exiger_service(&j)?;
     let cree = super::espace::preparer_locataire(&s.config.racine, &j.locataire)
         .await
         .map_err(interne)?;
     Ok(Json(serde_json::json!({ "cree": cree })).into_response())
+}
+
+/// `DELETE /api/locataire` : dashu supprime l'espace d'un compte (compte
+/// supprimé, ou « Supprimer ma mémoire »). Irréversible, idempotent.
+async fn supprimer_locataire(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
+    exiger_service(&j)?;
+    let existait = s.supprimer_locataire(&j.locataire).await.map_err(interne)?;
+    tracing::info!(
+        locataire = j.locataire.as_str(),
+        existait,
+        "locataire supprimé"
+    );
+    Ok(Json(serde_json::json!({ "supprime": existait })).into_response())
 }
 
 /// `GET /api/vault.zip` : le vault entier, archives comprises, écrit au fil

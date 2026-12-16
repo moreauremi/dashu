@@ -57,5 +57,10 @@
   </section>
   {% endif %}
   {% endif %}
+  {% if locataire %}
+  <form hx-post="/memoire/supprimer" hx-confirm="Supprimer toute ta mémoire ? Toutes tes notes sont effacées pour toujours, sans retour possible.">
+    <button class="btn btn-danger-outline" type="submit">Supprimer ma mémoire</button>
+  </form>
+  {% endif %}
 </div>
 {% endblock %}

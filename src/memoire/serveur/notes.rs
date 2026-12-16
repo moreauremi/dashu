@@ -199,13 +199,13 @@ impl Espace {
                 .await?;
         if autres + 1 > q.notes {
             return saisie(format!(
-                "quota atteint : {} notes au plus, archives comprises. Rien n'est écrit",
+                "quota atteint : {} notes au plus, archives comprises (archive puis supprime des notes pour faire de la place). Rien n'est écrit",
                 q.notes
             ));
         }
         if octets + contenu.len() as i64 > q.vault_octets {
             return saisie(format!(
-                "quota atteint : {} Mo de notes au plus. Rien n'est écrit",
+                "quota atteint : {} Mo de notes au plus, archives comprises (archive puis supprime des notes pour faire de la place). Rien n'est écrit",
                 q.vault_octets / (1024 * 1024)
             ));
         }
@@ -523,6 +523,29 @@ impl Espace {
         } else {
             format!("Archivée : {slug}")
         })
+    }
+
+    /// `supprimer` : efface une note **archivée** (fichier puis ligne d'index,
+    /// sous le verrou). Deux gestes, archiver puis supprimer, contre
+    /// l'erreur. Refusé pour `principal`, dont rien ne se supprime ici.
+    pub async fn supprimer(&self, slug: &str) -> Result<String, Refus> {
+        if self.est_principal() {
+            return saisie("outil inconnu « supprimer »");
+        }
+        let _garde = self.verrou.lock().await;
+        let Some(note) = index::note(&self.pool, slug).await? else {
+            return saisie(format!("note inconnue : « {slug} »"));
+        };
+        if note.archived_at.is_none() {
+            return saisie(format!(
+                "« {slug} » n'est pas archivée : archive-la d'abord (archiver), puis supprime-la"
+            ));
+        }
+        self.vault.supprimer(&note.chemin).await?;
+        let mut tx = self.pool.begin().await?;
+        index::retirer(&mut tx, note.id).await?;
+        tx.commit().await?;
+        Ok(format!("Supprimée : {slug}"))
     }
 
     /// Le corps d'une note indexée (sans en-tête).

@@ -464,8 +464,9 @@ async fn garde(State(service): State<Arc<Service>>, mut req: Request, next: Next
             };
             // Un locataire sans dossier : 403 partout, même pour `tools/list`,
             // sauf sa création par la portée `service`.
+            // La suppression aussi (idempotente : un second appel n'a plus de dossier).
             let creation = scope == Scope::Service
-                && req.method() == Method::POST
+                && matches!(*req.method(), Method::POST | Method::DELETE)
                 && req.uri().path() == "/api/locataire";
             if !creation && let Err(refus) = service.espace(&jeton).await {
                 return refus;

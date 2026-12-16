@@ -32,7 +32,7 @@ use serde_json::json;
 
 use super::client::{self, Memoire, MemoireError, RunFilters};
 use super::historique;
-use super::locataire::locataire_du_compte;
+use super::locataire::{locataire_du_compte, supprimer_du_compte};
 use super::modele::{
     FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType,
     QUOTA_ALERTE, QuotaCompte, QuotaEtat, lire_fenetre,
@@ -1343,6 +1343,24 @@ pub async fn bascule_page(
         banner: banner(&memoire).await,
         vers: form.vers,
     }))
+}
+
+/// `POST /memoire/supprimer` : « Supprimer ma mémoire », pour un compte qui
+/// n'est pas administrateur (404 sinon : `principal` ne se supprime pas).
+pub async fn supprimer(
+    ctx: Result<Ctx, Response>,
+    State(state): State<AppState>,
+) -> AppResult<Response> {
+    let (ctx, memoire) = entered!(state, ctx);
+    if !memoire.est_locataire() {
+        return Err(AppError::NotFound);
+    }
+    // `memoire` est la vue du locataire ; la suppression part du client de base.
+    let base = state.memoire.as_ref().ok_or(AppError::NotFound)?;
+    supprimer_du_compte(&state, base, ctx.user.id).await?;
+    ctx.flash_ok("Ta mémoire est supprimée. Elle repart vide à la prochaine ouverture.")
+        .await?;
+    Ok(web::see_other("/memoire"))
 }
 
 /// `POST /memoire/bascule` : range le souhait (compte et date), dans les

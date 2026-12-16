@@ -189,19 +189,33 @@ impl Memoire {
     /// `POST /api/locataire` : crée l'espace d'un locataire (sans effet s'il
     /// existe). Jeton `service` seulement.
     pub async fn creer_locataire(&self, locataire: &str) -> Result<(), MemoireError> {
+        self.cycle_de_vie(reqwest::Method::POST, locataire).await
+    }
+
+    /// `DELETE /api/locataire` : supprime l'espace entier d'un locataire
+    /// (irréversible, sans effet s'il n'existe plus). Jeton `service` seulement.
+    pub async fn supprimer_locataire(&self, locataire: &str) -> Result<(), MemoireError> {
+        self.cycle_de_vie(reqwest::Method::DELETE, locataire).await
+    }
+
+    async fn cycle_de_vie(
+        &self,
+        methode: reqwest::Method,
+        locataire: &str,
+    ) -> Result<(), MemoireError> {
         let Some(service) = &self.service else {
             return Err(MemoireError::Unreachable);
         };
         let response = self
             .http
-            .post(format!("{}/api/locataire", self.url))
+            .request(methode.clone(), format!("{}/api/locataire", self.url))
             .bearer_auth(service)
             .header("X-Memoire-Locataire", locataire)
             .timeout(self.timeout)
             .send()
             .await
             .map_err(|error| {
-                tracing::warn!(erreur = %error.without_url(), "mémoire : création du locataire impossible");
+                tracing::warn!(erreur = %error.without_url(), "mémoire : {methode} du locataire impossible");
                 MemoireError::Unreachable
             })?;
         let status = response.status();
@@ -210,7 +224,7 @@ impl Memoire {
         }
         tracing::warn!(
             status = status.as_u16(),
-            "mémoire : création du locataire refusée"
+            "mémoire : {methode} du locataire refusé"
         );
         Err(MemoireError::Refused {
             status: status.as_u16(),

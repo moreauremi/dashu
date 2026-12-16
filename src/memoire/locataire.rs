@@ -94,6 +94,36 @@ pub async fn locataire_du_compte(
     Ok(Arc::new(vue))
 }
 
+/// Supprime la mémoire d'un compte : son locataire dans le service, puis sa
+/// ligne `memoire_locataires` (la prochaine ouverture en tire un neuf, vide).
+/// Service injoignable ou refus : rien n'est retiré, la ligne reste et l'appel
+/// peut recommencer. Un compte sans locataire : rien à faire. À appeler aussi
+/// quand dashu saura supprimer un compte.
+pub async fn supprimer_du_compte(
+    state: &AppState,
+    memoire: &Memoire,
+    user_id: i64,
+) -> AppResult<()> {
+    let Some(id) = sqlx::query_scalar!(
+        "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
+        user_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    else {
+        return Ok(());
+    };
+    memoire
+        .supprimer_locataire(&id)
+        .await
+        .map_err(|error| AppError::Unavailable(error.message()))?;
+    sqlx::query!("DELETE FROM memoire_locataires WHERE user_id = ?", user_id)
+        .execute(&state.db)
+        .await?;
+    tracing::info!(locataire = id, "mémoire du compte supprimée");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
