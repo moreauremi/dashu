@@ -1335,17 +1335,18 @@ pub async fn panel(state: &AppState, user_id: i64, space: Option<i64>) -> AppRes
                 (format!("{} %", row.progress), Some(row.progress), false)
             }
             "running" => ("En cours".to_string(), None, true),
+            // Sans fichier de sortie (supprimé depuis), la taille est inconnue : pas de « 0 o ».
             "done" if row.kind != "compress" => (
-                format!("Prêt · {}", human_size(row.result_size.unwrap_or(0))),
+                row.result_size.map_or("Prêt".into(), |size| {
+                    format!("Prêt · {}", human_size(size))
+                }),
                 None,
                 false,
             ),
             "done" => (
-                format!(
-                    "{} → {}",
-                    human_size(row.source_size),
-                    human_size(row.result_size.unwrap_or(0))
-                ),
+                row.result_size.map_or("Terminé".into(), |size| {
+                    format!("{} → {}", human_size(row.source_size), human_size(size))
+                }),
                 None,
                 false,
             ),

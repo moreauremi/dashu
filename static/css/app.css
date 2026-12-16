@@ -10569,3 +10569,18 @@ ol.month-grid {
     padding: 0 10px;
   }
 }
+
+/* Finition : Tâches à une colonne (≤ 200 px). « depuis … » (déjà réduit à
+   « depui… ») et la pastille d'espace cèdent la place au titre : mot entier à la
+   ligne (césure au besoin), deux tâches tiennent à 1 × 2. */
+@container dw (max-width: 200px) {
+  .dw .task .live,
+  .dw .task .space-of {
+    display: none;
+  }
+
+  .dw .task-title {
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+}

@@ -742,6 +742,8 @@ async fn widget_conversions_contenu_et_espaces() {
     ] {
         assert!(perso.body.contains(text), "{text} : {}", perso.body);
     }
+    // Sortie absente : pas de taille inventée.
+    assert!(!perso.body.contains("0 o"), "{}", perso.body);
     // Une tâche en cours : le fragment se redemande tout seul, à sa taille.
     assert!(
         perso
