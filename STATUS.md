@@ -896,6 +896,8 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [ ] `memoire-update` : empreinte, échange, `/health`, retour arrière. À confirmer en CI.
 - [ ] `memoire-backup` et `memoire-restore` : instantanés rsync en liens durs, dossier à root en 0700, aucun lien suivi. À confirmer en CI.
 - [ ] `memoire-epingler` dans le conteneur installé. À confirmer en CI.
+- [ ] Multi-locataire, cycle de vie (étape 7) : `memoire-backup` couvre `comptes/` (instantané `comptes-…`, 30 jours), `memoire-restore --locataire <id> <horodatage>` remet un seul locataire (exigence 15), `/srv/memoire/comptes` ouvert en écriture au service (`hardening.conf`, créé par `install.sh` et `memoire-update`). Rejoué en local avec un faux rsync seulement (pas de rsync dans le bac à sable) : à confirmer en CI, puis en production (`memoire-update`, un locataire de test restauré). Suppression d'une note, d'un locataire, « Supprimer ma mémoire » et export : tests `memoire_serveur::supprimer_une_note_…`, `suppression_d_un_locataire_par_le_service`, `commande_locataire_supprimer`, `memoire_locataires::supprimer_ma_memoire`, `l_export_d_un_compte_contient_son_vault_…`. Dashu n'a aucun chemin de suppression de compte : le locataire d'un compte retiré reste orphelin (`dashu memoire locataire liste`, puis `supprimer`).
+- [ ] Exigence 16 (essai réel depuis claude.ai, un compte autre que Rémi) : à faire à la main, à consigner ici.
 - [ ] `tests/deploy/chemins.sh` et `tests/deploy/memoire.sh` passent. À confirmer en CI.
 - [ ] En production : conteneur créé, `https://memoire.<tailnet>.ts.net/health` répond depuis le PC, trois jetons créés, un exercice de restauration fait. À confirmer en production.
 
