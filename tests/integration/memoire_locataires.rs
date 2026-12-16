@@ -362,30 +362,6 @@ async fn supprimer_ma_memoire() {
     assert!(alice.get("/memoire").await.body.contains("profil-remi"));
 }
 
-/// Suppression du compte (avis RGPD du 16 décembre 2026) : sa mémoire part
-/// d'abord, dossier compris (sinon il resterait orphelin).
-#[tokio::test]
-async fn supprimer_son_compte_supprime_sa_memoire() {
-    let reel = demarrer().await;
-    let app = dashu(&reel, true).await;
-    let mut bob = activer(&app, BOB).await;
-    bob.get("/memoire").await;
-    let id = locataire_de(&app, BOB).await.unwrap();
-    let dossier = reel.dir.join("comptes").join(&id);
-    assert!(dossier.is_dir());
-
-    let r = bob
-        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
-        .await;
-    assert_eq!(r.location(), "/login?compte=supprime", "{}", r.body);
-    assert!(!dossier.exists());
-    let restant: i64 = sqlx::query_scalar("SELECT count(*) FROM memoire_locataires")
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap();
-    assert_eq!(restant, 0);
-}
-
 #[tokio::test]
 async fn supprimer_ma_memoire_service_injoignable_garde_tout() {
     let reel = demarrer().await;

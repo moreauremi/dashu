@@ -269,6 +269,30 @@ async fn memoire_injoignable_rien_n_est_supprime() {
     );
 }
 
+/// Suppression du compte (avis RGPD du 16 décembre 2026) : sa mémoire part
+/// d'abord, dossier compris (sinon il resterait orphelin).
+#[tokio::test]
+async fn supprimer_son_compte_supprime_sa_memoire() {
+    let reel = crate::memoire_bout_en_bout::demarrer().await;
+    let app = crate::memoire_locataires::dashu(&reel, true).await;
+    let mut bob = crate::memoire_locataires::activer(&app, BOB).await;
+    bob.get("/memoire").await;
+    let id = crate::memoire_locataires::locataire_de(&app, BOB)
+        .await
+        .unwrap();
+    let dossier = reel.dir.join("comptes").join(&id);
+    assert!(dossier.is_dir());
+
+    let r = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(r.location(), "/login?compte=supprime", "{}", r.body);
+    assert!(!dossier.exists());
+    let restant: i64 = sqlx::query_scalar("SELECT count(*) FROM memoire_locataires")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(restant, 0);
+}
+
 #[tokio::test]
 async fn une_vieille_session_n_ouvre_pas_un_compte_recree() {
     let app = TestApp::new().await;
