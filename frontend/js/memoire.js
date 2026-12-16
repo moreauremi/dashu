@@ -1,26 +1,30 @@
 // Graphe de la mémoire de Claude (src/memoire, page /memoire/graphe).
 //
 // Module ES écrit à la main, sans dépendance, sans WebGL : tout est dessiné
-// sur un <canvas> 2D. Les notes et leurs liens sont placés par une disposition
-// par forces (les nœuds se repoussent, les liens les rapprochent), en deux
-// dimensions ou en trois :
+// sur un <canvas> 2D. Les notes sont disposées en « constellations » (voir
+// `constellationLayout` plus bas, une fonction pure testée seule) : des
+// ancres (notes épinglées ou très liées), chaque note près de l'ancre à
+// laquelle elle est le plus liée, en couronnes. Le point grossit avec le
+// nombre de liens ; à l'ouverture les notes partent de leur ancre et
+// s'étalent, puis chacune dérive de quelques pixels autour de sa place
+// (ouverture et dérive coupées en mouvement réduit).
 //
-//   2D  un rappel doux garde les nœuds dans le cadre ; déplacement, zoom à la
-//       souris, au doigt et au clavier ; un nœud se déplace en le glissant.
-//   3D  toutes les notes sont posées sur la surface d'une même sphère, comme
-//       un globe : les forces s'exercent, puis chaque nœud est ramené sur la
-//       sphère. Projection en perspective sur le même canvas : glisser fait
-//       tourner la sphère (deux axes), la molette zoome, les nœuds lointains
-//       sont plus petits et plus pâles et on dessine du plus loin au plus
-//       proche. Une rotation lente tourne tant qu'on ne touche à rien.
+//   2D  déplacement, zoom à la souris, au doigt et au clavier ; un nœud se
+//       déplace en le glissant.
+//   3D  les constellations sont réparties sur une sphère, comme un globe.
+//       Projection en perspective sur le même canvas : glisser fait tourner
+//       la sphère (deux axes), la molette zoome, les nœuds lointains sont plus
+//       petits et plus pâles et on dessine du plus loin au plus proche. Une
+//       rotation lente tourne tant qu'on ne touche à rien.
 //
 // Le bouton « 2D / 3D » de l'en-tête de la carte ([data-mem-dim]) bascule ; le
 // choix est gardé dans localStorage. Un clic sur une note l'ouvre.
 //
-// Couleurs : la note ordinaire est un rond blanc cerclé de la couleur de
-// l'espace actif (la variable CSS --accent, lue à l'exécution) ; la note
-// épinglée est pleine de cette couleur ; la note citée mais absente est en
-// pointillé gris. Le type de la note ne se lit qu'au survol.
+// Couleurs : la note ordinaire est un point de la couleur du texte ; la note
+// épinglée est une étoile de la couleur de l'espace actif (la variable CSS
+// --accent, lue à l'exécution), comme l'anneau d'un centre de constellation
+// et les liens du survol ; la note citée mais absente est une croix grise. Le
+// type de la note ne se lit qu'au survol.
 //
 // Chargé par app.js (`memoireGraph`) à la première page de graphe, puis
 // rebranché à chaque navigation :
@@ -37,28 +41,7 @@
 const MISSING = "missing";
 const DIM_KEY = "dashu.memoire.graphe.dim"; // « 2d » ou « 3d »
 
-// Réglages de la simulation.
-const REPULSION = 3600; // force entre deux nœuds, en 1/d²
-const REPULSION_RANGE = 800; // au-delà, ils s'ignorent
-const SPRING = 0.04; // raideur d'un lien
-const REST = 66; // longueur d'un lien au repos
-const GRAVITY = 0.0065; // rappel vers le centre (plus faible sur le grand côté du cadre)
-const DAMPING = 0.82;
-const COOLING = 0.985; // l'agitation baisse à chaque image
-const SETTLED = 0.02; // en dessous, la disposition est posée
 const MAX_NODES = 1500; // au-delà, on ne dessine que les plus liés
-
-// Vue 3D : les nœuds sont sur une sphère centrée à l'origine ; son rayon vient
-// du nombre de nœuds, pour que la surface offre SPHERE_SPACING pixels de côté
-// à chacun. Les liens y ont une longueur de repos en part du rayon (SPHERE_REST),
-// la répulsion y est plus forte (SPHERE_REPULSION) et un nœud très lié tire ses
-// voisins moins fort (son ressort est divisé par √(degré a · degré b) / SPHERE_DEGREE) :
-// sans cela, quelques notes-index reliées à presque tout rassemblent les autres
-// sur une calotte et laissent l'autre face vide.
-const SPHERE_SPACING = 56;
-const SPHERE_REST = 0.6;
-const SPHERE_REPULSION = 18000;
-const SPHERE_DEGREE = 4;
 
 // Une caméra d'orbite classique (comme les contrôles d'orbite habituels, ou
 // le graphe d'Obsidian). Le pivot est le centre de la sphère ; la scène tourne
@@ -74,8 +57,6 @@ const INERTIA = 0.4; // secondes : la rotation lancée s'amortit en ce temps
 const NEAR = 0.08; // plan proche, en part du rayon de la scène : en deçà, un nœud est masqué
 const CLICK_SLOP = 5; // pixels : plus loin, un appui est un glisser, jamais un clic
 const DEPTH_FAR = 0.3; // opacité d'un nœud tout au fond
-const ARC_STEP = (8 * Math.PI) / 180; // un segment par 8° d'arc de lien, en 3D
-const ARC_MAX = 16; // segments au plus par lien
 
 // Étiquettes.
 const LABEL_FONT = 12;
@@ -84,40 +65,487 @@ const MAX_LABELS = 160; // au-delà, seules les plus importantes sont tentées
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
-/** Le rayon de la sphère pour `n` nœuds : 4πR² = n · SPHERE_SPACING². */
-function sphereRadius(n) {
-  return SPHERE_SPACING * Math.sqrt(Math.max(n, 1) / (4 * Math.PI));
+// ---------------------------------------------------------------------
+// La disposition « constellations » : une fonction pure, sans DOM (elle est
+// testée seule, tests/js/layout.mjs).
+//
+//   constellationLayout({ degree, pinned, missing, edges, seed }, { S, aspect, face, wobble })
+//     degree[i] : nombre de liens de la note i ; pinned[i], missing[i] : booléens ;
+//     edges : [[i, j], ...] sans doublon ; seed[i] : graine de la note (hashSlug du slug).
+//   rend { anchors, group, ring, phi2, phi3, p2, p3, R, ... } ; placeNode(L, i, k, dim, out)
+//   pose la note i à la fraction k (0 = sur son ancre, 1 = en place) de sa couronne.
+//
+// Méthode (déterministe : aucun hasard, tout est trié ou semé par slug) :
+//   1. ancres = notes épinglées + notes les plus liées (+ la plus liée de chaque îlot sans ancre) ;
+//   2. chaque note rejoint l'ancre à laquelle elle est le plus liée (parcours en largeur, vote des voisins,
+//      puis deux passes d'affinage) ; sa couronne = sa distance à l'ancre, repoussée quand elle est pleine ;
+//   3. les ancres sont réparties (plan : spirale puis relaxation ; sphère : Fibonacci puis relaxation) pour que
+//      les disques ne se touchent pas, les constellations très liées restant voisines ;
+//   4. sur chaque couronne, l'ordre suit l'azimut moyen des voisins : les liens vont droit vers l'ancre et se
+//      croisent peu ; plusieurs essais en 2D, on garde celui qui croise le moins ;
+//   5. un petit décalage de rayon et d'angle par note, et des couronnes un peu ovales (`wobble`), semés par le
+//      slug : stables d'une ouverture à l'autre.
+// ---------------------------------------------------------------------
+const TAU = Math.PI * 2;
+const GOLD = 2.399963;
+const hyp = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z); // Math.hypot est lent en V8
+const MAX_ANCHORS = 28;
+export const hashSlug = (str) => { // FNV-1a : une graine stable par note
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) h = Math.imul(h ^ str.charCodeAt(i), 16777619);
+  return h >>> 0;
+};
+export const unit = (seed, k) => { // nombre de [0, 1[ fixé par (graine, k)
+  let h = Math.imul(seed ^ Math.imul(k + 1, 0x9e3779b1), 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+};
+
+const ANCHOR_SPRING = 0.05; // force d'attraction entre constellations liées
+// Essais en 2D : [nombre d'ancres relatif à √n, variante du départ des ancres] ; on garde celui qui croise le moins.
+const TRIES = [[1.1, 0, 2], [0.7, 0, 0], [0.7, 1, 0], [0.9, 2, 2], [0.7, 0, 2], [1.1, 1, 0], [0.9, 3, 0], [0.7, 3, 2]];
+
+export function constellationLayout(input, opts = {}) {
+  const { degree, edges } = input;
+  const pinned = input.pinned || [];
+  const missing = input.missing || [];
+  const S = opts.S || 34; // écart entre deux couronnes (unités du monde)
+  const aspect = opts.aspect || 1.7; // le cadre est large : les ancres s'étalent d'autant en 2D
+  const n = degree.length;
+  if (!n) return { n, S, aspect, anchors: [], isAnchor: new Uint8Array(0), group: new Int32Array(0), ring: new Int32Array(0), p2: [], p3: [], R: S };
+  const adj = Array.from({ length: n }, () => []);
+  for (const [a, b] of edges) {
+    adj[a].push(b);
+    adj[b].push(a);
+  }
+  adj.forEach((l) => l.sort((x, y) => x - y));
+  const byDeg = Array.from({ length: n }, (_, i) => i).sort((a, b) => degree[b] - degree[a] || a - b);
+  const wobble = opts.wobble ?? 1; // 0 : couronnes parfaites ; 1 : petit décalage de rayon et d'angle par note, couronnes un peu ovales
+  const seed = input.seed || Array.from({ length: n }, (_, i) => i + 1); // graines par note (hashSlug du slug) : décalages stables
+  const sh = { n, S, aspect, degree, pinned, missing, edges, adj, byDeg, wobble, seed };
+  let best = null;
+  for (const [w, v, r] of n < 12 ? TRIES.slice(0, 1) : TRIES) {
+    const L = build(sh, w, v, r);
+    L.crossings = countCrossings(L.p2, edges);
+    if (!best || L.crossings < best.crossings) best = L;
+  }
+  best.R = relax3D(best, best.rad, best.springs, best.rank);
+  if (opts.face) turnTo(best.a3, best.a3[best.rank.indexOf(0)], opts.face); // la plus grosse constellation face à la caméra
+  frames(best);
+  orderRings(best, best.rings, adj, 3, S);
+  const out3 = { x: 0, y: 0, z: 0 };
+  for (let i = 0; i < n; i += 1) {
+    placeNode(best, i, 1, 3, out3);
+    best.p3.push({ x: out3.x, y: out3.y, z: out3.z });
+  }
+  return best;
 }
 
-/** Le point `i` sur `n` de la spirale de Fibonacci à la surface de la sphère de
- *  rayon `R` : une répartition régulière, la même à chaque chargement. */
-function fibonacciPoint(i, n, R) {
-  const y = 1 - (2 * (i + 0.5)) / Math.max(n, 1);
-  const r = Math.sqrt(Math.max(0, 1 - y * y));
-  const angle = i * 2.399963; // l'angle d'or
-  return { x: Math.cos(angle) * r * R, y: y * R, z: Math.sin(angle) * r * R };
+/** Une disposition complète en 2D : ancres, rattachement, couronnes, répartition, azimuts. */
+function build(sh, wantK, variant, refine) {
+  const { n, S, aspect, degree, pinned, missing, edges, adj, byDeg, wobble, seed } = sh;
+  const L = { n, S, aspect, ell: 0.1 * wobble, dr: new Float64Array(n), dp: new Float64Array(n), psi: [], anchors: [], isAnchor: new Uint8Array(n), group: new Int32Array(n).fill(-1), ring: new Int32Array(n), p2: [], p3: [], R: S, a2: [], a3: [], e1: [], e2: [] };
+
+  // 1. Ancres.
+  const anchors = L.anchors;
+  const addAnchor = (i) => {
+    L.isAnchor[i] = 1;
+    anchors.push(i);
+  };
+  const want = clamp(Math.round(wantK * Math.sqrt(n)), 5, MAX_ANCHORS);
+  for (const i of byDeg) if (pinned[i] && !missing[i] && anchors.length < MAX_ANCHORS) addAnchor(i);
+  for (const i of byDeg) {
+    if (anchors.length >= want) break;
+    if (!L.isAnchor[i] && !missing[i] && degree[i] >= 4) addAnchor(i);
+  }
+  // Un îlot (composante connexe de plus d'une note) sans ancre reçoit la plus liée de ses notes.
+  const comp = new Int32Array(n).fill(-1);
+  for (const s of byDeg) {
+    if (comp[s] >= 0) continue;
+    const members = [s];
+    comp[s] = s;
+    for (let k = 0; k < members.length; k += 1) {
+      for (const v of adj[members[k]]) if (comp[v] < 0) { comp[v] = s; members.push(v); }
+    }
+    if (members.length > 1 && !members.some((m) => L.isAnchor[m])) {
+      addAnchor(members.find((m) => !missing[m]) ?? members[0]); // members[0] est la plus liée de l'îlot (byDeg)
+    }
+  }
+  if (!anchors.length) addAnchor(byDeg[0]);
+  const ng = anchors.length;
+
+  // 2. Rattachement : parcours en largeur, vote des voisins du niveau précédent (ex æquo : le plus petit groupe).
+  const lv = new Int32Array(n);
+  const size = new Array(ng).fill(1);
+  anchors.forEach((a, g) => (L.group[a] = g));
+  let frontier = anchors.slice();
+  for (let level = 1; frontier.length; level += 1) {
+    const cand = new Set();
+    for (const u of frontier) for (const v of adj[u]) if (L.group[v] < 0) cand.add(v);
+    const next = [];
+    for (const v of [...cand].sort((a, b) => a - b)) {
+      const votes = new Map();
+      for (const u of adj[v]) if (L.group[u] >= 0 && lv[u] === level - 1) votes.set(L.group[u], (votes.get(L.group[u]) || 0) + 1);
+      let best = -1;
+      for (const [g, c] of votes) {
+        if (best < 0 || c > votes.get(best) || (c === votes.get(best) && (size[g] < size[best] || (size[g] === size[best] && g < best)))) best = g;
+      }
+      L.group[v] = best;
+      lv[v] = level;
+      size[best] += 1;
+      next.push(v);
+    }
+    frontier = next;
+  }
+  const isolated = new Uint8Array(n);
+  // Affinage : une note passe au groupe où elle a strictement plus de voisins (groupes plafonnés), deux passes ;
+  // puis les niveaux sont recalculés dans chaque groupe (une note devenue injoignable va sur la dernière couronne).
+  const maxSize = Math.max(12, (3 * n) / ng);
+  for (let pass = 0; pass < refine; pass += 1) {
+    for (let i = 0; i < n; i += 1) {
+      if (L.isAnchor[i] || L.group[i] < 0) continue;
+      const votes = new Map();
+      for (const v of adj[i]) if (L.group[v] >= 0) votes.set(L.group[v], (votes.get(L.group[v]) || 0) + 1);
+      let best = L.group[i];
+      for (const [h, c] of votes) if (c > (votes.get(best) || 0) && size[h] < maxSize) best = h;
+      if (best !== L.group[i]) { size[L.group[i]] -= 1; size[best] += 1; L.group[i] = best; }
+    }
+  }
+  lv.fill(-1);
+  frontier = anchors.slice();
+  anchors.forEach((a) => (lv[a] = 0));
+  for (let level = 1; frontier.length; level += 1) {
+    const next = [];
+    for (const u of frontier) for (const v of adj[u]) if (lv[v] < 0 && L.group[v] === L.group[u]) { lv[v] = level; next.push(v); }
+    frontier = next;
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (L.group[i] >= 0 && lv[i] < 0) { lv[i] = 1; isolated[i] = 1; }
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (L.group[i] >= 0) continue; // notes sans lien : au plus petit groupe, sur la dernière couronne
+    let g = 0;
+    for (let h = 1; h < ng; h += 1) if (size[h] < size[g]) g = h;
+    L.group[i] = g;
+    lv[i] = 1;
+    isolated[i] = 1;
+    size[g] += 1;
+  }
+
+  // Couronnes : une note ne va jamais plus près que son niveau ; une couronne r tient 7 r notes, le reste déborde.
+  const cap = (r) => Math.floor(TAU / 0.85) * r;
+  const rings = Array.from({ length: ng }, () => [null]); // rings[g][r] = notes de la couronne r
+  for (let g = 0; g < ng; g += 1) {
+    const members = [];
+    for (let i = 0; i < n; i += 1) if (L.group[i] === g && !L.isAnchor[i]) members.push(i);
+    members.sort((a, b) => isolated[a] - isolated[b] || lv[a] - lv[b] || degree[b] - degree[a] || a - b);
+    let r = 1;
+    let fill = 0;
+    for (const i of members) {
+      if (lv[i] > r) { r = lv[i]; fill = 0; }
+      if (fill >= cap(r)) { r += 1; fill = 0; }
+      L.ring[i] = r;
+      while (rings[g].length <= r) rings[g].push([]);
+      (rings[g][r] = rings[g][r] || []).push(i);
+      fill += 1;
+    }
+  }
+  for (let i = 0; i < n; i += 1) {
+    if (L.isAnchor[i]) continue;
+    L.dr[i] = (unit(seed[i], 0) * 2 - 1) * 0.15 * S * wobble; // écart de rayon
+    L.dp[i] = (unit(seed[i], 1) * 2 - 1) * 0.1 * wobble; // écart latéral de 0,1 S au plus, en radians x couronne
+  }
+  anchors.forEach((a, g) => (L.psi[g] = unit(seed[a], 2) * Math.PI)); // axe de l'ovale
+  const rad = rings.map((rg) => (rg.length - 1) * S * (1 + L.ell) + (0.45 + 0.15 * wobble) * S); // rayon du disque d'une constellation, marge comprise
+
+  // 3. Répartition des ancres (plan ici ; la sphère, une fois l'essai retenu).
+  const links = new Map();
+  for (const [a, b] of edges) {
+    const g = L.group[a];
+    const h = L.group[b];
+    if (g !== h) links.set(g < h ? g * ng + h : h * ng + g, (links.get(g < h ? g * ng + h : h * ng + g) || 0) + 1);
+  }
+  const springs = [...links].sort((x, y) => x[0] - y[0]).map(([k, w]) => [Math.floor(k / ng), k % ng, w]);
+  const order = Array.from({ length: ng }, (_, g) => g).sort((a, b) => size[b] - size[a] || a - b);
+  if (variant) { // départ différent : on brasse les rangs (LCG fixe), la plus grosse reste au centre
+    let seed = 12345 + 977 * variant;
+    for (let i = ng - 1; i > 1; i -= 1) {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      const j = 1 + (seed % i);
+      [order[i], order[j]] = [order[j], order[i]];
+    }
+  }
+  const rank = new Array(ng);
+  order.forEach((g, i) => (rank[g] = i));
+  Object.assign(L, { rings, rad, springs, rank });
+  relax2D(L, rad, springs, rank);
+
+  // 4. Azimuts en 2D, puis positions.
+  orderRings(L, rings, adj, 2, S);
+  const out2 = { x: 0, y: 0 };
+  for (let i = 0; i < n; i += 1) {
+    placeNode(L, i, 1, 2, out2);
+    L.p2.push({ x: out2.x, y: out2.y });
+  }
+  return L;
 }
 
-/** Ramène `p` sur la sphère de rayon `R` (au pôle s'il est au centre) et lui
- *  retire sa vitesse radiale : il ne glisse plus que sur la surface. */
-function projectOnSphere(p, R) {
-  const d = Math.hypot(p.x, p.y, p.z);
-  if (d < 1e-6) {
-    p.x = 0;
-    p.y = R;
-    p.z = 0;
+const norm = (v) => {
+  const l = hyp(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+
+/** Fait tourner les points P (autour de l'origine) pour que le point u aille dans la direction f (rotation de Rodrigues). */
+function turnTo(P, u, f) {
+  const lu = hyp(u[0], u[1], u[2]);
+  const lf = hyp(f[0], f[1], f[2]);
+  const a = u.map((v) => v / lu);
+  const b = f.map((v) => v / lf);
+  const c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  if (c > 1 - 1e-9) return;
+  let k = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  if (hyp(k[0], k[1], k[2]) < 1e-9) k = Math.abs(a[0]) < 0.9 ? [0, a[2], -a[1]] : [-a[2], 0, a[0]]; // opposés : demi-tour
+  k = norm(k);
+  const cos = c;
+  const sin = Math.sqrt(Math.max(0, 1 - c * c)) * (c < -1 + 1e-9 ? 0 : 1);
+  const t = 1 - cos;
+  for (const p of P) {
+    const d = k[0] * p[0] + k[1] * p[1] + k[2] * p[2];
+    const x = k[1] * p[2] - k[2] * p[1];
+    const y = k[2] * p[0] - k[0] * p[2];
+    const z = k[0] * p[1] - k[1] * p[0];
+    p[0] = p[0] * cos + x * sin + k[0] * d * t;
+    p[1] = p[1] * cos + y * sin + k[1] * d * t;
+    p[2] = p[2] * cos + z * sin + k[2] * d * t;
+  }
+}
+
+/** Cadre tangent (e1, e2) en chaque ancre de la sphère. */
+function frames(L) {
+  for (let g = 0; g < L.anchors.length; g += 1) {
+    const a = L.a3[g].map((v) => v / L.R);
+    const h = Math.abs(a[0]) < Math.abs(a[1]) && Math.abs(a[0]) < Math.abs(a[2]) ? [1, 0, 0] : Math.abs(a[1]) < Math.abs(a[2]) ? [0, 1, 0] : [0, 0, 1];
+    const d = h[0] * a[0] + h[1] * a[1] + h[2] * a[2];
+    const e1 = norm([h[0] - d * a[0], h[1] - d * a[1], h[2] - d * a[2]]);
+    L.e1[g] = e1;
+    L.e2[g] = [a[1] * e1[2] - a[2] * e1[1], a[2] * e1[0] - a[0] * e1[2], a[0] * e1[1] - a[1] * e1[0]];
+  }
+}
+
+/** Azimut du point q (position d'une note) vu depuis l'ancre de la constellation g, dans le plan ou dans le plan
+ *  tangent de la sphère. */
+function dirTo(L, g, q, dim) {
+  if (dim === 2) return Math.atan2(q.y - L.a2[g][1], q.x - L.a2[g][0]);
+  const a = L.a3[g].map((v) => v / L.R);
+  const d = (q.x * a[0] + q.y * a[1] + q.z * a[2]) / L.R;
+  const t = [q.x / L.R - d * a[0], q.y / L.R - d * a[1], q.z / L.R - d * a[2]];
+  return Math.atan2(t[0] * L.e2[g][0] + t[1] * L.e2[g][1] + t[2] * L.e2[g][2], t[0] * L.e1[g][0] + t[1] * L.e1[g][1] + t[2] * L.e1[g][2]);
+}
+
+/** Répartit les ancres dans le plan (spirale de Fibonacci puis relaxation ; les x sont étirés par `aspect` ensuite :
+ *  les distances ne font que grandir). `rank[g]` : rang de la constellation g (la plus grosse au centre). */
+function relax2D(L, rad, springs, rank) {
+  const ng = rad.length;
+  const mean = rad.reduce((s, r) => s + r, 0) / ng;
+  const P = Array.from({ length: ng }, (_, g) => {
+    const r = mean * 1.5 * Math.sqrt(rank[g] + 0.5);
+    return [Math.cos(rank[g] * GOLD) * r, Math.sin(rank[g] * GOLD) * r, 0];
+  });
+  relax(P, 2, 0, 120, rad, springs);
+  for (let k = 0; k < 6 && !isClear(P, rad, L.S); k += 1) relax(P, 2, 0, 360, rad, springs);
+  L.a2 = P.map((p) => [p[0] * L.aspect, p[1]]);
+}
+
+/** Idem sur la sphère : le rayon vient de l'aire des disques (avec du mou) ; s'il ne suffit pas, la sphère grossit.
+ *  Rend le rayon. */
+function relax3D(L, rad, springs, rank) {
+  const ng = rad.length;
+  let R = Math.max(Math.sqrt((2.2 / 4) * rad.reduce((s, r) => s + r * r, 0)), 1.7 * Math.max(...rad));
+  let P;
+  for (let tries = 0; tries < 10; tries += 1) {
+    P = Array.from({ length: ng }, (_, g) => {
+      const y = 1 - (2 * (rank[g] + 0.5)) / ng;
+      const r = Math.sqrt(Math.max(0, 1 - y * y));
+      return [Math.cos(rank[g] * GOLD) * r * R, y * R, Math.sin(rank[g] * GOLD) * r * R];
+    });
+    relax(P, 3, R, 120, rad, springs);
+    if (isClear(P, rad, L.S)) break;
+    R *= 1.1;
+  }
+  L.a3 = P;
+  return R;
+}
+
+/** Les disques ne se recouvrent plus ; les constellations liées se rapprochent (`lastFree` dernières passes : sans ressorts). */
+function relax(P, dim, R, lastFree, rad, springs) {
+  const ng = P.length;
+  const iters = 360;
+  for (let it = 0; it < iters; it += 1) {
+    const free = it >= iters - lastFree;
+    for (let i = 0; i < ng; i += 1) {
+      for (let j = i + 1; j < ng; j += 1) {
+        let dx = P[i][0] - P[j][0];
+        let dy = P[i][1] - P[j][1];
+        let dz = P[i][2] - P[j][2];
+        let d = hyp(dx, dy, dz);
+        if (d < 1e-9) { dx = 1e-3 * (i + 1); dy = 1e-3 * (j + 1); dz = 0; d = hyp(dx, dy, dz); }
+        const D = rad[i] + rad[j];
+        if (d >= D) continue;
+        const s = ((D - d) / 2 / d) * 1.02;
+        P[i][0] += dx * s; P[i][1] += dy * s; P[i][2] += dz * s;
+        P[j][0] -= dx * s; P[j][1] -= dy * s; P[j][2] -= dz * s;
+      }
+    }
+    if (!free) {
+      for (const [i, j, w] of springs) {
+        const dx = P[j][0] - P[i][0];
+        const dy = P[j][1] - P[i][1];
+        const dz = P[j][2] - P[i][2];
+        const d = hyp(dx, dy, dz) || 1;
+        const D = rad[i] + rad[j];
+        if (d <= D) continue;
+        const s = ((d - D) / 2 / d) * ANCHOR_SPRING * Math.sqrt(Math.min(w, 9));
+        P[i][0] += dx * s; P[i][1] += dy * s; P[i][2] += dz * s;
+        P[j][0] -= dx * s; P[j][1] -= dy * s; P[j][2] -= dz * s;
+      }
+      if (dim === 2) for (const p of P) { p[0] *= 0.996; p[1] *= 0.996; }
+    }
+    if (dim === 3) for (const p of P) { const l = hyp(p[0], p[1], p[2]) || 1; p[0] *= R / l; p[1] *= R / l; p[2] *= R / l; }
+  }
+}
+
+const isClear = (P, rad, S) => { // le plus grand recouvrement restant, petit devant S
+  for (let i = 0; i < P.length; i += 1) for (let j = i + 1; j < P.length; j += 1) if (rad[i] + rad[j] - hyp(P[i][0] - P[j][0], P[i][1] - P[j][1], P[i][2] - P[j][2]) >= 0.02 * S) return false;
+  return true;
+};
+
+/** Ordonne chaque couronne de chaque constellation ; rend un azimut par note. */
+function orderRings(L, rings, adj, dim, S) {
+  const n = L.n;
+  const phi = new Float64Array(n);
+  const c = 0.85 * S;
+  rings.forEach((rg, g) => {
+    for (let r = 1; r < rg.length; r += 1) rg[r].forEach((i, k) => (phi[i] = (TAU * k) / rg[r].length + r * 0.5));
+  });
+  L[dim === 2 ? "phi2" : "phi3"] = phi; // placeNode lit les azimuts en cours : les liens visent la place actuelle du voisin
+  const q = { x: 0, y: 0, z: 0 };
+  const dir = (g, v) => {
+    placeNode(L, v, 1, dim, q);
+    return dirTo(L, g, q, dim);
+  };
+  const target = new Float64Array(n);
+  for (let pass = 0; pass < 8; pass += 1) {
+    rings.forEach((rg, g) => {
+      for (let k = 1; k < rg.length; k += 1) {
+        const r = pass % 2 ? rg.length - k : k;
+        const ids = rg[r];
+        if (!ids || !ids.length) continue;
+        for (const i of ids) {
+          let sx = 0;
+          let sy = 0;
+          for (const v of adj[i]) {
+            let w;
+            let a;
+            if (L.group[v] !== g) { w = 1.5; a = dir(g, v); }
+            else if (L.ring[v] === 0) continue;
+            else { w = L.ring[v] < r ? 2 : L.ring[v] > r ? 1 : 0.4; a = phi[v]; }
+            sx += w * Math.cos(a);
+            sy += w * Math.sin(a);
+          }
+          target[i] = hyp(sx, sy) > 1e-9 ? Math.atan2(sy, sx) : phi[i];
+        }
+        spread(ids, target, r === 1 ? TAU / ids.length : Math.min(TAU / ids.length, (2 * c) / (r * S)), phi);
+      }
+    });
+  }
+  return phi;
+}
+
+/** Pose `ids` sur une couronne : ordre cyclique des azimuts cibles, pas `delta`, centré sur la cible. */
+function spread(ids, target, delta, phi) {
+  const m = ids.length;
+  const t = ids.map((i) => ((target[i] % TAU) + TAU) % TAU);
+  const idx = ids.map((_, k) => k).sort((a, b) => t[a] - t[b] || ids[a] - ids[b]);
+  let cut = 0;
+  let best = -1;
+  for (let k = 0; k < m; k += 1) { // on coupe le cercle à la plus grande lacune
+    const gap = m === 1 ? TAU : (t[idx[(k + 1) % m]] - t[idx[k]] + TAU) % TAU;
+    if (gap > best) { best = gap; cut = (k + 1) % m; }
+  }
+  const seq = idx.slice(cut).concat(idx.slice(0, cut));
+  const u = [t[seq[0]]];
+  for (let k = 1; k < m; k += 1) u.push(u[k - 1] + ((t[seq[k]] - t[seq[k - 1]] + TAU) % TAU));
+  let base = 0;
+  for (let k = 0; k < m; k += 1) base += u[k] - k * delta;
+  base /= m;
+  for (let k = 0; k < m; k += 1) phi[ids[seq[k]]] = base + k * delta;
+}
+
+/** Pose la note i à la fraction k de sa couronne, en dimension 2 ou 3, dans `out`. */
+export function placeNode(L, i, k, dim, out) {
+  const g = L.group[i];
+  const r = L.ring[i];
+  let phi = dim === 2 ? L.phi2[i] : L.phi3[i];
+  let rho = r * L.S;
+  if (r) { // couronne ovale, puis décalage propre à la note (nul sur l'ancre)
+    rho = rho * (1 + L.ell * Math.cos(2 * (phi - L.psi[g]))) + L.dr[i];
+    phi += L.dp[i] / r;
+  }
+  rho *= k;
+  if (dim === 2) {
+    out.x = L.a2[g][0] + rho * Math.cos(phi);
+    out.y = L.a2[g][1] + rho * Math.sin(phi);
     return;
   }
-  const ux = p.x / d;
-  const uy = p.y / d;
-  const uz = p.z / d;
-  p.x = ux * R;
-  p.y = uy * R;
-  p.z = uz * R;
-  const radial = p.vx * ux + p.vy * uy + p.vz * uz;
-  p.vx -= radial * ux;
-  p.vy -= radial * uy;
-  p.vz -= radial * uz;
+  const th = rho / L.R;
+  const c = Math.cos(th) * L.R;
+  const s = Math.sin(th);
+  const cp = Math.cos(phi);
+  const sp = Math.sin(phi);
+  const a = L.a3[g];
+  const e1 = L.e1[g];
+  const e2 = L.e2[g];
+  out.x = (c * a[0]) / L.R + L.R * s * (cp * e1[0] + sp * e2[0]);
+  out.y = (c * a[1]) / L.R + L.R * s * (cp * e1[1] + sp * e2[1]);
+  out.z = (c * a[2]) / L.R + L.R * s * (cp * e1[2] + sp * e2[2]);
+}
+
+/** Croisements de segments (sans compter ceux qui partagent une extrémité). `pt(i)` rend [x, y]. */
+export function countCrossings(pts, edges) {
+  let count = 0;
+  const seg = edges.map(([a, b]) => [a, b, pts[a].x, pts[a].y, pts[b].x, pts[b].y]);
+  const o = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+  for (let i = 0; i < seg.length; i += 1) {
+    const s = seg[i];
+    for (let j = i + 1; j < seg.length; j += 1) {
+      const t = seg[j];
+      if (s[0] === t[0] || s[0] === t[1] || s[1] === t[0] || s[1] === t[1]) continue;
+      if (Math.max(s[2], s[4]) < Math.min(t[2], t[4]) || Math.max(t[2], t[4]) < Math.min(s[2], s[4])) continue;
+      if (Math.max(s[3], s[5]) < Math.min(t[3], t[5]) || Math.max(t[3], t[5]) < Math.min(s[3], s[5])) continue;
+      if (o(s[2], s[3], s[4], s[5], t[2], t[3]) * o(s[2], s[3], s[4], s[5], t[4], t[5]) < 0 && o(t[2], t[3], t[4], t[5], s[2], s[3]) * o(t[2], t[3], t[4], t[5], s[4], s[5]) < 0) count += 1;
+    }
+  }
+  return count;
+}
+
+const GROW_RING = 0.12; // s de retard par couronne, à l'ouverture
+const GROW_DUR = 0.8; // s pour qu'une note rejoigne sa couronne
+const GROW_MAX = 0.6; // retard maximal
+const DRIFT = 3; // unités du monde (quelques pixels) : amplitude maximale de la dérive d'une note
+const DEG = 180 / Math.PI;
+const ease = (t) => 1 - (1 - t) ** 3;
+const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${clamp(a, 0, 1)})`;
+
+/** [r, g, b] d'une couleur CSS quelconque : le canvas la normalise en #rrggbb. */
+function toRgb(ctx, css) {
+  ctx.fillStyle = "#000000";
+  ctx.fillStyle = css;
+  const s = ctx.fillStyle;
+  if (s[0] === "#") return [parseInt(s.slice(1, 3), 16), parseInt(s.slice(3, 5), 16), parseInt(s.slice(5, 7), 16)];
+  const m = s.match(/[\d.]+/g) || [0, 0, 0];
+  return [+m[0], +m[1], +m[2]];
 }
 
 let current = null; // le graphe monté : { el, stop }
@@ -153,7 +581,7 @@ function saveDim(dim) {
 }
 
 function newLayout() {
-  return { alpha: 1, userMoved: false, fitted: false };
+  return { userMoved: false, fitted: false };
 }
 
 class Graph {
@@ -165,7 +593,7 @@ class Graph {
     this.nodes = [];
     this.edges = [];
     this.bySlug = new Map();
-    this.pos = { 2: [], 3: [] }; // les coordonnées de chaque disposition
+    this.pos = { 2: [], 3: [] }; // les coordonnées de chaque disposition (place calculée, plus dérive)
     this.layouts = { 2: newLayout(), 3: newLayout() };
     this.fitScale = { 2: 1 }; // 2D : l'échelle du dernier cadrage, référence du zoom
     this.dim = readDim();
@@ -189,6 +617,13 @@ class Graph {
     this.dirty = false;
     this.stopped = false;
     this.reduced = false;
+    this.time = 0; // secondes, mises à jour par la boucle
+    this.hoverT = 0; // instant où le survol a changé (le trait du survol se dessine depuis la note)
+    this._hover = null;
+    this.animated = false; // vrai : la boucle tourne même en 2D (ouverture, dérive)
+    this.grow = 0; // secondes depuis l'ouverture
+    this.growEnd = GROW_MAX + GROW_DUR;
+    this.path = new Float32Array(2 * 17); // le tracé d'un lien courbe
     this.step = null; // l'image suivante de la boucle d'animation
     this.listeners = [];
     this.probes = [];
@@ -236,8 +671,7 @@ class Graph {
     if (this.stopped) return;
     this.sayHelp();
     if (this.reduced) {
-      // Pas d'animation : la disposition est calculée d'un coup.
-      this.settle();
+      // Pas d'animation : la disposition est posée d'un coup.
       this.draw();
     } else {
       this.loop();
@@ -288,13 +722,12 @@ class Graph {
     if (nodes.length > MAX_NODES) {
       nodes = [...nodes].sort((a, b) => (b.degre || 0) - (a.degre || 0)).slice(0, MAX_NODES);
     }
-    const n = nodes.length;
-    nodes.forEach((node, i) => this.addNode(node.slug, node.title, node.type, !!node.epinglee, i));
+    nodes.forEach((node) => this.addNode(node.slug, node.title, node.type, !!node.epinglee));
     // Un lien vers une note absente : un nœud creux, qui n'ouvre rien.
     for (const [from, to] of links) {
       for (const slug of [from, to]) {
         if (!this.bySlug.has(slug) && this.nodes.length < MAX_NODES + 200) {
-          this.addNode(slug, slug, MISSING, false, this.nodes.length);
+          this.addNode(slug, slug, MISSING, false);
         }
       }
     }
@@ -313,19 +746,42 @@ class Graph {
       a.degree += 1;
       b.degree += 1;
     }
-    this.nodes.forEach((node) => {
-      node.radius = 4.5 + Math.sqrt(node.degree) * 1.7 + (node.pinned ? 1 : 0);
-    });
-    // Tous les nœuds, notes absentes comprises, sur la sphère de départ.
-    this.sphereR = sphereRadius(this.nodes.length);
-    this.nodes.forEach((node, i) => Object.assign(node.p3, fibonacciPoint(i, this.nodes.length, this.sphereR)));
+    this.arrange();
   }
 
-  addNode(slug, title, type, pinned, i) {
-    // Départ stable d'un chargement à l'autre : spirale en 2D (la sphère de
-    // Fibonacci de la 3D est posée à la fin de `load`).
-    const angle = i * 2.399963;
-    const r2 = 26 * Math.sqrt(i + 1);
+  /** Calcule la disposition (une fois) et pose les notes ; sans mouvement réduit, elles partent de leur ancre. */
+  arrange() {
+    const { nodes } = this;
+    const { yaw, pitch } = this.cam; // la plus grosse constellation arrive face à la caméra de départ
+    const seed = nodes.map((node) => hashSlug(node.slug));
+    const L = (this.L = constellationLayout(
+      {
+        degree: nodes.map((node) => node.degree),
+        pinned: nodes.map((node) => node.pinned),
+        missing: nodes.map((node) => node.type === MISSING),
+        edges: this.edges.map(([a, b]) => [a.index, b.index]),
+        seed,
+      },
+      { face: [-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)] },
+    ));
+    this.sphereR = L.R;
+    nodes.forEach((node, i) => {
+      Object.assign(node.p2, L.p2[i]);
+      Object.assign(node.p3, L.p3[i]);
+      node.anchor = !!L.isAnchor[i];
+      node.k = 1; // fraction de l'étalement d'ouverture
+      node.off = null; // décalage laissé par un glisser (2D)
+      // Vitesses (rad/s) et phases de la dérive : propres à chaque note.
+      node.drift = [0.25 + 0.5 * unit(seed[i], 3), 0.25 + 0.5 * unit(seed[i], 4), 6.283 * unit(seed[i], 5), 6.283 * unit(seed[i], 6)];
+      node.radius = node.type === MISSING ? 3 : Math.min(11, 2.2 + 1.5 * Math.sqrt(node.degree)); // grossit avec les liens
+    });
+    this.edges.forEach((e) => (e.cross = L.group[e[0].index] !== L.group[e[1].index]));
+    this.fit(); // cadre sur la disposition finale, avant de replier les notes sur leurs ancres
+    if (this.reduced) this.grow = this.growEnd;
+    else this.spread();
+  }
+
+  addNode(slug, title, type, pinned) {
     const node = {
       index: this.nodes.length,
       slug,
@@ -334,10 +790,9 @@ class Graph {
       pinned,
       degree: 0,
       radius: 5,
-      fixed: false,
       side: "r", // où l'étiquette s'est posée la dernière fois
-      p2: { x: Math.cos(angle) * r2, y: Math.sin(angle) * r2, z: 0, vx: 0, vy: 0, vz: 0 },
-      p3: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 },
+      p2: { x: 0, y: 0, z: 0 },
+      p3: { x: 0, y: 0, z: 0 },
       // Cache de la projection à l'écran (voir `projectAll`).
       sx: 0,
       sy: 0,
@@ -360,7 +815,7 @@ class Graph {
     // les variables du thème et de l'espace, la lecture donne un rgb() que le
     // canvas comprend.
     this.probeFor = {};
-    for (const name of ["white", "accent", MISSING, "text", "muted", "line", "surface"]) {
+    for (const name of ["accent", MISSING, "text", "muted", "line", "surface"]) {
       const probe = document.createElement("span");
       probe.className = `mem-probe mem-ink-${name}`;
       probe.setAttribute("aria-hidden", "true");
@@ -377,6 +832,11 @@ class Graph {
     }
     colors.font = getComputedStyle(this.el).fontFamily || "sans-serif";
     this.colors = colors;
+    // Les mêmes couleurs en [r, g, b], pour les transparences : accent de l'espace, texte, discret.
+    this.A = toRgb(this.ctx, colors.accent);
+    this.T = toRgb(this.ctx, colors.text);
+    this.M = toRgb(this.ctx, colors[MISSING]);
+    this.mono = getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace";
   }
 
   // ------------------------------------------------------------ Taille
@@ -427,135 +887,47 @@ class Graph {
     if (!this.nodes.length) return;
     this.sayHelp();
     this.lastInput = performance.now();
-    if (this.reduced) {
-      this.settle();
-      this.draw();
-    } else {
-      this.fit();
-      this.requestDraw();
-    }
-  }
-
-  // ------------------------------------------------------------ Simulation
-
-  /** Poids du rappel vers le centre sur chaque axe : plus faible sur le grand
-   *  côté du cadre, pour que la disposition le remplisse au lieu de se tasser
-   *  en rond au milieu. */
-  gravity() {
-    const m = Math.min(this.width, this.height);
-    return [GRAVITY * (m / this.width) ** 3.5, GRAVITY * (m / this.height) ** 3.5];
-  }
-
-  tick(dim) {
-    const P = this.pos[dim];
-    const layout = this.layouts[dim];
-    const three = dim === 3;
-    const n = P.length;
-    const alpha = layout.alpha;
-    const range2 = REPULSION_RANGE * REPULSION_RANGE;
-    const repulsion = three ? SPHERE_REPULSION : REPULSION;
-    for (let i = 0; i < n; i += 1) {
-      const a = P[i];
-      for (let j = i + 1; j < n; j += 1) {
-        const b = P[j];
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
-        let dz = three ? a.z - b.z : 0;
-        let d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > range2) continue;
-        if (d2 < 1) {
-          // Deux nœuds au même endroit : on les écarte un peu au hasard.
-          dx = Math.random() - 0.5;
-          dy = Math.random() - 0.5;
-          dz = three ? Math.random() - 0.5 : 0;
-          d2 = dx * dx + dy * dy + dz * dz + 0.01;
-        }
-        const d = Math.sqrt(d2);
-        const force = (repulsion * alpha) / (d2 + 30);
-        const fx = (dx / d) * force;
-        const fy = (dy / d) * force;
-        const fz = (dz / d) * force;
-        a.vx += fx;
-        a.vy += fy;
-        a.vz += fz;
-        b.vx -= fx;
-        b.vy -= fy;
-        b.vz -= fz;
-      }
-    }
-    const key = three ? "p3" : "p2";
-    const pull = Math.max(alpha, 0.15);
-    for (const [na, nb] of this.edges) {
-      const a = na[key];
-      const b = nb[key];
-      const dx = b.x - a.x;
-      const dy = b.y - a.y;
-      const dz = three ? b.z - a.z : 0;
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
-      const rest = three ? SPHERE_REST * this.sphereR : REST + Math.sqrt(na.degree + nb.degree) * 4;
-      const spring = three ? SPRING / Math.max(1, Math.sqrt(na.degree * nb.degree) / SPHERE_DEGREE) : SPRING;
-      const force = (d - rest) * spring * pull;
-      const fx = (dx / d) * force;
-      const fy = (dy / d) * force;
-      const fz = (dz / d) * force;
-      a.vx += fx;
-      a.vy += fy;
-      a.vz += fz;
-      b.vx -= fx;
-      b.vy -= fy;
-      b.vz -= fz;
-    }
-    if (three) {
-      // Ni rappel ni recentrage : la sphère fixe la place des nœuds.
-      for (const p of P) {
-        p.vx *= DAMPING;
-        p.vy *= DAMPING;
-        p.vz *= DAMPING;
-        p.x += p.vx;
-        p.y += p.vy;
-        p.z += p.vz;
-        projectOnSphere(p, this.sphereR);
-      }
-      layout.alpha *= COOLING;
-      return;
-    }
-    const [gx, gy] = this.gravity();
-    let cx = 0;
-    let cy = 0;
-    for (let i = 0; i < n; i += 1) {
-      const p = P[i];
-      p.vx -= p.x * gx * pull;
-      p.vy -= p.y * gy * pull;
-      if (this.nodes[i].fixed) {
-        p.vx = 0;
-        p.vy = 0;
-        p.vz = 0;
-      } else {
-        p.vx *= DAMPING;
-        p.vy *= DAMPING;
-        p.x += p.vx;
-        p.y += p.vy;
-      }
-      cx += p.x;
-      cy += p.y;
-    }
-    // Recentrage : la disposition reste autour de l'origine.
-    if (n) {
-      cx /= n;
-      cy /= n;
-      for (const p of P) {
-        p.x -= cx;
-        p.y -= cy;
-      }
-    }
-    layout.alpha *= COOLING;
-  }
-
-  /** Pose la disposition courante d'un coup (mouvement réduit), puis la cadre. */
-  settle() {
-    const layout = this.layout();
-    for (let i = 0; i < 500 && layout.alpha > SETTLED; i += 1) this.tick(this.dim);
     this.fit();
+    if (this.grow < this.growEnd) this.spread();
+    this.requestDraw();
+  }
+
+  // ------------------------------------------------------------ Mouvement
+
+  /** Pose les notes : étalement d'ouverture selon `this.grow` (secondes ; fin : place exacte), plus une dérive lente
+   *  de quelques pixels autour de la place (deux sinus par axe, vitesse et phase propres à la note), absente en
+   *  mouvement réduit. */
+  spread() {
+    const { L, nodes, dim } = this;
+    const done = this.grow >= this.growEnd;
+    const t = this.time;
+    nodes.forEach((node, i) => {
+      node.k = done ? 1 : ease(clamp((this.grow - Math.min(GROW_MAX, GROW_RING * (L.ring[i] - 1))) / GROW_DUR, 0, 1));
+      const p = dim === 3 ? node.p3 : node.p2;
+      placeNode(L, i, node.k, dim, p);
+      if (dim === 2 && node.off) {
+        p.x += node.off.x;
+        p.y += node.off.y;
+      }
+      if (this.reduced || (this.drag?.kind === "node" && node === this.drag.node)) return;
+      const [wx, wy, fx, fy] = node.drift;
+      const a = (DRIFT / 1.5) * node.k;
+      p.x += a * (Math.sin(wx * t + fx) + 0.5 * Math.sin(2.3 * wy * t + fy));
+      p.y += a * (Math.sin(wy * t + fy) + 0.5 * Math.sin(1.7 * wx * t + fx + 1));
+      if (dim === 3) p.z += a * (Math.sin(0.8 * (wx + wy) * t + fx + fy) + 0.5 * Math.sin(1.3 * wx * t + fy));
+    });
+  }
+
+  /** Chaque image : l'ouverture, la dérive, et l'instant où le survol change. */
+  update(dt) {
+    if (this.hover !== this._hover) {
+      this._hover = this.hover;
+      this.hoverT = this.time;
+    }
+    const growing = this.grow < this.growEnd;
+    if (growing) this.grow += dt;
+    if (growing || !this.reduced) this.spread();
+    this.animated = growing || !this.reduced; // la dérive garde la boucle en marche, sauf en mouvement réduit
   }
 
   // ------------------------------------------------------------ Cadrage
@@ -684,18 +1056,11 @@ class Graph {
       this.frame += 1;
       const dt = this.last ? Math.min((now - this.last) / 1000, 0.05) : 0.016;
       this.last = now;
+      this.time = now / 1000;
+      this.update(dt);
       const layout = this.layout();
-      const simulating = layout.alpha > SETTLED;
-      let draw = this.dirty;
-      if (simulating) {
-        // Deux pas par image : la disposition se pose plus vite.
-        this.tick(this.dim);
-        this.tick(this.dim);
-        // Pendant que ça bouge, et une dernière fois à la fin, on garde le
-        // tout dans le cadre.
-        if (!layout.userMoved && (this.frame % 4 === 0 || layout.alpha <= SETTLED)) this.fit();
-        draw = true;
-      } else if (!layout.fitted && !layout.userMoved) {
+      let draw = this.dirty || this.animated;
+      if (!layout.fitted && !layout.userMoved) {
         this.fit();
         draw = true;
       }
@@ -709,9 +1074,9 @@ class Graph {
         this.draw();
       }
       // En 3D la boucle tourne tant que le graphe est dans la page (rotation) ;
-      // en 2D, la disposition posée et rien en cours, elle s'arrête jusqu'à la
-      // prochaine interaction (`requestDraw`).
-      if (simulating || this.dim === 3 || this.drag) this.raf = requestAnimationFrame(this.step);
+      // en 2D, tant que quelque chose bouge (ouverture, dérive) ; en mouvement
+      // réduit elle ne démarre pas (`requestDraw` dessine tout de suite).
+      if (this.animated || this.dim === 3 || this.drag) this.raf = requestAnimationFrame(this.step);
     };
     this.raf = requestAnimationFrame(this.step);
   }
@@ -759,19 +1124,6 @@ class Graph {
     } else if (!this.raf) {
       this.raf = requestAnimationFrame(this.step);
     }
-  }
-
-  /** Relance la simulation (un nœud déplacé en 2D). */
-  wake() {
-    const layout = this.layouts[2];
-    if (this.step) {
-      layout.alpha = Math.max(layout.alpha, 0.35);
-    } else {
-      // Mouvement réduit : quelques pas d'un coup, sans animation.
-      layout.alpha = 0.35;
-      for (let i = 0; i < 40; i += 1) this.tick(2);
-    }
-    this.requestDraw();
   }
 
   // ------------------------------------------------------------ Projection
@@ -863,7 +1215,7 @@ class Graph {
     for (const node of this.nodes) if (!node.hidden) items.push({ z: three ? node.sz : 0, node });
     if (three) items.sort((a, b) => a.z - b.z);
 
-    if (three) this.drawRing();
+    this.drawBackground();
     ctx.lineWidth = 1;
     for (const item of items) {
       if (item.edge) this.drawEdge(item.edge, hover, three);
@@ -877,15 +1229,9 @@ class Graph {
     ctx.lineJoin = "round";
     ctx.lineWidth = 3;
     const tooltip = hover ? this.tooltipBox(hover) : null;
-    for (const label of this.placeLabels(hover, near, tooltip)) {
-      const node = label.node;
-      ctx.globalAlpha = this.nodeAlpha(node, hover, near, three);
-      ctx.textAlign = label.align;
-      ctx.strokeStyle = colors.surface;
-      ctx.strokeText(label.text, label.tx, label.ty);
-      ctx.fillStyle = hover && near.has(node) ? colors.text : colors.muted;
-      ctx.fillText(label.text, label.tx, label.ty);
-    }
+    for (const label of this.placeLabels(hover, near, tooltip)) this.drawLabel(label, hover, near, three);
+    ctx.font = `${LABEL_FONT}px ${colors.font}`; // la bulle reprend la police des étiquettes de base
+    this.drawForeground();
     ctx.globalAlpha = 1;
     ctx.textAlign = "left";
     if (tooltip) this.drawTooltip(tooltip);
@@ -897,155 +1243,279 @@ class Graph {
     return alpha;
   }
 
-  /** En 3D, un cercle posé à plat au milieu de la scène (le plan horizontal) : un
-   *  repère qui donne l'inclinaison et la rotation, plus pâle au fond. */
-  drawRing() {
-    const { ctx, colors, cam } = this;
-    let radius = 1;
-    for (const p of this.pos[3]) radius = Math.max(radius, Math.hypot(p.x, p.z));
-    radius *= 0.72;
-    const f = this.focal();
-    const near = cam.R * NEAR;
-    const sy = Math.sin(cam.yaw);
-    const cy = Math.cos(cam.yaw);
-    const sp = Math.sin(cam.pitch);
-    const cp = Math.cos(cam.pitch);
-    const steps = 72;
-    let prev = null;
-    ctx.strokeStyle = colors.muted;
+  /** Fond : en 3D le graticule de la sphère (6 méridiens, 5 parallèles, moitié avant plus nette), en 2D un papier
+   *  millimétré en croix discrètes. */
+  drawBackground() {
+    const { ctx, width: w, height: h } = this;
     ctx.lineWidth = 1;
-    for (let k = 0; k <= steps; k += 1) {
-      const angle = (k / steps) * Math.PI * 2;
-      const x = Math.cos(angle) * radius;
-      const z = Math.sin(angle) * radius;
-      const x1 = x * cy + z * sy;
-      const z1 = -x * sy + z * cy;
-      const y2 = z1 * sp;
-      const z2 = z1 * cp;
-      const d = cam.dist - z2;
-      if (d < near) {
-        prev = null;
-        continue;
+    if (this.dim === 3) {
+      const R = this.sphereR * 1.04;
+      const front = new Path2D();
+      const back = new Path2D();
+      const line = (f) => {
+        let prev = null;
+        for (let i = 0; i <= 48; i += 1) {
+          const p = f(i / 48);
+          const q = this.proj3(p[0] * R, p[1] * R, p[2] * R);
+          if (prev && !q[3] && !prev[3]) {
+            const path = (q[2] + prev[2]) / 2 > 0 ? front : back;
+            path.moveTo(prev[0], prev[1]);
+            path.lineTo(q[0], q[1]);
+          }
+          prev = q;
+        }
+      };
+      for (let k = 0; k < 6; k += 1) {
+        line((t) => {
+          const a = (k / 6) * Math.PI;
+          const la = (t - 0.5) * Math.PI;
+          return [Math.cos(la) * Math.cos(a), Math.sin(la), Math.cos(la) * Math.sin(a)];
+        });
       }
-      const point = [this.width / 2 + cam.x + (x1 * f) / d, this.height / 2 + cam.y + (y2 * f) / d, z2];
-      if (prev) {
-        ctx.globalAlpha = 0.05 + 0.2 * clamp((point[2] / cam.R + 1) / 2, 0, 1);
-        ctx.beginPath();
-        ctx.moveTo(prev[0], prev[1]);
-        ctx.lineTo(point[0], point[1]);
-        ctx.stroke();
+      for (let k = -2; k <= 2; k += 1) {
+        line((t) => {
+          const la = (k / 6) * Math.PI;
+          const a = t * Math.PI * 2;
+          return [Math.cos(la) * Math.cos(a), Math.sin(la), Math.cos(la) * Math.sin(a)];
+        });
       }
-      prev = point;
+      ctx.strokeStyle = rgba(this.T, 0.05);
+      ctx.stroke(back);
+      ctx.strokeStyle = rgba(this.T, 0.13);
+      ctx.stroke(front);
+    } else {
+      const g = 48;
+      const p = new Path2D();
+      const ox = (((this.view.x + w / 2) % g) + g) % g;
+      const oy = (((this.view.y + h / 2) % g) + g) % g;
+      for (let x = ox; x < w; x += g) {
+        for (let y = oy; y < h; y += g) {
+          p.moveTo(x - 3, y);
+          p.lineTo(x + 3, y);
+          p.moveTo(x, y - 3);
+          p.lineTo(x, y + 3);
+        }
+      }
+      ctx.strokeStyle = rgba(this.T, 0.16);
+      ctx.stroke(p);
     }
+  }
+
+  /** Cadre d'instrument : quatre angles et la lecture de la caméra. */
+  drawForeground() {
+    const { ctx, width: w, height: h } = this;
+    const m = 14;
+    const len = 10;
+    ctx.globalAlpha = 0.55;
+    ctx.strokeStyle = rgba(this.T, 1);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const [x, y, sx, sy] of [[m, m, 1, 1], [w - m, m, -1, 1], [m, h - m, 1, -1], [w - m, h - m, -1, -1]]) {
+      ctx.moveTo(x, y + sy * len);
+      ctx.lineTo(x, y);
+      ctx.lineTo(x + sx * len, y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = this.colors.muted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    ctx.font = `10.5px ${this.mono}`;
+    ctx.letterSpacing = "1px";
+    const az = (((this.cam.yaw * DEG) % 360) + 360) % 360;
+    const el = this.cam.pitch * DEG;
+    const zoom = this.zoomRel().toFixed(2);
+    ctx.fillText(this.dim === 3 ? `AZ ${az.toFixed(0).padStart(3, "0")}°   EL ${el.toFixed(0).padStart(2, "0")}°   ×${zoom}` : `PLAN   ×${zoom}`, m + 8, h - m - 8);
+    ctx.letterSpacing = "0px";
+    ctx.textBaseline = "middle";
     ctx.globalAlpha = 1;
   }
 
-  drawEdge([a, b], hover, three) {
-    const { ctx, colors } = this;
-    const lit = hover && (a === hover || b === hover);
-    ctx.strokeStyle = lit ? colors.accent : colors.muted;
-    let alpha = lit ? 0.95 : 0.34;
-    ctx.lineWidth = 1;
-    if (three) {
-      // Plus pâle et plus fin au fond, plus net devant.
-      const near = (this.depth(a) + this.depth(b)) / 2;
-      alpha *= 0.3 + 0.7 * near;
-      ctx.lineWidth = 0.6 + 0.8 * near;
+  /** Projection d'un point du monde avec la caméra courante (même calcul que `projectAll`). */
+  proj3(x, y, z) {
+    const { sy, cy, sp, cp } = this.rot;
+    const { cam } = this;
+    const x1 = x * cy + z * sy;
+    const z1 = -x * sy + z * cy;
+    const y2 = y * cp + z1 * sp;
+    const z2 = -y * sp + z1 * cp;
+    const near = cam.R * NEAR;
+    const k = this.focal() / Math.max(cam.dist - z2, near);
+    return [this.width / 2 + cam.x + x1 * k, this.height / 2 + cam.y + y2 * k, z2, cam.dist - z2 < near];
+  }
+
+  proj2(x, y) {
+    const { view } = this;
+    return [x * view.scale * view.ax + this.width / 2 + view.x, y * view.scale + this.height / 2 + view.y, 0, false];
+  }
+
+  /** Le chemin d'un lien de `from` à `to`, dans this.path ; rend le nombre de points. Droit dans une constellation ;
+   *  entre deux constellations : en 3D un arc qui longe la sphère, en 2D une courbe qui s'écarte du centre. */
+  trace(from, to, cross, three) {
+    const P = this.path;
+    if (!cross) {
+      P[0] = from.sx;
+      P[1] = from.sy;
+      P[2] = to.sx;
+      P[3] = to.sy;
+      return 2;
     }
-    if (hover && !lit) alpha *= 0.35;
+    const N = 16;
+    if (three) {
+      const a = from.p3;
+      const b = to.p3;
+      const R = this.L.R;
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const mz = (a.z + b.z) / 2;
+      const m = Math.hypot(mx, my, mz) || 1;
+      // Le milieu de l'arc est sur la sphère.
+      const cx = (2 * R * mx) / m - mx;
+      const cy = (2 * R * my) / m - my;
+      const cz = (2 * R * mz) / m - mz;
+      for (let k = 0; k <= N; k += 1) {
+        const t = k / N;
+        const u = 1 - t;
+        const w0 = u * u;
+        const w1 = 2 * u * t;
+        const w2 = t * t;
+        const q = this.proj3(w0 * a.x + w1 * cx + w2 * b.x, w0 * a.y + w1 * cy + w2 * b.y, w0 * a.z + w1 * cz + w2 * b.z);
+        P[2 * k] = q[0];
+        P[2 * k + 1] = q[1];
+      }
+      return N + 1;
+    }
+    const [ox, oy] = this.proj2(0, 0);
+    const mx = (from.sx + to.sx) / 2;
+    const my = (from.sy + to.sy) / 2;
+    let nx = -(to.sy - from.sy) * 0.18;
+    let ny = (to.sx - from.sx) * 0.18;
+    // Du côté extérieur.
+    if ((mx + nx - ox) ** 2 + (my + ny - oy) ** 2 < (mx - nx - ox) ** 2 + (my - ny - oy) ** 2) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const cx = mx + nx;
+    const cy = my + ny;
+    for (let k = 0; k <= N; k += 1) {
+      const t = k / N;
+      const u = 1 - t;
+      P[2 * k] = u * u * from.sx + 2 * u * t * cx + t * t * to.sx;
+      P[2 * k + 1] = u * u * from.sy + 2 * u * t * cy + t * t * to.sy;
+    }
+    return N + 1;
+  }
+
+  drawEdge(edge, hover, three) {
+    const { ctx } = this;
+    const [a, b] = edge;
+    const lit = hover && (a === hover || b === hover);
+    const depth = three ? (this.depth(a) + this.depth(b)) / 2 : 1;
+    const [from, to] = lit && b === hover ? [b, a] : [a, b];
+    let alpha = (lit ? 0.95 : edge.cross ? 0.2 : 0.38) * (0.25 + 0.75 * depth);
+    if (hover && !lit) alpha *= 0.3;
+    if (this.grow < this.growEnd) alpha *= 0.2 + 0.8 * Math.min(a.k, b.k); // les liens apparaissent avec les notes
     ctx.globalAlpha = alpha;
+    ctx.strokeStyle = rgba(lit ? this.A : this.T, 1); // le lien mis en valeur prend l'accent de l'espace
+    ctx.lineWidth = lit ? 1.4 : edge.cross ? 0.6 : 0.8;
+    // Le trait du survol se dessine depuis la note visée (0,35 s) ; sans mouvement, tout de suite.
+    const p = lit && !this.reduced ? clamp((this.time - this.hoverT) / 0.35, 0, 1) : 1;
+    const n = this.trace(from, to, edge.cross, three);
+    const P = this.path;
+    const last = (n - 1) * p;
+    const whole = Math.floor(last);
     ctx.beginPath();
-    if (three) this.traceArc(a.p3, b.p3);
-    else {
-      ctx.moveTo(a.sx, a.sy);
-      ctx.lineTo(b.sx, b.sy);
+    ctx.moveTo(P[0], P[1]);
+    for (let k = 1; k <= whole; k += 1) ctx.lineTo(P[2 * k], P[2 * k + 1]);
+    if (whole < n - 1) {
+      const f = last - whole;
+      ctx.lineTo(P[2 * whole] + (P[2 * whole + 2] - P[2 * whole]) * f, P[2 * whole + 1] + (P[2 * whole + 3] - P[2 * whole + 1]) * f);
     }
     ctx.stroke();
   }
 
-  /** Trace en 3D l'arc de grand cercle qui relie deux points de la sphère, sur le
-   *  chemin courant : chaque point est projeté comme les nœuds (même rotation,
-   *  même perspective), et le tracé s'interrompt là où un point passe sous le
-   *  plan proche. */
-  traceArc(pa, pb) {
-    const { ctx, cam } = this;
-    const { sy, cy, sp, cp } = this.rot;
-    const f = this.focal();
-    const near = cam.R * NEAR;
-    const R = this.sphereR;
-    const la = Math.hypot(pa.x, pa.y, pa.z) || 1;
-    const lb = Math.hypot(pb.x, pb.y, pb.z) || 1;
-    const u = [pa.x / la, pa.y / la, pa.z / la];
-    const v = [pb.x / lb, pb.y / lb, pb.z / lb];
-    const dot = clamp(u[0] * v[0] + u[1] * v[1] + u[2] * v[2], -1, 1);
-    const angle = Math.acos(dot);
-    // w : la direction, perpendiculaire à u, dans laquelle l'arc s'éloigne de u.
-    // Deux points confondus : rien à courber ; antipodaux : tout grand cercle
-    // convient, on en prend un.
-    let w = [v[0] - dot * u[0], v[1] - dot * u[1], v[2] - dot * u[2]];
-    let wl = Math.hypot(w[0], w[1], w[2]);
-    if (wl < 1e-6 && dot < 0) {
-      w = Math.abs(u[0]) < 0.9 ? [0, u[2], -u[1]] : [-u[2], 0, u[0]];
-      wl = Math.hypot(w[0], w[1], w[2]);
+  /** Étoile à quatre branches concaves. */
+  star(x, y, R, r) {
+    const { ctx } = this;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i += 1) {
+      const a = (i * Math.PI) / 4 - Math.PI / 2;
+      const rr = i % 2 ? r : R;
+      if (i) ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+      else ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
     }
-    const steps = wl < 1e-6 ? 1 : clamp(Math.ceil(angle / ARC_STEP), 1, ARC_MAX);
-    let pen = false;
-    for (let k = 0; k <= steps; k += 1) {
-      let x = pa.x;
-      let y = pa.y;
-      let z = pa.z;
-      if (wl >= 1e-6) {
-        const c = Math.cos((k / steps) * angle) * R;
-        const s = (Math.sin((k / steps) * angle) * R) / wl;
-        x = u[0] * c + w[0] * s;
-        y = u[1] * c + w[1] * s;
-        z = u[2] * c + w[2] * s;
-      } else if (k === steps) {
-        x = pb.x;
-        y = pb.y;
-        z = pb.z;
+    ctx.closePath();
+  }
+
+  /** Une note : un point dont la taille suit le nombre de liens, une étoile à l'accent de l'espace si elle est
+   *  épinglée, une croix si elle est citée sans être écrite ; un anneau à l'accent marque le centre d'une constellation. */
+  drawNode(node, hover, near, three) {
+    if (node.hidden) return;
+    const { ctx } = this;
+    const { sx, sy } = node;
+    if (sx < -30 || sy < -30 || sx > this.width + 30 || sy > this.height + 30) return;
+    ctx.globalAlpha = this.nodeAlpha(node, hover, near, three) * (this.grow < this.growEnd ? 0.3 + 0.7 * node.k : 1);
+    const r = node.rpx;
+    if (node.type === MISSING) {
+      ctx.strokeStyle = rgba(this.M, 1);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx - 3, sy);
+      ctx.lineTo(sx + 3, sy);
+      ctx.moveTo(sx, sy - 3);
+      ctx.lineTo(sx, sy + 3);
+      ctx.stroke();
+    } else if (node.pinned) {
+      ctx.fillStyle = rgba(this.A, 1);
+      this.star(sx, sy, r * 1.9, r * 0.35);
+      ctx.fill();
+      ctx.strokeStyle = rgba(this.A, 0.55);
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r * 2.5, 0, 6.283);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = rgba(this.T, 1);
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(1.4, r), 0, 6.283);
+      ctx.fill();
+      if (node.anchor) {
+        ctx.strokeStyle = rgba(this.A, 0.7);
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 3.5, 0, 6.283);
+        ctx.stroke();
       }
-      const x1 = x * cy + z * sy;
-      const z1 = -x * sy + z * cy;
-      const d = cam.dist - (-y * sp + z1 * cp);
-      if (d < near) {
-        pen = false;
-        continue;
-      }
-      const sx = this.width / 2 + cam.x + (x1 * f) / d;
-      const sY = this.height / 2 + cam.y + ((y * cp + z1 * sp) * f) / d;
-      if (pen) ctx.lineTo(sx, sY);
-      else ctx.moveTo(sx, sY);
-      pen = true;
+    }
+    if (node === hover) {
+      // Un réticule à l'accent, qui tourne.
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = rgba(this.A, 1);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 5]);
+      ctx.lineDashOffset = this.reduced ? 0 : -this.time * 16;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r + 9, 0, 6.283);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
   }
 
-  drawNode(node, hover, near, three) {
+  /** Les étiquettes sont parcimonieuses : épinglées, centres de constellation, voisins du survol. */
+  drawLabel(label, hover, near, three) {
+    const node = label.node;
     const { ctx, colors } = this;
-    const { sx, sy } = node;
-    if (node.hidden) return;
-    if (sx < -30 || sy < -30 || sx > this.width + 30 || sy > this.height + 30) return;
-    const r = node.rpx;
     ctx.globalAlpha = this.nodeAlpha(node, hover, near, three);
-    ctx.beginPath();
-    ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    if (node.type === MISSING) {
-      // Citée mais pas écrite : un rond creux en pointillé, gris.
-      ctx.setLineDash([3, 3]);
-      ctx.lineWidth = 1.5;
-      ctx.strokeStyle = node === hover ? colors.text : colors[MISSING];
-      ctx.stroke();
-      ctx.setLineDash([]);
-    } else {
-      // Note ordinaire : rond blanc cerclé de la couleur de l'espace ;
-      // épinglée : pleine de cette couleur.
-      ctx.fillStyle = node.pinned ? colors.accent : colors.white;
-      ctx.fill();
-      ctx.lineWidth = node === hover ? 3 : 2;
-      ctx.strokeStyle = node === hover ? colors.text : colors.accent;
-      ctx.stroke();
-    }
-    ctx.lineWidth = 1;
+    ctx.font = `10.5px ${this.mono}`;
+    ctx.letterSpacing = "1.2px";
+    ctx.textAlign = label.align;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = colors.surface;
+    const text = label.text.toUpperCase();
+    ctx.strokeText(text, label.tx, label.ty);
+    ctx.fillStyle = hover && near.has(node) ? colors.text : colors.muted;
+    ctx.fillText(text, label.tx, label.ty);
+    ctx.letterSpacing = "0px";
   }
 
   // ------------------------------------------------------------ Étiquettes
@@ -1055,7 +1525,7 @@ class Graph {
     if (node.labelFont !== font) {
       node.labelText =
         node.title.length > LABEL_MAX ? `${node.title.slice(0, LABEL_MAX - 1)}…` : node.title;
-      node.labelWidth = this.ctx.measureText(node.labelText).width;
+      node.labelWidth = this.ctx.measureText(node.labelText.toUpperCase()).width;
       node.labelFont = font;
     }
     return node.labelWidth;
@@ -1069,13 +1539,14 @@ class Graph {
    *  bulle) ou au zoom (plus de place). */
   placeLabels(hover, near, tooltip) {
     const { ctx } = this;
-    ctx.font = `${LABEL_FONT}px ${this.colors.font}`;
+    ctx.font = `10.5px ${this.mono}`; // la police et l'espacement de `drawLabel`, pour mesurer juste
+    ctx.letterSpacing = "1.2px";
     const W = this.width;
     const H = this.height;
     const h = LABEL_FONT + 3;
     const three = this.dim === 3;
     const visible = this.nodes.filter(
-      (n) => !n.hidden && n.sx >= 0 && n.sx <= W && n.sy >= 0 && n.sy <= H && (!hover || near.has(n)),
+      (n) => !n.hidden && n.sx >= 0 && n.sx <= W && n.sy >= 0 && n.sy <= H && (hover ? near.has(n) : n.pinned || n.anchor),
     );
     const weight = (n) =>
       (n === hover ? 1e6 : 0) +
@@ -1128,6 +1599,7 @@ class Graph {
         break;
       }
     }
+    ctx.letterSpacing = "0px";
     return placed;
   }
 
@@ -1300,7 +1772,6 @@ class Graph {
           node && !sideways
             ? { kind: "node", node, moved: false, px, py }
             : { kind: "pan", moved: false, px, py, x: this.view.x, y: this.view.y };
-        if (this.drag.kind === "node") node.fixed = true;
       }
       this.requestDraw();
     });
@@ -1362,8 +1833,14 @@ class Graph {
       if (drag?.kind === "node") {
         if (Math.hypot(px - drag.px, py - drag.py) > CLICK_SLOP) drag.moved = true;
         if (drag.moved) {
-          [drag.node.p2.x, drag.node.p2.y] = this.toWorld2(px, py);
-          this.wake();
+          // La note suit le doigt ; elle garde ce décalage par rapport à sa place calculée.
+          const [wx, wy] = this.toWorld2(px, py);
+          const base = { x: 0, y: 0 };
+          placeNode(this.L, drag.node.index, drag.node.k, 2, base);
+          drag.node.off = { x: wx - base.x, y: wy - base.y };
+          drag.node.p2.x = wx;
+          drag.node.p2.y = wy;
+          this.requestDraw();
         }
         return;
       }
@@ -1394,9 +1871,8 @@ class Graph {
       this.drag = null;
       this.touched();
       if (drag?.kind === "node") {
-        drag.node.fixed = false;
         if (!drag.moved) this.open(drag.node);
-        else this.wake();
+        else this.requestDraw();
       } else if (drag?.kind === "orbit") {
         // Un glisser n'ouvre jamais une note : seulement un appui qui n'a
         // presque pas bougé. La rotation lancée continue si la main n'était

@@ -1080,10 +1080,12 @@ async fn le_graphe_json_et_la_page_du_canvas() {
         r#"<button class="mem-dim" type="button" data-mem-dim aria-pressed="false""#,
         ">2D</span>",
         ">3D</span>",
-        // La légende : contour, plein, pointillé (la couleur ne porte plus le type).
-        "contour = note",
-        "plein = épinglée",
-        "pointillé = à écrire",
+        // La légende : point, étoile, anneau, croix, trait courbe (la couleur ne porte plus le type).
+        "point = note",
+        "étoile = épinglée",
+        "anneau = centre d'une constellation",
+        "croix = à écrire",
+        "trait courbe = lien entre deux constellations",
         // Un seul pied de carte : l'aide écrite par le module, la légende, et
         // le repli sans JavaScript dans un <noscript> (pas de seconde aide).
         r#"<div class="mem-graph-foot">"#,
@@ -1104,8 +1106,8 @@ async fn le_graphe_json_et_la_page_du_canvas() {
     let module = alice.get(script).await;
     assert_eq!(module.status, StatusCode::OK);
     assert!(module.header("content-type").starts_with("text/javascript"));
-    // Le fichier servi est serré par esbuild : `export{x as mount}`.
-    assert!(module.body.contains(" as mount}"));
+    // Le fichier servi est serré par esbuild : `export{…, x as mount, …}`.
+    assert!(module.body.contains(" as mount"));
 
     // Conforme à la CSP : aucun script ni style en ligne dans la page, et la
     // politique du site n'a pas bougé (`connect-src 'self'`).
@@ -1148,13 +1150,16 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
     assert!(module.contains("localStorage"));
     assert!(module.contains("prefers-reduced-motion"));
     assert!(module.contains("data-mem-dim"));
-    // La 3D place toutes les notes sur une sphère : départ de Fibonacci, puis
-    // reprojection sur la sphère à chaque pas ; les liens y sont des arcs de grand cercle.
+    // La disposition (fonction isolée, testée par tests/js/layout.mjs) : des
+    // constellations, une sphère en 3D, des liens courbes entre constellations,
+    // une ouverture et une dérive coupées en mouvement réduit.
     for expected in [
-        "sphereRadius",
-        "fibonacciPoint",
-        "projectOnSphere(p, this.sphereR)",
-        "traceArc",
+        "export function constellationLayout",
+        "export function placeNode",
+        "trace(from, to, cross, three)",
+        "GROW_DUR",
+        "DRIFT",
+        "this.reduced",
     ] {
         assert!(module.contains(expected), "{expected}");
     }
@@ -1174,8 +1179,10 @@ async fn le_graphe_se_rebranche_a_chaque_navigation() {
         assert!(module.contains(expected), "{expected}");
     }
     assert!(!module.contains("getContext(\"webgl") && !module.contains("three.js"));
-    // La couleur de l'espace est lue à l'exécution, pas écrite en dur.
+    // La couleur de l'espace est lue à l'exécution, pas écrite en dur : étoiles,
+    // anneaux et liens mis en valeur viennent du témoin `.mem-ink-accent`.
     assert!(module.contains("mem-ink-"));
+    assert!(module.contains("rgba(this.A") && module.contains("toRgb(this.ctx, colors.accent)"));
     assert!(!module.contains("#b04a0c") && !module.contains("var(--orange)"));
     // Aucune dépendance, aucun style en ligne, aucun code évalué.
     for forbidden in [

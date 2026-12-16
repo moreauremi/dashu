@@ -103,6 +103,9 @@ jobs:
             echo "::error::static/ n'est pas à jour : lance npm run build et versionne le résultat."
             exit 1
           fi
+      # La disposition du graphe de la mémoire est une fonction pure : testée sans navigateur.
+      - name: Test JS de la disposition du graphe
+        run: node tests/js/layout.mjs
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
