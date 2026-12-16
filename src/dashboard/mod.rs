@@ -1007,3 +1007,46 @@ pub async fn quick_settings(
         files_tool: ctx.tools.is_shown("files"),
     }))
 }
+
+// ---------------------------------------------------------------------
+// Widget « Conversions »
+// ---------------------------------------------------------------------
+
+#[derive(Template)]
+#[template(path = "dashboard/_conversions.html")]
+struct ConversionsWidget {
+    jobs: crate::tools::JobsPanel,
+    /// `?w=2&h=1` à redemander tant qu'une tâche tourne (vide sans taille).
+    query: String,
+    /// Outils est affiché dans cet espace : « Convertir un fichier » y mène.
+    tool: bool,
+}
+
+/// `GET /widgets/conversions?w=2&h=1` : les conversions et compressions en
+/// cours ou finies depuis moins de 10 minutes (même liste que l'indicateur ;
+/// Perso : celles de tous les espaces). 404 sans service de conversion.
+pub async fn conversions(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(size): Query<SizeQuery>,
+) -> AppResult<Response> {
+    if state.config.work_dir.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let mut jobs = crate::tools::panel(&state, ctx.user.id, ctx.scope(false)).await?;
+    // Celles qui tournent d'abord (tri stable : les plus récentes en tête) ;
+    // `fit()` retire ce qui ne tient pas et le dit.
+    jobs.items
+        .sort_by_key(|job| !matches!(job.state.as_str(), "queued" | "running"));
+    jobs.items
+        .truncate(usize::try_from(size.items([3, 5, 9, 12], 5)).unwrap_or(5));
+    let query = size
+        .get()
+        .map(|(w, h)| format!("?w={w}&amp;h={h}"))
+        .unwrap_or_default();
+    Ok(web::html(ConversionsWidget {
+        jobs,
+        query,
+        tool: ctx.tools.is_shown("tools"),
+    }))
+}

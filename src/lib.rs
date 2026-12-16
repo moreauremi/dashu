@@ -250,6 +250,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/widgets/files", get(dashboard::recent_files))
         .route("/widgets/calendar", get(dashboard::calendar_widget))
         .route("/widgets/month", get(dashboard::month_widget))
+        .route("/widgets/conversions", get(dashboard::conversions))
         .route("/widgets/settings", get(dashboard::quick_settings))
         .route("/widgets/portfolio", get(portfolio::widget))
         .route("/dashboard/grid", get(dashboard::grid))

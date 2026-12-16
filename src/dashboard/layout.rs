@@ -28,7 +28,7 @@ pub struct Kind {
     pub link: Option<(&'static str, &'static str)>,
 }
 
-pub const KINDS: [Kind; 9] = [
+pub const KINDS: [Kind; 10] = [
     Kind {
         key: "calendar",
         title: "Calendrier",
@@ -91,6 +91,18 @@ pub const KINDS: [Kind; 9] = [
         icon: "settings",
         min_h: 1,
         link: Some(("/settings", "Réglages")),
+    },
+    // Conversions : module Outils (la page où mène le lien) ; absent sans
+    // service de conversions (voir [`hidden`]). `/jobs` est rattaché à Fichiers
+    // pour ses routes, mais ce widget ne passe pas par elles.
+    Kind {
+        key: "conversions",
+        title: "Conversions",
+        tool: "Outils",
+        module: Some("tools"),
+        icon: "convert",
+        min_h: 1,
+        link: Some(("/tools", "Outils")),
     },
     // Module Portfolio : seulement pour l'administrateur, pilote réglé
     // (voir [`hidden`]).
@@ -202,12 +214,15 @@ pub async fn cut_kinds(db: &SqlitePool, user_id: i64) -> AppResult<Vec<&'static 
 }
 
 /// Types de widgets que ce compte ne peut pas avoir : Fichiers si les
-/// fichiers ne sont pas activés, Portfolio hors de l'administrateur ou sans
+/// fichiers ne sont pas activés, Conversions sans service de conversion, Portfolio hors de l'administrateur ou sans
 /// pilote réglé, et ceux d'un module qu'il a coupé. Ni affichés, ni proposés.
 pub async fn hidden(state: &crate::AppState, user_id: i64) -> AppResult<Vec<&'static str>> {
     let mut hidden = cut_kinds(&state.db, user_id).await?;
     if state.config.files.is_none() {
         hidden.push("files");
+    }
+    if state.config.work_dir.is_none() {
+        hidden.push("conversions");
     }
     if crate::portfolio::for_user(state, user_id).await?.is_none() {
         hidden.push("portfolio");

@@ -10393,3 +10393,82 @@ ol.month-grid {
     padding-inline: 8px;
   }
 }
+
+/* Widget Conversions : la ligne de Notes (titre d'au moins 8 caractères), un
+   repère d'état, l'état en texte (toujours visible : c'est l'information) et
+   une barre fine au pied de la ligne quand la tâche tourne. */
+.dw .job-links a {
+  position: relative;
+}
+
+.dw .job-links .job-icon {
+  display: flex;
+  flex: none;
+  color: var(--text-3);
+}
+
+.dw .job-links .is-done .job-icon {
+  color: var(--green);
+}
+
+.dw .job-links .is-failed .job-icon {
+  color: var(--danger);
+}
+
+.dw .job-links .job-icon .i {
+  width: 16px;
+  height: 16px;
+}
+
+.dw .job-links .is-queued .job-icon .i,
+.dw .job-links .is-running .job-icon .i {
+  animation: spin 1.2s linear infinite;
+}
+
+.dw .job-links .job-status {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dw .job-links .is-failed .job-status {
+  color: var(--danger);
+}
+
+.dw .job-links progress {
+  position: absolute;
+  inset: auto 16px 4px;
+  width: calc(100% - 32px);
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  appearance: none;
+  background: var(--border);
+  accent-color: var(--accent);
+}
+
+.dw .job-links progress::-webkit-progress-bar {
+  background: var(--border);
+  border-radius: 2px;
+}
+
+.dw .job-links progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.dw .job-links progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw .job-links .job-icon .i {
+    animation: none !important;
+  }
+}

@@ -687,3 +687,136 @@ async fn widget_taches_vue_d_ensemble_suit_le_module_taches() {
         StatusCode::OK
     );
 }
+// ---------------------------------------------------------------------
+// Widget « Conversions »
+// ---------------------------------------------------------------------
+
+/// Une tâche de conversion du compte `user` dans l'espace `space`, mise à
+/// jour à l'instant.
+async fn job(app: &TestApp, user: i64, space: i64, name: &str, status: &str, progress: i64) {
+    sqlx::query(
+        "INSERT INTO jobs (user_id, space_id, kind, source_name, source_size, status, progress, error, created_at, updated_at)
+         VALUES (?, ?, 'convert', ?, 10, ?, ?, CASE WHEN ? = 'failed' THEN 'Fichier illisible.' END, strftime('%s','now'), strftime('%s','now'))",
+    )
+    .bind(user)
+    .bind(space)
+    .bind(name)
+    .bind(status)
+    .bind(progress)
+    .bind(status)
+    .execute(&app.state.db)
+    .await
+    .expect("tâche");
+}
+
+fn picks_conversions(body: &str) -> bool {
+    body.contains("data-dash-pick data-kind=\"conversions\"")
+}
+
+#[tokio::test]
+async fn widget_conversions_contenu_et_espaces() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let user = app.user_id(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let taff = app.space_id(ALICE, "taff").await;
+    job(&app, user, ecole, "cours.mov", "running", 47).await;
+    job(&app, user, ecole, "rapport.docx", "done", 100).await;
+    job(&app, user, taff, "devis.pdf", "failed", 0).await;
+
+    // Catalogue seulement : la disposition par défaut ne change pas.
+    let page = alice.get("/").await;
+    assert!(picks_conversions(&page.body));
+    assert!(!widgets(&page.body).iter().any(|(k, _)| k == "conversions"));
+
+    // Perso réunit tous les espaces : en cours, prête, en échec.
+    let perso = alice.get_fragment("/widgets/conversions?w=2&h=2").await;
+    assert_eq!(perso.status, StatusCode::OK);
+    for text in [
+        "cours.mov",
+        "47 %",
+        "rapport.docx",
+        "Prêt",
+        "devis.pdf",
+        "Fichier illisible.",
+    ] {
+        assert!(perso.body.contains(text), "{text} : {}", perso.body);
+    }
+    // Une tâche en cours : le fragment se redemande tout seul, à sa taille.
+    assert!(
+        perso
+            .body
+            .contains("hx-get=\"/widgets/conversions?w=2&amp;h=2\"")
+    );
+
+    // Un espace précis ne montre que les siennes.
+    let ecole_only = alice
+        .get_fragment("/e/ecole/widgets/conversions?w=2&h=2")
+        .await;
+    assert!(ecole_only.body.contains("cours.mov") && !ecole_only.body.contains("devis.pdf"));
+
+    // La taille borne le nombre de lignes.
+    let one = alice
+        .get_fragment("/e/perso/widgets/conversions?w=1&h=1")
+        .await;
+    assert_eq!(one.body.matches("<li").count(), 1);
+    // Celle qui tourne passe devant les plus récentes.
+    assert!(one.body.contains("cours.mov"));
+
+    // Sans rien : l'état vide, et pas de redemande.
+    let mut bob = app.logged_in(BOB).await;
+    let vide = bob.get_fragment("/widgets/conversions?w=2&h=1").await;
+    assert!(vide.body.contains("Aucune conversion"));
+    assert!(!vide.body.contains("hx-trigger"));
+}
+
+#[tokio::test]
+async fn widget_conversions_module_coupe() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice
+        .post(
+            "/dashboard/layout",
+            &[("layout", "conversions:2x1,notes:2x1")],
+        )
+        .await;
+    assert!(
+        widgets(&alice.get("/").await.body)
+            .iter()
+            .any(|(k, _)| k == "conversions")
+    );
+
+    alice.post("/settings/modules/tools", &[]).await;
+    let page = alice.get("/").await;
+    assert!(!picks_conversions(&page.body));
+    assert!(!widgets(&page.body).iter().any(|(k, _)| k == "conversions"));
+    assert_eq!(
+        alice.get_fragment("/widgets/conversions").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    // La disposition enregistrée est gardée : le widget revient avec le module.
+    alice
+        .post("/settings/modules/tools", &[("actif", "1")])
+        .await;
+    assert!(
+        widgets(&alice.get("/").await.body)
+            .iter()
+            .any(|(k, _)| k == "conversions")
+    );
+    assert_eq!(
+        alice.get_fragment("/widgets/conversions").await.status,
+        StatusCode::OK
+    );
+}
+
+#[tokio::test]
+async fn widget_conversions_absent_sans_service() {
+    let app = TestApp::without_files().await;
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(!picks_conversions(&alice.get("/").await.body));
+    assert_eq!(
+        alice.get_fragment("/widgets/conversions").await.status,
+        StatusCode::NOT_FOUND
+    );
+}

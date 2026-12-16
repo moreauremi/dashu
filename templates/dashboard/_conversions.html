@@ -1,0 +1,22 @@
+<div id="w-conversions" class="widget-body"
+  {%- if jobs.active > 0 %} hx-get="/widgets/conversions{{ query|safe }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  {% if jobs.items.is_empty() %}
+  <p class="empty">{{ crate::assets::icon("convert")|safe }}<span>Aucune conversion en cours.</span>{% if tool %} <a href="/tools">Convertir un fichier</a>{% endif %}</p>
+  {% else %}
+  <ul class="note-links job-links" data-fit role="list">
+    {% for job in jobs.items %}
+    <li class="is-{{ job.state }}"><a href="{% if let Some(result) = job.result_id %}/files/{{ result }}{% else %}/tools{% endif %}">
+      <span class="job-icon">{% if job.state == "done" %}{{ crate::assets::icon("check")|safe }}{% else if job.state == "failed" %}{{ crate::assets::icon("alert")|safe }}{% else %}{{ crate::assets::icon("loader")|safe }}{% endif %}</span>
+      <span class="note-link-title" title="{{ job.name }}">{{ job.name }}</span>
+      <span class="muted row-kind">{{ job.what }}</span>
+      <span class="job-status" title="{{ job.status }}">{{ job.status }}</span>
+      {%- if let Some(value) = job.progress %}
+      <progress max="100" value="{{ value }}" aria-label="{{ job.what }} : {{ value }} %"></progress>
+      {%- else if job.busy %}
+      <progress max="100" aria-label="{{ job.what }}"></progress>
+      {%- endif %}
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>

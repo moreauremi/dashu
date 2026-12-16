@@ -450,7 +450,7 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
         .iter()
         .map(|k| k.as_str().unwrap())
         .collect();
-    assert_eq!(available, ["notes", "files", "settings"]);
+    assert_eq!(available, ["notes", "files", "settings", "conversions"]);
 
     // Bob n'est pas touché.
     let page = bob.get("/").await;
