@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gère les jetons de la mémoire, avec l'environnement du service.
 #
-#   memoire-jeton creer <nom> <lecture|journal|ecriture>   affiche le jeton, une seule fois
+#   memoire-jeton creer <nom> <lecture|journal|ecriture|service>   affiche le jeton, une seule fois
 #   memoire-jeton liste                                    nom, portée, dates (jamais le jeton)
 #   memoire-jeton revoquer <nom>
 #
@@ -18,7 +18,7 @@ export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
   exit 1
 }
 if [ "$#" -eq 0 ]; then
-  echo "usage : memoire-jeton creer <nom> <lecture|journal|ecriture> | liste | revoquer <nom>" >&2
+  echo "usage : memoire-jeton creer <nom> <lecture|journal|ecriture|service> | liste | revoquer <nom>" >&2
   exit 2
 fi
 

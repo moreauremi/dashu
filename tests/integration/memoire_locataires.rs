@@ -219,8 +219,8 @@ async fn deux_comptes_deux_locataires_sans_rien_en_commun() {
         format!("/memoire/n/projet?locataire={c}"),
         format!("/memoire/n/projet?locataire={c}&X-Memoire-Locataire={c}"),
         format!("/memoire?locataire={c}"),
-        format!("/memoire/graphe.json?locataire=principal"),
-        format!("/memoire?locataire=principal"),
+        "/memoire/graphe.json?locataire=principal".to_string(),
+        "/memoire?locataire=principal".to_string(),
     ] {
         let r = bob.get(&chemin).await;
         assert_eq!(r.status, StatusCode::OK, "{chemin}");

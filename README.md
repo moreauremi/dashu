@@ -162,6 +162,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `PORTFOLIO_TOKEN` | avec `PORTFOLIO_URL` | Jeton `dashu` du pilote (portées `lecture`, `veille`, `publication`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. |
 | `MEMOIRE_URL` | avec `MEMOIRE_TOKEN` | Outil « Mémoire » : adresse du service de la mémoire de Claude, par Tailscale (`https://memoire.<tailnet>.ts.net`, sans chemin). Voir « Mémoire de Claude ». |
 | `MEMOIRE_TOKEN` | avec `MEMOIRE_URL` | Jeton `dashu` du service (portée lecture, il commence par `mem_`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. Sans les deux, l'outil n'existe pas. |
+| `MEMOIRE_TOKEN_SERVICE` | non | Jeton de portée `service` du service mémoire (`mem_…`). Avec lui, l'outil « Mémoire » s'ouvre à chaque compte, sur sa propre mémoire (voir « Mémoire de Claude »). Demande `MEMOIRE_URL` et `MEMOIRE_TOKEN`. Tapé sur le serveur, jamais affiché ni journalisé. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
 | `BIND_ADDR` | non | Adresse d'écoute, `0.0.0.0:3000` par défaut ; `127.0.0.1:3000` en production. |
@@ -1023,6 +1024,7 @@ memoire-jeton creer dashu lecture
 | `claude` | `ecriture` | Claude Code, par MCP : lire, écrire, modifier et archiver des notes. Il ne peut pas épingler. |
 | `claude-auto` | `journal` | Les hooks et la barre d'état du PC : lire, déposer des runs, des relevés de quota et l'usage de la conversation principale. Aucune note. |
 | `dashu` | `lecture` | L'outil « Mémoire » de dashu : lecture seule. |
+| `dashu-service` | `service` | Facultatif : l'outil « Mémoire » des comptes autres que l'administrateur, chacun sur son propre espace (`MEMOIRE_TOKEN_SERVICE`). Il ne lit ni n'écrit jamais `principal`, la mémoire de l'administrateur. |
 
 Chaque portée comprend la précédente. `memoire-jeton liste` montre le nom, la portée et les dates (jamais le jeton) ; `memoire-jeton revoquer <nom>` coupe un jeton à la requête suivante.
 
@@ -1050,6 +1052,8 @@ dashu-tools grant toi@example.com memoire
 ```
 
 (`dashu-tools` lance `dashu tools grant`, voir « Outils réservés ».) L'outil « Mémoire » apparaît alors dans Réglages › Espaces, masqué : on l'affiche dans l'espace voulu. Sans `MEMOIRE_URL` ni `MEMOIRE_TOKEN`, il n'existe nulle part (ni barre latérale, ni réglages, ni API), même pour un compte autorisé ; une seule des deux : dashu refuse de démarrer. Les appels partent du serveur de dashu, jamais du navigateur. Service arrêté : « Mémoire injoignable », et le reste de dashu marche.
+
+**Ouvrir l'outil à chaque compte (facultatif).** Sur le serveur de la mémoire : `memoire-jeton creer dashu-service service`. Sur celui de dashu : `MEMOIRE_TOKEN_SERVICE=mem_…` dans `/etc/dashu/dashu.env`, puis `systemctl restart dashu`. L'outil devient alors activable par tous les comptes (Réglages › Modules, éteint par défaut ; plus besoin de `dashu-tools grant`). À sa première ouverture, un compte qui n'est pas administrateur reçoit son espace : dashu tire un identifiant au hasard (jamais l'e-mail), le range dans la table `memoire_locataires` et demande au service de créer l'espace (`POST /api/locataire`). Ensuite chaque appel de ce compte part avec `MEMOIRE_TOKEN_SERVICE` et son identifiant, jamais avec `MEMOIRE_TOKEN` ; l'identifiant vient toujours de la table, jamais de la requête. Il voit Notes, Graphe, Recherche et le zip de son vault ; Historique, Runs, Quota et la bascule restent à l'administrateur (404 pour les autres). L'administrateur garde `principal`. Sans `MEMOIRE_TOKEN_SERVICE`, rien ne change. Attention : un dashu compromis lit et écrit alors toutes les mémoires, sauf `principal`.
 
 ### 5. Brancher Claude Code
 
