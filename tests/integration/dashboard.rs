@@ -942,3 +942,118 @@ async fn widget_partages_actifs_suit_les_modules_et_les_fichiers() {
         layout(&[("notes", "w2 h1")])
     );
 }
+
+#[tokio::test]
+async fn widget_note_rapide() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    // Les espaces de Bob n'existent qu'après sa première connexion.
+    let _bob = app.logged_in(BOB).await;
+    let count = |title: &'static str| {
+        let app = &app;
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notes WHERE title = ?")
+                .bind(title)
+                .fetch_one(&app.state.db)
+                .await
+                .unwrap()
+        }
+    };
+
+    // Le champ porte son libellé ; Perso propose le choix de l'espace.
+    let form = alice.get_fragment("/widgets/quick-note?w=2&h=1").await;
+    assert_eq!(form.status, StatusCode::OK);
+    assert!(
+        form.body
+            .contains("aria-label=\"Titre de la nouvelle note\"")
+    );
+    assert!(form.body.contains("data-set-space"));
+
+    // Création dans l'espace choisi : confirmation avec le lien de la note.
+    let made = alice
+        .post(
+            "/widgets/quick-note",
+            &[
+                ("title", "  Idée du soir "),
+                ("space_id", &ecole.to_string()),
+            ],
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::OK);
+    let id: i64 = sqlx::query_scalar("SELECT id FROM notes WHERE title = 'Idée du soir'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert!(made.body.contains(&format!("href=\"/notes/{id}\"")));
+    assert!(made.body.contains("créée dans École"));
+    let space: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(space, ecole);
+
+    // Titre vide : rien n'est créé. Espace d'un autre compte : 404.
+    let notes = |t: &'static str| count(t);
+    alice.post("/widgets/quick-note", &[("title", "   ")]).await;
+    assert_eq!(notes("").await, 0);
+    let bob_space = app.space_id(BOB, "perso").await;
+    let foreign = alice
+        .post(
+            "/widgets/quick-note",
+            &[("title", "Piratée"), ("space_id", &bob_space.to_string())],
+        )
+        .await;
+    assert_eq!(foreign.status, StatusCode::NOT_FOUND);
+    assert_eq!(count("Piratée").await, 0);
+
+    // Dans un espace précis : pas de choix d'espace, la note y va.
+    alice.post("/space", &[("slug", "ecole")]).await;
+    let one = alice.get_fragment("/widgets/quick-note?w=2&h=1").await;
+    assert!(!one.body.contains("data-set-space"));
+    alice.post("/widgets/quick-note", &[("title", "Ici")]).await;
+    let here: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE title = 'Ici'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(here, ecole);
+}
+
+#[tokio::test]
+async fn widget_note_rapide_suit_le_module_notes() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let proposed = |body: &str| body.contains("data-dash-option data-kind=\"quick-note\"");
+
+    let page = alice.get("/").await;
+    assert!(proposed(&page.body));
+    assert_eq!(widgets(&page.body).len(), 5);
+    alice
+        .post(
+            "/dashboard/layout",
+            &[("layout", "quick-note:2x1,tasks:2x1")],
+        )
+        .await;
+    assert_eq!(
+        widgets(&alice.get("/").await.body),
+        layout(&[("quick-note", "w2 h1"), ("tasks", "w2 h1")])
+    );
+
+    // Notes coupé : ni catalogue, ni page, ni fragment, ni écriture.
+    alice.post("/settings/modules/notes", &[]).await;
+    let page = alice.get("/").await;
+    assert!(!proposed(&page.body));
+    assert_eq!(widgets(&page.body), layout(&[("tasks", "w2 h1")]));
+    assert_eq!(
+        alice.get_fragment("/widgets/quick-note").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let refused = alice.post("/widgets/quick-note", &[("title", "Non")]).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+
+    alice
+        .post("/settings/modules/notes", &[("actif", "1")])
+        .await;
+    assert_eq!(widgets(&alice.get("/").await.body)[0].0, "quick-note");
+}

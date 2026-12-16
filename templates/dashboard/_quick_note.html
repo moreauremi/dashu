@@ -1,0 +1,20 @@
+{#- Titre, puis la note s'ouvre d'un lien : le fragment se remplace à chaque envoi. -#}
+<div id="w-quick-note" class="widget-body">
+  {% if let Some((id, title, space)) = created %}
+  <p class="widget-notice note-made" role="status"><span>Note « {{ title }} » créée dans {{ space }}.</span> <a href="/notes/{{ id }}">Ouvrir</a></p>
+  {% endif %}
+  <form class="note-add" hx-post="/widgets/quick-note" hx-target="#w-quick-note" hx-swap="outerHTML">
+    {% if overview %}
+    <input type="hidden" name="space_id" value="{{ active.id }}" data-space-value>
+    <button class="btn note-space" type="button" popovertarget="pm-note-space" data-accent="{{ active.color }}" aria-label="Espace de la note : {{ active.name }}" data-space-button><span class="dot" aria-hidden="true"></span><span data-space-label>{{ active.name }}</span></button>
+    <div id="pm-note-space" class="pop-menu" popover>
+      <p class="pop-title">Écrire dans</p>
+      {%- for space in spaces %}
+      <button type="button" data-set-space="{{ space.id }}" data-name="{{ space.name }}" data-color="{{ space.color }}" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</button>
+      {%- endfor %}
+    </div>
+    {% endif %}
+    <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Titre de la note" aria-label="Titre de la nouvelle note">
+    <button class="btn" type="submit" aria-label="Créer la note">{{ crate::assets::icon("plus")|safe }}</button>
+  </form>
+</div>

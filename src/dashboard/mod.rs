@@ -998,6 +998,70 @@ pub async fn shares(
 }
 
 // ---------------------------------------------------------------------
+// Widget « Note rapide »
+// ---------------------------------------------------------------------
+
+#[derive(Template)]
+#[template(path = "dashboard/_quick_note.html")]
+struct QuickNoteWidget {
+    /// Note qui vient d'être créée : (identifiant, titre, nom de l'espace).
+    created: Option<(i64, String, String)>,
+    spaces: Vec<Space>,
+    active: Space,
+    /// Perso : le choix de l'espace se montre.
+    overview: bool,
+}
+
+fn quick_note_widget(ctx: &Ctx, created: Option<(i64, String, String)>) -> Response {
+    web::html(QuickNoteWidget {
+        created,
+        spaces: ctx.spaces.clone(),
+        active: ctx.active.clone(),
+        overview: ctx.active.is_overview(),
+    })
+}
+
+/// `GET /widgets/quick-note` : le champ de titre.
+pub async fn quick_note(ctx: Ctx) -> AppResult<Response> {
+    Ok(quick_note_widget(&ctx, None))
+}
+
+#[derive(Deserialize)]
+pub struct QuickNoteForm {
+    title: String,
+    /// Espace de la note ; l'espace actif sans précision.
+    space_id: Option<i64>,
+}
+
+/// `POST /widgets/quick-note` : crée une note à ce titre (voir
+/// `notes::create_note`, aussi celle de la barre de commandes) dans l'espace
+/// choisi, et rend le widget avec le lien vers elle. Un titre vide ne crée rien.
+pub async fn add_quick_note(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<QuickNoteForm>,
+) -> AppResult<Response> {
+    let space = match form.space_id {
+        Some(id) => ctx.space_by_id(id).ok_or(AppError::NotFound)?,
+        None => &ctx.active,
+    };
+    let title: String = form
+        .title
+        .trim()
+        .chars()
+        .take(crate::notes::TITLE_MAX_CHARS)
+        .collect();
+    if title.is_empty() {
+        return Ok(quick_note_widget(&ctx, None));
+    }
+    let id = crate::notes::create_note(&state.db, ctx.user.id, space.id, &title).await?;
+    Ok(quick_note_widget(
+        &ctx,
+        Some((id, title, space.name.clone())),
+    ))
+}
+
+// ---------------------------------------------------------------------
 // Widget « Réglages rapides »
 // ---------------------------------------------------------------------
 

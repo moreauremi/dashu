@@ -452,7 +452,14 @@ async fn les_widgets_d_un_module_coupe_disparaissent_du_dashboard() {
         .collect();
     assert_eq!(
         available,
-        ["notes", "files", "shares", "settings", "conversions"]
+        [
+            "notes",
+            "files",
+            "shares",
+            "quick-note",
+            "settings",
+            "conversions"
+        ]
     );
 
     // Bob n'est pas touché.

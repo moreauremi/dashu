@@ -10484,3 +10484,88 @@ ol.month-grid {
     display: none;
   }
 }
+
+/* Étape 7 : widget « Note rapide ». */
+#w-quick-note {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 100%;
+}
+
+#w-quick-note .widget-notice {
+  display: flex;
+  gap: 4px;
+  padding-block: 0 4px;
+}
+
+/* Le titre cède la place au lien « Ouvrir », qui reste toujours visible. */
+#w-quick-note .widget-notice span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#w-quick-note .widget-notice a {
+  flex: none;
+}
+
+.note-add {
+  display: flex;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+.note-add input[name="title"] {
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+.note-add .btn {
+  flex: none;
+  width: var(--control);
+  padding: 0;
+}
+
+.note-add .btn.note-space {
+  gap: 6px;
+  width: auto;
+  max-width: 40%;
+  padding: 0 12px;
+  color: var(--text-2);
+}
+
+.note-add .note-space span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-add .btn[type="submit"] {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.note-add .btn[type="submit"]:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+@container dw (max-width: 200px) {
+  .note-add .btn.note-space {
+    display: none;
+  }
+}
+
+@container dw (max-width: 300px) {
+  .note-add .btn.note-space span:last-child {
+    display: none;
+  }
+
+  .note-add .btn.note-space {
+    padding: 0 10px;
+  }
+}
