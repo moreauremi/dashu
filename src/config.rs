@@ -137,6 +137,9 @@ pub struct MemoireConfig {
     /// Le jeton `dashu` du service, de portée lecture (`mem_…`). Jamais
     /// affiché ni journalisé.
     pub token: String,
+    /// Le jeton de portée `service` (`MEMOIRE_TOKEN_SERVICE`) : il ouvre
+    /// l'outil à chaque compte, sur sa propre mémoire. Jamais affiché.
+    pub service_token: Option<String>,
     /// Délai d'un appel : 5 secondes (moins dans les tests).
     pub timeout: std::time::Duration,
 }
@@ -149,6 +152,7 @@ impl MemoireConfig {
         Self {
             url,
             token,
+            service_token: None,
             timeout: MEMOIRE_TIMEOUT,
         }
     }
@@ -160,6 +164,10 @@ impl std::fmt::Debug for MemoireConfig {
         f.debug_struct("MemoireConfig")
             .field("url", &self.url)
             .field("token", &"<masqué>")
+            .field(
+                "service_token",
+                &self.service_token.as_ref().map(|_| "<masqué>"),
+            )
             .field("timeout", &self.timeout)
             .finish()
     }
@@ -602,10 +610,23 @@ impl Config {
                         "MEMOIRE_TOKEN invalide : le jeton « dashu » créé par `memoire-jeton creer dashu lecture` (il commence par mem_)"
                     );
                 }
-                Some(MemoireConfig::new(url, token))
+                let mut memoire = MemoireConfig::new(url, token);
+                if let Some(service) = env.get("MEMOIRE_TOKEN_SERVICE") {
+                    let service = service.trim().to_string();
+                    if !valid_memoire_token(&service) {
+                        bail!(
+                            "MEMOIRE_TOKEN_SERVICE invalide : un jeton de portée service (il commence par mem_)"
+                        );
+                    }
+                    memoire.service_token = Some(service);
+                }
+                Some(memoire)
             }
             _ => bail!("MEMOIRE_URL et MEMOIRE_TOKEN vont ensemble : il manque l'un des deux"),
         };
+        if memoire.is_none() && env.get("MEMOIRE_TOKEN_SERVICE").is_some() {
+            bail!("MEMOIRE_TOKEN_SERVICE demande MEMOIRE_URL et MEMOIRE_TOKEN");
+        }
 
         let api = match env.get("API_TOKEN") {
             None => None,

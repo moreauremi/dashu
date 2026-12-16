@@ -32,6 +32,7 @@ use serde_json::json;
 
 use super::client::{self, Memoire, MemoireError, RunFilters};
 use super::historique;
+use super::locataire::Locataire;
 use super::modele::{
     FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_BASCULER, NoteType,
     QUOTA_ALERTE, QuotaCompte, QuotaEtat, lire_fenetre,
@@ -56,30 +57,88 @@ const NOTE_BASE: &str = "/memoire/n";
 // Accès à l'outil
 // ---------------------------------------------------------------------
 
+/// Le locataire de ce compte, créé au premier besoin : tiré par dashu,
+/// enregistré, puis créé dans le service (idempotent). Il ne vient que de la
+/// table `memoire_locataires`, jamais d'une requête.
+async fn locataire_du_compte(
+    state: &AppState,
+    memoire: &Memoire,
+    user_id: i64,
+) -> AppResult<Arc<Memoire>> {
+    let tire = Locataire::nouveau();
+    let tire = tire.as_str();
+    let now = time::now();
+    let neuf = sqlx::query!(
+        "INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO NOTHING",
+        user_id,
+        tire,
+        now
+    )
+    .execute(&state.db)
+    .await?
+    .rows_affected()
+        > 0;
+    if neuf && let Err(error) = memoire.creer_locataire(tire).await {
+        // Pas de ligne sans espace : la prochaine ouverture recommence.
+        sqlx::query!("DELETE FROM memoire_locataires WHERE user_id = ?", user_id)
+            .execute(&state.db)
+            .await?;
+        return Err(AppError::Unavailable(error.message()));
+    }
+    let id = sqlx::query_scalar!(
+        "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
+        user_id
+    )
+    .fetch_one(&state.db)
+    .await?;
+    let vue = memoire.chez(&id).ok_or(AppError::NotFound)?;
+    Ok(Arc::new(vue))
+}
+
 /// Le compte peut entrer : connecté, autorisé, et le service est réglé, sinon
 /// 404 (pas la page de connexion, ni 403 : rien ne dit que l'outil existe).
 /// Masqué dans l'espace actif : retour à l'accueil de l'espace, comme les
 /// autres outils.
+///
+/// Avec `MEMOIRE_TOKEN_SERVICE`, un compte qui n'est pas administrateur
+/// n'a que son locataire : le client rendu est le sien, et les pages
+/// réservées (`reserve`) répondent 404. L'administrateur, et tout le monde
+/// sans ce jeton, garde `principal`.
 async fn enter(
     state: &AppState,
     ctx: Result<Ctx, Response>,
+    reserve: bool,
 ) -> AppResult<Result<(Ctx, Arc<Memoire>), Response>> {
     let ctx = ctx.map_err(|_| AppError::NotFound)?;
     let memoire = state.memoire.clone().ok_or(AppError::NotFound)?;
     if ctx.tools.tool(TOOL).is_none() {
         return Err(AppError::NotFound);
     }
-    match registry::guard(&ctx, TOOL).await? {
-        Some(back) => Ok(Err(back)),
-        None => Ok(Ok((ctx, memoire))),
+    if let Some(back) = registry::guard(&ctx, TOOL).await? {
+        return Ok(Err(back));
     }
+    if memoire.ouverte() && !is_admin(&state.db, ctx.user.id).await? {
+        if reserve {
+            return Err(AppError::NotFound);
+        }
+        let vue = locataire_du_compte(state, &memoire, ctx.user.id).await?;
+        return Ok(Ok((ctx, vue)));
+    }
+    Ok(Ok((ctx, memoire)))
 }
 
 /// Sortie anticipée d'un handler : la réponse déjà prête (retour à
 /// l'accueil de l'espace) ou, à défaut, le contexte et le client.
 macro_rules! entered {
     ($state:expr, $ctx:expr) => {
-        match enter(&$state, $ctx).await? {
+        entered!($state, $ctx, false)
+    };
+    ($state:expr, $ctx:expr, reserve) => {
+        entered!($state, $ctx, true)
+    };
+    ($state:expr, $ctx:expr, $reserve:expr) => {
+        match enter(&$state, $ctx, $reserve).await? {
             Ok(entered) => entered,
             Err(back) => return Ok(back),
         }
@@ -100,6 +159,9 @@ pub struct Banner {
 /// L'alerte du gardien, si le quota est lisible (en cache 60 secondes). Le
 /// service injoignable n'ajoute rien : la page dit déjà pourquoi.
 async fn banner(memoire: &Memoire) -> Option<Banner> {
+    if memoire.est_locataire() {
+        return None; // le quota est celui des comptes de l'atelier : réservé
+    }
     let quota = memoire.quota().await.ok()?;
     banner_of(&quota.etat)
 }
@@ -143,16 +205,24 @@ struct ErrorPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     message: String,
 }
 
 /// La page d'une erreur du service : « Mémoire injoignable », dans l'habillage
 /// de l'outil. Le reste de dashu n'en sait rien.
-async fn error_page(ctx: &Ctx, current: &'static str, error: &MemoireError) -> AppResult<Response> {
+async fn error_page(
+    ctx: &Ctx,
+    current: &'static str,
+    error: &MemoireError,
+    locataire: bool,
+) -> AppResult<Response> {
     Ok(web::html(ErrorPage {
         shell: ctx.shell(TOOL).await?,
         current,
         banner: None,
+        locataire,
         message: error.message(),
     }))
 }
@@ -285,6 +355,8 @@ struct ListPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     q: String,
     note_type: Option<&'static str>,
     tag: Option<String>,
@@ -325,7 +397,7 @@ pub async fn list(
     );
     let notes = match notes {
         Ok(notes) => notes,
-        Err(error) => return error_page(&ctx, "notes", &error).await,
+        Err(error) => return error_page(&ctx, "notes", &error, memoire.est_locataire()).await,
     };
 
     let here = |note_type: Option<&str>, tag: Option<&str>| {
@@ -388,6 +460,7 @@ pub async fn list(
     Ok(web::html(ListPage {
         shell: ctx.shell(TOOL).await?,
         current: "notes",
+        locataire: memoire.est_locataire(),
         banner,
         filtered: !q.is_empty() || note_type.is_some() || tag.is_some(),
         clear_href: "/memoire".to_string(),
@@ -417,6 +490,8 @@ struct NotePage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     slug: String,
     title: String,
     note_type: &'static str,
@@ -442,7 +517,7 @@ pub async fn note(
     let note = match note {
         Ok(note) => note,
         Err(MemoireError::NotFound) => return Err(AppError::NotFound),
-        Err(error) => return error_page(&ctx, "notes", &error).await,
+        Err(error) => return error_page(&ctx, "notes", &error, memoire.est_locataire()).await,
     };
 
     // Le corps est déjà sans en-tête ; par prudence, un en-tête resté devant
@@ -463,6 +538,7 @@ pub async fn note(
     Ok(web::html(NotePage {
         shell: ctx.shell(TOOL).await?,
         current: "notes",
+        locataire: memoire.est_locataire(),
         banner,
         slug: resume.slug.clone(),
         title: resume.title.clone(),
@@ -504,6 +580,8 @@ struct GraphPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     notes: usize,
     /// Liens distincts entre deux notes (voir `Graphe::nb_liens`).
     links: usize,
@@ -519,11 +597,12 @@ pub async fn graph(
     let (graph, banner) = tokio::join!(memoire.graphe(), banner(&memoire));
     let graph = match graph {
         Ok(graph) => graph,
-        Err(error) => return error_page(&ctx, "graphe", &error).await,
+        Err(error) => return error_page(&ctx, "graphe", &error, memoire.est_locataire()).await,
     };
     Ok(web::html(GraphPage {
         shell: ctx.shell(TOOL).await?,
         current: "graphe",
+        locataire: memoire.est_locataire(),
         banner,
         notes: graph.noeuds.len(),
         links: graph.nb_liens(),
@@ -584,6 +663,8 @@ struct RunsPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     account_chips: Vec<Chip>,
     status_chips: Vec<Chip>,
     filtered: bool,
@@ -605,7 +686,7 @@ pub async fn runs(
     State(state): State<AppState>,
     Query(query): Query<RunsQuery>,
 ) -> AppResult<Response> {
-    let (ctx, memoire) = entered!(state, ctx);
+    let (ctx, memoire) = entered!(state, ctx, reserve);
     let account = label(query.compte.as_deref());
     let status = label(query.statut.as_deref()).filter(|s| !s.contains(' '));
     let filters = RunFilters {
@@ -617,7 +698,7 @@ pub async fn runs(
     let (runs, quota) = tokio::join!(memoire.runs(&filters), memoire.quota());
     let runs = match runs {
         Ok(runs) => runs,
-        Err(error) => return error_page(&ctx, "historique-runs", &error).await,
+        Err(error) => return error_page(&ctx, "historique-runs", &error, false).await,
     };
     let banner = quota.as_ref().ok().and_then(|q| banner_of(&q.etat));
 
@@ -702,6 +783,7 @@ pub async fn runs(
     Ok(web::html(RunsPage {
         shell: ctx.shell(TOOL).await?,
         current: "historique-runs",
+        locataire: false,
         banner,
         filtered: account.is_some() || status.is_some(),
         account_chips,
@@ -718,6 +800,8 @@ struct HistoryPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     vue: historique::Vue,
     courbes: historique::Courbes,
     periodes: Vec<Chip>,
@@ -740,7 +824,7 @@ pub async fn historique(
     State(state): State<AppState>,
     Query(query): Query<HistoryQuery>,
 ) -> AppResult<Response> {
-    let (ctx, memoire) = entered!(state, ctx);
+    let (ctx, memoire) = entered!(state, ctx, reserve);
     let periode = query
         .periode
         .as_deref()
@@ -761,10 +845,11 @@ pub async fn historique(
                 shell: ctx.shell(TOOL).await?,
                 current: "historique",
                 banner,
+                locataire: false,
                 message: "Statistiques indisponibles : service mémoire à mettre à jour.".into(),
             }));
         }
-        Err(error) => return error_page(&ctx, "historique", &error).await,
+        Err(error) => return error_page(&ctx, "historique", &error, false).await,
     };
 
     // Les comptes connus : ceux du quota et ceux des chiffres reçus.
@@ -824,6 +909,7 @@ pub async fn historique(
     Ok(web::html(HistoryPage {
         shell: ctx.shell(TOOL).await?,
         current: "historique",
+        locataire: false,
         banner,
         courbes,
         vue: historique::construire(
@@ -849,6 +935,8 @@ struct RunPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     title: String,
     account: String,
     agent: String,
@@ -888,13 +976,13 @@ pub async fn run(
     State(state): State<AppState>,
     Path((day, name)): Path<(String, String)>,
 ) -> AppResult<Response> {
-    let (ctx, memoire) = entered!(state, ctx);
+    let (ctx, memoire) = entered!(state, ctx, reserve);
     let id = format!("{day}/{name}");
     let (run, banner) = tokio::join!(memoire.run(&id), banner(&memoire));
     let run = match run {
         Ok(run) => run,
         Err(MemoireError::NotFound) => return Err(AppError::NotFound),
-        Err(error) => return error_page(&ctx, "historique-runs", &error).await,
+        Err(error) => return error_page(&ctx, "historique-runs", &error, false).await,
     };
 
     let resume = &run.resume;
@@ -911,6 +999,7 @@ pub async fn run(
     Ok(web::html(RunPage {
         shell: ctx.shell(TOOL).await?,
         current: "historique-runs",
+        locataire: false,
         banner,
         title: if resume.titre.trim().is_empty() {
             resume.id.clone()
@@ -963,7 +1052,7 @@ pub async fn run_file(
     State(state): State<AppState>,
     Path((day, run, name)): Path<(String, String, String)>,
 ) -> AppResult<Response> {
-    let (_ctx, memoire) = entered!(state, ctx);
+    let (_ctx, memoire) = entered!(state, ctx, reserve);
     // Seules les captures sont relayées : tout autre nom (rapport,
     // transcription) est refusé ici, sans appeler le service.
     if !crate::memoire::client::image_name(&name) {
@@ -1217,6 +1306,8 @@ struct QuotaPage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     view: QuotaView,
     /// Les boutons « Passer à compteX » : administrateur seulement.
     admin: bool,
@@ -1228,14 +1319,15 @@ pub async fn quota(
     ctx: Result<Ctx, Response>,
     State(state): State<AppState>,
 ) -> AppResult<Response> {
-    let (ctx, memoire) = entered!(state, ctx);
+    let (ctx, memoire) = entered!(state, ctx, reserve);
     let quota = match memoire.quota().await {
         Ok(quota) => quota,
-        Err(error) => return error_page(&ctx, "quota", &error).await,
+        Err(error) => return error_page(&ctx, "quota", &error, false).await,
     };
     Ok(web::html(QuotaPage {
         shell: ctx.shell(TOOL).await?,
         current: "quota",
+        locataire: false,
         banner: banner_of(&quota.etat),
         view: quota_view(&quota, time::now()),
         admin: is_admin(&state.db, ctx.user.id).await?,
@@ -1252,6 +1344,8 @@ struct BasculePage {
     shell: Shell,
     current: &'static str,
     banner: Option<Banner>,
+    /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
+    locataire: bool,
     vers: String,
 }
 
@@ -1279,11 +1373,12 @@ pub async fn bascule_page(
     State(state): State<AppState>,
     Query(form): Query<BasculeForm>,
 ) -> AppResult<Response> {
-    let (ctx, memoire) = entered!(state, ctx);
+    let (ctx, memoire) = entered!(state, ctx, reserve);
     admin_seulement(&state, &ctx, &form.vers).await?;
     Ok(web::html(BasculePage {
         shell: ctx.shell(TOOL).await?,
         current: "quota",
+        locataire: false,
         banner: banner(&memoire).await,
         vers: form.vers,
     }))
@@ -1296,7 +1391,7 @@ pub async fn basculer(
     State(state): State<AppState>,
     Form(form): Form<BasculeForm>,
 ) -> AppResult<Response> {
-    let (ctx, _) = entered!(state, ctx);
+    let (ctx, _) = entered!(state, ctx, reserve);
     admin_seulement(&state, &ctx, &form.vers).await?;
     match bascule::demander(&state.db, &form.vers, time::now()).await? {
         bascule::Demande::Deposee => {

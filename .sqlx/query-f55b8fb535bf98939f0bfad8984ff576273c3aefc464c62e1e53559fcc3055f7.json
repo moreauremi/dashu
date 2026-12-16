@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "locataire",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f55b8fb535bf98939f0bfad8984ff576273c3aefc464c62e1e53559fcc3055f7"
+}

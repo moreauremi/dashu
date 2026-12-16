@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM memoire_locataires WHERE user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b15d77c31d46b745ba0d9d1d3ee69ea5e13861ec27f50f8732e7e67947ff598f"
+}

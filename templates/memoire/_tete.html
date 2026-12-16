@@ -1,7 +1,8 @@
 {#- En-tête commun des pages de l'outil « Mémoire » (src/memoire/pages.rs) :
     le bandeau du gardien de quota quand il y a une alerte (95 % : « préparer »,
     98 % : « basculer »), le titre, le téléchargement du vault et les onglets.
-    Variables : banner (Option<Banner>), current (onglet actif ; « historique »
+    Variables : banner (Option<Banner>), locataire (vue d'un compte non
+    administrateur : ni Historique ni Quota), current (onglet actif ; « historique »
     et « historique-runs » allument la puce Historique et sa seconde rangée). -#}
 {% if let Some(banner) = banner %}
 <div class="mem-banner mem-banner-{{ banner.level }}" role="alert" data-mem-banner>
@@ -15,8 +16,10 @@
 <nav class="chips mem-tabs" aria-label="Mémoire">
   <a class="chip" href="/memoire"{% if current == "notes" %} aria-current="true"{% endif %}>Notes</a>
   <a class="chip" href="/memoire/graphe"{% if current == "graphe" %} aria-current="true"{% endif %}>Graphe</a>
+  {% if !locataire %}
   <a class="chip" href="/memoire/historique"{% if current.starts_with("historique") %} aria-current="true"{% endif %}>Historique</a>
   <a class="chip" href="/memoire/quota"{% if current == "quota" %} aria-current="true"{% endif %}>Quota</a>
+  {% endif %}
 </nav>
 {% if current.starts_with("historique") %}
 <nav class="chips mem-tabs" aria-label="Historique">

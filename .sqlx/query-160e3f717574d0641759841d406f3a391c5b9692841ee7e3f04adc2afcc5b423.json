@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, ?, ?)\n         ON CONFLICT (user_id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "160e3f717574d0641759841d406f3a391c5b9692841ee7e3f04adc2afcc5b423"
+}

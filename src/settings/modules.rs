@@ -37,9 +37,20 @@ pub struct ModulesCard {
     pub modules: Vec<Module>,
 }
 
-/// Accès d'un outil du registre.
-fn acces(id: &str) -> Acces {
+/// Accès d'un outil du registre. La mémoire s'ouvre à tous les comptes quand
+/// `MEMOIRE_TOKEN_SERVICE` est réglé (chacun sur sa propre mémoire).
+fn acces(state: &AppState, id: &str) -> Acces {
+    if id == "memoire" && ouverte(state) {
+        return Acces::Tous;
+    }
     registry::get(id).map_or(Acces::Admin, |t| t.acces)
+}
+
+/// La mémoire est ouverte à chaque compte. Elle reste `Autorises` dans le
+/// registre : le compte active ou coupe lui-même son autorisation (voir
+/// [`registry::set_grant`]).
+fn ouverte(state: &AppState) -> bool {
+    state.memoire.as_ref().is_some_and(|m| m.ouverte())
 }
 
 fn etat(installe: bool) -> Etat {
@@ -57,7 +68,7 @@ pub fn modules(state: &AppState) -> Vec<Module> {
             nom: "Fichiers",
             detail: "Envoi, aperçus et partage de fichiers (FILES_DIR).",
             etat: etat(c.files.is_some()),
-            acces: acces("files"),
+            acces: acces(state, "files"),
             commande: "bash install.sh --fichiers",
         },
         Module {
@@ -85,21 +96,21 @@ pub fn modules(state: &AppState) -> Vec<Module> {
             nom: "Mémoire (outil)",
             detail: "Lecture de la mémoire de Claude, par le service mémoire.",
             etat: etat(state.memoire.is_some()),
-            acces: acces("memoire"),
+            acces: acces(state, "memoire"),
             commande: "adresse et jeton du service dans /etc/dashu/dashu.env (README, « Mémoire »)",
         },
         Module {
             nom: "Recherche par le sens",
             detail: "Cet écran ne le contrôle pas : il tourne côté service.",
             etat: Etat::Ailleurs,
-            acces: acces("memoire"),
+            acces: acces(state, "memoire"),
             commande: "",
         },
         Module {
             nom: "1Life",
             detail: "Génération de l'audit par l'API d'Anthropic (ANTHROPIC_API_KEY).",
             etat: etat(c.ai.key.is_some()),
-            acces: acces("1life"),
+            acces: acces(state, "1life"),
             commande: "ANTHROPIC_API_KEY dans /etc/dashu/dashu.env",
         },
         Module {
@@ -168,6 +179,14 @@ async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
         .filter(|t| t.maskable && installe(state, t.id))
         .filter_map(|tool| {
             let etat = match tool.acces {
+                // Ouverte : sa ligne est l'autorisation que le compte s'est donnée.
+                Acces::Autorises if tool.id == "memoire" && ouverte(state) => {
+                    if has(tool) {
+                        EtatCompte::Actif
+                    } else {
+                        EtatCompte::Coupe
+                    }
+                }
                 Acces::Tous if has(tool) => EtatCompte::Coupe,
                 Acces::Tous => EtatCompte::Actif,
                 Acces::Autorises if has(tool) => EtatCompte::Accorde,
@@ -212,8 +231,8 @@ pub struct ModuleForm {
 
 /// `POST /settings/modules/{id}` : active (`actif=1`) ou coupe un module pour
 /// tout le compte. 404 pour tout ce qui n'a pas d'interrupteur : module
-/// inconnu, `Autorises` ou `Admin` (aucune requête ne les accorde), accueil,
-/// module non installé.
+/// inconnu, `Autorises` ou `Admin` (aucune requête ne les accorde, sauf la
+/// mémoire ouverte à tous), accueil, module non installé.
 pub async fn set(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -222,10 +241,15 @@ pub async fn set(
     axum::Form(form): axum::Form<ModuleForm>,
 ) -> AppResult<Response> {
     let tool = registry::get(&id)
-        .filter(|t| t.acces == Acces::Tous && t.maskable && installe(&state, t.id))
+        .filter(|t| t.maskable && installe(&state, t.id))
+        .filter(|t| t.acces == Acces::Tous || (t.id == "memoire" && ouverte(&state)))
         .ok_or(AppError::NotFound)?;
     let actif = form.actif.is_some();
-    registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
+    if tool.acces == Acces::Tous {
+        registry::set_enabled(&state.db, ctx.user.id, tool, actif).await?;
+    } else {
+        registry::set_grant(&state.db, ctx.user.id, tool, actif).await?;
+    }
 
     if web::is_fragment_request(&headers) {
         let tools = registry::load(&state, ctx.user.id, ctx.active.id).await?;

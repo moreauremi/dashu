@@ -113,7 +113,14 @@ type CachedStats = Option<(Instant, i64, i64, Result<Arc<Statistiques>, MemoireE
 /// Le service de la mémoire, tel que dashu le voit.
 pub struct Memoire {
     url: String,
+    /// Le jeton de cette vue : `MEMOIRE_TOKEN` (lit `principal`) ou, pour la
+    /// vue d'un locataire, le jeton `service`.
     token: String,
+    /// `MEMOIRE_TOKEN_SERVICE` : seulement sur le client de base.
+    service: Option<String>,
+    /// Le locataire de cette vue (voir [`Memoire::chez`]) : `None` pour la
+    /// mémoire de l'administrateur (`principal`).
+    locataire: Option<String>,
     timeout: Duration,
     http: reqwest::Client,
     /// Dernier quota lu. Le verrou est gardé pendant la lecture : deux pages
@@ -129,6 +136,7 @@ impl std::fmt::Debug for Memoire {
         f.debug_struct("Memoire")
             .field("url", &self.url)
             .field("token", &"<masqué>")
+            .field("locataire", &self.locataire)
             .finish()
     }
 }
@@ -143,10 +151,70 @@ impl Memoire {
         Ok(Self {
             url: config.url.trim_end_matches('/').to_string(),
             token: config.token.clone(),
+            service: config.service_token.clone(),
+            locataire: None,
             timeout: config.timeout,
             http,
             quota: tokio::sync::Mutex::new(None),
             stats: tokio::sync::Mutex::new(None),
+        })
+    }
+
+    /// Le jeton `service` est réglé : l'outil est ouvert à chaque compte.
+    pub fn ouverte(&self) -> bool {
+        self.service.is_some()
+    }
+
+    /// Cette vue est celle d'un locataire (pas de `principal`).
+    pub fn est_locataire(&self) -> bool {
+        self.locataire.is_some()
+    }
+
+    /// La vue d'un locataire : tous ses appels partent avec le jeton `service`
+    /// et son en-tête, jamais avec `MEMOIRE_TOKEN`. `None` sans jeton `service`.
+    /// `locataire` vient de la table `memoire_locataires`, jamais d'une requête.
+    pub fn chez(&self, locataire: &str) -> Option<Memoire> {
+        Some(Memoire {
+            url: self.url.clone(),
+            token: self.service.clone()?,
+            service: None,
+            locataire: Some(locataire.to_string()),
+            timeout: self.timeout,
+            http: self.http.clone(),
+            quota: tokio::sync::Mutex::new(None),
+            stats: tokio::sync::Mutex::new(None),
+        })
+    }
+
+    /// `POST /api/locataire` : crée l'espace d'un locataire (sans effet s'il
+    /// existe). Jeton `service` seulement.
+    pub async fn creer_locataire(&self, locataire: &str) -> Result<(), MemoireError> {
+        let Some(service) = &self.service else {
+            return Err(MemoireError::Unreachable);
+        };
+        let response = self
+            .http
+            .post(format!("{}/api/locataire", self.url))
+            .bearer_auth(service)
+            .header("X-Memoire-Locataire", locataire)
+            .timeout(self.timeout)
+            .send()
+            .await
+            .map_err(|error| {
+                tracing::warn!(erreur = %error.without_url(), "mémoire : création du locataire impossible");
+                MemoireError::Unreachable
+            })?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        tracing::warn!(
+            status = status.as_u16(),
+            "mémoire : création du locataire refusée"
+        );
+        Err(MemoireError::Refused {
+            status: status.as_u16(),
+            message: default_message(status),
         })
     }
 
@@ -190,12 +258,16 @@ impl Memoire {
         timeout: Duration,
         max: usize,
     ) -> Result<(String, reqwest::Response), MemoireError> {
-        let response = self
+        let mut request = self
             .http
             .get(format!("{}{path}", self.url))
             .query(query)
             .bearer_auth(&self.token)
-            .timeout(timeout)
+            .timeout(timeout);
+        if let Some(locataire) = &self.locataire {
+            request = request.header("X-Memoire-Locataire", locataire);
+        }
+        let response = request
             .send()
             .await
             .map_err(|error| {

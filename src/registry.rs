@@ -412,6 +412,19 @@ pub async fn set_enabled(
     Ok(())
 }
 
+/// Le compte s'accorde ou se retire lui-même un outil réservé que le serveur
+/// ouvre à tous (la mémoire avec `MEMOIRE_TOKEN_SERVICE`). L'appelant a
+/// vérifié l'outil.
+pub async fn set_grant(db: &SqlitePool, user_id: i64, tool: &Tool, enabled: bool) -> AppResult<()> {
+    debug_assert!(tool.acces == Acces::Autorises);
+    if enabled {
+        put_row(db, user_id, tool.id).await?;
+    } else {
+        drop_row(db, user_id, tool.id).await?;
+    }
+    Ok(())
+}
+
 /// Retire l'autorisation. Vrai si le compte l'avait. Ses réglages par espace
 /// restent, pour une autorisation future.
 pub async fn revoke(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bool> {
