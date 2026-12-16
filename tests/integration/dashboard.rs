@@ -94,6 +94,58 @@ async fn disposition_par_espace() {
     assert_eq!(widgets(&alice.get("/").await.body), default);
 }
 
+/// Le Calendrier ne descend pas sous 2 rangées : le rendu clampe une taille
+/// plus petite déjà enregistrée, sans réécrire la base ; les boutons de taille
+/// et le catalogue proposent 1x2 à la place de 1x1.
+#[tokio::test]
+async fn calendrier_taille_minimale() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let stored = "calendar:1x1,notes:1x1";
+    let perso = app.space_id(ALICE, "perso").await;
+    sqlx::query("UPDATE spaces SET dashboard = ? WHERE id = ?")
+        .bind(stored)
+        .bind(perso)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    let page = alice.get("/").await;
+    assert_eq!(
+        widgets(&page.body),
+        layout(&[("calendar", "w1 h2"), ("notes", "w1 h1")])
+    );
+    assert!(
+        page.body
+            .contains("hx-get=\"/widgets/calendar?w=1&amp;h=2\"")
+    );
+    assert!(page.body.contains("data-min-h=\"2\""));
+    // S : 1x2 pour le Calendrier, 1x1 pour les autres.
+    assert!(
+        page.body
+            .contains("data-dash-pick data-kind=\"calendar\" data-w=\"1\" data-h=\"2\"")
+    );
+    assert!(
+        page.body
+            .contains("data-dash-pick data-kind=\"notes\" data-w=\"1\" data-h=\"1\"")
+    );
+    let saved: Option<String> = sqlx::query_scalar("SELECT dashboard FROM spaces WHERE id = ?")
+        .bind(perso)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(saved.as_deref(), Some(stored));
+
+    // Enregistrer 1x1 depuis l'API ou le formulaire : rangé en 1x2.
+    alice
+        .post("/dashboard/layout", &[("layout", "calendar:3x1")])
+        .await;
+    assert_eq!(
+        widgets(&alice.get("/").await.body),
+        layout(&[("calendar", "w3 h2")])
+    );
+}
+
 #[tokio::test]
 async fn disposition_refusee() {
     let app = TestApp::new().await;

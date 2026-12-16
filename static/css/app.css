@@ -9996,3 +9996,94 @@ ol.setup-hint {
 .dw.h1 #w-tasks:has(.widget-notice) > ul.tasks {
   display: none;
 }
+
+/* --- Widgets, étape 4 : Calendrier, Réglages rapides, Portfolio --- */
+
+/* Calendrier : un événement haut laisse son titre sur deux lignes. */
+.widget-cal .ev:not(.is-compact):not(.is-medium) strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+}
+
+/* Réglages rapides : le sélecteur de thème prend la largeur de la carte, le
+   texte de chaque choix s'efface en étroit (le titre reste pour les
+   lecteurs d'écran et en infobulle). */
+.quick-settings .segmented {
+  display: flex;
+}
+
+.quick-settings .segmented > button {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 8px;
+}
+
+.quick-facts li {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.quick-facts li > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.quick-facts li > a,
+.quick-facts li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container dw (max-width: 300px) {
+  .quick-settings {
+    padding: 10px 12px;
+  }
+
+  .quick-settings .segmented > button span,
+  .portfolio-widget .pf-small span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Portfolio : le bouton prend la largeur en étroit, sa liste de sujets
+   garde ses lignes sur une seule ligne chacune. */
+@container dw (max-width: 420px) {
+  .portfolio-widget .pf-foot .btn {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+
+  .pf-topics li {
+    flex-wrap: nowrap;
+  }
+
+  .pf-topics a {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* Portfolio, très étroit : lien du site sous l'état, sujets sur deux lignes
+   (nom, puis détail) au lieu d'un détail écrasé en colonne. */
+@container dw (max-width: 300px) {
+  .pf-facts li:first-child {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .pf-topics li {
+    flex-direction: column;
+    gap: 0;
+  }
+}

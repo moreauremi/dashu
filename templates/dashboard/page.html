@@ -43,7 +43,7 @@
         <span class="dash-option-used muted">Déjà sur le dashboard</span>
         <span class="dash-sizes" role="group" aria-label="Taille de {{ kind.title }}">
           {% for (letter, label, w, h) in crate::dashboard::layout::SIZES %}
-          <button class="btn" type="button" data-dash-pick data-kind="{{ kind.key }}" data-w="{{ w }}" data-h="{{ h }}" title="{{ label }}" aria-label="Ajouter {{ kind.title }}, taille {{ label|lower }}">{{ letter }}</button>
+          <button class="btn" type="button" data-dash-pick data-kind="{{ kind.key }}" data-w="{{ w }}" data-h="{{ kind.clamp_h(*h) }}" title="{{ label }}" aria-label="Ajouter {{ kind.title }}, taille {{ label|lower }}">{{ letter }}</button>
           {% endfor %}
         </span>
       </li>

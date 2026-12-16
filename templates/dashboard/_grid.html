@@ -3,7 +3,7 @@
 <div id="dash-grid" class="bento" data-dash-grid>
   {% for widget in widgets %}
   {% let kind = widget.kind %}
-  <section class="card widget dw w{{ widget.w }} h{{ widget.h }}" data-kind="{{ kind.key }}" data-w="{{ widget.w }}" data-h="{{ widget.h }}" aria-labelledby="w-{{ kind.key }}-title">
+  <section class="card widget dw w{{ widget.w }} h{{ widget.h }}" data-kind="{{ kind.key }}" data-min-h="{{ kind.min_h }}" data-w="{{ widget.w }}" data-h="{{ widget.h }}" aria-labelledby="w-{{ kind.key }}-title">
     <header class="card-head">
       <h2 id="w-{{ kind.key }}-title">{{ kind.title }}</h2>
       {#- Pas de lien vers un outil masqué dans cet espace. -#}
@@ -11,7 +11,8 @@
       <div class="dw-tools" role="group" aria-label="Disposition de {{ kind.title }}">
         <button class="icon-btn dw-move" type="button" data-dw="move" aria-label="Déplacer {{ kind.title }} (glisser, ou flèches ; Maj + flèches pour la taille)" title="Glisser pour déplacer">{{ crate::assets::icon("move")|safe }}</button>
         {% for (letter, label, w, h) in crate::dashboard::layout::SIZES %}
-        <button class="dw-size" type="button" data-dw="size" data-w="{{ w }}" data-h="{{ h }}" aria-pressed="{{ widget.is_size(w, h) }}" title="{{ label }}" aria-label="{{ kind.title }} : taille {{ label|lower }}">{{ letter }}</button>
+        {% let sh = kind.clamp_h(*h) %}
+        <button class="dw-size" type="button" data-dw="size" data-w="{{ w }}" data-h="{{ sh }}" aria-pressed="{{ widget.is_size(w, sh) }}" title="{{ label }}" aria-label="{{ kind.title }} : taille {{ label|lower }}">{{ letter }}</button>
         {% endfor %}
         <button class="icon-btn icon-btn-danger" type="button" data-dw="remove" aria-label="Retirer {{ kind.title }}" title="Retirer">{{ crate::assets::icon("x")|safe }}</button>
       </div>

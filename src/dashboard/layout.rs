@@ -21,6 +21,9 @@ pub struct Kind {
     /// s'il n'en dépend pas. Un module coupé retire ses widgets.
     pub module: Option<&'static str>,
     pub icon: &'static str,
+    /// Hauteur minimale en rangées : 1 pour presque tous, 2 pour le Calendrier
+    /// (une rangée ne montre qu'une ligne d'heure).
+    pub min_h: u8,
     /// Lien de l'en-tête de la carte : (adresse, texte).
     pub link: Option<(&'static str, &'static str)>,
 }
@@ -32,6 +35,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Agenda",
         module: Some("calendar"),
         icon: "calendar",
+        min_h: 2,
         link: Some(("/calendar", "Agenda")),
     },
     Kind {
@@ -40,6 +44,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Agenda",
         module: Some("calendar"),
         icon: "clock",
+        min_h: 1,
         link: Some(("/calendar", "Agenda")),
     },
     Kind {
@@ -48,6 +53,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Tâches",
         module: Some("tasks"),
         icon: "tasks",
+        min_h: 1,
         link: None,
     },
     Kind {
@@ -56,6 +62,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Notes",
         module: Some("notes"),
         icon: "notes",
+        min_h: 1,
         link: Some(("/notes", "Toutes les notes")),
     },
     Kind {
@@ -64,6 +71,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Fichiers",
         module: Some("files"),
         icon: "files",
+        min_h: 1,
         link: Some(("/files", "Tous les fichiers")),
     },
     Kind {
@@ -72,6 +80,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Réglages",
         module: None,
         icon: "settings",
+        min_h: 1,
         link: Some(("/settings", "Réglages")),
     },
     // Module Portfolio : seulement pour l'administrateur, pilote réglé
@@ -82,6 +91,7 @@ pub const KINDS: [Kind; 7] = [
         tool: "Portfolio",
         module: None,
         icon: "link",
+        min_h: 1,
         link: Some((crate::portfolio::PAGE, "Synthèses")),
     },
 ];
@@ -116,6 +126,14 @@ impl Widget {
     }
 }
 
+impl Kind {
+    /// Hauteur ramenée au minimum du widget : le rendu clampe, une taille
+    /// plus petite déjà enregistrée n'est pas réécrite en base.
+    pub fn clamp_h(&self, h: u8) -> u8 {
+        h.max(self.min_h)
+    }
+}
+
 pub fn kind(key: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.key == key)
 }
@@ -137,7 +155,11 @@ pub fn parse(text: &str) -> Result<Vec<Widget>, String> {
             .and_then(|(w, h)| Some((w.parse::<u8>().ok()?, h.parse::<u8>().ok()?)))
             .filter(|&(w, h)| (1..=MAX_SPAN).contains(&w) && (1..=MAX_SPAN).contains(&h))
             .ok_or_else(|| format!("taille impossible pour « {key} » : « {size} »"))?;
-        widgets.push(Widget { kind, w, h });
+        widgets.push(Widget {
+            kind,
+            w,
+            h: kind.clamp_h(h),
+        });
     }
     Ok(widgets)
 }
@@ -259,6 +281,16 @@ mod tests {
         assert_eq!(encode(&widgets), "courses:2x2,notes:1x3");
         assert!(parse("").unwrap().is_empty());
         assert!(parse(DEFAULT).is_ok());
+    }
+
+    #[test]
+    fn le_calendrier_ne_descend_pas_sous_deux_rangees() {
+        // Le rendu lit 1x1 comme 1x2 ; la base n'est écrite qu'à l'enregistrement.
+        let widgets = parse("calendar:1x1,notes:1x1").unwrap();
+        assert_eq!(encode(&widgets), "calendar:1x2,notes:1x1");
+        assert_eq!(kind("calendar").unwrap().clamp_h(1), 2);
+        assert_eq!(kind("calendar").unwrap().clamp_h(3), 3);
+        assert_eq!(kind("tasks").unwrap().clamp_h(1), 1);
     }
 
     #[test]

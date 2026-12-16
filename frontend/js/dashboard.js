@@ -85,7 +85,7 @@
   /** Change la taille ; vrai si elle a changé. */
   function resize(widget, w, h) {
     w = clamp(w, 1, MAX);
-    h = clamp(h, 1, MAX);
+    h = clamp(h, +widget.dataset.minH || 1, MAX);
     if (w === +widget.dataset.w && h === +widget.dataset.h) return false;
     widget.classList.remove(`w${widget.dataset.w}`, `h${widget.dataset.h}`);
     widget.dataset.w = w;
@@ -266,11 +266,19 @@
     // défilement non : on divise par le zoom.
     const zoom = box.height / (scroller.clientHeight || box.height);
     const heads = $(".cal-heads", scroller)?.offsetHeight ?? 0;
-    const mark = $("[data-nowline]:not([hidden])", scroller) ?? $(".ev", scroller);
-    if (mark) {
-      const y = (mark.getBoundingClientRect().top - box.top) / zoom + scroller.scrollTop;
-      scroller.scrollTop = Math.max(0, y - heads - scroller.clientHeight / 4);
+    // Le plus tôt de « l'heure courante moins 1 h » et « le premier événement
+    // d'aujourd'hui moins 30 min » : les événements du jour restent visibles.
+    const top = (el) => (el.getBoundingClientRect().top - box.top) / zoom + scroller.scrollTop;
+    const hours = scroller.querySelectorAll(".cal-hours span");
+    const hour = hours.length > 1 ? (hours[1].getBoundingClientRect().top - hours[0].getBoundingClientRect().top) / zoom : 48;
+    const now = $("[data-nowline]:not([hidden])", scroller);
+    const todays = [...scroller.querySelectorAll(".cal-col.is-today .ev")].map(top);
+    const marks = [...todays.map((y) => y - hour / 2), ...(now ? [top(now) - hour] : [])];
+    if (!marks.length) {
+      const first = $(".ev", scroller);
+      if (first) marks.push(top(first) - hour / 2);
     }
+    if (marks.length) scroller.scrollTop = Math.max(0, Math.min(...marks) - heads);
     const today = $(".cal-dayhead.is-today", scroller);
     const corner = $(".cal-corner", scroller);
     if (today && corner) scroller.scrollLeft = Math.max(0, today.offsetLeft - corner.offsetWidth);

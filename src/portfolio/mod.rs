@@ -184,7 +184,8 @@ pub async fn widget(
     };
     Ok(web::html(Widget {
         state,
-        compact: size.compact(),
+        // Une rangée (100 px) : le résumé, la liste et le bouton n'y tiennent pas.
+        compact: size.get().is_some_and(|(_, h)| h == 1),
     }))
 }
 

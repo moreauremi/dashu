@@ -12,7 +12,7 @@
     <a href="/portfolio/syntheses">{{ s.to_process }} à traiter</a>
   </p>
   {% else %}
-  <ul class="quick-facts pf-facts" data-fit role="list">
+  <ul class="quick-facts pf-facts" role="list">
     <li>
       <span class="with-icon {% if s.online %}status-ok{% else %}status-warn{% endif %}">{% if s.online %}{{ crate::assets::icon("check")|safe }}{% else %}{{ crate::assets::icon("alert")|safe }}{% endif %}{{ s.site }}</span>
       <a class="pf-site" href="https://remim.me" target="_blank" rel="noopener noreferrer">remim.me ↗</a>
