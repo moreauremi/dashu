@@ -28,7 +28,7 @@ pub struct Kind {
     pub link: Option<(&'static str, &'static str)>,
 }
 
-pub const KINDS: [Kind; 7] = [
+pub const KINDS: [Kind; 8] = [
     Kind {
         key: "calendar",
         title: "Calendrier",
@@ -55,6 +55,15 @@ pub const KINDS: [Kind; 7] = [
         icon: "tasks",
         min_h: 1,
         link: None,
+    },
+    Kind {
+        key: "tasks-overview",
+        title: "Tâches, vue d'ensemble",
+        tool: "Tâches",
+        module: Some("tasks"),
+        icon: "tasks",
+        min_h: 1,
+        link: Some(("/tasks", "Tâches")),
     },
     Kind {
         key: "notes",

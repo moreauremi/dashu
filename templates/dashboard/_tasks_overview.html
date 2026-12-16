@@ -1,0 +1,11 @@
+{#- Quatre compteurs, chacun mène au Kanban filtré. -#}
+<div id="w-tasks-overview" class="widget-body">
+  <ul class="stats" role="list">
+    {% for (href, count, label, more) in cells %}
+    <li><a href="{{ href }}"{% if loop.index0 == 0 && *count > 0 %} class="is-late"{% endif %}>
+      <span class="stat-n">{{ count }}</span>
+      <span class="stat-label">{{ label }}<span class="sr-only">{{ more }}</span></span>
+    </a></li>
+    {% endfor %}
+  </ul>
+</div>

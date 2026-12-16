@@ -245,6 +245,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/", get(dashboard::page))
         .route("/widgets/courses", get(dashboard::courses))
         .route("/widgets/tasks", get(dashboard::tasks))
+        .route("/widgets/tasks-overview", get(dashboard::tasks_overview))
         .route("/widgets/notes", get(dashboard::recent_notes))
         .route("/widgets/files", get(dashboard::recent_files))
         .route("/widgets/calendar", get(dashboard::calendar_widget))

@@ -466,3 +466,142 @@ async fn les_etats_vides_ont_tous_une_icone_et_les_outils_une_deuxieme_ligne() {
         );
     }
 }
+
+/// Une tâche d'Alice dans l'espace `space` : (date d'échéance, cochée, en cours).
+async fn overview_task(app: &TestApp, space: i64, due: Option<&str>, done: bool, doing: bool) {
+    let user = app.user_id(ALICE).await;
+    let now = dashu::time::now();
+    sqlx::query(
+        "INSERT INTO tasks (user_id, space_id, title, due_date, done, doing, done_at, created_at)
+         VALUES (?, ?, 'T', ?, ?, ?, ?, 0)",
+    )
+    .bind(user)
+    .bind(space)
+    .bind(due)
+    .bind(done)
+    .bind(doing)
+    .bind(done.then_some(now))
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+}
+
+/// Les quatre compteurs du fragment, dans l'ordre de la page.
+fn overview_counts(body: &str) -> Vec<String> {
+    body.match_indices("class=\"stat-n\">")
+        .map(|(at, _)| {
+            crate::common::between(&body[at..], "class=\"stat-n\">", "<")
+                .unwrap()
+                .to_string()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn widget_taches_vue_d_ensemble() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let today = dashu::time::paris_date(dashu::time::now());
+    let day = |back: u64| {
+        (today - chrono::Days::new(back))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+    let (today_iso, late_iso) = (day(0), day(3));
+    let perso = app.space_id(ALICE, "perso").await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+
+    // Sans tâche : quatre zéros, des liens vers le Kanban.
+    let empty = alice.get_fragment("/widgets/tasks-overview?w=1&h=1").await;
+    assert_eq!(empty.status, StatusCode::OK);
+    assert_eq!(overview_counts(&empty.body), ["0", "0", "0", "0"]);
+    assert!(empty.body.contains("href=\"/tasks?filtre=retard\""));
+
+    // École : 2 en retard, 1 pour aujourd'hui, 1 en cours, 1 faite ;
+    // une tâche sans date et une faite il y a un mois ne comptent pas.
+    overview_task(&app, ecole, Some(&late_iso), false, false).await;
+    overview_task(&app, ecole, Some(&late_iso), false, true).await;
+    overview_task(&app, ecole, Some(&today_iso), false, false).await;
+    overview_task(&app, ecole, None, false, true).await;
+    overview_task(&app, ecole, None, true, false).await;
+    sqlx::query(
+        "INSERT INTO tasks (user_id, space_id, title, done, done_at, created_at)
+         VALUES (?, ?, 'Vieille', 1, ?, 0)",
+    )
+    .bind(app.user_id(ALICE).await)
+    .bind(ecole)
+    .bind(dashu::time::now() - 30 * 24 * 3600)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    // Perso réunit les espaces : ici, la tâche de Perso s'ajoute.
+    overview_task(&app, perso, Some(&late_iso), false, false).await;
+
+    let counts = |body: &str| overview_counts(body);
+    let all = alice.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(counts(&all.body), ["3", "1", "2", "1"]);
+    // Dans École seulement, celle de Perso n'y est plus.
+    alice.post("/space", &[("slug", "ecole")]).await;
+    let ecole_only = alice.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(counts(&ecole_only.body), ["2", "1", "2", "1"]);
+    alice.post("/space", &[("slug", "taff")]).await;
+    let taff = alice.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(counts(&taff.body), ["0", "0", "0", "0"]);
+
+    // Un espace dans la corbeille ne compte plus nulle part.
+    alice.post("/space", &[("slug", "perso")]).await;
+    sqlx::query("UPDATE spaces SET deleted_at = 1 WHERE id = ?")
+        .bind(ecole)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let trashed = alice.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(counts(&trashed.body), ["1", "0", "0", "0"]);
+
+    // Un autre compte ne voit pas les tâches d'Alice.
+    let mut bob = app.logged_in(BOB).await;
+    let theirs = bob.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(counts(&theirs.body), ["0", "0", "0", "0"]);
+}
+
+#[tokio::test]
+async fn widget_taches_vue_d_ensemble_suit_le_module_taches() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let proposed = |body: &str| body.contains("data-dash-option data-kind=\"tasks-overview\"");
+
+    // Au catalogue seulement : la disposition par défaut ne change pas.
+    let page = alice.get("/").await;
+    assert!(proposed(&page.body));
+    assert_eq!(widgets(&page.body).len(), 5);
+    alice
+        .post(
+            "/dashboard/layout",
+            &[("layout", "tasks-overview:1x1,notes:2x1")],
+        )
+        .await;
+    let page = alice.get("/").await;
+    assert_eq!(
+        widgets(&page.body),
+        layout(&[("tasks-overview", "w1 h1"), ("notes", "w2 h1")])
+    );
+
+    // Tâches coupé : ni catalogue, ni page, ni fragment ; la disposition reste.
+    alice.post("/settings/modules/tasks", &[]).await;
+    let page = alice.get("/").await;
+    assert!(!proposed(&page.body));
+    assert_eq!(widgets(&page.body), layout(&[("notes", "w2 h1")]));
+    let gone = alice.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+
+    // Réactivé : il revient là où il était.
+    alice
+        .post("/settings/modules/tasks", &[("actif", "1")])
+        .await;
+    let page = alice.get("/").await;
+    assert_eq!(widgets(&page.body)[0].0, "tasks-overview");
+    assert_eq!(
+        alice.get_fragment("/widgets/tasks-overview").await.status,
+        StatusCode::OK
+    );
+}

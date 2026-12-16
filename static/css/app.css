@@ -10165,3 +10165,108 @@ ol.setup-hint {
     gap: 0;
   }
 }
+
+/* Étape 6 : widget « Tâches, vue d'ensemble ». Quatre compteurs en ligne,
+   deux par deux quand la carte est étroite ; chacun est un lien. */
+.dw ul.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  height: 100%;
+  padding: 0;
+}
+
+.stats li {
+  min-width: 0;
+  border-inline-start: 1px solid var(--border);
+}
+
+.stats li:first-child {
+  border-inline-start: 0;
+}
+
+.stats a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  padding: 8px 16px;
+  color: var(--text);
+  text-decoration: none;
+  transition: background var(--fast) var(--ease);
+}
+
+.stats a:hover {
+  background: var(--surface-2);
+}
+
+.stat-n {
+  font: 500 2rem/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-label {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats a.is-late .stat-n {
+  color: var(--danger);
+}
+
+@container dw (max-width: 300px) {
+  .dw ul.stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  .stats li:nth-child(odd) {
+    border-inline-start: 0;
+  }
+
+  .stats li:nth-child(n + 3) {
+    border-top: 1px solid var(--border);
+  }
+
+  .stats a {
+    gap: 0;
+    padding: 2px 8px;
+  }
+
+  .stat-n {
+    font-size: 1.125rem;
+  }
+
+  .stat-label {
+    font-size: var(--fs-meta);
+    line-height: 1.2;
+  }
+}
+
+/* Une carte de 2 rangées ou plus : deux par deux aussi, et des cases plus
+   grandes que quatre colonnes étroites et hautes. */
+.dw:is(.h2, .h3, .h4) ul.stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+.dw:is(.h2, .h3, .h4) .stats li:nth-child(odd) {
+  border-inline-start: 0;
+}
+
+.dw:is(.h2, .h3, .h4) .stats li:nth-child(n + 3) {
+  border-top: 1px solid var(--border);
+}
+
+@container dw (max-width: 420px) {
+  .stats a {
+    padding-inline: 8px;
+  }
+
+  .stat-label {
+    font-size: var(--fs-meta);
+  }
+}

@@ -611,6 +611,51 @@ pub(crate) async fn set_task_done(
 }
 
 // ---------------------------------------------------------------------
+// Widget « Tâches, vue d'ensemble »
+// ---------------------------------------------------------------------
+
+#[derive(Template)]
+#[template(path = "dashboard/_tasks_overview.html")]
+struct TasksOverview {
+    /// (adresse, nombre, libellé court, suite du libellé lue à voix haute),
+    /// dans l'ordre : en retard, aujourd'hui, en cours, faites.
+    cells: [(&'static str, i64, &'static str, &'static str); 4],
+}
+
+/// `GET /widgets/tasks-overview` : combien de tâches en retard, pour
+/// aujourd'hui, en cours (colonne « En cours » du Kanban) et faites depuis
+/// lundi. Perso : tous les espaces.
+pub async fn tasks_overview(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    let today = time::paris_date(time::now());
+    let today_iso = today.format("%Y-%m-%d").to_string();
+    let week_start = time::day_start(time::monday_of(today));
+    // raccourci : requête sans macro (pas de `.sqlx` à régénérer), à passer à `query!` au prochain `cargo sqlx prepare`.
+    let (late, due_today, doing, done): (i64, i64, i64, i64) = sqlx::query_as(
+        r#"SELECT
+             COALESCE(SUM(done = 0 AND due_date < ?3), 0),
+             COALESCE(SUM(done = 0 AND due_date = ?3), 0),
+             COALESCE(SUM(done = 0 AND doing = 1), 0),
+             COALESCE(SUM(done = 1 AND COALESCE(done_at, 0) >= ?4), 0)
+           FROM tasks
+           WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR space_id = ?2)"#,
+    )
+    .bind(ctx.user.id)
+    .bind(ctx.scope(false))
+    .bind(today_iso)
+    .bind(week_start)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(web::html(TasksOverview {
+        cells: [
+            ("/tasks?filtre=retard", late, "En retard", ""),
+            ("/tasks?filtre=aujourdhui", due_today, "Aujourd'hui", ""),
+            ("/tasks?colonne=doing", doing, "En cours", ""),
+            ("/tasks", done, "Faites", " cette semaine"),
+        ],
+    }))
+}
+
+// ---------------------------------------------------------------------
 // Widget « Notes récentes »
 // ---------------------------------------------------------------------
 
