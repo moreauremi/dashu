@@ -10472,3 +10472,15 @@ ol.month-grid {
     animation: none !important;
   }
 }
+
+/* Étape 7 : widget « Partages actifs ». */
+.share-left {
+  flex: none;
+  white-space: nowrap;
+}
+
+@container dw (max-width: 300px) {
+  #w-shares .space-of {
+    display: none;
+  }
+}

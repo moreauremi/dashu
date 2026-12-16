@@ -84,6 +84,15 @@ pub const KINDS: [Kind; 10] = [
         link: Some(("/files", "Tous les fichiers")),
     },
     Kind {
+        key: "shares",
+        title: "Partages actifs",
+        tool: "Fichiers",
+        module: Some("files"),
+        icon: "link",
+        min_h: 1,
+        link: Some(("/files", "Tous les fichiers")),
+    },
+    Kind {
         key: "settings",
         title: "Réglages rapides",
         tool: "Réglages",
@@ -220,6 +229,7 @@ pub async fn hidden(state: &crate::AppState, user_id: i64) -> AppResult<Vec<&'st
     let mut hidden = cut_kinds(&state.db, user_id).await?;
     if state.config.files.is_none() {
         hidden.push("files");
+        hidden.push("shares");
     }
     if state.config.work_dir.is_none() {
         hidden.push("conversions");

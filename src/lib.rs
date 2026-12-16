@@ -248,6 +248,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/widgets/tasks-overview", get(dashboard::tasks_overview))
         .route("/widgets/notes", get(dashboard::recent_notes))
         .route("/widgets/files", get(dashboard::recent_files))
+        .route("/widgets/shares", get(dashboard::shares))
         .route("/widgets/calendar", get(dashboard::calendar_widget))
         .route("/widgets/month", get(dashboard::month_widget))
         .route("/widgets/conversions", get(dashboard::conversions))

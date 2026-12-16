@@ -820,3 +820,125 @@ async fn widget_conversions_absent_sans_service() {
         StatusCode::NOT_FOUND
     );
 }
+
+/// Un lien de partage de `file` créé par `user`, valable `secs` secondes.
+async fn share_link(app: &TestApp, user: i64, file: i64, secs: i64, revoked: bool) {
+    let now = dashu::time::now();
+    sqlx::query(
+        "INSERT INTO share_links (user_id, file_id, token_hash, expires_at, revoked_at, created_at)
+         VALUES (?, ?, ?, ?, ?, 0)",
+    )
+    .bind(user)
+    .bind(file)
+    .bind(format!("hash-{file}-{secs}-{revoked}"))
+    .bind(now + secs)
+    .bind(revoked.then_some(now))
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+}
+
+async fn file_id(app: &TestApp, name: &str) -> i64 {
+    sqlx::query_scalar("SELECT id FROM files WHERE name = ?")
+        .bind(name)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn widget_partages_actifs() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let uid = app.user_id(ALICE).await;
+
+    // Sans lien : l'état vide, avec un lien vers les fichiers.
+    let empty = alice.get_fragment("/widgets/shares?w=2&h=1").await;
+    assert_eq!(empty.status, StatusCode::OK);
+    assert!(empty.body.contains("Aucun lien de partage actif") && empty.body.contains("/files\""));
+
+    for name in ["tard.txt", "tot.txt", "expire.txt", "revoque.txt"] {
+        alice.upload(name, b"x").await;
+    }
+    share_link(&app, uid, file_id(&app, "tard.txt").await, 3 * 86400, false).await;
+    share_link(&app, uid, file_id(&app, "tot.txt").await, 2 * 3600, false).await;
+    share_link(&app, uid, file_id(&app, "expire.txt").await, -60, false).await;
+    share_link(&app, uid, file_id(&app, "revoque.txt").await, 3600, true).await;
+
+    // Valables seulement, la plus proche échéance d'abord, avec l'échéance.
+    let page = alice.get_fragment("/widgets/shares?w=2&h=2").await;
+    let (tot, tard) = (
+        page.body.find("tot.txt").unwrap(),
+        page.body.find("tard.txt").unwrap(),
+    );
+    assert!(tot < tard);
+    assert!(page.body.contains("dans 2 h") && page.body.contains("dans 72 h"));
+    assert!(!page.body.contains("expire.txt") && !page.body.contains("revoque.txt"));
+    // 2×1 : deux lignes sur quatre, le compteur dit le reste.
+    share_link(&app, uid, file_id(&app, "tard.txt").await, 5 * 86400, false).await;
+    share_link(&app, uid, file_id(&app, "tot.txt").await, 6 * 86400, false).await;
+    let small = alice.get_fragment("/widgets/shares?w=1&h=1").await;
+    assert_eq!(small.body.matches("class=\"note-link-title\"").count(), 1);
+    assert!(small.body.contains("4 liens actifs"));
+
+    // Dans un espace : seuls les fichiers de cet espace ; le lien d'un
+    // fichier de Perso n'est pas dans École.
+    alice.post("/space", &[("slug", "ecole")]).await;
+    let ecole = alice.get_fragment("/widgets/shares?w=2&h=2").await;
+    assert!(
+        ecole
+            .body
+            .contains("Aucun lien de partage actif dans cet espace")
+    );
+
+    // Un autre compte ne voit pas ceux d'Alice.
+    let mut bob = app.logged_in(BOB).await;
+    let theirs = bob.get_fragment("/widgets/shares?w=2&h=2").await;
+    assert!(!theirs.body.contains("tot.txt") && theirs.body.contains("Aucun lien"));
+}
+
+#[tokio::test]
+async fn widget_partages_actifs_suit_les_modules_et_les_fichiers() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let proposed = |body: &str| body.contains("data-dash-option data-kind=\"shares\"");
+
+    // Au catalogue seulement : la disposition par défaut ne change pas.
+    let page = alice.get("/").await;
+    assert!(proposed(&page.body));
+    assert_eq!(widgets(&page.body).len(), 5);
+    alice
+        .post("/dashboard/layout", &[("layout", "shares:2x1,notes:2x1")])
+        .await;
+    assert_eq!(
+        widgets(&alice.get("/").await.body),
+        layout(&[("shares", "w2 h1"), ("notes", "w2 h1")])
+    );
+
+    // Fichiers coupé : ni catalogue, ni page, fragment en 404 ; il revient.
+    alice.post("/settings/modules/files", &[]).await;
+    let page = alice.get("/").await;
+    assert!(!proposed(&page.body));
+    assert_eq!(widgets(&page.body), layout(&[("notes", "w2 h1")]));
+    assert_eq!(
+        alice.get_fragment("/widgets/shares").await.status,
+        StatusCode::NOT_FOUND
+    );
+    alice
+        .post("/settings/modules/files", &[("actif", "1")])
+        .await;
+    assert_eq!(widgets(&alice.get("/").await.body)[0].0, "shares");
+
+    // Fichiers non activés sur le serveur : absent partout.
+    let app = TestApp::without_files().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/").await;
+    assert!(!proposed(&page.body));
+    alice
+        .post("/dashboard/layout", &[("layout", "shares:2x1,notes:2x1")])
+        .await;
+    assert_eq!(
+        widgets(&alice.get("/").await.body),
+        layout(&[("notes", "w2 h1")])
+    );
+}

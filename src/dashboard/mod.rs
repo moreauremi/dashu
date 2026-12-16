@@ -928,6 +928,76 @@ pub async fn recent_files(
 }
 
 // ---------------------------------------------------------------------
+// Widget « Partages actifs »
+// ---------------------------------------------------------------------
+
+struct ShareItem {
+    file_id: i64,
+    name: String,
+    /// Perso : l'espace d'un fichier venu d'ailleurs.
+    space: Option<crate::spaces::SpaceTag>,
+    /// « dans 3 h »
+    left: String,
+    icon: &'static str,
+}
+
+#[derive(Template)]
+#[template(path = "dashboard/_shares.html")]
+struct SharesWidget {
+    items: Vec<ShareItem>,
+    /// Liens valables au total, s'il y en a plus que de lignes.
+    total: i64,
+    overview: bool,
+}
+
+/// `GET /widgets/shares?w=2&h=1` : les liens de partage encore valables des
+/// fichiers du compte (ceux de ses espaces, Perso les réunit), les plus
+/// proches de l'échéance d'abord. Mêmes conditions que la liste des fichiers
+/// (`files::share::shared_files`) : le créateur du lien a encore accès à
+/// l'espace du fichier. Révoquer se fait depuis le fichier.
+pub async fn shares(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(size): Query<SizeQuery>,
+) -> AppResult<Response> {
+    let now = time::now();
+    let limit = size.items([1, 4, 8, 12], 4);
+    let scope = ctx.scope(false);
+    // raccourci : requête sans macro (pas de `.sqlx` à régénérer), à passer à `query!` au prochain `cargo sqlx prepare`.
+    let rows: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
+        r#"SELECT f.id, f.space_id, f.name, f.mime, l.expires_at
+           FROM share_links l JOIN files f ON f.id = l.file_id
+           WHERE f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+             AND (?2 IS NULL AND f.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR f.space_id = ?2)
+             AND f.expires_at IS NULL AND l.revoked_at IS NULL AND l.expires_at > ?3
+             AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = l.user_id)
+           ORDER BY l.expires_at, l.id"#,
+    )
+    .bind(ctx.user.id)
+    .bind(scope)
+    .bind(now)
+    .fetch_all(&state.db)
+    .await?;
+    let total = i64::try_from(rows.len()).unwrap_or(i64::MAX);
+    let items = rows
+        .into_iter()
+        .take(usize::try_from(limit).unwrap_or(4))
+        .map(|(file_id, space_id, name, mime, expires_at)| ShareItem {
+            file_id,
+            space: ctx.tag_of(space_id),
+            left: format!("dans {}", crate::tools::time_left(expires_at, now)),
+            icon: files::icon_for(&mime),
+            name,
+        })
+        .collect();
+    Ok(web::html(SharesWidget {
+        items,
+        total,
+        overview: ctx.active.is_overview(),
+    }))
+}
+
+// ---------------------------------------------------------------------
 // Widget « Réglages rapides »
 // ---------------------------------------------------------------------
 

@@ -1,0 +1,20 @@
+{#- Liens de partage valables, le plus proche de l'échéance d'abord. -#}
+<div id="w-shares" class="widget-body">
+  {% if items.is_empty() %}
+  <p class="empty">{{ crate::assets::icon("link")|safe }}<span>{% if overview %}Aucun lien de partage actif.{% else %}Aucun lien de partage actif dans cet espace.{% endif %}</span> <a href="/files">Ouvrir les fichiers</a></p>
+  {% else %}
+  <ul class="note-links file-links" data-fit role="list">
+    {% for item in items %}
+    <li><a href="/files/{{ item.file_id }}" title="Ouvrir le fichier pour copier ou révoquer son lien">
+      <span class="file-link-icon">{{ crate::assets::icon(item.icon)|safe }}</span>
+      <span class="note-link-title">{{ item.name }}</span>
+      {% if let Some(space) = item.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+      <span class="muted share-left"><span class="sr-only">Lien valable </span>{{ item.left }}</span>
+    </a></li>
+    {% endfor %}
+  </ul>
+  {% if total > items.len() as i64 %}
+  <p class="widget-count">{{ total }} liens actifs</p>
+  {% endif %}
+  {% endif %}
+</div>
