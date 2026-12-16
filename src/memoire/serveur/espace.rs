@@ -17,6 +17,7 @@ use axum::response::Response;
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
+use super::limites::{Classe, Quotas, message_trop_d_appels};
 use super::{Jeton, Service};
 use crate::mcp::rpc::http_error;
 use crate::memoire::index;
@@ -41,6 +42,8 @@ pub struct Espace {
     /// raccourci : vecteurs pour principal seulement, tour de rôle à faire
     /// (SPEC, étape 4) ; les autres locataires cherchent par les mots.
     encodeur: Option<Encodeur>,
+    /// `None` pour `principal`.
+    pub(super) quotas: Option<Quotas>,
 }
 
 impl Espace {
@@ -51,6 +54,7 @@ impl Espace {
             verrou: Mutex::new(()),
             locataire: Locataire::valider(Locataire::PRINCIPAL).expect("principal est valide"),
             encodeur: Some(encodeur),
+            quotas: None,
         })
     }
 
@@ -63,7 +67,11 @@ impl Espace {
     }
 
     /// Ouvre l'espace d'un locataire dont le dossier existe déjà.
-    async fn ouvrir(locataire: Locataire, racine: &Path) -> anyhow::Result<Arc<Espace>> {
+    async fn ouvrir(
+        locataire: Locataire,
+        racine: &Path,
+        quotas: Quotas,
+    ) -> anyhow::Result<Arc<Espace>> {
         let (vault, _) = locataire.chemins(racine).expect("pas principal");
         let index = locataire.index(racine).expect("pas principal");
         let pool = index::ouvrir(&format!("sqlite://{}", index.display())).await?;
@@ -75,6 +83,7 @@ impl Espace {
             verrou: Mutex::new(()),
             locataire,
             encodeur: None,
+            quotas: Some(quotas),
         }))
     }
 }
@@ -105,13 +114,42 @@ impl Service {
         if let Some(e) = ouverts.get(l.as_str()) {
             return Ok(e.clone());
         }
-        let e = Espace::ouvrir(l.clone(), &self.config.racine)
+        let e = Espace::ouvrir(l.clone(), &self.config.racine, self.config.quotas)
             .await
             .map_err(|error| {
                 tracing::error!(locataire = l.as_str(), "ouverture de l'espace : {error:#}");
                 http_error(StatusCode::INTERNAL_SERVER_ERROR, "erreur interne")
             })?;
         ouverts.insert(l.as_str().to_string(), e.clone());
+        Ok(e)
+    }
+
+    /// Compte un appel du locataire de ce jeton (après `espace`, qui a vérifié
+    /// qu'il existe) : `Err(secondes à attendre)` au-delà des limites.
+    /// `principal` n'est jamais limité.
+    pub fn limiter(&self, jeton: &Jeton, classe: Classe) -> Result<(), i64> {
+        let l = jeton.locataire.as_str();
+        if l == Locataire::PRINCIPAL {
+            return Ok(());
+        }
+        self.limiteur.verifier(l, classe, crate::time::now())
+    }
+
+    /// L'espace d'une route REST de lecture, un appel de lecture compté :
+    /// 429 avec `Retry-After` au-delà des limites.
+    #[allow(clippy::result_large_err)]
+    pub async fn espace_lecture(&self, jeton: &Jeton) -> Result<Arc<Espace>, Response> {
+        let e = self.espace(jeton).await?;
+        self.limiter(jeton, Classe::Lecture).map_err(|secondes| {
+            let mut r = http_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                &message_trop_d_appels(secondes),
+            );
+            if let Ok(v) = secondes.to_string().parse() {
+                r.headers_mut().insert(axum::http::header::RETRY_AFTER, v);
+            }
+            r
+        })?;
         Ok(e)
     }
 

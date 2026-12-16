@@ -91,7 +91,7 @@ async fn notes(
     Query(f): Query<FiltreNotes>,
 ) -> Reponse {
     j.exiger_notes(Scope::Lecture)?;
-    let e = s.espace(&j).await?;
+    let e = s.espace_lecture(&j).await?;
     let note_type = match f.note_type.as_deref().filter(|t| !t.is_empty()) {
         Some(t) => Some(
             t.parse()
@@ -116,7 +116,7 @@ async fn notes(
 async fn note(State(s): Etat, Extension(j): Extension<Jeton>, Path(slug): Path<String>) -> Reponse {
     j.exiger_notes(Scope::Lecture)?;
     match s
-        .espace(&j)
+        .espace_lecture(&j)
         .await?
         .note_complete(&slug)
         .await
@@ -129,7 +129,7 @@ async fn note(State(s): Etat, Extension(j): Extension<Jeton>, Path(slug): Path<S
 
 async fn graphe(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
     j.exiger_notes(Scope::Lecture)?;
-    let e = s.espace(&j).await?;
+    let e = s.espace_lecture(&j).await?;
     Ok(Json(index::graphe(&e.pool).await.map_err(interne)?).into_response())
 }
 
@@ -471,7 +471,7 @@ async fn releve_quota(State(s): Etat, Extension(j): Extension<Jeton>, body: Byte
 /// de l'eau.
 async fn vault_zip(State(s): Etat, Extension(j): Extension<Jeton>) -> Reponse {
     j.exiger_notes(Scope::Lecture)?;
-    let vault = s.espace(&j).await?.vault.clone();
+    let vault = s.espace_lecture(&j).await?.vault.clone();
     let fichiers = vault.tous_les_fichiers().await.map_err(interne)?;
     let (writer, reader) = tokio::io::duplex(64 * 1024);
     tokio::spawn(async move {

@@ -4053,3 +4053,188 @@ fn les_routes_ne_lisent_pas_principal_en_direct() {
         );
     }
 }
+
+// ---------------------------------------------------------------------
+// Brique 4 : quotas et limites d'appels par locataire
+// ---------------------------------------------------------------------
+
+impl Mem {
+    /// Écrit chez un locataire (jeton `service`) : `(erreur ?, texte)`.
+    async fn ecrire_chez(&self, jeton: &str, loc: &str, slug: &str, body: &str) -> (bool, String) {
+        self.outil_chez(
+            jeton,
+            loc,
+            "ecrire",
+            json!({ "slug": slug, "type": "reference", "description": "d", "body": body }),
+        )
+        .await
+    }
+}
+
+use dashu::memoire::serveur::limites::Quotas;
+
+/// Quotas abaissés par la configuration (la constante de production reste
+/// 2 000 notes, 50 Mo, 256 Kio : aucun fichier de 50 Mo n'est écrit).
+async fn avec_quotas(q: Quotas) -> (Mem, String, String, String) {
+    let m = Mem::avec(|c| c.quotas = q).await;
+    let (jeton, a, b) = (
+        m.jeton_service().await,
+        m.creer_locataire().await,
+        m.creer_locataire().await,
+    );
+    (m, jeton, a, b)
+}
+
+#[tokio::test]
+async fn quota_taille_d_une_note_au_octet_pres() {
+    let q = Quotas {
+        note_octets: 1000,
+        ..Quotas::default()
+    };
+    let (m, j, a, _) = avec_quotas(q).await;
+    // Mesure l'en-tête : un fichier de 10 octets de corps.
+    assert!(!m.ecrire_chez(&j, &a, "mesure", &"a".repeat(10)).await.0);
+    let fichier = m
+        .dir
+        .join("comptes")
+        .join(&a)
+        .join("vault/reference/mesure.md");
+    let k = 10 + 1000 - std::fs::metadata(fichier).unwrap().len() as usize;
+    let (e, t) = m.ecrire_chez(&j, &a, "pile", &"a".repeat(k)).await;
+    assert!(!e, "{t}");
+    let (e, t) = m.ecrire_chez(&j, &a, "trop", &"a".repeat(k + 1)).await;
+    assert!(
+        e && t.contains("trop volumineuse") && t.contains("Rien n'est écrit"),
+        "{t}"
+    );
+    assert!(
+        !m.dir
+            .join("comptes")
+            .join(&a)
+            .join("vault/reference/trop.md")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn quota_256_kio_par_defaut() {
+    let (m, j, a, _) = avec_quotas(Quotas::default()).await;
+    // 90 000 caractères de 3 octets : sous la limite de corps, au-dessus de 256 Kio.
+    let (e, t) = m.ecrire_chez(&j, &a, "gros", &"€".repeat(90_000)).await;
+    assert!(e && t.contains("256 Kio"), "{t}");
+    let (e, t) = m.ecrire_chez(&j, &a, "ok", &"€".repeat(80_000)).await;
+    assert!(!e, "{t}");
+}
+
+#[tokio::test]
+async fn quota_du_nombre_de_notes_et_du_volume_et_par_locataire() {
+    let q = Quotas {
+        notes: 3,
+        vault_octets: 3000,
+        ..Quotas::default()
+    };
+    let (m, j, a, b) = avec_quotas(q).await;
+    for s in ["n1", "n2", "n3"] {
+        let (e, t) = m.ecrire_chez(&j, &a, s, "x").await;
+        assert!(!e, "{t}");
+    }
+    let (e, t) = m.ecrire_chez(&j, &a, "n4", "x").await;
+    assert!(e && t.contains("3 notes au plus"), "{t}");
+    // Exigence 10 : A plein, B écrit toujours ; `principal` n'a pas de quota.
+    for s in ["n1", "n2", "n3"] {
+        let (e, t) = m.ecrire_chez(&j, &b, s, "x").await;
+        assert!(!e, "{t}");
+    }
+    m.ecrire("p4", "reference", "d", "x").await;
+    // Volume : deux notes d'environ 1,1 Kio passent, la troisième dépasse 3000.
+    let (m, j, a, _) = avec_quotas(Quotas {
+        vault_octets: 3000,
+        ..Quotas::default()
+    })
+    .await;
+    let gros = "x".repeat(1000);
+    assert!(!m.ecrire_chez(&j, &a, "v1", &gros).await.0);
+    assert!(!m.ecrire_chez(&j, &a, "v2", &gros).await.0);
+    let (e, t) = m.ecrire_chez(&j, &a, "v3", &gros).await;
+    assert!(e && t.contains("de notes au plus"), "{t}");
+    // Remplacer une note existante par plus petit passe toujours.
+    let lu = m
+        .outil_chez(&j, &a, "lire", json!({ "slugs": ["v1"] }))
+        .await
+        .1;
+    let r = revision_de(&lu);
+    let (e, t) = m
+        .outil_chez(
+            &j,
+            &a,
+            "ecrire",
+            json!({ "slug": "v1", "type": "reference", "description": "d",
+                    "body": "petit", "revision": r }),
+        )
+        .await;
+    assert!(!e, "{t}");
+}
+
+#[tokio::test]
+async fn dix_ecritures_par_minute_par_locataire_principal_libre() {
+    let (m, j, a, b) = avec_quotas(Quotas::default()).await;
+    for i in 0..10 {
+        let (e, t) = m.ecrire_chez(&j, &a, &format!("n{i}"), "x").await;
+        assert!(!e, "{t}");
+    }
+    let (e, t) = m.ecrire_chez(&j, &a, "n10", "x").await;
+    assert!(e && t.starts_with("trop d'appels, réessaie dans "), "{t}");
+    assert!(
+        !m.dir
+            .join("comptes")
+            .join(&a)
+            .join("vault/reference/n10.md")
+            .exists()
+    );
+    // B n'est pas gêné ; la lecture de A non plus (autre classe).
+    assert!(!m.ecrire_chez(&j, &b, "n0", "x").await.0);
+    assert!(
+        !m.outil_chez(&j, &a, "lire", json!({ "slugs": ["n0"] }))
+            .await
+            .0
+    );
+    // `principal` : jamais limité.
+    for i in 0..15 {
+        m.ecrire(&format!("p{i}"), "reference", "d", "x").await;
+    }
+}
+
+#[tokio::test]
+async fn soixante_lectures_par_minute_429_avec_retry_after() {
+    let (m, j, a, b) = avec_quotas(Quotas::default()).await;
+    for _ in 0..60 {
+        let r = m
+            .chez(&j, &a, Method::GET, "/api/notes", Body::empty())
+            .await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
+    }
+    let r = m
+        .chez(&j, &a, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    let attente: i64 = r.headers[header::RETRY_AFTER]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((1..=60).contains(&attente));
+    assert!(r.texte().contains("trop d'appels"));
+    // Côté MCP, la lecture de A est refusée aussi ; B, non.
+    let (e, t) = m
+        .outil_chez(&j, &a, "chercher", json!({ "query": "x" }))
+        .await;
+    assert!(e && t.contains("trop d'appels"), "{t}");
+    let (e, t) = m
+        .outil_chez(&j, &b, "chercher", json!({ "query": "x" }))
+        .await;
+    assert!(!e, "{t}");
+    // `principal` : jamais limité.
+    for _ in 0..70 {
+        assert_eq!(m.get("/api/notes", &m.lecture).await.status, StatusCode::OK);
+    }
+}

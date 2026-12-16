@@ -4170,7 +4170,7 @@ Plan : une même mémoire pour plusieurs comptes, sans mélange. Décisions de R
 
 ### Quotas (étape 4)
 
-Par locataire : nombre de notes, octets du vault, nombre de runs (inutile hors `principal`), taille d'une note. Dépassement : refus propre (`413` ou `429`, message clair), rien d'écrit à moitié. Chiffres (Rémi, 16 déc. 2026) : 2 000 notes, 50 Mo de vault, 256 Kio par note, aucun run. `principal` n'a pas de quota.
+Par locataire : nombre de notes, octets du vault, nombre de runs (inutile hors `principal`), taille d'une note. Dépassement : refus propre (`413` ou `429`, message clair), rien d'écrit à moitié. Chiffres (Rémi, 16 déc. 2026) : 2 000 notes, 50 Mo de vault, 256 Kio par note, aucun run. `principal` n'a pas de quota. Choix : vérifiés sous le verrou d'écriture du locataire, avant d'écrire ; refus `isError` côté MCP (pas de route REST d'écriture de notes) ; limites d'appels en fenêtres fixes (minute, jour UTC), compteurs en mémoire, REST en `429` avec `Retry-After` ; code `limites.rs`.
 
 ### Cycle de vie (étape 7)
 

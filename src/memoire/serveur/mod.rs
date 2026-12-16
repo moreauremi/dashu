@@ -23,6 +23,7 @@
 //! les routes REST dans `rest`, l'espace de chaque locataire dans `espace`.
 
 pub mod espace;
+pub mod limites;
 pub mod mcp;
 pub mod notes;
 pub mod rest;
@@ -94,6 +95,8 @@ pub struct ServiceConfig {
     pub encodeur: Option<EncodeurInjecte>,
     /// Attente de la tâche des vecteurs quand il n'y a rien à calculer.
     pub vecteurs_pause: Duration,
+    /// Quotas des locataires autres que `principal` (défauts de la SPEC ; les tests les baissent).
+    pub quotas: limites::Quotas,
 }
 
 impl ServiceConfig {
@@ -117,6 +120,7 @@ impl ServiceConfig {
             modele: None,
             encodeur: None,
             vecteurs_pause: Duration::from_secs(10),
+            quotas: limites::Quotas::default(),
         }
     }
 
@@ -159,6 +163,7 @@ pub struct Service {
     /// Les comptes qui peuvent déposer un relevé ou un run.
     pub comptes: GardeComptes,
     echecs: Echecs,
+    limiteur: limites::Limiteur,
     config: ServiceConfig,
     /// Les espaces des autres locataires, ouverts à la demande (voir `espace`).
     ouverts: Ouverts,
@@ -183,6 +188,7 @@ impl Service {
             runs: config.runs.clone(),
             comptes: GardeComptes::new(config.comptes.clone()),
             echecs: Echecs::new(config.echecs_max),
+            limiteur: limites::Limiteur::default(),
             config,
             ouverts: Mutex::new(HashMap::new()),
             encodeur,

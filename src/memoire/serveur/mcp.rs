@@ -25,6 +25,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::espace::Espace;
+use super::limites::{Classe, message_trop_d_appels};
 use super::notes::{Ecriture, Modification, Refus};
 use super::{Jeton, Service};
 use crate::mcp::rpc::{
@@ -231,6 +232,13 @@ async fn handle(
                 Ok(e) => e,
                 Err(refus) => return refus,
             };
+            let classe = match name {
+                "ecrire" | "modifier" | "archiver" => Classe::Ecriture,
+                _ => Classe::Lecture,
+            };
+            if let Err(secondes) = service.limiter(&jeton, classe) {
+                return rpc::result(&id, rpc::failure(&message_trop_d_appels(secondes)));
+            }
             tracing::info!(
                 jeton = jeton.nom,
                 locataire = jeton.locataire.as_str(),

@@ -174,6 +174,44 @@ impl Espace {
         Ok(contenu)
     }
 
+    /// Quotas du locataire (sans effet pour `principal`), sous le verrou
+    /// d'écriture et avant d'écrire. Le total compte les autres notes : un
+    /// renommage garde donc, un instant, l'ancienne (marge d'une note).
+    async fn verifier_quotas(
+        &self,
+        tx: &mut sqlx::SqliteConnection,
+        slug: &str,
+        contenu: &str,
+    ) -> Result<(), Refus> {
+        let Some(q) = self.quotas else {
+            return Ok(());
+        };
+        if contenu.len() > q.note_octets {
+            return saisie(format!(
+                "note trop volumineuse : {} Kio au plus par note. Rien n'est écrit",
+                q.note_octets / 1024
+            ));
+        }
+        let (autres, octets): (i64, i64) =
+            sqlx::query_as("SELECT COUNT(*), COALESCE(SUM(taille), 0) FROM notes WHERE slug != ?")
+                .bind(slug)
+                .fetch_one(&mut *tx)
+                .await?;
+        if autres + 1 > q.notes {
+            return saisie(format!(
+                "quota atteint : {} notes au plus. Archive ou supprime des notes. Rien n'est écrit",
+                q.notes
+            ));
+        }
+        if octets + contenu.len() as i64 > q.vault_octets {
+            return saisie(format!(
+                "quota atteint : {} Mo de notes au plus. Rien n'est écrit",
+                q.vault_octets / (1024 * 1024)
+            ));
+        }
+        Ok(())
+    }
+
     /// Écrit le fichier et indexe la note, dans une transaction. Rend la
     /// révision.
     async fn enregistrer(
@@ -183,6 +221,7 @@ impl Espace {
         note_type: NoteType,
         contenu: &str,
     ) -> Result<String, Refus> {
+        self.verifier_quotas(tx, slug, contenu).await?;
         let chemin = Vault::chemin_relatif(note_type, slug, false);
         let (mtime, taille) = self.vault.ecrire(&chemin, contenu).await?;
         let fichier = Fichier {
