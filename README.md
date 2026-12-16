@@ -1651,3 +1651,5 @@ La suite (fichiers, outils PDF, médias, audio, assistant) est décrite dans la 
 ## Licence
 
 dashu est un logiciel libre, publié sous licence **AGPL**, version 3 ou ultérieure (fichier [LICENSE](LICENSE)). On peut l'utiliser, le modifier et le redistribuer. Qui le modifie et le propose en ligne à d'autres personnes doit publier ses modifications sous la même licence.
+
+Les composants d'autres auteurs que dashu embarque (htmx, ProseMirror, pdf.js, icônes Lucide, polices Inter et IBM Plex Mono, modèle e5-small, crates Rust) gardent leurs propres licences : voir [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
