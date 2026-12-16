@@ -4148,7 +4148,7 @@ Plan : une même mémoire pour plusieurs comptes, sans mélange. Décisions de R
 - Validation avant tout chemin : un identifiant n'est un locataire que s'il vaut `principal` ou s'il correspond exactement à `^[0-9a-f]{16}$`. Sinon 400, sans toucher au disque. Le chemin est construit après la validation, jamais depuis une chaîne brute.
 - Dossiers : `/srv/memoire/comptes/<id>/{vault,runs}` et un fichier SQLite d'index par locataire, ouvert à la demande (pas de cache de pools qui survive au locataire supprimé). `principal` reste où il est : aucun fichier déplacé.
 - Migration du service : colonne `tokens.locataire`, `principal` par défaut ; les jetons `mem_` existants gardent leur portée.
-- Le modèle e5 est chargé une fois pour tous. La tâche de fond calcule les vecteurs à tour de rôle, un lot par locataire.
+- Le modèle e5 est chargé une fois pour tous, au démarrage de la tâche de fond. Chaque tour calcule un lot pour `principal`, puis un lot par locataire présent sur le disque (les vecteurs dans l'index du locataire) : un locataire très actif ne retarde pas `principal`. Un locataire supprimé pendant le tour est ignoré, rien n'est recréé.
 - Commandes sur le serveur mémoire : `dashu memoire locataire creer|supprimer|liste` ; `reindexer`, sauvegarde et restauration prennent un locataire.
 
 ### Jetons et portées (étape 5)
