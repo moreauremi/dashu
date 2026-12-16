@@ -785,6 +785,29 @@ async fn limite_de_debit_par_jeton() {
     );
 }
 
+/// Les comptes de dashu partagent le jeton `service` : le plafond est par
+/// locataire, un locataire au maximum ne bloque pas un autre.
+#[tokio::test]
+async fn limite_de_debit_par_locataire_du_jeton_service() {
+    let m = Mem::avec(|c| c.rafale = 3).await;
+    let (a, b) = (m.creer_locataire().await, m.creer_locataire().await);
+    let service = m.jeton_service().await;
+    for _ in 0..3 {
+        let r = m
+            .chez(&service, &a, Method::GET, "/api/graphe", Body::empty())
+            .await;
+        assert_eq!(r.status, StatusCode::OK);
+    }
+    let r = m
+        .chez(&service, &a, Method::GET, "/api/graphe", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    let r = m
+        .chez(&service, &b, Method::GET, "/api/graphe", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn portees_lecture_et_journal() {
     let m = Mem::new().await;

@@ -603,7 +603,9 @@ fn trop_d_echecs() -> Response {
     response
 }
 
-/// Un compteur par jeton (son empreinte, jamais le jeton).
+/// Un compteur par jeton et par locataire (empreinte, jamais le jeton) : les
+/// comptes de dashu partagent le jeton `service`, un locataire ne doit pas
+/// vider le seau des autres. `garde`, placée avant le limiteur, a posé `Jeton`.
 #[derive(Clone, Copy, Debug)]
 struct CleJeton;
 
@@ -611,7 +613,12 @@ impl KeyExtractor for CleJeton {
     type Key = String;
 
     fn extract<T>(&self, request: &axum::http::Request<T>) -> Result<String, GovernorError> {
-        Ok(bearer(request.headers()).map_or_else(|| "anonyme".to_string(), index::hash_jeton))
+        let jeton =
+            bearer(request.headers()).map_or_else(|| "anonyme".to_string(), index::hash_jeton);
+        Ok(match request.extensions().get::<Jeton>() {
+            Some(j) => format!("{jeton}/{}", j.locataire.as_str()),
+            None => jeton,
+        })
     }
 }
 
