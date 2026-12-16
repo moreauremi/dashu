@@ -566,17 +566,14 @@ Inter 4.001 (static/fonts/inter-latin.woff2) : « Copyright 2016 The Inter Proje
   licence et sous le nom d'origine, ce que permet l'absence de Reserved Font Name.
   Texte : LICENSE.txt du dépôt amont (branche principale ; non comparé à celui du paquet fontsource).
 
-IBM Plex Mono 2.3 (static/fonts/ibm-plex-mono-400.woff2 et -600.woff2) : « Copyright 2017 IBM Corp. »,
+IBM Plex Mono 2.5.0 (static/fonts/ibm-plex-mono-400.woff2 et -600.woff2) : « Copyright 2017 IBM Corp. »,
   https://github.com/IBM/plex. Reserved Font Name « Plex » (LICENSE amont).
-  Vérifié : version 2.3, nom « IBM Plex Mono » et copyright lus dans les deux fichiers.
-  Vérifié le 16 décembre 2026 contre la release officielle IBM (@ibm/plex-mono 2.5.0, la seule
-  récente publiée ; pas de 2.3) : les fichiers NE SONT PAS ceux d'IBM. Ce sont des SOUS-ENSEMBLES
-  (280 glyphes contre 1207 dans les woff2 complets IBM ; empreintes SHA-256 différentes, 08949f72...
-  pour le 400 et 0d1f0b8d... pour le 600) ; le nom interne reste « IBM Plex Mono », donc le nom
-  réservé « Plex » est porté par une version modifiée, ce que l'OFL (point 3) interdit.
-  À corriger avant diffusion : remplacer les deux fichiers par des woff2 officiels IBM non modifiés
-  (IBMPlexMono-Regular et -SemiBold, ou leurs découpes officielles « split » Latin1/Latin3, après
-  vérification que « œ » et « Œ » y sont), ou les renommer sans « Plex » (OFL point 3).
+  Vérifié le 16 décembre 2026 : les deux fichiers sont les woff2 « complete » de la release officielle
+  IBM @ibm/plex-mono 2.5.0 (ibm-plex-mono.zip, fonts/complete/woff2/), copiés sans modification :
+  400 = IBMPlexMono-Regular.woff2 (49248 octets, SHA-256 ba204497f16b6d334cee9d1e963a831b73e3a56e1d6300a8489d18df7214b350),
+  600 = IBMPlexMono-SemiBold.woff2 (50600 octets, SHA-256 6a825b4824c01cbb401e829e5a066a1818411bcb3538b5a5792c5ca9b82343c3).
+  Le nom réservé « Plex » reste donc licite. (Les anciens fichiers, des sous-ensembles de 280 glyphes
+  portant le nom « IBM Plex Mono », ont été remplacés pour cette raison.)
   Texte : LICENSE.txt du dépôt amont.
 
 Logo (static/logo.svg) : lettres d'Inter Display vectorisées ; un dessin tiré d'une police n'est
