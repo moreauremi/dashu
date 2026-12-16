@@ -98,6 +98,29 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
     note_in(&mut alice, &taff_chez_alice, "Note d'Alice chez Bob").await;
     assert_eq!(app.stored_files().len(), 2);
 
+    // Son adresse autorisée en base et son journal de quota (qui gardent
+    // l'e-mail) ; celui d'Alice doit rester.
+    for (sql, email) in [
+        (
+            "INSERT INTO allowed_emails (email, added_at) VALUES (?, 0)",
+            BOB,
+        ),
+        (
+            "INSERT INTO quota_changes (email, before_bytes, after_bytes, changed_at) VALUES (?, 0, 1, 0)",
+            "Bob@Example.test",
+        ),
+        (
+            "INSERT INTO quota_changes (email, before_bytes, after_bytes, changed_at) VALUES (?, 0, 1, 0)",
+            ALICE,
+        ),
+    ] {
+        sqlx::query(sql)
+            .bind(email)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+
     // La page prévient et propose l'export d'abord.
     let page = bob.get(OWN).await;
     assert_eq!(page.status, StatusCode::OK);
@@ -125,6 +148,26 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
         assert_eq!(count(&app, &sql, bob_id).await, 0, "{table}");
     }
     assert_eq!(bob.get("/").await.status, StatusCode::SEE_OTHER);
+    for (sql, left) in [
+        (
+            "SELECT count(*) FROM allowed_emails WHERE email LIKE 'bob@%'",
+            0,
+        ),
+        (
+            "SELECT count(*) FROM quota_changes WHERE lower(email) LIKE 'bob@%'",
+            0,
+        ),
+        (
+            "SELECT count(*) FROM quota_changes WHERE lower(email) LIKE 'alice@%'",
+            1,
+        ),
+    ] {
+        let n: i64 = sqlx::query_scalar(sql)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+        assert_eq!(n, left, "{sql}");
+    }
 
     // Chez Alice, tout reste, à son nom, tag et corbeille compris.
     for (sql, what) in [
@@ -197,9 +240,10 @@ async fn memoire_injoignable_rien_n_est_supprime() {
     assert_eq!(refused.status, StatusCode::SEE_OTHER);
     assert_eq!(refused.location(), OWN);
     let page = bob.follow(refused).await;
+    // L'apostrophe est échappée dans la page (`&#39;`).
     assert!(
-        page.body.contains("rien n&#x27;a été supprimé")
-            || page.body.contains("rien n'a été supprimé"),
+        page.body
+            .contains("La mémoire du compte n&#39;a pas pu être supprimée"),
         "{}",
         page.body
     );
@@ -233,11 +277,10 @@ async fn une_vieille_session_n_ouvre_pas_un_compte_recree() {
     let bob_id = app.user_id(BOB).await;
     // Les sessions telles qu'en base : une sauvegarde, ou une session que la
     // table des appareils n'a jamais vue.
-    let saved: Vec<(String, Vec<u8>, i64)> =
-        sqlx::query_as("SELECT id, data, expiry_date FROM sessions")
-            .fetch_all(&app.state.db)
-            .await
-            .unwrap();
+    sqlx::query("CREATE TABLE saved_sessions AS SELECT * FROM sessions")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
 
     let mut bob = app.logged_in(BOB).await;
     let done = bob.post(OWN, &[("password", PASSWORD)]).await;
@@ -250,15 +293,10 @@ async fn une_vieille_session_n_ouvre_pas_un_compte_recree() {
     assert_eq!(app.user_id(BOB).await, bob_id);
     // … mais pas la génération de sessions : la vieille session, remise en
     // base, ne l'ouvre pas.
-    for (id, data, expiry) in saved {
-        sqlx::query("INSERT OR IGNORE INTO sessions (id, data, expiry_date) VALUES (?, ?, ?)")
-            .bind(id)
-            .bind(data)
-            .bind(expiry)
-            .execute(&app.state.db)
-            .await
-            .unwrap();
-    }
+    sqlx::query("INSERT OR IGNORE INTO sessions SELECT * FROM saved_sessions")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let refused = old.get("/").await;
     assert_eq!(refused.status, StatusCode::SEE_OTHER);
     assert_eq!(refused.location(), "/login");

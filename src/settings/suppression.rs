@@ -253,12 +253,20 @@ async fn confirm(
     if restart {
         state.restart.ask();
     }
+    // Adresse dans dashu.env : une connexion Google recréerait un compte vide.
+    let in_env = state.config.from_env.allowed_emails && state.config.is_allowed(&target.email);
+    if in_env {
+        tracing::warn!(
+            user_id = id,
+            "compte supprimé, adresse encore autorisée dans dashu.env"
+        );
+    }
     if own {
         let _ = ctx.session.flush().await;
         return Ok(see_other("/login?compte=supprime"));
     }
     let mut message = format!("Compte de {} supprimé.", target.email);
-    if state.config.from_env.allowed_emails && state.config.is_allowed(&target.email) {
+    if in_env {
         message.push_str(" Son adresse reste autorisée dans dashu.env : retire-la sur le serveur (dashu-compte), sinon une connexion recrée un compte vide.");
     }
     if restart {

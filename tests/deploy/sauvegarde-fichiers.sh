@@ -49,4 +49,10 @@ touch -t 202601010000 "$N1"
 if "$SCRIPT" "../../etc" 2>/dev/null; then fail "un horodatage invalide est accepté"; fi
 if "$SCRIPT" restore 2026-01-01_000000 2>/dev/null; then fail "une restauration sans instantané réussit"; fi
 
+# dashu-restore prévient qu'un compte supprimé revient avec une sauvegarde
+# plus ancienne (avis RGPD du 16 décembre 2026) : à la liste et à la restauration.
+RESTORE="$(dirname "$SCRIPT")/dashu-restore"
+[ "$(grep -c '^ *echo .*supprimés\? depuis' "$RESTORE")" -ge 2 ] ||
+  fail "dashu-restore ne prévient plus qu'un compte supprimé revient"
+
 echo "sauvegarde des fichiers : ok"

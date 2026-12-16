@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp, TestResponse};
+use crate::common::{ALICE, API_TOKEN, BOB, Client, PASSWORD, TestApp, TestResponse};
 use axum::extract::{Form, Path, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -465,6 +465,29 @@ async fn relier_google_agenda() {
         .post("/settings/google-calendar/disconnect", &[])
         .await;
     assert_eq!(out.location(), "/settings/agenda");
+    assert_eq!(calls(&fake, "POST", "/revoke")[0]["token"], REFRESH);
+    let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM google_accounts")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(accounts, 0);
+}
+
+/// Suppression de compte (avis RGPD du 16 décembre 2026) : la permission
+/// Google Agenda est retirée chez Google avant l'effacement du compte.
+#[tokio::test]
+async fn supprimer_son_compte_retire_google_agenda_chez_google() {
+    let (base, fake) = fake_google().await;
+    let app = TestApp::with_google(&base).await;
+    let mut bob = app.logged_in(BOB).await;
+    let back = connect(&mut bob, &base, "bon-code").await;
+    assert_eq!(back.location(), "/settings/agenda");
+    assert!(calls(&fake, "POST", "/revoke").is_empty());
+
+    let done = bob
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(done.location(), "/login?compte=supprime", "{}", done.body);
     assert_eq!(calls(&fake, "POST", "/revoke")[0]["token"], REFRESH);
     let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM google_accounts")
         .fetch_one(&app.state.db)

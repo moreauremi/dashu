@@ -1144,11 +1144,11 @@ Exigences de l'avis RGPD du 16 décembre 2026 (mémoire `agent-antoine-rousseau-
 
 - [x] Sur le site seulement : formulaire (jeton CSRF) et mot de passe, ou connexion de moins de 10 minutes pour un compte Google ; ni l'API ni MCP. Tests `jeton_csrf_et_mot_de_passe_exiges`, `ni_l_api_ni_mcp_ne_suppriment_un_compte`, unitaire `connexion_recente`.
 - [x] Le compte (Réglages › Données, après l'export) ou l'administrateur (Réglages › Instance › Comptes) ; le compte administrateur ne se supprime pas. Test `l_administrateur_ne_se_supprime_pas_et_supprime_les_autres`.
-- [x] Mémoire d'abord : service injoignable, rien n'est supprimé. Test `memoire_injoignable_rien_n_est_supprime`.
-- [x] Ce qu'il a créé dans les espaces des autres (notes, corbeille comprise, fichiers, dossiers, tâches, tags) passe au propriétaire ; ses espaces et leurs fichiers sur le disque disparaissent ; sessions, `allowed_emails` et `quota_changes` effacés ; une transaction pour la base, le disque après. Test `le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait`.
+- [x] Mémoire d'abord : service injoignable, rien n'est supprimé ; joignable, le dossier du locataire disparaît. Tests `memoire_injoignable_rien_n_est_supprime`, `memoire_locataires::supprimer_son_compte_supprime_sa_memoire`.
+- [x] Ce qu'il a créé dans les espaces des autres (notes, corbeille comprise, fichiers, dossiers, tâches, tags) passe au propriétaire ; ses espaces et leurs fichiers sur le disque disparaissent ; sessions, `allowed_emails` et `quota_changes` effacés (ceux des autres restent) ; une transaction pour la base, le disque après. Test `le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait`.
 - [x] `session_epoch` tiré au hasard à la création d'un compte : une vieille session n'ouvre pas un compte recréé sous le même identifiant. Test `une_vieille_session_n_ouvre_pas_un_compte_recree`.
-- [x] Jeton Google Agenda retiré chez Google avant l'effacement (échec journalisé, non bloquant). Non testé contre le faux Google.
-- [x] `dashu-restore` prévient qu'un compte supprimé revient avec une sauvegarde plus ancienne ; pas de rejeu automatique des suppressions.
+- [x] Jeton Google Agenda retiré chez Google avant l'effacement (échec journalisé, non bloquant). Test `agenda_evenements::supprimer_son_compte_retire_google_agenda_chez_google` (faux Google).
+- [x] `dashu-restore` prévient qu'un compte supprimé revient avec une sauvegarde plus ancienne ; pas de rejeu automatique des suppressions. Contrôle dans `tests/deploy/sauvegarde-fichiers.sh`.
 - [ ] Page « Confidentialité » et durée des journaux : hors de ce lot.
 
 ## Écarts par rapport au cahier des charges
