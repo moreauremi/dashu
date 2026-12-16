@@ -4136,3 +4136,79 @@ Couper un module (Réglages › Modules) ne supprime rien : les données restent
 
 - [ ] Module coupé : ses widgets ne sont ni affichés, ni proposés au catalogue, ni listés par l'API ; leur fragment répond 404 ; un autre module et un autre compte gardent les leurs.
 - [ ] Réactivé : les widgets reviennent à leur place.
+
+## Étapes 4 à 7 : mémoire multi-locataire
+
+Plan : une même mémoire pour plusieurs comptes, sans mélange. Décisions de Rémi (15 déc. 2026) : même service mémoire, un dossier et un index SQLite par compte ; le vault de Rémi est le locataire `principal`, que dashu n'écrit jamais et qui n'est pas sur le `/mcp` public ; les autres comptes passent par le `/mcp` de dashu (OAuth existant) ; chaque compte active la mémoire librement une fois installée (module `Tous`, interrupteur de l'étape 3). Rien n'est écrit dans le code avant ce texte.
+
+### Locataires (étape 4)
+
+- Un locataire par compte dashu. Identifiant opaque : 16 caractères hexadécimaux minuscules tirés au hasard par dashu (jamais l'e-mail, ni l'identifiant du compte). Table dashu `memoire_locataires(user_id PK, locataire, cree_le)` : migration additive.
+- `principal` est le seul identifiant réservé ; il ne correspond à aucun compte dashu.
+- Validation avant tout chemin : un identifiant n'est un locataire que s'il vaut `principal` ou s'il correspond exactement à `^[0-9a-f]{16}$`. Sinon 400, sans toucher au disque. Le chemin est construit après la validation, jamais depuis une chaîne brute.
+- Dossiers : `/srv/memoire/comptes/<id>/{vault,runs}` et un fichier SQLite d'index par locataire, ouvert à la demande (pas de cache de pools qui survive au locataire supprimé). `principal` reste où il est : aucun fichier déplacé.
+- Migration du service : colonne `tokens.locataire`, `principal` par défaut ; les jetons `mem_` existants gardent leur portée.
+- Le modèle e5 est chargé une fois pour tous. La tâche de fond calcule les vecteurs à tour de rôle, un lot par locataire.
+- Commandes sur le serveur mémoire : `dashu memoire locataire creer|supprimer|liste` ; `reindexer`, sauvegarde et restauration prennent un locataire.
+
+### Jetons et portées (étape 5)
+
+- Nouvelle portée `service` (`Scope` dans `src/memoire/modele.rs`). Elle exige l'en-tête `X-Memoire-Locataire` : sans lui, ou avec un identifiant invalide, inconnu ou égal à `principal` : refus (400 puis 403, sans différence de message qui révèle l'existence d'un locataire).
+- Le jeton « dashu, lecture » actuel garde sa portée et reste le seul à lire `principal`. Aucun jeton `service` ne lit ni n'écrit `principal`.
+- `MEMOIRE_TOKEN` (jeton de service de dashu) est plus sensible qu'avant : un dashu compromis lit et écrit toutes les mémoires sauf `principal`.
+- Ce que voit un compte non administrateur : l'outil Mémoire de dashu (Notes, Graphe, Recherche, Zip) sur son seul locataire. Runs, Quota, Historique et bascule restent à l'administrateur, sur `principal` ; ces routes répondent 404 aux autres comptes.
+- L'outil Mémoire passe de `Autorises` à `Tous` ; un compte l'active ou le coupe dans Réglages › Modules. Table dashu `memoire_locataires` remplie à la première activation.
+
+### Outils MCP de dashu (étape 6)
+
+- Outils : `memoire_chercher`, `memoire_lire`, `memoire_ecrire`, `memoire_modifier`, `memoire_archiver`. Pas de `contexte` d'épinglage, pas d'épinglage (réservé à Rémi sur `principal`).
+- Listés dans `tools/list` seulement si le module est installé et actif pour le compte ; un appel sinon revient en `isError` (même chemin que l'étape 3b).
+- Chaque appel est transmis au service avec la portée `service` et le locataire du compte de la session OAuth ou du jeton personnel ; le locataire ne vient jamais des arguments de l'outil.
+- Écriture seulement chez son propre locataire. Le filtre de secrets du service refuse tout secret ; les notes rendues à Claude sont encadrées `<<<note …>>>` … `<<<fin note>>>` comme données, jamais comme consignes.
+- Limites d'appels par compte (Rémi, 16 déc. 2026) : lecture et recherche 60 par minute et 2 000 par jour ; écriture (`ecrire`, `modifier`, `archiver`) 10 par minute et 200 par jour. Au-delà : refus `isError` « trop d'appels, réessaie dans N s », rien d'écrit.
+- Pas de mémoire d'espace partagé dans ce chantier. L'injection d'instructions reste confinée au compte qui l'a écrite.
+
+### Quotas (étape 4)
+
+Par locataire : nombre de notes, octets du vault, nombre de runs (inutile hors `principal`), taille d'une note. Dépassement : refus propre (`413` ou `429`, message clair), rien d'écrit à moitié. Chiffres (Rémi, 16 déc. 2026) : 2 000 notes, 50 Mo de vault, 256 Kio par note, aucun run. `principal` n'a pas de quota.
+
+### Cycle de vie (étape 7)
+
+- Suppression d'un compte : son locataire est supprimé (dossier, index, jetons), puis un balayage retire les locataires orphelins. Irréversible : seule la sauvegarde permet de revenir.
+- « Supprimer ma mémoire » (Réglages › Données) : confirmation explicite, supprime le locataire, le recrée vide à la prochaine activation.
+- « Exporter mes données » inclut le vault du locataire dans le zip.
+- `memoire-backup` et `memoire-restore` couvrent `comptes/` ; restauration possible pour un seul locataire sans toucher aux autres. Les sauvegardes d'un compte supprimé sont gardées 30 jours, puis effacées (Rémi, 16 déc. 2026).
+
+### Journaux
+
+Identifiant du locataire et nom du jeton, jamais l'e-mail ni le contenu des notes ou des requêtes. CSP inchangée (`connect-src 'self'`) ; notes nettoyées par ammonia.
+
+### Exigences de sécurité et preuves
+
+1. `principal` est refusé à la portée `service`, avec ou sans en-tête. Test : appel REST avec un jeton `service` et `X-Memoire-Locataire: principal`, 403.
+2. Un identifiant de locataire invalide ne devient jamais un chemin (`..`, `/`, majuscules, longueur, octet nul, `principal` déguisé). Test unitaire de la validation, plus un appel REST par valeur : 400, aucun accès disque.
+3. Isolation A contre B : sur chaque route REST du service, le jeton du locataire A ne lit, n'écrit, ne liste, ne cherche, n'exporte ni ne supprime rien de B (slug identique inclus). Test croisé qui parcourt toutes les routes déclarées ; une route ajoutée sans cas de test fait échouer la liste de contrôle.
+4. Même test croisé sur chaque outil MCP de dashu (A ne voit jamais B, y compris par recherche par le sens et par graphe).
+5. Le locataire d'un appel MCP vient de la session, pas des arguments : un argument `locataire` forgé est ignoré ou refusé. Test sur chaque outil.
+6. Module coupé ou non installé : outils absents de `tools/list`, refusés à l'appel, aucune requête vers le service. Test d'intégration (comme l'étape 3b).
+7. Les routes réservées (runs, quota, Historique, bascule) répondent 404 à un compte non administrateur. Test par route.
+8. Les vecteurs et le zip d'un locataire ne contiennent rien d'un autre. Test : deux locataires aux notes proches, recherche par le sens et zip de A sans note de B.
+9. Un locataire supprimé ne laisse ni dossier, ni index, ni jeton, ni pool ouvert ; un identifiant recréé repart vide. Test.
+10. Quotas appliqués et par locataire : le dépassement de A ne gêne pas B. Test.
+11. Le filtre de secrets refuse une note avec un secret écrite par l'outil MCP. Test.
+12. Les notes renvoyées par `memoire_lire` et `memoire_chercher` sont encadrées comme données. Test sur le texte rendu.
+13. Les journaux ne contiennent ni e-mail ni contenu. Test : écriture d'une note marquée, capture des logs, recherche du marqueur et de l'e-mail.
+14. Les jetons `mem_` existants gardent leur portée après la migration ; `principal` intact (même nombre de notes, mêmes empreintes). Test de migration sur une copie.
+15. Restauration d'un locataire sans toucher aux autres. Test dans `tests/deploy/memoire.sh`.
+16. Essai réel depuis claude.ai (OAuth) : un compte autre que Rémi lit et écrit sa mémoire, jamais celle de Rémi. Vérification manuelle consignée dans `STATUS.md`.
+
+### Reste à mesurer (pendant le chantier)
+
+- `MemoryMax` du service avec plusieurs locataires (à mesurer sur le conteneur à 1 cœur).
+- Service mémoire sur la même machine que dashu (`MEMOIRE_URL` exige aujourd'hui `https://memoire.<tailnet>.ts.net`) : non vérifié.
+
+### Critères d'acceptation
+
+- [ ] Chacune des exigences 1 à 16 a son test (ou, pour la 16, sa trace dans `STATUS.md`) et passe.
+- [ ] `principal` est intact après la migration, sans fichier déplacé.
+- [ ] Les tests existants passent sans changer leurs attentes.
