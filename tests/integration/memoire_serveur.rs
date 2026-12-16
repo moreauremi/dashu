@@ -3521,7 +3521,14 @@ const ROUTES_RESERVEES: &[(&str, &str, &[Method])] = &[
 ];
 
 /// Les outils d'un jeton `service` : `contexte` (épinglage) en est absent.
-const OUTILS_SERVICE: &[&str] = &["chercher", "lire", "ecrire", "modifier", "archiver"];
+const OUTILS_SERVICE: &[&str] = &[
+    "chercher",
+    "lire",
+    "ecrire",
+    "modifier",
+    "archiver",
+    "supprimer",
+];
 
 impl Mem {
     /// `dashu memoire locataire creer` : l'identifiant affiché.
@@ -3935,6 +3942,8 @@ async fn isolation_entre_locataires_a_et_b() {
         .map(|t| t["name"].as_str().unwrap())
         .collect();
     tous.sort();
+    // `principal` a `contexte`, jamais `supprimer`.
+    attendus.retain(|n| *n != "supprimer");
     attendus.push("contexte");
     attendus.sort();
     assert_eq!(
@@ -4300,4 +4309,163 @@ async fn soixante_lectures_par_minute_429_avec_retry_after() {
     for _ in 0..70 {
         assert_eq!(m.get("/api/notes", &m.lecture).await.status, StatusCode::OK);
     }
+}
+
+// ---------------------------------------------------------------------
+// Brique 7 : cycle de vie (supprimer une note, supprimer un locataire)
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn supprimer_une_note_seulement_archivee_et_libere_le_quota() {
+    let q = Quotas {
+        notes: 2,
+        ..Quotas::default()
+    };
+    let (m, j, a, b) = avec_quotas(q).await;
+    for s in ["n1", "n2"] {
+        assert!(!m.ecrire_chez(&j, &a, s, "x").await.0);
+    }
+    assert!(!m.ecrire_chez(&j, &b, "n1", "chez-b").await.0);
+    m.ecrire("n1", "reference", "d", "chez-principal").await;
+    // Quota atteint : le message dit comment faire de la place.
+    let (e, t) = m.ecrire_chez(&j, &a, "n3", "x").await;
+    assert!(e && t.contains("archive puis supprime des notes"), "{t}");
+    // Non archivée : refusée, rien ne bouge.
+    let (e, t) = m
+        .outil_chez(&j, &a, "supprimer", json!({ "slug": "n1" }))
+        .await;
+    assert!(e && t.contains("n'est pas archivée"), "{t}");
+    let fichier = m
+        .dir
+        .join("comptes")
+        .join(&a)
+        .join("vault/archives/reference/n1.md");
+    assert!(!fichier.exists());
+    // Inconnue : refusée.
+    let (e, _) = m
+        .outil_chez(&j, &a, "supprimer", json!({ "slug": "absente" }))
+        .await;
+    assert!(e);
+    // Archivée : supprimée (fichier et index), le quota se libère.
+    assert!(
+        !m.outil_chez(&j, &a, "archiver", json!({ "slug": "n1" }))
+            .await
+            .0
+    );
+    assert!(fichier.is_file());
+    let (e, t) = m
+        .outil_chez(&j, &a, "supprimer", json!({ "slug": "n1" }))
+        .await;
+    assert!(!e && t.contains("Supprimée : n1"), "{t}");
+    assert!(!fichier.exists());
+    let r = m
+        .chez(&j, &a, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(slugs_json(&r), ["n2"]);
+    let (e, t) = m.ecrire_chez(&j, &a, "n3", "x").await;
+    assert!(!e, "{t}");
+    // Chez B et chez `principal`, la note de même slug est intacte.
+    let r = m
+        .chez(&j, &b, Method::GET, "/api/notes/n1", Body::empty())
+        .await;
+    assert!(r.texte().contains("chez-b"));
+    assert!(m.dir.join("vault/reference/n1.md").is_file());
+    // `principal` : l'outil n'existe pas (liste et appel).
+    let v = m
+        .outil(&m.ecriture, "supprimer", json!({ "slug": "n1" }))
+        .await;
+    assert_eq!(v["error"]["code"], -32602, "{v}");
+    assert!(m.dir.join("vault/reference/n1.md").is_file());
+}
+
+async fn supprimer_loc(m: &Mem, jeton: &str, loc: &str) -> Reponse {
+    m.chez(jeton, loc, Method::DELETE, ROUTE_LOCATAIRE, Body::empty())
+        .await
+}
+
+#[tokio::test]
+async fn suppression_d_un_locataire_par_le_service() {
+    let m = Mem::new().await;
+    let service = m.jeton_service().await;
+    let (a, b) = (m.creer_locataire().await, m.creer_locataire().await);
+    assert!(!m.ecrire_chez(&service, &a, "secret-a", "contenu-a").await.0);
+    assert!(!m.ecrire_chez(&service, &b, "note-b", "contenu-b").await.0);
+    // `principal` et les mauvais identifiants : refusés, rien n'est touché.
+    assert_eq!(
+        supprimer_loc(&m, &service, "principal").await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        supprimer_loc(&m, &service, "../vault").await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert!(m.dir.join("vault").is_dir());
+    // Une autre portée : 403, le dossier reste.
+    let r = m
+        .http(
+            Method::DELETE,
+            ROUTE_LOCATAIRE,
+            Some(&m.ecriture),
+            Body::empty(),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(m.dir.join("comptes").join(&a).is_dir());
+    // Succès, puis idempotence.
+    let r = supprimer_loc(&m, &service, &a).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.texte());
+    assert!(r.texte().contains("true"));
+    assert!(!m.dir.join("comptes").join(&a).exists());
+    let r = supprimer_loc(&m, &service, &a).await;
+    assert_eq!(
+        (r.status, r.texte().contains("false")),
+        (StatusCode::OK, true)
+    );
+    // Plus d'espace : 403 partout, et rien n'est recréé.
+    let r = m
+        .chez(&service, &a, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(!m.dir.join("comptes").join(&a).exists());
+    // B est intact.
+    let r = m
+        .chez(&service, &b, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert_eq!(slugs_json(&r), ["note-b"]);
+    // Exigence 9 : le même identifiant recréé repart vide.
+    assert_eq!(creer(&m, &service, &a).await.status, StatusCode::OK);
+    let r = m
+        .chez(&service, &a, Method::GET, "/api/notes", Body::empty())
+        .await;
+    assert!(slugs_json(&r).is_empty());
+}
+
+#[tokio::test]
+async fn commande_locataire_supprimer() {
+    let m = Mem::new().await;
+    let (a, b) = (m.creer_locataire().await, m.creer_locataire().await);
+    let lancer = |args: Vec<String>| {
+        let config = m.config.clone();
+        async move {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let mut out = Vec::new();
+            let r = dashu::memoire::cli::executer(&config, &args, &mut out).await;
+            (r, String::from_utf8(out).unwrap())
+        }
+    };
+    let cmd = |id: &str| vec!["locataire".into(), "supprimer".into(), id.to_string()];
+    // `principal` et les identifiants invalides : refusés, tout reste.
+    for refuse in ["principal", "..", "0123456789ABCDEF", "a/b"] {
+        assert!(lancer(cmd(refuse)).await.0.is_err(), "{refuse}");
+    }
+    assert!(m.dir.join("vault").is_dir());
+    assert!(m.dir.join("comptes").join(&a).is_dir());
+    let (r, out) = lancer(cmd(&a)).await;
+    r.unwrap();
+    assert!(out.contains("supprimé"), "{out}");
+    assert!(!m.dir.join("comptes").join(&a).exists());
+    assert!(m.dir.join("comptes").join(&b).is_dir());
+    let (r, out) = lancer(cmd(&a)).await;
+    r.unwrap();
+    assert!(out.contains("déjà absent"), "{out}");
 }
