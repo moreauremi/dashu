@@ -41,6 +41,9 @@ pub struct InstanceCard {
     pub google_locked: bool,
     pub emails: Vec<EmailRow>,
     pub emails_locked: bool,
+    /// Les comptes autres que l'administrateur : (identifiant, adresse),
+    /// chacun avec son lien « Supprimer » (`settings::suppression`).
+    pub accounts: Vec<(i64, String)>,
     /// Adresse du pilote du portfolio, s'il est réglé. Le jeton n'est jamais
     /// réaffiché : seulement s'il est enregistré.
     pub portfolio_url: Option<String>,
@@ -128,7 +131,16 @@ impl InstanceCard {
                 None => (None, false),
             }
         };
+        let accounts = sqlx::query!(
+            r#"SELECT id AS "id!", email FROM users WHERE is_admin = 0 ORDER BY lower(email)"#
+        )
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row.email))
+        .collect();
         let card = Self {
+            accounts,
             portfolio_url,
             portfolio_token,
             portfolio_locked: from_env.portfolio,

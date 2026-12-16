@@ -14,6 +14,7 @@ pub mod instance;
 pub mod modules;
 pub mod profile;
 pub mod space_tools;
+pub mod suppression;
 
 use std::collections::HashMap;
 

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE folders SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = folders.space_id)\n         WHERE user_id = ?1 AND space_id IN (SELECT id FROM spaces WHERE user_id <> ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4ccafd8bfe785e4d756d6d0f6262ad6027c1ea928241cd3a4ca1dbaa18b91593"
+}

@@ -13,6 +13,9 @@
 # copiés le même soir sur l'autre disque : les fichiers absents reviennent
 # avec elle (dashu-backup-files restore). Rien n'est effacé ni remplacé.
 #
+# Un compte supprimé dans dashu revient avec une sauvegarde plus ancienne :
+# le script le rappelle, et sa suppression est à refaire à la main.
+#
 # Étapes : vérification du fichier choisi, copie de la base actuelle, arrêt de
 # dashu, remplacement, redémarrage. Si dashu ne répond pas ensuite, la base
 # d'avant est remise en place automatiquement.
@@ -65,6 +68,7 @@ if [ "$#" -eq 0 ]; then
     done
   echo
   echo "Restaurer : dashu-restore <nom du fichier>"
+  echo "Un compte supprimé depuis une sauvegarde revient avec elle : refais sa suppression après."
   exit 0
 fi
 
@@ -88,6 +92,10 @@ CONTENT="$(summary "$FILE" 2>/dev/null)" || {
   exit 1
 }
 echo "Sauvegarde choisie : $(basename "$FILE") ($CONTENT)"
+# Une sauvegarde contient aussi les comptes supprimés depuis (Réglages ›
+# Données › Supprimer mon compte, ou par l'administrateur) : ils reviennent.
+echo "Attention : les comptes supprimés depuis cette sauvegarde reviennent avec elle."
+echo "Refais leur suppression (Réglages › Instance › Comptes) juste après la restauration."
 
 # 2. Copie de la base actuelle : c'est elle qu'on restaure pour tout annuler.
 SAFE="$DIR/avant-restauration-$(date +%F_%H%M%S).db"

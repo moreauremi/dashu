@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO users (email, password_hash, created_at, is_admin, session_epoch)\n           VALUES (?, ?, ?, 1, 1 + abs(random() % 1000000000000))\n           RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1dd42205ddcca75c236288291131147bd47eadb320d0f421605e0c9da5e79084"
+}

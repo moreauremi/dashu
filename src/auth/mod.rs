@@ -36,6 +36,8 @@ struct LoginPage<'a> {
     csrf: &'a str,
     email: &'a str,
     error: Option<&'a str>,
+    /// Message d'information (compte supprimé).
+    notice: Option<&'a str>,
     google_enabled: bool,
     /// Application qui attend une autorisation (OAuth) : la page le dit.
     oauth_client: Option<String>,
@@ -69,6 +71,8 @@ pub async fn after_sign_in(session: &Session) -> AppResult<String> {
 pub struct LoginQuery {
     /// Code d'erreur posé par le retour de Google.
     e: Option<String>,
+    /// `supprime` : le compte vient d'être supprimé (`settings::suppression`).
+    compte: Option<String>,
 }
 
 /// `GET /login`
@@ -87,7 +91,10 @@ pub async fn login_page(
         Some("google") => Some("La connexion avec Google n'a pas abouti. Réessaie."),
         _ => None,
     };
-    render_login(&state, &session, "", error, StatusCode::OK).await
+    let notice = (query.compte.as_deref() == Some("supprime")).then_some(
+        "Ton compte est supprimé. Il disparaît aussi des sauvegardes au plus tard dans 30 jours.",
+    );
+    render_login(&state, &session, "", error, notice, StatusCode::OK).await
 }
 
 async fn render_login(
@@ -95,6 +102,7 @@ async fn render_login(
     session: &Session,
     email: &str,
     error: Option<&str>,
+    notice: Option<&str>,
     status: StatusCode,
 ) -> AppResult<Response> {
     // Le formulaire a besoin d'un jeton CSRF, donc d'une session anonyme.
@@ -110,6 +118,7 @@ async fn render_login(
         csrf: &csrf,
         email,
         error,
+        notice,
         google_enabled: state.google.is_some(),
         oauth_client,
     };
@@ -155,6 +164,7 @@ pub async fn login(
                 &session,
                 &email,
                 Some(BAD_CREDENTIALS),
+                None,
                 StatusCode::UNAUTHORIZED,
             )
             .await
@@ -185,7 +195,11 @@ pub async fn set_password(
     let hash = password::hash(new_password).await?;
     let now = crate::time::now();
     sqlx::query!(
-        "INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)
+        // `session_epoch` tiré au hasard : un identifiant réutilisé après une
+        // suppression de compte n'ouvre pas le nouveau compte à une vieille
+        // session (voir `settings::suppression`).
+        "INSERT INTO users (email, password_hash, created_at, session_epoch)
+         VALUES (?, ?, ?, 1 + abs(random() % 1000000000000))
          ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash",
         email,
         hash,

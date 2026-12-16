@@ -333,7 +333,9 @@ pub async fn finish(
         return Err(AppError::NotFound);
     }
     let user_id = sqlx::query_scalar!(
-        r#"INSERT INTO users (email, password_hash, created_at, is_admin) VALUES (?, ?, ?, 1)
+        // `session_epoch` au hasard : voir `auth::set_password`.
+        r#"INSERT INTO users (email, password_hash, created_at, is_admin, session_epoch)
+           VALUES (?, ?, ?, 1, 1 + abs(random() % 1000000000000))
            RETURNING id AS "id!""#,
         valid.email,
         hash,

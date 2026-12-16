@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = files.space_id)\n         WHERE user_id = ?1 AND expires_at IS NULL\n           AND space_id IN (SELECT id FROM spaces WHERE user_id <> ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d651fd720f02b9384c6b78fc7d23485a71736dd1db04665d74072a31ba12fdd5"
+}

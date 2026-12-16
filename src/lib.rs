@@ -529,6 +529,15 @@ pub fn build_router(state: AppState) -> Router {
             post(settings::donnees::save_trash),
         )
         .route("/settings/donnees/export.zip", get(export::download))
+        // Suppression de compte : sur le site seulement (jamais l'API ni MCP).
+        .route(
+            "/settings/donnees/supprimer",
+            get(settings::suppression::own_page).post(settings::suppression::own_delete),
+        )
+        .route(
+            "/settings/instance/comptes/{id}/supprimer",
+            get(settings::suppression::admin_page).post(settings::suppression::admin_delete),
+        )
         .route(
             "/settings/sessions/{id}/revoke",
             post(settings::appareils::revoke),

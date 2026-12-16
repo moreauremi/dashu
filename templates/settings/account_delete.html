@@ -1,0 +1,48 @@
+{% extends "layout.html" %}
+{% block title %}Supprimer {% if own %}mon compte{% else %}un compte{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>{% if own %}Supprimer mon compte{% else %}Supprimer le compte de {{ name }}{% endif %}</h1>
+</header>
+
+<section class="card">
+  <div class="card-body stack">
+    {% if let Some(why) = refusal %}
+    <p>{{ why }}</p>
+    <div class="space-actions"><a class="btn" href="{{ back }}">Retour aux réglages</a></div>
+    {% else %}
+    {% if own %}
+    <p>Avant tout, garde une copie de ce qui compte : <a href="/settings/donnees/export.zip" hx-boost="false" download>télécharge l'archive de tes données</a> (Réglages › Données › Exporter). Les espaces que tu as rejoints et ta mémoire n'y sont pas.</p>
+    {% endif %}
+    <div class="alert alert-warn" role="alert">
+      {{ crate::assets::icon("alert")|safe }}
+      <p><strong>C'est définitif.</strong> {% if own %}Tes espaces, tes notes, tes tâches, tes fichiers, tes agendas et ta mémoire{% else %}Ses espaces, ses notes, ses tâches, ses fichiers, ses agendas et sa mémoire{% endif %} sont effacés tout de suite, puis des sauvegardes au plus tard 30 jours après.</p>
+    </div>
+    <ul>
+      <li>Ce qui a été créé dans l'espace partagé de quelqu'un d'autre y reste, au nom du propriétaire de l'espace, comme quand on quitte un espace.</li>
+      {% if !shared.is_empty() %}
+      <li>Ces espaces partagés disparaissent aussi pour leurs membres : {{ shared.join(", ") }}.</li>
+      {% endif %}
+      <li>Si Google Agenda est relié, la permission est retirée chez Google ; les rendez-vous déjà copiés dans Google Agenda y restent.</li>
+    </ul>
+    <form class="stack form-narrow" method="post" action="{{ action }}">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      {% if with_password %}
+      <label class="field">
+        <span class="field-label">{% if own %}Ton mot de passe, pour confirmer{% else %}Ton mot de passe d'administrateur, pour confirmer{% endif %}</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      {% else if !recent %}
+      <p class="hint">Pour confirmer, reconnecte-toi (Se déconnecter, puis Continuer avec Google) et reviens ici dans les 10 minutes.</p>
+      {% endif %}
+      <div class="space-actions">
+        <a class="btn" href="{{ back }}">Annuler</a>
+        {% if with_password || recent %}
+        <button class="btn btn-danger" type="submit">{{ crate::assets::icon("trash")|safe }}{% if own %}Supprimer mon compte{% else %}Supprimer ce compte{% endif %}</button>
+        {% endif %}
+      </div>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

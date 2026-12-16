@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tasks SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = tasks.space_id)\n         WHERE user_id = ?1 AND space_id IN (SELECT id FROM spaces WHERE user_id <> ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "44cbd6da87473a84d11b7cd6a09c8538aac9bff43eb49da8e6d60bfedc8d3276"
+}

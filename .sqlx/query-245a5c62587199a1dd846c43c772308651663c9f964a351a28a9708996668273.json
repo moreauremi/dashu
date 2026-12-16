@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notes SET user_id = (SELECT s.user_id FROM spaces s WHERE s.id = notes.space_id)\n         WHERE user_id = ?1 AND space_id IN (SELECT id FROM spaces WHERE user_id <> ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "245a5c62587199a1dd846c43c772308651663c9f964a351a28a9708996668273"
+}

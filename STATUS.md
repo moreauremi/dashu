@@ -896,7 +896,7 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [ ] `memoire-update` : empreinte, échange, `/health`, retour arrière. À confirmer en CI.
 - [ ] `memoire-backup` et `memoire-restore` : instantanés rsync en liens durs, dossier à root en 0700, aucun lien suivi. À confirmer en CI.
 - [ ] `memoire-epingler` dans le conteneur installé. À confirmer en CI.
-- [ ] Multi-locataire, cycle de vie (étape 7) : `memoire-backup` couvre `comptes/` (instantané `comptes-…`, 30 jours), `memoire-restore --locataire <id> <horodatage>` remet un seul locataire (exigence 15), `/srv/memoire/comptes` ouvert en écriture au service (`hardening.conf`, créé par `install.sh` et `memoire-update`). Rejoué en local avec un faux rsync seulement (pas de rsync dans le bac à sable) : à confirmer en CI, puis en production (`memoire-update`, un locataire de test restauré). Suppression d'une note, d'un locataire, « Supprimer ma mémoire » et export : tests `memoire_serveur::supprimer_une_note_…`, `suppression_d_un_locataire_par_le_service`, `commande_locataire_supprimer`, `memoire_locataires::supprimer_ma_memoire`, `l_export_d_un_compte_contient_son_vault_…`. Dashu n'a aucun chemin de suppression de compte : le locataire d'un compte retiré reste orphelin (`dashu memoire locataire liste`, puis `supprimer`).
+- [ ] Multi-locataire, cycle de vie (étape 7) : `memoire-backup` couvre `comptes/` (instantané `comptes-…`, 30 jours), `memoire-restore --locataire <id> <horodatage>` remet un seul locataire (exigence 15), `/srv/memoire/comptes` ouvert en écriture au service (`hardening.conf`, créé par `install.sh` et `memoire-update`). Rejoué en local avec un faux rsync seulement (pas de rsync dans le bac à sable) : à confirmer en CI, puis en production (`memoire-update`, un locataire de test restauré). Suppression d'une note, d'un locataire, « Supprimer ma mémoire » et export : tests `memoire_serveur::supprimer_une_note_…`, `suppression_d_un_locataire_par_le_service`, `commande_locataire_supprimer`, `memoire_locataires::supprimer_ma_memoire`, `l_export_d_un_compte_contient_son_vault_…`. La suppression d'un compte dashu supprime son locataire d'abord (test `suppression_compte::memoire_injoignable_rien_n_est_supprime`).
 - [x] Multi-locataire, vecteurs (étape 4) : un encodeur partagé, un lot par index à tour de rôle (`principal` d'abord), recherche par le sens dans l'index du locataire seul (test `memoire_vecteurs`, exigence 8) ; un locataire supprimé pendant le tour n'est pas recréé ; sans vecteurs, recherche par mots.
 - [ ] Exigence 16 (essai réel depuis claude.ai, un compte autre que Rémi) : à faire à la main, à consigner ici.
 - [ ] `tests/deploy/chemins.sh` et `tests/deploy/memoire.sh` passent. À confirmer en CI.
@@ -1137,6 +1137,19 @@ Demandée par Rémi le 14 décembre 2026 (SPEC, « dashu — Visite guidée »).
 - [x] La démo statique ne la lance pas (`Shell::tour` est faux avec la feature `demo`).
 - [ ] Rendu et comportement (découpe, bulle, Échap, flèches, focus) : vus sur captures Playwright (ordinateur et téléphone, deux thèmes) ; pas de test automatique du JavaScript.
 - [ ] Sur place, sur un vrai iPhone : la bulle et la découpe avec la barre d'onglets et la barre d'accueil.
+
+## Suppression de compte : avancement
+
+Exigences de l'avis RGPD du 16 décembre 2026 (mémoire `agent-antoine-rousseau-rgpd-dashu`, section 4).
+
+- [x] Sur le site seulement : formulaire (jeton CSRF) et mot de passe, ou connexion de moins de 10 minutes pour un compte Google ; ni l'API ni MCP. Tests `jeton_csrf_et_mot_de_passe_exiges`, `ni_l_api_ni_mcp_ne_suppriment_un_compte`, unitaire `connexion_recente`.
+- [x] Le compte (Réglages › Données, après l'export) ou l'administrateur (Réglages › Instance › Comptes) ; le compte administrateur ne se supprime pas. Test `l_administrateur_ne_se_supprime_pas_et_supprime_les_autres`.
+- [x] Mémoire d'abord : service injoignable, rien n'est supprimé. Test `memoire_injoignable_rien_n_est_supprime`.
+- [x] Ce qu'il a créé dans les espaces des autres (notes, corbeille comprise, fichiers, dossiers, tâches, tags) passe au propriétaire ; ses espaces et leurs fichiers sur le disque disparaissent ; sessions, `allowed_emails` et `quota_changes` effacés ; une transaction pour la base, le disque après. Test `le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait`.
+- [x] `session_epoch` tiré au hasard à la création d'un compte : une vieille session n'ouvre pas un compte recréé sous le même identifiant. Test `une_vieille_session_n_ouvre_pas_un_compte_recree`.
+- [x] Jeton Google Agenda retiré chez Google avant l'effacement (échec journalisé, non bloquant). Non testé contre le faux Google.
+- [x] `dashu-restore` prévient qu'un compte supprimé revient avec une sauvegarde plus ancienne ; pas de rejeu automatique des suppressions.
+- [ ] Page « Confidentialité » et durée des journaux : hors de ce lot.
 
 ## Écarts par rapport au cahier des charges
 

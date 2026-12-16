@@ -651,6 +651,16 @@
     </div>
   </section>
 
+  {#- Suppression du compte (src/settings/suppression.rs) : une page de
+      confirmation, après l'export juste au-dessus. -#}
+  <section class="card" id="supprimer" aria-labelledby="s-delete-account">
+    <header class="card-head"><h2 id="s-delete-account">Supprimer mon compte</h2></header>
+    <div class="card-body">
+      <p>Efface ton compte et tout ce qui t'appartient. Télécharge d'abord l'archive ci-dessus : la suppression est définitive.</p>
+      <div><a class="btn btn-danger-outline" href="/settings/donnees/supprimer">{{ crate::assets::icon("trash")|safe }}Supprimer mon compte…</a></div>
+    </div>
+  </section>
+
   <section class="card" id="corbeille" aria-labelledby="s-trash">
     <header class="card-head"><h2 id="s-trash">Corbeille</h2></header>
     <div class="card-body">

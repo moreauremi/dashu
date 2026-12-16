@@ -10,6 +10,9 @@
     <p class="muted auth-lead">Connecte-toi pour retrouver ton espace</p>
     {% endif %}
 
+    {% if let Some(notice) = notice %}
+    <p class="alert" role="status">{{ notice }}</p>
+    {% endif %}
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM quota_changes WHERE lower(email) = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5b1a875862adf31eb6fe6d8155a46038131965d5c2cb0e385edf9bfd6e22bd77"
+}

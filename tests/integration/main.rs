@@ -69,6 +69,7 @@ mod reglages_neutres;
 mod renommer;
 mod retour;
 mod spaces;
+mod suppression_compte;
 mod tabbar;
 mod taches;
 mod telechargeur;

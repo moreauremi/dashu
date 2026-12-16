@@ -1,0 +1,412 @@
+//! Suppression de compte (avis RGPD du 16 décembre 2026) : ce qu'un membre a
+//! créé chez les autres leur reste, ses propres espaces et fichiers
+//! disparaissent, mémoire injoignable = rien de supprimé, une vieille session
+//! n'ouvre pas un compte recréé, l'administrateur ne se supprime pas, et rien
+//! ne passe par l'API.
+
+use std::time::Duration;
+
+use crate::common::*;
+use axum::http::{Method, StatusCode};
+
+const OWN: &str = "/settings/donnees/supprimer";
+
+/// Envoie un fichier dans l'espace `space` (en un morceau).
+async fn upload_in(client: &mut Client, space: i64, name: &str, content: &[u8]) {
+    let start = client.start_upload_in(name, content.len(), space).await;
+    assert_eq!(start.status, StatusCode::CREATED, "{}", start.body);
+    let sent = client.put_chunk(&start.body, 0, content, true).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+}
+
+/// Crée une note dans l'espace `slug` (adresse chez le client).
+async fn note_in(client: &mut Client, slug: &str, title: &str) -> i64 {
+    let created = client.post(&format!("/e/{slug}/notes"), &[]).await;
+    assert_eq!(created.status, StatusCode::SEE_OTHER, "{}", created.body);
+    let id: i64 = created
+        .location()
+        .rsplit('/')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let saved = client
+        .post(
+            &format!("/notes/{id}"),
+            &[("title", title), ("body_md", "texte")],
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::OK);
+    id
+}
+
+async fn count(app: &TestApp, sql: &str, id: i64) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+async fn exists(app: &TestApp, email: &str) -> bool {
+    sqlx::query_scalar::<_, i64>("SELECT count(*) FROM users WHERE email = ?")
+        .bind(email)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+        == 1
+}
+
+#[tokio::test]
+async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (alice_id, bob_id) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let slug = app.share_space(ALICE, "ecole", BOB).await;
+
+    // Chez Alice : une note taguée, une note mise à la corbeille, un fichier,
+    // un dossier et une tâche, tous créés par Bob.
+    let shared_note = note_in(&mut bob, &slug, "Note de Bob chez Alice").await;
+    let tagged = bob
+        .post(&format!("/notes/{shared_note}/tags"), &[("name", "projet")])
+        .await;
+    assert_eq!(tagged.status, StatusCode::OK, "{}", tagged.body);
+    let trashed = note_in(&mut bob, &slug, "Note de Bob à la corbeille").await;
+    let deleted = bob.post(&format!("/notes/{trashed}/delete"), &[]).await;
+    assert!(deleted.status.is_success() || deleted.status.is_redirection());
+    upload_in(&mut bob, ecole, "de-bob.pdf", b"%PDF bob chez alice").await;
+    for sql in [
+        "INSERT INTO folders (user_id, space_id, name, created_at) VALUES (?1, ?2, 'Dossier de Bob', 0)",
+        "INSERT INTO tasks (user_id, space_id, title, created_at) VALUES (?1, ?2, 'Tâche de Bob', 0)",
+    ] {
+        sqlx::query(sql)
+            .bind(bob_id)
+            .bind(ecole)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+
+    // Chez Bob : une note et un fichier à lui, et son espace Taff partagé
+    // avec Alice, où elle a écrit.
+    note_in(&mut bob, "perso", "Note perso de Bob").await;
+    let perso = app.space_id(BOB, "perso").await;
+    upload_in(&mut bob, perso, "perso-bob.pdf", b"%PDF perso de bob").await;
+    let taff_chez_alice = app.share_space(BOB, "taff", ALICE).await;
+    note_in(&mut alice, &taff_chez_alice, "Note d'Alice chez Bob").await;
+    assert_eq!(app.stored_files().len(), 2);
+
+    // La page prévient et propose l'export d'abord.
+    let page = bob.get(OWN).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("/settings/donnees/export.zip"));
+    assert!(page.body.contains("Taff"), "espace partagé annoncé");
+    let done = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    assert_eq!(done.location(), "/login?compte=supprime");
+    let login = bob.get("/login?compte=supprime").await;
+    assert!(login.body.contains("Ton compte est supprimé"));
+
+    // Le compte et ses espaces ont disparu ; sa session ne vaut plus rien.
+    assert!(!exists(&app, BOB).await);
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM spaces WHERE user_id = ?",
+            bob_id
+        )
+        .await,
+        0
+    );
+    for table in ["notes", "files", "folders", "tasks", "tags"] {
+        let sql = format!("SELECT count(*) FROM {table} WHERE user_id = ?");
+        assert_eq!(count(&app, &sql, bob_id).await, 0, "{table}");
+    }
+    assert_eq!(bob.get("/").await.status, StatusCode::SEE_OTHER);
+
+    // Chez Alice, tout reste, à son nom, tag et corbeille compris.
+    for (sql, what) in [
+        (
+            "SELECT count(*) FROM notes WHERE user_id = ? AND title LIKE 'Note de Bob%'",
+            2,
+        ),
+        (
+            "SELECT count(*) FROM files WHERE user_id = ? AND name = 'de-bob.pdf'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM folders WHERE user_id = ? AND name = 'Dossier de Bob'",
+            1,
+        ),
+        (
+            "SELECT count(*) FROM tasks WHERE user_id = ? AND title = 'Tâche de Bob'",
+            1,
+        ),
+    ] {
+        assert_eq!(count(&app, sql, alice_id).await, what, "{sql}");
+    }
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+             WHERE nt.note_id = ? AND t.name = 'projet'",
+            shared_note
+        )
+        .await,
+        1,
+        "le tag reste sur la note"
+    );
+    let list = alice.get("/e/ecole/notes").await;
+    assert!(list.body.contains("Note de Bob chez Alice"));
+
+    // Ce qui était chez Bob est parti, disque compris : seul le fichier
+    // envoyé chez Alice reste.
+    let gone: i64 = sqlx::query_scalar("SELECT count(*) FROM notes WHERE title = ?")
+        .bind("Note d'Alice chez Bob")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(gone, 0, "l'espace de Bob part avec ce qu'il contient");
+    assert_eq!(app.stored_files().len(), 1);
+}
+
+#[tokio::test]
+async fn memoire_injoignable_rien_n_est_supprime() {
+    // Un service qui ne répond pas (port fermé), et un locataire à Bob.
+    let app = TestApp::with_memoire_service(
+        "http://127.0.0.1:9",
+        "jeton-de-test",
+        Some("jeton-service"),
+        Duration::from_secs(2),
+    )
+    .await;
+    let bob_id = app.user_id(BOB).await;
+    sqlx::query(
+        "INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, '0123456789abcdef', 0)",
+    )
+    .bind(bob_id)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let mut bob = app.logged_in(BOB).await;
+    note_in(&mut bob, "perso", "Toujours là").await;
+
+    let refused = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(refused.status, StatusCode::SEE_OTHER);
+    assert_eq!(refused.location(), OWN);
+    let page = bob.follow(refused).await;
+    assert!(
+        page.body.contains("rien n&#x27;a été supprimé")
+            || page.body.contains("rien n'a été supprimé"),
+        "{}",
+        page.body
+    );
+
+    assert!(exists(&app, BOB).await);
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM notes WHERE user_id = ?", bob_id).await,
+        1
+    );
+    assert_eq!(
+        count(
+            &app,
+            "SELECT count(*) FROM memoire_locataires WHERE user_id = ?",
+            bob_id
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        bob.get("/").await.status,
+        StatusCode::OK,
+        "toujours connecté"
+    );
+}
+
+#[tokio::test]
+async fn une_vieille_session_n_ouvre_pas_un_compte_recree() {
+    let app = TestApp::new().await;
+    let mut old = app.logged_in(BOB).await;
+    assert_eq!(old.get("/").await.status, StatusCode::OK);
+    let bob_id = app.user_id(BOB).await;
+    // Les sessions telles qu'en base : une sauvegarde, ou une session que la
+    // table des appareils n'a jamais vue.
+    let saved: Vec<(String, Vec<u8>, i64)> =
+        sqlx::query_as("SELECT id, data, expiry_date FROM sessions")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+
+    let mut bob = app.logged_in(BOB).await;
+    let done = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    // Ses sessions sont effacées.
+    assert_eq!(old.get("/").await.status, StatusCode::SEE_OTHER);
+
+    // Un compte recréé reprend le même identifiant (pas d'AUTOINCREMENT)…
+    app.add_user(BOB).await;
+    assert_eq!(app.user_id(BOB).await, bob_id);
+    // … mais pas la génération de sessions : la vieille session, remise en
+    // base, ne l'ouvre pas.
+    for (id, data, expiry) in saved {
+        sqlx::query("INSERT OR IGNORE INTO sessions (id, data, expiry_date) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(data)
+            .bind(expiry)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    let refused = old.get("/").await;
+    assert_eq!(refused.status, StatusCode::SEE_OTHER);
+    assert_eq!(refused.location(), "/login");
+    // Le nouveau compte, lui, s'ouvre normalement.
+    let mut fresh = app.logged_in(BOB).await;
+    assert_eq!(fresh.get("/").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn l_administrateur_ne_se_supprime_pas_et_supprime_les_autres() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (alice_id, bob_id) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let admin_url = |id: i64| format!("/settings/instance/comptes/{id}/supprimer");
+
+    // Alice, administratrice : ni par Données, ni par Instance.
+    let page = alice.get(OWN).await;
+    assert!(
+        page.body
+            .contains("Le compte administrateur ne se supprime pas")
+    );
+    assert!(!page.body.contains("name=\"password\""));
+    for path in [OWN.to_string(), admin_url(alice_id)] {
+        let r = alice.post(&path, &[("password", PASSWORD)]).await;
+        assert_eq!(r.status, StatusCode::SEE_OTHER, "{path}");
+    }
+    assert!(exists(&app, ALICE).await);
+
+    // Bob n'a pas accès aux pages de l'administrateur.
+    assert_eq!(
+        bob.get(&admin_url(alice_id)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let r = bob
+        .post(&admin_url(alice_id), &[("password", PASSWORD)])
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(exists(&app, ALICE).await);
+
+    // Alice supprime Bob depuis Réglages › Instance, avec son mot de passe.
+    let instance = alice.get("/settings/instance").await;
+    assert!(instance.body.contains(&admin_url(bob_id)));
+    let wrong = alice
+        .post(&admin_url(bob_id), &[("password", "pas le bon")])
+        .await;
+    assert_eq!(wrong.location(), admin_url(bob_id));
+    assert!(exists(&app, BOB).await);
+    let done = alice
+        .post(&admin_url(bob_id), &[("password", PASSWORD)])
+        .await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER);
+    assert_eq!(done.location(), "/settings/instance");
+    assert!(!exists(&app, BOB).await);
+    assert_eq!(bob.get("/").await.status, StatusCode::SEE_OTHER);
+    // Un compte inconnu : 404.
+    assert_eq!(
+        alice.get(&admin_url(bob_id)).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn jeton_csrf_et_mot_de_passe_exiges() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let r = bob.post_without_csrf(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    for password in ["", "mauvais mot de passe"] {
+        let r = bob.post(OWN, &[("password", password)]).await;
+        assert_eq!(r.location(), OWN);
+        let page = bob.follow(r).await;
+        assert!(page.body.contains("Mot de passe incorrect"));
+    }
+    assert!(exists(&app, BOB).await);
+
+    // Un compte sans mot de passe (Google) : une connexion récente suffit.
+    sqlx::query("UPDATE users SET password_hash = NULL WHERE email = ?")
+        .bind(BOB)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = bob.get(OWN).await;
+    assert!(!page.body.contains("name=\"password\""));
+    let done = bob.post(OWN, &[]).await;
+    assert_eq!(done.location(), "/login?compte=supprime");
+    assert!(!exists(&app, BOB).await);
+}
+
+#[tokio::test]
+async fn ni_l_api_ni_mcp_ne_suppriment_un_compte() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let created = bob
+        .post("/settings/tokens", &[("name", "Script"), ("duree", "90")])
+        .await;
+    let token = between(
+        &created.body,
+        "id=\"new-token\" type=\"text\" value=\"",
+        "\"",
+    )
+    .expect("jeton affiché")
+    .to_string();
+    let bearer = format!("Bearer {token}");
+    for (method, path) in [
+        (Method::POST, OWN),
+        (Method::POST, "/api/v1/settings/donnees/supprimer"),
+        (Method::DELETE, "/api/v1/me"),
+        (Method::DELETE, "/api/v1/account"),
+    ] {
+        let r = app
+            .raw_request(
+                method.clone(),
+                path,
+                &[
+                    ("authorization", &bearer),
+                    ("content-type", "application/x-www-form-urlencoded"),
+                ],
+                format!("password={}", PASSWORD.replace(' ', "+")).into_bytes(),
+            )
+            .await;
+        assert!(
+            !r.status.is_success() && r.location() != "/login?compte=supprime",
+            "{method} {path} {}",
+            r.status
+        );
+    }
+    // MCP : aucun outil ne supprime un compte.
+    let (_, tools) = app
+        .api(
+            Method::POST,
+            "/mcp",
+            Some(serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })),
+            Some(&token),
+        )
+        .await;
+    let names: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .expect("outils")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(!names.is_empty());
+    assert!(
+        names
+            .iter()
+            .all(|n| !n.contains("compte") && !n.contains("account")),
+        "{names:?}"
+    );
+    assert!(exists(&app, BOB).await);
+}

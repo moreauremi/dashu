@@ -292,7 +292,9 @@ async fn find_or_create_user(state: &AppState, identity: &GoogleIdentity) -> App
 
     let now = crate::time::now();
     let id = sqlx::query!(
-        "INSERT INTO users (email, google_sub, created_at) VALUES (?, ?, ?)",
+        // `session_epoch` au hasard : voir `auth::set_password`.
+        "INSERT INTO users (email, google_sub, created_at, session_epoch)
+         VALUES (?, ?, ?, 1 + abs(random() % 1000000000000))",
         identity.email,
         identity.sub,
         now

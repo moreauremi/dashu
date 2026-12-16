@@ -27,6 +27,9 @@ pub const USER_ID: &str = "uid";
 /// session ne vaut plus rien. Absente (session d'avant) : 0.
 pub const EPOCH: &str = "epoch";
 pub const ACTIVE_SPACE: &str = "space";
+/// Heure de la connexion (secondes Unix) : une action sensible sans mot de
+/// passe à taper (compte Google seul) demande une connexion récente.
+pub const SIGNED_IN_AT: &str = "signed_in_at";
 const FLASH: &str = "flash";
 /// Page demandée sans être connecté : la connexion y ramène.
 pub const AFTER_LOGIN: &str = "after_login";
@@ -356,6 +359,7 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
         .fetch_one(&state.db)
         .await?;
     session.insert(EPOCH, epoch).await?;
+    session.insert(SIGNED_IN_AT, crate::time::now()).await?;
     session.remove::<String>(ACTIVE_SPACE).await?;
     csrf::rotate(session).await?;
     session.set_expiry(Some(Expiry::OnInactivity(Duration::days(LOGGED_IN_DAYS))));

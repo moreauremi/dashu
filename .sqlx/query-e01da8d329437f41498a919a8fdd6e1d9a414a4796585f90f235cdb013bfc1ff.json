@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO note_tags (note_id, tag_id)\n         SELECT nt.note_id, o.id FROM note_tags nt\n         JOIN tags t ON t.id = nt.tag_id JOIN notes n ON n.id = nt.note_id\n         JOIN spaces s ON s.id = n.space_id\n         JOIN tags o ON o.user_id = s.user_id AND o.name = t.name\n         WHERE t.user_id = ?1 AND s.user_id <> ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e01da8d329437f41498a919a8fdd6e1d9a414a4796585f90f235cdb013bfc1ff"
+}

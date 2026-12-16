@@ -783,28 +783,40 @@ async fn erase_op(db: &SqlitePool, op: i64) -> AppResult<Vec<String>> {
 /// reste (étiquettes des notes, événements, envois en cours, conversions).
 pub(crate) async fn erase_space(db: &SqlitePool, id: i64) -> AppResult<Vec<String>> {
     let mut tx = db.begin().await?;
+    let keys = erase_space_in(&mut tx, id).await?;
+    tx.commit().await?;
+    crate::notes::prune_orphan_tags(db, 0).await?;
+    Ok(keys)
+}
+
+/// [`erase_space`] dans la transaction de l'appelant (suppression d'un
+/// compte), sans le ménage des tags : à l'appelant de le faire après.
+pub(crate) async fn erase_space_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: i64,
+) -> AppResult<Vec<String>> {
     let mut keys = Vec::new();
     // L'espace et sa corbeille.
     let ids = sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM spaces WHERE id = ?1 OR trash_of = ?1"#,
         id
     )
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut **tx)
     .await?;
     for space in ids {
         keys.extend(
             sqlx::query_scalar!("SELECT storage_key FROM files WHERE space_id = ?", space)
-                .fetch_all(&mut *tx)
+                .fetch_all(&mut **tx)
                 .await?,
         );
         sqlx::query!("DELETE FROM notes WHERE space_id = ?", space)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query!("DELETE FROM tasks WHERE space_id = ?", space)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query!("DELETE FROM calendar_sources WHERE space_id = ?", space)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         // Les copies dans Google Agenda partent avec eux (au prochain envoi
         // à Google, voir src/calendar/google.rs).
@@ -814,26 +826,24 @@ pub(crate) async fn erase_space(db: &SqlitePool, id: i64) -> AppResult<Vec<Strin
              WHERE space_id = ? AND google_event_id IS NOT NULL",
             space
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         sqlx::query!("DELETE FROM events WHERE space_id = ?", space)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query!("DELETE FROM files WHERE space_id = ?", space)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
     }
     sqlx::query!("DELETE FROM spaces WHERE id = ?", id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    tx.commit().await?;
-    crate::notes::prune_orphan_tags(db, 0).await?;
     Ok(keys)
 }
 
 /// Le disque après la base : un fichier dont la ligne a disparu n'est plus
 /// servi, même si son effacement échoue.
-async fn remove_from_disk(state: &AppState, keys: Vec<String>) {
+pub(crate) async fn remove_from_disk(state: &AppState, keys: Vec<String>) {
     if let Some(config) = &state.config.files {
         for key in keys {
             crate::files::remove_stored(config, &key).await;

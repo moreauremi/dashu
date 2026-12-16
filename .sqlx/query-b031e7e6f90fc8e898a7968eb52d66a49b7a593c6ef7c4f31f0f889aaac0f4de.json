@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO users (email, google_sub, created_at, session_epoch)\n         VALUES (?, ?, ?, 1 + abs(random() % 1000000000000))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b031e7e6f90fc8e898a7968eb52d66a49b7a593c6ef7c4f31f0f889aaac0f4de"
+}

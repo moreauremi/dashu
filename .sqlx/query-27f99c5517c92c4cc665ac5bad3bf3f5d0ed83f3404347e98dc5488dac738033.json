@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO file_tags (file_id, tag_id)\n         SELECT ft.file_id, o.id FROM file_tags ft\n         JOIN tags t ON t.id = ft.tag_id JOIN files f ON f.id = ft.file_id\n         JOIN spaces s ON s.id = f.space_id\n         JOIN tags o ON o.user_id = s.user_id AND o.name = t.name\n         WHERE t.user_id = ?1 AND s.user_id <> ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "27f99c5517c92c4cc665ac5bad3bf3f5d0ed83f3404347e98dc5488dac738033"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sessions WHERE id IN (SELECT session_id FROM user_sessions WHERE user_id = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f90b9fad4de94cd0d7fc5435b0c326478ee12340c887036b03b6e90efd457dc8"
+}
