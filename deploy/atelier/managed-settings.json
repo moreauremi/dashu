@@ -185,7 +185,9 @@
         "/run/tailscale",
         "/run/user",
         "/srv/atelier/profils/compte1/.credentials.json",
+        "/srv/atelier/profils/compte2/.credentials.json",
         "/srv/atelier/profils/compte1/.claude.json",
+        "/srv/atelier/profils/compte2/.claude.json",
         "/home/atelier/.ssh"
       ],
       "denyWrite": [
@@ -217,7 +219,9 @@
         { "path": "/var/lib/atelier-cles", "mode": "deny" },
         { "path": "/run/credentials", "mode": "deny" },
         { "path": "/srv/atelier/profils/compte1/.credentials.json", "mode": "deny" },
+        { "path": "/srv/atelier/profils/compte2/.credentials.json", "mode": "deny" },
         { "path": "/srv/atelier/profils/compte1/.claude.json", "mode": "deny" },
+        { "path": "/srv/atelier/profils/compte2/.claude.json", "mode": "deny" },
         { "path": "/home/atelier/.ssh", "mode": "deny" }
       ]
     }

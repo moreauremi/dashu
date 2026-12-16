@@ -326,6 +326,8 @@ installer_fichiers() {
   done
   # Restes de l'ancienne installation (Taildrop, headersHelper) : retirés.
   rm -f /usr/local/sbin/atelier-taildrop /usr/local/sbin/atelier-claudemd "$LIB/memoire-entetes"
+  # Restes du second compte (retiré le 16 déc. 2026) : la commande de bascule.
+  rm -f /usr/local/sbin/atelier-bascule
 
   # /usr/local/lib/atelier : à root, comme tous ses parents.
   install -d -o root -g root -m 755 "$LIB" "$LIB/git-hooks"
@@ -456,12 +458,29 @@ bac_a_sable() {
 
 # ---------- Services ----------
 
+# Second compte retiré (16 déc. 2026, demande de Rémi : plus aucune trace) :
+# session arrêtée, puis profil (identifiants compris) et dossier de travail
+# effacés. Chemins littéraux ; sans effet si le compte n'existe plus.
+# raccourci : managed-settings.json garde les refus de lecture des identifiants
+# de compte2 (le bac à sable n'accepte pas les jokers) ; à retirer après la
+# mise à jour du 17 déc. 2026, quand ce nettoyage a tourné.
+retirer_compte2() {
+  local d
+  systemctl disable --now atelier@compte2 >/dev/null 2>&1 || true
+  for d in /srv/atelier/profils/compte2 /srv/atelier/code/compte2; do
+    [ -e "$d" ] || [ -L "$d" ] || continue
+    rm -rf "$d" || { warn "$d : effacement impossible (point de montage ?)."; continue; }
+    info "compte2 retiré : $d effacé."
+  done
+}
+
 installer_services() {
   say "Services"
   local d="$SHARE/deploy/atelier" f c
   # Taildrop retiré (constat I4) : minuterie arrêtée, unités effacées.
   systemctl disable --now atelier-taildrop.timer >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/atelier-taildrop.service /etc/systemd/system/atelier-taildrop.timer
+  retirer_compte2
   for f in atelier@.service atelier-etat.service atelier-etat.timer atelier-ecrans.service \
     atelier-ecrans.timer atelier-update.service atelier-update.timer atelier-cles.socket atelier-cles@.service atelier-relais.service; do
     poser 644 "$d/$f" "/etc/systemd/system/$f"

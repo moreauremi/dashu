@@ -185,6 +185,20 @@ async fn un_compte_non_administrateur_n_a_que_son_locataire() {
     assert!(page.body.contains("/memoire/quota"));
     assert_eq!(alice.get("/memoire/runs").await.status, StatusCode::OK);
     assert_eq!(locataire_de(&app, ALICE).await, None);
+
+    // La bascule de compte Claude n'existe plus (16 déc. 2026) : 404 même pour elle.
+    assert!(!page.body.contains("/memoire/bascule"));
+    assert_eq!(
+        alice.get("/memoire/bascule?vers=compte2").await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        alice
+            .post("/memoire/bascule", &[("vers", "compte2")])
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]

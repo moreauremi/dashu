@@ -1352,6 +1352,11 @@ for c in ("/run/atelier", "/run/atelier-cles", "/run/tailscale", "/run/user"):
     exige(c in dr, "sandbox.filesystem.denyRead : %s manque" % c)
 for r in ("Read(//run/atelier/**)", "Read(//run/atelier-cles/**)", "Edit(//run/atelier-cles/**)"):
     exige(r in deny, "%s doit être refusé" % r)
+# Tant que install.sh n'a pas effacé le profil de compte2 (mise à jour du 17 déc.
+# 2026), ses identifiants restent cachés au bac à sable : il n'accepte pas les jokers.
+for c in ("compte1", "compte2"):
+    for f in (".credentials.json", ".claude.json"):
+        exige("/srv/atelier/profils/%s/%s" % (c, f) in dr, "denyRead : identifiants de %s (%s) manquent" % (c, f))
 exige(not sb.get("network", {}).get("allowAllUnixSockets"), "sandbox.network.allowAllUnixSockets ne doit pas être posé")
 exige(sb.get("allowUnsandboxedCommands") is False, "sandbox.allowUnsandboxedCommands doit valoir false")
 exige(sb.get("enableWeakerNestedSandbox") is False,
@@ -3375,6 +3380,12 @@ Enable Remote Control? (y/n)'
   [ "$(touches)" = "y" ] || fail "question en bas : un seul « y » attendu, reçu : $(touches)"
   contient "$SORTIE" "la session tourne" "question en bas"
   ok "« Enable Remote Control? » en bas : un seul y, puis le serveur en marche"
+  for n in compte2 "--dossiers compte2"; do
+    executer bash deploy/atelier/atelier-connexion $n
+    attendu_code 1 "atelier-connexion $n"
+    contient "$SORTIE" "Compte inconnu : compte2" "atelier-connexion $n"
+  done
+  ok "atelier-connexion refuse compte2 (« Compte inconnu », code 1)"
 
   # La question répondue reste plus haut, l'écran du serveur en bas : succès, aucune touche.
   lancer premier_lancement "Enable Remote Control? (y/n)
@@ -3593,6 +3604,15 @@ EOF
   : > "$dossier/ab12.jsonl"
   lancer compte1; [ "$RES" = "$AVEC" ] || fail "conversation existante : --continue attendu, reçu : $RES"
   ok "--continue seulement s'il existe un .jsonl dans le dossier de travail"
+
+  # Le second compte n'existe plus (16 déc. 2026) : refus net, claude jamais lancé.
+  rm -f "$FAUX/claude.log" "$FAUX/tmux.log"
+  executer bash "$T/atelier-serveur" demarrer compte2
+  attendu_code 2 "atelier-serveur compte2"
+  contient "$SORTIE" "compte inconnu" "atelier-serveur compte2"
+  [ ! -e "$FAUX/claude.log" ] || fail "atelier-serveur compte2 a lancé claude"
+  [ ! -e "$FAUX/tmux.log" ] || fail "atelier-serveur compte2 a lancé tmux"
+  ok "compte2 refusé (« compte inconnu », code 2, ni claude ni tmux)"
 
   [ -z "$(grep -n 'send-keys' deploy/atelier/atelier-serveur | grep -v '^[0-9]*:#' | grep -v 'send-keys -t atelier C-c' || true)" ] ||
     fail "atelier-serveur : un send-keys autre que Ctrl+C"
@@ -4703,6 +4723,10 @@ section_atelier_installation() {
   # grep sans -q : il lit toute la liste (avec pipefail, -q ferait échouer tar par SIGPIPE).
   tar -tzf "$ARCHIVE_TEST" | grep '^dashu/deploy/atelier/hooks/controle-bash.sh$' > /dev/null || fail "l'archive ne porte pas deploy/atelier/hooks"
   tar -tzf "$ARCHIVE_TEST" | grep '^dashu/deploy/atelier/install.sh$' > /dev/null || fail "l'archive ne porte pas deploy/atelier"
+  # Atelier existant avec le second compte : install.sh doit l'effacer (I1, 16 déc. 2026).
+  mkdir -p /srv/atelier/profils/compte2 /srv/atelier/code/compte2/dashu /usr/local/sbin
+  echo '{}' > /srv/atelier/profils/compte2/.credentials.json
+  echo '#!/bin/sh' > /usr/local/sbin/atelier-bascule
   bash deploy/atelier/install.sh --archive "$ARCHIVE_TEST" --sans-tailscale --sans-claude --sans-rust > /dev/null ||
     fail "install.sh --archive a échoué"
   # Relancé : met à jour sans rien casser.
@@ -4813,6 +4837,10 @@ section_atelier_installation() {
     verifier "/usr/local/bin/$f" root:root 755
   done
   [ ! -e /usr/local/sbin/atelier-taildrop ] && [ ! -e /usr/local/sbin/atelier-claudemd ] || fail "les commandes Taildrop sont encore installées"
+  [ ! -e /usr/local/sbin/atelier-bascule ] || fail "atelier-bascule est encore installée"
+  [ ! -e /srv/atelier/profils/compte2 ] || fail "le profil de compte2 existe encore"
+  [ ! -e /srv/atelier/code/compte2 ] || fail "le dossier de travail de compte2 existe encore"
+  ! systemctl is-enabled --quiet atelier@compte2 2>/dev/null || fail "atelier@compte2 est encore activée"
   ok "hooks copiés en 0755 à root, appelés par chemin absolu ; managed-settings.json à root, lisible ; commandes en place"
 
   # Les unités.

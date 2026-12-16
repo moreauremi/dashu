@@ -941,4 +941,49 @@ mod tests {
         );
         creer_jeton(&pool, "svc", Scope::Service, 0).await.unwrap();
     }
+
+    /// La migration 0008 efface le dernier relevé de compte2 et garde celui de
+    /// compte1 ainsi que l'historique (`quota_releves`).
+    #[tokio::test]
+    async fn migration_0008_efface_compte2_du_quota() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let mut avant = sqlx::migrate!("./migrations_memoire");
+        let toutes = avant.migrations.to_vec();
+        avant.migrations = toutes.iter().filter(|m| m.version < 8).cloned().collect();
+        avant.run(&pool).await.unwrap();
+        for compte in ["compte1", "compte2"] {
+            sqlx::query(
+                "INSERT INTO quota (compte, fenetre, pourcentage, resets_at, releve_at) VALUES (?, 'five_hour', 50.0, 10, 5)",
+            )
+            .bind(compte)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO quota_releves (compte, fenetre, tranche, pourcentage, resets_at, releve_at) VALUES (?, 'five_hour', 0, 50.0, 10, 5)",
+            )
+            .bind(compte)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::migrate!("./migrations_memoire")
+            .run(&pool)
+            .await
+            .unwrap();
+        let quota: Vec<(String,)> = sqlx::query_as("SELECT compte FROM quota")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(quota, vec![("compte1".to_string(),)]);
+        let (releves,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM quota_releves")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(releves, 2);
+    }
 }
