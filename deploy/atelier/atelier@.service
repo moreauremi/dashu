@@ -66,9 +66,11 @@ NoNewPrivileges=yes
 # Au-delà de 4,5 Go, le noyau freine la session et la fait échanger. Claude Code
 # tient déjà ~1,25 Go : à 2 Go, `cargo test` de dashu restait figé (12 déc.).
 # 14 déc. 2026 : à 3 Go, un seul rustc (candle, 2,7 Go) a figé la session entière.
-MemoryHigh=4608M
+# 16 déc. 2026 : une seule session, 15 Go au conteneur, cargo à 4 tâches : 10 Go,
+# en laissant 3 Go au système, à Tailscale et au gardien des clés.
+MemoryHigh=10G
 # Limite dure : au-delà, le noyau tue un processus de cette session seulement.
-MemoryMax=5G
+MemoryMax=12G
 # Échange borné : une session ne peut pas vider seule le swap du conteneur.
 MemorySwapMax=512M
 # Un processus tué (rustc, ld) ne stoppe pas la session ; si claude meurt, Restart= relance.

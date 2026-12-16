@@ -137,8 +137,10 @@ section_hooks_statique() {
   for r in MemoryMax= MemoryHigh= MemorySwapMax= OOMPolicy=continue; do
     grep -q "^$r" deploy/atelier/atelier@.service || fail "atelier@.service : $r manque (plafond de mémoire par session)"
   done
-  grep -qF -- '-e "CARGO_BUILD_JOBS=1"' deploy/atelier/atelier-serveur || fail "atelier-serveur : CARGO_BUILD_JOBS=1 manque"
-  ok "plafond de mémoire par session, cargo à une tâche"
+  grep -qF -- '-e "CARGO_BUILD_JOBS=4"' deploy/atelier/atelier-serveur || fail "atelier-serveur : CARGO_BUILD_JOBS=4 manque"
+  grep -qx 'MemoryHigh=10G' deploy/atelier/atelier@.service || fail "atelier@.service : MemoryHigh=10G attendu"
+  grep -qx 'MemoryMax=12G' deploy/atelier/atelier@.service || fail "atelier@.service : MemoryMax=12G attendu"
+  ok "plafond de mémoire de la session, cargo à quatre tâches"
   if command -v shellcheck > /dev/null 2>&1; then
     # SC1091 : le fichier sourcé est suivi à la main (« source= »).
     shellcheck -x -e SC1091 -s bash "${SCRIPTS[@]/#/deploy/atelier/hooks/}" || fail "shellcheck"
@@ -4386,7 +4388,7 @@ section_creer() {
   [ "$CODE" != 0 ] || fail "pct create en échec : creer.sh doit finir en erreur"
   contient "$SORTIE" "MESSAGE-TAR-FICTIF" "pct create en échec : le message de pct"
   contient "$SORTIE" "pct create a échoué" "pct create en échec"
-  journal | grep 'pct create' | grep -qF -- '--memory 8192 --swap 2048' || fail "pct create : 8 Go de mémoire et 2 Go d'échange attendus : $(journal | grep 'pct create')"
+  journal | grep 'pct create' | grep -qF -- '--cores 4 --memory 15360 --swap 2048' || fail "pct create : 4 cœurs, 15 Go de mémoire et 2 Go d'échange attendus : $(journal | grep 'pct create')"
   grep -qx 'create 0022' "$ST/umask.log" || fail "umask : pct create doit tourner en 0022 : $(cat "$ST/umask.log")"
   ok "umask 022 pour pct create, set et start ; le message d'un pct create en échec est affiché"
 

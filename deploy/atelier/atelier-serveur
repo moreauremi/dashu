@@ -127,8 +127,9 @@ demarrer() {
     # dans le cache, où le bac à sable écrit.
     -e "RUSTUP_HOME=/home/atelier/.rustup"
     -e "CARGO_HOME=/srv/atelier/cache/cargo"
-    # Une compilation à la fois : rustc en parallèle remplissait la mémoire (incident du 11 décembre 2026).
-    -e "CARGO_BUILD_JOBS=1"
+    # Quatre rustc en parallèle : une seule session depuis le 16 décembre 2026,
+    # 15 Go et 4 CPU au conteneur (à 1 depuis l'incident du 11 décembre, à deux sessions).
+    -e "CARGO_BUILD_JOBS=4"
     -e "npm_config_cache=/srv/atelier/cache/npm"
     -e "GIT_ALLOW_PROTOCOL=https"
     -e "GIT_TERMINAL_PROMPT=0"
