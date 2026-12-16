@@ -778,12 +778,12 @@ Licence  : MIT. Le tokenizer est celui de XLM-RoBERTa (Meta, MIT).
 Diffusion: le binaire ne contient pas le modèle ; la release GitHub « modele-e5-small-614241f6 » de dashu
            redistribue config.json, tokenizer.json et model.safetensors, que `memoire-update` télécharge.
 Vérifié  : révision et nom du modèle (modele.yml) ; la release est décrite « MIT » dans le dépôt.
-Non vérifié : licence et titulaire du copyright lus sur Hugging Face (accès refusé depuis l'atelier). La
-           fiche du modèle ne donne, à ma connaissance, pas de ligne de copyright : le texte MIT ci-dessous
-           est reproduit sans titulaire. À compléter à la prochaine révision du modèle. Titulaire de
-           XLM-RoBERTa (Meta) non vérifié.
+Vérifié le 16 déc. 2026 sur Hugging Face (README brut à la révision 614241f6) : en-tête
+           `license: mit`. La fiche ne nomme aucun titulaire de copyright et le dépôt n'a pas de
+           fichier LICENSE sur main : le texte MIT ci-dessous est reproduit sans titulaire.
+           Titulaire de XLM-RoBERTa (Meta) non vérifié.
 
-MIT License (texte standard ; titulaire non vérifié)
+MIT License (texte standard ; la fiche ne nomme pas de titulaire)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
