@@ -38,6 +38,7 @@ mod mcp;
 mod memoire_bout_en_bout;
 mod memoire_dashu;
 mod memoire_locataires;
+mod memoire_mcp;
 mod memoire_serveur;
 mod memoire_vault;
 mod memoire_vecteurs;

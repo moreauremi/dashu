@@ -10,13 +10,13 @@ use crate::memoire_bout_en_bout::{Reel, demarrer};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-const CAROL: &str = "carol@example.test";
+pub(crate) const CAROL: &str = "carol@example.test";
 /// Une note de `principal` : aucun autre compte ne doit jamais la voir.
 const SECRET_DE_REMI: &str = "NOTE-PRIVEE-DE-REMI";
 
 /// Dashu relié au vrai service, avec (ou sans) le jeton `service`. Alice
 /// (administratrice) a l'outil ; Bob et Carol ne l'ont pas encore.
-async fn dashu(reel: &Reel, service: bool) -> TestApp {
+pub(crate) async fn dashu(reel: &Reel, service: bool) -> TestApp {
     reel.outil(
         "ecrire",
         json!({ "slug": "profil-remi", "type": "user", "description": "Qui est Rémi",
@@ -38,7 +38,7 @@ async fn dashu(reel: &Reel, service: bool) -> TestApp {
 }
 
 /// Affiche la Mémoire dans l'espace perso du compte.
-async fn afficher(app: &TestApp, client: &mut Client, email: &str) {
+pub(crate) async fn afficher(app: &TestApp, client: &mut Client, email: &str) {
     let espace = app.space_id(email, "perso").await;
     let r = client
         .post(
@@ -50,7 +50,7 @@ async fn afficher(app: &TestApp, client: &mut Client, email: &str) {
 }
 
 /// Le compte active l'outil dans Réglages › Modules et l'affiche.
-async fn activer(app: &TestApp, email: &str) -> Client {
+pub(crate) async fn activer(app: &TestApp, email: &str) -> Client {
     let mut client = app.logged_in(email).await;
     let r = client
         .post("/settings/modules/memoire", &[("actif", "1")])
@@ -60,7 +60,7 @@ async fn activer(app: &TestApp, email: &str) -> Client {
     client
 }
 
-async fn locataire_de(app: &TestApp, email: &str) -> Option<String> {
+pub(crate) async fn locataire_de(app: &TestApp, email: &str) -> Option<String> {
     sqlx::query_scalar(
         "SELECT locataire FROM memoire_locataires WHERE user_id = (SELECT id FROM users WHERE email = ?)",
     )

@@ -6,7 +6,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 /// Crée un jeton personnel depuis Réglages › Connexions.
-async fn create_token(client: &mut Client, name: &str) -> String {
+pub(crate) async fn create_token(client: &mut Client, name: &str) -> String {
     let response = client
         .post("/settings/tokens", &[("name", name), ("duree", "90")])
         .await;
@@ -20,7 +20,7 @@ async fn create_token(client: &mut Client, name: &str) -> String {
 }
 
 /// Un message JSON-RPC envoyé à `/mcp`.
-async fn rpc(
+pub(crate) async fn rpc(
     app: &TestApp,
     token: Option<&str>,
     method: &str,
@@ -36,7 +36,7 @@ async fn rpc(
 }
 
 /// Appel d'un outil : le résultat (`content`, `isError`).
-async fn call(app: &TestApp, token: &str, tool: &str, arguments: Value) -> Value {
+pub(crate) async fn call(app: &TestApp, token: &str, tool: &str, arguments: Value) -> Value {
     let (status, body) = rpc(
         app,
         Some(token),
