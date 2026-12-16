@@ -720,17 +720,21 @@ impl Espace {
         let mut texte = if notes.is_empty() {
             "Aucune note.".to_string()
         } else {
-            notes
-                .iter()
-                .map(|n| {
-                    let mut ligne = n.ligne();
-                    if n.archived_at.is_some() {
-                        ligne.push_str(" (archivée)");
-                    }
-                    ligne
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+            // Les descriptions sont du texte stocké : un seul bloc, comme `lire`.
+            borner(
+                "resultats",
+                &notes
+                    .iter()
+                    .map(|n| {
+                        let mut ligne = n.ligne();
+                        if n.archived_at.is_some() {
+                            ligne.push_str(" (archivée)");
+                        }
+                        ligne
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
         };
         if avec_runs {
             texte.push_str("\n\n");

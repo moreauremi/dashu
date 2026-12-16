@@ -163,6 +163,7 @@ impl Mem {
             return Vec::new();
         }
         text.lines()
+            .filter(|l| l.starts_with("- ["))
             .map(|l| l.split(' ').nth(2).unwrap().to_string())
             .collect()
     }

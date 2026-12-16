@@ -91,6 +91,10 @@ async fn chaque_compte_lit_et_ecrit_sa_memoire_par_mcp() {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(trouve.contains("projet"), "{trouve}");
+    assert!(
+        trouve.contains("<<<note") && trouve.contains("<<<fin note>>>"),
+        "{trouve}"
+    );
 
     // Carol ne voit rien de Bob, même slug, ni par lecture ni par recherche.
     let chez_carol = call(&app, &carol, "memoire_lire", json!({ "slugs": ["projet"] })).await;
