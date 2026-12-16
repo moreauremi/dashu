@@ -426,11 +426,13 @@ if command -v rsync >/dev/null 2>&1; then
   C1="$MEMOIRE_BACKUP_DIR/comptes-2026-12-01_034500"
   [ -f "$C1/$LA/vault/user/a.md" ] && [ -f "$C1/$LB/vault/user/b.md" ] || fail "les vaults des locataires ne sont pas dans l'instantané"
   [ ! -e "$C1/$LA/index.db" ] && [ ! -e "$C1/$LA/index.db-wal" ] && [ ! -e "$C1/$LA/runs" ] || fail "l'index ou les runs d'un locataire sont dans l'instantané"
-  echo "b2" >"$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md"
+  # Taille différente : dans la même seconde, rsync jugerait b.md inchangé
+  # (même taille, même date) et le lierait à la nuit d'avant.
+  echo "b2, modifiée" >"$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md"
   bash deploy/memoire/memoire-backup comptes 2026-12-02_034500 >/dev/null
   C2="$MEMOIRE_BACKUP_DIR/comptes-2026-12-02_034500"
   [ "$(inode "$C1/$LA/vault/user/a.md")" = "$(inode "$C2/$LA/vault/user/a.md")" ] || fail "comptes : fichier inchangé recopié (pas de lien dur)"
-  [ "$(cat "$C1/$LB/vault/user/b.md")" = b1 ] && [ "$(cat "$C2/$LB/vault/user/b.md")" = b2 ] || fail "comptes : les nuits se mélangent"
+  [ "$(cat "$C1/$LB/vault/user/b.md")" = b1 ] && [ "$(cat "$C2/$LB/vault/user/b.md")" = "b2, modifiée" ] || fail "comptes : les nuits se mélangent"
   # Garde de 30 jours : un instantané plus vieux (et une copie « avant
   # restauration ») disparaît, un de 29 jours reste.
   mkdir -p "$MEMOIRE_BACKUP_DIR/comptes-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-avant-restauration-2026-10-01_034500" "$MEMOIRE_BACKUP_DIR/comptes-2026-11-01_034500"
@@ -461,7 +463,7 @@ if command -v rsync >/dev/null 2>&1; then
   restaurer() { PATH="$FAUX:$PATH" bash "$TMP/memoire-restore" "$@"; }
   mkdir -p "$MEMOIRE_VAULT_DIR/user"
   echo "principal" >"$MEMOIRE_VAULT_DIR/user/p.md"
-  echo "a2" >"$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md"
+  echo "a2, modifiée" >"$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md"
   echo "neuve" >"$MEMOIRE_COMPTES_DIR/$LA/vault/user/nouvelle.md"
   echo "b3" >"$MEMOIRE_COMPTES_DIR/$LB/vault/user/b.md"
   # Refus : principal, identifiants et horodatages invalides, sauvegarde absente,
@@ -474,7 +476,7 @@ if command -v rsync >/dev/null 2>&1; then
   ln -s "$C1" "$MEMOIRE_BACKUP_DIR/comptes-2026-12-09_034500"
   if restaurer --locataire "$LA" 2026-12-09_034500 >/dev/null 2>&1; then fail "restauration : instantané en lien symbolique accepté"; fi
   rm "$MEMOIRE_BACKUP_DIR/comptes-2026-12-09_034500"
-  [ "$(cat "$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md")" = a2 ] || fail "un refus a touché au locataire"
+  [ "$(cat "$MEMOIRE_COMPTES_DIR/$LA/vault/user/a.md")" = "a2, modifiée" ] || fail "un refus a touché au locataire"
   [ ! -e "$FAUX/journal" ] || fail "un refus a arrêté le service"
   restaurer --locataire "$LA" >"$TMP/liste.log"
   grep -q '2026-12-02_034500' "$TMP/liste.log" && grep -q '2026-12-01_034500' "$TMP/liste.log" || fail "la liste des sauvegardes du locataire est incomplète"
