@@ -884,8 +884,8 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [x] Rétention (90 jours, plafond réduit). Test `memoire_serveur::retention_des_runs`.
 - [x] Aucun outil MCP ne renvoie un run (la liste des outils ne parle de run que pour l'option `runs` de `chercher`, ajoutée par la recherche vectorielle : ligne et extrait encadrés, jamais la transcription). Tests `memoire_serveur::initialisation_et_six_outils`, `memoire_serveur::chercher_avec_runs_donne_une_ligne_et_un_extrait_encadres`.
 - [x] `POST /api/quota` : dernier relevé par compte et fenêtre ; pourcentage, fenêtre ou étiquette invalide : 400 ; comptes permis. Tests `memoire_serveur::releves_de_quota`, `au_plus_quatre_comptes_sans_liste`, `memoire_comptes_limite_aux_comptes_nommes`, `la_ligne_de_quota_de_contexte_est_plafonnee`.
-- [x] Gardien : 94 %, 95 %, 98 %, fenêtre remise à zéro. Test `memoire_serveur::gardien_seuils_et_compte_vers_qui_basculer`.
-- [x] Rythme, cumul et compte conseillé. Tests `memoire_serveur::rythme_cumule_et_compte_conseille`, `modele::tests::rythme_is_elapsed_share`.
+- [x] Gardien : 94 %, 95 %, 98 %, fenêtre remise à zéro ; plus de compte vers qui basculer (un seul compte depuis le 16 décembre 2026). Tests `memoire_serveur::gardien_seuils`, `quota::tests::alertes_a_95_et_98`.
+- [x] Rythme par compte (cumul et compte conseillé retirés le 16 décembre 2026). Tests `memoire_serveur::rythme_par_compte`, `modele::tests::rythme_is_elapsed_share`.
 - [ ] Aucune route ni commande ne change de compte. Vrai à la lecture du code (aucune route de ce genre), mais aucun test ne le vérifie.
 
 **Étape 4, déploiement dans son propre conteneur** : écrit ; la partie complète est jouée par la CI.
@@ -909,7 +909,7 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [x] Notes : liste, recherche, filtres ; note rendue, liens wiki, `<script>` neutralisé. Tests `la_liste_les_epinglees_en_tete_et_la_recherche`, `la_note_rend_les_liens_wiki_et_nettoie_le_contenu` ; image distante devenue lien : `notes::markdown::tests::images_distantes_deviennent_des_liens_dans_la_memoire`.
 - [ ] Graphe dessiné sur `<canvas>` (retravaillé le 8 décembre 2026), sans erreur de CSP ni de console, toujours là après une navigation htmx. Fait : le nombre de liens est le même en en-tête et sous le dessin (liens distincts entre deux notes, sans doublon ni double sens ; `Graphe::nb_liens`) ; cadrage automatique sur tout le graphe, étiquettes posées sans chevauchement (une étiquette sans place est masquée, elle revient au survol ou au zoom) ; couleur de l'espace actif lue sur `--accent` (note = rond blanc cerclé, épinglée = pleine, à écrire = pointillé gris ; le type s'affiche au survol) ; bascule 2D / 3D (`<button aria-pressed>`, choix gardé dans `localStorage`), 3D en perspective sans bibliothèque (glisser = tourner, molette = zoom, profondeur par la taille et la pâleur, rotation lente coupée en mouvement réduit). Les données, la page, le bouton, la légende, le nombre de liens et le branchement sont testés (`le_graphe_json_et_la_page_du_canvas`, `le_graphe_se_rebranche_a_chaque_navigation`, `le_service_reel_et_dashu_de_bout_en_bout`, `modele::tests`), le dessin a été regardé dans Edge (2D et 3D, thèmes clair et sombre, espaces Perso et École, 21 notes dont 3 épinglées) ; reste à confirmer en production avec un vrai trackpad (glisser, molette, pincement) et sur téléphone.
 - [x] Runs : filtres, détail avec rapport et captures, fichiers isolés. Tests `les_runs_se_filtrent_par_compte_et_par_statut`, `le_detail_d_un_run_montre_le_rapport_et_les_captures`, `les_fichiers_des_runs_sont_relayes_isoles_et_jamais_en_html`.
-- [x] Quota par compte et cumulé ; bandeau à 95 % et 98 % ; cumul et compte conseillé repris du service. Tests `le_quota_par_compte_et_cumule`, `le_bandeau_previent_a_95_et_dit_ou_basculer_a_98`, `le_quota_prend_le_cumul_et_le_conseil_du_service`.
+- [x] Quota par compte ; bandeau à 95 % (« Prépare-toi ») et 98 % (« Limite proche »). Tests `le_quota_par_fenetre_et_rythme`, `le_bandeau_previent_a_95_et_a_98`.
 - [x] Zip du vault relayé en continu. Tests `le_vault_se_telecharge_en_zip`, `le_zip_du_vault_est_relaye_en_continu`, `un_zip_coupe_par_le_service_n_est_pas_pris_pour_un_zip_complet`.
 - [x] Service arrêté : « Mémoire injoignable » en 5 secondes au plus, le reste marche. Tests `service_arrete_memoire_injoignable_et_le_reste_de_dashu_marche`, `service_lent_le_delai_est_respecte`.
 - [x] `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux. Tests `le_jeton_n_est_jamais_expose`, `un_refus_du_service_est_dit_sans_secret`, `client::tests::le_jeton_n_est_pas_dans_le_debug`.
@@ -938,8 +938,7 @@ Légende : une case cochée cite le test qui la couvre (`fichier::test`). « À 
 - [ ] Un sous-agent avec capture donne un run complet, au bon compte. À confirmer en production.
 - [ ] Barre d'état : « <compte> 5 h …% · 7 j …% (rythme …%) », un relevé par minute. À confirmer en production.
 - [ ] Relevés simulés à 95 % puis 98 % : une notification Windows par seuil, message dans la session, bandeau, aucun changement de compte. À confirmer en production.
-- [ ] **Alerte de bascule sur l'iPhone** (13 décembre 2026, demande de Rémi du 11) : la passe des rappels de dashu notifie l'administrateur à 95 % puis à 98 % (5 h et 7 jours), une fois par seuil, compte et fenêtre, rien si le relevé a plus de 15 minutes ou sans service mémoire (`src/push/quota.rs`). Testée : unitaires (seuils, compte vers lequel basculer, relevé périmé, textes et heure de Paris) et `tests/integration/quota_alerte.rs` (94 % rien, 96 % une, deux passages une, 98 % une seconde, nouvelle fenêtre de nouveau, relevé périmé, service absent ou arrêté, non-administrateur). Pas d'interrupteur. Reste : la voir arriver sur l'iPhone, après `dashu-update`.
-- [ ] Après la bascule à la main, même contexte et bons comptes. À confirmer en production.
+- [ ] **Alerte du gardien sur l'iPhone** (13 décembre 2026, demande de Rémi du 11) : la passe des rappels de dashu notifie l'administrateur à 95 % puis à 98 % (5 h et 7 jours), une fois par seuil, compte et fenêtre, rien si le relevé a plus de 15 minutes ou sans service mémoire (`src/push/quota.rs`). Testée : unitaires (seuils, relevé périmé, textes et heure de Paris) et `tests/integration/quota_alerte.rs` (94 % rien, 96 % une, deux passages une, 98 % une seconde, nouvelle fenêtre de nouveau, relevé périmé, service absent ou arrêté, non-administrateur). Pas d'interrupteur. Reste : la voir arriver sur l'iPhone, après `dashu-update`.
 - [x] STATUS et README à jour (8 décembre 2026).
 
 ## Atelier : avancement
@@ -966,7 +965,7 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 
 **Services et premier lancement** : code écrit (`atelier@.service`, `atelier-serveur`, `atelier-connexion`), sans test de comportement ; à vérifier sur place.
 
-- [ ] `atelier@compte1` et `atelier@compte2` actifs, chaque session dans l'app du bon compte seulement. À vérifier sur place.
+- [ ] `atelier@compte1` actif, la session dans l'app. À vérifier sur place.
 - [ ] Le premier lancement ne pose aucune question à Rémi ; une question inconnue est signalée, jamais devinée. À vérifier sur place.
 - [ ] `kill` de `claude` : relance en 30 s, session de retour ; arrêt par Ctrl+C envoyé à tmux, sessions remises en service. À vérifier sur place.
 - [ ] Depuis l'iPhone : nouvelle session, modification de fichier, permission acceptée dans l'app, notification reçue. À vérifier sur place.
@@ -974,9 +973,9 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 **Connexions et mises à jour.**
 
 - [ ] `atelier-etat` : « non connecté » seulement sur `loggedIn: false`, « inconnu (délai dépassé) » sinon (cause du 11 décembre : `claude` arrêté par le terminal sous `timeout`, corrigée) ; `atelier-ecrans` : alerte quand une session reste figée 10 minutes sur une question. Code écrit, testé avec de faux outils (section `atelier-etat`, `hooks`) ; à vérifier sur place.
-- [ ] `atelier-etat` donne la fin de connexion de chaque compte ; alerte à 5 jours dans la session des deux comptes. Code écrit, testé avec de faux outils (sections `atelier-etat` et `hooks`, date simulée) ; à vérifier sur place.
-- [ ] `atelier-connexion <compte>` redonne une session en ligne sans toucher à l'autre compte. Code écrit ; à vérifier sur place.
-- [ ] `atelier-update` : redémarrage des deux serveurs, un par un, seulement si la version a changé. Code écrit, testé avec de faux outils (section `atelier-update`, version simulée) ; à vérifier sur place.
+- [ ] `atelier-etat` donne la fin de connexion ; alerte à 5 jours dans la session. Code écrit, testé avec de faux outils (sections `atelier-etat` et `hooks`, date simulée) ; à vérifier sur place.
+- [ ] `atelier-connexion compte1` redonne une session en ligne. Code écrit ; à vérifier sur place.
+- [ ] `atelier-update` : redémarrage du serveur seulement si la version a changé. Code écrit, testé avec de faux outils (section `atelier-update`, version simulée) ; à vérifier sur place.
 
 **Permissions, CLAUDE.md et GitHub.**
 
@@ -998,7 +997,6 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
 - [ ] Contexte reçu au démarrage, `chercher` répond, un sous-agent donne un run au bon compte et sans secret. Hooks écrits, testés contre un faux service (section `hooks`, faux secrets filtrés) ; à vérifier sur place.
 - [ ] `CLAUDE_CODE_BRIDGE_SESSION_ID` présent dans un hook ; `barre-vue.txt` doit contenir `rate_limits=oui` (la barre d'état tourne en session interactive : essai du PC du 11 décembre 2026). Traces écrites (`barre-vue.txt`, `contexte-vu.txt`) et testées avec de faux outils (section `hooks`) ; à vérifier sur place, c'est la seule façon de le savoir.
 - [ ] Relevé simulé à 95 puis 98 % : alerte dans la session, bandeau, aucun changement de compte. Testé avec de faux outils (section `hooks`, barre d'état, `memoire-releve.sh`, `memoire-gardien.sh`) ; à vérifier sur place.
-- [ ] Après une bascule, même contexte de mémoire ; un commit de `code/compte1/dashu` se récupère dans `code/compte2/dashu` sans push. À vérifier sur place.
 
 **Secrets, accès et révocation.**
 
@@ -1012,7 +1010,7 @@ Légende. « Testé avec de faux outils » : `tests/deploy/atelier.sh`, lancé s
   - `creer.sh`, étape 7 bis : scripts de ce commit posés dans le conteneur portfolio, clé générée chez le gardien, autorisée pour `portfolio` (`restrict,from=…,command=…`), clé d'hôte notée, essai `atelier-portfolio code` ; `✘ 7b` si `portfolio:22` manque à la règle Tailscale, si le shell de `portfolio` est `git-shell` ou si le dépôt manque (section `creer`).
   - Publication : souhait `souhait-portfolio`, demande « portfolio : publier <commit> » de l'agent de l'hôte (`dashu-valideur`, une seule demande à la fois, plafond partagé), Oui → `portfolio-publier publier` (avance rapide de `main`, puis `portfolio-deploy`). Testé contre un faux `pct` (section `valideur-portfolio` de `tests/deploy/valideur.sh`) et `portfolio-publier` contre un vrai dépôt (section `portfolio`). dashu (`src/validation/mod.rs` : action `portfolio`, seule ; notification « Portfolio à publier ») et la page de validation (`valider.js`) : **le changement Rust n'a pas été compilé** ici ; la page n'a pas de test pour la demande du portfolio.
   - À vérifier sur place : `portfolio-deploy` dans le `PATH` du conteneur et sous l'utilisateur `portfolio` ; OpenSSH et `authorized_keys` pour `portfolio` ; `git fsck` propre ; dépôt en SHA-1 ; Tailscale `portfolio:22` ; une vraie publication de bout en bout (Face ID).
-- [ ] Les sessions s'appellent **Chat (1)** (compte1) et **Chat (2)** (compte2) dans l'app Claude (Code) : `claude --remote-control "Chat (N)"` (session interactive, plus le mode serveur `claude remote-control`), un seul argument à travers tmux, avec `--continue` quand une conversation existe et une garde anti-boucle de 3 échecs. Testé avec un faux `tmux` et un faux `claude` (section `atelier-serveur`) ; à vérifier sur place : nom après `--continue`, premier `--continue`, questions du premier lancement, arrêt par deux Ctrl+C (voir « Points ouverts » de la spec).
+- [ ] La session s'appelle **Chat (1)** dans l'app Claude (Code) : `claude --remote-control "Chat (N)"` (session interactive, plus le mode serveur `claude remote-control`), un seul argument à travers tmux, avec `--continue` quand une conversation existe et une garde anti-boucle de 3 échecs. Testé avec un faux `tmux` et un faux `claude` (section `atelier-serveur`) ; à vérifier sur place : nom après `--continue`, premier `--continue`, questions du premier lancement, arrêt par deux Ctrl+C (voir « Points ouverts » de la spec).
 - [ ] Révoquer une clé de l'atelier coupe l'atelier, pas Hermès ni le PC ; supprimer la clé de déploiement coupe le push. À vérifier sur place.
 - [ ] Règle de branche GitHub : ni force-push ni suppression sur `main` et `v1` ; la clé de déploiement ne crée ni ne met à jour d'autre branche que `v1`. Geste unique décrit dans le README ; à vérifier sur place (GitHub ne permet pas de limiter une clé de déploiement à une branche : approximation par ruleset).
 - [ ] `tests/deploy/atelier.sh` et `tests/deploy/memoire.sh` passent ; README à jour. Écrits ; `atelier.sh` passe sous Git Bash avec de faux outils, pas encore vu en CI ; README à jour (section « Atelier »).
@@ -1123,20 +1121,9 @@ Choix faits là où le cahier des charges est muet (étape 2) :
 - **Notification** : le résultat est envoyé par le service au passage suivant (le binaire de la ligne de commande n'a ni clés VAPID ni état) ; titre « Mise à jour faite : abc1234 » (ou « échouée », « refusée »), texte = le résultat, adresse `/`.
 - **Pas de page « en attente » dans dashu** : la demande ne s'ouvre que par la notification (`https://valider.dashu.dev/#<id>`) ; une notification manquée n'a pas de second chemin avant la page publiée (étape 5).
 
-## Bascule entre les comptes de l'atelier : avancement
+## Bascule entre les comptes de l'atelier : retirée
 
-Décidée par Rémi le 13 décembre 2026 (SPEC, « Bascule entre les comptes de l'atelier »). Code et tests écrits le 13 décembre 2026, sur une branche locale, **pas encore poussés** ; rien n'a tourné dans le vrai atelier ni sur l'hôte. Changement sensible (`deploy/hote/`, `deploy/atelier/`, `deploy/lxc/`) : à relire avant de pousser.
-
-- [x] Bouton « Passer à compteX » dans l'onglet Quota pour l'administrateur seulement ; Bob (outil Mémoire, pas administrateur) n'a ni bouton, ni page, ni `POST` (404) ; sans session : 404 ; autre compte que `compte1`/`compte2` : 404. Test : `bascule::bouton_et_confirmation_pour_l_administrateur_seulement`.
-- [x] `POST` sans jeton CSRF : 403, rien de rangé ; avec : souhait rangé, message, puis refus d'un second clic sous 10 minutes. Test : `bascule::post_avec_csrf_seulement_puis_plafond_de_dix_minutes`.
-- [x] Jamais par un jeton : `API_TOKEN` (Hermès) et un jeton personnel sur `/memoire/bascule` (403 ou 404) et sur quatre adresses de `/api/v1` (404) ; aucun outil MCP de bascule, un appel inventé refusé ; aucune ligne rangée. Test : `bascule::jamais_par_un_jeton_ni_l_api_ni_le_mcp`.
-- [x] Plafonds : 1 toutes les 10 minutes, 6 par 24 heures, place libérée après 24 heures. Test : `bascule::plafonds_dix_minutes_et_six_par_jour`.
-- [x] `bascule-lire` rend le souhait une fois, seulement s'il a moins de 5 minutes (sinon `expiree`) ; `bascule-resultat` (faite ou refusee, 512 octets au plus, nettoyé, une fois) ; notification « Bascule faite » / « Bascule refusée » une fois. Tests : `bascule::l_hote_lit_le_souhait_une_fois_puis_depose_le_resultat_notifie`, `bascule::un_souhait_trop_vieux_n_est_jamais_rendu_et_un_refus_est_notifie`.
-- [x] La notification de bascule (95 et 98 %) ouvre `/memoire/bascule?vers=<compte conseillé>`, ou l'onglet Quota sans compte conseillé. Tests : `push::quota::tests::textes_et_heure_de_paris`, `quota_alerte::une_notification_par_seuil_et_par_fenetre`.
-- [x] Agent de l'hôte : souhait valide, `atelier-bascule` lancé une fois avec le bon compte (commande fixe), résultat déposé, état 0600 ; souhaits piégés (`compte1; rm`, `$(…)`, accent grave, `compte3`, espaces, deux lignes, zéro de tête…), date déjà lue, future ou de plus de 5 minutes : rien de lancé ; code 3 et autre échec dits ; la 7e bascule en 24 heures refusée. Test : `tests/deploy/valideur.sh --section valideur-bascule`.
-- [x] `atelier-bascule` : argument `compte1`/`compte2` seulement (code 2), root seulement, refus si un `.jsonl` (conversation ou sous-agent) a moins de 10 minutes (code 3), sinon marqueur posé sous `atelier` puis `systemctl restart atelier@<compte>.service` ; service arrêté ou redémarrage impossible : code 1, aucun marqueur laissé. Test : `tests/deploy/atelier.sh --section bascule` (faux `systemctl`, `runuser`, `id`).
-- [x] `atelier-serveur` : marqueur présent, sans `--continue`, premier message fixe en dernier argument, marqueur retiré (un lien : le lien seul), `--continue` au démarrage suivant ; aucun `send-keys` hors de l'arrêt (Ctrl+C). Test : `tests/deploy/atelier.sh --section atelier-serveur`.
-- [ ] Sur place : `claude --remote-control "Chat (2)" --permission-mode auto "<message>"` ouvre bien la session avec ce premier message, visible dans l'app (la doc ne montre pas la combinaison) ; le marqueur survit à `systemctl restart` dans le LXC ; `atelier-bascule` dans le vrai conteneur ; notification reçue sur l'iPhone.
+Faite le 13 décembre 2026, **retirée le 16 décembre 2026** (un seul compte Claude, `compte1`, forfait Max) : bouton, route `/memoire/bascule`, `bascule-lire` et `bascule-resultat`, `atelier-bascule`, lecture par `dashu-valideur`, tests `bascule` et section de test `bascule`. La table `bascules` est supprimée par la migration `0041`, la ligne `compte2` du dernier relevé de quota par `0008` de la mémoire.
 
 ## Visite guidée : avancement
 

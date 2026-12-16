@@ -2586,7 +2586,9 @@ Demandé par Rémi le 8 décembre 2026, sur le modèle de l'installation de son 
 
 - Les informations vivent dans un **vault Obsidian** : un dossier de fichiers Markdown qu'Obsidian ouvre tel quel.
 - Les **runs** sont rangés à part. Un run est le travail complet d'un sous-agent : sa tâche, sa transcription, ses captures d'écran et son rapport final.
-- Un **gardien de quota** prévient avant qu'un compte atteigne 100 % de sa limite d'usage. Il garde chaque compte entre 95 et 98 %, et lisse la consommation sur la semaine.
+- Un **gardien de quota** prévient avant que le compte atteigne 100 % de sa limite d'usage, et lisse la consommation sur la semaine.
+
+**Depuis le 16 décembre 2026, un seul compte Claude** (`compte1`, forfait Max) : plus de second compte, de compte conseillé ni de bascule entre comptes. Le service garde l'étiquette de compte des relevés, des runs et de l'usage (les clients l'envoient toujours).
 
 Aujourd'hui, chaque profil de Claude Code a sa propre mémoire intégrée, en fichiers dans `~/.claude`. Elle ne se partage pas entre comptes, ne se lit pas depuis dashu, et n'a ni recherche ni liens.
 
@@ -2607,15 +2609,15 @@ Le service tourne dans un **nouveau conteneur LXC** du homelab, `memoire`, joign
 ```
 ---
 type: decision
-description: Le changement de compte Claude se fait toujours à la main
+description: Le gardien de quota prévient, rien de plus
 tags: [claude, quota]
 pinned: false
 created: 2026-12-08
 updated: 2026-12-08
 ---
-# Changement de compte
+# Gardien de quota
 
-Le gardien prévient, Rémi bascule. Voir [[gardien-quota]].
+Le gardien prévient, Rémi décide. Voir [[gardien-quota]].
 ```
 
 - `description` est obligatoire, 200 caractères au plus. C'est l'accroche que Claude lit pour décider d'ouvrir la note.
@@ -2698,7 +2700,7 @@ claude mcp add --scope user --transport http memoire https://memoire.<tailnet>.t
 | `GET /api/runs` | lecture | Liste, 50 par page ; filtres `compte`, `statut`, `avant`, et `q` (mots de la tâche, de l'agent ou du rapport, jamais de la transcription : `runs_fts`, mêmes garde-fous FTS5 que les notes) |
 | `GET /api/runs/{id}` | lecture | En-tête du run, rapport final, liste des fichiers. L'identifiant `AAAA-MM-JJ/HHMMSS-agent` contient une barre : il s'écrit tel quel ou encodé (`%2F`) |
 | `GET /api/runs/{id}/fichiers/{nom}` | lecture | Le fichier, en pièce jointe, avec `nosniff` et `Content-Security-Policy: sandbox` |
-| `GET /api/quota` | lecture | Le verdict du gardien : dernier relevé par compte et par fenêtre (`five_hour`, `seven_day`), rythme, alerte (niveau, compte vers qui basculer), `cumul` (rythme des comptes cumulés) et `conseille` (compte conseillé) |
+| `GET /api/quota` | lecture | Le verdict du gardien : dernier relevé par compte et par fenêtre (`five_hour`, `seven_day`), rythme, alerte (niveau, compte, fenêtre, message) |
 | `GET /api/quota/historique?depuis=&jusqua=` | lecture | Les relevés de quota retenus, du plus ancien au plus récent : compte, fenêtre, pourcentage, remise à zéro, instant du relevé (nombres et étiquettes seulement). `depuis` < `jusqua` en secondes Unix, 366 jours au plus (comme `/api/historique`), 400 sinon ; 20 000 points au plus (`tronque` : les plus anciens manquent) |
 | `GET /api/vault.zip` | lecture | Le vault entier en zip, archives comprises, écrit au fil de l'eau |
 | `POST /api/runs` | journal | Dépôt d'un run : JSON lines (voir l'étape 3), 50 Mio au plus (413 au-delà) : 201 avec son résumé |
@@ -2729,25 +2731,24 @@ Le service lit son réglage dans l'environnement seulement (`DATABASE_URL`, `MEM
 - **Rétention** : 90 jours (`RUNS_RETENTION_JOURS`) et 10 Gio au plus (`RUNS_QUOTA_OCTETS`). Au démarrage puis toutes les 24 heures, les runs de plus de 90 jours sont effacés, puis les plus anciens jusqu'à repasser sous 10 Gio.
 - **Presque jamais dans le contexte de Claude** (décision de Rémi, 14 décembre 2026) : un run ne revient à Claude que par l'option `runs` de `chercher` (voir « Recherche vectorielle de la mémoire »), au minimum : une ligne « id · date · tâche » et un extrait encadré de 200 caractères au plus. Ni rapport, ni transcription, ni capture par MCP : Claude ne lit un rapport que si Rémi le lui demande, par `GET /api/runs/{id}`.
 
-**Relevés de quota.** La barre d'état de Claude Code (étape 6) connaît l'usage du compte : fenêtre de 5 heures et fenêtre de 7 jours, en pourcentage, avec leur date de remise à zéro. Elle envoie ce relevé à `POST /api/quota` au plus une fois par minute, avec l'étiquette du compte (« compte1 », « compte2 »), jamais son adresse e-mail. Le service garde le dernier relevé de chaque compte et de chaque fenêtre, et applique la même règle : un relevé qui arrive moins d'une minute après le précédent du même compte et de la même fenêtre est ignoré, sauf s'il est plus haut que l'enregistré ou à partir de 95 % (il passe toujours : un relevé périmé arrivé quelques secondes avant le bon, celui de `get_usage`, ne doit pas faire jeter le bon). Autre garde-fou : dans une même fenêtre, le pourcentage consommé ne baisse jamais, donc un relevé au pourcentage plus bas que le relevé enregistré est ignoré (sans erreur, la réponse reste 200) quand la fenêtre enregistrée n'est pas finie et que sa remise à zéro est à moins d'une demi-durée de celle du nouveau relevé (la barre d'état et `get_usage` diffèrent d'une dizaine de minutes) ; une barre d'état périmée, envoyée par une session qui démarre, n'écrase ainsi pas le bon relevé. Un relevé égal ou plus haut, ou d'une nouvelle fenêtre, s'enregistre normalement. **Fraîcheur** : les limites d'usage ne viennent que de la barre d'état (champ documenté `rate_limits`, mis à jour à chaque réponse de la session, absent d'un hook) ou de `get_usage` relevé à la main : rien n'est en temps réel. L'onglet Quota montre donc, sous chaque fenêtre, « relevé il y a 2 h 05 », et une fenêtre dont la remise à zéro est passée s'affiche à 0 % avec « remise à zéro passée, pas de nouveau relevé ». Côté PC, la barre d'état applique la même règle de non-baisse avant d'écrire son relevé local. **Historique des relevés** (13 décembre 2026) : la table `quota` ne garde que le dernier relevé ; un relevé *retenu* par la règle ci-dessus est aussi écrit dans `quota_releves` (migration 0004), au plus un point par compte, fenêtre et tranche de 5 minutes (le dernier de la tranche l'emporte), et rangé 90 jours comme les runs. Il alimente `GET /api/quota/historique` et les courbes de l'Historique.
+**Relevés de quota.** La barre d'état de Claude Code (étape 6) connaît l'usage du compte : fenêtre de 5 heures et fenêtre de 7 jours, en pourcentage, avec leur date de remise à zéro. Elle envoie ce relevé à `POST /api/quota` au plus une fois par minute, avec l'étiquette du compte (« compte1 »), jamais son adresse e-mail. Le service garde le dernier relevé de chaque compte et de chaque fenêtre, et applique la même règle : un relevé qui arrive moins d'une minute après le précédent du même compte et de la même fenêtre est ignoré, sauf s'il est plus haut que l'enregistré ou à partir de 95 % (il passe toujours : un relevé périmé arrivé quelques secondes avant le bon, celui de `get_usage`, ne doit pas faire jeter le bon). Autre garde-fou : dans une même fenêtre, le pourcentage consommé ne baisse jamais, donc un relevé au pourcentage plus bas que le relevé enregistré est ignoré (sans erreur, la réponse reste 200) quand la fenêtre enregistrée n'est pas finie et que sa remise à zéro est à moins d'une demi-durée de celle du nouveau relevé (la barre d'état et `get_usage` diffèrent d'une dizaine de minutes) ; une barre d'état périmée, envoyée par une session qui démarre, n'écrase ainsi pas le bon relevé. Un relevé égal ou plus haut, ou d'une nouvelle fenêtre, s'enregistre normalement. **Fraîcheur** : les limites d'usage ne viennent que de la barre d'état (champ documenté `rate_limits`, mis à jour à chaque réponse de la session, absent d'un hook) ou de `get_usage` relevé à la main : rien n'est en temps réel. L'onglet Quota montre donc, sous chaque fenêtre, « relevé il y a 2 h 05 », et une fenêtre dont la remise à zéro est passée s'affiche à 0 % avec « remise à zéro passée, pas de nouveau relevé ». Côté PC, la barre d'état applique la même règle de non-baisse avant d'écrire son relevé local. **Historique des relevés** (13 décembre 2026) : la table `quota` ne garde que le dernier relevé ; un relevé *retenu* par la règle ci-dessus est aussi écrit dans `quota_releves` (migration 0004), au plus un point par compte, fenêtre et tranche de 5 minutes (le dernier de la tranche l'emporte), et rangé 90 jours comme les runs. Il alimente `GET /api/quota/historique` et les courbes de l'Historique.
 
 - **Fenêtres.** Elles s'appellent `five_hour` (cinq heures, constante `FENETRE_5H`) et `seven_day` (sept jours, `FENETRE_7J`). Ces deux noms sont les identifiants, dans le JSON, dans la base et dans l'API.
 - **Étiquette de compte** : de 1 à 24 caractères parmi `[a-z0-9-]`. Pas d'accent ni de majuscule : « école » est refusée (400), on écrit « ecole ». Une adresse e-mail est refusée aussi.
 - **Comptes permis.** Un jeton « journal » volé ne doit pas pouvoir créer des comptes à volonté, dont les étiquettes finiraient dans `contexte`, lu par Claude au début de chaque session. La variable `MEMOIRE_COMPTES` (une liste d'étiquettes séparées par des virgules) nomme les seuls comptes acceptés. Si elle est vide ou absente, le service accepte 4 comptes distincts au plus, de tous les temps (`COMPTES_MAX`, relevés de quota et runs confondus) ; un cinquième est refusé (400).
 - **Ligne de quota** de `contexte` : tronquée à 300 caractères (`QUOTA_LIGNE_MAX`).
 
-**Le gardien** prévient dès qu'il faut changer de compte :
+**Le gardien** prévient avant la limite :
 
 | Seuil, sur la fenêtre de 5 h ou de 7 jours | Alerte |
 | --- | --- |
-| 95 % | « Prépare-toi à basculer » |
-| 98 % | « Bascule maintenant vers le compte X » |
+| 95 % | « Prépare-toi » (niveau `preparer`) |
+| 98 % | « Limite proche » (niveau `limite`) |
 
-- **X est le compte qui a le plus de marge** : 100 moins son plus fort pourcentage, d'après son dernier relevé, à condition qu'il en ait plus que le compte en alerte. Sinon, l'alerte le dit : « aucun autre compte n'a de marge ». Une fenêtre dont la date de remise à zéro est passée compte pour 0 %. Les relevés n'existent que pendant qu'une session tourne : le compte inactif est estimé ainsi.
-- **Rythme** : la part écoulée de la fenêtre de 7 jours. À trois jours et demi de la remise à zéro, le rythme est de 50 %. Un compte à 62 % pour un rythme de 50 % est **en avance de 12 points**. Le rythme se calcule par compte, et pour les deux comptes cumulés (moyenne des pourcentages contre moyenne des parts écoulées).
-- **Compte conseillé**, hors alerte : celui qui a le plus de retard sur son rythme, parmi les comptes sous 95 %. Il garde les deux comptes au même rythme.
-- Le verdict (niveau, compte vers qui basculer, rythme, compte conseillé) revient dans la réponse de `POST /api/quota`, dans `GET /api/quota`, dans la ligne de quota de `contexte` et dans le bandeau de dashu.
-- **Le gardien ne change jamais de compte.** Il prévient, c'est tout. Le changement reste le geste de Rémi (voir « Décisions »).
+- Une fenêtre dont la date de remise à zéro est passée compte pour 0 %. Les relevés n'existent que pendant qu'une session tourne.
+- **Rythme** : la part écoulée de la fenêtre de 7 jours. À trois jours et demi de la remise à zéro, le rythme est de 50 %. Un compte à 62 % pour un rythme de 50 % est **en avance de 12 points**.
+- Le verdict (niveau, rythme) revient dans la réponse de `POST /api/quota`, dans `GET /api/quota`, dans la ligne de quota de `contexte` et dans le bandeau de dashu. Un client plus ancien qui attend `cumul`, `conseille` ou `vers` les trouve absents (champs facultatifs).
+- **Le gardien prévient, c'est tout.**
 
 ### Étape 4 : déploiement dans son propre conteneur
 
@@ -2787,8 +2788,7 @@ Tout ce qui tourne sur le serveur est dans `deploy/memoire/`, sur le modèle de 
 4. **PC** :
    - la commande `claude mcp add` de l'étape 2, avec le jeton `claude` ;
    - `setx MEMOIRE_TOKEN_AUTO mem_…`, avec le jeton `claude-auto`, pour les hooks ;
-   - les étiquettes des comptes (`compte1` pour le profil par défaut, `compte2` pour l'autre) : posées toutes seules par les hooks, gardées dans `~/.claude-memoire/comptes.json` ;
-   - connexion du second compte : `claude-2.cmd`, puis `/login`.
+   - l'étiquette du compte (`compte1`) : posée toute seule par les hooks, gardée dans `~/.claude-memoire/comptes.json`.
 5. **Recommandé** : une règle d'accès Tailscale (ACL) qui limite `memoire` au PC et au conteneur dashu.
 6. **En option, plus tard** : Syncthing par Tailscale, pour ouvrir le vault dans Obsidian sur le PC. Le service relit les fichiers modifiés (étape 1).
 
@@ -2807,7 +2807,7 @@ Un **outil réservé**, comme 1Life (« Outils par espace ») : il n'existe que 
 | Note | `/memoire/n/{slug}` | Rendu Markdown, `[[liens]]` cliquables (lien manquant marqué), rétroliens ; type, tags, dates, révision |
 | Graphe | `/memoire/graphe` | Les notes et leurs liens, en 2D, ou en 3D sur une sphère (bouton « 2D / 3D ») ; un clic sur un nœud ouvre la note. Les données sont à `/memoire/graphe.json` |
 | Runs | `/memoire/runs` | Liste filtrable par compte et par statut ; détail `/memoire/runs/{jour}/{nom}` avec le rapport et les captures |
-| Quota | `/memoire/quota` | Par compte et cumulé : 5 h, 7 jours, rythme, niveau, compte conseillé |
+| Quota | `/memoire/quota` | Par compte : 5 h, 7 jours, rythme, niveau |
 | Vault | `/memoire/vault.zip` | Bouton « Télécharger le vault » (zip) |
 
 - **Le rendu** passe par une nouvelle fonction, `render_wiki()`, dans `src/notes/markdown.rs` : pulldown-cmark, liens wiki, puis nettoyage par ammonia. `render()` reste intact. Une **image distante** d'une note (adresse avec `http:`, `https:`, `//` ou `data:`) n'est jamais chargée : elle devient un simple lien. Sinon, ouvrir une note ferait partir une requête vers un site que la note choisit.
@@ -2819,20 +2819,16 @@ Un **outil réservé**, comme 1Life (« Outils par espace ») : il n'existe que 
   - **Étiquettes** : posées par ordre d'importance (survolée, voisines, épinglées, très liées), chacune au premier côté libre (droite, gauche, dessus, dessous) ; une étiquette qui ne trouve pas de place est masquée et réapparaît au survol (bulle) ou au zoom (plus de place). Aucune ne recouvre une autre étiquette ni un autre nœud.
   - **Vue 3D** : un vrai `<button>` dans l'en-tête de la carte, avec `aria-pressed`, bascule entre « 2D » et « 3D » ; le choix est gardé dans `localStorage`. Toutes les notes sont posées sur la surface d'une seule sphère, comme un globe : point de départ en spirale de Fibonacci (répartition régulière, identique à chaque chargement), rayon tiré du nombre de nœuds (56 px de surface par note), forces de répulsion (plus forte qu'en 2D) et de liens (longueur de repos de 0,6 rayon, ressort divisé par √(degré a × degré b) / 4 pour les notes très liées, afin que des notes-index reliées à presque tout n'entassent pas les autres d'un seul côté) calculées puis chaque nœud ramené sur la sphère à chaque pas, sans rappel ni recentrage ; aucune note ne dérive à l'écart, isolée ou non, et la sphère est couverte de tous les côtés. Liens dessinés en arcs de grand cercle (interpolation sphérique entre les deux notes, un segment par 8° d'arc, 16 au plus), chaque point projeté comme les nœuds, interrompus sous le plan proche. Projection en perspective (champ de vision de 55°, plan proche : un nœud trop près de la caméra est masqué) sur le même canvas 2D. Commandes d'une caméra d'orbite classique, écrites à la main : le pivot est le centre de la sphère ; la rotation est « en platine » (glisser horizontal = autour de la verticale, vertical = inclinaison bornée à ±85°) et suit la main, un glisser sur toute la largeur faisant un demi-tour ; inertie après le lâcher ; molette et pincement du trackpad (`ctrlKey`) zooment en douceur vers le curseur, entre des bornes ; clic droit, Maj + glisser ou deux doigts déplacent ; double-clic dans le vide recentre et recadre (touche `0` aussi) ; au doigt, un doigt tourne et deux doigts pincent. Un clic sur un nœud ouvre la note seulement si le pointeur a bougé de moins de 5 px (un glisser n'ouvre jamais rien). Profondeur : les nœuds lointains sont plus petits et plus pâles, dessin du plus loin au plus proche. La simulation ne tourne jamais pendant qu'on navigue. Rotation lente après 5 s sans interaction, qui démarre et s'arrête en douceur, coupée avec `prefers-reduced-motion` ou le réglage « mouvement réduit ».
 - **Fichiers des runs** : dashu ne relaie que les captures (PNG, JPEG, WebP, 20 Mio au plus ; le type annoncé et le début du contenu sont vérifiés, jamais du HTML). Elles sont servies en pièce jointe, isolées (`Content-Security-Policy: sandbox`) et sans reniflage de type (`X-Content-Type-Options: nosniff`), jamais exécutées dans la page. Le rapport et la transcription ne sont pas relayés comme fichiers : le rapport s'affiche dans la page du run.
-- **Page Quota** : elle reprend le `cumul` (rythme des comptes cumulés) et le compte `conseille` calculés par le service. Elle ne les recalcule que si le service ne les envoie pas.
-- **Bandeau** : à 95 % ou plus sur un compte, chaque page de l'outil montre en haut l'alerte du gardien (« Bascule maintenant vers le compte compte2 »). Le quota est mis en cache 60 secondes (15 secondes après un échec).
+- **Bandeau** : à 95 % ou plus sur un compte, chaque page de l'outil montre en haut l'alerte du gardien (« Limite proche : compte1 à 98 % (5 h) »). Le quota est mis en cache 60 secondes (15 secondes après un échec).
 
 ### Étape 6 : côté Claude Code
 
 Ces fichiers vivent sur le PC de Rémi, hors du dépôt. Ils sont décrits ici pour que le système tienne sur une page.
 
-**Un profil par compte**, comme chez le professeur de Rémi :
+**Un profil** (un seul compte depuis le 16 décembre 2026) :
 
-- Chaque compte a son dossier, `~/.claude` (compte 1) et `~/.claude-2` (compte 2), choisi par `CLAUDE_CONFIG_DIR`, la méthode documentée par Anthropic. Chaque dossier ne contient en propre que son identifiant de connexion.
-- `sync-profils.ps1` copie à l'identique, depuis `~/.claude` : CLAUDE.md, `settings.json`, `hooks/` et la déclaration MCP. Jamais l'identifiant de connexion.
-- Lanceurs `claude-1.cmd` et `claude-2.cmd` pour la ligne de commande.
-- App de bureau : un sous-agent vérifie d'abord qu'elle respecte `CLAUDE_CONFIG_DIR` au lancement (la documentation l'évoque sans le garantir). Si oui : deux raccourcis, « Claude (compte 1) » et « Claude (compte 2) ». Sinon : changement de compte dans l'app, sur le même `~/.claude`.
-- **Mémoire intégrée coupée** : `autoMemoryEnabled: false` dans les deux profils. Les fichiers de l'ancienne mémoire passent dans le vault par `ecrire`, avec les notes de départ (profil de Rémi, règles d'orchestrateur, grille de routage, projets). Une seule mémoire.
+- Le dossier du profil, `~/.claude`, choisi par `CLAUDE_CONFIG_DIR`, la méthode documentée par Anthropic.
+- **Mémoire intégrée coupée** : `autoMemoryEnabled: false` dans le profil. Les fichiers de l'ancienne mémoire passent dans le vault par `ecrire`, avec les notes de départ (profil de Rémi, règles d'orchestrateur, grille de routage, projets). Une seule mémoire.
 
 **Hooks.** Un hook est un script que Claude Code lance de lui-même à un moment précis de la session.
 
@@ -2844,24 +2840,22 @@ Ces fichiers vivent sur le PC de Rémi, hors du dépôt. Ils sont décrits ici p
 | Barre d'état | `memoire-statusline.ps1` | Lit `rate_limits.five_hour` et `rate_limits.seven_day` (`used_percentage`, `resets_at`) ; affiche « compte1 5 h 61 % · 7 j 42 % (rythme 38 %) » ; écrit le cache `~/.claude-memoire/quota-<compte>.json` ; envoie le relevé au plus une fois par minute |
 
 - Les hooks utilisent le jeton `claude-auto` (variable `MEMOIRE_TOKEN_AUTO`), de portée journal : ils ne peuvent pas écrire de note.
-- L'étiquette du compte (`compte1`, `compte2`) est posée par les hooks d'après l'identifiant du compte connecté, et gardée dans `~/.claude-memoire/comptes.json` ; l'identifiant reste sur le PC. Aucune adresse e-mail n'est envoyée.
+- L'étiquette du compte (`compte1`) est posée par les hooks d'après l'identifiant du compte connecté, et gardée dans `~/.claude-memoire/comptes.json` ; l'identifiant reste sur le PC. Aucune adresse e-mail n'est envoyée.
 - Les champs exacts reçus par `SubagentStop`, `UserPromptSubmit` et la barre d'état sont vérifiés par un sous-agent avant d'écrire les scripts. S'il en manque un à `SubagentStop`, Claude journalise lui-même chaque rapport.
 
 **Alertes du gardien**, à chaque seuil franchi :
 
 - **Notification Windows**, une seule fois par seuil, même si Rémi ne regarde pas la session. Sans module tiers.
-- **Message dans la session** : le hook `UserPromptSubmit` injecte l'alerte, et Claude la dit tout de suite, avant de continuer. Il ne lance plus de nouveau sous-agent lourd jusqu'à la bascule.
+- **Message dans la session** : le hook `UserPromptSubmit` injecte l'alerte, et Claude la dit tout de suite, avant de continuer. Il ne lance plus de nouveau sous-agent lourd jusqu'à la remise à zéro.
 - **Bandeau dans dashu** (étape 5).
-- **Notification sur l'iPhone** (décision de Rémi du 11 décembre 2026) : la passe des rappels de dashu (`src/push/quota.rs`, chaque minute) lit le quota par le client de la mémoire (cache de 60 secondes) et notifie les appareils du compte administrateur. Mêmes seuils que le gardien (95 et 98 %), sur la fenêtre de 5 h et sur celle de 7 jours, pour chaque compte. Texte : « Quota : compte1 à 96 % (5 h) » et « Bascule conseillée vers compte2, remise à zéro à 19 h 00 » ; à 98 % : « Bascule maintenant vers compte2 » (la remise à zéro est en heure de Paris, précédée du jour si ce n'est pas aujourd'hui). Le compte vers lequel basculer est celui du service (`quota::vers`, celui du bandeau). Un toucher ouvre l'onglet Quota.
+- **Notification sur l'iPhone** (décision de Rémi du 11 décembre 2026) : la passe des rappels de dashu (`src/push/quota.rs`, chaque minute) lit le quota par le client de la mémoire (cache de 60 secondes) et notifie les appareils du compte administrateur. Mêmes seuils que le gardien (95 et 98 %), sur la fenêtre de 5 h et sur celle de 7 jours, pour chaque compte. Texte : « Quota : compte1 à 96 % (5 h) » et « Finis l'étape en cours, remise à zéro à 19 h 00 » ; à 98 % : « Limite proche : compte1 à 98 % (5 h) » (la remise à zéro est en heure de Paris, précédée du jour si ce n'est pas aujourd'hui). Un toucher ouvre l'onglet Quota.
   - **Une seule notification par seuil, compte et fenêtre** : clé `quota:compte:fenêtre:seuil` dans `push_sent` (pas de migration), datée de la remise à zéro de la fenêtre. Une remise à zéro à moins d'une demi-fenêtre d'écart est la même fenêtre ; une autre est une nouvelle fenêtre, donc une nouvelle alerte. Arriver d'un coup à 98 % n'envoie que celle de 98 %. Un envoi qui n'atteint aucun appareil est retenté à la passe suivante.
   - **Relevé périmé, rien** : plus vieux que 15 minutes (la barre d'état en envoie un par minute tant qu'une session tourne), il ne dit plus où en est le compte ; une fenêtre dont la remise à zéro est passée vaut 0 %. Sans `MEMOIRE_URL` ou service injoignable : rien, sans erreur.
   - Pas d'interrupteur : comme les validations, c'est une alerte et non un rappel ; on la coupe en retirant l'appareil (Réglages › Notifications). Elle informe seulement.
-- Le changement de compte reste toujours le geste de Rémi.
 
 **Lissage sur la semaine**, règles écrites dans le CLAUDE.md global :
 
 - En avance de plus de 10 points sur le rythme, Claude descend d'un cran dans sa grille de routage : opus vers sonnet, sonnet vers haiku là où c'est acceptable, effort réduit.
-- Il dit quel compte le gardien conseille, pour garder les deux au rythme.
 
 **CLAUDE.md global** : adresse de la mémoire, règles de lecture et d'écriture, réaction aux alertes, lissage. Il reste le socle si le service est injoignable.
 
@@ -3011,7 +3005,6 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - **Les jetons ne se lisent nulle part** : ni en base (empreinte seulement), ni dans les journaux, ni dans une adresse. Les journaux gardent le nom du jeton et l'outil ou la route, jamais le contenu.
 - **Runs.** Les transcriptions sont brutes : elles peuvent contenir tout ce que l'agent a vu. Elles restent sur le serveur, ne s'affichent dans dashu qu'au compte autorisé, et ne reviennent jamais d'elles-mêmes dans le contexte de Claude. Fichiers servis en pièce jointe ou isolés (`sandbox`, `nosniff`).
 - **Côté dashu.** `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux, ni dans un `{:?}` de la configuration. Les appels partent du serveur : la CSP reste inchangée (`connect-src 'self'`). Les notes passent par ammonia avant affichage. Outil réservé : 404 pour tout autre compte.
-- **Aucun changement de compte automatique.** Ni le service ni les scripts ne changent de compte, ne copient un identifiant de connexion d'un profil à l'autre, ni ne relancent Claude sur un autre compte (voir « Décisions »).
 
 ## Prérequis
 
@@ -3062,8 +3055,8 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - [ ] Rétention : un run de plus de 90 jours est effacé ; au-delà du plafond, les plus anciens partent jusqu'à repasser dessous (test avec un plafond réduit)
 - [ ] Aucun outil MCP ne renvoie un run, ni sa transcription (sauf, depuis la recherche vectorielle, l'option `runs` de `chercher` : une ligne et un extrait encadrés, jamais la transcription)
 - [ ] `POST /api/quota` garde le dernier relevé par compte et par fenêtre ; un pourcentage hors de 0 à 100, une fenêtre autre que `five_hour` ou `seven_day`, une étiquette invalide (« école », une adresse e-mail) ou un compte hors de `MEMOIRE_COMPTES` : 400 ; sans `MEMOIRE_COMPTES`, un cinquième compte est refusé
-- [ ] Gardien : à 94 %, rien ; à 95 %, « Prépare-toi à basculer » ; à 98 %, « Bascule maintenant vers le compte X », X étant le compte qui a le plus de marge, une fenêtre remise à zéro comptant pour 0 % (tests à dates fixées)
-- [ ] Rythme : à mi-fenêtre de 7 jours, 50 % ; un compte à 62 % est « en avance de 12 points » ; rythme cumulé et compte conseillé justes sur des cas écrits à l'avance
+- [ ] Gardien : à 94 %, rien ; à 95 %, « Prépare-toi » ; à 98 %, « Limite proche », une fenêtre remise à zéro comptant pour 0 % (tests à dates fixées)
+- [ ] Rythme : à mi-fenêtre de 7 jours, 50 % ; un compte à 62 % est « en avance de 12 points »
 - [ ] Aucune route ni commande ne change de compte
 
 Étape 4 :
@@ -3085,10 +3078,10 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - [ ] Notes : liste, recherche, filtres ; Note : rendu, `[[liens]]` cliquables, lien manquant marqué, rétroliens ; un `<script>` dans une note n'est pas exécuté
 - [ ] Graphe : nœuds et liens dessinés sur `<canvas>` (cadre rempli, étiquettes sans chevauchement, couleur de l'espace actif : contour = note, plein = épinglée, pointillé = à écrire), nombre de liens identique en en-tête et sous le dessin, bascule 2D / 3D (clavier, `localStorage`, rotation lente coupée en mouvement réduit), clic vers la note ; aucune erreur de CSP ni de console ; toujours là après une navigation htmx, sans boucle d'animation qui continue
 - [ ] Runs : filtres par compte et par statut ; détail avec le rapport et les captures ; fichiers servis en pièce jointe ou isolés (`sandbox`)
-- [ ] Quota par compte et cumulé ; bandeau d'alerte en haut des pages de l'outil à 95 % et à 98 %
+- [ ] Quota par compte ; bandeau d'alerte en haut des pages de l'outil à 95 % et à 98 %
 - [ ] « Télécharger le vault » rend un zip qui contient tous les fichiers `.md` du vault
 - [ ] Service arrêté : « Mémoire injoignable » en 5 secondes au plus, et le reste de dashu marche (test avec un faux service)
-- [ ] Sans les deux variables, l'outil est masqué partout (registre, réglages, API des espaces) ; une image distante d'une note devient un lien ; la page Quota reprend le `cumul` et le compte `conseille` du service
+- [ ] Sans les deux variables, l'outil est masqué partout (registre, réglages, API des espaces) ; une image distante d'une note devient un lien
 - [ ] `MEMOIRE_TOKEN` n'apparaît ni dans une page, ni dans une réponse, ni dans les journaux (test automatique)
 - [ ] `tests/integration/memoire_dashu.rs` joue l'outil contre le vrai routeur du service ; l'outil n'envoie aucune écriture au service
 
@@ -3100,8 +3093,7 @@ Chaque portée comprend la précédente : lecture, puis journal, puis écriture.
 - [ ] Une note écrite par Claude apparaît dans dashu et comme fichier `.md` dans le vault
 - [ ] Un sous-agent qui prend une capture d'écran donne un run complet dans dashu, étiqueté au bon compte
 - [ ] La barre d'état affiche « <compte> 5 h …% · 7 j …% (rythme …%) » et envoie au plus un relevé par minute, sans adresse e-mail
-- [ ] Un relevé simulé à 95 % puis à 98 % donne une seule notification Windows par seuil, le message dans la session (« bascule vers … ») et le bandeau de dashu, **sans aucun changement de compte automatique**
-- [ ] Après la bascule faite à la main, la nouvelle session a le même contexte, et étiquette ses runs et ses relevés au bon compte
+- [ ] Un relevé simulé à 95 % puis à 98 % donne une seule notification Windows par seuil, le message dans la session et le bandeau de dashu
 - [ ] STATUS et README à jour
 
 ## Décisions
@@ -3113,7 +3105,6 @@ Prises avec Rémi le 8 décembre 2026 :
 - **Le vault Markdown est la source de vérité** ; SQLite n'en est que l'index, reconstructible par `reindexer`. Les notes restent lisibles et modifiables dans Obsidian, et survivent au service.
 - **Claude y accède directement par MCP** ; dashu ne fait qu'afficher.
 - **Une seule mémoire** : la mémoire intégrée de Claude Code est coupée (`autoMemoryEnabled: false`), ses fichiers migrés.
-- **Le changement de compte se fait toujours à la main.** Le gardien prévient dès qu'il faut changer et dit vers quel compte, mais ne bascule jamais lui-même. C'est conforme à la politique d'usage d'Anthropic, qui interdit de contourner les restrictions des produits.
 - **Runs gardés 90 jours, 10 Gio au plus, jamais réinjectés dans le contexte de Claude.** Ils servent à Rémi, dans dashu. Un rapport ne revient à Claude que sur demande explicite.
 
 Par défaut, pour avancer :
@@ -3125,7 +3116,7 @@ Par défaut, pour avancer :
 - **Adresse d'écoute fixe**, `127.0.0.1:3100` : pas de variable pour l'ouvrir par erreur.
 - **Archives dans `vault/archives/`**, pour que l'en-tête garde exactement ses six clés.
 - **Dernier relevé seulement**, par compte et par fenêtre : pas d'historique du quota.
-- **Le gardien calcule côté serveur** : lui seul connaît les relevés des deux comptes. Le cache du PC permet d'alerter même service injoignable, mais sans compte vers qui basculer.
+- **Le gardien calcule côté serveur** ; le cache du PC permet d'alerter même service injoignable.
 - **Noms d'outils en français, sans accent**, comme le connecteur de dashu.
 
 Après la revue de sécurité, décidé le 8 décembre 2026 :
@@ -3138,7 +3129,7 @@ Après la revue de sécurité, décidé le 8 décembre 2026 :
 - **Authentification** : échecs limités par adresse IP (20 par 60 s, puis 429 avec `Retry-After: 60`) ; tout en-tête `Origin` reçoit 403.
 - **Sauvegardes** : `/var/backups/memoire` à root en 0700, préparation dans `/var/lib/memoire/sauvegarde-en-cours` (`MEMOIRE_STAGE_DIR`), copies sans suivre de lien (`cp -P`, `rsync -a --no-D --safe-links`).
 - **Durcissement** : `hardening.conf` coupe le réseau sortant, les périphériques, le noyau et les appels système inutiles ; `install.sh` ne le retire plus jamais en silence.
-- **Outil dashu** masqué partout tant que `MEMOIRE_URL` et `MEMOIRE_TOKEN` ne sont pas tous deux définis ; images distantes des notes rendues en liens ; page Quota fidèle au `cumul` et au compte `conseille` du service.
+- **Outil dashu** masqué partout tant que `MEMOIRE_URL` et `MEMOIRE_TOKEN` ne sont pas tous deux définis ; images distantes des notes rendues en liens.
 - **Code, pas spec, fait foi** pour le dépôt d'un run (JSON lines, pas multipart) et la transcription (`transcript.jsonl`, non compressée).
 - **Limites** (`modele.rs`) : contexte 4000 (500 à 20 000), `chercher` 8 (30 au plus), `lire` 10 notes, slug 64, corps 100 000, 20 tags de 32 caractères, `tools/list` 3 584 octets, runs 90 jours et 10 Gio, un run 50 Mio.
 
@@ -3148,12 +3139,12 @@ Dec 10, 2026 · @Rémi Moreau
 
 ## Au quotidien
 
-Rémi veut le moins de gestes possible : cliquer, et changer de compte quand le quota est dépassé. Voici tout ce qu'il fait, une fois l'atelier installé.
+Rémi veut le moins de gestes possible : cliquer. Depuis le 16 décembre 2026, un seul compte Claude (`compte1`, forfait Max) : plus de second compte ni de bascule. Voici tout ce qu'il fait, une fois l'atelier installé.
 
-1. **Ouvrir l'app Claude** (PC, Mac ou iPhone), onglet **Code**, session **Chat (1)** (compte1) ou **Chat (2)** (compte2). Elle est déjà là : une session interactive de Claude Code tourne en permanence, dans tmux, avec Remote Control. **Une seule conversation par compte** : elle continue d'un jour à l'autre (et après un redémarrage, par `--continue`). Pour repartir d'une page blanche, taper `/clear` dans l'app ; il n'y a plus de « nouvelle conversation » depuis l'app.
+1. **Ouvrir l'app Claude** (PC, Mac ou iPhone), onglet **Code**, session **Chat (1)**. Elle est déjà là : une session interactive de Claude Code tourne en permanence, dans tmux, avec Remote Control. **Une seule conversation** : elle continue d'un jour à l'autre (et après un redémarrage, par `--continue`). Pour repartir d'une page blanche, taper `/clear` dans l'app ; il n'y a plus de « nouvelle conversation » depuis l'app.
 2. **Cliquer « Autoriser »** quand l'app demande une validation : une modification d'un CLAUDE.md ou d'un dossier `.claude/`, une adresse web hors de la liste permise. Le reste passe sans question.
-3. **Changer de compte dans l'app** quand Claude dit « bascule » (alerte du gardien à 95 % et 98 %) ou quand la limite est atteinte. La session de l'autre compte est déjà en ligne : elle garde sa propre conversation, et la mémoire commune assure la continuité entre les deux (le contexte est injecté au démarrage et après `/clear`). **Ce n'est pas la suite de la conversation quittée** : l'historique reste chez le compte quitté ; l'autre compte reprend avec la mémoire, ou après un `/clear`. Le code commité se récupère sans geste (chaque compte a son dossier de travail, sur la même machine). Le travail non commité reste où il est : le CLAUDE.md de l'atelier demande à Claude de committer avant de dire « bascule ».
-4. **Reconnecter un compte, environ une fois par mois et par compte.** Claude prévient 5 jours avant, avec la date. Le geste : ouvrir la console du conteneur `atelier` dans Proxmox (interface web, utilisable depuis le téléphone) et taper `atelier-connexion compte1` (ou `compte2`) : un lien à ouvrir, un code à coller. La session reprend toute seule. La doc n'indique pas de `/login` depuis l'app (voir « Points ouverts ») : la console reste le seul chemin prévu.
+3. **Quand le gardien prévient** (95 %, puis 98 %), laisser Claude finir l'étape en cours et commiter, puis attendre la remise à zéro.
+4. **Reconnecter le compte, environ une fois par mois.** Claude prévient 5 jours avant, avec la date. Le geste : ouvrir la console du conteneur `atelier` dans Proxmox (interface web, utilisable depuis le téléphone) et taper `atelier-connexion compte1` : un lien à ouvrir, un code à coller. La session reprend toute seule. La doc n'indique pas de `/login` depuis l'app (voir « Points ouverts ») : la console reste le seul chemin prévu.
 
 Rien d'autre. Pas de mise à jour à lancer, pas de commande de mémoire ou de GitHub, pas de terminal au jour le jour. Deux gestes uniques, à l'installation, décrits clic par clic dans le README : la règle d'accès Tailscale (étiquette `tag:atelier`) et la règle de branche sur GitHub.
 
@@ -3161,10 +3152,9 @@ Rien d'autre. Pas de mise à jour à lancer, pas de commande de mémoire ou de G
 
 Rémi ne veut plus rien installer ni reconnecter sur chacun de ses appareils (PC Windows, Mac, iPhone). Une seule instance de Claude Code tourne sur le homelab, dans un **conteneur LXC dédié**, `atelier`, jamais sur l'hôte Proxmox. Il la pilote avec **Remote Control** : claude.ai/code, l'app de bureau ou l'app iPhone se branchent sur une session qui tourne sur le serveur. Remote Control n'ouvre aucun port : le processus `claude` sort en HTTPS vers l'API d'Anthropic, qui relaie les messages.
 
-- **Un seul endroit pour les connexions** : les deux comptes Claude Pro (`compte1`, `compte2`) se connectent dans l'atelier, et nulle part ailleurs.
+- **Un seul endroit pour la connexion** : le compte Claude (`compte1`) se connecte dans l'atelier, et nulle part ailleurs.
 - **La mémoire devient joignable de partout** : la session tourne sur le tailnet, donc l'app iPhone profite de la mémoire (`https://memoire.tailb0920f.ts.net/mcp`) sans Tailscale sur le téléphone.
-- **Le changement de compte reste le geste de Rémi.** Le gardien prévient ; il ne bascule jamais.
-- Le CLAUDE.md global vit dans l'atelier (un par profil). Les outils propres à l'app de bureau (`get_usage`, navigateur intégré, sessions annexes) n'existent pas dans une session en ligne de commande : l'atelier a sa variante des règles (étape 7).
+- Le CLAUDE.md global vit dans l'atelier (dans le profil). Les outils propres à l'app de bureau (`get_usage`, navigateur intégré, sessions annexes) n'existent pas dans une session en ligne de commande : l'atelier a sa variante des règles (étape 7).
 - **Exigence de Rémi (10 décembre 2026) : l'usage le plus simple possible, sans couture.** Tout ce qui peut être fait sans lui est fait par un script. Conséquences : une seule commande d'installation, des jetons qui ne passent jamais par ses mains, des mises à jour de nuit, une validation par un clic dans l'app plutôt que par une commande. Quand deux voies sont possibles, on prend celle où il a le moins à faire, tant que la sécurité ne recule pas.
 
 ## Fonctionnement
@@ -3194,15 +3184,15 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 6. **Jetons** : `atelier` (écriture) et `atelier-auto` (journal) sont créés dans la mémoire, puis **écrits directement dans le conteneur `atelier`**, sans jamais passer par les yeux ni les mains de Rémi (voir « Les jetons ne sont jamais vus »).
 7. **Clés SSH à commande forcée** vers dashu et la mémoire (étape 9) ; puis un dernier essai, `atelier-portfolio` (le site est-il en ligne ?), qui **avertit seulement** s'il ne répond pas, sans mettre l'étape en ✘ (le portfolio n'a ni clé ni accès : décision D6) : générées dans l'atelier **sous `atelier-cles`, le gardien des clés** (étape 10), autorisées dans chaque cible, clés d'hôte notées chez le gardien. **La clé publique et l'adresse IP lues dans un conteneur sont validées** (une seule ligne `ssh-ed25519 …` ; une adresse de `100.64.0.0/10`) **avant toute écriture dans un autre conteneur** : ce que l'hôte lit est une donnée, jamais exécutée.
 8. **GitHub** : deuxième question de Rémi.
-9. **Services** : `atelier@compte1`, `atelier@compte2`, les timers (état, mises à jour), la socket du gardien des clés et le relais de la mémoire.
-10. **Connexions** : troisième question de Rémi (une par compte) ; le premier lancement de Remote Control se fait seul (étape 3).
+9. **Services** : `atelier@compte1`, les timers (état, mises à jour), la socket du gardien des clés et le relais de la mémoire.
+10. **Connexion** : troisième question de Rémi ; le premier lancement de Remote Control se fait seul (étape 3).
 11. **Récapitulatif** `✔` / `✘`, et la commande exacte pour entrer dans le conteneur. Le code de sortie est non nul s'il reste un `✘`.
 
 **Ce qu'il demande à Rémi, et rien d'autre, dans cet ordre :**
 
 1. **Un lien Tailscale** à ouvrir, pour relier l'atelier à son tailnet (nom `atelier`). L'étiquette `tag:atelier` se pose ensuite une fois, avec la règle d'accès (4 bis).
 2. **GitHub** (décision D3) : le script affiche une clé publique (celle du gardien des clés) et le lien exact `https://github.com/moreauremi/dashu/settings/keys/new`. Rémi la colle, coche « Allow write access », valide. Le script attend tout seul (il vérifie l'accès toutes les 5 secondes, 10 minutes au plus) : pas de touche à presser. La vérification d'écriture est un `git push --dry-run` vers `refs/heads/atelier-essai-ecriture` (une branche qui n'existe pas et que le test ne crée pas) ; qu'un essai à blanc contrôle bien le droit d'écriture est à confirmer contre GitHub (voir « Points ouverts »).
-3. **La connexion de `compte1`, puis de `compte2`** : un lien à ouvrir, un code à coller, chacune. Le script dit quel compte choisir dans le navigateur.
+3. **La connexion de `compte1`** : un lien à ouvrir, un code à coller.
 
 **Les jetons ne sont jamais vus.**
 
@@ -3217,21 +3207,21 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 - Utilisateur système `atelier`, sans `sudo`, sans mot de passe. Claude tourne sous ce compte ; root n'est utilisé que par les scripts d'installation et par Rémi.
 - Utilisateur système **`atelier-cles`**, le gardien des clés (étape 10) : sans shell (`nologin`), sans mot de passe, hors du groupe `atelier`.
 - Claude Code s'installe par le **dépôt apt signé d'Anthropic** (canal `stable`, empreinte de clé `31DDDE24…BAA929FF1A7ECACE` vérifiée). Le binaire appartient à root : Claude ne peut pas le remplacer. Mises à jour : étape 5.
-- Données sur le second disque : `/srv/atelier`, avec `profils/compte1`, `profils/compte2` (un `CLAUDE_CONFIG_DIR` par compte : réglages, `CLAUDE.md`, historique, identifiant de connexion), `code/compte1`, `code/compte2` (dossiers de travail, étape 3, chacun avec son clone `dashu/`) et `cache` (Cargo, npm, dépôts d'essai).
+- Données sur le second disque : `/srv/atelier`, avec `profils/compte1` (le `CLAUDE_CONFIG_DIR` du compte : réglages, `CLAUDE.md`, historique, identifiant de connexion), `code/compte1` (dossier de travail, étape 3, avec son clone `dashu/`) et `cache` (Cargo, npm, dépôts d'essai).
 
-### Étape 3 : une session interactive avec Remote Control par compte, dans tmux, sous systemd
+### Étape 3 : une session interactive avec Remote Control, dans tmux, sous systemd
 
 **tmux** est un programme qui garde un terminal vivant en arrière-plan ; on peut s'y rattacher pour voir l'écran. La doc de Remote Control conseille tmux ou screen pour qu'une session survive à la déconnexion. **tmux reste le terminal** de la session interactive : rien d'autre à ajouter.
 
-- Service systemd `atelier@.service`, une instance par compte : `atelier@compte1`, `atelier@compte2`, démarrés au boot. Chacun lance, sous `atelier`, une session tmux (un serveur tmux par compte, `tmux -L compte1`) qui contient :
+- Service systemd `atelier@.service` (un modèle), une seule instance depuis le 16 décembre 2026 : `atelier@compte1`, démarré au boot. Il lance, sous `atelier`, une session tmux (`tmux -L compte1`) qui contient :
   `claude --remote-control "Chat (N)" --permission-mode auto`, précédé de `--continue` quand une conversation de ce compte existe déjà (voir plus bas)
-  où N est le numéro du compte (`compte1` donne `Chat (1)`, `compte2` donne `Chat (2)`) : c'est le nom de la session dans l'app Claude. Le nom contient une espace et des parenthèses ; `atelier-serveur` le passe comme **un seul argument**, tmux lançant la commande sans shell quand elle est donnée en plusieurs arguments après `--`. Un test le vérifie (faux `tmux`, faux `claude`). Les noms internes ne changent pas : services `atelier`, sockets et sessions tmux, dossiers, profils.
+  avec `Chat (1)` : c'est le nom de la session dans l'app Claude. Le nom contient une espace et des parenthèses ; `atelier-serveur` le passe comme **un seul argument**, tmux lançant la commande sans shell quand elle est donnée en plusieurs arguments après `--`. Un test le vérifie (faux `tmux`, faux `claude`). Les noms internes ne changent pas : services `atelier`, sockets et sessions tmux, dossiers, profils.
   avec `CLAUDE_CONFIG_DIR=/srv/atelier/profils/%i` et `MEMOIRE_COMPTE=%i` (l'étiquette du compte pour le gardien).
 - **Pourquoi interactive** (décision de Rémi, 11 décembre 2026, remplace le mode serveur `claude remote-control --spawn same-dir`, retiré, sans mode de secours) : en mode serveur la barre d'état ne tourne pas, donc le quota n'arrivait pas à la mémoire. Un essai sur le PC le 11 décembre 2026 a montré qu'en session interactive avec Remote Control elle tourne (`barre-vue.txt` : `rate_limits=oui`). Les réglages imposés de `/etc/claude-code` s'appliquent à toute session : pas de `--settings`. Ni `statusLine.refreshInterval`, ni `remoteControlAtStartup` imposé.
 - **`--continue` quand une conversation existe.** `atelier-serveur` cherche un fichier `*.jsonl` sous `$CLAUDE_CONFIG_DIR/projects/<dossier de travail encodé>/` (l'encodage de Claude Code remplace chaque caractère hors lettres et chiffres par `-` : `/srv/atelier/code/compte1` donne `-srv-atelier-code-compte1`, le dossier que l'on voit dans un profil) ; s'il y en a un, il ajoute `--continue`, qui reprend la dernière conversation du dossier et reconnecte la session Remote Control enregistrée. Sinon, lancement sans `--continue`. Aucune des deux formes combinée à `--remote-control` n'est documentée : voir « Points ouverts ».
 - **Garde anti-boucle** : `Restart=always` relancerait sans fin une conversation cassée qui fait planter `claude` au démarrage. `atelier-serveur` garde un compteur dans `/run/atelier/<compte>/echecs` (dossier d'exécution du service, `RuntimeDirectoryPreserve=yes` pour qu'il survive aux arrêts entre deux relances ; cache au bac à sable, effacé au redémarrage du conteneur). Il contient l'heure du dernier démarrage et le nombre d'échecs de suite. Au démarrage suivant : moins de 300 secondes depuis le précédent démarrage = la session n'a pas tenu = un échec de plus (sinon, retour à zéro). À **3 échecs de suite**, le démarrage suivant se fait sans `--continue` (nouvelle conversation) et le compteur repart à zéro ; si le compteur ne s'écrit pas, pas de `--continue` non plus. Un message dans le journal le dit.
-- **Une seule conversation par compte** : une session par processus en interactif ; `/resume` ne marche pas depuis l'app. `/clear` (le hook `SessionStart` a le matcher `clear`) donne une conversation neuve avec le contexte de la mémoire. La continuité entre comptes passe par la mémoire centralisée, pas par l'historique.
-- **Un dossier de travail par compte** (`/srv/atelier/code/%i`), avec ses clones : `--continue` reprend la dernière conversation du dossier, et un seul processus `claude` y tourne.
+- **Une seule conversation** : une session par processus en interactif ; `/resume` ne marche pas depuis l'app. `/clear` (le hook `SessionStart` a le matcher `clear`) donne une conversation neuve avec le contexte de la mémoire. La continuité passe par la mémoire centralisée, pas par l'historique.
+- **Un dossier de travail** (`/srv/atelier/code/%i`), avec ses clones : `--continue` reprend la dernière conversation du dossier, et un seul processus `claude` y tourne.
 - **Redémarrage** : `Restart=always`, `RestartSec=30`, `StartLimitIntervalSec=0`. Après environ 30 minutes sans réseau, Remote Control se déconnecte (doc) et ne se rétablit qu'avec `/remote-control` : il faut alors le taper dans la session (depuis l'app si elle l'accepte, sinon dans tmux) ; le service, lui, ne s'arrête pas. Si `claude` finit, tmux finit, le service aussi, et systemd relance avec `--continue` (conversation reprise, session Remote Control reconnectée). Si la session enregistrée a disparu côté serveur, la doc dit : nouvelle session, ou « Previous session is unavailable — run /remote-control to start a new one » (la conversation tourne alors **sans** Remote Control).
 - **Arrêt propre** : `ExecStop` envoie **deux Ctrl+C rapprochés** à la session tmux, attend la fin du processus (et renvoie la paire de temps en temps), puis, passé le délai, tue la session (`kill-server`). En interactif, un premier Ctrl+C efface la saisie ou interrompt la tâche en cours, le second quitte ; `/exit` taperait dans la saisie et attendrait la fin d'une tâche en cours. La conversation est écrite au fil de l'eau : une tâche interrompue ne perd que le travail non commité de cette tâche.
 
@@ -3246,10 +3236,10 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 
 - `atelier-connexion <compte>` (root, dans le conteneur ; lancé aussi par `creer.sh`) : arrête le serveur du compte, lance `claude auth login` sous `atelier` avec le bon profil (Rémi ouvre le lien sur n'importe quel appareil et colle le code), fait le premier lancement si besoin (étape 3), redémarre `atelier@<compte>` et vérifie `claude auth status`.
 - La connexion dure environ 4 semaines. `claude setup-token` (un an) **ne permet pas** Remote Control (doc) et n'est pas utilisé. Utiliser Claude Code ne prolonge pas la connexion (doc) : il faut se reconnecter.
-- **Prévenir 5 jours avant.** `atelier-etat` (root, timer quotidien) lance `claude auth status --text` pour chaque compte et lit la ligne `Sign-in ends: between A and B` (à partir de Claude Code 2.1.318) ; la plus proche des deux dates compte. Il l'écrit dans `/var/lib/atelier/fin-connexion.txt`. À 5 jours ou moins, le hook `SessionStart` ajoute au contexte de toute session, des deux comptes : « La connexion de compte1 finit le … : ouvre la console du conteneur atelier et tape `atelier-connexion compte1` ». Claude le dit tout de suite à Rémi. Le bandeau de dashu le montre aussi. Si la ligne manque, `loginExpiresAt` du JSON de `claude auth status` sert de repli.
+- **Prévenir 5 jours avant.** `atelier-etat` (root, timer quotidien) lance `claude auth status --text` et lit la ligne `Sign-in ends: between A and B` (à partir de Claude Code 2.1.318) ; la plus proche des deux dates compte. Il l'écrit dans `/var/lib/atelier/fin-connexion.txt`. À 5 jours ou moins, le hook `SessionStart` ajoute au contexte de la session : « La connexion de compte1 finit le … : ouvre la console du conteneur atelier et tape `atelier-connexion compte1` ». Claude le dit tout de suite à Rémi. Le bandeau de dashu le montre aussi. Si la ligne manque, `loginExpiresAt` du JSON de `claude auth status` sert de repli.
 - **Connexion tombée quand même** : une session Remote Control qui survit à sa connexion se déconnecte jusqu'à la reconnexion (doc) ; l'app la montre hors ligne. Même geste.
 - **« Non connecté » seulement sur une réponse claire** (12-13 décembre 2026). Le 11 décembre, `atelier-update` affichait « compte1 n'est pas connecté » alors que `claude auth status` répondait `loggedIn: true` en 0,2 s à la main. Cause trouvée (reproduite sous un pseudo-terminal) : lancé depuis un terminal, `timeout` met la commande dans un groupe de processus d'arrière-plan ; `claude auth status` touche alors au terminal (entrée standard, mode du terminal) et le noyau l'arrête (SIGTTIN, SIGTTOU) ; SIGTERM ne tue pas un processus arrêté, d'où un `claude` qui restait en cours et des appels de 60 s chacun (trois par compte), pris pour « non connecté ». Le timer, sans terminal, n'y était pas exposé. Correction : `claude` lit `/dev/null`, `timeout -k` (30 s, puis kill), et `atelier-etat` distingue trois états : `oui` et `non` (réponse claire : `loggedIn` true ou false), et « inconnu (délai dépassé) » ou « inconnu (réponse illisible) », qui donnent une alerte à part (« l'état de la connexion de compteN est inconnu ») et non « n'est pas connecté ». Après un délai dépassé, les deux autres appels du compte sont sautés.
-- **Session figée sur une question** (12-13 décembre 2026). Le 11 décembre, deux sessions sont restées sur l'écran du choix du thème : service « active », aucune alerte, sessions invisibles dans l'app. `atelier-ecrans.timer` (toutes les 2 minutes ; `atelier-etat --ecrans`, sans appel à `claude`) lit l'écran de chaque session en marche (`tmux capture-pane`) et en garde l'empreinte (`/var/lib/atelier/ecran-<compte>`). Écran inchangé depuis 10 minutes **et** une question en bas de l'écran (3 dernières lignes non vides : dernière ligne finie par `?`, `(y/n)`, `[y/N]`, `[Y/n]`, « Enter to confirm », « Enter to select », « Press Enter to continue », « Esc to cancel ») : une alerte `[!]` sur la sortie d'erreur (journal du service, une seule fois tant que l'écran ne change pas) et une ligne `<compte> <date>` dans `/var/lib/atelier/sessions-bloquees.txt` (jamais un texte de l'écran : il irait dans le contexte d'une autre session). Le hook `UserPromptSubmit` (`memoire-gardien.sh`) dit à Claude de **l'autre compte**, à chaque message tant que la ligne existe, de prévenir Rémi, avec la commande `tmux attach`. **Aucune réponse automatique et aucune touche** : `atelier-etat --ecrans` n'appelle que `capture-pane` ; les questions connues restent traitées par `atelier-connexion` au premier lancement, comme avant. Limites : un écran qui change toujours (horloge dans la barre d'état) ne donne pas d'alerte ; un motif de question inconnu passe inaperçu (motifs à compléter à l'usage) ; l'alerte ne part que vers une session de l'autre compte (si seule la session bloquée existe, le journal est le seul canal).
+- **Session figée sur une question** (12-13 décembre 2026). Le 11 décembre, les sessions sont restées sur l'écran du choix du thème : service « active », aucune alerte, sessions invisibles dans l'app. `atelier-ecrans.timer` (toutes les 2 minutes ; `atelier-etat --ecrans`, sans appel à `claude`) lit l'écran de chaque session en marche (`tmux capture-pane`) et en garde l'empreinte (`/var/lib/atelier/ecran-<compte>`). Écran inchangé depuis 10 minutes **et** une question en bas de l'écran (3 dernières lignes non vides : dernière ligne finie par `?`, `(y/n)`, `[y/N]`, `[Y/n]`, « Enter to confirm », « Enter to select », « Press Enter to continue », « Esc to cancel ») : une alerte `[!]` sur la sortie d'erreur (journal du service, une seule fois tant que l'écran ne change pas) et une ligne `<compte> <date>` dans `/var/lib/atelier/sessions-bloquees.txt` (jamais un texte de l'écran). Avec un seul compte (16 décembre 2026), plus aucune autre session ne relaie l'alerte : le journal est le seul canal. **Aucune réponse automatique et aucune touche** : `atelier-etat --ecrans` n'appelle que `capture-pane` ; les questions connues restent traitées par `atelier-connexion` au premier lancement, comme avant. Limites : un écran qui change toujours (horloge dans la barre d'état) ne donne pas d'alerte ; un motif de question inconnu passe inaperçu (motifs à compléter à l'usage).
 - **Reconnexion sans terminal.** La doc dit de taper `/login` pour renouveler, mais sa liste des commandes qui marchent depuis le mobile et le web ne le cite pas, et les commandes réservées au terminal ne marchent que là. Faute de preuve, le chemin prévu est la console de Proxmox (`atelier-connexion`, une commande). Deux pistes plus courtes, à essayer, pas à supposer : `/login` tapé dans l'app (si ça marche, le geste devient un lien et un code, sans terminal), et, en phase 2, une page réservée au tailnet qui pilote `claude auth login` dans tmux (lien affiché, champ pour le code).
 - Accès au terminal sans rien installer : la console web de Proxmox, joignable depuis le navigateur du téléphone sur le tailnet ou le réseau local ; `creer.sh` affiche à la fin la commande `pct enter` exacte.
 
@@ -3277,10 +3267,10 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 
 - **`memoire-contexte.sh` écrit en texte simple** (la sortie standard de `SessionStart` est ajoutée telle quelle au contexte, doc), pas en JSON. **État des hooks** (file d'attente des runs, cache, alerte, trace) dans `$CLAUDE_CONFIG_DIR/memoire/`.
 - Code commun dans `memoire-commun.sh` (curl, jq). **Aucun jeton dans les hooks** : ils parlent au relais local de l'atelier (`ATELIER_RELAIS`, `http://127.0.0.1:7311`, fixé par les réglages imposés), qui ajoute le jeton `atelier-auto` (étape 10).
-- **Étiquette du compte** : fixée par le service (`MEMOIRE_COMPTE=%i`), les mêmes `compte1` et `compte2` que sur le PC. Au démarrage, `atelier-etat` compare l'`accountUuid` du profil à celui noté la première fois ; s'il change (mauvais compte connecté dans un profil), il le signale au lieu d'étiqueter faux.
+- **Étiquette du compte** : fixée par le service (`MEMOIRE_COMPTE=%i`), le même `compte1` que sur le PC. Au démarrage, `atelier-etat` compare l'`accountUuid` du profil à celui noté la première fois ; s'il change (mauvais compte connecté dans un profil), il le signale au lieu d'étiqueter faux.
 - **Les hooks tournent bien en Remote Control** : la doc dit que `CLAUDE_CODE_BRIDGE_SESSION_ID` est posé « dans les sous-processus des hooks » tant que Remote Control est connecté. Le script de la barre d'état et `memoire-contexte.sh` laissent une trace (`barre-vue.txt`, `contexte-vu.txt`) qui note `bridge=oui` ou `bridge=non` : c'est ainsi qu'on saura, sur place, si Remote Control est bien connecté quand le hook tourne.
 - **La barre d'état tourne en session interactive** : un essai sur le PC le 11 décembre 2026 a donné `barre-vue.txt` avec `rate_limits=oui`. C'est la raison du passage du mode serveur à la session interactive (étape 3) : en mode serveur (« no local interactive session ») elle ne tournait pas, et le quota n'arrivait pas à la mémoire. Aucun `statusLine.refreshInterval` : la barre se rafraîchit avec l'activité de la session. À confirmer sur place avec `barre-vue.txt` (critères).
-- Notification Windows remplacée par : l'alerte dans la session (que Claude dit tout de suite), le bandeau de dashu, et la notification mobile de Claude Code. Cette dernière se règle une fois par compte, et vaut pour le compte : `/config` dans une session, depuis le téléphone avec `/config clé=valeur` (doc) ; facultatif.
+- Notification Windows remplacée par : l'alerte dans la session (que Claude dit tout de suite), le bandeau de dashu, et la notification mobile de Claude Code. Cette dernière se règle une fois pour le compte : `/config` dans une session, depuis le téléphone avec `/config clé=valeur` (doc) ; facultatif.
 
 ### Étape 7 : réglages, permissions, CLAUDE.md et mémoire par MCP
 
@@ -3407,7 +3397,7 @@ Claude est root, sans clic, sur le conteneur `toca` (maquette du projet Toca, qu
 | `/var/lib/atelier-cles/` | Le gardien des clés : `ssh/` (clé de déploiement GitHub, clés vers les autres conteneurs, `known_hosts`), `depot.git` (préparation des push) | `atelier-cles`, 0700 |
 | `/run/atelier-cles/socket` | Socket du gardien des clés (dossier à root, caché au bac à sable) | root, groupe `atelier`, 0660 |
 | `/home/atelier/.ssh/` | Vide (aucune clé sous `atelier`) | `atelier`, 0700 |
-| `/var/lib/atelier/` | Fin de connexion de chaque compte, version, état du bac à sable (`bac-a-sable`), traces | root |
+| `/var/lib/atelier/` | Fin de connexion, version, état du bac à sable (`bac-a-sable`), traces | root |
 | `/etc/atelier/commit` | Empreinte du commit installé | root |
 | `/srv/atelier/profils/<compte>/memoire/` (`$CLAUDE_CONFIG_DIR/memoire/`) | État des hooks : file d'attente des runs, cache de quota, alerte, CLAUDE.md proposé, traces `barre-vue.txt` et `contexte-vu.txt` | `atelier` |
 | `/run/atelier/<compte>/` | Socket tmux du serveur (0700, cachée au bac à sable et refusée à Read et à Edit) | `atelier` |
@@ -3445,14 +3435,14 @@ Claude est root, sans clic, sur le conteneur `toca` (maquette du projet Toca, qu
 
 ## Étapes de Rémi
 
-1. **Lancer la commande de l'étape 1**, sur l'hôte (`root@pve`), avec l'empreinte donnée par l'orchestrateur, et répondre dans l'ordre : le lien Tailscale à ouvrir ; la clé publique à coller sur GitHub (lien affiché) ; la connexion de `compte1`, puis de `compte2` (un lien et un code à coller chacune).
+1. **Lancer la commande de l'étape 1**, sur l'hôte (`root@pve`), avec l'empreinte donnée par l'orchestrateur, et répondre dans l'ordre : le lien Tailscale à ouvrir ; la clé publique à coller sur GitHub (lien affiché) ; la connexion de `compte1` (un lien et un code à coller).
 2. **Les deux gestes uniques** (README, clic par clic) : la règle d'accès Tailscale et l'étiquette `tag:atelier` (texte affiché par `creer.sh`, puis relancer la même commande) ; la règle de branche sur GitHub.
-3. **Ouvrir l'app Claude** > Code > **Chat (1)** (compte1) ou **Chat (2)** (compte2).
+3. **Ouvrir l'app Claude** > Code > **Chat (1)**.
 4. **Un geste unique de plus, pour la CI (D9)** : créer le jeton GitHub (Settings du compte > Developer settings > Fine-grained tokens : dépôt `moreauremi/dashu` seul, permission **Actions : Read and write**, une expiration), puis, en root dans la console du conteneur `atelier`, taper `atelier-secret GITHUB_TOKEN` et coller le jeton (saisie masquée, rien ne s'affiche). Clic par clic dans le README. Sans ce geste, `atelier-ci journal` et `atelier-ci relancer` le disent ; tout le reste marche. À refaire (la même commande) à chaque expiration.
 
-Sans geste de Rémi : l'orchestrateur écrit le CLAUDE.md du PC dans la note `claude-md-global` de la mémoire ; la première session de chaque compte le propose, Rémi clique.
+Sans geste de Rémi : l'orchestrateur écrit le CLAUDE.md du PC dans la note `claude-md-global` de la mémoire ; la première session le propose, Rémi clique.
 
-En option : les deux notifications du téléphone (une fois par compte).
+En option : les deux notifications du téléphone.
 
 ## Critères d'acceptation
 
@@ -3467,7 +3457,7 @@ En option : les deux notifications du téléphone (une fois par compte).
 
 **Services et premier lancement.**
 
-- [ ] `systemctl is-active atelier@compte1 atelier@compte2` : `active` ; chaque session apparaît dans l'app du bon compte seulement
+- [ ] `systemctl is-active atelier@compte1` : `active` ; la session apparaît dans l'app
 - [ ] **Le premier lancement ne pose aucune question à Rémi** : sur un profil neuf, `atelier-connexion` finit avec la session en ligne dans l'app, sans écran à ouvrir ; une question inconnue est signalée, jamais devinée
 - [ ] `kill` du processus `claude` : systemd le relance en 30 s avec `--continue`, la conversation et la session reviennent dans l'app ; un arrêt par `systemctl stop` envoie deux Ctrl+C et le redémarrage reprend la conversation
 - [ ] **Garde anti-boucle** : après 3 échecs de suite au démarrage avec `--continue`, le démarrage suivant se fait sans `--continue` (test : faux `claude` qui échoue ; `/run/atelier/<compte>/echecs`)
@@ -3476,9 +3466,9 @@ En option : les deux notifications du téléphone (une fois par compte).
 **Connexions et mises à jour.**
 
 - [ ] `atelier-etat` ne dit « n'est pas connecté » que sur `loggedIn: false` ; `claude auth status` muet : « inconnu (délai dépassé) » en 30 s au plus, y compris lancé depuis un terminal (`atelier-update` à la main)
-- [ ] Une session figée depuis 10 minutes sur une question à l'écran (thème, « Resume this conversation? », question inconnue) : une alerte dans le journal d'`atelier-ecrans`, et la session de l'autre compte le dit à Rémi ; rien n'est jamais tapé dans la session bloquée
-- [ ] `atelier-etat` affiche la date de fin de connexion de chaque compte ; à 5 jours (date simulée), la session reçoit l'alerte au démarrage, des deux comptes
-- [ ] `atelier-connexion compte1` sur un profil connecté redonne une session en ligne sans toucher à `compte2`
+- [ ] Une session figée depuis 10 minutes sur une question à l'écran (thème, « Resume this conversation? », question inconnue) : une alerte dans le journal d'`atelier-ecrans` ; rien n'est jamais tapé dans la session bloquée
+- [ ] `atelier-etat` affiche la date de fin de connexion ; à 5 jours (date simulée), la session reçoit l'alerte au démarrage
+- [ ] `atelier-connexion compte1` sur un profil connecté redonne une session en ligne
 - [ ] `atelier-update` avec une version nouvelle simulée redémarre les deux serveurs, un par un, et les sessions reviennent ; sans nouvelle version, aucun redémarrage
 
 **Permissions, CLAUDE.md et GitHub.**
@@ -3501,8 +3491,7 @@ En option : les deux notifications du téléphone (une fois par compte).
 - [ ] Une session reçoit le contexte de la mémoire ; `chercher` répond ; un sous-agent donne un run étiqueté au bon compte, sans aucun secret (test avec un faux `mem_…` dans la transcription)
 - [ ] Hooks : `CLAUDE_CODE_BRIDGE_SESSION_ID` présent dans l'environnement d'un hook (trace) ; `barre-vue.txt` contient `rate_limits=oui` (la barre d'état tourne en session interactive ; essai du PC du 11 décembre 2026)
 - [ ] Relevé simulé à 95 puis 98 % (`memoire-releve.sh`) : alerte dans la session, bandeau de dashu, aucun changement de compte
-- [ ] La même alerte arrive sur l'iPhone (notification de dashu, une fois à 95 % et une fois à 98 % par compte et par fenêtre) et ouvre l'onglet Quota ; code et tests écrits (`tests/integration/quota_alerte.rs`), à vérifier sur l'iPhone
-- [ ] Après une bascule, la session de l'autre compte a le même contexte de mémoire ; un commit fait dans `code/compte1/dashu` se récupère dans `code/compte2/dashu` sans push
+- [ ] La même alerte arrive sur l'iPhone (notification de dashu, une fois à 95 % et une fois à 98 % par fenêtre) et ouvre l'onglet Quota ; code et tests écrits (`tests/integration/quota_alerte.rs`), à vérifier sur l'iPhone
 
 **Secrets, accès et révocation.**
 
@@ -3519,8 +3508,8 @@ En option : les deux notifications du téléphone (une fois par compte).
 
 Prises avec Rémi le 10 décembre 2026 (plus d'options : ce sont des décisions) :
 
-- **D1. Lancement de la session.** systemd lance une session tmux qui contient `claude --remote-control "Chat (N)" --permission-mode auto` : une session interactive, une par compte (décision de Rémi du 11 décembre 2026, option 1 ; le mode serveur `claude remote-control` est retiré, sans mode de secours ni variable de choix, parce qu'il ne fait pas tourner la barre d'état). C'est la méthode que la doc conseille (tmux ou screen), et on peut s'y rattacher pour voir l'écran. Une seule conversation par compte, reprise par `--continue` (garde anti-boucle : 3 échecs) ; `/clear` depuis l'app pour une page blanche.
-- **D2. Deux comptes.** Deux serveurs toujours allumés, un par compte. Changer de compte, c'est changer de compte dans l'app ; la session de l'autre est déjà là. Environ deux fois la mémoire d'un seul serveur.
+- **D1. Lancement de la session.** systemd lance une session tmux qui contient `claude --remote-control "Chat (N)" --permission-mode auto` : une session interactive (décision de Rémi du 11 décembre 2026, option 1 ; le mode serveur `claude remote-control` est retiré, sans mode de secours ni variable de choix, parce qu'il ne fait pas tourner la barre d'état). C'est la méthode que la doc conseille (tmux ou screen), et on peut s'y rattacher pour voir l'écran. Une seule conversation, reprise par `--continue` (garde anti-boucle : 3 échecs) ; `/clear` depuis l'app pour une page blanche.
+- **D2. Un seul compte** (16 décembre 2026 ; avant : deux comptes, deux serveurs toujours allumés). Le modèle `atelier@.service` reste, avec la seule instance `compte1`.
 - **D3. GitHub : clé de déploiement SSH en écriture**, sur `moreauremi/dashu` seulement, sans expiration, **détenue par le gardien des clés** (mise à jour après la revue de sécurité : B1, I1) ; le suivi de la CI passe par l'API publique, sans jeton (complété par D9 pour le journal et la relance). Comparaison :
 
   | | Jeton à portée fine, masqué par le bac à sable | Clé de déploiement |
@@ -3547,7 +3536,7 @@ Par défaut, pour avancer :
 - **`creer.sh` remplace `brancher.sh`** : une seule commande, relançable, qui fait aussi les clés SSH.
 - **Les secrets sont des fichiers de credential d'un autre utilisateur** (étape 10), à cause du `/proc` visible depuis le bac à sable imbriqué.
 - **Les réponses aux questions du premier lancement viennent de tmux**, pas de Rémi : la doc ne donne aucun réglage qui les supprime.
-- **Un dossier de travail et un profil par compte**, jamais partagés : la reprise d'un serveur l'exige.
+- **Un dossier de travail et un profil**, jamais partagés : la reprise d'un serveur l'exige.
 
 ## Points ouverts
 
@@ -3583,7 +3572,7 @@ Par défaut, pour avancer :
 6. **Tests et CI** : `tests/deploy/atelier.sh` (syntaxe, bits d'exécution, refus des actions hors liste, filtre des secrets des runs, hooks contre un faux service avec `tests/deploy/repondre.py`, `creer.sh` contre de faux `pct`, `pvesh` et `tailscale` : relance sans dégât, aucun jeton dans les arguments ni les sorties, `atelier-claudemd` refuse un mauvais nom) ; étapes « Atelier, scripts du serveur (statique) » et « Atelier, installation » (`--sans-tailscale --sans-claude`) dans `.github/workflows/ci.yml` ; l'archive du canal porte `deploy/atelier`.
 7. **README** : section « Atelier (conteneur atelier) » (création, connexions, exploitation, révocation) ; STATUS.
 
-**Phase 2, en option** : une page réservée au tailnet pour reconnecter un compte sans console (si `/login` ne marche pas depuis l'app) ; (le navigateur sans écran pour les captures est fait : D11) ; l'état de l'atelier dans l'onglet Mémoire de dashu (en ligne, date de fin de connexion de chaque compte), lu par `atelier-etat` et déposé à la mémoire.
+**Phase 2, en option** : une page réservée au tailnet pour reconnecter le compte sans console (si `/login` ne marche pas depuis l'app) ; (le navigateur sans écran pour les captures est fait : D11) ; l'état de l'atelier dans l'onglet Mémoire de dashu (en ligne, date de fin de connexion), lu par `atelier-etat` et déposé à la mémoire.
 
 # dashu — Validation des mises à jour sur l'iPhone
 
@@ -3612,7 +3601,7 @@ Il veut : une notification de dashu sur l'iPhone, une page avec un texte explica
 
 - L'atelier n'a root ni sur l'hôte, ni dans son conteneur : il pourrait sinon lire les clés du gardien (`atelier-cles`).
 - Ni dashu seul, ni l'atelier seul, s'ils sont compromis, ne doivent pouvoir fabriquer un Oui valable.
-- On réutilise les notifications web (Web Push) du lot 7 de « Réglages en menus ». Cette partie rejoint l'« Alerte de bascule sur l'iPhone » : même canal, lot à part.
+- On réutilise les notifications web (Web Push) du lot 7 de « Réglages en menus ». Cette partie rejoint l'« Alerte du gardien sur l'iPhone » : même canal, lot à part.
 - Les clics « Autoriser » de Claude Code (`update`, modification du `CLAUDE.md` global) se font déjà depuis l'iPhone, par Remote Control. Cette partie ne les remplace pas.
 
 **Vocabulaire** :
@@ -3852,7 +3841,7 @@ Les lignes de plus de 30 jours sont effacées.
 - La mise à jour de l'agent par lui-même.
 - Plusieurs passkeys, Android.
 - Un historique dans dashu : le journal est sur l'hôte.
-- L'alerte de bascule sur l'iPhone : faite à part (voir « Alertes du gardien » ; décision du 11 décembre 2026).
+- L'alerte du gardien de quota sur l'iPhone : faite à part (voir « Alertes du gardien » ; décision du 11 décembre 2026).
 - Une demande lancée à chaque CI verte, ou à heure fixe : décidé non (voir « Décisions »).
 - Une installation de la page chez un tiers, sans modifier les constantes : un seul domaine à la fois.
 - Vérifier la signature dans dashu aussi (avec `ring`) : inutile, l'hôte vérifie, et dashu n'est pas digne de confiance ici.
@@ -3970,63 +3959,9 @@ Proposées puis validées par Rémi le 12 décembre 2026 :
 - **L'agent ne se met pas à jour lui-même** : sinon `v1` changerait celui qui vérifie `v1`.
 - **Un seul contrôle de la copie publiée, `verifier.sh`** : l'empreinte du pied de page n'est qu'un repère, une page piégée pouvant mentir.
 
-# dashu — Bascule entre les comptes de l'atelier
+# dashu — Bascule entre les comptes de l'atelier (retirée)
 
-Décidée par Rémi le 13 décembre 2026 (option B de l'étude, sans Face ID). Un bouton de dashu fait reprendre le travail de l'atelier par l'autre compte, sans `/clear` ni « reprends » à taper. Rémi change toujours lui-même de compte dans l'app Claude pour suivre la session : la bascule reste son geste, jamais celui d'une IA ni du gardien de quota.
-
-## Au quotidien
-
-1. À l'alerte du gardien (95 %), la session en cours met la note `relais` à jour et commite (`CLAUDE-atelier.md`) : à 100 %, elle ne pourra plus écrire.
-2. Rémi touche « Passer à compteX » : dans l'onglet Quota de l'outil Mémoire (un bouton par compte), ou la notification de bascule à 95 ou 98 %, qui ouvre la confirmation vers le compte conseillé. Il confirme.
-3. Dans les 30 secondes, l'agent de l'hôte lance la bascule : la session « Chat (X) » redémarre sur une conversation neuve, avec un premier message fixe (« Rémi a basculé vers ce compte par dashu. Lis la note relais de la mémoire, vérifie l'état réel (git, CI, production), puis reprends le travail en cours. »).
-4. Une notification dit « Bascule faite », ou « Bascule refusée » et pourquoi. Rémi passe sur le compte X dans l'app.
-
-## Fonctionnement
-
-Même chemin que la validation des mises à jour (souhait, hôte, commande fixe) :
-
-| Étape | Qui | Quoi |
-| --- | --- | --- |
-| Clic | dashu, `GET` puis `POST /memoire/bascule` | Administrateur, session web, jeton CSRF. Range `vers` (`compte1` ou `compte2`) et la date dans `bascules`. Plafonds : une toutes les 10 minutes, 6 par 24 heures (une seule requête SQL : deux clics croisés n'en font pas deux) |
-| Lecture | hôte, `pct exec <dashu> -- dashu-validation bascule-lire` | Une ligne `compte1\|compte2 <date à 10 chiffres>`, ou rien ; rendue une seule fois, seulement si elle a moins de 5 minutes (sinon `expiree`) |
-| Contrôle | hôte, `dashu-valideur` | `^(compte1\|compte2) [0-9]{10}$`, date plus récente que la dernière lue (`/var/lib/dashu-valideur/bascule-lue`, 0600, notée avant d'agir), pas plus d'une minute dans le futur, moins de 5 minutes, 6 bascules par 24 heures (`bascules`, 0600) |
-| Action | hôte, `pct exec <atelier> -- /usr/local/sbin/atelier-bascule <compte>` | Commande fixe, le compte validé pour seul argument, 120 s au plus |
-| Bascule | atelier, `atelier-bascule` (root) | Refuse (code 3) si un `.jsonl` de `/srv/atelier/profils/<compte>/projects/` (conversation ou sous-agent) a moins de 10 minutes ; sinon `runuser -u atelier -- touch /run/atelier/<compte>/bascule`, puis `systemctl restart atelier@<compte>` |
-| Démarrage | atelier, `atelier-serveur` (atelier) | Marqueur présent : il le retire et lance `claude --remote-control "Chat (X)" --permission-mode auto "<premier message>"`, sans `--continue`. Le redémarrage suivant reprend cette conversation (`--continue`) |
-| Résultat | hôte, `dashu-validation bascule-resultat <faite\|refusee>` | Un texte écrit par l'agent (le compte y est déjà validé), jamais lu d'un conteneur ; dashu le nettoie (200 caractères), notifie une fois les administrateurs |
-
-`RuntimeDirectoryPreserve=restart` garde `/run/atelier/<compte>` lors d'un `systemctl restart` (`man systemd.exec`, systemd 257 : redémarrage automatique et manuel), donc le marqueur survit à l'arrêt. Le premier message est un argument à part, en dernier (doc, « CLI reference » : `claude "query"` ouvre une session interactive avec ce premier message ; le nom suit `--remote-control`, dont il est l'argument facultatif). La doc ne montre pas les deux ensemble : à vérifier sur place.
-
-Un passage de l'agent est sous verrou : pendant une mise à jour validée (jusqu'à 1 h 10), la bascule attend le passage suivant, et un souhait de plus de 5 minutes est alors refusé (notifié).
-
-## Modèle de données
-
-`bascules` (migration `0038`) : `vers` (`compte1`, `compte2`), `cree_le`, puis l'état du souhait : `statut` (`attente`, `lue`, `expiree`, `faite`, `refusee`), `resultat` (200 caractères au plus), `notifie_le`. Aucun texte libre ne vient du clic. Les lignes de plus de 30 jours sont effacées.
-
-## Sécurité
-
-- **Qui peut déclencher** : seul un administrateur de dashu, par sa session web, avec le jeton CSRF. L'extracteur de session ne lit que le cookie : un jeton Bearer (API `/api/v1`, MCP de dashu, Hermès) n'a aucune route vers la bascule. Une bascule par une IA est interdite (décision de Rémi) ; `tests/integration/bascule.rs` le prouve (404 ou 403, aucune ligne rangée). Aucune commande de l'atelier ne la déclenche : `atelier-bascule` est à root, et seul l'hôte la lance.
-- **Chemins** : dashu ne range qu'un nom de compte et une date ; l'hôte ne lance que sa commande fixe ; `atelier-bascule` ne prend que `compte1` ou `compte2` ; le premier message est écrit dans `atelier-serveur`. **Jamais** de `tmux send-keys` ni de texte venu de dashu dans la session (l'autorité du clavier reste à Rémi).
-- **Pire cas, dashu compromis** : il range des souhaits à volonté, mais l'hôte en lance 6 par 24 heures au plus, chacun seulement vers une session au repos depuis 10 minutes. Effet : la conversation au repos d'un compte est remplacée par une neuve, qui lit la note `relais` et reprend le travail en cours. Rien n'est perdu (la conversation d'avant reste dans le profil, `claude --resume`), aucun texte n'est injecté. Il peut aussi bloquer (ne rien rendre) ou envoyer de fausses notifications.
-- **Pire cas, atelier compromis** : il ne peut pas lancer `atelier-bascule` (root). Il peut poser lui-même le marqueur dans `/run/atelier/<compte>` (son dossier) : au démarrage suivant, la session part sans `--continue`, avec le même premier message fixe. Rien de plus qu'un redémarrage.
-- **Pire cas, ce que lit l'hôte** : une ligne de 128 octets au plus, comparée à une expression régulière avant tout usage, comme le souhait de validation. Le code de sortie d'`atelier-bascule` choisit un texte de l'agent ; sa sortie ne va qu'au journal, nettoyée des contrôles.
-- **Plafonds** : 1 toutes les 10 minutes et 6 par 24 heures dans dashu ; 6 par 24 heures, 5 minutes de validité et usage unique dans l'agent de l'hôte ; refus si la session visée a travaillé depuis moins de 10 minutes.
-
-## Hors périmètre
-
-- Changer le compte de l'app Claude : impossible et non voulu (Rémi le fait).
-- Face ID pour la bascule (option B+ de l'étude) : écarté par Rémi, le délai lui ferait perdre son intérêt.
-- Copier la conversation d'un compte à l'autre (`--resume` d'une copie) : non documenté en interactif, écarté.
-- Une page « bascules en cours » dans dashu, une notification pour un souhait expiré sans être lu (agent arrêté) : non demandés.
-
-## Critères d'acceptation
-
-Dans `STATUS.md`, « Bascule entre les comptes de l'atelier : avancement ».
-
-## Ordre de déploiement
-
-1. dashu et l'atelier, par la validation Face ID (`atelier-valider`) : `deploy/atelier/` change, donc `creer.sh --sans-terminal` part aussi et installe `atelier-bascule` et le nouvel `atelier-serveur`. Aucun redémarrage des sessions n'est nécessaire : la bascule lance le nouveau script.
-2. Puis Rémi réinstalle l'agent de l'hôte à la console, avec le commit qui vient d'être mis en production (README, « Bascule entre les comptes de l'atelier »). Avant, le bouton range des souhaits qui expirent sans effet.
+Décidée le 13 décembre 2026, **retirée le 16 décembre 2026** : il n'y a plus qu'un compte Claude (`compte1`, forfait Max). Plus de bouton « Passer à », de `POST /memoire/bascule`, de `dashu-validation bascule-lire` ni `bascule-resultat`, d'`atelier-bascule`, ni de lecture par `dashu-valideur`. La table `bascules` (migration `0038`, gardée car sqlx vérifie les migrations déjà appliquées) est supprimée par `0041`. Le détail de l'ancienne conception reste dans l'historique git.
 
 # dashu — Visite guidée
 
@@ -4156,7 +4091,7 @@ Plan : une même mémoire pour plusieurs comptes, sans mélange. Décisions de R
 - Nouvelle portée `service` (`Scope` dans `src/memoire/modele.rs`). Elle exige l'en-tête `X-Memoire-Locataire` : sans lui, ou avec un identifiant invalide, inconnu ou égal à `principal` : refus (400 puis 403, sans différence de message qui révèle l'existence d'un locataire).
 - Le jeton « dashu, lecture » actuel garde sa portée et reste le seul à lire `principal`. Aucun jeton `service` ne lit ni n'écrit `principal`.
 - `MEMOIRE_TOKEN` (jeton de service de dashu) est plus sensible qu'avant : un dashu compromis lit et écrit toutes les mémoires sauf `principal`.
-- Ce que voit un compte non administrateur : l'outil Mémoire de dashu (Notes, Graphe, Recherche, Zip) sur son seul locataire. Runs, Quota, Historique et bascule restent à l'administrateur, sur `principal` ; ces routes répondent 404 aux autres comptes.
+- Ce que voit un compte non administrateur : l'outil Mémoire de dashu (Notes, Graphe, Recherche, Zip) sur son seul locataire. Runs, Quota et Historique restent à l'administrateur, sur `principal` ; ces routes répondent 404 aux autres comptes.
 - L'outil Mémoire passe de `Autorises` à `Tous` ; un compte l'active ou le coupe dans Réglages › Modules. Table dashu `memoire_locataires` remplie à la première activation.
 
 ### Outils MCP de dashu (étape 6)
@@ -4191,7 +4126,7 @@ Identifiant du locataire et nom du jeton, jamais l'e-mail ni le contenu des note
 4. Même test croisé sur chaque outil MCP de dashu (A ne voit jamais B, y compris par recherche par le sens et par graphe).
 5. Le locataire d'un appel MCP vient de la session, pas des arguments : un argument `locataire` forgé est ignoré ou refusé. Test sur chaque outil.
 6. Module coupé ou non installé : outils absents de `tools/list`, refusés à l'appel, aucune requête vers le service. Test d'intégration (comme l'étape 3b).
-7. Les routes réservées (runs, quota, Historique, bascule) répondent 404 à un compte non administrateur. Test par route.
+7. Les routes réservées (runs, quota, Historique) répondent 404 à un compte non administrateur. Test par route.
 8. Les vecteurs et le zip d'un locataire ne contiennent rien d'un autre. Test : deux locataires aux notes proches, recherche par le sens et zip de A sans note de B.
 9. Un locataire supprimé ne laisse ni dossier, ni index, ni jeton, ni pool ouvert ; un identifiant recréé repart vide. Test.
 10. Quotas appliqués et par locataire : le dépassement de A ne gêne pas B. Test.
