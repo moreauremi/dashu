@@ -2,9 +2,7 @@
 {% block title %}Confidentialité · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
 {#- Page publique, sans connexion (route sans session, comme /s/{token}).
-    Texte de Léa Dumas, relu contre le code au commit fd0997a. Reste un seul
-    [À REMPLIR : …] (fournisseur de l'IA du Portfolio) : à remplir par Rémi AVANT
-    toute mise en production. -#}
+    Texte de Léa Dumas, relu contre le code au commit fd0997a. -#}
 <main class="prose legal">
   <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
   <h1>Confidentialité</h1>
@@ -57,7 +55,7 @@
     <li><strong>Le service de notification de ton appareil</strong> (Apple, Google, Mozilla ou Microsoft, selon ton navigateur), seulement si tu actives les notifications. Le message est chiffré pour ton appareil : ce service ne peut pas le lire.</li>
     <li><strong>Le fournisseur de ton agenda iCal</strong> (par exemple Pronote) : mon serveur va y chercher ton emploi du temps avec l'adresse que tu as donnée.</li>
     <li><strong>Claude (Anthropic), si tu branches toi-même le connecteur Claude</strong> : c'est toi qui envoies alors tes données à ton propre compte Claude, selon ses règles.</li>
-    <li><strong>Une IA ?</strong> Les données des autres comptes ne partent jamais vers une IA depuis dashu. Deux outils appellent pourtant une IA, et ils ne sont ouverts qu'à moi : un outil de travail (il envoie du texte à l'IA d'Anthropic) et la préparation de brouillons du Portfolio (il envoie du texte à l'IA d'un autre service que je fais tourner ; <strong>[À REMPLIR : fournisseur de cette IA, à vérifier avant publication]</strong>). Je ne m'en sers que pour mon propre usage. Si un jour une fonction d'IA s'ouvre à d'autres comptes, je te le dirai ici avant, et ce sera à toi de l'activer.</li>
+    <li><strong>Une IA ?</strong> Les données des autres comptes ne partent jamais vers une IA depuis dashu. Deux outils appellent pourtant une IA, et ils ne sont ouverts qu'à moi : un outil de travail (il envoie du texte à l'IA d'Anthropic) et la préparation de brouillons du Portfolio (il envoie du texte à l'IA d'un autre service que je fais tourner ; <strong>GitHub Copilot (GitHub, filiale de Microsoft)</strong>). Je ne m'en sers que pour mon propre usage. Si un jour une fonction d'IA s'ouvre à d'autres comptes, je te le dirai ici avant, et ce sera à toi de l'activer.</li>
     <li><strong>Hermès</strong>, mon assistant : il peut lire ce que tu partages avec moi dans un espace commun, jamais ton espace personnel. Son IA est fournie par Venice (venice.ai).</li>
   </ul>
 

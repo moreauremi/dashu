@@ -8,9 +8,9 @@ Mis à jour le 7 décembre 2026, branche `v1`. Version en service sur le serveur
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 
-## Page Confidentialité (17 décembre 2026) : à ne pas mettre en production tout de suite
+## Page Confidentialité (17 décembre 2026) : à vérifier avant la mise en ligne
 
-La page publique `/confidentialite` est écrite (`templates/confidentialite.html`, texte de Léa Dumas relu contre `fd0997a`) Rémi a rempli le contact, Hermès (IA fournie par Venice), la durée des journaux (14 jours) et le lieu du serveur (chez lui, en France) ; la date de mise à jour est le 17 décembre 2026. **Il reste un seul blanc `[À REMPLIR : …]` : le fournisseur de l'IA du Portfolio (pilote), que Rémi n'a pas encore donné. La branche `lot-confidentialite` ne part pas en production avant qu'il soit rempli.** Avant la mise en ligne : vérifier par `dashu tools` que 1Life n'est ouvert qu'à Rémi, et régler la rétention des journaux du serveur à 14 jours (la page l'annonce ; rien dans le dépôt ne la règle). Changer « Dernière mise à jour » si la mise en ligne est un autre jour. Les journaux n'écrivent plus l'e-mail (`src/files/quota.rs`, commande `dashu quota`), comme la page le dit ; le texte des erreurs affichées n'a pas été audité.
+La page publique `/confidentialite` est écrite (`templates/confidentialite.html`, texte de Léa Dumas relu contre `fd0997a`) Rémi a rempli le contact, Hermès (IA fournie par Venice), la durée des journaux (14 jours) et le lieu du serveur (chez lui, en France) ; la date de mise à jour est le 17 décembre 2026. Le fournisseur de l'IA du Portfolio (GitHub Copilot) est rempli. Avant la mise en ligne : vérifier par `dashu tools` que 1Life n'est ouvert qu'à Rémi, et régler la rétention des journaux du serveur à 14 jours (la page l'annonce ; rien dans le dépôt ne la règle). Changer « Dernière mise à jour » si la mise en ligne est un autre jour. Les journaux n'écrivent plus l'e-mail (`src/files/quota.rs`, commande `dashu quota`), comme la page le dit ; le texte des erreurs affichées n'a pas été audité.
 
 ## À faire par Rémi (récapitulatif du 7 décembre 2026)
 
