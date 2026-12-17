@@ -1416,10 +1416,9 @@ class Graph {
   }
 
   /** Le chemin d'un lien de `from` à `to`, dans this.path ; rend le nombre de points. Droit dans une constellation ;
-   *  entre deux constellations : en 3D un arc qui longe la sphère, en 2D une courbe qui s'écarte du centre.
-   *  `smooth` : en 2D, la courbe est rendue telle quelle, en trois points (départ, contrôle, arrivée) et -1, pour
-   *  `quadraticCurveTo` ; sinon elle est découpée en 16 segments (le trait du survol se dessine par morceaux). */
-  trace(from, to, cross, three, smooth = false) {
+   *  entre deux constellations : en 3D un arc qui longe la sphère, en 2D une courbe qui s'écarte du centre, découpée
+   *  en un segment tous les ~32 px de corde (écart à la courbe : moins d'un pixel), entre 5 et 16. */
+  trace(from, to, cross, three) {
     const P = this.path;
     if (!cross) {
       P[0] = from.sx;
@@ -1428,6 +1427,7 @@ class Graph {
       P[3] = to.sy;
       return 2;
     }
+    const N = clamp(Math.ceil(hyp(to.sx - from.sx, to.sy - from.sy) / 32), 5, 16);
     if (three) {
       const a = from.p3;
       const b = to.p3;
@@ -1440,8 +1440,6 @@ class Graph {
       const cx = (2 * R * mx) / m - mx;
       const cy = (2 * R * my) / m - my;
       const cz = (2 * R * mz) / m - mz;
-      // Un arc court n'a pas besoin de 16 segments : un tous les ~24 px de corde, entre 6 et 16.
-      const N = smooth ? clamp(Math.ceil(hyp(to.sx - from.sx, to.sy - from.sy) / 24), 6, 16) : 16;
       for (let k = 0; k <= N; k += 1) {
         const t = k / N;
         const u = 1 - t;
@@ -1467,22 +1465,13 @@ class Graph {
     }
     const cx = mx + nx;
     const cy = my + ny;
-    if (smooth) {
-      P[0] = from.sx;
-      P[1] = from.sy;
-      P[2] = cx;
-      P[3] = cy;
-      P[4] = to.sx;
-      P[5] = to.sy;
-      return -1;
-    }
-    for (let k = 0; k <= 16; k += 1) {
-      const t = k / 16;
+    for (let k = 0; k <= N; k += 1) {
+      const t = k / N;
       const u = 1 - t;
       P[2 * k] = u * u * from.sx + 2 * u * t * cx + t * t * to.sx;
       P[2 * k + 1] = u * u * from.sy + 2 * u * t * cy + t * t * to.sy;
     }
-    return 17;
+    return N + 1;
   }
 
   /** Transparence d'un lien : plus faible entre constellations, au fond en 3D, hors du survol, à l'ouverture. */
@@ -1529,11 +1518,10 @@ class Graph {
         ctx.strokeStyle = this.css.T;
         ctx.beginPath();
       }
-      const n = this.trace(edge[0], edge[1], edge.cross, three, true);
+      const n = this.trace(edge[0], edge[1], edge.cross, three);
       const P = this.path;
       ctx.moveTo(P[0], P[1]);
-      if (n < 0) ctx.quadraticCurveTo(P[2], P[3], P[4], P[5]);
-      else for (let j = 1; j < n; j += 1) ctx.lineTo(P[2 * j], P[2 * j + 1]);
+      for (let j = 1; j < n; j += 1) ctx.lineTo(P[2 * j], P[2 * j + 1]);
     }
     if (batch >= 0) ctx.stroke();
   }
