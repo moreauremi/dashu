@@ -1199,7 +1199,7 @@ souhait_social() { printf '%s\n' "$(($(cat "$W/maintenant") - 10))" >"$W/atelier
 section_valideur_social() {
   local E=abababababababababababababababababababababababababababababababab
   local T1 brut d
-  T1="$(printf '\nNouveau menu d’hiver !\n\n\t#dashu')"
+  T1="$(printf '\nNouveau menu d\342\200\231hiver !\n\n\t#dashu')"
   etape "valideur-social : souhait de publication, demande « social » avec le texte entier, Oui → le gardien publie l'empreinte"
   preparer social
   # Aucun aperçu (rien de préparé) : rien.
@@ -1235,7 +1235,7 @@ section_valideur_social() {
   jq -e --arg e "$E" --arg t "$T1" '.genre == "demande" and .depot == "social" and .branche == "instagram-facebook"
     and .commit == $e and .depuis == "" and .actions == ["social"] and .run == 0 and .lien == ""
     and .deploy == [] and .deploy_total == 0 and .commits == [] and .commits_total == 0
-    and .texte == $t and .image_octets == 123456 and .titre == "Nouveau menu d’hiver !"' "$d" >/dev/null ||
+    and .texte == $t and .image_octets == 123456 and .titre == "Nouveau menu d\u2019hiver !"' "$d" >/dev/null ||
     fail "demande sociale : $(cat "$d")"
   ID="$(jq -r .id "$d")"
   cmp -s "$d" "$W/dashu/depot-$ID" || fail "social : octets déposés ≠ copie de l'agent"

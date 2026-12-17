@@ -2500,18 +2500,21 @@ section_social() {
   sans_limite
   S="$({ printf 'social preparer\n'; tar -C "$T/forge" -c -f - image.jpg texte.txt; } | timeout 60 bash "$T/atelier-cles-serveur" 2> /dev/null)" || true
   contient "$S" "@@code 2" "archive forgée (texte.txt en lien)"
+  contient "$S" "deux fichiers ordinaires" "archive forgée (texte.txt en lien) : refusée par la liste, avant toute lecture"
   ok "preparer refusé : dossier absent, lien, pas un JPEG, image > 4 Mo, texte vide, CR, secret, > 2 200 caractères, UTF-8 invalide, invisible ; archive forgée (lien, autre fichier, fichier manquant)"
 
   # Une bonne préparation : l'empreinte, calculée ici indépendamment, et l'aperçu.
   cp "$T/image.jpg" "$P/image.jpg"
-  printf 'Nouveau menu d’hiver !\n\n\t#dashu #cuisine' > "$P/texte.txt"
+  printf 'Nouveau menu d\342\200\231hiver !\n\n\t#dashu #cuisine' > "$P/texte.txt"
   printf 'ignoré\n' > "$P/notes.txt"
   E="$({ printf '%s  image.jpg\n' "$(sha256sum < "$P/image.jpg" | cut -c1-64)"; printf '%s  texte.txt\n' "$(sha256sum < "$P/texte.txt" | cut -c1-64)"; } | sha256sum | cut -c1-64)"
   sans_limite
   social preparer
   attendu_code 0 "preparer"
   contient "$SORTIE" "empreinte $E" "preparer"
-  cmp -s "$T/cles/social/$E/image.jpg" "$P/image.jpg" && cmp -s "$T/cles/social/$E/texte.txt" "$P/texte.txt" || fail "preparer : copie inexacte"
+  if ! cmp -s "$T/cles/social/$E/image.jpg" "$P/image.jpg" || ! cmp -s "$T/cles/social/$E/texte.txt" "$P/texte.txt"; then
+    fail "preparer : copie inexacte"
+  fi
   [ ! -e "$T/cles/social/$E/notes.txt" ] || fail "preparer : un autre fichier est copié"
   [ "$(head -n 3 "$T/cles/social/apercu")" = "$(printf 'empreinte %s\nimage %s\ntexte %s' "$E" "$(wc -c < "$P/image.jpg")" "$(wc -c < "$P/texte.txt")")" ] ||
     fail "aperçu : en-tête : $(head -n 3 "$T/cles/social/apercu")"
@@ -2556,7 +2559,9 @@ section_social() {
   [ "$(grep -v '^GET\|^POST' "$T/graph.log")" = "$(printf 'photo non publiee temporary=true sha256=%s\nconteneur image_url=https://scontent.exemple.test/grande.jpg?x=1\npublication creation_id=555\nphoto publiee sha256=%s' "$n" "$n")" ] ||
     fail "publication : ordre ou contenu : $(cat "$T/graph.log")"
   ! grep -q SANS-JETON "$T/graph.log" || fail "publication : un appel sans jeton"
-  cmp -s "$T/ig-legende" "$P/texte.txt" && cmp -s "$T/fb-legende" "$P/texte.txt" || fail "publication : légende différente du texte validé"
+  if ! cmp -s "$T/ig-legende" "$P/texte.txt" || ! cmp -s "$T/fb-legende" "$P/texte.txt"; then
+    fail "publication : légende différente du texte validé"
+  fi
   jamais_le_jeton publication
   grep -q " $E\$" "$T/cles/social-publiees" || fail "publication : empreinte non notée"
   : > "$T/graph.log"
@@ -2575,7 +2580,9 @@ section_social() {
   social preparer
   attendu_code 0 "seconde préparation"
   E2="$(sed -n 's/^empreinte //p' "$T/cles/social/apercu")"
-  [ "$E2" != "$E" ] && [ ! -e "$T/cles/social/$E" ] || fail "seconde préparation : l'ancienne reste"
+  if [ "$E2" = "$E" ] || [ -e "$T/cles/social/$E" ]; then
+    fail "seconde préparation : l'ancienne reste"
+  fi
   printf 'Troisième\n' > "$P/texte.txt"
   sans_limite
   social preparer
@@ -2747,6 +2754,32 @@ section_atelier_secret() {
     echo "  (saisie masquée : sautée, il faut Linux et la commande « script »)"
   fi
   ok "jeton GitHub : refusé hors format (github_pat_…, 20 à 255 caractères) ou sous un autre nom, rangé chez le gardien des clés (0600) et non dans /etc/atelier/secrets, renouvelé sans reste, jamais affiché"
+
+  # Le jeton Meta (atelier-social, 17 décembre 2026) : chez le gardien, à côté du jeton GitHub.
+  local META
+  META="EAA$(printf 'Bc9%.0s' $(seq 1 30))"
+  for v in "" "EAA" "EAA$(printf 'a%.0s' $(seq 1 19))" "EAA$(printf 'a%.0s' $(seq 1 1025))" "EAAabc_defghijklmnopqrstuvwxyz" \
+    "${META} x" "x$META" "$GH" "$TOK"; do
+    secret "$v" META_TOKEN
+    attendu_code 2 "jeton Meta refusé"
+    case "$v" in EAA?????*) absent "$SORTIE" "${v:0:20}" "jeton Meta refusé : la valeur est affichée" ;; esac
+    [ ! -e "$CLES/meta-token" ] || fail "une valeur refusée a été écrite chez le gardien (Meta)"
+  done
+  secret "$META" GITHUB_TOKEN
+  attendu_code 2 "jeton Meta sous GITHUB_TOKEN"
+  secret "$META" META_TOKEN
+  attendu_code 0 "jeton Meta accepté"
+  absent "$SORTIE" "$META" "jeton Meta : la valeur est affichée"
+  contient "$SORTIE" "META_TOKEN rangé chez le gardien des clés" "jeton Meta"
+  printf '%s\n' "$META" | cmp -s - "$CLES/meta-token" || fail "meta-token : contenu différent du jeton donné"
+  [ ! -e "$DOSSIER/META_TOKEN" ] || fail "le jeton Meta est aussi dans /etc/atelier/secrets"
+  if [ -n "$LINUX" ]; then
+    [ "$(stat -c %a "$CLES/meta-token")" = 600 ] || fail "meta-token : droits $(stat -c %a "$CLES/meta-token") au lieu de 600"
+  fi
+  secret "${META}Z" META_TOKEN
+  attendu_code 0 "jeton Meta remplacé"
+  printf '%s\n' "${META}Z" | cmp -s - "$CLES/meta-token" || fail "le jeton Meta n'a pas été remplacé"
+  ok "jeton Meta : refusé hors format (EAA…, 20 à 1 024 caractères) ou sous un autre nom, rangé chez le gardien (0600), renouvelé, jamais affiché"
 }
 
 # ====================================================================
@@ -3267,9 +3300,12 @@ EOF
   # --- Le script : une seule adresse d'API et un seul dépôt écrits en dur, le jeton seulement sur l'entrée standard de curl.
   [ "$(grep -c '^API="https://api.github.com"$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : adresse de l'API non écrite en dur"
   [ "$(grep -c '^DEPOT_API=moreauremi/dashu$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : dépôt de l'API non écrit en dur"
-  [ "$(grep -c 'Authorization' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : l'en-tête Authorization doit apparaître une fois"
+  # Deux fois : le jeton GitHub (api) et le jeton Meta (graph, atelier-social), chacun par la même forme.
+  [ "$(grep -c 'Authorization' deploy/atelier/atelier-cles-serveur)" = 2 ] || fail "atelier-cles-serveur : l'en-tête Authorization doit apparaître deux fois (GitHub, Meta)"
   grep -qF "HTTP=\"\$(printf 'header = \"Authorization: Bearer %s\"\\n' \"\$JETON\" |" deploy/atelier/atelier-cles-serveur ||
     fail "atelier-cles-serveur : le jeton ne passe plus par printf vers l'entrée standard de curl"
+  grep -qF "HTTP=\"\$(printf 'header = \"Authorization: Bearer %s\"\\n' \"\$JETON_META\" |" deploy/atelier/atelier-cles-serveur ||
+    fail "atelier-cles-serveur : le jeton Meta ne passe plus par printf vers l'entrée standard de curl"
   [ -z "$(grep -n 'JETON' deploy/atelier/atelier-cles-serveur | grep -E 'echo|printf|journal "|-H |--header|-u ' | grep -vF "printf 'header = ")" ] ||
     fail "atelier-cles-serveur : le jeton figure dans un affichage ou un argument"
   ! grep -nE '^[[:space:]]*set +-[a-zA-Z]*x|xtrace' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : set -x interdit (le jeton)"
