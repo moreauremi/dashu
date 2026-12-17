@@ -129,7 +129,7 @@ pub fn carnets(notes: &[NoteResume]) -> Vec<Carnet<'_>> {
             travail: Vec::new(),
         })
         .collect();
-    for note in &groupe {
+    for &note in &groupe {
         if let Some(agent) = agents.iter_mut().find(|a| precede(a.carnet, note)) {
             agent.travail.push(note);
         }
