@@ -165,7 +165,11 @@ async fn les_notes_d_avant_sont_chiffrees_au_demarrage() {
     // Le démarrage d'après la mise à jour, seul sur la base.
     app.state.db.close().await;
     let restarted = app
-        .restarted(&[("API_TOKEN", API_TOKEN), ("API_USER_EMAIL", ALICE)])
+        .restarted(&[
+            ("API_TOKEN", API_TOKEN),
+            ("API_USER_EMAIL", ALICE),
+            ("ALLOWED_EMAILS", ALICE),
+        ])
         .await;
 
     let (title, body, encrypted): (String, String, bool) =
