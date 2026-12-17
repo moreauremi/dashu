@@ -297,7 +297,14 @@ async fn un_dossier_part_avec_son_contenu_et_revient_avec_lui() {
     assert_eq!(deleted.status, StatusCode::SEE_OTHER, "{}", deleted.body);
     let page = alice.get("/e/ecole/files?dossier=espace").await;
     assert!(!page.body.contains(&format!("dossier={math}\"")));
-    assert!(!alice.get("/e/ecole/notes").await.body.contains("Cours"));
+    // (Le menu « Depuis un modèle » de la page contient le mot « Cours » : on cherche la note.)
+    assert!(
+        !alice
+            .get("/e/ecole/notes")
+            .await
+            .body
+            .contains(&format!("href=\"/notes/{cours}\""))
+    );
 
     // Une ligne pour le dossier, avec ce qu'il a emporté ; une pour « Vieux ».
     let trash = alice
