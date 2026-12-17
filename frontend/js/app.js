@@ -1,4 +1,4 @@
-import { navOpens, navStarts, navStep } from "./geste.js";
+import { navClose, navOpens, navStarts, navStep } from "./geste.js";
 
 // Comportements communs à toutes les pages de dashu.
 //
@@ -267,10 +267,12 @@ import { navOpens, navStarts, navStep } from "./geste.js";
       const t = event.touches[0];
       const app = $("#app");
       navTouch = null;
-      if (event.touches.length !== 1 || !navStarts(t.clientX, standalone)) return;
-      if (!matchMedia("(max-width: 860px)").matches || !app || app.hasAttribute("data-nav-open")) return;
-      if ($(".editor-page") || bar()?.open) return;
-      navTouch = { x: t.clientX, y: t.clientY, mode: "wait", progress: 0, width: $(".sidebar")?.offsetWidth || 280 };
+      if (event.touches.length !== 1 || !app || !matchMedia("(max-width: 860px)").matches) return;
+      // Ouvert : un glissé vers la gauche sur le tiroir ou le voile le referme
+      // (dans Safari aussi : le geste reste dans la page). Fermé : le bord gauche.
+      const closing = app.hasAttribute("data-nav-open");
+      if (closing ? !event.target.closest?.(".sidebar, .scrim") : !navStarts(t.clientX, standalone) || $(".editor-page") || bar()?.open) return;
+      navTouch = { x: t.clientX, y: t.clientY, mode: "wait", progress: 0, closing, width: $(".sidebar")?.offsetWidth || 280 };
     },
     { passive: true },
   );
@@ -280,10 +282,11 @@ import { navOpens, navStarts, navStep } from "./geste.js";
     (event) => {
       if (!navTouch) return;
       const t = event.touches[0];
-      const step = navStep(navTouch.mode, t.clientX - navTouch.x, t.clientY - navTouch.y, navTouch.width);
+      const move = navTouch.closing ? navClose : navStep;
+      const step = move(navTouch.mode, t.clientX - navTouch.x, t.clientY - navTouch.y, navTouch.width);
       if (step.mode === "drag" && navTouch.mode !== "drag") $("#app")?.setAttribute("data-nav-drag", "");
       Object.assign(navTouch, step);
-      if (step.mode === "drag") navSheet.replaceSync(`#app { --nav-p: ${step.progress}; }`);
+      if (step.mode === "drag") navSheet.replaceSync(`#app { --nav-p: ${navTouch.closing ? 1 - step.progress : step.progress}; }`);
     },
     { passive: true },
   );
@@ -291,7 +294,7 @@ import { navOpens, navStarts, navStep } from "./geste.js";
   const endNavTouch = () => {
     if (navTouch?.mode === "drag") {
       $("#app")?.removeAttribute("data-nav-drag");
-      setNav(navOpens(navTouch.progress));
+      setNav(navTouch.closing ? !navOpens(navTouch.progress) : navOpens(navTouch.progress));
       navSheet.replaceSync("");
     }
     navTouch = null;

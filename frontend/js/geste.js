@@ -1,4 +1,5 @@
-// Glissé du bord gauche qui ouvre la barre latérale (téléphone). La décision est
+// Glissé du bord gauche qui ouvre la barre latérale (téléphone), et glissé vers
+// la gauche qui la referme. La décision est
 // une fonction pure, testée sans navigateur : node tests/js/geste.mjs
 
 /** Largeur du bord (px) où le glissé doit commencer. */
@@ -27,5 +28,10 @@ export function navStep(mode, dx, dy, width) {
   return { mode: next, progress };
 }
 
-/** Au relâché : le tiroir reste ouvert ? */
+/** Fermeture : le même pas, vers la gauche (dx négatif). L'avancement est la part
+ *  du tiroir déjà repoussée ; au relâché il se referme si `navOpens(progress)`. */
+export const navClose = (mode, dx, dy, width) => navStep(mode, -dx, dy, width);
+
+/** Au relâché : l'avancement du geste atteint-il le seuil ? (Ouverture : le tiroir reste ouvert.
+ *  Fermeture : il se referme.) */
 export const navOpens = (progress) => progress >= NAV_OPEN;

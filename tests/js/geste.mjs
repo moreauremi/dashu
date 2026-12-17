@@ -1,7 +1,7 @@
 // Test du glissé du bord gauche (frontend/js/geste.js). Sans navigateur :
 //   node tests/js/geste.mjs
 import assert from "node:assert/strict";
-import { navOpens, navStarts, navStep } from "../../frontend/js/geste.js";
+import { navClose, navOpens, navStarts, navStep } from "../../frontend/js/geste.js";
 
 // Départ : seulement dans l'app installée, seulement sur le bord.
 assert.equal(navStarts(10, true), true);
@@ -22,6 +22,13 @@ assert.deepEqual(navStep("cancel", 200, 0, 280), { mode: "cancel", progress: 0 }
 assert.equal(navStep("drag", 100, 90, 280).mode, "drag");
 assert.equal(navStep("drag", 500, 0, 280).progress, 1);
 assert.equal(navStep("drag", -20, 0, 280).progress, 0);
+
+// Fermeture : vers la gauche, même seuil ; vers la droite ou en vertical, rien.
+assert.deepEqual(navClose("wait", -28, 4, 280), { mode: "drag", progress: 0.1 });
+assert.equal(navClose("wait", 30, 2, 280).mode, "cancel");
+assert.equal(navClose("wait", -5, 40, 280).mode, "cancel");
+assert.equal(navClose("drag", -140, 0, 280).progress, 0.5);
+assert.equal(navClose("drag", 60, 0, 280).progress, 0);
 
 // Relâché : ouvert à 40 % du tiroir.
 assert.equal(navOpens(0.39), false);
