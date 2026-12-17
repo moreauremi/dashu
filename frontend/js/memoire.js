@@ -496,6 +496,12 @@ export function navOrder(nodes) {
     .sort((a, b) => rank(nodes[a]) - rank(nodes[b]) || nodes[b].degree - nodes[a].degree || (nodes[a].slug < nodes[b].slug ? -1 : 1));
 }
 
+/** Indice suivant au clavier (Tab = +1, Maj + Tab = -1) ; Maj + Tab sans note choisie entre par la dernière. -1 : hors bornes. */
+export function stepIndex(kb, delta, len) {
+  const next = kb < 0 && delta < 0 ? len - 1 : kb + delta;
+  return next < 0 || next >= len ? -1 : next;
+}
+
 export function placeNode(L, i, k, dim, out) {
   const g = L.group[i];
   const r = L.ring[i];
@@ -1732,8 +1738,8 @@ class Graph {
   /** Tab / Maj + Tab : la note suivante ou précédente, annoncée. Faux hors des bornes : le navigateur reprend la main (pas de piège clavier). */
   focusStep(delta) {
     const order = (this.order ||= navOrder(this.nodes));
-    const next = this.kb < 0 && delta < 0 ? order.length - 1 : this.kb + delta;
-    if (next < 0 || next >= order.length) return false;
+    const next = stepIndex(this.kb, delta, order.length);
+    if (next < 0) return false;
     this.kb = next;
     const node = (this.hover = this.nodes[order[next]]);
     this.say(node.type === MISSING ? `${node.title}, à écrire` : `${node.title}, ${node.degree} lien${node.degree > 1 ? "s" : ""}`);

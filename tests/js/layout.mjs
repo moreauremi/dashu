@@ -115,7 +115,7 @@ console.log("ok");
 
 // Ordre au clavier : épinglées, puis centres, puis le reste ; plus liées d'abord, puis slug.
 {
-  const { navOrder } = await import("../../frontend/js/memoire.js");
+  const { navOrder, stepIndex } = await import("../../frontend/js/memoire.js");
   const nodes = [
     { slug: "d", degree: 1 },
     { slug: "c", degree: 5, anchor: true },
@@ -126,5 +126,13 @@ console.log("ok");
   assert.deepEqual(navOrder(nodes), [4, 2, 1, 3, 0]);
   assert.deepEqual(navOrder(nodes), navOrder([...nodes]));
   assert.deepEqual(navOrder([]), []);
+  // Tab : 0 puis suivants, hors bornes -1 ; Maj + Tab sans note choisie : la dernière ; Maj + Tab sur la première : sortie.
+  assert.equal(stepIndex(-1, 1, 5), 0);
+  assert.equal(stepIndex(2, 1, 5), 3);
+  assert.equal(stepIndex(4, 1, 5), -1);
+  assert.equal(stepIndex(-1, -1, 5), 4);
+  assert.equal(stepIndex(3, -1, 5), 2);
+  assert.equal(stepIndex(0, -1, 5), -1);
+  assert.equal(stepIndex(-1, -1, 0), -1);
   console.log("ordre clavier : ok");
 }
