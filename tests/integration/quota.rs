@@ -1,6 +1,7 @@
 //! Quota de stockage par compte (SPEC v2, « Quota de stockage ») : refus à
-//! l'ouverture, octets comptés pendant la réception, revérification dans la
-//! transaction, plafond baissé sous l'usage, API, jauge, et commande
+//! l'ouverture (fichiers de Temporaire et envois ouverts compris), octets
+//! comptés pendant la réception, revérification dans la transaction, plafond
+//! baissé sous l'usage, API, connecteur Claude, jauge, et commande
 //! `dashu quota`.
 
 use std::process::Command;
@@ -107,15 +108,17 @@ async fn les_octets_sont_comptes_pendant_la_reception() {
     let mut alice = app.logged_in(ALICE).await;
     alice.get("/files?dossier=espace").await;
 
-    // Deux envois ouverts ensemble : chacun tient seul, pas les deux.
+    // Deux envois ouverts ensemble, qui tiennent à eux deux ; puis le
+    // plafond baisse pendant que le second est ouvert.
     let first = alice.start_upload("un.bin", 50_000).await.body;
-    let second = alice.start_upload("deux.bin", 50_000).await.body;
+    let second = alice.start_upload("deux.bin", 20_000).await.body;
     let done = alice.put_chunk(&first, 0, &[1u8; 50_000], true).await;
     assert_eq!(done.status, StatusCode::CREATED, "{}", done.body);
+    set_cap(&app, ALICE, "60K").await;
 
     // Le second dépasse en cours de route, sans Content-Length : coupé dès
     // le plafond franchi, fichier partiel et envoi effacés.
-    let cut = alice.put_chunk(&second, 0, &[2u8; 50_000], false).await;
+    let cut = alice.put_chunk(&second, 0, &[2u8; 20_000], false).await;
     assert_eq!(cut.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", cut.body);
     assert!(cut.body.contains("Espace plein"), "{}", cut.body);
     assert_eq!(pending_uploads(&app).await, 0);
@@ -136,12 +139,11 @@ async fn deux_envois_en_parallele_ne_depassent_pas_le_plafond() {
     one.get("/files?dossier=espace").await;
     two.get("/files?dossier=espace").await;
 
-    // Ouverts tous les deux (l'usage est nul), puis envoyés en même temps.
-    let a = one.start_upload("a.bin", 50_000).await.body;
-    let b = two.start_upload("b.bin", 50_000).await.body;
+    // Ouverts en même temps (l'usage est nul) : la taille annoncée est
+    // réservée sous verrou, un seul des deux passe.
     let (ra, rb) = tokio::join!(
-        one.put_chunk(&a, 0, &[1u8; 50_000], true),
-        two.put_chunk(&b, 0, &[2u8; 50_000], true),
+        one.start_upload("a.bin", 50_000),
+        two.start_upload("b.bin", 50_000),
     );
     let mut statuses = [ra.status, rb.status];
     statuses.sort();
@@ -152,10 +154,125 @@ async fn deux_envois_en_parallele_ne_depassent_pas_le_plafond() {
         ra.body,
         rb.body
     );
+    let (client, id) = if ra.status == StatusCode::CREATED {
+        (&mut one, ra.body)
+    } else {
+        (&mut two, rb.body)
+    };
+    let done = client.put_chunk(&id, 0, &[1u8; 50_000], true).await;
+    assert_eq!(done.status, StatusCode::CREATED, "{}", done.body);
     assert_eq!(used(&app, ALICE).await, 50_000);
     assert_eq!(app.stored_files().len(), 1);
     assert_eq!(pending_uploads(&app).await, 0);
     assert_eq!(partials(&app), 0);
+}
+
+/// Fichiers de l'onglet Outils pas encore rangés : hors de la jauge, mais ils
+/// occupent le disque. Ils comptent donc à l'ouverture de tout envoi (site,
+/// API, connecteur Claude), sinon Temporaire remplirait le disque au-delà du
+/// plafond (pentest du 17 déc. 2026).
+#[tokio::test]
+async fn les_fichiers_temporaires_comptent_a_l_ouverture() {
+    let app = TestApp::new().await;
+    set_cap(&app, ALICE, "100K").await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/files?dossier=espace").await;
+
+    for name in ["t1.bin", "t2.bin", "t3.bin"] {
+        let sent = alice.upload_to_tools(name, &[4u8; 30_000]).await;
+        assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    }
+    // La jauge ne les montre pas…
+    assert_eq!(used(&app, ALICE).await, 0);
+    // … mais il ne reste que 12 400 octets : ni Temporaire, ni Fichiers.
+    let refused = alice.upload_to_tools("t4.bin", &[4u8; 30_000]).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        refused.body
+    );
+    assert!(refused.body.contains("Espace plein"), "{}", refused.body);
+    let refused = alice.upload("range.bin", &[5u8; 30_000]).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        refused.body
+    );
+    let (status, body) = app
+        .api(
+            Method::POST,
+            "/api/v1/files/uploads",
+            Some(json!({ "name": "api.bin", "size": 30_000, "temporary": true })),
+            Some(API_TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    let token = crate::mcp::create_token(&mut alice, "quota").await;
+    // 40 000 « A » en base64 : 30 000 octets nuls.
+    let result = crate::mcp::call(
+        &app,
+        &token,
+        "envoyer_fichier",
+        json!({ "name": "mcp.bin", "temporary": true, "content_base64": "A".repeat(40_000) }),
+    )
+    .await;
+    assert_eq!(result["isError"], true, "{result}");
+    assert!(result.to_string().contains("Espace plein"), "{result}");
+    assert_eq!(pending_uploads(&app).await, 0);
+    assert_eq!(partials(&app), 0, "rien ne reste des envois refusés");
+    assert_eq!(app.stored_files().len(), 3);
+
+    // Ce qui tient passe encore.
+    let sent = alice.upload_to_tools("petit.bin", &[6u8; 10_000]).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+}
+
+/// Envois ouverts et jamais finis : leur taille annoncée est réservée, sinon
+/// des envois partiels gardés 24 heures rempliraient le disque au-delà du
+/// plafond (pentest du 17 déc. 2026).
+#[tokio::test]
+async fn les_envois_ouverts_reservent_leur_taille() {
+    let app = TestApp::new().await;
+    set_cap(&app, ALICE, "100K").await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/files?dossier=espace").await;
+
+    for name in ["p1.bin", "p2.bin", "p3.bin"] {
+        let id = alice.start_upload(name, 30_000).await;
+        assert_eq!(id.status, StatusCode::CREATED, "{}", id.body);
+        let part = alice.put_chunk(&id.body, 0, &[1u8; 29_999], true).await;
+        assert_eq!(part.status, StatusCode::OK, "{}", part.body);
+    }
+    assert_eq!(used(&app, ALICE).await, 0);
+    assert_eq!(pending_uploads(&app).await, 3);
+
+    let refused = alice.start_upload("p4.bin", 30_000).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        refused.body
+    );
+    let refused = alice.upload_to_tools("t.bin", &[2u8; 30_000]).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        refused.body
+    );
+    let (status, body) = app
+        .api(
+            Method::POST,
+            "/api/v1/files/uploads",
+            Some(json!({ "name": "api.bin", "size": 30_000, "space": "perso" })),
+            Some(API_TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    assert_eq!(pending_uploads(&app).await, 3);
+    assert_eq!(partials(&app), 3, "seuls les trois envois ouverts restent");
 }
 
 #[tokio::test]

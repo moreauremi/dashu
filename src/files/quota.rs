@@ -4,8 +4,13 @@
 //!   plafond à lui, la valeur par défaut du serveur (`FILES_QUOTA`, 30 Gio).
 //! * L'usage est la somme des tailles enregistrées en base de ses fichiers,
 //!   tous espaces confondus, corbeille comprise. Les fichiers de l'onglet
-//!   Outils pas encore rangés (`expires_at`) ne comptent pas. Le disque n'est
-//!   jamais parcouru.
+//!   Outils pas encore rangés (`expires_at`) ne comptent pas dans la jauge. Le
+//!   disque n'est jamais parcouru.
+//! * Un fichier qui arrive (envoi, téléchargement, conversion) doit tenir avec
+//!   ce qui occupe déjà le disque hors de la jauge : les fichiers de l'onglet
+//!   Outils et les envois ouverts, à leur taille annoncée ([`reserved`]). Sans
+//!   cela, Temporaire et des envois jamais finis rempliraient le disque
+//!   au-delà du plafond (pentest du 17 déc. 2026).
 //! * Le plafond ne se change que par la commande `dashu quota`, sur le
 //!   serveur : aucune page, aucune route de l'API ni du connecteur Claude ne
 //!   l'écrit, même pour l'administrateur. La seule écriture est [`write_cap`].
@@ -97,6 +102,25 @@ pub async fn usage(db: impl SqliteExecutor<'_>, user: i64, default: u64) -> sqlx
         used: row.used,
         cap: row.cap,
     })
+}
+
+/// L'usage, plus les fichiers de l'onglet Outils et la taille annoncée des
+/// envois ouverts : la place que prendra le compte si tout aboutit. À lire
+/// dans la transaction ([`begin`]) qui enregistre le nouvel envoi ou fichier.
+pub async fn reserved(db: impl SqliteExecutor<'_>, user: i64, default: u64) -> sqlx::Result<Usage> {
+    // raccourci : requête sans macro (pas de vérification à la compilation,
+    // `.sqlx/` inchangé) ; à passer en `query!` à la prochaine régénération.
+    let (used, cap): (i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT coalesce(sum(size), 0) FROM files WHERE user_id = ?1)
+             + (SELECT coalesce(sum(size), 0) FROM uploads WHERE user_id = ?1),
+           coalesce((SELECT quota_bytes FROM users WHERE id = ?1), ?2)",
+    )
+    .bind(user)
+    .bind(to_i64(default))
+    .fetch_one(db)
+    .await?;
+    Ok(Usage { used, cap })
 }
 
 /// Ouvre une transaction qui prend tout de suite le verrou d'écriture

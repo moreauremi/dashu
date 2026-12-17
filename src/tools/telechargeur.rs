@@ -472,8 +472,15 @@ async fn store(
 
     let now = time::now();
     let expires_at = now + super::TOOLS_KEEP_SECONDS;
-    let saved: anyhow::Result<i64> = async {
-        let mut tx = state.db.begin().await?;
+    // Quota : un téléchargement compte comme un envoi dans Temporaire
+    // (`quota::reserved`), vérifié dans la transaction qui l'enregistre.
+    let saved: anyhow::Result<Result<i64, files::quota::Usage>> = async {
+        let mut tx = files::quota::begin(&state.db).await?;
+        let usage =
+            files::quota::reserved(&mut *tx, job.user_id, files.default_quota_bytes).await?;
+        if !usage.fits(size) {
+            return Ok(Err(usage));
+        }
         let file_id = sqlx::query!(
             "INSERT INTO files (user_id, space_id, name, mime, size, sha256, storage_key, expires_at, from_link, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
@@ -500,11 +507,15 @@ async fn store(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(file_id)
+        Ok(Ok(file_id))
     }
     .await;
     match saved {
-        Ok(file_id) => {
+        Ok(Err(usage)) => {
+            let _ = tokio::fs::remove_file(&dest).await;
+            super::fail(state, job.id, &usage.full_message()).await
+        }
+        Ok(Ok(file_id)) => {
             if let Err(error) = super::enqueue_thumbnail(state, file_id).await {
                 tracing::warn!(error = format!("{error:#}"), "vignette d'un téléchargement");
             }

@@ -1159,15 +1159,6 @@ pub(crate) async fn open_upload(
         return Err(too_large(files.max_upload_bytes));
     }
     let size = i64::try_from(size).map_err(|_| too_large(files.max_upload_bytes))?;
-    // Quota : refus tout de suite si la taille annoncée ne tient pas dans la
-    // place restante. Un fichier de l'onglet Outils ne compte pas tant qu'il
-    // n'est pas gardé (vérifié à ce moment-là, voir `keep_in`).
-    if !for_tools {
-        let usage = quota::usage(&state.db, user, files.default_quota_bytes).await?;
-        if !usage.fits(size) {
-            return Err(usage.full());
-        }
-    }
     let name = clean_name(raw_name);
 
     let id = web::csrf::random_token();
@@ -1182,22 +1173,45 @@ pub(crate) async fn open_upload(
         .with_context(|| format!("création de {}", part.display()))?;
     let now = time::now();
     let for_tools = i64::from(for_tools);
-    sqlx::query!(
-        "INSERT INTO uploads (id, user_id, space_id, folder_id, name, size, received, for_tools, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
-        id,
-        user,
-        space_id,
-        folder_id,
-        name,
-        size,
-        for_tools,
-        now,
-        now
-    )
-    .execute(&state.db)
-    .await?;
-    Ok(id)
+    // Quota : la taille annoncée doit tenir avec l'usage, les fichiers de
+    // l'onglet Outils et les autres envois ouverts (`quota::reserved`), pour
+    // tout envoi, Outils compris. Vérifié et réservé sous verrou d'écriture :
+    // deux ouvertures en parallèle ne passent pas à deux.
+    let opened = async {
+        let mut tx = quota::begin(&state.db).await?;
+        let usage = quota::reserved(&mut *tx, user, files.default_quota_bytes).await?;
+        if !usage.fits(size) {
+            return Ok(Err(usage));
+        }
+        sqlx::query!(
+            "INSERT INTO uploads (id, user_id, space_id, folder_id, name, size, received, for_tools, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+            id,
+            user,
+            space_id,
+            folder_id,
+            name,
+            size,
+            for_tools,
+            now,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await.map(Ok)
+    }
+    .await;
+    match opened {
+        Ok(Ok(())) => Ok(id),
+        Ok(Err(usage)) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            Err(usage.full())
+        }
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            Err(error.into())
+        }
+    }
 }
 
 #[derive(Deserialize)]

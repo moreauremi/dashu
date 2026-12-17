@@ -294,6 +294,12 @@ async fn un_membre_ne_gere_pas_l_espace() {
     assert_eq!(members.status, StatusCode::OK);
     assert!(members.body.contains("Quitter l'espace"));
     assert!(!members.body.contains("/invitations\""));
+    // Ce que chaque membre peut faire du contenu des autres est dit.
+    assert!(
+        members
+            .body
+            .contains("chaque membre peut supprimer ou partager le contenu des autres")
+    );
     // Le propriétaire, lui, ne « quitte » pas.
     let mut alice = app.logged_in(ALICE).await;
     let leave = alice

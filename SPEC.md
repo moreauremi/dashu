@@ -438,12 +438,13 @@ Ajouté le 25 novembre 2026, à la demande de Rémi.
 **Ce qui compte**
 
 - Tous les fichiers du compte (`files.user_id`, celui qui les a envoyés), tous espaces confondus, espaces partagés compris : fichiers envoyés, images collées et pièces jointes des notes, résultats de conversion rangés. Le contenu de la corbeille compte jusqu'à la suppression définitive.
-- Ne comptent pas : les fichiers de l'onglet Outils pas encore gardés (Temporaire, effacés après 24 heures), les sauvegardes, les liens de partage (ils désignent un fichier déjà compté), les vignettes et aperçus.
+- Ne comptent pas dans la jauge : les fichiers de l'onglet Outils pas encore gardés (Temporaire, effacés après 24 heures), les sauvegardes, les liens de partage (ils désignent un fichier déjà compté), les vignettes et aperçus.
+- Mais un fichier qui arrive (envoi, téléchargement de lien, conversion, rangé ou dans Temporaire) doit tenir avec l'usage, les fichiers de Temporaire et la taille annoncée des envois encore ouverts (`quota::reserved`) : sinon Temporaire et des envois jamais finis, gardés 24 heures, rempliraient le disque au-delà du plafond (pentest du 17 déc. 2026). Un envoi interrompu garde sa place réservée jusqu'à sa reprise ou sa purge (24 heures).
 - L'usage est la somme des tailles enregistrées en base, jamais un parcours du disque.
 
 **À l'envoi**
 
-- Refus immédiat si la taille annoncée dépasse la place restante : HTTP 413, « Espace plein : 29,6 Go utilisés sur 30 Go. Supprime des fichiers ou demande à l'administrateur d'augmenter ton plafond. »
+- Refus immédiat si la taille annoncée dépasse la place restante (vérifiée et réservée sous le verrou d'écriture, `BEGIN IMMEDIATE`) : HTTP 413, « Espace plein : 29,6 Go utilisés sur 30 Go. Supprime des fichiers ou demande à l'administrateur d'augmenter ton plafond. »
 - Les octets sont comptés pendant la réception, jamais d'après `Content-Length` : l'envoi est coupé dès le plafond franchi, et son fichier partiel supprimé.
 - Le quota est revérifié dans la transaction SQLite qui enregistre le fichier, ouverte avec le verrou d'écriture (`BEGIN IMMEDIATE`) : deux envois en parallèle ne dépassent pas le plafond à eux deux.
 - Un plafond baissé sous l'usage ne supprime rien : seuls les nouveaux envois sont refusés.

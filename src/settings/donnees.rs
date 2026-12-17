@@ -43,7 +43,8 @@ pub struct Storage {
     pub usage: Usage,
     /// Les espaces, du plus lourd au plus léger, puis la corbeille.
     pub rows: Vec<StorageRow>,
-    /// Temporaire (onglet Outils), hors plafond.
+    /// Temporaire (onglet Outils), hors du total, mais compté dans la place
+    /// d'un nouvel envoi (`quota::reserved`).
     pub temporary: StorageRow,
 }
 
