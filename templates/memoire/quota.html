@@ -7,6 +7,7 @@
 
 {% if view.accounts.is_empty() %}
 <div class="empty-state">
+  {{ crate::assets::icon("clock")|safe }}
   <p>Aucun relevé de quota pour l'instant</p>
   <p class="muted">La barre d'état de Claude Code envoie un relevé par minute pendant qu'une session tourne.</p>
 </div>

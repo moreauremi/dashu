@@ -33,7 +33,8 @@
 
   {% if pinned.is_empty() && notes.is_empty() %}
   <div class="empty-state">
-    {% if filtered %}<p>Aucune note ne correspond</p>{% else %}<p>La mémoire ne contient encore aucune note</p>{% endif %}
+    {{ crate::assets::icon("brain")|safe }}
+    {% if filtered %}<p>Aucune note ne correspond : change le filtre ou la recherche.</p>{% else %}<p>Ta mémoire est vide : les notes arrivent quand Claude en écrit.</p>{% endif %}
   </div>
   {% else %}
   {% if !pinned.is_empty() %}

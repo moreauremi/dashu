@@ -27,6 +27,7 @@
 
 {% if vue.vide %}
 <div class="empty-state">
+  {{ crate::assets::icon("clock")|safe }}
   <p>Aucune donnée sur cette période</p>
   <p class="muted">Les sous-agents terminés et la conversation principale apparaissent ici ; la liste des <a href="/memoire/runs">runs</a> est à côté.</p>
 </div>
