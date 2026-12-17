@@ -538,7 +538,7 @@
     <header class="card-head"><h2 id="s-push-devices">Appareils qui reçoivent les notifications</h2></header>
     <div class="card-body">
       {% if push_devices.is_empty() %}
-      <p class="hint">Aucun pour l'instant.</p>
+      <p class="hint">Aucun appareil n'est enregistré pour les notifications.</p>
       {% else %}
       <ul class="device-list" role="list">
         {% for device in push_devices %}

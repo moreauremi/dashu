@@ -45,7 +45,7 @@
     {%- endif %}
 
     {%- if tokens.is_empty() && grants.is_empty() %}
-    <p class="hint">Aucun accès pour l'instant.</p>
+    <p class="hint">Aucun accès pour l'instant : un accès apparaît quand tu autorises Claude ou que tu crées un jeton.</p>
     {%- else if !tokens.is_empty() %}
     <ul class="sources tokens" role="list">
       {%- for token in tokens %}
