@@ -46,11 +46,16 @@ ecrire() {
     echo "$2 est un lien symbolique : rien n'est écrit." >&2
     return 1
   fi
-  if [ -n "${3:-}" ]; then
-    printf '%s\n' "$1" | install -o "$3" -g "$3" -m 600 /dev/stdin "$2"
-  else
-    printf '%s\n' "$1" | install -m 600 /dev/stdin "$2"
+  # Fichier temporaire (600, créé par mktemp) puis renommage : un lien posé
+  # entre-temps est remplacé, jamais suivi. Pas d'`install /dev/stdin` : refusé
+  # sur les machines de la CI (« No such file or directory »).
+  local t
+  t="$(mktemp "$2.XXXXXX")"
+  if ! printf '%s\n' "$1" >"$t" || { [ -n "${3:-}" ] && ! chown "$3:$3" "$t"; }; then
+    rm -f "$t"
+    return 1
   fi
+  mv -fT "$t" "$2"
 }
 
 # Les copies, la plus récente d'abord.
