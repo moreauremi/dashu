@@ -1958,6 +1958,11 @@ class Graph {
     );
 
     this.on(canvas, "blur", () => this.focusEnd());
+    // Entré par Maj + Tab (l'élément quitté suit le canvas) : on arrive sur la dernière note.
+    this.on(canvas, "focus", (event) => {
+      const from = event.relatedTarget;
+      if (from && this.nodes.length && canvas.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING && this.focusStep(-1)) this.requestDraw();
+    });
     this.on(canvas, "keydown", (event) => {
       if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey && this.nodes.length && this.focusStep(event.shiftKey ? -1 : 1)) {
         event.preventDefault();
@@ -1970,8 +1975,10 @@ class Graph {
         this.open(this.hover);
         return;
       }
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        canvas.blur();
+      if (event.key === "Escape") {
+        // Une note choisie : on la retire et le focus reste ; sinon on le rend.
+        if (this.kb >= 0) this.focusEnd();
+        else canvas.blur();
         return;
       }
       const step = 40;
