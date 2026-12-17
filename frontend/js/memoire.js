@@ -57,6 +57,10 @@ const INERTIA = 0.4; // secondes : la rotation lancée s'amortit en ce temps
 const NEAR = 0.08; // plan proche, en part du rayon de la scène : en deçà, un nœud est masqué
 const CLICK_SLOP = 5; // pixels : plus loin, un appui est un glisser, jamais un clic
 const DEPTH_FAR = 0.3; // opacité d'un nœud tout au fond
+const DPR_MAX = 2; // au-delà, un écran 3x ne ferait que payer 2,25 fois plus de pixels pour un trait à peine plus fin
+const ALPHA_Q = 48; // les transparences sont arrondies au 1/48 : les traits et les points de même transparence partent en un seul tracé
+const CALM_MS = 40; // quand seule la dérive bouge (de moins d'un pixel par image), on ne redessine que toutes les 40 ms
+const KEY = 1 << 20; // clé de tri d'un lot : rang * KEY + indice
 
 // Étiquettes.
 const LABEL_FONT = 12;
@@ -128,7 +132,7 @@ export function constellationLayout(input, opts = {}) {
   let best = null;
   for (const [w, v, r] of n < 12 ? TRIES.slice(0, 1) : TRIES) {
     const L = build(sh, w, v, r);
-    L.crossings = countCrossings(L.p2, edges);
+    L.crossings = countCrossings(L.p2, edges, best ? best.crossings : Infinity);
     if (!best || L.crossings < best.crossings) best = L;
   }
   best.R = relax3D(best, best.rad, best.springs, best.rank);
@@ -530,19 +534,56 @@ export function placeNode(L, i, k, dim, out) {
   out.z = (c * a[2]) / L.R + L.R * s * (cp * e1[2] + sp * e2[2]);
 }
 
-/** Croisements de segments (sans compter ceux qui partagent une extrémité). `pt(i)` rend [x, y]. */
-export function countCrossings(pts, edges) {
+/** Croisements de segments (sans compter ceux qui partagent une extrémité). `pts[i]` : { x, y }. Balayage par abscisse :
+ *  deux segments dont les abscisses ne se recouvrent pas ne sont jamais comparés. `limit` : on s'arrête dès que le
+ *  compte l'atteint (il ne peut plus battre le meilleur essai), le résultat est alors seulement >= limit. */
+export function countCrossings(pts, edges, limit = Infinity) {
+  const m = edges.length;
+  const order = Int32Array.from({ length: m }, (_, i) => i).sort((p, q) => Math.min(pts[edges[p][0]].x, pts[edges[p][1]].x) - Math.min(pts[edges[q][0]].x, pts[edges[q][1]].x));
+  // Les segments rangés par abscisse de départ, dans des tableaux typés : la boucle interne lit en séquence.
+  const X0 = new Float64Array(m);
+  const Y0 = new Float64Array(m);
+  const X1 = new Float64Array(m);
+  const Y1 = new Float64Array(m);
+  const LO = new Float64Array(m); // plus petite abscisse, puis ordonnée, puis plus grandes
+  const YLO = new Float64Array(m);
+  const YHI = new Float64Array(m);
+  const XHI = new Float64Array(m);
+  const EA = new Int32Array(m);
+  const EB = new Int32Array(m);
+  for (let k = 0; k < m; k += 1) {
+    const [ia, ib] = edges[order[k]];
+    const a = pts[ia];
+    const b = pts[ib];
+    X0[k] = a.x;
+    Y0[k] = a.y;
+    X1[k] = b.x;
+    Y1[k] = b.y;
+    LO[k] = Math.min(a.x, b.x);
+    XHI[k] = Math.max(a.x, b.x);
+    YLO[k] = Math.min(a.y, b.y);
+    YHI[k] = Math.max(a.y, b.y);
+    EA[k] = ia;
+    EB[k] = ib;
+  }
+  const side = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
   let count = 0;
-  const seg = edges.map(([a, b]) => [a, b, pts[a].x, pts[a].y, pts[b].x, pts[b].y]);
-  const o = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
-  for (let i = 0; i < seg.length; i += 1) {
-    const s = seg[i];
-    for (let j = i + 1; j < seg.length; j += 1) {
-      const t = seg[j];
-      if (s[0] === t[0] || s[0] === t[1] || s[1] === t[0] || s[1] === t[1]) continue;
-      if (Math.max(s[2], s[4]) < Math.min(t[2], t[4]) || Math.max(t[2], t[4]) < Math.min(s[2], s[4])) continue;
-      if (Math.max(s[3], s[5]) < Math.min(t[3], t[5]) || Math.max(t[3], t[5]) < Math.min(s[3], s[5])) continue;
-      if (o(s[2], s[3], s[4], s[5], t[2], t[3]) * o(s[2], s[3], s[4], s[5], t[4], t[5]) < 0 && o(t[2], t[3], t[4], t[5], s[2], s[3]) * o(t[2], t[3], t[4], t[5], s[4], s[5]) < 0) count += 1;
+  for (let i = 0; i < m; i += 1) {
+    const xhi = XHI[i];
+    const ylo = YLO[i];
+    const yhi = YHI[i];
+    const sa = EA[i];
+    const sb = EB[i];
+    for (let j = i + 1; j < m; j += 1) {
+      if (LO[j] > xhi) break; // les suivants commencent encore plus à droite
+      if (YLO[j] > yhi || YHI[j] < ylo) continue;
+      const ta = EA[j];
+      const tb = EB[j];
+      if (sa === ta || sa === tb || sb === ta || sb === tb) continue;
+      if (side(X0[i], Y0[i], X1[i], Y1[i], X0[j], Y0[j]) * side(X0[i], Y0[i], X1[i], Y1[i], X1[j], Y1[j]) < 0 && side(X0[j], Y0[j], X1[j], Y1[j], X0[i], Y0[i]) * side(X0[j], Y0[j], X1[j], Y1[j], X1[i], Y1[i]) < 0) {
+        count += 1;
+        if (count >= limit) return count;
+      }
     }
   }
   return count;
@@ -632,6 +673,7 @@ class Graph {
     this.frame = 0;
     this.raf = 0;
     this.last = 0;
+    this.lastDraw = 0; // instant du dernier dessin de la boucle
     this.dirty = false;
     this.stopped = false;
     this.reduced = false;
@@ -642,6 +684,7 @@ class Graph {
     this.grow = 0; // secondes depuis l'ouverture
     this.growEnd = GROW_MAX + GROW_DUR;
     this.path = new Float32Array(2 * 17); // le tracé d'un lien courbe
+    this.q = [0, 0, 0, false]; // un point projeté, réutilisé par le tracé des liens
     this.step = null; // l'image suivante de la boucle d'animation
     this.listeners = [];
     this.probes = [];
@@ -854,6 +897,7 @@ class Graph {
     // Les mêmes couleurs en [r, g, b], pour les transparences : accent de l'espace, texte, discret.
     this.A = toRgb(this.ctx, colors.accent);
     this.T = toRgb(this.ctx, colors.text);
+    this.css = { A: rgba(this.A, 1), T: rgba(this.T, 1) }; // les chaînes d'un fillStyle, construites une fois
     this.M = toRgb(this.ctx, colors[MISSING]);
     this.mono = getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace";
   }
@@ -863,7 +907,7 @@ class Graph {
   observe() {
     const resize = () => {
       const rect = this.canvas.getBoundingClientRect();
-      this.dpr = window.devicePixelRatio || 1;
+      this.dpr = Math.min(window.devicePixelRatio || 1, DPR_MAX);
       this.width = Math.max(1, Math.round(rect.width));
       this.height = Math.max(1, Math.round(rect.height));
       this.canvas.width = Math.round(this.width * this.dpr);
@@ -1072,6 +1116,16 @@ class Graph {
         if (current && current.el === this.el) current = null;
         return;
       }
+      // Seule la dérive bouge (ni ouverture, ni survol, ni glisser, ni caméra en 3D) : un pas de 40 ms la fait avancer de
+      // moins d'un pixel, inutile de redessiner à chaque image de l'écran.
+      const still =
+        !this.dirty && this.grow >= this.growEnd && !this.drag && !this.hover &&
+        (this.dim === 2 || (this.spin === 0 && this.vel.yaw === 0 && this.vel.pitch === 0 && now - this.lastInput <= IDLE_MS));
+      if (still && this.layout().fitted && now - this.lastDraw < CALM_MS) {
+        this.raf = requestAnimationFrame(this.step);
+        return;
+      }
+      this.lastDraw = now;
       this.frame += 1;
       const dt = this.last ? Math.min((now - this.last) / 1000, 0.05) : 0.016;
       this.last = now;
@@ -1164,6 +1218,7 @@ class Graph {
       const sp = Math.sin(cam.pitch);
       const cp = Math.cos(cam.pitch);
       this.rot = { sy, cy, sp, cp };
+      this.f = f;
       for (const node of this.nodes) {
         const p = node.p3;
         const x1 = p.x * cy + p.z * sy;
@@ -1226,23 +1281,10 @@ class Graph {
       }
     }
 
-    // Ce qu'on dessine, du plus loin au plus proche (en 2D : les liens, puis
-    // les nœuds). En 3D un lien se place à la profondeur de son bout le plus
-    // lointain, pour passer sous les deux nœuds qu'il relie.
-    const items = [];
-    for (const edge of this.edges) {
-      if (edge[0].hidden || edge[1].hidden) continue;
-      items.push({ z: three ? Math.min(edge[0].sz, edge[1].sz) - 1e-6 : -1, edge });
-    }
-    for (const node of this.nodes) if (!node.hidden) items.push({ z: three ? node.sz : 0, node });
-    if (three) items.sort((a, b) => a.z - b.z);
-
+    // Les liens, puis les notes, du plus loin au plus proche en 3D.
     this.drawBackground();
-    ctx.lineWidth = 1;
-    for (const item of items) {
-      if (item.edge) this.drawEdge(item.edge, hover, three);
-      else this.drawNode(item.node, hover, near, three);
-    }
+    this.drawEdges(hover, three);
+    this.drawNodes(hover, near, three);
     ctx.globalAlpha = 1;
 
     // Étiquettes, puis la bulle de la note survolée.
@@ -1354,7 +1396,8 @@ class Graph {
   }
 
   /** Projection d'un point du monde avec la caméra courante (même calcul que `projectAll`). */
-  proj3(x, y, z) {
+  /** `out` : le tableau où écrire le résultat (sinon un neuf) ; la boucle des liens en réutilise un. */
+  proj3(x, y, z, out = [0, 0, 0, false]) {
     const { sy, cy, sp, cp } = this.rot;
     const { cam } = this;
     const x1 = x * cy + z * sy;
@@ -1362,18 +1405,19 @@ class Graph {
     const y2 = y * cp + z1 * sp;
     const z2 = -y * sp + z1 * cp;
     const near = cam.R * NEAR;
-    const k = this.focal() / Math.max(cam.dist - z2, near);
-    return [this.width / 2 + cam.x + x1 * k, this.height / 2 + cam.y + y2 * k, z2, cam.dist - z2 < near];
-  }
-
-  proj2(x, y) {
-    const { view } = this;
-    return [x * view.scale * view.ax + this.width / 2 + view.x, y * view.scale + this.height / 2 + view.y, 0, false];
+    const k = this.f / Math.max(cam.dist - z2, near);
+    out[0] = this.width / 2 + cam.x + x1 * k;
+    out[1] = this.height / 2 + cam.y + y2 * k;
+    out[2] = z2;
+    out[3] = cam.dist - z2 < near;
+    return out;
   }
 
   /** Le chemin d'un lien de `from` à `to`, dans this.path ; rend le nombre de points. Droit dans une constellation ;
-   *  entre deux constellations : en 3D un arc qui longe la sphère, en 2D une courbe qui s'écarte du centre. */
-  trace(from, to, cross, three) {
+   *  entre deux constellations : en 3D un arc qui longe la sphère, en 2D une courbe qui s'écarte du centre.
+   *  `smooth` : en 2D, la courbe est rendue telle quelle, en trois points (départ, contrôle, arrivée) et -1, pour
+   *  `quadraticCurveTo` ; sinon elle est découpée en 16 segments (le trait du survol se dessine par morceaux). */
+  trace(from, to, cross, three, smooth = false) {
     const P = this.path;
     if (!cross) {
       P[0] = from.sx;
@@ -1382,7 +1426,6 @@ class Graph {
       P[3] = to.sy;
       return 2;
     }
-    const N = 16;
     if (three) {
       const a = from.p3;
       const b = to.p3;
@@ -1390,24 +1433,27 @@ class Graph {
       const mx = (a.x + b.x) / 2;
       const my = (a.y + b.y) / 2;
       const mz = (a.z + b.z) / 2;
-      const m = Math.hypot(mx, my, mz) || 1;
+      const m = hyp(mx, my, mz) || 1;
       // Le milieu de l'arc est sur la sphère.
       const cx = (2 * R * mx) / m - mx;
       const cy = (2 * R * my) / m - my;
       const cz = (2 * R * mz) / m - mz;
+      // Un arc court n'a pas besoin de 16 segments : un tous les ~24 px de corde, entre 6 et 16.
+      const N = smooth ? clamp(Math.ceil(hyp(to.sx - from.sx, to.sy - from.sy) / 24), 6, 16) : 16;
       for (let k = 0; k <= N; k += 1) {
         const t = k / N;
         const u = 1 - t;
         const w0 = u * u;
         const w1 = 2 * u * t;
         const w2 = t * t;
-        const q = this.proj3(w0 * a.x + w1 * cx + w2 * b.x, w0 * a.y + w1 * cy + w2 * b.y, w0 * a.z + w1 * cz + w2 * b.z);
+        const q = this.proj3(w0 * a.x + w1 * cx + w2 * b.x, w0 * a.y + w1 * cy + w2 * b.y, w0 * a.z + w1 * cz + w2 * b.z, this.q);
         P[2 * k] = q[0];
         P[2 * k + 1] = q[1];
       }
       return N + 1;
     }
-    const [ox, oy] = this.proj2(0, 0);
+    const ox = this.width / 2 + this.view.x; // l'origine du plan à l'écran
+    const oy = this.height / 2 + this.view.y;
     const mx = (from.sx + to.sx) / 2;
     const my = (from.sy + to.sy) / 2;
     let nx = -(to.sy - from.sy) * 0.18;
@@ -1419,29 +1465,87 @@ class Graph {
     }
     const cx = mx + nx;
     const cy = my + ny;
-    for (let k = 0; k <= N; k += 1) {
-      const t = k / N;
+    if (smooth) {
+      P[0] = from.sx;
+      P[1] = from.sy;
+      P[2] = cx;
+      P[3] = cy;
+      P[4] = to.sx;
+      P[5] = to.sy;
+      return -1;
+    }
+    for (let k = 0; k <= 16; k += 1) {
+      const t = k / 16;
       const u = 1 - t;
       P[2 * k] = u * u * from.sx + 2 * u * t * cx + t * t * to.sx;
       P[2 * k + 1] = u * u * from.sy + 2 * u * t * cy + t * t * to.sy;
     }
-    return N + 1;
+    return 17;
   }
 
-  drawEdge(edge, hover, three) {
-    const { ctx } = this;
+  /** Transparence d'un lien : plus faible entre constellations, au fond en 3D, hors du survol, à l'ouverture. */
+  edgeAlpha(edge, hover, three) {
     const [a, b] = edge;
     const lit = hover && (a === hover || b === hover);
     const depth = three ? (this.depth(a) + this.depth(b)) / 2 : 1;
-    const [from, to] = lit && b === hover ? [b, a] : [a, b];
     let alpha = (lit ? 0.95 : edge.cross ? 0.2 : 0.38) * (0.25 + 0.75 * depth);
     if (hover && !lit) alpha *= 0.3;
     if (this.grow < this.growEnd) alpha *= 0.2 + 0.8 * Math.min(a.k, b.k); // les liens apparaissent avec les notes
-    ctx.globalAlpha = alpha;
-    ctx.strokeStyle = rgba(lit ? this.A : this.T, 1); // le lien mis en valeur prend l'accent de l'espace
-    ctx.lineWidth = lit ? 1.4 : edge.cross ? 0.6 : 0.8;
+    return alpha;
+  }
+
+  /** Tous les liens. Trier une dizaine de milliers de traits un à un coûte cher au canvas : on les range par
+   *  transparence (arrondie) et par sorte, et chaque lot part en un seul tracé. En 3D la transparence suit la
+   *  profondeur, donc l'ordre croissant va du fond vers l'avant. Les liens du survol, animés, sont tracés à part. */
+  drawEdges(hover, three) {
+    const { ctx, edges } = this;
+    if (!this.edgeKeys || this.edgeKeys.length < edges.length) this.edgeKeys = new Float64Array(edges.length);
+    const keys = this.edgeKeys;
+    let m = 0;
+    for (let i = 0; i < edges.length; i += 1) {
+      const edge = edges[i];
+      if (edge[0].hidden || edge[1].hidden) continue;
+      const level = Math.round(this.edgeAlpha(edge, hover, three) * ALPHA_Q);
+      if (level > 0) keys[m++] = (level * 3 + (hover && (edge[0] === hover || edge[1] === hover) ? 2 : edge.cross ? 1 : 0)) * KEY + i;
+    }
+    const sorted = keys.subarray(0, m).sort();
+    let batch = -1;
+    for (let k = 0; k < m; k += 1) {
+      const rank = Math.floor(sorted[k] / KEY);
+      const edge = edges[sorted[k] - rank * KEY];
+      if (rank % 3 === 2) {
+        if (batch >= 0) ctx.stroke();
+        batch = -1;
+        this.drawEdge(edge, hover, three);
+        continue;
+      }
+      if (rank !== batch) {
+        if (batch >= 0) ctx.stroke();
+        batch = rank;
+        ctx.globalAlpha = Math.floor(rank / 3) / ALPHA_Q;
+        ctx.lineWidth = rank % 3 ? 0.6 : 0.8;
+        ctx.strokeStyle = this.css.T;
+        ctx.beginPath();
+      }
+      const n = this.trace(edge[0], edge[1], edge.cross, three, true);
+      const P = this.path;
+      ctx.moveTo(P[0], P[1]);
+      if (n < 0) ctx.quadraticCurveTo(P[2], P[3], P[4], P[5]);
+      else for (let j = 1; j < n; j += 1) ctx.lineTo(P[2 * j], P[2 * j + 1]);
+    }
+    if (batch >= 0) ctx.stroke();
+  }
+
+  /** Un lien du survol : à l'accent, plus épais, et le trait se dessine depuis la note visée. */
+  drawEdge(edge, hover, three) {
+    const { ctx } = this;
+    const [a, b] = edge;
+    const [from, to] = b === hover ? [b, a] : [a, b];
+    ctx.globalAlpha = this.edgeAlpha(edge, hover, three);
+    ctx.strokeStyle = this.css.A;
+    ctx.lineWidth = 1.4;
     // Le trait du survol se dessine depuis la note visée (0,35 s) ; sans mouvement, tout de suite.
-    const p = lit && !this.reduced ? clamp((this.time - this.hoverT) / 0.35, 0, 1) : 1;
+    const p = this.reduced ? 1 : clamp((this.time - this.hoverT) / 0.35, 0, 1);
     const n = this.trace(from, to, edge.cross, three);
     const P = this.path;
     const last = (n - 1) * p;
@@ -1454,6 +1558,47 @@ class Graph {
       ctx.lineTo(P[2 * whole] + (P[2 * whole + 2] - P[2 * whole]) * f, P[2 * whole + 1] + (P[2 * whole + 3] - P[2 * whole + 1]) * f);
     }
     ctx.stroke();
+  }
+
+  /** Toutes les notes : les points ordinaires de même transparence partent en un seul tracé (en 2D, hors survol,
+   *  un seul pour toutes) ; épinglées, centres, absentes et note survolée sont dessinées une à une, par-dessus. */
+  drawNodes(hover, near, three) {
+    const { ctx, nodes } = this;
+    if (!this.nodeKeys || this.nodeKeys.length < nodes.length) this.nodeKeys = new Float64Array(nodes.length);
+    const keys = this.nodeKeys;
+    const growing = this.grow < this.growEnd;
+    let m = 0;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i];
+      const { sx, sy } = node;
+      if (node.hidden || sx < -30 || sy < -30 || sx > this.width + 30 || sy > this.height + 30) continue;
+      const level = Math.round(this.nodeAlpha(node, hover, near, three) * (growing ? 0.3 + 0.7 * node.k : 1) * ALPHA_Q);
+      const plain = !node.pinned && !node.anchor && node.type !== MISSING && node !== hover;
+      keys[m++] = (level * 2 + (plain ? 0 : 1)) * KEY + i;
+    }
+    const sorted = keys.subarray(0, m).sort();
+    let batch = -1;
+    for (let k = 0; k < m; k += 1) {
+      const rank = Math.floor(sorted[k] / KEY);
+      const node = nodes[sorted[k] - rank * KEY];
+      if (rank % 2) {
+        if (batch >= 0) ctx.fill();
+        batch = -1;
+        this.drawNode(node, hover, near, three);
+        continue;
+      }
+      if (rank !== batch) {
+        if (batch >= 0) ctx.fill();
+        batch = rank;
+        ctx.globalAlpha = Math.floor(rank / 2) / ALPHA_Q;
+        ctx.fillStyle = this.css.T;
+        ctx.beginPath();
+      }
+      const r = Math.max(1.4, node.rpx);
+      ctx.moveTo(node.sx + r, node.sy);
+      ctx.arc(node.sx, node.sy, r, 0, 6.283);
+    }
+    if (batch >= 0) ctx.fill();
   }
 
   /** Étoile à quatre branches concaves. */
