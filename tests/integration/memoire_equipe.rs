@@ -109,3 +109,39 @@ async fn equipe_sans_carnet_est_un_etat_vide() {
     assert!(page.body.contains("La note equipe n'existe pas"));
     assert!(page.body.contains("La note erreurs n'existe pas"));
 }
+
+#[tokio::test]
+async fn equipe_range_les_runs_par_agent() {
+    let reel = demarrer().await;
+    ecrire_note(
+        &reel,
+        "agent-aline-bernard",
+        "Aline Bernard, développeuse",
+        true,
+    )
+    .await;
+    ecrire_note(&reel, "agent-marc-dubois", "Marc Dubois, manager", true).await;
+    let t = dashu::time::now();
+    reel.deposer_run("Tu es Aline Bernard, développeuse : une tâche", t - 300)
+        .await;
+    reel.deposer_run("Tu es Inconnu Sansfiche, x", t - 200)
+        .await; // pas de carnet
+    reel.deposer_run("Explore le dépôt", t - 100).await; // pas de nom
+    let app = dashu(&reel, true).await;
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    let page = alice.get("/memoire/equipe").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let corps = &page.body;
+    // Trois cartes : Aline (un run), Marc (aucun), Autres runs (deux).
+    assert_eq!(corps.matches(r#"class="mem-agent""#).count(), 3, "{corps}");
+    assert!(corps.contains("1 run vu"));
+    assert!(corps.contains("2 runs vus"));
+    assert!(corps.contains("Aucun run vu"));
+    assert!(corps.contains("Autres runs"));
+    // Aline (run récent) avant Marc (aucune activité de run, note du jour) :
+    // le run, plus précis, la place en tête.
+    let aline = corps.find("agent-aline-bernard").unwrap();
+    let marc = corps.find("agent-marc-dubois").unwrap();
+    assert!(aline < marc);
+}

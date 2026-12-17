@@ -9351,6 +9351,28 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
   color: var(--text-2);
 }
 
+.mem-agent-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.mem-agent-runs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.mem-agent-runs a {
+  color: var(--accent-text);
+}
+
 .mem-quota {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));

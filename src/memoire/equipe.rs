@@ -5,7 +5,8 @@
 //! à qui va chaque run. Un nom lu dans un titre ne donne aucun droit : il
 //! sert à ranger, rien d'autre.
 
-use super::modele::{NoteResume, slugify};
+use super::modele::{NoteResume, RunResume, slugify};
+use crate::time;
 
 /// Le tag des carnets et des notes de travail des agents.
 pub const TAG: &str = "equipe";
@@ -41,13 +42,51 @@ impl Carnet<'_> {
     }
 }
 
-/// Les plus récemment actifs d'abord, puis ceux sans activité vue, par slug.
-pub fn trier(agents: &mut [Carnet<'_>]) {
-    agents.sort_by(|a, b| {
-        b.derniere_activite()
-            .cmp(&a.derniere_activite())
-            .then_with(|| a.carnet.slug.cmp(&b.carnet.slug))
+/// La dernière activité d'un agent : la clé qui sert au tri (date ISO, avec
+/// l'heure de Paris quand elle vient d'un run) et, pour un run, son début.
+#[derive(Debug, PartialEq)]
+pub struct Activite {
+    pub cle: String,
+    pub run: Option<i64>,
+}
+
+/// Le plus récent entre la dernière note (date ISO) et le début du dernier
+/// run (secondes Unix). À date égale, le run l'emporte : il porte l'heure.
+pub fn plus_recente(note: Option<&str>, run: Option<i64>) -> Option<Activite> {
+    let du_run = run.map(|ts| Activite {
+        cle: format!("{}T{}", time::paris_date(ts), time::hm(ts)),
+        run: Some(ts),
     });
+    let de_la_note = note.map(|n| Activite {
+        cle: n.to_string(),
+        run: None,
+    });
+    match (du_run, de_la_note) {
+        (Some(r), Some(n)) => Some(if r.cle >= n.cle { r } else { n }),
+        (r, n) => r.or(n),
+    }
+}
+
+/// Les runs de chaque agent (dans l'ordre reçu : du plus récent au plus
+/// ancien), puis les autres : un nom lu qui ne mène à aucun carnet, ou pas de
+/// nom du tout (l'orchestrateur, un agent sans carnet).
+pub fn ranger_runs<'a>(
+    agents: &[Carnet<'_>],
+    runs: &'a [RunResume],
+) -> (Vec<Vec<&'a RunResume>>, Vec<&'a RunResume>) {
+    let mut par_agent = vec![Vec::new(); agents.len()];
+    let mut autres = Vec::new();
+    for run in runs {
+        let rang = nom_d_agent(&run.titre).and_then(|nom| {
+            let slug = slug_du_carnet(&nom);
+            agents.iter().position(|a| a.carnet.slug == slug)
+        });
+        match rang {
+            Some(i) => par_agent[i].push(run),
+            None => autres.push(run),
+        }
+    }
+    (par_agent, autres)
 }
 
 /// Range les notes `equipe` par agent. Un carnet est une note taguée
@@ -126,27 +165,67 @@ mod tests {
     }
 
     #[test]
-    fn activite_derniere_note_et_ordre() {
+    fn derniere_note_et_activite() {
         let notes = [
             datee("agent-a-b", "2026-12-10"),
             datee("agent-a-b-vieille", "2026-12-11"),
             datee("agent-a-b-recente", "2026-12-15"),
-            datee("agent-c-d", "2026-12-17"), // carnet seul, le plus récent
-            datee("agent-e-f", ""),           // aucune date : en dernier
-            datee("agent-a-a", ""),
+            datee("agent-c-d", "2026-12-17"), // carnet seul
+            datee("agent-e-f", ""),           // aucune date
         ];
-        let mut agents = carnets(&notes);
-        trier(&mut agents);
-        let ordre: Vec<&str> = agents.iter().map(|a| a.carnet.slug.as_str()).collect();
-        assert_eq!(ordre, ["agent-c-d", "agent-a-b", "agent-a-a", "agent-e-f"]);
-        assert_eq!(agents[0].derniere_note().map(|n| &n.slug[..]), None);
-        let ab = &agents[1];
+        let agents = carnets(&notes);
+        assert_eq!(agents.len(), 3);
+        let (ab, cd, ef) = (&agents[0], &agents[1], &agents[2]);
         assert_eq!(ab.derniere_activite(), Some("2026-12-15"));
         assert_eq!(
             ab.derniere_note().map(|n| n.slug.as_str()),
             Some("agent-a-b-recente")
         );
-        assert_eq!(agents[2].derniere_activite(), None);
+        assert!(cd.derniere_note().is_none());
+        assert_eq!(cd.derniere_activite(), Some("2026-12-17"));
+        assert_eq!(ef.derniere_activite(), None);
+    }
+
+    #[test]
+    fn le_run_l_emporte_a_date_egale_et_seulement_alors() {
+        // 2026-12-17 09:40 à Paris (UTC+1) = 08:40 UTC.
+        let ts = chrono::NaiveDate::from_ymd_opt(2026, 12, 17)
+            .unwrap()
+            .and_hms_opt(8, 40, 0)
+            .unwrap()
+            .and_utc()
+            .timestamp();
+        let run = plus_recente(Some("2026-12-17"), Some(ts)).unwrap();
+        assert_eq!((run.cle.as_str(), run.run), ("2026-12-17T09:40", Some(ts)));
+        let note = plus_recente(Some("2026-12-18"), Some(ts)).unwrap();
+        assert_eq!((note.cle.as_str(), note.run), ("2026-12-18", None));
+        assert_eq!(plus_recente(None, None), None);
+        assert_eq!(plus_recente(Some("2026-12-01"), None).unwrap().run, None);
+    }
+
+    fn run(id: &str, titre: &str) -> RunResume {
+        serde_json::from_value(serde_json::json!({ "id": id, "titre": titre })).unwrap()
+    }
+
+    #[test]
+    fn les_runs_vont_au_bon_carnet_sinon_aux_autres() {
+        let notes = [
+            datee("agent-elodie-perrin", "2026-12-17"),
+            datee("agent-marc-dubois", "2026-12-17"),
+        ];
+        let agents = carnets(&notes);
+        let runs = [
+            run("1", "Tu es Marc Dubois, manager"),
+            run("2", "Tu es Élodie Perrin, développeuse"),
+            run("3", "Tu es Inconnu Sansfiche, x"), // pas de carnet
+            run("4", "Explore le dépôt"),           // pas de nom
+            run("5", "Tu es Élodie Perrin, encore"),
+        ];
+        let (par_agent, autres) = ranger_runs(&agents, &runs);
+        let ids = |v: &[&RunResume]| v.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&par_agent[0]), ["2", "5"]);
+        assert_eq!(ids(&par_agent[1]), ["1"]);
+        assert_eq!(ids(&autres), ["3", "4"]);
     }
 
     #[test]

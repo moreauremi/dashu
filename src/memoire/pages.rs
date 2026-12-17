@@ -32,7 +32,7 @@ use super::historique;
 use super::locataire::{locataire_du_compte, supprimer_du_compte};
 use super::modele::{
     FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_PREPARER, Note, NoteType,
-    QUOTA_ALERTE, QuotaEtat, lire_fenetre,
+    QUOTA_ALERTE, QuotaEtat, RunResume, lire_fenetre,
 };
 use super::prix;
 use super::quota::Verdict;
@@ -1169,18 +1169,74 @@ struct TeamPage {
     /// Les notes `equipe` et `erreurs` en HTML ; `None` : la note n'existe pas.
     equipe: Option<String>,
     erreurs: Option<String>,
+    /// Nombre d'agents (cartes avec carnet).
+    nombre: usize,
     agents: Vec<AgentCard>,
 }
 
 /// La carte d'un agent : son carnet, sa dernière activité et sa dernière note.
+/// La dernière carte, « Autres runs », n'a pas de carnet (`carnet` faux).
 struct AgentCard {
+    carnet: bool,
     href: String,
     title: String,
-    /// « 17 déc. » ; `None` : aucune activité vue.
+    /// « 17 déc. » ou « 17 déc. 09:40 » ; `None` : aucune activité vue.
     activity: Option<String>,
     last_note: Option<AgentNote>,
     /// Nombre de notes de travail.
     notes: usize,
+    /// Nombre de runs vus, et les plus récents.
+    runs_seen: usize,
+    runs: Vec<AgentRun>,
+}
+
+/// Une ligne de run dans une carte (comme `runs.html`).
+struct AgentRun {
+    href: String,
+    started: String,
+    duration: Option<String>,
+    tokens: String,
+    ok: bool,
+    status: String,
+}
+
+/// Runs montrés par carte.
+const RUNS_PAR_CARTE: usize = 3;
+/// Pages de runs lues (200 au plus). Raccourci : un agent actif la veille
+/// peut paraître sans run ; à améliorer par un filtre côté service.
+const PAGES_DE_RUNS: usize = 4;
+
+/// Les runs les plus récents, `PAGES_DE_RUNS` pages à la suite.
+async fn runs_recents(memoire: &Memoire) -> Result<Vec<RunResume>, MemoireError> {
+    let mut all: Vec<RunResume> = Vec::new();
+    for _ in 0..PAGES_DE_RUNS {
+        let filters = RunFilters {
+            compte: None,
+            statut: None,
+            avant: all.last().map(|r| r.debut),
+        };
+        let page = memoire.runs(&filters).await?;
+        let pleine = page.len() >= super::runs::PAGE as usize;
+        all.extend(page);
+        if !pleine {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+fn agent_runs(runs: &[&RunResume]) -> Vec<AgentRun> {
+    runs.iter()
+        .take(RUNS_PAR_CARTE)
+        .map(|r| AgentRun {
+            href: run_href(&r.id),
+            started: stamp_label(r.debut),
+            duration: r.fin.map(|fin| duration_label(fin - r.debut)),
+            tokens: thousands(r.tokens),
+            ok: r.statut == "ok",
+            status: r.statut.clone(),
+        })
+        .collect()
 }
 
 struct AgentNote {
@@ -1205,33 +1261,64 @@ pub async fn equipe(
     State(state): State<AppState>,
 ) -> AppResult<Response> {
     let (ctx, memoire) = entered!(state, ctx, reserve);
-    let (equipe, erreurs, notes, banner) = tokio::join!(
+    let (equipe, erreurs, notes, runs, banner) = tokio::join!(
         note_ou_vide(&memoire, "equipe"),
         note_ou_vide(&memoire, "erreurs"),
         memoire.notes("", None, Some(equipe::TAG)),
+        runs_recents(&memoire),
         banner(&memoire)
     );
-    let (equipe, erreurs, notes) = match (equipe, erreurs, notes) {
-        (Ok(equipe), Ok(erreurs), Ok(notes)) => (equipe, erreurs, notes),
-        (Err(error), ..) | (_, Err(error), _) | (.., Err(error)) => {
+    let (equipe, erreurs, notes, runs) = match (equipe, erreurs, notes, runs) {
+        (Ok(equipe), Ok(erreurs), Ok(notes), Ok(runs)) => (equipe, erreurs, notes, runs),
+        (Err(error), ..) | (_, Err(error), ..) | (_, _, Err(error), _) | (.., Err(error)) => {
             return error_page(&ctx, "equipe", &error, false).await;
         }
     };
-    let mut rangees = equipe::carnets(&notes);
-    equipe::trier(&mut rangees);
-    let agents = rangees
+    let rangees = equipe::carnets(&notes);
+    let (runs_par_agent, autres) = equipe::ranger_runs(&rangees, &runs);
+    let mut cartes: Vec<(Option<String>, AgentCard)> = rangees
         .iter()
-        .map(|a| AgentCard {
-            href: format!("{NOTE_BASE}/{}", a.carnet.slug),
-            title: a.carnet.title.clone(),
-            activity: a.derniere_activite().map(iso_label),
-            last_note: a.derniere_note().map(|n| AgentNote {
-                href: format!("{NOTE_BASE}/{}", n.slug),
-                title: n.title.clone(),
-            }),
-            notes: a.travail.len(),
+        .zip(&runs_par_agent)
+        .map(|(a, runs)| {
+            let activite = equipe::plus_recente(
+                a.derniere_activite(),
+                runs.first().map(|r| r.debut), // du plus récent au plus ancien
+            );
+            let carte = AgentCard {
+                carnet: true,
+                href: format!("{NOTE_BASE}/{}", a.carnet.slug),
+                title: a.carnet.title.clone(),
+                activity: activite.as_ref().map(|act| match act.run {
+                    Some(ts) => stamp_label(ts),
+                    None => iso_label(&act.cle),
+                }),
+                last_note: a.derniere_note().map(|n| AgentNote {
+                    href: format!("{NOTE_BASE}/{}", n.slug),
+                    title: n.title.clone(),
+                }),
+                notes: a.travail.len(),
+                runs_seen: runs.len(),
+                runs: agent_runs(runs),
+            };
+            (activite.map(|act| act.cle), carte)
         })
         .collect();
+    // Les plus récemment actifs d'abord, puis ceux sans activité vue, par titre.
+    cartes.sort_by(|(ka, a), (kb, b)| kb.cmp(ka).then_with(|| a.title.cmp(&b.title)));
+    let mut agents: Vec<AgentCard> = cartes.into_iter().map(|(_, carte)| carte).collect();
+    let nombre = agents.len();
+    if !autres.is_empty() {
+        agents.push(AgentCard {
+            carnet: false,
+            href: String::new(),
+            title: "Autres runs".into(),
+            activity: None,
+            last_note: None,
+            notes: 0,
+            runs_seen: autres.len(),
+            runs: agent_runs(&autres),
+        });
+    }
     Ok(web::html(TeamPage {
         shell: ctx.shell(TOOL).await?,
         current: "equipe",
@@ -1239,6 +1326,7 @@ pub async fn equipe(
         locataire: false,
         equipe,
         erreurs,
+        nombre,
         agents,
     }))
 }

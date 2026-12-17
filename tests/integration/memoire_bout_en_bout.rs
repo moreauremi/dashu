@@ -119,6 +119,21 @@ impl Reel {
             .to_string()
     }
 
+    /// Dépose un run minimal (métadonnées et une ligne) avec le jeton de journal.
+    pub(crate) async fn deposer_run(&self, titre: &str, debut: i64) {
+        let lignes = [
+            json!({ "memoire_run": { "compte": "perso", "agent_type": "dev", "modele": "sonnet",
+                "effort": "high", "titre": titre, "statut": "ok", "debut": debut,
+                "fin": debut + 60, "outils": 1, "tokens": 1000 } }),
+            json!({ "type": "user", "message": { "role": "user", "content": titre } }),
+        ];
+        let corps = lignes.iter().map(Value::to_string).collect::<Vec<_>>();
+        let reponse = self
+            .deposer("/api/runs", &self.journal, corps.join("\n"))
+            .await;
+        assert_eq!(reponse.status(), 201, "{}", reponse.text().await.unwrap());
+    }
+
     async fn deposer(&self, chemin: &str, jeton: &str, corps: String) -> reqwest::Response {
         self.http
             .post(format!("{}{chemin}", self.base))
