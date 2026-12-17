@@ -4035,7 +4035,7 @@ Plan : des modules activables, sur le registre des outils existant (pas de manif
 ## Étape 3 : Réglages › Modules, l'interrupteur par compte
 
 - Une page `/settings/modules` (menu Modules), pour chaque compte, avec un interrupteur par module `Tous` installé. Il coupe le module pour tous les espaces du compte : plus de barre latérale, plus de choix dans les outils de l'espace, adresses en 404. `space_tools` (montrer ou masquer par espace) ne change pas.
-- Sémantique, sans migration : dans `tool_grants`, une ligne d'un outil `Tous` veut dire « coupé par ce compte » ; sans ligne, l'outil reste affiché (rien ne change pour les comptes existants). Pour un outil `Autorises`, la ligne l'accorde toujours (`dashu tools grant`).
+- Sémantique, sans migration : dans `tool_grants`, une ligne d'un outil `Tous` veut dire « coupé par ce compte » ; sans ligne, l'outil reste affiché (rien ne change pour les comptes existants). Depuis le Journal d'alternance, une ligne **inverse le défaut** de l'outil (`actif_par_defaut`) : elle coupe un outil actif par défaut, elle allume un module éteint par défaut (voir « Journal d'alternance »). Pour un outil `Autorises`, la ligne l'accorde toujours (`dashu tools grant`).
 - Pas d'interrupteur pour l'accueil, ni pour les modules `Autorises` (affichés « Accordé par l'administrateur » s'ils le sont, absents sinon) : `POST /settings/modules/{id}` répond 404 pour eux. Un module non installé n'est pas proposé.
 
 ### Critères d'acceptation
@@ -4192,3 +4192,30 @@ Demandé par Rémi : des rappels par notifications web, et des modèles de notes
 ## Hors de ce lot
 
 Rappel par tâche, heures calmes, récap du soir (voir « Lot 4 — Rappels avancés »). Pas de modèle proposé par « Nouvelle note » dans la barre latérale ni par `N` : ils créent une note vide.
+
+# dashu — Journal d'alternance
+
+Décisions de Rémi du 17 décembre 2026 : un journal pour noter, chaque jour passé en entreprise ou à l'école, ce qu'on a fait, appris et ce qui a coincé ; et **chaque module est activable par tous les comptes** (aucun geste sur le serveur). Spec détaillée de l'équipe : note `agent-valentin-roux-spec-journal-alternance` (v2).
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut** (`actif_par_defaut: false`). Pourquoi : un module neuf ne doit pas apparaître chez tous les comptes. Une ligne `tool_grants` inverse le défaut ; `registry::is_cut` est la seule définition de « coupé », donc barre latérale, `/go`, API, MCP, dashboard, rappels, corbeille et le 404 du middleware suivent. Aucune migration pour les outils existants.
+- **Aucune garde propre** : le middleware répond 404 à toute adresse d'un module coupé (`module_of_path` : la route du module est son identifiant, `/journal`).
+- **Personnel, sans espace** : `journal_jours (user_id, jour)`, clé unique ; aucun identifiant de ligne dans les adresses, chaque requête filtre sur `user_id`. Éteindre ne touche pas aux lignes ; l'export du compte les inclut (`journal-alternance.csv`) module allumé ou non ; la suppression du compte les efface (`ON DELETE CASCADE`).
+- **Pas de lien avec Notes**, ni widget, ni `/add`, ni rappel, ni API, ni MCP : chacun serait un morceau de plus et ouvrirait une porte sur un texte qui doit rester privé.
+- **Texte brut**, 2 000 caractères par champ, trois champs vides = jour effacé, pas de jour futur, pas avant 2020. Échappé par askama à l'affichage, par `md_text` dans l'export Markdown (un bloc brut Typst ressort en texte).
+- **Confidentialité** : bandeau générique en haut de chaque page (« ton employeur », aucune IA), aide sous chaque champ, mention « Document personnel, ne pas diffuser sans relecture » au pied des exports. Pas de détecteur automatique de noms de clients.
+
+## Critères d'acceptation
+
+- [ ] Un compte qui n'a pas activé le module reçoit 404 (même corps qu'une adresse inconnue) sur chaque adresse du module, en GET et en POST ; il ne le voit ni dans la barre, ni dans `/go`, ni dans les réglages des espaces.
+- [ ] Activer (Réglages › Modules) le fait apparaître ; éteindre le referme et **garde les données** ; rallumer les retrouve.
+- [ ] Un compte ne lit, n'écrit ni n'efface jamais le journal d'un autre (page, semaine, Markdown, PDF) ; deux comptes peuvent écrire le même jour.
+- [ ] Jour futur refusé, champ de plus de 2 000 caractères refusé avec son nom, deux envois du même jour = une ligne, trois champs vides = jour effacé.
+- [ ] L'export Markdown échappe le texte libre ; la période est limitée à 92 jours.
+- [ ] L'export du compte contient `journal-alternance.csv` (module éteint compris, formule de tableur neutralisée) ; la suppression du compte efface les lignes.
+- [ ] Les outils d'origine et les modules réservés (1Life, Mémoire) gardent leur comportement (tests existants inchangés, sauf celui qui comptait « tout outil `Tous` affiché par défaut »).
+
+## Laissé de côté
+
+Lien vers une note, widget, `/add journal`, rappel du soir, auto-enregistrement, statistiques, partage avec le tuteur, vue mois, bouton « effacer mes données du module », case « J'ai compris » du bandeau (demanderait du JavaScript et `npm run build` ; le bandeau reste simplement toujours visible), lien d'une preuve E5 vers un jour du journal (décision de Rémi à prendre).

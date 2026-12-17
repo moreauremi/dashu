@@ -215,6 +215,12 @@ dashu-tools revoke toi@example.com 1life
 
 En root dans le conteneur. [`dashu-tools`](deploy/lxc/dashu-tools) lance `dashu tools` sous le compte `dashu`, propriétaire de la base, avec sa configuration (`DATABASE_URL`). Le compte doit s'être connecté au moins une fois. Une fois autorisé, l'outil apparaît dans Réglages › Espaces, **masqué** : on l'affiche dans l'espace voulu (Taff, par exemple). Retirer l'accès le fait disparaître partout ; ses réglages par espace restent pour une autorisation future.
 
+### Modules que chaque compte allume (Journal d'alternance)
+
+Un module peut être **éteint au départ** pour tous les comptes (`actif_par_defaut: false` dans `src/registry.rs`) : chacun l'allume lui-même dans Réglages › Modules, sans geste sur le serveur (ni `dashu-tools grant`, ni redémarrage). Éteint, il n'a aucune adresse (404) ; ses données restent, reviennent quand on le rallume, figurent dans l'export du compte et partent avec le compte.
+
+Le premier est le **Journal d'alternance** (`/journal`) : pour chaque jour, le lieu (entreprise, école, autre) et trois champs (ce que j'ai fait, ce que j'ai appris, ce qui a coincé), une vue de la semaine, et la sortie d'une période (92 jours au plus) en Markdown ou en PDF (le PDF demande le service de conversion, `WORK_DIR`). Personnel : lié au compte, jamais à un espace, sans API, sans connecteur Claude, sans IA. Un bandeau rappelle de ne rien y écrire de son employeur ni de ses clients. La table `journal_jours` est créée par la migration `0045`.
+
 ### IA de 1Life
 
 Le module Audit de 1Life appelle l'API d'Anthropic (Messages API) pour rédiger un document d'audit. C'est dashu qui l'appelle, pas le service de conversion, qui n'a pas de réseau.
