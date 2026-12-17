@@ -46,7 +46,7 @@
       {%- endfor %}
     </div>
     {#- L'id permet à htmx de rendre le focus au champ après l'ajout. -#}
-    <input id="task-new" type="text" name="title" maxlength="200" required autocomplete="off"
+    <input id="task-new" type="text" name="title" maxlength="200" required autocomplete="off" enterkeyhint="done"
            placeholder="Ajouter une tâche" aria-label="Nouvelle tâche">
     {#- Le + devient ✓ un instant après l'ajout (atelier.js, app.css). -#}
     <button class="btn" type="submit" aria-label="Ajouter la tâche">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>

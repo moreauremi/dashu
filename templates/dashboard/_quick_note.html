@@ -14,7 +14,7 @@
       {%- endfor %}
     </div>
     {% endif %}
-    <input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Titre de la note" aria-label="Titre de la nouvelle note">
+    <input type="text" name="title" maxlength="200" required autocomplete="off" enterkeyhint="done" placeholder="Titre de la note" aria-label="Titre de la nouvelle note">
     <button class="btn" type="submit" aria-label="Créer la note">{{ crate::assets::icon("plus")|safe }}</button>
   </form>
 </div>

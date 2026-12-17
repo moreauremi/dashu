@@ -35,7 +35,7 @@
         {%- else %}
         <input type="hidden" name="space_id" value="{{ space_id }}">
         {%- endif %}
-        <input type="text" name="name" maxlength="60" required autocomplete="off" placeholder="Nom du dossier" aria-label="Nom du nouveau dossier">
+        <input type="text" name="name" maxlength="60" required autocomplete="off" enterkeyhint="done" placeholder="Nom du dossier" aria-label="Nom du nouveau dossier">
         <button class="btn btn-primary" type="submit">Créer</button>
       </form>
     </div>
