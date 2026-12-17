@@ -737,7 +737,7 @@ html {
   gap: 8px;
   height: var(--row);
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   font-size: 14px;
   text-decoration: none;
@@ -1169,7 +1169,7 @@ html {
   height: var(--control);
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-3);
   text-decoration: none;
@@ -3969,7 +3969,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
   counter-increment: col;
   transition: border-color 0.22s, background-color var(--fast) var(--ease);
@@ -4137,7 +4137,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   z-index: 60;
   margin: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   box-shadow: var(--shadow-pop);
   cursor: grabbing;
@@ -4576,7 +4576,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 .note-list {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -5614,7 +5614,7 @@ input.note-title::placeholder {
   margin-bottom: 16px;
   padding: 24px 16px;
   border: 1px dashed var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--text-2);
   text-align: center;
   transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
@@ -5684,7 +5684,7 @@ input.note-title::placeholder {
 .file-list {
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
