@@ -2,8 +2,9 @@
 {% block title %}Confidentialité · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block body %}
 {#- Page publique, sans connexion (route sans session, comme /s/{token}).
-    Texte de Léa Dumas, relu contre le code au commit fd0997a. Les quatre
-    [À REMPLIR : …] sont à remplir par Rémi AVANT toute mise en production. -#}
+    Texte de Léa Dumas, relu contre le code au commit fd0997a. Reste un seul
+    [À REMPLIR : …] (fournisseur de l'IA du Portfolio) : à remplir par Rémi AVANT
+    toute mise en production. -#}
 <main class="prose legal">
   <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
   <h1>Confidentialité</h1>
@@ -13,7 +14,7 @@
 
   <h2>Qui est responsable</h2>
   <p>Rémi Moreau, à titre personnel : c'est moi qui fais tourner dashu et qui décide de ce qu'il garde.</p>
-  <p>Pour me joindre : <strong>[À REMPLIR : contact — adresse e-mail dédiée qui marche même si dashu est en panne, relevée chaque semaine (recommandation d'Antoine)]</strong>.</p>
+  <p>Pour me joindre : <strong><a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a></strong>.</p>
 
   <h2>Ce que dashu garde, et pourquoi</h2>
   <table>
@@ -56,8 +57,8 @@
     <li><strong>Le service de notification de ton appareil</strong> (Apple, Google, Mozilla ou Microsoft, selon ton navigateur), seulement si tu actives les notifications. Le message est chiffré pour ton appareil : ce service ne peut pas le lire.</li>
     <li><strong>Le fournisseur de ton agenda iCal</strong> (par exemple Pronote) : mon serveur va y chercher ton emploi du temps avec l'adresse que tu as donnée.</li>
     <li><strong>Claude (Anthropic), si tu branches toi-même le connecteur Claude</strong> : c'est toi qui envoies alors tes données à ton propre compte Claude, selon ses règles.</li>
-    <li><strong>Une IA ?</strong> Les données des autres comptes ne partent jamais vers une IA depuis dashu. Un seul outil de dashu appelle une IA (celle d'Anthropic) : il n'est ouvert qu'à moi et je ne m'en sers que pour mon propre usage.</li>
-    <li><strong>[À REMPLIR : une phrase sur mon assistant Hermès : s'il lit ce que tu partages avec moi dans un espace commun (jamais ton espace personnel) et quel fournisseur d'IA il utilise.]</strong></li>
+    <li><strong>Une IA ?</strong> Les données des autres comptes ne partent jamais vers une IA depuis dashu. Deux outils appellent pourtant une IA, et ils ne sont ouverts qu'à moi : un outil de travail (il envoie du texte à l'IA d'Anthropic) et la préparation de brouillons du Portfolio (il envoie du texte à l'IA d'un autre service que je fais tourner ; <strong>[À REMPLIR : fournisseur de cette IA, à vérifier avant publication]</strong>). Je ne m'en sers que pour mon propre usage. Si un jour une fonction d'IA s'ouvre à d'autres comptes, je te le dirai ici avant, et ce sera à toi de l'activer.</li>
+    <li><strong>Hermès</strong>, mon assistant : il peut lire ce que tu partages avec moi dans un espace commun, jamais ton espace personnel. Son IA est fournie par Venice (venice.ai).</li>
   </ul>
 
   <h2>Combien de temps</h2>
@@ -74,7 +75,7 @@
       <tr><td>Sauvegardes de la base</td><td>14 jours ; 30 jours pour celles faites juste avant une mise à jour ou une restauration.</td></tr>
       <tr><td>Sauvegardes des fichiers</td><td>14 jours.</td></tr>
       <tr><td>Sauvegardes de la mémoire</td><td>14 jours, 30 jours pour celles d'avant mise à jour ou restauration et celles des comptes.</td></tr>
-      <tr><td>Journaux techniques</td><td><strong>[À REMPLIR : durée des journaux. Antoine propose 30 jours (90 défendable) ; à inscrire seulement une fois la limite réglée sur le serveur]</strong></td></tr>
+      <tr><td>Journaux techniques</td><td>14 jours.</td></tr>
       <tr><td>Liste d'accès et historique des quotas</td><td>Effacés avec ton compte.</td></tr>
     </tbody>
   </table>
@@ -89,7 +90,7 @@
     <li><strong>supprimer ton compte</strong> toi-même : Réglages › Données, après avoir exporté ce que tu veux garder. Il faut ton mot de passe, ou, si tu te connectes par Google, une connexion de moins de 10 minutes. Cela efface ton compte, ton espace personnel et ses fichiers, ta mémoire, tes accès et tes agendas, et retire de ce que tu as créé chez les autres ton nom : ce contenu reste dans l'espace de son propriétaire. Tes espaces partagés avec d'autres disparaissent pour eux aussi.</li>
     <li><strong>t'opposer</strong> à un usage ou en demander la <strong>limitation</strong>, ou <strong>emporter</strong> tes données ailleurs (l'export sert à ça).</li>
   </ul>
-  <p>Écris-moi à <strong>[À REMPLIR : contact — le même qu'en haut]</strong>. Je réponds sous un mois au plus. Si tu penses que je ne respecte pas tes droits, tu peux saisir la <strong>CNIL</strong> (cnil.fr).</p>
+  <p>Écris-moi à <strong><a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a></strong>. Je réponds sous un mois au plus. Si tu penses que je ne respecte pas tes droits, tu peux saisir la <strong>CNIL</strong> (cnil.fr).</p>
   <p>Mon propre compte d'administrateur ne peut pas être supprimé depuis dashu.</p>
 
   <h2>Sécurité</h2>
@@ -109,6 +110,6 @@
 
   <h2>Si cette page change</h2>
   <p>Je te préviendrai dans dashu avant tout changement important.</p>
-  <p>Serveur hébergé chez moi, <strong>[À REMPLIR : lieu du serveur — Antoine suggère « en France » seulement si c'est vrai ; sinon l'hébergeur et son pays]</strong>.</p>
+  <p>Serveur hébergé chez moi, <strong>en France</strong>.</p>
 </main>
 {% endblock %}
