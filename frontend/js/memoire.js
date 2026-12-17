@@ -358,11 +358,12 @@ function relax2D(L, rad, springs, rank) {
   L.a2 = P.map((p) => [p[0] * L.aspect, p[1]]);
 }
 
-/** Idem sur la sphère : le rayon vient de l'aire des disques (avec du mou) ; s'il ne suffit pas, la sphère grossit.
+/** Idem sur la sphère : le rayon vient de l'aire des disques (peu de mou : ils couvrent la sphère) ; s'il ne suffit
+ *  pas, la sphère grossit.
  *  Rend le rayon. */
 function relax3D(L, rad, springs, rank) {
   const ng = rad.length;
-  let R = Math.max(Math.sqrt((2.2 / 4) * rad.reduce((s, r) => s + r * r, 0)), 1.7 * Math.max(...rad));
+  let R = Math.max(Math.sqrt((1.4 / 4) * rad.reduce((s, r) => s + r * r, 0)), 1.4 * Math.max(...rad));
   let P;
   for (let tries = 0; tries < 10; tries += 1) {
     P = Array.from({ length: ng }, (_, g) => {
@@ -370,7 +371,10 @@ function relax3D(L, rad, springs, rank) {
       const r = Math.sqrt(Math.max(0, 1 - y * y));
       return [Math.cos(rank[g] * GOLD) * r * R, y * R, Math.sin(rank[g] * GOLD) * r * R];
     });
-    relax(P, 3, R, 120, rad, springs);
+    // Disques gonflés pour la répulsion : ensemble, ils pavent la sphère. Sans cela les ressorts entre constellations
+    // liées les tirent toutes d'un côté (rien ne repousse au-delà du contact) et l'autre moitié reste vide.
+    const f = Math.max(1, (2 * R) / Math.sqrt(rad.reduce((s, r) => s + r * r, 0)));
+    relax(P, 3, R, 120, rad.map((r) => r * f), springs);
     if (isClear(P, rad, L.S)) break;
     R *= 1.1;
   }

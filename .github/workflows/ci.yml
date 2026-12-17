@@ -105,7 +105,9 @@ jobs:
           fi
       # La disposition du graphe de la mémoire est une fonction pure : testée sans navigateur.
       - name: Test JS de la disposition du graphe
-        run: node tests/js/layout.mjs
+        run: |
+          node tests/js/layout.mjs
+          node tests/js/sphere.mjs
       # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
       - name: Test JS des liens de l'éditeur
         run: node tests/js/wikilinks.mjs
