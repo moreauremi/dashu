@@ -1185,6 +1185,14 @@ Exigences de l'avis RGPD du 16 décembre 2026 (mémoire `agent-antoine-rousseau-
 
 Les autres limites connues sont dans le README.
 
+## Récapitulatif du matin et modèles de notes : avancement (17 décembre 2026)
+
+SPEC : « Récapitulatif du matin et modèles de notes ». Les rappels de cours et de tâches existaient depuis le lot 7 : ce lot ajoute les retards au récapitulatif du matin et les modèles de notes.
+
+- [x] Récapitulatif du matin : « 3 tâches aujourd'hui, 1 en retard », rien s'il n'y a ni l'un ni l'autre, une fois par jour, coupé par l'interrupteur des tâches. Tests `le_recapitulatif_du_matin_compte_les_retards` (intégration) et `titre_du_recapitulatif_des_taches` (unitaire).
+- [x] Modèles de notes : trois d'origine, modèles du compte, `#cours` et `#date`, page `/notes/modeles`, menu « Depuis un modèle », `/add note %modèle`. Tests `tests/integration/modeles_notes.rs`.
+- [ ] Non vu dans un navigateur : le menu « Depuis un modèle » et la page `/notes/modeles` (HTML relu et testé seulement).
+
 ## Pour la grille d'évaluation
 
 - **Interventions** : une seule question posée (comment compiler, la machine n'ayant ni Rust, ni compilateur C, ni Docker). Rust et GCC ont été installés avec winget.

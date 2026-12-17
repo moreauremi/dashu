@@ -278,6 +278,12 @@ pub fn build_router(state: AppState) -> Router {
         // Notes
         .route("/notes", get(notes::list).post(notes::create))
         .route("/notes/new", get(notes::new_page))
+        .route(
+            "/notes/modeles",
+            get(notes::modeles::page).post(notes::modeles::save),
+        )
+        .route("/notes/modeles/supprimer", post(notes::modeles::delete))
+        .route("/notes/modeles/utiliser", post(notes::modeles::create))
         .route("/notes/{id}", get(notes::edit_page).post(notes::save))
         .route("/notes/{id}/live", get(notes::live::socket))
         .route("/notes/{id}/pin", post(notes::toggle_pin))

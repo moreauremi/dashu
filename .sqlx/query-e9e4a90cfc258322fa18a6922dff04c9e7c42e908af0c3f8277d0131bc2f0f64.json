@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM tasks\n                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)\n                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)\n                     AND done = 0 AND due_date < ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e9e4a90cfc258322fa18a6922dff04c9e7c42e908af0c3f8277d0131bc2f0f64"
+}

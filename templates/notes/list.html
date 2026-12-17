@@ -15,9 +15,22 @@
   {% else %}
   <h1>Notes</h1>
   {% endif %}
-  <form method="post" action="/notes">
-    <button class="btn btn-primary" type="submit">{{ crate::assets::icon("plus")|safe }}<span>Nouvelle note</span></button>
-  </form>
+  <div class="files-actions">
+    <form method="post" action="/notes">
+      <button class="btn btn-primary" type="submit">{{ crate::assets::icon("plus")|safe }}<span>Nouvelle note</span></button>
+    </form>
+    <button class="btn" type="button" popovertarget="pm-modeles">{{ crate::assets::icon("notes")|safe }}<span>Depuis un modèle</span></button>
+    <div id="pm-modeles" class="pop-menu" popover aria-label="Modèles de notes">
+      {% for name in templates %}
+      <form method="post" action="/notes/modeles/utiliser">
+        <input type="hidden" name="name" value="{{ name }}">
+        <button type="submit">{{ name }}</button>
+      </form>
+      {% endfor %}
+      <div class="pop-sep" role="separator"></div>
+      <a href="/notes/modeles">Gérer les modèles</a>
+    </div>
+  </div>
 </header>
 
 {#- Recherche au fil de la frappe : htmx redemande la page et n'en garde que

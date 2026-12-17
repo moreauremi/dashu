@@ -1,0 +1,50 @@
+{% extends "layout.html" %}
+{% block title %}Modèles de notes · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+<header class="page-head">
+  <h1>Modèles de notes</h1>
+  <a class="btn" href="/notes">Retour aux notes</a>
+</header>
+<p class="hint">Un modèle est un texte Markdown qui sert de départ à une note. <code>#date</code> devient la date du jour et <code>#cours</code> la matière du cours en cours ; la première ligne <code># Titre</code> donne son titre à la note. « Nouvelle note » propose les modèles sur la page Notes, et la barre de commandes les prend avec <code>/add note %cours</code>.</p>
+
+{% for template in templates %}
+<section class="card" aria-labelledby="m-{{ loop.index }}">
+  <header class="card-head"><h2 id="m-{{ loop.index }}">{{ template.name }}</h2>{% if !template.custom %}<span class="muted">modèle d'origine</span>{% endif %}</header>
+  <div class="card-body">
+    <form class="stack" method="post" action="/notes/modeles">
+      <input type="hidden" name="name" value="{{ template.name }}">
+      <label class="field">
+        <span class="field-label">Texte du modèle</span>
+        <textarea name="body_md" rows="10" maxlength="{{ body_max }}" spellcheck="false">{{ template.body_md }}</textarea>
+      </label>
+      <div class="files-actions">
+        <button class="btn btn-primary" type="submit">Enregistrer</button>
+      </div>
+    </form>
+    {% if template.custom %}
+    <form method="post" action="/notes/modeles/supprimer"{% if !template.restores %} hx-confirm="Supprimer ce modèle ?"{% endif %}>
+      <input type="hidden" name="name" value="{{ template.name }}">
+      <button class="btn" type="submit">{% if template.restores %}Rétablir le modèle d'origine{% else %}Supprimer{% endif %}</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endfor %}
+
+<section class="card" aria-labelledby="m-new">
+  <header class="card-head"><h2 id="m-new">Nouveau modèle</h2></header>
+  <div class="card-body">
+    <form class="stack" method="post" action="/notes/modeles">
+      <label class="field">
+        <span class="field-label">Nom</span>
+        <input type="text" name="name" maxlength="{{ name_max }}" required autocomplete="off">
+      </label>
+      <label class="field">
+        <span class="field-label">Texte du modèle</span>
+        <textarea name="body_md" rows="8" maxlength="{{ body_max }}" spellcheck="false" placeholder="# #cours du #date&#10;&#10;## Notions"></textarea>
+      </label>
+      <div><button class="btn btn-primary" type="submit">Créer le modèle</button></div>
+    </form>
+  </div>
+</section>
+{% endblock %}

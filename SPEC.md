@@ -4167,3 +4167,28 @@ Ajoutée après coup pour la règle « SPEC d'abord » ; le suivi est dans `STAT
 ## Hors de ce lot
 
 Page « Confidentialité » et durée de conservation des journaux.
+
+# dashu — Récapitulatif du matin et modèles de notes (17 décembre 2026)
+
+Demandé par Rémi : des rappels par notifications web, et des modèles de notes. Les rappels de cours et de tâches existent depuis le lot 7 (« Rappels sur l'iPhone ») : ce lot n'ajoute que ce qui manquait.
+
+## Fonctionnement
+
+- **Rappels (déjà en place, inchangés).** Les événements de l'agenda et les cours des agendas iCal sont rappelés 5, 10, 15, 30 ou 60 minutes avant (15 pour les événements, cours coupés par défaut), une fois chacun (`push_sent`, qui survit à un redémarrage). Un compte sans appareil abonné ne reçoit rien : les rappels ne changent donc rien tant qu'il n'a pas activé les notifications sur un appareil. Chaque type a son interrupteur dans Réglages › Notifications.
+- **Récapitulatif du matin (ajout).** À l'heure choisie (8 h par défaut, heure de Paris), une notification : « 3 tâches aujourd'hui, 1 en retard » (« 2 tâches en retard » s'il n'y a que des retards). Une tâche en retard : non faite, échéance avant aujourd'hui, dans un espace non archivé. Rien ne part s'il n'y a ni tâche du jour ni retard. Une fois par jour.
+- **Modèles de notes.** Un nom et du Markdown, par compte (table `note_templates`, migration 0042, effacée avec le compte). `#date` et `#cours` sont remplacés par `commands::expand` (`#cours` refusé hors d'un cours) ; la première ligne `# Titre` est le titre de la note. Trois modèles d'origine, dans le code : « Cours », « Réunion », « Fiche E5 » ; un modèle du compte de même nom (sans tenir compte des majuscules) les remplace, et le supprimer rend l'original. Page `/notes/modeles` (créer, modifier, supprimer), menu « Depuis un modèle » sur la page Notes, et `/add note [titre] [@espace] [%modèle]` dans la barre (le signe `%` suit `@espace` et `+jour` ; un titre tapé remplace celui du modèle).
+
+## Sécurité
+
+- Un modèle est le texte de son compte : jamais lu par un autre, nom de 60 caractères et texte de 20 000 octets au plus, 30 modèles par compte. Le texte d'un modèle est du Markdown ordinaire, nettoyé à l'affichage comme toute note.
+- Le récapitulatif ne contient que des titres de tâches des espaces auxquels le compte a accès.
+
+## Critères d'acceptation
+
+- [ ] Le récapitulatif compte les tâches du jour et les retards (hors tâches faites), ne part pas avant l'heure choisie, une seule fois par jour, pas quand l'interrupteur est coupé, pas pour un compte sans appareil. Test `le_recapitulatif_du_matin_compte_les_retards`
+- [ ] Trois modèles d'origine ; un modèle du compte les remplace et le supprimer les rend ; un autre compte ne voit ni n'utilise ni ne supprime un modèle ; nom, taille et nombre bornés. Tests `tests/integration/modeles_notes.rs`
+- [ ] `/add note %modèle` complète, crée la note avec le bon titre et texte, refuse un modèle inconnu, deux modèles ou `#cours` hors d'un cours
+
+## Hors de ce lot
+
+Rappel par tâche, heures calmes, récap du soir (voir « Lot 4 — Rappels avancés »). Pas de modèle proposé par « Nouvelle note » dans la barre latérale ni par `N` : ils créent une note vide.

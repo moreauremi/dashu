@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM note_templates WHERE user_id = ? AND name = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c3339f3fc8609c8b785f2869ba9731de6e0603c7eb514e36f6929cf55b01df4d"
+}

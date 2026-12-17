@@ -361,6 +361,21 @@ async fn claim(db: &SqlitePool, user: i64, key: &str, now: i64) -> sqlx::Result<
         == 1)
 }
 
+/// Titre du récapitulatif du matin : « 3 tâches aujourd'hui, 1 en retard ».
+/// Rien (`None`) quand il n'y a ni tâche du jour ni tâche en retard.
+fn tasks_title(today: usize, late: i64) -> Option<String> {
+    let plural = |n: i64| if n > 1 { "tâches" } else { "tâche" };
+    match (today as i64, late) {
+        (0, 0) => None,
+        (0, late) => Some(format!("{late} {} en retard", plural(late))),
+        (today, 0) => Some(format!("{today} {} aujourd'hui", plural(today))),
+        (today, late) => Some(format!(
+            "{today} {} aujourd'hui, {late} en retard",
+            plural(today)
+        )),
+    }
+}
+
 fn hhmm(ts: i64) -> String {
     time::paris(ts).format("%H:%M").to_string()
 }
@@ -426,11 +441,17 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             )
             .fetch_all(db)
             .await?;
-            if !titles.is_empty() {
-                let title = match titles.len() {
-                    1 => "1 tâche pour aujourd'hui".to_string(),
-                    n => format!("{n} tâches pour aujourd'hui"),
-                };
+            let late = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!: i64" FROM tasks
+                   WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                     AND space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL)
+                     AND done = 0 AND due_date < ?2"#,
+                user.id,
+                today_iso
+            )
+            .fetch_one(db)
+            .await?;
+            if let Some(title) = tasks_title(titles.len(), late) {
                 let payload = Payload {
                     title,
                     body: titles.join(" · "),
@@ -961,6 +982,19 @@ mod tests {
         );
         assert!(
             check_endpoint("http://127.0.0.1:4001/p", &["http://127.0.0.1:4000".into()]).is_err()
+        );
+    }
+
+    #[test]
+    fn titre_du_recapitulatif_des_taches() {
+        assert_eq!(tasks_title(0, 0), None);
+        assert_eq!(tasks_title(1, 0).unwrap(), "1 tâche aujourd'hui");
+        assert_eq!(tasks_title(3, 0).unwrap(), "3 tâches aujourd'hui");
+        assert_eq!(tasks_title(0, 2).unwrap(), "2 tâches en retard");
+        assert_eq!(tasks_title(0, 1).unwrap(), "1 tâche en retard");
+        assert_eq!(
+            tasks_title(3, 1).unwrap(),
+            "3 tâches aujourd'hui, 1 en retard"
         );
     }
 

@@ -11,6 +11,7 @@
 pub mod export;
 pub mod live;
 pub mod markdown;
+pub mod modeles;
 
 use std::collections::HashMap;
 
@@ -102,6 +103,8 @@ struct ListPage {
     here: String,
     /// Notes est affiché ici : le bouton « Écrire la première » y a un sens.
     tool: bool,
+    /// Noms des modèles de notes, pour « Depuis un modèle ».
+    templates: Vec<String>,
 }
 
 /// Ajoute le dossier ouvert à une adresse de la liste.
@@ -258,6 +261,11 @@ pub async fn list(
         folder: folder_info,
         dossier,
         tool: ctx.tools.is_shown("notes"),
+        templates: modeles::list(&state.db, user)
+            .await?
+            .into_iter()
+            .map(|t| t.name)
+            .collect(),
         q,
         tag,
         groups,

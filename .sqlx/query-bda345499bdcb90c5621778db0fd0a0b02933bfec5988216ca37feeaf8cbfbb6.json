@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO note_templates (user_id, name, body_md, created_at) VALUES (?, ?, ?, ?)\n         ON CONFLICT (user_id, name) DO UPDATE SET body_md = excluded.body_md",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "bda345499bdcb90c5621778db0fd0a0b02933bfec5988216ca37feeaf8cbfbb6"
+}

@@ -670,7 +670,7 @@ async fn les_reglages_au_clavier() {
 // ---------------------------------------------------------------------
 
 /// Un cours qui a commencé il y a dix minutes, dans l'agenda d'École.
-async fn course_now(app: &TestApp, title: &str) {
+pub(crate) async fn course_now(app: &TestApp, title: &str) {
     let now = dashu::time::now();
     let source: i64 = sqlx::query_scalar(
         "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at)

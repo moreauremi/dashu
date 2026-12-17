@@ -5,7 +5,7 @@
 //! Ce qui dépend de la page (une note ou un fichier ouvert) et du compte
 //! (ses espaces, ses tâches du jour, ses tags) y est déjà résolu.
 
-use super::{Action, Arg, Choice, Mode, Node, Vars, day_choices, space_choices};
+use super::{Action, Arg, Choice, Mode, Node, Vars, day_choices, space_choices, template_choices};
 use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::tools::{self, Conversion};
@@ -115,6 +115,13 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
         with_vars(options)
     };
 
+    let note_options = {
+        let mut options = spaces("@");
+        let templates = notes::modeles::list(&state.db, ctx.user.id).await?;
+        options.extend(template_choices(&templates));
+        options
+    };
+
     let mut tree = vec![
         Node::new("help", "Toutes les commandes", Action::Help).aliases(&["aide"]),
         Node::group(
@@ -181,7 +188,8 @@ pub async fn tree(ctx: &Ctx, state: &AppState, opened: &Opened) -> AppResult<Vec
                         .values(task_options),
                     ),
                 Node::new("note", "Créer une note", Action::AddNote).arg(
-                    Arg::new(Mode::Free, "[titre] [@espace]", false).values(with_vars(spaces("@"))),
+                    Arg::new(Mode::Free, "[titre] [@espace] [%modèle]", false)
+                        .values(with_vars(note_options)),
                 ),
                 {
                     let file = Node::new("file", "Envoyer un fichier", Action::AddFile)

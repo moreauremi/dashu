@@ -346,14 +346,18 @@ pub fn resolve<'a>(tree: &'a [Node], line: &'a str) -> Result<Resolved<'a>, Stri
 }
 
 /// Texte libre d'un argument, séparé de ses options : `@ecole` (un espace)
-/// et, si `days`, `+demain` (un jour). « Réviser @ecole » -> (« Réviser »,
-/// [ecole], []).
-fn split_options(arg: &str, days: bool) -> (String, Vec<&str>, Vec<&str>) {
+/// et, si `extra` est donné, les mots qui commencent par ce signe (`+demain`
+/// pour un jour, `%cours` pour un modèle de note). « Réviser @ecole » ->
+/// (« Réviser », [ecole], []).
+fn split_options(arg: &str, extra: Option<char>) -> (String, Vec<&str>, Vec<&str>) {
     let (mut words, mut at, mut plus) = (Vec::new(), Vec::new(), Vec::new());
     for word in arg.split_whitespace() {
-        match (word.strip_prefix('@'), word.strip_prefix('+')) {
+        match (
+            word.strip_prefix('@'),
+            extra.and_then(|c| word.strip_prefix(c)),
+        ) {
             (Some(space), _) if !space.is_empty() => at.push(space),
-            (_, Some(day)) if days && !day.is_empty() => plus.push(day),
+            (_, Some(value)) if !value.is_empty() => plus.push(value),
             _ => words.push(word),
         }
     }
@@ -385,12 +389,24 @@ fn space_words(spaces: &[Space]) -> Vec<(String, &Space)> {
 /// L'espace que désigne un mot : son nom en entier (accents, majuscules et
 /// espaces ignorés), sinon le seul dont le nom commence par ce mot.
 fn find_space<'a>(spaces: &'a [Space], typed: &str) -> Result<&'a Space, String> {
+    find_word(space_words(spaces), typed, "Espace")
+}
+
+/// Le modèle de note que désigne un mot, de la même façon (`%fiche-e5`).
+fn find_template<'a>(
+    templates: &'a [crate::notes::modeles::Modele],
+    typed: &str,
+) -> Result<&'a crate::notes::modeles::Modele, String> {
+    let words = templates.iter().map(|t| (space_word(&t.name), t)).collect();
+    find_word(words, typed, "Modèle")
+}
+
+fn find_word<'a, T>(words: Vec<(String, &'a T)>, typed: &str, what: &str) -> Result<&'a T, String> {
     let typed = space_word(typed);
-    let words = space_words(spaces);
-    if let Some((_, space)) = words.iter().find(|(w, _)| *w == typed) {
-        return Ok(space);
+    if let Some((_, item)) = words.iter().find(|(w, _)| *w == typed) {
+        return Ok(item);
     }
-    let matching: Vec<&(String, &Space)> = words
+    let matching: Vec<&(String, &T)> = words
         .iter()
         .filter(|(w, _)| w.starts_with(&typed))
         .collect();
@@ -403,7 +419,7 @@ fn find_space<'a>(spaces: &'a [Space], typed: &str) -> Result<&'a Space, String>
     };
     match matching.as_slice() {
         [only] => Ok(only.1),
-        [] => Err(format!("Espace inconnu : {typed}. Possible : {}.", all())),
+        [] => Err(format!("{what} inconnu : {typed}. Possible : {}.", all())),
         many => Err(format!(
             "« {typed} » peut être : {}.",
             many.iter()
@@ -418,6 +434,15 @@ fn find_space<'a>(spaces: &'a [Space], typed: &str) -> Result<&'a Space, String>
 /// `vie-de-famille`.
 fn space_word(name: &str) -> String {
     fold(name).split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// Valeurs proposées pour choisir un modèle de note (`%cours`), avec son
+/// vrai nom en aide.
+fn template_choices(templates: &[crate::notes::modeles::Modele]) -> Vec<Choice> {
+    templates
+        .iter()
+        .map(|t| Choice::new(format!("%{}", space_word(&t.name)), t.name.clone()))
+        .collect()
 }
 
 /// Valeurs proposées pour choisir un espace (ceux que garde `keep`),
@@ -913,11 +938,11 @@ mod tests {
     #[test]
     fn options_d_un_argument() {
         assert_eq!(
-            split_options("Réviser  @ecole le DM +demain", true),
+            split_options("Réviser  @ecole le DM +demain", Some('+')),
             ("Réviser le DM".to_string(), vec!["ecole"], vec!["demain"])
         );
-        assert_eq!(split_options("1 +1 @ecole", false).0, "1 +1");
-        assert_eq!(split_options("a @ + b", true).0, "a @ + b");
+        assert_eq!(split_options("1 +1 @ecole", None).0, "1 +1");
+        assert_eq!(split_options("a @ + b", Some('+')).0, "a @ + b");
     }
 
     #[test]

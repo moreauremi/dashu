@@ -17,7 +17,8 @@ use serde::Deserialize;
 
 use super::catalogue::{self, Opened};
 use super::{
-    Action, Vars, expand, find_by_title, find_space, fold, parse_day, resolve, split_options,
+    Action, Vars, expand, find_by_title, find_space, find_template, fold, parse_day, resolve,
+    split_options,
 };
 use crate::AppState;
 use crate::auth::session::{ACTIVE_SPACE, Ctx};
@@ -100,7 +101,7 @@ pub async fn run(
             follow(response, &slug)
         }
         Action::AddTask => {
-            let (title, at, plus) = split_options(&arg, true);
+            let (title, at, plus) = split_options(&arg, Some('+'));
             let space = option_space(&ctx, &at)?;
             let due = match plus.as_slice() {
                 [] => today,
@@ -127,9 +128,27 @@ pub async fn run(
             go(&page, &here)
         }
         Action::AddNote => {
-            let (title, at, _) = split_options(&arg, false);
+            let (title, at, model) = split_options(&arg, Some('%'));
             let space = option_space(&ctx, &at)?;
-            let id = notes::create_note(&state.db, ctx.user.id, space.id, &title).await?;
+            let id = match model.as_slice() {
+                [] => notes::create_note(&state.db, ctx.user.id, space.id, &title).await?,
+                [word] => {
+                    let templates = notes::modeles::list(&state.db, ctx.user.id).await?;
+                    let template = find_template(&templates, word).map_err(refuse)?;
+                    let vars = Vars::now(&ctx, &state).await?;
+                    notes::modeles::create_from(
+                        &state.db,
+                        ctx.user.id,
+                        space.id,
+                        &title,
+                        template,
+                        &vars,
+                    )
+                    .await?
+                    .map_err(refuse)?
+                }
+                _ => return Err(refuse("Un seul modèle à la fois.")),
+            };
             go(&format!("/notes/{id}"), &space.slug)
         }
         Action::Move => {
@@ -388,7 +407,7 @@ async fn add_space(ctx: Ctx, state: AppState, name: String, here: &str) -> AppRe
 
 /// `/add agenda <url> [@espace] [nom]`, comme le formulaire de Réglages.
 async fn add_agenda(ctx: Ctx, state: AppState, arg: &str, here: &str) -> AppResult<Response> {
-    let (rest, at, _) = split_options(arg, false);
+    let (rest, at, _) = split_options(arg, None);
     let mut words = rest.split_whitespace();
     let url = words
         .next()

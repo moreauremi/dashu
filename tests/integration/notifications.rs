@@ -252,6 +252,74 @@ async fn un_rappel_part_une_seule_fois() {
 }
 
 #[tokio::test]
+async fn le_recapitulatif_du_matin_compte_les_retards() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (origin, got) = fake_service(&app).await;
+    let mut phone = device();
+    subscribe(&mut alice, &format!("{origin}/alice"), &phone).await;
+
+    let today = time::paris_date(time::now());
+    let now = time::day_start(today) + 12 * 3600;
+    let iso = |date: chrono::NaiveDate| date.format("%Y-%m-%d").to_string();
+    let alice_id = app.user_id(ALICE).await;
+    let perso = app.space_id(ALICE, "perso").await;
+    // Une tâche aujourd'hui, deux en retard, une en retard déjà faite (non comptée).
+    for (title, due, done) in [
+        ("Rendre le TP", iso(today), 0),
+        ("Réviser le DS", iso(today - chrono::Days::new(1)), 0),
+        ("Appeler le stage", iso(today - chrono::Days::new(3)), 0),
+        ("Déjà fait", iso(today - chrono::Days::new(2)), 1),
+    ] {
+        sqlx::query(
+            "INSERT INTO tasks (user_id, space_id, title, due_date, done, created_at) VALUES (?, ?, ?, ?, ?, 0)",
+        )
+        .bind(alice_id)
+        .bind(perso)
+        .bind(title)
+        .bind(due)
+        .bind(done)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
+    let title_of = |phone: &mut Device, n: usize| {
+        let body = got.lock().unwrap()[n].2.clone();
+        decrypt(phone, &body)["title"].as_str().unwrap().to_string()
+    };
+
+    // Avant l'heure choisie (8 h) : rien.
+    dashu::push::remind(&app.state, time::day_start(today) + 7 * 3600)
+        .await
+        .unwrap();
+    assert!(got.lock().unwrap().is_empty());
+    dashu::push::remind(&app.state, now).await.unwrap();
+    assert_eq!(got.lock().unwrap().len(), 1);
+    assert_eq!(title_of(&mut phone, 0), "1 tâche aujourd'hui, 2 en retard");
+    // Une fois par jour.
+    dashu::push::remind(&app.state, now + 60).await.unwrap();
+    assert_eq!(got.lock().unwrap().len(), 1);
+    // Le lendemain, plus rien du jour mais trois tâches en retard.
+    dashu::push::remind(&app.state, now + 24 * 3600)
+        .await
+        .unwrap();
+    assert_eq!(got.lock().unwrap().len(), 2);
+    assert_eq!(title_of(&mut phone, 1), "3 tâches en retard");
+
+    // Interrupteur des tâches coupé : rien le surlendemain, même en retard.
+    alice
+        .post(
+            "/settings/notifications/rappels",
+            &[("tasks_hour", ""), ("events", "15"), ("courses", "0")],
+        )
+        .await;
+    dashu::push::remind(&app.state, now + 48 * 3600)
+        .await
+        .unwrap();
+    assert_eq!(got.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn un_appareil_disparu_est_efface() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
