@@ -647,10 +647,12 @@ html {
 }
 
 /* Changement d'espace : le contenu glisse vers le côté du balayage (ou du
-   bouton cliqué dans l'île), au lieu du simple fondu. */
+   bouton cliqué dans l'île), au lieu du simple fondu. L'ancien part vite et de
+   moins loin (24 px, --fast), le nouveau arrive de 48 px en --enter : peu de
+   contenu superposé. */
 @keyframes slide-out-left {
   to {
-    transform: translateX(-48px);
+    transform: translateX(-24px);
     opacity: 0;
   }
 }
@@ -664,7 +666,7 @@ html {
 
 @keyframes slide-out-right {
   to {
-    transform: translateX(48px);
+    transform: translateX(24px);
     opacity: 0;
   }
 }
@@ -677,7 +679,7 @@ html {
 }
 
 :root[data-slide="next"]::view-transition-old(root) {
-  animation: slide-out-left var(--enter) var(--ease) both;
+  animation: slide-out-left var(--fast) var(--ease) both;
 }
 
 :root[data-slide="next"]::view-transition-new(root) {
@@ -685,7 +687,7 @@ html {
 }
 
 :root[data-slide="prev"]::view-transition-old(root) {
-  animation: slide-out-right var(--enter) var(--ease) both;
+  animation: slide-out-right var(--fast) var(--ease) both;
 }
 
 :root[data-slide="prev"]::view-transition-new(root) {
