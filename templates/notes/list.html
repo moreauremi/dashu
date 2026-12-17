@@ -53,11 +53,12 @@
   {% if groups.is_empty() %}
     {% if q.is_empty() && tag.is_none() && folder.is_none() %}
     <div class="empty-state">
+      {{ crate::assets::icon("notes")|safe }}
       <p>{% if overview && !only %}Aucune note, dans aucun espace{% else %}Aucune note dans l'espace {{ shell.active.name }}{% endif %}</p>
       {% if tool %}<a class="btn" href="/notes/new">Écrire la première</a>{% endif %}
     </div>
     {% else %}
-    <div class="empty-state"><p>Aucune note ne correspond</p></div>
+    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucune note ne correspond : change la recherche ou retire le filtre.</p></div>
     {% endif %}
   {% else %}
   {#- Une section par dossier du premier niveau (SPEC, « Dossiers ») ; sans
