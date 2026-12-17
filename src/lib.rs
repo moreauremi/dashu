@@ -530,13 +530,16 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/settings/donnees/export.zip", get(export::download))
         // Suppression de compte : sur le site seulement (jamais l'API ni MCP).
+        // Les POST redemandent le mot de passe : même limiteur que la connexion.
         .route(
             "/settings/donnees/supprimer",
-            get(settings::suppression::own_page).post(settings::suppression::own_delete),
+            get(settings::suppression::own_page)
+                .merge(post(settings::suppression::own_delete).layer(login_limit())),
         )
         .route(
             "/settings/instance/comptes/{id}/supprimer",
-            get(settings::suppression::admin_page).post(settings::suppression::admin_delete),
+            get(settings::suppression::admin_page)
+                .merge(post(settings::suppression::admin_delete).layer(login_limit())),
         )
         .route(
             "/settings/sessions/{id}/revoke",
@@ -561,7 +564,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sw.js", get(push::service_worker))
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/visite", post(settings::profile::visite_vue))
-        .route("/settings/password", post(settings::set_password))
+        .route(
+            "/settings/password",
+            post(settings::set_password).layer(login_limit()),
+        )
         // Réglages › Instance, pour l'administrateur
         .route(
             "/settings/instance/address",

@@ -410,6 +410,27 @@ async fn jeton_csrf_et_mot_de_passe_exiges() {
     assert!(!exists(&app, BOB).await);
 }
 
+/// Le mot de passe redemandé est limité comme la connexion (même limiteur,
+/// par adresse IP) : trop d'essais, et même le bon mot de passe est refusé.
+#[tokio::test]
+async fn trop_d_essais_de_mot_de_passe_bloquent_la_suppression() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let mut bloque = false;
+    for _ in 0..6 {
+        let r = bob.post(OWN, &[("password", "mauvais mot de passe")]).await;
+        if r.status == StatusCode::TOO_MANY_REQUESTS {
+            assert!(r.body.contains("Trop de tentatives"));
+            bloque = true;
+            break;
+        }
+    }
+    assert!(bloque);
+    let r = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(exists(&app, BOB).await);
+}
+
 #[tokio::test]
 async fn un_compte_google_connecte_depuis_plus_de_10_minutes_est_refuse() {
     use tower_sessions::SessionStore;

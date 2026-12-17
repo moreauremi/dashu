@@ -472,6 +472,39 @@ async fn le_changement_d_espace_filtre_le_contenu() {
     assert_eq!(response.location(), "/e/taff/");
 }
 
+/// Le mot de passe actuel redemandé est limité comme la connexion : trop
+/// d'essais, et même le bon mot de passe est refusé (le mot de passe ne change pas).
+#[tokio::test]
+async fn trop_d_essais_du_mot_de_passe_actuel_bloquent_le_changement() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let nouveau = "un nouveau mot de passe solide";
+    let formulaire =
+        |actuel: &'static str| [("current", actuel), ("new", nouveau), ("confirm", nouveau)];
+    let mut bloque = false;
+    for _ in 0..6 {
+        let r = alice.post("/settings/password", &formulaire("faux")).await;
+        if r.status == StatusCode::TOO_MANY_REQUESTS {
+            assert!(r.body.contains("Trop de tentatives"));
+            bloque = true;
+            break;
+        }
+    }
+    assert!(bloque);
+    let r = alice
+        .post("/settings/password", &formulaire(PASSWORD))
+        .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    // Le mot de passe n'a pas changé : l'ancien marche encore (autre adresse).
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE email = ?")
+            .bind(ALICE)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert!(dashu::auth::password::verify(PASSWORD.to_string(), hash).await);
+}
+
 #[tokio::test]
 async fn changement_de_mot_de_passe() {
     let app = TestApp::new().await;
