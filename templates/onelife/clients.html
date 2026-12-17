@@ -73,7 +73,7 @@
 <p class="muted gantt-title">{{ nav.title }}</p>
 {% if let Some(g) = gantt %}
 {% if g.lines.is_empty() %}
-<div class="empty-state"><p>{% if total == 0 %}Aucun client pour l'instant{% else %}Aucune journée sur cette période{% endif %}</p></div>
+<div class="empty-state">{{ crate::assets::icon("users")|safe }}<p>{% if total == 0 %}Aucun client pour l'instant{% else %}Aucune journée sur cette période{% endif %}</p></div>
 {% else %}
 {% include "onelife/_gantt.html" %}
 {% endif %}
@@ -93,11 +93,12 @@
   {% if rows.is_empty() %}
     {% if total == 0 %}
     <div class="empty-state">
+      {{ crate::assets::icon("users")|safe }}
       <p>Aucun client pour l'instant</p>
       <p class="muted">« Nouveau client » crée son dossier dans {{ folder_label }}, ou crée un dossier dans Fichiers.</p>
     </div>
     {% else %}
-    <div class="empty-state"><p>Aucun client ne correspond</p></div>
+    <div class="empty-state">{{ crate::assets::icon("search")|safe }}<p>Aucun client ne correspond : change la recherche.</p></div>
     {% endif %}
   {% else %}
   <ul class="client-list" role="list">

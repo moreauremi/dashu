@@ -35,6 +35,7 @@
   {{ crate::assets::icon("check")|safe }}
   {% if filtered %}
   <p>Aucun audit pour ce client</p>
+  <a class="btn btn-primary" href="{{ new_url }}">Commencer un audit</a>
   {% else %}
   <p>Aucun audit pour l'instant</p>
   <p class="muted">Commence un audit : une note pour prendre tes notes chez le client, puis l'IA en tire le document d'après un modèle.</p>
