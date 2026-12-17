@@ -633,7 +633,7 @@ pub async fn set_password(
         return Ok(back());
     }
     if form.new != form.confirm {
-        ctx.flash_error("Les deux saisies du nouveau mot de passe ne correspondent pas.")
+        ctx.flash_error("Les deux mots de passe ne correspondent pas.")
             .await?;
         return Ok(back());
     }

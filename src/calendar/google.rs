@@ -239,7 +239,7 @@ async fn link(state: &AppState, user: i64, code: &str, verifier: &str) -> Result
         .map_err(|e| format!("Google ne répond pas : {e}"))?;
     if !response.status().is_success() {
         tracing::warn!(status = %response.status(), "échange du code Google Agenda refusé");
-        return Err("Google a refusé la connexion : réessaie".into());
+        return Err("Google a refusé la connexion : réessaie dans un instant.".into());
     }
     let tokens: TokenResponse = response
         .json()
@@ -248,11 +248,11 @@ async fn link(state: &AppState, user: i64, code: &str, verifier: &str) -> Result
     // L'écran de Google laisse décocher la permission : sans elle, rien à faire.
     if !tokens.scope.split(' ').any(|s| s == CALENDAR_SCOPE) {
         return Err(
-            "La permission de gérer les événements n'a pas été accordée : reconnecte Google Agenda en la cochant".into(),
+            "La permission de gérer les événements n'a pas été accordée : reconnecte Google Agenda en la cochant.".into(),
         );
     }
     let Some(refresh) = tokens.refresh_token else {
-        return Err("Google n'a pas donné d'accès durable : réessaie".into());
+        return Err("Google n'a pas donné d'accès durable : réessaie dans un instant.".into());
     };
     let email = state
         .http

@@ -923,8 +923,10 @@ pub async fn generate(
         ));
     }
     if ai.key.is_none() {
-        ctx.flash_error("IA non configurée : rien n'est envoyé (README, « IA de 1Life »).")
-            .await?;
+        ctx.flash_error(
+            "L'IA n'est pas configurée sur ce serveur : rien n'est envoyé. Demande à l'administrateur de suivre le README, « IA de 1Life ».",
+        )
+        .await?;
         return Ok(page);
     }
     let all = folders::all(&state.db, user).await?;

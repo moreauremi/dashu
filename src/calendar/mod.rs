@@ -375,8 +375,10 @@ pub async fn refresh(
         (0, _) => {}
         (_, 0) => ctx.flash_ok("Agenda à jour").await?,
         _ => {
-            ctx.flash_error("La synchro a échoué : la dernière version connue reste affichée.")
-                .await?
+            ctx.flash_error(
+                "La synchro a échoué : la dernière version connue reste affichée. Réessaie plus tard ; le détail est dans Réglages › Agenda.",
+            )
+            .await?
         }
     }
 

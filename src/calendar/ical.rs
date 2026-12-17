@@ -34,7 +34,7 @@ pub struct ParsedEvent {
 /// Analyse le texte d'un fichier .ics.
 pub fn parse(text: &str) -> Result<Vec<ParsedEvent>, String> {
     if !text.contains("BEGIN:VCALENDAR") {
-        return Err("ce n'est pas un calendrier iCal (BEGIN:VCALENDAR absent)".into());
+        return Err("ce lien n'est pas un calendrier iCal (BEGIN:VCALENDAR absent)".into());
     }
     let calendar: Calendar = text
         .parse()

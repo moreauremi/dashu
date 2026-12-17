@@ -186,7 +186,7 @@ pub fn validate_url(input: &str) -> Result<String, &'static str> {
     }
 
     if url.scheme() != "https" {
-        return Err("L'URL doit commencer par https://");
+        return Err("Le lien doit commencer par https://.");
     }
     let local = match url.host() {
         Some(Host::Domain(domain)) => {
@@ -202,7 +202,7 @@ pub fn validate_url(input: &str) -> Result<String, &'static str> {
         None => true,
     };
     if local {
-        return Err("Cette adresse pointe vers le réseau local : elle n'est pas acceptée.");
+        return Err("Ce lien pointe vers le réseau local : il n'est pas accepté.");
     }
     Ok(url.to_string())
 }

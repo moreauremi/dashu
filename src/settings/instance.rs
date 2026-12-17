@@ -202,7 +202,7 @@ pub async fn set_google(
     }
     let (id, secret) = (form.client_id.trim(), form.client_secret.trim());
     if id.is_empty() || secret.is_empty() || id.len() > 300 || secret.len() > 300 {
-        ctx.flash_error("Il faut l'identifiant et le secret du client Google.")
+        ctx.flash_error("Renseigne l'identifiant et le secret du client Google.")
             .await?;
         return Ok(see_other(BACK));
     }
@@ -248,7 +248,7 @@ pub async fn add_email(
     }
     let stored = instance::load(&state.db, &state.config.session_secret).await?;
     if stored.allowed_emails.contains(&email) {
-        ctx.flash_ok(format!("{email} est déjà autorisée.")).await?;
+        ctx.flash_ok(format!("{email} est déjà autorisée")).await?;
         return Ok(see_other(BACK));
     }
     instance::allow(&state.db, &email, Some(ctx.user.id)).await?;
@@ -327,7 +327,7 @@ pub async fn set_portfolio(
     let token = form.token.trim();
     let stored = instance::load(&state.db, &state.config.session_secret).await?;
     if token.is_empty() && stored.portfolio.is_none() {
-        ctx.flash_error("Il faut le jeton « dashu » du pilote.")
+        ctx.flash_error("Colle le jeton « dashu » du pilote.")
             .await?;
         return Ok(see_other(BACK));
     }

@@ -272,7 +272,7 @@ fn validate(state: &AppState, form: &SetupForm) -> Result<Valid, &'static str> {
         return Err("Le mot de passe doit faire au moins 12 caractères.");
     }
     if form.password != form.password2 {
-        return Err("Les deux mots de passe ne sont pas identiques.");
+        return Err("Les deux mots de passe ne correspondent pas.");
     }
     let base_url = if state.config.from_env.base_url {
         None
@@ -290,7 +290,9 @@ fn validate(state: &AppState, form: &SetupForm) -> Result<Valid, &'static str> {
     ) {
         (true, _, _) | (false, true, true) => None,
         (false, false, false) => Some((id.to_string(), secret.to_string())),
-        _ => return Err("Pour Google, il faut l'identifiant et le secret, ou aucun des deux."),
+        _ => {
+            return Err("Pour Google, renseigne l'identifiant et le secret, ou ni l'un ni l'autre.");
+        }
     };
     Ok(Valid {
         email,

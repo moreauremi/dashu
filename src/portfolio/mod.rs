@@ -581,7 +581,7 @@ pub async fn edit(ctx: Ctx, State(state): State<AppState>, body: Bytes) -> AppRe
     let titre: String = field(&pairs, "titre").trim().chars().take(300).collect();
     let texte = textarea(field(&pairs, "texte"));
     if texte.chars().count() > MAX_DRAFT {
-        return back(&ctx, "", Err("Texte trop long.".into())).await;
+        return back(&ctx, "", Err("Texte trop long : raccourcis-le.".into())).await;
     }
     let Some(draft) = work.brouillon.as_mut() else {
         return Err(AppError::NotFound);
@@ -601,7 +601,7 @@ pub async fn edit(ctx: Ctx, State(state): State<AppState>, body: Bytes) -> AppRe
             }
             let passage: String = text[debut..fin].iter().collect();
             if passage.trim().is_empty() {
-                Err("Rien à reformuler.".to_string())
+                Err("Rien à reformuler : écris d'abord ce que tu en retiens.".to_string())
             } else if passage.chars().count() > MAX_TEXT {
                 Err(format!(
                     "Passage trop long ({MAX_TEXT} caractères au plus) : sélectionne une partie du texte."

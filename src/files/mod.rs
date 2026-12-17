@@ -1260,7 +1260,7 @@ pub(crate) async fn receive(
     }
     let Some(_busy) = BusyGuard::take(&state.uploads_busy, id) else {
         return Err(AppError::BadRequest(
-            "Un morceau de ce fichier est déjà en cours d'envoi.".into(),
+            "Un morceau de ce fichier est déjà en cours d'envoi : attends quelques secondes et réessaie.".into(),
         ));
     };
     let upload = sqlx::query!(

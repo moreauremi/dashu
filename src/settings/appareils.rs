@@ -214,7 +214,7 @@ pub async fn revoke(
     .ok_or(AppError::NotFound)?;
     if current_id(&ctx.session).as_deref() == Some(row.session_id.as_str()) {
         ctx.flash_error(
-            "C'est cet appareil : pour en sortir, « Se déconnecter » en bas de la barre latérale.",
+            "C'est l'appareil que tu utilises : pour le déconnecter, utilise l'icône « Se déconnecter » en bas de la barre latérale.",
         )
         .await?;
         return Ok(see_other(BACK));

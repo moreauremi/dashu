@@ -99,8 +99,10 @@ pub async fn error_pages(request: Request, next: Next) -> Response {
             let message = match status {
                 StatusCode::NOT_FOUND => "Cette page n'existe pas, ou plus.",
                 StatusCode::METHOD_NOT_ALLOWED => "Cette action n'est pas possible ici.",
-                StatusCode::PAYLOAD_TOO_LARGE => "Contenu trop volumineux.",
-                _ => "La requête n'a pas pu être traitée.",
+                StatusCode::PAYLOAD_TOO_LARGE => {
+                    "Ce contenu est trop volumineux : raccourcis-le et réessaie."
+                }
+                _ => "Cette demande n'a pas abouti. Recharge la page et réessaie.",
             };
             ErrorInfo {
                 status,

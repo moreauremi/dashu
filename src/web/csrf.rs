@@ -88,7 +88,11 @@ pub async fn protect(session: Session, request: Request, next: Next) -> AppResul
     let (parts, body) = request.into_parts();
     let bytes = axum::body::to_bytes(body, MAX_FORM_BYTES)
         .await
-        .map_err(|_| AppError::BadRequest("Formulaire trop volumineux.".into()))?;
+        .map_err(|_| {
+            AppError::BadRequest(
+                "Ce formulaire est trop volumineux : raccourcis ton texte et réessaie.".into(),
+            )
+        })?;
     let valid = form_urlencoded::parse(&bytes).any(|(key, value)| {
         key == FIELD && constant_time_eq(value.as_bytes(), expected.as_bytes())
     });
