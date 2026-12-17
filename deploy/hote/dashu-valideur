@@ -688,14 +688,15 @@ chercher_publication() {
 
 # ---------- La publication sur les réseaux sociaux ----------
 
-# construire_social <id> <cree> <expire> <octets de l'image> <compte> <reprise> :
+# construire_social <id> <cree> <expire> <octets de l'image> <compte> <instagram> <facebook> :
+# (reprise : instagram confirme|a-verifier, facebook echec|inconnu ; sinon deux chaînes vides)
 # la demande, en JSON compact sans fin de ligne, d'après social-texte.txt,
 # social-image.b64 et social-profil.b64. Le texte est montré entier sur
 # l'iPhone : un caractère suspect (RE_TEXTE_SUSPECT, hors fin de ligne,
 # tabulation et ZWJ), et pas de demande (le gardien les refuse déjà).
 construire_social() {
   jq -Rncj --arg id "$1" --argjson cree "$2" --argjson expire "$3" --argjson image "$4" \
-    --arg compte "$5" --argjson reprise "$6" --arg re "$RE_TEXTE_SUSPECT" \
+    --arg compte "$5" --arg ig "$6" --arg fb "$7" --arg re "$RE_TEXTE_SUSPECT" \
     --arg commit "$S" --rawfile t "$TRAVAIL/social-texte.txt" \
     --rawfile img "$TRAVAIL/social-image.b64" --rawfile profil "$TRAVAIL/social-profil.b64" '
     def propre: tostring | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]|\\p{Cf}"; "");
@@ -706,7 +707,7 @@ construire_social() {
         run: 0, depuis: "", actions: ["social"],
         commits: [], commits_total: 0, deploy: [], deploy_total: 0, lien: "",
         texte: $t, image_octets: $image, image: $img,
-        compte: $compte, profil: $profil, reprise: ($reprise == 1) }
+        compte: $compte, profil: $profil, reprise: (if $ig == "" then false else { instagram: $ig, facebook: $fb } end) }
   '
 }
 
@@ -731,7 +732,7 @@ lire_atelier() {
 # profil viennent du gardien (fichiers d'atelier-cles, que Claude ne peut pas
 # écrire) ; ils sont relus comme des données, et l'empreinte recalculée ici.
 chercher_social() {
-  local a aid e image n compte profil reprise L=()
+  local a aid e image n compte profil reprise ig fb L=()
   souhait_attend souhait-social || return 0
   a="$(actions_actives)"
   [ -z "$a" ] || [ "$a" = social ] || return 0
@@ -748,13 +749,15 @@ chercher_social() {
     return 0
   fi
   mapfile -t -n 6 L <"$TRAVAIL/social-apercu"
-  if ! [[ "${L[0]:-} ${L[1]:-} ${L[2]:-} ${L[3]:-} ${L[4]:-} ${L[5]:-}" =~ ^empreinte\ ([0-9a-f]{64})\ image\ ([1-9][0-9]{0,6})\ texte\ ([1-9][0-9]{0,4})\ compte\ ([A-Za-z0-9._]{1,30})\ profil\ (0|[1-9][0-9]{0,5})\ reprise\ ([01])$ ]]; then
+  if ! [[ "${L[0]:-} ${L[1]:-} ${L[2]:-} ${L[3]:-} ${L[4]:-} ${L[5]:-}" =~ ^empreinte\ ([0-9a-f]{64})\ image\ ([1-9][0-9]{0,6})\ texte\ ([1-9][0-9]{0,4})\ compte\ ([A-Za-z0-9._]{1,30})\ profil\ (0|[1-9][0-9]{0,5})\ reprise\ (0|1\ instagram\ (confirme|a-verifier)\ facebook\ (echec|inconnu))$ ]]; then
     journal "souhait-social : aperçu illisible"
     servir_social
     return 0
   fi
   e="${BASH_REMATCH[1]}" image="${BASH_REMATCH[2]}" n="${BASH_REMATCH[3]}"
-  compte="${BASH_REMATCH[4]}" profil="${BASH_REMATCH[5]}" reprise="${BASH_REMATCH[6]}"
+  compte="${BASH_REMATCH[4]}" profil="${BASH_REMATCH[5]}" ig="${BASH_REMATCH[7]}" fb="${BASH_REMATCH[8]}"
+  reprise=0
+  if [ -n "$ig" ]; then reprise=1; fi
   tail -n +7 "$TRAVAIL/social-apercu" >"$TRAVAIL/social-texte.txt"
   if [ "$n" -gt "$TEXTE_SOCIAL" ] || [ "$(taille "$TRAVAIL/social-texte.txt")" -ne "$n" ]; then
     journal "souhait-social : texte de l'aperçu coupé ou trop long"
@@ -791,7 +794,7 @@ chercher_social() {
     return 0
   fi
   S="$e"
-  deposer_demande souhait-social construire_social "$image" "$compte" "$reprise"
+  deposer_demande souhait-social construire_social "$image" "$compte" "$ig" "$fb"
 }
 
 # ---------- Les commandes ----------

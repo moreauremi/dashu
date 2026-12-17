@@ -2310,6 +2310,10 @@ class H(http.server.BaseHTTPRequestHandler):
             if parties.get("published") == b"false":
                 note("photo non publiee temporary=%s sha256=%s" % (parties.get("temporary", b"").decode(), hashlib.sha256(image).hexdigest()))
                 return self.envoyer(200, {"id": "333"})
+            if mode() == "fb-coupe":
+                note("photo publiee sans reponse")
+                self.close_connection = True
+                return
             if mode() == "fb-panne":
                 note("photo publiee refusee")
                 return self.envoyer(500, {"error": {"code": 2, "message": "panne de la page"}})
@@ -2326,6 +2330,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.envoyer(200, {"id": "555"})
         if methode == "GET" and p == "/555":
             return self.envoyer(200, {"status_code": "ERROR" if mode() == "conteneur-erreur" else "FINISHED"})
+        if methode == "POST" and p == "/222/media_publish" and mode() == "ig-panne":
+            note("publication refusee")
+            return self.envoyer(500, {"error": {"code": 2, "message": "panne d'Instagram"}})
         if methode == "POST" and p == "/222/media_publish":
             f = urllib.parse.parse_qs(corps.decode())
             note("publication creation_id=%s" % f.get("creation_id", [""])[0])
@@ -2351,9 +2358,11 @@ PY
 
 section_social() {
   local T FAUX P A S PY JETON E E2 i pid c n
-  # Un appel à Meta : 30 s au plus (sous le délai de l'hôte, essais compris).
-  grep -qF -- "--proto '=https' --max-time 30 -X \"\$m\"" deploy/atelier/atelier-cles-serveur || fail "graph : --max-time 30 attendu"
-  ! grep -qF -- "--max-time 120" deploy/atelier/atelier-cles-serveur || fail "gardien : un appel de 120 s reste"
+  # Un appel à Meta : 120 s pour un envoi (POST), 30 s pour une lecture ; la page n'est essayée qu'une fois.
+  grep -qF -- 'local m="$1" c="$2" o="$3" t=30' deploy/atelier/atelier-cles-serveur || fail "graph : 30 s par défaut attendu"
+  grep -qF -- 'if [ "$m" = POST ]; then t=120; fi' deploy/atelier/atelier-cles-serveur || fail "graph : 120 s pour un POST attendu"
+  grep -qF -- "--proto '=https' --max-time \"\$t\" -X \"\$m\"" deploy/atelier/atelier-cles-serveur || fail "graph : --max-time \$t attendu"
+  grep -qx 'SOCIAL_ESSAIS_FB=1' deploy/atelier/atelier-cles-serveur || fail "page Facebook : un seul essai attendu"
   etape "social : atelier-social jusqu'au gardien, contre un faux graph.facebook.com en HTTPS (vrai curl)"
   besoin openssl social || return 0
   PY="$(trouver_python)" || { besoin python3 social || return 0; }
@@ -2668,31 +2677,35 @@ section_social() {
   [ ! -s "$T/graph.log" ] || fail "empreinte remplacée : Meta appelé"
   ok "une nouvelle préparation remplace l'ancienne : l'empreinte validée avant n'est plus publiable"
 
-  # -------- La page Facebook seule en échec (3 essais) : Instagram est publié ; reprise de la page seule.
-  printf 'Quatrième\n' > "$P/texte.txt"
-  sans_limite
-  social preparer
-  attendu_code 0 "préparation avant panne de la page"
-  E2="$(sed -n 's/^empreinte //p' "$T/cles/social/apercu")"
-  echo fb-panne > "$T/graph-mode"
-  : > "$T/graph.log"
-  hote --social-publier "$E2"
-  attendu_code 1 "page en panne"
-  contient "$SORTIE" "Instagram : publié" "page en panne"
-  contient "$SORTIE" "reprise : atelier-social preparer" "page en panne"
-  [ "$(grep -c '^photo publiee refusee$' "$T/graph.log")" = 3 ] || fail "page en panne : 3 essais attendus : $(cat "$T/graph.log")"
-  grep -q " $E2\$" "$T/cles/social-publiees" || fail "page en panne : Instagram non noté"
-  ! grep -q " $E2\$" "$T/cles/social-facebook" 2> /dev/null || fail "page en panne : page notée faite"
-  rm -f "$T/graph-mode"
-  sans_limite
-  social preparer
-  attendu_code 0 "reprise : préparer de nouveau"
-  contient "$SORTIE" "seule la page Facebook le sera" "reprise"
-  sed -n 6p "$T/cles/social/apercu" | grep -qx "reprise 1" || fail "reprise : aperçu : $(head -n 6 "$T/cles/social/apercu")"
+  # -------- La page Facebook seule en échec (un essai) : Instagram est publié ; reprise de la page seule.
+  # reprise_cas <texte> <mode> <code attendu> <ligne 6 de l'aperçu> <phrase de la reprise> : publication
+  # dans ce mode, puis nouvelle préparation des mêmes fichiers ; E2 est l'empreinte.
+  reprise_cas() {
+    printf '%s\n' "$1" > "$P/texte.txt"
+    sans_limite
+    social preparer
+    attendu_code 0 "préparation ($2)"
+    E2="$(sed -n 's/^empreinte //p' "$T/cles/social/apercu")"
+    echo "$2" > "$T/graph-mode"
+    : > "$T/graph.log"
+    hote --social-publier "$E2"
+    attendu_code "$3" "publication ($2)"
+    grep -q " $E2\$" "$T/cles/social-publiees" || fail "$2 : Instagram non noté envoyé"
+    ! grep -q " $E2\$" "$T/cles/social-facebook" 2> /dev/null || fail "$2 : page notée faite"
+    rm -f "$T/graph-mode"
+    sans_limite
+    social preparer
+    attendu_code 0 "reprise ($2) : préparer de nouveau"
+    contient "$SORTIE" "$5" "reprise ($2)"
+    sed -n 6p "$T/cles/social/apercu" | grep -qx "$4" || fail "reprise ($2) : aperçu : $(head -n 6 "$T/cles/social/apercu")"
+  }
+  reprise_cas "Quatrième" fb-panne 1 "reprise 1 instagram confirme facebook echec" "Instagram est déjà publié : seule la page Facebook le sera"
+  [ "$(grep -c '^photo publiee refusee$' "$T/graph.log")" = 1 ] || fail "page en panne : un seul essai attendu : $(cat "$T/graph.log")"
+  absent "$SORTIE" "Vérifie la page Facebook" "page en panne (réponse reçue)"
   : > "$T/graph.log"
   hote --social-publier "$E2"
   attendu_code 0 "reprise de la page"
-  contient "$SORTIE" "Instagram : déjà publié, pas republié" "reprise"
+  contient "$SORTIE" "Instagram est déjà publié" "reprise"
   contient "$SORTIE" "page Facebook : publié" "reprise"
   ! grep -q 'media\|non publiee' "$T/graph.log" || fail "reprise : Instagram touché : $(cat "$T/graph.log")"
   [ "$(grep -c '^photo publiee sha256' "$T/graph.log")" = 1 ] || fail "reprise : une publication de la page attendue"
@@ -2702,7 +2715,24 @@ section_social() {
   sans_limite
   social preparer
   attendu_code 2 "préparer une publication faite partout"
-  ok "page Facebook en panne : 3 essais, Instagram noté publié, page non ; nouvelle préparation = reprise annoncée ; la page seule est publiée, Instagram jamais republié ; puis plus rien"
+  ok "page Facebook en panne : un seul essai, Instagram confirmé, page non ; nouvelle préparation = reprise annoncée ; la page seule est publiée, Instagram jamais republié ; puis plus rien"
+
+  # M7 : l'envoi de la page reste sans réponse (000) : la reprise dit de vérifier la page.
+  reprise_cas "Cinquième" fb-coupe 1 "reprise 1 instagram confirme facebook inconnu" "Vérifie la page Facebook avant de valider : la photo y est peut-être déjà"
+  [ "$(grep -c '^photo publiee sans reponse$' "$T/graph.log")" = 1 ] || fail "page sans réponse : un seul envoi attendu : $(cat "$T/graph.log")"
+  grep -q " $E2\$" "$T/cles/social-facebook-inconnu" || fail "page sans réponse : non notée inconnue"
+  ok "page sans réponse (000) : un seul envoi, notée inconnue ; la reprise dit de vérifier la page Facebook avant de valider"
+
+  # M8 : media_publish échoue : Instagram n'est pas dit publié ; « envoyé, résultat à vérifier », jamais renvoyé.
+  reprise_cas "Sixième" ig-panne 1 "reprise 1 instagram a-verifier facebook echec" "Instagram : envoyé, résultat à vérifier"
+  absent "$SORTIE" "Instagram est déjà publié" "Instagram en panne"
+  ! grep -q " $E2\$" "$T/cles/social-instagram" 2> /dev/null || fail "Instagram en panne : noté confirmé"
+  : > "$T/graph.log"
+  hote --social-publier "$E2"
+  attendu_code 0 "reprise après la panne d'Instagram"
+  contient "$SORTIE" "Instagram : envoyé, résultat à vérifier" "reprise après la panne d'Instagram"
+  ! grep -q 'media' "$T/graph.log" || fail "reprise après la panne d'Instagram : Instagram renvoyé : $(cat "$T/graph.log")"
+  ok "media_publish en échec : Instagram « envoyé, résultat à vérifier » (jamais « déjà publié »), jamais renvoyé ; la page seule à la reprise"
   kill "$pid" 2> /dev/null || true
   trap nettoyer_tout EXIT
   unset CURL_CA_BUNDLE NO_PROXY no_proxy

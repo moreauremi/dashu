@@ -197,10 +197,16 @@ TEXTE_MAX=8192
 # Conteneur Instagram : son état lu toutes les SOCIAL_PAUSE s, SOCIAL_ESSAIS fois au plus.
 SOCIAL_PAUSE=5
 SOCIAL_ESSAIS=24
-# Page Facebook : essais de la publication (Instagram, lui, n'est jamais retenté).
-SOCIAL_ESSAIS_FB=3
-# Les empreintes publiées sur la page (SOCIAL_PUBLIEES : sur Instagram).
+# Page Facebook : un seul essai. Une réponse perdue après un envoi reçu
+# republierait ; la reprise passe par un nouveau Face ID.
+SOCIAL_ESSAIS_FB=1
+# Instagram : SOCIAL_PUBLIEES est écrit AVANT media_publish (jamais deux fois),
+# SOCIAL_INSTAGRAM après sa réponse réussie (publication confirmée).
+SOCIAL_INSTAGRAM="$DOSSIER/social-instagram"
+# Les empreintes publiées sur la page ; celles dont l'envoi est resté sans
+# réponse (HTTP 000 : la photo y est peut-être).
 SOCIAL_FACEBOOK="$DOSSIER/social-facebook"
+SOCIAL_FB_INCONNU="$DOSSIER/social-facebook-inconnu"
 # Photo de profil du compte, pour l'aperçu de l'iPhone seulement (jamais
 # publiée) : l'adresse donnée par Meta, sur ses CDN ; 200 ko au plus.
 RE_PROFIL='^https://[A-Za-z0-9.-]+\.(fbcdn\.net|cdninstagram\.com)/[^[:space:]]*$'
@@ -919,10 +925,12 @@ lire_jeton_meta() {
 # api, vers l'API Graph ; le jeton passe par la configuration de curl, sur son
 # entrée standard. Le code HTTP est dans HTTP.
 graph() {
-  local m="$1" c="$2" o="$3"
+  local m="$1" c="$2" o="$3" t=30
   shift 3
+  # Un envoi (image de 4 Mo) : 120 s ; une lecture : 30 s.
+  if [ "$m" = POST ]; then t=120; fi
   HTTP="$(printf 'header = "Authorization: Bearer %s"\n' "$JETON_META" |
-    "$CURL" -q -sS --globoff -K - --proto '=https' --max-time 30 -X "$m" -H 'User-Agent: atelier-cles' \
+    "$CURL" -q -sS --globoff -K - --proto '=https' --max-time "$t" -X "$m" -H 'User-Agent: atelier-cles' \
       -o "$o" -w '%{http_code}' "$@" "$GRAPH$c" 2>/dev/null)" || HTTP=000
   [[ "$HTTP" =~ ^[0-9]{3}$ ]] || HTTP=000
 }
@@ -970,6 +978,29 @@ deja_publiee() { [ -f "$SOCIAL_PUBLIEES" ] && grep -q " $1\$" "$SOCIAL_PUBLIEES"
 facebook_faite() { [ -f "$SOCIAL_FACEBOOK" ] && grep -q " $1\$" "$SOCIAL_FACEBOOK"; }
 # Instagram et la page : tout est fait, il ne reste rien à publier.
 toute_publiee() { deja_publiee "$1" && facebook_faite "$1"; }
+instagram_confirme() { [ -f "$SOCIAL_INSTAGRAM" ] && grep -q " $1\$" "$SOCIAL_INSTAGRAM"; }
+facebook_inconnu() { [ -f "$SOCIAL_FB_INCONNU" ] && grep -q " $1\$" "$SOCIAL_FB_INCONNU"; }
+# etat_reprise <empreinte> : « 0 », ou « 1 instagram <confirme|a-verifier> facebook <echec|inconnu> ».
+etat_reprise() {
+  local ig=a-verifier fb=echec
+  if ! deja_publiee "$1"; then
+    printf '0'
+    return 0
+  fi
+  if instagram_confirme "$1"; then ig=confirme; fi
+  if facebook_inconnu "$1"; then fb=inconnu; fi
+  printf '1 instagram %s facebook %s' "$ig" "$fb"
+}
+# dire_reprise <empreinte> : la même chose, en phrase.
+dire_reprise() {
+  if instagram_confirme "$1"; then
+    printf 'Instagram est déjà publié'
+  else
+    printf 'Instagram : envoyé, résultat à vérifier (il n'\''est pas republié)'
+  fi
+  printf ' : seule la page Facebook le sera'
+  if facebook_inconnu "$1"; then printf '. Vérifie la page Facebook avant de valider : la photo y est peut-être déjà'; fi
+}
 
 # Une seule opération à la fois sur la publication préparée (préparer, publier, l'hôte).
 verrou_social() {
@@ -1072,9 +1103,8 @@ social_preparer() {
     refuser "social preparer : texte.txt contient ce qui ressemble à un secret, ou une ligne qui commence par « @@ »"
   e="$(empreinte_pub "$t")"
   ! toute_publiee "$e" || refuser "social preparer : cette publication (${e:0:12}) est déjà publiée"
-  # Instagram fait, la page non : seule la page sera publiée (reprise).
-  reprise=0
-  if deja_publiee "$e"; then reprise=1; fi
+  # Instagram fait (ou envoyé sans réponse), la page non : seule la page sera publiée (reprise).
+  reprise="$(etat_reprise "$e")"
   # Le compte tel que l'iPhone le montrera : nom (obligatoire) et photo de profil (si Meta la donne).
   lire_jeton_meta
   meta_ids
@@ -1112,7 +1142,7 @@ social_preparer() {
   printf 'gardien des clés : publication préparée : empreinte %s (image %s octets, texte %s caractères ; aperçu : @%s, photo de profil %s%s). Rien n'\''est publié : atelier-social publier, puis Face ID de Rémi.\n' \
     "$e" "$(wc -c <"$SOCIAL/$e/image.jpg")" "$(jq -Rs length "$SOCIAL/$e/texte.txt")" "$compte" \
     "$(if [ -s "$SOCIAL/$e/profil.jpg" ]; then echo oui; else echo indisponible; fi)" \
-    "$(if [ "$reprise" = 1 ]; then echo " ; Instagram déjà publié : seule la page Facebook le sera"; fi)"
+    "$(if [ "$reprise" != 0 ]; then printf ' ; %s' "$(dire_reprise "$e")"; fi)"
   fin 0
 }
 
@@ -1189,7 +1219,7 @@ social_diffuser() {
   meta_ids
   # Reprise : Instagram est déjà fait (ou tenté), seule la page manque.
   if deja_publiee "$e"; then
-    echo "gardien des clés : Instagram : déjà publié, pas republié (reprise de la page Facebook seule)."
+    printf 'gardien des clés : reprise de la page Facebook seule. %s.\n' "$(dire_reprise "$e")"
     social_facebook "$e" "$d"
   fi
   [ -n "$IG_ID" ] || refuser "social publier : aucun compte Instagram professionnel relié à la page : rien n'est publié."
@@ -1228,7 +1258,8 @@ social_diffuser() {
   # Notée AVANT l'envoi : une réponse perdue ne fait jamais publier deux fois.
   printf '%s %s\n' "$(date +%s)" "$e" >>"$SOCIAL_PUBLIEES"
   graph POST "/$IG_ID/media_publish" "$tmp/ig.json" --data-urlencode "creation_id=$conteneur"
-  verifier_graph "publication Instagram" "$tmp/ig.json"
+  verifier_graph "publication Instagram (envoyée : résultat à vérifier sur Instagram ; jamais renvoyée)" "$tmp/ig.json"
+  printf '%s %s\n' "$(date +%s)" "$e" >>"$SOCIAL_INSTAGRAM"
   ig="$(jq -r '.id // "?" | tostring' "$tmp/ig.json" | titre100)"
   journal "social publier ${e:0:12} : instagram $ig"
   echo "gardien des clés : Instagram : publié (média $ig)."
@@ -1239,12 +1270,14 @@ social_diffuser() {
 
 # social_facebook <empreinte> <dossier> : la page, SOCIAL_ESSAIS_FB essais ;
 # notée faite ensuite. En échec, une nouvelle préparation des mêmes fichiers
-# la reprend seule (avec un nouveau Face ID), sans republier Instagram.
+# la reprend seule (avec un nouveau Face ID), sans republier Instagram ; sans
+# réponse (000), elle est notée « inconnue » et la reprise le dit.
 social_facebook() {
   local e="$1" d="$2" fb i
   for ((i = 1; i <= SOCIAL_ESSAIS_FB; i++)); do
     graph POST "/$PAGE_ID/photos" "$tmp/fb.json" -F "source=@$d/image.jpg;type=image/jpeg" -F "caption=<$d/texte.txt"
     [[ "$HTTP" != 2?? ]] || break
+    if [ "$HTTP" = 000 ]; then printf '%s %s\n' "$(date +%s)" "$e" >>"$SOCIAL_FB_INCONNU"; fi
     [ "$i" -eq "$SOCIAL_ESSAIS_FB" ] || sleep $((SOCIAL_PAUSE * 2))
   done
   verifier_graph "publication sur la page Facebook (Instagram est publié ; reprise : atelier-social preparer avec les mêmes fichiers, puis publier)" "$tmp/fb.json"

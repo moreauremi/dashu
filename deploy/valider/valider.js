@@ -182,7 +182,9 @@ function lireDemande(octets, id) {
     forme("image", base64(d.image, IMAGE_MAX) && d.image.length >= 4);
     forme("profil", base64(d.profil, PROFIL_MAX));
     forme("compte", typeof d.compte === "string" && /^[A-Za-z0-9._]{1,30}$/.test(d.compte));
-    forme("reprise", typeof d.reprise === "boolean");
+    // Reprise de la page seule : ce que le gardien sait d'Instagram et de la page.
+    forme("reprise", d.reprise === false || (objet(d.reprise) && Object.keys(d.reprise).length === 2 &&
+      ["confirme", "a-verifier"].includes(d.reprise.instagram) && ["echec", "inconnu"].includes(d.reprise.facebook)));
     forme("commits", d.commits.length === 0 && d.commits_total === 0);
   }
   if (Date.now() / 1000 >= d.expire) refus("Cette demande a expiré. Il n'y a rien à valider.");
@@ -290,6 +292,13 @@ async function apercu(d) {
   $("ig-photo").textContent = d.compte[0].toUpperCase();
   $("ig-texte").replaceChildren(...legende(d.texte));
   $("ig-reprise").hidden = !d.reprise;
+  if (d.reprise) {
+    $("ig-reprise").textContent =
+      (d.reprise.instagram === "confirme"
+        ? "Instagram est déjà publié : seule la page Facebook le sera."
+        : "Instagram : envoyé, résultat à vérifier (il n'est pas republié) : seule la page Facebook sera publiée.") +
+      (d.reprise.facebook === "inconnu" ? " Vérifie la page Facebook avant de valider : la photo y est peut-être déjà." : "");
+  }
   $("apercu").hidden = false;
   if (d.profil !== "") {
     try {

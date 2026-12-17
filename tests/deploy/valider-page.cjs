@@ -416,12 +416,13 @@ async function section(nom, f) {
     for (const [l, h] of [[1080, 1350], [1080, 1080], [1910, 1000]]) {
       const m = await charger({
         hash: `#${ID}`, decodeur: () => [l, h],
-        ...avec(octets(demande(social({ profil: "", reprise: true, texte, commit: empreinte(IMAGE, texte) })))),
+        ...avec(octets(demande(social({ profil: "", reprise: { instagram: "a-verifier", facebook: "inconnu" }, texte, commit: empreinte(IMAGE, texte) })))),
       });
       await m.jusqua(() => !m.el.oui.disabled, `${l} × ${h}`);
       assert.equal(m.el["ig-photo"].children.length, 0, "sans photo de profil");
       assert.equal(m.el["ig-photo"].textContent, "D", "l'initiale du compte");
       assert.equal(m.el["ig-reprise"].hidden, false);
+      assert.equal(m.el["ig-reprise"].textContent, "Instagram : envoyé, résultat à vérifier (il n'est pas republié) : seule la page Facebook sera publiée. Vérifie la page Facebook avant de valider : la photo y est peut-être déjà.");
       assert.equal(m.el["ig-texte"].textContent, texte);
     }
   });
@@ -491,6 +492,8 @@ async function section(nom, f) {
     "dépôt social, image de plus de 4 Mo": () => octets(demande(social({ image_octets: 4000001 }))),
     "dépôt social, compte avec une espace": () => octets(demande(social({ compte: "dashu app" }))),
     "dépôt social, reprise qui n'est pas un booléen": () => octets(demande(social({ reprise: "non" }))),
+    "dépôt social, reprise vraie sans détail": () => octets(demande(social({ reprise: true }))),
+    "dépôt social, reprise d'état inconnu": () => octets(demande(social({ reprise: { instagram: "publie", facebook: "echec" } }))),
     "dépôt social, usage privé dans le texte": () => octets(demande(social({ texte: "a\ue000b" }))),
     "mise à jour de plus de 16 Kio (espaces en fin)": () => Buffer.concat([octets(demande()), Buffer.alloc(16384, 0x20)]),
     "plus de 6 Mio": () => Buffer.alloc(6 * 1024 * 1024 + 1, 0x20),

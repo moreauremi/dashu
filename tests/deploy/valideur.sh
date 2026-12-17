@@ -1323,12 +1323,12 @@ section_valideur_social() {
   ok "Oui : systemd-run avec toutes les protections d'atelier-cles@.service, l'empreinte E seulement, dernier inchangé, « faite » ; la même empreinte n'est pas reproposée"
 
   # Reprise de la page Facebook seule (Instagram fait) : la même empreinte, une fois de plus, annoncée.
-  apercu_social "$T1" "" 1
+  apercu_social "$T1" "" "1 instagram a-verifier facebook inconnu"
   [ "$E_SOC" = "$E1" ] || fail "reprise : autre empreinte"
   avancer 60
   souhait_social
   passe
-  jq -e '.reprise == true' "$d" >/dev/null || fail "reprise : demande : $SORTIE"
+  jq -e '.reprise == {instagram: "a-verifier", facebook: "inconnu"}' "$d" >/dev/null || fail "reprise : demande : $SORTIE"
   rm -f "$d"
   avancer 60
   souhait_social
