@@ -20,13 +20,14 @@
 # nat=true, la mise à jour à chaud de ipv4.address, et le transfert du pare-feu
 # de Fedora vers incusbr0. Si l'atelier n'entre pas, voir le README.
 #
-# Les tests (tests/deploy/atelier.sh, section pc-build) remplacent INCUS (sed)
-# par un faux incus.
+# Les tests (tests/deploy/atelier.sh, section pc-build) remplacent INCUS et
+# IPROUTE (sed) par des faux.
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin"
 umask 077
 
 INCUS=incus
+IPROUTE=/usr/sbin/ip
 CT=build
 UTIL=atelier
 CARTE=eth0
@@ -71,9 +72,23 @@ verifier_conteneur() {
 }
 
 installer() {
-  local ip="$1" ipct voulu actuel
+  local ip="$1" ipct voulu actuel passerelle p
   ipv4_lan "$ip" || erreur "« $ip » n'est pas une IPv4 de réseau local (192.168.x.x, 10.x.x.x ou 172.16-31.x.x)."
   verifier_conteneur
+
+  # 0. Isolation (README : l'ACL de sortie du conteneur) prouvée par un essai réel,
+  # avant d'ouvrir quoi que ce soit : Internet passe (sinon l'essai ne prouve
+  # rien), la box du réseau local (passerelle du PC) ne répond pas.
+  passerelle="$("$IPROUTE" -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}' || true)"
+  ipv4_lan "$passerelle" || erreur "passerelle du PC illisible (« $passerelle ») : l'isolation de $CT n'est pas vérifiable."
+  # shellcheck disable=SC2016 # $1, $2 sont pour le shell du conteneur
+  joint() { ct timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$1" "$2" </dev/null >/dev/null 2>&1; }
+  joint deb.debian.org 80 || erreur "$CT ne joint pas deb.debian.org:80 : sans Internet, l'isolation n'est pas vérifiable."
+  for p in 53 80 443; do
+    ! joint "$passerelle" "$p" ||
+      erreur "$CT joint $passerelle:$p (réseau local) : pose d'abord l'ACL de sortie (README, « Le conteneur build ») ; rien n'est installé."
+  done
+  dit "isolation : $CT joint Internet, pas la box ($passerelle : ports 53, 80, 443)"
 
   # 1. sshd, l'utilisateur, le dossier de travail.
   # shellcheck disable=SC2016 # pour le shell du conteneur

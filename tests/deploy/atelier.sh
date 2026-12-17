@@ -2514,7 +2514,8 @@ section_pc_build() {
   FAUX="$T/faux"
   mkdir -p "$P" "$ST/f" "$FAUX"
   cp deploy/pc-build/build-atelier "$P/build-atelier"
-  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" deploy/pc-build/installer-build.sh > "$P/installer-build.sh"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" deploy/pc-build/installer-build.sh > "$P/installer-build.sh"
+  printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
   cat > "$FAUX/incus" << 'EOF'
 #!/usr/bin/env bash
 ST="@ST@"
@@ -2545,12 +2546,14 @@ case "$1" in
       sshd) if [ "$2" = -T ]; then printf 'allowusers atelier\nauthorizedkeysfile /etc/ssh/atelier_authorized_keys\npermitrootlogin no\npasswordauthentication no\n'; fi ;;
       ip) echo "2: eth0    inet 10.30.182.33/24 brd 10.30.182.255 scope global eth0" ;;
       ssh-keygen) echo "256 SHA256:AAAA root@build (ED25519)" ;;
+      # Essai de connexion (bash /dev/tcp) : Internet passe ; la box seulement si lan-ouvert.
+      timeout) case "$7" in deb.debian.org) exit 0 ;; *) [ -e "$ST/lan-ouvert" ] || exit 1 ;; esac ;;
     esac ;;
 esac
 exit 0
 EOF
   sed -i -e "s#@ST@#$ST#" -e "s#@BUILD@#$P/build-atelier#" "$FAUX/incus"
-  chmod +x "$FAUX/incus" "$P/installer-build.sh"
+  chmod +x "$FAUX/incus" "$FAUX/ip" "$P/installer-build.sh"
   cle="AAAAC3NzaC1lZDI1NTE5AAAAIEjbDTxNo8TjMz5rLRyJmQ0aBUbOZVoVv0ZDMWXr5LFN"
   voulu="restrict,from=\"192.168.1.40\",command=\"/usr/local/sbin/build-atelier\" ssh-ed25519 $cle atelier-build"
   installeur() { executer bash "$P/installer-build.sh" "$@"; }
@@ -2567,8 +2570,17 @@ EOF
   attendu_code 1 "installer sans IP"
   installeur nimporte
   attendu_code 1 "sous-commande inconnue"
+  # Le conteneur joint la box : refusé avant toute pose (ni sshd, ni proxy, ni commande forcée).
+  touch "$ST/lan-ouvert"
+  installeur installer 192.168.1.76
+  attendu_code 1 "installer, réseau local joignable"
+  contient "$SORTIE" "joint 192.168.1.254:53 (réseau local)" "installer, réseau local joignable"
+  ! grep -qE 'file push|device (add|override)|-- (sh|runuser) ' "$ST/appels.log" || fail "installer : quelque chose est posé malgré le réseau local joignable : $(cat "$ST/appels.log")"
+  rm -f "$ST/lan-ouvert"
+  ok "installer : conteneur qui joint la box (réseau local) refusé, rien n'est posé"
   # Premier passage : tout est posé. Second : rien n'est refait.
   installeur installer 192.168.1.76
+  contient "$SORTIE" "pas la box (192.168.1.254" "installer"
   attendu_code 0 "installer"
   contient "$SORTIE" "clé d'hôte de build : 256 SHA256:AAAA" "installer"
   [ "$(nb_appels 'config device add build atelier-ssh proxy listen=tcp:192.168.1.76:22022 connect=tcp:10.30.182.33:22 nat=true')" = 1 ] ||
