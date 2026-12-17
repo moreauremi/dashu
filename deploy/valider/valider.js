@@ -19,6 +19,8 @@ const DEPOT = "moreauremi/dashu";
 // « ./ » est index.html, tel que le navigateur l'a chargé.
 const FICHIERS = ["./", "valider.js", "valider.css"];
 const MAX_OCTETS = 16384;
+// Une publication sociale porte son image (base64) : 6 Mio au plus.
+const MAX_SOCIAL = 6 * 1024 * 1024;
 
 const ACTIONS = {
   memoire: "Mémoire : memoire-update, dans le conteneur memoire.",
@@ -36,6 +38,12 @@ const PORTFOLIO = "portfolio";
 // (64 caractères) de l'image et du texte, texte montré en entier.
 const SOCIAL = "social";
 const TEXTE_MAX = 8192;
+const IMAGE_MAX = 4000000;
+const PROFIL_MAX = 200000;
+// Instagram : rapport largeur / hauteur de 4:5 à 1.91:1 (doc Meta, IG User
+// Media, « Image Specifications », lue le 17 décembre 2026).
+const RATIO_MIN = 4 / 5;
+const RATIO_MAX = 1.91;
 const ETATS = {
   added: "ajouté", removed: "supprimé", modified: "modifié", renamed: "renommé",
   copied: "copié", changed: "changé", unchanged: "inchangé", autre: "autre",
@@ -100,6 +108,11 @@ const objet = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const entier = (v) => Number.isSafeInteger(v) && v >= 0;
 const hex40 = (v) => typeof v === "string" && /^[0-9a-f]{40}$/.test(v);
 const hex64 = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+// base64 classique, au plus de quoi écrire max octets.
+const base64 = (v, max) =>
+  typeof v === "string" && v.length <= Math.ceil(max / 3) * 4 && v.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(v);
+const deBase64 = (v) => Uint8Array.from(atob(v), (c) => c.charCodeAt(0));
+const jpeg = (o) => o.length >= 3 && o[0] === 0xff && o[1] === 0xd8 && o[2] === 0xff;
 const texte = (nom, v, max, min = 0) => {
   forme(nom, typeof v === "string" && v.length >= min && v.length <= max);
   if (SUSPECT.test(v)) {
@@ -126,6 +139,8 @@ function lireDemande(octets, id) {
   const portfolio = d.depot === PORTFOLIO;
   const social = d.depot === SOCIAL;
   forme("depot", d.depot === DEPOT || portfolio || social);
+  // Au-delà de 16 Kio : seulement une publication sociale (son image).
+  if (octets.length > (social ? MAX_SOCIAL : MAX_OCTETS)) refus("La réponse de dashu a une taille anormale. Rien n'est affiché.");
   texte("branche", d.branche, 64, 1);
   forme("branche", /^[A-Za-z0-9._/-]+$/.test(d.branche));
   forme("commit", social ? hex64(d.commit) : hex40(d.commit));
@@ -157,12 +172,17 @@ function lireDemande(octets, id) {
   forme("lien", portfolio || social ? d.lien === "" : d.lien === `https://github.com/${DEPOT}/compare/${d.depuis}...${d.commit}`);
   if (portfolio || social) forme("deploy", d.deploy_total === 0 && d.run === 0);
   if (social) {
-    // Le texte publié : fins de ligne et tabulations permises, rien d'autre d'invisible.
+    // Le texte publié : fins de ligne, tabulations et ZWJ (emojis composés)
+    // permis, rien d'autre d'invisible ; le gardien filtre de même.
     forme("texte", typeof d.texte === "string" && d.texte.length >= 1 && d.texte.length <= TEXTE_MAX);
-    if (SUSPECT.test(d.texte.replace(/[\n\t]/g, ""))) {
+    if (SUSPECT.test(d.texte.replace(/[\n\t\u200d]/g, ""))) {
       refus("Caractère invisible ou de contrôle dans le texte : la page refuse d'afficher cette demande.");
     }
-    forme("image", entier(d.image_octets) && d.image_octets >= 1);
+    forme("image", entier(d.image_octets) && d.image_octets >= 1 && d.image_octets <= IMAGE_MAX);
+    forme("image", base64(d.image, IMAGE_MAX) && d.image.length >= 4);
+    forme("profil", base64(d.profil, PROFIL_MAX));
+    forme("compte", typeof d.compte === "string" && /^[A-Za-z0-9._]{1,30}$/.test(d.compte));
+    forme("reprise", typeof d.reprise === "boolean");
     forme("commits", d.commits.length === 0 && d.commits_total === 0);
   }
   if (Date.now() / 1000 >= d.expire) refus("Cette demande a expiré. Il n'y a rien à valider.");
@@ -205,7 +225,7 @@ function afficher(d) {
   $("commit-titre").textContent = d.titre;
   $("commit-sha").textContent = d.commit;
   $("ci").textContent = social
-    ? `Image JPEG de ${d.image_octets} octets et texte ci-dessous ; l'empreinte SHA-256 ci-dessus les lie : un fichier changé, et rien n'est publié.`
+    ? `Image JPEG de ${d.image_octets} octets et texte, montrés ci-dessous tels qu'ils seront publiés ; cette page a recalculé leur empreinte SHA-256 (ci-dessus) : un fichier changé, et rien n'est publié.`
     : portfolio
       ? "Branche atelier du portfolio, en avance sur main (pas de CI)."
       : `CI verte, run n° ${d.run}`;
@@ -213,8 +233,9 @@ function afficher(d) {
 
   const n = d.commits_total;
   if (social) {
-    $("depuis").textContent = "Texte publié, en entier";
-    $("commits").replaceChildren(el("li", d.texte, "texte"));
+    // Le texte est dans l'aperçu, en entier.
+    $("depuis").hidden = true;
+    $("commits").hidden = true;
   } else {
     $("depuis").textContent = `Depuis ${d.depuis.slice(0, 7)} : ${n} commit${n > 1 ? "s" : ""}`;
     const commits = d.commits.map((c) => el("li", `${c.sha} ${c.titre}`));
@@ -243,6 +264,72 @@ function afficher(d) {
   $("valable").textContent = `Valable jusqu'à ${quand(d.expire)}.`;
   message("Lis l'encadré, puis choisis.");
   $("demande").hidden = false;
+}
+
+// ---------- L'aperçu d'une publication sociale ----------
+
+// La légende comme sur Instagram : fins de ligne gardées (CSS pre-wrap),
+// hashtags et mentions en couleur ; du texte seulement (textContent).
+const legende = (t) => t.split(/([#@][\p{L}\p{N}_.]+)/u).map((p, i) => el("span", p, i % 2 ? "ig-lien" : undefined));
+
+// montrer <img> <octets JPEG> : ces octets-là, en mémoire (blob:), jamais
+// rechargés d'ailleurs ; rend [largeur, hauteur] une fois l'image décodée.
+async function montrer(img, octets) {
+  img.setAttribute("src", URL.createObjectURL(new Blob([octets], { type: "image/jpeg" })));
+  await img.decode();
+  return [img.naturalWidth, img.naturalHeight];
+}
+
+// L'image est montrée seulement si elle et le texte donnent l'empreinte de la
+// demande (celle que le gardien recalcule avant de publier) ; sinon Refus, et
+// pas de Oui. La photo de profil, elle, n'est jamais publiée : sans elle,
+// l'initiale du compte.
+async function apercu(d) {
+  $("ig-compte").textContent = d.compte;
+  $("ig-compte-legende").textContent = d.compte;
+  $("ig-photo").textContent = d.compte[0].toUpperCase();
+  $("ig-texte").replaceChildren(...legende(d.texte));
+  $("ig-reprise").hidden = !d.reprise;
+  $("apercu").hidden = false;
+  if (d.profil !== "") {
+    try {
+      const p = deBase64(d.profil);
+      if (!jpeg(p)) throw new Error("profil");
+      const img = el("img");
+      img.setAttribute("alt", "");
+      await montrer(img, p);
+      $("ig-photo").replaceChildren(img);
+    } catch {
+      // L'initiale reste.
+    }
+  }
+  let image;
+  try {
+    image = deBase64(d.image);
+  } catch {
+    return refus("Image illisible : pas de Oui (jamais de validation à l'aveugle).");
+  }
+  if (image.length !== d.image_octets || !jpeg(image)) refus("L'image reçue n'est pas celle annoncée : pas de Oui.");
+  const utf8 = (t) => new TextEncoder().encode(t);
+  const hi = hex(await sha256(image));
+  const ht = hex(await sha256(utf8(d.texte)));
+  const e = hex(await sha256(utf8(`${hi}  image.jpg\n${ht}  texte.txt\n`)));
+  if (e !== d.commit) refus("L'image et le texte ne donnent pas l'empreinte à valider : pas de Oui.");
+  let l, h;
+  const img = el("img", undefined, "ig-image");
+  img.setAttribute("alt", "L'image qui sera publiée");
+  try {
+    [l, h] = await montrer(img, image);
+  } catch {
+    return refus("L'image ne s'affiche pas : pas de Oui (jamais de validation à l'aveugle).");
+  }
+  if (!(l > 0 && h > 0)) refus("L'image ne s'affiche pas : pas de Oui (jamais de validation à l'aveugle).");
+  if (l / h < RATIO_MIN - 1e-3 || l / h > RATIO_MAX + 1e-3) {
+    refus(`Instagram refusera cette image (${l} × ${h} : rapport hors de 4:5 à 1.91:1) : pas de Oui.`);
+  }
+  // Montrée seulement une fois tout vérifié.
+  $("ig-cadre").replaceChildren(img);
+  message("Empreinte de l'image et du texte vérifiée. Regarde l'aperçu, puis choisis.");
 }
 
 // ---------- Parcours : valider une demande ----------
@@ -289,13 +376,27 @@ async function valider(octets, id) {
   // Le challenge est l'empreinte des octets exacts reçus : l'hôte calcule la
   // même sur sa copie, et la signature ne vaut que pour eux.
   const challenge = await sha256(octets);
-  afficher(lireDemande(octets, id));
+  const d = lireDemande(octets, id);
+  afficher(d);
+  // Publication sociale : Oui seulement si l'image vérifiée est affichée ; Non reste possible.
+  let ouiPermis = true;
+  if (d.depot === SOCIAL) {
+    try {
+      await apercu(d);
+    } catch (e) {
+      ouiPermis = false;
+      message(e instanceof Refus ? e.message : "L'aperçu a échoué : pas de Oui (jamais de validation à l'aveugle).", true);
+    }
+  }
+  $("oui").hidden = !ouiPermis;
   let occupe = false;
-  const boutons = [$("oui"), $("non")];
-  const verrou = (v) => boutons.forEach((b) => (b.disabled = v));
+  const verrou = (v) => {
+    $("oui").disabled = v || !ouiPermis;
+    $("non").disabled = v;
+  };
 
   const dire = async (oui) => {
-    if (occupe) return;
+    if (occupe || (oui && !ouiPermis)) return;
     occupe = true;
     verrou(true);
     let code = 0;
@@ -434,7 +535,8 @@ async function lireOctets(id) {
   if (r.status === 404) refus("Demande introuvable : elle a expiré, ou une plus récente l'a remplacée.");
   if (r.status !== 200) refus(`Réponse inattendue de dashu (code ${r.status}).`);
   const octets = new Uint8Array(await r.arrayBuffer());
-  if (octets.length === 0 || octets.length > MAX_OCTETS) refus("La réponse de dashu a une taille anormale. Rien n'est affiché.");
+  // La borne de chaque genre est revue après lecture (lireDemande).
+  if (octets.length === 0 || octets.length > MAX_SOCIAL) refus("La réponse de dashu a une taille anormale. Rien n'est affiché.");
   return octets;
 }
 

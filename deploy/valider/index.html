@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
@@ -22,6 +22,17 @@
     <p id="commit-titre" class="titre-commit"></p>
     <p><code id="commit-sha"></code></p>
     <p id="ci"></p>
+
+    <figure id="apercu" class="ig" hidden aria-labelledby="apercu-titre">
+      <figcaption id="apercu-titre" class="ig-titre">Aperçu : la publication telle qu'elle paraîtra sur Instagram</figcaption>
+      <div class="ig-tete">
+        <span id="ig-photo" class="ig-avatar ig-initiale" aria-hidden="true"></span>
+        <strong id="ig-compte"></strong>
+      </div>
+      <div id="ig-cadre"></div>
+      <p class="ig-legende"><strong id="ig-compte-legende"></strong> <span id="ig-texte"></span></p>
+      <p id="ig-reprise" class="ig-reprise" hidden>Instagram est déjà publié : seule la page Facebook le sera.</p>
+    </figure>
 
     <h3>Ce qui sera fait</h3>
     <ul id="actions"></ul>

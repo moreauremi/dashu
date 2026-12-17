@@ -104,13 +104,16 @@ case "$ct:$1" in
       "head -c 64 /var/lib/atelier-cles/souhait") f=souhait ;;
       "head -c 64 /var/lib/atelier-cles/souhait-portfolio") f=souhait-portfolio ;;
       "head -c 64 /var/lib/atelier-cles/souhait-social") f=souhait-social ;;
-      "head -c 8392 /var/lib/atelier-cles/social/apercu") f=apercu ;;
+      "head -c 8492 /var/lib/atelier-cles/social/apercu") f=apercu ;;
+      # L'image et la photo de profil, rangées par le gardien sous l'empreinte.
+      "head -c 4000001 /var/lib/atelier-cles/social/"*/image.jpg | "head -c 200001 /var/lib/atelier-cles/social/"*/profil.jpg)
+        f="social/${4#/var/lib/atelier-cles/social/}" ;;
       *) exit 98 ;;
     esac
     [ ! -f "$W/atelier/code" ] || exit "$(cat "$W/atelier/code")"
     exec head -c "$3" "$W/atelier/$f" 2>/dev/null ;;
-  # La publication sociale : le gardien sous son utilisateur, noté tel quel.
-  123:/usr/sbin/runuser)
+  # La publication sociale : le gardien sous son utilisateur, par systemd-run, noté tel quel.
+  123:/usr/bin/systemd-run)
     printf 'pct exec %s -- %s\n' "$ct" "$*" >>"$W/actions.log"
     exit "$(cat "$W/code-social" 2>/dev/null || echo 0)" ;;
   # Le portfolio : « lire » rend ce que le test a écrit ; « publier » est noté.
@@ -1190,77 +1193,153 @@ section_valideur_portfolio() {
   ok "plafond de 10 demandes en 24 heures, partagé avec dashu"
 }
 
-# apercu_social <empreinte> <octets de l'image> <texte> [octets annoncés] : l'aperçu du gardien.
+# apercu_social <texte> [octets annoncés de l'image] [reprise] : l'aperçu du
+# gardien, avec son image et sa photo de profil rangées sous l'empreinte,
+# calculée ici comme le fait le gardien (empreinte_pub) ; dans E_SOC.
 apercu_social() {
-  printf 'empreinte %s\nimage %s\ntexte %s\n%s' "$1" "$2" "${4:-$(printf '%s' "$3" | wc -c)}" "$3" >"$W/atelier/apercu"
+  local t="$W/atelier/texte-social" i="$W/atelier/image-social.jpg"
+  printf '%s' "$1" >"$t"
+  # Plus de 16 Kio une fois en base64 : la borne d'une demande sociale est la sienne.
+  [ -f "$i" ] || { printf '\377\330\377\340' && head -c 20000 /dev/urandom && printf '\377\331'; } >"$i"
+  E_SOC="$({ printf '%s  image.jpg\n' "$(sha256sum <"$i" | cut -c1-64)" && printf '%s  texte.txt\n' "$(sha256sum <"$t" | cut -c1-64)"; } | sha256sum | cut -c1-64)"
+  mkdir -p "$W/atelier/social/$E_SOC"
+  cp "$i" "$W/atelier/social/$E_SOC/image.jpg"
+  printf '\377\330\377\340profil' >"$W/atelier/social/$E_SOC/profil.jpg"
+  {
+    printf 'empreinte %s\nimage %s\ntexte %s\ncompte dashu.app\nprofil %s\nreprise %s\n' "$E_SOC" "${2:-$(wc -c <"$i")}" \
+      "$(wc -c <"$t")" "$(wc -c <"$W/atelier/social/$E_SOC/profil.jpg")" "${3:-0}"
+    cat "$t"
+  } >"$W/atelier/apercu"
 }
 souhait_social() { printf '%s\n' "$(($(cat "$W/maintenant") - 10))" >"$W/atelier/souhait-social"; }
 
 section_valideur_social() {
   local E=abababababababababababababababababababababababababababababababab
-  local T1 brut d
-  T1="$(printf '\nNouveau menu d\342\200\231hiver !\n\n\t#dashu')"
-  etape "valideur-social : souhait de publication, demande « social » avec le texte entier, Oui → le gardien publie l'empreinte"
+  local T1 brut d t l E1
+  T1="$(printf '\nNouveau menu d\342\200\231hiver !\n\n\t#dashu \360\237\221\250\342\200\215\360\237\215\263')"
+  etape "valideur-social : souhait de publication, demande « social » avec le texte et l'image entiers (empreinte recalculée), Oui → le gardien publie l'empreinte par systemd-run"
   preparer social
   # Aucun aperçu (rien de préparé) : rien.
   souhait_social
   passe
   contient "$SORTIE" "souhait-social : aperçu illisible" "sans aperçu"
   [ ! -f "$W/etat/demande.json" ] || fail "sans aperçu : une demande est née"
-  # Aperçus piégés ou abîmés : ignorés, aucune demande, rien exécuté.
-  for brut in "empreinte ${E:0:40}|10|abc" "empreinte $E; touch $W/piege|10|abc" "empreinte $E|0|abc" \
-    "empreinte $E|10|$(printf 'a\033[31mb')" "empreinte $E|10|$(printf 'a\342\200\256b')" "empreinte $E|10|abc|4" \
-    "empreinte $E|10|abc|99999"; do
+  # Aperçus de forme piégée ou abîmée : ignorés, aucune demande, rien exécuté.
+  for brut in "empreinte ${E:0:40}|10|abc|dashu.app" "empreinte $E; touch $W/piege|10|abc|dashu.app" "empreinte $E|0|abc|dashu.app" \
+    "empreinte $E|10|abc|dashu.app|4" "empreinte $E|10|abc|dashu.app|99999" "empreinte $E|10|abc|dashu app" "empreinte $E|10|abc|\$(touch $W/piege)" \
+    "empreinte $E|4000001|abc|dashu.app"; do
     IFS='|' read -r -a P <<<"$brut"
-    printf '%s\nimage %s\ntexte %s\n%s' "${P[0]}" "${P[1]}" "${P[3]:-$(printf '%s' "${P[2]}" | wc -c)}" "${P[2]}" >"$W/atelier/apercu"
+    printf '%s\nimage %s\ntexte %s\ncompte %s\nprofil 0\nreprise 0\n%s' "${P[0]}" "${P[1]}" "${P[4]:-$(printf '%s' "${P[2]}" | wc -c)}" "${P[3]}" "${P[2]}" >"$W/atelier/apercu"
     avancer 60
     souhait_social
     passe
     [ ! -f "$W/etat/demande.json" ] || fail "aperçu piégé : une demande est née : $brut"
     [ ! -e "$W/piege" ] || fail "aperçu piégé exécuté"
-    # Forme refusée à la lecture, ou texte refusé par construire_social.
-    grep -qE 'souhait-social : |demande impossible à construire' <<<"$SORTIE" || fail "aperçu piégé ($brut) : $SORTIE"
+    grep -qE "souhait-social : (aperçu illisible|texte de l'aperçu coupé|image [0-9a-f]{12} illisible)" <<<"$SORTIE" || fail "aperçu piégé ($brut) : $SORTIE"
+  done
+  # Textes refusés par construire_social (le gardien les refuse déjà) : contrôle, sens inversé, usage privé.
+  for t in "$(printf 'a\033[31mb')" "$(printf 'a\342\200\256b')" "$(printf 'a\356\200\200b')"; do
+    apercu_social "$t"
+    avancer 60
+    souhait_social
+    passe
+    [ ! -f "$W/etat/demande.json" ] || fail "texte piégé : une demande est née"
+    contient "$SORTIE" "demande impossible à construire" "texte piégé"
   done
   rien_lance "social, aperçus piégés"
   [ ! -f "$W/curl.log" ] || fail "social : GitHub lu"
-  ok "sans aperçu, aperçus piégés ou abîmés (empreinte courte, contrôle, sens inversé, taille fausse) : aucune demande, rien lancé"
+  ok "sans aperçu, aperçus piégés ou abîmés (empreinte courte, injection, taille fausse, compte, image > 4 Mo, contrôle, sens inversé, usage privé) : aucune demande, rien lancé"
 
-  # Un aperçu correct : la demande, écrite par l'agent, texte entier.
-  apercu_social "$E" 123456 "$T1"
+  # L'image modifiée après la préparation, absente, ou d'une autre taille : jamais de demande (pas de validation à l'aveugle).
+  apercu_social "abc"
+  printf 'x' >>"$W/atelier/social/$E_SOC/image.jpg"
+  avancer 60
+  souhait_social
+  passe
+  contient "$SORTIE" "image ${E_SOC:0:12} illisible ou d'une autre taille" "image agrandie"
+  apercu_social "abc"
+  printf '\377' | dd of="$W/atelier/social/$E_SOC/image.jpg" bs=1 seek=100 conv=notrunc status=none
+  avancer 60
+  souhait_social
+  passe
+  contient "$SORTIE" "ne donnent pas l'empreinte ${E_SOC:0:12}" "image modifiée, même taille"
+  apercu_social "abc"
+  rm "$W/atelier/social/$E_SOC/image.jpg"
+  avancer 60
+  souhait_social
+  passe
+  contient "$SORTIE" "image ${E_SOC:0:12} illisible" "image absente"
+  [ ! -f "$W/etat/demande.json" ] || fail "image modifiée ou absente : une demande est née"
+  rien_lance "social, image modifiée"
+  ok "image modifiée après la préparation (taille ou contenu) ou absente : l'empreinte ne tient plus, aucune demande"
+
+  # Un aperçu correct : la demande, écrite par l'agent, texte et image entiers.
+  apercu_social "$T1"
+  E1="$E_SOC"
   avancer 60
   souhait_social
   passe
   d="$W/etat/demande.json"
   [ -f "$d" ] || fail "aperçu correct : aucune demande : $SORTIE"
-  jq -e --arg e "$E" --arg t "$T1" '.genre == "demande" and .depot == "social" and .branche == "instagram-facebook"
+  jq -e --arg e "$E1" --arg t "$T1" --argjson n "$(wc -c <"$W/atelier/image-social.jpg")" '.genre == "demande" and .depot == "social" and .branche == "instagram-facebook"
     and .commit == $e and .depuis == "" and .actions == ["social"] and .run == 0 and .lien == ""
     and .deploy == [] and .deploy_total == 0 and .commits == [] and .commits_total == 0
-    and .texte == $t and .image_octets == 123456 and .titre == "Nouveau menu d\u2019hiver !"' "$d" >/dev/null ||
-    fail "demande sociale : $(cat "$d")"
+    and .texte == $t and .image_octets == $n and .compte == "dashu.app" and .reprise == false
+    and .titre == "Nouveau menu d\u2019hiver !"' "$d" >/dev/null ||
+    fail "demande sociale : $(head -c 2000 "$d")"
+  # L'image de la demande est, à l'octet près, celle du gardien : même empreinte.
+  jq -j .image "$d" | base64 -d >"$W/image-demande.jpg"
+  cmp -s "$W/image-demande.jpg" "$W/atelier/image-social.jpg" || fail "social : image de la demande ≠ image rangée"
+  [ "$({ printf '%s  image.jpg\n' "$(sha256sum <"$W/image-demande.jpg" | cut -c1-64)" && printf '%s  texte.txt\n' "$(jq -j .texte "$d" | sha256sum | cut -c1-64)"; } | sha256sum | cut -c1-64)" = "$E1" ] ||
+    fail "social : l'image et le texte de la demande ne donnent pas l'empreinte"
+  [ "$(jq -j .profil "$d" | base64 -d | od -An -tx1 | tr -d ' \n' | cut -c1-6)" = ffd8ff ] || fail "social : photo de profil"
+  [ "$(wc -c <"$d")" -gt 16384 ] || fail "social : la demande devait dépasser 16 Kio (image de 20 ko)"
   ID="$(jq -r .id "$d")"
   cmp -s "$d" "$W/dashu/depot-$ID" || fail "social : octets déposés ≠ copie de l'agent"
-  [ "$(awk '{print $2}' "$W/etat/demandees")" = "$E" ] || fail "social : demandees"
+  [ "$(awk '{print $2}' "$W/etat/demandees")" = "$E1" ] || fail "social : demandees"
   agent etat
-  contient "$SORTIE" "demande active : $ID, abababa, social" "etat"
-  ok "demande « social : publier ababababab… » : dépôt social, action seule, empreinte de 64, texte entier, comptée"
+  contient "$SORTIE" "demande active : $ID, ${E1:0:7}, social" "etat"
+  ok "demande « social : publier … » : texte et image entiers (même empreinte, > 16 Kio), compte et photo de profil, comptée"
 
-  # Le Oui : le gardien, sous atelier-cles, avec l'empreinte validée ; rien d'autre.
+  # Le Oui : le gardien, sous atelier-cles, par systemd-run avec les protections de son service.
   signer "$d" >"$W/dashu/lire"
   passe
-  [ "$(cat "$W/actions.log")" = "pct exec 123 -- /usr/sbin/runuser -u atelier-cles -- /usr/local/lib/atelier/atelier-cles-serveur --social-publier $E" ] ||
-    fail "Oui social : actions : $(cat "$W/actions.log")"
+  l="$(cat "$W/actions.log")"
+  [[ "$l" == "pct exec 123 -- /usr/bin/systemd-run --pipe --wait --collect --quiet --uid=atelier-cles --gid=atelier-cles "*" /usr/local/lib/atelier/atelier-cles-serveur --social-publier $E1" ]] ||
+    fail "Oui social : actions : $l"
+  # Chaque protection d'atelier-cles@.service (hors identité, entrées et sorties, chemin du portfolio) est passée.
+  while IFS= read -r t; do
+    case "$t" in "" | "#"* | "["* | Description=* | RuntimeMaxSec=* | Type=* | User=* | Group=* | ExecStart=* | Standard*=* | ReadWritePaths=-*) continue ;; esac
+    [[ " $l " == *" -p $t "* ]] || fail "Oui social : protection absente de systemd-run : $t"
+  done <deploy/atelier/atelier-cles@.service
+  [[ "$l" == *" -p RuntimeMaxSec=840 "* ]] || fail "Oui social : RuntimeMaxSec=840 (sous le délai de 900 s)"
   [ "$(cat "$W/etat/dernier")" = "$DEPUIS" ] || fail "Oui social : dernier a bougé"
-  [ "$(cat "$W/dashu/resultat-faite")" = "social : abababababab publié (Instagram et page Facebook)." ] || fail "Oui social : résultat"
+  [ "$(cat "$W/dashu/resultat-faite")" = "social : ${E1:0:12} publié (Instagram et page Facebook)." ] || fail "Oui social : résultat"
   avancer 60
   souhait_social
   passe
-  contient "$SORTIE" "souhait-social : abababababab déjà proposé" "même empreinte"
+  contient "$SORTIE" "souhait-social : ${E1:0:12} déjà proposé" "même empreinte"
   [ ! -f "$d" ] || fail "même empreinte : une demande est née"
-  ok "Oui : le gardien publie l'empreinte E seulement, dernier inchangé, « faite » ; la même empreinte n'est pas reproposée"
+  ok "Oui : systemd-run avec toutes les protections d'atelier-cles@.service, l'empreinte E seulement, dernier inchangé, « faite » ; la même empreinte n'est pas reproposée"
+
+  # Reprise de la page Facebook seule (Instagram fait) : la même empreinte, une fois de plus, annoncée.
+  apercu_social "$T1" "" 1
+  [ "$E_SOC" = "$E1" ] || fail "reprise : autre empreinte"
+  avancer 60
+  souhait_social
+  passe
+  jq -e '.reprise == true' "$d" >/dev/null || fail "reprise : demande : $SORTIE"
+  rm -f "$d"
+  avancer 60
+  souhait_social
+  passe
+  contient "$SORTIE" "souhait-social : ${E1:0:12} déjà proposé" "reprise, deuxième fois"
+  [ ! -f "$d" ] || fail "reprise : une troisième demande pour la même empreinte"
+  ok "reprise (page Facebook seule) : une demande de plus pour la même empreinte, annoncée, et pas davantage"
 
   # Échec du gardien (fichier changé depuis la validation, Meta en panne…) : « échouée ».
   preparer social-echec
-  apercu_social "$E" 10 "abc"
+  apercu_social "abc"
   souhait_social
   passe
   echo 2 >"$W/code-social"
@@ -1283,13 +1362,13 @@ section_valideur_social() {
   # Une seule demande à la fois.
   preparer social-dashu
   nouvelle_demande "$S1"
-  apercu_social "$E" 10 "abc"
+  apercu_social "abc"
   souhait_social
   passe
   [ "$(jq -r '.actions | join(",")' "$W/etat/demande.json")" = memoire,dashu,atelier ] || fail "la publication sociale a remplacé la demande de dashu"
   [ ! -f "$W/etat/servi-social" ] || fail "le souhait social n'attend plus"
   preparer social-avant
-  apercu_social "$E" 10 "abc"
+  apercu_social "abc"
   souhait_social
   passe
   avancer 300
@@ -1305,7 +1384,7 @@ section_valideur_social() {
   # Plafond partagé.
   preparer social-plafond
   for d in 1 2 3 4 5 6 7 8 9 10; do printf '%s %s\n' "$((NOW - d))" "$S1" >>"$W/etat/demandees"; done
-  apercu_social "$E" 10 "abc"
+  apercu_social "abc"
   souhait_social
   passe
   contient "$SORTIE" "souhait-social : plafond de 10 demandes en 24 heures atteint" "plafond"

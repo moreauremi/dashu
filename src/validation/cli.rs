@@ -14,10 +14,10 @@ use std::io::{Read, Write};
 use anyhow::ensure;
 use sqlx::SqlitePool;
 
-use super::{MAX_OCTETS, MAX_RESULTAT, annuler, deposer, lire, resultat};
+use super::{MAX_OCTETS_SOCIAL, MAX_RESULTAT, annuler, deposer, lire, resultat};
 
 pub const USAGE: &str = "usage :
-  dashu validation deposer <id> <expire>     range les octets de l'entrée standard (16 Kio au plus)
+  dashu validation deposer <id> <expire>     range les octets de l'entrée standard (16 Kio au plus ; 6 Mio pour social)
   dashu validation lire <id>                 attente, non, oui … ou cle …
   dashu validation resultat <id> <faite|echouee|refusee>   texte sur l'entrée standard (2 Kio au plus)
   dashu validation annuler <id>";
@@ -41,7 +41,7 @@ pub async fn executer(
 ) -> anyhow::Result<()> {
     match args {
         ["deposer", id, expire] => {
-            let octets = entree(input, MAX_OCTETS)?;
+            let octets = entree(input, MAX_OCTETS_SOCIAL)?;
             deposer(db, id, expire, &octets, now).await?;
             writeln!(out, "déposée : {id}")?;
         }

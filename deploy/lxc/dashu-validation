@@ -5,7 +5,8 @@
 # `pct exec <dashu> -- /usr/local/sbin/dashu-validation …` :
 #
 #   dashu-validation deposer <id> <expire>   les octets de la demande, sur
-#                                            l'entrée standard (16 Kio au plus)
+#                                            l'entrée standard (16 Kio au plus ;
+#                                            6 Mio pour une publication sociale)
 #   dashu-validation lire <id>               une ligne : attente, non,
 #                                            oui <4 champs> ou cle <3 champs>
 #   dashu-validation resultat <id> <faite|echouee|refusee>

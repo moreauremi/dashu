@@ -210,6 +210,66 @@ footer {
 }
 
 /* Le texte d'une publication sociale, montré tel qu'il sera publié. */
+/* Aperçu façon Instagram (publication sociale). */
+.ig {
+  margin: 1rem 0;
+  border: 1px solid var(--text-2);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ig-titre {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.ig-tete {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+.ig-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+.ig-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.ig-initiale {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--text-2);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+/* L'image à son propre rapport (de 4:5 à 1.91:1), sur toute la largeur, comme dans le fil. */
+.ig-cadre img,
+.ig-image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ig-legende {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ig-lien {
+  color: var(--accent);
+}
+.ig-reprise {
+  padding: 0 0.75rem 0.75rem;
+  color: var(--danger);
+  font-weight: 600;
+}
 .texte {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

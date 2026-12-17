@@ -30,6 +30,25 @@ const sha = (b) => createHash("sha256").update(b).digest();
 const maintenant = () => Math.floor(Date.now() / 1000);
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Les images de la page : URL.createObjectURL range le Blob ici ; decode() de
+// <img> le lit et rend ses dimensions par DECODEUR (octets → [l, h], ou une
+// erreur : image que le navigateur ne sait pas afficher).
+const BLOBS = new Map();
+const JPEG_OK = (o) => {
+  if (!(o[0] === 0xff && o[1] === 0xd8 && o[2] === 0xff)) throw new Error("EncodingError");
+  return [1080, 1350];
+};
+let DECODEUR = JPEG_OK;
+const fauxURL = {
+  createObjectURL: (b) => {
+    const u = `blob:valider/${BLOBS.size + 1}`;
+    BLOBS.set(u, b);
+    return u;
+  },
+};
+// Les octets que montre une <img> de la page (null : aucune image).
+const montres = async (img) => (BLOBS.has(img.attrs.src) ? Buffer.from(await BLOBS.get(img.attrs.src).arrayBuffer()) : null);
+
 // ---------- Faux DOM : les éléments de index.html, rien de plus ----------
 
 class Element {
@@ -76,6 +95,11 @@ class Element {
     if (this.disabled) return;
     for (const f of this.listeners.click ?? []) f();
   }
+  async decode() {
+    const b = BLOBS.get(this.attrs.src);
+    if (this.tag !== "img" || !b) throw new Error("EncodingError");
+    [this.naturalWidth, this.naturalHeight] = DECODEUR(new Uint8Array(await b.arrayBuffer()));
+  }
   tous() {
     return [this, ...this.children.flatMap((c) => c.tous())];
   }
@@ -99,6 +123,7 @@ function faireDocument() {
 // opts : hash, top (false : dans un cadre), serveur (id → {status, octets}),
 // get / create (fausses passkeys), post (code de réponse), pied (fichiers).
 async function charger(opts) {
+  DECODEUR = opts.decodeur ?? JPEG_OK;
   const document = faireDocument();
   const appels = [];
   const window = { scrollTo: () => {} };
@@ -124,8 +149,8 @@ async function charger(opts) {
   const minuteurs = [];
   const location = { hash: opts.hash ?? "", replace: (u) => remplacements.push(u) };
   const setTimeout = (f, ms) => minuteurs.push({ f, ms });
-  new Function("window", "document", "location", "fetch", "navigator", "crypto", "setTimeout", CODE)(
-    window, document, location, fetch, navigator, webcrypto, setTimeout,
+  new Function("window", "document", "location", "fetch", "navigator", "crypto", "setTimeout", "URL", "Blob", CODE)(
+    window, document, location, fetch, navigator, webcrypto, setTimeout, fauxURL, Blob,
   );
   const el = document.elements;
   const monde = {
@@ -168,12 +193,19 @@ const portfolio = (sur = {}) => ({
 });
 
 // Une publication sur les réseaux sociaux (décision du 17 décembre 2026).
-const E = "e".repeat(64);
-const TEXTE = "Nouveau menu d'hiver !\n\n\t#dashu #cuisine";
+// L'empreinte se calcule ici comme chez le gardien (empreinte_pub) : la page
+// doit retrouver la même depuis l'image et le texte qu'elle montre.
+const TEXTE = "Nouveau menu d'hiver !\n\n\t#dashu #cuisine @chef.paul";
+const IMAGE = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 7), Buffer.from([0xff, 0xd9])]);
+const PROFIL = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 9), Buffer.from([0xff, 0xd9])]);
+const hexsha = (b) => createHash("sha256").update(b).digest("hex");
+const empreinte = (image, texte) => hexsha(`${hexsha(image)}  image.jpg\n${hexsha(Buffer.from(texte))}  texte.txt\n`);
+const E = empreinte(IMAGE, TEXTE);
 const social = (sur = {}) => ({
   depot: "social", branche: "instagram-facebook", commit: E, titre: "Nouveau menu d'hiver !", run: 0, depuis: "",
   actions: ["social"], commits: [], commits_total: 0, deploy: [], deploy_total: 0, lien: "",
-  texte: TEXTE, image_octets: 123456, ...sur,
+  texte: TEXTE, image_octets: IMAGE.length, image: IMAGE.toString("base64"),
+  compte: "dashu.app", profil: PROFIL.toString("base64"), reprise: false, ...sur,
 });
 
 const serveur = (o) => ({ [ID]: o });
@@ -308,7 +340,7 @@ async function section(nom, f) {
     assert.equal(e.lien.hidden, true, "aucun lien vers GitHub");
   });
 
-  await section("publication sociale : empreinte de 64, texte entier, sans CI ni lien", async () => {
+  await section("publication sociale : aperçu Instagram ; image montrée = image publiée (même empreinte), légende entière", async () => {
     const m = await charger({
       hash: `#${ID}`, get: async () => ASSERTION,
       ...avec(octets(demande(social()))),
@@ -317,13 +349,81 @@ async function section(nom, f) {
     const e = m.el;
     assert.equal(e["demande-titre"].textContent, `Instagram et Facebook : publier ${E.slice(0, 12)} ?`);
     assert.equal(e["commit-sha"].textContent, E, "empreinte complète, 64 caractères");
-    assert.match(e.ci.textContent, /^Image JPEG de 123456 octets/);
+    assert.match(e.ci.textContent, new RegExp(`^Image JPEG de ${IMAGE.length} octets et texte, montrés ci-dessous`));
     assert.deepEqual(e.actions.children.map((c) => c.textContent), [
       "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Dashu. C'est public et définitif.",
     ]);
-    assert.equal(e.depuis.textContent, "Texte publié, en entier");
-    assert.deepEqual(e.commits.children.map((c) => [c.textContent, c.className]), [[TEXTE, "texte"]], "texte tel quel, fins de ligne comprises");
+    assert.equal(e.depuis.hidden && e.commits.hidden, true, "le texte est dans l'aperçu");
     assert.equal(e.lien.hidden, true, "aucun lien");
+    // L'aperçu : compte, photo de profil, image, légende.
+    assert.equal(e.apercu.hidden, false);
+    assert.equal(e["ig-compte"].textContent, "dashu.app");
+    assert.equal(e["ig-compte-legende"].textContent, "dashu.app");
+    assert.equal(e["ig-photo"].children.length, 1, "photo de profil à la place de l'initiale");
+    assert.deepEqual(await montres(e["ig-photo"].children[0]), PROFIL, "photo de profil");
+    assert.equal(e["ig-cadre"].children.length, 1, "une image");
+    const vue = await montres(e["ig-cadre"].children[0]);
+    assert.deepEqual(vue, IMAGE, "l'image montrée est, à l'octet près, celle de la demande");
+    assert.equal(e["ig-texte"].textContent, TEXTE, "légende entière, fins de ligne et tabulation comprises");
+    assert.equal(empreinte(vue, e["ig-texte"].textContent), e["commit-sha"].textContent, "ce qui est montré donne l'empreinte que le Oui signe");
+    assert.deepEqual(e["ig-texte"].children.filter((c) => c.className === "ig-lien").map((c) => c.textContent), ["#dashu", "#cuisine", "@chef.paul"]);
+    assert.equal(e["ig-reprise"].hidden, true);
+    assert.equal(e.oui.hidden, false);
+    assert.match(m.message(), /^Empreinte de l'image et du texte vérifiée/);
+    // Oui : la signature porte sur les octets reçus, image comprise.
+    m.el.oui.click();
+    await m.jusqua(() => m.posts().length === 1, "POST");
+  });
+
+  await section("publication sociale : image modifiée, absente de l'affichage, non décodable ou hors rapport : pas de Oui (Non possible)", async () => {
+    const autre = Buffer.from(IMAGE);
+    autre[100] ^= 1;
+    const cas = {
+      "image modifiée après l'empreinte": { d: social({ image: autre.toString("base64") }) },
+      "texte modifié après l'empreinte": { d: social({ texte: TEXTE + " " }) },
+      "taille annoncée fausse": { d: social({ image_octets: IMAGE.length + 1 }) },
+      "pas un JPEG": { d: social({ image: Buffer.from("GIF89a....").toString("base64"), image_octets: 10 }) },
+      "le navigateur ne l'affiche pas": { d: social(), decodeur: () => { throw new Error("EncodingError"); } },
+      "image sans dimensions": { d: social(), decodeur: () => [0, 0] },
+      "trop haute pour Instagram (1080 × 1500)": { d: social(), decodeur: () => [1080, 1500] },
+      "trop large pour Instagram (2000 × 1000)": { d: social(), decodeur: () => [2000, 1000] },
+    };
+    for (const [nom, c] of Object.entries(cas)) {
+      let get = 0;
+      const m = await charger({ hash: `#${ID}`, ...avec(octets(demande(c.d))), decodeur: c.decodeur, get: async () => (get++, ASSERTION) });
+      await m.jusqua(() => !m.el.non.disabled, `${nom} : Non actif`);
+      await attendre(20);
+      assert.equal(m.el.oui.hidden, true, `${nom} : Oui caché`);
+      assert.equal(m.el["ig-cadre"].children.length, 0, `${nom} : aucune image montrée`);
+      assert.equal(m.el.oui.disabled, true, `${nom} : Oui inactif`);
+      assert.equal(m.el.message.className, "erreur", `${nom} : message d'erreur`);
+      assert.match(m.message(), /pas de Oui/, nom);
+      m.el.oui.click();
+      await attendre(20);
+      assert.equal(get, 0, `${nom} : aucune passkey`);
+      assert.equal(m.posts().length, 0, `${nom} : rien envoyé`);
+    }
+    // Non reste possible.
+    const m = await charger({ hash: `#${ID}`, ...avec(octets(demande(social({ image: autre.toString("base64") })))) });
+    await m.jusqua(() => !m.el.non.disabled, "Non actif");
+    m.el.non.click();
+    await m.jusqua(() => m.posts().length === 1, "POST Non");
+    assert.equal(m.posts()[0].o.body, '{"non":true}');
+  });
+
+  await section("publication sociale : sans photo de profil (initiale), reprise Facebook annoncée, emoji composé (ZWJ) accepté, 4:5 à 1.91:1 acceptés", async () => {
+    const texte = "Famille \u{1f468}\u200d\u{1f469}\u200d\u{1f467} !";
+    for (const [l, h] of [[1080, 1350], [1080, 1080], [1910, 1000]]) {
+      const m = await charger({
+        hash: `#${ID}`, decodeur: () => [l, h],
+        ...avec(octets(demande(social({ profil: "", reprise: true, texte, commit: empreinte(IMAGE, texte) })))),
+      });
+      await m.jusqua(() => !m.el.oui.disabled, `${l} × ${h}`);
+      assert.equal(m.el["ig-photo"].children.length, 0, "sans photo de profil");
+      assert.equal(m.el["ig-photo"].textContent, "D", "l'initiale du compte");
+      assert.equal(m.el["ig-reprise"].hidden, false);
+      assert.equal(m.el["ig-texte"].textContent, texte);
+    }
   });
 
   await section("Non : {\"non\":true}, aucune passkey demandée", async () => {
@@ -351,7 +451,7 @@ async function section(nom, f) {
     assert.ok(m.el.deploy.children[0].textContent.includes(piege));
     // Aucun élément créé par la page n'est autre chose que li, code et span.
     const tags = new Set(m.tout().map((x) => x.tag));
-    for (const t of tags) assert.ok(["main", "p", "h1", "h2", "h3", "section", "ul", "li", "code", "span", "a", "div", "button", "footer"].includes(t), `élément inattendu : ${t}`);
+    for (const t of tags) assert.ok(["main", "p", "h1", "h2", "h3", "section", "ul", "li", "code", "span", "a", "div", "button", "footer", "figure", "figcaption", "img", "strong"].includes(t), `élément inattendu : ${t}`);
   });
 
   const refusees = {
@@ -385,6 +485,15 @@ async function section(nom, f) {
     "dépôt social, contrôle dans le texte": () => octets(demande(social({ texte: "a\rb" }))),
     "dépôt social, sens inversé dans le texte": () => octets(demande(social({ texte: "a\u202eb" }))),
     "dépôt social, image sans taille": () => octets(demande(social({ image_octets: 0 }))),
+    "dépôt social, sans image": () => octets(demande(social({ image: "" }))),
+    "dépôt social, image absente": () => { const d = demande(social()); delete d.image; return octets(d); },
+    "dépôt social, image en base64url": () => octets(demande(social({ image: "-_-_" }))),
+    "dépôt social, image de plus de 4 Mo": () => octets(demande(social({ image_octets: 4000001 }))),
+    "dépôt social, compte avec une espace": () => octets(demande(social({ compte: "dashu app" }))),
+    "dépôt social, reprise qui n'est pas un booléen": () => octets(demande(social({ reprise: "non" }))),
+    "dépôt social, usage privé dans le texte": () => octets(demande(social({ texte: "a\ue000b" }))),
+    "mise à jour de plus de 16 Kio (espaces en fin)": () => Buffer.concat([octets(demande()), Buffer.alloc(16384, 0x20)]),
+    "plus de 6 Mio": () => Buffer.alloc(6 * 1024 * 1024 + 1, 0x20),
     "dépôt social avec des commits": () => octets(demande(social({ commits: [{ sha: "abc1234", titre: "x" }], commits_total: 1 }))),
     "caractère de contrôle dans le titre": () => octets(demande({ titre: "bonjour\u0007" })),
     "retour à la ligne dans le titre": () => octets(demande({ titre: "a\nb" })),

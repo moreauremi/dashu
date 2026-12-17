@@ -19,7 +19,8 @@
 # bac à sable, sous atelier, qui peut lire ce que le bac à sable cache à
 # Claude : comme atelier-toca, elle ne suit aucun lien. Le dossier est atteint
 # par « cd -P » puis vérifié par getcwd (/bin/pwd -P) ; les deux fichiers
-# doivent être des fichiers ordinaires ; tar ne suit aucun lien (le gardien
+# doivent être des fichiers ordinaires à un seul nom (ni lien symbolique, ni
+# lien physique) ; tar ne suit aucun lien (le gardien
 # refuse ensuite tout ce qui n'est pas exactement ces deux fichiers ordinaires).
 #
 # Fichier de root, PATH fixe, chemins absolus, outils lancés sous « env -i » ;
@@ -54,6 +55,8 @@ case "$#:${1:-}" in
       if [ ! -f "$f" ] || [ -L "$f" ]; then
         refuser "$DOSSIER/$f manque ou n'est pas un fichier ordinaire (pas de lien)"
       fi
+      # Un lien physique (plusieurs noms) mènerait à un fichier hors du dossier.
+      [ "$(stat -c %h -- "$f")" = 1 ] || refuser "$DOSSIER/$f a plusieurs noms (lien physique) : refusé"
     done
     env -i PATH="$CHEMINS" LC_ALL=C tar -c -f - image.jpg texte.txt | head -c $((ENVOI_MAX + 1)) | "$APPEL" --paquet "social preparer"
     ;;

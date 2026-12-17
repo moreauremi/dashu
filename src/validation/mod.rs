@@ -34,6 +34,9 @@ use crate::push::{self, Payload};
 pub const ORIGIN: &str = "https://valider.dashu.dev";
 /// Octets déposés, réponse de la page, texte du résultat : plafonds.
 pub const MAX_OCTETS: usize = 16 * 1024;
+/// Une demande `social` porte l'image à publier (JPEG de 4 Mo au plus, en
+/// base64) et la photo de profil : la page la montre telle quelle.
+pub const MAX_OCTETS_SOCIAL: usize = 6 * 1024 * 1024;
 pub const MAX_REPONSE: usize = 8 * 1024;
 pub const MAX_RESULTAT: usize = 2 * 1024;
 /// Validité d'une demande : 12 h (SPEC) ; 24 h au plus acceptées au dépôt.
@@ -225,10 +228,15 @@ pub async fn deposer(
         "date d'expiration hors bornes : dans les 24 heures qui viennent"
     );
     ensure!(
-        octets.len() <= MAX_OCTETS,
-        "plus de {MAX_OCTETS} octets déposés"
+        octets.len() <= MAX_OCTETS_SOCIAL,
+        "plus de {MAX_OCTETS_SOCIAL} octets déposés"
     );
     let genre = lire_octets(id, octets)?;
+    // Au-delà de 16 Kio : seulement une publication sociale (son image).
+    ensure!(
+        octets.len() <= MAX_OCTETS || (genre == Genre::Demande && Demande::lire(octets)?.social()),
+        "plus de {MAX_OCTETS} octets déposés"
+    );
 
     expirer(db, now).await?;
     let mut tx = db.begin().await?;

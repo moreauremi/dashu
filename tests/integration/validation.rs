@@ -305,6 +305,31 @@ async fn validation_deposer() {
     assert!(refus.contains("16384"), "{refus}");
     assert_eq!(statut(&app, &bonne).await, "attente", "l'active reste");
 
+    // Une publication sociale porte son image : jusqu'à 6 Mio, et elle seule.
+    let sociale = |id: &str, taille: usize| {
+        let mut json: serde_json::Value = serde_json::from_slice(&de_taille(id, 1024)).unwrap();
+        json["commit"] = "cd".repeat(32).into();
+        json["actions"] = serde_json::json!(["social"]);
+        json["image"] = "".into();
+        let vide = json.to_string().len();
+        json["image"] = "A".repeat(taille - vide).into();
+        json.to_string().into_bytes()
+    };
+    let grosse = id(6);
+    let image = sociale(&grosse, 6 * 1024 * 1024);
+    deposer(&app, &grosse, &image).await.unwrap();
+    let lue = lire_page(&app, &grosse).await;
+    assert_eq!(lue.bytes, image, "rendue entière");
+    let trop_sociale = id(7);
+    let refus = deposer(
+        &app,
+        &trop_sociale,
+        &sociale(&trop_sociale, 6 * 1024 * 1024 + 1),
+    )
+    .await
+    .unwrap_err();
+    assert!(refus.contains("6291456"), "{refus}");
+
     // Commandes inconnues ou incomplètes : l'aide, rien d'autre.
     for args in [
         vec![],

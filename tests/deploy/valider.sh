@@ -73,7 +73,7 @@ section_valider_statique() {
     done
   fi
   # La CSP du SPEC, mot pour mot, dans la balise <meta>.
-  csp="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self'; base-uri 'none'; form-action 'none'"
+  csp="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://app.dashu.dev; img-src 'self' blob:; base-uri 'none'; form-action 'none'"
   grep -qF "<meta http-equiv=\"Content-Security-Policy\" content=\"$csp\">" "$V/index.html" || fail "index.html : CSP du SPEC"
   # Ni script ni style en ligne, ni gestionnaire d'événement, ni attribut style.
   if ! { [ "$(grep -c '<script' "$V/index.html")" = 1 ] && grep -qF '<script src="valider.js" defer></script>' "$V/index.html"; }; then fail "index.html : un seul script, externe"; fi
@@ -94,6 +94,11 @@ section_valider_statique() {
   # Rien qui interprète du texte comme du HTML ou du code.
   lignes="$(grep -nE 'innerHTML|outerHTML|insertAdjacent|document\.write|createContextualFragment|DOMParser|[^a-zA-Z.]eval\(|new Function|setTimeout\(["'\'']|importScripts|localStorage|sessionStorage|document\.cookie|XMLHttpRequest|\.src *=|\.href *=|location *=|location\.(assign|href)' "$V/valider.js" | grep -vE '^[0-9]+:\s*//' || true)"
   [ -z "$lignes" ] || fail "valider.js : appel interdit : $lignes"
+  # Une seule image possible : celle des octets vérifiés, en mémoire (blob:), jamais une adresse.
+  if [ "$(grep -c 'setAttribute("src"' "$V/valider.js")" != 1 ] ||
+    ! grep -qF 'img.setAttribute("src", URL.createObjectURL(new Blob([octets], { type: "image/jpeg" })));' "$V/valider.js"; then
+    fail "valider.js : une image ne vient que de URL.createObjectURL"
+  fi
   # Les seules adresses : celle de dashu, le dépôt (lien), le domaine de la page.
   lignes="$(grep -oE 'https?://[A-Za-z0-9./_-]+' $V/valider.js | sort -u | tr '\n' ' ')"
   [ "$lignes" = 'https://app.dashu.dev https://github.com/ https://valider.dashu.dev ' ] || fail "valider.js : adresses inattendues : $lignes"
