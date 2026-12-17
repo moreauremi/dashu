@@ -84,7 +84,7 @@
     </form>
 
     {% if let Some(delete) = delete %}
-    <form method="post" action="{{ delete }}" hx-confirm="Supprimer cette journée ?{% if google %} Sa copie dans Google Agenda part aussi.{% endif %}">
+    <form method="post" action="{{ delete }}" hx-confirm="Supprimer cette journée ? Cette suppression est définitive.{% if google %} Sa copie dans Google Agenda part aussi.{% endif %}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer la journée</button>
     </form>
     {% endif %}
