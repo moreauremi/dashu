@@ -307,7 +307,9 @@ async fn link(state: &AppState, user: i64, code: &str, verifier: &str) -> Result
 /// Google (au mieux) et oublie le jeton. Les copies déjà dans Google restent.
 pub async fn disconnect(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     google(&state)?;
-    revoke(&state, ctx.user.id).await?;
+    if let Some(token) = refresh_token(&state, ctx.user.id).await? {
+        revoke(&state, &token).await;
+    }
     sqlx::query!("DELETE FROM google_accounts WHERE user_id = ?", ctx.user.id)
         .execute(&state.db)
         .await?;
@@ -322,30 +324,35 @@ pub async fn disconnect(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
     Ok(see_other(BACK))
 }
 
-/// Retire la permission Google Agenda du compte chez Google, au mieux : un
-/// échec est journalisé, sans bloquer. La ligne `google_accounts` reste à
-/// effacer par l'appelant. Aussi pour la suppression de compte.
-pub(crate) async fn revoke(state: &AppState, user: i64) -> AppResult<()> {
-    let Some(google) = state.config.google.as_ref() else {
-        return Ok(());
-    };
+/// Le jeton de rafraîchissement Google Agenda du compte, en clair, s'il est
+/// relié : à lire avant d'effacer la ligne (suppression de compte).
+pub(crate) async fn refresh_token(state: &AppState, user: i64) -> AppResult<Option<String>> {
+    if state.config.google.is_none() {
+        return Ok(None);
+    }
     let account = sqlx::query_scalar!(
         "SELECT refresh_token FROM google_accounts WHERE user_id = ?",
         user
     )
     .fetch_optional(&state.db)
     .await?;
-    if let Some(token) = account.as_deref().and_then(|t| open(state, t))
-        && let Err(error) = state
-            .http
-            .post(&google.endpoints.revoke)
-            .form(&[("token", token.as_str())])
-            .send()
-            .await
+    Ok(account.as_deref().and_then(|t| open(state, t)))
+}
+
+/// Retire la permission chez Google, au mieux : un échec est journalisé.
+pub(crate) async fn revoke(state: &AppState, token: &str) {
+    let Some(google) = state.config.google.as_ref() else {
+        return;
+    };
+    if let Err(error) = state
+        .http
+        .post(&google.endpoints.revoke)
+        .form(&[("token", token)])
+        .send()
+        .await
     {
         tracing::warn!(%error, "retrait de la permission Google Agenda");
     }
-    Ok(())
 }
 
 /// Le compte Google relié, pour les réglages et le formulaire d'événement.

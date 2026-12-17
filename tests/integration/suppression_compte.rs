@@ -411,6 +411,93 @@ async fn jeton_csrf_et_mot_de_passe_exiges() {
 }
 
 #[tokio::test]
+async fn un_compte_google_connecte_depuis_plus_de_10_minutes_est_refuse() {
+    use tower_sessions::SessionStore;
+    use tower_sessions::session::Id;
+
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    sqlx::query("UPDATE users SET password_hash = NULL WHERE email = ?")
+        .bind(BOB)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    // La connexion date d'il y a 601 secondes : réécrite dans le store.
+    let store = dashu::db::session_store(&app.state.db);
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM sessions")
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap();
+    let mut rewritten = 0;
+    for id in ids {
+        let id: Id = id.parse().unwrap();
+        let mut record = store.load(&id).await.unwrap().unwrap();
+        if record.data.contains_key("signed_in_at") {
+            record.data.insert(
+                "signed_in_at".into(),
+                serde_json::json!(dashu::time::now() - 601),
+            );
+            store.save(&record).await.unwrap();
+            rewritten += 1;
+        }
+    }
+    assert_eq!(rewritten, 1);
+
+    let page = bob.get(OWN).await;
+    assert!(
+        page.body.contains("Pour confirmer, reconnecte-toi"),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("Supprimer mon compte</button>"));
+    let r = bob.post(OWN, &[]).await;
+    assert_eq!(r.location(), OWN);
+    let page = bob.follow(r).await;
+    assert!(
+        page.body.contains("Reconnecte-toi (Se déconnecter"),
+        "{}",
+        page.body
+    );
+    assert!(exists(&app, BOB).await);
+}
+
+#[tokio::test]
+async fn base_en_echec_apres_la_memoire_message_clair_et_compte_intact() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let bob_id = app.user_id(BOB).await;
+    note_in(&mut bob, "perso", "Toujours là").await;
+    // La base refuse d'effacer le compte : la transaction est annulée.
+    sqlx::query(
+        "CREATE TRIGGER pas_de_suppression BEFORE DELETE ON users
+         BEGIN SELECT RAISE(ABORT, 'refusé par le test'); END",
+    )
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+
+    let r = bob.post(OWN, &[("password", PASSWORD)]).await;
+    assert_eq!(r.location(), OWN, "{}", r.body);
+    let page = bob.follow(r).await;
+    assert!(
+        page.body
+            .contains("mais pas le reste (erreur de la base) : réessaie"),
+        "{}",
+        page.body
+    );
+    assert!(exists(&app, BOB).await);
+    assert_eq!(
+        count(&app, "SELECT count(*) FROM notes WHERE user_id = ?", bob_id).await,
+        1
+    );
+    assert_eq!(
+        bob.get("/").await.status,
+        StatusCode::OK,
+        "toujours connecté"
+    );
+}
+
+#[tokio::test]
 async fn ni_l_api_ni_mcp_ne_suppriment_un_compte() {
     let app = TestApp::new().await;
     let mut bob = app.logged_in(BOB).await;

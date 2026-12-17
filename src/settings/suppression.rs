@@ -9,12 +9,13 @@
 //! Ordre, pour ne rien perdre de ce qui appartient aux autres :
 //! 1. la mémoire du compte (service injoignable : on s'arrête, rien n'est
 //!    supprimé) ;
-//! 2. la permission Google Agenda retirée chez Google (au mieux) ;
-//! 3. dans une seule transaction : ce qu'il a créé dans les espaces des
+//! 2. dans une seule transaction : ce qu'il a créé dans les espaces des
 //!    autres passe à leur propriétaire (sinon `ON DELETE CASCADE` l'effacerait),
 //!    ses propres espaces sont effacés (corbeille comprise), puis ses
 //!    sessions, son adresse autorisée, son journal de quota et le compte ;
-//! 4. les fichiers du disque, après la base.
+//! 3. après le commit : la permission Google Agenda retirée chez Google (au
+//!    mieux ; le jeton est lu avant la transaction), puis les fichiers du
+//!    disque.
 
 use askama::Template;
 use axum::extract::{Path, State};
@@ -236,11 +237,8 @@ async fn confirm(
     }
     let listed = match delete_account(state, id).await {
         Ok(listed) => listed,
-        Err(AppError::Unavailable(error)) => {
-            ctx.flash_error(format!(
-                "La mémoire du compte n'a pas pu être supprimée ({error}) : rien n'a été supprimé. Réessaie plus tard."
-            ))
-            .await?;
+        Err(AppError::Unavailable(message)) => {
+            ctx.flash_error(message).await?;
             return Ok(see_other(&back));
         }
         Err(error) => return Err(error),
@@ -278,12 +276,46 @@ async fn confirm(
 
 /// Supprime un compte qui n'est pas l'administrateur (voir l'en-tête du
 /// module pour l'ordre). Rend vrai si son adresse était dans la liste des
-/// adresses autorisées en base. `AppError::Unavailable` : la mémoire n'a pas
-/// pu être supprimée, rien d'autre n'a été touché.
+/// adresses autorisées en base. `AppError::Unavailable` porte le message à
+/// montrer : mémoire non supprimée (rien d'autre n'est touché), ou base en
+/// échec après la mémoire (le reste est intact, un nouvel essai le finit).
 pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<bool> {
     // 1. La mémoire d'abord : sans elle, son dossier resterait orphelin.
+    forget_memory(state, user).await.map_err(|error| match error {
+        AppError::Unavailable(why) => AppError::Unavailable(format!(
+            "La mémoire du compte n'a pas pu être supprimée ({why}) : rien n'a été supprimé. Réessaie plus tard."
+        )),
+        error => error,
+    })?;
+    // 2. La base, en une transaction.
+    let (keys, listed, google_token) = match erase_in_db(state, user).await {
+        Ok(done) => done,
+        Err(error) => {
+            tracing::error!(
+                user_id = user,
+                ?error,
+                "suppression de compte : la base a échoué après la mémoire"
+            );
+            return Err(AppError::Unavailable(
+                "La mémoire du compte est déjà supprimée, mais pas le reste (erreur de la base) : réessaie.".into(),
+            ));
+        }
+    };
+    // 3. Après le commit seulement : la permission Google (au mieux, un échec
+    // est journalisé), le disque, le ménage des tags.
+    if let Some(token) = google_token {
+        crate::calendar::google::revoke(state, &token).await;
+    }
+    crate::trash::remove_from_disk(state, keys).await;
+    if let Err(error) = crate::notes::prune_orphan_tags(&state.db, 0).await {
+        tracing::warn!(?error, "ménage des tags après une suppression de compte");
+    }
+    Ok(listed)
+}
+
+async fn forget_memory(state: &AppState, user: i64) -> AppResult<()> {
     match &state.memoire {
-        Some(memoire) => supprimer_du_compte(state, memoire, user).await?,
+        Some(memoire) => supprimer_du_compte(state, memoire, user).await,
         None => {
             let tenant = sqlx::query_scalar!(
                 "SELECT locataire FROM memoire_locataires WHERE user_id = ?",
@@ -296,12 +328,19 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<boo
                     "service de mémoire non configuré".into(),
                 ));
             }
+            Ok(())
         }
     }
-    // 2. Google, hors de la transaction (appel réseau) ; un échec est
-    // seulement journalisé. La ligne part avec le compte (cascade).
-    crate::calendar::google::revoke(state, user).await?;
+}
 
+/// Tout ce qui est en base, en une transaction. Rend les clés des fichiers à
+/// effacer du disque, si l'adresse était autorisée en base, et le jeton
+/// Google (lu avant, révoqué par l'appelant après le commit).
+async fn erase_in_db(
+    state: &AppState,
+    user: i64,
+) -> AppResult<(Vec<String>, bool, Option<String>)> {
+    let google_token = crate::calendar::google::refresh_token(state, user).await?;
     let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = ?", user)
         .fetch_one(&state.db)
         .await?
@@ -427,11 +466,7 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<boo
         return Err(AppError::Forbidden);
     }
     tx.commit().await?;
-
-    // Le disque après la base.
-    crate::trash::remove_from_disk(state, keys).await;
-    crate::notes::prune_orphan_tags(&state.db, 0).await?;
-    Ok(listed)
+    Ok((keys, listed, google_token))
 }
 
 #[cfg(test)]
