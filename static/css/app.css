@@ -1496,17 +1496,8 @@ select:focus-visible {
   font-size: 13px;
 }
 
-.empty,
-.empty-state {
-  color: var(--text-2);
-}
-
-.empty {
-  padding: 16px;
-}
-
 /* Liens dans le texte : soulignement pointillé, plein et accent au survol. */
-.empty a,
+.empty-state a:not(.btn),
 .widget-notice a {
   border-bottom: 1px dotted var(--text-2);
   color: var(--text);
@@ -1514,7 +1505,7 @@ select:focus-visible {
   transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
 
-.empty a:hover,
+.empty-state a:not(.btn):hover,
 .widget-notice a:hover {
   border-bottom: 1px solid var(--accent);
   color: var(--accent-text);
@@ -1522,13 +1513,13 @@ select:focus-visible {
 
 /* Carte vide d'un widget : un seul gabarit pour tous (icône, une phrase,
    une action), centré dans le corps. Le champ d'ajout des Tâches reste en bas. */
-.dw .widget-body:not(#w-tasks):has(> .empty) {
+.dw .widget-body:not(#w-tasks):has(> .empty-state) {
   display: grid;
   place-items: center;
   padding: 12px 16px;
 }
 
-.dw .widget-body > .empty {
+.dw .widget-body > .empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1541,16 +1532,12 @@ select:focus-visible {
   text-wrap: balance;
 }
 
-.dw .widget-body > .empty .i {
+.dw .widget-body > .empty-state > .i {
   width: 20px;
   height: 20px;
 }
 
-.dw .widget-body > .empty:not(.status-warn) .i {
-  color: var(--text-3);
-}
-
-.dw #w-tasks > .empty {
+.dw #w-tasks > .empty-state {
   flex: 1;
   justify-content: center;
   min-height: 0;
@@ -1559,7 +1546,7 @@ select:focus-visible {
 }
 
 /* 1 rangée (100 px) : l'icône passe à gauche de la phrase. */
-.dw.h1 .widget-body > .empty {
+.dw.h1 .widget-body > .empty-state {
   flex-direction: row;
   flex-wrap: wrap;
   justify-content: center;
@@ -1569,17 +1556,32 @@ select:focus-visible {
   text-align: left;
 }
 
-/* État vide : le texte au centre, sans cadre ni décor. */
+/* État vide, un seul gabarit : icône, une phrase, une action quand elle existe.
+   `.is-compact` pour une colonne, une ligne ou un panneau étroit. */
 .empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 12px;
   padding: 56px 16px;
+  color: var(--text-2);
   font-size: 14px;
   line-height: 1.55;
   text-align: center;
   text-wrap: balance;
+}
+
+.empty-state > .i {
+  width: 24px;
+  height: 24px;
+}
+
+.empty-state:not(.status-warn) > .i {
+  color: var(--text-3);
+}
+
+.empty-state.is-compact {
+  padding: 24px 16px;
 }
 
 .cta-row {
@@ -4150,14 +4152,6 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   opacity: 0.92;
   scale: 0.9;
   transform-origin: 80% 0;
-}
-
-.board-empty {
-  padding: 24px 16px;
-  color: var(--text-2);
-  font-size: 14px;
-  line-height: 1.55;
-  text-align: center;
 }
 
 /* « Voir les plus anciennes → » : une ligne sous un filet, la flèche à droite. */
@@ -7604,11 +7598,6 @@ a.cal-allday.is-own:hover {
   letter-spacing: 0.02em;
 }
 
-.trash-body > .empty {
-  padding: 40px 16px;
-  text-align: center;
-}
-
 .trash-foot {
   padding: 12px 16px;
   border-top: 1px solid var(--border);
@@ -10091,7 +10080,7 @@ ol.setup-hint {
   padding-block: 4px;
 }
 
-.dw.h1 #w-tasks .empty {
+.dw.h1 #w-tasks .empty-state {
   padding: 8px 16px;
 }
 
