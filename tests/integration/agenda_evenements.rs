@@ -654,10 +654,10 @@ async fn la_vue_de_l_agenda_rend_les_memes_lignes_qu_avant() {
     let _ = app.logged_in(ALICE).await;
     let _ = app.logged_in(BOB).await;
     let (alice, bob) = (app.user_id(ALICE).await, app.user_id(BOB).await);
-    let (ecole, perso, taff) = (
+    let (ecole, perso, entreprise) = (
         app.space_id(ALICE, "ecole").await,
         app.space_id(ALICE, "perso").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     let db = &app.state.db;
     for (id, user, space) in [
@@ -669,9 +669,9 @@ async fn la_vue_de_l_agenda_rend_les_memes_lignes_qu_avant() {
     }
     // Source d'Alice dans un espace supprimé : ses cours disparaissent.
     sqlx::query("INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at) VALUES (3, ?, ?, 's', 'https://e.test/b.ics', 0)")
-        .bind(alice).bind(taff).execute(db).await.unwrap();
+        .bind(alice).bind(entreprise).execute(db).await.unwrap();
     sqlx::query("UPDATE spaces SET deleted_at = 1 WHERE id = ?")
-        .bind(taff)
+        .bind(entreprise)
         .execute(db)
         .await
         .unwrap();
@@ -695,7 +695,7 @@ async fn la_vue_de_l_agenda_rend_les_memes_lignes_qu_avant() {
     for (user, space, title, google_id, at) in [
         (alice, perso, "avec Google", Some("g1"), 10),
         (alice, perso, "sans Google", None, 11),
-        (alice, taff, "dans l'espace supprimé", Some("g3"), 12),
+        (alice, entreprise, "dans l'espace supprimé", Some("g3"), 12),
     ] {
         sqlx::query("INSERT INTO events (user_id, space_id, title, starts_at, ends_at, google_event_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0)")
             .bind(user).bind(space).bind(title).bind(at).bind(at + 1).bind(google_id)
