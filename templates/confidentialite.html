@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Confidentialité · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block body %}
+{#- Page publique, sans connexion (route sans session, comme /s/{token}).
+    Texte de Léa Dumas, relu contre le code au commit fd0997a. Les quatre
+    [À REMPLIR : …] sont à remplir par Rémi AVANT toute mise en production. -#}
+<main class="prose legal">
+  <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
+  <h1>Confidentialité</h1>
+  <p><em>Dernière mise à jour : 17 décembre 2026.</em></p>
+
+  <p>dashu est un outil personnel que j'héberge et que je prête à quelques amis. Cette page dit simplement ce que je fais de tes données. Si quelque chose n'est pas clair, demande-moi.</p>
+
+  <h2>Qui est responsable</h2>
+  <p>Rémi Moreau, à titre personnel : c'est moi qui fais tourner dashu et qui décide de ce qu'il garde.</p>
+  <p>Pour me joindre : <strong>[À REMPLIR : contact — adresse e-mail dédiée qui marche même si dashu est en panne, relevée chaque semaine (recommandation d'Antoine)]</strong>.</p>
+
+  <h2>Ce que dashu garde, et pourquoi</h2>
+  <table>
+    <thead>
+      <tr><th scope="col">Ce qui est gardé</th><th scope="col">Pourquoi</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Ton compte : adresse e-mail, nom, prénom, photo (si tu en mets une), mot de passe (jamais en clair : une empreinte Argon2id), identifiant Google si tu te connectes avec Google, tes réglages</td><td>Te connecter et te donner ton espace.</td></tr>
+      <tr><td>Ce que tu y mets : notes, tâches, dossiers, étiquettes, fichiers (et leurs aperçus), rendez-vous</td><td>C'est le service lui-même.</td></tr>
+      <tr><td>Tes agendas : l'adresse iCal que tu donnes (par exemple celle de Pronote) et les cours qu'on y lit ; si tu connectes Google Agenda, un jeton d'accès chiffré et les rendez-vous que tu crées dans dashu, copiés vers Google</td><td>Afficher ton emploi du temps, à ta demande.</td></tr>
+      <tr><td>Tes appareils connectés : type de navigateur (User-Agent), dates de première et dernière activité. Pas ton adresse IP</td><td>Te montrer où tu es connecté et te laisser déconnecter un appareil.</td></tr>
+      <tr><td>Les notifications, si tu les actives : l'adresse que ton navigateur fournit et ses clés</td><td>T'envoyer les rappels.</td></tr>
+      <tr><td>Les espaces partagés : qui en est membre, les invitations</td><td>Le partage avec les autres membres.</td></tr>
+      <tr><td>Les jetons d'accès (connecteur Claude, applications) : seulement leur empreinte</td><td>Laisser une application que tu as autorisée lire ton dashu.</td></tr>
+      <tr><td>Ta mémoire Claude, si cet outil t'a été ouvert : tes notes de mémoire et leur index, dans un espace à toi</td><td>Le service de mémoire, à ta demande.</td></tr>
+      <tr><td>Ton adresse IP, le temps de la connexion</td><td>Bloquer les essais de mot de passe à répétition (5 par minute). dashu ne l'écrit pas dans sa base.</td></tr>
+      <tr><td>Des journaux techniques : ton numéro de compte, l'heure, l'action. Pas le contenu de tes notes</td><td>Trouver une panne et repérer un abus.</td></tr>
+      <tr><td>La liste des adresses autorisées à s'inscrire, et l'historique des changements de quota (avec ton e-mail)</td><td>Savoir qui peut entrer et combien de place chacun a.</td></tr>
+    </tbody>
+  </table>
+
+  <p>Donner ton adresse e-mail est nécessaire pour avoir un compte. Le reste, c'est toi qui choisis ce que tu mets.</p>
+  <p>Ce que tu écris reste à toi. Si tes notes parlent d'autres personnes, c'est ton usage personnel : sois juste raisonnable.</p>
+  <p>dashu ne fait <strong>aucune publicité, aucun profilage, aucune statistique de visite</strong>, et ne prend aucune décision automatique sur toi.
+  Il n'y a qu'<strong>un seul cookie</strong>, celui qui te garde connecté. Il est indispensable, donc il n'y a pas de bandeau.</p>
+
+  <h2>Sur quelle base</h2>
+  <ul>
+    <li><strong>Pour te fournir le service que tu m'as demandé</strong> (art. 6(1)(b) du RGPD) : ton compte, tes contenus, tes agendas, les notifications, le partage, la mémoire.</li>
+    <li><strong>Pour faire tourner le service proprement et en sécurité</strong> (mon intérêt légitime, art. 6(1)(f)) : les journaux, le blocage des mots de passe répétés, la liste d'accès, les quotas, les sauvegardes. Tu peux t'y opposer en m'écrivant ; je regarderai ce qui est possible.</li>
+  </ul>
+
+  <h2>Qui d'autre voit des données</h2>
+  <p>Je ne vends rien et je ne donne tes données à personne. Quelques services tiers interviennent pourtant :</p>
+  <ul>
+    <li><strong>Cloudflare</strong> : dashu est joignable sur Internet par un tunnel Cloudflare. Le trafic chiffré s'arrête chez Cloudflare avant de repartir vers mon serveur : <strong>Cloudflare peut donc techniquement voir ce qui passe</strong>, comme un hébergeur.</li>
+    <li><strong>Google</strong>, seulement si tu l'utilises : la connexion « avec Google », et Google Agenda si tu le connectes. Google traite alors ces données selon ses propres règles. Les rendez-vous déjà copiés dans ton Google Agenda y restent si tu supprimes ton compte dashu ou si tu le déconnectes : à toi de les effacer chez Google.</li>
+    <li><strong>Le service de notification de ton appareil</strong> (Apple, Google, Mozilla ou Microsoft, selon ton navigateur), seulement si tu actives les notifications. Le message est chiffré pour ton appareil : ce service ne peut pas le lire.</li>
+    <li><strong>Le fournisseur de ton agenda iCal</strong> (par exemple Pronote) : mon serveur va y chercher ton emploi du temps avec l'adresse que tu as donnée.</li>
+    <li><strong>Claude (Anthropic), si tu branches toi-même le connecteur Claude</strong> : c'est toi qui envoies alors tes données à ton propre compte Claude, selon ses règles.</li>
+    <li><strong>Une IA ?</strong> Les données des autres comptes ne partent jamais vers une IA depuis dashu. Un seul outil de dashu appelle une IA (celle d'Anthropic) : il n'est ouvert qu'à moi et je ne m'en sers que pour mon propre usage.</li>
+    <li><strong>[À REMPLIR : une phrase sur mon assistant Hermès : s'il lit ce que tu partages avec moi dans un espace commun (jamais ton espace personnel) et quel fournisseur d'IA il utilise.]</strong></li>
+  </ul>
+
+  <h2>Combien de temps</h2>
+  <table>
+    <thead>
+      <tr><th scope="col">Donnée</th><th scope="col">Durée</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Ton compte et tes contenus</td><td>Tant que tu as un compte.</td></tr>
+      <tr><td>Ce que tu supprimes</td><td>Gardé dans la corbeille 30 jours par défaut (tu peux choisir 7, 30 ou 90 jours dans Réglages › Données), puis effacé, fichiers du disque compris.</td></tr>
+      <tr><td>Fichiers temporaires</td><td>Jusqu'à la date d'expiration choisie.</td></tr>
+      <tr><td>Connexion</td><td>30 jours sans activité, puis il faut se reconnecter.</td></tr>
+      <tr><td>Agenda Google, jetons d'accès, notifications</td><td>Jusqu'à ce que tu les déconnectes, révoques ou désactives, ou que tu supprimes ton compte.</td></tr>
+      <tr><td>Sauvegardes de la base</td><td>14 jours ; 30 jours pour celles faites juste avant une mise à jour ou une restauration.</td></tr>
+      <tr><td>Sauvegardes des fichiers</td><td>14 jours.</td></tr>
+      <tr><td>Sauvegardes de la mémoire</td><td>14 jours, 30 jours pour celles d'avant mise à jour ou restauration et celles des comptes.</td></tr>
+      <tr><td>Journaux techniques</td><td><strong>[À REMPLIR : durée des journaux. Antoine propose 30 jours (90 défendable) ; à inscrire seulement une fois la limite réglée sur le serveur]</strong></td></tr>
+      <tr><td>Liste d'accès et historique des quotas</td><td>Effacés avec ton compte.</td></tr>
+    </tbody>
+  </table>
+  <p>Quand tu supprimes ton compte, tes données disparaissent tout de suite de dashu, puis <strong>des sauvegardes au plus tard 30 jours après</strong>, quand elles s'effacent d'elles-mêmes.
+  Si je dois restaurer une sauvegarde, un compte supprimé depuis peut revenir : <strong>je refais alors moi-même la suppression</strong> des comptes concernés.</p>
+
+  <h2>Tes droits</h2>
+  <p>Tu peux à tout moment :</p>
+  <ul>
+    <li><strong>voir et récupérer tes données</strong> : Réglages › Données › Exporter te donne une archive ZIP de ton compte (notes en Markdown, fichiers, tâches, agenda), avec un LISEZMOI qui dit ce qu'elle contient. Elle ne contient pas les espaces que tu as rejoints (ils appartiennent à leur propriétaire), ni la corbeille, ni ta mémoire Claude ; pour le reste, demande-moi.</li>
+    <li><strong>corriger</strong> tes informations : dans Réglages, ou en me le demandant.</li>
+    <li><strong>supprimer ton compte</strong> toi-même : Réglages › Données, après avoir exporté ce que tu veux garder. Il faut ton mot de passe, ou, si tu te connectes par Google, une connexion de moins de 10 minutes. Cela efface ton compte, ton espace personnel et ses fichiers, ta mémoire, tes accès et tes agendas, et retire de ce que tu as créé chez les autres ton nom : ce contenu reste dans l'espace de son propriétaire. Tes espaces partagés avec d'autres disparaissent pour eux aussi.</li>
+    <li><strong>t'opposer</strong> à un usage ou en demander la <strong>limitation</strong>, ou <strong>emporter</strong> tes données ailleurs (l'export sert à ça).</li>
+  </ul>
+  <p>Écris-moi à <strong>[À REMPLIR : contact — le même qu'en haut]</strong>. Je réponds sous un mois au plus. Si tu penses que je ne respecte pas tes droits, tu peux saisir la <strong>CNIL</strong> (cnil.fr).</p>
+  <p>Mon propre compte d'administrateur ne peut pas être supprimé depuis dashu.</p>
+
+  <h2>Sécurité</h2>
+  <ul>
+    <li>Mots de passe protégés par Argon2id, jamais stockés en clair.</li>
+    <li>Connexion chiffrée (HTTPS), cookie réservé à HTTPS, protection contre les requêtes forgées (CSRF), politique de contenu stricte (aucun script extérieur), essais de mot de passe limités à 5 par minute.</li>
+    <li>Chaque compte est isolé des autres, et c'est testé automatiquement.</li>
+    <li>Le jeton de Google Agenda est chiffré dans la base.</li>
+    <li>Sauvegardes chaque nuit à 3 h 30. Elles restent <strong>sur le même serveur</strong> : une perte ou un vol de la machine emporterait tout. Garde une copie de ce qui compte (l'export).</li>
+    <li>Une image distante insérée dans une note est chargée par ton navigateur depuis son site d'origine.</li>
+    <li>Si une fuite de données arrivait et risquait de te toucher, je te préviendrais vite, et la CNIL dans les 72 heures quand la loi l'exige.</li>
+  </ul>
+
+  <h2>Ce que je peux voir, moi</h2>
+  <p>Soyons francs : <strong>je suis l'administrateur du serveur, donc techniquement je peux tout lire</strong>, tes notes, tes fichiers, et la mémoire. Je m'engage à <strong>ne pas regarder tes contenus</strong>, sauf si tu me le demandes, pour réparer une panne qui l'exige, ou si la loi m'y oblige ; dans ces cas, je te le dis.</p>
+  <p>Les journaux techniques ne contiennent ni le contenu de tes notes ni ton adresse e-mail : ils ne retiennent que ton numéro de compte. Les outils qui m'aident à entretenir dashu, dont un assistant de code, peuvent lire ces journaux.</p>
+
+  <h2>Si cette page change</h2>
+  <p>Je te préviendrai dans dashu avant tout changement important.</p>
+  <p>Serveur hébergé chez moi, <strong>[À REMPLIR : lieu du serveur — Antoine suggère « en France » seulement si c'est vrai ; sinon l'hébergeur et son pays]</strong>.</p>
+</main>
+{% endblock %}

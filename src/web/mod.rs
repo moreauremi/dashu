@@ -20,6 +20,15 @@ pub fn html<T: Template>(template: T) -> Response {
     }
 }
 
+#[derive(Template)]
+#[template(path = "confidentialite.html")]
+struct PrivacyPage;
+
+/// `GET /confidentialite` : page publique, sans session (comme les liens de partage).
+pub async fn privacy() -> Response {
+    html(PrivacyPage)
+}
+
 /// Vrai si htmx demande un fragment à insérer dans la page (widget, liste,
 /// aperçu…), par opposition à une page entière : navigation classique, lien
 /// `hx-boost`, ou retour arrière du navigateur.

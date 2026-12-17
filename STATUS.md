@@ -8,6 +8,10 @@ Mis à jour le 7 décembre 2026, branche `v1`. Version en service sur le serveur
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 
+## Page Confidentialité (17 décembre 2026) : à ne pas mettre en production tout de suite
+
+La page publique `/confidentialite` est écrite (`templates/confidentialite.html`, texte de Léa Dumas relu contre `fd0997a`) mais **quatre blancs `[À REMPLIR : …]` y restent visibles : le contact, la phrase sur Hermès, la durée des journaux et le lieu du serveur. La branche `lot-confidentialite` ne part pas en production avant que Rémi les ait remplis** (et changé la date de mise à jour). Avant la mise en ligne : vérifier par `dashu tools` que 1Life n'est ouvert qu'à Rémi, et régler la durée des journaux sur le serveur. Les journaux n'écrivent plus l'e-mail (`src/files/quota.rs`, commande `dashu quota`), comme la page le dit ; le texte des erreurs affichées n'a pas été audité.
+
 ## À faire par Rémi (récapitulatif du 7 décembre 2026)
 
 Le code ne fermera plus ces cases : il faut le serveur, l'iPhone ou une décision. 46 cases sont vides ; voici où elles mènent, regroupées. Cette liste n'a pas de cases : on coche dans la section de chaque point.

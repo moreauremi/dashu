@@ -676,6 +676,7 @@ pub fn build_router(state: AppState) -> Router {
     // restent en JSON, au lieu d'être transformées en pages HTML.
     let router = Router::new()
         .route("/health", get(health))
+        .route("/confidentialite", get(web::privacy))
         // Liens de partage : publics, sans session ni connexion.
         .route("/s/{token}", get(files::share::page).layer(share_limit()))
         .route(

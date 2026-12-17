@@ -7912,6 +7912,17 @@ ol.setup-hint {
   }
 }
 
+.auth-foot {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* Page publique de texte (/confidentialite) : la mise en forme des notes, avec des marges de page. */
+.legal {
+  padding: 32px 16px 64px;
+}
+
 .auth-lead {
   margin-top: -8px;
   line-height: 22px;

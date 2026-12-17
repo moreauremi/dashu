@@ -14,6 +14,17 @@ async fn health_repond_sans_authentification() {
 }
 
 #[tokio::test]
+async fn la_page_confidentialite_est_publique() {
+    let app = TestApp::new().await;
+    let response = app.client().get("/confidentialite").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(response.body.contains("Confidentialité"));
+    // Le lien de la page de connexion y mène.
+    let login = app.client().get("/login").await;
+    assert!(login.body.contains("href=\"/confidentialite\""));
+}
+
+#[tokio::test]
 async fn pages_protegees_renvoient_vers_la_connexion() {
     let app = TestApp::new().await;
     let mut visitor = app.client();

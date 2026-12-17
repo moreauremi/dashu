@@ -308,6 +308,8 @@ La mise à jour qui apporte `dashu-compte` ne l'installe pas encore (c'est l'anc
 
 Quand le direct n'est pas possible (coupure de plus d'une minute, redémarrage de dashu, réseau qui bloque les WebSockets), l'éditeur enregistre comme avant, toutes les deux secondes, avec un **garde-fou de version** : chaque note a un numéro de version, et un enregistrement fait sur une version dépassée est refusé, sans rien écraser (l'indicateur d'état le dit). Le même garde-fou protège une note modifiée par Hermès pendant qu'on l'édite.
 
+**Confidentialité.** `/confidentialite` est une page publique (sans connexion) qui dit ce que dashu garde, pour qui et combien de temps ; elle est liée sous le formulaire de connexion. Son texte est dans `templates/confidentialite.html`, avec quatre blancs `[À REMPLIR : …]` (contact, Hermès, durée des journaux, lieu du serveur) à remplir avant toute mise en production.
+
 ## Créer les identifiants Google
 
 Gratuit, à faire une fois dans la [Google Cloud Console](https://console.cloud.google.com/).

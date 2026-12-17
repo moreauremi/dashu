@@ -154,6 +154,7 @@ Règles :
 | `/calendar` | Emploi du temps, vue semaine par défaut |
 | `/settings` | Mot de passe, compte Google lié, sources iCal |
 | `/health` | Réponse `ok` pour la supervision, sans authentification |
+| `/confidentialite` | Page publique « Confidentialité » (texte statique, sans session) ; lien discret sous le formulaire de connexion. Les `[À REMPLIR : …]` restent visibles tant que Rémi ne les a pas remplis : pas de mise en production avant |
 
 ### Shell de l'application
 
