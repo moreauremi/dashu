@@ -1331,9 +1331,9 @@
   );
 
   /** Message passager, comme le message flash d'après une redirection. */
-  function showToast(text) {
+  function showToast(text, kind = "ok") {
     const toast = document.createElement("p");
-    toast.className = "toast toast-ok";
+    toast.className = `toast toast-${kind}`;
     toast.setAttribute("role", "status");
     toast.textContent = text;
     ($("#main") || document.body).append(toast);
@@ -1694,6 +1694,18 @@
       const form = event.detail.elt;
       const zone = form instanceof HTMLFormElement && aiZone(form);
       if (zone) setAiBusy(zone, "");
+    });
+  }
+
+  // Réseau coupé ou trop lent : sans cela, un lien ou un bouton touché ne
+  // fait rien, sans un mot (tout passe par hx-boost). Seules les demandes
+  // faites d'un geste comptent : les rafraîchissements automatiques
+  // (« every 3s », « load ») n'ont pas d'événement déclencheur.
+  for (const type of ["htmx:sendError", "htmx:timeout"]) {
+    document.addEventListener(type, (event) => {
+      if (!event.detail.requestConfig?.triggeringEvent) return;
+      if ($(".toast-error:not(.is-leaving)")) return;
+      showToast("Pas de connexion : l'action n'a pas été faite", "error");
     });
   }
 
