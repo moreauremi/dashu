@@ -109,6 +109,8 @@ export const unit = (seed, k) => { // nombre de [0, 1[ fixé par (graine, k)
 
 const ANCHOR_SPRING = 0.05; // force d'attraction entre constellations liées
 // Essais en 2D : [nombre d'ancres relatif à √n, variante du départ des ancres] ; on garde celui qui croise le moins.
+// Au-delà de BIG_EDGES liens, compter les croisements de chaque essai coûte plus que le gain : 3 essais seulement.
+const BIG_EDGES = 1500;
 const TRIES = [[1.1, 0, 2], [0.7, 0, 0], [0.7, 1, 0], [0.9, 2, 2], [0.7, 0, 2], [1.1, 1, 0], [0.9, 3, 0], [0.7, 3, 2]];
 
 export function constellationLayout(input, opts = {}) {
@@ -130,7 +132,7 @@ export function constellationLayout(input, opts = {}) {
   const seed = input.seed || Array.from({ length: n }, (_, i) => i + 1); // graines par note (hashSlug du slug) : décalages stables
   const sh = { n, S, aspect, degree, pinned, missing, edges, adj, byDeg, wobble, seed };
   let best = null;
-  for (const [w, v, r] of n < 12 ? TRIES.slice(0, 1) : TRIES) {
+  for (const [w, v, r] of n < 12 ? TRIES.slice(0, 1) : edges.length > BIG_EDGES ? TRIES.slice(0, 3) : TRIES) {
     const L = build(sh, w, v, r);
     L.crossings = countCrossings(L.p2, edges, best ? best.crossings : Infinity);
     if (!best || L.crossings < best.crossings) best = L;

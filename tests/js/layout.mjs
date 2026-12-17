@@ -136,3 +136,47 @@ console.log("ok");
   assert.equal(stepIndex(-1, -1, 0), -1);
   console.log("ordre clavier : ok");
 }
+
+// Croisements : le balayage donne exactement le compte de la double boucle d'origine, y compris sur une grille de
+// coordonnées entières (segments qui se touchent, alignés ou verticaux), et `limit` arrête le compte sans le fausser.
+{
+  const brute = (pts, edges) => {
+    const o = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+    let count = 0;
+    for (let i = 0; i < edges.length; i += 1) {
+      for (let j = i + 1; j < edges.length; j += 1) {
+        const [a, b] = edges[i];
+        const [c, d] = edges[j];
+        if (a === c || a === d || b === c || b === d) continue;
+        const [p, q, r, s] = [pts[a], pts[b], pts[c], pts[d]];
+        if (o(p.x, p.y, q.x, q.y, r.x, r.y) * o(p.x, p.y, q.x, q.y, s.x, s.y) < 0 && o(r.x, r.y, s.x, s.y, p.x, p.y) * o(r.x, r.y, s.x, s.y, q.x, q.y) < 0) count += 1;
+      }
+    }
+    return count;
+  };
+  let seed = 99;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (const grid of [0, 6]) {
+    const pts = Array.from({ length: 60 }, () => ({ x: grid ? Math.floor(rnd() * grid) : rnd() * 100, y: grid ? Math.floor(rnd() * grid) : rnd() * 100 }));
+    const edges = Array.from({ length: 150 }, () => [Math.floor(rnd() * 60), Math.floor(rnd() * 60)]).filter(([a, b]) => a !== b);
+    const want = brute(pts, edges);
+    assert.equal(countCrossings(pts, edges), want, `croisements (grille ${grid})`);
+    assert.ok(countCrossings(pts, edges, 5) >= 5 && want >= 5, "limit : atteint");
+    assert.equal(countCrossings(pts, edges, want + 1), want, "limit : jamais atteint, compte exact");
+  }
+  assert.equal(countCrossings([], []), 0);
+  console.log("croisements : ok");
+}
+
+// Un gros graphe (plus de 1 500 liens : 3 essais au lieu de 8) reste déterministe, complet et sans note superposée.
+{
+  const input = graph(800);
+  assert.ok(input.edges.length > 1500, `trop peu de liens (${input.edges.length})`);
+  const t0 = performance.now();
+  const L = constellationLayout(input, { face });
+  const ms = performance.now() - t0;
+  assert.equal(JSON.stringify(L.p2), JSON.stringify(constellationLayout(input, { face }).p2), "gros graphe : déterminisme");
+  assert.equal(L.p2.length, 800);
+  assert.ok(gap(L.p2) >= 0.5 * L.S, "gros graphe : notes superposées");
+  console.log(`gros graphe : ${input.edges.length} liens, ${ms.toFixed(0)} ms, ${L.crossings} croisements`);
+}
