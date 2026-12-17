@@ -30,11 +30,11 @@
     <form class="stack form-narrow" method="post" action="/settings/instance/google">
       <p class="hint">Dans la <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener noreferrer">console Google Cloud</a> : un ID client OAuth de type « Application Web », avec l'URI de redirection <code>{{ base_url }}/auth/google/callback</code>. Le secret n'est jamais réaffiché.</p>
       <label class="field">
-        <span class="field-label">ID client</span>
+        <span class="field-label">Identifiant du client</span>
         <input type="text" name="client_id" autocomplete="off" spellcheck="false" required>
       </label>
       <label class="field">
-        <span class="field-label">Code secret du client</span>
+        <span class="field-label">Secret du client</span>
         <input type="password" name="client_secret" autocomplete="off" required>
       </label>
       <div><button class="btn" type="submit">{% if google_id.is_some() %}Remplacer{% else %}Activer la connexion avec Google{% endif %}</button></div>

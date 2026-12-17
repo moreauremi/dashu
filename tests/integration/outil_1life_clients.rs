@@ -227,7 +227,10 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
     // Un bon dossier : enregistré, la page montre son chemin.
     let chosen = choose(&mut alice, taff, a).await;
     let page = alice.follow(chosen).await;
-    assert!(page.body.contains("Dossier des clients : Taff / Clients"));
+    assert!(
+        page.body
+            .contains("Dossier des clients enregistré : Taff / Clients")
+    );
     assert!(page.body.contains("Nouveau client"));
     assert!(page.body.contains("<span>Taff / Clients</span>"));
     // La fenêtre le montre comme l'endroit actuel.

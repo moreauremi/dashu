@@ -324,7 +324,7 @@ pub async fn choose_folder(
         .map(|s| s.name.clone())
         .unwrap_or_default();
     ctx.flash_ok(format!(
-        "Dossier des modèles : {}",
+        "Dossier des modèles enregistré : {}",
         folders::label(&space, &all, Some(folder.id))
     ))
     .await?;

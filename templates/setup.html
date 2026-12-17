@@ -6,7 +6,7 @@
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
 
     {% if step == "code" %}
-    <p class="muted auth-lead">Bienvenue. Pour commencer, tape le code d'installation que dashu a écrit dans son journal au démarrage.</p>
+    <p class="muted auth-lead">Bienvenue. Pour commencer, tape le code d'installation que Dashu a écrit dans son journal au démarrage.</p>
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}
@@ -21,7 +21,7 @@
     <p class="muted setup-hint">Où le trouver : <code>journalctl -u dashu</code> sur le serveur, ou <code>docker logs dashu</code> avec Docker. Il change à chaque démarrage.</p>
 
     {% else if step == "form" %}
-    <p class="muted auth-lead">Trois choses à régler, et c'est prêt.</p>
+    <p class="muted auth-lead">Trois choses à régler, et c'est prêt</p>
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}
@@ -46,7 +46,7 @@
       <p class="muted setup-hint">Les adresses autorisées sont fixées sur le serveur (ALLOWED_EMAILS) : prends l'une d'elles.</p>
       {% endif %}
 
-      <h2 class="setup-step">2. L'adresse de dashu</h2>
+      <h2 class="setup-step">2. L'adresse de Dashu</h2>
       {% if base_url_locked %}
       <p class="muted setup-hint">Définie sur le serveur (BASE_URL) : <strong>{{ base_url }}</strong></p>
       {% else %}
@@ -70,11 +70,11 @@
           <li>URI de redirection autorisé : <code data-setup-callback>{{ base_url }}/auth/google/callback</code></li>
         </ol>
         <label class="field">
-          <span class="field-label">ID client</span>
+          <span class="field-label">Identifiant du client</span>
           <input type="text" name="google_client_id" autocomplete="off" spellcheck="false" placeholder="….apps.googleusercontent.com">
         </label>
         <label class="field">
-          <span class="field-label">Code secret du client</span>
+          <span class="field-label">Secret du client</span>
           <input type="password" name="google_client_secret" autocomplete="off">
         </label>
         <p class="muted setup-hint">Tout cela se change ensuite dans Réglages › Instance.</p>

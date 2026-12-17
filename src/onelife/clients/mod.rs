@@ -554,7 +554,7 @@ pub async fn choose(
         .map(|s| s.name.clone())
         .unwrap_or_default();
     ctx.flash_ok(format!(
-        "Dossier des clients : {}",
+        "Dossier des clients enregistré : {}",
         folders::label(&space, &all, Some(folder.id))
     ))
     .await?;
