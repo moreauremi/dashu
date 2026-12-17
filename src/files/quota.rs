@@ -428,7 +428,7 @@ async fn change(
     write_cap(db, before.id, &before.email, before.own_cap, cap).await?;
     let after = account(db, default, email).await?;
     tracing::info!(
-        email = %after.email,
+        user_id = after.id,
         avant = ?before.own_cap,
         apres = ?after.own_cap,
         "plafond de stockage changé"
