@@ -113,8 +113,8 @@ jobs:
         run: node tests/js/wikilinks.mjs
       - name: Test JS du glissé du bord gauche
         run: node tests/js/geste.mjs
-      - name: cargo clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+      # Les fonctionnalités par défaut sont dans le clippy `--all-features` de
+      # l'étape « Démo statique » ; il reste le cas sans `vecteurs`.
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
       # Le code et les tests doivent compiler sans elle.
       - name: cargo clippy sans l'option vecteurs
