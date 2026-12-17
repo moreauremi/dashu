@@ -644,7 +644,7 @@ async fn google_indisponible_puis_reprise() {
     assert!(google_id.is_some());
 }
 
-/// La vue `agenda_items` (migration 0042) rend les mêmes lignes que sa
+/// La vue `agenda_items` (migration 0043) rend les mêmes lignes que sa
 /// définition d'avant (migration 0020) : cours iCal, cours revenu de Google
 /// (caché), événement supprimé (le cours reparaît), UID voisin (non caché),
 /// autre compte, espace supprimé.

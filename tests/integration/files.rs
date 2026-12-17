@@ -379,7 +379,7 @@ async fn la_page_fichiers_est_dans_la_navigation() {
 }
 
 /// Les requêtes de la liste d'un dossier et du widget du dashboard passent par
-/// des index (migration 0042) au lieu de balayer la table `files`.
+/// des index (migration 0043) au lieu de balayer la table `files`.
 #[tokio::test]
 async fn les_listes_de_fichiers_passent_par_un_index() {
     let app = TestApp::new().await;
