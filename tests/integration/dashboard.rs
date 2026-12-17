@@ -543,7 +543,7 @@ async fn les_etats_vides_ont_tous_une_icone_et_les_outils_une_deuxieme_ligne() {
             .await
             .body;
         assert!(
-            body.contains("<p class=\"empty\"><svg"),
+            body.contains("<p class=\"empty-state\"><svg"),
             "{widget} : pas d'icône"
         );
     }

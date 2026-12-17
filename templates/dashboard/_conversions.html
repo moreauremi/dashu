@@ -1,7 +1,7 @@
 <div id="w-conversions" class="widget-body"
   {%- if jobs.active > 0 %} hx-get="/widgets/conversions{{ query|safe }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
   {% if jobs.items.is_empty() %}
-  <p class="empty">{{ crate::assets::icon("convert")|safe }}<span>Aucune conversion en cours.</span>{% if tool %} <a href="/tools">Convertir un fichier</a>{% endif %}</p>
+  <p class="empty-state">{{ crate::assets::icon("convert")|safe }}<span>Aucune conversion en cours.</span>{% if tool %} <a href="/tools">Convertir un fichier</a>{% endif %}</p>
   {% else %}
   <ul class="note-links job-links" data-fit role="list">
     {% for job in jobs.items %}

@@ -4,7 +4,7 @@
 <div id="w-portfolio" class="widget-body portfolio-widget">
   {% match state %}
   {% when Err(message) %}
-  <p class="empty status-warn" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+  <p class="empty-state status-warn" role="status">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
   {% when Ok(s) %}
   {% if compact %}
   <p class="pf-compact">

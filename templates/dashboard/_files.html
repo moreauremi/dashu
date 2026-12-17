@@ -1,8 +1,8 @@
 <div id="w-files" class="widget-body">
   {% if !enabled %}
-  <p class="empty">{{ crate::assets::icon("files")|safe }}<span>Les fichiers ne sont pas activés sur ce serveur.</span></p>
+  <p class="empty-state">{{ crate::assets::icon("files")|safe }}<span>Les fichiers ne sont pas activés sur ce serveur.</span></p>
   {% else if items.is_empty() %}
-  <p class="empty">{{ crate::assets::icon("files")|safe }}<span>{% if overview %}Aucun fichier, dans aucun espace.{% else %}Aucun fichier dans cet espace.{% endif %}</span>{% if tool %} <a href="/files">En envoyer un</a>{% endif %}</p>
+  <p class="empty-state">{{ crate::assets::icon("files")|safe }}<span>{% if overview %}Aucun fichier, dans aucun espace.{% else %}Aucun fichier dans cet espace.{% endif %}</span>{% if tool %} <a href="/files">En envoyer un</a>{% endif %}</p>
   {% else %}
   <ul class="note-links file-links" data-fit role="list">
     {% for file in items %}

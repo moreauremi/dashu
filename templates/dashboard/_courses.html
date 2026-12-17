@@ -1,9 +1,9 @@
 <div id="w-courses" class="widget-body">
   {% if items.is_empty() %}
     {% if has_sources %}
-    <p class="empty">{{ crate::assets::icon("calendar")|safe }}<span>Aucun événement à venir.</span></p>
+    <p class="empty-state">{{ crate::assets::icon("calendar")|safe }}<span>Aucun événement à venir.</span></p>
     {% else %}
-    <p class="empty">{{ crate::assets::icon("calendar")|safe }}<span>Aucun agenda.</span> <a href="/settings/agenda#agendas">Ajouter un flux iCal</a></p>
+    <p class="empty-state">{{ crate::assets::icon("calendar")|safe }}<span>Aucun agenda.</span> <a href="/settings/agenda#agendas">Ajouter un flux iCal</a></p>
     {% endif %}
   {% else %}
   <ul class="courses" data-fit role="list">

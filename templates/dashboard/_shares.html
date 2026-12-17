@@ -1,7 +1,7 @@
 {#- Liens de partage valables, le plus proche de l'échéance d'abord. -#}
 <div id="w-shares" class="widget-body">
   {% if items.is_empty() %}
-  <p class="empty">{{ crate::assets::icon("link")|safe }}<span>{% if overview %}Aucun lien de partage actif.{% else %}Aucun lien de partage actif dans cet espace.{% endif %}</span> <a href="/files">Ouvrir les fichiers</a></p>
+  <p class="empty-state">{{ crate::assets::icon("link")|safe }}<span>{% if overview %}Aucun lien de partage actif.{% else %}Aucun lien de partage actif dans cet espace.{% endif %}</span> <a href="/files">Ouvrir les fichiers</a></p>
   {% else %}
   <ul class="note-links file-links" data-fit role="list">
     {% for item in items %}

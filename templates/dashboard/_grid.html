@@ -24,6 +24,6 @@
   </section>
   {% endfor %}
   {% if widgets.is_empty() %}
-  <p class="empty dash-empty">Aucun widget dans cet espace. <button class="btn" type="button" data-dash-add>{{ crate::assets::icon("plus")|safe }}Ajouter un widget</button></p>
+  <p class="empty-state dash-empty">{{ crate::assets::icon("dashboard")|safe }}<span>Aucun widget dans cet espace.</span> <button class="btn" type="button" data-dash-add>{{ crate::assets::icon("plus")|safe }}Ajouter un widget</button></p>
   {% endif %}
 </div>
