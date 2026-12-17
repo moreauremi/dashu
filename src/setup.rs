@@ -291,7 +291,9 @@ fn validate(state: &AppState, form: &SetupForm) -> Result<Valid, &'static str> {
         (true, _, _) | (false, true, true) => None,
         (false, false, false) => Some((id.to_string(), secret.to_string())),
         _ => {
-            return Err("Pour Google, renseigne l'identifiant et le secret, ou ni l'un ni l'autre.");
+            return Err(
+                "Pour Google, renseigne l'identifiant et le secret, ou ni l'un ni l'autre.",
+            );
         }
     };
     Ok(Valid {
