@@ -15,6 +15,7 @@
 
 pub mod cli;
 pub mod client;
+pub mod equipe;
 pub mod historique;
 pub mod index;
 pub mod liens;
