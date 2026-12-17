@@ -37,8 +37,8 @@ async fn export_de_la_demo() {
         "e/perso/tasks/index.html",
         "e/ecole/calendar/index.html",
         "e/ecole/files/index.html",
-        "e/taff/notes/index.html",
-        "e/taff/tools/index.html",
+        "e/entreprise/notes/index.html",
+        "e/entreprise/tools/index.html",
         "e/perso/settings/index.html",
     ] {
         assert!(out.join(page).is_file(), "page absente : {page}");
@@ -105,10 +105,10 @@ async fn export_de_la_demo() {
     assert!(pages > 30, "trop peu de pages exportées : {pages}");
 
     // Des données des fixtures, rendues par les vrais gabarits.
-    let notes = std::fs::read_to_string(out.join("e/taff/notes/index.html")).unwrap();
+    let notes = std::fs::read_to_string(out.join("e/entreprise/notes/index.html")).unwrap();
     assert!(
         notes.contains("Menuiserie Valtaine"),
-        "notes de Taff sans les clients fictifs"
+        "notes d'Entreprise sans les clients fictifs"
     );
     let _ = std::fs::remove_dir_all(&out);
 }

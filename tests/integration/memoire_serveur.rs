@@ -2340,8 +2340,8 @@ async fn au_plus_quatre_comptes_sans_liste() {
 
 #[tokio::test]
 async fn memoire_comptes_limite_aux_comptes_nommes() {
-    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;
-    for c in ["perso", "taff"] {
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "entreprise".into()])).await;
+    for c in ["perso", "entreprise"] {
         let r = m
             .post_json("/api/quota", &m.journal, releve_json(c, "five_hour", 10.0))
             .await;
@@ -2369,8 +2369,8 @@ async fn memoire_comptes_limite_aux_comptes_nommes() {
     );
     // La variable d'environnement : étiquettes séparées par des virgules.
     assert_eq!(
-        dashu::memoire::quota::GardeComptes::depuis_texte(Some("perso, taff")),
-        Some(vec!["perso".to_string(), "taff".to_string()])
+        dashu::memoire::quota::GardeComptes::depuis_texte(Some("perso, entreprise")),
+        Some(vec!["perso".to_string(), "entreprise".to_string()])
     );
 }
 
@@ -2831,7 +2831,7 @@ async fn migration_0003_recalcule_le_palier_long_au_dela_de_100_000() {
 
 #[tokio::test]
 async fn historique_chiffres_seulement_et_parametres_valides() {
-    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "entreprise".into()])).await;
     let now = dashu::time::now();
     let debut = now - 2 * 86_400;
     assert_eq!(
@@ -2900,7 +2900,7 @@ async fn historique_chiffres_seulement_et_parametres_valides() {
     };
     assert!(vide(format!("depuis={}&jusqua={}", debut + 1, now)).await);
     assert!(!vide(format!("depuis={debut}&jusqua={}", debut + 1)).await);
-    assert!(vide("compte=taff".into()).await);
+    assert!(vide("compte=entreprise".into()).await);
     assert!(!vide("compte=perso".into()).await);
 
     // Paramètres invalides : 400.
@@ -3016,7 +3016,7 @@ fn depot_usage(debut: i64, session: &str, messages: i64) -> Value {
 
 #[tokio::test]
 async fn usage_principal_depot_historique_portees_et_sommes() {
-    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "taff".into()])).await;
+    let m = Mem::avec(|c| c.comptes = Some(vec!["perso".into(), "entreprise".into()])).await;
     // Hier à midi à Paris : loin de minuit, la même journée de Paris pour tous les dépôts.
     let debut = minuit_paris(dashu::time::now() - 86_400) + 12 * 3600;
     let jour = minuit_paris(debut);
@@ -3081,7 +3081,7 @@ async fn usage_principal_depot_historique_portees_et_sommes() {
     assert_eq!(l["runs"], 2, "deux sessions");
     // Le filtre par compte fonctionne comme pour les runs.
     let h = m
-        .get("/api/historique?compte=taff", &m.lecture)
+        .get("/api/historique?compte=entreprise", &m.lecture)
         .await
         .json();
     assert!(h["lignes"].as_array().unwrap().is_empty());
@@ -3111,7 +3111,7 @@ async fn usage_principal_refuse_tout_ce_qui_est_invalide_sans_rien_ecrire() {
         .unwrap()
         .remove("entree");
     let refuses = [
-        depot("compte", json!("taff")), // hors de MEMOIRE_COMPTES
+        depot("compte", json!("entreprise")), // hors de MEMOIRE_COMPTES
         depot("compte", json!("École")),
         depot("compte", json!("remi@example.com")),
         depot("session", json!("")),

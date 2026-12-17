@@ -10,19 +10,19 @@ use axum::http::{Method, StatusCode};
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use serde_json::{Value, json};
 
-const LIST: &str = "/e/taff/1life/clients";
+const LIST: &str = "/e/entreprise/1life/clients";
 
-/// Autorise un compte à 1Life et l'affiche dans Taff ; rend son client
+/// Autorise un compte à 1Life et l'affiche dans Entreprise ; rend son client
 /// connecté.
 async fn granted(app: &TestApp, email: &str) -> Client {
     dashu::registry::grant(&app.state.db, email, "1life")
         .await
         .unwrap();
     let mut client = app.logged_in(email).await;
-    let taff = app.space_id(email, "taff").await;
+    let entreprise = app.space_id(email, "entreprise").await;
     let shown = client
         .post(
-            &format!("/settings/spaces/{taff}/tools/1life"),
+            &format!("/settings/spaces/{entreprise}/tools/1life"),
             &[("shown", "1")],
         )
         .await;
@@ -71,15 +71,15 @@ async fn choose(client: &mut Client, space: i64, folder: i64) -> crate::common::
         .await
 }
 
-/// Un compte autorisé, avec « Taff / Clients » comme dossier des clients ;
-/// rend (client connecté, espace Taff, dossier des clients).
+/// Un compte autorisé, avec « Entreprise / Clients » comme dossier des clients ;
+/// rend (client connecté, espace Entreprise, dossier des clients).
 async fn ready(app: &TestApp, email: &str) -> (Client, i64, i64) {
     let mut client = granted(app, email).await;
-    let taff = app.space_id(email, "taff").await;
-    let book = folder(app, &mut client, taff, None, "Clients").await;
-    let chosen = choose(&mut client, taff, book).await;
+    let entreprise = app.space_id(email, "entreprise").await;
+    let book = folder(app, &mut client, entreprise, None, "Clients").await;
+    let chosen = choose(&mut client, entreprise, book).await;
     assert_eq!(chosen.status, StatusCode::SEE_OTHER);
-    (client, taff, book)
+    (client, entreprise, book)
 }
 
 /// « Nouveau client » ; rend l'identifiant du dossier créé.
@@ -163,7 +163,7 @@ fn at(date: NaiveDate, h: u32, m: u32) -> i64 {
 async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
     let app = TestApp::new().await;
     let mut alice = granted(&app, ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     // Rien de choisi : l'état vide explique et ouvre la fenêtre « Ranger ».
     let page = alice.get(LIST).await;
@@ -174,17 +174,19 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
 
     // La fenêtre : tous les dossiers des niveaux 1 à 3, les espaces grisés,
     // et l'action du module.
-    let a = folder(&app, &mut alice, taff, None, "Clients").await;
-    let b = folder(&app, &mut alice, taff, Some(a), "B").await;
-    let c = folder(&app, &mut alice, taff, Some(b), "C").await;
-    let d = folder(&app, &mut alice, taff, Some(c), "Trop bas").await;
-    let picker = alice.get_fragment("/e/taff/destinations?clients=1").await;
+    let a = folder(&app, &mut alice, entreprise, None, "Clients").await;
+    let b = folder(&app, &mut alice, entreprise, Some(a), "B").await;
+    let c = folder(&app, &mut alice, entreprise, Some(b), "C").await;
+    let d = folder(&app, &mut alice, entreprise, Some(c), "Trop bas").await;
+    let picker = alice
+        .get_fragment("/e/entreprise/destinations?clients=1")
+        .await;
     assert_eq!(picker.status, StatusCode::OK);
     assert!(picker.body.contains("Dossier des clients"));
     assert!(
         picker
             .body
-            .contains("action=\"/e/taff/1life/clients/dossier\"")
+            .contains("action=\"/e/entreprise/1life/clients/dossier\"")
     );
     assert!(
         picker
@@ -203,7 +205,7 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
     let refused = alice
         .post(
             &format!("{LIST}/dossier"),
-            &[("space_id", &taff.to_string()), ("folder_id", "")],
+            &[("space_id", &entreprise.to_string()), ("folder_id", "")],
         )
         .await;
     assert_eq!(refused.location(), LIST);
@@ -214,7 +216,7 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
             .body
             .contains("un espace ne peut pas")
     );
-    let refused = choose(&mut alice, taff, d).await;
+    let refused = choose(&mut alice, entreprise, d).await;
     assert!(alice.follow(refused).await.body.contains("trop bas"));
     let count = || async {
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM onelife_settings")
@@ -225,16 +227,18 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
     assert_eq!(count().await, 0);
 
     // Un bon dossier : enregistré, la page montre son chemin.
-    let chosen = choose(&mut alice, taff, a).await;
+    let chosen = choose(&mut alice, entreprise, a).await;
     let page = alice.follow(chosen).await;
     assert!(
         page.body
-            .contains("Dossier des clients enregistré : Taff / Clients")
+            .contains("Dossier des clients enregistré : Entreprise / Clients")
     );
     assert!(page.body.contains("Nouveau client"));
-    assert!(page.body.contains("<span>Taff / Clients</span>"));
+    assert!(page.body.contains("<span>Entreprise / Clients</span>"));
     // La fenêtre le montre comme l'endroit actuel.
-    let picker = alice.get_fragment("/e/taff/destinations?clients=1").await;
+    let picker = alice
+        .get_fragment("/e/entreprise/destinations?clients=1")
+        .await;
     let current = between(
         &picker.body,
         &format!("name=\"folder_id\" value=\"{a}\""),
@@ -244,15 +248,15 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
     assert!(current.contains("aria-current=\"true\""));
 
     // « Changer » le remplace.
-    let other = folder(&app, &mut alice, taff, None, "Missions").await;
-    choose(&mut alice, taff, other).await;
+    let other = folder(&app, &mut alice, entreprise, None, "Missions").await;
+    choose(&mut alice, entreprise, other).await;
     assert_eq!(count().await, 1);
     assert!(
         alice
             .get(LIST)
             .await
             .body
-            .contains("<span>Taff / Missions</span>")
+            .contains("<span>Entreprise / Missions</span>")
     );
 
     // Pour un compte non autorisé, la fenêtre en mode clients n'existe pas.
@@ -266,13 +270,13 @@ async fn sans_dossier_le_module_explique_puis_la_fenetre_le_choisit() {
 #[tokio::test]
 async fn les_clients_sont_les_sous_dossiers_en_direct() {
     let app = TestApp::new().await;
-    let (mut alice, taff, book) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, book) = ready(&app, ALICE).await;
 
     // Un dossier créé dans Fichiers est un client ; ses propres
     // sous-dossiers n'en sont pas.
-    let atelier = folder(&app, &mut alice, taff, Some(book), "Atelier Test").await;
-    folder(&app, &mut alice, taff, Some(atelier), "Sous-dossier").await;
-    let exemple = folder(&app, &mut alice, taff, Some(book), "Client Exemple").await;
+    let atelier = folder(&app, &mut alice, entreprise, Some(book), "Atelier Test").await;
+    folder(&app, &mut alice, entreprise, Some(atelier), "Sous-dossier").await;
+    let exemple = folder(&app, &mut alice, entreprise, Some(book), "Client Exemple").await;
     assert_eq!(
         names(&alice.get(LIST).await.body),
         ["Atelier Test", "Client Exemple"]
@@ -301,7 +305,7 @@ async fn les_clients_sont_les_sous_dossiers_en_direct() {
     alice
         .post(
             &format!("/folders/{exemple}/move"),
-            &[("space_id", &taff.to_string()), ("folder_id", "")],
+            &[("space_id", &entreprise.to_string()), ("folder_id", "")],
         )
         .await;
     assert_eq!(names(&alice.get(LIST).await.body), ["Atelier Test"]);
@@ -596,7 +600,7 @@ async fn une_journee_ajoutee_va_dans_la_fiche_l_agenda_le_gantt_et_google() {
         .fetch_one(&app.state.db)
         .await
         .unwrap();
-    assert_eq!(space, app.space_id(ALICE, "taff").await);
+    assert_eq!(space, app.space_id(ALICE, "entreprise").await);
 
     // Dans la fiche : la grille de la semaine, la journée ouvre le formulaire
     // du module.
@@ -613,7 +617,7 @@ async fn une_journee_ajoutee_va_dans_la_fiche_l_agenda_le_gantt_et_google() {
 
     // Dans l'Agenda : l'événement ordinaire, avec son formulaire habituel.
     let agenda = alice
-        .get(&format!("/e/taff/calendar?view=week&date={week}"))
+        .get(&format!("/e/entreprise/calendar?view=week&date={week}"))
         .await;
     assert!(agenda.body.contains("Atelier Test — Paramétrage"));
     assert!(
@@ -813,7 +817,10 @@ async fn une_journee_se_modifie_et_se_supprime_depuis_la_fiche() {
                 ("start", "09:00"),
                 ("end", "10:00"),
                 ("location", ""),
-                ("space_id", &app.space_id(ALICE, "taff").await.to_string()),
+                (
+                    "space_id",
+                    &app.space_id(ALICE, "entreprise").await.to_string(),
+                ),
             ],
         )
         .await;
@@ -834,7 +841,7 @@ async fn une_journee_se_modifie_et_se_supprime_depuis_la_fiche() {
 /// Relie à un client une journée posée directement en base.
 async fn insert_day(app: &TestApp, email: &str, client: i64, starts_at: i64, ends_at: i64) -> i64 {
     let user = app.user_id(email).await;
-    let space = app.space_id(email, "taff").await;
+    let space = app.space_id(email, "entreprise").await;
     let event: i64 = sqlx::query_scalar(
         "INSERT INTO events (user_id, space_id, title, starts_at, ends_at, created_at, updated_at)
          VALUES (?, ?, 'Journée', ?, ?, 0, 0) RETURNING id",
@@ -981,7 +988,7 @@ async fn le_gantt_navigue_et_filtre_sans_style_en_ligne() {
 #[tokio::test]
 async fn l_encart_fichiers_reste_dans_le_dossier_du_client() {
     let app = TestApp::new().await;
-    let (mut alice, taff, book) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, book) = ready(&app, ALICE).await;
     let id = new_client(&mut alice, "Atelier Test").await;
     let audit: i64 =
         sqlx::query_scalar("SELECT id FROM folders WHERE parent_id = ? AND name = 'Audit'")
@@ -996,7 +1003,7 @@ async fn l_encart_fichiers_reste_dans_le_dossier_du_client() {
     let file = sent.header("x-file-id").to_string();
     // Un fichier hors du client, dans le dossier des clients.
     alice.upload_in_folder("ailleurs.txt", b"x", book).await;
-    let _ = taff;
+    let _ = entreprise;
 
     // Le dossier Audit, dans l'encart : fil d'Ariane depuis le client, le
     // fichier ouvert avec un retour à la fiche ; la zone de dépôt envoie ici.
@@ -1043,14 +1050,14 @@ async fn l_encart_fichiers_reste_dans_le_dossier_du_client() {
     assert!(
         fiche
             .body
-            .contains(&format!("href=\"/e/taff/files?dossier={id}\""))
+            .contains(&format!("href=\"/e/entreprise/files?dossier={id}\""))
     );
 }
 
 #[tokio::test]
 async fn un_autre_compte_autorise_ne_voit_rien_du_premier() {
     let app = TestApp::new().await;
-    let (mut alice, taff, book) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, book) = ready(&app, ALICE).await;
     let id = new_client(&mut alice, "Atelier Test").await;
     let monday = next_monday();
     add_day(&mut alice, id, monday, &[]).await;
@@ -1067,7 +1074,7 @@ async fn un_autre_compte_autorise_ne_voit_rien_du_premier() {
     // adresses répondent 404.
     let mut bob = granted(&app, BOB).await;
     assert_eq!(
-        choose(&mut bob, taff, book).await.status,
+        choose(&mut bob, entreprise, book).await.status,
         StatusCode::NOT_FOUND
     );
     let page = bob.get(LIST).await;
@@ -1103,7 +1110,7 @@ async fn un_autre_compte_autorise_ne_voit_rien_du_premier() {
 
     // Un espace partagé : Bob choisit le même dossier ; il voit les mêmes
     // clients et les mêmes infos, mais pas les journées d'Alice.
-    app.share_space(ALICE, "taff", BOB).await;
+    app.share_space(ALICE, "entreprise", BOB).await;
     let shared: i64 = sqlx::query_scalar("SELECT space_id FROM folders WHERE id = ?")
         .bind(book)
         .fetch_one(&app.state.db)
@@ -1126,7 +1133,7 @@ async fn un_autre_compte_autorise_ne_voit_rien_du_premier() {
 /// Toutes les adresses du module (pages), avec et sans l'espace.
 fn pages(id: i64, event: i64) -> Vec<String> {
     let mut out = Vec::new();
-    for base in ["", "/e/taff"] {
+    for base in ["", "/e/entreprise"] {
         for rest in [
             "/1life/clients".to_string(),
             "/1life/clients?vue=globale".to_string(),
@@ -1148,7 +1155,7 @@ fn pages(id: i64, event: i64) -> Vec<String> {
 /// Les formulaires du module, avec et sans l'espace.
 fn forms(id: i64, event: i64) -> Vec<String> {
     let mut out = Vec::new();
-    for base in ["", "/e/taff"] {
+    for base in ["", "/e/entreprise"] {
         for rest in [
             "/1life/clients".to_string(),
             "/1life/clients/dossier".to_string(),
@@ -1168,7 +1175,7 @@ fn forms(id: i64, event: i64) -> Vec<String> {
 #[tokio::test]
 async fn sans_autorisation_le_module_repond_404_partout() {
     let app = TestApp::new().await;
-    let (mut alice, taff, book) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, book) = ready(&app, ALICE).await;
     let id = new_client(&mut alice, "Atelier Test").await;
     add_day(&mut alice, id, next_monday(), &[]).await;
     let event = days_of(&app, id).await[0].0;
@@ -1188,7 +1195,7 @@ async fn sans_autorisation_le_module_repond_404_partout() {
                 &form,
                 &[
                     ("name", "Intrus"),
-                    ("space_id", &taff.to_string()),
+                    ("space_id", &entreprise.to_string()),
                     ("folder_id", &book.to_string()),
                 ],
             )
@@ -1287,7 +1294,10 @@ async fn un_client_en_corbeille_disparait_puis_revient_avec_ses_infos_et_ses_jou
     assert!(!gantt.body.contains("Atelier Test"));
     // La journée reste dans l'Agenda (SPEC, décision 8).
     let agenda = alice
-        .get(&format!("/e/taff/calendar?view=week&date={}", iso(monday)))
+        .get(&format!(
+            "/e/entreprise/calendar?view=week&date={}",
+            iso(monday)
+        ))
         .await;
     assert!(agenda.body.contains("Atelier Test — Paramétrage"));
 
@@ -1324,14 +1334,14 @@ async fn cr_et_taches_restent_bientot_et_clients_reste_hors_de_l_api() {
     let (mut alice, _, _) = ready(&app, ALICE).await;
     new_client(&mut alice, "Atelier Test").await;
 
-    let home = alice.get("/e/taff/1life").await;
+    let home = alice.get("/e/entreprise/1life").await;
     assert_eq!(home.status, StatusCode::OK);
-    let card = between(&home.body, "href=\"/e/taff/1life/clients\"", "</a>").unwrap();
+    let card = between(&home.body, "href=\"/e/entreprise/1life/clients\"", "</a>").unwrap();
     assert!(card.contains("Clients") && !card.contains("Bientôt"));
     // Compte rendu et Tâches ; Audit est fait (tests/integration/outil_1life_audit.rs).
     assert_eq!(home.body.matches("Bientôt").count(), 2);
     for module in ["cr", "taches"] {
-        let page = alice.get(&format!("/e/taff/1life/{module}")).await;
+        let page = alice.get(&format!("/e/entreprise/1life/{module}")).await;
         assert!(page.body.contains("Module à venir"), "{module}");
     }
 
@@ -1375,7 +1385,7 @@ async fn cr_et_taches_restent_bientot_et_clients_reste_hors_de_l_api() {
         "{tools:?}"
     );
     // … ni dans la barre de commandes (seul `/go 1life` y mène) …
-    alice.with_header("x-espace", "taff");
+    alice.with_header("x-espace", "entreprise");
     let catalogue: Value = alice.catalogue("/").await;
     assert!(!catalogue.to_string().contains("/1life/clients"));
     // … ni dans les commandes d'Hermès.
@@ -1528,7 +1538,7 @@ async fn l_encart_identite_s_enregistre_tout_seul_et_suit_le_dossier() {
 #[tokio::test]
 async fn les_reglages_de_1life() {
     let app = TestApp::new().await;
-    let (mut alice, taff, _) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, _) = ready(&app, ALICE).await;
     sqlx::query("UPDATE users SET first_name = 'Camille', last_name = 'Exemple' WHERE email = ?")
         .bind(ALICE)
         .execute(&app.state.db)
@@ -1536,9 +1546,9 @@ async fn les_reglages_de_1life() {
         .unwrap();
 
     // Un lien depuis l'accueil de 1Life.
-    let home = alice.get("/e/taff/1life").await;
-    assert!(home.body.contains("href=\"/e/taff/1life/reglages\""));
-    let page = alice.get("/e/taff/1life/reglages").await;
+    let home = alice.get("/e/entreprise/1life").await;
+    assert!(home.body.contains("href=\"/e/entreprise/1life/reglages\""));
+    let page = alice.get("/e/entreprise/1life/reglages").await;
     assert_eq!(page.status, StatusCode::OK);
     // Le nom du consultant vide : celui du profil, en indication.
     assert!(page.body.contains("name=\"consultant_name\" value=\"\" maxlength=\"200\" autocomplete=\"name\" placeholder=\"Camille Exemple\""), "{}", page.body);
@@ -1554,7 +1564,7 @@ async fn les_reglages_de_1life() {
 
     let saved = alice
         .post(
-            "/e/taff/1life/reglages",
+            "/e/entreprise/1life/reglages",
             &[
                 ("consultant_name", ""),
                 ("consultant_role", "Consultant ERP"),
@@ -1593,13 +1603,16 @@ async fn les_reglages_de_1life() {
     // Trop long : refusé, rien n'est écrit.
     let long = "x".repeat(201);
     let refused = alice
-        .post("/e/taff/1life/reglages", &[("approver", long.as_str())])
+        .post(
+            "/e/entreprise/1life/reglages",
+            &[("approver", long.as_str())],
+        )
         .await;
     assert_eq!(refused.status, StatusCode::UNPROCESSABLE_ENTITY);
 
     // L'approbateur par défaut prérempli « Commencer un audit ».
     new_client(&mut alice, "Atelier Test").await;
-    let form = alice.get("/e/taff/1life/audit/nouveau").await;
+    let form = alice.get("/e/entreprise/1life/audit/nouveau").await;
     assert!(
         form.body
             .contains("name=\"approbateur\" value=\"Dominique Exemple\"")
@@ -1607,8 +1620,8 @@ async fn les_reglages_de_1life() {
 
     // Le dossier des modèles, par la fenêtre « Ranger » : espaces grisés,
     // tous les niveaux.
-    let models = folder(&app, &mut alice, taff, None, "Modèles").await;
-    let deep = folder(&app, &mut alice, taff, Some(models), "Audit").await;
+    let models = folder(&app, &mut alice, entreprise, None, "Modèles").await;
+    let deep = folder(&app, &mut alice, entreprise, Some(models), "Audit").await;
     let picker = alice.get_fragment("/destinations?modeles=1").await;
     assert_eq!(picker.status, StatusCode::OK);
     assert!(
@@ -1618,37 +1631,37 @@ async fn les_reglages_de_1life() {
     assert!(
         picker
             .body
-            .contains("action=\"/e/taff/1life/reglages/modeles\"")
+            .contains("action=\"/e/entreprise/1life/reglages/modeles\"")
     );
     assert!(picker.body.contains(&format!("value=\"{deep}\"")));
     // Un espace seul est refusé.
     let space_only = alice
         .post(
-            "/e/taff/1life/reglages/modeles",
-            &[("space_id", &taff.to_string()), ("folder_id", "")],
+            "/e/entreprise/1life/reglages/modeles",
+            &[("space_id", &entreprise.to_string()), ("folder_id", "")],
         )
         .await;
     assert_eq!(space_only.status, StatusCode::SEE_OTHER);
     let chosen = alice
         .post(
-            "/e/taff/1life/reglages/modeles",
+            "/e/entreprise/1life/reglages/modeles",
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &models.to_string()),
             ],
         )
         .await;
     assert_eq!(chosen.status, StatusCode::SEE_OTHER);
-    let page = alice.get("/e/taff/1life/reglages").await;
-    assert!(page.body.contains("Taff / Modèles"));
+    let page = alice.get("/e/entreprise/1life/reglages").await;
+    assert!(page.body.contains("Entreprise / Modèles"));
 
     // Le dossier d'un autre compte : 404 ; ses réglages restent les siens.
-    let (mut bob, bob_taff, _) = ready(&app, BOB).await;
+    let (mut bob, bob_entreprise, _) = ready(&app, BOB).await;
     assert_eq!(
         bob.post(
-            "/e/taff/1life/reglages/modeles",
+            "/e/entreprise/1life/reglages/modeles",
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &models.to_string())
             ],
         )
@@ -1656,8 +1669,8 @@ async fn les_reglages_de_1life() {
         .status,
         StatusCode::NOT_FOUND
     );
-    let _ = bob_taff;
-    let bob_page = bob.get("/e/taff/1life/reglages").await;
+    let _ = bob_entreprise;
+    let bob_page = bob.get("/e/entreprise/1life/reglages").await;
     assert!(!bob_page.body.contains("Consultant ERP"));
     assert!(bob_page.body.contains("Aucun dossier choisi"));
 }

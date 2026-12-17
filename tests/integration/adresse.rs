@@ -21,9 +21,9 @@ async fn une_adresse_ouvre_son_espace() {
     let mut alice = app.logged_in(ALICE).await;
     alice.post("/space", &[("slug", "ecole")]).await;
     note(&mut alice, "Cours de réseau").await;
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
 
-    // La session est sur Taff ; l'adresse demande École.
+    // La session est sur Entreprise ; l'adresse demande École.
     let page = alice.get("/e/ecole/notes").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("<title>Notes · École · Dashu</title>"));
@@ -36,9 +36,12 @@ async fn une_adresse_ouvre_son_espace() {
     assert!(alice.get("/notes").await.body.contains("Notes · École"));
 
     // Le dashboard, avec ou sans barre finale.
-    for path in ["/e/taff/", "/e/taff"] {
+    for path in ["/e/entreprise/", "/e/entreprise"] {
         let page = alice.get(path).await;
-        assert!(page.body.contains("<title>Dashboard · Taff"), "{path}");
+        assert!(
+            page.body.contains("<title>Dashboard · Entreprise"),
+            "{path}"
+        );
     }
 
     // Un espace inconnu, ou celui d'un autre compte : introuvable.
@@ -67,8 +70,8 @@ async fn chaque_onglet_garde_son_espace() {
             &[("title", "Rendre le TP"), ("space_id", &ecole.to_string())],
         )
         .await;
-    // Un autre onglet est passé sur Taff : c'est la session.
-    alice.post("/space", &[("slug", "taff")]).await;
+    // Un autre onglet est passé sur Entreprise : c'est la session.
+    alice.post("/space", &[("slug", "entreprise")]).await;
 
     // Le widget de l'onglet resté sur École suit son en-tête.
     let widget = alice
@@ -113,9 +116,9 @@ async fn les_redirections_gardent_l_espace() {
 
     // Changer d'espace : l'adresse du nouvel espace, même page.
     let switched = alice
-        .post("/space", &[("slug", "taff"), ("next", "/files")])
+        .post("/space", &[("slug", "entreprise"), ("next", "/files")])
         .await;
-    assert_eq!(switched.location(), "/e/taff/files");
+    assert_eq!(switched.location(), "/e/entreprise/files");
     let switched = alice
         .post("/space", &[("slug", "perso"), ("next", "/notes/12")])
         .await;
@@ -140,7 +143,7 @@ async fn une_note_s_ouvre_dans_son_espace() {
     assert!(here.body.contains("Cours de réseau"));
     assert!(here.body.contains("\"X-Espace\":\"perso\""));
     // Depuis un autre espace (ou /open), à l'adresse de son espace.
-    let opened = alice.get(&format!("/e/taff{path}")).await;
+    let opened = alice.get(&format!("/e/entreprise{path}")).await;
     assert_eq!(opened.location(), format!("/e/ecole{path}"));
     let page = alice.follow(opened).await;
     assert!(page.body.contains("data-accent=\"blue\""));

@@ -122,8 +122,8 @@ async fn refus_d_invitation_sans_rien_creer() {
     assert_eq!(invitations(&app).await, 1);
 
     // Déjà membre.
-    app.share_space(ALICE, "taff", BOB).await;
-    let page = invite(&app, &mut alice, "taff", BOB).await;
+    app.share_space(ALICE, "entreprise", BOB).await;
+    let page = invite(&app, &mut alice, "entreprise", BOB).await;
     assert!(page.contains("déjà membre"));
     assert_eq!(invitations(&app).await, 1);
 
@@ -450,8 +450,8 @@ async fn supprimer_un_espace_partage_en_gardant_le_contenu() {
     let page = alice.get(&format!("/settings/spaces/{space}/delete")).await;
     assert!(page.body.contains("1 fichier"));
 
-    let taff = app.space_id(ALICE, "taff").await;
-    let target = taff.to_string();
+    let entreprise = app.space_id(ALICE, "entreprise").await;
+    let target = entreprise.to_string();
     let response = alice
         .post(
             &format!("/settings/spaces/{space}/delete"),
@@ -461,7 +461,7 @@ async fn supprimer_un_espace_partage_en_gardant_le_contenu() {
     assert_eq!(response.status, StatusCode::SEE_OTHER);
     assert_eq!(scalar(&app, "SELECT count(*) FROM space_members").await, 0);
     let moved: i64 = sqlx::query_scalar("SELECT count(*) FROM files WHERE space_id = ?")
-        .bind(taff)
+        .bind(entreprise)
         .fetch_one(&app.state.db)
         .await
         .unwrap();
@@ -519,16 +519,16 @@ async fn le_transfert_n_accepte_que_les_espaces_du_proprietaire() {
     let app = TestApp::new().await;
     app.logged_in(ALICE).await;
     app.logged_in(BOB).await;
-    // Alice partage « ecole » ; Bob partage « taff » avec Alice.
+    // Alice partage « ecole » ; Bob partage « entreprise » avec Alice.
     app.share_space(ALICE, "ecole", BOB).await;
-    app.share_space(BOB, "taff", ALICE).await;
+    app.share_space(BOB, "entreprise", ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let bob_taff = app.space_id(BOB, "taff").await;
+    let bob_entreprise = app.space_id(BOB, "entreprise").await;
     let mut alice = app.logged_in(ALICE).await;
 
     let page = alice.get(&format!("/settings/spaces/{ecole}/delete")).await;
-    assert!(!page.body.contains(&format!("value=\"{bob_taff}\"")));
-    let target = bob_taff.to_string();
+    assert!(!page.body.contains(&format!("value=\"{bob_entreprise}\"")));
+    let target = bob_entreprise.to_string();
     let response = alice
         .post(
             &format!("/settings/spaces/{ecole}/delete"),

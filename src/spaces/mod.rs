@@ -1,7 +1,7 @@
 //! Espaces. Tout contenu (notes, tâches, agendas, fichiers) appartient à un
 //! espace ; l'espace actif est gardé en session et filtre toutes les pages.
 //!
-//! Un compte naît avec Perso, École et Taff. On peut ensuite en créer, en
+//! Un compte naît avec Perso, École et Entreprise. On peut ensuite en créer, en
 //! modifier (nom, couleur, icône) et en supprimer depuis les réglages. Le
 //! slug, identifiant court utilisé par l'API et la session, ne change pas
 //! quand on renomme un espace.
@@ -23,7 +23,7 @@ use crate::web::{self, AppError, AppResult, local_path, see_other};
 #[derive(Debug, Clone)]
 pub struct Space {
     pub id: i64,
-    /// Identifiant court : `perso`, `ecole`, `taff`, ou tiré du nom à la
+    /// Identifiant court : `perso`, `ecole`, `entreprise`, ou tiré du nom à la
     /// création (`sport`). Gardé quand l'espace est renommé.
     pub slug: String,
     pub name: String,
@@ -140,7 +140,7 @@ fn back_leaving(
 const DEFAULTS: [(&str, &str, &str, &str); 3] = [
     ("perso", "Perso", "orange", "home"),
     ("ecole", "École", "blue", "school"),
-    ("taff", "Taff", "green", "work"),
+    ("entreprise", "Entreprise", "green", "work"),
 ];
 
 /// Crée les espaces d'un compte qui n'en a aucun (première connexion). Un

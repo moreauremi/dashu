@@ -426,10 +426,10 @@ async fn trois_espaces_des_la_premiere_connexion() {
     .fetch_all(&app.state.db)
     .await
     .unwrap();
-    assert_eq!(slugs, ["perso", "ecole", "taff"]);
+    assert_eq!(slugs, ["perso", "ecole", "entreprise"]);
 
     let page = alice.get("/").await;
-    for name in ["Perso", "École", "Taff"] {
+    for name in ["Perso", "École", "Entreprise"] {
         assert!(page.body.contains(name), "{name}");
     }
     // Bob ne s'est pas encore connecté : il n'a pas d'espace, et n'en reçoit pas d'Alice.
@@ -515,10 +515,10 @@ async fn le_changement_d_espace_filtre_le_contenu() {
     let response = alice
         .post(
             "/space",
-            &[("slug", "taff"), ("next", "https://evil.example/")],
+            &[("slug", "entreprise"), ("next", "https://evil.example/")],
         )
         .await;
-    assert_eq!(response.location(), "/e/taff/");
+    assert_eq!(response.location(), "/e/entreprise/");
 }
 
 /// Le mot de passe actuel redemandé est limité comme la connexion : trop

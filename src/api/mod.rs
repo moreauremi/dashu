@@ -241,7 +241,7 @@ impl ApiUser {
         Ok(())
     }
 
-    /// Espace désigné par son identifiant court : `perso`, `ecole` ou `taff`.
+    /// Espace désigné par son identifiant court : `perso`, `ecole` ou `entreprise`.
     /// « École » (avec accent ou majuscule) est accepté aussi.
     fn space(&self, slug: &str) -> ApiResult<&Space> {
         let wanted = slug.trim().to_lowercase().replace('é', "e");

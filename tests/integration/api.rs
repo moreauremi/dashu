@@ -28,7 +28,7 @@ async fn jeton_obligatoire_et_verifie() {
         .iter()
         .map(|s| s["slug"].as_str().unwrap())
         .collect();
-    assert_eq!(slugs, ["perso", "ecole", "taff"]);
+    assert_eq!(slugs, ["perso", "ecole", "entreprise"]);
 }
 
 #[tokio::test]
@@ -98,7 +98,7 @@ async fn cycle_de_vie_d_une_tache() {
         .api(
             Method::POST,
             "/api/v1/tasks",
-            Some(json!({"title": "Rendre le dossier", "space": "taff", "due_date": "2030-01-15"})),
+            Some(json!({"title": "Rendre le dossier", "space": "entreprise", "due_date": "2030-01-15"})),
             T,
         )
         .await;
@@ -393,15 +393,15 @@ async fn agenda_en_lecture() {
     let perso = perso.as_array().unwrap();
     assert_eq!(perso.len(), 1);
     assert_eq!(perso[0]["space"], "ecole");
-    let (_, taff) = app
+    let (_, entreprise) = app
         .api(
             Method::GET,
-            "/api/v1/calendar?from=2026-11-16&to=2026-11-20&space=taff",
+            "/api/v1/calendar?from=2026-11-16&to=2026-11-20&space=entreprise",
             None,
             T,
         )
         .await;
-    assert!(taff.as_array().unwrap().is_empty());
+    assert!(entreprise.as_array().unwrap().is_empty());
 
     let (status, body) = app
         .api(
@@ -432,7 +432,7 @@ async fn les_erreurs_restent_en_json() {
         body["error"]
             .as_str()
             .unwrap()
-            .contains("perso, ecole, taff")
+            .contains("perso, ecole, entreprise")
     );
 
     let (status, body) = app

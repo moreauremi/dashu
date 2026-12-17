@@ -25,22 +25,22 @@ async fn changer_d_espace_emmene_l_onglet() {
     let switched = alice
         .with_header("hx-request", "true")
         .with_header("x-espace", "ecole")
-        .post("/space", &[("slug", "taff"), ("next", "/tools")])
+        .post("/space", &[("slug", "entreprise"), ("next", "/tools")])
         .await;
     let go = hx_location(&switched);
     assert_eq!(go["path"], "/tools");
-    assert_eq!(go["headers"]["X-Espace"], "taff");
-    // La page ouverte ensuite est bien sur Taff.
+    assert_eq!(go["headers"]["X-Espace"], "entreprise");
+    // La page ouverte ensuite est bien sur Entreprise.
     let page = alice
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .get_boosted("/tools")
         .await;
-    assert!(page.body.contains("\"X-Espace\":\"taff\""));
+    assert!(page.body.contains("\"X-Espace\":\"entreprise\""));
 
     // Vers une page d'un espace : l'adresse du nouvel espace.
     let switched = alice
         .with_header("hx-request", "true")
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .post("/space", &[("slug", "ecole"), ("next", "/notes?q=vlan")])
         .await;
     let go = hx_location(&switched);
@@ -63,21 +63,21 @@ async fn changer_d_espace_dans_un_dossier_mene_au_nouvel_espace() {
         .await
         .expect("dossier");
 
-    // Le dossier est dans École : en passant sur Taff, on arrive à la racine
-    // de Taff, pas de retour dans École.
+    // Le dossier est dans École : en passant sur Entreprise, on arrive à la racine
+    // d'Entreprise, pas de retour dans École.
     let switched = alice
         .post(
             "/space",
             &[
-                ("slug", "taff"),
+                ("slug", "entreprise"),
                 ("next", &format!("/files?dossier={folder}")),
             ],
         )
         .await;
-    assert_eq!(switched.location(), "/e/taff/files");
+    assert_eq!(switched.location(), "/e/entreprise/files");
     let page = alice.follow(switched).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("Fichiers · Taff"));
+    assert!(page.body.contains("Fichiers · Entreprise"));
 
     // « racine », « temporaire » et la recherche restent.
     let switched = alice
@@ -93,27 +93,27 @@ async fn changer_d_espace_dans_un_dossier_mene_au_nouvel_espace() {
     let switched = alice
         .post(
             "/space",
-            &[("slug", "taff"), ("next", "/files?dossier=racine")],
+            &[("slug", "entreprise"), ("next", "/files?dossier=racine")],
         )
         .await;
-    assert_eq!(switched.location(), "/e/taff/files?dossier=racine");
+    assert_eq!(switched.location(), "/e/entreprise/files?dossier=racine");
 }
 
 #[tokio::test]
 async fn changer_d_espace_vers_un_outil_masque_mene_a_l_accueil_sans_erreur() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
-        .post(&format!("/settings/spaces/{taff}/tools/notes"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/tools/notes"), &[])
         .await;
 
     let switched = alice
-        .post("/space", &[("slug", "taff"), ("next", "/notes")])
+        .post("/space", &[("slug", "entreprise"), ("next", "/notes")])
         .await;
-    assert_eq!(switched.location(), "/e/taff/");
+    assert_eq!(switched.location(), "/e/entreprise/");
     let page = alice.follow(switched).await;
-    assert!(page.body.contains("Dashboard · Taff"));
+    assert!(page.body.contains("Dashboard · Entreprise"));
     assert!(!page.body.contains(dashu::registry::HIDDEN));
 
     // Notes est affiché dans École : la même page.
@@ -177,27 +177,27 @@ async fn creer_un_espace_y_emmene_l_onglet() {
 async fn un_espace_archive_garde_ses_fragments_et_ses_ecritures() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let perso = app.space_id(ALICE, "perso").await;
     alice
-        .post(&format!("/settings/spaces/{taff}/archive"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
         .await;
 
     // L'espace archivé s'ouvre par son adresse ; son onglet ajoute une tâche
-    // sans dire d'espace : elle va dans Taff, pas dans Perso.
-    assert_eq!(alice.get("/e/taff/").await.status, StatusCode::OK);
+    // sans dire d'espace : elle va dans Entreprise, pas dans Perso.
+    assert_eq!(alice.get("/e/entreprise/").await.status, StatusCode::OK);
     let added = alice
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .post("/tasks", &[("title", "Facture client")])
         .await;
     assert!(added.status.is_success(), "{}", added.body);
-    assert_eq!(tasks_of(&app, taff).await, ["Facture client"]);
+    assert_eq!(tasks_of(&app, entreprise).await, ["Facture client"]);
     assert!(tasks_of(&app, perso).await.is_empty());
 
     // Son widget la montre, même si la session est passée sur un autre espace.
     alice.post("/space", &[("slug", "ecole")]).await;
     let widget = alice
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .get_fragment("/widgets/tasks")
         .await;
     assert!(widget.body.contains("Facture client"));
@@ -234,17 +234,17 @@ async fn un_membre_ne_voit_pas_le_bouton_restaurer() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
-    let slug = app.share_space(ALICE, "taff", BOB).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let slug = app.share_space(ALICE, "entreprise", BOB).await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
-        .post(&format!("/settings/spaces/{taff}/archive"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
         .await;
 
-    let owner = alice.get("/e/taff/notes").await;
+    let owner = alice.get("/e/entreprise/notes").await;
     assert!(
         owner
             .body
-            .contains(&format!("/settings/spaces/{taff}/restore"))
+            .contains(&format!("/settings/spaces/{entreprise}/restore"))
     );
     let member = bob.get(&format!("/e/{slug}/notes")).await;
     assert_eq!(member.status, StatusCode::OK);
@@ -253,13 +253,13 @@ async fn un_membre_ne_voit_pas_le_bouton_restaurer() {
 
     // Le propriétaire restaure depuis le bandeau : il reste sur la page.
     let restored = alice
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .post(
-            &format!("/settings/spaces/{taff}/restore"),
+            &format!("/settings/spaces/{entreprise}/restore"),
             &[("next", "/notes")],
         )
         .await;
-    assert_eq!(restored.location(), "/e/taff/notes");
+    assert_eq!(restored.location(), "/e/entreprise/notes");
 }
 
 #[tokio::test]
@@ -267,8 +267,8 @@ async fn un_espace_archive_se_supprime_meme_avec_perso_seul_en_service() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
-    for id in [ecole, taff] {
+    let entreprise = app.space_id(ALICE, "entreprise").await;
+    for id in [ecole, entreprise] {
         alice
             .post(&format!("/settings/spaces/{id}/archive"), &[])
             .await;
@@ -382,9 +382,9 @@ async fn perso_ouvre_les_autres_espaces_sur_place() {
     );
 
     // Depuis un autre espace : la note s'ouvre dans le sien.
-    let moved = alice.get(&format!("/e/taff/notes/{id}")).await;
+    let moved = alice.get(&format!("/e/entreprise/notes/{id}")).await;
     assert_eq!(moved.location(), format!("/e/ecole/notes/{id}"));
-    let moved = alice.get(&format!("/e/taff/files/{file}")).await;
+    let moved = alice.get(&format!("/e/entreprise/files/{file}")).await;
     assert_eq!(moved.location(), format!("/e/ecole/files/{file}"));
 }
 
@@ -431,9 +431,9 @@ async fn un_evenement_cree_depuis_perso_y_ramene() {
         created.location(),
         "/e/perso/calendar?view=week&date=2026-11-18"
     );
-    // Depuis Taff : l'agenda de l'espace de l'événement.
+    // Depuis Entreprise : l'agenda de l'espace de l'événement.
     let created = alice
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .post("/calendar/events", &form)
         .await;
     assert_eq!(
@@ -445,7 +445,9 @@ async fn un_evenement_cree_depuis_perso_y_ramene() {
         .fetch_one(&app.state.db)
         .await
         .expect("événement");
-    let page = alice.get(&format!("/e/taff/calendar/events/{id}")).await;
+    let page = alice
+        .get(&format!("/e/entreprise/calendar/events/{id}"))
+        .await;
     assert_eq!(page.location(), format!("/e/ecole/calendar/events/{id}"));
     let page = alice.get(&format!("/e/perso/calendar/events/{id}")).await;
     assert_eq!(page.status, StatusCode::OK);
@@ -520,7 +522,7 @@ async fn la_corbeille_est_un_dossier_de_fichiers() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let maths = titled_note(&mut alice, "ecole", "Fiche maths", None).await;
-    let devis = titled_note(&mut alice, "taff", "Devis client", None).await;
+    let devis = titled_note(&mut alice, "entreprise", "Devis client", None).await;
     for id in [maths, devis] {
         let deleted = alice.post(&format!("/notes/{id}/delete"), &[]).await;
         let page = alice.follow(deleted).await;
@@ -679,11 +681,11 @@ async fn les_widgets_de_perso_parlent_de_tous_les_espaces() {
 async fn un_widget_ne_mene_pas_a_un_outil_masque() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
-        .post(&format!("/settings/spaces/{taff}/tools/notes"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/tools/notes"), &[])
         .await;
-    let dashboard = alice.get("/e/taff/").await;
+    let dashboard = alice.get("/e/entreprise/").await;
     assert!(!dashboard.body.contains("Toutes les notes"));
     assert!(
         alice
@@ -692,15 +694,15 @@ async fn un_widget_ne_mene_pas_a_un_outil_masque() {
             .body
             .contains("Toutes les notes")
     );
-    let widget = alice.get("/e/taff/widgets/notes").await;
+    let widget = alice.get("/e/entreprise/widgets/notes").await;
     assert!(!widget.body.contains("Écrire la première"));
 
     // L'interrupteur remplace aussi la barre du téléphone (hors bande).
     let toggled = alice
         .with_header("hx-request", "true")
-        .with_header("x-espace", "taff")
+        .with_header("x-espace", "entreprise")
         .post(
-            &format!("/settings/spaces/{taff}/tools/notes"),
+            &format!("/settings/spaces/{entreprise}/tools/notes"),
             &[("shown", "1")],
         )
         .await;
@@ -732,7 +734,9 @@ async fn les_sections_de_dossier_des_notes_s_ouvrent() {
     assert!(opened.body.contains("Voir dans Fichiers"));
     assert!(opened.body.contains("Fiche VLAN") && !opened.body.contains("Hors dossier"));
     // Hors de Perso, un dossier d'un autre espace s'ouvre dans le sien.
-    let moved = alice.get(&format!("/e/taff/notes?dossier={math}")).await;
+    let moved = alice
+        .get(&format!("/e/entreprise/notes?dossier={math}"))
+        .await;
     assert_eq!(moved.location(), format!("/e/ecole/notes?dossier={math}"));
 
     // « #BTS » trouve le tag « bts », comme dans Fichiers.
@@ -755,7 +759,7 @@ async fn la_recherche_de_fichiers_trouve_aussi_les_notes() {
     let mut alice = app.logged_in(ALICE).await;
     let math = folder(&app, &mut alice, "ecole", "Math").await;
     titled_note(&mut alice, "ecole", "Fiche VLAN", Some(math)).await;
-    titled_note(&mut alice, "taff", "VLAN du client", None).await;
+    titled_note(&mut alice, "entreprise", "VLAN du client", None).await;
     let found = alice
         .get(&format!("/e/ecole/files?dossier={math}&q=vlan"))
         .await;
@@ -783,8 +787,8 @@ async fn l_indicateur_mene_a_l_espace_de_la_conversion() {
     .execute(&app.state.db)
     .await
     .expect("conversion");
-    // Depuis Taff, l'indicateur mène aux fichiers d'École, où est son suivi.
-    let page = alice.get("/e/taff/notes").await;
+    // Depuis Entreprise, l'indicateur mène aux fichiers d'École, où est son suivi.
+    let page = alice.get("/e/entreprise/notes").await;
     let indicator =
         crate::common::between(&page.body, "id=\"jobs-indicator\"", "</a>").unwrap_or_default();
     assert!(indicator.contains("href=\"/e/ecole/files\""), "{indicator}");
@@ -840,7 +844,7 @@ async fn les_images_suivent_leur_note() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let alone = sent(&app, &mut alice, "ecole", "schema.png").await;
     let common_img = sent(&app, &mut alice, "ecole", "logo.png").await;
     let elsewhere = sent(&app, &mut alice, "perso", "photo.png").await;
@@ -858,12 +862,12 @@ async fn les_images_suivent_leur_note() {
     let moved = alice
         .post(
             &format!("/notes/{id}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
     let page = alice.follow(moved).await;
     assert!(page.body.contains("1 image la suit"), "{}", page.body);
-    assert_eq!(place_of(&app, alone).await, (taff, None));
+    assert_eq!(place_of(&app, alone).await, (entreprise, None));
     assert_eq!(place_of(&app, common_img).await.0, ecole);
     assert_eq!(place_of(&app, elsewhere).await.0, perso);
 }
@@ -872,7 +876,7 @@ async fn les_images_suivent_leur_note() {
 async fn un_dossier_deplace_emmene_les_images_de_ses_notes() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let math = folder(&app, &mut alice, "ecole", "Math").await;
     let image = sent(&app, &mut alice, "ecole", "figure.png").await;
     let id = titled_note(&mut alice, "ecole", "Exercice", Some(math)).await;
@@ -888,7 +892,7 @@ async fn un_dossier_deplace_emmene_les_images_de_ses_notes() {
     let moved = alice
         .post(
             &format!("/folders/{math}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
     let page = alice.follow(moved).await;
@@ -897,7 +901,7 @@ async fn un_dossier_deplace_emmene_les_images_de_ses_notes() {
         "{}",
         page.body
     );
-    assert_eq!(place_of(&app, image).await, (taff, Some(math)));
+    assert_eq!(place_of(&app, image).await, (entreprise, Some(math)));
 }
 
 #[tokio::test]
@@ -906,7 +910,7 @@ async fn une_conversion_en_cours_suit_son_fichier() {
     let mut alice = app.logged_in(ALICE).await;
     let user = app.user_id(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let film = sent(&app, &mut alice, "ecole", "film.mov").await;
     sqlx::query(
         "INSERT INTO jobs (user_id, space_id, file_id, kind, source_name, source_size, status, created_at, updated_at)
@@ -921,7 +925,7 @@ async fn une_conversion_en_cours_suit_son_fichier() {
     alice
         .post(
             &format!("/files/{film}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
     let space: i64 = sqlx::query_scalar("SELECT space_id FROM jobs WHERE file_id = ?")
@@ -929,7 +933,7 @@ async fn une_conversion_en_cours_suit_son_fichier() {
         .fetch_one(&app.state.db)
         .await
         .expect("conversion");
-    assert_eq!(space, taff);
+    assert_eq!(space, entreprise);
 }
 
 #[tokio::test]
@@ -938,7 +942,7 @@ async fn un_lien_devenu_inutilisable_le_dit() {
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     let slug = app.share_space(ALICE, "ecole", BOB).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let file = sent(&app, &mut alice, "ecole", "rapport.pdf").await;
     // Bob partage le fichier de l'espace commun.
     bob.with_header("x-espace", &slug)
@@ -952,11 +956,11 @@ async fn un_lien_devenu_inutilisable_le_dit() {
     assert!(picker.body.contains("est partagé"), "{}", picker.body);
     assert!(picker.body.contains(">partagé<"));
 
-    // Alice le range dans son Taff : le lien de Bob ne marche plus, et c'est dit.
+    // Alice le range dans son Entreprise : le lien de Bob ne marche plus, et c'est dit.
     let moved = alice
         .post(
             &format!("/files/{file}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
     let page = alice.follow(moved).await;
@@ -965,12 +969,12 @@ async fn un_lien_devenu_inutilisable_le_dit() {
         "{}",
         page.body
     );
-    let view = alice.get(&format!("/e/taff/files/{file}")).await;
+    let view = alice.get(&format!("/e/entreprise/files/{file}")).await;
     assert!(
         view.body
             .contains("Inutilisable : son auteur n'a plus accès à cet espace")
     );
     // Et la liste ne le marque plus comme partagé.
-    let list = alice.get("/e/taff/files").await;
+    let list = alice.get("/e/entreprise/files").await;
     assert!(!list.body.contains("file-shared"));
 }

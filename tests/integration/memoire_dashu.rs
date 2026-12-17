@@ -672,7 +672,7 @@ async fn app_with(base: &str) -> TestApp {
         .await
         .unwrap();
     let mut alice = app.logged_in(ALICE).await;
-    for slug in ["perso", "ecole", "taff"] {
+    for slug in ["perso", "ecole", "entreprise"] {
         let id = app.space_id(ALICE, slug).await;
         let response = alice
             .post(
@@ -716,10 +716,10 @@ async fn sans_reglage_l_outil_n_existe_pas() {
         .await
         .unwrap();
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
         .post(
-            &format!("/settings/spaces/{taff}/tools/memoire"),
+            &format!("/settings/spaces/{entreprise}/tools/memoire"),
             &[("shown", "1")],
         )
         .await;
@@ -777,10 +777,10 @@ async fn un_compte_non_autorise_recoit_404_partout() {
     let settings = bob.get("/settings/espaces").await;
     assert!(!settings.body.contains("/tools/memoire"));
     // Ni par le formulaire des réglages : comme un outil inconnu.
-    let taff = app.space_id(BOB, "taff").await;
+    let entreprise = app.space_id(BOB, "entreprise").await;
     let response = bob
         .post(
-            &format!("/settings/spaces/{taff}/tools/memoire"),
+            &format!("/settings/spaces/{entreprise}/tools/memoire"),
             &[("shown", "1")],
         )
         .await;
@@ -807,34 +807,34 @@ async fn grant_ouvre_l_outil_et_revoke_le_referme() {
     );
 
     // Autorisée, mais masquée par défaut : retour à l'accueil, comme 1Life.
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let settings = alice.get("/settings/espaces").await;
     assert!(
         settings
             .body
-            .contains(&format!("/settings/spaces/{taff}/tools/memoire"))
+            .contains(&format!("/settings/spaces/{entreprise}/tools/memoire"))
     );
-    let back = alice.get("/e/taff/memoire").await;
+    let back = alice.get("/e/entreprise/memoire").await;
     assert_eq!(back.status, StatusCode::SEE_OTHER);
-    assert!(!sidebar(&alice.get("/e/taff/").await.body).contains(&"memoire".to_string()));
+    assert!(!sidebar(&alice.get("/e/entreprise/").await.body).contains(&"memoire".to_string()));
 
     // Affichée : dans la barre latérale (adresse sans l'espace) et dans /go.
     let shown = alice
         .post(
-            &format!("/settings/spaces/{taff}/tools/memoire"),
+            &format!("/settings/spaces/{entreprise}/tools/memoire"),
             &[("shown", "1")],
         )
         .await;
     assert_eq!(shown.status, StatusCode::SEE_OTHER);
-    let page = alice.get("/e/taff/").await;
+    let page = alice.get("/e/entreprise/").await;
     assert_eq!(
         sidebar(&page.body).last().map(String::as_str),
         Some("memoire")
     );
     assert!(page.body.contains(r#"href="/memoire""#));
-    alice.with_header("x-espace", "taff");
+    alice.with_header("x-espace", "entreprise");
     assert!(go_words(&alice.catalogue("/").await).contains(&"memoire".to_string()));
-    let tools = alice.get("/e/taff/memoire").await;
+    let tools = alice.get("/e/entreprise/memoire").await;
     assert_eq!(tools.status, StatusCode::OK, "{}", tools.body);
     assert!(
         tools

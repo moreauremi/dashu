@@ -544,8 +544,8 @@ mod tests {
         assert_eq!(GardeComptes::depuis_texte(None), None);
         assert_eq!(GardeComptes::depuis_texte(Some(" , ")), None);
         assert_eq!(
-            GardeComptes::depuis_texte(Some("perso, taff,Mauvais,a@b")),
-            Some(vec!["perso".to_string(), "taff".to_string()])
+            GardeComptes::depuis_texte(Some("perso, ecole,Mauvais,a@b")),
+            Some(vec!["perso".to_string(), "ecole".to_string()])
         );
     }
 }

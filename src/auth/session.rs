@@ -487,9 +487,19 @@ impl FromRequestParts<AppState> for Ctx {
         let active = if let Some(slug) = from_url {
             // Un espace inconnu (ou d'un autre compte) dans l'adresse : 404.
             // Un espace archivé s'ouvre par son adresse.
-            let space = by_slug(&slug)
-                .cloned()
-                .ok_or_else(|| AppError::NotFound.into_response())?;
+            let Some(space) = by_slug(&slug).cloned() else {
+                // Ancienne adresse de l'espace Entreprise (0049) : le compte
+                // qui a `entreprise` et plus de `taff` est renvoyé, même
+                // méthode, sur la même page.
+                if slug == "taff" && by_slug("entreprise").is_some() {
+                    let tail = parts.uri.path_and_query().map_or("/", |p| p.as_str());
+                    return Err(axum::response::Redirect::permanent(&format!(
+                        "/e/entreprise{tail}"
+                    ))
+                    .into_response());
+                }
+                return Err(AppError::NotFound.into_response());
+            };
             if wanted.as_deref() != Some(slug.as_str()) {
                 session
                     .insert(ACTIVE_SPACE, &slug)

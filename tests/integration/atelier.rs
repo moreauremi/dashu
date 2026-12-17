@@ -277,14 +277,14 @@ async fn onelife_suit_le_langage_atelier() {
         .await
         .unwrap();
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
         .post(
-            &format!("/settings/spaces/{taff}/tools/1life"),
+            &format!("/settings/spaces/{entreprise}/tools/1life"),
             &[("shown", "1")],
         )
         .await;
-    let module = alice.get("/e/taff/1life/cr").await;
+    let module = alice.get("/e/entreprise/1life/cr").await;
     let head = between(&module.body, "<header class=\"page-head\">", "</header>").expect("tête");
     assert!(head.trim_start().starts_with("<div>"), "{head}");
     assert!(head.contains("<h1>Compte rendu</h1>"));

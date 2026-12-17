@@ -11,7 +11,7 @@ metadata:
 
 # dashu
 
-dashu est le dashboard perso de Rémi : des tâches, des notes Markdown, des fichiers rangés en dossiers et son emploi du temps Pronote, rangés en espaces : au départ `perso`, `ecole` et `taff`, mais Rémi peut en créer, en renommer ou en supprimer. `dashu spaces` donne la liste à jour (slug et nom) : un espace renommé garde son slug. On le pilote avec la commande `dashu` dans le terminal. L'adresse et la clé sont déjà configurées : ne les cherche pas et ne les affiche jamais.
+dashu est le dashboard perso de Rémi : des tâches, des notes Markdown, des fichiers rangés en dossiers et son emploi du temps Pronote, rangés en espaces : au départ `perso`, `ecole` et `entreprise`, mais Rémi peut en créer, en renommer ou en supprimer. `dashu spaces` donne la liste à jour (slug et nom) : un espace renommé garde son slug. On le pilote avec la commande `dashu` dans le terminal. L'adresse et la clé sont déjà configurées : ne les cherche pas et ne les affiche jamais.
 
 ## Quand l'utiliser
 
@@ -26,7 +26,7 @@ dashu est le dashboard perso de Rémi : des tâches, des notes Markdown, des fic
 - Il veut afficher ou masquer un outil (Notes, Fichiers, Agenda, Outils) dans un espace : `dashu tools` / `tools-set`. Masquer ne supprime rien et ne t'empêche pas d'y travailler.
 - Il demande si dashu marche, ou de le mettre à jour : `dashu admin …`.
 
-Choisis l'espace selon le sujet : cours, BTS, révisions → `ecole` ; 1Life, Open-Prod, alternance → `taff` ; le reste → `perso`. Si le sujet correspond mieux à un autre espace de `dashu spaces`, prends-le. En cas de doute, demande.
+Choisis l'espace selon le sujet : cours, BTS, révisions → `ecole` ; 1Life, Open-Prod, alternance → `entreprise` ; le reste → `perso`. Si le sujet correspond mieux à un autre espace de `dashu spaces`, prends-le. En cas de doute, demande.
 
 ## Commandes
 
@@ -36,7 +36,7 @@ dashu tasks [--space ecole] [--status open|done|all]
 dashu task-add "Réviser le VLAN" --space ecole [--due 2026-11-20]
 dashu task-done 12        # cocher
 dashu task-undone 12      # décocher
-dashu task-edit 12 [--title "…"] [--due 2026-11-21] [--move taff]
+dashu task-edit 12 [--title "…"] [--due 2026-11-21] [--move entreprise]
 dashu task-rm 12          # supprimer : seulement si Rémi l'a demandé explicitement
 
 # Notes (Markdown)
@@ -44,7 +44,7 @@ dashu notes [--q "mots"] [--space ecole] [--tag bts] [--limit 10]
 dashu note 5              # texte complet
 dashu note-add "Titre" --space perso [--body "texte"] [--tag idee] [--tag projet]
 dashu note-append 5 "Texte ajouté à la fin"
-dashu note-edit 5 [--title "…"] [--body "remplace tout"] [--pin|--unpin] [--move taff] [--tag examen] [--untag brouillon] [--folder 12|--root]
+dashu note-edit 5 [--title "…"] [--body "remplace tout"] [--pin|--unpin] [--move entreprise] [--tag examen] [--untag brouillon] [--folder 12|--root]
 dashu note-rm 5           # dans la corbeille (30 jours)
 dashu note-md 5 [--out note.md]
 
@@ -52,8 +52,8 @@ dashu note-md 5 [--out note.md]
 dashu files [--space ecole] [--folder 12] [--tag bts] [--q devis] [--temporary]
 dashu file 42             # informations
 dashu file-get 42 --out ~/devis.pdf
-dashu file-put ~/devis.pdf --space taff [--folder 12] | --temporary
-dashu file-edit 42 [--name "Devis signé"] [--move ecole] [--folder 12|--root] [--keep taff] [--tag …] [--untag …]
+dashu file-put ~/devis.pdf --space entreprise [--folder 12] | --temporary
+dashu file-edit 42 [--name "Devis signé"] [--move ecole] [--folder 12|--root] [--keep entreprise] [--tag …] [--untag …]
 dashu file-rm 42          # dans la corbeille ; ses liens de partage sont révoqués
 dashu shares 42           # liens de partage valables
 dashu share 42 --for 1j   # lien PUBLIC de 1h, 1j ou 7j
@@ -62,7 +62,7 @@ dashu share-rm 42 7       # révoque le lien 7
 # Dossiers
 dashu folders [--space ecole]
 dashu folder-add "Math" --space ecole | --parent 12
-dashu folder-edit 12 [--name "…"] [--move taff] [--parent 3|--root]
+dashu folder-edit 12 [--name "…"] [--move entreprise] [--parent 3|--root]
 dashu folder-rm 12        # dans la corbeille, avec tout son contenu
 
 # Conversions (faites par le serveur, en arrière-plan)

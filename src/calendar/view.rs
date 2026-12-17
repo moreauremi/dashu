@@ -488,12 +488,12 @@ mod tests {
     #[test]
     fn evenement_de_plusieurs_jours_dans_le_bandeau() {
         // « Ecole » du lundi 16 novembre 9 h au vendredi 20 novembre 17 h 30
-        // (heure de Paris), venu du planning de Taff, plus un vrai cours.
+        // (heure de Paris), venu du planning d'Entreprise, plus un vrai cours.
         let days: Vec<NaiveDate> = (16..=20)
             .map(|d| NaiveDate::from_ymd_opt(2026, 11, d).unwrap())
             .collect();
         let mut period = event("Ecole", utc(2026, 11, 16, 8, 0), utc(2026, 11, 20, 16, 30));
-        period.tag = "Taff".into();
+        period.tag = "Entreprise".into();
         period.tag_color = "green".into();
         let course = event(
             "ANGLAIS - HERMELIN",
@@ -504,7 +504,7 @@ mod tests {
 
         // Le bandeau de chaque jour, étiqueté avec l'espace d'origine.
         for day in &grid.days {
-            assert_eq!(day.all_day[0].label, "Taff · Ecole");
+            assert_eq!(day.all_day[0].label, "Entreprise · Ecole");
         }
         // Dans la grille, seul le cours reste, en pleine largeur.
         assert!(grid.days[0].events.is_empty());

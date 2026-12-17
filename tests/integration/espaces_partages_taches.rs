@@ -49,7 +49,7 @@ async fn les_membres_partagent_les_taches() {
     let mut bob = app.logged_in(BOB).await;
     let slug = app.share_space(ALICE, "ecole", BOB).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     // Bob voit une tâche d'Alice et en ajoute une.
     add_task(&app, ALICE, ecole, "Rapport de stage").await;
@@ -99,8 +99,8 @@ async fn les_membres_partagent_les_taches() {
     let widget = bob.get_fragment("/widgets/tasks").await;
     assert!(widget.body.contains("Réviser le TP"));
 
-    // Une tâche de `taff` (non partagé) est refusée à Bob.
-    let secret = add_task(&app, ALICE, taff, "Dossier client").await;
+    // Une tâche de `entreprise` (non partagé) est refusée à Bob.
+    let secret = add_task(&app, ALICE, entreprise, "Dossier client").await;
     assert_eq!(
         bob.post(&format!("/tasks/{secret}/toggle"), &[])
             .await
@@ -114,7 +114,7 @@ async fn les_membres_partagent_les_taches() {
     assert_eq!(
         bob.post(
             "/tasks",
-            &[("title", "Intrus"), ("space_id", &taff.to_string())]
+            &[("title", "Intrus"), ("space_id", &entreprise.to_string())]
         )
         .await
         .status,
@@ -132,7 +132,7 @@ async fn les_membres_partagent_les_taches() {
     let moved = bob
         .post(
             &format!("/tasks/{mine}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
     assert_eq!(moved.status, StatusCode::NOT_FOUND);
@@ -145,7 +145,7 @@ async fn un_membre_modifie_le_tableau_de_bord_partage() {
     let mut bob = app.logged_in(BOB).await;
     let slug = app.share_space(ALICE, "ecole", BOB).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     let saved = bob
         .with_header("x-espace", &slug)
@@ -163,7 +163,7 @@ async fn un_membre_modifie_le_tableau_de_bord_partage() {
         }
     };
     assert_eq!(layout(ecole).await.as_deref(), Some("notes:1x1"));
-    assert_eq!(layout(taff).await, None);
+    assert_eq!(layout(entreprise).await, None);
 }
 
 #[tokio::test]
@@ -173,9 +173,16 @@ async fn open_trouve_les_notes_des_espaces_partages() {
     let mut bob = app.logged_in(BOB).await;
     app.share_space(ALICE, "ecole", BOB).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let partagee = add_note(&app, ALICE, ecole, "Trunk partagé", "Les VLAN du groupe").await;
-    add_note(&app, ALICE, taff, "Trunk secret", "Les VLAN du client").await;
+    add_note(
+        &app,
+        ALICE,
+        entreprise,
+        "Trunk secret",
+        "Les VLAN du client",
+    )
+    .await;
 
     let found = bob.get_fragment("/cmd/suggest?q=trunk").await;
     assert!(found.body.contains("Trunk partagé"));

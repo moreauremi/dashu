@@ -22,8 +22,8 @@ use axum::response::{IntoResponse, Response};
 use dashu::tools::{Conversion, JobSpec, worker};
 use serde_json::{Value, json};
 
-const LIST: &str = "/e/taff/1life/audit";
-const CLIENTS: &str = "/e/taff/1life/clients";
+const LIST: &str = "/e/entreprise/1life/audit";
+const CLIENTS: &str = "/e/entreprise/1life/clients";
 const DATE: &str = "2026-11-27";
 
 // ---------------------------------------------------------------------
@@ -168,17 +168,17 @@ async fn fake_anthropic() -> Fake {
 // Aides
 // ---------------------------------------------------------------------
 
-/// Autorise un compte à 1Life et l'affiche dans Taff ; rend son client
+/// Autorise un compte à 1Life et l'affiche dans Entreprise ; rend son client
 /// connecté.
 async fn granted(app: &TestApp, email: &str) -> Client {
     dashu::registry::grant(&app.state.db, email, "1life")
         .await
         .unwrap();
     let mut client = app.logged_in(email).await;
-    let taff = app.space_id(email, "taff").await;
+    let entreprise = app.space_id(email, "entreprise").await;
     let shown = client
         .post(
-            &format!("/settings/spaces/{taff}/tools/1life"),
+            &format!("/settings/spaces/{entreprise}/tools/1life"),
             &[("shown", "1")],
         )
         .await;
@@ -213,18 +213,18 @@ async fn folder(
         .unwrap()
 }
 
-/// Un compte autorisé, avec « Taff / Clients » comme dossier des clients et
+/// Un compte autorisé, avec « Entreprise / Clients » comme dossier des clients et
 /// un client « Atelier Test » (dossier, plus Audit, CR et Fichiers) ; rend
-/// (client connecté, espace Taff, dossier du client).
+/// (client connecté, espace Entreprise, dossier du client).
 async fn ready(app: &TestApp, email: &str) -> (Client, i64, i64) {
     let mut client = granted(app, email).await;
-    let taff = app.space_id(email, "taff").await;
-    let book = folder(app, &mut client, taff, None, "Clients").await;
+    let entreprise = app.space_id(email, "entreprise").await;
+    let book = folder(app, &mut client, entreprise, None, "Clients").await;
     let chosen = client
         .post(
             &format!("{CLIENTS}/dossier"),
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &book.to_string()),
             ],
         )
@@ -239,7 +239,7 @@ async fn ready(app: &TestApp, email: &str) -> (Client, i64, i64) {
         .unwrap()
         .parse()
         .unwrap();
-    (client, taff, id)
+    (client, entreprise, id)
 }
 
 /// Commence un audit pour le client ; rend (audit, note de notes).
@@ -345,7 +345,7 @@ async fn audit_folder(app: &TestApp, client_id: i64) -> i64 {
 async fn commencer_un_audit_cree_les_notes_dans_le_dossier_audit() {
     let fake = fake_anthropic().await;
     let app = TestApp::with_ai(&fake.base).await;
-    let (mut alice, taff, client_id) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, client_id) = ready(&app, ALICE).await;
 
     // Le formulaire est prérempli : la date du jour, le titre par défaut,
     // le client demandé.
@@ -389,7 +389,7 @@ async fn commencer_un_audit_cree_les_notes_dans_le_dossier_audit() {
         &format!("SELECT parent_id FROM folders WHERE id = {client_id}"),
     )
     .await;
-    let bare = folder(&app, &mut alice, taff, Some(book), "Client Exemple").await;
+    let bare = folder(&app, &mut alice, entreprise, Some(book), "Client Exemple").await;
     let (_, bare_notes) = start(&app, &mut alice, bare, "integre").await;
     let made = audit_folder(&app, bare).await;
     let all = notes(&app).await;
@@ -677,14 +677,14 @@ async fn les_consignes_sont_retirees_meme_recopiees() {
 async fn variables_vides_et_inconnues() {
     let fake = fake_anthropic().await;
     let app = TestApp::with_ai(&fake.base).await;
-    let (mut alice, taff, client_id) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, client_id) = ready(&app, ALICE).await;
     // Un modèle en note, dans le dossier des modèles.
-    let models = folder(&app, &mut alice, taff, None, "Modèles").await;
+    let models = folder(&app, &mut alice, entreprise, None, "Modèles").await;
     let chosen = alice
         .post(
-            "/e/taff/1life/reglages/modeles",
+            "/e/entreprise/1life/reglages/modeles",
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &models.to_string()),
             ],
         )
@@ -692,7 +692,7 @@ async fn variables_vides_et_inconnues() {
     assert_eq!(chosen.status, StatusCode::SEE_OTHER);
     let note = crate::common::note_id(
         &alice
-            .post(&format!("/e/taff/notes?dossier={models}"), &[])
+            .post(&format!("/e/entreprise/notes?dossier={models}"), &[])
             .await,
     );
     alice
@@ -767,7 +767,7 @@ async fn le_modele_d_ia_choisi_est_celui_envoye() {
     // Le modèle d'IA par défaut des réglages est présélectionné.
     let saved = alice
         .post(
-            "/e/taff/1life/reglages",
+            "/e/entreprise/1life/reglages",
             &[("ai_model", "claude-sonnet-5-5"), ("template", "integre")],
         )
         .await;
@@ -992,13 +992,13 @@ async fn le_modele_integre_sert_sans_dossier_des_modeles() {
 async fn un_fichier_md_du_dossier_des_modeles_sert_de_modele() {
     let fake = fake_anthropic().await;
     let app = TestApp::with_ai(&fake.base).await;
-    let (mut alice, taff, client_id) = ready(&app, ALICE).await;
-    let models = folder(&app, &mut alice, taff, None, "Modèles").await;
+    let (mut alice, entreprise, client_id) = ready(&app, ALICE).await;
+    let models = folder(&app, &mut alice, entreprise, None, "Modèles").await;
     alice
         .post(
-            "/e/taff/1life/reglages/modeles",
+            "/e/entreprise/1life/reglages/modeles",
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &models.to_string()),
             ],
         )
@@ -1014,7 +1014,7 @@ async fn un_fichier_md_du_dossier_des_modeles_sert_de_modele() {
     let file: i64 = count(&app, "SELECT id FROM files WHERE name = 'modele-audit.md'").await;
 
     // Il est proposé dans les réglages et au début d'un audit.
-    let settings = alice.get("/e/taff/1life/reglages").await;
+    let settings = alice.get("/e/entreprise/1life/reglages").await;
     assert!(
         settings.body.contains(&format!(
             "<option value=\"fichier:{file}\">modele-audit.md</option>"
@@ -1022,7 +1022,7 @@ async fn un_fichier_md_du_dossier_des_modeles_sert_de_modele() {
         "{}",
         settings.body
     );
-    assert!(settings.body.contains("Taff / Modèles"));
+    assert!(settings.body.contains("Entreprise / Modèles"));
     let (audit, _) = start(&app, &mut alice, client_id, &format!("fichier:{file}")).await;
     generate(&mut alice, audit, "claude-haiku-5-5").await;
     finished(&app, audit).await;
@@ -1112,7 +1112,7 @@ async fn sans_autorisation_le_module_repond_404_partout() {
     // Bob n'est pas autorisé ; un visiteur n'a pas de session.
     let mut bob = app.logged_in(BOB).await;
     let mut visitor = app.client();
-    for prefix in ["", "/e/taff"] {
+    for prefix in ["", "/e/entreprise"] {
         let gets = [
             format!("{prefix}/1life/audit"),
             format!("{prefix}/1life/audit/nouveau"),
@@ -1325,7 +1325,7 @@ fn tiny_docx() -> Vec<u8> {
 async fn exporter_en_word_avec_le_document_de_reference() {
     let fake = fake_anthropic().await;
     let app = TestApp::with_ai(&fake.base).await;
-    let (mut alice, taff, client_id) = ready(&app, ALICE).await;
+    let (mut alice, entreprise, client_id) = ready(&app, ALICE).await;
     let (audit, notes_id) = start(&app, &mut alice, client_id, "integre").await;
     write_notes(&mut alice, notes_id, "Des notes.").await;
     generate(&mut alice, audit, "claude-haiku-5-5").await;
@@ -1357,12 +1357,12 @@ async fn exporter_en_word_avec_le_document_de_reference() {
     assert_eq!(plain.bytes, b"PK\x03\x04 faux docx");
 
     // Un .docx dans le dossier des modèles : il sert de référence.
-    let models = folder(&app, &mut alice, taff, None, "Modèles").await;
+    let models = folder(&app, &mut alice, entreprise, None, "Modèles").await;
     alice
         .post(
-            "/e/taff/1life/reglages/modeles",
+            "/e/entreprise/1life/reglages/modeles",
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &models.to_string()),
             ],
         )

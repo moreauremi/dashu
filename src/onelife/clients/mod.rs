@@ -83,7 +83,7 @@ impl Book {
             .find(|f| f.id == id && f.parent_id == Some(self.folder.id))
     }
 
-    /// « Taff / Clients »
+    /// « Entreprise / Clients »
     pub fn label(&self) -> String {
         folders::label(&self.space.name, &self.all, Some(self.folder.id))
     }
@@ -246,7 +246,7 @@ struct ListPage {
     shell: Shell,
     /// `unset`, `gone` ou `ready` (voir [`Place`]).
     state: &'static str,
-    /// « Taff / Clients »
+    /// « Entreprise / Clients »
     folder_label: String,
     picker: String,
     /// `/e/<espace>/1life/clients`

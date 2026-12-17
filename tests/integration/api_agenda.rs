@@ -53,14 +53,14 @@ async fn evenements_creer_lire_modifier_supprimer() {
         .api(
             Method::PATCH,
             &format!("/api/v1/events/{id}"),
-            Some(json!({ "end": "10:00", "space": "taff" })),
+            Some(json!({ "end": "10:00", "space": "entreprise" })),
             t,
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     assert_eq!(changed["title"], "Oral de BTS");
     assert_eq!(changed["end"], "2026-12-03T10:00:00+01:00");
-    assert_eq!(changed["space"], "taff");
+    assert_eq!(changed["space"], "entreprise");
     let (_, whole_day) = app
         .api(
             Method::PATCH,

@@ -41,7 +41,7 @@ async fn le_membre_lit_modifie_epingle_et_deplace() {
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     let id = note_in(&mut alice, "ecole", "Cours de réseau", "Le VLAN isole.").await;
-    let secret = note_in(&mut alice, "taff", "Dossier privé", "Rien pour Bob.").await;
+    let secret = note_in(&mut alice, "entreprise", "Dossier privé", "Rien pour Bob.").await;
     let slug = app.share_space(ALICE, "ecole", BOB).await;
 
     // La liste de l'espace partagé et le Perso de Bob montrent la note.

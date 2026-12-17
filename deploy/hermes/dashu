@@ -14,7 +14,7 @@ Exemples :
   dashu note-append 5 "Une ligne de plus"
   dashu agenda --from 2026-11-16 --to 2026-11-20
   dashu files --space ecole --q devis
-  dashu file-put ~/devis.pdf --space taff
+  dashu file-put ~/devis.pdf --space entreprise
   dashu folders --space ecole
   dashu trash
   dashu admin status
@@ -34,7 +34,7 @@ from datetime import datetime
 
 CONFIG = os.path.expanduser("~/.config/dashu")
 DAYS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
-SPACES = "slug d'un espace (dashu spaces les liste : perso, ecole, taff…)"
+SPACES = "slug d'un espace (dashu spaces les liste : perso, ecole, entreprise…)"
 ADMIN_COMMANDS = ["status", "logs", "restart", "update", "update-status", "backup"]
 
 

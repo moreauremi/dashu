@@ -253,7 +253,7 @@ async fn le_service_reel_et_dashu_de_bout_en_bout() {
         .await
         .unwrap();
     let mut alice = app.logged_in(ALICE).await;
-    for slug in ["perso", "ecole", "taff"] {
+    for slug in ["perso", "ecole", "entreprise"] {
         let espace = app.space_id(ALICE, slug).await;
         let reponse = alice
             .post(

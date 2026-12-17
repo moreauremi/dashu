@@ -823,10 +823,13 @@ mod tests {
         assert_eq!(req.key, "/e/ecole/notes?tag=Cours&x=1");
         assert_eq!(req.dir, "e/ecole/notes/_q/tag-Cours-x-1");
         assert_eq!(anchor, "#haut");
-        let Link::Page(req, _) = resolve("/e/taff/", "ecole", window()) else {
+        let Link::Page(req, _) = resolve("/e/entreprise/", "ecole", window()) else {
             panic!("page attendue");
         };
-        assert_eq!((req.key.as_str(), req.dir.as_str()), ("/e/taff/", "e/taff"));
+        assert_eq!(
+            (req.key.as_str(), req.dir.as_str()),
+            ("/e/entreprise/", "e/entreprise")
+        );
         assert!(matches!(resolve("/login", "perso", window()), Link::Off));
         assert!(matches!(
             resolve("/e/perso/1life/clients", "perso", window()),

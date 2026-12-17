@@ -23,7 +23,7 @@ La v1 couvre cinq modules. Tout le reste est explicitement hors périmètre et l
 | Module | Inclus en v1 | Hors v1 |
 | --- | --- | --- |
 | Authentification | Identifiants + Google, sessions, déconnexion, rate limiting | 2FA, gestion multi-utilisateurs avancée |
-| Espaces | Perso, École, Taff ; bascule rapide ; tout contenu rattaché à un espace | Espaces créés librement par l'utilisateur |
+| Espaces | Perso, École, Entreprise ; bascule rapide ; tout contenu rattaché à un espace | Espaces créés librement par l'utilisateur |
 | Dashboard d'accueil | Widgets par espace : prochain événement, tâches du jour, dernières notes, horloge/date | Widgets configurables par glisser-déposer |
 | Notes Markdown | Créer, éditer (une seule vue mise en forme, menu `/`), supprimer, tags, recherche plein texte | Partage public, collaboration temps réel |
 | Emploi du temps | Import iCal Pronote Campus par URL, vue jour/semaine, rafraîchissement auto | Édition des cours, synchro Google Calendar |
@@ -126,7 +126,7 @@ Chaque contenu appartient à un utilisateur et à un espace. L'espace actif est 
 | --- | --- | --- |
 | `users` | id, email (unique), password\_hash (nullable), google\_sub (nullable), created\_at | Un compte peut avoir un mot de passe, Google, ou les deux |
 | `sessions` | gérée par tower-sessions | — |
-| `spaces` | id, user\_id, slug (`perso`, `ecole`, `taff`), name, color, position | Les 3 espaces sont créés automatiquement à la première connexion |
+| `spaces` | id, user\_id, slug (`perso`, `ecole`, `entreprise`), name, color, position | Les 3 espaces sont créés automatiquement à la première connexion |
 | `notes` | id, user\_id, space\_id, title, body\_md, pinned, created\_at, updated\_at | `body_md` = source Markdown ; le HTML est généré à l'affichage |
 | `notes_fts` | table virtuelle FTS5 sur title + body\_md | Tenue à jour par des triggers SQL |
 | `tags` / `note_tags` | id, user\_id, name / note\_id, tag\_id | Relation plusieurs-à-plusieurs |
@@ -158,7 +158,7 @@ Règles :
 
 ### Shell de l'application
 
-- Barre latérale : logo dashu, sélecteur d'espace (Perso / École / Taff, chacun avec sa couleur), liens Dashboard, Notes, Agenda, Réglages.
+- Barre latérale : logo dashu, sélecteur d'espace (Perso / École / Entreprise, chacun avec sa couleur), liens Dashboard, Notes, Agenda, Réglages.
 - Changement d'espace en un clic, sans rechargement complet (HTMX).
 - **Palette de commandes** `Ctrl+K` / `Cmd+K` : recherche dans les notes et accès rapide aux pages et actions (« nouvelle note », « changer d'espace »). *Remplacée le 13 novembre 2026 par la barre de commandes `/` (voir « Barre de commandes », en fin de document).*
 - Raccourcis clavier : `N` nouvelle note, `G` puis `D` / `N` / `C` pour aller au Dashboard / Notes / Calendrier.
@@ -203,7 +203,7 @@ Règles :
 L'identité visuelle est propre à dashu : sobre, dense en information, pensée pour travailler longtemps dessus. Aucun look de template ni de dashboard générique.
 
 - **Thèmes** : sombre par défaut, clair disponible, bascule enregistrée par utilisateur ; respect de `prefers-color-scheme` à la première visite.
-- **Couleurs** : définies uniquement en variables CSS (`--bg`, `--surface`, `--text`, `--accent`…) ; une couleur d'accent par espace (Perso, École, Taff) qui teinte la barre latérale et les éléments actifs. Le fond de la barre latérale porte une trame de points tirée de `--accent`, dense en bas et effacée en montant (dégradé CSS, sans image, sans effet sur la lecture ni les clics). La taille de l'interface se choisit dans Réglages › Apparence, pas dans la barre latérale.
+- **Couleurs** : définies uniquement en variables CSS (`--bg`, `--surface`, `--text`, `--accent`…) ; une couleur d'accent par espace (Perso, École, Entreprise) qui teinte la barre latérale et les éléments actifs. Le fond de la barre latérale porte une trame de points tirée de `--accent`, dense en bas et effacée en montant (dégradé CSS, sans image, sans effet sur la lecture ni les clics). La taille de l'interface se choisit dans Réglages › Apparence, pas dans la barre latérale.
 - **Typographie** : une police sans-serif lisible pour l'interface et une police monospace pour l'éditeur et le code, auto-hébergées (pas d'appel à Google Fonts).
 - **Icônes** : un jeu SVG open source léger, intégré en sprite unique (pas de police d'icônes).
 - **Responsive** : utilisable sur téléphone (barre latérale repliée en menu), confortable sur écran large.
@@ -1820,8 +1820,8 @@ Par défaut, pour avancer :
 
 Lot 1 :
 
-- [ ] Depuis l'île, passer de École à Taff sur `/tools` ouvre `/tools` sur Taff ; sur `/notes?q=…`, ouvre `/e/taff/notes?q=…`
-- [ ] Dans un dossier d'École, passer sur Taff mène à la racine des fichiers de Taff ; `racine`, `temporaire` et la recherche restent
+- [ ] Depuis l'île, passer de École à Entreprise sur `/tools` ouvre `/tools` sur Entreprise ; sur `/notes?q=…`, ouvre `/e/entreprise/notes?q=…`
+- [ ] Dans un dossier d'École, passer sur Entreprise mène à la racine des fichiers d'Entreprise ; `racine`, `temporaire` et la recherche restent
 - [ ] Vers un espace où l'outil est masqué : l'accueil de cet espace, sans message d'erreur ; un fichier de Temporaire ramène à l'onglet Outils
 - [ ] Créer un espace y fait passer l'onglet ; un refus laisse l'onglet où il est
 - [ ] Dans un espace archivé, une tâche ajoutée y reste et son widget la montre
@@ -1864,16 +1864,16 @@ Nov 26, 2026 · @Rémi Moreau
 
 ## Contexte
 
-Demandé par Rémi le 26 novembre 2026. La règle des trois niveaux de « Dossiers » (Espace / Dossier / Sous-dossier, décidée le 13 novembre) ne suffit plus : Taff / Clients / Atelier Test / Audit est refusé, et le module Clients de 1Life (section suivante) range chaque client dans un dossier qui a ses propres sous-dossiers.
+Demandé par Rémi le 26 novembre 2026. La règle des trois niveaux de « Dossiers » (Espace / Dossier / Sous-dossier, décidée le 13 novembre) ne suffit plus : Entreprise / Clients / Atelier Test / Audit est refusé, et le module Clients de 1Life (section suivante) range chaque client dans un dossier qui a ses propres sous-dossiers.
 
 Une première version, fusionnée le 26 novembre (PR #94), comptait l'espace dans les cinq niveaux, soit quatre niveaux de dossiers. Cette section la remplace : **cinq niveaux de dossiers sous l'espace**. Elle remplace aussi la règle des trois niveaux ; le reste de « Dossiers » ne change pas.
 
 ## Fonctionnement
 
-- **Cinq niveaux de dossiers sous l'espace** : Espace / D1 / D2 / D3 / D4 / D5, par exemple Taff / Clients / Atelier Test / Audit / 2026 / Annexes. Le dossier d'un espace reste l'espace lui-même.
+- **Cinq niveaux de dossiers sous l'espace** : Espace / D1 / D2 / D3 / D4 / D5, par exemple Entreprise / Clients / Atelier Test / Audit / 2026 / Annexes. Le dossier d'un espace reste l'espace lui-même.
 - **Une seule constante** : `folders::MAX_DEPTH = 5`, dans `src/folders/mod.rs`. Elle sert partout : création, déplacement, transfert, restauration, fenêtre « Ranger », bouton « Nouveau dossier ». Aucune autre valeur en dur. Les retraits de la fenêtre « Ranger » viennent d'une classe par niveau (`dest-d0` à `dest-d5`).
 - **Créer** : « Nouveau dossier » est proposé dans l'espace et dans un dossier des niveaux 1 à 4. Au 5e niveau, le bouton disparaît et le serveur refuse un dossier de plus, avec un message clair : « Cinq niveaux de dossiers au plus : pas de dossier dans « Annexes ». » (400 sur le site et l'API, erreur lisible pour le connecteur).
-- **Déplacer un dossier** : accepté si le niveau de la destination plus la hauteur du dossier reste ≤ 5. La hauteur vaut 1 pour un dossier sans sous-dossier, 2 si ses sous-dossiers n'en ont pas, et ainsi de suite. Sinon, refus, rien ne bouge, et le message dit pourquoi : « Cinq niveaux de dossiers au plus : « Audit » et ses sous-dossiers ne tiennent pas dans « Taff / Clients / Atelier Test / Projets ». » Un dossier ne va ni dans lui-même ni dans un de ses sous-dossiers. Cette règle remplace « un dossier qui a des sous-dossiers ne va que directement dans un espace ».
+- **Déplacer un dossier** : accepté si le niveau de la destination plus la hauteur du dossier reste ≤ 5. La hauteur vaut 1 pour un dossier sans sous-dossier, 2 si ses sous-dossiers n'en ont pas, et ainsi de suite. Sinon, refus, rien ne bouge, et le message dit pourquoi : « Cinq niveaux de dossiers au plus : « Audit » et ses sous-dossiers ne tiennent pas dans « Entreprise / Clients / Atelier Test / Projets ». » Un dossier ne va ni dans lui-même ni dans un de ses sous-dossiers. Cette règle remplace « un dossier qui a des sous-dossiers ne va que directement dans un espace ».
 - **Transférer dans le dossier parent** (suppression d'un dossier non vide) : ses sous-dossiers montent d'un niveau, dans ce parent ; ils restent donc dans la limite.
 - **Restaurer depuis la corbeille** : le dossier revient dans son ancien dossier s'il y tient encore avec ses sous-dossiers ; sinon à la racine de son espace, avec tous ses niveaux.
 - **Supprimer un espace en gardant son contenu** : ses dossiers passent dans l'espace qui le reçoit, chacun à son niveau ; la limite tient d'elle-même.
@@ -1943,7 +1943,7 @@ Une première version, fusionnée le 26 novembre (PR #95), était un carnet d'ad
 
 **La page du module** (`/1life/clients`) a deux onglets.
 
-- **Clients** : la liste par nom, avec pour chacun la prochaine journée prévue et le nombre de fichiers (sous-dossiers compris). Recherche par nom au fil de la frappe, accents et majuscules ignorés. Un clic ouvre la fiche. En tête : le chemin du dossier des clients (« Taff / Clients »), « Changer » et « Nouveau client ».
+- **Clients** : la liste par nom, avec pour chacun la prochaine journée prévue et le nombre de fichiers (sous-dossiers compris). Recherche par nom au fil de la frappe, accents et majuscules ignorés. Un clic ouvre la fiche. En tête : le chemin du dossier des clients (« Entreprise / Clients »), « Changer » et « Nouveau client ».
 - **Vue globale** (`/1life/clients?vue=globale`) : le Gantt, décrit plus bas.
 
 **La fiche d'un client** (`/1life/clients/{id}`, l'id du dossier) montre son nom, un lien « Ouvrir dans Fichiers » et trois encarts, empilés sur téléphone.
@@ -2270,7 +2270,7 @@ Le portfolio (remim.me) est auto-hébergé sur le homelab et piloté par une pet
 
 ### 1. Widget « Portfolio »
 
-Un widget de plus au catalogue du dashboard modulaire, à placer dans l'espace de son choix (Taff ou École). Chargé à part par htmx comme les autres : un pilote lent ou arrêté ne retarde ni ne casse le reste du dashboard, le widget dit « Portfolio injoignable ».
+Un widget de plus au catalogue du dashboard modulaire, à placer dans l'espace de son choix (Entreprise ou École). Chargé à part par htmx comme les autres : un pilote lent ou arrêté ne retarde ni ne casse le reste du dashboard, le widget dit « Portfolio injoignable ».
 
 ```
 ┌ Portfolio ──────────────────────────── Synthèses ┐
@@ -2817,7 +2817,7 @@ Un **outil réservé**, comme 1Life (« Outils par espace ») : il n'existe que 
   - **Cadrage** : le graphe occupe le cadre (cadrage automatique sur tous les nœuds, avec une marge pour les étiquettes ; la disposition s'étale sur le grand côté du cadre au lieu de se tasser au centre). Touche `0` : cadrer de nouveau.
   - **Nombre de liens** : les liens distincts entre deux notes, une seule fois par paire (un lien dans les deux sens, répété ou d'une note vers elle-même ne compte pas deux fois ; les liens vers une note à écrire comptent, le graphe les dessine). L'en-tête de la carte (`Graphe::nb_liens`, Rust) et la ligne sous le dessin (JavaScript) appliquent la même règle.
   - **Disposition et mouvement** (décision de Rémi du 16 décembre 2026, option « Constellation » validée) : une fonction pure, `constellationLayout` (dans `frontend/js/memoire.js`, testée seule par `node tests/js/layout.mjs`, lancé par la CI), calculée une fois au chargement et déterministe. Les **ancres** (notes épinglées, notes les plus liées, une par îlot sans ancre) sont réparties de façon équilibrée (spirale en 2D, Fibonacci sur la sphère en 3D, puis relaxation) ; chaque note rejoint l'ancre à laquelle elle est le plus liée et s'étale en **couronnes** autour d'elle ; les constellations très liées restent voisines ; l'ordre sur chaque couronne suit la direction des voisins et plusieurs essais sont comparés en 2D : on garde celui qui a le moins de croisements (mesuré : 80 contre 113 pour l'ancienne disposition par forces sur le jeu de 40 notes, 17 500 contre 19 900 sur 300 notes). Les liens entre deux constellations sont courbes et plus pâles. Un **petit décalage de rayon et d'angle** par note et des couronnes un peu ovales (semés par le slug : identiques à chaque ouverture) cassent la régularité, sans plus de 10 % de croisements en plus. À l'ouverture les notes partent de leur ancre et s'étalent (1,4 s au plus) ; ensuite chaque note **dérive** lentement de quelques pixels autour de sa place (deux sinus par axe, phases propres), les liens suivent. **Ouverture et dérive sont coupées en `prefers-reduced-motion`** (la boucle 2D s'arrête alors au repos). Un nœud glissé en 2D garde son décalage. En 3D la plus grosse constellation arrive face à la caméra de départ.
-  - **Code de couleurs** : la couleur de référence est celle de l'espace actif (Perso, École, Taff), lue à l'exécution sur le témoin CSS `.mem-ink-accent` (`getComputedStyle` de `--accent`), jamais écrite en dur ; le reste suit les jetons du thème clair ou sombre (texte, discret, surface). Une note ordinaire est un **point** de la couleur du texte, dont la **taille** suit le nombre de liens ; une note **épinglée** est une **étoile** de la couleur de l'espace, plus grosse, avec son halo ; le **centre d'une constellation** est entouré d'un **anneau** de cette couleur ; une note citée mais absente est une **croix** grise ; les liens du survol, le réticule et leur couleur sont ceux de l'espace. Le type n'est plus porté par la couleur : il s'affiche au survol, avec le titre, dans une bulle. Légende : « point = note, étoile = épinglée, anneau = centre d'une constellation, croix = à écrire, trait courbe = lien entre deux constellations ».
+  - **Code de couleurs** : la couleur de référence est celle de l'espace actif (Perso, École, Entreprise), lue à l'exécution sur le témoin CSS `.mem-ink-accent` (`getComputedStyle` de `--accent`), jamais écrite en dur ; le reste suit les jetons du thème clair ou sombre (texte, discret, surface). Une note ordinaire est un **point** de la couleur du texte, dont la **taille** suit le nombre de liens ; une note **épinglée** est une **étoile** de la couleur de l'espace, plus grosse, avec son halo ; le **centre d'une constellation** est entouré d'un **anneau** de cette couleur ; une note citée mais absente est une **croix** grise ; les liens du survol, le réticule et leur couleur sont ceux de l'espace. Le type n'est plus porté par la couleur : il s'affiche au survol, avec le titre, dans une bulle. Légende : « point = note, étoile = épinglée, anneau = centre d'une constellation, croix = à écrire, trait courbe = lien entre deux constellations ».
   - **Pied de carte** : sous le dessin, symétrique de l'en-tête (trait de séparation, retrait de 16 px, air autour), une seule phrase d'aide qui suit le mode 2D ou 3D, et la légende (à droite, sous l'aide sur écran étroit). Les nombres de notes et de liens ne sont que dans l'en-tête. Le repli sans JavaScript (lien vers la liste des notes) est dans un `<noscript>`.
   - **Clavier** : le canvas prend le focus (contour visible) ; Tab / Maj + Tab passent de note en note dans un ordre stable (épinglées, centres de constellation, le reste ; fonction pure `navOrder`, testée par `tests/js/layout.mjs`), la note choisie est mise en avant comme au survol et annoncée dans la région `role="status"` (« titre, N liens »), Entrée l'ouvre, Échap rend le focus ; aux bornes Tab quitte le canvas (pas de piège). Les flèches, +, - et 0 gardent la vue.
   - **Étiquettes** : en capitales, police mono, peu nombreuses : les notes épinglées et les centres de constellation, et au survol la note et ses voisines ; posées par ordre d'importance, chacune au premier côté libre (droite, gauche, dessus, dessous) ; une étiquette qui ne trouve pas de place est masquée et réapparaît au survol (bulle) ou au zoom (plus de place). Aucune ne recouvre une autre étiquette ni un autre nœud.

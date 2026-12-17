@@ -89,13 +89,13 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
             .unwrap();
     }
 
-    // Chez Bob : une note et un fichier à lui, et son espace Taff partagé
+    // Chez Bob : une note et un fichier à lui, et son espace Entreprise partagé
     // avec Alice, où elle a écrit.
     note_in(&mut bob, "perso", "Note perso de Bob").await;
     let perso = app.space_id(BOB, "perso").await;
     upload_in(&mut bob, perso, "perso-bob.pdf", b"%PDF perso de bob").await;
-    let taff_chez_alice = app.share_space(BOB, "taff", ALICE).await;
-    note_in(&mut alice, &taff_chez_alice, "Note d'Alice chez Bob").await;
+    let entreprise_chez_alice = app.share_space(BOB, "entreprise", ALICE).await;
+    note_in(&mut alice, &entreprise_chez_alice, "Note d'Alice chez Bob").await;
     assert_eq!(app.stored_files().len(), 2);
 
     // Son adresse autorisée en base et son journal de quota (qui gardent
@@ -125,7 +125,7 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
     let page = bob.get(OWN).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("/settings/donnees/export.zip"));
-    assert!(page.body.contains("Taff"), "espace partagé annoncé");
+    assert!(page.body.contains("Entreprise"), "espace partagé annoncé");
     let done = bob.post(OWN, &[("password", PASSWORD)]).await;
     assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
     assert_eq!(done.location(), "/login?compte=supprime");

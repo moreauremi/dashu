@@ -146,12 +146,12 @@ async fn un_jeton_agit_au_nom_de_son_compte() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 
     // Un espace partagé rejoint : Bob y voit et y écrit, par son jeton.
-    let slug = app.share_space(ALICE, "taff", BOB).await;
+    let slug = app.share_space(ALICE, "entreprise", BOB).await;
     let (status, shared) = app
         .api(
             Method::POST,
             "/api/v1/notes",
-            Some(json!({"title": "Compte rendu commun", "space": "taff"})),
+            Some(json!({"title": "Compte rendu commun", "space": "entreprise"})),
             Some(API_TOKEN),
         )
         .await;

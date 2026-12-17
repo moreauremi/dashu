@@ -303,13 +303,13 @@ async fn widget_calendrier() {
     let week = alice.get_fragment("/widgets/calendar?w=4&h=3").await;
     assert!(days(&week.body) == 5 || days(&week.body) == 7);
 
-    // Depuis Perso, le cours d'École y est, marqué « École » ; depuis Taff, rien.
+    // Depuis Perso, le cours d'École y est, marqué « École » ; depuis Entreprise, rien.
     assert!(three.body.contains("<strong>RESEAUX</strong>"));
     assert!(three.body.contains(">École</b>"));
-    alice.post("/space", &[("slug", "taff")]).await;
-    let taff = alice.get_fragment("/widgets/calendar?w=2&h=3").await;
-    assert!(!taff.body.contains("RESEAUX"));
-    assert!(taff.body.contains("Aucun agenda"));
+    alice.post("/space", &[("slug", "entreprise")]).await;
+    let entreprise = alice.get_fragment("/widgets/calendar?w=2&h=3").await;
+    assert!(!entreprise.body.contains("RESEAUX"));
+    assert!(entreprise.body.contains("Aucun agenda"));
 }
 
 /// Widget « Mois » : jours chargés, aujourd'hui marqué, Perso qui réunit les
@@ -338,9 +338,9 @@ async fn widget_mois() {
     );
     assert!(empty.body.contains("href=\"/calendar?view=day&#38;date="));
 
-    // Un cours dans École, un dans Taff : Perso réunit les deux, École un seul.
+    // Un cours dans École, un dans Entreprise : Perso réunit les deux, École un seul.
     course_today(&app, "ecole", "RESEAUX - MARTIN P.").await;
-    course_today(&app, "taff", "REUNION").await;
+    course_today(&app, "entreprise", "REUNION").await;
     let perso = alice.get_fragment("/e/perso/widgets/month?w=2&h=2").await;
     assert!(
         perso.body.contains("(aujourd&#39;hui), 2 événements"),
@@ -626,9 +626,9 @@ async fn widget_taches_vue_d_ensemble() {
     alice.post("/space", &[("slug", "ecole")]).await;
     let ecole_only = alice.get_fragment("/widgets/tasks-overview").await;
     assert_eq!(counts(&ecole_only.body), ["2", "1", "2", "1"]);
-    alice.post("/space", &[("slug", "taff")]).await;
-    let taff = alice.get_fragment("/widgets/tasks-overview").await;
-    assert_eq!(counts(&taff.body), ["0", "0", "0", "0"]);
+    alice.post("/space", &[("slug", "entreprise")]).await;
+    let entreprise = alice.get_fragment("/widgets/tasks-overview").await;
+    assert_eq!(counts(&entreprise.body), ["0", "0", "0", "0"]);
 
     // Un espace dans la corbeille ne compte plus nulle part.
     alice.post("/space", &[("slug", "perso")]).await;
@@ -719,10 +719,10 @@ async fn widget_conversions_contenu_et_espaces() {
     let mut alice = app.logged_in(ALICE).await;
     let user = app.user_id(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     job(&app, user, ecole, "cours.mov", "running", 47).await;
     job(&app, user, ecole, "rapport.docx", "done", 100).await;
-    job(&app, user, taff, "devis.pdf", "failed", 0).await;
+    job(&app, user, entreprise, "devis.pdf", "failed", 0).await;
 
     // Catalogue seulement : la disposition par défaut ne change pas.
     let page = alice.get("/").await;

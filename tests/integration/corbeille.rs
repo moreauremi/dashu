@@ -360,10 +360,10 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
-    let slug = app.share_space(ALICE, "taff", BOB).await;
-    alice.post("/space", &[("slug", "taff")]).await;
-    note(&mut alice, "Budget", "motdutaff").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let slug = app.share_space(ALICE, "entreprise", BOB).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
+    note(&mut alice, "Budget", "motduentreprise").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     assert_eq!(
         bob.get(&format!("/e/{slug}/notes")).await.status,
         StatusCode::OK
@@ -371,14 +371,14 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
 
     let deleted = alice
         .post(
-            &format!("/settings/spaces/{taff}/delete"),
+            &format!("/settings/spaces/{entreprise}/delete"),
             &[("content", "delete")],
         )
         .await;
     assert_eq!(deleted.status, StatusCode::SEE_OTHER);
     // Plus d'accès pour personne, ni de trace dans l'agenda ou la recherche.
     assert_eq!(
-        alice.get("/e/taff/notes").await.status,
+        alice.get("/e/entreprise/notes").await.status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -387,7 +387,7 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     );
     assert!(
         !alice
-            .get("/e/perso/notes?q=motdutaff")
+            .get("/e/perso/notes?q=motduentreprise")
             .await
             .body
             .contains("Budget")
@@ -395,21 +395,21 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     let (_, spaces) = app
         .api(Method::GET, "/api/v1/spaces", None, Some(API_TOKEN))
         .await;
-    assert!(!spaces.to_string().contains("\"taff\""));
+    assert!(!spaces.to_string().contains("\"entreprise\""));
 
     // Bob ne le voit pas dans sa corbeille et ne peut pas le restaurer.
-    // (Sa propre île nomme son Taff : on regarde la liste seulement.)
+    // (Sa propre île nomme son Entreprise : on regarde la liste seulement.)
     let bin = bob
         .with_header("x-espace", "perso")
         .get("/files?dossier=corbeille")
         .await;
-    assert!(!bin.body.contains("<strong>Taff</strong>"));
+    assert!(!bin.body.contains("<strong>Entreprise</strong>"));
     let refused = bob
-        .post(&format!("/settings/trash/espace/{taff}/restore"), &[])
+        .post(&format!("/settings/trash/espace/{entreprise}/restore"), &[])
         .await;
     assert_eq!(refused.status, StatusCode::NOT_FOUND);
     let refused = bob
-        .post(&format!("/settings/trash/espace/{taff}/erase"), &[])
+        .post(&format!("/settings/trash/espace/{entreprise}/erase"), &[])
         .await;
     assert_eq!(refused.status, StatusCode::NOT_FOUND);
 
@@ -417,22 +417,22 @@ async fn un_espace_supprime_ne_se_restaure_que_par_son_proprietaire() {
     alice
         .post(
             "/settings/spaces",
-            &[("name", "Taff"), ("color", "green"), ("icon", "work")],
+            &[("name", "Entreprise"), ("color", "green"), ("icon", "work")],
         )
         .await;
     // Alice le restaure : il revient avec son contenu, sous un nom libre.
     let restored = alice
-        .post(&format!("/settings/trash/espace/{taff}/restore"), &[])
+        .post(&format!("/settings/trash/espace/{entreprise}/restore"), &[])
         .await;
     assert_eq!(restored.status, StatusCode::SEE_OTHER);
     let (name, back_slug): (String, String) =
         sqlx::query_as("SELECT name, slug FROM spaces WHERE id = ?")
-            .bind(taff)
+            .bind(entreprise)
             .fetch_one(&app.state.db)
             .await
             .unwrap();
-    assert_eq!(name, "Taff (2)");
-    assert_ne!(back_slug, "taff");
+    assert_eq!(name, "Entreprise (2)");
+    assert_ne!(back_slug, "entreprise");
     assert!(
         alice
             .get(&format!("/e/{back_slug}/notes"))
@@ -555,10 +555,10 @@ async fn apres_trente_jours_tout_s_efface() {
     for (path, id) in [("notes", recent), ("notes", old), ("files", file)] {
         alice.post(&format!("/{path}/{id}/delete"), &[]).await;
     }
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
         .post(
-            &format!("/settings/spaces/{taff}/delete"),
+            &format!("/settings/spaces/{entreprise}/delete"),
             &[("content", "delete")],
         )
         .await;
@@ -598,7 +598,7 @@ async fn apres_trente_jours_tout_s_efface() {
     assert_eq!(
         scalar(
             &app,
-            &format!("SELECT count(*) FROM spaces WHERE id = {taff}")
+            &format!("SELECT count(*) FROM spaces WHERE id = {entreprise}")
         )
         .await,
         0

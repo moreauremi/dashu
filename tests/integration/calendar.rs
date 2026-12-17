@@ -131,12 +131,12 @@ async fn vue_semaine() {
     let mut alice = app.logged_in(ALICE).await;
     import_fixture(&app, "ecole").await;
 
-    // L'agenda est rattaché à l'espace École : rien dans Taff.
-    alice.post("/space", &[("slug", "taff")]).await;
-    let taff = alice.get("/calendar?date=2026-11-10").await;
-    assert_eq!(taff.status, StatusCode::OK);
-    assert!(!taff.body.contains("RESEAUX"));
-    assert!(taff.body.contains("Aucun agenda dans l"));
+    // L'agenda est rattaché à l'espace École : rien dans Entreprise.
+    alice.post("/space", &[("slug", "entreprise")]).await;
+    let entreprise = alice.get("/calendar?date=2026-11-10").await;
+    assert_eq!(entreprise.status, StatusCode::OK);
+    assert!(!entreprise.body.contains("RESEAUX"));
+    assert!(entreprise.body.contains("Aucun agenda dans l"));
 
     // Perso est la vue d'ensemble : les cours d'École y sont, marqués « École ».
     alice.post("/space", &[("slug", "perso")]).await;
@@ -426,7 +426,7 @@ async fn widget_prochain_evenement_montre_tout_evenement() {
 async fn widget_de_perso_reunit_les_agendas() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    // Un cours à venir dans École, aucun agenda dans Perso ni dans Taff.
+    // Un cours à venir dans École, aucun agenda dans Perso ni dans Entreprise.
     let source_id = import_fixture(&app, "ecole").await;
     let now = time::now();
     let upcoming = [ParsedEvent {
@@ -457,8 +457,8 @@ async fn widget_de_perso_reunit_les_agendas() {
     assert!(widget.body.contains("<strong>RESEAUX</strong>"));
     assert!(!widget.body.contains("pal-space"));
 
-    // Depuis Taff : rien, il n'a pas d'agenda.
-    alice.post("/space", &[("slug", "taff")]).await;
+    // Depuis Entreprise : rien, il n'a pas d'agenda.
+    alice.post("/space", &[("slug", "entreprise")]).await;
     let widget = alice.get_fragment("/widgets/courses").await;
     assert!(!widget.body.contains("RESEAUX"));
     assert!(widget.body.contains("Aucun agenda"));

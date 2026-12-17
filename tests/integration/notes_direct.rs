@@ -166,8 +166,8 @@ async fn refus_sans_session_d_une_autre_origine_ou_sans_acces() {
         Some(StatusCode::FORBIDDEN)
     );
 
-    // Une note de Taff (non partagé) : Bob n'y a pas accès.
-    let private = note_in(&app, ALICE, "taff", "Secret").await;
+    // Une note d'Entreprise (non partagé) : Bob n'y a pas accès.
+    let private = note_in(&app, ALICE, "entreprise", "Secret").await;
     assert_eq!(
         open(addr, &bob, private, None).await.err(),
         Some(StatusCode::NOT_FOUND)

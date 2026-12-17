@@ -334,7 +334,7 @@ async fn un_fichier_appartient_a_l_espace_actif() {
             .contains("td-vlan.pdf")
     );
 
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     assert!(
         !alice
             .get("/files?dossier=espace")

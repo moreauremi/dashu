@@ -81,21 +81,17 @@ async fn creer_puis_modifier_un_espace() {
         spaces_of(&app, ALICE).await.last().unwrap(),
         &row("vie-de-famille", "Famille", "teal", "users")
     );
-    // Taff renommé Entreprise, sans changer de slug.
-    let taff = app.space_id(ALICE, "taff").await;
+    // Entreprise renommé Boulot, sans changer de slug.
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
         .post(
-            &format!("/settings/spaces/{taff}"),
-            &[
-                ("name", "Entreprise"),
-                ("color", "green"),
-                ("icon", "building"),
-            ],
+            &format!("/settings/spaces/{entreprise}"),
+            &[("name", "Boulot"), ("color", "green"), ("icon", "building")],
         )
         .await;
     assert_eq!(
         spaces_of(&app, ALICE).await[2],
-        row("taff", "Entreprise", "green", "building")
+        row("entreprise", "Boulot", "green", "building")
     );
 }
 
@@ -155,7 +151,7 @@ async fn formulaire_d_espace_verifie() {
 async fn supprimer_un_espace_en_transferant_son_contenu() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     alice
         .post("/tasks", &[("title", "Préparer la réunion")])
         .await;
@@ -169,12 +165,14 @@ async fn supprimer_un_espace_en_transferant_son_contenu() {
         .await;
     let sent = alice.upload("devis.pdf", b"%PDF-1.4 devis").await;
     assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let ecole = app.space_id(ALICE, "ecole").await;
 
     // La confirmation dit ce que contient l'espace, prévient que les fichiers
     // seraient effacés, et propose de tout transférer dans un autre espace.
-    let page = alice.get(&format!("/settings/spaces/{taff}/delete")).await;
+    let page = alice
+        .get(&format!("/settings/spaces/{entreprise}/delete"))
+        .await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("Cet espace contient 1 fichier ("));
     assert!(page.body.contains("1 note et 1 tâche"));
@@ -187,11 +185,15 @@ async fn supprimer_un_espace_en_transferant_son_contenu() {
         page.body
             .contains(&format!("<option value=\"{ecole}\">École</option>"))
     );
-    assert!(!page.body.contains(&format!("<option value=\"{taff}\"")));
+    assert!(
+        !page
+            .body
+            .contains(&format!("<option value=\"{entreprise}\""))
+    );
 
     let deleted = alice
         .post(
-            &format!("/settings/spaces/{taff}/delete"),
+            &format!("/settings/spaces/{entreprise}/delete"),
             &[("content", "move"), ("target", &ecole.to_string())],
         )
         .await;
@@ -226,7 +228,7 @@ async fn supprimer_un_espace_avec_son_contenu() {
     let created = alice.post("/notes", &[]).await;
     let kept = crate::common::note_id(&created);
 
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     alice
         .post("/tasks", &[("title", "Relancer le client")])
         .await;
@@ -240,18 +242,18 @@ async fn supprimer_un_espace_avec_son_contenu() {
         .await;
     alice.upload("contrat.pdf", b"%PDF-1.4 contrat").await;
     assert_eq!(app.stored_files().len(), 1);
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     let deleted = alice
         .post(
-            &format!("/settings/spaces/{taff}/delete"),
+            &format!("/settings/spaces/{entreprise}/delete"),
             &[("content", "delete")],
         )
         .await;
     let page = alice.follow(deleted).await;
     assert!(
         page.body
-            .contains("Espace « Taff » mis dans la corbeille avec son contenu")
+            .contains("Espace « Entreprise » mis dans la corbeille avec son contenu")
     );
     // L'espace actif a disparu : retour au premier.
     let home = alice.get("/").await;
@@ -261,12 +263,12 @@ async fn supprimer_un_espace_avec_son_contenu() {
     assert_eq!(app.stored_files().len(), 1);
     assert!(!alice.get("/notes").await.body.contains("motconfidentiel"));
     let erased = alice
-        .post(&format!("/settings/trash/espace/{taff}/erase"), &[])
+        .post(&format!("/settings/trash/espace/{entreprise}/erase"), &[])
         .await;
     assert_eq!(erased.status, StatusCode::SEE_OTHER);
     assert!(app.stored_files().is_empty(), "le fichier quitte le disque");
     for table in ["notes", "tasks", "files"] {
-        assert_eq!(count_in(&app, table, taff).await, 0, "{table}");
+        assert_eq!(count_in(&app, table, entreprise).await, 0, "{table}");
     }
     // La recherche plein texte a suivi.
     let hits: i64 = sqlx::query_scalar(
@@ -298,7 +300,7 @@ async fn espace_vide_et_perso_protege() {
     let mut alice = app.logged_in(ALICE).await;
     let perso = app.space_id(ALICE, "perso").await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     // Perso ne se supprime pas, même quand il reste d'autres espaces : pas de
     // bouton, une page qui explique, et un refus si on force.
@@ -331,7 +333,7 @@ async fn espace_vide_et_perso_protege() {
     let page = alice.get(&format!("/settings/spaces/{ecole}/delete")).await;
     assert!(page.body.contains("Cet espace est vide"));
     assert!(!page.body.contains("Le transférer dans"));
-    for id in [ecole, taff] {
+    for id in [ecole, entreprise] {
         let deleted = alice
             .post(
                 &format!("/settings/spaces/{id}/delete"),
@@ -415,9 +417,9 @@ async fn migration_0008_rend_perso() {
         [
             (1, "perso".into(), "Perso".into(), 0),
             (1, "ecole".into(), "École".into(), 1),
-            (1, "taff".into(), "Taff".into(), 2),
+            (1, "entreprise".into(), "Entreprise".into(), 2),
             (2, "perso".into(), "Vue d'ensemble".into(), 1),
-            (2, "taff".into(), "Perso".into(), 2),
+            (2, "entreprise".into(), "Perso".into(), 2),
             (3, "perso".into(), "Perso".into(), 0),
             (3, "ecole".into(), "École".into(), 1),
         ]
@@ -428,31 +430,136 @@ async fn migration_0008_rend_perso() {
     }
 }
 
+/// La migration 0049 renomme « Taff » en « Entreprise » : le slug toujours,
+/// le nom seulement s'il est resté « Taff », et jamais en cas de conflit.
+#[tokio::test]
+async fn migration_0049_renomme_taff_en_entreprise() {
+    let path = std::env::temp_dir().join(format!("dashu-migration-0049-{}.db", std::process::id()));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let url = format!("sqlite://{}", path.display());
+    let mut conn = SqliteConnectOptions::from_str(&url)
+        .unwrap()
+        .create_if_missing(true)
+        .connect()
+        .await
+        .unwrap();
+    let mut before = sqlx::migrate!();
+    before.migrations = Cow::Owned(
+        before
+            .migrations
+            .iter()
+            .filter(|m| m.version < 49)
+            .cloned()
+            .collect(),
+    );
+    before.run(&mut conn).await.unwrap();
+    // 1 : cas courant. 2 : nom choisi. 3 : a déjà un espace entreprise.
+    // 4 : a rejoint un espace partagé sous le slug entreprise.
+    // 5 : membre de l'espace de 1 sous « taff ». 6 : idem, mais a déjà le sien.
+    sqlx::raw_sql(
+        "INSERT INTO users (id, email, created_at) VALUES
+           (1, 'a@example.test', 0), (2, 'b@example.test', 0), (3, 'c@example.test', 0),
+           (4, 'd@example.test', 0), (5, 'e@example.test', 0), (6, 'f@example.test', 0);
+         INSERT INTO spaces (id, user_id, slug, name, color, icon, position) VALUES
+           (1, 1, 'taff', 'Taff', 'green', 'work', 2),
+           (2, 2, 'taff', 'Boulot', 'green', 'work', 2),
+           (3, 3, 'taff', 'Taff', 'green', 'work', 2), (4, 3, 'entreprise', 'Autre', 'blue', 'home', 3),
+           (5, 4, 'taff', 'Taff', 'green', 'work', 2), (6, 5, 'ecole', 'École', 'blue', 'school', 1),
+           (7, 6, 'entreprise', 'Mien', 'blue', 'home', 1);
+         INSERT INTO space_members (space_id, user_id, slug, position, joined_at) VALUES
+           (6, 4, 'entreprise', 5, 0), (1, 5, 'taff', 5, 0), (1, 6, 'taff', 5, 0);",
+    )
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    conn.close().await.unwrap();
+
+    let db = dashu::db::connect(&url).await.expect("migration 0049");
+    let spaces: Vec<(i64, String, String)> =
+        sqlx::query_as("SELECT id, slug, name FROM spaces ORDER BY id")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        spaces,
+        [
+            (1, "entreprise".into(), "Entreprise".into()),
+            (2, "entreprise".into(), "Boulot".into()),
+            (3, "taff".into(), "Taff".into()),
+            (4, "entreprise".into(), "Autre".into()),
+            (5, "taff".into(), "Taff".into()),
+            (6, "ecole".into(), "École".into()),
+            (7, "entreprise".into(), "Mien".into()),
+        ]
+    );
+    let members: Vec<(i64, i64, String)> =
+        sqlx::query_as("SELECT space_id, user_id, slug FROM space_members ORDER BY user_id")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(
+        members,
+        [
+            (6, 4, "entreprise".into()),
+            (1, 5, "entreprise".into()),
+            (1, 6, "taff".into()),
+        ]
+    );
+    db.close().await;
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+}
+
+/// Ancienne adresse de l'espace Entreprise : renvoyée en 308 vers
+/// `/e/entreprise/…` tant que le compte n'a pas un autre espace `taff`.
+#[tokio::test]
+async fn ancienne_adresse_taff_renvoie_vers_entreprise() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let old = alice.get("/e/taff/notes?q=x").await;
+    assert_eq!(old.status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(old.location(), "/e/entreprise/notes?q=x");
+    assert_eq!(alice.get("/e/inconnu/").await.status, StatusCode::NOT_FOUND);
+
+    // Un espace créé sous le nom « Taff » prend ce slug : plus de renvoi.
+    alice
+        .post(
+            "/settings/spaces",
+            &[("name", "Taff"), ("color", "violet"), ("icon", "heart")],
+        )
+        .await;
+    assert_eq!(alice.get("/e/taff/").await.status, StatusCode::OK);
+}
+
 #[tokio::test]
 async fn un_autre_compte_ne_touche_pas_aux_espaces() {
     let app = TestApp::new().await;
     let _alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     let alice_perso = app.space_id(ALICE, "perso").await;
-    let alice_taff = app.space_id(ALICE, "taff").await;
-    let bob_taff = app.space_id(BOB, "taff").await;
+    let alice_entreprise = app.space_id(ALICE, "entreprise").await;
+    let bob_entreprise = app.space_id(BOB, "entreprise").await;
     let fields = [("name", "Piraté"), ("color", "blue"), ("icon", "home")];
 
     assert_eq!(
-        bob.post(&format!("/settings/spaces/{alice_taff}"), &fields)
+        bob.post(&format!("/settings/spaces/{alice_entreprise}"), &fields)
             .await
             .status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        bob.get(&format!("/settings/spaces/{alice_taff}/delete"))
+        bob.get(&format!("/settings/spaces/{alice_entreprise}/delete"))
             .await
             .status,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
         bob.post(
-            &format!("/settings/spaces/{alice_taff}/delete"),
+            &format!("/settings/spaces/{alice_entreprise}/delete"),
             &[("content", "delete")]
         )
         .await
@@ -460,23 +567,23 @@ async fn un_autre_compte_ne_touche_pas_aux_espaces() {
         StatusCode::NOT_FOUND
     );
     // Bob ne peut pas verser le contenu d'un de ses espaces dans celui d'Alice.
-    bob.post("/space", &[("slug", "taff")]).await;
+    bob.post("/space", &[("slug", "entreprise")]).await;
     bob.post("/tasks", &[("title", "Tâche de Bob")]).await;
     let refused = bob
         .post(
-            &format!("/settings/spaces/{bob_taff}/delete"),
+            &format!("/settings/spaces/{bob_entreprise}/delete"),
             &[("content", "move"), ("target", &alice_perso.to_string())],
         )
         .await;
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
-    assert_eq!(count_in(&app, "tasks", bob_taff).await, 1);
+    assert_eq!(count_in(&app, "tasks", bob_entreprise).await, 1);
     assert_eq!(count_in(&app, "tasks", alice_perso).await, 0);
     assert_eq!(
         spaces_of(&app, ALICE).await,
         [
             row("perso", "Perso", "orange", "home"),
             row("ecole", "École", "blue", "school"),
-            row("taff", "Taff", "green", "work"),
+            row("entreprise", "Entreprise", "green", "work"),
         ]
     );
 }
@@ -562,7 +669,7 @@ async fn migration_0007_garde_tout_le_contenu() {
         [
             ("perso".into(), "home".into()),
             ("ecole".into(), "school".into()),
-            ("taff".into(), "work".into()),
+            ("entreprise".into(), "work".into()),
         ]
     );
     // Les références suivent la nouvelle table : supprimer École emporte ses

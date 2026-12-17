@@ -3407,7 +3407,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   outline-offset: 0;
 }
 
-/* Le dossier des clients, sous le titre : « Taff / Clients ». */
+/* Le dossier des clients, sous le titre : « Entreprise / Clients ». */
 .client-folder {
   display: flex;
   align-items: center;

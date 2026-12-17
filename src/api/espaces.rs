@@ -268,7 +268,7 @@ pub(crate) struct SpaceRemoval {
     transfer_to: Option<String>,
 }
 
-/// `DELETE /api/v1/spaces/{slug}?content=trash` ou `?transfer_to=taff`
+/// `DELETE /api/v1/spaces/{slug}?content=trash` ou `?transfer_to=entreprise`
 async fn delete_space(
     user: ApiUser,
     State(state): State<AppState>,

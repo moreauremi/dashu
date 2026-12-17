@@ -113,7 +113,7 @@ struct SettingsPage {
     settings: Settings,
     /// Le nom du profil, montré quand le nom du consultant est vide.
     profile_name: String,
-    /// « Taff / Modèles », si le dossier des modèles est choisi et accessible.
+    /// « Entreprise / Modèles », si le dossier des modèles est choisi et accessible.
     folder_label: Option<String>,
     /// Choisi, mais plus accessible (corbeille, espace quitté).
     folder_gone: bool,

@@ -147,10 +147,10 @@ async fn la_purge_suit_le_proprietaire_de_l_espace() {
         .execute(&app.state.db)
         .await
         .unwrap();
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     sqlx::query("UPDATE spaces SET deleted_at = ? WHERE id = ?")
         .bind(time::now() - 8 * DAY)
-        .bind(taff)
+        .bind(entreprise)
         .execute(&app.state.db)
         .await
         .unwrap();
@@ -163,7 +163,7 @@ async fn la_purge_suit_le_proprietaire_de_l_espace() {
     assert!(exists(&app, "notes", recent).await);
     assert!(exists(&app, "notes", bobs).await, "90 jours, ceux de Bob");
     assert!(!exists(&app, "files", doc).await);
-    assert!(!exists(&app, "spaces", taff).await);
+    assert!(!exists(&app, "spaces", entreprise).await);
 
     // 90 jours chez Alice : 60 jours restent, 100 partent.
     set_days(&app, ALICE, 90).await;

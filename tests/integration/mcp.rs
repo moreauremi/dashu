@@ -247,11 +247,11 @@ async fn les_outils_font_ce_que_fait_l_api() {
             &app,
             &token,
             "deplacer_note",
-            json!({ "id": id, "space": "taff" }),
+            json!({ "id": id, "space": "entreprise" }),
         )
         .await,
     );
-    assert_eq!(moved["space"], "taff");
+    assert_eq!(moved["space"], "entreprise");
     let read = payload(&call(&app, &token, "lire_note", json!({ "id": id })).await);
     assert_eq!(read["title"], "VLAN");
 

@@ -24,7 +24,11 @@ pub async fn page(ctx: Ctx) -> AppResult<Response> {
     let page = StyleguidePage {
         shell: ctx.shell("styleguide").await?,
         themes: ["dark", "light"],
-        accents: [("orange", "Perso"), ("blue", "École"), ("green", "Taff")],
+        accents: [
+            ("orange", "Perso"),
+            ("blue", "École"),
+            ("green", "Entreprise"),
+        ],
         surfaces: [
             ("bg", "Fond de page"),
             ("surface", "Cartes, barre latérale"),

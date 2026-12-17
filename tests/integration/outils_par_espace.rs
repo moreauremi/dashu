@@ -170,7 +170,10 @@ async fn adresse_d_un_outil_masque_ramene_a_l_accueil() {
     assert_eq!(alice.get("/tools").await.status, StatusCode::OK);
 
     // Dans les autres espaces, les pages s'ouvrent.
-    assert_eq!(alice.get("/e/taff/files").await.status, StatusCode::OK);
+    assert_eq!(
+        alice.get("/e/entreprise/files").await.status,
+        StatusCode::OK
+    );
     assert_eq!(alice.get("/e/perso/calendar").await.status, StatusCode::OK);
 }
 
@@ -189,7 +192,7 @@ async fn reglages_independants_d_un_espace_et_d_un_compte_a_l_autre() {
         sidebar(&page.body),
         ["dashboard", "tasks", "notes", "calendar"]
     );
-    for other in ["perso", "taff"] {
+    for other in ["perso", "entreprise"] {
         let page = alice.get(&format!("/e/{other}/")).await;
         assert_eq!(
             sidebar(&page.body),
@@ -342,7 +345,7 @@ async fn la_migration_ne_masque_rien() {
         .unwrap();
     assert_eq!(rows, 0);
     let mut alice = app.logged_in(ALICE).await;
-    for space in ["perso", "ecole", "taff"] {
+    for space in ["perso", "ecole", "entreprise"] {
         let page = alice.get(&format!("/e/{space}/")).await;
         assert_eq!(
             sidebar(&page.body),

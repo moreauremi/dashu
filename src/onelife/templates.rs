@@ -62,7 +62,7 @@ pub struct Choice {
 }
 
 /// Le dossier des modèles du compte, s'il est choisi et accessible : son
-/// identifiant et son chemin (« Taff / Modèles »).
+/// identifiant et son chemin (« Entreprise / Modèles »).
 pub async fn folder(
     state: &AppState,
     ctx: &Ctx,

@@ -77,7 +77,7 @@ async fn fichiers_envoi_lecture_rangement_et_suppression() {
         .api(
             Method::POST,
             "/api/v1/files/uploads",
-            Some(json!({ "name": "devis.pdf", "size": content.len(), "space": "taff" })),
+            Some(json!({ "name": "devis.pdf", "size": content.len(), "space": "entreprise" })),
             t,
         )
         .await;
@@ -95,9 +95,16 @@ async fn fichiers_envoi_lecture_rangement_et_suppression() {
         serde_json::from_slice::<Value>(&body).unwrap()["received"],
         0
     );
-    let file = upload(&app, &tk, "devis.pdf", content, json!({ "space": "taff" })).await;
+    let file = upload(
+        &app,
+        &tk,
+        "devis.pdf",
+        content,
+        json!({ "space": "entreprise" }),
+    )
+    .await;
     let id = file["id"].as_i64().unwrap();
-    assert_eq!(file["space"], "taff");
+    assert_eq!(file["space"], "entreprise");
     assert_eq!(file["size"], content.len());
     assert_eq!(file["temporary"], false);
 
@@ -130,7 +137,7 @@ async fn fichiers_envoi_lecture_rangement_et_suppression() {
         .api(
             Method::POST,
             "/api/v1/folders",
-            Some(json!({ "name": "Clients", "space": "taff" })),
+            Some(json!({ "name": "Clients", "space": "entreprise" })),
             t,
         )
         .await;
@@ -460,7 +467,7 @@ async fn dossiers_creer_renommer_deplacer_supprimer() {
         .await;
     assert_eq!(status, StatusCode::OK);
 
-    // Renommer, puis emmener dans Taff avec son contenu.
+    // Renommer, puis emmener dans Entreprise avec son contenu.
     let (_, renamed) = app
         .api(
             Method::PATCH,
@@ -474,22 +481,22 @@ async fn dossiers_creer_renommer_deplacer_supprimer() {
         .api(
             Method::PATCH,
             &format!("/api/v1/folders/{math_id}"),
-            Some(json!({ "space": "taff" })),
+            Some(json!({ "space": "entreprise" })),
             t,
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{moved}");
-    assert_eq!(moved["space"], "taff");
+    assert_eq!(moved["space"], "entreprise");
     let (_, note) = app
         .api(Method::GET, &format!("/api/v1/notes/{note_id}"), None, t)
         .await;
-    assert_eq!(note["space"], "taff");
+    assert_eq!(note["space"], "entreprise");
     // Un dossier ne va pas dans un de ses sous-dossiers.
     let (_, other) = app
         .api(
             Method::POST,
             "/api/v1/folders",
-            Some(json!({ "name": "Autre", "space": "taff" })),
+            Some(json!({ "name": "Autre", "space": "entreprise" })),
             t,
         )
         .await;
@@ -510,7 +517,7 @@ async fn dossiers_creer_renommer_deplacer_supprimer() {
     );
 
     let (_, list) = app
-        .api(Method::GET, "/api/v1/folders?space=taff", None, t)
+        .api(Method::GET, "/api/v1/folders?space=entreprise", None, t)
         .await;
     assert_eq!(list.as_array().unwrap().len(), 3);
 
@@ -630,7 +637,7 @@ async fn notes_ranger_detaguer_telecharger_supprimer() {
         .api(
             Method::POST,
             "/api/v1/folders",
-            Some(json!({ "name": "Ailleurs", "space": "taff" })),
+            Some(json!({ "name": "Ailleurs", "space": "entreprise" })),
             t,
         )
         .await;

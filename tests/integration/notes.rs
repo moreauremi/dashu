@@ -138,7 +138,7 @@ async fn cycle_de_vie_d_une_note() {
         here.body
             .contains("class=\"space-of\" data-accent=\"blue\"")
     );
-    let opened = alice.get(&format!("/e/taff{url}")).await;
+    let opened = alice.get(&format!("/e/entreprise{url}")).await;
     let page = alice.follow(opened).await;
     assert!(page.body.contains("data-accent=\"blue\""));
     assert!(page.body.contains("#bts"));

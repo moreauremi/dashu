@@ -304,7 +304,7 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
 
   // ------------------------------------------------- Espaces : île et balayage
   //
-  // L'île (en haut) liste les espaces dans l'ordre : Perso, École, Taff.
+  // L'île (en haut) liste les espaces dans l'ordre : Perso, École, Entreprise.
   // On peut aussi balayer de côté, deux doigts au trackpad ou un doigt sur
   // téléphone : l'icône de l'espace voisin apparaît du côté du geste, dans un
   // rond qui se remplit ; quand il est plein, la page glisse vers cet espace.
@@ -1802,7 +1802,7 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
     },
     {
       title: "Tes espaces",
-      text: (t) => `Perso, École, Taff… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche un nom, ou balaie l'écran de côté," : "Clique sur un nom"} pour en changer.`,
+      text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche un nom, ou balaie l'écran de côté," : "Clique sur un nom"} pour en changer.`,
       find: () => ({ el: onScreen($("[data-island]")) ? $("[data-island]") : null }),
     },
     {

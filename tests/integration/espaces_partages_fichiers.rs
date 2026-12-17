@@ -87,7 +87,7 @@ async fn un_membre_renomme_range_et_supprime() {
     assert_eq!(name, "Nouveau.pdf");
 
     // Ranger vers son propre espace : le fichier quitte l'espace partagé.
-    let mine = app.space_id(BOB, "taff").await;
+    let mine = app.space_id(BOB, "entreprise").await;
     let put = bob
         .post(
             &format!("/files/{moved}/move"),
@@ -142,8 +142,8 @@ async fn un_membre_envoie_dans_l_espace_partage() {
 #[tokio::test]
 async fn un_espace_non_partage_repond_404() {
     let (app, mut alice, mut bob, _, _) = setup().await;
-    let taff = app.space_id(ALICE, "taff").await;
-    upload_in(&mut alice, taff, "secret.pdf", b"%PDF secret").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
+    upload_in(&mut alice, entreprise, "secret.pdf", b"%PDF secret").await;
     let id = file_id(&app, "secret.pdf").await;
 
     for path in [
@@ -167,7 +167,7 @@ async fn un_espace_non_partage_repond_404() {
         );
     }
     // Un envoi vers cet espace est refusé aussi.
-    let start = bob.start_upload_in("intrus.pdf", 4, taff).await;
+    let start = bob.start_upload_in("intrus.pdf", 4, entreprise).await;
     assert_eq!(start.status, StatusCode::NOT_FOUND);
     // Et le fichier est toujours là.
     assert_eq!(
@@ -254,11 +254,11 @@ async fn les_dossiers_sont_communs() {
 #[tokio::test]
 async fn un_dossier_non_partage_est_refuse() {
     let (app, mut alice, mut bob, _, _) = setup().await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
         .post(
             "/folders",
-            &[("name", "Prive"), ("space_id", &taff.to_string())],
+            &[("name", "Prive"), ("space_id", &entreprise.to_string())],
         )
         .await;
     let prive = folder_id(&app, "Prive").await;
@@ -275,7 +275,7 @@ async fn un_dossier_non_partage_est_refuse() {
     let in_space = bob
         .post(
             "/folders",
-            &[("name", "Piege"), ("space_id", &taff.to_string())],
+            &[("name", "Piege"), ("space_id", &entreprise.to_string())],
         )
         .await;
     assert_eq!(in_space.status, StatusCode::NOT_FOUND);
@@ -284,7 +284,7 @@ async fn un_dossier_non_partage_est_refuse() {
         format!("/folders/{prive}/delete"),
         format!("/folders/{prive}/move"),
     ] {
-        let mine = app.space_id(BOB, "taff").await.to_string();
+        let mine = app.space_id(BOB, "entreprise").await.to_string();
         let form: &[(&str, &str)] = &[("name", "x"), ("space_id", &mine)];
         assert_eq!(
             bob.post(&path, form).await.status,
@@ -427,11 +427,11 @@ async fn un_lien_ne_sert_plus_un_fichier_sorti_de_l_espace_partage() {
         StatusCode::OK
     );
 
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let moved = alice
         .post(
             &format!("/files/{id}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
     assert_eq!(moved.status, StatusCode::SEE_OTHER, "{}", moved.body);

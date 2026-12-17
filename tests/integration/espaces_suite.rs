@@ -49,21 +49,21 @@ async fn archiver_puis_restaurer_un_espace() {
     let app = TestApp::new().await;
     app.logged_in(BOB).await;
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
-    alice.post("/space", &[("slug", "taff")]).await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     note(&mut alice, "Compte rendu de stage").await;
 
     let archived = alice
-        .post(&format!("/settings/spaces/{taff}/archive"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
         .await;
     let settings = alice.follow(archived).await;
-    assert!(settings.body.contains("Taff archivé"));
+    assert!(settings.body.contains("Entreprise archivé"));
     assert!(settings.body.contains("Archivés"));
-    assert!(settings.body.contains("href=\"/e/taff/\""));
+    assert!(settings.body.contains("href=\"/e/entreprise/\""));
 
     // Plus dans le sélecteur ; l'espace actif revient au premier en service.
     let home = alice.get("/").await;
-    assert!(!home.body.contains("title=\"Taff\""));
+    assert!(!home.body.contains("title=\"Entreprise\""));
     assert!(home.body.contains("<title>Dashboard · Perso"));
     // Ni dans la vue d'ensemble de Perso…
     assert!(!alice.get("/notes").await.body.contains("Compte rendu"));
@@ -75,7 +75,7 @@ async fn archiver_puis_restaurer_un_espace() {
             .body
             .contains("rendu de stage")
     );
-    let opened = alice.get("/e/taff/notes").await;
+    let opened = alice.get("/e/entreprise/notes").await;
     assert_eq!(opened.status, StatusCode::OK);
     assert!(opened.body.contains("Espace archivé"));
     assert!(opened.body.contains("Compte rendu de stage"));
@@ -103,16 +103,16 @@ async fn archiver_puis_restaurer_un_espace() {
 
     // Restauré : de retour dans le sélecteur et dans Perso.
     let restored = alice
-        .post(&format!("/settings/spaces/{taff}/restore"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/restore"), &[])
         .await;
     assert!(
         alice
             .follow(restored)
             .await
             .body
-            .contains("Taff est de retour")
+            .contains("Entreprise est de retour")
     );
-    assert!(alice.get("/").await.body.contains("title=\"Taff\""));
+    assert!(alice.get("/").await.body.contains("title=\"Entreprise\""));
     assert!(alice.get("/notes").await.body.contains("Compte rendu"));
 }
 
@@ -272,9 +272,9 @@ async fn remplacer_l_original_par_sa_copie() {
 async fn ouvrir_sur_l_espace_du_moment() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     let user = app.user_id(ALICE).await;
 
@@ -282,11 +282,11 @@ async fn ouvrir_sur_l_espace_du_moment() {
     assert_eq!(alice.get("/").await.status, StatusCode::OK);
 
     alice
-        .post("/settings/moment", &[("space", &taff.to_string())])
+        .post("/settings/moment", &[("space", &entreprise.to_string())])
         .await;
     // Un jour sans cours : l'espace choisi.
     let opened = alice.get("/").await;
-    assert_eq!(opened.location(), "/e/taff/");
+    assert_eq!(opened.location(), "/e/entreprise/");
 
     // Un cours d'École en ce moment : École.
     let now = dashu::time::now();
@@ -315,7 +315,7 @@ async fn ouvrir_sur_l_espace_du_moment() {
     // Seulement à l'ouverture : ni une navigation htmx, ni une adresse
     // qui nomme déjà un espace.
     assert_eq!(alice.get_boosted("/").await.status, StatusCode::OK);
-    assert_eq!(alice.get("/e/taff/").await.status, StatusCode::OK);
+    assert_eq!(alice.get("/e/entreprise/").await.status, StatusCode::OK);
 
     // L'espace d'un autre compte est refusé ; désactiver le réglage.
     let bob = {
@@ -408,7 +408,7 @@ async fn la_barre_connait_la_page() {
     assert_eq!(outputs, ["jpg", "png", "webp"]);
     assert_eq!(
         arg_values(command_node(&tree, &["move"])),
-        ["ecole", "taff"]
+        ["ecole", "entreprise"]
     );
 
     // Sur une note : la déplacer, pas la convertir.
@@ -417,7 +417,7 @@ async fn la_barre_connait_la_page() {
     let tree = alice.catalogue(&note).await;
     assert_eq!(
         arg_values(command_node(&tree, &["move"])),
-        ["ecole", "taff"]
+        ["ecole", "entreprise"]
     );
     assert!(command_node(&tree, &["convert"])["off"].is_string());
 

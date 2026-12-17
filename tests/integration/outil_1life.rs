@@ -15,11 +15,11 @@ const PAGES: &[&str] = &[
     "/1life/audit",
     "/1life/clients",
     "/1life/taches",
-    "/e/taff/1life",
-    "/e/taff/1life/cr",
-    "/e/taff/1life/audit",
-    "/e/taff/1life/clients",
-    "/e/taff/1life/taches",
+    "/e/entreprise/1life",
+    "/e/entreprise/1life/cr",
+    "/e/entreprise/1life/audit",
+    "/e/entreprise/1life/clients",
+    "/e/entreprise/1life/taches",
 ];
 
 /// Identifiants des outils de la barre latérale.
@@ -79,15 +79,15 @@ async fn un_compte_non_autorise_recoit_404_partout() {
     assert!(!sidebar(&page.body).contains(&"1life".to_string()));
 
     // Ni par le formulaire des réglages : comme un outil inconnu.
-    let taff = app.space_id(BOB, "taff").await;
+    let entreprise = app.space_id(BOB, "entreprise").await;
     let response = bob
         .post(
-            &format!("/settings/spaces/{taff}/tools/1life"),
+            &format!("/settings/spaces/{entreprise}/tools/1life"),
             &[("shown", "1")],
         )
         .await;
     assert_eq!(response.status, StatusCode::NOT_FOUND);
-    let page = bob.get("/e/taff/").await;
+    let page = bob.get("/e/entreprise/").await;
     assert!(!sidebar(&page.body).contains(&"1life".to_string()));
 }
 
@@ -112,19 +112,19 @@ async fn grant_puis_revoke_par_la_commande() {
 
     // Autorisée : 1Life apparaît dans ses réglages, masqué par défaut.
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let settings = alice.get("/settings/espaces").await;
     assert!(
         settings
             .body
-            .contains(&format!("/settings/spaces/{taff}/tools/1life"))
+            .contains(&format!("/settings/spaces/{entreprise}/tools/1life"))
     );
-    let page = alice.get("/e/taff/").await;
+    let page = alice.get("/e/entreprise/").await;
     assert!(!sidebar(&page.body).contains(&"1life".to_string()));
     // Masqué dans l'espace : retour à l'accueil, comme un autre outil.
-    let back = alice.get("/e/taff/1life").await;
+    let back = alice.get("/e/entreprise/1life").await;
     assert_eq!(back.status, StatusCode::SEE_OTHER);
-    assert_eq!(back.location(), "/e/taff/");
+    assert_eq!(back.location(), "/e/entreprise/");
 
     // Refus : compte inconnu, outil non réservé ou inconnu. Rien n'est écrit.
     for args in [
@@ -161,24 +161,24 @@ async fn un_compte_autorise_active_1life_par_espace() {
         .await
         .unwrap();
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     let shown = alice
         .post(
-            &format!("/settings/spaces/{taff}/tools/1life"),
+            &format!("/settings/spaces/{entreprise}/tools/1life"),
             &[("shown", "1")],
         )
         .await;
     assert_eq!(shown.status, StatusCode::SEE_OTHER);
 
-    // Dans Taff seulement.
-    let page = alice.get("/e/taff/").await;
+    // Dans Entreprise seulement.
+    let page = alice.get("/e/entreprise/").await;
     assert_eq!(
         sidebar(&page.body).last().map(String::as_str),
         Some("1life")
     );
-    assert!(page.body.contains(r#"href="/e/taff/1life""#));
-    alice.with_header("x-espace", "taff");
+    assert!(page.body.contains(r#"href="/e/entreprise/1life""#));
+    alice.with_header("x-espace", "entreprise");
     assert!(go_words(&alice.catalogue("/").await).contains(&"1life".to_string()));
     for other in ["perso", "ecole"] {
         let page = alice.get(&format!("/e/{other}/")).await;
@@ -199,7 +199,7 @@ async fn un_compte_autorise_active_1life_par_espace() {
     // sa page est la liste des clients, éprouvée dans
     // tests/integration/outil_1life_clients.rs. Audit, depuis le 27 novembre 2026
     // (tests/integration/outil_1life_audit.rs).
-    let home = alice.get("/e/taff/1life").await;
+    let home = alice.get("/e/entreprise/1life").await;
     assert_eq!(home.status, StatusCode::OK);
     assert!(
         home.body
@@ -212,11 +212,12 @@ async fn un_compte_autorise_active_1life_par_espace() {
         ("taches", "Tâches", true),
     ] {
         assert!(
-            home.body.contains(&format!(r#"href="/e/taff/1life/{id}""#)),
+            home.body
+                .contains(&format!(r#"href="/e/entreprise/1life/{id}""#)),
             "{id}"
         );
         assert!(home.body.contains(name), "{name}");
-        let module = alice.get(&format!("/e/taff/1life/{id}")).await;
+        let module = alice.get(&format!("/e/entreprise/1life/{id}")).await;
         assert_eq!(module.status, StatusCode::OK, "{id}");
         assert_eq!(module.body.contains("Module à venir"), soon, "{id}");
         assert!(module.body.contains(name), "{id}");
@@ -234,7 +235,10 @@ async fn un_compte_autorise_active_1life_par_espace() {
 
     // Bob, non autorisé, ne le voit toujours pas.
     let mut bob = app.logged_in(BOB).await;
-    assert_eq!(bob.get("/e/taff/1life").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        bob.get("/e/entreprise/1life").await.status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]
@@ -243,14 +247,14 @@ async fn l_api_ne_donne_pas_l_acces_et_traite_1life_comme_un_outil_inconnu() {
     let token = Some(API_TOKEN);
     // L'API agit au nom d'Alice, non autorisée.
     let (status, tools) = app
-        .api(Method::GET, "/api/v1/spaces/taff/tools", None, token)
+        .api(Method::GET, "/api/v1/spaces/entreprise/tools", None, token)
         .await;
     assert_eq!(status, StatusCode::OK);
     assert!(!tools.to_string().contains("1life"));
     let (status, refused) = app
         .api(
             Method::PUT,
-            "/api/v1/spaces/taff/tools",
+            "/api/v1/spaces/entreprise/tools",
             Some(json!({ "tools": { "1life": true } })),
             token,
         )
@@ -260,7 +264,7 @@ async fn l_api_ne_donne_pas_l_acces_et_traite_1life_comme_un_outil_inconnu() {
     let (status, unknown) = app
         .api(
             Method::PUT,
-            "/api/v1/spaces/taff/tools",
+            "/api/v1/spaces/entreprise/tools",
             Some(json!({ "tools": { "inconnu": true } })),
             token,
         )
@@ -289,7 +293,7 @@ async fn l_api_ne_donne_pas_l_acces_et_traite_1life_comme_un_outil_inconnu() {
     let (status, tools) = app
         .api(
             Method::PUT,
-            "/api/v1/spaces/taff/tools",
+            "/api/v1/spaces/entreprise/tools",
             Some(json!({ "tools": { "1life": true } })),
             token,
         )

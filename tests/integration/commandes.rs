@@ -64,11 +64,11 @@ async fn le_catalogue_suit_le_compte() {
     // Les espaces vers lesquels changer : pas celui où l'on est.
     assert_eq!(
         arg_values(command_node(&tree, &["space"])),
-        ["ecole", "taff"]
+        ["ecole", "entreprise"]
     );
     // L'option @espace d'une tâche : tous les espaces du compte.
     let options = arg_values(command_node(&tree, &["add", "task"]));
-    assert_eq!(options[..3], ["@perso", "@ecole", "@taff"]);
+    assert_eq!(options[..3], ["@perso", "@ecole", "@entreprise"]);
     assert!(options.contains(&"+demain".to_string()));
     // Les commandes d'une note ou d'un fichier ne s'emploient pas ici, et le
     // disent ; ce que fait le navigateur seul est marqué.
@@ -106,7 +106,7 @@ async fn le_catalogue_suit_le_compte() {
     let tree = bob.catalogue("/").await;
     assert_eq!(
         arg_values(command_node(&tree, &["space"])),
-        ["ecole", "taff"]
+        ["ecole", "entreprise"]
     );
     assert!(!tree.to_string().contains("Lycée"));
 }
@@ -211,7 +211,7 @@ async fn ajouter_une_tache_ou_une_note() {
     // Sans titre, ou avec deux espaces : refusé.
     let refused = alice.command("/add task @ecole", "/").await;
     assert!(refused.body.contains("Il manque le titre"));
-    let refused = alice.command("/add task a @ecole @taff", "/").await;
+    let refused = alice.command("/add task a @ecole @entreprise", "/").await;
     assert!(refused.body.contains("Un seul espace"));
     // L'espace d'un autre compte n'existe pas pour Alice.
     let mut bob = app.logged_in(BOB).await;
@@ -225,9 +225,13 @@ async fn ajouter_une_tache_ou_une_note() {
     assert_eq!(count(&app, "SELECT COUNT(*) FROM tasks").await, 1);
 
     // Une note titrée, ouverte dans l'éditeur, dans l'espace demandé.
-    let created = hx_location(&alice.command("/add note Idée de projet @taff", "/").await);
+    let created = hx_location(
+        &alice
+            .command("/add note Idée de projet @entreprise", "/")
+            .await,
+    );
     let path = created["path"].as_str().unwrap();
-    assert_eq!(created["headers"]["X-Espace"], "taff");
+    assert_eq!(created["headers"]["X-Espace"], "entreprise");
     let id: i64 = path.trim_start_matches("/notes/").parse().unwrap();
     let (title, space): (String, i64) =
         sqlx::query_as("SELECT title, space_id FROM notes WHERE id = ?")
@@ -236,10 +240,10 @@ async fn ajouter_une_tache_ou_une_note() {
             .await
             .unwrap();
     assert_eq!(title, "Idée de projet");
-    assert_eq!(space, app.space_id(ALICE, "taff").await);
+    assert_eq!(space, app.space_id(ALICE, "entreprise").await);
     // (La note s'ouvre à l'adresse de son espace, hors de Perso.)
     let opened = alice.get(&format!("/e/ecole{path}")).await;
-    assert_eq!(opened.location(), format!("/e/taff{path}"));
+    assert_eq!(opened.location(), format!("/e/entreprise{path}"));
     assert!(alice.follow(opened).await.body.contains("Idée de projet"));
     // Sans titre : une note vide, comme le bouton « Nouvelle note ».
     let blank = hx_location(&alice.command("/add note", "/").await);
@@ -309,24 +313,24 @@ async fn ouvrir_une_note_ou_un_fichier() {
 async fn agir_sur_la_note_ou_le_fichier_ouvert() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
 
     // Une note : /move la déplace, comme son bouton.
     let created = alice.post("/notes", &[]).await;
     let note = created.location().to_string();
-    let moved = hx_location(&alice.command("/move taff", &note).await);
+    let moved = hx_location(&alice.command("/move entreprise", &note).await);
     assert_eq!(moved["path"], "/e/perso/notes");
     let space: i64 = sqlx::query_scalar("SELECT space_id FROM notes")
         .fetch_one(&app.state.db)
         .await
         .unwrap();
-    assert_eq!(space, taff);
+    assert_eq!(space, entreprise);
     assert!(
         alice
             .get("/notes")
             .await
             .body
-            .contains("Note déplacée vers Taff")
+            .contains("Note déplacée vers Entreprise")
     );
 
     // Un fichier : conversions et compression, comme son menu, puis retour
@@ -362,7 +366,7 @@ async fn agir_sur_la_note_ou_le_fichier_ouvert() {
 
     // Le fichier d'Alice, vu par Bob : ces commandes n'existent pas pour lui.
     let mut bob = app.logged_in(BOB).await;
-    let refused = bob.command("/move taff", &page).await;
+    let refused = bob.command("/move entreprise", &page).await;
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
     let refused = bob.command("/compress", &page).await;
     assert!(
@@ -580,7 +584,7 @@ async fn le_fichier_au_clavier() {
             .unwrap();
     assert_eq!(space, app.space_id(ALICE, "ecole").await);
     assert_eq!(expires, None);
-    let refused = alice.command("/keep taff", &page).await;
+    let refused = alice.command("/keep entreprise", &page).await;
     assert!(refused.body.contains("déjà rangé"));
 }
 
@@ -757,8 +761,8 @@ async fn date_et_cours_dans_les_textes() {
     hx_location(&alice.command("/add task Exercice #3", "/").await);
     let kept = "SELECT COUNT(*) FROM tasks WHERE title = 'Exercice #3'";
     assert_eq!(count(&app, kept).await, 1);
-    // Depuis Taff, le cours d'École n'est pas « en cours ».
-    alice.with_header("x-espace", "taff");
+    // Depuis Entreprise, le cours d'École n'est pas « en cours ».
+    alice.with_header("x-espace", "entreprise");
     let refused = alice.command("/add note #cours", "/").await;
     assert!(refused.body.contains("Aucun cours en ce moment"));
 }
@@ -792,7 +796,11 @@ async fn les_espaces_suivent_leur_nom() {
         .collect();
     assert_eq!(
         shown,
-        [("general", "Général"), ("taff", "Taff"), ("perso", "Perso")]
+        [
+            ("general", "Général"),
+            ("entreprise", "Entreprise"),
+            ("perso", "Perso")
+        ]
     );
     let to_perso = hx_location(&alice.command("/space perso", "/").await);
     assert_eq!(to_perso["headers"]["X-Espace"], "perso-2");

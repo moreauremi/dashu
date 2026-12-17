@@ -121,9 +121,9 @@ async fn perso_reunit_les_espaces_avec_leur_pastille() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     add_task(&app, ecole, "Réviser les maths", None).await;
-    add_task(&app, taff, "Préparer la réunion", None).await;
+    add_task(&app, entreprise, "Préparer la réunion", None).await;
 
     let perso = alice.get("/e/perso/tasks").await;
     let todo = column(&perso.body, "todo");
@@ -268,7 +268,7 @@ async fn le_detail_enregistre_tout() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let ecole = app.space_id(ALICE, "ecole").await;
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     let id = add_task(&app, ecole, "Dossier d'inscription", None).await;
     let url = format!("/tasks/{id}");
 
@@ -277,14 +277,14 @@ async fn le_detail_enregistre_tout() {
     assert!(page.body.contains("value=\"Dossier d&#39;inscription\""));
     assert!(page.body.contains("<option value=\"normal\" selected>"));
 
-    let taff_id = taff.to_string();
+    let entreprise_id = entreprise.to_string();
     let date = day(3);
     let saved = alice
         .post(
             &url,
             &[
                 ("title", "Dossier d'inscription complet"),
-                ("space_id", &taff_id),
+                ("space_id", &entreprise_id),
                 ("due_date", &date),
                 ("due_time", "9:30"),
                 ("priority", "high"),
@@ -307,7 +307,7 @@ async fn le_detail_enregistre_tout() {
             .fetch_one(&app.state.db)
             .await
             .unwrap();
-    assert_eq!((space, due.as_deref()), (taff, Some(date.as_str())));
+    assert_eq!((space, due.as_deref()), (entreprise, Some(date.as_str())));
     assert!(page.body.contains("value=\"09:30\""));
     assert!(page.body.contains("<option value=\"high\" selected>"));
     assert!(page.body.contains("<option value=\"doing\" selected>"));
@@ -318,7 +318,7 @@ async fn le_detail_enregistre_tout() {
             &url,
             &[
                 ("title", "Nouveau titre"),
-                ("space_id", &taff_id),
+                ("space_id", &entreprise_id),
                 ("due_date", ""),
                 ("due_time", "10:00"),
                 ("priority", "low"),
@@ -339,7 +339,7 @@ async fn le_detail_enregistre_tout() {
             &url,
             &[
                 ("title", "x"),
-                ("space_id", &taff_id),
+                ("space_id", &entreprise_id),
                 ("priority", "urgente"),
                 ("status", "todo"),
             ],
@@ -353,7 +353,7 @@ async fn le_detail_enregistre_tout() {
             &url,
             &[
                 ("title", "Dossier"),
-                ("space_id", &taff_id),
+                ("space_id", &entreprise_id),
                 ("due_date", ""),
                 ("due_time", ""),
                 ("priority", "normal"),
@@ -546,7 +546,7 @@ async fn l_api_lit_et_change_les_nouveaux_champs() {
             "/api/v1/tasks",
             Some(json!({
                 "title": "Appeler le garage",
-                "space": "taff",
+                "space": "entreprise",
                 "due_date": "2026-12-10",
                 "due_time": "8:15",
                 "priority": "high",

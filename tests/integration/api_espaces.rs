@@ -187,7 +187,7 @@ async fn espaces_creer_modifier_archiver_supprimer() {
     for path in [
         "/api/v1/spaces/vie-de-famille",
         "/api/v1/spaces/vie-de-famille?content=rien",
-        "/api/v1/spaces/vie-de-famille?content=trash&transfer_to=taff",
+        "/api/v1/spaces/vie-de-famille?content=trash&transfer_to=entreprise",
         "/api/v1/spaces/vie-de-famille?transfer_to=vie-de-famille",
         "/api/v1/spaces/vie-de-famille?transfer_to=nulle-part",
         "/api/v1/spaces/perso?content=trash",
@@ -209,7 +209,7 @@ async fn espaces_creer_modifier_archiver_supprimer() {
     let (status, _) = app
         .api(
             Method::DELETE,
-            "/api/v1/spaces/vie-de-famille?transfer_to=taff",
+            "/api/v1/spaces/vie-de-famille?transfer_to=entreprise",
             None,
             t,
         )
@@ -218,7 +218,7 @@ async fn espaces_creer_modifier_archiver_supprimer() {
     let (_, moved) = app
         .api(Method::GET, &format!("/api/v1/notes/{note}"), None, t)
         .await;
-    assert_eq!(moved["space"], "taff");
+    assert_eq!(moved["space"], "entreprise");
 
     // La trace de la corbeille porte le nom du jeton ; l'espace se restaure.
     let (_, trash) = app.api(Method::GET, "/api/v1/trash", None, t).await;
@@ -242,7 +242,12 @@ async fn espaces_creer_modifier_archiver_supprimer() {
 
     // Avec son contenu dans la corbeille.
     let (status, _) = app
-        .api(Method::DELETE, "/api/v1/spaces/taff?content=trash", None, t)
+        .api(
+            Method::DELETE,
+            "/api/v1/spaces/entreprise?content=trash",
+            None,
+            t,
+        )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = app
@@ -400,7 +405,7 @@ async fn membres_inviter_accepter_retirer_quitter() {
     let (_, pending) = app
         .api(
             Method::POST,
-            "/api/v1/spaces/taff/invitations",
+            "/api/v1/spaces/entreprise/invitations",
             Some(json!({ "email": BOB })),
             a,
         )
@@ -493,7 +498,7 @@ async fn membres_inviter_accepter_retirer_quitter() {
     let (status, _) = app
         .api(
             Method::DELETE,
-            &format!("/api/v1/spaces/taff/members/{bob_id}"),
+            &format!("/api/v1/spaces/entreprise/members/{bob_id}"),
             None,
             a,
         )
@@ -537,7 +542,7 @@ async fn tableau_de_bord_d_un_espace() {
     assert_eq!(saved["widgets"][1]["h"], 3);
     // Les autres espaces gardent la leur.
     let (_, other) = app
-        .api(Method::GET, "/api/v1/spaces/taff/dashboard", None, a)
+        .api(Method::GET, "/api/v1/spaces/entreprise/dashboard", None, a)
         .await;
     assert_eq!(other["layout"], default["layout"]);
 
@@ -684,13 +689,13 @@ async fn reglages_du_compte() {
     assert_eq!(kept["first_name"], "Alice");
 
     // Un espace archivé ne peut pas être l'espace du moment.
-    app.api(Method::POST, "/api/v1/spaces/taff/archive", None, a)
+    app.api(Method::POST, "/api/v1/spaces/entreprise/archive", None, a)
         .await;
     let (status, _) = app
         .api(
             Method::PATCH,
             "/api/v1/settings",
-            Some(json!({ "moment_space": "taff" })),
+            Some(json!({ "moment_space": "entreprise" })),
             a,
         )
         .await;
@@ -760,10 +765,15 @@ async fn changer_une_tache_d_espace() {
 
     // Le reste de la tâche ne bouge pas.
     let (status, moved) = app
-        .api(Method::PATCH, &path, Some(json!({ "space": "taff" })), a)
+        .api(
+            Method::PATCH,
+            &path,
+            Some(json!({ "space": "entreprise" })),
+            a,
+        )
         .await;
     assert_eq!(status, StatusCode::OK, "{moved}");
-    assert_eq!(moved["space"], "taff");
+    assert_eq!(moved["space"], "entreprise");
     assert_eq!(moved["title"], "Réviser");
     assert_eq!(moved["due_date"], "2026-12-01");
 
@@ -779,7 +789,7 @@ async fn changer_une_tache_d_espace() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (_, kept) = app.api(Method::GET, &path, None, a).await;
     assert_eq!(kept["title"], "Réviser");
-    assert_eq!(kept["space"], "taff");
+    assert_eq!(kept["space"], "entreprise");
 
     // La tâche d'un autre compte : 404, même vers un espace à soi.
     let (status, _) = app

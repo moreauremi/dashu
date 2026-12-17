@@ -117,7 +117,11 @@ async fn la_racine_montre_les_espaces_et_temporaire() {
     let root = alice.get("/files").await;
     assert_eq!(root.status, StatusCode::OK);
     assert!(root.body.contains("<h1>Fichiers</h1>"));
-    for (slug, name) in [("perso", "Perso"), ("ecole", "École"), ("taff", "Taff")] {
+    for (slug, name) in [
+        ("perso", "Perso"),
+        ("ecole", "École"),
+        ("entreprise", "Entreprise"),
+    ] {
         let row = crate::common::between(
             &root.body,
             &format!("href=\"/e/{slug}/files?dossier=espace\""),
@@ -138,35 +142,39 @@ async fn la_racine_montre_les_espaces_et_temporaire() {
     assert!(page.body.contains("Nouveau dossier"));
 
     // Renommer un espace renomme son dossier ; archivé, il quitte la racine.
-    let taff = app.space_id(ALICE, "taff").await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
     alice
         .post(
-            &format!("/settings/spaces/{taff}"),
-            &[
-                ("name", "Entreprise"),
-                ("color", "green"),
-                ("icon", "building"),
-            ],
+            &format!("/settings/spaces/{entreprise}"),
+            &[("name", "Boulot"), ("color", "green"), ("icon", "building")],
         )
         .await;
     let root = alice.get("/files?dossier=racine").await;
-    let row = crate::common::between(&root.body, "href=\"/e/taff/files?dossier=espace\"", "</li>")
-        .unwrap();
-    assert!(row.contains("Entreprise"));
+    let row = crate::common::between(
+        &root.body,
+        "href=\"/e/entreprise/files?dossier=espace\"",
+        "</li>",
+    )
+    .unwrap();
+    assert!(row.contains("Boulot"));
     alice
-        .post(&format!("/settings/spaces/{taff}/archive"), &[])
+        .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
         .await;
     let root = alice.get("/files?dossier=racine").await;
-    assert!(!root.body.contains("href=\"/e/taff/files?dossier=espace\""));
+    assert!(
+        !root
+            .body
+            .contains("href=\"/e/entreprise/files?dossier=espace\"")
+    );
 }
 
 #[tokio::test]
 async fn des_dossiers_et_des_sous_dossiers() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
 
     // Un dossier dans École (le nom est nettoyé), puis retour à École.
@@ -255,7 +263,7 @@ async fn des_dossiers_et_des_sous_dossiers() {
     assert_eq!(count_folders(&app).await, 3);
 
     // Le même nom ailleurs est permis : dans un autre espace, dans un dossier.
-    create_in_space(&mut alice, taff, "Math").await;
+    create_in_space(&mut alice, entreprise, "Math").await;
     create_in_folder(&mut alice, math, "Math").await;
     assert_eq!(count_folders(&app).await, 5);
 
@@ -389,9 +397,9 @@ async fn un_fichier_envoye_dans_un_dossier_y_arrive_avec_sa_copie() {
 async fn temporaire_puis_range_dans_un_dossier() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     create_in_space(&mut alice, ecole, "Math").await;
     let math = folder(&app, "Math").await;
@@ -443,7 +451,7 @@ async fn temporaire_puis_range_dans_un_dossier() {
         .post(
             &format!("/files/{scan}/keep"),
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &math.to_string()),
             ],
         )
@@ -476,17 +484,17 @@ async fn temporaire_puis_range_dans_un_dossier() {
     assert_eq!(expires, None);
 }
 
-/// École : Math (avec Exercices) et Français ; Taff : Projet.
+/// École : Math (avec Exercices) et Français ; Entreprise : Projet.
 async fn school_folders(app: &TestApp, alice: &mut Client) -> [i64; 4] {
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     create_in_space(alice, ecole, "Math").await;
     create_in_space(alice, ecole, "Français").await;
     let math = folder(app, "Math").await;
     create_in_folder(alice, math, "Exercices").await;
-    create_in_space(alice, taff, "Projet").await;
+    create_in_space(alice, entreprise, "Projet").await;
     [
         math,
         folder(app, "Français").await,
@@ -558,9 +566,9 @@ async fn voir_plus_range_dans_un_autre_espace() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let [_, _, exercices, projet] = school_folders(&app, &mut alice).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     alice.post("/space", &[("slug", "ecole")]).await;
     let id = note(&mut alice, "Compte rendu").await;
@@ -579,7 +587,7 @@ async fn voir_plus_range_dans_un_autre_espace() {
     for name in [
         "Perso",
         "École",
-        "Taff",
+        "Entreprise",
         "Math",
         "Français",
         "Exercices",
@@ -617,7 +625,7 @@ async fn voir_plus_range_dans_un_autre_espace() {
         .post(
             &format!("/notes/{id}/move"),
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &projet.to_string()),
                 ("next", &format!("/notes/{id}")),
             ],
@@ -625,16 +633,16 @@ async fn voir_plus_range_dans_un_autre_espace() {
         .await;
     assert_eq!(moved.location(), format!("/notes/{id}"));
     let opened = alice.follow(moved).await;
-    assert_eq!(opened.location(), format!("/e/taff/notes/{id}"));
+    assert_eq!(opened.location(), format!("/e/entreprise/notes/{id}"));
     let page = alice.follow(opened).await;
-    assert!(page.body.contains("Note rangée dans Taff / Projet"));
+    assert!(page.body.contains("Note rangée dans Entreprise / Projet"));
     assert!(
         page.body
-            .contains("aria-label=\"Dossier de la note : Taff / Projet\"")
+            .contains("aria-label=\"Dossier de la note : Entreprise / Projet\"")
     );
     assert_eq!(
         place_of(&app, "notes", "Compte rendu").await,
-        (taff, Some(projet))
+        (entreprise, Some(projet))
     );
 
     // Un sous-dossier, par la même fenêtre.
@@ -663,7 +671,7 @@ async fn voir_plus_range_dans_un_autre_espace() {
         .post(
             &format!("/notes/{id}/move"),
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &exercices.to_string()),
             ],
         )
@@ -673,10 +681,13 @@ async fn voir_plus_range_dans_un_autre_espace() {
     alice
         .post(
             &format!("/notes/{id}/move"),
-            &[("space_id", &taff.to_string())],
+            &[("space_id", &entreprise.to_string())],
         )
         .await;
-    assert_eq!(place_of(&app, "notes", "Compte rendu").await, (taff, None));
+    assert_eq!(
+        place_of(&app, "notes", "Compte rendu").await,
+        (entreprise, None)
+    );
 }
 
 #[tokio::test]
@@ -737,7 +748,7 @@ async fn une_note_rangee_se_voit_dans_fichiers_et_dans_notes() {
     assert!(section.contains("École</span>"));
 
     // Un espace sans dossier : la liste d'un seul tenant, sans titre.
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     note(&mut alice, "Réunion").await;
     let list = alice.get("/notes").await.body;
     assert!(list.contains("Réunion"));
@@ -969,24 +980,24 @@ async fn un_autre_compte_ne_touche_pas_aux_dossiers() {
 async fn supprimer_un_espace_emmene_ses_dossiers() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     create_in_space(&mut alice, ecole, "Math").await;
     let ecole_math = folder(&app, "Math").await;
-    create_in_space(&mut alice, taff, "Clients").await;
-    create_in_space(&mut alice, taff, "MATH").await;
-    let taff_math = folder(&app, "MATH").await;
-    create_in_folder(&mut alice, taff_math, "Statistiques").await;
+    create_in_space(&mut alice, entreprise, "Clients").await;
+    create_in_space(&mut alice, entreprise, "MATH").await;
+    let entreprise_math = folder(&app, "MATH").await;
+    create_in_folder(&mut alice, entreprise_math, "Statistiques").await;
     let stats = folder(&app, "Statistiques").await;
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     let rapport = note(&mut alice, "Rapport").await;
     file_note_any(&app, rapport, stats).await;
 
     let deleted = alice
         .post(
-            &format!("/settings/spaces/{taff}/delete"),
+            &format!("/settings/spaces/{entreprise}/delete"),
             &[("content", "move"), ("target", &ecole.to_string())],
         )
         .await;
@@ -997,15 +1008,18 @@ async fn supprimer_un_espace_emmene_ses_dossiers() {
         folder_place(&app, folder(&app, "Clients").await).await,
         (ecole, None)
     );
-    assert_eq!(folder_place(&app, taff_math).await, (ecole, None));
+    assert_eq!(folder_place(&app, entreprise_math).await, (ecole, None));
     let name: String = sqlx::query_scalar("SELECT name FROM folders WHERE id = ?")
-        .bind(taff_math)
+        .bind(entreprise_math)
         .fetch_one(&app.state.db)
         .await
         .unwrap();
     assert_eq!(name, "MATH (2)");
     assert_eq!(folder_place(&app, ecole_math).await, (ecole, None));
-    assert_eq!(folder_place(&app, stats).await, (ecole, Some(taff_math)));
+    assert_eq!(
+        folder_place(&app, stats).await,
+        (ecole, Some(entreprise_math))
+    );
     assert_eq!(
         place_of(&app, "notes", "Rapport").await,
         (ecole, Some(stats))
@@ -1016,9 +1030,9 @@ async fn supprimer_un_espace_emmene_ses_dossiers() {
 async fn l_api_range_a_la_racine_du_nouvel_espace() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     create_in_space(&mut alice, ecole, "Math").await;
     let math = folder(&app, "Math").await;
@@ -1043,12 +1057,12 @@ async fn l_api_range_a_la_racine_du_nouvel_espace() {
         .api(
             Method::PATCH,
             &path,
-            Some(json!({"space": "taff"})),
+            Some(json!({"space": "entreprise"})),
             Some(API_TOKEN),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(place_of(&app, "notes", "Cours").await, (taff, None));
+    assert_eq!(place_of(&app, "notes", "Cours").await, (entreprise, None));
 }
 
 #[tokio::test]
@@ -1056,9 +1070,9 @@ async fn deplacer_un_dossier_entier() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let [math, francais, exercices, projet] = school_folders(&app, &mut alice).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     // Math : une note et un fichier ; Exercices (dans Math) : une note.
     alice.post("/space", &[("slug", "ecole")]).await;
@@ -1121,12 +1135,12 @@ async fn deplacer_un_dossier_entier() {
             .contains(&format!("hx-get=\"/destinations?dossier={math}"))
     );
 
-    // Math part dans Taff avec tout son contenu.
+    // Math part dans Entreprise avec tout son contenu.
     let moved = alice
         .post(
             &format!("/folders/{math}/move"),
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", ""),
                 ("next", "/e/ecole/files?dossier=espace"),
             ],
@@ -1134,28 +1148,43 @@ async fn deplacer_un_dossier_entier() {
         .await;
     assert_eq!(moved.location(), "/e/ecole/files?dossier=espace");
     let page = alice.follow(moved).await;
-    assert!(page.body.contains("Dossier « Math » déplacé dans « Taff »"));
+    assert!(
+        page.body
+            .contains("Dossier « Math » déplacé dans « Entreprise »")
+    );
     assert!(!page.body.contains(&format!("dossier={math}\"")));
-    assert_eq!(folder_place(&app, math).await, (taff, None));
-    assert_eq!(folder_place(&app, exercices).await, (taff, Some(math)));
-    assert_eq!(place_of(&app, "notes", "Cours").await, (taff, Some(math)));
+    assert_eq!(folder_place(&app, math).await, (entreprise, None));
+    assert_eq!(
+        folder_place(&app, exercices).await,
+        (entreprise, Some(math))
+    );
+    assert_eq!(
+        place_of(&app, "notes", "Cours").await,
+        (entreprise, Some(math))
+    );
     assert_eq!(
         place_of(&app, "notes", "Exo").await,
-        (taff, Some(exercices))
+        (entreprise, Some(exercices))
     );
-    assert_eq!(place_of(&app, "files", "td.pdf").await, (taff, Some(math)));
+    assert_eq!(
+        place_of(&app, "files", "td.pdf").await,
+        (entreprise, Some(math))
+    );
 
     // Un dossier sans sous-dossier devient le sous-dossier d'un autre.
     alice
         .post(
             &format!("/folders/{francais}/move"),
             &[
-                ("space_id", &taff.to_string()),
+                ("space_id", &entreprise.to_string()),
                 ("folder_id", &projet.to_string()),
             ],
         )
         .await;
-    assert_eq!(folder_place(&app, francais).await, (taff, Some(projet)));
+    assert_eq!(
+        folder_place(&app, francais).await,
+        (entreprise, Some(projet))
+    );
     // Et un sous-dossier remonte à la racine d'un espace.
     alice
         .post(
@@ -1176,13 +1205,13 @@ async fn deplacer_un_dossier_entier() {
     let refusals = [
         (
             projet,
-            taff,
+            entreprise,
             Some(francais),
             "Un dossier ne va pas dans un de ses sous-dossiers.",
         ),
         (
             math,
-            taff,
+            entreprise,
             Some(math),
             "Un dossier ne va pas dans lui-même.",
         ),
@@ -1215,8 +1244,8 @@ async fn deplacer_un_dossier_entier() {
             .body
             .contains("Un dossier « Projet » existe déjà dans « École ».")
     );
-    assert_eq!(folder_place(&app, projet).await, (taff, None));
-    assert_eq!(folder_place(&app, math).await, (taff, None));
+    assert_eq!(folder_place(&app, projet).await, (entreprise, None));
+    assert_eq!(folder_place(&app, math).await, (entreprise, None));
 
     // Un autre compte ne déplace ni ce dossier ni le sien chez Alice.
     let mut bob = app.logged_in(BOB).await;
@@ -1230,7 +1259,7 @@ async fn deplacer_un_dossier_entier() {
     assert_eq!(refused.status, StatusCode::NOT_FOUND);
     create_in_space(&mut bob, bob_perso, "Perso de Bob").await;
     let bob_folder = folder(&app, "Perso de Bob").await;
-    for (space, parent) in [(taff, String::new()), (bob_perso, math.to_string())] {
+    for (space, parent) in [(entreprise, String::new()), (bob_perso, math.to_string())] {
         let refused = bob
             .post(
                 &format!("/folders/{bob_folder}/move"),
@@ -1635,9 +1664,9 @@ async fn l_api_et_le_connecteur_suivent_les_cinq_niveaux() {
     let app = TestApp::new().await;
     let tk = personal_token(&app, ALICE).await;
     let t = Some(tk.as_str());
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
 
     // L'API crée quatre niveaux de dossiers sous l'espace…
@@ -1711,7 +1740,7 @@ async fn l_api_et_le_connecteur_suivent_les_cinq_niveaux() {
         .api(
             Method::POST,
             "/api/v1/folders",
-            Some(json!({ "name": "Autre", "space": "taff" })),
+            Some(json!({ "name": "Autre", "space": "entreprise" })),
             t,
         )
         .await;
@@ -1720,7 +1749,7 @@ async fn l_api_et_le_connecteur_suivent_les_cinq_niveaux() {
         .api(
             Method::PATCH,
             &format!("/api/v1/folders/{math}"),
-            Some(json!({ "space": "taff", "parent": other })),
+            Some(json!({ "space": "entreprise", "parent": other })),
             t,
         )
         .await;
@@ -1735,16 +1764,25 @@ async fn l_api_et_le_connecteur_suivent_les_cinq_niveaux() {
         .api(
             Method::PATCH,
             &format!("/api/v1/folders/{chapitre}"),
-            Some(json!({ "space": "taff", "parent": other })),
+            Some(json!({ "space": "entreprise", "parent": other })),
             t,
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{moved}");
     assert_eq!(moved["parent"], other);
-    assert_eq!(folder_place(&app, corriges).await, (taff, Some(exercices)));
+    assert_eq!(
+        folder_place(&app, corriges).await,
+        (entreprise, Some(exercices))
+    );
 
     // La liste du connecteur donne chaque parent.
-    let result = mcp_call(&app, &tk, "lister_dossiers", json!({ "space": "taff" })).await;
+    let result = mcp_call(
+        &app,
+        &tk,
+        "lister_dossiers",
+        json!({ "space": "entreprise" }),
+    )
+    .await;
     let text = result["content"][0]["text"].as_str().unwrap();
     let list: serde_json::Value = serde_json::from_str(text).unwrap();
     let parents: Vec<(i64, Option<i64>)> = list
@@ -1762,12 +1800,12 @@ async fn deplacer_un_dossier_avec_tous_ses_niveaux() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     alice.post("/space", &[("slug", "ecole")]).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     let [math, analyse, chapitre, exercices, corriges] = deep_chain(&app, &mut alice).await;
-    let projet = in_space(&app, &mut alice, taff, "Projet").await;
+    let projet = in_space(&app, &mut alice, entreprise, "Projet").await;
     let lot = in_folder(&app, &mut alice, projet, "Lot A").await;
 
     // La fenêtre d'Analyse (lui et trois étages en dessous : hauteur 4) : les
@@ -1793,10 +1831,10 @@ async fn deplacer_un_dossier_avec_tous_ses_niveaux() {
 
     // Analyse ne tient pas dans Lot A (Corrigés descendrait au 6e niveau) :
     // refus dit, rien ne bouge.
-    let page = move_folder(&mut alice, analyse, taff, Some(lot)).await;
+    let page = move_folder(&mut alice, analyse, entreprise, Some(lot)).await;
     assert!(
         page.contains(
-            "Cinq niveaux de dossiers au plus : « Analyse » et ses sous-dossiers ne tiennent pas dans « Taff / Projet / Lot A »."
+            "Cinq niveaux de dossiers au plus : « Analyse » et ses sous-dossiers ne tiennent pas dans « Entreprise / Projet / Lot A »."
         ),
         "{page}"
     );
@@ -1810,15 +1848,27 @@ async fn deplacer_un_dossier_avec_tous_ses_niveaux() {
     assert_eq!(folder_place(&app, corriges).await, (ecole, Some(exercices)));
 
     // Dans Projet, il tient tout juste (1 + 4 = 5) : il y va avec ses niveaux.
-    let page = move_folder(&mut alice, analyse, taff, Some(projet)).await;
-    assert!(page.contains("Dossier « Analyse » déplacé dans « Taff / Projet »"));
-    assert_eq!(folder_place(&app, analyse).await, (taff, Some(projet)));
-    assert_eq!(folder_place(&app, chapitre).await, (taff, Some(analyse)));
-    assert_eq!(folder_place(&app, corriges).await, (taff, Some(exercices)));
+    let page = move_folder(&mut alice, analyse, entreprise, Some(projet)).await;
+    assert!(page.contains("Dossier « Analyse » déplacé dans « Entreprise / Projet »"));
+    assert_eq!(
+        folder_place(&app, analyse).await,
+        (entreprise, Some(projet))
+    );
+    assert_eq!(
+        folder_place(&app, chapitre).await,
+        (entreprise, Some(analyse))
+    );
+    assert_eq!(
+        folder_place(&app, corriges).await,
+        (entreprise, Some(exercices))
+    );
     // Et Chapitre 1 (hauteur 3) tient dans Lot A, au 2e niveau (2 + 3 = 5).
-    move_folder(&mut alice, chapitre, taff, Some(lot)).await;
-    assert_eq!(folder_place(&app, chapitre).await, (taff, Some(lot)));
-    assert_eq!(folder_place(&app, corriges).await, (taff, Some(exercices)));
+    move_folder(&mut alice, chapitre, entreprise, Some(lot)).await;
+    assert_eq!(folder_place(&app, chapitre).await, (entreprise, Some(lot)));
+    assert_eq!(
+        folder_place(&app, corriges).await,
+        (entreprise, Some(exercices))
+    );
 }
 
 #[tokio::test]
@@ -1826,9 +1876,9 @@ async fn changer_d_espace_emmene_tous_les_niveaux() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     alice.post("/space", &[("slug", "ecole")]).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     let chain = deep_chain(&app, &mut alice).await;
     // Une note et un fichier à chaque niveau.
@@ -1842,19 +1892,19 @@ async fn changer_d_espace_emmene_tous_les_niveaux() {
         assert!(sent.status.is_success(), "{}", sent.body);
     }
 
-    // Math part dans Taff : tout le suit, jusqu'en bas.
-    let page = move_folder(&mut alice, chain[0], taff, None).await;
-    assert!(page.contains("Dossier « Math » déplacé dans « Taff »"));
+    // Math part dans Entreprise : tout le suit, jusqu'en bas.
+    let page = move_folder(&mut alice, chain[0], entreprise, None).await;
+    assert!(page.contains("Dossier « Math » déplacé dans « Entreprise »"));
     for (level, id) in chain.into_iter().enumerate() {
         let n = level + 1;
-        assert_eq!(folder_place(&app, id).await.0, taff, "dossier {n}");
+        assert_eq!(folder_place(&app, id).await.0, entreprise, "dossier {n}");
         assert_eq!(
             place_of(&app, "notes", &format!("Note {n}")).await,
-            (taff, Some(id))
+            (entreprise, Some(id))
         );
         assert_eq!(
             place_of(&app, "files", &format!("niveau{n}.pdf")).await,
-            (taff, Some(id))
+            (entreprise, Some(id))
         );
     }
     // École n'a plus rien.
@@ -2071,30 +2121,36 @@ async fn supprimer_un_espace_garde_les_cinq_niveaux() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     alice.post("/space", &[("slug", "ecole")]).await;
-    let (ecole, taff) = (
+    let (ecole, entreprise) = (
         app.space_id(ALICE, "ecole").await,
-        app.space_id(ALICE, "taff").await,
+        app.space_id(ALICE, "entreprise").await,
     );
     let chain = deep_chain(&app, &mut alice).await;
     let exo = note(&mut alice, "Exo").await;
     range_note(&mut alice, exo, ecole, chain[4]).await;
 
-    // École supprimé, son contenu va dans Taff : chaque dossier garde son
+    // École supprimé, son contenu va dans Entreprise : chaque dossier garde son
     // niveau, le plus profond reste au 5e.
-    alice.post("/space", &[("slug", "taff")]).await;
+    alice.post("/space", &[("slug", "entreprise")]).await;
     let deleted = alice
         .post(
             &format!("/settings/spaces/{ecole}/delete"),
-            &[("content", "move"), ("target", &taff.to_string())],
+            &[("content", "move"), ("target", &entreprise.to_string())],
         )
         .await;
     assert_eq!(deleted.status, StatusCode::SEE_OTHER, "{}", deleted.body);
-    assert_eq!(folder_place(&app, chain[0]).await, (taff, None));
+    assert_eq!(folder_place(&app, chain[0]).await, (entreprise, None));
     for pair in chain.windows(2) {
-        assert_eq!(folder_place(&app, pair[1]).await, (taff, Some(pair[0])));
+        assert_eq!(
+            folder_place(&app, pair[1]).await,
+            (entreprise, Some(pair[0]))
+        );
     }
-    assert_eq!(place_of(&app, "notes", "Exo").await, (taff, Some(chain[4])));
-    // Et la limite vaut toujours dans Taff : pas de 6e niveau.
+    assert_eq!(
+        place_of(&app, "notes", "Exo").await,
+        (entreprise, Some(chain[4]))
+    );
+    // Et la limite vaut toujours dans Entreprise : pas de 6e niveau.
     let refused = alice
         .post(
             "/folders",
