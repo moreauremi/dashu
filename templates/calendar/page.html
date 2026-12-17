@@ -37,6 +37,7 @@
 
 {% if !has_items %}
 <div class="empty-state">
+  {{ crate::assets::icon("calendar")|safe }}
   <p>Aucun agenda dans l'espace {{ shell.active.name }}</p>
   <div class="cta-row">
     <a class="btn btn-primary" href="{{ new_href }}">Ajouter un événement</a>
