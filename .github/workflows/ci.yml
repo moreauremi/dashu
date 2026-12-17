@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.detecter.outputs.code }}
+      rust: ${{ steps.detecter.outputs.rust }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,7 +56,7 @@ jobs:
           AVANT: ${{ github.event.before }}
           EVENEMENT: ${{ github.event_name }}
         run: |
-          code=true
+          code=true rust=true
           if [ "$GITHUB_REF" = refs/heads/v1 ]; then
             AVANT=$(git rev-parse -q --verify 'refs/tags/canal-v1^{commit}' || true)
           fi
@@ -65,7 +66,7 @@ jobs:
             fichiers=$(git diff --no-renames --name-only "$AVANT" "$GITHUB_SHA")
             echo "$fichiers"
             if [ -n "$fichiers" ]; then
-              code=false
+              code=false rust=false
               while IFS= read -r f; do
                 case "$f" in
                   tests/deploy/*) code=true ;;
@@ -74,13 +75,25 @@ jobs:
                   *.md) ;;
                   *) code=true ;;
                 esac
+                # Le job `rust` ne saute que si tous les fichiers changés sont
+                # des *.md à la racine : les tests (tests/*.rs) le concernent.
+                case "$f" in
+                  */*) rust=true ;;
+                  *.md) ;;
+                  *) rust=true ;;
+                esac
               done <<<"$fichiers"
             fi
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          echo "rust=$rust" | tee -a "$GITHUB_OUTPUT"
 
   rust:
     name: fmt, clippy, tests
+    # Sauté pour un commit qui ne change que des *.md à la racine : sauté, il
+    # saute aussi `demo` ; `publier` l'est déjà (binaires sauté).
+    needs: changements
+    if: needs.changements.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
