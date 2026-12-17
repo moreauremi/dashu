@@ -270,3 +270,39 @@ async fn les_outils_mcp_de_l_agenda() {
     let sources = ok(call("lister_sources_agenda", json!({})).await);
     assert_eq!(sources, json!([]));
 }
+
+#[tokio::test]
+async fn rafraichir_l_agenda_par_l_api_ne_touche_que_les_sources_du_compte() {
+    let app = TestApp::new().await;
+    let tk = token(&app, ALICE, "Script").await;
+    let (status, _) = app
+        .api(
+            Method::POST,
+            "/api/v1/calendar/sources",
+            Some(json!({ "name": "Pronote", "space": "ecole",
+                         "url": "https://agenda.example.invalid/ical/Edt.ics" })),
+            Some(&tk),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, _) = app
+        .api(Method::POST, "/api/v1/calendar/refresh", None, None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // L'adresse n'existe pas : la source d'Alice est tentée, et l'échec compté.
+    let (status, out) = app
+        .api(Method::POST, "/api/v1/calendar/refresh", None, Some(&tk))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+    assert_eq!(out, json!({ "sources": 1, "failures": 1 }));
+
+    // Bob n'a aucune source : rien n'est tenté pour lui.
+    let bob = token(&app, BOB, "Bob").await;
+    let (status, out) = app
+        .api(Method::POST, "/api/v1/calendar/refresh", None, Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(out, json!({ "sources": 0, "failures": 0 }));
+}

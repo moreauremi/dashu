@@ -855,6 +855,31 @@ async fn reglage_dans_reglages_instance() {
 }
 
 #[tokio::test]
+async fn bob_ne_retire_pas_le_portfolio_de_l_instance() {
+    let fake = fake_pilot().await;
+    let app = TestApp::by_wizard().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let response = alice
+        .post(
+            "/settings/instance/portfolio",
+            &[("url", &fake.base), ("token", TOKEN)],
+        )
+        .await;
+    after(&mut alice, response).await;
+    let restarted = app.restarted(&[]).await;
+    assert!(restarted.state.config.portfolio.is_some());
+
+    let mut bob = restarted.logged_in(BOB).await;
+    let response = bob.post("/settings/instance/portfolio/remove", &[]).await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    let again = restarted.restarted(&[]).await;
+    assert!(
+        again.state.config.portfolio.is_some(),
+        "le réglage d'Alice reste"
+    );
+}
+
+#[tokio::test]
 async fn variables_d_environnement() {
     let fake = fake_pilot().await;
     let app = TestApp::by_wizard().await;

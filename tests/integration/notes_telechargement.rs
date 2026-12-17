@@ -6,8 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::common::{ALICE, BOB, TestApp, between, note_id};
-use axum::http::StatusCode;
+use crate::common::{ALICE, API_TOKEN, BOB, TestApp, between, note_id};
+use axum::http::{Method, StatusCode};
 use dashu::tools::{Conversion, JobSpec, Media, Task, worker};
 
 /// Une note d'Alice, avec son titre et son texte.
@@ -278,4 +278,39 @@ async fn sans_service_de_conversion_seulement_le_markdown() {
         alice.get(&format!("/notes/{id}/download.md")).await.status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn le_pdf_de_l_api_demande_un_jeton_et_le_bon_compte() {
+    let app = TestApp::new().await;
+    let id = note(&app, "Réseaux", "# Partie 1\n\nTexte.").await;
+    let (worker, _) = fake_worker(app.work_dir.clone(), fake_pdf);
+    let path = format!("/api/v1/notes/{id}/download.pdf");
+
+    let (status, ..) = app.api_bytes(Method::GET, &path, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, headers, bytes) = app
+        .api_bytes(Method::GET, &path, None, Some(API_TOKEN))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    assert_eq!(bytes, b"%PDF-1.7 faux");
+
+    let mut bob = app.logged_in(BOB).await;
+    let created = bob
+        .post("/settings/tokens", &[("name", "Bob"), ("duree", "90")])
+        .await;
+    let bob_token = between(
+        &created.body,
+        "id=\"new-token\" type=\"text\" value=\"",
+        "\"",
+    )
+    .expect("jeton affiché")
+    .to_string();
+    let (status, ..) = app
+        .api_bytes(Method::GET, &path, None, Some(&bob_token))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    worker.abort();
 }

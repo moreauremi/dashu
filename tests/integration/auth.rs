@@ -598,3 +598,58 @@ async fn theme_enregistre_par_utilisateur() {
     let mut bob = app.logged_in(BOB).await;
     assert!(bob.get("/").await.body.contains("<html lang=\"fr\">"));
 }
+
+#[tokio::test]
+async fn delier_google_ne_touche_que_son_compte_et_exige_un_mot_de_passe() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    for (email, sub) in [(ALICE, "sub-alice"), (BOB, "sub-bob")] {
+        sqlx::query("UPDATE users SET google_sub = ? WHERE email = ?")
+            .bind(sub)
+            .bind(email)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    let sub_of = |email: &'static str| {
+        let db = app.state.db.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT google_sub FROM users WHERE email = ?")
+                .bind(email)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+
+    let response = alice.post("/settings/google/unlink", &[]).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(sub_of(ALICE).await, None);
+    assert_eq!(sub_of(BOB).await.as_deref(), Some("sub-bob"));
+
+    // Sans mot de passe, Google est le seul moyen d'entrer : le lien reste.
+    sqlx::query("UPDATE users SET password_hash = NULL WHERE email = ?")
+        .bind(BOB)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let response = bob.post("/settings/google/unlink", &[]).await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(sub_of(BOB).await.as_deref(), Some("sub-bob"));
+}
+
+#[tokio::test]
+async fn le_depart_de_la_connexion_google() {
+    // Google non configuré : l'adresse n'existe pas.
+    let app = TestApp::new().await;
+    assert_eq!(
+        app.client().get("/auth/google").await.status,
+        StatusCode::NOT_FOUND
+    );
+    // Configuré mais injoignable : retour à la connexion avec un message, sans panique.
+    let app = TestApp::with_google("http://127.0.0.1:1").await;
+    let response = app.client().get("/auth/google").await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    assert_eq!(response.location(), "/login?e=google");
+}

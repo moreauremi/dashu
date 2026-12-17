@@ -995,3 +995,36 @@ async fn le_detail_regle_la_repetition() {
     assert_eq!(stored(&app).await, None);
     assert_eq!(copies(&app, "Arroser les plantes").await.len(), 2);
 }
+
+#[tokio::test]
+async fn bob_ne_deplace_pas_la_tache_d_alice_et_alice_ne_vise_pas_l_espace_de_bob() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let id = add_task(&app, ecole, "Secret d'Alice", None).await;
+    let bob_space = app.space_id(BOB, "perso").await.to_string();
+    let space_of = |id: i64| {
+        let db = app.state.db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT space_id FROM tasks WHERE id = ?")
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+
+    let response = bob
+        .post(&format!("/tasks/{id}/move"), &[("space_id", &bob_space)])
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(space_of(id).await, ecole, "la tâche n'a pas bougé");
+
+    // Un espace qui n'est pas le sien n'est pas une destination.
+    let response = alice
+        .post(&format!("/tasks/{id}/move"), &[("space_id", &bob_space)])
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND);
+    assert_eq!(space_of(id).await, ecole);
+}

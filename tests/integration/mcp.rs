@@ -466,3 +466,17 @@ async fn une_note_modifiee_par_mcp_pendant_l_edition_n_est_pas_ecrasee() {
     let read = payload(&call(&app, &token, "lire_note", json!({ "id": id })).await);
     assert_eq!(read["body_md"], "Départ\n\nAjout de Claude");
 }
+
+#[tokio::test]
+async fn get_et_delete_sur_mcp_repondent_405_avec_allow_post() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let token = create_token(&mut alice, "Claude").await;
+    for method in [Method::GET, Method::DELETE] {
+        let (status, headers, _) = app
+            .api_bytes(method.clone(), "/mcp", None, Some(&token))
+            .await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method}");
+        assert_eq!(headers["allow"], "POST", "{method}");
+    }
+}
