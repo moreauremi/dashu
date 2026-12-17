@@ -6,6 +6,7 @@
 //! dans les logs, ni dans les messages d'erreur, ni en entier dans l'interface.
 
 use std::net::IpAddr;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use sqlx::SqlitePool;
@@ -18,6 +19,17 @@ use crate::time;
 /// Taille maximale d'un flux (un an d'emploi du temps pèse quelques centaines de Ko).
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const HOUR: Duration = Duration::from_secs(3600);
+
+/// Client des flux iCal. Aucune redirection suivie : `validate_url` ne voit
+/// que l'URL saisie, un 3xx mènerait sinon vers le réseau local (SSRF).
+static ICAL_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(20))
+        .user_agent(concat!("dashu/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .expect("client HTTP des flux iCal")
+});
 
 /// Lance la synchro horaire de toutes les sources.
 pub fn spawn_hourly(state: AppState) {
@@ -53,7 +65,7 @@ async fn sync_all(state: &AppState) {
 /// l'erreur est enregistrée sur la source pour être affichée.
 pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<usize, String> {
     let now = time::now();
-    let result = match fetch(&state.http, url).await {
+    let result = match fetch(&ICAL_HTTP, url).await {
         Ok(text) => ical::parse(&text),
         Err(error) => Err(error),
     };
@@ -135,6 +147,9 @@ async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, String> {
         .await
         .map_err(describe)?;
 
+    if response.status().is_redirection() {
+        return Err("le serveur a répondu une redirection".into());
+    }
     if !response.status().is_success() {
         return Err(format!(
             "le serveur a répondu {}",
@@ -158,8 +173,6 @@ fn describe(error: reqwest::Error) -> String {
         "le serveur n'a pas répondu à temps".into()
     } else if error.is_connect() {
         "serveur injoignable".into()
-    } else if error.is_redirect() {
-        "trop de redirections".into()
     } else {
         "erreur réseau pendant le téléchargement".into()
     }

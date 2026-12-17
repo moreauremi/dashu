@@ -267,6 +267,67 @@ async fn synchro_en_echec_le_cache_reste_affiche() {
 }
 
 #[tokio::test]
+async fn synchro_ne_suit_pas_les_redirections() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let app = TestApp::new().await;
+    let source_id = import_fixture(&app, "perso").await;
+
+    // Un flux « public » qui renvoie vers une adresse interne (SSRF).
+    let hits = Arc::new(AtomicUsize::new(0));
+    let seen = hits.clone();
+    let router = axum::Router::new()
+        .route(
+            "/feed.ics",
+            axum::routing::get(|| async {
+                (
+                    StatusCode::FOUND,
+                    [(axum::http::header::LOCATION, "/interne.ics")],
+                )
+            }),
+        )
+        .route(
+            "/interne.ics",
+            axum::routing::get(move || {
+                let seen = seen.clone();
+                async move {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                    FIXTURE
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+
+    let error = sync::sync_source(&app.state, source_id, &format!("{origin}/feed.ics"))
+        .await
+        .expect_err("une redirection doit faire échouer la synchro");
+    assert_eq!(error, "le serveur a répondu une redirection");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "la cible a été appelée");
+
+    // L'échec est noté sur la source, sans l'URL ; le cache reste en place.
+    let last_error: Option<String> =
+        sqlx::query_scalar("SELECT last_error FROM calendar_sources WHERE id = ?")
+            .bind(source_id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        last_error.as_deref(),
+        Some("le serveur a répondu une redirection")
+    );
+    let cached: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM calendar_events WHERE source_id = ?")
+            .bind(source_id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(cached, 14);
+}
+
+#[tokio::test]
 async fn ajout_d_une_source_url_validee() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
