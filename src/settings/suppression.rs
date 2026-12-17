@@ -467,6 +467,8 @@ async fn erase_in_db(
     if gone != 1 {
         return Err(AppError::Forbidden);
     }
+    // Les mots de ses notes quittent aussi l'index de recherche.
+    crate::notes::cle::compacter_index(&mut tx).await?;
     tx.commit().await?;
     Ok((keys, listed, google_token))
 }

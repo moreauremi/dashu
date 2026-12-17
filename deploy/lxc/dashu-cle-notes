@@ -4,55 +4,113 @@
 # ses sauvegardes chiffrées sont illisibles. dashu la crée au premier
 # démarrage (/var/lib/dashu/cle-notes, lisible par dashu seul).
 #
-#   dashu-cle-notes sauver    copie la clé sur le second disque, à côté des
-#                             sauvegardes de la base (lisible par root seul).
-#                             Une copie différente n'est jamais remplacée
-#                             (elle ouvre peut-être d'anciennes sauvegardes) :
-#                             la nouvelle est gardée à côté, datée.
-#   dashu-cle-notes remettre  remet la copie en place quand la clé manque
-#                             (disque perdu, conteneur refait). Une clé
-#                             présente n'est jamais remplacée.
+#   dashu-cle-notes sauver        copie la clé dans /var/backups/dashu-cle
+#                                 (dossier de root, 700). Une copie différente
+#                                 n'est jamais remplacée (elle ouvre peut-être
+#                                 d'anciennes sauvegardes) : la nouvelle est
+#                                 gardée à côté, datée.
+#   dashu-cle-notes pour <base>   met en place la clé qui ouvre les notes de
+#                                 cette base : celle en place, sinon la copie
+#                                 la plus récente qui l'ouvre (la clé en place
+#                                 est d'abord sauvée). Aucune : code 1, rien
+#                                 n'est touché.
+#
+# Une clé est toujours 64 caractères hexadécimaux : tout autre contenu, et tout
+# lien symbolique (clé, copie ou dossier), est refusé ; ce qui est écrit est le
+# contenu validé, jamais une copie du fichier.
 #
 # Appelée par dashu-backup (chaque nuit, avant la base), dashu-update (avant
-# l'instantané de la base) et dashu-restore. DASHU_CLE_NOTES,
-# DASHU_BACKUP_DIR et DASHU_PROPRIETAIRE (vide : pas de changement de
-# propriétaire) servent aux tests (tests/deploy/cle-notes.sh).
+# l'instantané et après la mise à jour), install.sh et dashu-restore.
+# DASHU_CLE_NOTES, DASHU_CLE_DIR, DASHU_PROPRIETAIRE (vide : pas de changement
+# de propriétaire) et DASHU_BIN servent aux tests (tests/deploy/cle-notes.sh).
 set -euo pipefail
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
 
 CLE="${DASHU_CLE_NOTES:-/var/lib/dashu/cle-notes}"
-DIR="${DASHU_BACKUP_DIR:-/var/backups/dashu}"
+DIR="${DASHU_CLE_DIR:-/var/backups/dashu-cle}"
 PROPRIETAIRE="${DASHU_PROPRIETAIRE-dashu}"
+DASHU="${DASHU_BIN:-/usr/local/bin/dashu}"
+
+# Le contenu d'une clé valide (fichier ordinaire, 64 caractères hexadécimaux).
+lire() {
+  local contenu
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  contenu="$(cat -- "$1")" || return 1
+  [[ "$contenu" =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s' "$contenu"
+}
+
+# Écrit une clé validée ($1) dans $2 (propriétaire $3), jamais par un lien.
+ecrire() {
+  if [ -L "$2" ]; then
+    echo "$2 est un lien symbolique : rien n'est écrit." >&2
+    return 1
+  fi
+  if [ -n "${3:-}" ]; then
+    printf '%s\n' "$1" | install -o "$3" -g "$3" -m 600 /dev/stdin "$2"
+  else
+    printf '%s\n' "$1" | install -m 600 /dev/stdin "$2"
+  fi
+}
+
+# Les copies, la plus récente d'abord.
+copies() {
+  find "$DIR" -maxdepth 1 -type f -name 'cle-notes*' -printf '%T@ %p\n' 2>/dev/null |
+    sort -rn | cut -d' ' -f2-
+}
+
+sauver() {
+  local contenu f copie
+  [ -e "$CLE" ] || [ -L "$CLE" ] || return 0
+  contenu="$(lire "$CLE")" || {
+    echo "$CLE n'est pas une clé des notes (lien, ou pas 64 caractères hexadécimaux) : rien n'est copié." >&2
+    return 1
+  }
+  if [ -L "$DIR" ]; then
+    echo "$DIR est un lien symbolique : rien n'est copié." >&2
+    return 1
+  fi
+  mkdir -p "$DIR"
+  chmod 700 "$DIR"
+  for f in $(copies); do
+    [ "$(lire "$f" || true)" = "$contenu" ] && return 0
+  done
+  copie="$DIR/cle-notes"
+  if [ -e "$copie" ] || [ -L "$copie" ]; then copie="$DIR/cle-notes-$(date +%F_%H%M%S)"; fi
+  ecrire "$contenu" "$copie"
+  echo "Clé des notes copiée : $copie"
+}
 
 case "${1:-}" in
   sauver)
-    [ -f "$CLE" ] || exit 0
-    for f in "$DIR"/cle-notes*; do
-      [ -f "$f" ] && cmp -s "$CLE" "$f" && exit 0
-    done
-    COPIE="$DIR/cle-notes"
-    [ -e "$COPIE" ] && COPIE="$DIR/cle-notes-$(date +%F_%H%M%S)"
-    install -m 600 "$CLE" "$COPIE"
-    echo "Clé des notes copiée : $COPIE"
+    sauver
     ;;
-  remettre)
-    if [ -f "$CLE" ]; then
-      echo "Clé des notes déjà en place : rien n'est remplacé."
-      exit 0
-    fi
-    if [ ! -f "$DIR/cle-notes" ]; then
-      echo "Aucune copie de la clé des notes dans $DIR : les notes chiffrées restent illisibles." >&2
+  pour)
+    BASE="${2:-}"
+    [ -f "$BASE" ] || { echo "Usage : dashu-cle-notes pour <base>" >&2; exit 2; }
+    if [ -L "$CLE" ]; then
+      echo "$CLE est un lien symbolique : rien n'est remplacé." >&2
       exit 1
     fi
-    if [ -n "$PROPRIETAIRE" ]; then
-      install -o "$PROPRIETAIRE" -g "$PROPRIETAIRE" -m 600 "$DIR/cle-notes" "$CLE"
-    else
-      install -m 600 "$DIR/cle-notes" "$CLE"
+    # Une base sans note chiffrée s'ouvre même sans clé : dashu en créera une.
+    if "$DASHU" cle-notes verifier "$BASE" "$CLE" 2>/dev/null; then
+      echo "La clé des notes en place convient à cette base."
+      exit 0
     fi
-    echo "Clé des notes remise en place depuis $DIR/cle-notes."
+    for f in $(copies); do
+      contenu="$(lire "$f")" || continue
+      "$DASHU" cle-notes verifier "$BASE" "$f" 2>/dev/null || continue
+      sauver >/dev/null
+      ecrire "$contenu" "$CLE" "$PROPRIETAIRE"
+      echo "Clé des notes remise en place depuis $f."
+      exit 0
+    done
+    echo "Aucune clé des notes (ni $CLE, ni une copie de $DIR) n'ouvre cette base : rien n'est remplacé." >&2
+    echo "Remets la clé gardée hors du serveur dans $CLE (README « Clé des notes »), puis recommence." >&2
+    exit 1
     ;;
   *)
-    echo "Usage : dashu-cle-notes sauver | remettre" >&2
+    echo "Usage : dashu-cle-notes sauver | pour <base>" >&2
     exit 2
     ;;
 esac

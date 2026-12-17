@@ -555,6 +555,9 @@ installer_services() {
     }
   fi
   info "dashu répond sur la machine (127.0.0.1:3000)."
+  # dashu a créé la clé des notes à son démarrage : copiée tout de suite.
+  /usr/local/sbin/dashu-cle-notes sauver >/dev/null ||
+    warn "Clé des notes non copiée : lance dashu-cle-notes sauver (README « Clé des notes »)."
 }
 
 # Crée le compte (ou change son mot de passe) avec le mot de passe donné.

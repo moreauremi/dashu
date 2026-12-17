@@ -10,7 +10,10 @@ UPDATE notes SET encrypted = 0;
 
 -- L'index de recherche ne peut plus lire le texte dans `notes` : il devient
 -- un index sans contenu (`content=''`), que dashu remplit avec le clair à
--- chaque écriture. Il garde les mots et leurs positions, pas le texte.
+-- chaque écriture. `detail = column` : il garde les mots de chaque note et
+-- leur colonne, pas leurs positions ; on ne peut donc pas y relire le texte
+-- dans l'ordre (les recherches par phrase ne marchent plus : dashu n'en fait
+-- pas, chaque mot est cherché seul, `notes::fts_query`).
 -- `contentless_delete` : une note supprimée (même en cascade) en sort par un
 -- simple DELETE, sans redonner ses mots. Le démarrage le remplit de nouveau.
 DROP TRIGGER notes_fts_insert;
@@ -22,6 +25,7 @@ CREATE VIRTUAL TABLE notes_fts USING fts5 (
     body_md,
     content = '',
     contentless_delete = 1,
+    detail = column,
     tokenize = 'unicode61 remove_diacritics 2'
 );
 CREATE TRIGGER notes_fts_delete AFTER DELETE ON notes BEGIN

@@ -169,12 +169,13 @@ systemctl is-enabled --quiet dashu-backup.timer || fail "sauvegarde nocturne non
 # Page Confidentialité : « journaux techniques : 14 jours ».
 grep -qx 'MaxRetentionSec=14day' /etc/systemd/journald.conf.d/dashu.conf || fail "durée des journaux (journald) non réglée par install.sh"
 # Clé des notes : créée par dashu au premier démarrage, lisible par lui seul,
-# copiée sur le disque des sauvegardes (root seul ; dashu-backup le fait
+# copiée dans /var/backups/dashu-cle (root seul ; dashu-backup le refait
 # chaque nuit, voir tests/deploy/cle-notes.sh).
 [ "$(stat -c '%a %U' /var/lib/dashu/cle-notes)" = "600 dashu" ] || fail "clé des notes absente ou mal protégée"
-dashu-cle-notes sauver >/dev/null
-cmp -s /var/lib/dashu/cle-notes /var/backups/dashu/cle-notes || fail "dashu-cle-notes ne copie pas la clé des notes"
-[ "$(stat -c '%a %U' /var/backups/dashu/cle-notes)" = "600 root" ] || fail "copie de la clé mal protégée"
+# install.sh l'a déjà copiée, sans attendre la nuit.
+cmp -s /var/lib/dashu/cle-notes /var/backups/dashu-cle/cle-notes || fail "install.sh ne copie pas la clé des notes"
+[ "$(stat -c '%a %U' /var/backups/dashu-cle/cle-notes)" = "600 root" ] || fail "copie de la clé mal protégée"
+[ "$(stat -c '%a %U' /var/backups/dashu-cle)" = "700 root" ] || fail "dossier des copies de la clé ouvert"
 for s in dashu-update dashu-backup dashu-restore dashu-cle-notes dashu-admin dashu-compte dashu-quota dashu-tools dashu-validation; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done

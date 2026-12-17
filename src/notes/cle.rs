@@ -13,8 +13,9 @@
 //! sinon il refuse de démarrer, au lieu de créer une clé qui ne déchiffrerait
 //! rien. Perdre ce fichier, c'est perdre les notes (README, « Clé des notes »).
 //!
-//! La recherche passe par un index FTS5 sans contenu (`content=''`) : il garde
-//! les mots, pas le texte. Extraits et surlignage se font après déchiffrement
+//! La recherche passe par un index FTS5 sans contenu (`content=''`,
+//! `detail=column`) : il garde les mots de chaque note, sans leur ordre ni le
+//! texte. Extraits et surlignage se font après déchiffrement
 //! (`notes::surligner`, `notes::extrait`).
 
 use std::path::{Path, PathBuf};
@@ -173,44 +174,91 @@ pub fn chemin(fichier: Option<String>, base: &Path) -> PathBuf {
 /// qu'elle ouvre les notes chiffrées de la base. Les messages ne contiennent
 /// que le chemin du fichier, jamais la clé.
 pub async fn charger(chemin: &Path, db: &SqlitePool) -> anyhow::Result<CleNotes> {
-    // Une note chiffrée non vide, pour vérifier la clé.
-    let temoin: Option<(i64, String, String)> = sqlx::query_as(
-        "SELECT id, title, body_md FROM notes WHERE encrypted = 1 AND (title != '' OR body_md != '') LIMIT 1",
-    )
-    .fetch_optional(db)
-    .await?;
+    let mut conn = db.acquire().await?;
+    let temoin = temoin(&mut conn).await?;
     let cle = if chemin.exists() {
-        let texte = std::fs::read_to_string(chemin)
-            .with_context(|| format!("lecture de la clé des notes {}", chemin.display()))?;
-        let mut octets = [0u8; 32];
-        let hex = texte.trim();
-        let valide = hex.len() == 64
-            && hex.is_ascii()
-            && (0..32).all(|i| match u8::from_str_radix(&hex[2 * i..2 * i + 2], 16) {
-                Ok(o) => {
-                    octets[i] = o;
-                    true
-                }
-                Err(_) => false,
-            });
-        if !valide {
-            bail!(
-                "{} : clé des notes mal formée (64 caractères hexadécimaux attendus)",
-                chemin.display()
-            );
-        }
-        CleNotes::depuis_octets(octets)
+        lire(chemin)?
     } else {
         if temoin.is_some() {
             bail!(
                 "clé des notes absente ({}) alors que la base contient des notes chiffrées : \
                  sans elle, elles sont illisibles. Remets la copie sauvegardée \
-                 (/var/backups/dashu/cle-notes, README « Clé des notes ») ; dashu n'en crée pas une autre.",
+                 (/var/backups/dashu-cle, README « Clé des notes ») ; dashu n'en crée pas une autre.",
                 chemin.display()
             );
         }
         creer(chemin)?
     };
+    verifier(&cle, temoin, chemin)?;
+    Ok(cle)
+}
+
+/// `dashu cle-notes verifier <base> <clé>` (dashu-restore) : la clé ouvre-t-elle
+/// les notes chiffrées de cette base ? Une base sans note chiffrée (d'avant
+/// 0050, ou vide) s'ouvre avec n'importe quelle clé, même absente. La base est
+/// ouverte en lecture seule : une sauvegarde n'est pas touchée.
+pub async fn ouvre_la_base(base: &Path, chemin: &Path) -> anyhow::Result<()> {
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(base)
+        .read_only(true)
+        .connect()
+        .await
+        .with_context(|| format!("ouverture de {}", base.display()))?;
+    let chiffree: bool = sqlx::query_scalar(
+        "SELECT count(*) > 0 FROM pragma_table_info('notes') WHERE name = 'encrypted'",
+    )
+    .fetch_one(&mut conn)
+    .await?;
+    let temoin = if chiffree {
+        temoin(&mut conn).await?
+    } else {
+        None
+    };
+    conn.close().await?;
+    if temoin.is_some() {
+        verifier(&lire(chemin)?, temoin, chemin)?;
+    }
+    Ok(())
+}
+
+/// Une note chiffrée non vide, pour vérifier la clé.
+async fn temoin(conn: &mut SqliteConnection) -> sqlx::Result<Option<(i64, String, String)>> {
+    sqlx::query_as(
+        "SELECT id, title, body_md FROM notes WHERE encrypted = 1 AND (title != '' OR body_md != '') LIMIT 1",
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+/// Lit le fichier de la clé : 64 caractères hexadécimaux.
+fn lire(chemin: &Path) -> anyhow::Result<CleNotes> {
+    let texte = std::fs::read_to_string(chemin)
+        .with_context(|| format!("lecture de la clé des notes {}", chemin.display()))?;
+    let mut octets = [0u8; 32];
+    let hex = texte.trim();
+    let valide = hex.len() == 64
+        && hex.is_ascii()
+        && (0..32).all(|i| match u8::from_str_radix(&hex[2 * i..2 * i + 2], 16) {
+            Ok(o) => {
+                octets[i] = o;
+                true
+            }
+            Err(_) => false,
+        });
+    if !valide {
+        bail!(
+            "{} : clé des notes mal formée (64 caractères hexadécimaux attendus)",
+            chemin.display()
+        );
+    }
+    Ok(CleNotes::depuis_octets(octets))
+}
+
+fn verifier(
+    cle: &CleNotes,
+    temoin: Option<(i64, String, String)>,
+    chemin: &Path,
+) -> anyhow::Result<()> {
     if let Some((id, title, body)) = temoin
         && (cle.titre(id, &title).is_err() || cle.texte(id, &body).is_err())
     {
@@ -220,7 +268,7 @@ pub async fn charger(chemin: &Path, db: &SqlitePool) -> anyhow::Result<CleNotes>
             chemin.display()
         );
     }
-    Ok(cle)
+    Ok(())
 }
 
 fn creer(chemin: &Path) -> anyhow::Result<CleNotes> {
@@ -319,8 +367,19 @@ pub async fn chiffrer_existantes(db: &SqlitePool) -> anyhow::Result<u64> {
     Ok(total)
 }
 
-/// VACUUM puis journal WAL vidé, pour que l'ancien clair ne reste pas dans
-/// les pages libres (les pages réécrites ensuite sont mises à zéro par
+/// Fusionne l'index de recherche en un seul segment : les mots d'une note
+/// supprimée ou réécrite n'y restent pas en attendant une fusion (FTS5 garde
+/// les anciens segments jusque-là). Après le chiffrement, la purge de la
+/// corbeille et la suppression d'un compte.
+pub async fn compacter_index(conn: &mut SqliteConnection) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO notes_fts (notes_fts) VALUES ('optimize')")
+        .execute(conn)
+        .await
+        .map(|_| ())
+}
+
+/// Index compacté, VACUUM puis journal WAL vidé, pour que l'ancien clair ne
+/// reste pas dans les pages libres (les pages réécrites ensuite sont mises à zéro par
 /// `secure_delete`, `db.rs`). Sur une connexion à part, aucune autre ouverte :
 /// VACUUM change le schéma, et les requêtes gardées par les connexions d'un
 /// pool échouent ensuite (« no such table », vu en test). Un échec (base plus
@@ -329,11 +388,14 @@ pub async fn chiffrer_existantes(db: &SqlitePool) -> anyhow::Result<u64> {
 pub async fn effacer_le_clair(database_url: &str) {
     let nettoyage = async {
         let mut conn = crate::db::options(database_url)?.connect().await?;
-        sqlx::query("VACUUM").execute(&mut conn).await?;
+        compacter_index(&mut conn).await?;
+        let vacuum = sqlx::query("VACUUM").execute(&mut conn).await;
+        // Le journal est vidé même si VACUUM échoue : il garde aussi du clair.
         sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
             .execute(&mut conn)
             .await?;
         conn.close().await?;
+        vacuum?;
         anyhow::Ok(())
     };
     if let Err(e) = nettoyage.await {

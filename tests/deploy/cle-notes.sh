@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Test de deploy/lxc/dashu-cle-notes, lancé par la CI (et à la main) : copie
-# de la clé des notes sur le disque des sauvegardes, jamais d'écrasement d'une
-# autre clé, remise en place quand elle manque. Tout se passe dans un dossier
+# de la clé des notes dans un dossier de root, jamais d'écrasement d'une autre
+# clé, ni lien ni contenu étranger, choix de la clé qui ouvre une base. Tout se passe dans un dossier
 # temporaire ; rien ne touche au système.
 set -euo pipefail
 
@@ -9,48 +9,95 @@ cd "$(dirname "$0")/../.."
 SCRIPT="$PWD/deploy/lxc/dashu-cle-notes"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-export DASHU_CLE_NOTES="$TMP/vif/cle-notes" DASHU_BACKUP_DIR="$TMP/sauvegardes" DASHU_PROPRIETAIRE=""
-mkdir -p "$TMP/vif" "$DASHU_BACKUP_DIR"
+export DASHU_CLE_NOTES="$TMP/vif/cle-notes" DASHU_CLE_DIR="$TMP/copies" DASHU_PROPRIETAIRE=""
+# Faux `dashu cle-notes verifier <base> <clé>` : une « base » est un fichier qui
+# contient la clé qui l'ouvre, ou « en clair » (aucune note chiffrée).
+export DASHU_BIN="$TMP/dashu"
+cat >"$DASHU_BIN" <<'FAUX'
+#!/usr/bin/env bash
+[ "$(cat "$3")" = "en clair" ] && exit 0
+[ -f "$4" ] && [ "$(cat "$4")" = "$(cat "$3")" ]
+FAUX
+chmod +x "$DASHU_BIN"
+mkdir -p "$TMP/vif"
+DIR="$DASHU_CLE_DIR"
 
 fail() { echo "ÉCHEC : $*" >&2; exit 1; }
 mode() { stat -c %a "$1"; }
+cle() { printf '%064d\n' "$1"; }
 
 # Pas encore de clé : rien à copier, sans erreur.
 "$SCRIPT" sauver
-[ -z "$(ls "$DASHU_BACKUP_DIR")" ] || fail "une copie sans clé"
+[ ! -e "$DIR" ] || fail "une copie sans clé"
 
-# La clé est copiée, lisible par son propriétaire seul ; une seconde fois, rien.
-printf '%064d\n' 1 >"$DASHU_CLE_NOTES"
+# La clé est copiée dans un dossier fermé (700), lisible par son propriétaire
+# seul ; une seconde fois, rien.
+cle 1 >"$DASHU_CLE_NOTES"
 "$SCRIPT" sauver >/dev/null
-cmp -s "$DASHU_CLE_NOTES" "$DASHU_BACKUP_DIR/cle-notes" || fail "clé non copiée"
-[ "$(mode "$DASHU_BACKUP_DIR/cle-notes")" = 600 ] || fail "copie lisible par d'autres"
+cmp -s "$DASHU_CLE_NOTES" "$DIR/cle-notes" || fail "clé non copiée"
+[ "$(mode "$DIR/cle-notes")" = 600 ] || fail "copie lisible par d'autres"
+[ "$(mode "$DIR")" = 700 ] || fail "dossier des copies ouvert"
 "$SCRIPT" sauver >/dev/null
-[ "$(ls "$DASHU_BACKUP_DIR" | wc -l)" = 1 ] || fail "copie en double"
+[ "$(ls "$DIR" | wc -l)" = 1 ] || fail "copie en double"
 
 # Une autre clé ne remplace jamais la copie : elle est gardée à côté, datée.
-printf '%064d\n' 2 >"$DASHU_CLE_NOTES"
+cle 2 >"$DASHU_CLE_NOTES"
 "$SCRIPT" sauver >/dev/null
-grep -q '0001$' "$DASHU_BACKUP_DIR/cle-notes" || fail "l'ancienne copie a été remplacée"
-ls "$DASHU_BACKUP_DIR"/cle-notes-* >/dev/null 2>&1 || fail "la nouvelle clé n'est pas gardée"
+grep -q '0001$' "$DIR/cle-notes" || fail "l'ancienne copie a été remplacée"
+ls "$DIR"/cle-notes-* >/dev/null 2>&1 || fail "la nouvelle clé n'est pas gardée"
 "$SCRIPT" sauver >/dev/null
-[ "$(ls "$DASHU_BACKUP_DIR" | wc -l)" = 2 ] || fail "nouvelle clé copiée deux fois"
+[ "$(ls "$DIR" | wc -l)" = 2 ] || fail "nouvelle clé copiée deux fois"
 
-# Remettre : jamais par-dessus une clé présente ; la copie revient si elle manque.
-"$SCRIPT" remettre >/dev/null
-grep -q '0002$' "$DASHU_CLE_NOTES" || fail "une clé présente a été remplacée"
+# Ni lien ni contenu étranger : un lien vers un fichier de root n'est pas
+# copié, un fichier qui n'est pas une clé non plus, un dossier lien est refusé.
+printf 'secret de root\n' >"$TMP/root"
+mv "$DASHU_CLE_NOTES" "$TMP/cle2"
+ln -s "$TMP/root" "$DASHU_CLE_NOTES"
+if "$SCRIPT" sauver 2>/dev/null; then fail "une clé lien est copiée"; fi
 rm "$DASHU_CLE_NOTES"
-"$SCRIPT" remettre >/dev/null
-cmp -s "$DASHU_CLE_NOTES" "$DASHU_BACKUP_DIR/cle-notes" || fail "clé non remise en place"
+cp "$TMP/root" "$DASHU_CLE_NOTES"
+if "$SCRIPT" sauver 2>/dev/null; then fail "un fichier qui n'est pas une clé est copié"; fi
+grep -rq 'secret de root' "$DIR" && fail "contenu étranger copié"
+mv "$TMP/cle2" "$DASHU_CLE_NOTES"
+mkdir "$TMP/ailleurs"
+if DASHU_CLE_DIR="$TMP/lien-dossier" bash -c 'ln -s "$0" "$DASHU_CLE_DIR"; "$1" sauver' "$TMP/ailleurs" "$SCRIPT" 2>/dev/null; then
+  fail "un dossier lien est accepté"
+fi
+[ -z "$(ls "$TMP/ailleurs")" ] || fail "copie écrite à travers un lien"
+
+# Pour une base : la clé en place si elle l'ouvre, rien ne change.
+cle 2 >"$TMP/base2"
+"$SCRIPT" pour "$TMP/base2" >/dev/null
+grep -q '0002$' "$DASHU_CLE_NOTES" || fail "clé en place remplacée sans raison"
+# Une base d'avant : la copie qui l'ouvre revient, la clé en place est gardée.
+cle 1 >"$TMP/base1"
+"$SCRIPT" pour "$TMP/base1" >/dev/null
+grep -q '0001$' "$DASHU_CLE_NOTES" || fail "la copie qui ouvre la base n'est pas remise"
 [ "$(mode "$DASHU_CLE_NOTES")" = 600 ] || fail "clé remise lisible par d'autres"
-rm "$DASHU_CLE_NOTES" "$DASHU_BACKUP_DIR"/cle-notes*
-if "$SCRIPT" remettre 2>/dev/null; then fail "remettre sans copie réussit"; fi
+grep -lq '0002$' "$DIR"/cle-notes* || fail "la clé remplacée n'est pas gardée"
+# Aucune clé ne l'ouvre : code 1, rien n'est touché ; un lien dans les copies
+# n'est jamais suivi.
+cle 3 >"$TMP/cle3"
+ln -s "$TMP/cle3" "$DIR/cle-notes-lien"
+cle 3 >"$TMP/base3"
+if "$SCRIPT" pour "$TMP/base3" 2>/dev/null; then fail "une base sans sa clé est acceptée"; fi
+grep -q '0001$' "$DASHU_CLE_NOTES" || fail "clé touchée alors qu'aucune n'ouvre la base"
+# Une base sans note chiffrée convient même sans clé (dashu en créera une).
+rm "$DASHU_CLE_NOTES"
+printf 'en clair\n' >"$TMP/base0"
+"$SCRIPT" pour "$TMP/base0" >/dev/null || fail "base en clair refusée"
+[ ! -e "$DASHU_CLE_NOTES" ] || fail "clé créée par le script"
+if "$SCRIPT" pour 2>/dev/null; then fail "pour sans base est accepté"; fi
 if "$SCRIPT" 2>/dev/null; then fail "une action vide est acceptée"; fi
 
 # Les scripts du serveur l'appellent : sauvegarde (avant la base), mise à
 # jour (avant l'instantané), restauration.
 grep -q 'dashu-cle-notes sauver' deploy/lxc/dashu-backup || fail "dashu-backup ne copie pas la clé"
 grep -q 'dashu-cle-notes sauver' deploy/lxc/dashu-update || fail "dashu-update ne copie pas la clé"
-grep -q 'dashu-cle-notes remettre' deploy/lxc/dashu-restore || fail "dashu-restore ne remet pas la clé"
+grep -q 'dashu-cle-notes pour "$FILE"' deploy/lxc/dashu-restore || fail "dashu-restore ne choisit pas la clé"
+grep -q 'dashu-cle-notes.*|| true' deploy/lxc/dashu-restore && fail "dashu-restore masque un échec de la clé"
+[ "$(grep -c '^ *sauver_cle$' deploy/lxc/dashu-update)" = 2 ] || fail "dashu-update ne copie pas la clé après la mise à jour"
+grep -q 'dashu-cle-notes sauver' deploy/lxc/install.sh || fail "install.sh ne copie pas la clé"
 [ "$(grep -n 'dashu-cle-notes sauver' deploy/lxc/dashu-backup | cut -d: -f1)" -lt \
   "$(grep -n 'dashu backup "\$DEST"' deploy/lxc/dashu-backup | cut -d: -f1)" ] ||
   fail "dashu-backup sauve la base avant la clé"

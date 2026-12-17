@@ -11,12 +11,14 @@ Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur
 ## Notes chiffrées au repos (17 décembre 2026)
 
 - [x] Titre et texte chiffrés (AES-256-GCM, données associées = note et champ) ; clé `cle-notes` à part de la base — tests `notes::cle::tests`, `notes_chiffrees::*`.
-- [x] Notes existantes chiffrées au démarrage, par lots, puis `VACUUM` ; base sans le clair (lecture brute du fichier) — `notes_chiffrees::les_notes_d_avant_sont_chiffrees_au_demarrage`.
+- [x] Notes existantes chiffrées au démarrage, par lots, puis index compacté et `VACUUM` ; ni la base (lecture brute du fichier) ni les blocs de l'index ne contiennent la phrase en clair — `notes_chiffrees::les_notes_d_avant_sont_chiffrees_au_demarrage`.
+- [x] Index de recherche sans positions (`detail=column`, fts5vocab sans offset), mots d'une note purgée retirés des blocs — `notes_chiffrees::l_index_garde_les_mots_sans_leur_ordre_ni_les_notes_effacees`. Il garde toujours les mots de chaque note : dit tel quel dans la page Confidentialité et le README.
+- [x] Restauration : la clé qui ouvre la sauvegarde est choisie (en place, puis copies), sinon arrêt sans rien toucher — `notes_chiffrees::la_restauration_choisit_la_cle_qui_ouvre_la_base`, `tests/deploy/cle-notes.sh`.
 - [x] Recherche, API, MCP, export inchangés (suite d'intégration complète verte).
 - [x] Démarrage refusé sans clé ou avec une autre clé quand des notes chiffrées existent — `notes_chiffrees::sans_la_cle_dashu_refuse_de_demarrer`.
-- [x] Copie et remise de la clé (`dashu-cle-notes`) — `tests/deploy/cle-notes.sh` ; création et copie sur une vraie installation — `tests/deploy/installation.sh` (CI).
-- [ ] Sur le serveur : après `dashu-update`, vérifier `/var/backups/dashu/cle-notes` et garder une copie de la clé hors du serveur (README « Clé des notes »). Les sauvegardes d'avant gardent le clair jusqu'à leur purge (14 et 30 jours).
-- Reste lisible sans la clé : les mots de l'index de recherche, étiquettes, dossiers, fichiers, tâches, métadonnées (README « Clé des notes »).
+- [x] Copie de la clé (`dashu-cle-notes`, dossier root 700, ni lien ni contenu étranger) — `tests/deploy/cle-notes.sh` ; création et copie dès l'installation — `tests/deploy/installation.sh` (CI).
+- [ ] Sur le serveur : après `dashu-update`, vérifier `/var/backups/dashu-cle/cle-notes` et garder une copie de la clé hors du serveur (README « Clé des notes »). Les sauvegardes d'avant gardent le clair jusqu'à leur purge (14 et 30 jours).
+- Reste lisible sans la clé : les mots de chaque note dans l'index de recherche (sans leur ordre), étiquettes, dossiers, fichiers, tâches, métadonnées (README « Clé des notes »).
 
 ## Page Confidentialité (17 décembre 2026) : à vérifier avant la mise en ligne
 

@@ -32,6 +32,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDate};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -932,8 +933,12 @@ pub(crate) async fn notes_list(
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let q = query.q.unwrap_or_default();
 
-    let mut items: Vec<NoteSummary> = match notes::fts_query(&q) {
-        Some(fts) => sqlx::query!(
+    // En flux : un seul texte entier déchiffré à la fois (I3, revue du chiffrement).
+    let mut items: Vec<NoteSummary> = Vec::new();
+    match notes::fts_query(&q) {
+        Some(fts) => {
+            let mots = notes::mots_cherches(&fts);
+            let mut rows = sqlx::query!(
             r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!: i64",
                       n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                       n.body_md AS "body_md!"
@@ -951,24 +956,22 @@ pub(crate) async fn notes_list(
             tag,
             limit
         )
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .map(|n| {
-            let mots = notes::mots_cherches(&fts);
-            let body = cle().texte(n.id, &n.body_md)?;
-            Ok::<_, ApiError>(NoteSummary {
-                id: n.id,
-                title: cle().titre(n.id, &n.title)?,
-                space: user.slug_of(n.space_id),
-                pinned: n.pinned,
-                tags: Vec::new(),
-                excerpt: markdown::plain(&notes::extrait(&body, &mots, "", "", 24)),
-                updated_at: iso(n.updated_at),
-            })
-        })
-        .collect::<Result<_, _>>()?,
-        None => sqlx::query!(
+        .fetch(&state.db);
+            while let Some(n) = rows.try_next().await? {
+                let body = cle().texte(n.id, &n.body_md)?;
+                items.push(NoteSummary {
+                    id: n.id,
+                    title: cle().titre(n.id, &n.title)?,
+                    space: user.slug_of(n.space_id),
+                    pinned: n.pinned,
+                    tags: Vec::new(),
+                    excerpt: markdown::plain(&notes::extrait(&body, &mots, "", "", 24)),
+                    updated_at: iso(n.updated_at),
+                });
+            }
+        }
+        None => {
+            let mut rows = sqlx::query!(
             r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!: i64",
                       n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                       n.body_md AS "body_md!"
@@ -984,23 +987,21 @@ pub(crate) async fn notes_list(
             tag,
             limit
         )
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .map(|n| {
-            let head: String = cle().texte(n.id, &n.body_md)?.chars().take(600).collect();
-            Ok::<_, ApiError>(NoteSummary {
-                id: n.id,
-                title: cle().titre(n.id, &n.title)?,
-                space: user.slug_of(n.space_id),
-                pinned: n.pinned,
-                tags: Vec::new(),
-                excerpt: markdown::excerpt(&head, 200),
-                updated_at: iso(n.updated_at),
-            })
-        })
-        .collect::<Result<_, _>>()?,
-    };
+        .fetch(&state.db);
+            while let Some(n) = rows.try_next().await? {
+                let head: String = cle().texte(n.id, &n.body_md)?.chars().take(600).collect();
+                items.push(NoteSummary {
+                    id: n.id,
+                    title: cle().titre(n.id, &n.title)?,
+                    space: user.slug_of(n.space_id),
+                    pinned: n.pinned,
+                    tags: Vec::new(),
+                    excerpt: markdown::excerpt(&head, 200),
+                    updated_at: iso(n.updated_at),
+                });
+            }
+        }
+    }
 
     // Tags de toutes les notes de l'utilisateur, en une requête.
     let mut tags: HashMap<i64, Vec<String>> = HashMap::new();
@@ -1211,7 +1212,7 @@ pub(crate) async fn note_update(
     if title != current_title || body != current_body {
         let now = time::now();
         let mut tx = state.db.begin().await?;
-        sqlx::query!(
+        let touched = sqlx::query!(
             "UPDATE notes SET updated_at = ?, revision = revision + 1
              WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
             now,
@@ -1219,7 +1220,12 @@ pub(crate) async fn note_update(
             user.id
         )
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
+        // Supprimée ou sortie de ses espaces depuis la lecture : rien à écrire.
+        if touched == 0 {
+            return Err(ApiError::not_found("note"));
+        }
         crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
         tx.commit().await?;
     }

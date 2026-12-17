@@ -152,6 +152,12 @@ replace_binary() {
   exit 1
 }
 
+# La clé des notes, créée par dashu au premier démarrage d'une version qui
+# chiffre : copiée tout de suite, sans attendre la sauvegarde de la nuit.
+sauver_cle() {
+  dashu-cle-notes sauver || echo "Attention : clé des notes non copiée (dashu-cle-notes sauver)."
+}
+
 # Le service de conversion utilise le même binaire : il repart avec lui.
 # Une conversion en cours est reprise de zéro (src/tools/worker.rs).
 restart_worker() { systemctl try-restart dashu-worker 2>/dev/null || true; }
@@ -215,6 +221,7 @@ if [ "$MODE" = binaire ]; then
   mv "$SHARE.new" "$SHARE"
   rm -rf "$SHARE.old"
   install_scripts "$SHARE/deploy/lxc"
+  sauver_cle
   restart_worker
   echo "Mise à jour terminée : $NEW"
   exit 0
@@ -249,5 +256,6 @@ fi
 replace_binary target/release/dashu
 echo "$TARGET" >"$DEPLOYED"
 install_scripts deploy/lxc
+sauver_cle
 restart_worker
 echo "Mise à jour terminée : $(git log -1 --format='%h %s')"

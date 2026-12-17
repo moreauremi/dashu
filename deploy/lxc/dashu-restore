@@ -97,15 +97,19 @@ echo "Sauvegarde choisie : $(basename "$FILE") ($CONTENT)"
 echo "Attention : les comptes supprimés depuis cette sauvegarde reviennent avec elle."
 echo "Refais leur suppression (Réglages › Instance › Comptes) juste après la restauration."
 
+# La clé des notes qui ouvre cette sauvegarde : celle en place, sinon une
+# copie de /var/backups/dashu-cle. Aucune : on s'arrête, rien n'est touché.
+if ! dashu-cle-notes pour "$FILE"; then
+  echo "Restauration annulée : la base en service n'a pas changé." >&2
+  exit 1
+fi
+
 # 2. Copie de la base actuelle : c'est elle qu'on restaure pour tout annuler.
 SAFE="$DIR/avant-restauration-$(date +%F_%H%M%S).db"
 runuser -u dashu -- env DATABASE_URL="sqlite://$DB" /usr/local/bin/dashu backup "$SAFE"
 echo "Base actuelle mise de côté : $(basename "$SAFE") ($(summary "$SAFE"))"
 
-# 3. La clé des notes, si elle manque (disque perdu) : sans elle, dashu refuse
-#    de démarrer sur une base chiffrée. Puis remplacement, et vérification que
-#    dashu répond.
-dashu-cle-notes remettre || true
+# 3. Remplacement, et vérification que dashu répond.
 put_in_place "$FILE"
 if healthy; then
   echo "Restauration terminée : dashu tourne sur $(basename "$FILE")."
@@ -122,6 +126,9 @@ if healthy; then
 fi
 
 echo "dashu ne répond pas avec cette sauvegarde : retour à la base d'avant." >&2
+# La clé a pu changer pour la sauvegarde : celle de la base d'avant revient.
+dashu-cle-notes pour "$SAFE" >&2 ||
+  echo "La clé de la base d'avant n'a pas été retrouvée : dashu refusera de démarrer (README « Clé des notes »)." >&2
 put_in_place "$SAFE"
 if healthy; then
   echo "Base d'avant remise en place, dashu répond." >&2

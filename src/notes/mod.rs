@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::response::{Html, IntoResponse, Response};
+use futures_util::TryStreamExt;
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -402,7 +403,9 @@ pub(crate) async fn recent_in_space(
     tag: Option<&str>,
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
-    let rows = sqlx::query!(
+    // En flux : un seul texte entier déchiffré à la fois, pas 300 (une note
+    // peut peser près d'un Mo, le service a 256 Mo).
+    let mut rows = sqlx::query!(
         r#"SELECT n.id AS "id!", n.title AS "title!", n.body_md AS "body_md!",
                   n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                   n.space_id AS "space_id!: i64", n.folder_id
@@ -417,29 +420,28 @@ pub(crate) async fn recent_in_space(
         space,
         tag
     )
-    .fetch_all(db)
-    .await?;
+    .fetch(db);
 
     let cle = cle::cle();
-    rows.into_iter()
-        .map(|row| {
-            let title = cle.titre(row.id, &row.title)?;
-            let head: String = cle.texte(row.id, &row.body_md)?.chars().take(600).collect();
-            Ok::<_, AppError>(NoteItem {
-                id: row.id,
-                plain: plain_title(&title),
-                title_html: display_title(&title),
-                excerpt_html: escape(&markdown::excerpt(&head, 160)),
-                pinned: row.pinned,
-                updated: time::ago(row.updated_at, now),
-                tags: Vec::new(),
-                space: None,
-                sub: None,
-                space_id: row.space_id,
-                folder_id: row.folder_id,
-            })
-        })
-        .collect()
+    let mut items = Vec::new();
+    while let Some(row) = rows.try_next().await? {
+        let title = cle.titre(row.id, &row.title)?;
+        let head: String = cle.texte(row.id, &row.body_md)?.chars().take(600).collect();
+        items.push(NoteItem {
+            id: row.id,
+            plain: plain_title(&title),
+            title_html: display_title(&title),
+            excerpt_html: escape(&markdown::excerpt(&head, 160)),
+            pinned: row.pinned,
+            updated: time::ago(row.updated_at, now),
+            tags: Vec::new(),
+            space: None,
+            sub: None,
+            space_id: row.space_id,
+            folder_id: row.folder_id,
+        });
+    }
+    Ok(items)
 }
 
 pub(crate) async fn search_in_space(
@@ -451,7 +453,8 @@ pub(crate) async fn search_in_space(
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
     // bm25 : pertinence ; un mot trouvé dans le titre pèse 5 fois plus.
-    let rows = sqlx::query!(
+    // En flux, comme `recent_in_space`.
+    let mut rows = sqlx::query!(
         r#"SELECT n.id AS "id!", n.title AS "title!", n.body_md AS "body_md!",
                   n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                   n.space_id AS "space_id!: i64", n.folder_id
@@ -468,36 +471,33 @@ pub(crate) async fn search_in_space(
         space,
         tag
     )
-    .fetch_all(db)
-    .await?;
+    .fetch(db);
 
     let (cle, mots) = (cle::cle(), mots_cherches(fts));
     let (open, close) = (MARK_OPEN.to_string(), MARK_CLOSE.to_string());
-    rows.into_iter()
-        .map(|row| {
-            let title = cle.titre(row.id, &row.title)?;
-            let body = cle.texte(row.id, &row.body_md)?;
-            Ok::<_, AppError>(NoteItem {
-                id: row.id,
-                plain: plain_title(&title),
-                title_html: if title.trim().is_empty() {
-                    "Sans titre".into()
-                } else {
-                    mark_matches(&surligner(&title, &mots, &open, &close))
-                },
-                excerpt_html: mark_matches(&markdown::plain(&extrait(
-                    &body, &mots, &open, &close, 24,
-                ))),
-                pinned: row.pinned,
-                updated: time::ago(row.updated_at, now),
-                tags: Vec::new(),
-                space: None,
-                sub: None,
-                space_id: row.space_id,
-                folder_id: row.folder_id,
-            })
-        })
-        .collect()
+    let mut items = Vec::new();
+    while let Some(row) = rows.try_next().await? {
+        let title = cle.titre(row.id, &row.title)?;
+        let body = cle.texte(row.id, &row.body_md)?;
+        items.push(NoteItem {
+            id: row.id,
+            plain: plain_title(&title),
+            title_html: if title.trim().is_empty() {
+                "Sans titre".into()
+            } else {
+                mark_matches(&surligner(&title, &mots, &open, &close))
+            },
+            excerpt_html: mark_matches(&markdown::plain(&extrait(&body, &mots, &open, &close, 24))),
+            pinned: row.pinned,
+            updated: time::ago(row.updated_at, now),
+            tags: Vec::new(),
+            space: None,
+            sub: None,
+            space_id: row.space_id,
+            folder_id: row.folder_id,
+        });
+    }
+    Ok(items)
 }
 
 /// Mots cherchés, repliés comme dans l'index (minuscules, sans accents) :

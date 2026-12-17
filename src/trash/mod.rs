@@ -871,14 +871,15 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     )
     .fetch_all(db)
     .await?;
-    sqlx::query!(
+    let notes_gone = sqlx::query!(
         "DELETE FROM notes WHERE trash_root = 1 AND deleted_at < ?1 - 86400 * (
              SELECT u.trash_days FROM spaces s JOIN users u ON u.id = s.user_id
              WHERE s.id = notes.space_id)",
         now
     )
     .execute(db)
-    .await?;
+    .await?
+    .rows_affected();
     let ops = sqlx::query_scalar!(
         r#"SELECT trash_op AS "op!: i64" FROM folders
            WHERE trash_root = 1 AND trash_op IS NOT NULL AND deleted_at < ?1 - 86400 * (
@@ -888,6 +889,7 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     )
     .fetch_all(db)
     .await?;
+    let erased_some = notes_gone > 0 || !ops.is_empty();
     for op in ops {
         keys.extend(erase_op(db, op).await?);
     }
@@ -898,10 +900,16 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     )
     .fetch_all(db)
     .await?;
+    let erased_some = erased_some || !spaces.is_empty();
     for space in spaces {
         keys.extend(erase_space(db, space).await?);
     }
     crate::notes::prune_orphan_tags(db, 0).await?;
+    if erased_some {
+        // Les mots des notes effacées quittent aussi l'index (sinon ils y
+        // restent jusqu'à une fusion de ses segments).
+        crate::notes::cle::compacter_index(&mut *db.acquire().await?).await?;
+    }
     let count = keys.len();
     remove_from_disk(state, keys).await;
     if count > 0 {

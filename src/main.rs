@@ -35,6 +35,11 @@ async fn main() -> anyhow::Result<()> {
         [] | ["serve"] => serve().await,
         ["set-password", email] => set_password(email).await,
         ["backup", destination] => backup(destination).await,
+        // dashu-restore : choisir la clé qui ouvre une sauvegarde (code 1 sinon).
+        ["cle-notes", "verifier", base, cle] => {
+            dashu::notes::cle::ouvre_la_base(std::path::Path::new(base), std::path::Path::new(cle))
+                .await
+        }
         ["quota", rest @ ..] => quota(rest).await,
         ["healthcheck"] => healthcheck().await,
         ["worker"] => worker().await,
@@ -87,6 +92,7 @@ async fn main() -> anyhow::Result<()> {
   dashu                        lance le serveur
   dashu set-password <email>   crée un compte ou remplace son mot de passe
   dashu backup <fichier>       copie à chaud de la base SQLite
+  dashu cle-notes verifier <base> <clé>   la clé ouvre-t-elle les notes de cette base ?
   dashu quota list|show|set|reset  plafonds de stockage des comptes
   dashu tools list             outils réservés et comptes autorisés
   dashu tools grant <email> <outil>    autorise un compte à un outil réservé

@@ -19,9 +19,9 @@ DIR=/var/backups/dashu
 STAMP="$(date +%F_%H%M%S)"
 DEST="$DIR/dashu-$STAMP.db"
 
-# La clé des notes d'abord : chaque sauvegarde chiffrée a sa clé sur ce disque
-# (jamais dans la base ni dans ses copies).
-dashu-cle-notes sauver
+# La clé des notes d'abord (jamais dans la base ni dans ses copies), dans
+# /var/backups/dashu-cle. Un échec est dit, mais la base est sauvée quand même.
+dashu-cle-notes sauver || echo "Attention : clé des notes non copiée (dashu-cle-notes sauver)." >&2
 runuser -u dashu -- env DATABASE_URL=sqlite:///var/lib/dashu/dashu.db /usr/local/bin/dashu backup "$DEST"
 # Secret de session créé par dashu quand SESSION_SECRET n'est pas dans
 # dashu.env (installation par l'assistant) : sans lui, une base restaurée

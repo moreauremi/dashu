@@ -5,6 +5,7 @@ use crate::common::{ALICE, API_TOKEN, TestApp, notes_key_file};
 use axum::http::{Method, StatusCode};
 use dashu::config::{Config, Env};
 use serde_json::json;
+use sqlx::{ConnectOptions, Connection};
 
 /// Les octets de la base et de son journal WAL, tels qu'un disque les garde.
 fn raw_bytes(app: &TestApp) -> Vec<u8> {
@@ -18,6 +19,15 @@ fn raw_bytes(app: &TestApp) -> Vec<u8> {
     let mut bytes = std::fs::read(&path).unwrap();
     bytes.extend(std::fs::read(format!("{path}-wal")).unwrap_or_default());
     bytes
+}
+
+/// Les blocs de l'index de recherche, tels que la base les garde.
+async fn index_bytes(app: &TestApp) -> Vec<u8> {
+    let blocks: Vec<Vec<u8>> = sqlx::query_scalar("SELECT block FROM notes_fts_data")
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap();
+    blocks.concat()
 }
 
 fn contains(haystack: &[u8], needle: &str) -> bool {
@@ -179,8 +189,13 @@ async fn les_notes_d_avant_sont_chiffrees_au_demarrage() {
             .await
             .unwrap();
     assert!(encrypted && title.starts_with("c1:") && body.starts_with("c1:"));
-    // VACUUM et secure_delete : le clair n'est plus nulle part dans le fichier.
+    // VACUUM et secure_delete : le clair n'est plus nulle part dans le fichier,
+    // ni dans l'index de recherche.
     assert!(!contains(&raw_bytes(&restarted), "Mot de passe du wifi"));
+    assert!(!contains(
+        &index_bytes(&restarted).await,
+        "Mot de passe du wifi"
+    ));
     // Lisible et trouvable comme avant.
     let (_, found) = restarted
         .api(Method::GET, "/api/v1/notes?q=hippo", None, Some(API_TOKEN))
@@ -247,4 +262,109 @@ async fn sans_la_cle_dashu_refuse_de_demarrer() {
     .await
     .unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn l_index_garde_les_mots_sans_leur_ordre_ni_les_notes_effacees() {
+    let app = TestApp::new().await;
+    let gone = create(&app, "Brouillon", "xylophonique zanzibar").await;
+    create(&app, "Routeur", "Le mot de passe du routeur est tournesol").await;
+
+    // detail=column : aucune position, le texte ne se relit pas dans l'ordre.
+    let mut conn = app.state.db.acquire().await.unwrap();
+    sqlx::query("CREATE VIRTUAL TABLE temp.mots USING fts5vocab(main, notes_fts, instance)")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    let (words, with_offset): (i64, i64) =
+        sqlx::query_as("SELECT count(*), count(offset) FROM temp.mots")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert!(words > 0);
+    assert_eq!(with_offset, 0, "positions gardées dans l'index");
+    drop(conn);
+    // La recherche par début de mot marche toujours.
+    let (_, found) = app
+        .api(
+            Method::GET,
+            "/api/v1/notes?q=tournes",
+            None,
+            Some(API_TOKEN),
+        )
+        .await;
+    assert_eq!(found[0]["title"], "Routeur");
+
+    // Effacée de la corbeille : ses mots quittent aussi les blocs de l'index.
+    assert!(contains(&index_bytes(&app).await, "xylophonique"));
+    let alice = app.user_id(ALICE).await;
+    dashu::trash::note(&app.state.db, dashu::trash::Who::site(alice), gone)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE notes SET deleted_at = 0 WHERE id = ?")
+        .bind(gone)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    dashu::trash::purge_at(&app.state, dashu::time::now())
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM notes WHERE id = ?")
+        .bind(gone)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0, "note toujours là");
+    assert!(!contains(&index_bytes(&app).await, "xylophonique"));
+}
+
+#[tokio::test]
+async fn la_restauration_choisit_la_cle_qui_ouvre_la_base() {
+    use dashu::notes::cle::ouvre_la_base;
+    use std::path::Path;
+
+    let app = TestApp::new().await;
+    create(&app, "Note", "texte").await;
+    let base = app
+        .state
+        .config
+        .database_url
+        .trim_start_matches("sqlite://")
+        .to_string();
+    let key = crate::common::test_key_file(&app.state.config.database_url);
+    let other = format!("{base}-autre-cle");
+    std::fs::write(&other, format!("{}\n", "ab".repeat(32))).unwrap();
+
+    ouvre_la_base(Path::new(&base), Path::new(&key))
+        .await
+        .unwrap();
+    let error = ouvre_la_base(Path::new(&base), Path::new(&other))
+        .await
+        .expect_err("autre clé");
+    assert!(format!("{error:#}").contains("n'ouvre pas"));
+    assert!(
+        ouvre_la_base(Path::new(&base), Path::new("/nulle/part"))
+            .await
+            .is_err()
+    );
+
+    // Une base d'avant le chiffrement s'ouvre sans clé.
+    let old = format!("{base}-ancienne");
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(&old)
+        .create_if_missing(true)
+        .connect()
+        .await
+        .unwrap();
+    sqlx::query("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT, body_md TEXT)")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    conn.close().await.unwrap();
+    ouvre_la_base(Path::new(&old), Path::new("/nulle/part"))
+        .await
+        .unwrap();
+    for f in [other, old] {
+        std::fs::remove_file(f).unwrap();
+    }
 }
