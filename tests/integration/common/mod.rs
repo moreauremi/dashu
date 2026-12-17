@@ -695,7 +695,7 @@ impl TestApp {
     }
 
     /// Chiffre les notes insérées en clair par un test (`encrypted = 0`), comme
-    /// le démarrage le fait pour les notes d'avant 0050.
+    /// le démarrage le fait pour les notes d'avant 0051.
     pub async fn seal_plain_notes(&self) {
         dashu::notes::cle::chiffrer_existantes(&self.state.db)
             .await

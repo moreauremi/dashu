@@ -14,11 +14,8 @@ fn date() -> String {
 
 async fn note(app: &TestApp, id: &str) -> (String, String) {
     let id: i64 = id.trim_start_matches("/notes/").parse().unwrap();
-    sqlx::query_as("SELECT title, body_md FROM notes WHERE id = ?")
-        .bind(id)
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap()
+    // Titre et texte chiffrés en base : lus déchiffrés.
+    app.note_text(id).await
 }
 
 async fn count(app: &TestApp, sql: &str) -> i64 {

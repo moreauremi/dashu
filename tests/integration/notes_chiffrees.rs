@@ -162,7 +162,7 @@ async fn les_notes_d_avant_sont_chiffrees_au_demarrage() {
     app.logged_in(ALICE).await;
     let alice = app.user_id(ALICE).await;
     let space = app.space_id(ALICE, "ecole").await;
-    // Une note d'avant 0050 : en clair, `encrypted = 0`, hors de l'index.
+    // Une note d'avant 0051 : en clair, `encrypted = 0`, hors de l'index.
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO notes (user_id, space_id, title, body_md, encrypted, created_at, updated_at)
          VALUES (?, ?, 'Ancienne note', 'Mot de passe du wifi : hippopotame42', 0, 0, 0) RETURNING id",

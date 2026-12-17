@@ -141,18 +141,20 @@ pub(crate) async fn create_from(
         .take(TITLE_MAX_CHARS)
         .collect();
     let now = time::now();
+    // Titre et texte chiffrés, comme toute note (`notes::cle`).
+    let mut tx = db.begin().await?;
     let id = sqlx::query!(
-        "INSERT INTO notes (user_id, space_id, title, body_md, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO notes (user_id, space_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
         user,
         space,
-        title,
-        body,
         now,
         now
     )
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    super::cle::ecrire(&mut tx, id, &title, body).await?;
+    tx.commit().await?;
     Ok(Ok(id))
 }
 

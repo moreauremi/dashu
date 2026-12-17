@@ -195,7 +195,7 @@ pub async fn charger(chemin: &Path, db: &SqlitePool) -> anyhow::Result<CleNotes>
 
 /// `dashu cle-notes verifier <base> <clé>` (dashu-restore) : la clé ouvre-t-elle
 /// les notes chiffrées de cette base ? Une base sans note chiffrée (d'avant
-/// 0050, ou vide) s'ouvre avec n'importe quelle clé, même absente. La base est
+/// 0051, ou vide) s'ouvre avec n'importe quelle clé, même absente. La base est
 /// ouverte en lecture seule : une sauvegarde n'est pas touchée.
 pub async fn ouvre_la_base(base: &Path, chemin: &Path) -> anyhow::Result<()> {
     let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
@@ -297,7 +297,7 @@ fn creer(chemin: &Path) -> anyhow::Result<CleNotes> {
 
 /// Remet la note `id` dans l'index de recherche, avec son titre et son texte
 /// en clair (l'index garde les mots, pas le texte : `content=''`). La
-/// suppression d'une note retire ses mots par un déclencheur (0050).
+/// suppression d'une note retire ses mots par un déclencheur (0051).
 pub async fn indexer(
     conn: &mut SqliteConnection,
     id: i64,
@@ -339,7 +339,7 @@ pub async fn ecrire(
     indexer(conn, id, titre, texte).await
 }
 
-/// Chiffre les notes encore en clair (celles d'avant 0050), par lots d'une
+/// Chiffre les notes encore en clair (celles d'avant 0051), par lots d'une
 /// transaction : une coupure n'en perd aucune, le démarrage suivant reprend.
 /// Rend le nombre de notes chiffrées ; s'il y en a, `effacer_le_clair` ensuite.
 pub async fn chiffrer_existantes(db: &SqlitePool) -> anyhow::Result<u64> {

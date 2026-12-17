@@ -1567,7 +1567,7 @@ Ce qui reste lisible sans la clé, à dire franchement :
 - **les sauvegardes faites avant le chiffrement** gardent les notes en clair jusqu'à leur purge (14 jours, 30 pour `avant-maj-*` et `avant-restauration-*`) ;
 - le chiffrement protège d'une copie de la base ou de ses sauvegardes seules (export, envoi hors site, erreur de manipulation), pas de qui a le disque du conteneur, ni de l'administrateur : **l'administrateur peut techniquement accéder aux notes** ; il s'engage à ne le faire que pour le support demandé ou une obligation légale.
 
-Retour à une version d'avant le chiffrement (`dashu.prev`, à la main) : elle refuse de démarrer, la base ayant une migration qu'elle ne connaît pas (0050). `dashu-update` qui échoue remet l'instantané d'avant la mise à jour avec l'ancien binaire : rien n'est perdu.
+Retour à une version d'avant le chiffrement (`dashu.prev`, à la main) : elle refuse de démarrer, la base ayant une migration qu'elle ne connaît pas (0051). `dashu-update` qui échoue remet l'instantané d'avant la mise à jour avec l'ancien binaire : rien n'est perdu.
 
 ## Sécurité
 

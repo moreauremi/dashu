@@ -36,7 +36,7 @@ pub fn options(database_url: &str) -> anyhow::Result<SqliteConnectOptions> {
         // L'image Docker n'a pas de /tmp : les tris volumineux restent en mémoire.
         .pragma("temp_store", "memory")
         // Ce qui est effacé ou réécrit est mis à zéro : l'ancien clair d'une
-        // note ne reste pas dans les pages libres (notes chiffrées, 0050).
+        // note ne reste pas dans les pages libres (notes chiffrées, 0051).
         .pragma("secure_delete", "on")
         .busy_timeout(Duration::from_secs(5)))
 }
