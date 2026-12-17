@@ -499,7 +499,7 @@
     <header class="card-head"><h2 id="s-google-agenda">Google Agenda</h2></header>
     <div class="card-body">
       {% if let Some(account) = google_calendar %}
-      <p>Relié au compte Google <strong>{{ account.email }}</strong>. Les événements que tu ajoutes dans l'Agenda de dashu y sont copiés, puis modifiés et supprimés avec eux. Ce que tu changes directement dans Google ne revient pas dans dashu.</p>
+      <p>Relié au compte Google <strong>{{ account.email }}</strong>. Les événements que tu ajoutes dans l'Agenda de Dashu y sont copiés, puis modifiés et supprimés avec eux. Ce que tu changes directement dans Google ne revient pas dans Dashu.</p>
       {% if let Some(error) = account.last_error %}
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ error }}</span></p>
       {% endif %}
@@ -510,7 +510,7 @@
         <button class="btn" type="submit">Déconnecter Google Agenda</button>
       </form>
       {% else %}
-      <p>Relie ton agenda Google pour que les événements ajoutés dans dashu y arrivent aussi. Google te demandera la permission de gérer les événements de ton agenda.</p>
+      <p>Relie ton agenda Google pour que les événements ajoutés dans Dashu y arrivent aussi. Google te demandera la permission de gérer les événements de ton agenda.</p>
       <div><a class="btn btn-primary" href="/settings/google-calendar/connect" hx-boost="false">Connecter Google Agenda</a></div>
       <p class="hint">Tant que Google n'a pas vérifié l'application, sa page affiche « Google n'a pas validé cette application » : passe par « Paramètres avancés ».</p>
       {% endif %}

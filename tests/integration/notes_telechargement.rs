@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::common::{ALICE, API_TOKEN, BOB, TestApp, between, note_id};
+use crate::common::{ALICE, API_TOKEN, BOB, TestApp, between, note_id, token};
 use axum::http::{Method, StatusCode};
 use dashu::tools::{Conversion, JobSpec, Media, Task, worker};
 
@@ -297,17 +297,7 @@ async fn le_pdf_de_l_api_demande_un_jeton_et_le_bon_compte() {
     assert_eq!(headers["content-type"], "application/pdf");
     assert_eq!(bytes, b"%PDF-1.7 faux");
 
-    let mut bob = app.logged_in(BOB).await;
-    let created = bob
-        .post("/settings/tokens", &[("name", "Bob"), ("duree", "90")])
-        .await;
-    let bob_token = between(
-        &created.body,
-        "id=\"new-token\" type=\"text\" value=\"",
-        "\"",
-    )
-    .expect("jeton affiché")
-    .to_string();
+    let bob_token = token(&app, BOB, "Bob").await;
     let (status, ..) = app
         .api_bytes(Method::GET, &path, None, Some(&bob_token))
         .await;

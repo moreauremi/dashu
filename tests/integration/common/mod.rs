@@ -1068,6 +1068,21 @@ fn encode(form: &[(&str, &str)]) -> String {
         .finish()
 }
 
+/// Jeton d'API de 90 jours créé par `email` dans les réglages.
+pub async fn token(app: &TestApp, email: &str, name: &str) -> String {
+    let mut client: Client = app.logged_in(email).await;
+    let response = client
+        .post("/settings/tokens", &[("name", name), ("duree", "90")])
+        .await;
+    between(
+        &response.body,
+        "id=\"new-token\" type=\"text\" value=\"",
+        "\"",
+    )
+    .expect("jeton affiché")
+    .to_string()
+}
+
 /// Texte compris entre deux marqueurs.
 pub fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
     let from = text.find(start)? + start.len();

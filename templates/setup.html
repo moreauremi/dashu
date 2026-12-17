@@ -21,7 +21,7 @@
     <p class="muted setup-hint">Où le trouver : <code>journalctl -u dashu</code> sur le serveur, ou <code>docker logs dashu</code> avec Docker. Il change à chaque démarrage.</p>
 
     {% else if step == "form" %}
-    <p class="muted auth-lead">Trois choses à régler, et c'est prêt</p>
+    <p class="muted auth-lead">Trois choses à régler, et c'est prêt.</p>
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}

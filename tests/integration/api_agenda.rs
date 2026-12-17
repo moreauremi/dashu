@@ -2,23 +2,9 @@
 //! créés dans dashu et sources iCal. Pour chaque route : le cas normal, un
 //! élément d'un autre compte (404), une saisie invalide.
 
-use crate::common::{ALICE, BOB, Client, TestApp, between};
+use crate::common::{ALICE, BOB, TestApp, token};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
-
-async fn token(app: &TestApp, email: &str, name: &str) -> String {
-    let mut client: Client = app.logged_in(email).await;
-    let response = client
-        .post("/settings/tokens", &[("name", name), ("duree", "90")])
-        .await;
-    between(
-        &response.body,
-        "id=\"new-token\" type=\"text\" value=\"",
-        "\"",
-    )
-    .expect("jeton affiché")
-    .to_string()
-}
 
 #[tokio::test]
 async fn evenements_creer_lire_modifier_supprimer() {

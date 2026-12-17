@@ -265,7 +265,7 @@ pub async fn list(
         shell: ctx.shell(super::TOOL).await?,
         home: format!("/e/{}/1life", ctx.active.slug),
         list_url: url(&ctx, ""),
-        new_url: new_url(&ctx, None),
+        new_url: new_url(&ctx, wanted),
         help_url: url(&ctx, "/modeles"),
         rows,
         clients,
