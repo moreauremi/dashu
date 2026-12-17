@@ -153,6 +153,40 @@ async fn sixieme_tentative_en_une_minute_bloquee() {
 }
 
 #[tokio::test]
+async fn cf_connecting_ip_ignore_hors_relais_local() {
+    let app = TestApp::new().await;
+
+    // Accès direct au port : changer d'en-tête à chaque essai ne remet pas
+    // le compteur à zéro, c'est l'adresse du pair qui compte.
+    let mut attacker = app.client();
+    attacker.peer = Some("198.51.100.7:40000".parse().unwrap());
+    for attempt in 1..=5 {
+        attacker.ip = format!("192.0.2.{attempt}");
+        let response = attacker.login(ALICE, "mauvais mot de passe").await;
+        assert_eq!(
+            response.status,
+            StatusCode::UNAUTHORIZED,
+            "tentative {attempt}"
+        );
+    }
+    attacker.ip = "192.0.2.99".into();
+    let blocked = attacker.login(ALICE, "mauvais mot de passe").await;
+    assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
+
+    // Derrière un relais local (cloudflared), l'en-tête reste la clé.
+    let mut relayed = app.client();
+    relayed.peer = Some("127.0.0.1:40000".parse().unwrap());
+    for attempt in 1..=6 {
+        relayed.ip = format!("192.0.2.{}", 100 + attempt);
+        assert_eq!(
+            relayed.login(ALICE, "mauvais mot de passe").await.status,
+            StatusCode::UNAUTHORIZED,
+            "tentative {attempt}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn l_identifiant_de_session_change_a_la_connexion() {
     let app = TestApp::new().await;
     let mut alice = app.client();

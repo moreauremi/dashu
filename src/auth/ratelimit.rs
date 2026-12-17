@@ -21,8 +21,9 @@ pub const REFILL_SECONDS: u64 = 12;
 /// connexions TCP viennent du conteneur `cloudflared`. La vraie adresse du
 /// visiteur est dans l'en-tête `CF-Connecting-IP`, que Cloudflare écrase
 /// toujours lui-même (un visiteur ne peut pas le falsifier à travers le
-/// tunnel, contrairement à `X-Forwarded-For`). Sans cet en-tête (accès direct,
-/// en local) on prend l'adresse de la connexion.
+/// tunnel, contrairement à `X-Forwarded-For`). L'en-tête n'est cru que d'un
+/// relais local (pair de bouclage) ou sans socket (tests, démo) ; sinon on
+/// prend l'adresse de la connexion.
 #[derive(Clone, Copy, Debug)]
 pub struct ClientIp;
 
@@ -30,15 +31,18 @@ impl KeyExtractor for ClientIp {
     type Key = IpAddr;
 
     fn extract<T>(&self, request: &Request<T>) -> Result<IpAddr, GovernorError> {
-        let from_cloudflare = request
-            .headers()
-            .get("cf-connecting-ip")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.trim().parse::<IpAddr>().ok());
         let from_socket = request
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()
             .map(|info| info.0.ip());
+        // Un visiteur qui atteint le port directement pourrait sinon changer
+        // d'en-tête à chaque essai et repartir d'un compteur neuf.
+        let from_cloudflare = from_socket
+            .is_none_or(|ip| ip.is_loopback())
+            .then(|| request.headers().get("cf-connecting-ip"))
+            .flatten()
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<IpAddr>().ok());
         // Dernier recours : un seul compteur commun, plutôt que pas de limite.
         Ok(from_cloudflare
             .or(from_socket)
@@ -60,4 +64,33 @@ pub fn too_many_requests(error: GovernorError) -> Response {
         .extensions_mut()
         .insert(ErrorInfo { status, message });
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ip_of(peer: Option<&str>) -> IpAddr {
+        let mut request = Request::builder()
+            .header("cf-connecting-ip", "203.0.113.7")
+            .body(())
+            .unwrap();
+        if let Some(peer) = peer {
+            let socket: SocketAddr = peer.parse().unwrap();
+            request.extensions_mut().insert(ConnectInfo(socket));
+        }
+        ClientIp.extract(&request).unwrap()
+    }
+
+    #[test]
+    fn en_tete_cru_seulement_d_un_relais_local() {
+        let cloudflare: IpAddr = "203.0.113.7".parse().unwrap();
+        assert_eq!(ip_of(Some("127.0.0.1:5000")), cloudflare);
+        assert_eq!(ip_of(Some("[::1]:5000")), cloudflare);
+        assert_eq!(ip_of(None), cloudflare);
+        assert_eq!(
+            ip_of(Some("192.168.1.20:5000")),
+            "192.168.1.20".parse::<IpAddr>().unwrap()
+        );
+    }
 }

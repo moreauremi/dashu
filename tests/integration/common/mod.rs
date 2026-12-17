@@ -481,6 +481,7 @@ impl TestApp {
             cookies: BTreeMap::new(),
             csrf: None,
             ip: format!("203.0.113.{}", n % 250 + 1),
+            peer: None,
             extra: Vec::new(),
         }
     }
@@ -668,7 +669,10 @@ pub struct Client {
     cookies: BTreeMap<String, String>,
     /// Jeton CSRF de la session, lu dans la dernière page reçue.
     pub csrf: Option<String>,
-    ip: String,
+    /// Valeur de `CF-Connecting-IP` envoyée à chaque requête.
+    pub ip: String,
+    /// Pair TCP simulé (`ConnectInfo`) ; aucun par défaut, comme sans socket.
+    pub peer: Option<std::net::SocketAddr>,
     /// En-têtes ajoutés à la prochaine requête seulement.
     extra: Vec<(String, String)>,
 }
@@ -1007,12 +1011,13 @@ impl Client {
             None => Body::empty(),
         };
 
-        let response = self
-            .router
-            .clone()
-            .oneshot(request.body(body).unwrap())
-            .await
-            .unwrap();
+        let mut request = request.body(body).unwrap();
+        if let Some(peer) = self.peer {
+            request
+                .extensions_mut()
+                .insert(axum::extract::ConnectInfo(peer));
+        }
+        let response = self.router.clone().oneshot(request).await.unwrap();
         let (parts, body) = response.into_parts();
 
         for value in parts.headers.get_all(header::SET_COOKIE) {

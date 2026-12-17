@@ -4,8 +4,10 @@
 #
 # Aucun port n'est publié sur la machine. C'est le conteneur cloudflared qui
 # ouvre une connexion sortante vers Cloudflare et relaie dashu.dev vers
-# http://dashu:3000 à travers le réseau interne de Docker. Rien à ouvrir sur
-# la box.
+# http://localhost:3000 : il partage le réseau de dashu (network_mode), donc
+# arrive par le bouclage, seul pair dont dashu croit CF-Connecting-IP (anti-
+# bruteforce par visiteur). Route du tunnel dans Cloudflare : localhost:3000,
+# plus dashu:3000. Rien à ouvrir sur la box.
 #
 # Les valeurs ${…} viennent du fichier .env posé à côté (voir .env.example).
 
@@ -45,6 +47,7 @@ services:
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel --no-autoupdate run
+    network_mode: "service:dashu"
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:?TUNNEL_TOKEN manque dans .env}
     depends_on:
