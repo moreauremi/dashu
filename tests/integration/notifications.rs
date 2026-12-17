@@ -256,8 +256,10 @@ async fn le_recapitulatif_du_matin_compte_les_retards() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let (origin, got) = fake_service(&app).await;
-    let mut phone = device();
-    subscribe(&mut alice, &format!("{origin}/alice"), &phone).await;
+    // Un appareil ne déchiffre qu'une fois (sa clé est consommée) : un par message lu.
+    let (mut day_one, mut day_two) = (device(), device());
+    subscribe(&mut alice, &format!("{origin}/un"), &day_one).await;
+    subscribe(&mut alice, &format!("{origin}/deux"), &day_two).await;
 
     let today = time::paris_date(time::now());
     let now = time::day_start(today) + 12 * 3600;
@@ -283,9 +285,13 @@ async fn le_recapitulatif_du_matin_compte_les_retards() {
         .await
         .unwrap();
     }
-    let title_of = |phone: &mut Device, n: usize| {
-        let body = got.lock().unwrap()[n].2.clone();
-        decrypt(phone, &body)["title"].as_str().unwrap().to_string()
+    // Les envois reçus à cette adresse (chaque rappel part vers les deux appareils).
+    let sent = |path: &str| -> Vec<Vec<u8>> {
+        let all = got.lock().unwrap();
+        all.iter()
+            .filter(|(p, _, _)| p == path)
+            .map(|(_, _, body)| body.clone())
+            .collect()
     };
 
     // Avant l'heure choisie (8 h) : rien.
@@ -294,17 +300,23 @@ async fn le_recapitulatif_du_matin_compte_les_retards() {
         .unwrap();
     assert!(got.lock().unwrap().is_empty());
     dashu::push::remind(&app.state, now).await.unwrap();
-    assert_eq!(got.lock().unwrap().len(), 1);
-    assert_eq!(title_of(&mut phone, 0), "1 tâche aujourd'hui, 2 en retard");
+    assert_eq!(sent("/un").len(), 1);
+    assert_eq!(
+        decrypt(&mut day_one, &sent("/un")[0])["title"],
+        "1 tâche aujourd'hui, 2 en retard"
+    );
     // Une fois par jour.
     dashu::push::remind(&app.state, now + 60).await.unwrap();
-    assert_eq!(got.lock().unwrap().len(), 1);
+    assert_eq!(sent("/un").len(), 1);
     // Le lendemain, plus rien du jour mais trois tâches en retard.
     dashu::push::remind(&app.state, now + 24 * 3600)
         .await
         .unwrap();
-    assert_eq!(got.lock().unwrap().len(), 2);
-    assert_eq!(title_of(&mut phone, 1), "3 tâches en retard");
+    assert_eq!(sent("/un").len(), 2);
+    assert_eq!(
+        decrypt(&mut day_two, &sent("/deux")[1])["title"],
+        "3 tâches en retard"
+    );
 
     // Interrupteur des tâches coupé : rien le surlendemain, même en retard.
     alice
@@ -316,7 +328,7 @@ async fn le_recapitulatif_du_matin_compte_les_retards() {
     dashu::push::remind(&app.state, now + 48 * 3600)
         .await
         .unwrap();
-    assert_eq!(got.lock().unwrap().len(), 2);
+    assert_eq!(sent("/un").len(), 2);
 }
 
 #[tokio::test]

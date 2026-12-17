@@ -91,6 +91,22 @@ pub async fn list(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<Modele>> {
     Ok(out)
 }
 
+/// Le nom sous lequel le compte garde déjà ce modèle (majuscules et accents
+/// de casse ignorés, ce que SQLite ne fait pas hors ASCII), sinon `name`.
+async fn stored_name(db: &SqlitePool, user: i64, name: &str) -> sqlx::Result<String> {
+    // Sans macro : la requête reste en dehors de `.sqlx`.
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM note_templates WHERE user_id = ?")
+            .bind(user)
+            .fetch_all(db)
+            .await?;
+    let wanted = name.to_lowercase();
+    Ok(names
+        .into_iter()
+        .find(|n| n.to_lowercase() == wanted)
+        .unwrap_or_else(|| name.to_string()))
+}
+
 /// Sépare la première ligne `# Titre` du reste.
 fn split_heading(text: &str) -> (&str, &str) {
     match text.strip_prefix("# ") {
@@ -189,6 +205,8 @@ pub async fn save(
         )));
     }
     let user = ctx.user.id;
+    let name = stored_name(&state.db, user, name).await?;
+    let name = name.as_str();
     let count = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "n!: i64" FROM note_templates WHERE user_id = ? AND name <> ?"#,
         user,
@@ -228,10 +246,11 @@ pub async fn delete(
     State(state): State<AppState>,
     Form(form): Form<NameForm>,
 ) -> AppResult<Response> {
+    let name = stored_name(&state.db, ctx.user.id, form.name.trim()).await?;
     sqlx::query!(
         "DELETE FROM note_templates WHERE user_id = ? AND name = ?",
         ctx.user.id,
-        form.name
+        name
     )
     .execute(&state.db)
     .await?;
