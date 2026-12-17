@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca social atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca pc-build social atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -1401,7 +1401,7 @@ section_atelier_statique() {
   local f s PY T lignes
   etape "Atelier, statique : syntaxe, bits d'exécution, réglages imposés"
   local SCRIPTS=()
-  for f in deploy/atelier/* deploy/atelier/hooks/*; do
+  for f in deploy/atelier/* deploy/atelier/hooks/* deploy/pc-build/*; do
     [ -f "$f" ] || continue
     s="$(head -n 1 "$f")"
     case "$s" in '#!'*bash*) SCRIPTS+=("$f") ;; esac
@@ -2225,6 +2225,211 @@ EOF
   contient "$SORTIE" avant "délai"
   absent "$SORTIE" apres "délai"
   ok "exec : délai dépassé, script arrêté (code 124)"
+}
+
+# ====================================================================
+# Section : pc-build (le conteneur « build » du PC : commande forcée et installeur)
+# ====================================================================
+
+section_pc_build() {
+  local T B P ST FAUX c l cle voulu
+  etape "pc-build : build-atelier (commande forcée) et installer-build.sh (faux incus)"
+  T="$(nouveau_tmp)"
+  T="$(cd "$T" && /bin/pwd -P)"
+  B="$T/build-atelier"
+  mkdir -p "$T/travail"
+  sed -e "s#^TRAVAIL=.*#TRAVAIL=$T/travail#" deploy/pc-build/build-atelier > "$B"
+  lancer() { # lancer <demande> [fichier d'entrée] [fichier du script]
+    executer env SSH_ORIGINAL_COMMAND="$1" SSH_CONNECTION="192.168.1.40 50000 192.168.1.76 22022" \
+      timeout 60 bash "${3:-$B}" < "${2:-/dev/null}"
+  }
+
+  # -------- Demandes hors liste : refusées, rien d'exécuté.
+  printf 'touch %s/PIEGE\n' "$T" > "$T/piege.sh"
+  for c in "" "Status" "status x" "exec;id" "exec x" "bash" "envoyer ../x" "rm -rf /" "scp -t /x" "sftp"; do
+    lancer "$c" "$T/piege.sh"
+    attendu_code 2 "build-atelier « $c »"
+    contient "$SORTIE" "usage" "build-atelier « $c »"
+  done
+  executer env -u SSH_ORIGINAL_COMMAND timeout 60 bash "$B" < /dev/null
+  attendu_code 2 "build-atelier sans demande (shell interactif)"
+  [ ! -e "$T/PIEGE" ] || fail "build-atelier : une demande refusée a exécuté le script"
+  ok "build-atelier : 11 demandes hors status, exec, envoyer refusées (code 2), rien exécuté"
+
+  # -------- status : joignable, et l'adresse que sshd voit.
+  lancer status
+  attendu_code 0 "status"
+  contient "$SORTIE" "joignable" "status"
+  contient "$SORTIE" "source vue : 192.168.1.40" "status"
+  ok "status : joignable, adresse du client rendue (la preuve de nat=true)"
+
+  # -------- exec : le dossier de travail, entrée fermée, code et sortie du script.
+  printf 'pwd\necho erreur >&2\nif read -r x; then echo LU; else echo FERME; fi\nexit 3\n' > "$T/s1.sh"
+  lancer exec "$T/s1.sh"
+  attendu_code 3 "exec"
+  for c in "$T/travail" erreur FERME; do contient "$SORTIE" "$c" "exec"; done
+  absent "$SORTIE" LU "exec : l'entrée du script doit être fermée"
+  head -c $((1024 * 1024 + 1)) /dev/zero | tr '\0' '#' > "$T/gros.sh"
+  lancer exec "$T/gros.sh"
+  attendu_code 2 "exec trop gros"
+  contient "$SORTIE" "trop gros" "exec trop gros"
+  lancer exec /dev/null
+  attendu_code 2 "exec vide"
+  contient "$SORTIE" "rien reçu" "exec vide"
+  sed -e 's#^DELAI=.*#DELAI=2#' "$B" > "$T/build-court"
+  printf 'echo avant\nsleep 30\necho apres\n' > "$T/s2.sh"
+  lancer exec "$T/s2.sh" "$T/build-court"
+  attendu_code 124 "exec, délai"
+  contient "$SORTIE" avant "exec, délai"
+  absent "$SORTIE" apres "exec, délai"
+  ok "exec : script lancé dans le dossier de travail, entrée fermée, code rendu ; trop gros, vide refusés ; délai dépassé arrêté (124)"
+
+  # -------- envoyer : fichiers et dossiers extraits, rien supprimé ; tout le reste refusé.
+  mkdir -p "$T/src/app/sous" "$T/fab/x"
+  echo contenu > "$T/src/app/sous/f.txt"
+  printf '#!/bin/sh\n' > "$T/src/run.sh"
+  chmod +x "$T/src/run.sh"
+  echo garde > "$T/travail/.env"
+  tar -c -f "$T/ok.tar" -C "$T/src" .
+  lancer envoyer "$T/ok.tar"
+  attendu_code 0 "envoyer"
+  contient "$SORTIE" "entrées copiées" "envoyer"
+  [ "$(cat "$T/travail/app/sous/f.txt")" = contenu ] && [ -x "$T/travail/run.sh" ] || fail "envoyer : fichiers absents"
+  [ "$(cat "$T/travail/.env")" = garde ] || fail "envoyer : un fichier du dossier de travail a disparu"
+  echo a > "$T/fab/x/f"
+  ln -s "$T/secret" "$T/fab/x/lien"
+  ln "$T/fab/x/f" "$T/fab/x/dur"
+  tar -c -f "$T/symb.tar" -C "$T/fab/x" lien
+  tar -c -f "$T/dur.tar" -C "$T/fab/x" f dur
+  tar -c -P -f "$T/abs.tar" "$T/fab/x/f" 2> /dev/null
+  (cd "$T/fab/x" && tar -c -P -f "$T/pp.tar" ../x/f 2> /dev/null)
+  printf 'pas une archive' > "$T/faux.tar"
+  for c in "symb:ni lien symbolique" "dur:ni lien" "abs:chemin absolu" "pp:chemin absolu" "faux:illisible"; do
+    lancer envoyer "$T/${c%%:*}.tar"
+    attendu_code 2 "envoyer ${c%%:*}"
+    contient "$SORTIE" "${c#*:}" "envoyer ${c%%:*}"
+  done
+  [ ! -e "$T/travail/lien" ] && [ ! -L "$T/travail/lien" ] && [ ! -e "$T/travail/dur" ] || fail "envoyer : un lien est arrivé"
+  sed -e 's#^ENVOI_MAX=.*#ENVOI_MAX=1000#' "$B" > "$T/build-petit"
+  lancer envoyer "$T/ok.tar" "$T/build-petit"
+  attendu_code 2 "envoyer trop gros"
+  contient "$SORTIE" "trop gros" "envoyer trop gros"
+  ok "envoyer : fichiers et dossiers extraits, rien supprimé ; liens, chemin absolu ou « .. », archive illisible ou trop grosse refusés"
+
+  # -------- installer-build.sh avec un faux incus : état gardé dans $ST.
+  P="$T/pc"
+  ST="$T/etat"
+  FAUX="$T/faux"
+  mkdir -p "$P" "$ST/f" "$FAUX"
+  cp deploy/pc-build/build-atelier "$P/build-atelier"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" deploy/pc-build/installer-build.sh > "$P/installer-build.sh"
+  cat > "$FAUX/incus" << 'EOF'
+#!/usr/bin/env bash
+ST="@ST@"
+echo "incus $*" >> "$ST/appels.log"
+case "$1" in
+  info) printf 'Name: build\nStatus: RUNNING\n' ;;
+  file) touch "$ST/pousse" ;;
+  config)
+    case "$2" in
+      show) if [ -e "$ST/ip-fixe" ]; then echo "    ipv4.address: 10.30.182.33"; fi ;;
+      device)
+        case "$3" in
+          override | set) touch "$ST/ip-fixe" ;;
+          add) printf '%s\n' "${@:7}" > "$ST/proxy" ;;
+          remove) rm -f "$ST/proxy" ;;
+          get) [ -e "$ST/proxy" ] || exit 1
+            grep "^$6=" "$ST/proxy" | cut -d= -f2- ;;
+        esac ;;
+    esac ;;
+  exec)
+    shift 3
+    if [ "$1" = runuser ]; then shift 4; fi
+    case "$1" in
+      sh) case "${5:-}" in /*) sh -c "$3" sh "$ST/f/$(basename "$5")" "${6:-}" ;; esac ;;
+      cat) cat "$ST/f/$(basename "$2")" 2> /dev/null || exit 1 ;;
+      rm) rm -f "$ST/f/$(basename "$3")" ;;
+      sha256sum) if [ -e "$ST/pousse" ]; then sha256sum "@BUILD@" | sed 's#  .*#  /usr/local/sbin/build-atelier#'; fi ;;
+      sshd) if [ "$2" = -T ]; then printf 'allowusers atelier\npermitrootlogin no\npasswordauthentication no\n'; fi ;;
+      ip) echo "2: eth0    inet 10.30.182.33/24 brd 10.30.182.255 scope global eth0" ;;
+      ssh-keygen) echo "256 SHA256:AAAA root@build (ED25519)" ;;
+    esac ;;
+esac
+exit 0
+EOF
+  sed -i -e "s#@ST@#$ST#" -e "s#@BUILD@#$P/build-atelier#" "$FAUX/incus"
+  chmod +x "$FAUX/incus" "$P/installer-build.sh"
+  cle="AAAAC3NzaC1lZDI1NTE5AAAAIEjbDTxNo8TjMz5rLRyJmQ0aBUbOZVoVv0ZDMWXr5LFN"
+  voulu="restrict,from=\"192.168.1.40\",command=\"/usr/local/sbin/build-atelier\" ssh-ed25519 $cle atelier-build"
+  installeur() { executer bash "$P/installer-build.sh" "$@"; }
+  nb_appels() { grep -c -- "$1" "$ST/appels.log" 2> /dev/null || true; }
+
+  # IP refusées : aucun appel à incus.
+  for c in x 8.8.8.8 100.64.0.5 127.0.0.1 169.254.1.1 192.168.1.999 "192.168.1.76; id"; do
+    installeur installer "$c"
+    attendu_code 1 "installer $c"
+    contient "$SORTIE" "réseau local" "installer $c"
+  done
+  [ ! -e "$ST/appels.log" ] || fail "installer : incus lancé malgré une IP refusée"
+  installeur installer
+  attendu_code 1 "installer sans IP"
+  installeur nimporte
+  attendu_code 1 "sous-commande inconnue"
+  # Premier passage : tout est posé. Second : rien n'est refait.
+  installeur installer 192.168.1.76
+  attendu_code 0 "installer"
+  contient "$SORTIE" "clé d'hôte de build : 256 SHA256:AAAA" "installer"
+  [ "$(nb_appels 'config device add build atelier-ssh proxy listen=tcp:192.168.1.76:22022 connect=tcp:10.30.182.33:22 nat=true')" = 1 ] ||
+    fail "installer : le proxy attendu n'est pas posé : $(cat "$ST/appels.log")"
+  [ "$(nb_appels '^incus file push')" = 1 ] || fail "installer : build-atelier non poussé"
+  for c in "AllowUsers atelier" "PermitRootLogin no" "PasswordAuthentication no" "AllowTcpForwarding no"; do
+    grep -qx "$c" "$ST/f/10-atelier-build.conf" || fail "installer : « $c » manque dans sshd_config.d"
+  done
+  installeur installer 192.168.1.76
+  attendu_code 0 "installer, relance"
+  [ "$(nb_appels 'config device add')" = 1 ] && [ "$(nb_appels '^incus file push')" = 1 ] || fail "installer, relance : quelque chose est refait"
+  [ "$(nb_appels 'config device override')" = 1 ] || fail "installer, relance : IP fixe reposée"
+  [ "$(grep -c 'déjà fait' <<< "$SORTIE")" -ge 4 ] || fail "installer, relance : « déjà fait » attendu : $SORTIE"
+  ok "installer : IP refusées sans appel ; sshd (sans root, clé seule), commande forcée, IP fixe et proxy nat posés ; relance : rien n'est refait"
+
+  # -------- poser-cle : une seule ligne exacte ; tout le reste refusé.
+  installeur poser-cle "$voulu"
+  attendu_code 0 "poser-cle"
+  [ "$(cat "$ST/f/authorized_keys")" = "$voulu" ] || fail "poser-cle : fichier inattendu : $(cat "$ST/f/authorized_keys")"
+  installeur poser-cle "$voulu"
+  contient "$SORTIE" "déjà fait" "poser-cle, relance"
+  for l in \
+    "$voulu"$'\n'"$voulu" \
+    "${voulu/restrict,from=\"192.168.1.40\",/restrict,}" \
+    "${voulu/192.168.1.40/0.0.0.0\/0}" \
+    "${voulu/192.168.1.40/8.8.8.8}" \
+    "${voulu/192.168.1.40/100.64.0.5}" \
+    "${voulu/\/usr\/local\/sbin\/build-atelier/\/bin\/sh}" \
+    "${voulu/restrict,/restrict,port-forwarding,}" \
+    "${voulu/restrict,/}" \
+    "${voulu/restrict,/command=\"x\",restrict,}" \
+    "$voulu extra" \
+    "${voulu/% atelier-build/ root@pc}" \
+    "${voulu/ssh-ed25519/ssh-rsa}" \
+    "$voulu"$'\r' \
+    "$voulu; id" \
+    "${voulu/$cle/$cle$cle$cle$cle$cle$cle}" \
+    ""; do
+    installeur poser-cle "$l"
+    attendu_code 1 "poser-cle « ${l:0:60} »"
+    contient "$SORTIE" "ligne refusée" "poser-cle « ${l:0:60} »"
+  done
+  [ "$(cat "$ST/f/authorized_keys")" = "$voulu" ] || fail "poser-cle : une ligne refusée a changé le fichier"
+  ok "poser-cle : la ligne exacte posée (seule ligne du fichier), relance sans effet ; 16 lignes piégées refusées sans rien changer"
+
+  # -------- Révocation.
+  installeur retirer-cle
+  attendu_code 0 "retirer-cle"
+  [ ! -e "$ST/f/authorized_keys" ] || fail "retirer-cle : la clé est encore là"
+  installeur retirer
+  attendu_code 0 "retirer"
+  [ ! -e "$ST/proxy" ] || fail "retirer : le proxy est encore là"
+  ok "retirer-cle, retirer : la clé et le proxy retirés"
 }
 
 # ====================================================================

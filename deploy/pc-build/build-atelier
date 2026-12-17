@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# La commande forcée de la clé « atelier-build », dans le conteneur Incus
+# « build » du PC de Rémi (installée par installer-build.sh en
+# /usr/local/sbin/build-atelier, à root). L'utilisateur est « atelier », SANS
+# root ni sudo : c'est la différence voulue avec le conteneur toca.
+#
+# sshd lance ce script quoi que le client demande (commande= dans
+# authorized_keys) ; la demande arrive dans SSH_ORIGINAL_COMMAND et ne peut être
+# que l'un de ces trois mots, seuls :
+#
+#   status    joignable ? (nom, charge, adresse vue par sshd)
+#   exec      le script reçu sur l'entrée standard (1 Mio au plus) tourne sous
+#             bash dans le dossier de travail, entrée fermée, 14 minutes au plus ;
+#             la sortie et le code sont ceux du script
+#   envoyer   l'archive tar reçue sur l'entrée standard (64 Mio au plus) est
+#             extraite dans le dossier de travail : des fichiers et des dossiers
+#             seulement (ni lien, ni fichier spécial), chemins relatifs sans « .. » ;
+#             rien n'est supprimé
+#
+# Le gardien des clés de l'atelier borne et vérifie déjà tout cela : ici, la
+# même vérification est refaite, parce que cette commande est la dernière porte.
+#
+# raccourci : « timeout » tue le groupe de processus du script, pas un démon qui
+# s'en échappe ; à améliorer (systemd-run --user) si ça arrive.
+#
+# Les tests (tests/deploy/atelier.sh, section pc-build) remplacent les
+# constantes ci-dessous dans une copie (sed).
+set -euo pipefail
+set -f
+export PATH="/usr/bin:/bin"
+export LC_ALL=C.UTF-8
+umask 077
+
+TRAVAIL=/home/atelier/travail
+SCRIPT_MAX=$((1024 * 1024))
+ENVOI_MAX=$((64 * 1024 * 1024))
+DELAI=840 # sous le RuntimeMaxSec (900) du gardien des clés
+
+refuser() {
+  echo "build-atelier : $1" >&2
+  echo "usage : status | exec | envoyer (sur la connexion, sans rien d'autre)" >&2
+  exit 2
+}
+
+tmp=""
+# lire_entree <fichier> <octets au plus> <ce qui est attendu> : l'entrée standard, bornée.
+lire_entree() {
+  local taille
+  head -c $((${2} + 1)) >"$1"
+  taille="$(wc -c <"$1")"
+  [ "$taille" -gt 0 ] || refuser "rien reçu ($3 attendu)"
+  [ "$taille" -le "$2" ] || refuser "$3 trop gros ($(($2 / 1048576)) Mio au plus)"
+}
+
+case "${SSH_ORIGINAL_COMMAND-}" in
+  status)
+    # Le premier champ de SSH_CONNECTION est l'adresse du client telle que sshd la voit.
+    vue="${SSH_CONNECTION:-?}"
+    echo "build : joignable ($(uname -n), $(uptime)) ; source vue : ${vue%% *}"
+    ;;
+  exec)
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    lire_entree "$tmp/commande.sh" "$SCRIPT_MAX" script
+    mkdir -p "$TRAVAIL"
+    cd "$TRAVAIL"
+    c=0
+    timeout -k 10 "$DELAI" bash "$tmp/commande.sh" </dev/null || c=$?
+    exit "$c"
+    ;;
+  envoyer)
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    lire_entree "$tmp/envoi.tar" "$ENVOI_MAX" "archive tar"
+    # Le type (première lettre de tar -tv) et le nom de chaque entrée, tels qu'écrits (-P).
+    if ! tar -t -v -P -f "$tmp/envoi.tar" >"$tmp/liste" 2>/dev/null || ! tar -t -P -f "$tmp/envoi.tar" >"$tmp/noms" 2>/dev/null; then
+      refuser "archive tar illisible"
+    fi
+    if grep -qv '^[-d]' "$tmp/liste"; then
+      refuser "des fichiers et des dossiers seulement (ni lien symbolique, ni lien physique, ni fichier spécial)"
+    fi
+    if grep -qE '^/|(^|/)\.\.(/|$)' "$tmp/noms"; then
+      refuser "chemin absolu ou « .. » refusé"
+    fi
+    mkdir -p "$TRAVAIL"
+    tar -x -f "$tmp/envoi.tar" -C "$TRAVAIL" --no-same-owner
+    echo "build : $(wc -l <"$tmp/noms") entrées copiées dans $TRAVAIL"
+    ;;
+  *) refuser "demande refusée (status, exec ou envoyer, sans rien d'autre)" ;;
+esac
