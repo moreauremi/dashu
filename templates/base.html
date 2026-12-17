@@ -6,6 +6,8 @@
 <title>{% block title %}{{ crate::assets::APP_NAME }}{% endblock %}</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark light">
+{#- iOS ne transforme plus en liens d'appel les suites de chiffres des tâches et des notes. -#}
+<meta name="format-detection" content="telephone=no">
 {#- Configuration de htmx :
     - pas de <style> injecté ni d'eval : la Content-Security-Policy les interdit ;
     - pas de copie des pages dans localStorage (elles contiennent des notes) ;

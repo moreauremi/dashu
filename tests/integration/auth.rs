@@ -300,6 +300,7 @@ async fn manifeste_pour_l_ecran_d_accueil() {
         manifest.starts_with("/static/manifest.") && manifest != "/static/manifest.webmanifest",
         "{manifest}"
     );
+    assert!(page.body.contains("name=\"format-detection\" content=\"telephone=no\""));
     let icon = crate::common::between(&page.body, "rel=\"apple-touch-icon\" href=\"", "\"")
         .expect("icône pour iOS");
     assert_eq!(visitor.get(icon).await.header("content-type"), "image/png");
