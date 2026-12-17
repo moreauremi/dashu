@@ -150,6 +150,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `ALLOWED_EMAILS` | non | Emails autorisés, séparés par des virgules. Retirer un email coupe l'accès de ce compte immédiatement. Sur le serveur, `dashu-compte` l'ajoute ou le retire sans ouvrir le fichier (voir « Comptes et connexion ») ; `dashu-compte basculer` la range dans la base, pour la gérer dans Réglages › Instance. Sans elle, la liste est rangée dans la base : l'assistant du premier lancement y met le premier compte, Réglages › Instance la tient à jour. |
 | `BASE_URL` | non | URL publique, sans barre finale (`https://app.dashu.dev`). Sert aussi d'adresse de retour à Google. En `https`, le cookie devient `Secure` et l'en-tête HSTS est envoyé. Sans elle : l'adresse donnée au premier lancement (Réglages › Instance), sinon `http://localhost:3000`. |
 | `DATABASE_URL` | non | Emplacement de la base. Par défaut `sqlite://dashu.db` ; en production `sqlite:///var/lib/dashu/dashu.db` (Docker : `sqlite:///data/dashu.db`). |
+| `NOTES_KEY_FILE` | non | Fichier de la clé des notes (voir « Clé des notes »). Par défaut `cle-notes` à côté de la base (`/var/lib/dashu/cle-notes` en production). |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | non | Identifiants OAuth de Google. Sans eux, le bouton « Continuer avec Google » n'est pas affiché, sauf s'ils sont donnés au premier lancement ou dans Réglages › Instance (rangés en base, le secret chiffré). |
 | `API_TOKEN` | non | Jeton fixe de l'API JSON (`/api/v1`), pour Hermès : attendu dans `Authorization: Bearer …`, 32 caractères minimum. Sans lui, l'API n'accepte que les jetons personnels (Réglages › Connexions). |
 | `API_USER_EMAIL` | avec `API_TOKEN` | Compte au nom duquel agit `API_TOKEN`. Doit figurer dans `ALLOWED_EMAILS`. |
@@ -1548,6 +1549,22 @@ Le même exercice avec un fichier : `systemctl start dashu-backup`, supprimer un
 
 > `/var/backups/dashu` est un volume du second disque (`mp1`, voir « Le conteneur ») : une panne du disque de la base n'emporte pas ses sauvegardes. Sans second disque, les sauvegardes restent sur le disque du conteneur : elles protègent alors d'une erreur ou d'une mise à jour ratée, pas d'une panne du disque.
 
+### Clé des notes
+
+Les notes sont **chiffrées au repos avec une clé du serveur** (titre et texte, corbeille comprise ; AES-256-GCM, `src/notes/cle.rs`). La clé est le fichier `/var/lib/dashu/cle-notes` (64 caractères hexadécimaux, lisible par l'utilisateur `dashu` seul), **jamais dans la base ni dans ses sauvegardes**. dashu la crée au premier démarrage, seulement s'il n'existe encore aucune note chiffrée ; au démarrage qui suit la mise à jour qui l'apporte, il chiffre les notes existantes par lots (une coupure ne perd rien : le démarrage suivant reprend), puis `VACUUM` pour que l'ancien clair ne reste pas dans les pages libres de la base (`secure_delete` met ensuite à zéro tout ce qui est réécrit ou effacé).
+
+**Perdre la clé, c'est perdre les notes** : celles de la base et de toutes les sauvegardes faites depuis. [`dashu-cle-notes`](deploy/lxc/dashu-cle-notes) la copie dans `/var/backups/dashu/cle-notes` (second disque, lisible par root seul) chaque nuit avant la base (`dashu-backup`) et avant chaque mise à jour (`dashu-update`). Une copie différente n'est jamais remplacée : une autre clé est gardée à côté, datée (`cle-notes-AAAA-MM-JJ_HHMMSS`). `dashu-restore` remet la copie en place quand la clé manque (`dashu-cle-notes remettre` le fait seul). Garder aussi une copie hors du serveur (gestionnaire de mots de passe) : `cat /var/lib/dashu/cle-notes`, en root, dans la console du conteneur.
+
+Sans clé alors que la base a des notes chiffrées, dashu **refuse de démarrer** (« clé des notes absente ») au lieu d'en créer une autre ; avec une clé qui n'ouvre pas les notes, de même (« n'ouvre pas les notes chiffrées »). Remettre la bonne clé : `dashu-cle-notes remettre` (si la clé manque), ou recopier la bonne copie datée avec `install -o dashu -g dashu -m 600 /var/backups/dashu/cle-notes-… /var/lib/dashu/cle-notes`, puis `systemctl restart dashu`.
+
+Ce qui reste lisible sans la clé, à dire franchement :
+- **l'index de recherche** (`notes_fts`, index FTS5 sans contenu) garde chaque mot des notes, sans l'ordre des phrases ni le texte : qui a la base peut savoir qu'une note contient « vlan » ;
+- les étiquettes, les noms des dossiers, des fichiers et des espaces, les tâches, les dates, le nombre et la taille des notes ; les infos clients et les points non repris de 1Life ; les fichiers envoyés (images collées comprises) ;
+- **les sauvegardes faites avant le chiffrement** gardent les notes en clair jusqu'à leur purge (14 jours, 30 pour `avant-maj-*` et `avant-restauration-*`) ;
+- la clé et les sauvegardes sont sur le même second disque : qui a ce disque a les deux. Le chiffrement protège d'une copie de la base ou d'une sauvegarde seule (export, envoi hors site, erreur de manipulation), pas de l'administrateur : **l'administrateur peut techniquement accéder aux notes** ; il s'engage à ne le faire que pour le support demandé ou une obligation légale.
+
+Retour à une version d'avant le chiffrement (`dashu.prev`, à la main) : elle lirait le chiffré comme du texte. `dashu-update` qui échoue remet l'instantané d'avant la mise à jour, en clair : rien n'est perdu.
+
 ## Sécurité
 
 - **Mots de passe** hachés en Argon2id, un sel par hachage, 12 caractères minimum. La vérification prend le même temps que le compte existe ou non, et le message d'erreur est le même.
@@ -1558,7 +1575,7 @@ Le même exercice avec un fichier : `systemctl start dashu-backup`, supprimer un
 - **CSRF** : jeton par session exigé sur toute requête qui modifie des données, dans l'en-tête `X-CSRF-Token` (htmx) ou le champ `_csrf` (formulaires classiques).
 - **Anti-bruteforce** : 5 tentatives de connexion par minute et par adresse IP ; le même limiteur couvre les formulaires qui redemandent le mot de passe (changement de mot de passe, suppression de compte). Derrière le tunnel, l'adresse est lue dans `CF-Connecting-IP`, que Cloudflare écrit lui-même, mais seulement si la connexion vient du bouclage (`cloudflared`, `tailscale serve` sur la même machine) ; sinon c'est l'adresse de la connexion, pour qu'un visiteur qui atteint le port directement ne change pas d'adresse à chaque essai. Avec Tailscale Funnel, l'en-tête reste falsifiable.
 - **Content-Security-Policy stricte** : ni script ni style en ligne, pas d'`eval`. Même si une balise `<script>` survivait dans une note, le navigateur ne l'exécuterait pas.
-- **Notes** : le HTML issu du Markdown passe toujours par ammonia (liste blanche de balises et d'attributs).
+- **Notes** : le HTML issu du Markdown passe toujours par ammonia (liste blanche de balises et d'attributs). Titre et texte sont chiffrés au repos (AES-256-GCM, nonce aléatoire, données associées : l'identifiant de la note et le champ ; format `c1:` versionné) avec une clé du serveur à part de la base : voir « Clé des notes », dont ce qui reste lisible.
 - **Isolation** : toutes les requêtes SQL filtrent sur les espaces auxquels le compte connecté a accès (les siens et les espaces partagés qu'il a rejoints, vue `space_access`) ; agendas, Temporaire et envois en cours, sur le compte lui-même. Des tests vérifient qu'un second compte ne peut ni lire ni modifier les données du premier hors d'un espace partagé, et qu'un membre retiré perd l'accès à la requête suivante.
 - **Google Agenda** : seulement la permission `calendar.events`, demandée à part de la connexion, avec `state` et PKCE. Le jeton de rafraîchissement est chiffré en base (ChaCha20-Poly1305, clé dérivée de `SESSION_SECRET` par HKDF) : une copie de la base ou d'une sauvegarde ne suffit pas à écrire dans l'agenda.
 - **Flux iCal** : l'URL Pronote contient un jeton d'accès. Elle n'est jamais réaffichée en entier ni écrite dans les logs. Seules les URL `https` publiques sont acceptées.

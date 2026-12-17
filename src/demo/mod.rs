@@ -111,6 +111,9 @@ async fn run(
     std::fs::create_dir_all(work_dir.join("jobs"))?;
 
     let pool = db::connect(&config.database_url).await?;
+    crate::notes::cle::installer(
+        crate::notes::cle::charger(&scratch.join("cle-notes"), &pool).await?,
+    )?;
     let state = AppState::new(config, pool)?;
     let router = build_router(state.clone());
 

@@ -8,6 +8,16 @@ Mis à jour le 7 décembre 2026, branche `v1`. Version en service sur le serveur
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 
+## Notes chiffrées au repos (17 décembre 2026)
+
+- [x] Titre et texte chiffrés (AES-256-GCM, données associées = note et champ) ; clé `cle-notes` à part de la base — tests `notes::cle::tests`, `notes_chiffrees::*`.
+- [x] Notes existantes chiffrées au démarrage, par lots, puis `VACUUM` ; base sans le clair (lecture brute du fichier) — `notes_chiffrees::les_notes_d_avant_sont_chiffrees_au_demarrage`.
+- [x] Recherche, API, MCP, export inchangés (suite d'intégration complète verte).
+- [x] Démarrage refusé sans clé ou avec une autre clé quand des notes chiffrées existent — `notes_chiffrees::sans_la_cle_dashu_refuse_de_demarrer`.
+- [x] Copie et remise de la clé (`dashu-cle-notes`) — `tests/deploy/cle-notes.sh` ; création et copie sur une vraie installation — `tests/deploy/installation.sh` (CI).
+- [ ] Sur le serveur : après `dashu-update`, vérifier `/var/backups/dashu/cle-notes` et garder une copie de la clé hors du serveur (README « Clé des notes »). Les sauvegardes d'avant gardent le clair jusqu'à leur purge (14 et 30 jours).
+- Reste lisible sans la clé : les mots de l'index de recherche, étiquettes, dossiers, fichiers, tâches, métadonnées (README « Clé des notes »).
+
 ## Page Confidentialité (17 décembre 2026) : à vérifier avant la mise en ligne
 
 La page publique `/confidentialite` est écrite (`templates/confidentialite.html`, texte de Léa Dumas relu contre `fd0997a`) Rémi a rempli le contact, Hermès (IA fournie par Venice), la durée des journaux (14 jours) et le lieu du serveur (chez lui, en France) ; la date de mise à jour est le 17 décembre 2026. Le fournisseur de l'IA du Portfolio (GitHub Copilot) est rempli. Avant la mise en ligne : vérifier par `dashu tools` que 1Life n'est ouvert qu'à Rémi, et régler la rétention des journaux du serveur à 14 jours (la page l'annonce ; rien dans le dépôt ne la règle). Changer « Dernière mise à jour » si la mise en ligne est un autre jour. Les journaux n'écrivent plus l'e-mail (`src/files/quota.rs`, commande `dashu quota`), comme la page le dit ; le texte des erreurs affichées n'a pas été audité.

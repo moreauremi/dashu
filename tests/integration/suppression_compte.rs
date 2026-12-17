@@ -172,10 +172,6 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
     // Chez Alice, tout reste, à son nom, tag et corbeille compris.
     for (sql, what) in [
         (
-            "SELECT count(*) FROM notes WHERE user_id = ? AND title LIKE 'Note de Bob%'",
-            2,
-        ),
-        (
             "SELECT count(*) FROM files WHERE user_id = ? AND name = 'de-bob.pdf'",
             1,
         ),
@@ -190,6 +186,17 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
     ] {
         assert_eq!(count(&app, sql, alice_id).await, what, "{sql}");
     }
+    // Titres chiffrés en base : comptés une fois déchiffrés.
+    let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM notes WHERE user_id = ?")
+        .bind(alice_id)
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap();
+    let mut de_bob = 0;
+    for id in ids {
+        de_bob += usize::from(app.note_text(id).await.0.starts_with("Note de Bob"));
+    }
+    assert_eq!(de_bob, 2, "notes de Bob chez Alice");
     assert_eq!(
         count(
             &app,

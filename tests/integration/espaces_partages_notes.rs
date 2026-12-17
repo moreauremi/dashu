@@ -99,7 +99,7 @@ async fn le_membre_lit_modifie_epingle_et_deplace() {
         )
         .await;
     assert_eq!(saved.status, StatusCode::OK);
-    let body: String = field(&app, "SELECT body_md FROM notes WHERE id = ?", id).await;
+    let body = app.note_text(id).await.1;
     assert_eq!(body, "Texte de Bob.");
     // La colonne garde l'auteur.
     let author: i64 = field(&app, "SELECT user_id FROM notes WHERE id = ?", id).await;
@@ -235,7 +235,7 @@ async fn numero_de_version_contre_les_ecrasements() {
         .await;
     assert_eq!(second.status, StatusCode::CONFLICT);
     assert!(second.body.contains("Modifiée ailleurs"));
-    let body: String = field(&app, "SELECT body_md FROM notes WHERE id = ?", id).await;
+    let body = app.note_text(id).await.1;
     assert_eq!(body, "Alice");
 
     // Avec la version renvoyée : passe.
@@ -271,6 +271,6 @@ async fn numero_de_version_contre_les_ecrasements() {
         .post(&url, &[("title", "Cours"), ("body_md", "Libre")])
         .await;
     assert_eq!(free.status, StatusCode::OK);
-    let body: String = field(&app, "SELECT body_md FROM notes WHERE id = ?", id).await;
+    let body = app.note_text(id).await.1;
     assert_eq!(body, "Libre");
 }

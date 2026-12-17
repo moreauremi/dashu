@@ -98,17 +98,22 @@ pub async fn choices(state: &AppState, ctx: &Ctx, settings: &Settings) -> AppRes
     let user = ctx.user.id;
     let notes = sqlx::query!(
         r#"SELECT id AS "id!", title FROM notes
-           WHERE folder_id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
-           ORDER BY title COLLATE NOCASE, id"#,
+           WHERE folder_id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)"#,
         user,
         folder
     )
     .fetch_all(&state.db)
     .await?;
-    for note in notes {
+    // Titres chiffrés en base : le tri par titre se fait une fois déchiffrés.
+    let mut notes = notes
+        .into_iter()
+        .map(|n| Ok::<_, crate::web::AppError>((crate::notes::cle::cle().titre(n.id, &n.title)?, n.id)))
+        .collect::<Result<Vec<_>, _>>()?;
+    notes.sort_by_cached_key(|(title, id)| (title.to_lowercase(), *id));
+    for (title, id) in notes {
         out.push(Choice {
-            key: format!("note:{}", note.id),
-            label: crate::notes::display_title(&note.title),
+            key: format!("note:{id}"),
+            label: crate::notes::display_title(&title),
         });
     }
     let files = sqlx::query!(
@@ -162,11 +167,16 @@ pub async fn load(state: &AppState, ctx: &Ctx, key: &str) -> AppResult<Loaded> {
             id
         )
         .fetch_optional(&state.db)
-        .await?;
+        .await?
+        .map(|n| {
+            let cle = crate::notes::cle::cle();
+            Ok::<_, crate::web::AppError>((cle.titre(id, &n.title)?, cle.texte(id, &n.body_md)?))
+        })
+        .transpose()?;
         return Ok(match note {
-            Some(note) if note.body_md.len() as i64 <= MAX_BYTES => Loaded {
-                label: crate::notes::display_title(&note.title),
-                body: note.body_md,
+            Some((title, body)) if body.len() as i64 <= MAX_BYTES => Loaded {
+                label: crate::notes::display_title(&title),
+                body,
                 replaced: false,
             },
             _ => builtin(true),

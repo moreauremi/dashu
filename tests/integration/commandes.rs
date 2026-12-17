@@ -233,12 +233,12 @@ async fn ajouter_une_tache_ou_une_note() {
     let path = created["path"].as_str().unwrap();
     assert_eq!(created["headers"]["X-Espace"], "entreprise");
     let id: i64 = path.trim_start_matches("/notes/").parse().unwrap();
-    let (title, space): (String, i64) =
-        sqlx::query_as("SELECT title, space_id FROM notes WHERE id = ?")
-            .bind(id)
-            .fetch_one(&app.state.db)
-            .await
-            .unwrap();
+    let space: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let title = app.note_text(id).await.0;
     assert_eq!(title, "Idée de projet");
     assert_eq!(space, app.space_id(ALICE, "entreprise").await);
     // (La note s'ouvre à l'adresse de son espace, hors de Perso.)
@@ -745,11 +745,7 @@ async fn date_et_cours_dans_les_textes() {
         .trim_start_matches("/notes/")
         .parse()
         .unwrap();
-    let title: String = sqlx::query_scalar("SELECT title FROM notes WHERE id = ?")
-        .bind(id)
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap();
+    let title = app.note_text(id).await.0;
     assert_eq!(title, format!("MATHS du {date}"));
     // Un tag au nom du cours, sur la note ouverte.
     hx_location(&alice.command("/tag #cours", &format!("/notes/{id}")).await);

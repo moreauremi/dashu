@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use crate::AppState;
 use crate::auth::session::Ctx;
 use crate::calendar::ical;
+use crate::notes::cle::cle;
 use crate::notes::{self, markdown};
 use crate::spaces::Space;
 use crate::time;
@@ -751,7 +752,7 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
             return Ok(out);
         }
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!", title, space_id, substr(body_md, 1, 200) AS "head!: String"
+            r#"SELECT id AS "id!", title, space_id, body_md
                FROM notes WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) ORDER BY updated_at DESC LIMIT 5"#,
             ctx.user.id
         )
@@ -759,10 +760,15 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         .await?;
         for row in rows {
             let (slug, name) = space_of(row.space_id);
+            let head: String = cle()
+                .texte(row.id, &row.body_md)?
+                .chars()
+                .take(200)
+                .collect();
             out.push(Hit {
-                v: title(&row.title),
+                v: title(&cle().titre(row.id, &row.title)?),
                 help: format!("Note · {name}"),
-                sub: markdown::excerpt(&row.head, 70),
+                sub: markdown::excerpt(&head, 70),
                 href: format!("/notes/{}", row.id),
                 slug,
             });
@@ -775,7 +781,7 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
     } else {
         sqlx::query!(
         r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!",
-                  snippet(notes_fts, 1, '', '', '…', 10) AS "snippet!: String"
+                  n.body_md AS "body_md!"
            FROM notes_fts
            JOIN notes n ON n.id = notes_fts.rowid
            WHERE notes_fts MATCH ?1 AND n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2)
@@ -787,12 +793,14 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
     .fetch_all(&state.db)
     .await?
     };
+    let mots = notes::mots_cherches(&fts);
     for row in rows {
         let (slug, name) = space_of(row.space_id);
+        let body = cle().texte(row.id, &row.body_md)?;
         out.push(Hit {
-            v: title(&row.title),
+            v: title(&cle().titre(row.id, &row.title)?),
             help: format!("Note · {name}"),
-            sub: markdown::plain(&row.snippet),
+            sub: markdown::plain(&notes::extrait(&body, &mots, "", "", 10)),
             href: format!("/notes/{}", row.id),
             slug,
         });

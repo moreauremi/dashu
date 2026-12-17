@@ -109,24 +109,28 @@ fn step(n: usize) -> Value {
 async fn note_in(app: &TestApp, owner: &str, slug: &str, body: &str) -> i64 {
     let user = app.user_id(owner).await;
     let space = app.space_id(owner, slug).await;
-    sqlx::query_scalar(
-        "INSERT INTO notes (user_id, space_id, title, body_md, created_at, updated_at)
-         VALUES (?, ?, 'Projet', ?, 0, 0) RETURNING id",
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO notes (user_id, space_id, title, body_md, encrypted, created_at, updated_at)
+         VALUES (?, ?, 'Projet', ?, 0, 0, 0) RETURNING id",
     )
     .bind(user)
     .bind(space)
     .bind(body)
     .fetch_one(&app.state.db)
     .await
-    .unwrap()
+    .unwrap();
+    app.seal_plain_notes().await;
+    id
 }
 
 async fn note_row(app: &TestApp, id: i64) -> (String, String, i64) {
-    sqlx::query_as("SELECT title, body_md, revision FROM notes WHERE id = ?")
+    let revision: i64 = sqlx::query_scalar("SELECT revision FROM notes WHERE id = ?")
         .bind(id)
         .fetch_one(&app.state.db)
         .await
-        .unwrap()
+        .unwrap();
+    let (title, body) = app.note_text(id).await;
+    (title, body, revision)
 }
 
 /// Alice et Bob connectés, École d'Alice partagée avec Bob, une note dedans.

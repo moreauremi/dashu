@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.id AS \"id!\", n.title AS \"title!\", n.space_id AS \"space_id!\",\n                  n.body_md AS \"body_md!\"\n           FROM notes_fts\n           JOIN notes n ON n.id = notes_fts.rowid\n           WHERE notes_fts MATCH ?1 AND n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2)\n           ORDER BY bm25(notes_fts, 5.0, 1.0)\n           LIMIT 6",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "title!",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "space_id!",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "body_md!",
+        "ordinal": 3,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1493d1b3b662d9e74519123416445d7346127d1d9e917cba5b20e2cd1ecad5d9"
+}

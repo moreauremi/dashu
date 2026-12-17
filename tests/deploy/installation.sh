@@ -168,7 +168,14 @@ systemctl is-enabled --quiet dashu-backup.timer || fail "sauvegarde nocturne non
 [ "$(cat /etc/dashu/source)" = binaire ] || fail "mode de mise à jour"
 # Page Confidentialité : « journaux techniques : 14 jours ».
 grep -qx 'MaxRetentionSec=14day' /etc/systemd/journald.conf.d/dashu.conf || fail "durée des journaux (journald) non réglée par install.sh"
-for s in dashu-update dashu-backup dashu-restore dashu-admin dashu-compte dashu-quota dashu-tools dashu-validation; do
+# Clé des notes : créée par dashu au premier démarrage, lisible par lui seul,
+# copiée sur le disque des sauvegardes (root seul ; dashu-backup le fait
+# chaque nuit, voir tests/deploy/cle-notes.sh).
+[ "$(stat -c '%a %U' /var/lib/dashu/cle-notes)" = "600 dashu" ] || fail "clé des notes absente ou mal protégée"
+dashu-cle-notes sauver >/dev/null
+cmp -s /var/lib/dashu/cle-notes /var/backups/dashu/cle-notes || fail "dashu-cle-notes ne copie pas la clé des notes"
+[ "$(stat -c '%a %U' /var/backups/dashu/cle-notes)" = "600 root" ] || fail "copie de la clé mal protégée"
+for s in dashu-update dashu-backup dashu-restore dashu-cle-notes dashu-admin dashu-compte dashu-quota dashu-tools dashu-validation; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done
 # dashu-validation, comme l'agent de l'hôte le lance : dépôt (octets sur

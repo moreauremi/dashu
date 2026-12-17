@@ -40,11 +40,7 @@ async fn cycle_de_vie_d_une_note() {
     assert!(page.body.contains("<h1>VLAN</h1>"));
     assert!(page.body.contains("<strong>trunk</strong>"));
     // Les retours à la ligne du formulaire (CRLF) sont stockés en LF.
-    let body: String = sqlx::query_scalar("SELECT body_md FROM notes WHERE id = ?")
-        .bind(id)
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap();
+    let body = app.note_text(id).await.1;
     assert_eq!(body, "# VLAN\n\nLe **trunk** transporte plusieurs VLAN.");
 
     // --- Tags ---

@@ -983,10 +983,7 @@ async fn widget_note_rapide() {
         )
         .await;
     assert_eq!(made.status, StatusCode::OK);
-    let id: i64 = sqlx::query_scalar("SELECT id FROM notes WHERE title = 'Idée du soir'")
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap();
+    let id = app.note_by_title("Idée du soir").await;
     assert!(made.body.contains(&format!("href=\"/notes/{id}\"")));
     assert!(made.body.contains("créée dans École"));
     let space: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
@@ -1015,7 +1012,8 @@ async fn widget_note_rapide() {
     let one = alice.get_fragment("/widgets/quick-note?w=2&h=1").await;
     assert!(!one.body.contains("data-set-space"));
     alice.post("/widgets/quick-note", &[("title", "Ici")]).await;
-    let here: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE title = 'Ici'")
+    let here: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
+        .bind(app.note_by_title("Ici").await)
         .fetch_one(&app.state.db)
         .await
         .unwrap();

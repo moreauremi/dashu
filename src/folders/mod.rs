@@ -1022,10 +1022,11 @@ pub async fn picker(
             .fetch_optional(&state.db)
             .await?
             .ok_or(AppError::NotFound)?;
-            let title = if note.title.trim().is_empty() {
+            let note_title = crate::notes::cle::cle().titre(id, &note.title)?;
+            let title = if note_title.trim().is_empty() {
                 "Ranger la note".to_string()
             } else {
-                format!("Ranger « {} »", note.title)
+                format!("Ranger « {note_title} »")
             };
             // Retour à la note par défaut : elle s'ouvre dans son nouvel espace.
             let next = if next.is_empty() {

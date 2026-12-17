@@ -74,7 +74,7 @@ pub async fn opened(ctx: &Ctx, state: &AppState, page: &str) -> AppResult<Opened
             return Ok(Opened::Note {
                 id,
                 space_id: note.space_id,
-                title: note.title,
+                title: crate::notes::cle::cle().titre(id, &note.title)?,
                 pinned: note.pinned,
             });
         }

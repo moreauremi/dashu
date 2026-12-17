@@ -137,7 +137,9 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
             id: row.id,
             // Texte brut : le gabarit échappe lui-même.
             name: match kind {
-                Kind::Note => crate::notes::plain_title(&row.name),
+                Kind::Note => {
+                    crate::notes::plain_title(&crate::notes::cle::cle().titre(row.id, &row.name)?)
+                }
                 _ => row.name,
             },
             space_id: row.space_id,

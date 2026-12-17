@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notes SET updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "aadf5d0b6ce7855500f7f959de514d8b380d61b5aab7e2e230dc412ac91d0749"
+}

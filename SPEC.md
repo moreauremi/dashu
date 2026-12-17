@@ -118,6 +118,14 @@ Deux méthodes de connexion qui mènent au même compte. Le site est exposé sur
 - HTML issu du Markdown systématiquement nettoyé par ammonia.
 - Aucun secret dans le dépôt Git : fichier `.env.example` uniquement.
 
+**Notes chiffrées au repos** (décision de Rémi, 17 décembre 2026, « option C »)
+
+- Titre et texte de chaque note (corbeille comprise) sont rangés chiffrés : AES-256-GCM (`ring`), nonce aléatoire, données associées = identifiant de la note et champ, format versionné (`c1:`) pour pouvoir changer de clé.
+- Clé du serveur dans un fichier à part (`/var/lib/dashu/cle-notes`, `NOTES_KEY_FILE`), lisible par le service seul, jamais dans la base ni dans ses sauvegardes ; copiée sur le disque des sauvegardes (`dashu-cle-notes`) ; remise par `dashu-restore`. Sans clé alors que des notes chiffrées existent : dashu refuse de démarrer, sans en créer une autre.
+- Les notes d'avant sont chiffrées au démarrage, par lots, avec reprise ; puis `VACUUM` ; `secure_delete` toujours actif.
+- Tout continue de marcher : recherche (index FTS5 sans contenu, extraits et surlignage calculés après déchiffrement), API, MCP, Hermès, 1Life, export, direct, démo.
+- Ce n'est pas un chiffrement de bout en bout : **l'administrateur peut techniquement accéder aux notes** ; il s'engage à ne le faire que pour le support demandé ou une obligation légale. Restent lisibles sans la clé : les mots de l'index de recherche, étiquettes, dossiers, fichiers, tâches, métadonnées ; les sauvegardes d'avant le chiffrement jusqu'à leur purge.
+
 ## Modèle de données et espaces
 
 Chaque contenu appartient à un utilisateur et à un espace. L'espace actif est stocké dans la session et filtre toutes les pages.

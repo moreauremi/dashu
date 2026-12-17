@@ -477,18 +477,18 @@ pub async fn create(
     let audit_date = date.format("%Y-%m-%d").to_string();
     let mut tx = state.db.begin().await?;
     let notes_id = sqlx::query!(
-        "INSERT INTO notes (user_id, space_id, folder_id, title, body_md, created_at, updated_at)
-         VALUES (?, ?, ?, ?, '', ?, ?)",
+        "INSERT INTO notes (user_id, space_id, folder_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)",
         user,
         client.space_id,
         folder,
-        notes_title,
         now,
         now
     )
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    crate::notes::cle::ecrire(&mut tx, notes_id, &notes_title, "").await?;
     let id = sqlx::query!(
         "INSERT INTO onelife_audits (user_id, client_id, notes_id, template, title, audit_date, approver, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -589,6 +589,7 @@ async fn prepare(state: &AppState, ctx: &Ctx, audit: &Audit, client: &str) -> Ap
     .fetch_optional(&state.db)
     .await?
     .unwrap_or_default();
+    let notes = crate::notes::cle::cle().texte(audit.notes_id, &notes)?;
     let user = format!(
         "<modele>\n{}\n</modele>\n\n<notes>\n{}\n</notes>\n\nRédigez le document d'audit à partir de ces notes, en suivant le modèle.",
         filled.text.trim(),
@@ -803,7 +804,11 @@ pub async fn show(
         .into_iter()
         .map(|v| VersionRow {
             label: format!("v{}", v.number),
-            title: crate::notes::display_title(&v.title),
+            title: crate::notes::display_title(
+                &crate::notes::cle::cle()
+                    .titre(v.note_id, &v.title)
+                    .unwrap_or_default(),
+            ),
             href: format!("/notes/{}{back}", v.note_id),
             model: generation::model_label(&v.model),
             tokens: format!(
@@ -1074,19 +1079,18 @@ async fn save_version(
     }
     let title: String = title.chars().take(crate::notes::TITLE_MAX_CHARS).collect();
     let note = sqlx::query!(
-        "INSERT INTO notes (user_id, space_id, folder_id, title, body_md, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO notes (user_id, space_id, folder_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)",
         user,
         notes.space_id,
         notes.folder_id,
-        title,
-        split.document,
         now,
         now
     )
     .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    crate::notes::cle::ecrire(&mut tx, note, &title, &split.document).await?;
     let version = sqlx::query!(
         "INSERT INTO onelife_audit_versions (audit_id, number, note_id, model, input_tokens, output_tokens, cost_micro, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

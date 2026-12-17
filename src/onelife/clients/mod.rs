@@ -868,15 +868,18 @@ async fn panel(
     .fetch_all(&state.db)
     .await?
     .into_iter()
-    .map(|row| PanelNote {
-        id: row.id,
-        title: if row.title.trim().is_empty() {
-            "Sans titre".to_string()
-        } else {
-            row.title
-        },
+    .map(|row| {
+        let title = crate::notes::cle::cle().titre(row.id, &row.title)?;
+        Ok::<_, AppError>(PanelNote {
+            id: row.id,
+            title: if title.trim().is_empty() {
+                "Sans titre".to_string()
+            } else {
+                title
+            },
+        })
     })
-    .collect();
+    .collect::<Result<_, _>>()?;
     let now = time::now();
     let back = form_urlencoded::Serializer::new(String::new())
         .append_pair("depuis", here)

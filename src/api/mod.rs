@@ -39,6 +39,7 @@ use sqlx::SqlitePool;
 use crate::AppState;
 use crate::auth::tokens;
 use crate::calendar::ical;
+use crate::notes::cle::cle;
 use crate::notes::{self, markdown};
 use crate::registry;
 use crate::spaces::{self, Space};
@@ -156,6 +157,13 @@ impl IntoResponse for ApiError {
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         Self::internal(error.into())
+    }
+}
+
+/// Une note illisible (clé des notes) : erreur 500, sans détail pour le client.
+impl From<anyhow::Error> for ApiError {
+    fn from(error: anyhow::Error) -> Self {
+        Self::internal(error)
     }
 }
 
@@ -928,7 +936,7 @@ pub(crate) async fn notes_list(
         Some(fts) => sqlx::query!(
             r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!: i64",
                       n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
-                      snippet(notes_fts, 1, '', '', '…', 24) AS "excerpt!: String"
+                      n.body_md AS "body_md!"
                FROM notes_fts
                JOIN notes n ON n.id = notes_fts.rowid
                WHERE notes_fts MATCH ?1 AND n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2) AND (?3 IS NULL OR n.space_id = ?3)
@@ -946,20 +954,24 @@ pub(crate) async fn notes_list(
         .fetch_all(&state.db)
         .await?
         .into_iter()
-        .map(|n| NoteSummary {
-            id: n.id,
-            title: n.title,
-            space: user.slug_of(n.space_id),
-            pinned: n.pinned,
-            tags: Vec::new(),
-            excerpt: markdown::plain(&n.excerpt),
-            updated_at: iso(n.updated_at),
+        .map(|n| {
+            let mots = notes::mots_cherches(&fts);
+            let body = cle().texte(n.id, &n.body_md)?;
+            Ok::<_, ApiError>(NoteSummary {
+                id: n.id,
+                title: cle().titre(n.id, &n.title)?,
+                space: user.slug_of(n.space_id),
+                pinned: n.pinned,
+                tags: Vec::new(),
+                excerpt: markdown::plain(&notes::extrait(&body, &mots, "", "", 24)),
+                updated_at: iso(n.updated_at),
+            })
         })
-        .collect(),
+        .collect::<Result<_, _>>()?,
         None => sqlx::query!(
             r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!: i64",
                       n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
-                      substr(n.body_md, 1, 600) AS "head!: String"
+                      n.body_md AS "body_md!"
                FROM notes n
                WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR n.space_id = ?2)
                  AND (?3 IS NULL OR EXISTS (
@@ -975,16 +987,19 @@ pub(crate) async fn notes_list(
         .fetch_all(&state.db)
         .await?
         .into_iter()
-        .map(|n| NoteSummary {
-            id: n.id,
-            title: n.title,
-            space: user.slug_of(n.space_id),
-            pinned: n.pinned,
-            tags: Vec::new(),
-            excerpt: markdown::excerpt(&n.head, 200),
-            updated_at: iso(n.updated_at),
+        .map(|n| {
+            let head: String = cle().texte(n.id, &n.body_md)?.chars().take(600).collect();
+            Ok::<_, ApiError>(NoteSummary {
+                id: n.id,
+                title: cle().titre(n.id, &n.title)?,
+                space: user.slug_of(n.space_id),
+                pinned: n.pinned,
+                tags: Vec::new(),
+                excerpt: markdown::excerpt(&head, 200),
+                updated_at: iso(n.updated_at),
+            })
         })
-        .collect(),
+        .collect::<Result<_, _>>()?,
     };
 
     // Tags de toutes les notes de l'utilisateur, en une requête.
@@ -1026,8 +1041,8 @@ pub(crate) async fn fetch_note(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiR
         .collect();
     Ok(NoteOut {
         id: note.id,
-        title: note.title,
-        body_md: note.body_md,
+        title: cle().titre(note.id, &note.title)?,
+        body_md: cle().texte(note.id, &note.body_md)?,
         space: user.slug_of(note.space_id),
         pinned: note.pinned,
         tags,
@@ -1089,18 +1104,19 @@ pub(crate) async fn note_create(
     let space = user.space(&note.space)?.id;
     let now = time::now();
 
+    let mut tx = state.db.begin().await?;
     let id = sqlx::query!(
-        "INSERT INTO notes (user_id, space_id, title, body_md, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO notes (user_id, space_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
         user.id,
         space,
-        title,
-        body,
         now,
         now
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
+    tx.commit().await?;
     for tag in &note.tags {
         notes::attach_tag(&state.db, user.id, id, tag).await?;
     }
@@ -1168,39 +1184,44 @@ pub(crate) async fn note_update(
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| ApiError::not_found("note"))?;
+    let (current_title, current_body) = (
+        cle().titre(id, &current.title)?,
+        cle().texte(id, &current.body_md)?,
+    );
 
     let title = match changes.title.as_deref() {
         Some(t) => clean_title(t, notes::TITLE_MAX_CHARS, "title")?,
-        None => current.title.clone(),
+        None => current_title.clone(),
     };
     let body = match (changes.body_md.as_deref(), changes.append.as_deref()) {
         (Some(body), _) => notes::normalize_newlines(body),
         (None, Some(extra)) => {
             let extra = notes::normalize_newlines(extra.trim_end());
-            let kept = current.body_md.trim_end();
+            let kept = current_body.trim_end();
             if kept.is_empty() {
                 extra
             } else {
                 format!("{kept}\n\n{extra}")
             }
         }
-        (None, None) => current.body_md.clone(),
+        (None, None) => current_body.clone(),
     };
     check_body(&body)?;
 
-    if title != current.title || body != current.body_md {
+    if title != current_title || body != current_body {
         let now = time::now();
+        let mut tx = state.db.begin().await?;
         sqlx::query!(
-            "UPDATE notes SET title = ?, body_md = ?, updated_at = ?, revision = revision + 1
+            "UPDATE notes SET updated_at = ?, revision = revision + 1
              WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
-            title,
-            body,
             now,
             id,
             user.id
         )
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+        crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
+        tx.commit().await?;
     }
     if let Some(pinned) = changes.pinned {
         sqlx::query!(

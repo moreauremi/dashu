@@ -408,18 +408,21 @@ pub async fn list(
         .fetch_all(&state.db)
         .await?
         .into_iter()
-        .map(|row| NoteRow {
-            id: row.id,
-            title: if row.title.trim().is_empty() {
-                "Sans titre".into()
-            } else {
-                row.title
-            },
-            pinned: row.pinned,
-            updated: time::ago(row.updated_at, now),
-            picker: folders::picker_url("note", row.id, Some(&here)),
+        .map(|row| {
+            let title = crate::notes::cle::cle().titre(row.id, &row.title)?;
+            Ok::<_, AppError>(NoteRow {
+                id: row.id,
+                title: if title.trim().is_empty() {
+                    "Sans titre".into()
+                } else {
+                    title
+                },
+                pinned: row.pinned,
+                updated: time::ago(row.updated_at, now),
+                picker: folders::picker_url("note", row.id, Some(&here)),
+            })
         })
-        .collect(),
+        .collect::<Result<_, _>>()?,
         None => Vec::new(),
     };
 
@@ -1983,6 +1986,8 @@ pub(crate) async fn origin_label(
                 )
                 .fetch_optional(db)
                 .await?
+                .map(|t| crate::notes::cle::cle().titre(id, &t))
+                .transpose()?
                 .map(|t| {
                     if t.trim().is_empty() {
                         "Sans titre".to_string()

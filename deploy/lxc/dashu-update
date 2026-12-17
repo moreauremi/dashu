@@ -125,6 +125,9 @@ reglage_journald() {
 replace_binary() {
   local snap
   snap="/var/backups/dashu/avant-maj-$(date +%F_%H%M%S).db"
+  # La clé des notes avec l'instantané (absente avant la première version qui
+  # chiffre : la commande n'existe pas encore, rien à copier).
+  if command -v dashu-cle-notes >/dev/null; then dashu-cle-notes sauver; fi
   runuser -u dashu -- env DATABASE_URL=sqlite:///var/lib/dashu/dashu.db /usr/local/bin/dashu backup "$snap"
   cp /usr/local/bin/dashu /usr/local/bin/dashu.prev
   install -m 755 "$1" /usr/local/bin/.dashu.new

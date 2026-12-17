@@ -260,12 +260,13 @@ async fn la_barre_de_commandes_ne_propose_plus_un_module_coupe() {
     let mut alice = app.logged_in(ALICE).await;
     let perso = app.space_id(ALICE, "perso").await;
     let user = app.user_id(ALICE).await;
-    sqlx::query("INSERT INTO notes (user_id, space_id, title, body_md, created_at, updated_at) VALUES (?, ?, 'Réseau', 'vlan', 0, 0)")
+    sqlx::query("INSERT INTO notes (user_id, space_id, title, body_md, encrypted, created_at, updated_at) VALUES (?, ?, 'Réseau', 'vlan', 0, 0, 0)")
         .bind(user)
         .bind(perso)
         .execute(&app.state.db)
         .await
         .unwrap();
+    app.seal_plain_notes().await;
     assert_eq!(hits(&mut alice).await, 1);
 
     alice.post("/settings/modules/notes", &[]).await;

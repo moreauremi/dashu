@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notes SET updated_at = ?, revision = revision + 1\n               WHERE id = ? AND revision = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)\n               RETURNING revision AS \"revision!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "revision!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67fd2fb3535dfc6c67a071631a9f490339fb4b96b115fbd149c4c81353ad95bd"
+}

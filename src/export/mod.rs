@@ -226,7 +226,7 @@ async fn write<W: AsyncWrite + Unpin>(
 
     // Notes.
     let notes = sqlx::query!(
-        r#"SELECT n.space_id, n.folder_id, n.title, n.body_md, n.updated_at
+        r#"SELECT n.id AS "id!", n.space_id, n.folder_id, n.title, n.body_md, n.updated_at
            FROM notes n JOIN spaces s ON s.id = n.space_id
            WHERE s.user_id = ? AND s.trash_of IS NULL AND s.deleted_at IS NULL
              AND n.deleted_at IS NULL
@@ -236,9 +236,14 @@ async fn write<W: AsyncWrite + Unpin>(
     .fetch_all(db)
     .await?;
     for note in &notes {
+        let cle = crate::notes::cle::cle();
+        let (title, body) = (
+            cle.titre(note.id, &note.title)?,
+            cle.texte(note.id, &note.body_md)?,
+        );
         let dir = place("notes", note.space_id, note.folder_id);
-        let path = names.unique(&format!("{dir}/{}.md", clean(&note.title, "Sans titre")));
-        let body = crate::notes::export::markdown_file(&note.title, &note.body_md);
+        let path = names.unique(&format!("{dir}/{}.md", clean(&title, "Sans titre")));
+        let body = crate::notes::export::markdown_file(&title, &body);
         zip.add_bytes(&path, modified(note.updated_at), body.as_bytes())
             .await?;
     }

@@ -315,10 +315,17 @@ async fn finished(app: &TestApp, audit: i64) -> (String, String) {
 
 /// Les notes du compte : (titre, texte, dossier), par identifiant.
 async fn notes(app: &TestApp) -> Vec<(i64, String, String, Option<i64>)> {
-    sqlx::query_as("SELECT id, title, body_md, folder_id FROM notes ORDER BY id")
-        .fetch_all(&app.state.db)
-        .await
-        .unwrap()
+    let rows: Vec<(i64, Option<i64>)> =
+        sqlx::query_as("SELECT id, folder_id FROM notes ORDER BY id")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+    let mut out = Vec::new();
+    for (id, folder) in rows {
+        let (title, body) = app.note_text(id).await;
+        out.push((id, title, body, folder));
+    }
+    out
 }
 
 async fn count(app: &TestApp, sql: &str) -> i64 {

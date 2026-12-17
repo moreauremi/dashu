@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", title FROM notes\n           WHERE folder_id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)\n           ORDER BY title COLLATE NOCASE, id",
+  "query": "SELECT id AS \"id!\", body_md FROM notes WHERE space_id = ? AND id != ?",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Integer"
       },
       {
-        "name": "title",
+        "name": "body_md",
         "ordinal": 1,
         "type_info": "Text"
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "06f42ec3a0b96f90482b07ad3afdad7afd7992c789fc0f7082475961824b9dca"
+  "hash": "2db3451af3cfc7d7f778e7ac499e1a70ae11ae9e549744b913d6c5f4e7bbeb7d"
 }

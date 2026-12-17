@@ -97,13 +97,14 @@
     <li>Connexion chiffrée (HTTPS), cookie réservé à HTTPS, protection contre les requêtes forgées (CSRF), politique de contenu stricte (aucun script extérieur), essais de mot de passe limités à 5 par minute.</li>
     <li>Chaque compte est isolé des autres, et c'est testé automatiquement.</li>
     <li>Le jeton de Google Agenda est chiffré dans la base.</li>
+    <li>Tes notes (titre et texte, corbeille comprise) sont <strong>chiffrées au repos avec une clé du serveur</strong>, gardée à part de la base et de ses sauvegardes. Une copie de la base seule ne laisse donc pas lire tes notes. Pour que la recherche marche, son index garde les mots de tes notes (pas leurs phrases) ; tes étiquettes, les noms de tes dossiers et de tes fichiers, et tes tâches ne sont pas chiffrés.</li>
     <li>Sauvegardes chaque nuit à 3 h 30. Elles restent <strong>sur le même serveur</strong> : une perte ou un vol de la machine emporterait tout. Garde une copie de ce qui compte (l'export).</li>
     <li>Une image distante insérée dans une note est chargée par ton navigateur depuis son site d'origine.</li>
     <li>Si une fuite de données arrivait et risquait de te toucher, je te préviendrais vite, et la CNIL dans les 72 heures quand la loi l'exige.</li>
   </ul>
 
   <h2>Ce que je peux voir, moi</h2>
-  <p>Soyons francs : <strong>je suis l'administrateur du serveur, donc techniquement je peux tout lire</strong>, tes notes, tes fichiers, et la mémoire. Je m'engage à <strong>ne pas regarder tes contenus</strong>, sauf si tu me le demandes, pour réparer une panne qui l'exige, ou si la loi m'y oblige ; dans ces cas, je te le dis.</p>
+  <p>Soyons francs : <strong>je suis l'administrateur du serveur, donc techniquement je peux tout lire</strong>, tes notes, tes fichiers, et la mémoire. Tes notes sont chiffrées au repos avec une clé du serveur : l'administrateur peut techniquement y accéder. Je m'engage à <strong>ne pas regarder tes contenus</strong>, sauf pour le support que tu demandes, pour réparer une panne qui l'exige, ou si la loi m'y oblige ; dans ces cas, je te le dis.</p>
   <p>Les journaux techniques ne contiennent ni le contenu de tes notes ni ton adresse e-mail : ils ne retiennent que ton numéro de compte. Les outils qui m'aident à entretenir dashu, dont un assistant de code, peuvent lire ces journaux.</p>
 
   <h2>Si cette page change</h2>

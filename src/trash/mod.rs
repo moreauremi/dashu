@@ -502,7 +502,7 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
             .execute(db)
             .await?;
             Ok(Restored::at(
-                crate::notes::plain_title(&row.title),
+                crate::notes::plain_title(&crate::notes::cle::cle().titre(id, &row.title)?),
                 row.trash_folder_id,
                 &to,
             ))

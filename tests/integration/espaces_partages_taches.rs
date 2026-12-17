@@ -21,9 +21,9 @@ async fn add_task(app: &TestApp, email: &str, space: i64, title: &str) -> i64 {
 
 async fn add_note(app: &TestApp, email: &str, space: i64, title: &str, body: &str) -> i64 {
     let user = app.user_id(email).await;
-    sqlx::query_scalar(
-        "INSERT INTO notes (user_id, space_id, title, body_md, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 0, 0) RETURNING id",
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO notes (user_id, space_id, title, body_md, encrypted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 0, 0, 0) RETURNING id",
     )
     .bind(user)
     .bind(space)
@@ -31,7 +31,9 @@ async fn add_note(app: &TestApp, email: &str, space: i64, title: &str, body: &st
     .bind(body)
     .fetch_one(&app.state.db)
     .await
-    .unwrap()
+    .unwrap();
+    app.seal_plain_notes().await;
+    id
 }
 
 async fn task_count(app: &TestApp, title: &str) -> i64 {

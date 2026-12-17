@@ -805,7 +805,8 @@ pub async fn recent_notes(
     .await?;
 
     let (mut pinned, mut recent) = (Vec::new(), Vec::new());
-    for row in rows {
+    for mut row in rows {
+        row.title = crate::notes::cle::cle().titre(row.id, &row.title)?;
         let link = NoteLink {
             id: row.id,
             title: if row.title.trim().is_empty() {

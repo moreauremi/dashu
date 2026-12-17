@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Clé des notes (src/notes/cle.rs, README « Clé des notes ») : les notes sont
+# chiffrées au repos avec elle. Sans elle, les notes de la base et de toutes
+# ses sauvegardes chiffrées sont illisibles. dashu la crée au premier
+# démarrage (/var/lib/dashu/cle-notes, lisible par dashu seul).
+#
+#   dashu-cle-notes sauver    copie la clé sur le second disque, à côté des
+#                             sauvegardes de la base (lisible par root seul).
+#                             Une copie différente n'est jamais remplacée
+#                             (elle ouvre peut-être d'anciennes sauvegardes) :
+#                             la nouvelle est gardée à côté, datée.
+#   dashu-cle-notes remettre  remet la copie en place quand la clé manque
+#                             (disque perdu, conteneur refait). Une clé
+#                             présente n'est jamais remplacée.
+#
+# Appelée par dashu-backup (chaque nuit, avant la base), dashu-update (avant
+# l'instantané de la base) et dashu-restore. DASHU_CLE_NOTES,
+# DASHU_BACKUP_DIR et DASHU_PROPRIETAIRE (vide : pas de changement de
+# propriétaire) servent aux tests (tests/deploy/cle-notes.sh).
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH"
+
+CLE="${DASHU_CLE_NOTES:-/var/lib/dashu/cle-notes}"
+DIR="${DASHU_BACKUP_DIR:-/var/backups/dashu}"
+PROPRIETAIRE="${DASHU_PROPRIETAIRE-dashu}"
+
+case "${1:-}" in
+  sauver)
+    [ -f "$CLE" ] || exit 0
+    for f in "$DIR"/cle-notes*; do
+      [ -f "$f" ] && cmp -s "$CLE" "$f" && exit 0
+    done
+    COPIE="$DIR/cle-notes"
+    [ -e "$COPIE" ] && COPIE="$DIR/cle-notes-$(date +%F_%H%M%S)"
+    install -m 600 "$CLE" "$COPIE"
+    echo "Clé des notes copiée : $COPIE"
+    ;;
+  remettre)
+    if [ -f "$CLE" ]; then
+      echo "Clé des notes déjà en place : rien n'est remplacé."
+      exit 0
+    fi
+    if [ ! -f "$DIR/cle-notes" ]; then
+      echo "Aucune copie de la clé des notes dans $DIR : les notes chiffrées restent illisibles." >&2
+      exit 1
+    fi
+    if [ -n "$PROPRIETAIRE" ]; then
+      install -o "$PROPRIETAIRE" -g "$PROPRIETAIRE" -m 600 "$DIR/cle-notes" "$CLE"
+    else
+      install -m 600 "$DIR/cle-notes" "$CLE"
+    fi
+    echo "Clé des notes remise en place depuis $DIR/cle-notes."
+    ;;
+  *)
+    echo "Usage : dashu-cle-notes sauver | remettre" >&2
+    exit 2
+    ;;
+esac

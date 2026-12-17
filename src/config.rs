@@ -517,6 +517,11 @@ impl Config {
             Some(secret) => secret,
             None => secret_file(&database_url)?,
         };
+        let options = SqliteConnectOptions::from_str(&database_url)
+            .with_context(|| format!("DATABASE_URL invalide : {database_url}"))?;
+        let cle = crate::notes::cle::chemin(env.get("NOTES_KEY_FILE"), options.get_filename());
+        crate::notes::cle::installer(crate::notes::cle::charger(&cle, &db).await?)?;
+        crate::notes::cle::chiffrer_existantes(&db).await?;
         let stored = crate::instance::load(&db, &session_secret).await?;
         let config = Self::build(env, database_url, session_secret, stored)?;
         Ok((config, db))

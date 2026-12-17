@@ -385,11 +385,15 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
     )
     .fetch_optional(db)
     .await?
-    .map(|row| Loaded {
-        title: row.title,
-        body_md: row.body_md,
-        revision: row.revision,
-    }))
+    .map(|row| {
+        let cle = super::cle::cle();
+        Ok::<_, AppError>(Loaded {
+            title: cle.titre(id, &row.title)?,
+            body_md: cle.texte(id, &row.body_md)?,
+            revision: row.revision,
+        })
+    })
+    .transpose()?)
 }
 
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou
@@ -605,19 +609,26 @@ async fn save(
     };
 
     let now = time::now();
-    let written = sqlx::query_scalar!(
-        r#"UPDATE notes SET title = ?, body_md = ?, updated_at = ?, revision = revision + 1
-           WHERE id = ? AND revision = ?
-             AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
-           RETURNING revision AS "revision!: i64""#,
-        title,
-        doc,
-        now,
-        note,
-        expected,
-        who.user_id
-    )
-    .fetch_optional(&state.db)
+    let written = async {
+        let mut tx = state.db.begin().await?;
+        let revision = sqlx::query_scalar!(
+            r#"UPDATE notes SET updated_at = ?, revision = revision + 1
+               WHERE id = ? AND revision = ?
+                 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
+               RETURNING revision AS "revision!: i64""#,
+            now,
+            note,
+            expected,
+            who.user_id
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if revision.is_some() {
+            super::cle::ecrire(&mut tx, note, &title, &doc).await?;
+            tx.commit().await?;
+        }
+        Ok::<_, sqlx::Error>(revision)
+    }
     .await;
 
     match written {

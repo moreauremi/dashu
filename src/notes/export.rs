@@ -93,9 +93,10 @@ async fn load(state: &AppState, user_id: i64, id: i64) -> AppResult<Note> {
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
+    let cle = super::cle::cle();
     Ok(Note {
-        title: note.title,
-        body_md: note.body_md,
+        title: cle.titre(id, &note.title)?,
+        body_md: cle.texte(id, &note.body_md)?,
         updated_at: note.updated_at,
     })
 }

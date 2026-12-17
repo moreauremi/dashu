@@ -332,6 +332,8 @@ async fn sans_session_secret_le_secret_est_cree_une_fois() {
     std::fs::create_dir_all(&dir).unwrap();
     let url = format!("sqlite://{}", dir.join("dashu.db").display());
     let env = Env::from_pairs([("DATABASE_URL", url.as_str())]);
+    // La clé des notes est une par processus de test (`notes::cle`).
+    std::fs::write(dir.join("cle-notes"), crate::common::NOTES_KEY_HEX).unwrap();
 
     let (first, pool) = Config::load(&env).await.expect("premier démarrage");
     pool.close().await;

@@ -60,9 +60,9 @@ async fn note(
 ) -> i64 {
     let user = app.user_id(owner).await;
     let space = app.space_id(owner, slug).await;
-    sqlx::query_scalar(
-        "INSERT INTO notes (user_id, space_id, folder_id, title, body_md, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, 0) RETURNING id",
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO notes (user_id, space_id, folder_id, title, body_md, encrypted, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, 0, 0) RETURNING id",
     )
     .bind(user)
     .bind(space)
@@ -71,7 +71,9 @@ async fn note(
     .bind(body)
     .fetch_one(&app.state.db)
     .await
-    .unwrap()
+    .unwrap();
+    app.seal_plain_notes().await;
+    id
 }
 
 #[tokio::test]

@@ -102,7 +102,10 @@ SAFE="$DIR/avant-restauration-$(date +%F_%H%M%S).db"
 runuser -u dashu -- env DATABASE_URL="sqlite://$DB" /usr/local/bin/dashu backup "$SAFE"
 echo "Base actuelle mise de côté : $(basename "$SAFE") ($(summary "$SAFE"))"
 
-# 3. Remplacement, puis vérification que dashu répond.
+# 3. La clé des notes, si elle manque (disque perdu) : sans elle, dashu refuse
+#    de démarrer sur une base chiffrée. Puis remplacement, et vérification que
+#    dashu répond.
+dashu-cle-notes remettre || true
 put_in_place "$FILE"
 if healthy; then
   echo "Restauration terminée : dashu tourne sur $(basename "$FILE")."

@@ -48,6 +48,7 @@ mod modeles_notes;
 mod modules_acces;
 mod modules_compte;
 mod notes;
+mod notes_chiffrees;
 mod notes_direct;
 mod notes_telechargement;
 mod notifications;

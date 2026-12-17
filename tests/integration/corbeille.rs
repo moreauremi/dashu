@@ -563,8 +563,12 @@ async fn apres_trente_jours_tout_s_efface() {
         )
         .await;
     let long_ago = dashu::time::now() - 31 * 24 * 3600;
+    let old_note = format!(
+        "UPDATE notes SET deleted_at = ? WHERE id = {}",
+        app.note_by_title("Ancienne").await
+    );
     for sql in [
-        "UPDATE notes SET deleted_at = ? WHERE title = 'Ancienne'",
+        old_note.as_str(),
         "UPDATE files SET deleted_at = ? WHERE name = 'vieux.pdf'",
         "UPDATE spaces SET deleted_at = ? WHERE deleted_at IS NOT NULL",
     ] {

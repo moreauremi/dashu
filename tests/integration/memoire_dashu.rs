@@ -2441,9 +2441,13 @@ async fn la_configuration_veut_les_deux_variables_sans_rien_reveler() {
         let database_url = database_url.clone();
         let secret = secret.clone();
         async move {
+            let key = crate::common::notes_key_file(std::path::Path::new(
+                database_url.trim_start_matches("sqlite://"),
+            ));
             let mut pairs = vec![
                 ("DATABASE_URL".to_string(), database_url),
                 ("SESSION_SECRET".to_string(), secret),
+                ("NOTES_KEY_FILE".to_string(), key.display().to_string()),
             ];
             pairs.extend(extra.into_iter().map(|(k, v)| (k.to_string(), v)));
             let pairs: Vec<(&str, &str)> = pairs

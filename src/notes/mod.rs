@@ -8,6 +8,7 @@
 //! Les tags sont rangés par compte mais communs à l'affichage : deux tags de
 //! même nom (un par compte) n'en font qu'un sur une note ou dans les pastilles.
 
+pub mod cle;
 pub mod export;
 pub mod live;
 pub mod markdown;
@@ -402,7 +403,7 @@ pub(crate) async fn recent_in_space(
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
     let rows = sqlx::query!(
-        r#"SELECT n.id AS "id!", n.title AS "title!", substr(n.body_md, 1, 600) AS "head!: String",
+        r#"SELECT n.id AS "id!", n.title AS "title!", n.body_md AS "body_md!",
                   n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                   n.space_id AS "space_id!: i64", n.folder_id
            FROM notes n
@@ -419,22 +420,26 @@ pub(crate) async fn recent_in_space(
     .fetch_all(db)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|row| NoteItem {
-            id: row.id,
-            plain: plain_title(&row.title),
-            title_html: display_title(&row.title),
-            excerpt_html: escape(&markdown::excerpt(&row.head, 160)),
-            pinned: row.pinned,
-            updated: time::ago(row.updated_at, now),
-            tags: Vec::new(),
-            space: None,
-            sub: None,
-            space_id: row.space_id,
-            folder_id: row.folder_id,
+    let cle = cle::cle();
+    rows.into_iter()
+        .map(|row| {
+            let title = cle.titre(row.id, &row.title)?;
+            let head: String = cle.texte(row.id, &row.body_md)?.chars().take(600).collect();
+            Ok::<_, AppError>(NoteItem {
+                id: row.id,
+                plain: plain_title(&title),
+                title_html: display_title(&title),
+                excerpt_html: escape(&markdown::excerpt(&head, 160)),
+                pinned: row.pinned,
+                updated: time::ago(row.updated_at, now),
+                tags: Vec::new(),
+                space: None,
+                sub: None,
+                space_id: row.space_id,
+                folder_id: row.folder_id,
+            })
         })
-        .collect())
+        .collect()
 }
 
 pub(crate) async fn search_in_space(
@@ -447,9 +452,7 @@ pub(crate) async fn search_in_space(
 ) -> AppResult<Vec<NoteItem>> {
     // bm25 : pertinence ; un mot trouvé dans le titre pèse 5 fois plus.
     let rows = sqlx::query!(
-        r#"SELECT n.id AS "id!", n.title AS "title!",
-                  highlight(notes_fts, 0, char(1), char(2)) AS "title_marked!: String",
-                  snippet(notes_fts, 1, char(1), char(2), '…', 24) AS "snippet!: String",
+        r#"SELECT n.id AS "id!", n.title AS "title!", n.body_md AS "body_md!",
                   n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                   n.space_id AS "space_id!: i64", n.folder_id
            FROM notes_fts
@@ -468,26 +471,117 @@ pub(crate) async fn search_in_space(
     .fetch_all(db)
     .await?;
 
-    Ok(rows
-        .into_iter()
-        .map(|row| NoteItem {
-            id: row.id,
-            plain: plain_title(&row.title),
-            title_html: if row.title.trim().is_empty() {
-                "Sans titre".into()
-            } else {
-                mark_matches(&row.title_marked)
-            },
-            excerpt_html: mark_matches(&markdown::plain(&row.snippet)),
-            pinned: row.pinned,
-            updated: time::ago(row.updated_at, now),
-            tags: Vec::new(),
-            space: None,
-            sub: None,
-            space_id: row.space_id,
-            folder_id: row.folder_id,
+    let (cle, mots) = (cle::cle(), mots_cherches(fts));
+    let (open, close) = (MARK_OPEN.to_string(), MARK_CLOSE.to_string());
+    rows.into_iter()
+        .map(|row| {
+            let title = cle.titre(row.id, &row.title)?;
+            let body = cle.texte(row.id, &row.body_md)?;
+            Ok::<_, AppError>(NoteItem {
+                id: row.id,
+                plain: plain_title(&title),
+                title_html: if title.trim().is_empty() {
+                    "Sans titre".into()
+                } else {
+                    mark_matches(&surligner(&title, &mots, &open, &close))
+                },
+                excerpt_html: mark_matches(&markdown::plain(&extrait(
+                    &body, &mots, &open, &close, 24,
+                ))),
+                pinned: row.pinned,
+                updated: time::ago(row.updated_at, now),
+                tags: Vec::new(),
+                space: None,
+                sub: None,
+                space_id: row.space_id,
+                folder_id: row.folder_id,
+            })
         })
-        .collect())
+        .collect()
+}
+
+/// Mots cherchés, repliés comme dans l'index (minuscules, sans accents) :
+/// ceux de la saisie, ou ceux d'une requête faite par `fts_query`.
+pub fn mots_cherches(input: &str) -> Vec<String> {
+    input
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .take(12)
+        .map(crate::commands::fold)
+        .collect()
+}
+
+/// Positions (en octets) des mots d'un texte, découpé comme l'index.
+fn mots_du_texte(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(a)) => {
+                out.push((a, i));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(a) = start {
+        out.push((a, text.len()));
+    }
+    out
+}
+
+/// Vrai si le mot commence par l'un des mots cherchés (requête `"mot"*`).
+fn trouve(mot: &str, mots: &[String]) -> bool {
+    let mot = crate::commands::fold(mot);
+    mots.iter().any(|m| mot.starts_with(m.as_str()))
+}
+
+/// Comme `highlight()` de FTS5 (que l'index sans contenu ne peut plus
+/// donner) : chaque mot trouvé entre `open` et `close`.
+pub fn surligner(text: &str, mots: &[String], open: &str, close: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pos = 0;
+    for (a, b) in mots_du_texte(text) {
+        out.push_str(&text[pos..a]);
+        if trouve(&text[a..b], mots) {
+            out.push_str(open);
+            out.push_str(&text[a..b]);
+            out.push_str(close);
+        } else {
+            out.push_str(&text[a..b]);
+        }
+        pos = b;
+    }
+    out.push_str(&text[pos..]);
+    out
+}
+
+/// Comme `snippet()` de FTS5 : au plus `n` mots autour du premier mot trouvé,
+/// mots trouvés marqués, « … » là où le texte est coupé.
+pub fn extrait(text: &str, mots: &[String], open: &str, close: &str, n: usize) -> String {
+    let spans = mots_du_texte(text);
+    if spans.is_empty() || n == 0 {
+        return String::new();
+    }
+    let premier = spans
+        .iter()
+        .position(|&(a, b)| trouve(&text[a..b], mots))
+        .unwrap_or(0);
+    let debut = premier
+        .saturating_sub(n / 4)
+        .min(spans.len().saturating_sub(n));
+    let fin = (debut + n).min(spans.len());
+    let (from, to) = (spans[debut].0, spans[fin - 1].1);
+    let mut out = String::new();
+    if debut > 0 {
+        out.push('…');
+    }
+    out.push_str(&surligner(&text[from..to], mots, open, close));
+    if fin < spans.len() {
+        out.push('…');
+    }
+    out
 }
 
 // ---------------------------------------------------------------------
@@ -567,32 +661,35 @@ pub(crate) async fn create_note(
     .await?;
 
     let now = time::now();
+    // Un titre vide reste vide une fois chiffré : la note vierge se retrouve
+    // par la requête ci-dessus.
+    let mut tx = db.begin().await?;
     let id = match blank {
         Some(id) if title.is_empty() => id,
         Some(id) => {
             sqlx::query!(
-                "UPDATE notes SET title = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ?",
-                title,
+                "UPDATE notes SET updated_at = ?, revision = revision + 1 WHERE id = ? AND user_id = ?",
                 now,
                 id,
                 user
             )
-            .execute(db)
+            .execute(&mut *tx)
             .await?;
             id
         }
         None => sqlx::query!(
-            "INSERT INTO notes (user_id, space_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO notes (user_id, space_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
             user,
             space,
-            title,
             now,
             now
         )
-        .execute(db)
+        .execute(&mut *tx)
         .await?
         .last_insert_rowid(),
     };
+    cle::ecrire(&mut tx, id, &title, "").await?;
+    tx.commit().await?;
     Ok(id)
 }
 
@@ -659,6 +756,10 @@ pub async fn edit_page(
     .fetch_optional(&state.db)
     .await?
     .ok_or(AppError::NotFound)?;
+    let (title, body_md) = (
+        cle::cle().titre(id, &note.title)?,
+        cle::cle().texte(id, &note.body_md)?,
+    );
 
     // Note d'un autre espace (recherche globale, lien) : elle s'ouvre dans
     // le sien, par l'adresse de cet espace. Depuis Perso, la vue d'ensemble,
@@ -686,14 +787,14 @@ pub async fn edit_page(
 
     let page = EditPage {
         id,
-        body_html: markdown::render(&note.body_md),
+        body_html: markdown::render(&body_md),
         saved_label: format!(
             "Enregistré · modifié {}",
             time::ago(note.updated_at, time::now())
         ),
         revision: note.revision,
-        title: note.title,
-        body_md: note.body_md,
+        title,
+        body_md,
         pinned: note.pinned,
         tags: tags_of(&state.db, ctx.user.id, id).await?,
         suggestions: all_tag_names(&state.db, ctx.user.id).await?,
@@ -764,26 +865,29 @@ pub async fn save(
     let now = time::now();
     let mut revision = current.revision;
     // Rien n'a changé : on ne touche ni à la date de modification ni à la version.
-    if current.title != title || current.body_md != body {
+    if cle::cle().titre(id, &current.title)? != title
+        || cle::cle().texte(id, &current.body_md)? != body
+    {
         // Le test de version est refait dans l'UPDATE : deux enregistrements
         // simultanés ne passent pas tous les deux.
+        let mut tx = state.db.begin().await?;
         let updated = sqlx::query_scalar!(
-            r#"UPDATE notes SET title = ?, body_md = ?, updated_at = ?, revision = revision + 1
+            r#"UPDATE notes SET updated_at = ?, revision = revision + 1
                WHERE id = ? AND revision = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)
                RETURNING revision AS "revision!: i64""#,
-            title,
-            body,
             now,
             id,
             current.revision,
             ctx.user.id
         )
-        .fetch_optional(&state.db)
+        .fetch_optional(&mut *tx)
         .await?;
         match updated {
             Some(new) => revision = new,
             None => return Ok(conflict()),
         }
+        cle::ecrire(&mut tx, id, &title, &body).await?;
+        tx.commit().await?;
     }
     Ok(Html(format!(
         "Enregistré à {}{}",
@@ -951,21 +1055,22 @@ pub(crate) async fn carry_images(
         .fetch_optional(db)
         .await?
         .unwrap_or_default();
+    let body = cle::cle().texte(note, &body)?;
     let wanted = attachments(&body);
     if wanted.is_empty() {
         return Ok(0);
     }
     // Ce que les autres notes de l'espace de départ affichent reste.
     let mut kept = Vec::new();
-    for other in sqlx::query_scalar!(
-        "SELECT body_md FROM notes WHERE space_id = ? AND id != ?",
+    for other in sqlx::query!(
+        r#"SELECT id AS "id!", body_md FROM notes WHERE space_id = ? AND id != ?"#,
         from,
         note
     )
     .fetch_all(db)
     .await?
     {
-        kept.extend(attachments(&other));
+        kept.extend(attachments(&cle::cle().texte(other.id, &other.body_md)?));
     }
     let mut carried = 0;
     for id in wanted.into_iter().filter(|id| !kept.contains(id)) {
@@ -1309,6 +1414,21 @@ pub(crate) async fn prune_orphan_tags(db: &SqlitePool, _user: i64) -> AppResult<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn surlignage_et_extrait_sans_index() {
+        let mots = mots_cherches("eleve vl");
+        assert_eq!(
+            surligner("Un Élève, VLAN 10.", &mots, "[", "]"),
+            "Un [Élève], [VLAN] 10."
+        );
+        let texte = "un deux trois quatre cinq six sept huit neuf dix vlan onze douze";
+        assert_eq!(extrait(texte, &mots, "[", "]", 4), "…dix [vlan] onze douze");
+        // Aucun mot trouvé : le début du texte ; fin du texte : pas de « … » final.
+        assert_eq!(extrait("a b c", &mots, "[", "]", 2), "a b…");
+        assert_eq!(extrait("a b vlan", &mots, "[", "]", 8), "a b [vlan]");
+        assert_eq!(extrait("", &mots, "[", "]", 8), "");
+    }
 
     #[test]
     fn requete_fts_sans_syntaxe_injectable() {

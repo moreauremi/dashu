@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", title, space_id, substr(body_md, 1, 200) AS \"head!: String\"\n               FROM notes WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) ORDER BY updated_at DESC LIMIT 5",
+  "query": "SELECT id AS \"id!\", title, space_id, body_md\n               FROM notes WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) ORDER BY updated_at DESC LIMIT 5",
   "describe": {
     "columns": [
       {
@@ -19,9 +19,9 @@
         "type_info": "Integer"
       },
       {
-        "name": "head!: String",
+        "name": "body_md",
         "ordinal": 3,
-        "type_info": "Null"
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -31,8 +31,8 @@
       true,
       false,
       false,
-      null
+      false
     ]
   },
-  "hash": "1039dff2f9f486b64b337725a8447ed181f85f04d06215555f38e7df9c77a88e"
+  "hash": "6717d2eae2454f69273bdd4c8e14f765cce22eed1c628eeb6d99506636582428"
 }

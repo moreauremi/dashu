@@ -223,8 +223,12 @@ impl TestApp {
     pub async fn restarted(&self, env: &[(&str, &str)]) -> Self {
         let database_url = self.state.config.database_url.clone();
         let secret = self.state.config.session_secret.clone();
-        let mut pairs: Vec<(&str, &str)> =
-            vec![("DATABASE_URL", &database_url), ("SESSION_SECRET", &secret)];
+        let key = notes_key_file(&self.db_path).display().to_string();
+        let mut pairs: Vec<(&str, &str)> = vec![
+            ("DATABASE_URL", &database_url),
+            ("SESSION_SECRET", &secret),
+            ("NOTES_KEY_FILE", &key),
+        ];
         pairs.extend_from_slice(env);
         let (config, pool) = Config::load(&Env::from_pairs(pairs))
             .await
@@ -320,6 +324,7 @@ impl TestApp {
         let pool = db::connect(&config.database_url)
             .await
             .expect("base de test");
+        install_notes_key(&db_path, &pool).await;
         let state = AppState::new(config, pool).expect("état de test");
         Self {
             router: build_router(state.clone()),
@@ -658,8 +663,66 @@ impl Drop for TestApp {
     }
 }
 
+impl TestApp {
+    /// Titre et texte en clair d'une note (rangés chiffrés en base).
+    pub async fn note_text(&self, id: i64) -> (String, String) {
+        let (title, body): (String, String) =
+            sqlx::query_as("SELECT title, body_md FROM notes WHERE id = ?")
+                .bind(id)
+                .fetch_one(&self.state.db)
+                .await
+                .expect("note");
+        let key = dashu::notes::cle::cle();
+        (
+            key.titre(id, &title).unwrap(),
+            key.texte(id, &body).unwrap(),
+        )
+    }
+
+    /// Identifiant de la note qui porte ce titre (titres chiffrés en base :
+    /// pas de `WHERE title = …`).
+    pub async fn note_by_title(&self, title: &str) -> i64 {
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM notes ORDER BY id")
+            .fetch_all(&self.state.db)
+            .await
+            .unwrap();
+        for id in ids {
+            if self.note_text(id).await.0 == title {
+                return id;
+            }
+        }
+        panic!("aucune note « {title} »")
+    }
+
+    /// Chiffre les notes insérées en clair par un test (`encrypted = 0`), comme
+    /// le démarrage le fait pour les notes d'avant 0050.
+    pub async fn seal_plain_notes(&self) {
+        dashu::notes::cle::chiffrer_existantes(&self.state.db)
+            .await
+            .expect("chiffrement des notes");
+    }
+}
+
+/// Clé des notes de tous les tests : une seule par processus (`notes::cle`).
+pub const NOTES_KEY_HEX: &str = "0707070707070707070707070707070707070707070707070707070707070707";
+
+/// Fichier de la clé des notes d'une base de test (`NOTES_KEY_FILE`).
+pub fn notes_key_file(db_path: &Path) -> std::path::PathBuf {
+    format!("{}-cle-notes", db_path.display()).into()
+}
+
+/// Écrit la clé des tests à côté de la base et la charge, comme au démarrage.
+pub async fn install_notes_key(db_path: &Path, pool: &sqlx::SqlitePool) {
+    let file = notes_key_file(db_path);
+    std::fs::write(&file, NOTES_KEY_HEX).expect("clé des notes de test");
+    let key = dashu::notes::cle::charger(&file, pool)
+        .await
+        .expect("clé des notes");
+    dashu::notes::cle::installer(key).expect("clé des notes installée");
+}
+
 fn remove_db(path: &Path) {
-    for suffix in ["", "-wal", "-shm"] {
+    for suffix in ["", "-wal", "-shm", "-cle-notes"] {
         let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
     }
 }
