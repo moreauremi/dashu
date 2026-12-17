@@ -380,3 +380,12 @@ async fn tasks_js_ne_charge_que_sur_la_page_taches() {
     );
     assert!(!alice.get("/").await.body.contains("/static/js/tasks."));
 }
+
+/// app.js place le défilement de l'agenda avec `offsetLeft` : `.cal-scroll`
+/// doit être l'offsetParent, sinon « jeu. » glisse sous la colonne des heures.
+#[test]
+fn le_defilement_de_l_agenda_est_positionne() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let scroll = between(&css, "\n.cal-scroll {", "}").expect("défilement de l'agenda");
+    assert!(scroll.contains("position: relative"));
+}

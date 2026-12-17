@@ -6900,6 +6900,7 @@ input.note-title::placeholder {
 }
 
 .cal-scroll {
+  position: relative; /* offsetParent de .cal-dayhead : app.js place scrollLeft avec offsetLeft */
   overflow-x: auto;
 }
 
