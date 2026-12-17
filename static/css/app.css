@@ -4471,6 +4471,23 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   stroke-dashoffset: 0;
 }
 
+/* Cochée au clic (atelier.js pose data-pending, retiré au retour du serveur) :
+   une onde d'accent part de la case, 60 ms après le début du remplissage. Une
+   case qui arrive déjà cochée n'a pas data-pending et ne rejoue rien. */
+.check[data-pending="true"] {
+  animation: atelier-ping var(--enter) var(--ease) 60ms backwards;
+}
+
+@keyframes atelier-ping {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 45%, transparent);
+  }
+
+  to {
+    box-shadow: 0 0 0 5px color-mix(in oklab, var(--accent) 0%, transparent);
+  }
+}
+
 /* Titre barré : un trait qui se dessine de gauche à droite, ligne par ligne
    (box-decoration-break), au lieu d'un line-through posé d'un coup. */
 .task-title,
