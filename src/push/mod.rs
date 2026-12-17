@@ -843,15 +843,15 @@ pub async fn test(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             .await?;
     } else if report.failed > 0 || report.gone > 0 {
         ctx.flash_error(format!(
-            "Envoyée à {} appareil(s) ; {} en échec, {} disparu(s) (retiré(s)).",
+            "Appareils notifiés : {} ; en échec : {} ; retirés de la liste : {}.",
             report.sent, report.failed, report.gone
         ))
         .await?;
     } else {
-        ctx.flash_ok(format!(
-            "Notification envoyée à {} appareil(s)",
-            report.sent
-        ))
+        ctx.flash_ok(match report.sent {
+            1 => "Notification envoyée à 1 appareil".to_string(),
+            n => format!("Notification envoyée à {n} appareils"),
+        })
         .await?;
     }
     Ok(see_other(BACK))

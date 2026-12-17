@@ -102,7 +102,7 @@ async fn essai_chiffre_pour_l_appareil_et_signe_par_le_serveur() {
             .get("/settings/notifications")
             .await
             .body
-            .contains("Notification envoyée à 1 appareil(s)")
+            .contains("Notification envoyée à 1 appareil")
     );
 
     let got = got.lock().unwrap().clone();

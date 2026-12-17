@@ -738,10 +738,13 @@ pub async fn add_calendar(
 
     match sync::sync_source(&state, id, &url).await {
         Ok(count) => {
-            ctx.flash_ok(format!(
-                "Agenda « {name} » ajouté : {count} événements importés"
-            ))
-            .await?
+            let imported = match count {
+                0 => "aucun événement importé".to_string(),
+                1 => "1 événement importé".to_string(),
+                n => format!("{n} événements importés"),
+            };
+            ctx.flash_ok(format!("Agenda « {name} » ajouté : {imported}"))
+                .await?
         }
         Err(error) => {
             ctx.flash_error(format!(
