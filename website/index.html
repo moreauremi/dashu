@@ -61,13 +61,14 @@
   <section class="hero-ciel">
     <div class="wrap ciel-texte">
       <p class="eyebrow">Open source · auto-hébergé · en service</p>
-      <h1>À toi, pour de vrai.</h1>
-      <p class="lead">Un tableau de bord, des notes, des fichiers et l'emploi du temps Pronote, rangés par espaces et hébergés chez soi.</p>
+      <h1>Un tableau de bord pour chaque partie de sa vie.</h1>
+      <p class="lead">Tâches, notes, fichiers et emploi du temps Pronote au même endroit, rangés par espaces (Perso, École, Taff…). Un seul programme, hébergé chez soi.</p>
       <div class="cta">
-        <a class="btn btn-primary btn-lg" href="https://app.dashu.dev">Ouvrir l'app <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a>
-        <a class="btn btn-lg" href="/demo/e/perso/">Tester la démo</a>
-        <a class="btn btn-lg" href="https://github.com/moreauremi/dashu"><svg class="i" aria-hidden="true"><use href="#gh"/></svg>Voir le code sur GitHub</a>
+        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Tester la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="btn btn-lg" href="#installer">L'installer chez soi</a>
+        <a class="btn btn-lg" href="https://github.com/moreauremi/dashu"><svg class="i" aria-hidden="true"><use href="#gh"/></svg>Code source</a>
       </div>
+      <p class="micro">La démo s'ouvre sans compte ni installation, avec des données fictives.</p>
     </div>
     <figure class="horizon">
       <video muted loop playsinline preload="none" poster="horizon/attente.webp" width="1920" height="960" aria-label="La Terre filmée depuis la Station spatiale internationale : aurores, désert, océan, nuit, ouragan. Les plans changent toutes les 2 secondes ; le bord de la planète reste toujours sur la même courbe.">
@@ -80,6 +81,88 @@
   <div class="wrap">
     <p class="credit">Images : NASA, filmées depuis la Station spatiale internationale (domaine public, <a href="https://images.nasa.gov">images.nasa.gov</a>).</p>
   </div>
+
+  <section class="block demo" id="demo" aria-labelledby="titre-demo">
+    <div class="wrap demo-in">
+      <div>
+        <h2 id="titre-demo">Essayer avant d'installer</h2>
+        <p class="intro">La démo est l'application elle-même, figée avec les données fictives de Camille Laurent : on ouvre le dashboard, les notes, les fichiers et l'agenda, et on change de thème ou de taille. Elle est reconstruite chaque nuit.</p>
+        <ul class="ok">
+          <li>Sans compte, sans installation.</li>
+          <li>Rien ne s'enregistre : créer, modifier ou supprimer affiche « Disponible dans la version complète ».</li>
+          <li>Pas d'envoi de fichiers, de conversions ni de barre de commandes qui exécute.</li>
+        </ul>
+        <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Tester la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a><a class="btn btn-lg" href="captures.html"><svg class="i" aria-hidden="true"><use href="#image"/></svg>Voir les captures</a></div>
+      </div>
+      <a class="demo-img" href="/demo/e/perso/" tabindex="-1" aria-hidden="true"><img src="cartes/dashboard.webp" width="960" height="600" loading="lazy" decoding="async" alt=""></a>
+    </div>
+  </section>
+
+  <section class="block" id="pour-qui">
+    <div class="wrap">
+      <h2>Pour qui</h2>
+      <ul class="cartes cartes-3 texte">
+        <li class="carte"><h3>Au lycée ou en études</h3><p>L'emploi du temps Pronote importé par son lien, des notes de cours, les tâches du jour, des rappels sur l'iPhone.</p></li>
+        <li class="carte"><h3>En indépendant</h3><p>Un espace par activité (Taff, par exemple), des dossiers par client, des fichiers que l'on convertit ou partage par un lien qui expire.</p></li>
+        <li class="carte"><h3>À plusieurs</h3><p>Un espace partagé sur invitation : notes écrites à plusieurs en direct, fichiers et tâches communs. Chacun garde son propre Perso.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block" id="fonctions">
+    <div class="wrap">
+      <h2>Tout ce qui sert au quotidien, rangé par espace</h2>
+      <ul class="cartes cartes-3">
+        <li class="carte">
+          <img src="cartes/dashboard.webp" width="960" height="600" loading="lazy" decoding="async" alt="Le dashboard de l'espace École : emploi du temps sur trois jours, tâches du jour, note épinglée et fichiers récents">
+          <h3>Un dashboard modulaire</h3>
+          <p>Agenda, tâches du jour, notes, fichiers récents, réglages rapides : chaque widget se glisse, se redimensionne et se charge seul. Chaque espace (Perso, École, Taff ou ceux qu'on crée, partagés sur invitation) a sa grille.</p>
+        </li>
+        <li class="carte">
+          <img src="cartes/agenda.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'emploi du temps Pronote en vue semaine">
+          <h3>L'agenda, Pronote et Google</h3>
+          <p>Pronote importé par son lien, ses propres événements, copiés dans Google Agenda si on le relie.</p>
+        </li>
+        <li class="carte">
+          <img src="captures/barre-de-commandes.webp" width="1440" height="900" loading="lazy" decoding="async" alt="La barre de commandes ouverte sur le dashboard, avec ses suggestions">
+          <h3>Tout au clavier</h3>
+          <p>Tape « / », puis /go, /open, /add task. Un début de mot suffit, Tab complète, Entrée valide. Comme un terminal, dans ton tableau de bord.</p>
+        </li>
+        <li class="carte tel">
+          <img src="cartes/iphone-note.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Une note de cours sur iPhone, en thème clair">
+          <h3>Des notes façon Notion</h3>
+          <p>Le texte se met en forme pendant qu'on écrit, à plusieurs en direct, et « / » ouvre les blocs. Le Markdown reste le format enregistré.</p>
+        </li>
+        <li class="carte">
+          <img src="cartes/fichiers.webp" width="960" height="600" loading="lazy" decoding="async" alt="Le dossier Réseaux de l'espace École : des notes et des fichiers avec leur vignette">
+          <h3>Fichiers et dossiers</h3>
+          <p>Tags, recherche, aperçu des photos, vidéos et PDF, partage par un lien qui expire.</p>
+        </li>
+        <li class="carte">
+          <img src="cartes/outils.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'onglet Outils, où l'on dépose un fichier à compresser ou convertir">
+          <h3>Des conversions à part</h3>
+          <p>Photos, vidéos, sons, PDF et documents, convertis dans un service isolé, sans réseau.</p>
+        </li>
+        <li class="carte tel">
+          <img src="cartes/iphone-dashboard.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Le dashboard sur iPhone, en thème sombre">
+          <h3>Comme une app sur iPhone</h3>
+          <p>Installée sur l'écran d'accueil, avec ses rappels ; un balayage pour changer d'espace.</p>
+        </li>
+        <li class="carte">
+          <h3>Des espaces partagés</h3>
+          <p>On invite une adresse (la personne doit s'être déjà connectée une fois) ; elle accepte depuis ses réglages. Dans une note ouverte à deux, chacun voit le curseur de l'autre.</p>
+        </li>
+        <li class="carte">
+          <h3>Un PDF qui se lit sur place</h3>
+          <p>Un PDF s'ouvre en entier dans la page du fichier, avec zoom et texte sélectionnable ; les photos et les vidéos ont leur aperçu.</p>
+        </li>
+        <li class="carte">
+          <h3>Des tâches qui avancent</h3>
+          <p>Un Kanban à trois colonnes, des priorités, des sous-tâches, des répétitions. Les mêmes tâches s'affichent dans le dashboard et la barre de commandes.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
 
   <section class="block nouveautes" aria-labelledby="titre-nouveautes">
     <div class="wrap">
@@ -133,53 +216,6 @@
           <p class="date">4 décembre 2026</p>
           <h3>Ses données, à emporter</h3>
           <p>La place de chaque espace, et une archive ZIP de tout : notes en Markdown, fichiers, tâches, agenda.</p>
-        </li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="block" id="fonctions">
-    <div class="wrap">
-      <h2>Tout ce qui sert au quotidien, rangé par espace</h2>
-      <ul class="cartes cartes-3">
-        <li class="carte">
-          <img src="cartes/dashboard.webp" width="960" height="600" loading="lazy" decoding="async" alt="Le dashboard de l'espace École : emploi du temps sur trois jours, tâches du jour, note épinglée et fichiers récents">
-          <h3>Un dashboard modulaire</h3>
-          <p>Agenda, tâches du jour, notes, fichiers récents, réglages rapides : chaque widget se glisse, se redimensionne et se charge seul. Chaque espace (Perso, École, Taff ou ceux qu'on crée, partagés sur invitation) a sa grille.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/agenda.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'emploi du temps Pronote en vue semaine">
-          <h3>L'agenda, Pronote et Google</h3>
-          <p>Pronote importé par son lien, ses propres événements, copiés dans Google Agenda si on le relie.</p>
-        </li>
-        <li class="carte">
-          <img src="captures/barre-de-commandes.webp" width="1440" height="900" loading="lazy" decoding="async" alt="La barre de commandes ouverte sur le dashboard, avec ses suggestions">
-          <h3>Tout au clavier</h3>
-          <p>Tape « / », puis /go, /open, /add task. Un début de mot suffit, Tab complète, Entrée valide. Comme un terminal, dans ton tableau de bord.</p>
-        </li>
-        <li class="carte tel">
-          <img src="cartes/iphone-note.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Une note de cours sur iPhone, en thème clair">
-          <h3>Des notes façon Notion</h3>
-          <p>Le texte se met en forme pendant qu'on écrit, à plusieurs en direct, et « / » ouvre les blocs. Le Markdown reste le format enregistré.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/fichiers.webp" width="960" height="600" loading="lazy" decoding="async" alt="Le dossier Réseaux de l'espace École : des notes et des fichiers avec leur vignette">
-          <h3>Fichiers et dossiers</h3>
-          <p>Tags, recherche, aperçu des photos, vidéos et PDF, partage par un lien qui expire.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/outils.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'onglet Outils, où l'on dépose un fichier à compresser ou convertir">
-          <h3>Des conversions à part</h3>
-          <p>Photos, vidéos, sons, PDF et documents, convertis dans un service isolé, sans réseau.</p>
-        </li>
-        <li class="carte tel">
-          <img src="cartes/iphone-dashboard.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Le dashboard sur iPhone, en thème sombre">
-          <h3>Comme une app sur iPhone</h3>
-          <p>Installée sur l'écran d'accueil, avec ses rappels ; un balayage pour changer d'espace.</p>
-        </li>
-        <li class="carte">
-          <h3>Des tâches qui avancent</h3>
-          <p>Un Kanban à trois colonnes, des priorités, des sous-tâches, des répétitions. Les mêmes tâches s'affichent dans le dashboard et la barre de commandes.</p>
         </li>
       </ul>
     </div>

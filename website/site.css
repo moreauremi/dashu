@@ -222,3 +222,13 @@ footer a{color:var(--text-2);text-underline-offset:3px}
   }
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.logo use{animation:none!important;transition:none!important}.logo.morph .logo-goo{filter:none}}
+
+/* Accueil : démo, public visé, micro-texte du hero. */
+.ciel-texte .micro{margin-top:14px;font:400 12px/1.5 var(--mono);color:#fff;text-shadow:0 0 3px rgba(0,0,0,.9),0 1px 14px rgba(0,0,0,.8)}
+.demo-in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:48px;align-items:center}
+.demo .ok{margin:20px 0 0;padding:0;list-style:none;color:var(--text-2);font-size:15px}
+.demo .ok li{padding:6px 0 6px 22px;position:relative}
+.demo .ok li::before{content:"";position:absolute;left:2px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--green)}
+.demo-img img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:0 0;border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface)}
+.cartes.texte .carte{padding-top:20px;border-top:1px solid var(--border)}
+@media (max-width:899px){.demo-in{grid-template-columns:1fr;gap:32px}.demo-img{order:-1}}
