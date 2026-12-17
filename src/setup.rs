@@ -261,7 +261,7 @@ struct Valid {
 fn validate(state: &AppState, form: &SetupForm) -> Result<Valid, &'static str> {
     let email = form.email.trim().to_lowercase();
     if !instance::valid_email(&email) {
-        return Err("Adresse email invalide.");
+        return Err("Adresse e-mail invalide.");
     }
     if state.config.from_env.allowed_emails && !state.config.is_allowed(&email) {
         return Err(

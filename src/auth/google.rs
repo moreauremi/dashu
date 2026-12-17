@@ -245,7 +245,7 @@ pub async fn callback(
             set_flash(
                 &session,
                 "error",
-                "Ce compte Google n'a pas la même adresse email que ton compte Dashu.",
+                "Ce compte Google n'a pas la même adresse e-mail que ton compte Dashu.",
             )
             .await?;
         }

@@ -134,7 +134,7 @@ async fn l_assistant_cree_l_administrateur_et_relance_dashu() {
                 ("password2", MDP),
                 ("base_url", "http://localhost:3000"),
             ],
-            "Adresse email invalide",
+            "Adresse e-mail invalide",
         ),
         (
             vec![

@@ -190,7 +190,7 @@ Il n'y a volontairement **pas de page d'inscription**. Après le premier compte,
 
 Pourquoi : un formulaire d'inscription sans vérification d'email laisserait quiconque connaît une adresse autorisée créer le compte avant son propriétaire. Google prouve que l'adresse appartient au visiteur ; la ligne de commande prouve qu'on a la main sur le serveur.
 
-Les deux méthodes mènent au même compte : Google est rattaché par l'email vérifié qu'il renvoie.
+Les deux méthodes mènent au même compte : Google est rattaché par l'e-mail vérifié qu'il renvoie.
 
 ### Outils réservés
 

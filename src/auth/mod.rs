@@ -28,7 +28,7 @@ use session::{ANONYMOUS_HOURS, USER_ID, sign_in};
 
 /// Un seul message, que l'email existe ou non, que le mot de passe soit faux
 /// ou que l'adresse ne soit pas autorisée : le formulaire ne révèle rien.
-const BAD_CREDENTIALS: &str = "Email ou mot de passe incorrect.";
+const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
 
 #[derive(Template)]
 #[template(path = "login.html")]

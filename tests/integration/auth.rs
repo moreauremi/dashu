@@ -3,7 +3,7 @@
 use crate::common::{ALICE, BOB, PASSWORD, TestApp};
 use axum::http::StatusCode;
 
-const BAD_CREDENTIALS: &str = "Email ou mot de passe incorrect.";
+const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
 
 #[tokio::test]
 async fn health_repond_sans_authentification() {

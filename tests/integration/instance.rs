@@ -175,7 +175,7 @@ async fn garde_fous() {
         (
             "/settings/instance/emails",
             vec![("email", "pas-une-adresse")],
-            "Adresse email invalide",
+            "Adresse e-mail invalide",
         ),
         (
             "/settings/instance/google",

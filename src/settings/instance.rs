@@ -243,7 +243,7 @@ pub async fn add_email(
     }
     let email = form.email.trim().to_lowercase();
     if !instance::valid_email(&email) {
-        ctx.flash_error("Adresse email invalide.").await?;
+        ctx.flash_error("Adresse e-mail invalide.").await?;
         return Ok(see_other(BACK));
     }
     let stored = instance::load(&state.db, &state.config.session_secret).await?;

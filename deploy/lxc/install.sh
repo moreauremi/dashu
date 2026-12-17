@@ -659,7 +659,7 @@ installation_neuve() {
       local) ACCES_LOCAL=1 ;;
       *) die "--acces : aucun ou local sans question (Tailscale et Cloudflare demandent les questions)." ;;
     esac
-    [ -z "$EMAIL" ] || email_valide "$EMAIL" || die "Adresse email invalide : $EMAIL"
+    [ -z "$EMAIL" ] || email_valide "$EMAIL" || die "Adresse e-mail invalide : $EMAIL"
     MOT_DE_PASSE="${DASHU_MOT_DE_PASSE:-}"
     unset DASHU_MOT_DE_PASSE
   fi
