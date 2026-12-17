@@ -146,3 +146,28 @@ async fn une_note_s_ouvre_dans_son_espace() {
     assert!(page.body.contains("data-accent=\"blue\""));
     assert!(page.body.contains("Cours de réseau"));
 }
+
+/// Un fichier d'un autre espace s'ouvre sur place depuis Perso, avec sa
+/// pastille ; le rappel « Perso » au-dessus du titre est alors masqué.
+#[tokio::test]
+async fn un_fichier_s_ouvre_depuis_perso() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let ecole = app.space_id(ALICE, "ecole").await;
+    let start = alice.start_upload_in("cours.txt", 5, ecole).await;
+    assert_eq!(start.status, StatusCode::CREATED, "{}", start.body);
+    let done = alice.put_chunk(&start.body, 0, b"cours", true).await;
+    assert_eq!(done.status, StatusCode::CREATED, "{}", done.body);
+    let id: i64 = sqlx::query_scalar("SELECT id FROM files WHERE name = 'cours.txt'")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    alice.post("/space", &[("slug", "perso")]).await;
+
+    let page = alice.get(&format!("/files/{id}")).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("class=\"space-of\""));
+    assert!(page.body.contains("École"));
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    assert!(css.contains(".main:has(.file-view-head .space-of) > .space-kicker"));
+}

@@ -4817,6 +4817,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   display: none;
 }
 
+/* Fichier d'un autre espace ouvert depuis Perso : sa pastille suffit. */
+.main:has(.file-view-head .space-of) > .space-kicker {
+  display: none;
+}
+
 .editor-page {
   display: flex;
   flex: 1;
