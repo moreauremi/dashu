@@ -1238,11 +1238,14 @@ sb = d.get("sandbox", {})
 exclues = sb.get("excludedCommands")
 exige(isinstance(exclues, list) and sorted(exclues) == attendu, "excludedCommands : %r" % exclues)
 exige(not any("git" in e for e in exclues or []), "aucune commande git hors du bac à sable")
-# Réseau du bac à sable : exactement cette liste (NASA et binaires GitHub : décision de Rémi du 15 décembre 2026).
+# Réseau du bac à sable : exactement cette liste (NASA et binaires GitHub : décision de Rémi du 15 décembre 2026 ;
+# voix, sons et images de la vidéo : ElevenLabs, Freesound, Pixabay, Pexels, décision de Rémi du 17 décembre 2026).
 reseau = sb.get("network", {})
 domaines = sorted(["github.com", "api.github.com", "crates.io", "static.crates.io", "index.crates.io", "registry.npmjs.org",
                    "images.nasa.gov", "images-assets.nasa.gov", "images-api.nasa.gov",
-                   "release-assets.githubusercontent.com", "objects.githubusercontent.com"])
+                   "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+                   "api.elevenlabs.io", "freesound.org", "cdn.freesound.org", "pixabay.com", "cdn.pixabay.com",
+                   "api.pexels.com", "images.pexels.com", "videos.pexels.com"])
 exige(sorted(reseau.get("allowedDomains") or []) == domaines, "allowedDomains : %r" % reseau.get("allowedDomains"))
 exige(reseau.get("allowManagedDomainsOnly") is True, "network.allowManagedDomainsOnly")
 p = d.get("permissions", {})

@@ -210,6 +210,14 @@
         "images.nasa.gov",
         "images-assets.nasa.gov",
         "images-api.nasa.gov",
+        "api.elevenlabs.io",
+        "freesound.org",
+        "cdn.freesound.org",
+        "pixabay.com",
+        "cdn.pixabay.com",
+        "api.pexels.com",
+        "images.pexels.com",
+        "videos.pexels.com",
         "release-assets.githubusercontent.com",
         "objects.githubusercontent.com"
       ]
