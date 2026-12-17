@@ -155,6 +155,7 @@ fn les_notes_suivent_le_langage_atelier() {
     assert!(link.contains("1px dotted"));
     let title = between(&css, "input.note-title[type=\"text\"] {", "}").expect("titre");
     assert!(title.contains("font-size: 48px") && title.contains("letter-spacing: -0.055em"));
+    assert!(title.contains("text-overflow: ellipsis"));
 }
 
 /// Page Fichiers : lignes de 44 px, actions au survol seulement, titre d'un

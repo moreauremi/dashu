@@ -4934,6 +4934,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
    écrans tactiles, que le titre dépasse de toute façon.) */
 input.note-title[type="text"] {
   width: 100%;
+  text-overflow: ellipsis;
   height: auto;
   padding: 40px 0 12px;
   border: 0;
