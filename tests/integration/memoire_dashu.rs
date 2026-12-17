@@ -1071,6 +1071,10 @@ async fn le_graphe_json_et_la_page_du_canvas() {
     assert!(include_str!("../../frontend/js/app.js").contains("$(\".mem-tabs\")"));
     for expected in [
         "<canvas",
+        // Le canvas prend le focus et la région d'annonce dit la note choisie au clavier.
+        r#"tabindex="0""#,
+        r#"role="status""#,
+        "Entrée ouvre la note",
         "data-memoire-graph",
         r#"data-json="/memoire/graphe.json""#,
         r#"data-note="/memoire/n/""#,

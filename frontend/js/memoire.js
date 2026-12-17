@@ -484,6 +484,14 @@ function spread(ids, target, delta, phi) {
 }
 
 /** Pose la note i à la fraction k de sa couronne, en dimension 2 ou 3, dans `out`. */
+/** L'ordre des notes au clavier : épinglées, puis centres de constellation, puis le reste ; dans chaque groupe, les plus liées d'abord, puis par slug (stable). Rend des index. */
+export function navOrder(nodes) {
+  const rank = (n) => (n.pinned ? 0 : n.anchor ? 1 : 2);
+  return nodes
+    .map((n, i) => i)
+    .sort((a, b) => rank(nodes[a]) - rank(nodes[b]) || nodes[b].degree - nodes[a].degree || (nodes[a].slug < nodes[b].slug ? -1 : 1));
+}
+
 export function placeNode(L, i, k, dim, out) {
   const g = L.group[i];
   const r = L.ring[i];
@@ -628,6 +636,7 @@ class Graph {
     this.listeners = [];
     this.probes = [];
     this.toggle = null;
+    this.kb = -1; // position dans `navOrder` de la note choisie au clavier (-1 : aucune)
   }
 
   say(text) {
@@ -1716,6 +1725,26 @@ class Graph {
     this.requestDraw();
   }
 
+  /** Tab / Maj + Tab : la note suivante ou précédente, annoncée. Faux hors des bornes : le navigateur reprend la main (pas de piège clavier). */
+  focusStep(delta) {
+    const order = (this.order ||= navOrder(this.nodes));
+    const next = this.kb < 0 && delta < 0 ? order.length - 1 : this.kb + delta;
+    if (next < 0 || next >= order.length) return false;
+    this.kb = next;
+    const node = (this.hover = this.nodes[order[next]]);
+    this.say(node.type === MISSING ? `${node.title}, à écrire` : `${node.title}, ${node.degree} lien${node.degree > 1 ? "s" : ""}`);
+    return true;
+  }
+
+  /** Le canvas rend le focus (Échap) ou le perd : plus de note choisie, l'aide revient. */
+  focusEnd() {
+    if (this.kb < 0) return;
+    this.kb = -1;
+    this.hover = null;
+    this.sayHelp();
+    this.requestDraw();
+  }
+
   open(node) {
     if (!node || node.type === MISSING) return;
     const url = `${this.el.dataset.note}${encodeURIComponent(node.slug)}`;
@@ -1928,7 +1957,23 @@ class Graph {
       { passive: false },
     );
 
+    this.on(canvas, "blur", () => this.focusEnd());
     this.on(canvas, "keydown", (event) => {
+      if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey && this.nodes.length && this.focusStep(event.shiftKey ? -1 : 1)) {
+        event.preventDefault();
+        this.touched();
+        this.requestDraw();
+        return;
+      }
+      if (event.key === "Enter" && this.kb >= 0) {
+        event.preventDefault();
+        this.open(this.hover);
+        return;
+      }
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        canvas.blur();
+        return;
+      }
       const step = 40;
       const turn = 0.12;
       const three = this.dim === 3;

@@ -17,7 +17,7 @@
     </button>
   </div>
   <div class="mem-graph" data-memoire-graph data-script="{{ crate::assets::url("js/memoire.js") }}" data-json="/memoire/graphe.json" data-note="/memoire/n/">
-    <canvas class="mem-canvas" tabindex="0" role="img" aria-label="Graphe des notes et de leurs liens. Un clic sur une note l'ouvre."></canvas>
+    <canvas class="mem-canvas" tabindex="0" role="img" aria-label="Graphe des notes et de leurs liens. Un clic sur une note l'ouvre. Au clavier : Tab passe de note en note, Entrée ouvre la note, Échap rend le focus."></canvas>
     {#- Le pied de la carte : l'aide (écrite par memoire.js, qui suit le mode 2D ou
         3D) et la légende. Les nombres de notes et de liens ne sont que dans
         l'en-tête. Sans JavaScript, seul le <noscript> parle. -#}

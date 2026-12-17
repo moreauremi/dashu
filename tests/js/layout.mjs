@@ -112,3 +112,19 @@ for (const c of [
   for (const p of [...L.p2, ...L.p3]) for (const v of Object.values(p)) assert.ok(Number.isFinite(v), "coordonnée finie");
 }
 console.log("ok");
+
+// Ordre au clavier : épinglées, puis centres, puis le reste ; plus liées d'abord, puis slug.
+{
+  const { navOrder } = await import("../../frontend/js/memoire.js");
+  const nodes = [
+    { slug: "d", degree: 1 },
+    { slug: "c", degree: 5, anchor: true },
+    { slug: "b", degree: 2, pinned: true },
+    { slug: "a", degree: 1 },
+    { slug: "e", degree: 9, pinned: true },
+  ];
+  assert.deepEqual(navOrder(nodes), [4, 2, 1, 3, 0]);
+  assert.deepEqual(navOrder(nodes), navOrder([...nodes]));
+  assert.deepEqual(navOrder([]), []);
+  console.log("ordre clavier : ok");
+}
