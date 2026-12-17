@@ -302,6 +302,10 @@ mark {
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   min-height: calc(100dvh / var(--zoom));
   zoom: var(--zoom);
+  /* iPhone en paysage : l'encoche et la barre d'accueil ne cachent rien
+     (viewport-fit=cover étend la page dessous). Le zoom de l'app grossit
+     aussi ces marges : on les divise. */
+  padding-inline: calc(env(safe-area-inset-left, 0px) / var(--zoom)) calc(env(safe-area-inset-right, 0px) / var(--zoom));
 }
 
 .app[data-size="small"] {
@@ -8182,7 +8186,8 @@ ol.setup-hint {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
-    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding: 4px max(8px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(4px + env(safe-area-inset-bottom, 0px))
+      max(8px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
     border-top: 1px solid var(--border);
     background: var(--surface);
     view-transition-name: tabbar;
@@ -8244,6 +8249,7 @@ ol.setup-hint {
     inset: 0 auto 0 0;
     z-index: 31;
     width: min(280px, calc(86vw / var(--zoom, 1)));
+    padding-left: max(12px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
     translate: -100% 0;
     visibility: hidden;
     transition: translate var(--enter) var(--ease), visibility var(--enter);
