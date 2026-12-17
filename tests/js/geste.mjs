@@ -23,12 +23,20 @@ assert.equal(navStep("drag", 100, 90, 280).mode, "drag");
 assert.equal(navStep("drag", 500, 0, 280).progress, 1);
 assert.equal(navStep("drag", -20, 0, 280).progress, 0);
 
-// Fermeture : vers la gauche, même seuil ; vers la droite ou en vertical, rien.
-assert.deepEqual(navClose("wait", -28, 4, 280), { mode: "drag", progress: 0.1 });
+// Fermeture : vers la gauche, seuil net (24 px), même seuil d'ouverture à 40 %.
+assert.equal(navClose("wait", -20, 2, 280).mode, "wait", "sous 24 px : on attend, le toucher reste un toucher");
+assert.deepEqual(navClose("wait", -42, 4, 280), { mode: "drag", progress: 0.15 });
 assert.equal(navClose("wait", 30, 2, 280).mode, "cancel");
 assert.equal(navClose("wait", -5, 40, 280).mode, "cancel");
 assert.equal(navClose("drag", -140, 0, 280).progress, 0.5);
 assert.equal(navClose("drag", 60, 0, 280).progress, 0);
+// Posé sur un lien : il faut 40 px, sinon c'est un toucher de travers, pas une fermeture.
+assert.equal(navClose("wait", -30, 3, 280, true).mode, "wait");
+assert.equal(navClose("wait", -45, 3, 280, true).mode, "drag");
+
+// Zoom de l'interface : l'avancement suit la largeur à l'écran (140 px = moitié de 280 px).
+assert.equal(navStep("drag", 70, 0, 140).progress, 0.5);
+assert.equal(navStep("drag", 70, 0, 420).progress, 70 / 420);
 
 // Relâché : ouvert à 40 % du tiroir.
 assert.equal(navOpens(0.39), false);

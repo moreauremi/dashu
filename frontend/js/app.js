@@ -272,7 +272,7 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
       // (dans Safari aussi : le geste reste dans la page). Fermé : le bord gauche.
       const closing = app.hasAttribute("data-nav-open");
       if (closing ? !event.target.closest?.(".sidebar, .scrim") : !navStarts(t.clientX, standalone) || $(".editor-page") || bar()?.open) return;
-      navTouch = { x: t.clientX, y: t.clientY, mode: "wait", progress: 0, closing, width: $(".sidebar")?.offsetWidth || 280 };
+      navTouch = { x: t.clientX, y: t.clientY, mode: "wait", progress: 0, closing, width: $(".sidebar")?.getBoundingClientRect().width || 280, onLink: !!event.target.closest?.("a, button, summary") };
     },
     { passive: true },
   );
@@ -282,8 +282,8 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
     (event) => {
       if (!navTouch) return;
       const t = event.touches[0];
-      const move = navTouch.closing ? navClose : navStep;
-      const step = move(navTouch.mode, t.clientX - navTouch.x, t.clientY - navTouch.y, navTouch.width);
+      const dx = t.clientX - navTouch.x, dy = t.clientY - navTouch.y;
+      const step = navTouch.closing ? navClose(navTouch.mode, dx, dy, navTouch.width, navTouch.onLink) : navStep(navTouch.mode, dx, dy, navTouch.width);
       if (step.mode === "drag" && navTouch.mode !== "drag") $("#app")?.setAttribute("data-nav-drag", "");
       Object.assign(navTouch, step);
       if (step.mode === "drag") navSheet.replaceSync(`#app { --nav-p: ${navTouch.closing ? 1 - step.progress : step.progress}; }`);
