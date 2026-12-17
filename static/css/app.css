@@ -1193,8 +1193,8 @@ html {
 }
 
 .icon-btn-sm {
-  width: 28px;
-  height: 28px;
+  width: var(--row);
+  height: var(--row);
 }
 
 .btn-group {
@@ -1216,7 +1216,7 @@ html {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+  height: var(--row);
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -1390,7 +1390,7 @@ select:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 28px;
+  height: var(--row);
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
