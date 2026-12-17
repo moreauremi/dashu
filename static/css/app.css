@@ -101,6 +101,9 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --fast: 120ms;
   --enter: 240ms;
+  /* Deux ombres : menus et bulles, fenêtres. */
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.4);
+  --shadow-modal: 0 24px 60px -16px rgb(0 0 0 / 0.5);
 }
 
 [data-theme="dark"] { color-scheme: dark; }
@@ -444,7 +447,7 @@ html {
     height: auto;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-xl);
-    box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.45);
+    box-shadow: var(--shadow-modal);
     translate: calc(-100% - 16px) 0;
     /* Sa propre couche dès le départ : le navigateur ne fait que la déplacer,
        sans la redessiner à la première image du mouvement. */
@@ -591,7 +594,7 @@ html {
   background: conic-gradient(var(--accent) calc(var(--p) * 360deg), var(--surface-2) 0);
   box-shadow:
     0 0 0 1px var(--border),
-    0 12px 32px -12px rgb(0 0 0 / 0.35);
+    var(--shadow-pop);
   opacity: 0;
   scale: 0.6;
   pointer-events: none;
@@ -1019,7 +1022,7 @@ html {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
-  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.45);
+  box-shadow: var(--shadow-pop);
   font-size: var(--fs-label);
   line-height: 20px;
   animation: toast-in 280ms var(--ease) backwards;
@@ -1659,7 +1662,7 @@ select:focus-visible {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+  box-shadow: var(--shadow-pop);
 }
 
 .menu-list button {
@@ -2607,7 +2610,7 @@ ul.note-links {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.4);
+  box-shadow: var(--shadow-pop);
   color: var(--text);
   /* Il sort de son bouton, aligné à droite (app.js, « Menus »), en fondu avec
      une descente de 4 px, et repart plus vite. @starting-style donne l'état
@@ -2806,7 +2809,7 @@ ul.note-links {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-pop);
   color: var(--text-2);
   font-size: 13px;
   text-decoration: none;
@@ -3867,7 +3870,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 16px 40px -16px rgb(0 0 0 / 0.35);
+  box-shadow: var(--shadow-pop);
 }
 
 .upload-queue.is-floating:empty {
@@ -4136,7 +4139,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   background: var(--surface-2);
-  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.45);
+  box-shadow: var(--shadow-pop);
   cursor: grabbing;
   pointer-events: none;
   rotate: 1.5deg;
@@ -5405,7 +5408,7 @@ input.note-title::placeholder {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 16px 40px -12px rgb(0 0 0 / 0.4);
+  box-shadow: var(--shadow-pop);
   color: var(--text);
   font-size: 14px;
   line-height: 20px;
@@ -5967,7 +5970,7 @@ input.note-title::placeholder {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 24px 60px -16px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-modal);
   color: var(--text);
   /* Même geste que les menus, un peu plus ample ; le voile se pose en fondu. */
   opacity: 0;
@@ -6524,7 +6527,7 @@ input.note-title::placeholder {
   border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.4);
+  box-shadow: var(--shadow-modal);
   /* Fenêtre modale : fondu, montée de 8 px, voile en fondu (comme le
      catalogue des widgets). allow-discrete garde la fenêtre affichée le temps
      de sa sortie, qui est plus rapide que l'entrée. */
@@ -8613,7 +8616,7 @@ ol.setup-hint {
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   background: var(--surface-2);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+  box-shadow: var(--shadow-pop);
   font-size: 0.85rem;
 }
 
@@ -9778,7 +9781,7 @@ ol.setup-hint {
   border-radius: var(--radius-xl);
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 24px 60px -16px rgb(0 0 0 / 0.5);
+  box-shadow: var(--shadow-modal);
   outline: none;
   transition:
     left var(--enter) var(--ease),
