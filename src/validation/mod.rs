@@ -44,8 +44,10 @@ const GARDE: i64 = 30 * 24 * 3600;
 /// l'expiration de la demande.
 const GRACE_RESULTAT: i64 = 24 * 3600;
 /// `portfolio` : publication du portfolio, toujours seule (décision du
-/// 14 décembre 2026).
-const ACTIONS: [&str; 4] = ["memoire", "dashu", "atelier", "portfolio"];
+/// 14 décembre 2026). `social` : publication sur Instagram et la page
+/// Facebook, toujours seule ; son `commit` est l'empreinte SHA-256 (64
+/// caractères) de l'image et du texte (décision du 17 décembre 2026).
+const ACTIONS: [&str; 5] = ["memoire", "dashu", "atelier", "portfolio", "social"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Genre {
@@ -121,13 +123,14 @@ struct Demande {
 impl Demande {
     fn lire(octets: &[u8]) -> anyhow::Result<Self> {
         let demande: Self = serde_json::from_slice(octets).context("demande illisible")?;
+        let longueur = if demande.social() { 64 } else { 40 };
         ensure!(
-            demande.commit.len() == 40
+            demande.commit.len() == longueur
                 && demande
                     .commit
                     .bytes()
                     .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-            "commit : 40 caractères hexadécimaux attendus"
+            "commit : 40 caractères hexadécimaux attendus (64 pour social)"
         );
         ensure!(
             (1..=64).contains(&demande.branche.len())
@@ -143,11 +146,11 @@ impl Demande {
                     .actions
                     .iter()
                     .all(|a| ACTIONS.contains(&a.as_str())),
-            "actions : memoire, dashu, atelier ou portfolio seulement"
+            "actions : memoire, dashu, atelier, portfolio ou social seulement"
         );
         ensure!(
-            !demande.portfolio() || demande.actions.len() == 1,
-            "actions : portfolio va seule"
+            !(demande.portfolio() || demande.social()) || demande.actions.len() == 1,
+            "actions : portfolio et social vont seules"
         );
         Ok(demande)
     }
@@ -158,6 +161,10 @@ impl Demande {
 
     fn portfolio(&self) -> bool {
         self.actions.iter().any(|a| a == "portfolio")
+    }
+
+    fn social(&self) -> bool {
+        self.actions.iter().any(|a| a == "social")
     }
 }
 
@@ -497,6 +504,18 @@ fn payload_demande(id: &str, genre: &str, octets: &[u8]) -> Option<Payload> {
         });
     }
     let demande = Demande::lire(octets).ok()?;
+    if demande.social() {
+        return Some(Payload {
+            title: "Publication à valider".into(),
+            body: format!(
+                "social : publier {} « {} »",
+                &demande.commit[..12],
+                truncate(&clean(&demande.titre), 100)
+            ),
+            url: format!("{ORIGIN}/#{id}"),
+            tag: format!("validation-{id}"),
+        });
+    }
     if demande.portfolio() {
         return Some(Payload {
             title: "Portfolio à publier".into(),
@@ -536,7 +555,12 @@ fn payload_resultat(id: &str, statut: &str, octets: &[u8], texte: &str) -> Optio
         _ => "refusée",
     };
     Some(Payload {
-        title: if demande.portfolio() {
+        title: if demande.social() {
+            format!(
+                "Publication Instagram et Facebook {issue} : {}",
+                &demande.commit[..12]
+            )
+        } else if demande.portfolio() {
             format!("Publication du portfolio {issue} : {}", demande.court())
         } else {
             format!("Mise à jour {issue} : {}", demande.court())
@@ -675,6 +699,39 @@ mod tests {
         assert_eq!(p.body, "portfolio : publier abababa « Nouvelle page »");
         assert!(Demande::lire(octets(r#"["dashu","portfolio"]"#).as_bytes()).is_err());
         assert!(Demande::lire(octets(r#"["memoire","dashu"]"#).as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn demande_sociale() {
+        let octets = |commit: &str, actions: &str| {
+            format!(
+                r#"{{"branche":"instagram-facebook","commit":"{commit}","titre":"Nouveau menu","actions":{actions}}}"#
+            )
+        };
+        let e = "cd".repeat(32);
+        let p = payload_demande(
+            &"a0".repeat(16),
+            "demande",
+            octets(&e, r#"["social"]"#).as_bytes(),
+        )
+        .expect("demande sociale");
+        assert_eq!(p.title, "Publication à valider");
+        assert_eq!(p.body, "social : publier cdcdcdcdcdcd « Nouveau menu »");
+        // L'empreinte : 64 caractères pour social, 40 (un commit) pour le reste.
+        assert!(Demande::lire(octets(&"cd".repeat(20), r#"["social"]"#).as_bytes()).is_err());
+        assert!(Demande::lire(octets(&e, r#"["dashu"]"#).as_bytes()).is_err());
+        assert!(Demande::lire(octets(&e, r#"["social","dashu"]"#).as_bytes()).is_err());
+        let r = payload_resultat(
+            &"a0".repeat(16),
+            "faite",
+            octets(&e, r#"["social"]"#).as_bytes(),
+            "ok",
+        )
+        .expect("résultat");
+        assert_eq!(
+            r.title,
+            "Publication Instagram et Facebook faite : cdcdcdcdcdcd"
+        );
     }
 
     #[test]

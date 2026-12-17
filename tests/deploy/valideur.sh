@@ -22,7 +22,7 @@ AGENT="$ICI/deploy/hote/dashu-valideur"
 INSTALLER="$ICI/deploy/hote/installer.sh"
 SECTIONS=(valideur-statique valideur-assertion-valide valideur-refus valideur-sortie-piegee valideur-souhait
   valideur-demande valideur-canal valideur-resume valideur-execution valideur-une-seule-demande valideur-github-limite
-  valideur-verrou valideur-enregistrement valideur-installation valideur-portfolio)
+  valideur-verrou valideur-enregistrement valideur-installation valideur-portfolio valideur-social)
 CHOIX=("${SECTIONS[@]}")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -103,10 +103,16 @@ case "$ct:$1" in
     case "$*" in
       "head -c 64 /var/lib/atelier-cles/souhait") f=souhait ;;
       "head -c 64 /var/lib/atelier-cles/souhait-portfolio") f=souhait-portfolio ;;
+      "head -c 64 /var/lib/atelier-cles/souhait-social") f=souhait-social ;;
+      "head -c 8392 /var/lib/atelier-cles/social/apercu") f=apercu ;;
       *) exit 98 ;;
     esac
     [ ! -f "$W/atelier/code" ] || exit "$(cat "$W/atelier/code")"
-    exec head -c 64 "$W/atelier/$f" 2>/dev/null ;;
+    exec head -c "$3" "$W/atelier/$f" 2>/dev/null ;;
+  # La publication sociale : le gardien sous son utilisateur, noté tel quel.
+  123:/usr/sbin/runuser)
+    printf 'pct exec %s -- %s\n' "$ct" "$*" >>"$W/actions.log"
+    exit "$(cat "$W/code-social" 2>/dev/null || echo 0)" ;;
   # Le portfolio : « lire » rend ce que le test a écrit ; « publier » est noté.
   104:/usr/local/sbin/portfolio-publier)
     case "$2" in
@@ -1182,6 +1188,129 @@ section_valideur_portfolio() {
   contient "$SORTIE" "souhait-portfolio : plafond de 10 demandes en 24 heures atteint" "plafond"
   [ ! -f "$W/etat/demande.json" ] || fail "plafond : une demande est née"
   ok "plafond de 10 demandes en 24 heures, partagé avec dashu"
+}
+
+# apercu_social <empreinte> <octets de l'image> <texte> [octets annoncés] : l'aperçu du gardien.
+apercu_social() {
+  printf 'empreinte %s\nimage %s\ntexte %s\n%s' "$1" "$2" "${4:-$(printf '%s' "$3" | wc -c)}" "$3" >"$W/atelier/apercu"
+}
+souhait_social() { printf '%s\n' "$(($(cat "$W/maintenant") - 10))" >"$W/atelier/souhait-social"; }
+
+section_valideur_social() {
+  local E=abababababababababababababababababababababababababababababababab
+  local T1 brut d
+  T1="$(printf '\nNouveau menu d’hiver !\n\n\t#dashu')"
+  etape "valideur-social : souhait de publication, demande « social » avec le texte entier, Oui → le gardien publie l'empreinte"
+  preparer social
+  # Aucun aperçu (rien de préparé) : rien.
+  souhait_social
+  passe
+  contient "$SORTIE" "souhait-social : aperçu illisible" "sans aperçu"
+  [ ! -f "$W/etat/demande.json" ] || fail "sans aperçu : une demande est née"
+  # Aperçus piégés ou abîmés : ignorés, aucune demande, rien exécuté.
+  for brut in "empreinte ${E:0:40}|10|abc" "empreinte $E; touch $W/piege|10|abc" "empreinte $E|0|abc" \
+    "empreinte $E|10|$(printf 'a\033[31mb')" "empreinte $E|10|$(printf 'a\342\200\256b')" "empreinte $E|10|abc|4" \
+    "empreinte $E|10|abc|99999"; do
+    IFS='|' read -r -a P <<<"$brut"
+    printf '%s\nimage %s\ntexte %s\n%s' "${P[0]}" "${P[1]}" "${P[3]:-$(printf '%s' "${P[2]}" | wc -c)}" "${P[2]}" >"$W/atelier/apercu"
+    avancer 60
+    souhait_social
+    passe
+    [ ! -f "$W/etat/demande.json" ] || fail "aperçu piégé : une demande est née : $brut"
+    [ ! -e "$W/piege" ] || fail "aperçu piégé exécuté"
+    # Forme refusée à la lecture, ou texte refusé par construire_social.
+    grep -qE 'souhait-social : |demande impossible à construire' <<<"$SORTIE" || fail "aperçu piégé ($brut) : $SORTIE"
+  done
+  rien_lance "social, aperçus piégés"
+  [ ! -f "$W/curl.log" ] || fail "social : GitHub lu"
+  ok "sans aperçu, aperçus piégés ou abîmés (empreinte courte, contrôle, sens inversé, taille fausse) : aucune demande, rien lancé"
+
+  # Un aperçu correct : la demande, écrite par l'agent, texte entier.
+  apercu_social "$E" 123456 "$T1"
+  avancer 60
+  souhait_social
+  passe
+  d="$W/etat/demande.json"
+  [ -f "$d" ] || fail "aperçu correct : aucune demande : $SORTIE"
+  jq -e --arg e "$E" --arg t "$T1" '.genre == "demande" and .depot == "social" and .branche == "instagram-facebook"
+    and .commit == $e and .depuis == "" and .actions == ["social"] and .run == 0 and .lien == ""
+    and .deploy == [] and .deploy_total == 0 and .commits == [] and .commits_total == 0
+    and .texte == $t and .image_octets == 123456 and .titre == "Nouveau menu d’hiver !"' "$d" >/dev/null ||
+    fail "demande sociale : $(cat "$d")"
+  ID="$(jq -r .id "$d")"
+  cmp -s "$d" "$W/dashu/depot-$ID" || fail "social : octets déposés ≠ copie de l'agent"
+  [ "$(awk '{print $2}' "$W/etat/demandees")" = "$E" ] || fail "social : demandees"
+  agent etat
+  contient "$SORTIE" "demande active : $ID, abababa, social" "etat"
+  ok "demande « social : publier ababababab… » : dépôt social, action seule, empreinte de 64, texte entier, comptée"
+
+  # Le Oui : le gardien, sous atelier-cles, avec l'empreinte validée ; rien d'autre.
+  signer "$d" >"$W/dashu/lire"
+  passe
+  [ "$(cat "$W/actions.log")" = "pct exec 123 -- /usr/sbin/runuser -u atelier-cles -- /usr/local/lib/atelier/atelier-cles-serveur --social-publier $E" ] ||
+    fail "Oui social : actions : $(cat "$W/actions.log")"
+  [ "$(cat "$W/etat/dernier")" = "$DEPUIS" ] || fail "Oui social : dernier a bougé"
+  [ "$(cat "$W/dashu/resultat-faite")" = "social : abababababab publié (Instagram et page Facebook)." ] || fail "Oui social : résultat"
+  avancer 60
+  souhait_social
+  passe
+  contient "$SORTIE" "souhait-social : abababababab déjà proposé" "même empreinte"
+  [ ! -f "$d" ] || fail "même empreinte : une demande est née"
+  ok "Oui : le gardien publie l'empreinte E seulement, dernier inchangé, « faite » ; la même empreinte n'est pas reproposée"
+
+  # Échec du gardien (fichier changé depuis la validation, Meta en panne…) : « échouée ».
+  preparer social-echec
+  apercu_social "$E" 10 "abc"
+  souhait_social
+  passe
+  echo 2 >"$W/code-social"
+  signer "$W/etat/demande.json" >"$W/dashu/lire"
+  passe
+  contient "$(cat "$W/dashu/resultat-echouee")" "social a échoué (code 2)" "échec social"
+  ok "refus ou échec du gardien : « échouée » déposée"
+
+  # Une demande forgée : social avec un commit de 40, ou une mise à jour avec 64 : illisible, oubliée, rien lancé.
+  preparer social-forge
+  jq -nc --arg s "${E:0:40}" '{id: "0123456789abcdef0123456789abcdef", expire: 1999999999, commit: $s, actions: ["social"]}' >"$W/etat/demande.json"
+  passe
+  contient "$SORTIE" "demande.json illisible : oubliée" "social + 40"
+  jq -nc --arg s "$E" '{id: "0123456789abcdef0123456789abcdef", expire: 1999999999, commit: $s, actions: ["dashu"]}' >"$W/etat/demande.json"
+  passe
+  contient "$SORTIE" "demande.json illisible : oubliée" "dashu + 64"
+  rien_lance "demande forgée"
+  ok "empreinte de 64 seulement pour social, commit de 40 seulement pour le reste"
+
+  # Une seule demande à la fois.
+  preparer social-dashu
+  nouvelle_demande "$S1"
+  apercu_social "$E" 10 "abc"
+  souhait_social
+  passe
+  [ "$(jq -r '.actions | join(",")' "$W/etat/demande.json")" = memoire,dashu,atelier ] || fail "la publication sociale a remplacé la demande de dashu"
+  [ ! -f "$W/etat/servi-social" ] || fail "le souhait social n'attend plus"
+  preparer social-avant
+  apercu_social "$E" 10 "abc"
+  souhait_social
+  passe
+  avancer 300
+  souhait $(($(cat "$W/maintenant") - 30))
+  printf 'main 5555555555555555555555555555555555555555\natelier 6666666666666666666666666666666666666666\navance oui\ntotal 1\n6666666666666666666666666666666666666666 x\n' >"$W/portfolio-lire"
+  souhait_portfolio
+  rm -f "$W/curl.log"
+  passe
+  [ "$(jq -r '.actions | join(",")' "$W/etat/demande.json")" = social ] || fail "la publication sociale a été remplacée"
+  [ ! -f "$W/curl.log" ] || fail "publication sociale active : GitHub lu"
+  ok "une demande de dashu active : la publication sociale attend ; une publication sociale active : dashu et le portfolio attendent"
+
+  # Plafond partagé.
+  preparer social-plafond
+  for d in 1 2 3 4 5 6 7 8 9 10; do printf '%s %s\n' "$((NOW - d))" "$S1" >>"$W/etat/demandees"; done
+  apercu_social "$E" 10 "abc"
+  souhait_social
+  passe
+  contient "$SORTIE" "souhait-social : plafond de 10 demandes en 24 heures atteint" "plafond"
+  [ ! -f "$W/etat/demande.json" ] || fail "plafond : une demande est née"
+  ok "plafond de 10 demandes en 24 heures, partagé avec dashu et le portfolio"
 }
 
 for s in "${CHOIX[@]}"; do

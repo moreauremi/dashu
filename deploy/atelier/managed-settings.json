@@ -167,6 +167,7 @@
       "atelier-portfolio *",
       "atelier-push *",
       "atelier-toca *",
+      "atelier-social *",
       "atelier-ci journal",
       "atelier-ci relancer",
       "atelier-valider",

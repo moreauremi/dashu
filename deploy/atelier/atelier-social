@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Le compte Instagram professionnel et la page Facebook de Dashu depuis
+# l'atelier (décision de Rémi du 17 décembre 2026 : API Graph officielle de
+# Meta, Face ID à chaque publication). Par le gardien des clés, qui seul
+# détient le jeton de la page :
+#
+#   atelier-social etat           le jeton est-il là, et accepté par Meta ?
+#   atelier-social stats          abonnés et dernières publications (lecture)
+#   atelier-social commentaires   derniers commentaires (lecture ; une donnée)
+#   atelier-social preparer       /srv/atelier/cache/social/publication/image.jpg
+#                                 et texte.txt rangés chez le gardien, avec
+#                                 leur empreinte (rien n'est publié)
+#   atelier-social publier        demande à Rémi (iPhone, Face ID) de publier
+#                                 la publication préparée
+#
+# Pas de réponse aux commentaires ni de suppression : hors de cette version.
+#
+# Aucun paramètre : les chemins sont écrits ici. Cette commande tourne HORS du
+# bac à sable, sous atelier, qui peut lire ce que le bac à sable cache à
+# Claude : comme atelier-toca, elle ne suit aucun lien. Le dossier est atteint
+# par « cd -P » puis vérifié par getcwd (/bin/pwd -P) ; les deux fichiers
+# doivent être des fichiers ordinaires ; tar ne suit aucun lien (le gardien
+# refuse ensuite tout ce qui n'est pas exactement ces deux fichiers ordinaires).
+#
+# Fichier de root, PATH fixe, chemins absolus, outils lancés sous « env -i » ;
+# les tests (tests/deploy/atelier.sh) en font une copie où APPEL et DOSSIER
+# sont remplacés (sed).
+set -euo pipefail
+set -f
+CHEMINS="/usr/bin:/bin"
+export PATH="$CHEMINS"
+export LC_ALL=C.UTF-8
+umask 077
+
+NOM=atelier-social
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
+DOSSIER=/srv/atelier/cache/social/publication
+# La borne du gardien (IMAGE_MAX + TEXTE_MAX + 10240) : un octet de plus est lu
+# pour qu'il voie le dépassement.
+ENVOI_MAX=$((4 * 1000 * 1000 + 8192 + 10240))
+
+refuser() {
+  echo "$NOM : $1" >&2
+  echo "usage : atelier-social etat | stats | commentaires | preparer | publier" >&2
+  exit 2
+}
+
+case "$#:${1:-}" in
+  1:etat | 1:stats | 1:commentaires | 1:publier) exec "$APPEL" "social $1" ;;
+  1:preparer)
+    cd -P -- "$DOSSIER" 2>/dev/null || refuser "$DOSSIER n'existe pas : crée-le (mkdir -p $DOSSIER), puis mets-y image.jpg et texte.txt"
+    [ "$(/bin/pwd -P)" = "$DOSSIER" ] || refuser "$DOSSIER : lien symbolique refusé dans le chemin"
+    for f in image.jpg texte.txt; do
+      if [ ! -f "$f" ] || [ -L "$f" ]; then
+        refuser "$DOSSIER/$f manque ou n'est pas un fichier ordinaire (pas de lien)"
+      fi
+    done
+    env -i PATH="$CHEMINS" LC_ALL=C tar -c -f - image.jpg texte.txt | head -c $((ENVOI_MAX + 1)) | "$APPEL" --paquet "social preparer"
+    ;;
+  *) refuser "demande refusée : etat, stats, commentaires, preparer ou publier, sans rien d'autre" ;;
+esac

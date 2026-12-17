@@ -167,6 +167,15 @@ const portfolio = (sur = {}) => ({
   commits: [{ sha: S.slice(0, 7), titre: "Nouvelle page" }], commits_total: 1, deploy: [], deploy_total: 0, lien: "", ...sur,
 });
 
+// Une publication sur les réseaux sociaux (décision du 17 décembre 2026).
+const E = "e".repeat(64);
+const TEXTE = "Nouveau menu d'hiver !\n\n\t#dashu #cuisine";
+const social = (sur = {}) => ({
+  depot: "social", branche: "instagram-facebook", commit: E, titre: "Nouveau menu d'hiver !", run: 0, depuis: "",
+  actions: ["social"], commits: [], commits_total: 0, deploy: [], deploy_total: 0, lien: "",
+  texte: TEXTE, image_octets: 123456, ...sur,
+});
+
 const serveur = (o) => ({ [ID]: o });
 const avec = (b) => ({ serveur: { status: 200, octets: b } });
 
@@ -299,6 +308,24 @@ async function section(nom, f) {
     assert.equal(e.lien.hidden, true, "aucun lien vers GitHub");
   });
 
+  await section("publication sociale : empreinte de 64, texte entier, sans CI ni lien", async () => {
+    const m = await charger({
+      hash: `#${ID}`, get: async () => ASSERTION,
+      ...avec(octets(demande(social()))),
+    });
+    await m.jusqua(() => !m.el.oui.disabled, "encadré de la publication");
+    const e = m.el;
+    assert.equal(e["demande-titre"].textContent, `Instagram et Facebook : publier ${E.slice(0, 12)} ?`);
+    assert.equal(e["commit-sha"].textContent, E, "empreinte complète, 64 caractères");
+    assert.match(e.ci.textContent, /^Image JPEG de 123456 octets/);
+    assert.deepEqual(e.actions.children.map((c) => c.textContent), [
+      "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Dashu. C'est public et définitif.",
+    ]);
+    assert.equal(e.depuis.textContent, "Texte publié, en entier");
+    assert.deepEqual(e.commits.children.map((c) => [c.textContent, c.className]), [[TEXTE, "texte"]], "texte tel quel, fins de ligne comprises");
+    assert.equal(e.lien.hidden, true, "aucun lien");
+  });
+
   await section("Non : {\"non\":true}, aucune passkey demandée", async () => {
     let get = 0;
     const m = await charger({ hash: `#${ID}`, ...avec(octets(demande())), get: async () => (get++, ASSERTION) });
@@ -348,6 +375,17 @@ async function section(nom, f) {
     "dépôt portfolio avec un lien": () => octets(demande(portfolio({ lien: "https://exemple.org/" }))),
     "dépôt portfolio avec deploy/": () => octets(demande(portfolio({ deploy: [{ fichier: "deploy/x", etat: "added", plus: 1, moins: 0, portee: "hote" }], deploy_total: 1 }))),
     "dépôt portfolio avec une CI": () => octets(demande(portfolio({ run: 42 }))),
+    "social avec un commit de 40": () => octets(demande(social({ commit: S }))),
+    "social sur le dépôt de dashu": () => octets(demande({ actions: ["social"] })),
+    "dépôt social, action dashu": () => octets(demande(social({ actions: ["dashu"] }))),
+    "social mêlé à une mise à jour": () => octets(demande(social({ actions: ["social", "dashu"] }))),
+    "dépôt social avec un lien": () => octets(demande(social({ lien: "https://exemple.org/" }))),
+    "dépôt social sans texte": () => octets(demande(social({ texte: "" }))),
+    "dépôt social, texte trop long": () => octets(demande(social({ texte: "a".repeat(8193) }))),
+    "dépôt social, contrôle dans le texte": () => octets(demande(social({ texte: "a\rb" }))),
+    "dépôt social, sens inversé dans le texte": () => octets(demande(social({ texte: "a\u202eb" }))),
+    "dépôt social, image sans taille": () => octets(demande(social({ image_octets: 0 }))),
+    "dépôt social avec des commits": () => octets(demande(social({ commits: [{ sha: "abc1234", titre: "x" }], commits_total: 1 }))),
     "caractère de contrôle dans le titre": () => octets(demande({ titre: "bonjour\u0007" })),
     "retour à la ligne dans le titre": () => octets(demande({ titre: "a\nb" })),
     "sens d'écriture inversé dans un nom de fichier": () => octets(demande({ deploy: [{ fichier: "deploy/‮gnp.sh", etat: "added", plus: 1, moins: 0, portee: "hote" }], deploy_total: 1 })),

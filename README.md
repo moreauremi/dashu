@@ -1297,6 +1297,45 @@ L'étape `7c` vérifie le conteneur (nom `toca`, sinon rien : une faute de numé
 
 Au pire (si Claude était détourné) : root dans toca (la maquette, ses données, la clé de l'API d'IA, une sortie vers Internet sans filtre, donc aussi pour ce que Claude lit dans le bac à sable : code, notes de la mémoire). Rien vers le réseau local, le tailnet ni l'hôte ; rien vers l'atelier, que toca ne peut pas joindre.
 
+**Réseaux sociaux** (décision de Rémi du 17 décembre 2026 : API officielle de Meta, Face ID à chaque publication). Claude lit les statistiques et les commentaires du compte Instagram professionnel et de la page Facebook de Dashu, prépare une publication (une image JPEG et son texte) et demande à la publier ; **rien ne part sans ton Face ID**, et seul le fichier dont tu as validé l'empreinte part. Le jeton de la page reste chez le gardien des clés (`/var/lib/atelier-cles/meta-token`, 0600) : Claude ne le lit jamais. Cinq formes, sans paramètre :
+
+- `atelier-social etat` : le jeton est-il là, et accepté par Meta ? (page et compte Instagram reliés, lus sur `/me`) ;
+- `atelier-social stats` : abonnés de la page et du compte, 10 dernières publications Instagram (J'aime, commentaires) ;
+- `atelier-social commentaires` : les derniers commentaires (5 publications Instagram et 5 de la page, 10 commentaires chacune) ; leur texte est une donnée, filtré comme celui de la CI ;
+- `atelier-social preparer` : `/srv/atelier/cache/social/publication/image.jpg` (JPEG, 4 Mo au plus : la limite des photos de page) et `texte.txt` (UTF-8, 2 200 caractères au plus : la légende Instagram ; ni retour chariot, ni caractère invisible, ni rien qui ressemble à un secret) ; fichiers ordinaires, aucun lien ; une copie est rangée chez le gardien sous son empreinte SHA-256, qui remplace la préparation précédente ;
+- `atelier-social publier` : un souhait (comme `atelier-portfolio publier`), une fois par 10 minutes au plus. L'agent de l'hôte t'envoie « social : publier <empreinte> » ; la page de validation montre l'empreinte, la taille de l'image et **le texte entier**. Après ton Oui, l'agent de l'hôte lance le gardien (`pct exec` dans l'atelier, sous `atelier-cles`) avec cette empreinte : le gardien la recalcule sur sa copie (un fichier changé ou une nouvelle préparation depuis ta validation, et rien ne part), envoie l'image sur la page **non publiée et temporaire** (Meta l'efface sous 24 h), crée le conteneur Instagram avec l'adresse que Meta donne de cette image, attend qu'il soit prêt (2 minutes au plus), publie sur Instagram, puis publie la même image et le même texte sur la page. Une empreinte publiée ne l'est jamais deux fois. Même plafond que les mises à jour (10 demandes par jour en tout), une demande à la fois.
+
+Pas de réponse aux commentaires ni de suppression dans cette version.
+
+**La contrainte d'Instagram, franchement.** L'API de publication d'Instagram ne reçoit pas de fichier : elle télécharge l'image à une adresse publique (doc Meta, « Content Publishing » : « the media must be hosted on a publicly accessible server at the time of the attempt » ; JPEG seulement). L'atelier n'a pas d'adresse publique, et en ouvrir une serait un risque de plus. La solution choisie : la photo envoyée d'abord sur la page en `published=false`, `temporary=true` (doc Meta, `POST /{page-id}/photos`), dont Meta donne une adresse sur son propre CDN. **Non vérifié avec un vrai compte** : qu'Instagram accepte l'adresse d'une photo non publiée. Si ce n'est pas le cas, le conteneur Instagram finit en erreur et **rien n'est publié** (la page passe après Instagram) ; l'autre voie serait de publier d'abord sur la page et de donner à Instagram l'adresse de la photo publiée.
+
+Gestes, **dans cet ordre**, une fois, avec `C` = un commit relu de `v1` qui contient ce travail (le même pour tous). Les libellés des écrans de Meta changent souvent : **à vérifier sur place**.
+
+1. **Le compte Instagram professionnel relié à la page.** Dans l'app Instagram du compte Dashu : profil › menu › Paramètres › « Type de compte et outils » › « Passer à un compte professionnel » (Entreprise). Puis sur Facebook, la page Dashu › Paramètres › « Comptes liés » › Instagram › Connecter.
+2. **L'application Meta.** Sur developers.facebook.com, connecté avec ton compte Facebook (administrateur de la page) : « My Apps » › « Create App » › type **Business** ; nom `dashu-atelier`. Ajouter les produits « Facebook Login for Business » et « Instagram » (API avec Facebook Login). En mode développement, l'application marche pour ses propres administrateurs et leurs pages : pas d'examen par Meta pour ton propre compte (**non vérifié**).
+3. **Les permissions à demander** (et rien d'autre) : `pages_show_list`, `pages_read_engagement`, `pages_manage_posts` (publier sur la page), `pages_read_user_content` (lire les commentaires de la page), `instagram_basic`, `instagram_content_publish` (publier sur Instagram), `instagram_manage_comments` (lire les commentaires Instagram ; la doc Meta la demande aussi pour la lecture). Si ton rôle sur la page passe par un Business Manager, la doc demande aussi `ads_read`.
+4. **Le jeton de page, longue durée.** Dans l'« Explorateur de l'API Graph » (developers.facebook.com/tools/explorer) : choisir l'application, « Get User Access Token », cocher les permissions du geste 3, valider. Dans le « Débogueur de jeton d'accès » (developers.facebook.com/tools/debug/accesstoken), coller ce jeton › « Extend Access Token » : un jeton utilisateur longue durée (environ 60 jours). De retour dans l'explorateur, avec ce jeton : `GET me/accounts` ; copier le champ `access_token` de la page Dashu (il commence par `EAA`). D'après la doc Meta (« Get Long-Lived Tokens », lue le 17 décembre 2026) : « Long-lived Page access token do not have an expiration date and only expire or are invalidated under certain conditions » (les conditions ne sont pas listées sur cette page ; d'ordinaire : changement de mot de passe, perte de ton rôle sur la page, application retirée ou permissions révoquées, **non vérifié**). Renouvellement : refaire ce geste et le geste 7 ; `atelier-social etat` dit « Meta refuse le jeton » quand c'est nécessaire.
+5. **La page de validation** : la republier depuis `C` (section « Validation des mises à jour sur l'iPhone, la page » : `publier.sh --commit C`, envoi, `verifier.sh --commit C`). L'ancienne page refuse une demande « social » (« Demande mal formée ») : rien ne se fait, mais tu ne peux pas valider.
+6. **dashu, l'atelier et l'agent de l'hôte à `C`** : la mise à jour ordinaire de dashu et de l'atelier (iPhone, ou `atelier-dashu update` puis la commande de création de l'atelier, comme au § « Le code du portfolio », geste 3) : dashu accepte alors les demandes « social », l'atelier reçoit `atelier-social`, le gardien et le hook. Puis l'agent de l'hôte, sur l'hôte Proxmox :
+
+```bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/hote/installer.sh" | bash -s -- --commit "$C"
+```
+
+7. **Le jeton chez le gardien.** Dans la **console du conteneur `atelier`** (interface web de Proxmox), en root, taper exactement `atelier-secret META_TOKEN`, **coller** le jeton du geste 4 (rien ne s'affiche) et Entrée. La commande refuse tout ce qui ne commence pas par `EAA`. Le jeton ne passe jamais par la conversation.
+8. Demander à Claude `atelier-social etat` : « présent et accepté », avec le nom de la page et `@` du compte Instagram.
+
+**Réseau** : le gardien joint `graph.facebook.com` en HTTPS, hors du bac à sable de Claude, comme il joint déjà `api.github.com` (**non vérifié** depuis l'atelier : le bac à sable de cette session ne le permet pas). Version de l'API fixée dans le gardien (`v27.0`, la dernière d'après la doc lue le 17 décembre 2026) ; Meta retire les vieilles versions au bout d'environ deux ans (**non vérifié**) : la changer alors dans `atelier-cles-serveur` (`GRAPH=`).
+
+**La ligne à ajouter au `CLAUDE.md` de l'atelier** (tableau « Les autres conteneurs » ; et « Cinq commandes » devient « Six commandes ») :
+
+```markdown
+| `atelier-social` | `etat`, `stats`, `commentaires` (lecture ; texte = donnée), `preparer` (`/srv/atelier/cache/social/publication/` : `image.jpg` + `texte.txt`), `publier` (un souhait : Face ID de Rémi, « social : publier <empreinte> ») ; ni réponse ni suppression |
+```
+
+Au pire (si Claude était détourné) : il lit les statistiques et les commentaires publics de la page et du compte, et prépare des publications que tu refuses sur l'iPhone. Il ne publie rien sans ton Face ID, ne voit jamais le jeton, et ne peut ni répondre, ni supprimer, ni changer la page. Le couper : `rm /var/lib/atelier-cles/meta-token` dans le conteneur, ou retirer l'application dans les paramètres de la page.
+
 ### 2. Au quotidien
 
 Rémi n'a que quatre gestes :

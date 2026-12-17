@@ -14,7 +14,7 @@
 #    « git -C x push », « a && git push »…) : REFUSÉE (deny). Sous atelier, il
 #    n'existe aucune clé GitHub ; le seul push est `atelier-push <empreinte>`.
 # 2. Une commande qui cite atelier-dashu, atelier-memoire, atelier-portfolio,
-#    atelier-push, atelier-toca, atelier-ci, atelier-valider, atelier-cles-appel, la socket du gardien ou
+#    atelier-push, atelier-toca, atelier-social, atelier-ci, atelier-valider, atelier-cles-appel, la socket du gardien ou
 #    memoire-releve.sh (les commandes hors du bac à sable, ou leur client) doit
 #    être EXACTEMENT l'une de ces formes, sans « ; », « & », « | », « $ »,
 #    accent grave, parenthèse, redirection ni retour à la ligne :
@@ -51,6 +51,11 @@
 #                                                          le script et le dossier sont à
 #                                                          des chemins fixes, jamais en
 #                                                          argument)
+#      atelier-social etat|stats|commentaires|preparer|publier
+#                                                        → rien (sans clic, décision de
+#                                                          Rémi du 17 décembre 2026 : lire,
+#                                                          préparer ; publier n'est qu'un
+#                                                          souhait : Face ID sur l'iPhone)
 #      atelier-valider                                   → rien (sans clic : un souhait
 #                                                          n'est qu'une date ; le gardien
 #                                                          en refuse deux en 10 minutes)
@@ -109,7 +114,7 @@ if mot git && mot push; then
 fi
 
 sensible=""
-for m in atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-cles-appel atelier-cles 'memoire-releve\.sh'; do
+for m in atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-social atelier-cles-appel atelier-cles 'memoire-releve\.sh'; do
   if mot "$m"; then
     sensible=1
     break
@@ -132,10 +137,11 @@ PUSH='^atelier-push (site )?[0-9a-f]{40}$'
 CI='^atelier-ci( journal| relancer)?$'
 VALIDER='^atelier-valider$'
 TOCA='^atelier-toca (status|exec|envoyer)$'
+SOCIAL='^atelier-social (etat|stats|commentaires|preparer|publier)$'
 RELEVE='^/usr/local/lib/atelier/hooks/memoire-releve\.sh( --(cinq|sept)(-reset)? [0-9][0-9TZ:.+-]{0,30}){1,4}$'
 
-if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]] || [[ $c =~ $PUSH ]] || [[ $c =~ $MAJ ]] || [[ $c =~ $TOCA ]]; then
+if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c =~ $CI ]] || [[ $c =~ $VALIDER ]] || [[ $c =~ $PUSH ]] || [[ $c =~ $MAJ ]] || [[ $c =~ $TOCA ]] || [[ $c =~ $SOCIAL ]]; then
   exit 0
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-toca, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-push site <empreinte de 40 caractères> », « atelier-toca status », « atelier-toca exec », « atelier-toca envoyer », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-toca, atelier-social, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-push site <empreinte de 40 caractères> », « atelier-toca status », « atelier-toca exec », « atelier-toca envoyer », « atelier-social etat|stats|commentaires|preparer|publier », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."

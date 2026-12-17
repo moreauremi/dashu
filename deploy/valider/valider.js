@@ -25,11 +25,17 @@ const ACTIONS = {
   dashu: "dashu : dashu-update, dans le conteneur dashu (quelques secondes de coupure).",
   atelier: "Atelier : creer.sh en root sur l'hôte Proxmox ; Chat (1) et Chat (2) sont coupés.",
   portfolio: "Portfolio : main avance jusqu'à ce commit (avance rapide seulement), puis portfolio-deploy republie remim.me.",
+  social: "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Dashu. C'est public et définitif.",
 };
 // Une publication du portfolio (décision de Rémi du 14 décembre 2026) : dépôt
 // « portfolio » (le dépôt git du conteneur, pas GitHub), action portfolio
 // seule, ni CI, ni deploy/, ni lien.
 const PORTFOLIO = "portfolio";
+// Une publication sur les réseaux sociaux (décision de Rémi du 17 décembre
+// 2026) : dépôt « social », action social seule ; commit = empreinte SHA-256
+// (64 caractères) de l'image et du texte, texte montré en entier.
+const SOCIAL = "social";
+const TEXTE_MAX = 8192;
 const ETATS = {
   added: "ajouté", removed: "supprimé", modified: "modifié", renamed: "renommé",
   copied: "copié", changed: "changé", unchanged: "inchangé", autre: "autre",
@@ -93,6 +99,7 @@ const forme = (nom, ok) => ok || refus(`Demande mal formée : ${nom}.`);
 const objet = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const entier = (v) => Number.isSafeInteger(v) && v >= 0;
 const hex40 = (v) => typeof v === "string" && /^[0-9a-f]{40}$/.test(v);
+const hex64 = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 const texte = (nom, v, max, min = 0) => {
   forme(nom, typeof v === "string" && v.length >= min && v.length <= max);
   if (SUSPECT.test(v)) {
@@ -117,11 +124,12 @@ function lireDemande(octets, id) {
   forme("cree", entier(d.cree));
   forme("expire", entier(d.expire) && d.expire > d.cree);
   const portfolio = d.depot === PORTFOLIO;
-  forme("depot", d.depot === DEPOT || portfolio);
+  const social = d.depot === SOCIAL;
+  forme("depot", d.depot === DEPOT || portfolio || social);
   texte("branche", d.branche, 64, 1);
   forme("branche", /^[A-Za-z0-9._/-]+$/.test(d.branche));
-  forme("commit", hex40(d.commit));
-  forme("depuis", hex40(d.depuis));
+  forme("commit", social ? hex64(d.commit) : hex40(d.commit));
+  forme("depuis", social ? d.depuis === "" : hex40(d.depuis));
   texte("titre", d.titre, 200);
   forme("run", entier(d.run));
   forme("actions", Array.isArray(d.actions) && d.actions.length >= 1 && d.actions.length <= 3);
@@ -129,6 +137,9 @@ function lireDemande(octets, id) {
   // L'action portfolio va seule, et seulement avec le dépôt portfolio.
   forme("actions", portfolio === (d.actions.length === 1 && d.actions[0] === PORTFOLIO));
   forme("actions", portfolio || !d.actions.includes(PORTFOLIO));
+  // De même pour social, avec le dépôt social.
+  forme("actions", social === (d.actions.length === 1 && d.actions[0] === SOCIAL));
+  forme("actions", social || !d.actions.includes(SOCIAL));
   forme("commits", Array.isArray(d.commits) && d.commits.length <= 20);
   for (const c of d.commits) {
     forme("commits", objet(c) && typeof c.sha === "string" && /^[0-9a-f]{7}$/.test(c.sha));
@@ -143,8 +154,17 @@ function lireDemande(octets, id) {
     forme("deploy (portée)", typeof f.portee === "string" && Object.hasOwn(PORTEES, f.portee));
   }
   forme("deploy_total", entier(d.deploy_total) && d.deploy_total >= d.deploy.length);
-  forme("lien", portfolio ? d.lien === "" : d.lien === `https://github.com/${DEPOT}/compare/${d.depuis}...${d.commit}`);
-  if (portfolio) forme("deploy", d.deploy_total === 0 && d.run === 0);
+  forme("lien", portfolio || social ? d.lien === "" : d.lien === `https://github.com/${DEPOT}/compare/${d.depuis}...${d.commit}`);
+  if (portfolio || social) forme("deploy", d.deploy_total === 0 && d.run === 0);
+  if (social) {
+    // Le texte publié : fins de ligne et tabulations permises, rien d'autre d'invisible.
+    forme("texte", typeof d.texte === "string" && d.texte.length >= 1 && d.texte.length <= TEXTE_MAX);
+    if (SUSPECT.test(d.texte.replace(/[\n\t]/g, ""))) {
+      refus("Caractère invisible ou de contrôle dans le texte : la page refuse d'afficher cette demande.");
+    }
+    forme("image", entier(d.image_octets) && d.image_octets >= 1);
+    forme("commits", d.commits.length === 0 && d.commits_total === 0);
+  }
   if (Date.now() / 1000 >= d.expire) refus("Cette demande a expiré. Il n'y a rien à valider.");
   return d;
 }
@@ -176,19 +196,31 @@ function quand(secondes) {
 
 function afficher(d) {
   const portfolio = d.depot === PORTFOLIO;
-  $("demande-titre").textContent = portfolio
-    ? `Portfolio : publier ${d.commit.slice(0, 7)} ?`
-    : `Mettre à jour vers ${d.commit.slice(0, 7)} ?`;
+  const social = d.depot === SOCIAL;
+  $("demande-titre").textContent = social
+    ? `Instagram et Facebook : publier ${d.commit.slice(0, 12)} ?`
+    : portfolio
+      ? `Portfolio : publier ${d.commit.slice(0, 7)} ?`
+      : `Mettre à jour vers ${d.commit.slice(0, 7)} ?`;
   $("commit-titre").textContent = d.titre;
   $("commit-sha").textContent = d.commit;
-  $("ci").textContent = portfolio ? "Branche atelier du portfolio, en avance sur main (pas de CI)." : `CI verte, run n° ${d.run}`;
+  $("ci").textContent = social
+    ? `Image JPEG de ${d.image_octets} octets et texte ci-dessous ; l'empreinte SHA-256 ci-dessus les lie : un fichier changé, et rien n'est publié.`
+    : portfolio
+      ? "Branche atelier du portfolio, en avance sur main (pas de CI)."
+      : `CI verte, run n° ${d.run}`;
   $("actions").replaceChildren(...d.actions.map((a) => el("li", ACTIONS[a])));
 
   const n = d.commits_total;
-  $("depuis").textContent = `Depuis ${d.depuis.slice(0, 7)} : ${n} commit${n > 1 ? "s" : ""}`;
-  const commits = d.commits.map((c) => el("li", `${c.sha} ${c.titre}`));
-  if (n > d.commits.length) commits.push(el("li", `… et ${n - d.commits.length} autres, plus anciens.`));
-  $("commits").replaceChildren(...commits);
+  if (social) {
+    $("depuis").textContent = "Texte publié, en entier";
+    $("commits").replaceChildren(el("li", d.texte, "texte"));
+  } else {
+    $("depuis").textContent = `Depuis ${d.depuis.slice(0, 7)} : ${n} commit${n > 1 ? "s" : ""}`;
+    const commits = d.commits.map((c) => el("li", `${c.sha} ${c.titre}`));
+    if (n > d.commits.length) commits.push(el("li", `… et ${n - d.commits.length} autres, plus anciens.`));
+    $("commits").replaceChildren(...commits);
+  }
 
   // L'hôte d'abord, en rouge : c'est ce qui s'exécute en root.
   const fichiers = [...d.deploy.filter((f) => f.portee === "hote"), ...d.deploy.filter((f) => f.portee !== "hote")];
@@ -207,7 +239,7 @@ function afficher(d) {
   $("deploy-vide").hidden = d.deploy_total > 0;
 
   $("lien").setAttribute("href", d.lien);
-  $("lien").hidden = portfolio;
+  $("lien").hidden = portfolio || social;
   $("valable").textContent = `Valable jusqu'à ${quand(d.expire)}.`;
   message("Lis l'encadré, puis choisis.");
   $("demande").hidden = false;

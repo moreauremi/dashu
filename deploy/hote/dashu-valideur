@@ -31,6 +31,16 @@
 #      est en avance sur main. Le Oui lance `portfolio-publier publier <S>` :
 #      main ← S en avance rapide, puis republication. Même plafond (10 par
 #      24 heures, partagé). Décision de Rémi du 14 décembre 2026.
+#   5. le souhait de publication sur les réseaux sociaux (`souhait-social`,
+#      même forme, écrit par `atelier-social publier`) ; s'il attend et
+#      qu'aucune autre demande n'est active : l'aperçu que le gardien a écrit
+#      (`/var/lib/atelier-cles/social/apercu` : empreinte SHA-256, tailles,
+#      texte), puis une demande « social : publier <empreinte> » (action
+#      social seule) avec le texte entier. Le Oui lance, dans l'atelier, sous
+#      atelier-cles, `atelier-cles-serveur --social-publier <empreinte>` : le
+#      gardien recalcule l'empreinte et ne publie que ces fichiers-là
+#      (Instagram puis la page Facebook). Même plafond. Décision de Rémi du
+#      17 décembre 2026.
 #
 # Sécurité : rien de ce qui vient de dashu, de l'atelier ou de GitHub n'est
 # exécuté ni interpolé dans une commande (ni eval, ni source, ni sh -c) ; tout
@@ -62,6 +72,10 @@ RPID=valider.dashu.dev
 SOUHAIT_ATELIER=/var/lib/atelier-cles/souhait
 SOUHAIT_PORTFOLIO=/var/lib/atelier-cles/souhait-portfolio
 PORTFOLIO_PUBLIER=/usr/local/sbin/portfolio-publier
+SOUHAIT_SOCIAL=/var/lib/atelier-cles/souhait-social
+APERCU_SOCIAL=/var/lib/atelier-cles/social/apercu
+SOCIAL_PUBLIER=/usr/local/lib/atelier/atelier-cles-serveur
+TEXTE_SOCIAL=8192   # octets du texte d'une publication, au plus (TEXTE_MAX du gardien)
 # Le terminal de Rémi, pour la question de l'enregistrement.
 TERMINAL=/dev/tty
 # Entre deux lectures de la réponse, pendant l'enregistrement (secondes).
@@ -179,8 +193,10 @@ recentes() {
 lire_demande() {
   local l
   l="$(jq -r '[.id, (.expire | tostring), .commit, (.actions | join(","))] | join(" ")' "$ETAT/demande.json" 2>/dev/null)" || return 1
-  [[ "$l" =~ ^([0-9a-f]{32})\ ([0-9]{10})\ ([0-9a-f]{40})\ ((memoire|dashu|atelier)(,(memoire|dashu|atelier)){0,2}|portfolio)$ ]] || return 1
+  [[ "$l" =~ ^([0-9a-f]{32})\ ([0-9]{10})\ ([0-9a-f]{40}|[0-9a-f]{64})\ ((memoire|dashu|atelier)(,(memoire|dashu|atelier)){0,2}|portfolio|social)$ ]] || return 1
   ID="${BASH_REMATCH[1]}" EXPIRE="${BASH_REMATCH[2]}" S="${BASH_REMATCH[3]}" ACTIONS="${BASH_REMATCH[4]}"
+  # Une publication sociale porte une empreinte SHA-256 (64), tout le reste un commit (40).
+  if [ "$ACTIONS" = social ]; then [ "${#S}" -eq 64 ]; else [ "${#S}" -eq 40 ]; fi
 }
 
 # cdj_vrai <filtre jq> [--arg …] : le filtre vaut true sur clientDataJSON
@@ -281,6 +297,12 @@ une_action() {
       [ -n "$ct" ] || { journal "conteneur portfolio introuvable" && return 1; }
       pct_exec 1200 "$ct" -- "$PORTFOLIO_PUBLIER" publier "$S" </dev/null 2>&1 | nettoyer
       ;;
+    social)
+      # Le gardien, sous son utilisateur, avec son jeton : il vérifie l'empreinte et publie.
+      ct="$(par_nom atelier)"
+      [ -n "$ct" ] || { journal "conteneur atelier introuvable" && return 1; }
+      pct_exec 900 "$ct" -- /usr/sbin/runuser -u atelier-cles -- "$SOCIAL_PUBLIER" --social-publier "$S" </dev/null 2>&1 | nettoyer
+      ;;
   esac
 }
 
@@ -288,7 +310,7 @@ une_action() {
 # la suite ; `dernier` ne devient S que si tout a réussi.
 executer() {
   local a rc debut faites=()
-  for a in memoire dashu atelier portfolio; do
+  for a in memoire dashu atelier portfolio social; do
     [[ ",$ACTIONS," == *",$a,"* ]] || continue
     journal "action $a : début (${S:0:7})"
     debut=$SECONDS rc=0
@@ -305,6 +327,11 @@ executer() {
     # `dernier` est le dernier commit de dashu mené à bout : le portfolio n'y touche pas.
     journal "demande $ID : faite, portfolio publié : $S"
     resultat faite "portfolio : ${S:0:7} publié."
+    return 0
+  fi
+  if [ "$ACTIONS" = social ]; then
+    journal "demande $ID : faite, publication sociale : $S"
+    resultat faite "social : ${S:0:12} publié (Instagram et page Facebook)."
     return 0
   fi
   ecrire "$ETAT/dernier" "$S"
@@ -459,9 +486,9 @@ rien_a_proposer() {
 chercher_demande() {
   local now depuis ligne run statut conclusion sommet etat_cmp n c b
   souhait_attend souhait || return 0
-  # Une publication du portfolio attend la réponse de Rémi : elle n'est pas
-  # remplacée, le souhait attend (une seule demande à la fois chez dashu).
-  [ "$(actions_actives)" != portfolio ] || return 0
+  # Une publication (portfolio, social) attend la réponse de Rémi : elle n'est
+  # pas remplacée, le souhait attend (une seule demande à la fois chez dashu).
+  case "$(actions_actives)" in portfolio | social) return 0 ;; esac
   now="$(maintenant)"
   [ $((now - $(nombre "$ETAT/github"))) -ge "$GITHUB_PAUSE" ] || return 0
   ecrire "$ETAT/github" "$now"
@@ -640,6 +667,69 @@ chercher_publication() {
   deposer_demande souhait-portfolio construire_publication "$main" "$total"
 }
 
+# ---------- La publication sur les réseaux sociaux ----------
+
+# construire_social <id> <cree> <expire> <octets de l'image> : la demande, en
+# JSON compact sans fin de ligne, d'après social-texte.txt. Le texte est
+# montré entier sur l'iPhone : un caractère de contrôle (hors fin de ligne et
+# tabulation) ou invisible, et pas de demande (le gardien les refuse déjà).
+construire_social() {
+  jq -Rncj --arg id "$1" --argjson cree "$2" --argjson expire "$3" --argjson image "$4" \
+    --arg commit "$S" --rawfile t "$TRAVAIL/social-texte.txt" '
+    def propre: tostring | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]|\\p{Cf}"; "");
+    if ($t | test("[\\x{00}-\\x{08}\\x{0b}-\\x{1f}\\x{7f}-\\x{9f}\\x{2028}\\x{2029}]|\\p{Cf}")) then error("texte") else . end
+    | { v: 1, genre: "demande", id: $id, cree: $cree, expire: $expire,
+        depot: "social", branche: "instagram-facebook", commit: $commit,
+        titre: ($t | split("\n") | map(select(test("\\S"))) | (.[0] // "") | propre | .[0:100]),
+        run: 0, depuis: "", actions: ["social"],
+        commits: [], commits_total: 0, deploy: [], deploy_total: 0, lien: "",
+        texte: $t, image_octets: $image }
+  '
+}
+
+servir_social() { ecrire "$ETAT/servi-social" "$(nombre "$ETAT/souhait-social")"; }
+
+# chercher_social : étape 5 d'un passage. L'aperçu vient du gardien (fichier
+# d'atelier-cles, que Claude ne peut pas écrire) ; il est relu comme une donnée.
+chercher_social() {
+  local a aid e image n L=()
+  souhait_attend souhait-social || return 0
+  a="$(actions_actives)"
+  [ -z "$a" ] || [ "$a" = social ] || return 0
+  if [ "$(recentes)" -ge "$PLAFOND" ]; then
+    journal "souhait-social : plafond de $PLAFOND demandes en 24 heures atteint"
+    servir_social
+    return 0
+  fi
+  aid="$(par_nom atelier)"
+  [ -n "$aid" ] || { journal "souhait-social : conteneur atelier introuvable" && servir_social && return 0; }
+  if ! pct_exec 30 "$aid" -- head -c $((TEXTE_SOCIAL + 200)) "$APERCU_SOCIAL" </dev/null 2>/dev/null >"$TRAVAIL/social-apercu"; then
+    journal "souhait-social : aperçu illisible (aucune publication préparée ?)"
+    servir_social
+    return 0
+  fi
+  mapfile -t -n 3 L <"$TRAVAIL/social-apercu"
+  if ! [[ "${L[0]:-} ${L[1]:-} ${L[2]:-}" =~ ^empreinte\ ([0-9a-f]{64})\ image\ ([1-9][0-9]{0,7})\ texte\ ([1-9][0-9]{0,4})$ ]]; then
+    journal "souhait-social : aperçu illisible"
+    servir_social
+    return 0
+  fi
+  e="${BASH_REMATCH[1]}" image="${BASH_REMATCH[2]}" n="${BASH_REMATCH[3]}"
+  tail -n +4 "$TRAVAIL/social-apercu" >"$TRAVAIL/social-texte.txt"
+  if [ "$n" -gt "$TEXTE_SOCIAL" ] || [ "$(taille "$TRAVAIL/social-texte.txt")" -ne "$n" ]; then
+    journal "souhait-social : texte de l'aperçu coupé ou trop long"
+    servir_social
+    return 0
+  fi
+  if [ -f "$ETAT/demandees" ] && awk -v s="$e" '$2 == s {t = 1} END {exit !t}' "$ETAT/demandees"; then
+    journal "souhait-social : ${e:0:12} déjà proposé"
+    servir_social
+    return 0
+  fi
+  S="$e"
+  deposer_demande souhait-social construire_social "$image"
+}
+
 # ---------- Les commandes ----------
 
 passe() {
@@ -648,6 +738,8 @@ passe() {
   chercher_demande
   lire_souhait "$SOUHAIT_PORTFOLIO" souhait-portfolio
   chercher_publication
+  lire_souhait "$SOUHAIT_SOCIAL" souhait-social
+  chercher_social
 }
 
 # enregistrer : la passkey de l'iPhone, à la console (SPEC, « Enregistrer la
@@ -741,6 +833,12 @@ etat() {
     echo "souhait de publication du portfolio : en attente depuis $(date -d "@$s" '+%d/%m %H:%M')"
   else
     echo "souhait de publication du portfolio : aucun en attente"
+  fi
+  s="$(nombre "$ETAT/souhait-social")"
+  if [ "$s" -gt "$(nombre "$ETAT/servi-social")" ] && [ $((now - s)) -lt "$SOUHAIT_VIE" ]; then
+    echo "souhait de publication sociale : en attente depuis $(date -d "@$s" '+%d/%m %H:%M')"
+  else
+    echo "souhait de publication sociale : aucun en attente"
   fi
   if [ -f "$ETAT/demande.json" ] && lire_demande; then
     echo "demande active : $ID, ${S:0:7}, $ACTIONS, jusqu'à $(date -d "@$EXPIRE" '+%d/%m %H:%M')"

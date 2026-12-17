@@ -208,3 +208,9 @@ footer {
   color: var(--text-2);
   font-size: 16px;
 }
+
+/* Le texte d'une publication sociale, montré tel qu'il sera publié. */
+.texte {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
