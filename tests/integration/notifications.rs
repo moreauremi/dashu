@@ -268,7 +268,7 @@ async fn un_appareil_disparu_est_efface() {
             .get("/settings/notifications")
             .await
             .body
-            .contains("disparu")
+            .contains("retirés de la liste : 1")
     );
 }
 

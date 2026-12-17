@@ -652,7 +652,7 @@ async fn les_reglages_au_clavier() {
             .get("/settings")
             .await
             .body
-            .contains("L&#39;URL doit commencer par https://")
+            .contains("Le lien doit commencer par https://")
     );
     assert_eq!(
         count(&app, "SELECT COUNT(*) FROM calendar_sources").await,

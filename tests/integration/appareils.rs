@@ -98,7 +98,8 @@ async fn deconnecter_un_appareil_coupe_vraiment_sa_session() {
     assert_eq!(response.location(), "/settings/compte");
     let page = visit(&mut mac, MAC, "/settings/compte").await;
     assert!(
-        page.body.contains("C'est l'appareil que tu utilises"),
+        page.body
+            .contains("appareil que tu utilises : pour le déconnecter"),
         "message du refus"
     );
     assert!(signed_in(&mut mac, MAC).await);

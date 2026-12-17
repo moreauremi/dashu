@@ -152,7 +152,7 @@ async fn l_assistant_cree_l_administrateur_et_relance_dashu() {
                 ("password2", "autre chose encore"),
                 ("base_url", "http://localhost:3000"),
             ],
-            "pas identiques",
+            "ne correspondent pas",
         ),
         (
             vec![
@@ -171,7 +171,7 @@ async fn l_assistant_cree_l_administrateur_et_relance_dashu() {
                 ("base_url", "https://dashu.exemple.fr"),
                 ("google_client_id", "id-seul"),
             ],
-            "aucun des deux",
+            "ni l&#39;un ni l&#39;autre",
         ),
     ] {
         let r = client.post("/setup", &form).await;

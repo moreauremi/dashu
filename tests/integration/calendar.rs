@@ -272,6 +272,7 @@ async fn synchro_ne_suit_pas_les_redirections() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let app = TestApp::new().await;
+    app.logged_in(ALICE).await;
     let source_id = import_fixture(&app, "perso").await;
 
     // Un flux « public » qui renvoie vers une adresse interne (SSRF).
