@@ -55,6 +55,9 @@ const SKIP: &[&str] = &[
     "/settings/google-calendar",
     "/1life",
     "/journal",
+    // Page publique avec l'adresse de contact de Rémi (liée depuis le journal
+    // et les réglages) : jamais dans la démo.
+    "/confidentialite",
     "/styleguide",
     // Choix d'un dossier où déplacer : ne sert qu'à écrire.
     "/destinations",
@@ -831,6 +834,10 @@ mod tests {
             ("/e/entreprise/", "e/entreprise")
         );
         assert!(matches!(resolve("/login", "perso", window()), Link::Off));
+        assert!(matches!(
+            resolve("/confidentialite", "perso", window()),
+            Link::Off
+        ));
         assert!(matches!(
             resolve("/e/perso/1life/clients", "perso", window()),
             Link::Off
