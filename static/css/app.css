@@ -8345,8 +8345,17 @@ ol.setup-hint {
   }
 
   .check {
+    position: relative;
     width: 24px;
     height: 24px;
+  }
+
+  /* La case reste de 24 px à l'œil ; la zone qui coche monte à 44 px
+     (norme Apple), sans changer la mise en page. */
+  .check::after {
+    content: "";
+    position: absolute;
+    inset: -10px;
   }
 
   .icon-btn-sm {
