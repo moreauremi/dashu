@@ -2593,6 +2593,9 @@ EOF
   attendu_code 0 "installer, relance"
   [ "$(nb_appels 'config device add')" = 1 ] && [ "$(nb_appels '^incus file push')" = 1 ] || fail "installer, relance : quelque chose est refait"
   [ "$(nb_appels 'config device override')" = 1 ] || fail "installer, relance : IP fixe reposée"
+  # Rien de root dans le dossier d'atelier (un lien posé par « exec » y serait suivi) : le dossier de travail est créé sous atelier.
+  grep -q 'runuser -u "$1" -- mkdir -p -m 700 "/home/$1/travail"' "$ST/appels.log" &&
+    ! grep -qE 'install -d|chown|chmod' "$ST/appels.log" || fail "installer : le dossier de travail doit être créé sous atelier, sans install -d, chown ni chmod en root"
   [ "$(grep -c 'déjà fait' <<< "$SORTIE")" -ge 4 ] || fail "installer, relance : « déjà fait » attendu : $SORTIE"
   ok "installer : IP refusées sans appel ; sshd (sans root, clé seule), commande forcée, IP fixe et proxy nat posés ; relance : rien n'est refait"
 

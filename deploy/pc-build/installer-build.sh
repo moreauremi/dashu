@@ -90,12 +90,14 @@ installer() {
   done
   dit "isolation : $CT joint Internet, pas la box ($passerelle : ports 53, 80, 443)"
 
-  # 1. sshd, l'utilisateur, le dossier de travail.
+  # 1. sshd, l'utilisateur, le dossier de travail. Le dossier est créé SOUS
+  # l'utilisateur : en root, « install -d » suivrait un lien posé là par un
+  # script « exec » (travail -> /etc) et donnerait /etc à atelier.
   # shellcheck disable=SC2016 # pour le shell du conteneur
   ct sh -c 'command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] ||
     { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server >/dev/null; }
     id "$1" >/dev/null 2>&1 || useradd -m -s /bin/bash "$1"
-    install -d -o "$1" -g "$1" -m 700 "/home/$1/travail"' sh "$UTIL" </dev/null
+    runuser -u "$1" -- mkdir -p -m 700 "/home/$1/travail"' sh "$UTIL" </dev/null
   dit "sshd, utilisateur $UTIL (sans root, sans sudo) et /home/$UTIL/travail : en place"
 
   # 2. La commande forcée : poussée seulement si elle a changé.
