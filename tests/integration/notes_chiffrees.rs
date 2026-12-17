@@ -368,3 +368,65 @@ async fn la_restauration_choisit_la_cle_qui_ouvre_la_base() {
         std::fs::remove_file(f).unwrap();
     }
 }
+
+#[tokio::test]
+async fn listes_triees_sur_les_identifiants_meme_ordre_memes_extraits() {
+    let app = TestApp::new().await;
+    let a = create(&app, "Alpha", "premier texte avec zèbre").await;
+    let b = create(&app, "Bravo", "second texte").await;
+    let c = create(&app, "Charlie", "troisième texte avec zèbre").await;
+    // Dates distinctes, et Alpha épinglée : elle passe devant.
+    for (id, at) in [(a, 100), (b, 200), (c, 300)] {
+        sqlx::query("UPDATE notes SET updated_at = ?, pinned = (id = ?) WHERE id = ?")
+            .bind(at)
+            .bind(a)
+            .bind(id)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+    let (_, list) = app
+        .api(Method::GET, "/api/v1/notes?limit=3", None, Some(API_TOKEN))
+        .await;
+    let titles: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Alpha", "Charlie", "Bravo"]);
+    assert_eq!(list[2]["excerpt"], "second texte");
+
+    let (_, found) = app
+        .api(Method::GET, "/api/v1/notes?q=zebre", None, Some(API_TOKEN))
+        .await;
+    assert_eq!(found.as_array().unwrap().len(), 2);
+    assert!(found[0]["excerpt"].as_str().unwrap().contains("zèbre"));
+}
+
+#[tokio::test]
+async fn un_signe_combinant_ne_fait_pas_de_panne() {
+    let app = TestApp::new().await;
+    create(&app, "Hindi", "kाx").await;
+    // U+093E sépare les mots pour SQLite comme pour dashu : pas de phrase.
+    assert_eq!(
+        dashu::notes::fts_query("kाx").as_deref(),
+        Some("\"k\"* \"x\"*")
+    );
+    let (status, _) = app
+        .api(
+            Method::GET,
+            "/api/v1/notes?q=k%E0%A4%BEx",
+            None,
+            Some(API_TOKEN),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // Une requête que FTS5 refuse est reconnue (400 dans l'API, rien ailleurs).
+    let error =
+        sqlx::query_scalar::<_, i64>("SELECT rowid FROM notes_fts WHERE notes_fts MATCH '\"a b\"'")
+            .fetch_all(&app.state.db)
+            .await
+            .expect_err("phrase refusée");
+    assert!(dashu::notes::requete_refusee(&error));
+}

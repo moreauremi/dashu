@@ -777,7 +777,7 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
     };
 
     let rows = if notes_cut {
-        Vec::new()
+        Ok(Vec::new())
     } else {
         sqlx::query!(
         r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!",
@@ -791,7 +791,12 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         ctx.user.id
     )
     .fetch_all(&state.db)
-    .await?
+    .await
+    };
+    // Un mot que l'index découpe autrement : rien de trouvé, pas une panne.
+    let rows = match rows {
+        Err(e) if notes::requete_refusee(&e) => Vec::new(),
+        rows => rows?,
     };
     let mots = notes::mots_cherches(&fts);
     for row in rows {

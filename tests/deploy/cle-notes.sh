@@ -87,6 +87,10 @@ rm "$DASHU_CLE_NOTES"
 printf 'en clair\n' >"$TMP/base0"
 "$SCRIPT" pour "$TMP/base0" >/dev/null || fail "base en clair refusée"
 [ ! -e "$DASHU_CLE_NOTES" ] || fail "clé créée par le script"
+# Une clé en place abîmée n'est jamais écrasée : arrêt, à mettre de côté à la main.
+printf 'abîmée\n' >"$DASHU_CLE_NOTES"
+if "$SCRIPT" pour "$TMP/base1" 2>/dev/null; then fail "une clé abîmée est remplacée"; fi
+grep -q 'abîmée' "$DASHU_CLE_NOTES" || fail "clé abîmée touchée"
 if "$SCRIPT" pour 2>/dev/null; then fail "pour sans base est accepté"; fi
 if "$SCRIPT" 2>/dev/null; then fail "une action vide est acceptée"; fi
 
@@ -96,6 +100,10 @@ grep -q 'dashu-cle-notes sauver' deploy/lxc/dashu-backup || fail "dashu-backup n
 grep -q 'dashu-cle-notes sauver' deploy/lxc/dashu-update || fail "dashu-update ne copie pas la clé"
 grep -q 'dashu-cle-notes pour "$FILE"' deploy/lxc/dashu-restore || fail "dashu-restore ne choisit pas la clé"
 grep -q 'dashu-cle-notes.*|| true' deploy/lxc/dashu-restore && fail "dashu-restore masque un échec de la clé"
+# La base actuelle est mise de côté avant que la clé change.
+[ "$(grep -n 'dashu backup "\$SAFE"' deploy/lxc/dashu-restore | cut -d: -f1)" -lt \
+  "$(grep -n 'dashu-cle-notes pour "\$FILE"' deploy/lxc/dashu-restore | cut -d: -f1)" ] ||
+  fail "dashu-restore change la clé avant de mettre la base actuelle de côté"
 [ "$(grep -c '^ *sauver_cle$' deploy/lxc/dashu-update)" = 2 ] || fail "dashu-update ne copie pas la clé après la mise à jour"
 grep -q 'dashu-cle-notes sauver' deploy/lxc/install.sh || fail "install.sh ne copie pas la clé"
 [ "$(grep -n 'dashu-cle-notes sauver' deploy/lxc/dashu-backup | cut -d: -f1)" -lt \

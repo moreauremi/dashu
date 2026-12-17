@@ -32,7 +32,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{Duration, NaiveDate};
-use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -933,15 +932,15 @@ pub(crate) async fn notes_list(
     let limit = query.limit.unwrap_or(20).clamp(1, 100);
     let q = query.q.unwrap_or_default();
 
-    // En flux : un seul texte entier déchiffré à la fois (I3, revue du chiffrement).
+    // Tri sur les petites colonnes, puis chaque note lue seule
+    // (`cle::lire_note`) : SQLite garderait sinon les textes entiers en triant.
     let mut items: Vec<NoteSummary> = Vec::new();
     match notes::fts_query(&q) {
         Some(fts) => {
             let mots = notes::mots_cherches(&fts);
-            let mut rows = sqlx::query!(
-            r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!: i64",
-                      n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
-                      n.body_md AS "body_md!"
+            let rows = sqlx::query!(
+            r#"SELECT n.id AS "id!", n.space_id AS "space_id!: i64",
+                      n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64"
                FROM notes_fts
                JOIN notes n ON n.id = notes_fts.rowid
                WHERE notes_fts MATCH ?1 AND n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2) AND (?3 IS NULL OR n.space_id = ?3)
@@ -956,12 +955,23 @@ pub(crate) async fn notes_list(
             tag,
             limit
         )
-        .fetch(&state.db);
-            while let Some(n) = rows.try_next().await? {
-                let body = cle().texte(n.id, &n.body_md)?;
+        .fetch_all(&state.db)
+        .await;
+            let rows = match rows {
+                Err(e) if notes::requete_refusee(&e) => {
+                    return Err(ApiError::bad_request(
+                        "recherche non comprise : essaie d'autres mots",
+                    ));
+                }
+                rows => rows?,
+            };
+            for n in rows {
+                let Some((title, body)) = notes::cle::lire_note(&state.db, n.id).await? else {
+                    continue;
+                };
                 items.push(NoteSummary {
                     id: n.id,
-                    title: cle().titre(n.id, &n.title)?,
+                    title,
                     space: user.slug_of(n.space_id),
                     pinned: n.pinned,
                     tags: Vec::new(),
@@ -971,10 +981,9 @@ pub(crate) async fn notes_list(
             }
         }
         None => {
-            let mut rows = sqlx::query!(
-            r#"SELECT n.id AS "id!", n.title AS "title!", n.space_id AS "space_id!: i64",
-                      n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
-                      n.body_md AS "body_md!"
+            let rows = sqlx::query!(
+            r#"SELECT n.id AS "id!", n.space_id AS "space_id!: i64",
+                      n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64"
                FROM notes n
                WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR n.space_id = ?2)
                  AND (?3 IS NULL OR EXISTS (
@@ -987,12 +996,16 @@ pub(crate) async fn notes_list(
             tag,
             limit
         )
-        .fetch(&state.db);
-            while let Some(n) = rows.try_next().await? {
-                let head: String = cle().texte(n.id, &n.body_md)?.chars().take(600).collect();
+        .fetch_all(&state.db)
+        .await?;
+            for n in rows {
+                let Some((title, body)) = notes::cle::lire_note(&state.db, n.id).await? else {
+                    continue;
+                };
+                let head: String = body.chars().take(600).collect();
                 items.push(NoteSummary {
                     id: n.id,
-                    title: cle().titre(n.id, &n.title)?,
+                    title,
                     space: user.slug_of(n.space_id),
                     pinned: n.pinned,
                     tags: Vec::new(),

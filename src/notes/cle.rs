@@ -295,6 +295,20 @@ fn creer(chemin: &Path) -> anyhow::Result<CleNotes> {
     Ok(CleNotes::depuis_octets(octets))
 }
 
+/// Titre et texte en clair de la note `id` (`None` si elle vient d'être
+/// supprimée). Les listes trient les identifiants seuls puis lisent ainsi
+/// chaque note : une note peut peser près d'un Mo, le service a 256 Mo.
+pub async fn lire_note(db: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, String)>> {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT title, body_md FROM notes WHERE id = ?")
+            .bind(id)
+            .fetch_optional(db)
+            .await?;
+    let cle = cle();
+    row.map(|(t, b)| Ok((cle.titre(id, &t)?, cle.texte(id, &b)?)))
+        .transpose()
+}
+
 /// Remet la note `id` dans l'index de recherche, avec son titre et son texte
 /// en clair (l'index garde les mots, pas le texte : `content=''`). La
 /// suppression d'une note retire ses mots par un déclencheur (0051).

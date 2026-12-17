@@ -10,8 +10,9 @@ publish = false
 # Serveur
 tokio = { version = "1.54.1", default-features = false, features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "io-util", "fs"] }
 axum = { version = "0.8.9", features = ["macros", "ws"] }
-# Déjà tirée par axum : lire les notes en flux (une note déchiffrée à la fois).
-futures-util = { version = "0.3.34", default-features = false }
+# Déjà dans Cargo.lock : découper la recherche comme le tokenizer de SQLite
+# (catégories Unicode, `notes::lettre_de_mot`).
+unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tower-http = { version = "0.7.1", default-features = false, features = ["compression-br", "compression-gzip", "trace", "set-header"] }
 askama = "0.16.1"

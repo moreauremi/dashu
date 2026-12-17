@@ -19,7 +19,6 @@ use std::collections::HashMap;
 use askama::Template;
 use axum::extract::{Path, Query, State};
 use axum::response::{Html, IntoResponse, Response};
-use futures_util::TryStreamExt;
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
@@ -362,7 +361,7 @@ fn list_url(q: &str, tag: Option<&str>, only: bool) -> String {
 /// de la saisie.
 pub fn fts_query(input: &str) -> Option<String> {
     let words: Vec<String> = input
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !lettre_de_mot(c))
         .filter(|w| !w.is_empty())
         .take(12)
         .map(|w| format!("\"{w}\"*"))
@@ -403,10 +402,11 @@ pub(crate) async fn recent_in_space(
     tag: Option<&str>,
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
-    // En flux : un seul texte entier déchiffré à la fois, pas 300 (une note
-    // peut peser près d'un Mo, le service a 256 Mo).
-    let mut rows = sqlx::query!(
-        r#"SELECT n.id AS "id!", n.title AS "title!", n.body_md AS "body_md!",
+    // Tri sur les petites colonnes seulement, puis chaque note lue seule
+    // (`cle::lire_note`) : SQLite garderait sinon les 300 textes entiers en
+    // triant (une note peut peser près d'un Mo, le service a 256 Mo).
+    let rows = sqlx::query!(
+        r#"SELECT n.id AS "id!",
                   n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                   n.space_id AS "space_id!: i64", n.folder_id
            FROM notes n
@@ -420,13 +420,15 @@ pub(crate) async fn recent_in_space(
         space,
         tag
     )
-    .fetch(db);
+    .fetch_all(db)
+    .await?;
 
-    let cle = cle::cle();
     let mut items = Vec::new();
-    while let Some(row) = rows.try_next().await? {
-        let title = cle.titre(row.id, &row.title)?;
-        let head: String = cle.texte(row.id, &row.body_md)?.chars().take(600).collect();
+    for row in rows {
+        let Some((title, body)) = cle::lire_note(db, row.id).await? else {
+            continue;
+        };
+        let head: String = body.chars().take(600).collect();
         items.push(NoteItem {
             id: row.id,
             plain: plain_title(&title),
@@ -453,9 +455,9 @@ pub(crate) async fn search_in_space(
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
     // bm25 : pertinence ; un mot trouvé dans le titre pèse 5 fois plus.
-    // En flux, comme `recent_in_space`.
-    let mut rows = sqlx::query!(
-        r#"SELECT n.id AS "id!", n.title AS "title!", n.body_md AS "body_md!",
+    // Tri sur les petites colonnes, puis note par note, comme `recent_in_space`.
+    let rows = sqlx::query!(
+        r#"SELECT n.id AS "id!",
                   n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
                   n.space_id AS "space_id!: i64", n.folder_id
            FROM notes_fts
@@ -471,14 +473,20 @@ pub(crate) async fn search_in_space(
         space,
         tag
     )
-    .fetch(db);
+    .fetch_all(db)
+    .await;
+    let rows = match rows {
+        Err(e) if requete_refusee(&e) => return Ok(Vec::new()),
+        rows => rows?,
+    };
 
-    let (cle, mots) = (cle::cle(), mots_cherches(fts));
+    let mots = mots_cherches(fts);
     let (open, close) = (MARK_OPEN.to_string(), MARK_CLOSE.to_string());
     let mut items = Vec::new();
-    while let Some(row) = rows.try_next().await? {
-        let title = cle.titre(row.id, &row.title)?;
-        let body = cle.texte(row.id, &row.body_md)?;
+    for row in rows {
+        let Some((title, body)) = cle::lire_note(db, row.id).await? else {
+            continue;
+        };
         items.push(NoteItem {
             id: row.id,
             plain: plain_title(&title),
@@ -500,11 +508,30 @@ pub(crate) async fn search_in_space(
     Ok(items)
 }
 
+/// Un caractère de mot pour l'index (tokenizer `unicode61` de SQLite) :
+/// lettre (L*), chiffre (N*), usage privé (Co), ou accent combinant
+/// (U+0300 à U+036F, retiré sans couper le mot) ; tout le reste sépare, y
+/// compris les autres signes combinants (U+093E « ा » coupe le mot).
+pub fn lettre_de_mot(c: char) -> bool {
+    use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
+    matches!(
+        c.general_category_group(),
+        GeneralCategoryGroup::Letter | GeneralCategoryGroup::Number
+    ) || c.general_category() == GeneralCategory::PrivateUse
+        || ('\u{300}'..='\u{36f}').contains(&c)
+}
+
+/// Requête refusée par FTS5 (un mot que l'index découpe autrement) : la
+/// recherche ne trouve rien, ce n'est pas une panne.
+pub fn requete_refusee(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Database(d) if d.message().starts_with("fts5:"))
+}
+
 /// Mots cherchés, repliés comme dans l'index (minuscules, sans accents) :
 /// ceux de la saisie, ou ceux d'une requête faite par `fts_query`.
 pub fn mots_cherches(input: &str) -> Vec<String> {
     input
-        .split(|c: char| !c.is_alphanumeric())
+        .split(|c: char| !lettre_de_mot(c))
         .filter(|w| !w.is_empty())
         .take(12)
         .map(crate::commands::fold)
@@ -516,7 +543,7 @@ fn mots_du_texte(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = None;
     for (i, c) in text.char_indices() {
-        match (c.is_alphanumeric(), start) {
+        match (lettre_de_mot(c), start) {
             (true, None) => start = Some(i),
             (false, Some(a)) => {
                 out.push((a, i));
