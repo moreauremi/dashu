@@ -1067,6 +1067,58 @@ html {
   }
 }
 
+/* La pastille d'état apparaît une fois la notice posée ; un filet en bas
+   montre le temps restant (4 s, 8 s avec un lien : durées de app.js, « Message
+   flash », à garder synchrones). */
+.toast::before {
+  animation: toast-dot var(--enter) var(--ease) var(--fast) backwards;
+}
+
+.toast::after {
+  content: "";
+  position: absolute;
+  inset: auto 12px 0;
+  height: 2px;
+  background: var(--text-3);
+  transform-origin: left;
+  animation: toast-time 4s linear forwards;
+}
+
+.toast:has(a)::after {
+  animation-duration: 8s;
+}
+
+.toast-ok::after {
+  background: var(--ok);
+}
+
+.toast-error::after {
+  background: var(--danger);
+}
+
+@keyframes toast-dot {
+  from {
+    scale: 0;
+  }
+}
+
+@keyframes toast-time {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Sans animation le filet resterait plein et dirait faux : on le retire. */
+@media (prefers-reduced-motion: reduce) {
+  .toast::after {
+    display: none;
+  }
+}
+
+.app[data-motion="reduced"] .toast::after {
+  display: none;
+}
+
 /* Les résultats de recherche des notes apparaissent en fondu (htmx pose
    .htmx-added un court instant). Seulement ce fragment-là : lors d'un
    changement de page (hx-boost), c'est #app entier qui reçoit .htmx-added, et
