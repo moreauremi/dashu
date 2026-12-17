@@ -3288,7 +3288,7 @@ Les scripts PowerShell du PC deviennent des scripts bash dans `deploy/atelier/ho
 - **Un push ne demande plus de clic** (décision de Rémi du 12 décembre 2026, D4 : ses seules interactions sont « fais ça » et la validation sur l'iPhone, Face ID, avant toute mise en production). Sa garde est le gardien des clés : `v1` seulement, sans force, commit qui descend de `v1`, et la cible ne dépend de rien que Claude puisse écrire (étape 8). `git push` est refusé (règle `deny` et hook : `git -C x push` ou `git -c … push` échappent à la règle, pas au hook) ; il n'y a de toute façon aucune clé sous `atelier`.
 - **Commandes composées (I9)**. La doc dit qu'une commande ne sort du bac à sable que si **chacune** de ses parties est une exception, et qu'un `cd`, une redirection ou un `$(…)` la gardent dedans. Le hook `controle-bash.sh` ferme le trou même si ce n'était pas le cas : toute commande qui cite `atelier-dashu`, `atelier-memoire`, `atelier-portfolio`, `atelier-push`, le client ou la socket du gardien, ou `memoire-releve.sh` doit être exactement l'une des formes permises, sinon elle est refusée.
 - **CLAUDE.md en deux parties** :
-  - `/etc/claude-code/CLAUDE.md` (versionné dans `deploy/atelier/CLAUDE-atelier.md`, public, sans rien de privé) : ce qui change sur l'atelier. Pas de `get_usage` (quota par la barre d'état ou `memoire-releve.sh`), pas de navigateur ni de session annexe, commandes `atelier-dashu`, `atelier-memoire`, `atelier-portfolio`, `atelier-ci`, jamais d'épinglage, commiter avant de dire « bascule ».
+  - `/etc/claude-code/CLAUDE.md` (versionné dans `deploy/atelier/CLAUDE-atelier.md`, public, sans rien de privé) : ce qui change sur l'atelier. Pas de `get_usage` (quota par la barre d'état ou `memoire-releve.sh`), pas de navigateur ni de session annexe, commandes `atelier-dashu`, `atelier-memoire`, `atelier-portfolio`, `atelier-ci`, jamais d'épinglage, commiter à 95 % du quota.
   - **Le CLAUDE.md global de Rémi vit dans l'atelier**, un par profil, `/srv/atelier/profils/<compte>/CLAUDE.md` (D5). Claude peut le modifier, mais seulement avec un clic (règle `ask` ci-dessus) ; l'écriture par Bash est impossible (le bac à sable protège le contenu de `CLAUDE_CONFIG_DIR`, doc).
 - **Copie depuis le PC, sans geste de Rémi, jamais installée seule** (constat I4, Taildrop retiré). La version de référence est la note `claude-md-global` de la mémoire, que l'orchestrateur du PC tient à jour quand le CLAUDE.md du PC change. Au démarrage d'une session, `memoire-contexte.sh` la lit par le relais (`GET /api/notes/claude-md-global`, jeton journal, ce seul chemin) ; si elle diffère du CLAUDE.md du profil (64 Kio au plus, sans octet nul), il la range dans `$CLAUDE_CONFIG_DIR/memoire/CLAUDE.md.propose` et le dit à Claude, qui montre les différences à Rémi et, s'il est d'accord, la recopie avec Write : un clic. Qui que soit l'auteur de la note (l'orchestrateur, ou une injection qui l'aurait réécrite), rien n'entre sans ce clic. Taildrop disparaît : l'atelier étiqueté `tag:atelier` (I7) ne peut plus en recevoir, et il ne savait pas qui envoyait.
 - **Mémoire par MCP** : serveur `memoire` déclaré par `/etc/claude-code/managed-mcp.json` (à root, versionné dans `deploy/atelier/managed-mcp.json`), adresse `http://127.0.0.1:7311/mcp` : le relais local (étape 10). Ni jeton, ni `headersHelper` côté `atelier`, et aucun autre serveur MCP (seconde revue).
@@ -4148,3 +4148,19 @@ Identifiant du locataire et nom du jeton, jamais l'e-mail ni le contenu des note
 - [ ] Chacune des exigences 1 à 16 a son test (ou, pour la 16, sa trace dans `STATUS.md`) et passe.
 - [ ] `principal` est intact après la migration, sans fichier déplacé.
 - [ ] Les tests existants passent sans changer leurs attentes.
+
+# dashu — Suppression de compte (avis RGPD du 16 décembre 2026)
+
+Ajoutée après coup pour la règle « SPEC d'abord » ; le suivi est dans `STATUS.md` (« Suppression de compte : avancement »).
+
+## Fonctionnement
+
+- **Qui.** Le compte lui-même (Réglages › Données, après l'export) ou l'administrateur (Réglages › Instance › Comptes). Le compte administrateur ne se supprime pas.
+- **Sur le site seulement**, jamais par l'API ni par MCP : un formulaire (jeton CSRF) et le mot de passe de celui qui agit, ou, pour un compte Google sans mot de passe, une connexion de moins de 10 minutes. Le mot de passe redemandé est limité comme la connexion (5 par minute et par adresse IP, même limiteur), comme pour le changement de mot de passe.
+- **Ordre.** 1. La mémoire du compte (son locataire dans le service) : service injoignable, ou sans jeton `service` pour un compte qui a un locataire, rien n'est supprimé et un message le dit. 2. En une transaction : ce qu'il a créé dans les espaces des autres (notes, corbeille, fichiers, dossiers, tâches, tags) passe à leur propriétaire ; ses propres espaces, ses sessions, son adresse autorisée, son journal de quota et le compte sont effacés. 3. Après le commit : le jeton Google Agenda est retiré chez Google (au mieux, un échec est journalisé), puis les fichiers du disque.
+- **Une vieille session n'ouvre pas un compte recréé** : `session_epoch` est tiré au hasard à la création d'un compte.
+- **Sauvegardes.** `dashu-restore` prévient qu'un compte supprimé revient avec une sauvegarde plus ancienne ; les suppressions ne sont pas rejouées.
+
+## Hors de ce lot
+
+Page « Confidentialité » et durée de conservation des journaux.

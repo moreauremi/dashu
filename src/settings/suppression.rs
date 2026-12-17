@@ -314,7 +314,9 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<boo
 }
 
 async fn forget_memory(state: &AppState, user: i64) -> AppResult<()> {
-    match &state.memoire {
+    // Sans jeton `service` (mémoire non ouverte), le client de base ne sait pas
+    // supprimer un locataire : même sort que sans service du tout.
+    match state.memoire.as_ref().filter(|m| m.ouverte()) {
         Some(memoire) => supprimer_du_compte(state, memoire, user).await,
         None => {
             let tenant = sqlx::query_scalar!(

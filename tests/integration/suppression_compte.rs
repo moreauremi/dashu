@@ -269,6 +269,37 @@ async fn memoire_injoignable_rien_n_est_supprime() {
     );
 }
 
+/// Sans jeton `service`, un compte qui a un locataire ne peut pas le faire
+/// supprimer : rien n'est supprimé, et le message est celui du service non
+/// configuré (pas une panne passagère).
+#[tokio::test]
+async fn sans_jeton_service_un_locataire_bloque_la_suppression() {
+    let app = TestApp::with_memoire_service(
+        "http://127.0.0.1:9",
+        "jeton-de-test",
+        None,
+        Duration::from_secs(2),
+    )
+    .await;
+    let bob_id = app.user_id(BOB).await;
+    sqlx::query(
+        "INSERT INTO memoire_locataires (user_id, locataire, cree_le) VALUES (?, '0123456789abcdef', 0)",
+    )
+    .bind(bob_id)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let mut bob = app.logged_in(BOB).await;
+    let refused = bob.post(OWN, &[("password", PASSWORD)]).await;
+    let page = bob.follow(refused).await;
+    assert!(
+        page.body.contains("service de mémoire non configuré"),
+        "{}",
+        page.body
+    );
+    assert!(exists(&app, BOB).await);
+}
+
 /// Suppression du compte (avis RGPD du 16 décembre 2026) : sa mémoire part
 /// d'abord, dossier compris (sinon il resterait orphelin).
 #[tokio::test]
