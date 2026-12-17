@@ -114,7 +114,12 @@ async fn un_compte_qui_n_a_pas_active_le_module_recoit_404_partout() {
             .contains("/tools/journal")
     );
     let page = carole.get("/settings/modules").await;
-    let form = between(&page.body, r#"action="/settings/modules/journal""#, "</form>").unwrap();
+    let form = between(
+        &page.body,
+        r#"action="/settings/modules/journal""#,
+        "</form>",
+    )
+    .unwrap();
     assert!(!form.contains("checked"), "{form}");
     assert!(form.contains("Tes données restent"));
 
@@ -142,15 +147,16 @@ async fn allumer_puis_eteindre_garde_les_donnees() {
     assert!(r.body.contains(r#"id="modules-compte""#));
     assert!(sidebar(&r.body).contains(&"journal".to_string()));
     assert!(go_words(&mut alice).await.contains(&"journal".to_string()));
-    assert!(
-        sidebar(&alice.get("/e/ecole/").await.body).contains(&"journal".to_string())
-    );
+    assert!(sidebar(&alice.get("/e/ecole/").await.body).contains(&"journal".to_string()));
 
     let page = alice.get("/journal").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("serveur de dashu"), "bandeau");
     assert!(page.body.contains("Aucun jour noté"));
-    assert_eq!(ecrire(&mut alice, JOUR, TEXTE_ALICE).await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        ecrire(&mut alice, JOUR, TEXTE_ALICE).await,
+        StatusCode::SEE_OTHER
+    );
     assert_eq!(lignes(&app, ALICE).await, 1);
 
     // Éteint : 404 de nouveau, la ligne reste en base.
@@ -160,7 +166,10 @@ async fn allumer_puis_eteindre_garde_les_donnees() {
         alice.get(&format!("/journal/{JOUR}")).await.status,
         StatusCode::NOT_FOUND
     );
-    assert_eq!(ecrire(&mut alice, JOUR, "autre").await, StatusCode::NOT_FOUND);
+    assert_eq!(
+        ecrire(&mut alice, JOUR, "autre").await,
+        StatusCode::NOT_FOUND
+    );
     assert_eq!(lignes(&app, ALICE).await, 1);
 
     // Rallumé : tout revient, intact.
@@ -174,7 +183,12 @@ async fn allumer_puis_eteindre_garde_les_donnees() {
     let rows = dashu::registry::granted(&app.state.db, user).await.unwrap();
     assert_eq!(rows, ["journal"]);
     eteindre(&mut alice).await;
-    assert!(dashu::registry::granted(&app.state.db, user).await.unwrap().is_empty());
+    assert!(
+        dashu::registry::granted(&app.state.db, user)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
@@ -183,36 +197,59 @@ async fn bob_ne_voit_rien_d_alice() {
     let mut alice = app.logged_in(ALICE).await;
     let mut bob = app.logged_in(BOB).await;
     allumer(&mut alice).await;
-    assert_eq!(ecrire(&mut alice, JOUR, TEXTE_ALICE).await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        ecrire(&mut alice, JOUR, TEXTE_ALICE).await,
+        StatusCode::SEE_OTHER
+    );
 
     // Bob n'a rien activé : 404 partout.
     for adresse in ADRESSES {
-        assert_eq!(bob.get(adresse).await.status, StatusCode::NOT_FOUND, "{adresse}");
+        assert_eq!(
+            bob.get(adresse).await.status,
+            StatusCode::NOT_FOUND,
+            "{adresse}"
+        );
     }
 
     // Bob active à son tour : un module vide, jamais un mot d'Alice.
     allumer(&mut bob).await;
-    for adresse in ["/journal", "/journal/2026-12-15", "/journal/semaine?date=2026-12-15"] {
+    for adresse in [
+        "/journal",
+        "/journal/2026-12-15",
+        "/journal/semaine?date=2026-12-15",
+    ] {
         let r = bob.get(adresse).await;
         assert_eq!(r.status, StatusCode::OK, "{adresse}");
         assert!(!r.body.contains("TEXTE-ALICE"), "{adresse}");
     }
     let semaine = bob.get("/journal/semaine?date=2026-12-15").await;
     assert!(semaine.body.contains("0 jour rempli"), "{}", semaine.body);
-    let md = bob.get("/journal/export.md?du=2026-12-14&au=2026-12-20").await;
+    let md = bob
+        .get("/journal/export.md?du=2026-12-14&au=2026-12-20")
+        .await;
     assert_eq!(md.status, StatusCode::OK);
     assert!(!md.body.contains("TEXTE-ALICE") && md.body.contains("Aucun jour noté"));
 
     // Le PDF de Bob (faux service de conversion) ne contient pas le texte d'Alice.
     let (worker, vu) = fake_worker(app.work_dir.clone(), fake_pdf);
-    let pdf = bob.get("/journal/export.pdf?du=2026-12-14&au=2026-12-20").await;
+    let pdf = bob
+        .get("/journal/export.pdf?du=2026-12-14&au=2026-12-20")
+        .await;
     worker.abort();
     assert_eq!(pdf.status, StatusCode::OK, "{}", pdf.body);
     assert_eq!(pdf.bytes, b"%PDF-1.7 faux");
-    assert!(vu.lock().unwrap().iter().all(|(_, entree)| !entree.contains("TEXTE-ALICE")));
+    assert!(
+        vu.lock()
+            .unwrap()
+            .iter()
+            .all(|(_, entree)| !entree.contains("TEXTE-ALICE"))
+    );
 
     // Même jour chez Bob : deux lignes, chacune lisible par son seul propriétaire.
-    assert_eq!(ecrire(&mut bob, JOUR, "TEXTE-BOB").await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        ecrire(&mut bob, JOUR, "TEXTE-BOB").await,
+        StatusCode::SEE_OTHER
+    );
     assert_eq!((lignes(&app, ALICE).await, lignes(&app, BOB).await), (1, 1));
     let chez_bob = bob.get(&format!("/journal/{JOUR}")).await.body;
     let chez_alice = alice.get(&format!("/journal/{JOUR}")).await.body;
@@ -244,10 +281,22 @@ async fn les_regles_de_saisie() {
     );
 
     // Jour futur ou invalide : refusé.
-    assert_eq!(ecrire(&mut alice, "2999-01-01", "x").await, StatusCode::BAD_REQUEST);
-    assert_eq!(alice.get("/journal/2999-01-01").await.status, StatusCode::BAD_REQUEST);
-    assert_eq!(ecrire(&mut alice, "2026-2-3", "x").await, StatusCode::NOT_FOUND);
-    assert_eq!(ecrire(&mut alice, "2019-12-31", "x").await, StatusCode::NOT_FOUND);
+    assert_eq!(
+        ecrire(&mut alice, "2999-01-01", "x").await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        alice.get("/journal/2999-01-01").await.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        ecrire(&mut alice, "2026-2-3", "x").await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        ecrire(&mut alice, "2019-12-31", "x").await,
+        StatusCode::NOT_FOUND
+    );
 
     // Deux envois du même jour : une seule ligne, la dernière saisie.
     ecrire(&mut alice, JOUR, "première version").await;
@@ -263,19 +312,30 @@ async fn les_regles_de_saisie() {
 
     // 2 000 caractères passent, 2 001 sont refusés avec le nom du champ.
     let limite = "é".repeat(2000);
-    assert_eq!(ecrire(&mut alice, "2026-12-16", &limite).await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        ecrire(&mut alice, "2026-12-16", &limite).await,
+        StatusCode::SEE_OTHER
+    );
     let long = "a".repeat(2001);
     let trop = alice
         .post(
             "/journal/2026-12-17",
-            &[("lieu", "autre"), ("missions", ""), ("appris", long.as_str()), ("difficultes", "")],
+            &[
+                ("lieu", "autre"),
+                ("missions", ""),
+                ("appris", long.as_str()),
+                ("difficultes", ""),
+            ],
         )
         .await;
     assert_eq!(trop.status, StatusCode::BAD_REQUEST);
     assert!(trop.body.contains("Ce que j"), "{}", trop.body);
     // Lieu inconnu : refusé.
     let lieu = alice
-        .post("/journal/2026-12-17", &[("lieu", "lune"), ("missions", "x")])
+        .post(
+            "/journal/2026-12-17",
+            &[("lieu", "lune"), ("missions", "x")],
+        )
         .await;
     assert_eq!(lieu.status, StatusCode::BAD_REQUEST);
 
@@ -293,10 +353,17 @@ async fn les_regles_de_saisie() {
         let r = alice.get(&format!("/journal/export.md?{requete}")).await;
         assert_eq!(r.status, StatusCode::BAD_REQUEST, "{requete}");
     }
-    let md = alice.get("/journal/export.md?du=2026-12-14&au=2026-12-20").await;
+    let md = alice
+        .get("/journal/export.md?du=2026-12-14&au=2026-12-20")
+        .await;
     assert_eq!(md.status, StatusCode::OK);
     assert_eq!(md.header("content-type"), "text/markdown; charset=utf-8");
-    assert!(md.body.contains("## mercredi 16 décembre 2026 (Entreprise)"), "{}", md.body);
+    assert!(
+        md.body
+            .contains("## mercredi 16 décembre 2026 (Entreprise)"),
+        "{}",
+        md.body
+    );
     assert!(md.body.contains("Document personnel"));
 }
 
@@ -308,7 +375,10 @@ async fn sans_service_de_conversion_pas_de_pdf() {
     let page = alice.get("/journal/semaine?date=2026-12-15").await.body;
     assert!(page.contains("/journal/export.md") && !page.contains("export.pdf"));
     assert_eq!(
-        alice.get("/journal/export.pdf?du=2026-12-14&au=2026-12-20").await.status,
+        alice
+            .get("/journal/export.pdf?du=2026-12-14&au=2026-12-20")
+            .await
+            .status,
         StatusCode::NOT_FOUND
     );
 }
@@ -331,7 +401,10 @@ async fn l_export_du_compte_contient_le_journal_meme_eteint() {
         return;
     };
     let csv = String::from_utf8(entries["journal-alternance.csv"].clone()).unwrap();
-    assert!(csv.starts_with("\u{feff}jour;lieu;faits;appris;difficultés\r\n"), "{csv}");
+    assert!(
+        csv.starts_with("\u{feff}jour;lieu;faits;appris;difficultés\r\n"),
+        "{csv}"
+    );
     // Une formule de tableur est neutralisée ; rien de Bob.
     assert!(csv.contains("2026-12-15;entreprise;'=1+1;;"), "{csv}");
     assert!(!csv.contains("TEXTE-BOB"));
@@ -361,7 +434,10 @@ async fn supprimer_le_compte_efface_le_journal() {
 
     // Alice est l'administratrice (elle ne se supprime pas) : c'est Bob qui part.
     let done = bob
-        .post("/settings/donnees/supprimer", &[("password", crate::common::PASSWORD)])
+        .post(
+            "/settings/donnees/supprimer",
+            &[("password", crate::common::PASSWORD)],
+        )
         .await;
     assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
     let comptes_de_bob: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = ?")

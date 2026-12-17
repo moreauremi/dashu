@@ -354,7 +354,11 @@ pub async fn save(
             let taille = saisie.missions.chars().count()
                 + saisie.appris.chars().count()
                 + saisie.difficultes.chars().count();
-            tracing::info!(user = ctx.user.id, caracteres = taille, "journal : jour enregistré");
+            tracing::info!(
+                user = ctx.user.id,
+                caracteres = taille,
+                "journal : jour enregistré"
+            );
             ctx.flash_ok("Enregistré").await?;
         }
         None => {
@@ -562,23 +566,42 @@ mod tests {
     fn jours_valides() {
         assert!(lire_jour("2026-12-15").is_some());
         // Une seule écriture par jour, et pas avant 2020.
-        for faux in ["2026-1-5", "2026-12-32", "15/12/2026", "2019-12-31", "", "semaine"] {
+        for faux in [
+            "2026-1-5",
+            "2026-12-32",
+            "15/12/2026",
+            "2019-12-31",
+            "",
+            "semaine",
+        ] {
             assert!(lire_jour(faux).is_none(), "{faux}");
         }
     }
 
     #[test]
     fn saisie_verifiee() {
-        let ok = verifier(&form("ecole", " Un\r\ndeux ", "", "")).unwrap().unwrap();
-        assert_eq!((ok.lieu.as_str(), ok.missions.as_str()), ("ecole", "Un\ndeux"));
+        let ok = verifier(&form("ecole", " Un\r\ndeux ", "", ""))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (ok.lieu.as_str(), ok.missions.as_str()),
+            ("ecole", "Un\ndeux")
+        );
         // Trois champs vides : le jour s'efface.
-        assert!(verifier(&form("entreprise", " ", "", "\n")).unwrap().is_none());
+        assert!(
+            verifier(&form("entreprise", " ", "", "\n"))
+                .unwrap()
+                .is_none()
+        );
         // Lieu : liste fermée.
         assert!(verifier(&form("lune", "x", "", "")).is_err());
         // 2 000 caractères (et non octets) passent, 2 001 sont refusés avec le nom du champ.
         assert!(verifier(&form("autre", &"é".repeat(2000), "", "")).is_ok());
         let err = verifier(&form("autre", "", &"a".repeat(2001), "")).unwrap_err();
-        assert!(err.contains("Ce que j'ai appris") && err.contains("2000"), "{err}");
+        assert!(
+            err.contains("Ce que j'ai appris") && err.contains("2000"),
+            "{err}"
+        );
         // Caractères de contrôle refusés, sauf le retour à la ligne.
         assert!(verifier(&form("autre", "a\u{0}b", "", "")).is_err());
         assert!(verifier(&form("autre", "a\tb", "", "")).is_err());

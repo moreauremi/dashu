@@ -334,7 +334,10 @@ pub fn build_router(state: AppState) -> Router {
         // Journal d'alternance : module que le compte allume (Réglages ›
         // Modules) ; coupé, le middleware répond 404 avant ces routes. Les
         // adresses fixes l'emportent sur `{jour}`.
-        .route("/journal", get(journal::home).fallback(web::error::not_found))
+        .route(
+            "/journal",
+            get(journal::home).fallback(web::error::not_found),
+        )
         .route(
             "/journal/semaine",
             get(journal::week).fallback(web::error::not_found),

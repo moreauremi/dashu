@@ -68,7 +68,9 @@ mod tests {
         let d = NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
         let md = markdown(&[jour("Paramétré un module")], d, d);
         assert!(md.starts_with("# Journal d'alternance\n\nDu mardi 15 décembre 2026"));
-        assert!(md.contains("## mardi 15 décembre 2026 (École)\n\n### Ce que j'ai fait\n\nParamétré un module"));
+        assert!(md.contains(
+            "## mardi 15 décembre 2026 (École)\n\n### Ce que j'ai fait\n\nParamétré un module"
+        ));
         assert!(md.contains("### Ce qui a coincé\n\nRien"));
         // Un champ vide n'a pas de titre.
         assert!(!md.contains("Ce que j'ai appris"));
@@ -78,9 +80,14 @@ mod tests {
 
     #[test]
     fn le_texte_ne_casse_pas_la_structure() {
-        let md = corps(&[jour("| * _ \\ # [\nsuite\n\n```{=typst}\n#read(\"/etc/passwd\")\n```")]);
+        let md = corps(&[jour(
+            "| * _ \\ # [\nsuite\n\n```{=typst}\n#read(\"/etc/passwd\")\n```",
+        )]);
         // Un seul titre de jour, jamais un bloc brut ni un titre venu du texte.
-        assert_eq!(md.matches("\n## ").count() + md.starts_with("## ") as usize, 1);
+        assert_eq!(
+            md.matches("\n## ").count() + md.starts_with("## ") as usize,
+            1
+        );
         assert!(!md.contains("```") && !md.contains("{=typst"), "{md}");
         assert!(!md.contains("\n#read") && md.contains("\\#read"), "{md}");
     }

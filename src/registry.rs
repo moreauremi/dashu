@@ -588,7 +588,9 @@ mod tests {
 
     #[test]
     fn table_de_verite_de_la_coupure() {
-        let mut actif = Tool { ..*get("notes").unwrap() };
+        let mut actif = Tool {
+            ..*get("notes").unwrap()
+        };
         // Actif par défaut : sans ligne actif, avec ligne coupé.
         assert!(!is_cut(&actif, false) && is_cut(&actif, true));
         // Éteint par défaut : sans ligne coupé, avec ligne actif.
@@ -602,7 +604,10 @@ mod tests {
         // les comptes existants).
         let sans_ligne = cut_of(&[]);
         assert!(sans_ligne.contains(&"journal") && !sans_ligne.contains(&"notes"));
-        for t in TOOLS.iter().filter(|t| t.acces == Acces::Tous && t.maskable) {
+        for t in TOOLS
+            .iter()
+            .filter(|t| t.acces == Acces::Tous && t.maskable)
+        {
             assert_eq!(sans_ligne.contains(&t.id), !t.actif_par_defaut, "{}", t.id);
         }
         // Une ligne inverse : elle coupe Notes, elle allume le Journal.
