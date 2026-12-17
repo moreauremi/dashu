@@ -1154,7 +1154,8 @@ html {
   width: 100%;
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn:disabled:hover {
   border-color: var(--border);
   background: var(--surface-2);
   color: var(--text-3);
@@ -7481,6 +7482,27 @@ a.cal-allday.is-own:hover {
   border-color: var(--danger);
   background: color-mix(in oklab, var(--danger) 10%, var(--surface));
   color: var(--danger);
+}
+
+/* Pressé : un cran plus marqué que le survol, sans mouvement (les animations sont ailleurs). */
+.btn:active:not(:disabled) {
+  background: color-mix(in oklab, var(--text) 10%, transparent);
+}
+
+.btn-primary:active:not(:disabled) {
+  background: color-mix(in oklab, var(--accent) 80%, var(--text));
+}
+
+.btn-danger:active:not(:disabled) {
+  background: color-mix(in oklab, var(--danger) 78%, var(--text));
+}
+
+.icon-btn:active:not(:disabled) {
+  background: color-mix(in oklab, var(--text) 12%, transparent);
+}
+
+.chip:active:not([aria-current="true"]) {
+  background: color-mix(in oklab, var(--text) 8%, transparent);
 }
 
 @media (max-width: 640px) {
