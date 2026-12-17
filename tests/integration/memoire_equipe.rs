@@ -160,16 +160,14 @@ async fn equipe_bilans_du_manager() {
     afficher(&app, &mut alice, ALICE).await;
     let page = alice.get("/memoire/equipe").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("Bilans du manager"));
+    // La carte de Marc peut renvoyer à n'importe quel bilan (sa « dernière
+    // note ») : on ne regarde que la carte « Bilans du manager ».
+    let bilans = between(&page.body, "Bilans du manager", "</section>").expect("carte des bilans");
     for lettre in ["b", "c", "d"] {
         let lien = format!(r#"href="/memoire/n/agent-marc-dubois-bilan-{lettre}""#);
-        assert!(page.body.contains(&lien), "{lettre}");
+        assert!(bilans.contains(&lien), "{lettre}");
     }
-    assert!(
-        !page
-            .body
-            .contains(r#"href="/memoire/n/agent-marc-dubois-bilan-a""#)
-    );
+    assert!(!bilans.contains(r#"href="/memoire/n/agent-marc-dubois-bilan-a""#));
 }
 
 #[tokio::test]

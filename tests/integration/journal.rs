@@ -9,7 +9,6 @@ use crate::common::{ALICE, BOB, Client, TestApp, between, command_node};
 use crate::notes_telechargement::{fake_pdf, fake_worker};
 use axum::http::StatusCode;
 
-const CAROLE: &str = "carole@example.test";
 const JOUR: &str = "2026-12-15";
 const TEXTE_ALICE: &str = "TEXTE-ALICE paramétré un module de facturation";
 
@@ -81,39 +80,38 @@ async fn lignes(app: &TestApp, email: &str) -> i64 {
 #[tokio::test]
 async fn un_compte_qui_n_a_pas_active_le_module_recoit_404_partout() {
     let app = TestApp::new().await;
-    app.add_user(CAROLE).await;
-    let mut carole = app.logged_in(CAROLE).await;
-    let inexistante = carole.get("/nulle-part").await;
+    app.add_user(BOB).await;
+    let mut bob = app.logged_in(BOB).await;
+    let inexistante = bob.get("/nulle-part").await;
     assert_eq!(inexistante.status, StatusCode::NOT_FOUND);
 
     // Les 7 routes du module : 404 identique à une adresse inconnue, en GET
     // comme en POST (garantit aussi que `/journal` est reconnu par
     // `module_of_path`).
     for adresse in ADRESSES {
-        let r = carole.get(adresse).await;
+        let r = bob.get(adresse).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{adresse}");
         assert_eq!(r.body, inexistante.body, "{adresse}");
     }
     for adresse in ECRITURES {
-        let r = carole.post(adresse, &[("missions", "x")]).await;
+        let r = bob.post(adresse, &[("missions", "x")]).await;
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{adresse}");
         assert_eq!(r.body, inexistante.body, "{adresse}");
     }
-    assert_eq!(lignes(&app, CAROLE).await, 0);
+    assert_eq!(lignes(&app, BOB).await, 0);
 
     // Ni dans la barre, ni dans /go, ni dans les réglages des espaces ; dans
     // Réglages › Modules, l'interrupteur est décoché.
-    let home = carole.get("/e/perso/").await;
+    let home = bob.get("/e/perso/").await;
     assert!(!sidebar(&home.body).contains(&"journal".to_string()));
-    assert!(!go_words(&mut carole).await.contains(&"journal".to_string()));
+    assert!(!go_words(&mut bob).await.contains(&"journal".to_string()));
     assert!(
-        !carole
-            .get("/settings/espaces")
+        !bob.get("/settings/espaces")
             .await
             .body
             .contains("/tools/journal")
     );
-    let page = carole.get("/settings/modules").await;
+    let page = bob.get("/settings/modules").await;
     let form = between(
         &page.body,
         r#"action="/settings/modules/journal""#,
@@ -308,7 +306,7 @@ async fn les_regles_de_saisie() {
     // Un texte est échappé à l'affichage.
     ecrire(&mut alice, JOUR, "<script>alert(1)</script>").await;
     let page = alice.get(&format!("/journal/{JOUR}")).await.body;
-    assert!(!page.contains("<script>alert(1)") && page.contains("&lt;script&gt;"));
+    assert!(!page.contains("<script>alert(1)") && page.contains("&#60;script&#62;"));
 
     // 2 000 caractères passent, 2 001 sont refusés avec le nom du champ.
     let limite = "é".repeat(2000);
