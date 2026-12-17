@@ -47,7 +47,7 @@
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
       {% when Ok(list) %}
       {% if list.is_empty() %}
-      <p class="empty">Rien à traiter depuis la dernière synthèse.</p>
+      <p class="empty-state is-compact">{{ crate::assets::icon("check")|safe }}<span>Rien à traiter depuis la dernière synthèse.</span></p>
       {% else %}
       <ul class="pf-news" role="list">
         {% for item in list %}

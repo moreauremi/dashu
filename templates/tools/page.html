@@ -13,8 +13,8 @@
 
 {% if !enabled %}
 <div class="empty-state">
-  <p>Les outils ne sont pas activés sur ce serveur</p>
-  <p class="muted">Il faut renseigner <code>FILES_DIR</code> et <code>WORK_DIR</code>, et lancer le service de conversion (voir le README).</p>
+  {{ crate::assets::icon("tools")|safe }}
+  <p>Les outils ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> et <code>WORK_DIR</code>, et de lancer le service de conversion (voir le README).</p>
 </div>
 {% else %}
 <p class="tools-intro muted">Un fichier déposé ici reste 24 heures hors de tes espaces : convertis-le, puis garde-le dans un espace ou télécharge-le. Pour un fichier déjà rangé, le menu « Convertir » est sur sa ligne.</p>
@@ -44,7 +44,7 @@
 
 <div id="tool-results">
   {% if items.is_empty() %}
-  <div class="empty-state"><p>Aucun fichier en attente</p></div>
+  <div class="empty-state">{{ crate::assets::icon("upload")|safe }}<p>Aucun fichier en attente</p></div>
   {% else %}
   <ul class="tool-list" role="list">
     {% for item in items %}
