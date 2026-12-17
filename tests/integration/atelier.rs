@@ -169,7 +169,7 @@ async fn les_fichiers_suivent_le_langage_atelier() {
     assert!(trash.body.contains(
         "<header class=\"card-head\"><h2 id=\"trash-title\">Éléments</h2><span class=\"chip-count\">0</span></header>"
     ));
-    assert!(trash.body.contains("<p class=\"empty\">Rien ici.</p>"));
+    assert!(trash.body.contains("La corbeille est vide"));
 
     let css = std::fs::read_to_string("static/css/app.css").unwrap();
     let row = between(&css, "\n.file-row {", "}").expect("ligne de fichier");

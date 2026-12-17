@@ -65,8 +65,8 @@
 
 {% if !enabled %}
 <div class="empty-state">
-  <p>Les fichiers ne sont pas activés sur ce serveur</p>
-  <p class="muted">Il faut renseigner <code>FILES_DIR</code> dans la configuration (voir le README).</p>
+  {{ crate::assets::icon("files")|safe }}
+  <p>Les fichiers ne sont pas activés sur ce serveur : demande à l'administrateur de renseigner <code>FILES_DIR</code> (voir le README).</p>
 </div>
 {% else %}
 {% if view != "temporaire" %}
@@ -132,8 +132,9 @@
   {% if searching && items.is_empty() && notes.is_empty() %}
   {% else if folders.is_empty() && notes.is_empty() && items.is_empty() %}
   <div class="empty-state">
+    {{ crate::assets::icon("folder")|safe }}
     {% if view == "temporaire" %}
-    <p>Rien en attente dans Temporaire</p>
+    <p>Temporaire est vide : un fichier déposé dans Outils y reste 24 heures.</p>
     {% else %}
     <p>Rien dans {{ place }} pour l'instant</p>
     {% if new_folder.is_some() %}<p class="muted">Crée un dossier, envoie un fichier ou range une note ici.</p>{% endif %}

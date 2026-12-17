@@ -111,7 +111,7 @@
   {%- else if show == "text" %}
   <pre class="file-preview-text">{{ text_html|safe }}</pre>
   {%- else if show == "pending" %}
-  <div class="empty-state"><p>Aperçu en préparation : recharge la page dans un instant</p></div>
+  <div class="empty-state">{{ crate::assets::icon("refresh")|safe }}<p>Aperçu en préparation : recharge la page dans un instant</p></div>
   {%- else %}
   <div class="empty-state file-preview-none">
     {{ crate::assets::icon(icon)|safe }}

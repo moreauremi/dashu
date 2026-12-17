@@ -463,7 +463,7 @@ async fn temporaire_puis_range_dans_un_dossier() {
     assert_eq!(kept.location(), "/files?dossier=temporaire");
     let page = alice.follow(kept).await;
     assert!(page.body.contains("Fichier gardé dans École / Math"));
-    assert!(page.body.contains("Rien en attente dans Temporaire"));
+    assert!(page.body.contains("Temporaire est vide"));
     assert_eq!(
         place_of(&app, "files", "scan.pdf").await,
         (ecole, Some(math))
