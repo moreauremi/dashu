@@ -12,9 +12,11 @@
 //!
 //! La table `tool_grants` a deux sens, selon l'accès de l'outil : pour un outil
 //! `Autorises`, une ligne l'accorde au compte (`dashu tools grant`) ; pour un
-//! outil `Tous`, une ligne le coupe pour tout le compte (Réglages › Modules).
-//! Sans ligne, un outil `Tous` reste affiché : aucune migration, rien ne change
-//! pour les comptes existants.
+//! outil `Tous`, une ligne **inverse** son défaut `actif_par_defaut` pour tout
+//! le compte (Réglages › Modules) : elle coupe un outil actif par défaut, elle
+//! active un module éteint par défaut (le Journal). Sans ligne, un outil `Tous`
+//! reste affiché sauf `actif_par_defaut: false` : aucune migration, rien ne
+//! change pour les comptes existants.
 
 use axum::response::Response;
 use sqlx::SqlitePool;
@@ -71,6 +73,10 @@ pub struct Tool {
     pub maskable: bool,
     /// Qui y a accès. `Autorises` : les comptes de `tool_grants`.
     pub acces: Acces,
+    /// Outil `Tous` : actif chez un compte sans ligne `tool_grants`. Faux pour
+    /// un module que chaque compte allume lui-même (Réglages › Modules) ; sans
+    /// effet pour `Autorises` et `Admin`.
+    pub actif_par_defaut: bool,
 }
 
 /// Tous les outils, dans l'ordre de la barre latérale.
@@ -87,6 +93,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: true,
         maskable: false,
         acces: Acces::Tous,
+        actif_par_defaut: true,
     },
     Tool {
         id: "tasks",
@@ -100,6 +107,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
+        actif_par_defaut: true,
     },
     Tool {
         id: "notes",
@@ -113,6 +121,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
+        actif_par_defaut: true,
     },
     Tool {
         id: "files",
@@ -126,6 +135,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
+        actif_par_defaut: true,
     },
     Tool {
         id: "calendar",
@@ -139,6 +149,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
+        actif_par_defaut: true,
     },
     Tool {
         id: "tools",
@@ -152,6 +163,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: true,
         maskable: true,
         acces: Acces::Tous,
+        actif_par_defaut: true,
     },
     // Réservé : seulement pour les comptes autorisés par `dashu tools grant`,
     // et masqué tant qu'on ne l'affiche pas dans un espace (src/onelife).
@@ -167,6 +179,7 @@ pub const TOOLS: &[Tool] = &[
         default_shown: false,
         maskable: true,
         acces: Acces::Autorises,
+        actif_par_defaut: true,
     },
     // Réservé aussi : la mémoire de Claude, en lecture seule (src/memoire).
     // Pas d'espace dans l'adresse : la mémoire est commune à tous les espaces.
@@ -182,6 +195,24 @@ pub const TOOLS: &[Tool] = &[
         default_shown: false,
         maskable: true,
         acces: Acces::Autorises,
+        actif_par_defaut: true,
+    },
+    // Module que chaque compte allume lui-même (Réglages › Modules) : éteint
+    // tant qu'il n'a pas de ligne `tool_grants`. Personnel, sans espace dans
+    // l'adresse (src/journal).
+    Tool {
+        id: "journal",
+        name: "Journal",
+        icon: "book",
+        route: "/journal",
+        scoped: false,
+        key: "",
+        command: "journal",
+        aliases: &["alternance"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
     },
 ];
 
@@ -286,13 +317,20 @@ pub async fn load(state: &AppState, user_id: i64, space_id: i64) -> AppResult<Sh
     Ok(Shown::from_rows(&rows, &granted))
 }
 
-/// Les outils `Tous` que ces lignes de `tool_grants` coupent. C'est la seule
-/// définition de « module coupé » : barre latérale, adresses, API REST,
-/// connecteur MCP, dashboard, barre de commandes et rappels la suivent.
+/// Un outil `Tous` est coupé quand l'état « le compte a une ligne » (`a`) est
+/// celui du défaut : une ligne inverse `actif_par_defaut`. C'est la seule
+/// définition de « module coupé ».
+pub fn is_cut(tool: &Tool, a: bool) -> bool {
+    tool.acces == Acces::Tous && tool.maskable && a == tool.actif_par_defaut
+}
+
+/// Les outils `Tous` que ces lignes de `tool_grants` coupent : barre latérale,
+/// adresses, API REST, connecteur MCP, dashboard, barre de commandes et rappels
+/// la suivent.
 pub fn cut_of(granted: &[String]) -> Vec<&'static str> {
     TOOLS
         .iter()
-        .filter(|t| t.acces == Acces::Tous && t.maskable && granted.iter().any(|g| g == t.id))
+        .filter(|t| is_cut(t, granted.iter().any(|g| g == t.id)))
         .map(|t| t.id)
         .collect()
 }
@@ -401,8 +439,9 @@ async fn drop_row(db: &SqlitePool, user: i64, tool: &str) -> Result<bool, sqlx::
 }
 
 /// Active ou coupe un outil `Tous` masquable pour tout le compte (Réglages ›
-/// Modules). L'appelant a vérifié l'outil ; les outils réservés ne passent
-/// jamais ici : leur ligne les accorde.
+/// Modules) : la ligne n'existe que si l'état voulu n'est pas le défaut.
+/// L'appelant a vérifié l'outil ; les outils réservés ne passent jamais ici :
+/// leur ligne les accorde.
 pub async fn set_enabled(
     db: &SqlitePool,
     user_id: i64,
@@ -410,7 +449,7 @@ pub async fn set_enabled(
     enabled: bool,
 ) -> AppResult<()> {
     debug_assert!(tool.acces == Acces::Tous && tool.maskable);
-    if enabled {
+    if enabled == tool.actif_par_defaut {
         drop_row(db, user_id, tool.id).await?;
     } else {
         put_row(db, user_id, tool.id).await?;
@@ -548,12 +587,37 @@ mod tests {
     }
 
     #[test]
+    fn table_de_verite_de_la_coupure() {
+        let mut actif = Tool { ..*get("notes").unwrap() };
+        // Actif par défaut : sans ligne actif, avec ligne coupé.
+        assert!(!is_cut(&actif, false) && is_cut(&actif, true));
+        // Éteint par défaut : sans ligne coupé, avec ligne actif.
+        actif.actif_par_defaut = false;
+        assert!(is_cut(&actif, false) && !is_cut(&actif, true));
+        // L'accueil ne se coupe jamais ; un outil réservé n'est pas concerné.
+        assert!(!is_cut(get("dashboard").unwrap(), true));
+        assert!(!is_cut(get("1life").unwrap(), true) && !is_cut(get("1life").unwrap(), false));
+        // Sans ligne, seuls les modules éteints par défaut sont coupés ; les
+        // huit outils d'origine, eux, restent affichés (rien ne change pour
+        // les comptes existants).
+        let sans_ligne = cut_of(&[]);
+        assert!(sans_ligne.contains(&"journal") && !sans_ligne.contains(&"notes"));
+        for t in TOOLS.iter().filter(|t| t.acces == Acces::Tous && t.maskable) {
+            assert_eq!(sans_ligne.contains(&t.id), !t.actif_par_defaut, "{}", t.id);
+        }
+        // Une ligne inverse : elle coupe Notes, elle allume le Journal.
+        let lignes: Vec<String> = ["notes", "journal"].map(String::from).into();
+        let coupes = cut_of(&lignes);
+        assert!(coupes.contains(&"notes") && !coupes.contains(&"journal"));
+    }
+
+    #[test]
     fn valeurs_par_defaut_et_reglages() {
         let shown = Shown::from_rows(&[], &[]);
         assert!(
             TOOLS
                 .iter()
-                .filter(|t| t.acces == Acces::Tous)
+                .filter(|t| t.acces == Acces::Tous && t.actif_par_defaut)
                 .all(|t| shown.is_shown(t.id) == t.default_shown)
         );
 

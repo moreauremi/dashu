@@ -6,7 +6,7 @@
 <section class="card" id="modules-compte" aria-labelledby="s-modules-compte">
   <header class="card-head"><h2 id="s-modules-compte">Modules</h2></header>
   <div class="card-body">
-    <p class="hint">Couper un module le retire de tous tes espaces : barre latérale, choix des outils de chaque espace et adresses. Rien n'est supprimé, tout revient quand tu le réactives. Le Dashboard reste toujours affiché.</p>
+    <p class="hint">Couper un module le retire de tous tes espaces : barre latérale, choix des outils de chaque espace et adresses. Rien n'est supprimé, tout revient quand tu le réactives. Certains modules sont éteints au départ : tu les allumes ici. Le Dashboard reste toujours affiché.</p>
     <div class="tool-switches">
       {% for l in lignes %}
       {% match l.etat %}
@@ -23,6 +23,9 @@
           {{ crate::assets::icon(l.tool.icon)|safe }}
           <span>{{ l.tool.name }}</span>
         </label>
+        {% if l.tool.id == "journal" %}
+        <p class="hint">Tes données restent, désactivé ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
+        {% endif %}
       </form>
       {% endmatch %}
       {% endfor %}

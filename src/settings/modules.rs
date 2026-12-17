@@ -114,6 +114,13 @@ pub fn modules(state: &AppState) -> Vec<Module> {
             commande: "ANTHROPIC_API_KEY dans /etc/dashu/dashu.env",
         },
         Module {
+            nom: "Journal d'alternance",
+            detail: "Dans le binaire : chaque compte l'allume lui-même (Réglages › Modules).",
+            etat: Etat::Installe,
+            acces: Acces::Tous,
+            commande: "",
+        },
+        Module {
             nom: "Portfolio",
             detail: "Pilote du portfolio : widget et page Synthèses.",
             etat: etat(state.portfolio.is_some()),
@@ -141,7 +148,8 @@ impl ModulesCard {
 
 // ---------------------------------------------------------------------
 // Réglages › Modules, pour chaque compte (étape 3) : un interrupteur par
-// module `Tous` installé, qui le coupe pour tous les espaces du compte
+// module `Tous` installé, qui le coupe (ou, pour un module éteint par défaut
+// comme le Journal, l'allume) pour tous les espaces du compte
 // (`registry::set_enabled`). Les modules `Autorises` n'ont pas d'interrupteur.
 // ---------------------------------------------------------------------
 
@@ -187,7 +195,7 @@ async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
                         EtatCompte::Coupe
                     }
                 }
-                Acces::Tous if has(tool) => EtatCompte::Coupe,
+                Acces::Tous if registry::is_cut(tool, has(tool)) => EtatCompte::Coupe,
                 Acces::Tous => EtatCompte::Actif,
                 Acces::Autorises if has(tool) => EtatCompte::Accorde,
                 _ => return None,

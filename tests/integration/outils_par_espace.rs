@@ -307,7 +307,7 @@ async fn chaque_outil_du_registre_apparait_partout() {
 
     for tool in TOOLS
         .iter()
-        .filter(|t| t.acces == Acces::Tous && t.default_shown)
+        .filter(|t| t.acces == Acces::Tous && t.default_shown && t.actif_par_defaut)
     {
         assert!(shown.contains(&tool.id.to_string()), "barre : {}", tool.id);
         assert!(
