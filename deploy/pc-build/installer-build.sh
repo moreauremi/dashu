@@ -9,7 +9,7 @@
 #       (nat=true : l'adresse de l'atelier reste visible, donc from= joue).
 #   installer-build.sh poser-cle '<ligne authorized_keys>'
 #       la ligne que creer.sh --build affiche, validée, posée comme SEULE ligne
-#       de /home/atelier/.ssh/authorized_keys.
+#       de /etc/ssh/atelier_authorized_keys (à root : voir AUTORISEES).
 #   installer-build.sh retirer-cle     la clé est retirée (l'atelier n'entre plus)
 #   installer-build.sh retirer         la clé et le proxy sont retirés
 #
@@ -33,7 +33,9 @@ CARTE=eth0
 PORT=22022
 PROXY=atelier-ssh
 COMMANDE=/usr/local/sbin/build-atelier
-AUTORISEES="/home/$UTIL/.ssh/authorized_keys"
+# À root, hors du dossier de l'utilisateur : un script lancé par « exec » (sous
+# atelier) ne peut pas réécrire sa propre ligne (from=, command=, restrict).
+AUTORISEES=/etc/ssh/atelier_authorized_keys
 SSHD_CONF=/etc/ssh/sshd_config.d/10-atelier-build.conf
 ICI="$(cd "$(dirname "$0")" && pwd)"
 # La ligne que creer.sh --build affiche (une seule, cette forme exacte).
@@ -78,7 +80,7 @@ installer() {
   ct sh -c 'command -v sshd >/dev/null || [ -x /usr/sbin/sshd ] ||
     { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server >/dev/null; }
     id "$1" >/dev/null 2>&1 || useradd -m -s /bin/bash "$1"
-    install -d -o "$1" -g "$1" -m 700 "/home/$1/travail" "/home/$1/.ssh"' sh "$UTIL" </dev/null
+    install -d -o "$1" -g "$1" -m 700 "/home/$1/travail"' sh "$UTIL" </dev/null
   dit "sshd, utilisateur $UTIL (sans root, sans sudo) et /home/$UTIL/travail : en place"
 
   # 2. La commande forcée : poussée seulement si elle a changé.
@@ -93,6 +95,7 @@ installer() {
 
   # 3. sshd : clé seulement, un seul utilisateur, ni root ni redirection.
   voulu="AllowUsers $UTIL
+AuthorizedKeysFile $AUTORISEES
 PermitRootLogin no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -111,7 +114,7 @@ PermitTunnel no"
   ct systemctl reload ssh </dev/null >/dev/null 2>&1 || true
   # Preuve que les réglages sont ceux de sshd (sshd_config.d lu ?), pas seulement écrits.
   actuel="$(ct sshd -T </dev/null 2>/dev/null || true)"
-  for voulu in "allowusers $UTIL" "permitrootlogin no" "passwordauthentication no"; do
+  for voulu in "allowusers $UTIL" "authorizedkeysfile $AUTORISEES" "permitrootlogin no" "passwordauthentication no"; do
     grep -qx -- "$voulu" <<<"$actuel" || erreur "sshd n'applique pas « $voulu » : sshd_config n'inclut pas sshd_config.d ?"
   done
 
@@ -158,13 +161,13 @@ poser_cle() {
     dit "clé de l'atelier : déjà fait"
     return 0
   fi
-  printf '%s\n' "$ligne" | ecrire "$UTIL" "$AUTORISEES" 077
+  printf '%s\n' "$ligne" | ecrire root "$AUTORISEES" 022
   dit "clé de l'atelier posée dans $AUTORISEES (seule ligne du fichier)"
 }
 
 retirer_cle() {
   verifier_conteneur
-  ct runuser -u "$UTIL" -- rm -f "$AUTORISEES" </dev/null
+  ct rm -f "$AUTORISEES" </dev/null
   dit "clé de l'atelier retirée : l'atelier n'entre plus dans $CT"
 }
 

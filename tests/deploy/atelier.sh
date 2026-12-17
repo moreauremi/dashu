@@ -2542,7 +2542,7 @@ case "$1" in
       cat) cat "$ST/f/$(basename "$2")" 2> /dev/null || exit 1 ;;
       rm) rm -f "$ST/f/$(basename "$3")" ;;
       sha256sum) if [ -e "$ST/pousse" ]; then sha256sum "@BUILD@" | sed 's#  .*#  /usr/local/sbin/build-atelier#'; fi ;;
-      sshd) if [ "$2" = -T ]; then printf 'allowusers atelier\npermitrootlogin no\npasswordauthentication no\n'; fi ;;
+      sshd) if [ "$2" = -T ]; then printf 'allowusers atelier\nauthorizedkeysfile /etc/ssh/atelier_authorized_keys\npermitrootlogin no\npasswordauthentication no\n'; fi ;;
       ip) echo "2: eth0    inet 10.30.182.33/24 brd 10.30.182.255 scope global eth0" ;;
       ssh-keygen) echo "256 SHA256:AAAA root@build (ED25519)" ;;
     esac ;;
@@ -2574,7 +2574,7 @@ EOF
   [ "$(nb_appels 'config device add build atelier-ssh proxy listen=tcp:192.168.1.76:22022 connect=tcp:10.30.182.33:22 nat=true')" = 1 ] ||
     fail "installer : le proxy attendu n'est pas posé : $(cat "$ST/appels.log")"
   [ "$(nb_appels '^incus file push')" = 1 ] || fail "installer : build-atelier non poussé"
-  for c in "AllowUsers atelier" "PermitRootLogin no" "PasswordAuthentication no" "AllowTcpForwarding no"; do
+  for c in "AllowUsers atelier" "AuthorizedKeysFile /etc/ssh/atelier_authorized_keys" "PermitRootLogin no" "PasswordAuthentication no" "AllowTcpForwarding no"; do
     grep -qx "$c" "$ST/f/10-atelier-build.conf" || fail "installer : « $c » manque dans sshd_config.d"
   done
   installeur installer 192.168.1.76
@@ -2587,7 +2587,10 @@ EOF
   # -------- poser-cle : une seule ligne exacte ; tout le reste refusé.
   installeur poser-cle "$voulu"
   attendu_code 0 "poser-cle"
-  [ "$(cat "$ST/f/authorized_keys")" = "$voulu" ] || fail "poser-cle : fichier inattendu : $(cat "$ST/f/authorized_keys")"
+  [ "$(cat "$ST/f/atelier_authorized_keys")" = "$voulu" ] || fail "poser-cle : fichier inattendu : $(cat "$ST/f/atelier_authorized_keys")"
+  # Écrite par root, hors du dossier d'atelier : un script « exec » (sous atelier) ne la réécrit pas.
+  [ "$(nb_appels 'exec build -- runuser -u root -- sh -c .* sh /etc/ssh/atelier_authorized_keys 022$')" = 1 ] &&
+    [ "$(nb_appels 'runuser -u atelier')" = 0 ] || fail "poser-cle : la ligne doit être écrite par root dans /etc/ssh : $(cat "$ST/appels.log")"
   installeur poser-cle "$voulu"
   contient "$SORTIE" "déjà fait" "poser-cle, relance"
   for l in \
@@ -2611,13 +2614,13 @@ EOF
     attendu_code 1 "poser-cle « ${l:0:60} »"
     contient "$SORTIE" "ligne refusée" "poser-cle « ${l:0:60} »"
   done
-  [ "$(cat "$ST/f/authorized_keys")" = "$voulu" ] || fail "poser-cle : une ligne refusée a changé le fichier"
-  ok "poser-cle : la ligne exacte posée (seule ligne du fichier), relance sans effet ; 16 lignes piégées refusées sans rien changer"
+  [ "$(cat "$ST/f/atelier_authorized_keys")" = "$voulu" ] || fail "poser-cle : une ligne refusée a changé le fichier"
+  ok "poser-cle : la ligne exacte posée par root (seule ligne de /etc/ssh/atelier_authorized_keys), relance sans effet ; 16 lignes piégées refusées sans rien changer"
 
   # -------- Révocation.
   installeur retirer-cle
   attendu_code 0 "retirer-cle"
-  [ ! -e "$ST/f/authorized_keys" ] || fail "retirer-cle : la clé est encore là"
+  [ ! -e "$ST/f/atelier_authorized_keys" ] || fail "retirer-cle : la clé est encore là"
   installeur retirer
   attendu_code 0 "retirer"
   [ ! -e "$ST/proxy" ] || fail "retirer : le proxy est encore là"
