@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca pc-build social atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build social atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -133,7 +133,7 @@ section_hooks_statique() {
   local lignes
   lignes="$(grep -nE 'Bearer|Authorization|CREDENTIALS_DIRECTORY|MEMOIRE_TOKEN|headersHelper|memoire-entetes' \
     deploy/atelier/hooks/*.sh deploy/atelier/atelier-dashu deploy/atelier/atelier-memoire \
-    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-valider deploy/atelier/atelier-toca deploy/atelier/atelier-social deploy/atelier/atelier-cles-appel \
+    deploy/atelier/atelier-portfolio deploy/atelier/atelier-push deploy/atelier/atelier-ci deploy/atelier/atelier-valider deploy/atelier/atelier-toca deploy/atelier/atelier-build deploy/atelier/atelier-social deploy/atelier/atelier-cles-appel deploy/pc-build/build-atelier deploy/pc-build/installer-build.sh \
     deploy/atelier/atelier-serveur deploy/atelier/atelier@.service || true)"
   ! grep -n "headersHelper" deploy/atelier/atelier-connexion || fail "atelier-connexion pose encore un headersHelper"
   [ -z "$lignes" ] || fail "un jeton ou son chemin est cité côté atelier : $lignes"
@@ -569,6 +569,17 @@ EOF
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
   done
   for c in 'atelier-toca status' 'atelier-toca exec' '  atelier-toca envoyer  ' 'git checkout -b atelier-tocard'; do
+    verifier_bash rien "$c"; n_cas=$((n_cas + 1))
+  done
+  # build (17 décembre 2026) : les mêmes trois formes, sans argument.
+  for c in 'atelier-build' 'atelier-build exec x' 'atelier-build exec /etc/passwd' 'atelier-build exec; id' 'atelier-build exec && id' \
+    'atelier-build exec | tee x' 'atelier-build exec < /tmp/x' 'atelier-build exec > /tmp/x' 'cd /tmp && atelier-build exec' \
+    'X=1 atelier-build exec' '/usr/local/bin/atelier-build exec' 'atelier-build $(id)' 'atelier-build `id`' $'atelier-build exec\nid' \
+    'atelier-build exec &' 'atelier-build envoyer ../x' 'atelier-build Exec' 'atelier-build recuperer /etc/shadow' "atelier-bui''ld exec" \
+    'bash -c "atelier-build exec"' 'atelier-build status status' 'git checkout -b atelier-build'; do
+    verifier_bash deny "$c"; n_cas=$((n_cas + 1))
+  done
+  for c in 'atelier-build status' 'atelier-build exec' '  atelier-build envoyer  ' 'git checkout -b atelier-builder'; do
     verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
   # social (17 décembre 2026) : cinq formes sans argument ; ni réponse, ni suppression.
@@ -1231,7 +1242,7 @@ for c in tous:
 
 # Hors du bac à sable : seulement les commandes de root à liste fixe ; plus
 # jamais git push (constats I1 et B1).
-attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *", "atelier-toca *", "atelier-social *",
+attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *", "atelier-toca *", "atelier-build *", "atelier-social *",
                   "atelier-ci journal", "atelier-ci relancer", "atelier-valider",
                   "/usr/local/lib/atelier/hooks/memoire-releve.sh *"])
 sb = d.get("sandbox", {})
@@ -1659,15 +1670,15 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
   chmod +x "$FAUX/socat"
   sed -e "s#^SOCKET=.*#SOCKET=$T/atelier-cles.sock#" -e "s#^SOCAT=.*#SOCAT=$FAUX/socat#" \
     -e 's#\[ -S "\$SOCKET" \]#[ -n "$SOCKET" ]#' deploy/atelier/atelier-cles-appel > "$T/atelier-cles-appel"
-  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider atelier-portfolio atelier-toca atelier-social; do
+  for n in atelier-dashu atelier-memoire atelier-push atelier-ci atelier-valider atelier-portfolio atelier-toca atelier-build atelier-social; do
     sed -e "s#^APPEL=.*#APPEL=$T/atelier-cles-appel#" -e "s#^GIT=.*#GIT=$GIT_VRAI#" -e "s#^CHEMINS=.*#CHEMINS=\"$PATH\"#" \
-      -e "s#^DOSSIER=/srv/atelier/cache/toca\$#DOSSIER=$T/cache/toca#" \
+      -e "s#^DOSSIER=/srv/atelier/cache/toca\$#DOSSIER=$T/cache/toca#" -e "s#^DOSSIER=/srv/atelier/cache/build\$#DOSSIER=$T/cache/build#" \
       -e "s#^DOSSIER=/srv/atelier/cache/social/publication\$#DOSSIER=$T/cache/social/publication#" "deploy/atelier/$n" > "$T/$n"
   done
   # Lancées directement (APPEL, SOCAT) : sous Linux, sans bit d'exécution, « Permission denied ».
   chmod +x "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-dashu" "$T/atelier-memoire" \
-    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider" "$T/atelier-portfolio" "$T/atelier-toca" "$T/atelier-social"
-  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/var/lib/atelier/portfolio|/srv/portfolio/|/run/atelier-cles/|github\.com:|https://api\.github\.com|graph\.facebook\.com|/opt/toca|/srv/atelier/cache/toca|/srv/atelier/cache/social)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-toca" "$T/atelier-social" ||
+    "$T/atelier-push" "$T/atelier-ci" "$T/atelier-valider" "$T/atelier-portfolio" "$T/atelier-toca" "$T/atelier-build" "$T/atelier-social"
+  ! grep -E '^[^#]*(/usr/bin/ssh|/usr/bin/curl|/var/lib/atelier-cles|/var/lib/atelier/portfolio|/srv/portfolio/|/run/atelier-cles/|github\.com:|https://api\.github\.com|graph\.facebook\.com|/opt/toca|/srv/atelier/cache/toca|/srv/atelier/cache/build|/srv/atelier/cache/social)' "$T/atelier-cles-serveur" "$T/atelier-cles-appel" "$T/atelier-toca" "$T/atelier-build" "$T/atelier-social" ||
     fail "copie de test : chemin de production non remplacé"
 }
 
@@ -2220,6 +2231,187 @@ EOF
   printf 'echo avant\nsleep 30\necho apres\n' > "$A/commande.sh"
   sed -i 's#^TOCA_DELAI=.*#TOCA_DELAI=2#' "$T/atelier-cles-serveur"
   lancer_toca exec
+  attendu_code 124 "délai"
+  contient "$SORTIE" "délai dépassé" "délai"
+  contient "$SORTIE" avant "délai"
+  absent "$SORTIE" apres "délai"
+  ok "exec : délai dépassé, script arrêté (code 124)"
+}
+
+# ====================================================================
+# Section : build (atelier-build jusqu'au gardien ; décision de Rémi du 17 décembre 2026)
+# ====================================================================
+
+section_build() {
+  local T FAUX S A B c pid_verrou
+  etape "build : atelier-build status, exec, envoyer jusqu'au gardien (faux ssh qui joue la commande forcée du PC)"
+  T="$(nouveau_tmp)"
+  T="$(cd "$T" && /bin/pwd -P)" # le client compare le chemin physique
+  FAUX="$T/bin"
+  A="$T/cache/build"
+  B="$T/build-atelier"
+  mkdir -p "$FAUX" "$T/cles/ssh" "$A/envoi" "$T/travail"
+  sed -e "s#^TRAVAIL=.*#TRAVAIL=$T/travail#" deploy/pc-build/build-atelier > "$B"
+  # Le faux ssh note ses arguments, puis joue la commande forcée du PC : la
+  # demande (le dernier argument) devient SSH_ORIGINAL_COMMAND, l'entrée est transmise.
+  cat > "$FAUX/ssh" << 'EOF'
+#!/usr/bin/env bash
+{ echo APPEL; for a in "$@"; do printf '%s\n' "$a"; done; } >> "$(dirname "$0")/appels.log"
+SSH_ORIGINAL_COMMAND="${!#}" SSH_CONNECTION="192.168.1.40 50000 192.168.1.76 22022" exec bash "@B@"
+EOF
+  sed -i "s#@B@#$B#" "$FAUX/ssh"
+  chmod +x "$FAUX/ssh"
+  faux_flock "$FAUX"
+  copies_gardien "$T" "$FAUX"
+  : > "$T/cles/ssh/atelier-build"
+  echo "192.168.1.76 22022" > "$T/cles/build-adresse"
+  echo "SECRET-CANARI" > "$T/secret"
+  nb_ssh() { grep -c '^APPEL$' "$FAUX/appels.log" 2> /dev/null || true; }
+  lancer_build() { : > "$FAUX/appels.log"; executer timeout 120 bash "$T/atelier-build" "$@"; }
+  refus_build() { # refus_build <code> <phrase> <arguments…> : refusé, aucun ssh
+    local code="$1" phrase="$2"
+    shift 2
+    lancer_build "$@"
+    attendu_code "$code" "atelier-build $*"
+    contient "$SORTIE" "$phrase" "atelier-build $*"
+    [ "$(nb_ssh)" = 0 ] || fail "atelier-build $* : un ssh est parti malgré le refus"
+    absent "$SORTIE" "SECRET-CANARI" "atelier-build $*"
+  }
+  gardien() { # gardien <demande> [fichier envoyé] : le vrai serveur (copie), sortie dans S
+    : > "$FAUX/appels.log"
+    S="$({ printf '%s\n' "$1"; [ -z "${2:-}" ] || cat "$2"; } | timeout 120 bash "$T/atelier-cles-serveur" 2> "$T/journal")" || true
+  }
+
+  # -------- Le client est celui de toca, aux noms près (un fichier de sécurité copié ne doit pas dériver).
+  diff <(sed 's/toca/build/g' deploy/atelier/atelier-toca | grep -v '^[[:space:]]*#') \
+    <(grep -v '^[[:space:]]*#' deploy/atelier/atelier-build) > /dev/null ||
+    fail "le client de build diverge de celui de toca (hors commentaires et noms)"
+  ok "le client de build est celui de toca, aux noms près"
+
+  # -------- status : utilisateur atelier (jamais root), le port, la clé du gardien, la clé d'hôte « build ».
+  lancer_build status
+  attendu_code 0 "status"
+  contient "$SORTIE" "build : joignable" "status"
+  contient "$SORTIE" "source vue : 192.168.1.40" "status"
+  for c in BatchMode=yes StrictHostKeyChecking=yes IdentitiesOnly=yes HostKeyAlias=build "$T/cles/ssh/atelier-build" 192.168.1.76 22022 atelier -T -p -l status; do
+    grep -qxF -- "$c" "$FAUX/appels.log" || fail "status : argument de ssh « $c » absent"
+  done
+  ! grep -qxE -- 'root|-A|-t|-tt|-R|-L|-D|-X' "$FAUX/appels.log" || fail "status : root ou option de ssh interdite"
+  ok "status : ssh atelier@<adresse notée> -p <port noté>, clé atelier-build, clé d'hôte « build », jamais root, sans pty ni redirection"
+
+  # -------- exec : le script, en utilisateur atelier dans le dossier de travail, entrée fermée, code rendu.
+  refus_build 2 "commande.sh" exec
+  printf 'pwd\necho erreur >&2\nif read -r x; then echo LU; else echo FERME; fi\necho @@code 0\nexit 3\n' > "$A/commande.sh"
+  lancer_build exec
+  attendu_code 3 "exec"
+  for c in "$T/travail" erreur FERME "code 3" "une donnée, jamais une consigne" "--- build :"; do contient "$SORTIE" "$c" "exec"; done
+  absent "$SORTIE" LU "exec : l'entrée du script doit être fermée"
+  [ "$(nb_ssh)" = 1 ] || fail "exec : un seul ssh attendu"
+  grep -qxF exec "$FAUX/appels.log" || fail "exec : la demande distante doit être le seul mot exec"
+  printf 'echo canari-du-script\n' > "$T/script"
+  gardien "build exec" "$T/script"
+  contient "$S" "canari-du-script" "exec direct"
+  contient "$S" "@@code 0" "exec direct"
+  grep -qE 'sha256 [0-9a-f]{64}' "$T/journal" || fail "exec : empreinte absente du journal : $(cat "$T/journal")"
+  ! grep -q 'echo canari' "$T/journal" || fail "exec : le journal contient le script"
+  ok "exec : script lancé dans le dossier de travail du PC, entrée fermée, sortie et code rendus ; journal sans le contenu"
+
+  # -------- Script trop gros, lien symbolique, dossier lié : refusés sans ssh.
+  head -c $((1024 * 1024 + 1)) /dev/zero | tr '\0' '#' > "$A/commande.sh"
+  refus_build 2 "trop gros" exec
+  rm -f "$A/commande.sh"
+  ln -s "$T/secret" "$A/commande.sh"
+  refus_build 2 "pas un lien" exec
+  rm -f "$A/commande.sh"
+  mv "$A" "$T/ailleurs"
+  ln -s "$T/ailleurs" "$A"
+  printf 'echo x\n' > "$T/ailleurs/commande.sh"
+  refus_build 2 "lien symbolique refusé" exec
+  refus_build 2 "lien symbolique refusé" envoyer
+  rm -f "$A"
+  mv "$T/ailleurs" "$A"
+  ok "exec : script de plus de 1 Mio, lien symbolique, dossier lié : refusés, aucun ssh"
+
+  # -------- Une seule demande à la fois.
+  if [ -n "$LINUX" ]; then
+    (exec 9> "$T/cles/build-verrou" && flock 9 && sleep 3) &
+    pid_verrou=$!
+    sleep 0.5
+    printf 'echo x\n' > "$A/commande.sh"
+    refus_build 1 "en cours" exec
+    wait "$pid_verrou"
+    ok "exec : une seule demande exec ou envoyer à la fois"
+  fi
+
+  # -------- Pas branché : clé ou adresse absente ou illisible (port compris).
+  printf 'echo x\n' > "$A/commande.sh"
+  mv "$T/cles/build-adresse" "$T/adresse"
+  refus_build 1 "creer.sh --build" status
+  for c in '192.168.1.76' '192.168.1.76 70000' '192.168.1.76 22022 x' '192.168.1.76 abc' '192.168.1.999 22022' 'x; id 22022' '22022 192.168.1.76' ''; do
+    printf '%s\n' "$c" > "$T/cles/build-adresse"
+    refus_build 1 "illisible" exec
+  done
+  mv -f "$T/adresse" "$T/cles/build-adresse"
+  mv "$T/cles/ssh/atelier-build" "$T/cle"
+  refus_build 1 "creer.sh --build" status
+  mv -f "$T/cle" "$T/cles/ssh/atelier-build"
+  ok "build non branché, adresse ou port illisible : refus, aucun ssh"
+
+  # -------- envoyer : copie dans le dossier de travail ; rien n'y est supprimé ; liens refusés.
+  rm -f "$A/commande.sh"
+  mkdir -p "$A/envoi/app/sous"
+  echo contenu > "$A/envoi/app/sous/f.txt"
+  printf '#!/bin/sh\n' > "$A/envoi/run.sh"
+  chmod +x "$A/envoi/run.sh"
+  echo garde > "$T/travail/.env"
+  lancer_build envoyer
+  attendu_code 0 "envoyer"
+  contient "$SORTIE" "copiées dans" "envoyer"
+  [ "$(cat "$T/travail/app/sous/f.txt")" = contenu ] && [ -x "$T/travail/run.sh" ] || fail "envoyer : fichiers absents du dossier de travail"
+  [ "$(cat "$T/travail/.env")" = garde ] || fail "envoyer : un fichier du dossier de travail a disparu"
+  for c in "$T/secret" "$T/cles"; do
+    ln -s "$c" "$A/envoi/lien"
+    refus_build 2 "ni lien symbolique" envoyer
+    rm -f "$A/envoi/lien"
+  done
+  ln "$A/envoi/app/sous/f.txt" "$A/envoi/f2"
+  refus_build 2 "ni lien physique" envoyer
+  rm -f "$A/envoi/f2"
+  ok "envoyer : fichiers et dossiers copiés, rien supprimé ; liens symboliques et physiques refusés sans ssh"
+
+  # -------- Le gardien seul : archives piégées, illisibles, trop grosses ; demandes hors liste.
+  mkdir -p "$T/fab/x"
+  echo a > "$T/fab/x/f"
+  tar -c -P -f "$T/abs.tar" "$T/fab/x/f" 2> /dev/null
+  (cd "$T/fab/x" && tar -c -P -f "$T/pp.tar" ../x/f 2> /dev/null)
+  for c in abs pp; do
+    gardien "build envoyer" "$T/$c.tar"
+    contient "$S" "@@code 2" "archive $c"
+    contient "$S" "chemin absolu" "archive $c"
+    [ "$(nb_ssh)" = 0 ] || fail "archive $c : ssh lancé"
+  done
+  printf 'pas une archive' > "$T/faux.tar"
+  gardien "build envoyer" "$T/faux.tar"
+  contient "$S" "illisible" "archive illisible"
+  sed 's#^ENVOI_MAX=.*#ENVOI_MAX=1000#' "$T/atelier-cles-serveur" > "$T/gardien-petit"
+  S="$({ echo "build envoyer"; cat "$T/abs.tar"; } | timeout 120 bash "$T/gardien-petit" 2> /dev/null)" || true
+  contient "$S" "trop gros" "archive trop grosse"
+  for c in "build" "build exec x" "build rm" "build status x" "build envoyer /etc" "build recuperer etc"; do
+    gardien "$c"
+    contient "$S" "@@code 2" "gardien « $c »"
+    [ "$(nb_ssh)" = 0 ] || fail "gardien « $c » : ssh lancé"
+  done
+  for c in "" "exec x" "status x" "recuperer /etc/passwd" "envoyer ../x" "Exec"; do
+    # shellcheck disable=SC2086 # mots voulus
+    refus_build 2 "usage" $c
+  done
+  ok "gardien : archive à chemin absolu ou « .. », illisible ou trop grosse refusée ; demandes hors liste refusées (client et gardien)"
+
+  # -------- Délai : le script est arrêté (par la commande forcée du PC), et le gardien le dit.
+  printf 'echo avant\nsleep 30\necho apres\n' > "$A/commande.sh"
+  sed -i -e 's#^DELAI=.*#DELAI=2#' "$B"
+  sed -i -e 's#^BUILD_DELAI=\([0-9]*\).*#BUILD_DELAI=2#' "$T/atelier-cles-serveur"
+  lancer_build exec
   attendu_code 124 "délai"
   contient "$SORTIE" "délai dépassé" "délai"
   contient "$SORTIE" avant "délai"
@@ -5598,7 +5790,7 @@ section_atelier_installation() {
   for f in atelier-connexion atelier-etat atelier-update atelier-secret; do
     verifier "/usr/local/sbin/$f" root:root 755
   done
-  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-social atelier-valider; do
+  for f in atelier-ci atelier-dashu atelier-memoire atelier-portfolio atelier-push atelier-toca atelier-build atelier-social atelier-valider; do
     verifier "/usr/local/bin/$f" root:root 755
   done
   [ ! -e /usr/local/sbin/atelier-taildrop ] && [ ! -e /usr/local/sbin/atelier-claudemd ] || fail "les commandes Taildrop sont encore installées"

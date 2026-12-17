@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Le conteneur build du PC de Rémi depuis l'atelier : compiler et tester sans
+# clic, SANS root (décision de Rémi du 17 décembre 2026). Par le gardien des
+# clés, qui seul détient la clé atelier-build :
+#
+#   atelier-build status    build est-il joignable ?
+#   atelier-build exec      /srv/atelier/cache/build/commande.sh (1 Mio au plus)
+#                           tourne sous bash, en utilisateur « atelier » du PC,
+#                           dans son dossier de travail ; rend la fin de la
+#                           sortie (200 Kio) et le code du script
+#   atelier-build envoyer   /srv/atelier/cache/build/envoi/ copié dans le dossier
+#                           de travail (64 Mio au plus ; rien n'est supprimé là-bas)
+#
+# Aucun paramètre : les chemins sont écrits ici. Cette commande tourne HORS du
+# bac à sable, sous atelier, qui peut lire ce que le bac à sable cache à
+# Claude (.credentials.json…) : elle ne suit donc aucun lien symbolique. Le
+# dossier est atteint par « cd -P » puis vérifié par getcwd (/bin/pwd -P) : un
+# lien dans le chemin est refusé ; le script est lu par dd « nofollow » ; tar
+# ne suit aucun lien (le gardien refuse ensuite tout ce qui n'est pas fichier
+# ou dossier). Des liens physiques vers un fichier caché ne peuvent pas être
+# créés depuis le bac à sable (autre montage : EXDEV). Ni le gardien, ni
+# personne d'autre ne lit ces fichiers.
+#
+# Même fichier que la commande de toca, aux noms près : un test
+# (tests/deploy/atelier.sh) vérifie qu'ils ne divergent de rien d'autre.
+#
+# Fichier de root, PATH fixe, chemins absolus, outils lancés sous « env -i » ;
+# les tests (tests/deploy/atelier.sh) en font une copie où APPEL et DOSSIER
+# sont remplacés (sed).
+set -euo pipefail
+set -f
+CHEMINS="/usr/bin:/bin"
+export PATH="$CHEMINS"
+export LC_ALL=C.UTF-8
+umask 077
+
+NOM=atelier-build
+APPEL=/usr/local/lib/atelier/atelier-cles-appel
+DOSSIER=/srv/atelier/cache/build
+# Les bornes du gardien (SCRIPT_MAX, ENVOI_MAX) : un octet de plus est lu pour
+# qu'il voie le dépassement.
+SCRIPT_MAX=$((1024 * 1024))
+ENVOI_MAX=$((64 * 1024 * 1024))
+
+refuser() {
+  echo "$NOM : $1" >&2
+  echo "usage : atelier-build status | atelier-build exec | atelier-build envoyer" >&2
+  exit 2
+}
+
+# aller <dossier> : y entrer, refusé si un lien symbolique est dans le chemin.
+# Le dossier courant reste ce dossier-là, même s'il est déplacé ensuite.
+aller() {
+  cd -P -- "$1" 2>/dev/null || refuser "$1 n'existe pas : crée-le (mkdir -p $1)"
+  [ "$(/bin/pwd -P)" = "$1" ] || refuser "$1 : lien symbolique refusé dans le chemin"
+}
+
+case "$#:${1:-}" in
+  1:status) exec "$APPEL" "build status" ;;
+  1:exec)
+    aller "$DOSSIER"
+    if [ ! -f commande.sh ] || [ -L commande.sh ]; then
+      refuser "écris d'abord le script dans $DOSSIER/commande.sh (un fichier ordinaire, pas un lien)"
+    fi
+    env -i PATH="$CHEMINS" LC_ALL=C dd if=commande.sh iflag=nofollow,nonblock,count_bytes count=$((SCRIPT_MAX + 1)) status=none |
+      "$APPEL" --paquet "build exec"
+    ;;
+  1:envoyer)
+    aller "$DOSSIER/envoi"
+    env -i PATH="$CHEMINS" LC_ALL=C tar -c -f - . | head -c $((ENVOI_MAX + 1)) | "$APPEL" --paquet "build envoyer"
+    ;;
+  *) refuser "demande refusée : status, exec ou envoyer, sans rien d'autre" ;;
+esac
