@@ -57,6 +57,7 @@ use sqlx::SqlitePool;
 use tower::Layer as _;
 use tower_governor::GovernorLayer;
 use tower_governor::governor::GovernorConfigBuilder;
+use tower_http::CompressionLevel;
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 use tower_http::trace::TraceLayer;
@@ -711,7 +712,13 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             web::headers::security_headers,
         ))
-        .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(not_a_download)))
+        // Niveau 4 : le niveau par défaut de brotli est 11, le plus lent (des
+        // dizaines de ms de processeur par page, des secondes pour pdf-worker.js).
+        .layer(
+            CompressionLayer::new()
+                .quality(CompressionLevel::Precise(4))
+                .compress_when(DefaultPredicate::new().and(not_a_download)),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
