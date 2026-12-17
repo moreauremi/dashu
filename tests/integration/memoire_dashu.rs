@@ -2204,6 +2204,7 @@ async fn service_arrete_memoire_injoignable_et_le_reste_de_dashu_marche() {
         "/memoire/runs",
         "/memoire/runs/2026-12-08/101500-explorateur",
         "/memoire/quota",
+        "/memoire/equipe",
     ] {
         let started = Instant::now();
         let response = alice.get(page).await;
