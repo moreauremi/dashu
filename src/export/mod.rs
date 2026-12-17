@@ -328,6 +328,20 @@ async fn write<W: AsyncWrite + Unpin>(
     zip.add_bytes("agenda.ics", stamp, ics.finish().as_bytes())
         .await?;
 
+    // Journal d'alternance : la portabilité suit la donnée, tant que le compte
+    // a des lignes, que le module soit allumé ou non.
+    let journal = crate::journal::tous(db, user).await?;
+    if !journal.is_empty() {
+        let mut csv = String::from("\u{feff}jour;lieu;faits;appris;difficultés\r\n");
+        for j in &journal {
+            let row = [&j.jour, &j.lieu, &j.missions, &j.appris, &j.difficultes];
+            csv.push_str(&row.map(|v| csv_field(v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("journal-alternance.csv", stamp, csv.as_bytes())
+            .await?;
+    }
+
     memoire(state, user, &mut zip, stamp, &mut missing).await?;
 
     if !missing.is_empty() {
@@ -389,6 +403,7 @@ fn readme(email: &str, now: i64) -> String {
          fichiers/   les fichiers, avec leur nom, rangés de la même façon\r\n\
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
+         journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\

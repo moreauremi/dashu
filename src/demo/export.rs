@@ -54,6 +54,7 @@ const SKIP: &[&str] = &[
     "/s/",
     "/settings/google-calendar",
     "/1life",
+    "/journal",
     "/styleguide",
     // Choix d'un dossier où déplacer : ne sert qu'à écrire.
     "/destinations",

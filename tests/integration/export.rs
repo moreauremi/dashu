@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 
 /// Lit l'archive avec Python : `None` si Python n'est pas là. Rend le
 /// contenu de chaque entrée, par nom.
-fn read_zip(bytes: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
+pub(crate) fn read_zip(bytes: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
     let dir = std::env::temp_dir().join(format!("dashu-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("archive-{}.zip", bytes.len()));

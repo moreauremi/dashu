@@ -10754,3 +10754,94 @@ ol.month-grid {
     hyphens: auto;
   }
 }
+
+/* Journal d'alternance (src/journal) : bandeau, formulaire du jour, semaine. */
+.journal-bandeau {
+  margin-bottom: 24px;
+}
+
+.journal-bandeau p {
+  margin: 0;
+}
+
+.journal-lieux {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+}
+
+.journal-lieux .chip {
+  height: 44px;
+  padding: 0 16px;
+  cursor: pointer;
+}
+
+.journal-lieux input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.journal-lieux .chip:has(input:checked) {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.journal-lieux .chip:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.journal-form textarea {
+  min-height: 96px;
+}
+
+.journal-save {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 0;
+  background: var(--bg);
+}
+
+.journal-save .btn,
+.journal-delete .btn {
+  min-height: 44px;
+}
+
+.journal-delete {
+  margin-top: 8px;
+}
+
+.journal-recents {
+  margin-top: 32px;
+}
+
+.journal-recents h2 {
+  margin-bottom: 12px;
+}
+
+.journal-semaine {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.journal-weekend {
+  opacity: 0.7;
+}
+
+.journal-texte {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 861px) {
+  .journal-semaine {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

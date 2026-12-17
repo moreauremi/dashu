@@ -182,7 +182,7 @@ pub(crate) async fn docx_download(
 
 /// Réponse de téléchargement : jamais affichée comme une page (même en-têtes
 /// qu'un fichier téléchargé, voir `files::attachment_response`).
-fn download(bytes: Vec<u8>, mime: &'static str, name: &str) -> Response {
+pub(crate) fn download(bytes: Vec<u8>, mime: &'static str, name: &str) -> Response {
     let mut response = bytes.into_response();
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
@@ -273,6 +273,40 @@ pub fn pdf_source(title: &str, body: &str, modified: &str, options: PdfOptions) 
     out
 }
 
+/// Un texte libre multi-lignes pour un document Markdown (journal d'alternance,
+/// bientôt E5) : chaque signe que Markdown ou pandoc interprète est précédé
+/// d'une barre oblique inverse, les retours à la ligne restent des retours à la
+/// ligne (`\` en fin de ligne) et les paragraphes restent séparés. Un bloc
+/// ```` ```{=typst} ```` ressort donc en texte, jamais en bloc brut confié à
+/// Typst. Les apostrophes, points et virgules restent lisibles tels quels,
+/// sauf le point d'un début de ligne numéroté (« 1. », une liste).
+pub(crate) fn md_text(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    let mut out = String::with_capacity(text.len() * 2);
+    let lines: Vec<&str> = text.split('\n').collect();
+    for (i, line) in lines.iter().enumerate() {
+        let digits = line.chars().take_while(char::is_ascii_digit).count();
+        for (n, c) in line.chars().filter(|c| !c.is_control()).enumerate() {
+            let special = "\\`*_{}[]()<>#+-!|~^$@&=".contains(c)
+                || (c == '.' && digits > 0 && n == digits)
+                || (c == ':' && n == 0);
+            if special {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+        match lines.get(i + 1) {
+            // Retour à la ligne dans un paragraphe : saut de ligne forcé.
+            Some(next) if !line.trim().is_empty() && !next.trim().is_empty() => {
+                out.push_str("\\\n");
+            }
+            Some(_) => out.push('\n'),
+            None => {}
+        }
+    }
+    out
+}
+
 /// Un texte pour l'en-tête YAML, rendu tel quel dans le PDF. pandoc lit ces
 /// valeurs comme du Markdown : chaque signe de ponctuation ASCII est donc
 /// précédé d'une barre oblique inverse (un titre « *Brouillon* » reste écrit
@@ -323,6 +357,26 @@ mod tests {
         );
         assert_eq!(markdown_file("", "Texte\n"), "Texte\n");
         assert_eq!(markdown_file("Vide", ""), "# Vide\n\n");
+    }
+
+    #[test]
+    fn texte_libre_echappe() {
+        // Rien de ce que Markdown interprète ne passe tel quel.
+        assert_eq!(md_text("| * _ \\ # ["), "\\| \\* \\_ \\\\ \\# \\[");
+        // Les retours à la ligne et les paragraphes restent.
+        assert_eq!(md_text("a\nb\r\n\r\nc"), "a\\\nb\n\nc");
+        // Les signes ordinaires restent lisibles ; une liste numérotée est neutralisée.
+        assert_eq!(md_text("l'école, 12.5 %"), "l'école, 12.5 %");
+        assert_eq!(md_text("1. un"), "1\\. un");
+        // Un bloc brut Typst ressort en texte.
+        let piege = md_text("```{=typst}\n#read(\"/etc/passwd\")\n```");
+        assert!(!piege.contains("```") && !piege.contains("{="), "{piege}");
+        assert!(piege.contains("\\`\\`\\`\\{\\=typst\\}"), "{piege}");
+        for special in ['#', '(', ')'] {
+            for (i, c) in piege.char_indices().filter(|(_, c)| *c == special) {
+                assert_eq!(piege.as_bytes()[i - 1], b'\\', "{c} nu dans {piege}");
+            }
+        }
     }
 
     #[test]

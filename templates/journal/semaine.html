@@ -1,0 +1,66 @@
+{% extends "layout.html" %}
+{% block title %}Semaine · Journal · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- La semaine du journal d'alternance, en lecture seule, et la sortie d'une
+    période en Markdown ou en PDF (src/journal/mod.rs). -#}
+{% block content %}
+<header class="page-head">
+  <div>
+    <a class="back-link" href="/journal">{{ crate::assets::icon("arrow-left")|safe }}Journal</a>
+    <h1>{{ titre }}</h1>
+    <p class="hint">{{ remplis }} jour{% if remplis > 1 %}s{% endif %} rempli{% if remplis > 1 %}s{% endif %}</p>
+  </div>
+  <nav class="btn-group" aria-label="Changer de semaine">
+    <a class="btn" href="{{ precedente }}" aria-label="Semaine précédente">{{ crate::assets::icon("chevron-left")|safe }}</a>
+    <a class="btn" href="{{ suivante }}" aria-label="Semaine suivante">{{ crate::assets::icon("chevron-right")|safe }}</a>
+  </nav>
+</header>
+
+{% include "journal/_bandeau.html" %}
+
+<div class="journal-semaine">
+  {% for c in cartes %}
+  <section class="card journal-carte{% if c.week_end %} journal-weekend{% endif %}">
+    <header class="card-head">
+      <h2>{{ c.nom }}</h2>
+      {% if let Some(j) = c.jour %}<span class="tag">{{ j.lieu_libelle() }}</span>{% endif %}
+    </header>
+    <div class="card-body">
+      {% if let Some(j) = c.jour %}
+      {% if !j.missions.is_empty() %}<h3 class="field-label">Ce que j'ai fait</h3><p class="journal-texte">{{ j.missions }}</p>{% endif %}
+      {% if !j.appris.is_empty() %}<h3 class="field-label">Ce que j'ai appris</h3><p class="journal-texte">{{ j.appris }}</p>{% endif %}
+      {% if !j.difficultes.is_empty() %}<h3 class="field-label">Ce qui a coincé</h3><p class="journal-texte">{{ j.difficultes }}</p>{% endif %}
+      <a class="btn" href="{{ c.href }}">{{ crate::assets::icon("pencil")|safe }}<span>Modifier</span></a>
+      {% else %}
+      <p class="hint">Rien noté</p>
+      {% if c.ecrivable %}<a class="btn" href="{{ c.href }}">{{ crate::assets::icon("plus")|safe }}<span>Écrire</span></a>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+
+<section class="card form-card" aria-labelledby="journal-export-titre">
+  <header class="card-head"><h2 id="journal-export-titre">Sortir une période</h2></header>
+  <div class="card-body">
+    <form class="stack" method="get" action="/journal/export.md" hx-boost="false">
+      <div class="task-fields">
+        <label class="field">
+          <span class="field-label">Du</span>
+          <input type="date" name="du" value="{{ du }}" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Au</span>
+          <input type="date" name="au" value="{{ au }}" required>
+        </label>
+      </div>
+      <p class="hint">92 jours au plus. Le document porte la mention « Document personnel, ne pas diffuser sans relecture ».</p>
+      <div class="space-actions">
+        {% if pdf %}<button class="btn btn-primary" type="submit" formaction="/journal/export.pdf">{{ crate::assets::icon("download")|safe }}<span>Télécharger en PDF</span></button>{% endif %}
+        <button class="btn" type="submit">{{ crate::assets::icon("download")|safe }}<span>Télécharger en Markdown</span></button>
+        <a class="btn" href="/journal/export.md?du={{ mois_du }}&amp;au={{ mois_au }}" hx-boost="false">Mois en cours, en Markdown</a>
+        {% if pdf %}<a class="btn" href="/journal/export.pdf?du={{ mois_du }}&amp;au={{ mois_au }}" hx-boost="false">Mois en cours, en PDF</a>{% endif %}
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}

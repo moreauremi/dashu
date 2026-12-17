@@ -17,6 +17,7 @@ pub mod export;
 pub mod files;
 pub mod folders;
 pub mod instance;
+pub mod journal;
 pub mod mcp;
 pub mod memoire;
 pub mod notes;
@@ -330,6 +331,32 @@ pub fn build_router(state: AppState) -> Router {
         .route("/tools", get(tools::page))
         // Téléchargeur de liens : réservé à DOWNLOADER_EMAIL (404 sinon)
         .route("/tools/download", post(tools::telechargeur::start))
+        // Journal d'alternance : module que le compte allume (Réglages ›
+        // Modules) ; coupé, le middleware répond 404 avant ces routes. Les
+        // adresses fixes l'emportent sur `{jour}`.
+        .route("/journal", get(journal::home).fallback(web::error::not_found))
+        .route(
+            "/journal/semaine",
+            get(journal::week).fallback(web::error::not_found),
+        )
+        .route(
+            "/journal/export.md",
+            get(journal::export_md).fallback(web::error::not_found),
+        )
+        .route(
+            "/journal/export.pdf",
+            get(journal::export_pdf).fallback(web::error::not_found),
+        )
+        .route(
+            "/journal/{jour}",
+            get(journal::day)
+                .post(journal::save)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/journal/{jour}/supprimer",
+            post(journal::delete).fallback(web::error::not_found),
+        )
         // 1Life : outil réservé, 404 pour tout compte non autorisé
         .route("/1life", get(onelife::home).fallback(web::error::not_found))
         // 1Life › Clients : mêmes contrôles ; une autre méthode répond 404,

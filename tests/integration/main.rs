@@ -31,6 +31,7 @@ mod fichiers_tags;
 mod files;
 mod installation;
 mod instance;
+mod journal;
 mod isolation;
 mod jetons;
 mod mcp;

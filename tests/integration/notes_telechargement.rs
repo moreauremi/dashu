@@ -25,11 +25,11 @@ async fn note(app: &TestApp, title: &str, body: &str) -> i64 {
 }
 
 /// Tâches prises par le faux service : leur `job.json` et leur entrée.
-type Seen = std::sync::Arc<std::sync::Mutex<Vec<(JobSpec, String)>>>;
+pub(crate) type Seen = std::sync::Arc<std::sync::Mutex<Vec<(JobSpec, String)>>>;
 
 /// Faux service de conversion : prend les tâches prêtes du dossier de
 /// travail, comme `dashu worker`, et les confie à `convert`.
-fn fake_worker(
+pub(crate) fn fake_worker(
     work_dir: PathBuf,
     convert: fn(&JobSpec, &Path) -> Result<(), String>,
 ) -> (tokio::task::JoinHandle<()>, Seen) {
@@ -56,7 +56,7 @@ fn fake_worker(
     (handle, seen)
 }
 
-fn fake_pdf(spec: &JobSpec, dir: &Path) -> Result<(), String> {
+pub(crate) fn fake_pdf(spec: &JobSpec, dir: &Path) -> Result<(), String> {
     std::fs::write(dir.join(&spec.output), b"%PDF-1.7 faux").map_err(|e| e.to_string())
 }
 

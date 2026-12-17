@@ -1,0 +1,74 @@
+{% extends "layout.html" %}
+{% block title %}Journal · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Un jour du journal d'alternance (src/journal/mod.rs) : la page d'accueil du
+    module (aujourd'hui, avec les 5 derniers jours) et un jour passé. -#}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{% if aujourdhui %}Aujourd'hui{% else %}Journal{% endif %}</h1>
+    <p class="hint">{{ titre }}</p>
+  </div>
+  <nav class="btn-group" aria-label="Changer de jour">
+    {% if let Some(href) = precedent %}<a class="btn" href="{{ href }}" aria-label="Jour précédent">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
+    {% if let Some(href) = suivant %}<a class="btn" href="{{ href }}" aria-label="Jour suivant">{{ crate::assets::icon("chevron-right")|safe }}</a>{% endif %}
+    <a class="btn" href="{{ semaine }}">{{ crate::assets::icon("calendar")|safe }}<span>Semaine</span></a>
+  </nav>
+</header>
+
+{% include "journal/_bandeau.html" %}
+
+<form class="stack journal-form" method="post" action="/journal/{{ entree.jour }}">
+  <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+  <fieldset class="journal-lieux">
+    <legend class="field-label">Où ?</legend>
+    {% for (valeur, libelle) in lieux %}
+    <label class="chip"><input type="radio" name="lieu" value="{{ valeur }}"{% if entree.lieu == *valeur %} checked{% endif %}><span>{{ libelle }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <label class="field">
+    <span class="field-label">Ce que j'ai fait</span>
+    <textarea name="missions" rows="3" maxlength="2000" autocomplete="off">{{ entree.missions }}</textarea>
+    <span class="hint">Sans nom de client ni de personne.</span>
+  </label>
+  <label class="field">
+    <span class="field-label">Ce que j'ai appris</span>
+    <textarea name="appris" rows="3" maxlength="2000" autocomplete="off">{{ entree.appris }}</textarea>
+    <span class="hint">Sans nom de client ni de personne.</span>
+  </label>
+  <label class="field">
+    <span class="field-label">Ce qui a coincé</span>
+    <textarea name="difficultes" rows="3" maxlength="2000" autocomplete="off">{{ entree.difficultes }}</textarea>
+    <span class="hint">Sans nom de client ni de personne.</span>
+  </label>
+  <div class="journal-save">
+    <button class="btn btn-primary" type="submit">Enregistrer</button>
+  </div>
+</form>
+
+{% if existe %}
+<form class="journal-delete" method="post" action="/journal/{{ entree.jour }}/supprimer" hx-confirm="Effacer ce jour du journal ? Ce sera sans retour possible.">
+  <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+  <button class="btn" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Effacer ce jour</span></button>
+</form>
+{% endif %}
+
+{% if aujourdhui %}
+<section class="journal-recents" aria-labelledby="journal-recents-titre">
+  <h2 id="journal-recents-titre">Les 5 derniers jours</h2>
+  {% if recents.is_empty() %}
+  <div class="empty-state"><p>Aucun jour noté. Commence par aujourd'hui.</p></div>
+  {% else %}
+  <ul class="note-list" role="list">
+    {% for r in recents %}
+    <li class="note-item">
+      <a class="note-row" href="{{ r.href }}">
+        <span class="note-row-title"><span>{{ r.date }}</span></span>
+        <span class="note-row-excerpt">{{ r.apercu }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}
