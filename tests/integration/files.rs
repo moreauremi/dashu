@@ -377,3 +377,34 @@ async fn la_page_fichiers_est_dans_la_navigation() {
             .contains("href=\"/e/perso/files\" data-key=\"g f\" aria-current=\"page\"")
     );
 }
+
+/// Les requêtes de la liste d'un dossier et du widget du dashboard passent par
+/// des index (migration 0042) au lieu de balayer la table `files`.
+#[tokio::test]
+async fn les_listes_de_fichiers_passent_par_un_index() {
+    let app = TestApp::new().await;
+    let plan = |sql: &'static str| {
+        let db = app.state.db.clone();
+        async move {
+            let rows: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as(&format!("EXPLAIN QUERY PLAN {sql}"))
+                    .fetch_all(&db)
+                    .await
+                    .unwrap();
+            rows.into_iter().map(|r| r.3).collect::<Vec<_>>().join("\n")
+        }
+    };
+    let dossier = plan(
+        "SELECT id FROM files WHERE expires_at IS NULL AND space_id = 1 AND folder_id IS NULL
+           AND space_id IN (SELECT space_id FROM space_access WHERE user_id = 1)
+         ORDER BY updated_at DESC, id DESC",
+    )
+    .await;
+    assert!(!dossier.contains("SCAN files"), "{dossier}");
+    let widget = plan(
+        "SELECT id FROM files WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = 1)
+           AND expires_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT 5",
+    )
+    .await;
+    assert!(widget.contains("files_live"), "{widget}");
+}

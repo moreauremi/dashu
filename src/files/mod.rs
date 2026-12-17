@@ -55,6 +55,17 @@ pub(crate) const FILE_CSP: &str = "default-src 'none'; sandbox";
 // un dossier par espace et Temporaire ; dans un espace, ses dossiers, ses
 // notes et ses fichiers ; dans un dossier, ses sous-dossiers et son contenu.
 
+/// Un fichier de la liste d'un dossier (voir `list`).
+struct DirFileRow {
+    id: i64,
+    name: String,
+    mime: String,
+    size: i64,
+    updated_at: i64,
+    thumb: i64,
+    expires_at: Option<i64>,
+}
+
 pub struct FileItem {
     pub id: i64,
     pub name: String,
@@ -530,41 +541,54 @@ pub async fn list(
         Vec::new()
     } else {
         let folder = inside.flatten();
-        sqlx::query!(
-            r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at
-               FROM files
-               WHERE CASE WHEN ?2 THEN expires_at IS NOT NULL AND user_id = ?1
-                          ELSE expires_at IS NULL AND space_id = ?3 AND folder_id IS ?4
-                               AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) END
-               ORDER BY updated_at DESC, id DESC"#,
-            user,
-            temp,
-            space.id,
-            folder
-        )
-        .fetch_all(&state.db)
-        .await?
-        .into_iter()
-        .map(|row| FileItem {
-            id: row.id,
-            size: human_size(row.size),
-            kind: kind_label(&row.mime),
-            conversions: menu(tools, &row.mime, false),
-            thumb: row.thumb == 1,
-            icon: icon_for(&row.mime),
-            picker: folders::picker_url("fichier", row.id, Some(&here)),
-            expires: row
-                .expires_at
-                .map(|at| format!("effacé dans {}", crate::tools::time_left(at, now))),
-            tags: file_tags.get(&row.id).cloned().unwrap_or_default(),
-            shared: shared.contains(&row.id),
-            stem: split_name(&row.name).0.to_string(),
-            ext: split_name(&row.name).1.to_string(),
-            place: None,
-            name: row.name,
-            updated: time::ago(row.updated_at, now),
-        })
-        .collect()
+        // Deux requêtes plutôt qu'un `CASE WHEN` dans le WHERE : il empêchait
+        // tout index et faisait balayer la table `files` entière.
+        let rows = if temp {
+            sqlx::query_as!(
+                DirFileRow,
+                r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at
+                   FROM files WHERE expires_at IS NOT NULL AND user_id = ?
+                   ORDER BY updated_at DESC, id DESC"#,
+                user
+            )
+            .fetch_all(&state.db)
+            .await?
+        } else {
+            sqlx::query_as!(
+                DirFileRow,
+                r#"SELECT id AS "id!", name, mime, size, updated_at, thumb, expires_at
+                   FROM files
+                   WHERE expires_at IS NULL AND space_id = ?2 AND folder_id IS ?3
+                     AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+                   ORDER BY updated_at DESC, id DESC"#,
+                user,
+                space.id,
+                folder
+            )
+            .fetch_all(&state.db)
+            .await?
+        };
+        rows.into_iter()
+            .map(|row| FileItem {
+                id: row.id,
+                size: human_size(row.size),
+                kind: kind_label(&row.mime),
+                conversions: menu(tools, &row.mime, false),
+                thumb: row.thumb == 1,
+                icon: icon_for(&row.mime),
+                picker: folders::picker_url("fichier", row.id, Some(&here)),
+                expires: row
+                    .expires_at
+                    .map(|at| format!("effacé dans {}", crate::tools::time_left(at, now))),
+                tags: file_tags.get(&row.id).cloned().unwrap_or_default(),
+                shared: shared.contains(&row.id),
+                stem: split_name(&row.name).0.to_string(),
+                ext: split_name(&row.name).1.to_string(),
+                place: None,
+                name: row.name,
+                updated: time::ago(row.updated_at, now),
+            })
+            .collect()
     };
     // Pendant une recherche, la page ne montre que ses résultats : les
     // fichiers trouvés, et les notes de l'endroit (et de ce qu'il contient)
