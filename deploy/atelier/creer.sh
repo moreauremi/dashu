@@ -32,6 +32,11 @@
 #       clé atelier-portfolio-git autorisée pour l'utilisateur portfolio ;
 #       7 ter (seulement avec --toca <n°>) : le conteneur toca, shell root
 #       pour Claude par le gardien, isolé par le pare-feu de Proxmox ;
+#       7 quater (seulement avec --build <IPv4 du PC>) : le conteneur build du
+#       PC de Rémi (compilations, sans root) : clé et adresse chez le gardien,
+#       clé d'hôte relevée, et la ligne authorized_keys À POSER CÔTÉ PC, affichée.
+#       Deux passages de la même commande : le premier finit en ✘ tant que la
+#       session du PC n'a pas posé la ligne ;
 #    8. GitHub (QUESTION 2 : une clé publique à coller, le script attend seul) ;
 #    9. les services et les timers ; 9 bis : le bac à sable complet (jamais
 #       le mode « imbriqué », qui laisserait Claude en sortir) ;
@@ -986,6 +991,77 @@ poser_toca() {
   exit "$fait"
 }
 
+# ---------- 7 quater. Le conteneur build du PC (--build <IPv4 du PC>) ----------
+
+# Décision de Rémi du 17 décembre 2026 : les agents compilent et testent dans le
+# conteneur Incus « build » du PC gaming, par le gardien des clés (atelier-build),
+# SANS root. L'hôte Proxmox n'atteint pas le PC : cette étape ne touche qu'à
+# l'atelier (clé, adresse et clé d'hôte chez le gardien) et AFFICHE la ligne
+# authorized_keys que la session du PC pose (deploy/pc-build/installer-build.sh
+# poser-cle). Seulement avec --build : une relance ordinaire ne recrée pas un
+# accès révoqué. Ce que l'étape garantit :
+#   - l'adresse du PC est une IPv4 de réseau local (ni Tailscale, ni boucle) ;
+#   - la ligne porte restrict, from=<IPv4 de l'atelier> et la seule commande
+#     forcée build-atelier : jamais de shell, jamais root ;
+#   - la clé d'hôte du PC est relevée UNE fois (ssh-keyscan depuis l'atelier : le
+#     premier contact se fait sur la foi du réseau local ; l'empreinte est
+#     affichée pour la comparer à celle d'installer-build.sh) et n'est plus jamais
+#     remplacée par cette étape.
+BUILD_IP=""
+BUILD_PORT=22022
+BUILD_COMMANDE=/usr/local/sbin/build-atelier
+
+# IPv4 d'un réseau local : privée, mais ni Tailscale, ni boucle, ni lien local.
+ipv4_lan() {
+  local a
+  ipv4_privee "$1" || return 1
+  IFS=. read -r a _ _ _ <<<"$1"
+  [ "$a" != 127 ] && [ "$a" != 169 ] && [ "$a" != 100 ]
+}
+
+poser_build() {
+  local ip_atelier pub ligne rep rc fait=3 hote
+  ipv4_lan "$BUILD_IP" || echec "--build : « $BUILD_IP » n'est pas l'IPv4 du PC sur le réseau local (192.168.x.x, 10.x.x.x ou 172.16-31.x.x)."
+  ip_atelier="$(dans ip -4 -o addr show dev eth0 </dev/null 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1 || true)"
+  ipv4_lan "$ip_atelier" || echec "Adresse de l'atelier sur le réseau local (eth0) absente ou invalide : rien n'est autorisé."
+  [ "$ip_atelier" != "$BUILD_IP" ] || echec "--build : c'est l'adresse de l'atelier, pas celle du PC."
+  info "atelier : $ip_atelier (eth0) ; PC : $BUILD_IP, port $BUILD_PORT. Si le bail DHCP de l'atelier change, relance creer.sh --build et repose la ligne côté PC."
+  pub="$(cle_atelier atelier-build atelier-build)" || echec "Clé atelier-build introuvable ou invalide."
+  rep="$(printf '%s %s\n' "$BUILD_IP" "$BUILD_PORT" |
+    pct exec "$CTID" -- runuser -u atelier-cles -- sh -c "$POSER_LIGNE" sh /var/lib/atelier-cles/build-adresse '.' 600)" || exit 1
+  rc=0
+  annoncer "$rep" "atelier : adresse du PC ($BUILD_IP:$BUILD_PORT)" || rc=$?
+  [ "$rc" = 1 ] && exit 1
+  [ "$rc" = 0 ] && fait=0
+  # Toujours affichée : c'est ce que la session du PC pose (clé publique seulement).
+  ligne="restrict,from=\"$ip_atelier\",command=\"$BUILD_COMMANDE\" $pub atelier-build"
+  info "Ligne à poser côté PC (la session du PC la passe, entre apostrophes, à : installer-build.sh poser-cle) :"
+  printf '%s\n' "$ligne"
+  if dans cat "$SSH_CLES/known_hosts" </dev/null 2>/dev/null | grep -q '^build '; then
+    deja "atelier : clé d'hôte de build (jamais remplacée ici : voir le README si le PC est réinstallé)"
+  else
+    # Le relevé est une donnée : une ligne « <adresse> ssh-ed25519 <clé> », validée, jamais évaluée.
+    hote="$(pct exec "$CTID" -- runuser -u atelier-cles -- ssh-keyscan -T 5 -t ed25519 -p "$BUILD_PORT" "$BUILD_IP" </dev/null 2>/dev/null |
+      awk 'NF == 3 && $2 == "ssh-ed25519" {print $2 " " $3; exit}' || true)"
+    [ -n "$hote" ] ||
+      echec "Aucune clé d'hôte sur $BUILD_IP:$BUILD_PORT : la session du PC lance installer-build.sh installer $BUILD_IP (sshd, proxy), le pare-feu du PC doit laisser entrer le port $BUILD_PORT. Puis relance cette même commande."
+    cle_valide "$hote" || echec "Clé d'hôte relevée illisible : rien n'est noté."
+    hote="$(cle_nue "$hote")"
+    info "empreinte relevée sur le PC (à comparer à celle d'installer-build.sh) : $(printf 'build %s\n' "$hote" | ssh-keygen -l -f - 2>/dev/null || echo illisible)"
+    rep="$(printf 'build %s\n' "$hote" |
+      pct exec "$CTID" -- runuser -u atelier-cles -- sh -c "$POSER_LIGNE" sh "$SSH_CLES/known_hosts" '^build ' 644)" || exit 1
+    rc=0
+    annoncer "$rep" "atelier : clé d'hôte de build" || rc=$?
+    [ "$rc" = 1 ] && exit 1
+    [ "$rc" = 0 ] && fait=0
+  fi
+  # Essai réel, depuis le compte atelier : il ne passe que si la ligne est posée côté PC.
+  sous_atelier /usr/local/bin/atelier-build status </dev/null >/dev/null 2>&1 ||
+    echec "atelier-build status ne répond pas : la ligne ci-dessus est-elle posée côté PC (installer-build.sh poser-cle) ? Son from= doit être l'adresse actuelle de l'atelier. Puis relance cette même commande."
+  ok "atelier-build status répond"
+  exit "$fait"
+}
+
 # ---------- 8. GitHub ----------
 
 # Accès en ÉCRITURE de la clé de déploiement : `git push --dry-run` d'un dépôt
@@ -1166,7 +1242,8 @@ main() {
       --commit) COMMIT="${2:-}" && shift ;;
       --sans-terminal) SANS_TERMINAL=1 ;;
       --toca) TOCA_CTID="${2:-}" && shift ;;
-      *) die "Option inconnue : $1 (--commit <empreinte>, --sans-terminal et --toca <n°> existent)." ;;
+      --build) [ -n "${2:-}" ] || die "--build demande l'IPv4 du PC."; BUILD_IP="$2" && shift ;;
+      *) die "Option inconnue : $1 (--commit <empreinte>, --sans-terminal, --toca <n°> et --build <IP du PC> existent)." ;;
     esac
     shift
   done
@@ -1187,6 +1264,7 @@ main() {
   etape 7 "Clés SSH vers dashu et la mémoire" poser_cles 3 4 5
   etape 7b "Le code du portfolio (clé atelier-portfolio-git)" poser_portfolio 3 4
   [ -z "$TOCA_CTID" ] || etape 7c "Le conteneur toca ($TOCA_CTID, shell root par le gardien)" poser_toca 3
+  [ -z "$BUILD_IP" ] || etape 7d "Le conteneur build du PC ($BUILD_IP, utilisateur sans root, par le gardien)" poser_build 3
   etape 8 "GitHub (clé de déploiement)" configurer_github 3
   etape 9 "Services" configurer_services 3
   etape 9b "Bac à sable" verifier_bac_a_sable 3

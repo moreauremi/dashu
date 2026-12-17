@@ -4838,6 +4838,19 @@ runuser_cmd() { # runuser_cmd <ctid> -u <utilisateur> -- <commande…>
       exit $?
       ;;
     claude) [ ! -f "$ST/non-connecte" ]; exit $? ;; # claude auth status
+    # Le sshd du PC (conteneur build) : fermé, ou une clé d'hôte (un relevé par appel).
+    ssh-keyscan)
+      [ ! -f "$ST/build-sshd-ferme" ] || exit 1
+      echo "# 192.168.1.76:22022 SSH-2.0-OpenSSH_10.0"
+      if [ -f "$ST/build-hote-autre" ]; then
+        echo "[192.168.1.76]:22022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf"
+      else
+        echo "[192.168.1.76]:22022 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+      fi
+      exit 0
+      ;;
+    # atelier-build status ne passe que si le PC a la ligne authorized_keys.
+    /usr/local/bin/atelier-build) [ ! -f "$ST/build-sans-cle" ]; exit $? ;;
     /usr/local/bin/atelier-*) exit 0 ;;
   esac
   echo "faux pct : commande runuser non prévue : $*" >&2
@@ -5563,6 +5576,65 @@ section_creer() {
   toca_refuse "numéro de l'atelier"
   ARGS_CREER=()
   ok "--toca : autre nom, privilégié, montage, lxc.*, deux interfaces, sans firewall=1, DHCP, DNS privé ou absent, pare-feu de Proxmox coupé, Tailscale, pare-feu sans effet, numéro de l'atelier : ✘ 7c, aucune clé"
+
+  # -------- build (--build 192.168.1.76, décision de Rémi du 17 décembre 2026) : seulement sur demande, en deux passages.
+  nouvel_etat sans-build
+  lancer_creer "$ST"
+  absent "$SORTIE" "7d." "sans --build"
+  [ ! -e "$ST/ct-123/var/lib/atelier-cles/build-adresse" ] || fail "sans --build : le PC est noté"
+  ARGS_CREER=(--build 192.168.1.76)
+  local BH="ct-123/var/lib/atelier-cles/ssh/known_hosts" BL='^restrict,from="192\.168\.1\.40",command="/usr/local/sbin/build-atelier" ssh-ed25519 [A-Za-z0-9+/]+ atelier-build$'
+  # Premier passage : le sshd du PC n'est pas prêt. ✘ 7d, la ligne à poser est affichée, l'adresse notée, aucune clé d'hôte.
+  nouvel_etat build
+  : > "$ST/build-sshd-ferme"
+  lancer_creer "$ST"
+  [ "$CODE" != 0 ] || fail "build, sshd absent : creer.sh doit finir en erreur"
+  recap_ko 7d
+  contient "$SORTIE" "Aucune clé d'hôte sur 192.168.1.76:22022" "build, sshd absent"
+  [ "$(grep -cE "$BL" <<< "$SORTIE")" = 1 ] || fail "build : une seule ligne authorized_keys attendue à l'écran : $SORTIE"
+  [ "$(cat "$ST/ct-123/var/lib/atelier-cles/build-adresse")" = "192.168.1.76 22022" ] || fail "build : adresse non notée"
+  ! grep -q '^build ' "$ST/$BH" 2> /dev/null || fail "build : une clé d'hôte est notée sans réponse du PC"
+  # Deuxième : le sshd répond, la ligne n'est pas encore posée côté PC. La clé d'hôte est notée, ✘ 7d.
+  rm -f "$ST/build-sshd-ferme"
+  : > "$ST/build-sans-cle"
+  lancer_creer "$ST"
+  [ "$CODE" != 0 ] || fail "build, ligne non posée : creer.sh doit finir en erreur"
+  recap_ko 7d
+  contient "$SORTIE" "atelier-build status ne répond pas" "build, ligne non posée"
+  contient "$SORTIE" "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" "build : empreinte affichée"
+  [ "$(lignes_cle '^build ssh-ed25519 ' "$ST/$BH")" = 1 ] || fail "build : une clé d'hôte attendue"
+  # Troisième : la ligne est posée côté PC. ✔ 7d, code 0.
+  rm -f "$ST/build-sans-cle"
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "build, ligne posée : code $CODE : $SORTIE"
+  grep -qE '✔ 7d\. ' <<< "$SORTIE" || fail "build : 7d attendu en ✔ : $SORTIE"
+  # Relance : rien ne change, et une clé d'hôte déjà notée n'est jamais remplacée (PC réinstallé : geste de Rémi).
+  : > "$ST/build-hote-autre"
+  lancer_creer "$ST"
+  [ "$CODE" = 0 ] || fail "build, relance : code $CODE : $SORTIE"
+  grep -qE '✔ 7d\. .*\(déjà fait\)' <<< "$SORTIE" || fail "build, relance : déjà fait attendu : $SORTIE"
+  [ "$(lignes_cle '^build ssh-ed25519 ' "$ST/$BH")" = 1 ] && grep -q 'IOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' "$ST/$BH" ||
+    fail "build, relance : la clé d'hôte notée a changé : $(cat "$ST/$BH")"
+  [ "$(compte 'ssh-keygen atelier-build')" = 1 ] || fail "build : la clé atelier-build doit être créée une seule fois"
+  ok "--build : clé et adresse chez le gardien, ligne restrict,from=,command= affichée, clé d'hôte relevée une fois (empreinte affichée) et jamais remplacée ; ✘ 7d tant que le PC n'a pas la ligne, ✔ ensuite, relance sans changement"
+
+  # Adresse du PC refusée : ✘ 7d, rien n'est noté. Sans valeur : refus net.
+  local mauvaise
+  for mauvaise in 8.8.8.8 100.64.0.5 127.0.0.1 169.254.1.1 192.168.1.40 192.168.1.999 'x; id'; do
+    ARGS_CREER=(--build "$mauvaise")
+    nouvel_etat build-ko
+    lancer_creer "$ST"
+    [ "$CODE" != 0 ] || fail "build « $mauvaise » : creer.sh doit finir en erreur"
+    recap_ko 7d
+    [ ! -e "$ST/ct-123/var/lib/atelier-cles/build-adresse" ] || fail "build « $mauvaise » : une adresse est notée"
+  done
+  ARGS_CREER=(--build)
+  nouvel_etat build-ko
+  lancer_creer "$ST"
+  [ "$CODE" != 0 ] || fail "--build sans adresse : creer.sh doit finir en erreur"
+  contient "$SORTIE" "demande l'IPv4 du PC" "--build sans adresse"
+  ARGS_CREER=()
+  ok "--build : adresse hors réseau local (publique, Tailscale, boucle, lien local, celle de l'atelier, illisible) refusée en ✘ 7d ; sans adresse : refus net"
 
   # -------- Code de sortie non nul s'il reste un ✘ : déjà vu ci-dessus ; une étape qui n'a pas abouti saute les suivantes.
   nouvel_etat conteneur-prive

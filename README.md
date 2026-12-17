@@ -1298,6 +1298,35 @@ L'étape `7c` vérifie le conteneur (nom `toca`, sinon rien : une faute de numé
 
 Au pire (si Claude était détourné) : root dans toca (la maquette, ses données, la clé de l'API d'IA, une sortie vers Internet sans filtre, donc aussi pour ce que Claude lit dans le bac à sable : code, notes de la mémoire). Rien vers le réseau local, le tailnet ni l'hôte ; rien vers l'atelier, que toca ne peut pas joindre.
 
+**Le conteneur build (le PC gaming)** (décision de Rémi du 17 décembre 2026). Les compilations et les tests de l'atelier (4 cœurs, une dizaine d'agents) tournent dans le conteneur Incus `build` du PC de Rémi (Fedora, 12 fils ; dashu froid : 2 min 34 s, contre 18 min 35 s dans l'atelier, mesures de la session du PC). Même mécanique que toca, **mais sans root** : `atelier-build status`, `atelier-build exec` (le script `/srv/atelier/cache/build/commande.sh`, 1 Mio au plus, lancé sous bash par l'utilisateur `atelier` du conteneur, dans `/home/atelier/travail`, 14 minutes au plus ; la fin de la sortie, 200 Kio, et le code reviennent) et `atelier-build envoyer` (`/srv/atelier/cache/build/envoi/` copié dans `/home/atelier/travail`, 64 Mio au plus, fichiers et dossiers seulement). Les bornes et le nettoyage de la sortie sont ceux de toca (même code dans le gardien) ; les chemins sont fixes, jamais en argument.
+
+- **Clé** `atelier-build` chez le gardien (Claude ne la lit pas), autorisée dans `/home/atelier/.ssh/authorized_keys` du conteneur avec `restrict,from="<IPv4 de l'atelier sur le réseau local>",command="/usr/local/sbin/build-atelier"` : ni pty, ni redirection, **et la commande forcée** `build-atelier` (`deploy/pc-build/`) ne laisse passer que les mots `status`, `exec` et `envoyer`, qu'elle borne et vérifie une seconde fois (liens, chemins absolus ou `..`, tailles). Pas de root, pas de `sudo`, pas de shell.
+- **Isolation côté PC** : le conteneur n'a aucun accès aux fichiers du PC ; l'ACL Incus `build-sortie` lui interdit le réseau local (192.168/16, 172.16/12) et Tailscale (100.64/10), pas Internet (apt, crates.io, npm). `sshd` n'y accepte que l'utilisateur `atelier`, par clé (`/etc/ssh/sshd_config.d/10-atelier-build.conf`). Le PC n'est pas dans Tailscale : l'atelier le joint par le **réseau local**, sur `<IP du PC>:22022`, un périphérique `proxy` d'Incus (`nat=true`, pour que `from=` voie l'adresse de l'atelier) vers le `sshd` du conteneur (IP fixe).
+- **Clé d'hôte** : relevée **une fois** par `creer.sh --build` (`ssh-keyscan` depuis l'atelier : le premier contact se fait sur la foi du réseau local ; l'empreinte est affichée, et `installer-build.sh` affiche la même, à comparer), puis notée sous le nom `build` et jamais remplacée par `creer.sh`. Si le PC est réinstallé : en root dans l'atelier (`pct enter 123`), `sed -i '/^build /d' /var/lib/atelier-cles/ssh/known_hosts`, puis la commande ci-dessous.
+
+Gestes, dans cet ordre (une session de Claude sur le PC fait la 1 et la 3, sans `sudo`) :
+
+1. **Côté PC** : `deploy/pc-build/installer-build.sh installer 192.168.1.76` (sshd, utilisateur `atelier`, la commande forcée, IP fixe du conteneur, proxy ; chaque étape dit « déjà fait » si elle l'est).
+2. **Sur l'hôte Proxmox**, avec `C` = un commit relu de `v1` qui contient ce travail :
+
+```bash
+C=<empreinte complète du commit relu>
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier/creer.sh" | bash -s -- --commit "$C" --build 192.168.1.76
+```
+
+L'étape `7d` génère la clé chez le gardien, note l'adresse du PC (`build-adresse` : `192.168.1.76 22022`), **affiche la ligne authorized_keys à poser côté PC**, relève la clé d'hôte, puis essaie `atelier-build status`. **Le premier passage finit en ✘ 7d** (le PC n'a pas encore la ligne) : c'est voulu, le message le dit.
+
+3. **Côté PC** : `deploy/pc-build/installer-build.sh poser-cle '<la ligne affichée>'` (une seule ligne de cette forme exacte, sinon refusée ; elle devient la seule ligne du fichier).
+4. **Relance** de la même commande de l'étape 2 : `7d` en ✔, `atelier-build status` répond (« source vue : » donne l'adresse de l'atelier).
+
+L'atelier a son adresse par DHCP : réserve-la dans ta box, comme celle du PC (192.168.1.76, MAC `9c:6b:00:10:43:63`). Si elle change, `from=` refuse l'atelier (sans danger) jusqu'à une relance de l'étape 2 et une nouvelle pose de la ligne (3).
+
+**Révocation** : côté PC, `installer-build.sh retirer-cle` (l'atelier n'entre plus) ou `installer-build.sh retirer` (aussi le proxy) ; côté atelier, en root : `rm /var/lib/atelier-cles/ssh/atelier-build* /var/lib/atelier-cles/build-adresse`. Une relance ordinaire de `creer.sh` (sans `--build`) ne recrée rien.
+
+**À vérifier sur place** (non essayé : ni Incus ni le PC là où ce travail a été écrit) : (1) que `nat=true` accepte ce proxy (IP fixe du conteneur, adresse d'écoute non joker) et que `incus config device override build eth0 ipv4.address=…` s'applique sans redémarrer le conteneur ; (2) que **firewalld de Fedora laisse passer** le trafic du réseau local vers `incusbr0` (la zone `trusted` de `incusbr0` ne suffit peut-être pas : un geste de Rémi avec mot de passe, par exemple une politique firewalld de la zone du port Ethernet vers `trusted`) ; (3) que le port 22022 est ouvert en entrée (zone par défaut `FedoraWorkstation` : 1025-65535 ouverts, non vérifié) ; (4) qu'un compte au mot de passe verrouillé peut ouvrir une session par clé (`UsePAM yes` de Debian). Le test décisif est `atelier-build status`, qui rend l'adresse vue par `sshd` : si la connexion est refusée, `from=` voit une autre adresse que celle de l'atelier (c'est alors `nat` ou firewalld) ; l'accès reste fermé, jamais ouvert. Sans `nat`, le proxy d'Incus montrerait `127.0.0.1` à `sshd` et `from=` ne vaudrait plus rien : seule la clé protégerait ; ce repli n'est pas écrit, à décider avec Rémi.
+
+Au pire (si Claude était détourné) : l'utilisateur `atelier` du conteneur `build` (son code, ses fichiers, Internet sans filtre depuis ce conteneur, donc aussi pour ce que Claude lit dans le bac à sable : code, notes de la mémoire). Pas root, rien vers le réseau local, le tailnet ni le PC.
+
 **Réseaux sociaux** (décision de Rémi du 17 décembre 2026 : API officielle de Meta, Face ID à chaque publication). Claude lit les statistiques et les commentaires du compte Instagram professionnel et de la page Facebook de Dashu, prépare une publication (une image JPEG et son texte) et demande à la publier ; **rien ne part sans ton Face ID**, et seul le fichier dont tu as validé l'empreinte part. Le jeton de la page reste chez le gardien des clés (`/var/lib/atelier-cles/meta-token`, 0600) : Claude ne le lit jamais. Cinq formes, sans paramètre :
 
 - `atelier-social etat` : le jeton est-il là, et accepté par Meta ? (page et compte Instagram reliés, lus sur `/me`) ;
