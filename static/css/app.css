@@ -8532,6 +8532,12 @@ ol.setup-hint {
   scale: none;
 }
 
+/* Le rond du balayage d'espace (.swipe-hint) est créé dans <body>, hors de
+   .app : le sélecteur .app[data-motion] * ne l'atteint pas. */
+html:has(.app[data-motion="reduced"]) .swipe-hint {
+  transition: none;
+}
+
 /* Le voile d'une fenêtre est un pseudo-élément ::backdrop : le sélecteur * ne
    l'atteint pas. */
 @media (prefers-reduced-motion: reduce) {
