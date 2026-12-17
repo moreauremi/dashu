@@ -1,3 +1,5 @@
+import { navOpens, navStarts, navStep } from "./geste.js";
+
 // Comportements communs à toutes les pages de dashu.
 //
 // Ce fichier est chargé une seule fois. htmx (hx-boost) remplace ensuite le
@@ -251,6 +253,51 @@
     app.toggleAttribute("data-nav-open", open);
     $("[data-nav-toggle]")?.setAttribute("aria-expanded", String(open));
   }
+
+  // Glissé du bord gauche : dans l'app installée, le tiroir suit le doigt, puis
+  // s'ouvre ou se referme au relâché (décision : geste.js, testée). --nav-p, de 0
+  // à 1, passe par une feuille de style adoptée (la CSP interdit style="").
+  const navSheet = new CSSStyleSheet();
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, navSheet];
+  let navTouch = null;
+
+  document.addEventListener(
+    "touchstart",
+    (event) => {
+      const t = event.touches[0];
+      const app = $("#app");
+      navTouch = null;
+      if (event.touches.length !== 1 || !navStarts(t.clientX, standalone)) return;
+      if (!matchMedia("(max-width: 860px)").matches || !app || app.hasAttribute("data-nav-open")) return;
+      if ($(".editor-page") || bar()?.open) return;
+      navTouch = { x: t.clientX, y: t.clientY, mode: "wait", progress: 0, width: $(".sidebar")?.offsetWidth || 280 };
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (event) => {
+      if (!navTouch) return;
+      const t = event.touches[0];
+      const step = navStep(navTouch.mode, t.clientX - navTouch.x, t.clientY - navTouch.y, navTouch.width);
+      if (step.mode === "drag" && navTouch.mode !== "drag") $("#app")?.setAttribute("data-nav-drag", "");
+      Object.assign(navTouch, step);
+      if (step.mode === "drag") navSheet.replaceSync(`#app { --nav-p: ${step.progress}; }`);
+    },
+    { passive: true },
+  );
+
+  const endNavTouch = () => {
+    if (navTouch?.mode === "drag") {
+      $("#app")?.removeAttribute("data-nav-drag");
+      setNav(navOpens(navTouch.progress));
+      navSheet.replaceSync("");
+    }
+    navTouch = null;
+  };
+  document.addEventListener("touchend", endNavTouch, { passive: true });
+  document.addEventListener("touchcancel", endNavTouch, { passive: true });
 
   // ------------------------------------------------- Espaces : île et balayage
   //

@@ -111,6 +111,8 @@ jobs:
       # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
       - name: Test JS des liens de l'éditeur
         run: node tests/js/wikilinks.mjs
+      - name: Test JS du glissé du bord gauche
+        run: node tests/js/geste.mjs
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).

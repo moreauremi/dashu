@@ -8341,12 +8341,36 @@ ol.setup-hint {
     visibility: visible;
   }
 
-  .app[data-nav-open] .scrim {
+  /* Le voile s'efface avec le tiroir au lieu d'apparaître d'un coup. */
+  .scrim {
     position: fixed;
     inset: 0;
     z-index: 30;
     display: block;
     background: rgb(0 0 0 / 0.5);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--enter) var(--ease), visibility var(--enter);
+  }
+
+  .app[data-nav-open] .scrim {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  /* Glissé du bord gauche (app.js, geste.js) : le tiroir et le voile suivent le
+     doigt (--nav-p, de 0 à 1) sans transition ; au relâché la transition
+     reprend de cette position vers l'état final. */
+  .app[data-nav-drag] .sidebar {
+    translate: calc((var(--nav-p) - 1) * 100%) 0;
+    visibility: visible;
+    transition: none;
+  }
+
+  .app[data-nav-drag] .scrim {
+    opacity: var(--nav-p);
+    visibility: visible;
+    transition: none;
   }
 
   .main {
