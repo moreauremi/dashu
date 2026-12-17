@@ -105,6 +105,18 @@ install_scripts() {
     mv -f "/usr/local/sbin/.$script.new" "/usr/local/sbin/$script"
   done
   chemin_root
+  reglage_journald "$1"
+}
+
+# Durée de garde des journaux (page Confidentialité : 14 jours), avec les
+# scripts : dossier deploy/lxc en argument. Journald ne redémarre que si le
+# réglage change ; un échec ne bloque pas la mise à jour.
+reglage_journald() {
+  local dst=/etc/systemd/journald.conf.d/dashu.conf
+  cmp -s "$1/journald-dashu.conf" "$dst" && return 0
+  install -d /etc/systemd/journald.conf.d
+  install -m 644 "$1/journald-dashu.conf" "$dst"
+  systemctl restart systemd-journald || echo "journald ne redémarre pas : la durée des journaux sera prise au prochain démarrage."
 }
 
 # Remplace le binaire en service par celui donné, après un instantané de la

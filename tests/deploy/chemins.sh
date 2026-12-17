@@ -77,6 +77,14 @@ for installeur in deploy/lxc/dashu-update deploy/lxc/install.sh; do
     fail "$installeur n'installe plus toutes les commandes dashu-*"
 done
 
+# La page Confidentialité promet des journaux gardés 14 jours : le réglage
+# de journald existe et les deux installeurs le posent.
+grep -qx 'MaxRetentionSec=14day' deploy/lxc/journald-dashu.conf || fail "journald-dashu.conf ne règle plus MaxRetentionSec=14day"
+for installeur in deploy/lxc/dashu-update deploy/lxc/install.sh; do
+  grep -q 'journald-dashu.conf' "$installeur" || fail "$installeur ne pose plus le réglage de journald"
+done
+grep -q '14 jours' templates/confidentialite.html || fail "la page Confidentialité ne dit plus 14 jours"
+
 # Même chose pour la mémoire : memoire-* exécutables, sans extension, en bash ;
 # tout ce qui n'est pas une commande a une extension (ou est install.sh) ; et
 # les deux installeurs prennent bien tout memoire-* du dossier.

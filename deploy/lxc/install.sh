@@ -517,6 +517,16 @@ installer_scripts() {
   chemin_root
 }
 
+# Durée de garde des journaux (page Confidentialité : 14 jours). Journald ne
+# redémarre que si le réglage change ; un échec ne bloque pas l'installation.
+reglage_journald() {
+  local dst=/etc/systemd/journald.conf.d/dashu.conf
+  cmp -s "$1/journald-dashu.conf" "$dst" && return 0
+  install -d /etc/systemd/journald.conf.d
+  install -m 644 "$1/journald-dashu.conf" "$dst"
+  systemctl restart systemd-journald || warn "journald ne redémarre pas : la durée des journaux sera prise au prochain démarrage."
+}
+
 installer_services() {
   say "Services"
   local d="$SHARE/deploy/lxc"
@@ -525,6 +535,7 @@ installer_services() {
   install -d /etc/systemd/system/dashu.service.d
   install -m 644 "$d/hardening.conf" /etc/systemd/system/dashu.service.d/
   installer_scripts
+  reglage_journald "$d"
   systemctl daemon-reload
   systemctl enable dashu dashu-backup.timer >/dev/null 2>&1
   systemctl start dashu-backup.timer

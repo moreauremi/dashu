@@ -166,6 +166,8 @@ grep -qx 'FILES_DIR=/srv/dashu/fichiers' /etc/dashu/dashu.env || fail "fichiers 
 systemctl is-active --quiet dashu-worker || fail "service de conversion arrêté"
 systemctl is-enabled --quiet dashu-backup.timer || fail "sauvegarde nocturne non programmée"
 [ "$(cat /etc/dashu/source)" = binaire ] || fail "mode de mise à jour"
+# Page Confidentialité : « journaux techniques : 14 jours ».
+grep -qx 'MaxRetentionSec=14day' /etc/systemd/journald.conf.d/dashu.conf || fail "durée des journaux (journald) non réglée par install.sh"
 for s in dashu-update dashu-backup dashu-restore dashu-admin dashu-compte dashu-quota dashu-tools dashu-validation; do
   [ -x "/usr/local/sbin/$s" ] || fail "$s non installé"
 done
@@ -204,12 +206,15 @@ if dashu-update >"$TMP/maj.log" 2>&1; then fail "une archive abîmée est passé
 grep -q "ne correspond pas à son empreinte" "$TMP/maj.log" || fail "message de l'archive abîmée"
 [ "$(dashu version)" = "$VERSION" ] || fail "la version a changé malgré l'archive abîmée"
 
-# Nouvelle version : installée, notée, dashu répond.
+# Nouvelle version : installée, notée, dashu répond ; le réglage de journald
+# (retiré d'abord) revient.
+rm -f /etc/systemd/journald.conf.d/dashu.conf
 publier "$TMP/nouvelle.tar.gz"
 dashu-update | tee "$TMP/maj.log"
 grep -q "Mise à jour terminée" "$TMP/maj.log" || fail "mise à jour"
 [ "$(dashu version)" = "dashu 9.9.9 essai" ] || fail "nouvelle version non installée"
 [ "$(cat /etc/dashu/deployed-commit)" = essai ] || fail "deployed-commit"
+grep -qx 'MaxRetentionSec=14day' /etc/systemd/journald.conf.d/dashu.conf || fail "durée des journaux (journald) non remise par dashu-update"
 connexion "$EMAIL" "$MDP" || fail "connexion après la mise à jour"
 
 # Version qui ne démarre pas : retour à la précédente, base comprise.
