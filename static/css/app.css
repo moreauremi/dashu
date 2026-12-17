@@ -9316,6 +9316,41 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
   gap: 16px;
 }
 
+.mem-agents {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mem-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.mem-agent p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.mem-agent-title {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.mem-agent-note {
+  color: var(--text-2);
+}
+
 .mem-quota {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));

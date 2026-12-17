@@ -27,6 +27,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::client::{self, Memoire, MemoireError, RunFilters};
+use super::equipe;
 use super::historique;
 use super::locataire::{locataire_du_compte, supprimer_du_compte};
 use super::modele::{
@@ -1168,6 +1169,23 @@ struct TeamPage {
     /// Les notes `equipe` et `erreurs` en HTML ; `None` : la note n'existe pas.
     equipe: Option<String>,
     erreurs: Option<String>,
+    agents: Vec<AgentCard>,
+}
+
+/// La carte d'un agent : son carnet, sa dernière activité et sa dernière note.
+struct AgentCard {
+    href: String,
+    title: String,
+    /// « 17 déc. » ; `None` : aucune activité vue.
+    activity: Option<String>,
+    last_note: Option<AgentNote>,
+    /// Nombre de notes de travail.
+    notes: usize,
+}
+
+struct AgentNote {
+    href: String,
+    title: String,
 }
 
 /// Une note en HTML, ou `None` si elle n'existe pas (état vide, pas une erreur).
@@ -1187,17 +1205,33 @@ pub async fn equipe(
     State(state): State<AppState>,
 ) -> AppResult<Response> {
     let (ctx, memoire) = entered!(state, ctx, reserve);
-    let (equipe, erreurs, banner) = tokio::join!(
+    let (equipe, erreurs, notes, banner) = tokio::join!(
         note_ou_vide(&memoire, "equipe"),
         note_ou_vide(&memoire, "erreurs"),
+        memoire.notes("", None, Some(equipe::TAG)),
         banner(&memoire)
     );
-    let (equipe, erreurs) = match (equipe, erreurs) {
-        (Ok(equipe), Ok(erreurs)) => (equipe, erreurs),
-        (Err(error), _) | (_, Err(error)) => {
+    let (equipe, erreurs, notes) = match (equipe, erreurs, notes) {
+        (Ok(equipe), Ok(erreurs), Ok(notes)) => (equipe, erreurs, notes),
+        (Err(error), ..) | (_, Err(error), _) | (.., Err(error)) => {
             return error_page(&ctx, "equipe", &error, false).await;
         }
     };
+    let mut rangees = equipe::carnets(&notes);
+    equipe::trier(&mut rangees);
+    let agents = rangees
+        .iter()
+        .map(|a| AgentCard {
+            href: format!("{NOTE_BASE}/{}", a.carnet.slug),
+            title: a.carnet.title.clone(),
+            activity: a.derniere_activite().map(iso_label),
+            last_note: a.derniere_note().map(|n| AgentNote {
+                href: format!("{NOTE_BASE}/{}", n.slug),
+                title: n.title.clone(),
+            }),
+            notes: a.travail.len(),
+        })
+        .collect();
     Ok(web::html(TeamPage {
         shell: ctx.shell(TOOL).await?,
         current: "equipe",
@@ -1205,6 +1239,7 @@ pub async fn equipe(
         locataire: false,
         equipe,
         erreurs,
+        agents,
     }))
 }
 

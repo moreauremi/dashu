@@ -20,6 +20,36 @@ pub struct Carnet<'a> {
     pub travail: Vec<&'a NoteResume>,
 }
 
+impl Carnet<'_> {
+    /// Sa note de travail la plus récemment modifiée : le meilleur indice
+    /// lisible de ce qu'il fait (rien ne dit que c'est « en cours »).
+    pub fn derniere_note(&self) -> Option<&NoteResume> {
+        self.travail
+            .iter()
+            .copied()
+            .max_by(|a, b| a.updated.cmp(&b.updated).then_with(|| b.slug.cmp(&a.slug)))
+    }
+
+    /// La date de sa dernière modification, carnet compris (ISO, comme le
+    /// service la donne) ; `None` si aucune note ne porte de date.
+    pub fn derniere_activite(&self) -> Option<&str> {
+        std::iter::once(self.carnet)
+            .chain(self.travail.iter().copied())
+            .map(|n| n.updated.as_str())
+            .filter(|u| !u.is_empty())
+            .max()
+    }
+}
+
+/// Les plus récemment actifs d'abord, puis ceux sans activité vue, par slug.
+pub fn trier(agents: &mut [Carnet<'_>]) {
+    agents.sort_by(|a, b| {
+        b.derniere_activite()
+            .cmp(&a.derniere_activite())
+            .then_with(|| a.carnet.slug.cmp(&b.carnet.slug))
+    });
+}
+
 /// Range les notes `equipe` par agent. Un carnet est une note taguée
 /// `equipe`, au slug `agent-…`, qu'aucune autre note du groupe ne précède
 /// (`slug + "-"` en préfixe) ; les autres sont des notes de travail, rangées
@@ -86,6 +116,37 @@ mod tests {
             updated: String::new(),
             snippet: None,
         }
+    }
+
+    fn datee(slug: &str, updated: &str) -> NoteResume {
+        NoteResume {
+            updated: updated.to_string(),
+            ..note(slug, &["equipe"])
+        }
+    }
+
+    #[test]
+    fn activite_derniere_note_et_ordre() {
+        let notes = [
+            datee("agent-a-b", "2026-12-10"),
+            datee("agent-a-b-vieille", "2026-12-11"),
+            datee("agent-a-b-recente", "2026-12-15"),
+            datee("agent-c-d", "2026-12-17"), // carnet seul, le plus récent
+            datee("agent-e-f", ""),           // aucune date : en dernier
+            datee("agent-a-a", ""),
+        ];
+        let mut agents = carnets(&notes);
+        trier(&mut agents);
+        let ordre: Vec<&str> = agents.iter().map(|a| a.carnet.slug.as_str()).collect();
+        assert_eq!(ordre, ["agent-c-d", "agent-a-b", "agent-a-a", "agent-e-f"]);
+        assert_eq!(agents[0].derniere_note().map(|n| &n.slug[..]), None);
+        let ab = &agents[1];
+        assert_eq!(ab.derniere_activite(), Some("2026-12-15"));
+        assert_eq!(
+            ab.derniere_note().map(|n| n.slug.as_str()),
+            Some("agent-a-b-recente")
+        );
+        assert_eq!(agents[2].derniere_activite(), None);
     }
 
     #[test]

@@ -6,6 +6,29 @@
 {% include "memoire/_tete.html" %}
 
 <div class="mem-equipe">
+<section class="card" aria-labelledby="eq-agents-title">
+  <div class="card-head">
+    <h2 id="eq-agents-title">{{ agents.len() }} agent{% if agents.len() > 1 %}s{% endif %}</h2>
+    <a href="/memoire/runs">Tous les runs</a>
+  </div>
+  <div class="card-body">
+    {% if agents.is_empty() %}
+    <p class="empty-state">Aucun carnet d'agent pour l'instant</p>
+    {% else %}
+    <ul class="mem-agents" role="list">
+      {% for agent in agents %}
+      <li class="mem-agent">
+        <a class="mem-agent-title" href="{{ agent.href }}">{{ agent.title }}</a>
+        <p class="muted">{% if let Some(a) = agent.activity %}Dernière activité : {{ a }}{% else %}Aucune activité vue{% endif %}</p>
+        {% if let Some(n) = agent.last_note %}<p class="mem-agent-note">Dernière note : <a href="{{ n.href }}">{{ n.title }}</a></p>{% endif %}
+        <p class="muted">{{ agent.notes }} note{% if agent.notes > 1 %}s{% endif %} de travail</p>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>
+
 <section class="card" aria-labelledby="eq-equipe-title">
   <div class="card-head">
     <h2 id="eq-equipe-title">Fiches, règles et notes de tâche</h2>

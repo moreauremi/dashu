@@ -47,3 +47,65 @@ async fn equipe_montre_la_note_equipe_et_les_erreurs() {
     let r = alice.post("/memoire/equipe", &[("slug", "x")]).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
+
+/// Écrit une note taguée `equipe` (ou sans tag) dont le titre est le H1.
+async fn ecrire_note(reel: &crate::memoire_bout_en_bout::Reel, slug: &str, titre: &str, tag: bool) {
+    let tags: &[&str] = if tag { &["equipe"] } else { &[] };
+    reel.outil(
+        "ecrire",
+        json!({ "slug": slug, "type": "project", "description": "note d'agent",
+                "tags": tags, "body": format!("# {titre}\n\nTexte.\n") }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn equipe_une_carte_par_carnet() {
+    let reel = demarrer().await;
+    ecrire_note(
+        &reel,
+        "agent-aline-bernard",
+        "Aline Bernard, développeuse",
+        true,
+    )
+    .await;
+    ecrire_note(&reel, "agent-aline-bernard-revue", "Revue du lot", true).await;
+    ecrire_note(
+        &reel,
+        "agent-aline-bernard-carnet-x",
+        "Carnet de route",
+        true,
+    )
+    .await;
+    ecrire_note(&reel, "agent-marc-dubois", "Marc Dubois, manager", true).await;
+    // Sans tag : ni carte ni note de travail.
+    ecrire_note(&reel, "agent-zoe-sansetiquette", "Zoé Sansétiquette", false).await;
+    ecrire_note(&reel, "note-quelconque", "Note quelconque", true).await;
+    let app = dashu(&reel, true).await;
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    let page = alice.get("/memoire/equipe").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let body = &page.body;
+    assert_eq!(body.matches(r#"class="mem-agent""#).count(), 2, "{body}");
+    assert!(body.contains("2 agents"));
+    assert!(body.contains(r#"href="/memoire/n/agent-aline-bernard""#));
+    assert!(body.contains("Aline Bernard, développeuse"));
+    assert!(body.contains("2 notes de travail"));
+    assert!(body.contains("Dernière note : "));
+    assert!(body.contains("0 note de travail"));
+    assert!(!body.contains("Zoé Sansétiquette") && !body.contains("Note quelconque"));
+}
+
+#[tokio::test]
+async fn equipe_sans_carnet_est_un_etat_vide() {
+    let reel = demarrer().await;
+    let app = dashu(&reel, true).await;
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    let page = alice.get("/memoire/equipe").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Aucun carnet d'agent pour l'instant"));
+    assert!(page.body.contains("La note equipe n'existe pas"));
+    assert!(page.body.contains("La note erreurs n'existe pas"));
+}
