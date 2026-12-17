@@ -106,6 +106,9 @@ jobs:
       # La disposition du graphe de la mémoire est une fonction pure : testée sans navigateur.
       - name: Test JS de la disposition du graphe
         run: node tests/js/layout.mjs
+      # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
+      - name: Test JS des liens de l'éditeur
+        run: node tests/js/wikilinks.mjs
       - name: cargo clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).

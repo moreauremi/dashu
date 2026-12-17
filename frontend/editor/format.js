@@ -406,9 +406,35 @@ const nodes = {
     }
   },
   text(state, node) {
-    state.text(node.text, !state.inAutolink);
+    if (state.inAutolink) return state.text(node.text, false);
+    // Les `[[liens]]` entre notes gardent leurs crochets ; le reste est échappé comme avant.
+    const esc = state.esc;
+    state.esc = (line, start) => escKeepingWikiLinks((s, at) => esc.call(state, s, at), line, start);
+    try {
+      state.text(node.text, true);
+    } finally {
+      delete state.esc;
+    }
   },
 };
+
+/** `[[Titre]]`, `[[Titre|libellé]]`, `[[Titre#section]]` sur une ligne. Pas suivi de `(` :
+ *  `[[x]](url)` serait relu comme un lien ordinaire. */
+const WIKI_LINK = /\[\[([^\[\]\n]+)\]\](?!\()/g;
+
+/** Échappe une ligne de texte avec `esc`, sauf les crochets des `[[liens]]`
+ *  (leur contenu est échappé : `[[a*b]]` reste du texte). Sans cela l'éditeur
+ *  enregistrait `[[x]]` en `\[\[x\]\]`, que le serveur ne lit pas comme un lien. */
+function escKeepingWikiLinks(esc, line, startOfLine) {
+  let out = "";
+  let last = 0;
+  for (const match of line.matchAll(WIKI_LINK)) {
+    out += esc(line.slice(last, match.index), startOfLine && last === 0);
+    out += `[[${esc(match[1], false)}]]`;
+    last = match.index + match[0].length;
+  }
+  return out + esc(line.slice(last), startOfLine && last === 0);
+}
 
 const marks = {
   em: { open: "*", close: "*", mixable: true, expelEnclosingWhitespace: true },
