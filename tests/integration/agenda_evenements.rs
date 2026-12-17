@@ -643,3 +643,106 @@ async fn google_indisponible_puis_reprise() {
     assert_eq!(dirty, 0);
     assert!(google_id.is_some());
 }
+
+/// La vue `agenda_items` (migration 0042) rend les mêmes lignes que sa
+/// définition d'avant (migration 0020) : cours iCal, cours revenu de Google
+/// (caché), événement supprimé (le cours reparaît), UID voisin (non caché),
+/// autre compte, espace supprimé.
+#[tokio::test]
+async fn la_vue_de_l_agenda_rend_les_memes_lignes_qu_avant() {
+    let app = TestApp::new().await;
+    let _ = app.logged_in(ALICE).await;
+    let _ = app.logged_in(BOB).await;
+    let (alice, bob) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let (ecole, perso, taff) = (
+        app.space_id(ALICE, "ecole").await,
+        app.space_id(ALICE, "perso").await,
+        app.space_id(ALICE, "taff").await,
+    );
+    let db = &app.state.db;
+    for (id, user, space) in [
+        (1, alice, ecole),
+        (2, bob, app.space_id(BOB, "ecole").await),
+    ] {
+        sqlx::query("INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at) VALUES (?, ?, ?, 's', 'https://e.test/a.ics', 0)")
+            .bind(id).bind(user).bind(space).execute(db).await.unwrap();
+    }
+    // Source d'Alice dans un espace supprimé : ses cours disparaissent.
+    sqlx::query("INSERT INTO calendar_sources (id, user_id, space_id, name, ical_url, created_at) VALUES (3, ?, ?, 's', 'https://e.test/b.ics', 0)")
+        .bind(alice).bind(taff).execute(db).await.unwrap();
+    sqlx::query("UPDATE spaces SET deleted_at = 1 WHERE id = ?")
+        .bind(taff)
+        .execute(db)
+        .await
+        .unwrap();
+    // (source, uid) des cours ; l'événement Google d'Alice a l'identifiant g1.
+    let cours = [
+        (1, "plain-1"),        // cours ordinaire
+        (1, "g1@google.com"),  // revenu de Google : caché
+        (1, "g2@google.com"),  // événement supprimé de dashu : visible
+        (1, "g1@GOOGLE.com"),  // casse différente : visible, comme avant
+        (1, "g1"),             // sans suffixe : visible
+        (1, "xg1@google.com"), // identifiant voisin : visible
+        (1, "@google.com"),    // identifiant vide : visible (aucun événement '')
+        (2, "g1@google.com"),  // même UID chez Bob : visible (autre compte)
+        (3, "x@google.com"),   // espace supprimé : absent
+    ];
+    for (n, (source, uid)) in cours.into_iter().enumerate() {
+        sqlx::query("INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at) VALUES (?, ?, ?, '', ?, ?)")
+            .bind(source).bind(uid).bind(format!("{source}:{uid}")).bind(100 + n as i64).bind(200 + n as i64)
+            .execute(db).await.unwrap();
+    }
+    for (user, space, title, google_id, at) in [
+        (alice, perso, "avec Google", Some("g1"), 10),
+        (alice, perso, "sans Google", None, 11),
+        (alice, taff, "dans l'espace supprimé", Some("g3"), 12),
+    ] {
+        sqlx::query("INSERT INTO events (user_id, space_id, title, starts_at, ends_at, google_event_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, 0)")
+            .bind(user).bind(space).bind(title).bind(at).bind(at + 1).bind(google_id)
+            .execute(db).await.unwrap();
+    }
+
+    // La définition d'avant, recopiée de la migration 0020.
+    let before =
+        "SELECT s.user_id, s.space_id, e.title, e.location, e.starts_at, e.ends_at, e.all_day, NULL
+        FROM calendar_events e JOIN calendar_sources s ON s.id = e.source_id
+        WHERE NOT EXISTS (SELECT 1 FROM events ev WHERE ev.user_id = s.user_id
+            AND ev.google_event_id IS NOT NULL AND ev.google_event_id || '@google.com' = e.uid)
+          AND s.space_id NOT IN (SELECT id FROM spaces WHERE deleted_at IS NOT NULL)
+        UNION ALL
+        SELECT user_id, space_id, title, location, starts_at, ends_at, all_day, id
+        FROM events WHERE space_id NOT IN (SELECT id FROM spaces WHERE deleted_at IS NOT NULL)";
+    type Row = (i64, i64, String, String, i64, i64, i64, Option<i64>);
+    let old: Vec<Row> = sqlx::query_as(&format!("SELECT * FROM ({before}) ORDER BY 1, 5, 3"))
+        .fetch_all(db)
+        .await
+        .unwrap();
+    let new: Vec<Row> = sqlx::query_as("SELECT * FROM agenda_items ORDER BY 1, 5, 3")
+        .fetch_all(db)
+        .await
+        .unwrap();
+    assert_eq!(new, old);
+    let titles: Vec<&str> = new.iter().map(|r| r.2.as_str()).collect();
+    assert!(
+        !titles.contains(&"1:g1@google.com"),
+        "le cours de Google est caché"
+    );
+    assert!(!titles.contains(&"3:x@google.com"), "espace supprimé");
+    for visible in [
+        "1:g2@google.com",
+        "1:g1@GOOGLE.com",
+        "1:g1",
+        "1:xg1@google.com",
+        "1:@google.com",
+        "2:g1@google.com",
+        "avec Google",
+        "sans Google",
+    ] {
+        assert!(titles.contains(&visible), "{visible} doit rester visible");
+    }
+    assert_eq!(
+        new.len(),
+        8 + 1,
+        "7 cours visibles (Alice et Bob) et 2 événements"
+    );
+}
