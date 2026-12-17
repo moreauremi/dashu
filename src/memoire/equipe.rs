@@ -89,6 +89,23 @@ pub fn ranger_runs<'a>(
     (par_agent, autres)
 }
 
+/// Début des slugs des bilans et réunions du manager.
+const BILANS: [&str; 2] = ["agent-marc-dubois-bilan-", "agent-marc-dubois-reunion-"];
+/// Bilans montrés.
+const BILANS_MONTRES: usize = 3;
+
+/// Les bilans du manager les plus récents (date ISO décroissante ; à date
+/// égale, slug décroissant : le service ne date qu'au jour).
+pub fn bilans(notes: &[NoteResume]) -> Vec<&NoteResume> {
+    let mut bilans: Vec<&NoteResume> = notes
+        .iter()
+        .filter(|n| BILANS.iter().any(|p| n.slug.starts_with(p)))
+        .collect();
+    bilans.sort_by(|a, b| (&b.updated, &b.slug).cmp(&(&a.updated, &a.slug)));
+    bilans.truncate(BILANS_MONTRES);
+    bilans
+}
+
 /// Range les notes `equipe` par agent. Un carnet est une note taguée
 /// `equipe`, au slug `agent-…`, qu'aucune autre note du groupe ne précède
 /// (`slug + "-"` en préfixe) ; les autres sont des notes de travail, rangées
@@ -162,6 +179,27 @@ mod tests {
             updated: updated.to_string(),
             ..note(slug, &["equipe"])
         }
+    }
+
+    #[test]
+    fn les_trois_bilans_les_plus_recents() {
+        let notes = [
+            datee("agent-marc-dubois-bilan-1", "2026-12-10"),
+            datee("agent-marc-dubois-bilan-matin", "2026-12-17"),
+            datee("agent-marc-dubois-reunion-lundi", "2026-12-14"),
+            datee("agent-marc-dubois-bilan-nuit", "2026-12-16"),
+            datee("agent-marc-dubois-carnet-dashu", "2026-12-18"), // pas un bilan
+            datee("agent-elodie-perrin-bilan-x", "2026-12-18"),    // pas le manager
+        ];
+        let slugs: Vec<&str> = bilans(&notes).iter().map(|n| n.slug.as_str()).collect();
+        assert_eq!(
+            slugs,
+            [
+                "agent-marc-dubois-bilan-matin",
+                "agent-marc-dubois-bilan-nuit",
+                "agent-marc-dubois-reunion-lundi"
+            ]
+        );
     }
 
     #[test]

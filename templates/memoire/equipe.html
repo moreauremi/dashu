@@ -47,6 +47,25 @@
   </div>
 </section>
 
+{% if !bilans.is_empty() %}
+<section class="card" aria-labelledby="eq-bilans-title">
+  <div class="card-head"><h2 id="eq-bilans-title">Bilans du manager</h2></div>
+  <div class="card-body">
+    <ul class="note-list" role="list">
+      {% for bilan in bilans %}
+      <li class="note-item">
+        <a class="note-row" href="{{ bilan.href }}">
+          <span class="note-row-title"><span>{{ bilan.title }}</span></span>
+          {% if !bilan.description.is_empty() %}<span class="note-row-excerpt">{{ bilan.description }}</span>{% endif %}
+          <span class="note-row-meta"><span class="muted">{{ bilan.updated }}</span></span>
+        </a>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+{% endif %}
+
 <section class="card" aria-labelledby="eq-equipe-title">
   <div class="card-head">
     <h2 id="eq-equipe-title">Fiches, règles et notes de tâche</h2>

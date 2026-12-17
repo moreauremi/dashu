@@ -145,3 +145,29 @@ async fn equipe_range_les_runs_par_agent() {
     let marc = corps.find("agent-marc-dubois").unwrap();
     assert!(aline < marc);
 }
+
+#[tokio::test]
+async fn equipe_bilans_du_manager() {
+    let reel = demarrer().await;
+    // Le service date au jour : à date égale, le slug décroissant départage
+    // (l'ordre par date est testé sur les fonctions pures).
+    for lettre in ["a", "b", "c", "d"] {
+        let slug = format!("agent-marc-dubois-bilan-{lettre}");
+        ecrire_note(&reel, &slug, &format!("Bilan {lettre}"), true).await;
+    }
+    let app = dashu(&reel, true).await;
+    let mut alice = app.logged_in(ALICE).await;
+    afficher(&app, &mut alice, ALICE).await;
+    let page = alice.get("/memoire/equipe").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("Bilans du manager"));
+    for lettre in ["b", "c", "d"] {
+        let lien = format!(r#"href="/memoire/n/agent-marc-dubois-bilan-{lettre}""#);
+        assert!(page.body.contains(&lien), "{lettre}");
+    }
+    assert!(
+        !page
+            .body
+            .contains(r#"href="/memoire/n/agent-marc-dubois-bilan-a""#)
+    );
+}

@@ -1172,6 +1172,8 @@ struct TeamPage {
     /// Nombre d'agents (cartes avec carnet).
     nombre: usize,
     agents: Vec<AgentCard>,
+    /// Les bilans récents du manager (liens, aucune note rendue ici).
+    bilans: Vec<BilanRow>,
 }
 
 /// La carte d'un agent : son carnet, sa dernière activité et sa dernière note.
@@ -1237,6 +1239,13 @@ fn agent_runs(runs: &[&RunResume]) -> Vec<AgentRun> {
             status: r.statut.clone(),
         })
         .collect()
+}
+
+struct BilanRow {
+    href: String,
+    title: String,
+    description: String,
+    updated: String,
 }
 
 struct AgentNote {
@@ -1328,6 +1337,15 @@ pub async fn equipe(
         erreurs,
         nombre,
         agents,
+        bilans: equipe::bilans(&notes)
+            .into_iter()
+            .map(|n| BilanRow {
+                href: format!("{NOTE_BASE}/{}", n.slug),
+                title: n.title.clone(),
+                description: n.description.clone(),
+                updated: iso_label(&n.updated),
+            })
+            .collect(),
     }))
 }
 
