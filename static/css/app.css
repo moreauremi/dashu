@@ -1132,7 +1132,13 @@ html {
   transition:
     background-color var(--fast) var(--ease),
     border-color var(--fast) var(--ease),
-    color var(--fast) var(--ease);
+    color var(--fast) var(--ease),
+    scale var(--fast) var(--ease);
+}
+
+/* Appui : la pastille s'enfonce un peu (au doigt, le survol n'existe pas). */
+.btn:not(:disabled):active {
+  scale: 0.97;
 }
 
 /* Pilule en mono : elle passe à l'accent au survol. */
@@ -1178,7 +1184,11 @@ html {
   background: transparent;
   color: var(--text-3);
   text-decoration: none;
-  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease);
+  transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), scale var(--fast) var(--ease);
+}
+
+.icon-btn:active {
+  scale: 0.92;
 }
 
 .icon-btn:hover {
@@ -8437,6 +8447,18 @@ ol.setup-hint {
 
 .app[data-motion="reduced"] .pf-wave {
   display: none;
+}
+
+/* Appui des boutons : sans transition, un rétrécissement instantané resterait
+   un mouvement ; on le retire. */
+@media (prefers-reduced-motion: reduce) {
+  :is(.btn, .icon-btn):active {
+    scale: none;
+  }
+}
+
+.app[data-motion="reduced"] :is(.btn, .icon-btn):active {
+  scale: none;
 }
 
 /* Le voile d'une fenêtre est un pseudo-élément ::backdrop : le sélecteur * ne
