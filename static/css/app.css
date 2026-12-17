@@ -1854,7 +1854,7 @@ select:focus-visible {
   min-height: 0;
   overflow: hidden;
   counter-increment: widget;
-  transition: border-color 0.22s;
+  transition: border-color var(--fast) var(--ease);
 }
 
 .dw:hover {
@@ -2517,7 +2517,7 @@ ul.note-links {
   gap: 0 12px;
   min-height: 44px;
   padding: 4px 8px 4px 16px;
-  transition: background-color 0.18s;
+  transition: background-color var(--fast) var(--ease);
 }
 
 .task + .task {
@@ -3972,7 +3972,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border-radius: var(--radius-lg);
   background: var(--surface);
   counter-increment: col;
-  transition: border-color 0.22s, background-color var(--fast) var(--ease);
+  transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 
 .board-col:hover {
@@ -4032,7 +4032,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   cursor: grab;
   -webkit-user-select: none;
   user-select: none;
-  transition: background-color 0.18s;
+  transition: background-color var(--fast) var(--ease);
 }
 
 .board-card + .board-card {
@@ -4115,7 +4115,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 @media (hover: hover) {
   .board-grip {
     opacity: 0;
-    transition: opacity 0.18s, background-color 0.18s, color 0.18s;
+    transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
   }
 
   .board-card:hover .board-grip,
@@ -4605,7 +4605,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 @media (hover: hover) {
   .note-actions .icon-btn {
     opacity: 0;
-    transition: opacity 0.18s, background-color 0.18s, color 0.18s;
+    transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
   }
 
   .note-item:hover .note-actions .icon-btn,
@@ -4635,13 +4635,13 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   padding: 6px 8px 6px 16px;
   color: var(--text);
   text-decoration: none;
-  transition: background-color 0.18s;
+  transition: background-color var(--fast) var(--ease);
 }
 
 .note-row::after {
   content: "→";
   color: var(--text-3);
-  transition: transform 0.18s var(--ease), color 0.18s;
+  transition: transform var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
 .note-row:hover::after {
@@ -4666,7 +4666,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  transition: color 0.18s;
+  transition: color var(--fast) var(--ease);
 }
 
 .note-row-title > span:last-child {
@@ -5700,7 +5700,7 @@ input.note-title::placeholder {
   gap: 4px 16px;
   min-height: 44px;
   padding: 8px 8px 8px 16px;
-  transition: background-color 0.18s;
+  transition: background-color var(--fast) var(--ease);
 }
 
 .file-row:hover {
@@ -5714,7 +5714,7 @@ input.note-title::placeholder {
   min-width: 0;
   color: var(--text);
   text-decoration: none;
-  transition: color 0.18s;
+  transition: color var(--fast) var(--ease);
 }
 
 /* Vignette à gauche du nom : la photo, une image de la vidéo, la première
@@ -5770,7 +5770,7 @@ input.note-title::placeholder {
 @media (hover: hover) {
   .file-actions .icon-btn {
     opacity: 0;
-    transition: opacity 0.18s, background-color 0.18s, color 0.18s;
+    transition: opacity var(--fast) var(--ease), background-color var(--fast) var(--ease), color var(--fast) var(--ease);
   }
 
   .file-row:hover .file-actions .icon-btn,
@@ -5921,7 +5921,7 @@ input.note-title::placeholder {
   min-width: 0;
   color: var(--text);
   text-decoration: none;
-  transition: color 0.18s;
+  transition: color var(--fast) var(--ease);
 }
 
 .folder-name > span:last-child,
