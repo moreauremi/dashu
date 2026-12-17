@@ -27,6 +27,10 @@ env:
   CARGO_TERM_COLOR: always
   # Les requêtes SQL sont vérifiées à partir du dossier .sqlx, sans base.
   SQLX_OFFLINE: "true"
+  # Les tests n'ont besoin que des numéros de ligne des backtraces : le reste
+  # de l'information de débogage fait 85 % d'un binaire de test (mesuré dans
+  # l'atelier) et alourdit l'édition de liens et le cache.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   # Un commit qui ne touche que la doc (*.md à la racine) et les tests Rust
