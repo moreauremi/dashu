@@ -3684,7 +3684,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
 .gantt-day {
   fill: var(--text-2);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .gantt-day.is-today {
@@ -4798,7 +4798,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   height: 24px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 10px;
+  font-size: 12px;
   box-shadow: 0 0 0 2px var(--surface);
 }
 
@@ -4823,7 +4823,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   background: var(--accent);
   color: var(--on-accent);
   font-family: var(--font-ui, inherit);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 600;
   line-height: 14px;
@@ -5251,7 +5251,7 @@ input.note-title::placeholder {
   right: 10px;
   color: var(--text-3);
   font-family: var(--font-ui);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   user-select: none;
 }
@@ -9538,7 +9538,7 @@ ol.setup-hint {
 
 .hist-axe {
   fill: var(--text-2);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
