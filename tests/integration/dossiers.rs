@@ -38,19 +38,37 @@ async fn count_folders(app: &TestApp) -> i64 {
 
 /// (espace, dossier) d'une ligne de `table` (`notes` par titre, `files` par nom).
 async fn place_of(app: &TestApp, table: &str, name: &str) -> (i64, Option<i64>) {
-    let column = if table == "notes" { "title" } else { "name" };
+    // Titres des notes chiffrés en base : la note se retrouve par son titre déchiffré.
+    let (column, name) = if table == "notes" {
+        ("id", app.note_by_title(name).await.to_string())
+    } else {
+        ("name", name.to_string())
+    };
     sqlx::query_as(&format!(
         "SELECT space_id, folder_id FROM {table} WHERE {column} = ?"
     ))
-    .bind(name)
+    .bind(&name)
     .fetch_one(&app.state.db)
     .await
     .unwrap_or_else(|_| panic!("« {name} » absent de {table}"))
 }
 
 async fn exists(app: &TestApp, table: &str, name: &str) -> bool {
-    let column = if table == "notes" { "title" } else { "name" };
     // Ce qui est dans la corbeille ne compte pas.
+    if table == "notes" {
+        // Titres chiffrés en base : comparés une fois déchiffrés.
+        let ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM notes WHERE deleted_at IS NULL")
+            .fetch_all(&app.state.db)
+            .await
+            .unwrap();
+        for id in ids {
+            if app.note_text(id).await.0 == name {
+                return true;
+            }
+        }
+        return false;
+    }
+    let column = "name";
     sqlx::query_scalar::<_, i64>(&format!(
         "SELECT count(*) FROM {table} WHERE {column} = ? AND deleted_at IS NULL"
     ))

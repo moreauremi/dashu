@@ -377,7 +377,7 @@ fn host_of(url: &str) -> Option<String> {
 }
 
 async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> {
-    Ok(sqlx::query!(
+    sqlx::query!(
         r#"SELECT title, body_md, revision AS "revision!: i64" FROM notes
            WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
@@ -387,13 +387,13 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
     .await?
     .map(|row| {
         let cle = super::cle::cle();
-        Ok::<_, AppError>(Loaded {
+        Ok(Loaded {
             title: cle.titre(id, &row.title)?,
             body_md: cle.texte(id, &row.body_md)?,
             revision: row.revision,
         })
     })
-    .transpose()?)
+    .transpose()
 }
 
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou

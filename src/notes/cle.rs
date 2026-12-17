@@ -25,12 +25,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{ConnectOptions, Connection, SqliteConnection, SqlitePool};
 
 /// Préfixe de la version 1 du format (clé `cle-notes`, AES-256-GCM).
 const PREFIXE: &str = "c1:";
-/// Notes chiffrées par transaction au démarrage.
-const LOT: i64 = 200;
+/// Notes chiffrées par transaction au démarrage : peu à la fois, une note peut
+/// peser près d'un Mo et le service n'a que 256 Mo.
+const LOT: i64 = 20;
 
 pub struct CleNotes {
     cle: LessSafeKey,
@@ -292,8 +293,7 @@ pub async fn ecrire(
 
 /// Chiffre les notes encore en clair (celles d'avant 0050), par lots d'une
 /// transaction : une coupure n'en perd aucune, le démarrage suivant reprend.
-/// Puis VACUUM, pour que le clair ne reste pas dans les pages libres (les
-/// pages modifiées, elles, sont effacées par `secure_delete`, `db.rs`).
+/// Rend le nombre de notes chiffrées ; s'il y en a, `effacer_le_clair` ensuite.
 pub async fn chiffrer_existantes(db: &SqlitePool) -> anyhow::Result<u64> {
     let mut total = 0u64;
     loop {
@@ -308,28 +308,37 @@ pub async fn chiffrer_existantes(db: &SqlitePool) -> anyhow::Result<u64> {
             break;
         }
         for (id, titre, texte) in &lot {
-            ecrire(&mut *tx, *id, titre, texte).await?;
+            ecrire(&mut tx, *id, titre, texte).await?;
         }
         tx.commit().await?;
         total += lot.len() as u64;
     }
     if total > 0 {
         tracing::info!(notes = total, "notes chiffrées au repos");
-        // Une base plus grosse que la mémoire du service ferait échouer VACUUM
-        // (temp_store = memory) : le chiffrement est fait, on le signale.
-        let nettoyage = async {
-            let mut conn = db.acquire().await?;
-            sqlx::query("VACUUM").execute(&mut *conn).await?;
-            sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
-                .execute(&mut *conn)
-                .await?;
-            Ok::<(), sqlx::Error>(())
-        };
-        if let Err(e) = nettoyage.await {
-            tracing::warn!(erreur = %e, "VACUUM après chiffrement impossible : l'ancien clair peut rester dans les pages libres");
-        }
     }
     Ok(total)
+}
+
+/// VACUUM puis journal WAL vidé, pour que l'ancien clair ne reste pas dans
+/// les pages libres (les pages réécrites ensuite sont mises à zéro par
+/// `secure_delete`, `db.rs`). Sur une connexion à part, aucune autre ouverte :
+/// VACUUM change le schéma, et les requêtes gardées par les connexions d'un
+/// pool échouent ensuite (« no such table », vu en test). Un échec (base plus
+/// grosse que la mémoire du service : temp_store = memory) est signalé, pas
+/// bloquant : le chiffrement, lui, est fait.
+pub async fn effacer_le_clair(database_url: &str) {
+    let nettoyage = async {
+        let mut conn = crate::db::options(database_url)?.connect().await?;
+        sqlx::query("VACUUM").execute(&mut conn).await?;
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut conn)
+            .await?;
+        conn.close().await?;
+        anyhow::Ok(())
+    };
+    if let Err(e) = nettoyage.await {
+        tracing::warn!(erreur = %e, "VACUUM après chiffrement impossible : l'ancien clair peut rester dans les pages libres");
+    }
 }
 
 #[cfg(test)]

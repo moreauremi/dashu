@@ -223,7 +223,7 @@ impl TestApp {
     pub async fn restarted(&self, env: &[(&str, &str)]) -> Self {
         let database_url = self.state.config.database_url.clone();
         let secret = self.state.config.session_secret.clone();
-        let key = notes_key_file(&self.db_path).display().to_string();
+        let key = test_key_file(&database_url);
         let mut pairs: Vec<(&str, &str)> = vec![
             ("DATABASE_URL", &database_url),
             ("SESSION_SECRET", &secret),
@@ -709,6 +709,13 @@ pub const NOTES_KEY_HEX: &str = "07070707070707070707070707070707070707070707070
 /// Fichier de la clé des notes d'une base de test (`NOTES_KEY_FILE`).
 pub fn notes_key_file(db_path: &Path) -> std::path::PathBuf {
     format!("{}-cle-notes", db_path.display()).into()
+}
+
+/// `NOTES_KEY_FILE` d'une base de test, d'après son adresse (`sqlite://…`).
+pub fn test_key_file(database_url: &str) -> String {
+    notes_key_file(Path::new(database_url.trim_start_matches("sqlite://")))
+        .display()
+        .to_string()
 }
 
 /// Écrit la clé des tests à côté de la base et la charge, comme au démarrage.

@@ -904,9 +904,11 @@ async fn variables_d_environnement() {
     // L'une sans l'autre : dashu refuse de démarrer, sans afficher le jeton.
     let database_url = app.state.config.database_url.clone();
     let secret = app.state.config.session_secret.clone();
+    let key = crate::common::test_key_file(&database_url);
     let error = dashu::config::Config::load(&dashu::config::Env::from_pairs([
         ("DATABASE_URL", database_url.as_str()),
         ("SESSION_SECRET", secret.as_str()),
+        ("NOTES_KEY_FILE", key.as_str()),
         ("PORTFOLIO_TOKEN", TOKEN),
     ]))
     .await

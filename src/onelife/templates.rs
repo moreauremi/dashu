@@ -107,7 +107,9 @@ pub async fn choices(state: &AppState, ctx: &Ctx, settings: &Settings) -> AppRes
     // Titres chiffrés en base : le tri par titre se fait une fois déchiffrés.
     let mut notes = notes
         .into_iter()
-        .map(|n| Ok::<_, crate::web::AppError>((crate::notes::cle::cle().titre(n.id, &n.title)?, n.id)))
+        .map(|n| {
+            Ok::<_, crate::web::AppError>((crate::notes::cle::cle().titre(n.id, &n.title)?, n.id))
+        })
         .collect::<Result<Vec<_>, _>>()?;
     notes.sort_by_cached_key(|(title, id)| (title.to_lowercase(), *id));
     for (title, id) in notes {

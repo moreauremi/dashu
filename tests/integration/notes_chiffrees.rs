@@ -8,8 +8,11 @@ use serde_json::json;
 
 /// Les octets de la base et de son journal WAL, tels qu'un disque les garde.
 fn raw_bytes(app: &TestApp) -> Vec<u8> {
+    // L'adresse de la configuration : `db_path` d'une application relancée est factice.
     let path = app
-        .database_url()
+        .state
+        .config
+        .database_url
         .trim_start_matches("sqlite://")
         .to_string();
     let mut bytes = std::fs::read(&path).unwrap();
@@ -145,8 +148,10 @@ async fn un_texte_chiffre_ne_s_ouvre_pas_dans_une_autre_note() {
 #[tokio::test]
 async fn les_notes_d_avant_sont_chiffrees_au_demarrage() {
     let app = TestApp::new().await;
+    // Les espaces se créent à la première connexion.
+    app.logged_in(ALICE).await;
     let alice = app.user_id(ALICE).await;
-    let space = app.space_id(ALICE, "perso").await;
+    let space = app.space_id(ALICE, "ecole").await;
     // Une note d'avant 0050 : en clair, `encrypted = 0`, hors de l'index.
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO notes (user_id, space_id, title, body_md, encrypted, created_at, updated_at)
@@ -159,7 +164,9 @@ async fn les_notes_d_avant_sont_chiffrees_au_demarrage() {
     .unwrap();
     // Le démarrage d'après la mise à jour, seul sur la base.
     app.state.db.close().await;
-    let restarted = app.restarted(&[]).await;
+    let restarted = app
+        .restarted(&[("API_TOKEN", API_TOKEN), ("API_USER_EMAIL", ALICE)])
+        .await;
 
     let (title, body, encrypted): (String, String, bool) =
         sqlx::query_as("SELECT title, body_md, encrypted FROM notes WHERE id = ?")
@@ -203,7 +210,7 @@ async fn sans_la_cle_dashu_refuse_de_demarrer() {
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let load = |key: std::path::PathBuf| {
-        let pairs = vec![
+        let pairs = [
             ("DATABASE_URL".to_string(), database_url.clone()),
             ("SESSION_SECRET".to_string(), secret.clone()),
             ("NOTES_KEY_FILE".to_string(), key.display().to_string()),

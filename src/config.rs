@@ -510,7 +510,7 @@ impl Config {
         let database_url = env
             .get("DATABASE_URL")
             .unwrap_or_else(|| "sqlite://dashu.db".into());
-        let db = crate::db::connect(&database_url)
+        let mut db = crate::db::connect(&database_url)
             .await
             .context("ouverture de la base SQLite")?;
         let session_secret = match env.get("SESSION_SECRET") {
@@ -521,7 +521,14 @@ impl Config {
             .with_context(|| format!("DATABASE_URL invalide : {database_url}"))?;
         let cle = crate::notes::cle::chemin(env.get("NOTES_KEY_FILE"), options.get_filename());
         crate::notes::cle::installer(crate::notes::cle::charger(&cle, &db).await?)?;
-        crate::notes::cle::chiffrer_existantes(&db).await?;
+        if crate::notes::cle::chiffrer_existantes(&db).await? > 0 {
+            // VACUUM seul sur la base, puis un pool neuf (voir effacer_le_clair).
+            db.close().await;
+            crate::notes::cle::effacer_le_clair(&database_url).await;
+            db = crate::db::connect(&database_url)
+                .await
+                .context("ouverture de la base SQLite")?;
+        }
         let stored = crate::instance::load(&db, &session_secret).await?;
         let config = Self::build(env, database_url, session_secret, stored)?;
         Ok((config, db))

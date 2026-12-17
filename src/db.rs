@@ -11,7 +11,22 @@ use tower_sessions_sqlx_store::SqliteStore;
 const SESSIONS_TABLE: &str = "sessions";
 
 pub async fn connect(database_url: &str) -> anyhow::Result<SqlitePool> {
-    let options = SqliteConnectOptions::from_str(database_url)?
+    let options = options(database_url)?;
+
+    migrate(&options).await?;
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(8)
+        .connect_with(options)
+        .await?;
+    session_store(&pool).migrate().await?;
+
+    Ok(pool)
+}
+
+/// Les réglages de chaque connexion à la base.
+pub fn options(database_url: &str) -> anyhow::Result<SqliteConnectOptions> {
+    Ok(SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
         // WAL : les lectures ne bloquent pas l'écriture en cours, et inversement.
         .journal_mode(SqliteJournalMode::Wal)
@@ -23,17 +38,7 @@ pub async fn connect(database_url: &str) -> anyhow::Result<SqlitePool> {
         // Ce qui est effacé ou réécrit est mis à zéro : l'ancien clair d'une
         // note ne reste pas dans les pages libres (notes chiffrées, 0050).
         .pragma("secure_delete", "on")
-        .busy_timeout(Duration::from_secs(5));
-
-    migrate(&options).await?;
-
-    let pool = SqlitePoolOptions::new()
-        .max_connections(8)
-        .connect_with(options)
-        .await?;
-    session_store(&pool).migrate().await?;
-
-    Ok(pool)
+        .busy_timeout(Duration::from_secs(5)))
 }
 
 /// Applique les migrations sur une connexion à part, clés étrangères

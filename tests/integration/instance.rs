@@ -250,12 +250,14 @@ async fn l_environnement_verrouille_ses_reglages() {
 /// from-env` : celui du service (dashu.env), sur la base de l'application.
 fn server_env(app: &TestApp, allowed_emails: Option<&str>) -> Env {
     let config = &app.state.config;
+    let key = crate::common::test_key_file(&config.database_url);
     let mut pairs = vec![
         ("DATABASE_URL", config.database_url.as_str()),
         ("SESSION_SECRET", config.session_secret.as_str()),
         ("API_TOKEN", API_TOKEN),
         ("API_USER_EMAIL", ALICE),
     ];
+    pairs.push(("NOTES_KEY_FILE", key.as_str()));
     if let Some(emails) = allowed_emails {
         pairs.push(("ALLOWED_EMAILS", emails));
     }
