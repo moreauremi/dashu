@@ -22,6 +22,7 @@ dashu tient dans **un seul binaire Rust**. Les pages sont rendues par le serveur
 - [Sécurité](#sécurité)
 - [Développement](#développement)
 - [Démo statique (dashu.dev/demo)](#démo-statique-dashudevdemo)
+- [Accessibilité](#accessibilité)
 - [Choix techniques à connaître](#choix-techniques-à-connaître)
 - [Limites connues de la v1](#limites-connues-de-la-v1)
 
@@ -1618,6 +1619,20 @@ python -m http.server 8000 --directory out
 Puis ouvrir http://localhost:8000/demo/. `--base /autre` change le préfixe.
 
 **Mise à jour de dashu.dev/demo.** Le workflow « Publier dashu.dev » (`.github/workflows/pages.yml` de la branche `main`) reconstruit la démo depuis `v1` : chaque nuit à 4 h (UTC), à chaque push sur `v1` (la CI le relance), ou à la main (« Run workflow » dans l'onglet Actions, sur `v1` ou `main`). Le cron est dans le `pages.yml` de `v1`, qui ne publie rien lui-même et relance celui de `main` : GitHub ne lance un `schedule` que depuis la branche par défaut du dépôt, ici `v1`. Modifier les données : `src/demo/fixtures.json`, puis un commit sur `v1`.
+
+## Accessibilité
+
+`tests/js/accessibilite.mjs` audite dashu avec axe-core (règles WCAG 2.1 A et AA) dans Chromium. Il lance une base jetable (dossier temporaire), le service mémoire et dashu, les remplit avec les données de la démo par l'API, se connecte (visite guidée passée), puis audite 13 écrans : connexion, dashboard, tâches, notes (liste et éditeur), agenda, fichiers, outils, réglages (Compte et Apparence), mémoire (liste, note, graphe), en clair et en sombre, à 1280 et 390 px (52 pages). Pour chaque écran il fait aussi 80 `Tab` au plus et vérifie que chaque arrêt montre un focus ; puis trois parcours au clavier seul (créer une tâche, écrire une note, changer d'espace). Il sort avec le code 1 s'il reste une violation « serious » ou « critical ».
+
+axe-core et playwright-core ne sont pas des dépendances du dépôt (le build de dashu n'a pas besoin de Node) : on les prend où l'on veut.
+
+```bash
+cargo build --no-default-features
+AXE_JS=/chemin/axe-core/axe.min.js PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core \
+  node tests/js/accessibilite.mjs            # CHROMIUM=… pour un autre navigateur, CAPTURES=dossier pour garder une capture par page
+```
+
+**Résultat du 17 décembre 2026** (axe-core 4.10.2, commit de cette section) : avant correction, 2 violations « serious » (le tableau d'une note, une zone qui défile sans accès au clavier, sur l'éditeur à 390 px, clair et sombre) ; après, **0 violation sur les 52 pages**, tous niveaux confondus. Clavier : aucun arrêt sans focus visible, aucun piège (Tab sort de l'éditeur), les trois parcours aboutissent (champ « Nouvelle tâche » à 25 Tab depuis le haut de page, « Nouvelle note » à 15, sélecteur d'espace à 3 ; le lien « Aller au contenu » existe). Limites : axe ne voit que ce qui est affiché au moment de l'audit (pas les fenêtres ouvertes, menus contextuels, états d'erreur) ; il ne juge ni la pertinence des textes alternatifs ni l'ordre de lecture ; le contrôle avec un lecteur d'écran reste à faire à la main.
 
 ## Choix techniques à connaître
 

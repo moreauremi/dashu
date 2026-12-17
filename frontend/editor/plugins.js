@@ -222,6 +222,10 @@ class TableView {
   constructor() {
     this.dom = document.createElement("div");
     this.dom.className = "table-wrap";
+    // Une zone qui défile doit s'atteindre au clavier (WCAG 2.1.1) et avoir un nom.
+    this.dom.tabIndex = 0;
+    this.dom.setAttribute("role", "region");
+    this.dom.setAttribute("aria-label", "Tableau");
     const table = document.createElement("table");
     this.contentDOM = document.createElement("tbody");
     table.append(this.contentDOM);
