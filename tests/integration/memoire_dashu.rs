@@ -44,6 +44,7 @@ const PAGES: &[&str] = &[
     "/memoire/runs/2026-12-08/101500-explorateur",
     "/memoire/runs/2026-12-08/101500-explorateur/fichiers/001.png",
     "/memoire/quota",
+    "/memoire/equipe",
     "/memoire/vault.zip",
 ];
 

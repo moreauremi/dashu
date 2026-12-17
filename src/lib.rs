@@ -492,6 +492,10 @@ pub fn build_router(state: AppState) -> Router {
             "/memoire/quota",
             get(memoire::pages::quota).fallback(web::error::not_found),
         )
+        .route(
+            "/memoire/equipe",
+            get(memoire::pages::equipe).fallback(web::error::not_found),
+        )
         // « Supprimer ma mémoire » : comptes non administrateurs seulement.
         .route(
             "/memoire/supprimer",

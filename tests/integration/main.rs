@@ -37,6 +37,7 @@ mod jetons;
 mod mcp;
 mod memoire_bout_en_bout;
 mod memoire_dashu;
+mod memoire_equipe;
 mod memoire_locataires;
 mod memoire_mcp;
 mod memoire_serveur;

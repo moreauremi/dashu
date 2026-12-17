@@ -2,7 +2,7 @@
     le bandeau du gardien de quota quand il y a une alerte (95 % : « préparer »,
     98 % : « limite »), le titre, le téléchargement du vault et les onglets.
     Variables : banner (Option<Banner>), locataire (vue d'un compte non
-    administrateur : ni Historique ni Quota), current (onglet actif ; « historique »
+    administrateur : ni Historique, Quota ni Équipe), current (onglet actif ; « historique »
     et « historique-runs » allument la puce Historique et sa seconde rangée). -#}
 {% if let Some(banner) = banner %}
 <div class="mem-banner mem-banner-{{ banner.level }}" role="alert" data-mem-banner>
@@ -19,6 +19,7 @@
   {% if !locataire %}
   <a class="chip" href="/memoire/historique"{% if current.starts_with("historique") %} aria-current="true"{% endif %}>Historique</a>
   <a class="chip" href="/memoire/quota"{% if current == "quota" %} aria-current="true"{% endif %}>Quota</a>
+  <a class="chip" href="/memoire/equipe"{% if current == "equipe" %} aria-current="true"{% endif %}>Équipe</a>
   {% endif %}
 </nav>
 {% if current.starts_with("historique") %}

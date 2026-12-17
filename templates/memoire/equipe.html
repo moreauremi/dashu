@@ -1,0 +1,43 @@
+{% extends "layout.html" %}
+{% block title %}Équipe · Mémoire · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- L'équipe des agents de Claude, en lecture seule (src/memoire/pages.rs,
+    src/memoire/equipe.rs). Les notes sont du Markdown rendu et nettoyé. -#}
+{% block content %}
+{% include "memoire/_tete.html" %}
+
+<div class="mem-equipe">
+<section class="card" aria-labelledby="eq-equipe-title">
+  <div class="card-head">
+    <h2 id="eq-equipe-title">Fiches, règles et notes de tâche</h2>
+    {% if equipe.is_some() %}<a href="/memoire/n/equipe">Ouvrir la note</a>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if let Some(html) = equipe %}
+    <details class="hist-details">
+      <summary>Afficher la note</summary>
+      <div class="prose mem-prose">{{ html|safe }}</div>
+    </details>
+    {% else %}
+    <p class="empty-state">La note equipe n'existe pas</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card" aria-labelledby="eq-erreurs-title">
+  <div class="card-head">
+    <h2 id="eq-erreurs-title">Erreurs</h2>
+    {% if erreurs.is_some() %}<a href="/memoire/n/erreurs">Ouvrir la note</a>{% endif %}
+  </div>
+  <div class="card-body">
+    {% if let Some(html) = erreurs %}
+    <details class="hist-details">
+      <summary>Afficher la note</summary>
+      <div class="prose mem-prose">{{ html|safe }}</div>
+    </details>
+    {% else %}
+    <p class="empty-state">La note erreurs n'existe pas</p>
+    {% endif %}
+  </div>
+</section>
+</div>
+{% endblock %}

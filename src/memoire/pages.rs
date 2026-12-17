@@ -30,7 +30,7 @@ use super::client::{self, Memoire, MemoireError, RunFilters};
 use super::historique;
 use super::locataire::{locataire_du_compte, supprimer_du_compte};
 use super::modele::{
-    FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_PREPARER, NoteType,
+    FENETRE_5H_SECS, FENETRE_7J_SECS, Fenetre, Frontmatter, NIVEAU_PREPARER, Note, NoteType,
     QUOTA_ALERTE, QuotaEtat, lire_fenetre,
 };
 use super::prix;
@@ -437,6 +437,23 @@ pub struct LinkRow {
     exists: bool,
 }
 
+/// Le corps d'une note en HTML : liens `[[…]]` cliquables, les manquants
+/// marqués, nettoyé par ammonia. Le corps est déjà sans en-tête ; par
+/// prudence, un en-tête resté devant n'est pas affiché comme du texte.
+fn note_html(note: &Note) -> String {
+    let body = match Frontmatter::parse(&note.body_md) {
+        Ok((_, body)) => body,
+        Err(_) => note.body_md.as_str(),
+    };
+    let missing: BTreeSet<&str> = note
+        .liens
+        .iter()
+        .filter(|l| !l.existe)
+        .map(|l| l.slug.as_str())
+        .collect();
+    markdown::render_wiki_with(body, NOTE_BASE, |slug| !missing.contains(slug))
+}
+
 #[derive(Template)]
 #[template(path = "memoire/note.html")]
 struct NotePage {
@@ -473,19 +490,7 @@ pub async fn note(
         Err(error) => return error_page(&ctx, "notes", &error, memoire.est_locataire()).await,
     };
 
-    // Le corps est déjà sans en-tête ; par prudence, un en-tête resté devant
-    // n'est pas affiché comme du texte.
-    let body = match Frontmatter::parse(&note.body_md) {
-        Ok((_, body)) => body,
-        Err(_) => note.body_md.as_str(),
-    };
-    let missing: BTreeSet<&str> = note
-        .liens
-        .iter()
-        .filter(|l| !l.existe)
-        .map(|l| l.slug.as_str())
-        .collect();
-    let html = markdown::render_wiki_with(body, NOTE_BASE, |slug| !missing.contains(slug));
+    let html = note_html(&note);
 
     let resume = &note.resume;
     Ok(web::html(NotePage {
@@ -1150,6 +1155,57 @@ struct QuotaPage {
     /// Vue d'un locataire : les onglets réservés à l'administrateur sont cachés.
     locataire: bool,
     view: QuotaView,
+}
+
+#[derive(Template)]
+#[template(path = "memoire/equipe.html")]
+struct TeamPage {
+    shell: Shell,
+    current: &'static str,
+    banner: Option<Banner>,
+    /// Toujours faux : l'onglet est réservé à l'administrateur.
+    locataire: bool,
+    /// Les notes `equipe` et `erreurs` en HTML ; `None` : la note n'existe pas.
+    equipe: Option<String>,
+    erreurs: Option<String>,
+}
+
+/// Une note en HTML, ou `None` si elle n'existe pas (état vide, pas une erreur).
+async fn note_ou_vide(memoire: &Memoire, slug: &str) -> Result<Option<String>, MemoireError> {
+    match memoire.note(slug).await {
+        Ok(note) => Ok(Some(note_html(&note))),
+        Err(MemoireError::NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// `GET /memoire/equipe` : l'équipe des agents de Claude. Lecture seule,
+/// réservée à l'administrateur (404 pour tout autre, comme Runs et Quota) :
+/// ces notes sont la mémoire `principal`.
+pub async fn equipe(
+    ctx: Result<Ctx, Response>,
+    State(state): State<AppState>,
+) -> AppResult<Response> {
+    let (ctx, memoire) = entered!(state, ctx, reserve);
+    let (equipe, erreurs, banner) = tokio::join!(
+        note_ou_vide(&memoire, "equipe"),
+        note_ou_vide(&memoire, "erreurs"),
+        banner(&memoire)
+    );
+    let (equipe, erreurs) = match (equipe, erreurs) {
+        (Ok(equipe), Ok(erreurs)) => (equipe, erreurs),
+        (Err(error), _) | (_, Err(error)) => {
+            return error_page(&ctx, "equipe", &error, false).await;
+        }
+    };
+    Ok(web::html(TeamPage {
+        shell: ctx.shell(TOOL).await?,
+        current: "equipe",
+        banner,
+        locataire: false,
+        equipe,
+        erreurs,
+    }))
 }
 
 /// `GET /memoire/quota` : le quota par compte et par fenêtre, et le rythme.

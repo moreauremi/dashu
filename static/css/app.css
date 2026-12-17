@@ -9309,6 +9309,13 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
 
 /* Quota : une carte par compte, des barres natives (<progress>), sans style
    en ligne : la valeur est un attribut. */
+/* Onglet Équipe : les blocs l'un sous l'autre. */
+.mem-equipe {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .mem-quota {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));

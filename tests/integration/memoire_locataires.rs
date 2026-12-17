@@ -109,6 +109,7 @@ const RESERVEES: &[&str] = &[
     "/memoire/runs/2026-12-08/101500-explorateur",
     "/memoire/runs/2026-12-08/101500-explorateur/fichiers/001.png",
     "/memoire/quota",
+    "/memoire/equipe",
 ];
 
 #[tokio::test]
@@ -136,7 +137,7 @@ async fn un_compte_non_administrateur_n_a_que_son_locataire() {
     );
     assert!(!page.body.contains("profil-remi") && !page.body.contains(SECRET_DE_REMI));
     // Les onglets de l'administrateur ne sont pas proposés.
-    for onglet in ["/memoire/historique", "/memoire/quota"] {
+    for onglet in ["/memoire/historique", "/memoire/quota", "/memoire/equipe"] {
         assert!(!page.body.contains(onglet), "{onglet}");
     }
     // Rouvrir ne tire rien de nouveau.
@@ -184,6 +185,9 @@ async fn un_compte_non_administrateur_n_a_que_son_locataire() {
     assert!(!page.body.contains("mes-courses"));
     assert!(page.body.contains("/memoire/quota"));
     assert_eq!(alice.get("/memoire/runs").await.status, StatusCode::OK);
+    // L'onglet Équipe : proposé à l'administratrice, qui lit la page.
+    assert!(page.body.contains("/memoire/equipe"));
+    assert_eq!(alice.get("/memoire/equipe").await.status, StatusCode::OK);
     assert_eq!(locataire_de(&app, ALICE).await, None);
 
     // La bascule de compte Claude n'existe plus (16 déc. 2026) : 404 même pour elle.
@@ -289,6 +293,10 @@ async fn sans_jeton_service_un_compte_non_admin_n_a_pas_principal() {
     assert_eq!(page.status, StatusCode::NOT_FOUND, "{}", page.body);
     assert_eq!(locataire_de(&app, BOB).await, None);
     assert_eq!(bob.get("/memoire/runs").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        bob.get("/memoire/equipe").await.status,
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]
