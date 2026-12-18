@@ -181,18 +181,19 @@ image() {
     erreur "outils ou utilisateur $UTIL impossibles à poser dans $MODELE."
   dit "outils, utilisateur $UTIL (sudo, docker) : en place"
 
-  # Le runner, vérifié par son empreinte avant d'être ouvert.
+  # Le runner, vérifié par son empreinte avant d'être ouvert. L'archive (mktemp : 600, à
+# root) est lue par root et passée à tar sous runner par l'entrée standard.
   # shellcheck disable=SC2016 # pour le shell de la machine
   ct sh -c 'set -e; t=$(mktemp)
     curl -fsSL -o "$t" "$1"
     echo "$2  $t" | sha256sum -c - >/dev/null
     runuser -u "$4" -- mkdir -p "$3"
-    runuser -u "$4" -- tar xzf "$t" -C "$3"
+    runuser -u "$4" -- tar xzf - -C "$3" <"$t"
     rm -f "$t"
     "$3/bin/installdependencies.sh" >/dev/null' sh \
     "https://github.com/actions/runner/releases/download/v$VERSION/actions-runner-linux-x64-$VERSION.tar.gz" \
     "$SHA256" "$DOSSIER" "$UTIL" </dev/null ||
-    erreur "le runner $VERSION n'a pas pu être posé (téléchargement ou empreinte refusés)."
+    erreur "le runner $VERSION n'a pas pu être posé (téléchargement, empreinte ou extraction refusés)."
   dit "runner $VERSION posé dans $DOSSIER (empreinte vérifiée)"
 
   # Le garde des jobs et le service du runner, à root.

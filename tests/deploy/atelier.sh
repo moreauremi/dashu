@@ -2830,6 +2830,9 @@ EOF
   remise() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$EP"; }
 
   # ======== installer-ci.sh : l'image ci-base.
+  # Sur le PC : « tar: /tmp/tmp.…: Cannot open: Permission denied » (mktemp de root, tar sous runner).
+  grep -qF 'runuser -u "$4" -- tar xzf - -C "$3" <"$t"' deploy/pc-ci/installer-ci.sh && ! grep -qF 'tar xzf "$t"' deploy/pc-ci/installer-ci.sh ||
+    fail "installer-ci : runner doit lire l'archive par l'entrée standard (le fichier de mktemp est à root, en 600)"
   for c in "" nimporte "image x" installer enregistrer; do
     # shellcheck disable=SC2086 # « image x » = deux mots
     installeur $c
