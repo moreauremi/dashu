@@ -345,7 +345,7 @@ connexion() { # connexion <compte> <avec login : 1 ou vide>
   fi
   systemctl stop "atelier@$compte" 2>/dev/null || true
   if [ -n "$login" ]; then
-    [ -t 0 ] && [ -t 1 ] || die "La connexion demande un terminal (console du conteneur atelier) : un lien à ouvrir, un code à coller."
+    { [ -t 0 ] && [ -t 1 ]; } || die "La connexion demande un terminal (console du conteneur atelier) : un lien à ouvrir, un code à coller."
     info "Un lien va s'afficher : ouvre-le sur n'importe quel appareil, choisis dans le navigateur"
     info "le compte Claude prévu pour ${GRAS}$compte${NORMAL}, puis colle ici le code donné."
     sous_atelier "$compte" claude auth login || die "La connexion de $compte n'a pas abouti."

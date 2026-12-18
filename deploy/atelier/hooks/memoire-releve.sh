@@ -40,8 +40,8 @@ e5=-; e7=-
 if [ "$cinq_reset" != - ]; then e5="$(mc_epoch_iso "$cinq_reset")" || e5=-; fi
 if [ "$sept_reset" != - ]; then e7="$(mc_epoch_iso "$sept_reset")" || e7=-; fi
 # Une fenêtre sans pourcentage valide ou sans date lisible est ignorée.
-mc_nombre "$cinq" && [ "$e5" != - ] || { cinq=-; e5=-; }
-mc_nombre "$sept" && [ "$e7" != - ] || { sept=-; e7=-; }
+{ mc_nombre "$cinq" && [ "$e5" != - ]; } || { cinq=-; e5=-; }
+{ mc_nombre "$sept" && [ "$e7" != - ]; } || { sept=-; e7=-; }
 
 main() {
   mc_init
