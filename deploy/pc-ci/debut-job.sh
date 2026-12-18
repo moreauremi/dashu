@@ -12,8 +12,10 @@
 # lancement à la main ou une tâche planifiée (pages.yml). Le pages.yml de main
 # reste chez GitHub : main n'a rien à faire ici.
 #
-# Un workflow ne peut pas réécrire les variables GITHUB_* (doc GitHub,
-# « Variables », relue le 18 décembre 2026). Absentes : tout est refusé.
+# D'après la doc GitHub (« Variables », relue le 18 décembre 2026), un workflow
+# ne peut pas réécrire les variables GITHUB_* ; que le garde voie bien les vraies
+# valeurs n'est prouvé que par l'essai depuis une fork (README, « La CI sur le
+# PC », geste 6, qui tente cette réécriture). Absentes : tout est refusé.
 set -u
 case "${GITHUB_REPOSITORY:-}|${GITHUB_REF:-}|${GITHUB_EVENT_NAME:-}" in
   "moreauremi/dashu|refs/heads/v1|push" | "moreauremi/dashu|refs/heads/v1|workflow_dispatch" | "moreauremi/dashu|refs/heads/v1|schedule") exit 0 ;;

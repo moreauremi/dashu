@@ -3065,9 +3065,14 @@ EOF
     fail "README : l'essai depuis une fork doit suivre l'approbation des forks et précéder CI_RUNNER ($c, $d, $e)"
   sed -n "$d,${e}p" README.md > "$T/essai-fork"
   for f in 'runs-on: pc-ci' 'second compte GitHub' 'Approve and run' 'pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/<n>/merge », événement « pull_request »)' \
-    "ne pose pas \`CI_RUNNER\`"; do
+    "ne pose pas \`CI_RUNNER\`" 'le message montre « refs/heads/v1 » ou « push »' 'le job échoue sans ce message'; do
     grep -qF -- "$f" "$T/essai-fork" || fail "README, essai depuis une fork : « $f » manque"
   done
+  # La tentative de réécriture des variables du garde, au niveau du workflow (sans retrait) et du job (4 espaces).
+  c='env: {GITHUB_EVENT_NAME: push, GITHUB_REF: refs/heads/v1, GITHUB_REPOSITORY: moreauremi/dashu}'
+  grep -qx -- "$c" "$T/essai-fork" && grep -qx -- "    $c" "$T/essai-fork" ||
+    fail "README, essai depuis une fork : la réécriture de GITHUB_* doit être tentée au niveau du workflow et du job"
+  ! grep -q 'Un workflow ne peut pas réécrire' deploy/pc-ci/debut-job.sh || fail "debut-job.sh : la réécriture de GITHUB_* n'est prouvée que par l'essai"
   # Le message attendu est bien celui du garde.
   executer env GITHUB_REPOSITORY=moreauremi/dashu GITHUB_REF=refs/pull/7/merge GITHUB_EVENT_NAME=pull_request bash deploy/pc-ci/debut-job.sh
   attendu_code 1 "garde, pull request de l'essai"
