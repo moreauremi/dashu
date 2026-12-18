@@ -3348,6 +3348,12 @@ EOF
   sed -e 's/--setopt=tsflags=nocaps //' "$S" > "$T/mutant.sh"
   executer env -i TMPDIR="$T" bash "$T/mutant.sh"
   contient "$SORTIE" "attention : tsflags=nocaps sans effet" "mutation « sans nocaps »"
+  # Le README suit le script : l'action, la version et le début de l'empreinte figée, le geste de Rémi.
+  v="$(sed -n 's/^EMPREINTE=//p' deploy/pc-root/sunshine.sh)"
+  for c in '| `sunshine-installer` |' "Sunshine-$(sed -n 's/^VERSION=//p' deploy/pc-root/sunshine.sh)-1.fc45.x86_64.rpm" "\`${v:0:8}…${v: -5}\`" \
+    '`sudo /usr/local/sbin/pc-root maj <C>`' "GHSA-fp6g-27w5-489j"; do
+    grep -qF -- "$c" README.md || fail "README : « $c » manque (§ « Sunshine sur le PC »)"
+  done
   ok "sunshine : 8 mutations (binaire 755, puis sans relire ses droits, capacités avant chown, membre de trop, sans règle riche, port ouvert ailleurs, nftables sans UDP, sans nocaps) arrêtées ou signalées par le script"
 }
 

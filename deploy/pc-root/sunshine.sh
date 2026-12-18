@@ -116,10 +116,11 @@ binaire() {
 unite() {
   local h w
   [ -f "$R/usr/lib/systemd/user/$UNITE" ] || erreur "$UNITE manque."
-  # Pas pour tous (claude compris) : ni lien global, ni préréglage qui l'activerait.
+  # Pas pour tous (claude compris) : aucun lien global.
   w="$R/etc/systemd/user/graphical-session.target.wants/$UNITE"
   { [ ! -e "$w" ] && [ ! -L "$w" ]; } || erreur "$UNITE est activée pour tous (/etc/systemd/user)."
   h="$R$(getent passwd "$REMI" | cut -d: -f6)"
+  { [ "$h" != "$R" ] && [ -d "$h" ]; } || erreur "dossier de $REMI introuvable."
   w="$h/.config/systemd/user/graphical-session.target.wants"
   runuser -u "$REMI" -- mkdir -p "$w"
   runuser -u "$REMI" -- ln -sfn "/usr/lib/systemd/user/$UNITE" "$w/$UNITE"
