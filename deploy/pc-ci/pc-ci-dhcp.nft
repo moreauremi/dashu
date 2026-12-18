@@ -1,0 +1,13 @@
+# Les DHCP Discover des machines de la CI, sortis du suivi de connexion sur le pont
+# incusbr0 (README, « La CI sur le PC ») : br_netfilter chargé au démarrage, firewalld
+# les jetait (« ct state invalid drop ») et aucune machine n'avait d'IPv4.
+# Posé par pc-root (image, pilote-installer) dans /etc/pc-root, chargé par pc-ci-dhcp.service.
+# « delete table » d'abord : un rechargement remplace la table, sans doublon.
+table bridge pc_ci_dhcp
+delete table bridge pc_ci_dhcp
+table bridge pc_ci_dhcp {
+  chain pre {
+    type filter hook prerouting priority -300;
+    meta ibrname "incusbr0" udp dport 67 notrack
+  }
+}

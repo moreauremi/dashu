@@ -1,0 +1,12 @@
+# Recharge /etc/pc-root/pc-ci-dhcp.nft à chaque démarrage (pc-root image, pilote-installer).
+[Unit]
+Description=CI de dashu : DHCP des machines Incus hors du suivi de connexion (pc-root)
+After=firewalld.service incus.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/pc-root/pc-ci-dhcp.nft
+
+[Install]
+WantedBy=multi-user.target

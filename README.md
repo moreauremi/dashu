@@ -1334,8 +1334,8 @@ Au pire (si Claude était détourné) : l'utilisateur `atelier` du conteneur `bu
 | Action | Ce qu'elle fait |
 | --- | --- |
 | `etat` | commit posé, pilote, clé de l'App (rangée ou non), état de la CI |
-| `image` | `installer-ci.sh image` : l'ACL `ci-sortie` et l'image `ci-base` (à refaire chaque mois) |
-| `pilote-installer` | le pilote de la CI (script et unité) depuis le commit posé, démarré |
+| `image` | la table `pc_ci_dhcp` (ci-dessous), puis `installer-ci.sh image` : l'ACL `ci-sortie` et l'image `ci-base` (à refaire chaque mois) |
+| `pilote-installer` | la table `pc_ci_dhcp`, puis le pilote de la CI (script et unité) depuis le commit posé, démarré |
 | `pilote-arreter`, `pilote-redemarrer`, `pilote-etat` | arrêter (un jeu, un doute) ou redémarrer le pilote ; son état et les 50 dernières lignes de son journal |
 | `build-installer <IPv4>` | `installer-build.sh installer` (une IPv4, rien d'autre) |
 | `build-poser-cle '<ligne>'` | `installer-build.sh poser-cle` (la ligne de `creer.sh --build`, forme exacte, vérifiée deux fois ; `from=` doit être l'adresse de l'atelier notée par la commande de Rémi dans `/etc/pc-root/atelier-ip`, la clé une ed25519 au commentaire `atelier-build` : la session du PC ne peut ni poser sa propre clé ailleurs, ni ouvrir l'entrée de `build` à une autre machine du réseau local) |
@@ -1444,6 +1444,9 @@ Le reste, c'est la session du PC qui le fait : `sudo pc-root image`, `sudo pc-ro
 - **Jobs qui écrivent** (`binaires` x86_64 : `packages: write` ; `publier` : `contents` et `packages: write` ; `demo`, `pages.yml` : `actions: write`) : **restent sur le PC** (décision de Rémi du 18 décembre 2026). Ils construisent ce qui part en production : c'est acceptable parce que l'image `ci-base` est construite en root par `pc-root image`, avec les scripts que Rémi a posés à un commit relu (`installer-ci.sh image` refuse un appelant ni root ni `incus-admin`) : la session Claude du PC peut la relancer, pas en changer le contenu, et n'a accès ni à Incus ni à la clé de l'App. Le jeton du pilote reste de toute façon plus large qu'eux.
 - **PC éteint** : `CI_RUNNER` reste l'interrupteur, à la main. Variable posée et PC éteint : les jobs attendent un runner (24 h au plus d'après la doc de GitHub, non relu), rien n'est vert, `atelier-valider` n'envoie rien en production. Rien d'automatique ne bascule ni ne rend vert.
 - **Ressources** : 2 machines de 5 cœurs et 10 Gio, plus `build`. Incus n'offre pas de priorité CPU basse pour une VM (`limits.cpu.priority` : conteneurs seulement, non relu). Pendant un jeu : `sudo pc-root pilote-arreter` (la session, ou toi : `sudo systemctl stop ci-pilote` ; les jobs en cours finissent, les suivants attendent), puis `sudo pc-root pilote-redemarrer`.
+- **DHCP des machines après un redémarrage** (relevé sur le PC le 18 décembre 2026) : plus aucune machine n'avait d'IPv4, et le pilote bouclait sur « lancement en échec ». Les DHCP Discover étaient jetés par `inet firewalld filter_INPUT` (« ct state invalid drop »), malgré la zone `trusted` d'`incusbr0` et avec `br_netfilter` chargé au démarrage (un `notrack` en `inet` n'y faisait rien).
+- Correctif : la table `bridge pc_ci_dhcp` (`deploy/pc-ci/pc-ci-dhcp.nft`, en prerouting de priorité -300 : `meta ibrname "incusbr0" udp dport 67 notrack`) sort ces paquets du suivi de connexion ; `pc-ci-dhcp.service` la recharge à chaque démarrage. `image` et `pilote-installer` la posent ; la forme sans `meta ibrname` a été essayée sur le PC, la forme restreinte au pont est seulement acceptée par nft 1.1.3 (relu ailleurs, pas sur le PC).
+- **Non expliqué** : avant ce redémarrage, `br_netfilter` avait été chargé à chaud et les machines obtenaient leur adresse.
 
 Gestes, dans cet ordre :
 

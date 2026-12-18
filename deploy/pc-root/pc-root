@@ -7,8 +7,9 @@
 # à un commit de v1 (vérifié par git : le commit engage le contenu de chaque fichier).
 #
 #   etat                      commit posé, pilote, image, clé de l'App (présente ou non)
-#   image                     installer-ci.sh image (l'image ci-base, l'ACL ci-sortie)
-#   pilote-installer          le pilote (script et unité) depuis le commit posé, démarré
+#   image                     pc-ci-dhcp (DHCP des machines sur incusbr0), puis installer-ci.sh image
+#                             (l'image ci-base, l'ACL ci-sortie)
+#   pilote-installer          pc-ci-dhcp, puis le pilote (script et unité) depuis le commit posé, démarré
 #   pilote-arreter            systemctl stop ci-pilote (un jeu, un doute)
 #   pilote-redemarrer         systemctl restart ci-pilote
 #   pilote-etat               état et 50 dernières lignes du journal du pilote
@@ -93,6 +94,23 @@ pilote_installer() {
   dit "pilote posé depuis $(cat "$LIB/COMMIT") et démarré"
 }
 
+# Après un redémarrage (br_netfilter chargé au démarrage), firewalld jetait les DHCP Discover
+# des machines Incus (« ct state invalid ») : aucune IPv4, le pilote bouclait. La table de
+# pc-ci-dhcp.nft les sort du suivi de connexion sur incusbr0 (README, « La CI sur le PC »).
+dhcp_pont() {
+  local l
+  [ -f "$LIB/deploy/pc-ci/pc-ci-dhcp.nft" ] || erreur "rien de posé ($LIB) : Rémi lance d'abord sa commande (README)."
+  install -d -m 755 "$R/etc/pc-root" "$UNITES"
+  install -m 644 "$LIB/deploy/pc-ci/pc-ci-dhcp.nft" "$R/etc/pc-root/pc-ci-dhcp.nft"
+  install -m 644 "$LIB/deploy/pc-ci/pc-ci-dhcp.service" "$UNITES/pc-ci-dhcp.service"
+  systemctl daemon-reload
+  systemctl enable pc-ci-dhcp >/dev/null 2>&1 || erreur "systemctl enable pc-ci-dhcp en échec."
+  systemctl restart pc-ci-dhcp || erreur "pc-ci-dhcp ne démarre pas (table nftables refusée ?)."
+  l="$(nft list chain bridge pc_ci_dhcp pre 2>/dev/null || true)"
+  grep -qF 'meta ibrname "incusbr0" udp dport 67 notrack' <<<"$l" || erreur "la table pc_ci_dhcp n'est pas chargée : $l"
+  dit "nftables : DHCP des machines de la CI hors du suivi de connexion sur incusbr0 (pc-ci-dhcp.service)"
+}
+
 # Le RDP du système, en lecture seule (claude ne lit pas ce journal). grdctl masque déjà
 # identifiant et mot de passe sans --show-credentials (grd-ctl.c de GNOME, relu le 18 déc.
 # 2026) ; sed les masque encore, quelle que soit la version.
@@ -140,8 +158,8 @@ maj() {
 [ "$("$ID" -u)" = 0 ] || erreur "à lancer par sudo (sudo pc-root <action>)."
 case "$#:${1:-}" in
   1:etat) etat ;;
-  1:image) lancer pc-ci/installer-ci.sh image ;;
-  1:pilote-installer) pilote_installer ;;
+  1:image) dhcp_pont; lancer pc-ci/installer-ci.sh image ;;
+  1:pilote-installer) dhcp_pont; pilote_installer ;;
   1:pilote-arreter) systemctl stop ci-pilote ;;
   1:pilote-redemarrer) systemctl restart ci-pilote ;;
   1:pilote-etat)

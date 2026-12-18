@@ -3517,7 +3517,16 @@ case "$n" in
   dnf) [ "$*" != "-y install tailscale" ] || cp "$FAUX/tailscale.apres" "$FAUX/tailscale" ;;
   curl) for a; do [ "${p:-}" != -o ] || echo "CLE PUBLIQUE" > "$a"; p="$a"; done ;;
   gpg) echo "fpr:::::::::$(cat "$ST/fpr" 2> /dev/null || echo 2596A99EAAB33821893C0A79458CA832957F5868):" ;;
-  systemctl | journalctl) case "$*" in *"show -p MainPID"*) echo 4242 ;; esac ;;
+  # restart pc-ci-dhcp : lance l'ExecStart de l'unité posée, comme systemd.
+  systemctl | journalctl) case "$*" in *"show -p MainPID"*) echo 4242 ;;
+      "restart pc-ci-dhcp") e="$(sed -n 's#^ExecStart=/usr/sbin/nft ##p' "$R/etc/systemd/system/pc-ci-dhcp.service")"; read -r -a e <<< "$e"
+        "$FAUX/nft" "${e[@]/#\//$R/}" ;; esac ;;
+  # nft -f : « delete table » remplace la table du pont ; sans lui, les règles s'ajoutent (comme le noyau).
+  nft) case "$1" in
+      -f) { [ ! -e "$ST/nft-refus" ] && [ -f "$2" ]; } || exit 1
+        if grep -qx 'delete table bridge pc_ci_dhcp' "$2"; then grep notrack "$2" > "$ST/nft-pont"; else grep notrack "$2" >> "$ST/nft-pont"; fi ;;
+      list) [ "$*" = "list chain bridge pc_ci_dhcp pre" ] && cat "$ST/nft-pont" ;;
+    esac ;;
   # La sonde du tailnet : « joignable-<ip> » contient ouvert ou refuse ; sinon le paquet est jeté (délai).
   timeout)
     eval "c=\${$(($# - 1))}"
@@ -3547,7 +3556,7 @@ esac
 EOF
   chmod 755 "$FAUX/outil"
   for c in id sudo crontab rpm incus useradd loginctl runuser ps pgrep getent chown visudo systemd-creds shred dnf curl gpg timeout \
-    systemctl journalctl grdctl firewall-cmd claude ls; do
+    systemctl journalctl grdctl firewall-cmd claude ls nft; do
     ln -s outil "$FAUX/$c"
   done
   cat > "$FAUX/tailscale.apres" << EOF
@@ -3573,6 +3582,7 @@ EOF
   done
   printf 'script pilote\n' > "$T/depot/deploy/pc-ci/ci-pilote"
   printf '[Service]\n' > "$T/depot/deploy/pc-ci/ci-pilote.service"
+  cp deploy/pc-ci/pc-ci-dhcp.nft deploy/pc-ci/pc-ci-dhcp.service "$T/depot/deploy/pc-ci/"
   cp "$PR" "$T/depot/deploy/pc-root/pc-root"
   gitd() { git -C "$T/depot" -c user.name=t -c user.email=t@t "$@"; }
   gitd add -A && gitd commit -q -m A
@@ -3636,8 +3646,28 @@ EOF
   ok "pc-root maj : 6 empreintes piégées, claude, un commit hors de v1 et un inconnu refusés ; A puis B posés (contenu de git, pc-root reposé)"
 
   # -------- Les actions : les scripts posés, environnement vidé, arguments vérifiés.
+  # La table du DHCP des machines (bug du 18 déc. après un redémarrage) : refusée par nft, arrêt
+  # avant l'image ; sinon posée, activée, chargée, puis l'image.
+  touch "$ST/nft-refus"
+  pcr image
+  attendu_code 1 "pc-root image, table refusée par nft"
+  contient "$SORTIE" "pc-ci-dhcp ne démarre pas" "pc-root image, table refusée par nft"
+  [ ! -e "$ST/lances.log" ] || fail "pc-root image : l'image lancée malgré la table refusée"
+  rm "$ST/nft-refus"
+  : > "$ST/appels.log"
   pcr image
   attendu_code 0 "pc-root image"
+  { cmp -s "$R/etc/pc-root/pc-ci-dhcp.nft" deploy/pc-ci/pc-ci-dhcp.nft && cmp -s "$R/etc/systemd/system/pc-ci-dhcp.service" deploy/pc-ci/pc-ci-dhcp.service; } ||
+    fail "pc-root image : table ou unité du DHCP non posées"
+  [ "$(stat -c %a "$R/etc/pc-root/pc-ci-dhcp.nft" "$R/etc/systemd/system/pc-ci-dhcp.service")" = "644
+644" ] || fail "pc-root image : droits de la table ou de l'unité du DHCP"
+  { grep -qx 'systemctl enable pc-ci-dhcp' "$ST/appels.log" && grep -qx 'systemctl restart pc-ci-dhcp' "$ST/appels.log"; } ||
+    fail "pc-root image : pc-ci-dhcp ni activée ni lancée"
+  for c in 'After=firewalld.service incus.service' 'WantedBy=multi-user.target' 'ExecStart=/usr/sbin/nft -f /etc/pc-root/pc-ci-dhcp.nft'; do
+    grep -qxF "$c" "$R/etc/systemd/system/pc-ci-dhcp.service" || fail "pc-ci-dhcp.service : « $c » manque"
+  done
+  [ "$(cat "$ST/nft-pont")" = '    meta ibrname "incusbr0" udp dport 67 notrack' ] || fail "pc-ci-dhcp : règle chargée : $(cat "$ST/nft-pont")"
+  grep -q '^    type filter hook prerouting priority -300;$' deploy/pc-ci/pc-ci-dhcp.nft || fail "pc-ci-dhcp : pas en prerouting avant le suivi de connexion"
   pcr build-installer 192.168.1.76
   attendu_code 0 "pc-root build-installer"
   ligne='restrict,from="192.168.1.40",command="/usr/local/sbin/build-atelier" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk9 atelier-build'
@@ -3677,6 +3707,9 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   cmp -s "$R/usr/local/libexec/ci-pilote" "$R/usr/local/lib/pc-root/deploy/pc-ci/ci-pilote" && [ -x "$R/usr/local/libexec/ci-pilote" ] &&
     [ -f "$R/etc/systemd/system/ci-pilote.service" ] || fail "pc-root pilote-installer : fichiers"
   grep -q '^systemctl restart ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-installer : pas démarré"
+  { grep -qx 'systemctl restart pc-ci-dhcp' "$ST/appels.log" && [ "$(grep -c '' "$ST/nft-pont")" = 1 ]; } ||
+    fail "pc-root pilote-installer : table du DHCP non rechargée, ou règle en double"
+  ok "pc-ci-dhcp : table du pont et unité posées (644), activées, chargées par image et pilote-installer, sans doublon ; table refusée par nft : arrêt avant l'image"
   pcr mise-a-jour
   grep -q '^dnf -y upgrade --refresh$' "$ST/appels.log" || fail "pc-root mise-a-jour"
   pcr pilote-arreter
