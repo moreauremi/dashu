@@ -3037,6 +3037,23 @@ EOF
   d="$(grep -n 'Fine-grained tokens › Generate new token' README.md | cut -d: -f1)"
   [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] || fail "README : la migration (geste 1) doit précéder la création du jeton"
   ok "README : migration de la session du PC vers claude (sudoers relu puis supprimé, linger, grep Groups), avant le jeton ; installeurs lancés par Rémi avec sudo"
+
+  # ======== README : l'essai depuis une fork, après l'approbation des forks et avant CI_RUNNER.
+  c="$(grep -n 'Require approval for all outside collaborators' README.md | cut -d: -f1)"
+  d="$(grep -n "^6\. \*\*Essai depuis une fork, avant l'activation\*\*" README.md | cut -d: -f1)"
+  e="$(grep -n '^7\. \*\*L.interrupteur, sur GitHub\*\* .*`CI_RUNNER` = `pc-ci`' README.md | cut -d: -f1)"
+  [ -n "$c" ] && [ -n "$d" ] && [ -n "$e" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$e" ] ||
+    fail "README : l'essai depuis une fork doit suivre l'approbation des forks et précéder CI_RUNNER ($c, $d, $e)"
+  sed -n "$d,${e}p" README.md > "$T/essai-fork"
+  for f in 'runs-on: pc-ci' 'second compte GitHub' 'Approve and run' 'pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/<n>/merge », événement « pull_request »)' \
+    "ne pose pas \`CI_RUNNER\`"; do
+    grep -qF -- "$f" "$T/essai-fork" || fail "README, essai depuis une fork : « $f » manque"
+  done
+  # Le message attendu est bien celui du garde.
+  executer env GITHUB_REPOSITORY=moreauremi/dashu GITHUB_REF=refs/pull/7/merge GITHUB_EVENT_NAME=pull_request bash deploy/pc-ci/debut-job.sh
+  attendu_code 1 "garde, pull request de l'essai"
+  contient "$SORTIE" "pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/7/merge », événement « pull_request »)" "garde, pull request de l'essai"
+  ok "README : essai depuis une fork (runs-on: pc-ci forcé, refusé par le garde avec le message attendu) entre l'approbation des forks et CI_RUNNER"
   ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER pour v1 seulement (autres branches, tags, pull requests chez GitHub) ; aarch64 et modele.yml chez GitHub"
 }
 

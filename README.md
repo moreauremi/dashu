@@ -1414,8 +1414,21 @@ journalctl -u ci-pilote -n 20 --no-pager
 Le journal dit deux fois « runner … prêt » ; *Settings › Actions › Runners* montre deux runners `ci-job-…` « Idle ».
 
 5. **Sur GitHub** : *Settings › Actions › General › Fork pull request workflows from outside collaborators* › **Require approval for all outside collaborators** › Save.
-6. **L'interrupteur, sur GitHub** : *Settings › Secrets and variables › Actions › Variables* : `CI_RUNNER` = `pc-ci`.
-7. **Essai** : *Actions › CI › Run workflow* sur `v1` (une autre branche tourne chez GitHub) ; chaque job dit « Runner name: 'ci-job-…' ». Les premiers runs diront ce qui manque dans `PAQUETS`.
+6. **Essai depuis une fork, avant l'activation** (`CI_RUNNER` pas encore posée ; le pilote tourne). Depuis un **second compte GitHub** sans droit d'écriture sur `dashu` : *Fork*, puis sur une branche de la fork, un fichier `.github/workflows/essai.yml` qui force le PC :
+
+```yaml
+name: essai
+on: pull_request
+jobs:
+  pc:
+    runs-on: pc-ci
+    steps:
+      - run: echo "pc-ci atteint"
+```
+
+   Ouvre une pull request de cette branche vers `v1`. Attendu, dans l'ordre : (a) la PR attend *Approve and run* (geste 5) : rien ne tourne, nulle part ; (b) tu approuves, **exprès** : les jobs de `ci.yml` tournent chez GitHub (« Runner name: 'GitHub Actions …' ») ; (c) le job `pc` est pris par une machine `ci-job-…` et **échoue avant sa première étape** : « pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/<n>/merge », événement « pull_request ») » ; « pc-ci atteint » n'apparaît jamais ; `journalctl -u ci-pilote` montre la machine remplacée. Ferme la PR, supprime la fork. **Si « pc-ci atteint » apparaît** : `sudo systemctl stop ci-pilote`, ne pose pas `CI_RUNNER`, et dis-le à Claude.
+7. **L'interrupteur, sur GitHub** : *Settings › Secrets and variables › Actions › Variables* : `CI_RUNNER` = `pc-ci`.
+8. **Essai** : *Actions › CI › Run workflow* sur `v1` (une autre branche tourne chez GitHub) ; chaque job dit « Runner name: 'ci-job-…' ». Les premiers runs diront ce qui manque dans `PAQUETS`.
 
 **Retour chez GitHub** : supprimer la variable `CI_RUNNER` ; un run en attente s'annule (*Cancel workflow*) puis se relance (*Re-run all jobs* : relit-il la variable ? **non vérifié**) ou attend un nouveau commit. **Révocation** : révoquer le jeton sur GitHub, `sudo systemctl disable --now ci-pilote`, `sudo rm /etc/credstore.encrypted/ci-pilote-github`, puis, depuis `~/dashu-ci`, `sudo deploy/pc-ci/installer-ci.sh retirer`.
 
