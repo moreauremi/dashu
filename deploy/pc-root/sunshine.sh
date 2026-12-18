@@ -23,6 +23,7 @@
 #    et une table nftables qui refuse ces ports à l'utilisateur claude, même en local
 #    (sans elle, claude créerait le compte de la page d'administration avant Rémi, puis
 #    lancerait des commandes sous astro_station par ses « applications »).
+# 6. sunshine.conf de Rémi : system_tray et csrf_allowed_origins, ajoutées si elles manquent.
 # Aucun identifiant : Rémi crée celui de la page d'administration lui-même.
 #
 # Les tests (tests/deploy/atelier.sh, section pc-root) remplacent R, CURL, KILL et CHEMIN
@@ -154,6 +155,33 @@ unite() {
   dit "service : $UNITE activé pour $REMI (démarre avec sa session graphique)"
 }
 
+# sunshine.conf de Rémi : seulement les clés qui manquent, tout sous astro_station (root
+# n'écrit ni ne lit rien dans son dossier, lien ou pas). Relevé sur le vrai PC (18 déc.) :
+# sans zone d'icônes (GNOME), Sunshine meurt en SIGABRT après « Starting system tray » ;
+# sans son origine Tailscale, la page d'administration refuse le compte (« CSRF Protection Error »).
+configuration() {
+  local h f ip k v
+  ip="$(tailscale ip -4 2>/dev/null | head -n 1)"
+  [[ "$ip" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || erreur "IP Tailscale du PC illisible (« $ip »)."
+  h="$R$(getent passwd "$REMI" | cut -d: -f6)"
+  f="$h/.config/sunshine/sunshine.conf"
+  runuser -u "$REMI" -- mkdir -p "${f%/*}"
+  for k in system_tray csrf_allowed_origins; do
+    if runuser -u "$REMI" -- grep -qE "^[[:space:]]*${k}[[:space:]]*=" "$f" 2>/dev/null; then
+      dit "sunshine.conf : $k déjà posée, inchangée"
+      continue
+    fi
+    case "$k" in system_tray) v=disabled ;; csrf_allowed_origins) v="https://$ip:47990" ;; esac
+    # Une dernière ligne sans fin de ligne : la nôtre commence sur une ligne neuve.
+    if [ -n "$(runuser -u "$REMI" -- tail -c 1 "$f" 2>/dev/null)" ]; then
+      printf '\n%s = %s\n' "$k" "$v" | runuser -u "$REMI" -- tee -a "$f" >/dev/null
+    else
+      printf '%s = %s\n' "$k" "$v" | runuser -u "$REMI" -- tee -a "$f" >/dev/null
+    fi
+    dit "sunshine.conf : $k = $v"
+  done
+}
+
 pare_feu() {
   local z p
   firewall-cmd --permanent --zone="$ZONE" --query-interface=tailscale0 >/dev/null 2>&1 ||
@@ -225,5 +253,8 @@ binaire
 refus_claude
 pare_feu
 unite
+configuration
 modeset
-dit "Fini. Rémi : ouvre ta session, puis la page d'administration (README, « Sunshine »)."
+# Relevé sur le vrai PC : un systemd --user lancé avant l'ajout au groupe sunshine échoue en 203/EXEC.
+dit "Fini. Rémi : redémarre le PC (ou ferme toutes tes sessions) avant le premier usage, puis ouvre"
+dit "ta session devant le PC et la page d'administration (README, « Sunshine »)."

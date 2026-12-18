@@ -3266,10 +3266,12 @@ case "$n" in
     esac ;;
   systemctl) [ "$*" != "restart pc-sunshine-claude.service" ] || cp "$R/etc/pc-root/sunshine.nft" "$ST/nft-charge" ;;
   nft) [ "$*" = "list chain inet pc_sunshine sortie" ] && sed -n '/chain sortie/,/^  }/p' "$ST/nft-charge" ;;
+  # L'IP Tailscale du PC (celle du vrai PC), ou ce que le test pose dans ts-ip.
+  tailscale) if [ -e "$ST/ts-ip" ]; then cat "$ST/ts-ip"; else echo 100.99.92.62; fi ;;
 esac
 EOF
   chmod 755 "$F/outil"
-  for c in uname rpm curl dnf getcap setcap chown stat getent groupadd gpasswd usermod id runuser firewall-cmd systemctl nft pgrep kill; do
+  for c in uname rpm curl dnf getcap setcap chown stat getent groupadd gpasswd usermod id runuser firewall-cmd systemctl nft pgrep kill tailscale; do
     ln -s outil "$F/$c"
   done
   S="$T/sunshine.sh"
@@ -3301,12 +3303,42 @@ EOF
     grep -qxF '    meta skuid 1001 udp dport 47998-48000 reject' "$R/etc/pc-root/sunshine.nft" &&
     grep -qx 'ExecStart=/usr/sbin/nft -f /etc/pc-root/sunshine.nft' "$R/etc/systemd/system/pc-sunshine-claude.service" ||
     fail "sunshine : refus de claude par nftables"
+  # sunshine.conf de Rémi : les deux clés, écrites sous son compte, et la consigne du redémarrage.
+  c="$R/home/astro_station/.config/sunshine/sunshine.conf"
+  [ "$(cat "$c")" = "system_tray = disabled
+csrf_allowed_origins = https://100.99.92.62:47990" ] || fail "sunshine.conf : $(cat "$c")"
+  { grep -qx "runuser -u astro_station -- tee -a $c" "$ST/appels.log" && ! grep -qE "^(tee|mkdir|cp|install|printf).*sunshine.conf" "$ST/appels.log"; } ||
+    fail "sunshine.conf : écrit hors de runuser -u astro_station"
+  contient "$SORTIE" "redémarre le PC (ou ferme toutes tes sessions) avant le premier usage" "sunshine, message de fin"
   : > "$ST/appels.log"
   sun
   attendu_code 0 "sunshine, relance"
+  [ "$(grep -c '' "$c")" = 2 ] || fail "sunshine.conf, relance : clés ajoutées deux fois"
+  contient "$SORTIE" "system_tray déjà posée, inchangée" "sunshine.conf, relance"
   contient "$SORTIE" "déjà installé" "sunshine, relance"
   ! grep -q '^\(dnf\|curl\)' "$ST/appels.log" || fail "sunshine, relance : paquet retéléchargé"
   ok "sunshine : paquet à l'empreinte figée, sans capacités à l'installation ; binaire root:sunshine 750 puis capacités ; claude ne peut pas le lancer (une copie lisible n'aurait pas ses capacités) ; Rémi seul membre, jamais dans input ; service de Rémi posé sous Rémi ; 5 ports sur tailscale0, refusés dans les 2 autres zones et à claude (nftables) ; relance sans retéléchargement"
+
+  # Les lignes de Rémi : jamais changées (même une autre origine) ; une dernière ligne sans fin de
+  # ligne ne colle pas à la nôtre.
+  printf 'port = 47989\n  csrf_allowed_origins = https://pc-gaming:47990\nfps = [60]' > "$c"
+  sun
+  attendu_code 0 "sunshine, sunshine.conf de Rémi"
+  [ "$(cat "$c")" = "port = 47989
+  csrf_allowed_origins = https://pc-gaming:47990
+fps = [60]
+system_tray = disabled" ] || fail "sunshine.conf de Rémi : $(cat "$c")"
+  # Une IP qui n'est pas celle de Tailscale : arrêt, rien d'écrit.
+  rm "$c"
+  for v in "" 192.168.1.76 "100.99.92.62;id" 100.128.0.1; do
+    printf '%s\n' "$v" > "$ST/ts-ip"
+    sun
+    attendu_code 1 "sunshine, IP Tailscale « $v »"
+    contient "$SORTIE" "IP Tailscale du PC illisible" "sunshine, IP Tailscale « $v »"
+    [ ! -e "$c" ] || fail "sunshine.conf écrit avec l'IP « $v »"
+  done
+  rm "$ST/ts-ip"
+  ok "sunshine.conf : system_tray et csrf_allowed_origins (IP Tailscale lue sur place) ajoutées sous astro_station, une fois ; lignes de Rémi jamais changées, dernière ligne sans fin respectée ; 4 IP refusées ; consigne du redémarrage"
 
   # -------- Refus : rien d'installé, ou arrêt avant le service.
   remise
@@ -3394,7 +3426,8 @@ EOF
   # Le README suit le script : l'action, la version et le début de l'empreinte figée, le geste de Rémi.
   v="$(sed -n 's/^EMPREINTE=//p' deploy/pc-root/sunshine.sh)"
   for c in '| `sunshine-installer` |' "Sunshine-$(sed -n 's/^VERSION=//p' deploy/pc-root/sunshine.sh)-1.fc45.x86_64.rpm" "\`${v:0:8}…${v: -5}\`" \
-    '`sudo /usr/local/sbin/pc-root maj <C>`' "GHSA-fp6g-27w5-489j"; do
+    '`sudo /usr/local/sbin/pc-root maj <C>`' "GHSA-fp6g-27w5-489j" "\`system_tray = disabled\`" '`csrf_allowed_origins = https://' \
+    'Redémarre le PC (ou ferme toutes tes sessions) avant le premier usage'; do
     grep -qF -- "$c" README.md || fail "README : « $c » manque (§ « Sunshine sur le PC »)"
   done
   ok "sunshine : 8 mutations (binaire 755, puis sans relire ses droits, capacités avant chown, membre de trop, sans règle riche, port ouvert ailleurs, nftables sans UDP, sans nocaps) arrêtées par le script"
