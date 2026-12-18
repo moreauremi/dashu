@@ -3095,6 +3095,7 @@ EOF
     '**Only on this account**' '**Generate a private key**' '**Only select repositories** › `dashu`' '"tag:pc-gaming": ["autogroup:admin"]' \
     '{ "action": "accept", "src": ["autogroup:member"], "dst": ["tag:pc-gaming:3389"] }' '**La commande le prouve**' \
     "**D'ici là, \`maj\` est refusé à \`claude\`**" '**La connexion de Claude est renouvelée, pas déplacée**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
+    '**supprimé, pas effacé**' 'une **zone créée plus tard**' "\`$(sed -n 's/^TS_EMPREINTE=//p' deploy/pc-root/installer-pc.sh)\`, **non vérifiée**" \
     '`sudo pc-root image`' '`sudo pc-root pilote-installer`' '`sudo pc-root build-poser-cle' '`Bash(tailscale *)`'; do
     grep -qF -- "$f" README.md || fail "README, séance unique du PC : « $f » manque"
   done
@@ -3221,7 +3222,7 @@ case "$n" in
   shred) rm -f "$2" ;;
   dnf) [ "$*" != "-y install tailscale" ] || cp "$FAUX/tailscale.apres" "$FAUX/tailscale" ;;
   curl) for a; do [ "${p:-}" != -o ] || echo "CLE PUBLIQUE" > "$a"; p="$a"; done ;;
-  gpg) echo "fpr:::::::::0123456789ABCDEF0123456789ABCDEF01234567:" ;;
+  gpg) echo "fpr:::::::::$(cat "$ST/fpr" 2> /dev/null || echo 2596A99EAAB33821893C0A79458CA832957F5868):" ;;
   systemctl | journalctl) case "$*" in *"show -p MainPID"*) echo 4242 ;; esac ;;
   # La sonde du tailnet : « joignable-<ip> » contient ouvert ou refuse ; sinon le paquet est jeté (délai).
   timeout)
@@ -3532,16 +3533,29 @@ $R/usr/local/lib/pc-root
   ! grep -nE '(>|cp |mv |install |ln |mkdir |chmod |chown |tar -C )[^|#]*"\$HC' deploy/pc-root/installer-pc.sh | grep -v -e chez_claude -e "' sh \"\$HC/pc-gaming\"" ||
     fail "installer-pc.sh : une écriture de root dans /home/claude"
   printf 'S.5....T.  c /etc/sudoers\n' > "$ST/rpm-V-sudo"
-  printf 'gnome\nmot-de-passe-rdp-12\nautre-mot-de-passe\n' > "$T/tty"
+  # La clé du dépôt de Tailscale n'a pas l'empreinte figée : arrêt avant toute installation.
+  mkdir -p "$R/etc/pki"
+  echo 0123456789ABCDEF0123456789ABCDEF01234567 > "$ST/fpr"
   : > "$ST/appels.log"
   pc2
+  attendu_code 1 "installer-pc, clé de Tailscale inattendue"
+  contient "$SORTIE" "empreinte « 0123456789ABCDEF0123456789ABCDEF01234567 », attendue « 2596A99EAAB33821893C0A79458CA832957F5868 »" "installer-pc, clé de Tailscale inattendue"
+  [ ! -e "$R/etc/yum.repos.d/tailscale.repo" ] && [ ! -e "$R/etc/pki/rpm-gpg/tailscale-stable.gpg" ] && ! grep -q '^dnf -y install tailscale' "$ST/appels.log" ||
+    fail "installer-pc : dépôt de Tailscale posé avec une clé inattendue"
+  contient "$SORTIE" "sur btrfs ses blocs restent lisibles par root" "installer-pc : la vérité sur shred"
+  absent "$SORTIE" "effacé" "installer-pc : « effacé » est faux sur btrfs"
+  rm "$ST/fpr"
+  cp "$ST/appels.log" "$ST/appels-init"
+  printf 'gnome\nmot-de-passe-rdp-12\nautre-mot-de-passe\n' > "$T/tty"
+  : > "$ST/appels.log"
+  pc2 deja
   attendu_code 1 "installer-pc, mots de passe RDP différents"
   contient "$SORTIE" "deux fois le même" "installer-pc, mots de passe RDP différents"
   ! grep -q 'set-credentials' "$ST/appels.log" || fail "installer-pc : identifiants posés malgré le refus"
-  # Ce passage a fait la migration, la clé et Tailscale : leur effet, et leur ordre.
-  cp "$ST/appels.log" "$ST/appels-init"
-  o="$(grep -noE '^(claude\[astro_station\] auth logout|useradd|loginctl enable-linger claude|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install tailscale|tailscale up)' "$ST/appels.log" | cut -d: -f2 | cut -c1-14 | tr '\n' '|')"
-  [ "$o" = "claude[astro_s|useradd|loginctl enabl|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install|tailscale up|" ] ||
+  # Les deux passages ont fait la migration, la clé et Tailscale : leur effet, et leur ordre.
+  cat "$ST/appels.log" >> "$ST/appels-init"
+  o="$(grep -noE '^(claude\[astro_station\] auth logout|useradd|loginctl enable-linger claude|visudo -cf|systemd-creds|shred|dnf -y install tailscale|tailscale up)' "$ST/appels-init" | cut -d: -f2 | cut -c1-14 | awk '!v[$0]++' | tr '\n' '|')"
+  [ "$o" = "claude[astro_s|useradd|loginctl enabl|visudo -cf|systemd-creds|shred|dnf -y install|tailscale up|" ] ||
     fail "installer-pc : ordre des étapes : $o"
   grep -q '^tailscale up --hostname=pc-gaming --advertise-tags=tag:pc-gaming --ssh=false --advertise-exit-node=false --advertise-routes= ' "$ST/appels.log" ||
     fail "installer-pc : tailscale up : $(grep '^tailscale up' "$ST/appels.log")"
@@ -3558,13 +3572,15 @@ $R/usr/local/lib/pc-root
     fail "installer-pc : règle deny de tailscale perdue"
   [ ! -e "$R/etc/sudoers.d/90-claude" ] && [ "$(cat "$R/etc/sudoers.d/50-pc-root")" = 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' ] &&
     [ "$(stat -c %a "$R/etc/sudoers.d/50-pc-root")" = 440 ] && cmp -s "$ST/sudoers-vu" "$R/etc/sudoers.d/50-pc-root" || fail "installer-pc : sudoers"
-  [ ! -e "$P" ] && cmp -s "$ST/creds-entree" "$T/cle.pem" && grep -q '^systemd-creds encrypt --name=github-app ' "$ST/appels.log" &&
+  [ ! -e "$P" ] && cmp -s "$ST/creds-entree" "$T/cle.pem" && grep -q '^systemd-creds encrypt --name=github-app ' "$ST/appels-init" &&
     [ "$(cat "$R/etc/ci-pilote/app")" = APP_ID=12345 ] || fail "installer-pc : clé de l'App"
   [ "$(cat "$R/etc/pc-root/atelier-ip")" = 192.168.1.40 ] && [ "$(stat -c %a "$R/etc/pc-root/atelier-ip")" = 644 ] ||
     fail "installer-pc : l'IP de l'atelier n'est pas notée pour pc-root"
-  grep -qx 'gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" && grep -qx 'repo_gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" &&
+  grep -qx 'gpgcheck=0' "$R/etc/yum.repos.d/tailscale.repo" && grep -qx 'repo_gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" &&
+    grep -qx 'gpgkey=file:///etc/pki/rpm-gpg/tailscale-stable.gpg' "$R/etc/yum.repos.d/tailscale.repo" &&
+    [ "$(cat "$R/etc/pki/rpm-gpg/tailscale-stable.gpg")" = "CLE PUBLIQUE" ] && ! grep -q '^rpm --import' "$ST/appels-init" &&
     grep -qx 'baseurl=https://pkgs.tailscale.com/stable/fedora/$basearch' "$R/etc/yum.repos.d/tailscale.repo" || fail "installer-pc : dépôt de Tailscale"
-  ok "installer-pc, root : groupes vérifiés, claude créé, ancienne connexion de Claude déconnectée (jamais recopiée), unité déplacée, Claude Code recopié, deny tailscale gardé, 90-claude retiré, 50-pc-root (visudo), clé chiffrée puis effacée, Tailscale (dépôt signé, tag, ni SSH ni exit node ni routes), dans cet ordre"
+  ok "installer-pc, root : groupes vérifiés, claude créé, ancienne connexion de Claude déconnectée (jamais recopiée), unité déplacée, Claude Code recopié, deny tailscale gardé, 90-claude retiré, 50-pc-root (visudo), clé chiffrée puis effacée, Tailscale (empreinte de la clé figée, autre clé refusée avant toute pose ; métadonnées signées ; tag, ni SSH ni exit node ni routes), dans cet ordre"
   # Déjà migré, clé rangée, Tailscale relié : la relance reprend au RDP.
   printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
   : > "$ST/appels.log"

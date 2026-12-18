@@ -19,7 +19,8 @@
 #    ancienne connexion de Claude déconnectée (claude auth logout sous astro_station) ;
 #    migration de la session vers l'utilisateur claude (groupes vérifiés) ;
 #    /etc/sudoers.d/90-claude supprimé ; pc-root et sa seule règle sudoers ;
-#    la clé de l'App chiffrée par systemd-creds, puis effacée (shred) ; APP_ID ;
+#    la clé de l'App chiffrée par systemd-creds, l'original supprimé (sur btrfs,
+#    shred n'écrase rien : voir ranger_cle) ; APP_ID ;
 #    Tailscale (dépôt officiel), RDP du système (GNOME Remote Login) ouvert
 #    seulement sur tailscale0 ; enfin une connexion de Claude NEUVE sous claude
 #    (claude auth login, en interactif), puis la session démarrée et vérifiée.
@@ -47,6 +48,11 @@ LIB="$R/usr/local/lib/pc-root"
 REGLE='claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root'
 ZONE=pc-tailscale
 TS_DEPOT=https://pkgs.tailscale.com/stable/fedora
+# L'empreinte de la clé du dépôt de Tailscale, figée ici. NON VÉRIFIÉE : écrite de
+# mémoire (aucune source de Tailscale lisible depuis l'atelier ne la publie) ; une
+# autre clé arrête la commande avant toute installation (README).
+TS_EMPREINTE=2596A99EAAB33821893C0A79458CA832957F5868
+TS_CLE="$R/etc/pki/rpm-gpg/tailscale-stable.gpg"
 # L'adresse Tailscale de l'atelier (fixe) : le PC ne doit pas la joindre.
 ATELIER_TS=100.76.232.27
 HR="$R/home/$REMI"
@@ -350,23 +356,31 @@ ranger_cle() {
   install -d -m 700 "$R/etc/credstore.encrypted"
   systemd-creds encrypt --name=github-app "$pem" "$R/etc/credstore.encrypted/ci-pilote-github-app" ||
     erreur "systemd-creds encrypt en échec : la clé reste dans Téléchargements."
+  # Sur btrfs (Fedora), shred n'écrase pas les blocs (copie à l'écriture) : la clé en clair
+  # reste lisible par root sur le disque jusqu'à leur réutilisation. Le dire, pas « effacée ».
   shred -u "$pem"
-  dit "clé de l'App : chiffrée (systemd-creds), l'original effacé (shred) ; APP_ID=$app"
+  dit "clé de l'App : chiffrée (systemd-creds) ; l'original supprimé, mais sur btrfs ses blocs restent lisibles par root (README) ; APP_ID=$app"
 }
 
 tailscale_poser() {
-  local t
+  local t e
   if ! command -v tailscale >/dev/null 2>&1; then
-    # Le dépôt officiel (celui de l'installeur de tailscale.com), écrit ici : paquets
-    # et métadonnées signés exigés, avec la clé téléchargée par HTTPS et importée.
+    # Le dépôt officiel, écrit ici comme Tailscale l'écrit (clientupdate de son code :
+    # métadonnées signées, repo_gpgcheck=1 ; paquets non signés, gpgcheck=0 : leurs
+    # sommes sont dans les métadonnées signées). La clé : son empreinte comparée à la
+    # valeur figée, puis posée en fichier (dnf la lit là, jamais par le réseau).
     t="$(mktemp -d)"
     "$CURL" -fsSL --proto =https "$TS_DEPOT/repo.gpg" -o "$t/repo.gpg" || erreur "clé du dépôt de Tailscale illisible."
-    rpm --import "$t/repo.gpg" || erreur "clé du dépôt de Tailscale refusée par rpm."
-    dit "clé du dépôt de Tailscale importée : $(gpg --show-keys --with-colons "$t/repo.gpg" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+    e="$(gpg --homedir "$t" --show-keys --with-colons "$t/repo.gpg" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+    [ "$e" = "$TS_EMPREINTE" ] ||
+      erreur "clé du dépôt de Tailscale : empreinte « $e », attendue « $TS_EMPREINTE » : rien n'est installé. Montre cette sortie à Claude (l'atelier)."
+    install -d -m 755 "${TS_CLE%/*}"
+    install -m 644 "$t/repo.gpg" "$TS_CLE"
     rm -rf "$t"
     printf '%s\n' '[tailscale-stable]' 'name=Tailscale stable' "baseurl=$TS_DEPOT/\$basearch" 'enabled=1' 'type=rpm' \
-      'gpgcheck=1' 'repo_gpgcheck=1' "gpgkey=$TS_DEPOT/repo.gpg" >"$R/etc/yum.repos.d/tailscale.repo"
+      'repo_gpgcheck=1' 'gpgcheck=0' "gpgkey=file://${TS_CLE#"$R"}" >"$R/etc/yum.repos.d/tailscale.repo"
     chmod 644 "$R/etc/yum.repos.d/tailscale.repo"
+    dit "dépôt de Tailscale : clé $e (empreinte figée), métadonnées signées exigées"
     dnf -y install tailscale >/dev/null || erreur "dnf install tailscale en échec."
   fi
   systemctl enable --now tailscaled >/dev/null 2>&1 || erreur "tailscaled ne démarre pas."
