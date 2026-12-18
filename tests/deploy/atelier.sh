@@ -2667,7 +2667,9 @@ ST="@ST@"
 echo "incus $*" >> "$ST/appels.log"
 case "$1" in
   info) [ -e "$ST/existe" ] || exit 1
-    if [ -e "$ST/arretee" ]; then echo "Status: STOPPED"; else echo "Status: RUNNING"; fi ;;
+    # Incus répond dans la langue de LC_ALL : le script doit forcer C.
+    if [ "${LC_ALL:-}" != C ]; then echo "État : RUNNING"
+    elif [ -e "$ST/arretee" ]; then echo "Status: STOPPED"; else echo "Status: RUNNING"; fi ;;
   network) [ ! -e "$ST/sans-acl" ] || exit 1 ;;
   init) touch "$ST/existe" ;;
   start) rm -f "$ST/arretee" ;;
@@ -2701,7 +2703,8 @@ exit 0
 EOF
   sed -i -e "s#@ST@#$ST#" "$FAUX/incus"
   chmod +x "$FAUX/incus" "$FAUX/ip" "$P/installer-ci.sh"
-  installeur() { executer bash "$P/installer-ci.sh" "$@"; }
+  # Un PC en français.
+  installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-ci.sh" "$@"; }
   nb_appels() { grep -c -- "$1" "$ST/appels.log" 2> /dev/null || true; }
 
   # Formes inconnues : aucun appel à incus.

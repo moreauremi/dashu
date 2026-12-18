@@ -37,6 +37,8 @@
 # remplacent INCUS, IPROUTE et TTY (sed) par des faux.
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin"
+# Incus traduit ses sorties (« État : RUNNING » en français) : tourne() cherche l'anglais.
+export LC_ALL=C
 umask 077
 
 INCUS=incus
