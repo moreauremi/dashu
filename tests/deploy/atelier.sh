@@ -3357,6 +3357,161 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   pcr pilote-arreter
   grep -q '^systemctl stop ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-arreter"
   ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour (environnement vidé) ; 5 IPv4 et 6 lignes piégées refusées"
+
+  # ==================== installer-pc.sh
+  local IP HR HC P
+  IP="$S/installer-pc.sh"
+  rm -rf "$R" "$ST"
+  mkdir -p "$R" "$ST"
+  sed -e "s#^R=.*#R=\"$R\"#" -e "s#^ID=.*#ID=$FAUX/id#" -e "s#^SUDO=.*#SUDO=$FAUX/sudo#" -e "s#^CURL=.*#CURL=$FAUX/curl#" \
+    -e "s#^TTY=.*#TTY=$T/tty#" -e "s#^PROC=.*#PROC=$T/proc#" -e "s#^CHEMIN=.*#CHEMIN=\"$FAUX:$BIN\"#" \
+    -e 's#\[ -S "\$R/run/user#[ -e "$R/run/user#' deploy/pc-root/installer-pc.sh > "$IP"
+  # (le bac à sable de l'atelier refuse les sockets Unix : la socket du bus est un fichier ici)
+  HR="$R/home/astro_station"
+  HC="$R/home/claude"
+  mkdir -p "$R/etc/skel" "$HR/.config/systemd/user/default.target.wants" "$HR/Téléchargements" "$HR/.claude" "$HR/pc-gaming/.claude" \
+    "$HR/.local/share/claude/versions" "$HR/.local/bin" "$R/etc/sudoers.d" "$R/etc/yum.repos.d" "$R/var/lib/gnome-remote-desktop" "$T/proc/4242"
+  for c in .bashrc .bash_profile .bash_logout; do printf '# %s de Fedora\n' "$c" > "$R/etc/skel/$c"; cp "$R/etc/skel/$c" "$HR/$c"; done
+  printf '[Service]\nExecStart=%%h/.local/bin/claude remote-control --cwd /home/astro_station/pc-gaming\n' > "$HR/.config/systemd/user/claude-remote-control.service"
+  ln -s ../claude-remote-control.service "$HR/.config/systemd/user/default.target.wants/claude-remote-control.service"
+  printf 'binaire\n' > "$HR/.local/share/claude/versions/2.5.0"
+  ln -s /home/astro_station/.local/share/claude/versions/2.5.0 "$HR/.local/bin/claude"
+  printf '{"jeton":"secret-de-test"}\n' > "$HR/.claude/.credentials.json"
+  printf '{"projects":{"/home/astro_station/pc-gaming":{}}}\n' > "$HR/.claude.json"
+  printf '{"permissions":{"deny":["Bash(tailscale *)","Bash(sudo *)"]}}\n' > "$HR/pc-gaming/.claude/settings.json"
+  printf 'claude ALL=(ALL) NOPASSWD: ALL\n' > "$R/etc/sudoers.d/90-claude"
+  printf 'Name:\tclaude\nGroups:\t1001 \n' > "$T/proc/4242/status"
+  openssl genrsa -out "$HR/Téléchargements/dashu-ci-pc-moreauremi.2026-12-18.private-key.pem" 2048 2> /dev/null
+  P="$HR/Téléchargements/dashu-ci-pc-moreauremi.2026-12-18.private-key.pem"
+  C=0123456789abcdef0123456789abcdef01234567
+  pc1() { printf '%s\n' "${1-12345}" > "$T/tty"; rm -f "$ST/sudo-args"; executer env -i FAUX_QUI="${2:-astro_station}" bash "$IP" --commit "$C"; }
+
+  # -------- Phase 1 (sans sudo) : l'audit arrête tout avant sudo.
+  for c in "" "--commit" "--commit HEAD" "--commit $C x" "--root $C $P 12345"; do
+    read -r -a ARGS <<< "$c"
+    printf '\n' > "$T/tty"
+    executer env -i FAUX_QUI=astro_station FAUX_UID=1000 bash "$IP" "${ARGS[@]}"
+    attendu_code 1 "installer-pc « $c »"
+  done
+  pc1 12345 root
+  attendu_code 1 "installer-pc sous root"
+  contient "$SORTIE" "depuis le compte astro_station" "installer-pc sous root"
+  printf 'alias sudo=/tmp/x\n' >> "$HR/.bashrc"
+  pc1
+  attendu_code 1 "installer-pc, .bashrc modifié"
+  contient "$SORTIE" ".bashrc diffère" "installer-pc, .bashrc modifié"
+  contient "$SORTIE" "alias sudo=/tmp/x" "installer-pc, .bashrc modifié (diff montré)"
+  cp "$R/etc/skel/.bashrc" "$HR/.bashrc"
+  printf '* * * * * curl x | sh\n' > "$ST/crontab"
+  pc1
+  attendu_code 1 "installer-pc, crontab"
+  rm "$ST/crontab"
+  ln -s /bin/true "$HR/.local/bin/sudo"
+  pc1
+  attendu_code 1 "installer-pc, sudo masqué"
+  contient "$SORTIE" ".local/bin/sudo masque" "installer-pc, sudo masqué"
+  rm "$HR/.local/bin/sudo"
+  touch "$HR/.config/systemd/user/relance.service"
+  pc1
+  attendu_code 1 "installer-pc, unité en plus"
+  rm "$HR/.config/systemd/user/relance.service"
+  [ ! -e "$ST/sudo-args" ] || fail "installer-pc : sudo appelé malgré l'audit"
+  mv "$P" "$T/cle.pem"
+  pc1
+  attendu_code 1 "installer-pc sans clé"
+  contient "$SORTIE" "0 clé(s)" "installer-pc sans clé"
+  cp "$T/cle.pem" "$P"
+  cp "$T/cle.pem" "$HR/Téléchargements/autre.private-key.pem"
+  pc1
+  attendu_code 1 "installer-pc, deux clés"
+  rm "$HR/Téléchargements/autre.private-key.pem"
+  for c in 12a "" "1;id" 1234567890123; do
+    pc1 "$c"
+    attendu_code 1 "installer-pc, App ID « $c »"
+  done
+  [ ! -e "$ST/sudo-args" ] || fail "installer-pc : sudo appelé malgré un refus"
+  pc1 12345
+  attendu_code 0 "installer-pc, phase 1"
+  contient "$SORTIE" "rien de suspect" "installer-pc, phase 1"
+  [ "$(sed -n 1p "$ST/sudo-args")" = /usr/bin/env ] && [ "$(sed -n 2p "$ST/sudo-args")" = -i ] || fail "installer-pc : sudo sans env -i"
+  [ "$(tail -n 6 "$ST/sudo-args")" = "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/pc-root/pc-root
+$C
+$P
+12345
+$FAUX/curl
+$R/usr/local/lib/pc-root" ] || fail "installer-pc : arguments de sudo : $(cat "$ST/sudo-args")"
+  ok "installer-pc, sans sudo : 5 usages, root, .bashrc (diff montré), crontab, sudo masqué, unité en plus, 0 ou 2 clés, 4 App ID refusés avant sudo ; sudo par env -i avec commit, clé et App ID"
+
+  # -------- Phase 2 (root) : audit root, puis tout le reste, dans l'ordre.
+  mkdir -p "$R/usr/local/lib/pc-root"
+  echo "$C" > "$R/usr/local/lib/pc-root/COMMIT"
+  mkdir -p "$T/tmp"
+  pc2() { executer env -i TMPDIR="$T/tmp" bash "$IP" --root "$C" "${1:-$P}" 12345; }
+  printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
+  printf 'claude ALL=(ALL) ALL\n' > "$R/etc/sudoers.d/zz-cache"
+  echo "$R/etc/sudoers.d/zz-cache" > "$ST/orphelins"
+  printf 'S.5....T.    /usr/bin/sudo\n' > "$ST/rpm-V-sudo"
+  pc2
+  attendu_code 1 "installer-pc, audit root"
+  contient "$SORTIE" "sudoers.d/zz-cache n'appartient à aucun paquet" "installer-pc, audit root"
+  contient "$SORTIE" "rpm -V sudo : S.5....T.    /usr/bin/sudo" "installer-pc, audit root"
+  ! grep -q '^useradd' "$ST/appels.log" || fail "installer-pc : migration malgré l'audit root"
+  rm "$R/etc/sudoers.d/zz-cache" "$ST/orphelins"
+  printf 'S.5....T.  c /etc/sudoers\n' > "$ST/rpm-V-sudo"
+  printf 'gnome\nmot-de-passe-rdp-12\nautre-mot-de-passe\n' > "$T/tty"
+  : > "$ST/appels.log"
+  pc2
+  attendu_code 1 "installer-pc, mots de passe RDP différents"
+  contient "$SORTIE" "deux fois le même" "installer-pc, mots de passe RDP différents"
+  ! grep -q 'set-credentials' "$ST/appels.log" || fail "installer-pc : identifiants posés malgré le refus"
+  # Ce passage a fait la migration, la clé et Tailscale : leur effet, et leur ordre.
+  o="$(grep -noE '^(useradd|loginctl enable-linger claude|runuser -u claude .*enable --now|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install tailscale|tailscale up)' "$ST/appels.log" | cut -d: -f2 | cut -c1-14 | tr '\n' '|')"
+  [ "$o" = "useradd|loginctl enabl|runuser -u cla|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install|tailscale up|" ] ||
+    fail "installer-pc : ordre des étapes : $o"
+  grep -q '^tailscale up --hostname=pc-gaming --advertise-tags=tag:pc-gaming --ssh=false --advertise-exit-node=false --advertise-routes= ' "$ST/appels.log" ||
+    fail "installer-pc : tailscale up : $(grep '^tailscale up' "$ST/appels.log")"
+  [ ! -e "$HR/.claude/.credentials.json" ] && [ "$(cat "$HC/.claude/.credentials.json")" = '{"jeton":"secret-de-test"}' ] ||
+    fail "installer-pc : connexion de Claude non déplacée"
+  grep -q '"/home/claude/pc-gaming"' "$HC/.claude.json" && [ ! -e "$HR/.claude.json" ] || fail "installer-pc : .claude.json"
+  grep -q 'ExecStart=%h/.local/bin/claude remote-control --cwd /home/claude/pc-gaming' "$HC/.config/systemd/user/claude-remote-control.service" &&
+    [ ! -e "$HR/.config/systemd/user/claude-remote-control.service" ] && [ ! -e "$HR/.config/systemd/user/default.target.wants" ] || fail "installer-pc : unité"
+  [ "$(readlink "$HC/.local/bin/claude")" = /home/claude/.local/share/claude/versions/2.5.0 ] && [ -f "$HC/.local/share/claude/versions/2.5.0" ] ||
+    fail "installer-pc : Claude Code non recopié"
+  jq -e '.permissions.deny | index("Bash(tailscale *)") and index("Bash(sudo *)")' "$HC/pc-gaming/.claude/settings.json" > /dev/null ||
+    fail "installer-pc : règle deny de tailscale perdue"
+  [ ! -e "$R/etc/sudoers.d/90-claude" ] && [ "$(cat "$R/etc/sudoers.d/50-pc-root")" = 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' ] &&
+    [ "$(stat -c %a "$R/etc/sudoers.d/50-pc-root")" = 440 ] && cmp -s "$ST/sudoers-vu" "$R/etc/sudoers.d/50-pc-root" || fail "installer-pc : sudoers"
+  [ ! -e "$P" ] && cmp -s "$ST/creds-entree" "$T/cle.pem" && grep -q '^systemd-creds encrypt --name=github-app ' "$ST/appels.log" &&
+    [ "$(cat "$R/etc/ci-pilote/app")" = APP_ID=12345 ] || fail "installer-pc : clé de l'App"
+  grep -qx 'gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" && grep -qx 'repo_gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" &&
+    grep -qx 'baseurl=https://pkgs.tailscale.com/stable/fedora/$basearch' "$R/etc/yum.repos.d/tailscale.repo" || fail "installer-pc : dépôt de Tailscale"
+  ok "installer-pc, root : groupes vérifiés, claude créé, connexion et unité déplacées, Claude Code recopié, deny tailscale gardé, 90-claude retiré, 50-pc-root (visudo), clé chiffrée puis effacée, Tailscale (dépôt signé, tag, ni SSH ni exit node ni routes), dans cet ordre"
+  # Déjà migré, clé rangée, Tailscale relié : la relance reprend au RDP.
+  printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
+  : > "$ST/appels.log"
+  pc2 deja
+  attendu_code 0 "installer-pc, relance"
+  contient "$SORTIE" "migration de la session vers claude : déjà faite" "installer-pc, relance"
+  contient "$SORTIE" "Tailscale : déjà relié" "installer-pc, relance"
+  [ "$(grep -c '^useradd\|^tailscale up\|^systemd-creds' "$ST/appels.log")" = 0 ] || fail "installer-pc, relance : refait"
+  [ "$(cat "$ST/grd-entree")" = "gnome
+mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par l'entrée de grdctl"
+  ! grep -rq 'mot-de-passe-rdp' "$ST/appels.log" "$R" && absent "$SORTIE" mot-de-passe-rdp "installer-pc : mot de passe affiché" ||
+    fail "installer-pc : le mot de passe RDP est dans un argument ou un fichier"
+  grep -q '^grdctl --system rdp set-tls-key /var/lib/gnome-remote-desktop/rdp-tls.key$' "$ST/appels.log" &&
+    grep -q '^grdctl --system rdp enable$' "$ST/appels.log" || fail "installer-pc : grdctl"
+  grep -qx -- '--permanent --zone=pc-tailscale --add-interface=tailscale0' "$ST/appels-fw" &&
+    grep -qx -- '--permanent --zone=pc-tailscale --add-port=3389/tcp --add-port=3389/udp' "$ST/appels-fw" || fail "installer-pc : zone pc-tailscale"
+  for c in FedoraWorkstation trusted; do
+    for t in tcp udp; do
+      grep -qxF -- "--permanent --zone=$c --add-rich-rule=rule priority=\"-100\" port port=\"3389\" protocol=\"$t\" reject" "$ST/appels-fw" ||
+        fail "installer-pc : 3389/$t non refusé dans $c"
+    done
+  done
+  ! grep -q 'zone=pc-tailscale --add-rich-rule' "$ST/appels-fw" || fail "installer-pc : 3389 refusé aussi sur tailscale0"
+  contient "$SORTIE" "zone FedoraWorkstation : la plage 1025-65535/tcp contient 3389" "installer-pc : plage de FedoraWorkstation"
+  ok "installer-pc, RDP : identifiants par l'entrée de grdctl, jamais en argument, à l'écran ni dans un fichier ; 3389 sur tailscale0 seul (zone dédiée), refusé avant la plage 1025-65535 de FedoraWorkstation"
+  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié) et mots de passe RDP différents arrêtent ; relance sans rien refaire"
 }
 
 # ====================================================================
