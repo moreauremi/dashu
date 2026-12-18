@@ -2873,6 +2873,9 @@ EOF
   done
   grep -qx 'Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh' deploy/pc-ci/ci-runner.service &&
     grep -qx 'GARDE=/usr/local/lib/pc-ci/debut-job.sh' deploy/pc-ci/installer-ci.sh || fail "le service du runner doit déclarer le garde posé par installer-ci.sh"
+  # systemd remplace $NOM dans ExecStart : le shell du service doit recevoir « $$ ».
+  grep -qxF -- 'ExecStart=/bin/sh -c '"'"'exec ./run.sh --jitconfig "$$(cat "$$CREDENTIALS_DIRECTORY/jit")"'"'" deploy/pc-ci/ci-runner.service ||
+    fail "ci-runner.service : ExecStart doit écrire ses dollars « \$\$ », sinon systemd les remplace"
   ok "garde des jobs : push, workflow_dispatch et schedule de moreauremi/dashu acceptés ; pull request, autre dépôt ou variables absentes refusés ; déclaré par le service du runner"
 
   # ======== Les workflows : le PC derrière CI_RUNNER, jamais pour une pull request ; l'aarch64 et le modèle chez GitHub.

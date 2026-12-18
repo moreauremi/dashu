@@ -13,5 +13,6 @@ WorkingDirectory=/home/runner/actions-runner
 LoadCredential=jit:/run/ci/jit
 # Le garde : seuls push, workflow_dispatch et schedule de moreauremi/dashu passent.
 Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh
-ExecStart=/bin/sh -c 'exec ./run.sh --jitconfig "$(cat "$CREDENTIALS_DIRECTORY/jit")"'
+# « $$ » : systemd remplace lui-même $NOM dans ExecStart ; le shell doit recevoir « $ ».
+ExecStart=/bin/sh -c 'exec ./run.sh --jitconfig "$$(cat "$$CREDENTIALS_DIRECTORY/jit")"'
 ExecStopPost=+/usr/bin/systemctl --no-block poweroff
