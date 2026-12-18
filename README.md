@@ -1301,12 +1301,12 @@ Au pire (si Claude était détourné) : root dans toca (la maquette, ses donnée
 **Le conteneur build (le PC gaming)** (décision de Rémi du 17 décembre 2026). Les compilations et les tests de l'atelier (4 cœurs, une dizaine d'agents) tournent dans le conteneur Incus `build` du PC de Rémi (Fedora, 12 fils ; dashu froid : 2 min 34 s, contre 18 min 35 s dans l'atelier, mesures de la session du PC). Même mécanique que toca, **mais sans root** : `atelier-build status`, `atelier-build exec` (le script `/srv/atelier/cache/build/commande.sh`, 1 Mio au plus, lancé sous bash par l'utilisateur `atelier` du conteneur, dans `/home/atelier/travail`, 14 minutes au plus ; la fin de la sortie, 200 Kio, et le code reviennent) et `atelier-build envoyer` (`/srv/atelier/cache/build/envoi/` copié dans `/home/atelier/travail`, 64 Mio au plus, fichiers et dossiers seulement). Les bornes et le nettoyage de la sortie sont ceux de toca (même code dans le gardien) ; les chemins sont fixes, jamais en argument.
 
 - **Clé** `atelier-build` chez le gardien (Claude ne la lit pas), autorisée dans `/etc/ssh/atelier_authorized_keys` du conteneur (fichier de root, désigné par `AuthorizedKeysFile` : un script `exec`, lancé sous `atelier`, ne peut pas réécrire sa ligne) avec `restrict,from="<IPv4 de l'atelier sur le réseau local>",command="/usr/local/sbin/build-atelier"` : ni pty, ni redirection, **et la commande forcée** `build-atelier` (`deploy/pc-build/`) ne laisse passer que les mots `status`, `exec` et `envoyer`, qu'elle borne et vérifie une seconde fois (liens, chemins absolus ou `..`, tailles). Pas de root, pas de `sudo`, pas de shell.
-- **Isolation côté PC** : le conteneur n'a aucun accès aux fichiers du PC ; l'ACL Incus `build-sortie` lui interdit le réseau local (192.168/16, 172.16/12) et Tailscale (100.64/10), pas Internet (apt, crates.io, npm) ; `installer-build.sh installer` le prouve avant toute pose (le conteneur joint `deb.debian.org:80`, mais pas la box, passerelle du PC, sur 53, 80 et 443 ; sinon il refuse et ne pose rien). L'ACL elle-même a été posée à la main par la session du PC (son nom et ses règles ne sont pas dans ce dépôt). `sshd` n'y accepte que l'utilisateur `atelier`, par clé (`/etc/ssh/sshd_config.d/10-atelier-build.conf`). Le PC n'est pas dans Tailscale : l'atelier le joint par le **réseau local**, sur `<IP du PC>:22022`, un périphérique `proxy` d'Incus (`nat=true`, pour que `from=` voie l'adresse de l'atelier) vers le `sshd` du conteneur (IP fixe).
+- **Isolation côté PC** : le conteneur n'a aucun accès aux fichiers du PC ; l'ACL Incus `build-sortie` lui interdit le réseau local (192.168/16, 172.16/12) et Tailscale (100.64/10), pas Internet (apt, crates.io, npm) ; `installer-build.sh installer` le prouve avant toute pose (le conteneur joint `deb.debian.org:80`, mais pas la box, passerelle du PC, sur 53, 80 et 443 ; sinon il refuse et ne pose rien). L'ACL elle-même a été posée à la main par la session du PC (son nom et ses règles ne sont pas dans ce dépôt). `sshd` n'y accepte que l'utilisateur `atelier`, par clé (`/etc/ssh/sshd_config.d/10-atelier-build.conf`). Le PC est dans Tailscale pour le bureau à distance de Rémi seulement (`tag:pc-gaming`, que l'atelier ne joint pas) : l'atelier le joint par le **réseau local**, sur `<IP du PC>:22022`, un périphérique `proxy` d'Incus (`nat=true`, pour que `from=` voie l'adresse de l'atelier) vers le `sshd` du conteneur (IP fixe).
 - **Clé d'hôte** : relevée **une fois** par `creer.sh --build` (`ssh-keyscan` depuis l'atelier : le premier contact se fait sur la foi du réseau local ; l'empreinte est affichée, et `installer-build.sh` affiche la même, à comparer), puis notée sous le nom `build` et jamais remplacée par `creer.sh`. Si le PC est réinstallé : en root dans l'atelier (`pct enter 123`), `sed -i '/^build /d' /var/lib/atelier-cles/ssh/known_hosts`, puis la commande ci-dessous.
 
-Gestes, dans cet ordre (côté PC, **Rémi lance, avec `sudo`**, depuis un clone de dashu **à toi** au commit relu, jamais celui de l'utilisateur `claude` : la session Claude du PC n'a plus accès à Incus, § « La session Claude du PC sous l'utilisateur `claude` ») :
+Gestes, dans cet ordre (côté PC, c'est **la session Claude du PC** qui lance, par `pc-root` ; les scripts sont ceux que Rémi a posés à un commit relu, § « Le PC : la séance unique de Rémi, puis `pc-root` ») :
 
-1. **Côté PC** : `sudo deploy/pc-build/installer-build.sh installer 192.168.1.76` (sshd, utilisateur `atelier`, la commande forcée, IP fixe du conteneur, proxy ; chaque étape dit « déjà fait » si elle l'est).
+1. **Côté PC** (la session) : `sudo pc-root build-installer 192.168.1.76` (sshd, utilisateur `atelier`, la commande forcée, IP fixe du conteneur, proxy ; chaque étape dit « déjà fait » si elle l'est).
 2. **Sur l'hôte Proxmox**, avec `C` = un commit relu de `v1` qui contient ce travail :
 
 ```bash
@@ -1316,171 +1316,98 @@ curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/atelier
 
 L'étape `7d` génère la clé chez le gardien, note l'adresse du PC (`build-adresse` : `192.168.1.76 22022`), **affiche la ligne authorized_keys à poser côté PC**, relève la clé d'hôte, puis essaie `atelier-build status`. **Le premier passage finit en ✘ 7d** (le PC n'a pas encore la ligne) : c'est voulu, le message le dit.
 
-3. **Côté PC** : `sudo deploy/pc-build/installer-build.sh poser-cle '<la ligne affichée>'` (une seule ligne de cette forme exacte, sinon refusée ; elle devient la seule ligne du fichier). Il pose aussi dans l'ACL `build-sortie` la règle d'**entrée** que cette ACL exige (`incus network acl rule add build-sortie ingress action=allow protocol=tcp source=<le from= de la ligne>/32 destination_port=22`, relevée à l'installation réelle du 18 décembre : une ACL qui a des règles refuse en entrée tout ce qui n'en a pas, même par la redirection nat). Elle est posée une seule fois (lue dans `incus network acl show`) ; si l'atelier change d'adresse, l'ancienne règle est retirée ; `retirer-cle` la retire aussi.
+3. **Côté PC** (la session ; Rémi lui colle la ligne dans l'app Claude, elle n'est pas secrète) : `sudo pc-root build-poser-cle '<la ligne affichée>'` (une seule ligne de cette forme exacte, refusée sinon, par `pc-root` puis par `installer-build.sh` ; elle devient la seule ligne du fichier). Il pose aussi dans l'ACL `build-sortie` la règle d'**entrée** que cette ACL exige (`incus network acl rule add build-sortie ingress action=allow protocol=tcp source=<le from= de la ligne>/32 destination_port=22`, relevée à l'installation réelle du 18 décembre : une ACL qui a des règles refuse en entrée tout ce qui n'en a pas, même par la redirection nat). Elle est posée une seule fois (lue dans `incus network acl show`) ; si l'atelier change d'adresse, l'ancienne règle est retirée ; `retirer-cle` la retire aussi.
 4. **Relance** de la même commande de l'étape 2 : `7d` en ✔, `atelier-build status` répond (« source vue : » donne l'adresse de l'atelier).
 
 L'atelier a son adresse par DHCP : réserve-la dans ta box, comme celle du PC (192.168.1.76, MAC `9c:6b:00:10:43:63`). Si elle change, `from=` refuse l'atelier (sans danger) jusqu'à une relance de l'étape 2 et une nouvelle pose de la ligne (3).
 
-**Révocation** : côté PC, `sudo deploy/pc-build/installer-build.sh retirer-cle` (l'atelier n'entre plus : clé et règle d'entrée de l'ACL retirées) ou `sudo deploy/pc-build/installer-build.sh retirer` (aussi le proxy) ; côté atelier, en root : `rm /var/lib/atelier-cles/ssh/atelier-build* /var/lib/atelier-cles/build-adresse`. Une relance ordinaire de `creer.sh` (sans `--build`) ne recrée rien.
+**Révocation** : côté PC, `sudo pc-root build-retirer-cle` (la session ; l'atelier n'entre plus : clé et règle d'entrée de l'ACL retirées) ou, par Rémi, `sudo /usr/local/lib/pc-root/deploy/pc-build/installer-build.sh retirer` (aussi le proxy) ; côté atelier, en root : `rm /var/lib/atelier-cles/ssh/atelier-build* /var/lib/atelier-cles/build-adresse`. Une relance ordinaire de `creer.sh` (sans `--build`) ne recrée rien.
 
 **À vérifier sur place** (non essayé : ni Incus ni le PC là où ce travail a été écrit) : (1) que `nat=true` accepte ce proxy (IP fixe du conteneur, adresse d'écoute non joker) et que `incus config device override build eth0 ipv4.address=…` s'applique sans redémarrer le conteneur ; (2) que **firewalld de Fedora laisse passer** le trafic du réseau local vers `incusbr0` (la zone `trusted` de `incusbr0` ne suffit peut-être pas : un geste de Rémi avec mot de passe, par exemple une politique firewalld de la zone du port Ethernet vers `trusted`) ; (3) que le port 22022 est ouvert en entrée (zone par défaut `FedoraWorkstation` : 1025-65535 ouverts, non vérifié) ; (4) qu'un compte au mot de passe verrouillé peut ouvrir une session par clé (`UsePAM yes` de Debian). Les scripts du PC forcent `LC_ALL=C` (Incus traduit ses sorties : « État : RUNNING » en français). Le test décisif est `atelier-build status`, qui rend l'adresse vue par `sshd` : si la connexion est refusée, `from=` voit une autre adresse que celle de l'atelier (c'est alors `nat` ou firewalld) ; l'accès reste fermé, jamais ouvert. Sans `nat`, le proxy d'Incus montrerait `127.0.0.1` à `sshd` et `from=` ne vaudrait plus rien : seule la clé protégerait ; ce repli n'est pas écrit, à décider avec Rémi.
 
 Au pire (si Claude était détourné) : l'utilisateur `atelier` du conteneur `build` (son code, ses fichiers, Internet sans filtre depuis ce conteneur, donc aussi pour ce que Claude lit dans le bac à sable : code, notes de la mémoire). Pas root, rien vers le réseau local, le tailnet ni le PC.
 
-**La session Claude du PC sous l'utilisateur `claude`** (décision de Rémi du 18 décembre 2026 ; contre-revue de Yasmine, B1). Jusqu'ici, la session Remote Control « PC gaming » tournait sous `astro_station`, ton compte de bureau : dans `wheel` et `incus-admin` (équivalent à root), avec des lignes `NOPASSWD` dans `/etc/sudoers.d/90-claude`. Une session détournée pouvait donc lire le jeton de la CI, modifier l'image `ci-base` ou une machine de job, et aussi piéger ton `~/.bashrc` (capter ton mot de passe `sudo`) ou lire les cookies de ton navigateur. Désormais : la session tourne sous un utilisateur **`claude`** à part (linger, son propre `~/pc-gaming`, ni `wheel`, ni `incus-admin`, ni `sudo`) ; `astro_station` reste admin, pour toi et pour les gestes, et **aucune session Claude ne tourne plus sous lui**. Ce qui ne marche plus depuis la session : `incus` (donc `installer-build.sh` et `installer-ci.sh` : c'est toi qui les lances, avec `sudo`) ; `build` en service n'est pas touché (`atelier-build` passe par le proxy d'Incus).
+**Le PC : la séance unique de Rémi, puis `pc-root`** (décisions de Rémi du 18 décembre 2026). Rémi ne tape plus de commandes sur le PC. Il y passe **une fois** : un formulaire GitHub, une règle Tailscale, une commande. Ensuite la session Claude du PC (« PC gaming ») fait tout le reste, maintenant et les mois suivants, sous un utilisateur **`claude`** à part : linger, son propre `~/pc-gaming`, ni `wheel`, ni `incus-admin`, ni `sudo` général. Jusqu'ici, elle tournait sous `astro_station`, le compte de bureau de Rémi (dans `wheel` et `incus-admin`, équivalent à root, avec des lignes `NOPASSWD` dans `/etc/sudoers.d/90-claude`) : une session détournée pouvait lire les secrets de la CI, modifier l'image `ci-base`, piéger le `~/.bashrc` de Rémi (capter son mot de passe) ou lire les cookies de son navigateur. Après la séance, **aucune session Claude ne tourne plus sous `astro_station`**.
 
-Migration, une fois, **dans un terminal à toi** (`astro_station`), dans cet ordre. Le nom de l'unité (`claude-remote-control`) et son chemin (`~/.config/systemd/user/`) sont ceux que la session a posés le 17 décembre : **à vérifier** avec `systemctl --user list-unit-files | grep -i claude` avant de commencer.
+**`pc-root`** (`deploy/pc-root/pc-root`), sur le modèle du gardien des clés de l'atelier : la seule chose que `claude` peut lancer en root, par une seule règle sudoers (`/etc/sudoers.d/50-pc-root` : `claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root`, vérifiée par `visudo`). Une liste fermée d'actions, des arguments vérifiés, aucun chemin ni commande libre :
 
-**0. Audit du compte `astro_station`, avant tout `sudo`.** L'ancienne session a tourné sous ce compte avec `sudo` : elle a pu y laisser de quoi capter ton mot de passe ou relancer du code, et tu vas continuer à taper `sudo` depuis lui. D'abord l'arrêter, sans rien taper d'autre :
+| Action | Ce qu'elle fait |
+| --- | --- |
+| `etat` | commit posé, pilote, clé de l'App (rangée ou non), état de la CI |
+| `image` | `installer-ci.sh image` : l'ACL `ci-sortie` et l'image `ci-base` (à refaire chaque mois) |
+| `pilote-installer` | le pilote de la CI (script et unité) depuis le commit posé, démarré |
+| `pilote-arreter`, `pilote-redemarrer`, `pilote-etat` | arrêter (un jeu, un doute) ou redémarrer le pilote ; son état et les 50 dernières lignes de son journal |
+| `build-installer <IPv4>` | `installer-build.sh installer` (une IPv4, rien d'autre) |
+| `build-poser-cle '<ligne>'` | `installer-build.sh poser-cle` (la ligne de `creer.sh --build`, forme exacte, vérifiée deux fois) |
+| `build-retirer-cle` | `installer-build.sh retirer-cle` |
+| `mise-a-jour` | `dnf -y upgrade --refresh` (dépôts du système) |
+| `maj <commit>` | **root seul (Rémi)** : pose `pc-root` et ses scripts à ce commit, s'il est dans `v1` |
 
-```bash
-systemctl --user stop claude-remote-control   # la session ne touche plus à rien pendant l'audit
-```
+Les scripts lancés sont ceux de `/usr/local/lib/pc-root/`, copiés en root par `maj` depuis GitHub (`git fetch` de `v1`, puis `git archive` du commit : git vérifie chaque objet par son empreinte, le commit engage donc le contenu), jamais lus dans un dossier que `claude` peut écrire ; ils tournent avec un environnement vidé. Aucune action ne lit la clé de la GitHub App ni l'état du pilote, ni n'entre dans une machine de CI.
 
-Puis, **sans `sudo`** (aucun mot de passe tapé tant que ces contrôles ne sont pas propres), dans un terminal ordinaire :
+**Le risque de `maj`, franchement.** `v1` est écrit sans clic par l'atelier (`atelier-push`). Si `claude` pouvait lancer `maj`, une session de l'atelier détournée pousserait un `pc-root` piégé sur `v1`, puis demanderait à la session du PC de le poser : root sur le PC de Rémi, sans un geste de lui. « Rien de plus que `v1` » est donc **refusé**. Une liste de commits signés est impossible (Rémi ne signe rien). La bonne barrière est le **Face ID du valideur** (comme `atelier-valider`), mais elle demande un nouveau type de demande dans dashu, l'agent de l'hôte et la page `valider.dashu.dev`, puis une vérification de la passkey par le PC : un lot à part. **D'ici là, `maj` est refusé à `claude`** (un `SUDO_USER` hors de `wheel`) : pour mettre `pc-root` à jour, Rémi relance sa commande (geste b) avec le nouveau commit relu. Les autres actions restent ouvertes : elles ne lancent que ce que Rémi a posé.
 
-```bash
-type -a sudo
-# attendu : « sudo is /usr/bin/sudo » (et éventuellement « sudo is /bin/sudo »), rien d'autre.
-# arrête-toi si : « sudo is a function », « sudo is aliased », ou un chemin dans ~/.local/bin, ~/bin ou /usr/local/bin.
+**Accès à distance depuis l'iPhone** (demande de Rémi du 18 décembre 2026). Le PC entre dans Tailscale (`pc-gaming`, étiquette `tag:pc-gaming` ; ni SSH Tailscale, ni exit node, ni routes), et le bureau à distance du système (**GNOME Remote Login**, RDP, qui marche aussi à l'écran de connexion) n'écoute que par Tailscale : le port 3389 est ouvert dans une zone firewalld à part (`pc-tailscale`, interface `tailscale0`) et **refusé dans toutes les autres** par une règle riche prioritaire (elle passe avant la plage 1025-65535 que la zone `FedoraWorkstation` ouvre au réseau local, et avant la cible `ACCEPT` de `trusted`). Les identifiants RDP sont tapés par Rémi pendant la commande (le mot de passe ne s'affiche pas) et passent à `grdctl` par son entrée standard, jamais en argument ni dans un fichier. Sur l'iPhone : l'app Tailscale, puis l'app Windows App de Microsoft (`pc-gaming`, port 3389) ; à la première connexion, comparer l'empreinte du certificat à celle que la commande a affichée. La session `claude` garde sa règle `deny` `Bash(tailscale *)` dans `~/pc-gaming/.claude/settings.json` (la commande la remet si elle manque).
 
-ls -la ~/.local/bin ~/bin
-# attendu : « No such file or directory », ou seulement ce que tu connais (par exemple « claude », un lien vers ~/.local/share/claude/…).
-# arrête-toi si : un fichier au nom d'une commande courante (sudo, ls, git, ssh, bash, su, pkexec, python3…), ou un script inconnu.
+Les trois gestes de Rémi, dans cet ordre :
 
-diff /etc/skel/.bashrc ~/.bashrc; diff /etc/skel/.bash_profile ~/.bash_profile; ls -la ~/.bashrc.d ~/.profile ~/.bash_logout
-# attendu : aucune différence (ou seulement des lignes que tu as écrites toi-même) ; ~/.bashrc.d absent ou vide, ~/.profile absent,
-#           ~/.bash_logout identique à celui de /etc/skel.
-# arrête-toi si : un « sudo() », un « alias sudo », PROMPT_COMMAND, « trap … DEBUG », LD_PRELOAD, un PATH qui commence par ton
-#                 dossier, un « source » ou « . » d'un fichier inconnu, ou un fichier dans ~/.bashrc.d que tu n'as pas mis.
+**a. Dans le navigateur du PC** (GitHub, puis la console de Tailscale).
 
-ls -la ~/.config/environment.d ~/.config/autostart
-# attendu : absents, ou seulement ce que tu as installé (par exemple steam.desktop dans autostart).
-# arrête-toi si : un fichier dans environment.d (surtout PATH ou LD_PRELOAD), ou un .desktop inconnu dans autostart (le lire avec cat).
+1. **La GitHub App** : photo de profil › **Settings** › **Developer settings** › **GitHub Apps** › **New GitHub App**, puis :
+   - *GitHub App name* : `dashu-ci-pc-moreauremi` ; *Description* : vide ; *Homepage URL* : `https://dashu.dev` ;
+   - *Callback URL* : vide ; *Expire user authorization tokens* : laisser coché ; *Request user authorization (OAuth) during installation* : décoché ; *Enable Device Flow* : décoché ; *Setup URL* : vide ; *Redirect on update* : décoché ;
+   - *Webhook* › **Active : décoché** (pas d'URL, pas de secret) ;
+   - *Permissions* › *Repository permissions* › **Administration : Read and write** ; tout le reste : *No access* (*Metadata : Read-only* s'ajoute d'office). C'est la seule permission qu'exige `generate-jitconfig` (doc GitHub relue le 18 décembre 2026) ; *Organization* et *Account permissions* : rien ;
+   - *Subscribe to events* : rien ; *Where can this GitHub App be installed?* › **Only on this account** ; **Create GitHub App**.
+   - Sur la page de l'App : note l'**App ID** (un nombre, en haut) ; *Private keys* › **Generate a private key** : le navigateur télécharge `dashu-ci-pc-moreauremi.<date>.private-key.pem` dans `~/Téléchargements` (n'y touche pas : la commande le chiffre puis l'efface).
+   - Menu de gauche › **Install App** › *Install* à côté de `moreauremi` › **Only select repositories** › `dashu` › **Install**.
+2. **La règle Tailscale** (login.tailscale.com › **Access controls**, éditeur JSON) : ajoute `"tag:pc-gaming": ["autogroup:admin"]` dans le bloc `tagOwners` existant (il contient déjà `tag:atelier`), puis **Save**. Rien d'autre : la règle posée pour l'atelier (« Règle d'accès Tailscale ») donne déjà à tes appareils (`autogroup:member`) l'accès à tout le tailnet, et **ne donne à `tag:atelier` que la mémoire, dashu et le portfolio** : l'atelier ne joint pas `pc-gaming` par Tailscale (il passe par le réseau local, pour `build` seulement). Aucune règle n'a `tag:pc-gaming` pour source : le PC ne joint rien sur le tailnet. Sans cette ligne, `tailscale up` refuse l'étiquette et la commande s'arrête là.
 
-systemctl --user list-unit-files --state=enabled; ls -la ~/.config/systemd/user
-# attendu : dans ~/.config/systemd/user, seulement claude-remote-control.service et son lien dans default.target.wants ;
-#           les autres unités listées viennent de Fedora (/usr/lib/systemd/user : pipewire, wireplumber…).
-# arrête-toi si : un .service, .timer ou .path de plus dans ~/.config/systemd/user, ou un dossier *.d qui modifie une unité.
-
-crontab -l
-# attendu : « no crontab for astro_station ».
-# arrête-toi si : une ligne, quelle qu'elle soit (tu n'en as pas posé).
-
-grep -n '"command"' ~/.claude/settings.json ~/.claude/settings.local.json ~/pc-gaming/.claude/settings*.json
-# attendu : rien, ou seulement des hooks que tu connais.
-# arrête-toi si : une commande inconnue (curl, wget, un script dans /tmp ou dans ton dossier, base64…).
-
-incus config get core.https_address
-# attendu : une ligne vide (Incus n'écoute pas sur le réseau ; sinon, n'importe qui avec un certificat accepté l'administre sans le groupe).
-# arrête-toi si : une adresse apparaît (la retirer ensuite avec « incus config unset core.https_address », après en avoir parlé à Claude).
-```
-
-Si tout est propre, avec **`/usr/bin/sudo` en chemin complet** pour ces trois-là :
+**b. La commande unique**, dans un terminal du PC, **sous ton compte (`astro_station`), sans `sudo`**, avec `C` = le commit relu de `v1` que Claude te donne :
 
 ```bash
-/usr/bin/sudo ls -la /etc/sudoers.d /etc/polkit-1/rules.d
-/usr/bin/sudo rpm -qf /etc/sudoers.d/* /etc/polkit-1/rules.d/*
-# attendu : dans sudoers.d, seulement 90-claude (« not owned by any package » : normal, supprimé au pas 2) ;
-#           dans polkit-1/rules.d, seulement des fichiers qui appartiennent à un paquet (rpm -qf donne un nom de paquet).
-# arrête-toi si : un autre fichier dans sudoers.d, ou une règle polkit « not owned by any package ».
-/usr/bin/sudo rpm -V sudo polkit incus
-# attendu : rien, ou seulement des lignes marquées « c » (fichiers de configuration) que tu as changées toi-même.
-# arrête-toi si : une ligne sans « c » (un programme de sudo, polkit ou incus modifié).
+C=<empreinte complète du commit relu>
+/usr/bin/curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/pc-root/installer-pc.sh" | /usr/bin/env -i HOME="$HOME" /usr/bin/bash -s -- --commit "$C"
 ```
 
-**Si tu t'arrêtes** : ne fais pas la migration, laisse la session arrêtée, ne tape plus ton mot de passe dans ce compte, et montre la sortie à Claude (l'atelier) : on décide ensemble (au pire, réinstaller depuis une console texte, Ctrl+Alt+F3).
+Chemins complets et `env -i` : un alias, une fonction ou un `PATH` piégé dans ton compte ne s'interpose pas. Dans l'ordre :
 
-```bash
-# 1. L'ancienne session (arrêtée à l'audit) ne redémarre plus ; plus rien de Claude ne démarre sous astro_station.
-systemctl --user cat claude-remote-control          # relire l'unité (chemins, ExecStart) avant de la copier
-systemctl --user disable --now claude-remote-control
-sudo loginctl disable-linger astro_station          # le linger ne servait qu'à la session
+1. **Sans `sudo`, l'audit de ton compte** (ce que l'ancienne session, qui y avait `sudo`, a pu laisser pour capter ton mot de passe ou relancer du code) : commandes courantes masquées dans `~/.local/bin` ou `~/bin` ; `~/.bashrc`, `~/.bash_profile` et `~/.bash_logout` comparés à `/etc/skel` (le diff est affiché) ; `~/.bashrc.d`, `~/.profile`, `~/.config/environment.d` ; démarrages automatiques suspects ; une unité utilisateur autre que `claude-remote-control` ; une crontab. Les hooks de Claude sous ton compte sont affichés. **Au moindre point, tout s'arrête avant ton mot de passe** : ne relance pas, montre la sortie à Claude (l'atelier).
+2. La clé de l'App : **une seule** `~/Téléchargements/*.private-key.pem` (0 ou 2 : refusé) ; puis l'**App ID** (des chiffres seulement).
+3. **Ton mot de passe** (`/usr/bin/sudo`, environnement vidé). En root : `pc-root` est téléchargé au commit `C` et pose ses scripts (refus si `C` n'est pas dans `v1`), puis la suite tourne depuis cette copie à root :
+   - l'audit root : un fichier de `/etc/sudoers.d` ou de `/etc/polkit-1/rules.d` qui n'appartient à aucun paquet (sauf `90-claude`, affiché, et `50-pc-root`), un programme de `sudo`, `polkit` ou `incus` modifié (`rpm -V`), Incus ouvert sur le réseau (`core.https_address`) : arrêt ;
+   - la migration : l'ancienne unité arrêtée, plus de linger pour toi ; l'utilisateur `claude` créé (son seul groupe vérifié), linger ; `~/pc-gaming`, `~/.claude/CLAUDE.md`, l'unité (chemins réécrits) et Claude Code (s'il est installé dans ton dossier) recopiés ; **la connexion de Claude déplacée** (`~/.claude/.credentials.json` et `~/.claude.json`, jamais lus) ; la session démarrée sous `claude`, puis vérifiée (son processus, les groupes de chacun de ses processus, ni `wheel` ni `incus-admin`, plus rien sous toi) ;
+   - `/etc/sudoers.d/90-claude` supprimé, `50-pc-root` posé (`visudo`) ;
+   - la clé de l'App chiffrée par `systemd-creds` (`/etc/credstore.encrypted/ci-pilote-github-app`), l'original effacé (`shred`) ; `APP_ID` dans `/etc/ci-pilote/app` ;
+   - Tailscale : le dépôt officiel pour Fedora (`pkgs.tailscale.com/stable/fedora`, écrit par la commande : paquets et métadonnées signés exigés ; la clé est téléchargée en HTTPS, importée et son empreinte affichée), `tailscale up --hostname=pc-gaming --advertise-tags=tag:pc-gaming --ssh=false` : **ouvre le lien affiché** (sur l'iPhone ou ici) ;
+   - le RDP du système : certificat, **identifiant et mot de passe RDP tapés par toi** (12 caractères au moins, deux fois), `grdctl --system rdp enable`, puis le pare-feu (3389 par `tailscale0` seulement).
 
-# 2. Les droits sudo de la session : relire, puis supprimer (la session n'aura plus de sudo).
-sudo cat /etc/sudoers.d/90-claude
-sudo rm /etc/sudoers.d/90-claude
-sudo grep -rn NOPASSWD /etc/sudoers /etc/sudoers.d/  # attendu : rien
-sudo visudo -c                                       # attendu : « parsed OK »
+   Relançable : chaque étape faite dit « déjà fait ».
 
-# 3. L'utilisateur claude : mot de passe verrouillé (useradd de Fedora), ni wheel ni incus-admin.
-sudo useradd -m -s /bin/bash -c "Session Claude du PC" claude
-id claude                                            # attendu : groups=…(claude), et rien d'autre
-ls -ld /home/astro_station /home/claude              # attendu : drwx------ pour les deux (claude ne lit pas tes fichiers)
-sudo loginctl enable-linger claude
+**Le `/login` sous `claude` est évité** : la commande déplace la connexion de ton compte vers `claude`, sans la lire. **Non vérifié** : que Claude Code accepte cette connexion sous un autre utilisateur. Si la session « PC gaming » ne revient pas dans l'app, c'est le seul autre geste : `sudo machinectl shell claude@`, puis `cd ~/pc-gaming`, `claude`, **`/login`**, `/exit`, `systemctl --user restart claude-remote-control`.
 
-# 4. Son dossier de travail et sa configuration, sans identifiants.
-sudo cp -a /home/astro_station/pc-gaming /home/claude/pc-gaming
-sudo install -d -m 700 -o claude -g claude /home/claude/.claude /home/claude/.config /home/claude/.config/systemd /home/claude/.config/systemd/user
-sudo cp /home/astro_station/.claude/CLAUDE.md /home/claude/.claude/CLAUDE.md
-sudo install -m 644 /home/astro_station/.config/systemd/user/claude-remote-control.service /home/claude/.config/systemd/user/
-sudo sed -i 's#/home/astro_station#/home/claude#g' /home/claude/.config/systemd/user/claude-remote-control.service
-sudo chown -R claude:claude /home/claude
-sudo grep -rIlE 'github_pat_|ghp_|sk-ant-|BEGIN [A-Z ]*PRIVATE KEY' /home/claude   # attendu : rien
-sudo ls -la /home/claude/pc-gaming /home/claude/pc-gaming/.claude
-sudo cat /home/claude/pc-gaming/.mcp.json /home/claude/pc-gaming/.claude/settings.json /home/claude/pc-gaming/.claude/settings.local.json
-# attendu : des fichiers absents, ou des réglages que tu reconnais : « mcpServers » seulement des serveurs que tu as voulus,
-#           aucun « hooks » inconnu, aucun « env » qui contient un jeton ; les « allow » de sudo ne servent plus à rien (pas de sudo).
-# arrête-toi si : un serveur MCP, un hook ou une commande que tu ne connais pas : supprime ce fichier
-#                 (sudo rm /home/claude/pc-gaming/<le fichier>) avant de lancer la session, et dis-le à Claude.
-```
+**c. Sur l'iPhone** (GitHub, dans Safari) : l'approbation des forks, l'essai depuis une fork, puis l'interrupteur `CI_RUNNER` (gestes 3 à 5 de « La CI sur le PC » ci-dessous).
 
-5. **Claude Code pour `claude`, et sa connexion** (ton geste) : `sudo machinectl shell claude@` (un shell de connexion : `systemctl --user` y marche ; `sudo -iu claude` ne suffit pas ; `machinectl` et `systemctl -M` viennent du paquet `systemd-container` : `sudo dnf install -y systemd-container` s'il manque). Si `command -v claude`, sous `astro_station`, donne `~/.local/bin/claude`, l'installer aussi pour `claude` (`curl -fsSL https://claude.ai/install.sh | bash`, l'installeur officiel) ; installé pour tout le système, rien à faire. Puis `cd ~/pc-gaming`, `claude`, **`/login`** (ton compte), accepter le dossier, `/exit`. Enfin, toujours dans ce shell : `systemctl --user daemon-reload && systemctl --user enable --now claude-remote-control`, puis `exit`.
-6. **Vérification**, de retour sous `astro_station` :
+Le reste, c'est la session du PC qui le fait : `sudo pc-root image`, `sudo pc-root pilote-installer`, `sudo pc-root build-installer 192.168.1.76`, `sudo pc-root build-poser-cle '<ligne>'`, `sudo pc-root mise-a-jour`, et chaque mois `sudo pc-root image`. Dans l'app Claude, demande-lui d'abord `incus list` et `sudo -n true` : les deux doivent être **refusés**, et `sudo pc-root etat` accepté.
 
-```bash
-pid=$(sudo systemctl --user -M claude@ show -p MainPID --value claude-remote-control)
-ps -o user=,cmd= -p "$pid"                           # attendu : claude …
-grep Groups /proc/"$pid"/status                      # attendu : un seul nombre, celui de « id -g claude »
-for p in $(pgrep -u claude); do grep Groups /proc/"$p"/status; done | sort -u   # attendu : une seule ligne, la même
-pgrep -u astro_station -af claude                    # attendu : rien
-sudo -l -U claude                                    # attendu : « not allowed to run sudo »
-getent group wheel incus-admin                       # attendu : claude absent des deux
-```
-
-   Puis, dans l'app Claude, la session « PC gaming » répond ; demande-lui `incus list` et `sudo -n true` : les deux doivent être **refusés**. Ensuite seulement, supprime l'ancienne unité et l'ancien dossier : `rm ~/.config/systemd/user/claude-remote-control.service`, `rm -rf ~/pc-gaming` et, pour qu'aucune session ne reparte sous toi, `rm ~/.claude/.credentials.json`.
+**À vérifier sur place** (non essayé : ni le PC, ni Fedora, ni Tailscale, ni GNOME là où ce travail a été écrit) : (1) que Claude Code reprend la connexion déplacée (sinon le `/login` ci-dessus) ; (2) que `grdctl --system` lancé en root passe par `pkexec --user gnome-remote-desktop` sans demander de mot de passe et lit les identifiants sur son entrée (code de `grd-ctl.c` relu, non essayé) ; (3) que le dépôt de Tailscale signe ses paquets (`gpgcheck=1`) : sinon `dnf install tailscale` échoue et la commande s'arrête, sans rien ouvrir ; (4) l'ordre des règles riches de priorité négative face à la plage de `FedoraWorkstation` (doc de firewalld : avant les autres règles de la zone ; à essayer depuis un autre appareil du réseau local : 3389 refusé) ; (5) les sorties exactes de `firewall-cmd --get-active-zones` et `--list-ports` ; (6) le nom de l'unité (`claude-remote-control`) et son `ExecStart`, posés par la session le 17 décembre.
 
 **La CI sur le PC** (décision de Rémi du 18 décembre 2026 ; **préparée, pas activée** : tant que la variable `CI_RUNNER` n'existe pas, tout tourne chez GitHub comme avant). Chaque job de `ci.yml` et de `pages.yml` tourne dans une **machine virtuelle Incus neuve**, créée pour lui depuis l'image `ci-base`, puis détruite : rien ne survit d'un job à l'autre (ni fichier, ni identifiant de runner). Restent chez GitHub : l'aarch64 de `binaires` (machine ARM native et gratuite ; sur le PC, l'émulation QEMU multiplierait la compilation par 5 à 10, estimation non mesurée, et la compilation croisée demanderait de refaire le Dockerfile sans pouvoir lancer l'image ARM) et `modele.yml` (`actions/setup-python` 3.12 n'existe pas pour Debian ; job rare).
 
 - **Comment** : le pilote `ci-pilote` (service systemd du PC, utilisateur dynamique `ci-pilote`, ni toi ni root, groupe `incus-admin`) garde 2 machines, occupées ou prêtes. Pour chacune : un runner « juste à temps » demandé à GitHub (`generate-jitconfig` : il ne prend qu'un job), une VM éphémère `ci-job-…` (5 cœurs, 10 Gio, 60 Gio, ACL `ci-sortie`, filtrage IPv4, IPv6 et MAC sur le pont), l'isolation **essayée** sur la machine (Internet en IPv4 oui ; non : la box sur 53, 80 et 443, `deb.debian.org` en IPv6 ; le refus de 10/8 est prouvé une fois, à la construction de l'image, voir l'ACL ci-dessous), puis la configuration du runner par l'entrée standard. Après le job, la machine s'éteint, Incus la supprime, le pilote retire l'inscription. Un job qui empêche sa machine de s'éteindre (arrêt masqué, redémarrage) ne la garde pas : à chaque tour (15 s), le pilote demande à GitHub l'état du runner (`GET …/runners/{id}`) et supprime la machine (`incus delete -f`) dès que GitHub ne le connaît plus (job fini) ou le voit hors ligne passé 10 minutes (le temps de démarrer) ; GitHub injoignable : rien n'est supprimé sur sa foi. Une machine de plus de 3 h est supprimée de toute façon : son job échoue, il ne passe jamais au vert.
 - **L'ACL `ci-sortie`** (`deploy/pc-ci/ci-sortie.yaml`, posée telle quelle par `installer-ci.sh image`, qui efface toute règle ajoutée à la main) : refuse en sortie la liste de toca (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, 224/4, 255.255.255.255) et **tout l'IPv6** (les appareils du réseau local y ont des adresses publiques, hors de fc00::/7 ; GitHub, crates.io et Debian répondent en IPv4), autorise le reste de l'IPv4, rien en entrée. Incus laisse passer avant elle le DHCP, l'ARP, le NDP et le DNS du pont (règles de base, code d'Incus relu le 18 décembre 2026) ; le pont reste le routeur vers Internet. **Preuve de 10/8** : `installer-ci.sh image` ouvre un écouteur temporaire (python3, port libre) sur l'adresse du PC côté pont, vérifie qu'il répond depuis le PC, puis exige qu'il soit injoignable depuis le modèle (sans écouteur, rien n'écoute là et l'essai ne prouverait rien) ; l'écouteur est arrêté dans tous les cas. Non essayé : `build` depuis une machine de CI (son `sshd` refuse déjà l'entrée ; le filtrage d'une VM à l'autre repose sur la doc d'Incus). `build` garde son ACL `build-sortie`, que ce travail ne touche pas.
 - **Seule la branche `v1` tourne sur le PC** ; pull requests, forks, autres branches (`claude/…`) et tags tournent chez GitHub. `runs-on` ne vise le PC que pour `refs/heads/v1`, mais une pull request tourne avec **son** workflow ; deux barrières donc : l'approbation exigée pour toute fork (geste 5) et le garde `deploy/pc-ci/debut-job.sh` dans chaque machine, qui fait échouer avant sa première étape tout job autre qu'un envoi, un lancement à la main ou une tâche planifiée de la branche `v1` de `moreauremi/dashu` (`GITHUB_REF` = `refs/heads/v1` ; d'après la doc de GitHub, relue le 18 décembre 2026, un workflow ne peut pas réécrire les variables `GITHUB_*` ; pour le garde, c'est l'essai du geste 6 qui le prouve). Un tag `vX.Y.Z` publie donc depuis GitHub, comme avant.
-- **Le seul secret** : un jeton fine-grained limité à `dashu`, permission **Administration : lecture et écriture** (la seule qu'exige `generate-jitconfig`, doc GitHub relue le 18 décembre 2026 ; Metadata en lecture suit d'office), expiration 90 jours. Une GitHub App ne serait pas plus étroite (même permission) et sa clé privée n'expire pas. Ce jeton administre le dépôt (réglages, clés de déploiement, protection des branches). Il est chiffré par `systemd-creds`, déchiffré seulement pour le service, jamais en argument. **Limite franche** : tout ce qui est root sur le PC peut le lire, et `incus-admin` équivaut à root (un conteneur privilégié monte l'hôte) : seuls root et toi (`astro_station`) y sont. La session Claude du PC tourne sous `claude`, sans `sudo` ni `incus-admin` (geste 1) : elle ne lit ni ce jeton, ni ceux des jobs, et ne touche pas à l'image. Le geste 1 se fait donc **avant** que le jeton existe (geste 3).
-- **Jobs qui écrivent** (`binaires` x86_64 : `packages: write` ; `publier` : `contents` et `packages: write` ; `demo`, `pages.yml` : `actions: write`) : **restent sur le PC** (décision de Rémi du 18 décembre 2026). Ils construisent ce qui part en production : c'est acceptable parce que l'image `ci-base` est construite par Rémi, avec `sudo` (`installer-ci.sh image` refuse un appelant ni root ni `incus-admin`), et que la session Claude du PC n'a plus accès ni à Incus ni au jeton (migration ci-dessous). Le jeton du pilote reste de toute façon plus large qu'eux.
+- **Le seul secret** : la clé privée d'une **GitHub App** privée (`dashu-ci-pc-moreauremi`, à `moreauremi`, installée sur `dashu` seul), permission **Administration : lecture et écriture** (la seule qu'exige `generate-jitconfig`, doc GitHub relue le 18 décembre 2026 ; Metadata en lecture suit d'office). Le pilote signe avec elle un JWT (RS256, `openssl`, 10 minutes), l'échange contre un jeton d'installation d'**une heure**, restreint à `dashu` et à `administration: write`, et le garde jusqu'à 10 minutes de sa fin. Ce jeton administre le dépôt (réglages, clés de déploiement, protection des branches). La clé est chiffrée par `systemd-creds` (`/etc/credstore.encrypted/ci-pilote-github-app`), déchiffrée seulement pour le service ; JWT et jeton passent à `curl` par sa configuration, jamais en argument ; l'App ID est dans `/etc/ci-pilote/app`. **Limite franche** : tout ce qui est root sur le PC peut la lire, et `incus-admin` équivaut à root (un conteneur privilégié monte l'hôte) : seuls root et toi (`astro_station`) y sont. La session Claude du PC tourne sous `claude`, sans `incus-admin` et avec `pc-root` pour seul `sudo` (aucune de ses actions ne lit la clé) : la séance unique la migre **avant** de ranger la clé.
+- **Jobs qui écrivent** (`binaires` x86_64 : `packages: write` ; `publier` : `contents` et `packages: write` ; `demo`, `pages.yml` : `actions: write`) : **restent sur le PC** (décision de Rémi du 18 décembre 2026). Ils construisent ce qui part en production : c'est acceptable parce que l'image `ci-base` est construite en root par `pc-root image`, avec les scripts que Rémi a posés à un commit relu (`installer-ci.sh image` refuse un appelant ni root ni `incus-admin`) : la session Claude du PC peut la relancer, pas en changer le contenu, et n'a accès ni à Incus ni à la clé de l'App. Le jeton du pilote reste de toute façon plus large qu'eux.
 - **PC éteint** : `CI_RUNNER` reste l'interrupteur, à la main. Variable posée et PC éteint : les jobs attendent un runner (24 h au plus d'après la doc de GitHub, non relu), rien n'est vert, `atelier-valider` n'envoie rien en production. Rien d'automatique ne bascule ni ne rend vert.
-- **Ressources** : 2 machines de 5 cœurs et 10 Gio, plus `build`. Incus n'offre pas de priorité CPU basse pour une VM (`limits.cpu.priority` : conteneurs seulement, non relu). Pendant un jeu : `sudo systemctl stop ci-pilote` (les jobs en cours finissent, les suivants attendent), puis `sudo systemctl start ci-pilote`.
+- **Ressources** : 2 machines de 5 cœurs et 10 Gio, plus `build`. Incus n'offre pas de priorité CPU basse pour une VM (`limits.cpu.priority` : conteneurs seulement, non relu). Pendant un jeu : `sudo pc-root pilote-arreter` (la session, ou toi : `sudo systemctl stop ci-pilote` ; les jobs en cours finissent, les suivants attendent), puis `sudo pc-root pilote-redemarrer`.
 
 Gestes, dans cet ordre :
 
-1. **La session Claude du PC sous `claude`** : la migration ci-dessus, faite et **vérifiée** (`grep Groups`, `incus list` refusé à la session). Rien de la suite avant.
-2. **Côté PC, Rémi lance, avec sudo**, depuis un clone de dashu **à toi** (`astro_station`), au commit relu `C`, jamais celui de l'utilisateur `claude` (un script lancé en root depuis un dossier que la session peut écrire lui donnerait root) :
-
-```bash
-git clone https://github.com/moreauremi/dashu.git ~/dashu-ci   # la première fois
-cd ~/dashu-ci && git fetch && git checkout --detach <C>
-command -v jq || sudo dnf install -y jq                        # le pilote et l'image en ont besoin
-sudo deploy/pc-ci/installer-ci.sh image
-```
-
-   Il pose l'ACL `ci-sortie` et construit `ci-base` (outils, Docker, runner 2.339.1 vérifié par son empreinte, garde, service du runner ; isolation prouvée avant tout). À refaire **chaque mois** (runner, mises à jour Debian).
-3. **Sur GitHub** : *Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token* : *Resource owner* `moreauremi`, *Expiration* 90 jours, *Only select repositories* : `dashu`, *Repository permissions › Administration* : **Read and write**, rien d'autre. Copie le jeton (`github_pat_…`) ; ne le colle qu'au geste 4.
-4. **Côté PC, dans un terminal à toi**, depuis `~/dashu-ci` (le clone du geste 2) :
-
-```bash
-sudo install -m 755 -o root -g root deploy/pc-ci/ci-pilote /usr/local/libexec/ci-pilote
-sudo install -m 644 -o root -g root deploy/pc-ci/ci-pilote.service /etc/systemd/system/ci-pilote.service
-sudo install -d -m 700 /etc/credstore.encrypted
-sudo -v
-systemd-ask-password -n "Jeton GitHub (github_pat_…) : " | sudo systemd-creds encrypt --name=github - /etc/credstore.encrypted/ci-pilote-github
-sudo systemctl daemon-reload
-sudo systemctl enable --now ci-pilote
-journalctl -u ci-pilote -n 20 --no-pager
-```
-
-Le journal dit deux fois « runner … prêt » ; *Settings › Actions › Runners* montre deux runners `ci-job-…` « Idle ».
-
-5. **Sur GitHub** : *Settings › Actions › General › Fork pull request workflows from outside collaborators* › **Require approval for all outside collaborators** › Save.
-6. **Essai depuis une fork, avant l'activation** (`CI_RUNNER` pas encore posée ; le pilote tourne). Depuis un **second compte GitHub** sans droit d'écriture sur `dashu` : *Fork*, puis sur une branche de la fork, un fichier `.github/workflows/essai.yml` qui force le PC **et** tente de tromper le garde en réécrivant ses variables, au niveau du workflow et du job :
+1. **La séance unique** (gestes a et b, § « Le PC : la séance unique de Rémi, puis `pc-root` ») : la session sous `claude`, vérifiée (`incus list` refusé à la session), la GitHub App installée, sa clé rangée. Rien de la suite avant.
+2. **La session Claude du PC** : `sudo pc-root image` (l'ACL `ci-sortie` et l'image `ci-base` : outils, Docker, runner 2.339.1 vérifié par son empreinte, garde, service du runner ; isolation prouvée avant tout ; à refaire **chaque mois**), puis `sudo pc-root pilote-installer`. `sudo pc-root pilote-etat` dit deux fois « runner … prêt » ; *Settings › Actions › Runners* montre deux runners `ci-job-…` « Idle ».
+3. **Sur GitHub** (geste c, l'iPhone suffit) : *Settings › Actions › General › Fork pull request workflows from outside collaborators* › **Require approval for all outside collaborators** › Save.
+4. **Essai depuis une fork, avant l'activation** (`CI_RUNNER` pas encore posée ; le pilote tourne). Depuis un **second compte GitHub** sans droit d'écriture sur `dashu` : *Fork*, puis sur une branche de la fork, un fichier `.github/workflows/essai.yml` qui force le PC **et** tente de tromper le garde en réécrivant ses variables, au niveau du workflow et du job :
 
 ```yaml
 name: essai
@@ -1494,11 +1421,11 @@ jobs:
       - run: echo "pc-ci atteint"
 ```
 
-   Ouvre une pull request de cette branche vers `v1`. Attendu, dans l'ordre : (a) la PR attend *Approve and run* (geste 5) : rien ne tourne, nulle part ; (b) tu approuves, **exprès** : les jobs de `ci.yml` tournent chez GitHub (« Runner name: 'GitHub Actions …' ») ; (c) le job `pc` est pris par une machine `ci-job-…` et **échoue avant sa première étape** : « pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/<n>/merge », événement « pull_request ») ». Ce message prouve deux choses : le garde a tourné, et il a vu les **vraies** valeurs, pas celles du bloc `env` (la doc de GitHub dit que `GITHUB_*` ne se réécrit pas ; seul cet essai le prouve pour le garde). « pc-ci atteint » n'apparaît jamais ; `journalctl -u ci-pilote` montre la machine remplacée. Ferme la PR, supprime la fork. **Arrête-toi** (`sudo systemctl stop ci-pilote`, ne pose pas `CI_RUNNER`, dis-le à Claude) si : « pc-ci atteint » apparaît ; le message montre « refs/heads/v1 » ou « push » (le garde a lu le bloc `env`) ; le job échoue sans ce message (rien ne dit que le garde a tourné). Si GitHub refuse le fichier (« Invalid workflow file » à cause du bloc `env`), la réécriture est impossible : retire les deux lignes `env:` et refais l'essai, le reste de l'attendu ne change pas.
-7. **L'interrupteur, sur GitHub** : *Settings › Secrets and variables › Actions › Variables* : `CI_RUNNER` = `pc-ci`.
-8. **Essai** : *Actions › CI › Run workflow* sur `v1` (une autre branche tourne chez GitHub) ; chaque job dit « Runner name: 'ci-job-…' ». Les premiers runs diront ce qui manque dans `PAQUETS`.
+   Ouvre une pull request de cette branche vers `v1`. Attendu, dans l'ordre : (a) la PR attend *Approve and run* (geste 3) : rien ne tourne, nulle part ; (b) tu approuves, **exprès** : les jobs de `ci.yml` tournent chez GitHub (« Runner name: 'GitHub Actions …' ») ; (c) le job `pc` est pris par une machine `ci-job-…` et **échoue avant sa première étape** : « pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/<n>/merge », événement « pull_request ») ». Ce message prouve deux choses : le garde a tourné, et il a vu les **vraies** valeurs, pas celles du bloc `env` (la doc de GitHub dit que `GITHUB_*` ne se réécrit pas ; seul cet essai le prouve pour le garde). « pc-ci atteint » n'apparaît jamais ; `sudo pc-root pilote-etat` montre la machine remplacée. Ferme la PR, supprime la fork. **Arrête-toi** (ne pose pas `CI_RUNNER`, dis-le à Claude, qui arrête le pilote : `sudo pc-root pilote-arreter`) si : « pc-ci atteint » apparaît ; le message montre « refs/heads/v1 » ou « push » (le garde a lu le bloc `env`) ; le job échoue sans ce message (rien ne dit que le garde a tourné). Si GitHub refuse le fichier (« Invalid workflow file » à cause du bloc `env`), la réécriture est impossible : retire les deux lignes `env:` et refais l'essai, le reste de l'attendu ne change pas.
+5. **L'interrupteur, sur GitHub** : *Settings › Secrets and variables › Actions › Variables* : `CI_RUNNER` = `pc-ci`.
+6. **Essai** : *Actions › CI › Run workflow* sur `v1` (une autre branche tourne chez GitHub) ; chaque job dit « Runner name: 'ci-job-…' ». Les premiers runs diront ce qui manque dans `PAQUETS`.
 
-**Retour chez GitHub** : supprimer la variable `CI_RUNNER` ; un run en attente s'annule (*Cancel workflow*) puis se relance (*Re-run all jobs* : relit-il la variable ? **non vérifié**) ou attend un nouveau commit. **Révocation** : révoquer le jeton sur GitHub, `sudo systemctl disable --now ci-pilote`, `sudo rm /etc/credstore.encrypted/ci-pilote-github`, puis, depuis `~/dashu-ci`, `sudo deploy/pc-ci/installer-ci.sh retirer`.
+**Retour chez GitHub** : supprimer la variable `CI_RUNNER` ; un run en attente s'annule (*Cancel workflow*) puis se relance (*Re-run all jobs* : relit-il la variable ? **non vérifié**) ou attend un nouveau commit. **Révocation** : sur GitHub, *Settings › Applications › Installed GitHub Apps* › `dashu-ci-pc-moreauremi` › *Uninstall* (le jeton d'installation meurt avec), puis, dans la page de l'App, supprimer sa clé privée ; côté PC, par Rémi : `sudo systemctl disable --now ci-pilote`, `sudo rm /etc/credstore.encrypted/ci-pilote-github-app`, `sudo /usr/local/lib/pc-root/deploy/pc-ci/installer-ci.sh retirer`.
 
 **À vérifier sur place** (non essayé : ni Incus, ni le PC, ni GitHub côté runner là où ce travail a été écrit) : (1) `/dev/kvm`, `incus publish` d'une VM, `incus launch --ephemeral` d'une VM ; (2) `security.ipv4_filtering` sur une carte en DHCP ; (3) que `run.sh --jitconfig` prend un job puis s'arrête, et que la machine s'éteint ensuite ; (4) `PAQUETS` (Docker et buildx de Debian pour `binaires`, Node pour `npm run build`) ; (5) `IPAddressDeny`, nftables et `systemd-run` dans la VM ; (6) le temps de démarrage d'une machine (le pilote attend 2 min) ; (7) que `DynamicUser` avec `SupplementaryGroups=incus-admin` ouvre la socket d'Incus ; (8) les libellés de GitHub ; (9) `security.ipv6_filtering` sur un pont avec ou sans IPv6, et l'essai IPv6 de la preuve (`getent ahostsv6` puis `/dev/tcp` de bash) ; (10) `incus network acl create|edit ci-sortie < ci-sortie.yaml` (lecture du YAML sur l'entrée standard : code d'Incus relu, non essayé) et python3 sur le PC (l'écouteur de la preuve de 10/8).
 

@@ -3087,41 +3087,31 @@ EOF
   grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
   grep -qx 'ETIQUETTE=pc-ci' deploy/pc-ci/ci-pilote || fail "ci-pilote : l'étiquette des runners a changé : CI_RUNNER et le README aussi"
 
-  # ======== README : la session Claude du PC sous claude (sans sudo ni incus-admin), avant que le jeton existe.
-  for f in 'sudo cat /etc/sudoers.d/90-claude' 'sudo rm /etc/sudoers.d/90-claude' 'sudo useradd -m -s /bin/bash -c "Session Claude du PC" claude' \
-    'sudo loginctl enable-linger claude' 'systemctl --user disable --now claude-remote-control' 'grep Groups /proc/"$pid"/status' \
-    'getent group wheel incus-admin' '**`/login`**' 'sudo deploy/pc-ci/installer-ci.sh image' 'sudo deploy/pc-build/installer-build.sh poser-cle'; do
-    grep -qF -- "$f" README.md || fail "README : migration vers l'utilisateur claude : « $f » manque"
+  # ======== README : trois gestes de Rémi (formulaire et règle Tailscale, la commande unique, l'iPhone) ; pc-root fait le reste.
+  for f in '**a. Dans le navigateur du PC**' '**b. La commande unique**' '**c. Sur l'"'"'iPhone**' \
+    '/usr/bin/curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/pc-root/installer-pc.sh" | /usr/bin/env -i HOME="$HOME" /usr/bin/bash -s -- --commit "$C"' \
+    '*GitHub App name* : `dashu-ci-pc-moreauremi`' '*Homepage URL* : `https://dashu.dev`' '**Active : décoché**' '**Administration : Read and write**' \
+    '**Only on this account**' '**Generate a private key**' '**Only select repositories** › `dashu`' '"tag:pc-gaming": ["autogroup:admin"]' \
+    "**D'ici là, \`maj\` est refusé à \`claude\`**" '**Le `/login` sous `claude` est évité**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
+    '`sudo pc-root image`' '`sudo pc-root pilote-installer`' '`sudo pc-root build-poser-cle' '`Bash(tailscale *)`'; do
+    grep -qF -- "$f" README.md || fail "README, séance unique du PC : « $f » manque"
   done
+  grep -qF 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' deploy/pc-root/installer-pc.sh || fail "installer-pc.sh : la règle sudoers du README"
+  ! grep -qE 'sudo deploy/pc-(ci|build)/|~/dashu-ci|ci-pilote-github[^-]|Personal access tokens › Fine-grained' README.md ||
+    fail "README : un geste de l'ancienne CI (clone de Rémi, jeton fine-grained) est resté"
   ! grep -qF 'Bash(systemd-creds:*)' README.md || fail "README : la règle deny de la session (remplacée par l'utilisateur claude) est encore là"
   ! grep -qiE 'session (de )?Claude( du PC)?, sans sudo' README.md deploy/pc-ci/installer-ci.sh deploy/pc-build/installer-build.sh ||
     fail "README ou installeurs : la session Claude du PC ne lance plus rien avec Incus"
-  c="$(grep -n '^1\. \*\*La session Claude du PC sous `claude`\*\*' README.md | cut -d: -f1)"
-  d="$(grep -n 'Fine-grained tokens › Generate new token' README.md | cut -d: -f1)"
-  [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] || fail "README : la migration (geste 1) doit précéder la création du jeton"
-  # L'audit d'astro_station, avant le premier sudo de la migration : chaque commande, avec ce qu'il faut voir et quand s'arrêter.
-  c="$(grep -n "^\*\*0\. Audit du compte \`astro_station\`, avant tout \`sudo\`\.\*\*" README.md | cut -d: -f1)"
-  d="$(grep -n '^sudo loginctl disable-linger astro_station' README.md | cut -d: -f1)"
-  [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] || fail "README : l'audit d'astro_station doit précéder la migration"
-  sed -n "$c,$((d - 1))p" README.md > "$T/audit"
-  ! grep -qE '^sudo ' "$T/audit" || fail "README : l'audit ne tape « sudo » qu'en chemin complet (/usr/bin/sudo)"
-  for f in 'type -a sudo' 'ls -la ~/.local/bin ~/bin' 'diff /etc/skel/.bashrc ~/.bashrc' 'diff /etc/skel/.bash_profile ~/.bash_profile' \
-    'ls -la ~/.config/environment.d ~/.config/autostart' 'systemctl --user list-unit-files' 'crontab -l' "grep -n '\"command\"' ~/.claude/settings.json" \
-    '/usr/bin/sudo ls -la /etc/sudoers.d /etc/polkit-1/rules.d' 'incus config get core.https_address'; do
-    grep -qF -- "$f" "$T/audit" || fail "README, audit d'astro_station : « $f » manque"
-    # La commande est suivie de son attendu et de son cas d'arrêt.
-    awk -v f="$f" '!/^#/ && index($0, f) { v = 1; next } v && /^# attendu :/ { a = 1 } v && /^# arrête-toi si :/ { s = 1 } v && /^$/ { exit } END { exit !(a && s) }' "$T/audit" ||
-      fail "README, audit d'astro_station : « $f » sans « attendu » ou sans « arrête-toi si »"
-  done
-  for f in 'sudo cat /home/claude/pc-gaming/.mcp.json /home/claude/pc-gaming/.claude/settings.json /home/claude/pc-gaming/.claude/settings.local.json'; do
-    grep -qF -- "$f" README.md || fail "README : la copie de pc-gaming doit relire .mcp.json et .claude/settings*.json"
-  done
-  ok "README : migration de la session du PC vers claude (audit d'astro_station d'abord, sudoers relu puis supprimé, linger, grep Groups, .mcp.json et settings relus), avant le jeton ; installeurs lancés par Rémi avec sudo"
+  c="$(grep -n '^\*\*a\. Dans le navigateur du PC\*\*' README.md | cut -d: -f1)"
+  d="$(grep -n '^\*\*b\. La commande unique\*\*' README.md | cut -d: -f1)"
+  e="$(grep -n '^2\. \*\*La session Claude du PC\*\* : `sudo pc-root image`' README.md | cut -d: -f1)"
+  [ -n "$c" ] && [ -n "$d" ] && [ -n "$e" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$e" ] || fail "README : l'App, puis la commande, puis l'image ($c, $d, $e)"
+  ok "README : trois gestes de Rémi (l'App champ par champ et tag:pc-gaming, la commande unique sans sudo, l'iPhone) ; maj refusé à claude ; la session lance pc-root ; plus de jeton fine-grained ni de clone de Rémi"
 
   # ======== README : l'essai depuis une fork, après l'approbation des forks et avant CI_RUNNER.
   c="$(grep -n 'Require approval for all outside collaborators' README.md | cut -d: -f1)"
-  d="$(grep -n "^6\. \*\*Essai depuis une fork, avant l'activation\*\*" README.md | cut -d: -f1)"
-  e="$(grep -n '^7\. \*\*L.interrupteur, sur GitHub\*\* .*`CI_RUNNER` = `pc-ci`' README.md | cut -d: -f1)"
+  d="$(grep -n "^4\. \*\*Essai depuis une fork, avant l'activation\*\*" README.md | cut -d: -f1)"
+  e="$(grep -n '^5\. \*\*L.interrupteur, sur GitHub\*\* .*`CI_RUNNER` = `pc-ci`' README.md | cut -d: -f1)"
   [ -n "$c" ] && [ -n "$d" ] && [ -n "$e" ] && [ "$c" -lt "$d" ] && [ "$d" -lt "$e" ] ||
     fail "README : l'essai depuis une fork doit suivre l'approbation des forks et précéder CI_RUNNER ($c, $d, $e)"
   sed -n "$d,${e}p" README.md > "$T/essai-fork"
