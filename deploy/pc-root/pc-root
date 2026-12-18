@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# pc-root : les seules actions root de la session Claude du PC (utilisateur
+# « claude », sans sudo général), sur le modèle du gardien des clés de l'atelier.
+# Règle sudoers (posée par installer-pc.sh) : claude ALL=(root) NOPASSWD:
+# /usr/local/sbin/pc-root ; ce script n'accepte qu'une liste fermée d'actions et
+# d'arguments, et ne lance que des scripts copiés en root dans /usr/local/lib/pc-root
+# à un commit de v1 (vérifié par git : le commit engage le contenu de chaque fichier).
+#
+#   etat                      commit posé, pilote, image, clé de l'App (présente ou non)
+#   image                     installer-ci.sh image (l'image ci-base, l'ACL ci-sortie)
+#   pilote-installer          le pilote (script et unité) depuis le commit posé, démarré
+#   pilote-arreter            systemctl stop ci-pilote (un jeu, un doute)
+#   pilote-redemarrer         systemctl restart ci-pilote
+#   pilote-etat               état et 50 dernières lignes du journal du pilote
+#   build-installer <IPv4>    installer-build.sh installer <IPv4 du PC sur le réseau local>
+#   build-poser-cle <ligne>   installer-build.sh poser-cle (la ligne de creer.sh --build, forme exacte)
+#   build-retirer-cle         installer-build.sh retirer-cle
+#   mise-a-jour               dnf upgrade (dépôts du système)
+#   maj <commit>              ROOT SEUL (Rémi) : pose les scripts de ce commit, s'il est dans v1
+#
+# Rien ici ne lit la clé de la GitHub App ni l'état du pilote, ni n'entre dans une
+# machine de CI : aucune action ne prend de chemin, de commande ni de nom libre.
+#
+# maj est refusé à claude (README, « Le PC : la séance unique de Rémi », « Le risque de maj ») :
+# v1 est écrit sans clic par l'atelier ; l'accepter ici donnerait root sur le PC de
+# Rémi à une session de l'atelier détournée. Barrière visée : le Face ID du
+# valideur (lot à venir) ; d'ici là, Rémi relance sa commande avec le nouveau commit.
+#
+# Les tests (tests/deploy/atelier.sh, section pc-root) remplacent R, ID, DEPOT et
+# PROTOCOLES (sed), et mettent de faux systemctl, journalctl et dnf en tête du PATH.
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C
+umask 022
+cd /
+
+R=""
+ID=id
+DEPOT=https://github.com/moreauremi/dashu.git
+PROTOCOLES=https
+LIB="$R/usr/local/lib/pc-root"
+SBIN="$R/usr/local/sbin/pc-root"
+LIBEXEC="$R/usr/local/libexec"
+UNITES="$R/etc/systemd/system"
+ETAT="$R/var/lib/pc-root"
+CLE_APP="$R/etc/credstore.encrypted/ci-pilote-github-app"
+APP_CONF="$R/etc/ci-pilote/app"
+# La ligne que creer.sh --build affiche (même forme que dans installer-build.sh).
+LIGNE_RE='^restrict,from="[0-9.]+",command="/usr/local/sbin/build-atelier" ssh-ed25519 [A-Za-z0-9+/]+={0,2} atelier-build$'
+OCTET='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+
+erreur() {
+  echo "pc-root : $1" >&2
+  exit 1
+}
+dit() { printf '  %s\n' "$*"; }
+
+# lancer <script sous deploy/> [arguments] : le script posé, environnement vidé.
+lancer() {
+  [ -f "$LIB/deploy/$1" ] || erreur "rien de posé ($LIB) : Rémi lance d'abord sa commande (README)."
+  env -i PATH="$PATH" LC_ALL=C bash "$LIB/deploy/$1" "${@:2}"
+}
+
+etat() {
+  dit "commit posé : $(cat "$LIB/COMMIT" 2>/dev/null || echo aucun)"
+  dit "pilote : $(systemctl is-active ci-pilote 2>/dev/null || true)"
+  if [ -f "$CLE_APP" ]; then dit "clé de l'App : rangée (chiffrée)"; else dit "clé de l'App : absente"; fi
+  [ ! -f "$LIB/deploy/pc-ci/installer-ci.sh" ] || lancer pc-ci/installer-ci.sh etat
+}
+
+pilote_installer() {
+  [ -f "$CLE_APP" ] && [ -f "$APP_CONF" ] || erreur "clé ou APP_ID de l'App absents : la commande de Rémi les range (README)."
+  [ -f "$LIB/deploy/pc-ci/ci-pilote" ] || erreur "rien de posé ($LIB)."
+  install -d -m 755 "$LIBEXEC" "$UNITES"
+  install -m 755 "$LIB/deploy/pc-ci/ci-pilote" "$LIBEXEC/ci-pilote"
+  install -m 644 "$LIB/deploy/pc-ci/ci-pilote.service" "$UNITES/ci-pilote.service"
+  systemctl daemon-reload
+  systemctl enable ci-pilote >/dev/null 2>&1 || erreur "systemctl enable ci-pilote en échec."
+  systemctl restart ci-pilote || erreur "le pilote ne démarre pas (pc-root pilote-etat)."
+  dit "pilote posé depuis $(cat "$LIB/COMMIT") et démarré"
+}
+
+# maj <commit> : les scripts de ce commit (git vérifie chaque objet par son
+# empreinte), seulement s'il est un ancêtre de v1 (ou v1 lui-même).
+maj() {
+  local c="$1" t
+  [[ "$c" =~ ^[0-9a-f]{40}$ ]] || erreur "maj : une empreinte complète (40 caractères hexadécimaux) est attendue."
+  if [ -n "${SUDO_USER:-}" ] && ! "$ID" -nG "$SUDO_USER" 2>/dev/null | tr ' ' '\n' | grep -qx wheel; then
+    erreur "maj : Rémi seul (root ou un compte de wheel), jamais $SUDO_USER : v1 est écrit sans clic par l'atelier."
+  fi
+  install -d -m 700 "$ETAT"
+  t="$(mktemp -d "$ETAT/maj.XXXXXX")"
+  # shellcheck disable=SC2064 # t est local : sa valeur, maintenant (mktemp, sans espace)
+  trap "rm -rf '$t'" EXIT
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL="$PROTOCOLES"
+  git init -q "$t/g"
+  git -C "$t/g" remote add origin "$DEPOT"
+  git -C "$t/g" fetch -q --no-tags origin "+refs/heads/v1:refs/remotes/origin/v1" </dev/null || erreur "maj : v1 illisible sur GitHub."
+  git -C "$t/g" cat-file -e "$c^{commit}" 2>/dev/null && git -C "$t/g" merge-base --is-ancestor "$c" refs/remotes/origin/v1 ||
+    erreur "maj : $c n'est pas dans v1 : rien n'est posé."
+  mkdir "$t/arbre"
+  git -C "$t/g" archive "$c" deploy/pc-ci deploy/pc-build deploy/pc-root | tar -x -C "$t/arbre" ||
+    erreur "maj : $c n'a pas deploy/pc-ci, deploy/pc-build et deploy/pc-root."
+  printf '%s\n' "$c" >"$t/arbre/COMMIT"
+  chmod -R go-w "$t/arbre"
+  chmod 755 "$t/arbre"
+  install -d -m 755 "${LIB%/*}" "${SBIN%/*}"
+  rm -rf "$LIB.nouveau" "$LIB.ancien"
+  mv "$t/arbre" "$LIB.nouveau"
+  [ ! -e "$LIB" ] || mv "$LIB" "$LIB.ancien"
+  mv "$LIB.nouveau" "$LIB"
+  rm -rf "$LIB.ancien"
+  install -m 755 "$LIB/deploy/pc-root/pc-root" "$SBIN.nouveau"
+  mv -f "$SBIN.nouveau" "$SBIN"
+  dit "pc-root et ses scripts posés depuis $c (dans v1)"
+}
+
+[ "$("$ID" -u)" = 0 ] || erreur "à lancer par sudo (sudo pc-root <action>)."
+case "$#:${1:-}" in
+  1:etat) etat ;;
+  1:image) lancer pc-ci/installer-ci.sh image ;;
+  1:pilote-installer) pilote_installer ;;
+  1:pilote-arreter) systemctl stop ci-pilote ;;
+  1:pilote-redemarrer) systemctl restart ci-pilote ;;
+  1:pilote-etat)
+    systemctl status ci-pilote --no-pager || true
+    journalctl -u ci-pilote -n 50 --no-pager
+    ;;
+  2:build-installer)
+    [[ "$2" =~ ^$OCTET\.$OCTET\.$OCTET\.$OCTET$ ]] || erreur "build-installer : une IPv4 est attendue."
+    lancer pc-build/installer-build.sh installer "$2"
+    ;;
+  2:build-poser-cle)
+    [ "${#2}" -le 400 ] && [[ "$2" != *$'\n'* ]] && [[ "$2" =~ $LIGNE_RE ]] ||
+      erreur "build-poser-cle : la ligne de creer.sh --build est attendue, telle quelle."
+    lancer pc-build/installer-build.sh poser-cle "$2"
+    ;;
+  1:build-retirer-cle) lancer pc-build/installer-build.sh retirer-cle ;;
+  1:mise-a-jour) dnf -y upgrade --refresh ;;
+  2:maj) maj "$2" ;;
+  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | maj <commit> (root seul)" ;;
+esac

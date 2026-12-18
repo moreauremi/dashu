@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build pc-ci social atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build pc-ci pc-root social atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -1412,7 +1412,7 @@ section_atelier_statique() {
   local f s PY T lignes
   etape "Atelier, statique : syntaxe, bits d'exécution, réglages imposés"
   local SCRIPTS=()
-  for f in deploy/atelier/* deploy/atelier/hooks/* deploy/pc-build/* deploy/pc-ci/*; do
+  for f in deploy/atelier/* deploy/atelier/hooks/* deploy/pc-build/* deploy/pc-ci/* deploy/pc-root/*; do
     [ -f "$f" ] || continue
     s="$(head -n 1 "$f")"
     case "$s" in '#!'*bash*) SCRIPTS+=("$f") ;; esac
@@ -3140,6 +3140,223 @@ EOF
   contient "$SORTIE" "pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/7/merge », événement « pull_request »)" "garde, pull request de l'essai"
   ok "README : essai depuis une fork (runs-on: pc-ci forcé, refusé par le garde avec le message attendu) entre l'approbation des forks et CI_RUNNER"
   ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER pour v1 seulement (autres branches, tags, pull requests chez GitHub) ; aarch64 et modele.yml chez GitHub"
+}
+
+
+# ====================================================================
+# Section : pc-root
+# ====================================================================
+
+# pc-root (les actions root de la session claude du PC) et installer-pc.sh (la
+# commande unique de Rémi), avec un faux dépôt git (v1 et une branche à côté),
+# un faux sudo et de faux outils du système (un seul script, un nom par lien).
+section_pc_root() {
+  local T S ST FAUX BIN R PR A B X c t ligne o
+  etape "pc-root : actions fermées, maj limité à v1 et à Rémi ; installer-pc.sh (faux sudo, faux outils)"
+  T="$(nouveau_tmp)"
+  T="$(cd "$T" && /bin/pwd -P)"
+  ST="$T/etat"
+  FAUX="$T/faux"
+  BIN="$T/bin"
+  R="$T/racine"
+  mkdir -p "$ST" "$FAUX" "$BIN" "$R"
+  # Les vrais outils permis (le reste du système n'est pas dans le PATH des scripts).
+  for c in bash env cat cp mv rm ln readlink install mkdir mktemp chmod stat sort head tr sed awk grep find cmp \
+    diff seq sleep xargs echo cut printf tar git openssl jq rmdir wc tail touch basename dirname python3; do
+    ln -s "$(type -P "$c")" "$BIN/$c"
+  done
+  # Le faux outil : note chaque appel (nom et arguments), répond selon son nom.
+  cat > "$FAUX/outil" << EOF
+#!/bin/bash
+ST="$ST"; R="$R"; FAUX="$FAUX"
+EOF
+  cat >> "$FAUX/outil" << 'EOF'
+n="$(basename "$0")"
+printf '%s' "$n" >> "$ST/appels.log"; printf ' %s' "$@" >> "$ST/appels.log"; echo >> "$ST/appels.log"
+case "$n" in
+  id)
+    case "$*" in
+      -u) echo "${FAUX_UID:-0}" ;;
+      -un) echo "${FAUX_QUI:-root}" ;;
+      "-u claude" | "-g claude") echo 1001 ;;
+      "-u astro_station") echo 1000 ;;
+      "-nG claude") [ -e "$ST/claude-existe" ] && echo claude ;;
+      "-nG astro_station") echo "astro_station wheel" ;;
+      claude) [ -e "$ST/claude-existe" ] ;;
+      *) exit 1 ;;
+    esac ;;
+  sudo) printf '%s\n' "$@" > "$ST/sudo-args" ;;
+  crontab) cat "$ST/crontab" 2> /dev/null ;;
+  rpm)
+    case "$1" in
+      -qf) ! grep -qxF "$2" "$ST/orphelins" 2> /dev/null ;;
+      -V) cat "$ST/rpm-V-$2" 2> /dev/null; exit 0 ;;
+    esac ;;
+  incus) ;;
+  useradd) touch "$ST/claude-existe"; mkdir -p "$R/home/claude" ;;
+  loginctl)
+    if [ "$*" = "enable-linger claude" ]; then
+      mkdir -p "$R/run/user/1001"
+      touch "$R/run/user/1001/bus"
+    fi ;;
+  runuser) case "$*" in *"show -p MainPID"*) echo 4242 ;; esac ;;
+  ps) echo claude ;;
+  pgrep) [ "$*" = "-u claude" ] && echo 4242 || exit 1 ;;
+  getent)
+    case "$*" in
+      "group wheel incus-admin") printf 'wheel:x:10:astro_station\nincus-admin:x:973:astro_station\n' ;;
+      "passwd gnome-remote-desktop") echo "gnome-remote-desktop:x:990:990::/var/lib/gnome-remote-desktop:/sbin/nologin" ;;
+      *) exit 2 ;;
+    esac ;;
+  chown) ;;
+  visudo) [ "$1" != -cf ] || cp "$2" "$ST/sudoers-vu" ;;
+  systemd-creds) cp "$3" "$ST/creds-entree" && echo chiffre > "$4" ;;
+  shred) rm -f "$2" ;;
+  dnf) [ "$*" != "-y install tailscale" ] || cp "$FAUX/tailscale.apres" "$FAUX/tailscale" ;;
+  curl) for a; do [ "${p:-}" != -o ] || echo "CLE PUBLIQUE" > "$a"; p="$a"; done ;;
+  gpg) echo "fpr:::::::::0123456789ABCDEF0123456789ABCDEF01234567:" ;;
+  systemctl | journalctl) ;;
+  grdctl) [ "$*" != "--system rdp set-credentials" ] || cat > "$ST/grd-entree" ;;
+  firewall-cmd)
+    case "$*" in
+      "--permanent --get-zones") echo "FedoraWorkstation trusted $(cat "$ST/zone-neuve" 2> /dev/null)" ;;
+      "--permanent --new-zone=pc-tailscale") echo pc-tailscale > "$ST/zone-neuve" ;;
+      --get-active-zones) printf 'FedoraWorkstation\n  interfaces: enp5s0\npc-tailscale\n  interfaces: tailscale0\n' ;;
+      *--list-ports) echo "1025-65535/udp 1025-65535/tcp" ;;
+      *--query-rich-rule=*) a="${*/--query-rich-rule=/--add-rich-rule=}"; sed 's/^--permanent //' "$ST/appels-fw" 2> /dev/null | grep -qxF -- "${a#--permanent }" ;;
+      *--query-*) exit 1 ;;
+      *) echo "$*" >> "$ST/appels-fw" ;;
+    esac ;;
+esac
+EOF
+  chmod 755 "$FAUX/outil"
+  for c in id sudo crontab rpm incus useradd loginctl runuser ps pgrep getent chown visudo systemd-creds shred dnf curl gpg \
+    systemctl journalctl grdctl firewall-cmd; do
+    ln -s outil "$FAUX/$c"
+  done
+  cat > "$FAUX/tailscale.apres" << EOF
+#!/bin/bash
+echo "tailscale \$*" >> "$ST/appels.log"
+case "\$1" in
+  up) touch "$ST/ts-relie" ;;
+  status) if [ -e "$ST/ts-relie" ]; then echo '{"BackendState":"Running","Self":{"Tags":["tag:pc-gaming"]}}'; else echo '{"BackendState":"NeedsLogin"}'; fi ;;
+esac
+EOF
+  chmod 755 "$FAUX/tailscale.apres"
+
+  # -------- Le faux dépôt : v1 (A puis B) et un commit X à côté, hors de v1.
+  S="$T/scripts"
+  PR="$S/pc-root"
+  mkdir -p "$S"
+  sed -e "s#^R=.*#R=\"$R\"#" -e "s#^ID=.*#ID=$FAUX/id#" -e "s#^DEPOT=.*#DEPOT=file://$T/depot#" -e 's#^PROTOCOLES=.*#PROTOCOLES=file#' \
+    -e "s#^export PATH=.*#export PATH=\"$FAUX:$BIN\"#" deploy/pc-root/pc-root > "$PR"
+  git init -q -b v1 "$T/depot"
+  mkdir -p "$T/depot/deploy/pc-ci" "$T/depot/deploy/pc-build" "$T/depot/deploy/pc-root"
+  for c in pc-ci/installer-ci.sh pc-build/installer-build.sh; do
+    printf '#!/bin/bash\necho "%s $* (FUITE=${FUITE:-vide})" >> %s/lances.log\n' "${c#*/}" "$ST" > "$T/depot/deploy/$c"
+  done
+  printf 'script pilote\n' > "$T/depot/deploy/pc-ci/ci-pilote"
+  printf '[Service]\n' > "$T/depot/deploy/pc-ci/ci-pilote.service"
+  cp "$PR" "$T/depot/deploy/pc-root/pc-root"
+  gitd() { git -C "$T/depot" -c user.name=t -c user.email=t@t "$@"; }
+  gitd add -A && gitd commit -q -m A
+  A="$(gitd rev-parse HEAD)"
+  printf 'v2\n' >> "$T/depot/deploy/pc-ci/ci-pilote"
+  gitd commit -q -am B
+  B="$(gitd rev-parse HEAD)"
+  gitd checkout -q -b cote "$A"
+  printf 'piege\n' >> "$T/depot/deploy/pc-ci/ci-pilote"
+  gitd commit -q -am X
+  X="$(gitd rev-parse HEAD)"
+  gitd checkout -q v1
+  racine() { executer env -i FUITE=oui GIT_ALLOW_PROTOCOL=file "$@" bash "$PR" "${ARGS[@]}"; }
+  local ARGS
+  pcr() { ARGS=("$@"); racine; }
+  pcr_en() { local q="$1"; shift; ARGS=("$@"); racine SUDO_USER="$q"; }
+
+  # -------- Actions hors liste et appelant non root : refusés.
+  for c in "" Etat "etat x" "image;id" "image id" maj "rm -rf /" pilote-installer2 "--help"; do
+    read -r -a ARGS <<< "$c"
+    racine
+    attendu_code 1 "pc-root « $c »"
+    contient "$SORTIE" "usage" "pc-root « $c »"
+  done
+  ARGS=(image)
+  racine FAUX_UID=1001
+  attendu_code 1 "pc-root sans sudo"
+  contient "$SORTIE" "à lancer par sudo" "pc-root sans sudo"
+  pcr image
+  attendu_code 1 "pc-root image avant maj"
+  contient "$SORTIE" "rien de posé" "pc-root image avant maj"
+  [ ! -e "$ST/lances.log" ] || fail "pc-root : un script lancé par une action refusée"
+  ok "pc-root : 9 actions hors liste et un appelant non root refusés ; rien de posé, rien de lancé"
+
+  # -------- maj : seulement un commit de v1, seulement par Rémi.
+  for c in HEAD v1 "${A:0:12}" "$A;id" "\$(id)" "$(printf '%s\n' "$A")x"; do
+    pcr maj "$c"
+    attendu_code 1 "pc-root maj « $c »"
+    contient "$SORTIE" "empreinte complète" "pc-root maj « $c »"
+  done
+  pcr_en claude maj "$B"
+  attendu_code 1 "pc-root maj par claude"
+  contient "$SORTIE" "Rémi seul" "pc-root maj par claude"
+  pcr maj "$X"
+  attendu_code 1 "pc-root maj hors de v1"
+  contient "$SORTIE" "n'est pas dans v1" "pc-root maj hors de v1"
+  pcr maj 0123456789abcdef0123456789abcdef01234567
+  attendu_code 1 "pc-root maj d'un commit inconnu"
+  contient "$SORTIE" "n'est pas dans v1" "pc-root maj d'un commit inconnu"
+  [ ! -e "$R/usr/local/lib/pc-root" ] && [ ! -e "$R/usr/local/sbin/pc-root" ] || fail "pc-root : maj refusé, mais quelque chose est posé"
+  pcr_en astro_station maj "$A"
+  attendu_code 0 "pc-root maj A (dans v1, par Rémi)"
+  [ "$(cat "$R/usr/local/lib/pc-root/COMMIT")" = "$A" ] || fail "pc-root maj A : COMMIT"
+  cmp -s "$R/usr/local/lib/pc-root/deploy/pc-ci/ci-pilote" <(gitd show "$A:deploy/pc-ci/ci-pilote") || fail "pc-root maj A : contenu"
+  [ -x "$R/usr/local/sbin/pc-root" ] && cmp -s "$R/usr/local/sbin/pc-root" "$PR" || fail "pc-root maj A : pc-root non reposé"
+  pcr maj "$B"
+  attendu_code 0 "pc-root maj B"
+  [ "$(cat "$R/usr/local/lib/pc-root/COMMIT")" = "$B" ] && grep -q v2 "$R/usr/local/lib/pc-root/deploy/pc-ci/ci-pilote" || fail "pc-root maj B"
+  [ -z "$(find "$R/usr/local/lib" "$R/var/lib/pc-root" -mindepth 1 -maxdepth 1 ! -name pc-root)" ] || fail "pc-root maj : des restes"
+  [ -z "$(find "$R/usr/local/lib/pc-root" -perm /022)" ] || fail "pc-root maj : un fichier posé modifiable par un autre que root"
+  ok "pc-root maj : 6 empreintes piégées, claude, un commit hors de v1 et un inconnu refusés ; A puis B posés (contenu de git, pc-root reposé)"
+
+  # -------- Les actions : les scripts posés, environnement vidé, arguments vérifiés.
+  pcr image
+  attendu_code 0 "pc-root image"
+  pcr build-installer 192.168.1.76
+  attendu_code 0 "pc-root build-installer"
+  ligne='restrict,from="192.168.1.40",command="/usr/local/sbin/build-atelier" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk9 atelier-build'
+  pcr build-poser-cle "$ligne"
+  attendu_code 0 "pc-root build-poser-cle"
+  [ "$(cat "$ST/lances.log")" = "installer-ci.sh image (FUITE=vide)
+installer-build.sh installer 192.168.1.76 (FUITE=vide)
+installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts lancés : $(cat "$ST/lances.log")"
+  for c in "192.168.1.76;id" 300.1.1.1 "192.168.1.76 " "\$(id)" 1.2.3; do
+    pcr build-installer "$c"
+    attendu_code 1 "pc-root build-installer « $c »"
+  done
+  for c in "${ligne/192.168.1.40/\$(id)}" "$ligne"$'\n'"$ligne" "$ligne\"" "${ligne/build-atelier/bash}" "${ligne/restrict,/}" "x$ligne"; do
+    pcr build-poser-cle "$c"
+    attendu_code 1 "pc-root build-poser-cle piégé"
+    contient "$SORTIE" "telle quelle" "pc-root build-poser-cle piégé"
+  done
+  [ "$(wc -l < "$ST/lances.log")" = 3 ] || fail "pc-root : un argument piégé a lancé un script"
+  pcr pilote-installer
+  attendu_code 1 "pc-root pilote-installer sans clé"
+  contient "$SORTIE" "clé ou APP_ID" "pc-root pilote-installer sans clé"
+  mkdir -p "$R/etc/credstore.encrypted" "$R/etc/ci-pilote"
+  : > "$R/etc/credstore.encrypted/ci-pilote-github-app"
+  : > "$R/etc/ci-pilote/app"
+  : > "$ST/appels.log"
+  pcr pilote-installer
+  attendu_code 0 "pc-root pilote-installer"
+  cmp -s "$R/usr/local/libexec/ci-pilote" "$R/usr/local/lib/pc-root/deploy/pc-ci/ci-pilote" && [ -x "$R/usr/local/libexec/ci-pilote" ] &&
+    [ -f "$R/etc/systemd/system/ci-pilote.service" ] || fail "pc-root pilote-installer : fichiers"
+  grep -q '^systemctl restart ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-installer : pas démarré"
+  pcr mise-a-jour
+  grep -q '^dnf -y upgrade --refresh$' "$ST/appels.log" || fail "pc-root mise-a-jour"
+  pcr pilote-arreter
+  grep -q '^systemctl stop ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-arreter"
+  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour (environnement vidé) ; 5 IPv4 et 6 lignes piégées refusées"
 }
 
 # ====================================================================
