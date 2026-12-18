@@ -89,7 +89,7 @@ jwt() {
   n="$(date +%s)"
   h="$(printf '{"alg":"RS256","typ":"JWT"}' | b64u)"
   p="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' $((n - 60)) $((n + 540)) "$APP_ID" | b64u)"
-  s="$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$cle" -binary 2>/dev/null | b64u)" && [ -n "$s" ] ||
+  { s="$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$cle" -binary 2>/dev/null | b64u)" && [ -n "$s" ]; } ||
     erreur "JWT impossible à signer : la clé de l'App est illisible."
   printf '%s.%s.%s' "$h" "$p" "$s"
 }
@@ -116,9 +116,9 @@ jeton() {
   fi
   rm -f "$T/jeton.json"
   [ "$c" = 201 ] || erreur "jeton d'installation : HTTP $c"
-  [[ "$j" =~ ^ghs_[A-Za-z0-9_]{20,255}$ ]] && [[ "$fin" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] &&
-    fin="$(date -d "$fin" +%s 2>/dev/null)" || erreur "jeton d'installation : réponse illisible"
-  printf '%s %s\n' "$fin" "$j" >"$f.tmp" && mv -f "$f.tmp" "$f" || erreur "jeton d'installation : $f impossible à écrire"
+  { [[ "$j" =~ ^ghs_[A-Za-z0-9_]{20,255}$ ]] && [[ "$fin" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] &&
+    fin="$(date -d "$fin" +%s 2>/dev/null)"; } || erreur "jeton d'installation : réponse illisible"
+  { printf '%s %s\n' "$fin" "$j" >"$f.tmp" && mv -f "$f.tmp" "$f"; } || erreur "jeton d'installation : $f impossible à écrire"
   printf '%s' "$j"
 }
 

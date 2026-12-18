@@ -80,7 +80,7 @@ etat() {
 }
 
 pilote_installer() {
-  [ -f "$CLE_APP" ] && [ -f "$APP_CONF" ] || erreur "clé ou APP_ID de l'App absents : la commande de Rémi les range (README)."
+  { [ -f "$CLE_APP" ] && [ -f "$APP_CONF" ]; } || erreur "clé ou APP_ID de l'App absents : la commande de Rémi les range (README)."
   [ -f "$LIB/deploy/pc-ci/ci-pilote" ] || erreur "rien de posé ($LIB)."
   install -d -m 755 "$LIBEXEC" "$UNITES"
   install -m 755 "$LIB/deploy/pc-ci/ci-pilote" "$LIBEXEC/ci-pilote"
@@ -107,7 +107,7 @@ maj() {
   git init -q "$t/g"
   git -C "$t/g" remote add origin "$DEPOT"
   git -C "$t/g" fetch -q --no-tags origin "+refs/heads/v1:refs/remotes/origin/v1" </dev/null || erreur "maj : v1 illisible sur GitHub."
-  git -C "$t/g" cat-file -e "$c^{commit}" 2>/dev/null && git -C "$t/g" merge-base --is-ancestor "$c" refs/remotes/origin/v1 ||
+  { git -C "$t/g" cat-file -e "$c^{commit}" 2>/dev/null && git -C "$t/g" merge-base --is-ancestor "$c" refs/remotes/origin/v1; } ||
     erreur "maj : $c n'est pas dans v1 : rien n'est posé."
   mkdir "$t/arbre"
   git -C "$t/g" archive "$c" deploy/pc-ci deploy/pc-build deploy/pc-root | tar -x -C "$t/arbre" ||
@@ -145,7 +145,7 @@ case "$#:${1:-}" in
     ip="$(cat "$ATELIER_IP" 2>/dev/null || true)"
     ipv4_lan "$ip" || erreur "build-poser-cle : l'IP de l'atelier n'est pas notée ($ATELIER_IP) : Rémi relance sa commande (README)."
     ligne_re='^restrict,from="'"${ip//./\\.}"'",command="/usr/local/sbin/build-atelier" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]+={0,2} atelier-build$'
-    [ "${#2}" -le 400 ] && [[ "$2" != *$'\n'* ]] && [[ "$2" =~ $ligne_re ]] ||
+    { [ "${#2}" -le 400 ] && [[ "$2" != *$'\n'* ]] && [[ "$2" =~ $ligne_re ]]; } ||
       erreur "build-poser-cle : la ligne de creer.sh --build est attendue, telle quelle (from=\"$ip\", clé ed25519 « atelier-build »)."
     lancer pc-build/installer-build.sh poser-cle "$2"
     ;;

@@ -91,7 +91,7 @@ audit_compte() {
   # Une commande courante masquée dans un dossier du PATH du compte.
   for d in "$HR/.local/bin" "$HR/bin"; do
     for n in sudo su pkexec bash sh env ls cat cp mv git ssh curl python3 systemctl id passwd; do
-      [ ! -e "$d/$n" ] && [ ! -L "$d/$n" ] || alerte "$d/$n masque la commande $n"
+      { [ ! -e "$d/$n" ] && [ ! -L "$d/$n" ]; } || alerte "$d/$n masque la commande $n"
     done
   done
   # Les fichiers du shell, tels que Fedora les pose.
@@ -111,7 +111,7 @@ audit_compte() {
   done
   # Unités utilisateur : seulement celle de la session (avant migration).
   attendu="$(deja_migre || printf '%s\n' default.target.wants default.target.wants/$UNITE.service $UNITE.service)"
-  trouve="$(cd "$HR/.config/systemd/user" 2>/dev/null && find . -mindepth 1 | sed 's#^\./##' | sort || true)"
+  trouve="$({ cd "$HR/.config/systemd/user" 2>/dev/null && find . -mindepth 1 | sed 's#^\./##' | sort; } || true)"
   [ "$trouve" = "$(printf '%s' "$attendu" | sort)" ] || alerte "unités utilisateur inattendues dans ~/.config/systemd/user : $(printf '%s' "$trouve" | tr '\n' ' ')"
   if crontab -l 2>/dev/null | grep -q .; then alerte "une crontab existe (crontab -l)"; fi
   # Les hooks de Claude sous ce compte : affichés (aucune session n'y tournera plus).
@@ -142,7 +142,7 @@ trouver_pem() {
 # C dans v1 et le clone à C : déjà vérifié par la commande collée, revérifié ici.
 verifier_commit() {
   local c="$1" g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$DEPOT_LOCAL")
-  "${g[@]}" cat-file -e "$c^{commit}" 2>/dev/null && "${g[@]}" merge-base --is-ancestor "$c" refs/remotes/origin/v1 ||
+  { "${g[@]}" cat-file -e "$c^{commit}" 2>/dev/null && "${g[@]}" merge-base --is-ancestor "$c" refs/remotes/origin/v1; } ||
     erreur "$c n'est pas dans v1 de moreauremi/dashu : rien n'est lancé. Demande à Claude (l'atelier) le bon commit."
   [ "$("${g[@]}" rev-parse HEAD)" = "$c" ] ||
     erreur "le clone n'est pas à $c : colle la commande du README telle quelle, rien n'a été lancé en root."
@@ -155,7 +155,7 @@ utilisateur() {
   verifier_commit "$c"
   audit_compte
   pem="$(trouver_pem)"
-  [ "$pem" = deja ] && dit "clé de l'App : déjà rangée" || dit "clé de l'App : $pem"
+  if [ "$pem" = deja ]; then dit "clé de l'App : déjà rangée"; else dit "clé de l'App : $pem"; fi
   printf "App ID de la GitHub App (le nombre en haut de sa page) : " >&2
   IFS= read -r -u 3 app || true
   [[ "$app" =~ ^[0-9]{1,12}$ ]] || erreur "App ID : un nombre est attendu."
@@ -353,7 +353,7 @@ ranger_cle() {
     dit "clé de l'App : déjà rangée"
     return 0
   fi
-  [ -f "$pem" ] && [ ! -L "$pem" ] && [ "$(stat -c %s "$pem")" -le 16384 ] && openssl pkey -in "$pem" -noout 2>/dev/null ||
+  { [ -f "$pem" ] && [ ! -L "$pem" ] && [ "$(stat -c %s "$pem")" -le 16384 ] && openssl pkey -in "$pem" -noout 2>/dev/null; } ||
     erreur "$pem n'est pas une clé privée lisible."
   install -d -m 700 "$R/etc/credstore.encrypted"
   systemd-creds encrypt --name=github-app "$pem" "$R/etc/credstore.encrypted/ci-pilote-github-app" ||
@@ -427,7 +427,7 @@ rdp_poser() {
   local d u p p2
   command -v grdctl >/dev/null 2>&1 || dnf -y install gnome-remote-desktop >/dev/null || erreur "gnome-remote-desktop ne s'installe pas."
   d="$(getent passwd gnome-remote-desktop | cut -d: -f6)"
-  [ -n "$d" ] && [ -d "$R$d" ] || erreur "utilisateur gnome-remote-desktop introuvable."
+  { [ -n "$d" ] && [ -d "$R$d" ]; } || erreur "utilisateur gnome-remote-desktop introuvable."
   if [ ! -f "$R$d/rdp-tls.key" ]; then
     openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 -subj "/CN=pc-gaming" \
       -keyout "$R$d/rdp-tls.key" -out "$R$d/rdp-tls.crt" >/dev/null 2>&1 || erreur "certificat RDP impossible."
@@ -445,7 +445,7 @@ rdp_poser() {
   IFS= read -r -s -u 3 p2 || true
   echo >&2
   [[ "$u" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || erreur "identifiant RDP : lettres, chiffres, . _ - (32 au plus)."
-  [ "${#p}" -ge 12 ] && [ "$p" = "$p2" ] || erreur "mot de passe RDP : 12 caractères au moins, deux fois le même."
+  { [ "${#p}" -ge 12 ] && [ "$p" = "$p2" ]; } || erreur "mot de passe RDP : 12 caractères au moins, deux fois le même."
   printf '%s\n%s\n' "$u" "$p" | grdctl --system rdp set-credentials >/dev/null || erreur "grdctl set-credentials en échec."
   p="" p2=""
   grdctl --system rdp enable
@@ -476,7 +476,7 @@ pare_feu() {
   # Vérification : aucune autre zone active n'ouvre 3389 (service, port, plage).
   for z in $(firewall-cmd --get-active-zones | grep -v '^[[:space:]]'); do
     [ "$z" != "$ZONE" ] || continue
-    ! firewall-cmd --zone="$z" --query-service=rdp >/dev/null 2>&1 && ! firewall-cmd --zone="$z" --query-port=3389/tcp >/dev/null 2>&1 ||
+    { ! firewall-cmd --zone="$z" --query-service=rdp >/dev/null 2>&1 && ! firewall-cmd --zone="$z" --query-port=3389/tcp >/dev/null 2>&1; } ||
       erreur "la zone $z ouvre encore 3389."
     for r in $(firewall-cmd --zone="$z" --list-ports); do
       if [[ "$r" =~ ^([0-9]+)-([0-9]+)/ ]] && [ "${BASH_REMATCH[1]}" -le 3389 ] && [ 3389 -le "${BASH_REMATCH[2]}" ]; then
@@ -504,7 +504,7 @@ noter_atelier() {
 racine() {
   local c="$1" pem="$2" app="$3" ip="$4"
   [ "$("$ID" -u)" = 0 ] || erreur "--root : en root seulement."
-  [[ "$c" =~ ^[0-9a-f]{40}$ ]] && [[ "$app" =~ ^[0-9]{1,12}$ ]] || erreur "--root : arguments illisibles."
+  { [[ "$c" =~ ^[0-9a-f]{40}$ ]] && [[ "$app" =~ ^[0-9]{1,12}$ ]]; } || erreur "--root : arguments illisibles."
   [ -z "$ip" ] || ipv4_lan "$ip" || erreur "--root : adresse de l'atelier illisible."
   [ "$pem" = deja ] || [[ "$pem" =~ ^$HR/(Téléchargements|Downloads)/[^/]+\.private-key\.pem$ ]] || erreur "--root : chemin de clé inattendu."
   [ "$(cat "$LIB/COMMIT" 2>/dev/null)" = "$c" ] || erreur "pc-root n'est pas posé à $c."
