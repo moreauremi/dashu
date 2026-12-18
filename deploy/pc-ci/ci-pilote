@@ -67,6 +67,10 @@ erreur() {
   exit 1
 }
 
+# Un jeton d'installation : ghs_ puis des caractères sûrs dans la configuration de curl
+# (jamais de guillemet ni de barre oblique inverse) ; la longueur n'est pas figée par GitHub.
+JETON_RE='^ghs_[A-Za-z0-9_.-]{20,2048}$'
+
 b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 
 # appel <méthode> <url> <fichier de réponse> <jeton> [corps JSON] : écrit le code
@@ -99,7 +103,7 @@ jwt() {
 jeton() {
   local f="$STATE_DIRECTORY/jeton" fin="" j="" jw c id
   if [ -f "$f" ] && read -r fin j <"$f" && [[ "$fin" =~ ^[0-9]{1,12}$ ]] &&
-    [ $((fin - $(date +%s))) -gt 600 ] && [[ "$j" =~ ^ghs_[A-Za-z0-9_]{20,255}$ ]]; then
+    [ $((fin - $(date +%s))) -gt 600 ] && [[ "$j" =~ $JETON_RE ]]; then
     printf '%s' "$j"
     return 0
   fi
@@ -116,8 +120,11 @@ jeton() {
   fi
   rm -f "$T/jeton.json"
   [ "$c" = 201 ] || erreur "jeton d'installation : HTTP $c"
-  { [[ "$j" =~ ^ghs_[A-Za-z0-9_]{20,255}$ ]] && [[ "$fin" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] &&
-    fin="$(date -d "$fin" +%s 2>/dev/null)"; } || erreur "jeton d'installation : réponse illisible"
+  # Le jeton n'est jamais journalisé : seulement sa forme, pour comprendre un refus.
+  [[ "$j" =~ $JETON_RE ]] ||
+    erreur "jeton d'installation : forme inattendue (${#j} caractères, début « ${j:0:4} », autres que [A-Za-z0-9_.-] : $([[ "$j" =~ [^A-Za-z0-9_.-] ]] && echo oui || echo non))"
+  { [[ "$fin" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] &&
+    fin="$(date -d "$fin" +%s 2>/dev/null)"; } || erreur "jeton d'installation : expires_at illisible (« ${fin:0:40} »)"
   { printf '%s %s\n' "$fin" "$j" >"$f.tmp" && mv -f "$f.tmp" "$f"; } || erreur "jeton d'installation : $f impossible à écrire"
   printf '%s' "$j"
 }

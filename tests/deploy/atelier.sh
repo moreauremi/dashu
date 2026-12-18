@@ -2797,7 +2797,11 @@ case "$m $url" in
     [[ "$b" =~ ^[^.]+\.[^.]+\.[^.]+$ ]] || { printf 401; exit 0; }
     cp "$ST/corps" "$ST/corps-jeton"
     echo x >> "$ST/jetons-crees"
-    printf '{"token":"ghs_essai%040d","expires_at":"%s"}' "$(wc -l < "$ST/jetons-crees")" "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)" > "$o"
+    if [ -f "$ST/jeton-force" ]; then
+      printf '{"token":"%s","expires_at":"%s"}' "$(cat "$ST/jeton-force")" "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)" > "$o"
+    else
+      printf '{"token":"ghs_essai%040d","expires_at":"%s"}' "$(wc -l < "$ST/jetons-crees")" "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)" > "$o"
+    fi
     printf 201; exit 0 ;;
 esac
 [[ "$b" == ghs_* ]] || { printf 401; exit 0; }
@@ -2993,6 +2997,19 @@ EOF
   printf 'n importe quoi\n' > "$EP/jeton"
   pilote
   [ "$(wc -l < "$ST/jetons-crees")" = 3 ] && ! grep -q ' ghs_vieux' "$ST/auth.log" || fail "pilote : jeton presque expiré ou illisible réutilisé"
+  # Un jeton plus long, avec . et - (la forme n'est pas figée par GitHub) : accepté ; un guillemet
+  # (il casserait la configuration de curl) : refusé, et le journal ne montre que sa forme.
+  rm -f "$EP/jeton"
+  printf 'ghs_%s' "$(printf 'aB3.-_%.0s' $(seq 1 50))" > "$ST/jeton-force"
+  pilote
+  grep -q "$(cut -c1-30 "$ST/jeton-force")" "$EP/jeton" || fail "pilote : jeton long avec . et - refusé"
+  rm -f "$EP/jeton"
+  printf 'ghs_%s"secret' "$(printf 'a%.0s' $(seq 1 30))" > "$ST/jeton-force"
+  pilote
+  contient "$SORTIE" "jeton d'installation : forme inattendue (" "pilote, jeton piégé"
+  absent "$SORTIE" 'secret' "pilote : jeton piégé journalisé"
+  [ ! -f "$EP/jeton" ] || fail "pilote : jeton piégé gardé"
+  rm -f "$ST/jeton-force"
   ok "pilote : GitHub App (JWT RS256 vérifié par openssl, jeton d'installation limité à dashu et à l'administration, gardé 1 h moins 10 min) ; APP_ID piégé, clé absente ou illisible, App non installée refusés ; JWT et jeton seulement par la configuration de curl ; 2 runners juste à temps, machines éphémères (plafonds, ACL, filtrage IP et MAC), configuration par l'entrée standard ; réserve pleine : rien de plus"
 
   # Un job fini (la machine a disparu) : inscription retirée, machine remplacée.
