@@ -120,6 +120,10 @@ audit_compte() {
   done
   # Unités utilisateur : seulement celle de la session (avant migration).
   attendu="$(deja_migre || printf '%s\n' default.target.wants default.target.wants/$UNITE.service $UNITE.service)"
+  # Et le service de Sunshine (pc-root sunshine-installer), s'il pointe vers l'unité du paquet.
+  f=graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service
+  [ "$(readlink "$HR/.config/systemd/user/$f" 2>/dev/null)" != "/usr/lib/systemd/user/${f#*/}" ] ||
+    attendu="${attendu:+$attendu$'\n'}${f%/*}"$'\n'"$f"
   trouve="$({ cd "$HR/.config/systemd/user" 2>/dev/null && find . -mindepth 1 | sed 's#^\./##' | sort; } || true)"
   [ "$trouve" = "$(printf '%s' "$attendu" | sort)" ] || alerte "unités utilisateur inattendues dans ~/.config/systemd/user : $(printf '%s' "$trouve" | tr '\n' ' ')"
   if crontab -l 2>/dev/null | grep -q .; then alerte "une crontab existe (crontab -l)"; fi

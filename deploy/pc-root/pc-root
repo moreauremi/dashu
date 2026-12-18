@@ -17,6 +17,7 @@
 #                             from= = l'IP de l'atelier notée par Rémi, clé ed25519 « atelier-build »)
 #   build-retirer-cle         installer-build.sh retirer-cle
 #   mise-a-jour               dnf upgrade (dépôts du système)
+#   sunshine-installer        sunshine.sh : Sunshine pour astro_station, par Tailscale seulement
 #   maj <commit>              ROOT SEUL (Rémi) : pose les scripts de ce commit, s'il est dans v1
 #
 # Rien ici ne lit la clé de la GitHub App ni l'état du pilote, ni n'entre dans une
@@ -151,6 +152,7 @@ case "$#:${1:-}" in
     ;;
   1:build-retirer-cle) lancer pc-build/installer-build.sh retirer-cle ;;
   1:mise-a-jour) dnf -y upgrade --refresh ;;
+  1:sunshine-installer) lancer pc-root/sunshine.sh ;;
   2:maj) maj "$2" ;;
-  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | maj <commit> (root seul)" ;;
+  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | sunshine-installer | maj <commit> (root seul)" ;;
 esac

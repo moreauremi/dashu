@@ -3148,6 +3148,209 @@ EOF
 }
 
 
+# sunshine.sh (pc-root sunshine-installer) contre de faux outils du système qui imitent
+# ce que fait le noyau : un chown efface les capacités ; « test -x » sous runuser suit
+# les droits du fichier et les groupes de l'utilisateur. tester_sunshine <dossier des vrais outils>
+tester_sunshine() {
+  local BIN="$1" T ST R F S U W c v
+  etape "sunshine.sh : paquet vérifié, binaire fermé à claude, ports sur tailscale0 seulement (faux outils)"
+  T="$(nouveau_tmp)"
+  ST="$T/etat"
+  R="$T/racine"
+  F="$T/faux"
+  U=app-dev.lizardbyte.app.Sunshine.service
+  W="$R/home/astro_station/.config/systemd/user/graphical-session.target.wants"
+  mkdir -p "$ST" "$R/etc/systemd/system" "$R/home/astro_station" "$R/sys/module/nvidia_drm/parameters" "$F"
+  echo Y > "$R/sys/module/nvidia_drm/parameters/modeset"
+  ln -s "$(type -P sha256sum)" "$F/sha256sum"
+  printf 'faux paquet\n' > "$T/paquet.rpm"
+  cat > "$F/outil" << EOF
+#!/bin/bash
+ST="$ST"; R="$R"; T="$T"; BIN="$BIN"; U="$U"
+EOF
+  cat >> "$F/outil" << 'EOF'
+n="$(basename "$0")"
+printf '%s' "$n" >> "$ST/appels.log"; printf ' %s' "$@" >> "$ST/appels.log"; echo >> "$ST/appels.log"
+# Le groupe d'un utilisateur : wheel pour Rémi, ce que le test pose pour claude, et sunshine s'il en est membre.
+groupes() {
+  case "$1" in astro_station) echo astro_station wheel ;; claude) echo claude "$(cat "$ST/claude-groupes" 2> /dev/null)" ;; esac
+  tr ',' '\n' < "$ST/membres" 2> /dev/null | grep -qx "$1" && echo sunshine
+}
+case "$n" in
+  uname) echo x86_64 ;;
+  rpm)
+    case "$*" in
+      "-E %fedora") cat "$ST/fedora" 2> /dev/null || echo 45 ;;
+      "-q --qf %{VERSION}-%{RELEASE} Sunshine") [ -e "$ST/installe" ] && echo 2026.914.233613-1.fc45 || { echo "package Sunshine is not installed"; exit 1; } ;;
+    esac ;;
+  curl) for a; do [ "${p:-}" != -o ] || cp "$T/paquet.rpm" "$a"; p="$a"; done ;;
+  # Comme rpm : le binaire 755 à root, ses capacités sauf avec tsflags=nocaps.
+  dnf)
+    touch "$ST/installe"
+    mkdir -p "$R/usr/bin" "$R/usr/lib/systemd/user"
+    printf 'binaire\n' > "$R/usr/bin/sunshine"
+    chmod 755 "$R/usr/bin/sunshine"
+    echo root:root > "$ST/proprio"
+    printf '[Service]\n' > "$R/usr/lib/systemd/user/$U"
+    case "$*" in *tsflags=nocaps*) rm -f "$ST/caps" ;; *) echo cap_sys_admin,cap_sys_nice=p > "$ST/caps" ;; esac ;;
+  getcap) [ ! -e "$ST/caps" ] || echo "$1 $(cat "$ST/caps")" ;;
+  setcap) echo "${1/+p/=p}" > "$ST/caps" ;;
+  chown) echo "$1" > "$ST/proprio"; rm -f "$ST/caps" ;;
+  stat) echo "$(cat "$ST/proprio") $("$BIN/stat" -c %a "$3")" ;;
+  getent)
+    case "$*" in
+      "group input") echo "input:x:104:" ;;
+      "group sunshine") [ -e "$ST/groupe" ] && echo "sunshine:x:973:$(cat "$ST/membres" 2> /dev/null)" ;;
+      "passwd astro_station") echo "astro_station:x:1000:1000::/home/astro_station:/bin/bash" ;;
+      passwd) printf 'root:x:0:0::/root:/bin/bash\nastro_station:x:1000:1000::/home/astro_station:/bin/bash\nclaude:x:1001:1001::/home/claude:/bin/bash\n'
+        [ ! -e "$ST/principal" ] || echo "intrus:x:1002:973::/home/intrus:/bin/bash" ;;
+      *) exit 2 ;;
+    esac ;;
+  groupadd) touch "$ST/groupe" ;;
+  gpasswd) echo "$2" > "$ST/membres" ;;
+  usermod) ;;
+  id)
+    case "$*" in
+      -u) echo "${FAUX_UID:-0}" ;;
+      "-u claude") echo 1001 ;;
+      "-nG claude") groupes claude | tr '\n' ' ' ;;
+    esac ;;
+  # « test -x|-r » comme access(2) : le groupe du fichier si l'utilisateur en est, sinon les autres.
+  runuser)
+    u="$2"; shift 3
+    if [ "$1" = test ]; then
+      m="$("$BIN/stat" -c %a "$R$3")"
+      if groupes "$u" | tr ' ' '\n' | grep -qx "$(cut -d: -f2 "$ST/proprio")"; then b="${m:1:1}"; else b="${m:2:1}"; fi
+      case "$2" in -x) [ $((b & 1)) = 1 ] ;; -r) [ $((b & 4)) = 4 ] ;; esac
+    else
+      "$@"
+    fi ;;
+  firewall-cmd)
+    case "$*" in
+      *--query-interface=tailscale0) [ ! -e "$ST/sans-zone" ] ;;
+      "--permanent --get-zones") echo FedoraWorkstation trusted pc-tailscale ;;
+      --get-active-zones) printf 'FedoraWorkstation (default)\n  interfaces: enp5s0\npc-tailscale\n  interfaces: tailscale0\ntrusted\n  interfaces: incusbr0\n' ;;
+      # FedoraWorkstation et trusted : la plage de Fedora ; chaque zone : les ports qu'on lui a ajoutés.
+      *--list-ports) z="${1#--zone=}"; [ "$z" = pc-tailscale ] || printf '1025-65535/udp 1025-65535/tcp '
+        sed -n "s/^--permanent --zone=$z --add-port=//p" "$ST/fw" | tr '\n' ' ' ;;
+      *--query-rich-rule=*) s="$*"; z="${s#*--zone=}"; grep -qxF -- "--permanent --zone=${z%% *} --add-rich-rule=${s#*--query-rich-rule=}" "$ST/fw" ;;
+      --reload) ;;
+      *) echo "$*" >> "$ST/fw" ;;
+    esac ;;
+  systemctl) [ "$*" != "restart pc-sunshine-claude.service" ] || cp "$R/etc/pc-root/sunshine.nft" "$ST/nft-charge" ;;
+  nft) [ "$*" = "list chain inet pc_sunshine sortie" ] && sed -n '/chain sortie/,/^  }/p' "$ST/nft-charge" ;;
+esac
+EOF
+  chmod 755 "$F/outil"
+  for c in uname rpm curl dnf getcap setcap chown stat getent groupadd gpasswd usermod id runuser firewall-cmd systemctl nft; do
+    ln -s outil "$F/$c"
+  done
+  S="$T/sunshine.sh"
+  v="$(sha256sum "$T/paquet.rpm" | cut -d' ' -f1)"
+  sed -e "s#^R=.*#R=\"$R\"#" -e "s#^CURL=.*#CURL=$F/curl#" -e "s#^CHEMIN=.*#CHEMIN=\"$F:$BIN\"#" -e "s#^EMPREINTE=.*#EMPREINTE=$v#" \
+    deploy/pc-root/sunshine.sh > "$S"
+  sun() { executer env -i TMPDIR="$T" "$@" bash "$S"; }
+  remise() { rm -rf "$ST" "$R/usr" "$R/etc/pc-root" "$R/home/astro_station/.config" "$R/etc/systemd/user"; mkdir -p "$ST"; }
+
+  # -------- Le chemin normal, puis la relance.
+  sun
+  attendu_code 0 "sunshine"
+  absent "$SORTIE" "attention" "sunshine"
+  grep -q "^dnf -y --setopt=tsflags=nocaps install .*/Sunshine-2026.914.233613-1.fc45.x86_64.rpm$" "$ST/appels.log" || fail "sunshine : dnf sans nocaps"
+  [ "$(cat "$ST/proprio") $(stat -c %a "$R/usr/bin/sunshine") $(cat "$ST/caps")" = "root:sunshine 750 cap_sys_admin,cap_sys_nice=p" ] ||
+    fail "sunshine : binaire $(cat "$ST/proprio") $(stat -c %a "$R/usr/bin/sunshine") $(cat "$ST/caps" 2> /dev/null)"
+  [ "$(cat "$ST/membres")" = astro_station ] && grep -qx 'usermod -aG input astro_station' "$ST/appels.log" || fail "sunshine : groupes"
+  [ "$(readlink "$W/$U")" = "/usr/lib/systemd/user/$U" ] || fail "sunshine : service de Rémi"
+  grep -qx "runuser -u astro_station -- ln -sfn /usr/lib/systemd/user/$U $W/$U" "$ST/appels.log" || fail "sunshine : lien posé par root"
+  for c in 47984/tcp 47989/tcp 47990/tcp 48010/tcp 47998-48000/udp; do
+    grep -qx -- "--permanent --zone=pc-tailscale --add-port=$c" "$ST/fw" || fail "sunshine : $c fermé sur tailscale0"
+    for v in FedoraWorkstation trusted; do
+      grep -qxF -- "--permanent --zone=$v --add-rich-rule=rule priority=\"-100\" port port=\"${c%/*}\" protocol=\"${c#*/}\" reject" "$ST/fw" ||
+        fail "sunshine : $c sans refus dans $v"
+    done
+  done
+  ! grep -qE -- '--zone=(FedoraWorkstation|trusted) --add-port' "$ST/fw" || fail "sunshine : un port ouvert hors de tailscale0"
+  grep -qxF '    meta skuid 1001 tcp dport { 47984, 47989, 47990, 48010 } reject' "$R/etc/pc-root/sunshine.nft" &&
+    grep -qxF '    meta skuid 1001 udp dport 47998-48000 reject' "$R/etc/pc-root/sunshine.nft" &&
+    grep -qx 'ExecStart=/usr/sbin/nft -f /etc/pc-root/sunshine.nft' "$R/etc/systemd/system/pc-sunshine-claude.service" ||
+    fail "sunshine : refus de claude par nftables"
+  : > "$ST/appels.log"
+  sun
+  attendu_code 0 "sunshine, relance"
+  contient "$SORTIE" "déjà installé" "sunshine, relance"
+  ! grep -q '^\(dnf\|curl\)' "$ST/appels.log" || fail "sunshine, relance : paquet retéléchargé"
+  ok "sunshine : paquet à l'empreinte figée, sans capacités à l'installation ; binaire root:sunshine 750 puis capacités ; claude ne peut pas le lancer (une copie lisible n'aurait pas ses capacités) ; Rémi seul membre ; service de Rémi posé sous Rémi ; 5 ports sur tailscale0, refusés dans les 2 autres zones et à claude (nftables) ; relance sans retéléchargement"
+
+  # -------- Refus : rien d'installé, ou arrêt avant le service.
+  remise
+  sun FAUX_UID=1001
+  attendu_code 1 "sunshine sans root"
+  echo 44 > "$ST/fedora"
+  sun
+  attendu_code 1 "sunshine sur Fedora 44"
+  remise
+  printf 'autre paquet\n' > "$T/paquet.rpm"
+  sun
+  attendu_code 1 "sunshine, empreinte"
+  contient "$SORTIE" "empreinte inattendue" "sunshine, empreinte"
+  [ ! -e "$ST/installe" ] || fail "sunshine : paquet installé malgré l'empreinte"
+  printf 'faux paquet\n' > "$T/paquet.rpm"
+  executer env -i TMPDIR="$T" bash "$S" x
+  attendu_code 1 "sunshine avec un argument"
+  touch "$ST/principal"
+  sun
+  attendu_code 1 "sunshine, groupe principal d'un autre"
+  contient "$SORTIE" "groupe principal" "sunshine, groupe principal d'un autre"
+  rm "$ST/principal"
+  echo input > "$ST/claude-groupes"
+  sun
+  attendu_code 1 "sunshine, claude dans input"
+  contient "$SORTIE" "claude est dans input" "sunshine, claude dans input"
+  rm "$ST/claude-groupes"
+  touch "$ST/sans-zone"
+  sun
+  attendu_code 1 "sunshine sans zone pc-tailscale"
+  contient "$SORTIE" "la zone pc-tailscale (tailscale0) manque" "sunshine sans zone pc-tailscale"
+  rm "$ST/sans-zone"
+  mkdir -p "$R/etc/systemd/user/graphical-session.target.wants"
+  ln -s "/usr/lib/systemd/user/$U" "$R/etc/systemd/user/graphical-session.target.wants/$U"
+  sun
+  attendu_code 1 "sunshine activé pour tous"
+  contient "$SORTIE" "activée pour tous" "sunshine activé pour tous"
+  [ ! -e "$W/$U" ] || fail "sunshine : service de Rémi posé malgré le refus"
+  ok "sunshine : refusé sans root, hors de Fedora 45, avec un argument ; paquet d'une autre empreinte jamais installé ; un autre utilisateur dans le groupe sunshine (principal), claude dans input, zone tailscale0 absente, service activé pour tous : arrêt"
+
+  # -------- Mutations : chaque mesure retirée du script, sa vérification l'arrête.
+  mutant() { # mutant <libellé> <message attendu> <expression sed> (après remise)
+    sed -e "$3" "$S" > "$T/mutant.sh"
+    ! cmp -s "$T/mutant.sh" "$S" || fail "mutation « $1 » : rien n'a changé"
+    executer env -i TMPDIR="$T" bash "$T/mutant.sh"
+    attendu_code 1 "mutation « $1 »"
+    contient "$SORTIE" "$2" "mutation « $1 »"
+  }
+  remise
+  mutant "binaire en 755" "droits inattendus" '/^  chmod 750 /d'
+  # La preuve par runuser tient seule : sans chmod ni contrôle des droits lus, elle arrête encore.
+  remise
+  mutant "binaire en 755, droits non relus" "claude peut lancer" '/^  chmod 750 /d;/droits inattendus/d'
+  remise
+  mutant "capacités avant chown" "capacités" '/^  chown root:/{h;d};/^  setcap /G'
+  remise
+  echo astro_station,claude > "$ST/membres"
+  mutant "groupe sans gpasswd" "d'autres membres" '/^  gpasswd -M /d'
+  remise
+  mutant "sans règle riche" "n'a pas la règle qui refuse" 's/--add-rich-rule=/--add-port=/'
+  remise
+  mutant "port ouvert sur le réseau local" "ouvre encore" 's/--remove-port="\$p"/--add-port="$p"/'
+  remise
+  mutant "nftables sans UDP" "ne refuse pas les ports à claude" 's/ "    meta skuid \$u udp dport \$UDP reject"//'
+  remise
+  sed -e 's/--setopt=tsflags=nocaps //' "$S" > "$T/mutant.sh"
+  executer env -i TMPDIR="$T" bash "$T/mutant.sh"
+  contient "$SORTIE" "attention : tsflags=nocaps sans effet" "mutation « sans nocaps »"
+  ok "sunshine : 8 mutations (binaire 755, puis sans relire ses droits, capacités avant chown, membre de trop, sans règle riche, port ouvert ailleurs, nftables sans UDP, sans nocaps) arrêtées ou signalées par le script"
+}
+
 # ====================================================================
 # Section : pc-root
 # ====================================================================
@@ -3275,7 +3478,7 @@ EOF
     -e "s#^export PATH=.*#export PATH=\"$FAUX:$BIN\"#" deploy/pc-root/pc-root > "$PR"
   git init -q -b v1 "$T/depot"
   mkdir -p "$T/depot/deploy/pc-ci" "$T/depot/deploy/pc-build" "$T/depot/deploy/pc-root"
-  for c in pc-ci/installer-ci.sh pc-build/installer-build.sh; do
+  for c in pc-ci/installer-ci.sh pc-build/installer-build.sh pc-root/sunshine.sh; do
     printf '#!/bin/bash\necho "%s $* (FUITE=${FUITE:-vide})" >> %s/lances.log\n' "${c#*/}" "$ST" > "$T/depot/deploy/$c"
   done
   printf 'script pilote\n' > "$T/depot/deploy/pc-ci/ci-pilote"
@@ -3388,7 +3591,13 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   grep -q '^dnf -y upgrade --refresh$' "$ST/appels.log" || fail "pc-root mise-a-jour"
   pcr pilote-arreter
   grep -q '^systemctl stop ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-arreter"
-  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour (environnement vidé) ; 5 IPv4 et 12 lignes piégées refusées (dont un autre from= du réseau local, une clé RSA, un autre commentaire) ; build-poser-cle refusé tant que l'IP de l'atelier n'est pas notée"
+  pcr sunshine-installer x
+  attendu_code 1 "pc-root sunshine-installer x"
+  contient "$SORTIE" "usage" "pc-root sunshine-installer x"
+  pcr sunshine-installer
+  attendu_code 0 "pc-root sunshine-installer"
+  [ "$(tail -n 1 "$ST/lances.log")" = "sunshine.sh  (FUITE=vide)" ] || fail "pc-root sunshine-installer : $(tail -n 1 "$ST/lances.log")"
+  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour, sunshine-installer (environnement vidé, sans argument) ; 5 IPv4 et 12 lignes piégées refusées (dont un autre from= du réseau local, une clé RSA, un autre commentaire) ; build-poser-cle refusé tant que l'IP de l'atelier n'est pas notée"
 
   # ==================== installer-pc.sh
   local IP HR HC P
@@ -3668,6 +3877,9 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   ! grep -q 'auth login' "$ST/appels.log" || fail "installer-pc : /login refait"
   # Relance de la commande collée après la migration : sous astro_station, /home/claude et
   # /etc/credstore.encrypted (700) sont illisibles ; l'audit passe quand même, jusqu'à sudo.
+  # Le service de Sunshine (pc-root sunshine-installer) est attendu s'il pointe vers l'unité du paquet.
+  mkdir -p "$HR/.config/systemd/user/graphical-session.target.wants"
+  ln -s /usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service "$HR/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
   chmod 000 "$HC" "$R/etc/credstore.encrypted"
   echo 1000 > "$ST/uid" # la ligne du README vide l'environnement : l'uid passe par un fichier
   pc1
@@ -3676,6 +3888,13 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   contient "$SORTIE" "audit du compte astro_station : rien de suspect" "installer-pc, relance sans sudo"
   contient "$SORTIE" "clé de l'App : déjà rangée" "installer-pc, relance sans sudo"
   grep -qx deja "$ST/sudo-args" || fail "installer-pc, relance sans sudo : sudo non appelé avec deja"
+  ln -sfn /home/astro_station/x.service "$HR/.config/systemd/user/graphical-session.target.wants/app-dev.lizardbyte.app.Sunshine.service"
+  echo 1000 > "$ST/uid"
+  pc1
+  rm "$ST/uid"
+  attendu_code 1 "installer-pc, faux service de Sunshine"
+  contient "$SORTIE" "unités utilisateur inattendues" "installer-pc, faux service de Sunshine"
+  rm -r "$HR/.config/systemd/user/graphical-session.target.wants"
   # Côté root, « deja » sans clé chiffrée : arrêt.
   mv "$R/etc/credstore.encrypted/ci-pilote-github-app" "$T/cle-de-cote"
   printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
@@ -3683,7 +3902,8 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   attendu_code 1 "installer-pc, deja sans clé chiffrée"
   contient "$SORTIE" "clé de l'App absente de /etc/credstore.encrypted" "installer-pc, deja sans clé chiffrée"
   mv "$T/cle-de-cote" "$R/etc/credstore.encrypted/ci-pilote-github-app"
-  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) et mots de passe RDP différents arrêtent ; écritures dans /home/claude par runuser ; relance sans rien refaire ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
+  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) et mots de passe RDP différents arrêtent ; écritures dans /home/claude par runuser ; relance sans rien refaire (le lien du service de Sunshine accepté, un autre refusé) ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
+  tester_sunshine "$BIN"
 }
 
 # ====================================================================
