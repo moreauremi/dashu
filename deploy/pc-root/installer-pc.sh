@@ -209,44 +209,51 @@ en_utilisateur() {
   runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$n" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$n/bus" "$@"
 }
 
+# chez_claude <commande…> : sous l'utilisateur claude. Tout ce qui s'écrit dans
+# /home/claude passe par là : root n'y suit jamais un lien posé par une session.
+chez_claude() { runuser -u "$SESSION" -- "$@"; }
+
 migrer() {
-  local u="$HC/.config/systemd/user/$UNITE.service" e i
+  local u=".config/systemd/user/$UNITE.service" e i
   if deja_migre; then
     dit "migration de la session vers $SESSION : déjà faite"
     return 0
   fi
+  # Un claude d'avant (migration à la main de l'ancien README) a pu y laisser des liens.
+  if "$ID" "$SESSION" >/dev/null 2>&1 || [ -e "$HC" ] || [ -L "$HC" ]; then
+    erreur "l'utilisateur $SESSION ou /home/$SESSION existe déjà : rien n'est écrit. Montre cette sortie à Claude (l'atelier)."
+  fi
   en_utilisateur "$REMI" systemctl --user disable --now "$UNITE" >/dev/null 2>&1 || true
   loginctl disable-linger "$REMI" || true
-  if ! "$ID" "$SESSION" >/dev/null 2>&1; then
-    useradd -m -s /bin/bash -c "Session Claude du PC" "$SESSION"
-  fi
+  useradd -m -s /bin/bash -c "Session Claude du PC" "$SESSION"
   [ "$("$ID" -nG "$SESSION")" = "$SESSION" ] || erreur "$SESSION est dans d'autres groupes que le sien : $("$ID" -nG "$SESSION")"
   loginctl enable-linger "$SESSION"
-  [ -d "$HC/pc-gaming" ] || cp -a "$HR/pc-gaming" "$HC/pc-gaming"
-  install -d -m 700 "$HC/.claude" "$HC/.config" "$HC/.config/systemd" "$HC/.config/systemd/user" "$HC/.local" "$HC/.local/bin" "$HC/.local/share"
-  [ ! -f "$HR/.claude/CLAUDE.md" ] || cp "$HR/.claude/CLAUDE.md" "$HC/.claude/CLAUDE.md"
-  sed "s#/home/$REMI#/home/$SESSION#g" "$HR/.config/systemd/user/$UNITE.service" >"$u"
+  chez_claude chmod 700 "$HC"
+  chez_claude install -d -m 700 "$HC/pc-gaming" "$HC/.claude" "$HC/.config/systemd/user" "$HC/.local/bin" "$HC/.local/share"
+  tar -C "$HR/pc-gaming" -cf - . | chez_claude tar -C "$HC/pc-gaming" -xf -
+  [ ! -f "$HR/.claude/CLAUDE.md" ] || chez_claude tee "$HC/.claude/CLAUDE.md" <"$HR/.claude/CLAUDE.md" >/dev/null
+  sed "s#/home/$REMI#/home/$SESSION#g" "$HR/$u" | chez_claude tee "$HC/$u" >/dev/null
   # Claude Code installé dans le dossier de Rémi (installeur officiel) : recopié.
-  e="$(sed -n 's/^ExecStart=//p' "$u" | head -n 1 | awk '{print $1}')"
+  e="$(sed -n 's/^ExecStart=//p' "$HR/$u" | head -n 1 | awk '{print $1}')"
   case "$e" in
-    "%h/"* | "/home/$SESSION/"*)
-      if [ -d "$HR/.local/share/claude" ] && [ ! -e "$HC/.local/share/claude" ]; then
-        cp -a "$HR/.local/share/claude" "$HC/.local/share/claude"
+    "%h/"* | "/home/$REMI/"*)
+      if [ -d "$HR/.local/share/claude" ]; then
+        tar -C "$HR/.local/share" -cf - claude | chez_claude tar -C "$HC/.local/share" -xf -
         i="$(readlink "$HR/.local/bin/claude" 2>/dev/null || true)"
-        [ -z "$i" ] || ln -sfn "${i//\/home\/$REMI\//\/home\/$SESSION\/}" "$HC/.local/bin/claude"
+        [ -z "$i" ] || chez_claude ln -sfn "${i//\/home\/$REMI\//\/home\/$SESSION\/}" "$HC/.local/bin/claude"
       fi
       ;;
   esac
   # La connexion de Claude, déplacée (jamais lue) : pas de /login à refaire. Plus
   # aucune session ne peut démarrer sous astro_station.
-  [ ! -f "$HR/.claude/.credentials.json" ] || mv "$HR/.claude/.credentials.json" "$HC/.claude/.credentials.json"
+  if [ -f "$HR/.claude/.credentials.json" ]; then
+    chez_claude tee "$HC/.claude/.credentials.json" <"$HR/.claude/.credentials.json" >/dev/null && rm -f "$HR/.claude/.credentials.json"
+  fi
   if [ -f "$HR/.claude.json" ]; then
-    sed "s#/home/$REMI/#/home/$SESSION/#g" "$HR/.claude.json" >"$HC/.claude.json" && rm -f "$HR/.claude.json"
+    sed "s#/home/$REMI/#/home/$SESSION/#g" "$HR/.claude.json" | chez_claude tee "$HC/.claude.json" >/dev/null && rm -f "$HR/.claude.json"
   fi
   regle_deny
-  chown -R "$SESSION:$SESSION" "$HC"
-  chmod 700 "$HC"
-  rm -f "$HR/.config/systemd/user/$UNITE.service" "$HR/.config/systemd/user/default.target.wants/$UNITE.service"
+  rm -f "$HR/$u" "$HR/.config/systemd/user/default.target.wants/$UNITE.service"
   rmdir "$HR/.config/systemd/user/default.target.wants" 2>/dev/null || true
   # Le gestionnaire systemd de claude (linger) : sa socket, puis la session.
   for i in $(seq 1 20); do
@@ -259,14 +266,13 @@ migrer() {
   dit "session Claude du PC : migrée vers $SESSION (connexion déplacée, sans /login)"
 }
 
-# La règle deny « Bash(tailscale *) » reste dans le projet de la session.
+# La règle deny « Bash(tailscale *) » reste dans le projet de la session (lue et
+# écrite sous claude).
 regle_deny() {
-  local f="$HC/pc-gaming/.claude/settings.json"
-  install -d -m 700 "$HC/pc-gaming/.claude"
-  [ -s "$f" ] || printf '{}\n' >"$f"
-  jq '.permissions.deny = (((.permissions.deny // []) + ["Bash(tailscale *)"]) | unique)' "$f" >"$f.tmp" ||
-    erreur "$f n'est pas du JSON : règle deny non posée."
-  mv -f "$f.tmp" "$f"
+  # shellcheck disable=SC2016 # les $ sont ceux du sh lancé sous claude
+  chez_claude sh -c 'f="$1/.claude/settings.json"; mkdir -p "$1/.claude"; [ -s "$f" ] || printf "{}\n" >"$f"
+    jq ".permissions.deny = (((.permissions.deny // []) + [\"Bash(tailscale *)\"]) | unique)" "$f" >"$f.tmp" && mv -f "$f.tmp" "$f"' sh "$HC/pc-gaming" ||
+    erreur "$HC/pc-gaming/.claude/settings.json n'est pas du JSON : règle deny non posée."
 }
 
 verifier_session() {

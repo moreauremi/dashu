@@ -3157,7 +3157,7 @@ section_pc_root() {
   mkdir -p "$ST" "$FAUX" "$BIN" "$R"
   # Les vrais outils permis (le reste du système n'est pas dans le PATH des scripts).
   for c in bash env cat cp mv rm ln readlink install mkdir mktemp chmod stat sort head tr sed awk grep find cmp \
-    diff seq sleep xargs echo cut printf tar git openssl jq rmdir wc tail touch basename dirname python3; do
+    diff seq sleep xargs echo cut printf tar git openssl jq rmdir wc tail touch basename dirname python3 tee sh; do
     ln -s "$(type -P "$c")" "$BIN/$c"
   done
   # Le faux outil : note chaque appel (nom et arguments), répond selon son nom.
@@ -3194,7 +3194,11 @@ case "$n" in
       mkdir -p "$R/run/user/1001"
       touch "$R/run/user/1001/bus"
     fi ;;
-  runuser) case "$*" in *"show -p MainPID"*) echo 4242 ;; esac ;;
+  # runuser lance vraiment la commande (sous l'utilisateur du test) : les fichiers de claude existent.
+  runuser)
+    while [ "$1" != -- ]; do shift; done
+    shift
+    "$@" ;;
   ps) echo claude ;;
   pgrep) [ "$*" = "-u claude" ] && echo 4242 || exit 1 ;;
   getent)
@@ -3210,7 +3214,7 @@ case "$n" in
   dnf) [ "$*" != "-y install tailscale" ] || cp "$FAUX/tailscale.apres" "$FAUX/tailscale" ;;
   curl) for a; do [ "${p:-}" != -o ] || echo "CLE PUBLIQUE" > "$a"; p="$a"; done ;;
   gpg) echo "fpr:::::::::0123456789ABCDEF0123456789ABCDEF01234567:" ;;
-  systemctl | journalctl) ;;
+  systemctl | journalctl) case "$*" in *"show -p MainPID"*) echo 4242 ;; esac ;;
   # La sonde du tailnet : « joignable-<ip> » contient ouvert ou refuse ; sinon le paquet est jeté (délai).
   timeout)
     eval "c=\${$(($# - 1))}"
@@ -3499,6 +3503,25 @@ $R/usr/local/lib/pc-root
   contient "$SORTIE" "rpm -V sudo : S.5....T.    /usr/bin/sudo" "installer-pc, audit root"
   ! grep -q '^useradd' "$ST/appels.log" || fail "installer-pc : migration malgré l'audit root"
   rm "$R/etc/sudoers.d/zz-cache" "$ST/orphelins"
+  # Un claude d'avant la commande (utilisateur, dossier, ou lien) : rien n'est écrit dedans en root.
+  printf 'S.5....T.  c /etc/sudoers\n' > "$ST/rpm-V-sudo"
+  for c in utilisateur dossier lien; do
+    case "$c" in
+      utilisateur) touch "$ST/claude-existe" ;;
+      dossier) mkdir "$HC" ;;
+      lien) ln -s "$R/etc" "$HC" ;;
+    esac
+    : > "$ST/appels.log"
+    pc2
+    attendu_code 1 "installer-pc, claude existe déjà ($c)"
+    contient "$SORTIE" "existe déjà : rien n'est écrit" "installer-pc, claude existe déjà ($c)"
+    ! grep -q '^useradd\|^runuser -u claude' "$ST/appels.log" || fail "installer-pc : migration malgré un claude d'avant ($c)"
+    rm -rf "$ST/claude-existe" "$HC"
+  done
+  [ -d "$R/etc" ] && [ ! -e "$R/etc/pc-gaming" ] || fail "installer-pc : écrit en suivant le lien /home/claude"
+  # Dans /home/claude, root n'écrit rien lui-même : tout passe par runuser -u claude.
+  ! grep -nE '(>|cp |mv |install |ln |mkdir |chmod |chown |tar -C )[^|#]*"\$HC' deploy/pc-root/installer-pc.sh | grep -v -e chez_claude -e "' sh \"\$HC/pc-gaming\"" ||
+    fail "installer-pc.sh : une écriture de root dans /home/claude"
   printf 'S.5....T.  c /etc/sudoers\n' > "$ST/rpm-V-sudo"
   printf 'gnome\nmot-de-passe-rdp-12\nautre-mot-de-passe\n' > "$T/tty"
   : > "$ST/appels.log"
@@ -3507,6 +3530,7 @@ $R/usr/local/lib/pc-root
   contient "$SORTIE" "deux fois le même" "installer-pc, mots de passe RDP différents"
   ! grep -q 'set-credentials' "$ST/appels.log" || fail "installer-pc : identifiants posés malgré le refus"
   # Ce passage a fait la migration, la clé et Tailscale : leur effet, et leur ordre.
+  cp "$ST/appels.log" "$ST/appels-init"
   o="$(grep -noE '^(useradd|loginctl enable-linger claude|runuser -u claude .*enable --now|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install tailscale|tailscale up)' "$ST/appels.log" | cut -d: -f2 | cut -c1-14 | tr '\n' '|')"
   [ "$o" = "useradd|loginctl enabl|runuser -u cla|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install|tailscale up|" ] ||
     fail "installer-pc : ordre des étapes : $o"
@@ -3568,7 +3592,9 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
     ! grep -q '^grdctl' "$ST/appels.log" || fail "installer-pc : RDP posé alors que le PC joint le tailnet ($c)"
     rm "$ST/joignable-${c% *}"
   done
-  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié) et mots de passe RDP différents arrêtent ; relance sans rien refaire ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
+  grep -q "^runuser -u claude -- tar -C $HC/pc-gaming -xf -$" "$ST/appels-init" && grep -q "^runuser -u claude -- tee $HC/.config/systemd/user/claude-remote-control.service$" "$ST/appels-init" ||
+    fail "installer-pc : la copie vers claude ne passe pas par runuser"
+  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) et mots de passe RDP différents arrêtent ; écritures dans /home/claude par runuser ; relance sans rien refaire ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
 }
 
 # ====================================================================
