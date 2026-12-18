@@ -3,11 +3,12 @@
 # Lancée depuis son compte astro_station, SANS sudo, depuis un clone neuf :
 #
 #   C=<empreinte complète du commit relu>
-#   d="$(/usr/bin/mktemp -d)" && GIT_CONFIG_GLOBAL=/dev/null /usr/bin/git clone -q https://github.com/moreauremi/dashu.git "$d" && /usr/bin/env -i HOME="$HOME" /usr/bin/bash "$d/deploy/pc-root/installer-pc.sh" --commit "$C"
+#   export GIT_CONFIG_GLOBAL=/dev/null && d="$(/usr/bin/mktemp -d)" && /usr/bin/git clone -q --no-checkout https://github.com/moreauremi/dashu.git "$d" && /usr/bin/git -C "$d" merge-base --is-ancestor "$C" origin/v1 && /usr/bin/git -C "$d" checkout -q --detach "$C" && /usr/bin/env -i HOME="$HOME" /usr/bin/bash "$d/deploy/pc-root/installer-pc.sh" --commit "$C"
 #
-# 0. Rien ne tourne avant que git ait vérifié que C est dans v1 (un commit d'une
-#    fork n'est pas dans le clone, et raw.githubusercontent le servirait) ; puis
-#    le clone passe à C et c'est le script de C qui continue.
+# 0. La commande elle-même (sans extraire aucun fichier) vérifie par git que C est
+#    dans v1, puis extrait C : aucun script n'est lancé avant, ni celui du sommet de
+#    v1, ni un commit de fork (raw.githubusercontent les servirait). Ce script
+#    revérifie, et refuse un clone qui n'est pas à C.
 # 1. Sans sudo : l'audit du compte (ce que l'ancienne session, qui y avait sudo,
 #    a pu laisser pour capter un mot de passe ou relancer du code) ; la clé de la
 #    GitHub App (un seul ~/Téléchargements/*.private-key.pem) ; l'App ID. Le
@@ -138,16 +139,13 @@ trouver_pem() {
   printf '%s' "${p[0]}"
 }
 
-# C dans v1, vérifié par git dans le clone (celui de la commande, sans configuration
-# git de Rémi) ; puis le script de C prend la suite.
+# C dans v1 et le clone à C : déjà vérifié par la commande collée, revérifié ici.
 verifier_commit() {
   local c="$1" g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$DEPOT_LOCAL")
   "${g[@]}" cat-file -e "$c^{commit}" 2>/dev/null && "${g[@]}" merge-base --is-ancestor "$c" refs/remotes/origin/v1 ||
     erreur "$c n'est pas dans v1 de moreauremi/dashu : rien n'est lancé. Demande à Claude (l'atelier) le bon commit."
-  if [ "$("${g[@]}" rev-parse HEAD)" != "$c" ]; then
-    "${g[@]}" checkout -q --detach "$c"
-    exec /usr/bin/bash "$DEPOT_LOCAL/deploy/pc-root/installer-pc.sh" --commit "$c"
-  fi
+  [ "$("${g[@]}" rev-parse HEAD)" = "$c" ] ||
+    erreur "le clone n'est pas à $c : colle la commande du README telle quelle, rien n'a été lancé en root."
   dit "commit $c : dans v1 (vérifié par git)"
 }
 
@@ -222,10 +220,14 @@ en_utilisateur() {
 chez_claude() { runuser -u "$SESSION" -- "$@"; }
 
 # claude_de <compte> <arguments…> : la commande claude de ce compte, environnement propre.
+# --pty : un terminal à part, pour la seule commande interactive (claude auth login) :
+# un programme lancé sous claude ne peut pas injecter de frappes dans celui de root (TIOCSTI).
 claude_de() {
-  local u="$1"
+  local o=() u
+  [ "$1" != --pty ] || { o=(--pty); shift; }
+  u="$1"
   shift
-  runuser -u "$u" -- env -i HOME="/home/$u" USER="$u" LOGNAME="$u" TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+  runuser "${o[@]}" -u "$u" -- env -i HOME="/home/$u" USER="$u" LOGNAME="$u" TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
     PATH="/home/$u/.local/bin:$CHEMIN" XDG_RUNTIME_DIR="/run/user/$("$ID" -u "$u")" claude "$@"
 }
 
@@ -290,7 +292,7 @@ connexion_claude() {
     return 0
   fi
   dit "Connexion de Claude pour la session du PC (une connexion neuve, sous $SESSION) : suis ce qui s'affiche."
-  claude_de "$SESSION" auth login <"$TTY" || true
+  claude_de --pty "$SESSION" auth login <"$TTY" || true
   claude_de "$SESSION" auth status >/dev/null 2>&1 || erreur "pas de connexion de Claude sous $SESSION : relance la commande."
 }
 
