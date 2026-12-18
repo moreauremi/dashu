@@ -3385,7 +3385,7 @@ section_pc_root() {
   # Le faux outil : note chaque appel (nom et arguments), répond selon son nom.
   cat > "$FAUX/outil" << EOF
 #!/bin/bash
-ST="$ST"; R="$R"; FAUX="$FAUX"
+ST="$ST"; R="$R"; FAUX="$FAUX"; LS="$(type -P ls)"
 EOF
   cat >> "$FAUX/outil" << 'EOF'
 n="$(basename "$0")"
@@ -3449,7 +3449,11 @@ case "$n" in
   timeout)
     eval "c=\${$(($# - 1))}"
     case "$(cat "$ST/joignable-$c" 2> /dev/null)" in ouvert) exit 0 ;; refuse) exit 1 ;; *) exit 124 ;; esac ;;
-  grdctl) [ "$*" != "--system rdp set-credentials" ] || cat > "$ST/grd-entree" ;;
+  # status : comme grdctl --show-credentials (le pire cas) ; pc-root doit masquer.
+  grdctl)
+    [ "$*" != "--system rdp set-credentials" ] || cat > "$ST/grd-entree"
+    [ "$*" != "--system status" ] || printf 'RDP:\n\tStatus: enabled\n\tPort: 3389\n\tUsername: remi\n\tPassword: mot-de-passe-rdp-12\n' ;;
+  ls) if [ "$1" = -lZ ]; then echo "-rw-------. 1 gnome-remote-desktop gnome-remote-desktop system_u:object_r:var_lib_t:s0 3272 ${*: -1}"; else "$LS" "$@"; fi ;;
   firewall-cmd)
     case "$*" in
       "--permanent --get-zones") echo "FedoraWorkstation trusted $(cat "$ST/zone-neuve" 2> /dev/null)" ;;
@@ -3466,7 +3470,7 @@ esac
 EOF
   chmod 755 "$FAUX/outil"
   for c in id sudo crontab rpm incus useradd loginctl runuser ps pgrep getent chown visudo systemd-creds shred dnf curl gpg timeout \
-    systemctl journalctl grdctl firewall-cmd claude; do
+    systemctl journalctl grdctl firewall-cmd claude ls; do
     ln -s outil "$FAUX/$c"
   done
   cat > "$FAUX/tailscale.apres" << EOF
@@ -3600,13 +3604,25 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   grep -q '^dnf -y upgrade --refresh$' "$ST/appels.log" || fail "pc-root mise-a-jour"
   pcr pilote-arreter
   grep -q '^systemctl stop ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-arreter"
+  : > "$ST/appels.log"
+  pcr rdp-journal
+  attendu_code 0 "pc-root rdp-journal"
+  [ "$(grep -v '^id ' "$ST/appels.log")" = "journalctl -u gnome-remote-desktop -n 60 --no-pager
+grdctl --system status
+ls -lZ $R/var/lib/gnome-remote-desktop/rdp-tls.*" ] || fail "pc-root rdp-journal : $(cat "$ST/appels.log")"
+  absent "$SORTIE" "mot-de-passe-rdp-12" "pc-root rdp-journal"
+  absent "$SORTIE" "remi" "pc-root rdp-journal"
+  contient "$SORTIE" "Password: (masqué par pc-root)" "pc-root rdp-journal"
+  contient "$SORTIE" "system_u:object_r" "pc-root rdp-journal"
+  pcr rdp-journal x
+  attendu_code 1 "pc-root rdp-journal x"
   pcr sunshine-installer x
   attendu_code 1 "pc-root sunshine-installer x"
   contient "$SORTIE" "usage" "pc-root sunshine-installer x"
   pcr sunshine-installer
   attendu_code 0 "pc-root sunshine-installer"
   [ "$(tail -n 1 "$ST/lances.log")" = "sunshine.sh  (FUITE=vide)" ] || fail "pc-root sunshine-installer : $(tail -n 1 "$ST/lances.log")"
-  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour, sunshine-installer (environnement vidé, sans argument) ; 5 IPv4 et 12 lignes piégées refusées (dont un autre from= du réseau local, une clé RSA, un autre commentaire) ; build-poser-cle refusé tant que l'IP de l'atelier n'est pas notée"
+  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour, sunshine-installer (environnement vidé, sans argument), rdp-journal (identifiants RDP masqués même si grdctl les affichait) ; 5 IPv4 et 12 lignes piégées refusées (dont un autre from= du réseau local, une clé RSA, un autre commentaire) ; build-poser-cle refusé tant que l'IP de l'atelier n'est pas notée"
 
   # ==================== installer-pc.sh
   local IP HR HC P

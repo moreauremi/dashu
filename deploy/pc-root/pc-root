@@ -18,6 +18,7 @@
 #   build-retirer-cle         installer-build.sh retirer-cle
 #   mise-a-jour               dnf upgrade (dépôts du système)
 #   sunshine-installer        sunshine.sh : Sunshine pour astro_station, par Tailscale seulement
+#   rdp-journal               RDP du système, en lecture : journal, grdctl status sans identifiants, ls -lZ du certificat
 #   maj <commit>              ROOT SEUL (Rémi) : pose les scripts de ce commit, s'il est dans v1
 #
 # Rien ici ne lit la clé de la GitHub App ni l'état du pilote, ni n'entre dans une
@@ -92,6 +93,15 @@ pilote_installer() {
   dit "pilote posé depuis $(cat "$LIB/COMMIT") et démarré"
 }
 
+# Le RDP du système, en lecture seule (claude ne lit pas ce journal). grdctl masque déjà
+# identifiant et mot de passe sans --show-credentials (grd-ctl.c de GNOME, relu le 18 déc.
+# 2026) ; sed les masque encore, quelle que soit la version.
+rdp_journal() {
+  journalctl -u gnome-remote-desktop -n 60 --no-pager || true
+  grdctl --system status 2>&1 | sed -E 's/^([[:space:]]*(Username|Password):).*/\1 (masqué par pc-root)/' || true
+  ls -lZ "$R/var/lib/gnome-remote-desktop"/rdp-tls.* || true
+}
+
 # maj <commit> : les scripts de ce commit (git vérifie chaque objet par son
 # empreinte), seulement s'il est un ancêtre de v1 (ou v1 lui-même).
 maj() {
@@ -153,6 +163,7 @@ case "$#:${1:-}" in
   1:build-retirer-cle) lancer pc-build/installer-build.sh retirer-cle ;;
   1:mise-a-jour) dnf -y upgrade --refresh ;;
   1:sunshine-installer) lancer pc-root/sunshine.sh ;;
+  1:rdp-journal) rdp_journal ;;
   2:maj) maj "$2" ;;
-  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | sunshine-installer | maj <commit> (root seul)" ;;
+  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | sunshine-installer | rdp-journal | maj <commit> (root seul)" ;;
 esac

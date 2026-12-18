@@ -1342,6 +1342,7 @@ Au pire (si Claude était détourné) : l'utilisateur `atelier` du conteneur `bu
 | `build-retirer-cle` | `installer-build.sh retirer-cle` |
 | `mise-a-jour` | `dnf -y upgrade --refresh` (dépôts du système) |
 | `sunshine-installer` | `sunshine.sh` : Sunshine pour toi seul, par Tailscale seulement (§ « Sunshine sur le PC ») |
+| `rdp-journal` | le RDP du système, en lecture : `journalctl -u gnome-remote-desktop -n 60`, `grdctl --system status` **sans identifiants** (grdctl les cache sans `--show-credentials`, et `pc-root` remplace encore les lignes `Username`/`Password`), droits et contexte SELinux du certificat (`ls -lZ /var/lib/gnome-remote-desktop/rdp-tls.*`) |
 | `maj <commit>` | **root seul (Rémi)** : pose `pc-root` et ses scripts à ce commit, s'il est dans `v1` |
 
 Les scripts lancés sont ceux de `/usr/local/lib/pc-root/`, copiés en root par `maj` depuis GitHub (`git fetch` de `v1`, puis `git archive` du commit : git vérifie chaque objet par son empreinte, le commit engage donc le contenu), jamais lus dans un dossier que `claude` peut écrire ; ils tournent avec un environnement vidé. Aucune action ne lit la clé de la GitHub App ni l'état du pilote, ni n'entre dans une machine de CI.
