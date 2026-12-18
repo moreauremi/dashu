@@ -31,6 +31,8 @@ umask 077
 INCUS=incus
 IPROUTE=/usr/sbin/ip
 ID=id
+MODPROBE=/usr/sbin/modprobe
+R=""
 PYTHON=python3
 MODELE=ci-modele
 IMAGE=ci-base
@@ -131,11 +133,24 @@ poser_acl() {
   dit "ACL $ACL : posée depuis ci-sortie.yaml"
 }
 
+# security.ipv6_filtering (machines de CI) exige br_netfilter : chargé maintenant et à
+# chaque démarrage (Fedora ne le charge pas ; sur le PC : « Failed to start device
+# "eth0": security.ipv6_filtering requires bridge netfilter »).
+filtrage_pont() {
+  if [ "$(cat "$R/etc/modules-load.d/pc-ci.conf" 2>/dev/null)" != br_netfilter ]; then
+    printf 'br_netfilter\n' >"$R/etc/modules-load.d/pc-ci.conf" || erreur "/etc/modules-load.d/pc-ci.conf impossible à écrire (root seulement)."
+  fi
+  [ -d "$R/proc/sys/net/bridge" ] || "$MODPROBE" br_netfilter </dev/null ||
+    erreur "br_netfilter ne se charge pas : security.ipv6_filtering en a besoin."
+  dit "noyau : br_netfilter chargé, et à chaque démarrage (/etc/modules-load.d/pc-ci.conf)"
+}
+
 image() {
   local i f
   # L'image construit ce qui publie les binaires de production (H2) : root ou incus-admin seulement.
   [ "$("$ID" -u)" = 0 ] || "$ID" -nG | tr ' ' '\n' | grep -qx incus-admin ||
     erreur "image : Rémi lance, avec sudo (root ou groupe incus-admin) ; $("$ID" -un) n'a pas accès à Incus."
+  filtrage_pont
   poser_acl
   # Un modèle resté d'un essai interrompu : jamais réutilisé.
   if est_la "$MODELE"; then

@@ -2698,7 +2698,11 @@ section_pc_ci() {
   EP="$T/etat-pilote"
   mkdir -p "$P" "$ST/vms" "$FAUX" "$EP" "$T/creds"
   cp deploy/pc-ci/debut-job.sh deploy/pc-ci/ci-runner.service deploy/pc-ci/ci-runner.path deploy/pc-ci/ci-sortie.yaml "$P/"
-  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^ID=.*#ID=$FAUX/id#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^ID=.*#ID=$FAUX/id#" \
+    -e "s#^MODPROBE=.*#MODPROBE=$FAUX/modprobe#" -e "s#^R=.*#R=\"$T/racine-ci\"#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
+  mkdir -p "$T/racine-ci/etc/modules-load.d"
+  printf '#!/bin/sh\necho "modprobe $*" >> "%s/appels.log"\n' "$ST" > "$FAUX/modprobe"
+  chmod +x "$FAUX/modprobe"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^CURL=.*#CURL=$FAUX/curl#" \
     deploy/pc-ci/ci-pilote > "$P/ci-pilote"
   printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
@@ -2842,6 +2846,11 @@ EOF
   echo astro_station > "$ST/appelant"
   installeur image
   attendu_code 0 "image, incus-admin"
+  # br_netfilter (security.ipv6_filtering) : chargé avant la première machine, et à chaque démarrage.
+  [ "$(cat "$T/racine-ci/etc/modules-load.d/pc-ci.conf")" = br_netfilter ] || fail "image : br_netfilter pas posé dans modules-load.d"
+  m="$(grep -n '^modprobe br_netfilter$' "$ST/appels.log" | head -n 1 | cut -d: -f1)"
+  l="$(grep -n '^incus launch' "$ST/appels.log" | head -n 1 | cut -d: -f1)"
+  [ -n "$m" ] && [ -n "$l" ] && [ "$m" -lt "$l" ] || fail "image : br_netfilter non chargé avant la machine ($m, $l)"
   remise
   touch "$ST/acl-refuse"
   installeur image
