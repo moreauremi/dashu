@@ -2521,8 +2521,25 @@ section_pc_build() {
 ST="@ST@"
 echo "incus $*" >> "$ST/appels.log"
 case "$1" in
-  info) printf 'Name: build\nStatus: RUNNING\n' ;;
+  # Incus répond dans la langue de LC_ALL : le script doit forcer C.
+  info) if [ "${LC_ALL:-}" = C ]; then printf 'Name: build\nStatus: RUNNING\n'; else printf 'Nom : build\nÉtat : RUNNING\n'; fi ;;
   file) touch "$ST/pousse" ;;
+  network)
+    case "$3" in
+      show) [ ! -e "$ST/sans-acl" ] || exit 1
+        printf 'name: build-sortie\negress:\n- action: reject\n  destination: 192.168.0.0/16\n  state: enabled\ningress:\n'
+        # Un leurre : même adresse mais le port 80 ; il ne doit pas compter.
+        printf -- '- action: allow\n  protocol: tcp\n  source: 192.168.1.40/32\n  destination_port: "80"\n  state: enabled\n'
+        while read -r s; do
+          printf -- '- action: allow\n  protocol: tcp\n  source: %s\n  destination_port: "22"\n  state: enabled\n' "$s"
+        done < <(cat "$ST/regles" 2> /dev/null) ;;
+      rule)
+        [ "$6" = ingress ] && [ "$7" = action=allow ] && [ "$8" = protocol=tcp ] && [ "${10}" = destination_port=22 ] || exit 1
+        case "$4" in
+          add) echo "${9#source=}" >> "$ST/regles" ;;
+          remove) grep -vxF -- "${9#source=}" "$ST/regles" > "$ST/regles.new" || true; mv -f "$ST/regles.new" "$ST/regles" ;;
+        esac ;;
+    esac ;;
   config)
     case "$2" in
       show) if [ -e "$ST/ip-fixe" ]; then echo "    ipv4.address: 10.30.182.33"; fi ;;
@@ -2556,7 +2573,8 @@ EOF
   chmod +x "$FAUX/incus" "$FAUX/ip" "$P/installer-build.sh"
   cle="AAAAC3NzaC1lZDI1NTE5AAAAIEjbDTxNo8TjMz5rLRyJmQ0aBUbOZVoVv0ZDMWXr5LFN"
   voulu="restrict,from=\"192.168.1.40\",command=\"/usr/local/sbin/build-atelier\" ssh-ed25519 $cle atelier-build"
-  installeur() { executer bash "$P/installer-build.sh" "$@"; }
+  # Un PC en français : sans LC_ALL=C forcé par le script, « État : RUNNING » n'est pas reconnu.
+  installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-build.sh" "$@"; }
   nb_appels() { grep -c -- "$1" "$ST/appels.log" 2> /dev/null || true; }
 
   # IP refusées : aucun appel à incus.
@@ -2600,14 +2618,27 @@ EOF
   ok "installer : IP refusées sans appel ; sshd (sans root, clé seule), commande forcée, IP fixe et proxy nat posés ; relance : rien n'est refait"
 
   # -------- poser-cle : une seule ligne exacte ; tout le reste refusé.
+  # ACL introuvable : rien n'est posé (la règle d'entrée viendrait après la clé).
+  touch "$ST/sans-acl"
+  installeur poser-cle "$voulu"
+  attendu_code 1 "poser-cle sans ACL"
+  contient "$SORTIE" "ACL build-sortie est introuvable" "poser-cle sans ACL"
+  [ ! -e "$ST/f/atelier_authorized_keys" ] || fail "poser-cle : clé posée sans ACL"
+  rm -f "$ST/sans-acl"
   installeur poser-cle "$voulu"
   attendu_code 0 "poser-cle"
+  # L'ACL refuse en entrée tout ce qui n'a pas de règle : l'atelier (from=) est autorisé vers le port 22, une seule fois.
+  contient "$SORTIE" "entrée de 192.168.1.40 vers le port 22 : posée" "poser-cle"
+  [ "$(nb_appels 'network acl rule add build-sortie ingress action=allow protocol=tcp source=192.168.1.40/32 destination_port=22$')" = 1 ] ||
+    fail "poser-cle : règle d'entrée attendue : $(cat "$ST/appels.log")"
   [ "$(cat "$ST/f/atelier_authorized_keys")" = "$voulu" ] || fail "poser-cle : fichier inattendu : $(cat "$ST/f/atelier_authorized_keys")"
   # Écrite par root, hors du dossier d'atelier : un script « exec » (sous atelier) ne la réécrit pas.
   [ "$(nb_appels 'exec build -- runuser -u root -- sh -c .* sh /etc/ssh/atelier_authorized_keys 022$')" = 1 ] &&
     [ "$(nb_appels 'runuser -u atelier')" = 0 ] || fail "poser-cle : la ligne doit être écrite par root dans /etc/ssh : $(cat "$ST/appels.log")"
   installeur poser-cle "$voulu"
   contient "$SORTIE" "déjà fait" "poser-cle, relance"
+  contient "$SORTIE" "entrée de 192.168.1.40 vers le port 22 : déjà fait" "poser-cle, relance"
+  [ "$(nb_appels 'network acl rule add')" = 1 ] || fail "poser-cle, relance : règle d'entrée reposée"
   for l in \
     "$voulu"$'\n'"$voulu" \
     "${voulu/restrict,from=\"192.168.1.40\",/restrict,}" \
@@ -2630,12 +2661,22 @@ EOF
     contient "$SORTIE" "ligne refusée" "poser-cle « ${l:0:60} »"
   done
   [ "$(cat "$ST/f/atelier_authorized_keys")" = "$voulu" ] || fail "poser-cle : une ligne refusée a changé le fichier"
-  ok "poser-cle : la ligne exacte posée par root (seule ligne de /etc/ssh/atelier_authorized_keys), relance sans effet ; 16 lignes piégées refusées sans rien changer"
+  [ "$(nb_appels 'network acl rule add')" = 1 ] && [ "$(nb_appels 'network acl rule remove')" = 0 ] || fail "poser-cle : une ligne refusée a touché l'ACL"
+  ok "poser-cle : la ligne exacte posée par root (seule ligne de /etc/ssh/atelier_authorized_keys), règle d'entrée de l'ACL posée une fois, relance sans effet ; 16 lignes piégées refusées sans rien changer"
+
+  # -------- L'atelier change d'adresse : l'ancienne règle d'entrée est retirée, la nouvelle posée.
+  installeur poser-cle "${voulu/192.168.1.40/192.168.1.41}"
+  attendu_code 0 "poser-cle, autre adresse"
+  [ "$(cat "$ST/regles")" = 192.168.1.41/32 ] || fail "poser-cle, autre adresse : règles de l'ACL : $(cat "$ST/regles")"
+  [ "$(nb_appels 'network acl rule remove build-sortie ingress action=allow protocol=tcp source=192.168.1.40/32 destination_port=22$')" = 1 ] ||
+    fail "poser-cle, autre adresse : ancienne règle non retirée : $(cat "$ST/appels.log")"
+  ok "poser-cle, autre adresse : l'ancienne règle d'entrée est retirée, la nouvelle posée"
 
   # -------- Révocation.
   installeur retirer-cle
   attendu_code 0 "retirer-cle"
   [ ! -e "$ST/f/atelier_authorized_keys" ] || fail "retirer-cle : la clé est encore là"
+  [ ! -s "$ST/regles" ] || fail "retirer-cle : la règle d'entrée est encore là : $(cat "$ST/regles")"
   installeur retirer
   attendu_code 0 "retirer"
   [ ! -e "$ST/proxy" ] || fail "retirer : le proxy est encore là"
