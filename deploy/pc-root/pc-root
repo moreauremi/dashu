@@ -13,7 +13,8 @@
 #   pilote-redemarrer         systemctl restart ci-pilote
 #   pilote-etat               état et 50 dernières lignes du journal du pilote
 #   build-installer <IPv4>    installer-build.sh installer <IPv4 du PC sur le réseau local>
-#   build-poser-cle <ligne>   installer-build.sh poser-cle (la ligne de creer.sh --build, forme exacte)
+#   build-poser-cle <ligne>   installer-build.sh poser-cle (la ligne de creer.sh --build, forme exacte,
+#                             from= = l'IP de l'atelier notée par Rémi, clé ed25519 « atelier-build »)
 #   build-retirer-cle         installer-build.sh retirer-cle
 #   mise-a-jour               dnf upgrade (dépôts du système)
 #   maj <commit>              ROOT SEUL (Rémi) : pose les scripts de ce commit, s'il est dans v1
@@ -45,9 +46,19 @@ UNITES="$R/etc/systemd/system"
 ETAT="$R/var/lib/pc-root"
 CLE_APP="$R/etc/credstore.encrypted/ci-pilote-github-app"
 APP_CONF="$R/etc/ci-pilote/app"
-# La ligne que creer.sh --build affiche (même forme que dans installer-build.sh).
-LIGNE_RE='^restrict,from="[0-9.]+",command="/usr/local/sbin/build-atelier" ssh-ed25519 [A-Za-z0-9+/]+={0,2} atelier-build$'
+# L'IP de l'atelier sur le réseau local, notée en root par la commande de Rémi : la
+# seule que build-poser-cle accepte dans from= (sinon la session du PC poserait sa clé,
+# ou ouvrirait l'entrée de build à une autre machine du réseau local).
+ATELIER_IP="$R/etc/pc-root/atelier-ip"
 OCTET='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+
+# IPv4 d'un réseau local (10/8, 172.16/12, 192.168/16), comme installer-build.sh.
+ipv4_lan() {
+  local a b
+  [[ "$1" =~ ^$OCTET\.$OCTET\.$OCTET\.$OCTET$ ]] || return 1
+  IFS=. read -r a b _ _ <<<"$1"
+  [ "$a" = 10 ] || { [ "$a" = 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; } || { [ "$a" = 192 ] && [ "$b" = 168 ]; }
+}
 
 erreur() {
   echo "pc-root : $1" >&2
@@ -131,8 +142,11 @@ case "$#:${1:-}" in
     lancer pc-build/installer-build.sh installer "$2"
     ;;
   2:build-poser-cle)
-    [ "${#2}" -le 400 ] && [[ "$2" != *$'\n'* ]] && [[ "$2" =~ $LIGNE_RE ]] ||
-      erreur "build-poser-cle : la ligne de creer.sh --build est attendue, telle quelle."
+    ip="$(cat "$ATELIER_IP" 2>/dev/null || true)"
+    ipv4_lan "$ip" || erreur "build-poser-cle : l'IP de l'atelier n'est pas notée ($ATELIER_IP) : Rémi relance sa commande (README)."
+    ligne_re='^restrict,from="'"${ip//./\\.}"'",command="/usr/local/sbin/build-atelier" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5[A-Za-z0-9+/]+={0,2} atelier-build$'
+    [ "${#2}" -le 400 ] && [[ "$2" != *$'\n'* ]] && [[ "$2" =~ $ligne_re ]] ||
+      erreur "build-poser-cle : la ligne de creer.sh --build est attendue, telle quelle (from=\"$ip\", clé ed25519 « atelier-build »)."
     lancer pc-build/installer-build.sh poser-cle "$2"
     ;;
   1:build-retirer-cle) lancer pc-build/installer-build.sh retirer-cle ;;

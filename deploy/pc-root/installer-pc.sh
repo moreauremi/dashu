@@ -54,6 +54,13 @@ erreur() {
   exit 1
 }
 dit() { printf '  %s\n' "$*"; }
+# IPv4 d'un réseau local (10/8, 172.16/12, 192.168/16), comme installer-build.sh.
+ipv4_lan() {
+  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])' a b
+  [[ "$1" =~ ^$o\.$o\.$o\.$o$ ]] || return 1
+  IFS=. read -r a b _ _ <<<"$1"
+  [ "$a" = 10 ] || { [ "$a" = 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; } || { [ "$a" = 192 ] && [ "$b" = 168 ]; }
+}
 alerte() {
   echo "  ✘ $*" >&2
   ALERTES=$((ALERTES + 1))
@@ -135,7 +142,7 @@ verifier_commit() {
 }
 
 utilisateur() {
-  local c="$1" pem app
+  local c="$1" pem app ip
   [ "$("$ID" -un)" = "$REMI" ] || erreur "à lancer depuis le compte $REMI, sans sudo."
   verifier_commit "$c"
   audit_compte
@@ -144,6 +151,9 @@ utilisateur() {
   printf "App ID de la GitHub App (le nombre en haut de sa page) : " >&2
   IFS= read -r -u 3 app || true
   [[ "$app" =~ ^[0-9]{1,12}$ ]] || erreur "App ID : un nombre est attendu."
+  printf "Adresse de l'atelier sur le réseau local (192.168.…, README) ; Entrée : plus tard : " >&2
+  IFS= read -r -u 3 ip || true
+  [ -z "$ip" ] || ipv4_lan "$ip" || erreur "adresse de l'atelier : une IPv4 du réseau local est attendue (10.…, 172.16-31.…, 192.168.…)."
   dit "Maintenant, ton mot de passe (sudo) :"
   # Le reste en root : le pc-root du clone (à C), copié à root, pose ses scripts depuis
   # GitHub (C de nouveau vérifié dans v1), puis cette commande continue depuis sa copie.
@@ -152,8 +162,8 @@ utilisateur() {
     t="$(mktemp -d)"; trap '"'"'rm -rf "$t"'"'"' EXIT
     install -m 700 "$1/deploy/pc-root/pc-root" "$t/pc-root"
     /usr/bin/bash "$t/pc-root" maj "$2"
-    /usr/bin/bash "$5/deploy/pc-root/installer-pc.sh" --root "$2" "$3" "$4"' sh \
-    "$DEPOT_LOCAL" "$c" "$pem" "$app" "$LIB"
+    /usr/bin/bash "$5/deploy/pc-root/installer-pc.sh" --root "$2" "$3" "$4" "$6"' sh \
+    "$DEPOT_LOCAL" "$c" "$pem" "$app" "$LIB" "$ip"
 }
 
 # ======== 2. En root.
@@ -397,10 +407,23 @@ pare_feu() {
   dit "pare-feu : 3389 seulement par tailscale0 (zone $ZONE) ; refusé dans les autres zones"
 }
 
+# L'IP de l'atelier, la seule que pc-root build-poser-cle acceptera dans from=.
+noter_atelier() {
+  if [ -z "$1" ]; then
+    dit "adresse de l'atelier : pas notée (pc-root build-poser-cle refusé jusqu'à une relance avec elle)"
+    return 0
+  fi
+  install -d -m 755 "$R/etc/pc-root"
+  printf '%s\n' "$1" >"$R/etc/pc-root/atelier-ip"
+  chmod 644 "$R/etc/pc-root/atelier-ip"
+  dit "adresse de l'atelier : $1 (seul from= accepté par pc-root build-poser-cle)"
+}
+
 racine() {
-  local c="$1" pem="$2" app="$3"
+  local c="$1" pem="$2" app="$3" ip="$4"
   [ "$("$ID" -u)" = 0 ] || erreur "--root : en root seulement."
   [[ "$c" =~ ^[0-9a-f]{40}$ ]] && [[ "$app" =~ ^[0-9]{1,12}$ ]] || erreur "--root : arguments illisibles."
+  [ -z "$ip" ] || ipv4_lan "$ip" || erreur "--root : adresse de l'atelier illisible."
   [ "$pem" = deja ] || [[ "$pem" =~ ^$HR/(Téléchargements|Downloads)/[^/]+\.private-key\.pem$ ]] || erreur "--root : chemin de clé inattendu."
   [ "$(cat "$LIB/COMMIT" 2>/dev/null)" = "$c" ] || erreur "pc-root n'est pas posé à $c."
   audit_root
@@ -409,6 +432,7 @@ racine() {
   poser_sudoers
   verifier_session
   ranger_cle "$pem" "$app"
+  noter_atelier "$ip"
   tailscale_poser
   rdp_poser
   pare_feu
@@ -422,6 +446,6 @@ case "$#:${1:-}" in
     [[ "$2" =~ ^[0-9a-f]{40}$ ]] || erreur "--commit : une empreinte complète (40 caractères hexadécimaux) est attendue."
     utilisateur "$2"
     ;;
-  4:--root) racine "$2" "$3" "$4" ;;
+  5:--root) racine "$2" "$3" "$4" "$5" ;;
   *) erreur "usage : --commit <empreinte complète> (depuis le compte $REMI, sans sudo)" ;;
 esac

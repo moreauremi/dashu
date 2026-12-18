@@ -3319,6 +3319,12 @@ EOF
   pcr build-installer 192.168.1.76
   attendu_code 0 "pc-root build-installer"
   ligne='restrict,from="192.168.1.40",command="/usr/local/sbin/build-atelier" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHk9 atelier-build'
+  # L'IP de l'atelier n'est pas notée : refusé ; notée, seule elle passe dans from=.
+  pcr build-poser-cle "$ligne"
+  attendu_code 1 "pc-root build-poser-cle sans IP de l'atelier"
+  contient "$SORTIE" "l'IP de l'atelier n'est pas notée" "pc-root build-poser-cle sans IP de l'atelier"
+  mkdir -p "$R/etc/pc-root"
+  echo 192.168.1.40 > "$R/etc/pc-root/atelier-ip"
   pcr build-poser-cle "$ligne"
   attendu_code 0 "pc-root build-poser-cle"
   [ "$(cat "$ST/lances.log")" = "installer-ci.sh image (FUITE=vide)
@@ -3328,7 +3334,10 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
     pcr build-installer "$c"
     attendu_code 1 "pc-root build-installer « $c »"
   done
-  for c in "${ligne/192.168.1.40/\$(id)}" "$ligne"$'\n'"$ligne" "$ligne\"" "${ligne/build-atelier/bash}" "${ligne/restrict,/}" "x$ligne"; do
+  for c in "${ligne/192.168.1.40/\$(id)}" "$ligne"$'\n'"$ligne" "$ligne\"" "${ligne/build-atelier/bash}" "${ligne/restrict,/}" "x$ligne" \
+    "${ligne/192.168.1.40/192.168.1.41}" "${ligne/192.168.1.40/192.168.1.76}" "${ligne/192.168.1.40/192x168.1.40}" \
+    "${ligne/ssh-ed25519 AAAAC3NzaC1lZDI1NTE5/ssh-rsa AAAAB3NzaC1yc2E}" "${ligne/ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA/ssh-ed25519 AAAAB3NzaC1yc2EAAAA}" \
+    "${ligne% atelier-build} autre"; do
     pcr build-poser-cle "$c"
     attendu_code 1 "pc-root build-poser-cle piégé"
     contient "$SORTIE" "telle quelle" "pc-root build-poser-cle piégé"
@@ -3350,7 +3359,7 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   grep -q '^dnf -y upgrade --refresh$' "$ST/appels.log" || fail "pc-root mise-a-jour"
   pcr pilote-arreter
   grep -q '^systemctl stop ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-arreter"
-  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour (environnement vidé) ; 5 IPv4 et 6 lignes piégées refusées"
+  ok "pc-root : image, build-installer, build-poser-cle, pilote-installer, pilote-arreter, mise-a-jour (environnement vidé) ; 5 IPv4 et 12 lignes piégées refusées (dont un autre from= du réseau local, une clé RSA, un autre commentaire) ; build-poser-cle refusé tant que l'IP de l'atelier n'est pas notée"
 
   # ==================== installer-pc.sh
   local IP HR HC P
@@ -3392,7 +3401,7 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   gitp checkout -q v1
   CL="$T/clone"
   GIT_ALLOW_PROTOCOL=file git clone -q "file://$T/depot-pc" "$CL"
-  pc1() { printf '%s\n' "${1-12345}" > "$T/tty"; rm -f "$ST/sudo-args"; executer env -i FAUX_QUI="${2:-astro_station}" bash "$CL/deploy/pc-root/installer-pc.sh" --commit "${3:-$C}"; }
+  pc1() { printf '%s\n%s\n' "${1-12345}" "${4-192.168.1.40}" > "$T/tty"; rm -f "$ST/sudo-args"; executer env -i FAUX_QUI="${2:-astro_station}" bash "$CL/deploy/pc-root/installer-pc.sh" --commit "${3:-$C}"; }
 
   # -------- Phase 1 (sans sudo) : l'audit arrête tout avant sudo.
   for c in "" "--commit" "--commit HEAD" "--commit $C x" "--root $C $P 12345"; do
@@ -3453,18 +3462,28 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   [ "$(git -C "$CL" rev-parse HEAD)" = "$C" ] || fail "installer-pc : le clone n'est pas passé au commit demandé"
   contient "$SORTIE" "commit $C : dans v1 (vérifié par git)" "installer-pc, phase 1"
   ! grep -q 'raw.githubusercontent' "$ST/sudo-args" || fail "installer-pc : root lit encore raw.githubusercontent"
-  [ "$(tail -n 5 "$ST/sudo-args")" = "$CL
+  [ "$(tail -n 6 "$ST/sudo-args")" = "$CL
 $C
 $P
 12345
-$R/usr/local/lib/pc-root" ] || fail "installer-pc : arguments de sudo : $(cat "$ST/sudo-args")"
+$R/usr/local/lib/pc-root
+192.168.1.40" ] || fail "installer-pc : arguments de sudo : $(cat "$ST/sudo-args")"
+  # L'adresse de l'atelier : vide (plus tard) ou une IPv4 du réseau local.
+  for c in 1.2.3.4 100.76.232.27 "192.168.1.40;id" 192.168.1 172.32.0.1; do
+    pc1 12345 astro_station "$C" "$c"
+    attendu_code 1 "installer-pc, adresse de l'atelier « $c »"
+    contient "$SORTIE" "une IPv4 du réseau local est attendue" "installer-pc, adresse de l'atelier « $c »"
+  done
+  pc1 12345 astro_station "$C" ""
+  attendu_code 0 "installer-pc, adresse de l'atelier plus tard"
+  [ "$(tail -n 1 "$ST/sudo-args")" = "" ] || fail "installer-pc : adresse vide mal passée"
   ok "installer-pc, sans sudo : 5 usages, root, .bashrc (diff montré), crontab, sudo masqué, unité en plus, 0 ou 2 clés, 4 App ID refusés avant sudo ; commit hors de v1 (présent dans le clone) ou inconnu : rien ne tourne ; le clone passe au commit, sudo par env -i avec le clone, le commit, la clé et l'App ID"
 
   # -------- Phase 2 (root) : audit root, puis tout le reste, dans l'ordre.
   mkdir -p "$R/usr/local/lib/pc-root"
   echo "$C" > "$R/usr/local/lib/pc-root/COMMIT"
   mkdir -p "$T/tmp"
-  pc2() { executer env -i TMPDIR="$T/tmp" bash "$IP" --root "$C" "${1:-$P}" 12345; }
+  pc2() { executer env -i TMPDIR="$T/tmp" bash "$IP" --root "$C" "${1:-$P}" 12345 192.168.1.40; }
   printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
   printf 'claude ALL=(ALL) ALL\n' > "$R/etc/sudoers.d/zz-cache"
   echo "$R/etc/sudoers.d/zz-cache" > "$ST/orphelins"
@@ -3501,6 +3520,8 @@ $R/usr/local/lib/pc-root" ] || fail "installer-pc : arguments de sudo : $(cat "$
     [ "$(stat -c %a "$R/etc/sudoers.d/50-pc-root")" = 440 ] && cmp -s "$ST/sudoers-vu" "$R/etc/sudoers.d/50-pc-root" || fail "installer-pc : sudoers"
   [ ! -e "$P" ] && cmp -s "$ST/creds-entree" "$T/cle.pem" && grep -q '^systemd-creds encrypt --name=github-app ' "$ST/appels.log" &&
     [ "$(cat "$R/etc/ci-pilote/app")" = APP_ID=12345 ] || fail "installer-pc : clé de l'App"
+  [ "$(cat "$R/etc/pc-root/atelier-ip")" = 192.168.1.40 ] && [ "$(stat -c %a "$R/etc/pc-root/atelier-ip")" = 644 ] ||
+    fail "installer-pc : l'IP de l'atelier n'est pas notée pour pc-root"
   grep -qx 'gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" && grep -qx 'repo_gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" &&
     grep -qx 'baseurl=https://pkgs.tailscale.com/stable/fedora/$basearch' "$R/etc/yum.repos.d/tailscale.repo" || fail "installer-pc : dépôt de Tailscale"
   ok "installer-pc, root : groupes vérifiés, claude créé, connexion et unité déplacées, Claude Code recopié, deny tailscale gardé, 90-claude retiré, 50-pc-root (visudo), clé chiffrée puis effacée, Tailscale (dépôt signé, tag, ni SSH ni exit node ni routes), dans cet ordre"
