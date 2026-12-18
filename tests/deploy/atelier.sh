@@ -2841,6 +2841,10 @@ EOF
     grep -qE '^incus file push .*/ci-runner\.path ci-modele/etc/systemd/system/ci-runner\.path --uid 0 --gid 0 --mode 644' "$ST/appels.log" ||
     fail "image : garde et service du runner doivent être posés à root : $(cat "$ST/appels.log")"
   [ -e "$ST/machine-id-vide" ] || fail "image : machine-id non vidé (deux machines auraient le même bail DHCP)"
+  # Les sudoers du runner, tels que la machine les écrit (le printf du script, rejoué ici) : CI survit à sudo.
+  f="$(grep -o -m 1 'printf "Defaults[^>]*' "$ST/appels.log" || true)"
+  [ -n "$f" ] && [ "$(bash -c "$f" sh runner 2> /dev/null)" = "$(printf 'Defaults:runner env_keep += "CI"\nrunner ALL=(ALL) NOPASSWD:ALL')" ] ||
+    fail "image : les sudoers du runner doivent garder CI (env_keep) : « $f »"
   grep -q '^incus publish ci-modele --alias ci-base' "$ST/appels.log" && [ -e "$ST/image" ] && [ ! -e "$ST/vms/ci-modele" ] ||
     fail "image : publiée sous ci-base, modèle supprimé attendus"
   # Une règle ajoutée à la main : la relance remet l'ACL du dépôt.

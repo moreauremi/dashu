@@ -127,12 +127,13 @@ image() {
 
   # Outils ; l'utilisateur du runner (sudo sans mot de passe et Docker : les jobs
   # en ont besoin, comme sur les machines de GitHub ; la machine ne sert qu'à un job).
+  # sudo garde CI (env_reset l'effacerait) : sous sudo, un test sauté faute d'outil échoue en CI.
   # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
   ct sh -c 'set -e; export DEBIAN_FRONTEND=noninteractive
     apt-get update -q >/dev/null && apt-get install -y -q $2 >/dev/null
     id "$1" >/dev/null 2>&1 || useradd -m -s /bin/bash "$1"
     usermod -aG docker "$1"
-    printf "%s ALL=(ALL) NOPASSWD:ALL\n" "$1" > "/etc/sudoers.d/$1.new" && chmod 440 "/etc/sudoers.d/$1.new" &&
+    printf "Defaults:%s env_keep += \"CI\"\n%s ALL=(ALL) NOPASSWD:ALL\n" "$1" "$1" > "/etc/sudoers.d/$1.new" && chmod 440 "/etc/sudoers.d/$1.new" &&
       visudo -cf "/etc/sudoers.d/$1.new" >/dev/null && mv -f "/etc/sudoers.d/$1.new" "/etc/sudoers.d/$1"' sh "$UTIL" "$PAQUETS" </dev/null ||
     erreur "outils ou utilisateur $UTIL impossibles à poser dans $MODELE."
   dit "outils, utilisateur $UTIL (sudo, docker) : en place"
