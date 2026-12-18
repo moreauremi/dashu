@@ -81,6 +81,12 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
     const scroller = $(".cal-scroll");
     if (today && scroller) scroller.scrollLeft = today.offsetLeft - $(".cal-corner").offsetWidth;
 
+    // Île des espaces : quand elle défile (beaucoup d'espaces), l'espace actif
+    // reste visible. scrollLeft et non scrollIntoView : la page ne bouge pas.
+    const island = $("[data-island]");
+    const current = island && $(".isl-btn[aria-current]", island);
+    if (current) island.scrollLeft = current.offsetLeft - (island.clientWidth - current.offsetWidth) / 2;
+
     // Réglages › Notifications : l'état de cet appareil.
     const push = $("[data-push]");
     if (push) pushState(push);
