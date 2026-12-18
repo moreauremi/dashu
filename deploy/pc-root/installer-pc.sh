@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # La commande unique de Rémi sur le PC (README, « Le PC : la séance unique »).
-# Lancée depuis son compte astro_station, SANS sudo :
+# Lancée depuis son compte astro_station, SANS sudo, depuis un clone neuf :
 #
 #   C=<empreinte complète du commit relu>
-#   /usr/bin/curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/pc-root/installer-pc.sh" | /usr/bin/env -i HOME="$HOME" /usr/bin/bash -s -- --commit "$C"
+#   d="$(/usr/bin/mktemp -d)" && GIT_CONFIG_GLOBAL=/dev/null /usr/bin/git clone -q https://github.com/moreauremi/dashu.git "$d" && /usr/bin/env -i HOME="$HOME" /usr/bin/bash "$d/deploy/pc-root/installer-pc.sh" --commit "$C"
 #
+# 0. Rien ne tourne avant que git ait vérifié que C est dans v1 (un commit d'une
+#    fork n'est pas dans le clone, et raw.githubusercontent le servirait) ; puis
+#    le clone passe à C et c'est le script de C qui continue.
 # 1. Sans sudo : l'audit du compte (ce que l'ancienne session, qui y avait sudo,
 #    a pu laisser pour capter un mot de passe ou relancer du code) ; la clé de la
 #    GitHub App (un seul ~/Téléchargements/*.private-key.pem) ; l'App ID. Le
 #    moindre doute : tout s'arrête, avant le premier mot de passe.
-# 2. /usr/bin/sudo (chemin complet, environnement vidé) : en root, pc-root est
-#    téléchargé à ce commit et pose ses scripts (git vérifie le commit et qu'il est
+# 2. /usr/bin/sudo (chemin complet, environnement vidé) : en root, le pc-root du
+#    clone (à C) pose ses scripts depuis GitHub (git vérifie de nouveau que C est
 #    dans v1) ; la suite tourne depuis cette copie à root :
 #    audit root (sudoers.d, polkit, paquets sudo/polkit/incus, Incus sur le réseau) ;
 #    migration de la session vers l'utilisateur claude (groupes vérifiés) ;
@@ -21,7 +24,7 @@
 # Relançable : chaque étape faite dit « déjà fait ».
 #
 # Les tests (tests/deploy/atelier.sh, section pc-root) remplacent R, ID, SUDO,
-# CURL, TTY, PROC et CHEMIN (sed), et mettent de faux outils en tête de CHEMIN.
+# CURL, TTY, PROC et CHEMIN (sed), lancent ce script depuis le clone d'un faux dépôt, et mettent de faux outils en tête de CHEMIN.
 set -euo pipefail
 CHEMIN="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export PATH="$CHEMIN"
@@ -34,7 +37,7 @@ SUDO=/usr/bin/sudo
 CURL=/usr/bin/curl
 TTY=/dev/tty
 PROC=/proc
-BRUT=https://raw.githubusercontent.com/moreauremi/dashu
+DEPOT_LOCAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 REMI=astro_station
 SESSION=claude
 UNITE=claude-remote-control
@@ -118,9 +121,23 @@ trouver_pem() {
   printf '%s' "${p[0]}"
 }
 
+# C dans v1, vérifié par git dans le clone (celui de la commande, sans configuration
+# git de Rémi) ; puis le script de C prend la suite.
+verifier_commit() {
+  local c="$1" g=(env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$DEPOT_LOCAL")
+  "${g[@]}" cat-file -e "$c^{commit}" 2>/dev/null && "${g[@]}" merge-base --is-ancestor "$c" refs/remotes/origin/v1 ||
+    erreur "$c n'est pas dans v1 de moreauremi/dashu : rien n'est lancé. Demande à Claude (l'atelier) le bon commit."
+  if [ "$("${g[@]}" rev-parse HEAD)" != "$c" ]; then
+    "${g[@]}" checkout -q --detach "$c"
+    exec /usr/bin/bash "$DEPOT_LOCAL/deploy/pc-root/installer-pc.sh" --commit "$c"
+  fi
+  dit "commit $c : dans v1 (vérifié par git)"
+}
+
 utilisateur() {
   local c="$1" pem app
   [ "$("$ID" -un)" = "$REMI" ] || erreur "à lancer depuis le compte $REMI, sans sudo."
+  verifier_commit "$c"
   audit_compte
   pem="$(trouver_pem)"
   [ "$pem" = deja ] && dit "clé de l'App : déjà rangée" || dit "clé de l'App : $pem"
@@ -128,15 +145,15 @@ utilisateur() {
   IFS= read -r -u 3 app || true
   [[ "$app" =~ ^[0-9]{1,12}$ ]] || erreur "App ID : un nombre est attendu."
   dit "Maintenant, ton mot de passe (sudo) :"
-  # Le reste en root : pc-root, téléchargé à ce commit, pose ses scripts (git vérifie
-  # le commit et qu'il est dans v1), puis cette commande continue depuis sa copie à root.
+  # Le reste en root : le pc-root du clone (à C), copié à root, pose ses scripts depuis
+  # GitHub (C de nouveau vérifié dans v1), puis cette commande continue depuis sa copie.
   # shellcheck disable=SC2016 # pour le bash de sudo
-  exec "$SUDO" /usr/bin/env -i PATH="$CHEMIN" LC_ALL=C /usr/bin/bash -c 'set -euo pipefail; umask 077
+  exec "$SUDO" /usr/bin/env -i PATH="$CHEMIN" LC_ALL=C TERM="${TERM:-xterm-256color}" /usr/bin/bash -c 'set -euo pipefail; umask 077
     t="$(mktemp -d)"; trap '"'"'rm -rf "$t"'"'"' EXIT
-    "$5" -fsSL --proto =https "$1" -o "$t/pc-root"
+    install -m 700 "$1/deploy/pc-root/pc-root" "$t/pc-root"
     /usr/bin/bash "$t/pc-root" maj "$2"
-    /usr/bin/bash "$6/deploy/pc-root/installer-pc.sh" --root "$2" "$3" "$4"' sh \
-    "$BRUT/$c/deploy/pc-root/pc-root" "$c" "$pem" "$app" "$CURL" "$LIB"
+    /usr/bin/bash "$5/deploy/pc-root/installer-pc.sh" --root "$2" "$3" "$4"' sh \
+    "$DEPOT_LOCAL" "$c" "$pem" "$app" "$LIB"
 }
 
 # ======== 2. En root.

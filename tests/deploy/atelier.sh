@@ -3089,7 +3089,8 @@ EOF
 
   # ======== README : trois gestes de Rémi (formulaire et règle Tailscale, la commande unique, l'iPhone) ; pc-root fait le reste.
   for f in '**a. Dans le navigateur du PC**' '**b. La commande unique**' '**c. Sur l'"'"'iPhone**' \
-    '/usr/bin/curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/pc-root/installer-pc.sh" | /usr/bin/env -i HOME="$HOME" /usr/bin/bash -s -- --commit "$C"' \
+    'd="$(/usr/bin/mktemp -d)" && GIT_CONFIG_GLOBAL=/dev/null /usr/bin/git clone -q https://github.com/moreauremi/dashu.git "$d" && /usr/bin/env -i HOME="$HOME" /usr/bin/bash "$d/deploy/pc-root/installer-pc.sh" --commit "$C"' \
+    '« This commit does not belong to any branch on this repository »' \
     '*GitHub App name* : `dashu-ci-pc-moreauremi`' '*Homepage URL* : `https://dashu.dev`' '**Active : décoché**' '**Administration : Read and write**' \
     '**Only on this account**' '**Generate a private key**' '**Only select repositories** › `dashu`' '"tag:pc-gaming": ["autogroup:admin"]' \
     "**D'ici là, \`maj\` est refusé à \`claude\`**" '**Le `/login` sous `claude` est évité**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
@@ -3097,6 +3098,9 @@ EOF
     grep -qF -- "$f" README.md || fail "README, séance unique du PC : « $f » manque"
   done
   grep -qF 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' deploy/pc-root/installer-pc.sh || fail "installer-pc.sh : la règle sudoers du README"
+  ! grep -n 'raw\.githubusercontent\.com/moreauremi/dashu/\$C/deploy/pc-root' README.md deploy/pc-root/installer-pc.sh || fail "README : la commande du PC lit encore raw"
+  [ "$(grep -o 'd="$(/usr/bin/mktemp -d)" && .*--commit "$C"' deploy/pc-root/installer-pc.sh | sed 's/^#   //')" = "$(grep -o 'd="$(/usr/bin/mktemp -d)" && .*--commit "$C"' README.md)" ] ||
+    fail "README et installer-pc.sh : la commande diffère"
   ! grep -qE 'sudo deploy/pc-(ci|build)/|~/dashu-ci|ci-pilote-github[^-]|Personal access tokens › Fine-grained' README.md ||
     fail "README : un geste de l'ancienne CI (clone de Rémi, jeton fine-grained) est resté"
   ! grep -qF 'Bash(systemd-creds:*)' README.md || fail "README : la règle deny de la session (remplacée par l'utilisateur claude) est encore là"
@@ -3373,8 +3377,22 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   printf 'Name:\tclaude\nGroups:\t1001 \n' > "$T/proc/4242/status"
   openssl genrsa -out "$HR/Téléchargements/dashu-ci-pc-moreauremi.2026-12-18.private-key.pem" 2048 2> /dev/null
   P="$HR/Téléchargements/dashu-ci-pc-moreauremi.2026-12-18.private-key.pem"
-  C=0123456789abcdef0123456789abcdef01234567
-  pc1() { printf '%s\n' "${1-12345}" > "$T/tty"; rm -f "$ST/sudo-args"; executer env -i FAUX_QUI="${2:-astro_station}" bash "$IP" --commit "$C"; }
+  # La commande part d'un clone : un faux dépôt, v1 (A puis B) et un commit Y à côté (présent dans le clone, hors de v1).
+  local CL Y
+  git init -q -b v1 "$T/depot-pc"
+  mkdir -p "$T/depot-pc/deploy/pc-root"
+  cp "$IP" "$PR" "$T/depot-pc/deploy/pc-root/"
+  gitp() { git -C "$T/depot-pc" -c user.name=t -c user.email=t@t "$@"; }
+  gitp add -A && gitp commit -q -m A
+  C="$(gitp rev-parse HEAD)"
+  echo b > "$T/depot-pc/b" && gitp add b && gitp commit -q -m B
+  gitp checkout -q -b cote "$C"
+  echo y > "$T/depot-pc/y" && gitp add y && gitp commit -q -m Y
+  Y="$(gitp rev-parse HEAD)"
+  gitp checkout -q v1
+  CL="$T/clone"
+  GIT_ALLOW_PROTOCOL=file git clone -q "file://$T/depot-pc" "$CL"
+  pc1() { printf '%s\n' "${1-12345}" > "$T/tty"; rm -f "$ST/sudo-args"; executer env -i FAUX_QUI="${2:-astro_station}" bash "$CL/deploy/pc-root/installer-pc.sh" --commit "${3:-$C}"; }
 
   # -------- Phase 1 (sans sudo) : l'audit arrête tout avant sudo.
   for c in "" "--commit" "--commit HEAD" "--commit $C x" "--root $C $P 12345"; do
@@ -3383,6 +3401,14 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
     executer env -i FAUX_QUI=astro_station FAUX_UID=1000 bash "$IP" "${ARGS[@]}"
     attendu_code 1 "installer-pc « $c »"
   done
+  # Un commit hors de v1 (même présent dans le clone) ou inconnu : rien ne tourne.
+  for c in "$Y" 0123456789abcdef0123456789abcdef01234567; do
+    pc1 12345 astro_station "$c"
+    attendu_code 1 "installer-pc, commit hors de v1"
+    contient "$SORTIE" "n'est pas dans v1" "installer-pc, commit hors de v1"
+    absent "$SORTIE" "audit du compte" "installer-pc, commit hors de v1 : rien ne doit tourner"
+  done
+  [ "$(git -C "$CL" rev-parse HEAD)" = "$(gitp rev-parse v1)" ] || fail "installer-pc : le clone a changé de commit malgré le refus"
   pc1 12345 root
   attendu_code 1 "installer-pc sous root"
   contient "$SORTIE" "depuis le compte astro_station" "installer-pc sous root"
@@ -3424,13 +3450,15 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   attendu_code 0 "installer-pc, phase 1"
   contient "$SORTIE" "rien de suspect" "installer-pc, phase 1"
   [ "$(sed -n 1p "$ST/sudo-args")" = /usr/bin/env ] && [ "$(sed -n 2p "$ST/sudo-args")" = -i ] || fail "installer-pc : sudo sans env -i"
-  [ "$(tail -n 6 "$ST/sudo-args")" = "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/pc-root/pc-root
+  [ "$(git -C "$CL" rev-parse HEAD)" = "$C" ] || fail "installer-pc : le clone n'est pas passé au commit demandé"
+  contient "$SORTIE" "commit $C : dans v1 (vérifié par git)" "installer-pc, phase 1"
+  ! grep -q 'raw.githubusercontent' "$ST/sudo-args" || fail "installer-pc : root lit encore raw.githubusercontent"
+  [ "$(tail -n 5 "$ST/sudo-args")" = "$CL
 $C
 $P
 12345
-$FAUX/curl
 $R/usr/local/lib/pc-root" ] || fail "installer-pc : arguments de sudo : $(cat "$ST/sudo-args")"
-  ok "installer-pc, sans sudo : 5 usages, root, .bashrc (diff montré), crontab, sudo masqué, unité en plus, 0 ou 2 clés, 4 App ID refusés avant sudo ; sudo par env -i avec commit, clé et App ID"
+  ok "installer-pc, sans sudo : 5 usages, root, .bashrc (diff montré), crontab, sudo masqué, unité en plus, 0 ou 2 clés, 4 App ID refusés avant sudo ; commit hors de v1 (présent dans le clone) ou inconnu : rien ne tourne ; le clone passe au commit, sudo par env -i avec le clone, le commit, la clé et l'App ID"
 
   # -------- Phase 2 (root) : audit root, puis tout le reste, dans l'ordre.
   mkdir -p "$R/usr/local/lib/pc-root"
