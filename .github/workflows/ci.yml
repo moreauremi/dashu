@@ -15,6 +15,8 @@ on:
       - "website/**"
       - ".github/workflows/pages.yml"
   pull_request:
+  # À la main (« Run workflow ») : pour essayer le runner du PC sans rien envoyer.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -98,7 +100,12 @@ jobs:
     # saute aussi `demo` ; `publier` l'est déjà (binaires sauté).
     needs: changements
     if: needs.changements.outputs.rust == 'true'
-    runs-on: ubuntu-latest
+    # Le PC de Rémi (deploy/pc-ci) quand la variable de dépôt CI_RUNNER vaut
+    # pc-ci ; GitHub sinon (variable absente : rien ne change). Jamais pour une
+    # pull request : le code d'une fork ne tourne pas chez Rémi. Un envoi de
+    # branche ne vient que d'un compte qui écrit dans le dépôt. PC éteint :
+    # supprimer la variable.
+    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -348,7 +355,9 @@ jobs:
       - name: Pare-feu nftables du téléchargeur de liens
         run: |
           sudo apt-get install -y -q nftables
-          sudo useradd --system --no-create-home --shell /usr/sbin/nologin dashu-download
+          # Le runner du PC garde sa machine d'un run à l'autre : le compte peut exister.
+          id dashu-download > /dev/null 2>&1 ||
+            sudo useradd --system --no-create-home --shell /usr/sbin/nologin dashu-download
           sudo nft -c -f deploy/lxc/dashu-telechargeur.nft
           sudo nft -f deploy/lxc/dashu-telechargeur.nft
           sudo nft -f deploy/lxc/dashu-telechargeur.nft

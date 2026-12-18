@@ -2804,6 +2804,18 @@ EOF
   attendu_code 0 "retirer, relance"
   contient "$SORTIE" "déjà absente" "retirer, relance"
   ok "etat, retirer : état lu, machine supprimée, relance sans effet"
+
+  # -------- Le workflow : le runner du PC est derrière la variable CI_RUNNER, jamais pour une pull request.
+  c="$(grep -c 'vars\.CI_RUNNER' .github/workflows/ci.yml)"
+  [ "$c" = 1 ] || fail "ci.yml : vars.CI_RUNNER attendu une seule fois (job rust), trouvé $c"
+  grep -qF -- "runs-on: \${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}" .github/workflows/ci.yml ||
+    fail "ci.yml : le job rust doit exclure pull_request et retomber sur ubuntu-latest sans la variable"
+  [ "$(awk '/^  [a-z]+:$/ { j = $1 } /vars\.CI_RUNNER/ { print j }' .github/workflows/ci.yml)" = "rust:" ] || fail "ci.yml : vars.CI_RUNNER n'est pas dans le job rust"
+  ! grep -lE 'vars\.CI_RUNNER|self-hosted|pc-ci' .github/workflows/modele.yml .github/workflows/pages.yml || fail "un autre workflow vise le runner du PC"
+  grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
+  grep -q 'id dashu-download > /dev/null 2>&1 ||' .github/workflows/ci.yml || fail "ci.yml : la création du compte dashu-download doit supporter une relance sur la même machine"
+  grep -qF -- 'ETIQUETTE=pc-ci' deploy/pc-ci/installer-ci.sh || fail "installer-ci.sh : l'étiquette du runner a changé : CI_RUNNER et le README aussi"
+  ok "ci.yml : vars.CI_RUNNER seulement dans le job rust, jamais pour une pull request, retombe sur ubuntu-latest ; workflow_dispatch ; compte dashu-download rejouable"
 }
 
 # ====================================================================
