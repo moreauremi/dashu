@@ -16,8 +16,8 @@
 #   3. tant qu'il y a moins de RESERVE machines : un runner « juste à temps »
 #      (generate-jitconfig : un seul job, puis GitHub l'oublie), une machine
 #      neuve depuis l'image ci-base (--ephemeral, ACL ci-sortie, filtrage IP et
-#      MAC, plafonds), l'isolation prouvée (Internet en IPv4 oui ; la box, le PC,
-#      build et l'IPv6 non), puis la
+#      MAC, plafonds), l'isolation prouvée (Internet en IPv4 oui ; la box et
+#      l'IPv6 non ; 10/8 : prouvé par installer-ci.sh), puis la
 #      configuration du runner posée par l'entrée standard d'incus.
 # Rien ne survit d'un job à l'autre : chaque job a sa machine, détruite après.
 #
@@ -100,35 +100,23 @@ joint6() {
   "$INCUS" exec "$1" -- timeout 4 bash -c 'getent ahostsv6 "$1" | grep -v "^::ffff:" | { read -r a _ && exec 3<>"/dev/tcp/$a/$2"; }' sh "$2" "$3" </dev/null >/dev/null 2>&1
 }
 
-# L'IPv4 de build (le conteneur de compilation), vide s'il n'existe pas.
-build_ip() {
-  local a
-  a="$("$INCUS" query /1.0/instances/build/state </dev/null 2>/dev/null |
-    jq -r '[.network // {} | .[] | .addresses[]? | select(.family == "inet" and .scope == "global") | .address][0] // empty' 2>/dev/null)" || a=""
-  [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && printf '%s' "$a"
-  return 0
-}
-
 # isolee <machine> : Internet en IPv4 oui ; la box (passerelle du PC : 53, 80,
-# 443), le PC sur le pont (22, 22022 : le proxy de build), build (22) et l'IPv6 non.
+# 443) et l'IPv6 non.
+# raccourci : le refus de 10/8 (le PC côté pont, build) n'est pas essayé ici : rien
+# n'y écoute pour le pilote, l'essai ne prouverait rien. Il est prouvé avec un
+# écouteur par « installer-ci.sh image » sur le modèle, avec la même ACL ci-sortie,
+# posée ici au lancement. À revoir si le pilote doit un jour poser une autre ACL.
 isolee() {
-  local nom="$1" passerelle pont build c qui h p
+  local nom="$1" passerelle p
   passerelle="$("$IPROUTE" -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}')" || return 1
   [[ "$passerelle" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
-  pont="$("$INCUS" exec "$nom" -- ip -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}')" || return 1
-  [[ "$pont" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || {
-    journal "$nom : adresse du PC sur le pont illisible : isolation non vérifiable"
-    return 1
-  }
-  build="$(build_ip)"
   joint "$nom" deb.debian.org 80 || {
     journal "$nom ne joint pas deb.debian.org:80 : isolation non vérifiable"
     return 1
   }
-  for c in "box $passerelle 53" "box $passerelle 80" "box $passerelle 443" "PC $pont 22" "PC $pont 22022" ${build:+"build $build 22"}; do
-    read -r qui h p <<<"$c"
-    if joint "$nom" "$h" "$p"; then
-      journal "$nom joint $h:$p ($qui, réseau local) : l'ACL $ACL n'est pas appliquée"
+  for p in 53 80 443; do
+    if joint "$nom" "$passerelle" "$p"; then
+      journal "$nom joint $passerelle:$p (box, réseau local) : l'ACL $ACL n'est pas appliquée"
       return 1
     fi
   done

@@ -31,6 +31,7 @@ umask 077
 INCUS=incus
 IPROUTE=/usr/sbin/ip
 ID=id
+PYTHON=python3
 MODELE=ci-modele
 IMAGE=ci-base
 SOURCE=images:debian/13
@@ -63,39 +64,61 @@ ct() { "$INCUS" exec "$MODELE" -- "$@"; }
 est_la() { "$INCUS" info "$1" </dev/null >/dev/null 2>&1; }
 
 # Les jobs exécutent du code du dépôt et de ses dépendances : la machine ne doit
-# joindre ni la box, ni le PC, ni build, ni rien en IPv6. Essai réel (le pilote le
-# refait sur chaque machine de job) : Internet passe en IPv4 ; ne répondent pas la
-# box (passerelle du PC : 53, 80, 443), le PC sur le pont (22, 22022 : le proxy
-# de build), build (22) et deb.debian.org en IPv6 (80).
+# joindre ni la box, ni le PC, ni rien en IPv6. Essai réel, avec des services qui
+# répondent vraiment : Internet passe en IPv4 ; ne répondent pas la box (passerelle
+# du PC : 53, 80, 443), un écouteur que ce script ouvre sur l'adresse du PC côté
+# pont (10/8 : sans lui, rien n'écoute là et l'essai ne prouverait rien), ni
+# deb.debian.org en IPv6.
+# raccourci : build (même pont) n'est pas essayé : son sshd refuse déjà l'entrée
+# (ACL de build) ; le filtrage d'une VM à l'autre repose sur la doc d'Incus (ACL
+# sur la carte). À améliorer avec un écouteur dans build si Rémi le veut.
 verifier_isolation() {
-  local passerelle pont build c qui h p
+  local passerelle pont port i
   passerelle="$("$IPROUTE" -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}' || true)"
   [[ "$passerelle" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || erreur "passerelle du PC illisible (« $passerelle ») : l'isolation n'est pas vérifiable."
   pont="$(ct ip -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}' || true)"
   [[ "$pont" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || erreur "adresse du PC sur le pont illisible (« $pont ») : l'isolation n'est pas vérifiable."
-  build="$(build_ip)"
   # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
   joint() { ct timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$1" "$2" </dev/null >/dev/null 2>&1; }
   # En IPv6 : la première adresse IPv6 (pas une IPv4 déguisée) ; aucune, c'est aussi « non ».
   # shellcheck disable=SC2016
   joint6() { ct timeout 4 bash -c 'getent ahostsv6 "$1" | grep -v "^::ffff:" | { read -r a _ && exec 3<>"/dev/tcp/$a/$2"; }' sh "$1" "$2" </dev/null >/dev/null 2>&1; }
+
+  # L'écouteur : python3 (Fedora l'a), port 0 = un port libre choisi par le noyau,
+  # sans accept (le noyau finit la poignée de main), 10 min au plus. Arrêté dans
+  # tous les cas (trap). nc n'est pas pris : ses variantes n'ont pas la même syntaxe.
+  ECOUTE="$(mktemp)"
+  "$PYTHON" -c 'import socket, sys, time
+s = socket.socket()
+s.bind((sys.argv[1], 0))
+s.listen(16)
+print(s.getsockname()[1], flush=True)
+time.sleep(600)' "$pont" >"$ECOUTE" 2>/dev/null </dev/null &
+  ECOUTEUR=$!
+  trap 'kill "$ECOUTEUR" 2>/dev/null || true; rm -f "$ECOUTE"' EXIT
+  port=""
+  for i in $(seq 1 50); do
+    read -r port <"$ECOUTE" 2>/dev/null || true
+    [ -z "$port" ] || break
+    kill -0 "$ECOUTEUR" 2>/dev/null || break
+    sleep 0.1
+  done
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || erreur "écouteur impossible sur $pont (adresse du PC côté pont ?) : l'isolation n'est pas vérifiable."
+  # Contrôle positif : l'écouteur répond depuis le PC.
+  # shellcheck disable=SC2016 # $1, $2 sont pour ce bash-là
+  timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$pont" "$port" </dev/null >/dev/null 2>&1 ||
+    erreur "l'écouteur $pont:$port ne répond pas depuis le PC : l'isolation n'est pas vérifiable."
+  dit "écouteur de contrôle : $pont:$port (répond depuis le PC)"
+
   joint deb.debian.org 80 || erreur "$MODELE ne joint pas deb.debian.org:80 : sans Internet, l'isolation n'est pas vérifiable."
-  for c in "box $passerelle 53" "box $passerelle 80" "box $passerelle 443" "PC $pont 22" "PC $pont 22022" ${build:+"build $build 22"}; do
-    read -r qui h p <<<"$c"
-    ! joint "$h" "$p" ||
-      erreur "$MODELE joint $h:$p ($qui, réseau local) : l'ACL $ACL n'est pas appliquée ; rien n'est publié."
+  for p in "box $passerelle 53" "box $passerelle 80" "box $passerelle 443" "PC $pont $port"; do
+    read -r qui h i <<<"$p"
+    ! joint "$h" "$i" ||
+      erreur "$MODELE joint $h:$i ($qui, réseau local) : l'ACL $ACL n'est pas appliquée ; rien n'est publié."
   done
   ! joint6 deb.debian.org 80 || erreur "$MODELE joint deb.debian.org:80 en IPv6 : l'ACL $ACL n'est pas appliquée ; rien n'est publié."
-  dit "isolation : $MODELE joint Internet en IPv4 ; pas la box ($passerelle : 53, 80, 443), ni le PC ($pont : 22, 22022), ni build (${build:-absent}), ni l'IPv6"
-}
-
-# L'IPv4 de build (le conteneur de compilation), vide s'il n'existe pas.
-build_ip() {
-  local a
-  a="$("$INCUS" query /1.0/instances/build/state </dev/null 2>/dev/null |
-    jq -r '[.network // {} | .[] | .addresses[]? | select(.family == "inet" and .scope == "global") | .address][0] // empty' 2>/dev/null)" || a=""
-  [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && printf '%s' "$a"
-  return 0
+  kill "$ECOUTEUR" 2>/dev/null || true
+  dit "isolation : $MODELE joint Internet en IPv4 ; pas la box ($passerelle : 53, 80, 443), ni le PC ($pont:$port, qui répond au PC), ni l'IPv6"
 }
 
 # L'ACL ci-sortie, posée telle que le dépôt la décrit (une règle ajoutée à la main disparaît).

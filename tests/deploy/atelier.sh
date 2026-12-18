@@ -2730,9 +2730,6 @@ case "$1" in
       cat > "$ST/acl-$4" ;;
     delete) rm -f "$ST/acl-$4" ;;
     esac ;;
-  # build, sur le même pont que les machines de la CI.
-  query) [ "$2" = /1.0/instances/build/state ] && [ -e "$ST/vms/build" ] || exit 1
-    printf '{"network":{"lo":{"addresses":[{"family":"inet","address":"127.0.0.1","scope":"local"}]},"eth0":{"addresses":[{"family":"inet6","address":"fd42::7","scope":"global"},{"family":"inet","address":"10.20.30.7","scope":"global"}]}}}' ;;
   launch) [ ! -e "$ST/launch-refuse" ] || exit 1
     touch "$ST/vms/$3" ;;
   list) [ "${LC_ALL:-}" = C ] || exit 3
@@ -2747,8 +2744,9 @@ case "$1" in
     shift 3
     case "$1" in
       getent) exit 0 ;;
-      # La route de la machine : le PC sur le pont.
-      ip) echo "default via 10.20.30.1 dev enp5s0 proto dhcp" ;;
+      # La route de la machine : le PC sur le pont. 127.0.0.1 ici, pour que le vrai
+      # écouteur d'installer-ci.sh (python3) s'y ouvre ; « pont » en donne une autre.
+      ip) echo "default via $(cat "$ST/pont" 2> /dev/null || echo 127.0.0.1) dev enp5s0 proto dhcp" ;;
       # Essai de connexion (bash /dev/tcp) : Internet passe en IPv4 ; l'IPv6 seulement
       # si ouvert-ipv6 ; le reste si lan-ouvert ou ouvert-<adresse>.
       timeout) case "$5:$7" in
@@ -2835,23 +2833,45 @@ EOF
   contient "$SORTIE" "ACL ci-sortie n'a pas pu être créée" "image, ACL refusée"
   ! grep -q '^incus launch' "$ST/appels.log" || fail "image : machine lancée sans ACL"
   rm -f "$ST/acl-refuse"
-  # Chaque fuite, seule : la box, le PC sur le pont, build, l'IPv6.
-  for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-10.20.30.1:joint 10.20.30.1:22 (PC, réseau local)" \
-    "ouvert-10.20.30.7:joint 10.20.30.7:22 (build, réseau local)" "ouvert-ipv6:joint deb.debian.org:80 en IPv6"; do
+  # ecoute_fermee : le port de l'écouteur de contrôle (lu dans SORTIE) ne répond plus.
+  ecoute_fermee() {
+    local q i
+    q="$(printf '%s\n' "$SORTIE" | sed -n 's/.*écouteur de contrôle : 127\.0\.0\.1:\([0-9]*\) .*/\1/p' | head -n 1)"
+    [ -n "$q" ] || fail "$1 : écouteur de contrôle absent de la sortie : $SORTIE"
+    for i in $(seq 1 30); do
+      # shellcheck disable=SC2016
+      timeout 2 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1"' sh "$q" 2> /dev/null || return 0
+      sleep 0.1
+    done
+    fail "$1 : l'écouteur 127.0.0.1:$q tourne encore"
+  }
+  # Chaque fuite, seule : la box, le PC sur le pont (le vrai écouteur), l'IPv6 ; l'écouteur est arrêté.
+  for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-127.0.0.1:(PC, réseau local)" "ouvert-ipv6:joint deb.debian.org:80 en IPv6"; do
     remise
-    touch "$ST/vms/build" "$ST/${c%%:*}"
+    touch "$ST/${c%%:*}"
     installeur image
     attendu_code 1 "image, ${c%%:*}"
     contient "$SORTIE" "${c#*:}" "image, ${c%%:*}"
     [ ! -e "$ST/outils" ] && [ ! -e "$ST/image" ] || fail "image : outils posés ou image publiée malgré ${c%%:*}"
+    ecoute_fermee "image, ${c%%:*}"
   done
+  # Une adresse du pont où l'écouteur ne peut pas s'ouvrir : pas d'essai vide, refus.
+  remise
+  echo 10.20.30.1 > "$ST/pont"
+  installeur image
+  attendu_code 1 "image, écouteur impossible"
+  contient "$SORTIE" "écouteur impossible sur 10.20.30.1" "image, écouteur impossible"
+  [ ! -e "$ST/outils" ] || fail "image : outils posés sans preuve de 10/8"
   remise
   # Un modèle resté d'un essai : supprimé, jamais réutilisé.
-  touch "$ST/vms/ci-modele" "$ST/vms/build"
+  touch "$ST/vms/ci-modele"
   installeur image
   attendu_code 0 "image"
   contient "$SORTIE" "ancien modèle ci-modele supprimé" "image"
-  contient "$SORTIE" "pas la box (192.168.1.254 : 53, 80, 443), ni le PC (10.20.30.1 : 22, 22022), ni build (10.20.30.7), ni l'IPv6" "image"
+  contient "$SORTIE" "pas la box (192.168.1.254 : 53, 80, 443), ni le PC (127.0.0.1:" "image"
+  contient "$SORTIE" ", qui répond au PC), ni l'IPv6" "image"
+  grep -qE "^incus exec ci-modele -- timeout 4 bash -c .* sh 127\.0\.0\.1 [0-9]+\$" "$ST/appels.log" || fail "image : l'écouteur du pont n'a pas été essayé depuis le modèle"
+  ecoute_fermee "image"
   grep -q '^incus network acl create ci-sortie' "$ST/appels.log" && cmp -s "$ST/acl-ci-sortie" deploy/pc-ci/ci-sortie.yaml ||
     fail "image : l'ACL ci-sortie doit être créée depuis ci-sortie.yaml"
   ! grep -q 'build-sortie' "$ST/appels.log" || fail "image : build-sortie (l'ACL de build) ne doit pas être touchée"
@@ -2883,7 +2903,7 @@ EOF
   attendu_code 0 "retirer"
   [ ! -e "$ST/image" ] && [ ! -e "$ST/vms/ci-job-1-0000abcd" ] && [ ! -e "$ST/acl-ci-sortie" ] && [ -e "$ST/vms/build" ] ||
     fail "retirer : image, machines de job et ACL ci-sortie supprimées, build gardé"
-  ok "image : ACL ci-sortie posée depuis le dépôt (remise à chaque relance, build-sortie intacte) ; box, PC, build ou IPv6 joignables refusés ; modèle neuf, runner vérifié, garde et service à root, machine-id vidé, publiée ; retirer ne touche qu'à la CI"
+  ok "image : ACL ci-sortie posée depuis le dépôt (remise à chaque relance, build-sortie intacte) ; box, PC sur le pont (vrai écouteur, arrêté ensuite, refus s'il ne s'ouvre pas) ou IPv6 joignables refusés ; modèle neuf, runner vérifié, garde et service à root, machine-id vidé, publiée ; retirer ne touche qu'à la CI"
 
   # ======== ci-pilote : un tour à la fois.
   remise
@@ -2971,11 +2991,10 @@ EOF
   contient "$SORTIE" "HTTP 500 (machine gardée)" "pilote, GitHub en erreur"
   ok "pilote : runner inconnu de GitHub (404) ou hors ligne passé 10 min : machine supprimée tout de suite (delete -f) ; hors ligne au démarrage ou GitHub en erreur : gardée"
 
-  # Refus : box, PC, build ou IPv6 joignables, GitHub refuse, réponse piégée.
-  for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-10.20.30.1:joint 10.20.30.1:22 (PC, réseau local)" \
-    "ouvert-10.20.30.7:joint 10.20.30.7:22 (build, réseau local)" "ouvert-ipv6:joint deb.debian.org:80 en IPv6"; do
+  # Refus : box ou IPv6 joignables, GitHub refuse, réponse piégée.
+  for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-ipv6:joint deb.debian.org:80 en IPv6"; do
     remise
-    touch "$ST/vms/build" "$ST/${c%%:*}"
+    touch "$ST/${c%%:*}"
     pilote
     attendu_code 1 "pilote, ${c%%:*}"
     contient "$SORTIE" "${c#*:}" "pilote, ${c%%:*}"
@@ -2993,7 +3012,7 @@ EOF
   attendu_code 1 "pilote, réponse piégée"
   contient "$SORTIE" "réponse illisible" "pilote, réponse piégée"
   [ "$(machines)" = 0 ] && [ -z "$(ls "$EP")" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
-  ok "pilote : box, PC sur le pont, build ou IPv6 joignables (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
+  ok "pilote : box ou IPv6 joignables (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
 
   # ======== Le garde de chaque job : seule la branche v1 de moreauremi/dashu passe (push, workflow_dispatch, schedule).
   local r
