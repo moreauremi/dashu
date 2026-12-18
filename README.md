@@ -1361,7 +1361,23 @@ Les trois gestes de Rémi, dans cet ordre :
    - *Subscribe to events* : rien ; *Where can this GitHub App be installed?* › **Only on this account** ; **Create GitHub App**.
    - Sur la page de l'App : note l'**App ID** (un nombre, en haut) ; *Private keys* › **Generate a private key** : le navigateur télécharge `dashu-ci-pc-moreauremi.<date>.private-key.pem` dans `~/Téléchargements` (n'y touche pas : la commande le chiffre puis l'efface).
    - Menu de gauche › **Install App** › *Install* à côté de `moreauremi` › **Only select repositories** › `dashu` › **Install**.
-2. **La règle Tailscale** (login.tailscale.com › **Access controls**, éditeur JSON) : ajoute `"tag:pc-gaming": ["autogroup:admin"]` dans le bloc `tagOwners` existant (il contient déjà `tag:atelier`), puis **Save**. Rien d'autre : la règle posée pour l'atelier (« Règle d'accès Tailscale ») donne déjà à tes appareils (`autogroup:member`) l'accès à tout le tailnet, et **ne donne à `tag:atelier` que la mémoire, dashu et le portfolio** : l'atelier ne joint pas `pc-gaming` par Tailscale (il passe par le réseau local, pour `build` seulement). Aucune règle n'a `tag:pc-gaming` pour source : le PC ne joint rien sur le tailnet. Sans cette ligne, `tailscale up` refuse l'étiquette et la commande s'arrête là.
+2. **La règle Tailscale** (login.tailscale.com › **Access controls**, éditeur JSON). La politique entière doit être celle-ci (les adresses de `hosts` sont celles que tu as déjà, celles qu'affiche `creer.sh`) ; par rapport à la règle de l'atelier (« Règle d'accès Tailscale »), seules changent la ligne `tag:pc-gaming` de `tagOwners` et la deuxième règle de `acls` :
+
+   ```json
+   "tagOwners": { "tag:atelier": ["autogroup:admin"], "tag:pc-gaming": ["autogroup:admin"] },
+   "hosts": {
+     "dashu": "100.x.y.z",
+     "memoire": "100.x.y.z",
+     "portfolio": "100.x.y.z"
+   },
+   "acls": [
+     { "action": "accept", "src": ["autogroup:member"], "dst": ["*:*"] },
+     { "action": "accept", "src": ["autogroup:member"], "dst": ["tag:pc-gaming:3389"] },
+     { "action": "accept", "src": ["tag:atelier"], "dst": ["memoire:443", "memoire:22", "dashu:22", "portfolio:22"] }
+   ]
+   ```
+
+   **Save**. Ce qu'elle garantit : tes appareils (`autogroup:member`) joignent le PC ; **aucune règle n'a `tag:pc-gaming` pour source**, donc le PC (et toute session qui y tourne : le réseau ne distingue pas les utilisateurs) ne joint rien sur le tailnet ; `tag:atelier` ne joint que la mémoire, dashu et le portfolio, jamais `tag:pc-gaming` (l'atelier passe par le réseau local, pour `build` seulement). La première règle (`*:*`, posée pour l'atelier) laisse déjà tes appareils joindre tous les ports du PC : la deuxième dit l'intention et reste juste si tu restreins un jour la première ; dans les faits, seul 3389 répond, le pare-feu du PC n'ouvrant que lui sur `tailscale0`. N'ajoute jamais une règle `"src": ["*"]` ni `"src": ["tag:pc-gaming"]`. **La commande le prouve** : après `tailscale up`, elle exige que l'atelier (`100.76.232.27`, port 22) et la mémoire (port 443) n'arrivent pas à répondre au PC : la connexion doit expirer, puisque la règle jette le paquet ; une connexion ouverte ou refusée prouve que le chemin existe, et la commande s'arrête. Sans la ligne `tagOwners`, `tailscale up` refuse l'étiquette et la commande s'arrête aussi.
 
 **b. La commande unique**, **sous ton compte (`astro_station`), sans `sudo`**, avec `C` = le commit relu de `v1` que Claude te donne. D'abord, ouvre `https://github.com/moreauremi/dashu/commit/<C>` : la page doit montrer la branche **`v1`**, et **pas** le bandeau « This commit does not belong to any branch on this repository » (un commit de fork ; arrête-toi et dis-le à Claude). Ensuite, de préférence après un redémarrage, depuis une console texte (Ctrl+Alt+F3, connexion sous `astro_station`) plutôt que depuis le bureau (une extension GNOME ou un profil de terminal piégé ne s'interpose pas) :
 

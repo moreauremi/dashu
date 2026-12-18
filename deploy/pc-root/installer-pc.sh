@@ -45,6 +45,8 @@ LIB="$R/usr/local/lib/pc-root"
 REGLE='claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root'
 ZONE=pc-tailscale
 TS_DEPOT=https://pkgs.tailscale.com/stable/fedora
+# L'adresse Tailscale de l'atelier (fixe) : le PC ne doit pas la joindre.
+ATELIER_TS=100.76.232.27
 HR="$R/home/$REMI"
 HC="$R/home/$SESSION"
 ALERTES=0
@@ -341,6 +343,30 @@ tailscale_poser() {
   dit "Tailscale : pc-gaming, tag:pc-gaming ; ni SSH, ni exit node, ni routes"
 }
 
+# injoignable <ip> <port> : vrai seulement si la connexion expire (paquet jeté par la
+# règle du tailnet). « Refusée » (rien n'écoute, mais le chemin existe) ou ouverte : faux.
+injoignable() {
+  local c=0
+  # shellcheck disable=SC2016 # les $ sont ceux du bash lancé par timeout
+  timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$1" "$2" 2>/dev/null || c=$?
+  [ "$c" = 124 ]
+}
+
+# La règle du tailnet, prouvée depuis le PC : ni l'atelier, ni la mémoire (une session
+# du PC détournée ne doit rien joindre sur le tailnet ; le réseau ne distingue pas claude).
+verifier_tailnet() {
+  local m
+  injoignable "$ATELIER_TS" 22 ||
+    erreur "le PC joint l'atelier ($ATELIER_TS) par Tailscale : corrige la règle d'accès (README, geste a), puis relance."
+  m="$(tailscale status --json 2>/dev/null | jq -r '[.Peer[]? | select(.HostName == "memoire") | .TailscaleIPs[0]] | first // empty')"
+  if [ -n "$m" ]; then
+    injoignable "$m" 443 || erreur "le PC joint la mémoire ($m) par Tailscale : corrige la règle d'accès (README, geste a), puis relance."
+    dit "tailnet : ni l'atelier ($ATELIER_TS:22) ni la mémoire ($m:443) ne répondent au PC"
+  else
+    dit "tailnet : l'atelier ($ATELIER_TS:22) ne répond pas au PC ; la mémoire lui est invisible"
+  fi
+}
+
 rdp_poser() {
   local d u p p2
   command -v grdctl >/dev/null 2>&1 || dnf -y install gnome-remote-desktop >/dev/null || erreur "gnome-remote-desktop ne s'installe pas."
@@ -434,6 +460,7 @@ racine() {
   ranger_cle "$pem" "$app"
   noter_atelier "$ip"
   tailscale_poser
+  verifier_tailnet
   rdp_poser
   pare_feu
   echo

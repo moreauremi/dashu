@@ -3093,6 +3093,7 @@ EOF
     '« This commit does not belong to any branch on this repository »' \
     '*GitHub App name* : `dashu-ci-pc-moreauremi`' '*Homepage URL* : `https://dashu.dev`' '**Active : décoché**' '**Administration : Read and write**' \
     '**Only on this account**' '**Generate a private key**' '**Only select repositories** › `dashu`' '"tag:pc-gaming": ["autogroup:admin"]' \
+    '{ "action": "accept", "src": ["autogroup:member"], "dst": ["tag:pc-gaming:3389"] }' '**La commande le prouve**' \
     "**D'ici là, \`maj\` est refusé à \`claude\`**" '**Le `/login` sous `claude` est évité**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
     '`sudo pc-root image`' '`sudo pc-root pilote-installer`' '`sudo pc-root build-poser-cle' '`Bash(tailscale *)`'; do
     grep -qF -- "$f" README.md || fail "README, séance unique du PC : « $f » manque"
@@ -3210,6 +3211,10 @@ case "$n" in
   curl) for a; do [ "${p:-}" != -o ] || echo "CLE PUBLIQUE" > "$a"; p="$a"; done ;;
   gpg) echo "fpr:::::::::0123456789ABCDEF0123456789ABCDEF01234567:" ;;
   systemctl | journalctl) ;;
+  # La sonde du tailnet : « joignable-<ip> » contient ouvert ou refuse ; sinon le paquet est jeté (délai).
+  timeout)
+    eval "c=\${$(($# - 1))}"
+    case "$(cat "$ST/joignable-$c" 2> /dev/null)" in ouvert) exit 0 ;; refuse) exit 1 ;; *) exit 124 ;; esac ;;
   grdctl) [ "$*" != "--system rdp set-credentials" ] || cat > "$ST/grd-entree" ;;
   firewall-cmd)
     case "$*" in
@@ -3224,7 +3229,7 @@ case "$n" in
 esac
 EOF
   chmod 755 "$FAUX/outil"
-  for c in id sudo crontab rpm incus useradd loginctl runuser ps pgrep getent chown visudo systemd-creds shred dnf curl gpg \
+  for c in id sudo crontab rpm incus useradd loginctl runuser ps pgrep getent chown visudo systemd-creds shred dnf curl gpg timeout \
     systemctl journalctl grdctl firewall-cmd; do
     ln -s outil "$FAUX/$c"
   done
@@ -3233,7 +3238,7 @@ EOF
 echo "tailscale \$*" >> "$ST/appels.log"
 case "\$1" in
   up) touch "$ST/ts-relie" ;;
-  status) if [ -e "$ST/ts-relie" ]; then echo '{"BackendState":"Running","Self":{"Tags":["tag:pc-gaming"]}}'; else echo '{"BackendState":"NeedsLogin"}'; fi ;;
+  status) if [ -e "$ST/ts-relie" ]; then echo '{"BackendState":"Running","Self":{"Tags":["tag:pc-gaming"]},"Peer":{"k1":{"HostName":"iphone","TailscaleIPs":["100.64.0.9"]},"k2":{"HostName":"memoire","TailscaleIPs":["100.64.0.5"]}}}'; else echo '{"BackendState":"NeedsLogin"}'; fi ;;
 esac
 EOF
   chmod 755 "$FAUX/tailscale.apres"
@@ -3532,6 +3537,8 @@ $R/usr/local/lib/pc-root
   attendu_code 0 "installer-pc, relance"
   contient "$SORTIE" "migration de la session vers claude : déjà faite" "installer-pc, relance"
   contient "$SORTIE" "Tailscale : déjà relié" "installer-pc, relance"
+  contient "$SORTIE" "tailnet : ni l'atelier (100.76.232.27:22) ni la mémoire (100.64.0.5:443) ne répondent au PC" "installer-pc, tailnet"
+  grep -qx 'timeout 5 bash -c exec 3<>"/dev/tcp/$1/$2" sh 100.76.232.27 22' "$ST/appels.log" || fail "installer-pc : l'atelier n'a pas été sondé"
   [ "$(grep -c '^useradd\|^tailscale up\|^systemd-creds' "$ST/appels.log")" = 0 ] || fail "installer-pc, relance : refait"
   [ "$(cat "$ST/grd-entree")" = "gnome
 mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par l'entrée de grdctl"
@@ -3550,7 +3557,18 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   ! grep -q 'zone=pc-tailscale --add-rich-rule' "$ST/appels-fw" || fail "installer-pc : 3389 refusé aussi sur tailscale0"
   contient "$SORTIE" "zone FedoraWorkstation : la plage 1025-65535/tcp contient 3389" "installer-pc : plage de FedoraWorkstation"
   ok "installer-pc, RDP : identifiants par l'entrée de grdctl, jamais en argument, à l'écran ni dans un fichier ; 3389 sur tailscale0 seul (zone dédiée), refusé avant la plage 1025-65535 de FedoraWorkstation"
-  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié) et mots de passe RDP différents arrêtent ; relance sans rien refaire"
+  # Le PC joint l'atelier (ouvert ou refusé : le chemin existe) ou la mémoire : arrêt avant le RDP.
+  for c in "100.76.232.27 ouvert" "100.76.232.27 refuse" "100.64.0.5 ouvert"; do
+    echo "${c#* }" > "$ST/joignable-${c% *}"
+    printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
+    : > "$ST/appels.log"
+    pc2 deja
+    attendu_code 1 "installer-pc, tailnet ouvert ($c)"
+    contient "$SORTIE" "par Tailscale : corrige la règle d'accès" "installer-pc, tailnet ouvert ($c)"
+    ! grep -q '^grdctl' "$ST/appels.log" || fail "installer-pc : RDP posé alors que le PC joint le tailnet ($c)"
+    rm "$ST/joignable-${c% *}"
+  done
+  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié) et mots de passe RDP différents arrêtent ; relance sans rien refaire ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
 }
 
 # ====================================================================
