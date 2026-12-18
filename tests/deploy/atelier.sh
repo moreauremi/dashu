@@ -2644,200 +2644,247 @@ EOF
 }
 
 # ====================================================================
-# Section : pc-ci (la machine « ci » du PC : le runner GitHub Actions)
+# Section : pc-ci (la CI sur le PC : image ci-base, pilote des runners éphémères)
 # ====================================================================
 
 section_pc_ci() {
-  local T P ST FAUX JETON c d e code
-  etape "pc-ci : installer-ci.sh (faux incus), jeton jamais en argument ni affiché"
+  local T P ST FAUX EP JETON c d e code nom id f
+  etape "pc-ci : image ci-base, pilote des runners éphémères (faux incus, faux GitHub), garde des jobs, workflows"
   T="$(nouveau_tmp)"
   T="$(cd "$T" && /bin/pwd -P)"
   P="$T/pc"
   ST="$T/etat"
   FAUX="$T/faux"
-  mkdir -p "$P" "$ST" "$FAUX"
-  JETON="AbCdEf0123456789ZyXwVu9876543210"
-  printf '%s\n' "$JETON" > "$T/tty"
-  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^TTY=.*#TTY=$T/tty#" \
-    deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
-  cp deploy/pc-ci/debut-job.sh "$P/debut-job.sh"
+  EP="$T/etat-pilote"
+  mkdir -p "$P" "$ST/vms" "$FAUX" "$EP" "$T/creds"
+  JETON="github_pat_11ABCDEFG0abcdefghijKLMNOPQRSTuvwxyz0123456789_xyz"
+  cp deploy/pc-ci/debut-job.sh deploy/pc-ci/ci-runner.service deploy/pc-ci/ci-runner.path "$P/"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^CURL=.*#CURL=$FAUX/curl#" \
+    deploy/pc-ci/ci-pilote > "$P/ci-pilote"
   printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
   cat > "$FAUX/incus" << 'EOF'
 #!/usr/bin/env bash
 ST="@ST@"
 echo "incus $*" >> "$ST/appels.log"
 case "$1" in
-  info) [ -e "$ST/existe" ] || exit 1
-    # Incus répond dans la langue de LC_ALL : le script doit forcer C.
-    if [ "${LC_ALL:-}" != C ]; then echo "État : RUNNING"
-    elif [ -e "$ST/arretee" ]; then echo "Status: STOPPED"; else echo "Status: RUNNING"; fi ;;
+  info) [ -e "$ST/vms/$2" ] || exit 1
+    # Incus répond dans la langue de LC_ALL : les scripts doivent forcer C.
+    if [ "${LC_ALL:-}" != C ]; then echo "État : RUNNING"; else echo "Status: RUNNING"; fi ;;
   network) [ ! -e "$ST/sans-acl" ] || exit 1 ;;
-  init) touch "$ST/existe" ;;
-  start) rm -f "$ST/arretee" ;;
-  delete) rm -f "$ST/existe" "$ST/outils" "$ST/runner-pose" "$ST/enregistre" "$ST/service" "$ST/garde" "$ST/garde-env" ;;
-  file) touch "$ST/garde" ;;
+  launch) [ ! -e "$ST/launch-refuse" ] || exit 1
+    touch "$ST/vms/$3" ;;
+  list) [ "${LC_ALL:-}" = C ] || exit 3
+    ls "$ST/vms" | grep "^$6" || true ;;
+  delete) shift
+    [ "$1" != -f ] || shift
+    rm -f "$ST/vms/$1" ;;
+  publish) touch "$ST/image" ;;
+  image) case "$2" in delete) rm -f "$ST/image" ;; info) [ -e "$ST/image" ] || exit 1 ;; esac ;;
   exec)
+    vm="$2"
     shift 3
-    if [ "$1" = runuser ]; then shift 4; fi
     case "$1" in
       getent) exit 0 ;;
       # Essai de connexion (bash /dev/tcp) : Internet passe ; la box seulement si lan-ouvert.
       timeout) case "$7" in deb.debian.org) exit 0 ;; *) [ -e "$ST/lan-ouvert" ] || exit 1 ;; esac ;;
-      test) case "$2$3" in
-        -x*config.sh) [ -e "$ST/runner-pose" ] || exit 1 ;;
-        -e*.runner) [ -e "$ST/enregistre" ] || exit 1 ;;
-        -x*debut-job.sh) [ -e "$ST/garde" ] || exit 1 ;;
-        esac ;;
       sh) case "$3" in
-        *"tar xzf"*) [ ! -e "$ST/runner-refuse" ] || exit 1; touch "$ST/runner-pose" ;;
-        *"grep -qxF"*) [ -e "$ST/garde-env" ] || exit 1 ;;
-        *'>>"$1/.env"'*) [ "$6" = ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh ] && touch "$ST/garde-env" ;;
-        *"svc.sh"*) touch "$ST/service" ;;
+        *"/run/ci/jit"*) cat > "$ST/jit-$vm" ;;
+        *"tar xzf"*) [ ! -e "$ST/runner-refuse" ] || exit 1 ;;
+        *machine-id*) touch "$ST/machine-id-vide" ;;
         *apt-get*) touch "$ST/outils" ;;
         esac ;;
-      bash) cat > "$ST/entree-recue"; [ ! -e "$ST/config-refuse" ] || exit 1; touch "$ST/enregistre" ;;
-      systemctl) [ -e "$ST/service" ] || exit 1 ;;
-      df) printf 'Avail\n 41G\n' ;;
     esac ;;
 esac
 exit 0
 EOF
-  sed -i -e "s#@ST@#$ST#" "$FAUX/incus"
-  chmod +x "$FAUX/incus" "$FAUX/ip" "$P/installer-ci.sh"
+  # Faux GitHub : generate-jitconfig rend un runner (id croissant) ; DELETE rend code-delete (204).
+  cat > "$FAUX/curl" << 'EOF'
+#!/usr/bin/env bash
+ST="@ST@"
+echo "curl $*" >> "$ST/curl.log"
+m="" o="" url=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -X) m="$2"; shift ;;
+    -o) o="$2"; shift ;;
+    -H | -w | --max-time | --data | --config) shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
+  shift
+done
+sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p' > "$ST/jeton-vu"
+case "$m $url" in
+  "POST https://api.github.com/repos/moreauremi/dashu/actions/runners/generate-jitconfig")
+    n=$(($(cat "$ST/id" 2> /dev/null || echo 100) + 1))
+    echo "$n" > "$ST/id"
+    if [ -e "$ST/reponse-piegee" ]; then printf '{"runner":{"id":"1;id"},"encoded_jit_config":"x y"}' > "$o"
+    else printf '{"runner":{"id":%s},"encoded_jit_config":"Q09ORklH%s=="}' "$n" "$n" > "$o"; fi
+    printf '%s' "$(cat "$ST/code-post" 2> /dev/null || echo 201)" ;;
+  "DELETE https://api.github.com/repos/moreauremi/dashu/actions/runners/"*)
+    echo "${url##*/}" >> "$ST/retires"
+    : > "$o"
+    printf '%s' "$(cat "$ST/code-delete" 2> /dev/null || echo 204)" ;;
+  *) printf 404 ;;
+esac
+EOF
+  sed -i -e "s#@ST@#$ST#" "$FAUX/incus" "$FAUX/curl"
+  chmod +x "$FAUX/incus" "$FAUX/curl" "$FAUX/ip" "$P/installer-ci.sh" "$P/ci-pilote"
   # Un PC en français.
   installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-ci.sh" "$@"; }
-  nb_appels() { grep -c -- "$1" "$ST/appels.log" 2> /dev/null || true; }
+  pilote() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" bash "$P/ci-pilote" tour; }
+  nb() { grep -c -- "$1" "$2" 2> /dev/null || true; }
+  machines() { find "$ST/vms" -name 'ci-job-*' | wc -l | tr -d ' '; }
+  remise() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$EP"; }
 
-  # Formes inconnues : aucun appel à incus.
-  for c in "" nimporte "installer x" "enregistrer x" "retirer x"; do
-    # shellcheck disable=SC2086 # « installer x » = deux mots
+  # ======== installer-ci.sh : l'image ci-base.
+  for c in "" nimporte "image x" installer enregistrer; do
+    # shellcheck disable=SC2086 # « image x » = deux mots
     installeur $c
-    attendu_code 1 "forme « $c »"
-    contient "$SORTIE" "usage" "forme « $c »"
+    attendu_code 1 "installer-ci « $c »"
+    contient "$SORTIE" "usage" "installer-ci « $c »"
   done
-  [ ! -e "$ST/appels.log" ] || fail "formes refusées : incus lancé"
-  # L'ACL de sortie manque : la machine n'est pas créée.
+  [ ! -e "$ST/appels.log" ] || fail "installer-ci : formes refusées, incus lancé"
   touch "$ST/sans-acl"
-  installeur installer
-  attendu_code 1 "installer sans ACL"
-  contient "$SORTIE" "ACL build-sortie n'existe pas" "installer sans ACL"
-  ! grep -q '^incus init' "$ST/appels.log" || fail "installer : machine créée sans ACL"
+  installeur image
+  attendu_code 1 "image sans ACL"
+  contient "$SORTIE" "ACL build-sortie n'existe pas" "image sans ACL"
+  ! grep -q '^incus launch' "$ST/appels.log" || fail "image : machine lancée sans ACL"
   rm -f "$ST/sans-acl"
-  # Une machine qui joint la box : rien n'est installé, aucun jeton demandé.
-  touch "$ST/existe" "$ST/lan-ouvert" "$ST/runner-pose"
-  installeur installer
-  attendu_code 1 "installer, réseau local joignable"
-  contient "$SORTIE" "joint 192.168.1.254:53 (réseau local)" "installer, réseau local joignable"
-  [ ! -e "$ST/outils" ] && ! grep -q 'tar xzf' "$ST/appels.log" || fail "installer : quelque chose est posé malgré le réseau local joignable"
-  installeur enregistrer
-  attendu_code 1 "enregistrer, réseau local joignable"
-  [ ! -e "$ST/enregistre" ] || fail "enregistrer : relié à GitHub malgré le réseau local joignable"
-  rm -f "$ST/existe" "$ST/lan-ouvert" "$ST/runner-pose" "$ST/outils" "$ST/appels.log"
-  ok "formes inconnues, ACL absente, réseau local joignable : refusés, rien n'est posé ni enregistré"
-
-  # Premier passage : machine créée (VM, ACL, plafonds), outils, runner. Second : rien n'est refait.
-  installeur installer
-  attendu_code 0 "installer"
-  contient "$SORTIE" "pas la box (192.168.1.254" "installer"
-  contient "$SORTIE" "runner 2.339.1 posé" "installer"
-  [ "$(nb_appels '^incus init images:debian/13 ci --vm .*limits.cpu=6 .*limits.memory=12GiB .*boot.autostart=true .*root,size=60GiB .*eth0,security.acls=build-sortie')" = 1 ] ||
-    fail "installer : machine attendue non créée : $(cat "$ST/appels.log")"
-  [ -e "$ST/outils" ] && [ -e "$ST/runner-pose" ] || fail "installer : outils ou runner non posés"
-  # Le runner est vérifié par son empreinte avant d'être ouvert, sur la version posée dans la commande.
-  grep -q 'sha256sum -c' "$ST/appels.log" && grep -q '54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f' "$ST/appels.log" ||
-    fail "installer : empreinte du runner non vérifiée"
-  grep -q 'actions-runner-linux-x64-2.339.1.tar.gz' "$ST/appels.log" || fail "installer : version du runner inattendue"
-  # Pas de relation avec GitHub tant que « enregistrer » n'a pas tourné.
-  [ ! -e "$ST/enregistre" ] && [ ! -e "$ST/service" ] || fail "installer : le runner est relié à GitHub sans jeton"
-  installeur installer
-  attendu_code 0 "installer, relance"
-  [ "$(nb_appels '^incus init')" = 1 ] && [ "$(nb_appels 'tar xzf')" = 1 ] || fail "installer, relance : machine ou runner refaits"
-  contient "$SORTIE" "machine ci : déjà fait" "installer, relance"
-  contient "$SORTIE" "runner : déjà fait" "installer, relance"
-  # Arrêtée, elle est redémarrée.
-  touch "$ST/arretee"
-  installeur installer
-  attendu_code 0 "installer, machine arrêtée"
-  contient "$SORTIE" "machine ci démarrée" "installer, machine arrêtée"
-  ok "installer : VM créée avec ses plafonds et l'ACL, outils, runner vérifié par son empreinte ; relance : rien n'est refait"
-
-  # enregistrer : sans terminal, jeton mal formé ou refusé par GitHub : rien n'est enregistré.
-  sed -i "s#^TTY=.*#TTY=$T/absent#" "$P/installer-ci.sh"
-  installeur enregistrer
-  attendu_code 1 "enregistrer sans terminal"
-  contient "$SORTIE" "pas de terminal" "enregistrer sans terminal"
-  sed -i "s#^TTY=.*#TTY=$T/tty#" "$P/installer-ci.sh"
-  for c in "court" "$JETON; id" "$JETON$JETON$JETON" 'AAAA BBBB CCCC DDDD EEEE FFFF' ""; do
-    printf '%s\n' "$c" > "$T/tty"
-    installeur enregistrer
-    attendu_code 1 "jeton « ${c:0:12} »"
-    contient "$SORTIE" "jeton refusé" "jeton « ${c:0:12} »"
-  done
-  [ ! -e "$ST/enregistre" ] || fail "enregistrer : un jeton mal formé est parti"
-  printf '%s\n' "$JETON" > "$T/tty"
-  touch "$ST/config-refuse"
-  installeur enregistrer
-  attendu_code 1 "enregistrer, jeton refusé"
-  contient "$SORTIE" "config.sh a refusé" "enregistrer, jeton refusé"
-  rm -f "$ST/config-refuse"
-  # Le bon jeton : relie le runner, lance le service. Il n'est ni dans un argument, ni dans la sortie.
-  installeur enregistrer
-  attendu_code 0 "enregistrer"
-  [ "$(cat "$ST/entree-recue")" = "$JETON" ] || fail "enregistrer : le jeton n'a pas atteint l'entrée de config.sh"
-  [ -e "$ST/enregistre" ] && [ -e "$ST/service" ] || fail "enregistrer : runner ou service manquant"
-  [ -e "$ST/garde-env" ] || fail "enregistrer : le garde des jobs n'est pas déclaré au runner (.env)"
-  grep -qE '^incus file push .*/debut-job\.sh ci/usr/local/lib/pc-ci/debut-job\.sh .*--uid 0 --gid 0 --mode 755' "$ST/appels.log" ||
-    fail "installer : le garde doit être posé à root : $(cat "$ST/appels.log")"
-  ! grep -qF -- "$JETON" "$ST/appels.log" || fail "enregistrer : le jeton est dans un argument d'incus : $(cat "$ST/appels.log")"
-  absent "$SORTIE" "$JETON" "enregistrer"
-  grep -qF -- 'ACTIONS_RUNNER_INPUT_TOKEN' "$ST/appels.log" && ! grep -qE -- '--token' "$ST/appels.log" || fail "enregistrer : le jeton doit passer par la variable du runner, jamais par --token"
-  grep -qF -- 'bash /home/runner/actions-runner https://github.com/moreauremi/dashu pc-ci pc-ci' "$ST/appels.log" || fail "enregistrer : dépôt, nom et étiquette attendus"
-  contient "$SORTIE" "runner pc-ci enregistré sur https://github.com/moreauremi/dashu (étiquette pc-ci)" "enregistrer"
-  contient "$SORTIE" "service actif" "enregistrer"
-  # Relance : déjà enregistré, aucun jeton redemandé (le fichier du « terminal » est vide).
-  : > "$T/tty"
-  installeur enregistrer
-  attendu_code 0 "enregistrer, relance"
-  contient "$SORTIE" "déjà enregistré" "enregistrer, relance"
-  ok "enregistrer : sans terminal ou jeton mal formé, refusé ; le jeton atteint config.sh par l'entrée standard et sa variable, jamais par un argument ni à l'écran ; relance sans jeton"
-
-  # etat, retirer.
+  touch "$ST/lan-ouvert"
+  installeur image
+  attendu_code 1 "image, réseau local joignable"
+  contient "$SORTIE" "joint 192.168.1.254:53 (réseau local)" "image, réseau local joignable"
+  [ ! -e "$ST/outils" ] && [ ! -e "$ST/image" ] || fail "image : outils posés ou image publiée malgré le réseau local joignable"
+  remise
+  # Un modèle resté d'un essai : supprimé, jamais réutilisé.
+  touch "$ST/vms/ci-modele"
+  installeur image
+  attendu_code 0 "image"
+  contient "$SORTIE" "ancien modèle ci-modele supprimé" "image"
+  contient "$SORTIE" "pas la box (192.168.1.254" "image"
+  grep -qE '^incus launch images:debian/13 ci-modele --vm .*eth0,security\.acls=build-sortie' "$ST/appels.log" || fail "image : modèle attendu non lancé : $(cat "$ST/appels.log")"
+  grep -q 'sha256sum -c' "$ST/appels.log" && grep -q '54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f' "$ST/appels.log" &&
+    grep -q 'actions-runner-linux-x64-2.339.1.tar.gz' "$ST/appels.log" || fail "image : runner non vérifié par son empreinte"
+  grep -qE '^incus file push .*/debut-job\.sh ci-modele/usr/local/lib/pc-ci/debut-job\.sh .*--uid 0 --gid 0 --mode 755' "$ST/appels.log" &&
+    grep -qE '^incus file push .*/ci-runner\.service ci-modele/etc/systemd/system/ci-runner\.service --uid 0 --gid 0 --mode 644' "$ST/appels.log" &&
+    grep -qE '^incus file push .*/ci-runner\.path ci-modele/etc/systemd/system/ci-runner\.path --uid 0 --gid 0 --mode 644' "$ST/appels.log" ||
+    fail "image : garde et service du runner doivent être posés à root : $(cat "$ST/appels.log")"
+  [ -e "$ST/machine-id-vide" ] || fail "image : machine-id non vidé (deux machines auraient le même bail DHCP)"
+  grep -q '^incus publish ci-modele --alias ci-base' "$ST/appels.log" && [ -e "$ST/image" ] && [ ! -e "$ST/vms/ci-modele" ] ||
+    fail "image : publiée sous ci-base, modèle supprimé attendus"
   installeur etat
-  attendu_code 0 "etat"
-  contient "$SORTIE" "runner : enregistré" "etat"
-  contient "$SORTIE" "service du runner : actif" "etat"
+  contient "$SORTIE" "image ci-base : présente" "etat"
+  touch "$ST/vms/ci-job-1-0000abcd" "$ST/vms/build"
   installeur retirer
   attendu_code 0 "retirer"
-  [ ! -e "$ST/existe" ] || fail "retirer : la machine est encore là"
-  contient "$SORTIE" "supprimer le runner" "retirer"
-  installeur etat
-  contient "$SORTIE" "absente" "etat, machine absente"
-  installeur retirer
-  attendu_code 0 "retirer, relance"
-  contient "$SORTIE" "déjà absente" "retirer, relance"
-  ok "etat, retirer : état lu, machine supprimée, relance sans effet"
+  [ ! -e "$ST/image" ] && [ ! -e "$ST/vms/ci-job-1-0000abcd" ] && [ -e "$ST/vms/build" ] || fail "retirer : image et machines de job supprimées, build gardé"
+  ok "image : ACL absente ou réseau local joignable refusés ; modèle neuf, runner vérifié, garde et service à root, machine-id vidé, publiée ; retirer ne touche qu'à la CI"
 
-  # -------- Le garde de chaque job : seuls push et workflow_dispatch de moreauremi/dashu passent.
-  for c in "moreauremi/dashu:push:0" "moreauremi/dashu:workflow_dispatch:0" "moreauremi/dashu:pull_request:1" \
-    "moreauremi/dashu:pull_request_target:1" "moreauremi/dashu:workflow_run:1" "moreauremi/dashu:issue_comment:1" \
-    "pirate/dashu:push:1" "moreauremi/dashu-fork:push:1" ":push:1" "moreauremi/dashu::1" "::1"; do
+  # ======== ci-pilote : un tour à la fois.
+  remise
+  executer bash "$P/ci-pilote" nimporte
+  attendu_code 1 "pilote, forme inconnue"
+  pilote
+  attendu_code 1 "pilote sans jeton"
+  contient "$SORTIE" "jeton absent" "pilote sans jeton"
+  printf 'ghp_classique0123456789abcdefghijklmnop\n' > "$T/creds/github"
+  pilote
+  attendu_code 1 "pilote, jeton classique"
+  contient "$SORTIE" "jeton illisible" "pilote, jeton classique"
+  ! grep -q '^incus launch' "$ST/appels.log" || fail "pilote : machine lancée sans jeton valable"
+  printf '%s\n' "$JETON" > "$T/creds/github"
+
+  # Premier tour : deux runners juste à temps, deux machines éphémères isolées.
+  pilote
+  attendu_code 0 "pilote"
+  [ "$(machines)" = 2 ] && [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 2 ] || fail "pilote : 2 machines et 2 runners attendus : $SORTIE"
+  [ "$(cat "$ST/jeton-vu")" = "$JETON" ] || fail "pilote : le jeton n'a pas atteint GitHub par la configuration de curl"
+  ! grep -qF -- "$JETON" "$ST/curl.log" "$ST/appels.log" || fail "pilote : le jeton est dans un argument"
+  grep -q -- '"labels":\["pc-ci"\]' "$ST/curl.log" || fail "pilote : étiquette pc-ci attendue : $(cat "$ST/curl.log")"
+  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=build-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true' "$ST/appels.log")" = 2 ] ||
+    fail "pilote : machine éphémère, plafonds, ACL et filtrage attendus : $(cat "$ST/appels.log")"
+  for f in "$EP"/ci-job-*; do
+    nom="${f##*/}"
+    read -r id _ < "$f"
+    [ "$(cat "$ST/jit-$nom")" = "Q09ORklH$id==" ] || fail "pilote : configuration du runner $id absente de $nom"
+    ! grep -qF "Q09ORklH$id" "$ST/appels.log" || fail "pilote : la configuration du runner est dans un argument"
+  done
+  pilote
+  attendu_code 0 "pilote, second tour"
+  [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 2 ] || fail "pilote, second tour : rien ne devait être créé"
+  ok "pilote : jeton seulement par la configuration de curl ; 2 runners juste à temps, machines éphémères (plafonds, ACL, filtrage IP et MAC), configuration par l'entrée standard ; réserve pleine : rien de plus"
+
+  # Un job fini (la machine a disparu) : inscription retirée, machine remplacée.
+  nom="$(find "$EP" -name 'ci-job-*' | head -n 1)"
+  read -r id _ < "$nom"
+  nom="${nom##*/}"
+  rm -f "$ST/vms/$nom"
+  printf 500 > "$ST/code-delete"
+  pilote
+  attendu_code 0 "pilote, retrait refusé"
+  [ -e "$EP/$nom" ] && [ "$(machines)" = 2 ] || fail "pilote : fiche gardée (retrait en échec) et réserve refaite attendues"
+  printf 404 > "$ST/code-delete"
+  pilote
+  [ ! -e "$EP/$nom" ] && [ "$(nb "^$id\$" "$ST/retires")" = 2 ] || fail "pilote : inscription $id non retirée"
+  rm -f "$ST/code-delete"
+  # Trop vieille : supprimée (le job échoue) ; sans fiche : supprimée ; build n'est jamais touché.
+  nom="$(find "$EP" -name 'ci-job-*' | head -n 1)"
+  read -r id _ < "$nom"
+  printf '%s 1000\n' "$id" > "$nom"
+  nom="${nom##*/}"
+  touch "$ST/vms/ci-job-123-deadbeef" "$ST/vms/build"
+  pilote
+  attendu_code 0 "pilote, ménage"
+  [ ! -e "$ST/vms/$nom" ] && [ ! -e "$ST/vms/ci-job-123-deadbeef" ] && [ -e "$ST/vms/build" ] || fail "pilote : machine trop vieille ou sans fiche gardée, ou build touché"
+  pilote
+  [ ! -e "$EP/$nom" ] || fail "pilote : l'inscription de la machine trop vieille n'est pas retirée"
+  ok "pilote : job fini, inscription retirée (réessai si GitHub refuse) et réserve refaite ; machine trop vieille ou sans fiche supprimée ; rien d'autre touché"
+
+  # Refus : réseau local joignable, GitHub refuse, réponse piégée.
+  remise
+  touch "$ST/lan-ouvert"
+  pilote
+  attendu_code 1 "pilote, réseau local joignable"
+  contient "$SORTIE" "(réseau local)" "pilote, réseau local joignable"
+  [ "$(machines)" = 0 ] && ! ls "$ST"/jit-* > /dev/null 2>&1 && [ "$(find "$EP" -name 'ci-job-*' | wc -l)" = 1 ] ||
+    fail "pilote : machine supprimée sans configuration, fiche gardée pour le retrait attendues"
+  remise
+  printf 401 > "$ST/code-post"
+  pilote
+  attendu_code 1 "pilote, GitHub refuse"
+  contient "$SORTIE" "HTTP 401" "pilote, GitHub refuse"
+  remise
+  touch "$ST/reponse-piegee"
+  pilote
+  attendu_code 1 "pilote, réponse piégée"
+  contient "$SORTIE" "réponse illisible" "pilote, réponse piégée"
+  [ "$(machines)" = 0 ] && [ -z "$(ls "$EP")" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
+  ok "pilote : réseau local joignable (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
+
+  # ======== Le garde de chaque job : seuls push, workflow_dispatch et schedule de moreauremi/dashu passent.
+  for c in "moreauremi/dashu:push:0" "moreauremi/dashu:workflow_dispatch:0" "moreauremi/dashu:schedule:0" \
+    "moreauremi/dashu:pull_request:1" "moreauremi/dashu:pull_request_target:1" "moreauremi/dashu:workflow_run:1" \
+    "moreauremi/dashu:issue_comment:1" "pirate/dashu:push:1" "moreauremi/dashu-fork:push:1" ":push:1" "moreauremi/dashu::1" "::1"; do
     IFS=: read -r d e code <<< "$c"
     executer env -u GITHUB_REPOSITORY -u GITHUB_EVENT_NAME ${d:+GITHUB_REPOSITORY="$d"} ${e:+GITHUB_EVENT_NAME="$e"} bash deploy/pc-ci/debut-job.sh
     attendu_code "$code" "garde « $c »"
   done
-  ok "garde des jobs : push et workflow_dispatch de moreauremi/dashu acceptés ; pull request, autre dépôt ou variables absentes refusés"
+  grep -qx 'Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh' deploy/pc-ci/ci-runner.service &&
+    grep -qx 'GARDE=/usr/local/lib/pc-ci/debut-job.sh' deploy/pc-ci/installer-ci.sh || fail "le service du runner doit déclarer le garde posé par installer-ci.sh"
+  ok "garde des jobs : push, workflow_dispatch et schedule de moreauremi/dashu acceptés ; pull request, autre dépôt ou variables absentes refusés ; déclaré par le service du runner"
 
-  # -------- Le workflow : le runner du PC est derrière la variable CI_RUNNER, jamais pour une pull request.
-  c="$(grep -c 'vars\.CI_RUNNER' .github/workflows/ci.yml)"
-  [ "$c" = 1 ] || fail "ci.yml : vars.CI_RUNNER attendu une seule fois (job rust), trouvé $c"
-  grep -qF -- "runs-on: \${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}" .github/workflows/ci.yml ||
-    fail "ci.yml : le job rust doit exclure pull_request et retomber sur ubuntu-latest sans la variable"
-  [ "$(awk '/^  [a-z]+:$/ { j = $1 } /vars\.CI_RUNNER/ { print j }' .github/workflows/ci.yml)" = "rust:" ] || fail "ci.yml : vars.CI_RUNNER n'est pas dans le job rust"
-  ! grep -lE 'vars\.CI_RUNNER|self-hosted|pc-ci' .github/workflows/modele.yml .github/workflows/pages.yml || fail "un autre workflow vise le runner du PC"
+  # ======== Les workflows : le PC derrière CI_RUNNER, jamais pour une pull request ; l'aarch64 et le modèle chez GitHub.
+  [ "$(grep -c '^    runs-on:' .github/workflows/ci.yml)" = "$(grep -c "^    runs-on: .*github.event_name != 'pull_request' && vars.CI_RUNNER" .github/workflows/ci.yml)" ] ||
+    fail "ci.yml : chaque job doit viser CI_RUNNER hors pull request"
+  grep -qF -- "runs-on: \${{ matrix.arch == 'x86_64' && github.event_name != 'pull_request' && vars.CI_RUNNER || matrix.runner }}" .github/workflows/ci.yml &&
+    grep -q 'runner: ubuntu-24.04-arm' .github/workflows/ci.yml || fail "ci.yml : binaires x86_64 sur le PC, aarch64 sur la machine ARM de GitHub"
+  grep -qF -- "runs-on: \${{ vars.CI_RUNNER || 'ubuntu-latest' }}" .github/workflows/pages.yml || fail "pages.yml : relancer doit viser CI_RUNNER"
+  ! grep -qE 'vars\.CI_RUNNER|pc-ci' .github/workflows/modele.yml || fail "modele.yml reste chez GitHub (setup-python 3.12 n'existe pas pour Debian)"
   grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
-  grep -q 'id dashu-download > /dev/null 2>&1 ||' .github/workflows/ci.yml || fail "ci.yml : la création du compte dashu-download doit supporter une relance sur la même machine"
-  grep -qF -- 'ETIQUETTE=pc-ci' deploy/pc-ci/installer-ci.sh || fail "installer-ci.sh : l'étiquette du runner a changé : CI_RUNNER et le README aussi"
-  ok "ci.yml : vars.CI_RUNNER seulement dans le job rust, jamais pour une pull request, retombe sur ubuntu-latest ; workflow_dispatch ; compte dashu-download rejouable"
+  grep -qx 'ETIQUETTE=pc-ci' deploy/pc-ci/ci-pilote || fail "ci-pilote : l'étiquette des runners a changé : CI_RUNNER et le README aussi"
+  ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER (jamais pour une pull request) ; aarch64 et modele.yml chez GitHub"
 }
 
 # ====================================================================

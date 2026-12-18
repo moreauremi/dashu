@@ -1,0 +1,208 @@
+#!/usr/bin/env bash
+# Le pilote des runners éphémères de la CI de dashu, sur le PC de Rémi (README,
+# « La CI sur le PC »). Service systemd ci-pilote (ci-pilote.service, à côté) :
+# utilisateur dynamique, groupe incus-admin, jeton GitHub chiffré par
+# systemd-creds et lu dans $CREDENTIALS_DIRECTORY/github, jamais ailleurs.
+#
+# Toutes les PAUSE secondes, un tour (un processus neuf, « ci-pilote tour ») :
+#   1. une fiche ($STATE_DIRECTORY/<machine> : « <id du runner> <date> ») dont la
+#      machine a disparu (job fini : la machine s'éteint, Incus la supprime) :
+#      l'inscription du runner est retirée chez GitHub (204, ou 404 si GitHub
+#      l'a déjà fait) ; sinon, réessai au tour suivant ;
+#   2. une machine plus vieille que AGE_MAX, ou sans fiche : supprimée ;
+#   3. tant qu'il y a moins de RESERVE machines : un runner « juste à temps »
+#      (generate-jitconfig : un seul job, puis GitHub l'oublie), une machine
+#      neuve depuis l'image ci-base (--ephemeral, ACL, filtrage IP et MAC,
+#      plafonds), l'isolation prouvée (Internet oui, la box non), puis la
+#      configuration du runner posée par l'entrée standard d'incus.
+# Rien ne survit d'un job à l'autre : chaque job a sa machine, détruite après.
+#
+# Le jeton ne passe jamais dans un argument (visible dans ps) : curl le lit
+# dans sa configuration, sur l'entrée standard. La configuration du runner non
+# plus : elle traverse l'entrée standard d'incus exec.
+#
+# Les tests (tests/deploy/atelier.sh, section pc-ci) remplacent INCUS, CURL et
+# IPROUTE (sed) par des faux, et donnent STATE_DIRECTORY et CREDENTIALS_DIRECTORY.
+set -euo pipefail
+export PATH="/usr/local/bin:/usr/bin:/bin"
+# Incus en français répond « État : » : sa sortie doit être lue en anglais.
+export LC_ALL=C
+umask 077
+
+INCUS=incus
+CURL=curl
+IPROUTE=/usr/sbin/ip
+API=https://api.github.com/repos/moreauremi/dashu/actions/runners
+IMAGE=ci-base
+PREFIXE=ci-job-
+# L'étiquette que la variable CI_RUNNER du dépôt doit valoir.
+ETIQUETTE=pc-ci
+# Même ACL de sortie que « build » : ni réseau local, ni Tailscale ; Internet oui.
+ACL=build-sortie
+# Machines à la fois (occupées ou prêtes), et plafonds de chacune.
+RESERVE=2
+CPU=5
+MEMOIRE=10GiB
+DISQUE=60GiB
+# Au-delà, la machine est supprimée, même en plein job (il échoue : jamais vert).
+AGE_MAX=$((3 * 3600))
+PAUSE=15
+PAUSE_ERREUR=60
+
+journal() { echo "ci-pilote : $*" >&2; }
+erreur() {
+  journal "$1"
+  exit 1
+}
+
+# Le jeton fine-grained (Administration du dépôt en écriture), validé.
+jeton() {
+  local j=""
+  IFS= read -r j <"${CREDENTIALS_DIRECTORY:-/nulle-part}/github" 2>/dev/null || [ -n "$j" ] ||
+    erreur "jeton absent (\$CREDENTIALS_DIRECTORY/github) : voir README, « La CI sur le PC »."
+  [[ "$j" =~ ^github_pat_[A-Za-z0-9_]{20,255}$ ]] || erreur "jeton illisible : un jeton fine-grained (github_pat_…) est attendu."
+  printf '%s' "$j"
+}
+
+# api <méthode> <chemin après …/runners> <fichier de réponse> [corps JSON] : écrit
+# le code HTTP (000 si GitHub est injoignable). Le jeton passe par --config -.
+api() {
+  local j c data=()
+  # Appelée dans « $( ) », où set -e ne joue pas : chaque échec est vérifié.
+  j="$(jeton)" || {
+    printf 000
+    return 1
+  }
+  [ $# -lt 4 ] || data=(-H 'Content-Type: application/json' --data "$4")
+  c="$(printf 'header = "Authorization: Bearer %s"\n' "$j" |
+    "$CURL" -sS --config - -X "$1" -o "$3" -w '%{http_code}' --max-time 30 \
+      -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "${data[@]}" "$API$2")" || true
+  [[ "$c" =~ ^[0-9]{3}$ ]] || c=000
+  printf '%s' "$c"
+}
+
+# joint <machine> <hôte> <port> : la machine ouvre-t-elle une connexion TCP ?
+joint() {
+  # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
+  "$INCUS" exec "$1" -- timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$2" "$3" </dev/null >/dev/null 2>&1
+}
+
+# lancer <machine> <configuration du runner> : 0 si le runner est parti. Chaque
+# étape est vérifiée ici (appelée dans un « if », set -e n'y joue pas).
+lancer() {
+  local nom="$1" i p passerelle
+  "$INCUS" launch "$IMAGE" "$nom" --vm --ephemeral -c "limits.cpu=$CPU" -c "limits.memory=$MEMOIRE" \
+    -d "root,size=$DISQUE" -d "eth0,security.acls=$ACL" -d eth0,security.mac_filtering=true \
+    -d eth0,security.ipv4_filtering=true </dev/null >/dev/null || return 1
+  for i in $(seq 1 60); do
+    "$INCUS" exec "$nom" -- getent hosts deb.debian.org </dev/null >/dev/null 2>&1 && break
+    [ "$i" -lt 60 ] || return 1
+    sleep 2
+  done
+  # L'isolation, prouvée sur chaque machine avant de lui confier un job.
+  passerelle="$("$IPROUTE" -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}')" || return 1
+  [[ "$passerelle" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  joint "$nom" deb.debian.org 80 || {
+    journal "$nom ne joint pas deb.debian.org:80 : isolation non vérifiable"
+    return 1
+  }
+  for p in 53 80 443; do
+    if joint "$nom" "$passerelle" "$p"; then
+      journal "$nom joint $passerelle:$p (réseau local) : l'ACL $ACL n'est pas appliquée"
+      return 1
+    fi
+  done
+  # La configuration par l'entrée standard ; ci-runner.path (dans l'image) démarre le runner.
+  # shellcheck disable=SC2016 # pour le shell de la machine
+  printf '%s' "$2" | "$INCUS" exec "$nom" -- sh -c 'umask 077; cat >/run/ci/jit.tmp && mv -f /run/ci/jit.tmp /run/ci/jit' >/dev/null || return 1
+}
+
+creer() {
+  local nom c id cfg corps
+  nom="$PREFIXE$(date +%s)-$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')"
+  corps="$(jq -cn --arg n "$nom" --arg e "$ETIQUETTE" '{name: $n, runner_group_id: 1, labels: [$e], work_folder: "_work"}')"
+  c="$(api POST /generate-jitconfig "$T/jit.json" "$corps")"
+  if [ "$c" != 201 ]; then
+    journal "generate-jitconfig : HTTP $c : $(head -c 300 "$T/jit.json" 2>/dev/null | tr -cd '[:alnum:][:space:][:punct:]')"
+    return 1
+  fi
+  id="$(jq -r '.runner.id // empty' "$T/jit.json" 2>/dev/null)" || id=""
+  cfg="$(jq -r '.encoded_jit_config // empty' "$T/jit.json" 2>/dev/null)" || cfg=""
+  rm -f "$T/jit.json"
+  if [[ ! "$id" =~ ^[0-9]{1,15}$ ]] || [[ ! "$cfg" =~ ^[A-Za-z0-9+/=]+$ ]] || [ "${#cfg}" -gt 65536 ]; then
+    journal "generate-jitconfig : réponse illisible (runner.id, encoded_jit_config) : rien n'est lancé"
+    return 1
+  fi
+  # La fiche d'abord : si la suite casse, l'inscription est retirée au tour suivant.
+  printf '%s %s\n' "$id" "$(date +%s)" >"$STATE_DIRECTORY/$nom" || return 1
+  if ! lancer "$nom" "$cfg"; then
+    journal "$nom : lancement en échec : machine supprimée (inscription $id retirée au tour suivant)"
+    "$INCUS" delete -f "$nom" </dev/null >/dev/null 2>&1 || true
+    return 1
+  fi
+  journal "$nom : runner $id prêt"
+}
+
+tour() {
+  local f nom id cree c n=0 maintenant
+  [ -d "${STATE_DIRECTORY:-}" ] || erreur "STATE_DIRECTORY absent (lancé hors de ci-pilote.service ?)"
+  T="$(mktemp -d)"
+  trap 'rm -rf "$T"' EXIT
+  "$INCUS" list --format csv -c n "$PREFIXE" </dev/null >"$T/toutes" || erreur "incus list en échec"
+  grep -E "^${PREFIXE}[0-9]+-[0-9a-f]{8}\$" "$T/toutes" >"$T/machines" || true
+  maintenant="$(date +%s)"
+
+  # 1 et 2 : fiches et machines.
+  for f in "$STATE_DIRECTORY/$PREFIXE"*; do
+    [ -f "$f" ] || continue
+    nom="${f##*/}"
+    id="" cree=""
+    read -r id cree <"$f" || true
+    if [[ ! "$id" =~ ^[0-9]{1,15}$ ]] || [[ ! "$cree" =~ ^[0-9]{1,12}$ ]]; then
+      journal "$nom : fiche illisible : retirée (machine supprimée si elle existe)"
+      "$INCUS" delete -f "$nom" </dev/null >/dev/null 2>&1 || true
+      rm -f "$f"
+      continue
+    fi
+    if grep -qxF "$nom" "$T/machines"; then
+      if [ $((maintenant - cree)) -gt "$AGE_MAX" ]; then
+        journal "$nom : plus de $((AGE_MAX / 60)) min : supprimée"
+        "$INCUS" delete -f "$nom" </dev/null >/dev/null || journal "$nom : suppression en échec"
+      else
+        n=$((n + 1))
+      fi
+      continue
+    fi
+    c="$(api DELETE "/$id" "$T/reponse")"
+    case "$c" in
+      204 | 404)
+        rm -f "$f"
+        journal "$nom : inscription $id retirée"
+        ;;
+      *) journal "$nom : retrait de l'inscription $id : HTTP $c (réessai au tour suivant)" ;;
+    esac
+  done
+  while IFS= read -r nom; do
+    [ -f "$STATE_DIRECTORY/$nom" ] && continue
+    journal "$nom : machine sans fiche : supprimée"
+    "$INCUS" delete -f "$nom" </dev/null >/dev/null || journal "$nom : suppression en échec"
+  done <"$T/machines"
+
+  # 3 : la réserve.
+  while [ "$n" -lt "$RESERVE" ]; do
+    creer || exit 1
+    n=$((n + 1))
+  done
+}
+
+case "$#:${1:-}" in
+  0:)
+    # Chaque tour est un processus neuf : set -e y joue pleinement.
+    while :; do
+      "$BASH" "$0" tour || sleep "$PAUSE_ERREUR"
+      sleep "$PAUSE"
+    done
+    ;;
+  1:tour) tour ;;
+  *) erreur "usage : ci-pilote (le service) | ci-pilote tour (un seul tour)" ;;
+esac

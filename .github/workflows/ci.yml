@@ -48,7 +48,11 @@ jobs:
   # sommet sans binaire (deploy/hote/dashu-valideur).
   changements:
     name: ce qui a changé
-    runs-on: ubuntu-latest
+    # Le PC de Rémi quand la variable de dépôt CI_RUNNER vaut pc-ci (README,
+    # « La CI sur le PC » : une machine virtuelle neuve par job, détruite
+    # après) ; GitHub sinon. Jamais pour une pull request. Même règle pour
+    # chaque job de ce fichier, sauf l'aarch64 de `binaires` (machine ARM de GitHub).
+    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     outputs:
       code: ${{ steps.detecter.outputs.code }}
       rust: ${{ steps.detecter.outputs.rust }}
@@ -100,11 +104,6 @@ jobs:
     # saute aussi `demo` ; `publier` l'est déjà (binaires sauté).
     needs: changements
     if: needs.changements.outputs.rust == 'true'
-    # Le PC de Rémi (deploy/pc-ci) quand la variable de dépôt CI_RUNNER vaut
-    # pc-ci ; GitHub sinon (variable absente : rien ne change). Jamais pour une
-    # pull request : le code d'une fork ne tourne pas chez Rémi. Un envoi de
-    # branche ne vient que d'un compte qui écrit dans le dépôt. PC éteint :
-    # supprimer la variable.
     runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
@@ -355,9 +354,7 @@ jobs:
       - name: Pare-feu nftables du téléchargeur de liens
         run: |
           sudo apt-get install -y -q nftables
-          # Le runner du PC garde sa machine d'un run à l'autre : le compte peut exister.
-          id dashu-download > /dev/null 2>&1 ||
-            sudo useradd --system --no-create-home --shell /usr/sbin/nologin dashu-download
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin dashu-download
           sudo nft -c -f deploy/lxc/dashu-telechargeur.nft
           sudo nft -f deploy/lxc/dashu-telechargeur.nft
           sudo nft -f deploy/lxc/dashu-telechargeur.nft
@@ -397,7 +394,8 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
             platform: linux/arm64
-    runs-on: ${{ matrix.runner }}
+    # x86_64 : le PC si CI_RUNNER est posée ; aarch64 : toujours la machine ARM de GitHub.
+    runs-on: ${{ matrix.arch == 'x86_64' && github.event_name != 'pull_request' && vars.CI_RUNNER || matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -566,7 +564,7 @@ jobs:
     name: publier la version
     needs: [binaires, rust]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/v1' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: write
       packages: write
@@ -651,7 +649,7 @@ jobs:
     name: Démo de dashu.dev
     needs: rust
     if: github.event_name == 'push' && github.ref == 'refs/heads/v1'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: write
     steps:

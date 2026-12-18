@@ -1,0 +1,42 @@
+# Le pilote des runners éphémères de la CI de dashu (deploy/pc-ci/ci-pilote),
+# sur le PC de Rémi. Posé par Rémi (README, « La CI sur le PC ») dans
+# /etc/systemd/system ; le script dans /usr/local/libexec/ci-pilote.
+#
+# Utilisateur dynamique « ci-pilote » (ni Rémi ni root), dans incus-admin pour
+# créer et supprimer les machines : ce groupe équivaut à root sur le PC (Incus
+# peut monter l'hôte dans un conteneur privilégié), comme pour tout membre.
+# Le jeton GitHub, chiffré par systemd-creds, n'est déchiffré que pour ce
+# service, dans $CREDENTIALS_DIRECTORY.
+[Unit]
+Description=CI de dashu : pilote des runners éphémères (une machine Incus par job)
+Wants=network-online.target
+After=network-online.target incus.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+User=ci-pilote
+SupplementaryGroups=incus-admin
+ExecStart=/usr/local/libexec/ci-pilote
+LoadCredentialEncrypted=github:/etc/credstore.encrypted/ci-pilote-github
+StateDirectory=ci-pilote
+StateDirectoryMode=0700
+# Le client incus garde sa configuration ici, pas dans un HOME.
+Environment=INCUS_CONF=/var/lib/ci-pilote/incus
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

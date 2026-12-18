@@ -1,0 +1,10 @@
+# Dans l'image ci-base : démarre ci-runner.service dès que le pilote du PC a
+# posé la configuration du runner (/run/ci/jit, dossier créé par tmpfiles).
+[Unit]
+Description=Attend la configuration du runner, posée par le pilote du PC
+
+[Path]
+PathExists=/run/ci/jit
+
+[Install]
+WantedBy=multi-user.target

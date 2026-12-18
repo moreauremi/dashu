@@ -1,0 +1,17 @@
+# Dans l'image ci-base (posé par installer-ci.sh image) : le runner « juste à
+# temps » d'une machine de CI. Le pilote du PC pose sa configuration dans
+# /run/ci/jit (ci-runner.path démarre alors ce service) ; le runner prend UN
+# job ; à sa sortie, la machine s'éteint, et Incus la supprime (--ephemeral).
+[Unit]
+Description=Runner GitHub Actions éphémère (un job, puis la machine s'éteint)
+
+[Service]
+Type=exec
+User=runner
+WorkingDirectory=/home/runner/actions-runner
+# Lu par systemd en root, donné au seul service : /run/ci reste à root.
+LoadCredential=jit:/run/ci/jit
+# Le garde : seuls push, workflow_dispatch et schedule de moreauremi/dashu passent.
+Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh
+ExecStart=/bin/sh -c 'exec ./run.sh --jitconfig "$(cat "$CREDENTIALS_DIRECTORY/jit")"'
+ExecStopPost=+/usr/bin/systemctl --no-block poweroff

@@ -31,7 +31,8 @@ jobs:
     # Ne tourne que lancé depuis v1 : sur main, c'est le pages.yml de main
     # qui s'exécute, pas celui-ci.
     if: github.ref == 'refs/heads/v1'
-    runs-on: ubuntu-latest
+    # Le PC de Rémi quand la variable de dépôt CI_RUNNER est posée (ci.yml, `changements`).
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: write
     steps:
