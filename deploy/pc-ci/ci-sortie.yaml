@@ -1,0 +1,26 @@
+description: "CI du PC : Internet en IPv4 seulement ; ni réseau local, ni Tailscale, ni le PC, ni build, ni IPv6 (deploy/pc-ci/ci-sortie.yaml)"
+# L'ACL Incus des machines de job « ci-job-… » et du modèle « ci-modele ».
+# Posée telle quelle (create, puis edit à chaque « installer-ci.sh image ») :
+# une règle ajoutée à la main disparaît. « build » garde la sienne (build-sortie).
+#
+# Incus range les règles : reject avant allow, puis l'action par défaut (reject).
+# Ce qui passe quand même, avant ces règles (règles de base d'Incus pour une
+# carte réseau sur un pont) : les réponses d'une connexion établie, DHCP, ARP,
+# NDP et le DNS du pont. Le pont reste le routeur vers Internet : refuser 10/8
+# ne coupe que les connexions dont la DESTINATION y est.
+#
+# Même liste que toca (deploy/atelier/creer.sh, parefeu_toca) ; l'IPv6 est
+# refusé en entier (les appareils du réseau local y ont des adresses publiques,
+# hors de fc00::/7) : GitHub, crates.io et Debian répondent en IPv4.
+egress:
+- action: reject
+  destination: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10,169.254.0.0/16,224.0.0.0/4,255.255.255.255/32
+  state: enabled
+- action: reject
+  destination: ::/0
+  state: enabled
+- action: allow
+  destination: 0.0.0.0/0
+  state: enabled
+# Aucune entrée : tout est refusé (l'action par défaut), sauf les réponses.
+ingress: []

@@ -2698,7 +2698,7 @@ section_pc_ci() {
   EP="$T/etat-pilote"
   mkdir -p "$P" "$ST/vms" "$FAUX" "$EP" "$T/creds"
   JETON="github_pat_11ABCDEFG0abcdefghijKLMNOPQRSTuvwxyz0123456789_xyz"
-  cp deploy/pc-ci/debut-job.sh deploy/pc-ci/ci-runner.service deploy/pc-ci/ci-runner.path "$P/"
+  cp deploy/pc-ci/debut-job.sh deploy/pc-ci/ci-runner.service deploy/pc-ci/ci-runner.path deploy/pc-ci/ci-sortie.yaml "$P/"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^CURL=.*#CURL=$FAUX/curl#" \
     deploy/pc-ci/ci-pilote > "$P/ci-pilote"
@@ -2711,7 +2711,15 @@ case "$1" in
   info) [ -e "$ST/vms/$2" ] || exit 1
     # Incus répond dans la langue de LC_ALL : les scripts doivent forcer C.
     if [ "${LC_ALL:-}" != C ]; then echo "État : RUNNING"; else echo "Status: RUNNING"; fi ;;
-  network) [ ! -e "$ST/sans-acl" ] || exit 1 ;;
+  network) case "$3" in
+    show) [ -e "$ST/acl-$4" ] || exit 1 ;;
+    create | edit) [ ! -e "$ST/acl-refuse" ] || exit 1
+      cat > "$ST/acl-$4" ;;
+    delete) rm -f "$ST/acl-$4" ;;
+    esac ;;
+  # build, sur le même pont que les machines de la CI.
+  query) [ "$2" = /1.0/instances/build/state ] && [ -e "$ST/vms/build" ] || exit 1
+    printf '{"network":{"lo":{"addresses":[{"family":"inet","address":"127.0.0.1","scope":"local"}]},"eth0":{"addresses":[{"family":"inet6","address":"fd42::7","scope":"global"},{"family":"inet","address":"10.20.30.7","scope":"global"}]}}}' ;;
   launch) [ ! -e "$ST/launch-refuse" ] || exit 1
     touch "$ST/vms/$3" ;;
   list) [ "${LC_ALL:-}" = C ] || exit 3
@@ -2726,8 +2734,15 @@ case "$1" in
     shift 3
     case "$1" in
       getent) exit 0 ;;
-      # Essai de connexion (bash /dev/tcp) : Internet passe ; la box seulement si lan-ouvert.
-      timeout) case "$7" in deb.debian.org) exit 0 ;; *) [ -e "$ST/lan-ouvert" ] || exit 1 ;; esac ;;
+      # La route de la machine : le PC sur le pont.
+      ip) echo "default via 10.20.30.1 dev enp5s0 proto dhcp" ;;
+      # Essai de connexion (bash /dev/tcp) : Internet passe en IPv4 ; l'IPv6 seulement
+      # si ouvert-ipv6 ; le reste si lan-ouvert ou ouvert-<adresse>.
+      timeout) case "$5:$7" in
+        *ahostsv6*) [ -e "$ST/ouvert-ipv6" ] || exit 1 ;;
+        *:deb.debian.org) exit 0 ;;
+        *) [ -e "$ST/lan-ouvert" ] || [ -e "$ST/ouvert-$7" ] || exit 1 ;;
+        esac ;;
       sh) case "$3" in
         *"/run/ci/jit"*) cat > "$ST/jit-$vm" ;;
         *"tar xzf"*) [ ! -e "$ST/runner-refuse" ] || exit 1 ;;
@@ -2786,25 +2801,34 @@ EOF
     contient "$SORTIE" "usage" "installer-ci « $c »"
   done
   [ ! -e "$ST/appels.log" ] || fail "installer-ci : formes refusées, incus lancé"
-  touch "$ST/sans-acl"
+  touch "$ST/acl-refuse"
   installeur image
-  attendu_code 1 "image sans ACL"
-  contient "$SORTIE" "ACL build-sortie n'existe pas" "image sans ACL"
+  attendu_code 1 "image, ACL refusée"
+  contient "$SORTIE" "ACL ci-sortie n'a pas pu être créée" "image, ACL refusée"
   ! grep -q '^incus launch' "$ST/appels.log" || fail "image : machine lancée sans ACL"
-  rm -f "$ST/sans-acl"
-  touch "$ST/lan-ouvert"
-  installeur image
-  attendu_code 1 "image, réseau local joignable"
-  contient "$SORTIE" "joint 192.168.1.254:53 (réseau local)" "image, réseau local joignable"
-  [ ! -e "$ST/outils" ] && [ ! -e "$ST/image" ] || fail "image : outils posés ou image publiée malgré le réseau local joignable"
+  rm -f "$ST/acl-refuse"
+  # Chaque fuite, seule : la box, le PC sur le pont, build, l'IPv6.
+  for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-10.20.30.1:joint 10.20.30.1:22 (PC, réseau local)" \
+    "ouvert-10.20.30.7:joint 10.20.30.7:22 (build, réseau local)" "ouvert-ipv6:joint deb.debian.org:80 en IPv6"; do
+    remise
+    touch "$ST/vms/build" "$ST/${c%%:*}"
+    installeur image
+    attendu_code 1 "image, ${c%%:*}"
+    contient "$SORTIE" "${c#*:}" "image, ${c%%:*}"
+    [ ! -e "$ST/outils" ] && [ ! -e "$ST/image" ] || fail "image : outils posés ou image publiée malgré ${c%%:*}"
+  done
   remise
   # Un modèle resté d'un essai : supprimé, jamais réutilisé.
-  touch "$ST/vms/ci-modele"
+  touch "$ST/vms/ci-modele" "$ST/vms/build"
   installeur image
   attendu_code 0 "image"
   contient "$SORTIE" "ancien modèle ci-modele supprimé" "image"
-  contient "$SORTIE" "pas la box (192.168.1.254" "image"
-  grep -qE '^incus launch images:debian/13 ci-modele --vm .*eth0,security\.acls=build-sortie' "$ST/appels.log" || fail "image : modèle attendu non lancé : $(cat "$ST/appels.log")"
+  contient "$SORTIE" "pas la box (192.168.1.254 : 53, 80, 443), ni le PC (10.20.30.1 : 22, 22022), ni build (10.20.30.7), ni l'IPv6" "image"
+  grep -q '^incus network acl create ci-sortie' "$ST/appels.log" && cmp -s "$ST/acl-ci-sortie" deploy/pc-ci/ci-sortie.yaml ||
+    fail "image : l'ACL ci-sortie doit être créée depuis ci-sortie.yaml"
+  ! grep -q 'build-sortie' "$ST/appels.log" || fail "image : build-sortie (l'ACL de build) ne doit pas être touchée"
+  grep -qE '^incus launch images:debian/13 ci-modele --vm .*eth0,security\.acls=ci-sortie -d eth0,security\.mac_filtering=true -d eth0,security\.ipv4_filtering=true -d eth0,security\.ipv6_filtering=true' "$ST/appels.log" ||
+    fail "image : modèle attendu non lancé : $(cat "$ST/appels.log")"
   grep -q 'sha256sum -c' "$ST/appels.log" && grep -q '54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f' "$ST/appels.log" &&
     grep -q 'actions-runner-linux-x64-2.339.1.tar.gz' "$ST/appels.log" || fail "image : runner non vérifié par son empreinte"
   grep -qE '^incus file push .*/debut-job\.sh ci-modele/usr/local/lib/pc-ci/debut-job\.sh .*--uid 0 --gid 0 --mode 755' "$ST/appels.log" &&
@@ -2814,13 +2838,20 @@ EOF
   [ -e "$ST/machine-id-vide" ] || fail "image : machine-id non vidé (deux machines auraient le même bail DHCP)"
   grep -q '^incus publish ci-modele --alias ci-base' "$ST/appels.log" && [ -e "$ST/image" ] && [ ! -e "$ST/vms/ci-modele" ] ||
     fail "image : publiée sous ci-base, modèle supprimé attendus"
+  # Une règle ajoutée à la main : la relance remet l'ACL du dépôt.
+  echo "- action: allow" >> "$ST/acl-ci-sortie"
+  installeur image
+  attendu_code 0 "image, relance"
+  grep -q '^incus network acl edit ci-sortie' "$ST/appels.log" && cmp -s "$ST/acl-ci-sortie" deploy/pc-ci/ci-sortie.yaml ||
+    fail "image, relance : l'ACL ci-sortie doit revenir à ci-sortie.yaml"
   installeur etat
   contient "$SORTIE" "image ci-base : présente" "etat"
   touch "$ST/vms/ci-job-1-0000abcd" "$ST/vms/build"
   installeur retirer
   attendu_code 0 "retirer"
-  [ ! -e "$ST/image" ] && [ ! -e "$ST/vms/ci-job-1-0000abcd" ] && [ -e "$ST/vms/build" ] || fail "retirer : image et machines de job supprimées, build gardé"
-  ok "image : ACL absente ou réseau local joignable refusés ; modèle neuf, runner vérifié, garde et service à root, machine-id vidé, publiée ; retirer ne touche qu'à la CI"
+  [ ! -e "$ST/image" ] && [ ! -e "$ST/vms/ci-job-1-0000abcd" ] && [ ! -e "$ST/acl-ci-sortie" ] && [ -e "$ST/vms/build" ] ||
+    fail "retirer : image, machines de job et ACL ci-sortie supprimées, build gardé"
+  ok "image : ACL ci-sortie posée depuis le dépôt (remise à chaque relance, build-sortie intacte) ; box, PC, build ou IPv6 joignables refusés ; modèle neuf, runner vérifié, garde et service à root, machine-id vidé, publiée ; retirer ne touche qu'à la CI"
 
   # ======== ci-pilote : un tour à la fois.
   remise
@@ -2843,7 +2874,7 @@ EOF
   [ "$(cat "$ST/jeton-vu")" = "$JETON" ] || fail "pilote : le jeton n'a pas atteint GitHub par la configuration de curl"
   ! grep -qF -- "$JETON" "$ST/curl.log" "$ST/appels.log" || fail "pilote : le jeton est dans un argument"
   grep -q -- '"labels":\["pc-ci"\]' "$ST/curl.log" || fail "pilote : étiquette pc-ci attendue : $(cat "$ST/curl.log")"
-  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=build-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true' "$ST/appels.log")" = 2 ] ||
+  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=ci-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true' "$ST/appels.log")" = 2 ] ||
     fail "pilote : machine éphémère, plafonds, ACL et filtrage attendus : $(cat "$ST/appels.log")"
   for f in "$EP"/ci-job-*; do
     nom="${f##*/}"
@@ -2882,14 +2913,17 @@ EOF
   [ ! -e "$EP/$nom" ] || fail "pilote : l'inscription de la machine trop vieille n'est pas retirée"
   ok "pilote : job fini, inscription retirée (réessai si GitHub refuse) et réserve refaite ; machine trop vieille ou sans fiche supprimée ; rien d'autre touché"
 
-  # Refus : réseau local joignable, GitHub refuse, réponse piégée.
-  remise
-  touch "$ST/lan-ouvert"
-  pilote
-  attendu_code 1 "pilote, réseau local joignable"
-  contient "$SORTIE" "(réseau local)" "pilote, réseau local joignable"
-  [ "$(machines)" = 0 ] && ! ls "$ST"/jit-* > /dev/null 2>&1 && [ "$(find "$EP" -name 'ci-job-*' | wc -l)" = 1 ] ||
-    fail "pilote : machine supprimée sans configuration, fiche gardée pour le retrait attendues"
+  # Refus : box, PC, build ou IPv6 joignables, GitHub refuse, réponse piégée.
+  for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-10.20.30.1:joint 10.20.30.1:22 (PC, réseau local)" \
+    "ouvert-10.20.30.7:joint 10.20.30.7:22 (build, réseau local)" "ouvert-ipv6:joint deb.debian.org:80 en IPv6"; do
+    remise
+    touch "$ST/vms/build" "$ST/${c%%:*}"
+    pilote
+    attendu_code 1 "pilote, ${c%%:*}"
+    contient "$SORTIE" "${c#*:}" "pilote, ${c%%:*}"
+    [ "$(machines)" = 0 ] && ! ls "$ST"/jit-* > /dev/null 2>&1 && [ "$(find "$EP" -name 'ci-job-*' | wc -l)" = 1 ] ||
+      fail "pilote, ${c%%:*} : machine supprimée sans configuration, fiche gardée pour le retrait attendues"
+  done
   remise
   printf 401 > "$ST/code-post"
   pilote
@@ -2901,7 +2935,7 @@ EOF
   attendu_code 1 "pilote, réponse piégée"
   contient "$SORTIE" "réponse illisible" "pilote, réponse piégée"
   [ "$(machines)" = 0 ] && [ -z "$(ls "$EP")" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
-  ok "pilote : réseau local joignable (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
+  ok "pilote : box, PC sur le pont, build ou IPv6 joignables (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
 
   # ======== Le garde de chaque job : seuls push, workflow_dispatch et schedule de moreauremi/dashu passent.
   for c in "moreauremi/dashu:push:0" "moreauremi/dashu:workflow_dispatch:0" "moreauremi/dashu:schedule:0" \

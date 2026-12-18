@@ -33,8 +33,9 @@ MODELE=ci-modele
 IMAGE=ci-base
 SOURCE=images:debian/13
 PREFIXE=ci-job-
-# Même ACL de sortie que « build » (pas de réseau local ni Tailscale, Internet oui).
-ACL=build-sortie
+# L'ACL de sortie des machines de la CI, posée telle quelle depuis ci-sortie.yaml
+# (Internet en IPv4 ; ni réseau local, ni Tailscale, ni le PC, ni build, ni IPv6).
+ACL=ci-sortie
 UTIL=runner
 DOSSIER=/home/runner/actions-runner
 GARDE=/usr/local/lib/pc-ci/debut-job.sh
@@ -60,32 +61,61 @@ ct() { "$INCUS" exec "$MODELE" -- "$@"; }
 est_la() { "$INCUS" info "$1" </dev/null >/dev/null 2>&1; }
 
 # Les jobs exécutent du code du dépôt et de ses dépendances : la machine ne doit
-# joindre ni la box ni le réseau local. Essai réel (le pilote le refait sur chaque
-# machine de job) : Internet passe, la passerelle du PC ne répond ni sur 53, ni 80, ni 443.
+# joindre ni la box, ni le PC, ni build, ni rien en IPv6. Essai réel (le pilote le
+# refait sur chaque machine de job) : Internet passe en IPv4 ; ne répondent pas la
+# box (passerelle du PC : 53, 80, 443), le PC sur le pont (22, 22022 : le proxy
+# de build), build (22) et deb.debian.org en IPv6 (80).
 verifier_isolation() {
-  local passerelle p
+  local passerelle pont build c qui h p
   passerelle="$("$IPROUTE" -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}' || true)"
   [[ "$passerelle" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || erreur "passerelle du PC illisible (« $passerelle ») : l'isolation n'est pas vérifiable."
+  pont="$(ct ip -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}' || true)"
+  [[ "$pont" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || erreur "adresse du PC sur le pont illisible (« $pont ») : l'isolation n'est pas vérifiable."
+  build="$(build_ip)"
   # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
   joint() { ct timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$1" "$2" </dev/null >/dev/null 2>&1; }
+  # En IPv6 : la première adresse IPv6 (pas une IPv4 déguisée) ; aucune, c'est aussi « non ».
+  # shellcheck disable=SC2016
+  joint6() { ct timeout 4 bash -c 'getent ahostsv6 "$1" | grep -v "^::ffff:" | { read -r a _ && exec 3<>"/dev/tcp/$a/$2"; }' sh "$1" "$2" </dev/null >/dev/null 2>&1; }
   joint deb.debian.org 80 || erreur "$MODELE ne joint pas deb.debian.org:80 : sans Internet, l'isolation n'est pas vérifiable."
-  for p in 53 80 443; do
-    ! joint "$passerelle" "$p" ||
-      erreur "$MODELE joint $passerelle:$p (réseau local) : l'ACL $ACL n'est pas appliquée ; rien n'est publié."
+  for c in "box $passerelle 53" "box $passerelle 80" "box $passerelle 443" "PC $pont 22" "PC $pont 22022" ${build:+"build $build 22"}; do
+    read -r qui h p <<<"$c"
+    ! joint "$h" "$p" ||
+      erreur "$MODELE joint $h:$p ($qui, réseau local) : l'ACL $ACL n'est pas appliquée ; rien n'est publié."
   done
-  dit "isolation : $MODELE joint Internet, pas la box ($passerelle : ports 53, 80, 443)"
+  ! joint6 deb.debian.org 80 || erreur "$MODELE joint deb.debian.org:80 en IPv6 : l'ACL $ACL n'est pas appliquée ; rien n'est publié."
+  dit "isolation : $MODELE joint Internet en IPv4 ; pas la box ($passerelle : 53, 80, 443), ni le PC ($pont : 22, 22022), ni build (${build:-absent}), ni l'IPv6"
+}
+
+# L'IPv4 de build (le conteneur de compilation), vide s'il n'existe pas.
+build_ip() {
+  local a
+  a="$("$INCUS" query /1.0/instances/build/state </dev/null 2>/dev/null |
+    jq -r '[.network // {} | .[] | .addresses[]? | select(.family == "inet" and .scope == "global") | .address][0] // empty' 2>/dev/null)" || a=""
+  [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] && printf '%s' "$a"
+  return 0
+}
+
+# L'ACL ci-sortie, posée telle que le dépôt la décrit (une règle ajoutée à la main disparaît).
+poser_acl() {
+  if "$INCUS" network acl show "$ACL" </dev/null >/dev/null 2>&1; then
+    "$INCUS" network acl edit "$ACL" <"$ICI/ci-sortie.yaml" || erreur "l'ACL $ACL n'a pas pu être remise à l'état de ci-sortie.yaml."
+  else
+    "$INCUS" network acl create "$ACL" <"$ICI/ci-sortie.yaml" || erreur "l'ACL $ACL n'a pas pu être créée depuis ci-sortie.yaml."
+  fi
+  dit "ACL $ACL : posée depuis ci-sortie.yaml"
 }
 
 image() {
   local i f
-  "$INCUS" network acl show "$ACL" </dev/null >/dev/null 2>&1 ||
-    erreur "l'ACL $ACL n'existe pas : pose-la d'abord (c'est elle qui coupe le réseau local, README « Le conteneur build »)."
+  poser_acl
   # Un modèle resté d'un essai interrompu : jamais réutilisé.
   if est_la "$MODELE"; then
     "$INCUS" delete -f "$MODELE" </dev/null
     dit "ancien modèle $MODELE supprimé"
   fi
-  "$INCUS" launch "$SOURCE" "$MODELE" --vm -c limits.cpu=4 -c limits.memory=8GiB -d "eth0,security.acls=$ACL" </dev/null >/dev/null
+  "$INCUS" launch "$SOURCE" "$MODELE" --vm -c limits.cpu=4 -c limits.memory=8GiB -d "eth0,security.acls=$ACL" \
+    -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true </dev/null >/dev/null
   dit "modèle $MODELE démarré ($SOURCE, ACL $ACL)"
   # L'agent d'incus et le réseau mettent un moment à répondre après le démarrage.
   for i in $(seq 1 60); do
@@ -157,7 +187,8 @@ retirer() {
   done
   if est_la "$MODELE"; then "$INCUS" delete -f "$MODELE" </dev/null; fi
   "$INCUS" image delete "$IMAGE" </dev/null >/dev/null 2>&1 || true
-  dit "image $IMAGE et modèle supprimés"
+  "$INCUS" network acl delete "$ACL" </dev/null >/dev/null 2>&1 || true
+  dit "image $IMAGE, modèle et ACL $ACL supprimés"
   dit "Reste : sudo systemctl disable --now ci-pilote, révoquer le jeton sur GitHub, supprimer la variable CI_RUNNER (README)."
 }
 
