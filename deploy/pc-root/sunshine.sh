@@ -6,7 +6,8 @@
 # 1. Le paquet de la release GitHub de Sunshine pour Fedora 45, empreinte SHA-256 figée
 #    ci-dessous (celle que GitHub publie pour ce fichier, relue le 18 décembre 2026),
 #    installé SANS ses capacités (tsflags=nocaps) : le binaire n'est jamais
-#    exécutable par tous avec cap_sys_admin.
+#    exécutable par tous avec cap_sys_admin. Si dnf l'ignore : binaire fermé, processus
+#    de claude à capacités tués, arrêt (la course a existé : le dire).
 # 2. Le binaire : root:sunshine, 750, PUIS les capacités du paquet (un chown efface les
 #    capacités d'un fichier). Le groupe sunshine n'a qu'un membre, astro_station :
 #    claude ne peut ni le lancer (prouvé par runuser) ni le lire. Sans cette
@@ -22,7 +23,7 @@
 #    lancerait des commandes sous astro_station par ses « applications »).
 # Aucun identifiant : Rémi crée celui de la page d'administration lui-même.
 #
-# Les tests (tests/deploy/atelier.sh, section pc-root) remplacent R, CURL et CHEMIN
+# Les tests (tests/deploy/atelier.sh, section pc-root) remplacent R, CURL, KILL et CHEMIN
 # (sed) et mettent de faux outils en tête de CHEMIN.
 set -euo pipefail
 CHEMIN="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -32,6 +33,7 @@ umask 022
 
 R=""
 CURL=/usr/bin/curl
+KILL=/usr/bin/kill
 REMI=astro_station
 SESSION=claude
 GROUPE=sunshine
@@ -78,8 +80,33 @@ paquet() {
   [ "$(sha256sum "$t/$PAQUET" | cut -d' ' -f1)" = "$EMPREINTE" ] || erreur "$PAQUET : empreinte inattendue, rien n'est installé."
   dnf -y --setopt=tsflags=nocaps install "$t/$PAQUET" >/dev/null || erreur "dnf install $PAQUET en échec."
   rm -rf "$t"
-  [ -z "$(getcap "$R$BINAIRE")" ] || dit "attention : tsflags=nocaps sans effet, le binaire a eu ses capacités un instant"
+  if [ -n "$(getcap "$R$BINAIRE")" ]; then
+    # nocaps ignoré : le binaire a été 755 avec ses capacités, au moment choisi par claude
+    # (c'est lui qui lance cette action). Fermé sans capacités, et ce qu'il a pu en tirer tué.
+    chown root:"$GROUPE" "$R$BINAIRE"
+    chmod 750 "$R$BINAIRE"
+    tuer_capables
+    erreur "dnf a ignoré tsflags=nocaps : binaire fermé, processus de $SESSION à capacités tués ; dis-le à Claude (l'atelier), puis relance."
+  fi
   dit "Sunshine $VERSION : installé (empreinte vérifiée)"
+}
+
+# Tout processus de claude qui détient une capacité (CapPrm non nul) : tué, jusqu'à ce
+# qu'il n'en reste aucun (un fils hérite des capacités de son père).
+tuer_capables() {
+  local p n=0 vus
+  while :; do
+    vus=0
+    for p in $(pgrep -u "$SESSION" || true); do
+      if [ -r "$R/proc/$p/status" ] && ! grep -qE '^CapPrm:[[:space:]]*0+$' "$R/proc/$p/status"; then
+        "$KILL" -KILL "$p" 2>/dev/null || true
+        vus=$((vus + 1))
+      fi
+    done
+    [ "$vus" != 0 ] || return 0
+    n=$((n + 1))
+    [ "$n" -lt 20 ] || erreur "des processus de $SESSION à capacités renaissent : redémarre le PC."
+  done
 }
 
 groupes() {
@@ -192,8 +219,8 @@ modeset() {
 
 [ "$(id -u)" = 0 ] || erreur "en root seulement (sudo pc-root sunshine-installer)."
 [ "$#" = 0 ] || erreur "aucun argument."
-paquet
 groupes
+paquet
 binaire
 refus_claude
 pare_feu

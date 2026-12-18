@@ -3195,7 +3195,14 @@ case "$n" in
     chmod 755 "$R/usr/bin/sunshine"
     echo root:root > "$ST/proprio"
     printf '[Service]\n' > "$R/usr/lib/systemd/user/$U"
-    case "$*" in *tsflags=nocaps*) rm -f "$ST/caps" ;; *) echo cap_sys_admin,cap_sys_nice=p > "$ST/caps" ;; esac ;;
+    case "$*" in *tsflags=nocaps*) [ -e "$ST/nocaps-ignore" ] || { rm -f "$ST/caps"; exit 0; } ;; esac
+    echo cap_sys_admin,cap_sys_nice=p > "$ST/caps" ;;
+  # Les processus de claude : un dossier $R/proc/<pid> chacun ; kill -KILL l'efface.
+  pgrep) [ "$*" = "-u claude" ] && for d in "$R"/proc/*; do [ ! -d "$d" ] || echo "${d##*/}"; done ;;
+  # « enfant » : pendant qu'on tue 4242, il a déjà engendré 4244 (capacités héritées), vu au tour suivant.
+  kill)
+    [ "$1" = -KILL ] && rm -rf "$R/proc/$2"
+    if [ "$2" = 4242 ] && [ -e "$ST/enfant" ]; then rm "$ST/enfant"; mkdir -p "$R/proc/4244"; cp "$ST/capprm" "$R/proc/4244/status"; fi ;;
   getcap) [ ! -e "$ST/caps" ] || echo "$1 $(cat "$ST/caps")" ;;
   setcap) echo "${1/+p/=p}" > "$ST/caps" ;;
   chown) echo "$1" > "$ST/proprio"; rm -f "$ST/caps" ;;
@@ -3245,12 +3252,12 @@ case "$n" in
 esac
 EOF
   chmod 755 "$F/outil"
-  for c in uname rpm curl dnf getcap setcap chown stat getent groupadd gpasswd usermod id runuser firewall-cmd systemctl nft; do
+  for c in uname rpm curl dnf getcap setcap chown stat getent groupadd gpasswd usermod id runuser firewall-cmd systemctl nft pgrep kill; do
     ln -s outil "$F/$c"
   done
   S="$T/sunshine.sh"
   v="$(sha256sum "$T/paquet.rpm" | cut -d' ' -f1)"
-  sed -e "s#^R=.*#R=\"$R\"#" -e "s#^CURL=.*#CURL=$F/curl#" -e "s#^CHEMIN=.*#CHEMIN=\"$F:$BIN\"#" -e "s#^EMPREINTE=.*#EMPREINTE=$v#" \
+  sed -e "s#^R=.*#R=\"$R\"#" -e "s#^CURL=.*#CURL=$F/curl#" -e "s#^KILL=.*#KILL=$F/kill#" -e "s#^CHEMIN=.*#CHEMIN=\"$F:$BIN\"#" -e "s#^EMPREINTE=.*#EMPREINTE=$v#" \
     deploy/pc-root/sunshine.sh > "$S"
   sun() { executer env -i TMPDIR="$T" "$@" bash "$S"; }
   remise() { rm -rf "$ST" "$R/usr" "$R/etc/pc-root" "$R/home/astro_station/.config" "$R/etc/systemd/user"; mkdir -p "$ST"; }
@@ -3321,7 +3328,25 @@ EOF
   attendu_code 1 "sunshine activé pour tous"
   contient "$SORTIE" "activée pour tous" "sunshine activé pour tous"
   [ ! -e "$W/$U" ] || fail "sunshine : service de Rémi posé malgré le refus"
-  ok "sunshine : refusé sans root, hors de Fedora 45, avec un argument ; paquet d'une autre empreinte jamais installé ; un autre utilisateur dans le groupe sunshine (principal), claude dans input, zone tailscale0 absente, service activé pour tous : arrêt"
+  # dnf ignore nocaps : le binaire a eu ses capacités ; fermé sans elles, les processus de claude
+  # qui en détiennent tués (pas les autres), arrêt.
+  remise
+  touch "$ST/nocaps-ignore"
+  mkdir -p "$R/proc/4242" "$R/proc/4243"
+  printf 'Name:\tx\nCapPrm:\t0000000000200000\n' > "$ST/capprm"
+  cp "$ST/capprm" "$R/proc/4242/status"
+  touch "$ST/enfant"
+  printf 'Name:\tclaude\nCapPrm:\t0000000000000000\n' > "$R/proc/4243/status"
+  sun
+  attendu_code 1 "sunshine, nocaps ignoré"
+  contient "$SORTIE" "dnf a ignoré tsflags=nocaps" "sunshine, nocaps ignoré"
+  [ ! -e "$R/proc/4242" ] && [ ! -e "$R/proc/4244" ] && [ -e "$R/proc/4243" ] || fail "sunshine, nocaps ignoré : processus tués : $(ls "$R/proc")"
+  [ "$(cat "$ST/proprio") $(stat -c %a "$R/usr/bin/sunshine")" = "root:sunshine 750" ] && [ ! -e "$ST/caps" ] ||
+    fail "sunshine, nocaps ignoré : binaire pas fermé"
+  rm -rf "$R/proc" "$ST/nocaps-ignore"
+  sun
+  attendu_code 0 "sunshine, relance après nocaps ignoré"
+  ok "sunshine : refusé sans root, hors de Fedora 45, avec un argument ; paquet d'une autre empreinte jamais installé ; un autre utilisateur dans le groupe sunshine (principal), claude dans input, zone tailscale0 absente, service activé pour tous : arrêt ; nocaps ignoré par dnf : binaire fermé, processus de claude à capacités tués, enfant né entre-temps compris (les autres non), arrêt, puis relance propre"
 
   # -------- Mutations : chaque mesure retirée du script, sa vérification l'arrête.
   mutant() { # mutant <libellé> <message attendu> <expression sed> (après remise)
@@ -3348,16 +3373,14 @@ EOF
   remise
   mutant "nftables sans UDP" "ne refuse pas les ports à claude" 's/ "    meta skuid \$u udp dport \$UDP reject"//'
   remise
-  sed -e 's/--setopt=tsflags=nocaps //' "$S" > "$T/mutant.sh"
-  executer env -i TMPDIR="$T" bash "$T/mutant.sh"
-  contient "$SORTIE" "attention : tsflags=nocaps sans effet" "mutation « sans nocaps »"
+  mutant "sans nocaps" "a ignoré tsflags=nocaps" 's/--setopt=tsflags=nocaps //'
   # Le README suit le script : l'action, la version et le début de l'empreinte figée, le geste de Rémi.
   v="$(sed -n 's/^EMPREINTE=//p' deploy/pc-root/sunshine.sh)"
   for c in '| `sunshine-installer` |' "Sunshine-$(sed -n 's/^VERSION=//p' deploy/pc-root/sunshine.sh)-1.fc45.x86_64.rpm" "\`${v:0:8}…${v: -5}\`" \
     '`sudo /usr/local/sbin/pc-root maj <C>`' "GHSA-fp6g-27w5-489j"; do
     grep -qF -- "$c" README.md || fail "README : « $c » manque (§ « Sunshine sur le PC »)"
   done
-  ok "sunshine : 8 mutations (binaire 755, puis sans relire ses droits, capacités avant chown, membre de trop, sans règle riche, port ouvert ailleurs, nftables sans UDP, sans nocaps) arrêtées ou signalées par le script"
+  ok "sunshine : 8 mutations (binaire 755, puis sans relire ses droits, capacités avant chown, membre de trop, sans règle riche, port ouvert ailleurs, nftables sans UDP, sans nocaps) arrêtées par le script"
 }
 
 # ====================================================================
