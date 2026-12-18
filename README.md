@@ -1331,8 +1331,68 @@ Au pire (si Claude était détourné) : l'utilisateur `atelier` du conteneur `bu
 
 Migration, une fois, **dans un terminal à toi** (`astro_station`), dans cet ordre. Le nom de l'unité (`claude-remote-control`) et son chemin (`~/.config/systemd/user/`) sont ceux que la session a posés le 17 décembre : **à vérifier** avec `systemctl --user list-unit-files | grep -i claude` avant de commencer.
 
+**0. Audit du compte `astro_station`, avant tout `sudo`.** L'ancienne session a tourné sous ce compte avec `sudo` : elle a pu y laisser de quoi capter ton mot de passe ou relancer du code, et tu vas continuer à taper `sudo` depuis lui. D'abord l'arrêter, sans rien taper d'autre :
+
 ```bash
-# 1. L'ancienne session s'arrête ; plus rien de Claude ne démarre sous astro_station.
+systemctl --user stop claude-remote-control   # la session ne touche plus à rien pendant l'audit
+```
+
+Puis, **sans `sudo`** (aucun mot de passe tapé tant que ces contrôles ne sont pas propres), dans un terminal ordinaire :
+
+```bash
+type -a sudo
+# attendu : « sudo is /usr/bin/sudo » (et éventuellement « sudo is /bin/sudo »), rien d'autre.
+# arrête-toi si : « sudo is a function », « sudo is aliased », ou un chemin dans ~/.local/bin, ~/bin ou /usr/local/bin.
+
+ls -la ~/.local/bin ~/bin
+# attendu : « No such file or directory », ou seulement ce que tu connais (par exemple « claude », un lien vers ~/.local/share/claude/…).
+# arrête-toi si : un fichier au nom d'une commande courante (sudo, ls, git, ssh, bash, su, pkexec, python3…), ou un script inconnu.
+
+diff /etc/skel/.bashrc ~/.bashrc; diff /etc/skel/.bash_profile ~/.bash_profile; ls -la ~/.bashrc.d ~/.profile ~/.bash_logout
+# attendu : aucune différence (ou seulement des lignes que tu as écrites toi-même) ; ~/.bashrc.d absent ou vide, ~/.profile absent,
+#           ~/.bash_logout identique à celui de /etc/skel.
+# arrête-toi si : un « sudo() », un « alias sudo », PROMPT_COMMAND, « trap … DEBUG », LD_PRELOAD, un PATH qui commence par ton
+#                 dossier, un « source » ou « . » d'un fichier inconnu, ou un fichier dans ~/.bashrc.d que tu n'as pas mis.
+
+ls -la ~/.config/environment.d ~/.config/autostart
+# attendu : absents, ou seulement ce que tu as installé (par exemple steam.desktop dans autostart).
+# arrête-toi si : un fichier dans environment.d (surtout PATH ou LD_PRELOAD), ou un .desktop inconnu dans autostart (le lire avec cat).
+
+systemctl --user list-unit-files --state=enabled; ls -la ~/.config/systemd/user
+# attendu : dans ~/.config/systemd/user, seulement claude-remote-control.service et son lien dans default.target.wants ;
+#           les autres unités listées viennent de Fedora (/usr/lib/systemd/user : pipewire, wireplumber…).
+# arrête-toi si : un .service, .timer ou .path de plus dans ~/.config/systemd/user, ou un dossier *.d qui modifie une unité.
+
+crontab -l
+# attendu : « no crontab for astro_station ».
+# arrête-toi si : une ligne, quelle qu'elle soit (tu n'en as pas posé).
+
+grep -n '"command"' ~/.claude/settings.json ~/.claude/settings.local.json ~/pc-gaming/.claude/settings*.json
+# attendu : rien, ou seulement des hooks que tu connais.
+# arrête-toi si : une commande inconnue (curl, wget, un script dans /tmp ou dans ton dossier, base64…).
+
+incus config get core.https_address
+# attendu : une ligne vide (Incus n'écoute pas sur le réseau ; sinon, n'importe qui avec un certificat accepté l'administre sans le groupe).
+# arrête-toi si : une adresse apparaît (la retirer ensuite avec « incus config unset core.https_address », après en avoir parlé à Claude).
+```
+
+Si tout est propre, avec **`/usr/bin/sudo` en chemin complet** pour ces trois-là :
+
+```bash
+/usr/bin/sudo ls -la /etc/sudoers.d /etc/polkit-1/rules.d
+/usr/bin/sudo rpm -qf /etc/sudoers.d/* /etc/polkit-1/rules.d/*
+# attendu : dans sudoers.d, seulement 90-claude (« not owned by any package » : normal, supprimé au pas 2) ;
+#           dans polkit-1/rules.d, seulement des fichiers qui appartiennent à un paquet (rpm -qf donne un nom de paquet).
+# arrête-toi si : un autre fichier dans sudoers.d, ou une règle polkit « not owned by any package ».
+/usr/bin/sudo rpm -V sudo polkit incus
+# attendu : rien, ou seulement des lignes marquées « c » (fichiers de configuration) que tu as changées toi-même.
+# arrête-toi si : une ligne sans « c » (un programme de sudo, polkit ou incus modifié).
+```
+
+**Si tu t'arrêtes** : ne fais pas la migration, laisse la session arrêtée, ne tape plus ton mot de passe dans ce compte, et montre la sortie à Claude (l'atelier) : on décide ensemble (au pire, réinstaller depuis une console texte, Ctrl+Alt+F3).
+
+```bash
+# 1. L'ancienne session (arrêtée à l'audit) ne redémarre plus ; plus rien de Claude ne démarre sous astro_station.
 systemctl --user cat claude-remote-control          # relire l'unité (chemins, ExecStart) avant de la copier
 systemctl --user disable --now claude-remote-control
 sudo loginctl disable-linger astro_station          # le linger ne servait qu'à la session
@@ -1357,6 +1417,12 @@ sudo install -m 644 /home/astro_station/.config/systemd/user/claude-remote-contr
 sudo sed -i 's#/home/astro_station#/home/claude#g' /home/claude/.config/systemd/user/claude-remote-control.service
 sudo chown -R claude:claude /home/claude
 sudo grep -rIlE 'github_pat_|ghp_|sk-ant-|BEGIN [A-Z ]*PRIVATE KEY' /home/claude   # attendu : rien
+sudo ls -la /home/claude/pc-gaming /home/claude/pc-gaming/.claude
+sudo cat /home/claude/pc-gaming/.mcp.json /home/claude/pc-gaming/.claude/settings.json /home/claude/pc-gaming/.claude/settings.local.json
+# attendu : des fichiers absents, ou des réglages que tu reconnais : « mcpServers » seulement des serveurs que tu as voulus,
+#           aucun « hooks » inconnu, aucun « env » qui contient un jeton ; les « allow » de sudo ne servent plus à rien (pas de sudo).
+# arrête-toi si : un serveur MCP, un hook ou une commande que tu ne connais pas : supprime ce fichier
+#                 (sudo rm /home/claude/pc-gaming/<le fichier>) avant de lancer la session, et dis-le à Claude.
 ```
 
 5. **Claude Code pour `claude`, et sa connexion** (ton geste) : `sudo machinectl shell claude@` (un shell de connexion : `systemctl --user` y marche ; `sudo -iu claude` ne suffit pas ; `machinectl` et `systemctl -M` viennent du paquet `systemd-container` : `sudo dnf install -y systemd-container` s'il manque). Si `command -v claude`, sous `astro_station`, donne `~/.local/bin/claude`, l'installer aussi pour `claude` (`curl -fsSL https://claude.ai/install.sh | bash`, l'installeur officiel) ; installé pour tout le système, rien à faire. Puis `cd ~/pc-gaming`, `claude`, **`/login`** (ton compte), accepter le dossier, `/exit`. Enfin, toujours dans ce shell : `systemctl --user daemon-reload && systemctl --user enable --now claude-remote-control`, puis `exit`.

@@ -3055,7 +3055,24 @@ EOF
   c="$(grep -n '^1\. \*\*La session Claude du PC sous `claude`\*\*' README.md | cut -d: -f1)"
   d="$(grep -n 'Fine-grained tokens › Generate new token' README.md | cut -d: -f1)"
   [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] || fail "README : la migration (geste 1) doit précéder la création du jeton"
-  ok "README : migration de la session du PC vers claude (sudoers relu puis supprimé, linger, grep Groups), avant le jeton ; installeurs lancés par Rémi avec sudo"
+  # L'audit d'astro_station, avant le premier sudo de la migration : chaque commande, avec ce qu'il faut voir et quand s'arrêter.
+  c="$(grep -n "^\*\*0\. Audit du compte \`astro_station\`, avant tout \`sudo\`\.\*\*" README.md | cut -d: -f1)"
+  d="$(grep -n '^sudo loginctl disable-linger astro_station' README.md | cut -d: -f1)"
+  [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] || fail "README : l'audit d'astro_station doit précéder la migration"
+  sed -n "$c,$((d - 1))p" README.md > "$T/audit"
+  ! grep -qE '^sudo ' "$T/audit" || fail "README : l'audit ne tape « sudo » qu'en chemin complet (/usr/bin/sudo)"
+  for f in 'type -a sudo' 'ls -la ~/.local/bin ~/bin' 'diff /etc/skel/.bashrc ~/.bashrc' 'diff /etc/skel/.bash_profile ~/.bash_profile' \
+    'ls -la ~/.config/environment.d ~/.config/autostart' 'systemctl --user list-unit-files' 'crontab -l' "grep -n '\"command\"' ~/.claude/settings.json" \
+    '/usr/bin/sudo ls -la /etc/sudoers.d /etc/polkit-1/rules.d' 'incus config get core.https_address'; do
+    grep -qF -- "$f" "$T/audit" || fail "README, audit d'astro_station : « $f » manque"
+    # La commande est suivie de son attendu et de son cas d'arrêt.
+    awk -v f="$f" '!/^#/ && index($0, f) { v = 1; next } v && /^# attendu :/ { a = 1 } v && /^# arrête-toi si :/ { s = 1 } v && /^$/ { exit } END { exit !(a && s) }' "$T/audit" ||
+      fail "README, audit d'astro_station : « $f » sans « attendu » ou sans « arrête-toi si »"
+  done
+  for f in 'sudo cat /home/claude/pc-gaming/.mcp.json /home/claude/pc-gaming/.claude/settings.json /home/claude/pc-gaming/.claude/settings.local.json'; do
+    grep -qF -- "$f" README.md || fail "README : la copie de pc-gaming doit relire .mcp.json et .claude/settings*.json"
+  done
+  ok "README : migration de la session du PC vers claude (audit d'astro_station d'abord, sudoers relu puis supprimé, linger, grep Groups, .mcp.json et settings relus), avant le jeton ; installeurs lancés par Rémi avec sudo"
 
   # ======== README : l'essai depuis une fork, après l'approbation des forks et avant CI_RUNNER.
   c="$(grep -n 'Require approval for all outside collaborators' README.md | cut -d: -f1)"
