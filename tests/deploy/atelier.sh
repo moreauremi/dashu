@@ -3235,6 +3235,8 @@ case "$n" in
       "--permanent --new-zone=pc-tailscale") echo pc-tailscale > "$ST/zone-neuve" ;;
       --get-active-zones) printf 'FedoraWorkstation\n  interfaces: enp5s0\npc-tailscale\n  interfaces: tailscale0\n' ;;
       *--list-ports) echo "1025-65535/udp 1025-65535/tcp" ;;
+      # Comme firewalld : un port compris dans une plage ouverte répond oui.
+      *--query-port=3389/tcp) exit 0 ;;
       *--query-rich-rule=*) a="${*/--query-rich-rule=/--add-rich-rule=}"; sed 's/^--permanent //' "$ST/appels-fw" 2> /dev/null | grep -qxF -- "${a#--permanent }" ;;
       *--query-*) exit 1 ;;
       *) echo "$*" >> "$ST/appels-fw" ;;

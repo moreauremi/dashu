@@ -489,7 +489,10 @@ pare_feu() {
   # Vérification : aucune autre zone active n'ouvre 3389 (service, port, plage).
   for z in $(firewall-cmd --get-active-zones | grep -v '^[[:space:]]'); do
     [ "$z" != "$ZONE" ] || continue
-    { ! firewall-cmd --zone="$z" --query-service=rdp >/dev/null 2>&1 && ! firewall-cmd --zone="$z" --query-port=3389/tcp >/dev/null 2>&1; } ||
+    # --query-port répond oui pour un port compris dans une plage (1025-65535 de
+    # FedoraWorkstation) : le port seul se cherche dans --list-ports, la plage plus bas.
+    { ! firewall-cmd --zone="$z" --query-service=rdp >/dev/null 2>&1 &&
+      ! firewall-cmd --zone="$z" --list-ports | tr ' ' '\n' | grep -qxE '3389/(tcp|udp)'; } ||
       erreur "la zone $z ouvre encore 3389."
     for r in $(firewall-cmd --zone="$z" --list-ports); do
       if [[ "$r" =~ ^([0-9]+)-([0-9]+)/ ]] && [ "${BASH_REMATCH[1]}" -le 3389 ] && [ 3389 -le "${BASH_REMATCH[2]}" ]; then
