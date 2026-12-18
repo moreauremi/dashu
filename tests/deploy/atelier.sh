@@ -2699,10 +2699,23 @@ section_pc_ci() {
   mkdir -p "$P" "$ST/vms" "$FAUX" "$EP" "$T/creds"
   JETON="github_pat_11ABCDEFG0abcdefghijKLMNOPQRSTuvwxyz0123456789_xyz"
   cp deploy/pc-ci/debut-job.sh deploy/pc-ci/ci-runner.service deploy/pc-ci/ci-runner.path deploy/pc-ci/ci-sortie.yaml "$P/"
-  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^ID=.*#ID=$FAUX/id#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^CURL=.*#CURL=$FAUX/curl#" \
     deploy/pc-ci/ci-pilote > "$P/ci-pilote"
   printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
+  # L'appelant : root (sudo), sinon l'utilisateur claude ou astro_station (incus-admin), selon appelant.
+  cat > "$FAUX/id" << 'EOF'
+#!/bin/sh
+a="$(cat "@ST@/appelant" 2> /dev/null || echo root)"
+case "$1:$a" in
+  -u:root) echo 0 ;;
+  -u:*) echo 1000 ;;
+  -un:*) echo "$a" ;;
+  -nG:root) echo root ;;
+  -nG:claude) echo "claude" ;;
+  -nG:astro_station) echo "astro_station wheel incus-admin-x incus-admin" ;;
+esac
+EOF
   cat > "$FAUX/incus" << 'EOF'
 #!/usr/bin/env bash
 ST="@ST@"
@@ -2789,8 +2802,8 @@ case "$m $url" in
   *) printf 404 ;;
 esac
 EOF
-  sed -i -e "s#@ST@#$ST#" "$FAUX/incus" "$FAUX/curl"
-  chmod +x "$FAUX/incus" "$FAUX/curl" "$FAUX/ip" "$P/installer-ci.sh" "$P/ci-pilote"
+  sed -i -e "s#@ST@#$ST#" "$FAUX/incus" "$FAUX/curl" "$FAUX/id"
+  chmod +x "$FAUX/incus" "$FAUX/curl" "$FAUX/ip" "$FAUX/id" "$P/installer-ci.sh" "$P/ci-pilote"
   # Un PC en français.
   installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-ci.sh" "$@"; }
   pilote() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" bash "$P/ci-pilote" tour; }
@@ -2806,6 +2819,16 @@ EOF
     contient "$SORTIE" "usage" "installer-ci « $c »"
   done
   [ ! -e "$ST/appels.log" ] || fail "installer-ci : formes refusées, incus lancé"
+  # Ni root ni incus-admin (la session Claude du PC, utilisateur claude) : refusé avant tout appel à incus.
+  echo claude > "$ST/appelant"
+  installeur image
+  attendu_code 1 "image, utilisateur claude"
+  contient "$SORTIE" "Rémi lance, avec sudo (root ou groupe incus-admin) ; claude n'a pas accès à Incus" "image, utilisateur claude"
+  [ ! -e "$ST/appels.log" ] || fail "image : incus lancé par un appelant ni root ni incus-admin"
+  echo astro_station > "$ST/appelant"
+  installeur image
+  attendu_code 0 "image, incus-admin"
+  remise
   touch "$ST/acl-refuse"
   installeur image
   attendu_code 1 "image, ACL refusée"

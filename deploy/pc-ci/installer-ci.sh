@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prépare l'image Incus « ci-base » du PC : la machine virtuelle neuve de chaque
-# job de la CI de dashu (README, « La CI sur le PC »). Lancé par la session
-# Claude du PC, SANS sudo : seulement la commande `incus` (groupe incus-admin).
+# job de la CI de dashu (README, « La CI sur le PC »). Rémi le lance, avec sudo,
+# depuis un clone à lui (jamais celui de la session Claude du PC, qui n'a plus
+# accès à Incus) : « image » refuse un appelant ni root ni dans incus-admin.
 # Le pilote (ci-pilote, service systemd posé par Rémi) crée une machine par job
 # depuis cette image, puis la détruit : rien ne survit d'un job à l'autre.
 #
@@ -29,6 +30,7 @@ umask 077
 
 INCUS=incus
 IPROUTE=/usr/sbin/ip
+ID=id
 MODELE=ci-modele
 IMAGE=ci-base
 SOURCE=images:debian/13
@@ -108,6 +110,9 @@ poser_acl() {
 
 image() {
   local i f
+  # L'image construit ce qui publie les binaires de production (H2) : root ou incus-admin seulement.
+  [ "$("$ID" -u)" = 0 ] || "$ID" -nG | tr ' ' '\n' | grep -qx incus-admin ||
+    erreur "image : Rémi lance, avec sudo (root ou groupe incus-admin) ; $("$ID" -un) n'a pas accès à Incus."
   poser_acl
   # Un modèle resté d'un essai interrompu : jamais réutilisé.
   if est_la "$MODELE"; then

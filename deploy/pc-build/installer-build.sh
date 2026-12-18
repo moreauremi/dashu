@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prépare le conteneur Incus « build » du PC pour la liaison de l'atelier
-# (README, « Le conteneur build »). Lancé par la session Claude du PC, SANS sudo :
-# seulement la commande `incus` (l'utilisateur du PC est dans incus-admin).
+# (README, « Le conteneur build »). Rémi le lance, avec sudo, depuis un clone à
+# lui : la session Claude du PC (utilisateur claude) n'a plus accès à Incus.
 #
 #   installer-build.sh installer <IPv4 du PC sur le réseau local>
 #       sshd dans « build », utilisateur « atelier » (sans root), la commande forcée
