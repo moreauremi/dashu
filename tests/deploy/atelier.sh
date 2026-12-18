@@ -2647,7 +2647,7 @@ EOF
 # ====================================================================
 
 section_pc_ci() {
-  local T P ST FAUX JETON c
+  local T P ST FAUX JETON c d e code
   etape "pc-ci : installer-ci.sh (faux incus), jeton jamais en argument ni affiché"
   T="$(nouveau_tmp)"
   T="$(cd "$T" && /bin/pwd -P)"
@@ -2659,6 +2659,7 @@ section_pc_ci() {
   printf '%s\n' "$JETON" > "$T/tty"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^TTY=.*#TTY=$T/tty#" \
     deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
+  cp deploy/pc-ci/debut-job.sh "$P/debut-job.sh"
   printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
   cat > "$FAUX/incus" << 'EOF'
 #!/usr/bin/env bash
@@ -2670,7 +2671,8 @@ case "$1" in
   network) [ ! -e "$ST/sans-acl" ] || exit 1 ;;
   init) touch "$ST/existe" ;;
   start) rm -f "$ST/arretee" ;;
-  delete) rm -f "$ST/existe" "$ST/outils" "$ST/runner-pose" "$ST/enregistre" "$ST/service" ;;
+  delete) rm -f "$ST/existe" "$ST/outils" "$ST/runner-pose" "$ST/enregistre" "$ST/service" "$ST/garde" "$ST/garde-env" ;;
+  file) touch "$ST/garde" ;;
   exec)
     shift 3
     if [ "$1" = runuser ]; then shift 4; fi
@@ -2681,9 +2683,12 @@ case "$1" in
       test) case "$2$3" in
         -x*config.sh) [ -e "$ST/runner-pose" ] || exit 1 ;;
         -e*.runner) [ -e "$ST/enregistre" ] || exit 1 ;;
+        -x*debut-job.sh) [ -e "$ST/garde" ] || exit 1 ;;
         esac ;;
       sh) case "$3" in
         *"tar xzf"*) [ ! -e "$ST/runner-refuse" ] || exit 1; touch "$ST/runner-pose" ;;
+        *"grep -qxF"*) [ -e "$ST/garde-env" ] || exit 1 ;;
+        *'>>"$1/.env"'*) [ "$6" = ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh ] && touch "$ST/garde-env" ;;
         *"svc.sh"*) touch "$ST/service" ;;
         *apt-get*) touch "$ST/outils" ;;
         esac ;;
@@ -2776,6 +2781,9 @@ EOF
   attendu_code 0 "enregistrer"
   [ "$(cat "$ST/entree-recue")" = "$JETON" ] || fail "enregistrer : le jeton n'a pas atteint l'entrée de config.sh"
   [ -e "$ST/enregistre" ] && [ -e "$ST/service" ] || fail "enregistrer : runner ou service manquant"
+  [ -e "$ST/garde-env" ] || fail "enregistrer : le garde des jobs n'est pas déclaré au runner (.env)"
+  grep -qE '^incus file push .*/debut-job\.sh ci/usr/local/lib/pc-ci/debut-job\.sh .*--uid 0 --gid 0 --mode 755' "$ST/appels.log" ||
+    fail "installer : le garde doit être posé à root : $(cat "$ST/appels.log")"
   ! grep -qF -- "$JETON" "$ST/appels.log" || fail "enregistrer : le jeton est dans un argument d'incus : $(cat "$ST/appels.log")"
   absent "$SORTIE" "$JETON" "enregistrer"
   grep -qF -- 'ACTIONS_RUNNER_INPUT_TOKEN' "$ST/appels.log" && ! grep -qE -- '--token' "$ST/appels.log" || fail "enregistrer : le jeton doit passer par la variable du runner, jamais par --token"
@@ -2804,6 +2812,16 @@ EOF
   attendu_code 0 "retirer, relance"
   contient "$SORTIE" "déjà absente" "retirer, relance"
   ok "etat, retirer : état lu, machine supprimée, relance sans effet"
+
+  # -------- Le garde de chaque job : seuls push et workflow_dispatch de moreauremi/dashu passent.
+  for c in "moreauremi/dashu:push:0" "moreauremi/dashu:workflow_dispatch:0" "moreauremi/dashu:pull_request:1" \
+    "moreauremi/dashu:pull_request_target:1" "moreauremi/dashu:workflow_run:1" "moreauremi/dashu:issue_comment:1" \
+    "pirate/dashu:push:1" "moreauremi/dashu-fork:push:1" ":push:1" "moreauremi/dashu::1" "::1"; do
+    IFS=: read -r d e code <<< "$c"
+    executer env -u GITHUB_REPOSITORY -u GITHUB_EVENT_NAME ${d:+GITHUB_REPOSITORY="$d"} ${e:+GITHUB_EVENT_NAME="$e"} bash deploy/pc-ci/debut-job.sh
+    attendu_code "$code" "garde « $c »"
+  done
+  ok "garde des jobs : push et workflow_dispatch de moreauremi/dashu acceptés ; pull request, autre dépôt ou variables absentes refusés"
 
   # -------- Le workflow : le runner du PC est derrière la variable CI_RUNNER, jamais pour une pull request.
   c="$(grep -c 'vars\.CI_RUNNER' .github/workflows/ci.yml)"

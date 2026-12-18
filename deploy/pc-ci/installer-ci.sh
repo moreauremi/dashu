@@ -52,6 +52,10 @@ MEMOIRE=12GiB
 DISQUE=60GiB
 UTIL=runner
 DOSSIER=/home/runner/actions-runner
+# Le garde de chaque job (debut-job.sh, à côté de ce script) : à root dans la machine.
+GARDE=/usr/local/lib/pc-ci/debut-job.sh
+GARDE_LIGNE="ACTIONS_RUNNER_HOOK_JOB_STARTED=$GARDE"
+ICI="$(cd "$(dirname "$0")" && pwd)"
 DEPOT=https://github.com/moreauremi/dashu
 # Le nom qu'on donne au runner, et l'étiquette que CI_RUNNER (variable du dépôt) doit valoir.
 NOM_RUNNER=pc-ci
@@ -127,6 +131,10 @@ installer() {
       visudo -cf "/etc/sudoers.d/$1.new" >/dev/null && mv -f "/etc/sudoers.d/$1.new" "/etc/sudoers.d/$1"' sh "$UTIL" "$PAQUETS" </dev/null
   dit "outils, utilisateur $UTIL (sudo sans mot de passe) : en place"
 
+  # Le garde : refuse tout job qui n'est pas un envoi ou un lancement à la main de ce dépôt.
+  "$INCUS" file push "$ICI/debut-job.sh" "$CT$GARDE" --create-dirs --uid 0 --gid 0 --mode 755 </dev/null
+  dit "garde des jobs ($GARDE) : posé"
+
   # Le runner, vérifié par son empreinte avant d'être ouvert.
   if ct test -x "$DOSSIER/config.sh" </dev/null; then
     dit "runner : déjà fait"
@@ -148,9 +156,10 @@ installer() {
 }
 
 enregistrer() {
-  local jeton
+  local jeton redemarrer=""
   tourne || erreur "la machine $CT n'existe pas ou n'est pas démarrée : lance d'abord installer."
   ct test -x "$DOSSIER/config.sh" </dev/null || erreur "le runner n'est pas posé : lance d'abord installer."
+  ct test -x "$GARDE" </dev/null || erreur "le garde des jobs n'est pas posé : relance d'abord installer."
   verifier_isolation
   if ct test -e "$DOSSIER/.runner" </dev/null; then
     dit "runner : déjà enregistré"
@@ -171,9 +180,21 @@ enregistrer() {
     jeton=""
     dit "runner $NOM_RUNNER enregistré sur $DEPOT (étiquette $ETIQUETTE)"
   fi
-  # Le service (systemd, au démarrage de la machine).
+  # Le garde, déclaré au runner par son .env (lu au démarrage du service), avant tout job.
   # shellcheck disable=SC2016 # pour le shell de la machine
-  ct sh -c 'cd "$1" && { ls /etc/systemd/system/actions.runner.*.service >/dev/null 2>&1 || ./svc.sh install "$2" >/dev/null; } && ./svc.sh start >/dev/null' sh "$DOSSIER" "$UTIL" </dev/null ||
+  if ct sh -c 'grep -qxF "$2" "$1/.env"' sh "$DOSSIER" "$GARDE_LIGNE" </dev/null >/dev/null 2>&1; then
+    dit "garde des jobs déclaré au runner : déjà fait"
+  else
+    # shellcheck disable=SC2016 # pour le shell de la machine
+    ct runuser -u "$UTIL" -- sh -c 'printf "%s\n" "$2" >>"$1/.env"' sh "$DOSSIER" "$GARDE_LIGNE" </dev/null ||
+      erreur "le garde des jobs n'a pas pu être déclaré au runner ($DOSSIER/.env)."
+    redemarrer=1
+    dit "garde des jobs déclaré au runner"
+  fi
+  # Le service (systemd, au démarrage de la machine), redémarré s'il doit relire le .env.
+  # shellcheck disable=SC2016 # pour le shell de la machine
+  ct sh -c 'cd "$1" && { ls /etc/systemd/system/actions.runner.*.service >/dev/null 2>&1 || ./svc.sh install "$2" >/dev/null; } &&
+    { [ -z "$3" ] || ./svc.sh stop >/dev/null 2>&1 || true; } && ./svc.sh start >/dev/null' sh "$DOSSIER" "$UTIL" "$redemarrer" </dev/null ||
     erreur "le service du runner ne démarre pas (incus exec $CT -- journalctl -u 'actions.runner.*' -n 30)."
   etat_service || erreur "le service du runner n'est pas actif."
   dit "service actif : le runner attend des jobs"
