@@ -2937,6 +2937,24 @@ EOF
     fail "retirer : image, machines de job et ACL ci-sortie supprimées, build gardé"
   ok "image : ACL ci-sortie posée depuis le dépôt (remise à chaque relance, build-sortie intacte) ; box, PC sur le pont (vrai écouteur, arrêté ensuite, refus s'il ne s'ouvre pas) ou IPv6 joignables refusés ; modèle neuf, runner vérifié, garde et service à root, machine-id vidé, publiée ; retirer ne touche qu'à la CI"
 
+  # Les commandes que les jobs pc-ci lancent pour de vrai sans les installer eux-mêmes. Liste
+  # figée (relevée le 18 déc. 2026, pas exhaustive) : chacune vient d'un paquet de PAQUETS ou
+  # de la base de l'image (minbase et paquets d'images:debian), et son appelant l'utilise encore.
+  # Premier run sur le PC : rsync et file manquaient.
+  p=" $(sed -n 's/^PAQUETS="\(.*\)"$/\1/p' deploy/pc-ci/installer-ci.sh) "
+  h=" coreutils tar grep sed findutils util-linux systemd passwd procps iproute2 curl sudo "
+  for c in "rsync rsync deploy/lxc/dashu-backup-files" "file file .github/workflows/ci.yml" "jq jq .github/workflows/ci.yml" \
+    "shellcheck shellcheck tests/deploy/atelier.sh" "node nodejs .github/workflows/ci.yml" "npm npm .github/workflows/ci.yml" \
+    "gh gh .github/workflows/ci.yml" "docker docker.io .github/workflows/ci.yml" "openssl openssl .github/workflows/ci.yml" \
+    "nft nftables .github/workflows/ci.yml" "python3 python3 tests/deploy/atelier.sh" "git git tests/deploy/atelier.sh" \
+    "systemd-run systemd .github/workflows/ci.yml" "useradd passwd .github/workflows/ci.yml" "sha256sum coreutils .github/workflows/ci.yml" \
+    "tar tar .github/workflows/ci.yml" "curl curl .github/workflows/ci.yml" "flock util-linux tests/deploy/atelier.sh"; do
+    read -r nom d f <<< "$c"
+    grep -qw -- "$nom" "$f" || fail "image ci-base : $nom n'est plus appelé dans $f (retirer $d de la liste ?)"
+    [[ "$p$h" == *" $d "* ]] || fail "image ci-base : $nom ($d, appelé dans $f) n'est ni dans PAQUETS ni dans la base de l'image"
+  done
+  ok "image ci-base : 18 commandes des jobs (liste figée, dont rsync et file) dans PAQUETS ou la base de l'image, et encore appelées"
+
   # ======== ci-pilote : un tour à la fois.
   remise
   executer bash "$P/ci-pilote" nimporte

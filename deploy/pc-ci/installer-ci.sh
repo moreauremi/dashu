@@ -53,7 +53,10 @@ SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
 # Ce que les jobs attendent de la machine (ubuntu-latest les a déjà) : compilateur C
 # (ring, SQLite), Node et npm (static/), gh, outils des scripts de tests/deploy,
 # nftables, openssl, Docker et buildx (job binaires). Rust vient de dtolnay/rust-toolchain.
-PAQUETS="ca-certificates curl git sudo build-essential pkg-config libssl-dev jq shellcheck nodejs npm python3 openssl xz-utils unzip nftables gh docker.io docker-buildx"
+# rsync (premier run sur le PC, « rsync manque ») : tests/deploy/sauvegarde-fichiers.sh et
+# memoire.sh ; file : « Binaires et archives » de ci.yml. Liste contrôlée par la section pc-ci.
+# libicu : installdependencies.sh du runner essaie libicu80 à 52 et pose libicu76 (trixie).
+PAQUETS="ca-certificates curl git sudo build-essential pkg-config libssl-dev jq shellcheck nodejs npm python3 openssl xz-utils unzip nftables gh docker.io docker-buildx rsync file"
 
 erreur() {
   echo "installer-ci : $1" >&2
