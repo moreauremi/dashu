@@ -83,8 +83,17 @@ arreter_si_alertes() {
 
 # ======== 1. Sans sudo, sous astro_station.
 
-# Déjà migré : l'unité est chez claude, plus chez astro_station.
-deja_migre() { [ -f "$HC/.config/systemd/user/$UNITE.service" ] && [ ! -f "$HR/.config/systemd/user/$UNITE.service" ]; }
+# Déjà migré : l'unité est chez claude, plus chez astro_station. Sous astro_station,
+# /home/claude (700) est illisible : l'audit se contente de claude et de son dossier ;
+# root (migrer) revérifie l'unité, et refuse un claude d'avant.
+deja_migre() {
+  [ ! -f "$HR/.config/systemd/user/$UNITE.service" ] || return 1
+  if [ "$("$ID" -u)" = 0 ]; then
+    [ -f "$HC/.config/systemd/user/$UNITE.service" ]
+  else
+    [ -d "$HC" ] && "$ID" "$SESSION" >/dev/null 2>&1
+  fi
+}
 
 audit_compte() {
   local d n f attendu trouve
@@ -131,7 +140,9 @@ trouver_pem() {
   for f in "$HR/Téléchargements"/*.private-key.pem "$HR/Downloads"/*.private-key.pem; do
     [ -f "$f" ] && [ ! -L "$f" ] && p+=("$f")
   done
-  if [ "${#p[@]}" = 0 ] && [ -f "$R/etc/credstore.encrypted/ci-pilote-github-app" ]; then
+  # /etc/credstore.encrypted (700) est illisible sous astro_station : /etc/ci-pilote/app
+  # (644, posé avec la clé) le signale ; root revérifie la clé chiffrée (ranger_cle).
+  if [ "${#p[@]}" = 0 ] && { [ -f "$R/etc/credstore.encrypted/ci-pilote-github-app" ] || [ -f "$R/etc/ci-pilote/app" ]; }; then
     printf 'deja'
     return 0
   fi
@@ -350,6 +361,8 @@ ranger_cle() {
   printf 'APP_ID=%s\n' "$app" >"$R/etc/ci-pilote/app"
   chmod 644 "$R/etc/ci-pilote/app"
   if [ "$pem" = deja ]; then
+    [ -f "$R/etc/credstore.encrypted/ci-pilote-github-app" ] ||
+      erreur "clé de l'App absente de /etc/credstore.encrypted : remets un .pem de l'App dans Téléchargements, puis relance."
     dit "clé de l'App : déjà rangée"
     return 0
   fi

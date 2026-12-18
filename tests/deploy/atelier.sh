@@ -3180,7 +3180,7 @@ case "$n" in
     esac ;;
   id)
     case "$*" in
-      -u) echo "${FAUX_UID:-0}" ;;
+      -u) echo "${FAUX_UID:-$(cat "$ST/uid" 2> /dev/null || echo 0)}" ;;
       -un) echo "${FAUX_QUI:-$(cat "$ST/qui" 2> /dev/null || echo root)}" ;;
       "-u claude" | "-g claude") echo 1001 ;;
       "-u astro_station") echo 1000 ;;
@@ -3649,6 +3649,23 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   attendu_code 0 "installer-pc, seconde relance"
   contient "$SORTIE" "connexion de Claude sous claude : déjà faite" "installer-pc, seconde relance"
   ! grep -q 'auth login' "$ST/appels.log" || fail "installer-pc : /login refait"
+  # Relance de la commande collée après la migration : sous astro_station, /home/claude et
+  # /etc/credstore.encrypted (700) sont illisibles ; l'audit passe quand même, jusqu'à sudo.
+  chmod 000 "$HC" "$R/etc/credstore.encrypted"
+  echo 1000 > "$ST/uid" # la ligne du README vide l'environnement : l'uid passe par un fichier
+  pc1
+  rm "$ST/uid"
+  chmod 700 "$HC" "$R/etc/credstore.encrypted"
+  contient "$SORTIE" "audit du compte astro_station : rien de suspect" "installer-pc, relance sans sudo"
+  contient "$SORTIE" "clé de l'App : déjà rangée" "installer-pc, relance sans sudo"
+  grep -qx deja "$ST/sudo-args" || fail "installer-pc, relance sans sudo : sudo non appelé avec deja"
+  # Côté root, « deja » sans clé chiffrée : arrêt.
+  mv "$R/etc/credstore.encrypted/ci-pilote-github-app" "$T/cle-de-cote"
+  printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
+  pc2 deja
+  attendu_code 1 "installer-pc, deja sans clé chiffrée"
+  contient "$SORTIE" "clé de l'App absente de /etc/credstore.encrypted" "installer-pc, deja sans clé chiffrée"
+  mv "$T/cle-de-cote" "$R/etc/credstore.encrypted/ci-pilote-github-app"
   ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) et mots de passe RDP différents arrêtent ; écritures dans /home/claude par runuser ; relance sans rien refaire ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
 }
 
