@@ -2521,7 +2521,8 @@ section_pc_build() {
 ST="@ST@"
 echo "incus $*" >> "$ST/appels.log"
 case "$1" in
-  info) printf 'Name: build\nStatus: RUNNING\n' ;;
+  # Incus répond dans la langue de LC_ALL : le script doit forcer C.
+  info) if [ "${LC_ALL:-}" != C ]; then printf 'Nom : build\nÉtat : RUNNING\n'; else printf 'Name: build\nStatus: RUNNING\n'; fi ;;
   file) touch "$ST/pousse" ;;
   config)
     case "$2" in
@@ -2556,7 +2557,7 @@ EOF
   chmod +x "$FAUX/incus" "$FAUX/ip" "$P/installer-build.sh"
   cle="AAAAC3NzaC1lZDI1NTE5AAAAIEjbDTxNo8TjMz5rLRyJmQ0aBUbOZVoVv0ZDMWXr5LFN"
   voulu="restrict,from=\"192.168.1.40\",command=\"/usr/local/sbin/build-atelier\" ssh-ed25519 $cle atelier-build"
-  installeur() { executer bash "$P/installer-build.sh" "$@"; }
+  installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-build.sh" "$@"; }
   nb_appels() { grep -c -- "$1" "$ST/appels.log" 2> /dev/null || true; }
 
   # IP refusées : aucun appel à incus.

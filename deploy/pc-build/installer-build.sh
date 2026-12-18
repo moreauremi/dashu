@@ -24,6 +24,8 @@
 # IPROUTE (sed) par des faux.
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin"
+# Incus en français répond « État : » : la sortie lue ici (Status:, ipv4.address) doit être en anglais.
+export LC_ALL=C
 umask 077
 
 INCUS=incus
