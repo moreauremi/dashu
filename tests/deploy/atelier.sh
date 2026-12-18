@@ -3094,7 +3094,7 @@ EOF
     '*GitHub App name* : `dashu-ci-pc-moreauremi`' '*Homepage URL* : `https://dashu.dev`' '**Active : décoché**' '**Administration : Read and write**' \
     '**Only on this account**' '**Generate a private key**' '**Only select repositories** › `dashu`' '"tag:pc-gaming": ["autogroup:admin"]' \
     '{ "action": "accept", "src": ["autogroup:member"], "dst": ["tag:pc-gaming:3389"] }' '**La commande le prouve**' \
-    "**D'ici là, \`maj\` est refusé à \`claude\`**" '**Le `/login` sous `claude` est évité**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
+    "**D'ici là, \`maj\` est refusé à \`claude\`**" '**La connexion de Claude est renouvelée, pas déplacée**' 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' \
     '`sudo pc-root image`' '`sudo pc-root pilote-installer`' '`sudo pc-root build-poser-cle' '`Bash(tailscale *)`'; do
     grep -qF -- "$f" README.md || fail "README, séance unique du PC : « $f » manque"
   done
@@ -3167,8 +3167,16 @@ ST="$ST"; R="$R"; FAUX="$FAUX"
 EOF
   cat >> "$FAUX/outil" << 'EOF'
 n="$(basename "$0")"
-printf '%s' "$n" >> "$ST/appels.log"; printf ' %s' "$@" >> "$ST/appels.log"; echo >> "$ST/appels.log"
+if [ "$n" = claude ]; then printf 'claude[%s]' "$USER" >> "$ST/appels.log"; else printf '%s' "$n" >> "$ST/appels.log"; fi
+printf ' %s' "$@" >> "$ST/appels.log"; echo >> "$ST/appels.log"
 case "$n" in
+  # La connexion de Claude, par compte (USER, posé par la commande).
+  claude)
+    case "$*" in
+      "auth status") [ -e "$ST/connecte-$USER" ] ;;
+      "auth login") touch "$ST/connecte-$USER" ;;
+      "auth logout") rm -f "$ST/connecte-$USER" ;;
+    esac ;;
   id)
     case "$*" in
       -u) echo "${FAUX_UID:-0}" ;;
@@ -3234,7 +3242,7 @@ esac
 EOF
   chmod 755 "$FAUX/outil"
   for c in id sudo crontab rpm incus useradd loginctl runuser ps pgrep getent chown visudo systemd-creds shred dnf curl gpg timeout \
-    systemctl journalctl grdctl firewall-cmd; do
+    systemctl journalctl grdctl firewall-cmd claude; do
     ln -s outil "$FAUX/$c"
   done
   cat > "$FAUX/tailscale.apres" << EOF
@@ -3389,6 +3397,7 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   printf 'binaire\n' > "$HR/.local/share/claude/versions/2.5.0"
   ln -s /home/astro_station/.local/share/claude/versions/2.5.0 "$HR/.local/bin/claude"
   printf '{"jeton":"secret-de-test"}\n' > "$HR/.claude/.credentials.json"
+  touch "$ST/connecte-astro_station"
   printf '{"projects":{"/home/astro_station/pc-gaming":{}}}\n' > "$HR/.claude.json"
   printf '{"permissions":{"deny":["Bash(tailscale *)","Bash(sudo *)"]}}\n' > "$HR/pc-gaming/.claude/settings.json"
   printf 'claude ALL=(ALL) NOPASSWD: ALL\n' > "$R/etc/sudoers.d/90-claude"
@@ -3531,14 +3540,16 @@ $R/usr/local/lib/pc-root
   ! grep -q 'set-credentials' "$ST/appels.log" || fail "installer-pc : identifiants posés malgré le refus"
   # Ce passage a fait la migration, la clé et Tailscale : leur effet, et leur ordre.
   cp "$ST/appels.log" "$ST/appels-init"
-  o="$(grep -noE '^(useradd|loginctl enable-linger claude|runuser -u claude .*enable --now|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install tailscale|tailscale up)' "$ST/appels.log" | cut -d: -f2 | cut -c1-14 | tr '\n' '|')"
-  [ "$o" = "useradd|loginctl enabl|runuser -u cla|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install|tailscale up|" ] ||
+  o="$(grep -noE '^(claude\[astro_station\] auth logout|useradd|loginctl enable-linger claude|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install tailscale|tailscale up)' "$ST/appels.log" | cut -d: -f2 | cut -c1-14 | tr '\n' '|')"
+  [ "$o" = "claude[astro_s|useradd|loginctl enabl|visudo -cf|systemd-creds|shred|rpm --import|dnf -y install|tailscale up|" ] ||
     fail "installer-pc : ordre des étapes : $o"
   grep -q '^tailscale up --hostname=pc-gaming --advertise-tags=tag:pc-gaming --ssh=false --advertise-exit-node=false --advertise-routes= ' "$ST/appels.log" ||
     fail "installer-pc : tailscale up : $(grep '^tailscale up' "$ST/appels.log")"
-  [ ! -e "$HR/.claude/.credentials.json" ] && [ "$(cat "$HC/.claude/.credentials.json")" = '{"jeton":"secret-de-test"}' ] ||
-    fail "installer-pc : connexion de Claude non déplacée"
-  grep -q '"/home/claude/pc-gaming"' "$HC/.claude.json" && [ ! -e "$HR/.claude.json" ] || fail "installer-pc : .claude.json"
+  # L'ancienne connexion : déconnectée et jamais recopiée.
+  [ ! -e "$ST/connecte-astro_station" ] && [ ! -e "$HR/.claude/.credentials.json" ] && [ ! -e "$HC/.claude/.credentials.json" ] &&
+    ! grep -rq 'secret-de-test' "$HC" || fail "installer-pc : l'ancienne connexion de Claude n'est pas déconnectée, ou recopiée"
+  grep -q '"/home/claude/pc-gaming"' "$HC/.claude.json" || fail "installer-pc : .claude.json"
+  ! grep -q 'enable --now claude-remote-control' "$ST/appels.log" || fail "installer-pc : session démarrée avant sa connexion"
   grep -q 'ExecStart=%h/.local/bin/claude remote-control --cwd /home/claude/pc-gaming' "$HC/.config/systemd/user/claude-remote-control.service" &&
     [ ! -e "$HR/.config/systemd/user/claude-remote-control.service" ] && [ ! -e "$HR/.config/systemd/user/default.target.wants" ] || fail "installer-pc : unité"
   [ "$(readlink "$HC/.local/bin/claude")" = /home/claude/.local/share/claude/versions/2.5.0 ] && [ -f "$HC/.local/share/claude/versions/2.5.0" ] ||
@@ -3553,7 +3564,7 @@ $R/usr/local/lib/pc-root
     fail "installer-pc : l'IP de l'atelier n'est pas notée pour pc-root"
   grep -qx 'gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" && grep -qx 'repo_gpgcheck=1' "$R/etc/yum.repos.d/tailscale.repo" &&
     grep -qx 'baseurl=https://pkgs.tailscale.com/stable/fedora/$basearch' "$R/etc/yum.repos.d/tailscale.repo" || fail "installer-pc : dépôt de Tailscale"
-  ok "installer-pc, root : groupes vérifiés, claude créé, connexion et unité déplacées, Claude Code recopié, deny tailscale gardé, 90-claude retiré, 50-pc-root (visudo), clé chiffrée puis effacée, Tailscale (dépôt signé, tag, ni SSH ni exit node ni routes), dans cet ordre"
+  ok "installer-pc, root : groupes vérifiés, claude créé, ancienne connexion de Claude déconnectée (jamais recopiée), unité déplacée, Claude Code recopié, deny tailscale gardé, 90-claude retiré, 50-pc-root (visudo), clé chiffrée puis effacée, Tailscale (dépôt signé, tag, ni SSH ni exit node ni routes), dans cet ordre"
   # Déjà migré, clé rangée, Tailscale relié : la relance reprend au RDP.
   printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
   : > "$ST/appels.log"
@@ -3564,6 +3575,10 @@ $R/usr/local/lib/pc-root
   contient "$SORTIE" "tailnet : ni l'atelier (100.76.232.27:22) ni la mémoire (100.64.0.5:443) ne répondent au PC" "installer-pc, tailnet"
   grep -qx 'timeout 5 bash -c exec 3<>"/dev/tcp/$1/$2" sh 100.76.232.27 22' "$ST/appels.log" || fail "installer-pc : l'atelier n'a pas été sondé"
   [ "$(grep -c '^useradd\|^tailscale up\|^systemd-creds' "$ST/appels.log")" = 0 ] || fail "installer-pc, relance : refait"
+  # La connexion neuve sous claude (en interactif), puis seulement la session.
+  c="$(grep -n '^claude\[claude\] auth login$' "$ST/appels.log" | cut -d: -f1 || true)"
+  d="$(grep -n 'systemctl --user enable --now claude-remote-control$' "$ST/appels.log" | head -n 1 | cut -d: -f1 || true)"
+  [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] && [ -e "$ST/connecte-claude" ] || fail "installer-pc : connexion neuve sous claude, puis la session ($c, $d)"
   [ "$(cat "$ST/grd-entree")" = "gnome
 mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par l'entrée de grdctl"
   ! grep -rq 'mot-de-passe-rdp' "$ST/appels.log" "$R" && absent "$SORTIE" mot-de-passe-rdp "installer-pc : mot de passe affiché" ||
@@ -3594,6 +3609,13 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   done
   grep -q "^runuser -u claude -- tar -C $HC/pc-gaming -xf -$" "$ST/appels-init" && grep -q "^runuser -u claude -- tee $HC/.config/systemd/user/claude-remote-control.service$" "$ST/appels-init" ||
     fail "installer-pc : la copie vers claude ne passe pas par runuser"
+  # Connexion déjà faite : pas de second /login.
+  printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
+  : > "$ST/appels.log"
+  pc2 deja
+  attendu_code 0 "installer-pc, seconde relance"
+  contient "$SORTIE" "connexion de Claude sous claude : déjà faite" "installer-pc, seconde relance"
+  ! grep -q 'auth login' "$ST/appels.log" || fail "installer-pc : /login refait"
   ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) et mots de passe RDP différents arrêtent ; écritures dans /home/claude par runuser ; relance sans rien refaire ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
 }
 

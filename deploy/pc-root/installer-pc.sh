@@ -16,11 +16,13 @@
 #    clone (à C) pose ses scripts depuis GitHub (git vérifie de nouveau que C est
 #    dans v1) ; la suite tourne depuis cette copie à root :
 #    audit root (sudoers.d, polkit, paquets sudo/polkit/incus, Incus sur le réseau) ;
+#    ancienne connexion de Claude déconnectée (claude auth logout sous astro_station) ;
 #    migration de la session vers l'utilisateur claude (groupes vérifiés) ;
 #    /etc/sudoers.d/90-claude supprimé ; pc-root et sa seule règle sudoers ;
 #    la clé de l'App chiffrée par systemd-creds, puis effacée (shred) ; APP_ID ;
 #    Tailscale (dépôt officiel), RDP du système (GNOME Remote Login) ouvert
-#    seulement sur tailscale0.
+#    seulement sur tailscale0 ; enfin une connexion de Claude NEUVE sous claude
+#    (claude auth login, en interactif), puis la session démarrée et vérifiée.
 # Relançable : chaque étape faite dit « déjà fait ».
 #
 # Les tests (tests/deploy/atelier.sh, section pc-root) remplacent R, ID, SUDO,
@@ -213,6 +215,25 @@ en_utilisateur() {
 # /home/claude passe par là : root n'y suit jamais un lien posé par une session.
 chez_claude() { runuser -u "$SESSION" -- "$@"; }
 
+# claude_de <compte> <arguments…> : la commande claude de ce compte, environnement propre.
+claude_de() {
+  local u="$1"
+  shift
+  runuser -u "$u" -- env -i HOME="/home/$u" USER="$u" LOGNAME="$u" TERM="${TERM:-xterm-256color}" LANG=C.UTF-8 \
+    PATH="/home/$u/.local/bin:$CHEMIN" XDG_RUNTIME_DIR="/run/user/$("$ID" -u "$u")" claude "$@"
+}
+
+# L'ancienne connexion (celle d'une session qui a pu être détournée) : déconnectée,
+# jamais recopiée ; claude aura la sienne, neuve (connexion_claude).
+deconnecter_ancienne() {
+  if claude_de "$REMI" auth logout >/dev/null 2>&1; then
+    dit "ancienne connexion de Claude (sous $REMI) : déconnectée (claude auth logout)"
+  else
+    dit "ancienne connexion de Claude (sous $REMI) : claude auth logout en échec ; README : la révoquer depuis ton compte"
+  fi
+  rm -f "$HR/.claude/.credentials.json"
+}
+
 migrer() {
   local u=".config/systemd/user/$UNITE.service" e i
   if deja_migre; then
@@ -225,6 +246,7 @@ migrer() {
   fi
   en_utilisateur "$REMI" systemctl --user disable --now "$UNITE" >/dev/null 2>&1 || true
   loginctl disable-linger "$REMI" || true
+  deconnecter_ancienne
   useradd -m -s /bin/bash -c "Session Claude du PC" "$SESSION"
   [ "$("$ID" -nG "$SESSION")" = "$SESSION" ] || erreur "$SESSION est dans d'autres groupes que le sien : $("$ID" -nG "$SESSION")"
   loginctl enable-linger "$SESSION"
@@ -244,17 +266,30 @@ migrer() {
       fi
       ;;
   esac
-  # La connexion de Claude, déplacée (jamais lue) : pas de /login à refaire. Plus
-  # aucune session ne peut démarrer sous astro_station.
-  if [ -f "$HR/.claude/.credentials.json" ]; then
-    chez_claude tee "$HC/.claude/.credentials.json" <"$HR/.claude/.credentials.json" >/dev/null && rm -f "$HR/.claude/.credentials.json"
-  fi
+  # Les réglages de Claude Code (dossiers acceptés ; pas de jeton : il est dans
+  # .credentials.json, jamais recopié).
   if [ -f "$HR/.claude.json" ]; then
-    sed "s#/home/$REMI/#/home/$SESSION/#g" "$HR/.claude.json" | chez_claude tee "$HC/.claude.json" >/dev/null && rm -f "$HR/.claude.json"
+    sed "s#/home/$REMI/#/home/$SESSION/#g" "$HR/.claude.json" | chez_claude tee "$HC/.claude.json" >/dev/null
   fi
   regle_deny
   rm -f "$HR/$u" "$HR/.config/systemd/user/default.target.wants/$UNITE.service"
   rmdir "$HR/.config/systemd/user/default.target.wants" 2>/dev/null || true
+  dit "session Claude du PC : migrée vers $SESSION (sans l'ancienne connexion)"
+}
+
+# Une connexion neuve sous claude : Rémi la fait ici, une fois (lien à ouvrir).
+connexion_claude() {
+  if claude_de "$SESSION" auth status >/dev/null 2>&1; then
+    dit "connexion de Claude sous $SESSION : déjà faite"
+    return 0
+  fi
+  dit "Connexion de Claude pour la session du PC (une connexion neuve, sous $SESSION) : suis ce qui s'affiche."
+  claude_de "$SESSION" auth login <"$TTY" || true
+  claude_de "$SESSION" auth status >/dev/null 2>&1 || erreur "pas de connexion de Claude sous $SESSION : relance la commande."
+}
+
+demarrer_session() {
+  local i
   # Le gestionnaire systemd de claude (linger) : sa socket, puis la session.
   for i in $(seq 1 20); do
     [ -S "$R/run/user/$("$ID" -u "$SESSION")/bus" ] && break
@@ -263,7 +298,6 @@ migrer() {
   done
   en_utilisateur "$SESSION" systemctl --user daemon-reload
   en_utilisateur "$SESSION" systemctl --user enable --now "$UNITE" >/dev/null 2>&1 || erreur "la session ne démarre pas sous $SESSION."
-  dit "session Claude du PC : migrée vers $SESSION (connexion déplacée, sans /login)"
 }
 
 # La règle deny « Bash(tailscale *) » reste dans le projet de la session (lue et
@@ -462,13 +496,15 @@ racine() {
   command -v jq >/dev/null 2>&1 || dnf -y install jq >/dev/null || erreur "jq ne s'installe pas."
   migrer
   poser_sudoers
-  verifier_session
   ranger_cle "$pem" "$app"
   noter_atelier "$ip"
   tailscale_poser
   verifier_tailnet
   rdp_poser
   pare_feu
+  connexion_claude
+  demarrer_session
+  verifier_session
   echo
   dit "Fini. La session Claude du PC fait la suite (sudo pc-root image, pilote-installer)."
 }
