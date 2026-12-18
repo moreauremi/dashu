@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build social atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build pc-ci social atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -1412,7 +1412,7 @@ section_atelier_statique() {
   local f s PY T lignes
   etape "Atelier, statique : syntaxe, bits d'exécution, réglages imposés"
   local SCRIPTS=()
-  for f in deploy/atelier/* deploy/atelier/hooks/* deploy/pc-build/*; do
+  for f in deploy/atelier/* deploy/atelier/hooks/* deploy/pc-build/* deploy/pc-ci/*; do
     [ -f "$f" ] || continue
     s="$(head -n 1 "$f")"
     case "$s" in '#!'*bash*) SCRIPTS+=("$f") ;; esac
@@ -2640,6 +2640,170 @@ EOF
   attendu_code 0 "retirer"
   [ ! -e "$ST/proxy" ] || fail "retirer : le proxy est encore là"
   ok "retirer-cle, retirer : la clé et le proxy retirés"
+}
+
+# ====================================================================
+# Section : pc-ci (la machine « ci » du PC : le runner GitHub Actions)
+# ====================================================================
+
+section_pc_ci() {
+  local T P ST FAUX JETON c
+  etape "pc-ci : installer-ci.sh (faux incus), jeton jamais en argument ni affiché"
+  T="$(nouveau_tmp)"
+  T="$(cd "$T" && /bin/pwd -P)"
+  P="$T/pc"
+  ST="$T/etat"
+  FAUX="$T/faux"
+  mkdir -p "$P" "$ST" "$FAUX"
+  JETON="AbCdEf0123456789ZyXwVu9876543210"
+  printf '%s\n' "$JETON" > "$T/tty"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^TTY=.*#TTY=$T/tty#" \
+    deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
+  printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
+  cat > "$FAUX/incus" << 'EOF'
+#!/usr/bin/env bash
+ST="@ST@"
+echo "incus $*" >> "$ST/appels.log"
+case "$1" in
+  info) [ -e "$ST/existe" ] || exit 1
+    if [ -e "$ST/arretee" ]; then echo "Status: STOPPED"; else echo "Status: RUNNING"; fi ;;
+  network) [ ! -e "$ST/sans-acl" ] || exit 1 ;;
+  init) touch "$ST/existe" ;;
+  start) rm -f "$ST/arretee" ;;
+  delete) rm -f "$ST/existe" "$ST/outils" "$ST/runner-pose" "$ST/enregistre" "$ST/service" ;;
+  exec)
+    shift 3
+    if [ "$1" = runuser ]; then shift 4; fi
+    case "$1" in
+      getent) exit 0 ;;
+      # Essai de connexion (bash /dev/tcp) : Internet passe ; la box seulement si lan-ouvert.
+      timeout) case "$7" in deb.debian.org) exit 0 ;; *) [ -e "$ST/lan-ouvert" ] || exit 1 ;; esac ;;
+      test) case "$2$3" in
+        -x*config.sh) [ -e "$ST/runner-pose" ] || exit 1 ;;
+        -e*.runner) [ -e "$ST/enregistre" ] || exit 1 ;;
+        esac ;;
+      sh) case "$3" in
+        *"tar xzf"*) [ ! -e "$ST/runner-refuse" ] || exit 1; touch "$ST/runner-pose" ;;
+        *"svc.sh"*) touch "$ST/service" ;;
+        *apt-get*) touch "$ST/outils" ;;
+        esac ;;
+      bash) cat > "$ST/entree-recue"; [ ! -e "$ST/config-refuse" ] || exit 1; touch "$ST/enregistre" ;;
+      systemctl) [ -e "$ST/service" ] || exit 1 ;;
+      df) printf 'Avail\n 41G\n' ;;
+    esac ;;
+esac
+exit 0
+EOF
+  sed -i -e "s#@ST@#$ST#" "$FAUX/incus"
+  chmod +x "$FAUX/incus" "$FAUX/ip" "$P/installer-ci.sh"
+  installeur() { executer bash "$P/installer-ci.sh" "$@"; }
+  nb_appels() { grep -c -- "$1" "$ST/appels.log" 2> /dev/null || true; }
+
+  # Formes inconnues : aucun appel à incus.
+  for c in "" nimporte "installer x" "enregistrer x" "retirer x"; do
+    # shellcheck disable=SC2086 # « installer x » = deux mots
+    installeur $c
+    attendu_code 1 "forme « $c »"
+    contient "$SORTIE" "usage" "forme « $c »"
+  done
+  [ ! -e "$ST/appels.log" ] || fail "formes refusées : incus lancé"
+  # L'ACL de sortie manque : la machine n'est pas créée.
+  touch "$ST/sans-acl"
+  installeur installer
+  attendu_code 1 "installer sans ACL"
+  contient "$SORTIE" "ACL build-sortie n'existe pas" "installer sans ACL"
+  ! grep -q '^incus init' "$ST/appels.log" || fail "installer : machine créée sans ACL"
+  rm -f "$ST/sans-acl"
+  # Une machine qui joint la box : rien n'est installé, aucun jeton demandé.
+  touch "$ST/existe" "$ST/lan-ouvert" "$ST/runner-pose"
+  installeur installer
+  attendu_code 1 "installer, réseau local joignable"
+  contient "$SORTIE" "joint 192.168.1.254:53 (réseau local)" "installer, réseau local joignable"
+  [ ! -e "$ST/outils" ] && ! grep -q 'tar xzf' "$ST/appels.log" || fail "installer : quelque chose est posé malgré le réseau local joignable"
+  installeur enregistrer
+  attendu_code 1 "enregistrer, réseau local joignable"
+  [ ! -e "$ST/enregistre" ] || fail "enregistrer : relié à GitHub malgré le réseau local joignable"
+  rm -f "$ST/existe" "$ST/lan-ouvert" "$ST/runner-pose" "$ST/outils" "$ST/appels.log"
+  ok "formes inconnues, ACL absente, réseau local joignable : refusés, rien n'est posé ni enregistré"
+
+  # Premier passage : machine créée (VM, ACL, plafonds), outils, runner. Second : rien n'est refait.
+  installeur installer
+  attendu_code 0 "installer"
+  contient "$SORTIE" "pas la box (192.168.1.254" "installer"
+  contient "$SORTIE" "runner 2.339.1 posé" "installer"
+  [ "$(nb_appels '^incus init images:debian/13 ci --vm .*limits.cpu=6 .*limits.memory=12GiB .*boot.autostart=true .*root,size=60GiB .*eth0,security.acls=build-sortie')" = 1 ] ||
+    fail "installer : machine attendue non créée : $(cat "$ST/appels.log")"
+  [ -e "$ST/outils" ] && [ -e "$ST/runner-pose" ] || fail "installer : outils ou runner non posés"
+  # Le runner est vérifié par son empreinte avant d'être ouvert, sur la version posée dans la commande.
+  grep -q 'sha256sum -c' "$ST/appels.log" && grep -q '54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f' "$ST/appels.log" ||
+    fail "installer : empreinte du runner non vérifiée"
+  grep -q 'actions-runner-linux-x64-2.339.1.tar.gz' "$ST/appels.log" || fail "installer : version du runner inattendue"
+  # Pas de relation avec GitHub tant que « enregistrer » n'a pas tourné.
+  [ ! -e "$ST/enregistre" ] && [ ! -e "$ST/service" ] || fail "installer : le runner est relié à GitHub sans jeton"
+  installeur installer
+  attendu_code 0 "installer, relance"
+  [ "$(nb_appels '^incus init')" = 1 ] && [ "$(nb_appels 'tar xzf')" = 1 ] || fail "installer, relance : machine ou runner refaits"
+  contient "$SORTIE" "machine ci : déjà fait" "installer, relance"
+  contient "$SORTIE" "runner : déjà fait" "installer, relance"
+  # Arrêtée, elle est redémarrée.
+  touch "$ST/arretee"
+  installeur installer
+  attendu_code 0 "installer, machine arrêtée"
+  contient "$SORTIE" "machine ci démarrée" "installer, machine arrêtée"
+  ok "installer : VM créée avec ses plafonds et l'ACL, outils, runner vérifié par son empreinte ; relance : rien n'est refait"
+
+  # enregistrer : sans terminal, jeton mal formé ou refusé par GitHub : rien n'est enregistré.
+  sed -i "s#^TTY=.*#TTY=$T/absent#" "$P/installer-ci.sh"
+  installeur enregistrer
+  attendu_code 1 "enregistrer sans terminal"
+  contient "$SORTIE" "pas de terminal" "enregistrer sans terminal"
+  sed -i "s#^TTY=.*#TTY=$T/tty#" "$P/installer-ci.sh"
+  for c in "court" "$JETON; id" "$JETON$JETON$JETON" 'AAAA BBBB CCCC DDDD EEEE FFFF' ""; do
+    printf '%s\n' "$c" > "$T/tty"
+    installeur enregistrer
+    attendu_code 1 "jeton « ${c:0:12} »"
+    contient "$SORTIE" "jeton refusé" "jeton « ${c:0:12} »"
+  done
+  [ ! -e "$ST/enregistre" ] || fail "enregistrer : un jeton mal formé est parti"
+  printf '%s\n' "$JETON" > "$T/tty"
+  touch "$ST/config-refuse"
+  installeur enregistrer
+  attendu_code 1 "enregistrer, jeton refusé"
+  contient "$SORTIE" "config.sh a refusé" "enregistrer, jeton refusé"
+  rm -f "$ST/config-refuse"
+  # Le bon jeton : relie le runner, lance le service. Il n'est ni dans un argument, ni dans la sortie.
+  installeur enregistrer
+  attendu_code 0 "enregistrer"
+  [ "$(cat "$ST/entree-recue")" = "$JETON" ] || fail "enregistrer : le jeton n'a pas atteint l'entrée de config.sh"
+  [ -e "$ST/enregistre" ] && [ -e "$ST/service" ] || fail "enregistrer : runner ou service manquant"
+  ! grep -qF -- "$JETON" "$ST/appels.log" || fail "enregistrer : le jeton est dans un argument d'incus : $(cat "$ST/appels.log")"
+  absent "$SORTIE" "$JETON" "enregistrer"
+  grep -qF -- 'ACTIONS_RUNNER_INPUT_TOKEN' "$ST/appels.log" && ! grep -qE -- '--token' "$ST/appels.log" || fail "enregistrer : le jeton doit passer par la variable du runner, jamais par --token"
+  grep -qF -- 'bash /home/runner/actions-runner https://github.com/moreauremi/dashu pc-ci pc-ci' "$ST/appels.log" || fail "enregistrer : dépôt, nom et étiquette attendus"
+  contient "$SORTIE" "runner pc-ci enregistré sur https://github.com/moreauremi/dashu (étiquette pc-ci)" "enregistrer"
+  contient "$SORTIE" "service actif" "enregistrer"
+  # Relance : déjà enregistré, aucun jeton redemandé (le fichier du « terminal » est vide).
+  : > "$T/tty"
+  installeur enregistrer
+  attendu_code 0 "enregistrer, relance"
+  contient "$SORTIE" "déjà enregistré" "enregistrer, relance"
+  ok "enregistrer : sans terminal ou jeton mal formé, refusé ; le jeton atteint config.sh par l'entrée standard et sa variable, jamais par un argument ni à l'écran ; relance sans jeton"
+
+  # etat, retirer.
+  installeur etat
+  attendu_code 0 "etat"
+  contient "$SORTIE" "runner : enregistré" "etat"
+  contient "$SORTIE" "service du runner : actif" "etat"
+  installeur retirer
+  attendu_code 0 "retirer"
+  [ ! -e "$ST/existe" ] || fail "retirer : la machine est encore là"
+  contient "$SORTIE" "supprimer le runner" "retirer"
+  installeur etat
+  contient "$SORTIE" "absente" "etat, machine absente"
+  installeur retirer
+  attendu_code 0 "retirer, relance"
+  contient "$SORTIE" "déjà absente" "retirer, relance"
+  ok "etat, retirer : état lu, machine supprimée, relance sans effet"
 }
 
 # ====================================================================
