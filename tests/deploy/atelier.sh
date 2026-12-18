@@ -3023,6 +3023,20 @@ EOF
   ! grep -qE 'vars\.CI_RUNNER|pc-ci' .github/workflows/modele.yml || fail "modele.yml reste chez GitHub (setup-python 3.12 n'existe pas pour Debian)"
   grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
   grep -qx 'ETIQUETTE=pc-ci' deploy/pc-ci/ci-pilote || fail "ci-pilote : l'étiquette des runners a changé : CI_RUNNER et le README aussi"
+
+  # ======== README : la session Claude du PC sous claude (sans sudo ni incus-admin), avant que le jeton existe.
+  for f in 'sudo cat /etc/sudoers.d/90-claude' 'sudo rm /etc/sudoers.d/90-claude' 'sudo useradd -m -s /bin/bash -c "Session Claude du PC" claude' \
+    'sudo loginctl enable-linger claude' 'systemctl --user disable --now claude-remote-control' 'grep Groups /proc/"$pid"/status' \
+    'getent group wheel incus-admin' '**`/login`**' 'sudo deploy/pc-ci/installer-ci.sh image' 'sudo deploy/pc-build/installer-build.sh poser-cle'; do
+    grep -qF -- "$f" README.md || fail "README : migration vers l'utilisateur claude : « $f » manque"
+  done
+  ! grep -qF 'Bash(systemd-creds:*)' README.md || fail "README : la règle deny de la session (remplacée par l'utilisateur claude) est encore là"
+  ! grep -qiE 'session (de )?Claude( du PC)?, sans sudo' README.md deploy/pc-ci/installer-ci.sh deploy/pc-build/installer-build.sh ||
+    fail "README ou installeurs : la session Claude du PC ne lance plus rien avec Incus"
+  c="$(grep -n '^1\. \*\*La session Claude du PC sous `claude`\*\*' README.md | cut -d: -f1)"
+  d="$(grep -n 'Fine-grained tokens › Generate new token' README.md | cut -d: -f1)"
+  [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] || fail "README : la migration (geste 1) doit précéder la création du jeton"
+  ok "README : migration de la session du PC vers claude (sudoers relu puis supprimé, linger, grep Groups), avant le jeton ; installeurs lancés par Rémi avec sudo"
   ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER pour v1 seulement (autres branches, tags, pull requests chez GitHub) ; aarch64 et modele.yml chez GitHub"
 }
 

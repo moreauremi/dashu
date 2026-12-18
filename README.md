@@ -1304,7 +1304,7 @@ Au pire (si Claude était détourné) : root dans toca (la maquette, ses donnée
 - **Isolation côté PC** : le conteneur n'a aucun accès aux fichiers du PC ; l'ACL Incus `build-sortie` lui interdit le réseau local (192.168/16, 172.16/12) et Tailscale (100.64/10), pas Internet (apt, crates.io, npm) ; `installer-build.sh installer` le prouve avant toute pose (le conteneur joint `deb.debian.org:80`, mais pas la box, passerelle du PC, sur 53, 80 et 443 ; sinon il refuse et ne pose rien). L'ACL elle-même a été posée à la main par la session du PC (son nom et ses règles ne sont pas dans ce dépôt). `sshd` n'y accepte que l'utilisateur `atelier`, par clé (`/etc/ssh/sshd_config.d/10-atelier-build.conf`). Le PC n'est pas dans Tailscale : l'atelier le joint par le **réseau local**, sur `<IP du PC>:22022`, un périphérique `proxy` d'Incus (`nat=true`, pour que `from=` voie l'adresse de l'atelier) vers le `sshd` du conteneur (IP fixe).
 - **Clé d'hôte** : relevée **une fois** par `creer.sh --build` (`ssh-keyscan` depuis l'atelier : le premier contact se fait sur la foi du réseau local ; l'empreinte est affichée, et `installer-build.sh` affiche la même, à comparer), puis notée sous le nom `build` et jamais remplacée par `creer.sh`. Si le PC est réinstallé : en root dans l'atelier (`pct enter 123`), `sed -i '/^build /d' /var/lib/atelier-cles/ssh/known_hosts`, puis la commande ci-dessous.
 
-Gestes, dans cet ordre (côté PC, **Rémi lance, avec `sudo`**, depuis un clone de dashu **à toi** au commit relu, jamais celui de l'utilisateur `claude` : la session Claude du PC n'a plus accès à Incus, § « La CI sur le PC », migration) :
+Gestes, dans cet ordre (côté PC, **Rémi lance, avec `sudo`**, depuis un clone de dashu **à toi** au commit relu, jamais celui de l'utilisateur `claude` : la session Claude du PC n'a plus accès à Incus, § « La session Claude du PC sous l'utilisateur `claude` ») :
 
 1. **Côté PC** : `sudo deploy/pc-build/installer-build.sh installer 192.168.1.76` (sshd, utilisateur `atelier`, la commande forcée, IP fixe du conteneur, proxy ; chaque étape dit « déjà fait » si elle l'est).
 2. **Sur l'hôte Proxmox**, avec `C` = un commit relu de `v1` qui contient ce travail :
@@ -1327,19 +1327,67 @@ L'atelier a son adresse par DHCP : réserve-la dans ta box, comme celle du PC (1
 
 Au pire (si Claude était détourné) : l'utilisateur `atelier` du conteneur `build` (son code, ses fichiers, Internet sans filtre depuis ce conteneur, donc aussi pour ce que Claude lit dans le bac à sable : code, notes de la mémoire). Pas root, rien vers le réseau local, le tailnet ni le PC.
 
+**La session Claude du PC sous l'utilisateur `claude`** (décision de Rémi du 18 décembre 2026 ; contre-revue de Yasmine, B1). Jusqu'ici, la session Remote Control « PC gaming » tournait sous `astro_station`, ton compte de bureau : dans `wheel` et `incus-admin` (équivalent à root), avec des lignes `NOPASSWD` dans `/etc/sudoers.d/90-claude`. Une session détournée pouvait donc lire le jeton de la CI, modifier l'image `ci-base` ou une machine de job, et aussi piéger ton `~/.bashrc` (capter ton mot de passe `sudo`) ou lire les cookies de ton navigateur. Désormais : la session tourne sous un utilisateur **`claude`** à part (linger, son propre `~/pc-gaming`, ni `wheel`, ni `incus-admin`, ni `sudo`) ; `astro_station` reste admin, pour toi et pour les gestes, et **aucune session Claude ne tourne plus sous lui**. Ce qui ne marche plus depuis la session : `incus` (donc `installer-build.sh` et `installer-ci.sh` : c'est toi qui les lances, avec `sudo`) ; `build` en service n'est pas touché (`atelier-build` passe par le proxy d'Incus).
+
+Migration, une fois, **dans un terminal à toi** (`astro_station`), dans cet ordre. Le nom de l'unité (`claude-remote-control`) et son chemin (`~/.config/systemd/user/`) sont ceux que la session a posés le 17 décembre : **à vérifier** avec `systemctl --user list-unit-files | grep -i claude` avant de commencer.
+
+```bash
+# 1. L'ancienne session s'arrête ; plus rien de Claude ne démarre sous astro_station.
+systemctl --user cat claude-remote-control          # relire l'unité (chemins, ExecStart) avant de la copier
+systemctl --user disable --now claude-remote-control
+sudo loginctl disable-linger astro_station          # le linger ne servait qu'à la session
+
+# 2. Les droits sudo de la session : relire, puis supprimer (la session n'aura plus de sudo).
+sudo cat /etc/sudoers.d/90-claude
+sudo rm /etc/sudoers.d/90-claude
+sudo grep -rn NOPASSWD /etc/sudoers /etc/sudoers.d/  # attendu : rien
+sudo visudo -c                                       # attendu : « parsed OK »
+
+# 3. L'utilisateur claude : mot de passe verrouillé (useradd de Fedora), ni wheel ni incus-admin.
+sudo useradd -m -s /bin/bash -c "Session Claude du PC" claude
+id claude                                            # attendu : groups=…(claude), et rien d'autre
+ls -ld /home/astro_station /home/claude              # attendu : drwx------ pour les deux (claude ne lit pas tes fichiers)
+sudo loginctl enable-linger claude
+
+# 4. Son dossier de travail et sa configuration, sans identifiants.
+sudo cp -a /home/astro_station/pc-gaming /home/claude/pc-gaming
+sudo install -d -m 700 -o claude -g claude /home/claude/.claude /home/claude/.config /home/claude/.config/systemd /home/claude/.config/systemd/user
+sudo cp /home/astro_station/.claude/CLAUDE.md /home/claude/.claude/CLAUDE.md
+sudo install -m 644 /home/astro_station/.config/systemd/user/claude-remote-control.service /home/claude/.config/systemd/user/
+sudo sed -i 's#/home/astro_station#/home/claude#g' /home/claude/.config/systemd/user/claude-remote-control.service
+sudo chown -R claude:claude /home/claude
+sudo grep -rIlE 'github_pat_|ghp_|sk-ant-|BEGIN [A-Z ]*PRIVATE KEY' /home/claude   # attendu : rien
+```
+
+5. **Claude Code pour `claude`, et sa connexion** (ton geste) : `sudo machinectl shell claude@` (un shell de connexion : `systemctl --user` y marche ; `sudo -iu claude` ne suffit pas ; `machinectl` et `systemctl -M` viennent du paquet `systemd-container` : `sudo dnf install -y systemd-container` s'il manque). Si `command -v claude`, sous `astro_station`, donne `~/.local/bin/claude`, l'installer aussi pour `claude` (`curl -fsSL https://claude.ai/install.sh | bash`, l'installeur officiel) ; installé pour tout le système, rien à faire. Puis `cd ~/pc-gaming`, `claude`, **`/login`** (ton compte), accepter le dossier, `/exit`. Enfin, toujours dans ce shell : `systemctl --user daemon-reload && systemctl --user enable --now claude-remote-control`, puis `exit`.
+6. **Vérification**, de retour sous `astro_station` :
+
+```bash
+pid=$(sudo systemctl --user -M claude@ show -p MainPID --value claude-remote-control)
+ps -o user=,cmd= -p "$pid"                           # attendu : claude …
+grep Groups /proc/"$pid"/status                      # attendu : un seul nombre, celui de « id -g claude »
+for p in $(pgrep -u claude); do grep Groups /proc/"$p"/status; done | sort -u   # attendu : une seule ligne, la même
+pgrep -u astro_station -af claude                    # attendu : rien
+sudo -l -U claude                                    # attendu : « not allowed to run sudo »
+getent group wheel incus-admin                       # attendu : claude absent des deux
+```
+
+   Puis, dans l'app Claude, la session « PC gaming » répond ; demande-lui `incus list` et `sudo -n true` : les deux doivent être **refusés**. Ensuite seulement, supprime l'ancienne unité et l'ancien dossier : `rm ~/.config/systemd/user/claude-remote-control.service`, `rm -rf ~/pc-gaming` et, pour qu'aucune session ne reparte sous toi, `rm ~/.claude/.credentials.json`.
+
 **La CI sur le PC** (décision de Rémi du 18 décembre 2026 ; **préparée, pas activée** : tant que la variable `CI_RUNNER` n'existe pas, tout tourne chez GitHub comme avant). Chaque job de `ci.yml` et de `pages.yml` tourne dans une **machine virtuelle Incus neuve**, créée pour lui depuis l'image `ci-base`, puis détruite : rien ne survit d'un job à l'autre (ni fichier, ni identifiant de runner). Restent chez GitHub : l'aarch64 de `binaires` (machine ARM native et gratuite ; sur le PC, l'émulation QEMU multiplierait la compilation par 5 à 10, estimation non mesurée, et la compilation croisée demanderait de refaire le Dockerfile sans pouvoir lancer l'image ARM) et `modele.yml` (`actions/setup-python` 3.12 n'existe pas pour Debian ; job rare).
 
 - **Comment** : le pilote `ci-pilote` (service systemd du PC, utilisateur dynamique `ci-pilote`, ni toi ni root, groupe `incus-admin`) garde 2 machines, occupées ou prêtes. Pour chacune : un runner « juste à temps » demandé à GitHub (`generate-jitconfig` : il ne prend qu'un job), une VM éphémère `ci-job-…` (5 cœurs, 10 Gio, 60 Gio, ACL `ci-sortie`, filtrage IPv4, IPv6 et MAC sur le pont), l'isolation **prouvée** sur la machine (Internet en IPv4 oui ; non : la box sur 53, 80 et 443, le PC sur le pont sur 22 et 22022, `build` sur 22, `deb.debian.org` en IPv6), puis la configuration du runner par l'entrée standard. Après le job, la machine s'éteint, Incus la supprime, le pilote retire l'inscription. Un job qui empêche sa machine de s'éteindre (arrêt masqué, redémarrage) ne la garde pas : à chaque tour (15 s), le pilote demande à GitHub l'état du runner (`GET …/runners/{id}`) et supprime la machine (`incus delete -f`) dès que GitHub ne le connaît plus (job fini) ou le voit hors ligne passé 10 minutes (le temps de démarrer) ; GitHub injoignable : rien n'est supprimé sur sa foi. Une machine de plus de 3 h est supprimée de toute façon : son job échoue, il ne passe jamais au vert.
 - **L'ACL `ci-sortie`** (`deploy/pc-ci/ci-sortie.yaml`, posée telle quelle par `installer-ci.sh image`, qui efface toute règle ajoutée à la main) : refuse en sortie la liste de toca (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, 224/4, 255.255.255.255) et **tout l'IPv6** (les appareils du réseau local y ont des adresses publiques, hors de fc00::/7 ; GitHub, crates.io et Debian répondent en IPv4), autorise le reste de l'IPv4, rien en entrée. Incus laisse passer avant elle le DHCP, l'ARP, le NDP et le DNS du pont (règles de base, code d'Incus relu le 18 décembre 2026) ; le pont reste le routeur vers Internet. `build` garde son ACL `build-sortie`, que ce travail ne touche pas.
-- **Seule la branche `v1` tourne sur le PC** ; pull requests, forks, autres branches (`claude/…`) et tags tournent chez GitHub. `runs-on` ne vise le PC que pour `refs/heads/v1`, mais une pull request tourne avec **son** workflow ; deux barrières donc : l'approbation exigée pour toute fork (geste 4) et le garde `deploy/pc-ci/debut-job.sh` dans chaque machine, qui fait échouer avant sa première étape tout job autre qu'un envoi, un lancement à la main ou une tâche planifiée de la branche `v1` de `moreauremi/dashu` (`GITHUB_REF` = `refs/heads/v1` ; un workflow ne peut pas réécrire les variables `GITHUB_*`, doc GitHub relue le 18 décembre 2026). Un tag `vX.Y.Z` publie donc depuis GitHub, comme avant.
-- **Le seul secret** : un jeton fine-grained limité à `dashu`, permission **Administration : lecture et écriture** (la seule qu'exige `generate-jitconfig`, doc GitHub relue le 18 décembre 2026 ; Metadata en lecture suit d'office), expiration 90 jours. Une GitHub App ne serait pas plus étroite (même permission) et sa clé privée n'expire pas. Ce jeton administre le dépôt (réglages, clés de déploiement, protection des branches). Il est chiffré par `systemd-creds`, déchiffré seulement pour le service, jamais en argument. **Limite franche** : tout ce qui est root sur le PC peut le lire, et `incus-admin` équivaut à root (un conteneur privilégié monte l'hôte). Tant que la session Claude du PC est dans `incus-admin`, elle peut lire ce jeton et ceux des jobs ; la règle du geste 5 la retient sans la bloquer. Vraie barrière : sortir l'utilisateur de la session du PC d'`incus-admin` (groupe `incus`, projet restreint ; `build` à y déplacer) avant le geste 3.
+- **Seule la branche `v1` tourne sur le PC** ; pull requests, forks, autres branches (`claude/…`) et tags tournent chez GitHub. `runs-on` ne vise le PC que pour `refs/heads/v1`, mais une pull request tourne avec **son** workflow ; deux barrières donc : l'approbation exigée pour toute fork (geste 5) et le garde `deploy/pc-ci/debut-job.sh` dans chaque machine, qui fait échouer avant sa première étape tout job autre qu'un envoi, un lancement à la main ou une tâche planifiée de la branche `v1` de `moreauremi/dashu` (`GITHUB_REF` = `refs/heads/v1` ; un workflow ne peut pas réécrire les variables `GITHUB_*`, doc GitHub relue le 18 décembre 2026). Un tag `vX.Y.Z` publie donc depuis GitHub, comme avant.
+- **Le seul secret** : un jeton fine-grained limité à `dashu`, permission **Administration : lecture et écriture** (la seule qu'exige `generate-jitconfig`, doc GitHub relue le 18 décembre 2026 ; Metadata en lecture suit d'office), expiration 90 jours. Une GitHub App ne serait pas plus étroite (même permission) et sa clé privée n'expire pas. Ce jeton administre le dépôt (réglages, clés de déploiement, protection des branches). Il est chiffré par `systemd-creds`, déchiffré seulement pour le service, jamais en argument. **Limite franche** : tout ce qui est root sur le PC peut le lire, et `incus-admin` équivaut à root (un conteneur privilégié monte l'hôte) : seuls root et toi (`astro_station`) y sont. La session Claude du PC tourne sous `claude`, sans `sudo` ni `incus-admin` (geste 1) : elle ne lit ni ce jeton, ni ceux des jobs, et ne touche pas à l'image. Le geste 1 se fait donc **avant** que le jeton existe (geste 3).
 - **Jobs qui écrivent** (`binaires` x86_64 : `packages: write` ; `publier` : `contents` et `packages: write` ; `demo`, `pages.yml` : `actions: write`) : **restent sur le PC** (décision de Rémi du 18 décembre 2026). Ils construisent ce qui part en production : c'est acceptable parce que l'image `ci-base` est construite par Rémi, avec `sudo` (`installer-ci.sh image` refuse un appelant ni root ni `incus-admin`), et que la session Claude du PC n'a plus accès ni à Incus ni au jeton (migration ci-dessous). Le jeton du pilote reste de toute façon plus large qu'eux.
 - **PC éteint** : `CI_RUNNER` reste l'interrupteur, à la main. Variable posée et PC éteint : les jobs attendent un runner (24 h au plus d'après la doc de GitHub, non relu), rien n'est vert, `atelier-valider` n'envoie rien en production. Rien d'automatique ne bascule ni ne rend vert.
 - **Ressources** : 2 machines de 5 cœurs et 10 Gio, plus `build`. Incus n'offre pas de priorité CPU basse pour une VM (`limits.cpu.priority` : conteneurs seulement, non relu). Pendant un jeu : `sudo systemctl stop ci-pilote` (les jobs en cours finissent, les suivants attendent), puis `sudo systemctl start ci-pilote`.
 
 Gestes, dans cet ordre :
 
-1. **Côté PC, Rémi lance, avec sudo**, depuis un clone de dashu **à toi** (`astro_station`), au commit relu `C`, jamais celui de l'utilisateur `claude` (un script lancé en root depuis un dossier que la session peut écrire lui donnerait root) :
+1. **La session Claude du PC sous `claude`** : la migration ci-dessus, faite et **vérifiée** (`grep Groups`, `incus list` refusé à la session). Rien de la suite avant.
+2. **Côté PC, Rémi lance, avec sudo**, depuis un clone de dashu **à toi** (`astro_station`), au commit relu `C`, jamais celui de l'utilisateur `claude` (un script lancé en root depuis un dossier que la session peut écrire lui donnerait root) :
 
 ```bash
 git clone https://github.com/moreauremi/dashu.git ~/dashu-ci   # la première fois
@@ -1349,8 +1397,8 @@ sudo deploy/pc-ci/installer-ci.sh image
 ```
 
    Il pose l'ACL `ci-sortie` et construit `ci-base` (outils, Docker, runner 2.339.1 vérifié par son empreinte, garde, service du runner ; isolation prouvée avant tout). À refaire **chaque mois** (runner, mises à jour Debian).
-2. **Sur GitHub** : *Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token* : *Resource owner* `moreauremi`, *Expiration* 90 jours, *Only select repositories* : `dashu`, *Repository permissions › Administration* : **Read and write**, rien d'autre. Copie le jeton (`github_pat_…`) ; ne le colle qu'au geste 3.
-3. **Côté PC, dans un terminal à toi**, depuis le clone :
+3. **Sur GitHub** : *Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token* : *Resource owner* `moreauremi`, *Expiration* 90 jours, *Only select repositories* : `dashu`, *Repository permissions › Administration* : **Read and write**, rien d'autre. Copie le jeton (`github_pat_…`) ; ne le colle qu'au geste 4.
+4. **Côté PC, dans un terminal à toi**, depuis `~/dashu-ci` (le clone du geste 2) :
 
 ```bash
 sudo install -m 755 -o root -g root deploy/pc-ci/ci-pilote /usr/local/libexec/ci-pilote
@@ -1365,8 +1413,7 @@ journalctl -u ci-pilote -n 20 --no-pager
 
 Le journal dit deux fois « runner … prêt » ; *Settings › Actions › Runners* montre deux runners `ci-job-…` « Idle ».
 
-4. **Sur GitHub** : *Settings › Actions › General › Fork pull request workflows from outside collaborators* › **Require approval for all outside collaborators** › Save.
-5. **La session Claude du PC** (`~/pc-gaming/.claude/settings.json`, avec ton clic) : `"permissions": {"deny": ["Read(//etc/credstore.encrypted/**)", "Read(//run/credentials/**)", "Read(//var/lib/ci-pilote/**)", "Bash(systemd-creds:*)", "Bash(sudo systemd-creds:*)", "Bash(sudo systemctl edit ci-pilote*)"]}`. Elle ne remplace pas la condition du jeton.
+5. **Sur GitHub** : *Settings › Actions › General › Fork pull request workflows from outside collaborators* › **Require approval for all outside collaborators** › Save.
 6. **L'interrupteur, sur GitHub** : *Settings › Secrets and variables › Actions › Variables* : `CI_RUNNER` = `pc-ci`.
 7. **Essai** : *Actions › CI › Run workflow* sur `v1` (une autre branche tourne chez GitHub) ; chaque job dit « Runner name: 'ci-job-…' ». Les premiers runs diront ce qui manque dans `PAQUETS`.
 
