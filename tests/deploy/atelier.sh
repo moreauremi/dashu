@@ -3472,10 +3472,14 @@ case "$n" in
   timeout)
     eval "c=\${$(($# - 1))}"
     case "$(cat "$ST/joignable-$c" 2> /dev/null)" in ouvert) exit 0 ;; refuse) exit 1 ;; *) exit 124 ;; esac ;;
-  # status : comme grdctl --show-credentials (le pire cas) ; pc-root doit masquer.
+  # status, comme grd-ctl.c : « (hidden) » si les identifiants du service sont posés (grd-poses),
+  # « (empty) » sinon ; grd-clair : comme --show-credentials (le pire cas, pour rdp-journal).
   grdctl)
-    [ "$*" != "--system rdp set-credentials" ] || cat > "$ST/grd-entree"
-    [ "$*" != "--system status" ] || printf 'RDP:\n\tStatus: enabled\n\tPort: 3389\n\tUsername: remi\n\tPassword: mot-de-passe-rdp-12\n' ;;
+    if [ "$*" = "--system status" ]; then
+      if [ -e "$ST/grd-clair" ]; then printf 'RDP:\n\tStatus: enabled\n\tPort: 3389\n\tUsername: remi\n\tPassword: mot-de-passe-rdp-12\n'
+      elif [ -e "$ST/grd-poses" ]; then printf 'RDP:\n\tStatus: enabled\n\tUsername: (hidden)\n\tPassword: (hidden)\nVNC:\n\tPassword: (hidden)\n'
+      else printf 'RDP:\n\tStatus: enabled\n\tUsername: (empty)\n\tPassword: (hidden)\nVNC:\n\tPassword: (hidden)\n'; fi
+    fi ;;
   ls) if [ "$1" = -lZ ]; then echo "-rw-------. 1 gnome-remote-desktop gnome-remote-desktop system_u:object_r:var_lib_t:s0 3272 ${*: -1}"; else "$LS" "$@"; fi ;;
   firewall-cmd)
     case "$*" in
@@ -3628,6 +3632,7 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   pcr pilote-arreter
   grep -q '^systemctl stop ci-pilote$' "$ST/appels.log" || fail "pc-root pilote-arreter"
   : > "$ST/appels.log"
+  touch "$ST/grd-clair"
   pcr rdp-journal
   attendu_code 0 "pc-root rdp-journal"
   [ "$(grep -v '^id ' "$ST/appels.log")" = "journalctl -u gnome-remote-desktop -n 60 --no-pager
@@ -3831,12 +3836,12 @@ $R/usr/local/lib/pc-root
   absent "$SORTIE" "effacé" "installer-pc : « effacé » est faux sur btrfs"
   rm "$ST/fpr"
   cp "$ST/appels.log" "$ST/appels-init"
-  printf 'gnome\nmot-de-passe-rdp-12\nautre-mot-de-passe\n' > "$T/tty"
+  # Second passage, arrêté juste après Tailscale (le PC joint l'atelier) : la suite reste à faire.
+  echo ouvert > "$ST/joignable-100.76.232.27"
   : > "$ST/appels.log"
   pc2 deja
-  attendu_code 1 "installer-pc, mots de passe RDP différents"
-  contient "$SORTIE" "deux fois le même" "installer-pc, mots de passe RDP différents"
-  ! grep -q 'set-credentials' "$ST/appels.log" || fail "installer-pc : identifiants posés malgré le refus"
+  attendu_code 1 "installer-pc, second passage"
+  rm "$ST/joignable-100.76.232.27"
   # Les deux passages ont fait la migration, la clé et Tailscale : leur effet, et leur ordre.
   cat "$ST/appels.log" >> "$ST/appels-init"
   o="$(grep -noE '^(claude\[astro_station\] auth logout|useradd|loginctl enable-linger claude|visudo -cf|systemd-creds|shred|dnf -y install tailscale|tailscale up)' "$ST/appels-init" | cut -d: -f2 | cut -c1-14 | awk '!v[$0]++' | tr '\n' '|')"
@@ -3886,8 +3891,13 @@ $R/usr/local/lib/pc-root
   c="$(grep -n '^claude\[claude\] auth login$' "$ST/appels.log" | cut -d: -f1 || true)"
   d="$(grep -n 'systemctl --user enable --now claude-remote-control$' "$ST/appels.log" | head -n 1 | cut -d: -f1 || true)"
   [ -n "$c" ] && [ -n "$d" ] && [ "$c" -lt "$d" ] && [ -e "$ST/connecte-claude" ] || fail "installer-pc : connexion neuve sous claude, puis la session ($c, $d)"
-  [ "$(cat "$ST/grd-entree")" = "gnome
-mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par l'entrée de grdctl"
+  # Identifiants plus saisis par la commande, vérifiés : absents pour le service (même avec un
+  # mot de passe VNC posé), la sortie le dit et renvoie aux Paramètres au lieu de « actif ».
+  ! grep -q 'set-credentials' "$ST/appels.log" || fail "installer-pc : identifiants RDP encore saisis"
+  grep -qx 'grdctl --system status' "$ST/appels.log" || fail "installer-pc : identifiants RDP non vérifiés"
+  contient "$SORTIE" "SANS identifiants" "installer-pc : identifiants RDP absents"
+  contient "$SORTIE" "Paramètres › Système › Bureau à distance › Connexion à distance" "installer-pc : identifiants RDP absents"
+  absent "$SORTIE" "RDP du système : actif" "installer-pc : identifiants RDP absents"
   ! grep -rq 'mot-de-passe-rdp' "$ST/appels.log" "$R" && absent "$SORTIE" mot-de-passe-rdp "installer-pc : mot de passe affiché" ||
     fail "installer-pc : le mot de passe RDP est dans un argument ou un fichier"
   grep -q '^grdctl --system rdp set-tls-key /var/lib/gnome-remote-desktop/rdp-tls.key$' "$ST/appels.log" &&
@@ -3902,7 +3912,7 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   done
   ! grep -q 'zone=pc-tailscale --add-rich-rule' "$ST/appels-fw" || fail "installer-pc : 3389 refusé aussi sur tailscale0"
   contient "$SORTIE" "zone FedoraWorkstation : la plage 1025-65535/tcp contient 3389" "installer-pc : plage de FedoraWorkstation"
-  ok "installer-pc, RDP : identifiants par l'entrée de grdctl, jamais en argument, à l'écran ni dans un fichier ; 3389 sur tailscale0 seul (zone dédiée), refusé avant la plage 1025-65535 de FedoraWorkstation"
+  ok "installer-pc, RDP : identifiants plus saisis ni écrits ; absents pour le service (grdctl status) : renvoi aux Paramètres, jamais « actif » ; 3389 sur tailscale0 seul (zone dédiée), refusé avant la plage 1025-65535 de FedoraWorkstation"
   # Le PC joint l'atelier (ouvert ou refusé : le chemin existe) ou la mémoire : arrêt avant le RDP.
   for c in "100.76.232.27 ouvert" "100.76.232.27 refuse" "100.64.0.5 ouvert"; do
     echo "${c#* }" > "$ST/joignable-${c% *}"
@@ -3916,11 +3926,13 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   done
   grep -q "^runuser -u claude -- tar -C $HC/pc-gaming -xf -$" "$ST/appels-init" && grep -q "^runuser -u claude -- tee $HC/.config/systemd/user/claude-remote-control.service$" "$ST/appels-init" ||
     fail "installer-pc : la copie vers claude ne passe pas par runuser"
-  # Connexion déjà faite : pas de second /login.
-  printf 'gnome\nmot-de-passe-rdp-12\nmot-de-passe-rdp-12\n' > "$T/tty"
+  # Connexion déjà faite : pas de second /login. Identifiants posés dans les Paramètres : « actif ».
+  touch "$ST/grd-poses"
   : > "$ST/appels.log"
   pc2 deja
   attendu_code 0 "installer-pc, seconde relance"
+  contient "$SORTIE" "RDP du système : actif" "installer-pc, identifiants RDP posés"
+  absent "$SORTIE" "SANS identifiants" "installer-pc, identifiants RDP posés"
   contient "$SORTIE" "connexion de Claude sous claude : déjà faite" "installer-pc, seconde relance"
   ! grep -q 'auth login' "$ST/appels.log" || fail "installer-pc : /login refait"
   # Relance de la commande collée après la migration : sous astro_station, /home/claude et
@@ -3950,7 +3962,7 @@ mot-de-passe-rdp-12" ] || fail "installer-pc : identifiants RDP non passés par 
   attendu_code 1 "installer-pc, deja sans clé chiffrée"
   contient "$SORTIE" "clé de l'App absente de /etc/credstore.encrypted" "installer-pc, deja sans clé chiffrée"
   mv "$T/cle-de-cote" "$R/etc/credstore.encrypted/ci-pilote-github-app"
-  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) et mots de passe RDP différents arrêtent ; écritures dans /home/claude par runuser ; relance sans rien refaire (le lien du service de Sunshine accepté, un autre refusé) ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
+  ok "installer-pc, root : audit (sudoers.d hors paquet, sudo modifié), un claude d'avant (utilisateur, dossier, lien) arrête ; écritures dans /home/claude par runuser ; relance sans rien refaire (RDP « actif » une fois les identifiants posés, le lien du service de Sunshine accepté, un autre refusé) ; le PC qui joint l'atelier (ouvert ou refusé) ou la mémoire arrête la commande"
   tester_sunshine "$BIN"
 }
 

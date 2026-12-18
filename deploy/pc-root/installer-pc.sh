@@ -22,8 +22,8 @@
 #    /etc/sudoers.d/90-claude supprimé ; pc-root et sa seule règle sudoers ;
 #    la clé de l'App chiffrée par systemd-creds, l'original supprimé (sur btrfs,
 #    shred n'écrase rien : voir ranger_cle) ; APP_ID ;
-#    Tailscale (dépôt officiel), RDP du système (GNOME Remote Login) ouvert
-#    seulement sur tailscale0 ; enfin une connexion de Claude NEUVE sous claude
+#    Tailscale (dépôt officiel), RDP du système (GNOME Remote Login ; ses identifiants
+#    posés par Rémi dans Paramètres, vérifiés ici) ouvert seulement sur tailscale0 ; enfin une connexion de Claude NEUVE sous claude
 #    (claude auth login, en interactif), puis la session démarrée et vérifiée.
 # Relançable : chaque étape faite dit « déjà fait ».
 #
@@ -448,8 +448,20 @@ verifier_tailnet() {
   fi
 }
 
+# Les identifiants RDP sont-ils posés pour le service ? grdctl --system status lit les
+# réglages du service (pkexec --user gnome-remote-desktop) et, sans --show-credentials,
+# écrit « (hidden) » s'ils existent, « (empty) » sinon : jamais le secret (grd-ctl.c relu).
+rdp_identifiants_poses() {
+  [ "$(grdctl --system status 2>/dev/null | awk '/^RDP:/ { r = 1; next } /^[^[:space:]]/ { r = 0 }
+    r && /^[[:space:]]*(Username|Password): \(hidden\)$/ { n++ } END { print n + 0 }')" = 2 ]
+}
+
+# Les identifiants ne sont plus saisis ici : `grdctl --system rdp set-credentials` les
+# lisait sur l'entrée standard et n'a rien laissé au service sur le vrai PC (« Credentials
+# are not set », 18 déc. 2026 ; grdctl --system répond 0 même si son fils échoue). Rémi les
+# pose dans Paramètres ; la commande vérifie seulement.
 rdp_poser() {
-  local d u p p2
+  local d
   command -v grdctl >/dev/null 2>&1 || dnf -y install gnome-remote-desktop >/dev/null || erreur "gnome-remote-desktop ne s'installe pas."
   d="$(getent passwd gnome-remote-desktop | cut -d: -f6)"
   { [ -n "$d" ] && [ -d "$R$d" ]; } || erreur "utilisateur gnome-remote-desktop introuvable."
@@ -461,21 +473,15 @@ rdp_poser() {
   fi
   grdctl --system rdp set-tls-key "$d/rdp-tls.key"
   grdctl --system rdp set-tls-cert "$d/rdp-tls.crt"
-  # Les identifiants RDP : tapés par Rémi, jamais en argument ni dans un fichier.
-  printf "Identifiant RDP (pour te connecter depuis l'iPhone) : " >&2
-  IFS= read -r -u 3 u || true
-  printf "Mot de passe RDP (12 caractères au moins, rien ne s'affiche) : " >&2
-  IFS= read -r -s -u 3 p || true
-  printf "\nLe même, encore : " >&2
-  IFS= read -r -s -u 3 p2 || true
-  echo >&2
-  [[ "$u" =~ ^[A-Za-z0-9._-]{1,32}$ ]] || erreur "identifiant RDP : lettres, chiffres, . _ - (32 au plus)."
-  { [ "${#p}" -ge 12 ] && [ "$p" = "$p2" ]; } || erreur "mot de passe RDP : 12 caractères au moins, deux fois le même."
-  printf '%s\n%s\n' "$u" "$p" | grdctl --system rdp set-credentials >/dev/null || erreur "grdctl set-credentials en échec."
-  p="" p2=""
   grdctl --system rdp enable
   systemctl enable --now gnome-remote-desktop.service >/dev/null 2>&1 || erreur "gnome-remote-desktop ne démarre pas."
-  dit "RDP du système : actif ; empreinte du certificat (à comparer au premier essai sur l'iPhone) :"
+  if rdp_identifiants_poses; then
+    dit "RDP du système : actif ; empreinte du certificat (à comparer au premier essai sur l'iPhone) :"
+  else
+    dit "✘ RDP du système : service lancé, mais SANS identifiants (grdctl --system status) : pose-les dans"
+    dit "  Paramètres › Système › Bureau à distance › Connexion à distance, puis vérifie : sudo pc-root rdp-journal."
+    dit "  Empreinte du certificat (à comparer au premier essai sur l'iPhone) :"
+  fi
   dit "$(openssl x509 -in "$R$d/rdp-tls.crt" -noout -fingerprint -sha256 2>/dev/null)"
 }
 
