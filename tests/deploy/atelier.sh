@@ -3269,7 +3269,7 @@ EOF
   grep -q "^dnf -y --setopt=tsflags=nocaps install .*/Sunshine-2026.914.233613-1.fc45.x86_64.rpm$" "$ST/appels.log" || fail "sunshine : dnf sans nocaps"
   [ "$(cat "$ST/proprio") $(stat -c %a "$R/usr/bin/sunshine") $(cat "$ST/caps")" = "root:sunshine 750 cap_sys_admin,cap_sys_nice=p" ] ||
     fail "sunshine : binaire $(cat "$ST/proprio") $(stat -c %a "$R/usr/bin/sunshine") $(cat "$ST/caps" 2> /dev/null)"
-  [ "$(cat "$ST/membres")" = astro_station ] && grep -qx 'usermod -aG input astro_station' "$ST/appels.log" || fail "sunshine : groupes"
+  [ "$(cat "$ST/membres")" = astro_station ] && ! grep -q '^usermod' "$ST/appels.log" || fail "sunshine : groupes (Rémi jamais dans input)"
   [ "$(readlink "$W/$U")" = "/usr/lib/systemd/user/$U" ] || fail "sunshine : service de Rémi"
   grep -qx "runuser -u astro_station -- ln -sfn /usr/lib/systemd/user/$U $W/$U" "$ST/appels.log" || fail "sunshine : lien posé par root"
   for c in 47984/tcp 47989/tcp 47990/tcp 48010/tcp 47998-48000/udp; do
@@ -3289,7 +3289,7 @@ EOF
   attendu_code 0 "sunshine, relance"
   contient "$SORTIE" "déjà installé" "sunshine, relance"
   ! grep -q '^\(dnf\|curl\)' "$ST/appels.log" || fail "sunshine, relance : paquet retéléchargé"
-  ok "sunshine : paquet à l'empreinte figée, sans capacités à l'installation ; binaire root:sunshine 750 puis capacités ; claude ne peut pas le lancer (une copie lisible n'aurait pas ses capacités) ; Rémi seul membre ; service de Rémi posé sous Rémi ; 5 ports sur tailscale0, refusés dans les 2 autres zones et à claude (nftables) ; relance sans retéléchargement"
+  ok "sunshine : paquet à l'empreinte figée, sans capacités à l'installation ; binaire root:sunshine 750 puis capacités ; claude ne peut pas le lancer (une copie lisible n'aurait pas ses capacités) ; Rémi seul membre, jamais dans input ; service de Rémi posé sous Rémi ; 5 ports sur tailscale0, refusés dans les 2 autres zones et à claude (nftables) ; relance sans retéléchargement"
 
   # -------- Refus : rien d'installé, ou arrêt avant le service.
   remise

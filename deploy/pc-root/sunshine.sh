@@ -13,7 +13,9 @@
 #    claude ne peut ni le lancer (prouvé par runuser) ni le lire. Sans cette
 #    barrière, claude lancerait /usr/bin/sunshine avec sa propre configuration (prep-cmd,
 #    modules) et ses capacités : cap_sys_admin vaut presque root (GHSA-fp6g-27w5-489j).
-# 3. astro_station dans input (manette : /dev/uinput, /dev/uhid, règles udev du paquet).
+# 3. Pas de groupe input (n'importe quel programme d'astro_station lirait alors tous les
+#    claviers) : les règles udev du paquet (uaccess) donnent uinput et uhid à la session
+#    active du poste, et Sunshine demande de toute façon une session ouverte.
 # 4. Le service utilisateur du paquet, activé pour astro_station seul (le lien posé
 #    SOUS astro_station, jamais par root dans son dossier) ; il démarre avec sa session.
 # 5. Le pare-feu : les ports de Sunshine dans la zone pc-tailscale (tailscale0, posée par
@@ -111,16 +113,14 @@ tuer_capables() {
 
 groupes() {
   local g
-  getent group input >/dev/null || erreur "le groupe input n'existe pas."
   getent group "$GROUPE" >/dev/null || groupadd -r "$GROUPE"
   # Exactement un membre (gpasswd -M remplace la liste), et le groupe principal de personne.
   gpasswd -M "$REMI" "$GROUPE" >/dev/null
-  usermod -aG input "$REMI"
   g="$(getent group "$GROUPE" | cut -d: -f3)"
   [ "$(getent group "$GROUPE" | cut -d: -f4)" = "$REMI" ] || erreur "le groupe $GROUPE a d'autres membres que $REMI."
   [ -z "$(getent passwd | awk -F: -v g="$g" '$4 == g')" ] || erreur "le groupe $GROUPE est le groupe principal d'un utilisateur."
   ! id -nG "$SESSION" | tr ' ' '\n' | grep -qxE "input|$GROUPE" || erreur "$SESSION est dans input ou $GROUPE."
-  dit "groupes : $REMI dans $GROUPE (seul membre) et input ; $SESSION dans aucun des deux"
+  dit "groupes : $REMI seul membre de $GROUPE ; $SESSION ni dans input ni dans $GROUPE"
 }
 
 binaire() {
