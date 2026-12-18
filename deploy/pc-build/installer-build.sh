@@ -9,8 +9,9 @@
 #       (nat=true : l'adresse de l'atelier reste visible, donc from= joue).
 #   installer-build.sh poser-cle '<ligne authorized_keys>'
 #       la ligne que creer.sh --build affiche, validée, posée comme SEULE ligne
-#       de /etc/ssh/atelier_authorized_keys (à root : voir AUTORISEES).
-#   installer-build.sh retirer-cle     la clé est retirée (l'atelier n'entre plus)
+#       de /etc/ssh/atelier_authorized_keys (à root : voir AUTORISEES), et la règle
+#       d'entrée de l'ACL (source = le from= de la ligne, port 22) posée si elle manque.
+#   installer-build.sh retirer-cle     la clé et sa règle d'entrée sont retirées (l'atelier n'entre plus)
 #   installer-build.sh retirer         la clé et le proxy sont retirés
 #
 # Chaque sous-commande peut être relancée : ce qui est déjà fait est dit, rien
@@ -24,13 +25,17 @@
 # IPROUTE (sed) par des faux.
 set -euo pipefail
 export PATH="/usr/local/bin:/usr/bin:/bin"
-# Incus en français répond « État : » : la sortie lue ici (Status:, ipv4.address) doit être en anglais.
+# Incus traduit ses sorties (« État : RUNNING » en français) : les lectures plus bas
+# cherchent l'anglais.
 export LC_ALL=C
 umask 077
 
 INCUS=incus
 IPROUTE=/usr/sbin/ip
 CT=build
+# L'ACL de sortie du conteneur (posée à la main, README) : dès qu'elle a une règle
+# d'entrée ou de sortie, tout le trafic de ce sens sans règle est refusé.
+ACL=build-sortie
 UTIL=atelier
 CARTE=eth0
 PORT=22022
@@ -71,6 +76,44 @@ ecrire() {
 verifier_conteneur() {
   "$INCUS" info "$CT" 2>/dev/null </dev/null | grep -qi '^Status: running' ||
     erreur "le conteneur $CT n'existe pas ou n'est pas démarré (incus start $CT)."
+}
+
+# Une ACL qui a des règles refuse en entrée tout ce qui n'a pas de règle, même par
+# la redirection nat : l'atelier (from= de sa clé) doit être autorisé vers le port 22.
+# Lue dans « incus network acl show » : une règle ingress qui a les quatre champs.
+regle_entree_presente() {
+  "$INCUS" network acl show "$ACL" </dev/null 2>/dev/null | awk -v src="$1/32" '
+    function fin() { if (a && p && s && d) trouve = 1; a = p = s = d = 0 }
+    /^[a-z_]+:/ { fin(); dir = $1 }
+    dir == "ingress:" && /^- / { fin() }
+    dir == "ingress:" {
+      if ($0 ~ /action: allow$/) a = 1
+      if ($0 ~ /protocol: tcp$/) p = 1
+      if ($0 ~ ("source: " src "$")) s = 1
+      if ($0 ~ /destination_port: "?22"?$/) d = 1
+    }
+    END { fin(); exit !trouve }'
+}
+ouvrir_entree() {
+  "$INCUS" network acl show "$ACL" </dev/null >/dev/null 2>&1 ||
+    erreur "l'ACL $ACL est introuvable : la règle d'entrée de $1 ne peut pas être posée (README, « Le conteneur build »)."
+  if regle_entree_presente "$1"; then
+    dit "ACL $ACL : entrée de $1 vers le port 22 : déjà fait"
+  else
+    "$INCUS" network acl rule add "$ACL" ingress action=allow protocol=tcp "source=$1/32" destination_port=22 </dev/null ||
+      erreur "la règle d'entrée de $1 n'a pas pu être posée dans l'ACL $ACL."
+    dit "ACL $ACL : entrée de $1 vers le port 22 : posée"
+  fi
+}
+fermer_entree() {
+  "$INCUS" network acl rule remove "$ACL" ingress action=allow protocol=tcp "source=$1/32" destination_port=22 </dev/null >/dev/null 2>&1 || true
+  dit "ACL $ACL : entrée de $1 retirée"
+}
+# L'adresse du from= de la ligne posée (vide s'il n'y en a pas).
+ip_autorisee() {
+  local ip
+  ip="$(lire "$AUTORISEES" | sed -n 's/^restrict,from="\([0-9.]*\)".*/\1/p' | head -n 1)"
+  ! ipv4_lan "$ip" || printf '%s' "$ip"
 }
 
 installer() {
@@ -169,13 +212,17 @@ PermitTunnel no"
 }
 
 poser_cle() {
-  local ligne="$1" ip_from
+  local ligne="$1" ip_from ancien
   if [ "${#ligne}" -gt 400 ] || [[ "$ligne" == *$'\n'* ]] || [[ "$ligne" == *$'\r'* ]] || [[ ! "$ligne" =~ $LIGNE_RE ]]; then
     erreur "ligne refusée : une seule ligne « restrict,from=\"<IPv4>\",command=\"$COMMANDE\" ssh-ed25519 <clé> atelier-build » est attendue."
   fi
   ip_from="${BASH_REMATCH[1]}"
   ipv4_lan "$ip_from" || erreur "ligne refusée : from=\"$ip_from\" n'est pas une IPv4 de réseau local."
   verifier_conteneur
+  # Une autre adresse que l'ancienne : l'ancienne règle d'entrée est retirée.
+  ancien="$(ip_autorisee)"
+  [ -z "$ancien" ] || [ "$ancien" = "$ip_from" ] || fermer_entree "$ancien"
+  ouvrir_entree "$ip_from"
   if [ "$(lire "$AUTORISEES")" = "$ligne" ]; then
     dit "clé de l'atelier : déjà fait"
     return 0
@@ -185,7 +232,10 @@ poser_cle() {
 }
 
 retirer_cle() {
+  local ancien
   verifier_conteneur
+  ancien="$(ip_autorisee)"
+  [ -z "$ancien" ] || fermer_entree "$ancien"
   ct rm -f "$AUTORISEES" </dev/null
   dit "clé de l'atelier retirée : l'atelier n'entre plus dans $CT"
 }
