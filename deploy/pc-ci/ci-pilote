@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Le pilote des runners éphémères de la CI de dashu, sur le PC de Rémi (README,
 # « La CI sur le PC »). Service systemd ci-pilote (ci-pilote.service, à côté) :
-# utilisateur dynamique, groupe incus-admin, jeton GitHub chiffré par
-# systemd-creds et lu dans $CREDENTIALS_DIRECTORY/github, jamais ailleurs.
+# utilisateur dynamique, groupe incus-admin. Il parle à GitHub comme une GitHub
+# App privée (Administration du dépôt en écriture, installée sur dashu seul) :
+# la clé de l'App, chiffrée par systemd-creds, n'est lue que par openssl dans
+# $CREDENTIALS_DIRECTORY/github-app ; APP_ID vient de /etc/ci-pilote/app. Un JWT
+# (9 min) donne un jeton d'installation (1 h, dashu seul, administration seule),
+# gardé dans $STATE_DIRECTORY/jeton jusqu'à 10 min de sa fin.
 #
 # Toutes les PAUSE secondes, un tour (un processus neuf, « ci-pilote tour ») :
 #   1. une fiche ($STATE_DIRECTORY/<machine> : « <id du runner> <date> ») dont la
@@ -21,7 +25,7 @@
 #      configuration du runner posée par l'entrée standard d'incus.
 # Rien ne survit d'un job à l'autre : chaque job a sa machine, détruite après.
 #
-# Le jeton ne passe jamais dans un argument (visible dans ps) : curl le lit
+# Ni le JWT ni le jeton ne passent dans un argument (visible dans ps) : curl les lit
 # dans sa configuration, sur l'entrée standard. La configuration du runner non
 # plus : elle traverse l'entrée standard d'incus exec.
 #
@@ -36,7 +40,9 @@ umask 077
 INCUS=incus
 CURL=curl
 IPROUTE=/usr/sbin/ip
-API=https://api.github.com/repos/moreauremi/dashu/actions/runners
+GITHUB=https://api.github.com
+DEPOT=moreauremi/dashu
+API=$GITHUB/repos/$DEPOT/actions/runners
 IMAGE=ci-base
 PREFIXE=ci-job-
 # L'étiquette que la variable CI_RUNNER du dépôt doit valoir.
@@ -61,30 +67,71 @@ erreur() {
   exit 1
 }
 
-# Le jeton fine-grained (Administration du dépôt en écriture), validé.
+b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# appel <méthode> <url> <fichier de réponse> <jeton> [corps JSON] : écrit le code
+# HTTP (000 si GitHub est injoignable). Le jeton passe par --config -.
+appel() {
+  local c data=()
+  [ $# -lt 5 ] || data=(-H 'Content-Type: application/json' --data "$5")
+  c="$(printf 'header = "Authorization: Bearer %s"\n' "$4" |
+    "$CURL" -sS --config - -X "$1" -o "$3" -w '%{http_code}' --max-time 30 \
+      -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "${data[@]}" "$2")" || true
+  [[ "$c" =~ ^[0-9]{3}$ ]] || c=000
+  printf '%s' "$c"
+}
+
+# Le JWT de l'App (doc GitHub : RS256 ; iat 60 s dans le passé ; exp 10 min au plus).
+jwt() {
+  local cle="${CREDENTIALS_DIRECTORY:-/nulle-part}/github-app" n h p s
+  [[ "${APP_ID:-}" =~ ^[0-9]{1,12}$ ]] || erreur "APP_ID illisible (/etc/ci-pilote/app) : voir README, « La CI sur le PC »."
+  [ -r "$cle" ] || erreur "clé de l'App absente (\$CREDENTIALS_DIRECTORY/github-app) : voir README, « La CI sur le PC »."
+  n="$(date +%s)"
+  h="$(printf '{"alg":"RS256","typ":"JWT"}' | b64u)"
+  p="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' $((n - 60)) $((n + 540)) "$APP_ID" | b64u)"
+  s="$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$cle" -binary 2>/dev/null | b64u)" && [ -n "$s" ] ||
+    erreur "JWT impossible à signer : la clé de l'App est illisible."
+  printf '%s.%s.%s' "$h" "$p" "$s"
+}
+
+# Le jeton d'installation (Administration en écriture, dashu seul), gardé jusqu'à
+# 10 min de sa fin. Appelée dans « $( ) » : une erreur sort de ce sous-shell.
 jeton() {
-  local j=""
-  IFS= read -r j <"${CREDENTIALS_DIRECTORY:-/nulle-part}/github" 2>/dev/null || [ -n "$j" ] ||
-    erreur "jeton absent (\$CREDENTIALS_DIRECTORY/github) : voir README, « La CI sur le PC »."
-  [[ "$j" =~ ^github_pat_[A-Za-z0-9_]{20,255}$ ]] || erreur "jeton illisible : un jeton fine-grained (github_pat_…) est attendu."
+  local f="$STATE_DIRECTORY/jeton" fin="" j="" jw c id
+  if [ -f "$f" ] && read -r fin j <"$f" && [[ "$fin" =~ ^[0-9]{1,12}$ ]] &&
+    [ $((fin - $(date +%s))) -gt 600 ] && [[ "$j" =~ ^ghs_[A-Za-z0-9_]{20,255}$ ]]; then
+    printf '%s' "$j"
+    return 0
+  fi
+  jw="$(jwt)" || exit 1
+  c="$(appel GET "$GITHUB/repos/$DEPOT/installation" "$T/installation.json" "$jw")"
+  [ "$c" = 200 ] || erreur "installation de l'App sur $DEPOT : HTTP $c (App installée sur dashu ? APP_ID juste ?)"
+  id="$(jq -r '.id // empty' "$T/installation.json" 2>/dev/null)" || id=""
+  [[ "$id" =~ ^[0-9]{1,15}$ ]] || erreur "installation de l'App : réponse illisible"
+  c="$(appel POST "$GITHUB/app/installations/$id/access_tokens" "$T/jeton.json" "$jw" \
+    '{"repositories":["dashu"],"permissions":{"administration":"write"}}')"
+  if [ "$c" = 201 ]; then
+    j="$(jq -r '.token // empty' "$T/jeton.json" 2>/dev/null)" || j=""
+    fin="$(jq -r '.expires_at // empty' "$T/jeton.json" 2>/dev/null)" || fin=""
+  fi
+  rm -f "$T/jeton.json"
+  [ "$c" = 201 ] || erreur "jeton d'installation : HTTP $c"
+  [[ "$j" =~ ^ghs_[A-Za-z0-9_]{20,255}$ ]] && [[ "$fin" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] &&
+    fin="$(date -d "$fin" +%s 2>/dev/null)" || erreur "jeton d'installation : réponse illisible"
+  printf '%s %s\n' "$fin" "$j" >"$f.tmp" && mv -f "$f.tmp" "$f" || erreur "jeton d'installation : $f impossible à écrire"
   printf '%s' "$j"
 }
 
-# api <méthode> <chemin après …/runners> <fichier de réponse> [corps JSON] : écrit
-# le code HTTP (000 si GitHub est injoignable). Le jeton passe par --config -.
+# api <méthode> <chemin après …/runners> <fichier de réponse> [corps JSON] : le code
+# HTTP, avec le jeton d'installation (000 si le jeton manque).
 api() {
-  local j c data=()
+  local j
   # Appelée dans « $( ) », où set -e ne joue pas : chaque échec est vérifié.
   j="$(jeton)" || {
     printf 000
     return 1
   }
-  [ $# -lt 4 ] || data=(-H 'Content-Type: application/json' --data "$4")
-  c="$(printf 'header = "Authorization: Bearer %s"\n' "$j" |
-    "$CURL" -sS --config - -X "$1" -o "$3" -w '%{http_code}' --max-time 30 \
-      -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "${data[@]}" "$API$2")" || true
-  [[ "$c" =~ ^[0-9]{3}$ ]] || c=000
-  printf '%s' "$c"
+  appel "$1" "$API$2" "$3" "$j" "${@:4}"
 }
 
 # joint <machine> <hôte> <port> : la machine ouvre-t-elle une connexion TCP ?

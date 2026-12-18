@@ -2688,7 +2688,7 @@ EOF
 # ====================================================================
 
 section_pc_ci() {
-  local T P ST FAUX EP JETON c d e code nom id f
+  local T P ST FAUX EP c d e code nom id f h p s
   etape "pc-ci : image ci-base, pilote des runners éphémères (faux incus, faux GitHub), garde des jobs, workflows"
   T="$(nouveau_tmp)"
   T="$(cd "$T" && /bin/pwd -P)"
@@ -2697,7 +2697,6 @@ section_pc_ci() {
   FAUX="$T/faux"
   EP="$T/etat-pilote"
   mkdir -p "$P" "$ST/vms" "$FAUX" "$EP" "$T/creds"
-  JETON="github_pat_11ABCDEFG0abcdefghijKLMNOPQRSTuvwxyz0123456789_xyz"
   cp deploy/pc-ci/debut-job.sh deploy/pc-ci/ci-runner.service deploy/pc-ci/ci-runner.path deploy/pc-ci/ci-sortie.yaml "$P/"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^ID=.*#ID=$FAUX/id#" deploy/pc-ci/installer-ci.sh > "$P/installer-ci.sh"
   sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^CURL=.*#CURL=$FAUX/curl#" \
@@ -2774,13 +2773,30 @@ while [ $# -gt 0 ]; do
   case "$1" in
     -X) m="$2"; shift ;;
     -o) o="$2"; shift ;;
-    -H | -w | --max-time | --data | --config) shift ;;
+    --data) printf '%s' "$2" > "$ST/corps"; shift ;;
+    -H | -w | --max-time | --config) shift ;;
     -*) ;;
     *) url="$1" ;;
   esac
   shift
 done
-sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p' > "$ST/jeton-vu"
+b="$(sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p')"
+echo "$m $url $b" >> "$ST/auth.log"
+# GitHub App : /installation et access_tokens veulent un JWT (trois parties) ; le reste, un jeton ghs_.
+case "$m $url" in
+  "GET https://api.github.com/repos/moreauremi/dashu/installation")
+    [[ "$b" =~ ^[^.]+\.[^.]+\.[^.]+$ ]] || { printf 401; exit 0; }
+    printf '%s' "$b" > "$ST/jwt-vu"
+    printf '{"id":42,"account":{"login":"moreauremi"}}' > "$o"
+    printf '%s' "$(cat "$ST/code-installation" 2> /dev/null || echo 200)"; exit 0 ;;
+  "POST https://api.github.com/app/installations/42/access_tokens")
+    [[ "$b" =~ ^[^.]+\.[^.]+\.[^.]+$ ]] || { printf 401; exit 0; }
+    cp "$ST/corps" "$ST/corps-jeton"
+    echo x >> "$ST/jetons-crees"
+    printf '{"token":"ghs_essai%040d","expires_at":"%s"}' "$(wc -l < "$ST/jetons-crees")" "$(date -u -d '+1 hour' +%Y-%m-%dT%H:%M:%SZ)" > "$o"
+    printf 201; exit 0 ;;
+esac
+[[ "$b" == ghs_* ]] || { printf 401; exit 0; }
 case "$m $url" in
   "POST https://api.github.com/repos/moreauremi/dashu/actions/runners/generate-jitconfig")
     n=$(($(cat "$ST/id" 2> /dev/null || echo 100) + 1))
@@ -2804,7 +2820,7 @@ EOF
   chmod +x "$FAUX/incus" "$FAUX/curl" "$FAUX/ip" "$FAUX/id" "$P/installer-ci.sh" "$P/ci-pilote"
   # Un PC en français.
   installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-ci.sh" "$@"; }
-  pilote() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" bash "$P/ci-pilote" tour; }
+  pilote() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" APP_ID=12345 bash "$P/ci-pilote" tour; }
   nb() { grep -c -- "$1" "$2" 2> /dev/null || true; }
   machines() { find "$ST/vms" -name 'ci-job-*' | wc -l | tr -d ' '; }
   remise() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$EP"; }
@@ -2909,22 +2925,43 @@ EOF
   remise
   executer bash "$P/ci-pilote" nimporte
   attendu_code 1 "pilote, forme inconnue"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" APP_ID='12;id' bash "$P/ci-pilote" tour
+  attendu_code 1 "pilote, APP_ID piégé"
+  contient "$SORTIE" "APP_ID illisible" "pilote, APP_ID piégé"
   pilote
-  attendu_code 1 "pilote sans jeton"
-  contient "$SORTIE" "jeton absent" "pilote sans jeton"
-  printf 'ghp_classique0123456789abcdefghijklmnop\n' > "$T/creds/github"
+  attendu_code 1 "pilote sans clé"
+  contient "$SORTIE" "clé de l'App absente" "pilote sans clé"
+  printf 'pas une clé\n' > "$T/creds/github-app"
   pilote
-  attendu_code 1 "pilote, jeton classique"
-  contient "$SORTIE" "jeton illisible" "pilote, jeton classique"
+  attendu_code 1 "pilote, clé illisible"
+  contient "$SORTIE" "JWT impossible à signer" "pilote, clé illisible"
   ! grep -q '^incus launch' "$ST/appels.log" || fail "pilote : machine lancée sans jeton valable"
-  printf '%s\n' "$JETON" > "$T/creds/github"
+  # La clé de l'App (une vraie clé RSA d'essai) ; sa clé publique vérifie le JWT.
+  openssl genrsa -out "$T/creds/github-app" 2048 2> /dev/null
+  openssl rsa -in "$T/creds/github-app" -pubout -out "$T/app-pub.pem" 2> /dev/null
+  printf 404 > "$ST/code-installation"
+  pilote
+  attendu_code 1 "pilote, App non installée"
+  contient "$SORTIE" "installation de l'App sur moreauremi/dashu : HTTP 404" "pilote, App non installée"
+  rm -f "$ST/code-installation"
 
   # Premier tour : deux runners juste à temps, deux machines éphémères isolées.
   pilote
   attendu_code 0 "pilote"
   [ "$(machines)" = 2 ] && [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 2 ] || fail "pilote : 2 machines et 2 runners attendus : $SORTIE"
-  [ "$(cat "$ST/jeton-vu")" = "$JETON" ] || fail "pilote : le jeton n'a pas atteint GitHub par la configuration de curl"
-  ! grep -qF -- "$JETON" "$ST/curl.log" "$ST/appels.log" || fail "pilote : le jeton est dans un argument"
+  # Le JWT : signé RS256 par la clé de l'App (vérifié par openssl), iss = APP_ID, 10 min de iat à exp.
+  IFS=. read -r h p s < "$ST/jwt-vu" || [ -n "${s:-}" ] || fail "pilote : aucun JWT reçu par GitHub"
+  b64d() { local x; x="$(printf '%s' "$1" | tr -- '-_' '+/')"; while [ $((${#x} % 4)) != 0 ]; do x="$x="; done; printf '%s' "$x" | openssl base64 -d -A; }
+  b64d "$s" > "$T/jwt.sig"
+  printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -verify "$T/app-pub.pem" -signature "$T/jwt.sig" > /dev/null ||
+    fail "pilote : la signature du JWT ne se vérifie pas avec la clé publique de l'App"
+  [ "$(b64d "$h" | jq -r '.alg')" = RS256 ] && [ "$(b64d "$p" | jq -r '.iss')" = 12345 ] && [ "$(b64d "$p" | jq '.exp - .iat')" = 600 ] &&
+    [ "$(b64d "$p" | jq ".iat <= $(date +%s) - 59")" = true ] || fail "pilote : en-tête ou charge du JWT inattendus : $(b64d "$p")"
+  jq -e '.repositories == ["dashu"] and .permissions == {"administration": "write"}' "$ST/corps-jeton" > /dev/null ||
+    fail "pilote : le jeton d'installation doit se limiter à dashu et à l'administration : $(cat "$ST/corps-jeton")"
+  ! grep -E 'runners' "$ST/auth.log" | grep -qv ' ghs_essai' || fail "pilote : un appel aux runners sans le jeton d'installation"
+  ! grep -qE 'ghs_essai|[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.' "$ST/curl.log" "$ST/appels.log" || fail "pilote : un jeton ou le JWT est dans un argument"
+  ! grep -rq 'BEGIN' "$EP" || fail "pilote : la clé de l'App recopiée dans l'état du pilote"
   grep -q -- '"labels":\["pc-ci"\]' "$ST/curl.log" || fail "pilote : étiquette pc-ci attendue : $(cat "$ST/curl.log")"
   [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=ci-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true' "$ST/appels.log")" = 2 ] ||
     fail "pilote : machine éphémère, plafonds, ACL et filtrage attendus : $(cat "$ST/appels.log")"
@@ -2937,7 +2974,14 @@ EOF
   pilote
   attendu_code 0 "pilote, second tour"
   [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 2 ] || fail "pilote, second tour : rien ne devait être créé"
-  ok "pilote : jeton seulement par la configuration de curl ; 2 runners juste à temps, machines éphémères (plafonds, ACL, filtrage IP et MAC), configuration par l'entrée standard ; réserve pleine : rien de plus"
+  [ "$(wc -l < "$ST/jetons-crees")" = 1 ] || fail "pilote, second tour : le jeton d'installation (1 h) devait être réutilisé"
+  # Un jeton à moins de 10 min de sa fin, ou une fiche illisible : un neuf.
+  printf '%s ghs_vieux%040d\n' "$(($(date +%s) + 300))" 0 > "$EP/jeton"
+  pilote
+  printf 'n importe quoi\n' > "$EP/jeton"
+  pilote
+  [ "$(wc -l < "$ST/jetons-crees")" = 3 ] && ! grep -q ' ghs_vieux' "$ST/auth.log" || fail "pilote : jeton presque expiré ou illisible réutilisé"
+  ok "pilote : GitHub App (JWT RS256 vérifié par openssl, jeton d'installation limité à dashu et à l'administration, gardé 1 h moins 10 min) ; APP_ID piégé, clé absente ou illisible, App non installée refusés ; JWT et jeton seulement par la configuration de curl ; 2 runners juste à temps, machines éphémères (plafonds, ACL, filtrage IP et MAC), configuration par l'entrée standard ; réserve pleine : rien de plus"
 
   # Un job fini (la machine a disparu) : inscription retirée, machine remplacée.
   nom="$(find "$EP" -name 'ci-job-*' | head -n 1)"
@@ -3011,7 +3055,7 @@ EOF
   pilote
   attendu_code 1 "pilote, réponse piégée"
   contient "$SORTIE" "réponse illisible" "pilote, réponse piégée"
-  [ "$(machines)" = 0 ] && [ -z "$(ls "$EP")" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
+  [ "$(machines)" = 0 ] && [ -z "$(find "$EP" -name 'ci-job-*')" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
   ok "pilote : box ou IPv6 joignables (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
 
   # ======== Le garde de chaque job : seule la branche v1 de moreauremi/dashu passe (push, workflow_dispatch, schedule).

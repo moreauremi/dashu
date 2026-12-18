@@ -5,8 +5,8 @@
 # Utilisateur dynamique « ci-pilote » (ni Rémi ni root), dans incus-admin pour
 # créer et supprimer les machines : ce groupe équivaut à root sur le PC (Incus
 # peut monter l'hôte dans un conteneur privilégié), comme pour tout membre.
-# Le jeton GitHub, chiffré par systemd-creds, n'est déchiffré que pour ce
-# service, dans $CREDENTIALS_DIRECTORY.
+# La clé de la GitHub App, chiffrée par systemd-creds, n'est déchiffrée que pour
+# ce service, dans $CREDENTIALS_DIRECTORY ; APP_ID (pas un secret) dans /etc/ci-pilote/app.
 [Unit]
 Description=CI de dashu : pilote des runners éphémères (une machine Incus par job)
 Wants=network-online.target
@@ -18,7 +18,8 @@ DynamicUser=yes
 User=ci-pilote
 SupplementaryGroups=incus-admin
 ExecStart=/usr/local/libexec/ci-pilote
-LoadCredentialEncrypted=github:/etc/credstore.encrypted/ci-pilote-github
+LoadCredentialEncrypted=github-app:/etc/credstore.encrypted/ci-pilote-github-app
+EnvironmentFile=/etc/ci-pilote/app
 StateDirectory=ci-pilote
 StateDirectoryMode=0700
 # Le client incus garde sa configuration ici, pas dans un HOME.
