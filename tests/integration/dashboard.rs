@@ -437,6 +437,22 @@ async fn le_catalogue_des_widgets_garde_sa_marge() {
     assert!(!css.contains("\n.dash-options {"));
 }
 
+/// Sur téléphone, l'île des espaces ne dépasse jamais l'espace entre le menu et
+/// la recherche : elle défile (sans barre) et ses boutons ne se compriment pas.
+#[tokio::test]
+async fn l_ile_des_espaces_defile_sans_manger_les_boutons_de_la_barre() {
+    let css = std::fs::read_to_string("static/css/app.css").unwrap();
+    let mobile = &css[css.find("@media (max-width: 860px)").unwrap()..];
+    let rule = |sel: &str| {
+        let at = mobile.find(&format!("\n  {sel} {{")).expect(sel);
+        mobile[at..at + mobile[at..].find('}').unwrap()].to_string()
+    };
+    let ile = rule(".island");
+    assert!(ile.contains("max-width: calc(100vw - 112px)"));
+    assert!(ile.contains("overflow-x: auto"));
+    assert!(rule(".isl-btn").contains("flex-shrink: 0"));
+}
+
 /// Une ligne de tâche passe à la ligne quand l'espace, le retard et les
 /// boutons ne laissent pas sa place au texte : sans cela, le texte était
 /// réduit à une lettre par ligne sur téléphone.

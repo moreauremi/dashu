@@ -8271,9 +8271,20 @@ ol.setup-hint {
     height: 40px;
     margin: 0;
     translate: -50% 0;
+    /* Jamais plus large que l'espace entre menu et recherche (8 + 40 + 8 px
+       de chaque côté) : au-delà, la liste défile au doigt, sans barre. */
+    max-width: calc(100vw - 112px);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .island::-webkit-scrollbar {
+    display: none;
   }
 
   .isl-btn {
+    flex-shrink: 0;
     height: 32px;
   }
 
