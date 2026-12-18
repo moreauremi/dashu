@@ -2777,6 +2777,11 @@ case "$m $url" in
     if [ -e "$ST/reponse-piegee" ]; then printf '{"runner":{"id":"1;id"},"encoded_jit_config":"x y"}' > "$o"
     else printf '{"runner":{"id":%s},"encoded_jit_config":"Q09ORklH%s=="}' "$n" "$n" > "$o"; fi
     printf '%s' "$(cat "$ST/code-post" 2> /dev/null || echo 201)" ;;
+  # L'état d'un runner : code-get-<id> (200), statut-<id> (online).
+  "GET https://api.github.com/repos/moreauremi/dashu/actions/runners/"*)
+    id="${url##*/}"
+    printf '{"id":%s,"status":"%s","busy":false}' "$id" "$(cat "$ST/statut-$id" 2> /dev/null || echo online)" > "$o"
+    printf '%s' "$(cat "$ST/code-get-$id" 2> /dev/null || echo 200)" ;;
   "DELETE https://api.github.com/repos/moreauremi/dashu/actions/runners/"*)
     echo "${url##*/}" >> "$ST/retires"
     : > "$o"
@@ -2912,6 +2917,32 @@ EOF
   pilote
   [ ! -e "$EP/$nom" ] || fail "pilote : l'inscription de la machine trop vieille n'est pas retirée"
   ok "pilote : job fini, inscription retirée (réessai si GitHub refuse) et réserve refaite ; machine trop vieille ou sans fiche supprimée ; rien d'autre touché"
+
+  # Un job qui empêche sa machine de s'éteindre : supprimée dès que GitHub voit le runner fini ou hors ligne.
+  remise
+  pilote
+  set -- "$EP"/ci-job-*
+  read -r id _ < "$1"
+  read -r d _ < "$2"
+  printf 404 > "$ST/code-get-$id"
+  printf offline > "$ST/statut-$d"
+  pilote
+  attendu_code 0 "pilote, runner fini"
+  [ ! -e "$ST/vms/${1##*/}" ] && grep -q "^incus delete -f ${1##*/}\$" "$ST/appels.log" || fail "pilote : runner $id inconnu de GitHub, machine gardée"
+  [ -e "$ST/vms/${2##*/}" ] || fail "pilote : runner $d hors ligne depuis moins de 10 min (démarrage), machine supprimée"
+  contient "$SORTIE" "runner $id inconnu de GitHub (job fini) : machine supprimée" "pilote, runner fini"
+  printf '%s %s\n' "$d" "$(($(date +%s) - 700))" > "$2"
+  printf 500 > "$ST/code-get-$id"
+  pilote
+  [ ! -e "$ST/vms/${2##*/}" ] && [ ! -e "$1" ] || fail "pilote : runner $d hors ligne depuis 700 s gardé, ou fiche $id non retirée"
+  contient "$SORTIE" "runner $d offline (job fini) : machine supprimée" "pilote, runner hors ligne"
+  # GitHub injoignable : rien n'est supprimé sur sa foi.
+  for f in "$EP"/ci-job-*; do read -r id _ < "$f"; printf 500 > "$ST/code-get-$id"; done
+  c="$(machines)"
+  pilote
+  [ "$(machines)" = "$c" ] && [ "$c" = 2 ] || fail "pilote : GitHub en erreur, machines supprimées"
+  contient "$SORTIE" "HTTP 500 (machine gardée)" "pilote, GitHub en erreur"
+  ok "pilote : runner inconnu de GitHub (404) ou hors ligne passé 10 min : machine supprimée tout de suite (delete -f) ; hors ligne au démarrage ou GitHub en erreur : gardée"
 
   # Refus : box, PC, build ou IPv6 joignables, GitHub refuse, réponse piégée.
   for c in "lan-ouvert:joint 192.168.1.254:53 (box, réseau local)" "ouvert-10.20.30.1:joint 10.20.30.1:22 (PC, réseau local)" \

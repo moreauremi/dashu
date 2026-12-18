@@ -9,7 +9,10 @@
 #      machine a disparu (job fini : la machine s'éteint, Incus la supprime) :
 #      l'inscription du runner est retirée chez GitHub (204, ou 404 si GitHub
 #      l'a déjà fait) ; sinon, réessai au tour suivant ;
-#   2. une machine plus vieille que AGE_MAX, ou sans fiche : supprimée ;
+#   2. une machine supprimée tout de suite (incus delete -f) si GitHub ne
+#      connaît plus son runner (404 : job fini, mais la machine ne s'est pas
+#      éteinte), ou le voit hors ligne passé DEMARRAGE (job fini, machine
+#      redémarrée ou runner coupé) ; aussi si elle a plus de AGE_MAX ou pas de fiche ;
 #   3. tant qu'il y a moins de RESERVE machines : un runner « juste à temps »
 #      (generate-jitconfig : un seul job, puis GitHub l'oublie), une machine
 #      neuve depuis l'image ci-base (--ephemeral, ACL ci-sortie, filtrage IP et
@@ -47,6 +50,8 @@ MEMOIRE=10GiB
 DISQUE=60GiB
 # Au-delà, la machine est supprimée, même en plein job (il échoue : jamais vert).
 AGE_MAX=$((3 * 3600))
+# Le temps laissé à un runner neuf pour se montrer en ligne chez GitHub.
+DEMARRAGE=600
 PAUSE=15
 PAUSE_ERREUR=60
 
@@ -179,7 +184,7 @@ creer() {
 }
 
 tour() {
-  local f nom id cree c n=0 maintenant
+  local f nom id cree c statut n=0 maintenant
   [ -d "${STATE_DIRECTORY:-}" ] || erreur "STATE_DIRECTORY absent (lancé hors de ci-pilote.service ?)"
   T="$(mktemp -d)"
   trap 'rm -rf "$T"' EXIT
@@ -203,9 +208,20 @@ tour() {
       if [ $((maintenant - cree)) -gt "$AGE_MAX" ]; then
         journal "$nom : plus de $((AGE_MAX / 60)) min : supprimée"
         "$INCUS" delete -f "$nom" </dev/null >/dev/null || journal "$nom : suppression en échec"
-      else
-        n=$((n + 1))
+        continue
       fi
+      # Ce que GitHub voit du runner : un job qui empêche sa machine de
+      # s'éteindre ne la garde pas jusqu'à AGE_MAX.
+      c="$(api GET "/$id" "$T/runner")"
+      statut=""
+      [ "$c" != 200 ] || statut="$(jq -r '.status // empty' "$T/runner" 2>/dev/null)" || statut=""
+      if [ "$c" = 404 ] || { [ "$statut" = offline ] && [ $((maintenant - cree)) -gt "$DEMARRAGE" ]; }; then
+        journal "$nom : runner $id ${statut:-inconnu de GitHub} (job fini) : machine supprimée"
+        "$INCUS" delete -f "$nom" </dev/null >/dev/null || journal "$nom : suppression en échec"
+        continue
+      fi
+      [ "$c" = 200 ] || journal "$nom : état du runner $id : HTTP $c (machine gardée)"
+      n=$((n + 1))
       continue
     fi
     c="$(api DELETE "/$id" "$T/reponse")"
