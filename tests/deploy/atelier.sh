@@ -2937,12 +2937,16 @@ EOF
   [ "$(machines)" = 0 ] && [ -z "$(ls "$EP")" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
   ok "pilote : box, PC sur le pont, build ou IPv6 joignables (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
 
-  # ======== Le garde de chaque job : seuls push, workflow_dispatch et schedule de moreauremi/dashu passent.
-  for c in "moreauremi/dashu:push:0" "moreauremi/dashu:workflow_dispatch:0" "moreauremi/dashu:schedule:0" \
-    "moreauremi/dashu:pull_request:1" "moreauremi/dashu:pull_request_target:1" "moreauremi/dashu:workflow_run:1" \
-    "moreauremi/dashu:issue_comment:1" "pirate/dashu:push:1" "moreauremi/dashu-fork:push:1" ":push:1" "moreauremi/dashu::1" "::1"; do
-    IFS=: read -r d e code <<< "$c"
-    executer env -u GITHUB_REPOSITORY -u GITHUB_EVENT_NAME ${d:+GITHUB_REPOSITORY="$d"} ${e:+GITHUB_EVENT_NAME="$e"} bash deploy/pc-ci/debut-job.sh
+  # ======== Le garde de chaque job : seule la branche v1 de moreauremi/dashu passe (push, workflow_dispatch, schedule).
+  local r
+  for c in "moreauremi/dashu|refs/heads/v1|push|0" "moreauremi/dashu|refs/heads/v1|workflow_dispatch|0" "moreauremi/dashu|refs/heads/v1|schedule|0" \
+    "moreauremi/dashu|refs/heads/main|push|1" "moreauremi/dashu|refs/heads/claude/essai|push|1" "moreauremi/dashu|refs/heads/claude/essai|workflow_dispatch|1" \
+    "moreauremi/dashu|refs/tags/v1.2.3|push|1" "moreauremi/dashu|refs/heads/v1x|push|1" "moreauremi/dashu|refs/heads/v1/x|push|1" "moreauremi/dashu|refs/pull/7/merge|pull_request|1" \
+    "moreauremi/dashu|refs/heads/v1|pull_request|1" "moreauremi/dashu|refs/heads/v1|pull_request_target|1" "moreauremi/dashu|refs/heads/v1|workflow_run|1" \
+    "moreauremi/dashu|refs/heads/v1|issue_comment|1" "pirate/dashu|refs/heads/v1|push|1" "moreauremi/dashu-fork|refs/heads/v1|push|1" \
+    "|refs/heads/v1|push|1" "moreauremi/dashu||push|1" "moreauremi/dashu|refs/heads/v1||1" "|||1"; do
+    IFS='|' read -r d r e code <<< "$c"
+    executer env -u GITHUB_REPOSITORY -u GITHUB_REF -u GITHUB_EVENT_NAME ${d:+GITHUB_REPOSITORY="$d"} ${r:+GITHUB_REF="$r"} ${e:+GITHUB_EVENT_NAME="$e"} bash deploy/pc-ci/debut-job.sh
     attendu_code "$code" "garde « $c »"
   done
   grep -qx 'Environment=ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/lib/pc-ci/debut-job.sh' deploy/pc-ci/ci-runner.service &&
@@ -2950,18 +2954,18 @@ EOF
   # systemd remplace $NOM dans ExecStart : le shell du service doit recevoir « $$ ».
   grep -qxF -- 'ExecStart=/bin/sh -c '"'"'exec ./run.sh --jitconfig "$$(cat "$$CREDENTIALS_DIRECTORY/jit")"'"'" deploy/pc-ci/ci-runner.service ||
     fail "ci-runner.service : ExecStart doit écrire ses dollars « \$\$ », sinon systemd les remplace"
-  ok "garde des jobs : push, workflow_dispatch et schedule de moreauremi/dashu acceptés ; pull request, autre dépôt ou variables absentes refusés ; déclaré par le service du runner"
+  ok "garde des jobs : branche v1 de moreauremi/dashu (push, workflow_dispatch, schedule) acceptée ; autre branche, tag, pull request, autre dépôt ou variables absentes refusés ; déclaré par le service du runner"
 
-  # ======== Les workflows : le PC derrière CI_RUNNER, jamais pour une pull request ; l'aarch64 et le modèle chez GitHub.
-  [ "$(grep -c '^    runs-on:' .github/workflows/ci.yml)" = "$(grep -c "^    runs-on: .*github.event_name != 'pull_request' && vars.CI_RUNNER" .github/workflows/ci.yml)" ] ||
-    fail "ci.yml : chaque job doit viser CI_RUNNER hors pull request"
-  grep -qF -- "runs-on: \${{ matrix.arch == 'x86_64' && github.event_name != 'pull_request' && vars.CI_RUNNER || matrix.runner }}" .github/workflows/ci.yml &&
+  # ======== Les workflows : le PC derrière CI_RUNNER, pour v1 seulement ; l'aarch64 et le modèle chez GitHub.
+  [ "$(grep -c '^    runs-on:' .github/workflows/ci.yml)" = "$(grep -c "^    runs-on: .*github.ref == 'refs/heads/v1' && vars.CI_RUNNER" .github/workflows/ci.yml)" ] ||
+    fail "ci.yml : chaque job doit viser CI_RUNNER pour v1 seulement"
+  grep -qF -- "runs-on: \${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER || matrix.runner }}" .github/workflows/ci.yml &&
     grep -q 'runner: ubuntu-24.04-arm' .github/workflows/ci.yml || fail "ci.yml : binaires x86_64 sur le PC, aarch64 sur la machine ARM de GitHub"
-  grep -qF -- "runs-on: \${{ vars.CI_RUNNER || 'ubuntu-latest' }}" .github/workflows/pages.yml || fail "pages.yml : relancer doit viser CI_RUNNER"
+  grep -qF -- "runs-on: \${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}" .github/workflows/pages.yml || fail "pages.yml : relancer doit viser CI_RUNNER pour v1 seulement"
   ! grep -qE 'vars\.CI_RUNNER|pc-ci' .github/workflows/modele.yml || fail "modele.yml reste chez GitHub (setup-python 3.12 n'existe pas pour Debian)"
   grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
   grep -qx 'ETIQUETTE=pc-ci' deploy/pc-ci/ci-pilote || fail "ci-pilote : l'étiquette des runners a changé : CI_RUNNER et le README aussi"
-  ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER (jamais pour une pull request) ; aarch64 et modele.yml chez GitHub"
+  ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER pour v1 seulement (autres branches, tags, pull requests chez GitHub) ; aarch64 et modele.yml chez GitHub"
 }
 
 # ====================================================================

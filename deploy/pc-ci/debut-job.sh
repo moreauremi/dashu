@@ -7,13 +7,16 @@
 # Pourquoi : le dépôt est public, et une pull request (d'une fork, même
 # approuvée par erreur) tourne avec SON workflow : elle peut écrire
 # « runs-on: pc-ci » et viser ces runners, quoi que dise le ci.yml de v1. Ici,
-# seuls passent un envoi de branche (compte qui écrit dans le dépôt), un
-# lancement à la main et une tâche planifiée (pages.yml) de moreauremi/dashu.
+# seule passe la branche v1 de moreauremi/dashu (celle que seuls le gardien des
+# clés et Rémi écrivent ; ni une autre branche, ni un tag), par un envoi, un
+# lancement à la main ou une tâche planifiée (pages.yml). Le pages.yml de main
+# reste chez GitHub : main n'a rien à faire ici.
 #
-# Variables GITHUB_* absentes : tout est refusé (le premier run le montre).
+# Un workflow ne peut pas réécrire les variables GITHUB_* (doc GitHub,
+# « Variables », relue le 18 décembre 2026). Absentes : tout est refusé.
 set -u
-case "${GITHUB_REPOSITORY:-}:${GITHUB_EVENT_NAME:-}" in
-  moreauremi/dashu:push | moreauremi/dashu:workflow_dispatch | moreauremi/dashu:schedule) exit 0 ;;
+case "${GITHUB_REPOSITORY:-}|${GITHUB_REF:-}|${GITHUB_EVENT_NAME:-}" in
+  "moreauremi/dashu|refs/heads/v1|push" | "moreauremi/dashu|refs/heads/v1|workflow_dispatch" | "moreauremi/dashu|refs/heads/v1|schedule") exit 0 ;;
 esac
-echo "pc-ci : job refusé (dépôt « ${GITHUB_REPOSITORY:-?} », événement « ${GITHUB_EVENT_NAME:-?} ») : seuls push, workflow_dispatch et schedule de moreauremi/dashu tournent sur le PC de Rémi." >&2
+echo "pc-ci : job refusé (dépôt « ${GITHUB_REPOSITORY:-?} », ref « ${GITHUB_REF:-?} », événement « ${GITHUB_EVENT_NAME:-?} ») : seule la branche v1 de moreauremi/dashu (push, workflow_dispatch, schedule) tourne sur le PC de Rémi." >&2
 exit 1

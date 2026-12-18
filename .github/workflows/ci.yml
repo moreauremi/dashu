@@ -50,9 +50,10 @@ jobs:
     name: ce qui a changé
     # Le PC de Rémi quand la variable de dépôt CI_RUNNER vaut pc-ci (README,
     # « La CI sur le PC » : une machine virtuelle neuve par job, détruite
-    # après) ; GitHub sinon. Jamais pour une pull request. Même règle pour
-    # chaque job de ce fichier, sauf l'aarch64 de `binaires` (machine ARM de GitHub).
-    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    # après), seulement pour la branche v1 (le garde des machines refuse le
+    # reste) ; GitHub sinon : autres branches, tags, pull requests. Même règle
+    # pour chaque job de ce fichier, sauf l'aarch64 de `binaires` (machine ARM de GitHub).
+    runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
     outputs:
       code: ${{ steps.detecter.outputs.code }}
       rust: ${{ steps.detecter.outputs.rust }}
@@ -104,7 +105,7 @@ jobs:
     # saute aussi `demo` ; `publier` l'est déjà (binaires sauté).
     needs: changements
     if: needs.changements.outputs.rust == 'true'
-    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -394,8 +395,8 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
             platform: linux/arm64
-    # x86_64 : le PC si CI_RUNNER est posée ; aarch64 : toujours la machine ARM de GitHub.
-    runs-on: ${{ matrix.arch == 'x86_64' && github.event_name != 'pull_request' && vars.CI_RUNNER || matrix.runner }}
+    # x86_64 : le PC si CI_RUNNER est posée et la branche est v1 ; aarch64 : toujours la machine ARM de GitHub.
+    runs-on: ${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER || matrix.runner }}
     permissions:
       contents: read
       packages: write
@@ -564,7 +565,7 @@ jobs:
     name: publier la version
     needs: [binaires, rust]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/v1' || startsWith(github.ref, 'refs/tags/v'))
-    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: write
       packages: write
@@ -649,7 +650,7 @@ jobs:
     name: Démo de dashu.dev
     needs: rust
     if: github.event_name == 'push' && github.ref == 'refs/heads/v1'
-    runs-on: ${{ github.event_name != 'pull_request' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: write
     steps:

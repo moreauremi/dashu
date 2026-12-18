@@ -32,7 +32,7 @@ jobs:
     # qui s'exécute, pas celui-ci.
     if: github.ref == 'refs/heads/v1'
     # Le PC de Rémi quand la variable de dépôt CI_RUNNER est posée (ci.yml, `changements`).
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
     permissions:
       actions: write
     steps:
