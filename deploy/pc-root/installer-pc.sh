@@ -487,7 +487,8 @@ pare_feu() {
   done
   firewall-cmd --reload >/dev/null
   # Vérification : aucune autre zone active n'ouvre 3389 (service, port, plage).
-  for z in $(firewall-cmd --get-active-zones | grep -v '^[[:space:]]'); do
+  # Une ligne par zone active, parfois suivie de « (default) » : le premier mot seul.
+  for z in $(firewall-cmd --get-active-zones | awk '!/^[[:space:]]/ { print $1 }'); do
     [ "$z" != "$ZONE" ] || continue
     # --query-port répond oui pour un port compris dans une plage (1025-65535 de
     # FedoraWorkstation) : le port seul se cherche dans --list-ports, la plage plus bas.

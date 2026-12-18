@@ -3233,7 +3233,7 @@ case "$n" in
     case "$*" in
       "--permanent --get-zones") echo "FedoraWorkstation trusted $(cat "$ST/zone-neuve" 2> /dev/null)" ;;
       "--permanent --new-zone=pc-tailscale") echo pc-tailscale > "$ST/zone-neuve" ;;
-      --get-active-zones) printf 'FedoraWorkstation\n  interfaces: enp5s0\npc-tailscale\n  interfaces: tailscale0\n' ;;
+      --get-active-zones) printf 'FedoraWorkstation (default)\n  interfaces: enp5s0\npc-tailscale\n  interfaces: tailscale0\n' ;;
       *--list-ports) echo "1025-65535/udp 1025-65535/tcp" ;;
       # Comme firewalld : un port compris dans une plage ouverte répond oui.
       *--query-port=3389/tcp) exit 0 ;;
