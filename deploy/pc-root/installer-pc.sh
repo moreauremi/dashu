@@ -254,7 +254,7 @@ deconnecter_ancienne() {
 }
 
 migrer() {
-  local u=".config/systemd/user/$UNITE.service" e i
+  local u=".config/systemd/user/$UNITE.service"
   if deja_migre; then
     dit "migration de la session vers $SESSION : déjà faite"
     return 0
@@ -274,17 +274,6 @@ migrer() {
   tar -C "$HR/pc-gaming" -cf - . | chez_claude tar -C "$HC/pc-gaming" -xf -
   [ ! -f "$HR/.claude/CLAUDE.md" ] || chez_claude tee "$HC/.claude/CLAUDE.md" <"$HR/.claude/CLAUDE.md" >/dev/null
   sed "s#/home/$REMI#/home/$SESSION#g" "$HR/$u" | chez_claude tee "$HC/$u" >/dev/null
-  # Claude Code installé dans le dossier de Rémi (installeur officiel) : recopié.
-  e="$(sed -n 's/^ExecStart=//p' "$HR/$u" | head -n 1 | awk '{print $1}')"
-  case "$e" in
-    "%h/"* | "/home/$REMI/"*)
-      if [ -d "$HR/.local/share/claude" ]; then
-        tar -C "$HR/.local/share" -cf - claude | chez_claude tar -C "$HC/.local/share" -xf -
-        i="$(readlink "$HR/.local/bin/claude" 2>/dev/null || true)"
-        [ -z "$i" ] || chez_claude ln -sfn "${i//\/home\/$REMI\//\/home\/$SESSION\/}" "$HC/.local/bin/claude"
-      fi
-      ;;
-  esac
   # Les réglages de Claude Code (dossiers acceptés ; pas de jeton : il est dans
   # .credentials.json, jamais recopié).
   if [ -f "$HR/.claude.json" ]; then
@@ -294,6 +283,25 @@ migrer() {
   rm -f "$HR/$u" "$HR/.config/systemd/user/default.target.wants/$UNITE.service"
   rmdir "$HR/.config/systemd/user/default.target.wants" 2>/dev/null || true
   dit "session Claude du PC : migrée vers $SESSION (sans l'ancienne connexion)"
+}
+
+# Claude Code installé dans le dossier de Rémi (installeur officiel, ~/.local) :
+# recopié chez claude, quel que soit l'ExecStart de l'unité (sur le PC :
+# « /bin/sh -c 'claude remote-control …' ») ; et ~/.local/bin dans le PATH de
+# l'unité (le gestionnaire systemd de claude, lancé par linger, ne l'a pas).
+# Aussi à la relance (migration déjà faite).
+outiller_claude() {
+  local i d="$HC/.config/systemd/user/$UNITE.service.d"
+  if [ ! -L "$HC/.local/bin/claude" ] && [ ! -e "$HC/.local/bin/claude" ] && [ -d "$HR/.local/share/claude" ]; then
+    chez_claude install -d -m 700 "$HC/.local/bin" "$HC/.local/share"
+    tar -C "$HR/.local/share" -cf - claude | chez_claude tar -C "$HC/.local/share" -xf -
+    i="$(readlink "$HR/.local/bin/claude" 2>/dev/null || true)"
+    [ -z "$i" ] || chez_claude ln -sfn "${i//\/home\/$REMI\//\/home\/$SESSION\/}" "$HC/.local/bin/claude"
+  fi
+  [ -L "$HC/.local/bin/claude" ] || [ -e "$HC/.local/bin/claude" ] || erreur "Claude Code introuvable pour $SESSION (ni $HC/.local/bin/claude ni $HR/.local/share/claude)."
+  chez_claude install -d -m 700 "$d"
+  printf '[Service]\nEnvironment=PATH=/home/%s/.local/bin:/usr/local/bin:/usr/bin:/bin\n' "$SESSION" | chez_claude tee "$d/path.conf" >/dev/null
+  dit "Claude Code pour $SESSION : $(readlink "$HC/.local/bin/claude" 2>/dev/null || echo "$HC/.local/bin/claude")"
 }
 
 # Une connexion neuve sous claude : Rémi la fait ici, une fois (lien à ouvrir).
@@ -535,6 +543,7 @@ racine() {
   verifier_tailnet
   rdp_poser
   pare_feu
+  outiller_claude
   connexion_claude
   demarrer_session
   verifier_session

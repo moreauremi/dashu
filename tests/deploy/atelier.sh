@@ -3395,7 +3395,8 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   mkdir -p "$R/etc/skel" "$HR/.config/systemd/user/default.target.wants" "$HR/Téléchargements" "$HR/.claude" "$HR/pc-gaming/.claude" \
     "$HR/.local/share/claude/versions" "$HR/.local/bin" "$R/etc/sudoers.d" "$R/etc/yum.repos.d" "$R/var/lib/gnome-remote-desktop" "$T/proc/4242"
   for c in .bashrc .bash_profile .bash_logout; do printf '# %s de Fedora\n' "$c" > "$R/etc/skel/$c"; cp "$R/etc/skel/$c" "$HR/$c"; done
-  printf '[Service]\nExecStart=%%h/.local/bin/claude remote-control --cwd /home/astro_station/pc-gaming\n' > "$HR/.config/systemd/user/claude-remote-control.service"
+  # Comme sur le PC : claude cherché dans le PATH par un sh, pas par un chemin du dossier.
+  printf '[Service]\nExecStart=/bin/sh -c '"'"'claude remote-control --name "PC gaming" --continue || exec claude remote-control --name "PC gaming"'"'"'\n' > "$HR/.config/systemd/user/claude-remote-control.service"
   ln -s ../claude-remote-control.service "$HR/.config/systemd/user/default.target.wants/claude-remote-control.service"
   printf 'binaire\n' > "$HR/.local/share/claude/versions/2.5.0"
   ln -s /home/astro_station/.local/share/claude/versions/2.5.0 "$HR/.local/bin/claude"
@@ -3582,10 +3583,8 @@ $R/usr/local/lib/pc-root
     ! grep -rq 'secret-de-test' "$HC" || fail "installer-pc : l'ancienne connexion de Claude n'est pas déconnectée, ou recopiée"
   grep -q '"/home/claude/pc-gaming"' "$HC/.claude.json" || fail "installer-pc : .claude.json"
   ! grep -q 'enable --now claude-remote-control' "$ST/appels.log" || fail "installer-pc : session démarrée avant sa connexion"
-  grep -q 'ExecStart=%h/.local/bin/claude remote-control --cwd /home/claude/pc-gaming' "$HC/.config/systemd/user/claude-remote-control.service" &&
+  grep -qF 'ExecStart=/bin/sh -c '"'"'claude remote-control --name "PC gaming" --continue' "$HC/.config/systemd/user/claude-remote-control.service" &&
     [ ! -e "$HR/.config/systemd/user/claude-remote-control.service" ] && [ ! -e "$HR/.config/systemd/user/default.target.wants" ] || fail "installer-pc : unité"
-  [ "$(readlink "$HC/.local/bin/claude")" = /home/claude/.local/share/claude/versions/2.5.0 ] && [ -f "$HC/.local/share/claude/versions/2.5.0" ] ||
-    fail "installer-pc : Claude Code non recopié"
   jq -e '.permissions.deny | index("Bash(tailscale *)") and index("Bash(sudo *)")' "$HC/pc-gaming/.claude/settings.json" > /dev/null ||
     fail "installer-pc : règle deny de tailscale perdue"
   [ ! -e "$R/etc/sudoers.d/90-claude" ] && [ "$(cat "$R/etc/sudoers.d/50-pc-root")" = 'claude ALL=(root) NOPASSWD: /usr/local/sbin/pc-root' ] &&
@@ -3605,6 +3604,13 @@ $R/usr/local/lib/pc-root
   pc2 deja
   attendu_code 0 "installer-pc, relance"
   contient "$SORTIE" "migration de la session vers claude : déjà faite" "installer-pc, relance"
+  # Claude Code recopié à la relance (l'ExecStart du PC passe par sh), ~/.local/bin dans le PATH de l'unité.
+  [ "$(readlink "$HC/.local/bin/claude")" = /home/claude/.local/share/claude/versions/2.5.0 ] && [ -f "$HC/.local/share/claude/versions/2.5.0" ] ||
+    fail "installer-pc : Claude Code non recopié"
+  grep -qx 'Environment=PATH=/home/claude/.local/bin:/usr/local/bin:/usr/bin:/bin' "$HC/.config/systemd/user/claude-remote-control.service.d/path.conf" ||
+    fail "installer-pc : PATH de l'unité"
+  grep -q "^runuser -u claude -- tee $HC/.config/systemd/user/claude-remote-control.service.d/path.conf$" "$ST/appels.log" ||
+    fail "installer-pc : path.conf écrit par root"
   contient "$SORTIE" "Tailscale : déjà relié" "installer-pc, relance"
   contient "$SORTIE" "tailnet : ni l'atelier (100.76.232.27:22) ni la mémoire (100.64.0.5:443) ne répondent au PC" "installer-pc, tailnet"
   grep -qx 'timeout 5 bash -c exec 3<>"/dev/tcp/$1/$2" sh 100.76.232.27 22' "$ST/appels.log" || fail "installer-pc : l'atelier n'a pas été sondé"
