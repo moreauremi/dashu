@@ -606,10 +606,10 @@ fn overcommit_text(disk: &Disk) -> Option<String> {
     })
 }
 
-/// Place libre sur le disque d'un dossier, lue par `df` (POSIX) : pas de
-/// dépendance de plus pour une commande lancée à la main. `None` si `df`
-/// manque ou répond autre chose.
-fn free_space(dir: &Path) -> Option<i64> {
+/// Taille totale et place libre (en octets) du disque d'un dossier, lues par
+/// `df` (POSIX) : pas de dépendance de plus. `None` si `df` manque ou répond
+/// autre chose.
+fn df(dir: &Path) -> Option<(i64, i64)> {
     let output = std::process::Command::new("df")
         .arg("-Pk")
         .arg(dir)
@@ -618,16 +618,46 @@ fn free_space(dir: &Path) -> Option<i64> {
     if !output.status.success() {
         return None;
     }
-    let text = String::from_utf8(output.stdout).ok()?;
-    // Deuxième ligne, quatrième colonne : les blocs de 1 Kio disponibles.
-    let kib: i64 = text
-        .lines()
-        .nth(1)?
-        .split_whitespace()
-        .nth(3)?
-        .parse()
-        .ok()?;
-    kib.checked_mul(1024)
+    parse_df(&String::from_utf8(output.stdout).ok()?)
+}
+
+/// Deuxième ligne de `df -Pk` : colonne 2 = blocs de 1 Kio du disque,
+/// colonne 4 = blocs disponibles.
+fn parse_df(text: &str) -> Option<(i64, i64)> {
+    let mut columns = text.lines().nth(1)?.split_whitespace();
+    let total: i64 = columns.nth(1)?.parse().ok()?;
+    let free: i64 = columns.nth(1)?.parse().ok()?;
+    Some((total.checked_mul(1024)?, free.checked_mul(1024)?))
+}
+
+fn free_space(dir: &Path) -> Option<i64> {
+    df(dir).map(|(_, free)| free)
+}
+
+/// Sous ce pourcentage de place libre, le disque ne reçoit plus d'envoi.
+const MIN_FREE_PERCENT: i128 = 10;
+
+fn too_full(total: i64, free: i64) -> bool {
+    i128::from(free) * 100 < i128::from(total) * MIN_FREE_PERCENT
+}
+
+/// Vrai si le disque des fichiers a moins de 10 % de place libre. Faux si on
+/// ne sait pas la lire (raccourci : on laisse passer plutôt que de bloquer
+/// tous les envois sur un `df` absent ; le quota par compte reste appliqué).
+pub async fn disk_nearly_full(dir: &Path) -> bool {
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || df(&dir))
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|(total, free)| too_full(total, free))
+}
+
+/// Refus d'un envoi quand le disque est presque plein (HTTP 503).
+pub fn disk_full_message() -> AppError {
+    AppError::Unavailable(
+        "Le disque du serveur est presque plein (moins de 10 % de place libre) : les envois sont suspendus. Réessaie plus tard ou préviens l'administrateur.".into(),
+    )
 }
 
 #[cfg(test)]
@@ -635,6 +665,16 @@ mod tests {
     use super::*;
 
     const G: u64 = 1024 * 1024 * 1024;
+
+    #[test]
+    fn disque_presque_plein() {
+        let text = "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 910 90 92% /srv\n";
+        assert_eq!(parse_df(text), Some((1000 * 1024, 90 * 1024)));
+        assert_eq!(parse_df("Filesystem\n"), None);
+        assert!(too_full(1000, 99));
+        assert!(!too_full(1000, 100));
+        assert!(!too_full(1000, 500));
+    }
 
     #[test]
     fn tailles_lues() {

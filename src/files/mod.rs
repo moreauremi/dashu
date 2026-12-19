@@ -1191,6 +1191,9 @@ pub(crate) async fn open_upload(
         return Err(too_large(files.max_upload_bytes));
     }
     let size = i64::try_from(size).map_err(|_| too_large(files.max_upload_bytes))?;
+    if quota::disk_nearly_full(&files.dir).await {
+        return Err(quota::disk_full_message());
+    }
     let name = clean_name(raw_name);
 
     let id = web::csrf::random_token();
