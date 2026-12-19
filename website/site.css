@@ -1,4 +1,4 @@
-/* dashu.dev : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css,
+/* Site public de Survol (dashu.dev pour l'instant) : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css,
    palette « Atelier », Inter et IBM Plex Mono) : une couleur = light-dark(clair, sombre), un accent par espace.
    Aucune ressource externe. */
 @font-face{font-family:"Inter";src:url(fonts/inter-latin.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+152-153,U+2009-200A,U+202F,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+20AC,U+2122,U+2190-2193,U+2212}
@@ -48,35 +48,9 @@ svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-widt
 /* Barre */
 .bar{position:sticky;top:0;z-index:10;background:color-mix(in oklab,var(--bg) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border)}
 .bar-in{height:60px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-/* Logo « Morse » (logo.svg, le même que dans l'application) : le D en morse,
-   un tiret et deux points, puis le mot. Couleur du texte ; --logo-h fixe la
-   hauteur, la largeur suit le viewBox (3527,7 × 739,7). */
-.logo{--logo-h:20px;display:block;width:calc(var(--logo-h)*3527.7/739.7);height:var(--logo-h);fill:currentColor;overflow:visible}
-.wordmark{display:flex;align-items:center;color:var(--text);text-decoration:none}
-/* Le logo de l'en-tête, animé, est dessiné 4 fois plus grand puis réduit : le
-   filtre « goo » est calculé sur 4 fois plus de pixels (sinon Safari le rend
-   en basse résolution et les bords pixelisent). Les marges négatives rendent
-   à la mise en page la taille normale. */
-.bar .logo{width:calc(var(--logo-h)*3527.7/739.7*4);height:calc(var(--logo-h)*4);margin-right:calc(var(--logo-h)*3527.7/739.7*-3);margin-bottom:calc(var(--logo-h)*-3);transform:scale(.25);transform-origin:0 0}
-/* Morphing du logo de l'en-tête, comme dans l'application. Dès qu'on fait
-   défiler la page, chaque lettre glisse vers le symbole en rétrécissant et s'y
-   fond (d et h dans le tiret, a, s et u dans les points) ; revenu en haut,
-   elles en ressortent. Au chargement, il se déplie une fois. Le filtre « goo »
-   (flou puis seuil) fait couler les formes comme des gouttes ; site.js ne le
-   pose (classe .morph) que pendant le mouvement, le logo au repos reste net.
-   Déplacements en unités du logo, du centre de la lettre au centre de sa cible. */
-.logo-l{transform-box:fill-box;transform-origin:center;transition:transform .55s cubic-bezier(.6,0,.4,1)}
-.logo.morph .logo-goo{filter:url(#logo-goo)}
-.bar.compact .logo-l-d,.logo-anim .logo-l-d{--to:translate(-879.5px,-169.8px) scale(.12)}
-.bar.compact .logo-l-a,.logo-anim .logo-l-a{--to:translate(-1246.3px,71.9px) scale(.12)}
-.bar.compact .logo-l-s,.logo-anim .logo-l-s{--to:translate(-2093.7px,70.5px) scale(.12)}
-.bar.compact .logo-l-h,.logo-anim .logo-l-h{--to:translate(-2433.2px,-164.7px) scale(.12)}
-.bar.compact .logo-l-u,.logo-anim .logo-l-u{--to:translate(-2807.1px,65.8px) scale(.12)}
-.bar.compact .logo-l{transform:var(--to)}
-.logo-l-a{transition-delay:.04s}.logo-l-s{transition-delay:.08s}.logo-l-h{transition-delay:.12s}.logo-l-u{transition-delay:.16s}
-.logo-anim .logo-l{animation:logo-ouvre .65s cubic-bezier(.6,0,.4,1) .3s backwards}
-.logo-anim .logo-l-a{animation-delay:.37s}.logo-anim .logo-l-s{animation-delay:.44s}.logo-anim .logo-l-h{animation-delay:.51s}.logo-anim .logo-l-u{animation-delay:.58s}
-@keyframes logo-ouvre{from{transform:var(--to)}}
+/* Logo Survol (logo-noir.svg, logo-blanc.svg) : aile et mot, 36 px de haut. */
+.logo{display:block;height:36px;width:auto}
+.wordmark{display:flex;align-items:center;text-decoration:none}
 .nav{display:flex;align-items:center;gap:4px}
 .nav a.link{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;text-decoration:none;color:var(--text-2);font-size:14px}
 .nav a.link:hover{color:var(--text);background:var(--surface-2)}
@@ -221,7 +195,7 @@ footer a{color:var(--text-2);text-underline-offset:3px}
     .feat,.carte,.step,.fact,section.block h2,section.block .intro{animation:fade linear both;animation-timeline:view();animation-range:entry 0% cover 22%}
   }
 }
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.logo use{animation:none!important;transition:none!important}.logo.morph .logo-goo{filter:none}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
 /* Accueil : démo, public visé, micro-texte du hero. */
 .ciel-texte .micro{margin-top:14px;display:inline-block;padding:4px 10px;border-radius:6px;background:rgba(0,0,0,.55);font:400 12px/1.5 var(--mono);color:#fff;text-shadow:0 0 3px rgba(0,0,0,.9),0 1px 14px rgba(0,0,0,.8)}
