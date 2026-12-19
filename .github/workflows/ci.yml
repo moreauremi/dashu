@@ -107,12 +107,28 @@ jobs:
     needs: changements
     if: needs.changements.outputs.rust == 'true'
     runs-on: ${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}
+    env:
+      # Ce que Swatinem/rust-cache posait ; sur le PC, il ne tourne plus, et l'écrivain du
+      # cache Rust compile de même (deploy/pc-ci/construire-deps.sh).
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # Le cache Rust du PC (README, « Le cache Rust ») : un volume disque attaché par le
+      # pilote EN LECTURE SEULE, écrit chaque nuit par une machine sans jeton depuis
+      # Cargo.toml et Cargo.lock seuls. Le job le copie, puis prouve qu'il ne peut pas
+      # l'écrire. Seulement sur le PC : Swatinem/rust-cache reste pour les machines de GitHub.
+      # Le job `binaires` n'utilise jamais ce volume.
+      - name: Dépendances du PC (cache Rust, volume en lecture seule)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/utiliser-deps.sh
+      - name: Le cache du PC est en lecture seule (cas d'abus)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/verifier-lecture-seule.sh
       - uses: Swatinem/rust-cache@v2
+        if: github.ref != 'refs/heads/v1' || vars.CI_RUNNER == ''
       - name: cargo fmt --check
         run: cargo fmt --all --check
       # static/ est versionné, mais il vient de frontend/ (scripts, éditeur) et

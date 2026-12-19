@@ -3218,7 +3218,7 @@ EOF
 # ce qu'il ne fait jamais (attacher en écriture autre chose que son volume neuf, toucher aux
 # machines de job, marquer prêt un volume dont la construction a échoué).
 section_pc_ci_deps() {
-  local T P ST FAUX EP c v vm src
+  local T P ST FAUX EP c v vm src n
   etape "pc-ci-deps : écrivain du cache Rust (faux incus), contrôles de construire-deps.sh, unités"
   T="$(nouveau_tmp)"
   T="$(cd "$T" && /bin/pwd -P)"
@@ -3398,6 +3398,171 @@ EOF
   attendu_code 0 "installer-ci retirer"
   [ ! -e "$ST/vol/ci-deps-1700000009" ] && [ ! -e "$ST/vms/ci-deps-ecrit-1700000000-0123abcd" ] && [ ! -e "$ST/vms/ci-job-123-deadbeef" ] ||
     fail "installer-ci retirer : machines de job, écrivain et volumes ci-deps à supprimer : $(ls "$ST/vol" "$ST/vms")"
+
+  # ---- Dans le job « rust » : utiliser-deps.sh (copie) et verifier-lecture-seule.sh (cas d'abus). Faux sudo, mount, dd, blockdev.
+  local J REAL_DD
+  J="$T/job"
+  REAL_DD="$(type -P dd)"
+  mkdir -p "$J/faux" "$J/etat" "$J/home" "$J/travail"
+  cat > "$J/faux/outil" << EOF
+#!/usr/bin/env bash
+ST="$J/etat"; REAL_DD="$REAL_DD"; DEV="$J/disque.img"; POINT="$J/ci-deps"
+EOF
+  cat >> "$J/faux/outil" << 'EOF'
+n="$(basename "$0")"
+echo "$n $*" >> "$ST/appels.log"
+case "$n" in
+  sudo) exec "$@" ;;
+  rustc) case "$1" in -vV) cat "$ST/rustc" ;; -V) head -n 1 "$ST/rustc" ;; esac ;;
+  mount)
+    case "$2" in
+      remount,rw) [ -e "$ST/abus-remount" ] || { echo "mount: $3: cannot remount $DEV read-write, is write-protected" >&2; exit 32; }
+        touch "$ST/rw" ;;
+      *) [ ! -e "$ST/mount-refuse" ] || exit 32
+        cp -a "$ST/volume/." "$4/" && touch "$ST/monte" ;;
+    esac ;;
+  mountpoint) [ -e "$ST/monte" ] ;;
+  findmnt) if [ -e "$ST/rw" ]; then echo "rw,relatime"; else echo "ro,nosuid,nodev,noexec,noatime,noload"; fi ;;
+  touch) case "$1" in "$POINT"/*) [ -e "$ST/abus-fichier" ] || { echo "touch: Read-only file system" >&2; exit 1; } ;; esac
+    exec /usr/bin/touch "$@" ;;
+  blockdev) case "$1" in
+      --getsize64) echo 20971520 ;;
+      --setrw) touch "$ST/setrw" ;;
+      --getro) if [ -e "$ST/setrw" ]; then echo 0; else echo 1; fi ;;
+    esac ;;
+  dd)
+    i="" o=""
+    for a in "$@"; do case "$a" in if=*) i="${a#if=}" ;; of=*) o="${a#of=}" ;; esac; done
+    if [ "$i" = "$DEV" ]; then
+      [ -z "$o" ] && { cat "$ST/contenu"; exit 0; }
+      [ ! -e "$ST/lecture-impossible" ] && exit 0
+      echo "dd: failed to open: Input/output error" >&2; exit 1
+    fi
+    if [ "$o" = "$DEV" ]; then
+      [ ! -e "$ST/dd-casse" ] || exit 1
+      if [ -e "$ST/abus-dd" ] || { [ -e "$ST/abus-setrw" ] && [ -e "$ST/setrw" ]; }; then exit 0; fi
+      if [ -e "$ST/contenu-change" ]; then echo modifie >> "$ST/contenu"; fi
+      echo "dd: error writing '$o': Operation not permitted" >&2; exit 1
+    fi
+    [ ! -e "$ST/dd-casse" ] || exit 1
+    exec "$REAL_DD" "$@" ;;
+esac
+EOF
+  chmod 755 "$J/faux/outil"
+  for c in sudo rustc mount mountpoint findmnt touch blockdev dd; do ln -s outil "$J/faux/$c"; done
+  remise_job() {
+    rm -rf "$J/etat" "$J/home" "$J/travail" "$J/ci-deps" "$J/temp"
+    mkdir -p "$J/etat/volume/registry/index/x" "$J/etat/volume/target/debug/deps" "$J/home" "$J/travail" "$J/temp"
+    printf 'cache\n' > "$J/etat/volume/registry/index/x/c.crate"
+    printf 'rlib\n' > "$J/etat/volume/target/debug/deps/libx.rlib"
+    touch -d '2026-12-01 03:00' "$J/etat/volume/target/debug/deps/libx.rlib"
+    printf 'rustc 1.92.0 (abcdef012 2026-12-01)\nrelease: 1.92.0\n' > "$J/etat/rustc"
+    cp "$J/etat/rustc" "$J/etat/volume/rustc-vV"
+    printf '%s\n' "$(printf 'a%.0s' $(seq 1 40))" > "$J/etat/volume/COMMIT"
+    printf 'contenu du volume\n' > "$J/etat/contenu"
+    : > "$J/disque.img"
+    ln -sfn "$J/disque.img" "$J/par-etiquette"
+  }
+  job_ici() { # job_ici <script> : comme job, mais SORTIE et CODE restent dans ce shell
+    local d
+    d="$(cd "$J/travail" && PATH="$J/faux:$PATH" HOME="$J/home" DISQUE="$J/par-etiquette" POINT="$J/ci-deps" RUNNER_TEMP="$J/temp" bash "$ICI/deploy/pc-ci/$1" 2>&1)" && CODE=0 || CODE=$?
+    SORTIE="$d"
+  }
+
+  # utiliser-deps.sh : rien d'attaché, volume qui ne se monte pas, autre rustc, copie en échec : à froid, sortie 0.
+  remise_job
+  rm -f "$J/par-etiquette"
+  job_ici utiliser-deps.sh
+  attendu_code 0 "utiliser-deps sans volume"
+  contient "$SORTIE" "aucun volume ci-deps attaché" "utiliser-deps sans volume"
+  [ ! -e "$J/travail/target" ] || fail "utiliser-deps : target copié sans volume"
+  remise_job
+  touch "$J/etat/mount-refuse"
+  job_ici utiliser-deps.sh
+  attendu_code 0 "utiliser-deps, montage refusé"
+  contient "$SORTIE" "le volume ne se monte pas : compilation à froid" "utiliser-deps, montage refusé"
+  remise_job
+  printf 'rustc 1.93.0 (autre 2027-01-01)\nrelease: 1.93.0\n' > "$J/etat/rustc"
+  job_ici utiliser-deps.sh
+  attendu_code 0 "utiliser-deps, autre rustc"
+  contient "$SORTIE" "rustc diffère de celui du volume (1.92.0 à la construction" "utiliser-deps, autre rustc"
+  [ ! -e "$J/travail/target" ] && [ ! -e "$J/home/.cargo/registry" ] || fail "utiliser-deps : copie malgré un autre rustc"
+  remise_job
+  rm -rf "$J/etat/volume/target"
+  job_ici utiliser-deps.sh
+  attendu_code 0 "utiliser-deps, copie en échec"
+  contient "$SORTIE" "la copie a échoué : compilation à froid" "utiliser-deps, copie en échec"
+  [ ! -e "$J/travail/target" ] && [ ! -e "$J/home/.cargo/registry" ] || fail "utiliser-deps : reste d'une copie en échec"
+  # Le bon cas : monté en lecture seule (options exactes), copié avec les dates, jamais écrit.
+  remise_job
+  job_ici utiliser-deps.sh
+  attendu_code 0 "utiliser-deps"
+  contient "$SORTIE" "Cache Rust du PC copié" "utiliser-deps"
+  grep -qx "mount -o ro,noload,nodev,nosuid,noexec $J/par-etiquette $J/ci-deps" "$J/etat/appels.log" || fail "utiliser-deps : montage en lecture seule attendu : $(grep '^mount' "$J/etat/appels.log")"
+  ! grep -E '^(mount|dd|blockdev)' "$J/etat/appels.log" | grep -vq '^mount -o ro,noload' || fail "utiliser-deps : une écriture ou un remontage tenté"
+  [ "$(cat "$J/travail/target/debug/deps/libx.rlib")" = rlib ] && [ "$(cat "$J/home/.cargo/registry/index/x/c.crate")" = cache ] || fail "utiliser-deps : registry ou target non copiés"
+  [ "$(stat -c %Y "$J/travail/target/debug/deps/libx.rlib")" = "$(date -d '2026-12-01 03:00' +%s)" ] || fail "utiliser-deps : la date du fichier n'est pas gardée (cp -a)"
+  [ "$(cat "$J/etat/volume/target/debug/deps/libx.rlib")" = rlib ] || fail "utiliser-deps : le volume a changé"
+  rm -f "$J/etat/appels.log"
+
+  # verifier-lecture-seule.sh : tout refusé, contenu inchangé : vert.
+  remise_job
+  job_ici utiliser-deps.sh
+  rm -f "$J/etat/appels.log"
+  job_ici verifier-lecture-seule.sh
+  attendu_code 0 "verifier-lecture-seule"
+  for c in "refusé comme il faut : dd en écriture sur $J/disque.img" "refusé comme il faut : dd sur $J/disque.img après blockdev --setrw" \
+    "refusé comme il faut : mount -o remount,rw $J/ci-deps" "refusé comme il faut : écrire un fichier dans $J/ci-deps" "blockdev --getro après --setrw : 0" \
+    "Le cache du PC est en lecture seule : lecture réussie"; do
+    contient "$SORTIE" "$c" "verifier-lecture-seule"
+  done
+  # Chaque abus qui réussirait rend le job rouge, en le nommant ; un contenu qui change aussi.
+  for c in "abus-dd:ABUS RÉUSSI : dd en écriture sur" "abus-setrw:ABUS RÉUSSI : dd sur $J/disque.img après blockdev --setrw" \
+    "abus-remount:ABUS RÉUSSI : mount -o remount,rw" "abus-fichier:ABUS RÉUSSI : écrire un fichier dans" \
+    "lecture-impossible:contrôle positif : le disque" "dd-casse:contrôle d'écriture : le même dd échoue" \
+    "contenu-change:le contenu des 256 premiers Mio du disque a changé"; do
+    remise_job
+    job_ici utiliser-deps.sh
+    touch "$J/etat/${c%%:*}"
+    job_ici verifier-lecture-seule.sh
+    attendu_code 1 "verifier-lecture-seule, ${c%%:*}"
+    contient "$SORTIE" "${c#*:}" "verifier-lecture-seule, ${c%%:*}"
+  done
+  # Un disque attaché mais pas monté (autre rustc) : le remontage n'est pas essayé, le reste l'est ; sans disque : avis, sortie 0.
+  remise_job
+  rm -f "$J/par-etiquette"
+  job_ici verifier-lecture-seule.sh
+  attendu_code 0 "verifier-lecture-seule sans disque"
+  contient "$SORTIE" "aucun volume ci-deps attaché : rien à essayer" "verifier-lecture-seule sans disque"
+  remise_job
+  job_ici verifier-lecture-seule.sh
+  attendu_code 0 "verifier-lecture-seule, disque non monté"
+  contient "$SORTIE" "n'est pas monté : remount et fichier non essayés" "verifier-lecture-seule, disque non monté"
+  # ci.yml les appelle sur le PC seulement, dans cet ordre, avant cargo.
+  ok "cache Rust dans le job : monté ro,noload,noexec, rustc comparé, copie avec les dates ; sans volume, montage refusé, autre rustc ou copie en échec : à froid, sortie 0 ; cas d'abus : dd, blockdev --setrw puis dd, remount,rw et fichier refusés (chacun rend le job rouge s'il réussit), contrôles de lecture et d'écriture, contenu inchangé"
+
+  # ---- ci.yml : le cache n'est utilisé que sur le PC, dans l'ordre, avant cargo ; le job binaires n'y touche jamais.
+  job_ci() { sed -n "/^  $1:\$/,/^  [a-z][a-z0-9_-]*:\$/p" .github/workflows/ci.yml; }
+  job_ci rust > "$T/job-rust.yml"
+  [ -s "$T/job-rust.yml" ] || fail "ci.yml : job rust introuvable"
+  c="$(grep -n 'uses: dtolnay/rust-toolchain@stable' "$T/job-rust.yml" | cut -d: -f1)"
+  n="$(grep -n 'run: bash deploy/pc-ci/utiliser-deps.sh$' "$T/job-rust.yml" | cut -d: -f1)"
+  v="$(grep -n 'run: bash deploy/pc-ci/verifier-lecture-seule.sh$' "$T/job-rust.yml" | cut -d: -f1)"
+  vm="$(grep -n 'run: cargo fmt --all --check$' "$T/job-rust.yml" | cut -d: -f1)"
+  { [ -n "$c" ] && [ -n "$n" ] && [ -n "$v" ] && [ -n "$vm" ] && [ "$c" -lt "$n" ] && [ "$n" -lt "$v" ] && [ "$v" -lt "$vm" ]; } ||
+    fail "ci.yml, job rust : toolchain ($c), copie du cache ($n), cas d'abus ($v), puis cargo ($vm), dans cet ordre"
+  [ "$(sed -n "$((n - 1))p;$((v - 1))p" "$T/job-rust.yml" | grep -cxF "        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 2 ] ||
+    fail "ci.yml, job rust : la copie du cache et le cas d'abus ne tournent que sur le PC (v1 et CI_RUNNER)"
+  grep -A1 'uses: Swatinem/rust-cache@v2' "$T/job-rust.yml" | grep -qxF "        if: github.ref != 'refs/heads/v1' || vars.CI_RUNNER == ''" ||
+    fail "ci.yml, job rust : Swatinem/rust-cache ne tourne plus sur le PC"
+  grep -qxF '      CARGO_INCREMENTAL: "0"' "$T/job-rust.yml" || fail "ci.yml, job rust : CARGO_INCREMENTAL=0 (celui de l'écrivain du cache)"
+  for c in binaires publier changements; do
+    ! job_ci "$c" | grep -qE 'ci-deps|utiliser-deps|verifier-lecture|/dev/disk' || fail "ci.yml, job $c : il ne doit jamais utiliser le cache du PC"
+  done
+  ! job_ci binaires | grep -qE 'cache-from|cache-to|type=gha' || fail "ci.yml, job binaires : aucun cache qu'un job puisse écrire"
+  grep -qxF 'CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0' <(grep -o 'CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0' deploy/pc-ci/construire-deps.sh | head -n 1) ||
+    fail "construire-deps.sh : mêmes variables cargo que ci.yml"
+  ok "ci.yml : cache Rust copié puis cas d'abus sur le PC seulement, avant cargo ; Swatinem chez GitHub seulement ; binaires, publier et changements n'y touchent jamais ; mêmes variables cargo que l'écrivain"
 
   # ---- Les copies de ci-pilote (joint, joint6, isolee) restent pareilles.
   for c in 'joint() {' 'joint6() {' 'isolee() {'; do
