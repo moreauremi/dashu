@@ -6,13 +6,13 @@
 
 {% block body %}
 {#- Écran de lancement : au chargement complet de la page (pas pendant une
-    navigation htmx), fond noir et grand logo complet dont les lettres fondent dans le symbole,
+    navigation htmx), fond noir et logo qui apparaît en fondu,
     puis l'écran s'efface sur la page, déjà prête dessous. Tout est en CSS
     (.splash dans app.css) : il s'affiche dès le premier rendu, sans attendre
     le JavaScript, qui se contente de le retirer à la fin. -#}
 {% if shell.launch %}
 <div class="splash" aria-hidden="true" data-splash>
-  {{ crate::assets::logo_complet("logo", "splash-goo", crate::assets::Morph::Replie)|safe }}
+  {{ crate::assets::logo()|safe }}
 </div>
 {% endif %}
 {#- #app porte tout ce qui dépend de la session. htmx (hx-boost) remplace le

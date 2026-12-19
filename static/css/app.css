@@ -357,16 +357,15 @@ html {
   top: 12px;
 }
 
-/* Logo « Morse » (assets::logo, static/logo.svg) : il prend la couleur du texte.
+/* Logo (assets::logo, static/logo.svg) : il prend la couleur du texte.
    --logo-h fixe sa hauteur, la largeur suit le rapport du viewBox
-   (3527,7 × 739,7, assets::LOGO_VIEWBOX). */
+   (526,2 × 180,8, assets::logo). */
 .logo {
   --logo-h: 16px;
   display: block;
-  width: calc(var(--logo-h) * 3527.7 / 739.7);
+  width: calc(var(--logo-h) * 526.2 / 180.8);
   height: var(--logo-h);
   fill: currentColor;
-  fill-rule: evenodd;
 }
 
 .wordmark {
@@ -377,7 +376,7 @@ html {
 /* Logo en icône, le symbole seul et carré (assets::logo_mark), dans la
    barre latérale. */
 .logo-mark {
-  --logo-h: 22px;
+  --logo-h: 26px;
   width: var(--logo-h);
 }
 
@@ -7715,7 +7714,7 @@ a.cal-allday.is-own:hover {
 }
 
 .wordmark-lg .logo {
-  --logo-h: 28px;
+  --logo-h: 64px;
 }
 
 /* Premier lancement (/setup) : un peu plus large, en trois parties. */
@@ -7788,134 +7787,15 @@ ol.setup-hint {
   overflow-wrap: anywhere;
 }
 
-/* Morphing du logo (assets::logo_complet). Chaque lettre de « dashu » glisse
-   vers le symbole en rétrécissant et s'y fond : le d et le h dans le tiret,
-   le a et le u dans le point de droite, le s dans celui de gauche. Le filtre
-   « goo » (flou puis seuil) fait fondre les formes qui se touchent, comme des
-   gouttes ; il n'est posé que pendant l'animation (passage à none à la fin),
-   le logo au repos reste net. Les déplacements sont en unités du logo :
-   centre de la lettre vers centre de sa cible. L'ensemble glisse de 1445,8
-   unités pour que le symbole finisse au centre. */
-/* Les lettres et le flou débordent du cadre pendant le glissement. Le logo
-   animé est dessiné 4 fois plus grand puis réduit (scale 0.25) : le filtre
-   « goo » est alors calculé sur 4 fois plus de pixels, sinon Safari le rend
-   en basse résolution et les bords pixelisent. Les marges négatives rendent
-   à la mise en page la taille normale. */
-.logo-anim .logo,
-.splash .logo {
-  overflow: visible;
-  width: calc(var(--logo-h) * 3527.7 / 739.7 * 4);
-  height: calc(var(--logo-h) * 4);
-  margin-right: calc(var(--logo-h) * 3527.7 / 739.7 * -3);
-  margin-bottom: calc(var(--logo-h) * -3);
-  transform: scale(0.25);
-  transform-origin: 0 0;
-}
-
-.logo-l {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.logo-points {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-@keyframes logo-l-d {
-  to {
-    transform: translate(-879.5px, -169.8px) scale(0.12);
-  }
-}
-
-@keyframes logo-l-a {
-  to {
-    transform: translate(-1246.3px, 71.9px) scale(0.12);
-  }
-}
-
-@keyframes logo-l-s {
-  to {
-    transform: translate(-2093.7px, 70.5px) scale(0.12);
-  }
-}
-
-@keyframes logo-l-h {
-  to {
-    transform: translate(-2433.2px, -164.7px) scale(0.12);
-  }
-}
-
-@keyframes logo-l-u {
-  to {
-    transform: translate(-2807.1px, 65.8px) scale(0.12);
-  }
-}
-
-@keyframes logo-absorbe {
-  50% {
-    transform: scale(1.06);
-  }
-}
-
-/* Connexion : le logo se déplie une fois, le morphing à l'envers. Le
-   symbole part du centre, les lettres en sortent comme des gouttes qui
-   prennent forme, le d d'abord. Coupé si l'utilisateur réduit les
+/* Connexion : le logo apparaît en fondu. Coupé si l'utilisateur réduit les
    animations (voir la fin du fichier). */
-.logo-anim .logo-tout {
-  animation: logo-ouvre 0.9s cubic-bezier(0.7, 0, 0.2, 1) 0.3s both;
+.logo-anim .logo {
+  animation: logo-fondu 0.6s ease-out both;
 }
 
-.logo-anim .logo-goo {
-  animation: logo-goo 1.6s linear both;
-}
-
-.logo-anim .logo-l {
-  animation-duration: 0.65s;
-  animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
-  animation-direction: reverse;
-  animation-fill-mode: both;
-}
-
-.logo-anim .logo-l-d {
-  animation-name: logo-l-d;
-  animation-delay: 0.45s;
-}
-
-.logo-anim .logo-l-a {
-  animation-name: logo-l-a;
-  animation-delay: 0.52s;
-}
-
-.logo-anim .logo-l-s {
-  animation-name: logo-l-s;
-  animation-delay: 0.59s;
-}
-
-.logo-anim .logo-l-h {
-  animation-name: logo-l-h;
-  animation-delay: 0.66s;
-}
-
-.logo-anim .logo-l-u {
-  animation-name: logo-l-u;
-  animation-delay: 0.73s;
-}
-
-@keyframes logo-ouvre {
+@keyframes logo-fondu {
   from {
-    transform: translateX(1445.8px);
-  }
-}
-
-@keyframes logo-goo {
-  0%,
-  99% {
-    filter: url(#logo-goo);
-  }
-
-  100% {
-    filter: none;
+    opacity: 0;
   }
 }
 
@@ -7936,9 +7816,8 @@ ol.setup-hint {
 }
 
 /* Écran de lancement (layout.html, au chargement complet seulement) : fond
-   noir, grand logo complet dont les lettres fondent dans le symbole (voir
-   « Morphing du logo »), puis l'écran s'efface. 1,5 s en tout. Retiré par app.js à
-   la fin ; caché si l'utilisateur réduit les animations. */
+   noir, logo qui apparaît en fondu, puis l'écran s'efface. 1,2 s en tout.
+   Retiré par app.js à la fin ; caché si l'utilisateur réduit les animations. */
 .splash {
   position: fixed;
   inset: 0;
@@ -7947,60 +7826,12 @@ ol.setup-hint {
   place-items: center;
   background: #000;
   color: #f0eee6;
-  animation: splash-out 0.35s ease-in 1.15s forwards;
+  animation: splash-out 0.35s ease-in 0.85s forwards;
 }
 
 .splash .logo {
-  --logo-h: min(6.5vw, 48px);
-}
-
-.splash .logo-tout {
-  animation: splash-center 0.65s cubic-bezier(0.7, 0, 0.2, 1) 0.3s forwards;
-}
-
-.splash .logo-goo {
-  filter: url(#splash-goo);
-}
-
-.splash .logo-l {
-  animation-duration: 0.55s;
-  animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1);
-  animation-fill-mode: both;
-}
-
-.splash .logo-l-d {
-  animation-name: logo-l-d;
-  animation-delay: 0.25s;
-}
-
-.splash .logo-l-a {
-  animation-name: logo-l-a;
-  animation-delay: 0.3s;
-}
-
-.splash .logo-l-s {
-  animation-name: logo-l-s;
-  animation-delay: 0.35s;
-}
-
-.splash .logo-l-h {
-  animation-name: logo-l-h;
-  animation-delay: 0.4s;
-}
-
-.splash .logo-l-u {
-  animation-name: logo-l-u;
-  animation-delay: 0.45s;
-}
-
-.splash .logo-points {
-  animation: logo-absorbe 0.3s ease-out 0.75s;
-}
-
-@keyframes splash-center {
-  to {
-    transform: translateX(1445.8px);
-  }
+  --logo-h: min(18vw, 96px);
+  animation: logo-fondu 0.5s ease-out both;
 }
 
 @keyframes splash-out {

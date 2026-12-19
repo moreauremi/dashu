@@ -386,21 +386,21 @@ async fn nom_et_logo_dashu() {
             .contains("<meta name=\"apple-mobile-web-app-title\" content=\"Survol\">")
     );
 
-    // Les trois morceaux du logo viennent du même fichier, avec empreinte.
-    let hash = crate::common::between(&page.body, "<use href=\"/static/logo.", "#tiret\"")
+    // Les morceaux du logo viennent du même fichier, avec empreinte.
+    let hash = crate::common::between(&page.body, "<use href=\"/static/logo.", "#aile\"")
         .expect("logo sur la page de connexion");
     let logo = format!("/static/logo.{hash}");
     assert!(
         logo.ends_with(".svg") && logo != "/static/logo.svg",
         "{logo}"
     );
-    for part in ["#points", "#l-d", "#l-a", "#l-s", "#l-h", "#l-u"] {
+    for part in ["#mot"] {
         assert!(page.body.contains(&format!("{logo}{part}")), "{part}");
     }
     let response = visitor.get(&logo).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header("content-type"), "image/svg+xml");
-    for id in ["id=\"tiret\"", "id=\"points\"", "id=\"l-d\"", "id=\"l-u\""] {
+    for id in ["id=\"aile\"", "id=\"mot\"", "id=\"symbole\""] {
         assert!(response.body.contains(id), "{id}");
     }
 

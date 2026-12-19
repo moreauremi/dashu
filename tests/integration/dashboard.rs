@@ -397,7 +397,7 @@ async fn widget_mois_module_agenda_coupe() {
 #[tokio::test]
 async fn ecran_de_lancement_au_chargement_seulement() {
     // Au chargement complet (adresse tapée, app ouverte), la page commence
-    // par l'écran de lancement : fond noir et logo qui se replie.
+    // par l'écran de lancement : fond noir et logo en fondu.
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
     let page = alice.get("/").await;
@@ -405,7 +405,7 @@ async fn ecran_de_lancement_au_chargement_seulement() {
     let splash = crate::common::between(&page.body, "<div class=\"splash\"", "</div>")
         .expect("écran de lancement");
     assert!(splash.contains("aria-hidden=\"true\""));
-    for part in ["#tiret\"", "#points\"", "#l-d\"", "#l-u\""] {
+    for part in ["#aile\"", "#mot\""] {
         assert!(splash.contains(part), "{part}");
     }
     // Il passe avant le reste de la page, pour être affiché en premier.
