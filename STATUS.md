@@ -450,6 +450,7 @@ Demandée par Rémi le 23 novembre 2026, cahier des charges dans `SPEC.md` (« I
 **Étape 1, binaires publiés** (24 novembre 2026). Vérifiée par la CI de la branche (run 45354327899), par le test `tests/integration/version.rs`, puis par la première publication après la fusion (run 45400215372 sur `v1`, commit 3316ca1) et par la bascule du serveur.
 
 - [x] `LICENSE` contient l'AGPL-3.0 (texte officiel), `Cargo.toml` la déclare (`AGPL-3.0-or-later`), le README le dit.
+- [x] 19 déc. 2026 : licence changée en Business Source License 1.1 (`LICENSE`, `Cargo.toml` `BUSL-1.1`) ; le texte AGPL est dans `LICENSE-AGPL-3.0` et vaut pour les versions publiées avant.
 - [x] `dashu version` affiche « dashu 1.0.0 <commit> » ; le commit vient de `DASHU_COMMIT` à la compilation, « inconnu » sinon. Test `version_affiche_la_version_et_le_commit` ; en CI, le binaire de l'archive affiche bien le commit du push.
 - [x] Un push sur `v1` crée ou remplace la pré-version `canal-v1` : archives x86_64 (10,8 Mo) et aarch64 (10,1 Mo), `SHA256SUMS`. Archive x86_64 retéléchargée depuis l'adresse publique : l'empreinte correspond.
 - [x] Un tag `vX.Y.Z` crée une version (canal stable) : `v1.0.0`, le 24 novembre (run 45405233082), marquée « dernière version » ; `releases/latest/download/…` sert ses archives (empreinte de l'archive aarch64 vérifiée), et les images `:1.0.0` et `:latest` se lisent sans identifiant.

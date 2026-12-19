@@ -1437,7 +1437,7 @@ L'installation s'adresse aussi à d'autres personnes que Rémi. Le travail se fa
 
 ### Étape 1 : des binaires tout faits
 
-- **Licence AGPL** (version 3 ou ultérieure) : fichier `LICENSE`, champ `license` de `Cargo.toml`, section Licence du README.
+- **Licence** : AGPL (décision du 23 nov. 2026), remplacée le 19 déc. 2026 par la Business Source License 1.1 (`BUSL-1.1`) : fichier `LICENSE`, champ `license` de `Cargo.toml`, section Licence du README. Seule la revente est interdite ; chaque version passe sous AGPL 4 ans après sa sortie ; les versions publiées avant restent sous AGPL (`LICENSE-AGPL-3.0`).
 - `dashu version` affiche la version (celle de `Cargo.toml`) et le commit dont le binaire est issu.
 - La CI compile dashu pour Linux, en x86_64 et en aarch64 (ARM 64 bits : Raspberry Pi 4 et 5, serveurs ARM). Les binaires sont liés à **musl**, une bibliothèque C embarquée dans le binaire : il ne dépend pas de celle de la machine et tourne sur toute distribution Linux. L'image Docker l'est déjà.
 - Chaque architecture est compilée sur son propre runner GitHub (la machine qui exécute la CI), x86_64 ou ARM : pas de compilation croisée, que ring et SQLite, écrits en partie en C, compliquent.
@@ -1558,7 +1558,7 @@ La section Installer de dashu.dev donne la commande en une ligne et la variante 
 
 Étape 1 :
 
-- [ ] `LICENSE` contient l'AGPL-3.0, `Cargo.toml` la déclare, le README le dit
+- [x] `LICENSE` contient la BSL 1.1 (depuis le 19 déc. 2026 ; AGPL-3.0 avant), `Cargo.toml` la déclare, le README le dit
 - [ ] `dashu version` affiche la version et le commit
 - [x] Un envoi de doc ou de tests seuls ne reconstruit pas le binaire (job `changements` de `ci.yml`), `v1` comprise : sur `v1`, la comparaison part du commit de `canal-v1` (dernier binaire publié), et `canal-v1` n'est déplacée qu'à la fin de `publier` ; l'agent de validation propose le commit de `canal-v1`, pas le sommet (`dashu-update --commit S` refuse un commit sans binaire). Un nouveau tag `vX.Y.Z` construit toujours
 - [ ] Un push sur `v1` (CI verte) remplace la pré-version `v1` ; un tag `vX.Y.Z` crée une version ; chacune a les archives x86_64 et aarch64 et `SHA256SUMS`
@@ -1628,7 +1628,7 @@ Prises avec Rémi le 23 novembre 2026 :
 
 - **L'installation s'adresse à d'autres personnes**, pas seulement aux machines de Rémi : versions numérotées, image Docker publiée, page d'accueil.
 - **Le serveur de Rémi passe aux binaires** : `dashu-update` télécharge au lieu de compiler. Le binaire musl est mesuré avant la bascule.
-- **Licence AGPL** : qui modifie dashu et le propose en ligne à d'autres doit publier ses modifications.
+- **Licence BSL 1.1** (depuis le 19 déc. 2026 ; AGPL avant) : usage et auto-hébergement libres, revente interdite ; chaque version passe sous AGPL 4 ans après sa sortie.
 - **Le domaine n'est pas obligatoire** : quatre modes d'accès au choix, local, Tailscale, Tailscale Funnel, domaine et Cloudflare.
 - **Assistant web au premier lancement** (étapes 4 et 5), après l'installateur en terminal.
 
