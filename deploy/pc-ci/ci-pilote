@@ -320,8 +320,18 @@ tour() {
         continue
       fi
       [ "$c" = 200 ] || journal "$nom : état du runner $id : HTTP $c (machine gardée)"
-      # En ligne et sans job : libre, au cas où l'écrivain du cache aurait besoin de sa place.
-      if [ "$statut" = online ] && [ "$occupe" = false ]; then printf '%s\n' "$nom" >>"$T/libres"; fi
+      if [ "$statut" = online ] && [ "$occupe" = false ]; then
+        # Une machine libre d'une autre taille (celle d'un pilote précédent : 10 Gio avant les 5 Gio) est rendue :
+        # une occupée finit son job (éphémère, elle disparaît) et sa remplaçante a la taille de ce pilote. Une
+        # taille illisible (incus en échec) ne fait rien.
+        if taille="$("$INCUS" config get "$nom" limits.memory </dev/null 2>/dev/null)" && [ -n "$taille" ] && [ "$taille" != "$MEMOIRE" ]; then
+          journal "$nom : machine libre de $taille au lieu de $MEMOIRE (un pilote précédent) : supprimée, refaite à la bonne taille"
+          if "$INCUS" delete -f "$nom" </dev/null >/dev/null 2>&1; then continue; fi
+          journal "$nom : suppression en échec"
+        fi
+        # En ligne et sans job : libre, au cas où l'écrivain du cache aurait besoin de sa place.
+        printf '%s\n' "$nom" >>"$T/libres"
+      fi
       n=$((n + 1))
       continue
     fi

@@ -2694,7 +2694,9 @@ case "$1" in
   # Le cache Rust : le pool du profil par défaut, les volumes (volumes.json), l'attache (une ligne par appel).
   profile) echo default ;;
   storage) cat "$ST/volumes.json" 2> /dev/null || echo '[]' ;;
-  config) [ ! -e "$ST/attache-refuse" ] || exit 1
+  config) # config get <machine> limits.memory : mem-<machine> (5GiB par défaut) ; mem-echec : incus ne répond pas
+    if [ "$2" = get ]; then [ ! -e "$ST/mem-echec" ] || exit 1; cat "$ST/mem-$3" 2> /dev/null || echo 5GiB; exit 0; fi
+    [ ! -e "$ST/attache-refuse" ] || exit 1
     echo "$4 $*" >> "$ST/attaches.log" ;;
   list) [ "${LC_ALL:-}" = C ] || exit 3
     ls "$ST/vms" | grep "^$6" || true ;;
@@ -3038,6 +3040,29 @@ EOF
     MEMINFO_FX="$T/meminfo-fx" pilote
     [ "$(machines)" = 2 ] || fail "pilote : MemTotal $c kB : 2 machines attendues, $(machines)"
   done
+  # Après un changement de pilote : une machine libre de 10 Gio (ancienne taille) est rendue et refaite à 5 Gio ; une occupée reste ;
+  # incus muet sur la taille : rien n'est rendu.
+  remise
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  set -- "$EP"/ci-job-*
+  echo 10GiB > "$ST/mem-${1##*/}"
+  echo 10GiB > "$ST/mem-${2##*/}"
+  read -r id _ < "$2"
+  touch "$ST/busy-$id"
+  vieille="${1##*/}"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  attendu_code 0 "pilote, machines de 10 Gio"
+  [ ! -e "$ST/vms/$vieille" ] && [ -e "$ST/vms/${2##*/}" ] && [ "$(machines)" = 2 ] || fail "pilote : la machine libre de 10 Gio devait être refaite, l'occupée gardée : $(ls "$ST/vms")"
+  contient "$SORTIE" "machine libre de 10GiB au lieu de 5GiB" "pilote, machines de 10 Gio"
+  rm -f "$ST/busy-$id"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ ! -e "$ST/vms/${2##*/}" ] && [ "$(machines)" = 2 ] || fail "pilote : la machine de 10 Gio, devenue libre, devait être refaite : $(ls "$ST/vms")"
+  touch "$ST/mem-echec"
+  echo 10GiB > "$ST/mem-$(ls "$ST/vms" | head -n 1)"
+  c="$(ls "$ST/vms" | sort | tr '\n' ' ')"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(ls "$ST/vms" | sort | tr '\n' ' ')" = "$c" ] || fail "pilote : incus muet sur la taille : rien ne devait être supprimé"
+  rm -f "$ST/mem-echec"
   # L'écrivain du cache compte dans la réserve (2 ici) : il rend une place libre, jamais une occupée.
   ecrit=ci-deps-ecrit-1700000000-0123abcd
   remise
