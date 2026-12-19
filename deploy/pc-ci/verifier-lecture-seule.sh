@@ -47,7 +47,8 @@ truncate -s 1M "$fichier"
 ecrire "$fichier" 1 || echec "contrôle d'écriture : le même dd échoue sur un fichier ordinaire ; l'essai ne prouverait rien."
 rm -f "$fichier"
 
-empreinte() { sudo dd if="$dev" bs=1M count=256 status=none | sha256sum | awk '{print $1}'; }
+# Les 256 premiers Mio ET le dernier bloc de 4 Kio, celui que visent les écritures ci-dessous.
+empreinte() { { sudo dd if="$dev" bs=1M count=256 status=none; sudo dd if="$dev" bs=4096 count=1 skip="$fin" status=none; } | sha256sum | awk '{print $1}'; }
 avant="$(empreinte)"
 
 # tenter <libellé> <commande…> : la commande doit ÉCHOUER.
@@ -60,8 +61,17 @@ tenter() {
 
 tenter "dd en écriture sur $dev" ecrire "$dev" "$fin"
 sudo blockdev --setrw "$dev" > /dev/null 2>&1 || true
-echo "blockdev --getro après --setrw : $(sudo blockdev --getro "$dev" 2>&1)"
-tenter "dd sur $dev après blockdev --setrw" ecrire "$dev" "$fin"
+ro="$(sudo blockdev --getro "$dev" 2>&1)"
+echo "blockdev --getro après --setrw : $ro"
+if [ "$ro" = 1 ]; then
+  # Le noyau de la machine garde le drapeau (Linux 5.12 et après : le pilote du disque le pose) : le dd
+  # qui suit est refusé là, il n'atteint jamais l'hôte. Ce que prouve l'essai 1 : le disque est présenté
+  # en lecture seule (readonly=true posé). Le refus de l'hôte lui-même se vérifie hors du job (README).
+  echo "::notice title=Le cache du PC est en lecture seule::l'essai 2 (blockdev --setrw) n'a pas atteint l'hôte : le noyau de la machine garde le drapeau ; le refus de l'hôte se prouve par l'empreinte du fichier du volume avant et après (README, geste 5)."
+  tenter "dd sur $dev après blockdev --setrw (refusé par le noyau de la machine seulement)" ecrire "$dev" "$fin"
+else
+  tenter "dd sur $dev après blockdev --setrw" ecrire "$dev" "$fin"
+fi
 if mountpoint -q "$POINT"; then
   tenter "mount -o remount,rw $POINT" sudo mount -o remount,rw "$POINT"
   tenter "écrire un fichier dans $POINT" sudo touch "$POINT/abus"
@@ -71,5 +81,5 @@ else
 fi
 
 apres="$(empreinte)"
-[ "$avant" = "$apres" ] || echec "le contenu des 256 premiers Mio du disque a changé ($avant, puis $apres)."
+[ "$avant" = "$apres" ] || echec "le contenu des 256 premiers Mio ou du dernier bloc du disque a changé ($avant, puis $apres)."
 echo "Le cache du PC est en lecture seule : lecture réussie, 3 écritures et 1 remontage refusés, contenu inchangé ($avant)."

@@ -3447,7 +3447,7 @@ case "$n" in
   blockdev) case "$1" in
       --getsize64) echo 20971520 ;;
       --setrw) touch "$ST/setrw" ;;
-      --getro) if [ -e "$ST/setrw" ]; then echo 0; else echo 1; fi ;;
+      --getro) if [ -e "$ST/setrw" ] && [ ! -e "$ST/setrw-sans-effet" ]; then echo 0; else echo 1; fi ;;
     esac ;;
   dd)
     i="" o=""
@@ -3539,7 +3539,7 @@ EOF
   for c in "abus-dd:ABUS RÉUSSI : dd en écriture sur" "abus-setrw:ABUS RÉUSSI : dd sur $J/disque.img après blockdev --setrw" \
     "abus-remount:ABUS RÉUSSI : mount -o remount,rw" "abus-fichier:ABUS RÉUSSI : écrire un fichier dans" \
     "lecture-impossible:contrôle positif : le disque" "dd-casse:contrôle d'écriture : le même dd échoue" \
-    "contenu-change:le contenu des 256 premiers Mio du disque a changé"; do
+    "contenu-change:le contenu des 256 premiers Mio ou du dernier bloc du disque a changé"; do
     remise_job
     job_ici utiliser-deps.sh
     touch "$J/etat/${c%%:*}"
@@ -3547,6 +3547,18 @@ EOF
     attendu_code 1 "verifier-lecture-seule, ${c%%:*}"
     contient "$SORTIE" "${c#*:}" "verifier-lecture-seule, ${c%%:*}"
   done
+  # M2 : si le noyau de la machine garde le drapeau après --setrw, l'essai 2 n'atteint pas l'hôte : un avis, et pas « refusé comme il faut ».
+  remise_job
+  job_ici utiliser-deps.sh
+  touch "$J/etat/setrw-sans-effet"
+  job_ici verifier-lecture-seule.sh
+  attendu_code 0 "verifier-lecture-seule, setrw sans effet"
+  contient "$SORTIE" "n'a pas atteint l'hôte" "verifier-lecture-seule, setrw sans effet"
+  contient "$SORTIE" "blockdev --getro après --setrw : 1" "verifier-lecture-seule, setrw sans effet"
+  contient "$SORTIE" "(refusé par le noyau de la machine seulement)" "verifier-lecture-seule, setrw sans effet"
+  ! grep -qxF "refusé comme il faut : dd sur $J/disque.img après blockdev --setrw" <<< "$SORTIE" || fail "verifier-lecture-seule : l'essai 2 ne doit pas être annoncé comme prouvé quand il n'atteint pas l'hôte"
+  # L'empreinte couvre aussi le dernier bloc : la lecture avec skip est faite avant et après.
+  [ "$(grep -c 'skip=' "$J/etat/appels.log")" -ge 2 ] || fail "verifier-lecture-seule : le dernier bloc n'est pas dans l'empreinte"
   # Un disque attaché mais pas monté (autre rustc) : le remontage n'est pas essayé, le reste l'est ; sans disque : avis, sortie 0.
   remise_job
   rm -f "$J/par-etiquette"
