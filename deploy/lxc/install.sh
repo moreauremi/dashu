@@ -215,7 +215,7 @@ compiler() {
   (cd /opt/dashu/src && DASHU_COMMIT="$(git rev-parse HEAD)" nice -n 10 cargo build --release --locked)
   mkdir -p "$TRAVAIL/dashu"
   cp /opt/dashu/src/target/release/dashu "$TRAVAIL/dashu/dashu"
-  cp -r /opt/dashu/src/deploy /opt/dashu/src/LICENSE "$TRAVAIL/dashu/"
+  cp -r /opt/dashu/src/deploy /opt/dashu/src/LICENSE /opt/dashu/src/LICENSE-AGPL-3.0 "$TRAVAIL/dashu/"
 }
 
 # Binaire dans /usr/local/bin, le reste de l'archive dans /opt/dashu/share

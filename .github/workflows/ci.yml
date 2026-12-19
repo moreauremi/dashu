@@ -498,8 +498,8 @@ jobs:
           install -m 755 binaire-memoire/dashu paquet-memoire/dashu/dashu
           verifier paquet/dashu/dashu non
           verifier paquet-memoire/dashu/dashu oui
-          cp -r deploy LICENSE paquet/dashu/
-          cp -r deploy LICENSE paquet-memoire/dashu/
+          cp -r deploy LICENSE LICENSE-AGPL-3.0 paquet/dashu/
+          cp -r deploy LICENSE LICENSE-AGPL-3.0 paquet-memoire/dashu/
           cp src/memoire/vecteurs/modele.sha256 paquet-memoire/dashu/
           tar -czf "dashu-${{ matrix.arch }}-linux.tar.gz" -C paquet dashu
           tar -czf "dashu-memoire-${{ matrix.arch }}-linux.tar.gz" -C paquet-memoire dashu
