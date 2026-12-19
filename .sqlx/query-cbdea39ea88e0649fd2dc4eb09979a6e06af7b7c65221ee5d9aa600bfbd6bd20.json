@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE organisations SET max_comptes = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "cbdea39ea88e0649fd2dc4eb09979a6e06af7b7c65221ee5d9aa600bfbd6bd20"
+}

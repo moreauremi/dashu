@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO organisation_liens (organisation_id, token_hash, created_at, expires_at, max_par_jour)\n         VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "6bc262a48bf38b55b4fce9e214015c841f6e2523e98df8ae751260c69fc26ae6"
+}

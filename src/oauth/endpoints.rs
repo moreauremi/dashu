@@ -411,7 +411,7 @@ async fn exchange_code(state: &AppState, form: &TokenForm, now: i64) -> anyhow::
     else {
         return Ok(invalid_grant("compte ou client disparu"));
     };
-    if !state.config.is_allowed(&user.email) {
+    if !state.is_allowed(&user.email).await? {
         return Ok(invalid_grant("ce compte n'a plus accès"));
     }
 
@@ -494,7 +494,7 @@ async fn refresh(state: &AppState, form: &TokenForm, now: i64) -> anyhow::Result
     if grant.client_id != client_id {
         return Ok(invalid_grant("ce jeton n'a pas été donné à ce client"));
     }
-    if !state.config.is_allowed(&grant.email) {
+    if !state.is_allowed(&grant.email).await? {
         return Ok(invalid_grant("ce compte n'a plus accès"));
     }
 

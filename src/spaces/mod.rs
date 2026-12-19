@@ -1268,8 +1268,11 @@ pub(crate) async fn invite_to(
         organisation
     )
     .fetch_optional(&state.db)
-    .await?
-    .filter(|_| state.config.is_allowed(&email));
+    .await?;
+    let invited = match invited {
+        Some(id) => state.is_allowed(&email).await?.then_some(id),
+        None => None,
+    };
     let Some(invited) = invited else {
         return Ok(Err(unknown()));
     };

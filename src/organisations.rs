@@ -100,13 +100,259 @@ pub async fn invitation_permise(db: &SqlitePool, user_id: i64) -> sqlx::Result<b
 }
 
 // ---------------------------------------------------------------------
+// Lien d'inscription d'une école (`/rejoindre/<jeton>`, spec v3 § 8).
+// ---------------------------------------------------------------------
+
+/// Durée d'un lien à sa création, en jours.
+pub const LIEN_JOURS: i64 = 60;
+/// Demandes de courriel qu'un lien accepte par 24 heures, à sa création.
+pub const LIEN_PAR_JOUR: i64 = 150;
+/// … et par heure.
+pub const LIEN_PAR_HEURE: i64 = 120;
+
+/// Un lien valable : ni inconnu, ni expiré, ni révoqué, d'une organisation
+/// ouverte.
+pub struct Lien {
+    pub id: i64,
+    pub organisation_id: i64,
+    /// Nom de l'école, tel qu'écrit par l'administrateur d'installation.
+    pub ecole: String,
+    pub max_par_jour: i64,
+}
+
+/// L'adresse sans `+alias`, en minuscules : `Prenom+2@Ecole.test` et
+/// `prenom@ecole.test` sont la même boîte. `None` si ce n'est pas une adresse.
+pub fn adresse_canonique(email: &str) -> Option<String> {
+    let email = email.trim().to_lowercase();
+    if !crate::instance::valid_email(&email) {
+        return None;
+    }
+    let (local, domaine) = email.rsplit_once('@')?;
+    let local = local.split('+').next().unwrap_or(local);
+    (!local.is_empty()).then(|| format!("{local}@{domaine}"))
+}
+
+/// Le domaine de l'adresse (après le dernier `@`) est l'un de ceux de
+/// l'organisation : comparaison exacte, jamais `ends_with` ni `contains`
+/// (`x@ecole.test.pirate.com` et `x@mon-ecole.test` sont refusées).
+pub async fn domaine_accepte(
+    db: impl SqliteExecutor<'_>,
+    organisation_id: i64,
+    email: &str,
+) -> sqlx::Result<bool> {
+    let Some((_, domaine)) = email.trim().rsplit_once('@') else {
+        return Ok(false);
+    };
+    let domaine = domaine.to_lowercase();
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM organisation_domaines
+                           WHERE organisation_id = ? AND domaine = ?) AS "ok!: bool""#,
+        organisation_id,
+        domaine
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// Le lien que porte ce jeton, s'il est valable. Le jeton n'est jamais gardé :
+/// la base n'a que son empreinte.
+pub async fn lien_trouver(
+    db: impl SqliteExecutor<'_>,
+    clair: &str,
+    now: i64,
+) -> sqlx::Result<Option<Lien>> {
+    if !crate::courrier::jetons::forme_valable(clair) {
+        return Ok(None);
+    }
+    let empreinte = crate::auth::tokens::hash(clair);
+    sqlx::query_as!(
+        Lien,
+        r#"SELECT l.id AS "id!", l.organisation_id, o.nom AS ecole, l.max_par_jour
+           FROM organisation_liens l JOIN organisations o ON o.id = l.organisation_id
+           WHERE l.token_hash = ? AND l.revoked_at IS NULL AND l.expires_at > ?
+             AND o.closed_at IS NULL"#,
+        empreinte,
+        now
+    )
+    .fetch_optional(db)
+    .await
+}
+
+/// Demandes de courriel faites par ce lien depuis `depuis`.
+pub async fn lien_demandes(
+    db: impl SqliteExecutor<'_>,
+    lien_id: i64,
+    depuis: i64,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!: i64" FROM email_tokens WHERE lien_id = ? AND created_at > ?"#,
+        lien_id,
+        depuis
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// Comptes de l'organisation, plus les inscriptions en attente de
+/// confirmation (jeton valable) : ce qui compte contre `max_comptes`.
+/// Rend aussi le plafond.
+pub async fn places(
+    db: impl SqliteExecutor<'_>,
+    organisation_id: i64,
+    now: i64,
+) -> sqlx::Result<(i64, i64)> {
+    let row = sqlx::query!(
+        r#"SELECT o.max_comptes AS "max!: i64",
+                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id)
+                  + (SELECT count(*) FROM email_tokens t
+                      WHERE t.organisation_id = o.id AND t.kind = 'inscription_org'
+                        AND t.used_at IS NULL AND t.expires_at > ?) AS "pris!: i64"
+           FROM organisations o WHERE o.id = ?"#,
+        now,
+        organisation_id
+    )
+    .fetch_one(db)
+    .await?;
+    Ok((row.pris, row.max))
+}
+
+/// Crée le lien d'une organisation et rend son jeton en clair, à montrer une
+/// seule fois. Rotation : l'ancien lien est révoqué dans la même transaction.
+pub async fn lien_creer(
+    db: &SqlitePool,
+    organisation_id: i64,
+    jours: i64,
+    par_jour: i64,
+) -> anyhow::Result<String> {
+    if !(1..=365).contains(&jours) || par_jour < 1 {
+        bail!("durée de 1 à 365 jours et plafond par jour d'au moins 1 attendus");
+    }
+    let clair = crate::web::csrf::random_token();
+    let empreinte = crate::auth::tokens::hash(&clair);
+    let now = crate::time::now();
+    let fin = now + jours * 86_400;
+    let mut tx = db.begin().await?;
+    let ouverte = sqlx::query_scalar!(
+        r#"SELECT closed_at IS NULL AS "ouverte!: bool" FROM organisations WHERE id = ?"#,
+        organisation_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    match ouverte {
+        None => bail!("aucune organisation n° {organisation_id}"),
+        Some(false) => bail!("l'organisation n° {organisation_id} est fermée"),
+        Some(true) => {}
+    }
+    sqlx::query!(
+        "UPDATE organisation_liens SET revoked_at = ? WHERE organisation_id = ? AND revoked_at IS NULL",
+        now,
+        organisation_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO organisation_liens (organisation_id, token_hash, created_at, expires_at, max_par_jour)
+         VALUES (?, ?, ?, ?, ?)",
+        organisation_id,
+        empreinte,
+        now,
+        fin,
+        par_jour
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(clair)
+}
+
+/// Révoque le lien actif de l'organisation. Rend le nombre de liens révoqués.
+pub async fn lien_revoquer(db: &SqlitePool, organisation_id: i64) -> anyhow::Result<u64> {
+    let now = crate::time::now();
+    let fait = sqlx::query!(
+        "UPDATE organisation_liens SET revoked_at = ? WHERE organisation_id = ? AND revoked_at IS NULL",
+        now,
+        organisation_id
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(fait)
+}
+
+/// Une ligne par lien : organisation, état, inscriptions faites.
+pub async fn lien_lister(db: &SqlitePool) -> anyhow::Result<String> {
+    let now = crate::time::now();
+    let rows = sqlx::query!(
+        r#"SELECT l.organisation_id, o.nom, l.created_at, l.expires_at, l.revoked_at, l.max_par_jour,
+                  (SELECT count(*) FROM email_tokens t WHERE t.lien_id = l.id AND t.used_at IS NOT NULL)
+                      AS "inscrits!: i64",
+                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id) AS "comptes!: i64",
+                  o.max_comptes
+           FROM organisation_liens l JOIN organisations o ON o.id = l.organisation_id
+           ORDER BY l.organisation_id, l.id"#
+    )
+    .fetch_all(db)
+    .await?;
+    if rows.is_empty() {
+        return Ok("Aucun lien d'inscription.\n".into());
+    }
+    let date = |ts: i64| crate::time::date_long(crate::time::paris_date(ts));
+    Ok(rows
+        .into_iter()
+        .map(|r| {
+            let etat = if let Some(ts) = r.revoked_at {
+                format!("révoqué le {}", date(ts))
+            } else if r.expires_at <= now {
+                format!("expiré le {}", date(r.expires_at))
+            } else {
+                format!("actif jusqu'au {}", date(r.expires_at))
+            };
+            format!(
+                "école n° {} · {} · lien créé le {}, {etat} · {} inscription(s) par ce lien, {}/{} comptes, {} demandes par jour au plus\n",
+                r.organisation_id,
+                r.nom,
+                date(r.created_at),
+                r.inscrits,
+                r.comptes,
+                r.max_comptes,
+                r.max_par_jour
+            )
+        })
+        .collect())
+}
+
+/// Change le plafond de comptes d'une organisation (par paliers, selon le
+/// disque : spec v3 § 8.6).
+pub async fn plafond(db: &SqlitePool, organisation_id: i64, max: i64) -> anyhow::Result<()> {
+    if max < 1 {
+        bail!("plafond d'au moins 1 compte attendu");
+    }
+    let fait = sqlx::query!(
+        "UPDATE organisations SET max_comptes = ? WHERE id = ?",
+        max,
+        organisation_id
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
+    if fait == 0 {
+        bail!("aucune organisation n° {organisation_id}");
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------
 // Console : `dashu organisation …`, lancée par Rémi sur le serveur.
 // ---------------------------------------------------------------------
 
 const USAGE: &str = "usage :
   dashu organisation creer <nom> <domaine> <adresse de l'administrateur d'école>
   dashu organisation lister
-  dashu organisation fermer <numéro> [--confirmer]";
+  dashu organisation fermer <numéro> [--confirmer]
+  dashu organisation plafond <numéro> <nombre de comptes>
+  dashu organisation lien creer <numéro> [--jours N] [--par-jour N]
+  dashu organisation lien revoquer <numéro>
+  dashu organisation lien lister";
 
 /// `dashu organisation …`.
 pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
@@ -141,6 +387,60 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
             db.close().await;
             result?
         }
+        ["plafond", id, max] => {
+            let (id, max): (i64, i64) = (
+                id.parse().context("numéro d'organisation attendu")?,
+                max.parse().context("nombre de comptes attendu")?,
+            );
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = plafond(&db, id, max).await;
+            db.close().await;
+            result?;
+            format!("Plafond de l'organisation n° {id} : {max} compte(s).\n")
+        }
+        ["lien", "lister"] => {
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = lien_lister(&db).await;
+            db.close().await;
+            result?
+        }
+        ["lien", "revoquer", id] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = lien_revoquer(&db, id).await;
+            db.close().await;
+            match result? {
+                0 => format!("L'organisation n° {id} n'a aucun lien actif.\n"),
+                _ => format!("Lien de l'organisation n° {id} révoqué.\n"),
+            }
+        }
+        ["lien", "creer", id, options @ ..] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let (jours, par_jour) = options_du_lien(options)?;
+            // Sans liste d'adresses en base, un compte créé par le lien ne
+            // pourrait pas se connecter (comme pour `creer`).
+            if env.get("ALLOWED_EMAILS").is_some() {
+                bail!(
+                    "ALLOWED_EMAILS est posée dans l'environnement : un compte créé par le lien ne pourrait pas se connecter (dashu allowed-emails from-env d'abord)"
+                );
+            }
+            let (config, db) = crate::config::Config::load(&env).await?;
+            let result = lien_creer(&db, id, jours, par_jour).await;
+            db.close().await;
+            let clair = result?;
+            format!(
+                "Lien d'inscription de l'organisation n° {id} (valable {jours} jours, {par_jour} demandes par jour au plus) :\n  {}/rejoindre/{clair}\n\
+                 Il n'est montré qu'une fois ; l'ancien lien, s'il y en avait un, ne marche plus.\n\
+                 Il est public dès qu'il est diffusé : la défense, c'est le domaine de l'école et la boîte mail.\n",
+                config.base_url
+            )
+        }
         ["fermer", id, rest @ ..] if matches!(rest, [] | ["--confirmer"]) => {
             let id: i64 = id.parse().context("numéro d'organisation attendu")?;
             let (config, db) = crate::config::Config::load(&env).await?;
@@ -156,6 +456,24 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
     };
     print!("{text}");
     Ok(())
+}
+
+/// `--jours N` et `--par-jour N` de `lien creer`, dans n'importe quel ordre.
+fn options_du_lien(options: &[&str]) -> anyhow::Result<(i64, i64)> {
+    let (mut jours, mut par_jour) = (LIEN_JOURS, LIEN_PAR_JOUR);
+    let mut rest = options.iter();
+    while let Some(option) = rest.next() {
+        let cible = match *option {
+            "--jours" => &mut jours,
+            "--par-jour" => &mut par_jour,
+            autre => bail!("option inconnue : {autre}"),
+        };
+        *cible = rest
+            .next()
+            .and_then(|valeur| valeur.parse().ok())
+            .with_context(|| format!("un nombre est attendu après {option}"))?;
+    }
+    Ok((jours, par_jour))
 }
 
 /// Adresses que `organisation creer` refuse, lues dans l'environnement.

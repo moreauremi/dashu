@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM organisation_domaines\n                           WHERE organisation_id = ? AND domaine = ?) AS \"ok!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "ok!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "588042116a1b25b116b68af3f4ba823cb2c66fcf860f3c9369f6d04bed6ca06b"
+}

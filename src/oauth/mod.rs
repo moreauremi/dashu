@@ -246,8 +246,8 @@ async fn signed_in(state: &AppState, session: &Session) -> AppResult<Option<(i64
         return Err(AppError::NotFound);
     }
     Ok(state
-        .config
         .is_allowed(&user.email)
+        .await?
         .then_some((id, user.email)))
 }
 

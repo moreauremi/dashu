@@ -47,6 +47,7 @@ async fn verification(
         now,
         email,
         ecole,
+        None,
     )
     .await
 }
@@ -292,7 +293,7 @@ async fn le_courriel_compte_active_dit_le_jour_sans_lien() {
 async fn un_jeton_ne_sert_qu_une_fois() {
     let app = TestApp::new().await;
     let db = &app.state.db;
-    let jeton = jetons::creer(db, Genre::InscriptionOrg, "A@Example.test", None, NOW)
+    let jeton = jetons::creer(db, Genre::InscriptionOrg, "A@Example.test", None, None, NOW)
         .await
         .unwrap();
     assert_eq!(jeton.len(), 64);
@@ -328,9 +329,16 @@ async fn un_jeton_ne_sert_qu_une_fois() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn vingt_consommations_simultanees_n_en_laissent_passer_qu_une() {
     let app = TestApp::new().await;
-    let jeton = jetons::creer(&app.state.db, Genre::Reinit, "a@example.test", None, NOW)
-        .await
-        .unwrap();
+    let jeton = jetons::creer(
+        &app.state.db,
+        Genre::Reinit,
+        "a@example.test",
+        None,
+        None,
+        NOW,
+    )
+    .await
+    .unwrap();
     let taches: Vec<_> = (0..20)
         .map(|_| {
             let (db, jeton) = (app.state.db.clone(), jeton.clone());
@@ -354,7 +362,7 @@ async fn un_jeton_expire_selon_son_genre() {
         (Genre::Invitation, 7 * JOUR),
     ] {
         assert_eq!(genre.duree(), duree);
-        let jeton = jetons::creer(db, genre, "a@example.test", Some(1), NOW)
+        let jeton = jetons::creer(db, genre, "a@example.test", Some(1), None, NOW)
             .await
             .unwrap();
         // Une seconde avant : valable ; à l'instant dit : refusé.
@@ -388,7 +396,7 @@ async fn un_jeton_expire_selon_son_genre() {
 async fn un_jeton_n_ouvre_que_son_genre_et_une_valeur_mal_formee_ne_coute_rien() {
     let app = TestApp::new().await;
     let db = &app.state.db;
-    let jeton = jetons::creer(db, Genre::InscriptionOrg, "a@example.test", None, NOW)
+    let jeton = jetons::creer(db, Genre::InscriptionOrg, "a@example.test", None, None, NOW)
         .await
         .unwrap();
     assert!(
@@ -443,18 +451,25 @@ async fn valable(app: &TestApp, jeton: &str, genre: Genre) -> bool {
 async fn un_nouveau_jeton_annule_les_precedents_non_utilises_de_la_meme_adresse() {
     let app = TestApp::new().await;
     let db = &app.state.db;
-    let ancien = jetons::creer(db, Genre::InscriptionOrg, "a@example.test", None, NOW)
+    let ancien = jetons::creer(db, Genre::InscriptionOrg, "a@example.test", None, None, NOW)
         .await
         .unwrap();
-    let autre_adresse = jetons::creer(db, Genre::InscriptionOrg, "b@example.test", None, NOW)
+    let autre_adresse = jetons::creer(db, Genre::InscriptionOrg, "b@example.test", None, None, NOW)
         .await
         .unwrap();
-    let autre_genre = jetons::creer(db, Genre::Reinit, "a@example.test", None, NOW)
+    let autre_genre = jetons::creer(db, Genre::Reinit, "a@example.test", None, None, NOW)
         .await
         .unwrap();
-    let nouveau = jetons::creer(db, Genre::InscriptionOrg, "A@example.test", None, NOW + 5)
-        .await
-        .unwrap();
+    let nouveau = jetons::creer(
+        db,
+        Genre::InscriptionOrg,
+        "A@example.test",
+        None,
+        None,
+        NOW + 5,
+    )
+    .await
+    .unwrap();
     assert!(!valable(&app, &ancien, Genre::InscriptionOrg).await);
     assert!(valable(&app, &nouveau, Genre::InscriptionOrg).await);
     assert!(valable(&app, &autre_adresse, Genre::InscriptionOrg).await);

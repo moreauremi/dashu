@@ -220,7 +220,7 @@ pub async fn callback(
     };
 
     // Inscription fermée : même refus qu'un mauvais mot de passe.
-    if !state.config.is_allowed(&identity.email) {
+    if !state.is_allowed(&identity.email).await? {
         tracing::warn!("connexion Google refusée : email hors de ALLOWED_EMAILS");
         return Ok(see_other("/login?e=refuse"));
     }

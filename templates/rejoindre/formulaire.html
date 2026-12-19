@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Rejoindre · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block body %}
+<main class="auth">
+  <div class="auth-card">
+    <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
+    <p class="muted auth-lead">Essai facultatif de Dashu proposé par {{ ecole }}</p>
+    <p class="muted setup-hint">Entre l'adresse e-mail que {{ ecole }} t'a donnée. Nous t'écrivons pour vérifier qu'elle est bien à toi, puis tu choisis ton mot de passe. Aucun compte n'existe tant que tu n'as pas fait cette étape. <a href="/confidentialite">Qui peut voir quoi</a></p>
+    <form class="stack" method="post" action="/rejoindre/{{ jeton }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {#- Champ piège : invisible pour une personne, rempli par un robot. -#}
+      <div hidden aria-hidden="true"><input type="text" name="site" tabindex="-1" autocomplete="off"></div>
+      <label class="field">
+        <span class="field-label">Adresse e-mail de l'école</span>
+        <input type="email" name="email" autocomplete="email" inputmode="email" required autofocus>
+      </label>
+      <button class="btn btn-primary btn-block" type="submit">Recevoir le lien de vérification</button>
+    </form>
+    <p class="muted auth-foot"><a href="/confidentialite">Confidentialité</a></p>
+  </div>
+</main>
+{% endblock %}

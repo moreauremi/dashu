@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.max_comptes AS \"max!: i64\",\n                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id)\n                  + (SELECT count(*) FROM email_tokens t\n                      WHERE t.organisation_id = o.id AND t.kind = 'inscription_org'\n                        AND t.used_at IS NULL AND t.expires_at > ?) AS \"pris!: i64\"\n           FROM organisations o WHERE o.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "max!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "pris!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ef03305fb7825560c7246c2131f743301211c99f13bf6fc35947d691e37bbd64"
+}

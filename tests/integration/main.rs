@@ -72,6 +72,7 @@ mod reglages_agenda;
 mod reglages_donnees;
 mod reglages_menus;
 mod reglages_neutres;
+mod rejoindre;
 mod renommer;
 mod retour;
 mod spaces;

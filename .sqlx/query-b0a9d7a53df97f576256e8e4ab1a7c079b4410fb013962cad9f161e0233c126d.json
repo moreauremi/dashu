@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT closed_at IS NULL AS \"ouverte!: bool\" FROM organisations WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "ouverte!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b0a9d7a53df97f576256e8e4ab1a7c079b4410fb013962cad9f161e0233c126d"
+}

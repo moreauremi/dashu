@@ -1,0 +1,68 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.organisation_id, o.nom, l.created_at, l.expires_at, l.revoked_at, l.max_par_jour,\n                  (SELECT count(*) FROM email_tokens t WHERE t.lien_id = l.id AND t.used_at IS NOT NULL)\n                      AS \"inscrits!: i64\",\n                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id) AS \"comptes!: i64\",\n                  o.max_comptes\n           FROM organisation_liens l JOIN organisations o ON o.id = l.organisation_id\n           ORDER BY l.organisation_id, l.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "organisation_id",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "nom",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "created_at",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 3,
+        "type_info": "Integer"
+      },
+      {
+        "name": "revoked_at",
+        "ordinal": 4,
+        "type_info": "Integer"
+      },
+      {
+        "name": "max_par_jour",
+        "ordinal": 5,
+        "type_info": "Integer"
+      },
+      {
+        "name": "inscrits!: i64",
+        "ordinal": 6,
+        "type_info": "Integer"
+      },
+      {
+        "name": "comptes!: i64",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "max_comptes",
+        "ordinal": 8,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9080bbd5ddff8df0fc09eeb15dd4dcc68e30a3a39abe4a1ac39399686030b6cb"
+}

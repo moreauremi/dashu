@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT nom FROM organisations WHERE id = ? AND closed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "nom",
+        "ordinal": 0,
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "861fee43bd865ac65f1134612af16087c5c99e22dc7c2eb8c22aaa05165e45bd"
+}

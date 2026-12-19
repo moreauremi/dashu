@@ -28,6 +28,7 @@ pub mod organisations;
 pub mod portfolio;
 pub mod push;
 pub mod registry;
+pub mod rejoindre;
 pub mod restart;
 pub mod settings;
 pub mod setup;
@@ -110,6 +111,23 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Cette adresse a-t-elle le droit de se connecter ? Relu à chaque appel
+    /// dans la base : un compte créé par le lien d'une école (`/rejoindre`) se
+    /// connecte tout de suite, sans relancer dashu. Seule `ALLOWED_EMAILS`
+    /// (variable d'environnement) fige la liste : celle du fichier fait foi.
+    pub async fn is_allowed(&self, email: &str) -> sqlx::Result<bool> {
+        if self.config.from_env.allowed_emails {
+            return Ok(self.config.is_allowed(email));
+        }
+        let email = email.trim().to_lowercase();
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM allowed_emails WHERE email = ?) AS "ok!: bool""#,
+            email
+        )
+        .fetch_one(&self.db)
+        .await
+    }
+
     pub fn new(config: Config, db: SqlitePool) -> anyhow::Result<Self> {
         let google = match &config.google {
             Some(google) => Some(GoogleOidc::new(google, &config.base_url)?),
@@ -208,6 +226,29 @@ pub fn build_router(state: AppState) -> Router {
     });
     let share_limit =
         || GovernorLayer::new(share_config.clone()).error_handler(files::share::too_many_requests);
+    // Lien d'inscription d'une école : tout un campus passe par la même
+    // adresse IP publique, donc un compteur très large (100 d'un coup, puis
+    // 2 par seconde). Le vrai frein est en base : plafonds par adresse, par
+    // lien et global (voir `rejoindre`).
+    let rejoindre_config = Arc::new(
+        GovernorConfigBuilder::default()
+            .period(Duration::from_millis(500))
+            .burst_size(100)
+            .key_extractor(auth::ratelimit::ClientIp)
+            .finish()
+            .expect("configuration du limiteur valide"),
+    );
+    let rejoindre_limiter = rejoindre_config.limiter().clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(300));
+        loop {
+            tick.tick().await;
+            rejoindre_limiter.retain_recent();
+        }
+    });
+    let rejoindre_limit = || {
+        GovernorLayer::new(rejoindre_config.clone()).error_handler(files::share::too_many_requests)
+    };
     // Validation des mises à jour : 10 requêtes par minute et par adresse IP
     // (dix d'abord, une de plus toutes les 6 s), pour les deux routes ensemble.
     let validation_config = Arc::new(
@@ -246,6 +287,19 @@ pub fn build_router(state: AppState) -> Router {
             get(auth::google::callback).layer(login_limit()),
         )
         .route("/logout", post(auth::logout))
+        // Inscription par le lien d'une école
+        .route(
+            "/rejoindre/{jeton}",
+            get(rejoindre::formulaire)
+                .post(rejoindre::demander)
+                .layer(rejoindre_limit()),
+        )
+        .route(
+            "/inscription/confirmer",
+            get(rejoindre::confirmer_page)
+                .post(rejoindre::confirmer)
+                .layer(rejoindre_limit()),
+        )
         // Page « Autoriser Claude » (OAuth), avec la session du site
         .merge(oauth::routes_with_session())
         // Espaces

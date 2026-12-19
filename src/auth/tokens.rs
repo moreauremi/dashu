@@ -76,7 +76,7 @@ pub async fn authenticate(state: &AppState, presented: &str) -> AppResult<Option
     else {
         return Ok(None);
     };
-    if !state.config.is_allowed(&row.email) {
+    if !state.is_allowed(&row.email).await? {
         return Ok(None);
     }
     if row

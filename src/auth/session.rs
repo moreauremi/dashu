@@ -434,8 +434,15 @@ impl FromRequestParts<AppState> for Ctx {
         // Compte supprimé, email retiré de ALLOWED_EMAILS, ou organisation
         // fermée : la session ne vaut plus rien, même si son cookie est
         // encore valide.
+        let allowed = match &user {
+            Some(user) => state
+                .is_allowed(&user.email)
+                .await
+                .map_err(|e| internal(e.into()))?,
+            None => false,
+        };
         let mut user = match user {
-            Some(user) if state.config.is_allowed(&user.email) && !user.organisation_fermee => user,
+            Some(user) if allowed && !user.organisation_fermee => user,
             _ => {
                 let _ = session.flush().await;
                 return Err(login_redirect(parts));

@@ -487,8 +487,21 @@ impl TestApp {
     /// vient de l'environnement, Alice (administratrice) et Bob sont
     /// autorisés en base et inscrits.
     pub async fn by_wizard() -> Self {
+        Self::by_wizard_with(|_| {}).await
+    }
+
+    /// Comme [`TestApp::by_wizard`], avec le courrier réglé par `smtp` : la
+    /// liste des adresses est lue en base à chaque connexion, un compte créé
+    /// par le lien d'une école se connecte sans relance (tests/integration/
+    /// rejoindre.rs).
+    pub async fn pilote(smtp: dashu::config::SmtpConfig) -> Self {
+        Self::by_wizard_with(move |config| config.smtp = Some(smtp)).await
+    }
+
+    async fn by_wizard_with(tweak: impl FnOnce(&mut Config)) -> Self {
         let app = Self::build_with(None, true, None, |config| {
             config.from_env = FromEnv::default();
+            tweak(config);
         })
         .await;
         for email in [ALICE, BOB] {

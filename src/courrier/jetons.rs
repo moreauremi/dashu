@@ -52,12 +52,24 @@ impl Genre {
     }
 }
 
+/// D'où vient une inscription : l'organisation et le lien d'école qui l'ont
+/// permise. Gardé sur le jeton, jamais lu dans un formulaire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Origine {
+    pub organisation_id: i64,
+    pub lien_id: i64,
+}
+
 /// Ce que dit un jeton valable.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Verifie {
     pub email: String,
     pub user_id: Option<i64>,
+    /// L'organisation du lien d'école d'une inscription (`inscription_org`).
+    pub organisation_id: Option<i64>,
 }
+
+type Ligne = (String, Option<i64>, Option<i64>);
 
 /// Crée un jeton et rend sa valeur en clair, à mettre dans le lien et nulle
 /// part ailleurs. Les jetons non utilisés de la même adresse et du même
@@ -67,6 +79,7 @@ pub async fn creer(
     genre: Genre,
     email: &str,
     user_id: Option<i64>,
+    origine: Option<Origine>,
     now: i64,
 ) -> sqlx::Result<String> {
     let email = email.trim().to_lowercase();
@@ -78,13 +91,16 @@ pub async fn creer(
         .execute(&mut *tx)
         .await?;
     sqlx::query(
-        "INSERT INTO email_tokens (token_hash, kind, email, user_id, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO email_tokens
+            (token_hash, kind, email, user_id, organisation_id, lien_id, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(hash(&clair))
     .bind(genre.as_str())
     .bind(&email)
     .bind(user_id)
+    .bind(origine.map(|o| o.organisation_id))
+    .bind(origine.map(|o| o.lien_id))
     .bind(now)
     .bind(now + genre.duree())
     .execute(&mut *tx)
@@ -94,7 +110,7 @@ pub async fn creer(
 }
 
 /// Une valeur qui n'a pas la forme d'un jeton ne coûte aucune requête.
-fn forme_valable(clair: &str) -> bool {
+pub(crate) fn forme_valable(clair: &str) -> bool {
     clair.len() == 64 && clair.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -109,8 +125,8 @@ pub async fn verifier<'e>(
     if !forme_valable(clair) {
         return Ok(None);
     }
-    let ligne: Option<(String, Option<i64>)> = sqlx::query_as(
-        "SELECT email, user_id FROM email_tokens
+    let ligne: Option<Ligne> = sqlx::query_as(
+        "SELECT email, user_id, organisation_id FROM email_tokens
           WHERE token_hash = ? AND kind = ? AND used_at IS NULL AND expires_at > ?",
     )
     .bind(hash(clair))
@@ -118,7 +134,11 @@ pub async fn verifier<'e>(
     .bind(now)
     .fetch_optional(db)
     .await?;
-    Ok(ligne.map(|(email, user_id)| Verifie { email, user_id }))
+    Ok(ligne.map(|(email, user_id, organisation_id)| Verifie {
+        email,
+        user_id,
+        organisation_id,
+    }))
 }
 
 /// `POST` : consomme le jeton, une seule fois. `None` si un autre l'a déjà
@@ -135,17 +155,21 @@ pub async fn consommer<'e>(
     if !forme_valable(clair) {
         return Ok(None);
     }
-    let ligne: Option<(String, Option<i64>)> = sqlx::query_as(
+    let ligne: Option<Ligne> = sqlx::query_as(
         "UPDATE email_tokens SET used_at = ?1
           WHERE token_hash = ?2 AND kind = ?3 AND used_at IS NULL AND expires_at > ?1
-          RETURNING email, user_id",
+          RETURNING email, user_id, organisation_id",
     )
     .bind(now)
     .bind(hash(clair))
     .bind(genre.as_str())
     .fetch_optional(db)
     .await?;
-    Ok(ligne.map(|(email, user_id)| Verifie { email, user_id }))
+    Ok(ligne.map(|(email, user_id, organisation_id)| Verifie {
+        email,
+        user_id,
+        organisation_id,
+    }))
 }
 
 /// Note le résultat d'un envoi sur la ligne du jeton : l'heure s'il est

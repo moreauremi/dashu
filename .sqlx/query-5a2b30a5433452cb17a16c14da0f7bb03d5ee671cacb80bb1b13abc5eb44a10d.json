@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM users WHERE email = ?) AS \"ok!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "ok!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5a2b30a5433452cb17a16c14da0f7bb03d5ee671cacb80bb1b13abc5eb44a10d"
+}

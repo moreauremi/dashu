@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE organisation_liens SET revoked_at = ? WHERE organisation_id = ? AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "08f58629d3a33c0c8194e095cc129f212b4383cc2d1eb9bdeddf9681dde1284b"
+}

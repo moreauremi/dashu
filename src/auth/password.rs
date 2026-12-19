@@ -5,16 +5,40 @@
 
 use std::sync::LazyLock;
 
+use tokio::sync::Semaphore;
+
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 
 pub const MIN_LENGTH: usize = 12;
 
+/// Deux hachages à la fois au plus : Argon2 prend de la mémoire, et une vague
+/// d'inscriptions (le lien d'une école) ne doit pas en lancer des centaines
+/// ensemble sous la limite de mémoire du service.
+static HACHAGES: Semaphore = Semaphore::const_new(2);
+/// Plus grand nombre de hachages vus en même temps (test).
+#[cfg(test)]
+static PIC: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static EN_COURS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Hache un mot de passe. Le résultat (« $argon2id$v=19$… ») contient
 /// l'algorithme, ses paramètres et un sel aléatoire propre à ce hachage.
 pub async fn hash(password: String) -> anyhow::Result<String> {
-    tokio::task::spawn_blocking(move || hash_blocking(&password)).await?
+    let _place = HACHAGES.acquire().await?;
+    tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        {
+            use std::sync::atomic::Ordering::SeqCst;
+            PIC.fetch_max(EN_COURS.fetch_add(1, SeqCst) + 1, SeqCst);
+        }
+        let hashed = hash_blocking(&password);
+        #[cfg(test)]
+        EN_COURS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        hashed
+    })
+    .await?
 }
 
 fn hash_blocking(password: &str) -> anyhow::Result<String> {
@@ -70,6 +94,21 @@ mod tests {
         let a = hash("correct horse battery".into()).await.unwrap();
         let b = hash("correct horse battery".into()).await.unwrap();
         assert_ne!(a, b);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn au_plus_deux_hachages_a_la_fois() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let taches: Vec<_> = (0..8)
+            .map(|i| tokio::spawn(hash(format!("mot de passe numéro {i}"))))
+            .collect();
+        for tache in taches {
+            tache.await.unwrap().unwrap();
+        }
+        // Le compteur est partagé par tous les tests du binaire : seuls les
+        // hachages de celui-ci le font monter, et jamais au-delà de la limite.
+        let pic = PIC.load(SeqCst);
+        assert!(pic <= 2, "{pic} hachages en même temps");
     }
 
     #[tokio::test]

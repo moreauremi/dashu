@@ -4,7 +4,8 @@
 //! Ils servent quand l'environnement ne les donne pas : `BASE_URL`,
 //! `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS` gardent la
 //! priorité (voir `config::Config::load`). Ils sont lus au démarrage : après
-//! un changement, dashu se relance (`crate::restart`).
+//! un changement, dashu se relance (`crate::restart`). Seule exception : la
+//! liste des adresses autorisées, relue à chaque connexion (`AppState::is_allowed`).
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;

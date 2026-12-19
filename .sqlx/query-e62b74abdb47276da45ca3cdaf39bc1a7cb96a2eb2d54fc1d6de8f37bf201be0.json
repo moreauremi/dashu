@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id!\", l.organisation_id, o.nom AS ecole, l.max_par_jour\n           FROM organisation_liens l JOIN organisations o ON o.id = l.organisation_id\n           WHERE l.token_hash = ? AND l.revoked_at IS NULL AND l.expires_at > ?\n             AND o.closed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "organisation_id",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "ecole",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "max_par_jour",
+        "ordinal": 3,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e62b74abdb47276da45ca3cdaf39bc1a7cb96a2eb2d54fc1d6de8f37bf201be0"
+}

@@ -348,13 +348,14 @@ pub async fn envoyer_verification(
     now: i64,
     email: &str,
     ecole: Option<&str>,
+    origine: Option<jetons::Origine>,
 ) -> Result<(), Echec> {
     if !crate::instance::valid_email(email) {
         return Err(Echec::Invalide);
     }
     courrier.reserver(db, now, email).await?;
     let genre = jetons::Genre::InscriptionOrg;
-    let clair = jetons::creer(db, genre, email, None, now).await?;
+    let clair = jetons::creer(db, genre, email, None, origine, now).await?;
     let lien = format!("{base_url}/inscription/confirmer?t={clair}");
     let rendu = gabarits::verification(base_url, ecole, &lien, now + genre.duree());
     let (essais, resultat) = courrier.transmettre(email, rendu).await;

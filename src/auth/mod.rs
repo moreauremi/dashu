@@ -97,6 +97,15 @@ pub async fn login_page(
     render_login(&state, &session, "", error, notice, StatusCode::OK).await
 }
 
+/// Le jeton CSRF d'une page de formulaire sans compte connecté : il vit dans
+/// une session anonyme, qui expire vite.
+pub async fn csrf_anonyme(session: &Session) -> AppResult<String> {
+    if session.get::<String>(csrf::SESSION_KEY).await?.is_none() {
+        session.set_expiry(Some(Expiry::OnInactivity(Duration::hours(ANONYMOUS_HOURS))));
+    }
+    csrf::token(session).await
+}
+
 async fn render_login(
     state: &AppState,
     session: &Session,
@@ -105,11 +114,7 @@ async fn render_login(
     notice: Option<&str>,
     status: StatusCode,
 ) -> AppResult<Response> {
-    // Le formulaire a besoin d'un jeton CSRF, donc d'une session anonyme.
-    if session.get::<String>(csrf::SESSION_KEY).await?.is_none() {
-        session.set_expiry(Some(Expiry::OnInactivity(Duration::hours(ANONYMOUS_HOURS))));
-    }
-    let csrf = csrf::token(session).await?;
+    let csrf = csrf_anonyme(session).await?;
     let oauth_client = session
         .get::<crate::oauth::Pending>(crate::oauth::PENDING)
         .await?
@@ -149,7 +154,7 @@ pub async fn login(
 
     // La vérification tourne toujours, même pour un compte inconnu (voir password::verify).
     let password_ok = password::verify(form.password, stored_hash).await;
-    let allowed = state.config.is_allowed(&email);
+    let allowed = state.is_allowed(&email).await?;
 
     match user {
         Some(user) if password_ok && allowed => {
