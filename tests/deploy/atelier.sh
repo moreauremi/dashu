@@ -2789,7 +2789,8 @@ EOF
   chmod +x "$FAUX/incus" "$FAUX/curl" "$FAUX/ip" "$FAUX/id" "$P/installer-ci.sh" "$P/ci-pilote"
   # Un PC en français.
   installeur() { executer env LC_ALL=fr_FR.UTF-8 LANG=fr_FR.UTF-8 bash "$P/installer-ci.sh" "$@"; }
-  pilote() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" APP_ID=12345 bash "$P/ci-pilote" tour; }
+  printf 'MemTotal:       %d kB\nMemFree:  1 kB\n' $((128 * 1048576)) > "$T/meminfo-grand"
+  pilote() { executer env LC_ALL=fr_FR.UTF-8 MEMINFO="${MEMINFO_FX:-$T/meminfo-grand}" STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" APP_ID=12345 bash "$P/ci-pilote" tour; }
   nb() { grep -c -- "$1" "$2" 2> /dev/null || true; }
   machines() { find "$ST/vms" -name 'ci-job-*' | wc -l | tr -d ' '; }
   remise() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$EP"; }
@@ -3015,6 +3016,22 @@ EOF
   [ ! -e "$ST/vms/$nom" ] && [ ! -e "$ST/vms/ci-job-123-deadbeef" ] && [ -e "$ST/vms/build" ] || fail "pilote : machine trop vieille ou sans fiche gardée, ou build touché"
   pilote
   [ ! -e "$EP/$nom" ] || fail "pilote : l'inscription de la machine trop vieille n'est pas retirée"
+  # M3 : la réserve suit la mémoire du PC, de 1 à 5 machines.
+  for c in "16:1" "31:1" "39:2" "62:4" "68:5" "128:5" "1024:5"; do
+    remise
+    printf 'MemTotal:       %d kB\n' $((${c%%:*} * 1048576)) > "$T/meminfo-fx"
+    MEMINFO_FX="$T/meminfo-fx" pilote
+    attendu_code 0 "pilote, mémoire ${c%%:*} Gio"
+    [ "$(machines)" = "${c##*:}" ] || fail "pilote : $(machines) machine(s) pour ${c%%:*} Gio de mémoire, ${c##*:} attendue(s)"
+  done
+  remise
+  printf 'MemTotal:       n’importe quoi\n' > "$T/meminfo-fx"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 2 ] || fail "pilote : mémoire illisible : 2 machines attendues, $(machines)"
+  remise
+  MEMINFO_FX="$T/absent" pilote
+  [ "$(machines)" = 2 ] || fail "pilote : meminfo absent : 2 machines attendues, $(machines)"
+  ok "pilote : réserve = (mémoire du PC - 18 Gio) / 10 Gio, de 1 à 5 machines (16 Gio : 1, 39 : 2, 62 : 4, 68 et plus : 5) ; mémoire illisible : 2"
   ok "pilote : job fini, inscription retirée (réessai si GitHub refuse) et réserve refaite ; machine trop vieille ou sans fiche supprimée ; rien d'autre touché"
 
   # Un job qui empêche sa machine de s'éteindre : supprimée dès que GitHub voit le runner fini ou hors ligne.

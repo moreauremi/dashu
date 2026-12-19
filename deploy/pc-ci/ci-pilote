@@ -17,7 +17,7 @@
 #      connaît plus son runner (404 : job fini, mais la machine ne s'est pas
 #      éteinte), ou le voit hors ligne passé DEMARRAGE (job fini, machine
 #      redémarrée ou runner coupé) ; aussi si elle a plus de AGE_MAX ou pas de fiche ;
-#   3. tant qu'il y a moins de RESERVE machines : un runner « juste à temps »
+#   3. tant qu'il y a moins de « reserve » machines : un runner « juste à temps »
 #      (generate-jitconfig : un seul job, puis GitHub l'oublie), une machine
 #      neuve depuis l'image ci-base (--ephemeral, ACL ci-sortie, filtrage IP et
 #      MAC, plafonds, le cache Rust ci-deps en lecture seule s'il y en a un de prêt),
@@ -50,11 +50,15 @@ PREFIXE=ci-job-
 ETIQUETTE=pc-ci
 # L'ACL posée par installer-ci.sh (ci-sortie.yaml) : Internet en IPv4 seulement.
 ACL=ci-sortie
-# Machines à la fois (occupées ou prêtes), et plafonds de chacune.
-RESERVE=5
+# Machines à la fois (occupées ou prêtes) : au plus RESERVE_MAX, moins si la mémoire du PC ne suit pas
+# (reserve, plus bas). Plafonds de chacune :
+RESERVE_MAX=5
 CPU=5
 MEMOIRE=10GiB
 DISQUE=60GiB
+# De la mémoire du PC, il reste : l'hôte et le jeu de Rémi (8 Gio), la machine d'écriture du cache (10 Gio).
+MEMINFO="${MEMINFO:-/proc/meminfo}"
+MARGE_GIO=18
 # Au-delà, la machine est supprimée, même en plein job (il échoue : jamais vert).
 AGE_MAX=$((3 * 3600))
 # Le temps laissé à un runner neuf pour se montrer en ligne chez GitHub.
@@ -63,6 +67,23 @@ PAUSE=15
 PAUSE_ERREUR=60
 
 journal() { echo "ci-pilote : $*" >&2; }
+
+# reserve : (mémoire totale du PC - MARGE_GIO) / la mémoire d'une machine, entre 1 et RESERVE_MAX ;
+# 2 (l'ancienne valeur) si la mémoire est illisible. QEMU alloue à la demande : sans cette garde, 5 jobs
+# gourmands feraient tuer une machine, ou le jeu de Rémi, par l'OOM de l'hôte.
+reserve() {
+  local ko gio n
+  ko="$(awk '/^MemTotal:/ {print $2; exit}' "$MEMINFO" 2>/dev/null || true)"
+  if ! [[ "$ko" =~ ^[0-9]+$ ]]; then
+    echo 2
+    return
+  fi
+  gio=$((ko / 1048576))
+  n=$(((gio - MARGE_GIO) / ${MEMOIRE%GiB}))
+  [ "$n" -ge 1 ] || n=1
+  [ "$n" -le "$RESERVE_MAX" ] || n="$RESERVE_MAX"
+  echo "$n"
+}
 erreur() {
   journal "$1"
   exit 1
@@ -307,6 +328,7 @@ tour() {
   done <"$T/machines"
 
   # 3 : la réserve.
+  RESERVE="$(reserve)"
   while [ "$n" -lt "$RESERVE" ]; do
     creer || exit 1
     n=$((n + 1))
@@ -315,6 +337,7 @@ tour() {
 
 case "$#:${1:-}" in
   0:)
+    journal "réserve de $(reserve) machine(s) au plus (mémoire du PC : $(awk '/^MemTotal:/ {printf "%d Gio", $2 / 1048576}' "$MEMINFO" 2>/dev/null || true))"
     # Chaque tour est un processus neuf : set -e y joue pleinement.
     while :; do
       "$BASH" "$0" tour || sleep "$PAUSE_ERREUR"
