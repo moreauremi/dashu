@@ -2688,8 +2688,14 @@ case "$1" in
       cat > "$ST/acl-$4" ;;
     delete) rm -f "$ST/acl-$4" ;;
     esac ;;
-  launch) [ ! -e "$ST/launch-refuse" ] || exit 1
+  launch | init) [ ! -e "$ST/launch-refuse" ] || exit 1
     touch "$ST/vms/$3" ;;
+  start) ;;
+  # Le cache Rust : le pool du profil par défaut, les volumes (volumes.json), l'attache (une ligne par appel).
+  profile) echo default ;;
+  storage) cat "$ST/volumes.json" 2> /dev/null || echo '[]' ;;
+  config) [ ! -e "$ST/attache-refuse" ] || exit 1
+    echo "$4 $*" >> "$ST/attaches.log" ;;
   list) [ "${LC_ALL:-}" = C ] || exit 3
     ls "$ST/vms" | grep "^$6" || true ;;
   delete) shift
@@ -2924,7 +2930,7 @@ EOF
   pilote
   attendu_code 1 "pilote, clé illisible"
   contient "$SORTIE" "JWT impossible à signer" "pilote, clé illisible"
-  ! grep -q '^incus launch' "$ST/appels.log" || fail "pilote : machine lancée sans jeton valable"
+  ! grep -qE '^incus (launch|init) ' "$ST/appels.log" || fail "pilote : machine lancée sans jeton valable"
   # La clé de l'App (une vraie clé RSA d'essai) ; sa clé publique vérifie le JWT.
   openssl genrsa -out "$T/creds/github-app" 2048 2> /dev/null
   openssl rsa -in "$T/creds/github-app" -pubout -out "$T/app-pub.pem" 2> /dev/null
@@ -3059,6 +3065,70 @@ EOF
   contient "$SORTIE" "réponse illisible" "pilote, réponse piégée"
   [ "$(machines)" = 0 ] && [ -z "$(find "$EP" -name 'ci-job-*')" ] || fail "pilote : réponse refusée, rien ne devait être lancé ni noté"
   ok "pilote : box ou IPv6 joignables (machine supprimée avant tout job), GitHub qui refuse, réponse piégée : rien ne tourne"
+
+  # ======== Le cache Rust : toujours en lecture seule, le dernier volume prêt, rien d'autre.
+  # cache_ok <volume> : chaque machine de la réserve a reçu ce volume, et lui seul, en lecture
+  # seule, entre init et start ; rien d'autre n'a été attaché.
+  cache_ok() {
+    local f m i a st
+    [ -s "$ST/attaches.log" ] || return 1
+    for f in "$EP"/ci-job-*; do
+      m="${f##*/}"
+      [ "$(grep -c "^$m config device add $m deps disk pool=default source=$1 readonly=true\$" "$ST/attaches.log")" = 1 ] || return 1
+      i="$(grep -n "^incus init ci-base $m " "$ST/appels.log" | cut -d: -f1)"
+      a="$(grep -n "^incus config device add $m " "$ST/appels.log" | cut -d: -f1)"
+      st="$(grep -n "^incus start $m\$" "$ST/appels.log" | cut -d: -f1)"
+      { [ -n "$i" ] && [ -n "$a" ] && [ -n "$st" ] && [ "$i" -lt "$a" ] && [ "$a" -lt "$st" ]; } || return 1
+    done
+    [ "$(wc -l < "$ST/attaches.log")" = "$(find "$EP" -name 'ci-job-*' | wc -l)" ]
+  }
+  # Le dernier volume prêt (1797000002) est choisi ; ni un volume pas prêt (…003, plus récent), ni
+  # un nom hors du motif (machine d'écriture, nom de job), ni un volume qui n'est pas « custom ».
+  remise
+  cat > "$ST/volumes.json" << 'EOF'
+[{"name":"ci-deps-1797000001","type":"custom","config":{"user.ci.pret":"oui"},"used_by":[]},
+ {"name":"ci-deps-1797000002","type":"custom","config":{"user.ci.pret":"oui"},"used_by":["/1.0/instances/ci-job-1-aaaaaaaa"]},
+ {"name":"ci-deps-1797000003","type":"custom","config":{"user.ci.pret":"non"},"used_by":[]},
+ {"name":"ci-deps-1797000004","type":"custom","config":{},"used_by":[]},
+ {"name":"ci-deps-ecrit-1797000009-aaaaaaaa","type":"custom","config":{"user.ci.pret":"oui"},"used_by":[]},
+ {"name":"ci-job-1797000010-aaaaaaaa","type":"custom","config":{"user.ci.pret":"oui"},"used_by":[]},
+ {"name":"ci-deps-1797000011","type":"image","config":{"user.ci.pret":"oui"},"used_by":[]}]
+EOF
+  pilote
+  attendu_code 0 "pilote, cache Rust"
+  cache_ok ci-deps-1797000002 || fail "pilote : le dernier volume prêt, en lecture seule, entre init et start, sur chaque machine : $(cat "$ST/attaches.log" 2> /dev/null) $(grep -E 'config|init|start' "$ST/appels.log")"
+  # Mutation : sans readonly=true, l'assertion échoue (le test voit bien l'attache en écriture).
+  sed 's/ readonly=true//' "$P/ci-pilote" > "$P/ci-pilote-sans-lecture-seule"
+  cmp -s "$P/ci-pilote" "$P/ci-pilote-sans-lecture-seule" && fail "pilote : la mutation (retirer readonly=true) n'a rien changé"
+  remise
+  cat > "$ST/volumes.json" << 'EOF'
+[{"name":"ci-deps-1797000002","type":"custom","config":{"user.ci.pret":"oui"},"used_by":[]}]
+EOF
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" CREDENTIALS_DIRECTORY="$T/creds" APP_ID=12345 bash "$P/ci-pilote-sans-lecture-seule" tour
+  attendu_code 0 "pilote muté"
+  ! cache_ok ci-deps-1797000002 || fail "pilote : un volume attaché sans readonly=true passe le test (le test ne voit rien)"
+  grep -q ' deps disk pool=default source=ci-deps-1797000002$' "$ST/attaches.log" || fail "pilote muté : l'attache en écriture n'est pas visible : $(cat "$ST/attaches.log")"
+  rm -f "$P/ci-pilote-sans-lecture-seule"
+  # Aucun volume prêt, ou le pool illisible : la machine part sans cache (compilation à froid, comme avant).
+  for c in '[]' '[{"name":"ci-deps-1797000003","type":"custom","config":{"user.ci.pret":"non"},"used_by":[]}]'; do
+    remise
+    printf '%s\n' "$c" > "$ST/volumes.json"
+    pilote
+    attendu_code 0 "pilote sans volume prêt"
+    [ ! -s "$ST/attaches.log" ] && [ "$(nb '^incus start ci-job-' "$ST/appels.log")" = 2 ] || fail "pilote : sans volume prêt, 2 machines démarrées et aucune attache attendues"
+  done
+  # L'attache refusée (volume supprimé entre le choix et l'attache) : la machine part quand même, sans cache.
+  remise
+  printf '%s\n' '[{"name":"ci-deps-1797000002","type":"custom","config":{"user.ci.pret":"oui"},"used_by":[]}]' > "$ST/volumes.json"
+  touch "$ST/attache-refuse"
+  pilote
+  attendu_code 0 "pilote, attache refusée"
+  contient "$SORTIE" "non attaché : compilation à froid" "pilote, attache refusée"
+  [ "$(nb '^incus start ci-job-' "$ST/appels.log")" = 2 ] || fail "pilote : attache refusée, 2 machines devaient démarrer sans cache"
+  # Le pilote n'écrit jamais un volume : aucune création, aucun périphérique de disque hors de readonly=true.
+  ! grep -qE '^incus storage volume (create|set|delete|edit)' "$ST/appels.log" || fail "pilote : il ne crée ni ne modifie de volume"
+  ! grep -E '^incus config device (add|set|override)' "$ST/appels.log" | grep -vq ' readonly=true$' || fail "pilote : un périphérique ajouté sans readonly=true"
+  ok "pilote : le dernier volume ci-deps prêt attaché en lecture seule à chaque machine, entre init et start (mutation sans readonly=true détectée) ; volume pas prêt, nom hors motif ou autre type ignorés ; sans volume ou attache refusée, la machine part à froid"
 
   # ======== Le garde de chaque job : seule la branche v1 de moreauremi/dashu passe (push, workflow_dispatch, schedule).
   local r

@@ -20,7 +20,8 @@
 #   3. tant qu'il y a moins de RESERVE machines : un runner « juste à temps »
 #      (generate-jitconfig : un seul job, puis GitHub l'oublie), une machine
 #      neuve depuis l'image ci-base (--ephemeral, ACL ci-sortie, filtrage IP et
-#      MAC, plafonds), l'isolation prouvée (Internet en IPv4 oui ; la box et
+#      MAC, plafonds, le cache Rust ci-deps en lecture seule s'il y en a un de prêt),
+#      l'isolation prouvée (Internet en IPv4 oui ; la box et
 #      l'IPv6 non ; 10/8 : prouvé par installer-ci.sh), puis la
 #      configuration du runner posée par l'entrée standard d'incus.
 # Rien ne survit d'un job à l'autre : chaque job a sa machine, détruite après.
@@ -180,13 +181,37 @@ isolee() {
   fi
 }
 
+# Le cache Rust du PC (README, « Le cache Rust ») : le dernier volume bloc `ci-deps-<date>` marqué
+# prêt par ci-deps. Rien d'autre ne se choisit : ni un nom hors de ce motif, ni un volume non
+# prêt (écriture ratée ou en cours).
+VOLUME_RE='^ci-deps-[0-9]{10}$'
+
+# cache_deps <machine> : le volume prêt le plus récent, attaché en LECTURE SEULE (readonly=true :
+# Incus l'ouvre en O_RDONLY et QEMU le présente protégé en écriture, quoi que fasse le job, root
+# dans sa machine). Sans volume, ou si l'attache échoue, la machine part sans : compilation à froid.
+cache_deps() {
+  local nom="$1" pool vol
+  pool="$("$INCUS" profile device get default root pool </dev/null 2>/dev/null)" || pool=""
+  [[ "$pool" =~ ^[A-Za-z0-9._-]{1,63}$ ]] || return 0
+  vol="$("$INCUS" storage volume list "$pool" --format json </dev/null 2>/dev/null |
+    jq -r --arg re "$VOLUME_RE" '[.[] | select(.type == "custom" and (.name | test($re)) and .config["user.ci.pret"] == "oui")]
+      | sort_by(.name) | last | .name // empty' 2>/dev/null)" || vol=""
+  [[ "$vol" =~ $VOLUME_RE ]] || return 0
+  "$INCUS" config device add "$nom" deps disk "pool=$pool" "source=$vol" readonly=true </dev/null >/dev/null ||
+    journal "$nom : cache $vol non attaché : compilation à froid"
+}
+
 # lancer <machine> <configuration du runner> : 0 si le runner est parti. Chaque
 # étape est vérifiée ici (appelée dans un « if », set -e n'y joue pas).
 lancer() {
   local nom="$1" i
-  "$INCUS" launch "$IMAGE" "$nom" --vm --ephemeral -c "limits.cpu=$CPU" -c "limits.memory=$MEMOIRE" \
+  # init, le cache, puis start : le cache est attaché avant le premier démarrage (pas de profil :
+  # changer un profil modifie à chaud les machines en plein job).
+  "$INCUS" init "$IMAGE" "$nom" --vm --ephemeral -c "limits.cpu=$CPU" -c "limits.memory=$MEMOIRE" \
     -d "root,size=$DISQUE" -d "eth0,security.acls=$ACL" -d eth0,security.mac_filtering=true \
     -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true </dev/null >/dev/null || return 1
+  cache_deps "$nom"
+  "$INCUS" start "$nom" </dev/null >/dev/null || return 1
   for i in $(seq 1 60); do
     "$INCUS" exec "$nom" -- getent hosts deb.debian.org </dev/null >/dev/null 2>&1 && break
     [ "$i" -lt 60 ] || return 1
