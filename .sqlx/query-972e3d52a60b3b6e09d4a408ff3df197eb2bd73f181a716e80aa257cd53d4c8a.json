@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM users WHERE email = ?) AS \"pris!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "pris!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "972e3d52a60b3b6e09d4a408ff3df197eb2bd73f181a716e80aa257cd53d4c8a"
+}

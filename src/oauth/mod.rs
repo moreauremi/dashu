@@ -232,12 +232,23 @@ async fn signed_in(state: &AppState, session: &Session) -> AppResult<Option<(i64
     let Some(id) = session.get::<i64>(USER_ID).await? else {
         return Ok(None);
     };
-    let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = ?", id)
-        .fetch_optional(&state.db)
-        .await?;
-    Ok(email
-        .filter(|e| state.config.is_allowed(e))
-        .map(|email| (id, email)))
+    let Some(user) = sqlx::query!(
+        r#"SELECT email, organisation_id IS NOT NULL AS "organisation!: bool" FROM users WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    else {
+        return Ok(None);
+    };
+    // Pas de connecteur pour un compte d'organisation : la page n'existe pas.
+    if user.organisation {
+        return Err(AppError::NotFound);
+    }
+    Ok(state
+        .config
+        .is_allowed(&user.email)
+        .then_some((id, user.email)))
 }
 
 /// `GET /oauth/authorize` : vérifie la demande, la garde dans la session,

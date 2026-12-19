@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\",\n                      done_tasks, cal_start_hour, cal_end_hour, cal_week,\n                      trash_days, session_epoch,\n                      visite_vue_le IS NULL AS \"visite_a_voir!: bool\"\n               FROM users WHERE id = ?",
+  "query": "SELECT id AS \"id!\", email, theme,\n                      password_hash IS NOT NULL AS \"has_password!: bool\",\n                      google_sub IS NOT NULL AS \"google_linked!: bool\",\n                      mobile_tabs, first_name, last_name, avatar_color,\n                      avatar IS NOT NULL AS \"has_avatar!: bool\", avatar_version,\n                      ui_size, sidebar_floating AS \"sidebar_floating!: bool\",\n                      moment_space,\n                      reduce_motion AS \"reduce_motion!: bool\",\n                      launch_screen AS \"launch_screen!: bool\",\n                      note_width, note_font,\n                      spellcheck AS \"spellcheck!: bool\",\n                      done_tasks, cal_start_hour, cal_end_hour, cal_week,\n                      trash_days, session_epoch,\n                      visite_vue_le IS NULL AS \"visite_a_voir!: bool\",\n                      organisation_id, org_admin AS \"org_admin!: bool\",\n                      coalesce((SELECT o.closed_at IS NOT NULL FROM organisations o\n                                WHERE o.id = users.organisation_id), 0)\n                          AS \"organisation_fermee!: bool\"\n               FROM users WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -132,6 +132,21 @@
         "name": "visite_a_voir!: bool",
         "ordinal": 25,
         "type_info": "Integer"
+      },
+      {
+        "name": "organisation_id",
+        "ordinal": 26,
+        "type_info": "Integer"
+      },
+      {
+        "name": "org_admin!: bool",
+        "ordinal": 27,
+        "type_info": "Integer"
+      },
+      {
+        "name": "organisation_fermee!: bool",
+        "ordinal": 28,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -163,8 +178,11 @@
       false,
       false,
       false,
+      false,
+      true,
+      false,
       false
     ]
   },
-  "hash": "c3a82995feb58de9d383a4dee04d066a1d3afde4f548fb2a87de19ecfd32057a"
+  "hash": "9b0393b7056b3f4276533b487d99b187f98b975a1a4baa021ba0c2581d1e3615"
 }

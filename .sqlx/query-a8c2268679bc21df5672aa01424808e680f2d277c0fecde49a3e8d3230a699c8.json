@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE organisations SET closed_at = coalesce(closed_at, ?) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a8c2268679bc21df5672aa01424808e680f2d277c0fecde49a3e8d3230a699c8"
+}

@@ -55,8 +55,9 @@ pub struct TokenOwner {
 }
 
 /// Le compte d'un jeton présenté, s'il est valable : bonne forme, connu, pas
-/// expiré, compte toujours autorisé. `None` dans tous les autres cas, sans
-/// dire lequel.
+/// expiré, compte toujours autorisé et sans organisation (pas de jeton ni de
+/// connecteur pour un compte d'école, même créé avant son rattachement).
+/// `None` dans tous les autres cas, sans dire lequel.
 pub async fn authenticate(state: &AppState, presented: &str) -> AppResult<Option<TokenOwner>> {
     if !looks_like_token(presented) {
         return Ok(None);
@@ -66,7 +67,7 @@ pub async fn authenticate(state: &AppState, presented: &str) -> AppResult<Option
     let Some(row) = sqlx::query!(
         r#"SELECT t.id AS "id!", t.user_id, t.grant_id, t.name, t.last_used_at, u.email
            FROM access_tokens t JOIN users u ON u.id = t.user_id
-           WHERE t.token_hash = ? AND t.expires_at > ?"#,
+           WHERE t.token_hash = ? AND t.expires_at > ? AND u.organisation_id IS NULL"#,
         token_hash,
         now
     )

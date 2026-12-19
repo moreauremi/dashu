@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM users WHERE is_admin = 1) AS \"admin!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "admin!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6fbe60638c4453cedb0b8bb6f15a0e622d2503ad6832f9d712418bdac710b75d"
+}

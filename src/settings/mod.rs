@@ -268,11 +268,17 @@ async fn render(
     if section == "instance" && !admin {
         return Err(AppError::NotFound);
     }
+    // Connexions (jetons, connecteurs) : rien pour un compte d'organisation.
+    let organisation = ctx.user.organisation_id.is_some();
+    if section == "connexions" {
+        ctx.user.sans_organisation()?;
+    }
     // Toujours lues : leur nombre s'affiche sur le menu Espaces.
     let invitations = received_invitations(&state.db, ctx.user.id).await?;
     let menus = MENUS
         .iter()
         .filter(|m| m.slug != "instance" || admin)
+        .filter(|m| m.slug != "connexions" || !organisation)
         .map(|menu| MenuEntry {
             menu,
             badge: if menu.slug == "espaces" {

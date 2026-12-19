@@ -23,6 +23,7 @@ pub mod memoire;
 pub mod notes;
 pub mod oauth;
 pub mod onelife;
+pub mod organisations;
 pub mod portfolio;
 pub mod push;
 pub mod registry;

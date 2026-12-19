@@ -361,11 +361,24 @@ pub fn module_of_path(path: &str) -> Option<&'static str> {
 }
 
 /// Les lignes de `tool_grants` du compte : outils réservés accordés, outils
-/// `Tous` coupés (voir l'en-tête du module).
+/// `Tous` coupés (voir l'en-tête du module). Un compte d'organisation n'a
+/// jamais d'outil réservé (Mémoire, 1Life : ses données partiraient hors de
+/// ce que l'école a accepté), même avec une ligne posée à la main : c'est le
+/// seul endroit qui le décide (barre latérale, `/go`, pages, MCP, API).
 pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar!("SELECT tool FROM tool_grants WHERE user_id = ?", user_id)
-        .fetch_all(db)
-        .await
+    let rows = sqlx::query!(
+        r#"SELECT g.tool, u.organisation_id IS NOT NULL AS "organisation!: bool"
+           FROM tool_grants g JOIN users u ON u.id = g.user_id
+           WHERE g.user_id = ?"#,
+        user_id
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| !(r.organisation && get(&r.tool).is_none_or(|t| t.acces != Acces::Tous)))
+        .map(|r| r.tool)
+        .collect())
 }
 
 // ---------------------------------------------------------------------
@@ -392,22 +405,32 @@ fn reserved(id: &str) -> anyhow::Result<&'static Tool> {
     }
 }
 
-/// Numéro du compte qui porte cette adresse, ou un message d'erreur.
-async fn account(db: &SqlitePool, email: &str) -> anyhow::Result<i64> {
+/// Numéro du compte qui porte cette adresse, et s'il est d'une organisation,
+/// ou un message d'erreur.
+async fn account(db: &SqlitePool, email: &str) -> anyhow::Result<(i64, bool)> {
     // La colonne compare sans tenir compte des majuscules (COLLATE NOCASE).
     let email = email.trim();
-    sqlx::query_scalar!(r#"SELECT id AS "id!" FROM users WHERE email = ?"#, email)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(|| {
-            anyhow::anyhow!("aucun compte pour {email} : il doit s'être connecté une fois")
-        })
+    sqlx::query!(
+        r#"SELECT id AS "id!", organisation_id IS NOT NULL AS "organisation!: bool"
+           FROM users WHERE email = ?"#,
+        email
+    )
+    .fetch_optional(db)
+    .await?
+    .map(|r| (r.id, r.organisation))
+    .ok_or_else(|| anyhow::anyhow!("aucun compte pour {email} : il doit s'être connecté une fois"))
 }
 
 /// Autorise un compte à un outil réservé. Vrai s'il ne l'était pas déjà.
+/// Jamais un compte d'organisation (voir [`granted`]).
 pub async fn grant(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bool> {
     let tool = reserved(id)?;
-    let user = account(db, email).await?;
+    let (user, organisation) = account(db, email).await?;
+    if organisation {
+        anyhow::bail!(
+            "{email} est un compte d'organisation (école) : les outils réservés ne s'y accordent pas"
+        );
+    }
     Ok(put_row(db, user, tool.id).await?)
 }
 
@@ -474,7 +497,7 @@ pub async fn set_grant(db: &SqlitePool, user_id: i64, tool: &Tool, enabled: bool
 /// restent, pour une autorisation future.
 pub async fn revoke(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bool> {
     let tool = reserved(id)?;
-    let user = account(db, email).await?;
+    let (user, _) = account(db, email).await?;
     Ok(drop_row(db, user, tool.id).await?)
 }
 

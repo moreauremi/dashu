@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.tool, u.organisation_id IS NOT NULL AS \"organisation!: bool\"\n           FROM tool_grants g JOIN users u ON u.id = g.user_id\n           WHERE g.user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "tool",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "organisation!: bool",
+        "ordinal": 1,
+        "type_info": "Null"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "aaf6bbb5360ff12fc144347e5564afd490ad6e3002712d7eb76419851c181ff1"
+}

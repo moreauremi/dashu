@@ -100,11 +100,13 @@ pub async fn load(db: &SqlitePool, session_secret: &str) -> anyhow::Result<Store
     Ok(stored)
 }
 
-/// Le plus ancien compte devient administrateur s'il n'y en a aucun.
+/// Le plus ancien compte sans organisation devient administrateur s'il n'y
+/// en a aucun. Jamais un compte d'école : il verrait toutes les écoles (et
+/// la base le refuse, déclencheur `users_roles_upd` de 0052).
 pub async fn ensure_admin(db: impl SqliteExecutor<'_>) -> anyhow::Result<()> {
     sqlx::query!(
         "UPDATE users SET is_admin = 1
-         WHERE id = (SELECT MIN(id) FROM users)
+         WHERE id = (SELECT MIN(id) FROM users WHERE organisation_id IS NULL)
            AND NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 1)"
     )
     .execute(db)
@@ -213,16 +215,27 @@ pub async fn allow(
 }
 
 /// Remplace toute la liste des adresses autorisées de la base par celle-ci,
-/// en une transaction : tout ou rien.
-pub async fn replace_allowed_emails(db: &SqlitePool, emails: &[String]) -> sqlx::Result<()> {
+/// en une transaction : tout ou rien. Refusé s'il existe un compte
+/// d'organisation : la liste du fichier couperait l'accès de toute l'école.
+pub async fn replace_allowed_emails(db: &SqlitePool, emails: &[String]) -> anyhow::Result<()> {
     let mut tx = db.begin().await?;
+    let organisations = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM users WHERE organisation_id IS NOT NULL) AS "any!: bool""#
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if organisations {
+        anyhow::bail!(
+            "il existe des comptes d'organisation (école) : remplacer la liste des adresses couperait leur accès ; gère les adresses dans Réglages › Instance"
+        );
+    }
     sqlx::query!("DELETE FROM allowed_emails")
         .execute(&mut *tx)
         .await?;
     for email in emails {
         allow(&mut *tx, email, None).await?;
     }
-    tx.commit().await
+    Ok(tx.commit().await?)
 }
 
 /// `dashu allowed-emails from-env`, lancée par `dashu-compte basculer` :

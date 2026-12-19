@@ -22,7 +22,7 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use sqlx::{SqliteExecutor, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::time;
 use crate::web::AppError;
@@ -449,7 +449,9 @@ async fn change(
     cap: Option<i64>,
 ) -> Result<String, CommandError> {
     let before = account(db, default, email).await?;
-    write_cap(db, before.id, &before.email, before.own_cap, cap).await?;
+    let mut tx = db.begin().await?;
+    write_cap(&mut tx, before.id, &before.email, before.own_cap, cap).await?;
+    tx.commit().await?;
     let after = account(db, default, email).await?;
     tracing::info!(
         user_id = after.id,
@@ -483,19 +485,20 @@ async fn change(
     Ok(out)
 }
 
-/// La seule écriture de `users.quota_bytes`, avec sa ligne de journal, dans
-/// une même transaction.
-async fn write_cap(
-    db: &SqlitePool,
+/// La seule écriture de `users.quota_bytes`, avec sa ligne de journal. Dans
+/// la transaction de l'appelant (`dashu quota`, création d'un compte
+/// d'organisation) : une transaction à elle attendrait le verrou d'écriture
+/// de celle de l'appelant.
+pub(crate) async fn write_cap(
+    db: &mut SqliteConnection,
     user: i64,
     email: &str,
     before: Option<i64>,
     after: Option<i64>,
 ) -> sqlx::Result<()> {
     let now = time::now();
-    let mut tx = db.begin().await?;
     sqlx::query!("UPDATE users SET quota_bytes = ? WHERE id = ?", after, user)
-        .execute(&mut *tx)
+        .execute(&mut *db)
         .await?;
     sqlx::query!(
         "INSERT INTO quota_changes (email, before_bytes, after_bytes, changed_at) VALUES (?, ?, ?, ?)",
@@ -504,9 +507,9 @@ async fn write_cap(
         after,
         now
     )
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// Ce que les plafonds promettent, face à ce que le disque peut tenir.

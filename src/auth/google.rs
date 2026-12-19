@@ -229,10 +229,16 @@ pub async fn callback(
     // le compte Google doit porter la même adresse que le compte dashu. On le
     // vérifie avant toute écriture, pour ne pas créer un second compte.
     if let Some(current) = session.get::<i64>(USER_ID).await? {
-        let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = ?", current)
-            .fetch_optional(&state.db)
-            .await?;
-        if email.is_some_and(|email| email.eq_ignore_ascii_case(&identity.email)) {
+        let user = sqlx::query!(
+            r#"SELECT email, organisation_id IS NOT NULL AS "organisation!: bool"
+               FROM users WHERE id = ?"#,
+            current
+        )
+        .fetch_optional(&state.db)
+        .await?;
+        if user.as_ref().is_some_and(|u| u.organisation) {
+            set_flash(&session, "error", GOOGLE_ORGANISATION).await?;
+        } else if user.is_some_and(|u| u.email.eq_ignore_ascii_case(&identity.email)) {
             sqlx::query!(
                 "UPDATE users SET google_sub = ? WHERE id = ?",
                 identity.sub,
@@ -252,42 +258,60 @@ pub async fn callback(
         return Ok(see_other("/settings/compte"));
     }
 
-    let user_id = find_or_create_user(&state, &identity).await?;
+    // Compte d'organisation : même refus qu'une adresse hors liste.
+    let Some(user_id) = find_or_create_user(&state.db, &identity).await? else {
+        tracing::warn!("connexion Google refusée : compte d'organisation");
+        return Ok(see_other("/login?e=refuse"));
+    };
     sign_in(&state, &session, user_id).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))
 }
 
-/// Retrouve le compte dashu d'une identité Google, ou le crée.
+/// Refus de lier Google à un compte d'organisation (réglages).
+const GOOGLE_ORGANISATION: &str =
+    "La connexion avec Google n'est pas proposée pour un compte d'école : garde ton mot de passe.";
+
+/// Retrouve le compte dashu d'une identité Google, ou le crée. `None` pour
+/// un compte d'organisation : un seul chemin d'authentification pour eux, le
+/// mot de passe (ni liaison par l'adresse, ni connexion par Google).
 ///
 /// L'ordre compte : d'abord par identifiant Google (compte déjà lié), puis
 /// par email vérifié (premier passage par Google d'un compte créé avec un mot
 /// de passe : on le lie), sinon création.
-async fn find_or_create_user(state: &AppState, identity: &GoogleIdentity) -> AppResult<i64> {
-    if let Some(id) = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM users WHERE google_sub = ?"#,
+async fn find_or_create_user(
+    db: &sqlx::SqlitePool,
+    identity: &GoogleIdentity,
+) -> AppResult<Option<i64>> {
+    if let Some(found) = sqlx::query!(
+        r#"SELECT id AS "id!", organisation_id IS NOT NULL AS "organisation!: bool"
+           FROM users WHERE google_sub = ?"#,
         identity.sub
     )
-    .fetch_optional(&state.db)
+    .fetch_optional(db)
     .await?
     {
-        return Ok(id);
+        return Ok((!found.organisation).then_some(found.id));
     }
 
-    if let Some(id) = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM users WHERE email = ?"#,
+    if let Some(found) = sqlx::query!(
+        r#"SELECT id AS "id!", organisation_id IS NOT NULL AS "organisation!: bool"
+           FROM users WHERE email = ?"#,
         identity.email
     )
-    .fetch_optional(&state.db)
+    .fetch_optional(db)
     .await?
     {
+        if found.organisation {
+            return Ok(None);
+        }
         sqlx::query!(
             "UPDATE users SET google_sub = ? WHERE id = ?",
             identity.sub,
-            id
+            found.id
         )
-        .execute(&state.db)
+        .execute(db)
         .await?;
-        return Ok(id);
+        return Ok(Some(found.id));
     }
 
     let now = crate::time::now();
@@ -299,8 +323,66 @@ async fn find_or_create_user(state: &AppState, identity: &GoogleIdentity) -> App
         identity.sub,
         now
     )
-    .execute(&state.db)
+    .execute(db)
     .await?
     .last_insert_rowid();
-    Ok(id)
+    Ok(Some(id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn pas_de_google_pour_un_compte_d_organisation() {
+        let path = std::env::temp_dir().join(format!("dashu-google-org-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = crate::db::connect(&format!("sqlite://{}", path.display()))
+            .await
+            .unwrap();
+        for sql in [
+            "INSERT INTO organisations (id, nom, created_at) VALUES (1, 'École', 0)",
+            "INSERT INTO users (email, created_at, organisation_id) VALUES ('eleve@ecole.test', 0, 1)",
+            "INSERT INTO users (email, created_at) VALUES ('perso@example.test', 0)",
+        ] {
+            sqlx::query(sql).execute(&db).await.unwrap();
+        }
+        let identity = |email: &str, sub: &str| GoogleIdentity {
+            sub: sub.into(),
+            email: email.into(),
+        };
+        let linked = |email: &'static str| {
+            sqlx::query_scalar::<_, Option<String>>("SELECT google_sub FROM users WHERE email = ?")
+                .bind(email)
+                .fetch_one(&db)
+        };
+
+        // Par l'adresse : refusé, et rien n'est lié.
+        let found = find_or_create_user(&db, &identity("eleve@ecole.test", "g1"))
+            .await
+            .unwrap();
+        assert_eq!(found, None);
+        assert_eq!(linked("eleve@ecole.test").await.unwrap(), None);
+        // Par un identifiant Google déjà posé : refusé aussi.
+        sqlx::query("UPDATE users SET google_sub = 'g2' WHERE email = 'eleve@ecole.test'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let found = find_or_create_user(&db, &identity("autre@example.test", "g2"))
+            .await
+            .unwrap();
+        assert_eq!(found, None);
+        // Sans organisation : lié comme avant.
+        let found = find_or_create_user(&db, &identity("perso@example.test", "g3"))
+            .await
+            .unwrap();
+        assert!(found.is_some());
+        assert_eq!(
+            linked("perso@example.test").await.unwrap().as_deref(),
+            Some("g3")
+        );
+
+        db.close().await;
+        let _ = std::fs::remove_file(&path);
+    }
 }

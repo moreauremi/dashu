@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE users SET is_admin = 1\n         WHERE id = (SELECT MIN(id) FROM users WHERE organisation_id IS NULL)\n           AND NOT EXISTS (SELECT 1 FROM users WHERE is_admin = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "5ab97aa6e980d7b9a74a2c0ec581d2e8d300f962f56595140ff7fd922daa913c"
+}

@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.id AS \"id!\", o.nom, o.closed_at,\n                  (SELECT group_concat(domaine, ', ') FROM organisation_domaines d\n                    WHERE d.organisation_id = o.id) AS \"domaines?: String\",\n                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id) AS \"comptes!: i64\"\n           FROM organisations o ORDER BY o.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "nom",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "closed_at",
+        "ordinal": 2,
+        "type_info": "Integer"
+      },
+      {
+        "name": "domaines?: String",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "comptes!: i64",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "921185b164ad3d4915cbda56e6f606f1dded1d3181c0f7396a7c51c87df49142"
+}

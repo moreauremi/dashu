@@ -60,11 +60,21 @@ async fn migrate(options: &SqliteConnectOptions) -> anyhow::Result<()> {
         sqlx::query_as(r#"SELECT "table", rowid FROM pragma_foreign_key_check"#)
             .fetch_all(&mut conn)
             .await?;
+    // Isolement des organisations (0052) : aucun accès à un espace ne croise
+    // deux organisations. Les déclencheurs l'empêchent ; une ligne ici veut
+    // dire une base touchée à la main : on ne démarre pas dessus.
+    let crossed = crate::organisations::croisements(&mut conn).await?;
     conn.close().await?;
     if let Some((table, _)) = broken.first() {
         anyhow::bail!(
             "références cassées après les migrations : {} ligne(s), dont une dans {table}",
             broken.len()
+        );
+    }
+    if let Some((user, space)) = crossed.first() {
+        anyhow::bail!(
+            "isolement des organisations rompu : {} accès croisé(s), dont le compte {user} dans l'espace {space}",
+            crossed.len()
         );
     }
     Ok(())

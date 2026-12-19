@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM users WHERE organisation_id IS NOT NULL) AS \"any!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "any!: bool",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ba45a591f3b5acde36bef2dbe1e65ba9bb2fcf1b0b87828565ac86669316c0a7"
+}

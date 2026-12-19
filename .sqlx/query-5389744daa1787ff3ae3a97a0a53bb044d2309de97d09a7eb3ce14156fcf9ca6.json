@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM activite_jour WHERE jour < ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5389744daa1787ff3ae3a97a0a53bb044d2309de97d09a7eb3ce14156fcf9ca6"
+}

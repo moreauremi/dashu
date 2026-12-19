@@ -178,6 +178,25 @@ impl TestApp {
         app
     }
 
+    /// Comme [`TestApp::new`], avec ces adresses autorisées en plus (comptes
+    /// d'organisation : tests/integration/organisations.rs).
+    pub async fn with_emails(emails: &[&str]) -> Self {
+        let emails: Vec<String> = emails.iter().map(|e| e.to_string()).collect();
+        let app = Self::build_with(
+            Some(ApiConfig {
+                token: API_TOKEN.into(),
+                user_email: ALICE.into(),
+            }),
+            true,
+            None,
+            move |config| config.allowed_emails.extend(emails),
+        )
+        .await;
+        app.add_user(ALICE).await;
+        app.add_user(BOB).await;
+        app
+    }
+
     async fn with_ai_key(base: &str, key: Option<&str>) -> Self {
         let base = base.to_string();
         let key = key.map(String::from);

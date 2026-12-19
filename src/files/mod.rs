@@ -498,9 +498,14 @@ pub async fn list(
     let items = if searching {
         let found: Option<HashSet<i64>> = match &fts {
             Some(fts) => Some(
+                // Le filtre d'accès est aussi dans la requête : l'index ne rend
+                // jamais un fichier d'un espace que le compte ne voit pas.
                 sqlx::query_scalar!(
-                    r#"SELECT rowid AS "id!: i64" FROM files_fts WHERE files_fts MATCH ?"#,
-                    fts
+                    r#"SELECT rowid AS "id!: i64" FROM files_fts WHERE files_fts MATCH ?
+                         AND rowid IN (SELECT id FROM files WHERE space_id IN
+                                       (SELECT space_id FROM space_access WHERE user_id = ?))"#,
+                    fts,
+                    user
                 )
                 .fetch_all(&state.db)
                 .await?

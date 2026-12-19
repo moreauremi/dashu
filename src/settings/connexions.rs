@@ -186,6 +186,7 @@ pub async fn create(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<CreateForm>,
 ) -> AppResult<Response> {
+    ctx.user.sans_organisation()?;
     let user = ctx.user.id;
     let mut card = ConnexionsCard::load(&state, user).await?;
     let name = form.name.trim().to_string();
@@ -247,6 +248,7 @@ pub async fn revoke(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
+    ctx.user.sans_organisation()?;
     let user = ctx.user.id;
     let deleted = sqlx::query!(
         "DELETE FROM access_tokens WHERE id = ? AND user_id = ? AND grant_id IS NULL",
@@ -270,6 +272,7 @@ pub async fn revoke_grant(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
+    ctx.user.sans_organisation()?;
     let user = ctx.user.id;
     let deleted = sqlx::query!(
         "DELETE FROM oauth_grants WHERE id = ? AND user_id = ?",
@@ -289,6 +292,7 @@ pub async fn revoke_grant(
 /// `POST /settings/tokens/revoke-all` : coupe d'un coup tous les accès du
 /// compte, jetons et autorisations.
 pub async fn revoke_all(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    ctx.user.sans_organisation()?;
     let user = ctx.user.id;
     let grants = sqlx::query!("DELETE FROM oauth_grants WHERE user_id = ?", user)
         .execute(&state.db)

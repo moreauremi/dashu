@@ -102,10 +102,15 @@ fn hash(token: &str) -> String {
 }
 
 /// 404 si le fichier n'est pas au compte, ou pas encore rangé (onglet Outils).
+/// Dans l'espace d'un compte d'organisation, seuls l'auteur du fichier et le
+/// propriétaire de l'espace le publient par lien : pas un autre membre.
 async fn ensure_shareable(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
     sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM files WHERE id = ? AND expires_at IS NULL
-           AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
+        r#"SELECT f.id AS "id!" FROM files f
+           JOIN spaces s ON s.id = f.space_id JOIN users o ON o.id = s.user_id
+           WHERE f.id = ?1 AND f.expires_at IS NULL
+             AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2)
+             AND (o.organisation_id IS NULL OR f.user_id = ?2 OR s.user_id = ?2)"#,
         id,
         user
     )

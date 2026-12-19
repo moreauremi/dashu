@@ -18,6 +18,7 @@ pub mod url;
 use crate::AppState;
 use crate::auth::session::{ACTIVE_SPACE, Ctx, Shell};
 use crate::files;
+use crate::organisations::{self, INVITATION_NEUTRE};
 use crate::web::{self, AppError, AppResult, local_path, see_other};
 
 #[derive(Debug, Clone)]
@@ -1215,6 +1216,12 @@ pub struct InviteForm {
 /// Le propriétaire invite un compte existant, par son adresse. Rend le
 /// numéro de l'invitation et l'adresse, ou le refus (rien n'est créé). Aussi
 /// pour l'API.
+///
+/// Seul un compte de la même organisation que le propriétaire peut être
+/// invité (deux comptes sans organisation, comme avant). Pour un compte
+/// d'organisation, toute réponse qui dépend de l'existence de l'invité est
+/// [`INVITATION_NEUTRE`], réussite comprise, et les essais sont limités
+/// (`organisations::invitation_permise`) : pas de moyen de sonder l'école.
 pub(crate) async fn invite_to(
     state: &AppState,
     user_id: i64,
@@ -1241,16 +1248,30 @@ pub(crate) async fn invite_to(
             "Saisis l'adresse e-mail de la personne à inviter.".into()
         ));
     }
-    // Un compte, c'est quelqu'un qui s'est déjà connecté une fois ; son
-    // adresse doit aussi être encore autorisée.
-    let invited = sqlx::query_scalar!(r#"SELECT id AS "id!" FROM users WHERE email = ?"#, email)
-        .fetch_optional(&state.db)
-        .await?
-        .filter(|_| state.config.is_allowed(&email));
-    let Some(invited) = invited else {
-        return Ok(Err(format!(
+    let organisation = organisations::du_compte(&state.db, user_id).await?;
+    if organisation.is_some() && !organisations::invitation_permise(&state.db, user_id).await? {
+        return Ok(Err(organisations::INVITATIONS_EPUISEES.into()));
+    }
+    // Refus qui dirait si la personne a un compte : neutre dans une école.
+    let unknown = || match organisation {
+        Some(_) => INVITATION_NEUTRE.to_string(),
+        None => format!(
             "Aucun compte ne porte l'adresse {email} : la personne doit d'abord se connecter une fois."
-        )));
+        ),
+    };
+    // Un compte, c'est quelqu'un qui s'est déjà connecté une fois ; son
+    // adresse doit aussi être encore autorisée. Et il est de la même
+    // organisation que le propriétaire (NULL = NULL).
+    let invited = sqlx::query_scalar!(
+        r#"SELECT id AS "id!" FROM users WHERE email = ? AND organisation_id IS ?"#,
+        email,
+        organisation
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .filter(|_| state.config.is_allowed(&email));
+    let Some(invited) = invited else {
+        return Ok(Err(unknown()));
     };
     if invited == user_id {
         return Ok(Err("Tu es déjà le propriétaire de cet espace.".into()));
@@ -1263,7 +1284,10 @@ pub(crate) async fn invite_to(
     .fetch_optional(&state.db)
     .await?;
     if member.is_some() {
-        return Ok(Err(format!("{email} est déjà membre de cet espace.")));
+        return Ok(Err(match organisation {
+            Some(_) => INVITATION_NEUTRE.into(),
+            None => format!("{email} est déjà membre de cet espace."),
+        }));
     }
     let pending = sqlx::query_scalar!(
         r#"SELECT id AS "id!: i64" FROM space_invitations WHERE space_id = ? AND user_id = ?"#,
@@ -1273,7 +1297,10 @@ pub(crate) async fn invite_to(
     .fetch_optional(&state.db)
     .await?;
     if pending.is_some() {
-        return Ok(Err(format!("{email} a déjà une invitation en attente.")));
+        return Ok(Err(match organisation {
+            Some(_) => INVITATION_NEUTRE.into(),
+            None => format!("{email} a déjà une invitation en attente."),
+        }));
     }
 
     let now = crate::time::now();
@@ -1285,9 +1312,13 @@ pub(crate) async fn invite_to(
         now
     )
     .execute(&state.db)
-    .await?
-    .last_insert_rowid();
-    Ok(Ok((invitation, email)))
+    .await;
+    match invitation {
+        Ok(done) => Ok(Ok((done.last_insert_rowid(), email))),
+        // La base refuse un croisement d'organisations (0052) : refus ordinaire.
+        Err(error) if organisations::refus_de_la_base(&error) => Ok(Err(unknown())),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// `POST /settings/spaces/{id}/invitations` : le propriétaire invite un
@@ -1300,6 +1331,11 @@ pub async fn invite(
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
     match invite_to(&state, ctx.user.id, space, &form.email).await? {
+        // Compte d'organisation : la même réponse, invitation faite ou non.
+        Err(message) if message == INVITATION_NEUTRE => {
+            ctx.flash_ok(message).await?;
+            Ok(see_other(&members_url(id)))
+        }
         Ok((invitation, email)) => {
             let invited = sqlx::query_scalar!(
                 "SELECT user_id FROM space_invitations WHERE id = ?",
@@ -1323,8 +1359,12 @@ pub async fn invite(
                     },
                 );
             }
-            ctx.flash_ok(format!("Invitation envoyée à {email}"))
-                .await?;
+            if ctx.user.organisation_id.is_some() {
+                ctx.flash_ok(INVITATION_NEUTRE).await?;
+            } else {
+                ctx.flash_ok(format!("Invitation envoyée à {email}"))
+                    .await?;
+            }
             Ok(see_other(&members_url(id)))
         }
         // Perso n'a pas de page Membres : le message s'affiche dans les réglages.
@@ -1468,7 +1508,7 @@ pub(crate) async fn accept_for(
     .await?;
     let slug = joined_slug(&invitation.slug, &taken);
     let now = crate::time::now();
-    sqlx::query!(
+    let joined = sqlx::query!(
         "INSERT INTO space_members (space_id, user_id, slug, position, joined_at)
          VALUES (?1, ?2, ?3,
                  (SELECT coalesce(max(p), -1) + 1 FROM (
@@ -1481,7 +1521,19 @@ pub(crate) async fn accept_for(
         now
     )
     .execute(&mut *tx)
-    .await?;
+    .await;
+    if let Err(error) = joined {
+        if !organisations::refus_de_la_base(&error) {
+            return Err(error.into());
+        }
+        // Invitation d'avant un changement d'organisation : la base refuse
+        // (0052) ; elle ne vaut plus rien, on la retire.
+        tx.rollback().await?;
+        sqlx::query!("DELETE FROM space_invitations WHERE id = ?", inv)
+            .execute(db)
+            .await?;
+        return Ok(Err("Cette invitation n'est plus valable.".into()));
+    }
     sqlx::query!("DELETE FROM space_invitations WHERE id = ?", inv)
         .execute(&mut *tx)
         .await?;

@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\" FROM users WHERE google_sub = ?",
+  "query": "SELECT organisation_id FROM users WHERE id = ?",
   "describe": {
     "columns": [
       {
-        "name": "id!",
+        "name": "organisation_id",
         "ordinal": 0,
         "type_info": "Integer"
       }
@@ -16,5 +16,5 @@
       true
     ]
   },
-  "hash": "e8f7916d7d3d22bda1b75d3435bf7f9174567e74386c14b7edfac31f25a58f9a"
+  "hash": "9cb74651c1af8f3d9c1bba8699ed080e8b12bbabcd0b8879ce8c37d127f6d3f4"
 }

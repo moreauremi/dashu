@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT rowid AS \"id!: i64\" FROM files_fts WHERE files_fts MATCH ?",
+  "query": "SELECT id AS \"id!\" FROM users WHERE organisation_id = ? ORDER BY org_admin, id",
   "describe": {
     "columns": [
       {
-        "name": "id!: i64",
+        "name": "id!",
         "ordinal": 0,
         "type_info": "Integer"
       }
@@ -13,8 +13,8 @@
       "Right": 1
     },
     "nullable": [
-      false
+      true
     ]
   },
-  "hash": "028a521be810e7b51bcf1aac0dd8b2afe32d42bd8af9b325babb074c1e4f1d7c"
+  "hash": "2fafe28f93ee5117ad16143b7c5588063976976aeb78be475f39180d8cebc56c"
 }

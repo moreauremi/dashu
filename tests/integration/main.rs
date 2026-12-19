@@ -53,6 +53,7 @@ mod notes_direct;
 mod notes_telechargement;
 mod notifications;
 mod oauth;
+mod organisations;
 mod outil_1life;
 mod outil_1life_audit;
 mod outil_1life_clients;

@@ -182,13 +182,18 @@ fn installe(state: &AppState, id: &str) -> bool {
 async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
     let rows = registry::granted(&state.db, user_id).await?;
     let has = |t: &Tool| rows.iter().any(|g| g == t.id);
+    // Pas d'interrupteur de la mémoire pour un compte d'organisation : elle
+    // lui est fermée (voir `registry::granted`).
+    let organisation = crate::organisations::du_compte(&state.db, user_id)
+        .await?
+        .is_some();
     Ok(registry::TOOLS
         .iter()
         .filter(|t| t.maskable && installe(state, t.id))
         .filter_map(|tool| {
             let etat = match tool.acces {
                 // Ouverte : sa ligne est l'autorisation que le compte s'est donnée.
-                Acces::Autorises if tool.id == "memoire" && ouverte(state) => {
+                Acces::Autorises if tool.id == "memoire" && ouverte(state) && !organisation => {
                     if has(tool) {
                         EtatCompte::Actif
                     } else {
@@ -240,7 +245,8 @@ pub struct ModuleForm {
 /// `POST /settings/modules/{id}` : active (`actif=1`) ou coupe un module pour
 /// tout le compte. 404 pour tout ce qui n'a pas d'interrupteur : module
 /// inconnu, `Autorises` ou `Admin` (aucune requête ne les accorde, sauf la
-/// mémoire ouverte à tous), accueil, module non installé.
+/// mémoire ouverte à tous, jamais à un compte d'organisation), accueil,
+/// module non installé.
 pub async fn set(
     ctx: Ctx,
     State(state): State<AppState>,
@@ -250,7 +256,10 @@ pub async fn set(
 ) -> AppResult<Response> {
     let tool = registry::get(&id)
         .filter(|t| t.maskable && installe(&state, t.id))
-        .filter(|t| t.acces == Acces::Tous || (t.id == "memoire" && ouverte(&state)))
+        .filter(|t| {
+            t.acces == Acces::Tous
+                || (t.id == "memoire" && ouverte(&state) && ctx.user.organisation_id.is_none())
+        })
         .ok_or(AppError::NotFound)?;
     let actif = form.actif.is_some();
     if tool.acces == Acces::Tous {

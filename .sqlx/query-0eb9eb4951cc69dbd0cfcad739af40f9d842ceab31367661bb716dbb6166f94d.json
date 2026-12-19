@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO organisation_domaines (organisation_id, domaine) VALUES (?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0eb9eb4951cc69dbd0cfcad739af40f9d842ceab31367661bb716dbb6166f94d"
+}

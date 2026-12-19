@@ -1,0 +1,77 @@
+# Garde des requêtes sur les comptes (spec du pilote v3, B3), vérifiée par
+# tests/integration/organisations.rs (garde_des_requetes_sur_les_comptes).
+#
+# « sqlx <empreinte> » : une requête vérifiée à la compilation (.sqlx/) qui lit
+# la table users, avec la raison pour laquelle elle ne mélange pas deux
+# organisations. « dynamique <fichier> <n> » : le nombre de requêtes sans macro
+# du fichier (hors src/memoire), relues à la main.
+#
+# Une requête ajoutée ou modifiée change d'empreinte et fait échouer le test :
+# la relire, puis écrire sa ligne et sa raison ici.
+
+sqlx 07bfdd009f4887f1b4c159626bf9bbd354ece54b0f263e29b325baf61ac41cd8 : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
+sqlx 0a3ab49b19aa56a2122ba7375a54b92de5d304a36adc159433ad40bd23488e81 : le compte connecté lui-même (id de la session)
+sqlx 0a6a09cf762d8f9142215263451c3b4350908e219ae728cf23dffa2a3993cd10 : rôle du compte connecté ; is_admin est toujours 0 dans une école (déclencheurs des rôles, 0052)
+sqlx 0f13e81f01acdfd21aeb1378a859fa6a3b78f95def12fa7f92e06c99b24bbd9b : corbeille : auteur d'une suppression dans un espace où le compte a accès, donc de la même organisation (déclencheurs 0052)
+sqlx 197dbc1debd9b3d578d6be4cd4d4c1b2cfbb89b97948a8850a516d21e572a526 : consentement OAuth du compte connecté ; refusé (404) à un compte d'organisation dans signed_in
+sqlx 263f477f753e4c6f151373be517655a44ca433a8fb847ab88c756fbeec7ffa37 : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
+sqlx 2eaffef50220755ff3f5776cee2a94f3b52e696b5d7857fad065014d6ec49a55 : invitations reçues : l'invitant est de la même organisation (space_invitations_meme_org)
+sqlx 2fafe28f93ee5117ad16143b7c5588063976976aeb78be475f39180d8cebc56c : console organisation fermer (Rémi) : les comptes de l'organisation fermée
+sqlx 34a07f294e3e545523f12fbda7d0a2f897cf26b722622e5f7e6198689638f87e : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
+sqlx 37e207d9f56c71b635a12fcb3882392c84cc9a30b16b20f06fbf1e02df94e186 : API_USER_EMAIL (compte de l'API d'environnement) ; ApiUser::load refuse un compte d'organisation (401)
+sqlx 472021c3edbcb02d197a8a6e250bd3b50e4eeb8ccec96e3f3dab0b1aebe85520 : rafraîchissement OAuth : un compte d'organisation n'obtient jamais d'autorisation (consentement 404), et ApiUser::load le refuse
+sqlx 48652be5a0bcb634a7fdadcbeb5e14ef0e7d0a7bf988e036518e98bdbcd22540 : page Instance : administrateur d'installation seulement (jamais un compte d'école)
+sqlx 57c83b6a6482a9a0c853340568a6a3e91bdcab1a73c8bd57434f26abe8db0910 : le compte supprimé lui-même
+sqlx 5ab97aa6e980d7b9a74a2c0ec581d2e8d300f962f56595140ff7fd922daa913c : ensure_admin : jamais un compte d'organisation (organisation_id IS NULL)
+sqlx 659e6accfcc20e2fa2200c99d37af9572c83ed5f1de570e26e76fcaf15800eec : photo du compte connecté lui-même
+sqlx 69c9c6a7220bf545801e3acd3db456796138bf8c625d94005f27be71c34d588f : existence d'un compte (premier lancement), aucune donnée rendue
+sqlx 6da46b65926e13c6c14fda232f56835ba944b628fb3175540283f4833313a1d1 : connexion Google : refusée à un compte d'organisation (C3)
+sqlx 6df26fa8d0d4e3a75f870433261b41268f874b87b5891e4a3761a3f32440b417 : le compte connecté lui-même (consentement OAuth, liaison Google) : refusé à un compte d'organisation
+sqlx 6fbe60638c4453cedb0b8bb6f15a0e622d2503ad6832f9d712418bdac710b75d : console organisation creer : un administrateur d'installation existe-t-il
+sqlx 766ef3051c3186e202b62c1b290425acee67342ac4d2d20af058b7b1dad90702 : réglages du compte de l'API lui-même
+sqlx 76cb4466c6b0837c3d4e7b532edd5c240e039df54dd20db5ee29722fb4a867ca : le compte de la session
+sqlx 7ae4300a51d2a6ddbcd6a2166b6f3e9dcec964872c0325d67eec6366950b4785 : connexion par mot de passe, chaque compte par son adresse ; organisation fermée refusée par Ctx à la requête suivante
+sqlx 821e14855bb422efb5b27e9b20182491471a5b94ed4161f77b849a565e8ed5c9 : corbeille : durée de conservation du propriétaire d'un espace auquel le compte a accès
+sqlx 921185b164ad3d4915cbda56e6f606f1dded1d3181c0f7396a7c51c87df49142 : console organisation lister (Rémi)
+sqlx 972e3d52a60b3b6e09d4a408ff3df197eb2bd73f181a716e80aa257cd53d4c8a : console organisation creer : l'adresse a-t-elle déjà un compte
+sqlx 9a91c83b9889192afe773f34913a7644c5906e9f275aba53598deb8c13f9ca1c : console dashu quota (Rémi)
+sqlx 9b0393b7056b3f4276533b487d99b187f98b975a1a4baa021ba0c2581d1e3615 : Ctx : le compte de la session, avec organisation_id, org_admin et organisation fermée (C5)
+sqlx 9b0f8c6ef0fabb77d6cf57e3565ab1250d08fefcb963efc0e121dcab7b01c487 : jetons d'API : AND u.organisation_id IS NULL (C1)
+sqlx 9cb74651c1af8f3d9c1bba8699ed080e8b12bbabcd0b8879ce8c37d127f6d3f4 : organisation du compte lui-même (organisations::du_compte)
+sqlx a2c9ac302ae0af67439ec1ef85bd18edd44722faf94ea2c9898756edfb487183 : membres d'un espace : même organisation que le propriétaire (déclencheurs 0052)
+sqlx a366ada8530c86b6fc740714129a5accef68f9337638f5eb358980328ba08c65 : le compte supprimé lui-même
+sqlx a9a3ff2ddb828ef39b9b85993f2a506cdac317965672287f7a45801ea2e128b1 : administrateur d'installation (jamais un compte d'école)
+sqlx aaf6bbb5360ff12fc144347e5564afd490ad6e3002712d7eb76419851c181ff1 : outils du compte lui-même ; les réservés sont retirés à un compte d'organisation (B2)
+sqlx ad93e53a1b5ad7d14365e7200c4e77bbe12d43fb35db6f0296f2a07845997e5c : propriétaire d'un espace auquel le compte a accès : même organisation (déclencheurs 0052)
+sqlx afa6da03c3f0f31edd39dba2c114ce4e4dd3b80b014745af0d1e06dc5a1bcebc : réglage de notification du compte notifié (invité ou membre : même organisation)
+sqlx b7831524cb4e52f2970f12032e90bab3c53effb879bf95592e52372ca8e857b0 : le compte connecté lui-même
+sqlx ba45a591f3b5acde36bef2dbe1e65ba9bb2fcf1b0b87828565ac86669316c0a7 : allowed-emails from-env : refusé s'il existe des comptes d'organisation (R5)
+sqlx c17fd85c018638ecdcf0b374f50cf2160f36b080cbac9576b8ceb7d9456bf5b8 : console dashu quota et page Instance (Rémi) : voit tous les comptes, écoles comprises
+sqlx c7c84f724c389532e45db2fa7f5be8afb177cf9b861888a7123a4ec379642ee8 : place utilisée par le compte lui-même
+sqlx c8946c3cb73d2a3ff6340508258400ce6b13e89d47a0e79d2f641b8af7334b25 : suppression du compte lui-même, ou fermeture d'organisation par la console
+sqlx c918fee353e1de197814afe023388d7cff8f492ac497d1345ccac4bbd434f629 : invitations d'un espace : même organisation que le propriétaire (space_invitations_meme_org)
+sqlx cef59aa3daa17f4ee4538c6332d89d4893cd083456d2d051122dcdbc08e18fa3 : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
+sqlx d02c3ac568f2db0bf9139f339916c29e3d9133002ba8ba77e959a1b67fe5ab59 : console dashu tools (Rémi)
+sqlx d446aa04c0b3ffe18b1dd6f48241879ae3a3432c03afd8df84db0bc81ab834f6 : connexion Google par l'adresse (refusée à un compte d'organisation, C3) et console dashu tools grant (refusé, B2)
+sqlx e66d6793cc9c81da0ea964b9d252b8f9e4fc4c9a00f03b738f18adc1a8cc31d5 : page Instance (Rémi) : total des plafonds
+sqlx e990982090be621d05a0a6ccd422238cdc492972779c435e2cd062fc684c9547 : le compte connecté lui-même
+sqlx f63a961d9bc13356e4dbc579175a3fc6e3238291b3790cf392aba0c5dddf708e : page Instance (Rémi) : voit tous les comptes, écoles comprises
+sqlx f86c5158796910157fb1ad03b1dfec4663ecc9d98fdca162f88f7bb415048c17 : partage par lien : dans un espace d'organisation, l'auteur ou le propriétaire seulement (C10)
+sqlx fa73fe3d7487775edcfe9690f91cd10e1fc0c9b55b0a436658e02cc071ad07e5 : rappels : chaque compte pour lui-même
+sqlx fbca9fc98fee70c999cd2842c69e6724f259ec4edcfdcd1ac221233036640ed3 : réglages de notification du compte lui-même
+sqlx fd375e0994b73ec87cb13bbff6e9e3e72f242007697dbca2e17398bfc7d56444 : invitation dans un espace : seulement un compte de la même organisation que le propriétaire (G1)
+sqlx fe8311ba6c58bb50bc9c6d795cc1fa5fd30a3434c56ba68b7c37665dd67f78d3 : le compte connecté lui-même (consentement OAuth, liaison Google) : refusé à un compte d'organisation
+
+dynamique src/auth/google.rs 3 : test unitaire de C3 (base jetable)
+dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
+dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
+dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
+dynamique src/demo/seed.rs 6 : démo (feature demo), base jetable
+dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
+dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
+dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
+dynamique src/notes/cle.rs 7 : console de chiffrement des notes (Rémi), aucune donnée rendue à un compte
+dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
+dynamique src/organisations.rs 1 : l'invariant CROISEMENTS lui-même
+dynamique src/push/quota.rs 3 : push_sent filtré par user_id
+dynamique src/trash/mod.rs 1 : corbeille : restauration dans un espace déjà vérifié

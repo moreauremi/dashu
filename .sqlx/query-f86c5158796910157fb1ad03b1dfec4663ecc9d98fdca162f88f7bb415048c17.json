@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!\" FROM files f\n           JOIN spaces s ON s.id = f.space_id JOIN users o ON o.id = s.user_id\n           WHERE f.id = ?1 AND f.expires_at IS NULL\n             AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2)\n             AND (o.organisation_id IS NULL OR f.user_id = ?2 OR s.user_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f86c5158796910157fb1ad03b1dfec4663ecc9d98fdca162f88f7bb415048c17"
+}

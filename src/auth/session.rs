@@ -84,9 +84,26 @@ pub struct User {
     pub session_epoch: i64,
     /// La visite guidée n'a pas encore été terminée ni passée.
     pub visite_a_voir: bool,
+    /// Organisation (école) du compte, `None` sans organisation. Relue en
+    /// base à chaque requête, jamais gardée dans la session : une sortie ou
+    /// une clôture vaut dès la requête suivante.
+    pub organisation_id: Option<i64>,
+    /// Administrateur d'école : jamais administrateur d'installation.
+    pub org_admin: bool,
+    /// Son organisation est fermée : la session ne vaut plus rien.
+    pub organisation_fermee: bool,
 }
 
 impl User {
+    /// 404 pour un compte d'organisation : ce qui n'existe pas pour lui
+    /// (jetons d'API, connecteurs).
+    pub fn sans_organisation(&self) -> AppResult<()> {
+        match self.organisation_id {
+            Some(_) => Err(AppError::NotFound),
+            None => Ok(()),
+        }
+    }
+
     /// « Prénom Nom », ou l'email tant que le profil est vide.
     pub fn display_name(&self) -> String {
         let name = format!("{} {}", self.first_name, self.last_name);
@@ -402,7 +419,11 @@ impl FromRequestParts<AppState> for Ctx {
                       spellcheck AS "spellcheck!: bool",
                       done_tasks, cal_start_hour, cal_end_hour, cal_week,
                       trash_days, session_epoch,
-                      visite_vue_le IS NULL AS "visite_a_voir!: bool"
+                      visite_vue_le IS NULL AS "visite_a_voir!: bool",
+                      organisation_id, org_admin AS "org_admin!: bool",
+                      coalesce((SELECT o.closed_at IS NOT NULL FROM organisations o
+                                WHERE o.id = users.organisation_id), 0)
+                          AS "organisation_fermee!: bool"
                FROM users WHERE id = ?"#,
             user_id
         )
@@ -410,10 +431,11 @@ impl FromRequestParts<AppState> for Ctx {
         .await
         .map_err(|e| internal(e.into()))?;
 
-        // Compte supprimé, ou email retiré de ALLOWED_EMAILS : la session ne
-        // vaut plus rien, même si son cookie est encore valide.
+        // Compte supprimé, email retiré de ALLOWED_EMAILS, ou organisation
+        // fermée : la session ne vaut plus rien, même si son cookie est
+        // encore valide.
         let mut user = match user {
-            Some(user) if state.config.is_allowed(&user.email) => user,
+            Some(user) if state.config.is_allowed(&user.email) && !user.organisation_fermee => user,
             _ => {
                 let _ = session.flush().await;
                 return Err(login_redirect(parts));

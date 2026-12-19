@@ -80,6 +80,19 @@ pub async fn touch(state: &AppState, session_id: &str, user: i64, user_agent: &s
     if let Err(error) = result {
         tracing::warn!("appareils : session non notée ({error})");
     }
+    // Jour d'activité du compte (indicateurs du pilote) : une ligne par jour,
+    // au même rythme que la session, sans rien de ce qu'il fait.
+    let jour = now / 86_400;
+    let result = sqlx::query!(
+        "INSERT OR IGNORE INTO activite_jour (user_id, jour) VALUES (?, ?)",
+        user,
+        jour
+    )
+    .execute(&state.db)
+    .await;
+    if let Err(error) = result {
+        tracing::warn!("appareils : jour d'activité non noté ({error})");
+    }
 }
 
 /// « iPhone · Safari », d'après le User-Agent.
@@ -243,6 +256,11 @@ pub async fn revoke_others(ctx: Ctx, State(state): State<AppState>) -> AppResult
 /// Efface les lignes des sessions disparues (expirées, déconnectées).
 pub async fn prune(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
     sqlx::query!("DELETE FROM user_sessions WHERE session_id NOT IN (SELECT id FROM sessions)")
+        .execute(db)
+        .await?;
+    // Jours d'activité : rien au-delà de 90 jours (minimisation, RGPD).
+    let oldest = time::now() / 86_400 - crate::organisations::ACTIVITE_JOURS;
+    sqlx::query!("DELETE FROM activite_jour WHERE jour < ?", oldest)
         .execute(db)
         .await?;
     Ok(())

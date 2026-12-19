@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT tool FROM tool_grants WHERE user_id = ?",
+  "query": "SELECT nom FROM organisations WHERE id = ?",
   "describe": {
     "columns": [
       {
-        "name": "tool",
+        "name": "nom",
         "ordinal": 0,
         "type_info": "Text"
       }
@@ -16,5 +16,5 @@
       false
     ]
   },
-  "hash": "4cb049fd15797f73a9d8ede2f4594f8ad594a1417af9d898553867143781300c"
+  "hash": "3fe43766285ba925f866a37d0fe107a2790a5baa6eb9ff532045e2e052638399"
 }

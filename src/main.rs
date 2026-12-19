@@ -10,6 +10,7 @@
 //!   dashu version [--options]    version et commit du binaire (lus par dashu-update) ; options compilées
 //!   dashu tools list|grant|revoke   accès aux outils réservés (voir src/registry.rs)
 //!   dashu allowed-emails from-env   range ALLOWED_EMAILS dans la base (voir src/instance.rs)
+//!   dashu organisation creer|lister|fermer   organisations du pilote (voir src/organisations.rs)
 //!   dashu memoire …              mémoire commune de Claude (voir src/memoire)
 //!   dashu validation …           relais des validations de mise à jour (voir src/validation)
 //!   dashu demo-export <dossier>  démo statique (feature `demo`, voir src/demo)
@@ -62,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
         ["tools", "grant", email, tool] => tools_grant(email, tool, true).await,
         ["tools", "revoke", email, tool] => tools_grant(email, tool, false).await,
         ["allowed-emails", "from-env"] => allowed_emails_from_env().await,
+        ["organisation", rest @ ..] => dashu::organisations::cli(rest).await,
         #[cfg(feature = "demo")]
         ["demo-export", out] => dashu::demo::export(std::path::Path::new(out), "/demo").await,
         #[cfg(feature = "demo")]
@@ -98,6 +100,9 @@ async fn main() -> anyhow::Result<()> {
   dashu tools grant <email> <outil>    autorise un compte à un outil réservé
   dashu tools revoke <email> <outil>   retire cette autorisation
   dashu allowed-emails from-env   recopie ALLOWED_EMAILS dans la base (dashu-compte basculer)
+  dashu organisation creer <nom> <domaine> <adresse>   organisation du pilote et son administrateur d'école
+  dashu organisation lister    organisations, domaines, comptes
+  dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)

@@ -5,14 +5,14 @@ use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
+pub(crate) const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 const RESOURCE: &str = "http://localhost:3000/mcp";
 /// Exemple de la RFC 7636 (annexe B) : le secret PKCE et son empreinte.
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+pub(crate) const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
 /// Enregistre une application, comme le fait Claude.
-async fn register(app: &TestApp, redirect: &str) -> String {
+pub(crate) async fn register(app: &TestApp, redirect: &str) -> String {
     let (status, body) = app
         .api(
             Method::POST,
@@ -32,7 +32,7 @@ async fn register(app: &TestApp, redirect: &str) -> String {
     body["client_id"].as_str().unwrap().to_string()
 }
 
-fn authorize_url(client_id: &str, redirect: &str, challenge: &str) -> String {
+pub(crate) fn authorize_url(client_id: &str, redirect: &str, challenge: &str) -> String {
     let query: String = form_urlencoded::Serializer::new(String::new())
         .append_pair("response_type", "code")
         .append_pair("client_id", client_id)

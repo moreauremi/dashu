@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id!\", t.user_id, t.grant_id, t.name, t.last_used_at, u.email\n           FROM access_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = ? AND t.expires_at > ?",
+  "query": "SELECT t.id AS \"id!\", t.user_id, t.grant_id, t.name, t.last_used_at, u.email\n           FROM access_tokens t JOIN users u ON u.id = t.user_id\n           WHERE t.token_hash = ? AND t.expires_at > ? AND u.organisation_id IS NULL",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "a52e74173c94dfe3aaeb2f9c785ed4193a5523ac11630322320b339ba44f51a2"
+  "hash": "9b0f8c6ef0fabb77d6cf57e3565ab1250d08fefcb963efc0e121dcab7b01c487"
 }

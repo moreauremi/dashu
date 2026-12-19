@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM invitations_tentees WHERE user_id = ? AND at <= ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3c00a8b566662f3405f0c95863a63a2d15ac59afa53c8bd95a6a44594c1a2402"
+}
