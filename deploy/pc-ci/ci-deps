@@ -172,9 +172,16 @@ construire() {
     jeter "$pool" "$vol" "$vm"
     erreur "$vm : construction en échec (code $code) : volume jeté, les jobs compilent à froid."
   fi
-  meta="$("$INCUS" exec "$vm" -- cat /root/meta </dev/null 2>/dev/null | head -c 2000)" || meta=""
-  "$INCUS" stop "$vm" </dev/null >/dev/null 2>&1 || "$INCUS" stop -f "$vm" </dev/null >/dev/null 2>&1 || true
-  "$INCUS" delete -f "$vm" </dev/null >/dev/null 2>&1 || true
+  # Des délais : un invité qui ne répond plus ne bloque pas le service jusqu'à son TimeoutStartSec.
+  meta="$(timeout 60 "$INCUS" exec "$vm" -- cat /root/meta </dev/null 2>/dev/null | head -c 2000)" || meta=""
+  timeout 120 "$INCUS" stop "$vm" </dev/null >/dev/null 2>&1 || timeout 60 "$INCUS" stop -f "$vm" </dev/null >/dev/null 2>&1 || true
+  timeout 60 "$INCUS" delete -f "$vm" </dev/null >/dev/null 2>&1 || true
+  # M1 : un volume que la machine d'écriture a encore (suppression refusée ou en échec) est
+  # attaché en écriture : jamais marqué prêt, les jobs ne le verraient pas en lecture seule.
+  if [ "$(volumes "$pool" | awk -F'\t' -v v="$vol" '$1 == v {print $3}')" != 0 ]; then
+    jeter "$pool" "$vol" "$vm"
+    erreur "$vol : encore attaché après la suppression de $vm : jamais marqué prêt."
+  fi
   # Ce que rend la machine d'écriture est une donnée : une clé n'est posée que si elle a la forme attendue.
   sha="$(valeur '^[0-9a-f]{40}$' "$(sed -n 's/^commit=//p' <<<"$meta" | head -n 1)")"
   lock="$(valeur '^[0-9a-f]{64}$' "$(sed -n 's/^lock=//p' <<<"$meta" | head -n 1)")"
@@ -213,7 +220,12 @@ etat() {
 }
 
 retirer() {
-  local pool n pret u
+  local pool n pret u verrou="${STATE_DIRECTORY:-/var/lib/ci-deps}/verrou"
+  # Le verrou du service, en lecture seulement : pas de passage en cours pendant le ménage.
+  if [ -e "$verrou" ]; then
+    exec 9<"$verrou"
+    flock -w "${ATTENTE_VERROU:-30}" 9 || erreur "un passage est en cours : réessaie plus tard (sudo pc-root deps-etat)."
+  fi
   pool="$(pool)"
   supprimer_ecrits
   while IFS=$'\t' read -r n pret u; do

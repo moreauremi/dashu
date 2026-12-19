@@ -3264,6 +3264,7 @@ case "$1" in
     ls "$ST/vms" | grep "^$6" || true ;;
   delete) shift
     [ "$1" != -f ] || shift
+    [ ! -e "$ST/delete-vm-refuse" ] || exit 1
     rm -f "$ST/vms/$1"
     for f in "$ST"/att-*; do
       [ -e "$f" ] || continue
@@ -3290,6 +3291,24 @@ EOF
   deps() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" bash "$P/ci-deps" "$@"; }
   remise_deps() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$ST/vol" "$ST/utilise" "$EP"; }
   meta_bonne() { printf 'commit=%s\nlock=%s\nrustc=1.92.0 (abcdef012 2026-12-01)\n' "$(printf 'a%.0s' $(seq 1 40))" "$(printf 'b%.0s' $(seq 1 64))" > "$ST/meta"; }
+
+  # ---- M1 : une machine d'écriture qui reste attachée au volume : jamais « prêt », volume jeté.
+  remise_deps
+  meta_bonne
+  touch "$ST/delete-vm-refuse"
+  deps
+  attendu_code 1 "ci-deps, suppression de la machine refusée"
+  contient "$SORTIE" "encore attaché" "ci-deps, suppression de la machine refusée"
+  ! grep -rq 'user.ci.pret=oui' "$ST/vol" 2> /dev/null || fail "ci-deps : un volume encore attaché à la machine d'écriture a été marqué prêt"
+  ! grep -q 'storage volume set .* user.ci.pret=oui' "$ST/appels.log" || fail "ci-deps : pret=oui posé malgré la machine d'écriture attachée"
+  # retirer attend le verrou du service.
+  remise_deps
+  ( exec 9> "$EP/verrou"; flock -n 9; sleep 4 ) &
+  sleep 1
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" ATTENTE_VERROU=1 bash "$P/ci-deps" retirer
+  attendu_code 1 "ci-deps retirer, passage en cours"
+  contient "$SORTIE" "un passage est en cours" "ci-deps retirer, passage en cours"
+  wait
 
   # ---- Usage et verrou.
   deps nimporte
