@@ -7,6 +7,8 @@
 
 #![allow(dead_code)]
 
+pub mod smtp;
+
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -135,6 +137,24 @@ impl TestApp {
             true,
             None,
             move |config| config.portfolio = Some(portfolio),
+        )
+        .await;
+        app.add_user(ALICE).await;
+        app.add_user(BOB).await;
+        app
+    }
+
+    /// Comme [`TestApp::new`], avec le courrier réglé par `smtp` (en général
+    /// `FauxSmtp::config`, tests/integration/courrier.rs).
+    pub async fn with_smtp(smtp: dashu::config::SmtpConfig) -> Self {
+        let app = Self::build_with(
+            Some(ApiConfig {
+                token: API_TOKEN.into(),
+                user_email: ALICE.into(),
+            }),
+            true,
+            None,
+            move |config| config.smtp = Some(smtp),
         )
         .await;
         app.add_user(ALICE).await;
@@ -336,6 +356,7 @@ impl TestApp {
             downloader_email: None,
             ai: AiConfig::default(),
             portfolio: None,
+            smtp: None,
             memoire: None,
             from_env,
         };

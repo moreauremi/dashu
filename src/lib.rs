@@ -9,6 +9,7 @@ pub mod auth;
 pub mod calendar;
 pub mod commands;
 pub mod config;
+pub mod courrier;
 pub mod dashboard;
 pub mod db;
 #[cfg(feature = "demo")]
@@ -103,6 +104,9 @@ pub struct AppState {
     pub devices_seen: settings::appareils::Seen,
     /// Notifications web : clés VAPID, client des envois.
     pub push: Arc<push::Push>,
+    /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
+    /// il ne part pas.
+    pub courrier: Arc<courrier::Courrier>,
 }
 
 impl AppState {
@@ -124,9 +128,11 @@ impl AppState {
             Some(memoire) => Some(Arc::new(memoire::client::Memoire::new(memoire)?)),
             None => None,
         };
+        let courrier = Arc::new(courrier::Courrier::new(config.smtp.as_ref())?);
         Ok(Self {
             portfolio,
             memoire,
+            courrier,
             db,
             config: Arc::new(config),
             http,

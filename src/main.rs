@@ -145,7 +145,8 @@ async fn serve() -> anyhow::Result<()> {
     // Rappels sur l'iPhone (notifications web), chaque minute.
     dashu::push::spawn_reminders(state.clone());
     tokio::spawn(db::session_store(&pool).continuously_delete_expired(Duration::from_secs(3600)));
-    // Appareils connectés : les lignes des sessions disparues, toutes les heures.
+    // Ménage de toutes les heures : les lignes des sessions disparues
+    // (appareils connectés), les jetons de courriel et les plafonds périmés.
     let devices_pool = pool.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(3600));
@@ -153,6 +154,11 @@ async fn serve() -> anyhow::Result<()> {
             tick.tick().await;
             if let Err(error) = dashu::settings::appareils::prune(&devices_pool).await {
                 tracing::warn!("appareils : ménage impossible ({error})");
+            }
+            if let Err(error) =
+                dashu::courrier::jetons::purger(&devices_pool, dashu::time::now()).await
+            {
+                tracing::warn!("courrier : ménage impossible ({error})");
             }
         }
     });

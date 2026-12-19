@@ -18,6 +18,7 @@ mod calendar;
 mod commandes;
 mod conversions;
 mod corbeille;
+mod courrier;
 mod dashboard;
 mod documents;
 mod dossiers;

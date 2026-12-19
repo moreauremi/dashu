@@ -57,6 +57,8 @@ pub struct Config {
     /// Module Portfolio (SPEC, « Module Portfolio ») : l'adresse du pilote du
     /// portfolio et le jeton `dashu`. `None` : le module n'existe pas.
     pub portfolio: Option<PortfolioConfig>,
+    /// Le relais SMTP du courrier (`SMTP_*`). `None` : aucun courriel ne part.
+    pub smtp: Option<SmtpConfig>,
     /// L'outil « Mémoire » (SPEC, « Mémoire de Claude », étape 5) : l'adresse
     /// du service et le jeton `dashu`. `None` : l'outil n'existe pas.
     pub memoire: Option<MemoireConfig>,
@@ -112,6 +114,97 @@ impl std::fmt::Debug for PortfolioConfig {
             .field("url", &self.url)
             .field("token", &"<masqué>")
             .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+/// Le relais SMTP qui envoie les courriels (vérification d'inscription…).
+/// STARTTLS obligatoire : le mot de passe ne part jamais en clair.
+#[derive(Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+    /// La clé SMTP du relais (pas la clé d'API). Jamais affichée ni
+    /// journalisée.
+    pub password: String,
+    /// L'expéditeur : `dashu <ne-pas-repondre@dashu.dev>`.
+    pub from: String,
+    /// Plafond d'envois par 24 heures glissantes, sous celui du relais.
+    pub max_per_day: u32,
+    /// Pauses entre les essais d'un échec temporaire (une de moins que
+    /// d'essais).
+    pub pauses: Vec<std::time::Duration>,
+    /// Tests seulement : parle en clair, sans STARTTLS, à un faux serveur
+    /// local. Jamais posé par l'environnement.
+    pub sans_tls: bool,
+}
+
+/// Plafond d'envois par défaut : 250 par 24 heures (le relais gratuit en
+/// accepte 300).
+pub const SMTP_MAX_PER_DAY: u32 = 250;
+/// Pauses par défaut : un deuxième essai après 10 minutes, un troisième après
+/// une heure.
+pub const SMTP_PAUSES: [std::time::Duration; 2] = [
+    std::time::Duration::from_secs(600),
+    std::time::Duration::from_secs(3600),
+];
+
+impl SmtpConfig {
+    /// `SMTP_HOST` et ses variables : toutes, ou aucune. Les messages ne
+    /// citent jamais le mot de passe.
+    fn from_env(env: &Env) -> anyhow::Result<Option<Self>> {
+        let Some(host) = env.get("SMTP_HOST") else {
+            return Ok(None);
+        };
+        let need = |name: &str| {
+            env.get(name)
+                .map(|value| value.trim().to_string())
+                .with_context(|| format!("SMTP_HOST est renseigné : il faut aussi {name}"))
+        };
+        let port = match env.get("SMTP_PORT") {
+            None => 587,
+            Some(port) => port
+                .trim()
+                .parse::<u16>()
+                .ok()
+                .filter(|port| *port > 0)
+                .context("SMTP_PORT invalide (attendu : un numéro de port, 587 par défaut)")?,
+        };
+        let max_per_day = match env.get("SMTP_MAX_PER_DAY") {
+            None => SMTP_MAX_PER_DAY,
+            Some(max) => max
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|max| *max > 0)
+                .context("SMTP_MAX_PER_DAY doit être un nombre entier supérieur à 0")?,
+        };
+        Ok(Some(Self {
+            host: host.trim().to_string(),
+            port,
+            user: need("SMTP_USER")?,
+            password: need("SMTP_PASSWORD")?,
+            from: need("SMTP_FROM")?,
+            max_per_day,
+            pauses: SMTP_PAUSES.to_vec(),
+            sans_tls: false,
+        }))
+    }
+}
+
+/// Le mot de passe n'apparaît jamais dans un `{:?}` (logs, messages d'erreur).
+impl std::fmt::Debug for SmtpConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("user", &self.user)
+            .field("password", &"<masqué>")
+            .field("from", &self.from)
+            .field("max_per_day", &self.max_per_day)
+            .field("pauses", &self.pauses)
+            .field("sans_tls", &self.sans_tls)
             .finish()
     }
 }
@@ -707,6 +800,7 @@ impl Config {
                 .filter(|email| !email.is_empty()),
             ai: AiConfig::from_env(env),
             portfolio,
+            smtp: SmtpConfig::from_env(env)?,
             memoire,
             files,
             from_env,

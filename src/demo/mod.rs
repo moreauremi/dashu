@@ -96,6 +96,8 @@ async fn run(
         ai: crate::config::AiConfig::default(),
         // Le module Portfolio non plus : pas de pilote.
         portfolio: None,
+        // Pas de courrier non plus.
+        smtp: None,
         // La mémoire de Claude non plus : pas de service.
         memoire: None,
         from_env: FromEnv {

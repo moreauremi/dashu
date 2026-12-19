@@ -43,6 +43,10 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
 chrono-tz = "0.10.4"
 
+# Courrier (src/courrier) : envoi SMTP en STARTTLS. Sans les fonctions par
+# défaut (native-tls, pool, hostname) : rustls et ring sont déjà ceux de reqwest.
+lettre = { version = "0.11.26", default-features = false, features = ["smtp-transport", "builder", "tokio1-rustls-tls"] }
+
 # Fichiers : envoi lu en continu (http-body-util), téléchargement servi en
 # continu (tokio-util), empreinte SHA-256. Les trois étaient déjà tirées par
 # axum et openidconnect.
