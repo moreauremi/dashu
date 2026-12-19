@@ -51,7 +51,7 @@ ETIQUETTE=pc-ci
 # L'ACL posée par installer-ci.sh (ci-sortie.yaml) : Internet en IPv4 seulement.
 ACL=ci-sortie
 # Machines à la fois (occupées ou prêtes), et plafonds de chacune.
-RESERVE=2
+RESERVE=5
 CPU=5
 MEMOIRE=10GiB
 DISQUE=60GiB

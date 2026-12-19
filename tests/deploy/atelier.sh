@@ -2940,10 +2940,10 @@ EOF
   contient "$SORTIE" "installation de l'App sur moreauremi/dashu : HTTP 404" "pilote, App non installée"
   rm -f "$ST/code-installation"
 
-  # Premier tour : deux runners juste à temps, deux machines éphémères isolées.
+  # Premier tour : cinq runners juste à temps, cinq machines éphémères isolées.
   pilote
   attendu_code 0 "pilote"
-  [ "$(machines)" = 2 ] && [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 2 ] || fail "pilote : 2 machines et 2 runners attendus : $SORTIE"
+  [ "$(machines)" = 5 ] && [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 5 ] || fail "pilote : 5 machines et 5 runners attendus : $SORTIE"
   # Le JWT : signé RS256 par la clé de l'App (vérifié par openssl), iss = APP_ID, 10 min de iat à exp.
   IFS=. read -r h p s < "$ST/jwt-vu" || [ -n "${s:-}" ] || fail "pilote : aucun JWT reçu par GitHub"
   b64d() { local x; x="$(printf '%s' "$1" | tr -- '-_' '+/')"; while [ $((${#x} % 4)) != 0 ]; do x="$x="; done; printf '%s' "$x" | openssl base64 -d -A; }
@@ -2958,7 +2958,7 @@ EOF
   ! grep -qE 'ghs_essai|[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.' "$ST/curl.log" "$ST/appels.log" || fail "pilote : un jeton ou le JWT est dans un argument"
   ! grep -rq 'BEGIN' "$EP" || fail "pilote : la clé de l'App recopiée dans l'état du pilote"
   grep -q -- '"labels":\["pc-ci"\]' "$ST/curl.log" || fail "pilote : étiquette pc-ci attendue : $(cat "$ST/curl.log")"
-  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=ci-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true' "$ST/appels.log")" = 2 ] ||
+  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=ci-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true' "$ST/appels.log")" = 5 ] ||
     fail "pilote : machine éphémère, plafonds, ACL et filtrage attendus : $(cat "$ST/appels.log")"
   for f in "$EP"/ci-job-*; do
     nom="${f##*/}"
@@ -2968,7 +2968,7 @@ EOF
   done
   pilote
   attendu_code 0 "pilote, second tour"
-  [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 2 ] || fail "pilote, second tour : rien ne devait être créé"
+  [ "$(nb 'generate-jitconfig' "$ST/curl.log")" = 5 ] || fail "pilote, second tour : rien ne devait être créé"
   [ "$(wc -l < "$ST/jetons-crees")" = 1 ] || fail "pilote, second tour : le jeton d'installation (1 h) devait être réutilisé"
   # Un jeton à moins de 10 min de sa fin, ou une fiche illisible : un neuf.
   printf '%s ghs_vieux%040d\n' "$(($(date +%s) + 300))" 0 > "$EP/jeton"
@@ -2999,7 +2999,7 @@ EOF
   printf 500 > "$ST/code-delete"
   pilote
   attendu_code 0 "pilote, retrait refusé"
-  [ -e "$EP/$nom" ] && [ "$(machines)" = 2 ] || fail "pilote : fiche gardée (retrait en échec) et réserve refaite attendues"
+  [ -e "$EP/$nom" ] && [ "$(machines)" = 5 ] || fail "pilote : fiche gardée (retrait en échec) et réserve refaite attendues"
   printf 404 > "$ST/code-delete"
   pilote
   [ ! -e "$EP/$nom" ] && [ "$(nb "^$id\$" "$ST/retires")" = 2 ] || fail "pilote : inscription $id non retirée"
@@ -3039,7 +3039,7 @@ EOF
   for f in "$EP"/ci-job-*; do read -r id _ < "$f"; printf 500 > "$ST/code-get-$id"; done
   c="$(machines)"
   pilote
-  [ "$(machines)" = "$c" ] && [ "$c" = 2 ] || fail "pilote : GitHub en erreur, machines supprimées"
+  [ "$(machines)" = "$c" ] && [ "$c" = 5 ] || fail "pilote : GitHub en erreur, machines supprimées"
   contient "$SORTIE" "HTTP 500 (machine gardée)" "pilote, GitHub en erreur"
   ok "pilote : runner inconnu de GitHub (404) ou hors ligne passé 10 min : machine supprimée tout de suite (delete -f) ; hors ligne au démarrage ou GitHub en erreur : gardée"
 
@@ -3115,7 +3115,7 @@ EOF
     printf '%s\n' "$c" > "$ST/volumes.json"
     pilote
     attendu_code 0 "pilote sans volume prêt"
-    [ ! -s "$ST/attaches.log" ] && [ "$(nb '^incus start ci-job-' "$ST/appels.log")" = 2 ] || fail "pilote : sans volume prêt, 2 machines démarrées et aucune attache attendues"
+    [ ! -s "$ST/attaches.log" ] && [ "$(nb '^incus start ci-job-' "$ST/appels.log")" = 5 ] || fail "pilote : sans volume prêt, 5 machines démarrées et aucune attache attendues"
   done
   # L'attache refusée (volume supprimé entre le choix et l'attache) : la machine part quand même, sans cache.
   remise
@@ -3124,7 +3124,7 @@ EOF
   pilote
   attendu_code 0 "pilote, attache refusée"
   contient "$SORTIE" "non attaché : compilation à froid" "pilote, attache refusée"
-  [ "$(nb '^incus start ci-job-' "$ST/appels.log")" = 2 ] || fail "pilote : attache refusée, 2 machines devaient démarrer sans cache"
+  [ "$(nb '^incus start ci-job-' "$ST/appels.log")" = 5 ] || fail "pilote : attache refusée, 5 machines devaient démarrer sans cache"
   # Le pilote n'écrit jamais un volume : aucune création, aucun périphérique de disque hors de readonly=true.
   ! grep -qE '^incus storage volume (create|set|delete|edit)' "$ST/appels.log" || fail "pilote : il ne crée ni ne modifie de volume"
   ! grep -E '^incus config device (add|set|override)' "$ST/appels.log" | grep -vq ' readonly=true$' || fail "pilote : un périphérique ajouté sans readonly=true"
@@ -3562,6 +3562,29 @@ EOF
   ! job_ci binaires | grep -qE 'cache-from|cache-to|type=gha' || fail "ci.yml, job binaires : aucun cache qu'un job puisse écrire"
   grep -qxF 'CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0' <(grep -o 'CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0' deploy/pc-ci/construire-deps.sh | head -n 1) ||
     fail "construire-deps.sh : mêmes variables cargo que ci.yml"
+  # Les jobs en parallèle : chacun a ses conditions ; publier et demo les attendent tous (un job de plus qui échoue bloque aussi le valideur : il lit la conclusion du run).
+  tous="$(sed -n '/^jobs:/,$p' .github/workflows/ci.yml | grep -oE '^  [a-z][a-z0-9-]*:$' | tr -d ' :')"
+  for c in $tous; do
+    case "$c" in changements | publier | demo) continue ;; esac
+    job_ci "$c" | grep -qxF "    needs: changements" || fail "ci.yml, job $c : attend changements"
+    for v in publier demo; do
+      # demo (relancer dashu.dev) n'attend pas binaires, comme avant.
+      [ "$v$c" = demobinaires ] && continue
+      job_ci "$v" | grep -E '^    needs:' | grep -qE "[][, ]$c[],]" || fail "ci.yml, job $v : doit attendre $c (sinon un échec de $c ne bloque rien)"
+    done
+  done
+  for c in scripts demo-statique rust; do
+    job_ci "$c" | grep -qxF "    if: needs.changements.outputs.rust == 'true'" || fail "ci.yml, job $c : même condition que rust (rien à lancer pour un commit de *.md)"
+  done
+  ! job_ci scripts | grep -qE 'cargo|rustup|target/' || fail "ci.yml, job scripts : du bash seulement, sans cargo (il tourne en même temps que rust)"
+  ! job_ci rust | grep -qE 'tests/deploy/(sauvegarde-fichiers|cle-notes|comptes|chemins|memoire|atelier|valideur|valider)\.sh' || fail "ci.yml, job rust : les scripts de déploiement sont dans le job scripts"
+  for c in sauvegarde-fichiers cle-notes comptes chemins memoire atelier valideur valider; do
+    job_ci scripts | grep -qE "bash tests/deploy/$c\.sh\$" || fail "ci.yml, job scripts : tests/deploy/$c.sh"
+  done
+  job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 2 ] ||
+    fail "ci.yml, job demo-statique : cache du PC et cas d'abus, sur le PC seulement"
+  job_ci demo-statique | grep -q 'cargo test --locked --features demo --test demo' || fail "ci.yml, job demo-statique : l'export de la démo"
+  ok "ci.yml : scripts de déploiement et démo statique en jobs à part (mêmes conditions que rust, scripts sans cargo) ; publier et demo attendent chaque job"
   ok "ci.yml : cache Rust copié puis cas d'abus sur le PC seulement, avant cargo ; Swatinem chez GitHub seulement ; binaires, publier et changements n'y touchent jamais ; mêmes variables cargo que l'écrivain"
 
   # ---- Les copies de ci-pilote (joint, joint6, isolee) restent pareilles.
