@@ -149,7 +149,7 @@ async fn allumer_puis_eteindre_garde_les_donnees() {
 
     let page = alice.get("/journal").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("serveur de dashu"), "bandeau");
+    assert!(page.body.contains("serveur de Survol"), "bandeau");
     assert!(page.body.contains("Aucun jour noté"));
     assert_eq!(
         ecrire(&mut alice, JOUR, TEXTE_ALICE).await,

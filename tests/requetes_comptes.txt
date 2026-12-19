@@ -58,7 +58,7 @@ sqlx d02c3ac568f2db0bf9139f339916c29e3d9133002ba8ba77e959a1b67fe5ab59 : console 
 sqlx d446aa04c0b3ffe18b1dd6f48241879ae3a3432c03afd8df84db0bc81ab834f6 : connexion Google par l'adresse (refusée à un compte d'organisation, C3) et console dashu tools grant (refusé, B2)
 sqlx e66d6793cc9c81da0ea964b9d252b8f9e4fc4c9a00f03b738f18adc1a8cc31d5 : page Instance (Rémi) : total des plafonds
 sqlx e990982090be621d05a0a6ccd422238cdc492972779c435e2cd062fc684c9547 : le compte connecté lui-même
-sqlx ef03305fb7825560c7246c2131f743301211c99f13bf6fc35947d691e37bbd64 : formulaire du lien : comptes de l'organisation du lien plus inscriptions en attente (compte, aucune donnée rendue)
+sqlx e5f52aec8ad5dfb9dacd11500eaba489b158c8af6d0870153c548f32bf5e4d00 : formulaire du lien : comptes de l'organisation du lien (compte, aucune donnée rendue)
 sqlx f63a961d9bc13356e4dbc579175a3fc6e3238291b3790cf392aba0c5dddf708e : page Instance (Rémi) : voit tous les comptes, écoles comprises
 sqlx f86c5158796910157fb1ad03b1dfec4663ecc9d98fdca162f88f7bb415048c17 : partage par lien : dans un espace d'organisation, l'auteur ou le propriétaire seulement (C10)
 sqlx fa73fe3d7487775edcfe9690f91cd10e1fc0c9b55b0a436658e02cc071ad07e5 : rappels : chaque compte pour lui-même
@@ -68,7 +68,7 @@ sqlx fe8311ba6c58bb50bc9c6d795cc1fa5fd30a3434c56ba68b7c37665dd67f78d3 : le compt
 
 dynamique src/auth/google.rs 3 : test unitaire de C3 (base jetable)
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
-dynamique src/courrier/mod.rs 2 : courrier_envois (plafonds d'envoi) seulement, aucune lecture de users
+dynamique src/courrier/mod.rs 3 : courrier_envois (plafonds d'envoi, et rendre une place) seulement, aucune lecture de users
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
