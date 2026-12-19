@@ -1172,14 +1172,14 @@ Exigences de l'avis RGPD du 16 décembre 2026 (mémoire `agent-antoine-rousseau-
 
 ## Journal d'alternance : avancement
 
-Spec : « dashu — Journal d'alternance » (`SPEC.md`). Migration `0045`. Cases cochées seulement après un run de `cargo test` qui le montre.
+Spec : « dashu — Journal d'alternance » (`SPEC.md`). Migration `0045`. Cases cochées seulement après un run de `cargo test` qui le montre (19 décembre 2026, sur `2dd4540` + docs : `cargo test --test integration journal` 8 sur 8, `registry::tests::table_de_verite_de_la_coupure` et `journal::export::tests`).
 
-- [ ] Module éteint par défaut, 404 pour un compte qui ne l'a pas activé, sur les adresses du module en GET et POST. Test `un_compte_qui_n_a_pas_active_le_module_recoit_404_partout`.
-- [ ] Activer, éteindre (données gardées), rallumer. Tests `allumer_puis_eteindre_garde_les_donnees` et `table_de_verite_de_la_coupure` (registre).
-- [ ] Un compte ne voit rien du journal d'un autre. Test `bob_ne_voit_rien_d_alice`.
-- [ ] Règles de saisie, période de 92 jours, adresses fixes avant `{jour}`. Test `les_regles_de_saisie`.
-- [ ] Export Markdown échappé (`md_text`, `journal::export`), PDF par le service de conversion (faux service dans les tests), pas de PDF sans `WORK_DIR`.
-- [ ] Export du compte (`journal-alternance.csv`, module éteint compris) et suppression du compte (cascade). Tests `l_export_du_compte_contient_le_journal_meme_eteint`, `supprimer_le_compte_efface_le_journal`.
+- [x] Module éteint par défaut, 404 pour un compte qui ne l'a pas activé, sur les adresses du module en GET et POST. Test `un_compte_qui_n_a_pas_active_le_module_recoit_404_partout`.
+- [x] Activer, éteindre (données gardées), rallumer. Tests `allumer_puis_eteindre_garde_les_donnees` et `table_de_verite_de_la_coupure` (registre).
+- [x] Un compte ne voit rien du journal d'un autre. Test `bob_ne_voit_rien_d_alice`.
+- [x] Règles de saisie, période de 92 jours, adresses fixes avant `{jour}`. Test `les_regles_de_saisie`.
+- [x] Export Markdown échappé (`md_text`, `journal::export`), PDF par le service de conversion (faux service dans les tests), pas de PDF sans `WORK_DIR`.
+- [x] Export du compte (`journal-alternance.csv`, module éteint compris) et suppression du compte (cascade). Tests `l_export_du_compte_contient_le_journal_meme_eteint`, `supprimer_le_compte_efface_le_journal`.
 - [ ] Rendu à 390 px et recette (captures) : non faits.
 - Écart : la case « J'ai compris » du bandeau (stockage du navigateur) n'est pas faite ; le bandeau reste toujours visible. Le lien « Pourquoi ? » mène à `/confidentialite`, page qui n'est pas encore sur `v1` au moment de l'écriture.
 
