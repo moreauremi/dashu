@@ -101,7 +101,9 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 lto = "fat"
 codegen-units = 1
 strip = true
-opt-level = 3
+# Taille avant vitesse : à opt-level 3 l'image dépassait 30 Mo (spec). Mesuré
+# sur le PC (--no-default-features) : 32,97 Mo à 3, 26,2 Mo à « s ».
+opt-level = "s"
 
 # Les dépendances sont optimisées même en debug : Argon2 et SQLite sont
 # inutilisables sinon (une connexion prendrait plusieurs secondes).
