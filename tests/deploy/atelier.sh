@@ -3542,6 +3542,8 @@ EOF
   ok "cache Rust dans le job : monté ro,noload,noexec, rustc comparé, copie avec les dates ; sans volume, montage refusé, autre rustc ou copie en échec : à froid, sortie 0 ; cas d'abus : dd, blockdev --setrw puis dd, remount,rw et fichier refusés (chacun rend le job rouge s'il réussit), contrôles de lecture et d'écriture, contenu inchangé"
 
   # ---- ci.yml : le cache n'est utilisé que sur le PC, dans l'ordre, avant cargo ; le job binaires n'y touche jamais.
+  # Sans pipefail dans ce bloc : « grep -q » sort dès qu'il trouve, et sed, tué par SIGPIPE, ferait échouer le tube une fois sur dix.
+  set +o pipefail
   job_ci() { sed -n "/^  $1:\$/,/^  [a-z][a-z0-9_-]*:\$/p" .github/workflows/ci.yml; }
   job_ci rust > "$T/job-rust.yml"
   [ -s "$T/job-rust.yml" ] || fail "ci.yml : job rust introuvable"
@@ -3584,6 +3586,7 @@ EOF
   job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 2 ] ||
     fail "ci.yml, job demo-statique : cache du PC et cas d'abus, sur le PC seulement"
   job_ci demo-statique | grep -q 'cargo test --locked --features demo --test demo' || fail "ci.yml, job demo-statique : l'export de la démo"
+  set -o pipefail
   ok "ci.yml : scripts de déploiement et démo statique en jobs à part (mêmes conditions que rust, scripts sans cargo) ; publier et demo attendent chaque job"
   ok "ci.yml : cache Rust copié puis cas d'abus sur le PC seulement, avant cargo ; Swatinem chez GitHub seulement ; binaires, publier et changements n'y touchent jamais ; mêmes variables cargo que l'écrivain"
 
