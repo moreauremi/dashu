@@ -21,6 +21,7 @@
     </thead>
     <tbody>
       <tr><td>Ton compte : adresse e-mail, nom, prénom, photo (si tu en mets une), mot de passe (jamais en clair : une empreinte Argon2id), identifiant Google si tu te connectes avec Google, tes réglages</td><td>Te connecter et te donner ton espace.</td></tr>
+      <tr><td>Si tu te connectes avec le compte Microsoft de ton école : l'identifiant du locataire Microsoft de ton école (<code>tid</code>), ton identifiant chez Microsoft (<code>oid</code>), deux codes techniques, et l'adresse e-mail que Microsoft donne pour ton compte. Survol ne garde ni ton nom Microsoft ni les jetons que Microsoft renvoie</td><td>Te connecter sans mot de passe Survol, et vérifier que c'est bien le compte de ton école.</td></tr>
       <tr><td>Ce que tu y mets : notes, tâches, dossiers, étiquettes, fichiers (et leurs aperçus), rendez-vous</td><td>C'est le service lui-même.</td></tr>
       <tr><td>Tes agendas : l'adresse iCal que tu donnes (par exemple celle de Pronote) et les cours qu'on y lit ; si tu connectes Google Agenda, un jeton d'accès chiffré et les rendez-vous que tu crées dans Survol, copiés vers Google</td><td>Afficher ton emploi du temps, à ta demande.</td></tr>
       <tr><td>Tes appareils connectés : type de navigateur (User-Agent), dates de première et dernière activité. Pas ton adresse IP</td><td>Te montrer où tu es connecté et te laisser déconnecter un appareil.</td></tr>
@@ -43,7 +44,7 @@
 
   <h2>Sur quelle base</h2>
   <ul>
-    <li><strong>Pour te fournir le service que tu m'as demandé</strong> (art. 6(1)(b) du RGPD) : ton compte, tes contenus, tes agendas, les notifications, le partage, la mémoire.</li>
+    <li><strong>Pour te fournir le service que tu m'as demandé</strong> (art. 6(1)(b) du RGPD) : ton compte et ta connexion (avec un mot de passe, Google ou Microsoft), tes contenus, tes agendas, les notifications, le partage, la mémoire.</li>
     <li><strong>Pour faire tourner le service proprement et en sécurité</strong> (mon intérêt légitime, art. 6(1)(f)) : les journaux, le blocage des mots de passe répétés, la liste d'accès, les quotas, les sauvegardes. Tu peux t'y opposer en m'écrivant ; je regarderai ce qui est possible.</li>
   </ul>
 
@@ -52,6 +53,7 @@
   <ul>
     <li><strong>Cloudflare</strong> : Survol est joignable sur Internet par un tunnel Cloudflare. Le trafic chiffré s'arrête chez Cloudflare avant de repartir vers mon serveur : <strong>Cloudflare peut donc techniquement voir ce qui passe</strong>, comme un hébergeur.</li>
     <li><strong>Google</strong>, seulement si tu l'utilises : la connexion « avec Google », et Google Agenda si tu le connectes. Google traite alors ces données selon ses propres règles. Les rendez-vous déjà copiés dans ton Google Agenda y restent si tu supprimes ton compte Survol ou si tu le déconnectes : à toi de les effacer chez Google.</li>
+    <li><strong>Microsoft</strong>, seulement si ton école a ouvert la connexion Microsoft et que tu l'utilises : Microsoft est le fournisseur d'identité de ton école, et c'est elle qui décide d'ouvrir cette connexion. Survol envoie à Microsoft l'adresse que tu as tapée pour qu'il te retrouve, et Microsoft sait que tu te connectes à Survol. Il traite ces données selon ses règles et celles de ton école.</li>
     <li><strong>Le service de notification de ton appareil</strong> (Apple, Google, Mozilla ou Microsoft, selon ton navigateur), seulement si tu actives les notifications. Le message est chiffré pour ton appareil : ce service ne peut pas le lire.</li>
     <li><strong>Le fournisseur de ton agenda iCal</strong> (par exemple Pronote) : mon serveur va y chercher ton emploi du temps avec l'adresse que tu as donnée.</li>
     <li><strong>Claude (Anthropic), si tu branches toi-même le connecteur Claude</strong> : c'est toi qui envoies alors tes données à ton propre compte Claude, selon ses règles.</li>
@@ -70,6 +72,7 @@
       <tr><td>Fichiers temporaires</td><td>Jusqu'à la date d'expiration choisie.</td></tr>
       <tr><td>Connexion</td><td>30 jours sans activité, puis il faut se reconnecter.</td></tr>
       <tr><td>Agenda Google, jetons d'accès, notifications</td><td>Jusqu'à ce que tu les déconnectes, révoques ou désactives, ou que tu supprimes ton compte.</td></tr>
+      <tr><td>Tes identifiants Microsoft (<code>tid</code>, <code>oid</code>)</td><td>Tant que tu as un compte : ils sont effacés avec lui.</td></tr>
       <tr><td>Sauvegardes de la base</td><td>14 jours ; 30 jours pour celles faites juste avant une mise à jour ou une restauration.</td></tr>
       <tr><td>Sauvegardes des fichiers</td><td>14 jours.</td></tr>
       <tr><td>Sauvegardes de la mémoire</td><td>14 jours, 30 jours pour celles d'avant mise à jour ou restauration et celles des comptes.</td></tr>
@@ -85,7 +88,7 @@
   <ul>
     <li><strong>voir et récupérer tes données</strong> : Réglages › Données › Exporter te donne une archive ZIP de ton compte (notes en Markdown, fichiers, tâches, agenda), avec un LISEZMOI qui dit ce qu'elle contient. Elle ne contient pas les espaces que tu as rejoints (ils appartiennent à leur propriétaire), ni la corbeille, ni ta mémoire Claude ; pour le reste, demande-moi.</li>
     <li><strong>corriger</strong> tes informations : dans Réglages, ou en me le demandant.</li>
-    <li><strong>supprimer ton compte</strong> toi-même : Réglages › Données, après avoir exporté ce que tu veux garder. Il faut ton mot de passe, ou, si tu te connectes par Google, une connexion de moins de 10 minutes. Cela efface ton compte, ton espace personnel et ses fichiers, ta mémoire, tes accès et tes agendas, et retire de ce que tu as créé chez les autres ton nom : ce contenu reste dans l'espace de son propriétaire. Tes espaces partagés avec d'autres disparaissent pour eux aussi.</li>
+    <li><strong>supprimer ton compte</strong> toi-même : Réglages › Données, après avoir exporté ce que tu veux garder. Il faut ton mot de passe ; si ton compte n'en a pas (connexion avec Google ou Microsoft), une connexion de moins de 10 minutes. Cela efface ton compte, ton espace personnel et ses fichiers, ta mémoire, tes accès, tes agendas et tes identifiants Microsoft (ton compte Microsoft, lui, reste chez ton école), et retire de ce que tu as créé chez les autres ton nom : ce contenu reste dans l'espace de son propriétaire. Tes espaces partagés avec d'autres disparaissent pour eux aussi.</li>
     <li><strong>t'opposer</strong> à un usage ou en demander la <strong>limitation</strong>, ou <strong>emporter</strong> tes données ailleurs (l'export sert à ça).</li>
   </ul>
   <p>Écris-moi à <strong><a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a></strong>. Je réponds sous un mois au plus. Si tu penses que je ne respecte pas tes droits, tu peux saisir la <strong>CNIL</strong> (cnil.fr).</p>

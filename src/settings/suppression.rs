@@ -3,7 +3,7 @@
 //! (Réglages › Instance). Le compte administrateur ne se supprime pas.
 //!
 //! Sur le site seulement, jamais par l'API ni par MCP : un formulaire (jeton
-//! CSRF) et le mot de passe de celui qui agit, ou, pour un compte Google sans
+//! CSRF) et le mot de passe de celui qui agit, ou, pour un compte Google ou Microsoft sans
 //! mot de passe, une connexion de moins de dix minutes.
 //!
 //! Ordre, pour ne rien perdre de ce qui appartient aux autres :
@@ -193,7 +193,7 @@ pub async fn admin_delete(
 }
 
 /// Celui qui agit prouve que c'est bien lui : son mot de passe, ou une
-/// connexion récente s'il n'en a pas (compte Google).
+/// connexion récente s'il n'en a pas (compte Google ou Microsoft).
 async fn confirmed(
     state: &AppState,
     ctx: &Ctx,
@@ -211,7 +211,7 @@ async fn confirmed(
         let at = ctx.session.get::<i64>(SIGNED_IN_AT).await?;
         if !recently_signed_in(at, time::now()) {
             return Ok(Some(
-                "Reconnecte-toi (Se déconnecter, puis Continuer avec Google), puis reviens ici dans les 10 minutes : rien n'a été supprimé.",
+                "Reconnecte-toi (Se déconnecter, puis te connecter de nouveau avec Google ou Microsoft), puis reviens ici dans les 10 minutes : rien n'a été supprimé.",
             ));
         }
     }
