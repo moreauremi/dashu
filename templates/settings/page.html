@@ -120,6 +120,24 @@
     </div>
   </section>
 
+  {% if let Some(linked) = microsoft_linked %}
+  <section class="card" aria-labelledby="s-microsoft">
+    <header class="card-head"><h2 id="s-microsoft">Compte Microsoft de l'école</h2></header>
+    <div class="card-body">
+      {% if linked %}
+      <p class="with-icon status-ok">{{ crate::assets::icon("check")|safe }}Ton compte Microsoft de l'école est lié : tu peux te connecter avec lui.</p>
+      {% else %}
+      <p class="hint">Lie ton compte Microsoft de l'école pour te connecter avec lui. Il doit porter l'adresse {{ shell.email }}.</p>
+      {#- Départ vers Microsoft : une vraie navigation, pas une requête htmx. -#}
+      <form method="post" action="/settings/microsoft/lier" hx-boost="false">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <button class="btn" type="submit">{{ crate::assets::icon("link")|safe }}Lier mon compte Microsoft</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
   <section class="card" aria-labelledby="s-google">
     <header class="card-head"><h2 id="s-google">Compte Google</h2></header>
     <div class="card-body">

@@ -90,6 +90,14 @@ async fn envoyer(state: &AppState, email: &str, now: i64) {
     if !matches!(state.is_allowed(email).await, Ok(true)) {
         return;
     }
+    // « Microsoft seul » : un compte lié n'a pas de mot de passe à retrouver.
+    // Rien ne part, et la réponse reste la même que pour une adresse inconnue.
+    if !matches!(
+        crate::auth::microsoft::regle_seul(&state.db, user).await,
+        Ok(None | Some(false))
+    ) {
+        return;
+    }
     let result = crate::courrier::envoyer_reinit(
         &state.courrier,
         &state.db,

@@ -35,6 +35,18 @@
     <p class="divider"><span>ou</span></p>
     <a class="btn btn-block" href="/auth/google">Continuer avec Google</a>
     {% endif %}
+    {% if microsoft_enabled %}
+    <p class="divider"><span>ou</span></p>
+    {#- L'adresse donne l'école, et l'école son locataire Microsoft. -#}
+    <form class="stack" method="post" action="/auth/microsoft">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label class="field">
+        <span class="field-label">Compte Microsoft de l'école</span>
+        <input type="email" name="email" autocomplete="username" inputmode="email" required>
+      </label>
+      <button class="btn btn-block" type="submit">Se connecter avec Microsoft</button>
+    </form>
+    {% endif %}
     <p class="muted auth-foot"><a href="/mot-de-passe-oublie">Mot de passe oublié</a> · <a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a></p>
   </div>
 </main>

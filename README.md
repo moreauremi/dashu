@@ -151,6 +151,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `BASE_URL` | non | URL publique, sans barre finale (`https://app.dashu.dev`). Sert aussi d'adresse de retour à Google. En `https`, le cookie devient `Secure` et l'en-tête HSTS est envoyé. Sans elle : l'adresse donnée au premier lancement (Réglages › Instance), sinon `http://localhost:3000`. |
 | `DATABASE_URL` | non | Emplacement de la base. Par défaut `sqlite://dashu.db` ; en production `sqlite:///var/lib/dashu/dashu.db` (Docker : `sqlite:///data/dashu.db`). |
 | `NOTES_KEY_FILE` | non | Fichier de la clé des notes (voir « Clé des notes »). Par défaut `cle-notes` à côté de la base (`/var/lib/dashu/cle-notes` en production). |
+| `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | non | Application « Survol » (multi-locataire) de Microsoft Entra ID, pour la connexion des écoles. Les deux, sinon pas de bouton Microsoft. Voir « Connexion Microsoft des écoles ». |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | non | Identifiants OAuth de Google. Sans eux, le bouton « Continuer avec Google » n'est pas affiché, sauf s'ils sont donnés au premier lancement ou dans Réglages › Instance (rangés en base, le secret chiffré). |
 | `API_TOKEN` | non | Jeton fixe de l'API JSON (`/api/v1`), pour Hermès : attendu dans `Authorization: Bearer …`, 32 caractères minimum. Sans lui, l'API n'accepte que les jetons personnels (Réglages › Connexions). |
 | `API_USER_EMAIL` | avec `API_TOKEN` | Compte au nom duquel agit `API_TOKEN`. Doit figurer dans `ALLOWED_EMAILS`. |
@@ -293,6 +294,16 @@ Une école (organisation) a **un lien** `BASE_URL/rejoindre/<jeton>` : la person
 - **Parcours** : `GET /inscription/confirmer` vérifie le jeton sans le consommer (les messageries ouvrent les liens avant la personne) ; `POST` le consomme et crée le compte dans la même transaction (organisation **du jeton**, plafond de 2 Go, adresse autorisée, plafond `max_comptes` revérifié). Le mot de passe se choisit après la preuve ; deux hachages Argon2 au plus à la fois.
 - **Limiteur par adresse IP** : très large (100 d'un coup, puis 2 par seconde), car tout un campus sort par la même adresse. Les vrais freins sont en base.
 - **Non fait** : pas de page d'administration d'école, pas de courriel « compte activé », pas de file d'attente quand le plafond du jour est atteint (la personne voit la réponse unique et ne reçoit rien : diffuser le lien par vagues).
+
+### Connexion Microsoft des écoles (pilote)
+
+Une application **multi-locataire** inscrite dans le locataire Entra de Rémi ; chaque école a son locataire (`tid`), et l'informatique de l'école l'autorise une fois (`adminconsent`). Sans `MICROSOFT_CLIENT_ID` et `MICROSOFT_CLIENT_SECRET`, rien n'apparaît et rien ne change.
+
+- **Adresses de retour** (déclarées dans l'application Entra, type Web) : `BASE_URL/auth/microsoft/callback` et `BASE_URL/auth/microsoft/consentement`. Elles se déduisent de `BASE_URL` : une par hôte servi.
+- **Console** : `dashu organisation microsoft <n°> <tid>` (le GUID du champ `issuer` de `https://login.microsoftonline.com/<domaine de l'école>/v2.0/.well-known/openid-configuration` ; refusé une fois des comptes liés) ; `dashu organisation consentement <n°>` (l'adresse à donner à l'administrateur Entra de l'école) ; `dashu organisation microsoft-seul <n°> on|off`.
+- **Sécurité** : la connexion part toujours de `https://login.microsoftonline.com/<tid>/v2.0` (jamais `common` ni `organizations`) ; PKCE, `state` et `nonce` à usage unique (10 minutes), retour en GET ; signature RS256, émetteur, audience, expiration vérifiés par `openidconnect` ; puis `tid` de l'école, membre seulement (`acct` = 0, `idp` = émetteur, pas de `#EXT#` : demander le claim optionnel `acct` dans l'application), domaine exact de l'école pour `preferred_username` et `email`. Un compte Microsoft est le couple (`tid`, `oid`), jamais l'adresse : un compte existant ne se lie que depuis Réglages › Compte, connecté par mot de passe. Les métadonnées d'un locataire sont gardées 24 heures, relues si aucune clé ne correspond (rotation). Les journaux disent l'école, le `tid` et le code du refus, jamais l'adresse ni l'`oid`.
+- **« Microsoft seul »** : plus d'inscription par e-mail ; mot de passe refusé à un compte lié ; un compte non lié n'a que la page de liaison. Panne de Microsoft : `microsoft-seul <n°> off`.
+- **Tests** : `tests/integration/microsoft.rs`, contre un faux émetteur local (`common/entra.rs`) ; l'autorité ne se lit jamais dans l'environnement.
 
 ### Modèles d'audit
 

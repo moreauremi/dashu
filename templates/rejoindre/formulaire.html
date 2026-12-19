@@ -5,6 +5,13 @@
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <p class="muted auth-lead">Essai facultatif de Survol proposé par {{ ecole }}</p>
+    {% if microsoft %}
+    <form class="stack" method="post" action="/rejoindre/{{ jeton }}/microsoft">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-primary btn-block" type="submit">Se connecter avec Microsoft</button>
+    </form>
+    <p class="divider"><span>Pas de compte Microsoft d'école ? Inscris-toi par e-mail</span></p>
+    {% endif %}
     <p class="muted setup-hint">Entre l'adresse e-mail que {{ ecole }} t'a donnée. Nous t'écrivons pour vérifier qu'elle est bien à toi, puis tu choisis ton mot de passe. Aucun compte n'existe tant que tu n'as pas fait cette étape. <a href="/confidentialite">Qui peut voir quoi</a></p>
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -14,7 +21,7 @@
         <span class="field-label">Adresse e-mail de l'école</span>
         <input type="email" name="email" autocomplete="email" inputmode="email" required autofocus>
       </label>
-      <button class="btn btn-primary btn-block" type="submit">Recevoir le lien de vérification</button>
+      <button class="btn {% if !microsoft %}btn-primary {% endif %}btn-block" type="submit">Recevoir le lien de vérification</button>
     </form>
     <p class="muted auth-foot"><a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a></p>
   </div>

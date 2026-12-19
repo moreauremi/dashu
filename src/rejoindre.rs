@@ -46,6 +46,8 @@ struct FormulairePage<'a> {
     csrf: &'a str,
     ecole: &'a str,
     jeton: &'a str,
+    /// Le bouton « Se connecter avec Microsoft » (école avec un locataire).
+    microsoft: bool,
 }
 
 #[derive(Template)]
@@ -115,6 +117,8 @@ pub async fn formulaire(
             csrf: &csrf,
             ecole: &lien.ecole,
             jeton: &jeton,
+            microsoft: crate::auth::microsoft::ecole_microsoft(&state, lien.organisation_id)
+                .await?,
         }),
     ))
 }
@@ -137,6 +141,16 @@ pub async fn demander(
     let lien = organisations::lien_trouver(&state.db, &jeton, now)
         .await?
         .ok_or(AppError::NotFound)?;
+
+    // L'école a choisi « Microsoft seul » : ne dépend pas de l'adresse.
+    if crate::auth::microsoft::microsoft_seul(&state.db, lien.organisation_id).await? {
+        return Ok(message(
+            StatusCode::OK,
+            "Connexion Microsoft",
+            crate::auth::microsoft::EMAIL_REFUSE,
+            false,
+        ));
+    }
 
     // Ce qui dépend de la charge seulement, jamais de l'adresse.
     let (pris, max) = organisations::places(&state.db, lien.organisation_id).await?;
@@ -266,7 +280,15 @@ pub async fn confirmer(
     axum::Form(form): axum::Form<ConfirmerForm>,
 ) -> AppResult<Response> {
     let now = time::now();
-    let (email, _, ecole) = jeton_valable(&state, &form.t, now).await?;
+    let (email, organisation_id, ecole) = jeton_valable(&state, &form.t, now).await?;
+    if crate::auth::microsoft::microsoft_seul(&state.db, organisation_id).await? {
+        return Ok(message(
+            StatusCode::OK,
+            "Connexion Microsoft",
+            crate::auth::microsoft::EMAIL_REFUSE,
+            false,
+        ));
+    }
     // Une liste d'adresses fixée par l'environnement : le compte ne pourrait
     // pas se connecter. `lien creer` le refuse déjà ; ceci couvre la variable
     // ajoutée après coup.

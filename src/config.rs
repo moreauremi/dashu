@@ -36,6 +36,9 @@ pub struct Config {
     /// `None` si les identifiants Google ne sont pas renseignés : le bouton
     /// « Continuer avec Google » est alors masqué.
     pub google: Option<GoogleConfig>,
+    /// Connexion Microsoft Entra ID des écoles (`MICROSOFT_CLIENT_ID` et
+    /// `MICROSOFT_CLIENT_SECRET`). `None` : aucun bouton Microsoft.
+    pub microsoft: Option<MicrosoftConfig>,
     /// Logs en JSON (une ligne par événement) plutôt qu'en texte.
     pub log_json: bool,
     /// `None` si `API_TOKEN` n'est pas renseigné : l'API n'accepte alors que
@@ -546,6 +549,57 @@ impl std::fmt::Debug for ApiConfig {
     }
 }
 
+/// L'autorité de Microsoft Entra ID. Jamais lue dans l'environnement : seuls
+/// les tests la font pointer vers un faux émetteur local.
+pub const MICROSOFT_AUTORITE: &str = "https://login.microsoftonline.com";
+
+/// L'application « Survol » inscrite dans le locataire de Rémi
+/// (multi-locataire). Les adresses de retour se déduisent de `BASE_URL`.
+#[derive(Clone)]
+pub struct MicrosoftConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    /// [`MICROSOFT_AUTORITE`], sauf dans les tests.
+    pub authority: String,
+}
+
+/// Le secret n'apparaît jamais dans un `{:?}`.
+impl std::fmt::Debug for MicrosoftConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MicrosoftConfig")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<masqué>")
+            .field("authority", &self.authority)
+            .finish()
+    }
+}
+
+impl MicrosoftConfig {
+    /// Les deux variables, non vides ; sinon `None` (pas de bouton, rien ne
+    /// casse).
+    fn from_env(env: &Env) -> Option<Self> {
+        let get = |name| {
+            env.get(name)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        match (get("MICROSOFT_CLIENT_ID"), get("MICROSOFT_CLIENT_SECRET")) {
+            (Some(client_id), Some(client_secret)) => Some(Self {
+                client_id,
+                client_secret,
+                authority: MICROSOFT_AUTORITE.into(),
+            }),
+            (None, None) => None,
+            _ => {
+                tracing::warn!(
+                    "MICROSOFT_CLIENT_ID et MICROSOFT_CLIENT_SECRET vont ensemble : connexion Microsoft désactivée"
+                );
+                None
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct GoogleConfig {
     pub client_id: String,
@@ -787,6 +841,7 @@ impl Config {
             allowed_emails,
             session_secret,
             google,
+            microsoft: MicrosoftConfig::from_env(env),
             log_json: env.get("LOG_FORMAT").as_deref() == Some("json"),
             api,
             // Sans fichiers, rien à compresser.

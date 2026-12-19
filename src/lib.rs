@@ -70,6 +70,7 @@ use tower_sessions::cookie::{Key, SameSite};
 use tower_sessions::{Expiry, SessionManagerLayer};
 
 use auth::google::GoogleOidc;
+use auth::microsoft::MicrosoftOidc;
 use config::Config;
 
 /// État partagé par tous les handlers. Peu coûteux à cloner (des `Arc`).
@@ -81,6 +82,8 @@ pub struct AppState {
     pub http: reqwest::Client,
     /// `None` si la connexion Google n'est pas configurée.
     pub google: Option<Arc<GoogleOidc>>,
+    /// `None` si la connexion Microsoft des écoles n'est pas configurée.
+    pub microsoft: Option<Arc<MicrosoftOidc>>,
     /// Envois de fichiers dont un morceau est en train d'arriver.
     pub uploads_busy: files::Busy,
     /// Sessions des notes ouvertes en direct (voir `notes::live`).
@@ -134,6 +137,10 @@ impl AppState {
             Some(google) => Some(GoogleOidc::new(google, &config.base_url)?),
             None => None,
         };
+        let microsoft = match &config.microsoft {
+            Some(microsoft) => Some(MicrosoftOidc::new(microsoft, &config.base_url)?),
+            None => None,
+        };
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .redirect(reqwest::redirect::Policy::limited(3))
@@ -156,6 +163,7 @@ impl AppState {
             config: Arc::new(config),
             http,
             google,
+            microsoft,
             uploads_busy: Default::default(),
             live: Arc::default(),
             google_push: Arc::default(),
@@ -286,6 +294,28 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/auth/google/callback",
             get(auth::google::callback).layer(login_limit()),
+        )
+        .route(
+            "/auth/microsoft",
+            post(auth::microsoft::depart_connexion).layer(login_limit()),
+        )
+        .route(
+            "/auth/microsoft/callback",
+            get(auth::microsoft::retour).layer(login_limit()),
+        )
+        .route(
+            "/auth/microsoft/creer",
+            get(auth::microsoft::creer_page)
+                .post(auth::microsoft::creer)
+                .layer(rejoindre_limit()),
+        )
+        .route(
+            "/auth/microsoft/consentement",
+            get(auth::microsoft::consentement),
+        )
+        .route(
+            "/rejoindre/{jeton}/microsoft",
+            post(auth::microsoft::depart_rejoindre).layer(rejoindre_limit()),
         )
         .route("/logout", post(auth::logout))
         // Inscription par le lien d'une école
@@ -711,6 +741,11 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/settings/tabs", post(settings::set_tabs))
         .route("/settings/google/unlink", post(settings::unlink_google))
+        .route(
+            "/settings/microsoft/lier",
+            post(auth::microsoft::depart_liaison),
+        )
+        .route("/microsoft/lier", get(auth::microsoft::liaison_page))
         // Connexions : jetons d'accès du compte
         .route("/settings/tokens", post(settings::connexions::create))
         .route(

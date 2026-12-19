@@ -162,6 +162,8 @@ struct SettingsPage {
     has_password: bool,
     google_linked: bool,
     google_enabled: bool,
+    /// Compte d'une école qui a Microsoft : `Some(lié)`. `None` sinon.
+    microsoft_linked: Option<bool>,
     /// Google Agenda relié : l'adresse du compte, et la dernière erreur.
     google_calendar: Option<crate::calendar::google::Linked>,
     /// Événements pas encore arrivés dans Google Agenda.
@@ -333,6 +335,7 @@ async fn render(
         has_password: ctx.user.has_password,
         google_linked: ctx.user.google_linked,
         google_enabled: state.google.is_some(),
+        microsoft_linked: crate::auth::microsoft::etat_liaison(state, &ctx.user).await?,
         google_calendar: None,
         google_pending: 0,
         sources: Vec::new(),

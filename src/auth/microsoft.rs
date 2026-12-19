@@ -1,0 +1,1147 @@
+//! Connexion Microsoft Entra ID des écoles (spec du 19 décembre 2026,
+//! `agent-mathieu-renaud-spec-sso-microsoft`, migration 0056).
+//!
+//! Une application multi-locataire, inscrite chez Rémi ; chaque école a son
+//! locataire (`organisations.entra_tid`), et la connexion part toujours de
+//! `{autorité}/{tid}/v2.0`, jamais de `common` ni `organizations` : la crate
+//! refuse alors un émetteur qui ne serait pas exactement celui de l'école.
+//!
+//! Déroulé (comme `google.rs`) : PKCE S256, `state` et `nonce` gardés en
+//! session, à usage unique, 10 minutes au plus ; retour en GET (le cookie
+//! `SameSite=Lax` ne partirait pas sur un POST venu de Microsoft).
+//!
+//! Un compte Microsoft est le couple (`tid`, `oid`), jamais l'adresse : un
+//! compte existant n'est lié que depuis les Réglages, session ouverte par mot
+//! de passe. Refusés : invité B2B, domaine hors de la liste de l'école,
+//! `tid` d'un autre locataire. Journaux : l'organisation, le `tid` et le code
+//! du refus, jamais l'adresse ni l'`oid`.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, anyhow};
+use askama::Template;
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::Response;
+use openidconnect::core::{
+    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
+};
+use openidconnect::{
+    AdditionalClaims, AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret,
+    CsrfToken, IdToken, IdTokenClaims, IssuerUrl, LoginHint, Nonce, PkceCodeChallenge,
+    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, reqwest,
+};
+use serde::{Deserialize, Serialize};
+use tokio::sync::Mutex;
+use tower_sessions::Session;
+
+use super::session::{Ctx, USER_ID, set_flash, sign_in};
+use crate::AppState;
+use crate::config::MicrosoftConfig;
+use crate::organisations;
+use crate::rejoindre::{message, prive};
+use crate::web::{self, AppError, AppResult, see_other};
+
+const FLUX: &str = "microsoft_flux";
+const ATTENTE: &str = "microsoft_identite";
+/// La session a été ouverte par Microsoft (« Microsoft seul », `Ctx`).
+pub const PAR_MICROSOFT: &str = "par_microsoft";
+/// Durée d'un aller-retour chez Microsoft, et de l'identité en attente de
+/// création du compte.
+const FLUX_SECONDES: i64 = 600;
+/// Métadonnées et clés d'un locataire gardées 24 heures (relues plus tôt si
+/// aucune clé ne correspond : rotation).
+const CACHE: Duration = Duration::from_secs(24 * 3600);
+
+const ECHEC: &str = "/login?e=microsoft";
+const REFUS: &str = "/login?e=microsoft-refuse";
+const EXISTE_DEJA: &str = "Un compte Survol existe déjà à cette adresse : connecte-toi avec ton mot de passe, puis lie Microsoft dans Réglages › Compte.";
+const ECOLE_DOIT_AUTORISER: &str = "Ton école doit d'abord autoriser Survol dans Microsoft. En attendant, tu peux t'inscrire par e-mail avec le lien de ton école.";
+const COMPLET: &str = "L'essai a atteint son nombre de comptes pour cette école. Si tu penses que c'est une erreur, préviens ton école.";
+const UTILISE_MICROSOFT: &str =
+    "Ton école utilise la connexion Microsoft : utilise le bouton « Compte Microsoft de l'école ».";
+
+/// Les claims propres à Entra ID. `acct` : 0 = membre du locataire, 1 =
+/// invité ; `idp` : présent quand le compte vient d'ailleurs (invité).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EntraClaims {
+    pub tid: Option<String>,
+    pub oid: Option<String>,
+    pub acct: Option<i64>,
+    pub idp: Option<String>,
+}
+impl AdditionalClaims for EntraClaims {}
+
+pub type EntraIdTokenClaims = IdTokenClaims<EntraClaims, CoreGenderClaim>;
+type EntraIdToken = IdToken<
+    EntraClaims,
+    CoreGenderClaim,
+    CoreJweContentEncryptionAlgorithm,
+    CoreJwsSigningAlgorithm,
+>;
+
+/// Une identité Microsoft vérifiée, prête à désigner un compte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Identite {
+    pub tid: String,
+    pub oid: String,
+    /// Adresse canonique (`organisations::adresse_canonique`) : `email` s'il
+    /// est présent, sinon `preferred_username`.
+    pub email: String,
+}
+
+/// Pourquoi une identité Microsoft, au jeton pourtant valide, est refusée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refus {
+    /// `tid` absent ou différent de celui de l'école.
+    Locataire,
+    /// `iss` n'est pas l'émetteur du locataire de l'école.
+    Emetteur,
+    /// `oid` absent ou vide.
+    Oid,
+    /// Invité B2B : `acct` absent ou ≠ 0, `idp` ≠ `iss`, ou `#EXT#`.
+    Invite,
+    /// Une adresse hors des domaines exacts de l'école.
+    Domaine,
+    /// Ni `email` ni `preferred_username`.
+    SansAdresse,
+}
+
+impl Refus {
+    /// Le code court des journaux.
+    pub fn code(self) -> &'static str {
+        match self {
+            Refus::Locataire => "locataire",
+            Refus::Emetteur => "emetteur",
+            Refus::Oid => "oid",
+            Refus::Invite => "invite",
+            Refus::Domaine => "domaine",
+            Refus::SansAdresse => "sans_adresse",
+        }
+    }
+}
+
+/// Règles de l'école sur un jeton dont la signature, l'émetteur, l'audience,
+/// l'expiration et le `nonce` sont déjà vérifiés par la crate. Fermé par
+/// défaut : un claim absent est un refus.
+pub fn verifier_identite(
+    claims: &EntraIdTokenClaims,
+    autorite: &str,
+    tid: &str,
+    domaines: &[String],
+) -> Result<Identite, Refus> {
+    let extra = claims.additional_claims();
+    if extra.tid.as_deref() != Some(tid) {
+        return Err(Refus::Locataire);
+    }
+    let emetteur = format!("{autorite}/{tid}/v2.0");
+    if claims.issuer().as_str() != emetteur {
+        return Err(Refus::Emetteur);
+    }
+    let oid = extra
+        .oid
+        .as_deref()
+        .map(str::trim)
+        .filter(|oid| !oid.is_empty())
+        .ok_or(Refus::Oid)?;
+    if extra.acct != Some(0) || extra.idp.as_deref().is_some_and(|idp| idp != emetteur) {
+        return Err(Refus::Invite);
+    }
+    let preferred = claims.preferred_username().map(|u| u.as_str());
+    if preferred.is_some_and(|u| u.to_ascii_uppercase().contains("#EXT#")) {
+        return Err(Refus::Invite);
+    }
+    let email = claims.email().map(|e| e.as_str());
+    let accepte = |adresse: &str| {
+        let canon = organisations::adresse_canonique(adresse).ok_or(Refus::Domaine)?;
+        let domaine = canon.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
+        if domaines.iter().any(|d| d.eq_ignore_ascii_case(domaine)) {
+            Ok(canon)
+        } else {
+            Err(Refus::Domaine)
+        }
+    };
+    let preferred = preferred.map(accepte).transpose()?;
+    let email = email.map(accepte).transpose()?;
+    let email = email.or(preferred).ok_or(Refus::SansAdresse)?;
+    Ok(Identite {
+        tid: tid.to_string(),
+        oid: oid.to_string(),
+        email,
+    })
+}
+
+pub struct MicrosoftOidc {
+    client_id: ClientId,
+    client_secret: ClientSecret,
+    redirect_url: RedirectUrl,
+    authority: String,
+    http: reqwest::Client,
+    /// Métadonnées de chaque locataire, avec l'heure de leur lecture.
+    cache: Mutex<HashMap<String, (Instant, CoreProviderMetadata)>>,
+}
+
+/// Ce qu'on garde en session entre le départ chez Microsoft et le retour.
+#[derive(Serialize, Deserialize)]
+struct Flux {
+    state: String,
+    nonce: String,
+    pkce_verifier: String,
+    organisation_id: i64,
+    tid: String,
+    /// `Some(compte)` : liaison demandée depuis les Réglages par ce compte.
+    lier: Option<i64>,
+    cree_le: i64,
+}
+
+/// Identité vérifiée sans compte : la page « Créer ton compte » l'attend.
+#[derive(Serialize, Deserialize)]
+struct Attente {
+    organisation_id: i64,
+    identite: Identite,
+    cree_le: i64,
+}
+
+impl MicrosoftOidc {
+    pub fn new(config: &MicrosoftConfig, base_url: &str) -> anyhow::Result<Arc<Self>> {
+        let http = reqwest::ClientBuilder::new()
+            // Suivre les redirections exposerait à des attaques SSRF.
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(10))
+            .build()?;
+        Ok(Arc::new(Self {
+            client_id: ClientId::new(config.client_id.clone()),
+            client_secret: ClientSecret::new(config.client_secret.clone()),
+            redirect_url: RedirectUrl::new(format!("{base_url}/auth/microsoft/callback"))
+                .context("BASE_URL invalide")?,
+            authority: config.authority.trim_end_matches('/').to_string(),
+            http,
+            cache: Mutex::default(),
+        }))
+    }
+
+    /// Métadonnées du locataire : `{autorité}/{tid}/v2.0/.well-known/…`. La
+    /// crate refuse un `issuer` différent de l'adresse demandée.
+    async fn metadata(&self, tid: &str, relire: bool) -> anyhow::Result<CoreProviderMetadata> {
+        if !organisations::tid_valable(tid) {
+            anyhow::bail!("locataire invalide");
+        }
+        if !relire
+            && let Some((lu, meta)) = self.cache.lock().await.get(tid)
+            && lu.elapsed() < CACHE
+        {
+            return Ok(meta.clone());
+        }
+        let issuer = IssuerUrl::new(format!("{}/{tid}/v2.0", self.authority))?;
+        let meta = CoreProviderMetadata::discover_async(issuer, &self.http)
+            .await
+            .map_err(|e| anyhow!("découverte OpenID Connect : {e}"))?;
+        self.cache
+            .lock()
+            .await
+            .insert(tid.to_string(), (Instant::now(), meta.clone()));
+        Ok(meta)
+    }
+
+    fn client(
+        &self,
+        meta: CoreProviderMetadata,
+    ) -> CoreClient<
+        openidconnect::EndpointSet,
+        openidconnect::EndpointNotSet,
+        openidconnect::EndpointNotSet,
+        openidconnect::EndpointNotSet,
+        openidconnect::EndpointMaybeSet,
+        openidconnect::EndpointMaybeSet,
+    > {
+        CoreClient::from_provider_metadata(
+            meta,
+            self.client_id.clone(),
+            Some(self.client_secret.clone()),
+        )
+        .set_redirect_uri(self.redirect_url.clone())
+        // Le secret dans le corps de la requête, comme le montre Microsoft.
+        .set_auth_type(AuthType::RequestBody)
+    }
+
+    /// L'adresse de Microsoft vers laquelle envoyer le navigateur, et le flux
+    /// à garder en session.
+    async fn depart(
+        &self,
+        organisation_id: i64,
+        tid: &str,
+        login_hint: Option<&str>,
+        lier: Option<i64>,
+    ) -> anyhow::Result<(String, Flux)> {
+        let client = self.client(self.metadata(tid, false).await?);
+        let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
+        let mut demande = client
+            .authorize_url(
+                CoreAuthenticationFlow::AuthorizationCode,
+                CsrfToken::new_random,
+                Nonce::new_random,
+            )
+            // `profile` donne `oid` et `preferred_username` ; rien d'autre.
+            .add_scope(Scope::new("profile".into()))
+            .add_scope(Scope::new("email".into()))
+            .set_pkce_challenge(challenge)
+            // PC partagés des écoles : toujours choisir le compte.
+            .add_prompt(CoreAuthPrompt::SelectAccount);
+        if let Some(hint) = login_hint {
+            demande = demande.set_login_hint(LoginHint::new(hint.to_string()));
+        }
+        let (url, state, nonce) = demande.url();
+        Ok((
+            url.to_string(),
+            Flux {
+                state: state.secret().clone(),
+                nonce: nonce.secret().clone(),
+                pkce_verifier: verifier.secret().clone(),
+                organisation_id,
+                tid: tid.to_string(),
+                lier,
+                cree_le: crate::time::now(),
+            },
+        ))
+    }
+
+    /// Échange le code contre un jeton d'identité et le vérifie (signature
+    /// RS256, émetteur du locataire, audience, expiration, nonce). Une clé
+    /// inconnue fait relire les clés une fois (rotation).
+    async fn fin(&self, flux: &Flux, code: String) -> anyhow::Result<EntraIdTokenClaims> {
+        let meta = self.metadata(&flux.tid, false).await?;
+        let tokens = self
+            .client(meta.clone())
+            .exchange_code(AuthorizationCode::new(code))
+            .map_err(|e| anyhow!("configuration OpenID Connect : {e}"))?
+            .set_pkce_verifier(PkceCodeVerifier::new(flux.pkce_verifier.clone()))
+            .request_async(&self.http)
+            .await
+            .map_err(|e| anyhow!("échange du code : {e}"))?;
+        let jeton: EntraIdToken = tokens
+            .id_token()
+            .context("Microsoft n'a pas renvoyé de jeton d'identité")?
+            .to_string()
+            .parse()
+            .map_err(|e| anyhow!("jeton d'identité illisible : {e}"))?;
+        let nonce = Nonce::new(flux.nonce.clone());
+        let verifier =
+            |meta: CoreProviderMetadata| -> Result<EntraIdTokenClaims, ClaimsVerificationError> {
+                let client = self.client(meta);
+                let verifier = client
+                    .id_token_verifier()
+                    .set_allowed_algs([CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256]);
+                jeton.claims(&verifier, &nonce).cloned()
+            };
+        match verifier(meta) {
+            Err(ClaimsVerificationError::SignatureVerification(_)) => {
+                let meta = self.metadata(&flux.tid, true).await?;
+                verifier(meta).map_err(|e| anyhow!("jeton d'identité invalide : {e}"))
+            }
+            other => other.map_err(|e| anyhow!("jeton d'identité invalide : {e}")),
+        }
+    }
+}
+
+/// Une école ouverte qui a un locataire Microsoft.
+struct Ecole {
+    id: i64,
+    nom: String,
+    tid: String,
+}
+
+async fn ecole(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<Option<Ecole>> {
+    let row: Option<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, nom, entra_tid FROM organisations
+          WHERE id = ? AND closed_at IS NULL AND entra_tid IS NOT NULL",
+    )
+    .bind(organisation_id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|(id, nom, tid)| Ecole { id, nom, tid }))
+}
+
+/// Le bouton Microsoft existe pour cette école.
+pub async fn ecole_microsoft(state: &AppState, organisation_id: i64) -> AppResult<bool> {
+    Ok(state.microsoft.is_some() && ecole(&state.db, organisation_id).await?.is_some())
+}
+
+/// Réglages › Compte : `Some(lié)` pour un compte d'une école qui a
+/// Microsoft, `None` sinon (pas de carte).
+pub async fn etat_liaison(
+    state: &AppState,
+    user: &super::session::User,
+) -> AppResult<Option<bool>> {
+    let Some(organisation) = user.organisation_id else {
+        return Ok(None);
+    };
+    if !ecole_microsoft(state, organisation).await? {
+        return Ok(None);
+    }
+    let lie: bool = sqlx::query_scalar("SELECT entra_oid IS NOT NULL FROM users WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(Some(lie))
+}
+
+/// « Microsoft seul » est actif pour cette école.
+pub async fn microsoft_seul(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT microsoft_seul <> 0 AND entra_tid IS NOT NULL FROM organisations WHERE id = ?",
+    )
+    .bind(organisation_id)
+    .fetch_optional(db)
+    .await
+    .map(|seul: Option<bool>| seul.unwrap_or(false))
+}
+
+async fn domaines(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT domaine FROM organisation_domaines WHERE organisation_id = ?")
+        .bind(organisation_id)
+        .fetch_all(db)
+        .await
+}
+
+/// Part chez Microsoft : le flux va en session, le navigateur chez Microsoft.
+async fn partir(
+    state: &AppState,
+    session: &Session,
+    ecole: &Ecole,
+    login_hint: Option<&str>,
+    lier: Option<i64>,
+) -> AppResult<Response> {
+    let Some(microsoft) = &state.microsoft else {
+        return Err(AppError::NotFound);
+    };
+    match microsoft
+        .depart(ecole.id, &ecole.tid, login_hint, lier)
+        .await
+    {
+        Ok((url, flux)) => {
+            session.insert(FLUX, flux).await?;
+            Ok(see_other(&url))
+        }
+        Err(error) => {
+            tracing::warn!(
+                organisation_id = ecole.id,
+                tid = %ecole.tid,
+                error = format!("{error:#}"),
+                "connexion Microsoft impossible"
+            );
+            Ok(see_other(ECHEC))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DepartForm {
+    email: String,
+}
+
+/// `POST /auth/microsoft` (page de connexion) : l'adresse donne le domaine,
+/// le domaine l'école, l'école son locataire.
+pub async fn depart_connexion(
+    State(state): State<AppState>,
+    session: Session,
+    axum::Form(form): axum::Form<DepartForm>,
+) -> AppResult<Response> {
+    if state.microsoft.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let email = organisations::adresse_canonique(&form.email);
+    let domaine = email
+        .as_deref()
+        .and_then(|e| e.rsplit_once('@'))
+        .map(|(_, d)| d.to_string())
+        .unwrap_or_default();
+    let organisation: Option<i64> =
+        sqlx::query_scalar("SELECT organisation_id FROM organisation_domaines WHERE domaine = ?")
+            .bind(&domaine)
+            .fetch_optional(&state.db)
+            .await?;
+    let ecole = match organisation {
+        Some(id) => ecole(&state.db, id).await?,
+        None => None,
+    };
+    let Some(ecole) = ecole else {
+        return Ok(see_other("/login?e=microsoft-ecole"));
+    };
+    partir(&state, &session, &ecole, email.as_deref(), None).await
+}
+
+/// `POST /rejoindre/<jeton>/microsoft` : l'école est celle du lien.
+pub async fn depart_rejoindre(
+    State(state): State<AppState>,
+    session: Session,
+    Path(jeton): Path<String>,
+) -> AppResult<Response> {
+    let lien = organisations::lien_trouver(&state.db, &jeton, crate::time::now())
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let ecole = ecole(&state.db, lien.organisation_id)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    partir(&state, &session, &ecole, None, None).await
+}
+
+/// `POST /settings/microsoft/lier` : un compte d'école connecté par mot de
+/// passe lie son compte Microsoft. Le retour vérifie tout.
+pub async fn depart_liaison(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    session: Session,
+) -> AppResult<Response> {
+    let organisation = ctx.user.organisation_id.ok_or(AppError::NotFound)?;
+    let ecole = ecole(&state.db, organisation)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    partir(
+        &state,
+        &session,
+        &ecole,
+        Some(&ctx.user.email),
+        Some(ctx.user.id),
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+pub struct RetourQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
+}
+
+/// Le code d'erreur du retour, pour les journaux : un code connu
+/// (OAuth 2.0 et OpenID Connect), sinon « autre ». Jamais le texte reçu tel
+/// quel (il vient du navigateur).
+fn code_connu(error: &str) -> &'static str {
+    const CONNUS: [&str; 13] = [
+        "access_denied",
+        "consent_required",
+        "interaction_required",
+        "login_required",
+        "account_selection_required",
+        "invalid_request",
+        "invalid_client",
+        "invalid_grant",
+        "invalid_scope",
+        "unauthorized_client",
+        "unsupported_response_type",
+        "server_error",
+        "temporarily_unavailable",
+    ];
+    CONNUS
+        .into_iter()
+        .find(|code| *code == error)
+        .unwrap_or("autre")
+}
+
+/// `GET /auth/microsoft/callback`
+pub async fn retour(
+    State(state): State<AppState>,
+    session: Session,
+    Query(query): Query<RetourQuery>,
+) -> AppResult<Response> {
+    let Some(microsoft) = &state.microsoft else {
+        return Err(AppError::NotFound);
+    };
+    // Le flux est à usage unique : on le retire de la session quoi qu'il arrive.
+    let flux = session.remove::<Flux>(FLUX).await?;
+    if let Some(error) = query.error.as_deref() {
+        let consentement = matches!(error, "access_denied" | "consent_required")
+            || query
+                .error_description
+                .as_deref()
+                .is_some_and(|d| d.contains("AADSTS65001"));
+        tracing::warn!(
+            organisation_id = ?flux.as_ref().map(|f| f.organisation_id),
+            code = code_connu(error),
+            "retour Microsoft en erreur"
+        );
+        if consentement {
+            return Ok(message(
+                StatusCode::OK,
+                "Autorisation de l'école",
+                ECOLE_DOIT_AUTORISER,
+                true,
+            ));
+        }
+        return Ok(see_other(ECHEC));
+    }
+    let (Some(flux), Some(code), Some(rendu)) = (flux, query.code, query.state) else {
+        return Ok(see_other(ECHEC));
+    };
+    if rendu != flux.state || crate::time::now() - flux.cree_le > FLUX_SECONDES {
+        tracing::warn!(
+            organisation_id = flux.organisation_id,
+            "retour Microsoft : state inattendu ou flux expiré"
+        );
+        return Ok(see_other(ECHEC));
+    }
+    // L'école est relue : fermée, ou locataire changé, entre-temps : refus.
+    let Some(ecole) = ecole(&state.db, flux.organisation_id)
+        .await?
+        .filter(|e| e.tid == flux.tid)
+    else {
+        return Ok(see_other(REFUS));
+    };
+    let claims = match microsoft.fin(&flux, code).await {
+        Ok(claims) => claims,
+        Err(error) => {
+            tracing::warn!(
+                organisation_id = ecole.id,
+                tid = %ecole.tid,
+                error = format!("{error:#}"),
+                "échec de la connexion Microsoft"
+            );
+            return Ok(see_other(ECHEC));
+        }
+    };
+    let domaines = domaines(&state.db, ecole.id).await?;
+    let identite = match verifier_identite(&claims, &microsoft.authority, &ecole.tid, &domaines) {
+        Ok(identite) => identite,
+        Err(refus) => {
+            tracing::warn!(
+                organisation_id = ecole.id,
+                tid = %ecole.tid,
+                code = refus.code(),
+                "connexion Microsoft refusée"
+            );
+            return Ok(see_other(REFUS));
+        }
+    };
+
+    if let Some(compte) = flux.lier {
+        return lier(&state, &session, &ecole, compte, &identite).await;
+    }
+
+    // Compte déjà lié : par (tid, oid), jamais par l'adresse.
+    let lie: Option<(i64, Option<i64>, String)> = sqlx::query_as(
+        "SELECT id, organisation_id, email FROM users WHERE entra_tid = ? AND entra_oid = ?",
+    )
+    .bind(&identite.tid)
+    .bind(&identite.oid)
+    .fetch_optional(&state.db)
+    .await?;
+    if let Some((user_id, organisation_id, email)) = lie {
+        if organisation_id != Some(ecole.id) || !state.is_allowed(&email).await? {
+            tracing::warn!(
+                organisation_id = ecole.id,
+                tid = %ecole.tid,
+                code = "compte",
+                "connexion Microsoft refusée"
+            );
+            return Ok(see_other(REFUS));
+        }
+        sign_in(&state, &session, user_id).await?;
+        session.insert(PAR_MICROSOFT, true).await?;
+        tracing::info!(user_id, organisation_id = ecole.id, "connexion Microsoft");
+        return Ok(see_other(&super::after_sign_in(&session).await?));
+    }
+
+    // Une adresse qui a déjà un compte : jamais de rattachement automatique.
+    let existe: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = ?)")
+        .bind(&identite.email)
+        .fetch_one(&state.db)
+        .await?;
+    if existe {
+        return Ok(message(
+            StatusCode::OK,
+            "Compte existant",
+            EXISTE_DEJA,
+            true,
+        ));
+    }
+    session
+        .insert(
+            ATTENTE,
+            Attente {
+                organisation_id: ecole.id,
+                identite,
+                cree_le: crate::time::now(),
+            },
+        )
+        .await?;
+    Ok(see_other("/auth/microsoft/creer"))
+}
+
+/// Liaison depuis les Réglages : la preuve est la session ouverte par mot de
+/// passe, pas l'adresse. Même organisation, compte pas encore lié, couple
+/// libre, et l'adresse du jeton est celle du compte.
+async fn lier(
+    state: &AppState,
+    session: &Session,
+    ecole: &Ecole,
+    compte: i64,
+    identite: &Identite,
+) -> AppResult<Response> {
+    if session.get::<i64>(USER_ID).await? != Some(compte) {
+        return Ok(see_other(ECHEC));
+    }
+    let user: Option<(Option<i64>, String, bool)> = sqlx::query_as(
+        "SELECT organisation_id, email, entra_oid IS NOT NULL FROM users WHERE id = ?",
+    )
+    .bind(compte)
+    .fetch_optional(&state.db)
+    .await?;
+    let erreur = match user {
+        Some((organisation, _, _)) if organisation != Some(ecole.id) => {
+            Some("Ce compte Microsoft n'est pas celui de ton école.")
+        }
+        Some((_, _, true)) => Some("Un compte Microsoft est déjà lié à ton compte."),
+        Some((_, email, _))
+            if organisations::adresse_canonique(&email).as_deref()
+                != Some(identite.email.as_str()) =>
+        {
+            Some("Ce compte Microsoft n'a pas la même adresse e-mail que ton compte Survol.")
+        }
+        Some(_) => None,
+        None => return Err(AppError::NotFound),
+    };
+    if let Some(erreur) = erreur {
+        set_flash(session, "error", erreur).await?;
+        return Ok(see_other("/settings/compte"));
+    }
+    let fait = sqlx::query(
+        "UPDATE users SET entra_tid = ?, entra_oid = ?
+          WHERE id = ? AND organisation_id = ? AND entra_oid IS NULL",
+    )
+    .bind(&identite.tid)
+    .bind(&identite.oid)
+    .bind(compte)
+    .bind(ecole.id)
+    .execute(&state.db)
+    .await;
+    match fait {
+        Ok(done) if done.rows_affected() == 1 => {
+            session.insert(PAR_MICROSOFT, true).await?;
+            tracing::info!(
+                user_id = compte,
+                organisation_id = ecole.id,
+                "compte Microsoft lié"
+            );
+            set_flash(session, "ok", "Compte Microsoft lié").await?;
+        }
+        Ok(_) => {
+            set_flash(
+                session,
+                "error",
+                "Un compte Microsoft est déjà lié à ton compte.",
+            )
+            .await?
+        }
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            set_flash(
+                session,
+                "error",
+                "Ce compte Microsoft est déjà lié à un autre compte Survol.",
+            )
+            .await?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(see_other("/settings/compte"))
+}
+
+#[derive(Template)]
+#[template(path = "microsoft/creer.html")]
+struct CreerPage<'a> {
+    csrf: &'a str,
+    ecole: &'a str,
+    email: &'a str,
+    error: Option<&'a str>,
+}
+
+/// L'identité en attente, si elle a moins de 10 minutes, et le nom de son
+/// école (ouverte, au même locataire).
+async fn attente(state: &AppState, session: &Session) -> AppResult<(Attente, Ecole)> {
+    let attente = session
+        .get::<Attente>(ATTENTE)
+        .await?
+        .filter(|a| crate::time::now() - a.cree_le <= FLUX_SECONDES)
+        .ok_or(AppError::NotFound)?;
+    let ecole = ecole(&state.db, attente.organisation_id)
+        .await?
+        .filter(|e| e.tid == attente.identite.tid)
+        .ok_or(AppError::NotFound)?;
+    Ok((attente, ecole))
+}
+
+/// `GET /auth/microsoft/creer`
+pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppResult<Response> {
+    let (attente, ecole) = attente(&state, &session).await?;
+    let csrf = super::csrf_anonyme(&session).await?;
+    Ok(prive(
+        StatusCode::OK,
+        web::html(CreerPage {
+            csrf: &csrf,
+            ecole: &ecole.nom,
+            email: &attente.identite.email,
+            error: None,
+        }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct CreerForm {
+    adulte: Option<String>,
+    cgu: Option<String>,
+}
+
+/// `POST /auth/microsoft/creer` : le compte naît comme par le lien
+/// (`rejoindre::confirmer`), sans mot de passe, avec (`tid`, `oid`).
+pub async fn creer(
+    State(state): State<AppState>,
+    session: Session,
+    axum::Form(form): axum::Form<CreerForm>,
+) -> AppResult<Response> {
+    let (attente, ecole) = attente(&state, &session).await?;
+    if state.config.from_env.allowed_emails {
+        return Err(AppError::Unavailable(
+            "Les inscriptions ne sont pas ouvertes sur ce serveur.".into(),
+        ));
+    }
+    if form.adulte.is_none() || form.cgu.is_none() {
+        let csrf = super::csrf_anonyme(&session).await?;
+        return Ok(prive(
+            StatusCode::BAD_REQUEST,
+            web::html(CreerPage {
+                csrf: &csrf,
+                ecole: &ecole.nom,
+                email: &attente.identite.email,
+                error: Some("Coche les deux cases pour continuer."),
+            }),
+        ));
+    }
+    let Identite { tid, oid, email } = &attente.identite;
+    let now = crate::time::now();
+    let mut tx = state.db.begin().await?;
+    // Écriture d'abord : la transaction prend le verrou tout de suite, deux
+    // créations simultanées ne comptent pas la même dernière place. Le
+    // déclencheur de 0056 refuse un `tid` qui n'est plus celui de l'école.
+    let insert = sqlx::query(
+        // `session_epoch` au hasard : voir `auth::set_password`.
+        "INSERT INTO users (email, created_at, session_epoch, organisation_id,
+                            adult_confirmed_at, terms_accepted_at, entra_tid, entra_oid)
+         VALUES (?, ?, 1 + abs(random() % 1000000000000), ?, ?, ?, ?, ?)",
+    )
+    .bind(email)
+    .bind(now)
+    .bind(ecole.id)
+    .bind(now)
+    .bind(now)
+    .bind(tid)
+    .bind(oid)
+    .execute(&mut *tx)
+    .await;
+    let user = match insert {
+        Ok(done) => done.last_insert_rowid(),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            return Ok(message(
+                StatusCode::OK,
+                "Compte existant",
+                "Ce compte existe déjà : connecte-toi.",
+                true,
+            ));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    // Relu sous le verrou : école ouverte, domaine toujours accepté, place.
+    let (ouverte, plein): (bool, bool) = sqlx::query_as(
+        "SELECT closed_at IS NULL AND entra_tid IS ?,
+                (SELECT count(*) FROM users u WHERE u.organisation_id = o.id) > o.max_comptes
+           FROM organisations o WHERE o.id = ?",
+    )
+    .bind(tid)
+    .bind(ecole.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !ouverte || !organisations::domaine_accepte(&mut *tx, ecole.id, email).await? {
+        // La transaction s'annule : rien n'est créé.
+        return Err(AppError::NotFound);
+    }
+    if plein {
+        return Ok(message(StatusCode::OK, "Essai complet", COMPLET, false));
+    }
+    crate::files::quota::write_cap(
+        &mut tx,
+        user,
+        email,
+        None,
+        Some(organisations::QUOTA_OCTETS),
+    )
+    .await?;
+    crate::instance::allow(&mut *tx, email, None).await?;
+    tx.commit().await?;
+    session.remove::<Attente>(ATTENTE).await?;
+
+    tracing::info!(
+        user_id = user,
+        organisation_id = ecole.id,
+        "compte créé par Microsoft"
+    );
+    sign_in(&state, &session, user).await?;
+    session.insert(PAR_MICROSOFT, true).await?;
+    Ok(see_other("/"))
+}
+
+/// `GET /auth/microsoft/consentement` : retour de l'`adminconsent`. Une
+/// page fixe, qui ne lit aucun paramètre (`tenant` peut être forgé).
+pub async fn consentement() -> Response {
+    message(
+        StatusCode::OK,
+        "Autorisation enregistrée",
+        "Si tu viens d'accepter pour ton école, les comptes de l'école peuvent maintenant se connecter à Survol avec Microsoft.",
+        false,
+    )
+}
+
+/// Le message d'une connexion par mot de passe refusée par « Microsoft seul ».
+pub const MOT_DE_PASSE_REFUSE: &str = UTILISE_MICROSOFT;
+/// Le message de `/rejoindre` par e-mail quand l'école est « Microsoft seul ».
+pub const EMAIL_REFUSE: &str =
+    "Ton école utilise la connexion Microsoft : utilise le bouton « Se connecter avec Microsoft ».";
+
+/// Les seules adresses d'un compte pas encore lié sous « Microsoft seul ».
+pub const LIAISON_SEULE: [&str; 2] = ["/microsoft/lier", "/settings/microsoft/lier"];
+
+/// « Microsoft seul » s'applique à ce compte : `Some(lié)`. `None` sinon.
+pub async fn regle_seul(db: &sqlx::SqlitePool, user_id: i64) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "SELECT u.entra_oid IS NOT NULL FROM users u JOIN organisations o ON o.id = u.organisation_id
+          WHERE u.id = ? AND o.microsoft_seul <> 0 AND o.entra_tid IS NOT NULL",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
+}
+
+#[derive(Template)]
+#[template(path = "microsoft/lier.html")]
+struct LierPage<'a> {
+    csrf: &'a str,
+    email: &'a str,
+}
+
+/// `GET /microsoft/lier` : sous « Microsoft seul », un compte connecté par
+/// mot de passe et pas encore lié ne voit que cette page.
+pub async fn liaison_page(ctx: Ctx) -> AppResult<Response> {
+    Ok(prive(
+        StatusCode::OK,
+        web::html(LierPage {
+            csrf: &ctx.csrf,
+            email: &ctx.user.email,
+        }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration as Delta, Utc};
+    use openidconnect::{
+        Audience, EndUserEmail, EndUserUsername, StandardClaims, SubjectIdentifier,
+    };
+
+    const AUTORITE: &str = "https://login.microsoftonline.com";
+    const TID: &str = "11111111-2222-3333-4444-555555555555";
+
+    fn claims(
+        tid: Option<&str>,
+        iss_tid: &str,
+        preferred: Option<&str>,
+        email: Option<&str>,
+        extra: EntraClaims,
+    ) -> EntraIdTokenClaims {
+        let mut standard = StandardClaims::new(SubjectIdentifier::new("sub".into()));
+        if let Some(p) = preferred {
+            standard = standard.set_preferred_username(Some(EndUserUsername::new(p.into())));
+        }
+        if let Some(e) = email {
+            standard = standard.set_email(Some(EndUserEmail::new(e.into())));
+        }
+        IdTokenClaims::new(
+            IssuerUrl::new(format!("{AUTORITE}/{iss_tid}/v2.0")).unwrap(),
+            vec![Audience::new("client".into())],
+            Utc::now() + Delta::minutes(5),
+            Utc::now(),
+            standard,
+            EntraClaims {
+                tid: tid.map(String::from),
+                ..extra
+            },
+        )
+    }
+
+    fn membre() -> EntraClaims {
+        EntraClaims {
+            tid: None,
+            oid: Some("oid-1".into()),
+            acct: Some(0),
+            idp: None,
+        }
+    }
+
+    fn verifier(c: &EntraIdTokenClaims) -> Result<Identite, Refus> {
+        verifier_identite(c, AUTORITE, TID, &["ecole.test".to_string()])
+    }
+
+    #[test]
+    fn un_membre_de_l_ecole_passe() {
+        let c = claims(Some(TID), TID, Some("Eleve+x@Ecole.test"), None, membre());
+        assert_eq!(
+            verifier(&c),
+            Ok(Identite {
+                tid: TID.into(),
+                oid: "oid-1".into(),
+                email: "eleve@ecole.test".into(),
+            })
+        );
+        // `email` est préféré à `preferred_username` quand il est là.
+        let c = claims(
+            Some(TID),
+            TID,
+            Some("e1@ecole.test"),
+            Some("prenom.nom@ecole.test"),
+            membre(),
+        );
+        assert_eq!(verifier(&c).unwrap().email, "prenom.nom@ecole.test");
+        // `idp` égal à l'émetteur : un membre.
+        let c = claims(
+            Some(TID),
+            TID,
+            Some("e@ecole.test"),
+            None,
+            EntraClaims {
+                idp: Some(format!("{AUTORITE}/{TID}/v2.0")),
+                ..membre()
+            },
+        );
+        assert!(verifier(&c).is_ok());
+    }
+
+    #[test]
+    fn locataire_et_emetteur() {
+        let autre = "99999999-2222-3333-4444-555555555555";
+        let ok = Some("e@ecole.test");
+        assert_eq!(
+            verifier(&claims(None, TID, ok, None, membre())),
+            Err(Refus::Locataire)
+        );
+        assert_eq!(
+            verifier(&claims(Some(autre), TID, ok, None, membre())),
+            Err(Refus::Locataire)
+        );
+        assert_eq!(
+            verifier(&claims(Some(TID), autre, ok, None, membre())),
+            Err(Refus::Emetteur)
+        );
+        let sans_oid = EntraClaims {
+            oid: Some(" ".into()),
+            ..membre()
+        };
+        assert_eq!(
+            verifier(&claims(Some(TID), TID, ok, None, sans_oid)),
+            Err(Refus::Oid)
+        );
+    }
+
+    #[test]
+    fn invites_refuses() {
+        let ok = Some("e@ecole.test");
+        for extra in [
+            EntraClaims {
+                acct: Some(1),
+                ..membre()
+            },
+            EntraClaims {
+                acct: None,
+                ..membre()
+            },
+            EntraClaims {
+                idp: Some("https://sts.windows.net/autre/".into()),
+                ..membre()
+            },
+        ] {
+            assert_eq!(
+                verifier(&claims(Some(TID), TID, ok, None, extra)),
+                Err(Refus::Invite)
+            );
+        }
+        let ext = Some("perso_gmail.com#ext#@ecole.test");
+        assert_eq!(
+            verifier(&claims(Some(TID), TID, ext, None, membre())),
+            Err(Refus::Invite)
+        );
+    }
+
+    #[test]
+    fn domaine_exact() {
+        for adresse in [
+            "x@ecole.test.pirate.com",
+            "x@mon-ecole.test",
+            "x@sous.ecole.test",
+            "pas une adresse",
+            // « K » Kelvin : refusé avant toute mise en minuscules.
+            "\u{212A}@ecole.test",
+        ] {
+            let c = claims(Some(TID), TID, Some(adresse), None, membre());
+            assert_eq!(verifier(&c), Err(Refus::Domaine), "{adresse}");
+        }
+        // Les deux doivent être de l'école.
+        let c = claims(
+            Some(TID),
+            TID,
+            Some("e@ecole.test"),
+            Some("e@pirate.test"),
+            membre(),
+        );
+        assert_eq!(verifier(&c), Err(Refus::Domaine));
+        let c = claims(
+            Some(TID),
+            TID,
+            Some("e@pirate.test"),
+            Some("e@ecole.test"),
+            membre(),
+        );
+        assert_eq!(verifier(&c), Err(Refus::Domaine));
+        let c = claims(Some(TID), TID, None, None, membre());
+        assert_eq!(verifier(&c), Err(Refus::SansAdresse));
+    }
+
+    #[test]
+    fn codes_d_erreur_journalises() {
+        assert_eq!(code_connu("access_denied"), "access_denied");
+        assert_eq!(code_connu("server_error"), "server_error");
+        for brut in ["", "x", "access_denied\nINFO faux", "ACCESS_DENIED"] {
+            assert_eq!(code_connu(brut), "autre", "{brut:?}");
+        }
+    }
+
+    #[test]
+    fn identifiants_de_locataire() {
+        assert!(organisations::tid_valable(TID));
+        assert!(organisations::tid_valable(
+            organisations::TID_COMPTES_PERSONNELS
+        ));
+        for faux in [
+            "",
+            "common",
+            "organizations",
+            "11111111-2222-3333-4444-55555555555",
+            "11111111-2222-3333-4444-5555555555555",
+            "1111111122223333-4444-555555555555",
+            "11111111-2222-3333-4444-55555555555G",
+            "AAAAAAAA-2222-3333-4444-555555555555",
+            "11111111-2222-3333-4444-555555555555/../x",
+        ] {
+            assert!(!organisations::tid_valable(faux), "{faux}");
+        }
+    }
+}

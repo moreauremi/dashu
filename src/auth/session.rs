@@ -370,6 +370,11 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
     // Nouvel identifiant de session et nouveau jeton CSRF : un identifiant
     // connu avant la connexion (fixation de session) ne vaut plus rien.
     session.cycle_id().await?;
+    // Une marque « ouverte par Microsoft » ne vaut que pour la connexion qui
+    // la pose (après ce `sign_in`), jamais pour la suivante du navigateur.
+    session
+        .remove::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
+        .await?;
     session.insert(USER_ID, user_id).await?;
     // La génération des sessions du compte, que cette session garde.
     let epoch = sqlx::query_scalar!("SELECT session_epoch FROM users WHERE id = ?", user_id)
@@ -448,6 +453,41 @@ impl FromRequestParts<AppState> for Ctx {
                 return Err(login_redirect(parts));
             }
         };
+
+        // « Microsoft seul » (0056) : une session qui n'a pas été ouverte par
+        // Microsoft ne vaut rien pour un compte lié ; un compte pas encore
+        // lié n'a que la page de liaison.
+        if user.organisation_id.is_some() {
+            let lie = crate::auth::microsoft::regle_seul(&state.db, user.id)
+                .await
+                .map_err(|e| internal(e.into()))?;
+            let par_microsoft = session
+                .get::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
+                .await
+                .map_err(|e| internal(e.into()))?
+                .unwrap_or(false);
+            match lie {
+                Some(true) if !par_microsoft => {
+                    let _ = session.flush().await;
+                    return Err(login_redirect(parts));
+                }
+                Some(false)
+                    if !par_microsoft
+                        && !crate::auth::microsoft::LIAISON_SEULE.contains(&parts.uri.path()) =>
+                {
+                    return Err(if web::is_fragment_request(&parts.headers) {
+                        (
+                            StatusCode::UNAUTHORIZED,
+                            [(HeaderName::from_static("hx-redirect"), "/microsoft/lier")],
+                        )
+                            .into_response()
+                    } else {
+                        web::see_other("/microsoft/lier")
+                    });
+                }
+                _ => {}
+            }
+        }
 
         // Session d'une génération dépassée (« Déconnecter tous les autres
         // appareils », mot de passe changé) : elle ne vaut plus rien.

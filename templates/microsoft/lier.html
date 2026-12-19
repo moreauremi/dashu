@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Lier ton compte Microsoft · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block body %}
+<main class="auth">
+  <div class="auth-card">
+    <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
+    <p class="muted auth-lead">Ton école utilise la connexion Microsoft</p>
+    <p class="muted setup-hint">Lie ton compte Microsoft de l'école ({{ email }}) pour continuer. Ensuite, tu te connecteras avec lui.</p>
+    <form class="stack" method="post" action="/settings/microsoft/lier">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-primary btn-block" type="submit">Lier mon compte Microsoft</button>
+    </form>
+    <form method="post" action="/logout">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button class="btn btn-block" type="submit">Se déconnecter</button>
+    </form>
+  </div>
+</main>
+{% endblock %}

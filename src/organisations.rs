@@ -123,7 +123,12 @@ pub struct Lien {
 /// L'adresse sans `+alias`, en minuscules : `Prenom+2@Ecole.test` et
 /// `prenom@ecole.test` sont la même boîte. `None` si ce n'est pas une adresse.
 pub fn adresse_canonique(email: &str) -> Option<String> {
-    let email = email.trim().to_lowercase();
+    // ASCII d'abord : `to_lowercase` changerait « K » (Kelvin, U+212A) en `k`.
+    let email = email.trim();
+    if !email.is_ascii() {
+        return None;
+    }
+    let email = email.to_ascii_lowercase();
     if !crate::instance::valid_email(&email) {
         return None;
     }
@@ -334,6 +339,105 @@ pub async fn plafond(db: &SqlitePool, organisation_id: i64, max: i64) -> anyhow:
 }
 
 // ---------------------------------------------------------------------
+// Connexion Microsoft Entra ID (migration 0056).
+// ---------------------------------------------------------------------
+
+/// Le locataire des comptes Microsoft personnels (MSA) : jamais une école.
+pub const TID_COMPTES_PERSONNELS: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
+
+/// Un identifiant de locataire Entra : un GUID `8-4-4-4-12` en minuscules.
+pub fn tid_valable(tid: &str) -> bool {
+    let groupes: Vec<&str> = tid.split('-').collect();
+    groupes.iter().map(|g| g.len()).eq([8, 4, 4, 4, 12])
+        && tid
+            .chars()
+            .all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+/// Pose le locataire Entra d'une école (`dashu organisation microsoft`). Le
+/// changer est refusé par la base dès qu'un compte y est lié (0056).
+pub async fn microsoft(db: &SqlitePool, organisation_id: i64, tid: &str) -> anyhow::Result<()> {
+    let tid = tid.trim().to_lowercase();
+    if !tid_valable(&tid) {
+        bail!(
+            "identifiant de locataire invalide : {tid} (un GUID, le champ issuer de la découverte de l'école)"
+        );
+    }
+    if tid == TID_COMPTES_PERSONNELS {
+        bail!("{tid} est le locataire des comptes Microsoft personnels, pas celui d'une école");
+    }
+    let fait = sqlx::query("UPDATE organisations SET entra_tid = ? WHERE id = ?")
+        .bind(&tid)
+        .bind(organisation_id)
+        .execute(db)
+        .await
+        .map_err(|e| match &e {
+            sqlx::Error::Database(d) if d.message().contains("comptes Microsoft liés") => {
+                anyhow::anyhow!("des comptes de l'organisation n° {organisation_id} sont déjà liés à son locataire : il ne change plus")
+            }
+            _ => e.into(),
+        })?
+        .rows_affected();
+    if fait == 0 {
+        bail!("aucune organisation n° {organisation_id}");
+    }
+    Ok(())
+}
+
+/// « Microsoft seul » (`dashu organisation microsoft-seul`) : refusé tant que
+/// l'école n'a pas de locataire.
+pub async fn microsoft_seul(db: &SqlitePool, organisation_id: i64, on: bool) -> anyhow::Result<()> {
+    let fait = sqlx::query(
+        "UPDATE organisations SET microsoft_seul = ? WHERE id = ? AND (? = 0 OR entra_tid IS NOT NULL)",
+    )
+    .bind(on)
+    .bind(organisation_id)
+    .bind(on)
+    .execute(db)
+    .await?
+    .rows_affected();
+    if fait == 0 {
+        bail!(
+            "aucune organisation n° {organisation_id} avec un locataire Microsoft (dashu organisation microsoft d'abord)"
+        );
+    }
+    Ok(())
+}
+
+/// L'adresse que l'administrateur Entra de l'école ouvre une fois pour
+/// autoriser Survol chez elle (`adminconsent`). Le retour n'est qu'une page
+/// fixe : `/auth/microsoft/consentement` ne lit aucun paramètre.
+pub async fn consentement(
+    db: &SqlitePool,
+    organisation_id: i64,
+    client_id: &str,
+    base_url: &str,
+) -> anyhow::Result<String> {
+    let tid: Option<String> =
+        sqlx::query_scalar("SELECT entra_tid FROM organisations WHERE id = ?")
+            .bind(organisation_id)
+            .fetch_optional(db)
+            .await?
+            .with_context(|| format!("aucune organisation n° {organisation_id}"))?;
+    let tid = tid.with_context(|| {
+        format!("l'organisation n° {organisation_id} n'a pas de locataire (dashu organisation microsoft d'abord)")
+    })?;
+    let mut url = url::Url::parse(&format!(
+        "{}/{tid}/v2.0/adminconsent",
+        crate::config::MICROSOFT_AUTORITE
+    ))?;
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("scope", "openid profile email")
+        .append_pair(
+            "redirect_uri",
+            &format!("{base_url}/auth/microsoft/consentement"),
+        )
+        .append_pair("state", &crate::web::csrf::random_token());
+    Ok(url.into())
+}
+
+// ---------------------------------------------------------------------
 // Console : `dashu organisation …`, lancée par Rémi sur le serveur.
 // ---------------------------------------------------------------------
 
@@ -344,7 +448,10 @@ const USAGE: &str = "usage :
   dashu organisation plafond <numéro> <nombre de comptes>
   dashu organisation lien creer <numéro> [--jours N] [--par-jour N]
   dashu organisation lien revoquer <numéro>
-  dashu organisation lien lister";
+  dashu organisation lien lister
+  dashu organisation microsoft <numéro> <tid>
+  dashu organisation microsoft-seul <numéro> on|off
+  dashu organisation consentement <numéro>";
 
 /// `dashu organisation …`.
 pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
@@ -431,6 +538,65 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                  Il n'est montré qu'une fois ; l'ancien lien, s'il y en avait un, ne marche plus.\n\
                  Il est public dès qu'il est diffusé : la défense, c'est le domaine de l'école et la boîte mail.\n",
                 config.base_url
+            )
+        }
+        ["microsoft", id, tid] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = microsoft(&db, id, tid).await;
+            db.close().await;
+            result?;
+            format!(
+                "Locataire Microsoft de l'organisation n° {id} : {}.\n\
+                 Ensuite : dashu organisation consentement {id}, pour l'administrateur de l'école.\n",
+                tid.trim().to_lowercase()
+            )
+        }
+        ["microsoft-seul", id, etat @ ("on" | "off")] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let on = *etat == "on";
+            let db = if on {
+                // Sans l'application Microsoft, plus personne de l'école ne
+                // pourrait se connecter. `off` reste toujours possible (secours).
+                let (config, db) = crate::config::Config::load(&env).await?;
+                if config.microsoft.is_none() {
+                    db.close().await;
+                    bail!(
+                        "MICROSOFT_CLIENT_ID et MICROSOFT_CLIENT_SECRET ne sont pas posées : avec « Microsoft seul », plus personne de l'école ne pourrait se connecter"
+                    );
+                }
+                db
+            } else {
+                crate::db::connect(&url)
+                    .await
+                    .context("ouverture de la base")?
+            };
+            let result = microsoft_seul(&db, id, on).await;
+            db.close().await;
+            result?;
+            if on {
+                format!(
+                    "Organisation n° {id} : Microsoft seul (ni inscription par e-mail, ni mot de passe).\n\
+                     Le secret client expire : le renouveler à temps, sinon `microsoft-seul {id} off` en secours.\n"
+                )
+            } else {
+                format!("Organisation n° {id} : e-mail et mot de passe de nouveau acceptés.\n")
+            }
+        }
+        ["consentement", id] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let (config, db) = crate::config::Config::load(&env).await?;
+            let Some(ms) = &config.microsoft else {
+                db.close().await;
+                bail!("MICROSOFT_CLIENT_ID et MICROSOFT_CLIENT_SECRET ne sont pas posées");
+            };
+            let result = consentement(&db, id, &ms.client_id, &config.base_url).await;
+            db.close().await;
+            format!(
+                "À ouvrir une fois par un administrateur Entra de l'école (Cloud Application Administrator ou plus) :\n  {}\n",
+                result?
             )
         }
         ["fermer", id, rest @ ..] if matches!(rest, [] | ["--confirmer"]) => {
@@ -554,7 +720,13 @@ pub async fn creer(
         domaine
     )
     .execute(&mut *tx)
-    .await?;
+    .await
+    .map_err(|e| match &e {
+        sqlx::Error::Database(d) if d.is_unique_violation() => {
+            anyhow::anyhow!("le domaine {domaine} est déjà celui d'une autre organisation")
+        }
+        _ => e.into(),
+    })?;
     let user = sqlx::query!(
         // `session_epoch` au hasard : voir `auth::set_password`.
         "INSERT INTO users (email, created_at, session_epoch, organisation_id, org_admin)

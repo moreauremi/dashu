@@ -369,6 +369,16 @@ async fn alias_plus_tag_est_la_meme_boite() {
     assert_eq!(organisations::adresse_canonique("+x@ecole.test"), None);
     assert_eq!(organisations::adresse_canonique("pas une adresse"), None);
     assert_eq!(organisations::adresse_canonique("a@b@ecole.test"), None);
+    // Non-ASCII refusé avant la mise en minuscules : « K » Kelvin (U+212A)
+    // deviendrait `k` et désignerait la boîte d'un autre.
+    assert_eq!(
+        organisations::adresse_canonique("\u{212A}arim@ecole.test"),
+        None
+    );
+    assert_eq!(
+        organisations::adresse_canonique("karim@\u{212A}ecole.test"),
+        None
+    );
 
     let p = pilote().await;
     // Deux alias de la même personne : un seul courriel (plafond de l'adresse

@@ -79,6 +79,7 @@ dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
 dynamique src/notes/cle.rs 7 : console de chiffrement des notes (Rémi), aucune donnée rendue à un compte
 dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
-dynamique src/organisations.rs 1 : l'invariant CROISEMENTS lui-même
+dynamique src/organisations.rs 4 : l'invariant CROISEMENTS lui-même ; console microsoft, microsoft-seul et consentement (Rémi) : table organisations seulement
 dynamique src/push/quota.rs 3 : push_sent filtré par user_id
 dynamique src/trash/mod.rs 1 : corbeille : restauration dans un espace déjà vérifié
+dynamique src/auth/microsoft.rs 12 : connexion Microsoft : le compte du couple (tid, oid) (refusé s'il n'est pas de l'organisation du flux), existence d'une adresse (booléen), le compte de la session (liaison, Réglages, Microsoft seul), création dans l'organisation du flux (plafond sous verrou) ; organisations et domaines d'une seule école

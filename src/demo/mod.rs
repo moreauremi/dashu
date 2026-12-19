@@ -74,6 +74,7 @@ async fn run(
         allowed_emails: vec![fixtures.user.email.clone()],
         session_secret: hex(&rand::random::<[u8; 32]>()),
         google: None,
+        microsoft: None,
         log_json: false,
         // L'API sert à charger les fixtures, dans le processus. Elle n'est
         // pas exportée : la démo n'a que des pages.

@@ -96,6 +96,9 @@ demo = []
 [dev-dependencies]
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["connect"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
+# Clé RSA tirée au lancement du faux Microsoft Entra (tests/integration/
+# common/entra.rs). Déjà tirée par openidconnect, même version.
+rsa = { version = "0.9.10", features = ["getrandom"] }
 
 [profile.release]
 lto = "fat"

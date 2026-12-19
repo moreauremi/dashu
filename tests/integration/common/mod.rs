@@ -7,6 +7,7 @@
 
 #![allow(dead_code)]
 
+pub mod entra;
 pub mod smtp;
 
 use std::collections::BTreeMap;
@@ -345,6 +346,7 @@ impl TestApp {
             allowed_emails: vec![ALICE.into(), BOB.into()],
             session_secret: "0123456789abcdef".repeat(4),
             google,
+            microsoft: None,
             log_json: false,
             api,
             files: files.then(|| FilesConfig {
@@ -496,6 +498,29 @@ impl TestApp {
     /// rejoindre.rs).
     pub async fn pilote(smtp: dashu::config::SmtpConfig) -> Self {
         Self::by_wizard_with(move |config| config.smtp = Some(smtp)).await
+    }
+
+    /// Comme [`TestApp::by_wizard`], avec la connexion Microsoft des écoles
+    /// branchée sur `authority` : le faux Entra local (common/entra.rs).
+    pub async fn pilote_microsoft(authority: &str) -> Self {
+        Self::pilote_microsoft_smtp(authority, None).await
+    }
+
+    /// Comme [`TestApp::pilote_microsoft`], avec le courrier réglé par `smtp`.
+    pub async fn pilote_microsoft_smtp(
+        authority: &str,
+        smtp: Option<dashu::config::SmtpConfig>,
+    ) -> Self {
+        let microsoft = dashu::config::MicrosoftConfig {
+            client_id: entra::CLIENT_ID.into(),
+            client_secret: entra::CLIENT_SECRET.into(),
+            authority: authority.into(),
+        };
+        Self::by_wizard_with(move |config| {
+            config.microsoft = Some(microsoft);
+            config.smtp = smtp;
+        })
+        .await
     }
 
     async fn by_wizard_with(tweak: impl FnOnce(&mut Config)) -> Self {

@@ -9,6 +9,7 @@
 //! propriétaire.
 
 pub mod google;
+pub mod microsoft;
 pub mod password;
 pub mod ratelimit;
 pub mod session;
@@ -39,6 +40,8 @@ struct LoginPage<'a> {
     /// Message d'information (compte supprimé).
     notice: Option<&'a str>,
     google_enabled: bool,
+    /// Le formulaire « Compte Microsoft de l'école ».
+    microsoft_enabled: bool,
     /// Application qui attend une autorisation (OAuth) : la page le dit.
     oauth_client: Option<String>,
 }
@@ -89,6 +92,12 @@ pub async fn login_page(
         // qu'il n'a pas accès ne révèle rien sur les autres adresses.
         Some("refuse") => Some("Ce compte Google n'a pas accès à Survol."),
         Some("google") => Some("La connexion avec Google n'a pas abouti. Réessaie."),
+        Some("microsoft") => Some("La connexion avec Microsoft n'a pas abouti. Réessaie."),
+        // Comme pour Google : le visiteur a prouvé que ce compte est le sien.
+        Some("microsoft-refuse") => Some("Ce compte Microsoft n'a pas accès à Survol."),
+        Some("microsoft-ecole") => Some(
+            "Ton école n'utilise pas la connexion Microsoft : connecte-toi avec ton e-mail et ton mot de passe.",
+        ),
         _ => None,
     };
     let notice = (query.compte.as_deref() == Some("supprime")).then_some(
@@ -125,6 +134,7 @@ async fn render_login(
         error,
         notice,
         google_enabled: state.google.is_some(),
+        microsoft_enabled: state.microsoft.is_some(),
         oauth_client,
     };
     Ok((status, web::html(page)).into_response())
@@ -155,6 +165,27 @@ pub async fn login(
     // La vérification tourne toujours, même pour un compte inconnu (voir password::verify).
     let password_ok = password::verify(form.password, stored_hash).await;
     let allowed = state.is_allowed(&email).await?;
+
+    // « Microsoft seul » : vérifié après le mot de passe, pour qu'un mot de
+    // passe faux reçoive l'erreur neutre.
+    let microsoft_seul = match &user {
+        Some(user) if password_ok && allowed => {
+            microsoft::regle_seul(&state.db, user.id).await? == Some(true)
+        }
+        _ => false,
+    };
+    if microsoft_seul {
+        tracing::warn!("connexion par mot de passe refusée : Microsoft seul");
+        return render_login(
+            &state,
+            &session,
+            &email,
+            Some(microsoft::MOT_DE_PASSE_REFUSE),
+            None,
+            StatusCode::UNAUTHORIZED,
+        )
+        .await;
+    }
 
     match user {
         Some(user) if password_ok && allowed => {
