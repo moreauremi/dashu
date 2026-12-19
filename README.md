@@ -167,6 +167,10 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `MEMOIRE_URL` | avec `MEMOIRE_TOKEN` | Outil « Mémoire » : adresse du service de la mémoire de Claude, par Tailscale (`https://memoire.<tailnet>.ts.net`, sans chemin). Voir « Mémoire de Claude ». |
 | `MEMOIRE_TOKEN` | avec `MEMOIRE_URL` | Jeton `dashu` du service (portée lecture, il commence par `mem_`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. Sans les deux, l'outil n'existe pas. |
 | `MEMOIRE_TOKEN_SERVICE` | non | Jeton de portée `service` du service mémoire (`mem_…`). Avec lui, l'outil « Mémoire » s'ouvre à chaque compte, sur sa propre mémoire (voir « Mémoire de Claude »). Demande `MEMOIRE_URL` et `MEMOIRE_TOKEN`. Tapé sur le serveur, jamais affiché ni journalisé. |
+| `SMTP_HOST` | non | Courrier : relais SMTP des courriels de dashu (vérification d'une adresse…), en STARTTLS obligatoire. Sans lui, aucun courriel ne part (l'envoi répond « SMTP non configuré »). Avec lui, `SMTP_USER`, `SMTP_PASSWORD` et `SMTP_FROM` sont obligatoires : dashu refuse de démarrer sans eux. |
+| `SMTP_PORT` | non | Port du relais, `587` par défaut. |
+| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`dashu <ne-pas-repondre@dashu.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
+| `SMTP_MAX_PER_DAY` | non | Plafond d'envois par 24 heures glissantes, `250` par défaut. Par adresse : 1 courriel par 10 minutes et 3 par 24 heures. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
 | `BIND_ADDR` | non | Adresse d'écoute, `0.0.0.0:3000` par défaut ; `127.0.0.1:3000` en production. |
@@ -265,6 +269,16 @@ Le module Portfolio pilote remim.me depuis le dashboard : un widget (état du si
 - **Le widget** s'ajoute par le mode édition du dashboard, dans l'espace de son choix. Il est chargé à part : pilote lent ou arrêté, le reste du dashboard s'affiche, et le widget dit « Portfolio injoignable ». Délai de 5 secondes ; état gardé 60 secondes (un échec, 15 secondes).
 - **Confirmations** : publier passe par une page « Publier la synthèse ? » ; retirer une actualité et abandonner un brouillon demandent une confirmation ; `/portfolio republier` et `/portfolio retour`, un second Entrée.
 - **Le brouillon en cours** est gardé dans la session : on peut quitter la page et y revenir.
+
+### Courrier (SMTP)
+
+dashu peut envoyer des courriels (vérification de l'adresse d'une inscription, message « compte activé »). Sans `SMTP_HOST`, rien ne part et l'envoi répond « courrier non configuré : SMTP_HOST manque » : dashu reste utilisable à coût zéro. Le relais prévu est Brevo (plan gratuit, 300 courriels par jour, hébergé dans l'UE) ; n'importe quel relais SMTP à STARTTLS convient.
+
+- **Réglage** : les variables `SMTP_*` du tableau ci-dessus, dans `/etc/dashu/dashu.env`. La clé SMTP (pas la clé d'API) est tapée par l'administrateur sur le serveur ; dashu ne l'affiche ni ne la journalise jamais. STARTTLS est obligatoire : un relais qui ne l'annonce pas ne reçoit ni message ni mot de passe. Le serveur doit pouvoir sortir en 587 (`nc -vz <relais> 587`).
+- **Plafonds**, comptés en base (table `courrier_envois`) : `SMTP_MAX_PER_DAY` envois par 24 heures glissantes en tout (250), et par adresse 1 par 10 minutes et 3 par 24 heures. Au plafond du jour, une seule alerte au journal (`plafond du jour atteint`).
+- **Échecs** : un échec temporaire (connexion, délai, 4xx) est réessayé deux fois (après 10 minutes, puis une heure). Un 5xx d'authentification (530, 534, 535, 538) ou de quota arrête tout l'envoi, avec une seule alerte (`envoi arrêté pour tous`) : corriger la clé ou attendre la remise à zéro du relais, puis relancer dashu. Un autre 5xx ne vaut que pour l'adresse concernée.
+- **Jetons** : chaque lien porte un jeton de 64 caractères hexadécimaux. La base n'en garde que l'empreinte SHA-256 (table `email_tokens`), jamais le clair ; usage unique ; 24 heures pour une inscription, 1 heure pour une réinitialisation, 7 jours pour une invitation. Ouvrir le lien ne le consomme pas (les messageries l'ouvrent avant la personne) : seul le `POST` qui suit le consomme. Les lignes sont effacées 30 jours après leur usage ou leur expiration.
+- **Premier envoi réel** (geste de l'administrateur, avec une boîte à lui) : dans la source du message reçu, le lien du texte brut et du HTML doit commencer par l'adresse publique de dashu (`BASE_URL/…`). Si le relais le réécrit (suivi des clics), couper le suivi chez lui, ou changer de relais ; à refaire après chaque changement de réglage chez le relais. Les tests (`tests/integration/courrier.rs`) parlent à un faux serveur sans TLS : STARTTLS et la chaîne de certificats ne s'essaient que là.
 
 ### Modèles d'audit
 

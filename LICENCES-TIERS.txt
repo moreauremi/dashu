@@ -811,7 +811,7 @@ SOFTWARE.
 4. Crates Rust
 ==============================================================================
 
-Les 518 paquets de Cargo.lock sont sous des licences permissives (MIT, Apache-2.0, ISC,
+Les 522 paquets de Cargo.lock sont sous des licences permissives (MIT, Apache-2.0, ISC,
 BSD, Unicode-3.0, Zlib, 0BSD, Unlicense, CC0, BSL-1.0) ou sous MPL-2.0 (ci-dessous). Leurs avis de
 copyright et textes se génèrent, sans les recopier ici, avec :
 
@@ -840,6 +840,12 @@ Points qui demandent plus qu'un renvoi :
 - syntect 5.3.0 (MIT) : embarque les définitions de syntaxe de Sublime Text (default-syntaxes). Leur
   licence d'origine n'est pas vérifiée.
 - r-efi : MIT OR Apache-2.0 OR LGPL-2.1+ ; on retient MIT (cible UEFI, absent du binaire Linux).
+- Courrier (19 décembre 2026) : lettre 0.11.26 (MIT, https://github.com/lettre/lettre), email-encoding 0.4.4
+  et email_address 0.2.10 (MIT OR Apache-2.0 ; on retient MIT), quoted_printable 0.5.2 (0BSD). Vérifié :
+  champ `license` de `cargo metadata` sur le PC de build. lettre est compilée sans ses fonctions par
+  défaut (`smtp-transport`, `builder`, `tokio1-rustls-tls`) : elle réutilise rustls, ring et webpki-roots
+  déjà dans le binaire (pas d'aws-lc, pas de native-tls). Non vérifié : les avis de copyright de ces
+  quatre crates, à reprendre dans la sortie de cargo about avec les autres.
 
 Outils lancés sur le serveur (ffmpeg, pandoc, Typst, yt-dlp, cloudflared) : installés à part,
 programmes séparés, non redistribués avec dashu ; leurs licences ne figurent pas ici.
