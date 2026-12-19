@@ -156,6 +156,7 @@ async fn inscription_complete_par_le_faux_smtp() {
     assert!(!page.body.contains("name=\"password\""), "{}", page.body);
     assert_eq!(page.header("cache-control"), "no-store");
     assert_eq!(page.header("x-robots-tag"), "noindex");
+    assert_eq!(page.header("referrer-policy"), "no-referrer");
 
     // Un alias +tag, des majuscules : le courriel va à l'adresse canonique.
     let reponse = demander(&p.app, &p.lien_a, " Camille+tp@Ecole-A.test ").await;
@@ -173,6 +174,7 @@ async fn inscription_complete_par_le_faux_smtp() {
         assert!(page.body.contains("camille@ecole-a.test"));
         assert!(page.body.contains("name=\"password\""));
         assert_eq!(page.header("cache-control"), "no-store");
+        assert_eq!(page.header("referrer-policy"), "no-referrer");
     }
     assert_eq!(
         nombre(

@@ -272,7 +272,7 @@ Le module Portfolio pilote remim.me depuis le dashboard : un widget (état du si
 
 ### Courrier (SMTP)
 
-dashu peut envoyer des courriels (vérification de l'adresse d'une inscription, message « compte activé »). Sans `SMTP_HOST`, rien ne part et l'envoi répond « courrier non configuré : SMTP_HOST manque » : dashu reste utilisable à coût zéro. Le relais prévu est Brevo (plan gratuit, 300 courriels par jour, hébergé dans l'UE) ; n'importe quel relais SMTP à STARTTLS convient.
+dashu peut envoyer des courriels (vérification de l'adresse d'une inscription). Sans `SMTP_HOST`, rien ne part et l'envoi répond « courrier non configuré : SMTP_HOST manque » : dashu reste utilisable à coût zéro. Le relais prévu est Brevo (plan gratuit, 300 courriels par jour, hébergé dans l'UE) ; n'importe quel relais SMTP à STARTTLS convient.
 
 - **Réglage** : les variables `SMTP_*` du tableau ci-dessus, dans `/etc/dashu/dashu.env`. La clé SMTP (pas la clé d'API) est tapée par l'administrateur sur le serveur ; dashu ne l'affiche ni ne la journalise jamais. STARTTLS est obligatoire : un relais qui ne l'annonce pas ne reçoit ni message ni mot de passe. Le serveur doit pouvoir sortir en 587 (`nc -vz <relais> 587`).
 - **Plafonds**, comptés en base (table `courrier_envois`) : `SMTP_MAX_PER_DAY` envois par 24 heures glissantes en tout (250), et par adresse 1 par 10 minutes et 3 par 24 heures. Au plafond du jour, une seule alerte au journal (`plafond du jour atteint`).
