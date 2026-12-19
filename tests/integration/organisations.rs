@@ -993,8 +993,41 @@ async fn fermer_une_ecole_n_efface_qu_elle() {
         0
     );
 
+    // A4 : les jetons de vérification en attente de l'école partent avec elle,
+    // ceux des autres écoles restent.
+    for (hash, email, org) in [
+        ("a".repeat(64), "attente@ecole-a.test", a),
+        ("b".repeat(64), "attente@ecole-b.test", b),
+    ] {
+        sqlx::query(
+            "INSERT INTO email_tokens (token_hash, kind, email, created_at, expires_at, organisation_id)
+             VALUES (?, 'inscription_org', ?, 0, 9999999999, ?)",
+        )
+        .bind(hash)
+        .bind(email)
+        .bind(org)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
     let texte = organisations::fermer(&app.state, a, true).await.unwrap();
     assert!(texte.contains("4 compte(s) supprimé(s)"), "{texte}");
+    assert_eq!(
+        count(
+            &app,
+            &format!("SELECT count(*) FROM email_tokens WHERE organisation_id = {a}")
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        count(
+            &app,
+            &format!("SELECT count(*) FROM email_tokens WHERE organisation_id = {b}")
+        )
+        .await,
+        1
+    );
     let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE organisation_id = ?")
         .bind(a)
         .fetch_one(&app.state.db)

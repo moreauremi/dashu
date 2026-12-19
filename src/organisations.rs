@@ -370,7 +370,7 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
             format!(
                 "Organisation n° {id} créée : {nom} ({domaine}).\n\
                  Administrateur d'école : {email}, sans mot de passe, plafond de 2 Go.\n\
-                 Relance dashu pour que son adresse puisse se connecter, puis donne-lui un mot de passe :\n  \
+                 Donne-lui un mot de passe :\n  \
                  dashu set-password {email}\n"
             )
         }
@@ -618,6 +618,25 @@ pub async fn fermer(state: &AppState, id: i64, confirmer: bool) -> anyhow::Resul
         .fetch_optional(&state.db)
         .await?
         .with_context(|| format!("aucune organisation n° {id}"))?;
+    if confirmer {
+        // Fermée d'abord, comptes listés ensuite : une inscription qui se
+        // confirme pendant ce temps ne crée plus de compte (la confirmation
+        // refuse une organisation fermée), donc aucun compte n'échappe à la
+        // liste. Les jetons de vérification en attente partent avec.
+        let now = crate::time::now();
+        let mut tx = state.db.begin().await?;
+        sqlx::query!(
+            "UPDATE organisations SET closed_at = coalesce(closed_at, ?) WHERE id = ?",
+            now,
+            id
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM email_tokens WHERE organisation_id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
     let comptes = sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM users WHERE organisation_id = ? ORDER BY org_admin, id"#,
         id
@@ -631,14 +650,6 @@ pub async fn fermer(state: &AppState, id: i64, confirmer: bool) -> anyhow::Resul
             comptes.len()
         ));
     }
-    let now = crate::time::now();
-    sqlx::query!(
-        "UPDATE organisations SET closed_at = coalesce(closed_at, ?) WHERE id = ?",
-        now,
-        id
-    )
-    .execute(&state.db)
-    .await?;
     for (fait, user) in comptes.iter().enumerate() {
         crate::settings::suppression::delete_account(state, *user)
             .await
