@@ -5,8 +5,8 @@
 //! L'URL d'un flux Pronote contient un jeton d'accès : elle n'apparaît ni
 //! dans les logs, ni dans les messages d'erreur, ni en entier dans l'interface.
 
-use std::net::IpAddr;
-use std::sync::LazyLock;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use sqlx::SqlitePool;
@@ -24,12 +24,43 @@ const HOUR: Duration = Duration::from_secs(3600);
 /// font une ou deux), suivies à la main par [`fetch`].
 const MAX_REDIRECTIONS: usize = 3;
 
+/// Résolveur DNS du client iCal : il refuse toute adresse non publique.
+/// `validate_url` ne juge que le nom saisi ; seule l'adresse réellement
+/// résolue ferme le rebinding, les redirections et un nom public (comme
+/// `*.ts.net`) qui mène au réseau local ou au tailnet. Les adresses IP
+/// écrites telles quelles dans une URL ne passent pas par ici : `validate_url`
+/// les juge.
+struct PublicOnly;
+
+impl reqwest::dns::Resolve for PublicOnly {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: reqwest::dns::Addrs = Box::new(resolve_public(&host).await?.into_iter());
+            Ok(addrs)
+        })
+    }
+}
+
+/// Les adresses publiques d'un nom ; une erreur s'il n'en a aucune (ou si
+/// l'une est privée : un nom mi-public mi-privé est refusé en entier).
+async fn resolve_public(host: &str) -> Result<Vec<SocketAddr>, std::io::Error> {
+    let found: Vec<SocketAddr> = tokio::net::lookup_host((host, 0)).await?.collect();
+    if found.is_empty() || found.iter().any(|addr| !is_public(addr.ip())) {
+        return Err(std::io::Error::other(
+            "adresse non publique refusée pour ce nom",
+        ));
+    }
+    Ok(found)
+}
+
 /// Client des flux iCal. Il ne suit aucune redirection tout seul : chaque
 /// destination repasse par `validate_url` dans [`fetch`], sinon un 3xx
 /// mènerait vers le réseau local (SSRF).
 static ICAL_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(Arc::new(PublicOnly))
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("dashu/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -239,7 +270,9 @@ pub fn validate_url(input: &str) -> Result<String, &'static str> {
     }
     let local = match url.host() {
         Some(Host::Domain(domain)) => {
+            // « localhost. » (point final) est le même nom que « localhost ».
             let domain = domain.to_lowercase();
+            let domain = domain.trim_end_matches('.');
             domain == "localhost"
                 || !domain.contains('.')
                 || [".localhost", ".local", ".internal", ".lan", ".home"]
@@ -271,6 +304,12 @@ fn is_public(ip: IpAddr) -> bool {
         IpAddr::V6(ip) => {
             !(ip.is_loopback()
                 || ip.is_unspecified()
+                // ::/96 (::a.b.c.d, adresse IPv4 « compatible », ancienne),
+                // 64:ff9b::/96 (NAT64) et 2002::/16 (6to4) : une adresse IPv4
+                // s'y cache, on refuse toute la plage.
+                || ip.segments()[..6].iter().all(|&s| s == 0)
+                || (ip.segments()[..6] == [0x64, 0xff9b, 0, 0, 0, 0])
+                || ip.segments()[0] == 0x2002
                 // fc00::/7 (adresses locales uniques) et fe80::/10 (lien local).
                 || (ip.segments()[0] & 0xfe00) == 0xfc00
                 || (ip.segments()[0] & 0xffc0) == 0xfe80
@@ -343,6 +382,56 @@ mod tests {
                 "{erreur}"
             );
         }
+    }
+
+    #[test]
+    fn adresses_ipv6_deguisees_refusees() {
+        for ip in [
+            "::1.2.3.4",
+            "::7f00:1",
+            "64:ff9b::7f00:1",
+            "64:ff9b::808:808",
+            "2002:7f00:1::",
+            "2002:c0a8:101::1",
+            "::ffff:127.0.0.1",
+            "fd00::1",
+        ] {
+            assert!(!is_public(ip.parse().unwrap()), "{ip}");
+        }
+        assert!(is_public("2606:4700:4700::1111".parse().unwrap()));
+        assert!(is_public("93.184.216.34".parse().unwrap()));
+        assert!(!is_public("100.64.1.2".parse().unwrap()));
+    }
+
+    #[test]
+    fn nom_avec_point_final_refuse() {
+        for url in [
+            "https://localhost./a.ics",
+            "https://nas./a.ics",
+            "https://proxmox.local./a.ics",
+        ] {
+            assert!(validate_url(url).is_err(), "{url}");
+        }
+    }
+
+    /// Le résolveur juge l'adresse obtenue, pas le nom (adresses en dur : la
+    /// recherche d'une adresse littérale ne sort pas sur le réseau).
+    #[tokio::test]
+    async fn le_resolveur_refuse_les_adresses_non_publiques() {
+        for host in [
+            "127.0.0.1",
+            "10.0.0.5",
+            "100.64.12.34",
+            "192.168.1.1",
+            "::1",
+            "fd00::1",
+        ] {
+            assert!(resolve_public(host).await.is_err(), "{host}");
+        }
+        assert_eq!(
+            resolve_public("93.184.216.34").await.unwrap(),
+            vec!["93.184.216.34:0".parse::<SocketAddr>().unwrap()]
+        );
     }
 
     #[test]
