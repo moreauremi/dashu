@@ -38,7 +38,7 @@
 #
 # Sections des scripts du serveur (deploy/atelier) :
 #   atelier-statique     bash -n, bits d'exécution, shellcheck, managed-settings.json
-#                        (sept hooks par chemin absolu, excludedCommands, réglages imposés) ;
+#                        (six hooks par chemin absolu, excludedCommands, réglages imposés) ;
 #   atelier-commandes    atelier-dashu, -memoire, -portfolio (en ligne ?) jusqu'au gardien des
 #                        clés (faux socat qui lance le vrai serveur, faux ssh) ;
 #   gardien              atelier-push et le gardien contre de faux dépôts GitHub
@@ -107,7 +107,7 @@ absent() { ! grep -qF -- "$2" <<< "$1" || fail "$3 : « $2 » ne devrait pas fig
 
 section_hooks_statique() {
   local SCRIPTS=(memoire-commun.sh memoire-contexte.sh memoire-gardien.sh memoire-run.sh memoire-usage.sh
-    memoire-statusline.sh memoire-releve.sh controle-bash.sh controle-web.sh)
+    memoire-statusline.sh memoire-releve.sh controle-bash.sh)
   local s f
   etape "Hooks, statique : syntaxe, bits d'exécution, règles du jeton"
   for s in "${SCRIPTS[@]}"; do
@@ -643,55 +643,6 @@ EOF
   [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")" = ask ] || fail "controle-bash : WebSocket sans adresse : $SORTIE"
   ok "Monitor : commandes jugées comme Bash ; WebSocket toujours en « ask », adresse citée"
 
-  # -------------------------------------------------------------- controle-web
-  etape "Hooks : controle-web.sh (D7 : un domaine hors liste demande un clic)"
-  local url hote_attendu
-  verifier_web() {  # verifier_web <ask|rien> <url> [hôte cité dans la raison]
-    attendu="$1"; url="$2"; hote_attendu="${3:-}"
-    json="$(jq -nc --arg u "$url" '{hook_event_name: "PreToolUse", tool_name: "WebFetch", tool_input: {url: $u, prompt: "résume"}}')"
-    ENTREE="$json"; lancer controle-web.sh
-    [ "$CODE" = 0 ] || fail "controle-web « $url » : code $CODE"
-    if [ "$attendu" = ask ]; then
-      [ -n "$SORTIE" ] || fail "controle-web : « $url » devrait demander un clic"
-      [ "$(jq -r '.hookSpecificOutput.permissionDecision' <<< "$SORTIE")" = ask ] || fail "controle-web « $url » : pas « ask » : $SORTIE"
-      [ "$(jq -r '.hookSpecificOutput.hookEventName' <<< "$SORTIE")" = PreToolUse ] || fail "controle-web « $url » : hookEventName : $SORTIE"
-      [ -n "$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<< "$SORTIE")" ] || fail "controle-web « $url » : raison manquante"
-      if [ -n "$hote_attendu" ]; then contient "$SORTIE" "« $hote_attendu »" "controle-web « $url » : l'hôte cité"; fi
-    else
-      [ -z "$SORTIE" ] || fail "controle-web : « $url » devrait passer sans rien dire, a dit : $SORTIE"
-    fi
-  }
-  for url in 'https://github.com/moreauremi/dashu' 'https://docs.rs/serde/latest/serde/' 'https://code.claude.com/docs/en/hooks' \
-    'https://crates.io/crates/jq' 'https://doc.rust-lang.org/std/' 'https://raw.githubusercontent.com/moreauremi/dashu/v1/README.md' \
-    'https://api.github.com/meta' 'https://GITHUB.COM./x' 'https://github.com:443/x' 'https://user:mot@github.com/x' \
-    'http://platform.claude.com/docs?x=1#a' 'https://support.claude.com' 'https://docs.github.com/en/rest'; do
-    verifier_web rien "$url"
-  done
-  verifier_web ask 'https://github.com.evil.net/x' github.com.evil.net
-  verifier_web ask 'https://evil.net/github.com' evil.net
-  verifier_web ask 'https://github.com@evil.net/' evil.net
-  verifier_web ask 'https://github.com:mot@evil.net:8443/x' evil.net
-  verifier_web ask 'https://evil.net?u=https://github.com' evil.net
-  verifier_web ask 'https://evil.net#@github.com/' evil.net
-  verifier_web ask 'https://evil.net\@github.com/' evil.net
-  verifier_web ask 'https://notgithub.com/' notgithub.com
-  verifier_web ask 'https://githubusercontent.com/x' githubusercontent.com
-  verifier_web ask 'https://EVIL.NET./x' evil.net
-  verifier_web ask 'https://example.org/page' example.org
-  verifier_web ask 'https://93.184.216.34/x' 93.184.216.34
-  verifier_web ask 'ftp://github.com/x'
-  verifier_web ask 'github.com/x'
-  verifier_web ask 'https://[::1]/x'
-  verifier_web ask 'https://git hub.com/x'
-  verifier_web ask 'https://github..com/x'
-  verifier_web ask ''
-  ENTREE='{"tool_name":"WebFetch","tool_input":{}}'; lancer controle-web.sh
-  contient "$SORTIE" '"permissionDecision":"ask"' "controle-web : pas d'URL"
-  ENTREE='pas du json'; lancer controle-web.sh
-  [ "$CODE" = 0 ] || fail "controle-web : entrée illisible : code $CODE"
-  contient "$SORTIE" '"permissionDecision":"ask"' "controle-web : JSON illisible"
-  ok "13 URL de la liste passent, hôtes étrangers et pièges demandent un clic, sortie 0 partout"
-
   # -------------------------------------------------------------- barre d'état, alerte, gardien
   etape "Hooks : memoire-statusline.sh, alerte à 95 % et 98 %, memoire-gardien.sh"
   nouveau_profil barre
@@ -1216,7 +1167,6 @@ attendus = [
     ("SubagentStop", None, "memoire-run.sh", True),
     ("Stop", None, "memoire-usage.sh", True),
     ("PreToolUse", "Bash|Monitor", "controle-bash.sh", False),
-    ("PreToolUse", "WebFetch", "controle-web.sh", False),
 ]
 vus = []
 for evenement, matcher, script, asynchrone in attendus:
@@ -1231,10 +1181,10 @@ sl = d.get("statusLine", {})
 exige(sl.get("type") == "command" and sl.get("command") == LIB + "memoire-statusline.sh", "statusLine : %r" % sl)
 vus.append(sl.get("command"))
 
-# Rien d'autre que ces sept commandes, toutes par chemin absolu, toutes présentes.
+# Rien d'autre que ces six commandes, toutes par chemin absolu, toutes présentes.
 tous = [h.get("command") for liste in d.get("hooks", {}).values() for e in liste for h in e.get("hooks", [])]
 tous.append(sl.get("command"))
-exige(len(tous) == 7 and sorted(tous) == sorted(vus), "sept commandes de hook attendues, vues : %r" % tous)
+exige(len(tous) == 6 and sorted(tous) == sorted(vus), "six commandes de hook attendues, vues : %r" % tous)
 for c in tous:
     exige(isinstance(c, str) and c.startswith(LIB) and "/" not in c[len(LIB):], "chemin de hook inattendu : %r" % c)
     if isinstance(c, str):
@@ -1270,6 +1220,7 @@ exige(not any("update" in r for r in ask), "update ne doit pas être en « ask �
 exige("Edit(//srv/atelier/profils/*/CLAUDE.md)" in ask, "les autres règles « ask » restent")
 # Web libre (décision de Rémi du 19 décembre 2026) : WebSearch et WebFetch sans domaine, en « allow ».
 exige("WebSearch" in allow and "WebFetch" in allow, "WebSearch et WebFetch doivent être en « allow » : %r" % allow)
+exige(not any("Web" in str(e.get("matcher")) for e in d.get("hooks", {}).get("PreToolUse", [])), "aucun hook WebFetch/WebSearch ne doit rester")
 exige(not any(r.startswith("Web") for r in ask + deny), "WebSearch/WebFetch ne doivent être ni en « ask » ni en « deny »")
 exige(not any(r.startswith("WebFetch(") for r in allow), "WebFetch en « allow » sans domaine : %r" % allow)
 exige(not any("atelier-push" in r for r in ask), "atelier-push ne doit pas être en « ask » : %r" % ask)
@@ -1447,7 +1398,7 @@ section_atelier_statique() {
   ecrire_controle_reglages "$T/controle.py"
   lignes="$("$PY" -I "$T/controle.py" deploy/atelier/managed-settings.json deploy/atelier/hooks 2>&1)" ||
     fail "managed-settings.json : $lignes"
-  ok "managed-settings.json : JSON valide, sept hooks, excludedCommands sans git, git push refusé, ni update ni atelier-push en « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
+  ok "managed-settings.json : JSON valide, six hooks, aucun hook Web, excludedCommands sans git, git push refusé, ni update ni atelier-push en « ask » (atelier-ci relancer sans clic), chemins I6, env fixé"
   # Seconde revue : un seul serveur MCP, déclaré à root (managed-mcp.json,
   # « exclusive control ») ; le profil n'en déclare plus.
   [ "$(jq -c . deploy/atelier/managed-mcp.json | tr -d '\r')" = '{"mcpServers":{"memoire":{"type":"http","url":"http://127.0.0.1:7311/mcp"}}}' ] ||
