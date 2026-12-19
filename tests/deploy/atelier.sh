@@ -3558,10 +3558,12 @@ EOF
   grep -A1 'uses: Swatinem/rust-cache@v2' "$T/job-rust.yml" | grep -qxF "        if: github.ref != 'refs/heads/v1' || vars.CI_RUNNER == ''" ||
     fail "ci.yml, job rust : Swatinem/rust-cache ne tourne plus sur le PC"
   grep -qxF '      CARGO_INCREMENTAL: "0"' "$T/job-rust.yml" || fail "ci.yml, job rust : CARGO_INCREMENTAL=0 (celui de l'écrivain du cache)"
-  for c in binaires publier changements; do
+  for c in binaires memoire publier changements; do
     ! job_ci "$c" | grep -qE 'ci-deps|utiliser-deps|verifier-lecture|/dev/disk' || fail "ci.yml, job $c : il ne doit jamais utiliser le cache du PC"
   done
-  ! job_ci binaires | grep -qE 'cache-from|cache-to|type=gha' || fail "ci.yml, job binaires : aucun cache qu'un job puisse écrire"
+  for c in binaires memoire; do
+    ! job_ci "$c" | grep -qE 'cache-from|cache-to|type=gha|actions/cache|rust-cache' || fail "ci.yml, job $c : aucun cache qu'un job puisse écrire"
+  done
   grep -qxF 'CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0' <(grep -o 'CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0' deploy/pc-ci/construire-deps.sh | head -n 1) ||
     fail "construire-deps.sh : mêmes variables cargo que ci.yml"
   # Les jobs en parallèle : chacun a ses conditions ; publier et demo les attendent tous (un job de plus qui échoue bloque aussi le valideur : il lit la conclusion du run).
@@ -3571,7 +3573,7 @@ EOF
     job_ci "$c" | grep -qxF "    needs: changements" || fail "ci.yml, job $c : attend changements"
     for v in publier demo; do
       # demo (relancer dashu.dev) n'attend pas binaires, comme avant.
-      [ "$v$c" = demobinaires ] && continue
+      case "$v$c" in demobinaires | demomemoire) continue ;; esac
       job_ci "$v" | grep -E '^    needs:' | grep -qE "[][, ]$c[],]" || fail "ci.yml, job $v : doit attendre $c (sinon un échec de $c ne bloque rien)"
     done
   done
@@ -3586,8 +3588,18 @@ EOF
   job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 2 ] ||
     fail "ci.yml, job demo-statique : cache du PC et cas d'abus, sur le PC seulement"
   job_ci demo-statique | grep -q 'cargo test --locked --features demo --test demo' || fail "ci.yml, job demo-statique : l'export de la démo"
+  # L'image et le binaire de la mémoire : deux jobs, même matrice et mêmes conditions ; la mémoire n'écrit ni sur ghcr.io ni dans le dépôt.
+  [ "$(job_ci memoire | grep -E '^    (if|runs-on|needs):|^        include:' | sort)" = "$(job_ci binaires | grep -E '^    (if|runs-on|needs):|^        include:' | sort)" ] ||
+    fail "ci.yml : memoire et binaires doivent avoir la même matrice, le même if et le même runs-on"
+  job_ci memoire | grep -qxF '      contents: read' && ! job_ci memoire | grep -qE 'packages: write|contents: write|docker/login|secrets\.' || fail "ci.yml, job memoire : aucun droit d'écriture ni secret"
+  job_ci memoire | grep -q 'target: binaire-memoire' && ! job_ci binaires | grep -q 'binaire-memoire\|dashu-memoire' || fail "ci.yml : le binaire de la mémoire se construit dans memoire, plus dans binaires"
+  for c in 'verifier paquet-memoire/dashu/dashu oui' 'memoire.sh --archive "dashu-memoire-'; do
+    job_ci memoire | grep -qF "$c" || fail "ci.yml, job memoire : $c"
+  done
+  job_ci binaires | grep -qF 'verifier paquet/dashu/dashu non' || fail "ci.yml, job binaires : verifier paquet/dashu/dashu non"
+  [ "$(grep -c 'pattern: dashu-\*' .github/workflows/ci.yml)" = 1 ] && job_ci memoire | grep -qxF '          name: dashu-memoire-${{ matrix.arch }}' || fail "ci.yml : l'archive de la mémoire part dans un artefact dashu-memoire-<arch> (publier lit dashu-*)"
   set -o pipefail
-  ok "ci.yml : scripts de déploiement et démo statique en jobs à part (mêmes conditions que rust, scripts sans cargo) ; publier et demo attendent chaque job"
+  ok "ci.yml : scripts de déploiement et démo statique en jobs à part (mêmes conditions que rust, scripts sans cargo) ; publier et demo attendent chaque job ; binaires (image) et memoire (candle) en deux jobs, même matrice, memoire sans droit d'écriture ni cache"
   ok "ci.yml : cache Rust copié puis cas d'abus sur le PC seulement, avant cargo ; Swatinem chez GitHub seulement ; binaires, publier et changements n'y touchent jamais ; mêmes variables cargo que l'écrivain"
 
   # ---- Les copies de ci-pilote (joint, joint6, isolee) restent pareilles.
