@@ -20,7 +20,7 @@ StateDirectory=ci-deps
 StateDirectoryMode=0700
 # Le client incus garde sa configuration ici, pas dans un HOME.
 Environment=INCUS_CONF=/var/lib/ci-deps/incus
-TimeoutStartSec=3600
+TimeoutStartSec=5400
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

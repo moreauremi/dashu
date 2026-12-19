@@ -448,6 +448,8 @@ jobs:
       contents: read
       packages: write
     env:
+      # Machines de 5 Gio sur le PC : au plus 3 caisses compilées en même temps (vide chez GitHub : un par cœur).
+      JOBS_CARGO: ${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != '' && '3' || '' }}
       IMAGE: ghcr.io/${{ github.repository }}
       PUBLIER: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/v1' || startsWith(github.ref, 'refs/tags/v')) }}
     steps:
@@ -460,7 +462,9 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           tags: dashu:ci
-          build-args: DASHU_COMMIT=${{ github.sha }}
+          build-args: |
+            DASHU_COMMIT=${{ github.sha }}
+            JOBS_CARGO=${{ env.JOBS_CARGO }}
       - name: Taille de l'image (cible de la spec, moins de 30 Mo)
         run: |
           size=$(docker image inspect dashu:ci --format '{{.Size}}')
@@ -500,7 +504,9 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
-          build-args: DASHU_COMMIT=${{ github.sha }}
+          build-args: |
+            DASHU_COMMIT=${{ github.sha }}
+            JOBS_CARGO=${{ env.JOBS_CARGO }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
       # Les archives d'une version : le binaire, les scripts et services du
       # serveur (deploy/), la licence. Leur nom ne porte pas de numéro de
@@ -581,6 +587,8 @@ jobs:
     runs-on: ${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER || matrix.runner }}
     permissions:
       contents: read
+    env:
+      JOBS_CARGO: ${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != '' && '3' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -595,7 +603,9 @@ jobs:
           target: binaire-memoire
           platforms: ${{ matrix.platform }}
           outputs: type=local,dest=binaire-memoire
-          build-args: DASHU_COMMIT=${{ github.sha }}
+          build-args: |
+            DASHU_COMMIT=${{ github.sha }}
+            JOBS_CARGO=${{ env.JOBS_CARGO }}
       # L'archive dashu-memoire-<arch> : le binaire avec `vecteurs`, plus les
       # empreintes du modèle (memoire-update les lit ici : une seule source,
       # celle que le binaire embarque). Même contenu, même dossier `dashu/`.

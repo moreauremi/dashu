@@ -42,13 +42,20 @@ ACL=ci-sortie
 VOLUME_RE='^ci-deps-[0-9]{10}$'
 ECRIT_RE='^ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8}$'
 TAILLE=20GiB
-# Les plafonds des machines de job.
+# Les plafonds des machines de job (les mêmes que dans ci-pilote : la machine d'écriture est une
+# machine de plus dans la réserve).
 CPU=5
-MEMOIRE=10GiB
+MEMOIRE=5GiB
 DISQUE=60GiB
+MEMINFO="${MEMINFO:-/proc/meminfo}"
+MARGE_GIO=4
+RESERVE_MAX=5
 # Au-delà, la machine d'écriture est supprimée et le volume jeté.
 DUREE_MAX=$((45 * 60))
+# L'attente d'une place (ci-deps.service : TimeoutStartSec 90 min = attente + construction + marge).
+ATTENTE_PLACE="${ATTENTE_PLACE:-$((20 * 60))}"
 PAUSE=2
+PAUSE_PLACE=$((PAUSE * 15))
 ICI="$(cd "$(dirname "$0")" && pwd)"
 
 journal() { echo "ci-deps : $*" >&2; }
@@ -58,6 +65,21 @@ erreur() {
 }
 
 # Copie de ci-pilote (joint, joint6, isolee) : un test garde les deux pareilles.
+# Copie de ci-pilote : le nombre de machines que la mémoire du PC permet (un test garde les deux pareilles).
+reserve() {
+  local ko gio n
+  ko="$(awk '/^MemTotal:/ {print $2; exit}' "$MEMINFO" 2>/dev/null || true)"
+  if ! [[ "$ko" =~ ^[0-9]+$ ]]; then
+    echo 2
+    return
+  fi
+  gio=$((ko / 1048576))
+  n=$(((gio - MARGE_GIO) / ${MEMOIRE%GiB}))
+  [ "$n" -ge 1 ] || n=1
+  [ "$n" -le "$RESERVE_MAX" ] || n="$RESERVE_MAX"
+  echo "$n"
+}
+
 # joint <machine> <hôte> <port> : la machine ouvre-t-elle une connexion TCP ?
 joint() {
   # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
@@ -129,6 +151,27 @@ jeter() {
   "$INCUS" storage volume delete "$1" "$2" </dev/null >/dev/null 2>&1 || true
 }
 
+# attendre_place <pool> <volume> <machine> : tant que les machines de job sont déjà « reserve », attendre
+# (une finit, ou le pilote en rend une libre) ; au bout de ATTENTE_PLACE, pas de cache cette nuit.
+attendre_place() {
+  local debut res liste jobs
+  debut="$(date +%s)"
+  while :; do
+    res="$(reserve)"
+    liste="$("$INCUS" list --format csv -c n ci-job- </dev/null)" || {
+      jeter "$1" "$2" "$3"
+      erreur "incus list en échec : volume jeté."
+    }
+    jobs="$(grep -cE '^ci-job-[0-9]+-[0-9a-f]{8}$' <<<"$liste" || true)"
+    [ "$jobs" -lt "$res" ] && return 0
+    if [ $(($(date +%s) - debut)) -ge "$ATTENTE_PLACE" ]; then
+      jeter "$1" "$2" "$3"
+      erreur "pas de place après $((ATTENTE_PLACE / 60)) min ($jobs machines de job pour une réserve de $res) : volume jeté, les jobs compilent à froid."
+    fi
+    sleep "$PAUSE_PLACE"
+  done
+}
+
 construire() {
   local pool vol vm i kv code=0 meta sha lock rustc
   pool="$(pool)"
@@ -146,11 +189,17 @@ construire() {
   if ! "$INCUS" init "$IMAGE" "$vm" --vm -c "limits.cpu=$CPU" -c "limits.memory=$MEMOIRE" -d "root,size=$DISQUE" \
     -d "eth0,security.acls=$ACL" -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true \
     -d eth0,security.ipv6_filtering=true </dev/null >/dev/null ||
-    ! "$INCUS" config device add "$vm" deps disk "pool=$pool" "source=$vol" </dev/null >/dev/null ||
-    ! "$INCUS" start "$vm" </dev/null >/dev/null; then
+    ! "$INCUS" config device add "$vm" deps disk "pool=$pool" "source=$vol" </dev/null >/dev/null; then
     jeter "$pool" "$vol" "$vm"
-    erreur "$vm : création ou démarrage en échec : volume jeté."
+    erreur "$vm : création en échec : volume jeté."
   fi
+  # La machine existe, arrêtée : le pilote la compte dans la réserve et rend une machine libre ; elle ne
+  # démarre que s'il y a une place (jamais plus de « reserve » machines en route, jobs et écrivain ensemble).
+  attendre_place "$pool" "$vol" "$vm"
+  "$INCUS" start "$vm" </dev/null >/dev/null || {
+    jeter "$pool" "$vol" "$vm"
+    erreur "$vm : démarrage en échec : volume jeté."
+  }
   for i in $(seq 1 60); do
     "$INCUS" exec "$vm" -- getent hosts deb.debian.org </dev/null >/dev/null 2>&1 && break
     if [ "$i" -ge 60 ]; then

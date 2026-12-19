@@ -54,11 +54,16 @@ ACL=ci-sortie
 # (reserve, plus bas). Plafonds de chacune :
 RESERVE_MAX=5
 CPU=5
-MEMOIRE=10GiB
+# 5 Gio : le PC de Rémi a 15 Gio (relevé du 19 décembre 2026) et sert aussi à jouer ; 2 machines de 5 Gio
+# laissent 5 Gio à l'hôte. Le job le plus lourd, `binaires` (release, LTO fat, codegen-units = 1), n'a pas
+# été mesuré dans 5 Gio (non vérifié) : les builds Docker y sont plafonnés à 3 caisses à la fois (ci.yml).
+MEMOIRE=5GiB
 DISQUE=60GiB
-# De la mémoire du PC, il reste : l'hôte et le jeu de Rémi (8 Gio), la machine d'écriture du cache (10 Gio).
+# De la mémoire du PC, il reste 4 Gio au système (et au jeu de Rémi) : reserve en déduit le nombre de machines.
 MEMINFO="${MEMINFO:-/proc/meminfo}"
-MARGE_GIO=18
+MARGE_GIO=4
+# La machine d'écriture du cache Rust (ci-deps, 4 h) est comptée dans la réserve : voir tour.
+ECRIT_RE='^ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8}$'
 # Au-delà, la machine est supprimée, même en plein job (il échoue : jamais vert).
 AGE_MAX=$((3 * 3600))
 # Le temps laissé à un runner neuf pour se montrer en ligne chez GitHub.
@@ -69,8 +74,9 @@ PAUSE_ERREUR=60
 journal() { echo "ci-pilote : $*" >&2; }
 
 # reserve : (mémoire totale du PC - MARGE_GIO) / la mémoire d'une machine, entre 1 et RESERVE_MAX ;
-# 2 (l'ancienne valeur) si la mémoire est illisible. QEMU alloue à la demande : sans cette garde, 5 jobs
-# gourmands feraient tuer une machine, ou le jeu de Rémi, par l'OOM de l'hôte.
+# 2 (l'ancienne valeur) si la mémoire est illisible. QEMU alloue à la demande : sans cette garde, des jobs
+# gourmands feraient tuer une machine, ou le jeu de Rémi, par l'OOM de l'hôte. (Copie dans ci-deps : un
+# test les garde identiques.)
 reserve() {
   local ko gio n
   ko="$(awk '/^MemTotal:/ {print $2; exit}' "$MEMINFO" 2>/dev/null || true)"
@@ -272,11 +278,15 @@ creer() {
 }
 
 tour() {
-  local f nom id cree c statut n=0 maintenant
+  local f nom id cree c statut occupe n=0 maintenant ecrits total
   [ -d "${STATE_DIRECTORY:-}" ] || erreur "STATE_DIRECTORY absent (lancé hors de ci-pilote.service ?)"
   T="$(mktemp -d)"
   trap 'rm -rf "$T"' EXIT
   "$INCUS" list --format csv -c n "$PREFIXE" </dev/null >"$T/toutes" || erreur "incus list en échec"
+  # La machine d'écriture du cache Rust (ci-deps), s'il y en a une : elle compte dans la réserve.
+  "$INCUS" list --format csv -c n ci-deps-ecrit- </dev/null >"$T/ecrits" || erreur "incus list en échec"
+  ecrits="$(grep -cE "$ECRIT_RE" "$T/ecrits" || true)"
+  : >"$T/libres"
   grep -E "^${PREFIXE}[0-9]+-[0-9a-f]{8}\$" "$T/toutes" >"$T/machines" || true
   maintenant="$(date +%s)"
 
@@ -301,14 +311,17 @@ tour() {
       # Ce que GitHub voit du runner : un job qui empêche sa machine de
       # s'éteindre ne la garde pas jusqu'à AGE_MAX.
       c="$(api GET "/$id" "$T/runner")"
-      statut=""
+      statut="" occupe=""
       [ "$c" != 200 ] || statut="$(jq -r '.status // empty' "$T/runner" 2>/dev/null)" || statut=""
+      [ "$c" != 200 ] || occupe="$(jq -r '.busy | tostring' "$T/runner" 2>/dev/null)" || occupe=""
       if [ "$c" = 404 ] || { [ "$statut" = offline ] && [ $((maintenant - cree)) -gt "$DEMARRAGE" ]; }; then
         journal "$nom : runner $id ${statut:-inconnu de GitHub} (job fini) : machine supprimée"
         "$INCUS" delete -f "$nom" </dev/null >/dev/null || journal "$nom : suppression en échec"
         continue
       fi
       [ "$c" = 200 ] || journal "$nom : état du runner $id : HTTP $c (machine gardée)"
+      # En ligne et sans job : libre, au cas où l'écrivain du cache aurait besoin de sa place.
+      if [ "$statut" = online ] && [ "$occupe" = false ]; then printf '%s\n' "$nom" >>"$T/libres"; fi
       n=$((n + 1))
       continue
     fi
@@ -327,9 +340,22 @@ tour() {
     "$INCUS" delete -f "$nom" </dev/null >/dev/null || journal "$nom : suppression en échec"
   done <"$T/machines"
 
-  # 3 : la réserve.
+  # 3 : la réserve. L'écrivain du cache compte pour une machine : le total (jobs et écrivain) ne dépasse
+  # jamais RESERVE. S'il attend sa place (sa machine est créée, pas démarrée), le pilote rend une machine
+  # libre (en ligne, sans job : un job qui l'aurait prise dans la seconde échoue, à 4 h du matin) ; les
+  # occupées finissent d'abord, et rien n'est refait tant que l'écrivain tient la place.
   RESERVE="$(reserve)"
-  while [ "$n" -lt "$RESERVE" ]; do
+  total=$((n + ecrits))
+  while [ "$ecrits" -gt 0 ] && [ "$total" -gt "$RESERVE" ] && IFS= read -r nom; do
+    journal "$nom : machine libre rendue à l'écrivain du cache ($total machines pour une réserve de $RESERVE)"
+    if "$INCUS" delete -f "$nom" </dev/null >/dev/null 2>&1; then
+      n=$((n - 1))
+      total=$((total - 1))
+    else
+      journal "$nom : suppression en échec"
+    fi
+  done <"$T/libres"
+  while [ $((n + ecrits)) -lt "$RESERVE" ]; do
     creer || exit 1
     n=$((n + 1))
   done

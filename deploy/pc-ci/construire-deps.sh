@@ -76,7 +76,7 @@ disque() {
 # Une commande comme l'utilisateur du runner, environnement vidé.
 en_runner() {
   runuser -u "$UTIL" -- env -i HOME="/home/$UTIL" PATH="/home/$UTIL/.cargo/bin:/usr/local/bin:/usr/bin:/bin" LC_ALL=C \
-    SQLX_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never "$@"
+    SQLX_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never CARGO_BUILD_JOBS=3 "$@"
 }
 
 # La toolchain, puis ce que cargo voit du squelette (cibles_ok), avant tout build.

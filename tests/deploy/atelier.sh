@@ -2776,7 +2776,7 @@ case "$m $url" in
   # L'état d'un runner : code-get-<id> (200), statut-<id> (online).
   "GET https://api.github.com/repos/moreauremi/dashu/actions/runners/"*)
     id="${url##*/}"
-    printf '{"id":%s,"status":"%s","busy":false}' "$id" "$(cat "$ST/statut-$id" 2> /dev/null || echo online)" > "$o"
+    printf '{"id":%s,"status":"%s","busy":%s}' "$id" "$(cat "$ST/statut-$id" 2> /dev/null || echo online)" "$([ -e "$ST/busy-$id" ] && echo true || echo false)" > "$o"
     printf '%s' "$(cat "$ST/code-get-$id" 2> /dev/null || echo 200)" ;;
   "DELETE https://api.github.com/repos/moreauremi/dashu/actions/runners/"*)
     echo "${url##*/}" >> "$ST/retires"
@@ -2959,7 +2959,7 @@ EOF
   ! grep -qE 'ghs_essai|[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.' "$ST/curl.log" "$ST/appels.log" || fail "pilote : un jeton ou le JWT est dans un argument"
   ! grep -rq 'BEGIN' "$EP" || fail "pilote : la clé de l'App recopiée dans l'état du pilote"
   grep -q -- '"labels":\["pc-ci"\]' "$ST/curl.log" || fail "pilote : étiquette pc-ci attendue : $(cat "$ST/curl.log")"
-  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=10GiB -d root,size=60GiB -d eth0,security.acls=ci-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true' "$ST/appels.log")" = 5 ] ||
+  [ "$(nb '--vm --ephemeral -c limits.cpu=5 -c limits.memory=5GiB -d root,size=60GiB -d eth0,security.acls=ci-sortie -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true -d eth0,security.ipv6_filtering=true' "$ST/appels.log")" = 5 ] ||
     fail "pilote : machine éphémère, plafonds, ACL et filtrage attendus : $(cat "$ST/appels.log")"
   for f in "$EP"/ci-job-*; do
     nom="${f##*/}"
@@ -3017,7 +3017,7 @@ EOF
   pilote
   [ ! -e "$EP/$nom" ] || fail "pilote : l'inscription de la machine trop vieille n'est pas retirée"
   # M3 : la réserve suit la mémoire du PC, de 1 à 5 machines.
-  for c in "16:1" "31:1" "39:2" "62:4" "68:5" "128:5" "1024:5"; do
+  for c in "4:1" "9:1" "13:1" "14:2" "15:2" "16:2" "19:3" "24:4" "29:5" "128:5" "1024:5"; do
     remise
     printf 'MemTotal:       %d kB\n' $((${c%%:*} * 1048576)) > "$T/meminfo-fx"
     MEMINFO_FX="$T/meminfo-fx" pilote
@@ -3031,7 +3031,44 @@ EOF
   remise
   MEMINFO_FX="$T/absent" pilote
   [ "$(machines)" = 2 ] || fail "pilote : meminfo absent : 2 machines attendues, $(machines)"
-  ok "pilote : réserve = (mémoire du PC - 18 Gio) / 10 Gio, de 1 à 5 machines (16 Gio : 1, 39 : 2, 62 : 4, 68 et plus : 5) ; mémoire illisible : 2"
+  # Le PC de Rémi : « 15 Gio » (MemTotal un peu moins ou un peu plus) donne 2 machines.
+  for c in 15624806 16000000 15300000; do
+    remise
+    printf 'MemTotal:       %d kB\n' "$c" > "$T/meminfo-fx"
+    MEMINFO_FX="$T/meminfo-fx" pilote
+    [ "$(machines)" = 2 ] || fail "pilote : MemTotal $c kB : 2 machines attendues, $(machines)"
+  done
+  # L'écrivain du cache compte dans la réserve (2 ici) : il rend une place libre, jamais une occupée.
+  ecrit=ci-deps-ecrit-1700000000-0123abcd
+  remise
+  printf 'MemTotal:       %d kB\n' 15624806 > "$T/meminfo-fx"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 2 ] || fail "pilote : 2 machines attendues avant l'écrivain, $(machines)"
+  touch "$ST/vms/$ecrit"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  attendu_code 0 "pilote, écrivain présent, machines libres"
+  [ "$(machines)" = 1 ] && [ -e "$ST/vms/$ecrit" ] || fail "pilote : une machine libre devait être rendue à l'écrivain : $(machines) machine(s)"
+  contient "$SORTIE" "rendue à l'écrivain du cache (3 machines pour une réserve de 2)" "pilote, écrivain présent"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 1 ] || fail "pilote : rien à refaire tant que l'écrivain tient la place : $(machines) machine(s)"
+  rm -f "$ST/vms/$ecrit"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 2 ] || fail "pilote : l'écrivain parti, la réserve est refaite : $(machines) machine(s)"
+  # Deux machines occupées : aucune n'est rendue, et rien n'est refait quand l'une finit tant que l'écrivain est là.
+  for f in "$EP"/ci-job-*; do read -r id _ < "$f"; touch "$ST/busy-$id"; done
+  touch "$ST/vms/$ecrit"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 2 ] || fail "pilote : une machine occupée a été rendue : $(machines) machine(s)"
+  set -- "$EP"/ci-job-*
+  rm -f "$ST/vms/${1##*/}"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 1 ] || fail "pilote : un job fini, l'écrivain a sa place, rien n'est refait : $(machines) machine(s)"
+  # Une machine d'écriture qui n'est pas de la forme attendue ne compte pas.
+  remise
+  touch "$ST/vms/ci-deps-ecrit-x"
+  MEMINFO_FX="$T/meminfo-fx" pilote
+  [ "$(machines)" = 2 ] || fail "pilote : un nom d'écrivain piégé ne doit pas prendre une place : $(machines) machine(s)"
+  ok "pilote : réserve = (mémoire du PC - 4 Gio) / 5 Gio, de 1 à 5 machines (14 à 18 Gio : 2, 19 : 3, 24 : 4, 29 et plus : 5) ; 15 Gio : 2 ; mémoire illisible : 2 ; l'écrivain du cache compte dans la réserve (une machine libre rendue, jamais une occupée, rien refait tant qu'il tient la place)"
   ok "pilote : job fini, inscription retirée (réessai si GitHub refuse) et réserve refaite ; machine trop vieille ou sans fiche supprimée ; rien d'autre touché"
 
   # Un job qui empêche sa machine de s'éteindre : supprimée dès que GitHub voit le runner fini ou hors ligne.
@@ -3328,6 +3365,41 @@ EOF
   contient "$SORTIE" "un passage est en cours" "ci-deps retirer, passage en cours"
   wait "$tenir" || true
 
+  # ---- La place de l'écrivain : jamais plus de « reserve » machines (jobs et écrivain) en route.
+  printf 'MemTotal:       %d kB\n' 15624806 > "$T/meminfo-fx"
+  remise_deps
+  meta_bonne
+  touch "$ST/vms/ci-job-1-aaaaaaaa" "$ST/vms/ci-job-2-bbbbbbbb"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps, pas de place"
+  contient "$SORTIE" "pas de place après" "ci-deps, pas de place"
+  contient "$SORTIE" "2 machines de job pour une réserve de 2" "ci-deps, pas de place"
+  ! grep -q '^incus start ci-deps-ecrit' "$ST/appels.log" || fail "ci-deps : la machine d'écriture a démarré sans place"
+  [ -z "$(ls "$ST/vol")" ] && [ -z "$(ls "$ST/vms" | grep ecrit)" ] || fail "ci-deps : volume ou machine d'écriture restés sans place : $(ls "$ST/vol" "$ST/vms")"
+  # Une place (un seul job) : elle démarre, après sa création (le pilote la voit arrêtée et rend une machine libre).
+  remise_deps
+  meta_bonne
+  touch "$ST/vms/ci-job-1-aaaaaaaa"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 0 "ci-deps, une place"
+  i="$(grep -n '^incus init ci-base ci-deps-ecrit' "$ST/appels.log" | head -n 1 | cut -d: -f1)"
+  d="$(grep -n '^incus start ci-deps-ecrit' "$ST/appels.log" | head -n 1 | cut -d: -f1)"
+  [ -n "$i" ] && [ -n "$d" ] && [ "$i" -lt "$d" ] || fail "ci-deps : la machine d'écriture doit exister (arrêtée) avant de démarrer ($i, $d)"
+  # Mémoire de 1 machine : une seule machine de job suffit déjà à la remplir.
+  printf 'MemTotal:       %d kB\n' $((9 * 1048576)) > "$T/meminfo-fx"
+  remise_deps
+  meta_bonne
+  touch "$ST/vms/ci-job-1-aaaaaaaa"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps, réserve de 1"
+  # reserve() et ses constantes : les mêmes dans le pilote et dans ci-deps.
+  diff <(sed -n '/^reserve() {/,/^}/p' deploy/pc-ci/ci-pilote) <(sed -n '/^reserve() {/,/^}/p' deploy/pc-ci/ci-deps) > /dev/null ||
+    fail "ci-deps : reserve() diffère de celle de ci-pilote"
+  for c in MEMOIRE MARGE_GIO CPU RESERVE_MAX; do
+    [ "$(grep -m1 "^$c=" deploy/pc-ci/ci-pilote)" = "$(grep -m1 "^$c=" deploy/pc-ci/ci-deps)" ] || fail "ci-deps : $c diffère de celui de ci-pilote"
+  done
+  remise_deps
+
   # ---- Usage et verrou.
   deps nimporte
   attendu_code 1 "ci-deps, forme inconnue"
@@ -3354,7 +3426,7 @@ EOF
     fail "ci-deps : volume bloc neuf de 20 GiB, partageable, pas prêt : $(grep 'volume create' "$ST/appels.log")"
   vm="$(grep -oE '^incus init ci-base ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8} ' "$ST/appels.log" | awk '{print $4}')"
   [[ "$vm" =~ ^ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8}$ ]] && ! [[ "$vm" =~ ^ci-job-[0-9]+-[0-9a-f]{8}$ ]] || fail "ci-deps : nom de la machine d'écriture : « $vm »"
-  grep -qE "^incus init ci-base $vm --vm -c limits\.cpu=5 -c limits\.memory=10GiB -d root,size=60GiB -d eth0,security\.acls=ci-sortie -d eth0,security\.mac_filtering=true -d eth0,security\.ipv4_filtering=true -d eth0,security\.ipv6_filtering=true\$" "$ST/appels.log" ||
+  grep -qE "^incus init ci-base $vm --vm -c limits\.cpu=5 -c limits\.memory=5GiB -d root,size=60GiB -d eth0,security\.acls=ci-sortie -d eth0,security\.mac_filtering=true -d eth0,security\.ipv4_filtering=true -d eth0,security\.ipv6_filtering=true\$" "$ST/appels.log" ||
     fail "ci-deps : machine d'écriture (plafonds, ACL, filtrage) : $(grep 'incus init' "$ST/appels.log")"
   # Un seul disque attaché, en écriture, à la machine d'écriture : le volume neuf. Aucun ancien volume, jamais.
   [ "$(wc -l < "$ST/attaches.log")" = 1 ] && grep -qx "$vm config device add $vm deps disk pool=default source=$v" "$ST/attaches.log" ||
@@ -3505,6 +3577,16 @@ EOF
     d="$(cd "$J/travail" && PATH="$J/faux:$PATH" HOME="$J/home" DISQUE="$J/par-etiquette" POINT="$J/ci-deps" RUNNER_TEMP="$J/temp" bash "$ICI/deploy/pc-ci/$1" 2>&1)" && CODE=0 || CODE=$?
     SORTIE="$d"
   }
+
+  # Machines de 5 Gio : les étapes cargo du PC plafonnent leurs caisses en parallèle ; les builds Docker aussi (même valeur partout).
+  remise_job
+  : > "$J/env-github"
+  ( cd "$J/travail" && GITHUB_ENV="$J/env-github" PATH="$J/faux:$PATH" HOME="$J/home" DISQUE="$J/par-etiquette" POINT="$J/ci-deps" bash "$ICI/deploy/pc-ci/utiliser-deps.sh" > /dev/null 2>&1 )
+  [ "$(cat "$J/env-github")" = "CARGO_BUILD_JOBS=3" ] || fail "utiliser-deps : CARGO_BUILD_JOBS=3 attendu dans GITHUB_ENV : $(cat "$J/env-github")"
+  [ "$(grep -c 'export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}"' Dockerfile)" = 4 ] && [ "$(grep -c '^ARG JOBS_CARGO=""' Dockerfile)" = 4 ] ||
+    fail "Dockerfile : les 4 compilations cargo doivent lire JOBS_CARGO (vide : un par cœur)"
+  [ "$(grep -c 'JOBS_CARGO=${{ env.JOBS_CARGO }}' .github/workflows/ci.yml)" = 3 ] || fail "ci.yml : les 3 builds Docker (image, mémoire, envoi) reçoivent JOBS_CARGO (même cache)"
+  [ "$(grep -c "JOBS_CARGO: .*vars.CI_RUNNER != '' && '3' || ''" .github/workflows/ci.yml)" = 2 ] || fail "ci.yml : JOBS_CARGO vaut 3 sur le PC seulement, vide ailleurs"
 
   # utiliser-deps.sh : rien d'attaché, volume qui ne se monte pas, autre rustc, copie en échec : à froid, sortie 0.
   remise_job

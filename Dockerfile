@@ -24,13 +24,18 @@ WORKDIR /src
 # sans base de données sous la main.
 ENV SQLX_OFFLINE=true
 
+# Nombre de caisses compilées en même temps : vide, celui de cargo (un par cœur) ; la CI du PC de Rémi
+# (15 Gio de mémoire, machines de 5 Gio) le plafonne à 3 pour que la compilation tienne en mémoire.
+ARG JOBS_CARGO=""
+
 # Dépendances d'abord, dans leur propre couche : tant que Cargo.toml, Cargo.lock
 # et build.rs ne changent pas, Docker (et le cache `type=gha` de la CI, qui ne
 # garde que les couches, pas les montages de cache) ne les recompile pas.
 # build.rs est le vrai : sans dossier static/, il écrit une table vide.
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY .cargo .cargo
-RUN mkdir src \
+RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
+    && mkdir src \
     && touch src/lib.rs \
     && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked --no-default-features
@@ -38,6 +43,7 @@ RUN mkdir src \
 # ---------- Compilation de l'image (sans `vecteurs`) ----------
 FROM deps AS build
 
+ARG JOBS_CARGO=""
 COPY . .
 
 # Commit affiché par `dashu version` (build.rs le lit dans l'environnement).
@@ -48,7 +54,8 @@ ARG DASHU_COMMIT=""
 # touch : les sources factices de l'étape précédente doivent paraître plus
 # anciennes que les vraies (cargo compare les dates), et build.rs doit se
 # relancer pour embarquer static/, migrations et le commit.
-RUN touch src/lib.rs src/main.rs build.rs \
+RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
+    && touch src/lib.rs src/main.rs build.rs \
     && cargo build --release --locked --no-default-features \
     && cp target/release/dashu /dashu \
     # Dossier de données appartenant à l'utilisateur non privilégié de l'image finale.
@@ -57,12 +64,16 @@ RUN touch src/lib.rs src/main.rs build.rs \
 # ---------- Binaire de la mémoire (avec `vecteurs`, options par défaut) ----------
 # Même schéma : les dépendances de candle dans leur couche, puis le vrai code.
 FROM deps AS deps-serveur
-RUN cargo build --release --locked
+ARG JOBS_CARGO=""
+RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
+    && cargo build --release --locked
 
 FROM deps-serveur AS build-serveur
+ARG JOBS_CARGO=""
 COPY . .
 ARG DASHU_COMMIT=""
-RUN touch src/lib.rs src/main.rs build.rs \
+RUN export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}" \
+    && touch src/lib.rs src/main.rs build.rs \
     && cargo build --release --locked \
     && cp target/release/dashu /dashu
 
