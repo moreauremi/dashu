@@ -69,6 +69,7 @@ sqlx fe8311ba6c58bb50bc9c6d795cc1fa5fd30a3434c56ba68b7c37665dd67f78d3 : le compt
 dynamique src/auth/google.rs 3 : test unitaire de C3 (base jetable)
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
 dynamique src/courrier/mod.rs 3 : courrier_envois (plafonds d'envoi, et rendre une place) seulement, aucune lecture de users
+dynamique src/reinit.rs 3 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe et sessions du compte du jeton consommé
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
