@@ -593,8 +593,11 @@ async fn max_comptes_atteint_a_la_demande_et_a_la_confirmation() {
             .unwrap(),
     );
 
-    // Comptes et jetons en attente remplissent le plafond : la 3e demande est
-    // refusée honnêtement (la réponse ne dépend pas de l'adresse), rien ne part.
+    // Seuls les comptes remplissent le plafond, pas les jetons en attente (A3) :
+    // avec 2 jetons en attente et 1 compte, une 3e demande passe ; quand les
+    // comptes atteignent le plafond, elle est refusée honnêtement (la réponse
+    // ne dépend pas de l'adresse), rien ne part.
+    organisations::plafond(db, p.a, 1).await.unwrap();
     let complet = demander(&p.app, &p.lien_a, "trois@ecole-a.test").await;
     assert_eq!(complet.status, StatusCode::OK);
     assert!(
@@ -605,6 +608,13 @@ async fn max_comptes_atteint_a_la_demande_et_a_la_confirmation() {
     let complet_autre = demander(&p.app, &p.lien_a, "x@pirate.com").await;
     assert_eq!(complet_autre.body, complet.body);
     pas_plus_de(&p.faux, 2).await;
+    organisations::plafond(db, p.a, 3).await.unwrap();
+    demander(&p.app, &p.lien_a, "trois@ecole-a.test").await;
+    attendre(&p.faux, 3).await;
+    sqlx::query("DELETE FROM email_tokens WHERE email = 'trois@ecole-a.test'")
+        .execute(db)
+        .await
+        .unwrap();
 
     // Le plafond baisse avant les confirmations : une seule réussit, même
     // simultanées. L'autre garde son jeton.
@@ -668,6 +678,55 @@ async fn max_comptes_atteint_a_la_demande_et_a_la_confirmation() {
         )
         .await,
         3
+    );
+}
+
+/// A3 : le plafond du lien est compté dans la requête qui crée le jeton, pas
+/// avant : une rafale simultanée ne le dépasse pas.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rafale_sur_un_lien_ne_depasse_pas_son_plafond() {
+    use dashu::courrier::jetons::{self, Genre, Origine};
+    let p = pilote().await;
+    let db = &p.app.state.db;
+    let lien = organisations::lien_creer(db, p.a, 60, 5).await.unwrap();
+    let now = 1_000_000;
+    let lien_id = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM organisation_liens WHERE organisation_id = ? AND max_par_jour = 5",
+    )
+    .bind(p.a)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    assert!(!lien.is_empty());
+    let origine = Origine {
+        organisation_id: p.a,
+        lien_id,
+    };
+    let taches: Vec<_> = (0..40)
+        .map(|i| {
+            let db = db.clone();
+            tokio::spawn(async move {
+                let email = format!("x{i}@ecole-a.test");
+                jetons::creer(&db, Genre::InscriptionOrg, &email, None, Some(origine), now).await
+            })
+        })
+        .collect();
+    let mut passes = 0;
+    for tache in taches {
+        match tache.await.unwrap() {
+            Ok(_) => passes += 1,
+            Err(dashu::courrier::Echec::PlafondLien) => {}
+            Err(autre) => panic!("{autre}"),
+        }
+    }
+    assert_eq!(passes, 5);
+    assert_eq!(
+        nombre(
+            &p.app,
+            &format!("SELECT count(*) FROM email_tokens WHERE lien_id = {lien_id}")
+        )
+        .await,
+        5
     );
 }
 

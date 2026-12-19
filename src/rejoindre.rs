@@ -134,7 +134,7 @@ pub async fn demander(
         .ok_or(AppError::NotFound)?;
 
     // Ce qui dépend de la charge seulement, jamais de l'adresse.
-    let (pris, max) = organisations::places(&state.db, lien.organisation_id, now).await?;
+    let (pris, max) = organisations::places(&state.db, lien.organisation_id).await?;
     if pris >= max {
         return Ok(message(StatusCode::OK, "Essai complet", COMPLET, false));
     }

@@ -15,6 +15,7 @@ use sqlx::{SqliteExecutor, SqlitePool};
 
 use super::Echec;
 use crate::auth::tokens::hash;
+use crate::organisations::LIEN_PAR_HEURE;
 use crate::web::csrf;
 
 /// Les lignes sont gardées 30 jours après l'usage ou l'expiration.
@@ -73,7 +74,10 @@ type Ligne = (String, Option<i64>, Option<i64>);
 
 /// Crée un jeton et rend sa valeur en clair, à mettre dans le lien et nulle
 /// part ailleurs. Les jetons non utilisés de la même adresse et du même
-/// genre disparaissent dans la même transaction.
+/// genre disparaissent dans la même transaction. Avec une `origine`, le
+/// plafond du lien (par heure et par jour) est compté dans la requête même
+/// qui insère le jeton : une rafale ne le dépasse pas ([`Echec::PlafondLien`],
+/// rien n'est écrit).
 pub async fn creer(
     db: &SqlitePool,
     genre: Genre,
@@ -81,7 +85,7 @@ pub async fn creer(
     user_id: Option<i64>,
     origine: Option<Origine>,
     now: i64,
-) -> sqlx::Result<String> {
+) -> Result<String, Echec> {
     let email = email.trim().to_lowercase();
     let clair = csrf::random_token();
     let mut tx = db.begin().await?;
@@ -90,10 +94,15 @@ pub async fn creer(
         .bind(genre.as_str())
         .execute(&mut *tx)
         .await?;
-    sqlx::query(
+    let inseres = sqlx::query(
         "INSERT INTO email_tokens
             (token_hash, kind, email, user_id, organisation_id, lien_id, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+          WHERE ?6 IS NULL OR (
+                (SELECT COUNT(*) FROM email_tokens WHERE lien_id = ?6 AND created_at > ?7 - 86400)
+                  < (SELECT max_par_jour FROM organisation_liens WHERE id = ?6)
+            AND (SELECT COUNT(*) FROM email_tokens WHERE lien_id = ?6 AND created_at > ?7 - 3600)
+                  < ?9)",
     )
     .bind(hash(&clair))
     .bind(genre.as_str())
@@ -103,8 +112,14 @@ pub async fn creer(
     .bind(origine.map(|o| o.lien_id))
     .bind(now)
     .bind(now + genre.duree())
+    .bind(LIEN_PAR_HEURE)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
+    if inseres == 0 {
+        // La transaction s'annule : le jeton précédent de l'adresse reste.
+        return Err(Echec::PlafondLien);
+    }
     tx.commit().await?;
     Ok(clair)
 }

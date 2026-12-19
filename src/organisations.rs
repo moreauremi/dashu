@@ -193,22 +193,17 @@ pub async fn lien_demandes(
     .await
 }
 
-/// Comptes de l'organisation, plus les inscriptions en attente de
-/// confirmation (jeton valable) : ce qui compte contre `max_comptes`.
-/// Rend aussi le plafond.
+/// Comptes de l'organisation, et son plafond `max_comptes`. Les inscriptions
+/// en attente ne comptent pas : une rafale d'adresses inventées bloquerait
+/// l'école 24 heures. Le plafond tient dans la transaction qui crée le compte.
 pub async fn places(
     db: impl SqliteExecutor<'_>,
     organisation_id: i64,
-    now: i64,
 ) -> sqlx::Result<(i64, i64)> {
     let row = sqlx::query!(
         r#"SELECT o.max_comptes AS "max!: i64",
-                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id)
-                  + (SELECT count(*) FROM email_tokens t
-                      WHERE t.organisation_id = o.id AND t.kind = 'inscription_org'
-                        AND t.used_at IS NULL AND t.expires_at > ?) AS "pris!: i64"
+                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id) AS "pris!: i64"
            FROM organisations o WHERE o.id = ?"#,
-        now,
         organisation_id
     )
     .fetch_one(db)

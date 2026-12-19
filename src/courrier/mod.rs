@@ -63,6 +63,9 @@ pub enum Echec {
     /// Adresse refusée avant tout envoi (forme invalide).
     Invalide,
     Plafond(Plafond),
+    /// Le lien d'école a atteint son plafond de demandes (par heure ou par
+    /// jour) : décidé dans la requête qui crée le jeton.
+    PlafondLien,
     /// Tout l'envoi est arrêté (clé SMTP rejetée, quota du relais atteint)
     /// jusqu'au prochain démarrage de dashu. Le texte est un code court.
     Arrete(String),
@@ -82,6 +85,7 @@ impl Echec {
             Echec::Plafond(Plafond::Jour) => "plafond-jour".into(),
             Echec::Plafond(Plafond::AdresseDixMinutes) => "plafond-10-min".into(),
             Echec::Plafond(Plafond::AdresseJour) => "plafond-adresse".into(),
+            Echec::PlafondLien => "plafond-lien".into(),
             Echec::Arrete(code) => format!("arrete-{code}"),
             Echec::Refuse(code) => format!("refuse-{code}"),
             Echec::Temporaire(code) => format!("temporaire-{code}"),
@@ -104,6 +108,7 @@ impl std::fmt::Display for Echec {
             Echec::Plafond(Plafond::AdresseJour) => {
                 f.write_str("trop de courriels pour cette adresse aujourd'hui")
             }
+            Echec::PlafondLien => f.write_str("plafond de demandes du lien d'école atteint"),
             Echec::Arrete(code) => write!(
                 f,
                 "envoi arrêté ({code}) : redémarrer dashu après correction"
@@ -259,6 +264,20 @@ impl Courrier {
         Err(Echec::Plafond(plafond))
     }
 
+    /// Rend la place prise par [`Self::reserver`] quand rien n'est parti (la
+    /// demande est refusée plus loin) : sinon une rafale vide le plafond du jour.
+    pub async fn rendre(&self, db: &SqlitePool, now: i64, a: &str) -> sqlx::Result<()> {
+        sqlx::query(
+            "DELETE FROM courrier_envois WHERE rowid =
+               (SELECT rowid FROM courrier_envois WHERE destinataire = ? AND envoye_le = ? LIMIT 1)",
+        )
+        .bind(empreinte(a))
+        .bind(now)
+        .execute(db)
+        .await?;
+        Ok(())
+    }
+
     /// Envoie le message (plafonds compris). Rend `Ok` quand le relais l'a
     /// accepté.
     pub async fn envoyer(
@@ -355,7 +374,13 @@ pub async fn envoyer_verification(
     }
     courrier.reserver(db, now, email).await?;
     let genre = jetons::Genre::InscriptionOrg;
-    let clair = jetons::creer(db, genre, email, None, origine, now).await?;
+    let clair = match jetons::creer(db, genre, email, None, origine, now).await {
+        Ok(clair) => clair,
+        Err(echec) => {
+            courrier.rendre(db, now, email).await?;
+            return Err(echec);
+        }
+    };
     let lien = format!("{base_url}/inscription/confirmer?t={clair}");
     let rendu = gabarits::verification(base_url, ecole, &lien, now + genre.duree());
     let (essais, resultat) = courrier.transmettre(email, rendu).await;
