@@ -211,7 +211,7 @@ case "${1:-}" in
     base="$(value BASE_URL)"
     echo "$email est autorisée, dashu a redémarré."
     echo "Son compte se crée à sa première connexion :"
-    echo "  - par Google, sur ${base:-https://app.dashu.dev} ;"
+    echo "  - par Google, sur ${base:-ton adresse} ;"
     echo "  - ou par mot de passe : dashu-compte mot-de-passe $email"
     ;;
 
