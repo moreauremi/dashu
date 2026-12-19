@@ -115,7 +115,7 @@
       "body_md": "**Semaine 1** : découverte du parc, inventaire des postes avec GLPI.\n\n**Semaine 2** : déploiement de 15 postes par image, création des comptes.\n\n**Semaine 3** : mise en place d'une supervision des imprimantes.\n"
     },
     {
-      "title": "Révisions E5 — plan",
+      "title": "Révisions — plan",
       "space": "ecole",
       "tags": ["Révisions"],
       "days_ago": 0,
@@ -175,7 +175,7 @@
     { "title": "Restitution de l'audit — Cabinet Orsoy", "space": "entreprise", "days": 2, "start": "18:00", "end": "19:00", "location": "Visioconférence" },
     { "title": "Visite technique — Transports Quenardel", "space": "entreprise", "days": 5, "start": "09:30", "end": "11:00", "location": "Entrepôt Quenardel" },
     { "title": "Contrôle des sauvegardes — Val Ormel", "space": "entreprise", "days": 8, "start": "17:30", "end": "18:30", "location": "Clinique du Val Ormel" },
-    { "title": "Oral blanc E5", "space": "ecole", "days": 6, "start": "14:00", "end": "15:00", "location": "Salle B204" },
+    { "title": "Oral blanc", "space": "ecole", "days": 6, "start": "14:00", "end": "15:00", "location": "Salle B204" },
     { "title": "Escalade", "space": "perso", "days": 0, "start": "19:30", "end": "21:00", "location": "Salle de bloc" },
     { "title": "Dîner chez Inès", "space": "perso", "days": 3, "start": "20:00", "end": "23:00" },
     { "title": "Escalade", "space": "perso", "days": 7, "start": "19:30", "end": "21:00", "location": "Salle de bloc" },
@@ -183,7 +183,7 @@
   ],
   "timetable": {
     "space": "ecole",
-    "name": "Pronote — BTS SIO 2",
+    "name": "Emploi du temps — École",
     "weeks_before": 3,
     "weeks_after": 6,
     "courses": [

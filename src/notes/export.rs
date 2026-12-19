@@ -274,8 +274,8 @@ pub fn pdf_source(title: &str, body: &str, modified: &str, options: PdfOptions) 
     out
 }
 
-/// Un texte libre multi-lignes pour un document Markdown (journal d'alternance,
-/// bientôt E5) : chaque signe que Markdown ou pandoc interprète est précédé
+/// Un texte libre multi-lignes pour un document Markdown (journal d'alternance) :
+/// chaque signe que Markdown ou pandoc interprète est précédé
 /// d'une barre oblique inverse, les retours à la ligne restent des retours à la
 /// ligne (`\` en fin de ligne) et les paragraphes restent séparés. Un bloc
 /// ```` ```{=typst} ```` ressort donc en texte, jamais en bloc brut confié à
