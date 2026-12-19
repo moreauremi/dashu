@@ -3381,7 +3381,10 @@ exit 0
 EOF
   sed -i -e "s#@ST@#$ST#" "$FAUX/incus"
   chmod +x "$FAUX/incus" "$FAUX/ip" "$P/ci-deps" "$P/construire-deps.sh"
-  deps() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" bash "$P/ci-deps" "$@"; }
+  # La mémoire du PC est donnée (sinon la réserve suivrait celle de la machine qui lance les tests : sur une machine de
+  # CI de 5 Gio, l'écrivain attendrait une place qui n'existe pas), et l'attente est courte : un blocage échoue vite.
+  printf 'MemTotal:       %d kB\n' $((128 * 1048576)) > "$T/meminfo-grand-deps"
+  deps() { executer env LC_ALL=fr_FR.UTF-8 MEMINFO="$T/meminfo-grand-deps" ATTENTE_PLACE=3 ATTENTE_LIST=3 STATE_DIRECTORY="$EP" bash "$P/ci-deps" "$@"; }
   remise_deps() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$ST/vol" "$ST/utilise" "$EP"; }
   meta_bonne() { printf 'commit=%s\nlock=%s\nrustc=1.92.0 (abcdef012 2026-12-01)\n' "$(printf 'a%.0s' $(seq 1 40))" "$(printf 'b%.0s' $(seq 1 64))" > "$ST/meta"; }
 
