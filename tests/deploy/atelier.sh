@@ -89,7 +89,7 @@ unset MEMOIRE_TOKEN MEMOIRE_TOKEN_AUTO MEMOIRE_URL MEMOIRE_COMPTE CLAUDE_CONFIG_
 ICI="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ICI"
 HOOKS="$ICI/deploy/atelier/hooks"
-SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build pc-ci pc-root social atelier-secret
+SECTIONS=(hooks-statique hooks atelier-statique atelier-commandes gardien portfolio toca build pc-build pc-ci pc-ci-deps pc-root social atelier-secret
   atelier-ci atelier-ci-journal valider atelier-etat atelier-connexion atelier-serveur atelier-update creer creer-sans-terminal)
 # atelier-installation : seulement avec --archive (CI, root).
 TOUTES=("${SECTIONS[@]}" atelier-installation)
@@ -3138,6 +3138,276 @@ EOF
   contient "$SORTIE" "pc-ci : job refusé (dépôt « moreauremi/dashu », ref « refs/pull/7/merge », événement « pull_request »)" "garde, pull request de l'essai"
   ok "README : essai depuis une fork (runs-on: pc-ci forcé, refusé par le garde avec le message attendu) entre l'approbation des forks et CI_RUNNER"
   ok "workflows : chaque job de ci.yml et pages.yml sur CI_RUNNER pour v1 seulement (autres branches, tags, pull requests chez GitHub) ; aarch64 et modele.yml chez GitHub"
+}
+
+# ====================================================================
+# Section : pc-ci-deps (le cache Rust du PC : écrivain ci-deps, construire-deps.sh)
+# ====================================================================
+
+# Contre un faux incus à état (volumes, machines, périphériques) : ce que fait ci-deps, et surtout
+# ce qu'il ne fait jamais (attacher en écriture autre chose que son volume neuf, toucher aux
+# machines de job, marquer prêt un volume dont la construction a échoué).
+section_pc_ci_deps() {
+  local T P ST FAUX EP c v vm src
+  etape "pc-ci-deps : écrivain du cache Rust (faux incus), contrôles de construire-deps.sh, unités"
+  T="$(nouveau_tmp)"
+  T="$(cd "$T" && /bin/pwd -P)"
+  P="$T/pc"
+  ST="$T/etat"
+  FAUX="$T/faux"
+  EP="$T/etat-deps"
+  mkdir -p "$P" "$ST/vms" "$ST/vol" "$ST/utilise" "$FAUX" "$EP"
+  cp deploy/pc-ci/construire-deps.sh "$P/"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" -e "s#^IPROUTE=.*#IPROUTE=$FAUX/ip#" -e "s#^PAUSE=.*#PAUSE=0#" deploy/pc-ci/ci-deps > "$P/ci-deps"
+  printf '#!/bin/sh\necho "default via 192.168.1.254 dev enp5s0 proto dhcp metric 100"\n' > "$FAUX/ip"
+  cat > "$FAUX/incus" << 'EOF'
+#!/usr/bin/env bash
+ST="@ST@"
+echo "incus $*" >> "$ST/appels.log"
+case "$1 $2" in
+  "profile device") echo default ;;
+  "storage volume")
+    case "$3" in
+      create) [ ! -e "$ST/volume-refuse" ] && [ ! -e "$ST/vol/$5" ] || exit 1
+        { for a in "${@:6}"; do case "$a" in *=*) echo "$a" ;; esac; done; } > "$ST/vol/$5" ;;
+      set) echo "$6" >> "$ST/vol/$5" ;;
+      get) sed -n "s/^$6=//p" "$ST/vol/$5" ;;
+      delete) [ ! -e "$ST/utilise/$5" ] || exit 1
+        rm -f "$ST/vol/$5" ;;
+      list)
+        for f in "$ST/vol"/*; do
+          [ -e "$f" ] || continue
+          n="${f##*/}"
+          jq -n --arg n "$n" --rawfile c "$f" --arg u "$(cat "$ST/utilise/$n" 2> /dev/null || echo 0)" \
+            '{name: $n, type: "custom", config: ($c | split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: (.[1:] | join("="))}) | from_entries),
+              used_by: [range(0; ($u | tonumber)) | "/1.0/instances/x"]}'
+        done | jq -s . ;;
+    esac ;;
+esac
+case "$1" in
+  init) [ ! -e "$ST/init-refuse" ] || exit 1
+    touch "$ST/vms/$3" ;;
+  config) # config device add <vm> deps disk pool=… source=<volume> [readonly=true]
+    echo "$4 $*" >> "$ST/attaches.log"
+    for a in "${@:7}"; do case "$a" in source=*) echo "$4" > "$ST/att-${a#source=}"; echo 1 > "$ST/utilise/${a#source=}" ;; esac; done ;;
+  list) [ "${LC_ALL:-}" = C ] || exit 3
+    ls "$ST/vms" | grep "^$6" || true ;;
+  delete) shift
+    [ "$1" != -f ] || shift
+    rm -f "$ST/vms/$1"
+    for f in "$ST"/att-*; do
+      [ -e "$f" ] || continue
+      if [ "$(cat "$f")" = "$1" ]; then rm -f "$ST/utilise/${f##*/att-}" "$f"; fi
+    done ;;
+  file) cp "$3" "$ST/pousse-${4##*/}" ;;
+  exec)
+    shift 3
+    case "$1" in
+      getent) exit 0 ;;
+      timeout) case "$5:$7" in
+        *ahostsv6*) [ -e "$ST/ouvert-ipv6" ] || exit 1 ;;
+        *:deb.debian.org) exit 0 ;;
+        *) [ -e "$ST/lan-ouvert" ] || exit 1 ;;
+        esac ;;
+      bash) echo "construction en cours" ; exit "$(cat "$ST/code-construire" 2> /dev/null || echo 0)" ;;
+      cat) cat "$ST/meta" 2> /dev/null ;;
+    esac ;;
+esac
+exit 0
+EOF
+  sed -i -e "s#@ST@#$ST#" "$FAUX/incus"
+  chmod +x "$FAUX/incus" "$FAUX/ip" "$P/ci-deps" "$P/construire-deps.sh"
+  deps() { executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" bash "$P/ci-deps" "$@"; }
+  remise_deps() { rm -rf "$ST" "$EP" && mkdir -p "$ST/vms" "$ST/vol" "$ST/utilise" "$EP"; }
+  meta_bonne() { printf 'commit=%s\nlock=%s\nrustc=1.92.0 (abcdef012 2026-12-01)\n' "$(printf 'a%.0s' $(seq 1 40))" "$(printf 'b%.0s' $(seq 1 64))" > "$ST/meta"; }
+
+  # ---- Usage et verrou.
+  deps nimporte
+  attendu_code 1 "ci-deps, forme inconnue"
+  contient "$SORTIE" "usage" "ci-deps, forme inconnue"
+  executer env LC_ALL=fr_FR.UTF-8 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps hors du service"
+  contient "$SORTIE" "STATE_DIRECTORY absent" "ci-deps hors du service"
+  ( exec 8> "$EP/verrou" && flock -n 8 && executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" bash "$P/ci-deps" && [ "$CODE" = 1 ] && grep -qF "déjà en cours" <<< "$SORTIE" ) ||
+    fail "ci-deps : un second passage pendant le premier doit être refusé"
+  [ ! -e "$ST/appels.log" ] || ! grep -q 'storage volume create' "$ST/appels.log" || fail "ci-deps : volume créé malgré le verrou"
+
+  # ---- Un passage réussi, avec un ancien volume prêt, un ancien volume utilisé, un volume jamais prêt, et des machines à ne pas toucher.
+  : > "$ST/vol/ci-deps-1700000000"
+  printf 'user.ci.pret=oui\n' > "$ST/vol/ci-deps-1700000001"
+  printf 'user.ci.pret=oui\n' > "$ST/vol/ci-deps-1700000002"
+  echo 1 > "$ST/utilise/ci-deps-1700000002"
+  touch "$ST/vms/build" "$ST/vms/ci-job-123-deadbeef" "$ST/vms/ci-deps-ecrit-1700000000-0123abcd"
+  meta_bonne
+  deps
+  attendu_code 0 "ci-deps"
+  v="$(ls "$ST/vol" | grep -E '^ci-deps-[0-9]{10}$' | grep -vE '^ci-deps-170000000[012]$')"
+  [ "$(printf '%s\n' "$v" | wc -l)" = 1 ] && [[ "$v" =~ ^ci-deps-[0-9]{10}$ ]] || fail "ci-deps : un seul volume neuf attendu : $(ls "$ST/vol")"
+  grep -qE "^incus storage volume create default $v --type=block size=20GiB security\.shared=true user\.ci\.pret=non\$" "$ST/appels.log" ||
+    fail "ci-deps : volume bloc neuf de 20 GiB, partageable, pas prêt : $(grep 'volume create' "$ST/appels.log")"
+  vm="$(grep -oE '^incus init ci-base ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8} ' "$ST/appels.log" | awk '{print $4}')"
+  [[ "$vm" =~ ^ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8}$ ]] && ! [[ "$vm" =~ ^ci-job-[0-9]+-[0-9a-f]{8}$ ]] || fail "ci-deps : nom de la machine d'écriture : « $vm »"
+  grep -qE "^incus init ci-base $vm --vm -c limits\.cpu=5 -c limits\.memory=10GiB -d root,size=60GiB -d eth0,security\.acls=ci-sortie -d eth0,security\.mac_filtering=true -d eth0,security\.ipv4_filtering=true -d eth0,security\.ipv6_filtering=true\$" "$ST/appels.log" ||
+    fail "ci-deps : machine d'écriture (plafonds, ACL, filtrage) : $(grep 'incus init' "$ST/appels.log")"
+  # Un seul disque attaché, en écriture, à la machine d'écriture : le volume neuf. Aucun ancien volume, jamais.
+  [ "$(wc -l < "$ST/attaches.log")" = 1 ] && grep -qx "$vm config device add $vm deps disk pool=default source=$v" "$ST/attaches.log" ||
+    fail "ci-deps : seul le volume neuf est attaché, à la machine d'écriture : $(cat "$ST/attaches.log")"
+  ! grep -q 'ci-deps-17000000' "$ST/attaches.log" || fail "ci-deps : un ancien volume attaché en écriture"
+  ! grep -qE '^incus (stop|delete|config|init|start) .*(ci-job-|build)' "$ST/appels.log" || fail "ci-deps : une machine de job ou build touchée : $(grep -E 'ci-job-|build' "$ST/appels.log")"
+  # Le volume est prêt, avec ses clés ; « prêt » est posé en dernier.
+  grep -qx 'user.ci.pret=oui' "$ST/vol/$v" && grep -qx "user.ci.commit=$(printf 'a%.0s' $(seq 1 40))" "$ST/vol/$v" &&
+    grep -qx "user.ci.lock=$(printf 'b%.0s' $(seq 1 64))" "$ST/vol/$v" && grep -qx 'user.ci.rustc=1.92.0 (abcdef012 2026-12-01)' "$ST/vol/$v" &&
+    grep -qE '^user\.ci\.date=20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$' "$ST/vol/$v" || fail "ci-deps : clés du volume : $(cat "$ST/vol/$v")"
+  [ "$(grep '^incus storage volume set' "$ST/appels.log" | tail -n 1)" = "incus storage volume set default $v user.ci.pret=oui" ] || fail "ci-deps : « prêt » doit être posé en dernier"
+  [ "$(grep -c 'user.ci.pret=oui' "$ST/vol/$v")" = 1 ] || fail "ci-deps : prêt posé deux fois"
+  # Le script de construction est celui du dépôt, poussé à root, puis lancé dans la machine.
+  cmp -s "$ST/pousse-construire-deps.sh" deploy/pc-ci/construire-deps.sh || fail "ci-deps : le script poussé n'est pas celui du dépôt"
+  grep -qE "^incus file push .*/construire-deps\.sh $vm/root/construire-deps\.sh --uid 0 --gid 0 --mode 700\$" "$ST/appels.log" || fail "ci-deps : poussé à root en 0700"
+  grep -qx "incus exec $vm -- bash /root/construire-deps.sh" "$ST/appels.log" || fail "ci-deps : script non lancé dans la machine d'écriture"
+  # Le ménage : l'ancien prêt et l'ancien jamais prêt (inutilisés) partent ; l'ancien encore utilisé reste ; ni build ni machine de job.
+  [ ! -e "$ST/vol/ci-deps-1700000000" ] && [ ! -e "$ST/vol/ci-deps-1700000001" ] && [ -e "$ST/vol/ci-deps-1700000002" ] ||
+    fail "ci-deps : ménage des anciens volumes : $(ls "$ST/vol")"
+  [ -e "$ST/vms/build" ] && [ -e "$ST/vms/ci-job-123-deadbeef" ] || fail "ci-deps : build ou une machine de job supprimée"
+  [ ! -e "$ST/vms/ci-deps-ecrit-1700000000-0123abcd" ] && [ ! -e "$ST/vms/$vm" ] || fail "ci-deps : machine d'écriture restée"
+  contient "$SORTIE" "ci-deps-1700000002 : encore utilisé (1) : gardé" "ci-deps, volume encore utilisé"
+  ok "ci-deps : volume bloc neuf (jamais une copie), machine d'écriture isolée, seul le volume neuf attaché (en écriture, à elle seule) ; prêt posé en dernier ; anciens volumes inutilisés supprimés, utilisé gardé ; ni build ni machine de job touchés ; second passage refusé"
+
+  # ---- Ce que rend la machine d'écriture est une donnée : une clé piégée n'est pas posée.
+  remise_deps
+  printf 'commit=$(id)\nlock=zz\nrustc=1.0; rm -rf /\n' > "$ST/meta"
+  deps
+  attendu_code 0 "ci-deps, clés piégées"
+  v="$(ls "$ST/vol")"
+  grep -qx 'user.ci.pret=oui' "$ST/vol/$v" && ! grep -qE 'user\.ci\.(commit|lock|rustc)' "$ST/vol/$v" || fail "ci-deps : clés piégées posées : $(cat "$ST/vol/$v")"
+  ok "ci-deps : commit, lock et rustc rendus par la machine d'écriture validés par motif avant de devenir des clés"
+
+  # ---- Construction en échec : le volume est jeté, aucun volume prêt, l'ancien prêt reste.
+  remise_deps
+  printf 'user.ci.pret=oui\n' > "$ST/vol/ci-deps-1700000005"
+  echo 3 > "$ST/code-construire"
+  deps
+  attendu_code 1 "ci-deps, construction en échec"
+  contient "$SORTIE" "construction en échec (code 3)" "ci-deps, construction en échec"
+  [ "$(ls "$ST/vol")" = ci-deps-1700000005 ] && [ -z "$(ls "$ST/vms")" ] || fail "ci-deps : volume jeté et machine supprimée attendus : $(ls "$ST/vol" "$ST/vms")"
+  # Création de la machine refusée, volume refusé, isolation fausse (box ou IPv6 joignables) : rien n'est construit.
+  for c in init-refuse volume-refuse lan-ouvert ouvert-ipv6; do
+    remise_deps
+    rm -f "$ST/code-construire"
+    touch "$ST/$c"
+    deps
+    attendu_code 1 "ci-deps, $c"
+    [ -z "$(ls "$ST/vol")$(ls "$ST/vms")" ] || fail "ci-deps, $c : volume ou machine restés : $(ls "$ST/vol") $(ls "$ST/vms")"
+    ! grep -q 'bash /root/construire-deps.sh' "$ST/appels.log" || fail "ci-deps, $c : la construction est partie"
+  done
+  ok "ci-deps : construction en échec, création refusée, box ou IPv6 joignables : volume jeté, machine supprimée, rien n'est construit, l'ancien volume prêt reste"
+
+  # ---- retirer et etat.
+  remise_deps
+  printf 'user.ci.pret=oui\nuser.ci.commit=%s\n' "$(printf 'c%.0s' $(seq 1 40))" > "$ST/vol/ci-deps-1700000009"
+  : > "$ST/vol/ci-deps-1700000008"
+  echo 1 > "$ST/utilise/ci-deps-1700000008"
+  touch "$ST/vms/build" "$ST/vms/ci-job-123-deadbeef" "$ST/vms/ci-deps-ecrit-1700000000-0123abcd"
+  deps etat
+  attendu_code 0 "ci-deps etat"
+  contient "$SORTIE" "ci-deps-1700000009 prêt=oui utilisé-par=0" "ci-deps etat"
+  contient "$SORTIE" "ci-deps-1700000008 prêt=non utilisé-par=1" "ci-deps etat"
+  deps retirer
+  attendu_code 0 "ci-deps retirer"
+  [ ! -e "$ST/vol/ci-deps-1700000009" ] && [ -e "$ST/vol/ci-deps-1700000008" ] && [ ! -e "$ST/vms/ci-deps-ecrit-1700000000-0123abcd" ] &&
+    [ -e "$ST/vms/build" ] && [ -e "$ST/vms/ci-job-123-deadbeef" ] || fail "ci-deps retirer : écrivain et volume inutilisé supprimés, le reste intact : $(ls "$ST/vol" "$ST/vms")"
+  ok "ci-deps etat (volumes, prêt, utilisation) et retirer (machines d'écriture, volumes inutilisés ; ni build, ni machine de job, ni volume utilisé)"
+
+  # ---- Les copies de ci-pilote (joint, joint6, isolee) restent pareilles.
+  for c in 'joint() {' 'joint6() {' 'isolee() {'; do
+    diff <(sed -n "/^${c//\//\\/}/,/^}/p" deploy/pc-ci/ci-pilote) <(sed -n "/^${c//\//\\/}/,/^}/p" deploy/pc-ci/ci-deps) > /dev/null ||
+      fail "ci-deps : $c diffère de celle de ci-pilote (l'isolation doit rester la même)"
+  done
+  ok "ci-deps : joint, joint6 et isolee identiques à ceux du pilote"
+
+  # ---- construire-deps.sh : les contrôles (sans root ni disque).
+  executer bash "$P/construire-deps.sh" verifier Cargo.toml Cargo.lock
+  attendu_code 0 "construire-deps verifier, Cargo.toml et Cargo.lock du dépôt"
+  mkdir -p "$T/fx"
+  verifier_fx() { # verifier_fx <libellé> <motif attendu> <Cargo.toml> <Cargo.lock>
+    printf '%s' "$3" > "$T/fx/Cargo.toml"
+    printf '%s' "$4" > "$T/fx/Cargo.lock"
+    executer bash "$P/construire-deps.sh" verifier "$T/fx/Cargo.toml" "$T/fx/Cargo.lock"
+    attendu_code 1 "construire-deps, $1"
+    contient "$SORTIE" "$2" "construire-deps, $1"
+  }
+  local lock_ok toml_ok
+  lock_ok='[[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00"
+'
+  toml_ok='[package]
+name = "dashu"
+version = "1.0.0"
+
+[dependencies]
+serde = "1"
+'
+  printf '%s' "$toml_ok" > "$T/fx/Cargo.toml"
+  printf '%s' "$lock_ok" > "$T/fx/Cargo.lock"
+  executer bash "$P/construire-deps.sh" verifier "$T/fx/Cargo.toml" "$T/fx/Cargo.lock"
+  attendu_code 0 "construire-deps verifier, fixture saine"
+  verifier_fx "source git" "autre que crates.io" "$toml_ok" "$lock_ok"'[[package]]
+name = "x"
+version = "0.1.0"
+source = "git+https://example.test/x#abc"
+'
+  verifier_fx "autre registre" "autre que crates.io" "$toml_ok" '[[package]]
+name = "x"
+version = "0.1.0"
+source = "registry+https://example.test/index"
+'
+  verifier_fx "aucune source" "autre que crates.io" "$toml_ok" '[[package]]
+name = "dashu"
+version = "1.0.0"
+'
+  verifier_fx "build =" "script de build" '[package]
+name = "dashu"
+build = "evil.rs"
+' "$lock_ok"
+  verifier_fx "dépendance git" "script de build, chemin, git" "$toml_ok"'x = { git = "https://example.test/x" }
+' "$lock_ok"
+  verifier_fx "dépendance path" "script de build, chemin, git" "$toml_ok"'x = { path = "../x" }
+' "$lock_ok"
+  verifier_fx "autre registre dans Cargo.toml" "script de build, chemin, git" "$toml_ok"'x = { version = "1", registry = "autre" }
+' "$lock_ok"
+  verifier_fx "patch" "script de build, chemin, git" "$toml_ok"'[patch.crates-io]
+serde = { version = "1" }
+' "$lock_ok"
+  verifier_fx "workspace" "script de build, chemin, git" "$toml_ok"'[workspace]
+members = ["x"]
+' "$lock_ok"
+  verifier_fx "cargo-features" "script de build, chemin, git" 'cargo-features = ["x"]
+'"$toml_ok" "$lock_ok"
+  printf '%s' "$toml_ok" > "$T/fx/vrai.toml"
+  ln -sf vrai.toml "$T/fx/lien.toml"
+  printf '%s' "$lock_ok" > "$T/fx/Cargo.lock"
+  executer bash "$P/construire-deps.sh" verifier "$T/fx/lien.toml" "$T/fx/Cargo.lock"
+  attendu_code 1 "construire-deps, lien symbolique"
+  executer bash "$P/construire-deps.sh" nimporte
+  attendu_code 1 "construire-deps, forme inconnue"
+  # Rien du dépôt ni de .cargo/ n'est lu : seulement ces deux fichiers, à l'empreinte du sommet de v1.
+  ! grep -qE 'git (clone|fetch)|\.cargo/config' deploy/pc-ci/construire-deps.sh ||
+    fail "construire-deps.sh : ne doit lire ni le dépôt ni .cargo/"
+  grep -q 'raw.githubusercontent.com/\$DEPOT/\$sha/\$f' deploy/pc-ci/construire-deps.sh && grep -q 'git ls-remote' deploy/pc-ci/construire-deps.sh ||
+    fail "construire-deps.sh : Cargo.toml et Cargo.lock lus à l'empreinte du sommet de v1"
+  ok "construire-deps.sh : Cargo.toml et Cargo.lock du dépôt acceptés ; source git ou autre registre, build =, git, path, registry, patch, workspace, cargo-features et liens symboliques refusés"
+
+  # ---- Les unités : aucun secret, même sandbox que le pilote.
+  src="deploy/pc-ci/ci-deps.service"
+  for c in 'ExecStart=/usr/local/libexec/ci-deps' 'SupplementaryGroups=incus-admin' 'DynamicUser=yes' 'Type=oneshot' 'NoNewPrivileges=yes' 'ProtectSystem=strict' 'CapabilityBoundingSet='; do
+    grep -qxF "$c" "$src" || fail "ci-deps.service : « $c » manque"
+  done
+  ! grep -v '^#' "$src" | grep -qiE 'credential|token|jeton|EnvironmentFile|github' || fail "ci-deps.service : aucun secret ni jeton"
+  ! grep -qE 'api\.github\.com|GH_TOKEN|GITHUB_TOKEN|Authorization|systemd-creds' deploy/pc-ci/ci-deps deploy/pc-ci/construire-deps.sh || fail "ci-deps : la machine d'écriture n'a aucun jeton"
+  grep -qxF 'OnCalendar=*-*-* 04:00:00' deploy/pc-ci/ci-deps.timer && grep -qxF 'Persistent=true' deploy/pc-ci/ci-deps.timer || fail "ci-deps.timer : chaque nuit à 4 h"
+  ok "ci-deps.service : utilisateur dynamique dans incus-admin, aucune credential ni jeton, même bac à sable que le pilote ; ci-deps.timer : chaque nuit"
 }
 
 

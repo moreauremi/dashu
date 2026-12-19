@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+# L'écrivain du cache Rust des machines de CI, sur le PC de Rémi (README, « La CI sur le
+# PC », « Le cache Rust »). Service systemd ci-deps (ci-deps.service, à côté), lancé
+# chaque nuit par ci-deps.timer et à la demande par « sudo pc-root deps » : utilisateur
+# dynamique, groupe incus-admin, aucun jeton ni secret.
+#
+#   ci-deps            (le service) construit un volume neuf, puis range :
+#   1. un volume bloc NEUF et vide `ci-deps-<date>` (jamais une copie de l'ancien) ;
+#   2. une machine d'écriture `ci-deps-ecrit-<date>-<hasard>` depuis ci-base, avec l'ACL
+#      ci-sortie et le filtrage du pilote, et l'isolation prouvée ; seul ce volume lui est
+#      attaché en écriture ;
+#   3. construire-deps.sh y tourne en root (45 min au plus) : Cargo.toml et Cargo.lock de
+#      v1 seuls, squelette à la place du code, crates.io seul ;
+#   4. la machine est supprimée ; si le code de sortie vaut 0, le volume porte
+#      user.ci.pret=oui (et user.ci.commit, lock, rustc, date) : le pilote peut l'attacher
+#      en lecture seule aux machines de job ;
+#   5. les autres volumes ci-deps-* que personne n'utilise sont supprimés (Incus refuse
+#      de supprimer un volume attaché : il part la nuit suivante).
+#   ci-deps etat       les volumes, ce qu'ils portent, qui les utilise
+#   ci-deps retirer    machines d'écriture et volumes inutilisés supprimés
+#
+# Le volume est un volume BLOC (pas un partage de fichiers) : attaché avec readonly=true,
+# Incus l'ouvre en O_RDONLY et QEMU le présente en lecture seule, quoi que fasse le
+# système invité (driver_qemu.go d'Incus, relu le 19 déc. 2026). Le noyau de l'hôte ne
+# monte jamais ce volume. Les valeurs que rend la machine d'écriture (code du dépôt et de
+# crates.io) sont des données : validées par motif avant de devenir des clés du volume.
+#
+# Les tests (tests/deploy/atelier.sh, section pc-ci-deps) remplacent INCUS, IPROUTE et
+# PAUSE (sed) par des faux, et donnent STATE_DIRECTORY.
+set -euo pipefail
+export PATH="/usr/local/bin:/usr/bin:/bin"
+# Incus en français répond « État : » : sa sortie doit être lue en anglais.
+export LC_ALL=C
+umask 077
+
+INCUS=incus
+IPROUTE=/usr/sbin/ip
+IMAGE=ci-base
+ACL=ci-sortie
+# Les noms : jamais dans la forme ci-job-<date>-<8 hexa> que le pilote et installer-ci.sh
+# gèrent, ni l'un dans l'autre.
+VOLUME_RE='^ci-deps-[0-9]{10}$'
+ECRIT_RE='^ci-deps-ecrit-[0-9]{10}-[0-9a-f]{8}$'
+TAILLE=20GiB
+# Les plafonds des machines de job.
+CPU=5
+MEMOIRE=10GiB
+DISQUE=60GiB
+# Au-delà, la machine d'écriture est supprimée et le volume jeté.
+DUREE_MAX=$((45 * 60))
+PAUSE=2
+ICI="$(cd "$(dirname "$0")" && pwd)"
+
+journal() { echo "ci-deps : $*" >&2; }
+erreur() {
+  journal "$1"
+  exit 1
+}
+
+# Copie de ci-pilote (joint, joint6, isolee) : un test garde les deux pareilles.
+# joint <machine> <hôte> <port> : la machine ouvre-t-elle une connexion TCP ?
+joint() {
+  # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
+  "$INCUS" exec "$1" -- timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/$2"' sh "$2" "$3" </dev/null >/dev/null 2>&1
+}
+
+# joint6 <machine> <hôte> <port> : pareil en IPv6 (première adresse IPv6 du nom ;
+# aucune, c'est aussi « non »).
+joint6() {
+  # shellcheck disable=SC2016 # $1, $2 sont pour le shell de la machine
+  "$INCUS" exec "$1" -- timeout 4 bash -c 'getent ahostsv6 "$1" | grep -v "^::ffff:" | { read -r a _ && exec 3<>"/dev/tcp/$a/$2"; }' sh "$2" "$3" </dev/null >/dev/null 2>&1
+}
+
+# isolee <machine> : Internet en IPv4 oui ; la box (passerelle du PC : 53, 80, 443) et l'IPv6 non.
+isolee() {
+  local nom="$1" passerelle p
+  passerelle="$("$IPROUTE" -4 route show default </dev/null 2>/dev/null | awk '{print $3; exit}')" || return 1
+  [[ "$passerelle" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  joint "$nom" deb.debian.org 80 || {
+    journal "$nom ne joint pas deb.debian.org:80 : isolation non vérifiable"
+    return 1
+  }
+  for p in 53 80 443; do
+    if joint "$nom" "$passerelle" "$p"; then
+      journal "$nom joint $passerelle:$p (box, réseau local) : l'ACL $ACL n'est pas appliquée"
+      return 1
+    fi
+  done
+  if joint6 "$nom" deb.debian.org 80; then
+    journal "$nom joint deb.debian.org:80 en IPv6 : l'ACL $ACL n'est pas appliquée"
+    return 1
+  fi
+}
+
+# Le pool du disque racine du profil par défaut (celui des machines de job).
+pool() {
+  local p
+  p="$("$INCUS" profile device get default root pool </dev/null 2>/dev/null)" || p=""
+  [[ "$p" =~ ^[A-Za-z0-9._-]{1,63}$ ]] || erreur "pool du disque racine illisible (« ${p:0:40} ») : incus profile device get default root pool"
+  printf '%s' "$p"
+}
+
+# volumes <pool> : « nom prêt nombre-d'utilisateurs » par volume ci-deps-<date>.
+volumes() {
+  "$INCUS" storage volume list "$1" --format json </dev/null |
+    jq -r --arg re "$VOLUME_RE" '.[] | select(.type == "custom" and (.name | test($re)))
+      | [.name, (.config["user.ci.pret"] // "non"), ((.used_by // []) | length)] | @tsv'
+}
+
+# supprimer_ecrits : les machines d'écriture restées d'un passage interrompu (le verrou est pris :
+# aucune ne tourne pour de bon).
+supprimer_ecrits() {
+  local nom
+  while IFS= read -r nom; do
+    [[ "$nom" =~ $ECRIT_RE ]] || continue
+    "$INCUS" delete -f "$nom" </dev/null >/dev/null 2>&1 || journal "$nom : suppression en échec"
+    journal "$nom : machine d'écriture supprimée"
+  done < <("$INCUS" list --format csv -c n ci-deps-ecrit- </dev/null 2>/dev/null || true)
+}
+
+# valeur <motif> <texte> : le texte s'il a la forme attendue, sinon rien.
+valeur() {
+  if [[ "$2" =~ $1 ]]; then printf '%s' "$2"; fi
+}
+
+# jeter <pool> <volume> <machine> : la machine d'abord (Incus refuse de supprimer un volume attaché), puis le volume.
+jeter() {
+  "$INCUS" delete -f "$3" </dev/null >/dev/null 2>&1 || true
+  "$INCUS" storage volume delete "$1" "$2" </dev/null >/dev/null 2>&1 || true
+}
+
+construire() {
+  local pool vol vm i kv code=0 meta sha lock rustc
+  pool="$(pool)"
+  exec 9>"$STATE_DIRECTORY/verrou"
+  flock -n 9 || erreur "un passage est déjà en cours."
+  supprimer_ecrits
+  vol="ci-deps-$(date +%s)"
+  vm="ci-deps-ecrit-$(date +%s)-$(od -An -N4 -tx4 /dev/urandom | tr -d ' \n')"
+  "$INCUS" storage volume create "$pool" "$vol" --type=block "size=$TAILLE" security.shared=true user.ci.pret=non </dev/null >/dev/null ||
+    erreur "volume $vol impossible à créer."
+  journal "$vol : volume neuf ($TAILLE), machine d'écriture $vm"
+  # shellcheck disable=SC2064 # vm, vol et pool sont posés maintenant
+  trap "\"$INCUS\" delete -f '$vm' </dev/null >/dev/null 2>&1 || true" EXIT
+
+  if ! "$INCUS" init "$IMAGE" "$vm" --vm -c "limits.cpu=$CPU" -c "limits.memory=$MEMOIRE" -d "root,size=$DISQUE" \
+    -d "eth0,security.acls=$ACL" -d eth0,security.mac_filtering=true -d eth0,security.ipv4_filtering=true \
+    -d eth0,security.ipv6_filtering=true </dev/null >/dev/null ||
+    ! "$INCUS" config device add "$vm" deps disk "pool=$pool" "source=$vol" </dev/null >/dev/null ||
+    ! "$INCUS" start "$vm" </dev/null >/dev/null; then
+    jeter "$pool" "$vol" "$vm"
+    erreur "$vm : création ou démarrage en échec : volume jeté."
+  fi
+  for i in $(seq 1 60); do
+    "$INCUS" exec "$vm" -- getent hosts deb.debian.org </dev/null >/dev/null 2>&1 && break
+    if [ "$i" -ge 60 ]; then
+      jeter "$pool" "$vol" "$vm"
+      erreur "$vm : pas de réseau après 2 minutes : volume jeté."
+    fi
+    sleep "$PAUSE"
+  done
+  isolee "$vm" || {
+    jeter "$pool" "$vol" "$vm"
+    erreur "$vm : isolation non prouvée : rien n'est construit."
+  }
+  "$INCUS" file push "$ICI/construire-deps.sh" "$vm/root/construire-deps.sh" --uid 0 --gid 0 --mode 700 </dev/null >/dev/null ||
+    code=1
+  if [ "$code" = 0 ]; then
+    timeout "$DUREE_MAX" "$INCUS" exec "$vm" -- bash /root/construire-deps.sh </dev/null || code=$?
+  fi
+  if [ "$code" != 0 ]; then
+    jeter "$pool" "$vol" "$vm"
+    erreur "$vm : construction en échec (code $code) : volume jeté, les jobs compilent à froid."
+  fi
+  meta="$("$INCUS" exec "$vm" -- cat /root/meta </dev/null 2>/dev/null | head -c 2000)" || meta=""
+  "$INCUS" stop "$vm" </dev/null >/dev/null 2>&1 || "$INCUS" stop -f "$vm" </dev/null >/dev/null 2>&1 || true
+  "$INCUS" delete -f "$vm" </dev/null >/dev/null 2>&1 || true
+  # Ce que rend la machine d'écriture est une donnée : une clé n'est posée que si elle a la forme attendue.
+  sha="$(valeur '^[0-9a-f]{40}$' "$(sed -n 's/^commit=//p' <<<"$meta" | head -n 1)")"
+  lock="$(valeur '^[0-9a-f]{64}$' "$(sed -n 's/^lock=//p' <<<"$meta" | head -n 1)")"
+  rustc="$(valeur '^[A-Za-z0-9 ._()+-]{1,120}$' "$(sed -n 's/^rustc=//p' <<<"$meta" | head -n 1)")"
+  for kv in "user.ci.commit=$sha" "user.ci.lock=$lock" "user.ci.rustc=$rustc" "user.ci.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"; do
+    [ -n "${kv#*=}" ] || continue
+    "$INCUS" storage volume set "$pool" "$vol" "$kv" </dev/null >/dev/null || journal "$vol : clé ${kv%%=*} non posée"
+  done
+  # Le volume est prêt en dernier : le pilote ne prend jamais un volume à moitié marqué.
+  "$INCUS" storage volume set "$pool" "$vol" user.ci.pret=oui </dev/null >/dev/null || erreur "$vol : impossible de le marquer prêt."
+  journal "$vol : prêt ($sha)"
+  nettoyer "$pool" "$vol"
+}
+
+# nettoyer <pool> <volume à garder> : tout autre volume ci-deps-* que personne n'utilise.
+nettoyer() {
+  local n pret u
+  while IFS=$'\t' read -r n pret u; do
+    [ "$n" != "$2" ] || continue
+    if [ "$u" != 0 ]; then
+      journal "$n : encore utilisé ($u) : gardé jusqu'à la nuit suivante"
+      continue
+    fi
+    if "$INCUS" storage volume delete "$1" "$n" </dev/null >/dev/null 2>&1; then journal "$n : supprimé (prêt : $pret)"; else journal "$n : suppression en échec"; fi
+  done < <(volumes "$1")
+}
+
+etat() {
+  local pool n pret u
+  pool="$(pool)"
+  printf 'pool %s\n' "$pool"
+  while IFS=$'\t' read -r n pret u; do
+    printf '%s prêt=%s utilisé-par=%s\n' "$n" "$pret" "$u"
+    "$INCUS" storage volume get "$pool" "$n" user.ci.commit </dev/null 2>/dev/null | sed 's/^/  commit : /' || true
+  done < <(volumes "$pool")
+}
+
+retirer() {
+  local pool n pret u
+  pool="$(pool)"
+  supprimer_ecrits
+  while IFS=$'\t' read -r n pret u; do
+    if [ "$u" != 0 ]; then
+      journal "$n : encore utilisé ($u) : gardé"
+      continue
+    fi
+    if "$INCUS" storage volume delete "$pool" "$n" </dev/null >/dev/null 2>&1; then journal "$n : supprimé"; else journal "$n : suppression en échec"; fi
+  done < <(volumes "$pool")
+}
+
+case "$#:${1:-}" in
+  0:)
+    [ -d "${STATE_DIRECTORY:-}" ] || erreur "STATE_DIRECTORY absent (lancé hors de ci-deps.service ?)"
+    construire
+    ;;
+  1:etat) etat ;;
+  1:retirer) retirer ;;
+  *) erreur "usage : ci-deps (le service) | ci-deps etat | ci-deps retirer" ;;
+esac

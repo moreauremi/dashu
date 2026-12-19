@@ -1,0 +1,12 @@
+# Le cache Rust de la CI du PC, reconstruit chaque nuit (ci-deps.service). Un Cargo.lock
+# changé dans la journée reste juste : cargo recompile ce dont l'empreinte diffère.
+[Unit]
+Description=CI de dashu : cache Rust du PC, chaque nuit
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

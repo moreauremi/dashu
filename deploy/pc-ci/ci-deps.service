@@ -1,0 +1,35 @@
+# L'écrivain du cache Rust de la CI de dashu (deploy/pc-ci/ci-deps), sur le PC de Rémi
+# (README, « La CI sur le PC », « Le cache Rust »). Posé par « pc-root pilote-installer »
+# dans /etc/systemd/system ; les scripts dans /usr/local/libexec. Lancé par ci-deps.timer
+# (chaque nuit) et par « sudo pc-root deps ».
+#
+# Utilisateur dynamique « ci-deps » dans incus-admin, comme le pilote : ce groupe équivaut à
+# root sur le PC. Ce service n'a AUCUN secret : ni jeton GitHub, ni clé, ni credential.
+[Unit]
+Description=CI de dashu : cache Rust du PC (un volume neuf, écrit par une machine isolée)
+Wants=network-online.target
+After=network-online.target incus.service
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+User=ci-deps
+SupplementaryGroups=incus-admin
+ExecStart=/usr/local/libexec/ci-deps
+StateDirectory=ci-deps
+StateDirectoryMode=0700
+# Le client incus garde sa configuration ici, pas dans un HOME.
+Environment=INCUS_CONF=/var/lib/ci-deps/incus
+TimeoutStartSec=3600
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
