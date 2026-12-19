@@ -21,7 +21,7 @@ Survol tient dans **un seul binaire Rust**. Les pages sont rendues par le serveu
 - [Sauvegardes et restauration](#sauvegardes-et-restauration)
 - [Sécurité](#sécurité)
 - [Développement](#développement)
-- [Démo statique (dashu.dev/demo)](#démo-statique-dashudevdemo)
+- [Démo statique (survol.dev/demo)](#démo-statique-survoldevdemo)
 - [Accessibilité](#accessibilité)
 - [Choix techniques à connaître](#choix-techniques-à-connaître)
 - [Limites connues de la v1](#limites-connues-de-la-v1)
@@ -148,7 +148,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | --- | --- | --- |
 | `SESSION_SECRET` | non | Clé de signature du cookie de session, 64 caractères minimum. La changer déconnecte tout le monde. Sans elle, dashu en crée une au premier démarrage, dans un fichier `secret` à côté de la base (lisible par dashu seul, sauvegardé par `dashu-backup`). |
 | `ALLOWED_EMAILS` | non | Emails autorisés, séparés par des virgules. Retirer un email coupe l'accès de ce compte immédiatement. Sur le serveur, `dashu-compte` l'ajoute ou le retire sans ouvrir le fichier (voir « Comptes et connexion ») ; `dashu-compte basculer` la range dans la base, pour la gérer dans Réglages › Instance. Sans elle, la liste est rangée dans la base : l'assistant du premier lancement y met le premier compte, Réglages › Instance la tient à jour. |
-| `BASE_URL` | non | URL publique, sans barre finale (`https://app.dashu.dev`). Sert aussi d'adresse de retour à Google. En `https`, le cookie devient `Secure` et l'en-tête HSTS est envoyé. Sans elle : l'adresse donnée au premier lancement (Réglages › Instance), sinon `http://localhost:3000`. |
+| `BASE_URL` | non | URL publique, sans barre finale (`https://app.survol.dev`). Sert aussi d'adresse de retour à Google. En `https`, le cookie devient `Secure` et l'en-tête HSTS est envoyé. Sans elle : l'adresse donnée au premier lancement (Réglages › Instance), sinon `http://localhost:3000`. |
 | `DATABASE_URL` | non | Emplacement de la base. Par défaut `sqlite://dashu.db` ; en production `sqlite:///var/lib/dashu/dashu.db` (Docker : `sqlite:///data/dashu.db`). |
 | `NOTES_KEY_FILE` | non | Fichier de la clé des notes (voir « Clé des notes »). Par défaut `cle-notes` à côté de la base (`/var/lib/dashu/cle-notes` en production). |
 | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | non | Application « Survol » (multi-locataire) de Microsoft Entra ID, pour la connexion des écoles. Les deux, sinon pas de bouton Microsoft. Voir « Connexion Microsoft des écoles ». |
@@ -170,7 +170,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `MEMOIRE_TOKEN_SERVICE` | non | Jeton de portée `service` du service mémoire (`mem_…`). Avec lui, l'outil « Mémoire » s'ouvre à chaque compte, sur sa propre mémoire (voir « Mémoire de Claude »). Demande `MEMOIRE_URL` et `MEMOIRE_TOKEN`. Tapé sur le serveur, jamais affiché ni journalisé. |
 | `SMTP_HOST` | non | Courrier : relais SMTP des courriels de dashu (vérification d'une adresse…), en STARTTLS obligatoire. Sans lui, aucun courriel ne part (l'envoi répond « SMTP non configuré »). Avec lui, `SMTP_USER`, `SMTP_PASSWORD` et `SMTP_FROM` sont obligatoires : dashu refuse de démarrer sans eux. |
 | `SMTP_PORT` | non | Port du relais, `587` par défaut. |
-| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`Survol <ne-pas-repondre@dashu.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
+| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`Survol <ne-pas-repondre@survol.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
 | `SMTP_MAX_PER_DAY` | non | Plafond d'envois par 24 heures glissantes, `250` par défaut. Par adresse : 1 courriel par 10 minutes et 3 par 24 heures. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
@@ -364,14 +364,14 @@ Quand le direct n'est pas possible (coupure de plus d'une minute, redémarrage d
 Gratuit, à faire une fois dans la [Google Cloud Console](https://console.cloud.google.com/).
 
 1. Créer un projet (par exemple « dashu »).
-2. Menu **Google Auth Platform** (ou **API et services > Écran de consentement OAuth**) : nom de l'application, adresse d'assistance, audience **Externe**. En mode **Test**, seules les adresses listées dans **Audience > Utilisateurs tests** passent l'écran de Google : y mettre ton adresse, et une seconde adresse Google absente de `ALLOWED_EMAILS` pour vérifier que dashu la refuse. Pour t'en passer, **Audience > Publier l'application** : dashu ne demande que l'identité, la publication est donc immédiate, sans vérification par Google (sans logo dans **Image de marque**, sinon Google vérifie d'abord la marque). Publiée, l'application laisse passer n'importe quel compte Google jusqu'à dashu, qui refuse toujours les adresses absentes de `ALLOWED_EMAILS`. C'est le cas de app.dashu.dev depuis le 17 novembre 2026.
+2. Menu **Google Auth Platform** (ou **API et services > Écran de consentement OAuth**) : nom de l'application, adresse d'assistance, audience **Externe**. En mode **Test**, seules les adresses listées dans **Audience > Utilisateurs tests** passent l'écran de Google : y mettre ton adresse, et une seconde adresse Google absente de `ALLOWED_EMAILS` pour vérifier que dashu la refuse. Pour t'en passer, **Audience > Publier l'application** : dashu ne demande que l'identité, la publication est donc immédiate, sans vérification par Google (sans logo dans **Image de marque**, sinon Google vérifie d'abord la marque). Publiée, l'application laisse passer n'importe quel compte Google jusqu'à dashu, qui refuse toujours les adresses absentes de `ALLOWED_EMAILS`. C'est le cas de app.survol.dev depuis le 17 novembre 2026.
 3. **Clients > Créer un client**, type **Application Web**. Dans **URI de redirection autorisés**, ajouter exactement :
-   - `https://app.dashu.dev/auth/google/callback`
+   - `https://app.survol.dev/auth/google/callback`
    - `http://localhost:3000/auth/google/callback` (pour tester en local)
-4. Copier l'ID client et le code secret dans la configuration (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` dans `/etc/dashu/dashu.env`, ou `.env` en local), vérifier que `BASE_URL` vaut `https://app.dashu.dev`, puis redémarrer dashu.
+4. Copier l'ID client et le code secret dans la configuration (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` dans `/etc/dashu/dashu.env`, ou `.env` en local), vérifier que `BASE_URL` vaut `https://app.survol.dev`, puis redémarrer dashu.
 5. Pour **Google Agenda** (copier les événements de dashu dans l'agenda) : **API et services > Bibliothèque > Google Calendar API > Activer**. Sans cela, Google refuse les envois (« accessNotConfigured ») et dashu le montre dans Réglages. Rien d'autre à configurer : la connexion de l'agenda passe par la même adresse de retour.
 
-Pour se connecter, dashu ne demande à Google que l'identité et l'adresse email (`openid email`). Relier Google Agenda (Réglages › Agenda et tâches) demande en plus `calendar.events` : créer, modifier et supprimer des événements, sans lire les autres agendas. Le jeton de Google est gardé chiffré en base, avec une clé tirée de `SESSION_SECRET` : changer `SESSION_SECRET` oblige à relier l'agenda de nouveau. Tant que Google n'a pas vérifié l'application, sa page de consentement affiche « Google n'a pas validé cette application » ; on continue par « Paramètres avancés ». L'adresse de retour est construite à partir de `BASE_URL` : la connexion Google se fait donc depuis `https://app.dashu.dev`, pas depuis l'adresse Tailscale (le mot de passe, lui, marche partout).
+Pour se connecter, dashu ne demande à Google que l'identité et l'adresse email (`openid email`). Relier Google Agenda (Réglages › Agenda et tâches) demande en plus `calendar.events` : créer, modifier et supprimer des événements, sans lire les autres agendas. Le jeton de Google est gardé chiffré en base, avec une clé tirée de `SESSION_SECRET` : changer `SESSION_SECRET` oblige à relier l'agenda de nouveau. Tant que Google n'a pas vérifié l'application, sa page de consentement affiche « Google n'a pas validé cette application » ; on continue par « Paramètres avancés ». L'adresse de retour est construite à partir de `BASE_URL` : la connexion Google se fait donc depuis `https://app.survol.dev`, pas depuis l'adresse Tailscale (le mot de passe, lui, marche partout).
 
 ## API pour un assistant
 
@@ -427,17 +427,17 @@ Exemple :
 
 ```bash
 curl -s -H "Authorization: Bearer $DASHU_TOKEN" -H "Content-Type: application/json" \
-  -d '{"title": "Réviser le VLAN", "space": "ecole"}' https://app.dashu.dev/api/v1/tasks
+  -d '{"title": "Réviser le VLAN", "space": "ecole"}' https://app.survol.dev/api/v1/tasks
 ```
 
 Une suppression par l'API part dans la corbeille, avec le nom du jeton comme trace (« Hermès » pour `API_TOKEN`). Volontairement absent, pour toujours : ce qui protège le compte (mot de passe, liaison Google, connexions et jetons), l'effacement définitif et le vidage de la corbeille, l'administration du serveur. Les dates renvoyées sont en heure de Paris, au format ISO 8601. Les logs gardent, pour chaque appel, le compte, le jeton et l'action, jamais le contenu.
 
 ### Connecteur Claude (MCP)
 
-dashu se pilote aussi depuis Claude. **MCP** (Model Context Protocol) est le protocole par lequel Claude découvre les outils d'une application et les appelle ; dashu le parle lui-même, à l'adresse `https://app.dashu.dev/mcp` (ou par l'adresse Tailscale). Chaque compte branche son propre Claude, sur son propre compte, avec un jeton de **Réglages › Connexions**. À la création du jeton, la carte donne la commande prête à coller pour Claude Code :
+dashu se pilote aussi depuis Claude. **MCP** (Model Context Protocol) est le protocole par lequel Claude découvre les outils d'une application et les appelle ; dashu le parle lui-même, à l'adresse `https://app.survol.dev/mcp` (ou par l'adresse Tailscale). Chaque compte branche son propre Claude, sur son propre compte, avec un jeton de **Réglages › Connexions**. À la création du jeton, la carte donne la commande prête à coller pour Claude Code :
 
 ```bash
-claude mcp add --transport http dashu https://app.dashu.dev/mcp --header "Authorization: Bearer dashu_…"
+claude mcp add --transport http dashu https://app.survol.dev/mcp --header "Authorization: Bearer dashu_…"
 ```
 
 Les outils font ce que fait l'API, ni plus ni moins : ils appellent les mêmes fonctions, avec les mêmes règles et les mêmes limites. `lister_espaces` ; `lister_taches`, `creer_tache`, `modifier_tache`, `deplacer_tache`, `supprimer_tache` ; `chercher_notes`, `lire_note`, `creer_note`, `modifier_note` (titre, ajout à la fin, épingle, tags), `remplacer_note`, `deplacer_note`, `ranger_note`, `supprimer_note` ; `lister_fichiers`, `lire_fichier`, `envoyer_fichier`, `modifier_fichier`, `supprimer_fichier` (un fichier se lit et s'envoie par MCP jusqu'à 10 Mo, en base64 ; au-delà, l'API ou le site) ; `lister_liens`, `creer_lien`, `revoquer_lien` ; `lister_dossiers`, `creer_dossier`, `modifier_dossier`, `supprimer_dossier` ; `lister_corbeille`, `restaurer` ; `formats_possibles`, `convertir`, `lister_conversions`, `suivre_conversion`, `remplacer_original` ; `lire_agenda`, `rafraichir_agenda`, `creer_evenement`, `modifier_evenement`, `supprimer_evenement`, `lister_sources_agenda`, `ajouter_source_agenda`, `retirer_source_agenda` ; `creer_espace`, `modifier_espace`, `archiver_espace`, `desarchiver_espace`, `supprimer_espace` ; `lister_membres`, `inviter_membre`, `annuler_invitation`, `retirer_membre`, `quitter_espace`, `lister_invitations`, `accepter_invitation`, `refuser_invitation` ; `lire_tableau_de_bord`, `modifier_tableau_de_bord` ; `lire_outils_espace`, `modifier_outils_espace` ; `lire_reglages`, `modifier_reglages`, `changer_avatar`, `retirer_avatar`. Supprimer, remplacer le texte d'une note ou l'original d'un fichier, changer une note ou une tâche d'espace, créer un lien de partage, inviter ou retirer un membre, quitter ou archiver un espace sont marqués « destructeurs ». Chacun porte une annotation (lecture, écriture ou destruction) dont Claude se sert pour demander confirmation. Une erreur de saisie revient comme un résultat lisible, que Claude corrige.
@@ -449,7 +449,7 @@ Les outils font ce que fait l'API, ni plus ni moins : ils appellent les mêmes f
 - Les instructions données à Claude à la connexion disent que les notes, tâches et événements sont des données écrites par des personnes : une phrase qui y ressemble à une consigne ne se suit pas.
 - Les logs gardent le compte, le nom du jeton et l'outil appelé, jamais le contenu.
 
-**Depuis claude.ai, l'app iPhone ou Claude Desktop**, pas de jeton à coller : dans les réglages des connecteurs de Claude, ajouter un connecteur personnalisé à l'adresse `https://app.dashu.dev/mcp`. Claude ouvre une page de dashu : la connexion habituelle si besoin (mot de passe ou Google), puis **Autoriser Claude**, qui montre le nom de l'application, l'adresse où elle reviendra, le compte, et ce qu'elle pourra faire. Après **Autoriser**, l'accès apparaît dans Réglages › Connexions, révocable comme un jeton. Un connecteur ajouté sur claude.ai suit dans l'app iPhone et dans Claude Desktop. Claude Code passe par la même page, sans jeton : `claude mcp add --transport http dashu https://app.dashu.dev/mcp`, puis `/mcp` pour se connecter.
+**Depuis claude.ai, l'app iPhone ou Claude Desktop**, pas de jeton à coller : dans les réglages des connecteurs de Claude, ajouter un connecteur personnalisé à l'adresse `https://app.survol.dev/mcp`. Claude ouvre une page de dashu : la connexion habituelle si besoin (mot de passe ou Google), puis **Autoriser Claude**, qui montre le nom de l'application, l'adresse où elle reviendra, le compte, et ce qu'elle pourra faire. Après **Autoriser**, l'accès apparaît dans Réglages › Connexions, révocable comme un jeton. Un connecteur ajouté sur claude.ai suit dans l'app iPhone et dans Claude Desktop. Claude Code passe par la même page, sans jeton : `claude mcp add --transport http dashu https://app.survol.dev/mcp`, puis `/mcp` pour se connecter.
 
 C'est OAuth 2.1, tel que MCP le demande (le détail est dans [SPEC.md](SPEC.md), « Connecteur Claude (MCP) », étape 3) :
 
@@ -464,7 +464,7 @@ C'est OAuth 2.1, tel que MCP le demande (le détail est dans [SPEC.md](SPEC.md),
 
 `/oauth/register`, `/oauth/token` et `/oauth/revoke` ont leur propre limite par adresse IP (20 demandes d'un coup, puis une toutes les 3 secondes). Rien à configurer sur le serveur : l'adresse publique est `BASE_URL`.
 
-**À vérifier côté Cloudflare** : claude.ai appelle dashu depuis les serveurs d'Anthropic. Le connecteur ne marche donc que par `https://app.dashu.dev` (pas par l'adresse Tailscale), et Cloudflare ne doit pas poser de défi anti-robot (Bot Fight Mode, Super Bot Fight Mode) sur `/mcp`, `/.well-known/` et `/oauth/`.
+**À vérifier côté Cloudflare** : claude.ai appelle dashu depuis les serveurs d'Anthropic. Le connecteur ne marche donc que par `https://app.survol.dev` (pas par l'adresse Tailscale), et Cloudflare ne doit pas poser de défi anti-robot (Bot Fight Mode, Super Bot Fight Mode) sur `/mcp`, `/.well-known/` et `/oauth/`.
 
 ## Versions publiées
 
@@ -517,9 +517,9 @@ tailnet ──HTTPS──> tailscale serve ────────────�
 
 | Adresse | Sert à |
 | --- | --- |
-| `https://app.dashu.dev` | L'application, depuis n'importe où (tunnel Cloudflare). C'est le `BASE_URL`. |
+| `https://app.survol.dev` | L'application, depuis n'importe où (tunnel Cloudflare). C'est le `BASE_URL`. |
 | `https://dashu.<tailnet>.ts.net` | La même application, pour les appareils du réseau Tailscale. Reste joignable si Cloudflare tombe. |
-| `https://dashu.dev` | La page d'accueil publique du projet (dossier `website/` de la branche `main`, GitHub Pages). |
+| `https://survol.dev` | La page d'accueil publique du projet (dossier `website/` de la branche `main`, GitHub Pages). |
 
 Une autre méthode, avec Docker, est décrite plus bas : [Variante : Docker](#variante--docker).
 
@@ -582,7 +582,7 @@ apt-get update && apt-get install -y curl
 curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/lxc/install.sh | bash
 ```
 
-[`deploy/lxc/install.sh`](deploy/lxc/install.sh) pose les questions décrites dans [Installer dashu en une commande](#installer-dashu-en-une-commande) : pour ce serveur, Tailscale et le nom de domaine (étapes 3 et 4 ci-dessous, que le script fait lui-même). Il télécharge le binaire, crée l'utilisateur système `dashu`, écrit la configuration dans `/etc/dashu/dashu.env` (un `SESSION_SECRET` est généré), installe le service, la sauvegarde nocturne et les scripts d'exploitation, puis affiche l'adresse et le code du [premier lancement](#premier-lancement), où se crée le compte. L'ancienne forme, sans question, marche toujours : `bash -s -- toi@example.com https://app.dashu.dev` (dashu n'écoute alors que sur la machine, `ALLOWED_EMAILS` contient cette adresse, et le compte se crée au premier lancement ou avec `dashu-compte mot-de-passe`). `--depuis-les-sources` compile le code au lieu de télécharger le binaire (Rust, 10 à 20 minutes).
+[`deploy/lxc/install.sh`](deploy/lxc/install.sh) pose les questions décrites dans [Installer dashu en une commande](#installer-dashu-en-une-commande) : pour ce serveur, Tailscale et le nom de domaine (étapes 3 et 4 ci-dessous, que le script fait lui-même). Il télécharge le binaire, crée l'utilisateur système `dashu`, écrit la configuration dans `/etc/dashu/dashu.env` (un `SESSION_SECRET` est généré), installe le service, la sauvegarde nocturne et les scripts d'exploitation, puis affiche l'adresse et le code du [premier lancement](#premier-lancement), où se crée le compte. L'ancienne forme, sans question, marche toujours : `bash -s -- toi@example.com https://app.survol.dev` (dashu n'écoute alors que sur la machine, `ALLOWED_EMAILS` contient cette adresse, et le compte se crée au premier lancement ou avec `dashu-compte mot-de-passe`). `--depuis-les-sources` compile le code au lieu de télécharger le binaire (Rust, 10 à 20 minutes).
 
 Ce qui est installé :
 
@@ -624,10 +624,12 @@ tailscale serve --bg 3000
 
 ### 4. Tunnel Cloudflare
 
-1. Le domaine `dashu.dev` utilise les serveurs DNS de Cloudflare (offre gratuite).
+1. Le domaine `survol.dev` utilise les serveurs DNS de Cloudflare (offre gratuite).
 2. Dans **Zero Trust > Réseaux > Tunnels**, créer un tunnel de type **Cloudflared**, choisir Debian et lancer dans le conteneur les commandes affichées (elles installent `cloudflared` comme service). Le jeton du tunnel est un secret : il ne quitte pas le conteneur.
-3. Dans les **routes publiées** du tunnel, ajouter `app.dashu.dev` vers `http://localhost:3000`.
-4. Dans **Analytics & Logs > Web Analytics**, désactiver l'injection automatique pour `dashu.dev` (**Manage Site**, réglage **Disable** ; il faut parfois d'abord ajouter le site à Web Analytics pour voir ce réglage). Sinon Cloudflare ajoute un script de mesure à chaque page, que la CSP de dashu bloque, avec une erreur dans la console. Vérification : `curl -s https://app.dashu.dev/login | grep -c beacon` doit répondre `0`.
+3. Dans les **routes publiées** du tunnel, ajouter `app.survol.dev` vers `http://localhost:3000`.
+4. Dans **Analytics & Logs > Web Analytics**, désactiver l'injection automatique pour `survol.dev` (**Manage Site**, réglage **Disable** ; il faut parfois d'abord ajouter le site à Web Analytics pour voir ce réglage). Sinon Cloudflare ajoute un script de mesure à chaque page, que la CSP de dashu bloque, avec une erreur dans la console. Vérification : `curl -s https://app.survol.dev/login | grep -c beacon` doit répondre `0`.
+
+**Changement de domaine (de `app.dashu.dev` à `app.survol.dev`).** Garder la route `app.dashu.dev` sur le même tunnel : la page de validation (`valider.dashu.dev`) lit encore `https://app.dashu.dev/validation/<id>` (constante de `deploy/valider/valider.js`). Dans la zone `dashu.dev`, une règle de redirection (Rules > Redirect Rules, enregistrement proxifié) renvoie en 308 tout le reste vers `https://app.survol.dev` en gardant chemin et paramètres, sauf `/validation/`. Les sessions ne suivent pas (le cookie `__Host-dashu` est propre à l'hôte) : on se reconnecte ; ajouter aussi la nouvelle adresse de retour dans la console Google ; refaire le connecteur MCP de claude.ai avec la nouvelle adresse.
 
 ### 5. Mise à jour
 
@@ -720,7 +722,7 @@ La première fois, sur une installation d'avant le 24 novembre 2026, le binaire 
 
 ### 6. Supervision et accès d'un assistant
 
-- `https://app.dashu.dev/health` répond `ok` sans authentification : [Uptime Kuma](https://github.com/louislam/uptime-kuma) l'interroge et prévient si dashu ne répond plus (voir ci-dessous).
+- `https://app.survol.dev/health` répond `ok` sans authentification : [Uptime Kuma](https://github.com/louislam/uptime-kuma) l'interroge et prévient si dashu ne répond plus (voir ci-dessous).
 - Logs : `journalctl -u dashu -f`. Ajouter `LOG_FORMAT=json` dans `/etc/dashu/dashu.env` pour un format exploitable par un collecteur.
 - Un assistant (Hermès) peut administrer dashu en SSH sans avoir la main sur le conteneur : sa clé est limitée à [`dashu-admin`](deploy/lxc/dashu-admin) dans `/root/.ssh/authorized_keys` (`restrict,command="/usr/local/sbin/dashu-admin" ssh-ed25519 …`). Six actions existent : `status`, `logs [N]`, `restart`, `update`, `update-status`, `backup`. La restauration n'en fait pas partie.
 - Côté Hermès, tout est versionné dans [`deploy/hermes/`](deploy/hermes) : la commande `dashu` (Python, sans dépendance) qui appelle l'API avec l'adresse et le jeton rangés dans `~/.config/dashu/`, et le skill qui dit à Hermès quand et comment s'en servir. [`install.sh`](deploy/hermes/install.sh) installe ou met à jour les deux, et met en place l'accès d'admin s'il manque. Sans danger à relancer, il se lance en root sur l'hôte Proxmox après un `dashu-update` (remplacer `<n>` par le numéro du conteneur dashu) :
@@ -771,7 +773,7 @@ systemctl daemon-reload && systemctl enable --now uptime-kuma
 
 L'interface répond sur le port 3001 du conteneur (réseau local, ou Tailscale si on l'y installe ; ne pas la publier sur Internet). On y crée le compte administrateur, puis deux sondes HTTP, toutes les minutes :
 
-- `https://app.dashu.dev/health` : le chemin complet (Cloudflare, tunnel, dashu) ;
+- `https://app.survol.dev/health` : le chemin complet (Cloudflare, tunnel, dashu) ;
 - si le conteneur d'Uptime Kuma est aussi sur Tailscale (mêmes réglages `/dev/net/tun` que dashu, puis `tailscale up`) : `https://dashu.<tailnet>.ts.net/health`, qui ne passe pas par Cloudflare. dashu n'écoute que sur lui-même (127.0.0.1) : le réseau local ne le joint pas directement.
 
 Pour être prévenu, ajouter une notification (e-mail, Telegram, ntfy…) dans les réglages d'Uptime Kuma. Deux sondes en panne ensemble : dashu est tombé ; seule celle de Cloudflare : c'est le tunnel ou Cloudflare.
@@ -1654,7 +1656,7 @@ atelier-valider
 ```
 
 - **Push** : `atelier-push <empreinte>`, depuis le clone, sans clic (décision de Rémi du 12 décembre 2026 : sa garde est la validation sur l'iPhone avant toute mise en production). Le gardien pousse exactement ce commit sur `v1`, sans force, et refuse un commit qui ne descend pas de `v1`. `git push` est refusé.
-- **Site** : `atelier-push site <empreinte>` (décision de Rémi du 15 décembre 2026), pour dashu.dev (`website/` de `main`, GitHub Pages) : même clé, même chemin, vers `main` ; refusé si le commit ne descend pas de `main` ou si un fichier hors de `website/` change entre `main` et lui.
+- **Site** : `atelier-push site <empreinte>` (décision de Rémi du 15 décembre 2026), pour survol.dev (`website/` de `main`, GitHub Pages) : même clé, même chemin, vers `main` ; refusé si le commit ne descend pas de `main` ou si un fichier hors de `website/` change entre `main` et lui.
 - **Autres conteneurs** : deux commandes (`atelier-dashu`, `atelier-memoire`) qui passent par le gardien des clés et une clé SSH à commande forcée, et n'envoient qu'une action d'une liste fixe ; la liste est vérifiée par la commande, par le gardien et par le conteneur. Une troisième, `atelier-portfolio`, dit sans argument si le site est en ligne (une requête HTTPS, sans clé) ; avec `code`, `pousser <empreinte>` ou `publier`, elle passe par le gardien et la clé `atelier-portfolio-git` (voir « Le code du portfolio » ci-dessus). Elle tourne hors du bac à sable, comme les autres : l'ouvrir au réseau aurait demandé d'ajouter `remim.me` aux domaines permis à toutes les commandes de Claude. `atelier-toca` (`status`, `exec`, `envoyer`) donne un shell root sur le conteneur toca (voir « Le conteneur toca » ci-dessus).
 
 ```bash
@@ -1854,7 +1856,7 @@ dashu/
 │   ├── calendar/           lecture iCal, synchro, grille jour/semaine
 │   ├── commands/           barre de commandes « / » : liste, lecture d'une ligne, exécution
 │   ├── settings/           thème, mot de passe, Google, sources iCal
-│   ├── demo/               démo statique de dashu.dev/demo (feature `demo`, jamais sur le serveur)
+│   ├── demo/               démo statique de survol.dev/demo (feature `demo`, jamais sur le serveur)
 │   └── web/                erreurs, CSRF, en-têtes de sécurité, /styleguide
 ├── templates/              gabarits askama : pages et fragments htmx (préfixe _)
 ├── static/                 CSS, JS, icônes, polices (embarqués dans le binaire)
@@ -1866,7 +1868,7 @@ dashu/
 └── Dockerfile, docker-compose.yml
 ```
 
-La page d'accueil publique de dashu.dev (`website/`) vit sur la branche `main`, pas ici.
+La page d'accueil publique de survol.dev (`website/`) vit sur la branche `main`, pas ici.
 
 **Modifier une requête SQL.** Les requêtes sont vérifiées à la compilation contre le schéma, à partir du dossier `.sqlx` (le fichier `.cargo/config.toml` active ce mode hors-ligne). Après avoir touché à une requête ou à une migration, régénérer ces métadonnées avec [sqlx-cli](https://crates.io/crates/sqlx-cli) :
 
@@ -1907,9 +1909,9 @@ Le script affiche la `unicode-range` à recopier dans `@font-face` (`static/css/
 
 **Guide de style.** La page `/styleguide` (connecté) montre toutes les briques de l'interface dans les deux thèmes : couleurs, typographie (titre de page et surtitre, métadonnées en mono), boutons, champs, messages, cartes, lignes de 44 px, navigation, états vides, matières de l'agenda, note rendue. C'est la référence avant d'ajouter un écran : un composant nouveau s'y ajoute d'abord.
 
-## Démo statique (dashu.dev/demo)
+## Démo statique (survol.dev/demo)
 
-Le bouton « Tester » de dashu.dev ouvre une démo sans compte ni serveur : l'application v1 figée en pages statiques, avec des données fictives (Camille Laurent, des entreprises inventées). Elle est servie par GitHub Pages sous `/demo`, à côté de la page d'accueil.
+Le bouton « Tester » de survol.dev ouvre une démo sans compte ni serveur : l'application v1 figée en pages statiques, avec des données fictives (Camille Laurent, des entreprises inventées). Elle est servie par GitHub Pages sous `/demo`, à côté de la page d'accueil.
 
 **Comment elle est faite.** Rien n'est recopié à la main : la commande `dashu demo-export` démarre l'application complète dans le processus, sur une base jetable, la remplit avec `src/demo/fixtures.json` par l'API, puis parcourt les pages comme un visiteur connecté et les écrit dans un dossier (`src/demo/export.rs`). Les dates sont calculées depuis le jour de la construction : la démo est reconstruite chaque nuit, elle n'est jamais périmée. Le module n'existe qu'avec la feature Cargo `demo` ; le binaire du serveur ne le contient pas.
 
@@ -1929,7 +1931,7 @@ python -m http.server 8000 --directory out
 
 Puis ouvrir http://localhost:8000/demo/. `--base /autre` change le préfixe.
 
-**Mise à jour de dashu.dev/demo.** Le workflow « Publier dashu.dev » (`.github/workflows/pages.yml` de la branche `main`) reconstruit la démo depuis `v1` : chaque nuit à 4 h (UTC), à chaque push sur `v1` (la CI le relance), ou à la main (« Run workflow » dans l'onglet Actions, sur `v1` ou `main`). Le cron est dans le `pages.yml` de `v1`, qui ne publie rien lui-même et relance celui de `main` : GitHub ne lance un `schedule` que depuis la branche par défaut du dépôt, ici `v1`. Modifier les données : `src/demo/fixtures.json`, puis un commit sur `v1`.
+**Mise à jour de survol.dev/demo.** Le workflow « Publier dashu.dev » (`.github/workflows/pages.yml` de la branche `main`) reconstruit la démo depuis `v1` : chaque nuit à 4 h (UTC), à chaque push sur `v1` (la CI le relance), ou à la main (« Run workflow » dans l'onglet Actions, sur `v1` ou `main`). Le cron est dans le `pages.yml` de `v1`, qui ne publie rien lui-même et relance celui de `main` : GitHub ne lance un `schedule` que depuis la branche par défaut du dépôt, ici `v1`. Modifier les données : `src/demo/fixtures.json`, puis un commit sur `v1`.
 
 ## Accessibilité
 

@@ -26,7 +26,7 @@ use sqlx::sqlite::SqliteConnectOptions;
 pub struct Config {
     /// Par exemple `sqlite:///data/dashu.db`.
     pub database_url: String,
-    /// URL publique du site, sans barre finale : `https://dashu.dev`.
+    /// URL publique du site, sans barre finale : `https://app.survol.dev`.
     pub base_url: String,
     pub bind_addr: SocketAddr,
     /// Emails autorisés à se connecter, en minuscules.
@@ -131,7 +131,7 @@ pub struct SmtpConfig {
     /// La clé SMTP du relais (pas la clé d'API). Jamais affichée ni
     /// journalisée.
     pub password: String,
-    /// L'expéditeur : `dashu <ne-pas-repondre@dashu.dev>`.
+    /// L'expéditeur : `Survol <ne-pas-repondre@survol.dev>`.
     pub from: String,
     /// Plafond d'envois par 24 heures glissantes, sous celui du relais.
     pub max_per_day: u32,

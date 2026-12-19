@@ -3,7 +3,7 @@
 #   docker compose up -d --build
 #
 # Aucun port n'est publié sur la machine. C'est le conteneur cloudflared qui
-# ouvre une connexion sortante vers Cloudflare et relaie dashu.dev vers
+# ouvre une connexion sortante vers Cloudflare et relaie ton nom de domaine vers
 # http://localhost:3000 : il partage le réseau de dashu (network_mode), donc
 # arrive par le bouclage, seul pair dont dashu croit CF-Connecting-IP (anti-
 # bruteforce par visiteur). Route du tunnel dans Cloudflare : localhost:3000,
