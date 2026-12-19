@@ -646,16 +646,45 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      # Pas de fusion des artefacts : chacun reste dans son dossier, et seuls ceux que
+      # `binaires` et `memoire` ont envoyés sont admis. Un job du run (root dans sa
+      # machine, avec le jeton d'envoi d'artefacts) qui enverrait « dashu-zz » ou
+      # « empreinte-zz » ferait écraser une archive ou ajouter une image au manifeste :
+      # l'ensemble exact est vérifié, puis chaque fichier est rangé par son nom attendu.
+      # Un nom attendu pris d'avance par un autre job fait échouer l'envoi de `binaires`
+      # (upload-artifact refuse un doublon) : publier ne part pas.
       - uses: actions/download-artifact@v4
         with:
           pattern: dashu-*
-          path: versions
-          merge-multiple: true
+          path: artefacts
       - uses: actions/download-artifact@v4
         with:
           pattern: empreinte-*
-          path: empreintes
-          merge-multiple: true
+          path: artefacts
+      - name: Seuls les artefacts attendus, rangés par nom
+        run: |
+          archs="x86_64"
+          case "$GITHUB_REF" in refs/tags/v*) archs="x86_64 aarch64" ;; esac
+          attendu=""
+          for a in $archs; do attendu="$attendu dashu-$a dashu-memoire-$a empreinte-$a"; done
+          if [ "$(ls artefacts | sort)" != "$(printf '%s\n' $attendu | sort)" ]; then
+            echo "Artefacts inattendus ou absents (attendus :$attendu) :" >&2
+            ls artefacts >&2
+            exit 1
+          fi
+          mkdir versions empreintes
+          for a in $archs; do
+            for d in dashu-$a dashu-memoire-$a; do
+              test "$(ls "artefacts/$d")" = "$d-linux.tar.gz"
+              test -f "artefacts/$d/$d-linux.tar.gz" -a ! -L "artefacts/$d/$d-linux.tar.gz"
+              mv "artefacts/$d/$d-linux.tar.gz" versions/
+            done
+            test "$(ls "artefacts/empreinte-$a")" = "$a"
+            test -f "artefacts/empreinte-$a/$a" -a ! -L "artefacts/empreinte-$a/$a"
+            test "$(wc -l < "artefacts/empreinte-$a/$a")" = 1
+            grep -qE '^sha256:[0-9a-f]{64}$' "artefacts/empreinte-$a/$a"
+            mv "artefacts/empreinte-$a/$a" empreintes/
+          done
       - name: Empreintes des archives
         working-directory: versions
         run: |

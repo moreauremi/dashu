@@ -3598,6 +3598,32 @@ EOF
   done
   job_ci binaires | grep -qF 'verifier paquet/dashu/dashu non' || fail "ci.yml, job binaires : verifier paquet/dashu/dashu non"
   [ "$(grep -c 'pattern: dashu-\*' .github/workflows/ci.yml)" = 1 ] && job_ci memoire | grep -qxF '          name: dashu-memoire-${{ matrix.arch }}' || fail "ci.yml : l'archive de la mémoire part dans un artefact dashu-memoire-<arch> (publier lit dashu-*)"
+  # publier : pas de fusion à l'aveugle des artefacts ; l'étape qui vérifie l'ensemble exact est rejouée sur des dossiers de faux artefacts.
+  ! grep -q 'merge-multiple' .github/workflows/ci.yml || fail "ci.yml : publier ne doit pas fusionner les artefacts (merge-multiple) : un autre job pourrait écraser une archive"
+  sed -n '/^      - name: Seuls les artefacts attendus, rangés par nom$/,/^      - name: Empreintes des archives$/p' .github/workflows/ci.yml |
+    sed -n '/^        run: |$/,/^      - name: Empreintes/p' | sed '1d;$d' | sed 's/^          //' > "$T/ranger.sh"
+  [ "$(wc -l < "$T/ranger.sh")" -gt 10 ] || fail "ci.yml : étape « Seuls les artefacts attendus » introuvable"
+  ranger_fx() { # ranger_fx <libellé> <code attendu> <ref> <préparation du dossier artefacts>
+    rm -rf "$T/pub"; mkdir -p "$T/pub/artefacts"
+    ( cd "$T/pub" && for a in x86_64; do
+        mkdir "artefacts/dashu-$a" "artefacts/dashu-memoire-$a" "artefacts/empreinte-$a"
+        : > "artefacts/dashu-$a/dashu-$a-linux.tar.gz"; : > "artefacts/dashu-memoire-$a/dashu-memoire-$a-linux.tar.gz"
+        printf 'sha256:%064d\n' 7 > "artefacts/empreinte-$a/$a"
+      done
+      eval "$4" )
+    executer env -C "$T/pub" GITHUB_REF="$3" bash -eo pipefail "$T/ranger.sh"
+    attendu_code "$2" "publier, artefacts : $1"
+  }
+  ranger_fx "ensemble exact" 0 refs/heads/v1 ':'
+  [ -f "$T/pub/versions/dashu-x86_64-linux.tar.gz" ] && [ -f "$T/pub/versions/dashu-memoire-x86_64-linux.tar.gz" ] && [ -f "$T/pub/empreintes/x86_64" ] ||
+    fail "publier : archives et empreinte non rangées"
+  ranger_fx "artefact en trop (dashu-zz)" 1 refs/heads/v1 'mkdir artefacts/dashu-zz; : > artefacts/dashu-zz/dashu-x86_64-linux.tar.gz'
+  ranger_fx "empreinte en trop (empreinte-zz)" 1 refs/heads/v1 'mkdir artefacts/empreinte-zz; printf "sha256:%064d\n" 1 > artefacts/empreinte-zz/zz'
+  ranger_fx "artefact absent" 1 refs/heads/v1 'rm -r artefacts/dashu-memoire-x86_64'
+  ranger_fx "fichier en trop dans un artefact" 1 refs/heads/v1 ': > artefacts/dashu-x86_64/autre'
+  ranger_fx "archive qui est un lien" 1 refs/heads/v1 'rm artefacts/dashu-x86_64/dashu-x86_64-linux.tar.gz; ln -s /etc/passwd artefacts/dashu-x86_64/dashu-x86_64-linux.tar.gz'
+  ranger_fx "empreinte mal formée" 1 refs/heads/v1 'echo "sha256:zz" > artefacts/empreinte-x86_64/x86_64'
+  ranger_fx "aarch64 attendu pour un tag" 1 refs/tags/v1.2.3 ':'
   set -o pipefail
   ok "ci.yml : scripts de déploiement et démo statique en jobs à part (mêmes conditions que rust, scripts sans cargo) ; publier et demo attendent chaque job ; binaires (image) et memoire (candle) en deux jobs, même matrice, memoire sans droit d'écriture ni cache"
   ok "ci.yml : cache Rust copié puis cas d'abus sur le PC seulement, avant cargo ; Swatinem chez GitHub seulement ; binaires, publier et changements n'y touchent jamais ; mêmes variables cargo que l'écrivain"
