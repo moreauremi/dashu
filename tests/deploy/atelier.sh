@@ -3321,11 +3321,12 @@ EOF
   # retirer attend le verrou du service.
   remise_deps
   ( exec 9> "$EP/verrou"; flock -n 9; sleep 4 ) &
+  tenir=$!
   sleep 1
   executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" ATTENTE_VERROU=1 bash "$P/ci-deps" retirer
   attendu_code 1 "ci-deps retirer, passage en cours"
   contient "$SORTIE" "un passage est en cours" "ci-deps retirer, passage en cours"
-  wait
+  wait "$tenir" || true
 
   # ---- Usage et verrou.
   deps nimporte
