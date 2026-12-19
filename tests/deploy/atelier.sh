@@ -3644,6 +3644,19 @@ case "$n" in
         cp -a "$ST/volume/." "$4/" && touch "$ST/monte" ;;
     esac ;;
   mountpoint) [ -e "$ST/monte" ] ;;
+  swapon) case "$1" in
+      --noheadings) [ ! -e "$ST/swap-actif" ] || cat "$ST/swap-actif" ;;
+      --show) [ ! -e "$ST/swap-actif" ] || cat "$ST/swap-actif" ;;
+      *) [ ! -e "$ST/swapon-refuse" ] || { echo "swapon: $1: swapon failed: Invalid argument" >&2; exit 1; }
+        echo "$1" > "$ST/swap-actif" ;;
+    esac ;;
+  fallocate) [ ! -e "$ST/fallocate-refuse" ] || { echo "fallocate: fallocate failed: Operation not supported" >&2; exit 1; }
+    : > "$3" ;;
+  mkswap) : ;;
+  df) echo "Avail"; echo "$(cat "$ST/libre" 2>/dev/null || echo 100)G" ;;
+  free) echo "free-faux" ;;
+  dmesg) [ ! -e "$ST/dmesg-casse" ] || exit 1
+    printf 'eth0 up\nOut of memory: Killed process 42 (rustc)\nclock ok\n' ;;
   findmnt) if [ -e "$ST/rw" ]; then echo "rw,relatime"; else echo "ro,nosuid,nodev,noexec,noatime,noload"; fi ;;
   touch) case "$1" in "$POINT"/*) [ -e "$ST/abus-fichier" ] || { echo "touch: Read-only file system" >&2; exit 1; } ;; esac
     exec /usr/bin/touch "$@" ;;
@@ -3671,7 +3684,7 @@ case "$n" in
 esac
 EOF
   chmod 755 "$J/faux/outil"
-  for c in sudo rustc mount mountpoint findmnt touch blockdev dd; do ln -s outil "$J/faux/$c"; done
+  for c in sudo rustc mount mountpoint findmnt touch blockdev dd swapon fallocate mkswap df free dmesg; do ln -s outil "$J/faux/$c"; done
   remise_job() {
     rm -rf "$J/etat" "$J/home" "$J/travail" "$J/ci-deps" "$J/temp"
     mkdir -p "$J/etat/volume/registry/index/x" "$J/etat/volume/target/debug/deps" "$J/home" "$J/travail" "$J/temp"
@@ -3695,7 +3708,60 @@ EOF
   remise_job
   : > "$J/env-github"
   ( cd "$J/travail" && GITHUB_ENV="$J/env-github" PATH="$J/faux:$PATH" HOME="$J/home" DISQUE="$J/par-etiquette" POINT="$J/ci-deps" bash "$ICI/deploy/pc-ci/utiliser-deps.sh" > /dev/null 2>&1 )
-  [ "$(cat "$J/env-github")" = "CARGO_BUILD_JOBS=3" ] || fail "utiliser-deps : CARGO_BUILD_JOBS=3 attendu dans GITHUB_ENV : $(cat "$J/env-github")"
+  [ ! -s "$J/env-github" ] || fail "utiliser-deps : les plafonds viennent de memoire-vm.sh, pas d'ici : $(cat "$J/env-github")"
+  # memoire-vm.sh : un échange de 4 Gio et les plafonds, quoi qu'il arrive du cache ; l'échec de l'échange n'arrête pas le job.
+  memvm() { # memvm <geste> : SORTIE et CODE ; les plafonds vont dans $J/env-github
+    local d
+    [ "$1" != preparer ] || rm -f "$J/swap" # chaque essai part sans fichier d'échange
+    d="$(cd "$J/travail" && GITHUB_ENV="$J/env-github" SWAP="$J/swap" PATH="$J/faux:$PATH" bash "$ICI/deploy/pc-ci/memoire-vm.sh" "$@" 2>&1)" && CODE=0 || CODE=$?
+    SORTIE="$d"
+  }
+  remise_job; : > "$J/env-github"
+  memvm preparer
+  attendu_code 0 "memoire-vm preparer"
+  [ "$(cat "$J/env-github")" = $'CARGO_BUILD_JOBS=2\nRUST_TEST_THREADS=3' ] || fail "memoire-vm : plafonds attendus dans GITHUB_ENV : $(cat "$J/env-github")"
+  grep -qx "fallocate -l 4G $J/swap" "$J/etat/appels.log" && grep -qx "mkswap $J/swap" "$J/etat/appels.log" && [ "$(cat "$J/etat/swap-actif")" = "$J/swap" ] ||
+    fail "memoire-vm : fallocate 4G, mkswap puis swapon attendus : $(cat "$J/etat/appels.log")"
+  [ "$(stat -c %a "$J/swap")" = 600 ] || fail "memoire-vm : le fichier d'échange doit être en 0600"
+  contient "$SORTIE" "Échange de 4 Gio actif" "memoire-vm preparer"
+  # Un échange déjà actif : rien à créer. Disque trop juste : avertissement, plafonds posés, pas d'échange.
+  remise_job; : > "$J/env-github"; echo "/autre" > "$J/etat/swap-actif"
+  memvm preparer
+  attendu_code 0 "memoire-vm, échange déjà actif"
+  ! grep -q '^fallocate' "$J/etat/appels.log" || fail "memoire-vm : échange créé alors qu'un autre est actif"
+  remise_job; : > "$J/env-github"; echo 10 > "$J/etat/libre"
+  memvm preparer
+  attendu_code 0 "memoire-vm, disque juste"
+  contient "$SORTIE" "disque trop juste (10 Gio libres" "memoire-vm, disque juste"
+  [ ! -e "$J/swap" ] && [ "$(wc -l < "$J/env-github")" = 2 ] || fail "memoire-vm : disque juste : pas d'échange, mais les plafonds"
+  # swapon refusé : avertissement, le fichier est retiré, sortie 0. fallocate refusé : repli sur dd.
+  remise_job; : > "$J/env-github"; touch "$J/etat/swapon-refuse"
+  memvm preparer
+  attendu_code 0 "memoire-vm, swapon refusé"
+  contient "$SORTIE" "le fichier d'échange ne s'est pas créé" "memoire-vm, swapon refusé"
+  [ ! -e "$J/swap" ] || fail "memoire-vm : fichier d'échange laissé après un swapon refusé"
+  remise_job; : > "$J/env-github"; touch "$J/etat/fallocate-refuse"
+  SWAP_GIO=0 memvm preparer
+  attendu_code 0 "memoire-vm, fallocate refusé"
+  grep -q '^dd if=/dev/zero of=' "$J/etat/appels.log" && [ "$(cat "$J/etat/swap-actif")" = "$J/swap" ] || fail "memoire-vm : dd attendu quand fallocate est refusé"
+  # etat : ne garde que les lignes oom/killed, et ne fait jamais échouer le job.
+  remise_job
+  memvm etat
+  attendu_code 0 "memoire-vm etat"
+  contient "$SORTIE" "Killed process 42" "memoire-vm etat"
+  ! grep -q 'clock ok' <<< "$SORTIE" || fail "memoire-vm etat : seules les lignes oom ou killed du dmesg"
+  touch "$J/etat/dmesg-casse"
+  memvm etat
+  attendu_code 0 "memoire-vm etat, dmesg en échec"
+  memvm nimporte
+  attendu_code 2 "memoire-vm, geste inconnu"
+  # ci.yml : les 4 jobs lourds (rust, demo-statique, binaires, mémoire) préparent la mémoire puis la relèvent, sur le PC seulement.
+  [ "$(grep -c 'memoire-vm.sh preparer' .github/workflows/ci.yml)" = 4 ] && [ "$(grep -c 'memoire-vm.sh etat' .github/workflows/ci.yml)" = 4 ] ||
+    fail "ci.yml : memoire-vm.sh preparer et etat dans les 4 jobs lourds"
+  [ "$(grep -B1 'memoire-vm.sh preparer' .github/workflows/ci.yml | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 4 ] &&
+    [ "$(grep -B1 'memoire-vm.sh etat' .github/workflows/ci.yml | grep -c "if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 4 ] ||
+    fail "ci.yml : memoire-vm.sh seulement sur le PC (v1 et CI_RUNNER), et l'état même après un échec"
+  remise_job; : > "$J/env-github"
   [ "$(grep -c 'export CARGO_BUILD_JOBS="${JOBS_CARGO:-$(nproc)}"' Dockerfile)" = 4 ] && [ "$(grep -c '^ARG JOBS_CARGO=""' Dockerfile)" = 4 ] ||
     fail "Dockerfile : les 4 compilations cargo doivent lire JOBS_CARGO (vide : un par cœur)"
   [ "$(grep -c 'JOBS_CARGO=${{ env.JOBS_CARGO }}' .github/workflows/ci.yml)" = 3 ] || fail "ci.yml : les 3 builds Docker (image, mémoire, envoi) reçoivent JOBS_CARGO (même cache)"
@@ -3829,7 +3895,7 @@ EOF
   for c in sauvegarde-fichiers cle-notes comptes chemins memoire atelier valideur valider; do
     job_ci scripts | grep -qE "bash tests/deploy/$c\.sh\$" || fail "ci.yml, job scripts : tests/deploy/$c.sh"
   done
-  job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 2 ] ||
+  job_ci demo-statique | grep -qxF 'run: bash deploy/pc-ci/utiliser-deps.sh' || [ "$(job_ci demo-statique | grep -c "if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''")" = 3 ] ||
     fail "ci.yml, job demo-statique : cache du PC et cas d'abus, sur le PC seulement"
   job_ci demo-statique | grep -q 'cargo test --locked --features demo --test demo' || fail "ci.yml, job demo-statique : l'export de la démo"
   # L'image et le binaire de la mémoire : deux jobs, même matrice et mêmes conditions ; la mémoire n'écrit ni sur ghcr.io ni dans le dépôt.

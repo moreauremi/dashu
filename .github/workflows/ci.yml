@@ -121,6 +121,11 @@ jobs:
       # Cargo.toml et Cargo.lock seuls. Le job le copie, puis prouve qu'il ne peut pas
       # l'écrire. Seulement sur le PC : Swatinem/rust-cache reste pour les machines de GitHub.
       # Le job `binaires` n'utilise jamais ce volume.
+      # Machine de 5 Gio : un échange de 4 Gio et des plafonds de compilation et de tests
+      # (deploy/pc-ci/memoire-vm.sh ; README, « Ressources »). Sur le PC seulement.
+      - name: Mémoire de la machine du PC (échange, plafonds)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh preparer
       - name: Dépendances du PC (cache Rust, volume en lecture seule)
         if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
         run: bash deploy/pc-ci/utiliser-deps.sh
@@ -319,6 +324,9 @@ jobs:
             exit 1
           fi
           sudo nft delete table inet dashu_telechargeur
+      - name: État de la mémoire (en cas d'échec)
+        if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh etat
 
   # Les scripts du serveur (tests/deploy/*.sh) : du bash, sans cargo. Un job à part, en
   # même temps que `rust` (README, « La CI sur le PC »). `publier` l'attend aussi.
@@ -405,6 +413,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      # Machine de 5 Gio : un échange de 4 Gio et des plafonds de compilation et de tests
+      # (deploy/pc-ci/memoire-vm.sh ; README, « Ressources »). Sur le PC seulement.
+      - name: Mémoire de la machine du PC (échange, plafonds)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh preparer
       - name: Dépendances du PC (cache Rust, volume en lecture seule)
         if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
         run: bash deploy/pc-ci/utiliser-deps.sh
@@ -419,6 +432,9 @@ jobs:
         run: |
           cargo clippy --all-targets --all-features --locked -- -D warnings
           cargo test --locked --features demo --test demo
+      - name: État de la mémoire (en cas d'échec)
+        if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh etat
 
   # Un job par architecture, chacun sur une machine de la même architecture :
   # pas de compilation croisée (ring et SQLite contiennent du C) ni
@@ -455,6 +471,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # Machine de 5 Gio : un échange de 4 Gio et des plafonds de compilation et de tests
+      # (deploy/pc-ci/memoire-vm.sh ; README, « Ressources »). Sur le PC seulement.
+      - name: Mémoire de la machine du PC (échange, plafonds)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh preparer
       - name: Construire l'image
         uses: docker/build-push-action@v6
         with:
@@ -569,6 +590,9 @@ jobs:
           name: empreinte-${{ matrix.arch }}
           path: empreintes/${{ matrix.arch }}
           retention-days: 1
+      - name: État de la mémoire (en cas d'échec)
+        if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh etat
 
   # Le binaire de la mémoire de Claude (avec la recherche vectorielle : candle), son
   # archive et son installation pour de vrai. Un job à part : le build release de
@@ -592,6 +616,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # Machine de 5 Gio : un échange de 4 Gio et des plafonds de compilation et de tests
+      # (deploy/pc-ci/memoire-vm.sh ; README, « Ressources »). Sur le PC seulement.
+      - name: Mémoire de la machine du PC (échange, plafonds)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh preparer
       # Le binaire de la mémoire n'est pas celui de l'image : il porte en plus la
       # recherche vectorielle (option `vecteurs`, candle), que l'image n'a pas
       # pour rester sous 30 Mo. Étape `binaire-memoire` du Dockerfile, extraite
@@ -637,6 +666,9 @@ jobs:
           name: dashu-memoire-${{ matrix.arch }}
           path: dashu-memoire-${{ matrix.arch }}-linux.tar.gz
           retention-days: 14
+      - name: État de la mémoire (en cas d'échec)
+        if: always() && github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        run: bash deploy/pc-ci/memoire-vm.sh etat
 
   # Une version publiée (release GitHub) : sur la branche v1, la pré-version
   # « canal-v1 » est remplacée (son tag ne peut pas s'appeler « v1 », le nom de

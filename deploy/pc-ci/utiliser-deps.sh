@@ -16,9 +16,6 @@ set -euo pipefail
 DISQUE="${DISQUE:-/dev/disk/by-label/ci-deps}"
 POINT="${POINT:-/ci-deps}"
 
-# Machines de 5 Gio : au plus 3 caisses compilées en même temps par les étapes cargo qui suivent.
-[ -z "${GITHUB_ENV:-}" ] || echo "CARGO_BUILD_JOBS=3" >>"$GITHUB_ENV"
-
 avertit() { echo "::warning title=Cache Rust du PC::$1 : compilation à froid."; }
 
 if [ ! -e "$DISQUE" ]; then
