@@ -3656,6 +3656,22 @@ version = "1.0.0"
 name = "dashu"
 build = "evil.rs"
 ' "$lock_ok"
+  verifier_fx "\"build\" entre guillemets" "script de build" '[package]
+name = "dashu"
+"build" = "Cargo.toml"
+' "$lock_ok"
+  verifier_fx "'build' entre apostrophes" "script de build" "[package]
+name = \"dashu\"
+'build' = \"Cargo.toml\"
+" "$lock_ok"
+  verifier_fx "package.build" "script de build" 'package.build = "x.rs"
+'"$toml_ok" "$lock_ok"
+  verifier_fx "\"path\" entre guillemets" "script de build, chemin, git" "$toml_ok"'x = { version = "1", "path" = "/x" }
+' "$lock_ok"
+  verifier_fx "dependencies.x.path" "script de build, chemin, git" "$toml_ok"'[dependencies.x]
+version = "1"
+path = "../x"
+' "$lock_ok"
   verifier_fx "dépendance git" "script de build, chemin, git" "$toml_ok"'x = { git = "https://example.test/x" }
 ' "$lock_ok"
   verifier_fx "dépendance path" "script de build, chemin, git" "$toml_ok"'x = { path = "../x" }
@@ -3670,6 +3686,21 @@ members = ["x"]
 ' "$lock_ok"
   verifier_fx "cargo-features" "script de build, chemin, git" 'cargo-features = ["x"]
 '"$toml_ok" "$lock_ok"
+  # Des clés qui ressemblent à celles refusées, mais saines : acceptées.
+  verifier_fx_ok() { printf '%s' "$1" > "$T/fx/Cargo.toml"; printf '%s' "$lock_ok" > "$T/fx/Cargo.lock"
+    executer bash "$P/construire-deps.sh" verifier "$T/fx/Cargo.toml" "$T/fx/Cargo.lock"; attendu_code 0 "construire-deps, $2"; }
+  verifier_fx_ok "$toml_ok"'serde_json = { version = "1", features = ["a", "b=c"] }
+' "valeurs avec = dans une liste"
+  # cargo metadata : un build.rs ou une cible hors du squelette est refusé, même si le motif ne l'a pas vu.
+  cibles_fx() { # cibles_fx <libellé> <attendu 0|1> <JSON>
+    printf '%s' "$3" > "$T/fx/metadata.json"
+    executer bash "$P/construire-deps.sh" cibles "$T/fx/metadata.json" /w
+    attendu_code "$2" "construire-deps cibles, $1"
+  }
+  cibles_fx "squelette" 0 '{"packages":[{"targets":[{"name":"dashu","kind":["lib"],"src_path":"/w/src/lib.rs"},{"name":"dashu","kind":["bin"],"src_path":"/w/src/main.rs"},{"name":"demo","kind":["test"],"src_path":"/w/tests/demo.rs"}]}]}'
+  cibles_fx "script de build" 1 '{"packages":[{"targets":[{"name":"build-script-build","kind":["custom-build"],"src_path":"/w/Cargo.toml"}]}]}'
+  cibles_fx "cible hors du squelette" 1 '{"packages":[{"targets":[{"name":"x","kind":["bin"],"src_path":"/w/src/bin/x.rs"}]}]}'
+  contient "$SORTIE" "cible refusée" "construire-deps cibles"
   printf '%s' "$toml_ok" > "$T/fx/vrai.toml"
   ln -sf vrai.toml "$T/fx/lien.toml"
   printf '%s' "$lock_ok" > "$T/fx/Cargo.lock"

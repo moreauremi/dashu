@@ -42,8 +42,21 @@ verifier() {
     erreur "Cargo.toml et Cargo.lock doivent être des fichiers ordinaires."
   s="$(grep -E '^source = ' "$lock" | sort -u || true)"
   [ "$s" = "$SOURCE_OK" ] || erreur "Cargo.lock : une source autre que crates.io (ou aucune) : $(printf '%s' "$s" | head -c 300 | tr '\n' ' ')"
-  l="$(grep -nE '^[[:space:]]*(build|links|cargo-features)[[:space:]]*=|^[[:space:]]*\[+[[:space:]]*(patch|replace|workspace)|(^|[ ,{])(git|path|registry|index)[[:space:]]*=' "$toml" || true)"
+  # En TOML, une clé entre guillemets vaut la clé nue ("build" = build) et « package.build = » vaut « build = » dans [package] :
+  # le motif les refuse aussi, ainsi que toute ligne ou clé de tableau qui COMMENCE par un guillemet.
+  l="$(grep -nE '^[[:space:]]*(build|links|cargo-features)[[:space:]]*=|^[[:space:]]*\[+[[:space:]]*(patch|replace|workspace)|(^|[ ,{.])(git|path|registry|index)[[:space:]]*=|^[[:space:]]*["'"'"']|[{,][[:space:]]*["'"'"'][^"'"'"']*["'"'"'][[:space:]]*=|\.[[:space:]]*["'"'"']?(build|links|cargo-features)["'"'"']?[[:space:]]*=' "$toml" || true)"
   [ -z "$l" ] || erreur "Cargo.toml : script de build, chemin, git, autre registre ou patch refusés : $(printf '%s' "$l" | head -c 300 | tr '\n' ' ')"
+}
+
+# cibles_ok <metadata.json> <dossier> : ce que cargo voit (cargo metadata --no-deps) ne comporte
+# aucun script de build et aucune cible hors du squelette (lib, bin, tests/demo.rs). Défense en
+# profondeur du motif de verifier : si un Cargo.toml en trompait la lecture, cargo, lui, dirait vrai.
+cibles_ok() {
+  local json="$1" dir="$2" mal
+  mal="$(jq -r --arg d "$dir" '[.packages[].targets[]
+      | select((.kind | index("custom-build")) or (.src_path as $p | [$d + "/src/lib.rs", $d + "/src/main.rs", $d + "/tests/demo.rs"] | index($p) | not))
+      | "\(.name) (\(.kind | join(","))) \(.src_path)"] | join("; ")' "$json")" || erreur "cargo metadata illisible."
+  [ -z "$mal" ] || erreur "cargo metadata : cible refusée (script de build ou hors du squelette) : ${mal:0:300}"
 }
 
 # Le seul disque sans table de partitions ni système de fichiers : le volume (le disque
@@ -60,15 +73,31 @@ disque() {
   printf '%s' "$trouve"
 }
 
+# Une commande comme l'utilisateur du runner, environnement vidé.
+en_runner() {
+  runuser -u "$UTIL" -- env -i HOME="/home/$UTIL" PATH="/home/$UTIL/.cargo/bin:/usr/local/bin:/usr/bin:/bin" LC_ALL=C \
+    SQLX_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never "$@"
+}
+
+# La toolchain, puis ce que cargo voit du squelette (cibles_ok), avant tout build.
+preparer() {
+  local json
+  # shellcheck disable=SC2016 # pour le shell de l'utilisateur
+  en_runner bash -c 'set -euo pipefail
+      if ! command -v rustup >/dev/null; then
+        curl -fsSL --proto "=https" --tlsv1.2 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable -c rustfmt -c clippy --no-modify-path
+      fi' || erreur "rustup ne s'installe pas."
+  json="$(mktemp)"
+  en_runner cargo metadata --no-deps --offline --format-version 1 --manifest-path "$TRAVAIL/Cargo.toml" >"$json" ||
+    erreur "cargo metadata a échoué sur le squelette."
+  cibles_ok "$json" "$TRAVAIL"
+  rm -f "$json"
+}
+
 # Les commandes du job « rust » de ci.yml, sur le squelette, comme l'utilisateur du runner.
 compiler() {
   # shellcheck disable=SC2016 # pour le shell de l'utilisateur
-  runuser -u "$UTIL" -- env -i HOME="/home/$UTIL" PATH="/home/$UTIL/.cargo/bin:/usr/local/bin:/usr/bin:/bin" LC_ALL=C \
-    SQLX_OFFLINE=true CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_INCREMENTAL=0 CARGO_TERM_COLOR=never \
-    bash -c 'set -euo pipefail
-      if ! command -v rustup >/dev/null; then
-        curl -fsSL --proto "=https" --tlsv1.2 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable -c rustfmt -c clippy --no-modify-path
-      fi
+  en_runner bash -c 'set -euo pipefail
       cd "$1"
       cargo fetch --locked
       cargo clippy --all-targets --no-default-features --locked -- -D warnings
@@ -103,6 +132,7 @@ construire() {
   chown -R "$UTIL:$UTIL" "$TRAVAIL"
   dit "squelette posé pour $sha (Cargo.toml et Cargo.lock vérifiés)"
 
+  preparer
   compiler || erreur "la compilation du squelette a échoué : aucun cache."
 
   # Sans ce que le squelette a produit pour la caisse dashu elle-même : le vrai code la refait.
@@ -126,5 +156,6 @@ construire() {
 case "$#:${1:-}" in
   0:) construire ;;
   3:verifier) verifier "$2" "$3" ;;
-  *) erreur "usage : construire-deps.sh | verifier <Cargo.toml> <Cargo.lock>" ;;
+  3:cibles) cibles_ok "$2" "$3" ;;
+  *) erreur "usage : construire-deps.sh | verifier <Cargo.toml> <Cargo.lock> | cibles <metadata.json> <dossier>" ;;
 esac
