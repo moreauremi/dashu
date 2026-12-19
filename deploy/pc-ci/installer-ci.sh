@@ -12,7 +12,7 @@
 #                             jobs, service du runner ; publiée, puis le modèle
 #                             est supprimé. Aucun secret dans l'image.
 #   installer-ci.sh etat      l'image et les machines de job
-#   installer-ci.sh retirer   l'image, le modèle et les machines de job supprimés
+#   installer-ci.sh retirer   l'image, le modèle, les machines de job et le cache Rust (ci-deps) supprimés
 #
 # Une VM et pas un conteneur : les jobs rejouent des installations pour de vrai
 # en root (systemd-run, IPAddressDeny, nftables, useradd, Docker) ; un conteneur
@@ -234,6 +234,8 @@ retirer() {
     dit "machine $nom supprimée"
   done
   if est_la "$MODELE"; then "$INCUS" delete -f "$MODELE" </dev/null; fi
+  # Le cache Rust : machines d'écriture et volumes ci-deps-* inutilisés (si le script est posé à côté).
+  if [ -f "$ICI/ci-deps" ]; then bash "$ICI/ci-deps" retirer || dit "cache Rust : ménage en échec (sudo pc-root deps-retirer)"; fi
   "$INCUS" image delete "$IMAGE" </dev/null >/dev/null 2>&1 || true
   "$INCUS" network acl delete "$ACL" </dev/null >/dev/null 2>&1 || true
   dit "image $IMAGE, modèle et ACL $ACL supprimés"

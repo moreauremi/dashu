@@ -3387,6 +3387,18 @@ EOF
     [ -e "$ST/vms/build" ] && [ -e "$ST/vms/ci-job-123-deadbeef" ] || fail "ci-deps retirer : écrivain et volume inutilisé supprimés, le reste intact : $(ls "$ST/vol" "$ST/vms")"
   ok "ci-deps etat (volumes, prêt, utilisation) et retirer (machines d'écriture, volumes inutilisés ; ni build, ni machine de job, ni volume utilisé)"
 
+  # ---- installer-ci.sh retirer : le cache Rust part avec le reste (volumes inutilisés, machines d'écriture).
+  remise_deps
+  mkdir -p "$T/retirer"
+  sed -e "s#^INCUS=.*#INCUS=$FAUX/incus#" deploy/pc-ci/installer-ci.sh > "$T/retirer/installer-ci.sh"
+  cp "$P/ci-deps" "$T/retirer/ci-deps"
+  printf 'user.ci.pret=oui\n' > "$ST/vol/ci-deps-1700000009"
+  touch "$ST/vms/ci-deps-ecrit-1700000000-0123abcd" "$ST/vms/ci-job-123-deadbeef"
+  executer env LC_ALL=fr_FR.UTF-8 bash "$T/retirer/installer-ci.sh" retirer
+  attendu_code 0 "installer-ci retirer"
+  [ ! -e "$ST/vol/ci-deps-1700000009" ] && [ ! -e "$ST/vms/ci-deps-ecrit-1700000000-0123abcd" ] && [ ! -e "$ST/vms/ci-job-123-deadbeef" ] ||
+    fail "installer-ci retirer : machines de job, écrivain et volumes ci-deps à supprimer : $(ls "$ST/vol" "$ST/vms")"
+
   # ---- Les copies de ci-pilote (joint, joint6, isolee) restent pareilles.
   for c in 'joint() {' 'joint6() {' 'isolee() {'; do
     diff <(sed -n "/^${c//\//\\/}/,/^}/p" deploy/pc-ci/ci-pilote) <(sed -n "/^${c//\//\\/}/,/^}/p" deploy/pc-ci/ci-deps) > /dev/null ||
@@ -3890,12 +3902,13 @@ EOF
     -e "s#^export PATH=.*#export PATH=\"$FAUX:$BIN\"#" deploy/pc-root/pc-root > "$PR"
   git init -q -b v1 "$T/depot"
   mkdir -p "$T/depot/deploy/pc-ci" "$T/depot/deploy/pc-build" "$T/depot/deploy/pc-root"
-  for c in pc-ci/installer-ci.sh pc-build/installer-build.sh pc-root/sunshine.sh; do
+  for c in pc-ci/installer-ci.sh pc-build/installer-build.sh pc-root/sunshine.sh pc-ci/ci-deps; do
     printf '#!/bin/bash\necho "%s $* (FUITE=${FUITE:-vide})" >> %s/lances.log\n' "${c#*/}" "$ST" > "$T/depot/deploy/$c"
   done
   printf 'script pilote\n' > "$T/depot/deploy/pc-ci/ci-pilote"
   printf '[Service]\n' > "$T/depot/deploy/pc-ci/ci-pilote.service"
-  cp deploy/pc-ci/pc-ci-dhcp.nft deploy/pc-ci/pc-ci-dhcp.service "$T/depot/deploy/pc-ci/"
+  cp deploy/pc-ci/pc-ci-dhcp.nft deploy/pc-ci/pc-ci-dhcp.service deploy/pc-ci/ci-deps.service deploy/pc-ci/ci-deps.timer "$T/depot/deploy/pc-ci/"
+  printf '#!/bin/bash\necho construire\n' > "$T/depot/deploy/pc-ci/construire-deps.sh"
   cp "$PR" "$T/depot/deploy/pc-root/pc-root"
   gitd() { git -C "$T/depot" -c user.name=t -c user.email=t@t "$@"; }
   gitd add -A && gitd commit -q -m A
@@ -4011,6 +4024,9 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   pcr pilote-installer
   attendu_code 1 "pc-root pilote-installer sans clé"
   contient "$SORTIE" "clé ou APP_ID" "pc-root pilote-installer sans clé"
+  pcr deps
+  attendu_code 1 "pc-root deps avant pilote-installer"
+  contient "$SORTIE" "n'est pas posé" "pc-root deps avant pilote-installer"
   mkdir -p "$R/etc/credstore.encrypted" "$R/etc/ci-pilote"
   : > "$R/etc/credstore.encrypted/ci-pilote-github-app"
   : > "$R/etc/ci-pilote/app"
@@ -4023,6 +4039,34 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   { grep -qx 'systemctl restart pc-ci-dhcp' "$ST/appels.log" && [ "$(grep -c '' "$ST/nft-pont")" = 1 ]; } ||
     fail "pc-root pilote-installer : table du DHCP non rechargée, ou règle en double"
   ok "pc-ci-dhcp : table du pont et unité posées (644), activées, chargées par image et pilote-installer, sans doublon ; table refusée par nft : arrêt avant l'image"
+  # Le cache Rust : posé par pilote-installer (scripts à root, unité sans secret, minuterie), lancé, suivi, retiré.
+  for c in ci-deps construire-deps.sh; do
+    cmp -s "$R/usr/local/libexec/$c" "$R/usr/local/lib/pc-root/deploy/pc-ci/$c" && [ "$(stat -c %a "$R/usr/local/libexec/$c")" = 755 ] ||
+      fail "pc-root pilote-installer : $c non posé en 755 depuis le commit"
+  done
+  for c in ci-deps.service ci-deps.timer; do
+    cmp -s "$R/etc/systemd/system/$c" "deploy/pc-ci/$c" && [ "$(stat -c %a "$R/etc/systemd/system/$c")" = 644 ] || fail "pc-root pilote-installer : $c non posée en 644"
+  done
+  grep -qx 'systemctl enable --now ci-deps.timer' "$ST/appels.log" || fail "pc-root pilote-installer : minuterie du cache Rust non activée"
+  ! grep -q 'ci-deps.service' <(grep -E '^systemctl (start|restart)' "$ST/appels.log") || fail "pc-root pilote-installer : le cache Rust ne se construit pas à l'installation"
+  : > "$ST/appels.log"
+  pcr deps
+  attendu_code 0 "pc-root deps"
+  [ "$(grep -v '^id ' "$ST/appels.log")" = "systemctl start --no-block ci-deps.service" ] || fail "pc-root deps : $(cat "$ST/appels.log")"
+  pcr deps x
+  attendu_code 1 "pc-root deps x"
+  contient "$SORTIE" "usage" "pc-root deps x"
+  : > "$ST/appels.log"
+  pcr deps-etat
+  attendu_code 0 "pc-root deps-etat"
+  [ "$(tail -n 1 "$ST/lances.log")" = "ci-deps etat (FUITE=vide)" ] || fail "pc-root deps-etat : $(tail -n 1 "$ST/lances.log")"
+  pcr deps-retirer
+  attendu_code 0 "pc-root deps-retirer"
+  [ "$(tail -n 1 "$ST/lances.log")" = "ci-deps retirer (FUITE=vide)" ] && grep -qx 'systemctl disable --now ci-deps.timer' "$ST/appels.log" &&
+    grep -qx 'systemctl stop ci-deps.service' "$ST/appels.log" || fail "pc-root deps-retirer : $(cat "$ST/appels.log")"
+  pcr deps-retirer x
+  attendu_code 1 "pc-root deps-retirer x"
+  ok "pc-root : pilote-installer pose l'écrivain du cache Rust (scripts 755, unité et minuterie 644, minuterie activée, rien construit) ; deps, deps-etat et deps-retirer sans argument ; deps refusé tant que rien n'est posé"
   pcr mise-a-jour
   grep -q '^dnf -y upgrade --refresh$' "$ST/appels.log" || fail "pc-root mise-a-jour"
   pcr pilote-arreter
