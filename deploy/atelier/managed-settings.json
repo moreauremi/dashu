@@ -13,15 +13,8 @@
     "defaultMode": "auto",
     "disableBypassPermissionsMode": "disable",
     "allow": [
-      "WebFetch(domain:code.claude.com)",
-      "WebFetch(domain:platform.claude.com)",
-      "WebFetch(domain:support.claude.com)",
-      "WebFetch(domain:github.com)",
-      "WebFetch(domain:docs.github.com)",
-      "WebFetch(domain:raw.githubusercontent.com)",
-      "WebFetch(domain:crates.io)",
-      "WebFetch(domain:docs.rs)",
-      "WebFetch(domain:doc.rust-lang.org)"
+      "WebSearch",
+      "WebFetch"
     ],
     "ask": [
       "Edit(//srv/atelier/profils/*/CLAUDE.md)",
@@ -29,8 +22,7 @@
       "Edit(//srv/atelier/code/**/CLAUDE.local.md)",
       "Edit(//srv/atelier/code/**/.claude/**)",
       "Edit(//srv/atelier/cache/**/CLAUDE.md)",
-      "Edit(//srv/atelier/cache/**/.claude/**)",
-      "WebSearch"
+      "Edit(//srv/atelier/cache/**/.claude/**)"
     ],
     "deny": [
       "Bash(git push*)",

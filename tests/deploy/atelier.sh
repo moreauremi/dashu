@@ -1267,7 +1267,11 @@ ask, deny, allow = p.get("ask", []), p.get("deny", []), p.get("allow", [])
 # git push refusé. atelier-push et update sont sans clic (décision de Rémi du 12 décembre 2026) ;
 # atelier-push reste hors du bac à sable.
 exige(not any("update" in r for r in ask), "update ne doit pas être en « ask » : %r" % ask)
-exige("Edit(//srv/atelier/profils/*/CLAUDE.md)" in ask and "WebSearch" in ask, "les autres règles « ask » restent")
+exige("Edit(//srv/atelier/profils/*/CLAUDE.md)" in ask, "les autres règles « ask » restent")
+# Web libre (décision de Rémi du 19 décembre 2026) : WebSearch et WebFetch sans domaine, en « allow ».
+exige("WebSearch" in allow and "WebFetch" in allow, "WebSearch et WebFetch doivent être en « allow » : %r" % allow)
+exige(not any(r.startswith("Web") for r in ask + deny), "WebSearch/WebFetch ne doivent être ni en « ask » ni en « deny »")
+exige(not any(r.startswith("WebFetch(") for r in allow), "WebFetch en « allow » sans domaine : %r" % allow)
 exige(not any("atelier-push" in r for r in ask), "atelier-push ne doit pas être en « ask » : %r" % ask)
 exige("atelier-push *" in exclues, "atelier-push * doit rester dans excludedCommands")
 # D10 : relancer la CI passe sans clic, comme lire son journal.
