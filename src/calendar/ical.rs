@@ -183,6 +183,63 @@ mod tests {
         );
     }
 
+    /// Export Hyperplanning écrit à la main (aucun vrai lien n'a servi) :
+    /// `X-WR-CALNAME`, fuseau `Europe/Paris`, salles dans `LOCATION`,
+    /// accents, lignes repliées (CRLF + espace).
+    const HYPERPLANNING: &str = "BEGIN:VCALENDAR\r\n\
+VERSION:2.0\r\n\
+PRODID:-//Hyperplanning//FR\r\n\
+CALSCALE:GREGORIAN\r\n\
+METHOD:PUBLISH\r\n\
+X-WR-CALNAME:Planning de Léa Martin - Licence 3\r\n\
+X-WR-TIMEZONE:Europe/Paris\r\n\
+BEGIN:VEVENT\r\n\
+UID:cours-1@hyperplanning.example\r\n\
+DTSTAMP:20261201T080000Z\r\n\
+DTSTART;TZID=Europe/Paris:20261207T083000\r\n\
+DTEND;TZID=Europe/Paris:20261207T120000\r\n\
+SUMMARY:Développement web - TD groupe 2 - Mme Dupré\r\n\
+LOCATION:Salle B204\\, Bâtiment Éclair\r\n\
+DESCRIPTION:Cours très long dont la description est repliée sur plusieurs \r\n\
+\x20lignes, avec des accents : été, garçon, œuvre.\r\n\
+END:VEVENT\r\n\
+BEGIN:VEVENT\r\n\
+UID:cours-2@hyperplanning.example\r\n\
+DTSTAMP:20261201T080000Z\r\n\
+DTSTART;TZID=Europe/Paris:20261207T133000\r\n\
+DTEND;TZID=Europe/Paris:20261207T170000\r\n\
+SUMMARY:Anglais professionnel - Séminaire avec un intitulé assez long pour \r\n\
+\x20être replié par l'export\r\n\
+LOCATION:Amphi Évry\r\n\
+END:VEVENT\r\n\
+END:VCALENDAR\r\n";
+
+    #[test]
+    fn export_hyperplanning_fabrique_a_la_main() {
+        use chrono::{TimeZone, Utc};
+        let events = parse(HYPERPLANNING).unwrap();
+        assert_eq!(events.len(), 2);
+        // Décembre : Paris est à UTC+1.
+        assert_eq!(
+            events[0].starts_at,
+            Utc.with_ymd_and_hms(2026, 12, 7, 7, 30, 0).unwrap().timestamp()
+        );
+        assert_eq!(
+            events[0].ends_at,
+            Utc.with_ymd_and_hms(2026, 12, 7, 11, 0, 0).unwrap().timestamp()
+        );
+        assert_eq!(events[0].title, "Développement web - TD groupe 2 - Mme Dupré");
+        assert_eq!(events[0].location, "Salle B204, Bâtiment Éclair");
+        assert_eq!(subject(&events[0].title), "Développement web");
+        assert!(!events[0].all_day);
+        // Le titre replié est recollé sans espace en trop ni perte d'accent.
+        assert_eq!(
+            events[1].title,
+            "Anglais professionnel - Séminaire avec un intitulé assez long pour être replié par l'export"
+        );
+        assert_eq!(events[1].location, "Amphi Évry");
+    }
+
     #[test]
     fn refuse_ce_qui_n_est_pas_un_calendrier() {
         assert!(parse("<html>Erreur 404</html>").is_err());

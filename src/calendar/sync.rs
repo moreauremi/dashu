@@ -20,8 +20,13 @@ use crate::time;
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Client des flux iCal. Aucune redirection suivie : `validate_url` ne voit
-/// que l'URL saisie, un 3xx mènerait sinon vers le réseau local (SSRF).
+/// Au plus 3 redirections (Hyperplanning et d'autres serveurs de campus en
+/// font une ou deux), suivies à la main par [`fetch`].
+const MAX_REDIRECTIONS: usize = 3;
+
+/// Client des flux iCal. Il ne suit aucune redirection tout seul : chaque
+/// destination repasse par `validate_url` dans [`fetch`], sinon un 3xx
+/// mènerait vers le réseau local (SSRF).
 static ICAL_HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -135,21 +140,50 @@ pub async fn store(
     tx.commit().await
 }
 
-/// Télécharge un flux. Les messages d'erreur ne contiennent jamais l'URL.
-async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, String> {
-    let mut response = http
-        .get(url)
-        .header(
-            reqwest::header::ACCEPT,
-            "text/calendar, text/plain;q=0.9, */*;q=0.5",
-        )
-        .send()
-        .await
-        .map_err(describe)?;
-
-    if response.status().is_redirection() {
-        return Err("le serveur a répondu une redirection".into());
+/// Où mène une redirection : l'adresse du `Location`, résolue contre l'URL
+/// courante, en https seulement et avec le contrôle de `validate_url` (rien
+/// vers le réseau local). Le message d'erreur ne contient jamais l'URL.
+fn redirection(courante: &str, location: &str) -> Result<String, &'static str> {
+    const REFUSEE: &str = "redirection refusée (https et réseau public seulement)";
+    let cible = Url::parse(courante)
+        .and_then(|base| base.join(location))
+        .map_err(|_| "redirection illisible")?;
+    if cible.scheme() != "https" {
+        return Err(REFUSEE);
     }
+    validate_url(cible.as_str()).map_err(|_| REFUSEE)
+}
+
+/// Télécharge un flux, en suivant au plus [`MAX_REDIRECTIONS`] redirections,
+/// chacune contrôlée par [`redirection`]. Les messages d'erreur ne contiennent
+/// jamais l'URL.
+async fn fetch(http: &reqwest::Client, url: &str) -> Result<String, String> {
+    let mut url = url.to_string();
+    let mut sauts = 0;
+    let mut response = loop {
+        let response = http
+            .get(&url)
+            .header(
+                reqwest::header::ACCEPT,
+                "text/calendar, text/plain;q=0.9, */*;q=0.5",
+            )
+            .send()
+            .await
+            .map_err(describe)?;
+        if !response.status().is_redirection() {
+            break response;
+        }
+        if sauts == MAX_REDIRECTIONS {
+            return Err("trop de redirections (3 au plus)".into());
+        }
+        sauts += 1;
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .ok_or("redirection sans destination")?;
+        url = redirection(&url, location)?;
+    };
     if !response.status().is_success() {
         return Err(format!(
             "le serveur a répondu {}",
@@ -186,10 +220,12 @@ fn describe(error: reqwest::Error) -> String {
 /// privée n'est pas détecté ici.
 pub fn validate_url(input: &str) -> Result<String, &'static str> {
     let input = input.trim();
-    // Certains outils donnent le lien en webcal:// : c'est du HTTPS.
-    let normalized = match input.strip_prefix("webcal://") {
-        Some(rest) => format!("https://{rest}"),
-        None => input.to_string(),
+    // Hyperplanning, Apple et d'autres donnent le lien en webcal:// : c'est du HTTPS.
+    let normalized = match input.get(..9) {
+        Some(scheme) if scheme.eq_ignore_ascii_case("webcal://") => {
+            format!("https://{}", &input[9..])
+        }
+        _ => input.to_string(),
     };
     let url = Url::parse(&normalized).map_err(|_| "Cette URL n'est pas valide.")?;
 
@@ -269,6 +305,41 @@ mod tests {
             validate_url("webcal://campus.example.fr/a.ics").unwrap(),
             "https://campus.example.fr/a.ics"
         );
+    }
+
+    #[test]
+    fn webcal_en_majuscules_aussi() {
+        assert_eq!(
+            validate_url(" WebCal://campus.example.fr/a.ics?k=1 ").unwrap(),
+            "https://campus.example.fr/a.ics?k=1"
+        );
+        assert!(validate_url("webcal://127.0.0.1/a.ics").is_err());
+    }
+
+    #[test]
+    fn redirections_https_publiques_seulement() {
+        let flux = "https://campus.example.fr/edt/a.ics?k=1";
+        assert_eq!(
+            redirection(flux, "/autre/b.ics").unwrap(),
+            "https://campus.example.fr/autre/b.ics"
+        );
+        assert_eq!(
+            redirection(flux, "https://cdn.example.org/b.ics").unwrap(),
+            "https://cdn.example.org/b.ics"
+        );
+        for location in [
+            "http://campus.example.fr/b.ics",
+            "https://127.0.0.1/b.ics",
+            "https://192.168.1.10/b.ics",
+            "https://localhost/b.ics",
+            "https://nas/b.ics",
+            "https://[::1]/b.ics",
+            "webcal://campus.example.fr/b.ics",
+            "file:///etc/passwd",
+        ] {
+            let erreur = redirection(flux, location).expect_err(location);
+            assert!(!erreur.contains("example") && !erreur.contains("k=1"), "{erreur}");
+        }
     }
 
     #[test]

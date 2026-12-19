@@ -267,7 +267,7 @@ async fn synchro_en_echec_le_cache_reste_affiche() {
 }
 
 #[tokio::test]
-async fn synchro_ne_suit_pas_les_redirections() {
+async fn synchro_ne_suit_pas_une_redirection_vers_le_reseau_local() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -305,7 +305,7 @@ async fn synchro_ne_suit_pas_les_redirections() {
     let error = sync::sync_source(&app.state, source_id, &format!("{origin}/feed.ics"))
         .await
         .expect_err("une redirection doit faire échouer la synchro");
-    assert_eq!(error, "le serveur a répondu une redirection");
+    assert_eq!(error, "redirection refusée (https et réseau public seulement)");
     assert_eq!(hits.load(Ordering::SeqCst), 0, "la cible a été appelée");
 
     // L'échec est noté sur la source, sans l'URL ; le cache reste en place.
@@ -317,7 +317,7 @@ async fn synchro_ne_suit_pas_les_redirections() {
             .unwrap();
     assert_eq!(
         last_error.as_deref(),
-        Some("le serveur a répondu une redirection")
+        Some("redirection refusée (https et réseau public seulement)")
     );
     let cached: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM calendar_events WHERE source_id = ?")
