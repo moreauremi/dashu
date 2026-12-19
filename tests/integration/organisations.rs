@@ -365,6 +365,71 @@ async fn la_base_refuse_les_croisements_d_organisations() {
             .await,
     );
     assert_eq!(e, "organisation différente");
+
+    // 5. Les UPDATE croisés sont refusés comme les INSERT (A1, revue du
+    // 19 déc.) : un membre ou un invité ne change pas de compte ni d'espace
+    // pour passer chez une autre école.
+    let e = refus(
+        sqlx::query("UPDATE space_members SET user_id = ? WHERE space_id = ? AND user_id = ?")
+            .bind(b1)
+            .bind(ecole_a1)
+            .bind(a2)
+            .execute(db)
+            .await,
+    );
+    assert_eq!(e, "organisation différente");
+    let e = refus(
+        sqlx::query("UPDATE space_members SET space_id = ? WHERE space_id = ? AND user_id = ?")
+            .bind(ecole_alice)
+            .bind(ecole_a1)
+            .bind(a2)
+            .execute(db)
+            .await,
+    );
+    assert_eq!(e, "organisation différente");
+    let a3 = app.user_id(A3).await;
+    invite(ecole_a1, a3, a1).await.unwrap();
+    let e = refus(
+        sqlx::query("UPDATE space_invitations SET user_id = ? WHERE space_id = ? AND user_id = ?")
+            .bind(b1)
+            .bind(ecole_a1)
+            .bind(a3)
+            .execute(db)
+            .await,
+    );
+    assert_eq!(e, "organisation différente");
+    let e = refus(
+        sqlx::query("UPDATE space_invitations SET space_id = ? WHERE space_id = ? AND user_id = ?")
+            .bind(ecole_alice)
+            .bind(ecole_a1)
+            .bind(a3)
+            .execute(db)
+            .await,
+    );
+    assert_eq!(e, "organisation différente");
+    // Le déclencheur 4 regarde aussi les invitations : sans membre d'une
+    // autre école, une invitation en attente suffit à bloquer le transfert.
+    sqlx::query("DELETE FROM space_members WHERE space_id = ? AND user_id = ?")
+        .bind(ecole_a1)
+        .bind(a2)
+        .execute(db)
+        .await
+        .unwrap();
+    let e = refus(
+        sqlx::query("UPDATE spaces SET user_id = ?, slug = 'repris' WHERE id = ?")
+            .bind(b1)
+            .bind(ecole_a1)
+            .execute(db)
+            .await,
+    );
+    assert_eq!(e, "organisation différente");
+    sqlx::query("DELETE FROM space_invitations WHERE space_id = ? AND user_id = ?")
+        .bind(ecole_a1)
+        .bind(a3)
+        .execute(db)
+        .await
+        .unwrap();
+    member(ecole_a1, a2).await.unwrap();
     sans_croisement(&app).await;
 
     // Au démarrage : une base touchée à la main (déclencheur retiré) refuse
