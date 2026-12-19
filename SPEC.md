@@ -1443,9 +1443,9 @@ L'installation s'adresse aussi à d'autres personnes que Rémi. Le travail se fa
 - Chaque architecture est compilée sur son propre runner GitHub (la machine qui exécute la CI), x86_64 ou ARM : pas de compilation croisée, que ring et SQLite, écrits en partie en C, compliquent.
 - Une **version publiée** (release GitHub) contient, par architecture, une archive `dashu-<arch>-linux.tar.gz` : le binaire, `deploy/` (services et scripts) et `LICENSE`. Le fichier `SHA256SUMS` donne l'empreinte SHA-256 de chaque archive, ce qui permet de vérifier qu'elle est arrivée intacte.
 - Deux **canaux**, c'est-à-dire deux suites de versions qu'une installation peut suivre :
-  - `v1` : à chaque push sur la branche `v1`, une fois la CI verte, la pré-version `canal-v1` est remplacée. C'est le canal du serveur de Rémi.
-  - `stable` : chaque tag `vX.Y.Z` crée une version. C'est le canal par défaut des autres installations.
-- **Image Docker** `ghcr.io/moreauremi/dashu`, pour amd64 et arm64, construite à partir des mêmes binaires. Tags : `v1`, `X.Y.Z` et `latest` (la dernière version stable). Elle fait moins de 30 Mo, comme aujourd'hui.
+  - `v1` : à chaque push sur la branche `v1`, une fois la CI verte, la pré-version `canal-v1` est remplacée. C'est le canal du serveur de Rémi (x86_64) : **x86_64 seulement** (décision de Rémi du 19 décembre 2026, la compilation ARM de GitHub prenant 27 minutes) ; aarch64 n'est construit que pour un tag, et un Raspberry Pi suit le canal `stable`.
+  - `stable` : chaque tag `vX.Y.Z` crée une version, en x86_64 et en aarch64. C'est le canal par défaut des autres installations.
+- **Image Docker** `ghcr.io/moreauremi/dashu`, pour amd64 et arm64 (`v1` : amd64 seulement), construite à partir des mêmes binaires. Tags : `v1`, `X.Y.Z` et `latest` (la dernière version stable). Elle fait moins de 30 Mo, comme aujourd'hui.
 - Les outils de conversion (ffmpeg, pandoc, Typst, Ghostscript, heif-dec) restent hors du binaire et de l'image : l'installateur les propose.
 
 ### Étape 2 : l'installateur pose les questions

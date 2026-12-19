@@ -1,8 +1,9 @@
 # Intégration continue : à chaque push, on vérifie le formatage, clippy et les
-# tests, puis on construit le binaire et l'image Docker pour x86_64 et aarch64
-# (taille, démarrage). Sur la branche v1 et sur un tag vX.Y.Z, on publie
-# ensuite la version : archives, SHA256SUMS et image (SPEC, « Installation
-# simple », étape 1).
+# tests, puis on construit le binaire et l'image Docker (taille, démarrage) :
+# x86_64 à chaque envoi, aarch64 seulement sur un tag vX.Y.Z (une version
+# publiée : l'ARM de GitHub prend 27 minutes). Sur la branche v1 et sur un tag
+# vX.Y.Z, on publie ensuite la version : archives, SHA256SUMS et image (SPEC,
+# « Installation simple », étape 1). Le canal v1 n'a donc que x86_64.
 name: CI
 
 on:
@@ -388,13 +389,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: x86_64
-            runner: ubuntu-latest
-            platform: linux/amd64
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            platform: linux/arm64
+        # aarch64 seulement pour une version publiée (tag vX.Y.Z).
+        include: ${{ fromJSON(startsWith(github.ref, 'refs/tags/v') && '[{"arch":"x86_64","runner":"ubuntu-latest","platform":"linux/amd64"},{"arch":"aarch64","runner":"ubuntu-24.04-arm","platform":"linux/arm64"}]' || '[{"arch":"x86_64","runner":"ubuntu-latest","platform":"linux/amd64"}]') }}
     # x86_64 : le PC si CI_RUNNER est posée et la branche est v1 ; aarch64 : toujours la machine ARM de GitHub.
     runs-on: ${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER || matrix.runner }}
     permissions:
@@ -589,13 +585,18 @@ jobs:
         run: |
           sha256sum dashu-*-linux.tar.gz > SHA256SUMS
           cat SHA256SUMS
-          # Les quatre archives, ni plus ni moins : memoire-update et
-          # dashu-update cherchent leur nom exact dans ce fichier.
-          for a in x86_64 aarch64; do
+          # Les archives de chaque architecture construite, ni plus ni moins :
+          # memoire-update et dashu-update cherchent leur nom exact dans ce
+          # fichier. aarch64 n'est construit que pour un tag vX.Y.Z.
+          archs="x86_64"
+          case "$GITHUB_REF" in refs/tags/v*) archs="x86_64 aarch64" ;; esac
+          n=0
+          for a in $archs; do
             grep -q "  dashu-$a-linux.tar.gz\$" SHA256SUMS
             grep -q "  dashu-memoire-$a-linux.tar.gz\$" SHA256SUMS
+            n=$((n + 2))
           done
-          test "$(wc -l < SHA256SUMS)" = 4
+          test "$(wc -l < SHA256SUMS)" = "$n"
       - name: Version du canal v1
         if: github.ref == 'refs/heads/v1'
         run: |
@@ -606,6 +607,11 @@ jobs:
             # au lieu d'installer un mélange.
             gh release upload canal-v1 versions/dashu-*-linux.tar.gz --clobber
             gh release upload canal-v1 versions/SHA256SUMS --clobber
+            # Les archives aarch64 d'avant ne sont plus remplacées : on les
+            # retire (absentes si déjà retirées : rien à faire).
+            for n in dashu-aarch64-linux.tar.gz dashu-memoire-aarch64-linux.tar.gz; do
+              gh release delete-asset canal-v1 "$n" --yes 2>/dev/null || true
+            done
             gh release edit canal-v1 --prerelease --latest=false --notes "$notes"
           else
             gh release create canal-v1 versions/dashu-*-linux.tar.gz versions/SHA256SUMS \

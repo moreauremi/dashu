@@ -3083,7 +3083,7 @@ EOF
   [ "$(grep -c '^    runs-on:' .github/workflows/ci.yml)" = "$(grep -c "^    runs-on: .*github.ref == 'refs/heads/v1' && vars.CI_RUNNER" .github/workflows/ci.yml)" ] ||
     fail "ci.yml : chaque job doit viser CI_RUNNER pour v1 seulement"
   grep -qF -- "runs-on: \${{ matrix.arch == 'x86_64' && github.ref == 'refs/heads/v1' && vars.CI_RUNNER || matrix.runner }}" .github/workflows/ci.yml &&
-    grep -q 'runner: ubuntu-24.04-arm' .github/workflows/ci.yml || fail "ci.yml : binaires x86_64 sur le PC, aarch64 sur la machine ARM de GitHub"
+    grep -q '"runner":"ubuntu-24.04-arm"' .github/workflows/ci.yml || fail "ci.yml : binaires x86_64 sur le PC, aarch64 sur la machine ARM de GitHub"
   grep -qF -- "runs-on: \${{ github.ref == 'refs/heads/v1' && vars.CI_RUNNER || 'ubuntu-latest' }}" .github/workflows/pages.yml || fail "pages.yml : relancer doit viser CI_RUNNER pour v1 seulement"
   ! grep -qE 'vars\.CI_RUNNER|pc-ci' .github/workflows/modele.yml || fail "modele.yml reste chez GitHub (setup-python 3.12 n'existe pas pour Debian)"
   grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
