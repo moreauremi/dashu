@@ -9,8 +9,8 @@
 //!   consommer une fois, purger).
 //! * [`gabarits`] : les messages, en texte brut et en HTML simple.
 //!
-//! Aucune route ici : les pages qui s'en servent (`/rejoindre`…) viennent
-//! après. Le jeton en clair n'existe que dans le lien du message, en mémoire
+//! Aucune route ici : les pages qui s'en servent (`/rejoindre`…) sont dans
+//! `crate::rejoindre`. Le jeton en clair n'existe que dans le lien du message, en mémoire
 //! le temps de l'envoi : ni la base ni les journaux ne le voient, et les
 //! journaux ne portent jamais une adresse (un hachage court, au plus).
 
