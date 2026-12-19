@@ -4,7 +4,7 @@
 <main class="auth">
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
-    <p class="muted auth-lead">Essai facultatif de Dashu proposé par {{ ecole }}</p>
+    <p class="muted auth-lead">Essai facultatif de Survol proposé par {{ ecole }}</p>
     <p class="muted setup-hint">Entre l'adresse e-mail que {{ ecole }} t'a donnée. Nous t'écrivons pour vérifier qu'elle est bien à toi, puis tu choisis ton mot de passe. Aucun compte n'existe tant que tu n'as pas fait cette étape. <a href="/confidentialite">Qui peut voir quoi</a></p>
     <form class="stack" method="post" action="/rejoindre/{{ jeton }}">
       <input type="hidden" name="_csrf" value="{{ csrf }}">

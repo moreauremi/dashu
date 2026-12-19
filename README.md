@@ -1,10 +1,10 @@
-# Dashu
+# Survol
 
-Depuis le 8 décembre 2026, l'application s'affiche sous le nom **Dashu** (avant : Hermes Dashboard). Son logo, « Morse », est le D en morse (un tiret, deux points), qui dessine aussi un petit tableau de bord ; le mot est en Inter Display (licence SIL OFL), vectorisé dans `static/logo.svg`. En minuscules, le nom dashu reste celui du dépôt, du binaire, des commandes (`dashu set-password`, `dashu-update`…), des services et des variables d'environnement.
+Depuis décembre 2026, l'application s'affiche sous le nom **Survol** (avant : Dashu, puis Hermes Dashboard). Son logo, « Morse », est le D en morse (un tiret, deux points), qui dessine aussi un petit tableau de bord ; le mot est en Inter Display (licence SIL OFL), vectorisé dans `static/logo.svg`. Le logo n'a pas encore changé : il écrit toujours « dashu ». En minuscules, dashu reste le nom du dépôt, du binaire, des commandes (`dashu set-password`, `dashu-update`…), des services, des variables d'environnement et des domaines (`dashu.dev`).
 
 Espace de travail tout-en-un, pour trois usages : les étudiants et alternants (cours, emploi du temps, journal d'alternance), les anciens étudiants qui gardent leur compte, et toute personne qui veut séparer travail et vie perso. Un dashboard, des notes, un emploi du temps et des fichiers rangés en dossiers, répartis en espaces (Perso, École et Entreprise au départ, puis ceux qu'on crée) derrière une seule connexion ; des modules qu'on allume ou non selon l'usage. On l'auto-héberge (ce dépôt) ; l'auteur fait aussi tourner sa propre instance.
 
-dashu tient dans **un seul binaire Rust**. Les pages sont rendues par le serveur et htmx s'occupe de l'interactivité. Le cahier des charges complet est dans [SPEC.md](SPEC.md), l'état d'avancement dans [STATUS.md](STATUS.md).
+Survol tient dans **un seul binaire Rust**. Les pages sont rendues par le serveur et htmx s'occupe de l'interactivité. Le cahier des charges complet est dans [SPEC.md](SPEC.md), l'état d'avancement dans [STATUS.md](STATUS.md).
 
 ## Sommaire
 
@@ -169,7 +169,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `MEMOIRE_TOKEN_SERVICE` | non | Jeton de portée `service` du service mémoire (`mem_…`). Avec lui, l'outil « Mémoire » s'ouvre à chaque compte, sur sa propre mémoire (voir « Mémoire de Claude »). Demande `MEMOIRE_URL` et `MEMOIRE_TOKEN`. Tapé sur le serveur, jamais affiché ni journalisé. |
 | `SMTP_HOST` | non | Courrier : relais SMTP des courriels de dashu (vérification d'une adresse…), en STARTTLS obligatoire. Sans lui, aucun courriel ne part (l'envoi répond « SMTP non configuré »). Avec lui, `SMTP_USER`, `SMTP_PASSWORD` et `SMTP_FROM` sont obligatoires : dashu refuse de démarrer sans eux. |
 | `SMTP_PORT` | non | Port du relais, `587` par défaut. |
-| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`dashu <ne-pas-repondre@dashu.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
+| `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`Survol <ne-pas-repondre@dashu.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
 | `SMTP_MAX_PER_DAY` | non | Plafond d'envois par 24 heures glissantes, `250` par défaut. Par adresse : 1 courriel par 10 minutes et 3 par 24 heures. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |

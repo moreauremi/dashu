@@ -1802,7 +1802,7 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
 
   const TOUR_STEPS = [
     {
-      title: "Bienvenue sur Dashu",
+      title: "Bienvenue sur Survol",
       text: () => "Tes tâches, tes notes, ton agenda et tes fichiers, rangés par espace. La visite dure une minute. Tu peux la passer quand tu veux.",
       find: () => ({ el: null }),
     },

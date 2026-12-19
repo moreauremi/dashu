@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Dashu",
-  "short_name": "Dashu",
+  "name": "Survol",
+  "short_name": "Survol",
   "description": "Tâches, notes et agenda, par espace.",
   "lang": "fr",
   "start_url": "/",

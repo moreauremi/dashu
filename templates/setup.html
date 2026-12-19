@@ -6,7 +6,7 @@
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
 
     {% if step == "code" %}
-    <p class="muted auth-lead">Bienvenue. Pour commencer, tape le code d'installation que Dashu a écrit dans son journal au démarrage.</p>
+    <p class="muted auth-lead">Bienvenue. Pour commencer, tape le code d'installation que Survol a écrit dans son journal au démarrage.</p>
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}
@@ -46,7 +46,7 @@
       <p class="muted setup-hint">Les adresses autorisées sont fixées sur le serveur (ALLOWED_EMAILS) : prends l'une d'elles.</p>
       {% endif %}
 
-      <h2 class="setup-step">2. L'adresse de Dashu</h2>
+      <h2 class="setup-step">2. L'adresse de Survol</h2>
       {% if base_url_locked %}
       <p class="muted setup-hint">Définie sur le serveur (BASE_URL) : <strong>{{ base_url }}</strong></p>
       {% else %}
@@ -86,12 +86,12 @@
     </form>
 
     {% else %}
-    <p class="auth-lead">C'est prêt. Dashu redémarre pour prendre ses réglages, la page se recharge toute seule dans quelques secondes.</p>
+    <p class="auth-lead">C'est prêt. Survol redémarre pour prendre ses réglages, la page se recharge toute seule dans quelques secondes.</p>
     {% if let Some(warning) = warning %}
     <p class="alert" role="status">{{ warning }}</p>
     {% endif %}
     <p class="muted setup-hint">Compte : {{ email }}<br>Adresse : {{ base_url }}</p>
-    <a class="btn btn-primary btn-block" href="/" data-setup-reload>Ouvrir Dashu</a>
+    <a class="btn btn-primary btn-block" href="/" data-setup-reload>Ouvrir Survol</a>
     {% endif %}
   </div>
 </main>

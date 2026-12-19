@@ -56,9 +56,9 @@ pub fn icon(name: &str) -> String {
 
 /// Nom affiché de l'application. Le projet, le binaire et les commandes
 /// gardent leur nom de code, dashu.
-pub const APP_NAME: &str = "Dashu";
+pub const APP_NAME: &str = "Survol";
 
-/// Logo de Dashu, « Morse » (`static/logo.svg`) : le D en morse, un tiret et
+/// Logo de Survol, « Morse » (`static/logo.svg`) : le D en morse, un tiret et
 /// deux points, qui dessine aussi un petit tableau de bord, puis le mot. Il
 /// prend la couleur du texte et porte le nom de l'application.
 pub fn logo() -> String {

@@ -499,18 +499,18 @@
     <header class="card-head"><h2 id="s-google-agenda">Google Agenda</h2></header>
     <div class="card-body">
       {% if let Some(account) = google_calendar %}
-      <p>Relié au compte Google <strong>{{ account.email }}</strong>. Les événements que tu ajoutes dans l'Agenda de Dashu y sont copiés, puis modifiés et supprimés avec eux. Ce que tu changes directement dans Google ne revient pas dans Dashu.</p>
+      <p>Relié au compte Google <strong>{{ account.email }}</strong>. Les événements que tu ajoutes dans l'Agenda de Survol y sont copiés, puis modifiés et supprimés avec eux. Ce que tu changes directement dans Google ne revient pas dans Survol.</p>
       {% if let Some(error) = account.last_error %}
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ error }}</span></p>
       {% endif %}
       {% if google_pending > 0 %}
-      <p class="hint">{{ google_pending }} événement{% if google_pending > 1 %}s{% endif %} pas encore dans Google Agenda : Dashu réessaie toutes les cinq minutes.</p>
+      <p class="hint">{{ google_pending }} événement{% if google_pending > 1 %}s{% endif %} pas encore dans Google Agenda : Survol réessaie toutes les cinq minutes.</p>
       {% endif %}
       <form method="post" action="/settings/google-calendar/disconnect" hx-confirm="Déconnecter Google Agenda ? Les événements déjà copiés y restent.">
         <button class="btn" type="submit">Déconnecter Google Agenda</button>
       </form>
       {% else %}
-      <p>Relie ton agenda Google pour que les événements ajoutés dans Dashu y arrivent aussi. Google te demandera la permission de gérer les événements de ton agenda.</p>
+      <p>Relie ton agenda Google pour que les événements ajoutés dans Survol y arrivent aussi. Google te demandera la permission de gérer les événements de ton agenda.</p>
       <div><a class="btn btn-primary" href="/settings/google-calendar/connect" hx-boost="false">Connecter Google Agenda</a></div>
       <p class="hint">Tant que Google n'a pas vérifié l'application, sa page affiche « Google n'a pas validé cette application » : passe par « Paramètres avancés ».</p>
       {% endif %}
@@ -573,7 +573,7 @@
             </select>
           </label>
           <label class="field">
-            <span class="field-label">Événements de dashu</span>
+            <span class="field-label">Événements de Survol</span>
             <select name="events">
               {% for choice in event_choices %}<option value="{{ choice.value }}"{% if choice.selected %} selected{% endif %}>{{ choice.label }}</option>{% endfor %}
             </select>

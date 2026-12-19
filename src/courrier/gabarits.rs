@@ -68,14 +68,14 @@ pub fn verification(base: &str, ecole: Option<&str>, lien: &str, expire_le: i64)
     let ecole = ecole.map(nettoyer).filter(|e| !e.is_empty());
     let (objet, intro) = match &ecole {
         Some(ecole) => (
-            format!("Confirme ton adresse pour dashu — {ecole}"),
+            format!("Confirme ton adresse pour Survol — {ecole}"),
             format!(
-                "Tu as demandé à créer un compte dashu avec cette adresse, dans le cadre du pilote facultatif proposé par {ecole}. Ce message t'est envoyé pour le compte de {ecole}."
+                "Tu as demandé à créer un compte Survol avec cette adresse, dans le cadre du pilote facultatif proposé par {ecole}. Ce message t'est envoyé pour le compte de {ecole}."
             ),
         ),
         None => (
-            "Confirme ton adresse pour dashu".to_string(),
-            "Tu as demandé à créer un compte dashu avec cette adresse.".to_string(),
+            "Confirme ton adresse pour Survol".to_string(),
+            "Tu as demandé à créer un compte Survol avec cette adresse.".to_string(),
         ),
     };
     let jusqu_au = quand(expire_le);
@@ -116,7 +116,7 @@ struct ActiveHtml<'a> {
     ecole: &'a str,
 }
 
-/// « Ton compte dashu a été activé le … » : envoyé à l'adresse du compte
+/// « Ton compte Survol a été activé le … » : envoyé à l'adresse du compte
 /// quand son mot de passe est choisi. Si la personne ne l'a pas fait, elle le
 /// voit. Court, sans aucun lien de connexion.
 pub fn compte_active(nom: Option<&str>, ecole: &str, active_le: i64) -> Rendu {
@@ -126,7 +126,7 @@ pub fn compte_active(nom: Option<&str>, ecole: &str, active_le: i64) -> Rendu {
         None => "Bonjour,".to_string(),
     };
     let ecole = nettoyer(ecole);
-    let objet = "Ton compte dashu a été activé".to_string();
+    let objet = "Ton compte Survol a été activé".to_string();
     let quand = quand(active_le);
     let texte = ActiveTexte {
         salut: &salut,
@@ -168,7 +168,7 @@ mod tests {
         );
         assert_eq!(
             rendu.objet,
-            "Confirme ton adresse pour dashu — MyDigitalSchool"
+            "Confirme ton adresse pour Survol — MyDigitalSchool"
         );
         for corps in [&rendu.texte, &rendu.html] {
             assert!(corps.contains("MyDigitalSchool"));

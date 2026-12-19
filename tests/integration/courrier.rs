@@ -175,7 +175,7 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
     assert_eq!(recu.a, ["nouvelle@example.test"]);
     assert_eq!(
         recu.objet(),
-        format!("Confirme ton adresse pour dashu — {ECOLE}")
+        format!("Confirme ton adresse pour Survol — {ECOLE}")
     );
     // Texte brut et HTML, sans image ni suivi.
     assert!(
@@ -217,7 +217,7 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
         .unwrap();
     assert_eq!(
         faux.messages()[1].objet(),
-        "Confirme ton adresse pour dashu"
+        "Confirme ton adresse pour Survol"
     );
 }
 
@@ -248,7 +248,7 @@ async fn le_nom_de_l_ecole_et_de_la_personne_ne_creent_aucun_en_tete() {
     }
     assert_eq!(
         messages[0].objet(),
-        "Confirme ton adresse pour dashu — École Bcc: pirate@example.test X-Evil: 1"
+        "Confirme ton adresse pour Survol — École Bcc: pirate@example.test X-Evil: 1"
     );
 
     // Une adresse de destinataire avec un saut de ligne est refusée d'emblée.
@@ -274,7 +274,7 @@ async fn le_courriel_compte_active_dit_le_jour_sans_lien() {
         .await
         .unwrap();
     let recu = &faux.messages()[0];
-    assert_eq!(recu.objet(), "Ton compte dashu a été activé");
+    assert_eq!(recu.objet(), "Ton compte Survol a été activé");
     let corps = recu.corps();
     assert!(corps.contains("Bonjour Léa,"), "{corps}");
     assert!(

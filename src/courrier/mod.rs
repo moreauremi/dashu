@@ -156,7 +156,7 @@ impl Courrier {
                 let from: Mailbox = smtp
                     .from
                     .parse()
-                    .context("SMTP_FROM invalide (attendu : dashu <ne-pas-repondre@dashu.dev>)")?;
+                    .context("SMTP_FROM invalide (attendu : Survol <ne-pas-repondre@dashu.dev>)")?;
                 let builder = if smtp.sans_tls {
                     AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(smtp.host.as_str())
                 } else {

@@ -118,7 +118,7 @@ async fn compte_google_refuse_message_clair() {
     assert_eq!(page.status, StatusCode::OK);
     assert!(
         page.body
-            .contains("Ce compte Google n&#39;a pas accès à Dashu.")
+            .contains("Ce compte Google n&#39;a pas accès à Survol.")
     );
     assert!(!page.body.contains(BAD_CREDENTIALS));
 }
@@ -359,7 +359,7 @@ async fn manifeste_pour_l_ecran_d_accueil() {
     let json: serde_json::Value = serde_json::from_str(&response.body).expect("JSON valide");
     assert_eq!(json["display"], "standalone");
     assert_eq!(json["start_url"], "/");
-    assert_eq!(json["name"], "Dashu");
+    assert_eq!(json["name"], "Survol");
     // Les icônes citées portent une empreinte et existent.
     for icon in json["icons"].as_array().expect("icônes") {
         let src = icon["src"].as_str().unwrap();
@@ -373,17 +373,17 @@ async fn manifeste_pour_l_ecran_d_accueil() {
 
 #[tokio::test]
 async fn nom_et_logo_dashu() {
-    // Le nom affiché est « Dashu » et le logo vient de
+    // Le nom affiché est « Survol » et le logo vient de
     // static/logo.svg ; le code, lui, garde le nom dashu.
     let app = TestApp::new().await;
     let mut visitor = app.client();
     let page = visitor.get("/login").await;
-    assert!(page.body.contains("<title>Connexion · Dashu</title>"));
+    assert!(page.body.contains("<title>Connexion · Survol</title>"));
     assert!(!page.body.contains(">dashu<"));
     // Nom sous l'icône de l'écran d'accueil de l'iPhone.
     assert!(
         page.body
-            .contains("<meta name=\"apple-mobile-web-app-title\" content=\"Dashu\">")
+            .contains("<meta name=\"apple-mobile-web-app-title\" content=\"Survol\">")
     );
 
     // Les trois morceaux du logo viennent du même fichier, avec empreinte.
@@ -409,9 +409,9 @@ async fn nom_et_logo_dashu() {
     let page = alice.get("/").await;
     assert!(
         page.body
-            .contains("<title>Dashboard · Perso · Dashu</title>")
+            .contains("<title>Dashboard · Perso · Survol</title>")
     );
-    assert!(page.body.contains("role=\"img\" aria-label=\"Dashu\""));
+    assert!(page.body.contains("role=\"img\" aria-label=\"Survol\""));
 }
 
 #[tokio::test]
