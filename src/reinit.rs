@@ -9,7 +9,8 @@
 //!    (les messageries ouvrent les liens avant la personne).
 //! 4. `POST /mot-de-passe/nouveau` : consomme le jeton (genre `reinit`, 1 heure,
 //!    seule son empreinte est en base) et change le mot de passe dans la même
-//!    transaction ; toutes les sessions du compte sont fermées, la personne
+//!    transaction ; toutes les sessions et tous les jetons d'accès du compte
+//!    sont fermés, la personne
 //!    reçoit une session neuve.
 
 use askama::Template;
@@ -199,6 +200,17 @@ pub async fn nouveau(
     .bind(user)
     .execute(&mut *tx)
     .await?;
+    // Les connecteurs (Claude, applications) tiennent par leurs jetons, pas
+    // par la session : on les révoque aussi (la suppression d'une
+    // autorisation OAuth emporte ses jetons d'accès, déclencheur de 0019).
+    sqlx::query("DELETE FROM access_tokens WHERE user_id = ?")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM oauth_grants WHERE user_id = ?")
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
 
     tracing::info!(

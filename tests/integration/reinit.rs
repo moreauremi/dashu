@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use dashu::courrier::jetons::{self, Genre};
 
 use crate::common::smtp::FauxSmtp;
-use crate::common::{ALICE, Client, PASSWORD, TestApp, TestResponse};
+use crate::common::{ALICE, Client, PASSWORD, TestApp, TestResponse, token};
 use crate::rejoindre::{attendre, csrf_de, jeton_du, pas_plus_de};
 
 const NOUVEAU: &str = "un autre mot de passe tout neuf";
@@ -90,6 +90,10 @@ async fn le_nouveau_mot_de_passe_ferme_les_autres_sessions_et_le_lien_ne_sert_qu
     let (app, faux) = app().await;
     let mut ancienne = app.logged_in(ALICE).await;
     assert_eq!(ancienne.get("/").await.status, StatusCode::OK);
+    // Un jeton d'accès (connecteur Claude, application) : révoqué aussi.
+    token(&app, ALICE, "Claude").await;
+    let jetons = "SELECT count(*) FROM access_tokens";
+    assert_eq!(nombre(&app, jetons).await, 1);
     demander(&app, ALICE).await;
     let jeton = jeton_du(&attendre(&faux, 1).await[0]);
 
@@ -122,6 +126,8 @@ async fn le_nouveau_mot_de_passe_ferme_les_autres_sessions_et_le_lien_ne_sert_qu
         app.client().login(ALICE, NOUVEAU).await.status,
         StatusCode::SEE_OTHER
     );
+
+    assert_eq!(nombre(&app, jetons).await, 0);
 
     // Le lien est mort : page et envoi répondent 404.
     let mut autre = app.client();
