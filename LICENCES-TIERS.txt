@@ -577,7 +577,7 @@ IBM Plex Mono 2.5.0 (static/fonts/ibm-plex-mono-400.woff2 et -600.woff2) : « Co
   portant le nom « IBM Plex Mono », ont été remplacés pour cette raison.)
   Texte : LICENSE.txt du dépôt amont.
 
-Logo (static/logo.svg) : lettres d'Inter Display vectorisées ; un dessin tiré d'une police n'est
+Logo (static/logo.svg) : lettres de Sora Bold (700, SIL OFL 1.1, © The Sora Project Authors) vectorisées ; un dessin tiré d'une police n'est
 pas une redistribution de la police (FAQ de l'OFL).
 
 --- Inter : LICENSE.txt ---
