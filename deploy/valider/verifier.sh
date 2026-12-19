@@ -31,7 +31,7 @@ sha() {
   printf '%s\n' "${h%% *}"
 }
 
-[ $# -eq 2 ] && [ "$1" = --commit ] && [[ "$2" =~ ^[0-9a-f]{40}$ ]] || usage
+if ! { [ $# -eq 2 ] && [ "$1" = --commit ] && [[ "$2" =~ ^[0-9a-f]{40}$ ]]; }; then usage; fi
 commit="$2"
 
 tmp="$(mktemp -d)"

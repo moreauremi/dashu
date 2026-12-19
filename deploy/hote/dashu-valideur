@@ -228,19 +228,18 @@ verifier_oui() {
     RAISON="demande déjà consommée (rejeu)" && return 1
   fi
   [ "$(maintenant)" -lt "$EXPIRE" ] || { RAISON="demande expirée" && return 1; }
-  [ -f "$ETAT/cle.pem" ] && [ -f "$ETAT/identifiant" ] ||
-    { RAISON="aucune clé enregistrée (dashu-valideur enregistrer)" && return 1; }
+  if ! { [ -f "$ETAT/cle.pem" ] && [ -f "$ETAT/identifiant" ]; }; then { RAISON="aucune clé enregistrée (dashu-valideur enregistrer)" && return 1; }; fi
   # 2. base64url et tailles ; l'identifiant de la passkey enregistrée.
   decoder "$1" "$TRAVAIL/cdj" || { RAISON="clientDataJSON : base64url invalide" && return 1; }
   decoder "$2" "$TRAVAIL/ad" || { RAISON="authenticatorData : base64url invalide" && return 1; }
   decoder "$3" "$TRAVAIL/sig" || { RAISON="signature : base64url invalide" && return 1; }
   decoder "$4" "$TRAVAIL/id" || { RAISON="identifiant : base64url invalide" && return 1; }
   n="$(taille "$TRAVAIL/cdj")"
-  [ "$n" -ge 1 ] && [ "$n" -le 1024 ] || { RAISON="clientDataJSON : $n octets (1 024 au plus)" && return 1; }
+  if ! { [ "$n" -ge 1 ] && [ "$n" -le 1024 ]; }; then { RAISON="clientDataJSON : $n octets (1 024 au plus)" && return 1; }; fi
   n="$(taille "$TRAVAIL/ad")"
   [ "$n" -eq 37 ] || { RAISON="authenticatorData : $n octets (37 attendus)" && return 1; }
   n="$(taille "$TRAVAIL/sig")"
-  [ "$n" -ge 8 ] && [ "$n" -le 72 ] || { RAISON="signature : $n octets (72 au plus)" && return 1; }
+  if ! { [ "$n" -ge 8 ] && [ "$n" -le 72 ]; }; then { RAISON="signature : $n octets (72 au plus)" && return 1; }; fi
   [ "$4" = "$(head -c 2048 "$ETAT/identifiant")" ] || { RAISON="autre passkey que celle enregistrée" && return 1; }
   # 3. clientDataJSON.
   challenge="$(openssl dgst -sha256 -binary "$ETAT/demande.json" | b64u)"
@@ -554,8 +553,7 @@ chercher_demande() {
   [[ "$ligne" =~ ^([a-z]{1,16})\ ([0-9a-f]{40})\ ([0-9a-f]{40})$ ]] ||
     { journal "souhait en attente : $CANAL illisible" && return 0; }
   etat_cmp="${BASH_REMATCH[1]}" b="${BASH_REMATCH[2]}" c="${BASH_REMATCH[3]}"
-  [[ "$etat_cmp" =~ ^(ahead|identical)$ ]] && [ "$c" = "$b" ] ||
-    { journal "souhait en attente : $CANAL (${b:0:7}) n'est pas un ancêtre de ${S:0:7} ($etat_cmp)" && return 0; }
+  if ! { [[ "$etat_cmp" =~ ^(ahead|identical)$ ]] && [ "$c" = "$b" ]; }; then { journal "souhait en attente : $CANAL (${b:0:7}) n'est pas un ancêtre de ${S:0:7} ($etat_cmp)" && return 0; }; fi
   ecrire "$ETAT/canal" "$S $b"
   ! rien_a_proposer "$b" "$depuis" "$S" || return 0
   # Désormais, S est le commit proposé : celui du binaire publié.
@@ -571,8 +569,7 @@ chercher_demande() {
   # GitHub coupe la liste à 300 fichiers : un résumé coupé pourrait cacher
   # un fichier de deploy/. Jamais de résumé trop court : pas de demande.
   n="$(jq '[.files[]?] | length' "$TRAVAIL/compare.json" 2>/dev/null)" || n=300
-  [[ "$n" =~ ^[0-9]{1,6}$ ]] && [ "$n" -lt 300 ] ||
-    { journal "souhait en attente : 300 fichiers changés ou plus, résumé incomplet : mise à jour à la console" && return 0; }
+  if ! { [[ "$n" =~ ^[0-9]{1,6}$ ]] && [ "$n" -lt 300 ]; }; then { journal "souhait en attente : 300 fichiers changés ou plus, résumé incomplet : mise à jour à la console" && return 0; }; fi
 
   deposer_demande souhait construire "$depuis" "$run"
 }
@@ -817,7 +814,7 @@ enregistrer() {
   [ -n "$(par_nom dashu)" ] || die "conteneur dashu introuvable"
   id="$(openssl rand -hex 16)" ch="$(openssl rand 32 | b64u)" now="$(maintenant)"
   expire=$((now + 600))
-  [[ "$id" =~ ^[0-9a-f]{32}$ ]] && [[ "$ch" =~ ^[A-Za-z0-9_-]{43}$ ]] || die "tirage aléatoire impossible"
+  if ! { [[ "$id" =~ ^[0-9a-f]{32}$ ]] && [[ "$ch" =~ ^[A-Za-z0-9_-]{43}$ ]]; }; then die "tirage aléatoire impossible"; fi
   jq -ncj --arg id "$id" --arg c "$ch" --argjson e "$expire" \
     '{v: 1, genre: "enregistrement", id: $id, challenge: $c, expire: $e}' >"$TRAVAIL/enregistrement.json"
   if [ -f "$ETAT/demande.json" ] && lire_demande; then
@@ -848,17 +845,16 @@ enregistrer() {
   decoder "$spki" "$TRAVAIL/spki" || refuser "clé : base64url invalide"
   decoder "$cid" "$TRAVAIL/id" || refuser "identifiant : base64url invalide"
   n="$(taille "$TRAVAIL/cdj")"
-  [ "$n" -ge 1 ] && [ "$n" -le 1024 ] || refuser "clientDataJSON : $n octets"
+  if ! { [ "$n" -ge 1 ] && [ "$n" -le 1024 ]; }; then refuser "clientDataJSON : $n octets"; fi
   n="$(taille "$TRAVAIL/id")"
-  [ "$n" -ge 1 ] && [ "$n" -le 1023 ] || refuser "identifiant : $n octets"
+  if ! { [ "$n" -ge 1 ] && [ "$n" -le 1023 ]; }; then refuser "identifiant : $n octets"; fi
   cdj_vrai 'true' || refuser "clientDataJSON illisible"
   cdj_vrai '.type == "webauthn.create"' || refuser "type autre que webauthn.create"
   cdj_vrai '.challenge == $c' --arg c "$ch" || refuser "challenge autre que celui de cet enregistrement"
   cdj_vrai '.origin == $o' --arg o "$ORIGINE" || refuser "origine autre que $ORIGINE"
   cdj_vrai '(has("crossOrigin") | not) or .crossOrigin == false' || refuser "crossOrigin vrai"
   cdj_vrai 'has("topOrigin") | not' || refuser "topOrigin présent"
-  [ "$(taille "$TRAVAIL/spki")" -eq 91 ] && [ "$(hex <"$TRAVAIL/spki" | cut -c1-54)" = "$SPKI_P256" ] ||
-    refuser "la clé n'est pas une clé P-256 (SPKI de 91 octets attendue)"
+  if ! { [ "$(taille "$TRAVAIL/spki")" -eq 91 ] && [ "$(hex <"$TRAVAIL/spki" | cut -c1-54)" = "$SPKI_P256" ]; }; then refuser "la clé n'est pas une clé P-256 (SPKI de 91 octets attendue)"; fi
   # openssl refuse aussi un point qui n'est pas sur la courbe.
   openssl pkey -pubin -inform DER -in "$TRAVAIL/spki" -out "$TRAVAIL/cle.pem" 2>/dev/null ||
     refuser "la clé P-256 est invalide (point hors de la courbe)"
@@ -920,10 +916,10 @@ etat() {
 
 main() {
   local cmd="${1:-}"
-  [ $# -eq 1 ] && [[ "$cmd" =~ ^(passe|enregistrer|oublier|etat)$ ]] || {
+  if ! { [ $# -eq 1 ] && [[ "$cmd" =~ ^(passe|enregistrer|oublier|etat)$ ]]; }; then
     echo "usage : dashu-valideur passe|enregistrer|oublier|etat" >&2
     exit 2
-  }
+  fi
   [ "$(id -u)" = 0 ] || die "à lancer en root, sur l'hôte Proxmox"
   [ -d "$ETAT" ] || die "$ETAT manque : lancer d'abord installer.sh (README, « Validation des mises à jour sur l'iPhone »)"
   TRAVAIL="$(mktemp -d)"

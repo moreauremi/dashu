@@ -201,7 +201,7 @@ section_valider_publier() {
     publier $a >"$T/sortie" 2>&1 || code=$?
     [ "$code" = 2 ] || fail "publier.sh « $a » : code 2 attendu, reçu $code : $(cat "$T/sortie")"
   done
-  [ "$(git -C "$T/valider" rev-parse HEAD)" = "$tete" ] && [ -z "$(git -C "$T/valider" status --porcelain)" ] || fail "un refus de forme a touché le clone"
+  if ! { [ "$(git -C "$T/valider" rev-parse HEAD)" = "$tete" ] && [ -z "$(git -C "$T/valider" status --porcelain)" ]; }; then fail "un refus de forme a touché le clone"; fi
   ok "sans --commit de 40 caractères hexadécimaux minuscules, ou sans clone, ou avec un argument en trop : refus (code 2), rien de touché"
 
   # Un vrai passage : C1, alors que le dossier de travail et HEAD sont ailleurs.
@@ -263,7 +263,7 @@ section_valider_publier() {
   publier --commit "$C1" "$T/valider" >"$T/sortie" 2>&1 || code=$?
   [ "$code" = 1 ] || fail "code 1 attendu, reçu $code"
   contient "$(cat "$T/sortie")" "changements non commités" "clone sale"
-  [ "$(git -C "$T/valider" rev-parse HEAD)" = "$tete" ] && [ ! -e "$T/valider/valider.js" ] || fail "un refus a copié ou commité quelque chose"
+  if ! { [ "$(git -C "$T/valider" rev-parse HEAD)" = "$tete" ] && [ ! -e "$T/valider/valider.js" ]; }; then fail "un refus a copié ou commité quelque chose"; fi
   ok "refus (code 1), rien de copié : commit inconnu, fichier absent du commit, clone de dashu lui-même, pas un clone, autre branche, changements non commités"
 }
 
@@ -374,10 +374,10 @@ section_valider_verifier() {
   for f in index.html valider.js valider.css; do echo "autre $f" >"$T/servi/$f"; done
   code=0
   sortie="$(verifier --commit "$C" 2>&1)" || code=$?
-  [ "$code" = 1 ] && [ "$(grep -c '^écart' <<<"$sortie")" = 3 ] || fail "trois écarts attendus : $sortie"
+  if ! { [ "$code" = 1 ] && [ "$(grep -c '^écart' <<<"$sortie")" = 3 ]; }; then fail "trois écarts attendus : $sortie"; fi
   code=0
   sortie="$(verifier --commit "$(printf 'b%.0s' {1..40})" 2>&1)" || code=$?
-  [ "$code" = 1 ] && [ "$(grep -c 'introuvable au commit' <<<"$sortie")" = 3 ] || fail "commit inconnu : trois « introuvable » attendus : $sortie"
+  if ! { [ "$code" = 1 ] && [ "$(grep -c 'introuvable au commit' <<<"$sortie")" = 3 ]; }; then fail "commit inconnu : trois « introuvable » attendus : $sortie"; fi
   ok "fichier absent de la page, absent du commit, tout différent, commit inconnu : chaque écart listé, code 1"
 }
 
@@ -400,7 +400,7 @@ section_valider_empreinte() {
   for f in index.html valider.js valider.css; do cp "$V/$f" "$T/raw/$C/$f" && cp "$V/$f" "$T/servi/$f"; done
   ev="$(verifier --commit "$C" 2>&1 | sed -n 's/^Empreinte de la page : //p')"
   ref="$(empreinte $V/index.html $V/valider.js $V/valider.css)"
-  [ -n "$ep" ] && [ "$ep" = "$ev" ] && [ "$ep" = "$ref" ] || fail "publier « $ep », verifier « $ev », calcul « $ref »"
+  if ! { [ -n "$ep" ] && [ "$ep" = "$ev" ] && [ "$ep" = "$ref" ]; }; then fail "publier « $ep », verifier « $ev », calcul « $ref »"; fi
   [[ "$ep" =~ ^[0-9a-f]{4}\ [0-9a-f]{4}\ [0-9a-f]{4}\ [0-9a-f]{4}$ ]] || fail "forme : 16 caractères hexadécimaux en 4 groupes : $ep"
   # La page, sous node : le pied relit ses trois fichiers (fetch) et calcule la même.
   SPKI="$T/cle.spki" EMPREINTE_AGENT="$EMPREINTE_AGENT" EMPREINTE_PAGE="$ep" node tests/deploy/valider-page.cjs >/dev/null || fail "le pied de la page n'a pas la même empreinte que publier.sh"
