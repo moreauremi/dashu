@@ -27,7 +27,7 @@ const ACTIONS = {
   dashu: "dashu : dashu-update, dans le conteneur dashu (quelques secondes de coupure).",
   atelier: "Atelier : creer.sh en root sur l'hôte Proxmox ; Chat (1) et Chat (2) sont coupés.",
   portfolio: "Portfolio : main avance jusqu'à ce commit (avance rapide seulement), puis portfolio-deploy republie remim.me.",
-  social: "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Dashu. C'est public et définitif.",
+  social: "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Survol. C'est public et définitif.",
 };
 // Une publication du portfolio (décision de Rémi du 14 décembre 2026) : dépôt
 // « portfolio » (le dépôt git du conteneur, pas GitHub), action portfolio
@@ -493,8 +493,8 @@ async function enregistrer(octets, id) {
     try {
       const c = await navigator.credentials.create({
         publicKey: {
-          rp: { id: RPID, name: "Dashu" },
-          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "dashu-valideur", displayName: "Validation Dashu" },
+          rp: { id: RPID, name: "Survol" },
+          user: { id: crypto.getRandomValues(new Uint8Array(16)), name: "dashu-valideur", displayName: "Validation Survol" },
           challenge,
           pubKeyCredParams: [{ type: "public-key", alg: -7 }],
           authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },

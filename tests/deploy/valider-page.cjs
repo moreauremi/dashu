@@ -351,7 +351,7 @@ async function section(nom, f) {
     assert.equal(e["commit-sha"].textContent, E, "empreinte complète, 64 caractères");
     assert.match(e.ci.textContent, new RegExp(`^Image JPEG de ${IMAGE.length} octets et texte, montrés ci-dessous`));
     assert.deepEqual(e.actions.children.map((c) => c.textContent), [
-      "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Dashu. C'est public et définitif.",
+      "Réseaux sociaux : le gardien des clés publie cette image et ce texte sur Instagram, puis sur la page Facebook de Survol. C'est public et définitif.",
     ]);
     assert.equal(e.depuis.hidden && e.commits.hidden, true, "le texte est dans l'aperçu");
     assert.equal(e.lien.hidden, true, "aucun lien");
@@ -637,7 +637,7 @@ async function section(nom, f) {
     await m.jusqua(() => m.posts().length === 1, "POST");
     const { publicKey: pk } = appelsCreate[0];
     assert.deepEqual(Buffer.from(pk.challenge), ch32, "challenge de l'enregistrement, décodé");
-    assert.deepEqual(pk.rp, { id: "valider.dashu.dev", name: "Dashu" });
+    assert.deepEqual(pk.rp, { id: "valider.dashu.dev", name: "Survol" });
     assert.deepEqual(pk.pubKeyCredParams, [{ type: "public-key", alg: -7 }]);
     assert.deepEqual(pk.authenticatorSelection, { residentKey: "required", requireResidentKey: true, userVerification: "required" });
     assert.equal(pk.attestation, "none");

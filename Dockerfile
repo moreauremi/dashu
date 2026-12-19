@@ -75,7 +75,7 @@ FROM scratch
 
 # Relie l'image publiée (ghcr.io/moreauremi/dashu) au dépôt sur GitHub.
 LABEL org.opencontainers.image.source="https://github.com/moreauremi/dashu" \
-      org.opencontainers.image.description="Dashu : tâches, notes, fichiers, emploi du temps" \
+      org.opencontainers.image.description="Survol : tâches, notes, fichiers, emploi du temps" \
       org.opencontainers.image.licenses="BUSL-1.1"
 
 COPY --from=build /dashu /dashu
