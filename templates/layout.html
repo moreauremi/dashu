@@ -104,6 +104,7 @@
     <div class="sidebar-foot">
       <ul class="nav" role="list">
         <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span></a></li>
+        <li><a href="/aide">{{ crate::assets::icon("info")|safe }}<span>Aide</span></a></li>
       </ul>
       <div class="account">
         <a class="account-link" href="/settings/compte" title="{{ shell.email }}">

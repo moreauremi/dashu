@@ -5,6 +5,7 @@
 mod common;
 
 mod adresse;
+mod aide;
 mod agenda_evenements;
 mod api;
 mod api_agenda;

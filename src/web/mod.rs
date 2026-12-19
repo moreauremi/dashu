@@ -29,6 +29,16 @@ pub async fn privacy() -> Response {
     html(PrivacyPage)
 }
 
+#[derive(Template)]
+#[template(path = "aide.html")]
+struct HelpPage;
+
+/// `GET /aide` : la FAQ, page publique sans session (lisible depuis la
+/// connexion).
+pub async fn help() -> Response {
+    html(HelpPage)
+}
+
 /// Vrai si htmx demande un fragment à insérer dans la page (widget, liste,
 /// aperçu…), par opposition à une page entière : navigation classique, lien
 /// `hx-boost`, ou retour arrière du navigateur.

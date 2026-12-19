@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Aide · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block body %}
+{#- Page publique, sans connexion (route sans session, comme /confidentialite).
+    Chaque question est un details/summary : repliable au clavier et au lecteur d'écran. -#}
+<main class="prose legal">
+  <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
+  <h1>Aide</h1>
+  <p>Les questions qu'on se pose le plus souvent. Si la tienne n'y est pas, écris-moi : <a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a>.</p>
+
+  <h2>Les questions</h2>
+
+  <details>
+    <summary>Comment me connecter ?</summary>
+    <p>Avec ton adresse e-mail et ton mot de passe, sur la <a href="/login">page de connexion</a>. Si ton école te propose l'essai, tu as reçu un lien : il sert une seule fois à créer ton compte, ensuite tu te connectes comme tout le monde.</p>
+  </details>
+
+  <details>
+    <summary>J'ai oublié mon mot de passe</summary>
+    <p>Va sur <a href="/mot-de-passe-oublie">Mot de passe oublié</a> et entre ton adresse e-mail. Si un compte existe, un lien t'arrive par e-mail ; il marche une seule fois et pendant 1 heure. Regarde aussi tes courriers indésirables. Quand tu changes ton mot de passe, tes autres appareils sont déconnectés.</p>
+  </details>
+
+  <details>
+    <summary>Comment installer l'appli sur mon téléphone ?</summary>
+    <p><strong>iPhone</strong> : ouvre Survol dans Safari, touche le bouton Partager, puis « Sur l'écran d'accueil ».</p>
+    <p><strong>Android</strong> : ouvre Survol dans Chrome, touche le menu (les trois points), puis « Installer l'application » ou « Ajouter à l'écran d'accueil ».</p>
+    <p>Survol s'ouvre alors comme une appli, sans barre d'adresse.</p>
+  </details>
+
+  <details>
+    <summary>Comment importer mon emploi du temps (Hyperplanning, Pronote) ?</summary>
+    <p>Survol lit le lien iCal de ton emploi du temps. Dans Hyperplanning (ou Pronote), cherche dans ton emploi du temps une option d'export ou d'abonnement au format iCal, et copie le lien. Le nom exact du bouton change d'une école à l'autre ; si tu ne le trouves pas, demande à ton école.</p>
+    <p>Ensuite, dans Survol : Réglages › Agenda et tâches › Agendas iCal, colle le lien et donne un nom à l'agenda. Un lien qui commence par <code>webcal://</code> est accepté.</p>
+    <p><strong>Ne partage pas ce lien</strong> : il contient une clé personnelle qui donne accès à ton emploi du temps. Survol ne l'affiche jamais en entier.</p>
+  </details>
+
+  <details>
+    <summary>Combien de place ai-je pour mes fichiers ?</summary>
+    <p>Un compte d'école a 2 Go. La jauge est dans l'onglet Fichiers et dans Réglages › Données. Quand c'est plein, supprime des fichiers (ils restent dans la corbeille tant que tu ne l'as pas vidée) ou écris-moi.</p>
+  </details>
+
+  <details>
+    <summary>Qui voit mes données ?</summary>
+    <p>La page <a href="/confidentialite">Confidentialité</a> le dit en détail : ce que Survol garde, pourquoi, et qui peut y accéder. Survol ne fait ni publicité ni profilage.</p>
+  </details>
+
+  <details>
+    <summary>Comment quitter l'école ou supprimer mon compte ?</summary>
+    <p>Réglages › Données : exporte d'abord ce que tu veux garder, puis supprime ton compte (il faut ton mot de passe). Tes données disparaissent tout de suite, et des sauvegardes au plus tard 30 jours après. Pour une question sur ton école, écris-moi.</p>
+  </details>
+
+  <details>
+    <summary>Qui contacter si ça ne marche pas ?</summary>
+    <p>Écris à <a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a> en disant ce que tu faisais et ce que tu as vu à l'écran (une capture aide). Je réponds dès que je peux.</p>
+  </details>
+</main>
+{% endblock %}

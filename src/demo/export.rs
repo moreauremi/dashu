@@ -58,6 +58,8 @@ const SKIP: &[&str] = &[
     // Page publique avec l'adresse de contact de Rémi (liée depuis le journal
     // et les réglages) : jamais dans la démo.
     "/confidentialite",
+    // Même adresse de contact que la page précédente.
+    "/aide",
     "/styleguide",
     // Choix d'un dossier où déplacer : ne sert qu'à écrire.
     "/destinations",
