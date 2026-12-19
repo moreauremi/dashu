@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.max_comptes AS \"max!: i64\",\n                  (SELECT count(*) FROM users u WHERE u.organisation_id = o.id) AS \"pris!: i64\"\n           FROM organisations o WHERE o.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "max!: i64",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "pris!: i64",
+        "ordinal": 1,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e5f52aec8ad5dfb9dacd11500eaba489b158c8af6d0870153c548f32bf5e4d00"
+}

@@ -329,10 +329,7 @@ async fn forget_memory(state: &AppState, user: i64) -> AppResult<()> {
 /// effacer du disque et le jeton Google (lu avant, révoqué par l'appelant
 /// après le commit). L'adresse autorisée est relue en base à chaque
 /// connexion : aucune relance de dashu n'est utile.
-async fn erase_in_db(
-    state: &AppState,
-    user: i64,
-) -> AppResult<(Vec<String>, Option<String>)> {
+async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Option<String>)> {
     let google_token = crate::calendar::google::refresh_token(state, user).await?;
     let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = ?", user)
         .fetch_one(&state.db)

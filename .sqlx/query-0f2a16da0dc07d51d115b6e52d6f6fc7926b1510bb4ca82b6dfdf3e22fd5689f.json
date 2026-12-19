@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM email_tokens WHERE organisation_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0f2a16da0dc07d51d115b6e52d6f6fc7926b1510bb4ca82b6dfdf3e22fd5689f"
+}
