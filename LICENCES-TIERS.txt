@@ -1,7 +1,8 @@
 LICENCES DES COMPOSANTS TIERS DE DASHU
 ======================================
 
-dashu est publié sous licence AGPL-3.0-or-later (fichier LICENSE). Il embarque
+dashu est publié sous Business Source License 1.1 (fichier LICENSE ; les versions
+publiées avant ce changement restent sous AGPL-3.0-or-later, fichier LICENSE-AGPL-3.0). Il embarque
 ou distribue des composants d'autres auteurs, sous leurs propres licences, que
 ce fichier signale et dont il reproduit les avis, comme ces licences l'exigent.
 Ce fichier accompagne les archives des versions (dashu et dashu-memoire).
@@ -824,8 +825,8 @@ fichier produit n'est pas encore joint aux archives.
 
 Points qui demandent plus qu'un renvoi :
 
-- cssparser 0.38.0 et dtoa-short 0.3.5 : MPL-2.0 (via ammonia 4.2.4). Compatible avec l'AGPL (MPL-2.0,
-  §3.3). Sources, sous MPL-2.0 : https://crates.io/crates/cssparser et https://crates.io/crates/dtoa-short
+- cssparser 0.38.0 et dtoa-short 0.3.5 : MPL-2.0 (via ammonia 4.2.4). Les fichiers MPL restent sous MPL-2.0 (MPL-2.0,
+  §3.3 : œuvre plus large sous une autre licence permise). Sources, sous MPL-2.0 : https://crates.io/crates/cssparser et https://crates.io/crates/dtoa-short
   (dépôts : https://github.com/servo/rust-cssparser, https://github.com/servo/dtoa-short). Texte :
   https://www.mozilla.org/MPL/2.0/ . dashu les emploie sans les modifier (non vérifié : aucune
   copie modifiée dans le dépôt).
