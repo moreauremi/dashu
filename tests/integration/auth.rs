@@ -394,9 +394,7 @@ async fn nom_et_logo_dashu() {
         logo.ends_with(".svg") && logo != "/static/logo.svg",
         "{logo}"
     );
-    for part in ["#mot"] {
-        assert!(page.body.contains(&format!("{logo}{part}")), "{part}");
-    }
+    assert!(page.body.contains(&format!("{logo}#mot")));
     let response = visitor.get(&logo).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.header("content-type"), "image/svg+xml");
