@@ -62,7 +62,7 @@ async fn ecole(app: &TestApp, nom: &str, domaine: &str, admin: &str) -> (i64, St
     (id, lien)
 }
 
-fn csrf_de(page: &TestResponse) -> String {
+pub(crate) fn csrf_de(page: &TestResponse) -> String {
     between(&page.body, "name=\"_csrf\" value=\"", "\"")
         .expect("jeton CSRF du formulaire")
         .to_string()
@@ -105,7 +105,7 @@ async fn confirmer(navigateur: &mut Client, jeton: &str, champs: &[(&str, &str)]
 }
 
 /// Les messages partis : le courriel part après la réponse, en tâche de fond.
-async fn attendre(faux: &FauxSmtp, n: usize) -> Vec<Recu> {
+pub(crate) async fn attendre(faux: &FauxSmtp, n: usize) -> Vec<Recu> {
     for _ in 0..100 {
         if faux.messages().len() >= n {
             return faux.messages();
@@ -119,13 +119,13 @@ async fn attendre(faux: &FauxSmtp, n: usize) -> Vec<Recu> {
 }
 
 /// Rien d'autre n'est parti (laisse le temps à une tâche de fond fautive).
-async fn pas_plus_de(faux: &FauxSmtp, n: usize) {
+pub(crate) async fn pas_plus_de(faux: &FauxSmtp, n: usize) {
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert_eq!(faux.messages().len(), n);
 }
 
 /// Le jeton en clair du lien d'un message : 64 hexadécimaux après `?t=`.
-fn jeton_du(recu: &Recu) -> String {
+pub(crate) fn jeton_du(recu: &Recu) -> String {
     let corps = recu.corps();
     let debut = corps.find("?t=").expect("lien du message") + 3;
     corps[debut..debut + 64].to_string()

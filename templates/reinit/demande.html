@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Mot de passe oublié · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block body %}
+<main class="auth">
+  <div class="auth-card">
+    <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
+    <h2 class="setup-step">Mot de passe oublié</h2>
+    <p class="muted setup-hint">Entre l'adresse e-mail de ton compte. Si elle correspond à un compte, nous t'envoyons un lien valable 1 heure pour choisir un nouveau mot de passe.</p>
+    <form class="stack" method="post" action="/mot-de-passe-oublie">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      {#- Champ piège : invisible pour une personne, rempli par un robot. -#}
+      <div hidden aria-hidden="true"><input type="text" name="site" tabindex="-1" autocomplete="off"></div>
+      <label class="field">
+        <span class="field-label">E-mail</span>
+        <input type="email" name="email" autocomplete="username" inputmode="email" required autofocus>
+      </label>
+      <button class="btn btn-primary btn-block" type="submit">Recevoir le lien</button>
+    </form>
+    <p class="muted auth-foot"><a href="/login">Retour à la connexion</a></p>
+  </div>
+</main>
+{% endblock %}

@@ -69,7 +69,7 @@ struct ConfirmerPage<'a> {
 
 /// Une page de ce parcours : ni mise en cache ni trace dans un moteur de
 /// recherche (l'adresse porte un secret).
-fn prive(status: StatusCode, page: Response) -> Response {
+pub(crate) fn prive(status: StatusCode, page: Response) -> Response {
     let mut response = (status, page).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -82,7 +82,7 @@ fn prive(status: StatusCode, page: Response) -> Response {
     response
 }
 
-fn message(status: StatusCode, titre: &str, message: &str, connexion: bool) -> Response {
+pub(crate) fn message(status: StatusCode, titre: &str, message: &str, connexion: bool) -> Response {
     prive(
         status,
         web::html(MessagePage {

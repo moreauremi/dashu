@@ -387,3 +387,26 @@ pub async fn envoyer_verification(
     jetons::marquer_envoi(db, &clair, now, essais, resultat.as_ref().err()).await?;
     resultat
 }
+
+/// Crée le jeton « mot de passe oublié » d'un compte et envoie le courriel
+/// qui porte son lien (1 heure). Mêmes plafonds d'envoi que la vérification.
+pub async fn envoyer_reinit(
+    courrier: &Courrier,
+    db: &SqlitePool,
+    base_url: &str,
+    now: i64,
+    email: &str,
+    user_id: i64,
+) -> Result<(), Echec> {
+    if !crate::instance::valid_email(email) {
+        return Err(Echec::Invalide);
+    }
+    courrier.reserver(db, now, email).await?;
+    let genre = jetons::Genre::Reinit;
+    let clair = jetons::creer(db, genre, email, Some(user_id), None, now).await?;
+    let lien = format!("{base_url}/mot-de-passe/nouveau?t={clair}");
+    let rendu = gabarits::reinit(base_url, &lien, now + genre.duree());
+    let (essais, resultat) = courrier.transmettre(email, rendu).await;
+    jetons::marquer_envoi(db, &clair, now, essais, resultat.as_ref().err()).await?;
+    resultat
+}

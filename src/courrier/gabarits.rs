@@ -100,6 +100,46 @@ pub fn verification(base: &str, ecole: Option<&str>, lien: &str, expire_le: i64)
 }
 
 #[derive(Template)]
+#[template(path = "courrier/reinit.txt")]
+struct ReinitTexte<'a> {
+    lien: &'a str,
+    base: &'a str,
+    jusqu_au: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "courrier/reinit.html")]
+struct ReinitHtml<'a> {
+    objet: &'a str,
+    lien: &'a str,
+    base: &'a str,
+    jusqu_au: &'a str,
+}
+
+/// Le courriel « mot de passe oublié » : le lien (`lien`, qui porte le jeton)
+/// et sa date d'expiration. Rien de ce qu'un tiers a écrit n'y figure.
+pub fn reinit(base: &str, lien: &str, expire_le: i64) -> Rendu {
+    let objet = "Change ton mot de passe Survol".to_string();
+    let jusqu_au = quand(expire_le);
+    let texte = ReinitTexte {
+        lien,
+        base,
+        jusqu_au: &jusqu_au,
+    }
+    .render()
+    .expect("gabarit de réinitialisation (texte)");
+    let html = ReinitHtml {
+        objet: &objet,
+        lien,
+        base,
+        jusqu_au: &jusqu_au,
+    }
+    .render()
+    .expect("gabarit de réinitialisation (HTML)");
+    Rendu { objet, texte, html }
+}
+
+#[derive(Template)]
 #[template(path = "courrier/active.txt")]
 struct ActiveTexte<'a> {
     salut: &'a str,

@@ -73,6 +73,7 @@ mod reglages_donnees;
 mod reglages_menus;
 mod reglages_neutres;
 mod rejoindre;
+mod reinit;
 mod renommer;
 mod retour;
 mod spaces;

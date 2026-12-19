@@ -29,6 +29,7 @@ pub mod portfolio;
 pub mod push;
 pub mod registry;
 pub mod rejoindre;
+pub mod reinit;
 pub mod restart;
 pub mod settings;
 pub mod setup;
@@ -299,6 +300,15 @@ pub fn build_router(state: AppState) -> Router {
             get(rejoindre::confirmer_page)
                 .post(rejoindre::confirmer)
                 .layer(rejoindre_limit()),
+        )
+        // Mot de passe oublié : un lien à usage unique par courriel
+        .route(
+            "/mot-de-passe-oublie",
+            get(reinit::demande_page).merge(post(reinit::demander).layer(login_limit())),
+        )
+        .route(
+            "/mot-de-passe/nouveau",
+            get(reinit::nouveau_page).merge(post(reinit::nouveau).layer(login_limit())),
         )
         // Page « Autoriser Claude » (OAuth), avec la session du site
         .merge(oauth::routes_with_session())

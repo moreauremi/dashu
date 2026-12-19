@@ -1,0 +1,15 @@
+Bonjour,
+
+Tu as demandé à changer le mot de passe de ton compte Survol.
+
+Pour choisir un nouveau mot de passe :
+{{ lien }}
+
+Ce lien est personnel et ne fonctionne qu'une fois, jusqu'au {{ jusqu_au }}
+(1 heure). Il commence toujours par {{ base }}/ . Survol ne te demandera
+jamais ton mot de passe par e-mail.
+
+Si tu n'es pas à l'origine de cette demande, ignore ce message : ton mot de
+passe ne change pas.
+
+Survol : message automatique, merci de ne pas répondre.
