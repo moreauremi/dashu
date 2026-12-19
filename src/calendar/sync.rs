@@ -338,7 +338,10 @@ mod tests {
             "file:///etc/passwd",
         ] {
             let erreur = redirection(flux, location).expect_err(location);
-            assert!(!erreur.contains("example") && !erreur.contains("k=1"), "{erreur}");
+            assert!(
+                !erreur.contains("example") && !erreur.contains("k=1"),
+                "{erreur}"
+            );
         }
     }
 

@@ -61,10 +61,7 @@ async fn la_reponse_ne_dit_pas_si_le_compte_existe() {
     let (app, faux) = app().await;
     let connu = demander(&app, ALICE).await;
     let inconnu = demander(&app, INCONNU).await;
-    assert_eq!(
-        (connu.status, &connu.body),
-        (inconnu.status, &inconnu.body)
-    );
+    assert_eq!((connu.status, &connu.body), (inconnu.status, &inconnu.body));
     let messages = attendre(&faux, 1).await;
     pas_plus_de(&faux, 1).await;
     assert_eq!(messages[0].a, [ALICE]);
@@ -100,7 +97,9 @@ async fn le_nouveau_mot_de_passe_ferme_les_autres_sessions_et_le_lien_ne_sert_qu
     let mut c = app.client();
     for _ in 0..2 {
         assert_eq!(
-            c.get(&format!("/mot-de-passe/nouveau?t={jeton}")).await.status,
+            c.get(&format!("/mot-de-passe/nouveau?t={jeton}"))
+                .await
+                .status,
             StatusCode::OK
         );
     }

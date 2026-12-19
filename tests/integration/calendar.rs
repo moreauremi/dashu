@@ -305,7 +305,10 @@ async fn synchro_ne_suit_pas_une_redirection_vers_le_reseau_local() {
     let error = sync::sync_source(&app.state, source_id, &format!("{origin}/feed.ics"))
         .await
         .expect_err("une redirection doit faire échouer la synchro");
-    assert_eq!(error, "redirection refusée (https et réseau public seulement)");
+    assert_eq!(
+        error,
+        "redirection refusée (https et réseau public seulement)"
+    );
     assert_eq!(hits.load(Ordering::SeqCst), 0, "la cible a été appelée");
 
     // L'échec est noté sur la source, sans l'URL ; le cache reste en place.

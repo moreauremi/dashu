@@ -100,7 +100,10 @@ async fn envoyer(state: &AppState, email: &str, now: i64) {
     .await;
     if let Err(error) = result {
         // Jamais l'adresse : seulement le code court.
-        tracing::warn!(code = error.code(), "mot de passe oublié : courriel non envoyé");
+        tracing::warn!(
+            code = error.code(),
+            "mot de passe oublié : courriel non envoyé"
+        );
     }
 }
 
@@ -198,7 +201,10 @@ pub async fn nouveau(
     .await?;
     tx.commit().await?;
 
-    tracing::info!(user_id = user, "mot de passe changé par le lien reçu par courriel");
+    tracing::info!(
+        user_id = user,
+        "mot de passe changé par le lien reçu par courriel"
+    );
     sign_in(&state, &session, user).await?;
     Ok(see_other("/"))
 }

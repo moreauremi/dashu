@@ -222,13 +222,20 @@ END:VCALENDAR\r\n";
         // Décembre : Paris est à UTC+1.
         assert_eq!(
             events[0].starts_at,
-            Utc.with_ymd_and_hms(2026, 12, 7, 7, 30, 0).unwrap().timestamp()
+            Utc.with_ymd_and_hms(2026, 12, 7, 7, 30, 0)
+                .unwrap()
+                .timestamp()
         );
         assert_eq!(
             events[0].ends_at,
-            Utc.with_ymd_and_hms(2026, 12, 7, 11, 0, 0).unwrap().timestamp()
+            Utc.with_ymd_and_hms(2026, 12, 7, 11, 0, 0)
+                .unwrap()
+                .timestamp()
         );
-        assert_eq!(events[0].title, "Développement web - TD groupe 2 - Mme Dupré");
+        assert_eq!(
+            events[0].title,
+            "Développement web - TD groupe 2 - Mme Dupré"
+        );
         assert_eq!(events[0].location, "Salle B204, Bâtiment Éclair");
         assert_eq!(subject(&events[0].title), "Développement web");
         assert!(!events[0].all_day);

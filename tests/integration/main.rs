@@ -5,8 +5,8 @@
 mod common;
 
 mod adresse;
-mod aide;
 mod agenda_evenements;
+mod aide;
 mod api;
 mod api_agenda;
 mod api_contenu;
@@ -73,8 +73,8 @@ mod reglages_agenda;
 mod reglages_donnees;
 mod reglages_menus;
 mod reglages_neutres;
-mod rejoindre;
 mod reinit;
+mod rejoindre;
 mod renommer;
 mod retour;
 mod spaces;
