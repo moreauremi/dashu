@@ -1917,6 +1917,14 @@ La suite (fichiers, outils PDF, médias, audio, assistant) est décrite dans la 
 
 ## Licence
 
-dashu est un logiciel libre, publié sous licence **AGPL**, version 3 ou ultérieure (fichier [LICENSE](LICENSE)). On peut l'utiliser, le modifier et le redistribuer. Qui le modifie et le propose en ligne à d'autres personnes doit publier ses modifications sous la même licence.
+dashu est à **code source public**, sous la [Business Source License 1.1](LICENSE) (BSL, `BUSL-1.1`) : l'usage et l'auto-hébergement sont gratuits pour tous, particuliers, écoles et entreprises ; la **revente est interdite** (vendre dashu, ou l'installer ou l'héberger contre paiement pour d'autres). Chaque version devient libre, sous licence **AGPL** 3 ou ultérieure, quatre ans après sa sortie. Les versions publiées avant le 19 décembre 2026 restent sous AGPL ([LICENSE-AGPL-3.0](LICENSE-AGPL-3.0)). Ce n'est donc pas un logiciel « open source » au sens de l'OSI tant qu'une version n'a pas atteint sa date de passage.
 
 Les composants d'autres auteurs que dashu embarque (htmx, ProseMirror, pdf.js, icônes Lucide, polices Inter et IBM Plex Mono, modèle e5-small, crates Rust) gardent leurs propres licences : voir [LICENCES-TIERS.txt](LICENCES-TIERS.txt).
+
+### Questions fréquentes
+
+- **Puis-je l'héberger moi-même ?** Oui, gratuitement, pour toi, ta famille, ton équipe.
+- **Mon école ou mon entreprise peut-elle l'installer pour ses étudiants ou ses salariés ?** Oui, sans payer, tant que l'accès à dashu n'est pas facturé à part (des frais de scolarité ou un salaire ne comptent pas).
+- **Puis-je le vendre, ou l'installer ou l'héberger pour d'autres contre paiement ?** Non : c'est la seule chose interdite. Pour un autre arrangement, écrire à l'auteur.
+- **Que devient une ancienne version ?** Les versions publiées avant le 19 décembre 2026 restent sous AGPL. Chaque version sous BSL passe sous AGPL quatre ans après sa sortie.
+- **Puis-je contribuer ?** Oui, sous condition d'un accord de contribution : voir [CONTRIBUTING.md](CONTRIBUTING.md).
