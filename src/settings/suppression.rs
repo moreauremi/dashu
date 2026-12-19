@@ -235,22 +235,15 @@ async fn confirm(
         ctx.flash_error(why).await?;
         return Ok(see_other(&back));
     }
-    let listed = match delete_account(state, id).await {
-        Ok(listed) => listed,
+    match delete_account(state, id).await {
+        Ok(()) => {}
         Err(AppError::Unavailable(message)) => {
             ctx.flash_error(message).await?;
             return Ok(see_other(&back));
         }
         Err(error) => return Err(error),
-    };
-    tracing::info!(user_id = id, par = ctx.user.id, "compte supprimé");
-    // L'adresse retirée de la liste en base : la relance la retire aussi de
-    // la configuration chargée, sinon une connexion Google recréerait un
-    // compte vide d'ici là.
-    let restart = listed && !state.config.from_env.allowed_emails;
-    if restart {
-        state.restart.ask();
     }
+    tracing::info!(user_id = id, par = ctx.user.id, "compte supprimé");
     // Adresse dans dashu.env : une connexion Google recréerait un compte vide.
     let in_env = state.config.from_env.allowed_emails && state.config.is_allowed(&target.email);
     if in_env {
@@ -267,9 +260,6 @@ async fn confirm(
     if in_env {
         message.push_str(" Son adresse reste autorisée dans dashu.env : retire-la sur le serveur (dashu-compte), sinon une connexion recrée un compte vide.");
     }
-    if restart {
-        message.push_str(" Dashu redémarre pour retirer son adresse (quelques secondes).");
-    }
     ctx.flash_ok(message).await?;
     Ok(see_other("/settings/instance"))
 }
@@ -279,7 +269,7 @@ async fn confirm(
 /// adresses autorisées en base. `AppError::Unavailable` porte le message à
 /// montrer : mémoire non supprimée (rien d'autre n'est touché), ou base en
 /// échec après la mémoire (le reste est intact, un nouvel essai le finit).
-pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<bool> {
+pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()> {
     // 1. La mémoire d'abord : sans elle, son dossier resterait orphelin.
     forget_memory(state, user).await.map_err(|error| match error {
         AppError::Unavailable(why) => AppError::Unavailable(format!(
@@ -288,7 +278,7 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<boo
         error => error,
     })?;
     // 2. La base, en une transaction.
-    let (keys, listed, google_token) = match erase_in_db(state, user).await {
+    let (keys, google_token) = match erase_in_db(state, user).await {
         Ok(done) => done,
         Err(error) => {
             tracing::error!(
@@ -310,7 +300,7 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<boo
     if let Err(error) = crate::notes::prune_orphan_tags(&state.db, 0).await {
         tracing::warn!(?error, "ménage des tags après une suppression de compte");
     }
-    Ok(listed)
+    Ok(())
 }
 
 async fn forget_memory(state: &AppState, user: i64) -> AppResult<()> {
@@ -336,12 +326,13 @@ async fn forget_memory(state: &AppState, user: i64) -> AppResult<()> {
 }
 
 /// Tout ce qui est en base, en une transaction. Rend les clés des fichiers à
-/// effacer du disque, si l'adresse était autorisée en base, et le jeton
-/// Google (lu avant, révoqué par l'appelant après le commit).
+/// effacer du disque et le jeton Google (lu avant, révoqué par l'appelant
+/// après le commit). L'adresse autorisée est relue en base à chaque
+/// connexion : aucune relance de dashu n'est utile.
 async fn erase_in_db(
     state: &AppState,
     user: i64,
-) -> AppResult<(Vec<String>, bool, Option<String>)> {
+) -> AppResult<(Vec<String>, Option<String>)> {
     let google_token = crate::calendar::google::refresh_token(state, user).await?;
     let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = ?", user)
         .fetch_one(&state.db)
@@ -450,11 +441,9 @@ async fn erase_in_db(
     .execute(&mut *tx)
     .await?;
     // 6. Son adresse autorisée et son journal de quota (qui gardent l'e-mail).
-    let listed = sqlx::query!("DELETE FROM allowed_emails WHERE email = ?", email)
+    sqlx::query!("DELETE FROM allowed_emails WHERE email = ?", email)
         .execute(&mut *tx)
-        .await?
-        .rows_affected()
-        > 0;
+        .await?;
     sqlx::query!("DELETE FROM quota_changes WHERE lower(email) = ?", email)
         .execute(&mut *tx)
         .await?;
@@ -470,7 +459,7 @@ async fn erase_in_db(
     // Les mots de ses notes quittent aussi l'index de recherche.
     crate::notes::cle::compacter_index(&mut tx).await?;
     tx.commit().await?;
-    Ok((keys, listed, google_token))
+    Ok((keys, google_token))
 }
 
 #[cfg(test)]

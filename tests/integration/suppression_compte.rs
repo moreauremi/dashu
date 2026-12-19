@@ -148,6 +148,8 @@ async fn le_contenu_partage_reste_au_proprietaire_et_le_reste_disparait() {
         assert_eq!(count(&app, &sql, bob_id).await, 0, "{table}");
     }
     assert_eq!(bob.get("/").await.status, StatusCode::SEE_OTHER);
+    // Aucune relance de dashu : la liste d'adresses est relue en base (A5).
+    assert!(!app.state.restart.asked());
     for (sql, left) in [
         (
             "SELECT count(*) FROM allowed_emails WHERE email LIKE 'bob@%'",
