@@ -16,6 +16,7 @@
 #   pilote-etat               état et 50 dernières lignes du journal du pilote
 #   deps                      lance l'écrivain du cache Rust tout de suite (systemctl start ci-deps, sans attendre)
 #   deps-etat                 l'écrivain (état, journal) et les volumes ci-deps-* (prêt, utilisé, commit)
+#   deps-empreinte            le sha256 du dernier volume prêt du cache Rust (lecture seule : rien n'est monté ni écrit)
 #   deps-retirer              minuterie arrêtée ; machines d'écriture et volumes inutilisés supprimés ;
 #                             les jobs compilent à froid, comme avant le cache
 #   build-installer <IPv4>    installer-build.sh installer <IPv4 du PC sur le réseau local>
@@ -210,6 +211,7 @@ case "$#:${1:-}" in
     ;;
   1:deps) deps_lancer ;;
   1:deps-etat) deps_etat ;;
+  1:deps-empreinte) lancer pc-ci/ci-deps empreinte ;;
   1:deps-retirer) deps_retirer ;;
   2:build-installer)
     [[ "$2" =~ ^$OCTET\.$OCTET\.$OCTET\.$OCTET$ ]] || erreur "build-installer : une IPv4 est attendue."
@@ -228,5 +230,5 @@ case "$#:${1:-}" in
   1:sunshine-installer) lancer pc-root/sunshine.sh ;;
   1:rdp-journal) rdp_journal ;;
   2:maj) maj "$2" ;;
-  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | deps | deps-etat | deps-retirer | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | sunshine-installer | rdp-journal | maj <commit> (root seul)" ;;
+  *) erreur "usage : etat | image | pilote-installer | pilote-arreter | pilote-redemarrer | pilote-etat | deps | deps-etat | deps-empreinte | deps-retirer | build-installer <IPv4> | build-poser-cle '<ligne>' | build-retirer-cle | mise-a-jour | sunshine-installer | rdp-journal | maj <commit> (root seul)" ;;
 esac

@@ -4561,6 +4561,12 @@ installer-build.sh poser-cle $ligne (FUITE=vide)" ] || fail "pc-root : scripts l
   pcr deps-etat
   attendu_code 0 "pc-root deps-etat"
   [ "$(tail -n 1 "$ST/lances.log")" = "ci-deps etat (FUITE=vide)" ] || fail "pc-root deps-etat : $(tail -n 1 "$ST/lances.log")"
+  : > "$ST/appels.log"
+  pcr deps-empreinte
+  attendu_code 0 "pc-root deps-empreinte"
+  [ "$(tail -n 1 "$ST/lances.log")" = "ci-deps empreinte (FUITE=vide)" ] && ! grep -q 'systemctl' "$ST/appels.log" || fail "pc-root deps-empreinte : $(tail -n 1 "$ST/lances.log")"
+  pcr deps-empreinte x
+  attendu_code 1 "pc-root deps-empreinte x"
   pcr deps-retirer
   attendu_code 0 "pc-root deps-retirer"
   [ "$(tail -n 1 "$ST/lances.log")" = "ci-deps retirer (FUITE=vide)" ] && grep -qx 'systemctl disable --now ci-deps.timer' "$ST/appels.log" &&
