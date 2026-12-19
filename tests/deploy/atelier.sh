@@ -3290,6 +3290,7 @@ ST="@ST@"
 echo "incus $*" >> "$ST/appels.log"
 case "$1 $2" in
   "profile device") echo default ;;
+  "storage list") cat "$ST/pools.json" 2> /dev/null || echo '[{"name":"default","driver":"dir","config":{}}]' ;;
   "storage volume")
     case "$3" in
       create) [ ! -e "$ST/volume-refuse" ] && [ ! -e "$ST/vol/$5" ] || exit 1
@@ -3315,7 +3316,20 @@ case "$1" in
     echo "$4 $*" >> "$ST/attaches.log"
     for a in "${@:7}"; do case "$a" in source=*) echo "$4" > "$ST/att-${a#source=}"; echo 1 > "$ST/utilise/${a#source=}" ;; esac; done ;;
   list) [ "${LC_ALL:-}" = C ] || exit 3
-    ls "$ST/vms" | grep "^$6" || true ;;
+    # Le démon gelé : « list-echec » = le nombre d'appels qui échouent encore (-1 : tous).
+    if [ -e "$ST/list-echec" ] && [ "$(cat "$ST/list-echec")" != 0 ]; then
+      [ "$(cat "$ST/list-echec")" = -1 ] || echo $(($(cat "$ST/list-echec") - 1)) > "$ST/list-echec"
+      echo "Error: Failed to begin transaction: context deadline exceeded" >&2; exit 1
+    fi
+    if [ "$3" = json ]; then
+      # La mémoire plafonnée de chaque machine : le contenu de son fichier (5GiB par défaut).
+      for f in "$ST/vms"/"$4"*; do
+        [ -e "$f" ] || continue
+        jq -n --arg n "${f##*/}" --arg m "$(cat "$f")" '{name: $n, config: {"limits.memory": (if $m == "" then "5GiB" else $m end)}}'
+      done | jq -s .
+    else
+      ls "$ST/vms" | grep "^$6" || true
+    fi ;;
   delete) shift
     [ "$1" != -f ] || shift
     [ ! -e "$ST/delete-vm-refuse" ] || exit 1
@@ -3373,7 +3387,7 @@ EOF
   executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
   attendu_code 1 "ci-deps, pas de place"
   contient "$SORTIE" "pas de place après" "ci-deps, pas de place"
-  contient "$SORTIE" "2 machines de job pour une réserve de 2" "ci-deps, pas de place"
+  contient "$SORTIE" "machines de job : 10 Gio de plafonds, pour 10 Gio permis" "ci-deps, pas de place"
   ! grep -q '^incus start ci-deps-ecrit' "$ST/appels.log" || fail "ci-deps : la machine d'écriture a démarré sans place"
   [ -z "$(ls "$ST/vol")" ] && [ -z "$(ls "$ST/vms" | grep ecrit)" ] || fail "ci-deps : volume ou machine d'écriture restés sans place : $(ls "$ST/vol" "$ST/vms")"
   # Une place (un seul job) : elle démarre, après sa création (le pilote la voit arrêtée et rend une machine libre).
@@ -3385,6 +3399,50 @@ EOF
   i="$(grep -n '^incus init ci-base ci-deps-ecrit' "$ST/appels.log" | head -n 1 | cut -d: -f1)"
   d="$(grep -n '^incus start ci-deps-ecrit' "$ST/appels.log" | head -n 1 | cut -d: -f1)"
   [ -n "$i" ] && [ -n "$d" ] && [ "$i" -lt "$d" ] || fail "ci-deps : la machine d'écriture doit exister (arrêtée) avant de démarrer ($i, $d)"
+  # Des machines déjà là au démarrage, d'un pilote précédent (10 Gio chacune, quel qu'en soit le nombre) : l'écrivain attend.
+  printf 'MemTotal:       %d kB\n' 15624806 > "$T/meminfo-fx"
+  remise_deps
+  meta_bonne
+  echo 10GiB > "$ST/vms/ci-job-1797700491-0123abcd"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps, une machine de l'ancien pilote (10 Gio)"
+  contient "$SORTIE" "10 Gio de plafonds, pour 10 Gio permis" "ci-deps, une machine de l'ancien pilote"
+  ! grep -q '^incus start ci-deps-ecrit' "$ST/appels.log" || fail "ci-deps : l'écrivain a démarré avec une machine de 10 Gio présente"
+  remise_deps
+  meta_bonne
+  echo 10GiB > "$ST/vms/ci-job-1797700491-0123abcd"
+  echo 10240MiB > "$ST/vms/ci-job-1797700527-4567cdef"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps, deux machines de l'ancien pilote (10 Gio et 10240 MiB)"
+  contient "$SORTIE" "20 Gio de plafonds" "ci-deps, deux machines de l'ancien pilote"
+  # Une taille illisible compte comme pleine ; une machine de 5 Gio en MiB compte 5.
+  remise_deps
+  meta_bonne
+  echo "beaucoup" > "$ST/vms/ci-job-1797700491-0123abcd"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps, taille illisible"
+  remise_deps
+  meta_bonne
+  echo 5120MiB > "$ST/vms/ci-job-1797700491-0123abcd"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
+  attendu_code 0 "ci-deps, une machine de 5120 MiB"
+  # Un incus list qui échoue (démon gelé) se retente : trois échecs puis le succès, la construction a lieu.
+  remise_deps
+  meta_bonne
+  echo 3 > "$ST/list-echec"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=5 bash "$P/ci-deps"
+  attendu_code 0 "ci-deps, incus list en échec puis rétabli"
+  contient "$SORTIE" "incus list en échec (réessai dans" "ci-deps, incus list en échec puis rétabli"
+  grep -q '^incus start ci-deps-ecrit' "$ST/appels.log" || fail "ci-deps : la construction devait suivre le rétablissement d'incus"
+  # Il ne cesse d'échouer : abandon après ATTENTE_LIST, volume jeté.
+  remise_deps
+  meta_bonne
+  echo -1 > "$ST/list-echec"
+  executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=60 ATTENTE_LIST=1 bash "$P/ci-deps"
+  attendu_code 1 "ci-deps, incus list toujours en échec"
+  contient "$SORTIE" "incus list en échec depuis" "ci-deps, incus list toujours en échec"
+  ! grep -q '^incus start ci-deps-ecrit' "$ST/appels.log" || fail "ci-deps : l'écrivain a démarré alors qu'incus list échoue"
+  rm -f "$ST/list-echec"
   # Mémoire de 1 machine : une seule machine de job suffit déjà à la remplir.
   printf 'MemTotal:       %d kB\n' $((9 * 1048576)) > "$T/meminfo-fx"
   remise_deps
@@ -3392,6 +3450,33 @@ EOF
   touch "$ST/vms/ci-job-1-aaaaaaaa"
   executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" MEMINFO="$T/meminfo-fx" ATTENTE_PLACE=1 bash "$P/ci-deps"
   attendu_code 1 "ci-deps, réserve de 1"
+  # empreinte : le chemin vient du type du pool ; rien n'est écrit.
+  remise_deps
+  ID="$T/incusdir"
+  mkdir -p "$ID/storage-pools/default/custom/default_ci-deps-1700000009" "$ID/storage-pools/default/custom/default_ci-deps-1700000001"
+  printf 'volume neuf' > "$ID/storage-pools/default/custom/default_ci-deps-1700000009/root.img"
+  printf 'volume ancien' > "$ID/storage-pools/default/custom/default_ci-deps-1700000001/root.img"
+  printf 'user.ci.pret=oui\n' > "$ST/vol/ci-deps-1700000009"
+  printf 'user.ci.pret=oui\n' > "$ST/vol/ci-deps-1700000001"
+  printf 'user.ci.pret=non\n' > "$ST/vol/ci-deps-1700000020"
+  avant_mtime="$(stat -c %Y "$ID/storage-pools/default/custom/default_ci-deps-1700000009/root.img")"
+  executer env LC_ALL=fr_FR.UTF-8 INCUS_DIR="$ID" STATE_DIRECTORY="$EP" bash "$P/ci-deps" empreinte
+  attendu_code 0 "ci-deps empreinte"
+  grep -qxF "$(printf 'volume neuf' | sha256sum | awk '{print $1}')  ci-deps-1700000009  $ID/storage-pools/default/custom/default_ci-deps-1700000009/root.img" <<< "$SORTIE" ||
+    fail "ci-deps empreinte : le dernier volume prêt (pas celui en construction) attendu : $SORTIE"
+  [ "$(stat -c %Y "$ID/storage-pools/default/custom/default_ci-deps-1700000009/root.img")" = "$avant_mtime" ] || fail "ci-deps empreinte : le volume a été touché"
+  ! grep -qE 'storage volume (set|create|delete)|device (add|set|override|remove)|^incus (start|init|delete|stop|exec|file)' "$ST/appels.log" || fail "ci-deps empreinte : quelque chose a été écrit : $(cat "$ST/appels.log")"
+  echo '[{"name":"default","driver":"ceph","config":{}}]' > "$ST/pools.json"
+  executer env LC_ALL=fr_FR.UTF-8 INCUS_DIR="$ID" STATE_DIRECTORY="$EP" bash "$P/ci-deps" empreinte
+  attendu_code 1 "ci-deps empreinte, pool inconnu"
+  contient "$SORTIE" "chemin du volume inconnu" "ci-deps empreinte, pool inconnu"
+  rm -f "$ST/pools.json" "$ST/vol/ci-deps-1700000009" "$ST/vol/ci-deps-1700000001"
+  executer env LC_ALL=fr_FR.UTF-8 INCUS_DIR="$ID" STATE_DIRECTORY="$EP" bash "$P/ci-deps" empreinte
+  attendu_code 1 "ci-deps empreinte, aucun volume prêt"
+  contient "$SORTIE" "aucun volume prêt" "ci-deps empreinte, aucun volume prêt"
+  executer env LC_ALL=fr_FR.UTF-8 bash "$P/ci-deps" empreinte x
+  attendu_code 1 "ci-deps empreinte x"
+  remise_deps
   # reserve() et ses constantes : les mêmes dans le pilote et dans ci-deps.
   diff <(sed -n '/^reserve() {/,/^}/p' deploy/pc-ci/ci-pilote) <(sed -n '/^reserve() {/,/^}/p' deploy/pc-ci/ci-deps) > /dev/null ||
     fail "ci-deps : reserve() diffère de celle de ci-pilote"

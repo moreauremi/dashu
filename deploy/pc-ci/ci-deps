@@ -54,6 +54,8 @@ RESERVE_MAX=5
 DUREE_MAX=$((45 * 60))
 # L'attente d'une place (ci-deps.service : TimeoutStartSec 90 min = attente + construction + marge).
 ATTENTE_PLACE="${ATTENTE_PLACE:-$((20 * 60))}"
+# Combien de temps un incus list en échec de suite se retente avant d'abandonner.
+ATTENTE_LIST="${ATTENTE_LIST:-$((10 * 60))}"
 PAUSE=2
 PAUSE_PLACE=$((PAUSE * 15))
 ICI="$(cd "$(dirname "$0")" && pwd)"
@@ -151,22 +153,60 @@ jeter() {
   "$INCUS" storage volume delete "$1" "$2" </dev/null >/dev/null 2>&1 || true
 }
 
-# attendre_place <pool> <volume> <machine> : tant que les machines de job sont déjà « reserve », attendre
-# (une finit, ou le pilote en rend une libre) ; au bout de ATTENTE_PLACE, pas de cache cette nuit.
+# gio_de <limits.memory> : la valeur en Gio entiers (arrondie au-dessus) ; illisible : une valeur énorme (la
+# machine est comptée comme pleine, et l'écrivain attend).
+gio_de() {
+  local v
+  case "$1" in
+    [0-9]*GiB) v="${1%GiB}" ;;
+    [0-9]*MiB) v="${1%MiB}" ;;
+    *) v="" ;;
+  esac
+  if ! [[ "$v" =~ ^[0-9]{1,9}$ ]]; then
+    echo 999999
+  elif [[ "$1" == *MiB ]]; then
+    echo $(((v + 1023) / 1024))
+  else
+    echo "$v"
+  fi
+}
+
+# plafonds_gio : la somme des plafonds de mémoire des machines de job qui existent (créées par ce pilote ou par un
+# précédent : leur vraie taille compte, pas leur nombre). Échec d'incus : code 1.
+plafonds_gio() {
+  local liste m somme=0
+  liste="$("$INCUS" list --format json ci-job- </dev/null)" || return 1
+  while IFS= read -r m; do
+    somme=$((somme + $(gio_de "$m")))
+  done < <(jq -r '.[] | select(.name | test("^ci-job-[0-9]+-[0-9a-f]{8}$")) | (.config["limits.memory"] // "")' <<<"$liste") || return 1
+  echo "$somme"
+}
+
+# attendre_place <pool> <volume> <machine> : l'écrivain ne démarre que si les machines de job qui existent, plus
+# lui, tiennent dans « reserve » machines de MEMOIRE (jobs et écrivain ensemble ne dépassent jamais la mémoire du
+# PC moins MARGE_GIO) ; sinon il attend (une finit, ou le pilote en rend une libre) jusqu'à ATTENTE_PLACE, puis pas
+# de cache cette nuit. Un incus list en échec (démon gelé par la pression mémoire) se retente, jusqu'à ATTENTE_LIST
+# d'échecs de suite : on ne sait plus alors dans quel état est le volume, il est jeté.
 attendre_place() {
-  local debut res liste jobs
+  local debut premier_echec="" res plafonds limite
   debut="$(date +%s)"
   while :; do
     res="$(reserve)"
-    liste="$("$INCUS" list --format csv -c n ci-job- </dev/null)" || {
-      jeter "$1" "$2" "$3"
-      erreur "incus list en échec : volume jeté."
-    }
-    jobs="$(grep -cE '^ci-job-[0-9]+-[0-9a-f]{8}$' <<<"$liste" || true)"
-    [ "$jobs" -lt "$res" ] && return 0
-    if [ $(($(date +%s) - debut)) -ge "$ATTENTE_PLACE" ]; then
-      jeter "$1" "$2" "$3"
-      erreur "pas de place après $((ATTENTE_PLACE / 60)) min ($jobs machines de job pour une réserve de $res) : volume jeté, les jobs compilent à froid."
+    limite=$((res * ${MEMOIRE%GiB}))
+    if plafonds="$(plafonds_gio)"; then
+      premier_echec=""
+      [ $((plafonds + ${MEMOIRE%GiB})) -le "$limite" ] && return 0
+      if [ $(($(date +%s) - debut)) -ge "$ATTENTE_PLACE" ]; then
+        jeter "$1" "$2" "$3"
+        erreur "pas de place après $((ATTENTE_PLACE / 60)) min (machines de job : $plafonds Gio de plafonds, pour $limite Gio permis avec l'écrivain) : volume jeté, les jobs compilent à froid."
+      fi
+    else
+      [ -n "$premier_echec" ] || premier_echec="$(date +%s)"
+      journal "incus list en échec (réessai dans ${PAUSE_PLACE} s)"
+      if [ $(($(date +%s) - premier_echec)) -ge "$ATTENTE_LIST" ]; then
+        jeter "$1" "$2" "$3"
+        erreur "incus list en échec depuis $((ATTENTE_LIST / 60)) min : volume jeté."
+      fi
     fi
     sleep "$PAUSE_PLACE"
   done
@@ -268,6 +308,36 @@ etat() {
   done < <(volumes "$pool")
 }
 
+# chemin_volume <pool> <volume> : le fichier ou le disque du volume, vu de l'hôte, d'après le type du pool.
+# Seul « dir » (et « btrfs », même rangement) est vérifié par un test ; zfs et lvm suivent la disposition
+# d'Incus (non vérifié sur ce PC) ; un autre type : refusé, sans rien deviner.
+chemin_volume() {
+  local json driver source base="${INCUS_DIR:-/var/lib/incus}"
+  json="$("$INCUS" storage list --format json </dev/null)" || erreur "incus storage list en échec."
+  driver="$(jq -r --arg p "$1" '.[] | select(.name == $p) | .driver' <<<"$json")"
+  source="$(jq -r --arg p "$1" '.[] | select(.name == $p) | .config.source // empty' <<<"$json")"
+  case "$driver" in
+    dir | btrfs) printf '%s' "$base/storage-pools/$1/custom/default_$2/root.img" ;;
+    zfs) printf '/dev/zvol/%s/custom/default_%s.block' "${source:-$1}" "$2" ;;
+    lvm) printf '/dev/%s/custom_default_%s' "${source:-$1}" "$2" ;;
+    *) erreur "type de pool « ${driver:0:30} » : chemin du volume inconnu (dir, btrfs, zfs et lvm seulement)." ;;
+  esac
+}
+
+# empreinte : le sha256 du dernier volume prêt, lu à l'hôte (rien n'est monté ni écrit). À comparer avant et
+# après un run : un volume en lecture seule ne change pas.
+empreinte() {
+  local pool n pret u dernier="" chemin
+  pool="$(pool)"
+  while IFS=$'\t' read -r n pret u; do
+    [ "$pret" != oui ] || dernier="$n"
+  done < <(volumes "$pool" | sort)
+  [ -n "$dernier" ] || erreur "aucun volume prêt."
+  chemin="$(chemin_volume "$pool" "$dernier")"
+  [ -r "$chemin" ] || erreur "$dernier : $chemin illisible (à lancer en root, pool « $pool »)."
+  printf '%s  %s  %s\n' "$(sha256sum <"$chemin" | awk '{print $1}')" "$dernier" "$chemin"
+}
+
 retirer() {
   local pool n pret u verrou="${STATE_DIRECTORY:-/var/lib/ci-deps}/verrou"
   # Le verrou du service, en lecture seulement : pas de passage en cours pendant le ménage.
@@ -293,5 +363,6 @@ case "$#:${1:-}" in
     ;;
   1:etat) etat ;;
   1:retirer) retirer ;;
-  *) erreur "usage : ci-deps (le service) | ci-deps etat | ci-deps retirer" ;;
+  1:empreinte) empreinte ;;
+  *) erreur "usage : ci-deps (le service) | ci-deps etat | ci-deps retirer | ci-deps empreinte" ;;
 esac
