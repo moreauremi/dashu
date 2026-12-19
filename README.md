@@ -2,7 +2,7 @@
 
 Depuis le 8 décembre 2026, l'application s'affiche sous le nom **Dashu** (avant : Hermes Dashboard). Son logo, « Morse », est le D en morse (un tiret, deux points), qui dessine aussi un petit tableau de bord ; le mot est en Inter Display (licence SIL OFL), vectorisé dans `static/logo.svg`. En minuscules, le nom dashu reste celui du dépôt, du binaire, des commandes (`dashu set-password`, `dashu-update`…), des services et des variables d'environnement.
 
-Espace de travail personnel tout-en-un, auto-hébergé : un dashboard, des notes, un emploi du temps et des fichiers rangés en dossiers, répartis en espaces (Perso, École et Entreprise au départ, puis ceux qu'on crée) derrière une seule connexion.
+Espace de travail tout-en-un, pour trois usages : les étudiants et alternants (cours, emploi du temps, journal d'alternance), les anciens étudiants qui gardent leur compte, et toute personne qui veut séparer travail et vie perso. Un dashboard, des notes, un emploi du temps et des fichiers rangés en dossiers, répartis en espaces (Perso, École et Entreprise au départ, puis ceux qu'on crée) derrière une seule connexion ; des modules qu'on allume ou non selon l'usage. On l'auto-héberge (ce dépôt) ; l'auteur fait aussi tourner sa propre instance.
 
 dashu tient dans **un seul binaire Rust**. Les pages sont rendues par le serveur et htmx s'occupe de l'interactivité. Le cahier des charges complet est dans [SPEC.md](SPEC.md), l'état d'avancement dans [STATUS.md](STATUS.md).
 
@@ -464,7 +464,7 @@ La CI refuse un tag qui ne correspond pas au numéro de `Cargo.toml`. À la prem
 
 ## Déploiement : homelab, Tailscale et tunnel Cloudflare
 
-dashu tourne **sans Docker**, dans un conteneur LXC Debian du serveur Proxmox de la maison : le binaire est compilé sur place et lancé par systemd. Il n'écoute que sur `127.0.0.1:3000`. Deux chemins y mènent, sans ouvrir un seul port sur la box :
+dashu tourne **sans Docker**, dans un conteneur LXC Debian du serveur Proxmox de la maison (c'est l'instance de Rémi ; l'installation est la même ailleurs) : le binaire publié par la CI est téléchargé, vérifié et lancé par systemd. Il n'écoute que sur `127.0.0.1:3000`. Deux chemins y mènent, sans ouvrir un seul port sur la box :
 
 ```text
                   ┌───────────────────── conteneur LXC « dashu » ──────────────────────┐
@@ -675,7 +675,7 @@ for i in $(seq 20); do curl -s -o /dev/null -w '%{time_total}\n' http://127.0.0.
 echo binaire > /etc/dashu/source && dashu-update
 ```
 
-La première fois, le binaire téléchargé remplace celui compilé sur place (même retour arrière s'il ne répond pas). Revenir en arrière : `echo sources > /etc/dashu/source && dashu-update`. Une fois validé, Rust et le code ne servent plus : `rm -rf /opt/rust /opt/dashu/src`.
+La première fois, sur une installation d'avant le 24 novembre 2026, le binaire téléchargé remplace celui compilé sur place (même retour arrière s'il ne répond pas). Revenir en arrière : `echo sources > /etc/dashu/source && dashu-update`. Une fois validé, Rust et le code ne servent plus : `rm -rf /opt/rust /opt/dashu/src`.
 
 ### 6. Supervision et accès d'un assistant
 

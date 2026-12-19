@@ -1,10 +1,10 @@
 # État de la v1
 
-Mis à jour le 7 décembre 2026, branche `v1`. Version en service sur le serveur : b1830f0 (Réglages en menus, lots 1 à 7), mise à jour par Rémi le 4 décembre 2026 ; avant, la dernière de `v1` (a8c6654, PR #105) ; le même jour, le connecteur claude.ai de dashu répond et propose les outils des dernières PR (dossiers, outils par espace). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
+Mis à jour le 19 décembre 2026, branche `v1`. La version en service sur l'instance de Rémi est la dernière de `v1` dont la CI est verte et que Rémi a validée (`dashu-update` ; les sections plus bas gardent les empreintes d'époque). Binaire téléchargé (mode `binaire`, canal `v1`) depuis le 24 novembre 2026. « Pas encore essayé » veut dire qu'il reste à s'en servir en vrai.
 
 **Façon de livrer, depuis le 4 décembre 2026** (demandé par Rémi) : plus de PR. Les commits vont directement sur `v1` ; la CI de `v1` ne publie le binaire du canal `v1` que si tout passe, puis Rémi lance `dashu-update`. Ce qui est sur `v1` est donc en service au premier `dashu-update` après une CI verte. La dernière PR est la #106.
 
-**En bref.** La v1 est terminée : **tous les critères d'acceptation sont vérifiés**, la plupart sur le serveur réel. dashu tourne sur le homelab, dans un conteneur LXC Debian du serveur Proxmox, joignable sur `https://app.dashu.dev` (tunnel Cloudflare) et sur le réseau Tailscale. Il sert au quotidien, sur ordinateur et sur iPhone (en app sur l'écran d'accueil). La CI GitHub tourne à chaque PR.
+**En bref.** La v1 est terminée : **tous les critères d'acceptation sont vérifiés**, la plupart sur le serveur réel. L'instance de Rémi tourne sur son homelab, dans un conteneur LXC Debian du serveur Proxmox, joignable sur `https://app.dashu.dev` (tunnel Cloudflare) et sur le réseau Tailscale. Il sert au quotidien, sur ordinateur et sur iPhone (en app sur l'écran d'accueil). La CI GitHub tourne à chaque PR.
 
 Une case cochée veut dire « vérifié », et la ligne dit où : sur le serveur réel, par les tests, ou les deux.
 

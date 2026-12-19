@@ -4,7 +4,7 @@ Nov 10, 2026 · @Rémi Moreau
 
 ## Contexte et objectifs
 
-dashu.dev est un espace de travail personnel tout-en-un, accessible en ligne, qui regroupe dans une seule interface les outils du quotidien pour trois usages : perso, école (BTS SIO SISR) et travail (alternance consultant ERP).
+dashu.dev est un espace de travail personnel tout-en-un, accessible en ligne, qui regroupe dans une seule interface, en modules qu'on allume ou non, les outils du quotidien pour trois cibles : les étudiants et alternants, les anciens étudiants qui gardent leur compte, et les particuliers qui séparent travail et vie perso. Les usages de départ (perso, école, travail) sont ceux de son auteur ; ils servent d'exemple, pas de limite.
 
 Objectifs de la v1 :
 
