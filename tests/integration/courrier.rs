@@ -190,6 +190,10 @@ async fn la_verification_part_avec_le_nom_de_l_ecole_et_le_lien() {
         corps.contains("commence toujours par http://localhost:3000/ "),
         "{corps}"
     );
+    assert!(
+        corps.contains("Le bouton passe d'abord par Brevo"),
+        "{corps}"
+    );
     assert!(corps.contains("24 heures"));
     assert!(!corps.contains("<img"));
     assert!(!corps.contains("rien n'est créé"));

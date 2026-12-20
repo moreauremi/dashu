@@ -216,6 +216,9 @@ mod tests {
             assert!(corps.contains("https://app.dashu.dev/inscription/confirmer?t=abc"));
             assert!(!corps.contains("rien n'est créé"));
         }
+        // Brevo réécrit le bouton, pas le lien en clair : le HTML le dit.
+        assert!(rendu.html.contains("Le bouton passe d'abord par Brevo"));
+        assert!(!rendu.texte.contains("Brevo"));
     }
 
     #[test]
