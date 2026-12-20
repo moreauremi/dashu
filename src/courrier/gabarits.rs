@@ -235,3 +235,52 @@ mod tests {
         assert!(!rendu.texte.contains("&#60;"));
     }
 }
+
+#[derive(Template)]
+#[template(path = "courrier/invitation.txt")]
+struct InvitationTexte<'a> {
+    invitant: &'a str,
+    court: &'a str,
+    lien: &'a str,
+    base: &'a str,
+    jusqu_au: &'a str,
+}
+
+#[derive(Template)]
+#[template(path = "courrier/invitation.html")]
+struct InvitationHtml<'a> {
+    objet: &'a str,
+    invitant: &'a str,
+    court: &'a str,
+    lien: &'a str,
+    base: &'a str,
+    jusqu_au: &'a str,
+}
+
+/// Le courriel d'invitation : qui invite (`invitant`, déjà nettoyé : voir
+/// `parrainage::presentation`), comment il se nomme en bref (`court`), le lien
+/// et sa date d'expiration (14 jours).
+pub fn invitation(base: &str, invitant: &str, court: &str, lien: &str, expire_le: i64) -> Rendu {
+    let objet = format!("{invitant} t'invite sur Survol");
+    let jusqu_au = quand(expire_le);
+    let texte = InvitationTexte {
+        invitant,
+        court,
+        lien,
+        base,
+        jusqu_au: &jusqu_au,
+    }
+    .render()
+    .expect("gabarit d'invitation (texte)");
+    let html = InvitationHtml {
+        objet: &objet,
+        invitant,
+        court,
+        lien,
+        base,
+        jusqu_au: &jusqu_au,
+    }
+    .render()
+    .expect("gabarit d'invitation (HTML)");
+    Rendu { objet, texte, html }
+}

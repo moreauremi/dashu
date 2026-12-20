@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block title %}Inviter quelqu'un · {{ crate::assets::APP_NAME }}{% endblock %}
+
+{% block content %}
+{#- Réglages › Inviter quelqu'un (src/parrainage.rs), pour tout compte. -#}
+<header class="page-head">
+  <div>
+    <nav class="crumbs" aria-label="Emplacement">
+      <a class="crumb" href="/settings">Réglages</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+    </nav>
+    <h1>Inviter quelqu'un</h1>
+  </div>
+</header>
+
+<div class="settings">
+  <section class="card" aria-labelledby="i-inviter">
+    <header class="card-head"><h2 id="i-inviter">Invite une personne par e-mail</h2></header>
+    <div class="card-body">
+      {% if let Some(motif) = ferme %}
+      <p>{{ motif }}</p>
+      {% else %}
+      <form class="stack form-narrow" method="post" action="/inviter">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <label class="field">
+          <span class="field-label">Adresse e-mail</span>
+          <input type="email" name="email" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" required aria-describedby="inviter-hint">
+          <span id="inviter-hint" class="hint">Elle reçoit un seul e-mail, avec un lien pour créer son compte Survol. Le lien marche une fois, pour cette adresse, pendant 14 jours. Tu peux inviter 5 personnes par jour.</span>
+        </label>
+        <div><button class="btn btn-primary" type="submit">Envoyer l'invitation</button></div>
+      </form>
+      <p class="muted">Pour des raisons de discrétion, la réponse est la même que la personne ait déjà un compte ou non.{% if en_attente > 0 %} Invitations en attente : {{ en_attente }}.{% endif %}</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

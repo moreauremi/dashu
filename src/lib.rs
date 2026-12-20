@@ -27,6 +27,7 @@ pub mod notes;
 pub mod oauth;
 pub mod onelife;
 pub mod organisations;
+pub mod parrainage;
 pub mod portfolio;
 pub mod profil;
 pub mod push;
@@ -333,6 +334,15 @@ pub fn build_router(state: AppState) -> Router {
             get(rejoindre::confirmer_page)
                 .post(rejoindre::confirmer)
                 .layer(rejoindre_limit()),
+        )
+        // Inscription par une invitation (voir `parrainage`)
+        .route(
+            "/invitation/confirmer",
+            get(parrainage::confirmer_page).merge(post(parrainage::confirmer).layer(login_limit())),
+        )
+        .route(
+            "/invitation/google",
+            post(parrainage::google).layer(login_limit()),
         )
         // Mot de passe oublié : un lien à usage unique par courriel
         .route(
@@ -719,6 +729,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/visite", post(settings::profile::visite_vue))
         .route("/profil/premiere", post(profil::premiere))
         .route("/ecole", get(ecole::page))
+        .route("/inviter", get(parrainage::page).post(parrainage::inviter))
         .route("/profil/photo/retirer", post(profil::retirer_photo))
         .route(
             "/settings/password",

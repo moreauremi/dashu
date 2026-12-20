@@ -160,6 +160,9 @@ async fn serve() -> anyhow::Result<()> {
             {
                 tracing::warn!("courrier : ménage impossible ({error})");
             }
+            if let Err(error) = dashu::parrainage::purger(&devices_pool, dashu::time::now()).await {
+                tracing::warn!("invitations : ménage impossible ({error})");
+            }
         }
     });
 

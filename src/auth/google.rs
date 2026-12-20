@@ -245,6 +245,15 @@ pub async fn callback(
         }
     };
 
+    // Invitation : le jeton gardé en session crée le compte si Google a
+    // vérifié l'adresse invitée (usage unique, retiré de la session quoi
+    // qu'il arrive).
+    if let Some(jeton) = session.remove::<String>(crate::parrainage::SESSION).await?
+        && let Err(error) =
+            crate::parrainage::inscrire_google(&state, &jeton, &identity.email, &identity.sub).await
+    {
+        tracing::warn!(error = %error, "invitation : compte Google non créé");
+    }
     // Inscription fermée : même refus qu'un mauvais mot de passe.
     if !state.is_allowed(&identity.email).await? {
         tracing::warn!("connexion Google refusée : email hors de ALLOWED_EMAILS");

@@ -102,6 +102,10 @@
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
+      {#- Pour soi seulement (Compte), et rien tant que personne n'a accepté. -#}
+      {% if parraines > 0 %}
+      <p class="muted" id="parraines">Tu as parrainé {{ parraines }} personne{% if parraines > 1 %}s{% endif %}.</p>
+      {% endif %}
     </div>
   </section>
 

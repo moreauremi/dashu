@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>{{ objet }}</title></head>
+<body style="margin:0;padding:24px;font-family:Arial,Helvetica,sans-serif;font-size:16px;line-height:1.5;color:#1a1a1a;">
+<p>Bonjour,</p>
+<p>{{ invitant }} t'invite sur Survol, un espace de travail tout-en-un : tes notes, tes tâches, ton emploi du temps et tes fichiers au même endroit.</p>
+<p>Pour créer ton compte :</p>
+<p><a href="{{ lien }}" style="display:inline-block;padding:10px 18px;background:#1a1a1a;color:#ffffff;text-decoration:none;border-radius:6px;">Créer mon compte</a></p>
+<p>Si le bouton ne marche pas, copie ce lien dans ton navigateur :<br>{{ lien }}</p>
+<p>Ce lien est personnel et ne fonctionne qu'une fois, jusqu'au {{ jusqu_au }} (14 jours). Le bouton passe d'abord par Brevo, notre service d'envoi. Si tu as un doute, copie plutôt le lien ci-dessus : il commence toujours par {{ base }}/ . Survol ne te demandera jamais ton mot de passe par e-mail.</p>
+<p>Tu reçois ce message une seule fois parce que {{ court }} a saisi ton adresse. Sans réponse, elle est effacée dans 14 jours.</p>
+<p>Qui peut accéder à quoi dans ton compte : <a href="{{ base }}/confidentialite">{{ base }}/confidentialite</a></p>
+<p style="color:#666666;font-size:14px;">Survol : message automatique, merci de ne pas répondre.</p>
+</body>
+</html>

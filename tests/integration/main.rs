@@ -65,6 +65,7 @@ mod outil_1life_audit;
 mod outil_1life_clients;
 mod outils_par_espace;
 mod parcours;
+mod parrainage;
 mod partage;
 mod portfolio;
 mod preview;

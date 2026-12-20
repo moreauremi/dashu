@@ -16,6 +16,16 @@
       </a>
     </li>
     {% endfor %}
+    <li>
+      <a href="/inviter">
+        <span class="settings-menu-icon" aria-hidden="true">{{ crate::assets::icon("users")|safe }}</span>
+        <span class="settings-menu-text">
+          <span class="settings-menu-label">Inviter quelqu'un</span>
+          <span class="settings-menu-hint">Un lien d'inscription par e-mail</span>
+        </span>
+        <span class="settings-menu-chevron" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+      </a>
+    </li>
     {% if ecole %}
     {#- Administrateur d'une école seulement (src/ecole.rs). -#}
     <li>
