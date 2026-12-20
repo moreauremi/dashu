@@ -122,6 +122,9 @@
   <div class="scrim" data-nav-close></div>
 
   <main id="main" class="main" tabindex="-1">
+    {% if shell.lecture_seule %}
+    <p class="ro-banner" role="status">{{ crate::essai::MESSAGE }} <a href="/settings/donnees/export.zip" hx-boost="false" download>Exporter mes données</a></p>
+    {% endif %}
     {% if let Some(flash) = shell.flash %}
     <p class="toast toast-{{ flash.kind }}" role="status" data-toast>{{ flash.text }}{% if let Some((href, label)) = flash.link %} <a href="{{ href }}">{{ label }}</a>{% endif %}</p>
     {% endif %}

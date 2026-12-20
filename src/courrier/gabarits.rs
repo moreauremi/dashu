@@ -261,7 +261,9 @@ struct InvitationHtml<'a> {
 /// `parrainage::presentation`), comment il se nomme en bref (`court`), le lien
 /// et sa date d'expiration (14 jours).
 pub fn invitation(base: &str, invitant: &str, court: &str, lien: &str, expire_le: i64) -> Rendu {
-    let objet = format!("{invitant} t'invite sur Survol");
+    // Objet fixe : le nom de l'invitant est un texte libre d'un tiers, qui
+    // ne doit pas servir à écrire un message d'hameçonnage dans l'objet.
+    let objet = "Une invitation à rejoindre Survol".to_string();
     let jusqu_au = quand(expire_le);
     let texte = InvitationTexte {
         invitant,

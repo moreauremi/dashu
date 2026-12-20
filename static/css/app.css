@@ -10818,3 +10818,18 @@ ol.month-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Essai fini : le compte est en lecture seule (src/essai.rs). */
+.ro-banner {
+  margin: 0 0 16px;
+  padding: 10px 16px;
+  border: 1px solid color-mix(in oklab, var(--warn) 45%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--warn) 10%, var(--surface));
+  color: var(--text);
+  font-size: 14px;
+}
+
+.ro-banner a {
+  text-decoration: underline;
+}

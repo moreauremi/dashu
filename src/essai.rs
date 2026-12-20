@@ -1,0 +1,97 @@
+//! L'essai d'un compte né d'une invitation (`parrainage`) : 30 jours, puis
+//! lecture seule jusqu'à l'abonnement (le paiement n'existe pas encore).
+//!
+//! `users.essai_jusqu_au` : vide pour tout autre compte (ceux d'avant, ceux
+//! d'une école), qui ne sont donc jamais touchés. Passée cette date, **toute
+//! écriture est refusée côté serveur** : pour le site, c'est `Ctx` (méthodes
+//! autres que `GET` et `HEAD`, sauf [`ecriture_permise`]) ; pour l'API et le
+//! connecteur, `ApiUser` ; pour les notes en direct (un `GET`), leur page.
+//! L'export, la suppression du compte, le mot de passe et le profil restent
+//! ouverts ; rien n'est supprimé.
+
+use sqlx::SqlitePool;
+
+/// Durée de l'essai gratuit.
+pub const JOURS: i64 = 30;
+/// Ce que dit le refus, et le bandeau.
+pub const MESSAGE: &str =
+    "Ton essai est terminé : ton compte est en lecture seule. Tu peux exporter tes données.";
+/// Ce que dit un compte en essai qui tente d'inviter.
+pub const SANS_INVITATION: &str = "Tu pourras inviter quelqu'un une fois abonné.";
+
+/// La fin de l'essai du compte, ou `None` (compte sans essai).
+pub async fn fin(db: &SqlitePool, user: i64) -> sqlx::Result<Option<i64>> {
+    sqlx::query_scalar("SELECT essai_jusqu_au FROM users WHERE id = ?")
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
+/// L'essai est fini à cet instant.
+pub fn termine(fin: Option<i64>, now: i64) -> bool {
+    fin.is_some_and(|fin| fin <= now)
+}
+
+/// Les écritures qu'un compte en lecture seule garde (par chemin, sans le
+/// préfixe d'espace) : changer d'espace affiché, la visite, le profil, la
+/// photo, le mot de passe, les appareils, l'apparence, et supprimer son
+/// compte. Tout le reste d'une écriture est refusé.
+pub fn ecriture_permise(chemin: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "/space",
+        "/visite",
+        "/profile/avatar",
+        "/settings/avatar",
+        "/settings/avatar/delete",
+        "/settings/profile",
+        "/settings/password",
+        "/settings/donnees/supprimer",
+        "/settings/display",
+        "/settings/theme",
+        "/settings/size",
+        "/settings/sidebar",
+        "/settings/tabs",
+    ];
+    const PREFIXES: &[&str] = &["/profil/", "/settings/profil/", "/settings/sessions/"];
+    EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_essai_est_fini_a_la_date_exacte_et_jamais_sans_date() {
+        assert!(!termine(None, 10));
+        assert!(!termine(Some(11), 10));
+        assert!(termine(Some(10), 10));
+        assert!(termine(Some(1), 10));
+    }
+
+    #[test]
+    fn seules_les_ecritures_du_compte_restent_permises() {
+        for ok in [
+            "/space",
+            "/settings/password",
+            "/settings/profil/nom",
+            "/settings/sessions/3/revoke",
+            "/settings/donnees/supprimer",
+        ] {
+            assert!(ecriture_permise(ok), "{ok}");
+        }
+        for non in [
+            "/notes",
+            "/tasks",
+            "/settings/spaces",
+            "/settings/trash/empty",
+            "/inviter",
+            "/settings/modules/files",
+            "/settings/donnees/corbeille",
+            "/files/upload",
+            "/profil",
+            "/settings/profile/x",
+        ] {
+            assert!(!ecriture_permise(non), "{non}");
+        }
+    }
+}

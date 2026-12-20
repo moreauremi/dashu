@@ -111,7 +111,7 @@ async fn l_envoi_part_vers_la_bonne_adresse_avec_le_lien() {
     );
     assert!(
         corps.contains(
-            "Tu reçois ce message une seule fois parce que @alice.m a saisi ton adresse. Sans réponse, elle est effacée dans 14 jours."
+            "Tu reçois ce message parce que @alice.m a saisi ton adresse. Sans réponse, elle est effacée dans 14 jours."
         ),
         "{corps}"
     );
@@ -379,9 +379,18 @@ async fn jamais_deux_invitations_a_la_meme_adresse_en_14_jours() {
     assert!(inviter(&mut alice, NOUVEAU).await.body.contains(NEUTRE));
     attendre(&banc.faux, 1).await;
     pas_plus_de(&banc.faux, 1).await;
+    // Une seule vraie adresse ; les deux autres demandes ont laissé un leurre.
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM invitations WHERE email != ''"
+        )
+        .await,
+        1
+    );
     assert_eq!(
         nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
-        1
+        3
     );
 
     // Passés les 14 jours (la ligne est expirée), on peut réinviter.
@@ -406,7 +415,7 @@ async fn une_adresse_deja_inscrite_recoit_la_meme_reponse_et_aucun_courriel() {
     let nouvelle = inviter(&mut alice, NOUVEAU).await;
     // Aucune des deux ne dit autre chose que le message neutre.
     assert!(!inscrite.body.contains("alert-error") && !nouvelle.body.contains("alert-error"));
-    // Un seul courriel (NOUVEAU), aucune ligne pour BOB.
+    // Un seul courriel (NOUVEAU) ; pour BOB, un leurre sans adresse.
     let messages = attendre(&banc.faux, 1).await;
     pas_plus_de(&banc.faux, 1).await;
     assert_eq!(messages[0].a, vec![NOUVEAU.to_string()]);
@@ -417,6 +426,14 @@ async fn une_adresse_deja_inscrite_recoit_la_meme_reponse_et_aucun_courriel() {
         )
         .await,
         0
+    );
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM invitations WHERE email = ''"
+        )
+        .await,
+        1
     );
     // Une adresse invalide se dit : elle ne dépend pas de ce que sait le serveur.
     let page = inviter(&mut alice, "pas une adresse").await;
@@ -510,4 +527,295 @@ async fn une_liste_d_adresses_fixee_par_l_environnement_ferme_les_invitations() 
     alice.post("/inviter", &[("email", NOUVEAU)]).await;
     pas_plus_de(&faux, 0).await;
     assert_eq!(nombre(&app, "SELECT COUNT(*) FROM invitations").await, 0);
+}
+
+/// « Invitations en attente : N », tel que la page le dit (0 si absent).
+fn en_attente(page: &TestResponse) -> i64 {
+    page.body
+        .split("Invitations en attente : ")
+        .nth(1)
+        .and_then(|reste| reste.split('.').next())
+        .map_or(0, |n| n.parse().unwrap())
+}
+
+#[tokio::test]
+async fn le_compteur_en_attente_ne_dit_pas_si_l_adresse_est_inscrite() {
+    // Deux comptes qui font la même chose avec une adresse inscrite (Bob) ou
+    // une adresse libre : même compteur, même plafond, même réponse.
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let page = inviter(&mut alice, BOB).await;
+    assert!(page.body.contains(NEUTRE));
+    assert_eq!(en_attente(&page), 1);
+    let page = inviter(&mut alice, NOUVEAU).await;
+    assert_eq!(en_attente(&page), 2);
+    // Une adresse déjà invitée : le compteur monte aussi.
+    let page = inviter(&mut alice, NOUVEAU).await;
+    assert_eq!(en_attente(&page), 3);
+    // Le plafond du jour se décompte de la même façon : 2 de plus, puis refus.
+    inviter(&mut alice, BOB).await;
+    inviter(&mut alice, "a@perso.test").await;
+    let page = inviter(&mut alice, "b@perso.test").await;
+    assert!(texte(&page).contains("Tu as déjà lancé 5 invitations aujourd'hui"));
+    attendre(&banc.faux, 2).await;
+    pas_plus_de(&banc.faux, 2).await;
+}
+
+#[tokio::test]
+async fn l_adresse_d_une_ecole_n_est_pas_invitee() {
+    let banc = banc().await;
+    sqlx::query("INSERT INTO organisations (id, nom, created_at) VALUES (9, 'Lycée test', 0)")
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO organisation_domaines VALUES (9, 'lycee.test')")
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let page = inviter(&mut alice, "Eleve@Lycee.test").await;
+    // Même réponse qu'une adresse libre, rien ne part, le compteur monte.
+    assert!(page.body.contains(NEUTRE), "{}", page.body);
+    assert_eq!(en_attente(&page), 1);
+    pas_plus_de(&banc.faux, 0).await;
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM invitations WHERE email != ''"
+        )
+        .await,
+        0
+    );
+    // Une invitation lancée avant que le domaine soit celui d'une école ne
+    // crée pas de compte personnel (il bloquerait /rejoindre et Microsoft).
+    inviter(&mut alice, "autre@college.test").await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    sqlx::query("INSERT INTO organisation_domaines VALUES (9, 'college.test')")
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        confirmer(&mut banc.app.client(), &jeton, &BONS)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM users WHERE email = 'autre@college.test'"
+        )
+        .await,
+        0
+    );
+}
+
+/// Un compte né d'une invitation, connecté, et son jeton d'API.
+async fn filleul(banc: &Banc) -> (Client, String) {
+    let mut alice = banc.app.logged_in(ALICE).await;
+    inviter(&mut alice, NOUVEAU).await;
+    let jeton = jeton_du(&attendre(&banc.faux, 1).await[0]);
+    let mut filleul = banc.app.client();
+    let reponse = confirmer(&mut filleul, &jeton, &BONS).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    filleul.get("/settings/connexions").await;
+    let api = crate::mcp::create_token(&mut filleul, "essai").await;
+    (filleul, api)
+}
+
+async fn finir_l_essai(banc: &Banc) {
+    sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE email = ?")
+        .bind(dashu::time::now() - 1)
+        .bind(NOUVEAU)
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn l_essai_dure_30_jours_et_ne_touche_que_les_comptes_invites() {
+    let banc = banc().await;
+    let (mut filleul, _) = filleul(&banc).await;
+    let now = dashu::time::now();
+    let fin: i64 = sqlx::query_scalar("SELECT essai_jusqu_au FROM users WHERE email = ?")
+        .bind(NOUVEAU)
+        .fetch_one(&banc.app.state.db)
+        .await
+        .unwrap();
+    assert!((fin - now - 30 * 86_400).abs() < 60, "{fin} {now}");
+    // 2 Go, comme tout le monde ; en cours d'essai, on écrit et pas de bandeau.
+    let page = filleul.get("/files").await.body;
+    assert!(page.contains("0 o / 2 Go"), "{page}");
+    assert!(!page.contains("lecture seule"));
+    assert_eq!(
+        filleul.post("/notes", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+    // Les comptes d'avant n'ont pas de date d'essai.
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM users WHERE essai_jusqu_au IS NOT NULL"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn un_compte_en_essai_n_invite_pas_et_la_reponse_ne_depend_pas_de_l_adresse() {
+    let banc = banc().await;
+    let (mut filleul, _) = filleul(&banc).await;
+    let page = filleul.get("/inviter").await;
+    assert!(
+        texte(&page).contains("Tu pourras inviter quelqu'un une fois abonné."),
+        "{}",
+        page.body
+    );
+    assert!(!page.body.contains("Envoyer l'invitation"));
+    // Inscrite ou libre : le même refus, rien n'est écrit, rien ne part.
+    for adresse in [ALICE, "libre@perso.test"] {
+        let page = inviter(&mut filleul, adresse).await;
+        assert!(
+            texte(&page).contains("Tu pourras inviter quelqu'un une fois abonné."),
+            "{adresse}"
+        );
+    }
+    assert_eq!(
+        nombre(&banc.app, "SELECT COUNT(*) FROM invitations").await,
+        0
+    );
+    pas_plus_de(&banc.faux, 1).await;
+}
+
+#[tokio::test]
+async fn l_essai_fini_le_compte_est_en_lecture_seule_mais_l_export_reste() {
+    let banc = banc().await;
+    let (mut filleul, api) = filleul(&banc).await;
+    // Avant la fin : une note et une tâche s'écrivent.
+    assert_eq!(
+        filleul.post("/notes", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        filleul.post("/tasks", &[("title", "Avant")]).await.status,
+        StatusCode::OK
+    );
+    finir_l_essai(&banc).await;
+
+    // Le bandeau, sur toute page.
+    let page = filleul.get("/").await;
+    assert!(
+        page.body.contains(
+            "Ton essai est terminé : ton compte est en lecture seule. Tu peux exporter tes données."
+        ),
+        "{}",
+        page.body
+    );
+    // Lire reste possible.
+    assert_eq!(filleul.get("/notes").await.status, StatusCode::OK);
+    // Toute écriture est refusée côté serveur : site, API, connecteur.
+    let avant = nombre(&banc.app, "SELECT COUNT(*) FROM notes").await;
+    for (chemin, champs) in [
+        ("/notes", vec![]),
+        ("/tasks", vec![("title", "Après")]),
+        ("/inviter", vec![("email", "x@perso.test")]),
+        ("/settings/spaces", vec![("name", "Autre")]),
+    ] {
+        let reponse = filleul.post(chemin, &champs).await;
+        assert_eq!(reponse.status, StatusCode::FORBIDDEN, "{chemin}");
+        assert!(reponse.body.contains("lecture seule"), "{chemin}");
+    }
+    assert_eq!(nombre(&banc.app, "SELECT COUNT(*) FROM notes").await, avant);
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM tasks WHERE title = 'Après'"
+        )
+        .await,
+        0
+    );
+    let (statut, corps) = banc
+        .app
+        .api(
+            axum::http::Method::POST,
+            "/api/v1/tasks",
+            Some(serde_json::json!({"title": "Par l'API", "space": "perso"})),
+            Some(&api),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::FORBIDDEN, "{corps}");
+    let (statut, _) = banc
+        .app
+        .api(axum::http::Method::GET, "/api/v1/tasks", None, Some(&api))
+        .await;
+    assert_eq!(statut, StatusCode::OK);
+    let outil = crate::mcp::call(
+        &banc.app,
+        &api,
+        "creer_tache",
+        serde_json::json!({"title": "Par le connecteur", "space": "perso"}),
+    )
+    .await;
+    assert_eq!(outil["isError"], true, "{outil}");
+    assert!(
+        outil["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("lecture seule")
+    );
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM tasks WHERE title LIKE 'Par l%'"
+        )
+        .await,
+        0
+    );
+    let lecture = crate::mcp::call(&banc.app, &api, "lister_taches", serde_json::json!({})).await;
+    assert_eq!(lecture["isError"], false, "{lecture}");
+
+    // L'export, le mot de passe et la suppression du compte restent ouverts.
+    assert_eq!(
+        filleul.get("/settings/donnees/export.zip").await.status,
+        StatusCode::OK
+    );
+    let mdp = filleul
+        .post(
+            "/settings/password",
+            &[
+                ("current", MDP),
+                ("password", "un autre mot de passe long"),
+                ("password2", "un autre mot de passe long"),
+            ],
+        )
+        .await;
+    assert_ne!(mdp.status, StatusCode::FORBIDDEN, "{}", mdp.body);
+    // Rien n'a été supprimé.
+    assert_eq!(
+        nombre(
+            &banc.app,
+            "SELECT COUNT(*) FROM users WHERE email = 'nouvelle.personne@perso.test'"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn les_comptes_existants_ne_sont_jamais_en_lecture_seule() {
+    let banc = banc().await;
+    let mut alice = banc.app.logged_in(ALICE).await;
+    let page = alice.get("/").await;
+    assert!(!page.body.contains("lecture seule"));
+    assert_eq!(
+        alice.post("/notes", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
+    // Même une date d'essai passée posée ailleurs ne touche que son compte.
+    finir_l_essai(&banc).await;
+    assert_eq!(
+        alice.post("/notes", &[]).await.status,
+        StatusCode::SEE_OTHER
+    );
 }

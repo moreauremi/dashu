@@ -1115,6 +1115,15 @@ fn to_value<T: serde::Serialize>(value: T) -> Result<Value, ApiError> {
 /// erreur du protocole : Claude lit le message et peut corriger.
 pub async fn call(state: &AppState, user: &ApiUser, name: &str, arguments: Value) -> Value {
     if memoire_outil(name).is_some() {
+        // Essai fini : la mémoire se lit, elle ne s'écrit plus.
+        if user.lecture_seule
+            && !matches!(
+                name,
+                "memoire_chercher" | "memoire_lire" | "memoire_contexte"
+            )
+        {
+            return failure(crate::essai::MESSAGE);
+        }
         return memoire_appel(state, user.id, name, arguments).await;
     }
     match run(state, user, name, arguments).await {
@@ -1131,6 +1140,10 @@ async fn run(
 ) -> Result<Value, ApiError> {
     if let Some(module) = module(name) {
         user.open(module)?;
+    }
+    // Essai fini : seuls les outils qui ne changent rien.
+    if TOOLS.iter().any(|t| t.name == name && t.kind != Kind::Read) {
+        user.ecriture()?;
     }
     match name {
         "lister_espaces" => to_value(api::spaces_out(user)),

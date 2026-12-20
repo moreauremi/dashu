@@ -33,7 +33,7 @@ pub fn negotiate(asked: Option<&str>) -> &'static str {
 }
 
 /// Nature d'un outil, traduite en annotations MCP.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// Ne change rien.
     Read,

@@ -15,6 +15,7 @@ pub mod db;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod ecole;
+pub mod essai;
 pub mod export;
 pub mod files;
 pub mod folders;

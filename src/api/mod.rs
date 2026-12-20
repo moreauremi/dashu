@@ -26,7 +26,7 @@ use std::collections::HashMap;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{FromRequestParts, Path, Query, Request, State};
 use axum::http::request::Parts;
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, header};
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -172,6 +172,7 @@ impl From<AppError> for ApiError {
         match error {
             AppError::NotFound => Self::new(StatusCode::NOT_FOUND, "introuvable"),
             AppError::Forbidden => Self::new(StatusCode::FORBIDDEN, "action refusée"),
+            AppError::LectureSeule => Self::new(StatusCode::FORBIDDEN, crate::essai::MESSAGE),
             AppError::BadRequest(message) => Self::bad_request(message),
             AppError::TooLarge(message) => Self::new(StatusCode::PAYLOAD_TOO_LARGE, message),
             AppError::Unavailable(message) => Self::new(StatusCode::SERVICE_UNAVAILABLE, message),
@@ -234,6 +235,8 @@ pub struct ApiUser {
     pub via: String,
     /// Modules que le compte a coupés (Réglages › Modules, `registry::cut`).
     cut: Vec<&'static str>,
+    /// Essai fini (`essai`) : aucune écriture, par l'API comme par le connecteur.
+    pub(crate) lecture_seule: bool,
 }
 
 impl ApiUser {
@@ -245,6 +248,14 @@ impl ApiUser {
                 StatusCode::NOT_FOUND,
                 "module coupé pour ce compte (Réglages › Modules)",
             ));
+        }
+        Ok(())
+    }
+
+    /// Refuse (403) une écriture d'un compte dont l'essai est fini (`essai`).
+    pub(crate) fn ecriture(&self) -> ApiResult<()> {
+        if self.lecture_seule {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, crate::essai::MESSAGE));
         }
         Ok(())
     }
@@ -325,6 +336,9 @@ impl FromRequestParts<AppState> for ApiUser {
         // de la couche HTTP ; ni le chemin réel, ni le nom du jeton, ni le contenu.
         tracing::info!(user = id, "appel d'API");
         let user = Self::load(state, id, via).await?;
+        if !matches!(parts.method, Method::GET | Method::HEAD) {
+            user.ecriture()?;
+        }
         // Les routes d'un module coupé n'existent pas (même règle que les pages).
         if let Some(module) = registry::module_of_path(parts.uri.path()) {
             user.open(module)?;
@@ -355,11 +369,14 @@ impl ApiUser {
             spaces = spaces::list(&state.db, id).await?;
         }
         let cut = registry::cut(&state.db, id).await?;
+        let lecture_seule =
+            crate::essai::termine(crate::essai::fin(&state.db, id).await?, crate::time::now());
         Ok(Self {
             id,
             spaces,
             via,
             cut,
+            lecture_seule,
         })
     }
 

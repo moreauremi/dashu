@@ -16,6 +16,8 @@ use axum::response::{Html, IntoResponse, Response};
 pub enum AppError {
     NotFound,
     Forbidden,
+    /// Écriture refusée à un compte dont l'essai est fini (`essai`).
+    LectureSeule,
     BadRequest(String),
     /// Envoi plus gros que la limite (413), avec le message à afficher.
     TooLarge(String),
@@ -52,6 +54,7 @@ impl IntoResponse for AppError {
                 StatusCode::FORBIDDEN,
                 "Action refusée : la page a expiré. Recharge-la et réessaie.".to_string(),
             ),
+            Self::LectureSeule => (StatusCode::FORBIDDEN, crate::essai::MESSAGE.to_string()),
             Self::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             Self::TooLarge(message) => (StatusCode::PAYLOAD_TOO_LARGE, message),
             Self::Unavailable(message) => (StatusCode::SERVICE_UNAVAILABLE, message),

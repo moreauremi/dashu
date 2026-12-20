@@ -159,6 +159,9 @@ pub struct Ctx {
     pub active: Space,
     pub csrf: String,
     pub session: Session,
+    /// Fin de l'essai d'un compte né d'une invitation (`essai`), et si elle est passée.
+    pub essai: Option<i64>,
+    pub lecture_seule: bool,
     /// Chemin + query de la requête, pour y revenir après un changement d'espace.
     pub path: String,
     /// Chargement complet de la page (adresse tapée, rechargement, ouverture
@@ -219,6 +222,8 @@ pub struct Shell {
     /// Début des adresses de l'espace actif : `/e/ecole`.
     pub base: String,
     /// Conversions en cours : l'indicateur de la barre latérale.
+    /// Essai fini : le bandeau « lecture seule ».
+    pub lecture_seule: bool,
     pub jobs_active: i64,
     /// Lien de l'indicateur : l'onglet Outils, ou les fichiers de l'espace
     /// de la conversion (voir `tools::jobs_link`).
@@ -273,6 +278,7 @@ impl Ctx {
             note_width: self.user.note_width.clone(),
             note_font: self.user.note_font.clone(),
             spellcheck: self.user.spellcheck,
+            lecture_seule: self.lecture_seule,
             jobs_active: self.jobs.0,
             jobs_href: crate::tools::jobs_link(self.jobs.1, self.jobs.2, &self.all_spaces()),
         })
@@ -457,6 +463,19 @@ impl FromRequestParts<AppState> for Ctx {
                 return Err(login_redirect(parts));
             }
         };
+
+        // Essai fini (compte né d'une invitation) : lecture seule. Une
+        // écriture est refusée ici, pour tout le site, sauf celles du compte.
+        let essai = crate::essai::fin(&state.db, user.id)
+            .await
+            .map_err(|e| internal(e.into()))?;
+        let lecture_seule = crate::essai::termine(essai, crate::time::now());
+        if lecture_seule
+            && !matches!(parts.method, Method::GET | Method::HEAD)
+            && !crate::essai::ecriture_permise(parts.uri.path())
+        {
+            return Err(AppError::LectureSeule.into_response());
+        }
 
         // « Microsoft seul » (0056) : une session qui n'a pas été ouverte par
         // Microsoft ne vaut rien pour un compte lié ; un compte pas encore
@@ -657,6 +676,8 @@ impl FromRequestParts<AppState> for Ctx {
             jobs,
             tools,
             profil_avant_visite,
+            essai,
+            lecture_seule,
         })
     }
 }
