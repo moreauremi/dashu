@@ -597,12 +597,7 @@ pub(crate) async fn link_create(
     duration: &str,
 ) -> ApiResult<LinkOut> {
     let created = share::create_link(state, user.id, id, duration).await?;
-    tracing::info!(
-        user = user.id,
-        via = user.via,
-        file = id,
-        "lien de partage créé"
-    );
+    tracing::info!(user = user.id, file = id, "lien de partage créé");
     Ok(LinkOut {
         id: created.id,
         url: Some(created.url),
@@ -869,12 +864,6 @@ pub(crate) async fn trash_restore(
     let kind = Kind::from_key(kind)
         .ok_or_else(|| ApiError::bad_request("kind : note, fichier, dossier ou espace"))?;
     let name = trash::restore(db, user.id, kind, id).await?.name;
-    tracing::info!(
-        user = user.id,
-        via = user.via,
-        kind = kind.key(),
-        id,
-        "restauré"
-    );
+    tracing::info!(user = user.id, kind = kind.key(), id, "restauré");
     Ok(json!({ "restored": name, "kind": kind.key(), "id": id }))
 }

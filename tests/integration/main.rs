@@ -37,6 +37,7 @@ mod instance;
 mod isolation;
 mod jetons;
 mod journal;
+mod journaux;
 mod mcp;
 mod memoire_bout_en_bout;
 mod memoire_dashu;

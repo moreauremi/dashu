@@ -160,12 +160,7 @@ pub async fn note(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    tracing::info!(
-        user = who.user,
-        via = who.via,
-        note = id,
-        "note mise dans la corbeille"
-    );
+    tracing::info!(user = who.user, note = id, "note mise dans la corbeille");
     Ok(())
 }
 
@@ -207,12 +202,7 @@ pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    tracing::info!(
-        user = who.user,
-        via = who.via,
-        file = id,
-        "fichier mis dans la corbeille"
-    );
+    tracing::info!(user = who.user, file = id, "fichier mis dans la corbeille");
     Ok(())
 }
 
@@ -305,7 +295,6 @@ pub async fn folder(db: &SqlitePool, who: Who<'_>, folder: &Folder) -> AppResult
     tx.commit().await?;
     tracing::info!(
         user = who.user,
-        via = who.via,
         folder = folder.id,
         "dossier mis dans la corbeille"
     );
@@ -358,7 +347,6 @@ pub async fn space(db: &SqlitePool, who: Who<'_>, space_id: i64) -> AppResult<()
     tx.commit().await?;
     tracing::info!(
         user = who.user,
-        via = who.via,
         space = space_id,
         "espace mis dans la corbeille"
     );

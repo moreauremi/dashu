@@ -212,12 +212,7 @@ pub(crate) async fn event_delete(state: &AppState, user: &ApiUser, id: i64) -> A
     events::remove(state, user.id, id)
         .await
         .map_err(|_| ApiError::not_found("événement"))?;
-    tracing::info!(
-        user = user.id,
-        via = user.via,
-        event = id,
-        "événement supprimé"
-    );
+    tracing::info!(user = user.id, event = id, "événement supprimé");
     Ok(())
 }
 
@@ -297,12 +292,7 @@ pub(crate) async fn source_add(
         crate::settings::add_source(&state.db, user.id, space, &source.name, &source.url)
             .await?
             .map_err(ApiError::bad_request)?;
-    tracing::info!(
-        user = user.id,
-        via = user.via,
-        source = id,
-        "agenda iCal ajouté"
-    );
+    tracing::info!(user = user.id, source = id, "agenda iCal ajouté");
     let background = state.clone();
     tokio::spawn(async move {
         let _ = sync::sync_source(&background, id, &url).await;

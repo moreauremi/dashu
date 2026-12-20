@@ -304,14 +304,17 @@ impl Memoire {
             match response.chunk().await {
                 Ok(Some(chunk)) => {
                     if bytes.len() + chunk.len() > max {
-                        tracing::warn!(chemin = path, "mémoire : réponse trop grosse");
+                        tracing::warn!(
+                            chemin = chemin_journal(path),
+                            "mémoire : réponse trop grosse"
+                        );
                         return Err(MemoireError::Unreachable);
                     }
                     bytes.extend_from_slice(&chunk);
                 }
                 Ok(None) => break,
                 Err(error) => {
-                    tracing::warn!(chemin = path, erreur = %error.without_url(), "mémoire : réponse coupée");
+                    tracing::warn!(chemin = chemin_journal(path), erreur = %error.without_url(), "mémoire : réponse coupée");
                     return Err(MemoireError::Unreachable);
                 }
             }
@@ -342,20 +345,23 @@ impl Memoire {
             .await
             .map_err(|error| {
                 // L'erreur de reqwest ne contient que l'adresse (sans jeton).
-                tracing::warn!(chemin = path, erreur = %error.without_url(), "mémoire : service injoignable");
+                tracing::warn!(chemin = chemin_journal(path), erreur = %error.without_url(), "mémoire : service injoignable");
                 MemoireError::Unreachable
             })?;
         let status = response.status();
         if status.is_redirection() {
             tracing::warn!(
-                chemin = path,
+                chemin = chemin_journal(path),
                 status = status.as_u16(),
                 "mémoire : redirection refusée"
             );
             return Err(MemoireError::Unreachable);
         }
         if response.content_length().is_some_and(|n| n > max as u64) {
-            tracing::warn!(chemin = path, "mémoire : réponse trop grosse");
+            tracing::warn!(
+                chemin = chemin_journal(path),
+                "mémoire : réponse trop grosse"
+            );
             return Err(MemoireError::Unreachable);
         }
         let content_type = response
@@ -371,7 +377,7 @@ impl Memoire {
             return Err(MemoireError::NotFound);
         }
         tracing::info!(
-            chemin = path,
+            chemin = chemin_journal(path),
             status = status.as_u16(),
             "mémoire : refus du service"
         );
@@ -390,7 +396,7 @@ impl Memoire {
             .get(path, query, self.timeout, 16 * 1024 * 1024)
             .await?;
         serde_json::from_slice(&bytes).map_err(|error| {
-            tracing::warn!(chemin = path, %error, "mémoire : réponse illisible");
+            tracing::warn!(chemin = chemin_journal(path), erreur = ?error.classify(), "mémoire : réponse illisible");
             MemoireError::Unreachable
         })
     }
@@ -636,6 +642,14 @@ fn default_message(status: StatusCode) -> String {
     }
 }
 
+/// Le chemin pour les journaux, sans ce qui suit `/api/<route>` : le slug
+/// d'une note ou le nom d'un run peut porter un titre.
+fn chemin_journal(path: &str) -> &str {
+    path.match_indices('/')
+        .nth(2)
+        .map_or(path, |(i, _)| &path[..i])
+}
+
 fn invalid() -> MemoireError {
     MemoireError::NotFound
 }
@@ -711,6 +725,14 @@ fn run_path(id: &str) -> Result<&str, MemoireError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chemin_des_journaux_sans_slug() {
+        assert_eq!(chemin_journal("/api/notes/profil-remi"), "/api/notes");
+        assert_eq!(chemin_journal("/api/runs/2026-12-08/101500-x"), "/api/runs");
+        assert_eq!(chemin_journal("/api/graphe"), "/api/graphe");
+        assert_eq!(chemin_journal("/api/vault.zip"), "/api/vault.zip");
+    }
 
     #[test]
     fn morceaux_d_adresse() {

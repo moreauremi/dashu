@@ -134,7 +134,6 @@ pub(crate) async fn start(
     let job = tools::queue(state, user.id, id, to, pages).await?;
     tracing::info!(
         user = user.id,
-        via = user.via,
         file = id,
         to = to.key(),
         "conversion lancée"

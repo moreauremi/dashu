@@ -12,7 +12,7 @@
 //! Aucune route ici : les pages qui s'en servent (`/rejoindre`…) sont dans
 //! `crate::rejoindre`. Le jeton en clair n'existe que dans le lien du message, en mémoire
 //! le temps de l'envoi : ni la base ni les journaux ne le voient, et les
-//! journaux ne portent jamais une adresse (un hachage court, au plus).
+//! journaux ne portent jamais une adresse, ni son empreinte.
 
 pub mod gabarits;
 pub mod jetons;
@@ -308,7 +308,6 @@ impl Courrier {
         let Ok(to) = a.parse::<lettre::Address>() else {
             return (0, Err(Echec::Invalide));
         };
-        let court = &empreinte(a)[..8];
         let mut essais = 0u8;
         loop {
             if let Some(code) = self.arret() {
@@ -333,7 +332,7 @@ impl Courrier {
                 .status()
                 .map_or_else(|| "reseau".to_string(), |code| code.to_string());
             // Le texte du relais peut citer l'adresse : on n'en garde que le code.
-            tracing::warn!(code, hote = %reglages.hote, destinataire = court, essai = essais, "courrier : échec d'envoi");
+            tracing::warn!(code, hote = %reglages.hote, essai = essais, "courrier : échec d'envoi");
             if error.is_permanent() {
                 let quota = error.to_string().to_lowercase().contains("quota");
                 if matches!(code.as_str(), "530" | "534" | "535" | "538") || quota {

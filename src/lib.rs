@@ -57,7 +57,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::http::{Extensions, HeaderMap, StatusCode, Version, header};
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::{delete, get, post, put};
@@ -877,7 +877,15 @@ pub fn build_router(state: AppState) -> Router {
                 .quality(CompressionLevel::Precise(4))
                 .compress_when(DefaultPredicate::new().and(not_a_download)),
         )
-        .layer(TraceLayer::new_for_http())
+        // La route en modèle (`/notes/{id}`), jamais l'adresse réelle : un slug,
+        // un nom de fichier ou un `?t=` porteraient une donnée dans les journaux.
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &Request| {
+            let route = req
+                .extensions()
+                .get::<MatchedPath>()
+                .map(MatchedPath::as_str);
+            tracing::info_span!("http", method = %req.method(), route)
+        }))
         .with_state(state);
 
     // L'espace dans l'adresse (`/e/<slug>/…`) : le préfixe doit être retiré

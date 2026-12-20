@@ -233,7 +233,7 @@ pub async fn create(
     )
     .execute(&state.db)
     .await?;
-    tracing::info!(user, name, "jeton créé");
+    tracing::info!(user, "jeton créé");
 
     let mut card = ConnexionsCard::load(&state, user).await?;
     card.new_token = Some(token);

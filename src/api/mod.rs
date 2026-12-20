@@ -321,14 +321,9 @@ impl FromRequestParts<AppState> for ApiUser {
             .map(|id| (id, "Hermès".to_string()))?
         };
 
-        // La trace : le compte, le jeton et l'action, jamais le contenu.
-        tracing::info!(
-            user = id,
-            via,
-            method = %parts.method,
-            path = parts.uri.path(),
-            "appel d'API"
-        );
+        // La trace : le compte seul. La méthode et la route (en modèle) viennent
+        // de la couche HTTP ; ni le chemin réel, ni le nom du jeton, ni le contenu.
+        tracing::info!(user = id, "appel d'API");
         let user = Self::load(state, id, via).await?;
         // Les routes d'un module coupé n'existent pas (même règle que les pages).
         if let Some(module) = registry::module_of_path(parts.uri.path()) {
