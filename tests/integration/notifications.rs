@@ -519,6 +519,16 @@ async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
     subscribe(&mut alice, &format!("{origin}/alice"), &alice_phone).await;
     subscribe(&mut bob, &format!("{origin}/bob"), &bob_phone).await;
 
+    // Sans prénom ni nom : les autres voient le nom d'utilisateur de qui
+    // invite, jamais son adresse.
+    for (email, nom) in [(ALICE, "alice.m"), (BOB, "bobby")] {
+        sqlx::query("UPDATE users SET username = ? WHERE email = ?")
+            .bind(nom)
+            .bind(email)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
     let ecole = app.space_id(ALICE, "ecole").await;
     alice
         .post(
@@ -529,6 +539,8 @@ async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
     wait_for(&got, 1).await;
     let message = decrypt(&mut bob_phone, &body_of(&got, "/bob"));
     assert_eq!(message["title"], "Invitation dans « École »");
+    assert_eq!(message["body"], "@alice.m t'invite à rejoindre cet espace.");
+    assert!(!message.to_string().contains(ALICE), "{message}");
     assert_eq!(message["url"], "/settings/espaces#invitations");
     assert_eq!(got.lock().unwrap().len(), 1, "rien pour Alice");
 
@@ -540,7 +552,8 @@ async fn une_invitation_previent_l_invite_puis_le_proprietaire() {
         .await;
     wait_for(&got, 2).await;
     let message = decrypt(&mut alice_phone, &body_of(&got, "/alice"));
-    assert_eq!(message["title"], format!("{BOB} a rejoint « École »"));
+    assert_eq!(message["title"], "@bobby a rejoint « École »");
+    assert!(!message.to_string().contains(BOB), "{message}");
     assert_eq!(message["url"], format!("/settings/spaces/{ecole}/members"));
 }
 

@@ -326,8 +326,15 @@ pub async fn socket(
     let first = ctx.user.first_name.trim();
     let who = Who {
         user_id: ctx.user.id,
+        // Vu par les autres : le prénom, sinon le nom ou le @nom, jamais l'adresse.
         name: if first.is_empty() {
-            ctx.user.display_name()
+            crate::spaces::nom_du_compte(
+                &state.db,
+                ctx.user.id,
+                &ctx.user.first_name,
+                &ctx.user.last_name,
+            )
+            .await?
         } else {
             first.to_string()
         },

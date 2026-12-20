@@ -1468,16 +1468,20 @@ pub async fn invite(
             .fetch_optional(&state.db)
             .await?;
             if let Some(invited) = invited {
+                let inviter = nom_du_compte(
+                    &state.db,
+                    ctx.user.id,
+                    &ctx.user.first_name,
+                    &ctx.user.last_name,
+                )
+                .await?;
                 crate::push::send_later(
                     &state,
                     invited,
                     crate::push::Kind::Invitations,
                     crate::push::Payload {
                         title: format!("Invitation dans « {} »", space.name),
-                        body: format!(
-                            "{} t'invite à rejoindre cet espace.",
-                            ctx.user.display_name()
-                        ),
+                        body: format!("{inviter} t'invite à rejoindre cet espace."),
                         url: "/settings/espaces#invitations".into(),
                         tag: format!("invitation-{invitation}"),
                     },
@@ -1679,12 +1683,19 @@ pub async fn accept_invitation(
                 .fetch_optional(&state.db)
                 .await?;
             if let Some(owner) = owner {
+                let nom = nom_du_compte(
+                    &state.db,
+                    ctx.user.id,
+                    &ctx.user.first_name,
+                    &ctx.user.last_name,
+                )
+                .await?;
                 crate::push::send_later(
                     &state,
                     owner,
                     crate::push::Kind::Invitations,
                     crate::push::Payload {
-                        title: format!("{} a rejoint « {name} »", ctx.user.display_name()),
+                        title: format!("{nom} a rejoint « {name} »"),
                         body: "Invitation acceptée.".into(),
                         url: members_url(space_id),
                         tag: format!("membre-{space_id}-{}", ctx.user.id),

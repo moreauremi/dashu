@@ -406,3 +406,71 @@ async fn le_bandeau_demande_un_nom_tant_qu_il_n_y_en_a_pas() {
     let accueil = alice.get("/").await.body;
     assert!(!accueil.contains("Choisis ton nom d"), "{accueil}");
 }
+
+#[tokio::test]
+async fn changer_de_nom_compte_comme_une_recherche() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let id = app.user_id(ALICE).await;
+    // Les essais refusés comptent aussi : 60 par heure, puis plus rien.
+    for n in 0..RECHERCHES_PAR_HEURE {
+        let page = nommer(&mut alice, "ab").await;
+        assert!(page.contains(&html(REFUS)), "essai {n}");
+    }
+    let page = nommer(&mut alice, "alice.m").await;
+    assert!(page.contains(&html(RECHERCHES_EPUISEES)), "{page}");
+    assert_eq!(username(&app, ALICE).await, None);
+    let comptees: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM recherches_tentees WHERE user_id = ?")
+            .bind(id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(comptees, RECHERCHES_PAR_HEURE);
+}
+
+#[tokio::test]
+async fn la_proposition_de_nom_ne_rend_jamais_un_nom_vide() {
+    let app = TestApp::new().await;
+    let db = &app.state.db;
+    // Préfixe réservé ou signes seuls : repli sur « membre » ; trop court : un numéro.
+    for (adresse, attendu) in [
+        ("survol.fan@ecole.test", "membre"),
+        ("dashu@ecole.test", "membre"),
+        ("ab@ecole.test", "ab2"),
+        ("...@ecole.test", "membre"),
+        ("camille@ecole.test", "camille"),
+    ] {
+        let nom = dashu::noms::proposer(db, adresse).await.unwrap();
+        assert_eq!(nom, attendu, "{adresse}");
+        assert!(dashu::noms::permis(&nom).is_some(), "{adresse} : {nom}");
+    }
+    // `membre` pris : `membre2`.
+    fixer(&app, ALICE, "membre").await;
+    assert_eq!(
+        dashu::noms::proposer(db, "survol.fan@ecole.test")
+            .await
+            .unwrap(),
+        "membre2"
+    );
+    // Les 99 sont pris : rien à proposer, et la création refuse au lieu de
+    // poser un nom vide (erreur 500 de la base).
+    for n in 2..100 {
+        sqlx::query("INSERT INTO users (email, created_at, username) VALUES (?, 0, ?)")
+            .bind(format!("m{n}@example.test"))
+            .bind(format!("membre{n}"))
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        dashu::noms::proposer(db, "survol.fan@ecole.test")
+            .await
+            .unwrap(),
+        ""
+    );
+    let refus = dashu::noms::a_la_creation(db, "", "survol.fan@ecole.test")
+        .await
+        .unwrap();
+    assert_eq!(refus, Err(REFUS));
+}

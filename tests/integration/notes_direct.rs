@@ -468,3 +468,39 @@ async fn une_note_supprimee_ferme_la_session() {
     );
     let _ = app;
 }
+
+#[tokio::test]
+async fn les_presents_ne_voient_jamais_l_adresse_d_un_autre() {
+    let (app, addr, alice, bob, note) = setup().await;
+    // Ni prénom ni nom (le cas des comptes d'école) : le nom d'utilisateur,
+    // à défaut un texte neutre. Jamais l'adresse.
+    sqlx::query("UPDATE users SET first_name = 'Alice' WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    for (nom, attendu) in [(Some("bobby"), "@bobby"), (None, "Un compte")] {
+        sqlx::query("UPDATE users SET username = ? WHERE email = ?")
+            .bind(nom)
+            .bind(BOB)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        let mut b = open(addr, &bob, note, None).await.unwrap();
+        recv(&mut b).await;
+        let peers = recv_type(&mut a, "peers").await;
+        let texte = peers.to_string();
+        assert!(!texte.contains(BOB), "adresse diffusée : {texte}");
+        let noms: Vec<&str> = peers["peers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        assert!(noms.contains(&attendu), "{attendu} absent : {texte}");
+        b.close(None).await.ok();
+        recv_type(&mut a, "peers").await;
+    }
+}

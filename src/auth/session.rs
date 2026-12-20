@@ -104,7 +104,8 @@ impl User {
         }
     }
 
-    /// « Prénom Nom », ou l'email tant que le profil est vide.
+    /// « Prénom Nom », ou l'email tant que le profil est vide. Pour soi-même
+    /// seulement : ce qu'un autre compte voit passe par `spaces::nom_du_compte`.
     pub fn display_name(&self) -> String {
         let name = format!("{} {}", self.first_name, self.last_name);
         match name.trim() {

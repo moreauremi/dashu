@@ -107,21 +107,20 @@ pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
     }
     let base = base.trim_matches(['.', '_', '-']);
     let base: String = base.chars().take(MAX - 2).collect();
-    let base = if base.chars().count() < MIN {
-        "membre".to_string()
-    } else {
-        base
-    };
-    for n in 1..100 {
-        let essai = if n == 1 {
-            base.clone()
-        } else {
-            format!("{base}{n}")
-        };
-        if let Some(nom) = permis(&essai)
-            && libre(db, &nom).await?
-        {
-            return Ok(nom);
+    // Repli sur « membre » si l'adresse ne donne rien de permis (trop courte,
+    // ou préfixe réservé comme `survol`) ; vide si 99 essais de chaque sont pris.
+    for base in [base.as_str(), "membre"] {
+        for n in 1..100 {
+            let essai = if n == 1 {
+                base.to_string()
+            } else {
+                format!("{base}{n}")
+            };
+            if let Some(nom) = permis(&essai)
+                && libre(db, &nom).await?
+            {
+                return Ok(nom);
+            }
         }
     }
     Ok(String::new())
@@ -136,7 +135,10 @@ pub async fn a_la_creation(
     email: &str,
 ) -> sqlx::Result<Result<String, &'static str>> {
     if saisie.trim().is_empty() {
-        return Ok(Ok(proposer(db, email).await?));
+        // Vide : aucun nom ne s'est trouvé, la personne en tape un.
+        return Ok(Some(proposer(db, email).await?)
+            .filter(|nom| !nom.is_empty())
+            .ok_or(REFUS));
     }
     match permis(saisie) {
         Some(nom) if libre(db, &nom).await? => Ok(Ok(nom)),
@@ -167,6 +169,11 @@ pub async fn poser_a_la_creation(
 /// un nouveau changement attend ensuite [`DELAI_JOURS`] jours. Rend le nom
 /// enregistré, ou le refus à montrer.
 pub async fn choisir(db: &SqlitePool, user: i64, brut: &str) -> AppResult<Result<String, String>> {
+    // Chaque essai compte comme une recherche : sans cela, ce formulaire dit
+    // sans limite si un nom est pris.
+    if !recherche_permise(db, user).await? {
+        return Ok(Err(RECHERCHES_EPUISEES.into()));
+    }
     let Some(nom) = permis(brut) else {
         return Ok(Err(REFUS.into()));
     };
