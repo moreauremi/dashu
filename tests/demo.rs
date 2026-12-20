@@ -110,5 +110,41 @@ async fn export_de_la_demo() {
         notes.contains("Menuiserie Valtaine"),
         "notes d'Entreprise sans les clients fictifs"
     );
+
+    // Le lien du bandeau mène au site, et aucune page ne s'indexe.
+    assert!(
+        notes.contains("href=\"https://survol.dev\""),
+        "bandeau sans lien vers survol.dev"
+    );
+    assert!(
+        !notes.contains("href=\"https://dashu.dev\""),
+        "bandeau vers dashu.dev"
+    );
+    assert!(
+        notes.contains("<meta name=\"robots\" content=\"noindex"),
+        "balise noindex absente"
+    );
+
+    // La page Membres de « École » : trois camarades, une invitation en attente.
+    let mut membres = Vec::new();
+    walk(&out.join("e/ecole/settings"), &mut membres);
+    let page = membres
+        .iter()
+        .find(|p| p.ends_with("members/index.html"))
+        .expect("page Membres de École exportée");
+    let page = std::fs::read_to_string(page).unwrap();
+    assert!(page.contains("Membres de « École »"), "{page}");
+    assert!(
+        page.contains("noindex"),
+        "noindex absent de la page Membres"
+    );
+    for nom in ["@leo.bremond", "@sarah.kessler", "@nolan.pacaud"] {
+        assert!(page.contains(nom), "{nom} absent de la page Membres");
+    }
+    let (membres, attente) = page
+        .split_once("Invitations en attente")
+        .expect("invitation en attente affichée");
+    assert!(!membres.contains("@ines.vasseur"));
+    assert!(attente.contains("@ines.vasseur"), "invitée absente");
     let _ = std::fs::remove_dir_all(&out);
 }

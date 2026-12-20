@@ -44,8 +44,11 @@ pub async fn export(out: &Path, base: &str) -> anyhow::Result<()> {
     }
     let fixtures: seed::Fixtures = serde_json::from_str(include_str!("fixtures.json"))
         .context("lecture de src/demo/fixtures.json")?;
-    if !fixtures.user.email.ends_with(EMAIL_DOMAIN) {
-        bail!("le compte démo doit avoir une adresse en @{EMAIL_DOMAIN}");
+    if !std::iter::once(&fixtures.user.email)
+        .chain(fixtures.camarades.iter().map(|c| &c.email))
+        .all(|e| e.ends_with(EMAIL_DOMAIN))
+    {
+        bail!("les comptes démo doivent avoir une adresse en @{EMAIL_DOMAIN}");
     }
 
     // Tout ce que l'application écrit va dans un dossier temporaire, effacé à
@@ -71,7 +74,10 @@ async fn run(
         // seulement aux adresses affichées (Réglages › Connexions).
         base_url: "https://dashu.dev".into(),
         bind_addr: "127.0.0.1:0".parse()?,
-        allowed_emails: vec![fixtures.user.email.clone()],
+        allowed_emails: std::iter::once(&fixtures.user.email)
+            .chain(fixtures.camarades.iter().map(|c| &c.email))
+            .cloned()
+            .collect(),
         session_secret: hex(&rand::random::<[u8; 32]>()),
         google: None,
         microsoft: None,

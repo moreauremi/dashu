@@ -27,6 +27,9 @@ use crate::{AppState, time};
 #[derive(Deserialize)]
 pub struct Fixtures {
     pub user: User,
+    /// Comptes fictifs invités dans un espace : `accepte` les fait rejoindre,
+    /// sinon l'invitation reste en attente.
+    pub camarades: Vec<Camarade>,
     spaces: Vec<SpaceTools>,
     folders: Vec<Folder>,
     notes: Vec<Note>,
@@ -41,6 +44,16 @@ pub struct User {
     pub email: String,
     first_name: String,
     last_name: String,
+}
+
+#[derive(Deserialize)]
+pub struct Camarade {
+    pub email: String,
+    first_name: String,
+    last_name: String,
+    username: String,
+    space: String,
+    accepte: bool,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +202,7 @@ pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> any
             })),
         )
         .await?;
+    inviter_camarades(state, user_id, fx).await?;
     for space in &fx.spaces {
         browser
             .api(
@@ -409,6 +423,54 @@ pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> any
     }
 
     wait_for_thumbnails(state).await
+}
+
+/// Les camarades : un compte chacun (mot de passe tiré au sort, jamais écrit),
+/// invité par `@nom` comme le fait la page Membres, puis accepté ou laissé en
+/// attente. Les fonctions sont celles des pages ; seuls le nom affiché et le
+/// nom d'utilisateur, sans route avant la première connexion, vont en base.
+async fn inviter_camarades(state: &AppState, owner: i64, fx: &Fixtures) -> anyhow::Result<()> {
+    let spaces = crate::spaces::list(&state.db, owner)
+        .await
+        .map_err(|e| anyhow::anyhow!("espaces du compte démo : {e:?}"))?;
+    for c in &fx.camarades {
+        crate::auth::set_password(&state.db, &c.email, super::hex(&rand::random::<[u8; 16]>()))
+            .await?;
+        let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+            .bind(&c.email)
+            .fetch_one(&state.db)
+            .await?;
+        sqlx::query("UPDATE users SET first_name = ?, last_name = ? WHERE id = ?")
+            .bind(&c.first_name)
+            .bind(&c.last_name)
+            .bind(id)
+            .execute(&state.db)
+            .await?;
+        if let Err(refus) = crate::noms::choisir(&state.db, id, &c.username)
+            .await
+            .map_err(|e| anyhow::anyhow!("nom de {} : {e:?}", c.email))?
+        {
+            bail!("nom d'utilisateur de {} refusé : {refus}", c.email);
+        }
+        let space = spaces
+            .iter()
+            .find(|s| s.slug == c.space)
+            .with_context(|| format!("espace {} introuvable", c.space))?;
+        let (inv, _) = crate::spaces::invite_to(state, owner, space, &format!("@{}", c.username))
+            .await
+            .map_err(|e| anyhow::anyhow!("invitation de {} : {e:?}", c.email))?
+            .map_err(|refus| anyhow::anyhow!("invitation de {} refusée : {refus}", c.email))?;
+        if c.accepte {
+            let siens = crate::spaces::list(&state.db, id)
+                .await
+                .map_err(|e| anyhow::anyhow!("espaces de {} : {e:?}", c.email))?;
+            crate::spaces::accept_for(&state.db, id, &siens, inv)
+                .await
+                .map_err(|e| anyhow::anyhow!("adhésion de {} : {e:?}", c.email))?
+                .map_err(|refus| anyhow::anyhow!("adhésion de {} refusée : {refus}", c.email))?;
+        }
+    }
+    Ok(())
 }
 
 /// Attend que le service de conversion ait fait les vignettes des images, et

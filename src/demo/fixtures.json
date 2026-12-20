@@ -5,6 +5,12 @@
     "first_name": "Camille",
     "last_name": "Laurent"
   },
+  "camarades": [
+    { "first_name": "Léo", "last_name": "Brémond", "username": "leo.bremond", "email": "leo.bremond@demo.invalid", "space": "ecole", "accepte": true },
+    { "first_name": "Sarah", "last_name": "Kessler", "username": "sarah.kessler", "email": "sarah.kessler@demo.invalid", "space": "ecole", "accepte": true },
+    { "first_name": "Nolan", "last_name": "Pacaud", "username": "nolan.pacaud", "email": "nolan.pacaud@demo.invalid", "space": "ecole", "accepte": true },
+    { "first_name": "Inès", "last_name": "Vasseur", "username": "ines.vasseur", "email": "ines.vasseur@demo.invalid", "space": "ecole", "accepte": false }
+  ],
   "spaces": [
     {
       "slug": "perso",
