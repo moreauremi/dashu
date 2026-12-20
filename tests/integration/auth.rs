@@ -44,9 +44,14 @@ async fn la_page_cgu_est_publique() {
             .body
             .contains("href=\"/cgu\"")
     );
-    // L'ancienne phrase (une IA pouvait lire les journaux) a disparu.
+    // Décision de Rémi (20 déc. 2026) : l'assistant de maintenance lit les
+    // journaux épurés (074a5d8) ; la page le dit, et dit ce qu'ils ne contiennent pas.
     let confidentialite = app.client().get("/confidentialite").await.body;
-    assert!(!confidentialite.contains("peuvent lire ces journaux"));
+    assert!(!confidentialite.contains("Aucune IA ne lit les journaux"));
+    assert!(confidentialite.contains("Ils sont gardés 14 jours."));
+    assert!(confidentialite.contains(
+        "Les journaux techniques ne contiennent ni ton nom, ni ton adresse e-mail, ni ton adresse IP"
+    ));
     assert!(confidentialite.contains("id=\"ecole\""));
 }
 
