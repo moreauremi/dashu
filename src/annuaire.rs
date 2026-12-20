@@ -252,8 +252,9 @@ pub async fn photo(
     Ok((
         [
             (header::CONTENT_TYPE, "image/jpeg"),
-            // Pas `immutable` : la photo change, et la case se décoche.
-            (header::CACHE_CONTROL, "private, max-age=300"),
+            // Revalidée à chaque affichage : une photo décochée ne reste pas
+            // dans le navigateur des camarades.
+            (header::CACHE_CONTROL, "private, no-cache"),
         ],
         jpeg,
     )
@@ -297,7 +298,11 @@ pub async fn enregistrer_photo(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<PhotoForm>,
 ) -> AppResult<Response> {
-    garde(&ctx)?;
+    // Toujours permis à un compte d'école, même fermée : on retire son accord
+    // quand on veut. La photo, elle, n'est servie que si l'annuaire est ouvert.
+    if ctx.user.organisation_id.is_none() {
+        return Err(AppError::NotFound);
+    }
     let oui = form.photo.is_some();
     regler_photo(&state.db, ctx.user.id, oui).await?;
     ctx.flash_ok(if oui {

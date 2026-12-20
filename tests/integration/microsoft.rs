@@ -1414,13 +1414,37 @@ async fn microsoft_seul_refuse_sans_configuration() {
 }
 
 #[tokio::test]
-async fn le_nom_d_utilisateur_vient_de_l_adresse_a_la_creation_par_microsoft() {
+async fn le_nom_d_utilisateur_vient_du_prenom_et_du_nom_jamais_de_l_adresse() {
     let p = pilote().await;
-    inscrire(&p, "oid-nom", "jean.martin@ecole-a.test").await;
-    let nom: Option<String> =
-        sqlx::query_scalar("SELECT username FROM users WHERE email = 'jean.martin@ecole-a.test'")
-            .fetch_one(&p.app.state.db)
-            .await
-            .unwrap();
-    assert_eq!(nom.as_deref(), Some("jean.martin"));
+    let nom_de = |adresse: &'static str| {
+        let db = p.app.state.db.clone();
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT username FROM users WHERE email = ?")
+                .bind(adresse)
+                .fetch_one(&db)
+                .await
+                .unwrap()
+        }
+    };
+    // Prénom et nom du jeton : `prenom.nom` sans accents, et la page le propose.
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let mut jeton = membre_a(&p, &depart, "oid-nom", "xk42@ecole-a.test");
+    jeton.prenom = Some("Hélène".into());
+    jeton.nom = Some("Müller".into());
+    revenir(&p, &mut navigateur, &depart, &jeton).await;
+    let page = navigateur.get("/auth/microsoft/creer").await.body;
+    assert!(page.contains("value=\"helene.muller\""), "{page}");
+    assert!(!page.contains("value=\"xk42\""));
+    assert_eq!(creer(&mut navigateur, true).await.location(), "/");
+    assert_eq!(
+        nom_de("xk42@ecole-a.test").await.as_deref(),
+        Some("helene.muller")
+    );
+    // Sans prénom ni nom : un nom neutre, pas la partie locale de l'adresse.
+    inscrire(&p, "oid-nu", "jean.martin@ecole-a.test").await;
+    assert_eq!(
+        nom_de("jean.martin@ecole-a.test").await.as_deref(),
+        Some("membre")
+    );
 }

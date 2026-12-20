@@ -479,3 +479,34 @@ async fn la_proposition_de_nom_ne_rend_jamais_un_nom_vide() {
         .unwrap();
     assert_eq!(refus, Err(REFUS));
 }
+
+/// Un compte d'école reçoit `prenom.nom`, jamais la partie locale de son
+/// adresse (un numéro d'élève deviendrait public dans l'annuaire).
+#[tokio::test]
+async fn la_proposition_d_un_compte_d_ecole_vient_du_prenom_et_du_nom() {
+    let app = TestApp::new().await;
+    let db = &app.state.db;
+    for (prenom, nom, attendu) in [
+        ("Hélène", "Müller", "helene.muller"),
+        ("Marie Claire", "Durand", "marie-claire.durand"),
+        ("Zoé", "", "zoe"),
+        ("", "", "membre"),
+        ("Survol", "Fan", "membre"),
+    ] {
+        let propose = dashu::noms::proposer_ecole(db, prenom, nom).await.unwrap();
+        assert_eq!(propose, attendu, "{prenom} {nom}");
+    }
+    // Pris : un numéro.
+    fixer(&app, ALICE, "helene.muller").await;
+    assert_eq!(
+        dashu::noms::proposer_ecole(db, "Hélène", "Müller")
+            .await
+            .unwrap(),
+        "helene.muller2"
+    );
+    // Saisie vide à la création : la proposition d'école, pas l'adresse.
+    let nom = dashu::noms::a_la_creation_ecole(db, "", "Hélène", "Müller")
+        .await
+        .unwrap();
+    assert_eq!(nom, Ok("helene.muller2".to_string()));
+}

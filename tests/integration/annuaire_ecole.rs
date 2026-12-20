@@ -143,7 +143,13 @@ async fn les_autres_comptes_et_les_visiteurs_recoivent_404() {
         let response = client
             .post("/settings/profil/annuaire-photo", &[("photo", "1")])
             .await;
-        assert_eq!(response.status, StatusCode::NOT_FOUND, "{qui} photo");
+        // Un compte d'école règle sa case même école fermée ; les autres : 404.
+        let attendu = if email == B1 {
+            StatusCode::SEE_OTHER
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(response.status, attendu, "{qui} photo");
     }
     // Visiteur sans session : jamais la page (renvoi vers la connexion).
     let mut anonyme = app.client();
@@ -310,7 +316,7 @@ async fn la_photo_n_est_servie_qu_avec_la_case_cochee() {
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.bytes, PHOTO);
     assert_eq!(response.header("content-type"), "image/jpeg");
-    assert!(!response.header("cache-control").contains("immutable"));
+    assert_eq!(response.header("cache-control"), "private, no-cache");
     assert_eq!(
         eleve.get(&format!("/mon-ecole/photo/{a3}")).await.status,
         StatusCode::NOT_FOUND
@@ -487,4 +493,54 @@ async fn la_console_ouvre_et_ferme_l_annuaire() {
     assert!(!ok && err.contains("aucune organisation"), "{err}");
     let (ok, _, _) = app.run_binary(&["organisation", "annuaire", &n, "peut-etre"]);
     assert!(!ok);
+}
+
+#[tokio::test]
+async fn on_peut_decocher_sa_photo_meme_quand_l_annuaire_est_ferme() {
+    let (app, a, _) = annuaire().await;
+    photo_de(&app, A2).await;
+    let mut deux = app.logged_in(A2).await;
+    cocher(&mut deux, "/settings/profil/annuaire-photo", "photo", true).await;
+    dashu::annuaire::regler(&app.state.db, a, false)
+        .await
+        .unwrap();
+    // Fermé, case cochée : la case reste dans le profil, pour la retirer.
+    let compte = deux.get("/settings/compte").await.body;
+    assert!(
+        compte.contains(r#"name="photo" value="1" checked>"#),
+        "{compte}"
+    );
+    cocher(&mut deux, "/settings/profil/annuaire-photo", "photo", false).await;
+    let cochee: bool = sqlx::query_scalar("SELECT annuaire_photo FROM users WHERE email = ?")
+        .bind(A2)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert!(!cochee);
+    // Décochée et fermé : plus de case.
+    assert!(
+        !deux
+            .get("/settings/compte")
+            .await
+            .body
+            .contains("annuaire-photo")
+    );
+}
+
+#[tokio::test]
+async fn le_selecteur_n_offre_pas_les_espaces_archives() {
+    let (app, _, _) = annuaire().await;
+    let mut eleve = app.logged_in(A1).await;
+    let entreprise = app.space_id(A1, "entreprise").await;
+    let option = format!(r#"<option value="{entreprise}">"#);
+    assert!(eleve.get("/mon-ecole").await.body.contains(&option));
+    let response = eleve
+        .post(&format!("/settings/spaces/{entreprise}/archive"), &[])
+        .await;
+    assert_eq!(response.status, StatusCode::SEE_OTHER);
+    let page = eleve.get("/mon-ecole").await.body;
+    assert!(
+        !page.contains(&option) && page.contains("<option"),
+        "{page}"
+    );
 }

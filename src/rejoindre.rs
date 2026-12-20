@@ -252,7 +252,8 @@ pub async fn confirmer_page(
 ) -> AppResult<Response> {
     let (email, _, ecole) = jeton_valable(&state, &query.t, time::now()).await?;
     let csrf = crate::auth::csrf_anonyme(&session).await?;
-    let username = crate::noms::proposer(&state.db, &email).await?;
+    // Pas de prénom ni de nom à l'inscription : jamais tiré de l'adresse.
+    let username = crate::noms::proposer_ecole(&state.db, "", "").await?;
     Ok(prive(
         StatusCode::OK,
         web::html(ConfirmerPage {
@@ -271,7 +272,7 @@ pub struct ConfirmerForm {
     t: String,
     password: String,
     password2: String,
-    /// Nom d'utilisateur ; vide : celui qu'on propose d'après l'adresse.
+    /// Nom d'utilisateur ; vide : celui qu'on propose (jamais d'après l'adresse).
     #[serde(default)]
     username: String,
     /// Cases à cocher : présentes (« on ») seulement si cochées.
@@ -303,7 +304,7 @@ pub async fn confirmer(
             "Les inscriptions ne sont pas ouvertes sur ce serveur.".into(),
         ));
     }
-    let nom = crate::noms::a_la_creation(&state.db, &form.username, &email).await?;
+    let nom = crate::noms::a_la_creation_ecole(&state.db, &form.username, "", "").await?;
     let erreur = if form.adulte.is_none() || form.cgu.is_none() {
         Some("Coche les deux cases pour continuer.")
     } else if form.password.chars().count() < password::MIN_LENGTH {

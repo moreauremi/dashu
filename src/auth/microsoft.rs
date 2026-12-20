@@ -891,11 +891,21 @@ async fn attente(state: &AppState, session: &Session) -> AppResult<(Attente, Eco
     Ok((attente, ecole))
 }
 
+/// Prénom et nom donnés par Microsoft (vides s'il n'en donne pas) : le nom
+/// d'utilisateur proposé en vient, jamais de l'adresse.
+fn prenom_nom(attente: &Attente) -> (&str, &str) {
+    (
+        attente.profil.prenom.as_deref().unwrap_or_default(),
+        attente.profil.nom.as_deref().unwrap_or_default(),
+    )
+}
+
 /// `GET /auth/microsoft/creer`
 pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppResult<Response> {
     let (attente, ecole) = attente(&state, &session).await?;
     let csrf = super::csrf_anonyme(&session).await?;
-    let username = crate::noms::proposer(&state.db, &attente.identite.email).await?;
+    let (prenom, nom) = prenom_nom(&attente);
+    let username = crate::noms::proposer_ecole(&state.db, prenom, nom).await?;
     Ok(prive(
         StatusCode::OK,
         web::html(CreerPage {
@@ -910,7 +920,7 @@ pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppR
 
 #[derive(Deserialize)]
 pub struct CreerForm {
-    /// Nom d'utilisateur ; vide : celui qu'on propose d'après l'adresse.
+    /// Nom d'utilisateur ; vide : celui qu'on propose (prénom.nom, jamais l'adresse).
     #[serde(default)]
     username: String,
     adulte: Option<String>,
@@ -930,8 +940,9 @@ pub async fn creer(
             "Les inscriptions ne sont pas ouvertes sur ce serveur.".into(),
         ));
     }
+    let (prenom, nom_civil) = prenom_nom(&attente);
     let nom =
-        crate::noms::a_la_creation(&state.db, &form.username, &attente.identite.email).await?;
+        crate::noms::a_la_creation_ecole(&state.db, &form.username, prenom, nom_civil).await?;
     let erreur = if form.adulte.is_none() || form.cgu.is_none() {
         Some("Coche les deux cases pour continuer.")
     } else {

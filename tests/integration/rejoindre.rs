@@ -991,29 +991,27 @@ async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
         }
     };
 
-    // Saisie vide : le nom vient de l'adresse. La page le propose d'avance.
-    let jeton = jeton_pour(1, "camille.dupont@ecole-a.test").await;
+    // Saisie vide : un nom neutre, jamais la partie locale de l'adresse (un
+    // numéro d'élève deviendrait public dans l'annuaire). La page le propose.
+    let jeton = jeton_pour(1, "xk42@ecole-a.test").await;
     let page = p
         .app
         .client()
         .get(&format!("/inscription/confirmer?t={jeton}"))
         .await;
     assert!(
-        page.body.contains("value=\"camille.dupont\""),
+        page.body.contains("value=\"membre\"") && !page.body.contains("xk42\""),
         "{}",
         page.body
     );
     let reponse = confirmer(&mut p.app.client(), &jeton, &BONS).await;
     assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
-    assert_eq!(
-        nom("camille.dupont@ecole-a.test").await.as_deref(),
-        Some("camille.dupont")
-    );
+    assert_eq!(nom("xk42@ecole-a.test").await.as_deref(), Some("membre"));
 
     // Un nom choisi : rangé en minuscules. Un nom pris ou réservé : refus,
     // rien n'est créé et le jeton reste valable.
     let jeton = jeton_pour(2, "lea@ecole-a.test").await;
-    for refuse in ["Camille.Dupont", "admin", "x"] {
+    for refuse in ["Membre", "admin", "x"] {
         let mut champs = BONS.to_vec();
         champs.push(("username", refuse));
         let reponse = confirmer(&mut p.app.client(), &jeton, &champs).await;

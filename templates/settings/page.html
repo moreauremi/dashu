@@ -102,7 +102,7 @@
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
-      {% if shell.has_ecole %}
+      {% if shell.has_ecole || annuaire_photo %}
       <form method="post" action="/settings/profil/annuaire-photo" class="stack">
         <label class="check-row"><input type="checkbox" name="photo" value="1"{% if annuaire_photo %} checked{% endif %}><span>Montrer ma photo dans l'annuaire de mon école</span></label>
         <p class="hint">Sans cette case, les personnes de ton école voient tes initiales. La photo n'est montrée qu'à elles, et seulement si tu es dans l'annuaire.</p>

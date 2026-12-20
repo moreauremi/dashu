@@ -126,6 +126,9 @@ pub async fn fenetre(
     }
     let username = match noms::reglages(db, ctx.user.id).await?.0 {
         Some(nom) => nom,
+        None if ecole => {
+            noms::proposer_ecole(db, &ctx.user.first_name, &ctx.user.last_name).await?
+        }
         None => noms::proposer(db, &ctx.user.email).await?,
     };
     Ok(Some(Fenetre {

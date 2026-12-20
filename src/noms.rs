@@ -11,6 +11,7 @@
 //! Les requêtes sont sans macro (pas de `.sqlx` à régénérer) : leur nombre
 //! est gardé par `tests/requetes_comptes.txt`.
 
+use crate::commands::fold;
 use sqlx::{SqliteExecutor, SqlitePool};
 
 use crate::web::AppResult;
@@ -93,12 +94,11 @@ pub async fn libre(db: impl SqliteExecutor<'_>, nom: &str) -> sqlx::Result<bool>
     Ok(pris.is_none())
 }
 
-/// Le nom proposé à la création d'un compte : la partie locale de l'adresse,
-/// nettoyée, avec un numéro si le nom est déjà pris.
-pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
-    let local = email.split('@').next().unwrap_or_default();
+/// Un nom permis tiré de `brut` : minuscules ASCII, tout autre signe devient
+/// un séparateur (jamais deux de suite, ni au bord).
+fn nettoyer(brut: &str) -> String {
     let mut base = String::new();
-    for c in local.chars().map(|c| c.to_ascii_lowercase()) {
+    for c in brut.chars().map(|c| c.to_ascii_lowercase()) {
         let c = if signe(c) { c } else { '-' };
         let doublon = matches!(c, '.' | '_' | '-') && base.ends_with(['.', '_', '-']);
         if !doublon {
@@ -106,10 +106,14 @@ pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
         }
     }
     let base = base.trim_matches(['.', '_', '-']);
-    let base: String = base.chars().take(MAX - 2).collect();
-    // Repli sur « membre » si l'adresse ne donne rien de permis (trop courte,
-    // ou préfixe réservé comme `survol`) ; vide si 99 essais de chaque sont pris.
-    for base in [base.as_str(), "membre"] {
+    base.chars().take(MAX - 2).collect()
+}
+
+/// Le premier nom libre : `base`, puis `base2`, `base3`…, sinon « membre »
+/// et ses numéros (base vide ou préfixe réservé comme `survol`) ; vide si 99
+/// essais de chaque sont pris.
+async fn premier_libre(db: &SqlitePool, base: &str) -> sqlx::Result<String> {
+    for base in [base, "membre"] {
         for n in 1..100 {
             let essai = if n == 1 {
                 base.to_string()
@@ -126,17 +130,53 @@ pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
     Ok(String::new())
 }
 
+/// Le nom proposé à la création d'un compte personnel : la partie locale de
+/// l'adresse, nettoyée, avec un numéro si le nom est déjà pris.
+pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
+    let local = email.split('@').next().unwrap_or_default();
+    premier_libre(db, &nettoyer(local)).await
+}
+
+/// Le nom proposé à un compte d'école : `prenom.nom` sans accents, avec un
+/// numéro si le nom est déjà pris. Jamais tiré de l'adresse : l'annuaire de
+/// l'école montre le `@nom` à tous, et le domaine de l'école est connu (un
+/// numéro d'élève en tête d'adresse deviendrait public). Sans prénom ni nom :
+/// « membre » et son numéro.
+pub async fn proposer_ecole(db: &SqlitePool, prenom: &str, nom: &str) -> sqlx::Result<String> {
+    let base = format!("{}.{}", fold(prenom.trim()), fold(nom.trim()));
+    premier_libre(db, &nettoyer(&base)).await
+}
+
 /// Le nom d'un compte qu'on crée : celui de la saisie (refusé s'il n'est pas
 /// permis ou s'il est pris), ou, saisie vide, la proposition tirée de
-/// l'adresse.
+/// l'adresse (compte personnel).
 pub async fn a_la_creation(
     db: &SqlitePool,
     saisie: &str,
     email: &str,
 ) -> sqlx::Result<Result<String, &'static str>> {
+    a_la_creation_avec(db, saisie, proposer(db, email)).await
+}
+
+/// Comme [`a_la_creation`] pour un compte d'école : la proposition vient du
+/// prénom et du nom (voir [`proposer_ecole`]), jamais de l'adresse.
+pub async fn a_la_creation_ecole(
+    db: &SqlitePool,
+    saisie: &str,
+    prenom: &str,
+    nom: &str,
+) -> sqlx::Result<Result<String, &'static str>> {
+    a_la_creation_avec(db, saisie, proposer_ecole(db, prenom, nom)).await
+}
+
+async fn a_la_creation_avec(
+    db: &SqlitePool,
+    saisie: &str,
+    proposition: impl Future<Output = sqlx::Result<String>>,
+) -> sqlx::Result<Result<String, &'static str>> {
     if saisie.trim().is_empty() {
         // Vide : aucun nom ne s'est trouvé, la personne en tape un.
-        return Ok(Some(proposer(db, email).await?)
+        return Ok(Some(proposition.await?)
             .filter(|nom| !nom.is_empty())
             .ok_or(REFUS));
     }
