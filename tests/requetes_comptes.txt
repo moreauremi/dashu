@@ -61,7 +61,8 @@ sqlx fbca9fc98fee70c999cd2842c69e6724f259ec4edcfdcd1ac221233036640ed3 : réglage
 sqlx fd375e0994b73ec87cb13bbff6e9e3e72f242007697dbca2e17398bfc7d56444 : invitation dans un espace : seulement un compte de la même organisation que le propriétaire (G1)
 sqlx fe8311ba6c58bb50bc9c6d795cc1fa5fd30a3434c56ba68b7c37665dd67f78d3 : le compte connecté lui-même (consentement OAuth, liaison Google) : refusé à un compte d'organisation
 
-dynamique src/auth/google.rs 3 : test unitaire de C3 (base jetable)
+dynamique src/auth/google.rs 5 : tests unitaires de C3 et du profil pré-rempli (base jetable)
+dynamique src/auth/profil_externe.rs 5 : profil pré-rempli par Google ou Microsoft : le compte qui vient de se connecter lui-même (id), jamais un autre ; tests sur base jetable
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
 dynamique src/courrier/mod.rs 3 : courrier_envois (plafonds d'envoi, et rendre une place) seulement, aucune lecture de users
 dynamique src/reinit.rs 5 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé

@@ -515,6 +515,7 @@ impl TestApp {
             client_id: entra::CLIENT_ID.into(),
             client_secret: entra::CLIENT_SECRET.into(),
             authority: authority.into(),
+            graph: format!("{authority}/graph"),
         };
         Self::by_wizard_with(move |config| {
             config.microsoft = Some(microsoft);

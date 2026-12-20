@@ -428,7 +428,13 @@ pub async fn consentement(
     ))?;
     url.query_pairs_mut()
         .append_pair("client_id", client_id)
-        .append_pair("scope", "openid profile email")
+        .append_pair(
+            "scope",
+            &format!(
+                "openid profile email {}/User.Read",
+                crate::config::MICROSOFT_GRAPH
+            ),
+        )
         .append_pair(
             "redirect_uri",
             &format!("{base_url}/auth/microsoft/consentement"),

@@ -128,7 +128,7 @@ pub async fn save_findable(
 }
 
 /// Relit l'image envoyée et la réenregistre en JPEG carré de 256 px.
-fn normalize_avatar(bytes: &[u8]) -> Result<Vec<u8>, String> {
+pub(crate) fn normalize_avatar(bytes: &[u8]) -> Result<Vec<u8>, String> {
     const UNREADABLE: &str = "Cette image n'a pas pu être lue (JPEG, PNG ou WebP).";
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()

@@ -552,6 +552,9 @@ impl std::fmt::Debug for ApiConfig {
 /// L'autorité de Microsoft Entra ID. Jamais lue dans l'environnement : seuls
 /// les tests la font pointer vers un faux émetteur local.
 pub const MICROSOFT_AUTORITE: &str = "https://login.microsoftonline.com";
+/// Microsoft Graph (photo du profil). Comme l'autorité : jamais lu dans
+/// l'environnement.
+pub const MICROSOFT_GRAPH: &str = "https://graph.microsoft.com";
 
 /// L'application « Survol » inscrite dans le locataire de Rémi
 /// (multi-locataire). Les adresses de retour se déduisent de `BASE_URL`.
@@ -561,6 +564,8 @@ pub struct MicrosoftConfig {
     pub client_secret: String,
     /// [`MICROSOFT_AUTORITE`], sauf dans les tests.
     pub authority: String,
+    /// [`MICROSOFT_GRAPH`], sauf dans les tests.
+    pub graph: String,
 }
 
 /// Le secret n'apparaît jamais dans un `{:?}`.
@@ -570,6 +575,7 @@ impl std::fmt::Debug for MicrosoftConfig {
             .field("client_id", &self.client_id)
             .field("client_secret", &"<masqué>")
             .field("authority", &self.authority)
+            .field("graph", &self.graph)
             .finish()
     }
 }
@@ -588,6 +594,7 @@ impl MicrosoftConfig {
                 client_id,
                 client_secret,
                 authority: MICROSOFT_AUTORITE.into(),
+                graph: MICROSOFT_GRAPH.into(),
             }),
             (None, None) => None,
             _ => {

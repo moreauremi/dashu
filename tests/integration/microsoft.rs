@@ -215,7 +215,9 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
     for s in ["openid", "profile", "email"] {
         assert!(scope.split(' ').any(|x| x == s), "{scope}");
     }
-    assert!(!scope.contains("User.Read"), "{scope}");
+    // `User.Read` : la photo du profil, par Graph ; rien d'autre.
+    assert!(scope.split(' ').any(|x| x == "User.Read"), "{scope}");
+    assert_eq!(scope.split(' ').count(), 4, "{scope}");
 
     let jeton = membre_a(&p, &depart, "oid-eleve1", "Eleve1@ecole-a.test");
     let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
@@ -265,7 +267,9 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
     // clés du locataire de A ont été lues.
     for appel in p.faux.appels() {
         assert!(
-            appel.starts_with(&format!("/{TID_A}/")) || appel == "/organizations/oauth2/v2.0/token",
+            appel.starts_with(&format!("/{TID_A}/"))
+                || appel == "/organizations/oauth2/v2.0/token"
+                || appel == "/graph/v1.0/me/photo/$value",
             "{appel}"
         );
     }
@@ -600,6 +604,119 @@ async fn bouton_seulement_avec_une_ecole_liee() {
         .await
         .unwrap();
     assert!(!bouton(&app).await, "école fermée");
+}
+
+fn png(cote: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    image::RgbImage::from_pixel(cote, cote, image::Rgb([20, 120, 200]))
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+        .unwrap();
+    out
+}
+
+async fn profil(app: &TestApp, email: &str) -> (String, String, Option<Vec<u8>>) {
+    sqlx::query_as("SELECT first_name, last_name, avatar FROM users WHERE email = ?")
+        .bind(email)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+/// Prénom, nom (jeton) et photo (Graph) pré-remplissent le profil à la
+/// création ; une photo absente (404), illisible ou trop grosse n'empêche
+/// jamais la création.
+#[tokio::test]
+async fn profil_pre_rempli_a_la_creation() {
+    let p = pilote().await;
+    let cas: [(&str, Option<Vec<u8>>, bool); 4] = [
+        ("photo@ecole-a.test", Some(png(64)), true),
+        ("sans-photo@ecole-a.test", None, false),
+        (
+            "pas-image@ecole-a.test",
+            Some(b"<html>pas une image".to_vec()),
+            false,
+        ),
+        (
+            "trop-grosse@ecole-a.test",
+            Some(vec![0; 2 * 1024 * 1024 + 1]),
+            false,
+        ),
+    ];
+    for (adresse, photo, attendue) in cas {
+        p.faux.photo(photo);
+        let mut navigateur = p.app.client();
+        let depart = partir(&mut navigateur).await;
+        let mut jeton = membre_a(&p, &depart, &format!("oid-{adresse}"), adresse);
+        jeton.prenom = Some("Léa".into());
+        jeton.nom = Some("Martin".into());
+        let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
+        assert_eq!(retour.location(), "/auth/microsoft/creer", "{adresse}");
+        assert_eq!(
+            creer(&mut navigateur, true).await.location(),
+            "/",
+            "{adresse}"
+        );
+        let (prenom, nom, avatar) = profil(&p.app, adresse).await;
+        assert_eq!(
+            (prenom.as_str(), nom.as_str()),
+            ("Léa", "Martin"),
+            "{adresse}"
+        );
+        assert_eq!(avatar.is_some(), attendue, "{adresse}");
+        if let Some(jpeg) = avatar {
+            let image = image::load_from_memory(&jpeg).unwrap();
+            assert_eq!((image.width(), image.height()), (256, 256));
+        }
+    }
+}
+
+/// À une connexion : le profil encore vide est pré-rempli ; dès que la
+/// personne a saisi quelque chose, plus rien n'est écrasé ni cherché.
+#[tokio::test]
+async fn profil_pre_rempli_a_la_connexion_sans_rien_ecraser() {
+    let p = pilote().await;
+    let adresse = "lea@ecole-a.test";
+    inscrire(&p, "oid-lea", adresse).await;
+    assert_eq!(
+        profil(&p.app, adresse).await,
+        (String::new(), String::new(), None)
+    );
+
+    let connexion = |prenom: &'static str| {
+        let p = &p;
+        async move {
+            let mut navigateur = p.app.client();
+            let depart = partir(&mut navigateur).await;
+            let mut jeton = membre_a(p, &depart, "oid-lea", adresse);
+            jeton.prenom = Some(prenom.into());
+            let retour = revenir(p, &mut navigateur, &depart, &jeton).await;
+            assert_eq!(retour.location(), "/");
+        }
+    };
+    p.faux.photo(Some(png(32)));
+    connexion("Léa").await;
+    let (prenom, _, avatar) = profil(&p.app, adresse).await;
+    assert_eq!(prenom, "Léa");
+    assert!(avatar.is_some());
+
+    // Saisi par la personne : un prénom, et la photo retirée.
+    sqlx::query("UPDATE users SET first_name = 'Choisi', avatar = NULL WHERE email = ?")
+        .bind(adresse)
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
+    let avant = p.faux.appels().len();
+    connexion("Autre").await;
+    assert_eq!(
+        profil(&p.app, adresse).await,
+        ("Choisi".into(), String::new(), None)
+    );
+    assert!(
+        !p.faux.appels()[avant..]
+            .iter()
+            .any(|a| a.starts_with("/graph/")),
+        "Graph n'est pas appelé pour un profil déjà rempli"
+    );
 }
 
 #[tokio::test]
@@ -1100,6 +1217,7 @@ async fn sans_configuration_rien_ne_change() {
         .await;
     let ms = relance.state.config.microsoft.as_ref().unwrap();
     assert_eq!(ms.authority, dashu::config::MICROSOFT_AUTORITE);
+    assert_eq!(ms.graph, dashu::config::MICROSOFT_GRAPH);
     assert!(!format!("{ms:?}").contains("secret-a-masquer"), "{ms:?}");
     let seule = app.restarted(&[("MICROSOFT_CLIENT_ID", "id")]).await;
     assert!(seule.state.config.microsoft.is_none());

@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::OnceCell;
 use tower_sessions::Session;
 
+use super::profil_externe;
 use super::session::{USER_ID, set_flash, sign_in};
 use crate::AppState;
 use crate::config::GoogleConfig;
@@ -55,6 +56,10 @@ pub struct GoogleIdentity {
     /// Identifiant stable du compte Google (ne change pas si l'email change).
     pub sub: String,
     pub email: String,
+    /// `given_name`, `family_name`, `picture` (portée `profile`), s'ils sont là.
+    pub prenom: Option<String>,
+    pub nom: Option<String>,
+    pub photo: Option<String>,
 }
 
 impl GoogleOidc {
@@ -104,6 +109,8 @@ impl GoogleOidc {
                 Nonce::new_random,
             )
             .add_scope(Scope::new("email".to_string()))
+            // Prénom, nom et photo, pour pré-remplir le profil.
+            .add_scope(Scope::new("profile".to_string()))
             .set_pkce_challenge(challenge)
             .url();
 
@@ -149,9 +156,28 @@ impl GoogleOidc {
         if claims.email_verified() != Some(true) {
             bail!("email Google non vérifié");
         }
+        let texte = |claim: Option<String>| claim.filter(|v| !v.is_empty());
         Ok(GoogleIdentity {
             sub: claims.subject().as_str().to_string(),
             email,
+            prenom: texte(
+                claims
+                    .given_name()
+                    .and_then(|n| n.get(None))
+                    .map(|n| n.as_str().to_owned()),
+            ),
+            nom: texte(
+                claims
+                    .family_name()
+                    .and_then(|n| n.get(None))
+                    .map(|n| n.as_str().to_owned()),
+            ),
+            photo: texte(
+                claims
+                    .picture()
+                    .and_then(|p| p.get(None))
+                    .map(|p| p.as_str().to_owned()),
+            ),
         })
     }
 }
@@ -263,8 +289,44 @@ pub async fn callback(
         tracing::warn!("connexion Google refusée : compte d'organisation");
         return Ok(see_other("/login?e=refuse"));
     };
+    if let Err(error) = completer_profil(&state.db, &google.http, user_id, &identity).await {
+        tracing::warn!(error = %error, "profil Google non pré-rempli");
+    }
     sign_in(&state, &session, user_id).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))
+}
+
+/// Prénom, nom et photo de Google, tant que le compte n'a rien de tout cela
+/// (voir `profil_externe`). La photo n'est cherchée que sur un hôte de Google.
+async fn completer_profil(
+    db: &sqlx::SqlitePool,
+    http: &reqwest::Client,
+    user: i64,
+    identity: &GoogleIdentity,
+) -> sqlx::Result<()> {
+    if !profil_externe::a_completer(db, user).await? {
+        return Ok(());
+    }
+    let photo = match identity.photo.as_deref().map(profil_externe::url_google) {
+        Some(Some(url)) => profil_externe::photo_ou_rien(http, "google", url, None).await,
+        Some(None) => {
+            tracing::warn!(
+                fournisseur = "google",
+                code = "hote",
+                "photo du fournisseur ignorée"
+            );
+            None
+        }
+        None => None,
+    };
+    profil_externe::completer(
+        db,
+        user,
+        identity.prenom.as_deref(),
+        identity.nom.as_deref(),
+        photo,
+    )
+    .await
 }
 
 /// Refus de lier Google à un compte d'organisation (réglages).
@@ -350,6 +412,9 @@ mod tests {
         let identity = |email: &str, sub: &str| GoogleIdentity {
             sub: sub.into(),
             email: email.into(),
+            prenom: None,
+            nom: None,
+            photo: None,
         };
         let linked = |email: &'static str| {
             sqlx::query_scalar::<_, Option<String>>("SELECT google_sub FROM users WHERE email = ?")
@@ -381,6 +446,51 @@ mod tests {
             linked("perso@example.test").await.unwrap().as_deref(),
             Some("g3")
         );
+
+        db.close().await;
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Création par Google : prénom et nom posés ; une photo hors des hôtes
+    /// de Google n'est pas cherchée, le compte est créé sans elle ; un nom
+    /// saisi ensuite n'est plus jamais écrasé.
+    #[tokio::test]
+    async fn profil_pre_rempli_sans_rien_ecraser() {
+        let path =
+            std::env::temp_dir().join(format!("dashu-google-profil-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let db = crate::db::connect(&format!("sqlite://{}", path.display()))
+            .await
+            .unwrap();
+        let http = reqwest::Client::new();
+        let identity = GoogleIdentity {
+            sub: "g-profil".into(),
+            email: "lea@example.test".into(),
+            prenom: Some("Léa".into()),
+            nom: Some("Martin".into()),
+            // Un hôte local : refusé avant toute requête.
+            photo: Some("http://127.0.0.1:9/photo.png".into()),
+        };
+        let user = find_or_create_user(&db, &identity).await.unwrap().unwrap();
+        completer_profil(&db, &http, user, &identity).await.unwrap();
+        let ligne = || {
+            sqlx::query_as::<_, (String, String, Option<Vec<u8>>)>(
+                "SELECT first_name, last_name, avatar FROM users WHERE id = ?",
+            )
+            .bind(user)
+            .fetch_one(&db)
+        };
+        assert_eq!(
+            ligne().await.unwrap(),
+            ("Léa".into(), "Martin".into(), None)
+        );
+        sqlx::query("UPDATE users SET first_name = 'Lé', last_name = '' WHERE id = ?")
+            .bind(user)
+            .execute(&db)
+            .await
+            .unwrap();
+        completer_profil(&db, &http, user, &identity).await.unwrap();
+        assert_eq!(ligne().await.unwrap(), ("Lé".into(), String::new(), None));
 
         db.close().await;
         let _ = std::fs::remove_file(&path);

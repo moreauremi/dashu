@@ -33,15 +33,16 @@ use openidconnect::core::{
     CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
 };
 use openidconnect::{
-    AdditionalClaims, AuthType, AuthUrl, AuthorizationCode, ClaimsVerificationError, ClientId,
-    ClientSecret, CsrfToken, EndpointNotSet, EndpointSet, IdToken, IdTokenClaims, IdTokenVerifier,
-    IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope,
-    TokenResponse, TokenUrl, reqwest,
+    AccessToken, AdditionalClaims, AuthType, AuthUrl, AuthorizationCode, ClaimsVerificationError,
+    ClientId, ClientSecret, CsrfToken, EndpointNotSet, EndpointSet, IdToken, IdTokenClaims,
+    IdTokenVerifier, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier,
+    RedirectUrl, RequestTokenError, Scope, TokenResponse, TokenUrl, reqwest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tower_sessions::Session;
 
+use super::profil_externe;
 use super::session::{Ctx, USER_ID, set_flash, sign_in};
 use crate::AppState;
 use crate::config::MicrosoftConfig;
@@ -196,6 +197,8 @@ pub struct MicrosoftOidc {
     /// Départ et échange du code seulement. Son jeu de clés est vide : il ne
     /// vérifie jamais un jeton (c'est le client du locataire qui le fait).
     organisations: ClientOrganisations,
+    /// La photo du compte connecté chez Microsoft Graph (`User.Read`).
+    photo_graph: url::Url,
     http: reqwest::Client,
     /// Métadonnées de chaque locataire, avec l'heure de leur lecture.
     cache: Mutex<HashMap<String, (Instant, CoreProviderMetadata)>>,
@@ -221,6 +224,17 @@ struct Attente {
     organisation_id: i64,
     identite: Identite,
     cree_le: i64,
+    /// Prénom, nom et photo (JPEG déjà relu) pour pré-remplir le profil.
+    #[serde(default)]
+    profil: ProfilRecu,
+}
+
+/// Ce que Microsoft donne pour pré-remplir le profil (`profil_externe`).
+#[derive(Default, Serialize, Deserialize)]
+struct ProfilRecu {
+    prenom: Option<String>,
+    nom: Option<String>,
+    photo: Option<Vec<u8>>,
 }
 
 impl MicrosoftOidc {
@@ -255,6 +269,10 @@ impl MicrosoftOidc {
             redirect_url,
             authority,
             organisations,
+            photo_graph: url::Url::parse(&format!(
+                "{}/v1.0/me/photo/$value",
+                config.graph.trim_end_matches('/')
+            ))?,
             http,
             cache: Mutex::default(),
         }))
@@ -318,6 +336,8 @@ impl MicrosoftOidc {
             // `profile` donne `oid` et `preferred_username` ; rien d'autre.
             .add_scope(Scope::new("profile".into()))
             .add_scope(Scope::new("email".into()))
+            // La photo du profil, par Microsoft Graph (`/me/photo`).
+            .add_scope(Scope::new("User.Read".into()))
             .set_pkce_challenge(challenge)
             // PC partagés des écoles : toujours choisir le compte.
             .add_prompt(CoreAuthPrompt::SelectAccount)
@@ -336,8 +356,12 @@ impl MicrosoftOidc {
     }
 
     /// Échange le code (sur `organizations`) contre le jeton d'identité, pas
-    /// encore vérifié.
-    async fn echanger(&self, flux: &Flux, code: String) -> anyhow::Result<EntraIdToken> {
+    /// encore vérifié, et le jeton d'accès à Graph (photo seulement).
+    async fn echanger(
+        &self,
+        flux: &Flux,
+        code: String,
+    ) -> anyhow::Result<(EntraIdToken, AccessToken)> {
         let tokens = self
             .organisations
             .exchange_code(AuthorizationCode::new(code))
@@ -351,12 +375,40 @@ impl MicrosoftOidc {
                 }
                 e => anyhow!("échange du code : {e}"),
             })?;
-        tokens
+        let jeton = tokens
             .id_token()
             .context("Microsoft n'a pas renvoyé de jeton d'identité")?
             .to_string()
             .parse()
-            .map_err(|e| anyhow!("jeton d'identité illisible : {e}"))
+            .map_err(|e| anyhow!("jeton d'identité illisible : {e}"))?;
+        Ok((jeton, tokens.access_token().clone()))
+    }
+
+    /// Le prénom et le nom du jeton (claims `given_name`, `family_name`) et
+    /// la photo de Graph. Appelé seulement après la vérification du jeton.
+    async fn profil(&self, claims: &EntraIdTokenClaims, acces: &AccessToken) -> ProfilRecu {
+        let texte = |claim: Option<&str>| claim.filter(|v| !v.is_empty()).map(str::to_owned);
+        ProfilRecu {
+            prenom: texte(
+                claims
+                    .given_name()
+                    .and_then(|n| n.get(None))
+                    .map(|n| n.as_str()),
+            ),
+            nom: texte(
+                claims
+                    .family_name()
+                    .and_then(|n| n.get(None))
+                    .map(|n| n.as_str()),
+            ),
+            photo: profil_externe::photo_ou_rien(
+                &self.http,
+                "microsoft",
+                self.photo_graph.clone(),
+                Some(acces.secret()),
+            )
+            .await,
+        }
     }
 
     /// Vérifie le jeton avec les métadonnées du locataire `tid` (celui de
@@ -632,11 +684,15 @@ pub async fn retour(
         );
         return Ok(see_other(ECHEC));
     }
-    let lu = microsoft.echanger(&flux, code).await.and_then(|jeton| {
-        let tid = tid_annonce(&jeton).map_err(|e| anyhow!("jeton d'identité invalide : {e}"))?;
-        Ok((jeton, tid))
-    });
-    let (jeton, tid) = match lu {
+    let lu = microsoft
+        .echanger(&flux, code)
+        .await
+        .and_then(|(jeton, acces)| {
+            let tid =
+                tid_annonce(&jeton).map_err(|e| anyhow!("jeton d'identité invalide : {e}"))?;
+            Ok((jeton, acces, tid))
+        });
+    let (jeton, acces, tid) = match lu {
         Ok(lu) => lu,
         Err(error) => {
             tracing::warn!(
@@ -712,6 +768,18 @@ pub async fn retour(
             );
             return Ok(see_other(REFUS));
         }
+        // Profil encore vide : pré-rempli (sans jamais bloquer la connexion).
+        let complete = match profil_externe::a_completer(&state.db, user_id).await {
+            Ok(true) => {
+                let p = microsoft.profil(&claims, &acces).await;
+                let (prenom, nom) = (p.prenom.as_deref(), p.nom.as_deref());
+                profil_externe::completer(&state.db, user_id, prenom, nom, p.photo).await
+            }
+            other => other.map(|_| ()),
+        };
+        if let Err(error) = complete {
+            tracing::warn!(error = %error, "profil Microsoft non pré-rempli");
+        }
         sign_in(&state, &session, user_id).await?;
         session.insert(PAR_MICROSOFT, true).await?;
         tracing::info!(user_id, organisation_id = ecole.id, "connexion Microsoft");
@@ -738,6 +806,7 @@ pub async fn retour(
                 organisation_id: ecole.id,
                 identite,
                 cree_le: crate::time::now(),
+                profil: microsoft.profil(&claims, &acces).await,
             },
         )
         .await?;
@@ -983,6 +1052,12 @@ pub async fn creer(
     crate::instance::allow(&mut *tx, email, None).await?;
     tx.commit().await?;
     session.remove::<Attente>(ATTENTE).await?;
+    let ProfilRecu { prenom, nom, photo } = attente.profil;
+    if let Err(error) =
+        profil_externe::completer(&state.db, user, prenom.as_deref(), nom.as_deref(), photo).await
+    {
+        tracing::warn!(error = %error, "profil Microsoft non pré-rempli");
+    }
 
     tracing::info!(
         user_id = user,
@@ -1251,6 +1326,7 @@ mod tests {
                 client_id: "client".into(),
                 client_secret: "secret".into(),
                 authority: AUTORITE.into(),
+                graph: "https://graph.test".into(),
             },
             "https://survol.test",
         )

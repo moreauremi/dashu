@@ -21,8 +21,9 @@ use openidconnect::core::{
     CoreRsaPrivateSigningKey,
 };
 use openidconnect::{
-    AdditionalClaims, Audience, EndUserEmail, EndUserUsername, IdToken, IdTokenClaims, IssuerUrl,
-    JsonWebKeyId, Nonce, PrivateSigningKey, StandardClaims, SubjectIdentifier,
+    AdditionalClaims, Audience, EndUserEmail, EndUserFamilyName, EndUserGivenName, EndUserUsername,
+    IdToken, IdTokenClaims, IssuerUrl, JsonWebKeyId, Nonce, PrivateSigningKey, StandardClaims,
+    SubjectIdentifier,
 };
 use rsa::pkcs1::EncodeRsaPrivateKey;
 use serde::{Deserialize, Serialize};
@@ -83,6 +84,9 @@ pub struct Jeton {
     pub nonce: String,
     pub preferred_username: Option<String>,
     pub email: Option<String>,
+    /// `given_name`, `family_name` (claims facultatifs d'Entra).
+    pub prenom: Option<String>,
+    pub nom: Option<String>,
     pub extra: Extra,
     pub cle: usize,
 }
@@ -97,6 +101,8 @@ impl Jeton {
             nonce: nonce.into(),
             preferred_username: Some(adresse.into()),
             email: None,
+            prenom: None,
+            nom: None,
             extra: Extra {
                 tid: Some(tid.into()),
                 oid: Some(oid.into()),
@@ -110,7 +116,9 @@ impl Jeton {
     pub fn signer(&self) -> String {
         let standard = StandardClaims::new(SubjectIdentifier::new("sub-par-appli".into()))
             .set_preferred_username(self.preferred_username.clone().map(EndUserUsername::new))
-            .set_email(self.email.clone().map(EndUserEmail::new));
+            .set_email(self.email.clone().map(EndUserEmail::new))
+            .set_given_name(self.prenom.clone().map(|p| EndUserGivenName::new(p).into()))
+            .set_family_name(self.nom.clone().map(|n| EndUserFamilyName::new(n).into()));
         let claims = IdTokenClaims::<Extra, CoreGenderClaim>::new(
             IssuerUrl::new(self.iss.clone()).unwrap(),
             self.aud.iter().cloned().map(Audience::new).collect(),
@@ -145,6 +153,8 @@ struct Etat {
     publiees: Vec<usize>,
     /// Chemins demandés, dans l'ordre.
     appels: Vec<String>,
+    /// Ce que Graph rend pour `/me/photo/$value` : `None` = 404 (pas de photo).
+    photo: Option<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -171,6 +181,7 @@ impl FauxEntra {
             )
             .route("/{tid}/discovery/v2.0/keys", get(cles))
             .route("/{tid}/oauth2/v2.0/token", post(jeton))
+            .route("/graph/v1.0/me/photo/$value", get(photo))
             .with_state(faux.clone());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         faux
@@ -186,6 +197,11 @@ impl FauxEntra {
                 redirect_uri: redirect_uri.into(),
             },
         );
+    }
+
+    /// La photo que Graph rendra (`None` : 404).
+    pub fn photo(&self, octets: Option<Vec<u8>>) {
+        self.etat.lock().unwrap().photo = octets;
     }
 
     pub fn publier(&self, cles: &[usize]) {
@@ -229,6 +245,19 @@ async fn decouverte(
         "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
         "scopes_supported": ["openid", "profile", "email"],
     }))
+}
+
+/// Graph : la photo, seulement avec le jeton d'accès que rend l'échange.
+async fn photo(State(faux): State<FauxEntra>, headers: axum::http::HeaderMap) -> Response {
+    let mut etat = faux.etat.lock().unwrap();
+    etat.appels.push("/graph/v1.0/me/photo/$value".into());
+    let autorise =
+        headers.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer jeton-d-acces");
+    match (autorise, &etat.photo) {
+        (false, _) => StatusCode::UNAUTHORIZED.into_response(),
+        (true, None) => StatusCode::NOT_FOUND.into_response(),
+        (true, Some(octets)) => octets.clone().into_response(),
+    }
 }
 
 async fn cles(State(faux): State<FauxEntra>, Path(tid): Path<String>) -> Json<serde_json::Value> {
