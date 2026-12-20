@@ -59,6 +59,8 @@ pub struct Fenetre {
     /// Compte d'une école : « camarades », sinon « proches ».
     pub ecole: bool,
     pub max: usize,
+    /// Le compte a été pré-rempli par ce fournisseur (`auth::profil_externe`).
+    pub fournisseur: Option<&'static str>,
     pub erreur_noms: Option<String>,
     pub erreur_nom: Option<String>,
 }
@@ -68,6 +70,26 @@ pub struct Reprise {
     saisie: Saisie,
     sur_les_noms: bool,
     message: Option<String>,
+}
+
+/// Le fournisseur qui a rempli le profil, si quelque chose en est resté :
+/// tentative faite (`profil_externe_le`) et prénom, nom ou photo présents.
+/// Microsoft si le compte y est lié, sinon Google (seule autre connexion).
+async fn fournisseur(db: &SqlitePool, user: i64) -> sqlx::Result<Option<&'static str>> {
+    let ligne: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT profil_externe_le IS NOT NULL
+                AND (first_name != '' OR last_name != '' OR avatar IS NOT NULL),
+                entra_oid IS NOT NULL
+           FROM users WHERE id = ?",
+    )
+    .bind(user)
+    .fetch_optional(db)
+    .await?;
+    Ok(match ligne {
+        Some((true, true)) => Some("Microsoft"),
+        Some((true, false)) => Some("Google"),
+        _ => None,
+    })
 }
 
 /// La fenêtre à montrer sur ce tableau de bord, s'il faut la montrer.
@@ -80,6 +102,7 @@ pub async fn fenetre(
         return Ok(None);
     }
     let ecole = ctx.user.organisation_id.is_some();
+    let fournisseur = fournisseur(db, ctx.user.id).await?;
     if let Some(Reprise {
         saisie,
         sur_les_noms,
@@ -96,6 +119,7 @@ pub async fn fenetre(
             username: saisie.username.trim_start_matches('@').to_string(),
             ecole,
             max: NAME_MAX_CHARS,
+            fournisseur,
             erreur_noms,
             erreur_nom,
         }));
@@ -110,6 +134,7 @@ pub async fn fenetre(
         username,
         ecole,
         max: NAME_MAX_CHARS,
+        fournisseur,
         erreur_noms: None,
         erreur_nom: None,
     }))

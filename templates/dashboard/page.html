@@ -84,6 +84,9 @@
       <label class="field"><span class="field-label">Nom <span class="field-opt">(facultatif)</span></span>
         <input type="text" name="last_name" value="{{ p.last_name }}" maxlength="{{ p.max }}" autocomplete="family-name"></label>
     </div>
+    {% if let Some(nom) = p.fournisseur %}
+    <p class="profil-note">{{ crate::assets::icon("info")|safe }}<span>Rempli avec ton compte {{ nom }}, tu peux le modifier.</span></p>
+    {% endif %}
     {% if let Some(message) = p.erreur_noms %}
     <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
     {% endif %}

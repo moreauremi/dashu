@@ -8464,6 +8464,8 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
 .input-prefix input { padding-left: 28px; }
 input[aria-invalid="true"] { border-color: var(--danger); }
 input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
+.profil-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.profil-note .i { margin-top: 1px; color: var(--text-3); }
 .profil-go { width: 100%; height: 44px; }
 .profil-photo-text { min-width: 0; }
 @media (max-width: 420px) {

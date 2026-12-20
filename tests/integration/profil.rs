@@ -346,3 +346,81 @@ async fn sans_photo_pas_de_retirer_et_csrf_exigee() {
         .await;
     assert_eq!(response.status, StatusCode::FORBIDDEN);
 }
+
+const MENTION_GOOGLE: &str = "Rempli avec ton compte Google, tu peux le modifier.";
+const MENTION_MICROSOFT: &str = "Rempli avec ton compte Microsoft, tu peux le modifier.";
+
+/// Ce que `auth::profil_externe` laisse : date de tentative et prénom.
+async fn pre_rempli(app: &TestApp, email: &str, tentative: bool, prenom: &str) {
+    sqlx::query(
+        "UPDATE users SET profil_externe_le = CASE WHEN ? THEN 1 ELSE NULL END, first_name = ? WHERE email = ?",
+    )
+    .bind(tentative)
+    .bind(prenom)
+    .bind(email)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn la_mention_nomme_google_pour_un_compte_pre_rempli_sans_lien_microsoft() {
+    let app = TestApp::new().await;
+    regler(&app, ALICE, None, false).await;
+    pre_rempli(&app, ALICE, true, "Léa").await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/").await.body;
+    assert!(page.contains(MENTION_GOOGLE), "mention absente");
+    assert!(!page.contains("compte Microsoft"));
+    assert!(page.contains("value=\"Léa\""));
+}
+
+#[tokio::test]
+async fn la_mention_nomme_microsoft_pour_un_compte_lie() {
+    let (app, ecole, _) = deux_ecoles().await;
+    dashu::organisations::microsoft(&app.state.db, ecole, crate::common::entra::TID_A)
+        .await
+        .unwrap();
+    regler(&app, A1, None, false).await;
+    sqlx::query("UPDATE users SET entra_tid = ?, entra_oid = 'oid-eleve-1' WHERE email = ?")
+        .bind(crate::common::entra::TID_A)
+        .bind(A1)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    pre_rempli(&app, A1, true, "Léa").await;
+    let mut eleve = app.logged_in(A1).await;
+    let page = eleve.get("/").await.body;
+    assert!(page.contains(MENTION_MICROSOFT), "mention absente");
+    assert!(!page.contains("compte Google"));
+}
+
+#[tokio::test]
+async fn la_mention_vient_avec_la_photo_seule() {
+    let app = TestApp::new().await;
+    regler(&app, ALICE, None, false).await;
+    pre_rempli(&app, ALICE, true, "").await;
+    sqlx::query("UPDATE users SET avatar = x'ffd8ffd9', avatar_version = 1 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let mut alice = app.logged_in(ALICE).await;
+    assert!(alice.get("/").await.body.contains(MENTION_GOOGLE));
+}
+
+#[tokio::test]
+async fn pas_de_mention_si_rien_n_a_ete_rempli() {
+    let app = TestApp::new().await;
+    regler(&app, ALICE, None, false).await;
+    // Tentative faite, rien n'est venu.
+    pre_rempli(&app, ALICE, true, "").await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/").await.body;
+    assert!(page.contains("data-profil") && !page.contains("Rempli avec ton compte"));
+
+    // Un prénom saisi à la main, sans tentative d'un fournisseur : pas de mention.
+    pre_rempli(&app, ALICE, false, "Léa").await;
+    let page = alice.get("/").await.body;
+    assert!(page.contains("data-profil") && !page.contains("Rempli avec ton compte"));
+}
