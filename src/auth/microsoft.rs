@@ -891,10 +891,8 @@ pub async fn creer(
         crate::noms::a_la_creation(&state.db, &form.username, &attente.identite.email).await?;
     let erreur = if form.adulte.is_none() || form.cgu.is_none() {
         Some("Coche les deux cases pour continuer.")
-    } else if let Err(refus) = nom {
-        Some(refus)
     } else {
-        None
+        nom.as_ref().err().copied()
     };
     if let Some(error) = erreur {
         let csrf = super::csrf_anonyme(&session).await?;

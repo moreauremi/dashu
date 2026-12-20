@@ -458,7 +458,9 @@ async fn la_corbeille_d_un_espace_partage_est_commune() {
         .get("/files?dossier=corbeille")
         .await;
     assert!(trash.body.contains("Notes de Bob"));
-    assert!(trash.body.contains("par bob@example.test"));
+    // Sans prénom ni nom, l'auteur n'est jamais désigné par son adresse.
+    assert!(trash.body.contains("par Un compte"));
+    assert!(!trash.body.contains("bob@example.test"));
     let restored = alice
         .post(&format!("/settings/trash/note/{id}/restore"), &[])
         .await;

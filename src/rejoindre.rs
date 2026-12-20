@@ -311,10 +311,8 @@ pub async fn confirmer(
         Some("Le mot de passe doit faire au moins 12 caractères.")
     } else if form.password != form.password2 {
         Some("Les deux mots de passe ne correspondent pas.")
-    } else if let Err(refus) = nom {
-        Some(refus)
     } else {
-        None
+        nom.as_ref().err().copied()
     };
     if let Some(error) = erreur {
         // Le jeton n'est pas touché : la personne corrige et renvoie.

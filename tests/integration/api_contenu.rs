@@ -736,7 +736,7 @@ async fn un_membre_supprime_dans_l_espace_partage_et_le_proprietaire_restaure() 
         .api(Method::GET, "/api/v1/trash", None, Some(&alice))
         .await;
     assert_eq!(trash[0]["via"], "Bob");
-    assert_eq!(trash[0]["deleted_by"], "bob@example.test");
+    assert_eq!(trash[0]["deleted_by"], "Un compte");
     let (status, _) = app
         .api(
             Method::POST,

@@ -100,8 +100,7 @@ pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
     let mut base = String::new();
     for c in local.chars().map(|c| c.to_ascii_lowercase()) {
         let c = if signe(c) { c } else { '-' };
-        let doublon =
-            matches!(c, '.' | '_' | '-') && base.ends_with(|b| matches!(b, '.' | '_' | '-'));
+        let doublon = matches!(c, '.' | '_' | '-') && base.ends_with(['.', '_', '-']);
         if !doublon {
             base.push(c);
         }

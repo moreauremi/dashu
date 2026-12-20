@@ -1029,6 +1029,22 @@ pub(crate) fn nom_vu_par_un_autre(first: &str, last: &str, username: Option<&str
     }
 }
 
+/// Comme [`nom_vu_par_un_autre`], pour un compte dont on n'a lu que le
+/// prénom et le nom : le nom d'utilisateur n'est lu que si les deux sont vides.
+pub(crate) async fn nom_du_compte(
+    db: &SqlitePool,
+    id: i64,
+    first: &str,
+    last: &str,
+) -> sqlx::Result<String> {
+    let username = if person_name(first, last, "").is_empty() {
+        crate::noms::reglages(db, id).await?.0
+    } else {
+        None
+    };
+    Ok(nom_vu_par_un_autre(first, last, username.as_deref()))
+}
+
 /// Un compte affiché sur la page Membres, ou renvoyé par l'API. L'adresse
 /// n'est donnée qu'à la personne elle-même : jamais aux autres membres.
 #[derive(Serialize)]
