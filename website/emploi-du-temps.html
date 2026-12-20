@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Emploi du temps Pronote ou Hyperplanning sur téléphone · Survol</title>
+<meta name="description" content="Importe le lien iCal de ton emploi du temps Pronote ou Hyperplanning dans Survol, puis garde-le sur l&#x27;écran d&#x27;accueil de ton téléphone, avec des rappels.">
+<link rel="canonical" href="https://survol.dev/emploi-du-temps.html">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Emploi du temps Pronote ou Hyperplanning sur téléphone · Survol">
+<meta property="og:description" content="Importe le lien iCal de ton emploi du temps Pronote ou Hyperplanning dans Survol, puis garde-le sur l&#x27;écran d&#x27;accueil de ton téléphone, avec des rappels.">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:url" content="https://survol.dev/emploi-du-temps.html">
+<meta property="og:image" content="https://survol.dev/og.jpg">
+<link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Comment trouver le lien iCal de mon emploi du temps ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Dans Pronote ou dans l'Espace Étudiants d'Hyperplanning, cherche dans ton emploi du temps une option d'export ou d'abonnement au format iCal, et copie le lien. Le nom du bouton change selon l'outil et l'établissement. Si tu ne le trouves pas, demande à ton école."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Mon école a désactivé l'export iCal, que faire ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "L'export dépend de ce que l'établissement a autorisé. Demande à ton école de l'activer pour les étudiants. Sans lien iCal, tu peux quand même ajouter tes cours à la main dans l'agenda de Survol."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Mon emploi du temps se met-il à jour tout seul ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui, avec un lien. Survol relit le lien toutes les heures. Un fichier .ics, lui, ne se met pas à jour."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Le lien iCal est-il secret ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui, traite-le comme un mot de passe : il contient une clé personnelle qui donne accès à ton emploi du temps. Survol ne le réaffiche jamais en entier après l'enregistrement."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Puis-je avoir l'emploi du temps sur mon téléphone ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui. Installe Survol sur l'écran d'accueil de ton iPhone ou de ton Android, puis active les rappels dans les Réglages pour être prévenu avant un cours."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a class="link" href="./#fonctions">Fonctionnalités</a>
+      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
+      <a class="link" href="./#ecoles">Écoles</a>
+      <a class="link" href="./#developpeurs">Développeurs</a>
+      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
+      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="wrap hero hero-small">
+    <p class="eyebrow">Emploi du temps · import iCal</p>
+    <h1>Ton emploi du temps Pronote ou Hyperplanning, sur ton téléphone</h1>
+    <p class="lead">Pronote et Hyperplanning savent donner un lien iCal. Tu le colles une fois dans Survol, et tes cours se mettent à jour tout seuls, à côté de tes notes et de tes tâches.</p>
+    <div class="cta">
+      <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
+      <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+    </div>
+  </section>
+
+  <article class="wrap page">
+    <h2>Pourquoi passer par un lien iCal</h2>
+    <p>L'emploi du temps de l'école vit dans l'outil de l'école. Pour l'avoir ailleurs, sans tout recopier, les deux outils proposent un format d'échange : l'iCal, un lien ou un fichier que n'importe quelle appli d'agenda sait lire. Avec le lien, Survol relit ton emploi du temps toutes les heures : un cours déplacé ou une salle changée apparaît sans que tu fasses rien.</p>
+    <p>L'intérêt, c'est de ne plus ouvrir trois applis pour savoir où tu es à 14 h. Ton cours, la note que tu avais prise la semaine dernière sur ce cours et la tâche à rendre sont dans le même tableau de bord.</p>
+
+    <h2>Trouver son lien iCal</h2>
+    <p>Le bouton n'est pas au même endroit selon l'outil, sa version et ce que ton établissement a activé. Dans Hyperplanning, la documentation d'Index Éducation précise que les étudiants peuvent générer leur emploi du temps au format iCal si l'établissement les y autorise. Dans Pronote, l'option peut aussi dépendre de ce que ton établissement a activé : si elle manque, demande-lui.</p>
+    <ol class="etapes">
+      <li>Ouvre ton emploi du temps dans Pronote ou dans l'Espace Étudiants d'Hyperplanning.</li>
+      <li>Cherche une option d'export ou d'abonnement au format iCal (parfois présentée comme « synchroniser avec son agenda personnel »).</li>
+      <li>Choisis le lien plutôt que le fichier : un fichier ne se met pas à jour, un lien oui.</li>
+      <li>Copie le lien. Il peut commencer par <code>https://</code> ou par <code>webcal://</code> : Survol accepte les deux.</li>
+    </ol>
+    <p>Tu ne trouves pas l'option ? Elle a peut-être été désactivée par ton établissement : demande à ton école, c'est elle qui décide.</p>
+
+    <h2>Le coller dans Survol</h2>
+    <ol class="etapes">
+      <li>Dans Survol, ouvre Réglages › Agenda et tâches › Agendas iCal.</li>
+      <li>Donne un nom à l'agenda (« Pronote », « Cours »…), colle le lien et choisis l'espace où il doit apparaître, par exemple ton espace École.</li>
+      <li>Clique sur Ajouter : la première synchronisation part tout de suite, puis elle se répète toutes les heures.</li>
+    </ol>
+    <p>Le lien contient une clé personnelle : il donne accès à ton emploi du temps, ne le partage pas. Survol ne le réaffiche jamais en entier une fois enregistré.</p>
+
+    <h2>L'avoir sur son téléphone</h2>
+    <p>Survol s'installe sur l'écran d'accueil et s'ouvre ensuite comme une appli. Sur iPhone : ouvre Survol dans Safari, touche Partager, puis « Sur l'écran d'accueil ». Sur Android : dans Chrome, menu à trois points, puis « Installer l'application » ou « Ajouter à l'écran d'accueil ».</p>
+    <p>Dans les Réglages, tu peux activer les rappels sur l'appareil : les tâches du jour à l'heure que tu choisis, et un cours quelques minutes avant son début. Tu règles aussi la semaine affichée (5 ou 7 jours) et les heures de la grille.</p>
+    <p>Un dernier détail : les cours viennent de l'école, mais tu peux ajouter tes propres événements (un rendez-vous, une révision) à côté.</p>
+    <figure class="cap">
+      <a href="captures/agenda.webp"><img src="captures/agenda.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Agenda de Survol en vue semaine, du lundi 14 au vendredi 18 décembre, avec les cours de BTS et leurs salles."></a>
+      <figcaption><h3>L'emploi du temps importé</h3><p>La semaine de Camille, étudiante fictive en BTS, importée par un lien iCal.</p></figcaption>
+    </figure>
+  </article>
+
+  <section class="block" id="faq" aria-labelledby="titre-faq">
+    <div class="wrap page">
+      <h2 id="titre-faq">Questions fréquentes</h2>
+      <div class="faq">
+      <details><summary>Comment trouver le lien iCal de mon emploi du temps ?</summary><p>Dans Pronote ou dans l'Espace Étudiants d'Hyperplanning, cherche dans ton emploi du temps une option d'export ou d'abonnement au format iCal, et copie le lien. Le nom du bouton change selon l'outil et l'établissement. Si tu ne le trouves pas, demande à ton école.</p></details>
+      <details><summary>Mon école a désactivé l'export iCal, que faire ?</summary><p>L'export dépend de ce que l'établissement a autorisé. Demande à ton école de l'activer pour les étudiants. Sans lien iCal, tu peux quand même ajouter tes cours à la main dans l'agenda de Survol.</p></details>
+      <details><summary>Mon emploi du temps se met-il à jour tout seul ?</summary><p>Oui, avec un lien. Survol relit le lien toutes les heures. Un fichier .ics, lui, ne se met pas à jour.</p></details>
+      <details><summary>Le lien iCal est-il secret ?</summary><p>Oui, traite-le comme un mot de passe : il contient une clé personnelle qui donne accès à ton emploi du temps. Survol ne le réaffiche jamais en entier après l'enregistrement.</p></details>
+      <details><summary>Puis-je avoir l'emploi du temps sur mon téléphone ?</summary><p>Oui. Installe Survol sur l'écran d'accueil de ton iPhone ou de ton Android, puis active les rappels dans les Réglages pour être prévenu avant un cours.</p></details>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
+        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+      </div>
+      <p class="voir-aussi">À lire aussi : <a href="alternance.html">Appli pour alternants</a> · <a href="notes-de-cours.html">Prendre ses notes de cours</a> · <a href="captures.html">Toutes les captures</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Survol · en développement</span>
+    <span><a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
+  </div>
+</footer>
+</body>
+</html>

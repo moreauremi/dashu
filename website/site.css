@@ -281,3 +281,23 @@ section.block.compact{padding-block:48px}
 }
 ol{padding:0;list-style:none}
 .bloc-dev pre{white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* Pages de niche (emploi-du-temps, alternance, notes-de-cours) */
+.page{max-width:760px;margin-inline:auto}
+article.page{padding-block:48px 56px}
+.page h2{font-size:clamp(22px,3vw,28px);margin-top:44px;max-width:none}
+.page h2:first-child{margin-top:0}
+.page p,.page li{color:var(--text-2);line-height:1.65}
+.page p{margin-top:14px}
+.page p a,.page li a{color:var(--text);text-underline-offset:3px}
+.page code{font:400 .92em var(--mono);background:var(--surface-2);padding:1px 5px;border-radius:4px}
+.etapes{margin:16px 0 0;padding-left:22px;display:grid;gap:10px;list-style:decimal}
+.liste{margin:14px 0 0;padding-left:22px;display:grid;gap:6px;list-style:disc}
+.page .cap{margin-top:40px}
+.page .phones{margin-top:40px}
+.faq{margin-top:20px;display:grid;gap:10px}
+.faq details{border:1px solid var(--border);border-radius:var(--radius-lg);padding:14px 18px;background:var(--surface)}
+.faq summary{cursor:pointer;font-weight:500;color:var(--text)}
+.faq p{margin-top:10px}
+.page .cta{margin-top:32px}
+.voir-aussi{margin-top:28px;font-size:15px}

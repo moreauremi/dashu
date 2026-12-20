@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Appli pour alternants : école et entreprise séparées · Survol</title>
+<meta name="description" content="Survol sépare l&#x27;école, l&#x27;entreprise et le perso en espaces distincts, et propose un journal d&#x27;alternance pour le rapport : fait, appris, coincé.">
+<link rel="canonical" href="https://survol.dev/alternance.html">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Appli pour alternants : école et entreprise séparées · Survol">
+<meta property="og:description" content="Survol sépare l&#x27;école, l&#x27;entreprise et le perso en espaces distincts, et propose un journal d&#x27;alternance pour le rapport : fait, appris, coincé.">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:url" content="https://survol.dev/alternance.html">
+<meta property="og:image" content="https://survol.dev/og.jpg">
+<link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "À quoi sert le journal d'alternance ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "À noter chaque jour ce que tu as fait, ce que tu as appris et ce qui a coincé, en une minute. Tu exportes ensuite la période voulue en Markdown ou en PDF pour écrire ton rapport."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Mon entreprise peut-elle lire mon journal ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Non. Le journal est personnel : les autres membres de tes espaces n'y ont pas accès. Évite quand même d'y écrire des noms de clients ou de personnes, le formulaire te le rappelle."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Comment activer le journal ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Il est éteint par défaut. Tu l'allumes toi-même dans Réglages › Modules."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Peut-on séparer l'école et l'entreprise ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui. Survol range chaque activité dans un espace distinct (Perso, École, Entreprise), avec son agenda, ses notes, ses fichiers et ses tâches."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Que deviennent mes données si je quitte ma formation ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Tu exportes tout dans une archive ZIP (notes en Markdown, fichiers, tâches, agenda), depuis Réglages › Données, puis tu peux supprimer ton compte."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a class="link" href="./#fonctions">Fonctionnalités</a>
+      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
+      <a class="link" href="./#ecoles">Écoles</a>
+      <a class="link" href="./#developpeurs">Développeurs</a>
+      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
+      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="wrap hero hero-small">
+    <p class="eyebrow">Alternance · école et entreprise</p>
+    <h1>Une appli pour les alternants : l'école d'un côté, l'entreprise de l'autre</h1>
+    <p class="lead">En alternance, tu as deux emplois du temps, deux dossiers de documents et un rapport à écrire. Survol range chaque activité dans son espace et t'aide à tenir un journal sans y passer ta soirée.</p>
+    <div class="cta">
+      <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
+      <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+    </div>
+  </section>
+
+  <article class="wrap page">
+    <h2>Deux vies, un seul endroit</h2>
+    <p>Un alternant jongle entre la salle de cours et le bureau. Les notes de cours se mélangent aux comptes rendus de réunion, les fichiers de l'école aux documents de l'entreprise, et le jour où il faut retrouver quelque chose, on ne sait plus où chercher.</p>
+    <p>Dans Survol, chaque activité a son espace : Perso, École, Entreprise. Chaque espace a son tableau de bord, son agenda, ses notes, ses fichiers et ses tâches. Tu passes de l'un à l'autre en un geste, et ce que tu notes à l'école ne traîne pas dans le dossier de l'entreprise.</p>
+
+    <h2>Le journal d'alternance</h2>
+    <p>Beaucoup de formations demandent un rapport ou un dossier qui s'appuie sur ce que tu as fait en entreprise. Le reconstituer de mémoire en fin d'année est pénible. Le journal de Survol demande une minute par jour, avec trois champs :</p>
+    <ul class="liste">
+      <li>ce que j'ai fait ;</li>
+      <li>ce que j'ai appris ;</li>
+      <li>ce qui a coincé.</li>
+    </ul>
+    <p>Tu indiques aussi où tu étais : entreprise, école ou autre. Il y a une page par jour et une vue de la semaine. À la fin, tu exportes la période de ton choix en Markdown ou en PDF pour nourrir ton rapport.</p>
+    <p>Le journal est personnel : les autres membres de tes espaces n'y ont pas accès, et il fait partie de l'export de ton compte. Chaque champ rappelle d'écrire sans nom de client ni de personne, une bonne habitude quand le texte finira dans un rapport.</p>
+    <p>Il est éteint au départ : tu l'allumes toi-même dans Réglages › Modules.</p>
+
+    <h2>Des modèles de notes pour l'école et l'entreprise</h2>
+    <p>Survol propose trois modèles de notes de départ : Cours, Réunion et Fiche E5. Les deux premiers servent des deux côtés ; le troisième, Fiche E5, propose les rubriques Contexte, Besoin, Solution, Compétences et Preuves. Tu peux créer les tiens.</p>
+
+    <h2>Avec tes camarades, sans donner ton e-mail</h2>
+    <p>Pour travailler à plusieurs, tu invites quelqu'un dans un espace avec son @nom : tu n'as pas besoin de connaître son adresse e-mail, et personne ne voit celle des autres membres.</p>
+
+    <h2>Ton emploi du temps d'école et ton téléphone</h2>
+    <p>L'emploi du temps de l'école s'importe par son lien iCal, comme on le détaille dans <a href="emploi-du-temps.html">la page sur l'emploi du temps</a>. Survol s'installe ensuite sur l'écran d'accueil du téléphone, avec des rappels pour les tâches du jour et les cours.</p>
+    <p>Et si tu quittes la formation, tes données restent à toi : un export en archive ZIP rassemble tes notes en Markdown, tes fichiers, tes tâches et ton agenda.</p>
+    <figure class="cap">
+      <a href="captures/reglages-donnees.webp"><img src="captures/reglages-donnees.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Réglages de Survol, menu Données : la place prise par les espaces Perso, École et Entreprise, l'export en archive ZIP et la durée de la corbeille."></a>
+      <figcaption><h3>Un espace par activité</h3><p>Les espaces Perso, École et Entreprise de l'exemple de démonstration, et l'export de toutes les données en archive ZIP.</p></figcaption>
+    </figure>
+  </article>
+
+  <section class="block" id="faq" aria-labelledby="titre-faq">
+    <div class="wrap page">
+      <h2 id="titre-faq">Questions fréquentes</h2>
+      <div class="faq">
+      <details><summary>À quoi sert le journal d'alternance ?</summary><p>À noter chaque jour ce que tu as fait, ce que tu as appris et ce qui a coincé, en une minute. Tu exportes ensuite la période voulue en Markdown ou en PDF pour écrire ton rapport.</p></details>
+      <details><summary>Mon entreprise peut-elle lire mon journal ?</summary><p>Non. Le journal est personnel : les autres membres de tes espaces n'y ont pas accès. Évite quand même d'y écrire des noms de clients ou de personnes, le formulaire te le rappelle.</p></details>
+      <details><summary>Comment activer le journal ?</summary><p>Il est éteint par défaut. Tu l'allumes toi-même dans Réglages › Modules.</p></details>
+      <details><summary>Peut-on séparer l'école et l'entreprise ?</summary><p>Oui. Survol range chaque activité dans un espace distinct (Perso, École, Entreprise), avec son agenda, ses notes, ses fichiers et ses tâches.</p></details>
+      <details><summary>Que deviennent mes données si je quitte ma formation ?</summary><p>Tu exportes tout dans une archive ZIP (notes en Markdown, fichiers, tâches, agenda), depuis Réglages › Données, puis tu peux supprimer ton compte.</p></details>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
+        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+      </div>
+      <p class="voir-aussi">À lire aussi : <a href="emploi-du-temps.html">Emploi du temps sur téléphone</a> · <a href="notes-de-cours.html">Prendre ses notes de cours</a> · <a href="captures.html">Toutes les captures</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Survol · en développement</span>
+    <span><a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
+  </div>
+</footer>
+</body>
+</html>

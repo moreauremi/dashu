@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prendre des notes de cours en Markdown, à plusieurs · Survol</title>
+<meta name="description" content="Prends tes notes de cours en Markdown dans un éditeur qui se met en forme en écrivant, partage une note avec un camarade en direct et exporte en PDF.">
+<link rel="canonical" href="https://survol.dev/notes-de-cours.html">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Prendre des notes de cours en Markdown, à plusieurs · Survol">
+<meta property="og:description" content="Prends tes notes de cours en Markdown dans un éditeur qui se met en forme en écrivant, partage une note avec un camarade en direct et exporte en PDF.">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="fr_FR">
+<meta property="og:url" content="https://survol.dev/notes-de-cours.html">
+<meta property="og:image" content="https://survol.dev/og.jpg">
+<link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Faut-il connaître le Markdown pour utiliser les notes ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Non. L'éditeur se met en forme pendant que tu écris : un titre ressemble à un titre, une liste à une liste. Le Markdown reste le format dans lequel la note est enregistrée."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Peut-on écrire à plusieurs dans la même note ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui. Quand plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Il faut d'abord inviter la personne dans un espace partagé, avec son @nom."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Comment exporter une note en PDF ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Ouvre la note, clique sur le bouton Télécharger puis sur PDF. Tu choisis la taille du texte et si les titres doivent rester avec leur paragraphe."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Mes notes restent-elles lisibles si j'arrête d'utiliser Survol ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui. Chaque note se télécharge en Markdown (.md), un format qui s'ouvre dans n'importe quel éditeur de texte, et un export ZIP rassemble tout le compte."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Puis-je prendre des notes depuis mon téléphone ?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Oui. Installe Survol sur l'écran d'accueil de ton iPhone ou de ton Android : l'éditeur fonctionne au doigt."
+      }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a class="link" href="./#fonctions">Fonctionnalités</a>
+      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
+      <a class="link" href="./#ecoles">Écoles</a>
+      <a class="link" href="./#developpeurs">Développeurs</a>
+      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
+      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="wrap hero hero-small">
+    <p class="eyebrow">Notes de cours · Markdown</p>
+    <h1>Prendre ses notes de cours : Markdown, à plusieurs, export PDF</h1>
+    <p class="lead">Un éditeur qui se met en forme pendant que tu écris, des notes rangées par matière, et un PDF quand il faut rendre ou réviser. Tes notes restent du Markdown, un format que n'importe quel éditeur de texte sait ouvrir.</p>
+    <div class="cta">
+      <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
+      <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+    </div>
+  </section>
+
+  <article class="wrap page">
+    <h2>Écrire vite, sans lâcher le clavier</h2>
+    <p>Dans Survol, une note est du Markdown : titres, listes, tableaux, cases à cocher, blocs de code. L'éditeur met en forme pendant que tu tapes, tu n'as donc pas à connaître la syntaxe par cœur. Tu écris un titre, il ressemble à un titre.</p>
+    <p>Pour partir sur une bonne base, il y a des modèles : Cours, Réunion et Fiche E5. Le modèle Cours crée une note avec la date du jour et la matière du cours en cours (grâce à ton emploi du temps), et les rubriques Notions, À retenir et Questions. Tu peux aussi créer tes propres modèles.</p>
+
+    <p>Les tableaux, les cases à cocher et les blocs de code (colorés selon le langage) fonctionnent aussi. Et une note supprimée par erreur va d'abord à la corbeille, où tu peux la restaurer.</p>
+
+    <h2>Retrouver une note le jour du partiel</h2>
+    <p>Les notes se rangent dans des dossiers, par matière, à côté des fichiers du même cours. Tu ajoutes des tags, tu épingles celles dont tu as besoin tout le temps, et la barre de commandes (la touche « / ») ouvre une note en tapant quelques lettres de son nom.</p>
+
+    <h2>Écrire à plusieurs, en direct</h2>
+    <p>Un groupe de projet, une fiche de révision commune : si plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Pour cela, invite d'abord ton camarade dans un espace partagé avec son @nom, pas besoin de son adresse e-mail.</p>
+    <p>Chaque participant garde la note dans le même espace : personne n'a de « version finale numéro 3 » envoyée par message.</p>
+
+    <h2>Exporter en Markdown ou en PDF</h2>
+    <p>Depuis une note, le bouton Télécharger propose le Markdown (.md) et le PDF. Pour le PDF, tu règles la taille du texte, et tu peux demander qu'un titre ne soit jamais séparé de son paragraphe, ce qui évite un titre seul en bas de page.</p>
+    <p>Le Markdown, lui, s'ouvre dans n'importe quel éditeur de texte : tes notes ne sont pas enfermées dans une appli. Un export en archive ZIP rassemble d'ailleurs toutes tes notes, tes fichiers, tes tâches et ton agenda, quand tu veux.</p>
+
+    <h2>Sur téléphone</h2>
+    <p>Survol s'installe sur l'écran d'accueil de ton iPhone ou de ton Android. L'éditeur se manie au doigt, pratique pour ajouter une idée dans le bus ou corriger une note juste avant le cours.</p>
+    <p>Pour que le modèle Cours retrouve tout seul la matière du moment, importe ton emploi du temps : la marche à suivre est dans <a href="emploi-du-temps.html">la page sur l'emploi du temps</a>.</p>
+    <div class="phones">
+    <figure class="cap">
+      <a href="captures/iphone-note.webp"><img src="captures/iphone-note.webp" width="390" height="844" loading="lazy" decoding="async" alt="Note « Cours — VLAN et routage inter-VLAN » sur iPhone en thème clair, avec ses tags et un bloc de configuration."></a>
+      <figcaption><h3>Une note de cours sur iPhone</h3><p>La note sur les VLAN de l'exemple de démonstration, avec ses tags et un bloc de configuration.</p></figcaption>
+    </figure>
+    </div>
+  </article>
+
+  <section class="block" id="faq" aria-labelledby="titre-faq">
+    <div class="wrap page">
+      <h2 id="titre-faq">Questions fréquentes</h2>
+      <div class="faq">
+      <details><summary>Faut-il connaître le Markdown pour utiliser les notes ?</summary><p>Non. L'éditeur se met en forme pendant que tu écris : un titre ressemble à un titre, une liste à une liste. Le Markdown reste le format dans lequel la note est enregistrée.</p></details>
+      <details><summary>Peut-on écrire à plusieurs dans la même note ?</summary><p>Oui. Quand plusieurs personnes ouvrent la même note, elles voient les autres écrire, avec leur curseur. Il faut d'abord inviter la personne dans un espace partagé, avec son @nom.</p></details>
+      <details><summary>Comment exporter une note en PDF ?</summary><p>Ouvre la note, clique sur le bouton Télécharger puis sur PDF. Tu choisis la taille du texte et si les titres doivent rester avec leur paragraphe.</p></details>
+      <details><summary>Mes notes restent-elles lisibles si j'arrête d'utiliser Survol ?</summary><p>Oui. Chaque note se télécharge en Markdown (.md), un format qui s'ouvre dans n'importe quel éditeur de texte, et un export ZIP rassemble tout le compte.</p></details>
+      <details><summary>Puis-je prendre des notes depuis mon téléphone ?</summary><p>Oui. Installe Survol sur l'écran d'accueil de ton iPhone ou de ton Android : l'éditeur fonctionne au doigt.</p></details>
+      </div>
+      <div class="cta">
+        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a>
+        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
+      </div>
+      <p class="voir-aussi">À lire aussi : <a href="emploi-du-temps.html">Emploi du temps sur téléphone</a> · <a href="alternance.html">Appli pour alternants</a> · <a href="captures.html">Toutes les captures</a></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Survol · en développement</span>
+    <span><a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
+  </div>
+</footer>
+</body>
+</html>
