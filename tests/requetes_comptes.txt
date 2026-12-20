@@ -61,6 +61,7 @@ sqlx fbca9fc98fee70c999cd2842c69e6724f259ec4edcfdcd1ac221233036640ed3 : réglage
 sqlx fd375e0994b73ec87cb13bbff6e9e3e72f242007697dbca2e17398bfc7d56444 : invitation dans un espace : seulement un compte de la même organisation que le propriétaire (G1)
 sqlx fe8311ba6c58bb50bc9c6d795cc1fa5fd30a3434c56ba68b7c37665dd67f78d3 : le compte connecté lui-même (consentement OAuth, liaison Google) : refusé à un compte d'organisation
 
+dynamique src/abonnement.rs 12 : abonnement Stripe : chaque requête porte sur un seul compte par identifiant (le connecté, celui d'un événement signé, ou l'adresse donnée en console) et sa propre ligne d'abonnement ; son organisation n'est lue que pour ses options Premium ; aucune liste de comptes
 dynamique src/auth/google.rs 5 : tests unitaires de C3 et du profil pré-rempli (base jetable)
 dynamique src/auth/profil_externe.rs 7 : profil pré-rempli par Google ou Microsoft : le compte qui vient de se connecter lui-même (id), jamais un autre ; tests sur base jetable
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
@@ -69,7 +70,7 @@ dynamique src/reinit.rs 5 : mot de passe oublié : numéro du compte de l'adress
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/ecole.rs 3 : page « Gérer l'école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue)
-dynamique src/essai.rs 1 : fin d'essai du compte connecté (ou du compte de l'API) : une date, par identifiant, rien d'autre n'est lu
+dynamique src/essai.rs 1 : fin d'essai du compte connecté (ou du compte de l'API) : une date, par identifiant, jointe à sa seule ligne d'abonnement (compte_id = u.id) ; rien d'autre n'est lu
 dynamique src/annuaire.rs 7 : annuaire « Mon école » : toujours organisation_id = l'école du compte connecté (lue par Ctx, jamais un paramètre), trouvable = 1 et nom d'utilisateur posé, jamais soi-même ; rend prénom, nom, @nom, initiales, administrateur d'école et photo présente (booléen), jamais l'adresse ; photo d'un camarade : même école, trouvable, case cochée ; ouverture de l'école (table organisations) ; case photo du compte lui-même
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
 dynamique src/demo/seed.rs 8 : démo (feature demo), base jetable
@@ -79,7 +80,7 @@ dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : valid
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
 dynamique src/notes/cle.rs 7 : console de chiffrement des notes (Rémi), aucune donnée rendue à un compte
 dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
-dynamique src/organisations.rs 4 : l'invariant CROISEMENTS lui-même ; console microsoft, microsoft-seul et consentement (Rémi) : table organisations seulement
+dynamique src/organisations.rs 5 : l'invariant CROISEMENTS lui-même ; console microsoft, microsoft-seul, consentement et premium (Rémi) : table organisations seulement
 dynamique src/push/quota.rs 3 : push_sent filtré par user_id
 dynamique src/trash/mod.rs 1 : corbeille : restauration dans un espace déjà vérifié
 dynamique src/auth/microsoft.rs 13 : connexion Microsoft : le compte du couple (tid, oid) (refusé s'il n'est pas de l'école du jeton), existence d'une adresse (booléen), le compte de la session (liaison, Réglages, Microsoft seul), création dans l'organisation du flux (plafond sous verrou) ; organisations et domaines d'une seule école ; l'école d'un locataire et l'existence d'une école liée (table organisations seulement)
