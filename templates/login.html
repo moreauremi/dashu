@@ -31,17 +31,20 @@
       <button class="btn btn-primary btn-block" type="submit">Se connecter</button>
     </form>
 
-    {% if google_enabled %}
+    {% if google_enabled || microsoft_enabled %}
     <p class="divider"><span>ou</span></p>
-    <a class="btn btn-block" href="/auth/google">Continuer avec Google</a>
-    {% endif %}
-    {% if microsoft_enabled %}
-    <p class="divider"><span>ou</span></p>
-    {#- L'élève choisit son compte chez Microsoft ; l'école se trouve au retour. -#}
-    <form method="post" action="/auth/microsoft">
-      <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button class="btn btn-block" type="submit">Se connecter avec Microsoft</button>
-    </form>
+    <div class="stack">
+      {% if google_enabled %}
+      <a class="btn btn-block" href="/auth/google">Continuer avec Google</a>
+      {% endif %}
+      {% if microsoft_enabled %}
+      {#- L'élève choisit son compte chez Microsoft ; l'école se trouve au retour. -#}
+      <form method="post" action="/auth/microsoft">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button class="btn btn-block" type="submit">Se connecter avec Microsoft</button>
+      </form>
+      {% endif %}
+    </div>
     {% endif %}
     <p class="muted auth-foot"><a href="/mot-de-passe-oublie">Mot de passe oublié</a> · <a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/cgu">CGU</a> · <a href="/mentions-legales">Mentions légales</a></p>
   </div>
