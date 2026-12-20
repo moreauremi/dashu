@@ -6,7 +6,7 @@ Pour confirmer ton adresse et choisir ton mot de passe :
 {{ lien }}
 
 Ce lien est personnel et ne fonctionne qu'une fois, jusqu'au {{ jusqu_au }}
-(24 heures). Ce lien commence toujours par {{ base }}/ . Survol ne te
+(24 heures). Il commence toujours par {{ base }}/ . Survol ne te
 demandera jamais ton mot de passe par e-mail.
 
 Si tu n'es pas à l'origine de cette demande, ignore ce message.
