@@ -332,9 +332,9 @@ impl FromRequestParts<AppState> for ApiUser {
             .map(|id| (id, "Hermès".to_string()))?
         };
 
-        // La trace : le compte seul. La méthode et la route (en modèle) viennent
-        // de la couche HTTP ; ni le chemin réel, ni le nom du jeton, ni le contenu.
-        tracing::info!(user = id, "appel d'API");
+        // La trace : la méthode et la route (en modèle) viennent de la couche
+        // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.
+        tracing::info!("appel d'API");
         let user = Self::load(state, id, via).await?;
         if !matches!(parts.method, Method::GET | Method::HEAD) {
             user.ecriture()?;

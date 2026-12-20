@@ -112,14 +112,14 @@ pub async fn sync_source(state: &AppState, source_id: i64, url: &str) -> Result<
             store(&state.db, source_id, &events, now)
                 .await
                 .map_err(|error| {
-                    tracing::error!(source_id, %error, "enregistrement des événements impossible");
+                    tracing::error!(%error, "enregistrement des événements impossible");
                     "erreur d'enregistrement".to_string()
                 })?;
-            tracing::info!(source_id, events = count, "agenda synchronisé");
+            tracing::info!(events = count, "agenda synchronisé");
             Ok(count)
         }
         Err(message) => {
-            tracing::warn!(source_id, error = %message, "échec de synchro de l'agenda");
+            tracing::warn!(error = %message, "échec de synchro de l'agenda");
             let _ = sqlx::query!(
                 "UPDATE calendar_sources SET last_attempt_at = ?, last_error = ? WHERE id = ?",
                 now,

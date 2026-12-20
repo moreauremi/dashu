@@ -1,12 +1,13 @@
 //! Journaux de Survol (`journalctl -u dashu`) : l'assistant de code les lit
 //! pour déboguer, donc rien de personnel dedans (décision de Rémi du 20 déc.
-//! 2026). Restent : route en modèle, méthode, statut, durée, type d'erreur,
-//! numéros internes.
+//! 2026), ni numéro de compte, de note ou de fichier (pseudonymes : avis
+//! d'Antoine du 20 déc.). Restent : route en modèle, méthode, statut, durée,
+//! type d'erreur, messages fixes.
 
 use crate::common::{ALICE, TestApp, captured_logs};
 
 /// Noms refusés dans un `tracing::…!` : champ (`email = …`, `%email`),
-/// argument (`user.email`) ou `{email}` d'un message.
+/// argument (`user.email`) ou `{email}` d'un message. Tout nom en `_id` aussi.
 const INTERDITS: &[&str] = &[
     "email",
     "mail",
@@ -29,6 +30,29 @@ const INTERDITS: &[&str] = &[
     "uri",
     "url",
     "query",
+    // Identifiants : compte, note, fichier, dossier, espace, école, invitation…
+    "id",
+    "user",
+    "compte",
+    "note",
+    "file",
+    "folder",
+    "space",
+    "invitation",
+    "member",
+    "locataire",
+    "tid",
+    "job",
+];
+
+/// Le service de la mémoire (journal `memoire`, pas `dashu`) : hors du lot.
+const HORS_PERIMETRE: &[&str] = &[
+    "src/memoire/serveur/",
+    "src/memoire/index.rs",
+    "src/memoire/runs.rs",
+    "src/memoire/vault.rs",
+    "src/memoire/vecteurs/",
+    "src/memoire/cli.rs",
 ];
 
 /// Exceptions justifiées : (fichier ou dossier, nom, pourquoi).
@@ -47,11 +71,6 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "src/settings/instance.rs",
         "url",
         "adresse du pilote du portfolio, réglée par l'administrateur",
-    ),
-    (
-        "src/memoire/serveur/",
-        "jeton",
-        "nom du jeton de la mémoire (service `memoire`, pas `dashu`), jamais sa valeur",
     ),
 ];
 
@@ -72,6 +91,9 @@ fn aucun_champ_personnel_dans_les_macros_de_journal() {
                 continue;
             }
             let relatif = chemin.display().to_string().replacen(racine, "", 1);
+            if HORS_PERIMETRE.iter().any(|h| relatif.starts_with(h)) {
+                continue;
+            }
             let source = std::fs::read_to_string(&chemin).unwrap();
             for appel in appels(&source) {
                 vus += 1;
@@ -79,7 +101,8 @@ fn aucun_champ_personnel_dans_les_macros_de_journal() {
                     let excuse = EXCEPTIONS
                         .iter()
                         .any(|(f, n, _)| relatif.starts_with(f) && *n == nom);
-                    if INTERDITS.contains(&nom.as_str()) && !excuse {
+                    let interdit = INTERDITS.contains(&nom.as_str()) || nom.ends_with("_id");
+                    if interdit && !excuse {
                         fautes.push(format!("{relatif} : « {nom} » dans {appel}"));
                     }
                 }

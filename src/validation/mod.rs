@@ -673,7 +673,7 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             Some(payload) => envoyer(state, &admins, &payload).await,
             None => {
                 // Impossible tant que seul `deposer` écrit : ne pas réessayer.
-                tracing::warn!(id = row.id, "validation : demande illisible, non notifiée");
+                tracing::warn!("validation : demande illisible, non notifiée");
                 1
             }
         };

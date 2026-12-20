@@ -363,12 +363,7 @@ pub(crate) async fn queue(
             .await?;
         return Err(error.into());
     }
-    tracing::info!(
-        user = user_id,
-        job = job_id,
-        site = link.site.name(),
-        "téléchargement demandé"
-    );
+    tracing::info!(site = link.site.name(), "téléchargement demandé");
     Ok(Ok(job_id))
 }
 
@@ -378,7 +373,7 @@ async fn prepare(work_dir: &FsPath, job_id: i64, spec: &DownloadSpec) -> anyhow:
     let dir = job_dir(work_dir, job_id);
     tokio::fs::create_dir_all(&dir)
         .await
-        .with_context(|| format!("dossier de téléchargement {}", dir.display()))?;
+        .context("dossier de téléchargement")?;
     let tmp = dir.join(".job.json");
     tokio::fs::write(&tmp, serde_json::to_vec_pretty(spec)?).await?;
     super::share_with_worker(&dir, &[&tmp]).context("droits du dossier de téléchargement")?;
@@ -663,7 +658,7 @@ fn process(dir: &FsPath, cookies: Option<&FsPath>) {
     match result {
         Ok(()) => write_atomic(dir, "done", ""),
         Err(message) => {
-            tracing::warn!(job = %dir.display(), %message, "téléchargement en échec");
+            tracing::warn!(%message, "téléchargement en échec");
             write_atomic(dir, "error", &message);
         }
     }

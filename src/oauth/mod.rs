@@ -378,11 +378,7 @@ pub async fn decide(
     };
     let client_state = pending.state.as_deref();
     if form.decision != "allow" {
-        tracing::info!(
-            user = user_id,
-            client = pending.client_name,
-            "autorisation refusée"
-        );
+        tracing::info!(client = pending.client_name, "autorisation refusée");
         return Ok(error_to_client(
             &pending.redirect_uri,
             client_state,
@@ -406,11 +402,7 @@ pub async fn decide(
     )
     .execute(&state.db)
     .await?;
-    tracing::info!(
-        user = user_id,
-        client = pending.client_name,
-        "autorisation donnée"
-    );
+    tracing::info!(client = pending.client_name, "autorisation donnée");
 
     let mut params = vec![("code", code.as_str())];
     if let Some(client_state) = client_state {

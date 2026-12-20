@@ -587,12 +587,7 @@ pub(crate) async fn member_invite(
     let (id, email) = spaces::invite_to(state, user.id, space, email)
         .await?
         .map_err(ApiError::bad_request)?;
-    tracing::info!(
-        user = user.id,
-        space = space.id,
-        invitation = id,
-        "invitation envoyée"
-    );
+    tracing::info!("invitation envoyée");
     Ok(InvitationOut { id, email })
 }
 
@@ -634,7 +629,7 @@ pub(crate) async fn member_remove(
 ) -> ApiResult<()> {
     let space = user.space_at(slug)?;
     spaces::remove_from(&state.db, space, member).await?;
-    tracing::info!(user = user.id, space = space.id, member, "membre retiré");
+    tracing::info!("membre retiré");
     Ok(())
 }
 

@@ -206,7 +206,7 @@ pub async fn sign_out_others(state: &AppState, user: i64, session: &Session) -> 
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    tracing::info!(user_id = user, "appareils : autres sessions coupées");
+    tracing::info!("appareils : autres sessions coupées");
     Ok(())
 }
 
@@ -240,7 +240,7 @@ pub async fn revoke(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    tracing::info!(user_id = ctx.user.id, "appareils : une session coupée");
+    tracing::info!("appareils : une session coupée");
     ctx.flash_ok("Appareil déconnecté").await?;
     Ok(see_other(BACK))
 }

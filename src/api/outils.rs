@@ -132,12 +132,7 @@ pub(crate) async fn start(
         _ => None,
     };
     let job = tools::queue(state, user.id, id, to, pages).await?;
-    tracing::info!(
-        user = user.id,
-        file = id,
-        to = to.key(),
-        "conversion lancée"
-    );
+    tracing::info!(to = to.key(), "conversion lancée");
     fetch_job(state, user, job).await
 }
 

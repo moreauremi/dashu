@@ -659,11 +659,7 @@ pub async fn retour(
                 .error_description
                 .as_deref()
                 .is_some_and(|d| d.contains("AADSTS65001"));
-        tracing::warn!(
-            organisation_id = ?flux.as_ref().and_then(|f| f.organisation_id),
-            code = code_connu(error),
-            "retour Microsoft en erreur"
-        );
+        tracing::warn!(code = code_connu(error), "retour Microsoft en erreur");
         if consentement {
             return Ok(message(
                 StatusCode::OK,
@@ -678,10 +674,7 @@ pub async fn retour(
         return Ok(see_other(ECHEC));
     };
     if rendu != flux.state || crate::time::now() - flux.cree_le > FLUX_SECONDES {
-        tracing::warn!(
-            organisation_id = ?flux.organisation_id,
-            "retour Microsoft : state inattendu ou flux expiré"
-        );
+        tracing::warn!("retour Microsoft : state inattendu ou flux expiré");
         return Ok(see_other(ECHEC));
     }
     let lu = microsoft
@@ -696,7 +689,6 @@ pub async fn retour(
         Ok(lu) => lu,
         Err(error) => {
             tracing::warn!(
-                organisation_id = ?flux.organisation_id,
                 error = format!("{error:#}"),
                 "échec de la connexion Microsoft"
             );
@@ -713,8 +705,6 @@ pub async fn retour(
     };
     let Some(ecole) = ecole else {
         tracing::warn!(
-            organisation_id = ?flux.organisation_id,
-            tid = ?tid,
             code = Refus::Locataire.code(),
             "connexion Microsoft refusée"
         );
@@ -724,8 +714,6 @@ pub async fn retour(
         Ok(claims) => claims,
         Err(error) => {
             tracing::warn!(
-                organisation_id = ecole.id,
-                tid = %ecole.tid,
                 error = format!("{error:#}"),
                 "échec de la connexion Microsoft"
             );
@@ -736,12 +724,7 @@ pub async fn retour(
     let identite = match verifier_identite(&claims, &microsoft.authority, &ecole.tid, &domaines) {
         Ok(identite) => identite,
         Err(refus) => {
-            tracing::warn!(
-                organisation_id = ecole.id,
-                tid = %ecole.tid,
-                code = refus.code(),
-                "connexion Microsoft refusée"
-            );
+            tracing::warn!(code = refus.code(), "connexion Microsoft refusée");
             return Ok(see_other(REFUS));
         }
     };
@@ -760,12 +743,7 @@ pub async fn retour(
     .await?;
     if let Some((user_id, organisation_id, email)) = lie {
         if organisation_id != Some(ecole.id) || !state.is_allowed(&email).await? {
-            tracing::warn!(
-                organisation_id = ecole.id,
-                tid = %ecole.tid,
-                code = "compte",
-                "connexion Microsoft refusée"
-            );
+            tracing::warn!(code = "compte", "connexion Microsoft refusée");
             return Ok(see_other(REFUS));
         }
         // Profil encore vide : pré-rempli (sans jamais bloquer la connexion).
@@ -782,7 +760,7 @@ pub async fn retour(
         }
         sign_in(&state, &session, user_id).await?;
         session.insert(PAR_MICROSOFT, true).await?;
-        tracing::info!(user_id, organisation_id = ecole.id, "connexion Microsoft");
+        tracing::info!("connexion Microsoft");
         return Ok(see_other(&super::after_sign_in(&session).await?));
     }
 
@@ -863,11 +841,7 @@ async fn lier(
     match fait {
         Ok(done) if done.rows_affected() == 1 => {
             session.insert(PAR_MICROSOFT, true).await?;
-            tracing::info!(
-                user_id = compte,
-                organisation_id = ecole.id,
-                "compte Microsoft lié"
-            );
+            tracing::info!("compte Microsoft lié");
             set_flash(session, "ok", "Compte Microsoft lié").await?;
         }
         Ok(_) => {
@@ -1059,11 +1033,7 @@ pub async fn creer(
         tracing::warn!(error = %error, "profil Microsoft non pré-rempli");
     }
 
-    tracing::info!(
-        user_id = user,
-        organisation_id = ecole.id,
-        "compte créé par Microsoft"
-    );
+    tracing::info!("compte créé par Microsoft");
     sign_in(&state, &session, user).await?;
     session.insert(PAR_MICROSOFT, true).await?;
     Ok(see_other("/"))

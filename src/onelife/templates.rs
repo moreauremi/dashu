@@ -213,7 +213,7 @@ pub async fn load(state: &AppState, ctx: &Ctx, key: &str) -> AppResult<Loaded> {
                 }
             }
             Err(error) => {
-                tracing::warn!(%error, file = id, "modèle d'audit illisible sur le disque");
+                tracing::warn!(%error, "modèle d'audit illisible sur le disque");
                 builtin(true)
             }
         });
@@ -253,14 +253,11 @@ pub async fn reference_docx(
     match tokio::fs::read(&path).await {
         Ok(bytes) if bytes.starts_with(b"PK\x03\x04") => Ok(Some(bytes)),
         Ok(_) => {
-            tracing::warn!(
-                file = file.id,
-                "document de référence Word : pas un fichier ZIP"
-            );
+            tracing::warn!("document de référence Word : pas un fichier ZIP");
             Ok(None)
         }
         Err(error) => {
-            tracing::warn!(%error, file = file.id, "document de référence Word illisible");
+            tracing::warn!(%error, "document de référence Word illisible");
             Ok(None)
         }
     }

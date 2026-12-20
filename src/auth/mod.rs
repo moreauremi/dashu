@@ -188,7 +188,7 @@ pub async fn login(
     match user {
         Some(user) if password_ok && allowed => {
             sign_in(&state, &session, user.id).await?;
-            tracing::info!(user_id = user.id, "connexion par identifiants");
+            tracing::info!("connexion par identifiants");
             Ok(see_other(&after_sign_in(&session).await?))
         }
         _ => {

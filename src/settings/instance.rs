@@ -179,7 +179,7 @@ pub async fn set_address(
         return Ok(see_other(BACK));
     };
     instance::set(&state.db, instance::BASE_URL, &base_url).await?;
-    tracing::info!(user_id = ctx.user.id, %base_url, "instance : adresse changée");
+    tracing::info!(%base_url, "instance : adresse changée");
     restart(&state, &ctx).await
 }
 
@@ -208,7 +208,7 @@ pub async fn set_google(
     }
     let mut db = state.db.acquire().await?;
     instance::set_google(&mut db, &state.config.session_secret, id, secret).await?;
-    tracing::info!(user_id = ctx.user.id, "instance : connexion Google réglée");
+    tracing::info!("instance : connexion Google réglée");
     restart(&state, &ctx).await
 }
 
@@ -221,7 +221,7 @@ pub async fn remove_google(ctx: Ctx, State(state): State<AppState>) -> AppResult
     }
     let mut db = state.db.acquire().await?;
     instance::remove_google(&mut db).await?;
-    tracing::info!(user_id = ctx.user.id, "instance : connexion Google retirée");
+    tracing::info!("instance : connexion Google retirée");
     restart(&state, &ctx).await
 }
 
@@ -252,10 +252,7 @@ pub async fn add_email(
         return Ok(see_other(BACK));
     }
     instance::allow(&state.db, &email, Some(ctx.user.id)).await?;
-    tracing::info!(
-        user_id = ctx.user.id,
-        "instance : adresse autorisée ajoutée"
-    );
+    tracing::info!("instance : adresse autorisée ajoutée");
     restart(&state, &ctx).await
 }
 
@@ -289,10 +286,7 @@ pub async fn remove_email(
         return Ok(see_other(BACK));
     }
     instance::disallow(&state.db, &email).await?;
-    tracing::info!(
-        user_id = ctx.user.id,
-        "instance : adresse autorisée retirée"
-    );
+    tracing::info!("instance : adresse autorisée retirée");
     restart(&state, &ctx).await
 }
 
@@ -346,7 +340,7 @@ pub async fn set_portfolio(
         (!token.is_empty()).then_some(token),
     )
     .await?;
-    tracing::info!(user_id = ctx.user.id, %url, jeton_change = !token.is_empty(), "instance : pilote du portfolio réglé");
+    tracing::info!(%url, jeton_change = !token.is_empty(), "instance : pilote du portfolio réglé");
     restart(&state, &ctx).await
 }
 
@@ -359,10 +353,7 @@ pub async fn remove_portfolio(ctx: Ctx, State(state): State<AppState>) -> AppRes
     }
     let mut db = state.db.acquire().await?;
     instance::remove_portfolio(&mut db).await?;
-    tracing::info!(
-        user_id = ctx.user.id,
-        "instance : pilote du portfolio retiré"
-    );
+    tracing::info!("instance : pilote du portfolio retiré");
     restart(&state, &ctx).await
 }
 

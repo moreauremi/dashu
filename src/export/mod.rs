@@ -78,7 +78,7 @@ pub async fn download(ctx: Ctx, State(state): State<AppState>) -> AppResult<Resp
         let _guard = guard;
         if let Err(error) = write(&task_state, user, &email, now, writer).await {
             // Le plus souvent : le téléchargement a été interrompu.
-            tracing::warn!(user_id = user, "export interrompu : {error}");
+            tracing::warn!("export interrompu : {error}");
         }
     });
 
@@ -101,7 +101,7 @@ pub async fn download(ctx: Ctx, State(state): State<AppState>) -> AppResult<Resp
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(crate::files::FILE_CSP),
     );
-    tracing::info!(user_id = user, "export des données");
+    tracing::info!("export des données");
     Ok(response)
 }
 

@@ -279,12 +279,7 @@ pub async fn run(
             } else {
                 (pilot.rollback().await, "Version précédente remise en ligne")
             };
-            tracing::info!(
-                user_id = ctx.user.id,
-                ?action,
-                ok = result.is_ok(),
-                "portfolio : commande"
-            );
+            tracing::info!(?action, ok = result.is_ok(), "portfolio : commande");
             let output = result.map_err(|error| refuse(error.with_output()))?;
             let line = crate::portfolio::pilot::last_line(&output);
             ctx.flash_ok(if line.is_empty() {

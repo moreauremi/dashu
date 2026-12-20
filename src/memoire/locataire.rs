@@ -120,7 +120,7 @@ pub async fn supprimer_du_compte(
     sqlx::query!("DELETE FROM memoire_locataires WHERE user_id = ?", user_id)
         .execute(&state.db)
         .await?;
-    tracing::info!(locataire = id, "mémoire du compte supprimée");
+    tracing::info!("mémoire du compte supprimée");
     Ok(())
 }
 

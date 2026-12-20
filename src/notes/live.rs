@@ -673,7 +673,7 @@ async fn save(
             Flow::Continue
         }
         Err(error) => {
-            tracing::error!(%error, note, "enregistrement en direct");
+            tracing::error!(%error, "enregistrement en direct");
             Flow::Continue
         }
     }

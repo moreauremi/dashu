@@ -1201,11 +1201,11 @@ pub(crate) async fn open_upload(
     if let Some(parent) = part.parent() {
         tokio::fs::create_dir_all(parent)
             .await
-            .with_context(|| format!("dossier des envois {}", parent.display()))?;
+            .context("dossier des envois")?;
     }
     tokio::fs::File::create(&part)
         .await
-        .with_context(|| format!("création de {}", part.display()))?;
+        .context("création d'un envoi")?;
     let now = time::now();
     let for_tools = i64::from(for_tools);
     // Quota : la taille annoncée doit tenir avec l'usage, les fichiers de
@@ -1722,7 +1722,7 @@ pub(crate) async fn attachment_response(
     let path = stored_path(&files.dir, key);
     let file = tokio::fs::File::open(&path)
         .await
-        .with_context(|| format!("fichier absent du disque ({})", path.display()))?;
+        .context("fichier absent du disque")?;
 
     let mut response = Body::from_stream(tokio_util::io::ReaderStream::new(file)).into_response();
     let headers = response.headers_mut();
@@ -1799,7 +1799,7 @@ pub async fn remove_stored(config: &FilesConfig, key: &str) {
         if let Err(error) = tokio::fs::remove_file(&path).await
             && error.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!(%error, path = %path.display(), "suppression d'un fichier du disque");
+            tracing::warn!(%error, "suppression d'un fichier du disque");
         }
     }
 }
@@ -2194,7 +2194,7 @@ async fn read_start(path: &FsPath, max: u64) -> AppResult<String> {
     use tokio::io::AsyncReadExt;
     let file = tokio::fs::File::open(path)
         .await
-        .with_context(|| format!("fichier absent du disque ({})", path.display()))?;
+        .context("fichier absent du disque")?;
     let mut bytes = Vec::new();
     file.take(max).read_to_end(&mut bytes).await?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -2271,7 +2271,7 @@ async fn file_body(path: &FsPath, start: u64, len: u64) -> AppResult<Body> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let mut file = tokio::fs::File::open(path)
         .await
-        .with_context(|| format!("fichier absent du disque ({})", path.display()))?;
+        .context("fichier absent du disque")?;
     if start > 0 {
         file.seek(std::io::SeekFrom::Start(start)).await?;
     }
@@ -2374,7 +2374,7 @@ async fn derived_image(ctx: &Ctx, state: &AppState, id: i64, big: bool) -> AppRe
     };
     let len = tokio::fs::metadata(&path)
         .await
-        .with_context(|| format!("aperçu absent du disque ({})", path.display()))?
+        .context("aperçu absent du disque")?
         .len();
     let mut response = file_body(&path, 0, len).await?.into_response();
     let h = response.headers_mut();

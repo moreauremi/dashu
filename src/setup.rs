@@ -362,7 +362,6 @@ pub async fn finish(
     sign_in(&state, &session, user_id).await?;
     session.remove::<bool>(CODE_OK).await?;
     tracing::info!(
-        user_id,
         google = valid.google.is_some(),
         "premier lancement : compte administrateur créé"
     );

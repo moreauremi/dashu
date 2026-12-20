@@ -445,7 +445,7 @@ pub async fn confirmer(
     crate::instance::allow(&mut *tx, &email, None).await?;
     tx.commit().await?;
 
-    tracing::info!(user_id = user, "compte créé par une invitation");
+    tracing::info!("compte créé par une invitation");
     sign_in(&state, &session, user).await?;
     Ok(see_other("/"))
 }

@@ -477,7 +477,7 @@ pub async fn create(
             missing.push(sub);
         }
     }
-    tracing::info!(user, client = id, "1life : client créé");
+    tracing::info!("1life : client créé");
     if missing.is_empty() {
         ctx.flash_ok(format!("Client « {name} » créé")).await?;
     } else {

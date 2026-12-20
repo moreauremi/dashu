@@ -233,7 +233,7 @@ pub async fn create(
     )
     .execute(&state.db)
     .await?;
-    tracing::info!(user, "jeton créé");
+    tracing::info!("jeton créé");
 
     let mut card = ConnexionsCard::load(&state, user).await?;
     card.new_token = Some(token);
@@ -261,7 +261,7 @@ pub async fn revoke(
     if deleted == 0 {
         return Err(AppError::NotFound);
     }
-    tracing::info!(user, id, "jeton révoqué");
+    tracing::info!("jeton révoqué");
     Ok(web::html(ConnexionsCard::load(&state, user).await?))
 }
 
@@ -285,7 +285,7 @@ pub async fn revoke_grant(
     if deleted == 0 {
         return Err(AppError::NotFound);
     }
-    tracing::info!(user, id, "autorisation révoquée");
+    tracing::info!("autorisation révoquée");
     Ok(web::html(ConnexionsCard::load(&state, user).await?))
 }
 
@@ -302,6 +302,6 @@ pub async fn revoke_all(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
         .execute(&state.db)
         .await?
         .rows_affected();
-    tracing::info!(user, grants, tokens, "tous les accès révoqués");
+    tracing::info!(grants, tokens, "tous les accès révoqués");
     Ok(web::html(ConnexionsCard::load(&state, user).await?))
 }

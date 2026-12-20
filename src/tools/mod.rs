@@ -513,7 +513,7 @@ async fn prepare_job(
     let dir = job_dir(work_dir, job_id);
     tokio::fs::create_dir_all(&dir)
         .await
-        .with_context(|| format!("dossier de travail {}", dir.display()))?;
+        .context("dossier de travail d'une tâche")?;
 
     // Une copie, pas un lien : le service de conversion n'a aucun droit sur
     // les fichiers rangés.
@@ -649,7 +649,7 @@ async fn new_export_dir(work_dir: &FsPath) -> anyhow::Result<PathBuf> {
             Ok(()) => return Ok(dir),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => {
-                return Err(error).with_context(|| format!("dossier de travail {}", dir.display()));
+                return Err(error).context("dossier de travail d'une tâche");
             }
         }
     }
@@ -983,11 +983,7 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
             if let Some(file_id) = job.file_id
                 && let Err(error) = import_thumbnail(state, files, &dir, job.id, file_id).await
             {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    job = job.id,
-                    "import d'une vignette"
-                );
+                tracing::warn!(error = format!("{error:#}"), "import d'une vignette");
                 fail(state, job.id, "La vignette n'a pas pu être rangée.").await?;
             }
             let _ = tokio::fs::remove_dir_all(&dir).await;
@@ -1002,11 +998,7 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
             )
             .await
             {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    job = job.id,
-                    "import d'un téléchargement"
-                );
+                tracing::warn!(error = format!("{error:#}"), "import d'un téléchargement");
                 fail(
                     state,
                     job.id,
@@ -1017,11 +1009,7 @@ pub async fn collect(state: &AppState) -> anyhow::Result<()> {
             let _ = tokio::fs::remove_dir_all(&dir).await;
         } else if dir.join("done").exists() {
             if let Err(error) = import(state, files, &dir, &pending).await {
-                tracing::warn!(
-                    error = format!("{error:#}"),
-                    job = job.id,
-                    "import d'une conversion"
-                );
+                tracing::warn!(error = format!("{error:#}"), "import d'une conversion");
                 fail(state, job.id, "Le résultat n'a pas pu être rangé.").await?;
             }
             let _ = tokio::fs::remove_dir_all(&dir).await;

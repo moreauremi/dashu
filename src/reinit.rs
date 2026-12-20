@@ -221,10 +221,7 @@ pub async fn nouveau(
         .await?;
     tx.commit().await?;
 
-    tracing::info!(
-        user_id = user,
-        "mot de passe changé par le lien reçu par courriel"
-    );
+    tracing::info!("mot de passe changé par le lien reçu par courriel");
     sign_in(&state, &session, user).await?;
     Ok(see_other("/"))
 }

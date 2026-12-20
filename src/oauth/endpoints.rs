@@ -431,11 +431,7 @@ async fn exchange_code(state: &AppState, form: &TokenForm, now: i64) -> anyhow::
     .execute(&state.db)
     .await?
     .last_insert_rowid();
-    tracing::info!(
-        user = stored.user_id,
-        client = user.client_name,
-        "jetons OAuth donnés"
-    );
+    tracing::info!(client = user.client_name, "jetons OAuth donnés");
     Ok(issue(
         state,
         grant_id,
@@ -468,10 +464,7 @@ async fn refresh(state: &AppState, form: &TokenForm, now: i64) -> anyhow::Result
         sqlx::query!("DELETE FROM oauth_grants WHERE id = ?", grant_id)
             .execute(&state.db)
             .await?;
-        tracing::warn!(
-            grant_id,
-            "jeton de renouvellement réutilisé : autorisation révoquée"
-        );
+        tracing::warn!("jeton de renouvellement réutilisé : autorisation révoquée");
         return Ok(invalid_grant(
             "jeton de renouvellement déjà utilisé : l'autorisation est révoquée",
         ));

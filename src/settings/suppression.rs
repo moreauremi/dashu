@@ -243,14 +243,11 @@ async fn confirm(
         }
         Err(error) => return Err(error),
     }
-    tracing::info!(user_id = id, par = ctx.user.id, "compte supprimé");
+    tracing::info!("compte supprimé");
     // Adresse dans dashu.env : une connexion Google recréerait un compte vide.
     let in_env = state.config.from_env.allowed_emails && state.config.is_allowed(&target.email);
     if in_env {
-        tracing::warn!(
-            user_id = id,
-            "compte supprimé, adresse encore autorisée dans dashu.env"
-        );
+        tracing::warn!("compte supprimé, adresse encore autorisée dans dashu.env");
     }
     if own {
         let _ = ctx.session.flush().await;
@@ -282,7 +279,6 @@ pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()>
         Ok(done) => done,
         Err(error) => {
             tracing::error!(
-                user_id = user,
                 ?error,
                 "suppression de compte : la base a échoué après la mémoire"
             );

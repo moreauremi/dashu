@@ -124,14 +124,14 @@ pub(crate) fn recover_with(jobs: &Path, abandoned: &str) {
         }
         if dir.join("attempts").exists() {
             write_atomic(&dir, "error", abandoned);
-            tracing::warn!(job = %dir.display(), "tâche interrompue deux fois, abandonnée");
+            tracing::warn!("tâche interrompue deux fois, abandonnée");
             continue;
         }
         write_atomic(&dir, "attempts", "1");
         for name in ["started", "progress"] {
             let _ = fs::remove_file(dir.join(name));
         }
-        tracing::info!(job = %dir.display(), "tâche interrompue, remise en attente");
+        tracing::info!("tâche interrompue, remise en attente");
     }
 }
 
@@ -196,7 +196,7 @@ pub fn process_job(dir: &Path, convert: Convert<'_>) {
     match result {
         Ok(()) => write_atomic(dir, "done", ""),
         Err(message) => {
-            tracing::warn!(job = %dir.display(), %message, "conversion en échec");
+            tracing::warn!(%message, "conversion en échec");
             write_atomic(dir, "error", &message);
         }
     }

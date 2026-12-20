@@ -453,12 +453,9 @@ async fn change(
     write_cap(&mut tx, before.id, &before.email, before.own_cap, cap).await?;
     tx.commit().await?;
     let after = account(db, default, email).await?;
-    tracing::info!(
-        user_id = after.id,
-        avant = ?before.own_cap,
+    tracing::info!(avant = ?before.own_cap,
         apres = ?after.own_cap,
-        "plafond de stockage changé"
-    );
+        "plafond de stockage changé");
 
     let mut out = String::new();
     let _ = writeln!(

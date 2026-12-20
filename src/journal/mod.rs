@@ -354,11 +354,7 @@ pub async fn save(
             let taille = saisie.missions.chars().count()
                 + saisie.appris.chars().count()
                 + saisie.difficultes.chars().count();
-            tracing::info!(
-                user = ctx.user.id,
-                caracteres = taille,
-                "journal : jour enregistré"
-            );
+            tracing::info!(caracteres = taille, "journal : jour enregistré");
             ctx.flash_ok("Enregistré").await?;
         }
         None => {
@@ -377,7 +373,7 @@ pub async fn delete(
 ) -> AppResult<Response> {
     let jour = lire_jour(&jour).ok_or(AppError::NotFound)?;
     effacer(&state.db, ctx.user.id, jour).await?;
-    tracing::info!(user = ctx.user.id, "journal : jour effacé");
+    tracing::info!("journal : jour effacé");
     ctx.flash_ok("Jour effacé").await?;
     Ok(see_other("/journal"))
 }

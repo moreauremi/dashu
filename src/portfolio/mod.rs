@@ -462,11 +462,7 @@ pub async fn collect(
                 .to_string()
         })
         .map_err(|e| e.message());
-    tracing::info!(
-        user_id = ctx.user.id,
-        ok = result.is_ok(),
-        "portfolio : collecte relancée"
-    );
+    tracing::info!(ok = result.is_ok(), "portfolio : collecte relancée");
     back(&ctx, &form.sujet, result).await
 }
 
@@ -494,11 +490,7 @@ pub async fn remove_news(
         work.picked.retain(|id| *id != form.id);
         save_work(&ctx.session, &work).await?;
     }
-    tracing::info!(
-        user_id = ctx.user.id,
-        ok = result.is_ok(),
-        "portfolio : actualité retirée"
-    );
+    tracing::info!(ok = result.is_ok(), "portfolio : actualité retirée");
     back(&ctx, &form.sujet, result).await
 }
 
@@ -541,11 +533,7 @@ pub async fn prepare(ctx: Ctx, State(state): State<AppState>, body: Bytes) -> Ap
     {
         tracing::info!(erreur = %error.message(), "portfolio : ancien brouillon non abandonné");
     }
-    tracing::info!(
-        user_id = ctx.user.id,
-        brouillon = draft.id,
-        "portfolio : brouillon préparé"
-    );
+    tracing::info!("portfolio : brouillon préparé");
     let message = format!(
         "Brouillon n° {} prêt : relis-le avant de publier.",
         draft.id
@@ -703,11 +691,7 @@ pub async fn publish(
         .await
     {
         Ok(()) => {
-            tracing::info!(
-                user_id = ctx.user.id,
-                brouillon = draft.id,
-                "portfolio : synthèse publiée"
-            );
+            tracing::info!("portfolio : synthèse publiée");
             save_work(&ctx.session, &Work::default()).await?;
             back(
                 &ctx,

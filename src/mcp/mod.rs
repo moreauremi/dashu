@@ -267,7 +267,7 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: Bytes) 
                 Ok(user) => user,
                 Err(_) => return rpc::error(&id, INTERNAL_ERROR, "erreur interne"),
             };
-            tracing::info!(user = owner.user_id, tool = name, "outil MCP");
+            tracing::info!(tool = name, "outil MCP");
             rpc::result(&id, tools::call(&state, &user, name, arguments).await)
         }
         other => rpc::error(

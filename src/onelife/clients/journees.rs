@@ -377,12 +377,7 @@ pub async fn create(
         .execute(&state.db)
         .await?;
     }
-    tracing::info!(
-        user,
-        client = client.id,
-        days = valid.len(),
-        "1life : journées ajoutées"
-    );
+    tracing::info!(days = valid.len(), "1life : journées ajoutées");
     let first = checked.dates[0];
     let message = match checked.dates.as_slice() {
         [one] => format!("Journée du {} ajoutée", time::weekday_day_month(*one)),

@@ -269,7 +269,7 @@ pub async fn notify(
             }
             Sent::Failed(error) => {
                 report.failed += 1;
-                tracing::warn!(user_id = user, "notifications : envoi refusé ({error})");
+                tracing::warn!("notifications : envoi refusé ({error})");
                 sqlx::query!(
                     "UPDATE push_subscriptions SET last_error = ? WHERE id = ?",
                     error,
@@ -581,10 +581,7 @@ pub fn send_later(state: &AppState, user: i64, kind: Kind, payload: Payload) {
         }
         .await;
         if let Err(error) = result {
-            tracing::warn!(
-                user_id = user,
-                "notifications : envoi impossible ({error:#})"
-            );
+            tracing::warn!("notifications : envoi impossible ({error:#})");
         }
     });
 }
@@ -659,7 +656,7 @@ pub fn job_finished_later(state: &AppState, id: i64) {
     let state = state.clone();
     tokio::spawn(async move {
         if let Err(error) = job_finished(&state, id, time::now()).await {
-            tracing::warn!(job = id, "notifications : outil non notifié ({error:#})");
+            tracing::warn!("notifications : outil non notifié ({error:#})");
         }
     });
 }
@@ -755,10 +752,7 @@ pub async fn subscribe(
     Json(body): Json<SubscriptionIn>,
 ) -> AppResult<Response> {
     if let Err(why) = check_endpoint(&body.endpoint, &test_origins(&state)) {
-        tracing::warn!(
-            user_id = ctx.user.id,
-            "notifications : abonnement refusé ({why})"
-        );
+        tracing::warn!("notifications : abonnement refusé ({why})");
         return Ok(refused("Ce service de notification n'est pas accepté."));
     }
     let keys_ok = crypto::b64url(&body.keys.p256dh).is_some_and(|k| k.len() == 65 && k[0] == 4)

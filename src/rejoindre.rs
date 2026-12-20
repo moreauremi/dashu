@@ -210,7 +210,6 @@ pub async fn demander(
         if let Err(error) = result {
             // Jamais l'adresse : seulement le code court.
             tracing::warn!(
-                organisation_id = origine.organisation_id,
                 code = error.code(),
                 "inscription par lien : courriel de vérification non envoyé"
             );
@@ -403,11 +402,7 @@ pub async fn confirmer(
     crate::instance::allow(&mut *tx, &email, None).await?;
     tx.commit().await?;
 
-    tracing::info!(
-        user_id = user,
-        organisation_id,
-        "compte créé par le lien d'une école"
-    );
+    tracing::info!("compte créé par le lien d'une école");
     sign_in(&state, &session, user).await?;
     Ok(see_other("/"))
 }

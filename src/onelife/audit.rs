@@ -463,7 +463,7 @@ pub async fn create(
             {
                 Ok((id, _)) => id,
                 Err(error) => {
-                    tracing::info!(user, client = client.id, %error, "1life : pas de dossier Audit");
+                    tracing::info!(%error, "1life : pas de dossier Audit");
                     client.id
                 }
             }
@@ -505,7 +505,7 @@ pub async fn create(
     .await?
     .last_insert_rowid();
     tx.commit().await?;
-    tracing::info!(user, audit = id, "1life : audit commencé");
+    tracing::info!("1life : audit commencé");
     let page = url(&ctx, &format!("/{id}"));
     Ok(see_other(&crate::files::with_origin(
         &format!("/notes/{notes_id}"),
@@ -972,13 +972,7 @@ pub async fn generate(
         }
         Err(error) => return Err(error.into()),
     };
-    tracing::info!(
-        user,
-        audit = audit.id,
-        run,
-        model,
-        "1life : génération lancée"
-    );
+    tracing::info!(model, "1life : génération lancée");
     let job = Job {
         run,
         user,
@@ -1006,12 +1000,12 @@ async fn run_job(state: AppState, job: Job) {
         Ok(reply) => match save_version(&state, &job, reply).await {
             Ok(outcome) => outcome,
             Err(error) => {
-                tracing::error!(error = ?error, run = job.run, "1life : génération non enregistrée");
+                tracing::error!(error = ?error, "1life : génération non enregistrée");
                 Err("La génération n'a pas pu être enregistrée : rien n'est créé.".to_string())
             }
         },
         Err(failure) => {
-            tracing::info!(run = job.run, ?failure, "1life : génération en échec");
+            tracing::info!(?failure, "1life : génération en échec");
             Err(failure.message(ai.timeout.as_secs()))
         }
     };
@@ -1031,7 +1025,7 @@ async fn run_job(state: AppState, job: Job) {
     .execute(&state.db)
     .await;
     if let Err(error) = saved {
-        tracing::error!(%error, run = job.run, "1life : fin de génération non enregistrée");
+        tracing::error!(%error, "1life : fin de génération non enregistrée");
     }
 }
 
@@ -1126,8 +1120,6 @@ async fn save_version(
     .await?;
     tx.commit().await?;
     tracing::info!(
-        user,
-        audit = job.audit.id,
         version = number,
         input = reply.input_tokens,
         output = reply.output_tokens,
