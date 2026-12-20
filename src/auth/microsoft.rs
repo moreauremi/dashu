@@ -35,8 +35,8 @@ use openidconnect::core::{
 use openidconnect::{
     AdditionalClaims, AuthType, AuthUrl, AuthorizationCode, ClaimsVerificationError, ClientId,
     ClientSecret, CsrfToken, EndpointNotSet, EndpointSet, IdToken, IdTokenClaims, IdTokenVerifier,
-    IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
-    TokenUrl, reqwest,
+    IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RequestTokenError, Scope,
+    TokenResponse, TokenUrl, reqwest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -344,7 +344,13 @@ impl MicrosoftOidc {
             .set_pkce_verifier(PkceCodeVerifier::new(flux.pkce_verifier.clone()))
             .request_async(&self.http)
             .await
-            .map_err(|e| anyhow!("échange du code : {e}"))?;
+            .map_err(|e| match e {
+                // Le code seulement, jamais `error_description` (texte reçu).
+                RequestTokenError::ServerResponse(r) => {
+                    anyhow!("échange du code : {}", code_connu(r.error().as_ref()))
+                }
+                e => anyhow!("échange du code : {e}"),
+            })?;
         tokens
             .id_token()
             .context("Microsoft n'a pas renvoyé de jeton d'identité")?
@@ -364,22 +370,30 @@ impl MicrosoftOidc {
         nonce: &str,
     ) -> anyhow::Result<EntraIdTokenClaims> {
         let meta = self.metadata(tid, false).await?;
-        let nonce = Nonce::new(nonce.to_string());
-        let verifier =
-            |meta: CoreProviderMetadata| -> Result<EntraIdTokenClaims, ClaimsVerificationError> {
-                let client = self.client(meta);
-                let verifier = client
-                    .id_token_verifier()
-                    .set_allowed_algs([CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256]);
-                jeton.claims(&verifier, &nonce).cloned()
-            };
-        match verifier(meta) {
+        match self.verifier_avec(meta, jeton, nonce) {
             Err(ClaimsVerificationError::SignatureVerification(_)) => {
                 let meta = self.metadata(tid, true).await?;
-                verifier(meta).map_err(|e| anyhow!("jeton d'identité invalide : {e}"))
+                self.verifier_avec(meta, jeton, nonce)
+                    .map_err(|e| anyhow!("jeton d'identité invalide : {e}"))
             }
             other => other.map_err(|e| anyhow!("jeton d'identité invalide : {e}")),
         }
+    }
+
+    /// La vérification de la crate avec ces métadonnées (RS256 seul).
+    fn verifier_avec(
+        &self,
+        meta: CoreProviderMetadata,
+        jeton: &EntraIdToken,
+        nonce: &str,
+    ) -> Result<EntraIdTokenClaims, ClaimsVerificationError> {
+        let client = self.client(meta);
+        let verifier = client
+            .id_token_verifier()
+            .set_allowed_algs([CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256]);
+        jeton
+            .claims(&verifier, &Nonce::new(nonce.to_string()))
+            .cloned()
     }
 }
 
@@ -394,7 +408,10 @@ fn tid_annonce(jeton: &EntraIdToken) -> Result<Option<String>, ClaimsVerificatio
         .additional_claims()
         .tid
         .clone()
-        .filter(|tid| organisations::tid_valable(tid)))
+        // Le locataire des comptes personnels n'est jamais celui d'une école.
+        .filter(|tid| {
+            organisations::tid_valable(tid) && tid != organisations::TID_COMPTES_PERSONNELS
+        }))
 }
 
 /// Une école ouverte qui a un locataire Microsoft.
@@ -1178,6 +1195,72 @@ mod tests {
         for brut in ["", "x", "access_denied\nINFO faux", "ACCESS_DENIED"] {
             assert_eq!(code_connu(brut), "autre", "{brut:?}");
         }
+    }
+
+    /// La crate refuse pour la bonne raison : émetteur d'un autre locataire,
+    /// nonce d'un autre départ (et contrôle positif).
+    #[test]
+    fn la_crate_refuse_l_emetteur_et_le_nonce() {
+        use openidconnect::core::{
+            CoreJsonWebKeySet, CoreResponseType, CoreRsaPrivateSigningKey,
+            CoreSubjectIdentifierType,
+        };
+        use openidconnect::{
+            EmptyAdditionalProviderMetadata, JsonWebKeyId, JsonWebKeySetUrl, PrivateSigningKey,
+            ResponseTypes,
+        };
+        use rsa::pkcs1::EncodeRsaPrivateKey;
+        let pem = rsa::RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048)
+            .unwrap()
+            .to_pkcs1_pem(rsa::pkcs1::LineEnding::LF)
+            .unwrap();
+        let cle =
+            CoreRsaPrivateSigningKey::from_pem(&pem, Some(JsonWebKeyId::new("k".into()))).unwrap();
+        let ms = MicrosoftOidc::new(
+            &MicrosoftConfig {
+                client_id: "client".into(),
+                client_secret: "secret".into(),
+                authority: AUTORITE.into(),
+            },
+            "https://survol.test",
+        )
+        .unwrap();
+        let emetteur = format!("{AUTORITE}/{TID}/v2.0");
+        let meta = CoreProviderMetadata::new(
+            IssuerUrl::new(emetteur.clone()).unwrap(),
+            AuthUrl::new(format!("{AUTORITE}/{TID}/oauth2/v2.0/authorize")).unwrap(),
+            JsonWebKeySetUrl::new(format!("{AUTORITE}/{TID}/discovery/v2.0/keys")).unwrap(),
+            vec![ResponseTypes::new(vec![CoreResponseType::Code])],
+            vec![CoreSubjectIdentifierType::Pairwise],
+            vec![CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256],
+            EmptyAdditionalProviderMetadata {},
+        )
+        .set_jwks(CoreJsonWebKeySet::new(vec![cle.as_verification_key()]));
+        let signer = |iss_tid: &str, nonce: &str| -> EntraIdToken {
+            let c = claims(Some(TID), iss_tid, Some("e@ecole.test"), None, membre())
+                .set_nonce(Some(Nonce::new(nonce.into())));
+            IdToken::new(
+                c,
+                &cle,
+                CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        assert!(
+            ms.verifier_avec(meta.clone(), &signer(TID, "n"), "n")
+                .is_ok()
+        );
+        let autre = "99999999-2222-3333-4444-555555555555";
+        assert!(matches!(
+            ms.verifier_avec(meta.clone(), &signer(autre, "n"), "n"),
+            Err(ClaimsVerificationError::InvalidIssuer(_))
+        ));
+        assert!(matches!(
+            ms.verifier_avec(meta, &signer(TID, "ancien"), "n"),
+            Err(ClaimsVerificationError::InvalidNonce(_))
+        ));
     }
 
     #[test]

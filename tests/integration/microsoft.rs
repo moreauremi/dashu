@@ -514,8 +514,48 @@ async fn bouton_unique_l_ecole_vient_du_jeton() {
         p.faux.appels()
     );
 
-    // Deux écoles ouvertes sur un même locataire : le bouton ne choisit pas.
+    // Le locataire des comptes personnels, même posé à la main en base sur
+    // une école : refusé, sans lire ses métadonnées.
     let db = &p.app.state.db;
+    let perso = organisations::TID_COMPTES_PERSONNELS;
+    let d = organisations::creer(
+        db,
+        "École D",
+        "ecole-d.test",
+        "direction@ecole-d.test",
+        &Refusees::default(),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE organisations SET entra_tid = ? WHERE id = ?")
+        .bind(perso)
+        .bind(d)
+        .execute(db)
+        .await
+        .unwrap();
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = Jeton::membre(
+        &p.faux.base,
+        perso,
+        &depart.nonce,
+        "oid-perso",
+        "x@ecole-d.test",
+    );
+    assert_eq!(
+        revenir(&p, &mut navigateur, &depart, &jeton)
+            .await
+            .location(),
+        REFUS
+    );
+    assert!(
+        !p.faux
+            .appels()
+            .iter()
+            .any(|a| a.starts_with(&format!("/{perso}/")))
+    );
+
+    // Deux écoles ouvertes sur un même locataire : le bouton ne choisit pas.
     let c = organisations::creer(
         db,
         "École C",
