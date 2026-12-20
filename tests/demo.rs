@@ -128,12 +128,14 @@ async fn export_de_la_demo() {
     // La page Membres de « École » : trois camarades, une invitation en attente.
     let mut membres = Vec::new();
     walk(&out.join("e/ecole/settings"), &mut membres);
+    // Chaque espace partagé a sa page Membres : celle d'École est la seule
+    // à porter ce titre.
     let page = membres
         .iter()
-        .find(|p| p.ends_with("members/index.html"))
+        .filter(|p| p.ends_with("members/index.html"))
+        .map(|p| std::fs::read_to_string(p).unwrap())
+        .find(|t| t.contains("Membres de « École »"))
         .expect("page Membres de École exportée");
-    let page = std::fs::read_to_string(page).unwrap();
-    assert!(page.contains("Membres de « École »"), "{page}");
     assert!(
         page.contains("noindex"),
         "noindex absent de la page Membres"
