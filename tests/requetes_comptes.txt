@@ -70,7 +70,7 @@ dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtr�
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/ecole.rs 3 : page « Mon école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue)
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
-dynamique src/demo/seed.rs 6 : démo (feature demo), base jetable
+dynamique src/demo/seed.rs 8 : démo (feature demo), base jetable
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
 dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
 dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : validations (demandes de l'hôte, sans compte) et push_sent (clé de rappel au nom du premier administrateur), aucune lecture de users
