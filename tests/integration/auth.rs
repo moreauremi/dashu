@@ -45,13 +45,18 @@ async fn la_page_cgu_est_publique() {
             .contains("href=\"/cgu\"")
     );
     // Décision de Rémi (20 déc. 2026) : l'assistant de maintenance lit les
-    // journaux épurés (074a5d8) ; la page le dit, et dit ce qu'ils ne contiennent pas.
+    // journaux épurés, sans numéro de compte (avis d'Antoine) ; la page le dit,
+    // et dit ce qu'ils ne contiennent pas. Hermès (Venice) n'est plus utilisé.
     let confidentialite = app.client().get("/confidentialite").await.body;
     assert!(!confidentialite.contains("Aucune IA ne lit les journaux"));
     assert!(confidentialite.contains("Ils sont gardés 14 jours."));
     assert!(confidentialite.contains(
-        "Les journaux techniques ne contiennent ni ton nom, ni ton adresse e-mail, ni ton adresse IP"
+        "Ni ton nom, ni ton adresse e-mail, ni ton adresse IP, ni tes contenus, ni ton numéro de compte."
     ));
+    assert!(confidentialite.contains("Aucune IA ne lit la base"));
+    for retire in ["numéros internes", "Hermès", "Venice"] {
+        assert!(!confidentialite.contains(retire), "{retire}");
+    }
     assert!(confidentialite.contains("id=\"ecole\""));
 }
 

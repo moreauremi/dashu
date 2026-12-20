@@ -774,7 +774,8 @@ pub(crate) fn run_command(
         return Ok(());
     }
     let detail = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
-    tracing::warn!(%program, %status, %detail, "outil de conversion en échec");
+    // Sans la sortie d'erreur : ffmpeg y cite les métadonnées du fichier, yt-dlp l'adresse.
+    tracing::warn!(%program, %status, "outil de conversion en échec");
     Err(ToolError::Failed(detail))
 }
 
