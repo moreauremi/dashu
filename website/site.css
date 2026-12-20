@@ -317,3 +317,19 @@ article.page{padding-block:48px 56px}
 .btn-off,.btn-off:hover{background:var(--surface-2);border-color:var(--border);color:var(--text-3);cursor:not-allowed}
 .plan .btn-off{width:100%}
 .plans-note{margin-top:24px;font-size:15px;color:var(--text-2)}
+/* Tarifs v2 : nom du palier, lignes non incluses, tableau comparatif, FAQ. */
+.plan-nom{font:500 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3);text-transform:uppercase}
+.plan-badge+.plan-nom{margin-top:-4px}
+.plan h2{font-size:22px;line-height:1.2;margin-top:-8px}
+.puces .non{color:var(--text-3)}
+.puces .non::before{background:transparent;border:1.5px solid var(--text-3);width:8px;height:8px}
+.table-wrap{margin-top:24px;overflow-x:auto}
+.comp{width:100%;border-collapse:collapse;font-size:15px}
+.comp th,.comp td{padding:12px 14px;border-bottom:1px solid var(--border);text-align:center}
+.comp tbody th{text-align:left;font-weight:400;color:var(--text-2)}
+.comp thead th{font-weight:500}
+.comp .col-fort{background:var(--surface-2)}
+.comp td.non{color:var(--text-3)}
+.compact .faq{margin-top:24px}
+.table-wrap{position:relative}
+@media (max-width:599px){.comp{min-width:0;font-size:13px}.comp th,.comp td{padding:10px 5px}.comp tbody th{padding-left:0}}
