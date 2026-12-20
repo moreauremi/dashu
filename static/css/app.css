@@ -8477,6 +8477,14 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .profile-photo { align-items: flex-start; }
 }
 
+/* Mon école (src/ecole.rs) : deux chiffres côte à côte, puis les cartes. */
+.ecole { display: flex; flex-direction: column; gap: 16px; }
+.ecole-faits { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 0 0 12px; }
+.ecole-faits dt { color: var(--text-2); font-size: 13px; font-weight: 500; }
+.ecole-faits dd { margin: 4px 0 0; font-size: 18px; }
+.ecole-liens { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.ecole-liens li { display: flex; flex-direction: column; gap: 2px; }
+
 /* Le voile d'une fenêtre est un pseudo-élément ::backdrop : le sélecteur * ne
    l'atteint pas. */
 @media (prefers-reduced-motion: reduce) {

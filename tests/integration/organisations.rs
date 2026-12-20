@@ -24,7 +24,7 @@ const SECRET: &str = "ornithorynque";
 /// Application avec deux écoles : A (son administrateur, A1, A2, A3) et B
 /// (B1) ; Alice (administratrice d'installation) et Bob, sans organisation.
 pub(crate) async fn deux_ecoles() -> (TestApp, i64, i64) {
-    let app = TestApp::with_emails(&[ADMIN_A, A1, A2, A3, B1]).await;
+    let app = TestApp::with_emails(&[ADMIN_A, "direction@ecole-b.test", A1, A2, A3, B1]).await;
     let a = organisations::creer(
         &app.state.db,
         "École A",

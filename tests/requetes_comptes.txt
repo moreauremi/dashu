@@ -68,6 +68,7 @@ dynamique src/courrier/mod.rs 3 : courrier_envois (plafonds d'envoi, et rendre u
 dynamique src/reinit.rs 5 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
+dynamique src/ecole.rs 3 : page « Mon école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue)
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
 dynamique src/demo/seed.rs 6 : démo (feature demo), base jetable
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même

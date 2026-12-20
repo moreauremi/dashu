@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{% block title %}Mon école · {{ crate::assets::APP_NAME }}{% endblock %}
+
+{% block content %}
+{#- Page de l'administrateur d'une école (src/ecole.rs) : lecture seule, des
+    nombres et des dates, jamais une adresse ni un nom d'élève. -#}
+<header class="page-head">
+  <div>
+    <nav class="crumbs" aria-label="Emplacement">
+      <a class="crumb" href="/settings">Réglages</a><span class="crumb-sep" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+    </nav>
+    <h1>Mon école</h1>
+  </div>
+</header>
+
+<div class="settings ecole">
+  <section class="card" aria-labelledby="e-ecole">
+    <header class="card-head"><h2 id="e-ecole">{{ nom }}</h2></header>
+    <div class="card-body">
+      <dl class="ecole-faits">
+        <div>
+          <dt>Comptes</dt>
+          <dd><strong>{{ pris }}</strong> sur {{ max }} places</dd>
+        </div>
+        <div>
+          <dt>Inactifs depuis {{ inactif_jours }} jours</dt>
+          <dd>
+            {% if let Some(n) = inactifs %}environ <strong>{{ n }}</strong> sur {{ anciens }}{% else %}<strong>—</strong>{% endif %}
+          </dd>
+        </div>
+      </dl>
+      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Le total est arrondi, et caché sous 5 comptes ou si personne, ou tous, sont concernés : il ne désigne aucun élève.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="e-liens">
+    <header class="card-head"><h2 id="e-liens">Lien d'inscription</h2></header>
+    <div class="card-body">
+      {% if liens.is_empty() %}
+      <p>Aucun lien actif.</p>
+      {% else %}
+      <ul class="ecole-liens" role="list">
+        {% for lien in liens %}
+        <li>
+          <strong>Actif jusqu'au {{ lien.jusqu_au }}</strong>
+          <span class="muted">{{ lien.inscrits }} inscription{% if lien.inscrits > 1 %}s{% endif %} par ce lien, {{ lien.par_jour }} demandes par jour au plus</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p class="hint">L'adresse du lien n'est pas gardée en clair : pour en obtenir un nouveau, ou révoquer celui-ci, demande à l'hébergeur de Survol.</p>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="e-microsoft">
+    <header class="card-head"><h2 id="e-microsoft">Connexion Microsoft</h2></header>
+    <div class="card-body">
+      {% if microsoft %}
+      <p><strong>Activée</strong> pour ton école.{% if microsoft_seul %} Les élèves se connectent <strong>uniquement</strong> avec Microsoft : ni inscription par courriel, ni mot de passe.{% endif %}</p>
+      <p class="muted">{{ comptes_microsoft }} compte{% if comptes_microsoft > 1 %}s{% endif %} connecté{% if comptes_microsoft > 1 %}s{% endif %} par Microsoft. Si personne n'y arrive, l'administrateur Microsoft de l'école doit autoriser Survol une fois : demande le lien à l'hébergeur.</p>
+      {% else %}
+      <p>Pas activée : les élèves s'inscrivent par le lien d'inscription.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

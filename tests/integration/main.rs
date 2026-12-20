@@ -23,6 +23,7 @@ mod courrier;
 mod dashboard;
 mod documents;
 mod dossiers;
+mod ecole;
 mod espaces_partages_fichiers;
 mod espaces_partages_membres;
 mod espaces_partages_notes;

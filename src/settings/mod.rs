@@ -135,6 +135,8 @@ struct SettingsPage {
     index: bool,
     /// Les menus visibles par ce compte.
     menus: Vec<MenuEntry>,
+    /// Administrateur d'une école : le menu « Mon école » (`/ecole`) s'ajoute.
+    ecole: bool,
     /// Écran de lancement gardé (menu Apparence).
     launch_screen: bool,
     /// Agenda et tâches : règle des tâches cochées, semaine, heures de la
@@ -306,6 +308,7 @@ async fn render(
         menu_label,
         index,
         menus,
+        ecole: crate::ecole::require_org_admin(&ctx).is_ok(),
         launch_screen: ctx.user.launch_screen,
         done_tasks: ctx.user.done_tasks.clone(),
         cal_week: ctx.user.cal_week.clone(),

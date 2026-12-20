@@ -16,5 +16,18 @@
       </a>
     </li>
     {% endfor %}
+    {% if ecole %}
+    {#- Administrateur d'une école seulement (src/ecole.rs). -#}
+    <li>
+      <a href="/ecole">
+        <span class="settings-menu-icon" aria-hidden="true">{{ crate::assets::icon("school")|safe }}</span>
+        <span class="settings-menu-text">
+          <span class="settings-menu-label">Mon école</span>
+          <span class="settings-menu-hint">Places, lien d'inscription, activité</span>
+        </span>
+        <span class="settings-menu-chevron" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
+      </a>
+    </li>
+    {% endif %}
   </ul>
 </nav>

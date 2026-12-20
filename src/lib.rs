@@ -14,6 +14,7 @@ pub mod dashboard;
 pub mod db;
 #[cfg(feature = "demo")]
 pub mod demo;
+pub mod ecole;
 pub mod export;
 pub mod files;
 pub mod folders;
@@ -717,6 +718,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/visite", post(settings::profile::visite_vue))
         .route("/profil/premiere", post(profil::premiere))
+        .route("/ecole", get(ecole::page))
         .route("/profil/photo/retirer", post(profil::retirer_photo))
         .route(
             "/settings/password",
