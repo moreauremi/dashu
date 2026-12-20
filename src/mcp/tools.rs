@@ -622,12 +622,12 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "inviter_membre",
         title: "Inviter dans un espace",
-        description: "Invite un compte existant dans un espace, par son adresse e-mail (propriétaire seulement). Une fois l'invitation acceptée, il voit et modifie tout le contenu de l'espace.",
+        description: "Invite un compte existant dans un espace, par son adresse e-mail ou son nom d'utilisateur exact (@nom ; propriétaire seulement). Un assistant ne peut pas chercher des comptes : il n'invite que quelqu'un dont on lui donne l'adresse ou le nom. Une fois l'invitation acceptée, il voit et modifie tout le contenu de l'espace.",
         kind: Kind::Destructive,
         properties: || {
             json!({
                 "space": space_prop("à partager"),
-                "email": { "type": "string", "description": "Adresse du compte à inviter" },
+                "email": { "type": "string", "description": "Adresse du compte à inviter, ou son nom d'utilisateur exact précédé de @" },
             })
         },
         required: &["space", "email"],

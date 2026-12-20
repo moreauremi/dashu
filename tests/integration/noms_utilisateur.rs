@@ -204,7 +204,7 @@ async fn la_recherche_reste_dans_l_ecole_et_ne_rend_que_des_noms() {
     }
     // Le préfixe est littéral : `_` n'est pas un joker, `%` est refusé.
     assert!(
-        !chercher(&app, &mut a1, A1, "anna_")
+        !chercher(&app, &mut a1, A1, "anna_deux")
             .await
             .contains("anna.deux")
     );
@@ -346,7 +346,7 @@ async fn inviter_par_nom_donne_toujours_la_meme_reponse() {
 
 #[tokio::test]
 async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
-    let app = TestApp::new().await;
+    let app = TestApp::with_emails(&["carole@example.test"]).await;
     fixer(&app, ALICE, "alice.m").await;
     fixer(&app, BOB, "bobby").await;
     let mut alice = app.logged_in(ALICE).await;
@@ -387,6 +387,9 @@ async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
         )
         .await;
     assert_eq!(envoi.status, StatusCode::SEE_OTHER);
+    // Le message qui suit l'envoi rappelle l'adresse que le propriétaire vient
+    // de saisir lui-même ; la page, rechargée, ne la rend plus.
+    alice.get(&url).await;
     let page = alice.get(&url).await;
     assert!(page.body.contains("Invitations en attente"));
     assert!(page.body.contains("@carole"), "{}", page.body);
