@@ -25,6 +25,45 @@ async fn la_page_confidentialite_est_publique() {
 }
 
 #[tokio::test]
+async fn la_page_cgu_est_publique() {
+    let app = TestApp::new().await;
+    let response = app.client().get("/cgu").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(response.body.contains("Conditions d'utilisation"));
+    assert!(response.body.contains("mailto:support@survol.dev"));
+    assert!(response.body.contains("au moins 15 jours avant"));
+    assert!(
+        app.client()
+            .get("/login")
+            .await
+            .body
+            .contains("href=\"/cgu\"")
+    );
+    // L'ancienne phrase (une IA pouvait lire les journaux) a disparu.
+    let confidentialite = app.client().get("/confidentialite").await.body;
+    assert!(!confidentialite.contains("peuvent lire ces journaux"));
+    assert!(confidentialite.contains("id=\"ecole\""));
+}
+
+/// Une seule adresse de contact, `support@survol.dev` : aucune adresse Gmail
+/// dans les gabarits.
+#[test]
+fn aucune_adresse_gmail_dans_les_gabarits() {
+    fn parcourir(dossier: &std::path::Path) {
+        for entree in std::fs::read_dir(dossier).unwrap() {
+            let chemin = entree.unwrap().path();
+            if chemin.is_dir() {
+                parcourir(&chemin);
+            } else {
+                let texte = std::fs::read_to_string(&chemin).unwrap();
+                assert!(!texte.contains("@gmail."), "{}", chemin.display());
+            }
+        }
+    }
+    parcourir(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates"));
+}
+
+#[tokio::test]
 async fn pages_protegees_renvoient_vers_la_connexion() {
     let app = TestApp::new().await;
     let mut visitor = app.client();

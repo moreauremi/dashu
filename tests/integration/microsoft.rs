@@ -228,6 +228,12 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
     let page = navigateur.get("/auth/microsoft/creer").await;
     assert!(page.body.contains("École A"), "{}", page.body);
     assert!(page.body.contains("eleve1@ecole-a.test"));
+    // Deux liens distincts : la note d'information et les CGU.
+    assert!(
+        page.body
+            .contains("href=\"/confidentialite#ecole\">note d'information</a>")
+    );
+    assert!(page.body.contains("href=\"/cgu\">CGU de Survol</a>"));
     let sans = creer(&mut navigateur, false).await;
     assert_eq!(sans.status, StatusCode::BAD_REQUEST);
     assert_eq!(comptes(&p.app).await, avant);

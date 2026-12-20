@@ -60,6 +60,7 @@ const SKIP: &[&str] = &[
     "/confidentialite",
     // Même adresse de contact que la page précédente.
     "/aide",
+    "/cgu",
     "/styleguide",
     // Choix d'un dossier où déplacer : ne sert qu'à écrire.
     "/destinations",

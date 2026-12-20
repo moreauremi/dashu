@@ -32,8 +32,8 @@ async fn la_page_aide_est_publique_et_accessible() {
     }
     // La même adresse de contact que la confidentialité.
     let contact = visiteur.get("/confidentialite").await;
-    assert!(contact.body.contains("mailto:remimoreau@gmail.com"));
-    assert!(page.body.contains("mailto:remimoreau@gmail.com"));
+    assert!(contact.body.contains("mailto:support@survol.dev"));
+    assert!(page.body.contains("mailto:support@survol.dev"));
 
     // Liée depuis la connexion, et depuis le menu une fois connecté.
     let login = visiteur.get("/login").await;

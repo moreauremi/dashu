@@ -173,6 +173,12 @@ async fn inscription_complete_par_le_faux_smtp() {
         assert_eq!(page.status, StatusCode::OK);
         assert!(page.body.contains("camille@ecole-a.test"));
         assert!(page.body.contains("name=\"password\""));
+        // Deux liens distincts : la note d'information et les CGU.
+        assert!(
+            page.body
+                .contains("href=\"/confidentialite#ecole\">note d'information</a>")
+        );
+        assert!(page.body.contains("href=\"/cgu\">CGU de Survol</a>"));
         assert_eq!(page.header("cache-control"), "no-store");
         assert_eq!(page.header("referrer-policy"), "no-referrer");
     }

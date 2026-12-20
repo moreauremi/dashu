@@ -6,13 +6,56 @@
 <main class="prose legal">
   <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
   <h1>Confidentialité</h1>
-  <p><em>Dernière mise à jour : 19 décembre 2026.</em></p>
+  <p><em>Dernière mise à jour : 20 décembre 2026.</em></p>
 
   <p>Survol est un espace de travail que j'héberge. Cette page dit simplement ce que je fais de tes données. Si quelque chose n'est pas clair, demande-moi.</p>
 
   <h2>Qui est responsable</h2>
-  <p>Rémi Moreau, à titre personnel : c'est moi qui fais tourner Survol et qui décide de ce qu'il garde.</p>
-  <p>Pour me joindre : <strong><a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a></strong>.</p>
+  <p>Rémi Moreau, à titre personnel : c'est moi qui fais tourner Survol et qui décide de ce qu'il garde. Pour un compte créé avec le lien d'une école, c'est l'école qui est responsable : voir <a href="#ecole">Si ton compte vient de ton école</a>.</p>
+  <p>Pour me joindre : <strong><a href="mailto:support@survol.dev">support@survol.dev</a></strong>.</p>
+
+  <h2 id="ecole">Si ton compte vient de ton école</h2>
+  <p>Si tu t'es inscrit avec le lien de ton école, ton compte est rattaché à ton école. Pour ce compte, ce qui suit complète le reste de la page, et l'emporte quand les deux diffèrent.</p>
+
+  <h3>Qui décide</h3>
+  <ul>
+    <li><strong>Ton école est responsable de tes données</strong> pendant l'essai : c'est elle qui a choisi de te proposer Survol, pour évaluer l'outil, avec ta participation volontaire (son intérêt légitime, art. 6(1)(f) du RGPD). Sa note d'information te donne son contact.</li>
+    <li><strong>Moi, je fais tourner Survol pour ton école</strong> (sous-traitant, art. 28 du RGPD), selon une convention écrite avec elle. Je n'utilise pas tes données pour moi : ni publicité, ni démarchage, ni revente. Si tu m'écris pour exercer tes droits, je t'aide et je préviens ton école.</li>
+  </ul>
+
+  <h3>Ce que ton école voit</h3>
+  <ul>
+    <li>Ton école n'a <strong>aucun accès</strong> à ton compte ni à son contenu. Elle ne reçoit que des <strong>nombres</strong> pour toute l'école : combien de comptes ont été créés, combien de places restent.</li>
+    <li>Elle <strong>ne voit pas</strong> tes notes, tes fichiers, tes tâches, ton agenda, ni ton nom ou ton adresse dans Survol.</li>
+    <li>Elle voit seulement ce que tu choisis de partager : si tu invites un membre de l'école dans un de tes espaces, ou si tu lui donnes un lien vers un fichier.</li>
+  </ul>
+
+  <h3>Ce que voient les autres inscrits</h3>
+  <ul>
+    <li>Tu ne peux partager un espace qu'avec des comptes de ta propre école. Un compte d'une autre école, ou hors école (moi compris), ne peut pas y entrer : la base de Survol le refuse.</li>
+    <li>Dans un espace partagé, les membres voient ton prénom et ton nom, ou ton nom d'utilisateur. <strong>Jamais ton adresse e-mail.</strong></li>
+  </ul>
+
+  <h3>Pas d'IA</h3>
+  <p>Aucune fonction d'IA n'est ouverte aux comptes d'école : ni la Mémoire, ni les outils réservés, ni l'accès par l'API ou le connecteur Claude. Aucune IA ne lit tes données, même pour entretenir le serveur.</p>
+
+  <h3>Indicateurs de l'essai</h3>
+  <p>Pour chaque compte, Survol note les jours où il a servi (une ligne par jour, rien de ce que tu as fait). Ces lignes s'effacent au bout de 90 jours.</p>
+
+  <h3>À la fin de l'essai</h3>
+  <ul>
+    <li>Je te préviens dans Survol <strong>au moins 30 jours avant</strong>, pour que tu exportes ce que tu veux garder.</li>
+    <li>Le jour de la fin, plus personne de l'école ne peut se connecter. Puis chaque compte est supprimé pour de bon, avec ses espaces et ses fichiers, <strong>sans passer par la corbeille</strong>.</li>
+    <li>Les sauvegardes qui les contiennent s'effacent d'elles-mêmes <strong>au plus tard 30 jours après</strong>. Si je dois restaurer une sauvegarde d'ici là, je refais moi-même la suppression.</li>
+  </ul>
+
+  <h3>Combien de temps, pour un compte d'école</h3>
+  <ul>
+    <li>Ton compte et tes contenus : jusqu'à ce que tu le supprimes, ou jusqu'à la fin de l'essai.</li>
+    <li>Le lien de vérification envoyé par e-mail : valable 24 heures ; sa trace est effacée 30 jours après usage ou expiration.</li>
+    <li>Les jours d'activité : 90 jours.</li>
+    <li>Journaux techniques : 14 jours. Sauvegardes : 14 jours ; 30 jours pour celles faites juste avant une mise à jour ou une restauration.</li>
+  </ul>
 
   <h2>Ce que Survol garde, et pourquoi</h2>
   <table>
@@ -32,6 +75,7 @@
       <tr><td>Les jetons d'accès (connecteur Claude, applications) : seulement leur empreinte</td><td>Laisser une application que tu as autorisée lire tes données dans Survol.</td></tr>
       <tr><td>Ta mémoire Claude, si cet outil t'a été ouvert : tes notes de mémoire et leur index, dans un espace à toi</td><td>Le service de mémoire, à ta demande.</td></tr>
       <tr><td>Ton adresse IP, le temps de la connexion</td><td>Bloquer les essais de mot de passe à répétition (5 par minute). Survol ne l'écrit pas dans sa base.</td></tr>
+      <tr><td>Les jours où ton compte a servi (une ligne par jour, rien de ce que tu as fait)</td><td>Mesurer l'usage de Survol.</td></tr>
       <tr><td>Des journaux techniques : ton numéro de compte, l'heure, l'action. Pas le contenu de tes notes</td><td>Trouver une panne et repérer un abus.</td></tr>
       <tr><td>La liste des adresses autorisées à s'inscrire, et l'historique des changements de quota (avec ton e-mail)</td><td>Savoir qui peut entrer et combien de place chacun a.</td></tr>
     </tbody>
@@ -46,7 +90,8 @@
   <h2>Sur quelle base</h2>
   <ul>
     <li><strong>Pour te fournir le service que tu m'as demandé</strong> (art. 6(1)(b) du RGPD) : ton compte et ta connexion (avec un mot de passe, Google ou Microsoft), tes contenus, tes agendas, les notifications, le partage, la mémoire.</li>
-    <li><strong>Pour faire tourner le service proprement et en sécurité</strong> (mon intérêt légitime, art. 6(1)(f)) : les journaux, le blocage des mots de passe répétés, la liste d'accès, les quotas, les sauvegardes. Tu peux t'y opposer en m'écrivant ; je regarderai ce qui est possible.</li>
+    <li><strong>Pour faire tourner le service proprement et en sécurité</strong> (mon intérêt légitime, art. 6(1)(f)) : les journaux, le blocage des mots de passe répétés, la liste d'accès, les quotas, les sauvegardes, les jours d'activité. Tu peux t'y opposer en m'écrivant ; je regarderai ce qui est possible.</li>
+    <li><strong>Pour un compte d'école</strong>, la base est l'intérêt légitime de ton école : voir <a href="#ecole">plus haut</a>.</li>
   </ul>
 
   <h2>Qui d'autre voit des données</h2>
@@ -78,6 +123,7 @@
       <tr><td>Sauvegardes de la base</td><td>14 jours ; 30 jours pour celles faites juste avant une mise à jour ou une restauration.</td></tr>
       <tr><td>Sauvegardes des fichiers</td><td>14 jours.</td></tr>
       <tr><td>Sauvegardes de la mémoire</td><td>14 jours, 30 jours pour celles d'avant mise à jour ou restauration et celles des comptes.</td></tr>
+      <tr><td>Jours où ton compte a servi</td><td>90 jours.</td></tr>
       <tr><td>Journaux techniques</td><td>14 jours.</td></tr>
       <tr><td>Liste d'accès et historique des quotas</td><td>Effacés avec ton compte.</td></tr>
     </tbody>
@@ -93,7 +139,7 @@
     <li><strong>supprimer ton compte</strong> toi-même : Réglages › Données, après avoir exporté ce que tu veux garder. Il faut ton mot de passe ; si ton compte n'en a pas (connexion avec Google ou Microsoft), une connexion de moins de 10 minutes. Cela efface ton compte, ton espace personnel et ses fichiers, ta mémoire, tes accès, tes agendas et tes identifiants Microsoft (ton compte Microsoft, lui, reste chez ton école), et retire de ce que tu as créé chez les autres ton nom : ce contenu reste dans l'espace de son propriétaire. Tes espaces partagés avec d'autres disparaissent pour eux aussi.</li>
     <li><strong>t'opposer</strong> à un usage ou en demander la <strong>limitation</strong>, ou <strong>emporter</strong> tes données ailleurs (l'export sert à ça).</li>
   </ul>
-  <p>Écris-moi à <strong><a href="mailto:remimoreau@gmail.com">remimoreau@gmail.com</a></strong>. Je réponds sous un mois au plus. Si tu penses que je ne respecte pas tes droits, tu peux saisir la <strong>CNIL</strong> (cnil.fr).</p>
+  <p>Écris-moi à <strong><a href="mailto:support@survol.dev">support@survol.dev</a></strong>. Je réponds sous un mois au plus. Si tu penses que je ne respecte pas tes droits, tu peux saisir la <strong>CNIL</strong> (cnil.fr).</p>
   <p>Mon propre compte d'administrateur ne peut pas être supprimé depuis Survol.</p>
 
   <h2>Sécurité</h2>
@@ -110,7 +156,7 @@
 
   <h2>Ce que je peux voir, moi</h2>
   <p>Soyons francs : <strong>je suis l'administrateur du serveur, donc techniquement je peux tout lire</strong>, tes notes, tes fichiers, et la mémoire. Tes notes sont chiffrées au repos avec une clé du serveur : l'administrateur peut techniquement y accéder. Je m'engage à <strong>ne pas regarder tes contenus</strong>, sauf pour le support que tu demandes, pour réparer une panne qui l'exige, ou si la loi m'y oblige ; dans ces cas, je te le dis.</p>
-  <p>Les journaux techniques ne contiennent ni le contenu de tes notes ni ton adresse e-mail : ils ne retiennent que ton numéro de compte. Les outils qui m'aident à entretenir Survol, dont un assistant de code, peuvent lire ces journaux.</p>
+  <p>Les journaux techniques ne contiennent ni le contenu de tes notes ni ton adresse e-mail : ils ne retiennent que ton numéro de compte. <strong>Aucune IA ne lit les journaux, la base ni les sauvegardes de Survol</strong>, quel que soit ton compte : les outils qui m'aident à développer Survol, dont un assistant de code, travaillent sur le code et sur des données d'essai, jamais sur les tiennes.</p>
 
   <h2>Si cette page change</h2>
   <p>Je te préviendrai dans Survol avant tout changement important.</p>

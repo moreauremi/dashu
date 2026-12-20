@@ -30,6 +30,15 @@ pub async fn privacy() -> Response {
 }
 
 #[derive(Template)]
+#[template(path = "cgu.html")]
+struct CguPage;
+
+/// `GET /cgu` : conditions d'utilisation de l'essai, page publique sans session.
+pub async fn cgu() -> Response {
+    html(CguPage)
+}
+
+#[derive(Template)]
 #[template(path = "aide.html")]
 struct HelpPage;
 

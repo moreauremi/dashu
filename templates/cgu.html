@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Conditions d'utilisation · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block body %}
+{#- Page publique, sans connexion (comme /confidentialite). Texte d'Antoine
+    Rousseau (20 déc. 2026), choix de Rémi : support@survol.dev, élèves et
+    personnel, préavis de 15 jours. -#}
+<main class="prose legal">
+  <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
+  <h1>Conditions d'utilisation</h1>
+  <p><em>Conditions d'utilisation de l'essai Survol. Version du 20 décembre 2026.</em></p>
+
+  <h2>Qui fournit Survol</h2>
+  <p>Survol est fourni par Rémi Moreau, à titre personnel : je ne suis pas une société. Pour toute question : <a href="mailto:support@survol.dev">support@survol.dev</a>.</p>
+  <p>Ces conditions valent pour les comptes créés avec le lien d'inscription de ton école pendant l'essai. Tu les acceptes en cochant la case à l'inscription. Ce que Survol fait de tes données est expliqué dans la page <a href="/confidentialite">Confidentialité</a>.</p>
+
+  <h2>L'essai</h2>
+  <ul>
+    <li>Survol te donne un espace de travail personnel : agenda, notes, tâches et fichiers, avec 2 Go de place au plus.</li>
+    <li>L'essai dure le temps convenu entre ton école et moi. Il est <strong>gratuit</strong> : aucun moyen de paiement n'est demandé, et rien ne devient payant tout seul.</li>
+    <li>C'est un essai : Survol peut changer, ou s'arrêter quelques heures pour une mise à jour ou une panne. Je ne garantis pas qu'il marche sans interruption.</li>
+  </ul>
+
+  <h2>Qui peut avoir un compte</h2>
+  <ul>
+    <li>Les personnes de l'école partenaire, élèves et personnel, qui ont une adresse e-mail de l'école. Survol vérifie cette adresse par un e-mail, ou par ton compte Microsoft de l'école.</li>
+    <li>Seulement si tu as <strong>18 ans ou plus</strong>. Si tu as moins de 18 ans, ne crée pas de compte ; si tu l'as fait, écris-moi et je le supprime.</li>
+    <li>Un compte par personne. Garde ton mot de passe pour toi : tu es responsable de ce qui se fait avec ton compte.</li>
+  </ul>
+
+  <h2>Ce que tu t'engages à ne pas faire</h2>
+  <ul>
+    <li>Mettre dans Survol, ou partager avec lui, un contenu illégal : contenu haineux ou violent, harcèlement, contenu dont tu n'as pas les droits (films, livres, logiciels copiés), données d'autres personnes sans leur accord.</li>
+    <li>Essayer d'entrer dans le compte de quelqu'un d'autre, de contourner les protections de Survol, de le ralentir ou d'y déposer un programme malveillant.</li>
+    <li>Te servir de Survol pour envoyer des messages en masse ou pour un usage commercial.</li>
+  </ul>
+  <p>Un fichier que tu partages par lien peut être ouvert par <strong>toute personne qui a ce lien</strong>. Ce que tu partages, dans un espace commun ou par lien, reste sous ta responsabilité.</p>
+
+  <h2>Tes contenus restent à toi</h2>
+  <p>Ce que tu mets dans Survol t'appartient. Tu me permets seulement de le garder, de le sauvegarder et de te l'afficher, ainsi qu'aux personnes avec qui tu le partages, le temps que ton compte existe. Je ne le vends pas, je ne m'en sers pas pour moi, et aucune IA ne le lit. Tu peux tout récupérer à tout moment : Réglages › Données › Exporter.</p>
+  <p>Ce que tu écris dans l'espace d'un autre compte reste dans cet espace, chez son propriétaire, même si tu supprimes ton compte.</p>
+  <p>Le logiciel Survol, son nom et son apparence restent à moi.</p>
+
+  <h2>Fin de ton compte</h2>
+  <ul>
+    <li><strong>Toi</strong> : tu peux supprimer ton compte quand tu veux, dans Réglages › Données. Tout disparaît aussitôt de Survol, puis des sauvegardes au plus tard 30 jours après.</li>
+    <li><strong>À la fin de l'essai</strong>, ou si ton école ou moi y mettons fin plus tôt : je te préviens <strong>au moins 30 jours avant</strong>, dans Survol, pour que tu puisses exporter tes données. Ensuite, tous les comptes de l'école sont supprimés pour de bon, avec leurs contenus. Ils disparaissent des sauvegardes au plus tard 30 jours après.</li>
+    <li><strong>Si tu ne respectes pas ces règles</strong>, je peux supprimer ton compte. Sauf urgence (contenu illégal, attaque, danger pour d'autres personnes), je te préviens avant, je t'écoute, et tu as le temps d'exporter.</li>
+  </ul>
+
+  <h2>Responsabilité</h2>
+  <p>Je fais de mon mieux pour que Survol marche et que tes données soient protégées. Mais c'est un essai gratuit, que je fais tourner seul : une panne ou une perte de données reste possible. Les sauvegardes sont sur le même serveur que Survol : <strong>garde une copie de ce qui compte</strong> (l'export).</p>
+  <p>Je ne réponds pas de ce que tu mets dans Survol ni de l'usage que tu en fais. Rien dans ces conditions ne limite ma responsabilité en cas de faute grave ou volontaire de ma part, ni les droits que la loi te donne.</p>
+
+  <h2>Si ces conditions changent</h2>
+  <p>Je te préviens dans Survol au moins 15 jours avant. Si tu n'es pas d'accord, tu peux supprimer ton compte avant la date du changement.</p>
+
+  <h2>Loi applicable</h2>
+  <p>Ces conditions suivent la loi française. En cas de désaccord, écris-moi d'abord : on cherchera une solution ensemble. Sinon, les tribunaux français compétents trancheront.</p>
+</main>
+{% endblock %}
