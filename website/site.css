@@ -333,3 +333,9 @@ article.page{padding-block:48px 56px}
 .compact .faq{margin-top:24px}
 .table-wrap{position:relative}
 @media (max-width:599px){.comp{min-width:0;font-size:13px}.comp th,.comp td{padding:10px 5px}.comp tbody th{padding-left:0}}
+
+/* Ultra : contour légèrement lumineux, aux couleurs qui tournent lentement. */
+@property --lueur{syntax:'<angle>';inherits:false;initial-value:0deg}
+.plan-ultra{border-color:transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--lueur),#8b7bff,#4cc9f0,#5eead4,#f0abfc,#8b7bff) border-box;box-shadow:0 0 28px -10px rgba(139,123,255,.55);animation:lueur 9s linear infinite}
+@keyframes lueur{to{--lueur:360deg}}
+@media (prefers-reduced-motion:reduce){.plan-ultra{animation:none}}
