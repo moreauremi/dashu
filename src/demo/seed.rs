@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use anyhow::{Context, bail};
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, StatusCode, header};
 use chrono::{Datelike, Days, NaiveDate, NaiveTime};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use super::{Browser, media};
 use crate::calendar::ical::ParsedEvent;
 use crate::{AppState, time};
+use axum::Router;
 
 #[derive(Deserialize)]
 pub struct Fixtures {
@@ -33,6 +34,8 @@ pub struct Fixtures {
     spaces: Vec<SpaceTools>,
     folders: Vec<Folder>,
     notes: Vec<Note>,
+    /// Notes écrites par un camarade, sous son propre compte.
+    camarade_notes: Vec<CamaradeNote>,
     tasks: Vec<Task>,
     events: Vec<Event>,
     timetable: Timetable,
@@ -82,6 +85,15 @@ struct Note {
     #[serde(default)]
     pinned: bool,
     /// Dernière modification, en jours avant aujourd'hui.
+    days_ago: u64,
+    body_md: String,
+}
+
+#[derive(Deserialize)]
+struct CamaradeNote {
+    /// Nom d'utilisateur du camarade (`camarades`).
+    author: String,
+    title: String,
     days_ago: u64,
     body_md: String,
 }
@@ -177,7 +189,12 @@ fn id_of(value: &Value) -> anyhow::Result<i64> {
 }
 
 /// Remplit la base, et laisse `browser` connecté au compte démo.
-pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> anyhow::Result<()> {
+pub async fn load(
+    state: &AppState,
+    router: &Router,
+    browser: &mut Browser,
+    fx: &Fixtures,
+) -> anyhow::Result<()> {
     // --- Compte : mot de passe tiré au sort, jamais écrit nulle part ------
     let password = super::hex(&rand::random::<[u8; 16]>());
     crate::auth::set_password(&state.db, &fx.user.email, password.clone()).await?;
@@ -202,7 +219,7 @@ pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> any
             })),
         )
         .await?;
-    inviter_camarades(state, user_id, fx).await?;
+    let mots_de_passe = inviter_camarades(state, user_id, fx).await?;
     for space in &fx.spaces {
         browser
             .api(
@@ -276,6 +293,69 @@ pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> any
         }
         // Quelques minutes d'écart entre deux notes du même jour : l'ordre
         // « dernières modifiées » reste celui des fixtures.
+        let at = now - (note.days_ago as i64) * 86_400 - (rank as i64) * 420;
+        sqlx::query("UPDATE notes SET created_at = ?1, updated_at = ?1 WHERE id = ?2")
+            .bind(at)
+            .bind(id)
+            .execute(&state.db)
+            .await?;
+    }
+
+    // --- Notes des camarades : chacun se connecte, comme dans un navigateur ---
+    for (rank, note) in fx.camarade_notes.iter().enumerate() {
+        let camarade = fx
+            .camarades
+            .iter()
+            .find(|c| c.username == note.author && c.accepte)
+            .with_context(|| format!("camarade inconnu ou en attente : {}", note.author))?;
+        let mut eleve = Browser::new(router.clone(), None);
+        eleve
+            .login(&camarade.email, &mots_de_passe[&camarade.username])
+            .await?;
+        // Le jeton de la session ouverte (celui de la page de connexion ne
+        // vaut plus) : celui que htmx envoie, lu dans la page.
+        let page = eleve.get("/notes", super::Mode::Plain, None).await?;
+        let csrf = super::between(&page.text(), "\"X-CSRF-Token\":\"", "\"")
+            .context("jeton CSRF de la session du camarade")?
+            .to_string();
+        // Le même espace, sous l'adresse que le camarade lui connaît.
+        let slug: String = sqlx::query_scalar(
+            "SELECT m.slug FROM space_members m JOIN users u ON u.id = m.user_id
+             WHERE u.email = ? AND m.space_id = (SELECT s.id FROM spaces s WHERE s.user_id = ? AND s.slug = ?)",
+        )
+        .bind(&camarade.email)
+        .bind(user_id)
+        .bind(&camarade.space)
+        .fetch_one(&state.db)
+        .await?;
+        let created = eleve
+            .post_form(&format!("/e/{slug}/notes"), &csrf, &[])
+            .await?;
+        let location = created
+            .headers
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .with_context(|| format!("création de « {} » : {}", note.title, created.status))?;
+        let id: i64 = location
+            .rsplit('/')
+            .next()
+            .and_then(|n| n.parse().ok())
+            .with_context(|| format!("adresse de note inattendue : {location}"))?;
+        let saved = eleve
+            .post_form(
+                &format!("/notes/{id}"),
+                &csrf,
+                &[("title", &note.title), ("body_md", &note.body_md)],
+            )
+            .await?;
+        if saved.status != StatusCode::OK {
+            bail!(
+                "note « {} » : {} {}",
+                note.title,
+                saved.status,
+                saved.text()
+            );
+        }
         let at = now - (note.days_ago as i64) * 86_400 - (rank as i64) * 420;
         sqlx::query("UPDATE notes SET created_at = ?1, updated_at = ?1 WHERE id = ?2")
             .bind(at)
@@ -425,17 +505,23 @@ pub async fn load(state: &AppState, browser: &mut Browser, fx: &Fixtures) -> any
     wait_for_thumbnails(state).await
 }
 
-/// Les camarades : un compte chacun (mot de passe tiré au sort, jamais écrit),
+/// Les camarades : un compte chacun (mot de passe tiré au sort, gardé en mémoire le temps du chargement),
 /// invité par `@nom` comme le fait la page Membres, puis accepté ou laissé en
 /// attente. Les fonctions sont celles des pages ; seuls le nom affiché et le
 /// nom d'utilisateur, sans route avant la première connexion, vont en base.
-async fn inviter_camarades(state: &AppState, owner: i64, fx: &Fixtures) -> anyhow::Result<()> {
+async fn inviter_camarades(
+    state: &AppState,
+    owner: i64,
+    fx: &Fixtures,
+) -> anyhow::Result<HashMap<String, String>> {
+    let mut mots_de_passe = HashMap::new();
     let spaces = crate::spaces::list(&state.db, owner)
         .await
         .map_err(|e| anyhow::anyhow!("espaces du compte démo : {e:?}"))?;
     for c in &fx.camarades {
-        crate::auth::set_password(&state.db, &c.email, super::hex(&rand::random::<[u8; 16]>()))
-            .await?;
+        let mot_de_passe = super::hex(&rand::random::<[u8; 16]>());
+        crate::auth::set_password(&state.db, &c.email, mot_de_passe.clone()).await?;
+        mots_de_passe.insert(c.username.clone(), mot_de_passe);
         let id: i64 = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
             .bind(&c.email)
             .fetch_one(&state.db)
@@ -470,7 +556,7 @@ async fn inviter_camarades(state: &AppState, owner: i64, fx: &Fixtures) -> anyho
                 .map_err(|refus| anyhow::anyhow!("adhésion de {} refusée : {refus}", c.email))?;
         }
     }
-    Ok(())
+    Ok(mots_de_passe)
 }
 
 /// Attend que le service de conversion ait fait les vignettes des images, et

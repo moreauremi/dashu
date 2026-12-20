@@ -159,6 +159,11 @@
       "body_md": "- Un roman policier pour le train\n- Un livre sur l'histoire d'Internet\n- La bande dessinée conseillée par Inès\n"
     }
   ],
+  "camarade_notes": [
+    {"author": "sarah.kessler", "title": "Fiche — protocoles TCP/UDP (Sarah)", "days_ago": 2, "body_md": "## TCP et UDP\n\nDeux protocoles de la couche **transport** (couche 4). Ils se distinguent par le contrat qu'ils offrent à l'application.\n\n| | TCP | UDP |\n| --- | --- | --- |\n| Connexion | Oui (SYN, SYN-ACK, ACK) | Non |\n| Fiabilité | Accusés de réception, retransmission | Aucune |\n| Ordre des données | Garanti | Non garanti |\n| Usages | Web (80, 443), SSH (22), messagerie | DNS (53), DHCP (67/68), VoIP, streaming |\n\n> À retenir : TCP quand on ne peut rien perdre, UDP quand la rapidité compte plus que la perte d'un paquet.\n"},
+    {"author": "leo.bremond", "title": "Compte rendu TP 7 — DHCP", "days_ago": 4, "body_md": "**Objectif** : distribuer automatiquement les adresses du VLAN 20 depuis un serveur DHCP.\n\n## Échange DORA\n\n1. **Discover** : le client diffuse sa demande.\n2. **Offer** : le serveur propose une adresse.\n3. **Request** : le client accepte l'offre.\n4. **Ack** : le serveur confirme le bail.\n\n```text\nip dhcp pool VLAN20\n network 10.20.20.0 255.255.255.0\n default-router 10.20.20.1\n dns-server 10.20.20.10\nip dhcp excluded-address 10.20.20.1 10.20.20.20\n```\n\n- [x] Pool créé et adresses exclues\n- [x] Poste client obtient une adresse\n- [ ] Tester le relais DHCP (`ip helper-address`) sur l'autre VLAN\n"},
+    {"author": "nolan.pacaud", "title": "Révisions E5 — questions probables", "days_ago": 1, "body_md": "Questions qui reviennent à l'oral :\n\n- Quelle différence entre **sauvegarde** et **réplication** ?\n- Pourquoi séparer le Wi-Fi invité du réseau interne (VLAN) ?\n- Que protège un **pare-feu** ? Que ne protège-t-il pas ?\n- Comment gérer un incident : détection, qualification, résolution, trace dans le ticket.\n- Expliquer le RGPD en deux phrases sur un exemple de stage.\n\nÀ préparer : un schéma réseau de mon stage et deux exemples de tickets résolus.\n"}
+  ],
   "tasks": [
     { "title": "Rendre le compte rendu du TP OSPF", "space": "ecole", "days": 0, "doing": true, "time": "18:00",
       "items": [["Captures des tables de routage", true], ["Schéma de la topologie", true], ["Conclusion", false]] },

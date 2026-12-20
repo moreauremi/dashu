@@ -5098,6 +5098,37 @@ input.note-title::placeholder {
   height: 12px;
 }
 
+/* Auteur d'une note d'un espace partagé : pastille d'initiales et prénom. */
+.note-auteur {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font: 400 var(--fs-meta)/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.note-auteur .avatar {
+  width: 20px;
+  height: 20px;
+  background: var(--accent, var(--surface-2));
+  color: var(--on-accent, var(--text));
+  font-size: 10px;
+}
+
+/* Téléphone : dans l'en-tête de la note, la pastille suffit (le nom reste lu
+   par les lecteurs d'écran) ; la place va à l'état d'enregistrement. */
+@media (max-width: 640px) {
+  .editor-head .note-auteur-nom {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* Une seule page qui défile : titre, tags et texte ensemble. */
 .note-scroll {
   flex: 1;

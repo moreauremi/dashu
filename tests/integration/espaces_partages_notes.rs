@@ -274,3 +274,62 @@ async fn numero_de_version_contre_les_ecrasements() {
     let body = app.note_text(id).await.1;
     assert_eq!(body, "Libre");
 }
+
+#[tokio::test]
+async fn l_auteur_d_une_note_s_affiche_dans_un_espace_partage_seulement() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let _solo = note_in(&mut alice, "entreprise", "Note solo", "x").await;
+    let id = note_in(&mut alice, "ecole", "Cours de réseau", "Le VLAN isole.").await;
+    sqlx::query("UPDATE users SET first_name = 'Sarah', last_name = 'Kessler' WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    // Espace pas encore partagé : rien à montrer.
+    let avant = alice.get("/e/ecole/notes").await;
+    assert!(!avant.body.contains("note-auteur"));
+    let slug = app.share_space(ALICE, "ecole", BOB).await;
+
+    // Bob voit « SK Sarah » sur la liste et sur la page de la note.
+    let list = bob.get(&format!("/e/{slug}/notes")).await;
+    assert!(list.body.contains("note-auteur"), "{}", list.body);
+    assert!(list.body.contains("Sarah") && !list.body.contains("Kessler"));
+    let page = bob.get(&format!("/notes/{id}")).await;
+    assert!(page.body.contains("note-auteur"));
+    // Jamais d'adresse dans la page, ni dans la liste.
+    assert!(!list.body.contains(ALICE) && !page.body.contains(ALICE));
+
+    // Alice, sur sa propre note, n'a pas de pastille ; ni dans l'espace
+    // où personne d'autre n'écrit.
+    let siens = alice.get("/e/ecole/notes").await;
+    assert!(!siens.body.contains("note-auteur"));
+    assert!(
+        !alice
+            .get(&format!("/notes/{id}"))
+            .await
+            .body
+            .contains("note-auteur")
+    );
+    assert!(
+        !bob.get("/e/perso/notes?seul=1")
+            .await
+            .body
+            .contains("note-auteur")
+    );
+
+    // Bob écrit, puis quitte l'espace (Carol y reste, il est donc toujours
+    // partagé) : la note reste, sans son nom.
+    app.add_user("carol@example.test").await;
+    app.share_space(ALICE, "ecole", "carol@example.test").await;
+    let bob_note = note_in(&mut bob, &slug, "Note de Bob", "y").await;
+    sqlx::query("DELETE FROM space_members WHERE user_id = (SELECT id FROM users WHERE email = ?)")
+        .bind(BOB)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let vue = alice.get(&format!("/notes/{bob_note}")).await;
+    assert!(vue.body.contains("Compte supprimé"), "{}", vue.body);
+    assert!(!vue.body.contains(BOB));
+}

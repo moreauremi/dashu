@@ -139,7 +139,7 @@ async fn run(
     });
 
     let mut browser = Browser::new(router.clone(), Some(token));
-    seed::load(&state, &mut browser, fixtures).await?;
+    seed::load(&state, &router, &mut browser, fixtures).await?;
     let report = export::crawl(&state, &mut browser, out, base).await?;
     println!(
         "démo exportée dans {} : {} pages, {} fichiers statiques, {} adresses désactivées",
@@ -283,6 +283,25 @@ impl Browser {
             bail!("connexion du compte démo refusée ({})", reply.status);
         }
         Ok(csrf)
+    }
+
+    /// POST d'un formulaire de page, avec le jeton de la session (`_csrf`).
+    pub async fn post_form(
+        &mut self,
+        uri: &str,
+        csrf: &str,
+        fields: &[(&str, &str)],
+    ) -> anyhow::Result<Reply> {
+        let mut form = form_urlencoded::Serializer::new(String::new());
+        form.append_pair("_csrf", csrf);
+        for (name, value) in fields {
+            form.append_pair(name, value);
+        }
+        let request = self
+            .builder(Method::POST, uri)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form.finish()))?;
+        self.send(request).await
     }
 
     /// Appel de l'API JSON (`/api/v1…`) avec le jeton de la démo.

@@ -73,12 +73,13 @@ dynamique src/ecole.rs 3 : page « Gérer l'école » : son organisation seuleme
 dynamique src/essai.rs 1 : fin d'essai du compte connecté (ou du compte de l'API) : une date, par identifiant, jointe à sa seule ligne d'abonnement (compte_id = u.id) ; rien d'autre n'est lu
 dynamique src/annuaire.rs 7 : annuaire « Mon école » : toujours organisation_id = l'école du compte connecté (lue par Ctx, jamais un paramètre), trouvable = 1 et nom d'utilisateur posé, jamais soi-même ; rend prénom, nom, @nom, initiales, administrateur d'école et photo présente (booléen), jamais l'adresse ; photo d'un camarade : même école, trouvable, case cochée ; ouverture de l'école (table organisations) ; case photo du compte lui-même
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
-dynamique src/demo/seed.rs 8 : démo (feature demo), base jetable
+dynamique src/demo/seed.rs 10 : démo (feature demo), base jetable
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
 dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
 dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : validations (demandes de l'hôte, sans compte) et push_sent (clé de rappel au nom du premier administrateur), aucune lecture de users
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
 dynamique src/notes/cle.rs 7 : console de chiffrement des notes (Rémi), aucune donnée rendue à un compte
+dynamique src/notes/mod.rs 1 : auteur d'une note : users lu seulement si l'auteur est encore membre de l'espace (space_access), dans un espace auquel le compte a accès (même organisation, déclencheurs 0052) ; prénom, nom, nom d'utilisateur et couleur rendus, jamais l'adresse
 dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
 dynamique src/organisations.rs 5 : l'invariant CROISEMENTS lui-même ; console microsoft, microsoft-seul, consentement et premium (Rémi) : table organisations seulement
 dynamique src/push/quota.rs 3 : push_sent filtré par user_id

@@ -97,6 +97,7 @@
           <span class="note-row-meta">
             {% if let Some(space) = item.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
             {% if let Some(sub) = item.sub %}<span class="note-sub">{{ crate::assets::icon("folder")|safe }}{{ sub }}</span>{% endif %}
+            {% if let Some(a) = item.auteur %}{% include "notes/_auteur.html" %}{% endif %}
             {% for name in item.tags %}<span class="tag">#{{ name }}</span>{% endfor %}
             <span class="muted">{{ item.updated }}</span>
           </span>

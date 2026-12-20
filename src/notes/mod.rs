@@ -58,6 +58,94 @@ pub struct NoteItem {
     pub(crate) plain: String,
     pub(crate) space_id: i64,
     pub(crate) folder_id: Option<i64>,
+    /// Dans un espace partagé, l'autre membre qui a écrit la note.
+    pub auteur: Option<Auteur>,
+}
+
+/// L'auteur d'une note, tel que la page le montre : jamais son adresse.
+pub struct Auteur {
+    pub initials: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct AuteurRow {
+    id: i64,
+    first_name: Option<String>,
+    last_name: Option<String>,
+    username: Option<String>,
+    avatar_color: Option<String>,
+}
+
+/// Les notes que d'autres membres ont écrites dans un espace partagé du
+/// compte `reader` (une seule : `only`). Une note de soi, ou d'un espace dont
+/// on est seul, n'a pas d'auteur à montrer. Un auteur qui n'est plus membre
+/// de l'espace n'est pas lu : « Compte supprimé ».
+pub(crate) async fn auteurs(
+    db: &SqlitePool,
+    reader: i64,
+    only: Option<i64>,
+) -> AppResult<HashMap<i64, Auteur>> {
+    let rows: Vec<AuteurRow> = sqlx::query_as(
+        "SELECT n.id, u.first_name, u.last_name, u.username, u.avatar_color
+             FROM notes n
+             LEFT JOIN space_access sa ON sa.space_id = n.space_id AND sa.user_id = n.user_id
+             LEFT JOIN users u ON u.id = sa.user_id
+             WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+               AND n.user_id != ?1
+               AND (SELECT COUNT(*) FROM space_access WHERE space_id = n.space_id) > 1
+               AND (?2 IS NULL OR n.id = ?2)",
+    )
+    .bind(reader)
+    .bind(only)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let AuteurRow {
+                id,
+                first_name: first,
+                last_name: last,
+                username,
+                avatar_color: color,
+            } = row;
+            let (first, last) = (first.unwrap_or_default(), last.unwrap_or_default());
+            let first_letter = |s: &str| s.trim().chars().next();
+            let auteur = if color.is_none() {
+                Auteur {
+                    initials: "?".into(),
+                    name: "Compte supprimé".into(),
+                    color: String::new(),
+                }
+            } else {
+                let name = match (first.trim(), &username) {
+                    ("", Some(u)) => format!("@{u}"),
+                    ("", None) => "Membre".into(),
+                    (f, _) => f.to_string(),
+                };
+                let letters: String = [first_letter(&first), first_letter(&last)]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                let initials = if letters.is_empty() {
+                    username
+                        .as_deref()
+                        .and_then(first_letter)
+                        .map_or_else(|| "?".into(), String::from)
+                } else {
+                    letters
+                };
+                Auteur {
+                    initials: initials.to_uppercase(),
+                    name,
+                    color: color.unwrap_or_default(),
+                }
+            };
+            (id, auteur)
+        })
+        .collect())
 }
 
 /// Une section de la liste : les notes d'un dossier du premier niveau (sous-
@@ -194,7 +282,9 @@ pub async fn list(
     {
         tags_by_note.entry(row.note_id).or_default().push(row.name);
     }
+    let mut auteurs = auteurs(&state.db, user, None).await?;
     for item in &mut items {
+        item.auteur = auteurs.remove(&item.id);
         item.tags = tags_by_note.remove(&item.id).unwrap_or_default();
         item.space = ctx.tag_of(item.space_id);
     }
@@ -441,6 +531,7 @@ pub(crate) async fn recent_in_space(
             sub: None,
             space_id: row.space_id,
             folder_id: row.folder_id,
+            auteur: None,
         });
     }
     Ok(items)
@@ -503,6 +594,7 @@ pub(crate) async fn search_in_space(
             sub: None,
             space_id: row.space_id,
             folder_id: row.folder_id,
+            auteur: None,
         });
     }
     Ok(items)
@@ -759,6 +851,7 @@ struct EditPage {
     space: Option<crate::spaces::SpaceTag>,
     /// Espace de la note : une image collée y est envoyée.
     space_id: i64,
+    auteur: Option<Auteur>,
     /// Une note d'audit de 1Life (notes ou version) : « Générer l'audit »,
     /// « Exporter en Word » et le lien vers l'audit. Seulement pour un compte
     /// autorisé à 1Life.
@@ -833,6 +926,7 @@ pub async fn edit_page(
         space: ctx.tag_of(note.space_id),
         space_id: note.space_id,
         audit: crate::onelife::audit::editor_link(&state, &ctx, id).await?,
+        auteur: auteurs(&state.db, ctx.user.id, Some(id)).await?.remove(&id),
         shell: ctx.shell("notes").await?,
     };
     Ok(web::html(page))
