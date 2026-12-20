@@ -45,7 +45,7 @@ async fn annuaire() -> (TestApp, i64, i64) {
     nommer(&app, ADMIN_A, "Hélène", "Direction", "direction.a").await;
     nommer(&app, A1, "Alice", "Un", "alice.un").await;
     nommer(&app, A2, "Bruno", "Deux", "bruno.deux").await;
-    nommer(&app, A3, "Chloé", "Trois", "chloe.trois").await;
+    nommer(&app, A3, "Émilie", "Trois", "emilie.trois").await;
     nommer(&app, B1, "Zélie", "Bée", "zelie.bee").await;
     dashu::annuaire::regler(&app.state.db, a, true)
         .await
@@ -88,7 +88,7 @@ async fn seuls_les_comptes_de_la_meme_ecole_apparaissent() {
     assert!(page.contains("École A"));
     for (nom, arobase) in [
         ("Bruno Deux", "@bruno.deux"),
-        ("Chloé Trois", "@chloe.trois"),
+        ("Émilie Trois", "@emilie.trois"),
         ("Hélène Direction", "@direction.a"),
     ] {
         assert!(page.contains(nom) && page.contains(arobase), "{nom}");
@@ -98,8 +98,8 @@ async fn seuls_les_comptes_de_la_meme_ecole_apparaissent() {
     assert!(!liste.contains("Alice Un") && !liste.contains("@alice.un"));
     assert!(!page.contains("Zélie") && !page.contains("@zelie.bee"));
     sans_adresse(&page, A1);
-    // Triée par prénom : Bruno, Chloé, Hélène.
-    let ordre: Vec<usize> = ["Bruno Deux", "Chloé Trois", "Hélène Direction"]
+    // Triée par prénom, les accents rangés avec leur lettre : Bruno, Émilie, Hélène.
+    let ordre: Vec<usize> = ["Bruno Deux", "Émilie Trois", "Hélène Direction"]
         .iter()
         .map(|n| page.find(n).unwrap())
         .collect();
@@ -240,7 +240,7 @@ async fn gerer_l_ecole_est_le_nouveau_nom_de_la_page_de_l_administrateur() {
     assert!(page.contains("<h1>Gérer l'école</h1>") && page.contains("<title>Gérer l'école"));
     assert!(!page.contains("<h1>Mon école</h1>"));
     // Nombres seulement : aucun nom de l'annuaire, même ouvert.
-    for nom in ["Bruno", "Chloé", "@bruno.deux", "Alice Un"] {
+    for nom in ["Bruno", "Émilie", "@bruno.deux", "Alice Un"] {
         assert!(!page.contains(nom), "{nom}");
     }
 }
@@ -261,7 +261,7 @@ async fn avec_trouvable_decoche_la_personne_disparait_et_sa_photo_aussi() {
     cocher(&mut deux, "/settings/profil/trouvable", "trouvable", false).await;
     let page = eleve.get("/mon-ecole").await.body;
     assert!(!page.contains("Bruno") && !page.contains("bruno.deux"));
-    assert!(page.contains("Chloé Trois"));
+    assert!(page.contains("Émilie Trois"));
     for q in ["bruno", "deux", "@bruno"] {
         let found = eleve
             .get_fragment(&format!("/mon-ecole/liste?q={q}"))
@@ -286,7 +286,7 @@ async fn la_photo_n_est_servie_qu_avec_la_case_cochee() {
     // Case décochée par défaut : initiales, route 404.
     let page = eleve.get("/mon-ecole").await.body;
     assert!(!page.contains("/mon-ecole/photo/"));
-    assert!(page.contains(">BD<") && page.contains(">CT<"));
+    assert!(page.contains(">BD<") && page.contains(">ÉT<"));
     assert_eq!(
         eleve.get(&format!("/mon-ecole/photo/{a2}")).await.status,
         StatusCode::NOT_FOUND
@@ -352,7 +352,7 @@ async fn la_recherche_et_la_pagination() {
         .unwrap();
     let mut eleve = app.logged_in(A1).await;
     let un = eleve.get("/mon-ecole").await.body;
-    // 36 personnes (33 + Bruno, Chloé, Hélène) : 30 sur la première page.
+    // 36 personnes (33 + Bruno, Émilie, Hélène) : 30 sur la première page.
     assert_eq!(un.matches("annuaire-ligne").count(), 30);
     assert!(un.contains("Suivante") && !un.contains("Précédente"));
     assert!(!un.contains("Sansnom"));
@@ -373,17 +373,17 @@ async fn la_recherche_et_la_pagination() {
     );
     assert!(
         eleve
-            .get_fragment("/mon-ecole/liste?q=@chloe")
+            .get_fragment("/mon-ecole/liste?q=@emil")
             .await
             .body
-            .contains("Chloé")
+            .contains("Émilie")
     );
     assert!(
         eleve
-            .get_fragment("/mon-ecole/liste?q=CHLO")
+            .get_fragment("/mon-ecole/liste?q=%C3%89MIL")
             .await
             .body
-            .contains("Chloé")
+            .contains("Émilie")
     );
     // Un seul signe : ignoré, la liste entière.
     let un_signe = eleve.get_fragment("/mon-ecole/liste?q=c").await.body;

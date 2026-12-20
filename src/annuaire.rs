@@ -16,6 +16,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
+use crate::commands::fold;
 use crate::web::{self, AppError, AppResult, see_other};
 
 /// Personnes par page.
@@ -88,19 +89,6 @@ pub struct Recherche {
     page: Option<i64>,
 }
 
-/// Le motif `LIKE` d'un préfixe : `%`, `_` et `\` sont des signes ordinaires.
-fn motif(q: &str) -> String {
-    let mut motif = String::with_capacity(q.len() + 1);
-    for c in q.chars() {
-        if matches!(c, '%' | '_' | '\\') {
-            motif.push('\\');
-        }
-        motif.push(c);
-    }
-    motif.push('%');
-    motif
-}
-
 struct Liste {
     personnes: Vec<Personne>,
     q: String,
@@ -111,13 +99,8 @@ struct Liste {
 }
 
 async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppResult<Liste> {
-    // « @nom » se cherche comme « nom ».
-    let q: String = form
-        .q
-        .unwrap_or_default()
-        .trim()
-        .trim_start_matches('@')
-        .to_lowercase();
+    // « @nom » se cherche comme « nom ». Minuscules sans accents, des deux côtés.
+    let q = fold(form.q.unwrap_or_default().trim().trim_start_matches('@'));
     let q = if q.chars().count() < RECHERCHE_MIN {
         String::new()
     } else {
@@ -125,62 +108,67 @@ async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppR
     };
     let page = form.page.unwrap_or(1).clamp(1, 1_000);
     // L'école et le compte viennent de `Ctx`, jamais de la requête. Les non
-    // trouvables, les sans-nom et soi-même ne sortent pas. `lower` et `LIKE`
-    // ne replient que l'ASCII : « Éric » ne se trouve pas par « éric ».
+    // trouvables, les sans-nom et soi-même ne sortent pas.
+    // raccourci : toute l'école est lue (sans les photos) puis triée et
+    // découpée ici, car SQLite ne range pas « Émilie » avec les E ; à revoir
+    // au-delà de quelques milliers de comptes par école.
     let rows: Vec<(i64, String, String, String, String, bool, bool)> = sqlx::query_as(
         "SELECT u.id, u.first_name, u.last_name, u.username, u.avatar_color,
                 u.annuaire_photo = 1 AND u.avatar IS NOT NULL, u.org_admin
            FROM users u
           WHERE u.organisation_id = ?1 AND u.id != ?2
-            AND u.trouvable = 1 AND u.username IS NOT NULL
-            AND (?3 = '' OR u.username LIKE ?4 ESCAPE '\\'
-                 OR u.first_name LIKE ?4 ESCAPE '\\' OR u.last_name LIKE ?4 ESCAPE '\\')
-          ORDER BY lower(u.first_name), lower(u.last_name), u.username
-          LIMIT ?5 OFFSET ?6",
+            AND u.trouvable = 1 AND u.username IS NOT NULL",
     )
     .bind(ecole)
     .bind(ctx.user.id)
-    .bind(&q)
-    .bind(motif(&q))
-    .bind(PAR_PAGE + 1)
-    .bind((page - 1) * PAR_PAGE)
     .fetch_all(db)
     .await?;
-    let suivante = rows.len() as i64 > PAR_PAGE;
+    let mut rows: Vec<_> = rows
+        .into_iter()
+        .filter(|(_, prenom, nom, username, ..)| {
+            q.is_empty()
+                || [prenom, nom, username]
+                    .iter()
+                    .any(|t| fold(t).starts_with(&q))
+        })
+        .map(|ligne| (fold(&ligne.1), fold(&ligne.2), ligne))
+        .collect();
+    rows.sort_by(|a, b| (&a.0, &a.1, &a.2.3).cmp(&(&b.0, &b.1, &b.2.3)));
+    let debut = ((page - 1) * PAR_PAGE) as usize;
+    let suivante = rows.len() > debut + PAR_PAGE as usize;
     let personnes = rows
         .into_iter()
+        .skip(debut)
         .take(PAR_PAGE as usize)
-        .map(|(id, prenom, nom, username, couleur, photo, admin)| {
-            let initiale = |s: &str| s.trim().chars().next();
-            let initiales: String = [initiale(&prenom), initiale(&nom)]
-                .into_iter()
-                .flatten()
-                .collect::<String>()
-                .to_uppercase();
-            let complet = format!("{prenom} {nom}").trim().to_string();
-            Personne {
-                id,
-                // Sans prénom ni nom : le `@nom`, jamais l'adresse.
-                nom: if complet.is_empty() {
-                    format!("@{username}")
-                } else {
-                    complet
-                },
-                initiales: if initiales.is_empty() {
-                    username
-                        .chars()
-                        .next()
-                        .map(|c| c.to_uppercase().to_string())
-                        .unwrap_or_default()
-                } else {
-                    initiales
-                },
-                arobase: format!("@{username}"),
-                couleur,
-                photo,
-                admin,
-            }
-        })
+        .map(
+            |(_, _, (id, prenom, nom, username, couleur, photo, admin))| {
+                let initiale = |s: &str| s.trim().chars().next();
+                let initiales: String = [initiale(&prenom), initiale(&nom)]
+                    .into_iter()
+                    .flatten()
+                    .collect::<String>()
+                    .to_uppercase();
+                let complet = format!("{prenom} {nom}").trim().to_string();
+                Personne {
+                    id,
+                    // Sans prénom ni nom : le `@nom`, jamais l'adresse.
+                    nom: if complet.is_empty() {
+                        format!("@{username}")
+                    } else {
+                        complet
+                    },
+                    initiales: if initiales.is_empty() {
+                        username.chars().take(1).collect::<String>().to_uppercase()
+                    } else {
+                        initiales
+                    },
+                    arobase: format!("@{username}"),
+                    couleur,
+                    photo,
+                    admin,
+                }
+            },
+        )
         .collect();
     let espaces = ctx
         .spaces
@@ -319,15 +307,4 @@ pub async fn enregistrer_photo(
     })
     .await?;
     Ok(see_other("/settings/compte"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::motif;
-
-    #[test]
-    fn le_motif_garde_les_jokers_litteraux() {
-        assert_eq!(motif("ab"), "ab%");
-        assert_eq!(motif("a%b_c\\"), "a\\%b\\_c\\\\%");
-    }
 }
