@@ -54,11 +54,11 @@
     <a class="wordmark" href="#" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
     <nav class="nav" aria-label="Navigation principale">
       <a class="link" href="#fonctions">Fonctionnalités</a>
+      <a class="link" href="#ecoles">Écoles</a>
       <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
-      <a class="link" href="#feuille-de-route">Feuille de route</a>
-      <a class="link" href="#installer">Installer</a>
+      <a class="link" href="#developpeurs">Développeurs</a>
       <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
-      <a class="btn nav-demo" href="/demo/e/perso/">Tester</a>
+      <a class="btn nav-demo" href="/demo/e/perso/">Essayer la démo</a>
       <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
     </nav>
   </div>
@@ -67,15 +67,13 @@
 <main>
   <section class="hero-ciel">
     <div class="wrap ciel-texte">
-      <p class="eyebrow">Code source disponible · auto-hébergé · en service</p>
-      <h1>Un tableau de bord pour chaque partie de sa vie.</h1>
-      <p class="lead">Tâches, notes, fichiers et emploi du temps Pronote au même endroit, rangés par espaces (Perso, École, Entreprise…). Un seul programme, hébergé chez soi.</p>
+      <h1>Ton emploi du temps, tes notes et tes fichiers au même endroit.</h1>
+      <p class="lead">Survol est l'appli des étudiants et des alternants. Tu importes ton emploi du temps, tu prends tes notes de cours, tu ranges tes fichiers et tes tâches, école et entreprise séparées.</p>
       <div class="cta">
-        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Tester la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a>
-        <a class="btn btn-lg" href="#installer">L'installer chez soi</a>
-        <a class="btn btn-lg" href="https://github.com/moreauremi/dashu"><svg class="i" aria-hidden="true"><use href="#gh"/></svg>Code source</a>
+        <a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
       </div>
-      <p class="micro">La démo s'ouvre sans compte ni installation, avec des données fictives.</p>
+      <p class="micro"><span>La démo utilise des données fictives, sans compte.</span><span>Une école ? <a href="#ecoles">Voir la section Écoles</a> · Alternant ? <a href="#acces">Le journal d'alternance</a></span></p>
     </div>
     <figure class="horizon">
       <video muted loop playsinline preload="none" poster="horizon/attente.webp" width="1920" height="960" aria-label="La Terre filmée depuis la Station spatiale internationale : aurores, désert, océan, nuit, ouragan. Les plans changent toutes les 2 secondes ; le bord de la planète reste toujours sur la même courbe.">
@@ -85,283 +83,106 @@
       <button class="pause" type="button" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#pause"/></svg><span>Pause</span></button>
     </figure>
   </section>
-  <div class="wrap">
-    <p class="credit">Images : NASA, filmées depuis la Station spatiale internationale (domaine public, <a href="https://images.nasa.gov">images.nasa.gov</a>).</p>
-  </div>
+  <div class="wrap"><p class="credit">Images : NASA, filmées depuis la Station spatiale internationale (domaine public, <a href="https://images.nasa.gov">images.nasa.gov</a>).</p></div>
 
-  <section class="block demo" id="demo" aria-labelledby="titre-demo">
-    <div class="wrap demo-in">
-      <div>
-        <h2 id="titre-demo">Essayer avant d'installer</h2>
-        <p class="intro">La démo est l'application elle-même, figée avec les données fictives de Camille Laurent : on ouvre le dashboard, les notes, les fichiers et l'agenda, et on change de thème ou de taille. Elle est reconstruite chaque nuit.</p>
-        <ul class="ok">
-          <li>Sans compte, sans installation.</li>
-          <li>Rien ne s'enregistre : créer, modifier ou supprimer affiche « Disponible dans la version complète ».</li>
-          <li>Pas d'envoi de fichiers, de conversions ni de barre de commandes qui exécute.</li>
-        </ul>
-        <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Tester la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a><a class="btn btn-lg" href="captures.html"><svg class="i" aria-hidden="true"><use href="#image"/></svg>Voir les captures</a></div>
-      </div>
-      <a class="demo-img" href="/demo/e/perso/" tabindex="-1" aria-hidden="true"><img src="cartes/dashboard.webp" width="960" height="600" loading="lazy" decoding="async" alt=""></a>
-    </div>
-  </section>
-
-  <section class="block" id="pour-qui">
+  <section class="block compact" id="fonctions" aria-labelledby="titre-fonctions">
     <div class="wrap">
-      <h2>Pour qui</h2>
-      <ul class="cartes cartes-3 texte">
-        <li class="carte"><h3>Étudiants et alternants</h3><p>L'emploi du temps importé par son lien, des notes de cours, les tâches du jour, des rappels sur l'iPhone, et les modules utiles à l'école et à l'entreprise.</p></li>
-        <li class="carte"><h3>Anciens étudiants</h3><p>On quitte l'école, on garde ses notes, ses fichiers et ses habitudes : le compte continue, avec ses espaces et ses modules.</p></li>
-        <li class="carte"><h3>Travail et vie perso</h3><p>Un espace par activité (Perso, Entreprise…), des dossiers par client ou par projet, et si besoin un espace partagé sur invitation. Chacun garde son propre Perso.</p></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="block" id="fonctions">
-    <div class="wrap">
-      <h2>Tout ce qui sert au quotidien, rangé par espace</h2>
+      <h2 id="titre-fonctions">Ce que tu fais dans Survol, au quotidien</h2>
       <ul class="cartes cartes-3">
-        <li class="carte">
-          <img src="cartes/dashboard.webp" width="960" height="600" loading="lazy" decoding="async" alt="Le dashboard de l'espace École : emploi du temps sur trois jours, tâches du jour, note épinglée et fichiers récents">
-          <h3>Un dashboard modulaire</h3>
-          <p>Agenda, tâches du jour, notes, fichiers récents, réglages rapides : chaque widget se glisse, se redimensionne et se charge seul. Chaque espace (Perso, École, Entreprise ou ceux qu'on crée, partagés sur invitation) a sa grille.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/agenda.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'emploi du temps Pronote en vue semaine">
-          <h3>L'agenda, Pronote et Google</h3>
-          <p>Pronote importé par son lien, ses propres événements, copiés dans Google Agenda si on le relie.</p>
-        </li>
-        <li class="carte">
-          <img src="captures/barre-de-commandes.webp" width="1440" height="900" loading="lazy" decoding="async" alt="La barre de commandes ouverte sur le dashboard, avec ses suggestions">
-          <h3>Tout au clavier</h3>
-          <p>Tape « / », puis /go, /open, /add task. Un début de mot suffit, Tab complète, Entrée valide. Comme un terminal, dans ton tableau de bord.</p>
-        </li>
-        <li class="carte tel">
-          <img src="cartes/iphone-note.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Une note de cours sur iPhone, en thème clair">
-          <h3>Des notes façon Notion</h3>
-          <p>Le texte se met en forme pendant qu'on écrit, à plusieurs en direct, et « / » ouvre les blocs. Le Markdown reste le format enregistré.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/fichiers.webp" width="960" height="600" loading="lazy" decoding="async" alt="Le dossier Réseaux de l'espace École : des notes et des fichiers avec leur vignette">
-          <h3>Fichiers et dossiers</h3>
-          <p>Tags, recherche, aperçu des photos, vidéos et PDF, partage par un lien qui expire.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/outils.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'onglet Outils, où l'on dépose un fichier à compresser ou convertir">
-          <h3>Des conversions à part</h3>
-          <p>Photos, vidéos, sons, PDF et documents, convertis dans un service isolé, sans réseau.</p>
-        </li>
-        <li class="carte tel">
-          <img src="cartes/iphone-dashboard.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Le dashboard sur iPhone, en thème sombre">
-          <h3>Comme une app sur iPhone</h3>
-          <p>Installée sur l'écran d'accueil, avec ses rappels ; un balayage pour changer d'espace.</p>
-        </li>
-        <li class="carte">
-          <h3>Des espaces partagés</h3>
-          <p>On invite une adresse (la personne doit s'être déjà connectée une fois) ; elle accepte depuis ses réglages. Dans une note ouverte à deux, chacun voit le curseur de l'autre.</p>
-        </li>
-        <li class="carte">
-          <h3>Un PDF qui se lit sur place</h3>
-          <p>Un PDF s'ouvre en entier dans la page du fichier, avec zoom et texte sélectionnable ; les photos et les vidéos ont leur aperçu.</p>
-        </li>
-        <li class="carte">
-          <h3>Des tâches qui avancent</h3>
-          <p>Un Kanban à trois colonnes, des priorités, des sous-tâches, des répétitions. Les mêmes tâches s'affichent dans le dashboard et la barre de commandes.</p>
-        </li>
+<li class="carte"><img src="cartes/agenda.webp" width="960" height="600" loading="lazy" decoding="async" alt="L'emploi du temps en vue semaine"><h3>Ton emploi du temps</h3><p>Colle le lien iCal de Pronote ou d'Hyperplanning : tes cours se mettent à jour toutes les heures.</p></li>
+<li class="carte tel"><img src="cartes/iphone-note.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Une note de cours sur iPhone"><h3>Tes notes de cours</h3><p>Un éditeur qui se met en forme pendant que tu écris, des modèles (Cours, Réunion, Fiche E5), l'export en PDF. À deux, vous voyez le curseur de l'autre.</p></li>
+<li class="carte"><img src="cartes/fichiers.webp" width="960" height="600" loading="lazy" decoding="async" alt="Un dossier de cours avec ses notes et ses fichiers"><h3>Tes fichiers et tes tâches</h3><p>Des dossiers par matière, des aperçus, un lien de partage qui expire. Un tableau de tâches en trois colonnes.</p></li>
+<li class="carte"><img src="captures/membres.webp" width="1440" height="900" loading="lazy" decoding="async" alt="Les membres d'un espace partagé"><h3>Un espace par activité</h3><p>École, entreprise, perso. Invite un camarade avec son @nom, sans connaître son adresse.</p></li>
+<li class="carte tel"><img src="cartes/iphone-dashboard.webp" width="480" height="1039" loading="lazy" decoding="async" alt="Le tableau de bord sur iPhone"><h3>Sur ton téléphone</h3><p>À l'écran d'accueil de ton iPhone ou de ton Android, avec des rappels pour tes tâches et tes cours.</p></li>
+<li class="carte"><img src="captures/barre-de-commandes.webp" width="1440" height="900" loading="lazy" decoding="async" alt="La barre de commandes ouverte sur le tableau de bord"><h3>Tout au clavier</h3><p>Tape « / », puis /go, /add : un début de mot suffit.</p></li>
       </ul>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a><a class="btn btn-lg" href="captures.html"><svg class="i" aria-hidden="true"><use href="#image"/></svg>Voir les captures</a></div>
     </div>
   </section>
 
-  <section class="block nouveautes" aria-labelledby="titre-nouveautes">
+  <section class="block compact" id="acces" aria-labelledby="titre-acces">
     <div class="wrap">
-      <div class="tete">
+      <h2 id="titre-acces">Se connecter, et suivre son alternance</h2>
+      <div class="grid grid-4">
+        <div class="feat"><h3>Google</h3><p>Un clic, avec le même compte que par mot de passe.</p></div>
+        <div class="feat"><h3>Compte Microsoft de l'école</h3><p>Pilote en cours : disponible quand ton école l'a activé.</p></div>
+        <div class="feat"><h3>Lien de ton école</h3><p>Tu confirmes ton adresse école, puis tu choisis ton mot de passe.</p></div>
+        <div class="feat" id="alternants"><h3>Journal d'alternance</h3><p>Une minute par jour : fait, appris, coincé. Export en Markdown ou en PDF. Tu l'allumes dans les Réglages.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block compact ecoles filigrane" id="ecoles" aria-labelledby="titre-ecoles">
+    <div class="wrap">
+      <span class="pilote">Pilote en cours</span>
+      <h2 id="titre-ecoles">Pour les écoles</h2>
+      <p class="intro">Une école peut proposer Survol à ses étudiants.</p>
+      <div class="grid grid-4">
+        <div class="feat"><h3>Un lien d'inscription</h3><p>Limité au domaine de l'école.</p></div>
+        <div class="feat"><h3>La connexion Microsoft</h3><p>Avec le compte de l'école.</p></div>
+        <div class="feat"><h3>2 Go par étudiant</h3><p>Pour les notes et les fichiers.</p></div>
+        <div class="feat"><h3>Confidentialité</h3><p>Pas de publicité, pas de profilage, un seul cookie. Les adresses ne sont pas montrées aux autres membres.</p></div>
+      </div>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="mailto:support@survol.dev">Écrire à support@survol.dev</a></div>
+      <p class="liens-ecole">Pour en savoir plus : <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="https://app.survol.dev/aide">Aide</a></p>
+    </div>
+  </section>
+
+  <section class="block compact nouveautes" id="nouveautes" aria-labelledby="titre-nouveautes">
+    <div class="wrap duo">
+      <div>
+        <h2 id="titre-donnees">Tes données t'appartiennent</h2>
+        <ul class="puces">
+          <li>Un export ZIP de tout : notes en Markdown, fichiers, tâches, agenda.</li>
+          <li>Une corbeille de 7 à 90 jours ; tu supprimes ton compte quand tu veux.</li>
+          <li>Tes appareils connectés, déconnectables d'un geste.</li>
+        </ul>
+      </div>
+      <div>
         <h2 id="titre-nouveautes">Nouveautés</h2>
-        <a class="fleche" href="#feuille-de-route">Toute la feuille de route <svg class="i" aria-hidden="true"><use href="#arrow"/></svg></a>
-      </div>
-      <ul class="cartes">
-        <li class="carte">
-          <p class="date">19 décembre 2026</p>
-          <h3>Le projet devient Survol</h3>
-          <p>Nouveau nom, nouveau logo : une aile. L'adresse du site et de l'app ne change pas encore.</p>
-        </li>
-        <li class="carte">
-          <p class="date">16 décembre 2026</p>
-          <h3>De nouveaux widgets</h3>
-          <p>Mois, Note rapide, Conversions, Partages actifs et vue d'ensemble des tâches : à placer sur le dashboard, comme les autres.</p>
-        </li>
-        <li class="carte">
-          <p class="date">14 décembre 2026</p>
-          <h3>Une visite guidée</h3>
-          <p>À la première connexion, une bulle présente pas à pas les espaces, les notes, les tâches, l'agenda, les outils et les réglages.</p>
-        </li>
-        <li class="carte">
-          <p class="date">12 décembre 2026</p>
-          <h3>Un nouvel habillage</h3>
-          <p>De nouvelles polices (Inter et IBM Plex Mono) et des petites animations : la case qui se coche, les chiffres qui roulent, les fenêtres.</p>
-        </li>
-        <li class="carte">
-          <p class="date">8 décembre 2026</p>
-          <h3>Hermes Dashboard change de nom</h3>
-          <p>Un premier nouveau nom et un premier logo : le D en morse, un tiret et deux points.</p>
-        </li>
-      </ul>
-      <ul class="cartes">
-        <li class="carte">
-          <img src="cartes/reglages-notifications.webp" width="960" height="600" loading="lazy" decoding="async" alt="Réglages, menu Notifications : activer cet appareil, le bouton de notification d'essai et les rappels réglés">
-          <p class="date">4 décembre 2026</p>
-          <h3>Des rappels sur l'iPhone</h3>
-          <p>Les tâches du jour à l'heure choisie, un cours ou un événement quelques minutes avant, même app fermée.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/reglages-apparence.webp" width="960" height="600" loading="lazy" decoding="async" alt="Réglages rangés en menus, Apparence : réduire les animations, écran de lancement, largeur et police des notes, correcteur orthographique">
-          <p class="date">4 décembre 2026</p>
-          <h3>Des réglages rangés</h3>
-          <p>Huit menus, comme sur iPhone, et de quoi régler l'app : animations, police des notes, semaine de 5 ou 7 jours.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/reglages-appareils.webp" width="960" height="600" loading="lazy" decoding="async" alt="Réglages, Compte : les appareils connectés, avec un bouton pour déconnecter tous les autres">
-          <p class="date">4 décembre 2026</p>
-          <h3>Ses appareils en vue</h3>
-          <p>Les sessions ouvertes, iPhone, Mac ou PC, et les déconnecter d'un geste. Un mot de passe changé coupe les autres.</p>
-        </li>
-        <li class="carte">
-          <img src="cartes/reglages-donnees.webp" width="960" height="600" loading="lazy" decoding="async" alt="Réglages, Données : la place prise par chaque espace, et l'export de ses données en archive ZIP">
-          <p class="date">4 décembre 2026</p>
-          <h3>Ses données, à emporter</h3>
-          <p>La place de chaque espace, et une archive ZIP de tout : notes en Markdown, fichiers, tâches, agenda.</p>
-        </li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="block" id="compte" aria-labelledby="titre-compte">
-    <div class="wrap">
-      <h2 id="titre-compte">Son compte, à sa main</h2>
-      <p class="intro">Deux réglages déjà en service, chacun dans les Réglages de l'application.</p>
-      <div class="grid">
-        <div class="feat">
-          <span class="ic"><svg class="i" aria-hidden="true"><use href="#sliders"/></svg></span>
-          <h3>Des modules à couper ou à rallumer</h3>
-          <p>Dans Réglages › Modules, chacun coupe les outils dont il n'a pas besoin : ils disparaissent de la barre latérale et de tous ses espaces. Rien n'est supprimé, tout revient à la réactivation.</p>
-        </div>
-        <div class="feat">
-          <span class="ic"><svg class="i" aria-hidden="true"><use href="#trash"/></svg></span>
-          <h3>Supprimer son compte</h3>
-          <p>Dans Réglages › Données, après l'export, avec une nouvelle vérification de son identité. Ses espaces et leurs fichiers disparaissent ; ce qu'on avait créé dans les espaces des autres passe à leur propriétaire.</p>
-        </div>
+        <ol class="fil-court">
+          <li><span class="date">19-20 décembre 2026</span><h3>Connexion Microsoft et noms d'utilisateur</h3><p>Compte Microsoft de l'école (pilote), lien d'inscription de l'école, invitation par @nom, pages Aide et Confidentialité.</p></li>
+          <li><span class="date">Décembre 2026</span><h3>Journal d'alternance</h3><p>Ce que tu as fait, appris et ce qui a coincé, avec export.</p></li>
+          <li><span class="date">19 décembre 2026</span><h3>Le projet devient Survol</h3><p>Nouveau nom, nouveau logo : une aile.</p></li>
+        </ol>
+        <details class="plus"><summary>Voir les nouveautés plus anciennes</summary>
+          <ol class="fil-court">
+            <li><span class="date">16 décembre 2026</span><h3>De nouveaux widgets</h3><p>Mois, Note rapide, Conversions, Partages actifs et vue d'ensemble des tâches.</p></li>
+            <li><span class="date">14 décembre 2026</span><h3>Une visite guidée</h3><p>À la première connexion, une bulle présente les espaces, les notes, les tâches, l'agenda, les outils et les réglages.</p></li>
+            <li><span class="date">4 décembre 2026</span><h3>Des rappels sur l'iPhone</h3><p>Les tâches du jour à l'heure choisie, un cours quelques minutes avant, même app fermée.</p></li>
+          </ol>
+        </details>
       </div>
     </div>
   </section>
 
-  <section class="block" id="bientot" aria-labelledby="titre-bientot">
-    <div class="wrap">
-      <h2 id="titre-bientot">Bientôt : des modules à activer soi-même</h2>
-      <p class="intro">Ces nouveautés sont en cours : rien n'est encore disponible. Les modules s'allumeront un par un dans les Réglages, resteront éteints tant qu'on ne les active pas, et garderont leurs données si on les désactive.</p>
-      <ul class="cartes cartes-3 texte">
-        <li class="carte">
-          <p class="date">En cours</p>
-          <h3>Journal d'alternance</h3>
-          <p>Un journal privé : noter en une minute ce qu'on a fait, ce qu'on a appris et ce qui a coincé, relire sa semaine d'un coup d'œil, puis exporter en Markdown ou en PDF.</p>
-        </li>
-        <li class="carte">
-          <p class="date">Prévu</p>
-          <h3>Une bibliothèque de modules</h3>
-          <p>D'autres modules suivront : chacun s'active ou non dans les Réglages, selon l'usage de chacun.</p>
-        </li>
-        <li class="carte">
-          <p class="date">En préparation</p>
-          <h3>Un abonnement, pour ne rien héberger</h3>
-          <p>Pour qui ne veut pas installer Survol chez soi : un compte hébergé. Rien n'est encore fixé.</p>
-        </li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="block" id="assistant">
-    <div class="wrap">
-      <h2>Pilotable par Claude ou par son propre assistant</h2>
-      <p class="intro">Les actions du site passent aussi par une API et un connecteur Claude, avec les mêmes droits et les mêmes limites.</p>
-      <div class="grid">
-        <div class="feat">
-          <span class="ic"><svg class="i" aria-hidden="true"><use href="#bot"/></svg></span>
-          <h3>Chacun son accès</h3>
-          <p>Un jeton ou une autorisation par compte, révocable à tout moment. L'assistant ne voit que les espaces de ce compte.</p>
-        </div>
-        <div class="feat">
-          <span class="ic"><svg class="i" aria-hidden="true"><use href="#trash"/></svg></span>
-          <h3>Une corbeille de 7 à 90 jours</h3>
-          <p>Une suppression se rattrape, qu'elle vienne du site ou d'un assistant, et la corbeille dit par où elle est passée.</p>
-        </div>
-        <div class="feat">
-          <span class="ic"><svg class="i" aria-hidden="true"><use href="#lock"/></svg></span>
-          <h3>Le compte reste à soi</h3>
-          <p>Mot de passe, connexions, jetons et effacement définitif ne passent jamais par l'API.</p>
-        </div>
+  <section class="block compact bloc-dev" id="developpeurs" aria-labelledby="titre-dev">
+    <div class="wrap duo">
+      <div>
+        <h2 id="titre-dev">Pour les développeurs</h2>
+        <p class="intro">Une API et un connecteur Claude, avec un jeton révocable par compte. Code source public sous Business Source License 1.1 : usage et auto-hébergement autorisés, revente interdite, AGPL après 4 ans. Tu peux l'installer chez toi, sur un vieux PC ou un mini-serveur.</p>
+        <p class="dev-note"><a href="https://github.com/moreauremi/dashu/blob/v1/README.md">README</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <code>dashu</code> est le nom du dépôt et du service.</p>
       </div>
-    </div>
-  </section>
-
-  <section class="block" id="memoire">
-    <div class="wrap">
-      <h2>Une mémoire pour ton assistant</h2>
-      <p class="intro">Module optionnel : Survol affiche en lecture seule une mémoire pour Claude, des notes Markdown ouvrables dans Obsidian. Chaque compte peut avoir la sienne ; le travail des agents reste visible par l'administrateur seul. C'est un service à part, joignable seulement par Tailscale.</p>
-    </div>
-  </section>
-
-  <section class="block">
-    <div class="wrap">
-      <h2>Léger, rapide, et rien à exposer</h2>
-      <p class="intro">Un seul binaire Rust, une base SQLite sauvegardée chaque nuit sur un second disque, et, avec Tailscale ou un tunnel, aucun port ouvert sur la box.</p>
-      <div class="facts">
-        <div class="fact"><strong>1</strong><span>binaire Rust : l'application et son service de conversion</span></div>
-        <div class="fact"><strong>0,5 ms</strong><span>de temps de réponse du serveur</span></div>
-        <div class="fact"><strong>7,6 Mo</strong><span>de mémoire au repos</span></div>
-        <div class="fact"><strong>98 – 100</strong><span>au score Lighthouse mobile</span></div>
-      </div>
-      <p class="stack">Mesures de l'application sur le serveur réel, via Cloudflare, en 4G simulée. Rust, axum, SQLite, htmx. <a href="https://github.com/moreauremi/dashu/blob/v1/README.md#choix-techniques-à-connaître">Choix techniques</a></p>
-    </div>
-  </section>
-
-  <section class="block" id="feuille-de-route">
-    <div class="wrap">
-      <h2>Une version à la fois</h2>
-      <ol class="road road-court">
-        <li class="step done"><h3>v1 · Dashboard, notes, emploi du temps<small>en service</small></h3></li>
-        <li class="step now"><h3>v2 · Fichiers, outils, espaces partagés, Google Agenda, connecteur Claude, installation en une commande, réglages et rappels sur iPhone<small>en service, encore en cours d'essai</small></h3></li>
-        <li class="step"><h3>Ensuite · OCR, médias, audio, puis un assistant qui cherche dans les notes</h3></li>
-      </ol>
-      <p class="after"><a href="https://github.com/moreauremi/dashu/blob/v1/STATUS.md">Le détail, critère par critère</a></p>
-    </div>
-  </section>
-
-  <section class="block" id="installer">
-    <div class="wrap">
-      <h2>Chez soi, sur un vieux PC ou un mini-serveur</h2>
-<pre><span class="c"># Linux (Debian, Ubuntu, Raspberry Pi…) : une commande, puis les questions</span>
+<pre><span class="c"># Linux : une commande, puis les questions</span>
 curl -fsSL https://raw.githubusercontent.com/moreauremi/dashu/v1/deploy/lxc/install.sh | sudo bash
 
-<span class="c"># Ou n'importe où avec Docker, puis http://localhost:3000</span>
+<span class="c"># Ou Docker, puis http://localhost:3000</span>
 docker run -d --name dashu -p 3000:3000 -v dashu:/data ghcr.io/moreauremi/dashu</pre>
-      <p class="after">Pas de nom de domaine obligatoire : le script propose le réseau de la maison, Tailscale, Tailscale Funnel ou un tunnel Cloudflare. Le compte et la connexion Google se règlent ensuite dans le navigateur, avec le code d'installation que donne le script (ou <code>docker logs dashu</code>). Tout le détail, sauvegardes comprises, est dans le <a href="https://github.com/moreauremi/dashu/blob/v1/README.md">README</a>. Logiciel libre, sous licence AGPL.</p>
     </div>
   </section>
 
-  <section class="final">
+  <section class="final compact">
     <div class="wrap">
-      <h2>Le code est ouvert</h2>
-      <p class="intro" style="margin-inline:auto">Lisez-le, installez-le, proposez des idées</p>
-      <div class="cta">
-        <a class="btn btn-primary btn-lg" href="https://github.com/moreauremi/dashu"><svg class="i" aria-hidden="true"><use href="#gh"/></svg>moreauremi/dashu</a>
-        <a class="btn btn-lg" href="/demo/e/perso/">Tester la démo</a>
-        <a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a>
-      </div>
+      <h2>Prêt à essayer ?</h2>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a><a class="btn btn-lg" href="https://app.survol.dev">Ouvrir l'app</a></div>
     </div>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>Survol · code source disponible, en développement</span>
-    <span><a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
+    <span>Survol · en développement</span>
+    <span><a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
   </div>
 </footer>
 <script src="horizon.js"></script>

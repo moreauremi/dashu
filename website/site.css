@@ -206,3 +206,79 @@ footer a{color:var(--text-2);text-underline-offset:3px}
 .demo-img img{display:block;width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:0 0;border-radius:var(--radius-lg);border:1px solid var(--border);background:var(--surface)}
 .cartes.texte .carte{padding-top:20px;border-top:1px solid var(--border)}
 @media (max-width:899px){.demo-in{grid-template-columns:1fr;gap:32px}.demo-img{order:-1}}
+
+/* Refonte de la présentation (déc. 2026) : mêmes jetons, mêmes composants ; quelques règles en plus. */
+.ciel-texte h1{max-width:18ch}
+.pilote{display:inline-block;margin-bottom:12px;padding:3px 10px;border:1px solid var(--border-strong);border-radius:999px;font:500 12px/1.5 var(--mono);letter-spacing:.03em;color:var(--text-2)}
+.liens-ecole{margin-top:20px;font-size:15px;color:var(--text-2)}
+.liens-ecole a{text-underline-offset:3px}
+.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:999px){.grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:599px){.grid-2,.grid-4{grid-template-columns:1fr}}
+.entete-bloc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 48px;align-items:end}
+.entete-bloc .intro{margin-top:0}
+@media (max-width:899px){.entete-bloc{grid-template-columns:1fr}}
+.bloc-dev pre{margin-top:24px}
+.dev-note{margin-top:16px;font-size:14px;color:var(--text-3);max-width:620px}
+/* Le symbole de Survol en très grand, en filigrane (masque du fichier symbole-noir.svg, non modifié). */
+.filigrane{position:relative;isolation:isolate;overflow:hidden}
+.filigrane::before{content:"";position:absolute;z-index:-1;pointer-events:none;background:var(--text);opacity:.07;-webkit-mask:url(symbole-noir.svg) center/contain no-repeat;mask:url(symbole-noir.svg) center/contain no-repeat}
+.ecoles.filigrane::before{right:-8%;top:50%;width:min(760px,78vw);aspect-ratio:1;transform:translateY(-50%)}
+.final.filigrane::before{left:50%;top:50%;width:min(900px,110vw);aspect-ratio:1;transform:translate(-50%,-50%)}
+footer a[href^="mailto"]{white-space:nowrap}
+
+/* v2 : page plus courte, un seul bloc sous les boutons du héros, animations. */
+.ciel-texte .micro{display:block;max-width:max-content;margin-top:16px;padding:8px 12px;line-height:1.6}
+.ciel-texte .micro span{display:block}
+.ciel-texte .micro a{color:#fff;text-underline-offset:3px}
+.hero-ciel{height:clamp(500px,calc(84svh - 61px),860px)}
+.ciel-texte{padding-block:clamp(28px,6svh,72px) 0}
+section.block.compact{padding-block:48px}
+.compact .grid,.compact .cartes{margin-top:28px}
+.compact .cartes{gap:24px 20px}
+.compact .carte img{aspect-ratio:16/8}
+.compact .carte h3{margin-top:10px}
+.compact .carte p:last-child{font-size:14px}
+.compact .carte img + h3{margin-top:12px}
+.compact .cta{margin-top:28px}
+.compact .feat{padding-top:14px}
+.compact .feat p{font-size:14px}
+.final.compact{padding-block:48px}
+.duo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:40px 56px;align-items:start}
+@media (max-width:899px){.duo{grid-template-columns:1fr}}
+.duo h2{font-size:clamp(24px,3vw,32px)}
+.puces{margin-top:20px;display:grid;gap:10px;color:var(--text-2);font-size:15px}
+.puces li{padding-left:22px;position:relative}
+.puces li::before{content:"";position:absolute;left:2px;top:9px;width:8px;height:8px;border-radius:50%;background:var(--green)}
+.fil-court{margin-top:20px;display:grid;gap:16px}
+.fil-court li{padding-left:16px;border-left:1px solid var(--border-strong)}
+.fil-court .date{font:400 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
+.fil-court h3{font-size:16px;font-weight:500}
+.fil-court p{font-size:14px;color:var(--text-2)}
+.plus{margin-top:16px}
+.plus summary{cursor:pointer;color:var(--text-2);font-size:14px;padding:8px 0;text-underline-offset:3px}
+.plus summary:hover{color:var(--text)}
+.bloc-dev pre{margin-top:0}
+.bloc-dev .intro{font-size:15px}
+.compact.ecoles .intro{margin-top:8px}
+/* Animations (coupées si le système demande moins de mouvement) */
+@keyframes entree{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+@keyframes lift{from{opacity:0;transform:translateY(32px) scale(.97)}to{opacity:1;transform:none}}
+@keyframes derive{from{translate:0 -70px}to{translate:0 70px}}
+@keyframes trace{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:no-preference){
+  .ciel-texte>*{animation:entree .7s var(--ease) both}
+  .ciel-texte>*:nth-child(2){animation-delay:.08s}.ciel-texte>*:nth-child(3){animation-delay:.16s}.ciel-texte>*:nth-child(4){animation-delay:.24s}
+  .carte{transition:transform 200ms var(--ease)}
+  .carte:hover{transform:translateY(-4px)}
+  @supports (animation-timeline:view()){
+    .compact .carte,.compact .feat{animation:lift linear both;animation-timeline:view();animation-range:entry 0% cover 30%}
+    .compact .carte img{animation:land linear both;animation-timeline:view();animation-range:entry 0% cover 40%;transform-origin:50% 100%}
+    .filigrane::before{animation:derive linear both;animation-timeline:view();animation-range:cover 0% cover 100%}
+    .fil-court li,.puces li{animation:fade linear both;animation-timeline:view();animation-range:entry 0% cover 25%}
+    .bloc-dev pre{animation:trace linear both;animation-timeline:view();animation-range:entry 10% cover 40%}
+  }
+}
+ol{padding:0;list-style:none}
+.bloc-dev pre{white-space:pre-wrap;overflow-wrap:anywhere}
