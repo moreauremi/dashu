@@ -27,6 +27,7 @@ pub mod oauth;
 pub mod onelife;
 pub mod organisations;
 pub mod portfolio;
+pub mod profil;
 pub mod push;
 pub mod registry;
 pub mod reinit;
@@ -715,6 +716,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/sw.js", get(push::service_worker))
         .route("/settings/sidebar", post(settings::profile::set_sidebar))
         .route("/visite", post(settings::profile::visite_vue))
+        .route("/profil/premiere", post(profil::premiere))
+        .route("/profil/photo/retirer", post(profil::retirer_photo))
         .route(
             "/settings/password",
             post(settings::set_password).layer(login_limit()),

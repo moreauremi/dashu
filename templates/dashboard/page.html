@@ -20,13 +20,6 @@
     </div>
   </header>
 
-  {% if sans_nom %}
-  <aside class="alert alert-warn" role="note">
-    {{ crate::assets::icon("alert")|safe }}
-    <p>Choisis ton nom d'utilisateur pour que tes proches puissent t'ajouter à un espace. <a href="/settings/compte#profil">Choisir mon nom</a></p>
-  </aside>
-  {% endif %}
-
   <div class="dash-bar" role="toolbar" aria-label="Modifier le dashboard de {{ shell.active.name }}">
     <p class="hint">Glisse un widget par {{ crate::assets::icon("move")|safe }} pour le déplacer, et son coin pour l'agrandir. La disposition est propre à cet espace.</p>
     <span class="dash-status muted" data-dash-status role="status"></span>
@@ -57,6 +50,56 @@
       {% endfor %}
     </ul>
   </dialog>
+
+{#- Fenêtre de profil de la première connexion (src/profil.rs, app.js « Fenêtre de profil »).
+    Sans JavaScript, `open` la montre quand même et le formulaire part tel quel ;
+    app.js la rouvre en modale, sans Échap ni croix. `hx-boost="false"` : envoi
+    classique, la réponse (page rouverte avec l'erreur) n'est pas échangée par htmx. -#}
+{% if let Some(p) = profil %}
+<dialog class="profil-dialog" id="profil" open aria-labelledby="profil-titre" aria-describedby="profil-sous-titre" data-profil>
+  <form class="profil-form" method="post" action="/profil/premiere" hx-boost="false" novalidate>
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <header class="profil-head">
+      <h2 id="profil-titre">Bienvenue sur Survol</h2>
+      <p id="profil-sous-titre" class="hint">Dis-nous comment t'appeler. Ton nom d'utilisateur permet à tes {% if p.ecole %}camarades{% else %}proches{% endif %} de t'ajouter à un espace.</p>
+    </header>
+    <div class="profile-photo">
+      <span class="avatar-lg">{% include "_avatar.html" %}</span>
+      <div class="profil-photo-text stack">
+        <div class="profile-actions">
+          <label class="btn file-btn">
+            {{ crate::assets::icon("camera")|safe }}{% if shell.avatar_url.is_some() %}Changer la photo{% else %}Ajouter une photo{% endif %}
+            <input type="file" accept="image/*" data-avatar-input>
+          </label>
+          {% if shell.avatar_url.is_some() %}
+          <button class="btn" type="button" data-profil-retirer aria-label="Retirer la photo">Retirer</button>
+          {% endif %}
+        </div>
+        <p class="hint" data-avatar-status role="status">{% if shell.avatar_url.is_some() %}Tu peux la changer ou la retirer.{% else %}Facultatif. Sans photo, tes initiales s'affichent.{% endif %}</p>
+      </div>
+    </div>
+    <div class="profil-names">
+      <label class="field"><span class="field-label">Prénom <span class="field-opt">(facultatif)</span></span>
+        <input type="text" name="first_name" value="{{ p.first_name }}" maxlength="{{ p.max }}" autocomplete="given-name"></label>
+      <label class="field"><span class="field-label">Nom <span class="field-opt">(facultatif)</span></span>
+        <input type="text" name="last_name" value="{{ p.last_name }}" maxlength="{{ p.max }}" autocomplete="family-name"></label>
+    </div>
+    {% if let Some(message) = p.erreur_noms %}
+    <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+    {% endif %}
+    <div class="field">
+      <label class="field-label" for="u-nom">Nom d'utilisateur</label>
+      <div class="input-prefix"><span aria-hidden="true">@</span>
+        <input id="u-nom" type="text" name="username" value="{{ p.username }}" required minlength="3" maxlength="24" pattern="[a-z0-9._-]{3,24}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" autofocus{% if p.erreur_nom.is_some() %} aria-invalid="true"{% endif %} aria-describedby="u-regle{% if p.erreur_nom.is_some() %} u-erreur{% endif %}"></div>
+      {% if let Some(message) = p.erreur_nom %}
+      <p class="alert alert-error" id="u-erreur" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ message }}</span></p>
+      {% endif %}
+      <p class="hint" id="u-regle">{{ crate::noms::AIDE }} Tu pourras le changer une fois tous les 30 jours.</p>
+    </div>
+    <button class="btn btn-primary profil-go" type="submit">Continuer</button>
+  </form>
+</dialog>
+{% endif %}
 </div>
 <script src="{{ crate::assets::url("js/dashboard.js") }}"></script>
 {% endblock %}

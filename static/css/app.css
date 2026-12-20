@@ -886,6 +886,57 @@ html {
   gap: 8px;
 }
 
+/* Fenêtre de profil de la première connexion (tableau de bord, src/profil.rs). */
+.profil-dialog {
+  width: min(460px, calc((100vw - 32px) / var(--zoom, 1)));
+  max-height: calc((100dvh - 32px) / var(--zoom, 1));
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease), overlay 160ms allow-discrete, display 160ms allow-discrete;
+}
+.profil-dialog[open] { opacity: 1; transform: none; transition-duration: 240ms; }
+.profil-dialog::backdrop {
+  background: color-mix(in oklab, var(--bg) 55%, transparent);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 160ms var(--ease), overlay 160ms allow-discrete, display 160ms allow-discrete;
+}
+.profil-dialog[open]::backdrop { opacity: 1; transition-duration: 240ms; }
+@starting-style {
+  .profil-dialog[open] { opacity: 0; transform: translateY(8px) scale(0.98); }
+  .profil-dialog[open]::backdrop { opacity: 0; }
+}
+.profil-form { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
+.profil-head h2 { margin: 0 0 8px; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
+.profil-head p { margin: 0; line-height: 1.5; }
+.profil-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field-opt { color: var(--text-3); font-weight: 400; }
+.input-prefix { position: relative; }
+.input-prefix > span {
+  position: absolute; left: 12px; top: 0; height: var(--control);
+  display: flex; align-items: center; color: var(--text-3); font: 400 14px/1 var(--font-mono); pointer-events: none;
+}
+.input-prefix input { padding-left: 28px; }
+input[aria-invalid="true"] { border-color: var(--danger); }
+input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent); }
+.profil-go { width: 100%; height: 44px; }
+.profil-photo-text { min-width: 0; }
+@media (max-width: 420px) {
+  .profil-form { padding: 20px 16px; gap: 18px; }
+}
+@media (max-width: 340px) {
+  .profil-form { padding: 20px 16px; gap: 18px; }
+  .profil-names { grid-template-columns: minmax(0, 1fr); }
+  .profile-photo { align-items: flex-start; }
+}
+
 /* Le vrai champ fichier, invisible, couvre le bouton : un clic l'ouvre. */
 .file-btn {
   position: relative;
@@ -8428,6 +8479,8 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
 @media (prefers-reduced-motion: reduce) {
   .pop-dialog::backdrop,
   .dash-catalog::backdrop,
+  .profil-dialog,
+  .profil-dialog::backdrop,
   .cmdbar::backdrop {
     transition: none;
   }
@@ -8435,6 +8488,8 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
 
 .app[data-motion="reduced"] .pop-dialog::backdrop,
 .app[data-motion="reduced"] .dash-catalog::backdrop,
+.app[data-motion="reduced"] .profil-dialog,
+.app[data-motion="reduced"] .profil-dialog::backdrop,
 .app[data-motion="reduced"] .cmdbar::backdrop {
   transition: none;
 }

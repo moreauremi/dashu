@@ -42,8 +42,8 @@ struct DashboardPage {
     catalog: Vec<&'static Kind>,
     /// Liens d'en-tête vers un outil masqué dans cet espace.
     masked: Vec<&'static str>,
-    /// Le compte n'a pas encore choisi de nom d'utilisateur.
-    sans_nom: bool,
+    /// Fenêtre de profil de la première connexion (voir [`crate::profil`]).
+    profil: Option<crate::profil::Fenetre>,
 }
 
 #[derive(Template)]
@@ -116,13 +116,23 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
             )));
         }
     }
+    rendre(ctx, &state, None).await
+}
+
+/// La page, avec la fenêtre de profil si le compte doit la remplir ; `refus`
+/// : le refus de `POST /profil/premiere`, à montrer dans la fenêtre rouverte.
+pub async fn rendre(
+    ctx: Ctx,
+    state: &AppState,
+    reprise: Option<crate::profil::Reprise>,
+) -> AppResult<Response> {
     let now = time::now();
     let greeting = match time::paris(now).hour() {
         5..=11 => "Bonjour",
         12..=17 => "Bon après-midi",
         _ => "Bonsoir",
     };
-    let hidden = layout::hidden(&state, ctx.user.id).await?;
+    let hidden = layout::hidden(state, ctx.user.id).await?;
     let widgets = layout::load(&state.db, ctx.active.id, &hidden).await?;
     let page = DashboardPage {
         masked: masked_links(&ctx),
@@ -131,10 +141,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
         time: time::hm(now),
-        sans_nom: crate::noms::reglages(&state.db, ctx.user.id)
-            .await?
-            .0
-            .is_none(),
+        profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell: ctx.shell("dashboard").await?,
     };
     Ok(web::html(page))

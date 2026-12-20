@@ -397,14 +397,19 @@ async fn l_adresse_d_un_membre_n_apparait_que_chez_lui() {
 }
 
 #[tokio::test]
-async fn le_bandeau_demande_un_nom_tant_qu_il_n_y_en_a_pas() {
+async fn la_fenetre_demande_un_nom_tant_qu_il_n_y_en_a_pas() {
     let app = TestApp::new().await;
+    // Visite guidée déjà faite : seule l'absence de nom ouvre la fenêtre.
+    sqlx::query("UPDATE users SET visite_vue_le = 1")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let mut alice = app.logged_in(ALICE).await;
     let accueil = alice.get("/").await.body;
-    assert!(accueil.contains("Choisis ton nom d"), "{accueil}");
+    assert!(accueil.contains("data-profil"), "{accueil}");
     nommer(&mut alice, "alice.m").await;
     let accueil = alice.get("/").await.body;
-    assert!(!accueil.contains("Choisis ton nom d"), "{accueil}");
+    assert!(!accueil.contains("data-profil"), "{accueil}");
 }
 
 #[tokio::test]

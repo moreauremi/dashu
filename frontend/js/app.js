@@ -1569,6 +1569,18 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
         body: jpeg,
       });
       if (!response.ok) throw new Error(String(response.status));
+      // Dans la fenêtre de profil, la page reste ouverte (les champs déjà
+      // remplis ne se perdent pas) : l'aperçu change seul.
+      const preview = input.closest("[data-profil]")?.querySelector(".avatar");
+      if (preview) {
+        const img = document.createElement("img");
+        img.src = canvas.toDataURL("image/jpeg", 0.9);
+        img.alt = "";
+        img.width = img.height = 72;
+        preview.replaceChildren(img);
+        say("Photo enregistrée.");
+        return;
+      }
       // La page se recharge : la nouvelle photo apparaît partout, avec le message.
       window.location.reload();
     } catch {
@@ -1576,6 +1588,33 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
       input.value = "";
     }
   });
+
+  // ------------------------------------------- Fenêtre de profil
+
+  // Première connexion (src/profil.rs) : le serveur la livre `open`, pour que
+  // le formulaire marche sans JavaScript. Ici elle devient modale, sans croix
+  // ni Échap : le nom d'utilisateur est obligatoire.
+  function profilPage() {
+    const dialog = $("dialog[data-profil]");
+    if (!dialog || dialog.matches(":modal")) return;
+    dialog.addEventListener("cancel", (event) => event.preventDefault());
+    dialog.close();
+    dialog.showModal();
+  }
+  // « Retirer » : le même formulaire part vers la suppression, qui rend la
+  // fenêtre avec ce qui était tapé (un bouton d'envoi avant « Continuer »
+  // deviendrait celui d'Entrée, d'où `type="button"`).
+  document.addEventListener("click", (event) => {
+    const button = event.target instanceof Element && event.target.closest("[data-profil-retirer]");
+    if (!button?.form) return;
+    button.form.action = "/profil/photo/retirer";
+    button.form.requestSubmit();
+  });
+  document.addEventListener("DOMContentLoaded", profilPage);
+  document.addEventListener("htmx:afterSettle", (event) => {
+    if (event.detail.target === document.body) profilPage();
+  });
+  document.addEventListener("htmx:historyRestore", profilPage);
 
   // ------------------------------------------ Notifications (Réglages)
 

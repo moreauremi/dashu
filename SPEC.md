@@ -3993,6 +3993,16 @@ Au premier lancement d'un compte, rien n'explique l'interface : espaces, outils,
 - Le serveur ajoute `data-tour` à la page (`layout.html`) tant que la colonne est vide ; jamais dans la démo statique. `app.js` lance la visite dans `onPage`, une fois l'écran de lancement effacé.
 - `POST /visite` (session et jeton CSRF, comme les autres formulaires) range la date et répond 204. Le client l'envoie à la fin **et** quand on passe. Fermer l'onglet en cours de route ne marque rien : la visite repart à la page suivante.
 
+## Fenêtre de profil avant la visite
+
+Décision de Rémi du 20 décembre 2026 : à la première connexion, une fenêtre « Bienvenue sur Survol » (`src/profil.rs`, gabarit `dashboard/page.html`) demande, sur le tableau de bord, la photo (facultative), le prénom et le nom (facultatifs) et le **nom d'utilisateur (obligatoire)**. Elle remplace le bandeau « Choisis ton nom d'utilisateur ».
+
+- **Quand** : le compte n'a pas de nom d'utilisateur (même si la visite est faite), ou la visite est à venir et la fenêtre n'a pas encore été remplie dans cette session. Un compte créé par lien d'école ou par Microsoft a déjà son nom : il voit quand même la fenêtre, une fois, pour ses prénom, nom et photo. Jamais dans la démo statique.
+- **Ordre** : la visite guidée ne part (`data-tour`) qu'une fois la fenêtre remplie ; tant qu'elle attend, aucune page ne lance la visite. « Fenêtre remplie » vit dans la session (clé `profil_vu`), sans colonne : un compte qui se reconnecte avant d'avoir terminé la visite revoit la fenêtre, déjà remplie.
+- **Texte** : « Dis-nous comment t'appeler. Ton nom d'utilisateur permet à tes camarades (compte d'école) ou à tes proches (les autres) de t'ajouter à un espace. » Nom proposé d'après l'adresse (`noms::proposer`) quand il n'y en a pas. Aucune mention « rempli avec ton compte Microsoft » : rien ne vient du fournisseur à la création (la photo et les prénom et nom de Google ou Microsoft ne sont pas lus).
+- **Enregistrement** (`POST /profil/premiere`, jeton CSRF en en-tête ou dans le champ `_csrf`) : le nom d'utilisateur d'abord, par `noms::choisir` (mêmes règles et mêmes limites que les Réglages : 60 essais par heure, un seul texte de refus, premier choix libre) ; refusé, rien n'est écrit et la page revient avec la fenêtre rouverte et la saisie. Puis prénom et nom (mêmes règles que les Réglages). La photo part dès qu'elle est choisie (`POST /settings/avatar`, comme dans les Réglages) ; l'aperçu change sans recharger la page. Quand le compte a déjà une photo (celle d'un fournisseur peut arriver sans que la personne l'ait choisie), la fenêtre la montre avec « Changer la photo » et « Retirer » (`POST /profil/photo/retirer`, même suppression que les Réglages ; la fenêtre revient avec ce qui était tapé).
+- **Accessibilité** : `<dialog>` modal ouvert par `app.js`, Échap sans effet, pas de croix ; le focus va au nom d'utilisateur (`autofocus`). Sans JavaScript, la fenêtre est livrée `open` et le formulaire part tel quel (formulaire sans htmx).
+
 ## Étapes
 
 Chaque étape vise un vrai élément de la page (découpe dans le fond assombri) et une bulle à côté. Si l'élément n'est pas visible (barre latérale repliée sur téléphone, page sans île), l'étape prend l'élément équivalent de la barre d'onglets, ou une bulle centrée ; un outil masqué dans l'espace n'a pas d'étape.
@@ -4022,6 +4032,7 @@ Bouton « revoir la visite » dans les réglages, visite par espace ou par page,
 - [ ] Un compte neuf reçoit `data-tour` dans la page ; après `POST /visite`, plus.
 - [ ] `POST /visite` sans jeton CSRF est refusé et ne marque rien.
 - [ ] Un compte qui existait avant la migration la reçoit aussi à sa prochaine page, puis plus après `POST /visite`.
+- [ ] La fenêtre de profil passe avant la visite : sans nom d'utilisateur, ou avant la première visite, le tableau de bord la montre et aucune page ne lance la visite ; un nom pris ou refusé ne laisse rien d'écrit et rouvre la fenêtre avec la saisie ; `POST /profil/premiere` sans jeton est refusé.
 - [ ] La démo statique ne la lance pas.
 - [ ] Fond assombri sauf l'élément présenté, bulle à côté, numéro d'étape, Précédent, Suivant, Passer.
 - [ ] Échap passe ; flèches changent d'étape ; focus dans la bulle puis rendu.

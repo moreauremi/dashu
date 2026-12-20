@@ -169,6 +169,9 @@ pub struct Ctx {
     pub jobs: (i64, bool, Option<i64>),
     /// Outils de l'espace actif : réglables et affichés (voir `registry`).
     pub tools: registry::Shown,
+    /// La fenêtre de profil attend ce compte : la visite guidée ne part pas
+    /// avant (voir `profil`). Vrai seulement tant que la visite est à venir.
+    pub profil_avant_visite: bool,
 }
 
 /// Ce que le gabarit `layout.html` affiche autour de chaque page.
@@ -266,7 +269,7 @@ impl Ctx {
             tools: self.tools.visible().collect(),
             launch: self.launch && self.user.launch_screen && !self.user.reduce_motion,
             reduce_motion: self.user.reduce_motion,
-            tour: self.user.visite_a_voir && !crate::DEMO,
+            tour: self.user.visite_a_voir && !self.profil_avant_visite && !crate::DEMO,
             note_width: self.user.note_width.clone(),
             note_font: self.user.note_font.clone(),
             spellcheck: self.user.spellcheck,
@@ -606,6 +609,10 @@ impl FromRequestParts<AppState> for Ctx {
         }
 
         let csrf = csrf::token(&session).await.map_err(internal)?;
+        let profil_avant_visite = user.visite_a_voir
+            && crate::profil::a_remplir(&state.db, &session, user.id, true)
+                .await
+                .map_err(internal)?;
         let path = parts
             .uri
             .path_and_query()
@@ -649,6 +656,7 @@ impl FromRequestParts<AppState> for Ctx {
             launch,
             jobs,
             tools,
+            profil_avant_visite,
         })
     }
 }

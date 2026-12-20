@@ -66,6 +66,7 @@ mod parcours;
 mod partage;
 mod portfolio;
 mod preview;
+mod profil;
 mod profile;
 mod quota;
 mod quota_alerte;
