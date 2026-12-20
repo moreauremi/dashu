@@ -62,7 +62,7 @@
   </div>
 </header>
 
-<main>
+<main class="tarifs">
   <section class="wrap hero hero-small">
     <span class="pilote">Ouverture bientôt</span>
     <h1>Choisis ce qu'il te faut pour réviser, ranger et retrouver</h1>
@@ -73,37 +73,75 @@
     <div class="wrap">
       <div class="plans">
       <article class="plan" aria-labelledby="p-basic">
-        <h2 id="p-basic">Basic</h2>
+        <div class="plan-tete"><span class="plan-ico" aria-hidden="true"><svg class="i"><use href="#note"/></svg></span><h2 id="p-basic">Basic</h2></div>
         <p class="plan-for">Tu veux t'organiser, c'est tout.</p>
-        <p class="plan-prix">Gratuit avec ton école</p>
-        <ul class="puces"><li>Notes, tâches, agenda et emploi du temps</li><li>2 Go pour tes cours et tes fichiers</li><li>Gratuit pour les élèves des écoles partenaires</li><li class="non"><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li class="non"><s>La Mémoire</s><span class="sr-only"> (non inclus)</span></li><li class="non"><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+        <p class="plan-acces">Offert par ton école</p>
+        <div class="plan-corps">
+          <ul class="puces"><li>Notes, tâches, agenda et emploi du temps</li><li>2 Go pour tes cours et tes fichiers</li></ul>
+          <p class="manque-titre">Avec Premium et Ultra</p>
+          <ul class="puces manque"><li><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li><s>La Mémoire</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+        </div>
         <p class="plan-lien"><a href="ecoles">Voir la page Écoles</a></p>
         <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
       <article class="plan plan-fort" aria-labelledby="p-premium">
-        <span class="plan-badge">Recommandé</span><h2 id="p-premium">Premium</h2>
+        <span class="plan-badge">Recommandé</span>
+        <div class="plan-tete"><span class="plan-ico" aria-hidden="true"><svg class="i"><use href="#bot"/></svg></span><h2 id="p-premium">Premium</h2></div>
         <p class="plan-for">Tu révises avec Claude et tu veux qu'il connaisse tes notes.</p>
-        <ul class="puces"><li><strong>Tout Basic, et en plus :</strong></li><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li><li class="non"><s>La Mémoire</s><span class="sr-only"> (non inclus)</span></li><li class="non"><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+        <p class="plan-acces">Abonnement personnel</p>
+        <div class="plan-corps">
+          <p class="herite">Tout Basic, et en plus :</p>
+          <ul class="puces"><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li></ul>
+          <p class="manque-titre">Avec Ultra</p>
+          <ul class="puces manque"><li><s>La Mémoire</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+        </div>
         <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
       <article class="plan plan-ultra" aria-labelledby="p-ultra">
-        <span class="plan-badge">Pour aller plus loin</span><h2 id="p-ultra">Ultra</h2>
+        <span class="plan-badge">Pour aller plus loin</span>
+        <div class="plan-tete"><span class="plan-ico" aria-hidden="true"><svg class="i"><use href="#layers"/></svg></span><h2 id="p-ultra">Ultra</h2></div>
         <p class="plan-for">Tu enchaînes cours, alternance et projets, et tu veux que Claude suive.</p>
-        <ul class="puces"><li><strong>Tout Premium, et en plus :</strong></li><li>La Mémoire : tes décisions et tes préférences gardées d'une conversation à l'autre</li><li>Encore plus de conversions de fichiers</li><li>10 Go</li><li>Les nouveaux modules en avant-première</li></ul>
+        <p class="plan-acces">Abonnement personnel</p>
+        <div class="plan-corps">
+          <p class="herite">Tout Premium, et en plus :</p>
+          <ul class="puces"><li>La Mémoire : tes décisions et tes préférences gardées d'une conversation à l'autre</li><li>Encore plus de conversions de fichiers</li><li>10 Go</li><li>Les nouveaux modules en avant-première</li></ul>
+        </div>
         <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
       </div>
       <p class="plans-note">L'abonnement ouvre bientôt. Aucun paiement n'est demandé aujourd'hui. Les prix seront affichés ici avant l'ouverture.</p>
+      <p class="plans-note"><a href="#comparer">Voir le tableau complet</a></p>
+      <!-- Prix, à activer à l'ouverture (rien n'est affiché aujourd'hui) :
+      <div class="bascule" role="radiogroup" aria-label="Facturation"><input type="radio" name="fact" id="f-mois" checked><label for="f-mois">Mensuel</label><input type="radio" name="fact" id="f-an"><label for="f-an">Annuel</label></div>
+      puis, dans chaque carte, sous .plan-acces : <p class="plan-prix"><span class="mois">{prix mensuel}</span><span class="an">{prix annuel}</span> <small>{mention}</small></p> -->
     </div>
   </section>
 
-  <section class="block compact" aria-labelledby="titre-comp">
+  <section class="block compact" id="comparer" aria-labelledby="titre-comp">
     <div class="wrap">
       <h2 id="titre-comp">Comparer les formules</h2>
       <div class="table-wrap"><table class="comp">
         <caption class="sr-only">Comparaison des formules Basic, Premium et Ultra</caption>
-        <thead><tr><th scope="col"><span class="sr-only">Fonction</span></th><th scope="col">Basic</th><th scope="col" class="col-fort">Premium</th><th scope="col">Ultra</th></tr></thead>
-        <tbody><tr><th scope="row">Notes, tâches, agenda, emploi du temps</th><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td></tr><tr><th scope="row">Stockage</th><td>2 Go</td><td>5 Go</td><td>10 Go</td></tr><tr><th scope="row">Conversions de fichiers</th><td>De base</td><td>Plus</td><td>Encore plus</td></tr><tr><th scope="row">Connecteur Claude</th><td class="non"><span aria-hidden="true">✗</span><span class="sr-only">non inclus</span></td><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td></tr><tr><th scope="row">Mémoire</th><td class="non"><span aria-hidden="true">✗</span><span class="sr-only">non inclus</span></td><td class="non"><span aria-hidden="true">✗</span><span class="sr-only">non inclus</span></td><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td></tr><tr><th scope="row">Modules en avant-première</th><td class="non"><span aria-hidden="true">✗</span><span class="sr-only">non inclus</span></td><td class="non"><span aria-hidden="true">✗</span><span class="sr-only">non inclus</span></td><td><span aria-hidden="true">✓</span><span class="sr-only">inclus</span></td></tr><tr><th scope="row">Prix</th><td>Gratuit avec ton école</td><td>Bientôt annoncé</td><td>Bientôt annoncé</td></tr></tbody>
+        <thead><tr><th scope="col"><span class="sr-only">Fonction</span></th><th scope="col">Basic</th><th scope="col" class="col-fort">Premium</th><th scope="col" class="col-ultra">Ultra</th></tr></thead>
+        <tbody>
+          <tr><th colspan="4" scope="rowgroup" class="groupe">Pour t'organiser</th></tr>
+          <tr><th scope="row">Notes, tâches, agenda</th><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td class="col-fort"><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Stockage</th><td>2 Go</td><td class="col-fort">5 Go</td><td>10 Go</td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="4" scope="rowgroup" class="groupe">Avec ton Claude</th></tr>
+          <tr><th scope="row">Connecteur Claude</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="col-fort"><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Conversions de fichiers</th><td>De base</td><td class="col-fort">Plus</td><td>Encore plus</td></tr>
+          <tr><th scope="row">Mémoire</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non col-fort"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="4" scope="rowgroup" class="groupe">En avance</th></tr>
+          <tr><th scope="row">Modules en avant-première</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non col-fort"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+        </tbody>
+        <tbody>
+          <tr><th colspan="4" scope="rowgroup" class="groupe">Accès</th></tr>
+          <tr class="acces"><th scope="row">Comment l'avoir</th><td>Par ton école</td><td class="col-fort">Abonnement</td><td>Abonnement</td></tr>
+        </tbody>
       </table></div>
     </div>
   </section>
@@ -111,7 +149,21 @@
   <section class="block compact" aria-labelledby="titre-faq">
     <div class="wrap">
       <h2 id="titre-faq">Questions fréquentes</h2>
-      <div class="faq"><details><summary>Quand puis-je m'abonner ?</summary><p>Bientôt. Aujourd'hui rien n'est à acheter et aucun paiement n'est demandé. Les prix seront affichés ici avant l'ouverture.</p></details><details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas.</p></details><details><summary>Que se passe-t-il si j'arrête ?</summary><p>Tu reviens en Basic, rien n'est supprimé, et tu peux exporter tes données à tout moment.</p></details><details><summary>Qui paie pour Basic ?</summary><p>C'est gratuit pour les élèves des écoles partenaires.</p></details><details><summary>Puis-je résilier quand je veux ?</summary><p>Oui, en ligne.</p></details></div>
+      <div class="faq">
+        <details><summary>Quand puis-je m'abonner ?</summary><p>Bientôt. Aujourd'hui rien n'est à acheter et aucun paiement n'est demandé. Les prix seront affichés ici avant l'ouverture.</p></details>
+        <details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas.</p></details>
+        <details><summary>Mon école paie-t-elle Premium ou Ultra ?</summary><p>Non. Basic est offert avec ton école. Premium et Ultra sont des abonnements personnels, que tu choisis toi-même.</p></details>
+        <details><summary>C'est quoi, la Mémoire ?</summary><p>Ton Claude garde ce qui reste vrai d'une conversation à l'autre (tes préférences, tes décisions) dans des notes que tu peux relire.</p></details>
+        <details><summary>Que se passera-t-il si j'arrête ?</summary><p>Tu reviendras en Basic, et rien ne sera supprimé. Tu pourras exporter tes données à tout moment.</p></details>
+        <details><summary>Pourrai-je résilier quand je veux ?</summary><p>Oui, en ligne.</p></details>
+      </div>
+    </div>
+  </section>
+
+  <section class="final compact" aria-labelledby="titre-fin">
+    <div class="wrap">
+      <h2 id="titre-fin">En attendant l'ouverture, essaie Survol</h2>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="/demo/e/perso/">Essayer la démo</a><a class="btn btn-lg" href="ecoles">Voir la page Écoles</a></div>
     </div>
   </section>
 </main>

@@ -302,40 +302,85 @@ article.page{padding-block:48px 56px}
 .page .cta{margin-top:32px}
 .voir-aussi{margin-top:28px;font-size:15px}
 
-/* Tarifs (tarifs.html) : trois colonnes, empilées sous 900 px ; boutons grisés tant que l'abonnement n'ouvre pas. */
-.plans{margin-top:8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
-@media (max-width:899px){.plans{grid-template-columns:1fr}}
-.plan{position:relative;display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface)}
-.plan h2{font-size:26px;max-width:none;letter-spacing:-.02em}
-.plan-fort{border-color:var(--text);background:var(--surface-2)}
-.plan-badge{align-self:flex-start;padding:2px 10px;border-radius:999px;background:var(--text);color:var(--bg);font:500 12px/1.6 var(--mono);letter-spacing:.03em}
-.plan-for{font-size:14px;color:var(--text-3);margin-top:-8px}
-.plan-prix{font-size:18px;font-weight:500;letter-spacing:-.01em}
-.plan .puces{margin-top:4px;flex:1}
+/* Tarifs (tarifs.html), v4 : trois cartes (empilées sous 900 px), tableau à en-têtes fixes, FAQ. Boutons grisés tant que l'abonnement n'ouvre pas.
+   Aucun prix : les classes .plan-prix et .bascule sont prêtes, le HTML est en commentaire dans la page. */
+@property --lueur{syntax:'<angle>';inherits:true;initial-value:0deg}
+.tarifs .plans{margin-top:28px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
+@media (max-width:899px){.tarifs .plans{grid-template-columns:minmax(0,1fr);gap:32px}}
+.plan{position:relative;display:flex;flex-direction:column;gap:14px;padding:28px 20px 20px;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface)}
+@media (min-width:600px){.plan{padding:32px 24px 24px}}
+.plan-tete{display:flex;align-items:center;gap:12px}
+.plan-ico{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid var(--border-strong);color:var(--text-2)}
+.tarifs .plan h2{font-size:24px;line-height:1.2;max-width:none;letter-spacing:-.02em}
+.plan-for{font-size:15px;line-height:1.5;color:var(--text-2)}
+.plan-acces{font:500 13px/1.4 var(--mono);letter-spacing:.02em;color:var(--text);padding-bottom:14px;border-bottom:1px solid var(--border)}
+.plan-corps{flex:1}
+.herite{font:500 13px/1.4 var(--mono);letter-spacing:.02em;color:var(--text)}
+.plan .puces{margin-top:12px;gap:10px}
+.plan .puces li{padding-left:26px}
+.plan .puces li::before{left:0;top:5px;width:16px;height:16px;border:0;border-radius:0;background:var(--green);-webkit-mask:var(--ic-ok) center/contain no-repeat;mask:var(--ic-ok) center/contain no-repeat}
+.plan .puces .non,.plan .manque li{color:var(--text-3)}
+.plan .manque li::before{background:var(--text-3);-webkit-mask-image:var(--ic-lock);mask-image:var(--ic-lock)}
+.manque s{text-decoration-thickness:1px}
+.plan-fort .manque li,.plan-fort .manque-titre{color:var(--text-2)}
+.manque-titre{margin-top:20px;padding-top:14px;border-top:1px solid var(--border);font:500 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3)}
+.tarifs{--ic-ok:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");--ic-lock:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E");--ic-chev:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")}
 .plan-lien{font-size:14px}
 .plan-lien a{color:var(--text);text-underline-offset:3px}
-.btn-off,.btn-off:hover{background:var(--surface-2);border-color:var(--border);color:var(--text-3);cursor:not-allowed}
-.plan .btn-off{width:100%}
-.plans-note{margin-top:24px;font-size:15px;color:var(--text-2)}
-/* Tarifs v2 : nom du palier, lignes non incluses, tableau comparatif, FAQ. */
-.plan-nom{font:500 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-3);text-transform:uppercase}
-.plan-badge+.plan-nom{margin-top:-4px}
-.plan h2{font-size:22px;line-height:1.2;margin-top:-8px}
-.puces .non{color:var(--text-3)}
-.puces .non::before{background:transparent;border:1.5px solid var(--text-3);width:8px;height:8px}
-.table-wrap{margin-top:24px;overflow-x:auto}
-.comp{width:100%;border-collapse:collapse;font-size:15px}
-.comp th,.comp td{padding:12px 14px;border-bottom:1px solid var(--border);text-align:center}
-.comp tbody th{text-align:left;font-weight:400;color:var(--text-2)}
-.comp thead th{font-weight:500}
-.comp .col-fort{background:var(--surface-2)}
-.comp td.non{color:var(--text-3)}
-.compact .faq{margin-top:24px}
-.table-wrap{position:relative}
-@media (max-width:599px){.comp{min-width:0;font-size:13px}.comp th,.comp td{padding:10px 5px}.comp tbody th{padding-left:0}}
+.plan-badge{position:absolute;top:-13px;left:20px;padding:2px 12px;border-radius:999px;background:var(--text);color:var(--bg);font:500 12px/1.6 var(--mono);letter-spacing:.03em}
+@media (min-width:600px){.plan-badge{left:24px}}
+.btn-off,.btn-off:hover{background:transparent;border:1px dashed var(--border-strong);color:var(--text-2);cursor:not-allowed}
+.plan .btn-off{width:100%;height:48px}
+.plans-note{margin-top:28px;font-size:15px;color:var(--text-2)}
+.plans-note a{color:var(--text);text-underline-offset:3px}
+.plans-note+.plans-note{margin-top:8px}
 
-/* Ultra : contour légèrement lumineux, aux couleurs qui tournent lentement. */
-@property --lueur{syntax:'<angle>';inherits:false;initial-value:0deg}
-.plan-ultra{border-color:transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,conic-gradient(from var(--lueur),#8b7bff,#4cc9f0,#5eead4,#f0abfc,#8b7bff) border-box;box-shadow:0 0 28px -10px rgba(139,123,255,.55);animation:lueur 9s linear infinite}
+/* Premium : le palier cadré, plus haut que ses voisins sur ordinateur. */
+.plan-fort{border-color:var(--text);box-shadow:0 0 0 1px var(--text);background:linear-gradient(180deg,color-mix(in oklab,var(--text) 8%,var(--surface-2)),var(--surface-2) 60%)}
+@media (min-width:900px){.plan-fort{margin-block:-12px;padding-block:44px 32px}}
+
+/* Ultra : fin contour de couleurs qui tournent très lentement, et un halo diffus derrière la carte. */
+.plan-ultra{--c:conic-gradient(from var(--lueur),#8b7bff,#4cc9f0,#5eead4,#f0abfc,#8b7bff);border-color:transparent;background:linear-gradient(var(--surface),var(--surface)) padding-box,var(--c) border-box;animation:lueur 16s linear infinite}
+.plan-ultra::before{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;background:var(--c);filter:blur(22px);opacity:.3}
+.plan-ultra .plan-badge{background:linear-gradient(var(--bg),var(--bg)) padding-box,var(--c) border-box;border:1px solid transparent;color:var(--text)}
 @keyframes lueur{to{--lueur:360deg}}
-@media (prefers-reduced-motion:reduce){.plan-ultra{animation:none}}
+@media (prefers-reduced-motion:reduce){.plan-ultra{animation:none;--lueur:40deg}}
+@media (forced-colors:active){.plan-ultra,.plan-ultra .plan-badge{border-color:CanvasText}.plan-ultra::before{display:none}}
+
+/* Tableau : en-têtes fixes sous la barre (60 px), lignes regroupées, colonne Premium teintée. Pas de défilement horizontal. */
+.tarifs .table-wrap{margin-top:24px}
+.comp{width:100%;border-collapse:separate;border-spacing:0;font-size:15px}
+.comp thead th{position:sticky;top:61px;z-index:2;padding:14px 8px;background:var(--bg);border-bottom:1px solid var(--border-strong);font-weight:500;text-align:center}
+.comp thead .col-fort{background:color-mix(in oklab,var(--text) 7%,var(--bg));box-shadow:inset 0 2px 0 var(--text)}
+.comp thead .col-ultra{box-shadow:inset 0 2px 0 #8b7bff}
+.comp td,.comp tbody th{padding:12px 8px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle}
+.comp tbody th[scope="row"]{width:36%;text-align:left;font-weight:400;color:var(--text-2)}
+.comp tbody .groupe{padding:24px 0 8px;text-align:left;font:500 12px/1.4 var(--mono);letter-spacing:.03em;color:var(--text-2);border-bottom:1px solid var(--border-strong)}
+.comp .col-fort{background:color-mix(in oklab,var(--text) 5%,transparent)}
+.comp td.non{color:var(--text-3)}
+.comp svg.ok{width:20px;height:20px;color:var(--green);stroke-width:2.5;vertical-align:middle}
+@media (hover:hover){.comp tbody tr:has(td):hover :is(td,th){background:var(--surface)}.comp tbody tr:has(td):hover .col-fort{background:var(--surface-2)}}
+@media (max-width:599px){.comp{font-size:13px}.comp td,.comp tbody th{padding:10px 3px}.comp thead th{padding:12px 3px}.comp tbody th[scope="row"]{width:30%}}
+@media (max-width:599px){.comp .acces td{font-size:12px}}
+#comparer{scroll-margin-top:60px}
+
+/* FAQ : questions repliées, zone tactile de 52 px. */
+.tarifs .faq{margin-top:24px;max-width:760px;gap:8px}
+.tarifs .faq details{padding:0}
+.tarifs .faq summary{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:52px;padding:12px 18px;list-style:none}
+.tarifs .faq summary::-webkit-details-marker{display:none}
+.tarifs .faq summary::after{content:"";flex:none;width:18px;height:18px;background:var(--text-2);-webkit-mask:var(--ic-chev) center/contain no-repeat;mask:var(--ic-chev) center/contain no-repeat}
+.tarifs .faq details[open] summary::after{transform:rotate(180deg)}
+.tarifs .faq details p{margin:0;padding:0 18px 16px;color:var(--text-2)}
+.tarifs .faq summary:focus-visible{outline-offset:-2px}
+@media (prefers-reduced-motion:no-preference){.tarifs .faq summary::after{transition:transform 160ms var(--ease)}}
+
+/* Prêt pour les prix, non affiché : bascule mensuel / annuel sans JavaScript (voir le commentaire de tarifs.html). */
+.plan-prix{font-size:28px;font-weight:500;letter-spacing:-.02em}
+.plan-prix small{font-size:13px;font-weight:400;color:var(--text-3)}
+.bascule{display:inline-flex;gap:4px;padding:4px;border:1px solid var(--border-strong);border-radius:999px}
+.bascule input{position:absolute;opacity:0;pointer-events:none}
+.bascule label{padding:6px 16px;border-radius:999px;font:500 12px/1.4 var(--mono);color:var(--text-2);cursor:pointer}
+.bascule input:checked+label{background:var(--text);color:var(--bg)}
+.bascule input:focus-visible+label{outline:2px solid var(--text);outline-offset:2px}
+.tarifs:has(#f-an:checked) .mois,.tarifs:has(#f-mois:checked) .an{display:none}
