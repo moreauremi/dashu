@@ -79,7 +79,7 @@
         <div class="plan-corps">
           <ul class="puces"><li>Notes, tâches, agenda et emploi du temps</li><li>2 Go pour tes cours et tes fichiers</li></ul>
           <p class="manque-titre">Avec Premium et Ultra</p>
-          <ul class="puces manque"><li><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li><s>Claude qui se souvient de toi</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+          <ul class="puces manque"><li><s>Ton Claude branché sur tes notes</s><span class="sr-only"> (non inclus)</span></li><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
         </div>
         <p class="plan-lien"><a href="ecoles">Voir la page Écoles</a></p>
         <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
@@ -93,7 +93,7 @@
           <p class="herite">Tout Basic, et en plus :</p>
           <ul class="puces"><li>Le connecteur Claude : ton propre Claude lit tes notes et tes tâches</li><li>Plus de conversions de fichiers (cours, PDF, rendus)</li><li>5 Go, plus de place pour tes cours</li></ul>
           <p class="manque-titre">Avec Ultra</p>
-          <ul class="puces manque"><li><s>Claude qui se souvient de toi</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
+          <ul class="puces manque"><li><s>Mémoire RAG pour Claude</s><span class="sr-only"> (non inclus)</span></li><li><s>Les modules en avant-première</s><span class="sr-only"> (non inclus)</span></li></ul>
         </div>
         <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
@@ -104,7 +104,7 @@
         <p class="plan-acces">Abonnement personnel</p>
         <div class="plan-corps">
           <p class="herite">Tout Premium, et en plus :</p>
-          <ul class="puces"><li>Claude se souvient de toi : ce que tu lui expliques une fois (ta formation, ton alternance, tes projets) n'est plus à répéter</li><li>Encore plus de conversions de fichiers</li><li>10 Go</li><li>Les nouveaux modules en avant-première</li></ul>
+          <ul class="puces"><li>Mémoire RAG pour Claude, par MCP : recherche vectorielle et plein texte. Ce que tu lui expliques une fois, il le retrouve</li><li>Encore plus de conversions de fichiers</li><li>10 Go</li><li>Les nouveaux modules en avant-première</li></ul>
         </div>
         <button type="button" class="btn btn-lg btn-off" disabled aria-disabled="true">Bientôt disponible</button>
       </article>
@@ -132,7 +132,7 @@
           <tr><th colspan="4" scope="rowgroup" class="groupe">Avec ton Claude</th></tr>
           <tr><th scope="row">Connecteur Claude</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="col-fort"><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
           <tr><th scope="row">Conversions de fichiers</th><td>De base</td><td class="col-fort">Plus</td><td>Encore plus</td></tr>
-          <tr><th scope="row">Claude se souvient de toi</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non col-fort"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
+          <tr><th scope="row">Mémoire RAG (vectorielle + plein texte)</th><td class="non"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td class="non col-fort"><span aria-hidden="true">–</span><span class="sr-only">non inclus</span></td><td><svg class="i ok" aria-hidden="true"><use href="#check"/></svg><span class="sr-only">inclus</span></td></tr>
         </tbody>
         <tbody>
           <tr><th colspan="4" scope="rowgroup" class="groupe">En avance</th></tr>
@@ -153,7 +153,7 @@
         <details><summary>Quand puis-je m'abonner ?</summary><p>Bientôt. Aujourd'hui rien n'est à acheter et aucun paiement n'est demandé. Les prix seront affichés ici avant l'ouverture.</p></details>
         <details><summary>Faut-il un compte Claude ?</summary><p>Oui : le connecteur branche ton propre compte Claude (Anthropic). Survol ne le fournit pas.</p></details>
         <details><summary>Mon école paie-t-elle Premium ou Ultra ?</summary><p>Non. Basic est offert avec ton école. Premium et Ultra sont des abonnements personnels, que tu choisis toi-même.</p></details>
-        <details><summary>« Claude se souvient de toi », ça veut dire quoi ?</summary><p>D'habitude, Claude oublie tout à chaque nouvelle conversation. Avec Ultra, ce que tu lui expliques une fois (ta formation, ton entreprise d'alternance, tes projets, ta façon de réviser) est rangé dans des notes que tu peux relire, et Claude les retrouve la fois suivante. Tu n'as plus à tout lui réexpliquer.</p></details>
+        <details><summary>C'est quoi, la mémoire RAG ?</summary><p>Une base de notes que ton Claude lit et complète par MCP. Chaque note est découpée en morceaux et transformée en vecteurs (modèle multilingual-e5-small, calculé sur le serveur de Survol, sans service extérieur). Claude la consulte par recherche hybride : par le sens (vecteurs) et par les mots exacts (plein texte), les deux résultats étant fusionnés. Concrètement, ce que tu lui expliques une fois (ta formation, ton alternance, tes projets), il le retrouve dans les conversations suivantes, et tu peux relire ces notes à tout moment.</p></details>
         <details><summary>Que se passera-t-il si j'arrête ?</summary><p>Tu reviendras en Basic, et rien ne sera supprimé. Tu pourras exporter tes données à tout moment.</p></details>
         <details><summary>Pourrai-je résilier quand je veux ?</summary><p>Oui, en ligne.</p></details>
       </div>
