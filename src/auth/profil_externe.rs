@@ -1,9 +1,11 @@
 //! Prénom, nom et photo donnés par Google ou Microsoft, pour pré-remplir le
 //! profil (demande de Rémi du 20 déc. 2026).
 //!
-//! Seulement quand le compte n'a encore ni prénom, ni nom, ni photo : à sa
-//! création, puis à une connexion tant qu'il est vide. Rien de ce que la
-//! personne a saisi n'est écrasé (conditions dans les UPDATE eux-mêmes).
+//! Une seule fois par compte (`profil_externe_le`, migration 0058), et
+//! seulement s'il n'a encore ni prénom, ni nom, ni photo : à sa création, ou
+//! à la première connexion qui suit. Rien de ce que la personne a saisi n'est
+//! écrasé (conditions dans les UPDATE eux-mêmes), et ce qu'elle retire ne
+//! revient pas.
 //!
 //! La photo ne bloque jamais la connexion : un échec est journalisé par son
 //! code seul (jamais l'adresse ni le jeton), et le compte reste sans photo.
@@ -36,10 +38,11 @@ pub(crate) fn url_google(brute: &str) -> Option<Url> {
     .then_some(url)
 }
 
-/// Le compte n'a encore ni prénom, ni nom, ni photo.
+/// Jamais tenté, et le compte n'a encore ni prénom, ni nom, ni photo.
 pub(crate) async fn a_completer(db: &sqlx::SqlitePool, user: i64) -> sqlx::Result<bool> {
     let vide: Option<bool> = sqlx::query_scalar(
-        "SELECT first_name = '' AND last_name = '' AND avatar IS NULL FROM users WHERE id = ?",
+        "SELECT profil_externe_le IS NULL AND first_name = '' AND last_name = '' AND avatar IS NULL
+           FROM users WHERE id = ?",
     )
     .bind(user)
     .fetch_optional(db)
@@ -101,6 +104,7 @@ pub(crate) async fn photo_ou_rien(
 
 /// Pose le prénom et le nom si les deux sont vides, et la photo (déjà
 /// relue par [`photo`]) s'il n'y en a pas. Un nom illisible est ignoré.
+/// Marque la tentative, même si rien n'est venu : plus jamais d'autre.
 pub(crate) async fn completer(
     db: &sqlx::SqlitePool,
     user: i64,
@@ -134,6 +138,13 @@ pub(crate) async fn completer(
         .execute(db)
         .await?;
     }
+    sqlx::query(
+        "UPDATE users SET profil_externe_le = ? WHERE id = ? AND profil_externe_le IS NULL",
+    )
+    .bind(crate::time::now())
+    .bind(user)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -260,6 +271,14 @@ mod tests {
             ligne(3).await.unwrap(),
             ("Léa".into(), String::new(), Some(vec![0]))
         );
+        // Tentative marquée : vidé ensuite, le compte n'est plus complété.
+        sqlx::query("UPDATE users SET first_name = '', last_name = '', avatar = NULL")
+            .execute(&db)
+            .await
+            .unwrap();
+        for id in [1, 2, 3] {
+            assert!(!a_completer(&db, id).await.unwrap(), "{id}");
+        }
         db.close().await;
         let _ = std::fs::remove_file(&path);
     }

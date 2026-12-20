@@ -670,8 +670,8 @@ async fn profil_pre_rempli_a_la_creation() {
     }
 }
 
-/// À une connexion : le profil encore vide est pré-rempli ; dès que la
-/// personne a saisi quelque chose, plus rien n'est écrasé ni cherché.
+/// À une connexion : le profil encore vide est pré-rempli, une seule fois ;
+/// ce que la personne retire ensuite ne revient pas, et rien n'est cherché.
 #[tokio::test]
 async fn profil_pre_rempli_a_la_connexion_sans_rien_ecraser() {
     let p = pilote().await;
@@ -681,6 +681,19 @@ async fn profil_pre_rempli_a_la_connexion_sans_rien_ecraser() {
         profil(&p.app, adresse).await,
         (String::new(), String::new(), None)
     );
+    // La création a marqué la tentative ; un compte d'avant 0058 (ou créé par
+    // mot de passe puis lié) ne l'est pas : on le simule.
+    let marque = || {
+        sqlx::query_scalar::<_, Option<i64>>("SELECT profil_externe_le FROM users WHERE email = ?")
+            .bind(adresse)
+            .fetch_one(&p.app.state.db)
+    };
+    assert!(marque().await.unwrap().is_some());
+    sqlx::query("UPDATE users SET profil_externe_le = NULL WHERE email = ?")
+        .bind(adresse)
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
 
     let connexion = |prenom: &'static str| {
         let p = &p;
@@ -699,8 +712,8 @@ async fn profil_pre_rempli_a_la_connexion_sans_rien_ecraser() {
     assert_eq!(prenom, "Léa");
     assert!(avatar.is_some());
 
-    // Saisi par la personne : un prénom, et la photo retirée.
-    sqlx::query("UPDATE users SET first_name = 'Choisi', avatar = NULL WHERE email = ?")
+    // Tout retiré par la personne : prénom, nom, photo.
+    sqlx::query("UPDATE users SET first_name = '', last_name = '', avatar = NULL WHERE email = ?")
         .bind(adresse)
         .execute(&p.app.state.db)
         .await
@@ -709,13 +722,13 @@ async fn profil_pre_rempli_a_la_connexion_sans_rien_ecraser() {
     connexion("Autre").await;
     assert_eq!(
         profil(&p.app, adresse).await,
-        ("Choisi".into(), String::new(), None)
+        (String::new(), String::new(), None)
     );
     assert!(
         !p.faux.appels()[avant..]
             .iter()
             .any(|a| a.starts_with("/graph/")),
-        "Graph n'est pas appelé pour un profil déjà rempli"
+        "Graph n'est plus appelé après la première tentative"
     );
 }
 

@@ -452,8 +452,8 @@ mod tests {
     }
 
     /// Création par Google : prénom et nom posés ; une photo hors des hôtes
-    /// de Google n'est pas cherchée, le compte est créé sans elle ; un nom
-    /// saisi ensuite n'est plus jamais écrasé.
+    /// de Google n'est pas cherchée, le compte est créé sans elle ; ce que la
+    /// personne retire ensuite ne revient pas.
     #[tokio::test]
     async fn profil_pre_rempli_sans_rien_ecraser() {
         let path =
@@ -484,13 +484,14 @@ mod tests {
             ligne().await.unwrap(),
             ("Léa".into(), "Martin".into(), None)
         );
-        sqlx::query("UPDATE users SET first_name = 'Lé', last_name = '' WHERE id = ?")
+        // Retirés par la personne : ils ne reviennent pas.
+        sqlx::query("UPDATE users SET first_name = '', last_name = '' WHERE id = ?")
             .bind(user)
             .execute(&db)
             .await
             .unwrap();
         completer_profil(&db, &http, user, &identity).await.unwrap();
-        assert_eq!(ligne().await.unwrap(), ("Lé".into(), String::new(), None));
+        assert_eq!(ligne().await.unwrap(), (String::new(), String::new(), None));
 
         db.close().await;
         let _ = std::fs::remove_file(&path);
