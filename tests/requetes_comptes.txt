@@ -70,6 +70,7 @@ dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtr�
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/ecole.rs 3 : page « Gérer l'école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue)
 dynamique src/essai.rs 1 : fin d'essai du compte connecté (ou du compte de l'API) : une date, par identifiant, rien d'autre n'est lu
+dynamique src/annuaire.rs 7 : annuaire « Mon école » : toujours organisation_id = l'école du compte connecté (lue par Ctx, jamais un paramètre), trouvable = 1 et nom d'utilisateur posé, jamais soi-même ; rend prénom, nom, @nom, initiales, administrateur d'école et photo présente (booléen), jamais l'adresse ; photo d'un camarade : même école, trouvable, case cochée ; ouverture de l'école (table organisations) ; case photo du compte lui-même
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
 dynamique src/demo/seed.rs 8 : démo (feature demo), base jetable
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même

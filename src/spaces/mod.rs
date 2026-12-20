@@ -1311,7 +1311,7 @@ async fn refuse(ctx: &Ctx, id: i64, message: impl Into<String>) -> AppResult<Res
 pub struct InviteForm {
     /// Une adresse ou un `@nom` (le champ s'appelait `email`).
     #[serde(alias = "email")]
-    membre: String,
+    pub membre: String,
 }
 
 /// Le propriétaire invite un compte existant, par son adresse ou par son

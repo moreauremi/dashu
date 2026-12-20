@@ -103,6 +103,7 @@
         se choisissent dans Réglages. -#}
     <div class="sidebar-foot">
       <ul class="nav" role="list">
+        {% if shell.has_ecole %}<li><a href="/mon-ecole"{% if shell.nav == "mon-ecole" %} aria-current="page"{% endif %}>{{ crate::assets::icon("school")|safe }}<span>Mon école</span></a></li>{% endif %}
         <li><a href="/settings"{% if shell.nav == "settings" %} aria-current="page"{% endif %}>{{ crate::assets::icon("settings")|safe }}<span>Réglages</span></a></li>
         <li><a href="/aide">{{ crate::assets::icon("info")|safe }}<span>Aide</span></a></li>
       </ul>

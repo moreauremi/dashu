@@ -1,0 +1,35 @@
+{#- Les personnes de l'annuaire (src/annuaire.rs), un lien de page par
+    précédente/suivante : la liste seule sert à la recherche à la frappe. -#}
+{% if liste.personnes.is_empty() %}
+<p>{% if liste.q.is_empty() %}Personne d'autre n'est encore dans l'annuaire.{% else %}Aucun résultat pour « {{ liste.q }} ».{% endif %}</p>
+{% else %}
+<ul class="space-list" role="list" aria-label="Personnes de l'école">
+  {% for p in liste.personnes %}
+  <li class="annuaire-ligne">
+    <span class="avatar annuaire-avatar" data-accent="{{ p.couleur }}" aria-hidden="true">{% if p.photo %}<img src="/mon-ecole/photo/{{ p.id }}" alt="" width="64" height="64" loading="lazy">{% else %}{{ p.initiales }}{% endif %}</span>
+    <span class="annuaire-qui">
+      <span class="space-name">{{ p.nom }}</span>
+      <span class="muted">{{ p.arobase }}{% if p.admin %} · Administration de l'école{% endif %}</span>
+    </span>
+    {% if liste.espaces.is_empty() %}
+    <button class="btn" type="button" disabled>Crée d'abord un espace</button>
+    {% else %}
+    <form class="annuaire-inviter" method="post" action="/mon-ecole/inviter">
+      <input type="hidden" name="membre" value="{{ p.arobase }}">
+      <select name="space" aria-label="Espace où inviter {{ p.nom }}">
+        {% for (id, nom) in liste.espaces %}<option value="{{ id }}">{{ nom }}</option>{% endfor %}
+      </select>
+      <button class="btn" type="submit">Inviter à un espace</button>
+    </form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if liste.page > 1 || liste.suivante %}
+<nav class="annuaire-pages" aria-label="Pages de l'annuaire">
+  {% if liste.page > 1 %}<a class="btn" href="/mon-ecole?page={{ liste.page - 1 }}{% if !liste.q.is_empty() %}&amp;q={{ liste.q|urlencode }}{% endif %}">Précédente</a>{% endif %}
+  <span class="muted">Page {{ liste.page }}</span>
+  {% if liste.suivante %}<a class="btn" href="/mon-ecole?page={{ liste.page + 1 }}{% if !liste.q.is_empty() %}&amp;q={{ liste.q|urlencode }}{% endif %}">Suivante</a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}

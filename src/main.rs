@@ -103,6 +103,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation creer <nom> <domaine> <adresse>   organisation du pilote et son administrateur d'école
   dashu organisation lister    organisations, domaines, comptes
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
+  dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)

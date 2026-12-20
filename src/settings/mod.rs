@@ -183,6 +183,8 @@ struct SettingsPage {
     /// réglage « me trouver par mon nom d'utilisateur ».
     username: Option<String>,
     trouvable: bool,
+    /// « Montrer ma photo dans l'annuaire de mon école » (annuaire ouvert).
+    annuaire_photo: bool,
     profile_max: usize,
     /// Couleur et icône présélectionnées pour un nouvel espace.
     new_color: &'static str,
@@ -331,6 +333,7 @@ async fn render(
         last_name: String::new(),
         username: None,
         trouvable: true,
+        annuaire_photo: false,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
         tab_max: tabbar::MAX,
@@ -369,6 +372,7 @@ async fn render(
             page.last_name = ctx.user.last_name.clone();
             page.parraines = crate::parrainage::compter(&state.db, ctx.user.id).await?;
             (page.username, page.trouvable) = crate::noms::reglages(&state.db, ctx.user.id).await?;
+            page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
         }
         "apparence" => {
             let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());

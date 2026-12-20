@@ -98,7 +98,14 @@
       </form>
       {% if username.is_some() %}
       <form method="post" action="/settings/profil/trouvable" class="stack">
-        <label class="check-row"><input type="checkbox" name="trouvable" value="1"{% if trouvable %} checked{% endif %}><span>Me trouver par mon nom d'utilisateur</span></label>
+        <label class="check-row"><input type="checkbox" name="trouvable" value="1"{% if trouvable %} checked{% endif %}><span>{% if shell.has_ecole %}Me montrer dans l'annuaire de mon école, et me trouver par mon nom d'utilisateur{% else %}Me trouver par mon nom d'utilisateur{% endif %}</span></label>
+        <div><button class="btn" type="submit">Enregistrer</button></div>
+      </form>
+      {% endif %}
+      {% if shell.has_ecole %}
+      <form method="post" action="/settings/profil/annuaire-photo" class="stack">
+        <label class="check-row"><input type="checkbox" name="photo" value="1"{% if annuaire_photo %} checked{% endif %}><span>Montrer ma photo dans l'annuaire de mon école</span></label>
+        <p class="hint">Sans cette case, les personnes de ton école voient tes initiales. La photo n'est montrée qu'à elles, et seulement si tu es dans l'annuaire.</p>
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}

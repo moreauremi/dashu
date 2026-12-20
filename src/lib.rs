@@ -3,6 +3,7 @@
 //! Un dossier par module, chacun avec ses routes, ses handlers et ses
 //! requêtes SQL. Ce fichier assemble le tout : état partagé et routeur.
 
+pub mod annuaire;
 pub mod api;
 pub mod assets;
 pub mod auth;
@@ -731,6 +732,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/profil/premiere", post(profil::premiere))
         .route("/ecole", get(ecole::page))
         .route("/inviter", get(parrainage::page).post(parrainage::inviter))
+        .route("/mon-ecole", get(annuaire::page))
+        .route("/mon-ecole/liste", get(annuaire::fragment))
+        .route("/mon-ecole/photo/{id}", get(annuaire::photo))
+        .route("/mon-ecole/inviter", post(annuaire::inviter))
+        .route(
+            "/settings/profil/annuaire-photo",
+            post(annuaire::enregistrer_photo),
+        )
         .route("/profil/photo/retirer", post(profil::retirer_photo))
         .route(
             "/settings/password",

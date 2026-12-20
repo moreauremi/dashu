@@ -457,6 +457,7 @@ const USAGE: &str = "usage :
   dashu organisation lien lister
   dashu organisation microsoft <numéro> <tid>
   dashu organisation microsoft-seul <numéro> on|off
+  dashu organisation annuaire <numéro> on|off
   dashu organisation consentement <numéro>";
 
 /// `dashu organisation …`.
@@ -589,6 +590,23 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                 )
             } else {
                 format!("Organisation n° {id} : e-mail et mot de passe de nouveau acceptés.\n")
+            }
+        }
+        ["annuaire", id, etat @ ("on" | "off")] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let on = *etat == "on";
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = crate::annuaire::regler(&db, id, on).await;
+            db.close().await;
+            result?;
+            if on {
+                format!(
+                    "Organisation n° {id} : l'annuaire « Mon école » est ouvert. Avenant signé et préavis de 15 jours aux comptes existants d'abord.\n"
+                )
+            } else {
+                format!("Organisation n° {id} : l'annuaire « Mon école » est fermé.\n")
             }
         }
         ["consentement", id] => {

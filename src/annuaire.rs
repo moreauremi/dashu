@@ -1,0 +1,333 @@
+//! « Mon école » : l'annuaire des comptes d'une même école (lot A de la spec
+//! annuaire-messagerie).
+//!
+//! L'école ne se lit jamais dans un formulaire : c'est celle du compte, relue
+//! en base par `Ctx` à chaque requête. Fermé par défaut (`annuaire_ecole`) :
+//! sans l'ouverture par la console, ou hors d'une école, toute la famille
+//! `/mon-ecole…` répond 404. Rien d'autre que le nom, le `@nom` et, si la
+//! personne l'a coché, la photo : jamais l'adresse.
+
+use askama::Template;
+use axum::extract::{Path, Query, State};
+use axum::http::header;
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use sqlx::SqlitePool;
+
+use crate::AppState;
+use crate::auth::session::{Ctx, Shell};
+use crate::web::{self, AppError, AppResult, see_other};
+
+/// Personnes par page.
+const PAR_PAGE: i64 = 30;
+/// Sous ce nombre de signes, la recherche est ignorée.
+const RECHERCHE_MIN: usize = 2;
+
+/// L'annuaire de cette école est-il ouvert ? (Faux pour une école clôturée.)
+pub async fn ouvert(db: &SqlitePool, organisation: i64) -> sqlx::Result<bool> {
+    let ouvert: Option<bool> = sqlx::query_scalar(
+        "SELECT annuaire_ecole FROM organisations WHERE id = ? AND closed_at IS NULL",
+    )
+    .bind(organisation)
+    .fetch_optional(db)
+    .await?;
+    Ok(ouvert.unwrap_or(false))
+}
+
+/// Ouvre ou ferme l'annuaire d'une école (console).
+pub async fn regler(db: &SqlitePool, organisation: i64, on: bool) -> anyhow::Result<()> {
+    let fait = sqlx::query("UPDATE organisations SET annuaire_ecole = ? WHERE id = ?")
+        .bind(on)
+        .bind(organisation)
+        .execute(db)
+        .await?
+        .rows_affected();
+    anyhow::ensure!(fait == 1, "aucune organisation n° {organisation}");
+    Ok(())
+}
+
+/// Garde de la famille `/mon-ecole…` : l'école du compte, sinon 404.
+fn garde(ctx: &Ctx) -> AppResult<i64> {
+    match ctx.user.organisation_id {
+        Some(ecole) if ctx.annuaire => Ok(ecole),
+        _ => Err(AppError::NotFound),
+    }
+}
+
+/// « Montrer ma photo dans l'annuaire de mon école » (Réglages › Compte).
+pub async fn regler_photo(db: &SqlitePool, user: i64, oui: bool) -> sqlx::Result<()> {
+    sqlx::query("UPDATE users SET annuaire_photo = ? WHERE id = ?")
+        .bind(oui)
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// La case photo du compte (page Compte).
+pub async fn photo_montree(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT annuaire_photo FROM users WHERE id = ?")
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
+struct Personne {
+    id: i64,
+    nom: String,
+    arobase: String,
+    initiales: String,
+    couleur: String,
+    photo: bool,
+    admin: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Recherche {
+    q: Option<String>,
+    page: Option<i64>,
+}
+
+/// Le motif `LIKE` d'un préfixe : `%`, `_` et `\` sont des signes ordinaires.
+fn motif(q: &str) -> String {
+    let mut motif = String::with_capacity(q.len() + 1);
+    for c in q.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            motif.push('\\');
+        }
+        motif.push(c);
+    }
+    motif.push('%');
+    motif
+}
+
+struct Liste {
+    personnes: Vec<Personne>,
+    q: String,
+    page: i64,
+    suivante: bool,
+    /// Mes espaces (propriétaire, hors Perso) : de quoi inviter.
+    espaces: Vec<(i64, String)>,
+}
+
+async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppResult<Liste> {
+    // « @nom » se cherche comme « nom ».
+    let q: String = form
+        .q
+        .unwrap_or_default()
+        .trim()
+        .trim_start_matches('@')
+        .to_lowercase();
+    let q = if q.chars().count() < RECHERCHE_MIN {
+        String::new()
+    } else {
+        q
+    };
+    let page = form.page.unwrap_or(1).clamp(1, 1_000);
+    // L'école et le compte viennent de `Ctx`, jamais de la requête. Les non
+    // trouvables, les sans-nom et soi-même ne sortent pas. `lower` et `LIKE`
+    // ne replient que l'ASCII : « Éric » ne se trouve pas par « éric ».
+    let rows: Vec<(i64, String, String, String, String, bool, bool)> = sqlx::query_as(
+        "SELECT u.id, u.first_name, u.last_name, u.username, u.avatar_color,
+                u.annuaire_photo = 1 AND u.avatar IS NOT NULL, u.org_admin
+           FROM users u
+          WHERE u.organisation_id = ?1 AND u.id != ?2
+            AND u.trouvable = 1 AND u.username IS NOT NULL
+            AND (?3 = '' OR u.username LIKE ?4 ESCAPE '\\'
+                 OR u.first_name LIKE ?4 ESCAPE '\\' OR u.last_name LIKE ?4 ESCAPE '\\')
+          ORDER BY lower(u.first_name), lower(u.last_name), u.username
+          LIMIT ?5 OFFSET ?6",
+    )
+    .bind(ecole)
+    .bind(ctx.user.id)
+    .bind(&q)
+    .bind(motif(&q))
+    .bind(PAR_PAGE + 1)
+    .bind((page - 1) * PAR_PAGE)
+    .fetch_all(db)
+    .await?;
+    let suivante = rows.len() as i64 > PAR_PAGE;
+    let personnes = rows
+        .into_iter()
+        .take(PAR_PAGE as usize)
+        .map(|(id, prenom, nom, username, couleur, photo, admin)| {
+            let initiale = |s: &str| s.trim().chars().next();
+            let initiales: String = [initiale(&prenom), initiale(&nom)]
+                .into_iter()
+                .flatten()
+                .collect::<String>()
+                .to_uppercase();
+            let complet = format!("{prenom} {nom}").trim().to_string();
+            Personne {
+                id,
+                // Sans prénom ni nom : le `@nom`, jamais l'adresse.
+                nom: if complet.is_empty() {
+                    format!("@{username}")
+                } else {
+                    complet
+                },
+                initiales: if initiales.is_empty() {
+                    username
+                        .chars()
+                        .next()
+                        .map(|c| c.to_uppercase().to_string())
+                        .unwrap_or_default()
+                } else {
+                    initiales
+                },
+                arobase: format!("@{username}"),
+                couleur,
+                photo,
+                admin,
+            }
+        })
+        .collect();
+    let espaces = ctx
+        .spaces
+        .iter()
+        .filter(|s| s.owner_id == ctx.user.id && !s.is_overview())
+        .map(|s| (s.id, s.name.clone()))
+        .collect();
+    Ok(Liste {
+        personnes,
+        q,
+        page,
+        suivante,
+        espaces,
+    })
+}
+
+#[derive(Template)]
+#[template(path = "mon_ecole/page.html")]
+struct Page {
+    shell: Shell,
+    nom: String,
+    liste: Liste,
+}
+
+#[derive(Template)]
+#[template(path = "mon_ecole/_liste.html")]
+struct Fragment {
+    liste: Liste,
+}
+
+/// `GET /mon-ecole`
+pub async fn page(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(form): Query<Recherche>,
+) -> AppResult<Response> {
+    let ecole = garde(&ctx)?;
+    let nom: String = sqlx::query_scalar("SELECT nom FROM organisations WHERE id = ?")
+        .bind(ecole)
+        .fetch_one(&state.db)
+        .await?;
+    let liste = lister(&ctx, &state.db, ecole, form).await?;
+    Ok(web::html(Page {
+        nom,
+        liste,
+        shell: ctx.shell("mon-ecole").await?,
+    }))
+}
+
+/// `GET /mon-ecole/liste?q=` : la liste seule (recherche à la frappe).
+pub async fn fragment(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Query(form): Query<Recherche>,
+) -> AppResult<Response> {
+    let ecole = garde(&ctx)?;
+    let liste = lister(&ctx, &state.db, ecole, form).await?;
+    Ok(web::html(Fragment { liste }))
+}
+
+/// `GET /mon-ecole/photo/{id}` : la photo d'un camarade, seulement s'il l'a
+/// cochée, s'il est dans l'annuaire et dans la même école. Sinon 404, sans
+/// dire laquelle de ces conditions manque.
+pub async fn photo(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let ecole = garde(&ctx)?;
+    let jpeg = sqlx::query_scalar::<_, Option<Vec<u8>>>(
+        "SELECT avatar FROM users
+          WHERE id = ? AND organisation_id = ? AND trouvable = 1
+            AND username IS NOT NULL AND annuaire_photo = 1",
+    )
+    .bind(id)
+    .bind(ecole)
+    .fetch_optional(&state.db)
+    .await?
+    .flatten();
+    let jpeg = jpeg.ok_or(AppError::NotFound)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            // Pas `immutable` : la photo change, et la case se décoche.
+            (header::CACHE_CONTROL, "private, max-age=300"),
+        ],
+        jpeg,
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+pub struct InviterForm {
+    space: i64,
+    membre: String,
+}
+
+/// `POST /mon-ecole/inviter` : l'invitation d'espace existante, depuis la
+/// liste. Même règles (propriétaire, même école, `@nom` trouvable, plafonds).
+pub async fn inviter(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<InviterForm>,
+) -> AppResult<Response> {
+    garde(&ctx)?;
+    crate::spaces::invite(
+        ctx,
+        State(state),
+        Path(form.space),
+        axum::Form(crate::spaces::InviteForm {
+            membre: form.membre,
+        }),
+    )
+    .await
+}
+
+#[derive(Deserialize)]
+pub struct PhotoForm {
+    /// Case cochée : présente ; décochée : absente.
+    photo: Option<String>,
+}
+
+/// `POST /settings/profil/annuaire-photo`
+pub async fn enregistrer_photo(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<PhotoForm>,
+) -> AppResult<Response> {
+    garde(&ctx)?;
+    let oui = form.photo.is_some();
+    regler_photo(&state.db, ctx.user.id, oui).await?;
+    ctx.flash_ok(if oui {
+        "Ta photo est visible dans l'annuaire de ton école"
+    } else {
+        "Ta photo n'est plus visible dans l'annuaire de ton école"
+    })
+    .await?;
+    Ok(see_other("/settings/compte"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::motif;
+
+    #[test]
+    fn le_motif_garde_les_jokers_litteraux() {
+        assert_eq!(motif("ab"), "ab%");
+        assert_eq!(motif("a%b_c\\"), "a\\%b\\_c\\\\%");
+    }
+}

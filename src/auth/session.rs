@@ -175,6 +175,9 @@ pub struct Ctx {
     /// La fenêtre de profil attend ce compte : la visite guidée ne part pas
     /// avant (voir `profil`). Vrai seulement tant que la visite est à venir.
     pub profil_avant_visite: bool,
+    /// L'annuaire « Mon école » est ouvert pour l'école de ce compte (voir
+    /// `annuaire`). Faux sans école.
+    pub annuaire: bool,
 }
 
 /// Ce que le gabarit `layout.html` affiche autour de chaque page.
@@ -228,6 +231,8 @@ pub struct Shell {
     /// Lien de l'indicateur : l'onglet Outils, ou les fichiers de l'espace
     /// de la conversion (voir `tools::jobs_link`).
     pub jobs_href: String,
+    /// L'entrée « Mon école » (annuaire) de la barre latérale.
+    pub has_ecole: bool,
 }
 
 impl Shell {
@@ -281,6 +286,7 @@ impl Ctx {
             lecture_seule: self.lecture_seule,
             jobs_active: self.jobs.0,
             jobs_href: crate::tools::jobs_link(self.jobs.1, self.jobs.2, &self.all_spaces()),
+            has_ecole: self.annuaire,
         })
     }
 
@@ -632,6 +638,12 @@ impl FromRequestParts<AppState> for Ctx {
             && crate::profil::a_remplir(&state.db, &session, user.id, true)
                 .await
                 .map_err(internal)?;
+        let annuaire = match user.organisation_id {
+            Some(ecole) => crate::annuaire::ouvert(&state.db, ecole)
+                .await
+                .map_err(|e| internal(e.into()))?,
+            None => false,
+        };
         let path = parts
             .uri
             .path_and_query()
@@ -678,6 +690,7 @@ impl FromRequestParts<AppState> for Ctx {
             profil_avant_visite,
             essai,
             lecture_seule,
+            annuaire,
         })
     }
 }
