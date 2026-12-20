@@ -20,7 +20,7 @@
       <dl class="ecole-faits">
         <div>
           <dt>Comptes</dt>
-          <dd><strong>{{ pris }}</strong> sur {{ max }} places</dd>
+          <dd><strong>{% if pris < 5 %}moins de 5{% else %}{{ pris }}{% endif %}</strong> sur {{ max }} places</dd>
         </div>
         <div>
           <dt>Inactifs depuis {{ inactif_jours }} jours</dt>
@@ -29,7 +29,7 @@
           </dd>
         </div>
       </dl>
-      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Le total est arrondi, et caché sous 5 comptes ou si personne, ou tous, sont concernés : il ne désigne aucun élève.</p>
+      <p class="hint">Les comptes ouverts depuis moins de {{ inactif_jours }} jours ne comptent pas. Les totaux sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes : ils ne désignent aucun élève.</p>
     </div>
   </section>
 
@@ -43,7 +43,7 @@
         {% for lien in liens %}
         <li>
           <strong>Actif jusqu'au {{ lien.jusqu_au }}</strong>
-          <span class="muted">{{ lien.inscrits }} inscription{% if lien.inscrits > 1 %}s{% endif %} par ce lien, {{ lien.par_jour }} demandes par jour au plus</span>
+          <span class="muted">{{ lien.par_jour }} demandes par jour au plus</span>
         </li>
         {% endfor %}
       </ul>
@@ -57,7 +57,7 @@
     <div class="card-body">
       {% if microsoft %}
       <p><strong>Activée</strong> pour ton école.{% if microsoft_seul %} Les élèves se connectent <strong>uniquement</strong> avec Microsoft : ni inscription par courriel, ni mot de passe.{% endif %}</p>
-      <p class="muted">{{ comptes_microsoft }} compte{% if comptes_microsoft > 1 %}s{% endif %} connecté{% if comptes_microsoft > 1 %}s{% endif %} par Microsoft. Si personne n'y arrive, l'administrateur Microsoft de l'école doit autoriser Survol une fois : demande le lien à l'hébergeur.</p>
+      <p class="muted">{% if let Some(n) = comptes_microsoft %}Environ {{ n }} comptes connectés par Microsoft.{% else %}Le nombre de comptes connectés par Microsoft n'est pas montré : il porterait sur trop peu d'élèves.{% endif %} Si personne n'y arrive, l'administrateur Microsoft de l'école doit autoriser Survol une fois : demande le lien à l'hébergeur.</p>
       {% else %}
       <p>Pas activée : les élèves s'inscrivent par le lien d'inscription.</p>
       {% endif %}
