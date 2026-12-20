@@ -82,4 +82,4 @@ dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
 dynamique src/organisations.rs 4 : l'invariant CROISEMENTS lui-même ; console microsoft, microsoft-seul et consentement (Rémi) : table organisations seulement
 dynamique src/push/quota.rs 3 : push_sent filtré par user_id
 dynamique src/trash/mod.rs 1 : corbeille : restauration dans un espace déjà vérifié
-dynamique src/auth/microsoft.rs 12 : connexion Microsoft : le compte du couple (tid, oid) (refusé s'il n'est pas de l'organisation du flux), existence d'une adresse (booléen), le compte de la session (liaison, Réglages, Microsoft seul), création dans l'organisation du flux (plafond sous verrou) ; organisations et domaines d'une seule école
+dynamique src/auth/microsoft.rs 13 : connexion Microsoft : le compte du couple (tid, oid) (refusé s'il n'est pas de l'école du jeton), existence d'une adresse (booléen), le compte de la session (liaison, Réglages, Microsoft seul), création dans l'organisation du flux (plafond sous verrou) ; organisations et domaines d'une seule école ; l'école d'un locataire et l'existence d'une école liée (table organisations seulement)

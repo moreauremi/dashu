@@ -2,9 +2,12 @@
 //! `agent-mathieu-renaud-spec-sso-microsoft`, migration 0056).
 //!
 //! Une application multi-locataire, inscrite chez Rémi ; chaque école a son
-//! locataire (`organisations.entra_tid`), et la connexion part toujours de
-//! `{autorité}/{tid}/v2.0`, jamais de `common` ni `organizations` : la crate
-//! refuse alors un émetteur qui ne serait pas exactement celui de l'école.
+//! locataire (`organisations.entra_tid`). Un seul bouton : la connexion part
+//! de `{autorité}/organizations` (comptes d'école seulement, jamais `common`),
+//! l'élève choisit son compte chez Microsoft. Au retour, le `tid` du jeton,
+//! lu sans lui faire confiance, désigne l'école ; puis la crate vérifie tout
+//! le jeton avec les métadonnées de `{autorité}/{tid}/v2.0` : elle refuse un
+//! émetteur qui ne serait pas exactement celui de cette école.
 //!
 //! Déroulé (comme `google.rs`) : PKCE S256, `state` et `nonce` gardés en
 //! session, à usage unique, 10 minutes au plus ; retour en GET (le cookie
@@ -26,13 +29,14 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use openidconnect::core::{
-    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreGenderClaim,
+    CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreJsonWebKey,
     CoreJweContentEncryptionAlgorithm, CoreJwsSigningAlgorithm, CoreProviderMetadata,
 };
 use openidconnect::{
-    AdditionalClaims, AuthType, AuthorizationCode, ClaimsVerificationError, ClientId, ClientSecret,
-    CsrfToken, IdToken, IdTokenClaims, IssuerUrl, LoginHint, Nonce, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse, reqwest,
+    AdditionalClaims, AuthType, AuthUrl, AuthorizationCode, ClaimsVerificationError, ClientId,
+    ClientSecret, CsrfToken, EndpointNotSet, EndpointSet, IdToken, IdTokenClaims, IdTokenVerifier,
+    IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
+    TokenUrl, reqwest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -62,7 +66,7 @@ const EXISTE_DEJA: &str = "Un compte Survol existe déjà à cette adresse : con
 const ECOLE_DOIT_AUTORISER: &str = "Ton école doit d'abord autoriser Survol dans Microsoft. En attendant, tu peux t'inscrire par e-mail avec le lien de ton école.";
 const COMPLET: &str = "L'essai a atteint son nombre de comptes pour cette école. Si tu penses que c'est une erreur, préviens ton école.";
 const UTILISE_MICROSOFT: &str =
-    "Ton école utilise la connexion Microsoft : utilise le bouton « Compte Microsoft de l'école ».";
+    "Ton école utilise la connexion Microsoft : utilise le bouton « Se connecter avec Microsoft ».";
 
 /// Les claims propres à Entra ID. `acct` : 0 = membre du locataire, 1 =
 /// invité ; `idp` : présent quand le compte vient d'ailleurs (invité).
@@ -174,11 +178,24 @@ pub fn verifier_identite(
     })
 }
 
+/// Le client du départ et de l'échange du code, sur `organizations`.
+type ClientOrganisations = CoreClient<
+    EndpointSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointNotSet,
+    EndpointSet,
+    EndpointNotSet,
+>;
+
 pub struct MicrosoftOidc {
     client_id: ClientId,
     client_secret: ClientSecret,
     redirect_url: RedirectUrl,
     authority: String,
+    /// Départ et échange du code seulement. Son jeu de clés est vide : il ne
+    /// vérifie jamais un jeton (c'est le client du locataire qui le fait).
+    organisations: ClientOrganisations,
     http: reqwest::Client,
     /// Métadonnées de chaque locataire, avec l'heure de leur lecture.
     cache: Mutex<HashMap<String, (Instant, CoreProviderMetadata)>>,
@@ -190,8 +207,9 @@ struct Flux {
     state: String,
     nonce: String,
     pkce_verifier: String,
-    organisation_id: i64,
-    tid: String,
+    /// L'école attendue (lien de l'école, Réglages) ; `None` : le bouton de
+    /// la page de connexion, l'école vient du `tid` du jeton.
+    organisation_id: Option<i64>,
     /// `Some(compte)` : liaison demandée depuis les Réglages par ce compte.
     lier: Option<i64>,
     cree_le: i64,
@@ -212,12 +230,31 @@ impl MicrosoftOidc {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(10))
             .build()?;
+        let authority = config.authority.trim_end_matches('/').to_string();
+        let client_id = ClientId::new(config.client_id.clone());
+        let client_secret = ClientSecret::new(config.client_secret.clone());
+        let redirect_url = RedirectUrl::new(format!("{base_url}/auth/microsoft/callback"))
+            .context("BASE_URL invalide")?;
+        // `organizations` : les comptes d'école de tout locataire, jamais les
+        // comptes personnels (`common` les laisserait passer).
+        let depart = format!("{authority}/organizations");
+        let organisations = CoreClient::new(
+            client_id.clone(),
+            IssuerUrl::new(format!("{depart}/v2.0"))?,
+            Default::default(),
+        )
+        .set_client_secret(client_secret.clone())
+        .set_auth_uri(AuthUrl::new(format!("{depart}/oauth2/v2.0/authorize"))?)
+        .set_token_uri(TokenUrl::new(format!("{depart}/oauth2/v2.0/token"))?)
+        .set_redirect_uri(redirect_url.clone())
+        // Le secret dans le corps de la requête, comme le montre Microsoft.
+        .set_auth_type(AuthType::RequestBody);
         Ok(Arc::new(Self {
-            client_id: ClientId::new(config.client_id.clone()),
-            client_secret: ClientSecret::new(config.client_secret.clone()),
-            redirect_url: RedirectUrl::new(format!("{base_url}/auth/microsoft/callback"))
-                .context("BASE_URL invalide")?,
-            authority: config.authority.trim_end_matches('/').to_string(),
+            client_id,
+            client_secret,
+            redirect_url,
+            authority,
+            organisations,
             http,
             cache: Mutex::default(),
         }))
@@ -269,16 +306,10 @@ impl MicrosoftOidc {
 
     /// L'adresse de Microsoft vers laquelle envoyer le navigateur, et le flux
     /// à garder en session.
-    async fn depart(
-        &self,
-        organisation_id: i64,
-        tid: &str,
-        login_hint: Option<&str>,
-        lier: Option<i64>,
-    ) -> anyhow::Result<(String, Flux)> {
-        let client = self.client(self.metadata(tid, false).await?);
+    fn depart(&self, organisation_id: Option<i64>, lier: Option<i64>) -> (String, Flux) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let mut demande = client
+        let (url, state, nonce) = self
+            .organisations
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 CsrfToken::new_random,
@@ -289,45 +320,51 @@ impl MicrosoftOidc {
             .add_scope(Scope::new("email".into()))
             .set_pkce_challenge(challenge)
             // PC partagés des écoles : toujours choisir le compte.
-            .add_prompt(CoreAuthPrompt::SelectAccount);
-        if let Some(hint) = login_hint {
-            demande = demande.set_login_hint(LoginHint::new(hint.to_string()));
-        }
-        let (url, state, nonce) = demande.url();
-        Ok((
+            .add_prompt(CoreAuthPrompt::SelectAccount)
+            .url();
+        (
             url.to_string(),
             Flux {
                 state: state.secret().clone(),
                 nonce: nonce.secret().clone(),
                 pkce_verifier: verifier.secret().clone(),
                 organisation_id,
-                tid: tid.to_string(),
                 lier,
                 cree_le: crate::time::now(),
             },
-        ))
+        )
     }
 
-    /// Échange le code contre un jeton d'identité et le vérifie (signature
-    /// RS256, émetteur du locataire, audience, expiration, nonce). Une clé
-    /// inconnue fait relire les clés une fois (rotation).
-    async fn fin(&self, flux: &Flux, code: String) -> anyhow::Result<EntraIdTokenClaims> {
-        let meta = self.metadata(&flux.tid, false).await?;
+    /// Échange le code (sur `organizations`) contre le jeton d'identité, pas
+    /// encore vérifié.
+    async fn echanger(&self, flux: &Flux, code: String) -> anyhow::Result<EntraIdToken> {
         let tokens = self
-            .client(meta.clone())
+            .organisations
             .exchange_code(AuthorizationCode::new(code))
-            .map_err(|e| anyhow!("configuration OpenID Connect : {e}"))?
             .set_pkce_verifier(PkceCodeVerifier::new(flux.pkce_verifier.clone()))
             .request_async(&self.http)
             .await
             .map_err(|e| anyhow!("échange du code : {e}"))?;
-        let jeton: EntraIdToken = tokens
+        tokens
             .id_token()
             .context("Microsoft n'a pas renvoyé de jeton d'identité")?
             .to_string()
             .parse()
-            .map_err(|e| anyhow!("jeton d'identité illisible : {e}"))?;
-        let nonce = Nonce::new(flux.nonce.clone());
+            .map_err(|e| anyhow!("jeton d'identité illisible : {e}"))
+    }
+
+    /// Vérifie le jeton avec les métadonnées du locataire `tid` (celui de
+    /// l'école) : la crate juge la signature RS256, l'émetteur
+    /// `{autorité}/{tid}/v2.0`, l'audience, l'expiration et le nonce. Une clé
+    /// inconnue fait relire les clés une fois (rotation).
+    async fn verifier(
+        &self,
+        jeton: &EntraIdToken,
+        tid: &str,
+        nonce: &str,
+    ) -> anyhow::Result<EntraIdTokenClaims> {
+        let meta = self.metadata(tid, false).await?;
+        let nonce = Nonce::new(nonce.to_string());
         let verifier =
             |meta: CoreProviderMetadata| -> Result<EntraIdTokenClaims, ClaimsVerificationError> {
                 let client = self.client(meta);
@@ -338,12 +375,26 @@ impl MicrosoftOidc {
             };
         match verifier(meta) {
             Err(ClaimsVerificationError::SignatureVerification(_)) => {
-                let meta = self.metadata(&flux.tid, true).await?;
+                let meta = self.metadata(tid, true).await?;
                 verifier(meta).map_err(|e| anyhow!("jeton d'identité invalide : {e}"))
             }
             other => other.map_err(|e| anyhow!("jeton d'identité invalide : {e}")),
         }
     }
+}
+
+/// Le `tid` qu'annonce le jeton, lu **sans** le vérifier (lecteur sans
+/// vérification de la crate) : il ne sert qu'à choisir l'école, dont le
+/// locataire vérifie ensuite tout le jeton. `Ok(None)` : absent ou pas un
+/// GUID. `Err` : jeton illisible ou expiré.
+fn tid_annonce(jeton: &EntraIdToken) -> Result<Option<String>, ClaimsVerificationError> {
+    let lecteur = IdTokenVerifier::<CoreJsonWebKey>::new_insecure_without_verification();
+    let claims = jeton.claims(&lecteur, |_: Option<&Nonce>| Ok(()))?;
+    Ok(claims
+        .additional_claims()
+        .tid
+        .clone()
+        .filter(|tid| organisations::tid_valable(tid)))
 }
 
 /// Une école ouverte qui a un locataire Microsoft.
@@ -362,6 +413,36 @@ async fn ecole(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<Opti
     .fetch_optional(db)
     .await?;
     Ok(row.map(|(id, nom, tid)| Ecole { id, nom, tid }))
+}
+
+/// L'école ouverte de ce locataire (bouton de la page de connexion). Deux
+/// écoles ouvertes sur un même locataire : aucune, on ne choisit pas.
+async fn ecole_du_locataire(db: &sqlx::SqlitePool, tid: &str) -> sqlx::Result<Option<Ecole>> {
+    let mut rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, nom, entra_tid FROM organisations
+          WHERE entra_tid = ? AND closed_at IS NULL LIMIT 2",
+    )
+    .bind(tid)
+    .fetch_all(db)
+    .await?;
+    Ok(match rows.pop() {
+        Some((id, nom, tid)) if rows.is_empty() => Some(Ecole { id, nom, tid }),
+        _ => None,
+    })
+}
+
+/// Le bouton « Se connecter avec Microsoft » de la page de connexion :
+/// Microsoft configuré, et au moins une école ouverte liée à un locataire.
+pub async fn bouton_connexion(state: &AppState) -> sqlx::Result<bool> {
+    if state.microsoft.is_none() {
+        return Ok(false);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM organisations
+                         WHERE entra_tid IS NOT NULL AND closed_at IS NULL)",
+    )
+    .fetch_one(&state.db)
+    .await
 }
 
 /// Le bouton Microsoft existe pour cette école.
@@ -410,67 +491,24 @@ async fn domaines(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<V
 async fn partir(
     state: &AppState,
     session: &Session,
-    ecole: &Ecole,
-    login_hint: Option<&str>,
+    organisation_id: Option<i64>,
     lier: Option<i64>,
 ) -> AppResult<Response> {
     let Some(microsoft) = &state.microsoft else {
         return Err(AppError::NotFound);
     };
-    match microsoft
-        .depart(ecole.id, &ecole.tid, login_hint, lier)
-        .await
-    {
-        Ok((url, flux)) => {
-            session.insert(FLUX, flux).await?;
-            Ok(see_other(&url))
-        }
-        Err(error) => {
-            tracing::warn!(
-                organisation_id = ecole.id,
-                tid = %ecole.tid,
-                error = format!("{error:#}"),
-                "connexion Microsoft impossible"
-            );
-            Ok(see_other(ECHEC))
-        }
-    }
+    let (url, flux) = microsoft.depart(organisation_id, lier);
+    session.insert(FLUX, flux).await?;
+    Ok(see_other(&url))
 }
 
-#[derive(Deserialize)]
-pub struct DepartForm {
-    email: String,
-}
-
-/// `POST /auth/microsoft` (page de connexion) : l'adresse donne le domaine,
-/// le domaine l'école, l'école son locataire.
+/// `POST /auth/microsoft` (page de connexion) : un seul bouton, l'élève
+/// choisit son compte chez Microsoft, l'école se trouve au retour.
 pub async fn depart_connexion(
     State(state): State<AppState>,
     session: Session,
-    axum::Form(form): axum::Form<DepartForm>,
 ) -> AppResult<Response> {
-    if state.microsoft.is_none() {
-        return Err(AppError::NotFound);
-    }
-    let email = organisations::adresse_canonique(&form.email);
-    let domaine = email
-        .as_deref()
-        .and_then(|e| e.rsplit_once('@'))
-        .map(|(_, d)| d.to_string())
-        .unwrap_or_default();
-    let organisation: Option<i64> =
-        sqlx::query_scalar("SELECT organisation_id FROM organisation_domaines WHERE domaine = ?")
-            .bind(&domaine)
-            .fetch_optional(&state.db)
-            .await?;
-    let ecole = match organisation {
-        Some(id) => ecole(&state.db, id).await?,
-        None => None,
-    };
-    let Some(ecole) = ecole else {
-        return Ok(see_other("/login?e=microsoft-ecole"));
-    };
-    partir(&state, &session, &ecole, email.as_deref(), None).await
+    partir(&state, &session, None, None).await
 }
 
 /// `POST /rejoindre/<jeton>/microsoft` : l'école est celle du lien.
@@ -485,7 +523,7 @@ pub async fn depart_rejoindre(
     let ecole = ecole(&state.db, lien.organisation_id)
         .await?
         .ok_or(AppError::NotFound)?;
-    partir(&state, &session, &ecole, None, None).await
+    partir(&state, &session, Some(ecole.id), None).await
 }
 
 /// `POST /settings/microsoft/lier` : un compte d'école connecté par mot de
@@ -499,14 +537,7 @@ pub async fn depart_liaison(
     let ecole = ecole(&state.db, organisation)
         .await?
         .ok_or(AppError::NotFound)?;
-    partir(
-        &state,
-        &session,
-        &ecole,
-        Some(&ctx.user.email),
-        Some(ctx.user.id),
-    )
-    .await
+    partir(&state, &session, Some(ecole.id), Some(ctx.user.id)).await
 }
 
 #[derive(Deserialize)]
@@ -560,7 +591,7 @@ pub async fn retour(
                 .as_deref()
                 .is_some_and(|d| d.contains("AADSTS65001"));
         tracing::warn!(
-            organisation_id = ?flux.as_ref().map(|f| f.organisation_id),
+            organisation_id = ?flux.as_ref().and_then(|f| f.organisation_id),
             code = code_connu(error),
             "retour Microsoft en erreur"
         );
@@ -579,19 +610,44 @@ pub async fn retour(
     };
     if rendu != flux.state || crate::time::now() - flux.cree_le > FLUX_SECONDES {
         tracing::warn!(
-            organisation_id = flux.organisation_id,
+            organisation_id = ?flux.organisation_id,
             "retour Microsoft : state inattendu ou flux expiré"
         );
         return Ok(see_other(ECHEC));
     }
-    // L'école est relue : fermée, ou locataire changé, entre-temps : refus.
-    let Some(ecole) = ecole(&state.db, flux.organisation_id)
-        .await?
-        .filter(|e| e.tid == flux.tid)
-    else {
+    let lu = microsoft.echanger(&flux, code).await.and_then(|jeton| {
+        let tid = tid_annonce(&jeton).map_err(|e| anyhow!("jeton d'identité invalide : {e}"))?;
+        Ok((jeton, tid))
+    });
+    let (jeton, tid) = match lu {
+        Ok(lu) => lu,
+        Err(error) => {
+            tracing::warn!(
+                organisation_id = ?flux.organisation_id,
+                error = format!("{error:#}"),
+                "échec de la connexion Microsoft"
+            );
+            return Ok(see_other(ECHEC));
+        }
+    };
+    // Le `tid` (non vérifié) désigne l'école : celle du flux s'il en attend
+    // une, sinon la seule école ouverte de ce locataire. Elle est relue :
+    // fermée ou locataire changé entre-temps, refus.
+    let ecole = match (flux.organisation_id, &tid) {
+        (_, None) => None,
+        (Some(id), Some(tid)) => ecole(&state.db, id).await?.filter(|e| &e.tid == tid),
+        (None, Some(tid)) => ecole_du_locataire(&state.db, tid).await?,
+    };
+    let Some(ecole) = ecole else {
+        tracing::warn!(
+            organisation_id = ?flux.organisation_id,
+            tid = ?tid,
+            code = Refus::Locataire.code(),
+            "connexion Microsoft refusée"
+        );
         return Ok(see_other(REFUS));
     };
-    let claims = match microsoft.fin(&flux, code).await {
+    let claims = match microsoft.verifier(&jeton, &ecole.tid, &flux.nonce).await {
         Ok(claims) => claims,
         Err(error) => {
             tracing::warn!(

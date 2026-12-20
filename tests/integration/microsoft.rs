@@ -13,6 +13,8 @@ const ADMIN_B: &str = "direction@ecole-b.test";
 const RETOUR: &str = "http://localhost:3000/auth/microsoft/callback";
 const ECHEC: &str = "/login?e=microsoft";
 const REFUS: &str = "/login?e=microsoft-refuse";
+/// Un locataire qui n'est celui d'aucune école.
+const TID_INCONNU: &str = "cccccccc-0000-4000-8000-00000000000c";
 
 struct Pilote {
     app: TestApp,
@@ -86,15 +88,23 @@ fn csrf_de(page: &TestResponse) -> String {
         .to_string()
 }
 
-/// La page de connexion, puis « Compte Microsoft de l'école ».
-async fn partir(navigateur: &mut Client, email: &str) -> Depart {
+/// La page de connexion, puis le bouton « Se connecter avec Microsoft ».
+async fn partir(navigateur: &mut Client) -> Depart {
     let page = navigateur.get("/login").await;
+    assert!(
+        page.body.contains("Se connecter avec Microsoft"),
+        "{}",
+        page.body
+    );
     let csrf = csrf_de(&page);
     let response = navigateur
-        .post_without_csrf("/auth/microsoft", &[("_csrf", &csrf), ("email", email)])
+        .post_without_csrf("/auth/microsoft", &[("_csrf", &csrf)])
         .await;
     depart_de(&response)
 }
+
+/// Le chemin de l'adresse de Microsoft : `organizations`, jamais `common`.
+const AUTORISER: &str = "/organizations/oauth2/v2.0/authorize";
 
 /// Le retour de Microsoft avec ce jeton (un code par départ).
 async fn revenir(
@@ -137,7 +147,7 @@ async fn creer(navigateur: &mut Client, cases: bool) -> TestResponse {
 /// Connexion complète d'un nouveau membre de A : départ, retour, création.
 async fn inscrire(p: &Pilote, oid: &str, adresse: &str) -> Client {
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, adresse).await;
+    let depart = partir(&mut navigateur).await;
     let jeton = membre_a(p, &depart, oid, adresse);
     let retour = revenir(p, &mut navigateur, &depart, &jeton).await;
     assert_eq!(
@@ -179,9 +189,10 @@ async fn sans_croisement(app: &TestApp) {
 async fn premiere_connexion_creation_puis_retour_par_oid() {
     let p = pilote().await;
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, "Eleve1@Ecole-A.test").await;
+    let depart = partir(&mut navigateur).await;
 
-    // L'adresse de Microsoft : le locataire de l'école, jamais `common`.
+    // L'adresse de Microsoft : `organizations` (comptes d'école), jamais
+    // `common` ; aucune adresse demandée à l'élève.
     assert_eq!(
         format!(
             "{}://{}{}",
@@ -189,7 +200,7 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
             depart.url.authority(),
             depart.url.path()
         ),
-        format!("{}/{TID_A}/oauth2/v2.0/authorize", p.faux.base)
+        format!("{}{AUTORISER}", p.faux.base)
     );
     assert_eq!(depart.param("client_id").as_deref(), Some(CLIENT_ID));
     assert_eq!(depart.param("redirect_uri").as_deref(), Some(RETOUR));
@@ -198,10 +209,7 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
         Some("S256")
     );
     assert_eq!(depart.param("prompt").as_deref(), Some("select_account"));
-    assert_eq!(
-        depart.param("login_hint").as_deref(),
-        Some("eleve1@ecole-a.test")
-    );
+    assert_eq!(depart.param("login_hint"), None);
     assert_eq!(depart.param("response_mode"), None, "retour en GET");
     let scope = depart.param("scope").unwrap();
     for s in ["openid", "profile", "email"] {
@@ -246,16 +254,20 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
 
     // Seconde connexion : par (tid, oid), même si l'adresse a changé.
     let mut autre = p.app.client();
-    let depart = partir(&mut autre, "eleve1@ecole-a.test").await;
+    let depart = partir(&mut autre).await;
     let jeton = membre_a(&p, &depart, "oid-eleve1", "prenom.nom@ecole-a.test");
     let retour = revenir(&p, &mut autre, &depart, &jeton).await;
     assert_eq!(retour.location(), "/", "{} {}", retour.status, retour.body);
     assert_eq!(autre.get("/").await.status, StatusCode::OK);
     assert_eq!(comptes(&p.app).await, avant + 1);
 
-    // Seul le locataire de A a été demandé au faux émetteur.
+    // Le code s'échange sur `organizations` ; seules les métadonnées et les
+    // clés du locataire de A ont été lues.
     for appel in p.faux.appels() {
-        assert!(appel.starts_with(&format!("/{TID_A}/")), "{appel}");
+        assert!(
+            appel.starts_with(&format!("/{TID_A}/")) || appel == "/organizations/oauth2/v2.0/token",
+            "{appel}"
+        );
     }
     sans_croisement(&p.app).await;
 }
@@ -276,7 +288,7 @@ async fn bouton_du_lien_de_l_ecole() {
         .post_without_csrf(&format!("{chemin}/microsoft"), &[("_csrf", &csrf)])
         .await;
     let depart = depart_de(&response);
-    assert!(depart.url.path().starts_with(&format!("/{TID_A}/")));
+    assert_eq!(depart.url.path(), AUTORISER);
     assert_eq!(depart.param("login_hint"), None);
     let jeton = membre_a(&p, &depart, "oid-lien", "lien@ecole-a.test");
     assert_eq!(
@@ -284,6 +296,28 @@ async fn bouton_du_lien_de_l_ecole() {
             .await
             .location(),
         "/auth/microsoft/creer"
+    );
+
+    // Un jeton valide de l'école B dans le flux du lien de A : refusé.
+    let mut navigateur = p.app.client();
+    let page = navigateur.get(&chemin).await;
+    let csrf = csrf_de(&page);
+    let response = navigateur
+        .post_without_csrf(&format!("{chemin}/microsoft"), &[("_csrf", &csrf)])
+        .await;
+    let depart = depart_de(&response);
+    let jeton = Jeton::membre(
+        &p.faux.base,
+        TID_B,
+        &depart.nonce,
+        "oid-b",
+        "x@ecole-b.test",
+    );
+    let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
+    assert_eq!(retour.location(), REFUS);
+    assert_eq!(
+        navigateur.get("/auth/microsoft/creer").await.status,
+        StatusCode::NOT_FOUND
     );
 
     // Une école sans locataire : pas de bouton, et le départ est un 404.
@@ -309,16 +343,6 @@ async fn bouton_du_lien_de_l_ecole() {
         )
         .await;
     assert_eq!(response.status, StatusCode::NOT_FOUND);
-    // Ni pour son domaine depuis la page de connexion.
-    let page = navigateur.get("/login").await;
-    let csrf = csrf_de(&page);
-    let response = navigateur
-        .post_without_csrf(
-            "/auth/microsoft",
-            &[("_csrf", &csrf), ("email", "x@ecole-c.test")],
-        )
-        .await;
-    assert_eq!(response.location(), "/login?e=microsoft-ecole");
 }
 
 type Piege = fn(&mut Jeton, &str);
@@ -346,8 +370,22 @@ async fn jetons_pieges_refuses() {
             ECHEC,
         ),
         (
-            "tid de l'école B dans un flux de A",
+            "tid de l'école B, iss de A",
             |j, _| j.extra.tid = Some(TID_B.into()),
+            ECHEC,
+        ),
+        (
+            "tid inconnu",
+            |j, base| {
+                j.extra.tid = Some(TID_INCONNU.into());
+                j.iss = format!("{base}/{TID_INCONNU}/v2.0");
+            },
+            REFUS,
+        ),
+        ("tid absent", |j, _| j.extra.tid = None, REFUS),
+        (
+            "tid qui n'est pas un GUID",
+            |j, _| j.extra.tid = Some("organizations".into()),
             REFUS,
         ),
         ("expiré", |j, _| j.exp = -600, ECHEC),
@@ -393,7 +431,7 @@ async fn jetons_pieges_refuses() {
     let avant = comptes(&p.app).await;
     for (nom, piege, attendu) in cas {
         let mut navigateur = p.app.client();
-        let depart = partir(&mut navigateur, "x@ecole-a.test").await;
+        let depart = partir(&mut navigateur).await;
         let mut jeton = membre_a(&p, &depart, "oid-piege", "x@ecole-a.test");
         piege(&mut jeton, &base);
         let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
@@ -407,6 +445,123 @@ async fn jetons_pieges_refuses() {
     assert_eq!(comptes(&p.app).await, avant);
 }
 
+/// Le bouton unique : l'école vient du `tid` du jeton, que la crate vérifie
+/// ensuite avec les métadonnées de ce locataire.
+#[tokio::test]
+async fn bouton_unique_l_ecole_vient_du_jeton() {
+    let p = pilote().await;
+    // Un membre de B, par le même bouton : compte créé dans B.
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = Jeton::membre(
+        &p.faux.base,
+        TID_B,
+        &depart.nonce,
+        "oid-b",
+        "eleve@ecole-b.test",
+    );
+    let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
+    assert_eq!(
+        retour.location(),
+        "/auth/microsoft/creer",
+        "{}",
+        retour.body
+    );
+    assert!(
+        navigateur
+            .get("/auth/microsoft/creer")
+            .await
+            .body
+            .contains("École B")
+    );
+    assert_eq!(creer(&mut navigateur, true).await.location(), "/");
+    assert_eq!(
+        lien_de(&p.app, "eleve@ecole-b.test").await,
+        (Some(TID_B.into()), Some("oid-b".into()))
+    );
+
+    // Le nonce d'un départ précédent (rejoué) : refusé par la crate.
+    let mut navigateur = p.app.client();
+    let ancien = partir(&mut navigateur).await;
+    let depart = partir(&mut navigateur).await;
+    let jeton = membre_a(&p, &ancien, "oid-rejeu", "rejeu@ecole-a.test");
+    let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
+    assert_eq!(retour.location(), ECHEC);
+
+    // Un locataire qui n'est celui d'aucune école : refusé, sans même lire
+    // ses métadonnées.
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = Jeton::membre(
+        &p.faux.base,
+        TID_INCONNU,
+        &depart.nonce,
+        "oid-x",
+        "x@ecole-a.test",
+    );
+    assert_eq!(
+        revenir(&p, &mut navigateur, &depart, &jeton)
+            .await
+            .location(),
+        REFUS
+    );
+    assert!(
+        !p.faux
+            .appels()
+            .iter()
+            .any(|a| a.starts_with(&format!("/{TID_INCONNU}/"))),
+        "{:?}",
+        p.faux.appels()
+    );
+
+    // Deux écoles ouvertes sur un même locataire : le bouton ne choisit pas.
+    let db = &p.app.state.db;
+    let c = organisations::creer(
+        db,
+        "École C",
+        "ecole-c.test",
+        "direction@ecole-c.test",
+        &Refusees::default(),
+    )
+    .await
+    .unwrap();
+    organisations::microsoft(db, c, TID_A).await.unwrap();
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = membre_a(&p, &depart, "oid-c", "x@ecole-a.test");
+    assert_eq!(
+        revenir(&p, &mut navigateur, &depart, &jeton)
+            .await
+            .location(),
+        REFUS
+    );
+    sans_croisement(&p.app).await;
+}
+
+/// Le bouton n'apparaît que si au moins une école ouverte a un locataire.
+#[tokio::test]
+async fn bouton_seulement_avec_une_ecole_liee() {
+    let faux = FauxEntra::demarrer().await;
+    let app = TestApp::pilote_microsoft(&faux.base).await;
+    let db = &app.state.db;
+    let a = organisations::creer(db, "École A", "ecole-a.test", ADMIN_A, &Refusees::default())
+        .await
+        .unwrap();
+    async fn bouton(app: &TestApp) -> bool {
+        let page = app.client().get("/login").await;
+        page.body.contains("/auth/microsoft")
+    }
+    assert!(!bouton(&app).await, "aucune école liée");
+    organisations::microsoft(db, a, TID_A).await.unwrap();
+    assert!(bouton(&app).await);
+    sqlx::query("UPDATE organisations SET closed_at = 1 WHERE id = ?")
+        .bind(a)
+        .execute(db)
+        .await
+        .unwrap();
+    assert!(!bouton(&app).await, "école fermée");
+}
+
 #[tokio::test]
 async fn state_flux_et_code_verifier() {
     let p = pilote().await;
@@ -414,7 +569,7 @@ async fn state_flux_et_code_verifier() {
 
     // state faux : le flux est consommé quand même.
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, "x@ecole-a.test").await;
+    let depart = partir(&mut navigateur).await;
     let jeton = membre_a(&p, &depart, "o", "x@ecole-a.test");
     p.faux.emettre("c1", &jeton, &depart.challenge, RETOUR);
     echec(
@@ -431,12 +586,12 @@ async fn state_flux_et_code_verifier() {
             .await,
     );
     // state absent.
-    partir(&mut navigateur, "x@ecole-a.test").await;
+    partir(&mut navigateur).await;
     echec(&navigateur.get("/auth/microsoft/callback?code=c1").await);
 
     // Rejeu : le second retour ne trouve plus de flux.
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, "x@ecole-a.test").await;
+    let depart = partir(&mut navigateur).await;
     let jeton = membre_a(&p, &depart, "o", "x@ecole-a.test");
     let premier = revenir(&p, &mut navigateur, &depart, &jeton).await;
     assert_eq!(premier.location(), "/auth/microsoft/creer");
@@ -444,7 +599,7 @@ async fn state_flux_et_code_verifier() {
 
     // code_verifier faux : le challenge enregistré n'est pas celui du départ.
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, "x@ecole-a.test").await;
+    let depart = partir(&mut navigateur).await;
     let jeton = membre_a(&p, &depart, "o", "x@ecole-a.test");
     p.faux
         .emettre("c2", &jeton, "challenge-d-un-autre-depart", RETOUR);
@@ -476,7 +631,7 @@ async fn rotation_des_cles_apres_relecture() {
     // Microsoft passe à la clé B : une relecture, puis la connexion passe.
     p.faux.publier(&[CLE_A, CLE_B]);
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, "rot@ecole-a.test").await;
+    let depart = partir(&mut navigateur).await;
     let mut jeton = membre_a(&p, &depart, "oid-rot", "rot@ecole-a.test");
     jeton.cle = CLE_B;
     assert_eq!(
@@ -493,7 +648,7 @@ async fn adresse_d_un_compte_existant_jamais_rattachee() {
     let p = pilote().await;
     // L'administrateur de A existe (console), sans lien Microsoft.
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, ADMIN_A).await;
+    let depart = partir(&mut navigateur).await;
     let jeton = membre_a(&p, &depart, "oid-admin", ADMIN_A);
     let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
     assert_eq!(retour.status, StatusCode::OK);
@@ -523,7 +678,8 @@ async fn liaison_depuis_les_reglages() {
 
     // Adresse différente de celle du compte : refusé, rien n'est lié.
     let depart = depart_de(&admin.post("/settings/microsoft/lier", &[]).await);
-    assert_eq!(depart.param("login_hint").as_deref(), Some(ADMIN_A));
+    assert_eq!(depart.url.path(), AUTORISER);
+    assert_eq!(depart.param("login_hint"), None);
     let jeton = membre_a(&p, &depart, "oid-admin", "autre@ecole-a.test");
     assert_eq!(
         revenir(&p, &mut admin, &depart, &jeton).await.location(),
@@ -551,7 +707,7 @@ async fn liaison_depuis_les_reglages() {
     );
     // Ensuite, par Microsoft, dans un autre navigateur.
     let mut autre = p.app.client();
-    let depart = partir(&mut autre, ADMIN_A).await;
+    let depart = partir(&mut autre).await;
     let jeton = membre_a(&p, &depart, "oid-admin", ADMIN_A);
     assert_eq!(
         revenir(&p, &mut autre, &depart, &jeton).await.location(),
@@ -580,7 +736,7 @@ async fn deux_creations_simultanees_une_seule_place() {
         (&mut un, "o1", "un@ecole-a.test"),
         (&mut deux, "o2", "deux@ecole-a.test"),
     ] {
-        let depart = partir(navigateur, adresse).await;
+        let depart = partir(navigateur).await;
         let jeton = membre_a(&p, &depart, oid, adresse);
         let retour = revenir(&p, navigateur, &depart, &jeton).await;
         assert_eq!(retour.location(), "/auth/microsoft/creer");
@@ -607,7 +763,7 @@ async fn ecole_fermee_ou_domaine_retire_avant_la_creation() {
         (&mut retire, "o-dom", "dom@ecole-a.test"),
         (&mut ferme, "o-ferme", "ferme@ecole-a.test"),
     ] {
-        let depart = partir(navigateur, adresse).await;
+        let depart = partir(navigateur).await;
         let jeton = membre_a(&p, &depart, oid, adresse);
         let retour = revenir(&p, navigateur, &depart, &jeton).await;
         assert_eq!(retour.location(), "/auth/microsoft/creer");
@@ -830,7 +986,7 @@ async fn microsoft_seul() {
 
     // Par Microsoft : ouvert.
     let mut navigateur = p.app.client();
-    let depart = partir(&mut navigateur, "lie@ecole-a.test").await;
+    let depart = partir(&mut navigateur).await;
     let jeton = membre_a(&p, &depart, "oid-lie", "lie@ecole-a.test");
     assert_eq!(
         revenir(&p, &mut navigateur, &depart, &jeton)
@@ -851,7 +1007,7 @@ async fn microsoft_seul() {
 async fn erreurs_de_microsoft_et_consentement() {
     let p = pilote().await;
     let mut navigateur = p.app.client();
-    partir(&mut navigateur, "x@ecole-a.test").await;
+    partir(&mut navigateur).await;
     let r = navigateur
         .get("/auth/microsoft/callback?error=access_denied&error_description=AADSTS65001")
         .await;

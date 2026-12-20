@@ -40,7 +40,7 @@ struct LoginPage<'a> {
     /// Message d'information (compte supprimé).
     notice: Option<&'a str>,
     google_enabled: bool,
-    /// Le formulaire « Compte Microsoft de l'école ».
+    /// Le bouton « Se connecter avec Microsoft » (`microsoft::bouton_connexion`).
     microsoft_enabled: bool,
     /// Application qui attend une autorisation (OAuth) : la page le dit.
     oauth_client: Option<String>,
@@ -95,9 +95,6 @@ pub async fn login_page(
         Some("microsoft") => Some("La connexion avec Microsoft n'a pas abouti. Réessaie."),
         // Comme pour Google : le visiteur a prouvé que ce compte est le sien.
         Some("microsoft-refuse") => Some("Ce compte Microsoft n'a pas accès à Survol."),
-        Some("microsoft-ecole") => Some(
-            "Ton école n'utilise pas la connexion Microsoft : connecte-toi avec ton e-mail et ton mot de passe.",
-        ),
         _ => None,
     };
     let notice = (query.compte.as_deref() == Some("supprime")).then_some(
@@ -134,7 +131,7 @@ async fn render_login(
         error,
         notice,
         google_enabled: state.google.is_some(),
-        microsoft_enabled: state.microsoft.is_some(),
+        microsoft_enabled: microsoft::bouton_connexion(state).await?,
         oauth_client,
     };
     Ok((status, web::html(page)).into_response())

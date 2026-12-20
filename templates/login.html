@@ -37,13 +37,9 @@
     {% endif %}
     {% if microsoft_enabled %}
     <p class="divider"><span>ou</span></p>
-    {#- L'adresse donne l'école, et l'école son locataire Microsoft. -#}
-    <form class="stack" method="post" action="/auth/microsoft">
+    {#- L'élève choisit son compte chez Microsoft ; l'école se trouve au retour. -#}
+    <form method="post" action="/auth/microsoft">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <label class="field">
-        <span class="field-label">Compte Microsoft de l'école</span>
-        <input type="email" name="email" autocomplete="username" inputmode="email" required>
-      </label>
       <button class="btn btn-block" type="submit">Se connecter avec Microsoft</button>
     </form>
     {% endif %}
