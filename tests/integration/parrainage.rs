@@ -57,6 +57,11 @@ async fn inviter(client: &mut Client, email: &str) -> TestResponse {
     client.get("/inviter").await
 }
 
+/// Le texte d'une page : l'apostrophe y est échappée (`&#39;`) par le gabarit.
+fn texte(page: &TestResponse) -> String {
+    page.body.replace("&#39;", "'")
+}
+
 /// Le texte d'un message sur une seule ligne (les retours à la ligne du texte
 /// brut ne comptent pas).
 fn a_plat(texte: &str) -> String {
@@ -319,10 +324,7 @@ async fn cinq_par_jour_et_vingt_en_attente() {
         assert!(page.body.contains(NEUTRE), "{n} : {}", page.body);
     }
     let page = inviter(&mut alice, "ami6@perso.test").await;
-    assert!(
-        page.body
-            .contains("Tu as déjà lancé 5 invitations aujourd'hui")
-    );
+    assert!(texte(&page).contains("Tu as déjà lancé 5 invitations aujourd'hui"));
     attendre(&banc.faux, 5).await;
     pas_plus_de(&banc.faux, 5).await;
 
@@ -387,6 +389,11 @@ async fn jamais_deux_invitations_a_la_meme_adresse_en_14_jours() {
         .execute(&banc.app.state.db)
         .await
         .unwrap();
+    // Le plafond d'envoi par adresse (1 par 10 minutes) est celui du courrier.
+    sqlx::query("DELETE FROM courrier_envois")
+        .execute(&banc.app.state.db)
+        .await
+        .unwrap();
     assert!(inviter(&mut bob, NOUVEAU).await.body.contains(NEUTRE));
     attendre(&banc.faux, 2).await;
 }
@@ -413,10 +420,7 @@ async fn une_adresse_deja_inscrite_recoit_la_meme_reponse_et_aucun_courriel() {
     );
     // Une adresse invalide se dit : elle ne dépend pas de ce que sait le serveur.
     let page = inviter(&mut alice, "pas une adresse").await;
-    assert!(
-        page.body
-            .contains("Cette adresse e-mail n'est pas valable.")
-    );
+    assert!(texte(&page).contains("Cette adresse e-mail n'est pas valable."));
 }
 
 #[tokio::test]

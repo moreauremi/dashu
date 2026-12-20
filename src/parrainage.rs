@@ -457,16 +457,13 @@ pub async fn google(
 /// compte vient d'être créé. Sans jeton valable ou avec une autre adresse, rien
 /// n'est écrit et le jeton reste intact.
 pub async fn inscrire_google(
-    state: &AppState,
+    db: &SqlitePool,
     clair: &str,
     email: &str,
     sub: &str,
 ) -> sqlx::Result<bool> {
-    if state.config.from_env.allowed_emails {
-        return Ok(false);
-    }
     let now = crate::time::now();
-    let mut tx = state.db.begin().await?;
+    let mut tx = db.begin().await?;
     let Some((adresse, parrain)) = consommer(&mut tx, clair, now).await? else {
         return Ok(false);
     };
@@ -611,6 +608,56 @@ mod tests {
                 .unwrap(),
             Demande::Creee(_)
         ));
+        db.close().await;
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[tokio::test]
+    async fn google_ne_cree_le_compte_que_pour_l_adresse_invitee_et_une_fois() {
+        let (db, path) = base("google").await;
+        let now = crate::time::now();
+        let Demande::Creee(jeton) = demander(&db, 1, "invitee@y.test", now).await.unwrap() else {
+            panic!("invitation non créée");
+        };
+        // Une autre adresse chez Google : rien n'est écrit, le jeton reste.
+        assert!(
+            !inscrire_google(&db, &jeton, "autre@y.test", "g1")
+                .await
+                .unwrap()
+        );
+        let (comptes, lignes): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM users WHERE email = 'autre@y.test'),
+                    (SELECT COUNT(*) FROM invitations)",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!((comptes, lignes), (0, 1));
+        // La bonne adresse : compte personnel lié au parrain, adresse autorisée.
+        assert!(
+            inscrire_google(&db, &jeton, "invitee@y.test", "g2")
+                .await
+                .unwrap()
+        );
+        let (organisation, parrain, sub, autorise): (Option<i64>, Option<i64>, String, i64) =
+            sqlx::query_as(
+                "SELECT organisation_id, parraine_par, google_sub,
+                        (SELECT COUNT(*) FROM allowed_emails WHERE email = 'invitee@y.test')
+                   FROM users WHERE email = 'invitee@y.test'",
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(
+            (organisation, parrain, sub.as_str(), autorise),
+            (None, Some(1), "g2", 1)
+        );
+        // Une seule fois.
+        assert!(
+            !inscrire_google(&db, &jeton, "invitee@y.test", "g3")
+                .await
+                .unwrap()
+        );
         db.close().await;
         let _ = std::fs::remove_file(&path);
     }

@@ -249,8 +249,10 @@ pub async fn callback(
     // vérifié l'adresse invitée (usage unique, retiré de la session quoi
     // qu'il arrive).
     if let Some(jeton) = session.remove::<String>(crate::parrainage::SESSION).await?
+        && !state.config.from_env.allowed_emails
         && let Err(error) =
-            crate::parrainage::inscrire_google(&state, &jeton, &identity.email, &identity.sub).await
+            crate::parrainage::inscrire_google(&state.db, &jeton, &identity.email, &identity.sub)
+                .await
     {
         tracing::warn!(error = %error, "invitation : compte Google non créé");
     }
