@@ -190,9 +190,9 @@ footer a{color:var(--text-2);text-underline-offset:3px}
 @keyframes fade{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:no-preference){
   @supports (animation-timeline:view()){
-    .cap{animation:rise linear both;animation-timeline:view();animation-range:entry 0% cover 28%}
-    .cap img{transform-origin:50% 100%;animation:land linear both;animation-timeline:view();animation-range:entry 0% cover 35%}
-    .feat,.carte,.step,.fact,section.block h2,section.block .intro{animation:fade linear both;animation-timeline:view();animation-range:entry 0% cover 22%}
+    .cap{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+    .cap img{transform-origin:50% 100%;animation:land linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+    .feat,.carte,.step,.fact,section.block h2,section.block .intro{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
   }
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -266,18 +266,17 @@ section.block.compact{padding-block:48px}
 @keyframes entree{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
 @keyframes lift{from{opacity:0;transform:translateY(32px) scale(.97)}to{opacity:1;transform:none}}
 @keyframes derive{from{translate:0 -70px}to{translate:0 70px}}
-@keyframes trace{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 @media (prefers-reduced-motion:no-preference){
   .ciel-texte>*{animation:entree .7s var(--ease) both}
   .ciel-texte>*:nth-child(2){animation-delay:.08s}.ciel-texte>*:nth-child(3){animation-delay:.16s}.ciel-texte>*:nth-child(4){animation-delay:.24s}
   .carte{transition:transform 200ms var(--ease)}
   .carte:hover{transform:translateY(-4px)}
   @supports (animation-timeline:view()){
-    .compact .carte,.compact .feat{animation:lift linear both;animation-timeline:view();animation-range:entry 0% cover 30%}
-    .compact .carte img{animation:land linear both;animation-timeline:view();animation-range:entry 0% cover 40%;transform-origin:50% 100%}
+    .compact .carte,.compact .feat{animation:lift linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+    .compact .carte img{animation:land linear both;animation-timeline:view();animation-range:entry 0% entry 35%;transform-origin:50% 100%}
     .filigrane::before{animation:derive linear both;animation-timeline:view();animation-range:cover 0% cover 100%}
-    .fil-court li,.puces li{animation:fade linear both;animation-timeline:view();animation-range:entry 0% cover 25%}
-    .bloc-dev pre{animation:trace linear both;animation-timeline:view();animation-range:entry 10% cover 40%}
+    .fil-court li,.puces li{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 35%}
+    .bloc-dev pre{animation:fade linear both;animation-timeline:view();animation-range:entry 0% entry 30%}
   }
 }
 ol{padding:0;list-style:none}
