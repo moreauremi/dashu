@@ -10840,6 +10840,10 @@ ol.month-grid {
 .annuaire-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; }
 .annuaire-avatar { width: 40px; height: 40px; font-size: 14px; }
 .annuaire-qui { display: flex; flex: 1 1 160px; flex-direction: column; min-width: 0; }
-.annuaire-inviter { display: flex; flex-wrap: wrap; gap: 8px; }
-.annuaire-inviter select { min-height: 44px; max-width: 100%; }
+.annuaire-inviter { display: flex; align-items: center; gap: 8px; }
+.annuaire-inviter select { min-height: 44px; width: 170px; min-width: 0; }
+@media (max-width: 560px) {
+  .annuaire-inviter { flex: 1 1 100%; }
+  .annuaire-inviter select { flex: 1 1 auto; width: auto; }
+}
 .annuaire-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
