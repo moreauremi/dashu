@@ -28,7 +28,7 @@ use crate::auth::password;
 use crate::auth::session::{Ctx, Shell};
 use crate::calendar::sync;
 use crate::registry::{self, Shown};
-use crate::spaces::{self, person_name};
+use crate::spaces::{self, nom_vu_par_un_autre};
 use crate::tabbar::{self, Tab};
 use crate::time;
 use crate::web::{self, AppError, AppResult, local_path, see_other};
@@ -175,6 +175,10 @@ struct SettingsPage {
     tab_max: usize,
     first_name: String,
     last_name: String,
+    /// Nom d'utilisateur (`None` tant que le compte n'en a pas choisi) et
+    /// réglage « me trouver par mon nom d'utilisateur ».
+    username: Option<String>,
+    trouvable: bool,
     profile_max: usize,
     /// Couleur et icône présélectionnées pour un nouvel espace.
     new_color: &'static str,
@@ -217,26 +221,28 @@ pub(crate) async fn received_invitations(
     db: &sqlx::SqlitePool,
     user: i64,
 ) -> AppResult<Vec<InvitationRow>> {
-    let invitations = sqlx::query!(
-        r#"SELECT i.id AS "id!", s.name AS space_name, s.color, s.icon,
-                  u.email, u.first_name, u.last_name
+    let invitations =
+        sqlx::query_as::<_, (i64, String, String, String, String, String, Option<String>)>(
+            "SELECT i.id, s.name, s.color, s.icon, u.first_name, u.last_name, u.username
            FROM space_invitations i
            JOIN spaces s ON s.id = i.space_id
            JOIN users u ON u.id = i.invited_by
-           WHERE i.user_id = ? ORDER BY i.id"#,
-        user
-    )
-    .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|i| InvitationRow {
-        id: i.id,
-        space_name: i.space_name,
-        space_color: i.color,
-        space_icon: i.icon,
-        from: person_name(&i.first_name, &i.last_name, &i.email),
-    })
-    .collect();
+           WHERE i.user_id = ? ORDER BY i.id",
+        )
+        .bind(user)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .map(
+            |(id, space_name, space_color, space_icon, first, last, username)| InvitationRow {
+                id,
+                space_name,
+                space_color,
+                space_icon,
+                from: nom_vu_par_un_autre(&first, &last, username.as_deref()),
+            },
+        )
+        .collect();
     Ok(invitations)
 }
 
@@ -317,6 +323,8 @@ async fn render(
         space_tools: HashMap::new(),
         first_name: String::new(),
         last_name: String::new(),
+        username: None,
+        trouvable: true,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
         tab_max: tabbar::MAX,
@@ -353,6 +361,7 @@ async fn render(
             .await?;
             page.first_name = ctx.user.first_name.clone();
             page.last_name = ctx.user.last_name.clone();
+            (page.username, page.trouvable) = crate::noms::reglages(&state.db, ctx.user.id).await?;
         }
         "apparence" => {
             let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());
@@ -501,17 +510,16 @@ async fn calendar_sources(state: &AppState, ctx: &Ctx) -> AppResult<Vec<SourceRo
 async fn sharing_labels(state: &AppState, ctx: &Ctx) -> AppResult<HashMap<i64, String>> {
     let mut shared = HashMap::new();
     for space in ctx.all_spaces().iter().filter(|s| !s.mine) {
-        let owner = sqlx::query!(
-            r#"SELECT email, first_name, last_name FROM users WHERE id = ?"#,
-            space.owner_id
-        )
-        .fetch_one(&state.db)
-        .await?;
+        let (first, last, username): (String, String, Option<String>) =
+            sqlx::query_as("SELECT first_name, last_name, username FROM users WHERE id = ?")
+                .bind(space.owner_id)
+                .fetch_one(&state.db)
+                .await?;
         shared.insert(
             space.id,
             format!(
                 "Partagé par {}",
-                person_name(&owner.first_name, &owner.last_name, &owner.email)
+                nom_vu_par_un_autre(&first, &last, username.as_deref())
             ),
         );
     }

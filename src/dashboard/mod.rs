@@ -42,6 +42,8 @@ struct DashboardPage {
     catalog: Vec<&'static Kind>,
     /// Liens d'en-tête vers un outil masqué dans cet espace.
     masked: Vec<&'static str>,
+    /// Le compte n'a pas encore choisi de nom d'utilisateur.
+    sans_nom: bool,
 }
 
 #[derive(Template)]
@@ -129,6 +131,10 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
         time: time::hm(now),
+        sans_nom: crate::noms::reglages(&state.db, ctx.user.id)
+            .await?
+            .0
+            .is_none(),
         shell: ctx.shell("dashboard").await?,
     };
     Ok(web::html(page))

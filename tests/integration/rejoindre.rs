@@ -962,3 +962,74 @@ async fn lien_creer_refuse_une_liste_d_adresses_fixee_par_l_environnement() {
     assert!(!sortie.status.success());
     assert!(String::from_utf8_lossy(&sortie.stderr).contains("ALLOWED_EMAILS"));
 }
+
+#[tokio::test]
+async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
+    let p = pilote().await;
+    let jeton_pour = |n: usize, adresse: &'static str| {
+        let p = &p;
+        async move {
+            demander(&p.app, &p.lien_a, adresse).await;
+            jeton_du(&attendre(&p.faux, n).await[n - 1])
+        }
+    };
+    let nom = |adresse: &'static str| {
+        let p = &p;
+        async move {
+            sqlx::query_scalar::<_, Option<String>>("SELECT username FROM users WHERE email = ?")
+                .bind(adresse)
+                .fetch_optional(&p.app.state.db)
+                .await
+                .unwrap()
+                .flatten()
+        }
+    };
+
+    // Saisie vide : le nom vient de l'adresse. La page le propose d'avance.
+    let jeton = jeton_pour(1, "camille.dupont@ecole-a.test").await;
+    let page = p
+        .app
+        .client()
+        .get(&format!("/inscription/confirmer?t={jeton}"))
+        .await;
+    assert!(
+        page.body.contains("value=\"camille.dupont\""),
+        "{}",
+        page.body
+    );
+    let reponse = confirmer(&mut p.app.client(), &jeton, &BONS).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    assert_eq!(
+        nom("camille.dupont@ecole-a.test").await.as_deref(),
+        Some("camille.dupont")
+    );
+
+    // Un nom choisi : rangé en minuscules. Un nom pris ou réservé : refus,
+    // rien n'est créé et le jeton reste valable.
+    let jeton = jeton_pour(2, "lea@ecole-a.test").await;
+    for refuse in ["Camille.Dupont", "admin", "x"] {
+        let mut champs = BONS.to_vec();
+        champs.push(("username", refuse));
+        let reponse = confirmer(&mut p.app.client(), &jeton, &champs).await;
+        assert_eq!(reponse.status, StatusCode::BAD_REQUEST, "{refuse}");
+        assert!(
+            reponse
+                .body
+                .contains(&dashu::noms::REFUS.replace('\'', "&#39;")),
+            "{refuse}"
+        );
+        assert_eq!(nom("lea@ecole-a.test").await, None, "{refuse}");
+    }
+    let mut champs = BONS.to_vec();
+    champs.push(("username", "Léa.D"));
+    assert_eq!(
+        confirmer(&mut p.app.client(), &jeton, &champs).await.status,
+        StatusCode::BAD_REQUEST,
+        "accent"
+    );
+    let mut champs = BONS.to_vec();
+    champs.push(("username", "Lea.D"));
+    let reponse = confirmer(&mut p.app.client(), &jeton, &champs).await;
+    assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
+    assert_eq!(nom("lea@ecole-a.test").await.as_deref(), Some("lea.d"));
+}

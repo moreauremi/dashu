@@ -330,7 +330,8 @@ async fn membres_inviter_accepter_retirer_quitter() {
         .api(Method::GET, "/api/v1/spaces/ecole/members", None, a)
         .await;
     assert_eq!(members["invitations"][0]["id"], id);
-    assert_eq!(members["invitations"][0]["person"]["email"], BOB);
+    // L'adresse n'est donnée qu'à la personne elle-même (0057).
+    assert!(members["invitations"][0]["person"].get("email").is_none());
     let (_, received) = app.api(Method::GET, "/api/v1/invitations", None, b).await;
     assert_eq!(received[0]["id"], id);
     assert_eq!(received[0]["space"], "École");
@@ -415,7 +416,8 @@ async fn membres_inviter_accepter_retirer_quitter() {
         .api(Method::GET, "/api/v1/spaces/ecole-2/members", None, b)
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(seen["owner"]["email"], ALICE);
+    assert!(seen["owner"].get("email").is_none(), "{seen}");
+    assert!(!seen.to_string().contains(ALICE), "{seen}");
     assert_eq!(seen["invitations"], json!([]));
 
     // Tout ce qui revient au propriétaire : 403 pour un membre.

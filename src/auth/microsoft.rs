@@ -828,6 +828,8 @@ struct CreerPage<'a> {
     csrf: &'a str,
     ecole: &'a str,
     email: &'a str,
+    /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
+    username: &'a str,
     error: Option<&'a str>,
 }
 
@@ -850,12 +852,14 @@ async fn attente(state: &AppState, session: &Session) -> AppResult<(Attente, Eco
 pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppResult<Response> {
     let (attente, ecole) = attente(&state, &session).await?;
     let csrf = super::csrf_anonyme(&session).await?;
+    let username = crate::noms::proposer(&state.db, &attente.identite.email).await?;
     Ok(prive(
         StatusCode::OK,
         web::html(CreerPage {
             csrf: &csrf,
             ecole: &ecole.nom,
             email: &attente.identite.email,
+            username: &username,
             error: None,
         }),
     ))
@@ -863,6 +867,9 @@ pub async fn creer_page(State(state): State<AppState>, session: Session) -> AppR
 
 #[derive(Deserialize)]
 pub struct CreerForm {
+    /// Nom d'utilisateur ; vide : celui qu'on propose d'après l'adresse.
+    #[serde(default)]
+    username: String,
     adulte: Option<String>,
     cgu: Option<String>,
 }
@@ -880,7 +887,16 @@ pub async fn creer(
             "Les inscriptions ne sont pas ouvertes sur ce serveur.".into(),
         ));
     }
-    if form.adulte.is_none() || form.cgu.is_none() {
+    let nom =
+        crate::noms::a_la_creation(&state.db, &form.username, &attente.identite.email).await?;
+    let erreur = if form.adulte.is_none() || form.cgu.is_none() {
+        Some("Coche les deux cases pour continuer.")
+    } else if let Err(refus) = nom {
+        Some(refus)
+    } else {
+        None
+    };
+    if let Some(error) = erreur {
         let csrf = super::csrf_anonyme(&session).await?;
         return Ok(prive(
             StatusCode::BAD_REQUEST,
@@ -888,10 +904,12 @@ pub async fn creer(
                 csrf: &csrf,
                 ecole: &ecole.nom,
                 email: &attente.identite.email,
-                error: Some("Coche les deux cases pour continuer."),
+                username: &form.username,
+                error: Some(error),
             }),
         ));
     }
+    let nom = nom.expect("un refus du nom a déjà renvoyé la page");
     let Identite { tid, oid, email } = &attente.identite;
     let now = crate::time::now();
     let mut tx = state.db.begin().await?;
@@ -941,6 +959,20 @@ pub async fn creer(
     }
     if plein {
         return Ok(message(StatusCode::OK, "Essai complet", COMPLET, false));
+    }
+    // Pris à l'instant par un autre compte : la transaction s'annule.
+    if !crate::noms::poser_a_la_creation(&mut *tx, user, &nom).await? {
+        let csrf = super::csrf_anonyme(&session).await?;
+        return Ok(prive(
+            StatusCode::BAD_REQUEST,
+            web::html(CreerPage {
+                csrf: &csrf,
+                ecole: &ecole.nom,
+                email,
+                username: &form.username,
+                error: Some(crate::noms::REFUS),
+            }),
+        ));
     }
     crate::files::quota::write_cap(
         &mut tx,

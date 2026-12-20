@@ -13,17 +13,17 @@ use dashu::organisations::{self, INVITATION_NEUTRE, INVITATIONS_EPUISEES, QUOTA_
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-const ADMIN_A: &str = "direction@ecole-a.test";
-const A1: &str = "eleve1@ecole-a.test";
-const A2: &str = "eleve2@ecole-a.test";
-const A3: &str = "eleve3@ecole-a.test";
-const B1: &str = "eleve1@ecole-b.test";
+pub(crate) const ADMIN_A: &str = "direction@ecole-a.test";
+pub(crate) const A1: &str = "eleve1@ecole-a.test";
+pub(crate) const A2: &str = "eleve2@ecole-a.test";
+pub(crate) const A3: &str = "eleve3@ecole-a.test";
+pub(crate) const B1: &str = "eleve1@ecole-b.test";
 /// Mot présent seulement dans les données de l'école B.
 const SECRET: &str = "ornithorynque";
 
 /// Application avec deux écoles : A (son administrateur, A1, A2, A3) et B
 /// (B1) ; Alice (administratrice d'installation) et Bob, sans organisation.
-async fn deux_ecoles() -> (TestApp, i64, i64) {
+pub(crate) async fn deux_ecoles() -> (TestApp, i64, i64) {
     let app = TestApp::with_emails(&[ADMIN_A, A1, A2, A3, B1]).await;
     let a = organisations::creer(
         &app.state.db,

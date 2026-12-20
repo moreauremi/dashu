@@ -7,9 +7,9 @@
 //! quand on renomme un espace.
 
 use askama::Template;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
@@ -18,6 +18,7 @@ pub mod url;
 use crate::AppState;
 use crate::auth::session::{ACTIVE_SPACE, Ctx, Shell};
 use crate::files;
+use crate::noms;
 use crate::organisations::{self, INVITATION_NEUTRE};
 use crate::web::{self, AppError, AppResult, local_path, see_other};
 
@@ -1019,12 +1020,38 @@ pub(crate) fn person_name(first_name: &str, last_name: &str, email: &str) -> Str
     }
 }
 
-/// Un compte affiché sur la page Membres, ou renvoyé par l'API.
+/// Le nom d'un autre compte : « Prénom Nom », sinon `@nom`, sinon un texte
+/// neutre. Jamais son adresse. Pour soi-même, voir [`personne`].
+pub(crate) fn nom_vu_par_un_autre(first: &str, last: &str, username: Option<&str>) -> String {
+    match person_name(first, last, "").as_str() {
+        "" => username.map_or_else(|| "Un compte".to_string(), |nom| format!("@{nom}")),
+        name => name.to_string(),
+    }
+}
+
+/// Un compte affiché sur la page Membres, ou renvoyé par l'API. L'adresse
+/// n'est donnée qu'à la personne elle-même : jamais aux autres membres.
 #[derive(Serialize)]
 pub struct Person {
     pub id: i64,
     pub name: String,
-    pub email: String,
+    pub username: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+}
+
+impl Person {
+    /// `@nom`, sauf s'il fait déjà le nom affiché.
+    pub fn arobase(&self) -> Option<String> {
+        let nom = format!("@{}", self.username.as_deref()?);
+        (nom != self.name).then_some(nom)
+    }
+
+    /// L'adresse, pour la personne elle-même et si elle ne fait pas déjà
+    /// le nom affiché.
+    pub fn adresse(&self) -> Option<&str> {
+        self.email.as_deref().filter(|e| *e != self.name)
+    }
 }
 
 /// Un membre s'en va, de lui-même ou retiré, et l'espace perd sa trace chez
@@ -1115,67 +1142,71 @@ pub(crate) struct Roster {
     pub(crate) pending: Vec<(i64, Person)>,
 }
 
-/// Le propriétaire, les membres et les invitations en attente d'un espace.
-/// Perso n'a pas de membres (404). Aussi pour l'API.
-pub(crate) async fn roster(db: &SqlitePool, space: &Space) -> AppResult<Roster> {
+/// Un compte tel que `roster` le lit : numéro, adresse, prénom, nom, nom
+/// d'utilisateur.
+type Ligne = (i64, String, String, String, Option<String>);
+
+/// Le compte vu par `viewer` : son nom (prénom et nom, sinon `@nom`, sinon
+/// « Compte sans nom ») et son adresse seulement si c'est lui.
+fn personne(viewer: i64, (id, email, first, last, username): Ligne) -> Person {
+    let name = match person_name(&first, &last, "").as_str() {
+        "" => match (&username, id == viewer) {
+            (Some(nom), _) => format!("@{nom}"),
+            (None, true) => email.clone(),
+            (None, false) => "Compte sans nom".to_string(),
+        },
+        name => name.to_string(),
+    };
+    Person {
+        id,
+        name,
+        username,
+        email: (id == viewer).then_some(email),
+    }
+}
+
+/// Le propriétaire, les membres et les invitations en attente d'un espace,
+/// vus par `viewer`. Perso n'a pas de membres (404). Aussi pour l'API.
+pub(crate) async fn roster(db: &SqlitePool, space: &Space, viewer: i64) -> AppResult<Roster> {
     if space.is_overview() {
         return Err(AppError::NotFound);
     }
     let id = space.id;
-    let owner = sqlx::query!(
-        r#"SELECT id AS "id!", email, first_name, last_name FROM users WHERE id = ?"#,
-        space.owner_id
-    )
-    .fetch_one(db)
-    .await?;
-    let members = sqlx::query!(
-        r#"SELECT u.id AS "id!", u.email, u.first_name, u.last_name
+    let owner: Ligne =
+        sqlx::query_as("SELECT id, email, first_name, last_name, username FROM users WHERE id = ?")
+            .bind(space.owner_id)
+            .fetch_one(db)
+            .await?;
+    let members: Vec<Ligne> = sqlx::query_as(
+        "SELECT u.id, u.email, u.first_name, u.last_name, u.username
            FROM space_members m JOIN users u ON u.id = m.user_id
-           WHERE m.space_id = ? ORDER BY m.joined_at, u.id"#,
-        id
+           WHERE m.space_id = ? ORDER BY m.joined_at, u.id",
     )
+    .bind(id)
     .fetch_all(db)
-    .await?
-    .into_iter()
-    .map(|u| Person {
-        id: u.id,
-        name: person_name(&u.first_name, &u.last_name, &u.email),
-        email: u.email,
-    })
-    .collect();
+    .await?;
     // Les invitations ne regardent que le propriétaire.
-    let pending = if space.mine {
-        sqlx::query!(
-            r#"SELECT i.id AS "inv!", u.id AS "id!", u.email, u.first_name, u.last_name
+    let pending: Vec<(i64, i64, String, String, String, Option<String>)> = if space.mine {
+        sqlx::query_as(
+            "SELECT i.id, u.id, u.email, u.first_name, u.last_name, u.username
                FROM space_invitations i JOIN users u ON u.id = i.user_id
-               WHERE i.space_id = ? ORDER BY i.id"#,
-            id
+               WHERE i.space_id = ? ORDER BY i.id",
         )
+        .bind(id)
         .fetch_all(db)
         .await?
-        .into_iter()
-        .map(|u| {
-            (
-                u.inv,
-                Person {
-                    id: u.id,
-                    name: person_name(&u.first_name, &u.last_name, &u.email),
-                    email: u.email,
-                },
-            )
-        })
-        .collect()
     } else {
         Vec::new()
     };
     Ok(Roster {
-        owner: Person {
-            id: owner.id,
-            name: person_name(&owner.first_name, &owner.last_name, &owner.email),
-            email: owner.email,
-        },
-        members,
-        pending,
+        owner: personne(viewer, owner),
+        members: members.into_iter().map(|m| personne(viewer, m)).collect(),
+        pending: pending
+            .into_iter()
+            .map(|(inv, id, email, first, last, nom)| {
+                (inv, personne(viewer, (id, email, first, last, nom)))
+            })
+            .collect(),
     })
 }
 
@@ -1191,7 +1222,7 @@ pub async fn members_page(
         owner,
         members,
         pending,
-    } = roster(&state.db, &space).await?;
+    } = roster(&state.db, &space, ctx.user.id).await?;
     let page = MembersPage {
         owner,
         members,
@@ -1202,6 +1233,58 @@ pub async fn members_page(
     Ok(web::html(page))
 }
 
+#[derive(Template)]
+#[template(path = "settings/_recherche.html")]
+struct SearchFragment {
+    space_id: i64,
+    /// `None` : la limite de recherches est atteinte.
+    noms: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+pub struct SearchQuery {
+    #[serde(default)]
+    membre: String,
+}
+
+/// `GET /settings/spaces/{id}/chercher?membre=` : les comptes que le
+/// propriétaire peut inviter, par leur nom d'utilisateur (voir
+/// [`noms::chercher`]). Rien en dessous de 3 signes ; au plus 60 recherches
+/// par heure.
+pub async fn search(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Query(query): Query<SearchQuery>,
+) -> AppResult<Response> {
+    let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
+    owner_only(space)?;
+    if space.is_overview() || space.archived {
+        return Err(AppError::NotFound);
+    }
+    if noms::normaliser(&query.membre).is_none() {
+        return Ok(Html("").into_response());
+    }
+    let found = if noms::recherche_permise(&state.db, ctx.user.id).await? {
+        Some(
+            noms::chercher(
+                &state.db,
+                ctx.user.id,
+                ctx.user.organisation_id,
+                id,
+                &query.membre,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    Ok(web::html(SearchFragment {
+        space_id: id,
+        noms: found,
+    }))
+}
+
 /// Refus d'une invitation : le message s'affiche sur la page Membres.
 async fn refuse(ctx: &Ctx, id: i64, message: impl Into<String>) -> AppResult<Response> {
     ctx.flash_error(message).await?;
@@ -1210,23 +1293,28 @@ async fn refuse(ctx: &Ctx, id: i64, message: impl Into<String>) -> AppResult<Res
 
 #[derive(Deserialize)]
 pub struct InviteForm {
-    email: String,
+    /// Une adresse ou un `@nom` (le champ s'appelait `email`).
+    #[serde(alias = "email")]
+    membre: String,
 }
 
-/// Le propriétaire invite un compte existant, par son adresse. Rend le
-/// numéro de l'invitation et l'adresse, ou le refus (rien n'est créé). Aussi
-/// pour l'API.
+/// Le propriétaire invite un compte existant, par son adresse ou par son
+/// `@nom` d'utilisateur. Rend le numéro de l'invitation et ce qui a été
+/// saisi, ou le refus (rien n'est créé). Aussi pour l'API.
 ///
 /// Seul un compte de la même organisation que le propriétaire peut être
 /// invité (deux comptes sans organisation, comme avant). Pour un compte
 /// d'organisation, toute réponse qui dépend de l'existence de l'invité est
 /// [`INVITATION_NEUTRE`], réussite comprise, et les essais sont limités
 /// (`organisations::invitation_permise`) : pas de moyen de sonder l'école.
+/// Une invitation par `@nom` répond toujours [`noms::INVITATION_PAR_NOM`] et
+/// compte comme une recherche (60 par heure) : pas de moyen de sonder les
+/// noms.
 pub(crate) async fn invite_to(
     state: &AppState,
     user_id: i64,
     space: &Space,
-    raw_email: &str,
+    saisie: &str,
 ) -> AppResult<Result<(i64, String), String>> {
     owner_only(space)?;
     let id = space.id;
@@ -1242,42 +1330,60 @@ pub(crate) async fn invite_to(
             space.name
         )));
     }
-    let email = raw_email.trim().to_lowercase();
-    if email.is_empty() {
+    let saisie = saisie.trim().to_lowercase();
+    let par_nom = saisie.starts_with('@');
+    if saisie.is_empty() || saisie == "@" {
         return Ok(Err(
-            "Saisis l'adresse e-mail de la personne à inviter.".into()
+            "Saisis l'adresse e-mail ou le nom d'utilisateur de la personne à inviter.".into(),
         ));
     }
     let organisation = organisations::du_compte(&state.db, user_id).await?;
     if organisation.is_some() && !organisations::invitation_permise(&state.db, user_id).await? {
         return Ok(Err(organisations::INVITATIONS_EPUISEES.into()));
     }
-    // Refus qui dirait si la personne a un compte : neutre dans une école.
-    let unknown = || match organisation {
-        Some(_) => INVITATION_NEUTRE.to_string(),
-        None => format!(
-            "Aucun compte ne porte l'adresse {email} : la personne doit d'abord se connecter une fois."
-        ),
+    if par_nom && !noms::recherche_permise(&state.db, user_id).await? {
+        return Ok(Err(noms::RECHERCHES_EPUISEES.into()));
+    }
+    // Refus qui dirait si la personne a un compte : neutre dans une école et
+    // pour une invitation par nom ; sinon le refus dit ce qui manque.
+    let reponse = |precis: String| match (par_nom, organisation) {
+        (true, _) => noms::INVITATION_PAR_NOM.to_string(),
+        (false, Some(_)) => INVITATION_NEUTRE.to_string(),
+        (false, None) => precis,
+    };
+    let unknown = || {
+        reponse(format!(
+            "Aucun compte ne porte l'adresse {saisie} : la personne doit d'abord se connecter une fois."
+        ))
     };
     // Un compte, c'est quelqu'un qui s'est déjà connecté une fois ; son
     // adresse doit aussi être encore autorisée. Et il est de la même
     // organisation que le propriétaire (NULL = NULL).
-    let invited = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM users WHERE email = ? AND organisation_id IS ?"#,
-        email,
-        organisation
-    )
-    .fetch_optional(&state.db)
-    .await?;
+    let invited = if par_nom {
+        noms::par_nom(&state.db, organisation, &saisie).await?
+    } else {
+        sqlx::query_scalar!(
+            r#"SELECT id AS "id!" FROM users WHERE email = ? AND organisation_id IS ?"#,
+            saisie,
+            organisation
+        )
+        .fetch_optional(&state.db)
+        .await?
+        .map(|id| (id, saisie.clone()))
+    };
     let invited = match invited {
-        Some(id) => state.is_allowed(&email).await?.then_some(id),
+        Some((id, email)) => state.is_allowed(&email).await?.then_some(id),
         None => None,
     };
     let Some(invited) = invited else {
         return Ok(Err(unknown()));
     };
     if invited == user_id {
-        return Ok(Err("Tu es déjà le propriétaire de cet espace.".into()));
+        return Ok(Err(if par_nom {
+            noms::INVITATION_PAR_NOM.into()
+        } else {
+            "Tu es déjà le propriétaire de cet espace.".into()
+        }));
     }
     let member = sqlx::query_scalar!(
         r#"SELECT user_id AS "user_id!: i64" FROM space_members WHERE space_id = ? AND user_id = ?"#,
@@ -1287,10 +1393,9 @@ pub(crate) async fn invite_to(
     .fetch_optional(&state.db)
     .await?;
     if member.is_some() {
-        return Ok(Err(match organisation {
-            Some(_) => INVITATION_NEUTRE.into(),
-            None => format!("{email} est déjà membre de cet espace."),
-        }));
+        return Ok(Err(reponse(format!(
+            "{saisie} est déjà membre de cet espace."
+        ))));
     }
     let pending = sqlx::query_scalar!(
         r#"SELECT id AS "id!: i64" FROM space_invitations WHERE space_id = ? AND user_id = ?"#,
@@ -1300,10 +1405,9 @@ pub(crate) async fn invite_to(
     .fetch_optional(&state.db)
     .await?;
     if pending.is_some() {
-        return Ok(Err(match organisation {
-            Some(_) => INVITATION_NEUTRE.into(),
-            None => format!("{email} a déjà une invitation en attente."),
-        }));
+        return Ok(Err(reponse(format!(
+            "{saisie} a déjà une invitation en attente."
+        ))));
     }
 
     let now = crate::time::now();
@@ -1317,7 +1421,7 @@ pub(crate) async fn invite_to(
     .execute(&state.db)
     .await;
     match invitation {
-        Ok(done) => Ok(Ok((done.last_insert_rowid(), email))),
+        Ok(done) => Ok(Ok((done.last_insert_rowid(), saisie))),
         // La base refuse un croisement d'organisations (0052) : refus ordinaire.
         Err(error) if organisations::refus_de_la_base(&error) => Ok(Err(unknown())),
         Err(error) => Err(error.into()),
@@ -1333,9 +1437,10 @@ pub async fn invite(
     axum::Form(form): axum::Form<InviteForm>,
 ) -> AppResult<Response> {
     let space = ctx.space_by_id(id).ok_or(AppError::NotFound)?;
-    match invite_to(&state, ctx.user.id, space, &form.email).await? {
-        // Compte d'organisation : la même réponse, invitation faite ou non.
-        Err(message) if message == INVITATION_NEUTRE => {
+    match invite_to(&state, ctx.user.id, space, &form.membre).await? {
+        // Compte d'organisation, ou invitation par nom : la même réponse,
+        // invitation faite ou non.
+        Err(message) if message == INVITATION_NEUTRE || message == noms::INVITATION_PAR_NOM => {
             ctx.flash_ok(message).await?;
             Ok(see_other(&members_url(id)))
         }
@@ -1362,7 +1467,9 @@ pub async fn invite(
                     },
                 );
             }
-            if ctx.user.organisation_id.is_some() {
+            if email.starts_with('@') {
+                ctx.flash_ok(noms::INVITATION_PAR_NOM).await?;
+            } else if ctx.user.organisation_id.is_some() {
                 ctx.flash_ok(INVITATION_NEUTRE).await?;
             } else {
                 ctx.flash_ok(format!("Invitation envoyée à {email}"))

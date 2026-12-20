@@ -20,6 +20,13 @@
     </div>
   </header>
 
+  {% if sans_nom %}
+  <aside class="alert alert-warn" role="note">
+    {{ crate::assets::icon("alert")|safe }}
+    <p>Choisis ton nom d'utilisateur pour que tes proches puissent t'ajouter à un espace. <a href="/settings/compte#profil">Choisir mon nom</a></p>
+  </aside>
+  {% endif %}
+
   <div class="dash-bar" role="toolbar" aria-label="Modifier le dashboard de {{ shell.active.name }}">
     <p class="hint">Glisse un widget par {{ crate::assets::icon("move")|safe }} pour le déplacer, et son coin pour l'agrandir. La disposition est propre à cet espace.</p>
     <span class="dash-status muted" data-dash-status role="status"></span>

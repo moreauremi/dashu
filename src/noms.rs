@@ -1,0 +1,365 @@
+//! Noms d'utilisateur (migration 0057 ; spec A du 19 décembre 2026) : un nom
+//! unique par compte, pour inviter quelqu'un dans un espace sans connaître
+//! son adresse.
+//!
+//! Le format est vérifié ici et par la base (`CHECK` de 0057) ; les noms
+//! réservés seulement ici (une liste en code se change sans migration).
+//! La recherche reste dans l'organisation du compte qui cherche : l'école
+//! pour un compte d'école, les comptes sans organisation pour les autres.
+//! Le partage entre écoles (annuaire ouvert) n'existe pas encore.
+//!
+//! Les requêtes sont sans macro (pas de `.sqlx` à régénérer) : leur nombre
+//! est gardé par `tests/requetes_comptes.txt`.
+
+use sqlx::{SqliteExecutor, SqlitePool};
+
+use crate::web::AppResult;
+
+pub const MIN: usize = 3;
+pub const MAX: usize = 24;
+/// Délai avant de pouvoir changer à nouveau de nom.
+const DELAI_JOURS: i64 = 30;
+/// Recherches de comptes par heure et par compte (au-delà, refus).
+pub const RECHERCHES_PAR_HEURE: i64 = 60;
+/// Résultats au plus, dans une école.
+const RESULTATS: i64 = 8;
+
+/// Refus de format, de réservation ou de nom déjà pris : un seul texte pour
+/// ne pas dire lequel (on ne sonde pas les noms pris).
+pub const REFUS: &str = "Ce nom est déjà pris ou n'est pas permis.";
+pub const AIDE: &str = "3 à 24 signes : lettres minuscules, chiffres, point, tiret, tiret bas.";
+/// Réponse unique à une invitation par nom, faite ou non.
+pub const INVITATION_PAR_NOM: &str =
+    "Si cette personne peut être invitée, une invitation lui est envoyée.";
+pub const RECHERCHES_EPUISEES: &str = "Beaucoup de recherches : réessaie plus tard.";
+
+/// Noms qu'un compte ne peut pas prendre, en plus de tout nom qui commence
+/// par `survol` ou `dashu`.
+const RESERVES: &[&str] = &[
+    "admin",
+    "administrateur",
+    "anthropic",
+    "api",
+    "aide",
+    "claude",
+    "contact",
+    "ecole",
+    "invite",
+    "me",
+    "moderateur",
+    "moi",
+    "null",
+    "root",
+    "support",
+    "system",
+    "undefined",
+];
+
+fn signe(c: char) -> bool {
+    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')
+}
+
+/// Nom mis en forme (espaces ôtés, `@` initial retiré, minuscules ASCII) et
+/// de format valide, sinon `None`. Sert à la saisie et à la recherche.
+pub fn normaliser(brut: &str) -> Option<String> {
+    let nom = brut.trim().trim_start_matches('@').to_ascii_lowercase();
+    let n = nom.chars().count();
+    let bord = |c: char| matches!(c, '.' | '_' | '-');
+    let valide = (MIN..=MAX).contains(&n)
+        && nom.chars().all(signe)
+        && !nom.starts_with(bord)
+        && !nom.ends_with(bord)
+        && !nom.as_bytes().windows(2).any(|w| {
+            let separateur = |b: &u8| matches!(b, b'.' | b'_' | b'-');
+            w.iter().all(separateur)
+        });
+    valide.then_some(nom)
+}
+
+/// Un nom qu'un compte a le droit de prendre : bon format, pas réservé.
+pub fn permis(brut: &str) -> Option<String> {
+    let nom = normaliser(brut)?;
+    let reserve =
+        RESERVES.contains(&nom.as_str()) || nom.starts_with("survol") || nom.starts_with("dashu");
+    (!reserve).then_some(nom)
+}
+
+/// Personne n'a ce nom.
+pub async fn libre(db: impl SqliteExecutor<'_>, nom: &str) -> sqlx::Result<bool> {
+    let pris: Option<(i64,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?")
+        .bind(nom)
+        .fetch_optional(db)
+        .await?;
+    Ok(pris.is_none())
+}
+
+/// Le nom proposé à la création d'un compte : la partie locale de l'adresse,
+/// nettoyée, avec un numéro si le nom est déjà pris.
+pub async fn proposer(db: &SqlitePool, email: &str) -> sqlx::Result<String> {
+    let local = email.split('@').next().unwrap_or_default();
+    let mut base = String::new();
+    for c in local.chars().map(|c| c.to_ascii_lowercase()) {
+        let c = if signe(c) { c } else { '-' };
+        let doublon =
+            matches!(c, '.' | '_' | '-') && base.ends_with(|b| matches!(b, '.' | '_' | '-'));
+        if !doublon {
+            base.push(c);
+        }
+    }
+    let base = base.trim_matches(['.', '_', '-']);
+    let base: String = base.chars().take(MAX - 2).collect();
+    let base = if base.chars().count() < MIN {
+        "membre".to_string()
+    } else {
+        base
+    };
+    for n in 1..100 {
+        let essai = if n == 1 {
+            base.clone()
+        } else {
+            format!("{base}{n}")
+        };
+        if let Some(nom) = permis(&essai)
+            && libre(db, &nom).await?
+        {
+            return Ok(nom);
+        }
+    }
+    Ok(String::new())
+}
+
+/// Le nom d'un compte qu'on crée : celui de la saisie (refusé s'il n'est pas
+/// permis ou s'il est pris), ou, saisie vide, la proposition tirée de
+/// l'adresse.
+pub async fn a_la_creation(
+    db: &SqlitePool,
+    saisie: &str,
+    email: &str,
+) -> sqlx::Result<Result<String, &'static str>> {
+    if saisie.trim().is_empty() {
+        return Ok(Ok(proposer(db, email).await?));
+    }
+    match permis(saisie) {
+        Some(nom) if libre(db, &nom).await? => Ok(Ok(nom)),
+        _ => Ok(Err(REFUS)),
+    }
+}
+
+/// Pose le nom d'un compte qui n'en a pas encore (à sa création). `false` :
+/// un autre compte l'a pris entre-temps.
+pub async fn poser_a_la_creation(
+    db: impl SqliteExecutor<'_>,
+    user: i64,
+    nom: &str,
+) -> sqlx::Result<bool> {
+    let fait = sqlx::query("UPDATE users SET username = ? WHERE id = ? AND username IS NULL")
+        .bind(nom)
+        .bind(user)
+        .execute(db)
+        .await;
+    match fait {
+        Ok(_) => Ok(true),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Le compte change de nom (Réglages › Profil). Le premier choix est libre ;
+/// un nouveau changement attend ensuite [`DELAI_JOURS`] jours. Rend le nom
+/// enregistré, ou le refus à montrer.
+pub async fn choisir(db: &SqlitePool, user: i64, brut: &str) -> AppResult<Result<String, String>> {
+    let Some(nom) = permis(brut) else {
+        return Ok(Err(REFUS.into()));
+    };
+    let actuel: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT username FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+    if actuel.is_some_and(|(n,)| n.as_deref() == Some(&nom)) {
+        return Ok(Ok(nom));
+    }
+    let now = crate::time::now();
+    // Le délai se vérifie dans l'UPDATE : deux onglets ne passent pas ensemble.
+    let fait = sqlx::query(
+        "UPDATE users SET
+           username_change_le = CASE WHEN username IS NULL THEN NULL ELSE ?2 END,
+           username = ?1
+         WHERE id = ?3 AND (username IS NULL OR username_change_le IS NULL OR username_change_le <= ?4)",
+    )
+    .bind(&nom)
+    .bind(now)
+    .bind(user)
+    .bind(now - DELAI_JOURS * 86_400)
+    .execute(db)
+    .await;
+    match fait {
+        Ok(done) if done.rows_affected() == 1 => Ok(Ok(nom)),
+        Ok(_) => Ok(Err(format!(
+            "Tu as changé de nom il y a moins de {DELAI_JOURS} jours : réessaie plus tard."
+        ))),
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => Ok(Err(REFUS.into())),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// « Me trouver par mon nom d'utilisateur » (Réglages › Profil).
+pub async fn regler_trouvable(db: &SqlitePool, user: i64, oui: bool) -> sqlx::Result<()> {
+    sqlx::query("UPDATE users SET trouvable = ? WHERE id = ?")
+        .bind(oui)
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Le nom et le réglage « trouvable » d'un compte (page Profil).
+pub async fn reglages(db: &SqlitePool, user: i64) -> sqlx::Result<(Option<String>, bool)> {
+    let ligne: Option<(Option<String>, bool)> =
+        sqlx::query_as("SELECT username, trouvable FROM users WHERE id = ?")
+            .bind(user)
+            .fetch_optional(db)
+            .await?;
+    Ok(ligne.unwrap_or((None, true)))
+}
+
+/// Note une recherche de comptes. Faux si ce compte en a déjà fait
+/// [`RECHERCHES_PAR_HEURE`] dans l'heure : rien n'est noté alors.
+pub async fn recherche_permise(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
+    let now = crate::time::now();
+    let mut tx = db.begin().await?;
+    // Écriture d'abord : la transaction prend le verrou tout de suite, deux
+    // onglets ne comptent pas la même place.
+    sqlx::query("DELETE FROM recherches_tentees WHERE user_id = ? AND at <= ?")
+        .bind(user)
+        .bind(now - 3_600)
+        .execute(&mut *tx)
+        .await?;
+    let (faites,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM recherches_tentees WHERE user_id = ?")
+            .bind(user)
+            .fetch_one(&mut *tx)
+            .await?;
+    if faites >= RECHERCHES_PAR_HEURE {
+        tx.commit().await?;
+        return Ok(false);
+    }
+    sqlx::query("INSERT INTO recherches_tentees (user_id, at) VALUES (?, ?)")
+        .bind(user)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Comptes qu'on peut inviter dans l'espace, trouvés par leur nom dans
+/// l'organisation de `organisation` (celle de qui cherche) : par préfixe dans
+/// une école, par nom exact pour les comptes sans organisation (un client ne
+/// doit pas pouvoir lister les autres). Jamais soi-même, ni un compte déjà
+/// membre ou invité, ni un compte sans nom ou qui a refusé d'être trouvé.
+/// Aucune autre donnée que le nom.
+pub async fn chercher(
+    db: &SqlitePool,
+    user: i64,
+    organisation: Option<i64>,
+    space: i64,
+    q: &str,
+) -> sqlx::Result<Vec<String>> {
+    let Some(q) = normaliser(q) else {
+        return Ok(Vec::new());
+    };
+    // Dans une école : tous les noms qui commencent par `q` (de `q` à `q`
+    // suivi du plus grand caractère). Ailleurs : `q` seul.
+    let haut = if organisation.is_some() {
+        format!("{q}{}", char::MAX)
+    } else {
+        q.clone()
+    };
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT u.username FROM users u
+          WHERE u.organisation_id IS ?1 AND u.id != ?2
+            AND u.trouvable = 1 AND u.username IS NOT NULL
+            AND u.username >= ?3 AND u.username <= ?4
+            AND u.id NOT IN (SELECT user_id FROM space_members WHERE space_id = ?5)
+            AND u.id NOT IN (SELECT user_id FROM space_invitations WHERE space_id = ?5)
+            AND (u.organisation_id IS NULL OR EXISTS
+                 (SELECT 1 FROM organisations o WHERE o.id = u.organisation_id AND o.closed_at IS NULL))
+          ORDER BY u.username LIMIT ?6",
+    )
+    .bind(organisation)
+    .bind(user)
+    .bind(&q)
+    .bind(&haut)
+    .bind(space)
+    .bind(if organisation.is_some() { RESULTATS } else { 1 })
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|(nom,)| nom).collect())
+}
+
+/// Le compte qui porte ce nom exactement, dans la même organisation que
+/// `organisation` et trouvable : pour inviter par `@nom`. L'adresse sert à
+/// la suite de l'invitation (adresse encore autorisée) et ne sort jamais.
+pub async fn par_nom(
+    db: &SqlitePool,
+    organisation: Option<i64>,
+    nom: &str,
+) -> sqlx::Result<Option<(i64, String)>> {
+    let Some(nom) = normaliser(nom) else {
+        return Ok(None);
+    };
+    sqlx::query_as(
+        "SELECT u.id, u.email FROM users u
+          WHERE u.username = ? AND u.organisation_id IS ? AND u.trouvable = 1",
+    )
+    .bind(nom)
+    .bind(organisation)
+    .fetch_optional(db)
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_format_a_ses_bornes() {
+        for bon in [
+            "abc",
+            "a.b",
+            "a-b_c",
+            "x1y2z3",
+            "@Alice",
+            " bob ",
+            &"a".repeat(24),
+        ] {
+            assert!(normaliser(bon).is_some(), "{bon}");
+        }
+        for mauvais in [
+            "ab",
+            &"a".repeat(25),
+            ".ab",
+            "ab.",
+            "a..b",
+            "a._b",
+            "é-lise",
+            "a b",
+            "a%b",
+            "a@b",
+            "",
+            "日本語です",
+        ] {
+            assert!(normaliser(mauvais).is_none(), "{mauvais}");
+        }
+        assert_eq!(normaliser("@ALICE").as_deref(), Some("alice"));
+    }
+
+    #[test]
+    fn les_noms_reserves_sont_refuses() {
+        for nom in ["admin", "Root", "survol", "survol-aide", "dashu2", "claude"] {
+            assert!(permis(nom).is_none(), "{nom}");
+        }
+        assert!(permis("alice").is_some());
+    }
+}

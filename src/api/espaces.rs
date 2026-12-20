@@ -539,7 +539,7 @@ pub(crate) async fn members_list(
     slug: &str,
 ) -> ApiResult<MembersOut> {
     let space = user.space_at(slug)?;
-    let roster = spaces::roster(&state.db, space).await?;
+    let roster = spaces::roster(&state.db, space, user.id).await?;
     Ok(MembersOut {
         space: space.slug.clone(),
         owner: roster.owner,

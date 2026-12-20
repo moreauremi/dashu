@@ -1,4 +1,4 @@
-//! Profil et affichage : prénom et nom, photo de profil, taille de
+//! Profil et affichage : prénom et nom, nom d'utilisateur, photo de profil, taille de
 //! l'interface, barre latérale ancrée ou détachée.
 //!
 //! La photo est recadrée au carré et réduite dans le navigateur
@@ -80,6 +80,50 @@ pub async fn save_profile(
     };
     store_names(&state.db, ctx.user.id, &first, &last).await?;
     ctx.flash_ok("Profil enregistré").await?;
+    Ok(see_other(BACK))
+}
+
+#[derive(Deserialize)]
+pub struct UsernameForm {
+    username: String,
+}
+
+/// `POST /settings/profil/nom` : le nom d'utilisateur (voir [`crate::noms`]).
+pub async fn save_username(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<UsernameForm>,
+) -> AppResult<Response> {
+    match crate::noms::choisir(&state.db, ctx.user.id, &form.username).await? {
+        Ok(nom) => {
+            ctx.flash_ok(format!("Ton nom d'utilisateur est @{nom}"))
+                .await?
+        }
+        Err(message) => ctx.flash_error(message).await?,
+    }
+    Ok(see_other(BACK))
+}
+
+#[derive(Deserialize)]
+pub struct FindableForm {
+    /// Case cochée : présente ; décochée : absente.
+    trouvable: Option<String>,
+}
+
+/// `POST /settings/profil/trouvable` : « me trouver par mon nom d'utilisateur ».
+pub async fn save_findable(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<FindableForm>,
+) -> AppResult<Response> {
+    let oui = form.trouvable.is_some();
+    crate::noms::regler_trouvable(&state.db, ctx.user.id, oui).await?;
+    ctx.flash_ok(if oui {
+        "Les personnes de ton école ou de ton cercle peuvent te trouver par ton nom d'utilisateur"
+    } else {
+        "On ne peut plus te trouver par ton nom d'utilisateur"
+    })
+    .await?;
     Ok(see_other(BACK))
 }
 

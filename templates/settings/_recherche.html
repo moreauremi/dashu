@@ -1,0 +1,22 @@
+{#- Résultats de la recherche d'un compte à inviter (page Membres) : des noms
+    d'utilisateur seulement, jamais d'adresse ni de nom civil. Rien tant que
+    la saisie fait moins de 3 signes. -#}
+{% if let Some(noms) = noms %}
+{% if !noms.is_empty() %}
+<ul class="space-list" role="list" aria-label="Comptes trouvés">
+  {% for nom in noms %}
+  <li class="space-archived-row">
+    <span class="space-name">@{{ nom }}</span>
+    <form method="post" action="/settings/spaces/{{ space_id }}/invitations">
+      <input type="hidden" name="membre" value="@{{ nom }}">
+      <button class="btn" type="submit">Inviter</button>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="hint">Aucun résultat.</p>
+{% endif %}
+{% else %}
+<p class="hint" role="status">{{ crate::noms::RECHERCHES_EPUISEES }}</p>
+{% endif %}

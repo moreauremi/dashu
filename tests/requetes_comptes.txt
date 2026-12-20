@@ -10,12 +10,10 @@
 # la relire, puis écrire sa ligne et sa raison ici.
 
 sqlx 07bfdd009f4887f1b4c159626bf9bbd354ece54b0f263e29b325baf61ac41cd8 : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
-sqlx 0a3ab49b19aa56a2122ba7375a54b92de5d304a36adc159433ad40bd23488e81 : le compte connecté lui-même (id de la session)
 sqlx 0a6a09cf762d8f9142215263451c3b4350908e219ae728cf23dffa2a3993cd10 : rôle du compte connecté ; is_admin est toujours 0 dans une école (déclencheurs des rôles, 0052)
 sqlx 0f13e81f01acdfd21aeb1378a859fa6a3b78f95def12fa7f92e06c99b24bbd9b : corbeille : auteur d'une suppression dans un espace où le compte a accès, donc de la même organisation (déclencheurs 0052)
 sqlx 197dbc1debd9b3d578d6be4cd4d4c1b2cfbb89b97948a8850a516d21e572a526 : consentement OAuth du compte connecté ; refusé (404) à un compte d'organisation dans signed_in
 sqlx 263f477f753e4c6f151373be517655a44ca433a8fb847ab88c756fbeec7ffa37 : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
-sqlx 2eaffef50220755ff3f5776cee2a94f3b52e696b5d7857fad065014d6ec49a55 : invitations reçues : l'invitant est de la même organisation (space_invitations_meme_org)
 sqlx 2fafe28f93ee5117ad16143b7c5588063976976aeb78be475f39180d8cebc56c : console organisation fermer (Rémi) : les comptes de l'organisation fermée
 sqlx 34a07f294e3e545523f12fbda7d0a2f897cf26b722622e5f7e6198689638f87e : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
 sqlx 37e207d9f56c71b635a12fcb3882392c84cc9a30b16b20f06fbf1e02df94e186 : API_USER_EMAIL (compte de l'API d'environnement) ; ApiUser::load refuse un compte d'organisation (401)
@@ -41,18 +39,15 @@ sqlx 9a91c83b9889192afe773f34913a7644c5906e9f275aba53598deb8c13f9ca1c : console 
 sqlx 9b0393b7056b3f4276533b487d99b187f98b975a1a4baa021ba0c2581d1e3615 : Ctx : le compte de la session, avec organisation_id, org_admin et organisation fermée (C5)
 sqlx 9b0f8c6ef0fabb77d6cf57e3565ab1250d08fefcb963efc0e121dcab7b01c487 : jetons d'API : AND u.organisation_id IS NULL (C1)
 sqlx 9cb74651c1af8f3d9c1bba8699ed080e8b12bbabcd0b8879ce8c37d127f6d3f4 : organisation du compte lui-même (organisations::du_compte)
-sqlx a2c9ac302ae0af67439ec1ef85bd18edd44722faf94ea2c9898756edfb487183 : membres d'un espace : même organisation que le propriétaire (déclencheurs 0052)
 sqlx a366ada8530c86b6fc740714129a5accef68f9337638f5eb358980328ba08c65 : le compte supprimé lui-même
 sqlx a9a3ff2ddb828ef39b9b85993f2a506cdac317965672287f7a45801ea2e128b1 : administrateur d'installation (jamais un compte d'école)
 sqlx aaf6bbb5360ff12fc144347e5564afd490ad6e3002712d7eb76419851c181ff1 : outils du compte lui-même ; les réservés sont retirés à un compte d'organisation (B2)
-sqlx ad93e53a1b5ad7d14365e7200c4e77bbe12d43fb35db6f0296f2a07845997e5c : propriétaire d'un espace auquel le compte a accès : même organisation (déclencheurs 0052)
 sqlx afa6da03c3f0f31edd39dba2c114ce4e4dd3b80b014745af0d1e06dc5a1bcebc : réglage de notification du compte notifié (invité ou membre : même organisation)
 sqlx b7831524cb4e52f2970f12032e90bab3c53effb879bf95592e52372ca8e857b0 : le compte connecté lui-même
 sqlx ba45a591f3b5acde36bef2dbe1e65ba9bb2fcf1b0b87828565ac86669316c0a7 : allowed-emails from-env : refusé s'il existe des comptes d'organisation (R5)
 sqlx c17fd85c018638ecdcf0b374f50cf2160f36b080cbac9576b8ceb7d9456bf5b8 : console dashu quota et page Instance (Rémi) : voit tous les comptes, écoles comprises
 sqlx c7c84f724c389532e45db2fa7f5be8afb177cf9b861888a7123a4ec379642ee8 : place utilisée par le compte lui-même
 sqlx c8946c3cb73d2a3ff6340508258400ce6b13e89d47a0e79d2f641b8af7334b25 : suppression du compte lui-même, ou fermeture d'organisation par la console
-sqlx c918fee353e1de197814afe023388d7cff8f492ac497d1345ccac4bbd434f629 : invitations d'un espace : même organisation que le propriétaire (space_invitations_meme_org)
 sqlx cef59aa3daa17f4ee4538c6332d89d4893cd083456d2d051122dcdbc08e18fa3 : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
 sqlx d02c3ac568f2db0bf9139f339916c29e3d9133002ba8ba77e959a1b67fe5ab59 : console dashu tools (Rémi)
 sqlx d446aa04c0b3ffe18b1dd6f48241879ae3a3432c03afd8df84db0bc81ab834f6 : connexion Google par l'adresse (refusée à un compte d'organisation, C3) et console dashu tools grant (refusé, B2)
@@ -83,3 +78,6 @@ dynamique src/organisations.rs 4 : l'invariant CROISEMENTS lui-même ; console m
 dynamique src/push/quota.rs 3 : push_sent filtré par user_id
 dynamique src/trash/mod.rs 1 : corbeille : restauration dans un espace déjà vérifié
 dynamique src/auth/microsoft.rs 13 : connexion Microsoft : le compte du couple (tid, oid) (refusé s'il n'est pas de l'école du jeton), existence d'une adresse (booléen), le compte de la session (liaison, Réglages, Microsoft seul), création dans l'organisation du flux (plafond sous verrou) ; organisations et domaines d'une seule école ; l'école d'un locataire et l'existence d'une école liée (table organisations seulement)
+dynamique src/noms.rs 11 : noms d'utilisateur : recherche et invitation par nom bornées à l'organisation de qui cherche (organisation_id IS ?), comptes trouvables seulement, 60 recherches par heure, seul le nom d'utilisateur est rendu (jamais l'adresse) ; création, changement et réglage du compte lui-même
+dynamique src/settings/mod.rs 2 : invitation reçue : prénom, nom et nom d'utilisateur de l'invitant (même organisation, déclencheurs 0052), jamais son adresse ; « Partagé par » : le propriétaire d'un espace auquel le compte a accès, même organisation
+dynamique src/spaces/mod.rs 3 : page Membres et API : propriétaire, membres et invitations d'un espace auquel le compte a accès (même organisation, déclencheurs 0052) ; l'adresse n'est lue que pour la rendre à la personne elle-même

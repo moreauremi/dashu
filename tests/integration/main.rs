@@ -50,6 +50,7 @@ mod microsoft;
 mod modeles_notes;
 mod modules_acces;
 mod modules_compte;
+mod noms_utilisateur;
 mod notes;
 mod notes_chiffrees;
 mod notes_direct;

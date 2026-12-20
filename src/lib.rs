@@ -21,6 +21,7 @@ pub mod instance;
 pub mod journal;
 pub mod mcp;
 pub mod memoire;
+pub mod noms;
 pub mod notes;
 pub mod oauth;
 pub mod onelife;
@@ -657,6 +658,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/settings/modules/{id}", post(settings::modules::set))
         .route("/settings/theme", post(settings::set_theme))
         .route("/settings/profile", post(settings::profile::save_profile))
+        .route(
+            "/settings/profil/nom",
+            post(settings::profile::save_username),
+        )
+        .route(
+            "/settings/profil/trouvable",
+            post(settings::profile::save_findable),
+        )
         .route("/settings/avatar", post(settings::profile::upload_avatar))
         .route(
             "/settings/avatar/delete",
@@ -772,6 +781,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/settings/moment", post(settings::set_moment))
         .route("/settings/spaces/{id}/members", get(spaces::members_page))
         .route("/settings/spaces/{id}/invitations", post(spaces::invite))
+        .route("/settings/spaces/{id}/chercher", get(spaces::search))
         .route(
             "/settings/spaces/{id}/invitations/{inv}/cancel",
             post(spaces::cancel_invitation),

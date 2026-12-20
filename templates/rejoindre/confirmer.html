@@ -13,6 +13,11 @@
       <input type="hidden" name="t" value="{{ jeton }}">
       <p class="muted setup-hint">Compte : <strong>{{ email }}</strong></p>
       <label class="field">
+        <span class="field-label">Nom d'utilisateur</span>
+        <input type="text" name="username" value="{{ username }}" minlength="3" maxlength="25" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="username-hint">
+        <span id="username-hint" class="hint">{{ crate::noms::AIDE }} Tes camarades t'invitent avec ce nom, sans voir ton adresse.</span>
+      </label>
+      <label class="field">
         <span class="field-label">Mot de passe (12 caractères au moins)</span>
         <input type="password" name="password" autocomplete="new-password" minlength="12" required autofocus>
       </label>

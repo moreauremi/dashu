@@ -1275,3 +1275,15 @@ async fn microsoft_seul_refuse_sans_configuration() {
     assert!(ok, "{err}");
     assert!(out.contains("de nouveau acceptés"), "{out}");
 }
+
+#[tokio::test]
+async fn le_nom_d_utilisateur_vient_de_l_adresse_a_la_creation_par_microsoft() {
+    let p = pilote().await;
+    inscrire(&p, "oid-nom", "jean.martin@ecole-a.test").await;
+    let nom: Option<String> =
+        sqlx::query_scalar("SELECT username FROM users WHERE email = 'jean.martin@ecole-a.test'")
+            .fetch_one(&p.app.state.db)
+            .await
+            .unwrap();
+    assert_eq!(nom.as_deref(), Some("jean.martin"));
+}

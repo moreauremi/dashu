@@ -66,6 +66,8 @@ struct ConfirmerPage<'a> {
     ecole: &'a str,
     email: &'a str,
     jeton: &'a str,
+    /// Nom d'utilisateur proposé, ou celui qui vient d'être saisi.
+    username: &'a str,
     error: Option<&'a str>,
 }
 
@@ -251,6 +253,7 @@ pub async fn confirmer_page(
 ) -> AppResult<Response> {
     let (email, _, ecole) = jeton_valable(&state, &query.t, time::now()).await?;
     let csrf = crate::auth::csrf_anonyme(&session).await?;
+    let username = crate::noms::proposer(&state.db, &email).await?;
     Ok(prive(
         StatusCode::OK,
         web::html(ConfirmerPage {
@@ -258,6 +261,7 @@ pub async fn confirmer_page(
             ecole: &ecole,
             email: &email,
             jeton: &query.t,
+            username: &username,
             error: None,
         }),
     ))
@@ -268,6 +272,9 @@ pub struct ConfirmerForm {
     t: String,
     password: String,
     password2: String,
+    /// Nom d'utilisateur ; vide : celui qu'on propose d'après l'adresse.
+    #[serde(default)]
+    username: String,
     /// Cases à cocher : présentes (« on ») seulement si cochées.
     adulte: Option<String>,
     cgu: Option<String>,
@@ -297,12 +304,15 @@ pub async fn confirmer(
             "Les inscriptions ne sont pas ouvertes sur ce serveur.".into(),
         ));
     }
+    let nom = crate::noms::a_la_creation(&state.db, &form.username, &email).await?;
     let erreur = if form.adulte.is_none() || form.cgu.is_none() {
         Some("Coche les deux cases pour continuer.")
     } else if form.password.chars().count() < password::MIN_LENGTH {
         Some("Le mot de passe doit faire au moins 12 caractères.")
     } else if form.password != form.password2 {
         Some("Les deux mots de passe ne correspondent pas.")
+    } else if let Err(refus) = nom {
+        Some(refus)
     } else {
         None
     };
@@ -316,11 +326,13 @@ pub async fn confirmer(
                 ecole: &ecole,
                 email: &email,
                 jeton: &form.t,
+                username: &form.username,
                 error: Some(error),
             }),
         ));
     }
     let hash = password::hash(form.password).await?;
+    let nom = nom.expect("un refus du nom a déjà renvoyé la page");
 
     let mut tx = state.db.begin().await?;
     // Écriture d'abord : la transaction prend le verrou tout de suite, deux
@@ -366,6 +378,22 @@ pub async fn confirmer(
         }
         Err(error) => return Err(error.into()),
     };
+    // Pris à l'instant par un autre compte : la transaction s'annule, le jeton
+    // reste valable et la personne en choisit un autre.
+    if !crate::noms::poser_a_la_creation(&mut *tx, user, &nom).await? {
+        let csrf = crate::auth::csrf_anonyme(&session).await?;
+        return Ok(prive(
+            StatusCode::BAD_REQUEST,
+            web::html(ConfirmerPage {
+                csrf: &csrf,
+                ecole: &ecole,
+                email: &email,
+                jeton: &form.t,
+                username: &form.username,
+                error: Some(crate::noms::REFUS),
+            }),
+        ));
+    }
     crate::files::quota::write_cap(
         &mut tx,
         user,

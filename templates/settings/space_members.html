@@ -10,13 +10,13 @@
     <ul class="space-list" role="list">
       <li class="space-archived-row">
         <span class="space-name">{{ owner.name }}</span>
-        {% if owner.name != owner.email %}<span class="muted">{{ owner.email }}</span>{% endif %}
+        {% if let Some(nom) = owner.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = owner.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
         <span class="space-tag">propriétaire</span>
       </li>
       {% for member in members %}
       <li class="space-archived-row">
         <span class="space-name">{{ member.name }}</span>
-        {% if member.name != member.email %}<span class="muted">{{ member.email }}</span>{% endif %}
+        {% if let Some(nom) = member.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = member.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
         {% if space.mine %}
         <form method="post" action="/settings/spaces/{{ space.id }}/members/{{ member.id }}/remove" hx-confirm="Retirer {{ member.name }} de « {{ space.name }} » ? Son accès est coupé ; ce que cette personne a créé reste dans l'espace.">
           <button class="btn btn-danger-outline" type="submit">Retirer</button>
@@ -34,7 +34,7 @@
       {% for (inv, person) in pending %}
       <li class="space-archived-row">
         <span class="space-name">{{ person.name }}</span>
-        {% if person.name != person.email %}<span class="muted">{{ person.email }}</span>{% endif %}
+        {% if let Some(nom) = person.arobase() %}<span class="muted">{{ nom }}</span>{% endif %}{% if let Some(email) = person.adresse() %}<span class="muted">{{ email }}</span>{% endif %}
         <form method="post" action="/settings/spaces/{{ space.id }}/invitations/{{ inv }}/cancel">
           <button class="btn" type="submit">Annuler</button>
         </form>
@@ -46,11 +46,13 @@
     <form class="stack form-narrow" method="post" action="/settings/spaces/{{ space.id }}/invitations">
       <label class="field">
         <span class="field-label">Inviter quelqu'un</span>
-        <input type="email" name="email" required autocomplete="off" spellcheck="false" placeholder="adresse@exemple.fr" aria-describedby="invite-hint">
-        <span id="invite-hint" class="hint">La personne doit déjà s'être connectée une fois. Elle accepte l'invitation depuis ses réglages.</span>
+        <input type="text" name="membre" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="@nom ou adresse@exemple.fr" aria-describedby="invite-hint"
+               hx-get="/settings/spaces/{{ space.id }}/chercher" hx-trigger="input changed delay:300ms" hx-target="#invite-results" hx-swap="innerHTML">
+        <span id="invite-hint" class="hint">Tape le nom d'utilisateur de la personne (3 signes au moins) ou son adresse. Elle doit déjà s'être connectée une fois, et accepte l'invitation depuis ses réglages.</span>
       </label>
       <div><button class="btn btn-primary" type="submit">Inviter</button></div>
     </form>
+    <div id="invite-results" aria-live="polite"></div>
     {% else %}
     <form method="post" action="/settings/spaces/{{ space.id }}/leave" hx-confirm="Quitter « {{ space.name }} » ? Tu n'y auras plus accès ; ce que tu y as créé reste dans l'espace.">
       <button class="btn btn-danger-outline" type="submit">Quitter l'espace</button>

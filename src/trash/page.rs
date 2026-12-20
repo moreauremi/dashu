@@ -14,7 +14,7 @@ use sqlx::SqlitePool;
 use super::Kind;
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
-use crate::spaces::person_name;
+use crate::spaces::nom_vu_par_un_autre;
 use crate::time;
 use crate::web::{self, AppError, AppResult, local_path, see_other};
 
@@ -125,10 +125,10 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
         };
         let who = match (row.by, row.email) {
             (Some(by), _) if by == user => "toi".to_string(),
-            (_, Some(email)) => person_name(
+            (_, Some(_)) => nom_vu_par_un_autre(
                 row.first_name.as_deref().unwrap_or(""),
                 row.last_name.as_deref().unwrap_or(""),
-                &email,
+                None,
             ),
             _ => "un compte supprimé".to_string(),
         };
