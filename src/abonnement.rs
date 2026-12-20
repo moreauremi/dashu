@@ -161,6 +161,40 @@ pub async fn niveau(db: impl SqliteExecutor<'_>, user: i64) -> sqlx::Result<Nive
     Ok(code.as_deref().map_or(Niveau::Basic, Niveau::du_code))
 }
 
+/// Clé de `instance_settings` : l'octroi des comptes d'avant est fait.
+const OCTROI_FAIT: &str = "paiement_api_octroye";
+
+/// Au premier démarrage paiement allumé (une seule fois, mémorisé) : les
+/// comptes personnels existants sans essai gardent le connecteur et l'API
+/// (`dashu tools grant <email> api`). Les comptes créés ensuite sont Basic
+/// tant qu'ils ne sont pas abonnés. Rend le nombre de comptes autorisés.
+pub async fn octroi_premier_allumage(db: &SqlitePool) -> sqlx::Result<u64> {
+    let now = time::now();
+    let mut tx = db.begin().await?;
+    let premier = sqlx::query(
+        "INSERT OR IGNORE INTO instance_settings (key, value, updated_at) VALUES (?, '1', ?)",
+    )
+    .bind(OCTROI_FAIT)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !premier {
+        return Ok(0);
+    }
+    let n = sqlx::query(
+        "INSERT OR IGNORE INTO tool_grants (user_id, tool, granted_at)
+         SELECT id, 'api', ? FROM users WHERE organisation_id IS NULL AND essai_jusqu_au IS NULL",
+    )
+    .bind(now)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
+    Ok(n)
+}
+
 /// 404 sans [`api_permise`].
 pub async fn exiger_api(state: &AppState, user: i64) -> AppResult<()> {
     match api_permise(state, user).await? {
@@ -172,7 +206,7 @@ pub async fn exiger_api(state: &AppState, user: i64) -> AppResult<()> {
 /// Connecteur Claude et API (jetons, MCP, Réglages › Connexions). Jamais un
 /// compte d'école. Paiement éteint (serveur de la maison) : rien ne change,
 /// tout compte personnel l'a. Paiement allumé : l'administrateur, un compte
-/// autorisé à la main (`dashu tools grant api`, posé par la migration 0061
+/// autorisé à la main (`dashu tools grant api`, posé au premier démarrage paiement allumé
 /// pour les comptes d'avant), ou un abonné Premium ou Ultra.
 pub async fn api_permise(state: &AppState, user: i64) -> sqlx::Result<bool> {
     let paiement = state.config.stripe.is_some();
@@ -291,15 +325,17 @@ pub struct Ligne {
     pub paiement_refuse_le: Option<i64>,
     pub abonnement: Option<String>,
     pub debut: Option<i64>,
+    /// Rétractation déjà remboursée (centimes) : reste la résiliation.
+    pub rembourse: Option<i64>,
 }
 
 impl Ligne {
     /// « Me rétracter » : abonnement actif, commencé il y a moins de
-    /// [`RETRACTATION`] secondes.
+    /// [`RETRACTATION`] secondes, ou déjà remboursé et pas encore arrêté.
     pub fn retractable(&self, now: i64) -> bool {
         actif(&self.statut)
             && self.abonnement.is_some()
-            && self.debut.is_some_and(|d| now - d < RETRACTATION)
+            && (self.rembourse.is_some() || self.debut.is_some_and(|d| now - d < RETRACTATION))
     }
 }
 
@@ -313,12 +349,13 @@ type LigneBrute = (
     Option<i64>,
     Option<String>,
     Option<i64>,
+    Option<i64>,
 );
 
 pub async fn lire(db: &SqlitePool, user: i64) -> sqlx::Result<Ligne> {
     let row: Option<LigneBrute> = sqlx::query_as(
         "SELECT client_stripe, statut, prix, fin_periode, resilie_fin_periode, termine_le,
-                paiement_refuse_le, abonnement_stripe, debut
+                paiement_refuse_le, abonnement_stripe, debut, retractation_rembourse
            FROM abonnements WHERE compte_id = ?",
     )
     .bind(user)
@@ -329,7 +366,18 @@ pub async fn lire(db: &SqlitePool, user: i64) -> sqlx::Result<Ligne> {
             statut: "aucun".into(),
             ..Ligne::default()
         },
-        |(client, statut, prix, fin_periode, resilie, termine_le, refuse, abonnement, debut)| {
+        |(
+            client,
+            statut,
+            prix,
+            fin_periode,
+            resilie,
+            termine_le,
+            refuse,
+            abonnement,
+            debut,
+            rembourse,
+        )| {
             Ligne {
                 client: Some(client),
                 statut,
@@ -340,12 +388,13 @@ pub async fn lire(db: &SqlitePool, user: i64) -> sqlx::Result<Ligne> {
                 paiement_refuse_le: refuse,
                 abonnement,
                 debut,
+                rembourse,
             }
         },
     ))
 }
 
-/// Le palier d'un prix Stripe, s'il est l'un des six configurés.
+/// Le palier d'un prix Stripe, s'il est l'un des quatre configurés.
 fn palier_du_prix(stripe: &StripeConfig, prix: &str) -> Option<&'static Palier> {
     stripe
         .prix
@@ -450,8 +499,8 @@ pub async fn webhook(State(state): State<AppState>, headers: HeaderMap, corps: B
     match traiter(&state, stripe, &evenement).await {
         Ok(()) => StatusCode::OK.into_response(),
         // Stripe renverra l'événement : rien n'a été enregistré.
-        Err(error) => {
-            tracing::error!(%error, id = %evenement.id, genre = %evenement.genre, "webhook Stripe");
+        Err(_) => {
+            tracing::error!("webhook Stripe : échec du traitement, Stripe le renverra");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
@@ -466,7 +515,7 @@ async fn traiter(state: &AppState, stripe: &StripeConfig, e: &Evenement) -> anyh
         .fetch_optional(&state.db)
         .await?;
     if deja.is_some() {
-        tracing::info!(id = %e.id, "événement Stripe déjà traité");
+        tracing::info!("événement Stripe déjà traité");
         return Ok(());
     }
     let reel = if e.genre.starts_with("customer.subscription.") {
@@ -614,6 +663,8 @@ async fn abonnement_change(
            -- Un nouvel abonnement a de nouveau droit à sa rétractation.
            retracte_le = CASE WHEN excluded.abonnement_stripe IS abonnement_stripe
                               THEN retracte_le END,
+           retractation_rembourse = CASE WHEN excluded.abonnement_stripe IS abonnement_stripe
+                                         THEN retractation_rembourse END,
            abonnement_stripe = excluded.abonnement_stripe,
            statut = excluded.statut,
            prix = excluded.prix,
@@ -643,7 +694,7 @@ async fn abonnement_change(
         match palier {
             Some(palier) => Some(palier.octets()),
             None => {
-                tracing::warn!(compte, "prix Stripe inconnu : quota inchangé");
+                tracing::warn!("prix Stripe inconnu : quota inchangé");
                 return Ok(());
             }
         }
@@ -666,35 +717,84 @@ async fn abonnement_change(
 
 /// Avant toute suppression de compte (par lui, par l'administrateur, à la
 /// fermeture d'une organisation) : son abonnement actif est arrêté chez
-/// Stripe, sinon il serait encore prélevé. Si Stripe ne répond pas, la
-/// suppression est refusée.
+/// Stripe, puis son client Stripe supprimé (carte et adresse ne restent
+/// pas). Stripe en échec : la suppression est refusée. Paiement éteint : la
+/// suppression continue (droit à l'effacement) et les identifiants Stripe
+/// vont dans `stripe_orphelins`, à traiter à la main
+/// (`dashu abonnement orphelins`).
 pub async fn arreter_avant_suppression(state: &AppState, user: i64) -> AppResult<()> {
     let ligne = lire(&state.db, user).await?;
-    let (true, Some(sub)) = (actif(&ligne.statut), ligne.abonnement.as_deref()) else {
+    let Some(client) = ligne.client.as_deref() else {
         return Ok(());
     };
-    let refus = || {
+    let sub = ligne.abonnement.as_deref().filter(|_| actif(&ligne.statut));
+    let Some(stripe) = &state.config.stripe else {
+        sqlx::query(
+            "INSERT INTO stripe_orphelins (abonnement_stripe, client_stripe, note_le) VALUES (?, ?, ?)",
+        )
+        .bind(sub)
+        .bind(client)
+        .bind(time::now())
+        .execute(&state.db)
+        .await?;
+        tracing::warn!(
+            "compte supprimé, paiement éteint : son client Stripe est à supprimer à la main (dashu abonnement orphelins)"
+        );
+        return Ok(());
+    };
+    let refus = |_: AppError| {
         AppError::Unavailable(
             "L'abonnement du compte n'a pas pu être arrêté chez Stripe : rien n'a été supprimé. Réessaie dans quelques minutes.".into(),
         )
     };
-    let stripe = state.config.stripe.as_ref().ok_or_else(refus)?;
-    let cle = format!("suppression-{sub}");
+    if let Some(sub) = sub {
+        api(
+            state,
+            stripe,
+            reqwest::Method::DELETE,
+            &format!("/v1/subscriptions/{sub}"),
+            &[],
+            Some(&format!("suppression-{sub}")),
+        )
+        .await
+        .map_err(refus)?;
+    }
     api(
         state,
         stripe,
         reqwest::Method::DELETE,
-        &format!("/v1/subscriptions/{sub}"),
+        &format!("/v1/customers/{client}"),
         &[],
-        Some(&cle),
+        Some(&format!("suppression-{client}")),
     )
     .await
-    .map_err(|_| refus())?;
-    tracing::info!(
-        compte = user,
-        "abonnement arrêté avant la suppression du compte"
-    );
+    .map_err(refus)?;
+    tracing::info!("client Stripe supprimé avant la suppression du compte");
     Ok(())
+}
+
+/// `dashu abonnement orphelins` : les identifiants Stripe laissés par une
+/// suppression de compte paiement éteint, à résilier et supprimer à la main
+/// dans Stripe.
+pub async fn orphelins(db: &SqlitePool) -> anyhow::Result<String> {
+    let lignes: Vec<(Option<String>, String)> = sqlx::query_as(
+        "SELECT abonnement_stripe, client_stripe FROM stripe_orphelins ORDER BY note_le",
+    )
+    .fetch_all(db)
+    .await?;
+    if lignes.is_empty() {
+        return Ok("Aucun abonnement orphelin.\n".into());
+    }
+    let mut texte = String::from(
+        "À faire dans Stripe (Clients) : résilier l'abonnement, puis supprimer le client.\n",
+    );
+    for (sub, client) in lignes {
+        texte.push_str(&format!(
+            "{client}  abonnement : {}\n",
+            sub.as_deref().unwrap_or("aucun actif")
+        ));
+    }
+    Ok(texte)
 }
 
 // ---------------------------------------------------------------------
@@ -846,14 +946,14 @@ async fn api(
         .timeout(std::time::Duration::from_secs(20))
         .send()
         .await
-        .map_err(|error| {
-            tracing::warn!(%error, chemin, "Stripe injoignable");
+        .map_err(|_| {
+            tracing::warn!("Stripe injoignable");
             indisponible()
         })?;
     let statut = reponse.status();
     let json: serde_json::Value = reponse.json().await.unwrap_or_default();
     if !statut.is_success() {
-        tracing::warn!(%statut, chemin, erreur = %json["error"]["message"], "Stripe a refusé");
+        tracing::warn!("Stripe a refusé la requête");
         return Err(indisponible());
     }
     Ok(json)
@@ -867,66 +967,86 @@ fn indisponible() -> AppError {
 
 /// `POST /settings/abonnement/retracter` : rétractation dans les 14 jours
 /// (distincte de la résiliation du portail). Rembourse au prorata la
-/// dernière facture payée, puis coupe l'abonnement tout de suite. Un double
-/// clic ne rembourse qu'une fois : verrou en base (`retracte_le`) et clés
-/// d'idempotence chez Stripe.
+/// dernière facture payée, puis coupe l'abonnement tout de suite. Un seul
+/// remboursement, même en double clic : verrou en base (`retracte_le`), clé
+/// d'idempotence chez Stripe, et le montant remboursé gardé
+/// (`retractation_rembourse`) : si la résiliation échoue ensuite, un nouvel
+/// essai ne refait qu'elle.
 pub async fn retracter(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     let stripe = exiger(&state, &ctx).await?;
     let now = time::now();
-    let ligne = lire(&state.db, ctx.user.id).await?;
-    let pris = ligne.retractable(now)
-        && sqlx::query(
-            "UPDATE abonnements SET retracte_le = ? WHERE compte_id = ? AND retracte_le IS NULL",
-        )
-        .bind(now)
-        .bind(ctx.user.id)
-        .execute(&state.db)
-        .await?
-        .rows_affected()
-            == 1;
-    let (true, Some(sub), Some(debut)) = (pris, &ligne.abonnement, ligne.debut) else {
+    let compte = ctx.user.id;
+    let ligne = lire(&state.db, compte).await?;
+    let (true, Some(sub), Some(debut)) = (ligne.retractable(now), &ligne.abonnement, ligne.debut)
+    else {
         ctx.flash_error(
             "Le délai de rétractation de 14 jours est passé, ou rien n'est à rétracter.",
         )
         .await?;
         return Ok(see_other("/settings/abonnement"));
     };
-    match rembourser_et_arreter(
-        &state,
-        stripe,
-        ctx.user.id,
-        sub,
-        debut,
-        ligne.fin_periode,
-        now,
-    )
-    .await
-    {
-        Ok(rembourse) => {
-            tracing::info!(compte = ctx.user.id, rembourse, "rétractation");
-            ctx.flash_ok(format!(
-                "Rétractation faite : {} remboursés sur ta carte, abonnement arrêté.",
-                euros(rembourse)
-            ))
-            .await?;
+    let rembourse = match ligne.rembourse {
+        Some(fait) => fait,
+        None => {
+            let pris = sqlx::query(
+                "UPDATE abonnements SET retracte_le = ? WHERE compte_id = ? AND retracte_le IS NULL",
+            )
+            .bind(now)
+            .bind(compte)
+            .execute(&state.db)
+            .await?
+            .rows_affected()
+                == 1;
+            if !pris {
+                ctx.flash_error("Ta rétractation est déjà en cours.")
+                    .await?;
+                return Ok(see_other("/settings/abonnement"));
+            }
+            match rembourser(&state, stripe, sub, debut, ligne.fin_periode, now).await {
+                Ok(montant) => {
+                    // Remboursé : le verrou ne retombe plus jamais.
+                    sqlx::query(
+                        "UPDATE abonnements SET retractation_rembourse = ? WHERE compte_id = ?",
+                    )
+                    .bind(montant)
+                    .bind(compte)
+                    .execute(&state.db)
+                    .await?;
+                    montant
+                }
+                Err(error) => {
+                    // Rien n'est remboursé : le verrou tombe, un nouvel essai reprend.
+                    sqlx::query("UPDATE abonnements SET retracte_le = NULL WHERE compte_id = ?")
+                        .bind(compte)
+                        .execute(&state.db)
+                        .await?;
+                    return Err(error);
+                }
+            }
         }
-        Err(error) => {
-            // Le verrou tombe : un nouvel essai reprend (les clés
-            // d'idempotence évitent un second remboursement chez Stripe).
-            sqlx::query("UPDATE abonnements SET retracte_le = NULL WHERE compte_id = ?")
-                .bind(ctx.user.id)
-                .execute(&state.db)
-                .await?;
-            return Err(error);
-        }
+    };
+    if arreter(&state, stripe, compte, sub, now).await.is_err() {
+        tracing::warn!("rétractation remboursée, résiliation à refaire");
+        ctx.flash_error(format!(
+            "Remboursement fait ({}), mais l'abonnement n'a pas pu être arrêté : clique de nouveau sur « Me rétracter » dans quelques minutes.",
+            euros(rembourse)
+        ))
+        .await?;
+        return Ok(see_other("/settings/abonnement"));
     }
+    tracing::info!("rétractation faite");
+    ctx.flash_ok(format!(
+        "Rétractation faite : {} remboursés sur ta carte, abonnement arrêté.",
+        euros(rembourse)
+    ))
+    .await?;
     Ok(see_other("/settings/abonnement"))
 }
 
-async fn rembourser_et_arreter(
+/// Le remboursement au prorata de la dernière facture payée : son montant.
+async fn rembourser(
     state: &AppState,
     stripe: &StripeConfig,
-    compte: i64,
     sub: &str,
     debut: i64,
     fin_periode: Option<i64>,
@@ -950,7 +1070,7 @@ async fn rembourser_et_arreter(
     let rembourse = prorata(paye, debut, fin_periode.unwrap_or(debut), now);
     if rembourse > 0 {
         let Some(paiement) = paiement else {
-            tracing::warn!(compte, "rétractation : paiement introuvable");
+            tracing::warn!("rétractation : paiement introuvable");
             return Err(indisponible());
         };
         let montant = rembourse.to_string();
@@ -969,6 +1089,18 @@ async fn rembourser_et_arreter(
         )
         .await?;
     }
+    Ok(rembourse)
+}
+
+/// Coupe l'abonnement tout de suite chez Stripe, puis ici (le webhook
+/// `customer.subscription.deleted` suivra ; la page le montre déjà).
+async fn arreter(
+    state: &AppState,
+    stripe: &StripeConfig,
+    compte: i64,
+    sub: &str,
+    now: i64,
+) -> AppResult<()> {
     api(
         state,
         stripe,
@@ -978,8 +1110,6 @@ async fn rembourser_et_arreter(
         Some(&format!("retractation-resiliation-{sub}")),
     )
     .await?;
-    // Le webhook `customer.subscription.deleted` suivra ; l'état change
-    // déjà ici pour que la page le montre.
     sqlx::query(
         "UPDATE abonnements SET statut = 'canceled', termine_le = ?1, maj_le = ?1
           WHERE compte_id = ?2",
@@ -988,7 +1118,7 @@ async fn rembourser_et_arreter(
     .bind(compte)
     .execute(&state.db)
     .await?;
-    Ok(rembourse)
+    Ok(())
 }
 
 /// « 3,25 € » pour 325 centimes.
@@ -1073,15 +1203,19 @@ impl Carte {
 // ---------------------------------------------------------------------
 
 pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
-    let ["etat", email] = args else {
-        anyhow::bail!("usage : dashu abonnement etat <email>");
-    };
+    let usage = "usage : dashu abonnement etat <email> | dashu abonnement orphelins";
+    if !matches!(args, ["etat", _] | ["orphelins"]) {
+        anyhow::bail!(usage);
+    }
     let env = crate::config::Env::load();
     let url = env
         .get("DATABASE_URL")
         .unwrap_or_else(|| "sqlite://dashu.db".into());
     let db = crate::db::connect(&url).await?;
-    let texte = etat(&db, email).await;
+    let texte = match args {
+        ["etat", email] => etat(&db, email).await,
+        _ => orphelins(&db).await,
+    };
     db.close().await;
     print!("{}", texte?);
     Ok(())

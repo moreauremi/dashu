@@ -107,6 +107,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
   dashu organisation premium <numéro> on|off   options Premium de l'école (avenant)
   dashu abonnement etat <email>   abonnement Stripe d'un compte (support)
+  dashu abonnement orphelins     abonnements Stripe de comptes supprimés paiement éteint, à résilier à la main
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)

@@ -747,6 +747,15 @@ impl Config {
         }
         let stored = crate::instance::load(&db, &session_secret).await?;
         let config = Self::build(env, database_url, session_secret, stored)?;
+        if config.stripe.is_some() {
+            let n = crate::abonnement::octroi_premier_allumage(&db).await?;
+            if n > 0 {
+                tracing::info!(
+                    n,
+                    "paiement allumé : connecteur gardé par les comptes d'avant"
+                );
+            }
+        }
         Ok((config, db))
     }
 

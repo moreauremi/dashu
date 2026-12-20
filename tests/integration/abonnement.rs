@@ -644,18 +644,25 @@ async fn suppression_arrete_l_abonnement_et_le_numero_reutilise_ne_recoit_rien()
         .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
         .await;
     assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
-    let appels = recu.lock().unwrap().clone();
-    assert_eq!(appels.len(), 2, "{appels:?}");
-    for (methode, chemin, _, cle) in &appels {
-        assert_eq!(
-            (methode, chemin.as_str(), cle.as_deref()),
-            (
-                &Method::DELETE,
-                "/v1/subscriptions/sub_1",
-                Some("suppression-sub_1")
-            )
-        );
-    }
+    // L'abonnement arrêté (deux fois : le refus, puis l'essai), puis le
+    // client Stripe supprimé : carte et adresse ne restent pas chez Stripe.
+    let appels: Vec<_> = recu
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(m, c, _, k)| (m.clone(), c.clone(), k.clone()))
+        .collect();
+    let sub = (
+        Method::DELETE,
+        "/v1/subscriptions/sub_1".to_string(),
+        Some("suppression-sub_1".to_string()),
+    );
+    let client = (
+        Method::DELETE,
+        "/v1/customers/cus_1".to_string(),
+        Some("suppression-cus_1".to_string()),
+    );
+    assert_eq!(appels, [sub.clone(), sub, client]);
     // SQLite redonne le même numéro à un nouveau compte : les événements de
     // l'ancien abonnement (jeton, client) ne le touchent pas.
     app.add_user("carol@example.test").await;
@@ -990,5 +997,129 @@ async fn paiement_eteint_droits_inchanges() {
             .await
             .body
             .contains("is-premium")
+    );
+}
+
+/// Rétractation : remboursement fait, arrêt en échec, nouvel essai. Le
+/// remboursement n'est demandé qu'une fois ; le second essai ne refait que
+/// l'arrêt, même hors des 14 jours.
+#[tokio::test]
+async fn retractation_rembourse_une_fois_puis_ne_refait_que_l_arret() {
+    let (app, recu) = banc().await;
+    let id = app.user_id(ALICE).await;
+    demande(&app, id).await;
+    let mut objet = abonnement(id, "active", "price_pm", dashu::time::now() - 2 * JOUR);
+    objet["refuser"] = json!(true);
+    assert_eq!(
+        evenement(
+            &app,
+            "evt_1",
+            "customer.subscription.created",
+            objet.clone()
+        )
+        .await,
+        StatusCode::OK
+    );
+    let mut alice = app.logged_in(ALICE).await;
+    alice.post("/settings/abonnement/retracter", &[]).await;
+    assert_eq!(statut(&app, id).await.as_deref(), Some("active"));
+    let page = alice.get("/settings/abonnement").await.body;
+    assert!(page.contains("Me rétracter"), "{page}");
+
+    // Plus tard (le délai de 14 jours est même passé), Stripe répond.
+    sqlx::query("UPDATE abonnements SET debut = debut - 20 * 86400 WHERE compte_id = ?")
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    objet["refuser"] = json!(false);
+    chez_stripe(&app, &objet).await;
+    alice.post("/settings/abonnement/retracter", &[]).await;
+    assert_eq!(statut(&app, id).await.as_deref(), Some("canceled"));
+    let chemins: Vec<String> = recu
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(m, c, _, _)| format!("{m} {c}"))
+        .collect();
+    let remboursements = chemins.iter().filter(|c| c.contains("/v1/refunds")).count();
+    let factures = chemins
+        .iter()
+        .filter(|c| c.contains("/v1/invoices"))
+        .count();
+    let arrets = chemins
+        .iter()
+        .filter(|c| *c == "DELETE /v1/subscriptions/sub_1")
+        .count();
+    assert_eq!((factures, remboursements, arrets), (1, 1, 2), "{chemins:?}");
+    // Arrêté : plus rien à rétracter.
+    alice.post("/settings/abonnement/retracter", &[]).await;
+    assert_eq!(recu.lock().unwrap().len(), 4);
+}
+
+/// Paiement éteint avec un abonnement encore actif : la suppression du
+/// compte n'est pas bloquée (droit à l'effacement), et les identifiants
+/// Stripe restent listés pour Rémi.
+#[tokio::test]
+async fn paiement_eteint_suppression_permise_et_orphelin_liste() {
+    let app = TestApp::new().await;
+    let id = app.user_id(BOB).await;
+    assert_eq!(
+        dashu::abonnement::orphelins(&app.state.db).await.unwrap(),
+        "Aucun abonnement orphelin.\n"
+    );
+    sqlx::query(
+        "INSERT INTO abonnements (compte_id, client_stripe, abonnement_stripe, statut, maj_le)
+         VALUES (?, 'cus_9', 'sub_9', 'active', 0)",
+    )
+    .bind(id)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let mut bob = app.logged_in(BOB).await;
+    let fait = bob
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(fait.location(), "/login?compte=supprime", "{}", fait.body);
+    let liste = dashu::abonnement::orphelins(&app.state.db).await.unwrap();
+    assert!(liste.contains("cus_9  abonnement : sub_9"), "{liste}");
+    assert!(!liste.contains(BOB), "{liste}");
+}
+
+/// Le premier démarrage paiement allumé autorise les comptes personnels
+/// d'avant (sans essai) au connecteur, une seule fois.
+#[tokio::test]
+async fn octroi_api_au_premier_allumage_une_seule_fois() {
+    let (app, _) = banc().await;
+    let bob = app.user_id(BOB).await;
+    let invite = app.user_id(ALICE).await;
+    essai_fini(&app, invite).await;
+    assert!(
+        !dashu::abonnement::api_permise(&app.state, bob)
+            .await
+            .unwrap()
+    );
+    let n = dashu::abonnement::octroi_premier_allumage(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 1, "Bob seul : Alice a un essai");
+    assert!(
+        dashu::abonnement::api_permise(&app.state, bob)
+            .await
+            .unwrap()
+    );
+    // Un compte créé ensuite reste Basic, même après un redémarrage.
+    app.add_user("carol@example.test").await;
+    let carol = app.user_id("carol@example.test").await;
+    assert_eq!(
+        dashu::abonnement::octroi_premier_allumage(&app.state.db)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(
+        !dashu::abonnement::api_permise(&app.state, carol)
+            .await
+            .unwrap()
     );
 }

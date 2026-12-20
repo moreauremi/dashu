@@ -22,6 +22,9 @@ CREATE TABLE abonnements (
     -- Début de l'abonnement (`start_date`) : la rétractation vaut 14 jours.
     debut              INTEGER,
     retracte_le        INTEGER,
+    -- Montant remboursé par la rétractation (centimes) : posé dès que Stripe
+    -- a remboursé ; un nouvel essai ne refait alors que la résiliation.
+    retractation_rembourse INTEGER,
     maj_le             INTEGER NOT NULL
 );
 
@@ -49,9 +52,12 @@ CREATE TABLE stripe_evenements (
 -- abonnés. Fermé par défaut : rien ne change (`dashu organisation premium`).
 ALTER TABLE organisations ADD COLUMN options_premium INTEGER NOT NULL DEFAULT 0;
 
--- Connecteur Claude et API : Premium et Ultra quand le paiement est allumé.
--- Les comptes personnels d'avant (sans essai) le gardent par une
--- autorisation, comme `dashu tools grant api` (décision de Rémi, 20 déc.).
-INSERT OR IGNORE INTO tool_grants (user_id, tool, granted_at)
-SELECT id, 'api', CAST(strftime('%s', 'now') AS INTEGER)
-  FROM users WHERE organisation_id IS NULL AND essai_jusqu_au IS NULL;
+-- Abonnements Stripe d'un compte supprimé alors que le paiement était
+-- éteint (droit à l'effacement : la suppression ne se bloque pas). Rémi les
+-- résilie à la main dans Stripe : `dashu abonnement orphelins`. Identifiants
+-- Stripe seulement, rien du compte.
+CREATE TABLE stripe_orphelins (
+    abonnement_stripe TEXT,
+    client_stripe     TEXT    NOT NULL,
+    note_le           INTEGER NOT NULL
+);

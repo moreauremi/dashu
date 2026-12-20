@@ -70,7 +70,7 @@ STRIPE_PRIX_ULTRA_AN=
 2. Sur la page Stripe : carte `4242 4242 4242 4242`, une date future (`12/34`), n'importe quel code (`123`), n'importe quel nom.
 3. Retour sur Survol : la page dit « Abonné » et le palier, le quota a changé (`dashu quota show <email>`).
 4. **Gérer mon abonnement** : changer de palier, annuler, voir les factures.
-5. **Me rétracter** (14 jours) : remboursement au prorata des jours non utilisés, abonnement arrêté tout de suite.
+5. **Me rétracter** (14 jours) : remboursement au prorata des jours non utilisés, abonnement arrêté tout de suite. Un seul remboursement, même en double clic. Si l'arrêt échoue après le remboursement, le bouton reste : un nouveau clic ne refait que l'arrêt.
 6. Carte refusée : `4000 0000 0000 0341` (s'enregistre, puis échoue au paiement) ; authentification 3-D Secure : `4000 0027 6000 3184`.
 7. Pour le support : `dashu abonnement etat <email>`.
 
@@ -80,7 +80,9 @@ Rien ne change pour une école, sauf si elle a signé l'avenant : `dashu organis
 
 ## Suppression d'un compte
 
-Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la fermeture d'une organisation), Survol arrête son abonnement actif chez Stripe (`DELETE /v1/subscriptions/…`, avec une clé d'idempotence). Si Stripe ne répond pas, ou si le paiement est éteint alors qu'un abonnement est actif, la suppression est refusée avec un message ; rien n'est touché. Stripe ne connaît pas le numéro du compte, seulement un jeton aléatoire par passage vers Checkout (`client_reference_id`, métadonnée `ref`), effacé avec le compte : un nouveau compte qui reprend le même numéro ne reçoit jamais l'abonnement d'un autre.
+Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la fermeture d'une organisation), Survol arrête son abonnement actif chez Stripe (`DELETE /v1/subscriptions/…`), puis supprime son client Stripe (`DELETE /v1/customers/…` : la carte et l'adresse ne restent pas), avec des clés d'idempotence. Si Stripe ne répond pas, la suppression est refusée avec un message ; rien n'est touché.
+
+**Paiement éteint** alors que le compte a un client Stripe : la suppression n'est **pas** bloquée (droit à l'effacement). Ses identifiants Stripe (abonnement, client ; rien d'autre) sont gardés, et le journal le signale. `dashu abonnement orphelins` les liste : les résilier et supprimer à la main dans le tableau de bord Stripe (Clients). Stripe ne connaît pas le numéro du compte, seulement un jeton aléatoire par passage vers Checkout (`client_reference_id`, métadonnée `ref`), effacé avec le compte : un nouveau compte qui reprend le même numéro ne reçoit jamais l'abonnement d'un autre.
 
 ## Ordre des événements
 
@@ -98,6 +100,6 @@ Stripe ne garantit pas l'ordre des webhooks. Pour chaque `customer.subscription.
 
 Les droits suivent l'abonnement actif (`abonnement::niveau`) : à la résiliation, le compte revient à Basic. Ils ne valent que **paiement allumé** : éteint (serveur de la maison), rien ne change, tout compte personnel garde le connecteur, l'API et la mémoire ouverte comme avant.
 
-Paiement allumé, l'administrateur garde tout, et l'octroi à la main reste : `dashu tools grant <email> api` (connecteur et API), `dashu tools grant <email> memoire`. La migration 0061 pose `api` pour tous les comptes personnels existants sans essai : ils le gardent. La mémoire « ouverte à tous » n'a plus d'interrupteur libre ; les autorisations déjà posées restent.
+Paiement allumé, l'administrateur garde tout, et l'octroi à la main reste : `dashu tools grant <email> api` (connecteur et API), `dashu tools grant <email> memoire`. Au **premier démarrage paiement allumé**, Survol pose `api` pour tous les comptes personnels existants sans essai : ils le gardent. C'est fait une seule fois (clé `paiement_api_octroye` dans `instance_settings`) ; les comptes créés ensuite sont Basic tant qu'ils ne sont pas abonnés. La mémoire « ouverte à tous » n'a plus d'interrupteur libre ; les autorisations déjà posées restent.
 
 Pas encore fait : un quota de conversions de fichiers par niveau (il n'existe aucun quota de conversion aujourd'hui).
