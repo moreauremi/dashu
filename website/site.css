@@ -1,4 +1,4 @@
-/* Site public de Survol (dashu.dev pour l'instant) : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css,
+/* Site public de Survol : page d'accueil (index.html) et captures (captures.html). Mêmes jetons que l'application (static/css/app.css,
    palette « Atelier », Inter et IBM Plex Mono) : une couleur = light-dark(clair, sombre), un accent par espace.
    Aucune ressource externe. */
 @font-face{font-family:"Inter";src:url(fonts/inter-latin.woff2) format("woff2");font-weight:400 700;font-display:swap;unicode-range:U+20-7E,U+A0-FF,U+152-153,U+2009-200A,U+202F,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2030,U+2039-203A,U+20AC,U+2122,U+2190-2193,U+2212}
