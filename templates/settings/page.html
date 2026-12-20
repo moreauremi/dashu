@@ -572,6 +572,7 @@
       {% if push_devices.is_empty() %}
       <p class="hint">Aucun appareil n'est enregistré pour les notifications.</p>
       {% else %}
+      <p>{{ push_devices.len() }} appareil{% if push_devices.len() > 1 %}s{% endif %} enregistré{% if push_devices.len() > 1 %}s{% endif %} pour les notifications.</p>
       <ul class="device-list" role="list">
         {% for device in push_devices %}
         <li class="device-row">
@@ -585,6 +586,7 @@
         </li>
         {% endfor %}
       </ul>
+      <p class="hint">« Dernier envoi » veut dire que le service de notification (Apple, Google…) a accepté le message, pas que l'appareil l'a affiché : seule la notification d'essai le prouve. Retire un appareil que tu n'utilises plus (par exemple l'ancienne icône de l'écran d'accueil).</p>
       {% endif %}
       <form method="post" action="/settings/notifications/essai">
         <button class="btn" type="submit">Envoyer une notification d'essai</button>

@@ -148,6 +148,10 @@ async fn essai_chiffre_pour_l_appareil_et_signe_par_le_serveur() {
     let page = alice.get("/settings/notifications").await;
     assert!(page.body.contains(&format!("data-key=\"{stored}\"")));
     assert!(
+        page.body
+            .contains("1 appareil enregistré pour les notifications")
+    );
+    assert!(
         page.body.contains("dernier envoi à l&#39;instant")
             || page.body.contains("dernier envoi à l'instant")
     );

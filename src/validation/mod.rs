@@ -46,6 +46,13 @@ const GARDE: i64 = 30 * 24 * 3600;
 /// Un résultat non notifié (aucun appareil) est encore tenté 24 h après
 /// l'expiration de la demande.
 const GRACE_RESULTAT: i64 = 24 * 3600;
+/// Une demande qui n'a toujours pas de réponse est renvoyée deux fois : 30
+/// minutes, puis 2 heures après sa première notification (jamais au-delà de
+/// sa validité). Un appareil « mort » (icône retirée de l'écran d'accueil)
+/// peut accepter l'envoi sans rien afficher : sans rappel, la demande
+/// expirait sans que personne la voie. Un rappel n'est pas une demande de
+/// plus : le plafond de 10 par 24 heures, c'est celui de l'hôte, à la création.
+const RAPPELS: [i64; 2] = [30 * 60, 2 * 3600];
 /// `portfolio` : publication du portfolio, toujours seule (décision du
 /// 14 décembre 2026). `social` : publication sur Instagram et la page
 /// Facebook, toujours seule ; son `commit` est l'empreinte SHA-256 (64
@@ -591,13 +598,63 @@ async fn envoyer(state: &AppState, admins: &[i64], payload: &Payload) -> usize {
     sent
 }
 
+/// Renvoie une demande (ou un enregistrement) encore sans réponse, aux
+/// délais de [`RAPPELS`] après sa première notification, à chaque appareil
+/// des administrateurs. Un rappel est noté dans `push_sent` (clé
+/// `validation-rappel:<id>:<n>`, au nom du premier administrateur) seulement
+/// quand un appareil l'a accepté : sinon il est retenté à la passe suivante.
+/// Titre et étiquette changent à chaque rappel, pour qu'il sonne au lieu de
+/// remplacer sans bruit la notification précédente.
+async fn rappeler(state: &AppState, admins: &[i64], now: i64) -> anyhow::Result<()> {
+    let db = &state.db;
+    let Some(&compte) = admins.first() else {
+        return Ok(());
+    };
+    let ouvertes = sqlx::query_as::<_, (String, String, Vec<u8>, i64)>(
+        "SELECT id, genre, octets, notifie_le FROM validations
+         WHERE statut = 'attente' AND notifie_le IS NOT NULL AND expire_le > ?",
+    )
+    .bind(now)
+    .fetch_all(db)
+    .await?;
+    for (id, genre, octets, notifie) in ouvertes {
+        let faits: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM push_sent WHERE user_id = ? AND key LIKE ?")
+                .bind(compte)
+                .bind(format!("validation-rappel:{id}:%"))
+                .fetch_one(db)
+                .await?;
+        let Some(&delai) = usize::try_from(faits).ok().and_then(|n| RAPPELS.get(n)) else {
+            continue;
+        };
+        if now - notifie < delai {
+            continue;
+        }
+        let Some(mut payload) = payload_demande(&id, &genre, &octets) else {
+            continue;
+        };
+        payload.title = format!("Rappel : {}", payload.title);
+        payload.tag = format!("{}-rappel{}", payload.tag, faits + 1);
+        if envoyer(state, admins, &payload).await > 0 {
+            sqlx::query("INSERT OR IGNORE INTO push_sent (user_id, key, sent_at) VALUES (?, ?, ?)")
+                .bind(compte)
+                .bind(format!("validation-rappel:{id}:{}", faits + 1))
+                .bind(now)
+                .execute(db)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 /// Une passe, appelée chaque minute par `push::remind` : expire les demandes
 /// sans réponse, envoie la notification de chaque demande (ou
 /// enregistrement) nouveau et de chaque résultat, une seule fois, à chaque
-/// appareil du compte administrateur, puis efface les lignes de plus de
-/// 30 jours. Une notification qui n'a atteint aucun appareil (aucun
-/// abonné, service injoignable) est retentée à la passe suivante, jusqu'à
-/// l'expiration de la demande.
+/// appareil du compte administrateur, renvoie deux fois ([`rappeler`]) une
+/// demande restée sans réponse, puis efface les lignes de plus de 30 jours.
+/// Une notification qui n'a atteint aucun appareil (aucun abonné, service
+/// injoignable) est retentée à la passe suivante, jusqu'à l'expiration de la
+/// demande.
 pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
     let db = &state.db;
     expirer(db, now).await?;
@@ -630,6 +687,8 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
             .await?;
         }
     }
+
+    rappeler(state, &admins, now).await?;
 
     let limite = now - GRACE_RESULTAT;
     let resultats = sqlx::query!(

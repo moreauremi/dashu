@@ -943,6 +943,154 @@ async fn validation_notification() {
     assert_eq!(nombre(&app).await, 2);
 }
 
+/// Abonne un appareil de plus sous `origine/chemin`.
+async fn abonner(
+    client: &mut crate::common::Client,
+    origine: &str,
+    chemin: &str,
+    tel: &crate::common::Device,
+) {
+    let reponse = client
+        .post_json(
+            "/settings/notifications/abonnement",
+            &subscription(&format!("{origine}{chemin}"), tel),
+        )
+        .await;
+    assert_eq!(reponse.status, StatusCode::NO_CONTENT);
+}
+
+/// Le cas du 20 décembre : l'ancien appareil (icône retirée de l'écran
+/// d'accueil) accepte l'envoi sans rien afficher, la demande est marquée
+/// notifiée. Sans réponse, elle est renvoyée à 30 minutes puis à 2 heures,
+/// à tous les appareils (le nouveau compris), jamais plus de deux fois, ni
+/// après une réponse, ni après son expiration.
+#[tokio::test]
+async fn validation_rappel_sans_reponse() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (origin, got) = fake_service(&app).await;
+    let paths = || {
+        got.lock()
+            .unwrap()
+            .iter()
+            .map(|(chemin, _, _)| chemin.clone())
+            .collect::<Vec<_>>()
+    };
+    abonner(&mut alice, &origin, "/ancien", &device()).await;
+    let premiere = id(1);
+    deposer(&app, &premiere, &demande(&premiere, "Mise a jour"))
+        .await
+        .unwrap();
+    let t0 = time::now();
+    dashu::push::remind(&app.state, t0).await.unwrap();
+    assert_eq!(paths(), ["/ancien"], "première notification");
+
+    // Le nouvel appareil s'abonne après : il ne reçoit rien tant que le
+    // délai n'est pas passé, et rien ne repart avant.
+    let mut nouveau = device();
+    abonner(&mut alice, &origin, "/nouveau", &nouveau).await;
+    dashu::push::remind(&app.state, t0 + 29 * 60).await.unwrap();
+    assert_eq!(paths(), ["/ancien"], "pas avant 30 minutes");
+
+    // 30 minutes : un rappel, aux deux appareils, une seule fois.
+    dashu::push::remind(&app.state, t0 + 31 * 60).await.unwrap();
+    dashu::push::remind(&app.state, t0 + 32 * 60).await.unwrap();
+    assert_eq!(paths().len(), 3);
+    assert_eq!(&paths()[1..], ["/ancien", "/nouveau"]);
+    let message = decrypt(&mut nouveau, &got.lock().unwrap()[2].2);
+    assert_eq!(message["title"], "Rappel : Mise à jour à valider");
+    assert_eq!(message["tag"], format!("validation-{premiere}-rappel1"));
+    assert_eq!(message["url"], format!("{ORIGIN}/#{premiere}"));
+
+    // 2 heures : le second et dernier rappel.
+    let mut nouveau = device();
+    abonner(&mut alice, &origin, "/nouveau", &nouveau).await;
+    dashu::push::remind(&app.state, t0 + 119 * 60)
+        .await
+        .unwrap();
+    assert_eq!(paths().len(), 3, "pas avant 2 heures");
+    dashu::push::remind(&app.state, t0 + 121 * 60)
+        .await
+        .unwrap();
+    assert_eq!(paths().len(), 5);
+    let message = decrypt(&mut nouveau, &got.lock().unwrap()[4].2);
+    assert_eq!(message["tag"], format!("validation-{premiere}-rappel2"));
+
+    // Plus de deux rappels, jusqu'à l'expiration.
+    dashu::push::remind(&app.state, t0 + 6 * 3600)
+        .await
+        .unwrap();
+    dashu::push::remind(&app.state, t0 + 11 * 3600)
+        .await
+        .unwrap();
+    assert_eq!(paths().len(), 5, "deux rappels au plus");
+    dashu::push::remind(&app.state, t0 + 13 * 3600)
+        .await
+        .unwrap();
+    assert_eq!(statut(&app, &premiere).await, "expiree");
+    assert_eq!(paths().len(), 5);
+}
+
+/// Une demande qui a reçu une réponse, ou qu'une autre a remplacée, n'est
+/// pas renvoyée ; un envoi que personne n'a accepté ne consomme pas le
+/// rappel.
+#[tokio::test]
+async fn validation_rappel_seulement_si_sans_reponse() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let (origin, got) = fake_service(&app).await;
+    let nombre_recus = || got.lock().unwrap().len();
+    abonner(&mut alice, &origin, "/alice", &device()).await;
+
+    // Un Non : plus de rappel.
+    let refusee = id(1);
+    deposer(&app, &refusee, &demande(&refusee, "Refusée"))
+        .await
+        .unwrap();
+    let t0 = time::now();
+    dashu::push::remind(&app.state, t0).await.unwrap();
+    assert_eq!(nombre_recus(), 1);
+    assert_eq!(
+        poster(&app, &refusee, r#"{"non":true}"#).await.status,
+        StatusCode::NO_CONTENT
+    );
+    dashu::push::remind(&app.state, t0 + 31 * 60).await.unwrap();
+    assert_eq!(nombre_recus(), 1, "pas de rappel après un Non");
+
+    // Une demande remplacée par une autre : seule la nouvelle est rappelée.
+    let ancienne = id(2);
+    deposer(&app, &ancienne, &demande(&ancienne, "Ancienne"))
+        .await
+        .unwrap();
+    let nouvelle = id(3);
+    deposer(&app, &nouvelle, &demande(&nouvelle, "Nouvelle"))
+        .await
+        .unwrap();
+    dashu::push::remind(&app.state, t0 + 40 * 60).await.unwrap();
+    assert_eq!(nombre_recus(), 2, "seule la nouvelle est notifiée");
+
+    // Un abonnement que le service de notification refuse (adresse hors
+    // liste) : le rappel n'est pas noté, il repart dès qu'un appareil
+    // l'accepte.
+    sqlx::query("UPDATE push_subscriptions SET endpoint = 'https://exemple.invalid/x'")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    dashu::push::remind(&app.state, t0 + 80 * 60).await.unwrap();
+    assert_eq!(nombre_recus(), 2, "aucun appareil n'a accepté");
+    sqlx::query("UPDATE push_subscriptions SET endpoint = ?")
+        .bind(format!("{origin}/alice"))
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    dashu::push::remind(&app.state, t0 + 81 * 60).await.unwrap();
+    assert_eq!(
+        nombre_recus(),
+        3,
+        "le rappel repart quand un appareil répond"
+    );
+}
+
 /// Le service worker n'ouvre que dashu et `https://valider.dashu.dev`, celle-ci
 /// par `openWindow` seulement. Joué par `node`, avec de faux `clients` ; sauté
 /// si `node` manque.

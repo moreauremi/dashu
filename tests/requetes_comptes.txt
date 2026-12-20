@@ -73,6 +73,7 @@ dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
 dynamique src/demo/seed.rs 6 : démo (feature demo), base jetable
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
 dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
+dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : validations (demandes de l'hôte, sans compte) et push_sent (clé de rappel au nom du premier administrateur), aucune lecture de users
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
 dynamique src/notes/cle.rs 7 : console de chiffrement des notes (Rémi), aucune donnée rendue à un compte
 dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
