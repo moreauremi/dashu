@@ -299,10 +299,10 @@ pub struct FilesConfig {
 
 /// Taille maximale d'un fichier par défaut : 2 Go.
 pub const DEFAULT_MAX_UPLOAD_MB: u64 = 2048;
-/// Plafond de stockage par défaut d'un compte : 30 Gio (30 × 1024³ octets).
-pub const DEFAULT_QUOTA_BYTES: u64 = 30 * 1024 * 1024 * 1024;
+/// Plafond de stockage par défaut d'un compte : 2 Gio (2 × 1024³ octets).
+pub const DEFAULT_QUOTA_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Plafond par défaut des comptes : `FILES_QUOTA` (« 30G », « 500M »…), ou
+/// Plafond par défaut des comptes : `FILES_QUOTA` (« 2G », « 500M »…), ou
 /// [`DEFAULT_QUOTA_BYTES`]. Aussi lu par `dashu quota`.
 pub fn default_quota(env: &Env) -> anyhow::Result<u64> {
     match env.get("FILES_QUOTA") {

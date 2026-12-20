@@ -335,7 +335,7 @@ async fn la_jauge_montre_l_usage_sans_rien_pour_le_changer() {
         page.contains("id=\"quota-gauge\" class=\"quota\""),
         "{page}"
     );
-    assert!(page.contains("0 o / 30 Go"), "{page}");
+    assert!(page.contains("0 o / 2 Go"), "{page}");
     assert!(!page.contains("is-alert"));
     // Aucun formulaire ni bouton du plafond, ni ici ni dans les réglages
     // (Alice est l'administratrice de l'instance).
@@ -555,4 +555,62 @@ fn le_plafond_ne_s_ecrit_que_dans_la_commande() {
             .replace('\\', "/")
             .ends_with("src/files/quota.rs")
     );
+}
+
+/// Migration 0059 : 2 Gio pour tous (décision du 20 décembre 2026). Les
+/// comptes sans plafond à eux ou à l'ancien défaut (30 Gio) passent à 2 Gio ;
+/// un plafond choisi à la main reste, et le défaut du serveur est 2 Gio.
+#[tokio::test]
+async fn la_migration_0059_ramene_les_comptes_a_2_go_et_garde_les_plafonds_choisis() {
+    use sqlx::{ConnectOptions, Connection};
+    use std::str::FromStr;
+    const GIO: i64 = 1024 * 1024 * 1024;
+    assert_eq!(DEFAULT_QUOTA_BYTES, 2 * GIO as u64);
+    let path = std::env::temp_dir().join(format!("dashu-migration-0059-{}.db", std::process::id()));
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    let url = format!("sqlite://{}", path.display());
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::from_str(&url)
+        .unwrap()
+        .create_if_missing(true)
+        .connect()
+        .await
+        .unwrap();
+    let mut before = sqlx::migrate!();
+    before.migrations = std::borrow::Cow::Owned(
+        before
+            .migrations
+            .iter()
+            .filter(|m| m.version < 59)
+            .cloned()
+            .collect(),
+    );
+    before.run(&mut conn).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO users (id, email, created_at, quota_bytes) VALUES
+           (1, 'a@example.test', 0, NULL), (2, 'b@example.test', 0, 32212254720),
+           (3, 'c@example.test', 0, 53687091200), (4, 'd@example.test', 0, 1073741824);",
+    )
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    conn.close().await.unwrap();
+
+    let db = dashu::db::connect(&url).await.expect("migration 0059");
+    let caps: Vec<(i64, i64)> = sqlx::query_as("SELECT id, quota_bytes FROM users ORDER BY id")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(caps, [(1, 2 * GIO), (2, 2 * GIO), (3, 50 * GIO), (4, GIO)]);
+    let essais: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE essai_jusqu_au IS NOT NULL")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(essais, 0, "aucun compte existant n'entre en essai");
+    db.close().await;
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
 }

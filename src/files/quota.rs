@@ -1,7 +1,7 @@
 //! Quota de stockage par compte (SPEC v2, « Quota de stockage »).
 //!
 //! * Chaque compte a un plafond : le sien (`users.quota_bytes`) ou, sans
-//!   plafond à lui, la valeur par défaut du serveur (`FILES_QUOTA`, 30 Gio).
+//!   plafond à lui, la valeur par défaut du serveur (`FILES_QUOTA`, 2 Gio).
 //! * L'usage est la somme des tailles enregistrées en base de ses fichiers,
 //!   tous espaces confondus, corbeille comprise. Les fichiers de l'onglet
 //!   Outils pas encore rangés (`expires_at`) ne comptent pas dans la jauge. Le

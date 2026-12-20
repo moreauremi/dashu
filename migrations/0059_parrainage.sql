@@ -21,3 +21,16 @@ CREATE TABLE invitations (
 );
 CREATE INDEX invitations_invitant ON invitations (invitant_id, created_at);
 CREATE INDEX invitations_email ON invitations (email);
+
+-- Essai d'un compte né d'une invitation (`essai`) : fin des 30 jours gratuits,
+-- puis lecture seule jusqu'à l'abonnement. NULL : pas d'essai (tous les
+-- comptes d'avant, ceux des écoles), jamais touchés.
+ALTER TABLE users ADD COLUMN essai_jusqu_au INTEGER;
+
+-- Plafond de stockage : 2 Gio pour tous (décision de Rémi, 20 décembre 2026),
+-- au lieu de 30. Les comptes sans plafond à eux, ou à 30 Gio (l'ancien défaut),
+-- passent à 2 Gio ; un plafond choisi à la main (`dashu quota set`) reste. Le
+-- défaut du serveur (`DEFAULT_QUOTA_BYTES`) devient 2 Gio : ce que la commande
+-- `dashu quota set <adresse> 5G` relève ensuite, compte par compte.
+UPDATE users SET quota_bytes = 2147483648
+ WHERE quota_bytes IS NULL OR quota_bytes = 32212254720;
