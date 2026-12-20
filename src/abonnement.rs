@@ -6,16 +6,18 @@
 //! * Paliers : 2, 5 et 10 Go, au mois ou à l'année. Les prix ne vivent que
 //!   dans Stripe ; le code ne connaît que leurs identifiants (`STRIPE_PRIX_*`).
 //! * Un abonnement actif lève la lecture seule de fin d'essai (`essai::fin`) et
-//!   pose le quota du palier ; fini ou impayé, le compte repasse en lecture
-//!   seule. Rien n'est jamais supprimé.
+//!   pose le quota du palier. Fini, le compte revient à son état d'avant :
+//!   quota par défaut (2 Go), lecture seule seulement pour un compte invité
+//!   dont l'essai est fini. Rien n'est jamais supprimé.
+//! * Supprimer un compte arrête d'abord son abonnement chez Stripe
+//!   ([`arreter_avant_suppression`]). Stripe ne connaît le compte que par un
+//!   jeton aléatoire (`abonnement_demandes.jeton`), jamais par son numéro.
 //! * Comptes d'école : rien, sauf si l'école a les options Premium
 //!   (`organisations.options_premium`, avenant signé). Alors les modules
-//!   réservés (Mémoire, connecteur et API ; jamais 1Life) sont montrés grisés
-//!   avec « Passer à Premium », et le compte peut s'abonner. raccourci :
-//!   l'abonnement ne relève que le quota (si le palier donne plus), il
-//!   **n'ouvre pas encore** les modules ; à ouvrir quand l'API et le connecteur
-//!   seront restreints à l'espace personnel (exigence d'Antoine, 20 déc.).
-//!   Un compte d'école ne passe jamais en lecture seule par l'abonnement.
+//!   réservés (Mémoire, connecteur et API ; jamais 1Life) sont montrés grisés,
+//!   « Premium : bientôt disponible », **sans achat** : `payer` les refuse
+//!   tant que l'API et le connecteur ne sont pas restreints à l'espace
+//!   personnel (exigence d'Antoine, revue de Nicolas, 20 déc.).
 
 use askama::Template;
 use axum::Form;
@@ -143,39 +145,43 @@ fn termine(statut: &str) -> bool {
 /// Place du compte face à l'abonnement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ecole {
-    /// Compte personnel : page Abonnement, lecture seule à la fin.
+    /// Compte personnel : page Abonnement, paiement.
     Aucune,
     /// Compte d'une école sans options Premium : rien ne change.
     Fermee,
-    /// Compte d'une école avec options Premium (avenant signé).
-    Ouverte { abonne: bool },
+    /// Compte d'une école avec options Premium (avenant signé) : modules
+    /// réservés grisés, « Premium : bientôt disponible ».
+    Ouverte,
 }
 
 impl Ecole {
-    /// Le compte a la page Abonnement et peut payer.
+    /// Le compte a la page Abonnement.
     pub fn concerne(self) -> bool {
         self != Self::Fermee
+    }
+
+    /// Le compte peut payer. raccourci : jamais un compte d'école tant que
+    /// ses modules Premium ne s'ouvrent pas (revue de Nicolas, I4) ; à ouvrir
+    /// avec l'API et le connecteur restreints à l'espace personnel.
+    pub fn payant(self) -> bool {
+        self == Self::Aucune
     }
 }
 
 pub async fn ecole(db: impl SqliteExecutor<'_>, user: i64) -> sqlx::Result<Ecole> {
-    let (organisation, options, abonne): (bool, bool, bool) = sqlx::query_as(
-        "SELECT u.organisation_id IS NOT NULL,
-                coalesce(o.options_premium, 0) = 1,
-                coalesce(a.statut IN ('active', 'trialing', 'past_due'), 0)
-           FROM users u
-           LEFT JOIN organisations o ON o.id = u.organisation_id
-           LEFT JOIN abonnements a ON a.compte_id = u.id
+    let (organisation, options): (bool, bool) = sqlx::query_as(
+        "SELECT u.organisation_id IS NOT NULL, coalesce(o.options_premium, 0) = 1
+           FROM users u LEFT JOIN organisations o ON o.id = u.organisation_id
           WHERE u.id = ?",
     )
     .bind(user)
     .fetch_optional(db)
     .await?
-    .unwrap_or((false, false, false));
+    .unwrap_or((false, false));
     Ok(match (organisation, options) {
         (false, _) => Ecole::Aucune,
         (true, false) => Ecole::Fermee,
-        (true, true) => Ecole::Ouverte { abonne },
+        (true, true) => Ecole::Ouverte,
     })
 }
 
@@ -360,8 +366,32 @@ pub async fn webhook(State(state): State<AppState>, headers: HeaderMap, corps: B
     }
 }
 
-/// Un événement, une transaction : l'id d'abord (rejoué : rien), puis l'effet.
-async fn traiter(state: &AppState, stripe: &StripeConfig, e: &Evenement) -> sqlx::Result<()> {
+/// Un événement : déjà traité, rien. Pour un abonnement, l'état réel est relu
+/// chez Stripe (l'ordre des événements n'est pas garanti), hors de la
+/// transaction ; puis une transaction : l'id, puis l'effet.
+async fn traiter(state: &AppState, stripe: &StripeConfig, e: &Evenement) -> anyhow::Result<()> {
+    let deja: Option<String> = sqlx::query_scalar("SELECT id FROM stripe_evenements WHERE id = ?")
+        .bind(&e.id)
+        .fetch_optional(&state.db)
+        .await?;
+    if deja.is_some() {
+        tracing::info!(id = %e.id, "événement Stripe déjà traité");
+        return Ok(());
+    }
+    let reel = if e.genre.starts_with("customer.subscription.") {
+        let id = e.data.object["id"]
+            .as_str()
+            .filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+            .ok_or_else(|| anyhow::anyhow!("abonnement sans identifiant"))?;
+        let chemin = format!("/v1/subscriptions/{id}");
+        Some(
+            api(state, stripe, reqwest::Method::GET, &chemin, &[], None)
+                .await
+                .map_err(|_| anyhow::anyhow!("abonnement illisible chez Stripe"))?,
+        )
+    } else {
+        None
+    };
     let now = time::now();
     let mut tx = state.db.begin().await?;
     let neuf =
@@ -374,25 +404,13 @@ async fn traiter(state: &AppState, stripe: &StripeConfig, e: &Evenement) -> sqlx
             .rows_affected()
             == 1;
     if !neuf {
-        tracing::info!(id = %e.id, "événement Stripe déjà traité");
         return Ok(());
     }
     let o = &e.data.object;
-    match e.genre.as_str() {
-        "checkout.session.completed" => session_payee(&mut tx, o, now).await?,
-        "customer.subscription.created"
-        | "customer.subscription.updated"
-        | "customer.subscription.deleted" => {
-            let defaut = state
-                .config
-                .files
-                .as_ref()
-                .map_or(crate::config::DEFAULT_QUOTA_BYTES, |f| {
-                    f.default_quota_bytes
-                });
-            abonnement_change(&mut tx, stripe, o, e.created, now, defaut).await?;
-        }
-        "invoice.payment_failed" => {
+    match (e.genre.as_str(), &reel) {
+        ("checkout.session.completed", _) => session_payee(&mut tx, o, now).await?,
+        (_, Some(reel)) => abonnement_change(&mut tx, stripe, reel, now).await?,
+        ("invoice.payment_failed", _) => {
             if let Some(client) = o["customer"].as_str() {
                 sqlx::query(
                     "UPDATE abonnements SET paiement_refuse_le = ?, maj_le = ? WHERE client_stripe = ?",
@@ -406,38 +424,43 @@ async fn traiter(state: &AppState, stripe: &StripeConfig, e: &Evenement) -> sqlx
         }
         _ => {}
     }
-    tx.commit().await
+    tx.commit().await?;
+    Ok(())
 }
 
-/// Le compte d'un événement, s'il existe et peut s'abonner.
-async fn compte_concerne(db: &mut SqliteConnection, compte: i64) -> sqlx::Result<bool> {
-    let existe: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE id = ?")
-        .bind(compte)
-        .fetch_optional(&mut *db)
-        .await?;
-    Ok(existe.is_some() && ecole(&mut *db, compte).await?.concerne())
+/// Le compte d'un jeton posé par [`payer`] (`client_reference_id`, métadonnée
+/// `ref`), s'il existe encore et peut payer. Le jeton est aléatoire et part
+/// avec le compte (`abonnement_demandes`, ON DELETE CASCADE) : un identifiant
+/// de compte réutilisé par SQLite ne reçoit jamais l'abonnement d'un autre.
+async fn compte_du_jeton(
+    db: &mut SqliteConnection,
+    jeton: Option<&str>,
+) -> sqlx::Result<Option<i64>> {
+    let Some(jeton) = jeton else {
+        return Ok(None);
+    };
+    let compte: Option<i64> =
+        sqlx::query_scalar("SELECT compte_id FROM abonnement_demandes WHERE jeton = ?")
+            .bind(jeton)
+            .fetch_optional(&mut *db)
+            .await?;
+    match compte {
+        Some(compte) if ecole(&mut *db, compte).await?.payant() => Ok(Some(compte)),
+        _ => Ok(None),
+    }
 }
 
-/// `checkout.session.completed` : relie le client Stripe au compte
-/// (`client_reference_id`, posé par [`payer`]).
+/// `checkout.session.completed` : relie le client Stripe au compte.
 async fn session_payee(
     db: &mut SqliteConnection,
     o: &serde_json::Value,
     now: i64,
 ) -> sqlx::Result<()> {
-    let compte = o["client_reference_id"]
-        .as_str()
-        .and_then(|c| c.parse::<i64>().ok());
+    let compte = compte_du_jeton(db, o["client_reference_id"].as_str()).await?;
     let (Some(compte), Some(client)) = (compte, o["customer"].as_str()) else {
+        tracing::warn!("paiement Stripe sans compte qui puisse payer : ignoré");
         return Ok(());
     };
-    if !compte_concerne(db, compte).await? {
-        tracing::warn!(
-            compte,
-            "paiement Stripe d'un compte qui ne peut pas s'abonner : ignoré"
-        );
-        return Ok(());
-    }
     sqlx::query(
         "INSERT INTO abonnements (compte_id, client_stripe, abonnement_stripe, maj_le)
          VALUES (?1, ?2, ?3, ?4)
@@ -455,25 +478,21 @@ async fn session_payee(
     Ok(())
 }
 
-/// `customer.subscription.*` : l'état, le palier, la fin de période ; puis
-/// le quota du palier si l'abonnement est actif.
+/// `customer.subscription.*`, avec l'abonnement relu chez Stripe : l'état, le
+/// palier, la fin de période ; puis le quota : celui du palier s'il est actif,
+/// le défaut du serveur (2 Go) quand il est terminé. Rien n'est supprimé.
 async fn abonnement_change(
     db: &mut SqliteConnection,
     stripe: &StripeConfig,
     o: &serde_json::Value,
-    cree: i64,
     now: i64,
-    defaut: u64,
 ) -> sqlx::Result<()> {
     let (Some(client), Some(statut)) = (o["customer"].as_str(), o["status"].as_str()) else {
         return Ok(());
     };
-    // Le compte : la métadonnée posée par `payer` (l'événement peut arriver
-    // avant `checkout.session.completed`), sinon le client déjà connu.
-    let compte = match o["metadata"]["compte"]
-        .as_str()
-        .and_then(|c| c.parse::<i64>().ok())
-    {
+    // Le compte : le jeton posé par `payer` (l'événement peut arriver avant
+    // `checkout.session.completed`), sinon le client déjà relié.
+    let compte = match compte_du_jeton(db, o["metadata"]["ref"].as_str()).await? {
         Some(compte) => Some(compte),
         None => {
             sqlx::query_scalar("SELECT compte_id FROM abonnements WHERE client_stripe = ?")
@@ -483,16 +502,9 @@ async fn abonnement_change(
         }
     };
     let Some(compte) = compte else {
-        tracing::warn!("abonnement Stripe d'un client inconnu : ignoré");
+        tracing::warn!("abonnement Stripe sans compte qui puisse payer : ignoré");
         return Ok(());
     };
-    if !compte_concerne(db, compte).await? {
-        tracing::warn!(
-            compte,
-            "abonnement Stripe d'un compte qui ne peut pas s'abonner : ignoré"
-        );
-        return Ok(());
-    }
     // Depuis l'API 2025-03-31, la fin de période est sur l'élément.
     let element = &o["items"]["data"][0];
     let prix = element["price"]["id"].as_str();
@@ -500,13 +512,16 @@ async fn abonnement_change(
         .as_i64()
         .or(o["current_period_end"].as_i64());
     let termine_le = termine(statut).then(|| o["ended_at"].as_i64().unwrap_or(now));
-    let applique = sqlx::query(
+    sqlx::query(
         "INSERT INTO abonnements (compte_id, client_stripe, abonnement_stripe, statut, prix,
                                   fin_periode, resilie_fin_periode, termine_le, evenement_le, maj_le,
                                   debut)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)
          ON CONFLICT (compte_id) DO UPDATE SET
            client_stripe = excluded.client_stripe,
+           -- Un nouvel abonnement a de nouveau droit à sa rétractation.
+           retracte_le = CASE WHEN excluded.abonnement_stripe IS abonnement_stripe
+                              THEN retracte_le END,
            abonnement_stripe = excluded.abonnement_stripe,
            statut = excluded.statut,
            prix = excluded.prix,
@@ -517,8 +532,7 @@ async fn abonnement_change(
                                      ELSE paiement_refuse_le END,
            evenement_le = excluded.evenement_le,
            maj_le = excluded.maj_le,
-           debut = coalesce(excluded.debut, debut)
-         WHERE abonnements.evenement_le <= excluded.evenement_le",
+           debut = coalesce(excluded.debut, debut)",
     )
     .bind(compte)
     .bind(client)
@@ -528,43 +542,65 @@ async fn abonnement_change(
     .bind(fin)
     .bind(o["cancel_at_period_end"].as_bool().unwrap_or(false))
     .bind(termine_le)
-    .bind(cree)
     .bind(now)
     .bind(o["start_date"].as_i64())
     .execute(&mut *db)
-    .await?
-    .rows_affected();
-    if applique == 0 {
-        tracing::info!(
-            compte,
-            "événement Stripe plus ancien que l'état connu : ignoré"
-        );
-        return Ok(());
-    }
-    if !actif(statut) {
-        // Fin : lecture seule (`essai::fin`), quota inchangé, rien de supprimé.
-        return Ok(());
-    }
-    let Some(palier) = prix.and_then(|p| palier_du_prix(stripe, p)) else {
-        tracing::warn!(compte, "prix Stripe inconnu : quota inchangé");
-        return Ok(());
-    };
-    let (email, propre, organisation): (String, Option<i64>, bool) = sqlx::query_as(
-        "SELECT email, quota_bytes, organisation_id IS NOT NULL FROM users WHERE id = ?",
-    )
-    .bind(compte)
-    .fetch_one(&mut *db)
     .await?;
-    let actuel = propre.unwrap_or(i64::try_from(defaut).unwrap_or(i64::MAX));
-    // Une école garde son plafond s'il est plus haut que le palier.
-    let cible = if organisation {
-        actuel.max(palier.octets())
+    let cible = if actif(statut) {
+        match prix.and_then(|p| palier_du_prix(stripe, p)) {
+            Some(palier) => Some(palier.octets()),
+            None => {
+                tracing::warn!(compte, "prix Stripe inconnu : quota inchangé");
+                return Ok(());
+            }
+        }
+    } else if termine(statut) {
+        None
     } else {
-        palier.octets()
+        // `incomplete` : le premier paiement n'a pas encore abouti.
+        return Ok(());
     };
-    if Some(cible) != propre {
-        crate::files::quota::write_cap(db, compte, &email, propre, Some(cible)).await?;
+    let (email, propre): (String, Option<i64>) =
+        sqlx::query_as("SELECT email, quota_bytes FROM users WHERE id = ?")
+            .bind(compte)
+            .fetch_one(&mut *db)
+            .await?;
+    if cible != propre {
+        crate::files::quota::write_cap(db, compte, &email, propre, cible).await?;
     }
+    Ok(())
+}
+
+/// Avant toute suppression de compte (par lui, par l'administrateur, à la
+/// fermeture d'une organisation) : son abonnement actif est arrêté chez
+/// Stripe, sinon il serait encore prélevé. Si Stripe ne répond pas, la
+/// suppression est refusée.
+pub async fn arreter_avant_suppression(state: &AppState, user: i64) -> AppResult<()> {
+    let ligne = lire(&state.db, user).await?;
+    let (true, Some(sub)) = (actif(&ligne.statut), ligne.abonnement.as_deref()) else {
+        return Ok(());
+    };
+    let refus = || {
+        AppError::Unavailable(
+            "L'abonnement du compte n'a pas pu être arrêté chez Stripe : rien n'a été supprimé. Réessaie dans quelques minutes.".into(),
+        )
+    };
+    let stripe = state.config.stripe.as_ref().ok_or_else(refus)?;
+    let cle = format!("suppression-{sub}");
+    api(
+        state,
+        stripe,
+        reqwest::Method::DELETE,
+        &format!("/v1/subscriptions/{sub}"),
+        &[],
+        Some(&cle),
+    )
+    .await
+    .map_err(|_| refus())?;
+    tracing::info!(
+        compte = user,
+        "abonnement arrêté avant la suppression du compte"
+    );
     Ok(())
 }
 
@@ -572,10 +608,10 @@ async fn abonnement_change(
 // Checkout et portail
 // ---------------------------------------------------------------------
 
-/// Le compte peut payer : paiement allumé et compte concerné, sinon 404.
+/// Le compte peut payer : paiement allumé et compte personnel, sinon 404.
 async fn exiger<'a>(state: &'a AppState, ctx: &Ctx) -> AppResult<&'a StripeConfig> {
     let stripe = state.config.stripe.as_ref().ok_or(AppError::NotFound)?;
-    if !ecole(&state.db, ctx.user.id).await?.concerne() {
+    if !ecole(&state.db, ctx.user.id).await?.payant() {
         return Err(AppError::NotFound);
     }
     Ok(stripe)
@@ -590,7 +626,7 @@ async fn page_stripe(
     champs: &[(&str, &str)],
     prefixe: &str,
 ) -> AppResult<String> {
-    let json = api(state, stripe, reqwest::Method::POST, chemin, champs).await?;
+    let json = api(state, stripe, reqwest::Method::POST, chemin, champs, None).await?;
     json["url"]
         .as_str()
         .filter(|url| url.starts_with(prefixe))
@@ -605,46 +641,47 @@ pub struct PayerForm {
     demande: Option<String>,
 }
 
-/// `POST /settings/abonnement/payer` : une Checkout Session (abonnement), le
-/// compte en `client_reference_id` et en métadonnée, l'adresse pré-remplie.
+/// `POST /settings/abonnement/payer` : une Checkout Session (abonnement), un
+/// jeton aléatoire du compte en `client_reference_id` et en métadonnée,
+/// l'adresse pré-remplie. Déjà abonné : le portail (pas de second abonnement).
 pub async fn payer(
     ctx: Ctx,
     State(state): State<AppState>,
     Form(form): Form<PayerForm>,
 ) -> AppResult<Response> {
     let stripe = exiger(&state, &ctx).await?;
-    let ecole = ctx.user.organisation_id.is_some();
+    let ligne = lire(&state.db, ctx.user.id).await?;
+    if let (true, Some(client)) = (actif(&ligne.statut), &ligne.client) {
+        return portail(&state, stripe, client).await;
+    }
     let i = PALIERS
         .iter()
-        .position(|p| p.code == form.palier && proposes(ecole).any(|q| q.code == p.code))
+        .position(|p| p.code == form.palier && proposes(false).any(|q| q.code == p.code))
         .ok_or_else(|| AppError::BadRequest("Palier inconnu.".into()))?;
     if form.demande.is_none() {
         ctx.flash_error("Coche la case : ton abonnement commence tout de suite.")
             .await?;
         return Ok(see_other("/settings/abonnement"));
     }
-    let ligne = lire(&state.db, ctx.user.id).await?;
-    if actif(&ligne.statut) {
-        ctx.flash_error("Tu es déjà abonné : change de palier depuis « Gérer mon abonnement ».")
-            .await?;
-        return Ok(see_other("/settings/abonnement"));
-    }
-    sqlx::query("INSERT INTO abonnement_demandes (compte_id, palier, demande_le) VALUES (?, ?, ?)")
-        .bind(ctx.user.id)
-        .bind(PALIERS[i].code)
-        .bind(time::now())
-        .execute(&state.db)
-        .await?;
-    let compte = ctx.user.id.to_string();
+    let jeton = crate::web::csrf::random_token();
+    sqlx::query(
+        "INSERT INTO abonnement_demandes (compte_id, palier, demande_le, jeton) VALUES (?, ?, ?, ?)",
+    )
+    .bind(ctx.user.id)
+    .bind(PALIERS[i].code)
+    .bind(time::now())
+    .bind(&jeton)
+    .execute(&state.db)
+    .await?;
     let succes = format!("{}/settings/abonnement?paiement=ok", state.config.base_url);
     let retour = format!("{}/settings/abonnement", state.config.base_url);
     let mut champs = vec![
         ("mode", "subscription"),
         ("line_items[0][price]", stripe.prix[i].as_str()),
         ("line_items[0][quantity]", "1"),
-        ("client_reference_id", compte.as_str()),
-        ("metadata[compte]", compte.as_str()),
-        ("subscription_data[metadata][compte]", compte.as_str()),
+        ("client_reference_id", jeton.as_str()),
+        ("metadata[ref]", jeton.as_str()),
+        ("subscription_data[metadata][ref]", jeton.as_str()),
         ("success_url", succes.as_str()),
         ("cancel_url", retour.as_str()),
         ("locale", "fr"),
@@ -674,35 +711,42 @@ pub async fn gerer(ctx: Ctx, State(state): State<AppState>) -> AppResult<Respons
             .await?;
         return Ok(see_other("/settings/abonnement"));
     };
+    portail(&state, stripe, &client).await
+}
+
+async fn portail(state: &AppState, stripe: &StripeConfig, client: &str) -> AppResult<Response> {
     let retour = format!("{}/settings/abonnement", state.config.base_url);
     let url = page_stripe(
-        &state,
+        state,
         stripe,
         "/v1/billing_portal/sessions",
-        &[
-            ("customer", client.as_str()),
-            ("return_url", retour.as_str()),
-        ],
+        &[("customer", client), ("return_url", retour.as_str())],
         "https://billing.stripe.com/",
     )
     .await?;
     Ok(see_other(&url))
 }
 
-/// Appel à l'API de Stripe : le JSON de la réponse, ou `Unavailable`.
+/// Appel à l'API de Stripe : le JSON de la réponse, ou `Unavailable`. Une
+/// clé d'idempotence (`cle`) rend un second envoi sans effet chez Stripe.
 async fn api(
     state: &AppState,
     stripe: &StripeConfig,
     methode: reqwest::Method,
     chemin: &str,
     champs: &[(&str, &str)],
+    cle: Option<&str>,
 ) -> AppResult<serde_json::Value> {
     let corps = form_urlencoded::Serializer::new(String::new())
         .extend_pairs(champs)
         .finish();
-    let reponse = state
+    let mut requete = state
         .http
-        .request(methode, format!("{}{chemin}", stripe.api))
+        .request(methode, format!("{}{chemin}", stripe.api));
+    if let Some(cle) = cle {
+        requete = requete.header("idempotency-key", cle);
+    }
+    let reponse = requete
         .bearer_auth(&stripe.secret_key)
         .header("content-type", "application/x-www-form-urlencoded")
         .body(corps)
@@ -730,25 +774,78 @@ fn indisponible() -> AppError {
 
 /// `POST /settings/abonnement/retracter` : rétractation dans les 14 jours
 /// (distincte de la résiliation du portail). Rembourse au prorata la
-/// dernière facture payée, puis coupe l'abonnement tout de suite.
+/// dernière facture payée, puis coupe l'abonnement tout de suite. Un double
+/// clic ne rembourse qu'une fois : verrou en base (`retracte_le`) et clés
+/// d'idempotence chez Stripe.
 pub async fn retracter(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
     let stripe = exiger(&state, &ctx).await?;
     let now = time::now();
     let ligne = lire(&state.db, ctx.user.id).await?;
-    let (true, Some(sub), Some(debut)) = (ligne.retractable(now), &ligne.abonnement, ligne.debut)
-    else {
+    let pris = ligne.retractable(now)
+        && sqlx::query(
+            "UPDATE abonnements SET retracte_le = ? WHERE compte_id = ? AND retracte_le IS NULL",
+        )
+        .bind(now)
+        .bind(ctx.user.id)
+        .execute(&state.db)
+        .await?
+        .rows_affected()
+            == 1;
+    let (true, Some(sub), Some(debut)) = (pris, &ligne.abonnement, ligne.debut) else {
         ctx.flash_error(
             "Le délai de rétractation de 14 jours est passé, ou rien n'est à rétracter.",
         )
         .await?;
         return Ok(see_other("/settings/abonnement"));
     };
-    let factures = api(
+    match rembourser_et_arreter(
         &state,
+        stripe,
+        ctx.user.id,
+        sub,
+        debut,
+        ligne.fin_periode,
+        now,
+    )
+    .await
+    {
+        Ok(rembourse) => {
+            tracing::info!(compte = ctx.user.id, rembourse, "rétractation");
+            ctx.flash_ok(format!(
+                "Rétractation faite : {} remboursés sur ta carte, abonnement arrêté.",
+                euros(rembourse)
+            ))
+            .await?;
+        }
+        Err(error) => {
+            // Le verrou tombe : un nouvel essai reprend (les clés
+            // d'idempotence évitent un second remboursement chez Stripe).
+            sqlx::query("UPDATE abonnements SET retracte_le = NULL WHERE compte_id = ?")
+                .bind(ctx.user.id)
+                .execute(&state.db)
+                .await?;
+            return Err(error);
+        }
+    }
+    Ok(see_other("/settings/abonnement"))
+}
+
+async fn rembourser_et_arreter(
+    state: &AppState,
+    stripe: &StripeConfig,
+    compte: i64,
+    sub: &str,
+    debut: i64,
+    fin_periode: Option<i64>,
+    now: i64,
+) -> AppResult<i64> {
+    let factures = api(
+        state,
         stripe,
         reqwest::Method::GET,
         &format!("/v1/invoices?subscription={sub}&status=paid&limit=1&expand[]=data.payments"),
         &[],
+        None,
     )
     .await?;
     let facture = &factures["data"][0];
@@ -757,16 +854,15 @@ pub async fn retracter(ctx: Ctx, State(state): State<AppState>) -> AppResult<Res
     let paiement = facture["payments"]["data"][0]["payment"]["payment_intent"]
         .as_str()
         .or(facture["payment_intent"].as_str());
-    let fin = ligne.fin_periode.unwrap_or(debut);
-    let rembourse = prorata(paye, debut, fin, now);
+    let rembourse = prorata(paye, debut, fin_periode.unwrap_or(debut), now);
     if rembourse > 0 {
         let Some(paiement) = paiement else {
-            tracing::warn!(compte = ctx.user.id, "rétractation : paiement introuvable");
+            tracing::warn!(compte, "rétractation : paiement introuvable");
             return Err(indisponible());
         };
         let montant = rembourse.to_string();
         api(
-            &state,
+            state,
             stripe,
             reqwest::Method::POST,
             "/v1/refunds",
@@ -776,34 +872,30 @@ pub async fn retracter(ctx: Ctx, State(state): State<AppState>) -> AppResult<Res
                 ("reason", "requested_by_customer"),
                 ("metadata[motif]", "retractation"),
             ],
+            Some(&format!("retractation-remboursement-{sub}")),
         )
         .await?;
     }
     api(
-        &state,
+        state,
         stripe,
         reqwest::Method::DELETE,
         &format!("/v1/subscriptions/{sub}"),
         &[],
+        Some(&format!("retractation-resiliation-{sub}")),
     )
     .await?;
     // Le webhook `customer.subscription.deleted` suivra ; l'état change
     // déjà ici pour que la page le montre.
     sqlx::query(
-        "UPDATE abonnements SET statut = 'canceled', termine_le = ?1, retracte_le = ?1, maj_le = ?1
+        "UPDATE abonnements SET statut = 'canceled', termine_le = ?1, maj_le = ?1
           WHERE compte_id = ?2",
     )
     .bind(now)
-    .bind(ctx.user.id)
+    .bind(compte)
     .execute(&state.db)
     .await?;
-    tracing::info!(compte = ctx.user.id, rembourse, "rétractation");
-    ctx.flash_ok(format!(
-        "Rétractation faite : {} remboursés sur ta carte, abonnement arrêté.",
-        euros(rembourse)
-    ))
-    .await?;
-    Ok(see_other("/settings/abonnement"))
+    Ok(rembourse)
 }
 
 /// « 3,25 € » pour 325 centimes.

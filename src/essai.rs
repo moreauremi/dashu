@@ -22,16 +22,17 @@ pub const MESSAGE: &str =
 pub const SANS_INVITATION: &str = "Tu pourras inviter quelqu'un une fois abonné.";
 
 /// La fin de l'essai du compte, ou `None` (compte sans essai). Un abonnement
-/// Stripe (`abonnement`) la lève tant qu'il est actif ; terminé, la lecture
-/// seule part de sa fin (jamais avant celle de l'essai). Un compte d'école
-/// n'est jamais touché par l'abonnement.
+/// Stripe (`abonnement`) la lève tant qu'il est actif ; terminé, le compte
+/// revient à son état d'avant : un compte sans essai reste sans fin, un
+/// compte invité repasse en lecture seule à la fin de l'abonnement (jamais
+/// avant celle de l'essai). Un compte d'école n'est jamais touché.
 pub async fn fin(db: &SqlitePool, user: i64) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
         "SELECT CASE
-           WHEN u.organisation_id IS NOT NULL OR a.compte_id IS NULL THEN u.essai_jusqu_au
+           WHEN u.organisation_id IS NOT NULL OR a.compte_id IS NULL
+                OR u.essai_jusqu_au IS NULL THEN u.essai_jusqu_au
            WHEN a.statut IN ('active', 'trialing', 'past_due') THEN NULL
-           WHEN a.termine_le IS NOT NULL THEN max(coalesce(u.essai_jusqu_au, 0), a.termine_le)
-           ELSE u.essai_jusqu_au
+           ELSE max(u.essai_jusqu_au, coalesce(a.termine_le, 0))
          END
          FROM users u LEFT JOIN abonnements a ON a.compte_id = u.id WHERE u.id = ?",
     )

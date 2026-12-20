@@ -31,7 +31,10 @@ CREATE TABLE abonnement_demandes (
     id        INTEGER PRIMARY KEY,
     compte_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     palier    TEXT    NOT NULL,
-    demande_le INTEGER NOT NULL
+    demande_le INTEGER NOT NULL,
+    -- Envoyé à Stripe à la place du numéro de compte (que SQLite peut
+    -- redonner à un autre compte après une suppression) ; part avec le compte.
+    jeton     TEXT    NOT NULL UNIQUE
 );
 
 -- Événements déjà traités (idempotence : Stripe peut renvoyer le même).

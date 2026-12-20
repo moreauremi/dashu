@@ -211,24 +211,19 @@ async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
 }
 
 /// Compte d'une école aux options Premium (`abonnement`) : les modules
-/// réservés qu'il n'a pas, grisés avec « Passer à Premium » (nom, icône), et
-/// s'il est déjà abonné. Jamais 1Life (il sort du produit vendu). Vide pour
-/// tout autre compte.
-async fn premium(
-    state: &AppState,
-    user_id: i64,
-) -> AppResult<(Vec<(&'static str, &'static str)>, bool)> {
-    let crate::abonnement::Ecole::Ouverte { abonne } =
-        crate::abonnement::ecole(&state.db, user_id).await?
-    else {
-        return Ok((Vec::new(), false));
-    };
+/// réservés qu'il n'a pas (nom, icône), grisés, « Premium : bientôt
+/// disponible », sans achat. Jamais 1Life (il sort du produit vendu). Vide
+/// pour tout autre compte.
+async fn premium(state: &AppState, user_id: i64) -> AppResult<Vec<(&'static str, &'static str)>> {
+    if crate::abonnement::ecole(&state.db, user_id).await? != crate::abonnement::Ecole::Ouverte {
+        return Ok(Vec::new());
+    }
     let mut grises = Vec::new();
     if state.memoire.is_some() {
         grises.push(("Mémoire", "brain"));
     }
     grises.push(("Connecteur Claude et API", "link"));
-    Ok((grises, abonne))
+    Ok(grises)
 }
 
 #[derive(Template)]
@@ -236,16 +231,13 @@ async fn premium(
 pub struct CompteCard {
     pub lignes: Vec<Ligne>,
     pub grises: Vec<(&'static str, &'static str)>,
-    pub abonne: bool,
 }
 
 impl CompteCard {
     pub async fn render_html(state: &AppState, user_id: i64) -> AppResult<String> {
-        let (grises, abonne) = premium(state, user_id).await?;
         Ok(Self {
             lignes: lignes(state, user_id).await?,
-            grises,
-            abonne,
+            grises: premium(state, user_id).await?,
         }
         .render()?)
     }
@@ -258,7 +250,6 @@ impl CompteCard {
 struct Fragment {
     lignes: Vec<Ligne>,
     grises: Vec<(&'static str, &'static str)>,
-    abonne: bool,
     nav: Vec<&'static Tool>,
     tabs: Vec<&'static crate::tabbar::Tab>,
     base: String,
@@ -302,11 +293,9 @@ pub async fn set(
             .into_iter()
             .filter(|tab| registry::tool_of_tab(tab.key).is_none_or(|id| tools.is_shown(id)))
             .collect();
-        let (grises, abonne) = premium(&state, ctx.user.id).await?;
         return Ok(web::html(Fragment {
             lignes: lignes(&state, ctx.user.id).await?,
-            grises,
-            abonne,
+            grises: premium(&state, ctx.user.id).await?,
             nav: tools.visible().collect(),
             tabs,
             base: format!("/e/{}", ctx.active.slug),

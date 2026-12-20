@@ -7,6 +7,8 @@
 //! mot de passe, une connexion de moins de dix minutes.
 //!
 //! Ordre, pour ne rien perdre de ce qui appartient aux autres :
+//! 0. son abonnement Stripe actif est arrêté (Stripe injoignable : on
+//!    s'arrête, rien n'est supprimé) ;
 //! 1. la mémoire du compte (service injoignable : on s'arrête, rien n'est
 //!    supprimé) ;
 //! 2. dans une seule transaction : ce qu'il a créé dans les espaces des
@@ -267,6 +269,9 @@ async fn confirm(
 /// montrer : mémoire non supprimée (rien d'autre n'est touché), ou base en
 /// échec après la mémoire (le reste est intact, un nouvel essai le finit).
 pub(crate) async fn delete_account(state: &AppState, user: i64) -> AppResult<()> {
+    // 0. L'abonnement Stripe, sinon il serait encore prélevé (refus si
+    // Stripe ne répond pas : rien n'est touché).
+    crate::abonnement::arreter_avant_suppression(state, user).await?;
     // 1. La mémoire d'abord : sans elle, son dossier resterait orphelin.
     forget_memory(state, user).await.map_err(|error| match error {
         AppError::Unavailable(why) => AppError::Unavailable(format!(

@@ -20,7 +20,7 @@ Le paiement reste **éteint** tant que les deux conditions ne sont pas réunies 
 | Survol 5 Go | `STRIPE_PRIX_5GO_MOIS` | `STRIPE_PRIX_5GO_AN` |
 | Survol 10 Go | `STRIPE_PRIX_10GO_MOIS` | `STRIPE_PRIX_10GO_AN` |
 
-Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », devise EUR, montant au choix (il ne vit que dans Stripe). Copier l'identifiant `price_…` de chaque prix. Les comptes d'école Premium ne voient que les prix mensuels.
+Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », devise EUR, montant au choix (il ne vit que dans Stripe). Copier l'identifiant `price_…` de chaque prix.
 
 ## 3. Le portail client
 
@@ -32,7 +32,7 @@ Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », dev
 - cocher **« Historique des factures »** ;
 - renseigner les liens des CGU et de la Confidentialité (`https://app.survol.dev/cgu`, `https://app.survol.dev/confidentialite`), puis **Enregistrer**.
 
-**Impayé persistant** : **Paramètres › Billing › Abonnements et e-mails › Gestion des échecs de paiement** : après les relances, choisir « annuler l'abonnement » (ou « le marquer comme impayé »). Survol garde l'accès pendant les relances (`past_due`) et passe le compte en lecture seule à l'annulation ou à l'impayé. Rien n'est supprimé.
+**Impayé persistant** : **Paramètres › Billing › Abonnements et e-mails › Gestion des échecs de paiement** : après les relances, choisir « annuler l'abonnement » (ou « le marquer comme impayé »). Survol garde l'accès pendant les relances (`past_due`). À l'annulation ou à l'impayé, le compte revient à son état d'avant : quota par défaut (2 Go) ; lecture seule seulement pour un compte créé par invitation dont l'essai est fini. Rien n'est supprimé.
 
 ## 4. Le webhook
 
@@ -79,4 +79,12 @@ STRIPE_PRIX_10GO_AN=
 
 ## Comptes d'école
 
-Rien ne change pour une école, sauf si elle a signé l'avenant : `dashu organisation premium <numéro> on`. Ses comptes voient alors la Mémoire et le connecteur Claude grisés avec « Passer à Premium », et peuvent s'abonner **au mois**. Pour l'instant, l'abonnement d'un compte d'école ne relève que le quota (si le palier donne plus) : les modules ne s'ouvriront qu'une fois l'API et le connecteur restreints à l'espace personnel. Un compte d'école ne passe jamais en lecture seule.
+Rien ne change pour une école, sauf si elle a signé l'avenant : `dashu organisation premium <numéro> on`. Ses comptes voient alors la Mémoire et le connecteur Claude grisés, « Premium : bientôt disponible », **sans achat possible** : le serveur refuse le paiement d'un compte d'école tant que l'API et le connecteur ne sont pas restreints à l'espace personnel. Quand ce sera fait, le code prévoit déjà l'offre au mois seulement (`abonnement::proposes`).
+
+## Suppression d'un compte
+
+Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la fermeture d'une organisation), Survol arrête son abonnement actif chez Stripe (`DELETE /v1/subscriptions/…`, avec une clé d'idempotence). Si Stripe ne répond pas, ou si le paiement est éteint alors qu'un abonnement est actif, la suppression est refusée avec un message ; rien n'est touché. Stripe ne connaît pas le numéro du compte, seulement un jeton aléatoire par passage vers Checkout (`client_reference_id`, métadonnée `ref`), effacé avec le compte : un nouveau compte qui reprend le même numéro ne reçoit jamais l'abonnement d'un autre.
+
+## Ordre des événements
+
+Stripe ne garantit pas l'ordre des webhooks. Pour chaque `customer.subscription.*`, Survol relit l'abonnement chez Stripe (`GET /v1/subscriptions/{id}`) et applique cet état réel ; si Stripe ne répond pas, le webhook répond 500 et Stripe le renverra.
