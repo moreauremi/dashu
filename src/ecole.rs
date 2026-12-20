@@ -141,6 +141,7 @@ mod tests {
         assert_eq!(masquer(2, 100), None);
         assert_eq!(masquer(3, 100), Some(5));
         assert_eq!(masquer(4, 6), Some(5));
-        assert_eq!(masquer(5, 6), None);
+        assert_eq!(masquer(5, 6), Some(5));
+        assert_eq!(masquer(6, 6), None);
     }
 }
