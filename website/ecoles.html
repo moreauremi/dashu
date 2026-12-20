@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Survol pour les écoles : pilote, page « Mon école », confidentialité</title>
+<meta name="description" content="Comment une école peut proposer Survol à ses étudiants : déroulé du pilote, ce que l'école voit (des nombres, jamais un nom), données et confidentialité.">
+<link rel="canonical" href="https://survol.dev/ecoles">
+<meta name="color-scheme" content="light dark">
+<meta property="og:title" content="Survol pour les écoles : pilote, page « Mon école », confidentialité">
+<meta property="og:description" content="Comment une école peut proposer Survol à ses étudiants : déroulé du pilote, ce que l'école voit (des nombres, jamais un nom), données et confidentialité.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://survol.dev/ecoles">
+<meta property="og:image" content="https://survol.dev/og.jpg?v=survol">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg?v=survol" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="note" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+  <symbol id="cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+  <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 14h.01M15 14h.01M2 13v3M22 13v3"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
+  <symbol id="pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.4 3.6a2 2 0 0 1 2.9 2.9L7 18.8l-4 1 1-4Z"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+  <symbol id="todo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+</svg>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="wordmark" href="./" aria-label="Survol, accueil"><picture><source srcset="logo-blanc.svg" media="(prefers-color-scheme: dark)"><img class="logo" src="logo-noir.svg" alt="Survol" width="105" height="36"></picture></a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a class="link" href="./#fonctions">Fonctionnalités</a>
+      <a class="link" href="ecoles" aria-current="page">Écoles</a>
+      <a class="link shots" href="captures.html" aria-label="Captures d'écran"><svg class="i" aria-hidden="true"><use href="#image"/></svg><span class="link-label">Captures</span></a>
+      <a class="link" href="./#developpeurs">Développeurs</a>
+      <a class="link gh" href="https://github.com/moreauremi/dashu" aria-label="Code source sur GitHub"><svg class="i" aria-hidden="true"><use href="#gh"/></svg><span class="link-label">GitHub</span></a>
+      <a class="btn nav-demo" href="/demo/e/perso/">Essayer la démo</a>
+      <a class="btn btn-primary" href="https://app.survol.dev">Ouvrir l'app</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="wrap hero hero-small">
+    <span class="pilote">Pilote en cours</span>
+    <h1>Survol pour les écoles</h1>
+    <p class="lead">Une école peut proposer Survol à ses étudiants le temps d'un pilote. Cette page dit comment ça se passe, ce que l'école voit, et ce que devient la donnée.</p>
+    <div class="cta"><a class="btn btn-primary btn-lg" href="mailto:support@survol.dev">Écrire à support@survol.dev</a><a class="btn btn-lg" href="#pilote">Le déroulé du pilote</a></div>
+  </section>
+
+  <section class="block compact" id="etudiants" aria-labelledby="titre-etudiants">
+    <div class="wrap">
+      <h2 id="titre-etudiants">Ce que Survol apporte aux étudiants</h2>
+      <p class="intro">Survol réunit l'emploi du temps (Pronote ou Hyperplanning), les notes de cours, les tâches et les fichiers des étudiants et des alternants, avec un journal d'alternance pour ceux qui le veulent.</p>
+      <div class="cta"><a class="btn btn-lg" href="./">Voir l'accueil</a><a class="btn btn-lg" href="/demo/e/perso/">Essayer la démo</a></div>
+    </div>
+  </section>
+
+  <section class="block compact" id="pilote" aria-labelledby="titre-pilote">
+    <div class="wrap">
+      <h2 id="titre-pilote">Comment se passe un pilote</h2>
+      <p class="intro">Le pilote sert à évaluer Survol auprès de volontaires majeurs du campus, avant toute décision. Il est gratuit et n'engage l'école à aucun achat.</p>
+      <ol class="road">
+        <li class="step"><h3>1. Une convention</h3><p>L'école et Survol signent une convention de pilote. Elle fixe la durée, les données, ce que l'école voit et la clôture.</p></li>
+        <li class="step"><h3>2. L'ouverture</h3><p>L'école reçoit un lien d'inscription propre à son campus : il n'accepte que les adresses e-mail de ses domaines, et chaque inscription est confirmée par courriel. La connexion avec le compte Microsoft de l'école est possible aussi, une fois que l'administrateur Microsoft de l'école a autorisé Survol.</p></li>
+        <li class="step"><h3>3. Environ 3 mois avec des volontaires</h3><p>L'école diffuse le lien avec une note d'information, de préférence par vagues, à des personnes majeures. Participer est facultatif et sans effet sur la scolarité. Chaque participant a un compte personnel, avec 2 Go de place au plus ; le nombre de comptes est plafonné à 150 au départ.</p></li>
+        <li class="step"><h3>4. La clôture</h3><p>Chacun est prévenu au moins 30 jours avant, pour exporter ses données. Puis les comptes sont supprimés, et l'école reçoit une attestation de clôture.</p></li>
+      </ol>
+      <div class="grid grid-2">
+        <div class="feat"><h3>Ce que l'école fait</h3><ul class="puces"><li>Désigne la personne qui diffuse le lien.</li><li>Transmet la note d'information aux participants.</li><li>Ne diffuse pas le lien aux formations qui comptent des mineurs.</li></ul></div>
+        <div class="feat"><h3>Ce que l'école reçoit</h3><ul class="puces"><li>Un espace de travail pour chaque volontaire.</li><li>La page « Mon école », ci-dessous.</li><li>L'attestation de clôture.</li></ul></div>
+      </div>
+      <p class="dev-note" style="margin-top:28px">Pas de garantie de disponibilité : Survol s'engage à mettre les moyens, et peut s'interrompre pour une maintenance ou une panne.</p>
+    </div>
+  </section>
+
+  <section class="block compact" id="ce-que-voit-lecole" aria-labelledby="titre-voit">
+    <div class="wrap">
+      <h2 id="titre-voit">Ce que l'école voit</h2>
+      <p class="intro">Une page « Mon école », réservée à la personne que l'école désigne. Elle ne montre que des nombres pour toute l'école, jamais un nom, une adresse, ni ce que fait une personne.</p>
+      <figure class="cap" style="margin-top:28px">
+        <a href="captures/ecole.webp"><img src="captures/ecole.webp" width="1280" height="900" loading="lazy" decoding="async" alt="La page « Mon école » d'une école fictive : 16 comptes sur 150 places, environ 10 comptes inactifs sur 15, un lien d'inscription actif, la connexion Microsoft activée."></a>
+        <figcaption><p>La page « Mon école », avec des données fictives (une « École des Lilas » imaginaire).</p></figcaption>
+      </figure>
+      <ul class="puces">
+        <li>Le nombre de comptes, sur le nombre de places.</li>
+        <li>Le nombre de comptes inactifs depuis 30 jours, arrondi à 5.</li>
+        <li>Le lien d'inscription : actif ou non, jusqu'à quand.</li>
+        <li>La connexion Microsoft : activée ou non, et le nombre de comptes qui s'en servent.</li>
+        <li>Un total qui porterait sur moins de 5 personnes est caché.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="block compact ecoles filigrane" id="confidentialite" aria-labelledby="titre-donnees">
+    <div class="wrap">
+      <h2 id="titre-donnees">Données et confidentialité</h2>
+      <div class="grid grid-4">
+        <div class="feat"><h3>Hébergé en France</h3><p>Sur le serveur de son éditeur. Le trafic passe par Cloudflare, société américaine, qui peut techniquement le voir.</p></div>
+        <div class="feat"><h3>Pas de publicité, pas de profilage</h3><p>Aucune statistique de visite, un seul cookie : celui qui garde connecté.</p></div>
+        <div class="feat"><h3>Aucune IA</h3><p>Aucune fonction d'IA pour les comptes d'école, et aucune IA ne lit leurs données.</p></div>
+        <div class="feat"><h3>L'école est responsable</h3><p>L'école est responsable de traitement ; Survol agit pour elle, selon la convention.</p></div>
+      </div>
+      <p class="intro" style="margin-top:28px">Le code de Survol est public, sous Business Source License 1.1 : usage et auto-hébergement gratuits, revente interdite, licence AGPL quatre ans après chaque version. Chaque participant peut exporter ses données et supprimer son compte.</p>
+      <p class="liens-ecole">Les textes complets : <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="https://app.survol.dev/cgu">Conditions d'utilisation</a> · <a href="https://app.survol.dev/mentions-legales">Mentions légales</a></p>
+    </div>
+  </section>
+
+  <section class="final compact" id="contact" aria-labelledby="titre-contact">
+    <div class="wrap">
+      <h2 id="titre-contact">Parlons d'un pilote</h2>
+      <div class="cta"><a class="btn btn-primary btn-lg" href="mailto:support@survol.dev">Écrire à support@survol.dev</a></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Survol · en développement</span>
+    <span><a href="https://app.survol.dev/aide">Aide</a> · <a href="https://app.survol.dev/confidentialite">Confidentialité</a> · <a href="mailto:support@survol.dev">support@survol.dev</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <a href="https://app.survol.dev">app.survol.dev</a></span>
+  </div>
+</footer>
+</body>
+</html>
