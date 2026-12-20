@@ -8,6 +8,7 @@ mod adresse;
 mod agenda_evenements;
 mod aide;
 mod annuaire_ecole;
+mod annuaire_revue;
 mod api;
 mod api_agenda;
 mod api_contenu;
