@@ -391,7 +391,7 @@ Sur le disque, un fichier vit dans `/srv/dashu/fichiers/<2 premiers caractères 
 
 - Glisser-déposer ou bouton, plusieurs fichiers à la fois, barre de progression par fichier.
 - Envoi en continu (streaming) : le fichier va directement sur le disque, la mémoire de dashu ne dépend pas de sa taille.
-- Taille maximale : `MAX_UPLOAD_MB`, 2 Go par défaut. **Par `app.dashu.dev`, Cloudflare limite une requête à 100 Mo** (offre gratuite) : le fichier part donc en morceaux de 50 Mo, recollés par dashu. Un morceau raté se renvoie seul, et un envoi en cours survit à un redémarrage. Ajouté le 11 novembre 2026, à la demande de Rémi.
+- Taille maximale : `MAX_UPLOAD_MB`, 2 Go par défaut. **Par `app.survol.dev`, Cloudflare limite une requête à 100 Mo** (offre gratuite) : le fichier part donc en morceaux de 50 Mo, recollés par dashu. Un morceau raté se renvoie seul, et un envoi en cours survit à un redémarrage. Ajouté le 11 novembre 2026, à la demande de Rémi.
 - Un envoi interrompu ou refusé ne laisse rien sur le disque.
 
 ### Page Fichiers
@@ -535,7 +535,7 @@ La v2 est terminée quand toutes les cases sont cochées sur le serveur réel.
 
 **Fichiers**
 
-- [ ] Envoi de plusieurs fichiers par glisser-déposer, dont un de 1 Go par `app.dashu.dev` (en morceaux, malgré la limite de Cloudflare) ; la mémoire de dashu reste sous la cible
+- [ ] Envoi de plusieurs fichiers par glisser-déposer, dont un de 1 Go par `app.survol.dev` (en morceaux, malgré la limite de Cloudflare) ; la mémoire de dashu reste sous la cible
 - [ ] Un fichier trop gros est refusé avec un message clair, et rien ne reste sur le disque
 - [ ] Un fichier tagué est retrouvé par la recherche, par son tag et dans la palette `Ctrl+K`
 - [ ] Aperçu d'une image, d'un PDF et d'un texte ; téléchargement, renommage, déplacement, suppression
@@ -1147,12 +1147,12 @@ Le travail se fait en trois étapes, une PR chacune. Chaque étape sert dès qu'
 
 ### Étape 2 : la route `/mcp`
 
-dashu parle MCP lui-même, à l'adresse `https://app.dashu.dev/mcp` (ou par l'adresse Tailscale). Le transport est celui que MCP appelle « Streamable HTTP » : Claude envoie un message JSON-RPC (un appel de fonction écrit en JSON) par `POST /mcp`, et dashu répond en JSON. dashu n'envoie jamais de message de lui-même, donc pas de flux ouvert : `GET /mcp` répond 405. Pas de session MCP non plus : chaque requête porte son jeton.
+dashu parle MCP lui-même, à l'adresse `https://app.survol.dev/mcp` (ou par l'adresse Tailscale). Le transport est celui que MCP appelle « Streamable HTTP » : Claude envoie un message JSON-RPC (un appel de fonction écrit en JSON) par `POST /mcp`, et dashu répond en JSON. dashu n'envoie jamais de message de lui-même, donc pas de flux ouvert : `GET /mcp` répond 405. Pas de session MCP non plus : chaque requête porte son jeton.
 
 Dès cette étape, Claude Code se branche avec un jeton personnel :
 
 ```
-claude mcp add --transport http dashu https://app.dashu.dev/mcp --header "Authorization: Bearer dashu_…"
+claude mcp add --transport http dashu https://app.survol.dev/mcp --header "Authorization: Bearer dashu_…"
 ```
 
 Dans Claude, le connecteur porte le nom affiché de l'application, « Dashu » (`assets::APP_NAME`).
@@ -1186,11 +1186,11 @@ Les premiers outils couvrent l'API d'aujourd'hui. Chaque lot de « API complète
 
 **Pour l'utilisateur.**
 
-- Dans les réglages des connecteurs de Claude, on ajoute un connecteur personnalisé avec l'adresse `https://app.dashu.dev/mcp`. Claude ouvre une page de dashu.
+- Dans les réglages des connecteurs de Claude, on ajoute un connecteur personnalisé avec l'adresse `https://app.survol.dev/mcp`. Claude ouvre une page de dashu.
 - Pas connecté à dashu : la page de connexion habituelle (mot de passe ou Google), puis retour à l'autorisation.
 - Connecté : une page **Autoriser Claude**, au nom et au logo de Dashu, montre le nom du client, l'adresse où il sera renvoyé, le compte (« alice@… ») et ce qu'il pourra faire : ce que l'API permet à ce moment-là (au bout des lots de « API complète et corbeille » : tout, sauf ce qui protège le compte). Deux boutons : **Autoriser** et **Refuser**.
 - Après Autoriser, l'accès apparaît dans Réglages › Connexions (« Claude, autorisé le 20 novembre »), révocable comme un jeton.
-- Un connecteur ajouté sur claude.ai suit dans l'app iPhone et dans Claude Desktop. Claude Code passe par la même page, sans jeton à coller (`claude mcp add --transport http dashu https://app.dashu.dev/mcp`, puis `/mcp` pour se connecter).
+- Un connecteur ajouté sur claude.ai suit dans l'app iPhone et dans Claude Desktop. Claude Code passe par la même page, sans jeton à coller (`claude mcp add --transport http dashu https://app.survol.dev/mcp`, puis `/mcp` pour se connecter).
 
 **Comment ça marche** (OAuth 2.1, tel que MCP le demande) :
 
@@ -1231,7 +1231,7 @@ Jetons, codes et jetons de renouvellement font 32 octets aléatoires, préfixés
 ## Prérequis
 
 - Rien de nouveau à configurer : l'adresse publique est `BASE_URL`.
-- claude.ai appelle dashu depuis les serveurs d'Anthropic. L'étape 3 ne marche donc que par `https://app.dashu.dev`, pas par l'adresse Tailscale. Vérifier que Cloudflare ne pose pas de défi anti-robot (Bot Fight Mode) sur `/mcp`, `/.well-known/` et `/oauth/`.
+- claude.ai appelle dashu depuis les serveurs d'Anthropic. L'étape 3 ne marche donc que par `https://app.survol.dev`, pas par l'adresse Tailscale. Vérifier que Cloudflare ne pose pas de défi anti-robot (Bot Fight Mode) sur `/mcp`, `/.well-known/` et `/oauth/`.
 
 ## Critères d'acceptation
 
