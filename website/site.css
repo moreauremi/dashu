@@ -301,3 +301,19 @@ article.page{padding-block:48px 56px}
 .faq p{margin-top:10px}
 .page .cta{margin-top:32px}
 .voir-aussi{margin-top:28px;font-size:15px}
+
+/* Tarifs (tarifs.html) : trois colonnes, empilées sous 900 px ; boutons grisés tant que l'abonnement n'ouvre pas. */
+.plans{margin-top:8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
+@media (max-width:899px){.plans{grid-template-columns:1fr}}
+.plan{position:relative;display:flex;flex-direction:column;gap:12px;padding:24px;border:1px solid var(--border);border-radius:var(--radius-xl);background:var(--surface)}
+.plan h2{font-size:26px;max-width:none;letter-spacing:-.02em}
+.plan-fort{border-color:var(--text);background:var(--surface-2)}
+.plan-badge{align-self:flex-start;padding:2px 10px;border-radius:999px;background:var(--text);color:var(--bg);font:500 12px/1.6 var(--mono);letter-spacing:.03em}
+.plan-for{font-size:14px;color:var(--text-3);margin-top:-8px}
+.plan-prix{font-size:18px;font-weight:500;letter-spacing:-.01em}
+.plan .puces{margin-top:4px;flex:1}
+.plan-lien{font-size:14px}
+.plan-lien a{color:var(--text);text-underline-offset:3px}
+.btn-off,.btn-off:hover{background:var(--surface-2);border-color:var(--border);color:var(--text-3);cursor:not-allowed}
+.plan .btn-off{width:100%}
+.plans-note{margin-top:24px;font-size:15px;color:var(--text-2)}
