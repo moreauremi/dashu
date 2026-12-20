@@ -135,7 +135,7 @@ struct SettingsPage {
     index: bool,
     /// Les menus visibles par ce compte.
     menus: Vec<MenuEntry>,
-    /// Administrateur d'une école : le menu « Mon école » (`/ecole`) s'ajoute.
+    /// Administrateur d'une école : le menu « Gérer l'école » (`/ecole`) s'ajoute.
     ecole: bool,
     /// Écran de lancement gardé (menu Apparence).
     launch_screen: bool,

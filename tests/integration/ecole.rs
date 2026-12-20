@@ -1,4 +1,4 @@
-//! Page « Mon école » (src/ecole.rs) : réservée à l'administrateur de son
+//! Page « Gérer l'école » (src/ecole.rs) : réservée à l'administrateur de son
 //! école (404 pour les autres), des nombres et des dates, jamais une adresse.
 
 use crate::common::entra::TID_A;
@@ -185,17 +185,17 @@ async fn l_etat_de_microsoft_est_dit() {
     // (« uniquement ») n'est pas testée ici, faute d'une session Microsoft.
 }
 
-/// La page Confidentialité dit ce que « Mon école » montre : plus de « aucun
+/// La page Confidentialité dit ce que « Gérer l'école » montre : plus de « aucun
 /// accès » à l'école, et le bloc des nombres à la place.
 #[tokio::test]
-async fn la_confidentialite_decrit_la_page_mon_ecole() {
+async fn la_confidentialite_decrit_la_page_gerer_l_ecole() {
     let app = TestApp::new().await;
     let page = app.client().get("/confidentialite").await.body;
     assert!(
         !page.contains("aucun accès</strong> à ton compte"),
         "ancienne phrase"
     );
-    assert!(page.contains("page « Mon école » qui ne montre que des"));
+    assert!(page.contains("page « Gérer l'école » qui ne montre que des"));
     assert!(page.contains("Jamais un nom, une adresse ou ce que fait une personne."));
     assert!(page.contains("sur moins de 5 personnes"));
     // Ce qui reste vrai : elle ne voit pas le contenu.

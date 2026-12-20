@@ -8477,7 +8477,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .profile-photo { align-items: flex-start; }
 }
 
-/* Mon école (src/ecole.rs) : deux chiffres côte à côte, puis les cartes. */
+/* Gérer l'école (src/ecole.rs) : deux chiffres côte à côte, puis les cartes. */
 .ecole { display: flex; flex-direction: column; gap: 16px; }
 .ecole-faits { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin: 0 0 12px; }
 .ecole-faits dt { color: var(--text-2); font-size: 13px; font-weight: 500; }

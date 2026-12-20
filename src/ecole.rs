@@ -1,4 +1,4 @@
-//! « Mon école » : la page de l'administrateur d'une école (spec v3, O1, G10,
+//! « Gérer l'école » : la page de l'administrateur d'une école (spec v3, O1, G10,
 //! C11), en lecture seule.
 //!
 //! Elle ne parle que de l'école de l'administrateur, lue sur la ligne du compte
