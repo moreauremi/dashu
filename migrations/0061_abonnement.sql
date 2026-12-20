@@ -6,8 +6,8 @@
 -- (`sub_…`), son état tel que Stripe le donne (`active`, `past_due`,
 -- `canceled`…), le prix (donc le palier), la fin de la période payée, et
 -- `termine_le` : quand il a cessé d'être actif (lecture seule ensuite).
--- `evenement_le` : date du dernier événement appliqué, pour ignorer un
--- événement plus ancien arrivé en retard.
+-- `niveau` : `premium` ou `ultra`, celui du prix (src/abonnement.rs) ; il
+-- ne vaut que si l'abonnement est actif.
 CREATE TABLE abonnements (
     compte_id          INTEGER PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
     client_stripe      TEXT    NOT NULL UNIQUE,
@@ -18,7 +18,7 @@ CREATE TABLE abonnements (
     resilie_fin_periode INTEGER NOT NULL DEFAULT 0,
     termine_le         INTEGER,
     paiement_refuse_le INTEGER,
-    evenement_le       INTEGER NOT NULL DEFAULT 0,
+    niveau             TEXT,
     -- Début de l'abonnement (`start_date`) : la rétractation vaut 14 jours.
     debut              INTEGER,
     retracte_le        INTEGER,
@@ -48,3 +48,10 @@ CREATE TABLE stripe_evenements (
 -- modules réservés grisés avec « Passer à Premium », et les ont une fois
 -- abonnés. Fermé par défaut : rien ne change (`dashu organisation premium`).
 ALTER TABLE organisations ADD COLUMN options_premium INTEGER NOT NULL DEFAULT 0;
+
+-- Connecteur Claude et API : Premium et Ultra quand le paiement est allumé.
+-- Les comptes personnels d'avant (sans essai) le gardent par une
+-- autorisation, comme `dashu tools grant api` (décision de Rémi, 20 déc.).
+INSERT OR IGNORE INTO tool_grants (user_id, tool, granted_at)
+SELECT id, 'api', CAST(strftime('%s', 'now') AS INTEGER)
+  FROM users WHERE organisation_id IS NULL AND essai_jusqu_au IS NULL;

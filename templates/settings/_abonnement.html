@@ -9,7 +9,7 @@
     {% if actif %}
     <p><strong>Abonné</strong>{% if let Some(palier) = palier %} : {{ palier }}{% endif %}.</p>
     {% if let Some(fin) = fin_periode %}
-    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton stockage revient au quota par défaut (un compte créé par invitation passe en lecture seule) : rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
+    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton compte revient à Basic : 2 Go, sans connecteur ni Mémoire (un compte créé par invitation passe en lecture seule). Rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
     {% endif %}
     {% if paiement_refuse %}
     <p class="ro-banner" role="status">Le dernier paiement a été refusé : mets à jour ta carte dans « Gérer mon abonnement ».</p>
@@ -24,6 +24,21 @@
     {% else %}
     <p>Aucun abonnement.</p>
     {% endif %}
+
+    <ul class="niveaux" aria-label="Niveaux">
+      {% for (n, actuel) in niveaux %}
+      <li class="niveau{% if actuel %} is-current{% endif %}">
+        <h3>{{ n.nom() }}</h3>
+        <p class="hint">{% if actuel %}Ton niveau{% else if n.api() %}Abonnement{% else %}Sans abonnement{% endif %}</p>
+        <ul>
+          <li>{{ n.go() }} Go de stockage</li>
+          <li>Connecteur Claude et API : {% if n.api() %}oui{% else %}non{% endif %}</li>
+          <li>Mémoire : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
+          <li>Modules en avant-première : {% if n.ultra() %}oui{% else %}non{% endif %}</li>
+        </ul>
+      </li>
+      {% endfor %}
+    </ul>
 
     {% if ecole %}
     {% else if paiement %}

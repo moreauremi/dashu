@@ -3,8 +3,11 @@
 //!
 //! * Éteint sans `STRIPE_SECRET_KEY` ou sans `PAIEMENT_ACTIF=1`
 //!   (`config::StripeConfig`) : pas de bouton, le webhook répond 404.
-//! * Paliers : 2, 5 et 10 Go, au mois ou à l'année. Les prix ne vivent que
-//!   dans Stripe ; le code ne connaît que leurs identifiants (`STRIPE_PRIX_*`).
+//! * Niveaux ([`Niveau`]) : Basic (2 Go), Premium (5 Go, connecteur et API),
+//!   Ultra (10 Go, plus Mémoire et modules en avant-première), Premium et
+//!   Ultra au mois ou à l'année. Les prix ne vivent que dans Stripe ; le code
+//!   ne connaît que leurs identifiants (`STRIPE_PRIX_*`). Les droits ne
+//!   valent que paiement allumé ([`api_permise`], `registry::granted`).
 //! * Un abonnement actif lève la lecture seule de fin d'essai (`essai::fin`) et
 //!   pose le quota du palier. Fini, le compte revient à son état d'avant :
 //!   quota par défaut (2 Go), lecture seule seulement pour un compte invité
@@ -34,11 +37,65 @@ use crate::config::StripeConfig;
 use crate::time;
 use crate::web::{AppError, AppResult, see_other};
 
-/// Un palier : son code (formulaire), son stockage, sa période, la variable
-/// qui donne son prix Stripe.
+/// Le niveau d'un compte (décision de Rémi du 20 déc. 2026). Basic : comptes
+/// d'école, en essai ou sans abonnement. Premium et Ultra : abonnés.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Niveau {
+    Basic,
+    Premium,
+    Ultra,
+}
+
+impl Niveau {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Basic => "basic",
+            Self::Premium => "premium",
+            Self::Ultra => "ultra",
+        }
+    }
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            Self::Basic => "Basic",
+            Self::Premium => "Premium",
+            Self::Ultra => "Ultra",
+        }
+    }
+
+    fn du_code(code: &str) -> Self {
+        match code {
+            "premium" => Self::Premium,
+            "ultra" => Self::Ultra,
+            _ => Self::Basic,
+        }
+    }
+
+    /// Stockage : 2 Go (le défaut du serveur), 5 Go, 10 Go.
+    pub fn go(self) -> i64 {
+        match self {
+            Self::Basic => 2,
+            Self::Premium => 5,
+            Self::Ultra => 10,
+        }
+    }
+
+    /// Connecteur Claude et API : Premium et Ultra.
+    pub fn api(self) -> bool {
+        self >= Self::Premium
+    }
+
+    /// Mémoire et modules en avant-première : Ultra.
+    pub fn ultra(self) -> bool {
+        self == Self::Ultra
+    }
+}
+
+/// Un palier payant : son code (formulaire), son niveau, sa période, la
+/// variable qui donne son prix Stripe.
 pub struct Palier {
     pub code: &'static str,
-    pub go: i64,
+    pub niveau: Niveau,
     pub annuel: bool,
     pub env: &'static str,
 }
@@ -46,8 +103,8 @@ pub struct Palier {
 impl Palier {
     pub fn label(&self) -> String {
         format!(
-            "{} Go, {}",
-            self.go,
+            "{}, {}",
+            self.niveau.nom(),
             if self.annuel {
                 "à l'année"
             } else {
@@ -57,49 +114,83 @@ impl Palier {
     }
 
     fn octets(&self) -> i64 {
-        self.go * 1024 * 1024 * 1024
+        self.niveau.go() * 1024 * 1024 * 1024
     }
 }
 
-/// Les six paliers, dans l'ordre de `StripeConfig::prix`.
-pub const PALIERS: [Palier; 6] = [
+/// Les quatre paliers, dans l'ordre de `StripeConfig::prix`. Les prix
+/// (Premium 4 €/mois ou 36 €/an, Ultra 8 €/mois ou 72 €/an) ne vivent que
+/// dans Stripe.
+pub const PALIERS: [Palier; 4] = [
     Palier {
-        code: "2go-mois",
-        go: 2,
+        code: "premium-mois",
+        niveau: Niveau::Premium,
         annuel: false,
-        env: "STRIPE_PRIX_2GO_MOIS",
+        env: "STRIPE_PRIX_PREMIUM_MOIS",
     },
     Palier {
-        code: "2go-an",
-        go: 2,
+        code: "premium-an",
+        niveau: Niveau::Premium,
         annuel: true,
-        env: "STRIPE_PRIX_2GO_AN",
+        env: "STRIPE_PRIX_PREMIUM_AN",
     },
     Palier {
-        code: "5go-mois",
-        go: 5,
+        code: "ultra-mois",
+        niveau: Niveau::Ultra,
         annuel: false,
-        env: "STRIPE_PRIX_5GO_MOIS",
+        env: "STRIPE_PRIX_ULTRA_MOIS",
     },
     Palier {
-        code: "5go-an",
-        go: 5,
+        code: "ultra-an",
+        niveau: Niveau::Ultra,
         annuel: true,
-        env: "STRIPE_PRIX_5GO_AN",
-    },
-    Palier {
-        code: "10go-mois",
-        go: 10,
-        annuel: false,
-        env: "STRIPE_PRIX_10GO_MOIS",
-    },
-    Palier {
-        code: "10go-an",
-        go: 10,
-        annuel: true,
-        env: "STRIPE_PRIX_10GO_AN",
+        env: "STRIPE_PRIX_ULTRA_AN",
     },
 ];
+
+/// Le niveau du compte : celui de son abonnement actif, sinon Basic.
+pub async fn niveau(db: impl SqliteExecutor<'_>, user: i64) -> sqlx::Result<Niveau> {
+    let code: Option<String> = sqlx::query_scalar(
+        "SELECT niveau FROM abonnements
+          WHERE compte_id = ? AND statut IN ('active', 'trialing', 'past_due')",
+    )
+    .bind(user)
+    .fetch_optional(db)
+    .await?
+    .flatten();
+    Ok(code.as_deref().map_or(Niveau::Basic, Niveau::du_code))
+}
+
+/// 404 sans [`api_permise`].
+pub async fn exiger_api(state: &AppState, user: i64) -> AppResult<()> {
+    match api_permise(state, user).await? {
+        true => Ok(()),
+        false => Err(AppError::NotFound),
+    }
+}
+
+/// Connecteur Claude et API (jetons, MCP, Réglages › Connexions). Jamais un
+/// compte d'école. Paiement éteint (serveur de la maison) : rien ne change,
+/// tout compte personnel l'a. Paiement allumé : l'administrateur, un compte
+/// autorisé à la main (`dashu tools grant api`, posé par la migration 0061
+/// pour les comptes d'avant), ou un abonné Premium ou Ultra.
+pub async fn api_permise(state: &AppState, user: i64) -> sqlx::Result<bool> {
+    let paiement = state.config.stripe.is_some();
+    let permise: Option<bool> = sqlx::query_scalar(
+        "SELECT u.organisation_id IS NULL AND (
+                  ?2 = 0 OR u.is_admin = 1
+                  OR EXISTS (SELECT 1 FROM tool_grants g WHERE g.user_id = u.id AND g.tool = 'api')
+                  OR EXISTS (SELECT 1 FROM abonnements a WHERE a.compte_id = u.id
+                               AND a.statut IN ('active', 'trialing', 'past_due')
+                               AND a.niveau IN ('premium', 'ultra')))
+           FROM users u WHERE u.id = ?1",
+    )
+    .bind(user)
+    .bind(paiement)
+    .fetch_optional(&state.db)
+    .await?;
+    Ok(permise.unwrap_or(false))
+}
 
 /// Délai de rétractation : 14 jours.
 pub const RETRACTATION: i64 = 14 * 24 * 3600;
@@ -512,11 +603,12 @@ async fn abonnement_change(
         .as_i64()
         .or(o["current_period_end"].as_i64());
     let termine_le = termine(statut).then(|| o["ended_at"].as_i64().unwrap_or(now));
+    let palier = prix.and_then(|p| palier_du_prix(stripe, p));
     sqlx::query(
         "INSERT INTO abonnements (compte_id, client_stripe, abonnement_stripe, statut, prix,
-                                  fin_periode, resilie_fin_periode, termine_le, evenement_le, maj_le,
-                                  debut)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)
+                                  fin_periode, resilie_fin_periode, termine_le, maj_le, debut,
+                                  niveau)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
          ON CONFLICT (compte_id) DO UPDATE SET
            client_stripe = excluded.client_stripe,
            -- Un nouvel abonnement a de nouveau droit à sa rétractation.
@@ -530,7 +622,7 @@ async fn abonnement_change(
            termine_le = excluded.termine_le,
            paiement_refuse_le = CASE WHEN excluded.statut = 'active' THEN NULL
                                      ELSE paiement_refuse_le END,
-           evenement_le = excluded.evenement_le,
+           niveau = excluded.niveau,
            maj_le = excluded.maj_le,
            debut = coalesce(excluded.debut, debut)",
     )
@@ -544,10 +636,11 @@ async fn abonnement_change(
     .bind(termine_le)
     .bind(now)
     .bind(o["start_date"].as_i64())
+    .bind(palier.map(|p| p.niveau.code()))
     .execute(&mut *db)
     .await?;
     let cible = if actif(statut) {
-        match prix.and_then(|p| palier_du_prix(stripe, p)) {
+        match palier {
             Some(palier) => Some(palier.octets()),
             None => {
                 tracing::warn!(compte, "prix Stripe inconnu : quota inchangé");
@@ -923,6 +1016,8 @@ pub struct Carte {
     pub essai: Option<String>,
     pub lecture_seule: bool,
     pub paliers: Vec<&'static Palier>,
+    /// Les trois niveaux, et vrai pour celui du compte.
+    pub niveaux: Vec<(Niveau, bool)>,
     /// « Me rétracter » (14 jours), et sa date limite.
     pub retractable: Option<String>,
     pub demande: &'static str,
@@ -956,6 +1051,13 @@ impl Carte {
             essai: ctx.essai.filter(|_| !ctx.lecture_seule && !actif).map(date),
             lecture_seule: ctx.lecture_seule,
             paliers: proposes(ctx.user.organisation_id.is_some()).collect(),
+            niveaux: {
+                let n = niveau(&state.db, ctx.user.id).await?;
+                [Niveau::Basic, Niveau::Premium, Niveau::Ultra]
+                    .into_iter()
+                    .map(|m| (m, m == n))
+                    .collect()
+            },
             retractable: ligne
                 .retractable(time::now())
                 .then(|| ligne.debut.map(|d| date(d + RETRACTATION)))
@@ -1106,10 +1208,29 @@ mod tests {
 
     #[test]
     fn ecole_au_mois_seulement() {
-        assert_eq!(proposes(false).count(), 6);
+        assert_eq!(proposes(false).count(), 4);
         assert!(proposes(true).all(|p| !p.annuel));
-        assert_eq!(proposes(true).count(), 3);
+        assert_eq!(proposes(true).count(), 2);
         assert_eq!(euros(346), "3,46 €");
+    }
+
+    #[test]
+    fn niveau_et_droits() {
+        use Niveau::*;
+        assert_eq!([Basic, Premium, Ultra].map(Niveau::go), [2, 5, 10]);
+        assert_eq!(
+            [Basic, Premium, Ultra].map(Niveau::api),
+            [false, true, true]
+        );
+        assert_eq!(
+            [Basic, Premium, Ultra].map(Niveau::ultra),
+            [false, false, true]
+        );
+        for n in [Basic, Premium, Ultra] {
+            assert_eq!(Niveau::du_code(n.code()), n);
+        }
+        assert_eq!(Niveau::du_code("inconnu"), Basic);
+        assert_eq!(PALIERS[2].label(), "Ultra, au mois");
     }
 
     #[test]

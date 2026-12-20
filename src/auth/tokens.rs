@@ -56,7 +56,8 @@ pub struct TokenOwner {
 
 /// Le compte d'un jeton présenté, s'il est valable : bonne forme, connu, pas
 /// expiré, compte toujours autorisé et sans organisation (pas de jeton ni de
-/// connecteur pour un compte d'école, même créé avant son rattachement).
+/// connecteur pour un compte d'école, même créé avant son rattachement), et
+/// qui a le connecteur ([`crate::abonnement::api_permise`]).
 /// `None` dans tous les autres cas, sans dire lequel.
 pub async fn authenticate(state: &AppState, presented: &str) -> AppResult<Option<TokenOwner>> {
     if !looks_like_token(presented) {
@@ -76,7 +77,9 @@ pub async fn authenticate(state: &AppState, presented: &str) -> AppResult<Option
     else {
         return Ok(None);
     };
-    if !state.is_allowed(&row.email).await? {
+    if !state.is_allowed(&row.email).await?
+        || !crate::abonnement::api_permise(state, row.user_id).await?
+    {
         return Ok(None);
     }
     if row

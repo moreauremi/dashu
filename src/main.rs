@@ -98,7 +98,7 @@ async fn main() -> anyhow::Result<()> {
   dashu cle-notes verifier <base> <clé>   la clé ouvre-t-elle les notes de cette base ?
   dashu quota list|show|set|reset  plafonds de stockage des comptes
   dashu tools list             outils réservés et comptes autorisés
-  dashu tools grant <email> <outil>    autorise un compte à un outil réservé
+  dashu tools grant <email> <outil>    autorise un compte à un outil réservé (ou api : connecteur et API)
   dashu tools revoke <email> <outil>   retire cette autorisation
   dashu allowed-emails from-env   recopie ALLOWED_EMAILS dans la base (dashu-compte basculer)
   dashu organisation creer <nom> <domaine> <adresse>   organisation du pilote et son administrateur d'école

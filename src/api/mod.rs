@@ -350,13 +350,10 @@ impl FromRequestParts<AppState> for ApiUser {
 impl ApiUser {
     /// Le compte et ses espaces, relus à chaque requête.
     pub(crate) async fn load(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
-        // Ni API ni connecteur pour un compte d'organisation : c'est déjà le
-        // refus de `tokens::authenticate`, mais le jeton d'environnement
-        // (`API_USER_EMAIL`) passe ailleurs.
-        if crate::organisations::du_compte(&state.db, id)
-            .await?
-            .is_some()
-        {
+        // Ni API ni connecteur pour un compte d'organisation ou Basic : c'est
+        // déjà le refus de `tokens::authenticate`, mais le jeton
+        // d'environnement (`API_USER_EMAIL`) passe ailleurs.
+        if !crate::abonnement::api_permise(state, id).await? {
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "jeton absent ou invalide (en-tête Authorization: Bearer …)",

@@ -127,7 +127,7 @@ async fn evenement(app: &TestApp, id: &str, genre: &str, objet: serde_json::Valu
 /// Le jeton que `payer` aurait posé pour ce compte (voir [`abonnement`]).
 async fn demande(app: &TestApp, compte: i64) {
     sqlx::query(
-        "INSERT INTO abonnement_demandes (compte_id, palier, demande_le, jeton) VALUES (?, '2go-mois', 0, ?)",
+        "INSERT INTO abonnement_demandes (compte_id, palier, demande_le, jeton) VALUES (?, 'premium-mois', 0, ?)",
     )
     .bind(compte)
     .bind(format!("ref_{compte}"))
@@ -209,11 +209,11 @@ async fn checkout_appele_avec_les_bons_parametres() {
         "{}",
         page.body
     );
-    assert!(page.body.contains("10 Go, à l"), "{}", page.body);
+    assert!(page.body.contains("Ultra, à l"), "{}", page.body);
 
     // Sans la case de début immédiat : rien ne part chez Stripe.
     let refus = alice
-        .post("/settings/abonnement/payer", &[("palier", "5go-an")])
+        .post("/settings/abonnement/payer", &[("palier", "premium-an")])
         .await;
     assert_eq!(refus.status, StatusCode::SEE_OTHER);
     assert_eq!(refus.location(), "/settings/abonnement");
@@ -222,7 +222,7 @@ async fn checkout_appele_avec_les_bons_parametres() {
     let r = alice
         .post(
             "/settings/abonnement/payer",
-            &[("palier", "5go-an"), ("demande", "1")],
+            &[("palier", "premium-an"), ("demande", "1")],
         )
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
@@ -237,7 +237,7 @@ async fn checkout_appele_avec_les_bons_parametres() {
         .collect();
     let champ = |k: &str| champs.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     assert_eq!(champ("mode"), Some("subscription"));
-    assert_eq!(champ("line_items[0][price]"), Some("price_5a"));
+    assert_eq!(champ("line_items[0][price]"), Some("price_pa"));
     assert_eq!(champ("line_items[0][quantity]"), Some("1"));
     // Stripe ne reçoit jamais le numéro du compte, seulement un jeton
     // aléatoire gardé avec la demande expresse (et sa date).
@@ -277,7 +277,7 @@ async fn deja_abonne_payer_mene_au_portail() {
     let (app, recu) = banc().await;
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
-    let objet = abonnement(id, "active", "price_2m", dashu::time::now());
+    let objet = abonnement(id, "active", "price_pm", dashu::time::now());
     assert_eq!(
         evenement(&app, "evt_1", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -286,7 +286,7 @@ async fn deja_abonne_payer_mene_au_portail() {
     let r = alice
         .post(
             "/settings/abonnement/payer",
-            &[("palier", "10go-mois"), ("demande", "1")],
+            &[("palier", "ultra-mois"), ("demande", "1")],
         )
         .await;
     assert_eq!(r.location(), "https://billing.stripe.com/p/session/bps_1");
@@ -300,7 +300,7 @@ async fn signature_valide_invalide_et_trop_vieille() {
     let (app, _) = banc().await;
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
-    let objet = abonnement(id, "active", "price_2m", dashu::time::now());
+    let objet = abonnement(id, "active", "price_pm", dashu::time::now());
     assert_eq!(
         evenement(
             &app,
@@ -362,7 +362,7 @@ async fn compte_invite_abonne_puis_fin_lecture_seule_et_quota_par_defaut() {
     let r = alice
         .post(
             "/settings/abonnement/payer",
-            &[("palier", "5go-mois"), ("demande", "1")],
+            &[("palier", "premium-mois"), ("demande", "1")],
         )
         .await;
     assert_eq!(r.status, StatusCode::SEE_OTHER);
@@ -385,7 +385,7 @@ async fn compte_invite_abonne_puis_fin_lecture_seule_et_quota_par_defaut() {
     );
     // L'abonnement n'est relié que par le client (pas de jeton) : la session
     // l'a fait.
-    let mut cinq = abonnement(id, "active", "price_5m", now);
+    let mut cinq = abonnement(id, "active", "price_pm", now);
     cinq["metadata"] = json!({});
     assert_eq!(
         evenement(&app, "evt_2", "customer.subscription.created", cinq).await,
@@ -401,11 +401,11 @@ async fn compte_invite_abonne_puis_fin_lecture_seule_et_quota_par_defaut() {
         StatusCode::SEE_OTHER
     );
     let page = alice.get("/settings/abonnement").await;
-    assert!(page.body.contains("5 Go, au mois"), "{}", page.body);
+    assert!(page.body.contains("Premium, au mois"), "{}", page.body);
     assert!(page.body.contains("Gérer mon abonnement"), "{}", page.body);
 
     // Changement de palier par le portail : le quota suit.
-    let mut dix = abonnement(id, "active", "price_10m", now);
+    let mut dix = abonnement(id, "active", "price_um", now);
     assert_eq!(
         evenement(&app, "evt_3", "customer.subscription.updated", dix.clone()).await,
         StatusCode::OK
@@ -461,7 +461,7 @@ async fn ancien_compte_abonne_puis_fin_revient_a_son_etat() {
     let (app, _) = banc().await;
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
-    let mut objet = abonnement(id, "active", "price_10m", dashu::time::now());
+    let mut objet = abonnement(id, "active", "price_um", dashu::time::now());
     assert_eq!(
         evenement(
             &app,
@@ -497,7 +497,7 @@ async fn evenement_rejoue_ou_desordonne_suit_l_etat_reel() {
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
     let now = dashu::time::now();
-    let actif = abonnement(id, "active", "price_2m", now);
+    let actif = abonnement(id, "active", "price_pm", now);
     assert_eq!(
         evenement(
             &app,
@@ -521,13 +521,13 @@ async fn evenement_rejoue_ou_desordonne_suit_l_etat_reel() {
     assert_eq!(quota(&app, id).await, Some(7));
     // Un vieil événement « terminé » arrive après coup, dans la même
     // seconde : l'état relu chez Stripe (actif) l'emporte.
-    let corps = abonnement(id, "canceled", "price_2m", now);
+    let corps = abonnement(id, "canceled", "price_pm", now);
     assert_eq!(
         evenement_a(&app, "evt_0", "customer.subscription.deleted", corps, now).await,
         StatusCode::OK
     );
     assert_eq!(statut(&app, id).await.as_deref(), Some("active"));
-    assert_eq!(quota(&app, id).await, Some(2 * GO));
+    assert_eq!(quota(&app, id).await, Some(5 * GO));
 }
 
 #[tokio::test]
@@ -550,14 +550,14 @@ async fn compte_d_ecole_ignore_sans_options_premium() {
     let r = bob
         .post(
             "/settings/abonnement/payer",
-            &[("palier", "2go-mois"), ("demande", "1")],
+            &[("palier", "premium-mois"), ("demande", "1")],
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     assert!(recu.lock().unwrap().is_empty());
     // Un événement pour ce compte : enregistré, sans effet.
     let avant = quota(&app, id).await;
-    let objet = abonnement(id, "active", "price_10m", dashu::time::now());
+    let objet = abonnement(id, "active", "price_um", dashu::time::now());
     assert_eq!(
         evenement(&app, "evt_e", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -591,7 +591,7 @@ async fn compte_d_ecole_premium_grise_sans_achat() {
     assert!(page.contains("Premium : bientôt disponible"), "{page}");
     assert!(!page.contains("/settings/abonnement/payer"), "{page}");
     // Le serveur refuse aussi l'achat.
-    for palier in ["5go-mois", "5go-an"] {
+    for palier in ["premium-mois", "premium-an"] {
         let r = bob
             .post(
                 "/settings/abonnement/payer",
@@ -603,7 +603,7 @@ async fn compte_d_ecole_premium_grise_sans_achat() {
     assert!(recu.lock().unwrap().is_empty());
     // Un événement pour ce compte : sans effet.
     let avant = quota(&app, id).await;
-    let objet = abonnement(id, "active", "price_5m", dashu::time::now());
+    let objet = abonnement(id, "active", "price_pm", dashu::time::now());
     assert_eq!(
         evenement(&app, "evt_1", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -618,7 +618,7 @@ async fn suppression_arrete_l_abonnement_et_le_numero_reutilise_ne_recoit_rien()
     let (app, recu) = banc().await;
     let id = app.user_id(BOB).await;
     demande(&app, id).await;
-    let mut objet = abonnement(id, "active", "price_10m", dashu::time::now());
+    let mut objet = abonnement(id, "active", "price_um", dashu::time::now());
     objet["refuser"] = json!(true);
     assert_eq!(
         evenement(
@@ -694,7 +694,7 @@ async fn retractation_au_prorata_puis_bouton_absent_apres_14_jours() {
     demande(&app, id).await;
     let now = dashu::time::now();
     let debut = now - 3 * JOUR;
-    let objet = abonnement(id, "active", "price_2m", debut);
+    let objet = abonnement(id, "active", "price_pm", debut);
     assert_eq!(
         evenement(&app, "evt_1", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -761,7 +761,7 @@ async fn retractation_deja_en_cours_ne_rembourse_pas_deux_fois() {
     let (app, recu) = banc().await;
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
-    let objet = abonnement(id, "active", "price_2m", dashu::time::now() - JOUR);
+    let objet = abonnement(id, "active", "price_pm", dashu::time::now() - JOUR);
     assert_eq!(
         evenement(&app, "evt_1", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -785,7 +785,7 @@ async fn pas_de_retractation_apres_14_jours() {
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
     let debut = dashu::time::now() - 15 * JOUR;
-    let objet = abonnement(id, "active", "price_2m", debut);
+    let objet = abonnement(id, "active", "price_pm", debut);
     assert_eq!(
         evenement(&app, "evt_1", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -805,7 +805,7 @@ async fn portail_client() {
     let (app, recu) = banc().await;
     let id = app.user_id(ALICE).await;
     demande(&app, id).await;
-    let objet = abonnement(id, "active", "price_2m", dashu::time::now() - 20 * JOUR);
+    let objet = abonnement(id, "active", "price_pm", dashu::time::now() - 20 * JOUR);
     assert_eq!(
         evenement(&app, "evt_1", "customer.subscription.created", objet).await,
         StatusCode::OK
@@ -833,7 +833,7 @@ async fn fonction_eteinte_sans_cle_ni_interrupteur() {
     let r = alice
         .post(
             "/settings/abonnement/payer",
-            &[("palier", "2go-mois"), ("demande", "1")],
+            &[("palier", "premium-mois"), ("demande", "1")],
         )
         .await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
@@ -854,12 +854,10 @@ async fn fonction_eteinte_sans_cle_ni_interrupteur() {
 fn config_eteinte_sans_cle_ou_sans_interrupteur() {
     use dashu::config::Env;
     let prix = [
-        ("STRIPE_PRIX_2GO_MOIS", "p1"),
-        ("STRIPE_PRIX_2GO_AN", "p2"),
-        ("STRIPE_PRIX_5GO_MOIS", "p3"),
-        ("STRIPE_PRIX_5GO_AN", "p4"),
-        ("STRIPE_PRIX_10GO_MOIS", "p5"),
-        ("STRIPE_PRIX_10GO_AN", "p6"),
+        ("STRIPE_PRIX_PREMIUM_MOIS", "p1"),
+        ("STRIPE_PRIX_PREMIUM_AN", "p2"),
+        ("STRIPE_PRIX_ULTRA_MOIS", "p3"),
+        ("STRIPE_PRIX_ULTRA_AN", "p4"),
         ("STRIPE_WEBHOOK_SECRET", "whsec_x"),
     ];
     let lire = |extra: &[(&str, &str)]| {
@@ -881,7 +879,8 @@ fn config_eteinte_sans_cle_ou_sans_interrupteur() {
     let on = lire(&[("PAIEMENT_ACTIF", "1"), ("STRIPE_SECRET_KEY", "sk_test_x")])
         .unwrap()
         .unwrap();
-    assert_eq!(on.prix[5], "p6");
+    assert_eq!(on.prix.len(), 4);
+    assert_eq!(on.prix[3], "p4");
     assert!(!format!("{on:?}").contains("sk_test_x"));
     assert!(!format!("{on:?}").contains("whsec_x"));
     // Allumé sans un prix : le serveur refuse de démarrer.
@@ -890,4 +889,106 @@ fn config_eteinte_sans_cle_ou_sans_interrupteur() {
         ("STRIPE_SECRET_KEY", "sk_test_x"),
     ]));
     assert!(sans.is_err());
+}
+
+/// Paiement allumé : Basic n'a ni connecteur ni API ; Premium les ouvre,
+/// Ultra ajoute la Mémoire ; la résiliation ramène aux droits Basic.
+/// L'administrateur et l'octroi à la main gardent le connecteur.
+#[tokio::test]
+async fn niveau_donne_les_droits_et_la_resiliation_les_retire() {
+    let (app, _) = banc().await;
+    let id = app.user_id(BOB).await;
+    demande(&app, id).await;
+    let droits = |app: &TestApp| {
+        let state = app.state.clone();
+        async move {
+            let api = dashu::abonnement::api_permise(&state, id).await.unwrap();
+            let memoire = dashu::registry::granted(&state.db, id)
+                .await
+                .unwrap()
+                .contains(&"memoire".to_string());
+            (api, memoire)
+        }
+    };
+    let mut bob = app.logged_in(BOB).await;
+    assert_eq!(droits(&app).await, (false, false));
+    assert_eq!(
+        bob.get("/settings/connexions").await.status,
+        StatusCode::NOT_FOUND
+    );
+    let modules = bob.get("/settings/modules").await.body;
+    assert!(modules.contains("Avec Premium"), "{modules}");
+    assert!(modules.contains("Voir les abonnements"), "{modules}");
+    let page = bob.get("/settings/abonnement").await.body;
+    assert!(page.contains("niveau is-current"), "{page}");
+    assert!(page.contains("Ultra"), "{page}");
+
+    let mut objet = abonnement(id, "active", "price_pm", dashu::time::now());
+    assert_eq!(
+        evenement(
+            &app,
+            "evt_1",
+            "customer.subscription.created",
+            objet.clone()
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(droits(&app).await, (true, false));
+    assert_eq!(bob.get("/settings/connexions").await.status, StatusCode::OK);
+    objet["items"]["data"][0]["price"]["id"] = json!("price_ua");
+    assert_eq!(
+        evenement(
+            &app,
+            "evt_2",
+            "customer.subscription.updated",
+            objet.clone()
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(droits(&app).await, (true, true));
+    assert_eq!(quota(&app, id).await, Some(10 * GO));
+
+    objet["status"] = json!("canceled");
+    assert_eq!(
+        evenement(&app, "evt_3", "customer.subscription.deleted", objet).await,
+        StatusCode::OK
+    );
+    assert_eq!(droits(&app).await, (false, false));
+    assert_eq!(quota(&app, id).await, None);
+
+    // L'octroi à la main (comptes d'avant) et l'administrateur.
+    assert!(
+        dashu::registry::grant(&app.state.db, BOB, dashu::registry::DROIT_API)
+            .await
+            .unwrap()
+    );
+    assert_eq!(droits(&app).await, (true, false));
+    let alice = app.user_id(ALICE).await;
+    assert!(
+        dashu::abonnement::api_permise(&app.state, alice)
+            .await
+            .unwrap()
+    );
+}
+
+/// Paiement éteint : rien ne change, tout compte personnel a le connecteur.
+#[tokio::test]
+async fn paiement_eteint_droits_inchanges() {
+    let app = TestApp::new().await;
+    let id = app.user_id(BOB).await;
+    assert!(
+        dashu::abonnement::api_permise(&app.state, id)
+            .await
+            .unwrap()
+    );
+    let mut bob = app.logged_in(BOB).await;
+    assert_eq!(bob.get("/settings/connexions").await.status, StatusCode::OK);
+    assert!(
+        !bob.get("/settings/modules")
+            .await
+            .body
+            .contains("is-premium")
+    );
 }

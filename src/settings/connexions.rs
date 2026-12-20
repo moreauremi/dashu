@@ -186,7 +186,7 @@ pub async fn create(
     State(state): State<AppState>,
     axum::Form(form): axum::Form<CreateForm>,
 ) -> AppResult<Response> {
-    ctx.user.sans_organisation()?;
+    crate::abonnement::exiger_api(&state, ctx.user.id).await?;
     let user = ctx.user.id;
     let mut card = ConnexionsCard::load(&state, user).await?;
     let name = form.name.trim().to_string();

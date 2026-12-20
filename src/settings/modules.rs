@@ -48,9 +48,11 @@ fn acces(state: &AppState, id: &str) -> Acces {
 
 /// La mémoire est ouverte à chaque compte. Elle reste `Autorises` dans le
 /// registre : le compte active ou coupe lui-même son autorisation (voir
-/// [`registry::set_grant`]).
+/// [`registry::set_grant`]). Paiement allumé, elle est Ultra
+/// (`abonnement::Niveau`) : plus d'interrupteur libre, les autorisations déjà
+/// posées restent.
 fn ouverte(state: &AppState) -> bool {
-    state.memoire.as_ref().is_some_and(|m| m.ouverte())
+    state.config.stripe.is_none() && state.memoire.as_ref().is_some_and(|m| m.ouverte())
 }
 
 fn etat(installe: bool) -> Etat {
@@ -210,34 +212,68 @@ async fn lignes(state: &AppState, user_id: i64) -> AppResult<Vec<Ligne>> {
         .collect())
 }
 
-/// Compte d'une école aux options Premium (`abonnement`) : les modules
-/// réservés qu'il n'a pas (nom, icône), grisés, « Premium : bientôt
+/// Un module payant que le compte n'a pas : nom, icône, le niveau qui l'ouvre.
+type Grise = (&'static str, &'static str, &'static str);
+
+/// Les modules payants que le compte n'a pas, grisés avec le niveau qui les
+/// ouvre (Premium : connecteur et API ; Ultra : Mémoire), et si le compte
+/// peut s'abonner. Compte d'une école aux options Premium : « bientôt
 /// disponible », sans achat. Jamais 1Life (il sort du produit vendu). Vide
-/// pour tout autre compte.
-async fn premium(state: &AppState, user_id: i64) -> AppResult<Vec<(&'static str, &'static str)>> {
-    if crate::abonnement::ecole(&state.db, user_id).await? != crate::abonnement::Ecole::Ouverte {
-        return Ok(Vec::new());
-    }
+/// pour une école sans options, ou quand le paiement est éteint.
+async fn premium(state: &AppState, user_id: i64) -> AppResult<(Vec<Grise>, bool)> {
+    use crate::abonnement::{Ecole, ecole};
+    let bientot = match ecole(&state.db, user_id).await? {
+        Ecole::Fermee => return Ok((Vec::new(), false)),
+        Ecole::Ouverte => true,
+        Ecole::Aucune if state.config.stripe.is_none() => return Ok((Vec::new(), false)),
+        Ecole::Aucune => false,
+    };
+    let memoire = registry::granted(&state.db, user_id)
+        .await?
+        .iter()
+        .any(|g| g == "memoire");
     let mut grises = Vec::new();
-    if state.memoire.is_some() {
-        grises.push(("Mémoire", "brain"));
+    if state.memoire.is_some() && (bientot || !memoire) {
+        grises.push((
+            "Mémoire",
+            "brain",
+            if bientot {
+                "Ultra : bientôt disponible"
+            } else {
+                "Avec Ultra"
+            },
+        ));
     }
-    grises.push(("Connecteur Claude et API", "link"));
-    Ok(grises)
+    if bientot || !crate::abonnement::api_permise(state, user_id).await? {
+        grises.push((
+            "Connecteur Claude et API",
+            "link",
+            if bientot {
+                "Premium : bientôt disponible"
+            } else {
+                "Avec Premium"
+            },
+        ));
+    }
+    let achat = !bientot && !grises.is_empty();
+    Ok((grises, achat))
 }
 
 #[derive(Template)]
 #[template(path = "settings/_modules_compte.html")]
 pub struct CompteCard {
     pub lignes: Vec<Ligne>,
-    pub grises: Vec<(&'static str, &'static str)>,
+    pub grises: Vec<Grise>,
+    pub achat: bool,
 }
 
 impl CompteCard {
     pub async fn render_html(state: &AppState, user_id: i64) -> AppResult<String> {
+        let (grises, achat) = premium(state, user_id).await?;
         Ok(Self {
             lignes: lignes(state, user_id).await?,
-            grises: premium(state, user_id).await?,
+            grises,
+            achat,
         }
         .render()?)
     }
@@ -249,7 +285,8 @@ impl CompteCard {
 #[template(path = "settings/modules_fragment.html")]
 struct Fragment {
     lignes: Vec<Ligne>,
-    grises: Vec<(&'static str, &'static str)>,
+    grises: Vec<Grise>,
+    achat: bool,
     nav: Vec<&'static Tool>,
     tabs: Vec<&'static crate::tabbar::Tab>,
     base: String,
@@ -293,9 +330,11 @@ pub async fn set(
             .into_iter()
             .filter(|tab| registry::tool_of_tab(tab.key).is_none_or(|id| tools.is_shown(id)))
             .collect();
+        let (grises, achat) = premium(&state, ctx.user.id).await?;
         return Ok(web::html(Fragment {
             lignes: lignes(&state, ctx.user.id).await?,
-            grises: premium(&state, ctx.user.id).await?,
+            grises,
+            achat,
             nav: tools.visible().collect(),
             tabs,
             base: format!("/e/{}", ctx.active.slug),

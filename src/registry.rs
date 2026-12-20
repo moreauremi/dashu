@@ -77,6 +77,10 @@ pub struct Tool {
     /// un module que chaque compte allume lui-même (Réglages › Modules) ; sans
     /// effet pour `Autorises` et `Admin`.
     pub actif_par_defaut: bool,
+    /// Module en avant-première : un outil réservé (`Autorises`) ouvert aux
+    /// abonnés Ultra (`abonnement::Niveau`), en plus des comptes autorisés à
+    /// la main.
+    pub avant_premiere: bool,
 }
 
 /// Tous les outils, dans l'ordre de la barre latérale.
@@ -94,6 +98,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: false,
         acces: Acces::Tous,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     Tool {
         id: "tasks",
@@ -108,6 +113,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Tous,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     Tool {
         id: "notes",
@@ -122,6 +128,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Tous,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     Tool {
         id: "files",
@@ -136,6 +143,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Tous,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     Tool {
         id: "calendar",
@@ -150,6 +158,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Tous,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     Tool {
         id: "tools",
@@ -164,6 +173,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Tous,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     // Réservé : seulement pour les comptes autorisés par `dashu tools grant`,
     // et masqué tant qu'on ne l'affiche pas dans un espace (src/onelife).
@@ -180,6 +190,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Autorises,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     // Réservé aussi : la mémoire de Claude, en lecture seule (src/memoire).
     // Pas d'espace dans l'adresse : la mémoire est commune à tous les espaces.
@@ -196,6 +207,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Autorises,
         actif_par_defaut: true,
+        avant_premiere: false,
     },
     // Module que chaque compte allume lui-même (Réglages › Modules) : éteint
     // tant qu'il n'a pas de ligne `tool_grants`. Personnel, sans espace dans
@@ -213,6 +225,7 @@ pub const TOOLS: &[Tool] = &[
         maskable: true,
         acces: Acces::Tous,
         actif_par_defaut: false,
+        avant_premiere: false,
     },
 ];
 
@@ -374,11 +387,30 @@ pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx:
     )
     .fetch_all(db)
     .await?;
-    Ok(rows
+    let mut granted: Vec<String> = rows
         .into_iter()
         .filter(|r| !(r.organisation && get(&r.tool).is_none_or(|t| t.acces != Acces::Tous)))
         .map(|r| r.tool)
-        .collect())
+        .collect();
+    let niveau = crate::abonnement::niveau(db, user_id).await?;
+    for id in par_niveau(TOOLS, niveau) {
+        if !granted.iter().any(|g| g == id) {
+            granted.push(id.to_string());
+        }
+    }
+    Ok(granted)
+}
+
+/// Les outils réservés qu'ouvre un niveau d'abonnement : Ultra ouvre la
+/// Mémoire et les modules en avant-première. Un compte d'école n'est jamais
+/// abonné (`abonnement::payer`), donc toujours Basic.
+fn par_niveau(tools: &[Tool], niveau: crate::abonnement::Niveau) -> Vec<&'static str> {
+    tools
+        .iter()
+        .filter(|t| t.acces == Acces::Autorises && niveau.ultra())
+        .filter(|t| t.id == "memoire" || t.avant_premiere)
+        .map(|t| t.id)
+        .collect()
 }
 
 // ---------------------------------------------------------------------
@@ -386,10 +418,16 @@ pub async fn granted(db: &SqlitePool, user_id: i64) -> Result<Vec<String>, sqlx:
 // Seule la ligne de commande, sur le serveur, les appelle : aucune route.
 // ---------------------------------------------------------------------
 
-/// L'outil réservé qui porte cet identifiant, ou un message d'erreur.
-fn reserved(id: &str) -> anyhow::Result<&'static Tool> {
+/// Le droit au connecteur Claude et à l'API (`abonnement::api_permise`) :
+/// une ligne de `tool_grants` comme un outil réservé, sans entrée au registre.
+pub const DROIT_API: &str = "api";
+
+/// L'identifiant de l'outil réservé (ou de [`DROIT_API`]), ou un message
+/// d'erreur.
+fn reserved(id: &str) -> anyhow::Result<&'static str> {
     match get(id) {
-        Some(tool) if tool.acces == Acces::Autorises => Ok(tool),
+        _ if id == DROIT_API => Ok(DROIT_API),
+        Some(tool) if tool.acces == Acces::Autorises => Ok(tool.id),
         Some(_) => anyhow::bail!("{id} n'est pas un outil réservé : son accès ne s'accorde pas"),
         None => {
             let known: Vec<&str> = TOOLS
@@ -398,7 +436,7 @@ fn reserved(id: &str) -> anyhow::Result<&'static Tool> {
                 .map(|t| t.id)
                 .collect();
             anyhow::bail!(
-                "outil réservé inconnu : {id} (outils réservés : {})",
+                "outil réservé inconnu : {id} (outils réservés : {}, {DROIT_API})",
                 known.join(", ")
             )
         }
@@ -431,7 +469,7 @@ pub async fn grant(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<boo
             "{email} est un compte d'organisation (école) : les outils réservés ne s'y accordent pas"
         );
     }
-    Ok(put_row(db, user, tool.id).await?)
+    Ok(put_row(db, user, tool).await?)
 }
 
 /// Écrit la ligne de `tool_grants`. Vrai si elle n'existait pas.
@@ -498,7 +536,7 @@ pub async fn set_grant(db: &SqlitePool, user_id: i64, tool: &Tool, enabled: bool
 pub async fn revoke(db: &SqlitePool, email: &str, id: &str) -> anyhow::Result<bool> {
     let tool = reserved(id)?;
     let (user, _) = account(db, email).await?;
-    Ok(drop_row(db, user, tool.id).await?)
+    Ok(drop_row(db, user, tool).await?)
 }
 
 /// Les outils réservés, chacun avec les adresses des comptes autorisés.
@@ -607,6 +645,31 @@ mod tests {
             assert!(tool.maskable || tool.default_shown);
         }
         assert!(!get("dashboard").unwrap().maskable);
+    }
+
+    #[test]
+    fn avant_premiere_et_memoire_seulement_pour_ultra() {
+        use crate::abonnement::Niveau::*;
+        let nouveau = Tool {
+            id: "nouveau",
+            avant_premiere: true,
+            ..*get("1life").unwrap()
+        };
+        let tools = [
+            nouveau,
+            Tool {
+                ..*get("memoire").unwrap()
+            },
+            Tool {
+                ..*get("1life").unwrap()
+            },
+        ];
+        assert!(par_niveau(&tools, Basic).is_empty());
+        assert!(par_niveau(&tools, Premium).is_empty());
+        // 1Life n'est jamais vendu.
+        assert_eq!(par_niveau(&tools, Ultra), ["nouveau", "memoire"]);
+        // Aujourd'hui, aucun module du registre n'est en avant-première.
+        assert_eq!(par_niveau(TOOLS, Ultra), ["memoire"]);
     }
 
     #[test]

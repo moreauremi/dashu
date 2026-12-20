@@ -290,10 +290,11 @@ async fn render(
     if section == "instance" && !admin {
         return Err(AppError::NotFound);
     }
-    // Connexions (jetons, connecteurs) : rien pour un compte d'organisation.
-    let organisation = ctx.user.organisation_id.is_some();
-    if section == "connexions" {
-        ctx.user.sans_organisation()?;
+    // Connexions (jetons, connecteurs) : rien pour un compte d'organisation,
+    // ni pour un compte Basic quand le paiement est allumé.
+    let connexions = crate::abonnement::api_permise(state, ctx.user.id).await?;
+    if section == "connexions" && !connexions {
+        return Err(AppError::NotFound);
     }
     // Abonnement : pas pour un compte d'école, sauf options Premium.
     let abonnement = crate::abonnement::ecole(&state.db, ctx.user.id)
@@ -307,7 +308,7 @@ async fn render(
     let menus = MENUS
         .iter()
         .filter(|m| m.slug != "instance" || admin)
-        .filter(|m| m.slug != "connexions" || !organisation)
+        .filter(|m| m.slug != "connexions" || connexions)
         .filter(|m| m.slug != "abonnement" || abonnement)
         .map(|menu| MenuEntry {
             menu,

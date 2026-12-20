@@ -10848,9 +10848,38 @@ ol.month-grid {
 }
 .annuaire-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
 
-/* Module Premium d'une école, pas encore ouvert (src/abonnement.rs) : grisé,
-   non cliquable ; le bouton « Passer à Premium » mène à l'abonnement. */
+/* Module payant que le compte n'a pas (src/abonnement.rs) : grisé, non
+   cliquable, avec le niveau qui l'ouvre. */
 .switch-row.is-premium {
   cursor: default;
   color: var(--text-3);
+}
+
+/* Les trois niveaux (Réglages › Abonnement) : une colonne chacun, empilés
+   sur téléphone. */
+.niveaux {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.niveau {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem;
+}
+.niveau.is-current {
+  border-color: var(--accent);
+}
+.niveau h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+.niveau ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--text-2);
+  font-size: var(--fs-meta);
 }

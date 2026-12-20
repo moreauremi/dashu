@@ -242,7 +242,7 @@ async fn signed_in(state: &AppState, session: &Session) -> AppResult<Option<(i64
         return Ok(None);
     };
     // Pas de connecteur pour un compte d'organisation : la page n'existe pas.
-    if user.organisation {
+    if user.organisation || !crate::abonnement::api_permise(state, id).await? {
         return Err(AppError::NotFound);
     }
     Ok(state

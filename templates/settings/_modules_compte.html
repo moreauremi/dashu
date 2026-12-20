@@ -30,13 +30,16 @@
       {% endmatch %}
       {% endfor %}
       {#- Premium d'une école (src/abonnement.rs) : grisés, non cliquables. -#}
-      {% for (nom, icone) in grises %}
+      {% for (nom, icone, niveau) in grises %}
       <div class="switch-row is-premium" aria-disabled="true">
         {{ crate::assets::icon(icone)|safe }}
         <span>{{ nom }}</span>
-        <span class="hint">Premium : bientôt disponible</span>
+        <span class="hint">{{ niveau }}</span>
       </div>
       {% endfor %}
+      {% if achat %}
+      <div><a class="btn" href="/settings/abonnement">{{ crate::assets::icon("tag")|safe }}Voir les abonnements</a></div>
+      {% endif %}
     </div>
   </div>
 </section>

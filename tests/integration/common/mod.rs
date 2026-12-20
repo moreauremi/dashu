@@ -171,7 +171,7 @@ impl TestApp {
         let stripe = dashu::config::StripeConfig {
             secret_key: "sk_test_faux".into(),
             webhook_secret: STRIPE_WEBHOOK_SECRET.into(),
-            prix: ["2m", "2a", "5m", "5a", "10m", "10a"]
+            prix: ["pm", "pa", "um", "ua"]
                 .map(|p| format!("price_{p}"))
                 .to_vec(),
             api: api.into(),

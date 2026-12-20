@@ -10,17 +10,16 @@ Le paiement reste **éteint** tant que les deux conditions ne sont pas réunies 
 2. En haut du tableau de bord, laisser l'interrupteur **« Mode test »** (ou « Environnement de test ») allumé.
 3. **Développeurs › Clés API** : copier la **clé secrète** `sk_test_…`. Elle ne se colle nulle part ailleurs que dans `dashu.env` sur le serveur (étape 5).
 
-## 2. Créer les 6 prix
+## 2. Créer les 4 prix
 
-**Catalogue de produits › Ajouter un produit**, un produit par palier, deux prix récurrents par produit :
+**Catalogue de produits › Ajouter un produit**, un produit par niveau, deux prix récurrents par produit (décision de Rémi du 20 déc.) :
 
 | Produit | Prix mensuel → variable | Prix annuel → variable |
 | --- | --- | --- |
-| Survol 2 Go | `STRIPE_PRIX_2GO_MOIS` | `STRIPE_PRIX_2GO_AN` |
-| Survol 5 Go | `STRIPE_PRIX_5GO_MOIS` | `STRIPE_PRIX_5GO_AN` |
-| Survol 10 Go | `STRIPE_PRIX_10GO_MOIS` | `STRIPE_PRIX_10GO_AN` |
+| Survol Premium | 4 € → `STRIPE_PRIX_PREMIUM_MOIS` | 36 € → `STRIPE_PRIX_PREMIUM_AN` |
+| Survol Ultra | 8 € → `STRIPE_PRIX_ULTRA_MOIS` | 72 € → `STRIPE_PRIX_ULTRA_AN` |
 
-Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », devise EUR, montant au choix (il ne vit que dans Stripe). Copier l'identifiant `price_…` de chaque prix.
+Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », devise EUR. Les montants ne vivent que dans Stripe : la page de Survol ne les affiche pas, Checkout les montre. Copier l'identifiant `price_…` de chaque prix.
 
 ## 3. Le portail client
 
@@ -28,7 +27,7 @@ Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », dev
 
 - cocher **« Mettre à jour les moyens de paiement »** ;
 - cocher **« Annuler les abonnements »**, en mode **« À la fin de la période de facturation »** (la rétractation de 14 jours a son propre bouton dans Survol) ;
-- cocher **« Changer d'abonnement »** et y ajouter les trois produits (le quota suit le nouveau palier) ;
+- cocher **« Changer d'abonnement »** et y ajouter les deux produits (le quota et les droits suivent le nouveau niveau) ;
 - cocher **« Historique des factures »** ;
 - renseigner les liens des CGU et de la Confidentialité (`https://app.survol.dev/cgu`, `https://app.survol.dev/confidentialite`), puis **Enregistrer**.
 
@@ -57,12 +56,10 @@ Le webhook est la seule route exemptée du contrôle CSRF : la signature `Stripe
 PAIEMENT_ACTIF=
 STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
-STRIPE_PRIX_2GO_MOIS=
-STRIPE_PRIX_2GO_AN=
-STRIPE_PRIX_5GO_MOIS=
-STRIPE_PRIX_5GO_AN=
-STRIPE_PRIX_10GO_MOIS=
-STRIPE_PRIX_10GO_AN=
+STRIPE_PRIX_PREMIUM_MOIS=
+STRIPE_PRIX_PREMIUM_AN=
+STRIPE_PRIX_ULTRA_MOIS=
+STRIPE_PRIX_ULTRA_AN=
 ```
 
 `PAIEMENT_ACTIF=1` allume le bouton. Allumé, une variable manquante empêche le service de démarrer (message clair dans `journalctl -u dashu`) plutôt que de vendre un palier sans prix. Puis `systemctl restart dashu`.
@@ -88,3 +85,19 @@ Avant de supprimer un compte (par lui-même, par l'administrateur, ou à la ferm
 ## Ordre des événements
 
 Stripe ne garantit pas l'ordre des webhooks. Pour chaque `customer.subscription.*`, Survol relit l'abonnement chez Stripe (`GET /v1/subscriptions/{id}`) et applique cet état réel ; si Stripe ne répond pas, le webhook répond 500 et Stripe le renverra.
+
+## Niveaux et droits
+
+| | Basic | Premium | Ultra |
+| --- | --- | --- | --- |
+| Qui | comptes d'école, comptes en essai ou sans abonnement | abonnés | abonnés |
+| Stockage | 2 Go | 5 Go | 10 Go |
+| Connecteur Claude et API | non | oui | oui |
+| Mémoire | non | non | oui |
+| Modules en avant-première (`avant_premiere` au registre) | non | non | oui |
+
+Les droits suivent l'abonnement actif (`abonnement::niveau`) : à la résiliation, le compte revient à Basic. Ils ne valent que **paiement allumé** : éteint (serveur de la maison), rien ne change, tout compte personnel garde le connecteur, l'API et la mémoire ouverte comme avant.
+
+Paiement allumé, l'administrateur garde tout, et l'octroi à la main reste : `dashu tools grant <email> api` (connecteur et API), `dashu tools grant <email> memoire`. La migration 0061 pose `api` pour tous les comptes personnels existants sans essai : ils le gardent. La mémoire « ouverte à tous » n'a plus d'interrupteur libre ; les autorisations déjà posées restent.
+
+Pas encore fait : un quota de conversions de fichiers par niveau (il n'existe aucun quota de conversion aujourd'hui).
