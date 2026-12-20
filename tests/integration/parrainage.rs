@@ -775,6 +775,15 @@ async fn l_essai_fini_le_compte_est_en_lecture_seule_mais_l_export_reste() {
     let lecture = crate::mcp::call(&banc.app, &api, "lister_taches", serde_json::json!({})).await;
     assert_eq!(lecture["isError"], false, "{lecture}");
 
+    // Les GET qui écrivent sont refusés aussi : le lien de Google Agenda.
+    assert_eq!(
+        filleul
+            .get("/settings/google-calendar/connect")
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+
     // L'export, le mot de passe et la suppression du compte restent ouverts.
     assert_eq!(
         filleul.get("/settings/donnees/export.zip").await.status,

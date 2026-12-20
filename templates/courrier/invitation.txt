@@ -3,6 +3,8 @@ Bonjour,
 {{ invitant }} t'invite sur Survol, un espace de travail tout-en-un : tes
 notes, tes tâches, ton emploi du temps et tes fichiers au même endroit.
 
+Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.
+
 Pour créer ton compte :
 {{ lien }}
 

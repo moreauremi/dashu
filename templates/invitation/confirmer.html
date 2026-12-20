@@ -4,7 +4,7 @@
 <main class="auth">
   <div class="auth-card">
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
-    <p class="muted auth-lead">Tu as été invité sur Survol. Dernière étape pour créer ton compte.</p>
+    <p class="muted auth-lead">Tu as été invité sur Survol. Dernière étape pour créer ton compte. Essai gratuit de 30 jours, puis lecture seule tant que tu ne t'abonnes pas.</p>
     {% if let Some(error) = error %}
     <p class="alert alert-error" role="alert">{{ error }}</p>
     {% endif %}

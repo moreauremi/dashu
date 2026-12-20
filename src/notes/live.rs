@@ -315,6 +315,10 @@ pub async fn socket(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> AppResult<Response> {
+    // Un GET qui ouvre l'écriture : refusé à un compte dont l'essai est fini.
+    if ctx.lecture_seule {
+        return Err(AppError::LectureSeule);
+    }
     // Sans ce contrôle, une page d'un autre site (même sous dashu.dev)
     // pourrait ouvrir un canal avec le cookie de l'utilisateur.
     if !same_origin(&headers, &state.config.base_url) {

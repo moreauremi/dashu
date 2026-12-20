@@ -431,7 +431,7 @@ Ajouté le 25 novembre 2026, à la demande de Rémi.
 
 **Règle**
 
-- Chaque compte a un plafond de stockage : **30 Gio par défaut** (30 × 1024³ octets). La valeur par défaut est une constante de la configuration du serveur (`FILES_QUOTA`, 30G sans elle), pas un réglage de l'interface.
+- Chaque compte a un plafond de stockage : **2 Gio par défaut** (2 × 1024³ octets). La valeur par défaut est une constante de la configuration du serveur (`FILES_QUOTA`, 2G sans elle), pas un réglage de l'interface.
 - Le plafond d'un compte (colonne `users.quota_bytes`, NULL = la valeur par défaut) ne se change **que par la commande `dashu quota`**, sur le serveur. Aucune route HTTP, aucun écran de réglages, aucune action de l'API ni du connecteur Claude (donc d'Hermès) ne le change, même pour l'administrateur connecté au site. Changer la valeur par défaut s'applique à tous les comptes sans plafond à eux.
 
 **Commande** (dans le binaire, comme `dashu backup` ; `dashu-quota` la lance sous l'utilisateur dashu, avec sa configuration)

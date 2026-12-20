@@ -140,6 +140,10 @@ fn google(state: &AppState) -> AppResult<&GoogleConfig> {
 
 /// `GET /settings/google-calendar/connect` : part chez Google.
 pub async fn connect(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    // Un GET qui écrit (le lien) : refusé à un compte dont l'essai est fini.
+    if ctx.lecture_seule {
+        return Err(AppError::LectureSeule);
+    }
     let google = google(&state)?;
     let verifier = random_token();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -198,6 +202,11 @@ pub async fn finish_link(
     // Le compte qui a demandé la connexion doit être celui qui revient.
     if session.get::<i64>(crate::auth::session::USER_ID).await? != Some(flow.user_id) {
         return Ok(Some(see_other("/login")));
+    }
+    // Le retour de Google est un GET : l'essai a pu finir pendant la connexion.
+    let essai = crate::essai::fin(&state.db, flow.user_id).await?;
+    if crate::essai::termine(essai, crate::time::now()) {
+        return Err(AppError::LectureSeule);
     }
     let Some(code) = code else {
         set_flash(session, "error", "Connexion à Google Agenda annulée").await?;

@@ -157,7 +157,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `API_USER_EMAIL` | avec `API_TOKEN` | Compte au nom duquel agit `API_TOKEN`. Doit figurer dans `ALLOWED_EMAILS`. |
 | `FILES_DIR` | non | Active les fichiers : dossier où dashu range leur contenu (`/srv/dashu/fichiers` en production). Sans lui, la page Fichiers l'indique et n'accepte aucun envoi. |
 | `MAX_UPLOAD_MB` | non | Taille maximale d'un fichier, en Mo. 2048 par défaut. |
-| `FILES_QUOTA` | non | Plafond de stockage d'un compte sans plafond à lui : `30G` par défaut (30 × 1024³ octets), ou `500M`, `1T`… Un plafond personnel se change avec `dashu-quota` sur le serveur (voir « 7. Fichiers (v2) »). |
+| `FILES_QUOTA` | non | Plafond de stockage d'un compte sans plafond à lui : `2G` par défaut (2 × 1024³ octets), ou `500M`, `1T`… Un plafond personnel se change avec `dashu-quota` sur le serveur (voir « 7. Fichiers (v2) »). |
 | `WORK_DIR` | non | Active la compression : dossier de travail partagé avec le service de conversion (`/srv/dashu/tmp` en production). Demande `FILES_DIR`. |
 | `DOWNLOADER_EMAIL` | non | Le seul compte qui a le téléchargeur de liens (onglet Outils). Sans elle, l'outil n'existe pas. Posée par `dashu-telechargeur activer` (voir « Téléchargeur de liens »). Demande `FILES_DIR` et `WORK_DIR`. |
 | `ANTHROPIC_API_KEY` | non | Clé de l'API d'Anthropic, pour « Générer l'audit » dans 1Life (voir « IA de 1Life »). Tapée sur le serveur, jamais affichée ni journalisée. Sans elle, le bouton est grisé : « IA non configurée ». |

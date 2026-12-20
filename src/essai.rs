@@ -5,7 +5,9 @@
 //! d'une école), qui ne sont donc jamais touchés. Passée cette date, **toute
 //! écriture est refusée côté serveur** : pour le site, c'est `Ctx` (méthodes
 //! autres que `GET` et `HEAD`, sauf [`ecriture_permise`]) ; pour l'API et le
-//! connecteur, `ApiUser` ; pour les notes en direct (un `GET`), leur page.
+//! connecteur, `ApiUser`. Les `GET` qui écrivent sont refusés un à un par
+//! `Ctx::lecture_seule` : le canal en direct des notes (`notes::live::socket`)
+//! et le lien de Google Agenda (`calendar::google::connect` et son retour).
 //! L'export, la suppression du compte, le mot de passe et le profil restent
 //! ouverts ; rien n'est supprimé.
 
@@ -44,6 +46,10 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/avatar",
         "/settings/avatar/delete",
         "/settings/profile",
+        "/settings/profil/nom",
+        "/settings/profil/trouvable",
+        "/profil/photo/retirer",
+        "/profil/premiere",
         "/settings/password",
         "/settings/donnees/supprimer",
         "/settings/display",
@@ -52,8 +58,7 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/sidebar",
         "/settings/tabs",
     ];
-    const PREFIXES: &[&str] = &["/profil/", "/settings/profil/", "/settings/sessions/"];
-    EXACT.contains(&chemin) || PREFIXES.iter().any(|p| chemin.starts_with(p))
+    EXACT.contains(&chemin) || chemin.starts_with("/settings/sessions/")
 }
 
 #[cfg(test)]
@@ -74,6 +79,8 @@ mod tests {
             "/space",
             "/settings/password",
             "/settings/profil/nom",
+            "/profil/photo/retirer",
+            "/profil/premiere",
             "/settings/sessions/3/revoke",
             "/settings/donnees/supprimer",
         ] {
@@ -89,6 +96,8 @@ mod tests {
             "/settings/donnees/corbeille",
             "/files/upload",
             "/profil",
+            "/profil/autre",
+            "/settings/profil/autre",
             "/settings/profile/x",
         ] {
             assert!(!ecriture_permise(non), "{non}");

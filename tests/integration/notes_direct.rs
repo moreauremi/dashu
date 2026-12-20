@@ -504,3 +504,25 @@ async fn les_presents_ne_voient_jamais_l_adresse_d_un_autre() {
         recv_type(&mut a, "peers").await;
     }
 }
+
+/// Un compte dont l'essai est fini n'écrit pas par le canal en direct (un
+/// GET) : refusé à l'ouverture (403), et la note ne change pas.
+#[tokio::test]
+async fn essai_fini_le_canal_en_direct_est_refuse() {
+    let app = TestApp::new().await;
+    let alice = app.logged_in(ALICE).await;
+    let note = note_in(&app, ALICE, "perso", "Bonjour").await;
+    let addr = app.serve().await;
+    // Avant la fin de l'essai : le canal s'ouvre.
+    assert!(open(addr, &alice, note, None).await.is_ok());
+    sqlx::query("UPDATE users SET essai_jusqu_au = 1 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        open(addr, &alice, note, None).await.err(),
+        Some(StatusCode::FORBIDDEN)
+    );
+    assert_eq!(note_row(&app, note).await.1, "Bonjour");
+}
