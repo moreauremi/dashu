@@ -33,6 +33,11 @@ async fn la_page_cgu_est_publique() {
     assert!(response.body.contains("mailto:support@survol.dev"));
     assert!(response.body.contains("au moins 15 jours avant"));
     assert!(
+        response
+            .body
+            .contains("Revendre, louer ou prêter l'accès à ton compte.")
+    );
+    assert!(
         app.client()
             .get("/login")
             .await
