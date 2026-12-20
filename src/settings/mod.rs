@@ -95,6 +95,12 @@ pub const MENUS: &[Menu] = &[
         icon: "archive",
     },
     Menu {
+        slug: "abonnement",
+        label: "Abonnement",
+        hint: "Essai, palier, paiement",
+        icon: "tag",
+    },
+    Menu {
         slug: "instance",
         label: "Instance",
         hint: "Adresse, Google, adresses autorisées",
@@ -202,6 +208,8 @@ struct SettingsPage {
     connexions_html: String,
     /// Carte Modules du compte (settings/_modules_compte.html), déjà rendue.
     modules_html: String,
+    /// Carte Abonnement (settings/_abonnement.html), déjà rendue.
+    abonnement_html: String,
     /// Carte Instance (settings/_instance.html), déjà rendue ; vide sauf
     /// pour l'administrateur.
     instance_html: String,
@@ -287,12 +295,20 @@ async fn render(
     if section == "connexions" {
         ctx.user.sans_organisation()?;
     }
+    // Abonnement : pas pour un compte d'école, sauf options Premium.
+    let abonnement = crate::abonnement::ecole(&state.db, ctx.user.id)
+        .await?
+        .concerne();
+    if section == "abonnement" && !abonnement {
+        return Err(AppError::NotFound);
+    }
     // Toujours lues : leur nombre s'affiche sur le menu Espaces.
     let invitations = received_invitations(&state.db, ctx.user.id).await?;
     let menus = MENUS
         .iter()
         .filter(|m| m.slug != "instance" || admin)
         .filter(|m| m.slug != "connexions" || !organisation)
+        .filter(|m| m.slug != "abonnement" || abonnement)
         .map(|menu| MenuEntry {
             menu,
             badge: if menu.slug == "espaces" {
@@ -346,6 +362,7 @@ async fn render(
         shared: HashMap::new(),
         connexions_html: String::new(),
         instance_html: String::new(),
+        abonnement_html: String::new(),
         modules_html: String::new(),
         trash_count: 0,
         overview_slug: String::new(),
@@ -474,6 +491,9 @@ async fn render(
                 .unwrap_or(&ctx.active)
                 .slug
                 .clone();
+        }
+        "abonnement" => {
+            page.abonnement_html = crate::abonnement::Carte::render_html(state, &ctx).await?;
         }
         "instance" => {
             page.instance_html = instance::InstanceCard::render_html(state, &ctx).await?;

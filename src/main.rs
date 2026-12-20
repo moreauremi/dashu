@@ -64,6 +64,7 @@ async fn main() -> anyhow::Result<()> {
         ["tools", "revoke", email, tool] => tools_grant(email, tool, false).await,
         ["allowed-emails", "from-env"] => allowed_emails_from_env().await,
         ["organisation", rest @ ..] => dashu::organisations::cli(rest).await,
+        ["abonnement", rest @ ..] => dashu::abonnement::cli(rest).await,
         #[cfg(feature = "demo")]
         ["demo-export", out] => dashu::demo::export(std::path::Path::new(out), "/demo").await,
         #[cfg(feature = "demo")]
@@ -104,6 +105,8 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation lister    organisations, domaines, comptes
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
+  dashu organisation premium <numéro> on|off   options Premium de l'école (avenant)
+  dashu abonnement etat <email>   abonnement Stripe d'un compte (support)
   dashu healthcheck            vérifie que le serveur répond
   dashu worker                 service de conversion (lit WORK_DIR)
   dashu download [--check]     téléchargeur de liens (lit WORK_DIR)

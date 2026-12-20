@@ -105,6 +105,7 @@ async fn run(
         portfolio: None,
         // Pas de courrier non plus.
         smtp: None,
+        stripe: None,
         // La mémoire de Claude non plus : pas de service.
         memoire: None,
         from_env: FromEnv {

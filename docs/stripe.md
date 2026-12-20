@@ -1,0 +1,82 @@
+# Paiement par Stripe (mode test)
+
+Survol vend son abonnement par **Stripe Checkout** (page de paiement hébergée), le **portail client** de Stripe (carte, palier, factures, résiliation) et un **webhook signé**. Aucune donnée de carte ne passe par Survol. Code : `src/abonnement.rs`, migration `0061_abonnement.sql`.
+
+Le paiement reste **éteint** tant que les deux conditions ne sont pas réunies : `STRIPE_SECRET_KEY` posée **et** `PAIEMENT_ACTIF=1`. Éteint, la page Réglages › Abonnement montre l'état (essai, lecture seule) sans bouton, et `/stripe/webhook` répond 404. On reste en **mode test** (clés `sk_test_…`) jusqu'au SIREN et aux CGV.
+
+## 1. Créer le compte Stripe en mode test
+
+1. Ouvrir <https://dashboard.stripe.com/register>, créer le compte (adresse e-mail, mot de passe). Aucune pièce ni IBAN n'est demandé pour le mode test.
+2. En haut du tableau de bord, laisser l'interrupteur **« Mode test »** (ou « Environnement de test ») allumé.
+3. **Développeurs › Clés API** : copier la **clé secrète** `sk_test_…`. Elle ne se colle nulle part ailleurs que dans `dashu.env` sur le serveur (étape 5).
+
+## 2. Créer les 6 prix
+
+**Catalogue de produits › Ajouter un produit**, un produit par palier, deux prix récurrents par produit :
+
+| Produit | Prix mensuel → variable | Prix annuel → variable |
+| --- | --- | --- |
+| Survol 2 Go | `STRIPE_PRIX_2GO_MOIS` | `STRIPE_PRIX_2GO_AN` |
+| Survol 5 Go | `STRIPE_PRIX_5GO_MOIS` | `STRIPE_PRIX_5GO_AN` |
+| Survol 10 Go | `STRIPE_PRIX_10GO_MOIS` | `STRIPE_PRIX_10GO_AN` |
+
+Pour chaque prix : « Récurrent », période « Mensuel » ou « Annuel », devise EUR, montant au choix (il ne vit que dans Stripe). Copier l'identifiant `price_…` de chaque prix. Les comptes d'école Premium ne voient que les prix mensuels.
+
+## 3. Le portail client
+
+**Paramètres › Billing › Portail client** (<https://dashboard.stripe.com/test/settings/billing/portal>) :
+
+- cocher **« Mettre à jour les moyens de paiement »** ;
+- cocher **« Annuler les abonnements »**, en mode **« À la fin de la période de facturation »** (la rétractation de 14 jours a son propre bouton dans Survol) ;
+- cocher **« Changer d'abonnement »** et y ajouter les trois produits (le quota suit le nouveau palier) ;
+- cocher **« Historique des factures »** ;
+- renseigner les liens des CGU et de la Confidentialité (`https://app.survol.dev/cgu`, `https://app.survol.dev/confidentialite`), puis **Enregistrer**.
+
+**Impayé persistant** : **Paramètres › Billing › Abonnements et e-mails › Gestion des échecs de paiement** : après les relances, choisir « annuler l'abonnement » (ou « le marquer comme impayé »). Survol garde l'accès pendant les relances (`past_due`) et passe le compte en lecture seule à l'annulation ou à l'impayé. Rien n'est supprimé.
+
+## 4. Le webhook
+
+**Développeurs › Webhooks › Ajouter une destination** :
+
+- adresse : `https://app.survol.dev/stripe/webhook` ;
+- événements :
+  - `checkout.session.completed`
+  - `customer.subscription.created`
+  - `customer.subscription.updated`
+  - `customer.subscription.deleted`
+  - `invoice.payment_failed`
+- après création, **« Révéler » le secret de signature** `whsec_…` (variable `STRIPE_WEBHOOK_SECRET`).
+
+Le webhook est la seule route exemptée du contrôle CSRF : la signature `Stripe-Signature` (HMAC-SHA256, 5 minutes de tolérance) en tient lieu. Un événement déjà reçu est ignoré.
+
+## 5. Les variables de `/etc/dashu/dashu.env`
+
+À taper sur le serveur (`nano /etc/dashu/dashu.env`), sans guillemets :
+
+```
+PAIEMENT_ACTIF=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+STRIPE_PRIX_2GO_MOIS=
+STRIPE_PRIX_2GO_AN=
+STRIPE_PRIX_5GO_MOIS=
+STRIPE_PRIX_5GO_AN=
+STRIPE_PRIX_10GO_MOIS=
+STRIPE_PRIX_10GO_AN=
+```
+
+`PAIEMENT_ACTIF=1` allume le bouton. Allumé, une variable manquante empêche le service de démarrer (message clair dans `journalctl -u dashu`) plutôt que de vendre un palier sans prix. Puis `systemctl restart dashu`.
+
+## 6. Tester avec la carte 4242
+
+1. Sur un compte personnel : **Réglages › Abonnement**, choisir un palier, cocher la case « Je demande que mon abonnement commence tout de suite… », **S'abonner**.
+2. Sur la page Stripe : carte `4242 4242 4242 4242`, une date future (`12/34`), n'importe quel code (`123`), n'importe quel nom.
+3. Retour sur Survol : la page dit « Abonné » et le palier, le quota a changé (`dashu quota show <email>`).
+4. **Gérer mon abonnement** : changer de palier, annuler, voir les factures.
+5. **Me rétracter** (14 jours) : remboursement au prorata des jours non utilisés, abonnement arrêté tout de suite.
+6. Carte refusée : `4000 0000 0000 0341` (s'enregistre, puis échoue au paiement) ; authentification 3-D Secure : `4000 0027 6000 3184`.
+7. Pour le support : `dashu abonnement etat <email>`.
+
+## Comptes d'école
+
+Rien ne change pour une école, sauf si elle a signé l'avenant : `dashu organisation premium <numéro> on`. Ses comptes voient alors la Mémoire et le connecteur Claude grisés avec « Passer à Premium », et peuvent s'abonner **au mois**. Pour l'instant, l'abonnement d'un compte d'école ne relève que le quota (si le palier donne plus) : les modules ne s'ouvriront qu'une fois l'API et le connecteur restreints à l'espace personnel. Un compte d'école ne passe jamais en lecture seule.

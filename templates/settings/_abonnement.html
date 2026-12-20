@@ -1,0 +1,63 @@
+{#- Abonnement (src/abonnement.rs) : l'état du compte, « S'abonner » vers
+    Stripe Checkout, « Gérer mon abonnement » vers le portail de Stripe, et
+    « Me rétracter » pendant 14 jours. Aucune donnée de carte ici. Les deux
+    formulaires vers Stripe quittent le site : hx-boost="false" (une vraie
+    navigation suit la redirection ; CSP form-action, src/web/headers.rs). -#}
+<section class="card" id="abonnement" aria-labelledby="s-abonnement">
+  <header class="card-head"><h2 id="s-abonnement">Mon abonnement</h2></header>
+  <div class="card-body">
+    {% if actif %}
+    <p><strong>Abonné</strong>{% if let Some(palier) = palier %} : {{ palier }}{% endif %}.</p>
+    {% if let Some(fin) = fin_periode %}
+    <p class="hint">{% if resilie %}Résilié : ton abonnement s'arrête le {{ fin }}. Ensuite, ton compte passe en lecture seule : rien n'est supprimé.{% else %}Prochain renouvellement le {{ fin }}.{% endif %}</p>
+    {% endif %}
+    {% if paiement_refuse %}
+    <p class="ro-banner" role="status">Le dernier paiement a été refusé : mets à jour ta carte dans « Gérer mon abonnement ».</p>
+    {% endif %}
+    {% else if lecture_seule %}
+    <p><strong>Lecture seule.</strong> Tu peux tout lire et exporter tes données ; abonne-toi pour écrire de nouveau. Rien n'a été supprimé.</p>
+    {% else if let Some(fin) = essai %}
+    <p><strong>Essai gratuit</strong> jusqu'au {{ fin }}. Ensuite, ton compte passe en lecture seule tant que tu n'es pas abonné : rien n'est supprimé.</p>
+    {% else if ecole %}
+    <p>Ton compte d'école reste gratuit. Premium ajoute les modules réservés et plus de stockage.</p>
+    {% else %}
+    <p>Aucun abonnement.</p>
+    {% endif %}
+
+    {% if paiement %}
+    {% if actif %}
+    <form method="post" action="/settings/abonnement/gerer" hx-boost="false">
+      <button class="btn" type="submit">{{ crate::assets::icon("tag")|safe }}Gérer mon abonnement</button>
+    </form>
+    <p class="hint">Sur la page sécurisée de Stripe : carte, palier, factures, résiliation.</p>
+    {% if let Some(limite) = retractable %}
+    <form method="post" action="/settings/abonnement/retracter" hx-boost="false">
+      <button class="btn btn-danger-outline" type="submit">Me rétracter</button>
+    </form>
+    <p class="hint">Jusqu'au {{ limite }} : l'abonnement s'arrête tout de suite et tu es remboursé des jours non utilisés. Ce n'est pas la résiliation, qui garde l'abonnement jusqu'à la fin de la période payée.</p>
+    {% endif %}
+    {% else %}
+    <form class="stack" method="post" action="/settings/abonnement/payer" hx-boost="false">
+      <div class="space-choices settings-choices" role="radiogroup" aria-label="Palier">
+        {% for p in paliers %}
+        <label class="space-choice"><input class="sr-only" type="radio" name="palier" value="{{ p.code }}"{% if loop.first %} checked{% endif %} required>{{ p.label() }}</label>
+        {% endfor %}
+      </div>
+      <label class="check-row"><input type="checkbox" name="demande" value="1" required><span>{{ demande }}</span></label>
+      <div><button class="btn btn-primary" type="submit">{{ crate::assets::icon("tag")|safe }}S'abonner</button></div>
+      <p class="hint">Le prix s'affiche et se paie sur la page sécurisée de Stripe : Survol ne voit jamais ta carte.</p>
+    </form>
+    {% if client %}
+    <form method="post" action="/settings/abonnement/gerer" hx-boost="false">
+      <button class="btn" type="submit">Mes factures</button>
+    </form>
+    {% endif %}
+    {% endif %}
+    {% else %}
+    <p class="hint">Le paiement en ligne n'est pas encore ouvert.</p>
+    {% endif %}
+    {% if !ecole %}
+    <p class="hint">Avant de supprimer ton compte, résilie ton abonnement ici : la suppression ne l'arrête pas chez Stripe.</p>
+    {% endif %}
+  </div>
+</section>

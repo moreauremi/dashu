@@ -29,6 +29,17 @@
       </form>
       {% endmatch %}
       {% endfor %}
+      {#- Premium d'une école (src/abonnement.rs) : grisés, non cliquables. -#}
+      {% for (nom, icone) in grises %}
+      <div class="switch-row is-premium" aria-disabled="true">
+        {{ crate::assets::icon(icone)|safe }}
+        <span>{{ nom }}</span>
+        <span class="hint">{% if abonne %}Premium : ouverture prochaine{% else %}Premium{% endif %}</span>
+      </div>
+      {% endfor %}
+      {% if !grises.is_empty() && !abonne %}
+      <div><a class="btn btn-primary" href="/settings/abonnement">{{ crate::assets::icon("tag")|safe }}Passer à Premium</a></div>
+      {% endif %}
     </div>
   </div>
 </section>

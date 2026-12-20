@@ -17,7 +17,8 @@ use crate::AppState;
 ///     L'agenda se place avec des classes (voir build.rs) et CodeMirror pose
 ///     ses styles via adoptedStyleSheets dans un shadow root.
 ///   * `img-src … https:` : une note peut afficher une image distante.
-///   * `form-action` : seul le départ vers Google est autorisé hors du site.
+///   * `form-action` : hors du site, seuls le départ vers Google et ceux vers
+///     Stripe (Checkout, portail client : src/abonnement.rs) sont autorisés.
 ///   * `frame-ancestors 'none'` : dashu ne peut pas être affiché dans une iframe.
 const CSP: &str = "default-src 'self'; \
     script-src 'self'; \
@@ -25,7 +26,7 @@ const CSP: &str = "default-src 'self'; \
     img-src 'self' data: https:; \
     font-src 'self'; \
     connect-src 'self'; \
-    form-action 'self' https://accounts.google.com; \
+    form-action 'self' https://accounts.google.com https://checkout.stripe.com https://billing.stripe.com; \
     frame-ancestors 'none'; \
     base-uri 'none'; \
     object-src 'none'";
@@ -35,7 +36,7 @@ const CSP: &str = "default-src 'self'; \
 /// navigateur chez l'application qui demande l'accès, et seulement chez elle.
 pub fn csp_with_form_action(origin: &str) -> String {
     CSP.replace(
-        "form-action 'self' https://accounts.google.com",
+        "form-action 'self' https://accounts.google.com https://checkout.stripe.com https://billing.stripe.com",
         &format!("form-action 'self' {origin}"),
     )
 }

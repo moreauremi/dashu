@@ -724,6 +724,10 @@
   </section>
   {% endif %}
 
+  {% if section == "abonnement" %}
+  {{ abonnement_html|safe }}
+  {% endif %}
+
   {% if section == "instance" %}
   {#- Instance : réglages du serveur, pour l'administrateur (settings/_instance.html). -#}
   {{ instance_html|safe }}

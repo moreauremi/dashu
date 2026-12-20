@@ -39,6 +39,8 @@ pub const PASSWORD: &str = "correct horse battery staple";
 pub const API_TOKEN: &str = "test-api-token-0123456789abcdef0123456789";
 /// Taille maximale d'un fichier dans les tests : petite, pour tester le refus.
 pub const MAX_UPLOAD: u64 = 64 * 1024;
+/// Secret du webhook du faux Stripe ([`TestApp::with_stripe`]).
+pub const STRIPE_WEBHOOK_SECRET: &str = "whsec_test_faux";
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -156,6 +158,32 @@ impl TestApp {
             true,
             None,
             move |config| config.smtp = Some(smtp),
+        )
+        .await;
+        app.add_user(ALICE).await;
+        app.add_user(BOB).await;
+        app
+    }
+
+    /// Comme [`TestApp::new`], avec le paiement Stripe allumé vers `api` : un
+    /// faux Stripe local (tests/integration/abonnement.rs).
+    pub async fn with_stripe(api: &str) -> Self {
+        let stripe = dashu::config::StripeConfig {
+            secret_key: "sk_test_faux".into(),
+            webhook_secret: STRIPE_WEBHOOK_SECRET.into(),
+            prix: ["2m", "2a", "5m", "5a", "10m", "10a"]
+                .map(|p| format!("price_{p}"))
+                .to_vec(),
+            api: api.into(),
+        };
+        let app = Self::build_with(
+            Some(ApiConfig {
+                token: API_TOKEN.into(),
+                user_email: ALICE.into(),
+            }),
+            true,
+            None,
+            move |config| config.stripe = Some(stripe),
         )
         .await;
         app.add_user(ALICE).await;
@@ -359,6 +387,7 @@ impl TestApp {
             ai: AiConfig::default(),
             portfolio: None,
             smtp: None,
+            stripe: None,
             memoire: None,
             from_env,
         };

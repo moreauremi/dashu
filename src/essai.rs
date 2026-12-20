@@ -21,12 +21,23 @@ pub const MESSAGE: &str =
 /// Ce que dit un compte en essai qui tente d'inviter.
 pub const SANS_INVITATION: &str = "Tu pourras inviter quelqu'un une fois abonné.";
 
-/// La fin de l'essai du compte, ou `None` (compte sans essai).
+/// La fin de l'essai du compte, ou `None` (compte sans essai). Un abonnement
+/// Stripe (`abonnement`) la lève tant qu'il est actif ; terminé, la lecture
+/// seule part de sa fin (jamais avant celle de l'essai). Un compte d'école
+/// n'est jamais touché par l'abonnement.
 pub async fn fin(db: &SqlitePool, user: i64) -> sqlx::Result<Option<i64>> {
-    sqlx::query_scalar("SELECT essai_jusqu_au FROM users WHERE id = ?")
-        .bind(user)
-        .fetch_one(db)
-        .await
+    sqlx::query_scalar(
+        "SELECT CASE
+           WHEN u.organisation_id IS NOT NULL OR a.compte_id IS NULL THEN u.essai_jusqu_au
+           WHEN a.statut IN ('active', 'trialing', 'past_due') THEN NULL
+           WHEN a.termine_le IS NOT NULL THEN max(coalesce(u.essai_jusqu_au, 0), a.termine_le)
+           ELSE u.essai_jusqu_au
+         END
+         FROM users u LEFT JOIN abonnements a ON a.compte_id = u.id WHERE u.id = ?",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
 }
 
 /// L'essai est fini à cet instant.
@@ -57,6 +68,10 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/size",
         "/settings/sidebar",
         "/settings/tabs",
+        // S'abonner, gérer ou se rétracter (`abonnement`).
+        "/settings/abonnement/payer",
+        "/settings/abonnement/gerer",
+        "/settings/abonnement/retracter",
     ];
     EXACT.contains(&chemin) || chemin.starts_with("/settings/sessions/")
 }

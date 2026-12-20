@@ -3,6 +3,7 @@
 //! Un dossier par module, chacun avec ses routes, ses handlers et ses
 //! requêtes SQL. Ce fichier assemble le tout : état partagé et routeur.
 
+pub mod abonnement;
 pub mod annuaire;
 pub mod api;
 pub mod assets;
@@ -775,6 +776,13 @@ pub fn build_router(state: AppState) -> Router {
             post(settings::instance::remove_email),
         )
         .route("/settings/tabs", post(settings::set_tabs))
+        // Abonnement (src/abonnement.rs) : vers Stripe Checkout et le portail.
+        .route("/settings/abonnement/payer", post(abonnement::payer))
+        .route("/settings/abonnement/gerer", post(abonnement::gerer))
+        .route(
+            "/settings/abonnement/retracter",
+            post(abonnement::retracter),
+        )
         .route("/settings/google/unlink", post(settings::unlink_google))
         .route(
             "/settings/microsoft/lier",
@@ -880,6 +888,12 @@ pub fn build_router(state: AppState) -> Router {
                 GovernorLayer::new(validation_config)
                     .error_handler(validation::routes::too_many_requests),
             ),
+        )
+        // Webhook de Stripe : sans session ni CSRF (seule exemption), la
+        // signature en tient lieu ; 404 quand le paiement est éteint.
+        .route(
+            "/stripe/webhook",
+            post(abonnement::webhook).layer(DefaultBodyLimit::max(512 * 1024)),
         )
         // Connecteur Claude (MCP) : comme l'API, sans session ni CSRF.
         .merge(mcp::router())

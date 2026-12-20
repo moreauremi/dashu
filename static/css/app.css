@@ -10847,3 +10847,10 @@ ol.month-grid {
   .annuaire-inviter select { flex: 1 1 auto; width: auto; }
 }
 .annuaire-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
+
+/* Module Premium d'une école, pas encore ouvert (src/abonnement.rs) : grisé,
+   non cliquable ; le bouton « Passer à Premium » mène à l'abonnement. */
+.switch-row.is-premium {
+  cursor: default;
+  color: var(--text-3);
+}

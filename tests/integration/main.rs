@@ -4,6 +4,7 @@
 
 mod common;
 
+mod abonnement;
 mod adresse;
 mod agenda_evenements;
 mod aide;

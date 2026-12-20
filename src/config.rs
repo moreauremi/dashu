@@ -65,6 +65,9 @@ pub struct Config {
     /// L'outil « Mémoire » (SPEC, « Mémoire de Claude », étape 5) : l'adresse
     /// du service et le jeton `dashu`. `None` : l'outil n'existe pas.
     pub memoire: Option<MemoireConfig>,
+    /// Le paiement par Stripe (`crate::abonnement`). `None` sans
+    /// `STRIPE_SECRET_KEY` ou sans `PAIEMENT_ACTIF=1` : ni bouton ni webhook.
+    pub stripe: Option<StripeConfig>,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
     pub from_env: FromEnv,
@@ -117,6 +120,65 @@ impl std::fmt::Debug for PortfolioConfig {
             .field("url", &self.url)
             .field("token", &"<masqué>")
             .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+/// L'API de Stripe.
+pub const STRIPE_API: &str = "https://api.stripe.com";
+
+/// Le paiement par Stripe : la clé secrète, le secret du webhook et les six
+/// identifiants de prix (`price_…`), dans l'ordre de
+/// [`crate::abonnement::PALIERS`]. Les montants ne vivent que dans Stripe.
+#[derive(Clone)]
+pub struct StripeConfig {
+    pub secret_key: String,
+    pub webhook_secret: String,
+    pub prix: Vec<String>,
+    /// [`STRIPE_API`], sauf dans les tests (faux serveur local).
+    pub api: String,
+}
+
+impl StripeConfig {
+    /// Éteint (`None`) sans `STRIPE_SECRET_KEY` ou sans `PAIEMENT_ACTIF=1` :
+    /// les deux sont nécessaires (« S'abonner » reste fermé jusqu'au SIREN et
+    /// aux CGV). Allumé, il faut tout le reste, sinon le serveur refuse de
+    /// démarrer plutôt que de vendre un palier sans prix.
+    pub fn from_env(env: &Env) -> anyhow::Result<Option<Self>> {
+        let get = |name: &str| {
+            env.get(name)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let (Some(secret_key), Some("1")) =
+            (get("STRIPE_SECRET_KEY"), get("PAIEMENT_ACTIF").as_deref())
+        else {
+            return Ok(None);
+        };
+        let need = |name: &str| {
+            get(name).with_context(|| format!("PAIEMENT_ACTIF=1 : il faut aussi {name}"))
+        };
+        let prix = crate::abonnement::PALIERS
+            .iter()
+            .map(|p| need(p.env))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Ok(Some(Self {
+            secret_key,
+            webhook_secret: need("STRIPE_WEBHOOK_SECRET")?,
+            prix,
+            api: STRIPE_API.into(),
+        }))
+    }
+}
+
+/// Les secrets n'apparaissent jamais dans un `{:?}`.
+impl std::fmt::Debug for StripeConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StripeConfig")
+            .field("secret_key", &"<masqué>")
+            .field("webhook_secret", &"<masqué>")
+            .field("prix", &self.prix)
+            .field("api", &self.api)
             .finish()
     }
 }
@@ -863,6 +925,7 @@ impl Config {
             ai: AiConfig::from_env(env),
             portfolio,
             smtp: SmtpConfig::from_env(env)?,
+            stripe: StripeConfig::from_env(env)?,
             memoire,
             files,
             from_env,

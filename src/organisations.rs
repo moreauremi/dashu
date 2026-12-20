@@ -384,6 +384,24 @@ pub async fn microsoft(db: &SqlitePool, organisation_id: i64, tid: &str) -> anyh
     Ok(())
 }
 
+/// Options Premium de l'école (`dashu organisation premium`, `abonnement`).
+pub async fn options_premium(
+    db: &SqlitePool,
+    organisation_id: i64,
+    on: bool,
+) -> anyhow::Result<()> {
+    let fait = sqlx::query("UPDATE organisations SET options_premium = ? WHERE id = ?")
+        .bind(on)
+        .bind(organisation_id)
+        .execute(db)
+        .await?
+        .rows_affected();
+    if fait == 0 {
+        bail!("aucune organisation n° {organisation_id}");
+    }
+    Ok(())
+}
+
 /// « Microsoft seul » (`dashu organisation microsoft-seul`) : refusé tant que
 /// l'école n'a pas de locataire.
 pub async fn microsoft_seul(db: &SqlitePool, organisation_id: i64, on: bool) -> anyhow::Result<()> {
@@ -458,7 +476,8 @@ const USAGE: &str = "usage :
   dashu organisation microsoft <numéro> <tid>
   dashu organisation microsoft-seul <numéro> on|off
   dashu organisation annuaire <numéro> on|off
-  dashu organisation consentement <numéro>";
+  dashu organisation consentement <numéro>
+  dashu organisation premium <numéro> on|off";
 
 /// `dashu organisation …`.
 pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
@@ -560,6 +579,23 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                  Ensuite : dashu organisation consentement {id}, pour l'administrateur de l'école.\n",
                 tid.trim().to_lowercase()
             )
+        }
+        ["premium", id, etat @ ("on" | "off")] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let on = *etat == "on";
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = options_premium(&db, id, on).await;
+            db.close().await;
+            result?;
+            if on {
+                format!(
+                    "Organisation n° {id} : options Premium ouvertes (modules réservés grisés, « Passer à Premium », abonnement au mois). Avenant signé d'abord.\n"
+                )
+            } else {
+                format!("Organisation n° {id} : options Premium fermées.\n")
+            }
         }
         ["microsoft-seul", id, etat @ ("on" | "off")] => {
             let id: i64 = id.parse().context("numéro d'organisation attendu")?;
