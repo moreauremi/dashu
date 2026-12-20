@@ -39,6 +39,15 @@ pub async fn cgu() -> Response {
 }
 
 #[derive(Template)]
+#[template(path = "mentions_legales.html")]
+struct MentionsLegalesPage;
+
+/// `GET /mentions-legales` : page publique sans session.
+pub async fn mentions_legales() -> Response {
+    html(MentionsLegalesPage)
+}
+
+#[derive(Template)]
 #[template(path = "aide.html")]
 struct HelpPage;
 

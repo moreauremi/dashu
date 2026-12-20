@@ -50,6 +50,18 @@ async fn la_page_cgu_est_publique() {
     assert!(confidentialite.contains("id=\"ecole\""));
 }
 
+#[tokio::test]
+async fn la_page_mentions_legales_est_publique() {
+    let app = TestApp::new().await;
+    let response = app.client().get("/mentions-legales").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert!(response.body.contains("<h1>Mentions légales</h1>"));
+    assert!(response.body.contains("mailto:support@survol.dev"));
+    assert!(!response.body.contains("REMPLIR"));
+    let login = app.client().get("/login").await.body;
+    assert!(login.contains("href=\"/mentions-legales\""));
+}
+
 /// Une seule adresse de contact, `support@survol.dev` : aucune adresse Gmail
 /// dans les gabarits.
 #[test]

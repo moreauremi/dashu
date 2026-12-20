@@ -61,6 +61,8 @@ const SKIP: &[&str] = &[
     // Même adresse de contact que la page précédente.
     "/aide",
     "/cgu",
+    // Identité, adresse et téléphone de l'éditeur : jamais dans la démo.
+    "/mentions-legales",
     "/styleguide",
     // Choix d'un dossier où déplacer : ne sert qu'à écrire.
     "/destinations",

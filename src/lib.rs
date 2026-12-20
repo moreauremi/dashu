@@ -838,6 +838,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/confidentialite", get(web::privacy))
         .route("/cgu", get(web::cgu))
+        .route("/mentions-legales", get(web::mentions_legales))
         .route("/aide", get(web::help))
         // Liens de partage : publics, sans session ni connexion.
         .route("/s/{token}", get(files::share::page).layer(share_limit()))
