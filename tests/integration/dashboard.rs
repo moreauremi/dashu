@@ -450,7 +450,7 @@ async fn l_ile_des_espaces_defile_sans_manger_les_boutons_de_la_barre() {
         mobile[at..at + mobile[at..].find('}').unwrap()].to_string()
     };
     let ile = rule(".island");
-    assert!(ile.contains("max-width: calc(100vw / var(--zoom, 1) - 112px)"));
+    assert!(ile.contains("max-width: calc(100vw / var(--zoom, 1) - 120px)"));
     assert!(ile.contains("overflow-x: auto"));
     assert!(rule(".isl-btn").contains("flex-shrink: 0"));
 }

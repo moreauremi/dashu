@@ -411,8 +411,10 @@ html {
   color: var(--text-3);
 }
 
+@media (hover: hover) {
 .sidebar-pin .icon-btn:hover {
   color: var(--text);
+}
 }
 
 .sidebar-edge {
@@ -459,20 +461,25 @@ html {
     transition: translate 260ms cubic-bezier(0.4, 0, 0.7, 0.2) 0.3s;
   }
 
-  .app[data-sidebar="floating"] > .sidebar-edge:hover + .sidebar,
-  .app[data-sidebar="floating"] > .sidebar:hover,
   .app[data-sidebar="floating"] > .sidebar:focus-within {
     translate: 0 0;
     /* Arrivée : rapide puis qui ralentit jusqu'à sa place, sans à-coup. */
     transition: translate 320ms cubic-bezier(0.32, 0.72, 0, 1) 0s;
   }
 
+@media (hover: hover) {
+.app[data-sidebar="floating"] > .sidebar-edge:hover + .sidebar,
+.app[data-sidebar="floating"] > .sidebar:hover {
+    translate: 0 0;
+    /* Arrivée : rapide puis qui ralentit jusqu'à sa place, sans à-coup. */
+    transition: translate 320ms cubic-bezier(0.32, 0.72, 0, 1) 0s;
+  }
+}
+
   @media (prefers-reduced-motion: reduce) {
     .app[data-sidebar="floating"] > .sidebar {
       transition-duration: 0s;
-    }
-  }
-}
+    }}}
 
 /* ---------- L'île : sélecteur d'espace flottant ---------- */
 
@@ -523,9 +530,11 @@ html {
     padding var(--enter) var(--ease);
 }
 
+@media (hover: hover) {
 .isl-btn:hover {
   background: color-mix(in oklab, var(--text) 6%, transparent);
   color: var(--accent);
+}
 }
 
 .isl-label {
@@ -721,9 +730,11 @@ html {
   transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .search-btn:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
 }
 
 .search-btn span {
@@ -754,13 +765,17 @@ html {
   transition: color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .nav a:hover {
   background: color-mix(in srgb, var(--text) 4%, transparent);
   color: var(--text);
 }
+}
 
+@media (hover: hover) {
 .nav a:hover .i {
   color: var(--text-2);
+}
 }
 
 /* Page en cours : le texte passe en clair et un carré de la couleur de
@@ -829,8 +844,10 @@ html {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .account-link:hover {
   background: color-mix(in srgb, var(--text) 4%, transparent);
+}
 }
 
 .account-name {
@@ -954,8 +971,7 @@ html {
 @media (max-width: 860px) {
   .app::before {
     left: 0;
-  }
-}
+  }}
 
 .space-kicker {
   display: flex;
@@ -1005,8 +1021,7 @@ html {
 @media (max-width: 727px) {
   .page-head h1 {
     letter-spacing: normal;
-  }
-}
+  }}
 
 .page-head h1 + p {
   margin-top: 4px;
@@ -1113,8 +1128,7 @@ html {
 @media (prefers-reduced-motion: reduce) {
   .toast::after {
     display: none;
-  }
-}
+  }}
 
 .app[data-motion="reduced"] .toast::after {
   display: none;
@@ -1195,9 +1209,11 @@ html {
 }
 
 /* Pilule en mono : elle passe à l'accent au survol. */
+@media (hover: hover) {
 .btn:hover {
   border-color: var(--accent);
   color: var(--accent-text);
+}
 }
 
 /* Bouton principal : plein, couleur du texte, puis l'accent au survol. */
@@ -1207,22 +1223,32 @@ html {
   color: var(--bg);
 }
 
+@media (hover: hover) {
 .btn-primary:hover {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
+}
 }
 
 .btn-block {
   width: 100%;
 }
 
-.btn:disabled,
+.btn:disabled {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
+@media (hover: hover) {
 .btn:disabled:hover {
   border-color: var(--border);
   background: var(--surface-2);
   color: var(--text-3);
   cursor: not-allowed;
+}
 }
 
 .icon-btn {
@@ -1244,9 +1270,11 @@ html {
   scale: 0.92;
 }
 
+@media (hover: hover) {
 .icon-btn:hover {
   background: color-mix(in oklab, var(--text) 6%, transparent);
   color: var(--text);
+}
 }
 
 .icon-btn.is-on {
@@ -1254,9 +1282,11 @@ html {
   color: var(--accent);
 }
 
+@media (hover: hover) {
 .icon-btn-danger:hover {
   background: color-mix(in oklab, var(--danger) 14%, transparent);
   color: var(--danger);
+}
 }
 
 .icon-btn-sm {
@@ -1293,8 +1323,10 @@ html {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .segmented > :hover {
   color: var(--text);
+}
 }
 
 .segmented > [aria-current="true"],
@@ -1352,8 +1384,7 @@ select {
 @media (prefers-color-scheme: dark) {
   select {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b5b5ae' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  }
-}
+  }}
 
 [data-theme="light"] select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234b4b46' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -1468,9 +1499,11 @@ select:focus-visible {
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .chip:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
 }
 
 /* Le filtre actif est la puce pleine, couleur du texte (comme l'espace actif de l'île). */
@@ -1517,8 +1550,7 @@ select:focus-visible {
 
   .chips:not(.board-filters) > .chip {
     flex-shrink: 0;
-  }
-}
+  }}
 
 .alert {
   display: flex;
@@ -1572,10 +1604,12 @@ select:focus-visible {
   transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .empty-state a:not(.btn):hover,
 .widget-notice a:hover {
   border-bottom: 1px solid var(--accent);
   color: var(--accent-text);
+}
 }
 
 /* Carte vide d'un widget : un seul gabarit pour tous (icône, une phrase,
@@ -1666,8 +1700,10 @@ select:focus-visible {
   border-radius: inherit;
 }
 
+@media (hover: hover) {
 .ev:has(.ev-link):hover {
   filter: brightness(1.08);
+}
 }
 
 .ev-link:focus-visible {
@@ -1749,8 +1785,10 @@ select:focus-visible {
   white-space: nowrap;
 }
 
+@media (hover: hover) {
 .menu-list button:hover {
   background: var(--surface-2);
+}
 }
 
 /* ---------- 6. Cartes et widgets ---------- */
@@ -1798,12 +1836,16 @@ select:focus-visible {
   transition: transform var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .card-link:hover {
   color: var(--accent-text);
 }
+}
 
+@media (hover: hover) {
 .card-link:hover::after {
   transform: translateX(3px);
+}
 }
 
 .card-body {
@@ -1853,8 +1895,7 @@ select:focus-visible {
 @media (max-width: 860px) {
   .dash::before {
     left: 0;
-  }
-}
+  }}
 
 /* Surtitre précédé d'un trait de 28 px. */
 .dash-eyebrow {
@@ -1883,8 +1924,7 @@ select:focus-visible {
 @media (max-width: 667px) {
   .dash-head h1 {
     letter-spacing: normal;
-  }
-}
+  }}
 
 /* L'heure : chiffres mono à chasse fixe. */
 .clock {
@@ -1927,8 +1967,10 @@ select:focus-visible {
   transition: border-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .dw:hover {
   border-color: var(--border-strong);
+}
 }
 
 .dw .card-head {
@@ -1960,8 +2002,7 @@ select:focus-visible {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-}
+  }}
 
 @container dw (max-width: 200px) {
   .dw .card-head {
@@ -1970,8 +2011,7 @@ select:focus-visible {
 
   .dw .card-head h2::before {
     display: none;
-  }
-}
+  }}
 
 /* Numéro de la carte, en mono discret (« 01 », comme un N° d'ordre de fabrication). */
 .dw .card-head h2::before {
@@ -2108,8 +2148,7 @@ select:focus-visible {
     flex: 1 1 100%;
     margin-left: 0;
     justify-content: space-between;
-  }
-}
+  }}
 
 .dash.editing .dash-bar {
   display: flex;
@@ -2162,8 +2201,10 @@ select:focus-visible {
   cursor: pointer;
 }
 
+@media (hover: hover) {
 .dw-size:hover {
   background: var(--surface-2);
+}
 }
 
 .dw-size[aria-pressed="true"] {
@@ -2241,8 +2282,7 @@ select:focus-visible {
 
   .dash-catalog[open]::backdrop {
     opacity: 0;
-  }
-}
+  }}
 
 .dash-catalog .card-head {
   display: flex;
@@ -2397,8 +2437,10 @@ ul.dash-options {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .quick-facts a:hover {
   text-decoration: underline;
+}
 }
 
 .widget-body {
@@ -2446,8 +2488,10 @@ ul.note-links {
   border-top: 1px solid var(--border);
 }
 
+@media (hover: hover) {
 .dw .note-links a:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 }
 
 /* Ligne de liste de Notes et de Fichiers : [repère] [titre, 8 caractères au
@@ -2485,8 +2529,7 @@ ul.note-links {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-}
+  }}
 
 @container dw (max-width: 300px) {
   .dw .note-links a {
@@ -2500,15 +2543,13 @@ ul.note-links {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-}
+  }}
 
 @container dw (max-width: 200px) {
   .dw .note-links .space-of {
     gap: 0;
     font-size: 0;
-  }
-}
+  }}
 
 .dw .course::before {
   top: 0;
@@ -2594,8 +2635,10 @@ ul.note-links {
   border-top: 1px solid var(--border);
 }
 
+@media (hover: hover) {
 .task:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 }
 
 .check {
@@ -2611,8 +2654,10 @@ ul.note-links {
   color: transparent;
 }
 
+@media (hover: hover) {
 .check:hover {
   border-color: var(--accent);
+}
 }
 
 .check .i {
@@ -2708,8 +2753,7 @@ ul.note-links {
   .pop-menu:popover-open {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
-  }
-}
+  }}
 
 .pop-title {
   padding: 6px 10px 4px;
@@ -2739,11 +2783,16 @@ ul.note-links {
   cursor: pointer;
 }
 
-.pop-menu button:not(.btn):hover,
 .pop-menu button:not(.btn):focus-visible,
-.pop-menu > a:hover,
 .pop-menu > a:focus-visible {
   background: var(--surface-2);
+}
+
+@media (hover: hover) {
+.pop-menu button:not(.btn):hover,
+.pop-menu > a:hover {
+  background: var(--surface-2);
+}
 }
 
 .pop-menu > a {
@@ -2840,9 +2889,11 @@ ul.note-links {
   transition: background-color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .space-choice:hover {
   border-color: var(--border-strong);
   color: var(--text);
+}
 }
 
 .space-choice .dot {
@@ -2885,16 +2936,17 @@ ul.note-links {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .jobs-indicator a:hover {
   color: var(--text);
+}
 }
 
 @media (max-width: 860px) {
   /* Au-dessus de la barre de raccourcis du téléphone. */
   .jobs-indicator {
     bottom: calc(72px + env(safe-area-inset-bottom));
-  }
-}
+  }}
 
 /* La file d'envoi flottante se pose au-dessus de la pastille. */
 .jobs-indicator ~ .upload-queue.is-floating,
@@ -2929,8 +2981,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 @media (prefers-reduced-motion: reduce) {
   .jobs-indicator .i {
     animation: none !important;
-  }
-}
+  }}
 
 .job-replace .btn {
   height: 28px;
@@ -3031,8 +3082,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border-top: 1px solid var(--border);
 }
 
+@media (hover: hover) {
 .tool-row:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 }
 
 .tool-actions {
@@ -3064,8 +3117,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
   .tool-actions {
     justify-content: flex-start;
-  }
-}
+  }}
 
 /* Élément d'un autre espace dans la vue d'ensemble de Perso : le point de
    couleur de son espace et son nom. */
@@ -3296,9 +3348,11 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .module-card:hover {
   border-color: var(--border-strong);
   background: var(--surface-2);
+}
 }
 
 .module-icon {
@@ -3311,8 +3365,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   color: var(--accent);
 }
 
+@media (hover: hover) {
 .module-card:hover .module-icon {
   background: var(--surface);
+}
 }
 
 .module-name {
@@ -3320,8 +3376,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .module-card:hover .module-name {
   color: var(--accent-text);
+}
 }
 
 .module-summary {
@@ -3364,8 +3422,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: background-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .client-row:hover {
   background: color-mix(in oklab, var(--text) 4%, transparent);
+}
 }
 
 .client-row:focus-visible {
@@ -3548,8 +3608,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-weight: 500;
 }
 
+@media (hover: hover) {
 .audit-main:hover .audit-title {
   text-decoration: underline;
+}
 }
 
 .audit-meta {
@@ -3628,8 +3690,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 @media (prefers-reduced-motion: reduce) {
   .generation-running .i {
     animation: none;
-  }
-}
+  }}
 
 .generation .alert {
   margin: 0;
@@ -3772,10 +3833,16 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   font-weight: 500;
 }
 
-.gantt-row:hover .gantt-name,
 .gantt-row:focus-visible .gantt-name {
   fill: var(--accent);
   text-decoration: underline;
+}
+
+@media (hover: hover) {
+.gantt-row:hover .gantt-name {
+  fill: var(--accent);
+  text-decoration: underline;
+}
 }
 
 .gantt-bar {
@@ -3786,8 +3853,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   fill-opacity: 0.4;
 }
 
+@media (hover: hover) {
 .gantt-row:hover .gantt-bar {
   fill-opacity: 0.8;
+}
 }
 
 .gantt-today {
@@ -3951,8 +4020,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   /* Au-dessus de la barre de raccourcis du téléphone. */
   .upload-queue.is-floating {
     bottom: calc(72px + env(safe-area-inset-bottom));
-  }
-}
+  }}
 
 
 .widget-notice {
@@ -4013,10 +4081,12 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   color: var(--bg);
 }
 
+@media (hover: hover) {
 .task-add .btn[type="submit"]:hover {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
+}
 }
 
 /* ---------- Page Tâches : le Kanban (frontend/js/tasks.js pour le glisser) ---------- */
@@ -4045,8 +4115,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: border-color var(--fast) var(--ease), background-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .board-col:hover {
   border-color: var(--border-strong);
+}
 }
 
 /* La colonne (ou l'onglet) où la carte glissée va tomber. */
@@ -4109,8 +4181,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   border-top: 1px solid var(--border);
 }
 
+@media (hover: hover) {
 .board-card:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 }
 
 .board-card > form {
@@ -4137,8 +4211,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: color 240ms var(--ease);
 }
 
+@media (hover: hover) {
 .board-card-title:hover {
   color: var(--accent-text);
+}
 }
 
 .board-card.is-done .board-card-title {
@@ -4263,8 +4339,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   .board[data-column="doing"] .board-col[data-status="doing"],
   .board[data-column="done"] .board-col[data-status="done"] {
     display: flex;
-  }
-}
+  }}
 
 /* Détail d'une tâche. */
 .task-detail {
@@ -4361,8 +4436,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: background-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .note-links a:hover {
   background: color-mix(in oklab, var(--text) 5%, transparent);
+}
 }
 
 /* Le titre passe à l'accent et la flèche avance au survol. */
@@ -4373,13 +4450,17 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: transform var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .note-links a:hover .note-link-title,
 .note-links a:hover::after {
   color: var(--accent-text);
 }
+}
 
+@media (hover: hover) {
 .note-links a:hover::after {
   transform: translateX(4px);
+}
 }
 
 .note-link-title {
@@ -4645,9 +4726,14 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: background-size 240ms var(--ease);
 }
 
-.card-link:hover span,
 .card-link:focus-visible span {
   background-size: 100% 1px;
+}
+
+@media (hover: hover) {
+.card-link:hover span {
+  background-size: 100% 1px;
+}
 }
 
 /* ---------- 7. Notes et éditeur ---------- */
@@ -4699,8 +4785,10 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .note-group-title a:hover {
   color: var(--accent-text);
+}
 }
 
 /* Une note est une ligne de 44 px : titre, début du texte, métadonnées en
@@ -4723,17 +4811,23 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
   transition: transform var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .note-row:hover::after {
   color: var(--accent-text);
   transform: translateX(4px);
 }
+}
 
+@media (hover: hover) {
 .note-row:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
 }
+}
 
+@media (hover: hover) {
 .note-row:hover .note-row-title {
   color: var(--accent-text);
+}
 }
 
 .note-row:focus-visible {
@@ -4798,8 +4892,7 @@ body:has(.jobs-indicator:not([hidden])) .upload-queue.is-floating {
 
   .note-row::after {
     display: none;
-  }
-}
+  }}
 
 /* Page éditeur : occupe toute la hauteur, chaque panneau défile séparément. */
 .main:has(.editor-page) {
@@ -4985,9 +5078,11 @@ input.note-title::placeholder {
   color: var(--text-3);
 }
 
+@media (hover: hover) {
 .tag-removable button:hover {
   background: color-mix(in oklab, var(--text) 12%, transparent);
   color: var(--text);
+}
 }
 
 .tag-removable .i {
@@ -5004,10 +5099,16 @@ input.note-title::placeholder {
   font-size: 13px;
 }
 
-.tag-add input:hover,
 .tag-add input:focus {
   border-color: var(--field-border);
   background: var(--field);
+}
+
+@media (hover: hover) {
+.tag-add input:hover {
+  border-color: var(--field-border);
+  background: var(--field);
+}
 }
 
 /* Dossier et tags de la note, sur une ligne, sous le titre. */
@@ -5044,10 +5145,16 @@ input.note-title::placeholder {
   transition: border-color var(--fast) var(--ease), color var(--fast) var(--ease);
 }
 
-.folder-chip:hover,
 .folder-chip:focus-visible {
   border-color: var(--border-strong);
   color: var(--text);
+}
+
+@media (hover: hover) {
+.folder-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
 }
 
 .folder-chip .i {
@@ -5126,8 +5233,7 @@ input.note-title::placeholder {
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-}
+  }}
 
 /* Une seule page qui défile : titre, tags et texte ensemble. */
 .note-scroll {
@@ -5214,9 +5320,11 @@ input.note-title::placeholder {
   transition: color var(--fast) var(--ease), border-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .prose a:hover {
   border-bottom: 1px solid var(--accent);
   color: var(--accent-text);
+}
 }
 
 .prose h1 {
@@ -5561,9 +5669,14 @@ input.note-title::placeholder {
 }
 
 .slash-item[aria-selected="true"],
-.ed-hit[aria-selected="true"],
+.ed-hit[aria-selected="true"] {
+  background: var(--surface-2);
+}
+
+@media (hover: hover) {
 .ed-hit:hover {
   background: var(--surface-2);
+}
 }
 
 .slash-icon {
@@ -5635,8 +5748,10 @@ input.note-title::placeholder {
   font-size: 13px;
 }
 
+@media (hover: hover) {
 .ed-tool:hover {
   background: var(--surface-2);
+}
 }
 
 .ed-tool[aria-pressed="true"] {
@@ -5819,8 +5934,10 @@ input.note-title::placeholder {
   transition: background-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .file-row:hover {
   background: color-mix(in srgb, var(--text) 3%, transparent);
+}
 }
 
 .file-name {
@@ -5854,8 +5971,10 @@ input.note-title::placeholder {
   height: 16px;
 }
 
+@media (hover: hover) {
 .file-name:hover {
   color: var(--accent-text);
+}
 }
 
 .file-name > span {
@@ -5917,8 +6036,10 @@ input.note-title::placeholder {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .crumb:hover {
   color: var(--accent-text);
+}
 }
 
 .crumb-sep {
@@ -5945,8 +6066,7 @@ input.note-title::placeholder {
 
   .crumb-more {
     display: inline-grid;
-  }
-}
+  }}
 
 .files-actions {
   display: flex;
@@ -6047,9 +6167,11 @@ input.note-title::placeholder {
   white-space: nowrap;
 }
 
+@media (hover: hover) {
 .folder-name:hover,
 .note-file-name:hover {
   color: var(--accent-text);
+}
 }
 
 /* Le dossier d'un espace prend sa couleur ; un dossier, l'accent de l'espace actif. */
@@ -6129,8 +6251,7 @@ input.note-title::placeholder {
 
   .pop-dialog:popover-open::backdrop {
     opacity: 0;
-  }
-}
+  }}
 
 .pop-dialog > .btn {
   align-self: flex-end;
@@ -6178,9 +6299,14 @@ input.note-title::placeholder {
   cursor: pointer;
 }
 
-.dest:hover:not([disabled]),
 .dest:focus-visible {
   background: var(--surface-2);
+}
+
+@media (hover: hover) {
+.dest:hover:not([disabled]) {
+  background: var(--surface-2);
+}
 }
 
 .dest[disabled] {
@@ -6266,8 +6392,10 @@ input.note-title::placeholder {
   transition: color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .back-link:hover {
   color: var(--accent-text);
+}
 }
 
 .file-view-title {
@@ -6529,8 +6657,7 @@ input.note-title::placeholder {
   .pdf-pages {
     gap: 8px;
     padding: 8px;
-  }
-}
+  }}
 
 /* Suivi des compressions, au-dessus de la liste. */
 .job-list {
@@ -6628,8 +6755,7 @@ input.note-title::placeholder {
   .upload-item progress {
     grid-column: 1 / -1;
     grid-row: 2;
-  }
-}
+  }}
 
 /* ---------- 8. Barre de commandes ---------- */
 
@@ -6686,8 +6812,7 @@ input.note-title::placeholder {
 
   .cmdbar[open]::backdrop {
     opacity: 0;
-  }
-}
+  }}
 
 .cmd-field {
   display: flex;
@@ -6788,9 +6913,14 @@ input.note-title::placeholder {
   cursor: pointer;
 }
 
-.cmd-item:hover,
 .cmd-item[aria-selected="true"] {
   background: var(--surface-2);
+}
+
+@media (hover: hover) {
+.cmd-item:hover {
+  background: var(--surface-2);
+}
 }
 
 .cmd-item[aria-selected="true"] {
@@ -6874,8 +7004,7 @@ input.note-title::placeholder {
 
   .cmd-keys {
     display: none;
-  }
-}
+  }}
 
 /* ---------- 9. Agenda ---------- */
 
@@ -6991,8 +7120,10 @@ input.note-title::placeholder {
   color: var(--on-accent);
 }
 
+@media (hover: hover) {
 .cal-dayhead a:hover .cal-dn {
   box-shadow: 0 0 0 1px var(--border-strong);
+}
 }
 
 .cal-allday {
@@ -7011,9 +7142,11 @@ a.cal-allday.is-own {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 a.cal-allday.is-own:hover {
   color: var(--text);
   background: var(--accent-soft);
+}
 }
 
 /* Grille horaire : les rangées viennent des classes .tgh… générées par build.rs. */
@@ -7214,9 +7347,11 @@ a.cal-allday.is-own:hover {
   transition: background-color var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .settings-menu a:hover {
   background: color-mix(in oklab, var(--text) 6%, transparent);
   color: var(--text);
+}
 }
 
 .settings-menu a[aria-current="page"] {
@@ -7310,8 +7445,7 @@ a.cal-allday.is-own:hover {
 
   .settings-menu-chevron {
     display: inline-flex;
-  }
-}
+  }}
 
 .form-narrow {
   max-width: 360px;
@@ -7583,10 +7717,12 @@ a.cal-allday.is-own:hover {
   color: var(--on-accent);
 }
 
+@media (hover: hover) {
 .btn-danger:hover {
   border-color: var(--danger);
   background: color-mix(in oklab, var(--danger) 88%, var(--text));
   color: var(--on-accent);
+}
 }
 
 .btn-danger-outline {
@@ -7594,10 +7730,12 @@ a.cal-allday.is-own:hover {
   color: var(--danger);
 }
 
+@media (hover: hover) {
 .btn-danger-outline:hover {
   border-color: var(--danger);
   background: color-mix(in oklab, var(--danger) 10%, var(--surface));
   color: var(--danger);
+}
 }
 
 /* Pressé : un cran plus marqué que le survol, sans mouvement (les animations sont ailleurs). */
@@ -7624,8 +7762,7 @@ a.cal-allday.is-own:hover {
 @media (max-width: 640px) {
   .space-form {
     padding-left: 0;
-  }
-}
+  }}
 
 .sources {
   display: flex;
@@ -7955,8 +8092,7 @@ ol.setup-hint {
   .error-card h1 {
     font-size: 48px;
     letter-spacing: -0.055em;
-  }
-}
+  }}
 
 /* ---------- 11. Guide de style ---------- */
 
@@ -8127,16 +8263,16 @@ ol.setup-hint {
   /* L'île se pose au milieu de la barre du haut, entre menu et recherche. */
   .island {
     position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
     left: 50%;
     z-index: 25;
-    height: 40px;
+    height: 44px;
     margin: 0;
     translate: -50% 0;
-    /* Jamais plus large que l'espace entre menu et recherche (8 + 40 + 8 px
+    /* Jamais plus large que l'espace entre menu et recherche (8 + 44 + 8 px
        de chaque côté, ces boutons étant zoomés comme l'île, d'où la division par
        --zoom) : au-delà, la liste défile au doigt, sans barre. */
-    max-width: calc(100vw / var(--zoom, 1) - 112px);
+    max-width: calc(100vw / var(--zoom, 1) - 120px);
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
@@ -8148,7 +8284,7 @@ ol.setup-hint {
 
   .isl-btn {
     flex-shrink: 0;
-    height: 32px;
+    height: 36px;
   }
 
   /* Raccourcis en bas de l'écran, au-dessus de la barre d'accueil de l'iPhone. */
@@ -8223,6 +8359,9 @@ ol.setup-hint {
     z-index: 31;
     width: min(280px, calc(86vw / var(--zoom, 1)));
     padding-left: max(12px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    /* Sous la barre d'état et au-dessus de la barre d'accueil de l'iPhone. */
+    padding-top: calc(16px + env(safe-area-inset-top, 0px) / var(--zoom, 1));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
     translate: -100% 0;
     visibility: hidden;
     transition: translate var(--enter) var(--ease), visibility var(--enter);
@@ -8333,14 +8472,13 @@ ol.setup-hint {
 
   .sg-panel {
     padding: 16px;
-  }
-}
+  }}
 
 /* Au doigt : cibles de 40 px au moins. */
 @media (pointer: coarse) {
   :root {
-    --control: 40px;
-    --row: 40px;
+    --control: 44px;
+    --row: 44px;
   }
 
   .task {
@@ -8362,8 +8500,8 @@ ol.setup-hint {
   }
 
   .icon-btn-sm {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
   .segmented > a,
@@ -8389,8 +8527,7 @@ ol.setup-hint {
   .task-note {
     /* 16 px : en dessous, iOS zoome sur le champ quand on le touche. */
     font-size: 16px;
-  }
-}
+  }}
 
 /* Ouverte depuis l'écran d'accueil, dashu se comporte comme une app : pas de
    zoom au pincement ni au double tap, le défilement reste libre. Dans le
@@ -8398,8 +8535,7 @@ ol.setup-hint {
 @media (display-mode: standalone) {
   html {
     touch-action: pan-x pan-y;
-  }
-}
+  }}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -8416,8 +8552,7 @@ ol.setup-hint {
   /* Sans animation, l'écran de lancement ne s'effacerait jamais. */
   .splash {
     display: none;
-  }
-}
+  }}
 
 /* Réduire les animations, réglé sur le compte (Réglages › Apparence) : la
    même chose que la préférence du système ci-dessus. L'écran de lancement
@@ -8441,8 +8576,7 @@ ol.setup-hint {
 @media (prefers-reduced-motion: reduce) {
   :is(.btn, .icon-btn):active {
     scale: none;
-  }
-}
+  }}
 
 .app[data-motion="reduced"] :is(.btn, .icon-btn):active {
   scale: none;
@@ -8480,8 +8614,7 @@ html:has(.app[data-motion="reduced"]) .swipe-hint {
 .profil-dialog[open]::backdrop { opacity: 1; transition-duration: 240ms; }
 @starting-style {
   .profil-dialog[open] { opacity: 0; transform: translateY(8px) scale(0.98); }
-  .profil-dialog[open]::backdrop { opacity: 0; }
-}
+  .profil-dialog[open]::backdrop { opacity: 0; }}
 .profil-form { display: flex; flex-direction: column; gap: 20px; padding: 24px; }
 .profil-head h2 { margin: 0 0 8px; font-size: 22px; font-weight: 500; letter-spacing: -0.02em; }
 .profil-head p { margin: 0; line-height: 1.5; }
@@ -8500,13 +8633,11 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 .profil-go { width: 100%; height: 44px; }
 .profil-photo-text { min-width: 0; }
 @media (max-width: 420px) {
-  .profil-form { padding: 20px 16px; gap: 18px; }
-}
+  .profil-form { padding: 20px 16px; gap: 18px; }}
 @media (max-width: 340px) {
   .profil-form { padding: 20px 16px; gap: 18px; }
   .profil-names { grid-template-columns: minmax(0, 1fr); }
-  .profile-photo { align-items: flex-start; }
-}
+  .profile-photo { align-items: flex-start; }}
 
 /* Gérer l'école (src/ecole.rs) : deux chiffres côte à côte, puis les cartes. */
 .ecole { display: flex; flex-direction: column; gap: 16px; }
@@ -8525,8 +8656,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .profil-dialog::backdrop,
   .cmdbar::backdrop {
     transition: none;
-  }
-}
+  }}
 
 .app[data-motion="reduced"] .pop-dialog::backdrop,
 .app[data-motion="reduced"] .dash-catalog::backdrop,
@@ -8746,8 +8876,10 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   cursor: pointer;
 }
 
+@media (hover: hover) {
 .demo-banner button:hover {
   background: var(--surface-3, var(--surface));
+}
 }
 
 @media (max-width: 860px) {
@@ -8773,8 +8905,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   /* L'éditeur de notes n'a pas de raccourcis en bas. */
   .app:has(.editor-page) > .demo-banner {
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  }
-}
+  }}
 
 /* --- Module Portfolio (widget et page « Synthèses », src/portfolio) --- */
 
@@ -8822,8 +8953,10 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .pf-topics a:hover {
   text-decoration: underline;
+}
 }
 
 .pf-late a,
@@ -8987,8 +9120,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 @media (pointer: coarse) {
   .pf-textarea {
     font-size: 16px;
-  }
-}
+  }}
 
 /* --- Portfolio : l'IA travaille (templates/portfolio/_ia.html) ---------
    Pendant l'appel au pilote, une vague de pointillés couvre le champ. */
@@ -9069,8 +9201,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 @media (prefers-reduced-motion: reduce) {
   .pf-wave {
     display: none;
-  }
-}
+  }}
 
 /* --- Mémoire de Claude (templates/memoire, frontend/js/memoire.js) ---------
    Outil réservé, en lecture seule : notes, graphe, runs, quota. */
@@ -9205,8 +9336,10 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   border-bottom: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
 }
 
+@media (hover: hover) {
 .wiki-lien:hover {
   background: var(--accent-soft);
+}
 }
 
 .wiki-manquant {
@@ -9478,16 +9611,14 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 
   .mem-canvas {
     height: 60vh;
-  }
-}
+  }}
 
 /* Écran tactile : 16 px au moins dans le champ de recherche, sinon iOS
    zoome au focus. */
 @media (pointer: coarse) {
   .mem-search input {
     font-size: 16px;
-  }
-}
+  }}
 
 /* Légende du graphe : point, étoile, anneau, croix, trait courbe. */
 .mem-legend {
@@ -9711,8 +9842,10 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   fill: transparent;
 }
 
+@media (hover: hover) {
 .hist-survol:hover {
   fill: color-mix(in oklab, var(--text) 8%, transparent);
+}
 }
 
 /* Une classe, deux usages : remplissage d'un rect SVG, fond d'une pastille de légende. */
@@ -10006,8 +10139,10 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   cursor: pointer;
 }
 
+@media (hover: hover) {
 .tour-skip:hover {
   color: var(--text);
+}
 }
 
 @media (pointer: coarse) {
@@ -10017,15 +10152,13 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 
   .tour-skip {
     min-height: 44px;
-  }
-}
+  }}
 
 @media (prefers-reduced-motion: reduce) {
   .tour-hole,
   .tour-bubble {
     transition: none;
-  }
-}
+  }}
 
 /* Réglages › Instance › Modules */
 .modules {
@@ -10173,8 +10306,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .dw .task .space-of {
     gap: 0;
     font-size: 0;
-  }
-}
+  }}
 
 @container dw (max-width: 200px) {
   .dw .task-move,
@@ -10190,8 +10322,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .dw .course-main strong {
     -webkit-line-clamp: 1;
     line-clamp: 1;
-  }
-}
+  }}
 
 .dw #w-tasks .task-add input {
   min-width: 0;
@@ -10303,8 +10434,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-  }
-}
+  }}
 
 /* Portfolio : le bouton prend la largeur en étroit, sa liste de sujets
    garde ses lignes sur une seule ligne chacune. */
@@ -10323,8 +10453,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-}
+  }}
 
 /* Portfolio, très étroit : lien du site sous l'état, sujets sur deux lignes
    (nom, puis détail) au lieu d'un détail écrasé en colonne. */
@@ -10337,8 +10466,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .pf-topics li {
     flex-direction: column;
     gap: 0;
-  }
-}
+  }}
 
 /* Étape 6 : widget « Tâches, vue d'ensemble ». Quatre compteurs en ligne,
    deux par deux quand la carte est étroite ; chacun est un lien. */
@@ -10370,8 +10498,10 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   transition: background var(--fast) var(--ease);
 }
 
+@media (hover: hover) {
 .stats a:hover {
   background: var(--surface-2);
+}
 }
 
 .stat-n {
@@ -10417,8 +10547,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
   .stat-label {
     font-size: var(--fs-meta);
     line-height: 1.2;
-  }
-}
+  }}
 
 /* Une carte de 2 rangées ou plus : deux par deux aussi, et des cases plus
    grandes que quatre colonnes étroites et hautes. */
@@ -10442,8 +10571,7 @@ input[aria-invalid="true"]:focus-visible { border-color: var(--danger); box-shad
 
   .stat-label {
     font-size: var(--fs-meta);
-  }
-}
+  }}
 
 /* Widget Mois (étape 6b) : mini-calendrier ; aujourd'hui = pastille pleine
    (la forme, pas seulement la couleur) ; 1 × 1 = le jour et son nombre. */
@@ -10497,8 +10625,10 @@ ol.month-grid {
   text-decoration: none;
 }
 
+@media (hover: hover) {
 .month-day:hover {
   background: color-mix(in srgb, var(--text) 6%, transparent);
+}
 }
 
 .month-n {
@@ -10565,8 +10695,7 @@ ol.month-grid {
 @container dw (max-width: 300px) {
   .widget-month {
     padding-inline: 8px;
-  }
-}
+  }}
 
 /* Widget Conversions : la ligne de Notes (titre d'au moins 8 caractères), un
    repère d'état, l'état en texte (toujours visible : c'est l'information) et
@@ -10644,8 +10773,7 @@ ol.month-grid {
 @media (prefers-reduced-motion: reduce) {
   .dw .job-links .job-icon .i {
     animation: none !important;
-  }
-}
+  }}
 
 /* Étape 7 : widget « Partages actifs ». */
 .share-left {
@@ -10656,8 +10784,7 @@ ol.month-grid {
 @container dw (max-width: 300px) {
   #w-shares .space-of {
     display: none;
-  }
-}
+  }}
 
 /* Étape 7 : widget « Note rapide ». */
 #w-quick-note {
@@ -10722,17 +10849,18 @@ ol.month-grid {
   color: var(--bg);
 }
 
+@media (hover: hover) {
 .note-add .btn[type="submit"]:hover {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-accent);
 }
+}
 
 @container dw (max-width: 200px) {
   .note-add .btn.note-space {
     display: none;
-  }
-}
+  }}
 
 @container dw (max-width: 300px) {
   .note-add .btn.note-space span:last-child {
@@ -10741,8 +10869,7 @@ ol.month-grid {
 
   .note-add .btn.note-space {
     padding: 0 10px;
-  }
-}
+  }}
 
 /* Finition : Tâches à une colonne (≤ 200 px). « depuis … » (déjà réduit à
    « depui… ») et la pastille d'espace cèdent la place au titre : mot entier à la
@@ -10756,8 +10883,7 @@ ol.month-grid {
   .dw .task-title {
     overflow-wrap: break-word;
     hyphens: auto;
-  }
-}
+  }}
 
 /* Journal d'alternance (src/journal) : bandeau, formulaire du jour, semaine. */
 .journal-bandeau {
@@ -10847,8 +10973,7 @@ ol.month-grid {
 @media (min-width: 861px) {
   .journal-semaine {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
+  }}
 
 /* Essai fini : le compte est en lecture seule (src/essai.rs). */
 .ro-banner {
@@ -10876,7 +11001,8 @@ ol.month-grid {
 @media (max-width: 560px) {
   .annuaire-inviter { flex: 1 1 100%; }
   .annuaire-inviter select { flex: 1 1 auto; width: auto; }
-}
+  /* Le champ de recherche prend toute la largeur, le bouton dessous. */
+  .annuaire-recherche .field, .annuaire-recherche .btn { flex-basis: 100%; }}
 .annuaire-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
 
 /* Module payant que le compte n'a pas (src/abonnement.rs) : grisé, non
@@ -10924,4 +11050,147 @@ ol.month-grid {
 
 .pop-menu [hidden] {
   display: none;
+}
+
+/* ---------- 13. Finitions d'app (iPhone) ---------- */
+
+/* Pas de rectangle gris sous le doigt : chaque élément a son propre retour
+   d'appui (:active), comme dans une app. */
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Au doigt seulement. Le survol ne s'applique plus qu'aux pointeurs qui en ont
+   un (@media (hover: hover) ci-dessus) : sur iPhone il restait collé après
+   un appui. */
+@media (hover: none) and (pointer: coarse) {
+  /* Les contrôles ne se sélectionnent pas et n'ouvrent pas l'aperçu de lien
+     d'un appui long ; le texte des notes, des tâches et des champs, si. */
+  :is(.btn, .icon-btn, .chip, .tab, .isl-btn, .folder-chip, .card-link, .back-link, .crumb, .settings-menu a, .nav a, summary) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Retour d'appui des lignes (comme le survol sur ordinateur). Sans
+     transition : la réponse doit être immédiate. */
+  :is(.settings-menu a, .note-row, .file-row, .tool-row, .nav a, .sg-row, .space-row, .device-row):active {
+    background: color-mix(in oklab, var(--text) 6%, transparent);
+    transition: none;
+  }
+
+  /* Zone de toucher de 44 pt (norme Apple) pour ce qui est plus petit à
+     l'œil : le dessin ne change pas, seule la zone qui répond grandit. */
+  :is(.chip, .folder-chip, .isl-btn, .tag-removable button) {
+    position: relative;
+  }
+
+  :is(.chip, .folder-chip, .isl-btn)::after {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+
+  .tag-removable button::after {
+    content: "";
+    position: absolute;
+    inset: -14px;
+  }
+
+  /* Titre d'une tâche, nom d'un dossier : lien d'une ligne de texte, zone de la ligne. */
+  :is(.board-card-title, .folder-name) {
+    position: relative;
+  }
+
+  :is(.board-card-title, .folder-name)::after {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+
+  .auth-foot a {
+    padding-block: 14px;
+  }
+
+  :is(.card-link, .crumb, .back-link) {
+    padding-block: 15px;
+    margin-block: -15px;
+  }
+
+  .back-link {
+    margin-bottom: 1px; /* 16 px de marge d'origine, moins les 15 px de la zone de toucher */
+  }
+
+  :is(.card-link, .crumb, .back-link):active {
+    opacity: 0.6;
+    transition: none;
+  }
+
+  summary {
+    padding-block: 10px;
+  }
+}
+
+/* Barre de chargement d'un changement de page qui tarde (app.js, « Chargement
+   et rafraîchissement »). Posée sur <html> : elle survit au remplacement de <body>. */
+.nav-progress {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  z-index: 1001;
+  height: 2px;
+  background: var(--accent, var(--text-2));
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.nav-progress[data-state="loading"] {
+  opacity: 1;
+  transform: scaleX(0.85);
+  transition: transform 6s cubic-bezier(0.1, 0.6, 0.3, 1);
+}
+
+.nav-progress[data-state="done"] {
+  transform: scaleX(1);
+  transition: transform 0.15s ease-out, opacity 0.3s ease-out 0.15s;
+}
+
+/* Tirer pour rafraîchir : le rond se remplit avec le doigt (--p, de 0 à 1,
+   posé par une feuille construite : la CSP refuse style=""), tourne pendant
+   la requête. */
+.pull-refresh {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  left: 50%;
+  z-index: 1001;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  border-radius: 50%;
+  background: conic-gradient(var(--text-2) calc(var(--p, 0) * 360deg), var(--border-strong) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  opacity: 0;
+  pointer-events: none;
+  scale: 0.6;
+  transition: opacity 0.15s ease-out, scale 0.15s ease-out;
+}
+
+.pull-refresh:is([data-state="pulling"], [data-state="ready"], [data-state="loading"]) {
+  opacity: 1;
+  scale: 1;
+}
+
+.pull-refresh[data-state="loading"] {
+  background: conic-gradient(var(--text-2) 0 25%, var(--border-strong) 0);
+  animation: pull-spin 0.8s linear infinite;
+}
+
+@keyframes pull-spin {
+  to {
+    rotate: 1turn;
+  }
 }
