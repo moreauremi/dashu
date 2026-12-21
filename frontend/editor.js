@@ -31,6 +31,7 @@ import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, edito
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet } from "./editor/ui.js";
 import { startLive, liveCursors } from "./editor/live.js";
+import { mobileMode } from "./editor/mobile.js";
 
 /** Blocs du menu « / ». `hint` : le raccourci Markdown équivalent. */
 function slashItems(editLink) {
@@ -126,6 +127,18 @@ function initEditor() {
     return true;
   };
 
+  // Téléphone : lecture, puis « Modifier » (frontend/editor/mobile.js). Sur
+  // ordinateur, toujours modifiable. `readOnly` : lecture seule imposée par la
+  // session en direct, que « Modifier » ne lève pas.
+  let readOnly = false;
+  const mobile = mobileMode({
+    page,
+    title,
+    view: () => view,
+    flush,
+    canEdit: () => !readOnly,
+  });
+
   const tools = floatingTools(page);
   const plugins = [
     slashMenu(slashItems(tools.editLink), page),
@@ -188,6 +201,7 @@ function initEditor() {
         spellcheck: spell ? "true" : "false",
         autocorrect: spell ? "on" : "off",
       },
+      editable: () => !readOnly && mobile.editing(),
       dispatchTransaction,
       clipboardTextParser: parsePastedText,
       clipboardTextSerializer: sliceToMarkdown,
@@ -219,7 +233,10 @@ function initEditor() {
     });
     host.pmView = view;
     delete host.dataset.starting;
-    // Note vide : on commence par le titre, sinon directement dans le texte.
+    mobile.refresh();
+    // Note vide : on commence par le titre, sinon directement dans le texte ;
+    // en lecture (téléphone), le clavier ne s'ouvre pas.
+    if (!mobile.editing()) return view;
     if (title && !title.value) title.focus();
     else view.focus();
     return view;
@@ -276,7 +293,10 @@ function initEditor() {
           flush();
         }
       },
-      readOnly: () => view?.setProps({ editable: () => false }),
+      readOnly: () => {
+        readOnly = true;
+        view?.setProps({ editable: () => false });
+      },
     });
   } else {
     createView(classicState(docOf(textarea.value)));
@@ -377,6 +397,7 @@ function initEditor() {
     window.removeEventListener("pagehide", beacon);
     document.body.removeEventListener("htmx:beforeRequest", onLeave);
     scroller?.removeEventListener("mousedown", onScrollerDown);
+    mobile.destroy();
     view?.destroy();
     detachSheet();
   });

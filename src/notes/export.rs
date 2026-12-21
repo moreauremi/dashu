@@ -181,6 +181,29 @@ pub(crate) async fn docx_download(
     Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
 }
 
+/// `GET /notes/{id}/download.docx` : la note en Word, avec son titre (feuille
+/// « … » du téléphone). Comme le PDF, seulement avec le service de conversion.
+pub async fn docx(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    if state.config.work_dir.is_none() {
+        return Err(AppError::NotFound);
+    }
+    let note = load(&state, ctx.user.id, id).await?;
+    let mut source = String::new();
+    if !note.title.trim().is_empty() {
+        source.push_str(&format!("# {}\n\n", note.title.trim()));
+    }
+    source.push_str(&note.body_md);
+    if !source.ends_with('\n') {
+        source.push('\n');
+    }
+    let bytes = tools::export_document(&state, source, tools::Conversion::Docx, None).await?;
+    Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
+}
+
 /// Réponse de téléchargement : jamais affichée comme une page (même en-têtes
 /// qu'un fichier téléchargé, voir `files::attachment_response`).
 pub(crate) fn download(bytes: Vec<u8>, mime: &'static str, name: &str) -> Response {

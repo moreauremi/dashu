@@ -68,6 +68,10 @@ import { urlPrechargeable } from "./precharge.js";
     }
     syncThemeColor();
 
+    // Feuille « … » d'une note : « Partager » n'existe que si le navigateur
+    // a la feuille de partage du système (iPhone).
+    $$("[data-share]").forEach((button) => (button.hidden = !navigator.share));
+
     // Message flash : visible 4 secondes, 8 s'il porte un lien (le temps
     // de le suivre).
     $$("[data-toast]").forEach((toast) => {
@@ -1316,11 +1320,16 @@ import { urlPrechargeable } from "./precharge.js";
     if (opener) {
       const dialog = document.getElementById(opener.dataset.sheetOpen);
       if (dialog instanceof HTMLDialogElement && !dialog.open) {
-        sheetOpener = opener;
+        // Ouverte depuis une autre feuille (« Supprimer » de la note) : la
+        // première se ferme, le focus reviendra à son propre bouton.
+        const parent = opener.closest("dialog.sheet");
+        if (parent) parent.close();
+        else sheetOpener = opener;
         dialog.showModal();
       }
       return;
     }
+    // Une ligne qui agit (route, formulaire) et ferme : le clic continue vers elle.
     if (target.closest("[data-sheet-close]")) return target.closest("dialog.sheet")?.close();
     // Le voile : un clic hors des groupes tombe sur le dialogue lui-même.
     if (target instanceof HTMLDialogElement && target.classList.contains("sheet")) target.close();
@@ -1341,6 +1350,59 @@ import { urlPrechargeable } from "./precharge.js";
   // arrière elle reviendrait ouverte, sans voile ni focus.
   document.addEventListener("htmx:beforeHistorySave", () => {
     $$("dialog.sheet[open]").forEach((dialog) => dialog.close());
+  });
+
+  // ------------------------------------------- Notes : retour, partage, épingle
+  //
+  // Téléphone : « < » d'une note (ou d'un dossier) est un vrai retour
+  // d'historique quand la page d'avant est celle où il mène : le même geste
+  // que le glissé du bord d'iOS (qui fait « précédent »), et la liste retrouve
+  // son défilement. Sinon (page ouverte par un lien, rechargée), c'est le lien.
+  let quittee = null; // la page que la dernière navigation de htmx a quittée
+  const sansEspace = (chemin) => chemin.replace(/^\/e\/[a-z0-9-]+(?=\/|$)/, "") || "/";
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    if (event.detail.boosted) quittee = sansEspace(location.pathname) + location.search;
+  });
+  document.addEventListener("htmx:historyRestore", () => (quittee = null));
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = event.target instanceof Element && event.target.closest("a.ios-back, a[data-retour]");
+      if (!link || event.defaultPrevented || event.button !== 0 || quittee === null) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (!matchMedia("(max-width: 860px)").matches) return;
+      const to = new URL(link.href);
+      if (sansEspace(to.pathname) + to.search !== quittee) return;
+      // En capture : htmx suivrait sinon le lien avant nous.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      try {
+        sessionStorage.setItem(RETURNING, "1");
+      } catch {}
+      window.history.back(); // « history » est une fonction de la barre de commandes, plus haut
+    },
+    true,
+  );
+
+  // « Partager » : la feuille de partage du système, avec le titre et le
+  // Markdown de la note.
+  document.addEventListener("click", async (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest("[data-share]")) return;
+    const title = $("#note-form input[name=title]")?.value || "Sans titre";
+    const text = $("#note-form textarea[name=body_md]")?.value || "";
+    try {
+      await navigator.share({ title, text });
+    } catch {} // annulé : rien à dire
+  });
+
+  // « Épingler » de la feuille : la route répond par le bouton du bureau (caché
+  // sur téléphone), qu'elle remplace ; le libellé de la feuille suit.
+  document.addEventListener("htmx:afterSwap", (event) => {
+    if (event.detail.target?.id !== "pin-btn") return;
+    const on = $("#pin-btn")?.getAttribute("aria-pressed") === "true";
+    const label = $("[data-pin-label]");
+    if (label) label.textContent = on ? "Désépingler" : "Épingler";
+    showToast(on ? "Note épinglée" : "Note désépinglée");
   });
 
   // ----------------------------------------------------------- Clavier

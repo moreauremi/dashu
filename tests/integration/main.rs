@@ -60,6 +60,7 @@ mod noms_utilisateur;
 mod notes;
 mod notes_chiffrees;
 mod notes_direct;
+mod notes_ios;
 mod notes_pagination;
 mod notes_telechargement;
 mod notifications;

@@ -8670,8 +8670,10 @@ ol.setup-hint {
     background: color-mix(in oklab, var(--text) 6%, transparent);
   }
 
-  /* L'éditeur garde tout l'écran (et le clavier sa place). */
-  .app:has(.editor-page) > .tabbar {
+  /* En édition, l'éditeur garde tout l'écran (et le clavier sa place) : la
+     barre de mise en forme prend celle de la barre du bas. En lecture, la
+     barre du bas reste. */
+  .app:has(.editor-page[data-mode="edition"]) > .tabbar {
     display: none;
   }
 
@@ -11463,5 +11465,279 @@ html {
 @keyframes pull-spin {
   to {
     rotate: 1turn;
+  }
+}
+
+/* ---------- Notes, téléphone (étape 2 de la refonte iOS) ----------
+ *
+ * La liste des notes (templates/notes/list.html : .ios-head, .ios-notes) et la
+ * note (edit.html : .ios-nav, .fmt-bar, les feuilles). Sur ordinateur, ces
+ * éléments n'existent pas à l'écran (display: none) et rien ne change. Les
+ * composants sont ceux de « Interface du téléphone » (.ios-*, .sheet). */
+
+.ios-head,
+.ios-notes,
+.ios-nav,
+.ios-seul,
+.fmt-bar {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  /* Liste : grand titre et « + », recherche, filtres, puis les notes par date. */
+  .ios-head,
+  .ios-notes {
+    display: block;
+  }
+
+  .page-head,
+  .desk-list,
+  .ios-hide,
+  .main:has(.ios-head) > .space-kicker {
+    display: none;
+  }
+
+  .ios-head .ios-back {
+    margin-top: -8px;
+  }
+
+  .ios-titre-ligne {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .ios-plus button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--group);
+    color: var(--accent);
+  }
+
+  .ios-plus .i {
+    width: 24px;
+    height: 24px;
+  }
+
+  .ios-plus button:active {
+    background: var(--surface);
+  }
+
+  .main:has(.ios-head) .searchbar {
+    margin-bottom: 12px;
+  }
+
+  .main:has(.ios-head) .searchbar input {
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--surface-2);
+    font-size: 17px;
+  }
+
+  .main:has(.ios-head) .searchbar > .i {
+    left: 12px;
+  }
+
+  .main:has(.ios-head) .chips {
+    flex-wrap: nowrap;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    overflow-x: auto;
+  }
+
+  .main:has(.ios-head) .chip {
+    flex: none;
+  }
+
+  .ios-notes .ios-label:first-child {
+    margin-top: 12px;
+  }
+
+  .ios-note .ios-n {
+    font-weight: 600;
+  }
+
+  .ios-note .ios-s,
+  .ios-d {
+    color: var(--text-2);
+  }
+
+  .ios-s .dot,
+  .ios-note .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    vertical-align: 1px;
+  }
+
+  .ios-note .ios-d {
+    margin-right: 4px;
+    color: var(--text);
+  }
+
+  .ios-row > .ios-d {
+    flex: none;
+  }
+
+  .ios-apres {
+    margin-top: 24px;
+  }
+
+  /* Bouton d'une feuille de confirmation : le libellé au centre. */
+  .sheet .ios-centre {
+    justify-content: center;
+    font-weight: 600;
+  }
+
+  /* Une note : pas de barre du haut (le « < » la remplace) ; la page entière. */
+  .app:has(.editor-page) > .topbar {
+    display: none;
+  }
+
+  .main:has(.editor-page) {
+    height: calc(100dvh / var(--zoom, 1));
+  }
+
+  .editor-head {
+    flex-wrap: wrap;
+    gap: 0 4px;
+    padding: calc(4px + env(safe-area-inset-top, 0px) / var(--zoom, 1)) 8px 0;
+    border-bottom: 0;
+  }
+
+  .editor-head > .space-of,
+  .editor-head > .note-auteur,
+  .editor-head .editor-actions {
+    display: none;
+  }
+
+  .editor-head > a[data-retour] {
+    order: 1;
+    width: auto;
+    min-width: 44px;
+    padding: 0 8px 0 2px;
+    color: var(--accent);
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .editor-head > a[data-retour] > .i {
+    display: none;
+  }
+
+  .ios-seul {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    max-width: 40vw;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .ios-seul .i {
+    flex: none;
+    width: 24px;
+    height: 24px;
+  }
+
+  .editor-head > .ios-nav {
+    order: 2;
+    display: flex;
+    gap: 2px;
+    margin-left: auto;
+  }
+
+  .ios-nav-btn {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--accent);
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .ios-nav-fort {
+    font-weight: 600;
+  }
+
+  .ios-nav-icone .i {
+    width: 24px;
+    height: 24px;
+  }
+
+  .ios-nav-btn:active {
+    background: color-mix(in oklab, var(--text) 8%, transparent);
+  }
+
+  /* En édition, « OK » est l'action principale : sur fond d'accent. */
+  .editor-page[data-mode="edition"] .ios-nav-fort {
+    background: var(--accent);
+    color: var(--on-accent, #fff);
+  }
+
+  .editor-head > .save-status {
+    order: 3;
+    flex: 1 0 100%;
+    padding: 0 8px 4px;
+    font-size: 12px;
+  }
+
+  /* Lecture : la barre du bas reste, la page lui laisse sa place. Édition : la
+     barre de mise en forme (.fmt-bar) et le clavier, dont la hauteur (--kb) est
+     posée par editor/mobile.js. */
+  .editor-page[data-mode="lecture"] .note-scroll {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+  }
+
+  .editor-page[data-mode="edition"] .note-scroll {
+    padding-bottom: calc(var(--kb, 0px) + 96px);
+  }
+
+  .editor-page[data-mode="lecture"] .note-title {
+    pointer-events: none;
+  }
+
+  .fmt-bar:not([hidden]) {
+    position: fixed;
+    inset: auto 0 var(--kb, 0px);
+    z-index: 30;
+    display: flex;
+    padding: 4px max(8px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1)))
+      calc(4px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1) * var(--safe, 1))
+      max(8px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .fmt-bar button {
+    display: grid;
+    flex: 1;
+    place-items: center;
+    height: 44px;
+    min-width: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+  }
+
+  .fmt-bar button:active {
+    background: color-mix(in oklab, var(--text) 10%, transparent);
+  }
+
+  .fmt-bar .i {
+    width: 24px;
+    height: 24px;
   }
 }

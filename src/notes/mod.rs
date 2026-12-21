@@ -166,6 +166,31 @@ pub struct NoteGroup {
     pub continued: bool,
 }
 
+/// Une ligne de la liste du téléphone : titre, date et extrait.
+pub struct IosNote {
+    pub id: i64,
+    pub title_html: String,
+    pub excerpt_html: String,
+    pub updated: String,
+    /// Vue d'ensemble de Perso : l'espace d'une note venue d'ailleurs.
+    pub space: Option<crate::spaces::SpaceTag>,
+}
+
+/// Une section de la liste du téléphone (Épinglées, Cette semaine, Plus
+/// ancien) ; sans titre pour des résultats de recherche.
+pub struct IosSection {
+    pub title: Option<&'static str>,
+    pub notes: Vec<IosNote>,
+}
+
+/// Un dossier du premier niveau, dans la liste « Dossiers » du téléphone.
+pub struct IosFolder {
+    pub name: String,
+    pub href: String,
+    pub count: usize,
+    pub space: Option<crate::spaces::SpaceTag>,
+}
+
 pub struct TagChip {
     pub name: String,
     pub count: i64,
@@ -206,6 +231,14 @@ struct ListPage {
     multi: bool,
     /// Début de l'adresse de la fenêtre « Ranger » (il reste à y ajouter l'identifiant de la note).
     picker_url: String,
+    /// Téléphone : les notes par date (la liste par dossier est celle de l'ordinateur).
+    ios_sections: Vec<IosSection>,
+    /// Téléphone : plus de notes que la liste n'en montre (`PAGE`).
+    ios_cut: bool,
+    /// Téléphone : les dossiers du premier niveau, pour la ligne « Dossiers » et sa page.
+    ios_folders: Vec<IosFolder>,
+    /// `?dossiers=1` : sur le téléphone, la page « Dossiers » à la place des notes.
+    dossiers: bool,
 }
 
 /// La suite de la liste, pour htmx (défilement infini).
@@ -279,6 +312,9 @@ pub struct ListQuery {
     dossier: Option<i64>,
     /// Curseur de la page : la liste reprend après cette note (voir `Curseur`).
     apres: Option<String>,
+    /// `1` : la page « Dossiers » du téléphone.
+    #[serde(default)]
+    dossiers: u8,
 }
 
 /// `GET /notes?q=…&tag=…`, puis `&apres=…` pour la suite (50 notes par page).
@@ -339,6 +375,9 @@ pub async fn list(
     if dossier.is_some() {
         lignes.retain(|l| l.folder_id.is_some_and(|f| dans_ouvert.contains(&f)));
     }
+    // Téléphone : les notes les plus récentes, sans le groupement par dossier.
+    let ios_rows: Vec<Ligne> = lignes.iter().take(PAGE).cloned().collect();
+    let ios_cut = lignes.len() > PAGE;
     // Ordre d'affichage : groupe (sans dossier, puis chaque dossier), puis
     // l'ordre de la requête. Les filtres ont déjà porté sur toutes les notes ;
     // seules les 50 de la page sont lues et rendues.
@@ -397,12 +436,19 @@ pub async fn list(
         item.tags = tags_by_note.remove(&item.id).unwrap_or_default();
         item.space = ctx.tag_of(item.space_id);
     }
+    // Suite demandée par htmx : le premier groupe peut continuer celui de la page d'avant.
+    let fragment = apres.is_some() && web::is_fragment_request(&headers);
+    let dossiers = query.dossiers == 1;
+    let ios_sections = if fragment || dossiers {
+        Vec::new()
+    } else {
+        ios_sections(&state.db, &ctx, &ios_rows, &items, fts.as_deref(), now).await?
+    };
+    let ios_folders = ios_folders(&ctx, &all_folders, &rank, &totaux, space);
     let mut groups = by_folder(&ctx, items, &all_folders, &rank);
     for group in &mut groups {
         group.total = totaux.get(&group.rank).copied().unwrap_or(0);
     }
-    // Suite demandée par htmx : le premier groupe peut continuer celui de la page d'avant.
-    let fragment = apres.is_some() && web::is_fragment_request(&headers);
     if fragment {
         if let (Some(a), Some(first)) = (apres, groups.first_mut()) {
             first.continued = first.rank == a.0[0] as u32;
@@ -479,6 +525,10 @@ pub async fn list(
             .map(|t| t.name)
             .collect(),
         picker_url,
+        ios_sections,
+        ios_cut,
+        ios_folders,
+        dossiers,
         more,
         multi,
         q,
@@ -487,6 +537,93 @@ pub async fn list(
         chips,
     };
     Ok(web::html(page))
+}
+
+/// Téléphone : les notes (`rows`, déjà dans l'ordre de la liste : épinglées,
+/// puis les plus récentes) en sections par date. Le texte est déjà lu pour
+/// celles de la page (`items`) ; les autres se lisent ici. En recherche, une
+/// seule section, dans l'ordre de pertinence.
+async fn ios_sections(
+    db: &SqlitePool,
+    ctx: &Ctx,
+    rows: &[Ligne],
+    items: &[NoteItem],
+    fts: Option<&str>,
+    now: i64,
+) -> AppResult<Vec<IosSection>> {
+    let connues: HashMap<i64, &NoteItem> = items.iter().map(|i| (i.id, i)).collect();
+    let manquantes: Vec<Ligne> = rows
+        .iter()
+        .filter(|l| !connues.contains_key(&l.id))
+        .cloned()
+        .collect();
+    let lues: HashMap<i64, NoteItem> = lire_items(db, &manquantes, fts, now)
+        .await?
+        .into_iter()
+        .map(|i| (i.id, i))
+        .collect();
+    let semaine = now - 7 * 86_400;
+    let mut sections: Vec<IosSection> = Vec::new();
+    for ligne in rows {
+        let Some(item) = connues
+            .get(&ligne.id)
+            .copied()
+            .or_else(|| lues.get(&ligne.id))
+        else {
+            continue;
+        };
+        let title = match (fts.is_some(), ligne.pinned, ligne.updated >= semaine) {
+            (true, ..) => None,
+            (_, true, _) => Some("Épinglées"),
+            (_, _, true) => Some("Cette semaine"),
+            _ => Some("Plus ancien"),
+        };
+        let note = IosNote {
+            id: ligne.id,
+            title_html: item.title_html.clone(),
+            excerpt_html: item.excerpt_html.clone(),
+            updated: item.updated.clone(),
+            space: ctx.tag_of(ligne.space_id),
+        };
+        match sections.last_mut() {
+            Some(last) if last.title == title => last.notes.push(note),
+            _ => sections.push(IosSection {
+                title,
+                notes: vec![note],
+            }),
+        }
+    }
+    Ok(sections)
+}
+
+/// Téléphone : les dossiers du premier niveau de ce qu'on voit (un espace, ou
+/// tous ceux de Perso), avec leur nombre de notes.
+fn ios_folders(
+    ctx: &Ctx,
+    all: &[folders::Folder],
+    rank: &HashMap<i64, u32>,
+    totaux: &HashMap<u32, usize>,
+    space: Option<i64>,
+) -> Vec<IosFolder> {
+    let mut tops: Vec<&folders::Folder> = all
+        .iter()
+        .filter(|f| {
+            f.is_top()
+                && space.map_or_else(
+                    || ctx.spaces.iter().any(|s| s.id == f.space_id),
+                    |s| f.space_id == s,
+                )
+        })
+        .collect();
+    tops.sort_by_key(|f| rank[&f.id]);
+    tops.into_iter()
+        .map(|f| IosFolder {
+            name: f.name.clone(),
+            href: format!("/notes?dossier={}", f.id),
+            count: totaux.get(&rank[&f.id]).copied().unwrap_or(0),
+            space: ctx.tag_of(f.space_id),
+        })
+        .collect()
 }
 
 /// Range les notes par dossier du premier niveau, dans l'ordre reçu : d'abord
@@ -654,7 +791,7 @@ pub(crate) fn plain_title(title: &str) -> String {
 
 /// Une note de la liste, sans son texte : de quoi la trier, la ranger et la
 /// retrouver. Le texte (chiffré) n'est lu que pour la page affichée.
-#[derive(sqlx::FromRow)]
+#[derive(Clone, sqlx::FromRow)]
 pub(crate) struct Ligne {
     id: i64,
     pinned: bool,
@@ -1051,6 +1188,9 @@ struct EditPage {
     /// « Exporter en Word » et le lien vers l'audit. Seulement pour un compte
     /// autorisé à 1Life.
     audit: Option<crate::onelife::audit::EditorLink>,
+    /// « Exporter en Word » (feuille « … » du téléphone) : l'export de l'audit
+    /// pour une note d'audit, sinon la note ; absent sans service de conversion.
+    word: Option<String>,
 }
 
 /// `GET /notes/{id}`
@@ -1100,6 +1240,14 @@ pub async fn edit_page(
     };
     let (back, back_label) = origin.unwrap_or_else(|| ("/notes".into(), "Notes".into()));
 
+    let audit = crate::onelife::audit::editor_link(&state, &ctx, id).await?;
+    let word = audit.as_ref().and_then(|a| a.word.clone()).or_else(|| {
+        state
+            .config
+            .work_dir
+            .is_some()
+            .then(|| format!("/notes/{id}/download.docx"))
+    });
     let page = EditPage {
         id,
         body_html: markdown::render(&body_md),
@@ -1120,7 +1268,8 @@ pub async fn edit_page(
         back_label,
         space: ctx.tag_of(note.space_id),
         space_id: note.space_id,
-        audit: crate::onelife::audit::editor_link(&state, &ctx, id).await?,
+        audit,
+        word,
         auteur: auteurs(&state.db, ctx.user.id, Some(id)).await?.remove(&id),
         shell: ctx.shell("notes").await?,
     };

@@ -1,17 +1,28 @@
 {% extends "layout.html" %}
 {% block title %}{% if title.is_empty() %}Sans titre{% else %}{{ title }}{% endif %} · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-<div class="editor-page">
+{#- data-mode (téléphone, frontend/editor.js) : « lecture » à l'ouverture d'une
+    note qui a déjà du texte (Modifier la passe en « edition » : barre du bas
+    cachée, barre de mise en forme au-dessus du clavier) ; une note vide
+    s'ouvre en édition. Sur ordinateur, l'éditeur ignore ce réglage. -#}
+<div class="editor-page" data-mode="{% if title.is_empty() && body_md.trim().is_empty() %}edition{% else %}lecture{% endif %}">
   <header class="editor-head">
     {#- Retour à la page d'où l'on a ouvert la note (paramètre « depuis »,
         posé par app.js), sinon à la liste. -#}
-    <a class="icon-btn" href="{{ back }}" data-retour aria-label="Retour : {{ back_label }}" title="Retour : {{ back_label }}">{{ crate::assets::icon("arrow-left")|safe }}</a>
+    <a class="icon-btn" href="{{ back }}" data-retour aria-label="Retour : {{ back_label }}" title="Retour : {{ back_label }}">{{ crate::assets::icon("arrow-left")|safe }}<span class="ios-seul">{{ crate::assets::icon("chevron-left")|safe }}{{ back_label }}</span></a>
     {#- Ouverte depuis Perso, la note garde son espace : on le rappelle. -#}
     {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
     {% if let Some(a) = auteur %}{% include "notes/_auteur.html" %}{% endif %}
     <span id="save-status" class="save-status" role="status" data-state="saved">{{ saved_label }}</span>
     {#- Les autres personnes sur la note, en direct (frontend/editor/live.js). -#}
     <span id="live-peers" class="live-peers" role="group" hidden></span>
+
+    {#- Téléphone : Modifier / OK et « … » (feuille d'actions, plus bas) à la
+        place des icônes du bureau. -#}
+    <div class="ios-nav">
+      <button class="ios-nav-btn ios-nav-fort" type="button" data-edit-toggle>Modifier</button>
+      <button class="ios-nav-btn ios-nav-icone" type="button" data-sheet-open="sheet-note" aria-haspopup="dialog" aria-label="Actions de la note">{{ crate::assets::icon("more")|safe }}</button>
+    </div>
 
     <div class="editor-actions">
       {% include "notes/_pin.html" %}
@@ -113,6 +124,50 @@
     </div>
   </div>
 </div>
+
+{#- Téléphone, en édition : la barre de mise en forme, posée au-dessus du
+    clavier (frontend/editor/mobile.js). Les mêmes commandes que l'éditeur. -#}
+<div class="fmt-bar" role="toolbar" aria-label="Mise en forme" hidden>
+  <button type="button" data-fmt="h1" aria-label="Titre">{{ crate::assets::icon("b-h1")|safe }}</button>
+  <button type="button" data-fmt="strong" aria-label="Gras">{{ crate::assets::icon("bold")|safe }}</button>
+  <button type="button" data-fmt="em" aria-label="Italique">{{ crate::assets::icon("italic")|safe }}</button>
+  <button type="button" data-fmt="bullet" aria-label="Liste à puces">{{ crate::assets::icon("b-list")|safe }}</button>
+  <button type="button" data-fmt="ordered" aria-label="Liste numérotée">{{ crate::assets::icon("b-olist")|safe }}</button>
+  <button type="button" data-fmt="task" aria-label="Liste de tâches">{{ crate::assets::icon("tasks")|safe }}</button>
+  <button type="button" data-fmt="code" aria-label="Code">{{ crate::assets::icon("code-inline")|safe }}</button>
+</div>
+
+{#- Feuilles d'actions du téléphone (« … » du haut, puis la confirmation de
+    suppression). Chaque action est la route ou le formulaire du bureau : mêmes
+    adresses, même jeton CSRF (en-tête de #app). -#}
+<dialog id="sheet-note" class="sheet" aria-labelledby="sheet-note-t">
+  <div class="sheet-group">
+    <p class="sheet-head"><b id="sheet-note-t">{% if title.is_empty() %}Sans titre{% else %}{{ title }}{% endif %}</b>{% if let Some(space) = space %}{{ space.name }}{% else %}{{ shell.active.name }}{% endif %}</p>
+    <button class="ios-row has-icon" type="button" data-pin-row hx-post="/notes/{{ id }}/pin" hx-target="#pin-btn" hx-swap="outerHTML" data-sheet-close>{{ crate::assets::icon("pin")|safe }}<span class="ios-t"><span class="ios-n" data-pin-label>{% if pinned %}Désépingler{% else %}Épingler{% endif %}</span></span></button>
+    <button class="ios-row has-icon" type="button" data-share hidden>{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Partager</span></span></button>
+    <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="/destinations?note={{ id }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">Déplacer vers un dossier</span></span></button>
+    {% if let Some(word) = word %}
+    <a class="ios-row has-icon" href="{{ word }}" hx-boost="false" data-note-export data-sheet-close>{{ crate::assets::icon("file")|safe }}<span class="ios-t"><span class="ios-n">Exporter en Word</span></span></a>
+    {% endif %}
+    <button class="ios-row has-icon ios-danger" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>
+  </div>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+
+<dialog id="sheet-supprimer" class="sheet" aria-labelledby="sheet-supprimer-t">
+  <div class="sheet-group">
+    <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer cette note ?</b>Elle va dans la corbeille : tu pourras l'y restaurer.</p>
+    <form method="post" action="/notes/{{ id }}/delete">
+      <input type="hidden" name="next" value="{{ back }}">
+      <button class="ios-row ios-danger ios-centre" type="submit">Supprimer la note</button>
+    </form>
+  </div>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
 
 {#- L'éditeur (ProseMirror) n'est chargé que sur cette page. -#}
 <script src="{{ crate::assets::url("js/editor.js") }}"></script>
