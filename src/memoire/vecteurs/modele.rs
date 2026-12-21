@@ -236,7 +236,7 @@ impl E5 {
             tokenizer,
             &chemin,
             // SAFETY : fichier vérifié ci-dessus, jamais modifié par le service.
-            unsafe { VarBuilder::from_mmaped_safetensors(&[chemin], DType::F32, &Device::Cpu)? },
+            unsafe { VarBuilder::from_mmaped_safetensors(&[&chemin], DType::F32, &Device::Cpu)? },
         )
     }
 
