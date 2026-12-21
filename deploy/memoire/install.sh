@@ -84,8 +84,8 @@ repond() {
 
 paquets_de_base() {
   say "Paquets du système"
-  apt-get update -q
-  apt-get install -y -q curl ca-certificates sqlite3 rsync jq tar gzip util-linux >/dev/null
+  apt-get -o DPkg::Lock::Timeout=300 update -q
+  apt-get -o DPkg::Lock::Timeout=300 install -y -q curl ca-certificates sqlite3 rsync jq tar gzip util-linux >/dev/null
 }
 
 # ---------- Version à installer ----------

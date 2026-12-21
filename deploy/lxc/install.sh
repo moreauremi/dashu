@@ -161,8 +161,8 @@ adresse_ip() { hostname -I 2>/dev/null | awk '{print $1}'; }
 
 paquets_de_base() {
   say "Paquets du système"
-  apt-get update -q
-  apt-get install -y -q curl ca-certificates sqlite3 rsync jq tar gzip xz-utils >/dev/null
+  apt-get -o DPkg::Lock::Timeout=300 update -q
+  apt-get -o DPkg::Lock::Timeout=300 install -y -q curl ca-certificates sqlite3 rsync jq tar gzip xz-utils >/dev/null
 }
 
 # ---------- Version à installer ----------
@@ -205,7 +205,7 @@ obtenir_archive() {
 compiler() {
   local branche="$1"
   say "Compilation depuis les sources (branche $branche, 10 à 20 minutes)"
-  apt-get install -y -q git build-essential pkg-config >/dev/null
+  apt-get -o DPkg::Lock::Timeout=300 install -y -q git build-essential pkg-config >/dev/null
   export RUSTUP_HOME=/opt/rust/rustup CARGO_HOME=/opt/rust/cargo
   export PATH="/opt/rust/cargo/bin:$PATH"
   command -v cargo >/dev/null ||
@@ -341,8 +341,8 @@ configurer_cloudflare() {
     curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg -o /usr/share/keyrings/cloudflare-main.gpg
     echo "deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main" \
       >/etc/apt/sources.list.d/cloudflared.list
-    apt-get update -q
-    apt-get install -y -q cloudflared >/dev/null
+    apt-get -o DPkg::Lock::Timeout=300 update -q
+    apt-get -o DPkg::Lock::Timeout=300 install -y -q cloudflared >/dev/null
   fi
   # Le jeton reste dans un fichier lisible par root seul, lu par systemd :
   # jamais dans la ligne de commande (visible de tous par ps) ni dans l'unité.
@@ -482,7 +482,7 @@ preparer_fichiers() {
 
 installer_conversions() {
   say "Outils de conversion (vidéo, photos HEIC, PDF, documents)"
-  apt-get install -y -q ffmpeg ghostscript libheif-examples pandoc fonts-inter >/dev/null
+  apt-get -o DPkg::Lock::Timeout=300 install -y -q ffmpeg ghostscript libheif-examples pandoc fonts-inter >/dev/null
   local actuelle cible="$ARCH-unknown-linux-musl"
   actuelle="$(typst --version 2>/dev/null | awk '{print $2}' || true)"
   if [ "$actuelle" != "$TYPST_VERSION" ]; then
