@@ -30,7 +30,7 @@ pub fn is_overview(space: &Space) -> bool {
 
 #[derive(Deserialize)]
 pub struct PageQuery {
-    /// `week` (par défaut) ou `day`.
+    /// `week` (par défaut), `day` ou `month` (téléphone : le Jour et le Mois ; la semaine y retombe sur le Jour).
     view: Option<String>,
     /// Jour affiché, `AAAA-MM-JJ` (par défaut : aujourd'hui).
     date: Option<String>,
@@ -50,6 +50,18 @@ struct CalendarPage {
     shell: Shell,
     title: String,
     is_week: bool,
+    is_month: bool,
+    /// Téléphone : titre en deux lignes (« 21 décembre » / « lundi · semaine 52 »).
+    title_main: String,
+    title_sub: String,
+    /// Téléphone, vue Jour : les sept jours de la semaine du jour affiché.
+    strip: Vec<StripDay>,
+    /// Téléphone, vue Mois : les mois affichés, et de quoi en voir d'autres.
+    months: Vec<MonthBlock>,
+    earlier_href: String,
+    later_href: String,
+    /// Bascule Jour ↔ Mois de l'en-tête du téléphone.
+    toggle_href: String,
     grid: Grid,
     prev_href: String,
     next_href: String,
@@ -66,6 +78,108 @@ struct CalendarPage {
     /// « Synchronisé il y a 12 min »
     sync_label: String,
     issues: Vec<SourceIssue>,
+}
+
+/// Un jour de la frise du téléphone (L M M J V S D).
+struct StripDay {
+    iso: String,
+    letter: &'static str,
+    day: u32,
+    label: String,
+    is_today: bool,
+    is_selected: bool,
+}
+
+/// Barre fine sous un jour du Mois : un événement, dans la couleur de son espace (Perso : de son agenda).
+pub struct MonthBar {
+    pub color: u8,
+    pub space: String,
+}
+
+pub struct MonthDay {
+    pub iso: String,
+    pub day: u32,
+    pub label: String,
+    pub is_today: bool,
+    /// Colonne (1 = lundi) du premier jour du mois, 0 pour les autres : place le jour dans la grille.
+    pub first_col: u32,
+    pub bars: Vec<MonthBar>,
+}
+
+pub struct MonthBlock {
+    pub label: String,
+    /// Le mois du jour demandé : la page s'y place.
+    pub current: bool,
+    pub days: Vec<MonthDay>,
+}
+
+/// Au plus quatre barres par jour : au-delà, le Jour dit le reste.
+const MONTH_BARS: usize = 4;
+/// Mois montrés avant et après le mois demandé.
+const MONTHS_BEFORE: i32 = 1;
+const MONTHS_AFTER: i32 = 6;
+
+const STRIP_LETTERS: [&str; 7] = ["L", "M", "M", "J", "V", "S", "D"];
+
+/// Le premier jour du mois `delta` mois après celui de `date`.
+fn month_start(date: NaiveDate, delta: i32) -> NaiveDate {
+    let index = date.year() * 12 + date.month0() as i32 + delta;
+    NaiveDate::from_ymd_opt(index.div_euclid(12), index.rem_euclid(12) as u32 + 1, 1)
+        .unwrap_or(date)
+}
+
+/// Les mois du Mois du téléphone, du premier au dernier : chaque jour avec ses barres (un événement, une
+/// barre, pour chaque jour qu'il touche ; journée entière et événements sur plusieurs jours compris).
+pub(crate) fn month_blocks(
+    events: &[EventRow],
+    around: NaiveDate,
+    today: NaiveDate,
+) -> Vec<MonthBlock> {
+    (-MONTHS_BEFORE..=MONTHS_AFTER)
+        .map(|delta| {
+            let first = month_start(around, delta);
+            let next = month_start(around, delta + 1);
+            let days = (0..(next - first).num_days())
+                .map(|offset| {
+                    let day = first + Duration::days(offset);
+                    let (from, to) = (
+                        time::day_start(day),
+                        time::day_start(day + Duration::days(1)),
+                    );
+                    let bars = events
+                        .iter()
+                        .filter(|e| e.ends_at > from && e.starts_at < to)
+                        .take(MONTH_BARS)
+                        .map(|e| MonthBar {
+                            color: ical::subject_color(&e.title),
+                            space: e.tag_color.clone(),
+                        })
+                        .collect();
+                    MonthDay {
+                        iso: day.format("%Y-%m-%d").to_string(),
+                        day: day.day(),
+                        label: capitalize(&time::date_long(day)),
+                        is_today: day == today,
+                        first_col: if offset == 0 {
+                            day.weekday().number_from_monday()
+                        } else {
+                            0
+                        },
+                        bars,
+                    }
+                })
+                .collect();
+            MonthBlock {
+                label: format!(
+                    "{} {}",
+                    capitalize(time::month_name(first.month0())),
+                    first.year()
+                ),
+                current: delta == 0,
+                days,
+            }
+        })
+        .collect()
 }
 
 /// Affichage de l'agenda réglé sur le compte (Réglages › Agenda et tâches).
@@ -155,7 +269,12 @@ pub async fn page(
         .as_deref()
         .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
         .unwrap_or(today);
-    let is_week = query.view.as_deref() != Some("day");
+    let view_name = match query.view.as_deref() {
+        Some("day") => "day",
+        Some("month") => "month",
+        _ => "week",
+    };
+    let (is_week, is_month) = (view_name == "week", view_name == "month");
     let (user, space) = (ctx.user.id, ctx.active.id);
     let overview = is_overview(&ctx.active);
 
@@ -163,6 +282,11 @@ pub async fn page(
     let monday = time::monday_of(date);
     let (first, last) = if is_week {
         (monday, monday + Duration::days(6))
+    } else if is_month {
+        (
+            month_start(date, -MONTHS_BEFORE),
+            month_start(date, MONTHS_AFTER + 1) - Duration::days(1),
+        )
     } else {
         (date, date)
     };
@@ -174,18 +298,76 @@ pub async fn page(
     } else {
         (vec![date], 0)
     };
-    let grid = grid_for(&dates, &events, now, &prefs, hidden);
+    // Le Mois n'a pas de grille horaire : un jour vide suffit à la page.
+    let grid = if is_month {
+        grid_for(&dates, &[], now, &prefs, 0)
+    } else {
+        grid_for(&dates, &events, now, &prefs, hidden)
+    };
 
     let step = if is_week { 7 } else { 1 };
-    let view_name = if is_week { "week" } else { "day" };
     let href = |view: &str, day: NaiveDate| {
         format!("/calendar?view={view}&date={}", day.format("%Y-%m-%d"))
     };
 
     let title = if is_week {
         format!("Semaine du {} {}", time::day_month(monday), monday.year())
+    } else if is_month {
+        format!(
+            "{} {}",
+            capitalize(time::month_name(date.month0())),
+            date.year()
+        )
     } else {
         capitalize(&time::date_long(date))
+    };
+    let (title_main, title_sub) = if is_month {
+        (
+            capitalize(time::month_name(date.month0())),
+            date.year().to_string(),
+        )
+    } else {
+        (
+            time::day_month(date),
+            format!(
+                "{} · semaine {}",
+                time::weekday(date.weekday()),
+                date.iso_week().week()
+            ),
+        )
+    };
+    let strip = (0..7)
+        .map(|i| {
+            let day = monday + Duration::days(i);
+            StripDay {
+                iso: day.format("%Y-%m-%d").to_string(),
+                letter: STRIP_LETTERS[i as usize],
+                day: day.day(),
+                label: capitalize(&time::date_long(day)),
+                is_today: day == today,
+                is_selected: day == date,
+            }
+        })
+        .collect();
+    let months = if is_month {
+        month_blocks(&events, date, today)
+    } else {
+        Vec::new()
+    };
+    // Mois : le premier mois affiché (bouton « précédents ») et celui d'après le dernier.
+    let earlier = month_start(date, -(MONTHS_BEFORE + MONTHS_AFTER));
+    let later = month_start(date, MONTHS_AFTER + MONTHS_BEFORE);
+    let toggle_href = if is_month {
+        href(
+            "day",
+            if month_start(today, 0) == month_start(date, 0) {
+                today
+            } else {
+                date
+            },
+        )
+    } else {
+        href("month", date)
     };
 
     let sources = sqlx::query!(
@@ -237,6 +419,14 @@ pub async fn page(
     let page = CalendarPage {
         title,
         is_week,
+        is_month,
+        title_main,
+        title_sub,
+        strip,
+        months,
+        earlier_href: href("month", earlier),
+        later_href: href("month", later),
+        toggle_href,
         grid,
         prev_href: href(view_name, date - Duration::days(step)),
         next_href: href(view_name, date + Duration::days(step)),

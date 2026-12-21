@@ -223,8 +223,22 @@ export function initVerre() {
     });
     observateur.observe(sentinelle);
   }
+  agenda();
   // Pas d'animation pour l'état de départ (page ouverte déjà défilée) : seulement les suivants.
   setTimeout(() => (initial = false), 120);
+}
+
+/**
+ * Agenda du téléphone : pas de vue Semaine (une ancienne adresse, ou la page par défaut, tombe sur le Jour) ;
+ * le Jour se place sur l'heure qu'il est, le Mois sur le mois demandé.
+ */
+function agenda() {
+  const page = $(".cal-page");
+  if (!page || !phone()) return;
+  if (page.dataset.vue === "semaine") return location.replace(page.dataset.dayHref);
+  if (scrollY > 0) return;
+  const cible = page.dataset.vue === "mois" ? $("[data-mois-courant]") : $("[data-nowline]:not([hidden])");
+  if (cible) scrollTo(0, Math.max(0, cible.getBoundingClientRect().top + scrollY - (page.dataset.vue === "mois" ? 80 : 240)));
 }
 
 // Écouteurs sur `document` : ils survivent aux remplacements de <body> par htmx.
@@ -275,3 +289,31 @@ export function retourGlisse() {
     };
   }, { once: true });
 }
+
+/**
+ * Contrôle segmenté de Tâches (À faire / En cours / Fait) : les trois colonnes sont déjà dans la page,
+ * on change celle qui s'affiche sans recharger. La pastille (::before du contrôle) glisse en ressort,
+ * le contenu glisse de 18 px en fondu (240 ms). L'adresse suit (replaceState) : un rechargement garde la colonne.
+ * Sans JavaScript, le lien recharge la page sur la bonne colonne.
+ */
+document.addEventListener("click", (e) => {
+  const lien = e.target instanceof Element && e.target.closest(".board-tabs > a");
+  const board = $(".board");
+  if (!lien || !board || !phone() || e.button || e.metaKey || e.ctrlKey) return;
+  e.preventDefault();
+  e.stopImmediatePropagation(); // sinon htmx suit le lien
+  const nav = lien.parentElement;
+  const liens = [...nav.children];
+  const [de, vers] = [liens.findIndex((a) => a.hasAttribute("aria-current")), liens.indexOf(lien)];
+  if (de === vers) return;
+  for (const a of liens) if (a === lien) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+  nav.dataset.column = board.dataset.column = lien.dataset.dropStatus;
+  history.replaceState(history.state, "", lien.href);
+  if (calme()) return;
+  const largeur = (nav.offsetWidth - 6) / 3;
+  deplacerPastille(nav, { centre: de * largeur, largeur }, { centre: vers * largeur, largeur });
+  board.animate(
+    [{ opacity: 0, transform: `translateX(${vers > de ? 18 : -18}px)` }, { opacity: 1, transform: "none" }],
+    { duration: 240, easing: "cubic-bezier(0.2, 0.9, 0.1, 1)" },
+  );
+}, true);

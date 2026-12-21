@@ -1,6 +1,26 @@
 {% extends "layout.html" %}
 {% block title %}Agenda · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone (moins de 861 px) : l'agenda a deux vues, Jour (frise L–D, grille horaire) et
+    Mois (grille continue, barres fines) ; la semaine reste sur ordinateur et y retombe sur
+    le Jour (verre.js). En-tête de verre, « Aujourd'hui » et « + » en bas. Style :
+    « Agenda, téléphone » (app.css). Le bureau garde l'en-tête et la grille ci-dessous. -#}
+<div class="cal-page" data-vue="{% if is_month %}mois{% else if is_week %}semaine{% else %}jour{% endif %}" data-day-href="{{ day_href }}">
+<div class="ios-head">
+  <header class="mnav">
+    <div class="mnav-l"><a class="gbtn glass" href="{{ toggle_href }}" aria-label="{% if is_month %}Voir le jour{% else %}Voir le mois{% endif %}">{% if is_month %}{{ crate::assets::icon("clock")|safe }}{% else %}{{ crate::assets::icon("calendar")|safe }}{% endif %}</a></div>
+    <div class="mnav-t" data-fixe><h1>{{ title_main }}</h1><span>{{ title_sub }}</span></div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+  {% if !is_month %}
+  <nav class="cal-strip" aria-label="Jours de la semaine">
+    {%- for d in strip %}
+    <a href="/calendar?view=day&amp;date={{ d.iso }}" class="{% if d.is_today %}is-today {% endif %}{% if d.is_selected %}is-selected{% endif %}" aria-label="{{ d.label }}"{% if d.is_selected %} aria-current="date"{% endif %}><span class="cl">{{ d.letter }}</span><span class="cn">{{ d.day }}</span></a>
+    {%- endfor %}
+  </nav>
+  {% endif %}
+</div>
 <header class="page-head cal-head">
   <div>
     <h1>{{ title }}</h1>
@@ -9,6 +29,7 @@
 
   <div class="toolbar">
     <a class="btn btn-primary" href="{{ new_href }}">{{ crate::assets::icon("plus")|safe }}<span>Nouvel événement</span></a>
+    {% if !is_month %}
     <div class="btn-group" role="group" aria-label="Période affichée">
       <a class="icon-btn" href="{{ prev_href }}" aria-label="{% if is_week %}Semaine précédente{% else %}Jour précédent{% endif %}">{{ crate::assets::icon("chevron-left")|safe }}</a>
       <a class="btn" href="{{ today_href }}">Aujourd'hui</a>
@@ -18,6 +39,7 @@
       <a href="{{ day_href }}"{% if !is_week %} aria-current="true"{% endif %}>Jour</a>
       <a href="{{ week_href }}"{% if is_week %} aria-current="true"{% endif %}>Semaine</a>
     </div>
+    {% endif %}
     {% if has_sources %}
     <form method="post" action="/calendar/refresh">
       <input type="hidden" name="next" value="{{ self_href }}">
@@ -44,7 +66,30 @@
     <a class="btn" href="/settings/agenda#agendas">Ajouter un flux iCal</a>
   </div>
 </div>
+{% else if is_month %}
+<div class="mois">
+  <a class="mois-plus" href="{{ earlier_href }}">Mois précédents</a>
+  {%- for m in months %}
+  <section class="mois-m"{% if m.current %} data-mois-courant{% endif %} aria-label="{{ m.label }}">
+    <h2 class="mois-t">{{ m.label }}</h2>
+    <div class="mois-g">
+      {%- for d in m.days %}
+      <a class="md{% if d.is_today %} is-today{% endif %}{% if d.first_col > 0 %} mc{{ d.first_col }}{% endif %}" href="/calendar?view=day&amp;date={{ d.iso }}" aria-label="{{ d.label }}{% if !d.bars.is_empty() %} · événements prévus{% endif %}"{% if d.is_today %} aria-current="date"{% endif %}><span class="mdn">{{ d.day }}</span><span class="mbars" aria-hidden="true">{% for b in d.bars %}<i class="mb ev-c{{ b.color }}"{% if !b.space.is_empty() %} data-space="{{ b.space }}"{% endif %}></i>{% endfor %}</span></a>
+      {%- endfor %}
+    </div>
+  </section>
+  {%- endfor %}
+  <a class="mois-plus" href="{{ later_href }}">Mois suivants</a>
+</div>
 {% else %}
 {% include "calendar/_grid.html" %}
 {% endif %}
+
+{#- Téléphone : « Aujourd'hui » et « + » au-dessus de la barre. Ils ne se replient pas
+    quand on défile : le « aujourd'hui » et le « + » restent sous le pouce. -#}
+<div class="bar-search bar-seul bar-cal">
+  <a class="gbtn gbtn-txt glass" href="{{ today_href }}">Aujourd'hui</a>
+  <a class="gbtn gbtn-big glass" href="{{ new_href }}" aria-label="Nouvel événement">{{ crate::assets::icon("plus")|safe }}</a>
+</div>
+</div>
 {% endblock %}

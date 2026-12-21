@@ -155,6 +155,25 @@ pub struct Card {
     pub status: &'static str,
     /// « chaque jour », « lun., jeu. » ; vide si la tâche ne se répète pas.
     pub repeat: String,
+    /// Sous-tâches faites et total, pour la mini-barre du téléphone.
+    pub items_done: i64,
+    pub items_total: i64,
+    /// Rang de l'échéance (voir [`section_of`]), qui range les cartes sur téléphone.
+    pub section: usize,
+    /// Titre de la section, sur la première carte de chaque section (À faire, En cours).
+    pub section_title: Option<&'static str>,
+}
+
+/// Sections d'échéance du téléphone : « En retard », « Cette semaine », « Plus tard » (sans date comprise).
+const SECTIONS: [&str; 3] = ["En retard", "Cette semaine", "Plus tard"];
+
+/// Rang de la section d'une tâche : en retard (avant aujourd'hui), les 7 jours qui viennent, le reste.
+fn section_of(due: Option<NaiveDate>, today: NaiveDate) -> usize {
+    match due {
+        Some(day) if day < today => 0,
+        Some(day) if (day - today).num_days() < 7 => 1,
+        _ => 2,
+    }
 }
 
 pub struct Column {
@@ -297,6 +316,10 @@ pub async fn board(
         .collect();
     let mut done_at: Vec<(i64, Card)> = Vec::new();
     for row in rows {
+        let due_day = row
+            .due_date
+            .as_deref()
+            .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
         let status = status_of(row.done, row.doing);
         let (due, past) = due_label(row.due_date.as_deref(), row.due_time.as_deref(), today);
         let card = Card {
@@ -318,11 +341,26 @@ pub async fn board(
                 .and_then(repeat::Rule::parse)
                 .map(|r| r.label())
                 .unwrap_or_default(),
+            items_done: row.items_done,
+            items_total: row.items,
+            section: section_of(due_day, today),
+            section_title: None,
         };
         match status {
             "done" => done_at.push((row.done_at.unwrap_or(0), card)),
             "doing" => columns[1].cards.push(card),
             _ => columns[0].cards.push(card),
+        }
+    }
+    // Sections d'échéance (le tri est stable : l'ordre priorité, date, heure reste dans chaque section).
+    for column in &mut columns[..2] {
+        column.cards.sort_by_key(|card| card.section);
+        let mut previous = None;
+        for card in &mut column.cards {
+            if previous != Some(card.section) {
+                card.section_title = Some(SECTIONS[card.section]);
+                previous = Some(card.section);
+            }
         }
     }
     // Fait : les plus récentes d'abord.
@@ -848,6 +886,17 @@ mod tests {
         assert_eq!(parse_status("doing"), Ok("doing"));
         assert!(parse_status("bloquee").is_err());
         assert_eq!(status_of(true, true), "done");
+    }
+
+    #[test]
+    fn sections_d_echeance() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let day = |d: u32| NaiveDate::from_ymd_opt(2026, 12, d);
+        assert_eq!(section_of(day(20), today), 0);
+        assert_eq!(section_of(day(21), today), 1);
+        assert_eq!(section_of(day(27), today), 1);
+        assert_eq!(section_of(day(28), today), 2);
+        assert_eq!(section_of(None, today), 2);
     }
 
     #[test]

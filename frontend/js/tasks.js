@@ -1,6 +1,8 @@
 // Kanban de la page Tâches (SPEC, « Tâches avancées et rappels », lot 2) :
 // glisser une carte d'une colonne à l'autre, à la souris (toute la carte) ou
-// au doigt (la poignée, qui ne fait pas défiler la page). Lâchée sur une
+// au doigt (appui long de 380 ms sur la carte, ou la poignée, qui ne fait
+// pas défiler la page ; un appui qui bouge avant 380 ms fait défiler la liste,
+// et trois zones À faire / En cours / Fait apparaissent). Lâchée sur une
 // autre colonne, ou sur l'onglet d'une colonne sur téléphone, la carte y
 // part : POST /tasks/{id}/status, puis la page est rechargée. Le menu
 // « Déplacer vers… » de la poignée reste le chemin au clavier et au lecteur
@@ -18,6 +20,9 @@
 
   /** Distance (px) avant qu'un appui devienne un glissement. */
   const THRESHOLD = 6;
+  /** Appui long au doigt : durée (ms), et déplacement qui le transforme en défilement. */
+  const HOLD_MS = 380;
+  const HOLD_SLOP = 8;
 
   // Position de la copie qui suit le pointeur : une feuille construite, pas
   // d'attribut style (la CSP le refuse).
@@ -74,13 +79,21 @@
     press.ghost = ghost;
     app().append(ghost);
     press.card.classList.add("is-dragging");
+    if (press.hold) ghost.classList.add("is-lift");
+    document.querySelector(".board-zones")?.classList.add("is-on");
   }
+
+  /** Pendant l'appui seulement, un touchmove non passif : une fois la carte soulevée, le doigt ne fait plus défiler. */
+  const gelerDefilement = (event) => press?.started && event.cancelable && event.preventDefault();
 
   function stop() {
     if (!press) return null;
     const { card, ghost, started, target } = press;
+    clearTimeout(press.minuteur);
+    document.removeEventListener("touchmove", gelerDefilement);
     press = null;
     mark(null);
+    document.querySelector(".board-zones")?.classList.remove("is-on");
     if (!started) return null;
     ghost.remove();
     card.classList.remove("is-dragging");
@@ -92,31 +105,45 @@
     if (event.button > 0 || !(event.target instanceof Element)) return;
     const card = event.target.closest(".board-card[data-task]");
     if (!card || event.target.closest(".check, .pop-menu")) return;
-    // Au doigt, seule la poignée glisse : le reste de la carte fait défiler.
-    if (event.pointerType !== "mouse" && !event.target.closest(".board-grip")) return;
+    // Au doigt : la poignée glisse tout de suite ; le reste de la carte, après un appui long.
+    const grip = event.target.closest(".board-grip") !== null;
     const box = card.getBoundingClientRect();
     // À la souris, la copie reste où on l'a prise. Au doigt, elle passe sous
     // le doigt : la colonne ou l'onglet visé reste visible au-dessus.
     const touch = event.pointerType !== "mouse";
+    const hold = touch && !grip;
     press = {
       card,
-      touch,
+      touch: touch && !hold,
+      hold,
       pointerId: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      dx: touch ? box.width * 0.8 : event.clientX - box.left,
-      dy: touch ? -28 : event.clientY - box.top,
+      dx: touch && !hold ? box.width * 0.8 : event.clientX - box.left,
+      dy: touch && !hold ? -28 : event.clientY - box.top,
       width: box.width,
       started: false,
       ghost: null,
       target: null,
+      minuteur: 0,
     };
+    if (hold) {
+      const courant = press;
+      courant.minuteur = setTimeout(() => press === courant && start(), HOLD_MS);
+      document.addEventListener("touchmove", gelerDefilement, { passive: false });
+    }
   });
 
   document.addEventListener("pointermove", (event) => {
     if (!press || event.pointerId !== press.pointerId) return;
     if (!press.started) {
-      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < THRESHOLD) return;
+      const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+      if (press.hold) {
+        // Le doigt bouge avant 380 ms : c'est un défilement, pas un glissement.
+        if (moved > HOLD_SLOP) stop();
+        return;
+      }
+      if (moved < THRESHOLD) return;
       start();
     }
     event.preventDefault();
@@ -131,6 +158,9 @@
     const target = stop();
     if (target) moveTo(card, target.dataset.dropStatus);
   });
+
+  // Le menu du système (appui long sur un lien) ne s'ouvre pas pendant l'appui.
+  document.addEventListener("contextmenu", (event) => press?.hold && event.preventDefault());
 
   document.addEventListener("pointercancel", (event) => {
     if (press && event.pointerId === press.pointerId) stop();

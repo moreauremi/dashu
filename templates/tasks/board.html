@@ -1,6 +1,21 @@
 {% extends "layout.html" %}
 {% block title %}Tâches · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone (moins de 861 px) : en-tête de verre, contrôle segmenté, cartes par
+    échéance, « + » rond et feuille d'ajout. Le bureau garde son en-tête et ses
+    colonnes (ces éléments y sont cachés). Style : « Interface du téléphone » et
+    « Tâches, téléphone » (app.css). -#}
+<div class="ios-head">
+  <header class="mnav" data-mini>
+    <div class="mnav-l"></div>
+    <div class="mnav-t" data-fixe>
+      <h1>Tâches</h1>
+      <span>{{ tabs[0].count }} à faire</span>
+    </div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <header class="page-head">
   <h1>Tâches</h1>
   <nav class="chips board-filters" aria-label="Filtrer les tâches">
@@ -12,7 +27,7 @@
 
 {#- Téléphone : une colonne à la fois, choisie par ces onglets. Un onglet
     reçoit aussi une carte qu'on glisse dessus (frontend/js/tasks.js). -#}
-<nav class="segmented board-tabs" aria-label="Colonnes">
+<nav class="segmented board-tabs" aria-label="Colonnes" data-column="{{ column }}">
   {%- for tab in tabs %}
   <a href="{{ tab.href }}" data-drop-status="{{ tab.key }}"{% if tab.active %} aria-current="true"{% endif %}>{{ tab.label }}<span class="chip-count">{{ tab.count }}</span></a>
   {%- endfor %}
@@ -50,6 +65,9 @@
 
     <ul class="board-cards" role="list">
       {%- for card in col.cards %}
+      {%- if let Some(title) = card.section_title %}
+      <li class="board-sec" role="presentation"><h3>{{ title }}</h3></li>
+      {%- endif %}
       <li class="board-card{% if card.status == "done" %} is-done{% endif %}" data-task="{{ card.id }}" data-status="{{ card.status }}">
         <form method="post" action="/tasks/{{ card.id }}/status">
           <input type="hidden" name="status" value="{% if card.status == "done" %}todo{% else %}done{% endif %}">
@@ -63,7 +81,7 @@
             {%- if card.priority == "high" %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}Priorité haute</span>{% endif %}
             {%- if !card.due.is_empty() %}<span class="board-due{% if card.late %} is-late{% endif %}">{{ crate::assets::icon("clock")|safe }}{{ card.due }}</span>{% endif %}
             {%- if !card.repeat.is_empty() %}<span class="board-repeat" title="Se répète">{{ crate::assets::icon("refresh")|safe }}{{ card.repeat }}</span>{% endif %}
-            {%- if !card.items.is_empty() %}<span class="board-items" title="Sous-tâches faites">{{ crate::assets::icon("tasks")|safe }}{{ card.items }}</span>{% endif %}
+            {%- if !card.items.is_empty() %}<span class="board-items" title="Sous-tâches faites">{{ crate::assets::icon("tasks")|safe }}<progress class="board-bar" max="{{ card.items_total }}" value="{{ card.items_done }}" aria-hidden="true"></progress>{{ card.items }}</span>{% endif %}
             {%- if let Some(space) = card.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
           </p>
           {%- endif %}
@@ -94,5 +112,35 @@
   </section>
   {%- endfor %}
 </div>
+
+{#- Téléphone : trois zones au-dessus de la barre pendant qu'on glisse une carte
+    (tasks.js), le « + » rond et sa feuille. Le déplacement au clavier et au
+    lecteur d'écran reste la poignée de chaque carte et la ligne « Colonne » de la tâche. -#}
+<div class="board-zones" aria-hidden="true">
+  {%- for tab in tabs %}
+  <div class="board-zone" data-drop-status="{{ tab.key }}">{{ tab.label }}<span>{{ tab.count }}</span></div>
+  {%- endfor %}
+</div>
+<div class="bar-search bar-seul">
+  <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-tache" aria-haspopup="dialog" aria-label="Nouvelle tâche">{{ crate::assets::icon("plus")|safe }}</button>
+</div>
+<dialog id="sheet-tache" class="sheet" aria-labelledby="sheet-tache-t">
+  <form class="sheet-group" method="post" action="/tasks/quick">
+    <p class="sheet-head"><b id="sheet-tache-t">Nouvelle tâche</b></p>
+    <input type="hidden" name="next" value="{{ here }}">
+    <label class="ios-row"><span class="ios-n">Titre</span><input type="text" name="title" maxlength="200" required autocomplete="off" placeholder="Rendre le dossier"></label>
+    <label class="ios-row"><span class="ios-n">Espace</span>
+      <select name="space_id">
+        {%- for space in spaces %}
+        <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    <button class="ios-row ios-centre" type="submit">Ajouter</button>
+  </form>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
 <script src="{{ crate::assets::url("js/tasks.js") }}"></script>
 {% endblock %}

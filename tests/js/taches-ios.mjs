@@ -1,0 +1,171 @@
+// Tâches sur téléphone (lot 2 de la refonte v14), dans un vrai navigateur et contre le vrai dashu : en-tête de verre,
+// contrôle segmenté (la pastille glisse, la colonne change sans recharger), sections d'échéance, cartes et étiquettes,
+// glisser une carte d'une colonne à l'autre au toucher (appui long de 380 ms ; un doigt qui bouge avant = défilement ;
+// relâché ailleurs = la carte revient), feuille d'ajout, tâche ouverte, et le bureau inchangé (glisser à la souris compris).
+//
+//   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/taches-ios.mjs <binaire dashu> [port]
+import assert from "node:assert/strict";
+import { demarrer } from "./serveur.mjs";
+import { tachesDeTest } from "./graines.mjs";
+
+const [bin, port = "3985"] = process.argv.slice(2);
+const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
+try {
+  const ids = await tachesDeTest(s);
+  const calme = ".splash { display: none !important; }";
+  const erreurs = [];
+  const contexte = (largeur) =>
+    s.nav.newContext({ viewport: { width: largeur, height: 844 }, storageState: s.etat, bypassCSP: true, hasTouch: largeur < 600, isMobile: largeur < 600 });
+  const ouvrir = async (ctx, chemin) => {
+    const p = await ctx.newPage();
+    p.on("pageerror", (e) => erreurs.push(String(e)));
+    await p.goto(`${s.base}${chemin}`);
+    await p.addStyleTag({ content: calme });
+    return p;
+  };
+  const statut = async (id) => (await s.api("GET", `/tasks/${id}`)).status;
+  const visible = (p, sel) => p.locator(sel).first().isVisible();
+
+  const tel = await contexte(390);
+  const p = await ouvrir(tel, "/e/perso/tasks");
+  const cdp = await tel.newCDPSession(p);
+  const toucher = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+
+  // ---- En-tête, segmenté, sections
+  assert.equal(await p.locator(".mnav-t h1").innerText(), "Tâches");
+  assert.match(await p.locator(".mnav-t span").innerText(), /^7 à faire$/);
+  assert.equal(await visible(p, ".page-head"), false, "l'en-tête du bureau est caché");
+  assert.deepEqual(await p.locator(".board-tabs a").allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, " ").trim())), ["À faire 7", "En cours 2", "Fait 2"]);
+  const sections = (statut) => p.locator(`.board-col[data-status=${statut}] .board-cards`).evaluate((ul) => {
+    const r = []; let cle = "";
+    for (const li of ul.children) {
+      if (li.classList.contains("board-sec")) { cle = li.textContent.trim(); r.push([cle]); } else r[r.length - 1].push(li.querySelector(".task-text").textContent);
+    }
+    return r;
+  });
+  assert.deepEqual(await sections("todo"), [
+    ["En retard", "Rendez-vous chez le dentiste", "Rendre le TP de Debian"],
+    ["Cette semaine", "Rendre le dossier E5", "Rapport de stage : plan", "Acheter le cadeau de Noël"],
+    ["Plus tard", "Réviser les VLAN", "Préparer l'oral"],
+  ]);
+  assert.deepEqual((await sections("doing")).map((x) => x[0]), ["En retard", "Cette semaine"]);
+
+  // ---- Cartes : étiquettes, case carrée, mini-barre
+  const e5 = p.locator(`.board-card[data-task="${ids.semaine1}"]`);
+  assert.match(await e5.locator(".board-due").innerText(), /aujourd'hui/);
+  assert.equal(await e5.locator(".board-due").evaluate((e) => e.classList.contains("is-late")), false);
+  assert.ok(await e5.locator(".board-high").count(), "priorité haute");
+  assert.deepEqual(await e5.locator(".board-bar").evaluate((e) => [e.value, e.max]), [1, 3]);
+  assert.match(await e5.locator(".board-items").innerText(), /1\/3/);
+  assert.ok(await p.locator(`.board-card[data-task="${ids.retard1}"] .board-due.is-late`).count(), "échéance dépassée : rouge");
+  assert.ok(await p.locator(`.board-card[data-task="${ids.semaine2}"] .board-repeat`).count(), "répétition");
+  const case_ = await e5.locator(".check").evaluate((e) => ({ w: e.offsetWidth, r: parseFloat(getComputedStyle(e).borderRadius) }));
+  assert.deepEqual(case_, { w: 26, r: 8 }, "case carrée aux coins arrondis");
+  assert.ok(await visible(p, ".bar-seul .gbtn"), "« + » rond");
+
+  // ---- Segmenté : la colonne change sans recharger, la pastille glisse
+  await p.evaluate(() => (window.__marque = 1));
+  await p.tap(".board-tabs a >> nth=1");
+  assert.ok(await p.evaluate(() => document.getAnimations().some((a) => a.effect?.pseudoElement === "::before")), "la pastille glisse (ressort)");
+  assert.equal(await p.locator(".board").getAttribute("data-column"), "doing");
+  assert.equal(await p.evaluate(() => window.__marque), 1, "pas de rechargement");
+  assert.match(p.url(), /colonne=doing/);
+  assert.equal(await p.locator(".board-tabs a[aria-current=true]").count(), 1);
+  assert.ok(await p.locator(`.board-card[data-task="${ids.cours1}"]`).isVisible());
+  assert.equal(await p.locator(`.board-card[data-task="${ids.semaine1}"]`).isVisible(), false);
+  await p.tap(".board-tabs a >> nth=0");
+  await p.waitForFunction(() => document.querySelector(".board").dataset.column === "todo");
+
+  // ---- Glisser : un doigt qui bouge avant 380 ms fait défiler, ne glisse pas
+  const carte = async (id) => p.locator(`.board-card[data-task="${id}"]`).boundingBox();
+  let b = await carte(ids.retard1);
+  await toucher("touchStart", b.x + 150, b.y + 30);
+  await toucher("touchMove", b.x + 150, b.y + 80);
+  await p.waitForTimeout(520);
+  assert.equal(await p.locator(".board-ghost").count(), 0, "défilement : pas de carte levée");
+  await toucher("touchEnd");
+  assert.equal(await statut(ids.retard1), "todo");
+
+  // ---- Appui long, relâché hors des zones : la carte revient
+  await p.evaluate(() => window.scrollTo(0, 0));
+  b = await carte(ids.retard1);
+  await toucher("touchStart", b.x + 150, b.y + 30);
+  await p.waitForTimeout(520);
+  assert.equal(await p.locator(".board-ghost.is-lift").count(), 1, "la carte se soulève après 380 ms");
+  assert.ok(await visible(p, ".board-zones.is-on .board-zone"), "trois zones apparaissent");
+  assert.equal(await p.locator(".board-zone").count(), 3);
+  await toucher("touchMove", b.x + 150, b.y + 200);
+  await toucher("touchEnd");
+  await p.waitForTimeout(500);
+  assert.equal(await p.locator(".board-ghost").count(), 0);
+  assert.equal(await statut(ids.retard1), "todo", "relâchée ailleurs : elle revient");
+  assert.match(p.url(), /\/tasks/, "le relâchement n'ouvre pas la carte");
+
+  // ---- Appui long puis relâché sur « En cours » puis « Fait »
+  for (const [zone, attendu] of [["doing", "doing"], ["done", "done"]]) {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    if (zone === "done") await p.tap(".board-tabs a >> nth=1"); // la carte est « En cours » après le premier dépôt
+    await p.waitForSelector(`.board-card[data-task="${ids.retard1}"]`, { state: "visible" });
+    b = await carte(ids.retard1);
+    await toucher("touchStart", b.x + 150, b.y + 30);
+    await p.waitForTimeout(520);
+    const z = await p.locator(`.board-zone[data-drop-status=${zone}]`).boundingBox();
+    await toucher("touchMove", z.x + z.width / 2, z.y + z.height / 2);
+    await p.waitForFunction((k) => document.querySelector(`.board-zone[data-drop-status=${k}]`).classList.contains("is-drop-target"), zone);
+    await toucher("touchEnd");
+    await p.waitForTimeout(1000);
+    assert.equal(await statut(ids.retard1), attendu, `déposée sur la zone ${zone}`);
+    await p.goto(`${s.base}/e/perso/tasks`);
+    await p.addStyleTag({ content: calme });
+  }
+
+  // ---- Au clavier et au lecteur d'écran : la poignée (menu « Déplacer vers ») et la ligne « Colonne » de la tâche
+  const poignee = p.locator(".board-card .board-grip").first();
+  assert.ok(await poignee.getAttribute("aria-label"), "poignée nommée");
+  assert.ok((await p.locator(".board-card .pop-menu form").count()) >= 2, "menu Déplacer vers…");
+
+  // ---- Feuille d'ajout : champs de 16 px au moins, la tâche arrive dans « À faire »
+  await p.tap("[data-sheet-open=sheet-tache]");
+  await p.waitForSelector("#sheet-tache[open]");
+  const petits = await p.locator("#sheet-tache input:not([type=hidden]), #sheet-tache select").evaluateAll((l) => l.map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((x) => x < 16));
+  assert.deepEqual(petits, [], "champs de la feuille à 16 px au moins");
+  await p.fill("#sheet-tache input[name=title]", "Appeler la banque");
+  await p.tap("#sheet-tache button[type=submit]");
+  await p.waitForSelector(".board-card:has-text('Appeler la banque')");
+
+  // ---- Une tâche ouverte : « Détails », OK enregistre
+  await p.tap(".board-card:has-text('Appeler la banque') .board-card-title");
+  await p.waitForSelector(".task-detail");
+  assert.equal(await p.locator(".mnav-t h1").innerText(), "Détails");
+  assert.equal(await visible(p, ".space-actions"), false, "boutons du bureau cachés");
+  const petitsDetail = await p.locator(".task-detail input:not([type=hidden]):not([type=checkbox]), .task-detail select, .task-detail textarea").evaluateAll((l) => l.filter((e) => e.offsetParent).map((e) => parseFloat(getComputedStyle(e).fontSize)).filter((x) => x < 16));
+  assert.deepEqual(petitsDetail, [], "champs de la tâche à 16 px au moins");
+  await p.fill("#tache-form input[name=title]", "Appeler la banque demain");
+  await p.tap(".mnav-r button[form=tache-form]");
+  await p.waitForTimeout(1200);
+  const tout = await s.api("GET", "/tasks");
+  assert.ok(JSON.stringify(tout).includes("Appeler la banque demain"), "OK enregistre le titre");
+  await tel.close();
+
+  // ---- Bureau : rien ne change (trois colonnes, pas de zones ni de « + »), et le glisser à la souris marche toujours
+  const bureau = await contexte(1280);
+  const b2 = await ouvrir(bureau, "/e/perso/tasks");
+  for (const sel of [".board-zones", ".board-sec", ".bar-seul", ".ios-head", ".board-tabs", ".board-bar"]) assert.equal(await visible(b2, sel), false, `bureau : ${sel} caché`);
+  assert.equal(await b2.locator(".board-col:visible").count(), 3);
+  assert.ok(await visible(b2, ".page-head"));
+  const cible = await b2.locator(".board-col[data-status=doing]").boundingBox();
+  const source = await b2.locator(`.board-card[data-task="${ids.semaine3}"]`).boundingBox();
+  await b2.mouse.move(source.x + 80, source.y + 20);
+  await b2.mouse.down();
+  await b2.mouse.move(source.x + 120, source.y + 60, { steps: 4 });
+  await b2.mouse.move(cible.x + cible.width / 2, cible.y + 100, { steps: 6 });
+  await b2.mouse.up();
+  await b2.waitForTimeout(1200);
+  assert.equal(await statut(ids.semaine3), "doing", "bureau : glisser à la souris");
+  await bureau.close();
+
+  assert.deepEqual(erreurs, [], "aucune erreur JavaScript");
+  console.log("taches-ios : OK");
+} finally {
+  await s.arreter();
+}

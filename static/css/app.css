@@ -12034,6 +12034,10 @@ html {
   display: contents;
 }
 
+.bar-seul {
+  display: none;
+}
+
 @media (max-width: 860px) {
   .ios-head,
   .ios-notes {
@@ -12311,6 +12315,609 @@ html {
   .fmt-bar .i {
     width: 24px;
     height: 24px;
+  }
+}
+
+/* ---------- Tâches, téléphone (lot 2 de la refonte v14) ----------
+ *
+ * templates/tasks/board.html : en-tête de verre, contrôle segmenté (la pastille
+ * glisse en ressort, verre.js), cartes par échéance, « + » rond et sa feuille,
+ * trois zones de dépôt pendant le glisser (tasks.js). Au-dessus de 860 px,
+ * rien de tout cela n'est affiché : le Kanban du bureau ne change pas. */
+.board-sec,
+.board-bar,
+.board-zones {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .board {
+    display: block;
+    font: var(--f-body);
+  }
+
+  .board-filters,
+  .board-add,
+  .board-col-head {
+    display: none;
+  }
+
+  /* Contrôle segmenté : trois segments égaux, la pastille (::before) glisse sous le libellé. */
+  .board-tabs {
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    margin: 8px 0 4px;
+    padding: 3px;
+    background: color-mix(in oklab, var(--text) 8%, transparent);
+    border-radius: 21px;
+    gap: 0;
+  }
+
+  .board-tabs::before {
+    content: "";
+    position: absolute;
+    inset: 3px auto 3px 3px; /* sa place vient de left (data-column), pas de transform : le ressort de verre.js l'anime */
+    z-index: -1;
+    width: calc((100% - 6px) / 3);
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow: 0 1px 4px -1px var(--glass-sh), 0 0 0 0.5px var(--glass-rim);
+  }
+
+  .board-tabs[data-column="doing"]::before {
+    left: calc(3px + (100% - 6px) / 3);
+  }
+
+  .board-tabs[data-column="done"]::before {
+    left: calc(3px + (100% - 6px) / 3 * 2);
+  }
+
+  .board-tabs > a {
+    height: 36px;
+    gap: 6px;
+    padding: 0 4px;
+    border-radius: 18px;
+    background: transparent;
+    box-shadow: none;
+    font: 500 14px/20px var(--font-sys);
+  }
+
+  .board-tabs > [aria-current="true"] {
+    background: transparent;
+    box-shadow: none;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .board-tabs .chip-count {
+    background: transparent;
+    color: var(--text-2);
+    font: inherit;
+    padding: 0;
+  }
+
+  .board-col {
+    gap: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .board-cards {
+    gap: 12px;
+  }
+
+  .board-sec {
+    display: block;
+    margin: 22px 0 -2px 4px;
+  }
+
+  .board-sec:first-child {
+    margin-top: 14px;
+  }
+
+  .board-sec h3 {
+    margin: 0;
+    color: var(--text);
+    font-size: 1.2em;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .board-card {
+    gap: 14px;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--group);
+    cursor: default;
+    -webkit-touch-callout: none;
+  }
+
+  .board-card + .board-card {
+    border-top: 1px solid var(--border);
+  }
+
+  .board-card .check {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin-top: 0;
+    border: 2px solid color-mix(in oklab, var(--text) 38%, transparent);
+    border-radius: 8px;
+    background: transparent;
+  }
+
+  .board-card .check[aria-checked="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .board-card-main {
+    gap: 8px;
+  }
+
+  .board-card-title {
+    font: 600 17px/22px var(--font-sys);
+  }
+
+  .board-card-meta {
+    gap: 6px;
+    color: var(--text-2);
+    font: var(--f-foot);
+    letter-spacing: 0;
+  }
+
+  .board-card-meta > span {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 13px;
+    background: color-mix(in oklab, var(--text) 7%, transparent);
+    white-space: nowrap;
+  }
+
+  .board-card-meta .board-due.is-late {
+    background: color-mix(in oklab, var(--danger) 12%, transparent);
+    color: var(--danger);
+  }
+
+  .board-card-meta .board-high {
+    color: var(--text);
+  }
+
+  .board-card-meta .space-of .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .board-bar {
+    display: block;
+    width: 30px;
+    height: 4px;
+    margin-right: 2px;
+    overflow: hidden;
+    border: 0;
+    border-radius: 2px;
+    background: color-mix(in oklab, var(--text) 18%, transparent);
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .board-bar::-webkit-progress-bar {
+    background: transparent;
+  }
+
+  .board-bar::-webkit-progress-value {
+    background: var(--accent);
+  }
+
+  .board-bar::-moz-progress-bar {
+    background: var(--accent);
+  }
+
+  /* La poignée reste pour le clavier et le lecteur d'écran : invisible tant qu'elle n'a pas le focus. */
+  .board-grip:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .board-card .pop-menu {
+    margin: 0;
+  }
+
+  .board-more {
+    margin-top: 12px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+  }
+
+  /* Pendant le glisser : la carte levée, trois zones au-dessus de la barre. */
+  .board-ghost {
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: var(--group);
+  }
+
+  .board-ghost.is-lift {
+    box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.4);
+    scale: 1.03;
+    rotate: 0deg;
+  }
+
+  .board-zones {
+    position: fixed;
+    inset: auto max(16px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(max(10px, calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px)) + 68px)
+      max(16px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    z-index: 25;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(24px);
+    visibility: hidden;
+    transition:
+      transform 420ms var(--push),
+      opacity 200ms linear,
+      visibility 0s 420ms;
+  }
+
+  .board-zones.is-on {
+    opacity: 1;
+    pointer-events: auto; /* elementFromPoint (tasks.js) ne voit pas ce qui l'ignore */
+    transform: none;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  .board-zone {
+    display: grid;
+    place-content: center;
+    min-height: 64px;
+    border-radius: 22px;
+    background-color: var(--glass-o);
+    box-shadow:
+      inset 0 0.5px 0 var(--glass-hi),
+      inset 0 0 0 0.5px var(--glass-rim);
+    font: 600 15px/20px var(--font-sys);
+    text-align: center;
+  }
+
+  .board-zone span {
+    color: var(--text-2);
+    font: 400 13px/18px var(--font-sys);
+  }
+
+  .board-zone.is-drop-target {
+    background-color: color-mix(in oklab, var(--accent) 20%, var(--glass-solid));
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+
+  /* « + » seul, à droite, au-dessus de la barre (la recherche des Notes y est à sa gauche). */
+  .bar-seul {
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+
+  .bar-seul > * {
+    pointer-events: auto;
+  }
+
+  /* Une tâche ouverte : des cartes de champs, « OK » dans l'en-tête ; les boutons et le titre du bureau sont cachés. */
+  .main:has(.task-detail) {
+    font: var(--f-body);
+  }
+
+  .task-detail {
+    gap: 12px;
+    max-width: none;
+    padding: 6px 0 calc(110px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+  }
+
+  .task-detail > .form-card {
+    border: 1px solid var(--border);
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  .task-detail .card-head {
+    padding: 16px 20px 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .task-detail .card-head h2 {
+    color: var(--text);
+    font: 700 1.2em/1.25 var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .task-detail .card-head h2::before {
+    content: none;
+  }
+
+  .task-detail .space-actions,
+  .task-detail #details-title {
+    display: none;
+  }
+
+  .task-detail .card:has(#details-title) .card-head {
+    display: none;
+  }
+
+  /* Feuille d'ajout et champs de feuille : 17 px, jamais moins de 16 (iOS zoomerait). */
+  .sheet .ios-row input,
+  .sheet .ios-row select {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: 400 17px/22px var(--font-sys);
+    text-align: right;
+  }
+
+  .sheet .ios-row input::placeholder {
+    color: var(--text-3);
+  }
+}
+
+/* ---------- Agenda, téléphone (lot 2 de la refonte v14) ----------
+ *
+ * templates/calendar/page.html : Jour (frise L–D, grille horaire, ligne de l'heure dans l'accent,
+ * événements dans la couleur de leur espace) et Mois (grille continue, barres fines sous chaque jour).
+ * « Aujourd'hui » et « + » au-dessus de la barre (.bar-cal). Au-dessus de 860 px, l'en-tête, la frise
+ * et ces boutons sont cachés : l'agenda du bureau ne change pas ; seul le Mois (adresse view=month,
+ * que seul le téléphone propose) a ses styles de base. */
+.mois-m {
+  margin-bottom: 8px;
+}
+
+.mois-t {
+  margin: 20px 4px 8px;
+  font-size: 1.2em;
+  font-weight: 700;
+}
+
+.mois-g {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.mc1 { grid-column-start: 1; }
+.mc2 { grid-column-start: 2; }
+.mc3 { grid-column-start: 3; }
+.mc4 { grid-column-start: 4; }
+.mc5 { grid-column-start: 5; }
+.mc6 { grid-column-start: 6; }
+.mc7 { grid-column-start: 7; }
+
+.md {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.mdn {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  font: 400 17px/22px var(--font-sys);
+  font-variant-numeric: tabular-nums;
+}
+
+.md.is-today .mdn {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.mbars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 80%;
+}
+
+.mb {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ev-bar);
+}
+
+[data-space="orange"] { --sc: var(--orange); }
+[data-space="blue"] { --sc: var(--blue); }
+[data-space="green"] { --sc: var(--green); }
+[data-space="violet"] { --sc: var(--violet); }
+[data-space="rose"] { --sc: var(--rose); }
+[data-space="teal"] { --sc: var(--teal); }
+[data-space="neutral"] { --sc: var(--text-2); }
+
+.mb[data-space] {
+  background: var(--sc);
+}
+
+.mois-plus {
+  display: block;
+  padding: 16px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.cal-strip,
+.bar-cal {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .cal-page .cal-head,
+  .cal-page .cal-weekend {
+    display: none;
+  }
+
+  .cal-page {
+    font: var(--f-body);
+  }
+
+  .cal-page .mnav-t span {
+    font-size: 13px;
+  }
+
+  /* La semaine n'existe pas sur téléphone : masquée le temps que verre.js ouvre le Jour. */
+  .cal-page[data-vue="semaine"] > :not(.ios-head):not(.bar-cal) {
+    visibility: hidden;
+  }
+
+  .cal-strip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    margin: 6px -4px 0;
+  }
+
+  .cal-strip a {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .cal-strip .cl {
+    color: var(--text-2);
+    font: 600 12px/16px var(--font-sys);
+  }
+
+  .cal-strip .cn {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    font: 400 20px/24px var(--font-sys);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cal-strip .is-today .cn {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .cal-strip .is-selected .cn {
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+
+  .cal-strip .is-selected.is-today .cn {
+    color: var(--on-accent);
+  }
+
+  .bar-cal {
+    justify-content: space-between;
+  }
+
+  /* Grille horaire d'une journée : sans cadre, 52 px de marge pour les heures, 60 px par heure. */
+  .cal-page .cal {
+    --gutter: 52px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .cal-page .cal-heads:not(:has(.cal-allday)) {
+    display: none;
+  }
+
+  .cal-page .cal-heads {
+    border-bottom: 0;
+  }
+
+  .cal-page .cal-dayhead {
+    padding: 8px 0 4px;
+    border-left: 0;
+  }
+
+  .cal-page .cal-dayhead > a:not(.cal-allday) {
+    display: none;
+  }
+
+  .cal-page .cal-corner,
+  .cal-page .cal-hours {
+    background: transparent;
+  }
+
+  .cal-page .cal-allday {
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: color-mix(in oklab, var(--accent) 16%, var(--bg));
+    color: var(--text);
+    font: 600 13px/18px var(--font-sys);
+  }
+
+  .cal-page .cal-col {
+    border-left: 0;
+    background-color: transparent;
+  }
+
+  .cal-page .cal-hours span {
+    color: var(--text-2);
+    font: 400 12px/1 var(--font-sys);
+  }
+
+  /* Événement : fond teinté, barre vive de 3 px à gauche, titre gras ; la couleur est celle de l'espace
+     (data-space, Perso), sinon celle de l'agenda (la teinte du cours). */
+  .cal-page .ev[data-space] {
+    --ev-bar: var(--sc);
+    --ev-bg: color-mix(in oklab, var(--sc) 30%, var(--bg));
+    --ev-fg: var(--text);
+  }
+
+  .cal-page .ev {
+    border-radius: 6px;
+    font-size: 13px;
+  }
+
+  .cal-page .ev strong {
+    font-weight: 700;
+  }
+
+  /* Des cases de moins de 44 px de large (événements simultanés) restent ouvrables : la case entière est le lien. */
+  .cal-page .cal-empty {
+    padding: 24px 0;
+  }
+
+  /* Mois : une grille continue, mois après mois. */
+  .cal-page .mois {
+    margin: 0 -4px;
+  }
+
+  .cal-page .mois-t {
+    position: static;
+  }
+
+  .cal-page .bar-cal {
+    display: flex;
   }
 }
 

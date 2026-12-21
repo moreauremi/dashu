@@ -1,6 +1,16 @@
 {% extends "layout.html" %}
 {% block title %}{{ title }} · Tâches · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone : « < », « Détails » et « OK » (enregistre, comme « Enregistrer »)
+    dans l'en-tête de verre ; le titre et les boutons du bureau sont cachés. -#}
+<div class="ios-head">
+  <header class="mnav">
+    <div class="mnav-l"><a class="gbtn glass" href="{{ back }}" data-retour aria-label="Retour aux tâches">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Détails</h1></div>
+    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="tache-form">OK</button></div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <header class="page-head">
   <div>
     <a class="back-link" href="{{ back }}">{{ crate::assets::icon("arrow-left")|safe }}Tâches</a>
@@ -17,7 +27,7 @@
       <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ error }}</span></p>
       {% endif %}
 
-      <form class="stack" method="post" action="/tasks/{{ id }}">
+      <form id="tache-form" class="stack" method="post" action="/tasks/{{ id }}">
         <label class="field">
           <span class="field-label">Titre</span>
           <input type="text" name="title" value="{{ title }}" maxlength="200" required autocomplete="off">
