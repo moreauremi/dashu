@@ -11,7 +11,8 @@
         construction. -#}
     <div>
       <p class="dash-eyebrow"><span data-greeting>{{ greeting }}</span> · {{ shell.active.name }}</p>
-      <h1 class="cap-first">{{ date }}</h1>
+      {#- Téléphone : « Accueil » fait le grand titre, la date passe dessous (app.css, « Accueil sur téléphone »). -#}
+      <h1 class="cap-first"><span class="dash-ios-title">Accueil </span><span class="dash-date">{{ date }}</span></h1>
     </div>
     <div class="dash-head-end">
       {#- L'heure est rendue par le serveur puis tenue à jour par app.js. -#}

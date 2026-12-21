@@ -73,10 +73,12 @@
     syncCatalog();
   }
 
-  /** Recharge le contenu d'un widget à sa nouvelle taille. */
+  /** Recharge le contenu d'un widget à sa nouvelle taille. `source` : sans lui, htmx lance chaque requête
+   *  depuis <body> et n'en garde que la première et la dernière quand on en envoie plusieurs d'un coup. */
   function reloadBody(widget) {
     const kind = widget.dataset.kind;
     htmx.ajax("GET", `/widgets/${kind}?w=${widget.dataset.w}&h=${widget.dataset.h}`, {
+      source: `#w-${kind}`,
       target: `#w-${kind}`,
       swap: "outerHTML",
     });
@@ -109,6 +111,13 @@
 
   function setEditing(on) {
     dash()?.classList.toggle("editing", on);
+    // Téléphone : hors du mode, les widgets sont des listes à hauteur libre ; dans le mode, des cases de la
+    // grille. À l'entrée, ce qui dépasse de sa case est retiré (fit) ; à la sortie, chacun recharge sa liste
+    // entière (app.css, « Accueil sur téléphone »).
+    if (window.matchMedia("(max-width: 860px)").matches) {
+      if (on) for (const body of document.querySelectorAll(".dw .widget-body:not(.widget-cal)")) body.hasAttribute("hx-get") || fit(body);
+      else widgets().forEach(reloadBody);
+    }
     status("");
     if (on) $('[data-dw="move"]', grid())?.focus();
     else $("[data-dash-edit]")?.focus();
