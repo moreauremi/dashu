@@ -50,7 +50,8 @@ pub const ALL: [Tab; 8] = [
         key: "calendar",
         label: "Agenda",
         icon: "calendar",
-        href: "/calendar",
+        // Le téléphone n'a pas de vue Semaine : l'onglet mène droit au Jour.
+        href: "/calendar?view=day",
     },
     Tab {
         key: "new-note",
@@ -82,6 +83,11 @@ const DEFAULT: [&str; MAX] = ["dashboard", "notes", "calendar", "search"];
 /// Le raccourci mène à la page ouverte (gabarit `_tabbar.html`).
 pub fn is_current(key: &str, nav: &str) -> bool {
     key == nav
+}
+
+/// « Plus » s'allume sur sa page, et sur celles qui n'ont pas leur raccourci : c'est par lui qu'on y va.
+pub fn plus_is_current(tabs: &[&Tab], nav: &str) -> bool {
+    !nav.is_empty() && !tabs.iter().any(|tab| is_current(tab.key, nav))
 }
 
 pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
