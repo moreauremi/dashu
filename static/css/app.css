@@ -11490,7 +11490,7 @@ html {
     display: block;
   }
 
-  .page-head,
+  .main:has(.ios-head) .page-head,
   .desk-list,
   .ios-hide,
   .main:has(.ios-head) > .space-kicker {
