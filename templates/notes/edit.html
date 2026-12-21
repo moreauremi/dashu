@@ -6,10 +6,10 @@
     cachée, barre de mise en forme au-dessus du clavier) ; une note vide
     s'ouvre en édition. Sur ordinateur, l'éditeur ignore ce réglage. -#}
 <div class="editor-page" data-mode="{% if title.is_empty() && body_md.trim().is_empty() %}edition{% else %}lecture{% endif %}">
-  <header class="editor-head">
+  <header class="editor-head mnav">
     {#- Retour à la page d'où l'on a ouvert la note (paramètre « depuis »,
         posé par app.js), sinon à la liste. -#}
-    <a class="icon-btn" href="{{ back }}" data-retour aria-label="Retour : {{ back_label }}" title="Retour : {{ back_label }}">{{ crate::assets::icon("arrow-left")|safe }}<span class="ios-seul">{{ crate::assets::icon("chevron-left")|safe }}{{ back_label }}</span></a>
+    <a class="icon-btn gbtn glass" href="{{ back }}" data-retour aria-label="Retour : {{ back_label }}" title="Retour : {{ back_label }}">{{ crate::assets::icon("arrow-left")|safe }}<span class="ios-seul">{{ crate::assets::icon("chevron-left")|safe }}<span class="ios-seul-t">{{ back_label }}</span></span></a>
     {#- Ouverte depuis Perso, la note garde son espace : on le rappelle. -#}
     {% if let Some(space) = space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
     {% if let Some(a) = auteur %}{% include "notes/_auteur.html" %}{% endif %}
@@ -17,11 +17,12 @@
     {#- Les autres personnes sur la note, en direct (frontend/editor/live.js). -#}
     <span id="live-peers" class="live-peers" role="group" hidden></span>
 
-    {#- Téléphone : Modifier / OK et « … » (feuille d'actions, plus bas) à la
-        place des icônes du bureau. -#}
+    {#- Téléphone : partager, Modifier / OK et « … » (feuille d'actions, plus
+        bas), boutons ronds de verre, à la place des icônes du bureau. -#}
     <div class="ios-nav">
-      <button class="ios-nav-btn ios-nav-fort" type="button" data-edit-toggle>Modifier</button>
-      <button class="ios-nav-btn ios-nav-icone" type="button" data-sheet-open="sheet-note" aria-haspopup="dialog" aria-label="Actions de la note">{{ crate::assets::icon("more")|safe }}</button>
+      <button class="gbtn glass" type="button" data-share hidden aria-label="Partager">{{ crate::assets::icon("upload")|safe }}</button>
+      <button class="gbtn gbtn-txt glass ios-nav-fort" type="button" data-edit-toggle>Modifier</button>
+      <button class="gbtn glass ios-nav-icone" type="button" data-sheet-open="sheet-note" aria-haspopup="dialog" aria-label="Actions de la note">{{ crate::assets::icon("more")|safe }}</button>
     </div>
 
     <div class="editor-actions">

@@ -1,0 +1,8 @@
+{#- Pastille de l'espace actif (en-tête de verre .mnav, à droite) : elle ouvre la
+    feuille des espaces (layout.html) ; au défilement elle se replie en rond
+    (verre.js). Pas de pastille dans Réglages ni dans Plus : l'espace n'y compte pas. -#}
+{% if !shell.is_settings() && shell.nav != "plus" %}
+<button class="gbtn glass pastille" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog" aria-label="Espace {{ shell.active.name }} : changer d'espace">
+  <i class="dot" data-accent="{{ shell.active.color }}" aria-hidden="true"></i><span class="lbl">{{ shell.active.name }}</span>{{ crate::assets::icon("chevron-down")|safe }}
+</button>
+{% endif %}

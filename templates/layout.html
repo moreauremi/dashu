@@ -179,6 +179,11 @@
   {% let tab_current = shell.nav %}
   {% let tab_oob = false %}
   {% include "_tabbar.html" %}
+  {#- Barre repliée (défilement de Notes, verre.js) : un rond pour l'onglet actif, un rond pour la loupe. -#}
+  <div class="minibar">
+    <button class="gbtn glass" type="button" data-mb="tab" aria-label="Déplier la barre d'onglets"></button>
+    <button class="gbtn glass" type="button" data-mb="search" aria-label="Rechercher">{{ crate::assets::icon("search")|safe }}</button>
+  </div>
 
   {#- Feuille des espaces (téléphone) : la pastille du haut et la ligne
       « Espace actif » de la page Plus l'ouvrent (app.js, « Feuilles »). Chaque

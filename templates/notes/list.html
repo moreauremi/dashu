@@ -1,22 +1,22 @@
 {% extends "layout.html" %}
 {% block title %}Notes · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-{#- Téléphone (moins de 861 px) : grand titre, « < » quand la page est empilée
-    (un dossier ouvert, la page Dossiers) et « + » ; l'en-tête du bureau est
-    caché. La recherche et les filtres sont les mêmes. Style : « Interface du
-    téléphone » (app.css). -#}
+{#- Téléphone (moins de 861 px) : en-tête de verre (« < » dans un dossier, le
+    titre au centre, la pastille de l'espace), puis la recherche en capsule et
+    le « + » rond en bas (plus bas). L'en-tête du bureau est caché. Style :
+    « Interface du téléphone » (app.css). -#}
 <div class="ios-head">
-  {% if dossiers %}
-  <a class="ios-back" href="/notes">{{ crate::assets::icon("chevron-left")|safe }}<span>Notes</span></a>
-  <h1 class="ios-title">Dossiers</h1>
-  {% else if let Some((label, _)) = folder %}
-  <a class="ios-back" href="/notes">{{ crate::assets::icon("chevron-left")|safe }}<span>Notes</span></a>
-  <div class="ios-titre-ligne"><h1 class="ios-title">{{ label }}</h1>
-  {% include "notes/_ios_plus.html" %}</div>
-  {% else %}
-  <div class="ios-titre-ligne"><h1 class="ios-title">Notes</h1>
-  {% include "notes/_ios_plus.html" %}</div>
-  {% endif %}
+  <header class="mnav" data-mini>
+    <div class="mnav-l">
+      {% if dossiers || folder.is_some() %}<a class="gbtn glass" href="/notes" aria-label="Retour aux notes">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
+    </div>
+    <div class="mnav-t" data-fixe>
+      <b>{% if dossiers %}Dossiers{% else if let Some((label, _)) = folder %}{{ label }}{% else %}Notes{% endif %}</b>
+      {% if !dossiers && ios_count > 0 %}<span>{{ ios_count }}{% if ios_cut %}+{% endif %} note{% if ios_count > 1 %}s{% endif %}</span>{% endif %}
+    </div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
 </div>
 <header class="page-head">
   {#- Dossier ouvert (?dossier=N) : son chemin, un retour à toutes les notes
@@ -52,7 +52,8 @@
 
 {#- Recherche au fil de la frappe : htmx redemande la page et n'en garde que
     #note-results (hx-select). Sans JavaScript, Entrée envoie le formulaire. -#}
-<form class="searchbar{% if dossiers %} ios-hide{% endif %}" action="/notes" method="get" role="search">
+<div class="bar-search">
+<form class="searchbar sc glass{% if dossiers %} ios-hide{% endif %}" action="/notes" method="get" role="search">
   {{ crate::assets::icon("search")|safe }}
   <input type="search" name="q" value="{{ q }}" autocomplete="off"
          placeholder="{% if overview && !only %}Rechercher dans tous les espaces{% else %}Rechercher dans {{ shell.active.name }}{% endif %}" aria-label="Rechercher dans les notes"
@@ -62,6 +63,8 @@
   {% if only %}<input type="hidden" name="seul" value="1">{% endif %}
   {% if let Some(id) = dossier %}<input type="hidden" name="dossier" value="{{ id }}">{% endif %}
 </form>
+{% include "notes/_ios_plus.html" %}
+</div>
 
 <div id="note-results">
   {#- Perso montre les notes de tous les espaces ; ce filtre ne garde que les siennes. -#}
@@ -147,7 +150,8 @@
     <div class="ios-list">
       {% for n in section.notes %}
       <a class="ios-row ios-note" href="/notes/{{ n.id }}"><span class="ios-t"><span class="ios-n">{{ n.title_html|safe }}</span>
-        <span class="ios-s">{% if let Some(space) = n.space %}<i class="dot" data-accent="{{ space.color }}" aria-hidden="true"></i><span class="sr-only">{{ space.name }} : </span>{% endif %}<span class="ios-d">{{ n.updated }}</span> {{ n.excerpt_html|safe }}</span></span></a>
+        <span class="ios-s">{{ n.excerpt_html|safe }}</span>
+        <span class="ios-m">{% if let Some(space) = n.space %}<i class="dot" data-accent="{{ space.color }}" aria-hidden="true"></i>{{ space.name }} · {% endif %}<span class="ios-d">{{ n.updated }}</span></span></span></a>
       {% endfor %}
     </div>
     {% endfor %}

@@ -1,5 +1,6 @@
 import { tirerDeclenche, tirerPas } from "./tirer.js";
 import { urlPrechargeable } from "./precharge.js";
+import { initVerre } from "./verre.js";
 
 // Comportements communs à toutes les pages de dashu.
 //
@@ -67,6 +68,7 @@ import { urlPrechargeable } from "./precharge.js";
       else delete document.documentElement.dataset.theme;
     }
     syncThemeColor();
+    initVerre();
 
     // Feuille « … » d'une note : « Partager » n'existe que si le navigateur
     // a la feuille de partage du système (iPhone).
@@ -2114,8 +2116,8 @@ import { urlPrechargeable } from "./precharge.js";
       title: "Tes espaces",
       text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche le nom de l'espace, en haut à droite," : "Clique sur un nom"} pour en changer.`,
       find: () => {
-        const pill = $("[data-sheet-open='sheet-espaces']");
-        if (onScreen(pill)) return { el: pill };
+        const pill = $$("[data-sheet-open='sheet-espaces']").find(onScreen);
+        if (pill) return { el: pill };
         return { el: onScreen($("[data-island]")) ? $("[data-island]") : null };
       },
     },

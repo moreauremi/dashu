@@ -1176,6 +1176,40 @@ html {
   animation-timing-function: var(--ease);
 }
 
+/* Téléphone : un changement de page est immédiat (changement d'onglet : pas de
+   fondu, 20 ms) ; une page ouverte par un lien glisse par-dessus l'ancienne, qui
+   recule d'un tiers en s'assombrissant (420 ms, valeurs d'iOS). verre.js pose
+   data-nav (« tab » ou « empile ») juste avant chaque transition : la valeur
+   d'une transition ne survit pas à la suivante. */
+@media (max-width: 860px) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 20ms;
+    animation-timing-function: linear;
+  }
+
+  :root[data-nav="empile"]::view-transition-old(root) {
+    animation: vt-dessous var(--push-t) var(--push) both;
+  }
+
+  :root[data-nav="empile"]::view-transition-new(root) {
+    animation: vt-dessus var(--push-t) var(--push) both;
+    box-shadow: -12px 0 28px -10px rgb(0 0 0 / 0.28);
+  }}
+
+@keyframes vt-dessus {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes vt-dessous {
+  to {
+    filter: brightness(0.88);
+    transform: translateX(-30%);
+  }
+}
+
 .frag-error {
   padding: 8px 16px;
   color: var(--danger);
@@ -8236,115 +8270,235 @@ ol.setup-hint {
   background: var(--surface);
 }
 
-/* ---------- Interface du téléphone (style iOS) ----------
+/* ---------- Interface du téléphone (style iOS, maquette v14) ----------
  *
- * Composants communs des pages du téléphone (refonte par étapes, décision du
- * 21 décembre 2026) : en-tête avec grand titre (et « < » quand la page est
- * empilée), liste groupée, feuille d'actions. Barres et feuilles opaques : pas
- * de verre. Cibles de 44 px au moins. Les composants n'existent que dans les
- * pages qui les emploient ; la coque (barre du bas, pastille) est dans la
- * section 12, sous 861 px.
+ * Composants communs des pages du téléphone (refonte par lots, décision du
+ * 21 décembre 2026) : en-tête en verre (boutons ronds de 44, titre centré au
+ * défilement), liste groupée en cartes, capsule de recherche, barre d'onglets
+ * flottante, feuilles. Définis une seule fois ici ; les pages n'ajoutent que
+ * leur mise en place. Cibles de 44 px au moins.
  *
- * Gabarits : _ios_en_tete.html (en-tête), _ios_ligne.html (ligne de lien),
- * plus.html (liste groupée en entier). La feuille est un <dialog class="sheet">
- * ouvert par [data-sheet-open="id"] et fermé par [data-sheet-close] (app.js,
- * « Feuilles ») ; ses groupes sont des .sheet-group de lignes .ios-row, le
- * dernier porte le bouton « Fermer » ou « Annuler » (.sheet-cancel). Voir
- * layout.html (feuille des espaces) et le guide de style. */
+ * Verre : un voile et le flou natif de Safari (backdrop-filter), jamais sur ce
+ * qui défile ni sur ce qui change de forme pendant un mouvement ; les feuilles
+ * n'ont pas de flou (voile opaque à 94 %). Transparence réduite ou contraste
+ * renforcé : voile plein, sans flou. Rien ne copie une signature d'Apple :
+ * l'accent de la page est l'unique couleur d'action, les couleurs vives sont
+ * celles des espaces (règle de la maquette v11).
+ *
+ * Police : celle du système, en Dynamic Type (WebKit : « font: -apple-system-body »,
+ * suit le réglage de l'iPhone) ; ailleurs, les tailles du cran « Petit »
+ * mesuré sur l'iPhone de Rémi (corps 15, secondaire 13). Les titres de
+ * section se déduisent du corps (1,2 em) : WebKit n'a pas de mot-clé pour eux.
+ *
+ * Mouvement : les valeurs d'iOS, mesurées sur la maquette (v12 à v14). Pile et
+ * feuilles : 420 ms, cubic-bezier(0.2, 0.9, 0.1, 1), départ sans délai ; verre
+ * qui change de forme : 360 ms, cubic-bezier(0.32, 0.72, 0, 1) (verre.js) ;
+ * changement d'onglet : instantané. Aucun écouteur de défilement : une
+ * sentinelle et un IntersectionObserver (verre.js).
+ *
+ * Gabarits : _ios_en_tete.html, _ios_ligne.html, _pastille_espace.html,
+ * plus.html. La feuille est un <dialog class="sheet"> ouvert par
+ * [data-sheet-open="id"] et fermé par [data-sheet-close] (app.js, « Feuilles »). */
+
+:root {
+  --font-sys: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --f-body: 400 15px/20px var(--font-sys);
+  --f-head: 600 15px/20px var(--font-sys);
+  --f-sub: 400 13px/18px var(--font-sys);
+  --f-foot: 400 12px/16px var(--font-sys);
+
+  --glass: light-dark(rgb(255 255 255 / 0.72), rgb(46 46 46 / 0.68));
+  --glass-o: light-dark(rgb(255 255 255 / 0.94), rgb(42 42 42 / 0.94));
+  --glass-solid: light-dark(#ffffff, #2c2c2c);
+  --glass-hi: light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.2));
+  --glass-rim: light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.12));
+  --glass-sh: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.55));
+  --pill: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
+  --press: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.11));
+  --chev: light-dark(#b9b6ae, #5a5a60);
+  --push: cubic-bezier(0.2, 0.9, 0.1, 1);
+  --push-t: 420ms;
+  --morph: cubic-bezier(0.32, 0.72, 0, 1);
+  --morph-t: 360ms;
+  --bounce: cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+
+@supports (font: -apple-system-body) {
+  :root {
+    --f-body: -apple-system-body;
+    --f-head: -apple-system-headline;
+    --f-sub: -apple-system-subheadline;
+    --f-foot: -apple-system-footnote;
+  }}
+
+/* Accent sur du verre : un peu plus soutenu que l'accent, pour rester lisible sur un fond chargé. */
+:root,
+[data-accent] {
+  --accent-g: color-mix(in oklab, var(--accent) 80%, var(--text));
+}
+
+@media (max-width: 860px) {
+  .glass {
+    background-color: var(--glass);
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0) 55%);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    box-shadow:
+      inset 0 0.5px 0 var(--glass-hi),
+      inset 0 0 0 0.5px var(--glass-rim),
+      0 3px 10px -5px var(--glass-sh);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass: var(--glass-solid);
+    --glass-o: var(--glass-solid);
+  }
+
+  .glass,
+  .sheet-group {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-image: none;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }}
+
+.ios-page,
+.ios-notes {
+  font: var(--f-body);
+}
 
 .ios-page {
   max-width: 560px;
 }
 
-/* En-tête : « < Retour » (si la page est empilée), puis le grand titre. */
-.ios-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 44px;
-  height: 44px;
-  margin: 0 0 0 -8px;
-  padding: 0 8px 0 2px;
-  border-radius: var(--radius);
-  color: var(--accent);
-  font: 400 17px/22px var(--font-ui);
-  text-decoration: none;
-}
+@media (max-width: 860px) {
+  /* Bouton rond de verre (44) : « < », partage, « … » ; avec du texte : capsule ;
+     « prom » : l'action principale, sur l'accent. */
+  .gbtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 22px;
+    color: var(--text);
+    font: 600 17px/22px var(--font-sys);
+    text-decoration: none;
+    pointer-events: auto;
+    cursor: pointer;
+    transition:
+      transform 400ms var(--bounce),
+      background-color 250ms;
+  }
 
-.ios-back .i {
-  width: 24px;
-  height: 24px;
-}
+  .gbtn .i {
+    width: 22px;
+    height: 22px;
+    stroke-width: 2.2;
+  }
 
-.ios-back:active {
-  background: color-mix(in oklab, var(--text) 6%, transparent);
-}
+  .gbtn-txt {
+    padding: 0 17px;
+  }
 
-.ios-title {
-  margin: 0;
-  padding: 2px 0 10px;
-  font: 700 34px/41px var(--font-ui);
-  letter-spacing: -0.02em;
+  .gbtn:active {
+    background-color: var(--glass-solid);
+    transform: scale(0.92);
+    transition:
+      transform 80ms ease-out,
+      background-color 80ms;
+  }
+
+  .gbtn-prom,
+  .gbtn-prom:active {
+    background: var(--accent);
+    background-image: none;
+    box-shadow: 0 6px 16px -8px var(--accent);
+    color: var(--on-accent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .gbtn-prom:active {
+    filter: brightness(0.9);
+  }
 }
 
 /* Liste groupée : un bloc arrondi de lignes, séparées par un filet. */
 .ios-list {
-  margin: 0 0 4px;
+  margin: 0;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 25px;
   background: var(--group);
 }
 
+.ios-list + .ios-list {
+  margin-top: 35px;
+}
+
 .ios-label {
-  margin: 24px 16px 7px;
-  color: var(--text-2);
-  font: 400 13px/18px var(--font-ui);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  margin: 28px 0 12px 4px;
+  color: var(--text);
+  font-size: 1.2em;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.25;
+  text-transform: none;
 }
 
 .ios-label:first-child {
   margin-top: 4px;
 }
 
+.ios-label + .ios-list {
+  margin-top: 0;
+}
+
 .ios-foot {
-  margin: 6px 16px 0;
+  margin: 8px 20px 0;
   color: var(--text-2);
-  font: 400 13px/18px var(--font-ui);
+  font: var(--f-sub);
 }
 
 .ios-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 13px;
   width: 100%;
-  min-height: 48px;
-  padding: 6px 14px;
+  min-height: 50px;
+  padding: 0 20px;
   border: 0;
   background: transparent;
   color: var(--text);
-  font: 400 17px/22px var(--font-ui);
+  font: var(--f-body);
   text-align: left;
   text-decoration: none;
   cursor: pointer;
+  transition: background-color 250ms var(--ease);
 }
 
 .ios-list > .ios-row + .ios-row::before {
   content: "";
   position: absolute;
-  inset: 0 0 auto 14px;
-  height: 1px;
+  inset: 0 20px auto;
+  height: 0.7px;
   background: var(--border);
 }
 
 .ios-list > .ios-row.has-icon + .ios-row::before {
-  left: 54px;
+  left: 58px;
 }
 
 .ios-row:active {
-  background: var(--surface);
+  background: var(--press);
+  transition: none;
 }
 
 /* Icône de tête (24 px, monochrome) et flèche ou coche de fin. */
@@ -8355,21 +8509,19 @@ ol.setup-hint {
 }
 
 .ios-row > .i:last-child:not(:first-child) {
-  width: 16px;
-  height: 16px;
-  color: var(--text-3);
-  stroke-width: 2.2;
+  width: 22px;
+  height: 22px;
+  margin-right: -5px;
+  color: var(--chev);
+  stroke-width: 2.6;
 }
 
-.ios-row.has-icon > .i:first-child {
-  margin-right: 4px;
-}
-
-/* Pastille de l'espace : ronde, comme dans la barre du haut. */
+/* Pastille de l'espace : ronde, couleur de l'espace (jetons existants). */
 .ios-row > .dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
+  background: var(--accent);
 }
 
 .ios-t {
@@ -8386,13 +8538,12 @@ ol.setup-hint {
 }
 
 .ios-n {
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .ios-s {
   color: var(--text-2);
-  font-size: 15px;
-  line-height: 20px;
+  font: var(--f-sub);
 }
 
 .ios-danger .ios-n {
@@ -8400,26 +8551,58 @@ ol.setup-hint {
 }
 
 .ios-account {
-  min-height: 64px;
+  min-height: 72px;
 }
 
 .ios-account .avatar {
-  width: 44px;
-  height: 44px;
-  font-size: 15px;
+  width: 48px;
+  height: 48px;
+  font-size: 17px;
 }
 
 .ios-out {
-  margin-top: 22px;
+  margin-top: 35px;
 }
 
 .ios-row:focus-visible {
   outline-offset: -2px;
 }
 
+/* En-tête d'une page empilée qui n'a pas encore le verre (lots suivants) : « < Retour », puis le grand titre. */
+.ios-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  height: 44px;
+  margin: 0 0 0 -8px;
+  padding: 0 8px 0 2px;
+  border-radius: var(--radius);
+  color: var(--accent);
+  font: 400 17px/22px var(--font-sys);
+  text-decoration: none;
+}
+
+.ios-back .i {
+  width: 24px;
+  height: 24px;
+}
+
+.ios-back:active {
+  background: var(--press);
+}
+
+.ios-title {
+  margin: 0;
+  padding: 2px 0 10px;
+  font: 700 32px/38px var(--font-sys);
+  letter-spacing: 0;
+}
+
 /* Feuille d'actions : monte du bas de l'écran, sur un voile. <dialog> modal :
    le focus reste dedans, Échap la ferme, le reste de la page est inerte.
-   Largeur et hauteur divisées par --zoom (zoom de l'interface, section 3). */
+   Pas de flou animé : un voile opaque à 94 %. Largeur et hauteur divisées par
+   --zoom (zoom de l'interface, section 3). */
 .sheet {
   box-sizing: border-box;
   inset: auto 0 0;
@@ -8427,17 +8610,18 @@ ol.setup-hint {
   max-width: none;
   max-height: calc(86dvh / var(--zoom, 1));
   margin: 0;
-  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+  padding: 8px 10px calc(8px + max(10px, env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;
   background: transparent;
   color: var(--text);
+  font: var(--f-body);
   transform: translateY(105%);
   transition:
-    transform 340ms var(--ease),
-    overlay 340ms allow-discrete,
-    display 340ms allow-discrete;
+    transform var(--push-t) var(--push),
+    overlay var(--push-t) allow-discrete,
+    display var(--push-t) allow-discrete;
 }
 
 .sheet[open] {
@@ -8449,12 +8633,12 @@ ol.setup-hint {
 }
 
 .sheet::backdrop {
-  background: rgb(0 0 0 / 0.42);
+  background: rgb(0 0 0 / 0.4);
   opacity: 0;
   transition:
-    opacity 250ms var(--ease),
-    overlay 250ms allow-discrete,
-    display 250ms allow-discrete;
+    opacity 300ms linear,
+    overlay 300ms allow-discrete,
+    display 300ms allow-discrete;
 }
 
 .sheet[open]::backdrop {
@@ -8473,32 +8657,34 @@ ol.setup-hint {
 .sheet-group {
   margin-bottom: 8px;
   overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--elev);
+  border-radius: 30px;
+  background-color: var(--glass-o);
+  box-shadow:
+    inset 0 0.5px 0 var(--glass-hi),
+    inset 0 0 0 0.5px var(--glass-rim);
 }
 
 .sheet-group > * + * {
-  border-top: 1px solid var(--border);
+  border-top: 0.5px solid var(--glass-rim);
 }
 
 .sheet-head {
-  padding: 12px 16px 8px;
+  padding: 16px 18px 10px;
   color: var(--text-2);
-  font: 400 13px/18px var(--font-ui);
+  font: var(--f-sub);
   text-align: center;
 }
 
 .sheet-head b {
   display: block;
   color: var(--text);
-  font-size: 15px;
-  font-weight: 600;
+  font: 600 17px/22px var(--font-sys);
 }
 
 .sheet .ios-row {
   min-height: 56px;
-  padding-left: 16px;
+  padding-left: 20px;
+  font-size: 17px;
 }
 
 .sheet .ios-row[aria-current] > .i:last-child {
@@ -8527,6 +8713,421 @@ ol.setup-hint {
 .app[data-motion="reduced"] .sheet,
 .app[data-motion="reduced"] .sheet::backdrop {
   transition: none;
+}
+
+/* Coque du téléphone (moins de 861 px) : en-tête, barre d'onglets, barre repliée. */
+@media (max-width: 860px) {
+  /* En-tête de verre, posé sur la page (elle défile dessous). Chaque page qui
+     l'emploie porte son .mnav ; le .topbar opaque des pages pas encore
+     refaites disparaît quand il est là. À gauche : retour ; au centre : le
+     titre (toujours là, ou après le défilement avec data-sc posé par verre.js) ;
+     à droite : les actions. */
+  .app:has(.mnav) > .topbar,
+  .app:has(.mnav) > .main > .space-kicker {
+    display: none;
+  }
+
+  .main:has(.mnav) {
+    padding-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 60px);
+  }
+
+  .mnav {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 25;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    height: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 52px);
+    padding: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 1px) max(16px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) 0
+      max(16px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    pointer-events: none;
+  }
+
+  /* Le fond reprend le fil de la page sous les boutons dès qu'elle a défilé. */
+  .mnav::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -24px;
+    background: linear-gradient(var(--bg) calc(100% - 24px), transparent);
+    opacity: 0;
+    transition: opacity 200ms linear;
+  }
+
+  .mnav[data-sc]::before {
+    opacity: 1;
+  }
+
+  .mnav > * {
+    position: relative;
+  }
+
+  .mnav-l,
+  .mnav-r {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .mnav-t {
+    position: absolute;
+    top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 3px);
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 200px;
+    opacity: 0;
+    transform: translateX(-50%);
+    text-align: center;
+    white-space: nowrap;
+    pointer-events: none;
+    transition: opacity 200ms linear;
+  }
+
+  .mnav-t b,
+  .mnav-t span {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mnav-t b {
+    font: 700 15px/20px var(--font-sys);
+  }
+
+  .mnav-t span {
+    color: var(--text-2);
+    font: 400 15px/21px var(--font-sys);
+  }
+
+  .mnav-t b:only-child {
+    margin-top: 10px;
+    font: 600 17px/22px var(--font-sys);
+  }
+
+  .mnav-t[data-fixe],
+  .mnav[data-sc] .mnav-t {
+    opacity: 1;
+  }
+
+  /* Sentinelle : 1 px au haut de la page ; quand elle sort de l'écran, la page a défilé. */
+  .mnav-s {
+    position: absolute;
+    top: 36px;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  .main:has(.mnav) {
+    position: relative;
+  }
+
+  /* Pastille d'espace : capsule de verre ; au défilement elle se replie en
+     rond (clip-path animé par verre.js, 360 ms). L'état final est ici, le
+     mouvement va de l'ancienne forme à la nouvelle. */
+  .pastille {
+    gap: 0;
+    padding: 0 14px;
+    font: 600 15px/20px var(--font-sys);
+    overflow: hidden;
+    justify-content: flex-start;
+  }
+
+  .pastille .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .pastille .lbl {
+    display: inline-block;
+    margin: 0 8px;
+    transform-origin: left center;
+    white-space: nowrap;
+  }
+
+  .pastille .i {
+    width: 16px;
+    height: 16px;
+    margin-left: 4px;
+    color: var(--text-2);
+  }
+
+  .mnav[data-sc] .pastille {
+    width: 44px;
+  }
+
+  .mnav[data-sc] .pastille .lbl,
+  .mnav[data-sc] .pastille .i {
+    opacity: 0;
+  }
+
+  .mnav[data-sc] .pastille .dot {
+    transform: translateX(3px);
+  }
+
+  /* Pendant le mouvement, l'élément garde sa largeur pleine (rognée par le clip-path). */
+  .pastille.mph {
+    width: max-content !important;
+  }
+
+  .mnav .glass {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  /* Barre d'onglets : capsule flottante de verre, pastille en ressort sous
+     l'onglet actif (verre.js l'anime d'un onglet à l'autre ; ici, sa place
+     finale). Le changement d'onglet lui-même est instantané. */
+  .tabbar {
+    --n: 5;
+    position: fixed;
+    inset: auto max(21px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) max(10px, calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px))
+      max(21px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    z-index: 20;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    height: 60px;
+    padding: 3px;
+    border-radius: 30px;
+    view-transition-name: tabbar;
+  }
+
+  .tabbar[data-n="2"] { --n: 2; }
+  .tabbar[data-n="3"] { --n: 3; }
+  .tabbar[data-n="4"] { --n: 4; }
+
+  .pill {
+    position: absolute;
+    inset: 3px auto 3px 3px;
+    width: calc((100% - 6px) / var(--n));
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .pill i {
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--pill);
+    box-shadow: inset 0 0.5px 0 var(--glass-hi);
+    transition: transform 400ms var(--bounce);
+  }
+
+  .tabbar.press .pill i {
+    transform: scale(1.12);
+  }
+
+  .tabbar:has(.tab[aria-current]) .pill {
+    opacity: 1;
+  }
+
+  .tabbar:has(.tab:nth-child(2)[aria-current]) .pill { transform: translateX(100%); }
+  .tabbar:has(.tab:nth-child(3)[aria-current]) .pill { transform: translateX(200%); }
+  .tabbar:has(.tab:nth-child(4)[aria-current]) .pill { transform: translateX(300%); }
+  .tabbar:has(.tab:nth-child(5)[aria-current]) .pill { transform: translateX(400%); }
+
+  .tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: 600 11px/13px var(--font-sys);
+    text-decoration: none;
+  }
+
+  .tab .ico {
+    display: grid;
+  }
+
+  .tab .i {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tab .lb {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tab[aria-current="page"] {
+    color: var(--accent-g);
+  }
+
+  .tab[aria-current="page"] .i {
+    stroke-width: 2.1;
+  }
+
+  /* Barre repliée (défilement) : un rond pour l'onglet actif, un rond pour la
+     loupe. La capsule se resserre vers le rond de gauche (verre.js). */
+  .tabbar.mini {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: visibility 0s 360ms;
+  }
+
+  .minibar {
+    position: fixed;
+    inset: auto max(28px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) max(10px, calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px))
+      max(28px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    z-index: 20;
+    display: flex;
+    justify-content: space-between;
+    height: 48px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: visibility 0s 360ms;
+  }
+
+  .tabbar.mini + .minibar {
+    opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
+  }
+
+  .minibar .gbtn {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+  }
+
+  .minibar .gbtn .i {
+    width: 24px;
+  }
+
+  .tabbar.mini + .minibar [data-mb="tab"] {
+    color: var(--accent-g);
+  }
+
+  /* Recherche au pouce : la capsule (le formulaire de la page) et le « + » rond
+     au-dessus de la barre d'onglets ; repliées avec elle. */
+  .bar-search {
+    position: fixed;
+    inset: auto max(28px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(max(10px, calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px)) + 68px)
+      max(27px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    z-index: 19;
+    display: flex;
+    gap: 12px;
+    height: 48px;
+    transition:
+      transform 420ms var(--push),
+      opacity 150ms linear 300ms,
+      visibility 0s 450ms;
+  }
+
+  .app.mini .bar-search {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* La recherche prend le clavier : la barre d'onglets descend, la capsule prend sa place. */
+  .app:has(.bar-search input:focus) > .tabbar {
+    transform: translateY(calc(100% + 40px));
+  }
+
+  .app:has(.bar-search input:focus) .bar-search {
+    transform: translateY(68px);
+  }
+
+  .tabbar {
+    transition: transform 420ms var(--push);
+  }
+
+  .sc {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
+    height: 48px;
+    margin: 0;
+    padding: 0 18px 0 16px;
+    border-radius: 24px;
+    color: var(--text);
+  }
+
+  .sc .i {
+    width: 20px;
+    height: 20px;
+    color: var(--text);
+    stroke-width: 2.6;
+  }
+
+  .sc:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .sc input[type="search"] {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text);
+    font: 400 17px/22px var(--font-sys);
+    outline: 0;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .sc input[type="search"]::placeholder {
+    color: var(--text-2);
+    opacity: 1;
+  }
+
+  .sc input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  /* Le formulaire de recherche du bureau devient la capsule : l'icône est dans le flux. */
+  .sc > .i {
+    position: static;
+    flex: none;
+  }
+
+  .gbtn-big {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    flex: none;
+  }
+
+  .gbtn-big .i {
+    width: 24px;
+    height: 24px;
+    color: var(--accent-g);
+  }
+
+  /* L'éditeur garde tout l'écran : sa barre a ses propres boutons. */
+  .app:has(.editor-page[data-mode="edition"]) > :is(.tabbar, .minibar) {
+    visibility: hidden;
+    transform: translateY(calc(100% + 40px));
+    transition:
+      transform 420ms var(--push),
+      visibility 0s 420ms;
+  }
 }
 
 /* ---------- 12. Petits écrans, pointeurs tactiles, mouvement ---------- */
@@ -8607,73 +9208,6 @@ ol.setup-hint {
 
   /* L'éditeur garde tout l'écran : sa barre a ses propres boutons. */
   .app:has(.editor-page) .space-pill {
-    display: none;
-  }
-
-  /* Raccourcis en bas de l'écran, au-dessus de la barre d'accueil de l'iPhone. */
-  .tabbar {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 20;
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
-    padding: 4px max(4px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(4px + env(safe-area-inset-bottom, 0px))
-      max(4px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-    view-transition-name: tabbar;
-  }
-
-  .tab {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    min-width: 0;
-    height: 52px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--text-3);
-    font: 500 11px/14px var(--font-ui);
-    text-decoration: none;
-  }
-
-  .tab .i {
-    width: 22px;
-    height: 22px;
-  }
-
-  .tab span {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .tab[aria-current="page"] {
-    color: var(--accent);
-  }
-
-  /* Variante pleine de l'onglet actif (HIG) : les icônes sont au trait, on les
-     remplit à 20 % et on épaissit le trait. */
-  .tab[aria-current="page"] .i {
-    fill: currentColor;
-    fill-opacity: 0.2;
-    stroke-width: 2;
-  }
-
-  .tab:active {
-    background: color-mix(in oklab, var(--text) 6%, transparent);
-  }
-
-  /* En édition, l'éditeur garde tout l'écran (et le clavier sa place) : la
-     barre de mise en forme prend celle de la barre du bas. En lecture, la
-     barre du bas reste. */
-  .app:has(.editor-page[data-mode="edition"]) > .tabbar {
     display: none;
   }
 
@@ -8796,6 +9330,7 @@ ol.setup-hint {
   input[type="time"],
   input[type="number"],
   select,
+  .tag-add input,
   .client-notes,
   .task-note {
     /* 16 px : en dessous, iOS zoome sur le champ quand on le touche. */
@@ -11468,26 +12003,42 @@ html {
   }
 }
 
-/* ---------- Notes, téléphone (étape 2 de la refonte iOS) ----------
+/* ---------- Notes, téléphone (lot 1 de la refonte v14) ----------
  *
- * La liste des notes (templates/notes/list.html : .ios-head, .ios-notes) et la
- * note (edit.html : .ios-nav, .fmt-bar, les feuilles). Sur ordinateur, ces
- * éléments n'existent pas à l'écran (display: none) et rien ne change. Les
- * composants sont ceux de « Interface du téléphone » (.ios-*, .sheet). */
+ * La liste des notes (templates/notes/list.html : .ios-head, .ios-notes,
+ * .bar-search) et la note (edit.html : .editor-head, .ios-nav, .fmt-bar, les
+ * feuilles). Sur ordinateur, ces éléments n'existent pas à l'écran
+ * (display: none, ou display: contents pour .bar-search) et rien ne change.
+ * Les composants sont ceux de « Interface du téléphone » (.mnav, .gbtn,
+ * .ios-*, .sheet, .bar-search). */
 
 .ios-head,
 .ios-notes,
 .ios-nav,
 .ios-seul,
-.fmt-bar {
+.ios-plus,
+.fmt-bar,
+.minibar {
   display: none;
 }
 
+.bar-search {
+  display: contents;
+}
+
 @media (max-width: 860px) {
-  /* Liste : grand titre et « + », recherche, filtres, puis les notes par date. */
   .ios-head,
   .ios-notes {
     display: block;
+  }
+
+  .ios-plus {
+    display: block;
+  }
+
+  .bar-search,
+  .minibar {
+    display: flex;
   }
 
   .main:has(.ios-head) .page-head,
@@ -11497,56 +12048,14 @@ html {
     display: none;
   }
 
-  .ios-head .ios-back {
-    margin-top: -8px;
-  }
-
-  .ios-titre-ligne {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .ios-plus button {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    background: var(--group);
-    color: var(--accent);
-  }
-
-  .ios-plus .i {
-    width: 24px;
-    height: 24px;
-  }
-
-  .ios-plus button:active {
-    background: var(--surface);
-  }
-
-  .main:has(.ios-head) .searchbar {
-    margin-bottom: 12px;
-  }
-
-  .main:has(.ios-head) .searchbar input {
-    height: 44px;
-    border: 0;
-    border-radius: 12px;
-    background: var(--surface-2);
-    font-size: 17px;
-  }
-
-  .main:has(.ios-head) .searchbar > .i {
-    left: 12px;
+  /* Les filtres (tags, espaces) restent au-dessus de la liste. */
+  .main:has(.bar-search) {
+    padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
   }
 
   .main:has(.ios-head) .chips {
     flex-wrap: nowrap;
-    margin-inline: -16px;
+    margin: 0 -16px 8px;
     padding-inline: 16px;
     overflow-x: auto;
   }
@@ -11555,40 +12064,66 @@ html {
     flex: none;
   }
 
-  .ios-notes .ios-label:first-child {
-    margin-top: 12px;
+  /* La liste passe sous la capsule de recherche et la barre : elle s'efface en bas. */
+  .bar-search::before {
+    content: "";
+    position: absolute;
+    inset: auto -30px calc(-1 * (max(10px, env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px) + 68px));
+    z-index: -1;
+    height: calc(max(10px, env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px) + 68px + 88px);
+    background: linear-gradient(transparent, var(--bg) 70%);
+    pointer-events: none;
+  }
+
+  .ios-notes > .ios-label:first-child {
+    margin-top: 8px;
+  }
+
+  /* Une note : titre, début du texte, puis la pastille de son espace et la date. */
+  .ios-note {
+    min-height: 70px;
+    padding-block: 9px;
+    padding-left: 28px;
+  }
+
+  .ios-list > .ios-note + .ios-note::before {
+    left: 28px;
   }
 
   .ios-note .ios-n {
-    font-weight: 600;
+    font-weight: 700;
   }
 
-  .ios-note .ios-s,
-  .ios-d {
+  .ios-note .ios-s {
+    font: var(--f-sub);
+  }
+
+  .ios-m {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 1px;
+    overflow: hidden;
     color: var(--text-2);
+    font: var(--f-foot);
+    white-space: nowrap;
   }
 
-  .ios-s .dot,
-  .ios-note .dot {
-    display: inline-block;
+  .ios-m .dot {
+    flex: none;
     width: 8px;
     height: 8px;
-    margin-right: 6px;
     border-radius: 50%;
-    vertical-align: 1px;
-  }
-
-  .ios-note .ios-d {
-    margin-right: 4px;
-    color: var(--text);
+    background: var(--accent);
   }
 
   .ios-row > .ios-d {
     flex: none;
+    color: var(--text-2);
   }
 
   .ios-apres {
-    margin-top: 24px;
+    margin-top: 35px;
   }
 
   /* Bouton d'une feuille de confirmation : le libellé au centre. */
@@ -11597,108 +12132,104 @@ html {
     font-weight: 600;
   }
 
-  /* Une note : pas de barre du haut (le « < » la remplace) ; la page entière. */
+  /* Une note : pas de barre du haut ; l'en-tête de verre (.mnav) flotte sur la page. */
   .app:has(.editor-page) > .topbar {
     display: none;
   }
 
   .main:has(.editor-page) {
     height: calc(100dvh / var(--zoom, 1));
+    padding: 0;
   }
 
   .editor-head {
-    flex-wrap: wrap;
-    gap: 0 4px;
-    padding: calc(4px + env(safe-area-inset-top, 0px) / var(--zoom, 1)) 8px 0;
+    padding-bottom: 0;
     border-bottom: 0;
-    background: var(--surface);
+    background: transparent;
+  }
+
+  .editor-head::before {
+    opacity: 1;
   }
 
   .editor-head > .space-of,
   .editor-head > .note-auteur,
-  .editor-head .editor-actions {
+  .editor-head > .live-peers,
+  .editor-head .editor-actions,
+  .editor-head > a[data-retour] > .i,
+  .ios-seul-t {
     display: none;
   }
 
   .editor-head > a[data-retour] {
-    order: 1;
-    width: auto;
-    min-width: 44px;
-    padding: 0 8px 0 2px;
-    color: var(--accent);
-    font: 400 17px/22px var(--font-ui);
-  }
-
-  .editor-head > a[data-retour] > .i {
-    display: none;
+    width: 44px;
+    padding: 0;
+    color: var(--text);
   }
 
   .ios-seul {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
-    max-width: calc(40vw / var(--zoom, 1));
-    overflow: hidden;
-    white-space: nowrap;
   }
 
   .ios-seul .i {
-    flex: none;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
   }
 
   .editor-head > .ios-nav {
-    order: 2;
+    position: relative;
     display: flex;
-    gap: 2px;
+    gap: 12px;
     margin-left: auto;
   }
 
-  .ios-nav-btn {
-    display: grid;
-    place-items: center;
-    min-width: 44px;
-    height: 44px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 12px;
-    background: transparent;
-    color: var(--accent);
-    font: 400 17px/22px var(--font-ui);
+  .ios-nav .gbtn[hidden] {
+    display: none;
   }
 
-  .ios-nav-fort {
-    font-weight: 600;
-  }
-
-  .ios-nav-icone .i {
-    width: 24px;
-    height: 24px;
-  }
-
-  .ios-nav-btn:active {
-    background: color-mix(in oklab, var(--text) 8%, transparent);
-  }
-
-  /* En édition, « OK » est l'action principale : sur fond d'accent. */
+  /* En édition, « OK » est l'action principale : sur l'accent. */
   .editor-page[data-mode="edition"] .ios-nav-fort {
     background: var(--accent);
-    color: var(--on-accent, #fff);
+    background-image: none;
+    box-shadow: 0 6px 16px -8px var(--accent);
+    color: var(--on-accent);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
-  .editor-head > .save-status {
-    order: 3;
-    flex: 1 0 100%;
-    padding: 0 8px 4px;
-    font-size: 12px;
+  /* L'état de l'enregistrement reste lu par les lecteurs d'écran ; il ne s'affiche qu'en cas d'erreur. */
+  .editor-head > .save-status:not([data-state="error"]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
-  /* Lecture : la barre du bas reste, la page lui laisse sa place. Édition : la
-     barre de mise en forme (.fmt-bar) et le clavier, dont la hauteur (--kb) est
-     posée par editor/mobile.js. */
+  .editor-head > .save-status[data-state="error"] {
+    position: absolute;
+    inset: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 56px) 16px auto;
+    padding: 4px 12px;
+    border-radius: 12px;
+    background: var(--glass-o);
+    font-size: 13px;
+  }
+
+  .note-scroll {
+    background: var(--bg);
+  }
+
+  /* Le texte et le titre : 17 px, jamais moins de 16 (en dessous, iOS zoome en écrivant). */
+  .note-body,
+  .note-body.ProseMirror {
+    font-size: 17px;
+    line-height: 1.45;
+  }
+
   .editor-page[data-mode="lecture"] .note-scroll {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
   }
 
   .editor-page[data-mode="edition"] .note-scroll {
@@ -11709,32 +12240,38 @@ html {
     pointer-events: none;
   }
 
+  /* Barre de mise en forme : une capsule de verre sans flou, au-dessus du clavier (--kb, editor/mobile.js). */
   .fmt-bar:not([hidden]) {
     position: fixed;
-    inset: auto 0 var(--kb, 0px);
+    inset: auto max(12px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(var(--kb, 0px) + max(10px, env(safe-area-inset-bottom, 0px) / var(--zoom, 1) * var(--safe, 1) - 13px)) max(12px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
     z-index: 30;
     display: flex;
-    padding: 4px max(8px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1)))
-      calc(4px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1) * var(--safe, 1))
-      max(8px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
-    border-top: 1px solid var(--border);
-    background: var(--surface);
+    gap: 2px;
+    padding: 0 6px;
+    border-radius: 28px;
+    background-color: var(--glass-o);
+    box-shadow:
+      inset 0 0.5px 0 var(--glass-hi),
+      inset 0 0 0 0.5px var(--glass-rim),
+      0 3px 10px -5px var(--glass-sh);
   }
 
   .fmt-bar button {
     display: grid;
     flex: 1;
     place-items: center;
-    height: 44px;
-    min-width: 0;
+    min-width: 44px;
+    height: 56px;
     border: 0;
-    border-radius: 10px;
+    border-radius: 22px;
     background: transparent;
     color: var(--text);
+    transition: background-color 250ms;
   }
 
   .fmt-bar button:active {
-    background: color-mix(in oklab, var(--text) 10%, transparent);
+    background: var(--press);
+    transition: none;
   }
 
   .fmt-bar .i {

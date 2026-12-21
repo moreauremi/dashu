@@ -172,12 +172,12 @@ pub struct IosNote {
     pub title_html: String,
     pub excerpt_html: String,
     pub updated: String,
-    /// Vue d'ensemble de Perso : l'espace d'une note venue d'ailleurs.
+    /// L'espace de la note (pastille de sa rangée sur téléphone).
     pub space: Option<crate::spaces::SpaceTag>,
 }
 
-/// Une section de la liste du téléphone (Épinglées, Cette semaine, Plus
-/// ancien) ; sans titre pour des résultats de recherche.
+/// Une section de la liste du téléphone (Épinglées, puis Toutes les notes) ;
+/// sans titre pour des résultats de recherche.
 pub struct IosSection {
     pub title: Option<&'static str>,
     pub notes: Vec<IosNote>,
@@ -235,6 +235,8 @@ struct ListPage {
     ios_sections: Vec<IosSection>,
     /// Téléphone : plus de notes que la liste n'en montre (`PAGE`).
     ios_cut: bool,
+    /// Téléphone : nombre de notes de la liste, sous le titre.
+    ios_count: usize,
     /// Téléphone : les dossiers du premier niveau, pour la ligne « Dossiers » et sa page.
     ios_folders: Vec<IosFolder>,
     /// `?dossiers=1` : sur le téléphone, la page « Dossiers » à la place des notes.
@@ -444,6 +446,7 @@ pub async fn list(
     } else {
         ios_sections(&state.db, &ctx, &ios_rows, &items, fts.as_deref(), now).await?
     };
+    let ios_count = ios_sections.iter().map(|s| s.notes.len()).sum();
     let ios_folders = ios_folders(&ctx, &all_folders, &rank, &totaux, space);
     let mut groups = by_folder(&ctx, items, &all_folders, &rank);
     for group in &mut groups {
@@ -527,6 +530,7 @@ pub async fn list(
         picker_url,
         ios_sections,
         ios_cut,
+        ios_count,
         ios_folders,
         dossiers,
         more,
@@ -562,7 +566,6 @@ async fn ios_sections(
         .into_iter()
         .map(|i| (i.id, i))
         .collect();
-    let semaine = now - 7 * 86_400;
     let mut sections: Vec<IosSection> = Vec::new();
     for ligne in rows {
         let Some(item) = connues
@@ -572,18 +575,22 @@ async fn ios_sections(
         else {
             continue;
         };
-        let title = match (fts.is_some(), ligne.pinned, ligne.updated >= semaine) {
-            (true, ..) => None,
-            (_, true, _) => Some("Épinglées"),
-            (_, _, true) => Some("Cette semaine"),
-            _ => Some("Plus ancien"),
+        let title = match (fts.is_some(), ligne.pinned) {
+            (true, _) => None,
+            (_, true) => Some("Épinglées"),
+            _ => Some("Toutes les notes"),
         };
         let note = IosNote {
             id: ligne.id,
             title_html: item.title_html.clone(),
             excerpt_html: item.excerpt_html.clone(),
             updated: item.updated.clone(),
-            space: ctx.tag_of(ligne.space_id),
+            space: ctx
+                .space_by_id(ligne.space_id)
+                .map(|s| crate::spaces::SpaceTag {
+                    name: s.name.clone(),
+                    color: s.color.clone(),
+                }),
         };
         match sections.last_mut() {
             Some(last) if last.title == title => last.notes.push(note),
