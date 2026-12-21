@@ -11085,6 +11085,21 @@ html {
     inset: -14px;
   }
 
+  /* Titre d'une tâche, nom d'un dossier : lien d'une ligne de texte, zone de la ligne. */
+  :is(.board-card-title, .folder-name) {
+    position: relative;
+  }
+
+  :is(.board-card-title, .folder-name)::after {
+    content: "";
+    position: absolute;
+    inset: -12px 0;
+  }
+
+  .auth-foot a {
+    padding-block: 14px;
+  }
+
   :is(.card-link, .crumb, .back-link) {
     padding-block: 15px;
     margin-block: -15px;
