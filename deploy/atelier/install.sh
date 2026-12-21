@@ -105,7 +105,8 @@ paquets_de_base() {
   # bubblewrap et socat : le bac à sable de Claude Code sous Linux (doc).
   # Le paquet de l'analyseur de bash (shellcheck) : la CI le lance sur tout le
   # bash du dépôt ; sans lui ici, ses refus n'apparaissaient qu'après l'envoi.
-  apt-get install -y -q curl ca-certificates gnupg tmux git jq shellcheck bubblewrap socat python3 \
+  # DPkg::Lock::Timeout : un autre apt-get en cours (run 450 de la CI) fait attendre au lieu d'échouer.
+  apt-get -o DPkg::Lock::Timeout=120 install -y -q curl ca-certificates gnupg tmux git jq shellcheck bubblewrap socat python3 \
     build-essential pkg-config nodejs npm openssh-client unattended-upgrades \
     tar gzip util-linux procps tzdata >/dev/null
   # Mises à jour de sécurité de Debian chaque jour (unattended-upgrades).
@@ -232,7 +233,7 @@ installer_claude() {
   say "Claude Code (dépôt apt d'Anthropic)"
   depot_anthropic
   apt-get update -q
-  apt-get install -y -q claude-code >/dev/null
+  apt-get -o DPkg::Lock::Timeout=120 install -y -q claude-code >/dev/null
   local v
   v="$(dpkg-query -W -f='${Version}' claude-code 2>/dev/null || true)"
   [ -n "$v" ] || die "Le paquet claude-code ne s'est pas installé."

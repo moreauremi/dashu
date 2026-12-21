@@ -2113,9 +2113,11 @@ EOF
 
   # -------- Une seule demande à la fois.
   if [ -n "$LINUX" ]; then
-    (exec 9> "$T/cles/toca-verrou" && flock 9 && sleep 3) &
+    rm -f "$T/cles/toca-tenu"
+    (exec 9> "$T/cles/toca-verrou" && flock 9 && : > "$T/cles/toca-tenu" && sleep 3) &
     pid_verrou=$!
-    sleep 0.5
+    for _ in $(seq 1 100); do [ -e "$T/cles/toca-tenu" ] && break; sleep 0.1; done
+    [ -e "$T/cles/toca-tenu" ] || fail "exec : verrou jamais pris par le processus de fond"
     refus_toca 1 "en cours" exec
     # Pas de « wait » nu : il attendrait aussi le faux service et le relais de la section hooks (CI : tout d'un coup).
     wait "$pid_verrou"
@@ -2289,9 +2291,11 @@ EOF
 
   # -------- Une seule demande à la fois.
   if [ -n "$LINUX" ]; then
-    (exec 9> "$T/cles/build-verrou" && flock 9 && sleep 3) &
+    rm -f "$T/cles/build-tenu"
+    (exec 9> "$T/cles/build-verrou" && flock 9 && : > "$T/cles/build-tenu" && sleep 3) &
     pid_verrou=$!
-    sleep 0.5
+    for _ in $(seq 1 100); do [ -e "$T/cles/build-tenu" ] && break; sleep 0.1; done
+    [ -e "$T/cles/build-tenu" ] || fail "exec : verrou jamais pris par le processus de fond"
     printf 'echo x\n' > "$A/commande.sh"
     refus_build 1 "en cours" exec
     wait "$pid_verrou"
@@ -3399,9 +3403,11 @@ EOF
   ! grep -q 'storage volume set .* user.ci.pret=oui' "$ST/appels.log" || fail "ci-deps : pret=oui posé malgré la machine d'écriture attachée"
   # retirer attend le verrou du service.
   remise_deps
-  ( exec 9> "$EP/verrou"; flock -n 9; sleep 4 ) &
+  rm -f "$EP/tenu"
+  ( exec 9> "$EP/verrou"; flock -n 9; : > "$EP/tenu"; sleep 4 ) &
   tenir=$!
-  sleep 1
+  for _ in $(seq 1 100); do [ -e "$EP/tenu" ] && break; sleep 0.1; done
+  [ -e "$EP/tenu" ] || fail "ci-deps retirer : verrou jamais pris par le processus de fond"
   executer env LC_ALL=fr_FR.UTF-8 STATE_DIRECTORY="$EP" ATTENTE_VERROU=1 bash "$P/ci-deps" retirer
   attendu_code 1 "ci-deps retirer, passage en cours"
   contient "$SORTIE" "un passage est en cours" "ci-deps retirer, passage en cours"

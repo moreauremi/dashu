@@ -115,6 +115,8 @@ function faireDocument() {
     e.disabled = /\sdisabled(\s|$)/.test(m[2] + " " + m[4]);
     elements[m[3]] = e;
   }
+  // Le texte d'attente de l'index.html : sans lui, « message() !== "Chargement…" » est vrai d'emblée.
+  elements.message.textContent = /id="message"[^>]*>([^<]*)</.exec(HTML)[1];
   return { elements, getElementById: (id) => elements[id] ?? null, createElement: (t) => new Element(t) };
 }
 
@@ -391,8 +393,7 @@ async function section(nom, f) {
     for (const [nom, c] of Object.entries(cas)) {
       let get = 0;
       const m = await charger({ hash: `#${ID}`, ...avec(octets(demande(c.d))), decodeur: c.decodeur, get: async () => (get++, ASSERTION) });
-      await m.jusqua(() => !m.el.non.disabled, `${nom} : Non actif`);
-      await attendre(20);
+      await m.jusqua(() => m.el.message.className === "erreur", `${nom} : message d'erreur`);
       assert.equal(m.el.oui.hidden, true, `${nom} : Oui caché`);
       assert.equal(m.el["ig-cadre"].children.length, 0, `${nom} : aucune image montrée`);
       assert.equal(m.el.oui.disabled, true, `${nom} : Oui inactif`);
@@ -520,7 +521,6 @@ async function section(nom, f) {
       let get = 0;
       const m = await charger({ hash: `#${ID}`, ...avec(f()), get: async () => (get++, ASSERTION) });
       await m.jusqua(() => m.message() !== "Chargement…", nom);
-      await attendre(20);
       assert.equal(m.el.message.className, "erreur", `${nom} : message d'erreur`);
       assert.equal(m.el.demande.hidden, true, `${nom} : encadré caché`);
       assert.equal(m.el.oui.disabled && m.el.non.disabled, true, `${nom} : boutons inactifs`);
@@ -542,7 +542,6 @@ async function section(nom, f) {
     ]) {
       const m = await charger({ get: async () => ASSERTION, ...o });
       await m.jusqua(() => m.message() !== "Chargement…", nom);
-      await attendre(20);
       assert.equal(m.el.demande.hidden && m.el.enregistrement.hidden, true, nom);
       assert.equal(m.el.oui.disabled, true, nom);
       assert.equal(m.posts().length, 0, nom);
@@ -702,7 +701,6 @@ async function section(nom, f) {
     })) {
       const m = await charger({ hash: `#enregistrer=${ID}`, ...avec(o), create: async () => creation({}) });
       await m.jusqua(() => m.message() !== "Chargement…", nom);
-      await attendre(10);
       assert.equal(m.el.enregistrement.hidden, true, nom);
       assert.equal(m.el.creer.disabled, true, nom);
     }

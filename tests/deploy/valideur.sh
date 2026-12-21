@@ -929,8 +929,9 @@ section_valideur_verrou() {
   etape "verrou : un passage en cours, le second ne fait rien"
   preparer verrou
   souhait $((NOW - 10))
-  flock "$W/etat/verrou" sleep 3 &
-  sleep 0.5
+  flock "$W/etat/verrou" sh -c ": > '$W/etat/tenu'; sleep 3" &
+  for _ in $(seq 1 100); do [ -e "$W/etat/tenu" ] && break; sleep 0.1; done # le verrou est pris quand « tenu » existe
+  [ -e "$W/etat/tenu" ] || fail "verrou : jamais pris par le processus de fond"
   passe
   contient "$SORTIE" "déjà en cours" "verrou"
   [ ! -f "$W/pct.log" ] || fail "verrou : pct lancé"

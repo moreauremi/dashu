@@ -161,6 +161,23 @@ jobs:
         run: node tests/js/geste.mjs
       - name: Test JS de tirer pour rafraîchir
         run: node tests/js/tirer.mjs
+      # Les tests dans un vrai navigateur (menu des notes, préchargement, tableau de
+      # l'éditeur) : chaque test lance son propre petit serveur sur static/. Chromium
+      # vient de Debian (la machine du PC, ci-base, est une Debian 13 ; Ubuntu n'a pas
+      # ce paquet), playwright-core de npm sans télécharger de navigateur. Sur le PC
+      # seulement : GitHub (ubuntu-latest) n'a pas le paquet. Version de playwright-core
+      # essayée avec le Chromium 156 de Debian 13 (atelier, 21 déc. 2026).
+      - name: Tests navigateur (Chromium du système, playwright-core)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: |
+          sudo apt-get update -q
+          sudo apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends chromium-headless-shell fonts-liberation
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund playwright-core@1.66.0
+          export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
+          for t in menu-notes precharge editeur-tableau; do node "tests/js/$t.mjs"; done
       # Les fonctionnalités par défaut sont dans le clippy `--all-features` de
       # l'étape « Démo statique » ; il reste le cas sans `vecteurs`.
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
