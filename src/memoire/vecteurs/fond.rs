@@ -25,7 +25,12 @@ use crate::memoire::serveur::Service;
 use crate::memoire::serveur::espace::lister_locataires;
 
 /// Morceaux calculés d'un coup (un lot à la fois, dans un fil à part).
-const LOT: i64 = 16;
+///
+/// 2 et non 16 : l'attention de l'encodeur garde lot × 12 têtes × 512 × 512
+/// flottants, soit 570 Mo de plus à 16 morceaux de 512 jetons (pic de mémoire
+/// anonyme 1 328 Mio contre 927 Mio à 2, mesuré), et l'indexation n'en est pas
+/// plus lente (180 s contre 211 s pour 567 morceaux).
+const LOT: i64 = 2;
 
 pub type EncodeurPartage = Arc<dyn Encodeur + Send + Sync>;
 
