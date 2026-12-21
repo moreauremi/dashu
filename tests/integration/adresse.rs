@@ -94,6 +94,21 @@ async fn chaque_onglet_garde_son_espace() {
         .get_boosted("/notes")
         .await;
     assert_eq!(page.header("hx-push-url"), "/e/ecole/notes");
+    // Page inchangée (304, ETag) : l'historique garde aussi l'espace. La page
+    // ci-dessus a consommé un message flash : on part de la suivante.
+    let page = alice
+        .with_header("x-espace", "ecole")
+        .get_boosted("/notes")
+        .await;
+    let etag = page.header("etag").to_string();
+    assert!(!etag.is_empty());
+    let encore = alice
+        .with_header("x-espace", "ecole")
+        .with_header("if-none-match", &etag)
+        .get_boosted("/notes")
+        .await;
+    assert_eq!(encore.status, StatusCode::NOT_MODIFIED);
+    assert_eq!(encore.header("hx-push-url"), "/e/ecole/notes");
 }
 
 #[tokio::test]
