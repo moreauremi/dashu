@@ -159,6 +159,8 @@ jobs:
         run: node tests/js/wikilinks.mjs
       - name: Test JS du glissé du bord gauche
         run: node tests/js/geste.mjs
+      - name: Test JS de tirer pour rafraîchir
+        run: node tests/js/tirer.mjs
       # Les fonctionnalités par défaut sont dans le clippy `--all-features` de
       # l'étape « Démo statique » ; il reste le cas sans `vecteurs`.
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
