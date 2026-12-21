@@ -12014,10 +12014,11 @@ html {
     letter-spacing: 0;
   }
 
-  /* Tâches du jour : case de 44 px, titre, puis « depuis … » et l'espace ; Déplacer et Supprimer à droite. */
+  /* Tâches du jour : case de 44 px, titre, puis « depuis … » et l'espace. Déplacer et Supprimer sont retirés
+     (décision de Rémi, 21 déc. 2026) : ils restent dans la page Tâches. */
   .dash:not(.editing) .dw .task {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto auto;
+    grid-template-columns: 44px minmax(0, 1fr);
     align-items: center;
     gap: 0 6px;
     min-height: 56px;
@@ -12088,16 +12089,9 @@ html {
     padding-bottom: 4px;
   }
 
-  .dash:not(.editing) .dw .task-move {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    display: inline-flex;
-    margin: 0;
-  }
-
+  .dash:not(.editing) .dw .task-move,
   .dash:not(.editing) .dw .task-delete {
-    grid-column: 4;
-    grid-row: 1 / span 2;
+    display: none;
   }
 
   .dash:not(.editing) .dw #w-tasks .widget-count {

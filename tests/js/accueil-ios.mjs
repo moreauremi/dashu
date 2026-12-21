@@ -46,6 +46,15 @@ try {
 
   assert.equal((await p.locator(".ios-title, .dash-ios-title").first().innerText()).trim(), "Accueil");
   assert.equal(await visible(p, "[data-clock]"), false, "l'heure est dans la barre d'état de l'iPhone");
+  // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
+  // « Modifier » et le titre en dépendent.
+  assert.ok(await visible(p, ".dash-head h1"), "le titre de l'Accueil est visible");
+  assert.ok(await visible(p, "[data-dash-edit]"), "« Modifier » est visible");
+  await p.goto(`${s.base}/e/perso/files`);
+  assert.ok(await visible(p, ".page-head h1"), "le titre d'une autre page est visible");
+  await p.goto(`${s.base}/e/perso/`);
+  await p.addStyleTag({ content: calme });
+  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
   assert.deepEqual(await titres(p), ["Notes", "Tâches du jour", "Prochain événement"], "l'ordre du compte");
   // Empilées l'une sous l'autre, chacune dans un bloc arrondi (et plus dans la grille).
   assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "block");
@@ -57,6 +66,11 @@ try {
   assert.equal(await p.locator("#w-notes .note-links li").count(), 2, "les notes récentes, en lignes");
   const ligne = await p.locator("#w-notes .note-links a").first().boundingBox();
   assert.ok(ligne.height >= 44, `ligne d'au moins 44 px : ${ligne.height}`);
+
+  // Décision de Rémi : Déplacer et Supprimer ne sont pas sur le téléphone (ils restent dans la page Tâches).
+  const boutonsTache = ".task .task-move, .task .task-delete";
+  assert.ok((await p.locator(boutonsTache).count()) >= 4, "les boutons sont dans le HTML");
+  assert.equal(await p.locator(boutonsTache).evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().width > 0).length), 0, "mais pas affichés");
 
   // ---- La case d'une tâche : 44 px, même route (hx-post + CSRF), la tâche est faite pour de bon.
   const tache = p.locator(".task", { hasText: "Rendre le dossier E5" });
@@ -90,6 +104,7 @@ try {
   assert.equal(await b.locator(".bento").evaluate((e) => getComputedStyle(e).display), "grid");
   assert.equal(await visible(b, ".dash-ios-title"), false);
   assert.ok(await visible(b, "[data-clock]"));
+  assert.ok((await b.locator(".task .task-move, .task .task-delete").evaluateAll((l) => l.filter((e) => getComputedStyle(e).display !== "none").length)) >= 4, "Déplacer et Supprimer restent sur ordinateur");
   assert.ok(await b.locator(".dw").first().evaluate((e) => getComputedStyle(e).borderTopWidth === "1px"), "les widgets restent des cartes");
   assert.equal((await b.locator(".dash-head h1").innerText()).includes("Accueil"), false);
   // reloadBody (source: "#w-<type>") : au redimensionnement, chaque widget se recharge une fois. Sans `source`, htmx
