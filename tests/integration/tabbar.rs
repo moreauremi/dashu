@@ -5,10 +5,10 @@ use axum::http::StatusCode;
 
 /// Libellés des entrées de la barre, dans l'ordre de la page.
 fn tabbar(body: &str) -> Vec<String> {
-    let nav = between(body, r#"class="tabbar""#, "</nav>").expect("barre de raccourcis");
+    let nav = between(body, r#"class="tabbar glass""#, "</nav>").expect("barre de raccourcis");
     nav.split(r#"class="tab""#)
         .skip(1)
-        .filter_map(|item| between(item, "<span>", "</span>"))
+        .filter_map(|item| between(item, r#"<span class="lb">"#, "</span>"))
         .map(str::to_string)
         .collect()
 }

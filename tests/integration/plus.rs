@@ -169,7 +169,7 @@ async fn l_onglet_plus_ferme_la_barre_et_s_allume_sur_sa_page() {
     let mut alice = app.logged_in(ALICE).await;
 
     let notes = alice.get("/e/perso/notes").await;
-    let barre = between(&notes.body, r#"class="tabbar""#, "</nav>").unwrap();
+    let barre = between(&notes.body, r#"class="tabbar glass""#, "</nav>").unwrap();
     // Fixe, toujours le dernier : après les raccourcis choisis.
     let dernier_raccourci = barre.rfind(r#"class="tab""#).unwrap();
     assert!(barre.find(r#"class="tab tab-plus" href="/plus""#).unwrap() > dernier_raccourci);

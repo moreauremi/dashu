@@ -706,11 +706,9 @@ async fn un_widget_ne_mene_pas_a_un_outil_masque() {
             &[("shown", "1")],
         )
         .await;
-    assert!(
-        toggled.body.contains(
-            "id=\"tabbar\" class=\"tabbar\" aria-label=\"Raccourcis\" hx-swap-oob=\"true\""
-        )
-    );
+    assert!(toggled.body.contains(
+        "id=\"tabbar\" class=\"tabbar glass\" aria-label=\"Raccourcis\" hx-swap-oob=\"true\""
+    ));
 }
 
 #[tokio::test]
