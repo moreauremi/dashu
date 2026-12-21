@@ -744,7 +744,9 @@ async fn les_sections_de_dossier_des_notes_s_ouvrent() {
     assert!(tagged.body.contains("Fiche VLAN"));
 
     // Le menu d'une ligne épingle sans ouvrir la note, et revient à la liste.
-    assert!(list.body.contains(&format!("action=\"/notes/{id}/pin\"")));
+    // (menu commun de la liste : app.js y met l'identifiant de la ligne ouverte).
+    assert!(list.body.contains(&format!("data-note=\"{id}\"")));
+    assert!(list.body.contains("data-act=\"pin\""));
     let pinned = alice
         .post(&format!("/notes/{id}/pin"), &[("next", "/notes")])
         .await;
