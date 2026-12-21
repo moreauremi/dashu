@@ -14,7 +14,7 @@ pub mod live;
 pub mod markdown;
 pub mod modeles;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
@@ -332,22 +332,23 @@ pub async fn list(
     };
     let fts = fts_query(&q);
     let mut lignes = lignes(&state.db, user, space, tag.as_deref(), fts.as_deref()).await?;
-    // Dossier ouvert : ses notes et celles de ses sous-dossiers.
-    if let Some(id) = dossier {
-        lignes.retain(|l| {
-            folders::chain(&all_folders, l.folder_id)
-                .iter()
-                .any(|f| f.id == id)
-        });
+    let rank = group_ranks(&ctx, &all_folders);
+    // Une passe sur les dossiers (pas une par note) : le groupe de chacun, et
+    // ceux du dossier ouvert (lui et ses sous-dossiers, dont on garde les notes).
+    let (groupe_de, dans_ouvert) = index_dossiers(&all_folders, &rank, dossier);
+    if dossier.is_some() {
+        lignes.retain(|l| l.folder_id.is_some_and(|f| dans_ouvert.contains(&f)));
     }
     // Ordre d'affichage : groupe (sans dossier, puis chaque dossier), puis
     // l'ordre de la requête. Les filtres ont déjà porté sur toutes les notes ;
     // seules les 50 de la page sont lues et rendues.
-    let rank = group_ranks(&ctx, &all_folders);
     let mut classees: Vec<(Curseur, Ligne)> = lignes
         .into_iter()
         .map(|l| {
-            let groupe = rank_of(&rank, &all_folders, l.folder_id);
+            let groupe = l
+                .folder_id
+                .and_then(|f| groupe_de.get(&f).copied())
+                .unwrap_or(0);
             (Curseur::de(&l, groupe, fts.is_some()), l)
         })
         .collect();
@@ -360,8 +361,12 @@ pub async fn list(
     let debut = apres.map_or(0, |a| classees.partition_point(|(c, _)| *c <= a));
     let fin = (debut + PAGE).min(classees.len());
     let more = (fin < classees.len()).then(|| {
+        // Préfixe de l'espace : sans JavaScript, le lien doit rester dans le même espace.
         add_param(
-            &in_folder(list_url(&q, tag.as_deref(), only), dossier),
+            &crate::spaces::url::prefixed(
+                &ctx.active.slug,
+                &in_folder(list_url(&q, tag.as_deref(), only), dossier),
+            ),
             "apres",
             &classees[fin - 1].0.to_string(),
         )
@@ -559,11 +564,29 @@ fn group_ranks(ctx: &Ctx, all: &[folders::Folder]) -> HashMap<i64, u32> {
     tops.iter().zip(1..).map(|(f, r)| (f.id, r)).collect()
 }
 
-/// Rang du groupe d'une note : 0 sans dossier, sinon celui de son dossier du premier niveau.
-fn rank_of(rank: &HashMap<i64, u32>, all: &[folders::Folder], folder: Option<i64>) -> u32 {
-    folders::chain(all, folder)
-        .first()
-        .map_or(0, |top| rank.get(&top.id).copied().unwrap_or(0))
+/// Pour chaque dossier, le rang du groupe de son dossier du premier niveau ;
+/// et l'ensemble des dossiers de `ouvert` (lui et ses sous-dossiers).
+fn index_dossiers(
+    all: &[folders::Folder],
+    rank: &HashMap<i64, u32>,
+    ouvert: Option<i64>,
+) -> (HashMap<i64, u32>, HashSet<i64>) {
+    let by_id: HashMap<i64, &folders::Folder> = all.iter().map(|f| (f.id, f)).collect();
+    let (mut groupes, mut dedans) = (HashMap::new(), HashSet::new());
+    for f in all {
+        let (mut top, mut depth, mut inside) = (f, 1, ouvert == Some(f.id));
+        while let Some(parent) = top.parent_id.and_then(|p| by_id.get(&p))
+            && depth < folders::MAX_DEPTH
+        {
+            (top, depth) = (parent, depth + 1);
+            inside |= ouvert == Some(top.id);
+        }
+        groupes.insert(f.id, rank.get(&top.id).copied().unwrap_or(0));
+        if inside {
+            dedans.insert(f.id);
+        }
+    }
+    (groupes, dedans)
 }
 
 /// `/notes?q=…&tag=…&seul=1` avec les paramètres encodés.
