@@ -28,9 +28,16 @@ try {
 
   const tel = await contexte(390);
   // ---- /calendar (la semaine, par défaut) tombe sur le Jour ; une ancienne adresse « semaine » aussi, avec sa date
-  const p = await ouvrir(tel, "/calendar");
+  const p = await tel.newPage();
+  p.on("pageerror", (e) => erreurs.push(String(e)));
+  let chargements = 0;
+  p.on("load", () => chargements++);
+  await p.goto(`${s.base}/calendar`);
   await p.waitForURL(/view=day/);
+  await p.waitForSelector(".cal-strip");
   assert.match(p.url(), new RegExp(`date=${aujourdhui}`));
+  assert.equal(chargements, 1, "la semaine est remplacée par le Jour sans recharger la page");
+  await p.addStyleTag({ content: calme });
   await p.goto(`${s.base}/calendar?view=week&date=${jourParis(9)}`);
   await p.waitForURL(/view=day/);
   assert.match(p.url(), new RegExp(`date=${jourParis(9)}`), "la date demandée est gardée");

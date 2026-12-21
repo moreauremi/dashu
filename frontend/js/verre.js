@@ -235,7 +235,13 @@ export function initVerre() {
 function agenda() {
   const page = $(".cal-page");
   if (!page || !phone()) return;
-  if (page.dataset.vue === "semaine") return location.replace(page.dataset.dayHref);
+  if (page.dataset.vue === "semaine") {
+    // Comme hx_location (src/spaces/url.rs) : la page du Jour remplace celle de la semaine sans rechargement.
+    const jour = page.dataset.dayHref;
+    if (!window.htmx) return location.replace(jour);
+    history.replaceState(history.state, "", jour);
+    return window.htmx.ajax("GET", jour, { source: "#app", target: "body", swap: "innerHTML", headers: { "HX-Boosted": "true" } }).catch(() => location.replace(jour));
+  }
   if (scrollY > 0) return;
   const cible = page.dataset.vue === "mois" ? $("[data-mois-courant]") : $("[data-nowline]:not([hidden])");
   if (cible) scrollTo(0, Math.max(0, cible.getBoundingClientRect().top + scrollY - (page.dataset.vue === "mois" ? 80 : 240)));
