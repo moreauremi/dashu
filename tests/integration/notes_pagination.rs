@@ -41,7 +41,8 @@ async fn tout_lire(alice: &mut crate::common::Client, premiere: &str) -> (Vec<i6
         assert_eq!(fragment.status, StatusCode::OK);
         assert!(
             !fragment.body.contains("<html"),
-            "un fragment, pas une page"
+            "un fragment, pas une page : {}",
+            &fragment.body[..400.min(fragment.body.len())]
         );
         vus.extend(ids(&fragment.body));
         next = suite(&fragment.body);
