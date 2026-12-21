@@ -20,6 +20,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context, bail};
+use candle_core::safetensors::MmapedSafetensors;
 use candle_core::{DType, Device, Module, Tensor};
 use candle_nn::{Embedding, LayerNorm, Linear, VarBuilder};
 use serde::Deserialize;
@@ -124,10 +125,57 @@ struct Couche {
     norme_sortie: LayerNorm,
 }
 
+/// Les plongements de mots : le plus gros tenseur du modèle (384 Mo en f32),
+/// laissé dans le fichier projeté en mémoire. Seules les lignes des jetons
+/// demandés sont lues, et le noyau peut reprendre les pages ; candle, lui,
+/// copierait les 384 Mo en mémoire anonyme.
+struct Mots {
+    poids: MmapedSafetensors,
+    nom: String,
+    dims: usize,
+}
+
+impl Mots {
+    fn new(chemin: &Path, nom: String, vocab: usize, dims: usize) -> anyhow::Result<Self> {
+        // SAFETY : fichier vérifié par `charger_avec`, jamais modifié par le service.
+        let poids = unsafe { MmapedSafetensors::new(chemin)? };
+        let octets = poids.get(&nom)?.data().len();
+        if octets != vocab * dims * 4 {
+            bail!(
+                "{nom} : {octets} octets, attendu {} (f32, {vocab} x {dims})",
+                vocab * dims * 4
+            );
+        }
+        Ok(Self { poids, nom, dims })
+    }
+
+    /// Comme `Embedding::forward` : `ids` (u32) donne `ids.dims() + [dims]`.
+    fn forward(&self, ids: &Tensor) -> candle_core::Result<Tensor> {
+        let mut forme = ids.dims().to_vec();
+        let ids = ids.flatten_all()?.to_vec1::<u32>()?;
+        let vue = self.poids.get(&self.nom)?;
+        let octets = vue.data();
+        let ligne = self.dims * 4;
+        let mut sortie = Vec::with_capacity(ids.len() * self.dims);
+        for id in ids {
+            let debut = id as usize * ligne;
+            let bloc = octets.get(debut..debut + ligne).ok_or_else(|| {
+                candle_core::Error::Msg(format!("jeton {id} hors du vocabulaire"))
+            })?;
+            sortie.extend(
+                bloc.chunks_exact(4)
+                    .map(|o| f32::from_le_bytes([o[0], o[1], o[2], o[3]])),
+            );
+        }
+        forme.extend([self.dims]);
+        Tensor::from_vec(sortie, forme, &Device::Cpu)
+    }
+}
+
 /// multilingual-e5-small chargé, prêt à encoder.
 pub struct E5 {
     tokenizer: Tokenizer,
-    mots: Embedding,
+    mots: Mots,
     positions: Embedding,
     types: Embedding,
     norme: LayerNorm,
@@ -186,12 +234,18 @@ impl E5 {
         Self::construire(
             config,
             tokenizer,
+            &chemin,
             // SAFETY : fichier vérifié ci-dessus, jamais modifié par le service.
             unsafe { VarBuilder::from_mmaped_safetensors(&[chemin], DType::F32, &Device::Cpu)? },
         )
     }
 
-    fn construire(c: Config, tokenizer: Tokenizer, vb: VarBuilder) -> anyhow::Result<Self> {
+    fn construire(
+        c: Config,
+        tokenizer: Tokenizer,
+        chemin: &Path,
+        vb: VarBuilder,
+    ) -> anyhow::Result<Self> {
         let decalage = match c.model_type.as_str() {
             "bert" => 0,
             "xlm-roberta" => c.pad_token_id + 1,
@@ -209,11 +263,16 @@ impl E5 {
         }
         // Les poids d'un BertModel n'ont pas de préfixe ; ceux d'un modèle
         // à tête de tâche, si.
-        let vb = ["", "bert", "roberta"]
+        let (prefixe, vb) = ["", "bert", "roberta"]
             .into_iter()
-            .map(|p| if p.is_empty() { vb.clone() } else { vb.pp(p) })
-            .find(|vb| vb.contains_tensor("embeddings.word_embeddings.weight"))
+            .map(|p| (p, if p.is_empty() { vb.clone() } else { vb.pp(p) }))
+            .find(|(_, vb)| vb.contains_tensor("embeddings.word_embeddings.weight"))
             .context("model.safetensors : embeddings.word_embeddings.weight absent")?;
+        let nom_mots = if prefixe.is_empty() {
+            "embeddings.word_embeddings.weight".to_string()
+        } else {
+            format!("{prefixe}.embeddings.word_embeddings.weight")
+        };
         let h = c.hidden_size;
         let ln = |vb: VarBuilder| candle_nn::layer_norm(h, c.layer_norm_eps, vb);
         let e = vb.pp("embeddings");
@@ -239,7 +298,7 @@ impl E5 {
             .collect::<candle_core::Result<_>>()?;
         Ok(Self {
             tokenizer,
-            mots: candle_nn::embedding(c.vocab_size, h, e.pp("word_embeddings"))?,
+            mots: Mots::new(chemin, nom_mots, c.vocab_size, h)?,
             positions: candle_nn::embedding(
                 c.max_position_embeddings,
                 h,
