@@ -252,6 +252,13 @@ import { tirerDeclenche, tirerPas } from "./tirer.js";
     }
   }
 
+  // Le service worker (/sw.js) : sans réseau, l'app ouverte depuis l'écran
+  // d'accueil montre « Pas de connexion » au lieu de l'erreur du navigateur.
+  // Enregistré pour tous les comptes ; pas dans la démo statique, qui n'a pas de /sw.js.
+  if ("serviceWorker" in navigator && !$(".demo-banner")) {
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+  }
+
   // ------------------------------------------------ Menu sur petit écran
 
   function setNav(open) {
