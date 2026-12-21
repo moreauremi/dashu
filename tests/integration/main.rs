@@ -32,6 +32,7 @@ mod espaces_partages_membres;
 mod espaces_partages_notes;
 mod espaces_partages_taches;
 mod espaces_suite;
+mod etag;
 mod export;
 mod fichiers_tags;
 mod files;
