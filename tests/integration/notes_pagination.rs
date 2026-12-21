@@ -21,7 +21,10 @@ fn suite(body: &str) -> Option<String> {
 async fn creer(alice: &mut crate::common::Client, titre: &str, texte: &str) -> i64 {
     let id = note_id(&alice.post("/notes", &[]).await);
     alice
-        .post(&format!("/notes/{id}"), &[("title", titre), ("body_md", texte)])
+        .post(
+            &format!("/notes/{id}"),
+            &[("title", titre), ("body_md", texte)],
+        )
         .await;
     id
 }
@@ -36,7 +39,10 @@ async fn tout_lire(alice: &mut crate::common::Client, premiere: &str) -> (Vec<i6
     while let Some(url) = next {
         let fragment = alice.get_fragment(&url).await;
         assert_eq!(fragment.status, StatusCode::OK);
-        assert!(!fragment.body.contains("<html"), "un fragment, pas une page");
+        assert!(
+            !fragment.body.contains("<html"),
+            "un fragment, pas une page"
+        );
         vus.extend(ids(&fragment.body));
         next = suite(&fragment.body);
         pages += 1;
@@ -50,7 +56,11 @@ async fn la_liste_se_lit_par_pages_de_cinquante() {
     let mut alice = app.logged_in(ALICE).await;
     let mut notes = Vec::new();
     for i in 1..=120 {
-        let texte = if [5, 70, 115].contains(&i) { "un zebre passe" } else { "texte" };
+        let texte = if [5, 70, 115].contains(&i) {
+            "un zebre passe"
+        } else {
+            "texte"
+        };
         notes.push(creer(&mut alice, &format!("Note {i:03}"), texte).await);
     }
     // Les plus récentes d'abord ; à secondes égales, l'identifiant le plus grand.
@@ -58,7 +68,11 @@ async fn la_liste_se_lit_par_pages_de_cinquante() {
     attendu.reverse();
 
     let premiere = alice.get("/notes").await;
-    assert_eq!(ids(&premiere.body), attendu[..50], "50 premières, dans l'ordre");
+    assert_eq!(
+        ids(&premiere.body),
+        attendu[..50],
+        "50 premières, dans l'ordre"
+    );
     // Un seul menu « … » pour toute la liste, un bouton par ligne.
     assert_eq!(premiere.body.matches("id=\"pm-actions-note\"").count(), 1);
     assert_eq!(premiere.body.matches("data-note=\"").count(), 50);
@@ -78,7 +92,11 @@ async fn la_liste_se_lit_par_pages_de_cinquante() {
     let (zebre, pages) = tout_lire(&mut alice, "/notes?q=zebre").await;
     assert_eq!(pages, 1);
     assert_eq!(zebre.len(), 3);
-    assert!(zebre.iter().all(|id| [notes[4], notes[69], notes[114]].contains(id)));
+    assert!(
+        zebre
+            .iter()
+            .all(|id| [notes[4], notes[69], notes[114]].contains(id))
+    );
     // Une recherche qui trouve tout se pagine aussi, sans doublon.
     let (toutes, pages) = tout_lire(&mut alice, "/notes?q=note").await;
     assert_eq!(pages, 3);
@@ -89,7 +107,9 @@ async fn la_liste_se_lit_par_pages_de_cinquante() {
 
     // Le filtre par tag aussi : une note de la dernière page est trouvée.
     let ancienne = notes[0];
-    alice.post(&format!("/notes/{ancienne}/tags"), &[("name", "rare")]).await;
+    alice
+        .post(&format!("/notes/{ancienne}/tags"), &[("name", "rare")])
+        .await;
     let (par_tag, pages) = tout_lire(&mut alice, "/notes?tag=rare").await;
     assert_eq!((par_tag, pages), (vec![ancienne], 1));
 
@@ -108,7 +128,10 @@ async fn un_dossier_garde_son_groupe_sur_toutes_les_pages() {
     }
     let espace = app.space_id(ALICE, "perso").await;
     alice
-        .post("/folders", &[("name", "Cours"), ("space_id", &espace.to_string())])
+        .post(
+            "/folders",
+            &[("name", "Cours"), ("space_id", &espace.to_string())],
+        )
         .await;
     let dossier: i64 = sqlx::query_scalar("SELECT id FROM folders WHERE name = 'Cours'")
         .fetch_one(&app.state.db)
@@ -117,7 +140,10 @@ async fn un_dossier_garde_son_groupe_sur_toutes_les_pages() {
     // Les 60 plus anciennes vont dans « Cours » ; 10 restent sans dossier.
     for id in &notes[..60] {
         let ok = alice
-            .post(&format!("/notes/{id}/folder"), &[("folder_id", &dossier.to_string())])
+            .post(
+                &format!("/notes/{id}/folder"),
+                &[("folder_id", &dossier.to_string())],
+            )
             .await;
         assert_eq!(ok.status, StatusCode::OK);
     }

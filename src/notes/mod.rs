@@ -238,7 +238,12 @@ impl Curseur {
 
     fn lire(texte: &str) -> Option<Self> {
         let mut parts = texte.split('.').map(|p| p.parse::<i64>().ok());
-        let c = Curseur([parts.next()??, parts.next()??, parts.next()??, parts.next()??]);
+        let c = Curseur([
+            parts.next()??,
+            parts.next()??,
+            parts.next()??,
+            parts.next()??,
+        ]);
         parts.next().is_none().then_some(c)
     }
 }
@@ -320,7 +325,9 @@ pub async fn list(
     let now = time::now();
 
     let apres = match query.apres.as_deref() {
-        Some(texte) => Some(Curseur::lire(texte).ok_or_else(|| AppError::BadRequest("curseur invalide".into()))?),
+        Some(texte) => Some(
+            Curseur::lire(texte).ok_or_else(|| AppError::BadRequest("curseur invalide".into()))?,
+        ),
         None => None,
     };
     let fts = fts_query(&q);
@@ -395,7 +402,11 @@ pub async fn list(
         if let (Some(a), Some(first)) = (apres, groups.first_mut()) {
             first.continued = first.rank == a.0[0] as u32;
         }
-        return Ok(web::html(SuitePage { groups, more, multi }));
+        return Ok(web::html(SuitePage {
+            groups,
+            more,
+            multi,
+        }));
     }
 
     let chips = sqlx::query!(
