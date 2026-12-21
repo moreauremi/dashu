@@ -1,4 +1,5 @@
 import { navClose, navOpens, navStarts, navStep } from "./geste.js";
+import { tirerDeclenche, tirerPas } from "./tirer.js";
 
 // Comportements communs à toutes les pages de dashu.
 //
@@ -307,6 +308,109 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
   };
   document.addEventListener("touchend", endNavTouch, { passive: true });
   document.addEventListener("touchcancel", endNavTouch, { passive: true });
+
+  // ------------------------------------- Chargement et rafraîchissement
+
+  // Les éléments ci-dessous sont posés sur <html>, hors de <body> : htmx
+  // remplace le contenu de <body> à chaque navigation.
+
+  // Barre fine en haut de l'écran pendant un changement de page qui tarde
+  // (réseau lent) : sans elle, un lien touché ne montre rien. Rien avant
+  // 150 ms, pour ne pas clignoter sur une page rapide.
+  const loadBar = document.createElement("div");
+  loadBar.className = "nav-progress";
+  loadBar.setAttribute("aria-hidden", "true");
+  document.documentElement.append(loadBar);
+  let loadTimer = 0;
+
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    if (!event.detail.requestConfig?.boosted) return;
+    clearTimeout(loadTimer);
+    loadTimer = setTimeout(() => {
+      loadBar.dataset.accent = $("#app")?.dataset.accent ?? "";
+      loadBar.dataset.state = "loading";
+    }, 150);
+  });
+  for (const type of ["htmx:afterRequest", "htmx:sendError", "htmx:timeout"]) {
+    document.addEventListener(type, (event) => {
+      if (!event.detail.requestConfig?.boosted) return;
+      clearTimeout(loadTimer);
+      if (loadBar.dataset.state === "loading") loadBar.dataset.state = "done";
+    });
+  }
+  loadBar.addEventListener("transitionend", () => {
+    if (loadBar.dataset.state === "done") loadBar.dataset.state = "";
+  });
+
+  // Tirer pour rafraîchir : dans l'app installée, rien ne recharge la page
+  // (ni barre d'adresse, ni geste du navigateur). En haut d'une page, tirer
+  // vers le bas remplit un rond ; relâché plein, la page est redemandée comme
+  // pour un changement de page (sans écran de lancement). Décision : tirer.js.
+  const pull = document.createElement("div");
+  pull.className = "pull-refresh";
+  pull.setAttribute("aria-hidden", "true");
+  document.documentElement.append(pull);
+  const pullSheet = new CSSStyleSheet();
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, pullSheet];
+  let pullTouch = null;
+
+  /** Un élément qui défile, déjà descendu, sous le doigt : c'est lui qui doit défiler. */
+  const scrolledInside = (el) => {
+    for (; el instanceof Element && el !== document.body; el = el.parentElement) {
+      if (el.scrollTop > 0) return true;
+    }
+    return false;
+  };
+
+  document.addEventListener(
+    "touchstart",
+    (event) => {
+      pullTouch = null;
+      const app = $("#app");
+      if (!standalone || event.touches.length !== 1 || !app || !matchMedia("(max-width: 860px)").matches) return;
+      if (window.scrollY > 0 || scrolledInside(event.target) || app.hasAttribute("data-nav-open")) return;
+      if ($(".editor-page") || bar()?.open || $("dialog[open]") || $("[data-tour]")) return;
+      pullTouch = { x: event.touches[0].clientX, y: event.touches[0].clientY, mode: "wait", progress: 0 };
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    "touchmove",
+    (event) => {
+      if (!pullTouch) return;
+      const t = event.touches[0];
+      Object.assign(pullTouch, tirerPas(pullTouch.mode, t.clientX - pullTouch.x, t.clientY - pullTouch.y));
+      if (pullTouch.mode !== "drag") return;
+      pull.dataset.state = tirerDeclenche(pullTouch.progress) ? "ready" : "pulling";
+      pullSheet.replaceSync(`.pull-refresh { --p: ${pullTouch.progress}; }`);
+    },
+    { passive: true },
+  );
+
+  const endPull = () => {
+    const done = pullTouch?.mode === "drag" && tirerDeclenche(pullTouch.progress);
+    pullTouch = null;
+    pull.dataset.state = done ? "loading" : "";
+    if (!done) return;
+    const stop = () => (pull.dataset.state = "");
+    for (const type of ["htmx:afterSettle", "htmx:sendError", "htmx:timeout"]) document.addEventListener(type, stop, { once: true });
+    setTimeout(stop, 15000);
+    if (window.htmx) {
+      htmx
+        .ajax("GET", location.pathname + location.search, {
+          source: "#app",
+          target: "body",
+          swap: "innerHTML",
+          headers: { "HX-Boosted": "true" },
+        })
+        .catch(stop);
+    } else {
+      location.reload();
+    }
+  };
+  document.addEventListener("touchend", endPull, { passive: true });
+  document.addEventListener("touchcancel", endPull, { passive: true });
 
   // ------------------------------------------------- Espaces : île et balayage
   //

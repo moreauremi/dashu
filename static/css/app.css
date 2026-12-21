@@ -11064,11 +11064,11 @@ html {
 
   /* Zone de toucher de 44 pt (norme Apple) pour ce qui est plus petit à
      l'œil : le dessin ne change pas, seule la zone qui répond grandit. */
-  :is(.chip, .folder-chip, .tag-removable button) {
+  :is(.chip, .folder-chip, .isl-btn, .tag-removable button) {
     position: relative;
   }
 
-  :is(.chip, .folder-chip)::after {
+  :is(.chip, .folder-chip, .isl-btn)::after {
     content: "";
     position: absolute;
     inset: -4px -2px;
@@ -11081,12 +11081,12 @@ html {
   }
 
   :is(.card-link, .crumb, .back-link) {
-    padding-block: 14px;
-    margin-block: -14px;
+    padding-block: 15px;
+    margin-block: -15px;
   }
 
   .back-link {
-    margin-bottom: 2px; /* 16 px de marge d'origine, moins les 14 px de la zone de toucher */
+    margin-bottom: 1px; /* 16 px de marge d'origine, moins les 15 px de la zone de toucher */
   }
 
   :is(.card-link, .crumb, .back-link):active {
@@ -11096,5 +11096,69 @@ html {
 
   summary {
     padding-block: 10px;
+  }
+}
+
+/* Barre de chargement d'un changement de page qui tarde (app.js, « Chargement
+   et rafraîchissement »). Posée sur <html> : elle survit au remplacement de <body>. */
+.nav-progress {
+  position: fixed;
+  top: env(safe-area-inset-top, 0px);
+  left: 0;
+  right: 0;
+  z-index: 1001;
+  height: 2px;
+  background: var(--accent, var(--text-2));
+  opacity: 0;
+  pointer-events: none;
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.nav-progress[data-state="loading"] {
+  opacity: 1;
+  transform: scaleX(0.85);
+  transition: transform 6s cubic-bezier(0.1, 0.6, 0.3, 1);
+}
+
+.nav-progress[data-state="done"] {
+  transform: scaleX(1);
+  transition: transform 0.15s ease-out, opacity 0.3s ease-out 0.15s;
+}
+
+/* Tirer pour rafraîchir : le rond se remplit avec le doigt (--p, de 0 à 1,
+   posé par une feuille construite : la CSP refuse style=""), tourne pendant
+   la requête. */
+.pull-refresh {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  left: 50%;
+  z-index: 1001;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  border-radius: 50%;
+  background: conic-gradient(var(--text-2) calc(var(--p, 0) * 360deg), var(--border-strong) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  opacity: 0;
+  pointer-events: none;
+  scale: 0.6;
+  transition: opacity 0.15s ease-out, scale 0.15s ease-out;
+}
+
+.pull-refresh:is([data-state="pulling"], [data-state="ready"], [data-state="loading"]) {
+  opacity: 1;
+  scale: 1;
+}
+
+.pull-refresh[data-state="loading"] {
+  background: conic-gradient(var(--text-2) 0 25%, var(--border-strong) 0);
+  animation: pull-spin 0.8s linear infinite;
+}
+
+@keyframes pull-spin {
+  to {
+    rotate: 1turn;
   }
 }
