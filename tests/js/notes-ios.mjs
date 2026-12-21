@@ -40,7 +40,7 @@ try {
     navigator.share = async (d) => void (window.__partage = d);
   });
   const p = await ouvrir(tel, "/e/perso/notes");
-  assert.equal(await p.locator(".mnav-t b").first().innerText(), "Notes");
+  assert.equal(await p.locator(".mnav-t h1").first().innerText(), "Notes");
   assert.equal(await visible(p, ".desk-list"), false, "la liste par dossier du bureau est cachée");
   assert.equal(await visible(p, ".page-head"), false);
   assert.deepEqual(await p.locator(".ios-notes .ios-label").allTextContents(), ["Épinglées", "Toutes les notes"]);

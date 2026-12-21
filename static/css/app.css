@@ -8337,9 +8337,10 @@ ol.setup-hint {
   --pill: light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.5));
   --press: light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.11));
   --chev: light-dark(#b9b6ae, #5a5a60);
+  --sep: light-dark(#e4e1da, #38383a);
   --push: cubic-bezier(0.2, 0.9, 0.1, 1);
-  --push-t: 420ms;
   --push-inv: cubic-bezier(0.9, 0, 0.8, 0.1); /* --push lue à l'envers, pour « animation-direction: reverse » */
+  --push-t: 420ms;
   --morph: cubic-bezier(0.32, 0.72, 0, 1);
   --morph-t: 360ms;
   --bounce: cubic-bezier(0.34, 1.4, 0.5, 1);
@@ -8360,6 +8361,12 @@ ol.setup-hint {
 }
 
 @media (max-width: 860px) {
+  /* Fonds de la maquette : noir pur et cartes #1c1c1e en sombre, papier et cartes blanches en clair. */
+  :root {
+    --bg: light-dark(#efede8, #000000);
+    --group: light-dark(#ffffff, #1c1c1e);
+  }
+
   .glass {
     background-color: var(--glass);
     background-image: linear-gradient(180deg, rgb(255 255 255 / 0.09), rgb(255 255 255 / 0) 55%);
@@ -8372,7 +8379,7 @@ ol.setup-hint {
   }
 }
 
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+@media (max-width: 860px) and (prefers-reduced-transparency: reduce), (max-width: 860px) and (prefers-contrast: more) {
   :root {
     --glass: var(--glass-solid);
     --glass-o: var(--glass-solid);
@@ -8455,7 +8462,6 @@ ol.setup-hint {
 .ios-list {
   margin: 0;
   overflow: hidden;
-  border: 1px solid var(--border);
   border-radius: 25px;
   background: var(--group);
 }
@@ -8511,7 +8517,7 @@ ol.setup-hint {
   position: absolute;
   inset: 0 20px auto;
   height: 0.7px;
-  background: var(--border);
+  background: var(--sep);
 }
 
 .ios-list > .ios-row.has-icon + .ios-row::before {
@@ -8807,16 +8813,18 @@ ol.setup-hint {
     transition: opacity 200ms linear;
   }
 
-  .mnav-t b,
+  .mnav-t h1,
   .mnav-t span {
     display: block;
+    margin: 0;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .mnav-t b {
+  .mnav-t h1 {
     font: 700 15px/20px var(--font-sys);
+    letter-spacing: 0;
   }
 
   .mnav-t span {
@@ -8824,7 +8832,7 @@ ol.setup-hint {
     font: 400 15px/21px var(--font-sys);
   }
 
-  .mnav-t b:only-child {
+  .mnav-t h1:only-child {
     margin-top: 10px;
     font: 600 17px/22px var(--font-sys);
   }
@@ -8925,6 +8933,7 @@ ol.setup-hint {
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    flex: 1 1 auto;
     gap: 3px;
     min-width: 44px;
     padding: 0 3px;
@@ -8933,7 +8942,6 @@ ol.setup-hint {
     background: transparent;
     color: var(--text);
     font: 600 11px/13px var(--font-sys);
-    flex: 1 1 auto;
     text-decoration: none;
   }
 
@@ -8957,14 +8965,6 @@ ol.setup-hint {
     color: var(--accent-g);
   }
 
-  .tab[aria-current="page"] .i {
-    stroke-width: 2.1;
-  }
-
-  /* Barre repliée (défilement) : un rond pour l'onglet actif, un rond pour la
-     loupe. La capsule se resserre vers le rond de gauche (verre.js). */
-  .tabbar.mini {
-    opacity: 0;
   .tab[aria-current="page"]::before {
     content: "";
     position: absolute;
@@ -8980,6 +8980,14 @@ ol.setup-hint {
     transform: scale(1.12);
   }
 
+  .tab[aria-current="page"] .i {
+    stroke-width: 2.1;
+  }
+
+  /* Barre repliée (défilement) : un rond pour l'onglet actif, un rond pour la
+     loupe. La capsule se resserre vers le rond de gauche (verre.js). */
+  .tabbar.mini {
+    opacity: 0;
     visibility: hidden;
     pointer-events: none;
     transition: visibility 0s 360ms;
@@ -9092,11 +9100,6 @@ ol.setup-hint {
     outline: 0;
     -webkit-appearance: none;
     appearance: none;
-  }
-
-  .sc input[type="search"]::placeholder {
-    color: var(--text-2);
-    opacity: 1;
   }
 
   .sc input::-webkit-search-cancel-button {
@@ -12020,6 +12023,7 @@ html {
 .ios-seul,
 .ios-plus,
 .fmt-bar,
+.sc-ph,
 .minibar {
   display: none;
 }
@@ -12064,6 +12068,29 @@ html {
 
   .main:has(.ios-head) .chip {
     flex: none;
+    font: 500 15px/20px var(--font-sys);
+    letter-spacing: 0;
+  }
+
+  .chips ~ .ios-notes > .ios-label:first-child {
+    margin-top: 20px;
+  }
+
+  /* Le libellé long de la recherche reste celui des lecteurs d'écran ; à l'écran, « Rechercher » (.sc-ph). */
+  .sc input[type="search"]::placeholder {
+    color: transparent;
+  }
+
+  .sc-ph {
+    position: absolute;
+    left: 47px;
+    color: var(--text-2);
+    font: 400 17px/22px var(--font-sys);
+    pointer-events: none;
+  }
+
+  .sc:has(input:placeholder-shown) .sc-ph {
+    display: block;
   }
 
   /* La liste passe sous la capsule de recherche et la barre : elle s'efface en bas. */
