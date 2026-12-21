@@ -1,12 +1,10 @@
 //! En-têtes de sécurité ajoutés à toutes les réponses.
 
-use axum::body::HttpBody;
 use axum::extract::{Request, State};
+use axum::http::HeaderValue;
 use axum::http::header::{self, HeaderName};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
-use sha2::{Digest, Sha256};
+use axum::response::Response;
 
 use crate::AppState;
 
@@ -94,133 +92,4 @@ pub async fn security_headers(
         );
     }
     response
-}
-
-/// Vrai si chaque `Set-Cookie` répète un cookie (nom et valeur) que le client vient d'envoyer.
-fn only_renews_cookies(sent: &[String], response: &HeaderMap) -> bool {
-    response.get_all(header::SET_COOKIE).iter().all(|set| {
-        set.to_str()
-            .ok()
-            .and_then(|v| v.split(';').next())
-            .is_some_and(|pair| sent.iter().any(|s| s == pair.trim()))
-    })
-}
-
-/// Au-delà, une page n'est pas hachée (la Notes complète d'un compte très
-/// chargé reste sous cette taille ; un flux ou un export passe tel quel).
-const ETAG_MAX: u64 = 4 * 1024 * 1024;
-
-/// `ETag` faible et `304 Not Modified` pour les pages HTML d'un compte.
-///
-/// Placée **sous** la compression (elle hache le HTML, pas le gzip) et
-/// **au-dessus** de `security_headers` (qui a déjà posé `private, no-cache`).
-/// Le hachage porte sur la page que cette session vient de recevoir, rendue
-/// pour elle : l'`ETag` d'un autre compte ne correspond jamais (un 304 ne dit
-/// rien qu'il ne sache déjà). La page est rendue dans tous les cas : on
-/// économise les octets, pas le calcul.
-///
-/// Jamais d'`ETag` : hors GET, hors 200 HTML, pour un fragment htmx, quand la
-/// réponse pose un cookie que le client n'a pas déjà (nouvelle session,
-/// connexion, déconnexion), ou son propre `Cache-Control` (fichier, export,
-/// page publique) ou n'a pas de taille connue (flux). Le renouvellement
-/// glissant de la session (même cookie, nouvelle échéance, sur chaque page)
-/// n'en est pas un : le 304 garde son `Set-Cookie`, la session se prolonge.
-pub async fn etag(request: Request, next: Next) -> Response {
-    let eligible =
-        request.method() == Method::GET && !crate::web::is_fragment_request(request.headers());
-    let if_none_match: Vec<HeaderValue> = request
-        .headers()
-        .get_all(header::IF_NONE_MATCH)
-        .iter()
-        .cloned()
-        .collect();
-    let sent_cookies: Vec<String> = request
-        .headers()
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .map(|pair| pair.trim().to_string())
-        .collect();
-    let response = next.run(request).await;
-    let is_page = response.status() == StatusCode::OK
-        && only_renews_cookies(&sent_cookies, response.headers())
-        && !response.headers().contains_key(header::ETAG)
-        && response
-            .headers()
-            .get(header::CACHE_CONTROL)
-            .map(HeaderValue::as_bytes)
-            == Some(b"private, no-cache".as_slice())
-        && response
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .is_some_and(|t| t.as_bytes().starts_with(b"text/html"));
-    if !eligible || !is_page {
-        return response;
-    }
-    let (mut parts, body) = response.into_parts();
-    if HttpBody::size_hint(&body)
-        .exact()
-        .is_none_or(|n| n > ETAG_MAX)
-    {
-        return Response::from_parts(parts, body);
-    }
-    let Ok(bytes) = axum::body::to_bytes(body, ETAG_MAX as usize).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    let digest = Sha256::digest(&bytes);
-    let tag = format!("W/\"{}\"", crate::files::to_hex(&digest[..16]));
-    let quoted = &tag[2..];
-    let matches = if_none_match.iter().any(|value| {
-        value.to_str().is_ok_and(|list| {
-            list.split(',')
-                .map(str::trim)
-                .any(|candidate| candidate == "*" || candidate.trim_start_matches("W/") == quoted)
-        })
-    });
-    parts.headers.insert(
-        header::ETAG,
-        HeaderValue::from_str(&tag).expect("hexadécimal"),
-    );
-    if matches {
-        parts.status = StatusCode::NOT_MODIFIED;
-        parts.headers.remove(header::CONTENT_TYPE);
-        parts.headers.remove(header::CONTENT_LENGTH);
-        return Response::from_parts(parts, axum::body::Body::empty());
-    }
-    Response::from_parts(parts, axum::body::Body::from(bytes))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn avec_cookie(set: &str) -> HeaderMap {
-        let mut h = HeaderMap::new();
-        h.insert(header::SET_COOKIE, HeaderValue::from_str(set).unwrap());
-        h
-    }
-
-    #[test]
-    fn seul_le_renouvellement_du_cookie_envoye_permet_un_etag() {
-        let sent = vec!["theme=sombre".to_string(), "dashu=abc".to_string()];
-        assert!(only_renews_cookies(&sent, &HeaderMap::new()));
-        assert!(only_renews_cookies(
-            &sent,
-            &avec_cookie("dashu=abc; HttpOnly; Max-Age=60")
-        ));
-        // autre valeur (connexion, nouvelle session), cookie absent, déconnexion
-        assert!(!only_renews_cookies(
-            &sent,
-            &avec_cookie("dashu=xyz; HttpOnly")
-        ));
-        assert!(!only_renews_cookies(
-            &[],
-            &avec_cookie("dashu=abc; HttpOnly")
-        ));
-        assert!(!only_renews_cookies(
-            &sent,
-            &avec_cookie("dashu=; Max-Age=0")
-        ));
-    }
 }
