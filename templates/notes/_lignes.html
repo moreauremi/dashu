@@ -1,0 +1,12 @@
+{%- for item in group.items -%}
+<li class="note-item"{% if item.pinned %} data-pin{% endif %}><a class="note-row" href="/notes/{{ item.id }}">
+<span class="note-row-title">{% if item.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}<span>{{ item.title_html|safe }}</span></span>
+<span class="note-row-excerpt">{{ item.excerpt_html|safe }}</span>
+<span class="note-row-meta">
+{%- if let Some(space) = item.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif -%}
+{%- if let Some(sub) = item.sub %}<span class="note-sub">{{ crate::assets::icon("folder")|safe }}{{ sub }}</span>{% endif -%}
+{%- if let Some(a) = item.auteur %}{% include "notes/_auteur.html" %}{% endif -%}
+{%- for name in item.tags %}<span class="tag">#{{ name }}</span>{% endfor -%}
+<span class="muted">{{ item.updated }}</span></span></a>
+<div class="note-actions"><button class="icon-btn" type="button" popovertarget="pm-actions-note" data-note="{{ item.id }}" title="Actions" aria-label="Actions sur la note">{{ crate::assets::icon("more")|safe }}</button></div></li>
+{%- endfor -%}

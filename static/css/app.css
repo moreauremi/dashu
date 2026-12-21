@@ -10914,3 +10914,14 @@ ol.month-grid {
   color: var(--text-2);
   font-size: var(--fs-meta);
 }
+
+/* Notes : « Voir plus » sous la liste (défilement infini) ; un menu « … » commun garde caché le choix d'épingle qui ne s'applique pas. */
+.note-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.pop-menu [hidden] {
+  display: none;
+}

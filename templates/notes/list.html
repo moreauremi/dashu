@@ -76,54 +76,26 @@
   {% else %}
   {#- Une section par dossier du premier niveau (SPEC, « Dossiers ») ; sans
       aucun dossier, la liste reste d'un seul tenant, sans titre. -#}
-  {% for group in groups %}
-  <section class="note-group"{% if let Some(title) = group.title %} aria-label="Dossier {{ title }}"{% else if groups.len() > 1 %} aria-label="Sans dossier"{% endif %}>
-    {% if let Some(title) = group.title %}
-    <h2 class="note-group-title">{{ crate::assets::icon("folder")|safe }}{% if let Some(href) = group.href %}<a href="{{ href }}">{{ title }}</a>{% else %}<span>{{ title }}</span>{% endif %}
-      {%- if let Some(space) = group.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif -%}
-      <span class="chip-count">{{ group.items.len() }}</span></h2>
-    {% else if groups.len() > 1 %}
-    <h2 class="note-group-title">{{ crate::assets::icon("notes")|safe }}<span>Sans dossier</span><span class="chip-count">{{ group.items.len() }}</span></h2>
-    {% endif %}
-    <ul class="note-list" role="list">
-      {% for item in group.items %}
-      <li class="note-item">
-        <a class="note-row" href="/notes/{{ item.id }}">
-          <span class="note-row-title">
-            {% if item.pinned %}{{ crate::assets::icon("pin")|safe }}<span class="sr-only">Épinglée : </span>{% endif %}
-            <span>{{ item.title_html|safe }}</span>
-          </span>
-          <span class="note-row-excerpt">{{ item.excerpt_html|safe }}</span>
-          <span class="note-row-meta">
-            {% if let Some(space) = item.space %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
-            {% if let Some(sub) = item.sub %}<span class="note-sub">{{ crate::assets::icon("folder")|safe }}{{ sub }}</span>{% endif %}
-            {% if let Some(a) = item.auteur %}{% include "notes/_auteur.html" %}{% endif %}
-            {% for name in item.tags %}<span class="tag">#{{ name }}</span>{% endfor %}
-            <span class="muted">{{ item.updated }}</span>
-          </span>
-        </a>
-        {#- Ranger, épingler, mettre à la corbeille, sans ouvrir la note ;
-            chaque action revient sur cette liste, filtres compris. -#}
-        <div class="note-actions">
-          <button class="icon-btn" type="button" popovertarget="pm-actions-note-{{ item.id }}" title="Actions" aria-label="Actions sur la note">{{ crate::assets::icon("more")|safe }}</button>
-          <div id="pm-actions-note-{{ item.id }}" class="pop-menu" popover aria-label="Actions sur la note">
-            <button type="button" popovertarget="picker" hx-get="{{ crate::folders::picker_url("note", *item.id, Some(here)) }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker>{{ crate::assets::icon("move")|safe }}Ranger ailleurs</button>
-            <form method="post" action="/notes/{{ item.id }}/pin">
-              <input type="hidden" name="next" value="{{ here }}">
-              <button type="submit">{% if item.pinned %}{{ crate::assets::icon("pin-off")|safe }}Désépingler{% else %}{{ crate::assets::icon("pin")|safe }}Épingler{% endif %}</button>
-            </form>
-            <div class="pop-sep" role="separator"></div>
-            <form method="post" action="/notes/{{ item.id }}/delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
-              <input type="hidden" name="next" value="{{ here }}">
-              <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
-            </form>
-          </div>
-        </div>
-      </li>
-      {% endfor %}
-    </ul>
-  </section>
-  {% endfor %}
+  {% include "notes/_groupes.html" %}
+  {#- Un seul menu « … » pour toute la liste : app.js le remplit avec la note
+      de la ligne ouverte (ses actions mènent aux mêmes routes qu'avant), et
+      chaque action revient sur cette liste, filtres compris. -#}
+  <div id="pm-actions-note" class="pop-menu" popover aria-label="Actions sur la note">
+    <button type="button" popovertarget="picker" data-picker data-note-move="{{ picker_url }}">{{ crate::assets::icon("move")|safe }}Ranger ailleurs</button>
+    <form method="post" data-act="pin">
+      <input type="hidden" name="next" value="{{ here }}">
+      <button type="submit">{{ crate::assets::icon("pin")|safe }}Épingler</button>
+    </form>
+    <form method="post" data-act="pin" data-on hidden>
+      <input type="hidden" name="next" value="{{ here }}">
+      <button type="submit">{{ crate::assets::icon("pin-off")|safe }}Désépingler</button>
+    </form>
+    <div class="pop-sep" role="separator"></div>
+    <form method="post" data-act="delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
+      <input type="hidden" name="next" value="{{ here }}">
+      <button class="pop-danger" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer</button>
+    </form>
+  </div>
   {% endif %}
 </div>
 {% endblock %}

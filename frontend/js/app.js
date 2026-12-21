@@ -1256,11 +1256,51 @@ import { navClose, navOpens, navStarts, navStep } from "./geste.js";
 
   /** Bouton qui ouvre ce menu. Ouvert depuis un autre menu (« Renommer » du
    *  menu « … »), qui se ferme alors, il se place sous le bouton de ce menu. */
+  const openers = new Map();
+  const opener = (id) => {
+    const last = openers.get(id);
+    return last?.isConnected ? last : $(`[popovertarget="${CSS.escape(id)}"]`);
+  };
+  // Un même menu peut servir à plusieurs boutons (« … » des notes) : le dernier cliqué est le bon.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const button = event.target instanceof Element && event.target.closest("[popovertarget]");
+      if (button) openers.set(button.getAttribute("popovertarget"), button);
+    },
+    true,
+  );
+
   function menuOpener(menu) {
-    const opener = $(`[popovertarget="${CSS.escape(menu.id)}"]`);
-    const parent = opener?.closest(".pop-menu");
-    return (parent && $(`[popovertarget="${CSS.escape(parent.id)}"]`)) || opener;
+    const own = opener(menu.id);
+    const parent = own?.closest(".pop-menu");
+    return (parent && opener(parent.id)) || own;
   }
+
+  // Menu « … » des notes : un seul pour toute la liste. Le clic sur le bouton
+  // d'une ligne y met l'identifiant de la note et l'état de son épingle ; ses
+  // formulaires gardent les adresses d'avant (/notes/N/pin, /notes/N/delete).
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const more = target?.closest("[data-note]");
+      const menu = $("#pm-actions-note");
+      if (more && menu) {
+        const pinned = more.closest("li")?.hasAttribute("data-pin");
+        menu.dataset.note = more.dataset.note;
+        for (const form of menu.querySelectorAll("form[data-act]")) {
+          form.action = `/notes/${more.dataset.note}/${form.dataset.act}`;
+          if (form.dataset.act === "pin") form.hidden = form.hasAttribute("data-on") !== pinned;
+        }
+      }
+      const move = target?.closest("[data-note-move]");
+      if (move && menu?.dataset.note) {
+        window.htmx?.ajax("GET", move.dataset.noteMove + menu.dataset.note, { target: "#picker-body", swap: "innerHTML" });
+      }
+    },
+    true,
+  );
 
   function placeMenu(menu, above) {
     const opener = menuOpener(menu);

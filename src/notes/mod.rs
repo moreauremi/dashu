@@ -158,6 +158,12 @@ pub struct NoteGroup {
     /// Vue d'ensemble de Perso : l'espace d'un dossier venu d'ailleurs.
     pub space: Option<crate::spaces::SpaceTag>,
     pub items: Vec<NoteItem>,
+    /// Rang du groupe dans la liste : 0 sans dossier, puis un par dossier.
+    pub rank: u32,
+    /// Notes du groupe dans toute la liste (la page n'en montre qu'une partie).
+    pub total: usize,
+    /// Page suivante : la suite d'un groupe déjà affiché, sans son titre.
+    pub continued: bool,
 }
 
 pub struct TagChip {
@@ -194,17 +200,67 @@ struct ListPage {
     tool: bool,
     /// Noms des modèles de notes, pour « Depuis un modèle ».
     templates: Vec<String>,
+    /// Adresse de la page suivante, s'il en reste.
+    more: Option<String>,
+    /// Plusieurs groupes dans toute la liste : chacun a son titre.
+    multi: bool,
+    /// Début de l'adresse de la fenêtre « Ranger » (il reste à y ajouter l'identifiant de la note).
+    picker_url: String,
+}
+
+/// La suite de la liste, pour htmx (défilement infini).
+#[derive(Template)]
+#[template(path = "notes/_suite.html")]
+struct SuitePage {
+    groups: Vec<NoteGroup>,
+    more: Option<String>,
+    multi: bool,
+}
+
+/// Notes montrées à chaque page ; la suivante vient au défilement ou au clic sur « Voir plus ».
+const PAGE: usize = 50;
+
+/// Place d'une note dans la liste telle qu'elle s'affiche : groupe, ordre,
+/// identifiant. La page suivante reprend juste après la dernière note vue, ce
+/// qui tient même si des notes sont écrites entre deux pages.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Curseur([i64; 4]);
+
+impl Curseur {
+    fn de(ligne: &Ligne, groupe: u32, recherche: bool) -> Self {
+        let ordre = if recherche {
+            [0, ligne.score]
+        } else {
+            [i64::from(!ligne.pinned), -ligne.updated]
+        };
+        Curseur([i64::from(groupe), ordre[0], ordre[1], -ligne.id])
+    }
+
+    fn lire(texte: &str) -> Option<Self> {
+        let mut parts = texte.split('.').map(|p| p.parse::<i64>().ok());
+        let c = Curseur([parts.next()??, parts.next()??, parts.next()??, parts.next()??]);
+        parts.next().is_none().then_some(c)
+    }
+}
+
+impl std::fmt::Display for Curseur {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [a, b, c, d] = self.0;
+        write!(f, "{a}.{b}.{c}.{d}")
+    }
 }
 
 /// Ajoute le dossier ouvert à une adresse de la liste.
 fn in_folder(url: String, folder: Option<i64>) -> String {
     match folder {
-        Some(id) => {
-            let join = if url.contains('?') { '&' } else { '?' };
-            format!("{url}{join}dossier={id}")
-        }
+        Some(id) => add_param(&url, "dossier", &id.to_string()),
         None => url,
     }
+}
+
+fn add_param(url: &str, key: &str, value: &str) -> String {
+    let join = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{join}{key}={value}")
 }
 
 #[derive(Deserialize)]
@@ -216,12 +272,15 @@ pub struct ListQuery {
     seul: u8,
     /// Seulement les notes de ce dossier (et de ses sous-dossiers).
     dossier: Option<i64>,
+    /// Curseur de la page : la liste reprend après cette note (voir `Curseur`).
+    apres: Option<String>,
 }
 
-/// `GET /notes?q=…&tag=…`
+/// `GET /notes?q=…&tag=…`, puis `&apres=…` pour la suite (50 notes par page).
 pub async fn list(
     ctx: Ctx,
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     Query(query): Query<ListQuery>,
 ) -> AppResult<Response> {
     // Outil masqué dans cet espace : retour à l'accueil (SPEC, « Outils par espace »).
@@ -260,10 +319,48 @@ pub async fn list(
     let (user, space) = (ctx.user.id, ctx.scope(only));
     let now = time::now();
 
-    let mut items = match fts_query(&q) {
-        Some(fts) => search_in_space(&state.db, user, space, &fts, tag.as_deref(), now).await?,
-        None => recent_in_space(&state.db, user, space, tag.as_deref(), now).await?,
+    let apres = match query.apres.as_deref() {
+        Some(texte) => Some(Curseur::lire(texte).ok_or_else(|| AppError::BadRequest("curseur invalide".into()))?),
+        None => None,
     };
+    let fts = fts_query(&q);
+    let mut lignes = lignes(&state.db, user, space, tag.as_deref(), fts.as_deref()).await?;
+    // Dossier ouvert : ses notes et celles de ses sous-dossiers.
+    if let Some(id) = dossier {
+        lignes.retain(|l| {
+            folders::chain(&all_folders, l.folder_id)
+                .iter()
+                .any(|f| f.id == id)
+        });
+    }
+    // Ordre d'affichage : groupe (sans dossier, puis chaque dossier), puis
+    // l'ordre de la requête. Les filtres ont déjà porté sur toutes les notes ;
+    // seules les 50 de la page sont lues et rendues.
+    let rank = group_ranks(&ctx, &all_folders);
+    let mut classees: Vec<(Curseur, Ligne)> = lignes
+        .into_iter()
+        .map(|l| {
+            let groupe = rank_of(&rank, &all_folders, l.folder_id);
+            (Curseur::de(&l, groupe, fts.is_some()), l)
+        })
+        .collect();
+    classees.sort_by_key(|(c, _)| *c);
+    let mut totaux: HashMap<u32, usize> = HashMap::new();
+    for (c, _) in &classees {
+        *totaux.entry(c.0[0] as u32).or_default() += 1;
+    }
+    let multi = totaux.len() > 1;
+    let debut = apres.map_or(0, |a| classees.partition_point(|(c, _)| *c <= a));
+    let fin = (debut + PAGE).min(classees.len());
+    let more = (fin < classees.len()).then(|| {
+        add_param(
+            &in_folder(list_url(&q, tag.as_deref(), only), dossier),
+            "apres",
+            &classees[fin - 1].0.to_string(),
+        )
+    });
+    let page_lignes: Vec<Ligne> = classees.drain(debut..fin).map(|(_, l)| l).collect();
+    let mut items = lire_items(&state.db, &page_lignes, fts.as_deref(), now).await?;
 
     // Tags de chaque note affichée (une seule requête pour toute la liste).
     let mut tags_by_note: HashMap<i64, Vec<String>> = HashMap::new();
@@ -288,15 +385,18 @@ pub async fn list(
         item.tags = tags_by_note.remove(&item.id).unwrap_or_default();
         item.space = ctx.tag_of(item.space_id);
     }
-    // Dossier ouvert : ses notes et celles de ses sous-dossiers.
-    if let Some(id) = dossier {
-        items.retain(|item| {
-            folders::chain(&all_folders, item.folder_id)
-                .iter()
-                .any(|f| f.id == id)
-        });
+    let mut groups = by_folder(&ctx, items, &all_folders, &rank);
+    for group in &mut groups {
+        group.total = totaux.get(&group.rank).copied().unwrap_or(0);
     }
-    let groups = by_folder(&ctx, items, &all_folders);
+    // Suite demandée par htmx : le premier groupe peut continuer celui de la page d'avant.
+    let fragment = apres.is_some() && web::is_fragment_request(&headers);
+    if fragment {
+        if let (Some(a), Some(first)) = (apres, groups.first_mut()) {
+            first.continued = first.rank == a.0[0] as u32;
+        }
+        return Ok(web::html(SuitePage { groups, more, multi }));
+    }
 
     let chips = sqlx::query!(
         r#"SELECT t.name AS "name!", COUNT(DISTINCT n.id) AS "count!: i64"
@@ -341,6 +441,11 @@ pub async fn list(
             folders::view_url(&slug, Some(f.id)),
         )
     });
+    let here = in_folder(list_url(&q, tag.as_deref(), only), dossier);
+    let picker_url = format!(
+        "/destinations?next={}&note=",
+        form_urlencoded::byte_serialize(here.as_bytes()).collect::<String>()
+    );
     let page = ListPage {
         shell: ctx.shell("notes").await?,
         clear_tag_href: in_folder(list_url(&q, None, only), dossier),
@@ -348,7 +453,7 @@ pub async fn list(
         only,
         all_href: in_folder(list_url(&q, tag.as_deref(), false), dossier),
         only_href: in_folder(list_url(&q, tag.as_deref(), true), dossier),
-        here: in_folder(list_url(&q, tag.as_deref(), only), dossier),
+        here,
         folder: folder_info,
         dossier,
         tool: ctx.tools.is_shown("notes"),
@@ -357,6 +462,9 @@ pub async fn list(
             .into_iter()
             .map(|t| t.name)
             .collect(),
+        picker_url,
+        more,
+        multi,
         q,
         tag,
         groups,
@@ -369,7 +477,12 @@ pub async fn list(
 /// celles sans dossier, puis un dossier après l'autre (par espace, puis par
 /// nom). Une note d'un sous-dossier, à n'importe quel niveau, va dans la
 /// section de son dossier du premier niveau, avec le chemin qui y mène.
-fn by_folder(ctx: &Ctx, items: Vec<NoteItem>, all: &[folders::Folder]) -> Vec<NoteGroup> {
+fn by_folder(
+    ctx: &Ctx,
+    items: Vec<NoteItem>,
+    all: &[folders::Folder],
+    rank: &HashMap<i64, u32>,
+) -> Vec<NoteGroup> {
     let mut loose = Vec::new();
     let mut by_top: HashMap<i64, Vec<NoteItem>> = HashMap::new();
     for mut item in items {
@@ -395,20 +508,16 @@ fn by_folder(ctx: &Ctx, items: Vec<NoteItem>, all: &[folders::Folder]) -> Vec<No
             href: None,
             space: None,
             items: loose,
+            rank: 0,
+            total: 0,
+            continued: false,
         });
     }
-    // `all` est trié par nom ; les espaces gardent l'ordre du sélecteur.
-    let position = |space: i64| {
-        ctx.spaces
-            .iter()
-            .chain(&ctx.archived)
-            .position(|s| s.id == space)
-    };
     let mut tops: Vec<&folders::Folder> = all
         .iter()
         .filter(|f| f.is_top() && by_top.contains_key(&f.id))
         .collect();
-    tops.sort_by_key(|f| position(f.space_id));
+    tops.sort_by_key(|f| rank[&f.id]);
     for top in tops {
         if let Some(items) = by_top.remove(&top.id) {
             groups.push(NoteGroup {
@@ -416,10 +525,34 @@ fn by_folder(ctx: &Ctx, items: Vec<NoteItem>, all: &[folders::Folder]) -> Vec<No
                 href: Some(format!("/notes?dossier={}", top.id)),
                 space: ctx.tag_of(top.space_id),
                 items,
+                rank: rank[&top.id],
+                total: 0,
+                continued: false,
             });
         }
     }
     groups
+}
+
+/// Rang de chaque dossier du premier niveau dans la liste : les espaces dans
+/// l'ordre du sélecteur, puis les dossiers par nom (`all` est trié par nom).
+fn group_ranks(ctx: &Ctx, all: &[folders::Folder]) -> HashMap<i64, u32> {
+    let position = |space: i64| {
+        ctx.spaces
+            .iter()
+            .chain(&ctx.archived)
+            .position(|s| s.id == space)
+    };
+    let mut tops: Vec<&folders::Folder> = all.iter().filter(|f| f.is_top()).collect();
+    tops.sort_by_key(|f| position(f.space_id));
+    tops.iter().zip(1..).map(|(f, r)| (f.id, r)).collect()
+}
+
+/// Rang du groupe d'une note : 0 sans dossier, sinon celui de son dossier du premier niveau.
+fn rank_of(rank: &HashMap<i64, u32>, all: &[folders::Folder], folder: Option<i64>) -> u32 {
+    folders::chain(all, folder)
+        .first()
+        .map_or(0, |top| rank.get(&top.id).copied().unwrap_or(0))
 }
 
 /// `/notes?q=…&tag=…&seul=1` avec les paramètres encodés.
@@ -485,6 +618,123 @@ pub(crate) fn plain_title(title: &str) -> String {
     }
 }
 
+/// Une note de la liste, sans son texte : de quoi la trier, la ranger et la
+/// retrouver. Le texte (chiffré) n'est lu que pour la page affichée.
+#[derive(sqlx::FromRow)]
+pub(crate) struct Ligne {
+    id: i64,
+    pinned: bool,
+    updated: i64,
+    space_id: i64,
+    folder_id: Option<i64>,
+    /// bm25 en millionièmes (plus petit = plus pertinent) ; 0 hors recherche.
+    score: i64,
+}
+
+/// Les notes visibles dans `space` (toutes celles du compte si `None`, sauf
+/// les espaces archivés ou supprimés), avec ce tag, et ce qui correspond à
+/// `fts` s'il y en a une, dans l'ordre de la liste : épinglées, puis les plus
+/// récentes ; en recherche, les plus pertinentes (un mot du titre pèse 5 fois
+/// plus). Aucune limite : les colonnes sont petites, la page n'en lit que 50.
+pub(crate) async fn lignes(
+    db: &SqlitePool,
+    user: i64,
+    space: Option<i64>,
+    tag: Option<&str>,
+    fts: Option<&str>,
+) -> AppResult<Vec<Ligne>> {
+    // Même filtre dans les deux requêtes ; ?1 compte, ?2 espace, ?3 tag.
+    const FILTRE: &str = "n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
+        AND (?2 IS NULL AND n.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR n.space_id = ?2)
+        AND (?3 IS NULL OR EXISTS (
+              SELECT 1 FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+              WHERE nt.note_id = n.id AND t.name = ?3))";
+    let colonnes = "n.id, n.pinned, n.updated_at AS updated, n.space_id, n.folder_id";
+    let rows = match fts {
+        None => {
+            sqlx::query_as(&format!(
+                "SELECT {colonnes}, 0 AS score FROM notes n WHERE {FILTRE}
+                 ORDER BY n.pinned DESC, n.updated_at DESC, n.id DESC"
+            ))
+            .bind(user)
+            .bind(space)
+            .bind(tag)
+            .fetch_all(db)
+            .await
+        }
+        Some(fts) => {
+            sqlx::query_as(&format!(
+                "SELECT {colonnes}, CAST(bm25(notes_fts, 5.0, 1.0) * 1000000 AS INTEGER) AS score
+                 FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid
+                 WHERE notes_fts MATCH ?4 AND {FILTRE}
+                 ORDER BY score, n.id"
+            ))
+            .bind(user)
+            .bind(space)
+            .bind(tag)
+            .bind(fts)
+            .fetch_all(db)
+            .await
+        }
+    };
+    match rows {
+        Err(e) if requete_refusee(&e) => Ok(Vec::new()),
+        rows => Ok(rows?),
+    }
+}
+
+/// Lit le texte des `lignes` (une note à la fois, `cle::Lecteur`) : titre et
+/// extrait, avec les mots de `fts` surlignés en recherche.
+pub(crate) async fn lire_items(
+    db: &SqlitePool,
+    lignes: &[Ligne],
+    fts: Option<&str>,
+    now: i64,
+) -> AppResult<Vec<NoteItem>> {
+    let mots = fts.map(mots_cherches);
+    let (open, close) = (MARK_OPEN.to_string(), MARK_CLOSE.to_string());
+    let mut items = Vec::with_capacity(lignes.len());
+    let mut lecteur = cle::Lecteur::ouvrir(db).await?;
+    for ligne in lignes {
+        let Some((title, body)) = lecteur.lire(ligne.id).await? else {
+            continue;
+        };
+        let (title_html, excerpt_html) = match &mots {
+            None => {
+                let head: String = body.chars().take(600).collect();
+                (
+                    display_title(&title),
+                    escape(&markdown::excerpt(&head, 160)),
+                )
+            }
+            Some(mots) => (
+                if title.trim().is_empty() {
+                    "Sans titre".into()
+                } else {
+                    mark_matches(&surligner(&title, mots, &open, &close))
+                },
+                mark_matches(&markdown::plain(&extrait(&body, mots, &open, &close, 24))),
+            ),
+        };
+        items.push(NoteItem {
+            id: ligne.id,
+            plain: plain_title(&title),
+            title_html,
+            excerpt_html,
+            pinned: ligne.pinned,
+            updated: time::ago(ligne.updated, now),
+            tags: Vec::new(),
+            space: None,
+            sub: None,
+            space_id: ligne.space_id,
+            folder_id: ligne.folder_id,
+            auteur: None,
+        });
+    }
+    Ok(items)
+}
+
+/// Les 300 notes les plus récentes (onglet Fichiers).
 pub(crate) async fn recent_in_space(
     db: &SqlitePool,
     user: i64,
@@ -492,52 +742,12 @@ pub(crate) async fn recent_in_space(
     tag: Option<&str>,
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
-    // Tri sur les petites colonnes seulement, puis chaque note lue seule
-    // (`cle::lire_note`) : SQLite garderait sinon les 300 textes entiers en
-    // triant (une note peut peser près d'un Mo, le service a 256 Mo).
-    let rows = sqlx::query!(
-        r#"SELECT n.id AS "id!",
-                  n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
-                  n.space_id AS "space_id!: i64", n.folder_id
-           FROM notes n
-           WHERE n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL AND n.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR n.space_id = ?2)
-             AND (?3 IS NULL OR EXISTS (
-                   SELECT 1 FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
-                   WHERE nt.note_id = n.id AND t.name = ?3))
-           ORDER BY n.pinned DESC, n.updated_at DESC
-           LIMIT 300"#,
-        user,
-        space,
-        tag
-    )
-    .fetch_all(db)
-    .await?;
-
-    let mut items = Vec::new();
-    let mut lecteur = cle::Lecteur::ouvrir(db).await?;
-    for row in rows {
-        let Some((title, body)) = lecteur.lire(row.id).await? else {
-            continue;
-        };
-        let head: String = body.chars().take(600).collect();
-        items.push(NoteItem {
-            id: row.id,
-            plain: plain_title(&title),
-            title_html: display_title(&title),
-            excerpt_html: escape(&markdown::excerpt(&head, 160)),
-            pinned: row.pinned,
-            updated: time::ago(row.updated_at, now),
-            tags: Vec::new(),
-            space: None,
-            sub: None,
-            space_id: row.space_id,
-            folder_id: row.folder_id,
-            auteur: None,
-        });
-    }
-    Ok(items)
+    let mut lignes = lignes(db, user, space, tag, None).await?;
+    lignes.truncate(300);
+    lire_items(db, &lignes, None, now).await
 }
 
+/// Les 50 notes les plus pertinentes pour `fts` (onglet Fichiers).
 pub(crate) async fn search_in_space(
     db: &SqlitePool,
     user: i64,
@@ -546,60 +756,9 @@ pub(crate) async fn search_in_space(
     tag: Option<&str>,
     now: i64,
 ) -> AppResult<Vec<NoteItem>> {
-    // bm25 : pertinence ; un mot trouvé dans le titre pèse 5 fois plus.
-    // Tri sur les petites colonnes, puis note par note, comme `recent_in_space`.
-    let rows = sqlx::query!(
-        r#"SELECT n.id AS "id!",
-                  n.pinned AS "pinned!: bool", n.updated_at AS "updated_at!: i64",
-                  n.space_id AS "space_id!: i64", n.folder_id
-           FROM notes_fts
-           JOIN notes n ON n.id = notes_fts.rowid
-           WHERE notes_fts MATCH ?1 AND n.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?2) AND (?3 IS NULL AND n.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL OR deleted_at IS NOT NULL) OR n.space_id = ?3)
-             AND (?4 IS NULL OR EXISTS (
-                   SELECT 1 FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
-                   WHERE nt.note_id = n.id AND t.name = ?4))
-           ORDER BY bm25(notes_fts, 5.0, 1.0)
-           LIMIT 50"#,
-        fts,
-        user,
-        space,
-        tag
-    )
-    .fetch_all(db)
-    .await;
-    let rows = match rows {
-        Err(e) if requete_refusee(&e) => return Ok(Vec::new()),
-        rows => rows?,
-    };
-
-    let mots = mots_cherches(fts);
-    let (open, close) = (MARK_OPEN.to_string(), MARK_CLOSE.to_string());
-    let mut items = Vec::new();
-    let mut lecteur = cle::Lecteur::ouvrir(db).await?;
-    for row in rows {
-        let Some((title, body)) = lecteur.lire(row.id).await? else {
-            continue;
-        };
-        items.push(NoteItem {
-            id: row.id,
-            plain: plain_title(&title),
-            title_html: if title.trim().is_empty() {
-                "Sans titre".into()
-            } else {
-                mark_matches(&surligner(&title, &mots, &open, &close))
-            },
-            excerpt_html: mark_matches(&markdown::plain(&extrait(&body, &mots, &open, &close, 24))),
-            pinned: row.pinned,
-            updated: time::ago(row.updated_at, now),
-            tags: Vec::new(),
-            space: None,
-            sub: None,
-            space_id: row.space_id,
-            folder_id: row.folder_id,
-            auteur: None,
-        });
-    }
-    Ok(items)
+    let mut lignes = lignes(db, user, space, tag, Some(fts)).await?;
+    lignes.truncate(50);
+    lire_items(db, &lignes, Some(fts), now).await
 }
 
 /// Un caractère de mot pour l'index (tokenizer `unicode61` de SQLite) :
