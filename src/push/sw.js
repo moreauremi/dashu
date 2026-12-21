@@ -86,7 +86,7 @@ button:active{opacity:.7}
 <button type="button" onclick="location.reload()">Réessayer</button></body></html>`;
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.mode !== "navigate") return;
+  if (event.request.mode !== "navigate" || event.request.method !== "GET") return;
   event.respondWith(
     fetch(event.request).catch(
       () =>
