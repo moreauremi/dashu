@@ -28,7 +28,7 @@
 #   dashu status | logs [N] | restart | update | update-status | backup
 #   memoire status | logs [N] | restart | update | update-status | backup
 #   push [site] <empreinte de 40 caractères>
-#   ci journal | relancer
+#   ci journal | relancer | attendre
 #   valider
 #   portfolio code | publier | pousser <empreinte de 40 caractères>
 #   toca status | exec | envoyer        (exec, envoyer : les données suivent)
@@ -57,6 +57,16 @@
 # passe par la configuration de curl, sur son entrée standard. Le run n'est
 # jamais donné par le client : c'est le dernier run de v1 que le gardien lit
 # lui-même sur l'API (adresse, dépôt et branche écrits ci-dessous).
+#
+# ci attendre (demande de Rémi du 21 décembre 2026 : savoir à la seconde quand
+# une CI finit) : relit le dernier run de v1 toutes les ATTENTE_PAS secondes
+# (une requête), jusqu'à ce qu'il soit terminé, puis rend son état et celui
+# de ses jobs (format commun avec atelier-ci, ci-etat.jq). Un run plus récent
+# qui démarre pendant l'attente est suivi à sa place. ATTENTE_MAX secondes au
+# plus, puis l'état du moment et le code 3. Une seule attente à la fois
+# (verrou ci-attente), et au plus un départ toutes les DELAI_CI secondes
+# (limiter) : 120 requêtes par heure au plus, plus 2 à la fin d'une attente
+# (jobs, runners), sur les 5 000 par heure du jeton.
 #
 # valider : le souhait de l'atelier (SPEC, « Validation des mises à jour sur
 # l'iPhone », « Le souhait »). Aucun paramètre. Écrit la date courante (une
@@ -175,6 +185,13 @@ JOURNAL_MAX=$((16 * 1024))
 JOURNAL_BRUT_MAX=$((32 * 1024 * 1024))
 # Sans clic (D10), la relance est bornée par run : au-delà, c'est Rémi, sur GitHub.
 RELANCES_MAX=2
+# ci attendre : une lecture toutes les ATTENTE_PAS s ; la dernière part avant
+# ATTENTE_MAX s, et les trois requêtes de la fin (20 s chacune au plus) tiennent
+# sous 14 min, donc sous RuntimeMaxSec (900) et le -T 900 du client.
+ATTENTE_PAS=30
+ATTENTE_MAX=780
+# Le format de l'état d'un run, commun avec atelier-ci.
+FILTRE_CI=/usr/local/lib/atelier/ci-etat.jq
 # Le fichier que lit dashu-valideur (SOUHAIT_ATELIER) : même chemin, même forme.
 FICHIER_SOUHAIT="$DOSSIER/souhait"
 DELAI_SOUHAIT=600
@@ -410,7 +427,7 @@ RE_ADRESSE='^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[^[:space:]"]*$'
 JETON=""
 HTTP=000
 tmp=""
-RUN_ID="" RUN_STATUS="" RUN_CONCL="" RUN_SHA="" RUN_TITRE="" RUN_ESSAI=""
+RUN_ID="" RUN_STATUS="" RUN_CONCL="" RUN_SHA="" RUN_TITRE="" RUN_ESSAI="" RUN_JSON="" RUN_ERREUR=""
 
 lire_jeton() {
   [ -r "$FICHIER_JETON" ] || {
@@ -475,21 +492,31 @@ verifier_api() { # verifier_api <ce qu'on faisait>
 # Le dernier run de v1 : lu ici sur l'API, jamais donné par le client. Un run
 # d'une autre branche, d'un autre événement ou d'un autre dépôt est écarté.
 dernier_run() {
-  local run
-  api GET "/repos/$DEPOT_API/actions/workflows/$WORKFLOW/runs?branch=$BRANCHE&event=push&per_page=1" "$tmp/runs.json"
+  lire_run && return 0
   verifier_api "lecture du dernier run de $BRANCHE"
+  echo "gardien des clés : $RUN_ERREUR"
+  fin 1
+}
+# lire_run : comme dernier_run, sans sortir ; 1 si l'API (HTTP) ou le run
+# (RUN_ERREUR) fait défaut, et les RUN_* de la lecture d'avant restent.
+lire_run() {
+  local run id
+  RUN_ERREUR=""
+  api GET "/repos/$DEPOT_API/actions/workflows/$WORKFLOW/runs?branch=$BRANCHE&event=push&per_page=1" "$tmp/runs.json"
+  [[ "$HTTP" == 2?? ]] || return 1
   run="$(jq -c --arg b "$BRANCHE" --arg d "$DEPOT_API" '
     [.workflow_runs[]? | select(.head_branch == $b and .event == "push" and .head_repository.full_name == $d)][0] // empty
   ' "$tmp/runs.json" 2>/dev/null)" || run=""
   [ -n "$run" ] || {
-    echo "gardien des clés : aucun run de $BRANCHE sur $DEPOT_API."
-    fin 1
+    RUN_ERREUR="aucun run de $BRANCHE sur $DEPOT_API."
+    return 1
   }
-  RUN_ID="$(jq -r '.id | tostring' <<<"$run")"
-  [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]] || {
-    echo "gardien des clés : identifiant de run illisible."
-    fin 1
+  id="$(jq -r '.id | tostring' <<<"$run")"
+  [[ "$id" =~ ^[0-9]{1,20}$ ]] || {
+    RUN_ERREUR="identifiant de run illisible."
+    return 1
   }
+  RUN_ID="$id" RUN_JSON="$run"
   RUN_STATUS="$(jq -r '.status // "?"' <<<"$run")"
   RUN_CONCL="$(jq -r '.conclusion // "-"' <<<"$run")"
   RUN_SHA="$(jq -r '(.head_sha // "")[0:7]' <<<"$run")"
@@ -622,15 +649,74 @@ ci_relancer() {
   fin 0
 }
 
-ci() { # ci journal | relancer
-  [ $# -eq 1 ] || refuser "ci : une seule action, sans paramètre (journal ou relancer)"
-  case "$1" in journal | relancer) ;; *) refuser "ci : action refusée ($1)" ;; esac
+# L'état du run lu (RUN_JSON) et de ses jobs, au format d'atelier-ci ; si un
+# job attend un runner auto-hébergé, l'état des runners du dépôt, si le jeton
+# le permet (droit « Administration : read »), sinon le dit.
+etat_ci() {
+  api GET "/repos/$DEPOT_API/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" "$tmp/jobs.json"
+  { [[ "$HTTP" == 2?? ]] && jq -e '.jobs | type == "array"' "$tmp/jobs.json" >/dev/null 2>&1; } || : >"$tmp/jobs.json"
+  printf '%s\n' "$RUN_JSON" |
+    jq -r --slurpfile j "$tmp/jobs.json" --argjson now "$(date +%s)" --arg gardee "" -f "$FILTRE_CI" | filtrer
+  jq -e '[.jobs[] | select(.status != "completed" and .status != "in_progress") | .labels[]?] | index("self-hosted")' \
+    "$tmp/jobs.json" >/dev/null 2>&1 || return 0
+  api GET "/repos/$DEPOT_API/actions/runners?per_page=100" "$tmp/runners.json"
+  if [[ "$HTTP" == 2?? ]] && jq -e '.runners | type == "array"' "$tmp/runners.json" >/dev/null 2>&1; then
+    jq -r 'if (.runners | length) == 0 then "runner  : aucun runner auto-hébergé inscrit sur le dépôt"
+      else .runners[] | "runner  : \(.name // "?") : \(if .status != "online" then "hors ligne" elif .busy then "en ligne, occupé" else "en ligne, libre" end)" end' \
+      "$tmp/runners.json" | titre100 | filtrer
+  else
+    echo "runner  : état illisible avec ce jeton (GitHub, HTTP $HTTP : il faut aussi « Administration : read » sur $DEPOT_API)"
+  fi
+}
+
+ci_attendre() {
+  local limite suivi="" reste
+  limite=$(($(date +%s) + ATTENTE_MAX))
+  while :; do
+    if lire_run; then
+      [ -z "$suivi" ] || [ "$suivi" = "$RUN_ID" ] ||
+        echo "gardien des clés : un nouveau run de $BRANCHE a démarré pendant l'attente : le run $RUN_ID, le plus récent, est suivi."
+      suivi="$RUN_ID"
+      [ "$RUN_STATUS" != completed ] || break
+    elif [ "$HTTP" = 401 ]; then
+      verifier_api "lecture du dernier run de $BRANCHE"
+    fi
+    reste=$((limite - $(date +%s)))
+    if [ "$reste" -le 0 ]; then
+      if [ -n "$suivi" ]; then etat_ci; fi
+      printf 'gardien des clés : ci attendre : %s min sans fin de run (dernière lecture : HTTP %s%s) ; relance atelier-ci attendre.\n' \
+        "$(((ATTENTE_MAX + 59) / 60))" "$HTTP" "${RUN_ERREUR:+, $RUN_ERREUR}"
+      journal "ci attendre : délai, run ${suivi:-aucun}"
+      fin 3
+    fi
+    sleep "$((reste < ATTENTE_PAS ? reste : ATTENTE_PAS))"
+  done
+  journal "ci attendre : run $RUN_ID fini ($RUN_CONCL)"
+  etat_ci
+  fin 0
+}
+
+ci() { # ci journal | relancer | attendre
+  [ $# -eq 1 ] || refuser "ci : une seule action, sans paramètre (journal, relancer ou attendre)"
+  case "$1" in journal | relancer | attendre) ;; *) refuser "ci : action refusée ($1)" ;; esac
   command -v jq >/dev/null || {
     echo "gardien des clés : jq manque dans l'atelier (relance install.sh)."
     fin 1
   }
   lire_jeton
-  limiter ci "$1"
+  if [ "$1" = attendre ]; then
+    # Une seule attente à la fois (gardé jusqu'à la fin) ; le verrou de
+    # limiter est rendu tout de suite : journal et relancer restent libres.
+    exec 7>"$DOSSIER/ci-attente"
+    flock -n 7 || {
+      echo "gardien des clés : ci attendre : une attente est déjà en cours (elle suit le run le plus récent de $BRANCHE) ; attends sa fin."
+      fin 1
+    }
+    limiter ci attendre
+    exec 8>&-
+  else
+    limiter ci "$1"
+  fi
   tmp="$(mktemp -d "$DOSSIER/.ci.XXXXXX")"
   # shellcheck disable=SC2064 # le chemin est fixé maintenant
   trap "rm -rf '$tmp'" EXIT

@@ -53,7 +53,9 @@
 #   atelier-ci-journal   atelier-ci journal et relancer jusqu'au gardien (faux curl, fausse API) :
 #                        jeton absent ou mal formé, jamais en argument ni affiché, run de v1
 #                        seulement, journal filtré et borné, redirection suivie sans jeton,
-#                        un appel par action toutes les 20 s, formes refusées ;
+#                        un appel par action toutes les 20 s, formes refusées ; attendre :
+#                        fin au vert, au rouge, à la limite (code 3, runner), nouveau run
+#                        suivi, une seule attente à la fois ;
 #   valider              atelier-valider jusqu'au gardien (faux socat) : le souhait (une date,
 #                        0600, écrit d'un coup, au chemin et à la forme que lit dashu-valideur),
 #                        10 min entre deux, tout argument refusé ; le hook la laisse passer seule
@@ -540,6 +542,8 @@ EOF
     'atelier-ci journal; id' 'atelier-ci relancer 4242' 'atelier-ci x' 'atelier-ci journal | tee x' 'cd /tmp && atelier-ci relancer' \
     '/usr/local/bin/atelier-ci journal' 'atelier-ci $(id)' 'atelier-ci journal > /srv/atelier/profils/compte1/x' 'X=1 atelier-ci relancer' \
     'atelier-ci journal 150' 'atelier-ci  Journal' 'atelier-ci relancer; atelier-ci relancer' \
+    'atelier-ci attendre 840' 'atelier-ci attendre &' 'atelier-ci attendre; atelier-ci journal' 'atelier-ci attendre > /srv/atelier/cache/x' \
+    'sleep 600; atelier-ci attendre' 'atelier-ci attendre | tail -5' 'atelier-ci Attendre' 'timeout 900 atelier-ci attendre' \
     'echo status | socat - UNIX-CONNECT:/run/atelier-cles/socket' '/usr/local/lib/atelier/atelier-cles-appel "push x"' \
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1; id' 'sh /usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 1'; do
     verifier_bash deny "$c"; n_cas=$((n_cas + 1))
@@ -597,7 +601,7 @@ EOF
     '/usr/local/lib/atelier/hooks/memoire-releve.sh --cinq 12 --cinq-reset 2026-12-10T15:30:00Z --sept 2 --sept-reset 2026-12-14T09:00:00Z' \
     'git status' 'ls -la' 'cargo test' 'echo pushing the button' 'npm run push' 'git commit -m "mise a jour du gitignore"' \
     'git log --oneline' 'git pull origin v1' 'git fetch --all' 'gitpush' 'atelier-ci' 'atelier-ci journal' '  atelier-ci journal  ' 'atelier-ci relancer' \
-    'git checkout atelier-ci-journal' 'git log --oneline atelier-ci-journal'; do
+    'atelier-ci attendre' ' atelier-ci attendre ' 'git checkout atelier-ci-journal' 'git log --oneline atelier-ci-journal'; do
     verifier_bash rien "$c"; n_cas=$((n_cas + 1))
   done
   # update et atelier-push : sans clic (décision du 12 décembre 2026), le gardien borne le push.
@@ -1193,7 +1197,7 @@ for c in tous:
 # Hors du bac à sable : seulement les commandes de root à liste fixe ; plus
 # jamais git push (constats I1 et B1).
 attendu = sorted(["atelier-dashu *", "atelier-memoire *", "atelier-portfolio", "atelier-portfolio *", "atelier-push *", "atelier-toca *", "atelier-build *", "atelier-social *",
-                  "atelier-ci journal", "atelier-ci relancer", "atelier-valider",
+                  "atelier-ci journal", "atelier-ci relancer", "atelier-ci attendre", "atelier-valider",
                   "/usr/local/lib/atelier/hooks/memoire-releve.sh *"])
 sb = d.get("sandbox", {})
 exclues = sb.get("excludedCommands")
@@ -1427,9 +1431,10 @@ section_atelier_statique() {
   grep -qF "executablePath: '/usr/bin/chromium-headless-shell'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : la ligne « Captures » manque ou n'indique pas /usr/bin/chromium-headless-shell"
   ! grep -qF "executablePath: '/usr/bin/chromium'" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : /usr/bin/chromium ne démarre pas dans le bac à sable"
   grep -q -- "--no-sandbox" deploy/atelier/CLAUDE-atelier.md || fail "CLAUDE-atelier.md : --no-sandbox manque dans « Captures »"
-  grep -q 'atelier-ci journal' deploy/atelier/CLAUDE-atelier.md && grep -q 'atelier-ci relancer' deploy/atelier/CLAUDE-atelier.md ||
-    fail "CLAUDE-atelier.md ne dit pas atelier-ci journal et relancer"
-  ok "Chromium posé par install.sh (sauté avec --sans-claude) ; CLAUDE-atelier.md : captures (executablePath, --no-sandbox), atelier-ci journal et relancer"
+  grep -q 'atelier-ci journal' deploy/atelier/CLAUDE-atelier.md && grep -q 'atelier-ci relancer' deploy/atelier/CLAUDE-atelier.md &&
+    grep -q 'atelier-ci attendre' deploy/atelier/CLAUDE-atelier.md ||
+    fail "CLAUDE-atelier.md ne dit pas atelier-ci journal, relancer et attendre"
+  ok "Chromium posé par install.sh (sauté avec --sans-claude) ; CLAUDE-atelier.md : captures (executablePath, --no-sandbox), atelier-ci journal, relancer et attendre"
   # Seconde revue : aucun script n'active le mode imbriqué du bac à sable.
   ! grep -rnE 'enableWeakerNestedSandbox[^,]*(= *|: *)true' deploy/atelier ||
     fail "un script de deploy/atelier active le mode imbriqué du bac à sable"
@@ -1619,6 +1624,7 @@ copies_gardien() { # copies_gardien <dossier> <dossier des faux>
     -e 's#^PROTO_PUSH=.*#PROTO_PUSH=file#' -e "s#^CURL=.*#CURL=$FAUX/curl#" -e 's#^API=.*#API="http://api.invalide.test"#' \
     -e "s#^URL_PORTFOLIO=.*#URL_PORTFOLIO=\"portfolio@portfolio:$T/repo.git\"#" -e "s#^PARTAGE=.*#PARTAGE=$T/partage#" \
     -e "s#^DOSSIER_TOCA=.*#DOSSIER_TOCA=$T/toca-distant#" -e 's#^GRAPH=.*#GRAPH="https://graph.invalide.test/v27.0"#' \
+    -e "s#^FILTRE_CI=.*#FILTRE_CI=$ICI/deploy/atelier/ci-etat.jq#" \
     deploy/atelier/atelier-cles-serveur > "$T/atelier-cles-serveur"
   # Le faux socat : la « connexion » est le vrai serveur (copie), entrée et sortie comprises.
   printf '#!/usr/bin/env bash\nexec bash "%s"\n' "$T/atelier-cles-serveur" > "$FAUX/socat"
@@ -5709,6 +5715,9 @@ while [ $# -gt 0 ]; do
   case "$1" in -o) sortie="$2"; shift ;; -D) entetes="$2"; shift ;; esac
   shift
 done
+case "$(tail -n 1 "$D/curl.log")" in
+  *"/jobs?"*) cat "$D/jobs.json" > "$sortie" 2> /dev/null || : > "$sortie"; printf '%s' "$(cat "$D/code-jobs" 2> /dev/null || echo 200)"; exit 0 ;;
+esac
 cat "$D/reponse.json" > "$sortie" 2> /dev/null || : > "$sortie"
 if [ -f "$D/entetes.txt" ]; then cp "$D/entetes.txt" "$entetes"; else : > "$entetes"; fi
 printf '%s' "$(cat "$D/code")"
@@ -5720,7 +5729,10 @@ EOF
     [ "$concl" = null ] || concl="\"$concl\""
     printf '{"workflow_runs":[{"status":"%s","conclusion":%s,"head_sha":"abcdef1234567890","display_title":"Atelier : essai","name":"CI","run_number":42,"run_started_at":"2026-12-10T10:00:00Z","html_url":"https://github.com/moreauremi/dashu/actions/runs/1"}]}' "$1" "$concl"
   }
-  ci() { executer env PATH="$FAUX:$PATH" ATELIER_CI_CACHE="$CACHE" ATELIER_CI_API="http://api.invalide.test" bash deploy/atelier/atelier-ci; }
+  ci() {
+    executer env PATH="$FAUX:$PATH" ATELIER_CI_CACHE="$CACHE" ATELIER_CI_API="http://api.invalide.test" \
+      ATELIER_CI_FILTRE=deploy/atelier/ci-etat.jq bash deploy/atelier/atelier-ci
+  }
   appels() { if [ -f "$FAUX/curl.log" ]; then wc -l < "$FAUX/curl.log" | tr -d ' '; else echo 0; fi; }
   neuf() { # neuf : cache et journal vides
     CACHE="$T/cache-$RANDOM$RANDOM"
@@ -5782,6 +5794,38 @@ EOF
   ci
   contient "$SORTIE" "aucun run sur cette branche" "aucun run"
   ok "vert, annulé, aucun run"
+
+  # Les jobs du run (seconde requête) : état de chacun, depuis quand un job est en file, le runner demandé.
+  neuf
+  echo 200 > "$FAUX/code"
+  run_json in_progress null | sed 's/"status"/"id":470,"status"/' > "$FAUX/reponse.json"
+  jq -nc --arg file "$(date -u -d '-22 min' +%Y-%m-%dT%H:%M:%SZ)" --arg cours "$(date -u -d '-3 min' +%Y-%m-%dT%H:%M:%SZ)" \
+    '{jobs: [{name: "Format", status: "completed", conclusion: "success"},
+      {name: "Clippy et tests", status: "in_progress", started_at: $cours},
+      {name: "Bin\u001b[2Jaires", status: "queued", created_at: $file, labels: ["self-hosted", "pc"]},
+      {name: "Docker", status: "completed", conclusion: "failure"}]}' > "$FAUX/jobs.json"
+  ci
+  attendu_code 0 "jobs"
+  contient "$SORTIE" "  - Format : vert" "jobs : vert"
+  contient "$SORTIE" "  - Clippy et tests : en cours depuis 3 min" "jobs : en cours"
+  contient "$SORTIE" "  - Bin[2Jaires : en file depuis 22 min (runner demandé : self-hosted, pc)" "jobs : en file, depuis quand, quel runner"
+  contient "$SORTIE" "  - Docker : rouge (failure)" "jobs : rouge"
+  [ "$(printf '%s' "$SORTIE" | tr -cd '\033' | wc -c | tr -d ' ')" = 0 ] || fail "jobs : séquence de terminal dans un nom de job"
+  [ "$(appels)" = 2 ] || fail "jobs : $(appels) appels au lieu de 2"
+  grep -q 'api.invalide.test/repos/moreauremi/dashu/actions/runs/470/jobs?filter=latest&per_page=100' "$FAUX/curl.log" || fail "jobs : adresse : $(cat "$FAUX/curl.log")"
+  # Gardé 20 s avec le run : aucune requête de plus.
+  ci
+  contient "$SORTIE" "  - Format : vert" "jobs gardés"
+  [ "$(appels)" = 2 ] || fail "jobs gardés : $(appels) appels au lieu de 2"
+  # Jobs ratés : l'état du run reste.
+  neuf
+  echo 500 > "$FAUX/code-jobs"
+  ci
+  attendu_code 0 "jobs ratés"
+  contient "$SORTIE" "état    : en cours (in_progress)" "jobs ratés"
+  contient "$SORTIE" "jobs    : non lus" "jobs ratés"
+  rm -f "$FAUX/code-jobs" "$FAUX/jobs.json"
+  ok "jobs : vert, en cours depuis, en file depuis avec le runner demandé, rouge ; nom filtré ; deux requêtes gardées 20 s ; jobs ratés : « non lus »"
 
   # 403 : dit clairement, et jamais plus d'un appel toutes les 20 s, même raté.
   neuf
@@ -5850,9 +5894,15 @@ case "$url" in
   *"/actions/jobs/"*"/logs") nom=logs; defaut=302 ;;
   *"/jobs?"*) nom=jobs; defaut=200 ;;
   *"/workflows/ci.yml/runs?"*) nom=runs; defaut=200 ;;
+  *"/actions/runners?"*) nom=runners; defaut=200 ;;
   "https://blob.invalide.test/"*) nom=blob; defaut=200 ;;
   *) nom=autre; defaut=404 ;;
 esac
+# runs.suite : une réponse par lecture du run (un fichier par ligne) ; la dernière reste.
+if [ "$nom" = runs ] && [ -s "$D/runs.suite" ]; then
+  cp "$(head -n 1 "$D/runs.suite")" "$D/runs.body"
+  [ "$(wc -l < "$D/runs.suite")" -le 1 ] || sed -i 1d "$D/runs.suite"
+fi
 code="$(cat "$D/$nom.code" 2> /dev/null || echo "$defaut")"
 if [ -n "$entetes" ]; then
   if [ "$nom" = logs ] && [ "$code" = 302 ]; then
@@ -5881,13 +5931,13 @@ EOF
       sed 's/"id":"\([0-9]*\)"/"id":\1/' > "$FAUX/runs.body"
   }
   jobs_ci() {
-    jq -nc '{jobs: [{id: 111, name: "Format", conclusion: "success", steps: []},
-      {id: 222, name: "Clippy et tests", conclusion: "failure",
+    jq -nc '{jobs: [{id: 111, name: "Format", status: "completed", conclusion: "success", steps: []},
+      {id: 222, name: "Clippy et tests", status: "completed", conclusion: "failure",
        steps: [{name: "Checkout", conclusion: "success"}, {name: "cargo test", conclusion: "failure"}]}]}' > "$FAUX/jobs.body"
   }
   appels_ci() { if [ -f "$FAUX/calls.log" ]; then wc -l < "$FAUX/calls.log" | tr -d ' '; else echo 0; fi; }
   neuf_ci() { # neuf : journaux, réponses et état de fréquence remis à zéro
-    rm -f "$FAUX"/*.log "$FAUX"/*.code "$FAUX/reseau-coupe" "$T"/cles/ci-*
+    rm -f "$FAUX"/*.log "$FAUX"/*.code "$FAUX/reseau-coupe" "$FAUX/runs.suite" "$FAUX/runners.body" "$T"/cles/ci-*
     printf 'https://blob.invalide.test/journal?sig=abc\n' > "$FAUX/location"
   }
   vieillir_ci() { # vieillir : le dernier appel de chaque action date de 60 s
@@ -6183,10 +6233,117 @@ EOF
   [ "$(printf '%s' "$SORTIE" | grep -o 'dans [0-9]* s' | grep -o '[0-9]*')" -le 5 ] || fail "journal à 15 s : $SORTIE"
   ok "un appel par action toutes les 20 s : refusé sans appeler GitHub, le temps à attendre dit, les deux actions comptent à part"
 
+  # --- attendre : bloque jusqu'à la fin du dernier run de v1 (le plus récent), puis son état et celui de ses jobs.
+  # Copie du gardien à une lecture par seconde (ATTENTE_PAS) ; ATTENTE_MAX selon le cas.
+  regler_attente() { sed -i -e "s#^ATTENTE_PAS=.*#ATTENTE_PAS=1#" -e "s#^ATTENTE_MAX=.*#ATTENTE_MAX=$1#" "$G"; }
+  suite_runs() { # suite_runs <"status conclusion [id]">… : une réponse par lecture
+    local i=0 r
+    : > "$FAUX/runs.suite"
+    for r in "$@"; do
+      i=$((i + 1))
+      # shellcheck disable=SC2086 # mots voulus
+      set -- $r
+      run_ci "$1" "$2" v1 push moreauremi/dashu "${3:-4242}"
+      mv "$FAUX/runs.body" "$T/run-$i.json"
+      printf '%s\n' "$T/run-$i.json" >> "$FAUX/runs.suite"
+    done
+  }
+  jobs_file() { # un job en file sur le runner auto-hébergé depuis 22 min, un vert
+    jq -nc --arg c "$(date -u -d '-22 min' +%Y-%m-%dT%H:%M:%SZ)" '{jobs: [{id: 1, name: "Format", status: "completed", conclusion: "success"},
+      {id: 2, name: "Binaires", status: "queued", created_at: $c, labels: ["self-hosted", "pc"]}]}' > "$FAUX/jobs.body"
+  }
+  regler_attente 20
+
+  # Vert au troisième relevé : 3 lectures du run, puis ses jobs ; aucune lecture des runners (rien en file).
+  neuf_ci
+  jobs_ci
+  suite_runs "in_progress null" "in_progress null" "completed success"
+  lancer_ci attendre
+  attendu_code 0 "attendre : vert"
+  contient "$SORTIE" "état    : vert" "attendre : vert"
+  contient "$SORTIE" "commit  : abcdef1 Atelier : essai" "attendre : le même texte qu'atelier-ci"
+  contient "$SORTIE" "  - Clippy et tests : rouge (failure)" "attendre : l'état des jobs"
+  absent "$SORTIE" "runner  :" "attendre : runner lu sans job en file"
+  [ "$(grep -c '/runs?branch=v1&event=push&per_page=1 auth=oui env=0$' "$FAUX/calls.log")" = 3 ] || fail "attendre : 3 lectures du run attendues : $(cat "$FAUX/calls.log")"
+  [ "$(appels_ci)" = 4 ] || fail "attendre : $(appels_ci) appels au lieu de 4 : $(cat "$FAUX/calls.log")"
+  grep -q '/runs/4242/jobs?filter=latest&per_page=100 auth=oui' "$FAUX/calls.log" || fail "attendre : jobs du run non lus"
+  ! grep -qF -- "$TOK" "$FAUX/args.log" || fail "attendre : le jeton est dans un argument de curl"
+  absent "$SORTIE" "$TOK" "attendre : le jeton est affiché"
+  # Rouge, et un départ toutes les 20 s au plus (limiter), sans appel à GitHub.
+  lancer_ci attendre
+  attendu_code 1 "attendre : second départ tout de suite"
+  contient "$SORTIE" "un appel a eu lieu il y a" "attendre : second départ"
+  [ "$(appels_ci)" = 4 ] || fail "attendre : le second départ a appelé GitHub"
+  neuf_ci
+  suite_runs "queued null" "completed failure"
+  lancer_ci attendre
+  attendu_code 0 "attendre : rouge"
+  contient "$SORTIE" "état    : rouge (failure)" "attendre : rouge"
+  ok "attendre : rend la main à la fin du run (vert, rouge), même texte qu'atelier-ci avec les jobs ; une lecture par pas ; un départ toutes les 20 s ; jeton jamais en argument ni affiché"
+
+  # Un nouveau run démarre pendant l'attente : le plus récent est suivi, et c'est dit.
+  neuf_ci
+  jobs_ci
+  suite_runs "in_progress null 4242" "in_progress null 4243" "completed success 4243"
+  lancer_ci attendre
+  attendu_code 0 "attendre : nouveau run"
+  contient "$SORTIE" "un nouveau run de v1 a démarré pendant l'attente : le run 4243" "attendre : nouveau run dit"
+  contient "$SORTIE" "état    : vert" "attendre : nouveau run fini"
+  grep -q '/runs/4243/jobs?' "$FAUX/calls.log" || fail "attendre : les jobs lus ne sont pas ceux du run le plus récent"
+  ! grep -q '/runs/4242/jobs?' "$FAUX/calls.log" || fail "attendre : jobs de l'ancien run lus"
+  ok "attendre : un nouveau run pendant l'attente est suivi à la place de l'ancien"
+
+  # La limite : l'état du moment (job en file depuis 22 min), le runner s'il est lisible, code 3.
+  regler_attente 2
+  neuf_ci
+  jobs_file
+  suite_runs "in_progress null"
+  echo 403 > "$FAUX/runners.code"
+  lancer_ci attendre
+  attendu_code 3 "attendre : limite"
+  contient "$SORTIE" "état    : en cours (in_progress)" "attendre : limite, l'état du moment"
+  contient "$SORTIE" "  - Binaires : en file depuis 22 min (runner demandé : self-hosted, pc)" "attendre : depuis quand en file"
+  contient "$SORTIE" "runner  : état illisible avec ce jeton (GitHub, HTTP 403" "attendre : runner illisible dit"
+  contient "$SORTIE" "sans fin de run" "attendre : limite dite"
+  contient "$SORTIE" "relance atelier-ci attendre" "attendre : limite, le geste"
+  neuf_ci
+  jobs_file
+  suite_runs "in_progress null"
+  printf '{"runners":[{"name":"pc-ci","status":"online","busy":true},{"name":"vieux","status":"offline","busy":false}]}' > "$FAUX/runners.body"
+  lancer_ci attendre
+  attendu_code 3 "attendre : limite, runners lisibles"
+  contient "$SORTIE" "runner  : pc-ci : en ligne, occupé" "attendre : runner occupé"
+  contient "$SORTIE" "runner  : vieux : hors ligne" "attendre : runner hors ligne"
+  [ "$(grep -c '/actions/runners?per_page=100 auth=oui' "$FAUX/calls.log")" = 1 ] || fail "attendre : runners lus plus d'une fois"
+  # Jeton refusé pendant l'attente : arrêt tout de suite, le geste dit.
+  neuf_ci
+  echo 401 > "$FAUX/runs.code"
+  lancer_ci attendre
+  attendu_code 1 "attendre : jeton refusé"
+  contient "$SORTIE" "refuse le jeton" "attendre : jeton refusé"
+  ok "attendre : à la limite, l'état du moment, depuis quand un job est en file et l'état du runner (ou « illisible avec ce jeton »), code 3 ; jeton refusé : code 1"
+
+  # Une seule attente à la fois : la seconde est refusée sans appeler GitHub.
+  if command -v flock > /dev/null 2>&1 && [ ! -f "$FAUX/flock" ]; then
+    neuf_ci
+    suite_runs "in_progress null"
+    : > "$T/cles/ci-attente"
+    flock "$T/cles/ci-attente" sleep 3 &
+    n=$!
+    sleep 0.5
+    lancer_ci attendre
+    wait "$n"
+    attendu_code 1 "attendre : seconde attente"
+    contient "$SORTIE" "une attente est déjà en cours" "attendre : seconde attente"
+    [ "$(appels_ci)" = 0 ] || fail "attendre : la seconde attente a appelé GitHub"
+    ok "attendre : une seule attente à la fois"
+  fi
+
   # --- Formes refusées : par le client, puis par le gardien lui-même. Aucun appel.
   neuf_ci
   run_ci completed failure
-  for n in "journal 1" "relancer 4242" "relancer journal" "x" "logs" "rerun" "JOURNAL" "journal; id" '$(id)' "--help" "-v"; do
+  for n in "journal 1" "relancer 4242" "relancer journal" "x" "logs" "rerun" "JOURNAL" "journal; id" '$(id)' "--help" "-v" \
+    "attendre 840" "attendre journal" "ATTENDRE"; do
     # shellcheck disable=SC2086 # plusieurs mots voulus
     lancer_ci $n
     attendu_code 2 "atelier-ci « $n »"
@@ -6194,13 +6351,13 @@ EOF
   lancer_ci ""
   attendu_code 2 "atelier-ci avec un paramètre vide"
   for n in "ci" "ci x" "ci journal x" "ci relancer 4242" "ci logs" "ci rerun" "ci journal relancer" "ci Journal" "ci journal; id" "cj journal" \
-    "ci api" "ci run 4242" "ci /repos/x" "ci journal main" "ci journal  v1 2"; do
+    "ci api" "ci run 4242" "ci /repos/x" "ci journal main" "ci journal  v1 2" "ci attendre 840" "ci attendre x" "ci Attendre"; do
     journal_gardien "$n"
     contient "$SORTIE" "@@code 2" "gardien « $n »"
   done
   [ "$(appels_ci)" = 0 ] || fail "formes refusées : GitHub a été appelé"
   ! ls "$T"/cles/ci-* > /dev/null 2>&1 || fail "formes refusées : la mesure de fréquence a bougé"
-  ok "atelier-ci : 12 formes refusées par le client, 15 par le gardien (code 2), GitHub jamais appelé"
+  ok "atelier-ci : 15 formes refusées par le client, 18 par le gardien (code 2), GitHub jamais appelé"
 
   # --- Le script : une seule adresse d'API et un seul dépôt écrits en dur, le jeton seulement sur l'entrée standard de curl.
   [ "$(grep -c '^API="https://api.github.com"$' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : adresse de l'API non écrite en dur"
@@ -6216,7 +6373,8 @@ EOF
   ! grep -nE '^[[:space:]]*set +-[a-zA-Z]*x|xtrace' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : set -x interdit (le jeton)"
   ! grep -nE '(^|[^A-Za-z_])export +JETON|declare +-x +JETON' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : le jeton ne doit jamais être exporté"
   [ "$(grep -c -- '-X "\$1"' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : une seule fonction d'appel de l'API"
-  [ "$(grep -cE '^[[:space:]]*api (GET|POST) ' deploy/atelier/atelier-cles-serveur)" = 4 ] || fail "atelier-cles-serveur : les appels de l'API ne sont plus les quatre attendus"
+  # Run, jobs, journal, relance ; jobs et runners pour attendre (etat_ci).
+  [ "$(grep -cE '^[[:space:]]*api (GET|POST) ' deploy/atelier/atelier-cles-serveur)" = 6 ] || fail "atelier-cles-serveur : les appels de l'API ne sont plus les six attendus"
   grep -q 'api POST "/repos/\$DEPOT_API/actions/runs/\$RUN_ID/rerun-failed-jobs"' deploy/atelier/atelier-cles-serveur || fail "atelier-cles-serveur : le seul POST attendu a changé"
   [ "$(grep -cE '^[[:space:]]*api POST ' deploy/atelier/atelier-cles-serveur)" = 1 ] || fail "atelier-cles-serveur : un seul POST attendu"
   ok "gardien : adresse et dépôt en dur, Authorization une seule fois (printf vers curl -K -), jamais exporté, un seul POST (rerun-failed-jobs)"
@@ -8217,6 +8375,7 @@ section_atelier_installation() {
   for f in atelier-cles-serveur atelier-cles-appel atelier-relais atelier-serveur; do
     verifier "/usr/local/lib/atelier/$f" root:root 755
   done
+  verifier /usr/local/lib/atelier/ci-etat.jq root:root 644
   [ ! -e /usr/local/lib/atelier/memoire-entetes ] || fail "memoire-entetes (ancien headersHelper) est encore installé"
   while IFS= read -r f; do
     [ -x "$f" ] || fail "le réglage imposé appelle $f, absent ou non exécutable"

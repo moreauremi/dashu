@@ -5,33 +5,42 @@
 #   atelier-ci
 #
 # Rend l'état du dernier run de v1 du workflow CI : en cours, vert, rouge (ou annulé), avec
-# le commit, son titre et le lien. Le dépôt est public : l'API de GitHub
+# le commit, son titre, le lien, puis l'état de chaque job (en file depuis
+# combien de temps, en cours, vert, rouge). Le format est dans ci-etat.jq,
+# commun avec le gardien (atelier-ci attendre). Le dépôt est public : l'API de GitHub
 # répond sans authentification, mais pas plus de 60 fois par heure et par
 # adresse IP (celle de la maison, partagée). D'où :
 #
 #   - la réponse est gardée 20 secondes ;
-#   - jamais plus d'un appel toutes les 20 secondes, même raté (une CI de
-#     5 minutes suivie de bout en bout coûte 15 requêtes) ;
+#   - jamais plus d'un relevé toutes les 20 secondes, même raté ; un relevé
+#     coûte deux requêtes (le run, puis ses jobs). Pour suivre une CI
+#     jusqu'au bout : atelier-ci attendre (le gardien, avec le jeton) ;
 #   - une limite atteinte est dite, avec l'heure où elle se lève.
 #
 # Commande de root, lancée DANS le bac à sable : curl ne joint que
 # api.github.com (liste du bac à sable), et le cache est dans
 # /srv/atelier/cache/ci, où le bac à sable écrit.
 #
-# ATELIER_CI_CACHE et ATELIER_CI_API remplacent le dossier du cache et
-# l'adresse de l'API (tests, tests/deploy/atelier.sh). La commande tourne dans
+# ATELIER_CI_CACHE, ATELIER_CI_API et ATELIER_CI_FILTRE remplacent le dossier
+# du cache, l'adresse de l'API et le format (tests, tests/deploy/atelier.sh). La commande tourne dans
 # le bac à sable : ces variables n'ouvrent rien de plus que lui.
 #
-# Deux formes de plus, avec le jeton GitHub « Actions » du gardien des clés
+# Trois formes de plus, avec le jeton GitHub « Actions » du gardien des clés
 # (SPEC, D9 et D10) :
 #
 #   atelier-ci journal     fin du journal du job en échec du dernier run de v1
 #   atelier-ci relancer    relance ses jobs en échec (sans clic, D10)
+#   atelier-ci attendre    bloque jusqu'à la fin du dernier run de v1 (le plus
+#                          récent, même s'il démarre pendant l'attente), puis
+#                          rend son état ; 13 minutes au plus (code 3 : relancer)
 #
-# Ces deux formes sortent du bac à sable (sandbox.excludedCommands) : elles ne
+# Ces trois formes sortent du bac à sable (sandbox.excludedCommands) : elles ne
 # font que transmettre la demande au gardien (atelier-cles-appel), qui seul lit
 # le jeton, choisit le run (dernier run de v1) et limite les appels. Rien de la
 # commande appelante n'y est lu : ni variable, ni paramètre libre.
+#
+# Codes de sortie : 0 rendu (attendre : run fini, vert, rouge ou annulé),
+# 1 erreur, 2 forme refusée, 3 attendre a atteint sa limite (relancer).
 set -euo pipefail
 set -f
 export LC_ALL=C.UTF-8
@@ -42,22 +51,23 @@ BRANCHE=v1
 WORKFLOW=ci.yml
 CACHE="${ATELIER_CI_CACHE:-/srv/atelier/cache/ci}"
 API="${ATELIER_CI_API:-https://api.github.com}"
+FILTRE="${ATELIER_CI_FILTRE:-/usr/local/lib/atelier/ci-etat.jq}"
 DELAI=20
 APPEL=/usr/local/lib/atelier/atelier-cles-appel
 
 refuser() {
   echo "atelier-ci : $1" >&2
-  echo "usage : atelier-ci | atelier-ci journal | atelier-ci relancer   (dernier run de $BRANCHE ; aucun autre paramètre)" >&2
+  echo "usage : atelier-ci | atelier-ci journal | atelier-ci relancer | atelier-ci attendre   (dernier run de $BRANCHE ; aucun autre paramètre)" >&2
   exit 2
 }
 case "${1:-}" in
-  journal | relancer)
+  journal | relancer | attendre)
     [ $# -eq 1 ] || refuser "l'action $1 ne prend aucun paramètre"
     export PATH="/usr/bin:/bin"
     exec "$APPEL" "ci $1"
     ;;
 esac
-[ $# -eq 0 ] || refuser "aucun paramètre attendu (journal ou relancer seulement)"
+[ $# -eq 0 ] || refuser "aucun paramètre attendu (journal, relancer ou attendre seulement)"
 command -v jq >/dev/null || {
   echo "atelier-ci : jq manque." >&2
   exit 1
@@ -65,6 +75,7 @@ command -v jq >/dev/null || {
 
 mkdir -p "$CACHE"
 REPONSE="$CACHE/runs-$BRANCHE.json"
+JOBS="$CACHE/jobs-$BRANCHE.json"
 DERNIER="$CACHE/dernier-appel"
 exec 9>"$CACHE/verrou"
 flock -w 30 9 || {
@@ -91,6 +102,7 @@ else
   TMP="$(mktemp "$CACHE/.reponse.XXXXXX")"
   ENTETES="$(mktemp "$CACHE/.entetes.XXXXXX")"
   trap 'rm -f "$TMP" "$ENTETES"' EXIT
+  rm -f "$JOBS"
   code="$(curl -sS --max-time 15 -o "$TMP" -D "$ENTETES" -w '%{http_code}' \
     -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
     -H 'User-Agent: atelier-ci' \
@@ -102,6 +114,17 @@ else
         exit 1
       }
       mv -f "$TMP" "$REPONSE"
+      # Les jobs du run, seconde requête ; ratée, l'état du run reste (« jobs : non lus »).
+      id="$(jq -r '.workflow_runs[0].id // "" | tostring' "$REPONSE")"
+      if [[ "$id" =~ ^[0-9]{1,20}$ ]]; then
+        code="$(curl -sS --max-time 15 -o "$TMP" -w '%{http_code}' \
+          -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+          -H 'User-Agent: atelier-ci' \
+          "$API/repos/$DEPOT/actions/runs/$id/jobs?filter=latest&per_page=100" 2>/dev/null || true)"
+        if [ "$code" = 200 ] && jq -e '.jobs | type == "array"' "$TMP" >/dev/null 2>&1; then
+          mv -f "$TMP" "$JOBS"
+        fi
+      fi
       ;;
     403 | 429)
       reset="$(tr -d '\r' <"$ENTETES" | awk -F': ' 'tolower($1)=="x-ratelimit-reset" {print $2}' | head -1)"
@@ -123,20 +146,6 @@ else
   esac
 fi
 
-jq -r --arg gardee "$gardee" '
-  .workflow_runs[0] as $r
-  | if $r == null then "aucun run sur cette branche"
-    else
-      (if $r.status != "completed" then "en cours (\($r.status))"
-       elif $r.conclusion == "success" then "vert"
-       elif $r.conclusion == "cancelled" then "annulé"
-       elif $r.conclusion == "skipped" then "sauté"
-       else "rouge (\($r.conclusion))" end) as $etat
-      | "état    : \($etat)",
-        "commit  : \(($r.head_sha // "")[0:7]) \($r.display_title // "" | gsub("[\\x{00}-\\x{1f}\\x{7f}-\\x{9f}]|\\p{Cf}"; "") | .[0:100])",
-        "workflow: \($r.name // "?") (run \($r.run_number // "?"))",
-        "depuis  : \($r.run_started_at // $r.created_at // "?")",
-        "lien    : \($r.html_url // "?")"
-    end,
-    (if $gardee != "" then "(\($gardee))" else empty end)
-' "$REPONSE"
+[ -s "$JOBS" ] || JOBS=/dev/null
+jq -c '.workflow_runs[0]' "$REPONSE" |
+  jq -r --slurpfile j "$JOBS" --argjson now "$(date +%s)" --arg gardee "$gardee" -f "$FILTRE"

@@ -336,6 +336,8 @@ installer_fichiers() {
   # Le gardien des clés, son client et le relais de la mémoire.
   poser 755 "$d/atelier-cles-serveur" "$LIB/atelier-cles-serveur"
   poser 755 "$d/atelier-cles-appel" "$LIB/atelier-cles-appel"
+  # Le format de l'état de la CI, commun à atelier-ci et au gardien.
+  poser 644 "$d/ci-etat.jq" "$LIB/ci-etat.jq"
   poser 755 "$d/atelier-relais" "$LIB/atelier-relais"
   # Le dossier des hooks git reste vide : core.hooksPath y pointe.
   find "$LIB/git-hooks" -mindepth 1 -delete

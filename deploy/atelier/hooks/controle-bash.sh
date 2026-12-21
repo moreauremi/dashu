@@ -42,7 +42,7 @@
 #                                                          Rémi du 15 décembre 2026 : le
 #                                                          gardien borne ce push à main,
 #                                                          sans force, website/ seul)
-#      atelier-ci | atelier-ci journal | atelier-ci relancer
+#      atelier-ci | atelier-ci journal | atelier-ci relancer | atelier-ci attendre
 #                                                        → rien (D10 : sans clic ; le
 #                                                          gardien borne l'action)
 #      atelier-toca status|exec|envoyer                  → rien (sans clic, décision de
@@ -140,7 +140,7 @@ ADMIN='^atelier-(dashu|memoire) (status|restart|update-status|backup|logs( [0-9]
 MAJ='^atelier-(dashu|memoire) update$'
 PORTFOLIO='^atelier-portfolio( code| publier| pousser [0-9a-f]{40})?$'
 PUSH='^atelier-push (site )?[0-9a-f]{40}$'
-CI='^atelier-ci( journal| relancer)?$'
+CI='^atelier-ci( journal| relancer| attendre)?$'
 VALIDER='^atelier-valider$'
 TOCA='^atelier-(toca|build) (status|exec|envoyer)$'
 SOCIAL='^atelier-social (etat|stats|commentaires|preparer|publier)$'
@@ -150,4 +150,4 @@ if [[ $c =~ $ADMIN ]] || [[ $c =~ $PORTFOLIO ]] || [[ $c =~ $RELEVE ]] || [[ $c 
   exit 0
 fi
 
-decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-toca, atelier-build, atelier-social, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-push site <empreinte de 40 caractères> », « atelier-toca status », « atelier-toca exec », « atelier-toca envoyer », « atelier-build status », « atelier-build exec », « atelier-build envoyer », « atelier-social etat|stats|commentaires|preparer|publier », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-valider »."
+decider deny "Commande refusée par le contrôle de l'atelier : atelier-dashu, atelier-memoire, atelier-portfolio, atelier-push, atelier-toca, atelier-build, atelier-social, atelier-ci, atelier-valider et memoire-releve.sh s'écrivent seules et telles quelles (ni cd, ni ;, &&, |, \$(), redirection, chemin ou variable). Formes permises : « atelier-dashu status », « atelier-dashu logs 100 », « atelier-dashu update », « atelier-portfolio », « atelier-portfolio code », « atelier-portfolio pousser <empreinte de 40 caractères> », « atelier-portfolio publier », « atelier-push <empreinte de 40 caractères> », « atelier-push site <empreinte de 40 caractères> », « atelier-toca status », « atelier-toca exec », « atelier-toca envoyer », « atelier-build status », « atelier-build exec », « atelier-build envoyer », « atelier-social etat|stats|commentaires|preparer|publier », « atelier-ci », « atelier-ci journal », « atelier-ci relancer », « atelier-ci attendre », « atelier-valider »."
