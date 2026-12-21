@@ -12561,7 +12561,7 @@ html {
   }
 
   /* Les zones prennent la place du « + » ; celle de la colonne affichée ne sert à rien, elle s'efface. */
-  .board-zones.is-on ~ .bar-seul {
+  .board-zones.is-on ~ .bar-seul > * {
     visibility: hidden;
   }
 
@@ -12843,7 +12843,7 @@ html {
 
   /* Où s'arrête la page quand elle s'ouvre (verre.js) : le mois sous la ligne des jours, l'heure au tiers de l'écran. */
   .mois-m {
-    scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 72px);
+    scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 92px);
   }
 
   .nowline {
@@ -12961,7 +12961,7 @@ html {
      (data-space, Perso), sinon celle de l'agenda (la teinte du cours). */
   .cal-page :is(.ev, .cal-allday)[data-space] {
     --ev-bar: var(--sc);
-    --ev-bg: color-mix(in oklab, var(--sc) 30%, var(--bg));
+    --ev-bg: light-dark(color-mix(in oklab, var(--sc) 16%, var(--bg)), color-mix(in oklab, var(--sc) 30%, var(--bg)));
     --ev-fg: var(--text);
   }
 
