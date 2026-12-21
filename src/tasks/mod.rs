@@ -158,10 +158,9 @@ pub struct Card {
     /// Sous-tâches faites et total, pour la mini-barre du téléphone.
     pub items_done: i64,
     pub items_total: i64,
-    /// Rang de l'échéance (voir [`section_of`]), qui range les cartes sur téléphone.
-    pub section: usize,
-    /// Titre de la section, sur la première carte de chaque section (À faire, En cours).
-    pub section_title: Option<&'static str>,
+    /// Rang de l'échéance (voir [`section_of`]) des tâches À faire et En cours : le téléphone range les
+    /// cartes par section avec `order` (l'ordre du HTML, celui du bureau, ne change pas). `None` : Fait.
+    pub section: Option<usize>,
 }
 
 /// Sections d'échéance du téléphone : « En retard », « Cette semaine », « Plus tard » (sans date comprise).
@@ -180,6 +179,8 @@ pub struct Column {
     pub key: &'static str,
     pub label: &'static str,
     pub cards: Vec<Card>,
+    /// Sections qui ont au moins une carte (rang, titre) : les titres du téléphone.
+    pub sections: Vec<(usize, &'static str)>,
 }
 
 pub struct FilterLink {
@@ -312,6 +313,7 @@ pub async fn board(
             key,
             label,
             cards: Vec::new(),
+            sections: Vec::new(),
         })
         .collect();
     let mut done_at: Vec<(i64, Card)> = Vec::new();
@@ -343,8 +345,7 @@ pub async fn board(
                 .unwrap_or_default(),
             items_done: row.items_done,
             items_total: row.items,
-            section: section_of(due_day, today),
-            section_title: None,
+            section: (status != "done").then(|| section_of(due_day, today)),
         };
         match status {
             "done" => done_at.push((row.done_at.unwrap_or(0), card)),
@@ -352,16 +353,14 @@ pub async fn board(
             _ => columns[0].cards.push(card),
         }
     }
-    // Sections d'échéance (le tri est stable : l'ordre priorité, date, heure reste dans chaque section).
+    // Titres des sections d'échéance du téléphone (À faire, En cours).
     for column in &mut columns[..2] {
-        column.cards.sort_by_key(|card| card.section);
-        let mut previous = None;
-        for card in &mut column.cards {
-            if previous != Some(card.section) {
-                card.section_title = Some(SECTIONS[card.section]);
-                previous = Some(card.section);
-            }
-        }
+        column.sections = SECTIONS
+            .iter()
+            .enumerate()
+            .filter(|(rank, _)| column.cards.iter().any(|c| c.section == Some(*rank)))
+            .map(|(rank, title)| (rank, *title))
+            .collect();
     }
     // Fait : les plus récentes d'abord.
     done_at.sort_by_key(|(at, _)| std::cmp::Reverse(*at));

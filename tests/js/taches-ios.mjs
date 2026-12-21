@@ -37,8 +37,10 @@ try {
   assert.equal(await visible(p, ".page-head"), false, "l'en-tête du bureau est caché");
   assert.deepEqual(await p.locator(".board-tabs a").allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, " ").trim())), ["À faire 7", "En cours 2", "Fait 2"]);
   const sections = (statut) => p.locator(`.board-col[data-status=${statut}] .board-cards`).evaluate((ul) => {
+    // L'ordre à l'écran : celui de `order` (titres et cartes d'une section se suivent), puis celui du HTML.
     const r = []; let cle = "";
-    for (const li of ul.children) {
+    const vus = [...ul.children].map((li, i) => [Number(getComputedStyle(li).order), i, li]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (const [, , li] of vus) {
       if (li.classList.contains("board-sec")) { cle = li.textContent.trim(); r.push([cle]); } else r[r.length - 1].push(li.querySelector(".task-text").textContent);
     }
     return r;

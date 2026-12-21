@@ -64,11 +64,12 @@
     {%- endif %}
 
     <ul class="board-cards" role="list">
+      {#- Titres des sections d'échéance (téléphone) : au début de la liste, rangés par `order` avec les cartes. -#}
+      {%- for sec in col.sections %}
+      <li class="board-sec s{{ sec.0 }}" role="presentation"><h3>{{ sec.1 }}</h3></li>
+      {%- endfor %}
       {%- for card in col.cards %}
-      {%- if let Some(title) = card.section_title %}
-      <li class="board-sec" role="presentation"><h3>{{ title }}</h3></li>
-      {%- endif %}
-      <li class="board-card{% if card.status == "done" %} is-done{% endif %}" data-task="{{ card.id }}" data-status="{{ card.status }}">
+      <li class="board-card{% if card.status == "done" %} is-done{% endif %}{% if let Some(n) = card.section %} s{{ n }}{% endif %}" data-task="{{ card.id }}" data-status="{{ card.status }}">
         <form method="post" action="/tasks/{{ card.id }}/status">
           <input type="hidden" name="status" value="{% if card.status == "done" %}todo{% else %}done{% endif %}">
           <input type="hidden" name="next" value="{{ here }}">

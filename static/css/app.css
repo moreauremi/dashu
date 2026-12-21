@@ -12409,14 +12409,18 @@ html {
     gap: 12px;
   }
 
+  /* Les titres et les cartes d'une section se suivent : order = 2 × rang pour le titre, 2 × rang + 1 pour les cartes. */
   .board-sec {
     display: block;
     margin: 22px 0 -2px 4px;
   }
 
-  .board-sec:first-child {
-    margin-top: 14px;
-  }
+  .board-sec.s0 { order: 0; margin-top: 14px; }
+  .board-sec.s1 { order: 2; }
+  .board-sec.s2 { order: 4; }
+  .board-card.s0 { order: 1; }
+  .board-card.s1 { order: 3; }
+  .board-card.s2 { order: 5; }
 
   .board-sec h3 {
     margin: 0;
