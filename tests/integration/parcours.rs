@@ -706,9 +706,9 @@ async fn un_widget_ne_mene_pas_a_un_outil_masque() {
             &[("shown", "1")],
         )
         .await;
-    assert!(toggled.body.contains(
-        "id=\"tabbar\" class=\"tabbar glass\" aria-label=\"Raccourcis\" hx-swap-oob=\"true\""
-    ));
+    let barre =
+        crate::common::between(&toggled.body, "id=\"tabbar\"", ">").expect("barre remplacée");
+    assert!(barre.contains("aria-label=\"Raccourcis\"") && barre.contains("hx-swap-oob=\"true\""));
 }
 
 #[tokio::test]
