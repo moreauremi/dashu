@@ -175,7 +175,7 @@ jobs:
           sudo apt-get -o DPkg::Lock::Timeout=300 install -y -q --no-install-recommends chromium-headless-shell fonts-liberation
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund playwright-core@1.66.0
           export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
-          for t in menu-notes precharge editeur-tableau feuille; do node "tests/js/$t.mjs"; done
+          for t in menu-notes precharge editeur-tableau feuille verre; do node "tests/js/$t.mjs"; done
       # Les fonctionnalités par défaut sont dans le clippy `--all-features` de
       # l'étape « Démo statique » ; il reste le cas sans `vecteurs`.
       # Comme l'image Docker : sans l'option `vecteurs` (candle, tokenizers).
@@ -187,13 +187,14 @@ jobs:
       # Les Notes et l'Accueil du téléphone contre le vrai dashu : ces tests prennent le
       # binaire de debug que `cargo test` vient de compiler, et lisent static/ sur le disque.
       # Chromium et playwright-core sont ceux de l'étape « Tests navigateur ».
-      - name: Tests navigateur des Notes et de l'Accueil (le vrai binaire)
+      - name: Tests navigateur des Notes, de l'Accueil et du verre (le vrai binaire)
         if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
         timeout-minutes: 10
         run: |
           export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
           node tests/js/notes-ios.mjs target/debug/dashu
           node tests/js/accueil-ios.mjs target/debug/dashu
+          node tests/js/verre-ios.mjs target/debug/dashu
       # Le vrai modèle de vecteurs contre l'implémentation officielle : la
       # release `modele-e5-small-<rev8>` (workflow modele.yml, dont la ligne
       # REVISION donne <rev8>) porte les poids, SHA256SUMS et reference.json.

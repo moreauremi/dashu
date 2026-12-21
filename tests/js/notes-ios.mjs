@@ -40,10 +40,10 @@ try {
     navigator.share = async (d) => void (window.__partage = d);
   });
   const p = await ouvrir(tel, "/e/perso/notes");
-  assert.equal(await p.locator(".ios-title").first().innerText(), "Notes");
+  assert.equal(await p.locator(".mnav-t b").first().innerText(), "Notes");
   assert.equal(await visible(p, ".desk-list"), false, "la liste par dossier du bureau est cachée");
   assert.equal(await visible(p, ".page-head"), false);
-  assert.deepEqual(await p.locator(".ios-notes .ios-label").allTextContents(), ["Épinglées", "Cette semaine"]);
+  assert.deepEqual(await p.locator(".ios-notes .ios-label").allTextContents(), ["Épinglées", "Toutes les notes"]);
   assert.equal(await p.locator(".ios-notes .ios-note").count(), 3);
   assert.ok(await visible(p, ".ios-plus button"));
   // « Depuis un modèle » : une feuille d'actions, qui se ferme.
@@ -73,12 +73,13 @@ try {
   await p.tap("[data-edit-toggle]");
   await p.waitForFunction(() => document.querySelector(".editor-page").dataset.mode === "edition");
   assert.equal((await p.locator("[data-edit-toggle]").innerText()).trim(), "OK");
+  await p.locator(".tabbar").waitFor({ state: "hidden", timeout: 3000 }); // elle glisse vers le bas, puis visibility: hidden (420 ms)
   assert.equal(await visible(p, ".tabbar"), false, "la barre d'onglets se cache en édition");
   assert.ok(await visible(p, ".fmt-bar"));
   assert.equal(await p.locator(".ProseMirror").getAttribute("contenteditable"), "true");
-  // La barre se pose en bas de l'écran (sans clavier) et ne dépasse pas.
+  // La capsule se pose près du bas de l'écran (sans clavier : 10 px de marge) et ne dépasse pas.
   const boite = await p.locator(".fmt-bar").boundingBox();
-  assert.ok(Math.abs(boite.y + boite.height - 844) < 2, `barre en bas : ${JSON.stringify(boite)}`);
+  assert.ok(boite.y + boite.height <= 844 && 844 - (boite.y + boite.height) < 30, `barre en bas : ${JSON.stringify(boite)}`);
   assert.ok(boite.height >= 44);
   // Le texte garde le focus quand on touche la barre, et « Titre » transforme le bloc du curseur.
   await p.locator(".ProseMirror").click();
@@ -158,7 +159,7 @@ try {
   await p.tap(".ios-plus button");
   await p.waitForSelector(".editor-page");
   assert.equal(await p.locator(".editor-page").getAttribute("data-mode"), "edition");
-  assert.equal(await visible(p, ".tabbar"), false);
+  await p.locator(".tabbar").waitFor({ state: "hidden", timeout: 3000 });
   // « Depuis un modèle » : le formulaire de la feuille part avec le jeton CSRF de htmx.
   await p.goto(`${s.base}/e/perso/notes`);
   await p.tap("[data-sheet-open=sheet-modeles]");
