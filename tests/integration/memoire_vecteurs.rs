@@ -398,3 +398,28 @@ async fn sans_vecteurs_les_locataires_cherchent_par_les_mots() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(stockage::etat(&a.pool).await.unwrap().calcules, 0);
 }
+
+/// Un index neuf ouvert par dix tâches à la fois (le service, la tâche des
+/// vecteurs et la création d'un locataire le font) : une seule joue les
+/// migrations, aucune n'échoue (« table … already exists »).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn un_index_neuf_s_ouvre_en_parallele_sans_erreur() {
+    for _ in 0..20 {
+        let n: u64 = rand::random();
+        let dir = std::env::temp_dir().join(format!("memoire-course-{n:016x}"));
+        let url = format!("sqlite://{}", dir.join("index.db").display());
+        let taches: Vec<_> = (0..10)
+            .map(|_| {
+                let url = url.clone();
+                tokio::spawn(async move {
+                    index::ouvrir(&url).await?.close().await;
+                    anyhow::Ok(())
+                })
+            })
+            .collect();
+        for t in taches {
+            t.await.unwrap().unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
