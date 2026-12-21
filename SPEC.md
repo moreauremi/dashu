@@ -37,7 +37,7 @@ Rust côté serveur avec du HTML rendu par le serveur et HTMX pour l'interactivi
 | Couche | Choix | Rôle |
 | --- | --- | --- |
 | Runtime | tokio | Exécution asynchrone, base de tout le serveur |
-| Serveur web | axum + tower-http | Routes, compression gzip/brotli, fichiers statiques, logs |
+| Serveur web | axum + tower-http | Routes, compression gzip, fichiers statiques, logs |
 | Templates | askama | HTML compilé avec le binaire, erreurs détectées à la compilation |
 | Interactivité | htmx (≈ 14 Ko) | Remplacement partiel de page, navigation sans rechargement (`hx-boost`) |
 | Base de données | SQLite via sqlx | Fichier unique, requêtes vérifiées à la compilation, migrations intégrées |
@@ -238,7 +238,7 @@ Moyens imposés :
 
 - Compilation en mode `release` avec LTO (optimisation à l'édition de liens).
 - Fichiers statiques versionnés par empreinte dans le nom, cache navigateur d'un an.
-- Compression brotli/gzip sur toutes les réponses texte.
+- Compression gzip sur toutes les réponses texte.
 - L'éditeur (ProseMirror) chargé uniquement sur la page éditeur.
 - SQLite en mode WAL (lectures et écritures simultanées sans blocage).
 

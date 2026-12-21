@@ -137,7 +137,7 @@ struct Mots {
 
 impl Mots {
     fn new(chemin: &Path, nom: String, vocab: usize, dims: usize) -> anyhow::Result<Self> {
-        // SAFETY : fichier vérifié par `charger_avec`, jamais modifié par le service.
+        // SAFETY : fichier vérifié par `charger_avec`, jamais modifié par le service ; jamais de réécriture en place, seulement un rename (deploy/memoire/memoire-modele).
         let poids = unsafe { MmapedSafetensors::new(chemin)? };
         let octets = poids.get(&nom)?.data().len();
         if octets != vocab * dims * 4 {

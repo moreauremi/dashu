@@ -100,6 +100,7 @@ else
   fi
   chmod 644 "${FICHIERS[@]/#/$PARTIEL/}"
   chmod 755 "$PARTIEL"
+  # Jamais de réécriture en place : le dossier est préparé à part, puis posé par un rename.
   rm -rf "$DEST"
   mv "$PARTIEL" "$DEST"
   trap - EXIT
