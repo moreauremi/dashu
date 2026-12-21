@@ -45,6 +45,16 @@ pub async fn ouvrir(database_url: &str) -> anyhow::Result<SqlitePool> {
     {
         let _ = tokio::fs::create_dir_all(parent).await;
     }
+    // Une ouverture à la fois dans ce processus : le service, sa tâche des
+    // vecteurs (qui voit le dossier d'un locataire dès `create_dir`) et la
+    // création du locataire ouvrent le même index neuf. En parallèle, le
+    // passage en WAL refuse d'attendre (« database is locked ») et deux
+    // migrations sqlx se marchent dessus (« table … already exists ») ; la
+    // seconde ouverture trouve tout fait. raccourci : un autre processus (la
+    // commande `dashu memoire`) peut encore ouvrir en même temps ; à verrouiller
+    // par fichier si ça arrive.
+    static MIGRATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _une_a_la_fois = MIGRATION.lock().await;
     let options = SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
