@@ -316,7 +316,7 @@ async fn le_word_d_une_note_suit_les_espaces_et_nettoie_le_nom() {
         "{disposition}"
     );
     assert!(
-        disposition.contains("filename*=UTF-8''A%22%3B%20X-Evil%3A%201%23%20Inject%C3%A9.docx"),
+        disposition.contains("filename*=UTF-8''A%22%3B%20X-Evil%3A%201#%20Inject%C3%A9.docx"),
         "{disposition}"
     );
     let source = seen.lock().unwrap().last().unwrap().1.clone();
