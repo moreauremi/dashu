@@ -49,9 +49,23 @@ assert.equal(await p.$eval("#editor", (e) => e.textContent.includes("rendu du se
 // Le curseur dans la dernière cellule : Tab ajoute une ligne et s'y place ; on écrit.
 await p.click("#editor td:last-child >> nth=1");
 await p.keyboard.press("End");
+// Chaque geste attend l'état de l'éditeur qu'il suppose (la sélection de ProseMirror, pas seulement le DOM) : sur un
+// runner lent, le Tab partait avant que le curseur soit au bout de COMPTA et « 30 » s'écrivait dans la cellule.
+const curseur = (texte, ligne) => p.waitForFunction(
+  ([t, l]) => {
+    const { $from, empty } = document.getElementById("editor").pmView.state.selection;
+    return empty && $from.parent.textContent === t && $from.parentOffset === t.length && $from.index(-2) === l;
+  },
+  [texte, ligne],
+);
+await curseur("COMPTA", 2);
 await p.keyboard.press("Tab");
+await p.waitForFunction(() => document.querySelectorAll("#editor .ProseMirror table tr").length === 4);
+await curseur("", 3);
 await p.keyboard.type("30");
+await curseur("30", 3);
 await p.keyboard.press("Tab");
+await curseur("", 3);
 await p.keyboard.type("RH");
 // La barre du tableau est montrée (le curseur est dans une cellule).
 await p.waitForSelector(".ed-table-bar:not([hidden])", { state: "attached" });
