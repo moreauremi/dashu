@@ -192,14 +192,8 @@ pub async fn docx(
         return Err(AppError::NotFound);
     }
     let note = load(&state, ctx.user.id, id).await?;
-    let mut source = String::new();
-    if !note.title.trim().is_empty() {
-        source.push_str(&format!("# {}\n\n", note.title.trim()));
-    }
-    source.push_str(&note.body_md);
-    if !source.ends_with('\n') {
-        source.push('\n');
-    }
+    // Le même texte que le .md : « # Titre » sans caractère de contrôle, puis la note.
+    let source = markdown_file(&note.title, &note.body_md);
     let bytes = tools::export_document(&state, source, tools::Conversion::Docx, None).await?;
     Ok(download(bytes, DOCX_MIME, &file_name(&note.title, "docx")))
 }

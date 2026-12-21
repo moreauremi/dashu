@@ -144,7 +144,7 @@ async fn une_note_d_un_autre_compte_ne_se_telecharge_pas() {
     let app = TestApp::new().await;
     let id = note(&app, "Secret", "Rien pour Bob").await;
     let mut bob = app.logged_in(BOB).await;
-    for format in ["md", "pdf"] {
+    for format in ["md", "pdf", "docx"] {
         let refused = bob.get(&format!("/notes/{id}/download.{format}")).await;
         assert_eq!(refused.status, StatusCode::NOT_FOUND, "{format}");
         assert!(!refused.body.contains("Rien pour Bob"));
@@ -270,10 +270,16 @@ async fn sans_service_de_conversion_seulement_le_markdown() {
     let page = alice.get(&format!("/notes/{id}")).await.body;
     assert!(page.contains(&format!("/notes/{id}/download.md")));
     assert!(!page.contains("download.pdf"));
-    assert_eq!(
-        alice.get(&format!("/notes/{id}/download.pdf")).await.status,
-        StatusCode::NOT_FOUND
-    );
+    for format in ["pdf", "docx"] {
+        assert_eq!(
+            alice
+                .get(&format!("/notes/{id}/download.{format}"))
+                .await
+                .status,
+            StatusCode::NOT_FOUND,
+            "{format}"
+        );
+    }
     assert_eq!(
         alice.get(&format!("/notes/{id}/download.md")).await.status,
         StatusCode::OK

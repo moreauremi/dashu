@@ -159,7 +159,8 @@
 <dialog id="sheet-supprimer" class="sheet" aria-labelledby="sheet-supprimer-t">
   <div class="sheet-group">
     <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer cette note ?</b>Elle va dans la corbeille : tu pourras l'y restaurer.</p>
-    <form method="post" action="/notes/{{ id }}/delete">
+    {#- hx-replace-url : la liste prend la place de la note dans l'historique (un retour arrière ne mène pas à une note supprimée, 404). -#}
+    <form method="post" action="/notes/{{ id }}/delete" hx-replace-url="true">
       <input type="hidden" name="next" value="{{ back }}">
       <button class="ios-row ios-danger ios-centre" type="submit"><span class="ios-n">Supprimer la note</span></button>
     </form>

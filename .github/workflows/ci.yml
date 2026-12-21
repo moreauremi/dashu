@@ -184,6 +184,15 @@ jobs:
         run: cargo clippy --all-targets --no-default-features --locked -- -D warnings
       - name: cargo test
         run: cargo test --locked
+      # Les Notes du téléphone contre le vrai dashu : ce test prend le binaire de
+      # debug que `cargo test` vient de compiler, et lit static/ sur le disque.
+      # Chromium et playwright-core sont ceux de l'étape « Tests navigateur ».
+      - name: Test navigateur des Notes (le vrai binaire)
+        if: github.ref == 'refs/heads/v1' && vars.CI_RUNNER != ''
+        timeout-minutes: 5
+        run: |
+          export CHROMIUM=/usr/bin/chromium-headless-shell PLAYWRIGHT_CORE="$RUNNER_TEMP/pw/node_modules/playwright-core"
+          node tests/js/notes-ios.mjs target/debug/dashu
       # Le vrai modèle de vecteurs contre l'implémentation officielle : la
       # release `modele-e5-small-<rev8>` (workflow modele.yml, dont la ligne
       # REVISION donne <rev8>) porte les poids, SHA256SUMS et reference.json.

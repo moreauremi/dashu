@@ -251,19 +251,75 @@ async fn la_note_s_exporte_en_word_avec_son_titre() {
         vus[0].1
     );
 
-    // Pas la note d'un autre compte, ni sans être connecté.
+    // Pas la note d'un autre compte (404 : on ne dit pas qu'elle existe), ni
+    // sans être connecté (renvoi vers la connexion).
     let mut bob = app.logged_in(BOB).await;
-    assert_ne!(
-        bob.get(&format!("/notes/{id}/download.docx")).await.status,
-        StatusCode::OK
-    );
-    assert_ne!(
-        app.client()
-            .get(&format!("/notes/{id}/download.docx"))
-            .await
-            .status,
-        StatusCode::OK
-    );
+    let refus = bob.get(&format!("/notes/{id}/download.docx")).await;
+    assert_eq!(refus.status, StatusCode::NOT_FOUND);
+    let anonyme = app
+        .client()
+        .get(&format!("/notes/{id}/download.docx"))
+        .await;
+    assert_eq!(anonyme.status, StatusCode::SEE_OTHER);
+    assert_eq!(anonyme.location(), "/login");
     assert_eq!(seen.lock().unwrap().len(), 1, "aucune tâche pour un refus");
+    worker.abort();
+}
+
+/// Alice écrit une note dans l'espace `slug`.
+async fn creer_dans(app: &TestApp, slug: &str, titre: &str, texte: &str) -> i64 {
+    let mut alice = app.logged_in(ALICE).await;
+    let id = note_id(&alice.post(&format!("/e/{slug}/notes"), &[]).await);
+    alice
+        .post(
+            &format!("/notes/{id}"),
+            &[("title", titre), ("body_md", texte)],
+        )
+        .await;
+    id
+}
+
+#[tokio::test]
+async fn le_word_d_une_note_suit_les_espaces_et_nettoie_le_nom() {
+    let app = TestApp::new().await;
+    let (worker, seen) = fake_worker(app.work_dir.clone(), fake_docx);
+    let partagee = creer_dans(&app, "ecole", "Cours", "Pour Bob").await;
+    let privee = creer_dans(&app, "entreprise", "Dossier privé", "Rien pour Bob").await;
+    // Un titre qui tente de casser l'en-tête et le Markdown : guillemet,
+    // retours à la ligne, un second titre.
+    let piege = creer_dans(&app, "ecole", "A\"; X-Evil: 1\r\n\n# Injecté\u{7}", "Texte").await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let mut bob = app.logged_in(BOB).await;
+
+    // Le membre de l'espace partagé l'exporte ; l'autre espace, non.
+    let ok = bob.get(&format!("/notes/{partagee}/download.docx")).await;
+    assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
+    let ferme = bob.get(&format!("/notes/{privee}/download.docx")).await;
+    assert_eq!(ferme.status, StatusCode::NOT_FOUND);
+    assert!(!ferme.body.contains("Rien pour Bob"));
+    assert_eq!(seen.lock().unwrap().len(), 1, "aucune tâche pour un refus");
+
+    // Le nom du fichier reste sur une ligne, sans guillemet nu ; le texte confié
+    // à la conversion n'a qu'une ligne de titre.
+    let mut alice = app.logged_in(ALICE).await;
+    let r = alice.get(&format!("/notes/{piege}/download.docx")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let disposition = r.header("content-disposition");
+    assert!(
+        disposition.starts_with("attachment; filename=\""),
+        "{disposition}"
+    );
+    assert!(!disposition.contains(['\r', '\n']), "{disposition:?}");
+    let fallback = between(&disposition, "filename=\"", "\";").unwrap();
+    assert!(
+        !fallback.contains('"') && fallback.ends_with(".docx"),
+        "{disposition}"
+    );
+    assert!(
+        disposition.contains("filename*=UTF-8''A%22%3B%20X-Evil%3A%201%23%20Inject%C3%A9.docx"),
+        "{disposition}"
+    );
+    let source = seen.lock().unwrap().last().unwrap().1.clone();
+    assert_eq!(source, "# A\"; X-Evil: 1# Injecté\n\nTexte\n");
     worker.abort();
 }

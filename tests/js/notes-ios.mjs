@@ -128,6 +128,7 @@ try {
   assert.equal(await p.evaluate(() => document.querySelector("#sheet-note").open), false);
   await p.tap("#sheet-supprimer [data-sheet-close]");
   await p.waitForFunction(() => !document.querySelector("#sheet-supprimer").open);
+  assert.ok(await p.evaluate(() => document.activeElement?.matches("[data-sheet-open=sheet-note]")), "le focus revient au bouton « … »");
   assert.match(p.url(), /\/notes\/\d+/);
 
   // ---- « < » : un vrai retour d'historique
@@ -142,15 +143,29 @@ try {
   await p.waitForSelector(".editor-page");
   await p.tap("[data-sheet-open=sheet-note]");
   await p.tap("#sheet-note [data-sheet-open=sheet-supprimer]");
+  const entrees = await p.evaluate(() => history.length);
   await p.tap("#sheet-supprimer button[type=submit]");
   await p.waitForSelector(".ios-notes");
   assert.equal(await p.locator(".ios-note:has-text('Anglais')").count(), 0, "la note est à la corbeille");
+  // La liste remplace la note dans l'historique : un retour arrière ne mène pas à une note supprimée (404).
+  assert.equal(await p.evaluate(() => history.length), entrees, "supprimer : pas de nouvelle entrée d'historique");
+  assert.doesNotMatch(p.url(), /\/notes\/\d+/);
+  await p.goBack();
+  await p.waitForSelector(".ios-notes");
+  assert.doesNotMatch(p.url(), /\/notes\/\d+/, "le retour arrière ne revient pas à la note supprimée");
 
   // ---- Une note neuve s'ouvre en édition
   await p.tap(".ios-plus button");
   await p.waitForSelector(".editor-page");
   assert.equal(await p.locator(".editor-page").getAttribute("data-mode"), "edition");
   assert.equal(await visible(p, ".tabbar"), false);
+  // « Depuis un modèle » : le formulaire de la feuille (jeton CSRF par htmx) crée la note.
+  await p.goto(`${s.base}/e/perso/notes`);
+  await p.tap("[data-sheet-open=sheet-modeles]");
+  await p.waitForSelector("#sheet-modeles[open]");
+  await p.tap("#sheet-modeles form button >> nth=0");
+  await p.waitForSelector(".editor-page");
+  assert.match(p.url(), /\/notes\/\d+/);
   await tel.close();
 
   // ---- Bureau : rien ne change

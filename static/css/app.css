@@ -11637,7 +11637,7 @@ html {
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    max-width: 40vw;
+    max-width: calc(40vw / var(--zoom, 1));
     overflow: hidden;
     white-space: nowrap;
   }

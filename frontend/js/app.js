@@ -1340,6 +1340,8 @@ import { urlPrechargeable } from "./precharge.js";
     "close",
     (event) => {
       if (!(event.target instanceof HTMLDialogElement) || !event.target.classList.contains("sheet")) return;
+      // Une autre feuille a pris le relais (« Supprimer ») : le focus revient à la fin de celle-là.
+      if (document.querySelector("dialog.sheet[open]")) return;
       if (sheetOpener?.isConnected) sheetOpener.focus({ preventScroll: true });
       sheetOpener = null;
     },
