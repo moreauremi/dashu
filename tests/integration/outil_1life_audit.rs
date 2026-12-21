@@ -1403,10 +1403,14 @@ async fn exporter_en_word_avec_le_document_de_reference() {
             .status,
         StatusCode::NOT_FOUND
     );
-    // Une note ordinaire n'a ni « Exporter en Word » ni « Générer l'audit ».
+    // Une note ordinaire n'a ni l'export Word de l'audit ni « Générer l'audit » ;
+    // sa feuille « … » (téléphone) exporte la note elle-même.
     let ordinary = open(&mut alice, &format!("/notes/{other}")).await;
     assert_eq!(ordinary.status, StatusCode::OK);
+    assert!(!ordinary.body.contains("/word?note=") && !ordinary.body.contains("Générer l'audit"));
     assert!(
-        !ordinary.body.contains("Exporter en Word") && !ordinary.body.contains("Générer l'audit")
+        ordinary
+            .body
+            .contains(&format!(r#"href="/notes/{other}/download.docx""#))
     );
 }

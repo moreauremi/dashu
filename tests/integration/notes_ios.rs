@@ -78,7 +78,7 @@ async fn la_liste_du_telephone_est_rangee_par_date() {
     // Deux lignes : titre, puis date et extrait ; ni <b> ni <strong> (des tests
     // de l'agenda comptent ces balises).
     assert!(ios.contains(r#"<span class="ios-n">Récente</span>"#));
-    assert!(ios.contains(r#"<span class="ios-d">à l'instant</span> Texte deux"#));
+    assert!(ios.contains(r#"<span class="ios-d">à l&#39;instant</span> Texte deux"#));
     assert!(!ios.contains("<b>") && !ios.contains("<strong>"));
     // Le « + » et la feuille « Depuis un modèle » : mêmes routes que le bureau.
     assert!(
@@ -158,12 +158,12 @@ async fn les_dossiers_se_listent_sur_leur_page() {
     let mut bob = app.logged_in(BOB).await;
     assert!(!bob.get("/notes?dossiers=1").await.body.contains("Réseaux"));
 
-    // Le dossier ouvert : « < Notes » et son nom en grand titre.
+    // Le dossier ouvert : « < Notes » et son chemin (espace compris) en grand titre.
     let ouvert = alice.get(&format!("/notes?dossier={dossier}")).await;
     assert!(
         ouvert
             .body
-            .contains(r#"<h1 class="ios-title">Réseaux</h1>"#)
+            .contains(r#"<h1 class="ios-title">Perso / Réseaux</h1>"#)
     );
     assert_eq!(lignes_ios(&ouvert.body), [id]);
 }
