@@ -64,21 +64,24 @@ async fn la_liste_du_telephone_est_rangee_par_date() {
         .nth(1)
         .unwrap();
     let pos = |t: &str| ios.find(t).unwrap_or_else(|| panic!("{t} absent"));
-    // Trois sections, dans l'ordre, et chaque note dans la sienne.
-    let (e, s, a) = (
+    // Deux sections, dans l'ordre, et chaque note dans la sienne (les plus récentes d'abord).
+    let (e, t) = (
         pos(r#"<h2 class="ios-label">Épinglées</h2>"#),
-        pos(r#"<h2 class="ios-label">Cette semaine</h2>"#),
-        pos(r#"<h2 class="ios-label">Plus ancien</h2>"#),
+        pos(r#"<h2 class="ios-label">Toutes les notes</h2>"#),
     );
-    assert!(e < s && s < a);
+    assert!(e < t);
     assert_eq!(lignes_ios(&page.body), [epinglee, recente, ancienne]);
-    assert!(pos(&format!("/notes/{epinglee}\"")) < s);
-    assert!(pos(&format!("/notes/{recente}\"")) > s);
-    assert!(pos(&format!("/notes/{ancienne}\"")) > a);
-    // Deux lignes : titre, puis date et extrait ; ni <b> ni <strong> (des tests
+    assert!(pos(&format!("/notes/{epinglee}\"")) < t);
+    assert!(pos(&format!("/notes/{recente}\"")) > t);
+    assert!(pos(&format!("/notes/{ancienne}\"")) > pos(&format!("/notes/{recente}\"")));
+    // Une ligne : titre, extrait, puis l'espace et la date ; ni <b> ni <strong> (des tests
     // de l'agenda comptent ces balises).
     assert!(ios.contains(r#"<span class="ios-n">Récente</span>"#));
-    assert!(ios.contains(r#"<span class="ios-d">à l&#39;instant</span> Texte deux"#));
+    assert!(ios.contains(r#"<span class="ios-s">Texte deux</span>"#));
+    assert!(ios.contains(r#"Perso · <span class="ios-d">à l&#39;instant</span>"#));
+    // Le titre de la page et le nombre de notes, dans l'en-tête de verre.
+    assert!(page.body.contains(r#"<div class="mnav-t" data-fixe>"#));
+    assert!(page.body.contains("3 notes"));
     assert!(!ios.contains("<b>") && !ios.contains("<strong>"));
     // Le « + » et la feuille « Depuis un modèle » : mêmes routes que le bureau.
     assert!(
@@ -145,7 +148,7 @@ async fn les_dossiers_se_listent_sur_leur_page() {
 
     let page = alice.get("/notes?dossiers=1").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains(r#"<h1 class="ios-title">Dossiers</h1>"#));
+    assert!(page.body.contains(r#"<b>Dossiers</b>"#));
     let ios = page
         .body
         .split(r#"<div class="ios-notes">"#)
@@ -163,7 +166,7 @@ async fn les_dossiers_se_listent_sur_leur_page() {
     assert!(
         ouvert
             .body
-            .contains(r#"<h1 class="ios-title">Perso / Réseaux</h1>"#)
+            .contains(r#"<b>Perso / Réseaux</b>"#)
     );
     assert_eq!(lignes_ios(&ouvert.body), [id]);
 }
