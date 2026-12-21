@@ -1,0 +1,111 @@
+// Agenda sur téléphone (lot 2 de la refonte v14), dans un vrai navigateur et contre le vrai dashu : le Jour (titre en
+// deux lignes, frise L–D, grille horaire, événements qui se chevauchent, journée entière, événement de plusieurs jours),
+// le Mois (grille continue, barres fines, toucher un jour ouvre le Jour), « Aujourd'hui » et « + », pas de vue Semaine
+// (une ancienne adresse tombe sur le Jour), et le bureau inchangé (semaine, pas d'en-tête de verre).
+//
+//   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/agenda-ios.mjs <binaire dashu> [port]
+import assert from "node:assert/strict";
+import { demarrer } from "./serveur.mjs";
+import { evenementsDeTest, jourParis } from "./graines.mjs";
+
+const [bin, port = "3987"] = process.argv.slice(2);
+const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
+try {
+  evenementsDeTest(s);
+  const calme = ".splash { display: none !important; }";
+  const erreurs = [];
+  const contexte = (largeur) =>
+    s.nav.newContext({ viewport: { width: largeur, height: 844 }, storageState: s.etat, bypassCSP: true, hasTouch: largeur < 600, isMobile: largeur < 600 });
+  const ouvrir = async (ctx, chemin) => {
+    const p = await ctx.newPage();
+    p.on("pageerror", (e) => erreurs.push(String(e)));
+    await p.goto(`${s.base}${chemin}`);
+    await p.addStyleTag({ content: calme });
+    return p;
+  };
+  const visible = (p, sel) => p.locator(sel).first().isVisible();
+  const aujourdhui = jourParis(0);
+
+  const tel = await contexte(390);
+  // ---- /calendar (la semaine, par défaut) tombe sur le Jour ; une ancienne adresse « semaine » aussi, avec sa date
+  const p = await ouvrir(tel, "/calendar");
+  await p.waitForURL(/view=day/);
+  assert.match(p.url(), new RegExp(`date=${aujourdhui}`));
+  await p.goto(`${s.base}/calendar?view=week&date=${jourParis(9)}`);
+  await p.waitForURL(/view=day/);
+  assert.match(p.url(), new RegExp(`date=${jourParis(9)}`), "la date demandée est gardée");
+  await p.goto(`${s.base}/calendar?view=day&date=${aujourdhui}`);
+  await p.addStyleTag({ content: calme });
+
+  // ---- Jour : titre en deux lignes, frise L–D
+  assert.match(await p.locator(".mnav-t h1").innerText(), /^\d{1,2} \p{L}+$/u);
+  assert.match(await p.locator(".mnav-t span").innerText(), /^\p{L}+ · semaine \d+$/u);
+  assert.equal(await visible(p, ".cal-head"), false, "l'en-tête du bureau est caché");
+  assert.deepEqual(await p.locator(".cal-strip .cl").allInnerTexts(), ["L", "M", "M", "J", "V", "S", "D"]);
+  assert.equal(await p.locator(".cal-strip a[aria-current=date]").count(), 1);
+  assert.equal(await p.locator(".cal-strip a.is-today").count(), 1);
+  assert.equal(await p.locator(".cal-strip a.is-selected .cn").evaluate((e) => getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"), true, "le jour choisi est dans l'accent");
+  // ---- Grille : les événements, deux qui se chevauchent côte à côte, la journée entière et l'événement de plusieurs jours
+  const titres = await p.locator(".cal-col .ev strong").allInnerTexts();
+  for (const t of ["Cours de maths", "Déjeuner avec Léa", "Réseaux, TP en salle B12", "Appel avec le tuteur", "Salle de sport"]) assert.ok(titres.includes(t), `${t} dans la grille`);
+  const place = async (t) => p.locator(`.ev:has-text("${t}")`).boundingBox();
+  const [tp, appel] = [await place("Réseaux, TP"), await place("Appel avec")];
+  assert.ok(tp.x + tp.width <= appel.x + 4 || appel.x + appel.width <= tp.x + 4, "les événements simultanés sont côte à côte");
+  assert.ok(tp.y < appel.y + appel.height && appel.y < tp.y + tp.height, "…et se chevauchent dans le temps");
+  assert.deepEqual((await p.locator(".cal-allday").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).sort(), ["Entreprise · Jour férié", "École · Séminaire de trois jours"].sort());
+  assert.ok(await visible(p, ".cal-allday"), "journée entière visible");
+  assert.equal(await p.locator(".ev[data-space]").count() > 0, true, "couleur de l'espace sur les événements d'un autre espace");
+  // l'événement de plusieurs jours reste dans la journée entière du lendemain, pas Salle de sport
+  await p.tap(`.cal-strip a[href$="date=${jourParis(1)}"]`);
+  await p.waitForURL(new RegExp(`date=${jourParis(1)}`));
+  assert.ok((await p.locator(".cal-allday").allInnerTexts()).join("|").includes("Séminaire"), "l'événement de 3 jours revient le lendemain");
+  assert.equal((await p.locator(".cal-col .ev strong").allInnerTexts()).includes("Salle de sport"), false);
+
+  // ---- Mois : grille continue, barres, un jour ouvre le Jour
+  await p.goto(`${s.base}/calendar?view=day&date=${aujourdhui}`);
+  await p.tap(".mnav-l a");
+  await p.waitForURL(/view=month/);
+  assert.equal(await p.locator(".mois-m").count(), 8, "huit mois d'une même grille");
+  assert.match(await p.locator(".mnav-t h1").innerText(), /^\p{Lu}\p{L}+$/u);
+  assert.match(await p.locator(".mnav-t span").innerText(), /^\d{4}$/);
+  const moisCourant = await p.locator("[data-mois-courant] .mois-t").innerText();
+  assert.ok(moisCourant.length > 6);
+  assert.ok(await p.locator("[data-mois-courant]").evaluate((e) => e.getBoundingClientRect().top < innerHeight), "la page s'ouvre sur le mois du jour");
+  const auj = p.locator(`.md[href$="date=${aujourdhui}"]`);
+  assert.equal(await auj.locator(".mb").count(), 4, "au plus quatre barres par jour");
+  assert.equal(await p.locator(`.md[href$="date=${jourParis(1)}"] .mb`).count(), 1, "l'événement de plusieurs jours a sa barre le lendemain");
+  assert.equal(await auj.evaluate((e) => e.classList.contains("is-today")), true);
+  assert.equal(await auj.locator(".mdn").evaluate((e) => getComputedStyle(e).backgroundColor !== "rgba(0, 0, 0, 0)"), true, "aujourd'hui dans l'accent");
+  assert.ok(await p.locator(".mb[data-space]").count() > 0, "barres dans la couleur de l'espace");
+  await p.locator(`.md[href$="date=${jourParis(2)}"]`).scrollIntoViewIfNeeded();
+  await p.tap(`.md[href$="date=${jourParis(2)}"]`);
+  await p.waitForURL((u) => u.search.includes("view=day") && u.search.includes(`date=${jourParis(2)}`));
+  assert.equal(await visible(p, ".cal-strip"), true, "toucher un jour ouvre le Jour");
+
+  // ---- « Aujourd'hui » et « + » ; ils ne se replient pas au défilement
+  await p.tap(".bar-cal a:has-text('Aujourd')");
+  await p.waitForURL(new RegExp(`date=${aujourdhui}`));
+  await p.evaluate(() => window.scrollTo(0, 400));
+  await p.waitForTimeout(700);
+  assert.ok(await visible(p, ".bar-cal .gbtn-big"), "le « + » reste là au défilement");
+  assert.match(await p.locator(".bar-cal .gbtn-big").getAttribute("href"), /\/calendar\/events\/new/);
+  const cibles = await p.locator(".bar-cal a, .mnav a, .cal-strip a").evaluateAll((l) => l.filter((e) => e.offsetParent).map((e) => Math.min(e.offsetWidth, e.offsetHeight)).filter((x) => x < 44));
+  assert.deepEqual(cibles, [], "cibles de 44 px au moins");
+  await tel.close();
+
+  // ---- Bureau : la semaine, rien du téléphone
+  const bureau = await contexte(1280);
+  const b = await ouvrir(bureau, "/calendar");
+  await b.waitForTimeout(600);
+  assert.doesNotMatch(b.url(), /view=day/, "bureau : pas de redirection vers le Jour");
+  assert.ok((await b.locator(".cal-dayhead").count()) >= 5, "bureau : la semaine");
+  for (const sel of [".mnav", ".cal-strip", ".bar-cal", ".minibar"]) assert.equal(await visible(b, sel), false, `bureau : ${sel} caché`);
+  assert.ok(await visible(b, ".cal-head"));
+  assert.ok(await visible(b, ".segmented"));
+  await bureau.close();
+
+  assert.deepEqual(erreurs, [], "aucune erreur JavaScript");
+  console.log("agenda-ios : OK");
+} finally {
+  await s.arreter();
+}

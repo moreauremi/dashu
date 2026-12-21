@@ -587,3 +587,74 @@ fn capitalize(text: &str) -> String {
         None => String::new(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    fn event(title: &str, from: NaiveDate, to: NaiveDate, all_day: bool) -> EventRow {
+        EventRow {
+            title: title.into(),
+            location: String::new(),
+            starts_at: time::day_start(from) + if all_day { 0 } else { 9 * 3600 },
+            ends_at: time::day_start(to) + if all_day { 0 } else { 10 * 3600 },
+            all_day,
+            tag: String::new(),
+            tag_color: "teal".into(),
+            event_id: None,
+        }
+    }
+
+    #[test]
+    fn le_mois_montre_huit_mois_dont_celui_du_jour() {
+        let blocks = month_blocks(&[], day(2026, 12, 21), day(2026, 12, 21));
+        let labels: Vec<_> = blocks.iter().map(|b| b.label.as_str()).collect();
+        assert_eq!(labels.first(), Some(&"Novembre 2026"));
+        assert_eq!(labels.last(), Some(&"Juin 2027"));
+        assert_eq!(blocks.len(), 8);
+        let current = blocks.iter().find(|b| b.current).unwrap();
+        assert_eq!(current.label, "Décembre 2026");
+        // Décembre 2026 commence un mardi : le premier jour porte sa colonne, les autres 0.
+        assert_eq!(current.days.len(), 31);
+        assert_eq!(current.days[0].first_col, 2);
+        assert!(current.days[1..].iter().all(|d| d.first_col == 0));
+        assert!(current.days[20].is_today && !current.days[19].is_today);
+        // Année qui change : janvier 2027 existe.
+        assert!(labels.contains(&"Janvier 2027"));
+    }
+
+    #[test]
+    fn les_barres_suivent_les_evenements_de_chaque_jour() {
+        let events = [
+            // sur plusieurs jours : une barre le 22, le 23 et le 24 (fin exclusive)
+            event("Séminaire", day(2026, 12, 22), day(2026, 12, 24), true),
+            event("Cours", day(2026, 12, 22), day(2026, 12, 22), false),
+        ];
+        let blocks = month_blocks(&events, day(2026, 12, 21), day(2026, 12, 21));
+        let december = blocks.iter().find(|b| b.current).unwrap();
+        let bars = |d: usize| december.days[d - 1].bars.len();
+        assert_eq!((bars(21), bars(22), bars(23), bars(24)), (0, 2, 1, 0));
+        assert_eq!(december.days[21].bars[0].space, "teal");
+    }
+
+    #[test]
+    fn au_plus_quatre_barres_par_jour() {
+        let events: Vec<_> = (0..7)
+            .map(|i| {
+                event(
+                    &format!("Cours {i}"),
+                    day(2026, 12, 21),
+                    day(2026, 12, 21),
+                    false,
+                )
+            })
+            .collect();
+        let blocks = month_blocks(&events, day(2026, 12, 21), day(2026, 12, 21));
+        let december = blocks.iter().find(|b| b.current).unwrap();
+        assert_eq!(december.days[20].bars.len(), MONTH_BARS);
+    }
+}
