@@ -165,7 +165,7 @@ pub async fn rewrite(mut request: Request, next: Next) -> Response {
     else {
         return response;
     };
-    if response.status().is_redirection() {
+    if response.status().is_redirection() && response.status() != StatusCode::NOT_MODIFIED {
         let location = response
             .headers()
             .get(header::LOCATION)
@@ -177,7 +177,9 @@ pub async fn rewrite(mut request: Request, next: Next) -> Response {
         }
     } else if boosted_get
         && !had_prefix
-        && response.status().is_success()
+        // 304 (ETag) compris : le navigateur garde sinon l'en-tête de sa copie,
+        // qui peut venir d'une navigation sans onglet (aucun en-tête d'historique).
+        && (response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED)
         && is_scoped(&asked)
         && let Ok(value) = HeaderValue::from_str(&prefixed(&slug, &asked))
     {
