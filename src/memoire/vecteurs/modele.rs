@@ -163,8 +163,10 @@ impl Mots {
                 candle_core::Error::Msg(format!("jeton {id} hors du vocabulaire"))
             })?;
             sortie.extend(
-                bloc.chunks_exact(4)
-                    .map(|o| f32::from_le_bytes([o[0], o[1], o[2], o[3]])),
+                bloc.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|o| f32::from_le_bytes(*o)),
             );
         }
         forme.extend([self.dims]);
