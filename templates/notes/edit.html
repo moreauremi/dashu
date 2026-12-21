@@ -161,7 +161,7 @@
     <p class="sheet-head"><b id="sheet-supprimer-t">Supprimer cette note ?</b>Elle va dans la corbeille : tu pourras l'y restaurer.</p>
     <form method="post" action="/notes/{{ id }}/delete">
       <input type="hidden" name="next" value="{{ back }}">
-      <button class="ios-row ios-danger ios-centre" type="submit">Supprimer la note</button>
+      <button class="ios-row ios-danger ios-centre" type="submit"><span class="ios-n">Supprimer la note</span></button>
     </form>
   </div>
   <div class="sheet-group">

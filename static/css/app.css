@@ -11611,6 +11611,7 @@ html {
     gap: 0 4px;
     padding: calc(4px + env(safe-area-inset-top, 0px) / var(--zoom, 1)) 8px 0;
     border-bottom: 0;
+    background: var(--surface);
   }
 
   .editor-head > .space-of,
