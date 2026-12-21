@@ -40,6 +40,8 @@ async fn export_de_la_demo() {
         "e/entreprise/notes/index.html",
         "e/entreprise/tools/index.html",
         "e/perso/settings/index.html",
+        // La page « Plus » du téléphone : liée depuis la barre du bas de chaque page.
+        "e/perso/plus/index.html",
     ] {
         assert!(out.join(page).is_file(), "page absente : {page}");
     }
