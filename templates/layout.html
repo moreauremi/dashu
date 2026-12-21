@@ -42,14 +42,24 @@
   </div>
   {% endif %}
 
+  {#- Téléphone (moins de 861 px) : barre du haut. À droite, la pastille de
+      l'espace actif, qui ouvre la feuille des espaces (plus bas) ; la page
+      Plus et les Réglages n'en ont pas (l'espace y est une ligne de la liste,
+      ou ne compte pas). La barre latérale et l'île ne servent qu'à l'ordinateur. -#}
   <header class="topbar">
-    <button class="icon-btn" type="button" data-nav-toggle aria-controls="sidebar" aria-expanded="false" aria-label="Ouvrir le menu">{{ crate::assets::icon("menu")|safe }}</button>
     <button class="icon-btn" type="button" data-cmd-open aria-label="Commandes">{{ crate::assets::icon("commands")|safe }}</button>
+    {% if !shell.is_settings() && shell.nav != "plus" %}
+    <button class="space-pill" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog" aria-label="Espace {{ shell.active.name }} : changer d'espace">
+      <i class="dot" data-accent="{{ shell.active.color }}" aria-hidden="true"></i><span>{{ shell.active.name }}</span>{{ crate::assets::icon("chevron-down")|safe }}
+    </button>
+    {% endif %}
   </header>
 
-  {#- L'« île » : sélecteur d'espace flottant en haut de l'écran. L'espace actif
-      s'élargit et affiche son nom ; les autres ne montrent que leur icône.
-      On change aussi d'espace en balayant de côté (app.js, « Balayage »). -#}
+  {#- L'« île » (ordinateur) : sélecteur d'espace flottant en haut de l'écran.
+      L'espace actif s'élargit et affiche son nom ; les autres ne montrent que
+      leur icône. On change aussi d'espace en balayant au trackpad (app.js,
+      « Balayage »). Sur téléphone elle est cachée : la pastille du haut et sa
+      feuille la remplacent. -#}
   {#- Pas d'île dans Réglages : ils valent pour tous les espaces. Sans île,
       le balayage entre espaces est coupé aussi (app.js, swipeAllowed). -#}
   {% if !shell.is_settings() %}
@@ -67,8 +77,10 @@
   </div>
   {% endif %}
 
-  {#- Barre détachée : survoler ce liseré, au bord gauche de l'écran, la fait
-      glisser par-dessus la page (comme le mode compact du navigateur Zen). -#}
+  {#- Barre détachée (ordinateur) : survoler ce liseré, au bord gauche de
+      l'écran, la fait glisser par-dessus la page (comme le mode compact du
+      navigateur Zen). Sur téléphone, la barre latérale est cachée : la page
+      Plus (plus.html) reprend ses outils. -#}
   <div class="sidebar-edge" aria-hidden="true"></div>
   <nav id="sidebar" class="sidebar" aria-label="Navigation principale">
     <div class="sidebar-head">
@@ -120,7 +132,6 @@
       </div>
     </div>
   </nav>
-  <div class="scrim" data-nav-close></div>
 
   <main id="main" class="main" tabindex="-1">
     {% if shell.lecture_seule %}
@@ -168,6 +179,35 @@
   {% let tab_current = shell.nav %}
   {% let tab_oob = false %}
   {% include "_tabbar.html" %}
+
+  {#- Feuille des espaces (téléphone) : la pastille du haut et la ligne
+      « Espace actif » de la page Plus l'ouvrent (app.js, « Feuilles »). Chaque
+      espace est le même formulaire que l'île : POST /space, qui rend l'espace
+      choisi (HX-Location, en-tête X-Espace). -#}
+  {% if !shell.is_settings() %}
+  <dialog id="sheet-espaces" class="sheet" aria-labelledby="sheet-espaces-title">
+    <div class="sheet-group">
+      <p class="sheet-head"><b id="sheet-espaces-title">Espace</b>Ce que tu vois dépend de l'espace choisi</p>
+      {% for space in shell.spaces %}
+      <form method="post" action="/space">
+        <input type="hidden" name="slug" value="{{ space.slug }}">
+        <input type="hidden" name="next" value="{{ shell.path }}">
+        <button class="ios-row" type="submit"{% if space.id == shell.active.id %} aria-current="true"{% endif %}>
+          <i class="dot" data-accent="{{ space.color }}" aria-hidden="true"></i>
+          <span class="ios-t"><span class="ios-n">{{ space.name }}</span></span>
+          {% if space.id == shell.active.id %}{{ crate::assets::icon("check")|safe }}<span class="sr-only">(espace actif)</span>{% endif %}
+        </button>
+      </form>
+      {% endfor %}
+    </div>
+    <div class="sheet-group">
+      <a class="ios-row" href="/settings/espaces">{{ crate::assets::icon("settings")|safe }}<span class="ios-t"><span class="ios-n">Gérer les espaces</span></span></a>
+    </div>
+    <div class="sheet-group">
+      <button class="ios-row sheet-cancel" type="button" data-sheet-close>Fermer</button>
+    </div>
+  </dialog>
+  {% endif %}
 
   {#- Visite guidée de la première connexion (app.js, « Visite guidée »).
       Le serveur ne fait que la déclencher (`data-tour`) ; le texte des

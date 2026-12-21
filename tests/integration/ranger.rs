@@ -293,7 +293,7 @@ async fn on_sait_toujours_dans_quel_espace_on_est() {
         ("/notes", "<title>Notes · École · Survol</title>"),
         ("/files", "<title>Fichiers · École · Survol</title>"),
         ("/calendar", "<title>Agenda · École · Survol</title>"),
-        ("/", "<title>Dashboard · École · Survol</title>"),
+        ("/", "<title>Accueil · École · Survol</title>"),
     ] {
         let page = alice.get(path).await;
         assert!(page.body.contains(title), "{path}");

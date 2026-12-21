@@ -1,6 +1,6 @@
 //! Registre des outils (SPEC, « Outils par espace »).
 //!
-//! Un outil est une entrée de la barre latérale : Dashboard, Notes, Fichiers…
+//! Un outil est une entrée de la barre latérale : Accueil, Notes, Fichiers…
 //! [`TOOLS`] les déclare tous, une seule fois. La barre latérale, la barre de
 //! commandes (`/go`), la barre de raccourcis du téléphone, les réglages de
 //! chaque espace et l'API en sont tirés : ajouter un outil, c'est ajouter une
@@ -87,7 +87,7 @@ pub struct Tool {
 pub const TOOLS: &[Tool] = &[
     Tool {
         id: "dashboard",
-        name: "Dashboard",
+        name: "Accueil",
         icon: "dashboard",
         route: "/",
         scoped: true,

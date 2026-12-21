@@ -142,6 +142,7 @@ const ECRANS = [
   ["agenda", "/calendar"],
   ["fichiers", "/files"],
   ["outils", "/tools"],
+  ["plus", "/plus"],
   ["reglages-compte", "/settings/compte"],
   ["reglages-apparence", "/settings/apparence"],
   ["memoire", "/memoire"],

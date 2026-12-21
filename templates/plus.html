@@ -1,0 +1,73 @@
+{% extends "layout.html" %}
+{% block title %}Plus · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{#- Page « Plus » (src/plus.rs) : le cinquième onglet du téléphone, qui remplace
+    le tiroir. Les outils sont ceux de la barre latérale (shell.tools : mêmes
+    modules masqués, mêmes droits) ; Réglages, Aide et la déconnexion
+    reprennent le pied de la barre latérale. Composants : « Interface du
+    téléphone » de app.css (en-tête, liste groupée). -#}
+<div class="ios-page">
+  {% let ios_back_href = "" %}
+  {% let ios_back_label = "" %}
+  {% let ios_title = "Plus" %}
+  {% include "_ios_en_tete.html" %}
+
+  <div class="ios-list">
+    <a class="ios-row ios-account" href="/settings/compte">
+      {% include "_avatar.html" %}
+      <span class="ios-t"><span class="ios-n">{{ shell.name }}</span><span class="ios-s">{{ shell.email }}</span></span>
+      {{ crate::assets::icon("chevron-right")|safe }}
+    </a>
+  </div>
+
+  <h2 class="ios-label">Espace actif</h2>
+  <div class="ios-list">
+    <button class="ios-row" type="button" data-sheet-open="sheet-espaces" aria-haspopup="dialog">
+      <i class="dot" data-accent="{{ shell.active.color }}" aria-hidden="true"></i>
+      <span class="ios-t"><span class="ios-n">{{ shell.active.name }}</span><span class="ios-s">Changer d'espace</span></span>
+      {{ crate::assets::icon("chevron-right")|safe }}
+    </button>
+  </div>
+
+  <h2 class="ios-label">Outils</h2>
+  <div class="ios-list" data-plus-tools>
+    {% let row_base = shell.base.as_str() %}
+    {% for tool in shell.tools %}
+    {% let row_scoped = tool.scoped %}
+    {% let row_href = tool.route %}
+    {% let row_icon = tool.icon %}
+    {% let row_title = tool.name %}
+    {% let row_sub = "" %}
+    {% let row_tool = tool.id %}
+    {% include "_ios_ligne.html" %}
+    {% endfor %}
+  </div>
+  <p class="ios-foot">Les raccourcis de la barre du bas se choisissent dans Réglages › Apparence.</p>
+
+  <div class="ios-list">
+    {% let row_scoped = false %}
+    {% let row_sub = "" %}
+    {% let row_tool = "" %}
+    {% if shell.has_ecole %}
+    {% let row_href = "/mon-ecole" %}
+    {% let row_icon = "school" %}
+    {% let row_title = "Mon école" %}
+    {% include "_ios_ligne.html" %}
+    {% endif %}
+    {% let row_href = "/settings" %}
+    {% let row_icon = "settings" %}
+    {% let row_title = "Réglages" %}
+    {% include "_ios_ligne.html" %}
+    {% let row_href = "/aide" %}
+    {% let row_icon = "info" %}
+    {% let row_title = "Aide" %}
+    {% include "_ios_ligne.html" %}
+  </div>
+
+  {#- Déconnexion sans htmx : une vraie navigation, pour repartir d'une page vierge. -#}
+  <form class="ios-list ios-out" method="post" action="/logout" hx-boost="false">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <button class="ios-row ios-danger" type="submit"><span class="ios-t"><span class="ios-n">Se déconnecter</span></span></button>
+  </form>
+</div>
+{% endblock %}

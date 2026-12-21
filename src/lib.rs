@@ -31,6 +31,7 @@ pub mod oauth;
 pub mod onelife;
 pub mod organisations;
 pub mod parrainage;
+pub mod plus;
 pub mod portfolio;
 pub mod profil;
 pub mod push;
@@ -446,6 +447,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/files/jobs/{id}/replace", post(tools::replace_original))
         .route("/jobs/indicator", get(tools::indicator))
         .route("/tools", get(tools::page))
+        // Onglet « Plus » du téléphone (remplace le tiroir de la barre latérale)
+        .route("/plus", get(plus::page))
         // Téléchargeur de liens : réservé à DOWNLOADER_EMAIL (404 sinon)
         .route("/tools/download", post(tools::telechargeur::start))
         // Journal d'alternance : module que le compte allume (Réglages ›

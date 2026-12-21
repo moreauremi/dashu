@@ -20,7 +20,7 @@ async fn quatre_raccourcis_par_defaut() {
     let page = alice.get("/notes").await;
     assert_eq!(
         tabbar(&page.body),
-        ["Dashboard", "Notes", "Agenda", "Commandes"]
+        ["Accueil", "Notes", "Agenda", "Commandes"]
     );
     // La page courante est signalée, « Commandes » ouvre la barre de commandes.
     assert!(
@@ -61,7 +61,7 @@ async fn choix_enregistre_sur_le_compte() {
     let mut bob = app.logged_in(BOB).await;
     assert_eq!(
         tabbar(&bob.get("/").await.body),
-        ["Dashboard", "Notes", "Agenda", "Commandes"]
+        ["Accueil", "Notes", "Agenda", "Commandes"]
     );
 }
 
@@ -88,7 +88,7 @@ async fn ni_vide_ni_plus_de_quatre() {
     assert!(page.body.contains("Choisis au moins un raccourci."));
     assert_eq!(
         tabbar(&page.body),
-        ["Dashboard", "Notes", "Agenda", "Commandes"]
+        ["Accueil", "Notes", "Agenda", "Commandes"]
     );
 }
 

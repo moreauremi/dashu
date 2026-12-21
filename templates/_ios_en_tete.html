@@ -1,0 +1,8 @@
+{#- En-tête d'une page du téléphone : « < Retour » si la page est empilée
+    (ios_back_href non vide), puis le grand titre. Style : « Interface du
+    téléphone » de app.css. Variables : ios_back_href, ios_back_label,
+    ios_title. -#}
+{% if !ios_back_href.is_empty() %}
+<a class="ios-back" href="{{ ios_back_href }}">{{ crate::assets::icon("chevron-left")|safe }}<span>{{ ios_back_label }}</span></a>
+{% endif %}
+<h1 class="ios-title">{{ ios_title }}</h1>

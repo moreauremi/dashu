@@ -38,10 +38,7 @@ async fn une_adresse_ouvre_son_espace() {
     // Le dashboard, avec ou sans barre finale.
     for path in ["/e/entreprise/", "/e/entreprise"] {
         let page = alice.get(path).await;
-        assert!(
-            page.body.contains("<title>Dashboard · Entreprise"),
-            "{path}"
-        );
+        assert!(page.body.contains("<title>Accueil · Entreprise"), "{path}");
     }
 
     // Un espace inconnu, ou celui d'un autre compte : introuvable.

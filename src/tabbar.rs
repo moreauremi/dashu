@@ -24,7 +24,7 @@ pub const MAX: usize = 4;
 pub const ALL: [Tab; 8] = [
     Tab {
         key: "dashboard",
-        label: "Dashboard",
+        label: "Accueil",
         icon: "dashboard",
         href: "/",
     },

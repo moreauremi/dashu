@@ -1,4 +1,3 @@
-import { navClose, navOpens, navStarts, navStep } from "./geste.js";
 import { tirerDeclenche, tirerPas } from "./tirer.js";
 import { urlPrechargeable } from "./precharge.js";
 
@@ -260,63 +259,6 @@ import { urlPrechargeable } from "./precharge.js";
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
   }
 
-  // ------------------------------------------------ Menu sur petit écran
-
-  function setNav(open) {
-    const app = $("#app");
-    if (!app) return;
-    app.toggleAttribute("data-nav-open", open);
-    $("[data-nav-toggle]")?.setAttribute("aria-expanded", String(open));
-  }
-
-  // Glissé du bord gauche : dans l'app installée, le tiroir suit le doigt, puis
-  // s'ouvre ou se referme au relâché (décision : geste.js, testée). --nav-p, de 0
-  // à 1, passe par une feuille de style adoptée (la CSP interdit style="").
-  const navSheet = new CSSStyleSheet();
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, navSheet];
-  let navTouch = null;
-
-  document.addEventListener(
-    "touchstart",
-    (event) => {
-      const t = event.touches[0];
-      const app = $("#app");
-      navTouch = null;
-      if (event.touches.length !== 1 || !app || !matchMedia("(max-width: 860px)").matches) return;
-      // Ouvert : un glissé vers la gauche sur le tiroir ou le voile le referme
-      // (dans Safari aussi : le geste reste dans la page). Fermé : le bord gauche.
-      const closing = app.hasAttribute("data-nav-open");
-      if (closing ? !event.target.closest?.(".sidebar, .scrim") : !navStarts(t.clientX, standalone) || $(".editor-page") || bar()?.open) return;
-      navTouch = { x: t.clientX, y: t.clientY, mode: "wait", progress: 0, closing, width: $(".sidebar")?.getBoundingClientRect().width || 280, onLink: !!event.target.closest?.("a, button, summary") };
-    },
-    { passive: true },
-  );
-
-  document.addEventListener(
-    "touchmove",
-    (event) => {
-      if (!navTouch) return;
-      const t = event.touches[0];
-      const dx = t.clientX - navTouch.x, dy = t.clientY - navTouch.y;
-      const step = navTouch.closing ? navClose(navTouch.mode, dx, dy, navTouch.width, navTouch.onLink) : navStep(navTouch.mode, dx, dy, navTouch.width);
-      if (step.mode === "drag" && navTouch.mode !== "drag") $("#app")?.setAttribute("data-nav-drag", "");
-      Object.assign(navTouch, step);
-      if (step.mode === "drag") navSheet.replaceSync(`#app { --nav-p: ${navTouch.closing ? 1 - step.progress : step.progress}; }`);
-    },
-    { passive: true },
-  );
-
-  const endNavTouch = () => {
-    if (navTouch?.mode === "drag") {
-      $("#app")?.removeAttribute("data-nav-drag");
-      setNav(navTouch.closing ? !navOpens(navTouch.progress) : navOpens(navTouch.progress));
-      navSheet.replaceSync("");
-    }
-    navTouch = null;
-  };
-  document.addEventListener("touchend", endNavTouch, { passive: true });
-  document.addEventListener("touchcancel", endNavTouch, { passive: true });
-
   // ------------------------------------- Chargement et rafraîchissement
 
   // Les éléments ci-dessous sont posés sur <html>, hors de <body> : htmx
@@ -484,7 +426,7 @@ import { urlPrechargeable } from "./precharge.js";
       pullTouch = null;
       const app = $("#app");
       if (!standalone || event.touches.length !== 1 || !app || !matchMedia("(max-width: 860px)").matches) return;
-      if (window.scrollY > 0 || scrolledInside(event.target) || app.hasAttribute("data-nav-open")) return;
+      if (window.scrollY > 0 || scrolledInside(event.target)) return;
       if ($(".editor-page") || bar()?.open || $("dialog[open]") || $("[data-tour]")) return;
       pullTouch = { x: event.touches[0].clientX, y: event.touches[0].clientY, mode: "wait", progress: 0 };
     },
@@ -530,16 +472,16 @@ import { urlPrechargeable } from "./precharge.js";
 
   // ------------------------------------------------- Espaces : île et balayage
   //
-  // L'île (en haut) liste les espaces dans l'ordre : Perso, École, Entreprise.
-  // On peut aussi balayer de côté, deux doigts au trackpad ou un doigt sur
-  // téléphone : l'icône de l'espace voisin apparaît du côté du geste, dans un
-  // rond qui se remplit ; quand il est plein, la page glisse vers cet espace.
-  // Relâché avant, le rond se vide et rien ne se passe.
+  // L'île (en haut, ordinateur) liste les espaces dans l'ordre : Perso, École,
+  // Entreprise. On peut aussi balayer de côté, à deux doigts au trackpad :
+  // l'icône de l'espace voisin apparaît du côté du geste, dans un rond qui se
+  // remplit ; quand il est plein, la page glisse vers cet espace. Relâché
+  // avant, le rond se vide et rien ne se passe. Pas au doigt : sur téléphone
+  // le bord de l'écran est au « retour » du système, et la pastille du haut
+  // (feuille des espaces, plus bas) change d'espace.
 
   /** Défilement horizontal (en px) pour remplir le rond au trackpad. */
   const WHEEL_DISTANCE = 320;
-  /** Part de la largeur de l'écran à parcourir au doigt. */
-  const TOUCH_SHARE = 0.38;
   /** Sans nouvel événement pendant ce délai, le geste est considéré relâché. */
   const RELEASE_MS = 160;
   /** Après un changement, on attend ce calme pour réarmer (inertie du trackpad). */
@@ -667,8 +609,9 @@ import { urlPrechargeable } from "./precharge.js";
 
   /** Le geste est-il permis à cet endroit ? */
   function swipeAllowed(target) {
-    if (!$("[data-island]") || $(".editor-page") || bar()?.open) return false;
-    if ($("#app")?.hasAttribute("data-nav-open")) return false;
+    if (!$("[data-island]") || $(".editor-page") || bar()?.open || $("dialog[open]")) return false;
+    // Petit écran : l'île est cachée, la pastille d'espace la remplace.
+    if (matchMedia("(max-width: 860px)").matches) return false;
     // Dashboard en mode édition : le doigt déplace les widgets, pas l'espace.
     if ($(".dash.editing")) return false;
     // Outil Mémoire (graphe 3D, runs, quota) : ses zones gèrent leurs gestes.
@@ -721,52 +664,6 @@ import { urlPrechargeable } from "./precharge.js";
     wheelBound.add(app);
     app.addEventListener("wheel", onWheel, { passive: true });
   }
-
-  // Doigt sur écran tactile.
-  let touch = null;
-
-  document.addEventListener(
-    "touchstart",
-    (event) => {
-      touch = null;
-      if (event.touches.length !== 1 || gesture.blocked) return;
-      const t = event.touches[0];
-      // Les bords de l'écran appartiennent au geste « retour » du système.
-      if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
-      if (!swipeAllowed(event.target)) return;
-      touch = { x: t.clientX, y: t.clientY, target: event.target, horizontal: null };
-    },
-    { passive: true },
-  );
-
-  document.addEventListener(
-    "touchmove",
-    (event) => {
-      if (!touch || gesture.blocked) return;
-      const t = event.touches[0];
-      const dx = t.clientX - touch.x;
-      const dy = t.clientY - touch.y;
-      if (touch.horizontal === null) {
-        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-        // Le premier mouvement net décide : vertical = on laisse défiler la page.
-        touch.horizontal = Math.abs(dx) > Math.abs(dy) * 1.5;
-        if (touch.horizontal && scrollsHorizontally(touch.target, -Math.sign(dx))) touch.horizontal = false;
-      }
-      if (!touch.horizontal) return;
-      // Doigt vers la gauche = espace de droite, comme on tourne une page.
-      const dir = -Math.sign(dx);
-      if (dir && neighbour(dir)) showProgress(dir, Math.abs(dx) / (window.innerWidth * TOUCH_SHARE));
-      else if (gesture.progress) release();
-    },
-    { passive: true },
-  );
-
-  const endTouch = () => {
-    if (touch?.horizontal && !gesture.blocked) release();
-    touch = null;
-  };
-  document.addEventListener("touchend", endTouch, { passive: true });
-  document.addEventListener("touchcancel", endTouch, { passive: true });
 
   // Nouvelle page : le geste repart de zéro (réarmé après le calme).
   document.addEventListener("htmx:afterSettle", (event) => {
@@ -1111,7 +1008,6 @@ import { urlPrechargeable } from "./precharge.js";
   function openBar() {
     const dialog = bar();
     if (!dialog || dialog.open) return;
-    setNav(false);
     Object.assign(cmd, { cycle: null, history: null, help: false, chosen: false, index: -1, list: [] });
     Object.assign(cmd.remote, { q: null, pending: null, items: [] });
     dialog.showModal();
@@ -1393,8 +1289,6 @@ import { urlPrechargeable } from "./precharge.js";
     if (!(target instanceof Element)) return;
 
     if (target.closest("[data-cmd-open]")) return openBar();
-    if (target.closest("[data-nav-toggle]")) return setNav(!$("#app")?.hasAttribute("data-nav-open"));
-    if (target.closest("[data-nav-close]")) return setNav(false);
 
     // Clic sur le fond assombri : ferme la barre de commandes.
     if (target === bar()) closeBar();
@@ -1403,6 +1297,50 @@ import { urlPrechargeable } from "./precharge.js";
     $$("details.menu[open]").forEach((menu) => {
       if (!menu.contains(target)) menu.open = false;
     });
+  });
+
+  // ----------------------------------------------------------- Feuilles
+  //
+  // Feuille d'actions du téléphone : un <dialog class="sheet"> (composants
+  // communs, « Interface du téléphone » dans app.css). [data-sheet-open="id"]
+  // l'ouvre, [data-sheet-close] la ferme ; toucher le voile aussi. Modale
+  // native : le focus reste dedans, Échap la ferme, le reste de la page est
+  // inerte. Le focus revient au bouton qui l'a ouverte.
+
+  let sheetOpener = null;
+
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const opener = target.closest("[data-sheet-open]");
+    if (opener) {
+      const dialog = document.getElementById(opener.dataset.sheetOpen);
+      if (dialog instanceof HTMLDialogElement && !dialog.open) {
+        sheetOpener = opener;
+        dialog.showModal();
+      }
+      return;
+    }
+    if (target.closest("[data-sheet-close]")) return target.closest("dialog.sheet")?.close();
+    // Le voile : un clic hors des groupes tombe sur le dialogue lui-même.
+    if (target instanceof HTMLDialogElement && target.classList.contains("sheet")) target.close();
+  });
+
+  // « close » ne remonte pas : on l'écoute à la capture.
+  document.addEventListener(
+    "close",
+    (event) => {
+      if (!(event.target instanceof HTMLDialogElement) || !event.target.classList.contains("sheet")) return;
+      if (sheetOpener?.isConnected) sheetOpener.focus({ preventScroll: true });
+      sheetOpener = null;
+    },
+    true,
+  );
+
+  // Une feuille ouverte ne doit pas entrer dans l'historique de htmx : au retour
+  // arrière elle reviendrait ouverte, sans voile ni focus.
+  document.addEventListener("htmx:beforeHistorySave", () => {
+    $$("dialog.sheet[open]").forEach((dialog) => dialog.close());
   });
 
   // ----------------------------------------------------------- Clavier
@@ -1425,7 +1363,6 @@ import { urlPrechargeable } from "./precharge.js";
     if (bar()?.open) return cmdKey(event);
 
     if (event.key === "Escape") {
-      setNav(false);
       $$("details.menu[open]").forEach((menu) => (menu.open = false));
       // Échap sort du champ en cours (l'éditeur de notes compris), pour que
       // « / » ouvre ensuite la barre de commandes. Sauf si le champ s'en est
@@ -2087,18 +2024,21 @@ import { urlPrechargeable } from "./precharge.js";
 
   /**
    * Un outil de la navigation : sa ligne de la barre latérale, sinon son
-   * onglet du téléphone, sinon (menu replié) une bulle centrée ; `null` si
-   * l'outil n'est pas affiché dans cet espace (l'étape saute).
+   * onglet du téléphone, sinon l'onglet « Plus » du téléphone, sinon une bulle
+   * centrée ; `null` si l'outil n'est pas affiché dans cet espace (l'étape
+   * saute).
    */
   const toolTarget = (id, route) => () => {
     const side = $(`[data-tool="${id}"]`);
     if (onScreen(side)) return { el: side };
     const tab = $(`.tabbar a.tab[href$="${route}"]`);
     if (onScreen(tab)) return { el: tab };
-    return side ? { el: null, menu: true } : null;
+    if (!side) return null;
+    const plus = $(".tabbar .tab-plus");
+    return { el: onScreen(plus) ? plus : null, menu: true };
   };
 
-  const inMenu = (touch) => (touch ? " Il est dans le menu, en haut à gauche." : "");
+  const inMenu = (touch) => (touch ? " Il est dans l'onglet « Plus », en bas à droite." : "");
 
   const TOUR_STEPS = [
     {
@@ -2108,8 +2048,12 @@ import { urlPrechargeable } from "./precharge.js";
     },
     {
       title: "Tes espaces",
-      text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche un nom, ou balaie l'écran de côté," : "Clique sur un nom"} pour en changer.`,
-      find: () => ({ el: onScreen($("[data-island]")) ? $("[data-island]") : null }),
+      text: (t) => `Perso, École, Entreprise… Chaque espace a ses notes, ses tâches et son agenda. ${t ? "Touche le nom de l'espace, en haut à droite," : "Clique sur un nom"} pour en changer.`,
+      find: () => {
+        const pill = $("[data-sheet-open='sheet-espaces']");
+        if (onScreen(pill)) return { el: pill };
+        return { el: onScreen($("[data-island]")) ? $("[data-island]") : null };
+      },
     },
     {
       title: "Tes notes",
@@ -2133,14 +2077,14 @@ import { urlPrechargeable } from "./precharge.js";
     },
     {
       title: "Les réglages",
-      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} le menu, en haut à gauche : les réglages y sont, avec ton compte.` : "Apparence, espaces, outils de chaque espace, notifications et compte : tout se règle ici."),
+      text: (t, c) => (c.menu ? `${t ? "Touche" : "Ouvre"} l'onglet « Plus », en bas à droite : les réglages y sont, avec ton compte.` : "Apparence, espaces, outils de chaque espace, notifications et compte : tout se règle ici."),
       find: () => {
         const link = $('.sidebar-foot a[href="/settings"]');
         if (onScreen(link)) return { el: link };
         const tab = $('.tabbar a.tab[href$="/settings"]');
         if (onScreen(tab)) return { el: tab };
-        const burger = $("[data-nav-toggle]");
-        return onScreen(burger) ? { el: burger, menu: true } : { el: null };
+        const plus = $(".tabbar .tab-plus");
+        return onScreen(plus) ? { el: plus, menu: true } : { el: null };
       },
     },
     {

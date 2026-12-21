@@ -101,6 +101,7 @@ async fn pages_protegees_renvoient_vers_la_connexion() {
         "/notes/1",
         "/calendar",
         "/settings",
+        "/plus",
         "/styleguide",
         "/widgets/tasks",
     ] {
@@ -473,7 +474,7 @@ async fn nom_et_logo_dashu() {
     let page = alice.get("/").await;
     assert!(
         page.body
-            .contains("<title>Dashboard · Perso · Survol</title>")
+            .contains("<title>Accueil · Perso · Survol</title>")
     );
     assert!(page.body.contains("role=\"img\" aria-label=\"Survol\""));
 }

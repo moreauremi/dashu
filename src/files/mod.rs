@@ -1974,7 +1974,7 @@ pub(crate) async fn origin_label(
                 _ => place,
             }
         }
-        "/" => "Dashboard".to_string(),
+        "/" => "Accueil".to_string(),
         "/notes" => "Notes".to_string(),
         "/calendar" => "Agenda".to_string(),
         "/tools" => "Outils".to_string(),

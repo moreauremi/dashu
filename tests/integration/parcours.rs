@@ -113,7 +113,7 @@ async fn changer_d_espace_vers_un_outil_masque_mene_a_l_accueil_sans_erreur() {
         .await;
     assert_eq!(switched.location(), "/e/entreprise/");
     let page = alice.follow(switched).await;
-    assert!(page.body.contains("Dashboard · Entreprise"));
+    assert!(page.body.contains("Accueil · Entreprise"));
     assert!(!page.body.contains(dashu::registry::HIDDEN));
 
     // Notes est affiché dans École : la même page.
@@ -329,7 +329,7 @@ async fn une_note_ramene_a_la_page_d_ou_on_l_a_ouverte() {
     let editor = alice
         .get(&format!("/notes/{id}?depuis=%2Fe%2Fecole%2F"))
         .await;
-    assert!(editor.body.contains("Retour : Dashboard"));
+    assert!(editor.body.contains("Retour : Accueil"));
     // Une adresse d'un autre site est ignorée : la liste des notes.
     let editor = alice
         .get(&format!("/notes/{id}?depuis=https%3A%2F%2Fexemple.com"))

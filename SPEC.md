@@ -4009,7 +4009,7 @@ Décision de Rémi du 20 décembre 2026 : à la première connexion, une fenêtr
 Chaque étape vise un vrai élément de la page (découpe dans le fond assombri) et une bulle à côté. Si l'élément n'est pas visible (barre latérale repliée sur téléphone, page sans île), l'étape prend l'élément équivalent de la barre d'onglets, ou une bulle centrée ; un outil masqué dans l'espace n'a pas d'étape.
 
 1. Bienvenue (centrée).
-2. Les espaces (l'île) : comment en changer (clic ou toucher, balayage sur téléphone).
+2. Les espaces (l'île) : comment en changer (clic ; sur téléphone, toucher la pastille de l'espace en haut à droite).
 3. Les notes.
 4. Les tâches et l'agenda.
 5. Les outils (conversions).

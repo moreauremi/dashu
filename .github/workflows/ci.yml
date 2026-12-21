@@ -157,8 +157,6 @@ jobs:
       # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
       - name: Test JS des liens de l'éditeur
         run: node tests/js/wikilinks.mjs
-      - name: Test JS du glissé du bord gauche
-        run: node tests/js/geste.mjs
       - name: Test JS de tirer pour rafraîchir
         run: node tests/js/tirer.mjs
       # Les tests dans un vrai navigateur (menu des notes, préchargement, tableau de

@@ -1,4 +1,4 @@
-{#- Barre de raccourcis du téléphone (layout.html). Aussi renvoyée hors bande
+{#- Barre du bas du téléphone (layout.html) : les raccourcis du compte, puis « Plus ». Aussi renvoyée hors bande
     (hx-swap-oob) quand un outil est affiché ou masqué dans l'espace actif,
     avec la barre latérale (settings/space_tools_fragment.html). Variables :
     tab_list, tab_base, tab_current, tab_oob. -#}
@@ -10,4 +10,6 @@
   <a class="tab" href="{% if crate::spaces::url::is_scoped(tab.href) %}{{ tab_base }}{% endif %}{{ tab.href }}"{% if crate::tabbar::is_current(tab.key, tab_current) %} aria-current="page"{% endif %}>{{ crate::assets::icon(tab.icon)|safe }}<span>{{ tab.label }}</span></a>
   {% endif %}
   {% endfor %}
+  {#- Cinquième onglet, fixe : la page Plus (plus.html) remplace le tiroir. -#}
+  <a class="tab tab-plus" href="/plus"{% if crate::tabbar::is_current("plus", tab_current) %} aria-current="page"{% endif %}>{{ crate::assets::icon("more")|safe }}<span>Plus</span></a>
 </nav>

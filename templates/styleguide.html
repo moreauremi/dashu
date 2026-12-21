@@ -168,6 +168,32 @@
       {% endfor %}
     </div>
 
+    {#- Composants du téléphone (« Interface du téléphone » de app.css) : en-tête
+        avec « < » et grand titre, liste groupée. La feuille d'actions
+        (<dialog class="sheet">) est dans layout.html, avec ses groupes. -#}
+    <h3 class="sg-title">Interface du téléphone</h3>
+    <div class="ios-page">
+      {% let ios_back_href = "#main" %}
+      {% let ios_back_label = "Plus" %}
+      {% let ios_title = "Titre de page" %}
+      {% include "_ios_en_tete.html" %}
+      <h4 class="ios-label">Liste groupée</h4>
+      <div class="ios-list">
+        {% let row_scoped = false %}
+        {% let row_base = "" %}
+        {% let row_tool = "" %}
+        {% let row_href = "#main" %}
+        {% let row_icon = "notes" %}
+        {% let row_title = "Ligne avec icône" %}
+        {% let row_sub = "Détail en dessous" %}
+        {% include "_ios_ligne.html" %}
+        {% let row_icon = "" %}
+        {% let row_title = "Ligne simple" %}
+        {% let row_sub = "" %}
+        {% include "_ios_ligne.html" %}
+      </div>
+    </div>
+
     <h3 class="sg-title">Note rendue</h3>
     <article class="prose sg-prose">
       <h2>Plan d'adressage</h2>

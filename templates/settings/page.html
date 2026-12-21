@@ -267,7 +267,7 @@
   <section class="card" id="raccourcis" aria-labelledby="s-tabs">
     <header class="card-head"><h2 id="s-tabs">Raccourcis du téléphone</h2></header>
     <div class="card-body">
-      <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels.</p>
+      <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; l'onglet « Plus » reste toujours à droite.</p>
       <form class="tab-picker" method="post" action="/settings/tabs" data-tab-picker data-max="{{ tab_max }}">
         <div class="tab-choices">
           {% for (tab, checked) in tab_choices %}

@@ -43,14 +43,14 @@ await build({
 });
 
 // --- Nos scripts (frontend/js/) ----------------------------------------
-// Sans bundle (sauf app.js, qui inclut geste.js) : chaque fichier reste seul, comme il est chargé par les pages.
+// Sans bundle (sauf app.js, qui inclut ses modules) : chaque fichier reste seul, comme il est chargé par les pages.
 // memoire.js est un module (`import()` dans app.js), les autres des scripts
 // classiques, déjà en IIFE : esbuild ne renomme rien de global.
 for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "tasks"]) {
   await build({
     entryPoints: [join(root, "frontend", "js", `${name}.js`)],
     outfile: out("js", `${name}.js`),
-    bundle: name === "app", // app.js importe geste.js (fonction pure testée)
+    bundle: name === "app", // app.js importe tirer.js et precharge.js (fonctions pures testées)
     minify: true,
     format: name === "memoire" ? "esm" : undefined,
     charset: "utf8",
@@ -103,6 +103,7 @@ const icons = {
   "pin-off": "pin-off",
   "chevron-left": "chevron-left",
   "chevron-right": "chevron-right",
+  "chevron-down": "chevron-down",
   "arrow-left": "arrow-left",
   refresh: "refresh-cw",
   menu: "menu",

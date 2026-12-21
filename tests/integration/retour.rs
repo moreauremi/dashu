@@ -113,7 +113,7 @@ async fn le_retour_ramene_a_la_page_d_origine() {
             "Temporaire".into(),
         ),
         // Les autres pages : leur nom.
-        ("/e/ecole/".into(), "Dashboard".into()),
+        ("/e/ecole/".into(), "Accueil".into()),
         ("/e/ecole/tools".into(), "Outils".into()),
         ("/e/ecole/notes".into(), "Notes".into()),
         (format!("/e/ecole/notes/{note}"), "Fiche VLAN".into()),

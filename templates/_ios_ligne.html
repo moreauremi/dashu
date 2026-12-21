@@ -1,0 +1,10 @@
+{#- Ligne de lien d'une liste groupée (.ios-list) : icône facultative, titre,
+    détail facultatif, flèche. Variables : row_href (la route), row_scoped
+    (l'adresse prend l'espace en préfixe, row_base), row_base (« /e/ecole »),
+    row_icon (vide : pas d'icône), row_title, row_sub (vide : pas de détail),
+    row_tool (id d'outil, ou vide). -#}
+<a class="ios-row{% if !row_icon.is_empty() %} has-icon{% endif %}" href="{% if row_scoped %}{{ row_base }}{% endif %}{{ row_href }}"{% if !row_tool.is_empty() %} data-tool="{{ row_tool }}"{% endif %}>
+  {% if !row_icon.is_empty() %}{{ crate::assets::icon(row_icon)|safe }}{% endif %}
+  <span class="ios-t"><span class="ios-n">{{ row_title }}</span>{% if !row_sub.is_empty() %}<span class="ios-s">{{ row_sub }}</span>{% endif %}</span>
+  {{ crate::assets::icon("chevron-right")|safe }}
+</a>

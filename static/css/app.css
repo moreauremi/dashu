@@ -48,6 +48,9 @@
   --bg: light-dark(#fbfaf7, #0b0b0a);
   --surface: light-dark(#f3f1ec, #131312);
   --surface-2: light-dark(#ebe8e1, #1b1a18);
+  /* Liste groupée du téléphone, et feuille qui monte du bas (fond « élevé »). */
+  --group: light-dark(#ffffff, #161615);
+  --elev: light-dark(#ffffff, #1c1b19);
   --field: light-dark(#fbfaf7, #0b0b0a);
   --border: light-dark(#e2dfd8, #262421);
   --border-strong: light-dark(#cbc6bd, #3a3733);
@@ -933,8 +936,7 @@ html {
   grid-column: 1 / -1;
 }
 
-.topbar,
-.scrim {
+.topbar {
   display: none;
 }
 
@@ -8234,6 +8236,299 @@ ol.setup-hint {
   background: var(--surface);
 }
 
+/* ---------- Interface du téléphone (style iOS) ----------
+ *
+ * Composants communs des pages du téléphone (refonte par étapes, décision du
+ * 21 décembre 2026) : en-tête avec grand titre (et « < » quand la page est
+ * empilée), liste groupée, feuille d'actions. Barres et feuilles opaques : pas
+ * de verre. Cibles de 44 px au moins. Les composants n'existent que dans les
+ * pages qui les emploient ; la coque (barre du bas, pastille) est dans la
+ * section 12, sous 861 px.
+ *
+ * Gabarits : _ios_en_tete.html (en-tête), _ios_ligne.html (ligne de lien),
+ * plus.html (liste groupée en entier). La feuille est un <dialog class="sheet">
+ * ouvert par [data-sheet-open="id"] et fermé par [data-sheet-close] (app.js,
+ * « Feuilles ») ; ses groupes sont des .sheet-group de lignes .ios-row, le
+ * dernier porte le bouton « Fermer » ou « Annuler » (.sheet-cancel). Voir
+ * layout.html (feuille des espaces) et le guide de style. */
+
+.ios-page {
+  max-width: 560px;
+}
+
+/* En-tête : « < Retour » (si la page est empilée), puis le grand titre. */
+.ios-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 44px;
+  height: 44px;
+  margin: 0 0 0 -8px;
+  padding: 0 8px 0 2px;
+  border-radius: var(--radius);
+  color: var(--accent);
+  font: 400 17px/22px var(--font-ui);
+  text-decoration: none;
+}
+
+.ios-back .i {
+  width: 24px;
+  height: 24px;
+}
+
+.ios-back:active {
+  background: color-mix(in oklab, var(--text) 6%, transparent);
+}
+
+.ios-title {
+  margin: 0;
+  padding: 2px 0 10px;
+  font: 700 34px/41px var(--font-ui);
+  letter-spacing: -0.02em;
+}
+
+/* Liste groupée : un bloc arrondi de lignes, séparées par un filet. */
+.ios-list {
+  margin: 0 0 4px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--group);
+}
+
+.ios-label {
+  margin: 24px 16px 7px;
+  color: var(--text-2);
+  font: 400 13px/18px var(--font-ui);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.ios-label:first-child {
+  margin-top: 4px;
+}
+
+.ios-foot {
+  margin: 6px 16px 0;
+  color: var(--text-2);
+  font: 400 13px/18px var(--font-ui);
+}
+
+.ios-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 400 17px/22px var(--font-ui);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ios-list > .ios-row + .ios-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 14px;
+  height: 1px;
+  background: var(--border);
+}
+
+.ios-list > .ios-row.has-icon + .ios-row::before {
+  left: 54px;
+}
+
+.ios-row:active {
+  background: var(--surface);
+}
+
+/* Icône de tête (24 px, monochrome) et flèche ou coche de fin. */
+.ios-row > .i:first-child {
+  width: 24px;
+  height: 24px;
+  color: var(--text-2);
+}
+
+.ios-row > .i:last-child:not(:first-child) {
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+  stroke-width: 2.2;
+}
+
+.ios-row.has-icon > .i:first-child {
+  margin-right: 4px;
+}
+
+/* Pastille de l'espace : ronde, comme dans la barre du haut. */
+.ios-row > .dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.ios-t {
+  flex: 1;
+  min-width: 0;
+}
+
+.ios-n,
+.ios-s {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ios-n {
+  font-weight: 500;
+}
+
+.ios-s {
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.ios-danger .ios-n {
+  color: var(--danger);
+}
+
+.ios-account {
+  min-height: 64px;
+}
+
+.ios-account .avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
+}
+
+.ios-out {
+  margin-top: 22px;
+}
+
+.ios-row:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Feuille d'actions : monte du bas de l'écran, sur un voile. <dialog> modal :
+   le focus reste dedans, Échap la ferme, le reste de la page est inerte.
+   Largeur et hauteur divisées par --zoom (zoom de l'interface, section 3). */
+.sheet {
+  box-sizing: border-box;
+  inset: auto 0 0;
+  width: calc(100vw / var(--zoom, 1));
+  max-width: none;
+  max-height: calc(86dvh / var(--zoom, 1));
+  margin: 0;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  transform: translateY(105%);
+  transition:
+    transform 340ms var(--ease),
+    overlay 340ms allow-discrete,
+    display 340ms allow-discrete;
+}
+
+.sheet[open] {
+  transform: none;
+}
+
+.sheet:focus {
+  outline: 0;
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.42);
+  opacity: 0;
+  transition:
+    opacity 250ms var(--ease),
+    overlay 250ms allow-discrete,
+    display 250ms allow-discrete;
+}
+
+.sheet[open]::backdrop {
+  opacity: 1;
+}
+
+@starting-style {
+  .sheet[open] {
+    transform: translateY(105%);
+  }
+
+  .sheet[open]::backdrop {
+    opacity: 0;
+  }}
+
+.sheet-group {
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--elev);
+}
+
+.sheet-group > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.sheet-head {
+  padding: 12px 16px 8px;
+  color: var(--text-2);
+  font: 400 13px/18px var(--font-ui);
+  text-align: center;
+}
+
+.sheet-head b {
+  display: block;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sheet .ios-row {
+  min-height: 56px;
+  padding-left: 16px;
+}
+
+.sheet .ios-row[aria-current] > .i:last-child {
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+  stroke-width: 2.2;
+}
+
+.sheet .ios-row > .dot {
+  width: 12px;
+  height: 12px;
+}
+
+.sheet-cancel {
+  justify-content: center;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet,
+  .sheet::backdrop {
+    transition: none;
+  }}
+
+.app[data-motion="reduced"] .sheet,
+.app[data-motion="reduced"] .sheet::backdrop {
+  transition: none;
+}
+
 /* ---------- 12. Petits écrans, pointeurs tactiles, mouvement ---------- */
 
 @media (max-width: 860px) {
@@ -8257,34 +8552,62 @@ ol.setup-hint {
   }
 
   .topbar {
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
-  /* L'île se pose au milieu de la barre du haut, entre menu et recherche. */
-  .island {
-    position: fixed;
-    top: calc(env(safe-area-inset-top, 0px) + 6px);
-    left: 50%;
-    z-index: 25;
-    height: 44px;
-    margin: 0;
-    translate: -50% 0;
-    /* Jamais plus large que l'espace entre menu et recherche (8 + 44 + 8 px
-       de chaque côté, ces boutons étant zoomés comme l'île, d'où la division par
-       --zoom) : au-delà, la liste défile au doigt, sans barre. */
-    max-width: calc(100vw / var(--zoom, 1) - 120px);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scrollbar-width: none;
-  }
-
-  .island::-webkit-scrollbar {
+  /* La barre latérale et l'île sont celles de l'ordinateur. Sur téléphone, la
+     barre du bas, la page Plus et la pastille d'espace (ci-dessous) les
+     remplacent. */
+  .island,
+  .sidebar {
     display: none;
   }
 
-  .isl-btn {
-    flex-shrink: 0;
-    height: 36px;
+  /* Barre du haut : le bouton Commandes, puis la pastille de l'espace. */
+  .topbar .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .space-pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    max-width: 55%;
+    min-height: 44px;
+    padding: 0 8px 0 6px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-2);
+    font: 500 15px/20px var(--font-ui);
+  }
+
+  .space-pill span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .space-pill .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  .space-pill .i {
+    width: 16px;
+    height: 16px;
+  }
+
+  .space-pill:active {
+    background: color-mix(in oklab, var(--text) 6%, transparent);
+  }
+
+  /* L'éditeur garde tout l'écran : sa barre a ses propres boutons. */
+  .app:has(.editor-page) .space-pill {
+    display: none;
   }
 
   /* Raccourcis en bas de l'écran, au-dessus de la barre d'accueil de l'iPhone. */
@@ -8295,8 +8618,8 @@ ol.setup-hint {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
-    padding: 4px max(8px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(4px + env(safe-area-inset-bottom, 0px))
-      max(8px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    padding: 4px max(4px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(4px + env(safe-area-inset-bottom, 0px))
+      max(4px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
     border-top: 1px solid var(--border);
     background: var(--surface);
     view-transition-name: tabbar;
@@ -8310,7 +8633,7 @@ ol.setup-hint {
     gap: 2px;
     min-width: 0;
     height: 52px;
-    padding: 0 4px;
+    padding: 0;
     border: 0;
     border-radius: var(--radius);
     background: transparent;
@@ -8335,6 +8658,14 @@ ol.setup-hint {
     color: var(--accent);
   }
 
+  /* Variante pleine de l'onglet actif (HIG) : les icônes sont au trait, on les
+     remplit à 20 % et on épaissit le trait. */
+  .tab[aria-current="page"] .i {
+    fill: currentColor;
+    fill-opacity: 0.2;
+    stroke-width: 2;
+  }
+
   .tab:active {
     background: color-mix(in oklab, var(--text) 6%, transparent);
   }
@@ -8342,66 +8673,6 @@ ol.setup-hint {
   /* L'éditeur garde tout l'écran (et le clavier sa place). */
   .app:has(.editor-page) > .tabbar {
     display: none;
-  }
-
-  .swipe-hint[data-side="left"] {
-    left: 16px;
-  }
-
-  .swipe-hint[data-side="right"] {
-    right: 16px;
-  }
-
-  /* La barre latérale devient un tiroir, ouvert par le bouton menu. */
-  .sidebar {
-    position: fixed;
-    inset: 0 auto 0 0;
-    z-index: 31;
-    width: min(280px, calc(86vw / var(--zoom, 1)));
-    padding-left: max(12px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
-    /* Sous la barre d'état et au-dessus de la barre d'accueil de l'iPhone. */
-    padding-top: calc(16px + env(safe-area-inset-top, 0px) / var(--zoom, 1));
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
-    translate: -100% 0;
-    visibility: hidden;
-    transition: translate var(--enter) var(--ease), visibility var(--enter);
-  }
-
-  .app[data-nav-open] .sidebar {
-    translate: 0 0;
-    visibility: visible;
-  }
-
-  /* Le voile s'efface avec le tiroir au lieu d'apparaître d'un coup. */
-  .scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 30;
-    display: block;
-    background: rgb(0 0 0 / 0.5);
-    opacity: 0;
-    visibility: hidden;
-    transition: opacity var(--enter) var(--ease), visibility var(--enter);
-  }
-
-  .app[data-nav-open] .scrim {
-    opacity: 1;
-    visibility: visible;
-  }
-
-  /* Glissé du bord gauche (app.js, geste.js) : le tiroir et le voile suivent le
-     doigt (--nav-p, de 0 à 1) sans transition ; au relâché la transition
-     reprend de cette position vers l'état final. */
-  .app[data-nav-drag] .sidebar {
-    translate: calc((var(--nav-p) - 1) * 100%) 0;
-    visibility: visible;
-    transition: none;
-  }
-
-  .app[data-nav-drag] .scrim {
-    opacity: var(--nav-p);
-    visibility: visible;
-    transition: none;
   }
 
   .main {
