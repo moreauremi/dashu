@@ -1,5 +1,6 @@
 import { navClose, navOpens, navStarts, navStep } from "./geste.js";
 import { tirerDeclenche, tirerPas } from "./tirer.js";
+import { urlPrechargeable } from "./precharge.js";
 
 // Comportements communs à toutes les pages de dashu.
 //
@@ -347,6 +348,114 @@ import { tirerDeclenche, tirerPas } from "./tirer.js";
   }
   loadBar.addEventListener("transitionend", () => {
     if (loadBar.dataset.state === "done") loadBar.dataset.state = "";
+  });
+
+  // Préchargement au toucher : un lien interne (navigation hx-boost) est demandé dès que le
+  // doigt se pose, pas au relâché (~100 ms de gagnées). La requête que htmx envoie ensuite est
+  // remplacée par la réponse déjà reçue (htmx:beforeSend), sans autre changement : mêmes
+  // en-têtes, même swap, même historique. Une seule demande à la fois ; rien en mode économie de
+  // données ; jamais un lien qui agit (precharge.js). Le texte reste 3 s en mémoire, jamais stocké.
+  const PRECHARGE_VIE = 3000;
+  let precharge = null; // { url, ctrl, enVol, promesse, t }
+  // La démo statique (demo.js) traduit chaque adresse vers un fichier exporté : rien à précharger.
+  const DEMO = !!$('script[src*="/js/demo."]');
+
+  /** Adresse sans ancre, paramètres triés : la même pour htmx et pour nous. */
+  function canonique(url) {
+    url.hash = "";
+    url.searchParams.sort();
+    return url.href;
+  }
+
+  /** Le lien est-il une navigation boostée ordinaire ? (pas de verbe hx-*, pas de téléchargement) */
+  function lienBoost(a) {
+    return (
+      a.closest("[hx-boost]")?.getAttribute("hx-boost") === "true" &&
+      !a.hasAttribute("download") &&
+      (!a.target || a.target === "_self") &&
+      !a.matches("[hx-get],[hx-post],[hx-put],[hx-patch],[hx-delete]")
+    );
+  }
+
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (navigator.connection?.saveData || document.visibilityState !== "visible" || DEMO) return;
+      const a = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!a || !lienBoost(a) || precharge?.enVol) return;
+      const cible = urlPrechargeable(a.getAttribute("href"), location.href);
+      if (!cible) return;
+      // La même adresse que celle de htmx, « depuis » compris (voir plus bas, « Retour à la bonne place »).
+      const demande = new URL(cible);
+      if (FILE_PAGE.test(demande.pathname) && !demande.searchParams.has("depuis")) demande.searchParams.set("depuis", currentPage());
+      const url = canonique(demande);
+      if (precharge && precharge.url === url && Date.now() - precharge.t < PRECHARGE_VIE) return;
+      let headers = {};
+      try {
+        headers = JSON.parse(a.closest("[hx-headers]")?.getAttribute("hx-headers") || "{}");
+      } catch {
+        return;
+      }
+      const ctrl = new AbortController();
+      const p = (precharge = { url, ctrl, enVol: true, t: Date.now() });
+      p.promesse = fetch(demande.href, {
+        headers: { ...headers, "HX-Request": "true", "HX-Boosted": "true", "HX-Current-URL": location.href },
+        credentials: "same-origin",
+        signal: ctrl.signal,
+      })
+        .then(async (r) => (r.status === 200 ? { r, text: await r.text() } : null))
+        .catch(() => null)
+        .finally(() => {
+          p.enVol = false;
+        });
+    },
+    { passive: true },
+  );
+  // Le doigt part en défilement : le navigateur annule le geste, la demande aussi.
+  document.addEventListener("pointercancel", () => {
+    if (!precharge?.enVol) return;
+    precharge.ctrl.abort();
+    precharge = null;
+  });
+
+  document.addEventListener("htmx:beforeSend", (event) => {
+    const { xhr, requestConfig, pathInfo } = event.detail;
+    const p = precharge;
+    if (!p || requestConfig?.verb !== "get" || !event.detail.boosted) return;
+    let url;
+    try {
+      url = canonique(new URL(pathInfo.finalRequestPath, location.href));
+    } catch {
+      return;
+    }
+    if (url !== p.url || Date.now() - p.t > PRECHARGE_VIE) return;
+    precharge = null;
+    let annulee = false;
+    // htmx:abort (ou une navigation qui en remplace une autre) : la réponse arrivée ensuite n'est pas montrée.
+    xhr.abort = () => {
+      annulee = true;
+      xhr.onabort?.();
+    };
+    xhr.send = () =>
+      p.promesse.then((got) => {
+        if (annulee) return;
+        // Rien d'utilisable (erreur, redirection vers la connexion…) : la vraie requête part.
+        if (!got) return XMLHttpRequest.prototype.send.call(xhr);
+        const { r, text } = got;
+        Object.defineProperties(xhr, {
+          status: { value: r.status },
+          response: { value: text },
+          responseText: { value: text },
+          responseURL: { value: r.url },
+        });
+        xhr.getResponseHeader = (name) => r.headers.get(name);
+        xhr.onload();
+      });
+  });
+  // Une écriture change les pages : ce qui a été préchargé avant est périmé.
+  document.addEventListener("htmx:beforeRequest", (event) => {
+    if (event.detail.requestConfig?.verb !== "get") precharge = null;
   });
 
   // Tirer pour rafraîchir : dans l'app installée, rien ne recharge la page
