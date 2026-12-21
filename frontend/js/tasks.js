@@ -62,9 +62,15 @@
 
   function place(x, y) {
     const z = zoom();
-    sheet.replaceSync(
-      `.board-ghost { left: ${(x - press.dx) / z}px; top: ${(y - press.dy) / z}px; width: ${press.width / z}px; }`,
-    );
+    let left = x - press.dx;
+    let top = y - press.dy;
+    if (press.hold) {
+      // La carte reste dans l'écran et au-dessus des zones : leur nom se lit sous le doigt.
+      const zones = document.querySelector(".board-zones").getBoundingClientRect();
+      left = Math.max(8, Math.min(left, innerWidth - press.width - 8));
+      top = Math.max(8, Math.min(top, zones.top - press.height - 12));
+    }
+    sheet.replaceSync(`.board-ghost { left: ${left / z}px; top: ${top / z}px; width: ${press.width / z}px; }`);
   }
 
   function start() {
@@ -81,16 +87,21 @@
     press.card.classList.add("is-dragging");
     if (press.hold) ghost.classList.add("is-lift");
     document.querySelector(".board-zones")?.classList.add("is-on");
+    place(press.x, press.y);
   }
 
-  /** Pendant l'appui seulement, un touchmove non passif : une fois la carte soulevée, le doigt ne fait plus défiler. */
+  /** Une fois la carte soulevée, le doigt ne fait plus défiler. */
   const gelerDefilement = (event) => press?.started && event.cancelable && event.preventDefault();
+
+  /** Posé sur chaque tableau dès son arrivée : Safari ignore un touchmove non passif ajouté pendant le geste. */
+  const armer = () => document.querySelector(".board")?.addEventListener("touchmove", gelerDefilement, { passive: false });
+  armer();
+  for (const type of ["htmx:afterSettle", "htmx:historyRestore"]) document.addEventListener(type, armer);
 
   function stop() {
     if (!press) return null;
     const { card, ghost, started, target } = press;
     clearTimeout(press.minuteur);
-    document.removeEventListener("touchmove", gelerDefilement);
     press = null;
     mark(null);
     document.querySelector(".board-zones")?.classList.remove("is-on");
@@ -103,7 +114,11 @@
 
   document.addEventListener("pointerdown", (event) => {
     if (event.button > 0 || !(event.target instanceof Element)) return;
-    const card = event.target.closest(".board-card[data-task]");
+    if (press) {
+      if (!event.isPrimary) return; // un second doigt ne vole pas la carte
+      stop(); // la fin du geste d'avant n'est jamais arrivée
+    }
+    const card = event.target.closest(".board-card[data-task]:not([aria-busy=true])");
     if (!card || event.target.closest(".check, .pop-menu")) return;
     // Au doigt : la poignée glisse tout de suite ; le reste de la carte, après un appui long.
     const grip = event.target.closest(".board-grip") !== null;
@@ -122,6 +137,7 @@
       dx: touch && !hold ? box.width * 0.8 : event.clientX - box.left,
       dy: touch && !hold ? -28 : event.clientY - box.top,
       width: box.width,
+      height: box.height,
       started: false,
       ghost: null,
       target: null,
@@ -130,7 +146,6 @@
     if (hold) {
       const courant = press;
       courant.minuteur = setTimeout(() => press === courant && start(), HOLD_MS);
-      document.addEventListener("touchmove", gelerDefilement, { passive: false });
     }
   });
 
@@ -161,6 +176,13 @@
 
   // Le menu du système (appui long sur un lien) ne s'ouvre pas pendant l'appui.
   document.addEventListener("contextmenu", (event) => press?.hold && event.preventDefault());
+  // Ni le glisser du système, qu'un appui long sur le lien de la carte lancerait.
+  document.addEventListener("dragstart", (event) => press?.hold && event.preventDefault());
+
+  // Rotation, app quittée ou page remplacée pendant le geste : la carte reste où elle était.
+  window.addEventListener("orientationchange", stop);
+  document.addEventListener("visibilitychange", stop);
+  document.addEventListener("htmx:beforeSwap", (event) => event.detail.target === document.body && stop());
 
   document.addEventListener("pointercancel", (event) => {
     if (press && event.pointerId === press.pointerId) stop();
@@ -187,26 +209,39 @@
   );
 
   /** La carte part tout de suite dans sa colonne ; le serveur enregistre,
-   *  puis la page rechargée montre l'état réel (ordre, nombres, message). */
+   *  puis la page rechargée montre l'état réel (ordre, nombres, message).
+   *  Refus ou connexion perdue : elle revient à sa place, et un message le dit. */
   async function moveTo(card, status) {
-    const here = location.pathname + location.search;
+    const list = card.parentElement;
+    const next = card.nextElementSibling;
+    let saved = false;
+    card.setAttribute("aria-busy", "true"); // pas de second déplacement avant la réponse
     document.querySelector(`.board-col[data-status="${status}"] .board-cards`)?.prepend(card);
     const h = headers();
     try {
-      await fetch(`/tasks/${card.dataset.task}/status`, {
+      const response = await fetch(`/tasks/${card.dataset.task}/status`, {
         method: "POST",
         headers: {
           "X-CSRF-Token": h["X-CSRF-Token"] || "",
           "X-Espace": h["X-Espace"] || "",
           "Content-Type": "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams({ status, next: here }),
-        // La redirection n'est pas suivie : la page est rechargée ensuite.
+        body: new URLSearchParams({ status }),
+        // La redirection (réussite) n'est pas suivie : la page est rechargée ensuite.
         redirect: "manual",
+        signal: AbortSignal.timeout(15_000),
       });
-    } catch {
-      // Connexion perdue : la page rechargée montre que rien n'a bougé.
+      saved = response.type === "opaqueredirect";
+    } catch {}
+    if (!card.isConnected) return; // la page a changé entre-temps
+    if (saved) {
+      card.dataset.status = status;
+      card.removeAttribute("aria-busy");
+      window.htmx?.ajax("GET", location.pathname + location.search, { target: "body", swap: "innerHTML" });
+      return;
     }
-    window.htmx?.ajax("GET", here, { target: "body", swap: "innerHTML" });
+    list.insertBefore(card, next?.parentElement === list ? next : null);
+    card.removeAttribute("aria-busy");
+    document.dispatchEvent(new CustomEvent("dashu:erreur", { detail: "La tâche n'a pas été déplacée : réessaie." }));
   }
 })();

@@ -1660,6 +1660,9 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     setTimeout(() => toast.remove(), 4300);
   }
 
+  // Les scripts d'une page (tasks.js) passent par cet événement pour dire une erreur.
+  document.addEventListener("dashu:erreur", (event) => showToast(event.detail, "error"));
+
   // ------------------------------------------------ Retour à la bonne place
   //
   // La page d'un fichier revient là où on l'a ouverte (un dossier, une

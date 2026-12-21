@@ -103,6 +103,56 @@ try {
   assert.equal(await statut(ids.retard1), "todo", "relâchée ailleurs : elle revient");
   assert.match(p.url(), /\/tasks/, "le relâchement n'ouvre pas la carte");
 
+  // ---- Sur la zone « Fait » : la carte reste dans l'écran et ne cache pas le nom des zones ; un second doigt ne la vole pas ;
+  //      la page quittée pendant le geste la repose
+  const soulever = async (id, zone) => {
+    await p.evaluate(() => window.scrollTo(0, 0));
+    b = await carte(id);
+    await toucher("touchStart", b.x + 150, b.y + 30);
+    await p.waitForSelector(".board-ghost.is-lift");
+    await p.waitForTimeout(450); // les zones sont montées
+    const z = await p.locator(`.board-zone[data-drop-status=${zone}]`).boundingBox();
+    await toucher("touchMove", z.x + z.width / 2, z.y + z.height / 2);
+    await p.waitForSelector(`.board-zone[data-drop-status=${zone}].is-drop-target`);
+    return z;
+  };
+  const zoneFait = await soulever(ids.retard1, "done");
+  const levee = await p.locator(".board-ghost").boundingBox();
+  assert.ok(levee.x >= 0 && levee.x + levee.width <= 390, `la carte levée reste dans l'écran : ${JSON.stringify(levee)}`);
+  assert.ok(levee.y + levee.height <= zoneFait.y, "la carte levée ne cache pas les zones");
+  await p.evaluate(() => document.querySelector(".board-card:not(.is-dragging)").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 77, pointerType: "touch", isPrimary: false })));
+  assert.equal(await p.locator(".board-ghost").count(), 1);
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert.equal(await p.locator(".board-ghost, .is-dragging, .board-zones.is-on").count(), 0, "geste interrompu : rien ne reste soulevé");
+  await toucher("touchEnd");
+  assert.equal(await statut(ids.retard1), "todo");
+
+  // ---- Le serveur refuse, puis la connexion tombe : la carte revient à sa place, l'erreur se voit
+  const ordre = () => p.locator(".board-col[data-status=todo] .board-card").evaluateAll((l) => l.map((c) => c.dataset.task));
+  const avant = await ordre();
+  for (const panne of [(r) => r.fulfill({ status: 500, body: "" }), (r) => r.abort()]) {
+    await p.route("**/tasks/*/status", panne);
+    await p.waitForTimeout(450); // le clic avalé après le geste d'avant
+    await soulever(ids.retard1, "done");
+    await toucher("touchEnd");
+    await p.waitForSelector(".toast-error:has-text('pas été déplacée')");
+    assert.deepEqual(await ordre(), avant, "la carte est revenue à sa place");
+    assert.ok(await p.locator(`.board-card[data-task="${ids.retard1}"]`).isVisible());
+    assert.equal(await p.locator(".board-card[aria-busy]").count(), 0);
+    await p.unroute("**/tasks/*/status");
+    await p.locator(".toast-error").evaluate((e) => e.remove());
+  }
+  assert.equal(await statut(ids.retard1), "todo");
+
+  // ---- Cocher après avoir changé de segment : on reste dans la colonne affichée, les nombres suivent
+  await p.tap(".board-tabs a >> nth=1");
+  await p.tap(`.board-card[data-task="${ids.cours2}"] .check`);
+  await p.waitForFunction(() => /En cours\s*1/.test(document.querySelector(".board-tabs").textContent));
+  assert.equal(await p.locator(".board").getAttribute("data-column"), "doing", "cocher ne change pas de colonne");
+  assert.match(await p.locator(".board-tabs a >> nth=2").innerText(), /Fait\s*3/);
+  await p.goto(`${s.base}/e/perso/tasks`);
+  await p.addStyleTag({ content: calme });
+
   // ---- Appui long puis relâché sur « En cours » puis « Fait »
   for (const [zone, attendu] of [["doing", "doing"], ["done", "done"]]) {
     await p.evaluate(() => window.scrollTo(0, 0));

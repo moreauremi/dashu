@@ -316,6 +316,8 @@ document.addEventListener("click", (e) => {
   nav.dataset.column = board.dataset.column = lien.dataset.dropStatus;
   history.replaceState(history.state, "", lien.href);
   if (calme()) return;
+  // Cocher, déplacer ou ajouter ramène à la colonne affichée, pas à celle du chargement.
+  for (const champ of document.querySelectorAll("#main input[name=next]")) champ.value = lien.getAttribute("href");
   const largeur = (nav.offsetWidth - 6) / 3;
   deplacerPastille(nav, { centre: de * largeur, largeur }, { centre: vers * largeur, largeur });
   board.animate(

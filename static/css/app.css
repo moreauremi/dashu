@@ -12349,7 +12349,7 @@ html {
     width: 100%;
     margin: 8px 0 4px;
     padding: 3px;
-    background: color-mix(in oklab, var(--text) 8%, transparent);
+    background: light-dark(rgb(60 60 67 / 0.09), rgb(255 255 255 / 0.11));
     border-radius: 21px;
     gap: 0;
   }
@@ -12361,8 +12361,8 @@ html {
     z-index: -1;
     width: calc((100% - 6px) / 3);
     border-radius: 18px;
-    background: var(--surface);
-    box-shadow: 0 1px 4px -1px var(--glass-sh), 0 0 0 0.5px var(--glass-rim);
+    background: light-dark(#ffffff, #48484a);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
   }
 
   .board-tabs[data-column="doing"]::before {
@@ -12556,6 +12556,22 @@ html {
     rotate: 0deg;
   }
 
+  .board-card.is-dragging {
+    opacity: 0;
+  }
+
+  /* Les zones prennent la place du « + » ; celle de la colonne affichée ne sert à rien, elle s'efface. */
+  .board-zones.is-on ~ .bar-seul {
+    visibility: hidden;
+  }
+
+  .board[data-column="todo"] ~ .board-zones [data-drop-status="todo"],
+  .board[data-column="doing"] ~ .board-zones [data-drop-status="doing"],
+  .board[data-column="done"] ~ .board-zones [data-drop-status="done"] {
+    color: var(--text-3);
+    box-shadow: none;
+  }
+
   .board-zones {
     position: fixed;
     inset: auto max(16px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) calc(max(10px, calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px)) + 68px)
@@ -12603,6 +12619,11 @@ html {
   .board-zone.is-drop-target {
     background-color: color-mix(in oklab, var(--accent) 20%, var(--glass-solid));
     box-shadow: inset 0 0 0 2px var(--accent);
+    scale: 1.04;
+  }
+
+  .board-zone.is-drop-target span {
+    color: var(--text);
   }
 
   /* « + » seul, à droite, au-dessus de la barre (la recherche des Notes y est à sa gauche). */
