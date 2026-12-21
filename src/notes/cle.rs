@@ -299,14 +299,30 @@ fn creer(chemin: &Path) -> anyhow::Result<CleNotes> {
 /// supprimée). Les listes trient les identifiants seuls puis lisent ainsi
 /// chaque note : une note peut peser près d'un Mo, le service a 256 Mo.
 pub async fn lire_note(db: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, String)>> {
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT title, body_md FROM notes WHERE id = ?")
-            .bind(id)
-            .fetch_optional(db)
-            .await?;
-    let cle = cle();
-    row.map(|(t, b)| Ok((cle.titre(id, &t)?, cle.texte(id, &b)?)))
-        .transpose()
+    Lecteur::ouvrir(db).await?.lire(id).await
+}
+
+/// Lit plusieurs notes l'une après l'autre sur une seule connexion : une
+/// liste de 300 notes ne refait pas 300 fois la queue du pool (chaque note
+/// reste lue seule, son texte n'est gardé que le temps de l'appelant).
+pub struct Lecteur(sqlx::pool::PoolConnection<sqlx::Sqlite>);
+
+impl Lecteur {
+    pub async fn ouvrir(db: &SqlitePool) -> sqlx::Result<Self> {
+        Ok(Self(db.acquire().await?))
+    }
+
+    /// Comme [`lire_note`].
+    pub async fn lire(&mut self, id: i64) -> anyhow::Result<Option<(String, String)>> {
+        let row: Option<(String, String)> =
+            sqlx::query_as("SELECT title, body_md FROM notes WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&mut *self.0)
+                .await?;
+        let cle = cle();
+        row.map(|(t, b)| Ok((cle.titre(id, &t)?, cle.texte(id, &b)?)))
+            .transpose()
+    }
 }
 
 /// Remet la note `id` dans l'index de recherche, avec son titre et son texte

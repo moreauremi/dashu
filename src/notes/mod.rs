@@ -514,8 +514,9 @@ pub(crate) async fn recent_in_space(
     .await?;
 
     let mut items = Vec::new();
+    let mut lecteur = cle::Lecteur::ouvrir(db).await?;
     for row in rows {
-        let Some((title, body)) = cle::lire_note(db, row.id).await? else {
+        let Some((title, body)) = lecteur.lire(row.id).await? else {
             continue;
         };
         let head: String = body.chars().take(600).collect();
@@ -574,8 +575,9 @@ pub(crate) async fn search_in_space(
     let mots = mots_cherches(fts);
     let (open, close) = (MARK_OPEN.to_string(), MARK_CLOSE.to_string());
     let mut items = Vec::new();
+    let mut lecteur = cle::Lecteur::ouvrir(db).await?;
     for row in rows {
-        let Some((title, body)) = cle::lire_note(db, row.id).await? else {
+        let Some((title, body)) = lecteur.lire(row.id).await? else {
             continue;
         };
         items.push(NoteItem {
