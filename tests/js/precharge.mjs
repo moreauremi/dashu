@@ -1,35 +1,13 @@
-// Préchargement au toucher (frontend/js/precharge.js et frontend/js/app.js) :
+// Pas de préchargement au toucher (retiré le 21 déc. 2026 : pages très lentes sur l'iPhone, voir STATUS.md) :
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/precharge.mjs
-// 1. sans navigateur : quels liens sont préchargeables ;
-// 2. dans Chromium, avec le vrai htmx et le vrai app.js : un lien ordinaire est demandé dès le toucher et la
-//    navigation réutilise cette réponse (une seule requête côté serveur) ; un lien qui agit (déconnexion,
-//    suppression, /auth/*, /validation/, téléchargement, lien externe, hx-post, hx-boost="false"…), le mode
-//    économie de données et une deuxième demande pendant la première ne déclenchent rien.
+// Dans Chromium, avec le vrai htmx et le vrai app.js : toucher un lien (pointerdown) ne demande rien ; la
+// navigation (clic) fait une seule requête, avec les en-têtes de htmx.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import http from "node:http";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { urlPrechargeable } from "../../frontend/js/precharge.js";
 
-// --- 1. La décision, sans navigateur
-const base = "https://app.exemple.test/notes";
-const oui = (href) => urlPrechargeable(href, base);
-assert.equal(oui("/notes/7"), "https://app.exemple.test/notes/7");
-assert.equal(oui("/notes?vue=2#haut"), "https://app.exemple.test/notes?vue=2");
-assert.equal(oui("/mon-ecole?page=2&q=a"), "https://app.exemple.test/mon-ecole?page=2&q=a");
-for (const non of [
-  "/logout", "/auth/google", "/auth/microsoft/callback", "/validation/", "/validation/abc", "/login",
-  "/notes/9/delete", "/settings/spaces/3/delete", "/settings/instance/comptes/4/supprimer", "/settings/donnees/supprimer",
-  "/files/3/download", "/files/3/raw", "/notes/4/download.md", "/notes/4/download.pdf",
-  "/settings/donnees/export.zip", "/journal/export.pdf?du=1", "/memoire/vault.zip", "/notes/new",
-  "/settings/google-calendar/connect", "/s/jeton", "/rejoindre/x", "/oauth/authorize",
-  "https://example.org/notes/7", "mailto:a@b.c", "javascript:alert(1)", "/notes", "/notes#haut", "#main",
-]) {
-  assert.equal(oui(non), null, non);
-}
-
-// --- 2. Dans Chromium
 const { chromium } = await import(
   process.env.PLAYWRIGHT_CORE ? pathToFileURL(join(process.env.PLAYWRIGHT_CORE, "index.mjs")).href : "playwright-core"
 );
@@ -87,67 +65,18 @@ async function ouvrir(init, chemin = "/notes") {
 const toucher = (p, id) => p.dispatchEvent(`#${id}`, "pointerdown", { button: 0, isPrimary: true, pointerType: "touch" });
 const pause = (p) => p.waitForTimeout(250);
 
-// Les liens qui agissent, et les liens que htmx ne boost pas : aucune requête.
+// Toucher un lien ordinaire : aucune requête avant le clic.
 let p = await ouvrir();
-for (const id of ["logout", "auth", "validation", "delete", "download", "zip", "new", "externe", "sansboost", "post", "dl", "blank", "ici"]) {
-  await toucher(p, id);
-  await pause(p);
-  assert.deepEqual(vus, [], `${id} ne doit rien précharger`);
-}
-
-// Un lien ordinaire : une requête dès le toucher, avec les en-têtes de htmx.
 await toucher(p, "ok");
 await pause(p);
-assert.equal(vus.length, 1, "une demande au toucher");
+assert.deepEqual(vus, [], "le toucher ne demande rien");
+
+// Le clic : une seule requête, la navigation ordinaire de htmx.
+await p.evaluate(() => document.getElementById("ok").click());
+await p.waitForFunction(() => document.getElementById("titre")?.textContent === "Page 7");
+assert.equal(vus.length, 1, "une seule requête");
 assert.deepEqual(vus[0], { url: "/notes/7?depuis=%2Fe%2Fecole%2Fnotes", boosted: "true", espace: "ecole", current: `${origin}/notes` });
-// Pas plus d'une requête en vol : le deuxième lien, touché pendant la première demande, attend.
-await toucher(p, "ok2");
-await pause(p);
-assert.equal(vus.length, 1, "une seule requête en vol");
-// Le relâché : htmx navigue avec la réponse déjà reçue, sans nouvelle requête.
-await p.evaluate(() => document.getElementById("ok").click());
-await p.waitForFunction(() => document.getElementById("titre")?.textContent === "Page 7");
-assert.equal(vus.length, 1, "la navigation réutilise la réponse préchargée");
 assert.equal(new URL(p.url()).pathname, "/notes/7", "l'historique pointe sur la page");
-await p.close();
-
-// Navigation annulée (htmx:abort) pendant l'attente de la réponse préchargée : la page ne change pas.
-p = await ouvrir();
-await toucher(p, "ok");
-await p.evaluate(() => document.getElementById("ok").click());
-await p.evaluate(() => window.htmx.trigger(document.getElementById("ok"), "htmx:abort"));
-await p.waitForTimeout(700);
-assert.equal(await p.$eval("#titre", (e) => e.textContent), "Notes", "une navigation annulée ne s'affiche pas");
-await p.close();
-
-// Sans toucher préalable (clavier, lien suivi sans pointerdown) : navigation ordinaire.
-p = await ouvrir();
-await p.evaluate(() => document.getElementById("ok2").dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
-await p.waitForFunction(() => document.getElementById("titre")?.textContent === "Page 8");
-assert.equal(vus.length, 1);
-await p.close();
-
-// Le geste devient un défilement (pointercancel) : la demande est abandonnée, la navigation reste normale.
-p = await ouvrir();
-await toucher(p, "ok");
-await p.dispatchEvent("#ok", "pointercancel", { isPrimary: true });
-await p.evaluate(() => document.getElementById("ok").click());
-await p.waitForFunction(() => document.getElementById("titre")?.textContent === "Page 7");
-assert.ok(vus.length >= 1);
-await p.close();
-
-// Démo statique (demo.js chargé avant app.js) : rien n'est préchargé.
-p = await ouvrir(null, "/demo");
-await toucher(p, "ok");
-await pause(p);
-assert.deepEqual(vus, [], "démo : aucune demande");
-await p.close();
-
-// Économie de données : rien n'est préchargé.
-p = await ouvrir(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
-await toucher(p, "ok");
-await pause(p);
-assert.deepEqual(vus, [], "saveData : aucune demande");
 await p.close();
 
 await browser.close();
