@@ -92,6 +92,15 @@ try {
   assert.ok(await visible(b, "[data-clock]"));
   assert.ok(await b.locator(".dw").first().evaluate((e) => getComputedStyle(e).borderTopWidth === "1px"), "les widgets restent des cartes");
   assert.equal((await b.locator(".dash-head h1").innerText()).includes("Accueil"), false);
+  // reloadBody (source: "#w-<type>") : au redimensionnement, chaque widget se recharge une fois. Sans `source`, htmx
+  // lançait les requêtes depuis <body> et n'en gardait que la première et la dernière.
+  const rechargements = [];
+  b.on("request", (r) => /\/widgets\/[a-z-]+\?/.test(r.url()) && rechargements.push(new URL(r.url()).pathname));
+  const nb = await b.locator(".dw").count();
+  await b.setViewportSize({ width: 1100, height: 800 });
+  await b.waitForTimeout(1500);
+  assert.equal(rechargements.length, nb, `un rechargement par widget : ${rechargements}`);
+  assert.equal(new Set(rechargements).size, nb, "chacun une seule fois");
   await bureau.close();
 
   assert.deepEqual(erreurs, [], "aucune erreur JavaScript");
