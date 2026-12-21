@@ -58,6 +58,10 @@
   "plansDirectory": "./plans",
   "disableClaudeAiConnectors": true,
   "strictPluginOnlyCustomization": ["skills", "agents"],
+  "strictKnownMarketplaces": [{ "source": "directory", "path": "/opt/claude-skills/marketplace" }],
+  "extraKnownMarketplaces": { "atelier": { "source": { "source": "directory", "path": "/opt/claude-skills/marketplace" } } },
+  "enabledPlugins": { "atelier-skills@atelier": true },
+  "disableSideloadFlags": true,
   "claudeMdExcludes": [
     "/srv/atelier/code/*/*/*/**/CLAUDE.md",
     "/srv/atelier/code/*/plans/CLAUDE.md",
