@@ -71,7 +71,7 @@ try {
   assert.equal(await vues(), avant + 1, "un retour, une transition");
   const anims = await p.evaluate(async () => {
     await window.__vues.at(-1).ready;
-    return document.getAnimations().filter((a) => a.effect.pseudoElement?.endsWith("(root)")).map((a) => [a.effect.pseudoElement, a.animationName, a.effect.getTiming().direction]);
+    return document.getAnimations().filter((a) => /(old|new)\(root\)$/.test(a.effect.pseudoElement)).map((a) => [a.effect.pseudoElement, a.animationName, a.effect.getTiming().direction]);
   });
   assert.deepEqual(anims.sort(), [["::view-transition-new(root)", "vt-dessous", "reverse"], ["::view-transition-old(root)", "vt-dessus", "reverse"]]);
   assert.equal(await p.evaluate(() => scrollY), 300, "la liste retrouve son défilement");

@@ -148,7 +148,7 @@ async fn les_dossiers_se_listent_sur_leur_page() {
 
     let page = alice.get("/notes?dossiers=1").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains(r#"<b>Dossiers</b>"#));
+    assert!(page.body.contains(r#"<h1>Dossiers</h1>"#));
     let ios = page
         .body
         .split(r#"<div class="ios-notes">"#)
@@ -163,7 +163,7 @@ async fn les_dossiers_se_listent_sur_leur_page() {
 
     // Le dossier ouvert : « < Notes » et son chemin (espace compris) en grand titre.
     let ouvert = alice.get(&format!("/notes?dossier={dossier}")).await;
-    assert!(ouvert.body.contains(r#"<b>Perso / Réseaux</b>"#));
+    assert!(ouvert.body.contains(r#"<h1>Perso / Réseaux</h1>"#));
     assert_eq!(lignes_ios(&ouvert.body), [id]);
 }
 

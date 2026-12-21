@@ -63,6 +63,8 @@ try {
   const page = p.locator(".editor-page");
   assert.equal(await page.getAttribute("data-mode"), "lecture");
   assert.ok(await visible(p, ".tabbar"), "la barre d'onglets reste en lecture");
+  const sous = await p.evaluate(() => [".note-title", ".mnav"].map((s) => document.querySelector(s).getBoundingClientRect()).map((r) => [r.top, r.bottom]));
+  assert.ok(sous[0][0] >= sous[1][1], `le titre commence sous l'en-tête : ${JSON.stringify(sous)}`);
   assert.equal(await visible(p, ".fmt-bar"), false);
   assert.equal(await visible(p, ".editor-actions"), false, "les icônes du bureau sont cachées");
   assert.equal(await p.locator(".ProseMirror").getAttribute("contenteditable"), "false");

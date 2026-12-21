@@ -8466,7 +8466,8 @@ ol.setup-hint {
   background: var(--group);
 }
 
-.ios-list + .ios-list {
+.ios-list + .ios-list,
+.ios-foot + .ios-list {
   margin-top: 35px;
 }
 
@@ -8750,6 +8751,7 @@ ol.setup-hint {
      refaites disparaît quand il est là. À gauche : retour ; au centre : le
      titre (toujours là, ou après le défilement avec data-sc posé par verre.js) ;
      à droite : les actions. */
+  .app:has(.mnav)::before,
   .app:has(.mnav) > .topbar,
   .app:has(.mnav) > .main > .space-kicker {
     display: none;
@@ -12246,7 +12248,10 @@ html {
     font-size: 13px;
   }
 
+  /* La marge du haut : la note commence sous l'en-tête, puis défile derrière lui. */
   .note-scroll {
+    padding-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 52px);
+    scroll-padding-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 52px);
     background: var(--bg);
   }
 
