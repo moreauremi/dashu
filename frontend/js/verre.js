@@ -242,9 +242,10 @@ function agenda() {
     history.replaceState(history.state, "", jour);
     return window.htmx.ajax("GET", jour, { source: "#app", target: "body", swap: "innerHTML", headers: { "HX-Boosted": "true" } }).catch(() => location.replace(jour));
   }
-  if (scrollY > 0) return;
-  const cible = page.dataset.vue === "mois" ? $("[data-mois-courant]") : $("[data-nowline]:not([hidden])");
-  if (cible) scrollTo(0, Math.max(0, cible.getBoundingClientRect().top + scrollY - (page.dataset.vue === "mois" ? 80 : 240)));
+  // Après htmx, qui remonte en haut de la page juste après cet appel, dans la même tâche. La marge est dans app.css.
+  queueMicrotask(() => {
+    if (scrollY === 0) $("[data-mois-courant], [data-nowline]:not([hidden])", page)?.scrollIntoView();
+  });
 }
 
 // Écouteurs sur `document` : ils survivent aux remplacements de <body> par htmx.
@@ -315,9 +316,9 @@ document.addEventListener("click", (e) => {
   for (const a of liens) if (a === lien) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
   nav.dataset.column = board.dataset.column = lien.dataset.dropStatus;
   history.replaceState(history.state, "", lien.href);
-  if (calme()) return;
   // Cocher, déplacer ou ajouter ramène à la colonne affichée, pas à celle du chargement.
   for (const champ of document.querySelectorAll("#main input[name=next]")) champ.value = lien.getAttribute("href");
+  if (calme()) return;
   const largeur = (nav.offsetWidth - 6) / 3;
   deplacerPastille(nav, { centre: de * largeur, largeur }, { centre: vers * largeur, largeur });
   board.animate(

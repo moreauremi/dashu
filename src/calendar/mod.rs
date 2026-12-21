@@ -101,6 +101,7 @@ pub struct MonthDay {
     pub day: u32,
     pub label: String,
     pub is_today: bool,
+    pub is_weekend: bool,
     /// Colonne (1 = lundi) du premier jour du mois, 0 pour les autres : place le jour dans la grille.
     pub first_col: u32,
     pub bars: Vec<MonthBar>,
@@ -160,6 +161,7 @@ pub(crate) fn month_blocks(
                         day: day.day(),
                         label: capitalize(&time::date_long(day)),
                         is_today: day == today,
+                        is_weekend: day.weekday().number_from_monday() > 5,
                         first_col: if offset == 0 {
                             day.weekday().number_from_monday()
                         } else {
@@ -268,6 +270,8 @@ pub async fn page(
         .date
         .as_deref()
         .and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        // chrono lit des années à six chiffres : au bord de son calendrier, ajouter des jours panique.
+        .filter(|d| (1..=9998).contains(&d.year()))
         .unwrap_or(today);
     let view_name = match query.view.as_deref() {
         Some("day") => "day",
@@ -623,6 +627,9 @@ mod tests {
         assert_eq!(current.days[0].first_col, 2);
         assert!(current.days[1..].iter().all(|d| d.first_col == 0));
         assert!(current.days[20].is_today && !current.days[19].is_today);
+        // Le 21 est un lundi : le 19 et le 20 sont le week-end.
+        assert!(current.days[18].is_weekend && current.days[19].is_weekend);
+        assert!(!current.days[17].is_weekend && !current.days[20].is_weekend);
         // Année qui change : janvier 2027 existe.
         assert!(labels.contains(&"Janvier 2027"));
     }
@@ -639,6 +646,16 @@ mod tests {
         let bars = |d: usize| december.days[d - 1].bars.len();
         assert_eq!((bars(21), bars(22), bars(23), bars(24)), (0, 2, 1, 0));
         assert_eq!(december.days[21].bars[0].space, "teal");
+    }
+
+    #[test]
+    fn le_changement_d_heure_ne_decale_pas_les_jours() {
+        // Dimanche 29 mars 2026, 23 heures : une journée entière ne touche ni le 28 ni le 30.
+        let events = [event("Férié", day(2026, 3, 29), day(2026, 3, 30), true)];
+        let blocks = month_blocks(&events, day(2026, 3, 1), day(2026, 3, 1));
+        let march = blocks.iter().find(|b| b.current).unwrap();
+        let bars = |d: usize| march.days[d - 1].bars.len();
+        assert_eq!((bars(28), bars(29), bars(30)), (0, 1, 0));
     }
 
     #[test]

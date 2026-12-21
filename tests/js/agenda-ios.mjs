@@ -61,6 +61,14 @@ try {
   assert.ok(tp.y < appel.y + appel.height && appel.y < tp.y + tp.height, "…et se chevauchent dans le temps");
   assert.deepEqual((await p.locator(".cal-allday").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).sort(), ["Entreprise · Jour férié", "École · Séminaire de trois jours"].sort());
   assert.ok(await visible(p, ".cal-allday"), "journée entière visible");
+  assert.deepEqual(await p.locator(".cal-allday").evaluateAll((l) => l.map((e) => e.dataset.space).sort()), ["blue", "green"], "journée entière dans la couleur de son espace");
+  const [titreBox, pastilleBox] = [await p.locator(".mnav-t").boundingBox(), await p.locator(".mnav .pastille").boundingBox()];
+  assert.ok(titreBox.x + titreBox.width + 8 <= pastilleBox.x, "le titre ne touche pas la pastille");
+  const heures = await p.evaluate(() => {
+    const h = document.querySelector(".cal-hours span").getBoundingClientRect();
+    return (h.top + h.bottom) / 2 - document.querySelector(".cal-col").getBoundingClientRect().top;
+  });
+  assert.ok(Math.abs(heures) <= 1, `l'heure est centrée sur son trait : ${heures}`);
   assert.equal(await p.locator(".ev[data-space]").count() > 0, true, "couleur de l'espace sur les événements d'un autre espace");
   // l'événement de plusieurs jours reste dans la journée entière du lendemain, pas Salle de sport
   await p.tap(`.cal-strip a[href$="date=${jourParis(1)}"]`);
@@ -69,9 +77,24 @@ try {
   assert.equal((await p.locator(".cal-col .ev strong").allInnerTexts()).includes("Salle de sport"), false);
 
   // ---- Mois : grille continue, barres, un jour ouvre le Jour
+  // Ouvert par un lien (htmx remonte la page) comme par son adresse : le mois demandé est en haut, sous la ligne des jours.
+  const enHaut = async (mois) => {
+    await p.waitForFunction(() => scrollY > 0);
+    const [ligne, titre, texte] = await p.evaluate(() => {
+      const t = document.querySelector("[data-mois-courant] .mois-t");
+      return [document.querySelector(".cal-strip").getBoundingClientRect().bottom, t.getBoundingClientRect().top, t.textContent];
+    });
+    assert.ok(titre >= ligne && titre < ligne + 40, `le mois demandé s'ouvre en haut : ${titre} sous ${ligne}`);
+    assert.equal(texte.toLowerCase(), new Intl.DateTimeFormat("fr", { month: "long", year: "numeric" }).format(new Date(`${mois}T12:00:00Z`)));
+  };
+  await p.goto(`${s.base}/calendar?view=month&date=2027-03-15`);
+  await enHaut("2027-03-15");
   await p.goto(`${s.base}/calendar?view=day&date=${aujourdhui}`);
   await p.tap(".mnav-l a");
   await p.waitForURL(/view=month/);
+  await enHaut(aujourdhui);
+  assert.deepEqual(await p.locator(".cal-strip .cl").allInnerTexts(), ["L", "M", "M", "J", "V", "S", "D"]);
+  assert.equal(await p.locator("[data-mois-courant] .mbars").evaluateAll((l) => Math.max(...l.map((e) => e.offsetHeight))), 6, "une seule barre fine par jour");
   assert.equal(await p.locator(".mois-m").count(), 8, "huit mois d'une même grille");
   assert.match(await p.locator(".mnav-t h1").innerText(), /^\p{Lu}\p{L}+$/u);
   assert.match(await p.locator(".mnav-t span").innerText(), /^\d{4}$/);

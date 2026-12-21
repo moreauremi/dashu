@@ -48,6 +48,9 @@ pub struct EventRow {
 #[derive(Debug, PartialEq)]
 pub struct AllDayItem {
     pub label: String,
+    /// Couleurs, comme [`EventBox`] : la teinte du titre, et celle de l'espace d'origine (vide sans lui).
+    pub color: u8,
+    pub tag_color: String,
     /// Formulaire de l'événement s'il vient de dashu, vide sinon.
     pub href: String,
 }
@@ -183,6 +186,8 @@ pub fn build_with(
                     } else {
                         format!("{} · {}", row.tag, row.title)
                     },
+                    color: ical::subject_color(&row.title),
+                    tag_color: row.tag_color.clone(),
                     href: href_of(row),
                 });
                 continue;
@@ -478,6 +483,8 @@ mod tests {
             grid.days[0].all_day,
             vec![AllDayItem {
                 label: "Férié".into(),
+                color: ical::subject_color("Férié"),
+                tag_color: String::new(),
                 href: String::new()
             }]
         );

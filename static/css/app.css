@@ -12617,7 +12617,7 @@ html {
   }
 
   .board-zone.is-drop-target {
-    background-color: color-mix(in oklab, var(--accent) 20%, var(--glass-solid));
+    background-color: color-mix(in oklab, var(--accent) 30%, var(--glass-solid));
     box-shadow: inset 0 0 0 2px var(--accent);
     scale: 1.04;
   }
@@ -12732,11 +12732,15 @@ html {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  min-height: 52px;
-  padding: 4px 0;
+  min-height: 64px;
+  padding: 8px 0;
   border-top: 1px solid var(--border);
   color: var(--text);
   text-decoration: none;
+}
+
+.md.is-we {
+  color: var(--text-3);
 }
 
 .mdn {
@@ -12757,15 +12761,14 @@ html {
 
 .mbars {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  width: 80%;
+  overflow: hidden;
+  border-radius: 3px;
 }
 
+/* Une seule barre par jour, une part par événement. */
 .mb {
-  display: block;
-  height: 3px;
-  border-radius: 2px;
+  width: 8px;
+  height: 6px;
   background: var(--ev-bar);
 }
 
@@ -12783,9 +12786,11 @@ html {
 
 .mois-plus {
   display: block;
-  padding: 16px;
-  color: var(--text-2);
+  padding: 14px;
+  color: var(--accent-g);
+  font: 600 15px/20px var(--font-sys);
   text-align: center;
+  text-decoration: none;
 }
 
 .cal-strip,
@@ -12812,10 +12817,42 @@ html {
     visibility: hidden;
   }
 
+  /* La frise (Jour) ou la ligne des jours (Mois) reste sous l'en-tête quand la page défile ;
+     display: contents, sinon elle ne collerait que dans .ios-head. */
+  .cal-page .ios-head {
+    display: contents;
+  }
+
+  .cal-page .mnav::before {
+    bottom: 0;
+    background: var(--bg);
+  }
+
   .cal-strip {
+    position: sticky;
+    top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 52px);
+    z-index: 6;
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    margin: 6px -4px 0;
+    margin: 0 -16px;
+    padding: 6px 12px;
+    border-bottom: 0.7px solid var(--border);
+    background: var(--bg);
+    text-align: center;
+  }
+
+  /* Où s'arrête la page quand elle s'ouvre (verre.js) : le mois sous la ligne des jours, l'heure au tiers de l'écran. */
+  .mois-m {
+    scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 72px);
+  }
+
+  .nowline {
+    scroll-margin-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 300px);
+  }
+
+  .cal-strip > :nth-child(n + 6):not(.is-selected, .is-today),
+  .cal-strip > :nth-child(n + 6) .cl {
+    color: var(--text-3);
   }
 
   .cal-strip a {
@@ -12893,10 +12930,12 @@ html {
   }
 
   .cal-page .cal-allday {
-    padding: 6px 10px;
-    border-radius: 8px;
-    background: color-mix(in oklab, var(--accent) 16%, var(--bg));
-    color: var(--text);
+    align-self: stretch;
+    padding: 6px 10px 6px 7px;
+    border-left: 3px solid var(--ev-bar);
+    border-radius: 6px;
+    background: var(--ev-bg);
+    color: var(--ev-fg);
     font: 600 13px/18px var(--font-sys);
   }
 
@@ -12905,14 +12944,22 @@ html {
     background-color: transparent;
   }
 
+  /* L'heure est centrée sur son trait ; 8 px au-dessus du premier pour ne pas le rogner. */
+  .cal-page .cal-grid {
+    padding-top: 8px;
+  }
+
   .cal-page .cal-hours span {
+    align-self: start;
+    padding-top: 0;
     color: var(--text-2);
     font: 400 12px/1 var(--font-sys);
+    transform: translateY(-50%);
   }
 
   /* Événement : fond teinté, barre vive de 3 px à gauche, titre gras ; la couleur est celle de l'espace
      (data-space, Perso), sinon celle de l'agenda (la teinte du cours). */
-  .cal-page .ev[data-space] {
+  .cal-page :is(.ev, .cal-allday)[data-space] {
     --ev-bar: var(--sc);
     --ev-bg: color-mix(in oklab, var(--sc) 30%, var(--bg));
     --ev-fg: var(--text);
