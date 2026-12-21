@@ -123,7 +123,7 @@
       <div class="grid grid-4">
         <div class="feat"><h3>Un lien d'inscription</h3><p>Limité au domaine de l'école.</p></div>
         <div class="feat"><h3>La connexion Microsoft</h3><p>Avec le compte de l'école.</p></div>
-        <div class="feat"><h3>2 Go par étudiant</h3><p>Pour les notes et les fichiers.</p></div>
+        <div class="feat"><h3>2 Go de fichiers par étudiant</h3><p>Les notes ne comptent pas dans ces 2 Go.</p></div>
         <div class="feat"><h3>Confidentialité</h3><p>Pas de publicité, pas de profilage, un seul cookie. Les adresses ne sont pas montrées aux autres membres.</p></div>
       </div>
       <div class="cta"><a class="btn btn-primary btn-lg" href="mailto:support@survol.dev">Écrire à support@survol.dev</a></div>
@@ -144,6 +144,7 @@
       <div>
         <h2 id="titre-nouveautes">Nouveautés</h2>
         <ol class="fil-court">
+          <li><span class="date">20-21 décembre 2026</span><h3>Inviter un camarade, notes partagées, journaux épurés</h3><p>Tu peux inviter quelqu'un par son adresse : il a 30 jours d'essai gratuit, puis son compte passe en lecture seule (il peut tout exporter ; rien n'est supprimé). Sur une note partagée, on voit qui l'a écrite (prénom et initiales, jamais l'adresse). Les journaux techniques ne contiennent ni nom, ni adresse, ni contenu, ni numéro de compte. La page <a href="tarifs">Tarifs</a> présente Basic, Premium et Ultra : l'abonnement n'est pas encore ouvert. L'annuaire « Mon école » est prêt, mais fermé : une école ne l'ouvre qu'après avoir prévenu ses étudiants.</p></li>
           <li><span class="date">19-20 décembre 2026</span><h3>Connexion Microsoft et noms d'utilisateur</h3><p>Compte Microsoft de l'école (pilote), lien d'inscription de l'école, invitation par @nom, pages Aide et Confidentialité.</p></li>
           <li><span class="date">Décembre 2026</span><h3>Journal d'alternance</h3><p>Ce que tu as fait, appris et ce qui a coincé, avec export.</p></li>
           <li><span class="date">19 décembre 2026</span><h3>Le projet devient Survol</h3><p>Nouveau nom, nouveau logo : une aile.</p></li>
@@ -164,6 +165,7 @@
       <div>
         <h2 id="titre-dev">Pour les développeurs</h2>
         <p class="intro">Une API et un connecteur Claude, avec un jeton révocable par compte. Code source public sous Business Source License 1.1 : usage et auto-hébergement autorisés, revente interdite, AGPL après 4 ans. Tu peux l'installer chez toi, sur un vieux PC ou un mini-serveur.</p>
+        <p class="dev-note">Ce que ça pèse, mesuré le 21 décembre 2026 sur le PC de build (base de démonstration : 600 notes, 800 tâches, 300 fichiers) : 25 Mio de mémoire au repos, démarrage en 0,1 s, binaire de 27 Mo, 1 à 4 ms pour les pages courantes (25 ms pour la liste de 300 notes). Mesuré avec glibc ; le serveur de production tourne avec musl, non mesuré.</p>
         <p class="dev-note"><a href="https://github.com/moreauremi/dashu/blob/v1/README.md">README</a> · <a href="https://github.com/moreauremi/dashu">GitHub</a> · <code>dashu</code> est le nom du dépôt et du service.</p>
       </div>
 <pre><span class="c"># Linux : une commande, puis les questions</span>

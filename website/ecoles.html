@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Survol pour les écoles : pilote, page « Mon école », confidentialité</title>
+<title>Survol pour les écoles : pilote, page « Gérer l'école », confidentialité</title>
 <meta name="description" content="Comment une école peut proposer Survol à ses étudiants : déroulé du pilote, ce que l'école voit (des nombres, jamais un nom), données et confidentialité.">
 <link rel="canonical" href="https://survol.dev/ecoles">
 <meta name="color-scheme" content="light dark">
-<meta property="og:title" content="Survol pour les écoles : pilote, page « Mon école », confidentialité">
+<meta property="og:title" content="Survol pour les écoles : pilote, page « Gérer l'école », confidentialité">
 <meta property="og:description" content="Comment une école peut proposer Survol à ses étudiants : déroulé du pilote, ce que l'école voit (des nombres, jamais un nom), données et confidentialité.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://survol.dev/ecoles">
@@ -85,12 +85,12 @@
       <ol class="road">
         <li class="step"><h3>1. Une convention</h3><p>L'école et Survol signent une convention de pilote. Elle fixe la durée, les données, ce que l'école voit et la clôture.</p></li>
         <li class="step"><h3>2. L'ouverture</h3><p>L'école reçoit un lien d'inscription propre à son campus : il n'accepte que les adresses e-mail de ses domaines, et chaque inscription est confirmée par courriel. La connexion avec le compte Microsoft de l'école est possible aussi, une fois que l'administrateur Microsoft de l'école a autorisé Survol.</p></li>
-        <li class="step"><h3>3. Environ 3 mois avec des volontaires</h3><p>L'école diffuse le lien avec une note d'information, de préférence par vagues, à des personnes majeures. Participer est facultatif et sans effet sur la scolarité. Chaque participant a un compte personnel, avec 2 Go de place au plus ; le nombre de comptes est plafonné à 150 au départ.</p></li>
+        <li class="step"><h3>3. Environ 3 mois avec des volontaires</h3><p>L'école diffuse le lien avec une note d'information, de préférence par vagues, à des personnes majeures. Participer est facultatif et sans effet sur la scolarité. Chaque participant a un compte personnel, avec 2 Go de fichiers au plus (les notes ne comptent pas) ; le nombre de comptes est plafonné à 150 au départ.</p></li>
         <li class="step"><h3>4. La clôture</h3><p>Chacun est prévenu au moins 30 jours avant, pour exporter ses données. Puis les comptes sont supprimés, et l'école reçoit une attestation de clôture.</p></li>
       </ol>
       <div class="grid grid-2">
         <div class="feat"><h3>Ce que l'école fait</h3><ul class="puces"><li>Désigne la personne qui diffuse le lien.</li><li>Transmet la note d'information aux participants.</li><li>Ne diffuse pas le lien aux formations qui comptent des mineurs.</li></ul></div>
-        <div class="feat"><h3>Ce que l'école reçoit</h3><ul class="puces"><li>Un espace de travail pour chaque volontaire.</li><li>La page « Mon école », ci-dessous.</li><li>L'attestation de clôture.</li></ul></div>
+        <div class="feat"><h3>Ce que l'école reçoit</h3><ul class="puces"><li>Un espace de travail pour chaque volontaire.</li><li>La page « Gérer l'école », ci-dessous.</li><li>L'attestation de clôture.</li></ul></div>
       </div>
       <p class="dev-note" style="margin-top:28px">Pas de garantie de disponibilité : Survol s'engage à mettre les moyens, et peut s'interrompre pour une maintenance ou une panne.</p>
     </div>
@@ -99,10 +99,10 @@
   <section class="block compact" id="ce-que-voit-lecole" aria-labelledby="titre-voit">
     <div class="wrap">
       <h2 id="titre-voit">Ce que l'école voit</h2>
-      <p class="intro">Une page « Mon école », réservée à la personne que l'école désigne. Elle ne montre que des nombres pour toute l'école, jamais un nom, une adresse, ni ce que fait une personne.</p>
+      <p class="intro">Une page « Gérer l'école », réservée à la personne que l'école désigne. Elle ne montre que des nombres pour toute l'école, jamais un nom, une adresse, ni ce que fait une personne.</p>
       <figure class="cap" style="margin-top:28px">
-        <a href="captures/ecole.webp"><img src="captures/ecole.webp" width="1280" height="900" loading="lazy" decoding="async" alt="La page « Mon école » d'une école fictive : 16 comptes sur 150 places, environ 10 comptes inactifs sur 15, un lien d'inscription actif, la connexion Microsoft activée."></a>
-        <figcaption><p>La page « Mon école », avec des données fictives (une « École des Lilas » imaginaire).</p></figcaption>
+        <a href="captures/ecole.webp"><img src="captures/ecole.webp" width="1280" height="900" loading="lazy" decoding="async" alt="La page « Gérer l'école » d'une école fictive : 16 comptes sur 150 places, environ 10 comptes inactifs sur 15, un lien d'inscription actif, la connexion Microsoft activée."></a>
+        <figcaption><p>La page « Gérer l'école », avec des données fictives (une « École des Lilas » imaginaire).</p></figcaption>
       </figure>
       <ul class="puces">
         <li>Le nombre de comptes, sur le nombre de places.</li>
@@ -111,6 +111,7 @@
         <li>La connexion Microsoft : activée ou non, et le nombre de comptes qui s'en servent.</li>
         <li>Un total qui porterait sur moins de 5 personnes est caché.</li>
       </ul>
+      <p class="dev-note" style="margin-top:20px">Un annuaire « Mon école » est prêt, mais fermé : il montrerait aux comptes de l'école le prénom, le nom et le @nom des autres comptes, jamais l'adresse, et chacun pourrait s'en retirer. Il ne s'ouvre pour une école qu'après son accord et un préavis de 15 jours aux comptes existants.</p>
     </div>
   </section>
 
