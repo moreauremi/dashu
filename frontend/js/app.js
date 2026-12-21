@@ -1401,13 +1401,14 @@ import { tirerDeclenche, tirerPas } from "./tirer.js";
         const pinned = more.closest("li")?.hasAttribute("data-pin");
         menu.dataset.note = more.dataset.note;
         for (const form of menu.querySelectorAll("form[data-act]")) {
-          form.action = `/notes/${more.dataset.note}/${form.dataset.act}`;
+          // htmx lit l'action d'un formulaire boosté au chargement : seul formaction, lu à l'envoi, change la cible.
+          form.querySelector("button[type=submit]").setAttribute("formaction", `/notes/${more.dataset.note}/${form.dataset.act}`);
           if (form.dataset.act === "pin") form.hidden = form.hasAttribute("data-on") !== pinned;
         }
       }
       const move = target?.closest("[data-note-move]");
       if (move && menu?.dataset.note) {
-        window.htmx?.ajax("GET", move.dataset.noteMove + menu.dataset.note, { target: "#picker-body", swap: "innerHTML" });
+        window.htmx?.ajax("GET", move.dataset.noteMove + menu.dataset.note, { source: move, target: "#picker-body", swap: "innerHTML" });
       }
     },
     true,
