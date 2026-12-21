@@ -905,6 +905,7 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             web::headers::security_headers,
         ))
+        .layer(from_fn(web::headers::etag))
         // gzip niveau 4, sans brotli : à 200 requêtes simultanées, chaque
         // encodeur brotli gardait environ 0,75 Mo, soit 150 Mo de mémoire en
         // plus et 25 % de processeur par requête (mesuré), pour des pages
