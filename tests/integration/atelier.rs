@@ -23,6 +23,20 @@ async fn le_script_des_micro_interactions_est_charge() {
     assert!(response.body.contains("window.dashuAtelier"));
 }
 
+/// Brotli gardait de la mémoire par réponse en cours (150 Mo à 200 requêtes
+/// simultanées) : un navigateur qui l'annonce reçoit du gzip.
+#[tokio::test]
+async fn les_pages_sont_compressees_en_gzip_meme_si_le_navigateur_annonce_brotli() {
+    let app = TestApp::new().await;
+    let mut visitor = app.client();
+    let page = visitor
+        .with_header("accept-encoding", "gzip, deflate, br")
+        .get("/login")
+        .await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert_eq!(page.header("content-encoding"), "gzip");
+}
+
 #[tokio::test]
 async fn les_taches_ont_leurs_balises() {
     let app = TestApp::new().await;

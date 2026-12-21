@@ -14,7 +14,7 @@ axum = { version = "0.8.9", features = ["macros", "ws"] }
 # (catégories Unicode, `notes::lettre_de_mot`).
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
-tower-http = { version = "0.7.1", default-features = false, features = ["compression-br", "compression-gzip", "trace", "set-header"] }
+tower-http = { version = "0.7.1", default-features = false, features = ["compression-gzip", "trace", "set-header"] }
 askama = "0.16.1"
 
 # Données

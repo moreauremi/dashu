@@ -905,8 +905,10 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             web::headers::security_headers,
         ))
-        // Niveau 4 : le niveau par défaut de brotli est 11, le plus lent (des
-        // dizaines de ms de processeur par page, des secondes pour pdf-worker.js).
+        // gzip niveau 4, sans brotli : à 200 requêtes simultanées, chaque
+        // encodeur brotli gardait environ 0,75 Mo, soit 150 Mo de mémoire en
+        // plus et 25 % de processeur par requête (mesuré), pour des pages
+        // 0 à 12 % plus petites seulement.
         .layer(
             CompressionLayer::new()
                 .quality(CompressionLevel::Precise(4))

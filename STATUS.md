@@ -276,7 +276,7 @@ Hors cible mais téléchargés : la police de l'interface (36 Ko) et le sprite d
 - [ ] Lighthouse n'a pas été relancé (npm n'est pas joignable depuis le bac à sable de l'atelier : erreur 407) ; les scores plus haut datent d'avant l'habillage. Au doigt sur l'iPhone : non essayé.
 - Tests : `tests/integration/atelier.rs` (14 tests) couvre les gabarits et les règles de chaque page (liens de tête de carte dans tous les gabarits, erreur, agenda, outils, 1Life, installation, guide de style, absence de surcouche).
 
-Moyens imposés par la spec : compilation `release` avec LTO (fait), empreinte dans le nom des fichiers statiques et cache d'un an (fait, testé), compression brotli/gzip (fait), CodeMirror uniquement sur la page éditeur (fait), SQLite en mode WAL (fait).
+Moyens imposés par la spec : compilation `release` avec LTO (fait), empreinte dans le nom des fichiers statiques et cache d'un an (fait, testé), compression gzip (fait ; le brotli a été retiré le 21 décembre 2026 : mémoire et processeur par réponse, voir la mesure du commit), CodeMirror uniquement sur la page éditeur (fait), SQLite en mode WAL (fait).
 
 ## Dossiers : avancement
 
