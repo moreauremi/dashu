@@ -15,7 +15,7 @@ fn ids(body: &str) -> Vec<i64> {
 /// L'adresse de « Voir plus », si la page en a un.
 fn suite(body: &str) -> Option<String> {
     let apres = body.split("class=\"note-more\"").nth(1)?;
-    between(apres, "href=\"", "\"").map(|h| h.replace("&amp;", "&"))
+    between(apres, "href=\"", "\"").map(|h| h.replace("&#38;", "&"))
 }
 
 async fn creer(alice: &mut crate::common::Client, titre: &str, texte: &str) -> i64 {
