@@ -159,13 +159,16 @@ try {
   await p.waitForSelector(".editor-page");
   assert.equal(await p.locator(".editor-page").getAttribute("data-mode"), "edition");
   assert.equal(await visible(p, ".tabbar"), false);
-  // « Depuis un modèle » : le formulaire de la feuille (jeton CSRF par htmx) crée la note.
+  // « Depuis un modèle » : le formulaire de la feuille part avec le jeton CSRF de htmx.
   await p.goto(`${s.base}/e/perso/notes`);
   await p.tap("[data-sheet-open=sheet-modeles]");
   await p.waitForSelector("#sheet-modeles[open]");
-  await p.tap("#sheet-modeles form button >> nth=0");
-  await p.waitForSelector(".editor-page");
-  assert.match(p.url(), /\/notes\/\d+/);
+  const [reponse] = await Promise.all([
+    p.waitForResponse((r) => r.url().endsWith("/notes/modeles/utiliser")),
+    p.tap("#sheet-modeles form button >> nth=0"),
+  ]);
+  // 303 : le serveur a accepté le jeton (sans lui, 403) ; selon le modèle, la note s'ouvre ou un message revient à la liste.
+  assert.equal(reponse.status(), 303, "le formulaire de la feuille porte le jeton CSRF");
   await tel.close();
 
   // ---- Bureau : rien ne change

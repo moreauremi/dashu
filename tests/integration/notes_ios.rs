@@ -310,7 +310,7 @@ async fn le_word_d_une_note_suit_les_espaces_et_nettoie_le_nom() {
         "{disposition}"
     );
     assert!(!disposition.contains(['\r', '\n']), "{disposition:?}");
-    let fallback = between(&disposition, "filename=\"", "\";").unwrap();
+    let fallback = between(disposition, "filename=\"", "\";").unwrap();
     assert!(
         !fallback.contains('"') && fallback.ends_with(".docx"),
         "{disposition}"
