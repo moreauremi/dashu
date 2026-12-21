@@ -6,7 +6,8 @@
 //    aucun écouteur de défilement) ; la pastille d'espace se replie alors en rond,
 //    et la barre d'onglets, sur les pages qui le demandent (data-mini), en deux ronds ;
 //  - le genre de navigation (onglet, ou page empilée) est posé sur <html> pour les
-//    View Transitions : un onglet change sans animation, une page glisse.
+//    View Transitions : un onglet change sans animation, une page glisse, « < » la
+//    fait repartir en sens inverse.
 //
 // Le CSS donne toujours l'état final ; ici, des animations (Web Animations) vont de
 // l'ancienne forme à la nouvelle. Rien n'est calculé à chaque image. Testé par
@@ -18,44 +19,53 @@ export const MORPH_MS = 360;
 
 /**
  * Images clés du ressort de la pastille : un ressort sous-amorti calculé une fois,
- * étiré dans le sens du mouvement, avec un léger rebond à l'arrivée. `a` et `b` sont
- * les numéros d'onglet de départ et d'arrivée ; la pastille mesure 100 % d'un onglet.
+ * étiré dans le sens du mouvement, avec un léger rebond à l'arrivée. `dx` : du centre
+ * de l'onglet d'arrivée à celui de l'onglet quitté, en px ; `avant`, `apres` : leurs largeurs.
  */
-export function ressort(a, b) {
-  const d = b - a;
+export function ressort(dx, avant, apres) {
   const z = 0.62;
   const w = 21;
   const wd = w * Math.sqrt(1 - z * z);
   const T = 0.46;
   const N = 18;
-  const amp = Math.min(0.75, 0.2 + 0.13 * Math.abs(d));
-  const sg = d > 0 ? 1 : -1;
+  const amp = Math.min(0.75, 0.2 + (0.13 * Math.abs(dx)) / apres);
+  const sg = dx < 0 ? 1 : -1;
   const vit = (t) => ((w * w) / wd) * Math.exp(-z * w * t) * Math.sin(wd * t);
   let vmax = 0;
   for (let i = 0; i <= N; i++) vmax = Math.max(vmax, Math.abs(vit((T * i) / N)));
   const images = [];
   for (let i = 0; i <= N; i++) {
     const t = (T * i) / N;
-    const x = i === N ? 1 : 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+    const reste = i === N ? 0 : Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
     const v = vit(t);
     const s = i === N ? 1 : 1 + (amp * Math.abs(v)) / vmax;
-    const tx = a + d * x + ((v * sg >= 0 ? 1 : -1) * (s - 1)) / 2;
-    images.push({ transform: `translateX(${(tx * 100).toFixed(2)}%) scale(${s.toFixed(3)}, ${(1 - 0.2 * (s - 1)).toFixed(3)})` });
+    const tx = dx * reste + ((v * sg >= 0 ? 1 : -1) * (s - 1) * apres) / 2;
+    const sx = s * (1 + (avant / apres - 1) * reste);
+    images.push({ transform: `translateX(${tx.toFixed(2)}px) scale(${sx.toFixed(3)}, ${(1 - 0.2 * (s - 1)).toFixed(3)})` });
   }
   return { images, duree: T * 1000 };
 }
 
+/** Un chemin sans l'espace de l'onglet : /e/perso/notes et /notes sont la même page. */
+export const sansEspace = (chemin) => chemin.replace(/^\/e\/[a-z0-9-]+(?=\/|$)/, "") || "/";
+
 /**
  * Genre de navigation d'un changement de page : « tab » (barre d'onglets : sans
- * animation), « empile » (lien ou formulaire qui ouvre une page : elle glisse), sinon « ».
- * `el` est l'élément touché (ou null).
+ * animation), « retour » (« < », ou une page parente : elle glisse en sens inverse),
+ * « empile » (lien ou formulaire qui ouvre une autre page : elle glisse), sinon « »
+ * (même page : filtre, réglage enregistré). `el` est l'élément touché (ou null) ;
+ * `de` et `vers`, les adresses quittée et ouverte.
  */
-export function genreNav(el) {
+export function genreNav(el, de, vers) {
   if (!el?.closest) return "";
   if (el.closest(".tabbar, .minibar")) return "tab";
+  if (el.closest("a[data-retour], a.ios-back")) return "retour";
   if (el.closest("form[action='/space']")) return "";
-  if (el.closest("a[href], form")) return "empile";
-  return "";
+  if (el.closest("a.ios-row")) return "empile"; // un dossier : même chemin, autre « ?dossier= »
+  if (!el.closest("a[href], form")) return "";
+  const [a, b] = [de, vers].map((x) => sansEspace(x.split(/[?#]/)[0]));
+  if (a === b) return "";
+  return a.startsWith(`${b}/`) ? "retour" : "empile";
 }
 
 // ------------------------------------------------------------------ navigateur
@@ -66,7 +76,7 @@ const calme = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches || document.getElementById("app")?.dataset.motion === "reduced";
 
 let dernier = { el: null, t: 0 };
-let indexOnglet = null;
+let place = null; // onglet actif de la page d'avant : { centre, largeur }
 let observateur = null;
 let mini = false;
 let initial = true;
@@ -78,19 +88,16 @@ function aAnimer() {
   return phone() && !initial;
 }
 
-/** Pastille de la barre : du onglet `a` au onglet `b`, en ressort (compositeur seulement). */
-function deplacerPastille(a, b) {
-  const pill = $(".pill", tabbar());
-  if (!pill?.animate || a === b || calme()) return;
-  const { images, duree } = ressort(a, b);
-  pill.animate(images, { duration: duree, easing: "linear" });
-  ongletN(b)?.querySelector(".ico")?.animate?.(
+/** Pastille de la barre : de sa place d'avant à l'onglet actif, en ressort (compositeur seulement). */
+function deplacerPastille(onglet, avant, apres) {
+  if (avant.centre === apres.centre || calme()) return;
+  const { images, duree } = ressort(avant.centre - apres.centre, avant.largeur, apres.largeur);
+  onglet.animate(images, { duration: duree, easing: "linear", pseudoElement: "::before" });
+  $(".ico", onglet)?.animate(
     [{ transform: "scale(1)" }, { transform: "scale(1.15)", offset: 0.35 }, { transform: "scale(1)" }],
     { duration: 340, easing: "cubic-bezier(0.3, 0.7, 0.4, 1)" },
   );
 }
-
-const ongletN = (i) => tabbar()?.querySelectorAll(".tab")[i];
 
 /** Pastille d'espace : capsule → rond (clip-path, sans largeur animée), à l'inverse au retour. */
 function replierPastille(nav, replie) {
@@ -149,7 +156,7 @@ function replierBarre(replie) {
       : [{ clipPath: rond, opacity: 0, offset: 0, ...vis }, { clipPath: mi, opacity: 1, offset: 0.35, ...vis }, { clipPath: plein, opacity: 1, offset: 1, ...vis }],
     o,
   );
-  for (const e of bar.querySelectorAll(".tab, .pill")) {
+  for (const e of bar.querySelectorAll(".tab")) {
     e.animate(
       replie
         ? [{ opacity: 1, offset: 0 }, { opacity: 0, offset: 0.4 }, { opacity: 0, offset: 1 }]
@@ -194,11 +201,12 @@ export function initVerre() {
   observateur?.disconnect();
   observateur = null;
   mini = false;
-  const bar = tabbar();
-  const tabs = bar ? [...bar.querySelectorAll(".tab")] : [];
-  const courant = tabs.findIndex((t) => t.hasAttribute("aria-current"));
-  if (aAnimer() && indexOnglet !== null && courant >= 0 && courant !== indexOnglet) deplacerPastille(indexOnglet, courant);
-  indexOnglet = courant >= 0 ? courant : indexOnglet;
+  const onglet = $(".tabbar .tab[aria-current]");
+  if (onglet && phone()) {
+    const ici = { centre: onglet.offsetLeft + onglet.offsetWidth / 2, largeur: onglet.offsetWidth };
+    if (place && !initial) deplacerPastille(onglet, place, ici);
+    place = ici;
+  }
 
   const nav = $(".mnav");
   const sentinelle = $(".mnav-s");
@@ -209,7 +217,8 @@ export function initVerre() {
       const avant = nav.hasAttribute("data-sc");
       nav.toggleAttribute("data-sc", sorti);
       if (avant !== sorti && aAnimer()) replierPastille(nav, sorti);
-      if (nav.hasAttribute("data-mini")) plierBarre(sorti);
+      // Jamais pendant une recherche : cacher le champ lui ferait perdre le clavier.
+      if (nav.hasAttribute("data-mini")) plierBarre(sorti && !$(".bar-search input:focus"));
       initial = false;
     });
     observateur.observe(sentinelle);
@@ -225,7 +234,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-mb=tab]")) plierBarre(false);
   if (e.target.closest("[data-mb=search]")) {
     const champ = $(".bar-search input");
-    if (champ) {
+    if (champ?.getClientRects().length) {
       plierBarre(false);
       setTimeout(() => champ.focus(), 0);
     } else $("[data-cmd-open]")?.click();
@@ -240,10 +249,29 @@ for (const type of ["pointerup", "pointercancel"]) document.addEventListener(typ
 // Genre de la navigation, juste avant la View Transition ; le glissement d'espace
 // (data-slide) n'appartient qu'à la requête qui l'a demandé (changement d'espace
 // à l'ordinateur) : un changement d'onglet fait dans les 800 ms qui suivent ne l'hérite pas.
-document.addEventListener("htmx:beforeTransition", () => {
+document.addEventListener("htmx:beforeTransition", (e) => {
   const racine = document.documentElement;
   const el = Date.now() - dernier.t < 3000 ? dernier.el : null;
   if (!el?.closest("form[action='/space']")) delete racine.dataset.slide;
-  if (phone()) racine.dataset.nav = genreNav(el);
+  const chemins = e.detail.pathInfo;
+  if (phone()) racine.dataset.nav = genreNav(el, location.pathname, chemins?.responsePath || chemins?.finalRequestPath || "");
   else delete racine.dataset.nav;
 });
+
+/**
+ * « < » qui fait history.back() : htmx redemande la page et la remet sans View Transition ;
+ * on l'y enveloppe. Pour ce retour-là seulement : le geste du bord de Safari anime déjà la page.
+ */
+export function retourGlisse() {
+  if (!document.startViewTransition || calme()) return;
+  document.addEventListener("htmx:historyCacheMiss", (e) => {
+    const { xhr } = e.detail;
+    const charger = xhr.onload;
+    xhr.onload = () => {
+      const racine = document.documentElement;
+      delete racine.dataset.slide;
+      racine.dataset.nav = "retour";
+      document.startViewTransition(() => charger.call(xhr));
+    };
+  }, { once: true });
+}

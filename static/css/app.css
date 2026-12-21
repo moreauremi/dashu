@@ -1195,7 +1195,28 @@ html {
   :root[data-nav="empile"]::view-transition-new(root) {
     animation: vt-dessus var(--push-t) var(--push) both;
     box-shadow: -12px 0 28px -10px rgb(0 0 0 / 0.28);
-  }}
+  }
+
+  /* Retour (« < ») : le même glissement en sens inverse, l'ancienne page au-dessus. */
+  :root[data-nav="retour"]::view-transition-old(root) {
+    z-index: 1;
+    animation: vt-dessus var(--push-t) var(--push-inv) reverse both;
+    box-shadow: -12px 0 28px -10px rgb(0 0 0 / 0.28);
+  }
+
+  :root[data-nav="retour"]::view-transition-new(root) {
+    animation: vt-dessous var(--push-t) var(--push-inv) reverse both;
+  }
+
+  /* La barre du haut des pages pas encore refaites glisse avec sa page ; une seule barre d'onglets de verre à la fois. */
+  .topbar {
+    view-transition-name: none;
+  }
+
+  ::view-transition-old(tabbar) {
+    display: none;
+  }
+}
 
 @keyframes vt-dessus {
   from {
@@ -8318,6 +8339,7 @@ ol.setup-hint {
   --chev: light-dark(#b9b6ae, #5a5a60);
   --push: cubic-bezier(0.2, 0.9, 0.1, 1);
   --push-t: 420ms;
+  --push-inv: cubic-bezier(0.9, 0, 0.8, 0.1); /* --push lue à l'envers, pour « animation-direction: reverse » */
   --morph: cubic-bezier(0.32, 0.72, 0, 1);
   --morph-t: 360ms;
   --bounce: cubic-bezier(0.34, 1.4, 0.5, 1);
@@ -8882,56 +8904,20 @@ ol.setup-hint {
   }
 
   /* Barre d'onglets : capsule flottante de verre, pastille en ressort sous
-     l'onglet actif (verre.js l'anime d'un onglet à l'autre ; ici, sa place
-     finale). Le changement d'onglet lui-même est instantané. */
+     l'onglet actif (son ::before, derrière les icônes ; verre.js l'anime d'un
+     onglet à l'autre). Chaque onglet a la largeur de son libellé plus une part
+     égale du reste. Le changement d'onglet lui-même est instantané. */
   .tabbar {
-    --n: 5;
     position: fixed;
     inset: auto max(21px, calc(env(safe-area-inset-right, 0px) / var(--zoom, 1))) max(10px, calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 13px))
       max(21px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
     z-index: 20;
-    display: grid;
-    grid-auto-columns: minmax(0, 1fr);
-    grid-auto-flow: column;
+    display: flex;
     height: 60px;
     padding: 3px;
     border-radius: 30px;
     view-transition-name: tabbar;
   }
-
-  .tabbar[data-n="2"] { --n: 2; }
-  .tabbar[data-n="3"] { --n: 3; }
-  .tabbar[data-n="4"] { --n: 4; }
-
-  .pill {
-    position: absolute;
-    inset: 3px auto 3px 3px;
-    width: calc((100% - 6px) / var(--n));
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .pill i {
-    position: absolute;
-    inset: 0;
-    border-radius: 999px;
-    background: var(--pill);
-    box-shadow: inset 0 0.5px 0 var(--glass-hi);
-    transition: transform 400ms var(--bounce);
-  }
-
-  .tabbar.press .pill i {
-    transform: scale(1.12);
-  }
-
-  .tabbar:has(.tab[aria-current]) .pill {
-    opacity: 1;
-  }
-
-  .tabbar:has(.tab:nth-child(2)[aria-current]) .pill { transform: translateX(100%); }
-  .tabbar:has(.tab:nth-child(3)[aria-current]) .pill { transform: translateX(200%); }
-  .tabbar:has(.tab:nth-child(4)[aria-current]) .pill { transform: translateX(300%); }
-  .tabbar:has(.tab:nth-child(5)[aria-current]) .pill { transform: translateX(400%); }
 
   .tab {
     position: relative;
@@ -8940,13 +8926,14 @@ ol.setup-hint {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    min-width: 0;
-    padding: 0;
+    min-width: 44px;
+    padding: 0 3px;
     border: 0;
     border-radius: 999px;
     background: transparent;
     color: var(--text);
     font: 600 11px/13px var(--font-sys);
+    flex: 1 1 auto;
     text-decoration: none;
   }
 
@@ -8978,6 +8965,21 @@ ol.setup-hint {
      loupe. La capsule se resserre vers le rond de gauche (verre.js). */
   .tabbar.mini {
     opacity: 0;
+  .tab[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 999px;
+    background: var(--pill);
+    box-shadow: inset 0 0.5px 0 var(--glass-hi);
+    transition: transform 400ms var(--bounce);
+  }
+
+  .tabbar.press .tab[aria-current="page"]::before {
+    transform: scale(1.12);
+  }
+
     visibility: hidden;
     pointer-events: none;
     transition: visibility 0s 360ms;

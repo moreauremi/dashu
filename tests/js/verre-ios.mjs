@@ -1,6 +1,8 @@
 // Le verre du téléphone (lot 1 de la refonte v14), dans un vrai navigateur et contre le vrai dashu :
 //  - un changement d'onglet n'a ni glissement ni animation de page, même juste après un changement d'espace (data-slide) ;
-//  - une page ouverte par un lien est « empilée » (elle glisse), le retour d'onglet ne l'est pas ;
+//  - une page ouverte par un lien est « empilée » (elle glisse), « < » glisse en sens inverse, le « précédent » du
+//    navigateur (le geste de Safari, déjà animé) non ;
+//  - la pastille est derrière l'onglet actif, aucun libellé de la barre n'est coupé ;
 //  - la pastille d'espace et la barre se replient quand la page a défilé (une sentinelle, aucun écouteur de défilement) ;
 //  - tous les champs font 16 px au moins (sinon iOS zoome en écrivant) ;
 //  - le bureau n'est pas touché (pas de verre, pas de barre flottante).
@@ -29,6 +31,13 @@ try {
   // Ce que <html> porte à chaque View Transition (lu après verre.js, qui pose data-nav).
   await tel.addInitScript(() => {
     window.__vt = [];
+    window.__vues = [];
+    const vraie = document.startViewTransition.bind(document);
+    document.startViewTransition = (f) => {
+      const v = vraie(f);
+      window.__vues.push(v);
+      return v;
+    };
     document.addEventListener("htmx:beforeTransition", () => setTimeout(() => window.__vt.push({ nav: document.documentElement.dataset.nav ?? "", slide: document.documentElement.dataset.slide ?? "" }), 0));
   });
   const p = await ouvrir(tel, "/e/perso/notes");
@@ -47,6 +56,37 @@ try {
   await p.waitForSelector(".editor-page");
   await p.waitForFunction(() => window.__vt.length >= 1);
   assert.equal((await dernier()).nav, "empile");
+
+  // ---- « < » : glissement en sens inverse, liste prête et à sa place ; « précédent » du navigateur : aucune animation de plus
+  const vues = () => p.evaluate(() => window.__vues.length);
+  await p.goto(`${s.base}/e/perso/notes`);
+  await p.evaluate(() => scrollTo(0, 300));
+  await p.waitForFunction(() => document.getElementById("app").classList.contains("mini"));
+  await p.locator(".ios-note >> nth=7").evaluate((a) => a.click());
+  await p.waitForSelector(".editor-page");
+  await p.evaluate(() => Promise.allSettled(window.__vues.map((v) => v.finished)));
+  const avant = await vues();
+  await p.tap(".editor-head > a[data-retour]");
+  await p.waitForSelector(".ios-notes");
+  assert.equal(await vues(), avant + 1, "un retour, une transition");
+  const anims = await p.evaluate(async () => {
+    await window.__vues.at(-1).ready;
+    return document.getAnimations().filter((a) => a.effect.pseudoElement?.endsWith("(root)")).map((a) => [a.effect.pseudoElement, a.animationName, a.effect.getTiming().direction]);
+  });
+  assert.deepEqual(anims.sort(), [["::view-transition-new(root)", "vt-dessous", "reverse"], ["::view-transition-old(root)", "vt-dessus", "reverse"]]);
+  assert.equal(await p.evaluate(() => scrollY), 300, "la liste retrouve son défilement");
+  await p.evaluate(() => window.__vues.at(-1).finished);
+  await p.locator(".ios-note >> nth=7").evaluate((a) => a.click());
+  await p.waitForSelector(".editor-page");
+  await p.evaluate(() => window.__vues.at(-1).finished);
+  const avant2 = await vues();
+  await p.goBack();
+  await p.waitForSelector(".ios-notes");
+  assert.equal(await vues(), avant2, "« précédent » du navigateur : pas de seconde animation");
+
+  // ---- Barre : la pastille est derrière l'icône, aucun libellé coupé
+  assert.equal(await p.evaluate(() => getComputedStyle(document.querySelector(".tab[aria-current]"), "::before").zIndex), "-1");
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll(".tabbar .lb")].filter((l) => l.scrollWidth > l.clientWidth).map((l) => l.textContent)), []);
 
   // ---- Champs : 16 px au moins (note, liste, recherche, ajout de tag)
   const petits = async (pg) =>
@@ -75,6 +115,12 @@ try {
   // Retour en haut : tout se redéplie.
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.waitForFunction(() => !document.querySelector(".mnav").hasAttribute("data-sc") && !document.getElementById("app").classList.contains("mini"), null, { timeout: 4000 });
+  // Une recherche en cours garde sa barre quand la page défile (cachée, elle perdrait le clavier).
+  await p.locator(".bar-search input").focus();
+  await p.evaluate(() => window.scrollTo(0, 600));
+  await p.waitForFunction(() => document.querySelector(".mnav").hasAttribute("data-sc"));
+  assert.equal(await p.evaluate(() => document.getElementById("app").classList.contains("mini")), false);
+  assert.ok(await p.evaluate(() => document.activeElement.matches(".bar-search input")));
   // Aucun écouteur de défilement posé par verre.js : le défilement passe par un IntersectionObserver.
   const src = await (await fetch(`${s.base}/static/js/app.js`)).text();
   assert.ok(!/verre[^]{0,4000}addEventListener\(["']scroll/.test(src.split("function initVerre")[1] ?? ""), "pas d'écouteur de défilement dans initVerre");

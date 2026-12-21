@@ -1,6 +1,6 @@
 import { tirerDeclenche, tirerPas } from "./tirer.js";
 import { urlPrechargeable } from "./precharge.js";
-import { initVerre } from "./verre.js";
+import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
 // Comportements communs à toutes les pages de dashu.
 //
@@ -223,11 +223,13 @@ import { initVerre } from "./verre.js";
   // thème imposé par les réglages, sinon dans celui du système (les deux
   // balises theme-color de base.html, une par thème).
   const BAR_COLOR = { light: "#f3f1ec", dark: "#131312" };
+  const BAR_COLOR_VERRE = { light: "#efede8", dark: "#000000" }; // téléphone, en-tête de verre : --bg
 
   function syncThemeColor() {
-    const forced = BAR_COLOR[document.documentElement.dataset.theme];
+    const couleurs = $(".mnav") && matchMedia(PHONE).matches ? BAR_COLOR_VERRE : BAR_COLOR;
+    const forced = couleurs[document.documentElement.dataset.theme];
     $$('meta[name="theme-color"]').forEach((meta) => {
-      meta.content = forced || BAR_COLOR[meta.media.includes("dark") ? "dark" : "light"];
+      meta.content = forced || couleurs[meta.media.includes("dark") ? "dark" : "light"];
     });
   }
 
@@ -1363,7 +1365,6 @@ import { initVerre } from "./verre.js";
   // que le glissé du bord d'iOS (qui fait « précédent »), et la liste retrouve
   // son défilement. Sinon (page ouverte par un lien, rechargée), c'est le lien.
   let quittee = null; // la page que la dernière navigation de htmx a quittée
-  const sansEspace = (chemin) => chemin.replace(/^\/e\/[a-z0-9-]+(?=\/|$)/, "") || "/";
   document.addEventListener("htmx:beforeRequest", (event) => {
     if (event.detail.boosted) quittee = sansEspace(location.pathname) + location.search;
   });
@@ -1380,9 +1381,7 @@ import { initVerre } from "./verre.js";
       // En capture : htmx suivrait sinon le lien avant nous.
       event.preventDefault();
       event.stopImmediatePropagation();
-      try {
-        sessionStorage.setItem(RETURNING, "1");
-      } catch {}
+      retourGlisse();
       window.history.back(); // « history » est une fonction de la barre de commandes, plus haut
     },
     true,
@@ -1708,8 +1707,10 @@ import { initVerre } from "./verre.js";
     }
   }
 
+  const lastScroll = () => readScrolls()[location.pathname + location.search];
+
   function restoreScroll() {
-    const y = readScrolls()[location.pathname + location.search];
+    const y = lastScroll();
     if (y > 0) requestAnimationFrame(() => scrollTo(0, y));
   }
 
@@ -1743,7 +1744,12 @@ import { initVerre } from "./verre.js";
     }
     restoreScroll();
   });
-  document.addEventListener("htmx:historyRestore", restoreScroll);
+  // Tout de suite, sans attendre une image : le glissement du retour (retourGlisse, verre.js)
+  // photographie la page dès la fin de cet événement.
+  document.addEventListener("htmx:historyRestore", () => {
+    const y = lastScroll();
+    if (y !== undefined) scrollTo(0, y);
+  });
 
   // Fenêtre « Ranger » (#picker, layout.html) : un bouton data-picker l'ouvre
   // (popovertarget) et y charge les choix de son élément (hx-get). Ses choix
