@@ -8359,6 +8359,9 @@ ol.setup-hint {
     z-index: 31;
     width: min(280px, calc(86vw / var(--zoom, 1)));
     padding-left: max(12px, calc(env(safe-area-inset-left, 0px) / var(--zoom, 1)));
+    /* Sous la barre d'état et au-dessus de la barre d'accueil de l'iPhone. */
+    padding-top: calc(16px + env(safe-area-inset-top, 0px) / var(--zoom, 1));
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
     translate: -100% 0;
     visibility: hidden;
     transition: translate var(--enter) var(--ease), visibility var(--enter);
@@ -10997,7 +11000,9 @@ ol.month-grid {
 .annuaire-inviter select { min-height: 44px; width: 170px; min-width: 0; }
 @media (max-width: 560px) {
   .annuaire-inviter { flex: 1 1 100%; }
-  .annuaire-inviter select { flex: 1 1 auto; width: auto; }}
+  .annuaire-inviter select { flex: 1 1 auto; width: auto; }
+  /* Le champ de recherche prend toute la largeur, le bouton dessous. */
+  .annuaire-recherche .field, .annuaire-recherche .btn { flex-basis: 100%; }}
 .annuaire-pages { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
 
 /* Module payant que le compte n'a pas (src/abonnement.rs) : grisé, non
