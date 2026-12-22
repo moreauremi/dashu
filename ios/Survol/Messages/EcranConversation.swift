@@ -91,7 +91,11 @@ struct EcranConversation: View {
                 if phase != .active { messages.ecrireLeFichier() }
             }
             .onChange(of: modele.partie) { if modele.partie { fermer() } }
-            .onChange(of: modele.derniereLigne) { avant, _ in if avant != nil { arrive() } }
+            // Mes envois et ce qui arrive se suivent à part : un envoi en échec, toujours au bas du fil, ne cache rien.
+            .onChange(of: modele.attente.last?.key) { _, envoi in if envoi != nil { descendre() } }
+            .onChange(of: modele.fil?.messages.last?.id) { avant, dernier in
+                if let avant, let dernier, dernier > avant { arrive() }
+            }
     }
 
     /// Mes envois que le serveur a refusés.
@@ -160,10 +164,10 @@ struct EcranConversation: View {
 
     private func arrive() {
         guard let dernier = modele.fil?.messages.last else { return }
-        let mien = !modele.attente.isEmpty || dernier.author?.id == modele.moi
-        if enBas || mien {
+        let mien = dernier.author?.id == modele.moi
+        if enBas {
             descendre()
-        } else {
+        } else if !mien {
             withAnimation(mouvement) { nouveaux = true }
         }
         if !mien, dernier.event == nil {

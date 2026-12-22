@@ -47,8 +47,6 @@ final class ModeleConversation {
     private var client: ClientAPI { messages.session.client }
     var moi: Int { messages.espaces.moi?.id ?? 0 }
     var attente: [EnvoiMessage] { messages.envois.filter { $0.conversation == id } }
-    /// La dernière ligne du fil, mes envois compris.
-    var derniereLigne: String? { attente.last.map { "\(moi)-\($0.key)" } ?? fil?.messages.last?.ligne }
 
     /// L'écran s'en va : le fil reste sous la main, le brouillon est écrit.
     func ranger() {
