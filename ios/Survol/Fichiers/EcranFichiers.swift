@@ -9,6 +9,8 @@ struct EcranFichiers: View {
 
     @State private var modele: ModeleFichiers
     @State private var choisi: String?
+    /// L'espace où l'on est déjà ne se choisit pas une seconde fois ; ensuite, la personne mène.
+    @State private var amorce = false
     @Namespace private var espaceDeNoms
     @Environment(\.teinte) private var teinte
 
@@ -37,6 +39,11 @@ struct EcranFichiers: View {
             .id(choisi)
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: espaces.ouverts.map(\.slug), initial: true) { _, ouverts in
+            guard !amorce, !ouverts.isEmpty else { return }
+            amorce = true
+            if ouverts.count == 1 { choisi = ouverts[0] } else if espaces.slug != EspaceActif.ensemble { choisi = espaces.slug }
+        }
         .apercu($modele.apercu, depuis: espaceDeNoms, session: session, espaces: espaces) { modele.converti($0) }
         .sheet(item: $modele.presentation) { presentation in
             switch presentation {
