@@ -84,6 +84,7 @@ struct RaccourcisSurvol: AppShortcutsProvider {
             intent: DireLeProchainCours(),
             phrases: [
                 "Qu’est-ce que j’ai ensuite dans \(.applicationName)",
+                "Mon programme dans \(.applicationName)",
                 "Quel est mon prochain cours dans \(.applicationName)",
                 "Mon prochain cours dans \(.applicationName)",
             ],

@@ -17,12 +17,22 @@ func evenement(_ titre: String, _ debut: String, _ fin: String, lieu: String = "
     }
 
     @Test func phraseSelonLeMoment() {
-        #expect(phrase("2027-01-11T08:00:00+01:00") == "Maths, aujourd’hui à 10:15 (B204).")
-        #expect(phrase("2027-01-10T23:59:00+01:00") == "Maths, demain à 10:15 (B204).")
-        #expect(phrase("2027-01-07T08:00:00+01:00") == "Maths, lundi à 10:15 (B204).")
-        #expect(phrase("2027-01-04T08:00:00+01:00") == "Maths, lundi 11/01 à 10:15 (B204).")
-        #expect(phrase("2027-01-11T10:15:00+01:00") == "Maths, en ce moment, jusqu’à 12:00 (B204).")
+        #expect(phrase("2027-01-11T08:00:00+01:00") == "Maths, aujourd’hui à 10 h 15 (B204).")
+        #expect(phrase("2027-01-10T23:59:00+01:00") == "Maths, demain à 10 h 15 (B204).")
+        #expect(phrase("2027-01-07T08:00:00+01:00") == "Maths, lundi à 10 h 15 (B204).")
+        #expect(phrase("2027-01-04T08:00:00+01:00") == "Maths, lundi 11/01 à 10 h 15 (B204).")
+        #expect(phrase("2027-01-11T10:15:00+01:00") == "Maths, jusqu’à 12 h. Rien d’autre de prévu cette semaine.")
         #expect(phrase("2027-01-11T12:00:00+01:00") == "Rien à heure fixe dans les deux prochaines semaines.")
+    }
+
+    @Test func pendantUnEvenementSiriDitAussiLaSuite() {
+        let pendant = "2027-01-11T11:00:00+01:00"
+        let club = evenement("Club", "2027-01-11T17:30:00+01:00", "2027-01-11T19:00:00+01:00", lieu: "")
+        let anglais = evenement("Anglais", "2027-01-12T09:00:00+01:00", "2027-01-12T10:00:00+01:00", lieu: "A102")
+        let loin = evenement("Examen", "2027-01-18T09:00:00+01:00", "2027-01-18T10:00:00+01:00", lieu: "")
+        #expect(phrase(pendant, [anglais, club, maths]) == "Maths, jusqu’à 12 h. Ensuite : Club, aujourd’hui à 17 h 30.")
+        #expect(phrase(pendant, [maths, anglais]) == "Maths, jusqu’à 12 h. Ensuite : Anglais, demain à 9 h (A102).")
+        #expect(phrase(pendant, [maths, loin]) == "Maths, jusqu’à 12 h. Rien d’autre de prévu cette semaine.", "dans sept jours")
     }
 
     @Test func lesGrillesCouvrentDeuxSemaines() {
