@@ -80,6 +80,8 @@ final class ModeleCorbeille {
         withAnimation(.snappy) { elements.removeAll { $0.cle == element.cle } }
         do {
             let _: Vide = try await session.client.ecrire(.post, "/trash/\(element.kind)/\(element.id)/restore", Vide())
+            // La copie de l'iPhone le montrerait encore à la prochaine ouverture.
+            Cache(dossier: session.client.dossierDuCache).supprimer(cle: "/trash")
             avis = Avis(texte: "« \(element.nom) » est de retour dans « \(element.origin) »")
         } catch {
             session.noter(error)
