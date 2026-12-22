@@ -261,7 +261,8 @@ final class EnvoisEnCours {
             } else {
                 journal.noterFichier(fichier.id, pour: t.envoi)
                 t.envoi.fichier = fichier.id
-                arrivees.append(t.envoi)
+                // Retirée pendant la dernière réponse : le fichier est au serveur, mais la note n'en veut plus.
+                if transferts.contains(where: { $0.id == t.id }) { arrivees.append(t.envoi) }
             }
             t.envoye = t.envoi.taille
             t.etat = .termine

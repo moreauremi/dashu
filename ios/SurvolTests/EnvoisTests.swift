@@ -104,6 +104,25 @@ struct EnvoisTests {
         #expect(envois.photos(de: 7).map(\.etat) == [.enRoute])
     }
 
+    /// Le serveur répond, mais seulement une fois la photo retirée.
+    @Test func unePhotoRetireePendantLaDerniereReponseNeRevientPas() async throws {
+        let porte = Barriere()
+        let envois = try file(Retenu(porte: porte))
+        var recus = 0
+        envois.termine = { _ in recus += 1 }
+        envois.ouvrir(compte: 1)
+        let envoi = try #require(envois.ajouter([try photo()], dans: lieu, stockage: nil, place: place).first)
+        for _ in 0..<500 { if await porte.atteinte { break }; try await Task.sleep(for: .milliseconds(10)) }
+        envois.retirer(envoi.id)
+        await porte.ouvrir()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(envois.photos(de: 7).isEmpty)
+        #expect(recus <= 1)
+        let apres = try file(Refuse(code: nil))
+        apres.ouvrir(compte: 1)
+        #expect(apres.photos(de: 7).isEmpty)
+    }
+
     /// Dernière réponse perdue, serveur sans mémoire : ni l'app ni son prochain lancement ne renvoient ; « Réessayer », si.
     @Test func unFichierPeutEtreArriveNeRepartQueSurDemande() async throws {
         let compteur = Compteur()
@@ -144,6 +163,35 @@ private struct FinPerdue: Transport {
         let reponse = try await essai.envoyer(r)
         if r.httpMethod == "POST", r.url?.path().hasSuffix("/files/uploads") == true { await compteur.ouvrir() }
         if r.httpMethod == "PUT", await compteur.perdre() { throw URLError(.networkConnectionLost) }
+        return reponse
+    }
+}
+
+/// Retient la réponse au dernier morceau, et la rend même à une demande annulée.
+private actor Barriere {
+    private(set) var atteinte = false
+    private var ouverte = false
+    private var attente: CheckedContinuation<Void, Never>?
+
+    func passer() async {
+        atteinte = true
+        if !ouverte { await withCheckedContinuation { attente = $0 } }
+    }
+
+    func ouvrir() {
+        ouverte = true
+        attente?.resume()
+        attente = nil
+    }
+}
+
+private struct Retenu: Transport {
+    let porte: Barriere
+    let essai = TransportEssai()
+
+    func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let reponse = try await essai.envoyer(r)
+        if r.httpMethod == "PUT" { await porte.passer() }
         return reponse
     }
 }
