@@ -136,6 +136,12 @@ final class ModeleNotes {
         }
     }
 
+    /// Les notes écrites sans réseau partent aussi sans ouvrir Notes ni l'Accueil (`RacineView`).
+    static func envoyerLesNouvelles(_ session: Session, _ espaces: EspaceActif) async {
+        guard let compte = espaces.moi?.id else { return }
+        do { try await Brouillons.deLApp.envoyerLesNouvelles(client: session.client, compte: compte) } catch { session.noter(error) }
+    }
+
     /// Ce qui attendait le réseau part, puis on dit ce qui est devenu une copie.
     func envoyerLesBrouillons() async {
         guard let compte = espaces.moi?.id else { return }

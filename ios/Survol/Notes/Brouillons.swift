@@ -82,7 +82,18 @@ struct Brouillons: Sendable {
     /// Envoie ce qui attend, sauf la note ouverte dans l'éditeur, qui s'en charge. Rend les titres des copies créées.
     /// Un échec laisse le fichier : on recommence au prochain réveil.
     func envoyer(client: ClientAPI, compte: Int, sauf ouverte: Int? = nil) async throws -> [String] {
+        try await envoyerLesNouvelles(client: client, compte: compte)
         var copies: [String] = []
+        for (fichier, brouillon) in tous where brouillon.compte == compte && brouillon.cle == nil && (brouillon.note != ouverte || brouillon.revision == nil) {
+            if let copie = try await envoyer(brouillon, client) { copies.append(copie) }
+            // Un brouillon plus récent a pu prendre sa place pendant l'envoi.
+            if Self.lire(fichier) == brouillon { try? FileManager.default.removeItem(at: fichier) }
+        }
+        return copies
+    }
+
+    /// Les notes jamais créées, seules : `RacineView` les envoie de n'importe quel écran, sans savoir quelle note est ouverte.
+    func envoyerLesNouvelles(client: ClientAPI, compte: Int) async throws {
         for (fichier, brouillon) in tous where brouillon.compte == compte {
             guard let cle = brouillon.cle, await Self.reserver(cle) else { continue }
             var panne: (any Error)?
@@ -97,12 +108,6 @@ struct Brouillons: Sendable {
             await Self.rendre(cle)
             if let panne { throw panne }
         }
-        for (fichier, brouillon) in tous where brouillon.compte == compte && brouillon.cle == nil && (brouillon.note != ouverte || brouillon.revision == nil) {
-            if let copie = try await envoyer(brouillon, client) { copies.append(copie) }
-            // Un brouillon plus récent a pu prendre sa place pendant l'envoi.
-            if Self.lire(fichier) == brouillon { try? FileManager.default.removeItem(at: fichier) }
-        }
-        return copies
     }
 
     private func envoyer(_ brouillon: Brouillon, _ client: ClientAPI) async throws -> String? {
