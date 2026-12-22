@@ -8,5 +8,10 @@
 	<string>Survol utilise l’appareil photo seulement quand tu choisis « Prendre une photo », pour envoyer cette photo dans tes fichiers. Rien n’est enregistré dans Photos.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>fond</string>
+	</dict>
 </dict>
 </plist>
