@@ -40,6 +40,23 @@ import Testing
         #expect(extrait.tachesDuJour(a: instant("2027-01-12T08:00:00+01:00")).map(\.id) == [1, 2])
     }
 
+    @Test func sousLEvenementMontre() {
+        func suite(_ s: String) -> [String] {
+            switch extrait.suite(a: instant(s)) {
+            case .evenement(let e): [e.title]
+            case .taches(let taches): taches.map(\.title)
+            case .rien: []
+            }
+        }
+        #expect(suite("2027-01-11T08:00:00+01:00") == ["Club"], "Maths est déjà montré")
+        #expect(suite("2027-01-11T11:00:00+01:00") == ["Club"], "pendant Maths")
+        #expect(suite("2027-01-11T18:30:00+01:00") == ["Retard"], "Anglais est demain : les tâches du jour")
+        #expect(suite("2027-01-12T08:30:00+01:00") == ["Retard", "Demain"])
+        var sansTache = extrait
+        sansTache.taches = []
+        #expect(sansTache.suite(a: instant("2027-01-11T18:30:00+01:00")) == .rien)
+    }
+
     @Test func lesInstantsVontJusquaLaFinDeLExtrait() {
         let depart = instant("2027-01-11T11:00:00+01:00")
         let instants = extrait.instants(depuis: depart)

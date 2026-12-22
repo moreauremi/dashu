@@ -45,6 +45,24 @@ public struct ExtraitWidget: Codable, Sendable, Hashable {
         Agenda.prochainCours(parmi: evenements, maintenant: date)
     }
 
+    /// Sous l'événement montré, dans le widget moyen.
+    public enum Suite: Equatable, Sendable {
+        case evenement(Evenement)
+        /// Deux au plus.
+        case taches([Tache])
+        case rien
+    }
+
+    /// Le prochain événement d'aujourd'hui qui n'est pas déjà montré, sinon les tâches du jour.
+    public func suite(a date: Date) -> Suite {
+        let jour = Paris.jour(date)
+        let montre = prochainCours(a: date)?.evenement
+        let restants = evenements.filter { $0 != montre && $0.start.jour == jour }
+        if let suivant = Agenda.pointCours(parmi: restants, maintenant: date).suivant { return .evenement(suivant) }
+        let taches = tachesDuJour(a: date)
+        return taches.isEmpty ? .rien : .taches(Array(taches.prefix(2)))
+    }
+
     /// Le reste de la journée : la journée entière d'abord, puis ce qui n'est pas fini.
     public func agendaDuJour(a date: Date) -> [Evenement] {
         let jour = Paris.jour(date)

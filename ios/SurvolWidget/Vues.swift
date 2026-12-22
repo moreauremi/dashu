@@ -46,6 +46,25 @@ struct VueProchainCours: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .privacySensitive(!extrait.discret)
             .accessibilityElement(children: .combine)
+        case .systemMedium:
+            Entete(titre: titre) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        BarreEspace(couleur: extrait.couleurs[cours.space])
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(cours.title).font(.headline)
+                            Text(verbatim: cours.location.isEmpty ? quand : "\(quand) · \(cours.location)").font(.subheadline)
+                        }
+                        .minimumScaleFactor(0.8)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    Divider()
+                    suite(extrait)
+                }
+                .lineLimit(1)
+                .privacySensitive()
+            }
         default:
             Entete(titre: titre) {
                 HStack(alignment: .top, spacing: 8) {
@@ -64,6 +83,31 @@ struct VueProchainCours: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    @ViewBuilder
+    private func suite(_ extrait: ExtraitWidget) -> some View {
+        Group {
+            switch extrait.suite(a: moment.date) {
+            case .evenement(let suivant):
+                HStack(spacing: 8) {
+                    BarreEspace(couleur: extrait.couleurs[suivant.space])
+                    Text(verbatim: "\(suivant.start.heure) \(suivant.title)")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text(verbatim: "Puis à \(suivant.start.heure), \(suivant.title)"))
+            case .taches(let taches):
+                Link(destination: URL(string: "survol-widget://taches")!) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(taches) { Label($0.title, systemImage: "circle") }
+                    }
+                }
+            case .rien:
+                Text("Rien d’autre aujourd’hui").foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
     }
 }
 
