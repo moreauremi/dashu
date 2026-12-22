@@ -41,6 +41,15 @@ struct PontTests {
         #expect(LienNote(try #require(URL(string: adresse)), serveur: Self.serveur) == nil)
     }
 
+    /// Un lien d'autorisation glissé dans une note, même écrit autrement.
+    @Test(arguments: [
+        "/app/connexion?defi=x", "https://app.survol.dev/app/notes/1", "http://app.survol.dev/app/connexion",
+        "https://APP.survol.dev/oauth/authorize", "/%61pp/connexion", "//app.survol.dev/oauth/authorize",
+    ])
+    func liensDAutorisationRefuses(_ adresse: String) throws {
+        #expect(LienNote(try #require(URL(string: adresse)), serveur: Self.serveur) == nil)
+    }
+
     @Test func liensOuverts() throws {
         func lien(_ adresse: String) throws -> LienNote? { LienNote(try #require(URL(string: adresse)), serveur: Self.serveur) }
         #expect(try lien("/notes/12") == .note(12))
@@ -75,6 +84,16 @@ struct BlocsMarkdownTests {
         ])
     }
 
+    @Test func tableauPiege() throws {
+        let colonnes = 3000
+        let markdown = String(repeating: "| a ", count: colonnes) + "|\n" + String(repeating: "|---", count: colonnes) + "|\n"
+        guard case .ligne(let cellules, _) = try #require(BlocNote.lire(markdown).first).genre else {
+            Issue.record("pas un tableau")
+            return
+        }
+        #expect(cellules.count == BlocNote.colonnesMax)
+    }
+
     /// Exigence 12 : ni HTML, ni image distante.
     @Test func texteHostile() {
         let blocs = lire("<script>alert(1)</script>\n\navant <b onclick=x>gras</b>\n\n![suivi](https://pirate.example/p.png)")
@@ -96,14 +115,19 @@ struct BrouillonALaReouvertureTests {
     private let ecrit = Brouillon(compte: 1, note: 1, espace: "ecole", titre: "Cours", md: "écrit dans le tunnel", revision: 4)
 
     /// L'app relancée : rien en mémoire, seulement les fichiers.
-    private func rouvrir(_ transport: any Transport) async -> ModeleNote {
+    private func rouvrir(_ transport: any Transport) async -> ModeleNote { await rouvrirAvecSession(transport).note }
+
+    private func rouvrirAvecSession(_ transport: any Transport) async -> (note: ModeleNote, session: Session) {
         let session = Session(
             serveur: URL(string: "https://essai.invalid")!, transport: transport,
             coffre: CoffreMemoire(renouvellement: "essai"), cache: Cache(dossier: dossier.appending(path: "cache"))
         )
         let espaces = EspaceActif(session: session)
         await espaces.charger()
-        return ModeleNote(id: 1, titre: "Cours", espace: "ecole", epinglee: false, session: session, espaces: espaces, brouillons: brouillons) { _ in }
+        let note = ModeleNote(
+            id: 1, titre: "Cours", espace: "ecole", epinglee: false, session: session, espaces: espaces, brouillons: brouillons
+        ) { _ in }
+        return (note, session)
     }
 
     @Test func laPageQuiSOuvreNEffaceRien() async throws {
@@ -128,6 +152,28 @@ struct BrouillonALaReouvertureTests {
         #expect(brouillons.lire(note: 1)?.md == "un deux")
         note.editeur.recevoir(.confirme(titre: "Cours", md: "un deux"))
         #expect(brouillons.lire(note: 1) == nil)
+    }
+
+    @Test func unMessageEnVolNeRecreeRienApresLaDeconnexion() async {
+        let (note, session) = await rouvrirAvecSession(TransportEssai())
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un", revision: 4))
+        #expect(brouillons.lire(note: 1) != nil)
+        await session.seDeconnecter()
+        brouillons.effacerTout()
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un deux", revision: 4))
+        #expect(brouillons.tous.isEmpty)
+    }
+
+    /// `/moi` n'a pas répondu : pas d'écriture, et un texte qui ne peut pas être gardé se dit.
+    @Test func sansCompteConnuRienNEstPromis() async {
+        let note = await rouvrir(SansReseau())
+        #expect(!note.peutModifier)
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un", revision: 4))
+        #expect(brouillons.tous.isEmpty)
+        guard case .message = note.annonce else {
+            Issue.record("l'échec n'est pas dit")
+            return
+        }
     }
 
     @Test func sansReseauLAncienTexteEstMisDeCote() async throws {
@@ -210,8 +256,28 @@ struct BrouillonsTests {
         #expect(brouillons.tous.count == 2)
     }
 
+    @Test func lEssaiASonPropreDossier() {
+        #expect(Brouillons.pour(essai: true).dossier != Brouillons.pour(essai: false).dossier)
+    }
+
     @Test func titreDeCopieBorne() {
         #expect(Brouillons.titreDeCopie(String(repeating: "a", count: 300)).count == 200)
         #expect(Brouillons.titreDeCopie("") == "Sans titre (copie de l’iPhone)")
+    }
+}
+
+@Suite(.serialized)
+struct PartageTests {
+    @Test func lExportSEfface() throws {
+        let fichier = try Partage.ecrire(titre: "../../Library/cours : VLAN", md: "texte")
+        #expect(fichier.pathComponents.dropLast() == Partage.dossier.pathComponents[...])
+        #expect(try String(contentsOf: fichier, encoding: .utf8) == "texte")
+        Partage.effacer()
+        #expect(!FileManager.default.fileExists(atPath: Partage.dossier.path(percentEncoded: false)))
+    }
+
+    @Test func unTitreVideDonneUnNom() throws {
+        #expect(try Partage.ecrire(titre: " .. ", md: "").lastPathComponent == "Note.md")
+        Partage.effacer()
     }
 }

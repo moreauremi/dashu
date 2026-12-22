@@ -18,7 +18,13 @@ struct Brouillon: Codable, Equatable, Sendable {
 struct Brouillons: Sendable {
     let dossier: URL
 
-    static let deLApp = Brouillons(dossier: .applicationSupportDirectory.appending(path: "brouillons"))
+    static let deLApp = pour(essai: ModeEssai.actif)
+
+    /// À part en mode d'essai : un vrai brouillon ne doit pas partir vers le faux serveur.
+    static func pour(essai: Bool) -> Brouillons {
+        let racine = essai ? URL.temporaryDirectory : URL.applicationSupportDirectory
+        return Brouillons(dossier: racine.appending(path: "brouillons"))
+    }
 
     func garder(_ brouillon: Brouillon) throws {
         let fichiers = FileManager.default
