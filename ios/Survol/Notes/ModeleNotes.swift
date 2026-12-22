@@ -11,10 +11,10 @@ final class ModeleNotes {
     /// Rien n'est encore arrivé : des lignes grises, jamais une roue seule.
     private(set) var charge = true
     private(set) var erreur: String?
-    var annonce: String?
+    var avis: Avis?
     var recherche = ""
-    /// La note qu'on vient de supprimer, le temps d'« Annuler ».
-    private(set) var supprimee: Int?
+    /// Une suppression en route : la ligne disparaît tout de suite, et revient si le serveur refuse.
+    private var supprimee: Int?
     private(set) var ouverte: ModeleNote?
 
     @ObservationIgnored let session: Session
@@ -66,7 +66,7 @@ final class ModeleNotes {
         guard let compte = espaces.moi?.id else { return }
         do {
             let copies = try await brouillons.envoyer(client: session.client, compte: compte, sauf: ouverte?.id)
-            if let copie = copies.first { annonce = "Un texte écrit hors connexion est gardé dans « \(copie) »." }
+            if let copie = copies.first { avis = Avis(texte: "Un texte écrit hors connexion est gardé dans « \(copie) ».") }
         } catch { session.noter(error) }
     }
 
@@ -127,8 +127,7 @@ final class ModeleNotes {
                 return
             }
         } catch {
-            session.noter(error)
-            annonce = (error as? ErreurSurvol)?.phrase
+            dire(error)
         }
     }
 
@@ -162,25 +161,22 @@ final class ModeleNotes {
             try await session.client.supprimer("/notes/\(id)")
             brouillons.oublier(note: id)
             notes.removeAll { $0.id == id }
-        } catch {
-            supprimee = nil
-            dire(error)
-        }
+            avis = Avis(texte: "Note supprimée", action: Avis.Action(titre: "Annuler") { [weak self] in
+                Task { await self?.restaurer(id) }
+            })
+        } catch { dire(error) }
+        supprimee = nil
     }
 
-    func annulerLaSuppression() async {
-        guard let id = supprimee else { return }
-        supprimee = nil
+    private func restaurer(_ id: Int) async {
         do {
             let _: Vide = try await session.client.ecrire(.post, "/trash/note/\(id)/restore", Vide())
             await charger()
         } catch { dire(error) }
     }
 
-    func oublierLaSuppression() { supprimee = nil }
-
     private func dire(_ erreur: any Error) {
         session.noter(erreur)
-        annonce = (erreur as? ErreurSurvol)?.phrase ?? "Ça n’a pas marché. Réessaie."
+        avis = Avis(texte: (erreur as? ErreurSurvol)?.phrase ?? "Ça n’a pas marché. Réessaie.", sorte: .echec)
     }
 }

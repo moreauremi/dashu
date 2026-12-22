@@ -1,6 +1,5 @@
 import SurvolKit
 import SwiftUI
-import UIKit
 
 /// Les notes : la liste, puis la note. Une pile sur un écran étroit, deux colonnes sur un iPhone Duo ouvert.
 struct EcranNotes: View {
@@ -20,13 +19,8 @@ struct EcranNotes: View {
         NavigationSplitView {
             liste
                 .navigationTitle("Notes")
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Nouvelle note", systemImage: "square.and.pencil") { nouvelle = true }
-                            .disabled(espaces.lectureSeule || modele.horsLigne)
-                    }
-                }
                 .choixEspace(espaces)
+                .toolbar(removing: .sidebarToggle)
         } detail: {
             if let ouverte = modele.ouverte {
                 EcranNote(note: ouverte, espaces: espaces, reveils: session.reveils) { await modele.supprimer(ouverte.id) }
@@ -35,6 +29,9 @@ struct EcranNotes: View {
                 ContentUnavailableView("Choisis une note", systemImage: "note.text")
             }
         }
+        .navigationSplitViewStyle(.balanced)
+        .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
+        .animation(.default, value: modele.avis?.id)
         .alert("Nouvelle note", isPresented: $nouvelle) {
             TextField("Titre", text: $titre)
             Button("Annuler", role: .cancel) { titre = "" }
@@ -44,10 +41,6 @@ struct EcranNotes: View {
                 Task { await modele.creer(choisi.isEmpty ? "Nouvelle note" : choisi) }
             }
         }
-        .alert(
-            modele.annonce ?? "",
-            isPresented: Binding(get: { modele.annonce != nil }, set: { if !$0 { modele.annonce = nil } })
-        ) { Button("OK") {} }
         .task(id: Demande(espace: espaces.slug, recherche: modele.recherche, reveils: session.reveils)) {
             // La frappe d'une recherche : une demande quand elle s'arrête.
             if !modele.recherche.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
@@ -83,12 +76,10 @@ struct EcranNotes: View {
         .searchToolbarBehavior(.minimize)
         .overlay { vide }
         .safeAreaInset(edge: .top) { if modele.horsLigne { BandeauHorsLigne().padding(.top, 4) } }
-        .safeAreaInset(edge: .bottom) { if modele.supprimee != nil { annulation } }
-        .task(id: modele.supprimee) {
-            guard modele.supprimee != nil else { return }
-            AccessibilityNotification.Announcement("Note supprimée. Annuler disponible.").post()
-            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 10 : 5))
-            if !Task.isCancelled { modele.oublierLaSuppression() }
+        .overlay(alignment: .bottomTrailing) {
+            if !espaces.lectureSeule, !modele.horsLigne {
+                BoutonPlus(titre: "Nouvelle note") { nouvelle = true }.padding()
+            }
         }
     }
 
@@ -142,18 +133,6 @@ struct EcranNotes: View {
                 }
             }
         }
-    }
-
-    private var annulation: some View {
-        HStack(spacing: 16) {
-            Text("Note supprimée")
-            Button("Annuler") { Task { await modele.annulerLaSuppression() } }
-                .fontWeight(.semibold)
-                .frame(minHeight: 44)
-        }
-        .padding(.horizontal, 20)
-        .glassEffect(.regular, in: .capsule)
-        .padding(.bottom, 8)
     }
 }
 
