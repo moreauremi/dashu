@@ -4,6 +4,22 @@
 {#- [data-dash] porte le mode édition (classe .editing, posée par
     frontend/js/dashboard.js) : la grille, rechargée après un ajout, le garde. -#}
 <div class="dash" data-dash>
+  {#- Téléphone : en-tête de verre. « Modifier » entre dans le mode d'édition, « OK » en sort (les mêmes
+      attributs que les boutons du bureau, que dashboard.js écoute) ; « + » rond, en bas, ouvre le catalogue. -#}
+  <div class="ios-head">
+    <header class="mnav" data-mini>
+      <div class="mnav-l">
+        <button class="gbtn gbtn-txt glass dash-ios-edit" type="button" data-dash-edit>Modifier</button>
+        <button class="gbtn gbtn-txt gbtn-prom glass dash-ios-done" type="button" data-dash-done>OK</button>
+      </div>
+      <div class="mnav-t" data-fixe>
+        <h1>Accueil</h1>
+        <span class="cap-first">{{ date }}</span>
+      </div>
+      <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+    </header>
+    <i class="mnav-s" aria-hidden="true"></i>
+  </div>
   <header class="page-head dash-head">
     {#- La date fait le titre ; la salutation (demandée par la spec) passe en
         surtitre, au-dessus. data-greeting : la démo statique (demo.js) la
@@ -11,8 +27,7 @@
         construction. -#}
     <div>
       <p class="dash-eyebrow"><span data-greeting>{{ greeting }}</span> · {{ shell.active.name }}</p>
-      {#- Téléphone : « Accueil » fait le grand titre, la date passe dessous (app.css, « Accueil sur téléphone »). -#}
-      <h1 class="cap-first"><span class="dash-ios-title">Accueil </span><span class="dash-date">{{ date }}</span></h1>
+      <h1 class="cap-first"><span class="dash-date">{{ date }}</span></h1>
     </div>
     <div class="dash-head-end">
       {#- L'heure est rendue par le serveur puis tenue à jour par app.js. -#}
@@ -30,6 +45,10 @@
   </div>
 
   {% include "dashboard/_grid.html" %}
+
+  <div class="bar-search bar-seul dash-ios-add">
+    <button class="gbtn gbtn-big glass" type="button" data-dash-add aria-label="Ajouter un widget">{{ crate::assets::icon("plus")|safe }}</button>
+  </div>
 
   <dialog class="dash-catalog" data-dash-catalog aria-labelledby="dash-catalog-title">
     <header class="card-head">

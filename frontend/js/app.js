@@ -99,7 +99,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     if (push) pushState(push);
 
     bindWheel();
-    $$("[data-tab-picker]").forEach(limitTabs);
+    $$("[data-tab-picker]").forEach(tabPicker);
     updateClock();
     updateNowLine();
     pdfViewer();
@@ -184,17 +184,91 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   // Réglages : quatre raccourcis au plus. Une fois le maximum atteint, les
   // cases restantes se grisent (le serveur vérifie aussi).
-  function limitTabs(form) {
+  // Réglages › Apparence › Barre du bas : les cases cochées passent dans « Dans la barre » (quatre au plus, une au
+  // moins), leur ordre se change au glisser ou aux flèches de la poignée, l'aperçu et le champ `order` suivent.
+  function tabPicker(form) {
+    if (form.dataset.ready) return;
+    form.dataset.ready = "1";
     const max = Number(form.dataset.max) || 4;
-    const boxes = $$('input[type="checkbox"]', form);
-    const count = boxes.filter((box) => box.checked).length;
-    boxes.forEach((box) => (box.disabled = !box.checked && count >= max));
+    const [inside, outside] = [$("[data-tab-in]", form), $("[data-tab-out]", form)];
+    const rows = (box) => $$(".tab-row", box);
+    const say = (text) => {
+      $("[data-tab-say]", form).textContent = text;
+    };
+    function sync() {
+      const bar = rows(inside);
+      $("[data-tab-order]", form).value = bar.map((row) => row.dataset.key).join(",");
+      $("[data-tab-count]", form).textContent = bar.length;
+      $$('input[type="checkbox"]', form).forEach((box) => (box.disabled = !box.checked && bar.length >= max));
+      $("[data-tab-limit]", form).hidden = bar.length < max;
+      const preview = $("[data-tab-prev]", form);
+      $$("span:not(.is-plus)", preview).forEach((span) => span.remove());
+      for (const row of bar) {
+        const item = document.createElement("span");
+        item.append(row.querySelector("svg").cloneNode(true));
+        const label = document.createElement("b");
+        label.textContent = row.querySelector(".tab-choice span").textContent;
+        item.append(label);
+        preview.insertBefore(item, $(".is-plus", preview));
+      }
+    }
+    // Une rangée de plus d'un cran : vers le haut (-1) ou le bas (+1) de « Dans la barre ».
+    function move(row, step) {
+      const bar = rows(inside);
+      const to = bar.indexOf(row) + step;
+      if (to < 0 || to >= bar.length) return false;
+      inside.insertBefore(row, step < 0 ? bar[to] : bar[to].nextSibling);
+      return true;
+    }
+    form.addEventListener("change", (event) => {
+      const box = event.target;
+      if (!(box instanceof HTMLInputElement) || box.type !== "checkbox") return;
+      const row = box.closest(".tab-row");
+      if (box.checked) inside.append(row);
+      else {
+        const next = rows(outside).find((other) => Number(other.dataset.all) > Number(row.dataset.all));
+        outside.insertBefore(row, next ?? null);
+      }
+      sync();
+    });
+    form.addEventListener("keydown", (event) => {
+      const grip = event.target instanceof Element && event.target.closest(".tab-grip");
+      if (!grip || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+      event.preventDefault();
+      const row = grip.closest(".tab-row");
+      if (!move(row, event.key === "ArrowUp" ? -1 : 1)) return;
+      grip.focus();
+      sync();
+      say(`${row.querySelector(".tab-choice span").textContent}, position ${rows(inside).indexOf(row) + 1} sur ${rows(inside).length}`);
+    });
+    form.addEventListener("pointerdown", (event) => {
+      const grip = event.target instanceof Element && event.target.closest(".tab-grip");
+      if (!grip || (event.pointerType === "mouse" && event.button !== 0)) return;
+      event.preventDefault();
+      const row = grip.closest(".tab-row");
+      grip.setPointerCapture(event.pointerId);
+      row.classList.add("is-drag");
+      const over = (moveEvent) => {
+        const bar = rows(inside);
+        const i = bar.indexOf(row);
+        const above = bar[i - 1]?.getBoundingClientRect();
+        const below = bar[i + 1]?.getBoundingClientRect();
+        if (above && moveEvent.clientY < above.top + above.height / 2) move(row, -1);
+        else if (below && moveEvent.clientY > below.top + below.height / 2) move(row, 1);
+      };
+      const end = () => {
+        grip.removeEventListener("pointermove", over);
+        grip.removeEventListener("pointerup", end);
+        grip.removeEventListener("pointercancel", end);
+        row.classList.remove("is-drag");
+        sync();
+      };
+      grip.addEventListener("pointermove", over);
+      grip.addEventListener("pointerup", end);
+      grip.addEventListener("pointercancel", end);
+    });
+    sync();
   }
-
-  document.addEventListener("change", (event) => {
-    const form = event.target instanceof Element && event.target.closest("[data-tab-picker]");
-    if (form) limitTabs(form);
-  });
 
   // Écran de lancement : une fois effacé (fin de son animation en CSS), on le
   // retire de la page. Les animations du logo, à l'intérieur, sont ignorées.
@@ -1298,8 +1372,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
     if (target.closest("[data-cmd-open]")) return openBar();
 
-    // Clic sur le fond assombri : ferme la barre de commandes.
-    if (target === bar()) closeBar();
+    // Clic sur le fond assombri, ou sur « Annuler » (la touche « Échap » du téléphone) : ferme la barre de commandes.
+    if (target === bar() || target.closest(".cmd-field kbd")) closeBar();
 
     // Clic en dehors d'un menu ouvert : on le referme.
     $$("details.menu[open]").forEach((menu) => {

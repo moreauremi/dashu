@@ -179,8 +179,10 @@ struct SettingsPage {
     sources: Vec<SourceRow>,
     min_password: usize,
     /// Toutes les entrées possibles de la barre du téléphone, et si elles y sont.
-    tab_choices: Vec<(&'static Tab, bool)>,
+    /// Les raccourcis de la barre dans leur ordre, puis les autres ; l'indice est celui de `tabbar::ALL`.
+    tab_choices: Vec<(&'static Tab, bool, usize)>,
     tab_max: usize,
+    tab_count: usize,
     first_name: String,
     last_name: String,
     /// Compte : combien de personnes ce compte a parrainées (`parrainage`).
@@ -354,6 +356,7 @@ async fn render(
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
         tab_max: tabbar::MAX,
+        tab_count: 0,
         new_color: "",
         new_icon: "",
         max_spaces: spaces::MAX_SPACES,
@@ -394,9 +397,17 @@ async fn render(
         }
         "apparence" => {
             let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());
-            page.tab_choices = tabbar::ALL
+            page.tab_count = current.len();
+            let index = |tab: &Tab| tabbar::ALL.iter().position(|t| t == tab).unwrap_or(0);
+            page.tab_choices = current
                 .iter()
-                .map(|tab| (tab, current.contains(&tab)))
+                .map(|tab| (*tab, true, index(tab)))
+                .chain(
+                    tabbar::ALL
+                        .iter()
+                        .filter(|tab| !current.contains(tab))
+                        .map(|tab| (tab, false, index(tab))),
+                )
                 .collect();
         }
         "espaces" => {
@@ -625,16 +636,33 @@ pub(crate) async fn store_tabs(db: &sqlx::SqlitePool, user: i64, value: &str) ->
 }
 
 /// `POST /settings/tabs` : choix des raccourcis du téléphone. Une case
-/// cochée arrive sous la forme `tab_<identifiant>=on`.
+/// cochée arrive sous la forme `tab_<identifiant>=on` ; `order` (identifiants
+/// séparés par des virgules) donne l'ordre, les cases cochées qu'il oublie
+/// suivent dans l'ordre de la liste.
 pub async fn set_tabs(
     ctx: Ctx,
     State(state): State<AppState>,
     axum::Form(form): axum::Form<HashMap<String, String>>,
 ) -> AppResult<Response> {
-    let keys: Vec<&str> = form
+    let checked: Vec<&str> = form
         .keys()
         .filter_map(|name| name.strip_prefix("tab_"))
         .collect();
+    let mut keys: Vec<&str> = form
+        .get("order")
+        .map(|order| order.split(',').map(str::trim).collect::<Vec<_>>())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|key| checked.contains(key))
+        .collect();
+    let rest: Vec<&str> = tabbar::ALL
+        .iter()
+        .map(|tab| tab.key)
+        .filter(|key| checked.contains(key) && !keys.contains(key))
+        .collect();
+    keys.extend(rest);
+    // Les identifiants inconnus ne sont pas perdus : `encode` les ignore, et refuse un choix vide.
+    keys.extend(checked.iter().filter(|key| !tabbar::ALL.iter().any(|t| t.key == **key)));
     match tabbar::encode(&keys) {
         Ok(value) => {
             store_tabs(&state.db, ctx.user.id, &value).await?;

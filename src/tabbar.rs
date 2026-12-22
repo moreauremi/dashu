@@ -78,8 +78,9 @@ pub const ALL: [Tab; 8] = [
 /// Choix par défaut, tant que l'utilisateur n'a rien réglé.
 const DEFAULT: [&str; MAX] = ["dashboard", "notes", "calendar", "search"];
 
-/// Entrées à afficher, d'après la valeur enregistrée (`None` : par défaut).
-/// Les identifiants inconnus sont ignorés ; au-delà de quatre, on coupe.
+/// Entrées à afficher, d'après la valeur enregistrée (`None` : par défaut), dans
+/// l'ordre enregistré. Les identifiants inconnus ou répétés sont ignorés ;
+/// au-delà de quatre, on coupe.
 /// Le raccourci mène à la page ouverte (gabarit `_tabbar.html`).
 pub fn is_current(key: &str, nav: &str) -> bool {
     key == nav
@@ -95,11 +96,13 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
         Some(text) => text.split(',').map(str::trim).collect(),
         None => DEFAULT.to_vec(),
     };
-    let tabs: Vec<&'static Tab> = ALL
-        .iter()
-        .filter(|tab| keys.contains(&tab.key))
-        .take(MAX)
-        .collect();
+    let mut tabs: Vec<&'static Tab> = Vec::new();
+    for tab in keys.iter().filter_map(|key| ALL.iter().find(|t| t.key == *key)) {
+        if !tabs.contains(&tab) {
+            tabs.push(tab);
+        }
+    }
+    tabs.truncate(MAX);
     if tabs.is_empty() {
         selected(None)
     } else {
@@ -107,13 +110,15 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
     }
 }
 
-/// Valeur à enregistrer pour ces identifiants, ou un message d'erreur.
+/// Valeur à enregistrer pour ces identifiants (dans cet ordre), ou un message
+/// d'erreur. Un identifiant inconnu (« messages », pas encore là) est ignoré.
 pub fn encode(keys: &[&str]) -> Result<String, String> {
-    let chosen: Vec<&str> = ALL
-        .iter()
-        .map(|tab| tab.key)
-        .filter(|key| keys.contains(key))
-        .collect();
+    let mut chosen: Vec<&str> = Vec::new();
+    for tab in keys.iter().filter_map(|key| ALL.iter().find(|t| t.key == *key)) {
+        if !chosen.contains(&tab.key) {
+            chosen.push(tab.key);
+        }
+    }
     match chosen.len() {
         0 => Err("Choisis au moins un raccourci.".into()),
         n if n > MAX => Err(format!("{MAX} raccourcis au plus.")),
@@ -138,10 +143,10 @@ mod tests {
     }
 
     #[test]
-    fn ordre_fixe_inconnus_ignores_et_quatre_au_plus() {
+    fn ordre_enregistre_inconnus_ignores_et_quatre_au_plus() {
         assert_eq!(
-            keys(&selected(Some("settings,calendar,inconnu"))),
-            ["calendar", "settings"]
+            keys(&selected(Some("settings,calendar,inconnu,settings"))),
+            ["settings", "calendar"]
         );
         assert_eq!(
             keys(&selected(Some("dashboard,notes,calendar,new-note,search"))),
@@ -154,8 +159,13 @@ mod tests {
     #[test]
     fn encodage_valide() {
         assert_eq!(
-            encode(&["search", "dashboard"]).as_deref(),
-            Ok("dashboard,search")
+            encode(&["search", "dashboard", "search"]).as_deref(),
+            Ok("search,dashboard")
+        );
+        assert_eq!(
+            encode(&["messages", "notes"]).as_deref(),
+            Ok("notes"),
+            "Messages n'est pas encore un choix : rien n'est enregistré pour lui"
         );
         assert!(encode(&[]).is_err());
         assert!(encode(&["dashboard", "notes", "calendar", "search", "settings"]).is_err());

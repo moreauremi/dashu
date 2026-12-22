@@ -6,16 +6,20 @@
     modules masqués, mêmes droits) ; Réglages, Aide et la déconnexion
     reprennent le pied de la barre latérale. Composants : « Interface du
     téléphone » de app.css (en-tête, liste groupée). -#}
+<header class="page-head"><h1>Plus</h1></header>
 <div class="ios-page">
   {% let ios_back_href = "" %}
   {% let ios_back_label = "" %}
   {% let ios_title = "Plus" %}
+  {% let ios_sub = "" %}
   {% include "_ios_en_tete.html" %}
 
+  {#- Recherche en capsule : ouvre la barre de commandes (la recherche globale). -#}
+  <button class="plus-search glass" type="button" data-cmd-open>{{ crate::assets::icon("search")|safe }}<span>Rechercher</span></button>
+
   <div class="ios-list">
-    <a class="ios-row ios-account" href="/settings/compte">
-      {% include "_avatar.html" %}
-      <span class="ios-t"><span class="ios-n">{{ shell.name }}</span><span class="ios-s">{{ shell.email }}</span></span>
+    <a class="ios-row" href="/settings/compte">
+      <span class="ios-t"><span class="ios-n">Compte</span><span class="ios-s">{{ shell.name }} · {{ shell.email }}</span></span>
       {{ crate::assets::icon("chevron-right")|safe }}
     </a>
   </div>

@@ -1,6 +1,15 @@
 {% extends "layout.html" %}
 {% block title %}{{ name }} · Fichiers · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < » vers la page d'où l'on vient, le nom du fichier au centre). -#}
+<div class="ios-head">
+  <header class="mnav" data-mini>
+    <div class="mnav-l"><a class="gbtn glass" href="{{ back }}" data-retour aria-label="{{ back_label }}">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>{{ name }}</h1></div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <header class="page-head file-view-head">
   <div class="file-view-title">
     {#- Retour à la page d'où l'on vient (app.js, « Retour à la bonne

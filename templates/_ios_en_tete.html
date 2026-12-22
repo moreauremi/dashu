@@ -1,8 +1,18 @@
-{#- En-tête d'une page du téléphone : « < Retour » si la page est empilée
-    (ios_back_href non vide), puis le grand titre. Style : « Interface du
-    téléphone » de app.css. Variables : ios_back_href, ios_back_label,
-    ios_title. -#}
-{% if !ios_back_href.is_empty() %}
-<a class="ios-back" href="{{ ios_back_href }}">{{ crate::assets::icon("chevron-left")|safe }}<span>{{ ios_back_label }}</span></a>
-{% endif %}
-<h1 class="ios-title">{{ ios_title }}</h1>
+{#- En-tête de verre d'une page du téléphone (.mnav, comme Notes et Tâches) : « < »
+    si la page est empilée (ios_back_href non vide), le titre au centre (et ios_sub
+    dessous s'il n'est pas vide), la pastille d'espace à droite quand la page en
+    a une. Variables : ios_back_href, ios_back_label, ios_title, ios_sub.
+    Style : « Interface du téléphone » de app.css. -#}
+<div class="ios-head">
+  <header class="mnav" data-mini>
+    <div class="mnav-l">
+      {% if !ios_back_href.is_empty() %}<a class="gbtn glass" href="{{ ios_back_href }}" data-retour aria-label="{{ ios_back_label }}">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}
+    </div>
+    <div class="mnav-t" data-fixe>
+      <h1>{{ ios_title }}</h1>
+      {% if !ios_sub.is_empty() %}<span>{{ ios_sub }}</span>{% endif %}
+    </div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>

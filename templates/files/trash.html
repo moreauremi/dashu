@@ -5,6 +5,15 @@
     été supprimé, du plus récent au plus ancien. Dans un espace, ce qui en
     vient ; depuis Perso, tout. Restaurer remet l'élément à sa place ;
     supprimer définitivement et vider ne se font qu'ici, avec confirmation. -#}
+{#- Téléphone : en-tête de verre (« < », titre centré). -#}
+<div class="ios-head">
+  <header class="mnav" data-mini>
+    <div class="mnav-l"><a class="gbtn glass" href="/files?dossier=racine" data-retour aria-label="Retour aux fichiers">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Corbeille</h1></div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <header class="page-head">
   <div class="files-head">
     <nav class="crumbs" aria-label="Emplacement">

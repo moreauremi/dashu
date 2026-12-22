@@ -169,6 +169,8 @@ struct ListPage {
     /// Ce que montre la page : `racine`, `espace`, `dossier` ou `temporaire`.
     view: &'static str,
     crumbs: Vec<Crumb>,
+    /// Le niveau au-dessus (le « < » du téléphone) ; vide à la racine.
+    up: String,
     /// Adresse de la vue : retour après une action, rechargement de la liste.
     here: String,
     /// L'endroit montré, en entier : « École / Math ».
@@ -655,6 +657,12 @@ pub async fn list(
         Some(f) => Some(quota::usage(&state.db, user, f.default_quota_bytes).await?),
         None => None,
     };
+    let up = crumbs
+        .iter()
+        .rev()
+        .nth(1)
+        .and_then(|crumb| crumb.href.clone())
+        .unwrap_or_default();
     let page = ListPage {
         shell: ctx.shell("files").await?,
         enabled: files.is_some(),
@@ -664,6 +672,7 @@ pub async fn list(
         max_bytes: files.map(|f| f.max_upload_bytes).unwrap_or_default(),
         view: name,
         crumbs,
+        up,
         here,
         place,
         folders: folder_rows,

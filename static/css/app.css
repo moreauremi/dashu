@@ -7508,6 +7508,34 @@ a.cal-allday.is-own:hover {
   max-width: 360px;
 }
 
+/* Réglages : choix des raccourcis du téléphone. Sur ordinateur, les rangées et leurs groupes ne comptent pas
+   (display: contents) et l'ordre de tabbar::ALL revient par `order` : seules les puces se voient. */
+.tab-prev,
+.tab-h,
+.tab-fixe,
+.tab-soon,
+.tab-grip,
+.tab-limit {
+  display: none;
+}
+
+.tab-in,
+.tab-out,
+.tab-row {
+  display: contents;
+}
+
+@media (min-width: 861px) {
+  .tab-choice.a0 { order: 0; }
+  .tab-choice.a1 { order: 1; }
+  .tab-choice.a2 { order: 2; }
+  .tab-choice.a3 { order: 3; }
+  .tab-choice.a4 { order: 4; }
+  .tab-choice.a5 { order: 5; }
+  .tab-choice.a6 { order: 6; }
+  .tab-choice.a7 { order: 7; }
+}
+
 /* Réglages : choix des raccourcis du téléphone. */
 .tab-picker {
   display: flex;
@@ -8402,6 +8430,11 @@ ol.setup-hint {
   max-width: 560px;
 }
 
+/* Plus : la recherche en capsule (téléphone seulement), qui ouvre la barre de commandes. */
+.plus-search {
+  display: none;
+}
+
 @media (max-width: 860px) {
   /* Bouton rond de verre (44) : « < », partage, « … » ; avec du texte : capsule ;
      « prom » : l'action principale, sur l'accent. */
@@ -8813,6 +8846,11 @@ ol.setup-hint {
     white-space: nowrap;
     pointer-events: none;
     transition: opacity 200ms linear;
+  }
+
+  /* Avec la pastille d'espace à droite, le titre garde la place de ne pas passer dessous. */
+  .mnav:has(.pastille) .mnav-t {
+    max-width: 104px;
   }
 
   .mnav-t h1,
@@ -12318,6 +12356,773 @@ html {
   }
 }
 
+/* ---------- Plus et Réglages, téléphone (lot 3 de la refonte v14) ---------- */
+@media (max-width: 860px) {
+  .plus-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 44px;
+    margin: 4px 0 28px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 22px;
+    color: var(--text-2);
+    font: 400 17px/22px var(--font-sys);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .plus-search .i {
+    width: 20px;
+    height: 20px;
+  }
+
+  .ios-page > .ios-list:first-of-type {
+    margin-top: 0;
+  }
+
+  /* Réglages : la liste des menus, puis chaque menu en cartes (le titre de la carte passe au-dessus, comme un titre de section). */
+  .settings-menu ul {
+    border: 0;
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  .settings-menu li + li {
+    position: relative;
+    border-top: 0;
+  }
+
+  .settings-menu li + li::before {
+    content: "";
+    position: absolute;
+    inset: 0 20px auto 58px;
+    height: 0.7px;
+    background: var(--sep);
+  }
+
+  .settings-menu a {
+    gap: 13px;
+    min-height: 56px;
+    padding: 8px 20px;
+    font: var(--f-body);
+  }
+
+  .settings-menu-icon .i {
+    width: 24px;
+    height: 24px;
+    color: var(--text-2);
+  }
+
+  .settings-menu-label {
+    font-weight: 400;
+  }
+
+  .settings-menu-hint {
+    color: var(--text-2);
+    font: var(--f-sub);
+  }
+
+  .settings-menu-chevron .i {
+    width: 22px;
+    height: 22px;
+    margin-right: -5px;
+    color: var(--chev);
+    stroke-width: 2.6;
+  }
+
+  .settings .card {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .settings .card-head {
+    padding: 0 4px 10px;
+    border: 0;
+    background: none;
+  }
+
+  .settings .card-head h2 {
+    color: var(--text);
+    font: 700 1.2em/1.25 var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .settings .card-body {
+    border-radius: 25px;
+    background: var(--group);
+    font: var(--f-body);
+  }
+
+  .settings .hint,
+  .settings .field-label,
+  .settings .muted {
+    font: var(--f-sub);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .settings .btn {
+    max-width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding-block: 10px;
+    font: 600 16px/20px var(--font-sys);
+    letter-spacing: 0;
+    text-align: center;
+    text-transform: none;
+    white-space: normal;
+  }
+
+  .settings .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* Barre du bas : l'aperçu, « Dans la barre » (ordre au glisser ou aux flèches), « Autres raccourcis », « Messages » grisé. */
+  #raccourcis .card-body {
+    padding: 0;
+    background: none;
+  }
+
+  #raccourcis .card-body > .hint {
+    margin: 0 4px 14px;
+  }
+
+  .tab-prev {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    align-items: center;
+    height: 62px;
+    margin-bottom: 4px;
+    padding: 5px;
+    border-radius: 31px;
+    background: var(--group);
+    box-shadow: inset 0 0 0 0.5px var(--glass-rim);
+  }
+
+  .tab-prev span {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    min-width: 0;
+    color: var(--text-2);
+  }
+
+  .tab-prev .i {
+    width: 22px;
+    height: 22px;
+  }
+
+  .tab-prev b {
+    max-width: 100%;
+    overflow: hidden;
+    font: 600 10.5px/12px var(--font-sys);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tab-prev .is-plus {
+    color: var(--text);
+  }
+
+  .tab-h {
+    display: block;
+    margin: 24px 4px 10px;
+    font: 700 1.2em/1.25 var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .tab-choices {
+    display: block;
+  }
+
+  .tab-in,
+  .tab-out {
+    display: block;
+    overflow: hidden;
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  .tab-in {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+
+  .tab-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    background: var(--group);
+  }
+
+  .tab-row + .tab-row::before,
+  .tab-fixe::before {
+    content: "";
+    position: absolute;
+    inset: 0 20px auto 58px;
+    height: 0.7px;
+    background: var(--sep);
+  }
+
+  .tab-row.is-drag {
+    z-index: 1;
+    background: var(--glass-solid);
+    box-shadow: 0 8px 24px -8px rgb(0 0 0 / 0.35);
+  }
+
+  .tab-choice {
+    flex: 1;
+    gap: 13px;
+    min-height: 52px;
+    padding: 0 0 0 20px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text);
+    font: var(--f-body);
+  }
+
+  .tab-choice:has(input:checked),
+  .tab-choice:has(input:disabled) {
+    border: 0;
+    background: none;
+    color: var(--text);
+  }
+
+  .tab-choice:has(input:disabled) {
+    opacity: 0.4;
+  }
+
+  .tab-choice > .i {
+    width: 24px;
+    height: 24px;
+    color: var(--text-2);
+  }
+
+  .tab-choice input {
+    position: relative;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border: 2px solid var(--chev);
+    border-radius: 50%;
+    background: none;
+    -webkit-appearance: none;
+    appearance: none;
+    transition: background-color 200ms, border-color 200ms;
+  }
+
+  .tab-choice input:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .tab-choice input:checked::after {
+    content: "";
+    position: absolute;
+    left: 7px;
+    top: 3px;
+    width: 6px;
+    height: 11px;
+    border: solid var(--on-accent);
+    border-width: 0 2.5px 2.5px 0;
+    transform: rotate(45deg);
+  }
+
+  .tab-choice input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .tab-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--chev);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .tab-grip .i {
+    width: 22px;
+    height: 22px;
+    transform: rotate(90deg);
+  }
+
+  .tab-out .tab-grip {
+    display: none;
+  }
+
+  .tab-fixe,
+  .tab-soon {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-height: 52px;
+    padding: 0 20px;
+    background: var(--group);
+    font: var(--f-body);
+  }
+
+  .tab-fixe {
+    padding-left: 59px;
+    border-radius: 0 0 25px 25px;
+  }
+
+  .tab-fixe .i,
+  .tab-soon .i {
+    width: 24px;
+    height: 24px;
+    color: var(--text-2);
+  }
+
+  .tab-fixe small,
+  .tab-soon small {
+    margin-left: auto;
+    color: var(--text-2);
+    font: var(--f-sub);
+  }
+
+  .tab-soon {
+    margin-top: 24px;
+    border-radius: 25px;
+    opacity: 0.5;
+  }
+
+  .tab-soon small {
+    padding: 2px 9px;
+    border-radius: 11px;
+    background: var(--press);
+  }
+
+  .tab-limit:not([hidden]) {
+    display: block;
+    margin: 12px 20px 0;
+    color: var(--text-2);
+    font: var(--f-sub);
+  }
+}
+
+/* ---------- Fichiers, téléphone (lot 3 de la refonte v14) ---------- */
+@media (max-width: 860px) {
+  .main:has(.ios-head) .page-head.ios-keep,
+  .main:has(.ios-head) .page-head.files-top,
+  .main:has(.ios-head) .page-head.file-view-head {
+    display: block;
+  }
+
+  .ios-keep h1,
+  .files-top .files-head,
+  .file-view-head .back-link,
+  .file-view-head h1 {
+    display: none;
+  }
+
+  /* Nouvelle note, Nouveau dossier, Envoyer : des capsules sur une ligne qui défile. */
+  .files-actions,
+  .file-view-actions {
+    display: flex;
+    position: relative; /* contient le champ .sr-only de « Envoyer », qui sinon élargit la page */
+    flex-flow: row nowrap;
+    gap: 8px;
+    margin: 0 -16px 16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .files-actions .btn,
+  .file-view-actions .btn {
+    flex: none;
+    height: 44px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--group);
+    color: var(--text);
+    font: 600 15px/20px var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .files-actions .btn-primary,
+  .file-view-actions .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .file-view-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 14px;
+    font: var(--f-sub);
+  }
+
+  .file-view-title .muted {
+    width: 100%;
+    margin: 0;
+    font: var(--f-sub);
+    letter-spacing: 0;
+  }
+
+  .quota {
+    margin-bottom: 14px;
+    font: var(--f-sub);
+  }
+
+  .quota-label {
+    font: var(--f-sub);
+    letter-spacing: 0;
+  }
+
+  /* Le dépôt par glisser n'a pas de sens au doigt : il ne reste que le choix de l'espace d'arrivée. */
+  .dropzone {
+    margin: 0 0 14px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .dropzone > .i,
+  .dropzone > p:not(.space-choices) {
+    display: none;
+  }
+
+  .space-choices {
+    font: var(--f-sub);
+  }
+
+  .searchbar {
+    height: 44px;
+    margin-bottom: 18px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--group);
+    box-shadow: inset 0 0 0 0.5px var(--glass-rim);
+  }
+
+  .searchbar > .i {
+    position: static;
+    flex: none;
+  }
+
+  .searchbar input[type="search"] {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0 0 0 10px;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font: 400 17px/22px var(--font-sys);
+  }
+
+  .file-list {
+    border: 0;
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  .file-list li + li {
+    position: relative;
+    border-top: 0;
+  }
+
+  .file-list li + li::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 72px;
+    height: 0.7px;
+    background: var(--sep);
+  }
+
+  .file-row {
+    min-height: 62px;
+    padding: 8px 6px 8px 16px;
+    font: var(--f-body);
+  }
+
+  .file-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+  }
+
+  .file-thumb-icon .i {
+    width: 22px;
+    height: 22px;
+  }
+
+  .file-meta {
+    color: var(--text-2);
+    font: var(--f-sub);
+    letter-spacing: 0;
+    white-space: normal;
+  }
+
+  .file-actions .icon-btn {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+
+  .files-found,
+  .files-hint,
+  .empty-state {
+    font: var(--f-sub);
+  }
+}
+
+/* ---------- Accueil et barre de commandes, téléphone (lot 3 de la refonte v14) ---------- */
+.dash-ios-edit,
+.dash-ios-done {
+  min-width: 0;
+}
+
+@media (max-width: 860px) {
+  .dash-ios-done,
+  .dash:not(.editing) .dash-ios-add {
+    display: none;
+  }
+
+  .dash.editing .dash-ios-edit {
+    display: none;
+  }
+
+  .dash.editing .dash-ios-done {
+    display: inline-flex;
+  }
+
+  .dash-ios-edit,
+  .dash-ios-done {
+    padding: 0 14px;
+    font-size: 16px;
+  }
+
+  /* Mode Modifier : chaque widget est une carte « − » · titre · poignée ; le corps reste lisible (plus d'opacité). */
+  .dash.editing .bento {
+    display: block;
+  }
+
+  .dash.editing .dw + .dw {
+    margin-top: 12px;
+  }
+
+  .dash.editing .dw {
+    height: auto;
+    border: 0;
+    border-radius: 22px;
+    background: var(--group);
+  }
+
+  .dash.editing .dw .card-head {
+    gap: 12px;
+    min-height: 56px;
+    padding: 0 8px 0 14px;
+    border: 0;
+    background: none;
+  }
+
+  .dash.editing .dw .card-head h2 {
+    flex: 1;
+    padding: 0;
+    color: var(--text);
+    font: 600 17px/22px var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .dash.editing .dw .card-head h2::before {
+    display: none;
+  }
+
+  .dash.editing .dw-tools {
+    display: contents;
+  }
+
+  .dash.editing .dw-size,
+  .dash.editing .dw .dw-resize {
+    display: none;
+  }
+
+  .dash.editing .dw-tools [data-dw="remove"] {
+    order: -1;
+    position: relative;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--danger);
+    color: #fff;
+  }
+
+  .dash.editing .dw-tools [data-dw="remove"] .i {
+    display: none;
+  }
+
+  .dash.editing .dw-tools [data-dw="remove"]::before {
+    content: "";
+    position: absolute;
+    inset: 13px 8px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+
+  .dash.editing .dw-tools [data-dw="remove"]::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+
+  .dash.editing .dw-tools [data-dw="move"] {
+    width: 44px;
+    height: 44px;
+    color: var(--chev);
+  }
+
+  .dash.editing .dw-tools [data-dw="move"] .i {
+    width: 22px;
+    height: 22px;
+    transform: rotate(90deg);
+  }
+
+  .dash.editing .dw .widget-body {
+    max-height: 220px;
+    opacity: 1;
+    border: 0;
+    border-top: 0.7px solid var(--sep);
+    border-radius: 0;
+    background: none;
+  }
+
+  .dash.editing .dash-bar {
+    display: block;
+    margin: 0 0 16px;
+  }
+
+  .dash-bar .hint,
+  .dash-bar [data-dash-add],
+  .dash-bar [data-dash-done] {
+    display: none;
+  }
+
+  .dash-bar [data-dash-reset] {
+    width: 100%;
+    height: 50px;
+    border: 0;
+    border-radius: 25px;
+    background: var(--group);
+    color: var(--text);
+    font: var(--f-body);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .dash-bar .dash-status {
+    display: block;
+    min-height: 0;
+    margin: 6px 20px 0;
+    font: var(--f-sub);
+  }
+
+  /* La barre de commandes : une feuille haute, en police du système (la saisie et sa suite grisée gardent la même). */
+  .cmdbar {
+    width: calc((100vw - 20px) / var(--zoom, 1));
+    max-height: calc((100dvh - 24px - env(safe-area-inset-top, 0px)) / var(--zoom, 1));
+    margin: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 8px) auto 0;
+    border: 0;
+    border-radius: 30px;
+    background: var(--bg);
+    font: var(--f-body);
+  }
+
+  .cmd-field {
+    gap: 12px;
+    padding: 0 8px 0 20px;
+    border-bottom: 0.7px solid var(--sep);
+  }
+
+  .cmd-line {
+    height: 56px;
+  }
+
+  .cmd-line input,
+  .cmd-line input:focus {
+    box-shadow: none;
+    outline: 0;
+  }
+
+  .cmd-line input,
+  .cmd-ghost {
+    font: 400 17px/24px var(--font-sys);
+  }
+
+  .cmd-field kbd {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--group);
+    color: var(--accent);
+    font: 600 15px/20px var(--font-sys);
+    box-shadow: none;
+  }
+
+  /* « Échap » devient « Annuler » : le texte de l'élément est caché, un pseudo-élément le remplace. */
+  .cmd-field kbd {
+    font-size: 0;
+    cursor: pointer;
+  }
+
+  .cmd-field kbd::before {
+    content: "Annuler";
+    font: 600 15px/20px var(--font-sys);
+  }
+
+  .cmd-hint {
+    padding: 10px 20px 0;
+    font: var(--f-sub);
+  }
+
+  .cmd-list {
+    padding: 8px 10px 12px;
+  }
+
+  .cmd-item {
+    min-height: 52px;
+    padding: 6px 12px;
+    border-radius: 14px;
+    font: var(--f-body);
+  }
+
+  .cmd-keys {
+    display: none;
+  }
+}
+
 /* ---------- Tâches, téléphone (lot 2 de la refonte v14) ----------
  *
  * templates/tasks/board.html : en-tête de verre, contrôle segmenté (la pastille
@@ -13004,77 +13809,9 @@ html {
  * Calendrier, Mois et Portfolio gardent leur rendu, en pleine largeur dans le
  * bloc. */
 
-/* « Accueil » ne s'affiche que sur téléphone (le titre de la page reste la date). */
-.dash-ios-title {
-  display: none;
-}
-
 @media (max-width: 860px) {
-  /* La trame de points reste en mode « Modifier » (qui garde l'aspect d'avant). */
-  .dash:not(.editing)::before {
+  .dash::before {
     display: none;
-  }
-
-  .dash-head {
-    flex-wrap: nowrap;
-    align-items: center;
-    margin-bottom: 0;
-    padding: 0 0 4px;
-    border-bottom: 0;
-  }
-
-  .dash-head > div {
-    min-width: 0;
-  }
-
-  .dash-eyebrow {
-    margin: 0;
-    font: 400 13px/18px var(--font-ui);
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-  }
-
-  .dash-eyebrow::before {
-    display: none;
-  }
-
-  .dash-head h1 {
-    font: 700 34px/41px var(--font-ui);
-    letter-spacing: -0.02em;
-  }
-
-  .dash-ios-title {
-    display: block;
-  }
-
-  .dash-date {
-    display: block;
-    color: var(--text-2);
-    font: 400 17px/22px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  /* L'heure est dans la barre d'état de l'iPhone. */
-  .dash-head .clock {
-    display: none;
-  }
-
-  .dash-edit {
-    height: 44px;
-    padding: 0 8px;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    font: 400 17px/22px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash-edit .i {
-    display: none;
-  }
-
-  .dash-edit:active {
-    background: color-mix(in oklab, var(--text) 6%, transparent);
   }
 
   .dash:not(.editing) .bento {

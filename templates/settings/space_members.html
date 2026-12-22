@@ -1,6 +1,12 @@
 {% extends "layout.html" %}
 {% block title %}Membres de {{ space.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré). Le bureau garde son .page-head. -#}
+{% let ios_back_href = "/settings/espaces" %}
+{% let ios_back_label = "Retour aux espaces" %}
+{% let ios_title = "Membres" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <h1>Membres de « {{ space.name }} »</h1>
 </header>

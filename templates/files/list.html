@@ -1,7 +1,17 @@
 {% extends "layout.html" %}
 {% block title %}{% if view == "dossier" || view == "temporaire" %}{% if let Some(last) = crumbs.last() %}{{ last.label }} · {% endif %}{% endif %}Fichiers · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < » vers le niveau au-dessus, le nom de l'endroit au centre, la pastille de
+    l'espace) ; les actions (Nouvelle note, Nouveau dossier, Envoyer) restent dessous, en capsules. -#}
+<div class="ios-head">
+  <header class="mnav" data-mini>
+    <div class="mnav-l">{% if !up.is_empty() %}<a class="gbtn glass" href="{{ up }}" data-retour aria-label="Remonter d'un niveau">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}</div>
+    <div class="mnav-t" data-fixe><h1>{% if let Some(last) = crumbs.last() %}{{ last.label }}{% endif %}</h1></div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
+<header class="page-head files-top">
   {#- Fil d'Ariane : le chemin de l'endroit montré, chaque pas cliquable
       sauf le dernier (SPEC, « Dossiers »). Sur un écran étroit, les pas du
       milieu d'un long chemin (classe crumb-mid) laissent la place à « … »

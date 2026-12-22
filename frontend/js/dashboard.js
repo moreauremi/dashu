@@ -120,7 +120,7 @@
     }
     status("");
     if (on) $('[data-dw="move"]', grid())?.focus();
-    else $("[data-dash-edit]")?.focus();
+    else [...document.querySelectorAll("[data-dash-edit]")].find((button) => button.getClientRects().length)?.focus();
   }
 
   // --- Clics -------------------------------------------------------------

@@ -168,15 +168,11 @@
       {% endfor %}
     </div>
 
-    {#- Composants du téléphone (« Interface du téléphone » de app.css) : en-tête
-        avec « < » et grand titre, liste groupée. La feuille d'actions
+    {#- Composants du téléphone (« Interface du téléphone » de app.css) : liste
+        groupée (l'en-tête de verre, .mnav, est dans _ios_en_tete.html). La feuille d'actions
         (<dialog class="sheet">) est dans layout.html, avec ses groupes. -#}
     <h3 class="sg-title">Interface du téléphone</h3>
     <div class="ios-page">
-      {% let ios_back_href = "#main" %}
-      {% let ios_back_label = "Plus" %}
-      {% let ios_title = "Titre de page" %}
-      {% include "_ios_en_tete.html" %}
       <h4 class="ios-label">Liste groupée</h4>
       <div class="ios-list">
         {% let row_scoped = false %}

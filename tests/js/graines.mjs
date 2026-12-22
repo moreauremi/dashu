@@ -73,3 +73,42 @@ export function evenementsDeTest(s) {
     ev("Perso", "Dîner de famille", "", paris(35, 20), paris(35, 22)),
   ].join("\n"));
 }
+
+/**
+ * Fichiers : un dossier « Cours » dans Perso, un sous-dossier « Réseaux » dedans, et trois fichiers (deux à la racine,
+ * un dans le sous-dossier), envoyés par la page comme le fait un compte, depuis un navigateur de bureau.
+ */
+export async function fichiersDeTest(s) {
+  const ctx = await s.nav.newContext({ viewport: { width: 1280, height: 800 }, storageState: s.etat });
+  const p = await ctx.newPage();
+  const racine = `${s.base}/e/perso/files`;
+  const creer = async (nom) => {
+    await p.click("button:has-text('Nouveau dossier')");
+    await p.fill("#pm-new-folder input[name=name]", nom);
+    await Promise.all([p.waitForNavigation(), p.click("#pm-new-folder button[type=submit]")]);
+  };
+  const entrer = async (nom) => {
+    await p.click(`main a:has-text("${nom}")`);
+    await p.waitForURL(/dossier=|espace=|files\?/);
+    await p.waitForTimeout(300);
+  };
+  const envoyer = async (nom, texte) => {
+    await p.setInputFiles("[data-upload-input]", { name: nom, mimeType: "text/plain", buffer: Buffer.from(texte) });
+    await p.waitForSelector(`text=${nom}`, { timeout: 15000 }).catch(() => {});
+    await p.waitForTimeout(700);
+  };
+  await p.goto(racine);
+  await entrer("Perso");
+  const perso = p.url();
+  await creer("Cours");
+  await p.goto(perso);
+  await envoyer("Rapport de stage.txt", "Brouillon du rapport.");
+  await envoyer("Liste de courses.txt", "Pain, lait.");
+  await entrer("Cours");
+  const cours = p.url();
+  await creer("Réseaux");
+  await p.goto(cours);
+  await entrer("Réseaux");
+  await envoyer("Notes-VLAN.txt", "Les VLAN séparent les réseaux.");
+  await ctx.close();
+}

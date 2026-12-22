@@ -1,7 +1,16 @@
 {% extends "layout.html" %}
 {% block title %}Outils · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
-<header class="page-head">
+{#- Téléphone : en-tête de verre (« < », titre centré). -#}
+<div class="ios-head">
+  <header class="mnav" data-mini>
+    <div class="mnav-l"><a class="gbtn glass" href="/plus" data-retour aria-label="Retour à Plus">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Outils</h1></div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
+<header class="page-head ios-keep">
   <h1>Outils</h1>
   {% if enabled %}
   <label class="btn btn-primary file-pick">

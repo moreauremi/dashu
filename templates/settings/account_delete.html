@@ -1,6 +1,12 @@
 {% extends "layout.html" %}
 {% block title %}Supprimer {% if own %}mon compte{% else %}un compte{% endif %} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
+{#- Téléphone : en-tête de verre (« < », titre centré). Le bureau garde son .page-head. -#}
+{% let ios_back_href = "/settings/compte" %}
+{% let ios_back_label = "Retour au compte" %}
+{% let ios_title = "Supprimer le compte" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 <header class="page-head">
   <h1>{% if own %}Supprimer mon compte{% else %}Supprimer le compte de {{ name }}{% endif %}</h1>
 </header>
