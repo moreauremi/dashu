@@ -26,6 +26,7 @@ pub mod instance;
 pub mod journal;
 pub mod mcp;
 pub mod memoire;
+pub mod minuteur;
 pub mod noms;
 pub mod notes;
 pub mod oauth;
@@ -519,6 +520,29 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/candidatures/{id}/fichiers/{fichier}/retirer",
             post(candidatures::retirer).fallback(web::error::not_found),
+        )
+        // Minuteur de travail : même règle que le Journal (module que le compte
+        // allume, 404 du middleware sinon). Les adresses fixes l'emportent sur
+        // `{action}`.
+        .route(
+            "/minuteur",
+            get(minuteur::home).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/etat",
+            get(minuteur::etat_json).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/semaine",
+            get(minuteur::semaine).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/demarrer",
+            post(minuteur::demarrer_form).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/{action}",
+            post(minuteur::action).fallback(web::error::not_found),
         )
         // 1Life : outil réservé, 404 pour tout compte non autorisé
         .route("/1life", get(onelife::home).fallback(web::error::not_found))

@@ -412,6 +412,10 @@ pub async fn remind(state: &AppState, now: i64) -> anyhow::Result<()> {
     if let Err(error) = quota::remind(state, now).await {
         tracing::warn!("quota : alerte en échec ({error:#})");
     }
+    // Les fins de séance du minuteur (src/minuteur), de même.
+    if let Err(error) = crate::minuteur::remind(state, now).await {
+        tracing::warn!("minuteur : notification en échec ({error:#})");
+    }
     let users = sqlx::query!(
         r#"SELECT DISTINCT u.id AS "id!", u.remind_tasks_hour, u.remind_events, u.remind_courses
            FROM users u JOIN push_subscriptions p ON p.user_id = u.id"#

@@ -244,6 +244,23 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: false,
         avant_premiere: false,
     },
+    // Module éteint par défaut, comme le Journal : séances de travail et bilan
+    // de la semaine, personnels (src/minuteur).
+    Tool {
+        id: "minuteur",
+        name: "Minuteur",
+        icon: "clock",
+        route: "/minuteur",
+        scoped: false,
+        key: "",
+        command: "minuteur",
+        aliases: &["pomodoro", "focus"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
 ];
 
 /// Message montré quand on ouvre l'adresse d'un outil masqué.

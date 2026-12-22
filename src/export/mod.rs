@@ -376,6 +376,26 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    // Minuteur de travail : de même, module allumé ou non. Durées en secondes.
+    let seances = crate::minuteur::toutes(db, user).await?;
+    if !seances.is_empty() {
+        let mut csv =
+            String::from("\u{feff}debut;tache;phase;travail_secondes;duree_prevue_secondes\r\n");
+        for s in &seances {
+            let debut = crate::time::paris(s.created_at).to_rfc3339();
+            let row = [
+                debut,
+                s.titre.clone(),
+                s.phase.clone(),
+                s.travail_s.to_string(),
+                s.duree_s.to_string(),
+            ];
+            csv.push_str(&row.map(|v| csv_field(&v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("minuteur.csv", stamp, csv.as_bytes()).await?;
+    }
+
     memoire(state, user, &mut zip, stamp, &mut missing).await?;
 
     if !missing.is_empty() {
@@ -439,6 +459,7 @@ fn readme(email: &str, now: i64) -> String {
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
          candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
+         minuteur.csv  tes séances du minuteur, si tu en as (même module éteint)\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\

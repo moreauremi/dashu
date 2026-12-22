@@ -55,6 +55,7 @@ mod memoire_vault;
 mod memoire_vecteurs;
 mod menu_actions;
 mod microsoft;
+mod minuteur;
 mod modeles_notes;
 mod modules_acces;
 mod modules_compte;
