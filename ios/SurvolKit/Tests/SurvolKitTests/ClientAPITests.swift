@@ -257,6 +257,83 @@ import Testing
         #expect(serveur.revocations == ["R1", "R1"])
     }
 
+    // MARK: Une réponse qui croise la déconnexion
+
+    @Test func unRenouvellementEnRouteNeRecreePasLaSession() async throws {
+        let serveur = FauxServeur()
+        serveur.retenir("/app/jeton")
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let lecture = Task { await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>) }
+        try await serveur.attendre("/app/jeton")
+        await api.deconnecter()
+        serveur.liberer("/app/jeton")
+        let r = await lecture.value
+        #expect(r.erreur is CancellationError, "ni une donnée, ni « tu es déconnecté » : \(String(describing: r.erreur))")
+        #expect(coffre.valeur(.renouvellement) == nil)
+        #expect(serveur.revocations == ["R0", "R1"], "le jeton arrivé trop tard est révoqué aussi")
+        #expect(coffre.valeur(.aRevoquer) == nil)
+        #expect(cache.lire(cle: "/tasks") == nil)
+    }
+
+    @Test func uneLectureEnRouteNeRecreePasLeCache() async throws {
+        let serveur = FauxServeur()
+        serveur.retenir("/api/app/v1/tasks")
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let lecture = Task { await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>) }
+        try await serveur.attendre("/api/app/v1/tasks")
+        await api.deconnecter()
+        serveur.liberer("/api/app/v1/tasks")
+        let r = await lecture.value
+        #expect(r.erreur is CancellationError)
+        #expect(r.valeurs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: cache.dossier.path), "même le dossier ne revient pas")
+    }
+
+    @Test(arguments: ["/app/jeton", "/api/app/v1/tasks"]) func leCompteSuivantGardeSonJeton(retenu: String) async throws {
+        let serveur = FauxServeur()
+        serveur.retenir(retenu)
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let ancienne = Task { await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>) }
+        try await serveur.attendre(retenu)
+        await api.deconnecter()
+        // L'autre compte se connecte pendant que la réponse du premier traîne.
+        serveur.neRetenirQueLesPremiers()
+        try await api.connecter(code: "bon-code", verificateur: "v")
+        let jeton = try #require(coffre.valeur(.renouvellement))
+        serveur.liberer(retenu)
+        #expect((await ancienne.value).erreur is CancellationError)
+        #expect(coffre.valeur(.renouvellement) == jeton, "le jeton du nouveau compte est intact")
+        #expect(!serveur.revocations.contains(jeton))
+        #expect(cache.lire(cle: "/tasks") == nil, "rien de l'ancien compte dans le cache")
+        #expect((await lireTout(api.lire("/notes", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)).erreur == nil)
+    }
+
+    @Test(arguments: [204, 400, 404, 429, 503]) func seulUn200VautRevocation(statut: Int) async throws {
+        let serveur = FauxServeur()
+        serveur.statutRevocation = statut
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        await api.deconnecter()
+        #expect(coffre.valeur(.aRevoquer) == "R0")
+    }
+
+    @Test func deuxDeconnexionsSansReseauSeRevoquentToutesLesDeux() async throws {
+        let serveur = FauxServeur()
+        serveur.coupe = true
+        let coffre = CoffreEspion(renouvellement: "A", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        await api.deconnecter()
+        try coffre.ecrire("B", .renouvellement)
+        await api.deconnecter()
+        serveur.coupe = false
+        await api.revoquerEnAttente()
+        #expect(serveur.revocations == ["A", "B"])
+        #expect(coffre.valeur(.aRevoquer) == nil)
+    }
+
     @Test func adressesEtParametres() {
         #expect(ClientAPI.url(URL(string: "https://survol.test/")!, "/api/app/v1/notes", ["q": "a+b c", "limit": "5"])?.absoluteString
                 == "https://survol.test/api/app/v1/notes?limit=5&q=a%2Bb%20c")
