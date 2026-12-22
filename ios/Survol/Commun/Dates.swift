@@ -13,8 +13,14 @@ extension Jour {
         "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.",
     ]
 
+    /// « lundi » pour 1, « dimanche » pour 7.
+    static func nom(iso: Int) -> String { jours[iso - 1] }
+
+    /// « lun. » pour 1.
+    static func nomCourt(iso: Int) -> String { joursCourts[iso - 1] }
+
     /// « lundi »
-    var nomDuJour: String { Self.jours[jourDeSemaine - 1] }
+    var nomDuJour: String { Self.nom(iso: jourDeSemaine) }
 
     /// « janvier »
     var nomDuMois: String { Self.moisLongs[mois - 1] }

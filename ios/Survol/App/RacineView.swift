@@ -29,7 +29,9 @@ struct RacineView: View {
     @ViewBuilder
     private func contenu(de onglet: Onglet) -> some View {
         switch onglet {
-        case .accueil, .taches, .notes, .fichiers, .agenda, .plus:
+        case .taches:
+            EcranTaches(session: session, espaces: espaces)
+        case .accueil, .notes, .fichiers, .agenda, .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }
     }
