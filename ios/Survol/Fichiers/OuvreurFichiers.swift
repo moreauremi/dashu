@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SurvolKit
+import UIKit
 
 /// Pose un fichier du serveur sur le téléphone pour l'ouvrir, un à la fois. Fichiers et la recherche s'en servent :
 /// la recherche n'a pas besoin de `ModeleFichiers`, qui reprendrait les envois en attente une seconde fois.
@@ -54,7 +55,7 @@ final class OuvreurFichiers {
         if FileManager.default.fileExists(atPath: destination.path) { return destination }
         try locaux.preparer(destination.deletingLastPathComponent())
         if ModeEssai.actif {
-            try Data("Fichier d’essai : \(fichier.name)\n".utf8).write(to: destination, options: .atomic)
+            try Self.fichierDEssai(fichier).write(to: destination, options: .atomic)
         } else {
             let temporaire = try await TelechargeurFichiers.telecharger(session.client, "/files/\(fichier.id)/download")
             do { try FileManager.default.moveItem(at: temporaire, to: destination) } catch {
@@ -64,5 +65,15 @@ final class OuvreurFichiers {
         }
         locaux.proteger(destination)
         return destination
+    }
+
+    /// Mode d'essai : un vrai PDF d'une page pour un PDF, du texte pour le reste.
+    private static func fichierDEssai(_ fichier: Fichier) -> Data {
+        let texte = "Fichier d’essai : \(fichier.name)\n"
+        guard TypeFichier(mime: fichier.mime) == .pdf else { return Data(texte.utf8) }
+        return UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842)).pdfData { page in
+            page.beginPage()
+            texte.draw(in: CGRect(x: 60, y: 80, width: 475, height: 700), withAttributes: [.font: UIFont.systemFont(ofSize: 28)])
+        }
     }
 }
