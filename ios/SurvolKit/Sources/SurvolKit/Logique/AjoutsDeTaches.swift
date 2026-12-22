@@ -9,7 +9,7 @@ public struct TacheEnAttente: EnAttente {
         /// Le serveur ne l'a pas reçue, c'est sûr : elle part seule au retour du réseau.
         case attente
         /// Partie, sans réponse : le serveur l'a peut-être. Écrit avant l'envoi, donc vrai aussi si l'app est tuée pendant.
-        /// Repart seule si elle est `protegee`.
+        /// Repart seule si elle est `protegee` et que le serveur connaît toujours les clés.
         case partie
         case refusee
         /// Créée sous ce numéro ; il manque l'état, « sans échéance » ou ce qui a changé pendant l'envoi. Se renvoie sans risque.
@@ -48,11 +48,12 @@ public final class AjoutsDeTaches {
     /// Le vrai numéro de celles qui sont arrivées : une fiche ouverte pendant l'envoi le reste.
     public private(set) var numeros: [Int: Int] = [:]
     private var enRoute: Int?
+    /// Le serveur connaît les clés d'envoi, maintenant.
+    private var cles = false
 
     @ObservationIgnored private let file: FileEnAttente<TacheEnAttente>
     @ObservationIgnored private let maintenant: () -> Date
     @ObservationIgnored private var compte: Int?
-    @ObservationIgnored private var cles = false
     /// Ne remonte jamais : un numéro repris se confondrait avec une tâche encore en route.
     @ObservationIgnored private var dernier = 0
     @ObservationIgnored private var tournee: Task<ErreurSurvol?, Never>?
@@ -68,7 +69,7 @@ public final class AjoutsDeTaches {
     /// Rien ne se montre ni ne part avant. Le disque a le dernier mot : ce qu'une déconnexion a effacé ne revient pas.
     /// `cles` : `task_keys` de `GET /moi`.
     public func ouvrir(compte: Int, cles: Bool) {
-        self.cles = cles
+        if cles != self.cles { self.cles = cles }
         if compte == self.compte {
             if entrees.contains(where: { !file.existe($0) }) { entrees.removeAll { !file.existe($0) } }
             return
@@ -98,16 +99,17 @@ public final class AjoutsDeTaches {
     /// Rien pendant qu'elle part : avec du réseau, la marque ne ferait que clignoter.
     public func marque(_ id: Int) -> Marque? {
         guard id < 0, id != enRoute, let e = entrees.first(where: { $0.tache.id == id }) else { return nil }
-        return Self.bloquee(e) ? .aReessayer : .enAttente
+        return bloquee(e) ? .aReessayer : .enAttente
     }
 
     /// Une déconnexion effacerait du texte que le serveur n'a pas.
     public var vide: Bool { entrees.isEmpty }
 
     /// Celles qui attendent « Réessayer ».
-    public var bloquees: [TacheEnAttente] { entrees.filter { $0.tache.id != enRoute && Self.bloquee($0) } }
+    public var bloquees: [TacheEnAttente] { entrees.filter { $0.tache.id != enRoute && bloquee($0) } }
 
-    private static func bloquee(_ e: TacheEnAttente) -> Bool { e.etat == .refusee || (e.etat == .partie && !e.protegee) }
+    /// Une tâche partie repart seule si le serveur connaissait les clés à son départ, et les connaît encore.
+    private func bloquee(_ e: TacheEnAttente) -> Bool { e.etat == .refusee || (e.etat == .partie && !(e.protegee && cles)) }
 
     // MARK: Les gestes
 
@@ -178,7 +180,10 @@ public final class AjoutsDeTaches {
         guard let compte else { return nil }
         var vues = Set<Int>()
         var erreur: ErreurSurvol?
-        while compte == self.compte, let e = entrees.first(where: { !vues.contains($0.tache.id) && !Self.bloquee($0) }) {
+        while compte == self.compte {
+            let pretes = entrees.filter { !vues.contains($0.tache.id) && !bloquee($0) }
+            // Celles à l'issue incertaine en dernier : si le serveur bute sur l'une d'elles, les autres partent quand même.
+            guard let e = pretes.first(where: { $0.etat != .partie }) ?? pretes.first else { break }
             let id = e.tache.id
             vues.insert(id)
             enRoute = id
@@ -205,7 +210,9 @@ public final class AjoutsDeTaches {
                 case .horsLigne, .indisponible, .deconnecte:
                     if !creee {
                         changer(id) {
-                            $0.etat = .attente
+                            // Rien de neuf n'est arrivé : comme avant cet essai, doute compris.
+                            $0.etat = e.etat
+                            $0.protegee = e.protegee
                             $0.premiere = e.premiere
                         }
                     }

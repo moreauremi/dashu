@@ -7,7 +7,8 @@ import FoundationNetworking
 
 /// Le vrai mode d'essai, derrière un réseau qui tombe quand on veut.
 private final class ReseauCapricieux: Transport, @unchecked Sendable {
-    enum Panne { case aucune, coupe, reponsePerdue, statut(Int) }
+    /// `bute` : 500, seulement pour la création de cette tâche.
+    enum Panne { case aucune, coupe, reponsePerdue, statut(Int), bute(String) }
 
     private let interne: TransportEssai
     private let verrou = NSLock()
@@ -30,7 +31,9 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         switch panne {
         case .coupe: throw URLError(.notConnectedToInternet)
         case .statut(let code): return (Data(#"{"error":"title trop long"}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
-        case .aucune, .reponsePerdue: break
+        case .bute(let titre) where creation && String(decoding: r.httpBody ?? Data(), as: UTF8.self).contains(titre):
+            return (Data("{}".utf8), HTTPURLResponse(url: r.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        case .aucune, .reponsePerdue, .bute: break
         }
         let reponse = try await interne.envoyer(r)
         guard creation else { return reponse }
@@ -180,6 +183,33 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         await ajouts.envoyer(client)
         #expect(reseau.creations == 1)
         #expect(ajouts.marque(id) == .aReessayer)
+    }
+
+    @Test func uneTacheSurLaquelleLeServeurButeNeBloquePasLesSuivantes() async throws {
+        let ajouts = ouvrir(cles: true)
+        reseau.panne = .bute("Acheter du pain")
+        try ajouts.ajouter(pain())
+        await ajouts.envoyer(client)
+        try ajouts.ajouter(NouvelleTache(title: "Relire le cours", space: "perso", due_date: Jour("2027-01-14")))
+        await ajouts.envoyer(client)
+        #expect(try await surLeServeur("Relire le cours").count == 1)
+        #expect(ajouts.entrees.map(\.tache.title) == ["Acheter du pain"], "elle attend toujours, et repartira")
+    }
+
+    /// Le serveur est revenu à une version sans clés : il créerait un doublon. Un essai coupé entre les deux n'y change rien.
+    @Test(arguments: [false, true])
+    func siLeServeurOublieLesClesElleAttend(_ essaiCoupe: Bool) async throws {
+        let (ajouts, id, _) = try await reponsePerdue()
+        if essaiCoupe {
+            reseau.panne = .coupe
+            await ajouts.envoyer(client)
+            reseau.panne = .aucune
+        }
+        ajouts.ouvrir(compte: 1, cles: false)
+        await ajouts.envoyer(client)
+        #expect(reseau.creations == 1)
+        #expect(ajouts.marque(id) == .aReessayer)
+        #expect(ouvrir(cles: false).marque(id) == .aReessayer, "l'app relancée non plus")
     }
 
     @Test func unServeurAncienNeDitRienDesCles() throws {
