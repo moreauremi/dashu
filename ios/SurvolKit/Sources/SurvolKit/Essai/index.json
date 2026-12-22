@@ -17,6 +17,7 @@
     "GET /events/1": "event_1.json",
     "GET /events/3": "event_3.json",
     "GET /files": "files.json",
+    "GET /files/stockage": "stockage.json",
     "GET /folders": "folders.json",
     "GET /settings": "settings.json",
     "GET /spaces/perso/dashboard": "dashboard_perso.json"
