@@ -11,6 +11,8 @@ final class ModeleMessages {
 
     private(set) var liste: [ResumeConversation] = []
     private(set) var nonLus = 0
+    /// Ce qu'il faut accepter avant d'utiliser la messagerie ; `nil` : elle est ouverte.
+    private(set) var accord: AccordMessagerie?
     /// Rien n'est encore arrivé.
     private(set) var charge = true
     private(set) var erreur: ErreurSurvol?
@@ -62,14 +64,15 @@ final class ModeleMessages {
     func vivre(_ moi: Int) async {
         reprendreLaFile(moi)
         if charge, let lu: Lu<ListeConversations> = session.client.enCache(Self.route) {
-            (liste, nonLus, recue, charge) = (lu.valeur.conversations, lu.valeur.unread, lu.date, false)
+            (liste, nonLus, accord) = (lu.valeur.conversations, lu.valeur.unread, lu.valeur.agreement)
+            (recue, charge) = (lu.date, false)
         }
         await charger()
         await ouverte?.charger()
         guard !ModeEssai.actif else { return }
         essaisDuCanal = 0
         var refuse = false
-        while !Task.isCancelled, espaces.messagerie, session.etat == .connectee {
+        while !Task.isCancelled, espaces.messagerie, accord == nil, session.etat == .connectee {
             do {
                 let requete = try await session.client.requeteAuthentifiee("/messaging/live", apresRefus: refuse)
                 refuse = false
@@ -138,9 +141,11 @@ final class ModeleMessages {
                 guard mienne >= appliquee, lu.date > recue else { continue }
                 appliquee = mienne
                 recue = lu.date
+                if lu.valeur.agreement != nil { fermerSansAccord() }
                 withAnimation(charge ? nil : .snappy) {
                     liste = lu.valeur.conversations
                     nonLus = lu.valeur.unread
+                    accord = lu.valeur.agreement
                     charge = false
                 }
                 espaces.messagerie = true
@@ -163,8 +168,36 @@ final class ModeleMessages {
         espaces.messagerie = false
         liste = []
         nonLus = 0
+        accord = nil
         recue = .distantPast
         oublierLaCopie(Self.route)
+    }
+
+    // MARK: L'accord
+
+    /// Rend ce qu'il faut dire en cas d'échec. Accepter deux fois ne change rien : après une réponse perdue, on recommence.
+    func accepter(_ texte: AccordMessagerie) async -> String? {
+        do {
+            let _: Vide = try await session.client.ecrire(.put, "/messaging/agreement", ["version": texte.version])
+        } catch ErreurSurvol.conflit {
+            await charger()
+            return "Ce texte vient de changer. Relis-le avant d’accepter."
+        } catch {
+            session.noter(error)
+            return ((error as? ErreurSurvol) ?? .illisible).phrase
+        }
+        // La copie vide d'avant l'accord ne revient pas : sans réseau, l'écran le dit et propose de réessayer.
+        oublierLaCopie(Self.route)
+        withAnimation(.snappy) { (accord, charge) = (nil, true) }
+        await charger()
+        return nil
+    }
+
+    /// Pas encore d'accord, ou retiré, ici ou sur le site : rien ne reste lisible, et rien ne partira tout seul plus tard.
+    private func fermerSansAccord() {
+        for conversation in liste { oublierLaCopie("\(Self.route)/\(conversation.id)") }
+        fils = [:]
+        for envoi in file.envois where envoi.refus == nil { file.refuser(envoi.key, "Pas envoyé : la messagerie attend ton accord.") }
     }
 
     func oublierLaCopie(_ chemin: String) {
@@ -282,7 +315,7 @@ final class ModeleMessages {
 
     /// Un à la fois : l'ordre d'écriture est gardé.
     private func vider() {
-        guard !envoiEnCours, session.etat == .connectee else { return }
+        guard !envoiEnCours, accord == nil, session.etat == .connectee else { return }
         envoiEnCours = true
         Task {
             while let envoi = file.suivant() {

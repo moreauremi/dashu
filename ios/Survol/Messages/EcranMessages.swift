@@ -14,10 +14,16 @@ private struct MessagesEnDirect: ViewModifier {
         let reveils: Int
         /// `nil` : en arrière-plan, ou compte pas encore connu.
         let compte: Int?
+        /// Accepter ouvre le canal ; le retrait, fait dans Réglages, relit la liste.
+        let accepte: Bool
+        let retraits: Int
     }
 
     func body(content: Content) -> some View {
-        let vie = Vie(reveils: modele.session.reveils, compte: phase == .background ? nil : modele.espaces.moi?.id)
+        let vie = Vie(
+            reveils: modele.session.reveils, compte: phase == .background ? nil : modele.espaces.moi?.id,
+            accepte: modele.accord == nil, retraits: modele.espaces.retraitsDAccord
+        )
         content.task(id: vie) {
             if let compte = vie.compte { await modele.vivre(compte) }
         }
@@ -47,7 +53,7 @@ struct EcranMessages: View {
 
     var body: some View {
         NavigationStack(path: $chemin) {
-            liste
+            racine
                 .navigationTitle("Messages")
                 .toolbar { ToolbarItem(placement: .topBarTrailing) { reglages } }
                 .navigationDestination(for: Etape.self) { etape in
@@ -65,10 +71,18 @@ struct EcranMessages: View {
         .sheet(isPresented: $nouvelle) {
             FeuilleNouvelleConversation(modele: modele) { chemin = [.conversation($0)] }
         }
+        .onChange(of: modele.accord == nil) { _, ouverte in
+            if !ouverte { (chemin, nouvelle) = ([], false) }
+        }
         .task(id: modele.session.reveils) {
             await modele.chargerReglages()
             await modele.chargerLesMotifs()
         }
+    }
+
+    @ViewBuilder
+    private var racine: some View {
+        if let accord = modele.accord { VueAccord(accord: accord, modele: modele) } else { liste }
     }
 
     private var liste: some View {
@@ -129,7 +143,7 @@ struct EcranMessages: View {
 
     @ViewBuilder
     private var reglages: some View {
-        let montre = modele.espaces.lectureSeule ? nil : modele.luMontre
+        let montre = modele.espaces.lectureSeule || modele.accord != nil ? nil : modele.luMontre
         if montre != nil || !modele.motifs.isEmpty {
             Menu("Réglages des messages", systemImage: "ellipsis") {
                 if let montre {

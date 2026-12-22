@@ -16,6 +16,20 @@ import Testing
                      messages: ids.map { message($0) }, more: plus)
     }
 
+    // MARK: L'accord
+
+    @Test func lAccordEstFacultatifDansLesDeuxReponses() throws {
+        func lire<T: Decodable>(_ json: String) throws -> T { try JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+        let ouverte: ListeConversations = try lire(#"{"conversations":[],"unread":0}"#)
+        #expect(ouverte.agreement == nil)
+        let fermee: ListeConversations = try lire(#"{"conversations":[],"unread":0,"agreement":{"version":"1","title":"T","paragraphs":["a","b"],"agree":"Oui"}}"#)
+        #expect(fermee.agreement?.paragraphs == ["a", "b"])
+        let donne: ReglagesMessages = try lire(#"{"read_receipts":true,"agreement":{"accepted_at":1800000000,"withdraw":"W"}}"#)
+        #expect(donne.agreement?.accepted_at == 1_800_000_000)
+        // Régler « Lu » ne renvoie jamais l'accord.
+        #expect(String(decoding: try JSONEncoder().encode(ReglagesMessages(read_receipts: true)), as: UTF8.self) == #"{"read_receipts":true}"#)
+    }
+
     // MARK: Le fil
 
     @Test func unMessageArriveASaPlaceEtUneSeuleFois() {

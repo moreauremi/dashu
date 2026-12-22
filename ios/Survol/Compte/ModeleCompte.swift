@@ -10,6 +10,8 @@ final class ModeleCompte {
     private(set) var compte: CompteSurvol?
     private(set) var titulaire: Titulaire?
     private(set) var appareils: [Appareil]?
+    /// L'accord de la messagerie ; `nil` : rien à retirer.
+    private(set) var accord: AccordDonne?
     /// Pourquoi il n'y a rien à montrer.
     private(set) var echec: String?
     /// L'iPhone n'a pas de code : les gestes graves se font sur le site.
@@ -120,6 +122,20 @@ final class ModeleCompte {
         guard let valeur else { return }
         recevoir(valeur, Date())
         Task { await charger() }
+    }
+
+    // MARK: L'accord de la messagerie
+
+    func chargerLAccord() async {
+        let flux: AsyncThrowingStream<Lu<ReglagesMessages>, Error> = session.client.lire("/messaging/settings", [:])
+        do { for try await lu in flux { accord = lu.valeur.agreement } } catch { session.noter(error) }
+    }
+
+    func retirerLAccord() async -> String? {
+        await tenter {
+            try await self.session.client.regler("DELETE", "/messaging/agreement")
+            withAnimation { self.accord = nil }
+        }
     }
 
     // MARK: Gestes graves

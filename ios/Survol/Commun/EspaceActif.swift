@@ -17,6 +17,8 @@ final class EspaceActif {
 
     /// La messagerie est ouverte à ce compte (`ModeleMessages` le demande au serveur) ; éteinte, rien ne la montre.
     var messagerie = false
+    /// Change quand l'accord de la messagerie est retiré dans Réglages : `ModeleMessages` relit et ferme tout.
+    var retraitsDAccord = 0
 
     @ObservationIgnored let session: Session
     @ObservationIgnored private let reserve: Cache

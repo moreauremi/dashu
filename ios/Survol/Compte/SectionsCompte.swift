@@ -30,6 +30,7 @@ struct SectionsCompte: View {
                 // Sur une ligne toujours là : posé sur la section, il partirait pour chaque ligne.
                 .onAppear { modele.amorcer() }
                 .task { await modele.charger() }
+                .task(id: espaces.messagerie) { if espaces.messagerie { await modele.chargerLAccord() } }
             ligne("Prénom et nom", valeur: nomComplet) { identite = true }
                 .disabled(!reglages.peutEcrire || reglages.reglages == nil)
                 .sheet(isPresented: $identite) { FeuilleIdentite(modele: modele, reglages: reglages, espaces: espaces) }
@@ -50,6 +51,8 @@ struct SectionsCompte: View {
                 Button("Réessayer") { Task { await modele.charger() } }
             }
         }
+
+        if let accord = modele.accord { SectionAccordMessagerie(accord: accord, modele: modele, espaces: espaces) }
 
         Section(entete: "Sécurité") {
             if modele.titulaire?.a_mot_de_passe == true {

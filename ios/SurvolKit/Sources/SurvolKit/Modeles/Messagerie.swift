@@ -94,6 +94,25 @@ public struct ListeConversations: Codable, Sendable, Hashable {
     public var conversations: [ResumeConversation]
     /// La pastille : non lus hors conversations silencieuses, plus les invitations.
     public var unread: Int
+    /// Présent : la messagerie attend l'accord du compte, et la liste est vide. Absent : rien à demander.
+    public var agreement: AccordMessagerie?
+}
+
+/// À lire avant d'ouvrir sa messagerie : les mots du serveur, montrés tels quels.
+public struct AccordMessagerie: Codable, Sendable, Hashable {
+    /// Rendue en acceptant : le serveur refuse l'accord à un texte dépassé.
+    public var version: String
+    public var title: String
+    public var paragraphs: [String]
+    /// Le texte du bouton.
+    public var agree: String
+}
+
+/// L'accord déjà donné, tant qu'il peut se retirer.
+public struct AccordDonne: Codable, Sendable, Hashable {
+    public var accepted_at: Int
+    /// Ce que retirer l'accord change.
+    public var withdraw: String
 }
 
 public struct MembreConversation: Codable, Sendable, Hashable, Identifiable {
@@ -152,6 +171,8 @@ public struct ConversationCreee: Codable, Sendable { public let id: Int }
 /// `GET` et `PUT /messaging/settings`.
 public struct ReglagesMessages: Codable, Sendable {
     public var read_receipts: Bool
+    /// Absent : aucun accord à retirer.
+    public internal(set) var agreement: AccordDonne?
 
     public init(read_receipts: Bool) { self.read_receipts = read_receipts }
 }

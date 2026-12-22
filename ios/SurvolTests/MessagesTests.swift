@@ -86,6 +86,28 @@ struct ModeleMessagesTests {
         #expect(conversation.fil?.messages.last?.text == "Bonjour")
     }
 
+    /// Retiré, l'accord ferme tout sans perdre un message ; redonné, la liste revient, et rien ne part tout seul.
+    @Test func sansAccordRienNeSeLitNiNePart() async throws {
+        let session = try session(TransportEssai())
+        let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))
+        await modele.charger()
+        #expect(modele.accord == nil)
+
+        try await session.client.supprimer("/messaging/agreement")
+        await modele.charger()
+        let accord = try #require(modele.accord)
+        #expect(modele.liste.isEmpty)
+        #expect(modele.nonLus == 0)
+        modele.envoyer("Bonjour", a: 1, reponse: nil)
+        await modele.charger()
+        #expect(modele.envois.first?.refus != nil)
+
+        #expect(await modele.accepter(accord) == nil)
+        #expect(modele.accord == nil)
+        #expect(!modele.liste.isEmpty)
+        #expect(modele.envois.first?.etat == .echec, "à la personne de dire si elle le renvoie")
+    }
+
     @Test func modifierRendLeBrouillonDAvant() async throws {
         let session = try session(TransportEssai())
         let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))

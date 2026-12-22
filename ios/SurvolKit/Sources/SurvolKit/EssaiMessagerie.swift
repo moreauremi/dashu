@@ -23,6 +23,8 @@ struct EssaiMessagerie {
     private var fils: [Fil] = []
     private var dernier = 100
     private var lus = true
+    /// Donné d'avance : l'écran d'accord se voit en le retirant dans Réglages › Compte.
+    private var accord = true
     private var signalements: [SuiviSignalement] = []
     private var bloques: Set<Int> = []
 
@@ -35,6 +37,12 @@ struct EssaiMessagerie {
         let id = ids.first ?? 0
 
         switch route {
+        case "GET /messaging/conversations" where !accord:
+            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: ["Premier texte d'essai.", "Second texte d'essai."], agree: "J'accepte dès maintenant")
+            return try json(ListeConversations(conversations: [], unread: 0, agreement: texte))
+        case "PUT /messaging/agreement", "DELETE /messaging/agreement":
+            accord = route.hasPrefix("PUT")
+            return fait
         case "GET /messaging/conversations":
             let liste = fils.filter { $0.etat == "invite" || $0.conversation.groupe || !$0.conversation.messages.isEmpty }
                 .map { resume($0, now) }.sorted { ($0.invitation ? 1 : 0, $0.at) > ($1.invitation ? 1 : 0, $1.at) }
@@ -42,7 +50,10 @@ struct EssaiMessagerie {
         case "GET /messaging/people":
             let mots = Recherche.mots(query["q"] ?? "")
             return try json(Self.gens.filter { Recherche.correspond(mots, [$0.name]) })
-        case "GET /messaging/settings": return try json(ReglagesMessages(read_receipts: lus))
+        case "GET /messaging/settings":
+            var reglages = ReglagesMessages(read_receipts: lus)
+            if accord { reglages.agreement = AccordDonne(accepted_at: now - 86_400, withdraw: "Texte d'essai du retrait.") }
+            return try json(reglages)
         case "PUT /messaging/settings":
             lus = corps["read_receipts"] as? Bool ?? lus
             return fait
