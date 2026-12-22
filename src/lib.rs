@@ -867,6 +867,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         // Guide de style
         .route("/styleguide", get(web::styleguide::page))
+        .route("/session", get(auth::session_ouverte))
         .fallback(web::error::not_found)
         .layer(from_fn(web::csrf::protect))
         .layer(sessions)

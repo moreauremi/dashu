@@ -18,7 +18,7 @@ pub mod tokens;
 
 use askama::Template;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use tower_sessions::cookie::time::Duration;
@@ -221,6 +221,18 @@ pub async fn logout(session: Session) -> AppResult<Response> {
     // Supprime la session côté serveur et le cookie.
     session.flush().await?;
     Ok(see_other("/login"))
+}
+
+/// `GET /session` : 204 si la page qui demande (son jeton CSRF, propre à une
+/// connexion) est celle de la session en cours, 401 sinon. app.js s'en sert
+/// avant de remontrer une page gardée par le navigateur.
+pub async fn session_ouverte(ctx: session::Ctx, headers: HeaderMap) -> StatusCode {
+    let page = headers.get(csrf::HEADER).map_or(&b""[..], |v| v.as_bytes());
+    if csrf::constant_time_eq(page, ctx.csrf.as_bytes()) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::UNAUTHORIZED
+    }
 }
 
 /// Crée un compte ou remplace son mot de passe (commande `dashu set-password`).

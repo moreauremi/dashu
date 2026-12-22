@@ -226,6 +226,7 @@ jobs:
           node tests/js/fichiers-ios.mjs target/debug/dashu
           node tests/js/reglages-ios.mjs target/debug/dashu
           node tests/js/pages-ios.mjs target/debug/dashu
+          node tests/js/deconnexion.mjs target/debug/dashu
       # Le vrai modèle de vecteurs contre l'implémentation officielle : la
       # release `modele-e5-small-<rev8>` (workflow modele.yml, dont la ligne
       # REVISION donne <rev8>) porte les poids, SHA256SUMS et reference.json.
