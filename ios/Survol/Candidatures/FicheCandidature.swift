@@ -30,7 +30,7 @@ struct FicheCandidature: View {
                 )
             }
             if !lectureSeule {
-                Section { Button("Supprimer la candidature", role: .destructive) { aSupprimer = candidature } }
+                Section { Button("Supprimer la candidature", role: .destructive) { aSupprimer = candidature }.foregroundStyle(Jeton.danger) }
             }
         }
         .listStyle(.insetGrouped)

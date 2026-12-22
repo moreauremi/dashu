@@ -190,6 +190,7 @@ struct EcranMinuteur: View {
         }
         if phase != .pause {
             Button("Arrêter", role: .destructive) { arreter = true }
+                .foregroundStyle(Jeton.danger)
                 .frame(minHeight: 44)
                 .disabled(espaces.lectureSeule)
         }

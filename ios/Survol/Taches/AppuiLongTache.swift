@@ -20,7 +20,7 @@ struct MenuTache: View {
                     Button(statut.titre, systemImage: statut.symbole) { modele.deplacer(tache.id, vers: statut) }
                 }
             }
-            Button("Supprimer", systemImage: "trash", role: .destructive, action: supprimer)
+            Button("Supprimer", systemImage: "trash", role: .destructive, action: supprimer).tint(Jeton.danger)
         }
     }
 }

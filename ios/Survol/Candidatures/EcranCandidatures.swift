@@ -125,7 +125,7 @@ struct EcranCandidatures: View {
                 Button(etape.titre, systemImage: etape.symbole) { modele.changerEtape(candidature.id, vers: etape) }
             }
         }
-        Button("Supprimer", systemImage: "trash", role: .destructive) { aSupprimer = candidature }
+        Button("Supprimer", systemImage: "trash", role: .destructive) { aSupprimer = candidature }.tint(Jeton.danger)
     }
 
     // MARK: Autour de la liste

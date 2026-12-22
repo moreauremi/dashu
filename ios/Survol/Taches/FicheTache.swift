@@ -73,7 +73,7 @@ struct FicheTache: View {
                     .focused($champ, equals: .note)
             }
             if !espaces.lectureSeule {
-                Section { Button("Supprimer la tâche", role: .destructive, action: supprimer) }
+                Section { Button("Supprimer la tâche", role: .destructive, action: supprimer).foregroundStyle(Jeton.danger) }
             }
         }
         .disabled(espaces.lectureSeule)

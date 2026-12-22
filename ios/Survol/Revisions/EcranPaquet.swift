@@ -54,7 +54,7 @@ struct EcranPaquet: View {
                     Menu("Actions du paquet", systemImage: "ellipsis") {
                         Button(paquet.can_manage ? "Renommer ou déplacer" : "Renommer", systemImage: "pencil") { reglage = true }
                         if paquet.can_manage {
-                            Button("Supprimer le paquet", systemImage: "trash", role: .destructive) { aSupprimer = .paquet }
+                            Button("Supprimer le paquet", systemImage: "trash", role: .destructive) { aSupprimer = .paquet }.tint(Jeton.danger)
                         }
                     }
                 }
