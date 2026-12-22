@@ -82,6 +82,13 @@ try {
     assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings", `${chemin} : « < » vers Réglages`);
     await tient(p, chemin);
     await ecarts(p, chemin);
+    // Une seule action principale (fond d'accent) par carte.
+    const doubles = await p.evaluate(() => {
+      const e = document.createElement("i"); e.style.background = "var(--accent)"; document.querySelector("#app").append(e);
+      const accent = getComputedStyle(e).backgroundColor; e.remove();
+      return [...document.querySelectorAll("main .card-body")].filter((c) => [...c.querySelectorAll(".btn")].filter((b) => b.checkVisibility({ contentVisibilityAuto: true }) && getComputedStyle(b).backgroundColor === accent).length > 1).map((c) => c.parentElement.id);
+    });
+    assert.deepEqual(doubles, [], `${chemin} : une action principale par carte`);
     // Les champs : 16 px au moins (sinon Safari zoome à la saisie).
     const petits = await p.locator("main input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), main select, main textarea")
       .evaluateAll((l) => l.filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.name || e.id));

@@ -12541,6 +12541,12 @@ html {
     color: var(--on-accent);
   }
 
+  /* Une seule action principale par carte : la dernière ; les boutons « principaux » des formulaires d'avant restent gris. */
+  :is(.settings, :where(.main:has(> .ios-head))) .card-body > :has(~ form .btn-primary) .btn-primary {
+    background: var(--fill);
+    color: var(--text);
+  }
+
   :is(.settings, :where(.main:has(> .ios-head))) .btn-danger-outline,
   :is(.settings, :where(.main:has(> .ios-head))) .btn-danger {
     border: 0;
