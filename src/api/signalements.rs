@@ -60,9 +60,14 @@ struct NewReport {
     text: String,
     #[serde(default)]
     notify_school: bool,
+    /// Accord pour que le référent de l'école lise `text`.
+    #[serde(default)]
+    school_reads: bool,
 }
 
-/// `POST /api/v1/reports` : 201, même si la chose était déjà signalée.
+/// `POST /api/v1/reports` : 201, même si la chose était déjà signalée. Contre
+/// un administrateur de Survol : 400 sans `school_reads`, avec le texte à
+/// montrer avant de redemander.
 async fn create_report(
     user: ApiUser,
     State(state): State<AppState>,
@@ -80,6 +85,7 @@ async fn create_report(
         passage: new.excerpt,
         texte: new.text,
         ecole: new.notify_school.then(String::new),
+        accord: new.school_reads.then(String::new),
     };
     signalements::signaler(&state, user.id, genre, new.id, &form)
         .await?

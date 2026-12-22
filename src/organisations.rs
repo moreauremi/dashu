@@ -477,6 +477,7 @@ const USAGE: &str = "usage :
   dashu organisation microsoft <numéro> <tid>
   dashu organisation microsoft-seul <numéro> on|off
   dashu organisation annuaire <numéro> on|off
+  dashu organisation compte-admin <adresse> on|off
   dashu organisation consentement <numéro>
   dashu organisation premium <numéro> on|off";
 
@@ -644,6 +645,19 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                 )
             } else {
                 format!("Organisation n° {id} : l'annuaire « Mon école » est fermé.\n")
+            }
+        }
+        ["compte-admin", email, etat @ ("on" | "off")] => {
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = crate::signalements::regler_compte_admin(&db, email, *etat == "on").await;
+            db.close().await;
+            result?;
+            if *etat == "on" {
+                "Compte marqué : un signalement qui le vise va au référent de l'école de son auteur, jamais à l'administrateur de Survol.\n".into()
+            } else {
+                "Marque retirée : les prochains signalements qui le visent vont à l'administrateur de Survol.\n".into()
             }
         }
         ["consentement", id] => {
@@ -863,6 +877,13 @@ pub async fn fermer(state: &AppState, id: i64, confirmer: bool) -> anyhow::Resul
         .execute(&mut *tx)
         .await?;
         sqlx::query!("DELETE FROM email_tokens WHERE organisation_id = ?", id)
+            .execute(&mut *tx)
+            .await?;
+        // Les signalements aussi, traités ou non, avec leur journal : ils
+        // survivent aux comptes, pas à l'école. Celui qui les fait et celui
+        // qu'ils visent sont de la même école (0052).
+        sqlx::query("DELETE FROM signalements WHERE organisation_id = ?")
+            .bind(id)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

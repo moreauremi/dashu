@@ -17,6 +17,16 @@
       {{ crate::assets::icon("alert")|safe }}
       <p><strong>Danger immédiat ?</strong> Appelle le <a href="tel:17">17</a> ou le <a href="tel:112">112</a>. Harcèlement en ligne : le <a href="tel:3018">3018</a>, gratuit et confidentiel.</p>
     </div>
+    {% if let Some(texte) = recours %}
+    <p>{{ texte }}</p>
+    {% else %}
+    {% if referent %}
+    <div class="alert alert-warn">
+      {{ crate::assets::icon("alert")|safe }}
+      <p><strong>Ton école lira ce signalement.</strong> Il vise un administrateur de Survol, qui ne le verra pas dans Survol. Le référent de ton école recevra la date, le motif et le texte que tu écris ici. Ton nom n'est pas transmis : écris-le dans le texte si tu veux être recontacté.</p>
+      <p>Ce que tu racontes peut suffire à te reconnaître. Rémi héberge Survol : il s'est engagé à ne pas lire ces lignes, mais il garde un accès technique au serveur. Si cela te gêne, parle directement à ton école.</p>
+    </div>
+    {% endif %}
     <form class="stack form-narrow" method="post" action="/signaler/{{ genre }}/{{ id }}">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <label class="field">
@@ -26,7 +36,7 @@
           {% for (valeur, texte) in motifs %}<option value="{{ valeur }}">{{ texte }}</option>{% endfor %}
         </select>
       </label>
-      {% if genre == "note" %}
+      {% if genre == "note" && !referent %}
       <label class="field">
         <span class="field-label">Passage en cause (facultatif)</span>
         <textarea name="passage" rows="3" maxlength="{{ max }}" aria-describedby="sig-passage"></textarea>
@@ -37,12 +47,15 @@
         <span class="field-label">Ce qui se passe (facultatif)</span>
         <textarea name="texte" rows="4" maxlength="{{ max }}"></textarea>
       </label>
-      {% if ecole %}
+      {% if referent %}
+      <label class="check-row"><input type="checkbox" name="accord" value="1" required><span>D'accord : le référent de mon école lira mon texte</span></label>
+      {% else if ecole %}
       <label class="check-row"><input type="checkbox" name="ecole" value="1"><span>Prévenir aussi mon école : elle verra la date et le motif, sans aucun nom ni extrait</span></label>
       {% endif %}
-      <p class="hint">Ton signalement est lu par l'administrateur de Survol. La personne concernée n'est jamais informée de qui l'a envoyé.</p>
+      <p class="hint">{% if !referent %}Ton signalement est lu par l'administrateur de Survol. {% endif %}La personne concernée n'est jamais informée de qui l'a envoyé.</p>
       <div class="space-actions"><button class="btn btn-primary" type="submit">Envoyer le signalement</button></div>
     </form>
+    {% endif %}
     {% if let Some(vise) = vise %}
     <p class="hint">Tu peux aussi <a href="/bloquer/{{ vise }}">bloquer cette personne</a>.</p>
     {% endif %}

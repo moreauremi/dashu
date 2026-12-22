@@ -496,6 +496,20 @@ pub(crate) async fn update_space(
         Ok(valid) => valid,
         Err(message) => return Ok(Err(message)),
     };
+    // Un nom que d'autres voient (membres, invités) ; un espace à soi s'appelle
+    // comme on veut, jusqu'à la première invitation (`invite_to`).
+    if crate::mots::interdit(&valid.name) {
+        let vu: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM space_members WHERE space_id = ?1)
+                 OR EXISTS (SELECT 1 FROM space_invitations WHERE space_id = ?1)",
+        )
+        .bind(id)
+        .fetch_one(db)
+        .await?;
+        if vu {
+            return Ok(Err(crate::mots::REFUS.into()));
+        }
+    }
     sqlx::query!(
         "UPDATE spaces SET name = ?, color = ?, icon = ? WHERE id = ? AND user_id = ?",
         valid.name,
@@ -1345,6 +1359,12 @@ pub(crate) async fn invite_to(
             "{} est archivé : restaure-le avant d'inviter quelqu'un.",
             space.name
         )));
+    }
+    if crate::mots::interdit(&space.name) {
+        return Ok(Err(
+            "Le nom de cet espace contient un mot interdit : renomme-le avant d'inviter quelqu'un."
+                .into(),
+        ));
     }
     let saisie = saisie.trim().to_lowercase();
     let par_nom = saisie.starts_with('@');

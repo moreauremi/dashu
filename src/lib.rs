@@ -25,6 +25,7 @@ pub mod instance;
 pub mod journal;
 pub mod mcp;
 pub mod memoire;
+pub mod mots;
 pub mod noms;
 pub mod notes;
 pub mod oauth;
@@ -124,19 +125,21 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// Cette adresse peut-elle se servir de Survol ? Jamais pour un compte
+    /// suspendu (`signalements`) : jetons, connecteur, courriels et invitations
+    /// passent par ici.
+    pub async fn is_allowed(&self, email: &str) -> sqlx::Result<bool> {
+        Ok(self.adresse_permise(email).await?
+            && !signalements::adresse_suspendue(&self.db, email).await?)
+    }
+
     /// Cette adresse a-t-elle le droit de se connecter ? Relu à chaque appel
     /// dans la base : un compte créé par le lien d'une école (`/rejoindre`) se
     /// connecte tout de suite, sans relancer dashu. Seule `ALLOWED_EMAILS`
     /// (variable d'environnement) fige la liste : celle du fichier fait foi.
-    /// Jamais pour un compte suspendu (`signalements`) : sessions, connexions,
-    /// jetons, connecteur et invitations passent tous par ici.
-    pub async fn is_allowed(&self, email: &str) -> sqlx::Result<bool> {
-        if signalements::message_suspension(&self.db, email)
-            .await?
-            .is_some()
-        {
-            return Ok(false);
-        }
+    /// Pour les connexions et les sessions seulement : un compte suspendu se
+    /// connecte encore, pour partir avec ses données (`PERMIS_SUSPENDU`).
+    pub async fn adresse_permise(&self, email: &str) -> sqlx::Result<bool> {
         if self.config.from_env.allowed_emails {
             return Ok(self.config.is_allowed(email));
         }
@@ -760,6 +763,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/debloquer/{id}", post(signalements::debloquer_envoi))
         .route("/settings/signalements", get(signalements::suivi_page))
+        .route(signalements::SUSPENDU, get(signalements::suspendu_page))
         .route(
             "/settings/instance/signalements",
             get(signalements::admin_page),

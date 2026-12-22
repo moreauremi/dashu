@@ -742,13 +742,7 @@ pub async fn retour(
     .fetch_optional(&state.db)
     .await?;
     if let Some((user_id, organisation_id, email)) = lie {
-        if let Some(message) = crate::signalements::message_suspension(&state.db, &email).await? {
-            session
-                .insert(crate::signalements::SUSPENSION, message)
-                .await?;
-            return Ok(see_other("/login?e=suspendu"));
-        }
-        if organisation_id != Some(ecole.id) || !state.is_allowed(&email).await? {
+        if organisation_id != Some(ecole.id) || !state.adresse_permise(&email).await? {
             tracing::warn!(code = "compte", "connexion Microsoft refusée");
             return Ok(see_other(REFUS));
         }
@@ -809,6 +803,9 @@ async fn lier(
 ) -> AppResult<Response> {
     if session.get::<i64>(USER_ID).await? != Some(compte) {
         return Ok(see_other(ECHEC));
+    }
+    if crate::signalements::suspendu(&state.db, compte).await? {
+        return Ok(see_other(crate::signalements::SUSPENDU));
     }
     let user: Option<(Option<i64>, String, bool)> = sqlx::query_as(
         "SELECT organisation_id, email, entra_oid IS NOT NULL FROM users WHERE id = ?",

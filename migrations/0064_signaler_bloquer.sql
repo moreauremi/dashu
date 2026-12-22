@@ -5,6 +5,12 @@
 ALTER TABLE users ADD COLUMN suspended_at INTEGER;
 ALTER TABLE users ADD COLUMN suspension_motif TEXT;
 
+-- Compte ordinaire tenu par un administrateur de Survol (son compte d'élève,
+-- par exemple : un compte `is_admin` n'est jamais dans une école, 0052). Un
+-- signalement qui le vise ne revient pas à cet administrateur. Se pose par
+-- `dashu organisation compte-admin`.
+ALTER TABLE users ADD COLUMN compte_admin INTEGER NOT NULL DEFAULT 0;
+
 CREATE TABLE blocages (
     user_id    INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     bloque_id  INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -56,13 +62,23 @@ CREATE TABLE signalements (
     passage_trouve    INTEGER NOT NULL DEFAULT 0,
     texte             TEXT,
     ecole_prevenue_at INTEGER,
-    traite_at         INTEGER
+    traite_at         INTEGER,
+    -- Vise un administrateur de Survol : remis au référent de l'école seul.
+    referent          INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX signalements_ouvert ON signalements (auteur_id, cible_type, cible_id)
     WHERE traite_at IS NULL;
 CREATE INDEX signalements_auteur ON signalements (auteur_id, created_at);
 CREATE INDEX signalements_vise ON signalements (vise_id);
 CREATE INDEX signalements_ecole ON signalements (organisation_id) WHERE ecole_prevenue_at IS NOT NULL;
+
+-- Ce que l'administrateur de Survol peut lire et décider : tout ce qu'il fait
+-- passe par cette vue, jamais par la table. Rien de ce qui le vise n'y est.
+CREATE VIEW signalements_admin AS
+    SELECT s.* FROM signalements s
+     WHERE s.referent = 0
+       AND NOT EXISTS (SELECT 1 FROM users v
+                        WHERE v.id = s.vise_id AND (v.is_admin = 1 OR v.compte_admin = 1));
 
 -- Le journal : une ligne par décision, jamais modifiée.
 CREATE TABLE signalement_decisions (
