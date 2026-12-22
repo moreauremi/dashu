@@ -117,6 +117,10 @@ pub struct AppState {
     pub devices_seen: settings::appareils::Seen,
     /// Notifications web : clés VAPID, client des envois.
     pub push: Arc<push::Push>,
+    /// Essais de mot de passe sur `/login`, par compte et par adresse IP.
+    pub connexions: Arc<auth::ratelimit::Connexions>,
+    /// Appels de l'API, par compte (voir `api::debit`).
+    pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
     /// il ne part pas.
     pub courrier: Arc<courrier::Courrier>,
@@ -180,6 +184,8 @@ impl AppState {
             restart: Arc::default(),
             exports: Arc::default(),
             devices_seen: Arc::default(),
+            connexions: Arc::default(),
+            debit_api: Arc::new(api::debit()),
             push: Arc::new(push::Push::new()?),
         })
     }
@@ -201,7 +207,7 @@ pub fn build_router(state: AppState) -> Router {
         ))
         .with_signed(Key::from(state.config.session_secret.as_bytes()));
 
-    // --- Anti-bruteforce sur les routes de connexion ----------------------
+    // --- Anti-bruteforce : les formulaires sensibles, `/login` à part ------
     let limiter_config = Arc::new(
         GovernorConfigBuilder::default()
             .period(Duration::from_secs(auth::ratelimit::REFILL_SECONDS))
@@ -212,11 +218,15 @@ pub fn build_router(state: AppState) -> Router {
     );
     // Oublie régulièrement les adresses IP qui ne se sont plus présentées.
     let limiter = limiter_config.limiter().clone();
+    let connexions = state.connexions.clone();
+    let debit_api = state.debit_api.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
             tick.tick().await;
             limiter.retain_recent();
+            connexions.retain_recent();
+            debit_api.retain_recent();
         }
     });
     let login_limit = || {
@@ -243,7 +253,8 @@ pub fn build_router(state: AppState) -> Router {
     });
     let share_limit =
         || GovernorLayer::new(share_config.clone()).error_handler(files::share::too_many_requests);
-    // Lien d'inscription d'une école : tout un campus passe par la même
+    // Lien d'inscription d'une école et allers-retours chez Google et
+    // Microsoft (aucun mot de passe essayé) : tout un campus passe par la même
     // adresse IP publique, donc un compteur très large (100 d'un coup, puis
     // 2 par seconde). Le vrai frein est en base : plafonds par adresse, par
     // lien et global (voir `rejoindre`).
@@ -291,25 +302,22 @@ pub fn build_router(state: AppState) -> Router {
         .route("/setup", get(setup::page).post(setup::finish))
         .route("/setup/code", post(setup::check_code).layer(login_limit()))
         // Authentification
-        .route(
-            "/login",
-            get(auth::login_page).merge(post(auth::login).layer(login_limit())),
-        )
+        .route("/login", get(auth::login_page).post(auth::login))
         .route(
             "/auth/google",
-            get(auth::google::start).layer(login_limit()),
+            get(auth::google::start).layer(rejoindre_limit()),
         )
         .route(
             "/auth/google/callback",
-            get(auth::google::callback).layer(login_limit()),
+            get(auth::google::callback).layer(rejoindre_limit()),
         )
         .route(
             "/auth/microsoft",
-            post(auth::microsoft::depart_connexion).layer(login_limit()),
+            post(auth::microsoft::depart_connexion).layer(rejoindre_limit()),
         )
         .route(
             "/auth/microsoft/callback",
-            get(auth::microsoft::retour).layer(login_limit()),
+            get(auth::microsoft::retour).layer(rejoindre_limit()),
         )
         .route(
             "/auth/microsoft/creer",
@@ -346,7 +354,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/invitation/google",
-            post(parrainage::google).layer(login_limit()),
+            post(parrainage::google).layer(rejoindre_limit()),
         )
         // Mot de passe oublié : un lien à usage unique par courriel
         .route(

@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 use tower_sessions::Session;
 
 use crate::AppState;
-use crate::auth::session::USER_ID;
+use crate::auth::session::{self, Compte};
 use crate::auth::tokens;
 use crate::time;
 use crate::web::{self, AppError, AppResult, csrf};
@@ -147,6 +147,10 @@ fn challenge_valid(challenge: &str) -> bool {
 /// Une autorisation en attente, gardée dans la session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pending {
+    /// Numéro de la demande, repris par le formulaire : la page n'autorise que
+    /// l'application qu'elle montre, même si un autre onglet en demande une autre.
+    #[serde(default)]
+    numero: String,
     client_id: String,
     client_name: String,
     redirect_uri: String,
@@ -222,33 +226,22 @@ async fn load_client(state: &AppState, client_id: &str) -> AppResult<Option<Clie
 #[template(path = "oauth/authorize.html")]
 struct ConsentPage {
     csrf: String,
+    demande: String,
     client_name: String,
     redirect: String,
     email: String,
 }
 
-/// Compte connecté dans cette session, s'il est toujours autorisé.
+/// Compte connecté dans cette session, si elle vaut toujours.
 async fn signed_in(state: &AppState, session: &Session) -> AppResult<Option<(i64, String)>> {
-    let Some(id) = session.get::<i64>(USER_ID).await? else {
-        return Ok(None);
-    };
-    let Some(user) = sqlx::query!(
-        r#"SELECT email, organisation_id IS NOT NULL AS "organisation!: bool" FROM users WHERE id = ?"#,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    else {
+    let Some(Compte { user, .. }) = session::compte(state, session).await? else {
         return Ok(None);
     };
     // Pas de connecteur pour un compte d'organisation : la page n'existe pas.
-    if user.organisation || !crate::abonnement::api_permise(state, id).await? {
+    if user.organisation_id.is_some() || !crate::abonnement::api_permise(state, user.id).await? {
         return Err(AppError::NotFound);
     }
-    Ok(state
-        .is_allowed(&user.email)
-        .await?
-        .then_some((id, user.email)))
+    Ok(Some((user.id, user.email)))
 }
 
 /// `GET /oauth/authorize` : vérifie la demande, la garde dans la session,
@@ -308,6 +301,7 @@ pub async fn authorize(
                 ));
             }
             let pending = Pending {
+                numero: csrf::random_token(),
                 client_id: client_id.to_string(),
                 client_name: client.name,
                 redirect_uri,
@@ -336,6 +330,7 @@ pub async fn authorize(
 
     let page = ConsentPage {
         csrf: csrf::token(&session).await?,
+        demande: pending.numero.clone(),
         redirect: redirect_label(&pending.redirect_uri),
         client_name: pending.client_name.clone(),
         email,
@@ -356,6 +351,8 @@ pub async fn authorize(
 #[derive(Deserialize)]
 pub struct DecisionForm {
     decision: String,
+    #[serde(default)]
+    demande: String,
 }
 
 /// `POST /oauth/authorize` : Autoriser ou Refuser. La demande vient de la
@@ -376,6 +373,11 @@ pub async fn decide(
     let Some((user_id, _)) = signed_in(&state, &session).await? else {
         return Ok(web::see_other("/login"));
     };
+    if form.demande != pending.numero {
+        return Err(AppError::BadRequest(
+            "Une autre autorisation a été demandée entre-temps : recommence depuis Claude.".into(),
+        ));
+    }
     let client_state = pending.state.as_deref();
     if form.decision != "allow" {
         tracing::info!(client = pending.client_name, "autorisation refusée");
@@ -409,6 +411,22 @@ pub async fn decide(
         params.push(("state", client_state));
     }
     Ok(back_to_client(&pending.redirect_uri, &params))
+}
+
+/// Le mot de passe change : les applications autorisées doivent redemander
+/// l'accès. Leurs jetons d'accès partent avec l'autorisation (déclencheur de
+/// 0019) ; un code donné juste avant ne s'échange plus.
+pub(crate) async fn retirer_autorisations(
+    tx: &mut sqlx::SqliteConnection,
+    user: i64,
+) -> sqlx::Result<()> {
+    sqlx::query!("DELETE FROM oauth_codes WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("DELETE FROM oauth_grants WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------

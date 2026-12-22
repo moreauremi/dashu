@@ -66,6 +66,17 @@ pub fn is_fragment_request(headers: &HeaderMap) -> bool {
         && !headers.contains_key("hx-history-restore-request")
 }
 
+/// Renvoie vers une page hors de l'application (connexion, liaison Microsoft).
+/// Une requête d'htmx, navigation `hx-boost` comprise, reçoit `HX-Redirect` : la
+/// page doit être chargée en entier, car sa CSP est celle du document.
+pub fn sortie(headers: &HeaderMap, location: &'static str) -> Response {
+    if headers.contains_key("hx-request") && !headers.contains_key("hx-history-restore-request") {
+        (StatusCode::UNAUTHORIZED, [("hx-redirect", location)]).into_response()
+    } else {
+        see_other(location)
+    }
+}
+
 /// Redirection 303 : après un POST, le navigateur (ou htmx) recharge la page
 /// cible en GET.
 pub fn see_other(location: &str) -> Response {

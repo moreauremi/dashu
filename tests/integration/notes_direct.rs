@@ -526,3 +526,75 @@ async fn essai_fini_le_canal_en_direct_est_refuse() {
     );
     assert_eq!(note_row(&app, note).await.1, "Bonjour");
 }
+
+/// Le canal suit la session qui l'a ouvert : une fois coupée, plus rien ne
+/// s'écrit, et le prochain signe de vie (30 secondes) ferme aussi celui qui
+/// ne fait que lire.
+#[tokio::test]
+async fn une_session_coupee_ferme_le_canal() {
+    let (app, addr, mut alice, mut bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut ecrit = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut ecrit).await;
+    let mut lit = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut lit).await;
+
+    bob.post("/logout", &[]).await;
+    send(
+        &mut ecrit,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "b" }),
+    )
+    .await;
+    assert!(recv_type(&mut ecrit, "steps").await.is_null());
+
+    // « Déconnecter tous les autres » garde la session qui le demande.
+    alice.post("/settings/sessions/revoke-others", &[]).await;
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(2)], "clientID": "a" }),
+    )
+    .await;
+    let recu = recv_type(&mut a, "steps").await;
+    assert_eq!(recu["clientIDs"], json!(["a"]));
+
+    assert_eq!(
+        recv_type(&mut lit, "steps").await["clientIDs"],
+        json!(["a"])
+    );
+    // Attente réelle : l'horloge de tokio n'est pas simulée dans ces tests.
+    tokio::time::sleep(Duration::from_secs(31)).await;
+    assert!(recv_type(&mut lit, "steps").await.is_null());
+    assert_eq!(app.state.live.open_rooms(), 1, "Alice est toujours là");
+}
+
+#[tokio::test]
+async fn un_membre_retire_qui_enregistre_ne_ferme_la_note_qu_a_lui() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    sqlx::query("DELETE FROM space_members")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    send(
+        &mut b,
+        json!({ "type": "save", "version": 0, "doc": "Écrit par Bob", "title": "Projet" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut b, "gone").await["type"], "gone");
+    assert!(recv(&mut b).await.is_null(), "le canal de Bob se ferme");
+
+    // Alice continue, et rien de Bob n'est enregistré.
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a",
+                "doc": "Écrit par Alice", "title": "Projet" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut a, "saved").await["version"], 1);
+    assert_eq!(app.note_text(note).await.1, "Écrit par Alice");
+}

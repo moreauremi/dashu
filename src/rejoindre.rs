@@ -113,16 +113,17 @@ pub async fn formulaire(
         .await?
         .ok_or(AppError::NotFound)?;
     let csrf = crate::auth::csrf_anonyme(&session).await?;
-    Ok(prive(
-        StatusCode::OK,
-        web::html(FormulairePage {
-            csrf: &csrf,
-            ecole: &lien.ecole,
-            jeton: &jeton,
-            microsoft: crate::auth::microsoft::ecole_microsoft(&state, lien.organisation_id)
-                .await?,
-        }),
-    ))
+    let microsoft = crate::auth::microsoft::ecole_microsoft(&state, lien.organisation_id).await?;
+    let mut page = web::html(FormulairePage {
+        csrf: &csrf,
+        ecole: &lien.ecole,
+        jeton: &jeton,
+        microsoft,
+    });
+    if microsoft {
+        page = crate::auth::microsoft::avec_depart(&state, page);
+    }
+    Ok(prive(StatusCode::OK, page))
 }
 
 #[derive(Deserialize)]

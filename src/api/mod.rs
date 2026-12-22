@@ -37,7 +37,7 @@ use serde_json::json;
 use sqlx::SqlitePool;
 
 use crate::AppState;
-use crate::auth::tokens;
+use crate::auth::{ratelimit, tokens};
 use crate::calendar::ical;
 use crate::notes::cle::cle;
 use crate::notes::{self, markdown};
@@ -75,6 +75,15 @@ const MAX_TAGS_PER_REQUEST: usize = 20;
 /// Plus longue période d'agenda renvoyée en une fois.
 const CALENDAR_MAX_DAYS: i64 = 62;
 
+/// 600 appels d'un coup par compte, puis 10 par seconde : une limite contre
+/// une boucle folle, qu'Hermès et les scripts n'atteignent pas.
+pub fn debit() -> governor::DefaultKeyedRateLimiter<i64> {
+    governor::DefaultKeyedRateLimiter::keyed(ratelimit::quota(
+        600,
+        std::time::Duration::from_millis(100),
+    ))
+}
+
 pub fn router() -> Router<AppState> {
     let v1 = Router::new()
         .route("/tasks", get(list_tasks).post(create_task))
@@ -106,6 +115,8 @@ pub fn router() -> Router<AppState> {
 pub struct ApiError {
     status: StatusCode,
     message: String,
+    /// Secondes à attendre (429), rendues dans `Retry-After`.
+    attente: Option<u64>,
 }
 
 impl ApiError {
@@ -113,6 +124,7 @@ impl ApiError {
         Self {
             status,
             message: message.into(),
+            attente: None,
         }
     }
 
@@ -144,6 +156,11 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let mut response = (self.status, Json(json!({ "error": self.message }))).into_response();
+        if let Some(attente) = self.attente {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, attente.into());
+        }
         if self.status == StatusCode::UNAUTHORIZED {
             response.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
@@ -331,6 +348,14 @@ impl FromRequestParts<AppState> for ApiUser {
             })
             .map(|id| (id, "Hermès".to_string()))?
         };
+
+        ratelimit::passer(&state.debit_api, &id).map_err(|attente| ApiError {
+            attente: Some(attente),
+            ..ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("trop d'appels : réessaie dans {attente} s"),
+            )
+        })?;
 
         // La trace : la méthode et la route (en modèle) viennent de la couche
         // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.

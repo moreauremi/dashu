@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM oauth_refresh_used WHERE used_at <= ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "9021b7b8ab6c2de5cb089220506b5764206de27b0db8cb182c235f74429ea6b2"
+}

@@ -25,7 +25,7 @@ use tokio::sync::OnceCell;
 use tower_sessions::Session;
 
 use super::profil_externe;
-use super::session::{USER_ID, set_flash, sign_in};
+use super::session::{Compte, compte, set_flash, sign_in};
 use crate::AppState;
 use crate::config::GoogleConfig;
 use crate::web::{AppError, AppResult, see_other};
@@ -265,21 +265,14 @@ pub async fn callback(
     // Liaison demandée depuis les réglages par un utilisateur déjà connecté :
     // le compte Google doit porter la même adresse que le compte dashu. On le
     // vérifie avant toute écriture, pour ne pas créer un second compte.
-    if let Some(current) = session.get::<i64>(USER_ID).await? {
-        let user = sqlx::query!(
-            r#"SELECT email, organisation_id IS NOT NULL AS "organisation!: bool"
-               FROM users WHERE id = ?"#,
-            current
-        )
-        .fetch_optional(&state.db)
-        .await?;
-        if user.as_ref().is_some_and(|u| u.organisation) {
+    if let Some(Compte { user, .. }) = compte(&state, &session).await? {
+        if user.organisation_id.is_some() {
             set_flash(&session, "error", GOOGLE_ORGANISATION).await?;
-        } else if user.is_some_and(|u| u.email.eq_ignore_ascii_case(&identity.email)) {
+        } else if user.email.eq_ignore_ascii_case(&identity.email) {
             sqlx::query!(
                 "UPDATE users SET google_sub = ? WHERE id = ?",
                 identity.sub,
-                current
+                user.id
             )
             .execute(&state.db)
             .await?;

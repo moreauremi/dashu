@@ -212,7 +212,7 @@ async fn sixieme_tentative_en_une_minute_bloquee() {
         attacker.login(ALICE, PASSWORD).await.status,
         StatusCode::TOO_MANY_REQUESTS
     );
-    // … mais le blocage est par adresse IP : un autre visiteur n'est pas touché.
+    // … mais le blocage vaut pour cette adresse IP : un autre visiteur n'est pas touché.
     assert_eq!(
         app.client().login(ALICE, PASSWORD).await.status,
         StatusCode::SEE_OTHER
@@ -666,7 +666,7 @@ async fn changement_de_mot_de_passe() {
             .follow(response)
             .await
             .body
-            .contains("Mot de passe enregistré ; les autres appareils sont déconnectés<")
+            .contains("Mot de passe enregistré ; les autres appareils sont déconnectés, et les applications autorisées")
     );
 
     assert_eq!(
@@ -763,4 +763,116 @@ async fn le_depart_de_la_connexion_google() {
     // raccourci : le cas « Google injoignable » n'est pas testé ici, car la
     // découverte vise toujours accounts.google.com (google.rs, ISSUER) : le
     // résultat dépendrait du réseau de la machine (vert dans l'atelier, rouge en CI).
+}
+
+/// `session::compte` ouvre tout le site : elle ne connaît que `uid`. Une
+/// session d'une autre portée (l'éditeur de l'app iPhone, `uid_app`) n'est
+/// personne pour elle.
+#[tokio::test]
+async fn une_session_d_une_autre_portee_n_ouvre_pas_le_site() {
+    use dashu::auth::session::compte;
+    let app = TestApp::new().await;
+    let alice = app.user_id(ALICE).await;
+    let epoch: i64 = sqlx::query_scalar("SELECT session_epoch FROM users WHERE id = ?")
+        .bind(alice)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let store = std::sync::Arc::new(dashu::db::session_store(&app.state.db));
+    let session = tower_sessions::Session::new(None, store, None);
+    session.insert("uid_app", alice).await.unwrap();
+    session.insert("epoch", epoch).await.unwrap();
+    assert!(compte(&app.state, &session).await.unwrap().is_none());
+    // Témoin : la même session, avec `uid`.
+    session.insert("uid", alice).await.unwrap();
+    let compte = compte(&app.state, &session).await.unwrap().unwrap();
+    assert_eq!(compte.user.id, alice);
+}
+
+/// Une classe derrière une seule adresse : trente comptes se connectent en
+/// moins d'une minute, et les allers-retours Google et Microsoft (aucun mot
+/// de passe n'y est essayé) ne sont pas comptés avec les mots de passe.
+#[tokio::test]
+async fn trente_comptes_derriere_la_meme_adresse() {
+    let emails: Vec<String> = (0..30).map(|n| format!("eleve{n}@ecole.test")).collect();
+    let app = TestApp::with_emails(&emails.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let classe = "198.51.100.20";
+    for email in &emails {
+        app.add_user(email).await;
+        let mut eleve = app.client();
+        eleve.ip = classe.into();
+        for route in [
+            "/auth/google",
+            "/auth/google/callback",
+            "/auth/microsoft/callback",
+        ] {
+            let r = eleve.get(route).await;
+            assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{route}");
+        }
+        assert_eq!(
+            eleve.login(email, PASSWORD).await.status,
+            StatusCode::SEE_OTHER,
+            "{email}"
+        );
+    }
+    // Trente essais sur un même compte : freinés après cinq.
+    let mut curieux = app.client();
+    curieux.ip = classe.into();
+    let mut refus = 0;
+    for _ in 0..30 {
+        let r = curieux.login(ALICE, "mauvais mot de passe").await;
+        refus += usize::from(r.status == StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert!(refus >= 23, "{refus} refus sur 30");
+}
+
+/// `dashu set-password`, sur le serveur : un mot de passe remplacé coupe les
+/// sessions ouvertes et les applications autorisées, de ce compte seulement.
+#[tokio::test]
+async fn set_password_deconnecte_le_compte() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let (_, access, _) = crate::oauth::full_grant(&app, ALICE).await;
+    dashu::auth::set_password(&app.state.db, ALICE, "un autre mot de passe".into())
+        .await
+        .unwrap();
+    assert_eq!(alice.get("/").await.location(), "/login");
+    assert_eq!(
+        crate::oauth::mcp_status(&app, &access).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(bob.get("/styleguide").await.status, StatusCode::OK);
+    assert_ne!(bob.get("/").await.location(), "/login");
+    let mut encore = app.client();
+    assert_eq!(
+        encore.login(ALICE, "un autre mot de passe").await.status,
+        StatusCode::SEE_OTHER
+    );
+}
+
+/// Toute une classe appuie sur « Se connecter » en même temps : les
+/// vérifications attendent leur tour (deux à la fois), personne n'est refusé.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn une_classe_se_connecte_au_meme_moment() {
+    let emails: Vec<String> = (0..30).map(|n| format!("eleve{n}@ecole.test")).collect();
+    let app = TestApp::with_emails(&emails.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let mut eleves = Vec::new();
+    for email in emails {
+        app.add_user(&email).await;
+        let mut eleve = app.client();
+        eleve.ip = "198.51.100.30".into();
+        eleves.push((eleve, email));
+    }
+    let debut = std::time::Instant::now();
+    let mut classe = tokio::task::JoinSet::new();
+    for (mut eleve, email) in eleves {
+        classe.spawn(async move { eleve.login(&email, PASSWORD).await.status });
+    }
+    let statuts = classe.join_all().await;
+    let duree = debut.elapsed();
+    println!("trente connexions simultanées : {duree:?}");
+    assert_eq!(statuts, vec![StatusCode::SEE_OTHER; 30]);
+    // Large : une compilation de test calcule bien plus lentement.
+    assert!(duree < std::time::Duration::from_secs(60), "{duree:?}");
 }

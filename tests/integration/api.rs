@@ -475,3 +475,36 @@ async fn les_erreurs_restent_en_json() {
         .await;
     assert_eq!(status, StatusCode::CREATED);
 }
+
+/// Limite large, par compte : une boucle folle est freinée, avec l'attente
+/// dans `Retry-After`, sans gêner les autres comptes.
+#[tokio::test]
+async fn debit_limite_par_compte() {
+    let app = TestApp::new().await;
+    let alice = crate::common::token(&app, ALICE, "script").await;
+    let bob = crate::common::token(&app, BOB, "script").await;
+    let mut passes = 0;
+    let refus = loop {
+        let r = app
+            .raw_request(
+                Method::GET,
+                "/api/v1/tasks",
+                &[("authorization", &format!("Bearer {alice}"))],
+                Vec::new(),
+            )
+            .await;
+        if r.status != StatusCode::OK {
+            break r;
+        }
+        passes += 1;
+        assert!(passes < 2000, "aucune limite");
+    };
+    assert_eq!(refus.status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(passes >= 600, "{passes}");
+    let attente: u64 = refus.header("retry-after").parse().unwrap();
+    assert!((1..=5).contains(&attente), "{attente}");
+    let (status, _) = app
+        .api(Method::GET, "/api/v1/tasks", None, Some(&bob))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
