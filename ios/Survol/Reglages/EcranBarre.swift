@@ -43,6 +43,7 @@ struct EcranBarre: View {
         .environment(\.editMode, .constant(.active))
         .navigationTitle("Barre du bas")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
     }
 
     // MARK: Les lignes

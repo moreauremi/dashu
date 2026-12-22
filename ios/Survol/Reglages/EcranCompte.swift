@@ -61,6 +61,7 @@ struct EcranCompte: View {
         .background(Jeton.fond)
         .navigationTitle("Compte")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
     }
 
     private var identite: some View {
@@ -125,5 +126,6 @@ struct EcranLicences: View {
         .background(Jeton.fond)
         .navigationTitle("Licences")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
     }
 }

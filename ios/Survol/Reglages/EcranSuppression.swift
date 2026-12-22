@@ -101,6 +101,7 @@ struct EcranSuppression: View {
         .background(Jeton.fond)
         .navigationTitle("Supprimer le compte")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .animation(.default, value: refus)
         .sensoryFeedback(.error, trigger: refus) { _, refus in refus != nil }
         .onAppear { modele.amorcer() }

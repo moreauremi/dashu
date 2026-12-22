@@ -63,6 +63,7 @@ struct EcranEspaces: View {
         .background(Jeton.fond)
         .navigationTitle("Espaces")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
     }
 }
 
@@ -122,6 +123,7 @@ struct EcranCouleur: View {
         .background(Jeton.fond)
         .navigationTitle(espaces.espace(slug)?.name ?? "Couleur")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .sensoryFeedback(.selection, trigger: actuelle)
     }
 

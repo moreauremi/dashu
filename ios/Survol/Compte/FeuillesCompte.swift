@@ -29,6 +29,7 @@ struct FeuilleReglage<Champs: View>: View {
             .fondDeFeuille()
             .navigationTitle(titre)
             .navigationBarTitleDisplayMode(.inline)
+            .hautDePage()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { fermer() }.tint(Jeton.texte).disabled(envoi)

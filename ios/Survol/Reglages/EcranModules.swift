@@ -50,5 +50,6 @@ struct EcranModules: View {
         .background(Jeton.fond)
         .navigationTitle("Modules")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
     }
 }

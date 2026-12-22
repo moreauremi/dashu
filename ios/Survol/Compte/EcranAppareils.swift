@@ -59,6 +59,7 @@ struct EcranAppareils: View {
         .background(Jeton.fond)
         .navigationTitle("Appareils connectés")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .animation(.default, value: refus)
         .onAppear { modele.amorcerLesAppareils() }
         .task { await modele.chargerAppareils() }
