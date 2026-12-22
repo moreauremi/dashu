@@ -1365,6 +1365,7 @@ async fn t15_l_heure_de_connexion_vient_de_la_session() {
 #[tokio::test]
 async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
     let (app, a, b) = deux_ecoles().await;
+    let app = app.avec_messagerie();
     for ecole in [a, b] {
         dashu::appli::regler(&app.state.db, ecole, true)
             .await
@@ -1435,8 +1436,34 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
         StatusCode::OK
     );
 
+    // Une conversation et un message, entre deux comptes de l'école B.
+    dashu::annuaire::regler(&app.state.db, b, true)
+        .await
+        .unwrap();
+    executer(
+        &app,
+        "UPDATE users SET username = 'direction.b' WHERE email = 'direction@ecole-b.test'",
+    )
+    .await;
+    let ecrire = async |chemin: &str, corps: Value| {
+        let chemin = format!("/api/app/v1/messaging{chemin}");
+        let (statut, recu) = app
+            .api(Method::POST, &chemin, Some(corps), Some(&chez_b))
+            .await;
+        assert_eq!(statut, StatusCode::OK, "{chemin} {recu}");
+        recu["id"].clone()
+    };
+    let direction = app.user_id("direction@ecole-b.test").await;
+    let conversation = ecrire("/conversations", json!({ "user": direction })).await;
+    let message = ecrire(
+        &format!("/conversations/{conversation}/messages"),
+        json!({ "text": "Secret", "key": "message-b" }),
+    )
+    .await;
+
     let mut essayees = 0;
     for (chemin, methodes) in PORTE.iter().filter(|(c, _)| c.contains('{')) {
+        let messagerie = chemin.starts_with("/messaging/");
         // Un envoi est un numéro tiré au hasard, propre au compte.
         let (a_lui, inconnu) = match chemin.split('/').nth(1).unwrap() {
             "tasks" => (tache.to_string(), "999999"),
@@ -1447,13 +1474,22 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
             "files" => (fichier.to_string(), "999999"),
             "trash" => (corbeille.to_string(), "999999"),
             "spaces" => ("clubb".to_string(), "zzzzz"),
+            "messaging" if chemin.contains("/messages/{id}") => (message.to_string(), "999999"),
+            "messaging" => (conversation.to_string(), "999999"),
             autre => panic!("route à essayer : {autre}"),
         };
         for methode in *methodes {
-            let corps = [Method::PATCH, Method::POST].contains(methode).then(|| {
-                // Le nom d'un fichier, d'un dossier ou d'un espace ; le titre du reste.
-                json!({ "name": "Pris", "title": "Pris" })
-            });
+            let corps = [Method::PATCH, Method::POST, Method::PUT]
+                .contains(methode)
+                .then(|| {
+                    if messagerie {
+                        // De quoi remplir chaque corps : c'est l'accès qui refuse.
+                        return json!({ "title": "Pris", "text": "Pris", "key": "message-a",
+                        "up_to": 1, "muted": true, "accept": true, "users": [1], "emoji": "👍" });
+                    }
+                    // Le nom d'un fichier, d'un dossier ou d'un espace ; le titre du reste.
+                    json!({ "name": "Pris", "title": "Pris" })
+                });
             let mut reponses = Vec::new();
             for valeur in [a_lui.as_str(), inconnu] {
                 let chemin = remplir(&chemin.replace("{kind}", "note"), valeur);
@@ -1467,6 +1503,9 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
                     .await;
                 assert!(statut.is_client_error(), "{methode} {chemin} : {statut}");
                 assert_ne!(statut, StatusCode::METHOD_NOT_ALLOWED);
+                if messagerie {
+                    assert_eq!(statut, StatusCode::NOT_FOUND, "{methode} {chemin}");
+                }
                 reponses.push((statut, recu.to_string().replace(valeur, "…")));
             }
             assert_eq!(reponses[0], reponses[1], "{methode} {chemin}");

@@ -636,7 +636,7 @@ async fn un_groupe_s_accepte_et_ne_montre_que_la_suite() {
         ouvrir(&app, A3).await,
     );
     let g = groupe(&app, &mut aline, "Projet web", &[A2, A3]).await;
-    let avant = dire(&mut aline, g, "avant ton arrivée").await;
+    let avant = dire(&mut aline, g, "secret de la veille").await;
     // Invité : rien de lisible.
     let l = liste(&mut bruno).await;
     assert_eq!(l["conversations"][0]["state"], "invite");
@@ -657,7 +657,7 @@ async fn un_groupe_s_accepte_et_ne_montre_que_la_suite() {
         .await;
     let vue = lire(&mut bruno, g).await;
     assert_eq!(textes(&vue), ["suite"]);
-    assert!(!vue.to_string().contains("avant ton arrivée\""), "{vue}");
+    assert!(!vue.to_string().contains("secret de la veille"), "{vue}");
     assert_eq!(
         bruno
             .json(
