@@ -380,6 +380,15 @@ async fn moi_dit_qui_est_connecte() {
     assert_eq!(moi["id"], app.user_id(ALICE).await);
     assert_eq!(moi["email"], ALICE);
     assert_eq!(moi["nom"], ALICE, "profil vide : l'email");
+    assert!(moi["a_mot_de_passe"].is_boolean());
+    // Un compte sans mot de passe (Google, Microsoft) le dit.
+    sqlx::query("UPDATE users SET password_hash = NULL WHERE id = ?")
+        .bind(app.user_id(ALICE).await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (_, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
+    assert_eq!(moi["a_mot_de_passe"], false);
     assert_eq!(moi["ecole"], Value::Null);
     assert_eq!(moi["lecture_seule"], false);
     assert_eq!(moi["message"], Value::Null);
@@ -416,6 +425,76 @@ async fn moi_dit_qui_est_connecte() {
     assert_eq!(status, StatusCode::OK, "{moi}");
     assert_eq!(moi["lecture_seule"], true);
     assert!(moi["message"].as_str().unwrap().contains("lecture seule"));
+}
+
+// ---------------------------------------------------------------------
+// Couleur d'un espace, photo du compte
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn couleur_d_un_espace_et_photo_du_compte() {
+    let app = TestApp::new().await;
+    // Ses espaces : la couleur change, le reste non.
+    let (status, perso) = app
+        .api(
+            Method::PATCH,
+            "/api/v1/spaces/ecole",
+            Some(json!({ "color": "rose" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{perso}");
+    assert_eq!(perso["color"], "rose");
+    assert_eq!(perso["name"], "École");
+    let (status, _) = app
+        .api(
+            Method::PATCH,
+            "/api/v1/spaces/ecole",
+            Some(json!({ "color": "fluo" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Un espace rejoint : refusé, la couleur ne change pas.
+    app.logged_in(BOB).await;
+    let rejoint = app.share_space(BOB, "entreprise", ALICE).await;
+    let (_, avant) = app
+        .api(Method::GET, &format!("/api/v1/spaces/{rejoint}"), None, T)
+        .await;
+    let (status, _) = app
+        .api(
+            Method::PATCH,
+            &format!("/api/v1/spaces/{rejoint}"),
+            Some(json!({ "color": "rose" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, apres) = app
+        .api(Method::GET, &format!("/api/v1/spaces/{rejoint}"), None, T)
+        .await;
+    assert_eq!(avant["color"], apres["color"]);
+
+    // Photo : 404 tant qu'il n'y en a pas, puis les octets JPEG.
+    let (status, _) = app
+        .api(Method::GET, "/api/v1/settings/avatar", None, T)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, corps) = app
+        .api_bytes(Method::PUT, "/api/v1/settings/avatar", Some(png()), T)
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        String::from_utf8_lossy(&corps)
+    );
+    let (status, entetes, octets) = app
+        .api_bytes(Method::GET, "/api/v1/settings/avatar", None, T)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(entetes["content-type"], "image/jpeg");
+    assert_eq!(&octets[..2], [0xFF, 0xD8]);
 }
 
 // ---------------------------------------------------------------------

@@ -1522,6 +1522,9 @@ pub(crate) struct MoiOut {
     email: String,
     /// « Prénom Nom », ou l'email tant que le profil est vide.
     nom: String,
+    /// Faux pour un compte Google ou Microsoft sans mot de passe : la
+    /// suppression du compte demande alors une connexion récente.
+    a_mot_de_passe: bool,
     /// Nom de l'école d'un compte d'organisation, sinon `null`.
     ecole: Option<String>,
     /// Essai fini : toute écriture est refusée (403).
@@ -1536,7 +1539,8 @@ pub(crate) struct MoiOut {
 /// `GET /api/v1/moi` : qui est connecté, et ce que l'app doit savoir avant d'afficher.
 async fn moi(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<MoiOut>> {
     let row = sqlx::query!(
-        r#"SELECT u.email, u.first_name, u.last_name, o.nom AS "ecole?"
+        r#"SELECT u.email, u.first_name, u.last_name, o.nom AS "ecole?",
+                  u.password_hash IS NOT NULL AS "a_mot_de_passe!: bool"
            FROM users u LEFT JOIN organisations o ON o.id = u.organisation_id
            WHERE u.id = ?"#,
         user.id
@@ -1551,6 +1555,7 @@ async fn moi(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<Moi
             name => name.to_string(),
         },
         email: row.email,
+        a_mot_de_passe: row.a_mot_de_passe,
         ecole: row.ecole,
         lecture_seule: user.lecture_seule,
         message: user
