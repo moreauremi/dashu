@@ -15,7 +15,7 @@ use axum::Json;
 use axum::extract::{Extension, FromRequestParts, MatchedPath, Path, State};
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tower_sessions::cookie::time::Duration;
@@ -121,7 +121,9 @@ pub(super) async fn demander(
 /// Session absente ou morte : l'app demande un billet neuf. Jamais de
 /// redirection vers la connexion, que la vue web n'a pas à ouvrir.
 fn perimee() -> Response {
-    no_store((StatusCode::UNAUTHORIZED, "Éditeur à rouvrir").into_response())
+    // En HTML : la page d'erreur commune ne réécrit que le texte brut, et
+    // perdrait l'effacement du cookie.
+    no_store((StatusCode::UNAUTHORIZED, Html("<p>Éditeur à rouvrir</p>")).into_response())
 }
 
 /// `GET /app/notes/{id}`, dans cet ordre : une session du site n'est jamais
