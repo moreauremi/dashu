@@ -29,6 +29,7 @@ struct RacineView: View {
         // L'agenda garde sa rangée « Aujourd'hui, + » : la barre n'y bouge pas (DESIGN.md § 2.1).
         .tabBarMinimizeBehavior(barre.selection == .agenda ? .never : .onScrollDown)
         .preferredColorScheme(reglages.apparence.schema)
+        .actionsDuSysteme(session: session, espaces: espaces, barre: $barre)
         .task(id: session.reveils) {
             async let lesEspaces: Void = espaces.charger()
             async let lesReglages: Void = reglages.charger()

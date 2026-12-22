@@ -13,5 +13,32 @@
 		<key>UIColorName</key>
 		<string>fond</string>
 	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nouvelleTache</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Nouvelle tâche</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>checklist</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nouvelleNote</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Nouvelle note</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>square.and.pencil</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>prochainCours</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Prochain cours</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar</string>
+		</dict>
+	</array>
 </dict>
 </plist>
