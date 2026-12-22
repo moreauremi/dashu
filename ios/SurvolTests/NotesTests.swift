@@ -281,3 +281,19 @@ struct PartageTests {
         Partage.effacer()
     }
 }
+
+struct ApercuTests {
+    private func apercu(_ titre: String, _ extrait: String) throws -> String {
+        let brut = try JSONSerialization.data(withJSONObject: [
+            "id": 1, "title": titre, "space": "ecole", "pinned": false, "tags": [String](), "excerpt": extrait,
+            "updated_at": "2027-01-13T08:12:30+01:00",
+        ])
+        return try JSONDecoder().decode(ResumeNote.self, from: brut).apercu
+    }
+
+    @Test func sansTitreRepeteNiMarques() throws {
+        #expect(try apercu("Cours VLAN", "Cours VLAN Un **VLAN** sépare des *machines*") == "Un VLAN sépare des machines")
+        #expect(try apercu("", "Penser à Rayan") == "Penser à Rayan")
+        #expect(try apercu("Seul", "Seul") == "")
+    }
+}

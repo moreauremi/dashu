@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Les écrans qu'on ouvre depuis Plus, par `NavigationLink(value:)` : un seul `navigationDestination`, dans `EcranPlus`.
-enum Destination: Hashable {
+enum DestinationReglages: Hashable {
     case reglages, compte, espaces, barre, licences, suppression
     /// La couleur d'un espace, par son slug.
     case couleur(String)

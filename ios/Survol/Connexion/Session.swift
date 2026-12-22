@@ -9,7 +9,11 @@ import SwiftUI
 /// l'écran de connexion. Réseau coupé ou serveur indisponible ne déconnectent jamais.
 @Observable @MainActor
 final class Session {
-    enum Etat { case connectee, deconnectee }
+    enum Etat {
+        case connectee, deconnectee
+        /// Le trousseau ne se lit pas (iPhone redémarré, jamais déverrouillé) : on ne conclut rien, et on relira.
+        case illisible
+    }
 
     private(set) var etat: Etat
     /// La fenêtre de connexion est ouverte, ou le code s'échange.
@@ -33,10 +37,17 @@ final class Session {
         self.coffre = coffre
         self.essai = essai
         client = ClientAPI(base: serveur, transport: transport, coffre: coffre, cache: cache)
-        // Un trousseau illisible n'est pas une déconnexion : seule une entrée vide l'est.
-        let vide: Bool
-        do { vide = try coffre.lire(.renouvellement) == nil } catch { vide = false }
-        etat = vide ? .deconnectee : .connectee
+        etat = Self.lire(coffre)
+    }
+
+    /// Un trousseau illisible n'est pas une déconnexion : seule une entrée vide l'est.
+    private static func lire(_ coffre: any Coffre) -> Etat {
+        do { return try coffre.lire(.renouvellement) == nil ? .deconnectee : .connectee } catch { return .illisible }
+    }
+
+    /// Après un trousseau illisible : au déverrouillage, au retour dans l'app, ou à la demande.
+    func relire() {
+        if etat == .illisible { etat = Self.lire(coffre) }
     }
 
     // MARK: Se connecter
@@ -101,6 +112,7 @@ final class Session {
 
     /// Une déconnexion faite sans réseau se révoque ici, puis les écrans se rechargent.
     func reveiller() async {
+        relire()
         reveils += 1
         await client.revoquerEnAttente()
     }

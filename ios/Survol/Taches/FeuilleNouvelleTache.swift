@@ -24,25 +24,29 @@ struct FeuilleNouvelleTache: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Quoi faire ?", text: $titre)
-                        .focused($saisie)
-                        .submitLabel(.done)
-                        .onSubmit(ajouter)
-                } footer: {
-                    if let erreur { Text(erreur).foregroundStyle(Jeton.danger) }
+                Group {
+                    Section {
+                        TextField("Quoi faire ?", text: $titre)
+                            .focused($saisie)
+                            .submitLabel(.done)
+                            .onSubmit(ajouter)
+                    } footer: {
+                        if let erreur { Text(erreur).foregroundStyle(Jeton.danger) }
+                    }
+                    SectionEcheance(echeance: $echeance)
+                    Section {
+                        ChoixPriorite(priorite: $priorite)
+                        ChoixDeLEspace(espaces: espaces, slug: $espace)
+                    }
                 }
-                SectionEcheance(echeance: $echeance)
-                Section {
-                    ChoixPriorite(priorite: $priorite)
-                    ChoixDeLEspace(espaces: espaces, slug: $espace)
-                }
+                .listRowBackground(Jeton.carteFeuille)
             }
+            .fondDeFeuille()
             .navigationTitle("Nouvelle tâche")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { fermer() }
+                    Button(role: .close) { fermer() }.tint(Jeton.texte)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if envoi {

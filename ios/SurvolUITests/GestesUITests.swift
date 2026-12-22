@@ -1,0 +1,81 @@
+import XCTest
+
+/// Les gestes que l'on fait tous les jours, sur les données d'essai.
+@MainActor
+final class GestesUITests: XCTestCase {
+    override func setUp() async throws { continueAfterFailure = false }
+
+    func testCocherNOuvrePasLaFiche() {
+        let app = taches()
+        let ligne = app.tache("Configurer le VLAN")
+        let avant = nombres(app)
+        ligne.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: 26)).tap()
+        XCTAssertTrue(ligne.waitForNonExistence(timeout: 5), "la tâche cochée reste dans « À faire »")
+        XCTAssertFalse(app.navigationBars["Tâche"].exists, "la fiche s'est ouverte")
+        let avis = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        avis.name = "geste-Avis"
+        avis.lifetime = .keepAlways
+        add(avis)
+        XCTAssertEqual(nombres(app), [avant[0] - 1, avant[1], avant[2] + 1])
+    }
+
+    func testGlisserVersEnCours() { glisser(appui: 0.6) }
+
+    /// Le menu s'est déjà ouvert : bouger le doigt le ferme et emporte la tâche.
+    func testGlisserApresLeMenu() { glisser(appui: 1.2, "Rendre le dossier E5") }
+
+    private func glisser(appui: TimeInterval, _ titre: String = "Configurer le VLAN") {
+        let app = taches()
+        let ligne = app.tache(titre)
+        let avant = nombres(app)
+        ligne.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.25)).press(
+            forDuration: appui,
+            thenDragTo: app.segmentedControls.buttons.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+            withVelocity: .default,
+            thenHoldForDuration: 1
+        )
+        XCTAssertTrue(ligne.waitForNonExistence(timeout: 5), "la tâche glissée reste dans « À faire »")
+        XCTAssertEqual(nombres(app), [avant[0] - 1, avant[1] + 1, avant[2]])
+    }
+
+    func testLeGrandTitreSeReduit() {
+        let app = taches()
+        let barre = app.navigationBars["Tâches"]
+        let avant = barre.frame.height
+        app.swipeUp()
+        let reduit = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { barre.frame.height < avant - 20 } }, evaluatedWith: nil)
+        wait(for: [reduit], timeout: 5)
+    }
+
+    func testAgendaAujourdhuiPuisUnJourDuMois() throws {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        let jour = Date.FormatStyle(locale: Locale(identifier: "fr_FR"), timeZone: try XCTUnwrap(TimeZone(identifier: "Europe/Paris")))
+            .day().month(.wide)
+        let titre = Date().formatted(jour)
+        XCTAssertTrue(app.navigationBars.staticTexts[titre].waitForExistence(timeout: 5), "l'agenda ne s'ouvre pas sur le \(titre)")
+
+        let retour = app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '.* [0-9]{4}'")).firstMatch
+        try XCTSkipUnless(retour.exists, "écran large : le Mois est à côté du Jour")
+        retour.tap()
+        // Le 15 existe tous les mois ; le 16 si nous sommes le 15.
+        let mois = String(titre.drop { $0 != " " })
+        let voulu = (titre == "15" + mois ? "16" : "15") + mois
+        let numero = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", " " + voulu + " ")).firstMatch
+        XCTAssertTrue(numero.waitForExistence(timeout: 5))
+        numero.tap()
+        XCTAssertTrue(app.navigationBars.staticTexts[voulu].waitForExistence(timeout: 5), "le \(voulu) ne s'ouvre pas")
+    }
+
+    private func taches() -> XCUIApplication {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Tâches", "ecran-taches")
+        XCTAssertTrue(app.tache("Configurer le VLAN").waitForExistence(timeout: 10))
+        return app
+    }
+
+    /// À faire, En cours, Fait : les nombres du contrôle segmenté.
+    private func nombres(_ app: XCUIApplication) -> [Int] {
+        app.segmentedControls.buttons.allElementsBoundByIndex.compactMap { $0.label.split(separator: " ").last.flatMap { Int($0) } }
+    }
+}
