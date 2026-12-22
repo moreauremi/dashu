@@ -35,6 +35,7 @@ struct VueJour: View {
                 get: { repere.jours(jusqua: modele.jour) },
                 set: { if let rang = $0 { modele.allerA(repere.ajouter(jours: rang)) } }
             ))
+            .accessibilityIdentifier("ecran-agenda")
         }
         .background(Jeton.fond)
     }

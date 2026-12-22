@@ -88,6 +88,7 @@ struct EcranTaches: View {
                 LignesFantomes()
             }
         }
+        .accessibilityIdentifier("ecran-taches")
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
         .background(Jeton.fond)
