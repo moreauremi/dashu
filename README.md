@@ -396,7 +396,7 @@ Il n'y a ni cookie ni session : la protection CSRF ne s'applique pas, et à l'in
 | `GET /api/v1/spaces/{slug}/members` | Le propriétaire, les membres et, pour le propriétaire, les invitations en attente. |
 | `POST /api/v1/spaces/{slug}/invitations`, `DELETE …/invitations/{id}` | Invite un compte existant (`{"email"}`) ; annule une invitation. |
 | `DELETE /api/v1/spaces/{slug}/members/{user}`, `POST …/leave` | Retire un membre ; quitte un espace rejoint. |
-| `GET /api/v1/reports`, `GET …/reports/reasons`, `POST /api/v1/reports` | Mes signalements, les motifs, signaler (`{"type": "note"\|"space"\|"person", "id", "reason", "excerpt"?, "text"?, "notify_school"?}`). |
+| `GET /api/v1/reports`, `GET …/reports/reasons`, `POST /api/v1/reports` | Mes signalements, les motifs, signaler (`{"type": "note"\|"space"\|"person", "id", "reason", "excerpt"?, "text"?, "notify_school"?, "school_reads"?}`). Contre un administrateur de Survol : 400 sans `school_reads`, avec l'avertissement à montrer. |
 | `GET /api/v1/blocks`, `GET`, `PUT`, `DELETE …/blocks/{id}` | Personnes bloquées ; ce que le blocage changerait, bloquer, débloquer. |
 | `GET /api/v1/invitations`, `POST …/{id}/accept`, `POST …/{id}/decline` | Invitations reçues : les voir, accepter, refuser. |
 | `GET`, `PUT /api/v1/spaces/{slug}/dashboard` | Disposition du tableau de bord : `{"layout": "calendar:2x3,tasks:2x2"}` (`""` : aucun widget, `null` : par défaut). |

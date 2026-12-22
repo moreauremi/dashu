@@ -1231,6 +1231,7 @@ SPEC : « Signaler et bloquer ». Migration 0064, `src/signalements.rs`, `src/ap
 
 - [ ] Code et tests écrits (`tests/integration/signalements.rs`, `notes_direct::un_compte_suspendu_perd_le_canal_ouvert`), **pas encore compilés ni joués**.
 - [ ] Non vu dans un navigateur : les quatre pages, les entrées « Signaler » (note, membres, invitation, annuaire).
+- [ ] Signalement contre un administrateur de Survol : remis au référent de l'école seul (vue `signalements_admin`). Geste sur le serveur avant l'ouverture : `dashu organisation compte-admin <adresse> on` pour chaque compte d'élève tenu par un administrateur. L'adresse extérieure des comptes sans école reste à fixer (`RECOURS`).
 - [ ] À écrire avant l'ouverture : CGU et Confidentialité (signalement, conservation 12 mois, suspension).
 
 ## Pour la grille d'évaluation

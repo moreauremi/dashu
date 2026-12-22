@@ -440,21 +440,26 @@ async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
 }
 
 #[tokio::test]
-async fn l_administrateur_ne_se_suspend_pas_et_seul_decide() {
+async fn seul_l_administrateur_decide_et_avec_une_raison() {
     let app = TestApp::new().await;
     let mut bob = app.logged_in(BOB).await;
     let mut alice = app.logged_in(ALICE).await;
     app.share_space(ALICE, "ecole", BOB).await;
-    let id_alice = app.user_id(ALICE).await;
-    signaler(
-        &mut bob,
-        &format!("profil/{id_alice}"),
-        &[("motif", "danger")],
-    )
-    .await;
+    let id_bob = app.user_id(BOB).await;
+    // Une note de Bob, signalée par Bob : personne n'est visé, rien à suspendre.
+    let id = note(&mut bob, "ecole-2", "Modifiée", "par d'autres").await;
+    signaler(&mut bob, &format!("note/{id}"), &[("motif", "danger")]).await;
     assert_eq!(bob.get(ADMIN).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        bob.post(
+            &format!("/settings/instance/comptes/{id_bob}/reactiver"),
+            &[]
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
     decider(&app, &mut alice, "suspendre", "essai").await;
-    assert_eq!(alice.get(ADMIN).await.status, StatusCode::OK);
     assert_eq!(compter(&app, "signalement_decisions").await, 0);
     // Une décision sans raison n'est pas prise.
     decider(&app, &mut alice, "classer", " ").await;
@@ -529,4 +534,127 @@ async fn l_api_signale_et_bloque_comme_le_site() {
         StatusCode::NOT_FOUND,
         "plus visible : plus blocable"
     );
+}
+
+/// Rien de ce qu'un administrateur ouvre ne contient `traces`.
+async fn rien_chez_l_administrateur(
+    app: &TestApp,
+    admin: &mut Client,
+    jeton: &str,
+    traces: &[&str],
+) {
+    let mut vus = vec![
+        admin.get(ADMIN).await.body,
+        admin.get(SUIVI).await.body,
+        admin.get("/settings/instance").await.body,
+        app.api(Method::GET, "/api/v1/reports", None, Some(jeton))
+            .await
+            .1
+            .to_string(),
+    ];
+    let archive = admin.get("/settings/donnees/export.zip").await;
+    assert_eq!(archive.status, StatusCode::OK);
+    if let Some(fichiers) = crate::export::read_zip(&archive.bytes) {
+        for (nom, contenu) in fichiers {
+            vus.push(nom);
+            vus.push(String::from_utf8_lossy(&contenu).into_owned());
+        }
+    }
+    for vu in vus {
+        for trace in traces {
+            assert!(!vu.contains(trace), "l'administrateur lit « {trace} »");
+        }
+    }
+}
+
+#[tokio::test]
+async fn un_signalement_contre_un_administrateur_va_au_seul_referent() {
+    let app = ecoles().await;
+    // Le compte d'élève que tient l'administrateur de Survol.
+    dashu::signalements::regler_compte_admin(&app.state.db, A3, true)
+        .await
+        .unwrap();
+    let mut a1 = app.logged_in(A1).await;
+    let mut a3 = app.logged_in(A3).await;
+    let mut admin = app.logged_in(ALICE).await;
+    let mut direction = app.logged_in(ADMIN_A).await;
+    let quoi = format!("profil/{}", app.user_id(A3).await);
+    let page = a1.get(&format!("/signaler/{quoi}")).await.body;
+    assert!(page.contains("Ton école lira ce signalement"));
+
+    // Sans accord, rien ne part.
+    let form = [("motif", "harcelement"), ("texte", "il me menace")];
+    signaler(&mut a1, &quoi, &form).await;
+    assert_eq!(compter(&app, "signalements").await, 0);
+    let mut form = form.to_vec();
+    form.push(("accord", "1"));
+    signaler(&mut a1, &quoi, &form).await;
+    assert_eq!(compter(&app, "signalements").await, 1);
+
+    // Le référent lit le motif et le texte, pas le nom de l'auteur.
+    let page = direction.get("/ecole").await.body;
+    assert!(page.contains("Harcèlement ou menaces") && page.contains("il me menace"));
+    assert!(!page.contains("Aline") && !page.contains("aline.un"));
+    assert!(a1.get(SUIVI).await.body.contains("Remis au référent"));
+
+    let jeton = token(&app, ALICE, "admin").await;
+    // L'administrateur, avec l'un ou l'autre compte, ne voit rien et ne peut rien.
+    let traces = [
+        "Aline",
+        "aline.un",
+        "il me menace",
+        "Emile",
+        "Harcèlement ou",
+    ];
+    rien_chez_l_administrateur(&app, &mut admin, &jeton, &traces).await;
+    assert_eq!(
+        dashu::signalements::ouverts(&app.state.db).await.unwrap(),
+        0
+    );
+    assert!(!a3.get(SUIVI).await.body.contains("Aline"));
+    let id: i64 = sqlx::query_scalar("SELECT id FROM signalements")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    for action in ["classer", "retirer", "suspendre", "ecole"] {
+        let reponse = admin
+            .post(
+                &format!("{ADMIN}/{id}"),
+                &[("action", action), ("raison", "x")],
+            )
+            .await;
+        assert_eq!(reponse.status, StatusCode::NOT_FOUND, "{action}");
+    }
+    assert_eq!(compter(&app, "signalement_decisions").await, 0);
+
+    // Retirer la marque ne rouvre pas ce qui a été remis au référent.
+    dashu::signalements::regler_compte_admin(&app.state.db, A3, false)
+        .await
+        .unwrap();
+    rien_chez_l_administrateur(&app, &mut admin, &jeton, &traces).await;
+    // Remis, donc clos : effacé à 12 mois.
+    let plus_tard = dashu::time::now() + 366 * 86_400;
+    let effaces = dashu::signalements::purger(&app.state.db, plus_tard).await;
+    assert_eq!(effaces.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn sans_ecole_un_signalement_contre_l_administrateur_renvoie_dehors() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    let jeton = token(&app, BOB, "app").await;
+    let id_alice = app.user_id(ALICE).await;
+    let quoi = format!("profil/{id_alice}");
+    let page = bob.get(&format!("/signaler/{quoi}")).await.body;
+    assert!(page.contains("internet-signalement.gouv.fr"));
+    assert!(!page.contains("Envoyer le signalement"));
+    signaler(&mut bob, &quoi, &[("motif", "haine"), ("accord", "1")]).await;
+    let corps = json!({"type": "person", "id": id_alice, "reason": "haine", "school_reads": true});
+    let (statut, refus) = app
+        .api(Method::POST, "/api/v1/reports", Some(corps), Some(&jeton))
+        .await;
+    assert_eq!(statut, StatusCode::BAD_REQUEST);
+    assert!(refus["error"].as_str().unwrap().contains("3018"));
+    assert_eq!(compter(&app, "signalements").await, 0);
 }
