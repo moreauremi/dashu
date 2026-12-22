@@ -347,6 +347,29 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    // Révisions : les fiches des espaces du compte et sa progression, tant qu'il
+    // en a, que le module soit allumé ou non.
+    let fiches = crate::revisions::export_compte(db, user).await?;
+    if !fiches.is_empty() {
+        let mut csv = String::from("\u{feff}espace;paquet;question;réponse;étape;échéance\r\n");
+        for f in &fiches {
+            let etape = f.etape.map(|e| e.to_string()).unwrap_or_default();
+            let echeance = f.echeance.clone().unwrap_or_default();
+            let row = [
+                &f.espace,
+                &f.paquet,
+                &f.question,
+                &f.reponse,
+                &etape,
+                &echeance,
+            ];
+            csv.push_str(&row.map(|v| csv_field(v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("revisions.csv", stamp, csv.as_bytes())
+            .await?;
+    }
+
     memoire(state, user, &mut zip, stamp, &mut missing).await?;
 
     if !missing.is_empty() {
@@ -409,6 +432,7 @@ fn readme(email: &str, now: i64) -> String {
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
+         revisions.csv  tes fiches de révision et ta progression, si tu en as (espaces à toi, même module éteint)\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\
@@ -422,7 +446,7 @@ fn readme(email: &str, now: i64) -> String {
 /// ligne (les guillemets doublés). Un champ qui commence par `=`, `+`, `-`
 /// ou `@` est précédé d'une apostrophe : un tableur ne doit pas l'exécuter
 /// comme une formule.
-fn csv_field(value: &str) -> String {
+pub(crate) fn csv_field(value: &str) -> String {
     let value = if value.starts_with(['=', '+', '-', '@']) {
         format!("'{value}")
     } else {

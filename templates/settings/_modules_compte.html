@@ -26,6 +26,9 @@
         {% if l.tool.id == "journal" %}
         <p class="hint">Tes données restent, désactivé ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
+        {% if l.tool.id == "revisions" %}
+        <p class="hint">Tes fiches et ta progression restent, désactivé ou non. Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui. Aucune IA ne lit tes fiches. <a href="/confidentialite">Confidentialité</a></p>
+        {% endif %}
       </form>
       {% endmatch %}
       {% endfor %}

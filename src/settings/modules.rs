@@ -123,6 +123,13 @@ pub fn modules(state: &AppState) -> Vec<Module> {
             commande: "",
         },
         Module {
+            nom: "Révisions",
+            detail: "Dans le binaire : chaque compte l'allume lui-même (Réglages › Modules).",
+            etat: Etat::Installe,
+            acces: Acces::Tous,
+            commande: "",
+        },
+        Module {
             nom: "Portfolio",
             detail: "Pilote du portfolio : widget et page Synthèses.",
             etat: etat(state.portfolio.is_some()),

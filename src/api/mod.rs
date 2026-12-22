@@ -50,6 +50,7 @@ mod agenda;
 mod contenu;
 mod espaces;
 mod outils;
+mod revisions;
 
 pub(crate) use agenda::{
     EventBody, NewSource, event_create, event_delete, event_update, source_add, source_remove,
@@ -91,6 +92,7 @@ pub fn router() -> Router<AppState> {
         .route("/calendar/refresh", post(refresh_calendar))
         .merge(contenu::routes())
         .merge(outils::routes())
+        .merge(revisions::routes())
         .merge(agenda::routes())
         .merge(espaces::routes())
         .fallback(unknown_route)

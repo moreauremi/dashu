@@ -55,6 +55,7 @@ const SKIP: &[&str] = &[
     "/settings/google-calendar",
     "/1life",
     "/journal",
+    "/revisions",
     // Page publique avec l'adresse de contact de Rémi (liée depuis le journal
     // et les réglages) : jamais dans la démo.
     "/confidentialite",

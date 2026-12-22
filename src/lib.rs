@@ -39,6 +39,7 @@ pub mod registry;
 pub mod reinit;
 pub mod rejoindre;
 pub mod restart;
+pub mod revisions;
 pub mod settings;
 pub mod setup;
 pub mod spaces;
@@ -480,6 +481,61 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/journal/{jour}/supprimer",
             post(journal::delete).fallback(web::error::not_found),
+        )
+        // Révisions : module que le compte allume (Réglages › Modules) ; coupé,
+        // le middleware répond 404 avant ces routes. Une autre méthode répond
+        // 404 aussi. Les adresses fixes l'emportent sur `{id}`.
+        .route(
+            "/revisions",
+            get(revisions::pages::home).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/seance",
+            get(revisions::pages::seance_page).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets",
+            post(revisions::pages::creer_paquet).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}",
+            get(revisions::pages::paquet)
+                .post(revisions::pages::renommer)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/deplacer",
+            post(revisions::pages::deplacer).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/supprimer",
+            post(revisions::pages::supprimer).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/cartes",
+            post(revisions::pages::ajouter_carte).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/importer",
+            get(revisions::pages::importer_page)
+                .post(revisions::pages::importer_envoi)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/export.csv",
+            get(revisions::pages::exporter).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/cartes/{id}",
+            post(revisions::pages::modifier_carte).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/cartes/{id}/supprimer",
+            post(revisions::pages::supprimer_carte).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/cartes/{id}/reponse",
+            post(revisions::pages::repondre_page).fallback(web::error::not_found),
         )
         // 1Life : outil réservé, 404 pour tout compte non autorisé
         .route("/1life", get(onelife::home).fallback(web::error::not_found))
