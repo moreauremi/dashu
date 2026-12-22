@@ -49,11 +49,15 @@ struct LigneDemande: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 PastillePersonne(initiales: demande.from.initials, couleur: demande.from.color)
-                Text("\(Text(demande.from.name).fontWeight(.semibold)) (@\(demande.username)) voudrait t’écrire")
-                    .foregroundStyle(Jeton.texte)
-                    // Dans une ligne de liste, le texte se coupait à « v… » au lieu de passer à la ligne.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(demande.from.name).font(.headline).foregroundStyle(Jeton.texte)
+                    Text("@\(demande.username) voudrait t’écrire").font(.subheadline).foregroundStyle(Jeton.texte2)
+                }
+                // Dans une ligne de liste, le texte se coupait à « v… » au lieu de passer à la ligne.
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(demande.from.name), @\(demande.username), voudrait t’écrire")
                 if !modele.motifs.isEmpty { autres }
             }
             if !modele.espaces.lectureSeule {
