@@ -388,6 +388,7 @@ impl TestApp {
             portfolio: None,
             smtp: None,
             stripe: None,
+            messagerie: false,
             memoire: None,
             from_env,
         };

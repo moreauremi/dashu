@@ -173,6 +173,9 @@ async fn serve() -> anyhow::Result<()> {
             {
                 tracing::warn!("signalements : ménage impossible ({error})");
             }
+            if let Err(error) = dashu::messagerie::purger(&devices_pool, dashu::time::now()).await {
+                tracing::warn!("messagerie : ménage impossible ({error})");
+            }
         }
     });
 

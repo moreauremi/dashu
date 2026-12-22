@@ -35,12 +35,17 @@ pub const INVITATION_NEUTRE: &str =
 pub const INVITATIONS_EPUISEES: &str =
     "Tu as déjà fait 10 invitations aujourd'hui : réessaie demain.";
 
-/// Accès à un espace qui croise deux organisations (propriétaire et membre) :
+/// Accès à un espace (propriétaire et membre) ou à une conversation (0068) qui
+/// croise deux organisations :
 /// zéro ligne attendue, au démarrage et à la fin des tests d'organisation.
 pub const CROISEMENTS: &str = "SELECT a.user_id, a.space_id FROM space_access a
   JOIN spaces s ON s.id = a.space_id
   JOIN users m ON m.id = a.user_id JOIN users o ON o.id = s.user_id
- WHERE m.organisation_id IS NOT o.organisation_id";
+ WHERE m.organisation_id IS NOT o.organisation_id
+UNION ALL
+SELECT cm.user_id, cm.conversation_id FROM conversation_membres cm
+  JOIN conversations c ON c.id = cm.conversation_id JOIN users u ON u.id = cm.user_id
+ WHERE u.organisation_id IS NOT c.organisation_id";
 
 /// Les accès qui croisent deux organisations (compte, espace).
 pub async fn croisements(db: impl SqliteExecutor<'_>) -> sqlx::Result<Vec<(i64, i64)>> {

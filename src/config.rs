@@ -68,6 +68,9 @@ pub struct Config {
     /// Le paiement par Stripe (`crate::abonnement`). `None` sans
     /// `STRIPE_SECRET_KEY` ou sans `PAIEMENT_ACTIF=1` : ni bouton ni webhook.
     pub stripe: Option<StripeConfig>,
+    /// La messagerie (`crate::messagerie`), éteinte pour tout le serveur sans
+    /// `MESSAGERIE_ACTIVE=1` : aucune page, aucune route, aucun bouton.
+    pub messagerie: bool,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
     pub from_env: FromEnv,
@@ -935,6 +938,9 @@ impl Config {
             portfolio,
             smtp: SmtpConfig::from_env(env)?,
             stripe: StripeConfig::from_env(env)?,
+            messagerie: env
+                .get("MESSAGERIE_ACTIVE")
+                .is_some_and(|v| v.trim() == "1"),
             memoire,
             files,
             from_env,

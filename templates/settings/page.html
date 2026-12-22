@@ -649,6 +649,7 @@
           <legend>Aussi</legend>
           <label class="check-row"><input type="checkbox" name="invitations"{% if reminders.invitations %} checked{% endif %}><span>Invitations aux espaces (reçue, acceptée)</span></label>
           <label class="check-row"><input type="checkbox" name="jobs"{% if reminders.jobs %} checked{% endif %}><span>Compressions, conversions et téléchargements terminés ou en échec</span></label>
+          {% if shell.messages.is_some() %}<label class="check-row"><input type="checkbox" name="messages"{% if reminders.messages %} checked{% endif %}><span>Messages reçus (sans leur texte)</span></label>{% endif %}
           <p class="hint">Seulement ceux qui ont duré plus de 20 secondes.</p>
         </fieldset>
         <p class="hint">Chaque notification ne part qu'une fois, vers tous les appareils activés.</p>

@@ -400,7 +400,7 @@ pub async fn personnes(state: &AppState, user: i64, q: &str) -> AppResult<Vec<Pe
     let mut gens: Vec<(String, Personne)> = lignes
         .into_iter()
         .filter(|(_, first, last, username, _)| {
-            [first.as_str(), last, username.as_deref().unwrap_or("")]
+            [first.as_str(), last.as_str(), username.as_deref().unwrap_or("")]
                 .iter()
                 .any(|t| fold(t).starts_with(&q))
         })
@@ -823,6 +823,11 @@ fn titre_valide(titre: &str) -> AppResult<String> {
     let titre = nettoyer(titre).replace(['\n', '\t'], " ");
     if titre.is_empty() || titre.chars().count() > TITRE_MAX {
         return Err(refus("Donne un nom au groupe (60 caractères au plus)."));
+    }
+    // Le nom d'un groupe s'affiche chez les invités ; les messages, eux, ne
+    // sont jamais filtrés.
+    if crate::mots::interdit(&titre) {
+        return Err(refus(crate::mots::REFUS));
     }
     Ok(titre)
 }
@@ -1584,5 +1589,7 @@ mod tests {
         assert!(texte_valide(&"é".repeat(TEXTE_MAX)).is_ok());
         assert!(texte_valide(&"é".repeat(TEXTE_MAX + 1)).is_err());
         assert_eq!(titre_valide("a\nb").unwrap(), "a b");
+        assert!(titre_valide("Les connards").is_err());
+        assert!(texte_valide("Les connards").is_ok());
     }
 }

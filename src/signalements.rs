@@ -7,7 +7,8 @@
 //!   * l'auteur d'un signalement n'est montré qu'à l'administrateur de Survol,
 //!     et jamais quand c'est lui qui est visé : le référent de l'école de
 //!     l'auteur le reçoit alors à sa place (vue `signalements_admin`) ;
-//!   * d'une note, seuls sortent son titre et le passage collé par l'auteur.
+//!   * d'une note, seuls sortent son titre et le passage collé par l'auteur ;
+//!     d'une conversation, le message signalé et ceux qui l'entourent.
 //!
 //! Le blocage est tenu par la base (déclencheurs de 0064) et par la vue
 //! `blocages_mutuels` ; la suspension par `AppState::is_allowed`.
@@ -20,6 +21,7 @@ use sqlx::SqlitePool;
 
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
+use crate::messagerie;
 use crate::notes::cle::cle;
 use crate::push::{self, Kind, Payload};
 use crate::settings::instance::require_admin;
@@ -138,7 +140,8 @@ pub async fn regler_compte_admin(db: &SqlitePool, email: &str, on: bool) -> anyh
 // ---------------------------------------------------------------------
 
 /// `moi` voit-il déjà ce compte ? Un espace en commun, une invitation reçue
-/// de lui, l'annuaire ouvert de son école, ou quelqu'un qu'il a bloqué.
+/// de lui, une conversation, l'annuaire ouvert de son école, ou quelqu'un
+/// qu'il a bloqué.
 async fn visible(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<bool> {
     if moi == autre {
         return Ok(false);
@@ -148,6 +151,10 @@ async fn visible(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<bool> {
                          WHERE a.user_id = ?1 AND b.user_id = ?2)
              OR EXISTS (SELECT 1 FROM space_invitations WHERE user_id = ?1 AND invited_by = ?2)
              OR EXISTS (SELECT 1 FROM blocages WHERE user_id = ?1 AND bloque_id = ?2)
+             OR EXISTS (SELECT 1 FROM conversation_membres a
+                          JOIN conversation_membres b ON b.conversation_id = a.conversation_id
+                         WHERE a.user_id = ?1 AND b.user_id = ?2
+                           AND a.etat IN ('actif', 'invite') AND b.etat = 'actif')
              OR EXISTS (SELECT 1 FROM users u
                           JOIN users m ON m.id = ?1 AND m.organisation_id = u.organisation_id
                           JOIN organisations o ON o.id = u.organisation_id
@@ -183,10 +190,13 @@ struct Cible {
     libelle: String,
     /// Texte de la note, pour y chercher le passage. Ne sort pas d'ici.
     corps: String,
+    /// Messagerie : la copie que le signalement emporte.
+    extrait: Option<String>,
 }
 
 /// La cible, si `moi` la voit et qu'elle est partagée ; sinon 404.
-async fn cible(db: &SqlitePool, moi: i64, genre: &str, id: i64) -> AppResult<Cible> {
+async fn cible(state: &AppState, moi: i64, genre: &str, id: i64) -> AppResult<Cible> {
+    let db = &state.db;
     match genre {
         "note" => {
             let (space, auteur, titre, corps): (i64, i64, String, String) = sqlx::query_as(
@@ -210,6 +220,7 @@ async fn cible(db: &SqlitePool, moi: i64, genre: &str, id: i64) -> AppResult<Cib
                     titre
                 },
                 corps: cle().texte(id, &corps)?,
+                extrait: None,
             })
         }
         // Un membre signale l'espace ; son propriétaire, lui, en retire les
@@ -229,6 +240,7 @@ async fn cible(db: &SqlitePool, moi: i64, genre: &str, id: i64) -> AppResult<Cib
                 vise: Some(proprietaire),
                 libelle,
                 corps: String::new(),
+                extrait: None,
             })
         }
         "profil" if visible(db, moi, id).await? => Ok(Cible {
@@ -236,7 +248,22 @@ async fn cible(db: &SqlitePool, moi: i64, genre: &str, id: i64) -> AppResult<Cib
             vise: Some(id),
             libelle: nom(db, id).await?,
             corps: String::new(),
+            extrait: None,
         }),
+        "message" | "conversation" => {
+            let signale = if genre == "message" {
+                messagerie::message_signale(state, moi, id).await?
+            } else {
+                messagerie::conversation_signalee(state, moi, id).await?
+            };
+            Ok(Cible {
+                space: None,
+                vise: signale.vise,
+                libelle: signale.libelle,
+                corps: String::new(),
+                extrait: Some(signale.extrait),
+            })
+        }
         _ => Err(AppError::NotFound),
     }
 }
@@ -322,7 +349,7 @@ pub(crate) async fn signaler(
     form: &Signalement,
 ) -> AppResult<Result<(), String>> {
     let db = &state.db;
-    let cible = cible(db, moi, genre, id).await?;
+    let cible = cible(state, moi, genre, id).await?;
     if !MOTIFS.iter().any(|m| m.0 == form.motif) {
         return Ok(Err("Choisis un motif.".into()));
     }
@@ -343,6 +370,9 @@ pub(crate) async fn signaler(
     }
     // Le référent ne lit rien d'une note : le passage n'est pas gardé.
     let passage = (genre == "note" && !referent && !passage.is_empty()).then_some(passage);
+    // D'une conversation, le serveur copie lui-même l'extrait : il est exact.
+    let extrait = cible.extrait.as_deref().filter(|_| !referent);
+    let passage = extrait.or(passage);
     let now = time::now();
     let mut tx = db.begin().await?;
     // Écriture d'abord : la transaction tient le verrou, deux envois
@@ -363,7 +393,7 @@ pub(crate) async fn signaler(
     .bind(cible.space)
     .bind(cible.vise)
     .bind(&form.motif)
-    .bind(passage.is_some_and(|p| contient(&cible.corps, p)))
+    .bind(extrait.is_some() || passage.is_some_and(|p| contient(&cible.corps, p)))
     .bind(form.ecole.is_some() || referent)
     // Remis au référent : clos dans Survol, donc effacé à 12 mois, et un
     // nouveau fait se signale sans attendre.
@@ -451,7 +481,7 @@ pub async fn signaler_page(
     State(state): State<AppState>,
     Path((genre, id)): Path<(String, i64)>,
 ) -> AppResult<Response> {
-    let cible = cible(&state.db, ctx.user.id, &genre, id).await?;
+    let cible = cible(&state, ctx.user.id, &genre, id).await?;
     let pour = destinataire(&state.db, ctx.user.id, cible.vise).await?;
     Ok(web::html(SignalerPage {
         referent: matches!(pour, Destinataire::Referent(_)),
@@ -890,6 +920,8 @@ async fn fiches(db: &SqlitePool, traites: bool) -> AppResult<Vec<Fiche>> {
             genre: match l.cible_type.as_str() {
                 "note" => "Note",
                 "espace" => "Espace",
+                "message" => "Message",
+                "conversation" => "Conversation",
                 _ => "Personne",
             },
             motif: motif_label(&l.motif),
@@ -910,7 +942,7 @@ async fn fiches(db: &SqlitePool, traites: bool) -> AppResult<Vec<Fiche>> {
             ecole_a_prevenir: l.organisation_id.is_some() && l.ecole_prevenue_at.is_none(),
             autres: l.autres,
             traite: l.traite_at.is_some(),
-            retirable: l.cible_type != "profil",
+            retirable: matches!(l.cible_type.as_str(), "note" | "espace" | "message"),
             suspendable: l.vise_id.is_some() && !l.suspendu && !l.admin,
             journal: journal
                 .into_iter()
@@ -1030,6 +1062,7 @@ async fn appliquer(
             let fait = match (genre.as_str(), space) {
                 ("note", Some(space)) => retirer_note(db, cible, space).await?,
                 ("espace", _) => retirer_espace(db, cible).await?,
+                ("message", _) => messagerie::retirer_signale(state, cible).await?,
                 _ => false,
             };
             if !fait {

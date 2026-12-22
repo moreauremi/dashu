@@ -24,6 +24,10 @@
       {% if !communs.autres.is_empty() %}
       <li>Vous restez ensemble dans les espaces d'autres personnes : <strong>{{ communs.autres.join(", ") }}</strong>. Tu peux les quitter depuis Réglages › Espaces.</li>
       {% endif %}
+      {% if shell.messages.is_some() %}
+      <li>Votre conversation à deux s'arrête : plus aucun message, dans les deux sens. Les anciens restent lisibles.</li>
+      <li>Dans un groupe où vous êtes déjà tous les deux, rien ne change : tu peux le quitter. Ses messages ne te sont plus notifiés.</li>
+      {% endif %}
     </ul>
     <p class="hint">Cette personne n'est pas prévenue. Tu peux la débloquer quand tu veux ; les espaces quittés ne reviennent pas seuls.</p>
     <form method="post" action="/bloquer/{{ id }}">

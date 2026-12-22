@@ -49,6 +49,7 @@ use crate::web::AppError;
 mod agenda;
 mod contenu;
 mod espaces;
+pub(crate) mod messagerie;
 mod outils;
 mod signalements;
 
@@ -95,6 +96,7 @@ pub fn router() -> Router<AppState> {
         .merge(agenda::routes())
         .merge(espaces::routes())
         .merge(signalements::routes())
+        .nest("/messaging", messagerie::routes::<ApiUser>())
         .fallback(unknown_route)
         .layer(from_fn(json_errors));
     Router::new().nest("/api/v1", v1)

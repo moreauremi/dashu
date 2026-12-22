@@ -422,7 +422,10 @@ async fn render(
             page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
         }
         "apparence" | BARRE => {
-            let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());
+            let current: Vec<_> = tabbar::selected(ctx.user.mobile_tabs.as_deref())
+                .into_iter()
+                .filter(|tab| tab.permis(ctx.messages.is_some()))
+                .collect();
             page.tab_count = current.len();
             let index = |tab: &Tab| tabbar::ALL.iter().position(|t| t == tab).unwrap_or(0);
             page.tab_choices = current
@@ -431,7 +434,7 @@ async fn render(
                 .chain(
                     tabbar::ALL
                         .iter()
-                        .filter(|tab| !current.contains(tab))
+                        .filter(|tab| !current.contains(tab) && tab.permis(ctx.messages.is_some()))
                         .map(|tab| (tab, false, index(tab))),
                 )
                 .collect();
@@ -680,6 +683,7 @@ pub async fn set_tabs(
         .map(str::trim)
         .chain(tabbar::ALL.iter().map(|tab| tab.key))
         .filter(|key| checked.contains(key))
+        .filter(|key| *key != "messages" || ctx.messages.is_some())
         .collect();
     match tabbar::encode(&keys) {
         Ok(value) => {

@@ -178,6 +178,9 @@ pub struct Ctx {
     /// L'annuaire « Mon école » est ouvert pour l'école de ce compte (voir
     /// `annuaire`). Faux sans école.
     pub annuaire: bool,
+    /// La messagerie est ouverte à ce compte : messages non lus et invitations
+    /// (0 pour un fragment). `None` : éteinte, ou compte sans école.
+    pub messages: Option<i64>,
 }
 
 /// Ce que le gabarit `layout.html` affiche autour de chaque page.
@@ -233,6 +236,8 @@ pub struct Shell {
     pub jobs_href: String,
     /// L'entrée « Mon école » (annuaire) de la barre latérale.
     pub has_ecole: bool,
+    /// L'entrée « Messages » et sa pastille (voir [`Ctx::messages`]).
+    pub messages: Option<i64>,
 }
 
 impl Shell {
@@ -274,6 +279,7 @@ impl Ctx {
                 .into_iter()
                 .filter(|tab| {
                     registry::tool_of_tab(tab.key).is_none_or(|id| self.tools.is_shown(id))
+                        && tab.permis(self.messages.is_some())
                 })
                 .collect(),
             tools: self.tools.visible().collect(),
@@ -287,6 +293,7 @@ impl Ctx {
             jobs_active: self.jobs.0,
             jobs_href: crate::tools::jobs_link(self.jobs.1, self.jobs.2, &self.all_spaces()),
             has_ecole: self.annuaire,
+            messages: self.messages,
         })
     }
 
@@ -646,6 +653,16 @@ impl FromRequestParts<AppState> for Ctx {
                 .map_err(|e| internal(e.into()))?,
             None => false,
         };
+        let messages = match user.organisation_id {
+            Some(_) if !state.config.messagerie => None,
+            None => None,
+            Some(_) if web::is_fragment_request(&parts.headers) => Some(0),
+            Some(_) => Some(
+                crate::messagerie::non_lus(&state.db, user.id)
+                    .await
+                    .map_err(|e| internal(e.into()))?,
+            ),
+        };
         let path = parts
             .uri
             .path_and_query()
@@ -693,6 +710,7 @@ impl FromRequestParts<AppState> for Ctx {
             essai,
             lecture_seule,
             annuaire,
+            messages,
         })
     }
 }

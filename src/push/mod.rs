@@ -554,10 +554,15 @@ pub enum Kind {
     Invitations,
     /// Compression, conversion, téléchargement terminé ou en échec.
     Jobs,
+    /// Message reçu, invitation à un groupe (`messagerie`).
+    Messages,
 }
 
 /// Le compte veut-il ce type de notification ?
 async fn wants(db: &SqlitePool, user: i64, kind: Kind) -> sqlx::Result<bool> {
+    if matches!(kind, Kind::Messages) {
+        return messages_voulus(db, user).await;
+    }
     let row = sqlx::query!(
         r#"SELECT notify_invitations AS "invitations!: bool", notify_jobs AS "jobs!: bool"
            FROM users WHERE id = ?"#,
@@ -568,7 +573,17 @@ async fn wants(db: &SqlitePool, user: i64, kind: Kind) -> sqlx::Result<bool> {
     Ok(row.is_some_and(|r| match kind {
         Kind::Invitations => r.invitations,
         Kind::Jobs => r.jobs,
+        Kind::Messages => false,
     }))
+}
+
+async fn messages_voulus(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND notify_messages = 1)",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
 }
 
 /// Envoie en tâche de fond, si le compte veut ce type : la page qui l'a
@@ -673,6 +688,7 @@ pub struct Prefs {
     pub courses: i64,
     pub invitations: bool,
     pub jobs: bool,
+    pub messages: bool,
 }
 
 pub async fn prefs(db: &SqlitePool, user: i64) -> AppResult<Prefs> {
@@ -690,6 +706,7 @@ pub async fn prefs(db: &SqlitePool, user: i64) -> AppResult<Prefs> {
         courses: row.remind_courses,
         invitations: row.invitations,
         jobs: row.jobs,
+        messages: messages_voulus(db, user).await?,
     })
 }
 
@@ -884,6 +901,7 @@ pub struct RemindersForm {
     /// Cases : absentes, elles valent « non ».
     invitations: Option<String>,
     jobs: Option<String>,
+    messages: Option<String>,
 }
 
 /// `POST /settings/notifications/rappels`. Une valeur inconnue : 400.
@@ -926,6 +944,14 @@ pub async fn save_reminders(
     )
     .execute(&state.db)
     .await?;
+    // La case n'est affichée que si la messagerie est ouverte à ce compte.
+    if ctx.messages.is_some() {
+        sqlx::query("UPDATE users SET notify_messages = ? WHERE id = ?")
+            .bind(form.messages.is_some())
+            .bind(ctx.user.id)
+            .execute(&state.db)
+            .await?;
+    }
     ctx.flash_ok("Rappels enregistrés").await?;
     Ok(see_other(BACK))
 }

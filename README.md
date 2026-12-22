@@ -171,6 +171,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `SMTP_HOST` | non | Courrier : relais SMTP des courriels de dashu (vérification d'une adresse…), en STARTTLS obligatoire. Sans lui, aucun courriel ne part (l'envoi répond « SMTP non configuré »). Avec lui, `SMTP_USER`, `SMTP_PASSWORD` et `SMTP_FROM` sont obligatoires : dashu refuse de démarrer sans eux. |
 | `SMTP_PORT` | non | Port du relais, `587` par défaut. |
 | `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`Survol <ne-pas-repondre@survol.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
+| `MESSAGERIE_ACTIVE` | non | `1` ouvre la messagerie (`/messages`) aux comptes d'école, pour tout le serveur. Sans elle : ni page, ni route, ni bouton, seulement « Messages, bientôt » dans le réglage de la barre du bas. À n'allumer qu'après l'avenant de l'école et l'information des comptes. |
 | `SMTP_MAX_PER_DAY` | non | Plafond d'envois par 24 heures glissantes, `250` par défaut. Par adresse : 1 courriel par 10 minutes et 3 par 24 heures. |
 | `TUNNEL_TOKEN` | Docker seulement | Jeton du tunnel Cloudflare, lu par le conteneur `cloudflared`. |
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |

@@ -49,7 +49,7 @@ async fn list_reports(user: ApiUser, State(state): State<AppState>) -> ApiResult
 
 #[derive(Deserialize)]
 struct NewReport {
-    /// `note`, `space` ou `person`.
+    /// `note`, `space`, `person`, `message` ou `conversation`.
     #[serde(rename = "type")]
     kind: String,
     id: i64,
@@ -78,7 +78,9 @@ async fn create_report(
         "note" => "note",
         "space" => "espace",
         "person" => "profil",
-        _ => return Err(ApiError::bad_request("type : note, space ou person")),
+        "message" => "message",
+        "conversation" => "conversation",
+        _ => return Err(ApiError::bad_request("type : note, space, person, message ou conversation")),
     };
     let form = Signalement {
         motif: new.reason,

@@ -21,7 +21,7 @@ pub struct Tab {
 pub const MAX: usize = 4;
 
 /// Toutes les entrées possibles, dans l'ordre où elles s'affichent.
-pub const ALL: [Tab; 8] = [
+pub const ALL: [Tab; 9] = [
     Tab {
         key: "dashboard",
         label: "Accueil",
@@ -73,7 +73,22 @@ pub const ALL: [Tab; 8] = [
         icon: "settings",
         href: "/settings",
     },
+    // Seulement quand la messagerie est ouverte à ce compte (`Tab::permis`).
+    Tab {
+        key: "messages",
+        label: "Messages",
+        icon: "chat",
+        href: "/messages",
+    },
 ];
+
+impl Tab {
+    /// Ce raccourci existe-t-il pour un compte dont la messagerie est ouverte
+    /// ou non ? Éteinte, son choix déjà enregistré ne se montre plus.
+    pub fn permis(&self, messagerie: bool) -> bool {
+        messagerie || self.key != "messages"
+    }
+}
 
 /// Choix par défaut, tant que l'utilisateur n'a rien réglé.
 const DEFAULT: [&str; MAX] = ["dashboard", "notes", "calendar", "search"];
@@ -114,7 +129,7 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
 }
 
 /// Valeur à enregistrer pour ces identifiants (dans cet ordre), ou un message
-/// d'erreur. Un identifiant inconnu (« messages », pas encore là) est ignoré.
+/// d'erreur. Un identifiant inconnu est ignoré.
 pub fn encode(keys: &[&str]) -> Result<String, String> {
     let mut chosen: Vec<&str> = Vec::new();
     for tab in keys
@@ -170,8 +185,7 @@ mod tests {
         );
         assert_eq!(
             encode(&["messages", "notes"]).as_deref(),
-            Ok("notes"),
-            "Messages n'est pas encore un choix : rien n'est enregistré pour lui"
+            Ok("messages,notes"),
         );
         assert!(encode(&[]).is_err());
         assert!(encode(&["dashboard", "notes", "calendar", "search", "settings"]).is_err());

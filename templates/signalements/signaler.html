@@ -43,6 +43,9 @@
         <span id="sig-passage" class="hint">Colle le passage. Seuls le titre de la note et ce passage sont transmis, jamais le reste.</span>
       </label>
       {% endif %}
+      {% if (genre == "message" || genre == "conversation") && !referent %}
+      <p class="hint">{% if genre == "message" %}Une copie de ce message et de ceux qui l'entourent (3 avant, 2 après) part avec ton signalement.{% else %}Une copie des 10 derniers messages part avec ton signalement.{% endif %} Le reste de la conversation n'est pas ouvert.</p>
+      {% endif %}
       <label class="field">
         <span class="field-label">Ce qui se passe (facultatif)</span>
         <textarea name="texte" rows="4" maxlength="{{ max }}"></textarea>

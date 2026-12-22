@@ -1,0 +1,903 @@
+// Messagerie (src/messagerie, templates/messages/page.html ; SPEC, « Messagerie »).
+//
+// Un message s'affiche dès l'envoi, avec son état. Sa clé, tirée au hasard,
+// ne change pas d'un essai à l'autre : le serveur reconnaît un envoi déjà
+// reçu, une coupure ne crée donc jamais de doublon. Ce qui n'est pas parti
+// attend dans sessionStorage (cet onglet, ce compte) et repart au retour du
+// réseau. Le canal en direct ne fait que prévenir : à chaque reconnexion, la
+// liste et la conversation sont relues.
+//
+// Chargé par la page à chaque visite : l'instance d'avant s'arrête d'abord.
+
+(() => {
+  "use strict";
+  window.survolMessages?.();
+  const racine = document.querySelector("[data-msg]");
+  if (!racine) return;
+
+  const $ = (sel) => racine.querySelector(sel);
+  const moi = Number(racine.dataset.moi);
+  const ouverte = Number(racine.dataset.conversation);
+  const fin = new AbortController();
+  const ecouter = (cible, quoi, faire) => cible.addEventListener(quoi, faire, { signal: fin.signal });
+
+  let liste = JSON.parse(racine.dataset.liste || "[]");
+  let conv = racine.dataset.ouverte ? JSON.parse(racine.dataset.ouverte) : null;
+
+  /** Un élément ; tout texte passe par `append`, donc jamais lu comme du HTML. */
+  function el(nom, attributs = {}, ...enfants) {
+    const e = document.createElement(nom);
+    for (const [cle, valeur] of Object.entries(attributs)) {
+      if (valeur === false || valeur == null) continue;
+      if (cle.startsWith("on")) e.addEventListener(cle.slice(2), valeur);
+      else e.setAttribute(cle, valeur === true ? "" : valeur);
+    }
+    e.append(...enfants.filter((x) => x != null && x !== false));
+    return e;
+  }
+
+  // ------------------------------------------------------------ Réseau
+
+  const entetes = JSON.parse(document.getElementById("app").getAttribute("hx-headers"));
+
+  /** Appel JSON. `refus` sur l'erreur : le serveur a dit non ; sinon, le réseau. */
+  async function api(methode, chemin, corps) {
+    const reponse = await fetch(`/messages/api${chemin}`, {
+      method: methode,
+      headers: { ...entetes, ...(corps ? { "Content-Type": "application/json" } : {}) },
+      body: corps ? JSON.stringify(corps) : undefined,
+      signal: AbortSignal.any ? AbortSignal.any([fin.signal, AbortSignal.timeout(15000)]) : fin.signal,
+    });
+    // Session finie ou compte suspendu : le serveur mène ailleurs.
+    if (reponse.redirected) {
+      location.reload();
+      throw new Error("Session terminée");
+    }
+    if (reponse.status === 204) return null;
+    const json = await reponse.json().catch(() => null);
+    if (!reponse.ok || !json) {
+      throw Object.assign(new Error(json?.error || "Le serveur n'a pas répondu."), {
+        refus: reponse.status >= 400 && reponse.status < 500,
+      });
+    }
+    return json;
+  }
+
+  /** Un geste dont l'échec se dit ; `undefined` s'il a échoué. */
+  async function tenter(faire) {
+    try {
+      return await faire();
+    } catch (erreur) {
+      if (!fin.signal.aborted) dire(erreur.refus ? erreur.message : "Pas de réseau : réessaie.");
+      return undefined;
+    }
+  }
+
+  let toast;
+  function dire(texte) {
+    toast?.remove();
+    toast = el("p", { class: "toast toast-error", role: "alert" }, texte);
+    racine.append(toast);
+    const celui = toast;
+    setTimeout(() => celui.remove(), 6000);
+  }
+
+  // ------------------------------------------------------------ Dates
+
+  const format = (options) => {
+    const f = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", ...options });
+    return (secondes) => f.format(secondes * 1000);
+  };
+  const heure = format({ hour: "2-digit", minute: "2-digit" });
+  const jour = format({ weekday: "long", day: "numeric", month: "long" });
+  const court = format({ day: "2-digit", month: "2-digit" });
+
+  // ------------------------------------------------------------ La liste
+
+  function apercu(c) {
+    if (c.state === "invite") return `${c.from || "Quelqu'un"} t'invite dans ce groupe`;
+    if (!c.preview) return "";
+    if (c.from_me) return `Toi : ${c.preview}`;
+    return c.kind === "groupe" ? `${c.from || "Compte supprimé"} : ${c.preview}` : c.preview;
+  }
+
+  function ligneListe(c) {
+    const contenu = [
+      el(
+        "span",
+        { class: "msg-l1" },
+        el("b", {}, c.title),
+        el("time", {}, jour(c.at) === jour(Date.now() / 1000) ? heure(c.at) : court(c.at)),
+      ),
+      el(
+        "span",
+        { class: "msg-l2" },
+        el("span", { class: "msg-apercu" }, apercu(c)),
+        c.muted && el("span", {}, "Silencieux"),
+        c.unread > 0 && el("b", { class: "nav-n" }, String(c.unread), el("span", { class: "sr-only" }, " à lire")),
+      ),
+    ];
+    if (c.state !== "invite") {
+      const lien = {
+        class: c.unread ? "msg-ligne non-lu" : "msg-ligne",
+        href: `/messages/${c.id}`,
+        "aria-current": c.id === ouverte && "page",
+      };
+      return el("li", {}, el("a", lien, ...contenu));
+    }
+    const repondre = (accept) => async () => {
+      await tenter(() => api("POST", `/conversations/${c.id}/answer`, { accept }));
+      relireListe();
+    };
+    return el(
+      "li",
+      { class: "msg-ligne msg-invite" },
+      ...contenu,
+      el(
+        "span",
+        { class: "msg-boutons" },
+        el("button", { class: "btn btn-primary", type: "button", onclick: repondre(true) }, "Accepter"),
+        el("button", { class: "btn", type: "button", onclick: repondre(false) }, "Refuser"),
+      ),
+    );
+  }
+
+  function rendreListe() {
+    const ul = $("[data-conversations]");
+    ul.replaceChildren(...liste.map(ligneListe));
+    window.htmx?.process(ul);
+    $("[data-aucune]").hidden = liste.length > 0;
+  }
+
+  function pastille(n) {
+    const b = document.querySelector(".sidebar [data-non-lus]");
+    if (b) {
+      b.hidden = n === 0;
+      b.querySelector("[data-n]").textContent = n;
+    }
+    document.getElementById("app").toggleAttribute("data-messages", n > 0);
+  }
+
+  let listeAttend;
+  function relireListe() {
+    clearTimeout(listeAttend);
+    listeAttend = setTimeout(async () => {
+      try {
+        const lu = await api("GET", "/conversations");
+        liste = lu.conversations;
+        rendreListe();
+        pastille(lu.unread);
+      } catch {
+        // Hors ligne : la reconnexion relira.
+      }
+    }, 250);
+  }
+
+  // ------------------------------------------------------------ Envois en attente
+
+  const RESERVE = `survol-messages-${moi}`;
+  /** Envois pas encore confirmés, toutes conversations : `etat` vaut
+      `attend`, `envoi` ou `echec` (`refus` : la raison du serveur). */
+  let attente = [];
+  try {
+    attente = JSON.parse(sessionStorage.getItem(RESERVE)) || [];
+    // Page fermée en plein envoi : à renvoyer, avec la même clé.
+    for (const e of attente) if (!e.refus) e.etat = "attend";
+  } catch {
+    attente = [];
+  }
+  function garder() {
+    try {
+      if (attente.length) sessionStorage.setItem(RESERVE, JSON.stringify(attente));
+      else sessionStorage.removeItem(RESERVE);
+    } catch {
+      // Stockage refusé : l'attente vit le temps de la page.
+    }
+  }
+  function oublier(key) {
+    attente = attente.filter((e) => e.key !== key);
+    garder();
+  }
+
+  let envoiEnCours = false;
+  /** Envoie ce qui attend, un à la fois : l'ordre d'écriture est gardé. */
+  async function vider() {
+    if (envoiEnCours) return;
+    envoiEnCours = true;
+    let e;
+    while (!fin.signal.aborted && (e = attente.find((x) => x.etat === "attend"))) {
+      e.etat = "envoi";
+      rendreAttente();
+      try {
+        const m = await api("POST", `/conversations/${e.conversation}/messages`, {
+          text: e.text,
+          key: e.key,
+          reply_to: e.reply_to?.id ?? null,
+        });
+        oublier(e.key);
+        if (e.conversation === ouverte) recevoir(m);
+        relireListe();
+      } catch (erreur) {
+        if (fin.signal.aborted) break;
+        e.etat = "echec";
+        e.refus = erreur.refus ? erreur.message : null;
+        // Réseau coupé : ce qui suit attend aussi, pour rester dans l'ordre.
+        if (!e.refus) for (const x of attente) if (x.etat === "attend") x.etat = "echec";
+        garder();
+      }
+    }
+    envoiEnCours = false;
+    rendreAttente();
+  }
+
+  /** Tout ce que le serveur n'a pas refusé repart, dans l'ordre. */
+  function relancer() {
+    for (const e of attente) if (e.etat === "echec" && !e.refus) e.etat = "attend";
+    vider();
+  }
+
+  // ------------------------------------------------------------ La conversation
+
+  const defile = $("[data-defile]");
+  const ol = $("[data-messages]");
+  const saisie = $("[data-saisie]");
+  const champ = saisie?.elements.texte;
+  const enBas = () => defile.scrollHeight - defile.scrollTop - defile.clientHeight < 80;
+  function descendre() {
+    defile.scrollTop = defile.scrollHeight;
+    $("[data-bas]").hidden = true;
+  }
+
+  const EVENEMENTS = {
+    cree: ["a créé", "as créé", " le groupe"],
+    rejoint: ["a rejoint", "as rejoint", " le groupe"],
+    parti: ["a quitté", "as quitté", " le groupe"],
+    retire: ["a été retiré", "as été retiré", " du groupe"],
+    renomme: ["a renommé", "as renommé", " le groupe"],
+  };
+
+  const LIEN = /https?:\/\/[^\s<>"']+/g;
+  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?\/(notes|files)\/(\d+)$/;
+  /** Seul un lien vers une note ou un fichier de Survol se touche ; une autre
+      adresse reste du texte (pas de faux lien). L'accès est celui de Survol. */
+  function corps(texte) {
+    const p = el("p", { class: "msg-texte" });
+    let debut = 0;
+    for (const trouve of texte.matchAll(LIEN)) {
+      let url;
+      try {
+        url = new URL(trouve[0]);
+      } catch {
+        continue;
+      }
+      const cible = url.origin === location.origin && DANS_SURVOL.exec(url.pathname);
+      if (!cible) continue;
+      const nom = cible[1] === "notes" ? "Note de Survol" : "Fichier de Survol";
+      p.append(texte.slice(debut, trouve.index), el("a", { class: "msg-lien", href: `/${cible[1]}/${cible[2]}` }, nom));
+      debut = trouve.index + trouve[0].length;
+    }
+    p.append(texte.slice(debut));
+    return p;
+  }
+
+  function viser(id) {
+    const cible = document.getElementById(`m${id}`);
+    if (!cible) return dire("Ce message est plus ancien : remonte dans la conversation.");
+    cible.scrollIntoView({ block: "center" });
+    cible.classList.add("msg-vise");
+    setTimeout(() => cible.classList.remove("msg-vise"), 1500);
+  }
+
+  function citation(c) {
+    const attributs = c.id ? { type: "button", onclick: () => viser(c.id) } : {};
+    return el(
+      c.id ? "button" : "span",
+      { class: "msg-citation", ...attributs },
+      c.name && el("b", {}, c.name),
+      el("span", {}, c.text),
+    );
+  }
+
+  function reaction(m, r) {
+    const pose = r.users.includes(moi);
+    return el(
+      "button",
+      {
+        type: "button",
+        "aria-pressed": String(pose),
+        "aria-label": `${r.emoji}, ${r.users.length}${pose ? ", retirer la tienne" : ", ajouter la tienne"}`,
+        onclick: () => reagir(m, pose ? null : r.emoji),
+      },
+      `${r.emoji} ${r.users.length}`,
+    );
+  }
+
+  /** `avant` : le message du dessus. Même auteur, moins de 5 minutes : groupés. */
+  function ligne(m, avant) {
+    const mien = m.author?.id === moi;
+    const nom = m.author?.name || "Compte supprimé";
+    if (m.event) {
+      const [lui, toi, suite] = EVENEMENTS[m.event];
+      return el("li", { class: "msg-evenement", id: `m${m.id}` }, mien ? `Tu ${toi}${suite}` : `${nom} ${lui}${suite}`);
+    }
+    const suite = Boolean(
+      avant?.author && !avant.event && avant.author.id === m.author?.id && m.at - avant.at < 300 && jour(avant.at) === jour(m.at),
+    );
+    return el(
+      "li",
+      { class: `msg-m${mien ? " mien" : ""}${suite ? " suite" : ""}`, id: `m${m.id}` },
+      !mien &&
+        el("span", { class: "avatar msg-avatar", "data-accent": m.author?.color, "aria-hidden": "true" }, m.author?.initials || "?"),
+      el(
+        "div",
+        { class: "msg-bloc" },
+        !suite && el("p", { class: "msg-nom" }, el("b", { class: mien && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
+        el(
+          "div",
+          { class: "msg-bulle" },
+          m.reply_to && !m.deleted && citation(m.reply_to),
+          m.deleted ? el("p", { class: "msg-texte muted" }, "Message supprimé") : corps(m.text),
+          m.edited && !m.deleted && el("small", {}, "modifié"),
+        ),
+        m.reactions.length > 0 && el("div", { class: "msg-reactions" }, ...m.reactions.map((r) => reaction(m, r))),
+      ),
+      !m.deleted &&
+        el(
+          "button",
+          {
+            class: "icon-btn msg-plus",
+            type: "button",
+            "aria-label": `Actions sur ${mien ? "ton message" : `le message de ${nom}`}, ${heure(m.at)}`,
+            onclick: () => actions(m),
+          },
+          $('[data-ic="more"]').content.cloneNode(true),
+        ),
+    );
+  }
+
+  function rendreMessages() {
+    // Le fil est redessiné : au clavier, le focus retrouve son message.
+    const foyer = ol.contains(document.activeElement) && document.activeElement.closest("li[id]")?.id;
+    const noeuds = [];
+    let avant = null;
+    for (const m of conv.messages) {
+      if (!avant || jour(avant.at) !== jour(m.at)) noeuds.push(el("li", { class: "msg-jour" }, jour(m.at)));
+      noeuds.push(ligne(m, avant));
+      avant = m;
+    }
+    ol.replaceChildren(...noeuds);
+    $("[data-anciens]").hidden = !conv.more;
+    window.htmx?.process(ol);
+    rendreAttente();
+    rendreLu();
+    if (foyer) document.getElementById(foyer)?.querySelector(".msg-plus")?.focus({ preventScroll: true });
+  }
+
+  function ligneAttente(e) {
+    const echec = e.etat === "echec";
+    const renvoyer = () => {
+      e.etat = "attend";
+      e.refus = null;
+      vider();
+    };
+    const reprendre = () => {
+      oublier(e.key);
+      champ.value = champ.value ? `${champ.value}\n${e.text}` : e.text;
+      grandir();
+      rendreAttente();
+      champ.focus();
+    };
+    return el(
+      "li",
+      { class: "msg-m mien msg-attente" },
+      el(
+        "div",
+        { class: "msg-bloc" },
+        el("div", { class: "msg-bulle" }, e.reply_to && citation({ ...e.reply_to, id: null }), corps(e.text)),
+        el(
+          "p",
+          { class: echec ? "msg-etat msg-erreur" : "msg-etat", role: echec && "alert" },
+          echec ? e.refus || "Pas envoyé : pas de réseau." : "Envoi…",
+        ),
+        echec &&
+          el(
+            "p",
+            { class: "msg-boutons" },
+            el("button", { class: "btn", type: "button", onclick: renvoyer }, "Renvoyer"),
+            el("button", { class: "btn", type: "button", onclick: reprendre }, "Reprendre le texte"),
+          ),
+      ),
+    );
+  }
+
+  /** Mes envois pas encore confirmés, sous les messages. */
+  function rendreAttente() {
+    if (!conv) return;
+    const suivait = enBas();
+    for (const li of ol.querySelectorAll(".msg-attente")) li.remove();
+    ol.append(...attente.filter((e) => e.conversation === ouverte).map(ligneAttente));
+    if (suivait) descendre();
+  }
+
+  /** « Lu », sous mon dernier message, dès que quelqu'un l'a lu. */
+  function rendreLu() {
+    ol.querySelector(".msg-lu")?.remove();
+    const dernier = conv.messages.filter((m) => m.author?.id === moi && !m.event).at(-1);
+    if (!dernier) return;
+    const lecteurs = conv.members.filter((p) => p.id !== moi && !p.pending && p.read >= dernier.id).length;
+    if (!lecteurs) return;
+    document
+      .getElementById(`m${dernier.id}`)
+      ?.querySelector(".msg-bloc")
+      .append(el("p", { class: "msg-etat msg-lu" }, conv.kind === "groupe" ? `Lu par ${lecteurs}` : "Lu"));
+  }
+
+  const FERMEE = {
+    gone: "Ce compte est supprimé : la conversation se lit, sans réponse possible.",
+    blocked: "Tu as bloqué cette personne : plus de message entre vous.",
+  };
+
+  function rendreTete() {
+    $("[data-titre]").textContent = conv.title;
+    const actifs = conv.members.filter((m) => !m.pending).length;
+    $("[data-sous-titre]").textContent = conv.kind === "groupe" ? `${actifs} membre${actifs > 1 ? "s" : ""}` : "";
+    const ferme = FERMEE[conv.state];
+    $("[data-ferme]").textContent = ferme || "";
+    $("[data-ferme]").hidden = !ferme;
+    saisie.hidden = Boolean(ferme);
+  }
+
+  /** Un message nouveau ou changé, à sa place : l'ordre est celui des numéros. */
+  function recevoir(m) {
+    const i = conv.messages.findIndex((x) => x.id === m.id);
+    const suivait = enBas();
+    const mien = m.author?.id === moi;
+    if (i >= 0) {
+      conv.messages[i] = m;
+    } else {
+      // Plus ancien que ce qui est affiché : « Messages plus anciens » le donnera.
+      if (conv.more && m.id < (conv.messages[0]?.id ?? 0)) return;
+      conv.messages.push(m);
+      conv.messages.sort((a, b) => a.id - b.id);
+      if (!mien && !m.event) $("[data-annonce]").textContent = `${m.author?.name} : ${m.text}`;
+    }
+    if (mien && m.key) oublier(m.key);
+    if (m.author) finEcrit(m.author.id);
+    rendreMessages();
+    if (suivait || (i < 0 && mien)) descendre();
+    else if (i < 0) $("[data-bas]").hidden = false;
+    marquerLu();
+  }
+
+  let luEnvoye = 0;
+  /** Lu : seulement ce qui est à l'écran, page visible et fil en bas. */
+  function marquerLu() {
+    const dernier = conv?.messages.at(-1)?.id ?? 0;
+    const deja = Math.max(luEnvoye, conv?.members.find((m) => m.id === moi)?.read ?? 0);
+    if (document.visibilityState !== "visible" || dernier <= deja || !enBas()) return;
+    luEnvoye = dernier;
+    api("POST", `/conversations/${ouverte}/read`, { up_to: dernier }).then(relireListe, () => {
+      luEnvoye = 0;
+    });
+  }
+
+  async function relireConversation() {
+    if (!conv) return;
+    try {
+      const neuve = await api("GET", `/conversations/${ouverte}`);
+      const suivait = enBas();
+      // Les plus anciens déjà affichés restent, s'il n'y a pas de trou entre
+      // eux et ce qui arrive ; sinon on repart des derniers.
+      const premier = neuve.messages[0]?.id ?? 0;
+      const gardes = conv.messages.filter((m) => m.id < premier);
+      if (neuve.more && gardes.length && conv.messages.some((m) => m.id >= premier)) {
+        neuve.messages = [...gardes, ...neuve.messages];
+        neuve.more = conv.more;
+      }
+      conv = neuve;
+      rendreTete();
+      rendreMessages();
+      if (suivait) descendre();
+      marquerLu();
+    } catch (erreur) {
+      // Parti du groupe, ou retiré : retour à la liste.
+      if (erreur.refus) location.assign("/messages");
+    }
+  }
+
+  async function plusAnciens() {
+    const premier = conv.messages[0]?.id;
+    if (!premier) return;
+    const page = await tenter(() => api("GET", `/conversations/${ouverte}?before=${premier}`));
+    if (!page || conv.messages[0]?.id !== premier) return;
+    const depuisLeBas = defile.scrollHeight - defile.scrollTop;
+    conv.messages = [...page.messages, ...conv.messages];
+    conv.more = page.more;
+    rendreMessages();
+    defile.scrollTop = defile.scrollHeight - depuisLeBas;
+  }
+
+  // ------------------------------------------------------------ Écrire
+
+  /** Ce que la saisie prépare : une réponse, ou la modification d'un message. */
+  let repond = null;
+  let modifie = null;
+
+  function preparer(m, quoi) {
+    repond = quoi === "repondre" ? { id: m.id, name: m.author?.name || "Compte supprimé", text: m.text.slice(0, 140) } : null;
+    modifie = quoi === "modifier" ? m : null;
+    $("[data-cite]").hidden = !(repond || modifie);
+    $("[data-cite-texte]").textContent = repond ? `Réponse à ${repond.name} : ${repond.text}` : "Modifier ton message";
+    if (modifie) champ.value = m.text;
+    if (repond || modifie) champ.focus();
+    grandir();
+  }
+
+  /** Le champ grandit avec le texte ; le CSS le borne. */
+  function grandir() {
+    if (CSS.supports("field-sizing", "content")) return;
+    champ.style.height = "auto";
+    champ.style.height = `${champ.scrollHeight}px`;
+  }
+
+  const cle = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (o) => o.toString(16).padStart(2, "0")).join("");
+
+  async function envoyer() {
+    const text = champ.value.trim();
+    if (!text) return;
+    if (modifie) {
+      const m = await tenter(() => api("PATCH", `/messages/${modifie.id}`, { text }));
+      if (!m) return;
+      champ.value = "";
+      preparer(null);
+      recevoir(m);
+      return;
+    }
+    attente.push({ conversation: ouverte, text, key: cle(), reply_to: repond, etat: "attend" });
+    garder();
+    champ.value = "";
+    preparer(null);
+    rendreAttente();
+    descendre();
+    relancer();
+  }
+
+  async function reagir(m, emoji) {
+    const neuf = await tenter(() => api("PUT", `/messages/${m.id}/reaction`, { emoji }));
+    if (neuf) recevoir(neuf);
+  }
+
+  // ------------------------------------------------------------ Feuilles
+
+  const libelle = (texte) => el("span", { class: "ios-t" }, el("span", { class: "ios-n" }, texte));
+  const rangee = (texte, faire, danger) =>
+    el("button", { class: danger ? "ios-row msg-danger" : "ios-row", type: "button", onclick: faire }, libelle(texte));
+  const lien = (texte, href) => el("a", { class: "ios-row", href }, libelle(texte));
+  const groupe = (...rangees) => el("div", { class: "sheet-group" }, ...rangees);
+
+  function feuille(dialog, ...groupes) {
+    const fermer = el("button", { class: "ios-row sheet-cancel", type: "button", onclick: () => dialog.close() }, "Fermer");
+    dialog.replaceChildren(...groupes.filter(Boolean), groupe(fermer));
+    window.htmx?.process(dialog);
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function actions(m) {
+    const d = $("[data-actions]");
+    const mien = m.author?.id === moi;
+    const ouvert = conv.state === "open";
+    const puis = (faire) => () => {
+      d.close();
+      faire();
+    };
+    const mienne = m.reactions.find((r) => r.users.includes(moi))?.emoji;
+    const emojis = racine.dataset.reactions.split(" ").map((emoji) =>
+      el(
+        "button",
+        {
+          type: "button",
+          "aria-pressed": String(emoji === mienne),
+          "aria-label": `Réagir ${emoji}`,
+          onclick: puis(() => reagir(m, emoji === mienne ? null : emoji)),
+        },
+        emoji,
+      ),
+    );
+    const supprimer = async () => {
+      const neuf = await tenter(() => api("DELETE", `/messages/${m.id}`));
+      if (neuf) recevoir(neuf);
+    };
+    const copier = () => navigator.clipboard?.writeText(m.text).catch(() => dire("Copie refusée par le navigateur."));
+    feuille(
+      d,
+      ouvert && el("div", { class: "sheet-group msg-emojis", role: "group", "aria-label": "Réagir" }, ...emojis),
+      groupe(
+        ouvert && rangee("Répondre", puis(() => preparer(m, "repondre"))),
+        rangee("Copier le texte", puis(copier)),
+        mien && ouvert && rangee("Modifier", puis(() => preparer(m, "modifier"))),
+        mien && rangee("Supprimer pour tout le monde", puis(supprimer), true),
+        !mien && lien("Signaler ce message", `/signaler/message/${m.id}`),
+      ),
+    );
+  }
+
+  function options() {
+    const d = $("[data-options]");
+    const enGroupe = conv.kind === "groupe";
+    const autre = conv.members.find((m) => m.id !== moi);
+    const agir = (methode, chemin, corps) => async () => {
+      d.close();
+      await tenter(() => api(methode, `/conversations/${ouverte}${chemin}`, corps?.()));
+      relireConversation();
+      relireListe();
+    };
+    const membre = (m) =>
+      el(
+        "li",
+        { class: "msg-membre" },
+        el("span", { class: "avatar msg-avatar", "data-accent": m.color, "aria-hidden": "true" }, m.initials),
+        el("span", {}, m.id === moi ? "Toi" : m.name, el("small", { class: "muted" }, m.owner ? " · Responsable" : m.pending ? " · Invitation envoyée" : "")),
+        conv.owner &&
+          m.id !== moi &&
+          el("button", { class: "btn", type: "button", "aria-label": `Retirer ${m.name}`, onclick: agir("DELETE", `/members/${m.id}`) }, "Retirer"),
+      );
+    const nom = el("input", { type: "text", maxlength: 60, value: conv.title, "aria-label": "Nom du groupe" });
+    const renommer = (e) => {
+      e.preventDefault();
+      agir("PATCH", "", () => ({ title: nom.value }))();
+    };
+    // Quitter ne se défait pas : le second toucher confirme.
+    const quitter = rangee(
+      "Quitter le groupe",
+      async () => {
+        const texte = quitter.querySelector(".ios-n");
+        if (!quitter.dataset.sur) {
+          quitter.dataset.sur = "1";
+          texte.textContent = "Toucher encore pour quitter";
+          return;
+        }
+        d.close();
+        if ((await tenter(() => api("POST", `/conversations/${ouverte}/leave`))) === null) location.assign("/messages");
+      },
+      true,
+    );
+    const inviterQuelquun = () => {
+      d.close();
+      choisir(true);
+    };
+    feuille(
+      d,
+      enGroupe && el("ul", { class: "sheet-group", role: "list" }, ...conv.members.map(membre)),
+      conv.owner &&
+        el("form", { class: "sheet-group msg-renommer", "hx-boost": "false", onsubmit: renommer }, nom, el("button", { class: "btn", type: "submit" }, "Renommer")),
+      groupe(
+        conv.owner && rangee("Inviter quelqu'un", inviterQuelquun),
+        rangee(conv.muted ? "Réactiver les notifications" : "Couper les notifications", agir("POST", "/mute", () => ({ muted: !conv.muted }))),
+        lien("Signaler la conversation", `/signaler/conversation/${ouverte}`),
+        !enGroupe && autre && conv.state === "open" && lien(`Bloquer ${autre.name}`, `/bloquer/${autre.id}`),
+        enGroupe && quitter,
+      ),
+    );
+  }
+
+  const choix = $("[data-choix]");
+  /** Personnes cochées : numéro → nom. */
+  let coches = new Map();
+  let pourLeGroupe = false;
+
+  function choisir(dansLeGroupe) {
+    pourLeGroupe = dansLeGroupe;
+    coches = new Map();
+    choix.reset();
+    $("[data-choix-titre]").textContent = dansLeGroupe ? "Inviter dans le groupe" : "Nouvelle conversation";
+    $("[data-choix-aide]").hidden = dansLeGroupe;
+    $("[data-choix-erreur]").textContent = "";
+    $("[data-groupe]").hidden = true;
+    $("[data-choisir]").showModal();
+    chercher();
+  }
+
+  function personne(p) {
+    const case_ = el("input", { type: "checkbox", checked: coches.has(p.id) });
+    case_.addEventListener("change", () => {
+      if (case_.checked) coches.set(p.id, p.name);
+      else coches.delete(p.id);
+      $("[data-groupe]").hidden = pourLeGroupe || coches.size < 2;
+    });
+    return el("li", {}, el("label", { class: "check-row" }, case_, el("span", {}, p.name)));
+  }
+
+  let tour = 0;
+  async function chercher() {
+    const celui = ++tour;
+    const gens = await tenter(() => api("GET", `/people?q=${encodeURIComponent(choix.elements.q.value)}`));
+    if (!gens || celui !== tour) return;
+    // Les personnes cochées restent en tête, même hors de la recherche.
+    const lignes = [...Array.from(coches, ([id, name]) => ({ id, name })), ...gens.filter((p) => !coches.has(p.id))];
+    $("[data-gens]").replaceChildren(...(lignes.length ? lignes.map(personne) : [el("li", { class: "muted" }, "Personne à ce nom.")]));
+  }
+
+  async function valider() {
+    const users = [...coches.keys()];
+    const erreur = $("[data-choix-erreur]");
+    if (!users.length) {
+      erreur.textContent = "Choisis au moins une personne.";
+      return;
+    }
+    try {
+      if (pourLeGroupe) {
+        await api("POST", `/conversations/${ouverte}/members`, { users });
+        $("[data-choisir]").close();
+        relireConversation();
+        return;
+      }
+      const neuve =
+        users.length === 1
+          ? await api("POST", "/conversations", { user: users[0] })
+          : await api("POST", "/groups", { title: choix.elements.titre.value, users });
+      location.assign(`/messages/${neuve.id}`);
+    } catch (e) {
+      erreur.textContent = e.refus ? e.message : "Pas de réseau : réessaie.";
+    }
+  }
+
+  // ------------------------------------------------------------ Canal en direct
+
+  /** Qui écrit : numéro → nom et minuteur (5 s sans nouvelle : fini). */
+  const ecrivent = new Map();
+  function rendreEcrit() {
+    const noms = Array.from(ecrivent.values(), (e) => e.nom);
+    $("[data-ecrit]").textContent = noms.length > 1 ? "Plusieurs personnes écrivent…" : noms.length ? `${noms[0]} écrit…` : "";
+  }
+  function finEcrit(id) {
+    clearTimeout(ecrivent.get(id)?.minuteur);
+    if (ecrivent.delete(id)) rendreEcrit();
+  }
+
+  let ws;
+  let essai = 0;
+  let reprise;
+  function connecter() {
+    clearTimeout(reprise);
+    if (fin.signal.aborted || ws?.readyState <= 1) return;
+    ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/messages/api/live`);
+    ws.onmessage = ({ data }) => direct(JSON.parse(data));
+    ws.onclose = () => {
+      if (fin.signal.aborted) return;
+      // De 1 à 30 secondes, étalées : pas tout le monde à la fois après une
+      // mise à jour du serveur.
+      reprise = setTimeout(connecter, Math.min(30000, 1000 * 2 ** essai++) * (0.5 + Math.random() / 2));
+    };
+  }
+
+  function direct(e) {
+    const ici = Boolean(conv) && (e.conversation ?? e.message?.conversation) === ouverte;
+    if (e.type === "ready") {
+      essai = 0;
+      if (conv) $("[data-reseau]").hidden = true;
+      relireListe();
+      relireConversation();
+      relancer();
+    } else if (e.type === "message") {
+      if (ici) recevoir(e.message);
+      relireListe();
+    } else if (e.type === "read") {
+      const membre = ici && conv.members.find((m) => m.id === e.user);
+      if (membre) {
+        membre.read = Math.max(membre.read, e.up_to);
+        rendreLu();
+      }
+      if (e.user === moi) relireListe();
+    } else if (e.type === "typing" && ici) {
+      clearTimeout(ecrivent.get(e.user)?.minuteur);
+      ecrivent.set(e.user, { nom: e.name, minuteur: setTimeout(() => finEcrit(e.user), 5000) });
+      rendreEcrit();
+    } else if (e.type === "conversation") {
+      if (ici) relireConversation();
+      relireListe();
+    } else if (e.type === "gone") {
+      location.reload();
+    }
+  }
+
+  // ------------------------------------------------------------ Branchements
+
+  function arreter() {
+    fin.abort();
+    clearTimeout(reprise);
+    clearTimeout(listeAttend);
+    for (const e of ecrivent.values()) clearTimeout(e.minuteur);
+    ws?.close();
+    delete window.survolMessages;
+  }
+  window.survolMessages = arreter;
+  // Page remplacée par htmx : plus rien à tenir à jour.
+  ecouter(document, "htmx:afterSettle", () => {
+    if (!racine.isConnected) arreter();
+  });
+
+  ecouter(window, "online", () => {
+    essai = 0;
+    connecter();
+    relancer();
+  });
+  ecouter(window, "offline", () => {
+    if (conv) $("[data-reseau]").hidden = false;
+  });
+  // Retour sur l'app : iOS a pu couper le canal sans le dire.
+  ecouter(document, "visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    connecter();
+    relireListe();
+    relireConversation();
+  });
+
+  ecouter($("[data-nouveau]"), "click", () => choisir(false));
+  ecouter($("[data-fermer]"), "click", () => $("[data-choisir]").close());
+  ecouter(choix, "submit", (e) => {
+    e.preventDefault();
+    valider();
+  });
+  let frappe;
+  ecouter(choix.elements.q, "input", () => {
+    clearTimeout(frappe);
+    frappe = setTimeout(chercher, 250);
+  });
+
+  function brancherFil() {
+    ecouter($("[data-infos]"), "click", options);
+    ecouter($("[data-anciens]"), "click", plusAnciens);
+    ecouter($("[data-bas]"), "click", descendre);
+    ecouter($("[data-cite-fermer]"), "click", () => {
+      if (modifie) champ.value = "";
+      preparer(null);
+    });
+    ecouter(defile, "scroll", () => {
+      if (!enBas()) return;
+      $("[data-bas]").hidden = true;
+      marquerLu();
+    });
+    ecouter(saisie, "submit", (e) => {
+      e.preventDefault();
+      envoyer();
+    });
+    // Le champ garde le focus : le clavier du téléphone reste ouvert.
+    ecouter($(".msg-envoi"), "pointerdown", (e) => e.preventDefault());
+    // Entrée envoie au clavier d'ordinateur ; au doigt, elle va à la ligne.
+    ecouter(champ, "keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || matchMedia("(pointer: coarse)").matches) return;
+      e.preventDefault();
+      envoyer();
+    });
+    let dernierEcrit = 0;
+    ecouter(champ, "input", () => {
+      grandir();
+      if (modifie || !champ.value.trim() || Date.now() - dernierEcrit < 3000 || ws?.readyState !== 1) return;
+      dernierEcrit = Date.now();
+      ws.send(JSON.stringify({ type: "typing", conversation: ouverte }));
+    });
+    // Clavier d'iOS : la page ne rétrécit pas, seule la zone visible change.
+    // Le fil prend cette zone (--vue-h, --vue-y) : la saisie reste au-dessus.
+    const zone = window.visualViewport;
+    const caler = () => {
+      const zoom = Number(getComputedStyle(document.getElementById("app")).getPropertyValue("--zoom")) || 1;
+      const suivait = enBas();
+      racine.style.setProperty("--vue-h", `${zone.height / zoom}px`);
+      racine.style.setProperty("--vue-y", `${zone.offsetTop / zoom}px`);
+      if (suivait) descendre();
+    };
+    if (zone) {
+      ecouter(zone, "resize", caler);
+      ecouter(zone, "scroll", caler);
+      caler();
+    }
+    rendreTete();
+    rendreMessages();
+    descendre();
+    marquerLu();
+  }
+
+  rendreListe();
+  if (conv) brancherFil();
+  connecter();
+})();

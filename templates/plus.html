@@ -53,6 +53,12 @@
     {% let row_scoped = false %}
     {% let row_sub = "" %}
     {% let row_tool = "" %}
+    {% if shell.messages.is_some() %}
+    {% let row_href = "/messages" %}
+    {% let row_icon = "chat" %}
+    {% let row_title = "Messages" %}
+    {% include "_ios_ligne.html" %}
+    {% endif %}
     {% if shell.has_ecole %}
     {% let row_href = "/mon-ecole" %}
     {% let row_icon = "school" %}

@@ -352,7 +352,7 @@ pub async fn socket(
 
 /// L'origine de la page (`Origin`) doit être dashu lui-même : l'hôte de la
 /// requête, celui que transmet un proxy, ou celui de `BASE_URL`.
-fn same_origin(headers: &HeaderMap, base_url: &str) -> bool {
+pub(crate) fn same_origin(headers: &HeaderMap, base_url: &str) -> bool {
     let Some(origin) = headers
         .get(header::ORIGIN)
         .and_then(|v| v.to_str().ok())

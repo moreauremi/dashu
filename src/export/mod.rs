@@ -347,6 +347,19 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    // Messagerie : ce que le compte a écrit, jamais ce que les autres ont écrit.
+    let messages = crate::messagerie::ecrits(db, user).await?;
+    if !messages.is_empty() {
+        let mut csv = String::from("\u{feff}conversation;date;message\r\n");
+        for (conversation, at, texte) in &messages {
+            let date = time::paris(*at).format("%Y-%m-%d %H:%M").to_string();
+            let row = [conversation, &date, texte];
+            csv.push_str(&row.map(|v| csv_field(v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("messages.csv", stamp, csv.as_bytes()).await?;
+    }
+
     memoire(state, user, &mut zip, stamp, &mut missing).await?;
 
     if !missing.is_empty() {
@@ -409,6 +422,7 @@ fn readme(email: &str, now: i64) -> String {
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
+         messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\

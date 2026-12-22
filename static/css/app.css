@@ -7520,6 +7520,7 @@ a.cal-allday.is-own:hover {
   .tab-choice.a5 { order: 5; }
   .tab-choice.a6 { order: 6; }
   .tab-choice.a7 { order: 7; }
+  .tab-choice.a8 { order: 8; }
 }
 
 /* Réglages : choix des raccourcis du téléphone. */
@@ -14625,5 +14626,579 @@ html {
 
   .dash:not(.editing) .dw .quick-facts li {
     min-height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Messagerie (templates/messages/page.html, frontend/js/messages.js).
+ * Ordinateur : la liste à gauche, la conversation à droite. Téléphone : l'une
+ * ou l'autre ; la conversation prend toute la zone visible, clavier déduit
+ * (--vue-h et --vue-y, posées par messages.js). */
+
+.nav-n {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nav-n[hidden] {
+  display: none;
+}
+
+/* Un message à lire : un point sur l'onglet Messages, ou sur Plus sans lui. */
+.app[data-messages] .tab[href="/messages"] .ico,
+.app[data-messages] .tabbar:not(:has([href="/messages"])) .tab-plus .ico {
+  position: relative;
+}
+
+.app[data-messages] .tab[href="/messages"] .ico::after,
+.app[data-messages] .tabbar:not(:has([href="/messages"])) .tab-plus .ico::after {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+  content: "" / "messages à lire";
+}
+
+.msg {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+}
+
+.msg-liste {
+  min-width: 0;
+}
+
+.msg-liste > .btn {
+  width: 100%;
+  min-height: 44px;
+}
+
+.msg-liste ul,
+.msg-defile ol,
+.msg-feuille ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.msg-liste ul {
+  margin-top: 12px;
+}
+
+.msg-ligne {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.msg-ligne[aria-current],
+a.msg-ligne:hover {
+  background: var(--surface-2);
+}
+
+.msg-l1,
+.msg-l2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.msg-l1 b,
+.msg-apercu {
+  overflow: hidden;
+  flex: 1 1 auto;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-l1 b {
+  font-weight: 500;
+}
+
+.non-lu .msg-l1 b {
+  font-weight: 700;
+}
+
+.msg-l1 time,
+.msg-l2,
+.msg-nom,
+.msg-etat,
+.msg-bulle small {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.msg-invite {
+  background: var(--accent-soft);
+}
+
+.msg-boutons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+
+.msg-boutons .btn {
+  min-height: 44px;
+}
+
+.msg-vide {
+  padding: 24px 12px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.msg-choisir {
+  align-self: center;
+}
+
+.msg-fil {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: calc(100dvh / var(--zoom, 1) - 220px);
+  min-height: 380px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+.msg-tete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.msg-qui {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.msg-qui h2 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-qui p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.msg-tete .gbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 22px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.msg-tete .msg-retour {
+  display: none;
+}
+
+.msg-reseau {
+  margin: 0;
+  padding: 6px 14px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.msg-defile {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.msg-defile > .btn:not([hidden]) {
+  display: block;
+  min-height: 44px;
+  margin: 0 auto 12px;
+}
+
+.msg-jour,
+.msg-evenement {
+  margin: 16px 0 8px;
+  color: var(--text-2);
+  font-size: 13px;
+  text-align: center;
+}
+
+.msg-m {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.msg-m.suite {
+  margin-top: 3px;
+}
+
+.msg-m.mien {
+  flex-direction: row-reverse;
+}
+
+.msg-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.msg-m.suite .msg-avatar {
+  visibility: hidden;
+}
+
+.msg-bloc {
+  max-width: min(78%, 560px);
+  min-width: 0;
+}
+
+.mien .msg-bloc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.msg-nom,
+.msg-etat {
+  margin: 0 4px 3px;
+}
+
+.msg-etat {
+  margin-top: 3px;
+}
+
+.msg-bulle {
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.mien .msg-bulle {
+  background: var(--accent-soft);
+}
+
+.msg-attente .msg-bulle {
+  opacity: 0.7;
+}
+
+.msg-vise .msg-bulle {
+  outline: 2px solid var(--accent);
+}
+
+.msg-texte,
+.msg-extrait {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.msg-lien {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.msg-citation {
+  display: grid;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-left: 3px solid var(--accent);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+
+button.msg-citation {
+  cursor: pointer;
+}
+
+.msg-citation span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.msg-reactions button {
+  min-width: 44px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.msg-reactions button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+.msg-plus {
+  flex: none;
+  color: var(--text-3);
+}
+
+@media (hover: hover) {
+  .msg-m:not(:hover, :focus-within) .msg-plus {
+    opacity: 0;
+  }
+}
+
+.msg-bas {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  min-height: 44px;
+  transform: translateX(-50%);
+}
+
+.msg-ecrit {
+  min-height: 20px;
+  margin: 0 14px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.msg-saisie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 14px 12px;
+}
+
+.msg-saisie[hidden],
+.msg-cite[hidden] {
+  display: none;
+}
+
+.msg-saisie textarea {
+  box-sizing: border-box;
+  field-sizing: content;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 152px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 22px;
+  resize: none;
+}
+
+.msg-envoi {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.msg-cite {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 8px;
+  border-left: 3px solid var(--accent);
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.msg-cite p {
+  overflow: hidden;
+  flex: 1 1 auto;
+  margin: 0 0 0 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-erreur,
+.msg-danger {
+  color: var(--danger);
+}
+
+.msg-emojis {
+  display: flex;
+  justify-content: space-around;
+  padding: 6px;
+}
+
+.msg-emojis > button {
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.msg-emojis > button[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+.msg-membre,
+.msg-renommer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 6px 16px;
+}
+
+.msg-membre > span:nth-child(2),
+.msg-renommer input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.msg-membre .btn,
+.msg-renommer .btn {
+  min-height: 44px;
+}
+
+.msg-choix {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+}
+
+.msg-choix > * + * {
+  border-top: 0;
+}
+
+.msg-choix h2,
+.msg-choix p {
+  margin: 0;
+}
+
+.msg-choix [hidden] {
+  display: none;
+}
+
+.msg-gens {
+  max-height: 34dvh;
+  overflow-y: auto;
+}
+
+.msg-gens .check-row {
+  min-height: 44px;
+}
+
+@media (min-width: 861px) {
+  /* Une feuille au milieu de l'écran plutôt qu'en bas. */
+  .msg-feuille {
+    inset: 0;
+    width: 420px;
+    max-height: 80dvh;
+    margin: auto;
+  }
+}
+
+@media (max-width: 860px) {
+  .msg {
+    display: block;
+  }
+
+  .msg:has(.msg-fil) > .msg-liste,
+  .msg-choisir {
+    display: none;
+  }
+
+  .msg-ligne {
+    align-content: center;
+    min-height: 60px;
+  }
+
+  .msg-fil {
+    position: fixed;
+    top: var(--vue-y, 0);
+    right: 0;
+    left: 0;
+    z-index: 30;
+    box-sizing: border-box;
+    height: var(--vue-h, calc(100dvh / var(--zoom, 1)));
+    min-height: 0;
+    padding-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1));
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+    font: var(--f-body);
+  }
+
+  /* Clavier ouvert : la barre d'accueil n'est plus là. */
+  .msg-fil:has(textarea:focus) {
+    padding-bottom: 0;
+  }
+
+  .msg-tete .msg-retour {
+    display: inline-flex;
+  }
+
+  .app:has(.msg-fil) > :is(.tabbar, .minibar) {
+    visibility: hidden;
   }
 }

@@ -25,6 +25,7 @@ pub mod instance;
 pub mod journal;
 pub mod mcp;
 pub mod memoire;
+pub mod messagerie;
 pub mod mots;
 pub mod noms;
 pub mod notes;
@@ -98,6 +99,8 @@ pub struct AppState {
     pub uploads_busy: files::Busy,
     /// Sessions des notes ouvertes en direct (voir `notes::live`).
     pub live: Arc<notes::live::Live>,
+    /// Pages de la messagerie ouvertes, par compte (`messagerie::live`).
+    pub messages: Arc<messagerie::live::Live>,
     /// Un envoi à Google Agenda à la fois : deux envois simultanés créeraient
     /// deux fois le même événement (voir `calendar::google`).
     pub google_push: Arc<tokio::sync::Mutex<()>>,
@@ -186,6 +189,7 @@ impl AppState {
             microsoft,
             uploads_busy: Default::default(),
             live: Arc::default(),
+            messages: Arc::default(),
             google_push: Arc::default(),
             installed: Arc::default(),
             setup_code: setup::new_code().into(),
@@ -753,6 +757,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mon-ecole/liste", get(annuaire::fragment))
         .route("/mon-ecole/photo/{id}", get(annuaire::photo))
         .route("/mon-ecole/inviter", post(annuaire::inviter))
+        .route("/messages", get(messagerie::page))
+        .route("/messages/{id}", get(messagerie::page_ouverte))
+        .route("/messages/ecrire/{user}", post(messagerie::ecrire_a))
+        .nest(
+            "/messages/api",
+            api::messagerie::routes::<auth::session::Ctx>(),
+        )
         .route(
             "/signaler/{genre}/{id}",
             get(signalements::signaler_page).post(signalements::signaler_envoi),

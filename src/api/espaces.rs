@@ -934,11 +934,16 @@ pub(crate) async fn settings_update(
     let tabs = match &changes.mobile_tabs {
         Some(keys) => {
             // `encode` ignore un raccourci inconnu ; ici, on le dit.
+            let choix = || {
+                tabbar::ALL
+                    .iter()
+                    .filter(|tab| tab.permis(state.config.messagerie))
+            };
             if let Some(unknown) = keys
                 .iter()
-                .find(|key| !tabbar::ALL.iter().any(|tab| tab.key == key.as_str()))
+                .find(|key| !choix().any(|tab| tab.key == key.as_str()))
             {
-                let known: Vec<&str> = tabbar::ALL.iter().map(|tab| tab.key).collect();
+                let known: Vec<&str> = choix().map(|tab| tab.key).collect();
                 return Err(ApiError::bad_request(format!(
                     "raccourci inconnu « {unknown} » : valeurs possibles {}",
                     known.join(", ")

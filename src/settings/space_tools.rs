@@ -82,6 +82,7 @@ pub async fn set(
         let tabs = crate::tabbar::selected(ctx.user.mobile_tabs.as_deref())
             .into_iter()
             .filter(|tab| registry::tool_of_tab(tab.key).is_none_or(|id| tools.is_shown(id)))
+            .filter(|tab| tab.permis(ctx.messages.is_some()))
             .collect();
         return Ok(web::html(Fragment {
             space_id: space.id,

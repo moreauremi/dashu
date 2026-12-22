@@ -22,8 +22,8 @@
       <p>Personne en cause : {% if let Some(vise) = f.vise %}<strong>{{ vise }}</strong>{% else %}inconnue ou compte supprimé{% endif %}{% if f.autres > 0 %} (autres signalements ouverts : {{ f.autres }}){% endif %}<br>
         Signalé par {{ f.auteur }}{% if let Some(ecole) = f.ecole %}, {{ ecole }}{% endif %}</p>
       {% if let Some(passage) = f.passage %}
-      <blockquote>{{ passage }}</blockquote>
-      <p class="hint">{% if f.passage_trouve %}Passage retrouvé dans la note au moment du signalement.{% else %}Attention : ce passage n'était pas dans la note au moment du signalement.{% endif %}</p>
+      <blockquote class="msg-extrait">{{ passage }}</blockquote>
+      <p class="hint">{% if f.genre == "Message" || f.genre == "Conversation" %}Copié par Survol au moment du signalement.{% else if f.passage_trouve %}Passage retrouvé dans la note au moment du signalement.{% else %}Attention : ce passage n'était pas dans la note au moment du signalement.{% endif %}</p>
       {% endif %}
       {% if let Some(texte) = f.texte %}<p>{{ texte }}</p>{% endif %}
       {% if !f.journal.is_empty() %}
@@ -41,7 +41,7 @@
         <div class="space-actions">
           {% if !f.traite %}<button class="btn" type="submit" name="action" value="classer">Classer</button>{% endif %}
           {% if f.ecole_a_prevenir %}<button class="btn" type="submit" name="action" value="ecole">Prévenir l'école</button>{% endif %}
-          {% if f.retirable %}<button class="btn btn-danger-outline" type="submit" name="action" value="retirer">Retirer le partage</button>{% endif %}
+          {% if f.retirable %}<button class="btn btn-danger-outline" type="submit" name="action" value="retirer">{% if f.genre == "Message" %}Supprimer le message{% else %}Retirer le partage{% endif %}</button>{% endif %}
           {% if f.suspendable %}<button class="btn btn-danger-outline" type="submit" name="action" value="suspendre">Suspendre le compte</button>{% endif %}
         </div>
       </form>

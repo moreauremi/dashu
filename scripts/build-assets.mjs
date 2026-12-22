@@ -1,7 +1,7 @@
 // Produit les fichiers statiques tiers de dashu dans static/ :
 //   - static/js/htmx.js        htmx minifié, copié tel quel depuis npm
 //   - static/js/editor.js      ProseMirror + notre code d'éditeur, bundle esbuild
-//   - static/js/{app,atelier,dashboard,demo,files,memoire,tasks}.js
+//   - static/js/{app,atelier,dashboard,demo,files,memoire,messages,tasks}.js
 //                              nos scripts, écrits dans frontend/js/ et serrés par esbuild
 //   - static/js/pdf.js, pdf-worker.js, pdfjs/   lecteur de PDF (pdf.js de Mozilla)
 //   - static/icons.svg         sprite SVG unique, icônes Lucide (licence ISC)
@@ -46,7 +46,7 @@ await build({
 // Sans bundle (sauf app.js, qui inclut ses modules) : chaque fichier reste seul, comme il est chargé par les pages.
 // memoire.js est un module (`import()` dans app.js), les autres des scripts
 // classiques, déjà en IIFE : esbuild ne renomme rien de global.
-for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "tasks"]) {
+for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "messages", "tasks"]) {
   await build({
     entryPoints: [join(root, "frontend", "js", `${name}.js`)],
     outfile: out("js", `${name}.js`),
@@ -186,6 +186,7 @@ const icons = {
   // Menu « … » des lignes de l'onglet Fichiers.
   more: "ellipsis",
   chat: "message-circle",
+  send: "arrow-up",
   // Outil « Mémoire » (src/memoire) : l'icône de l'outil réservé.
   brain: "brain",
   // Lecteur de PDF : zoom.
