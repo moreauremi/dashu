@@ -1023,7 +1023,7 @@ Demandé par Rémi le 16 novembre 2026, juste après les espaces partagés : voi
 
 - La connexion exige une session ouverte et l'accès à la note (son espace est dans `space_access`). Sinon : refus, sans ouvrir de canal.
 - L'**origine** de la connexion doit être dashu lui-même (en-tête `Origin` comparé à l'hôte de la requête). Une page d'un autre site, même sous `dashu.dev`, ne peut pas ouvrir de canal avec le cookie de l'utilisateur.
-- L'accès est revérifié à chaque envoi (étapes, titre, enregistrement) et toutes les 30 secondes. Un membre retiré de l'espace, une note déplacée hors de ses espaces une adresse retirée de `ALLOWED_EMAILS` ou une session coupée (déconnexion, appareil révoqué, mot de passe changé) ferment le canal.
+- L'accès est revérifié à chaque envoi (étapes, titre, enregistrement) et toutes les 30 secondes. Un membre retiré de l'espace, une note déplacée hors de ses espaces, une adresse retirée de `ALLOWED_EMAILS` ou une session coupée (déconnexion, appareil révoqué, mot de passe changé) ferment le canal.
 - Le nom et la couleur affichés à côté d'un curseur viennent du serveur (le profil du compte), jamais de ce qu'envoie la page.
 - Limites : 1 Mo par message, 1000 étapes par envoi, 20 personnes par note. Au-delà de 100 000 étapes dans une même session, tout le monde repart de la version enregistrée.
 - Les étapes reçues ne sont jamais rendues comme du HTML brut : elles passent par le schéma de l'éditeur. Un lien venu d'un autre est nettoyé comme un lien collé (`safeHref`). L'enregistrement passe par le même Markdown que d'habitude, et l'affichage par ammonia.
