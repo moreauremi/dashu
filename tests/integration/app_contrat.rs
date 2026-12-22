@@ -656,6 +656,8 @@ async fn semer(app: &TestApp) -> (String, String) {
     };
 
     // Espaces : un rejoint (celui de Bob), un archivé.
+    // Les espaces par défaut d'Alice se créent à son premier appel : avant le partage.
+    app.api(Method::GET, "/api/v1/spaces", None, T).await;
     app.logged_in(BOB).await;
     app.share_space(BOB, "perso", ALICE).await;
     let (status, stage) = app
