@@ -1,0 +1,15 @@
+# L'envoi hors site de la nuit (README, « Sauvegarde hors site »). Un échec est
+# vu par dashu-horsite-surveille.timer, qui envoie un courriel.
+[Unit]
+Description=Sauvegarde hors site de Survol
+After=network-online.target pve-guests.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dashu-horsite passe
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+# Le premier envoi peut durer des heures (débit limité).
+TimeoutStartSec=20h

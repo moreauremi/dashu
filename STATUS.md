@@ -1225,6 +1225,13 @@ SPEC : « Récapitulatif du matin et modèles de notes ». Les rappels de cours 
 - [x] Modèles de notes : trois d'origine, modèles du compte, `#cours` et `#date`, page `/notes/modeles`, menu « Depuis un modèle », `/add note %modèle`. Tests `tests/integration/modeles_notes.rs`.
 - [ ] Non vu dans un navigateur : le menu « Depuis un modèle » et la page `/notes/modeles` (HTML relu et testé seulement).
 
+## Sauvegarde hors site : avancement (22 décembre 2026)
+
+- [x] `deploy/hote/dashu-horsite` (hôte Proxmox, restic) : envoi chiffré chaque nuit, 14 jours et 4 semaines, contrôle chaque semaine, restauration à part, essai chaque mois, alerte par courriel. Test `tests/deploy/horsite.sh` (vrai restic, seau local).
+- [ ] À faire par Rémi : compte, seau et clé Scaleway, puis l'installation (README, « Sauvegarde hors site »). Rien n'a encore tourné contre Scaleway ni sur l'hôte.
+- [ ] Avant le premier envoi : Scaleway dans la page « Confidentialité » et la liste des sous-traitants de la convention.
+- [ ] Copie en plus sur le PC : plus tard.
+
 ## Pour la grille d'évaluation
 
 - **Interventions** : une seule question posée (comment compiler, la machine n'ayant ni Rust, ni compilateur C, ni Docker). Rust et GCC ont été installés avec winget.

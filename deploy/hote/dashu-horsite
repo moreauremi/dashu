@@ -1,0 +1,488 @@
+#!/usr/bin/env bash
+# La sauvegarde hors site de Survol (README, « Sauvegarde hors site »). En root
+# SUR L'HÔTE PROXMOX, posée par Rémi avec deploy/hote/installer-horsite.sh,
+# depuis un commit relu ; dashu-update ne la change jamais. Le conteneur dashu,
+# exposé sur Internet, n'a ni la clé du stockage ni le mot de passe du dépôt.
+#
+#   dashu-horsite configurer        seau, clés, mot de passe (saisie masquée)
+#   dashu-horsite cle               prouve que la clé des notes existe ailleurs
+#   dashu-horsite passe             un envoi (dashu-horsite.timer, chaque nuit)
+#   dashu-horsite essai             restauration d'essai (chaque mois)
+#   dashu-horsite surveiller        alerte par courriel (toutes les heures)
+#   dashu-horsite courriel-essai    envoie un courriel d'essai
+#   dashu-horsite etat              dernier envoi, dernier essai, alerte
+#   dashu-horsite liste             les sauvegardes hors site
+#   dashu-horsite restaurer <dossier neuf> [identifiant]
+#                                   restaure à part et vérifie ; ne touche
+#                                   jamais à dashu
+#
+# restic chiffre ici, avant l'envoi : le stockage ne voit que du chiffré. Un
+# passage envoie les copies que dashu-backup a déjà faites et vérifiées, jamais
+# la base en service : deux instantanés de même date, `fichiers` puis `base`
+# (base, secret de session, configuration). La clé des notes n'y est JAMAIS :
+# qui aurait le dépôt et son mot de passe ne lirait pas les notes. Elle vit
+# dans le gestionnaire de mots de passe de Rémi ; seule son empreinte est ici,
+# pour alerter si elle change.
+#
+# Rien de ce qui vient du conteneur n'est exécuté : dashu.env est lu ligne par
+# ligne, jamais chargé par le shell.
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL=C
+umask 077
+
+# ---------- Constantes (les tests les changent dans une copie) ----------
+
+ETAT=/var/lib/dashu-horsite
+CONF=/etc/dashu-horsite
+S3=s3:https://s3.fr-par.scw.cloud
+REGION=fr-par
+PROC=/proc
+PVE_LXC=/etc/pve/lxc
+TERMINAL=/dev/tty
+CONTENEUR=dashu
+AGE_MAX=129600       # 36 heures : au-delà, alerte
+ESSAI_MAX=3456000    # 40 jours sans restauration d'essai réussie : alerte
+RAPPEL=86400         # la même alerte est redite une fois par jour
+DEBIT=2048           # Kio/s à l'envoi, au plus
+ECHANTILLON=20       # fichiers restaurés et comparés à leur SHA-256
+
+maintenant() { date +%s; }
+
+# ---------- Outils ----------
+
+die() {
+  printf 'dashu-horsite : %s\n' "$*" >&2
+  exit 1
+}
+
+# pct_exec <délai en s> <commande…> dans le conteneur ; sans terminal, sinon la
+# sortie d'un fichier binaire serait réécrite.
+pct_exec() { timeout "$1" pct exec "$CT" -- "${@:2}" </dev/null 2>/dev/null; }
+
+trouver_conteneur() {
+  CT="$(pct list 2>/dev/null | awk -v nom="$CONTENEUR" 'NR > 1 && $NF == nom {print $1; exit}')" || CT=""
+  [[ "$CT" =~ ^[0-9]{3,9}$ ]]
+}
+
+# ecrire <fichier> <valeur> : d'un coup (temporaire puis renommage), 0600.
+ecrire() {
+  local t
+  t="$(mktemp "$1.XXXXXX")"
+  printf '%s\n' "$2" >"$t"
+  mv -fT "$t" "$1"
+}
+
+# Le premier champ d'un fichier d'état, s'il est un nombre ; 0 sinon.
+nombre() {
+  local n=""
+  [ ! -f "$1" ] || read -r n _ <"$1" || true
+  [[ "$n" =~ ^[0-9]{1,12}$ ]] || n=0
+  printf '%s' "$n"
+}
+
+quand() { if [ "$1" = 0 ]; then echo jamais; else date -d "@$1" '+%F %H:%M'; fi; }
+
+verrouiller() {
+  exec 9>"$ETAT/verrou"
+  flock -w "$1" 9 || die "un autre passage est en cours : rien n'est fait."
+}
+
+# Les réglages de restic, pris dans le dossier $1.
+charger() {
+  local f
+  for f in depot cle-acces cle-secrete mot-de-passe courriel; do
+    [ -s "$1/$f" ] || die "pas encore réglé ($1/$f manque) : dashu-horsite configurer"
+  done
+  RESTIC_REPOSITORY="$(cat "$1/depot")"
+  AWS_ACCESS_KEY_ID="$(cat "$1/cle-acces")"
+  AWS_SECRET_ACCESS_KEY="$(cat "$1/cle-secrete")"
+  export RESTIC_REPOSITORY AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+  export AWS_DEFAULT_REGION="$REGION" RESTIC_PASSWORD_FILE="$1/mot-de-passe" RESTIC_CACHE_DIR="$ETAT/cache"
+}
+
+depot() { restic --retry-lock 10m --limit-upload "$DEBIT" "$@"; }
+
+# ---------- Le passage ----------
+
+# copier <chemin dans le conteneur> <fichier> [oui] : oui = peut manquer.
+copier() {
+  if [ "${3:-}" = oui ] && ! pct_exec 30 test -f "$1"; then return 0; fi
+  pct_exec 900 cat "$1" >"$2" || die "lecture de $1 impossible dans le conteneur $CT."
+}
+
+base_saine() { [ "$(sqlite3 -readonly "$1" 'PRAGMA integrity_check;' 2>&1)" = ok ]; }
+
+empreinte_cle() { printf '%s' "$1" | sha256sum | cut -c1-64; }
+
+# La clé des notes du conteneur, dans CLE ; code 1 s'il n'y en a pas.
+lire_cle() {
+  CLE="$(pct_exec 30 cat /var/lib/dashu/cle-notes)" || return 1
+  [[ "$CLE" =~ ^[0-9a-f]{64}$ ]] || return 1
+}
+
+# envoyer <dossier> <étiquette> <options de backup…>. Le dossier courant est la
+# racine de l'instantané : son chemin change chaque nuit, pas son contenu.
+envoyer() {
+  local d="$1" e="$2"
+  shift 2
+  (cd "$d" && depot backup . --quiet --host dashu --tag "$e" --time "$DATE" --group-by host,tags "$@") ||
+    die "envoi ($e) échoué."
+}
+
+passe() {
+  local ligne mtime taille horodatage b d pid p fichiers="" semaine
+  charger "$CONF"
+  verrouiller 3600
+  trouver_conteneur || die "conteneur « $CONTENEUR » introuvable."
+
+  # 1. La dernière copie de la nuit, faite par dashu-backup.
+  ligne="$(pct_exec 60 find /var/backups/dashu -maxdepth 1 -type f -name 'dashu-*.db' -printf '%T@ %s %f\n' |
+    sort -n | tail -1)" || die "lecture des sauvegardes du conteneur $CT impossible."
+  [[ "$ligne" =~ ^([0-9]{10})\.[0-9]+\ ([0-9]+)\ dashu-([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{2})([0-9]{2})([0-9]{2})\.db$ ]] ||
+    die "aucune sauvegarde de la nuit dans le conteneur $CT (dashu-backup)."
+  mtime="${BASH_REMATCH[1]}" taille="${BASH_REMATCH[2]}"
+  horodatage="${BASH_REMATCH[3]}_${BASH_REMATCH[4]}${BASH_REMATCH[5]}${BASH_REMATCH[6]}"
+  DATE="${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}"
+  [ $(($(maintenant) - mtime)) -le "$AGE_MAX" ] ||
+    die "la dernière sauvegarde locale ($horodatage) a plus de 36 heures : dashu-backup ne marche plus."
+
+  b="$ETAT/base"
+  # Une copie en clair de la base ne reste jamais sur l'hôte.
+  trap 'rm -rf "$ETAT/base"' EXIT
+  rm -rf "$b"
+  mkdir "$b"
+  copier "/var/backups/dashu/dashu-$horodatage.db" "$b/dashu.db"
+  [ "$(stat -c %s "$b/dashu.db")" = "$taille" ] || die "copie de la base incomplète."
+  base_saine "$b/dashu.db" || die "la base copiée n'est pas saine."
+  copier /etc/dashu/dashu.env "$b/dashu.env"
+  copier /etc/dashu/tunnel.env "$b/tunnel.env" oui
+  copier /var/backups/dashu/secret "$b/secret" oui
+  cp "$PVE_LXC/$CT.conf" "$b/conteneur.conf" || die "configuration du conteneur $CT illisible."
+  echo "$horodatage" >"$b/horodatage"
+  # Le relais de courrier, gardé ici : l'alerte part même si le conteneur est arrêté.
+  ecrire "$ETAT/smtp.env" "$(grep '^SMTP_' "$b/dashu.env" || true)"
+
+  depot unlock --quiet || die "dépôt hors site injoignable."  # verrous abandonnés seulement
+
+  # 2. Les fichiers de la même nuit, lus sur place (rien n'est recopié sur
+  # l'hôte). Un lien symbolique du conteneur mènerait ailleurs sur l'hôte.
+  pid="$(lxc-info -n "$CT" -p -H)" || pid=""
+  [[ "$pid" =~ ^[0-9]{1,10}$ ]] || die "conteneur $CT arrêté."
+  p="$PROC/$pid/root"
+  fichiers=oui
+  for d in var backups dashu-fichiers "fichiers-$horodatage"; do
+    p="$p/$d"
+    [ ! -L "$p" ] || die "$p est un lien symbolique : refusé."
+    [ -d "$p" ] || { fichiers="" && break; }
+  done
+  # --ignore-ctime : les liens durs de la nuit changent le ctime, jamais le
+  # contenu (un fichier envoyé ne change pas sous sa clé).
+  if [ -n "$fichiers" ] && [ -n "$(ls -A "$p")" ]; then envoyer "$p" fichiers --ignore-ctime; fi
+
+  # 3. La base en dernier : une base hors site a toujours ses fichiers.
+  envoyer "$b" base
+  [ -n "$fichiers" ] || die "base envoyée, mais pas d'instantané des fichiers fichiers-$horodatage (dashu-backup-files)."
+  ecrire "$ETAT/envoye" "$mtime $horodatage"
+
+  # 4. Rétention : 14 jours et 4 semaines. restic compte la semaine en cours,
+  # d'où 5 : la plus vieille a 28 jours au plus. --max-unused 0 : ce qui est oublié
+  # est vraiment retiré des paquets (promesse d'effacement).
+  depot forget --quiet --host dashu --group-by host,tags --keep-daily 14 --keep-weekly 5 --prune --max-unused 0 ||
+    die "envoi fait, mais la rétention a échoué."
+
+  # 5. Une fois par semaine : structure du dépôt et un dixième des données.
+  if [ $(($(maintenant) - $(nombre "$ETAT/controle"))) -gt 561600 ]; then
+    semaine=$(($(maintenant) / 604800 % 10 + 1))
+    depot check --quiet --read-data-subset="$semaine/10" || die "envoi fait, mais le contrôle du dépôt a échoué."
+    ecrire "$ETAT/controle" "$(maintenant)"
+  fi
+
+  # 6. La clé des notes est-elle toujours celle que Rémi garde ailleurs ?
+  if lire_cle && [ "$(empreinte_cle "$CLE")" != "$(cat "$CONF/cle-notes.sha256" 2>/dev/null)" ]; then
+    die "envoi fait, mais la clé des notes en service n'est pas celle confirmée hors du homelab : dashu-horsite cle"
+  fi
+  echo "Envoi hors site fait : $horodatage."
+}
+
+# ---------- Restaurer ----------
+
+# instantanes : une ligne « <date> <identifiant> <étiquette> », la plus
+# ancienne d'abord.
+instantanes() {
+  depot snapshots --json --host dashu |
+    jq -r 'sort_by(.time)[] | "\(.time) \(.id) \(.tags[0])"'
+}
+
+# recuperer <dossier> <identifiant ou vide> <tout|echantillon> : la base et ses
+# fichiers, vérifiés. Dit ce qui est restauré.
+recuperer() {
+  local dossier="$1" voulu="$2" mode="$3" tous date="" id="" f="" t i e h nb manque=0 cle attendu p
+  tous="$(instantanes)" || die "dépôt hors site injoignable."
+  while read -r t i e; do
+    if [ "$e" = base ] && [[ "$i" == "$voulu"* ]]; then date="$t" id="$i"; fi
+  done <<<"$tous"
+  [ -n "$id" ] || die "aucune sauvegarde hors site${voulu:+ « $voulu »} (dashu-horsite liste)."
+  while read -r t i e; do
+    if [ "$e" = fichiers ] && [ "$t" = "$date" ]; then f="$i"; fi
+  done <<<"$tous"
+
+  depot restore "$id" --quiet --target "$dossier/configuration" >/dev/null || die "restauration de la base échouée."
+  h="$(cat "$dossier/configuration/horodatage")"
+  [[ "$h" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{6}$ ]] || die "sauvegarde illisible (horodatage)."
+  BASE="$dossier/dashu-$h.db"
+  mv "$dossier/configuration/dashu.db" "$BASE"
+  base_saine "$BASE" || die "la base restaurée n'est pas saine : $BASE"
+  nb="$(sqlite3 -readonly "$BASE" 'SELECT COUNT(*) FROM users;')" || die "ce n'est pas une base dashu : $BASE"
+  [ "$nb" -gt 0 ] || die "la base restaurée n'a aucun compte."
+
+  # Chaque fichier connu de la base doit être dans l'instantané des fichiers,
+  # à la bonne taille ; puis on compare les SHA-256 de ceux qu'on restaure.
+  sqlite3 -readonly -separator ' ' "$BASE" 'SELECT storage_key, size, sha256 FROM files;' |
+    awk '$1 ~ /^[A-Za-z0-9_-]+$/' >"$dossier/.attendus"
+  attendu="$(wc -l <"$dossier/.attendus")"
+  if [ "$attendu" -gt 0 ]; then
+    [ -n "$f" ] || die "la base connaît $attendu fichier(s), mais aucun instantané des fichiers n'a sa date."
+    depot ls --json "$f" | jq -r 'select(.type == "file") | "\(.name) \(.size)"' >"$dossier/.presents"
+    manque="$(awk 'NR == FNR {vu[$1 " " $2] = 1; next} !(($1 " " $2) in vu)' "$dossier/.presents" "$dossier/.attendus" | wc -l)"
+    if [ "$mode" = echantillon ]; then
+      shuf -n "$ECHANTILLON" "$dossier/.attendus" >"$dossier/.tirage"
+      mv "$dossier/.tirage" "$dossier/.attendus"
+      awk '{print "/" substr($1, 1, 2) "/" $1}' "$dossier/.attendus" >"$dossier/.chemins"
+      depot restore "$f" --quiet --include-file "$dossier/.chemins" --target "$dossier/fichiers-$h" >/dev/null ||
+        die "restauration des fichiers échouée."
+    else
+      depot restore "$f" --quiet --target "$dossier/fichiers-$h" >/dev/null || die "restauration des fichiers échouée."
+    fi
+    [ "$manque" = 0 ] || die "$manque fichier(s) de la base sur $attendu manquent hors site (base du $h)."
+    while read -r cle _ e; do
+      p="$dossier/fichiers-$h/${cle:0:2}/$cle"
+      if [ -f "$p" ] && [ "$(sha256sum <"$p" | cut -c1-64)" != "$e" ]; then
+        die "un fichier restauré ne correspond pas à son empreinte : $cle"
+      fi
+    done <"$dossier/.attendus"
+  fi
+  rm -f "$dossier/.attendus" "$dossier/.presents" "$dossier/.chemins"
+  echo "Sauvegarde du $h : base saine, $nb compte(s), $attendu fichier(s) attendu(s), tous présents."
+}
+
+restaurer() {
+  local dossier="${1:-}" voulu="${2:-}"
+  [[ "$dossier" == /* ]] || die "usage : dashu-horsite restaurer <dossier neuf, chemin complet> [identifiant]"
+  [ ! -e "$dossier" ] || die "$dossier existe déjà : donne un dossier neuf, rien n'est écrasé."
+  [[ "$voulu" =~ ^[0-9a-f]{0,64}$ ]] || die "identifiant invalide (dashu-horsite liste)."
+  charger "$CONF"
+  mkdir -p "$dossier"
+  recuperer "$dossier" "$voulu" tout
+  echo "Restauré dans $dossier (dashu n'a pas été touché). La suite : README, « Sauvegarde hors site »."
+}
+
+essai() {
+  charger "$CONF"
+  verrouiller 3600
+  trap 'rm -rf "$ETAT/essai"' EXIT
+  rm -rf "$ETAT/essai"
+  mkdir "$ETAT/essai"
+  recuperer "$ETAT/essai" "" echantillon
+  ecrire "$ETAT/essaye" "$(maintenant)"
+}
+
+# ---------- Alerte ----------
+
+# smtp <NOM> : la valeur d'une ligne NOM=valeur, sans ses guillemets.
+smtp() {
+  local v
+  v="$(sed -n "s/^$1=//p" "$ETAT/smtp.env" 2>/dev/null | tail -1)"
+  case "$v" in \'*\' | \"*\") v="${v:1:${#v}-2}" ;; esac
+  printf '%s' "$v"
+}
+
+echapper() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; }
+
+# courriel <sujet> <texte> : par le relais SMTP que dashu utilise déjà.
+courriel() {
+  local hote port de a t
+  hote="$(smtp SMTP_HOST)" port="$(smtp SMTP_PORT)" de="$(smtp SMTP_FROM)" a="$(cat "$CONF/courriel")"
+  port="${port:-587}"
+  [[ "$hote" =~ ^[A-Za-z0-9.-]+$ && "$port" =~ ^[0-9]{1,5}$ ]] ||
+    die "courriel impossible : SMTP_HOST absent de dashu.env, ou aucun passage n'a encore eu lieu."
+  de="${de##*<}" de="${de%%>*}"
+  [[ "$de" =~ ^[^[:space:]\<\>\"]+@[^[:space:]\<\>\"]+$ ]] || die "courriel impossible : SMTP_FROM illisible."
+  t="$(mktemp "$ETAT/courriel.XXXXXX")"
+  printf 'From: Survol <%s>\r\nTo: <%s>\r\nSubject: =?UTF-8?B?%s?=\r\nDate: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n' \
+    "$de" "$a" "$(printf '%s' "$1" | base64 -w0)" "$(date -R)" >"$t"
+  printf '%s\n' "$2" | sed 's/$/\r/' >>"$t"
+  # Le mot de passe passe par l'entrée standard, jamais dans les arguments.
+  if ! printf 'url = "smtp://%s:%s"\nuser = "%s:%s"\nmail-from = "%s"\nmail-rcpt = "%s"\nupload-file = "%s"\n' \
+    "$hote" "$port" "$(echapper "$(smtp SMTP_USER)")" "$(echapper "$(smtp SMTP_PASSWORD)")" "$de" "$a" "$t" |
+    curl -K - --ssl-reqd --silent --show-error --max-time 60; then
+    rm -f "$t"
+    die "le courriel d'alerte n'est pas parti."
+  fi
+  rm -f "$t"
+}
+
+echoue() { systemctl is-failed --quiet "$1"; }
+
+surveiller() {
+  local raisons="" codes="" vieux ancien envoye essaye
+  [ -s "$CONF/courriel" ] || die "pas encore réglé : dashu-horsite configurer"
+  envoye="$(nombre "$ETAT/envoye")" essaye="$(nombre "$ETAT/essaye")"
+  if echoue dashu-horsite.service; then
+    codes+=passe,
+    raisons+="- Le dernier envoi hors site a échoué. Détail : journalctl -u dashu-horsite -n 30"$'\n'
+  fi
+  if [ $(($(maintenant) - envoye)) -gt "$AGE_MAX" ]; then
+    codes+=age,
+    raisons+="- La dernière sauvegarde hors site a plus de 36 heures ($(quand "$envoye")). Relancer : systemctl start --no-block dashu-horsite"$'\n'
+  fi
+  if echoue dashu-horsite-essai.service; then
+    codes+=essai,
+    raisons+="- La restauration d'essai a échoué. Détail : journalctl -u dashu-horsite-essai -n 30"$'\n'
+  elif [ $(($(maintenant) - essaye)) -gt "$ESSAI_MAX" ]; then
+    codes+=essai-vieux,
+    raisons+="- Aucune restauration d'essai réussie depuis plus de 40 jours. Relancer : systemctl start --no-block dashu-horsite-essai"$'\n'
+  fi
+  if [ -z "$codes" ]; then
+    rm -f "$ETAT/alerte"
+    return 0
+  fi
+  vieux="$(nombre "$ETAT/alerte")"
+  ancien="$(cut -s -d' ' -f2 "$ETAT/alerte" 2>/dev/null || true)"
+  if [ "$codes" = "$ancien" ] && [ $(($(maintenant) - vieux)) -lt "$RAPPEL" ]; then return 0; fi
+  courriel "Survol : sauvegarde hors site à regarder" \
+    "$raisons"$'\n'"Commandes à taper à la console de l'hôte Proxmox, en root. État : dashu-horsite etat"
+  ecrire "$ETAT/alerte" "$(maintenant) $codes"
+  echo "Alerte envoyée : ${codes%,}"
+}
+
+# ---------- Réglage (à la console) ----------
+
+# demander <question> <expression régulière> [masque] : la réponse dans REPONSE.
+demander() {
+  local ok
+  while :; do
+    ok=oui
+    printf '%s : ' "$1" >&2
+    if [ -n "${3:-}" ]; then
+      IFS= read -rs REPONSE <&3 || ok=""
+      echo >&2
+    else
+      IFS= read -r REPONSE <&3 || ok=""
+    fi
+    [ -n "$ok" ] || die "saisie interrompue : rien n'est changé."
+    if [[ "$REPONSE" =~ $2 ]]; then return 0; fi
+    echo "  Forme inattendue, recommence (rien n'a été gardé)." >&2
+  done
+}
+
+confirmer_cle() {
+  if ! trouver_conteneur || ! lire_cle; then
+    echo "Pas de clé des notes lisible dans le conteneur : rien à confirmer." >&2
+    return 0
+  fi
+  demander "Clé des notes, collée depuis ton gestionnaire de mots de passe (masquée)" '^[0-9a-f]{64}$' masque
+  [ "$REPONSE" = "$CLE" ] ||
+    die "ce n'est pas la clé en service. Range la bonne (README, « Clé des notes »), puis : dashu-horsite cle"
+  ecrire "$CONF/cle-notes.sha256" "$(empreinte_cle "$CLE")"
+  echo "Clé des notes : ta copie est la bonne."
+}
+
+configurer() {
+  local n="$CONF.nouveau" seau code=0 premier
+  mkdir -p "$ETAT" "$CONF"
+  chmod 700 "$ETAT" "$CONF"
+  exec 3<"$TERMINAL"
+  rm -rf "$n"
+  mkdir "$n"
+  trap 'rm -rf "$CONF.nouveau"' EXIT
+  demander "Nom du seau Scaleway" '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$'
+  seau="$REPONSE"
+  echo "$S3/$seau" >"$n/depot"
+  demander "Clé d'accès (access key)" '^[A-Za-z0-9]{10,128}$'
+  echo "$REPONSE" >"$n/cle-acces"
+  demander "Clé secrète (secret key, masquée)" '^[[:graph:]]{16,256}$' masque
+  echo "$REPONSE" >"$n/cle-secrete"
+  while :; do
+    demander "Mot de passe du dépôt chiffré, 20 caractères au moins (masqué)" '^[[:graph:]]{20,256}$' masque
+    premier="$REPONSE"
+    demander "Le même, une seconde fois (masqué)" '' masque
+    [ "$REPONSE" != "$premier" ] || break
+    echo "  Les deux ne sont pas pareils, recommence." >&2
+  done
+  echo "$premier" >"$n/mot-de-passe"
+  demander "Adresse qui reçoit les alertes" '^[^[:space:]<>"\\]+@[^[:space:]<>"\\]+$'
+  echo "$REPONSE" >"$n/courriel"
+
+  charger "$n"
+  depot cat config >/dev/null 2>"$n/erreur" || code=$?
+  case "$code" in
+    0) echo "Dépôt existant ouvert." ;;
+    10) # code de restic : le dépôt n'existe pas encore
+      depot init --quiet || die "création du dépôt impossible : rien n'est changé."
+      echo "Dépôt chiffré créé."
+      ;;
+    *)
+      cat "$n/erreur" >&2
+      die "le dépôt ne s'ouvre pas (seau, clé ou mot de passe) : rien n'est changé."
+      ;;
+  esac
+  rm -f "$n/erreur"
+  if ! printf 'user = "%s:%s"\n' "$(echapper "$AWS_ACCESS_KEY_ID")" "$(echapper "$AWS_SECRET_ACCESS_KEY")" |
+    curl -K - --silent --max-time 30 --aws-sigv4 "aws:amz:$REGION:s3" "${S3#s3:}/$seau?versioning" |
+    grep -q '<Status>Enabled</Status>'; then
+    echo "ATTENTION : le versionnage du seau n'a pas l'air activé. Sans lui, une clé volée pourrait effacer l'historique." >&2
+  fi
+  [ ! -f "$CONF/cle-notes.sha256" ] || cp "$CONF/cle-notes.sha256" "$n/"
+  rm -rf "$CONF"
+  mv -T "$n" "$CONF"
+  # Les délais d'alerte partent d'ici.
+  [ -f "$ETAT/envoye" ] || ecrire "$ETAT/envoye" "$(maintenant) aucun"
+  [ -f "$ETAT/essaye" ] || ecrire "$ETAT/essaye" "$(maintenant)"
+  echo "Réglages gardés dans $CONF (root seul)."
+  (confirmer_cle) || echo "À refaire dès que possible (une alerte partira chaque jour sinon) : dashu-horsite cle" >&2
+}
+
+etat() {
+  local n h=""
+  [ -s "$CONF/depot" ] || die "pas encore réglé : dashu-horsite configurer"
+  n="$(nombre "$ETAT/envoye")"
+  h="$(cut -s -d' ' -f2 "$ETAT/envoye" 2>/dev/null || true)"
+  if [ "$h" = aucun ]; then n=0; fi
+  echo "Dernière sauvegarde hors site : $(quand "$n")"
+  echo "Dernier contrôle du dépôt     : $(quand "$(nombre "$ETAT/controle")")"
+  echo "Dernière alerte en cours      : $(quand "$(nombre "$ETAT/alerte")")"
+  echo "Clé des notes confirmée       : $([ -s "$CONF/cle-notes.sha256" ] && echo oui || echo "non (dashu-horsite cle)")"
+  systemctl list-timers --no-pager 'dashu-horsite*' || true
+}
+
+main() {
+  [ "$(id -u)" = 0 ] || die "à lancer en root, à la console de l'hôte Proxmox."
+  case "${1:-}" in
+    passe) passe ;;
+    essai) essai ;;
+    surveiller) surveiller ;;
+    etat) etat ;;
+    configurer) configurer ;;
+    cle)
+      [ -d "$CONF" ] || die "pas encore réglé : dashu-horsite configurer"
+      exec 3<"$TERMINAL"
+      confirmer_cle
+      ;;
+    courriel-essai)
+      courriel "Survol : courriel d'essai" "Les alertes de la sauvegarde hors site arrivent bien ici."
+      echo "Courriel d'essai envoyé."
+      ;;
+    liste)
+      charger "$CONF"
+      depot snapshots --host dashu --compact
+      ;;
+    restaurer) restaurer "${@:2}" ;;
+    *)
+      echo "usage : dashu-horsite configurer | cle | passe | essai | surveiller | courriel-essai | etat | liste | restaurer <dossier> [identifiant]" >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

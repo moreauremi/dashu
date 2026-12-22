@@ -445,6 +445,21 @@ jobs:
           command -v jq > /dev/null && command -v shellcheck > /dev/null ||
             { sudo apt-get update -q && sudo apt-get install -y -q jq shellcheck; }
           bash tests/deploy/valideur.sh
+      # La sauvegarde hors site (deploy/hote/dashu-horsite) : le vrai restic
+      # contre un dossier qui tient lieu de seau (envoi chiffré, rétention,
+      # restauration, essai mensuel, alertes, installation). Aucun réseau.
+      - name: Sauvegarde hors site (deploy/hote)
+        timeout-minutes: 15
+        run: |
+          command -v sqlite3 > /dev/null && command -v jq > /dev/null && command -v shellcheck > /dev/null ||
+            { sudo apt-get -o DPkg::Lock::Timeout=300 update -q && sudo apt-get -o DPkg::Lock::Timeout=300 install -y -q sqlite3 jq shellcheck; }
+          # La version de Debian 13 (l'hôte Proxmox) : celle d'ubuntu-latest est trop vieille.
+          mkdir -p "$RUNNER_TEMP/restic"
+          curl -fsSL -o "$RUNNER_TEMP/restic/restic.bz2" https://github.com/restic/restic/releases/download/v0.18.0/restic_0.18.0_linux_amd64.bz2
+          echo "98f6dd8bf5b59058d04bfd8dab58e196cc2a680666ccee90275a3b722374438e  $RUNNER_TEMP/restic/restic.bz2" | sha256sum -c -
+          python3 -c 'import bz2, sys; sys.stdout.buffer.write(bz2.open(sys.argv[1]).read())' "$RUNNER_TEMP/restic/restic.bz2" > "$RUNNER_TEMP/restic/restic"
+          chmod +x "$RUNNER_TEMP/restic/restic"
+          PATH="$RUNNER_TEMP/restic:$PATH" bash tests/deploy/horsite.sh
       # La page de validation (deploy/valider) : la vraie valider.js sous node
       # (faux DOM, faux fetch, fausses passkeys : challenge, corps du POST,
       # encadré, refus, enregistrement, empreinte de la clé = celle de
