@@ -29,8 +29,6 @@ struct FicheEvenement: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isHeader)
-                    }
-                    Section {
                         Label(evenement.quand, systemImage: "clock")
                         if !evenement.location.isEmpty { Label(evenement.location, systemImage: "mappin") }
                         if let espace = espaces.espace(evenement.space) {
@@ -40,10 +38,10 @@ struct FicheEvenement: View {
                         if evenement.event == nil { Text("Cet événement vient d’un agenda importé : il se modifie là-bas.") }
                     }
                     if let noter {
-                        Section { Button("Prendre une note", systemImage: "square.and.pencil", action: noter) }
+                        Section { Button("Prendre une note", systemImage: "note.text.badge.plus", action: noter) }
                     }
                     if modifiable != nil {
-                        Section { Button("Supprimer l’événement", role: .destructive) { aSupprimer = evenement } }
+                        Section { Button("Supprimer l’événement", role: .destructive) { aSupprimer = evenement }.foregroundStyle(Jeton.danger) }
                     }
                 }
                 .listRowBackground(Jeton.carteFeuille)

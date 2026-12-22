@@ -43,6 +43,8 @@ struct VueJour: View {
                     withAnimation(.snappy) { modele.allerA(repere.ajouter(jours: rang)) }
                 }
             ))
+            // iPhone Duo : la page voisine dépassait sous l'heure et la barre d'onglets.
+            .clipped()
             .accessibilityIdentifier("ecran-agenda")
         }
         // L'en-tête et la frise ne font qu'un : pas de voile du système entre les deux.
@@ -80,6 +82,7 @@ private struct FriseDesSemaines: View {
             set: { if let rang = $0, rang != semaine { modele.allerA(modele.jour.ajouter(jours: (rang - semaine) * 7)) } }
         ))
         .fixedSize(horizontal: false, vertical: true)
+        .clipped()
         .padding(.bottom, 6)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }

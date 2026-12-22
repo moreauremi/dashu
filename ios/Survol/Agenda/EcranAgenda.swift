@@ -49,7 +49,8 @@ struct EcranAgenda: View {
                 if largeur == .compact { rangeeDuBas }
             }
             .navigationTitle("\(modele.mois.nomDuMois.capitalized) \(String(modele.mois.annee))")
-            .navigationBarTitleDisplayMode(.inline)
+            // À gauche, sur la ligne de la pastille : la grille garde sa hauteur.
+            .toolbarTitleDisplayMode(.inlineLarge)
             .choixEspace(espaces)
             .toolbar(removing: .sidebarToggle)
         } detail: {

@@ -188,7 +188,7 @@ struct BlocEvenement: View {
             Button("Ouvrir", systemImage: "eye", action: ouvrir)
             // Un cours importé se modifie là-bas.
             if evenement.event != nil, !espaces.lectureSeule {
-                Button("Supprimer", systemImage: "trash", role: .destructive, action: supprimer)
+                Button("Supprimer", systemImage: "trash", role: .destructive, action: supprimer).tint(Jeton.danger)
             }
         } preview: {
             ApercuEvenement(evenement: evenement, espaces: espaces)
