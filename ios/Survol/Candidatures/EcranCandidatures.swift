@@ -39,8 +39,7 @@ struct EcranCandidatures: View {
         .overlay(alignment: .bottomTrailing) { boutonPlus }
         .refreshable { await modele.charger() }
         .navigationTitle("Candidatures")
-        .navigationSubtitle("\(modele.candidatures.etape(.to_send).count) à envoyer")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .navigationDestination(for: Candidature.self) { fiche($0) }
         .navigationDestination(item: $ouverte) { fiche($0) }
         .overlay(alignment: .bottom) { if enVue { VueAvis(avis: $modele.avis) } }
@@ -136,7 +135,7 @@ struct EcranCandidatures: View {
                 ForEach(EtapeCandidature.allCases, id: \.self) { Text($0.titre) }
             }
             if tailleDuTexte.isAccessibilitySize {
-                choix.pickerStyle(.menu)
+                choix.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 choix.pickerStyle(.segmented)
             }
@@ -256,11 +255,13 @@ private struct MotDeConfidentialite: View {
     let session: Session
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("Visibles de toi seul, jamais lues par une IA.")
             Link("Confidentialité", destination: PagesDuSite.url("/confidentialite", serveur: session.serveur))
                 .frame(minHeight: 44)
+                .contentShape(.rect)
         }
+        .font(.footnote)
     }
 }
 
