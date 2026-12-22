@@ -87,7 +87,8 @@ async fn envoyer(state: &AppState, email: &str, now: i64) {
         .fetch_optional(&state.db)
         .await;
     let Ok(Some(user)) = user else { return };
-    if !matches!(state.is_allowed(email).await, Ok(true)) {
+    // Un compte suspendu aussi : il se connecte pour partir avec ses données.
+    if !matches!(state.adresse_permise(email).await, Ok(true)) {
         return;
     }
     // « Microsoft seul » : un compte lié n'a pas de mot de passe à retrouver.

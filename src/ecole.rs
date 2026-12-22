@@ -118,7 +118,7 @@ pub async fn page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response
         anciens,
         inactifs: masquer(sans_activite, anciens),
         inactif_jours: INACTIF_JOURS,
-        signalements: crate::signalements::transmis(&state.db, ecole).await?,
+        signalements: crate::signalements::transmis(&state.db, ecole, ctx.user.id).await?,
         shell: ctx.shell("settings").await?,
     }))
 }

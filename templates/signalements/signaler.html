@@ -19,6 +19,7 @@
     </div>
     {% if let Some(texte) = recours %}
     <p>{{ texte }}</p>
+    {% if let Some(space) = membres %}<div><a class="btn btn-primary" href="/settings/spaces/{{ space }}/members">Voir les membres</a></div>{% endif %}
     {% else %}
     {% if referent %}
     <div class="alert alert-warn">
