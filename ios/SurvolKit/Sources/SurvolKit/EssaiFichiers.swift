@@ -1,3 +1,5 @@
+// Développement et tests seulement : la version livrée n'a ni faux serveur ni coffre en mémoire (ios.yml le contrôle).
+#if DEBUG
 // Les routes de fichiers du mode `-essai` : liste, dossiers, renommer, déplacer, supprimer, envoyer en morceaux.
 // Mêmes refus et mêmes messages que le serveur pour ce que l'écran peut provoquer (nom pris, cinq niveaux, plafond).
 
@@ -173,3 +175,4 @@ extension Etat {
         }
     }
 }
+#endif
