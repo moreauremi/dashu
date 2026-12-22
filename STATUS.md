@@ -1263,5 +1263,6 @@ SPEC : « Signaler et bloquer ». Migration 0064, `src/signalements.rs`, `src/ap
 
 SPEC : « Messagerie ». Migration 0070, `src/messagerie/`, `src/api/messagerie.rs`, `frontend/js/messages.js`. Éteinte (`MESSAGERIE_ACTIVE`).
 
-- [ ] Code et tests écrits (`tests/integration/messagerie.rs`), **pas encore compilés ni joués**.
+- [x] Code et tests : `tests/integration/messagerie.rs` et `tests/js/messages-ios.mjs`, verts sur le PC de build avec la suite complète.
+- [ ] À voir sur un vrai iPhone : clavier et saisie, appui long, VoiceOver, émojis.
 - [ ] Avant d'allumer : avenant de l'école, information des comptes 15 jours avant, CGU et Confidentialité.
