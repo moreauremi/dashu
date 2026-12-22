@@ -149,6 +149,8 @@ struct EcranAccueil: View {
                 }
                 if let suivant = point.suivant {
                     carte(suivant)
+                } else if modele.agenda.chargement(du: aujourdhui.premierDuMois.decale(mois: 1)) == .enCours {
+                    Fantomes(nombre: 1)
                 } else {
                     LigneCalme("Aucun autre cours prévu dans ton agenda pour l’instant.")
                 }
