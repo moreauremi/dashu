@@ -47,6 +47,7 @@ use crate::time;
 use crate::web::AppError;
 
 mod agenda;
+mod candidatures;
 mod contenu;
 mod espaces;
 mod outils;
@@ -92,6 +93,7 @@ pub fn router() -> Router<AppState> {
         .merge(contenu::routes())
         .merge(outils::routes())
         .merge(agenda::routes())
+        .merge(candidatures::routes())
         .merge(espaces::routes())
         .fallback(unknown_route)
         .layer(from_fn(json_errors));

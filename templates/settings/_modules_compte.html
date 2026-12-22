@@ -26,6 +26,9 @@
         {% if l.tool.id == "journal" %}
         <p class="hint">Tes données restent, désactivé ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
+        {% if l.tool.id == "candidatures" %}
+        <p class="hint">Tes candidatures restent à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
+        {% endif %}
       </form>
       {% endmatch %}
       {% endfor %}

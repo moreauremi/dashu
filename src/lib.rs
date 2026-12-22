@@ -9,6 +9,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod calendar;
+pub mod candidatures;
 pub mod commands;
 pub mod config;
 pub mod courrier;
@@ -480,6 +481,44 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/journal/{jour}/supprimer",
             post(journal::delete).fallback(web::error::not_found),
+        )
+        // Candidatures : même moule que le Journal (le compte l'allume ; coupé,
+        // le middleware répond 404 avant ces routes).
+        .route(
+            "/candidatures",
+            get(candidatures::tableau)
+                .post(candidatures::ajouter)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}",
+            get(candidatures::fiche)
+                .post(candidatures::enregistrer)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/etape",
+            post(candidatures::changer_etape).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/supprimer",
+            post(candidatures::supprimer).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/relance",
+            post(candidatures::relancer).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/entretien",
+            post(candidatures::creer_evenement).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/fichiers",
+            post(candidatures::joindre).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/fichiers/{fichier}/retirer",
+            post(candidatures::retirer).fallback(web::error::not_found),
         )
         // 1Life : outil réservé, 404 pour tout compte non autorisé
         .route("/1life", get(onelife::home).fallback(web::error::not_found))

@@ -1,0 +1,123 @@
+{% extends "layout.html" %}
+{% block title %}Candidatures · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Le tableau des candidatures (src/candidatures) : le composant des Tâches, avec
+    ses classes (.board, .board-col, .board-card, .board-tabs, .board-zones) et son
+    script (tasks.js, qui lit data-deplacer). Quatre colonnes au lieu de trois : .board-4. -#}
+{% block content %}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Candidatures" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
+  <h1>Candidatures</h1>
+</header>
+
+<aside class="alert cand-bandeau" role="note">
+  {{ crate::assets::icon("info")|safe }}
+  <p>Tes candidatures restent <strong>à toi</strong> : aucun espace partagé ne les voit, aucune IA ne les lit. Le nom et l'e-mail d'un recruteur sont <strong>facultatifs</strong> : ne les note que si tu en as besoin ; ils s'effacent avec la candidature. <a href="/confidentialite">Confidentialité</a></p>
+</aside>
+
+{%- if !relances.is_empty() %}
+<section class="card cand-relances" aria-labelledby="cand-relances-t">
+  <header class="card-head"><h2 id="cand-relances-t">À relancer cette semaine</h2><span class="chip-count">{{ relances.len() }}</span></header>
+  <ul class="cand-liste" role="list">
+    {%- for c in relances %}
+    <li class="cand-ligne">
+      <div class="cand-ligne-texte">
+        <a class="cand-nom" href="/candidatures/{{ c.id }}">{{ c.organisme }}</a>
+        <span class="hint">{% if !c.poste.is_empty() %}{{ c.poste }} · {% endif %}{% if let Some(r) = c.relance %}{{ r }}{% endif %}</span>
+      </div>
+      {%- if taches && espace_relance != 0 %}
+      <form method="post" action="/candidatures/{{ c.id }}/relance">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <input type="hidden" name="space_id" value="{{ espace_relance }}">
+        <button class="btn" type="submit">{{ crate::assets::icon("tasks")|safe }}<span>Créer la tâche</span></button>
+      </form>
+      {%- endif %}
+    </li>
+    {%- endfor %}
+  </ul>
+  {%- if taches && espace_relance != 0 %}
+  <p class="hint cand-relances-aide">La tâche « Relancer … » est créée dans l'espace {{ espace_relance_nom }}, pour aujourd'hui : ses membres la voient.</p>
+  {%- endif %}
+</section>
+{%- endif %}
+
+<nav class="segmented board-tabs board-4" aria-label="Colonnes" data-column="{{ colonne }}">
+  {%- for tab in onglets %}
+  <a href="{{ tab.href }}" data-drop-status="{{ tab.key }}"{% if tab.active %} aria-current="true"{% endif %}>{{ tab.label }}<span class="chip-count">{{ tab.count }}</span></a>
+  {%- endfor %}
+</nav>
+
+<div class="board board-4" data-column="{{ colonne }}" data-deplacer="/candidatures/{id}/etape" data-erreur="La candidature n'a pas été déplacée : réessaie.">
+  {%- for col in colonnes %}
+  <section class="board-col" data-status="{{ col.key }}" data-drop-status="{{ col.key }}" aria-labelledby="col-{{ col.key }}">
+    <header class="board-col-head">
+      <h2 id="col-{{ col.key }}">{{ col.label }}</h2>
+      <span class="chip-count">{{ col.cartes.len() }}</span>
+    </header>
+
+    {% if col.key == "a_envoyer" -%}
+    <form class="task-add board-add" method="post" action="/candidatures">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <input type="text" name="organisme" maxlength="120" required autocomplete="off" placeholder="Ajouter une candidature" aria-label="Organisme de la nouvelle candidature">
+      <button class="btn" type="submit" aria-label="Ajouter la candidature">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>
+    </form>
+    {%- endif %}
+
+    <ul class="board-cards" role="list">
+      {%- for card in col.cartes %}
+      <li class="board-card" data-task="{{ card.id }}" data-status="{{ col.key }}">
+        <div class="board-card-main">
+          <a class="board-card-title" href="/candidatures/{{ card.id }}" draggable="false"><span class="task-text">{{ card.organisme }}</span></a>
+          <p class="board-card-meta">
+            {%- if !card.poste.is_empty() %}<span>{{ card.poste }}</span>{% endif %}
+            {%- if !card.date.is_empty() %}<span>{{ crate::assets::icon("clock")|safe }}{{ card.date }}</span>{% endif %}
+            {%- if let Some(r) = card.relance %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}{{ r }}</span>{% endif %}
+          </p>
+        </div>
+        <button class="icon-btn icon-btn-sm board-grip" type="button" popovertarget="pm-card-{{ card.id }}" title="Déplacer vers… (ou glisser la carte)" aria-label="Déplacer « {{ card.organisme }} » vers une autre colonne">{{ crate::assets::icon("move")|safe }}</button>
+        <div id="pm-card-{{ card.id }}" class="pop-menu" popover>
+          <p class="pop-title">Déplacer vers</p>
+          {%- for other in colonnes %}{% if other.key != col.key %}
+          <form method="post" action="/candidatures/{{ card.id }}/etape">
+            <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+            <input type="hidden" name="status" value="{{ other.key }}">
+            <button type="submit">{{ other.label }}</button>
+          </form>
+          {%- endif %}{% endfor %}
+        </div>
+      </li>
+      {%- endfor %}
+    </ul>
+
+    {%- if col.cartes.is_empty() %}
+    <p class="empty-state is-compact">{% if col.key == "a_envoyer" %}Rien à envoyer{% else if col.key == "envoyee" %}Rien en attente{% else if col.key == "entretien" %}Aucun entretien{% else %}Aucune réponse{% endif %}</p>
+    {%- endif %}
+  </section>
+  {%- endfor %}
+</div>
+
+<div class="board-zones board-4" aria-hidden="true">
+  {%- for tab in onglets %}
+  <div class="board-zone" data-drop-status="{{ tab.key }}">{{ tab.label }}<span>{{ tab.count }}</span></div>
+  {%- endfor %}
+</div>
+<div class="bar-search bar-seul">
+  <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-cand" aria-haspopup="dialog" aria-label="Nouvelle candidature">{{ crate::assets::icon("plus")|safe }}</button>
+</div>
+<dialog id="sheet-cand" class="sheet" aria-labelledby="sheet-cand-t">
+  <form class="sheet-group" method="post" action="/candidatures">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <p class="sheet-head"><b id="sheet-cand-t">Nouvelle candidature</b></p>
+    <label class="ios-row"><span class="ios-n">Organisme</span><input type="text" name="organisme" maxlength="120" required autocomplete="off" placeholder="Entreprise ou école"></label>
+    <label class="ios-row"><span class="ios-n">Poste</span><input type="text" name="poste" maxlength="120" autocomplete="off" placeholder="Alternance développeur"></label>
+    <button class="ios-row ios-centre" type="submit">Ajouter</button>
+  </form>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+<script src="{{ crate::assets::url("js/tasks.js") }}"></script>
+{% endblock %}

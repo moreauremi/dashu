@@ -20,6 +20,7 @@ mod appareils;
 mod atelier;
 mod auth;
 mod calendar;
+mod candidatures;
 mod commandes;
 mod conversions;
 mod corbeille;

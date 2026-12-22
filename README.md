@@ -227,6 +227,8 @@ Un module peut être **éteint au départ** pour tous les comptes (`actif_par_de
 
 Le premier est le **Journal d'alternance** (`/journal`) : pour chaque jour, le lieu (entreprise, école, autre) et trois champs (ce que j'ai fait, ce que j'ai appris, ce qui a coincé), une vue de la semaine, et la sortie d'une période (92 jours au plus) en Markdown ou en PDF (le PDF demande le service de conversion, `WORK_DIR`). Personnel : lié au compte, jamais à un espace, sans API, sans connecteur Claude, sans IA. Un bandeau rappelle de ne rien y écrire de son employeur ni de ses clients. La table `journal_jours` est créée par la migration `0045`.
 
+Le second est **Candidatures** (`/candidatures`) : un tableau à quatre colonnes (À envoyer, Envoyée, Entretien, Réponse) qui reprend celui des Tâches, une fiche par candidature (organisme, poste, lien de l'offre, dates, contact facultatif, note, jusqu'à 5 fichiers pris dans Fichiers), « À relancer cette semaine » (envoyée sans réponse depuis 10 jours, avec un bouton qui crée la tâche de relance) et un bouton qui crée l'événement d'entretien dans l'agenda. Personnel : lié au compte, jamais à un espace, sans connecteur Claude, sans IA ; l'API `/api/v1/candidatures` sert l'app iPhone. Les tables `cand_candidatures` et `cand_fichiers` sont créées par la migration `0066`.
+
 ### IA de 1Life
 
 Le module Audit de 1Life appelle l'API d'Anthropic (Messages API) pour rédiger un document d'audit. C'est dashu qui l'appelle, pas le service de conversion, qui n'a pas de réseau.

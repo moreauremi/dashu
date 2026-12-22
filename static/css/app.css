@@ -14627,3 +14627,183 @@ html {
     min-height: 44px;
   }
 }
+
+/* Candidatures (src/candidatures) : le tableau des Tâches à quatre colonnes
+   (.board-4), « À relancer », la fiche. Les classes .board-* sont celles des
+   Tâches et tasks.js leur sert de script ; ici seulement ce qui change. */
+.cand-bandeau {
+  margin-bottom: 16px;
+}
+
+.cand-bandeau p {
+  margin: 0;
+}
+
+.cand-relances {
+  margin-bottom: 16px;
+}
+
+.cand-relances-aide {
+  margin: 0;
+  padding: 8px 16px 12px;
+}
+
+.cand-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cand-ligne {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 16px;
+}
+
+.cand-ligne + .cand-ligne {
+  border-top: 1px solid var(--border);
+}
+
+.cand-ligne-texte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cand-nom {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.cand-form,
+.cand-fichiers,
+.cand-actions {
+  max-width: 640px;
+}
+
+.cand-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cand-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.cand-contact .hint {
+  margin: 0;
+}
+
+.cand-save {
+  padding: 12px 0;
+}
+
+.cand-save .btn,
+.cand-supprimer .btn {
+  min-height: 44px;
+}
+
+.cand-fichiers,
+.cand-actions {
+  margin-top: 16px;
+}
+
+.cand-actions > .hint {
+  margin: 0;
+  padding: 8px 16px 0;
+}
+
+.cand-joindre,
+.cand-ligne-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.cand-joindre .field,
+.cand-ligne-action .field {
+  flex: 1 1 200px;
+}
+
+.cand-supprimer {
+  margin-top: 24px;
+}
+
+@media (min-width: 861px) {
+  .board-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  /* Quatre segments au lieu de trois : la pastille et ses places. */
+  .board-tabs.board-4::before {
+    width: calc((100% - 6px) / 4);
+  }
+
+  .board-tabs.board-4[data-column="envoyee"]::before {
+    left: calc(3px + (100% - 6px) / 4);
+  }
+
+  .board-tabs.board-4[data-column="entretien"]::before {
+    left: calc(3px + (100% - 6px) / 4 * 2);
+  }
+
+  .board-tabs.board-4[data-column="reponse"]::before {
+    left: calc(3px + (100% - 6px) / 4 * 3);
+  }
+
+  .board-tabs.board-4 > a {
+    gap: 3px;
+    padding: 0 2px;
+    font-size: 13px;
+  }
+
+  .board-zones.board-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .board-zones.board-4 .board-zone {
+    padding: 0 2px;
+    font-size: 13px;
+  }
+
+  /* Une colonne à la fois (les noms des étapes ne sont pas ceux des Tâches). */
+  .board.board-4[data-column="a_envoyer"] .board-col[data-status="a_envoyer"],
+  .board.board-4[data-column="envoyee"] .board-col[data-status="envoyee"],
+  .board.board-4[data-column="entretien"] .board-col[data-status="entretien"],
+  .board.board-4[data-column="reponse"] .board-col[data-status="reponse"] {
+    display: flex;
+  }
+
+  .board.board-4[data-column="a_envoyer"] ~ .board-zones [data-drop-status="a_envoyer"],
+  .board.board-4[data-column="envoyee"] ~ .board-zones [data-drop-status="envoyee"],
+  .board.board-4[data-column="entretien"] ~ .board-zones [data-drop-status="entretien"],
+  .board.board-4[data-column="reponse"] ~ .board-zones [data-drop-status="reponse"] {
+    color: var(--text-3);
+    box-shadow: none;
+  }
+
+  .cand-dates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* « Enregistrer » reste à sa place, sinon il se colle sous la barre d'onglets. */
+  .cand-save {
+    position: static;
+  }
+}
