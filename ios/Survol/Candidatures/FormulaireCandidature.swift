@@ -110,7 +110,7 @@ struct FormulaireCandidature: View {
             Text("Contact (facultatif)")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Ne les note que si tu en as besoin. Visibles de toi seul, effacés avec la candidature.")
+                Text("Ne les note que si tu en as besoin. Visibles de toi seul, effacés avec la candidature.").foregroundStyle(Jeton.texte2)
                 Link("Confidentialité", destination: PagesDuSite.url("/confidentialite", serveur: session.serveur))
                     .frame(minHeight: 44)
             }

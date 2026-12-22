@@ -39,7 +39,7 @@ struct EcranCompte: View {
             } header: {
                 EnTete(titre: "Tes données")
             } footer: {
-                Text("L’archive se télécharge depuis Safari, sur le site de Survol.")
+                Text("L’archive se télécharge depuis Safari, sur le site de Survol.").foregroundStyle(Jeton.texte2)
             }
             Section {
                 NavigationLink(value: DestinationReglages.suppression) {
@@ -116,7 +116,7 @@ struct EcranLicences: View {
             } header: {
                 EnTete(titre: "Éditeur de notes")
             } footer: {
-                Text("Survol n’embarque aucune bibliothèque tierce. L’éditeur de notes, la page que Survol affiche dans l’app, utilise ces composants libres.")
+                Text("Survol n’embarque aucune bibliothèque tierce. L’éditeur de notes, la page que Survol affiche dans l’app, utilise ces composants libres.").foregroundStyle(Jeton.texte2)
             }
             Section {
                 LigneExterne(titre: "Texte complet des licences", adresse: Self.texteComplet)

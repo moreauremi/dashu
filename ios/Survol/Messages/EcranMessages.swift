@@ -115,7 +115,7 @@ struct EcranMessages: View {
                     } header: {
                         EnTete(titre: "Demandes")
                     } footer: {
-                        Text("Si tu refuses, cette personne n’en est pas prévenue.")
+                        Text("Si tu refuses, cette personne n’en est pas prévenue.").foregroundStyle(Jeton.texte2)
                     }
                 }
             }
@@ -383,7 +383,7 @@ private struct FeuilleNouvelleConversation: View {
                             Button("Envoyer une demande à @\(demandable)", systemImage: "paperplane") { demander(demandable) }.disabled(envoi)
                         }
                     } footer: {
-                        Text("Pour écrire à une personne sans partager d’espace avec elle, tape son @nom exact.")
+                        Text("Pour écrire à une personne sans partager d’espace avec elle, tape son @nom exact.").foregroundStyle(Jeton.texte2)
                     }
                     .listRowBackground(Jeton.carteFeuille)
                 }
@@ -391,7 +391,7 @@ private struct FeuilleNouvelleConversation: View {
                     Section {
                         TextField("Nom du groupe", text: $titre)
                     } footer: {
-                        Text("Chaque personne reçoit une invitation, à accepter ou à refuser.")
+                        Text("Chaque personne reçoit une invitation, à accepter ou à refuser.").foregroundStyle(Jeton.texte2)
                     }
                     .listRowBackground(Jeton.carteFeuille)
                 }

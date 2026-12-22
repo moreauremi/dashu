@@ -30,7 +30,7 @@ struct EcranEspaces: View {
             } header: {
                 EnTete(titre: "Espace actif")
             } footer: {
-                Text("C’est l’espace que montrent Tâches, Agenda et Notes.")
+                Text("C’est l’espace que montrent Tâches, Agenda et Notes.").foregroundStyle(Jeton.texte2)
             }
             let miens = espaces.ouverts.filter(\.mine)
             if !miens.isEmpty {
@@ -114,7 +114,7 @@ struct EcranCouleur: View {
                     .accessibilityAddTraits(choix.cle == actuelle ? .isSelected : [])
                 }
             } footer: {
-                Text("La couleur se retrouve sur le site et sur tes autres appareils.")
+                Text("La couleur se retrouve sur le site et sur tes autres appareils.").foregroundStyle(Jeton.texte2)
             }
         }
         .accessibilityIdentifier("ecran-couleur")

@@ -26,7 +26,7 @@ struct FeuillePaquet: View {
                 Section {
                     ChoixDeLEspace(espaces: espaces, slug: $espace)
                 } footer: {
-                    Text("Les membres de cet espace verront le paquet. Chacun garde sa propre progression.")
+                    Text("Les membres de cet espace verront le paquet. Chacun garde sa propre progression.").foregroundStyle(Jeton.texte2)
                 }
             }
         }

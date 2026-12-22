@@ -105,6 +105,7 @@ struct EcranMinuteur: View {
                 Text(espaces.lectureSeule
                     ? espaces.moi?.message ?? "Ton compte est en lecture seule."
                     : "Ce temps n’est visible que par toi. À la fin, ton iPhone te prévient, même verrouillé.")
+                    .foregroundStyle(Jeton.texte2)
             }
         }
         .scrollContentBackground(.hidden)

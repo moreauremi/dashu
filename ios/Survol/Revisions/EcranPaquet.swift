@@ -31,7 +31,7 @@ struct EcranPaquet: View {
                 Section {
                     ForEach(fiches) { fiche in ligne(fiche) }
                 } footer: {
-                    Text(fiches.count == 1 ? "1 fiche" : "\(fiches.count) fiches")
+                    Text(fiches.count == 1 ? "1 fiche" : "\(fiches.count) fiches").foregroundStyle(Jeton.texte2)
                 }
             }
         }

@@ -164,7 +164,7 @@ struct EcranCorbeille: View {
                         )
                     }
                 } footer: {
-                    Text("Dans l’espace de quelqu’un d’autre, c’est cette personne qui choisit la durée de garde. Effacer tout de suite ou tout vider se fait sur le site.")
+                    Text("Dans l’espace de quelqu’un d’autre, c’est cette personne qui choisit la durée de garde. Effacer tout de suite ou tout vider se fait sur le site.").foregroundStyle(Jeton.texte2)
                 }
             }
             if modele.aUnEspace {

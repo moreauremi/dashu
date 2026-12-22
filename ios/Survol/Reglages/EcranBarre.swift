@@ -26,7 +26,7 @@ struct EcranBarre: View {
             } header: {
                 EnTete(titre: "Dans la barre", detail: "\(dans.count) sur \(Barre.maximum)")
             } footer: {
-                Text("Glisse une ligne pour changer l’ordre. Quatre au plus : retires-en un pour en ajouter un autre.")
+                Text("Glisse une ligne pour changer l’ordre. Quatre au plus : retires-en un pour en ajouter un autre.").foregroundStyle(Jeton.texte2)
             }
             Section(entete: "Autres raccourcis") {
                 ForEach(autres, id: \.self) { cle in ligneAutre(cle) }

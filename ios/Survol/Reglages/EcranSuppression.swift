@@ -48,7 +48,7 @@ struct EcranSuppression: View {
                     adresse: PagesDuSite.url("/settings/donnees", serveur: session.serveur)
                 )
             } footer: {
-                Text("Avant de supprimer, garde une copie de ce qui compte : l’archive se télécharge depuis Safari. Les espaces que tu as rejoints n’y sont pas.")
+                Text("Avant de supprimer, garde une copie de ce qui compte : l’archive se télécharge depuis Safari. Les espaces que tu as rejoints n’y sont pas.").foregroundStyle(Jeton.texte2)
             }
             if let titulaire = modele.titulaire {
                 if titulaire.a_mot_de_passe {
@@ -57,11 +57,11 @@ struct EcranSuppression: View {
                             .textContentType(.password)
                             .submitLabel(.done)
                     } footer: {
-                        Text("Entre ton mot de passe pour confirmer.")
+                        Text("Entre ton mot de passe pour confirmer.").foregroundStyle(Jeton.texte2)
                     }
                 } else {
                     Section {} footer: {
-                        Text("Pour confirmer, la page de Survol va s’ouvrir : reconnecte-toi avec ce compte.")
+                        Text("Pour confirmer, la page de Survol va s’ouvrir : reconnecte-toi avec ce compte.").foregroundStyle(Jeton.texte2)
                     }
                 }
             } else if let echec = modele.echec {

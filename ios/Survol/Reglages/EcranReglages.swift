@@ -88,7 +88,7 @@ struct EcranReglages: View {
             } header: {
                 EnTete(titre: "Apparence")
             } footer: {
-                Text("Par défaut, Survol suit le réglage clair ou sombre de ton iPhone.")
+                Text("Par défaut, Survol suit le réglage clair ou sombre de ton iPhone.").foregroundStyle(Jeton.texte2)
             }
         } else if let echec = modele.echec {
             Section {

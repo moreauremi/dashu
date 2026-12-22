@@ -115,7 +115,7 @@ struct FicheCandidature: View {
         } header: {
             EnTete(titre: "Contact")
         } footer: {
-            Text("Visible de toi seul, effacé avec la candidature.")
+            Text("Visible de toi seul, effacé avec la candidature.").foregroundStyle(Jeton.texte2)
         }
     }
 }

@@ -41,7 +41,7 @@ struct EcranModules: View {
                     .disabled(!modele.peutEcrire || espaces.moi == nil)
                 }
             } footer: {
-                Text("Un module allumé apparaît dans Plus, et peut entrer dans la barre du bas. L’éteindre garde tes données.")
+                Text("Un module allumé apparaît dans Plus, et peut entrer dans la barre du bas. L’éteindre garde tes données.").foregroundStyle(Jeton.texte2)
             }
         }
         .accessibilityIdentifier("ecran-modules")

@@ -31,7 +31,7 @@ struct VueAccord: View {
                 } header: {
                     EnTete(titre: question.title)
                 } footer: {
-                    Text(question.help)
+                    Text(question.help).foregroundStyle(Jeton.texte2)
                 }
                 .listRowBackground(Jeton.carte)
             }
@@ -61,7 +61,7 @@ struct VueAccord: View {
                 if let erreur {
                     Text(erreur).foregroundStyle(Jeton.danger)
                 } else if accord.decline == nil {
-                    Text("Messages est fermé. Tu peux l’ouvrir ici quand tu veux.")
+                    Text("Messages est fermé. Tu peux l’ouvrir ici quand tu veux.").foregroundStyle(Jeton.texte2)
                 }
             }
         }

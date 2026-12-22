@@ -33,7 +33,7 @@ struct FeuilleSignalement: View {
                         }
                         TextField("Ce qui se passe (facultatif)", text: $formulaire.texte, axis: .vertical).lineLimit(3...10)
                     } footer: {
-                        Text(quiLit)
+                        Text(quiLit).foregroundStyle(Jeton.texte2)
                     }
                     Section {
                         // Juste au-dessus de la case : on ne la coche pas sans avoir le texte sous les yeux.
@@ -147,7 +147,7 @@ struct FeuilleBlocage: View {
                     if let erreur {
                         Text(erreur).foregroundStyle(Jeton.danger)
                     } else {
-                        Text("Cette personne n’est pas prévenue. Tu peux la débloquer quand tu veux ; les espaces quittés ne reviennent pas seuls.")
+                        Text("Cette personne n’est pas prévenue. Tu peux la débloquer quand tu veux ; les espaces quittés ne reviennent pas seuls.").foregroundStyle(Jeton.texte2)
                     }
                 }
                 .listRowBackground(Jeton.carteFeuille)

@@ -154,7 +154,7 @@ struct FeuilleRecadrage: View {
                     .listRowInsets(EdgeInsets())
                 Slider(value: Binding(get: { cadrage.zoom }, set: { cadrage.zoomer($0) }), in: Cadrage.zooms) { Text("Zoom") }
             } footer: {
-                Text("Glisse la photo pour la centrer, pince pour zoomer.")
+                Text("Glisse la photo pour la centrer, pince pour zoomer.").foregroundStyle(Jeton.texte2)
             }
         }
         // Glisser la photo vers le bas ne doit pas fermer la feuille.

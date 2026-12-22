@@ -28,7 +28,7 @@ struct EcranAppareils: View {
                 Section {
                     ForEach(appareils) { ligne($0) }
                 } footer: {
-                    Text("Tu ne reconnais pas un appareil ? Déconnecte-le, puis change ton mot de passe.")
+                    Text("Tu ne reconnais pas un appareil ? Déconnecte-le, puis change ton mot de passe.").foregroundStyle(Jeton.texte2)
                 }
             } else if let echec = modele.echec {
                 Section {

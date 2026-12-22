@@ -26,7 +26,7 @@ struct FicheConversation: View {
                             Toggle("Silencieuse", isOn: Binding(get: { conversation.muted }, set: { oui in Task { await modele.taire(oui) } }))
                         }
                     } footer: {
-                        Text("Pas de notification, et ses messages ne comptent pas dans la pastille de l’onglet.")
+                        Text("Pas de notification, et ses messages ne comptent pas dans la pastille de l’onglet.").foregroundStyle(Jeton.texte2)
                     }
                     .listRowBackground(Jeton.carteFeuille)
                     Section {

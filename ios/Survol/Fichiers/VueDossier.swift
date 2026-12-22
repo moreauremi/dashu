@@ -156,7 +156,7 @@ struct VueDossier: View {
                 ForEach(fichiers) { fichier in ligne(fichier, chemin: nil) }
             } footer: {
                 if modele.tronques.contains(lieu) {
-                    Text("Seuls les 200 fichiers les plus récents sont montrés. Utilise la recherche pour trouver les autres.")
+                    Text("Seuls les 200 fichiers les plus récents sont montrés. Utilise la recherche pour trouver les autres.").foregroundStyle(Jeton.texte2)
                 }
             }
         }

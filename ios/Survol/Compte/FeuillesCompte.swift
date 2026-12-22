@@ -103,7 +103,7 @@ struct FeuilleIdentite: View {
                     .textContentType(.familyName)
                     .focused($champ, equals: .nom)
             } footer: {
-                Text("\(Self.maximum) caractères au plus pour chacun.")
+                Text("\(Self.maximum) caractères au plus pour chacun.").foregroundStyle(Jeton.texte2)
             }
         }
         .onAppear { champ = .prenom }
@@ -138,9 +138,9 @@ struct FeuilleNomUtilisateur: View {
                     .disabled(modele.compte?.nom_modifiable_le != nil)
             } footer: {
                 if let quand = modele.compte?.nom_modifiable_le {
-                    Text("Tu pourras en changer à partir du \(quand.jour.jourEtMois) \(String(quand.jour.annee)).")
+                    Text("Tu pourras en changer à partir du \(quand.jour.jourEtMois) \(String(quand.jour.annee)).").foregroundStyle(Jeton.texte2)
                 } else {
-                    Text("3 à 24 signes : lettres minuscules, chiffres, point, tiret, tiret bas. Tu pourras en changer de nouveau 30 jours après.")
+                    Text("3 à 24 signes : lettres minuscules, chiffres, point, tiret, tiret bas. Tu pourras en changer de nouveau 30 jours après.").foregroundStyle(Jeton.texte2)
                 }
             }
         }
@@ -192,8 +192,8 @@ struct FeuilleMotDePasse: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 8) {
                     // Seulement une fois la saisie commencée : la feuille ne s'ouvre pas sur un reproche.
-                    if let manque, !nouveau.isEmpty { Text(manque) } else { Text("\(NouveauMotDePasse.minimum) caractères au moins.") }
-                    Text("Tous tes autres appareils seront déconnectés. Cet iPhone reste connecté.")
+                    if let manque, !nouveau.isEmpty { Text(manque).foregroundStyle(Jeton.texte2) } else { Text("\(NouveauMotDePasse.minimum) caractères au moins.").foregroundStyle(Jeton.texte2) }
+                    Text("Tous tes autres appareils seront déconnectés. Cet iPhone reste connecté.").foregroundStyle(Jeton.texte2)
                 }
             }
             if modele.sansCode {

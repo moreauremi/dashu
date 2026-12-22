@@ -33,12 +33,12 @@ struct EcranRappels: View {
                 .pickerStyle(.menu)
                 Toggle("À l’échéance d’une tâche", isOn: $taches)
             } footer: {
-                Text("Les cours comptent, pas les journées entières. Une tâche sans heure se rappelle à 9 h. Si ton emploi du temps change, ouvre Survol pour mettre les rappels à jour.")
+                Text("Les cours comptent, pas les journées entières. Une tâche sans heure se rappelle à 9 h. Si ton emploi du temps change, ouvre Survol pour mettre les rappels à jour.").foregroundStyle(Jeton.texte2)
             }
             Section {
                 Toggle("Masquer le contenu", isOn: $discret)
             } footer: {
-                Text("Sur l’écran verrouillé, un rappel dit qu’il y a quelque chose, pas quoi ; le titre s’affiche une fois l’iPhone déverrouillé. Si ton iPhone montre toujours les aperçus, le titre reste masqué partout. Les widgets de l’écran verrouillé se masquent aussi.")
+                Text("Sur l’écran verrouillé, un rappel dit qu’il y a quelque chose, pas quoi ; le titre s’affiche une fois l’iPhone déverrouillé. Si ton iPhone montre toujours les aperçus, le titre reste masqué partout. Les widgets de l’écran verrouillé se masquent aussi.").foregroundStyle(Jeton.texte2)
             }
         }
         .listStyle(.insetGrouped)

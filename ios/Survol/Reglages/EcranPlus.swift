@@ -60,7 +60,7 @@ struct EcranPlus<Ecran: View>: View {
                     } header: {
                         EnTete(titre: "Écrans")
                     } footer: {
-                        Text("Les raccourcis de la barre du bas se choisissent dans Réglages › Barre du bas.")
+                        Text("Les raccourcis de la barre du bas se choisissent dans Réglages › Barre du bas.").foregroundStyle(Jeton.texte2)
                     }
                 }
                 Section {

@@ -40,7 +40,7 @@ struct SectionsCompte: View {
             }
             if let email = espaces.moi?.email { LabeledContent("Adresse e-mail") { Text(email).foregroundStyle(Jeton.texte2) } }
         } footer: {
-            Text("L’adresse e-mail ne se change pas.")
+            Text("L’adresse e-mail ne se change pas.").foregroundStyle(Jeton.texte2)
         }
 
         if let compte = modele.compte {
@@ -100,7 +100,7 @@ struct SectionsCompte: View {
                 EnTete(titre: "Visibilité")
             } footer: {
                 if v.messages_lus != nil {
-                    Text("Sans « lu », tu ne vois plus non plus si les autres ont lu tes messages.")
+                    Text("Sans « lu », tu ne vois plus non plus si les autres ont lu tes messages.").foregroundStyle(Jeton.texte2)
                 }
             }
         }

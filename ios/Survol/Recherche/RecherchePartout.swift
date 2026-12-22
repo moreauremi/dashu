@@ -131,7 +131,7 @@ struct RecherchePartout: ViewModifier {
                 EnTete(titre: titre)
             } footer: {
                 if elements.count == ModeleRecherche.plafond {
-                    Text("Les \(ModeleRecherche.plafond) premiers résultats. Ajoute un mot pour préciser.")
+                    Text("Les \(ModeleRecherche.plafond) premiers résultats. Ajoute un mot pour préciser.").foregroundStyle(Jeton.texte2)
                 }
             }
         }
