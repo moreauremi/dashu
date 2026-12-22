@@ -16,6 +16,8 @@
   if (!racine) return;
 
   const $ = (sel) => racine.querySelector(sel);
+  /** Partout dans la page : l'en-tête du téléphone et le « + » sont hors du bloc. */
+  const tous = (sel) => [...document.querySelectorAll(`#main ${sel}`)];
   const moi = Number(racine.dataset.moi);
   const ouverte = Number(racine.dataset.conversation);
   const fin = new AbortController();
@@ -101,25 +103,33 @@
     return c.kind === "groupe" ? `${c.from || "Compte supprimé"} : ${c.preview}` : c.preview;
   }
 
+  const initiales = (nom) =>
+    nom
+      .split(/\s+/)
+      .map((mot) => mot.replace(/^@/, "")[0] || "")
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
+  const avatar = (texte, accent) => el("span", { class: "avatar", "data-accent": accent, "aria-hidden": "true" }, texte);
+  const libelle = (titre, detail) =>
+    el("span", { class: "ios-t" }, el("span", { class: "ios-n" }, titre), detail && el("span", { class: "ios-s" }, detail));
+
   function ligneListe(c) {
+    const quand = jour(c.at) === jour(Date.now() / 1000) ? heure(c.at) : court(c.at);
+    const detail = c.muted ? `Silencieux · ${apercu(c)}` : apercu(c);
     const contenu = [
+      avatar(initiales(c.title)),
+      libelle(c.title, detail),
       el(
         "span",
-        { class: "msg-l1" },
-        el("b", {}, c.title),
-        el("time", {}, jour(c.at) === jour(Date.now() / 1000) ? heure(c.at) : court(c.at)),
-      ),
-      el(
-        "span",
-        { class: "msg-l2" },
-        el("span", { class: "msg-apercu" }, apercu(c)),
-        c.muted && el("span", {}, "Silencieux"),
+        { class: "ios-d" },
+        el("time", {}, quand),
         c.unread > 0 && el("b", { class: "nav-n" }, String(c.unread), el("span", { class: "sr-only" }, " à lire")),
       ),
     ];
     if (c.state !== "invite") {
       const lien = {
-        class: c.unread ? "msg-ligne non-lu" : "msg-ligne",
+        class: `ios-row has-avatar${c.unread ? " non-lu" : ""}`,
         href: `/messages/${c.id}`,
         "aria-current": c.id === ouverte && "page",
       };
@@ -131,10 +141,10 @@
     };
     return el(
       "li",
-      { class: "msg-ligne msg-invite" },
-      ...contenu,
+      {},
+      el("div", { class: "ios-row has-avatar" }, ...contenu),
       el(
-        "span",
+        "div",
         { class: "msg-boutons" },
         el("button", { class: "btn btn-primary", type: "button", onclick: repondre(true) }, "Accepter"),
         el("button", { class: "btn", type: "button", onclick: repondre(false) }, "Refuser"),
@@ -143,9 +153,13 @@
   }
 
   function rendreListe() {
-    const ul = $("[data-conversations]");
-    ul.replaceChildren(...liste.map(ligneListe));
-    window.htmx?.process(ul);
+    const bloc = $("[data-conversations]");
+    const invitations = liste.filter((c) => c.state === "invite");
+    const autres = liste.filter((c) => c.state !== "invite");
+    const groupe = (titre, lignes) =>
+      lignes.length ? [el("h2", { class: "ios-label" }, titre), el("ul", { class: "ios-list", role: "list" }, ...lignes.map(ligneListe))] : [];
+    bloc.replaceChildren(...groupe("Invitations", invitations), ...groupe("Conversations", autres));
+    window.htmx?.process(bloc);
     $("[data-aucune]").hidden = liste.length > 0;
   }
 
@@ -303,7 +317,9 @@
     return el(
       "button",
       {
+        class: "chip",
         type: "button",
+        "aria-current": pose && "true",
         "aria-pressed": String(pose),
         "aria-label": `${r.emoji}, ${r.users.length}${pose ? ", retirer la tienne" : ", ajouter la tienne"}`,
         onclick: () => reagir(m, pose ? null : r.emoji),
@@ -327,32 +343,68 @@
       "li",
       { class: `msg-m${mien ? " mien" : ""}${suite ? " suite" : ""}`, id: `m${m.id}` },
       !mien &&
-        el("span", { class: "avatar msg-avatar", "data-accent": m.author?.color, "aria-hidden": "true" }, m.author?.initials || "?"),
+        avatar(m.author?.initials || "?", m.author?.color),
       el(
         "div",
         { class: "msg-bloc" },
         !suite && el("p", { class: "msg-nom" }, el("b", { class: mien && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
-        el(
-          "div",
-          { class: "msg-bulle" },
-          m.reply_to && !m.deleted && citation(m.reply_to),
-          m.deleted ? el("p", { class: "msg-texte muted" }, "Message supprimé") : corps(m.text),
-          m.edited && !m.deleted && el("small", {}, "modifié"),
-        ),
+        el("div", { class: "msg-rang" }, bulle(m), !m.deleted && boutonActions(m, mien ? "ton message" : `le message de ${nom}`)),
         m.reactions.length > 0 && el("div", { class: "msg-reactions" }, ...m.reactions.map((r) => reaction(m, r))),
       ),
-      !m.deleted &&
-        el(
-          "button",
-          {
-            class: "icon-btn msg-plus",
-            type: "button",
-            "aria-label": `Actions sur ${mien ? "ton message" : `le message de ${nom}`}, ${heure(m.at)}`,
-            onclick: () => actions(m),
-          },
-          $('[data-ic="more"]').content.cloneNode(true),
-        ),
     );
+  }
+
+  function bulle(m) {
+    const b = el(
+      "div",
+      { class: "msg-bulle" },
+      m.reply_to && !m.deleted && citation(m.reply_to),
+      m.deleted ? el("p", { class: "msg-texte muted" }, "Message supprimé") : corps(m.text),
+      m.edited && !m.deleted && el("small", {}, "modifié"),
+    );
+    if (!m.deleted) appuiLong(b, () => actions(m));
+    return b;
+  }
+
+  const boutonActions = (m, quoi) =>
+    el(
+      "button",
+      { class: "icon-btn msg-plus", type: "button", "aria-haspopup": "dialog", "aria-label": `Actions sur ${quoi}, ${heure(m.at)}`, onclick: () => actions(m) },
+      $('[data-ic="more"]').content.cloneNode(true),
+    );
+
+  /** Appui long au doigt (380 ms, comme une carte de Tâches). Un doigt qui
+      glisse fait défiler ; un appui court laisse les liens agir. */
+  function appuiLong(b, faire) {
+    let depart = null;
+    let minuteur;
+    const lacher = () => {
+      clearTimeout(minuteur);
+      depart = null;
+      b.classList.remove("presse");
+    };
+    ecouter(b, "pointerdown", (e) => {
+      if (e.pointerType === "mouse") return;
+      depart = { x: e.clientX, y: e.clientY };
+      b.classList.add("presse");
+      minuteur = setTimeout(() => {
+        lacher();
+        // Le relâcher de cet appui ne doit pas ouvrir le lien touché.
+        const avaler = (clic) => {
+          clic.preventDefault();
+          clic.stopPropagation();
+        };
+        addEventListener("click", avaler, { capture: true, once: true });
+        setTimeout(() => removeEventListener("click", avaler, { capture: true }), 700);
+        faire();
+      }, 380);
+    });
+    ecouter(b, "pointermove", (e) => {
+      if (depart && Math.hypot(e.clientX - depart.x, e.clientY - depart.y) > 8) lacher();
+    });
+    for (const quoi of ["pointerup", "pointercancel", "pointerleave"]) ecouter(b, quoi, lacher);
+    // Le menu du système, sur un lien, ne s'ouvre pas par-dessus.
+    ecouter(b, "contextmenu", (e) => depart && e.preventDefault());
   }
 
   function rendreMessages() {
@@ -393,7 +445,7 @@
       el(
         "div",
         { class: "msg-bloc" },
-        el("div", { class: "msg-bulle" }, e.reply_to && citation({ ...e.reply_to, id: null }), corps(e.text)),
+        el("div", { class: "msg-rang" }, el("div", { class: "msg-bulle" }, e.reply_to && citation({ ...e.reply_to, id: null }), corps(e.text))),
         el(
           "p",
           { class: echec ? "msg-etat msg-erreur" : "msg-etat", role: echec && "alert" },
@@ -404,7 +456,7 @@
             "p",
             { class: "msg-boutons" },
             el("button", { class: "btn", type: "button", onclick: renvoyer }, "Renvoyer"),
-            el("button", { class: "btn", type: "button", onclick: reprendre }, "Reprendre le texte"),
+            el("button", { class: "btn", type: "button", onclick: reprendre }, "Modifier"),
           ),
       ),
     );
@@ -438,9 +490,13 @@
   };
 
   function rendreTete() {
-    $("[data-titre]").textContent = conv.title;
+    for (const e of tous("[data-titre]")) e.textContent = conv.title;
     const actifs = conv.members.filter((m) => !m.pending).length;
-    $("[data-sous-titre]").textContent = conv.kind === "groupe" ? `${actifs} membre${actifs > 1 ? "s" : ""}` : "";
+    const sous = conv.kind === "groupe" ? `${actifs} membre${actifs > 1 ? "s" : ""}` : "";
+    for (const e of tous("[data-sous-titre]")) {
+      e.textContent = sous;
+      e.hidden = !sous;
+    }
     const ferme = FERMEE[conv.state];
     $("[data-ferme]").textContent = ferme || "";
     $("[data-ferme]").hidden = !ferme;
@@ -569,7 +625,6 @@
 
   // ------------------------------------------------------------ Feuilles
 
-  const libelle = (texte) => el("span", { class: "ios-t" }, el("span", { class: "ios-n" }, texte));
   const rangee = (texte, faire, danger) =>
     el("button", { class: danger ? "ios-row msg-danger" : "ios-row", type: "button", onclick: faire }, libelle(texte));
   const lien = (texte, href) => el("a", { class: "ios-row", href }, libelle(texte));
@@ -634,14 +689,14 @@
     const membre = (m) =>
       el(
         "li",
-        { class: "msg-membre" },
-        el("span", { class: "avatar msg-avatar", "data-accent": m.color, "aria-hidden": "true" }, m.initials),
-        el("span", {}, m.id === moi ? "Toi" : m.name, el("small", { class: "muted" }, m.owner ? " · Responsable" : m.pending ? " · Invitation envoyée" : "")),
+        { class: "ios-row has-avatar" },
+        avatar(m.initials, m.color),
+        libelle(m.id === moi ? "Toi" : m.name, m.owner ? "Responsable" : m.pending ? "Invitation envoyée" : ""),
         conv.owner &&
           m.id !== moi &&
           el("button", { class: "btn", type: "button", "aria-label": `Retirer ${m.name}`, onclick: agir("DELETE", `/members/${m.id}`) }, "Retirer"),
       );
-    const nom = el("input", { type: "text", maxlength: 60, value: conv.title, "aria-label": "Nom du groupe" });
+    const nom = el("input", { type: "text", maxlength: 60, value: conv.title, required: true });
     const renommer = (e) => {
       e.preventDefault();
       agir("PATCH", "", () => ({ title: nom.value }))();
@@ -669,7 +724,12 @@
       d,
       enGroupe && el("ul", { class: "sheet-group", role: "list" }, ...conv.members.map(membre)),
       conv.owner &&
-        el("form", { class: "sheet-group msg-renommer", "hx-boost": "false", onsubmit: renommer }, nom, el("button", { class: "btn", type: "submit" }, "Renommer")),
+        el(
+          "form",
+          { class: "sheet-group", "hx-boost": "false", onsubmit: renommer },
+          el("label", { class: "ios-row" }, el("span", { class: "ios-n" }, "Nom"), nom),
+          el("button", { class: "ios-row ios-centre", type: "submit" }, "Renommer"),
+        ),
       groupe(
         conv.owner && rangee("Inviter quelqu'un", inviterQuelquun),
         rangee(conv.muted ? "Réactiver les notifications" : "Couper les notifications", agir("POST", "/mute", () => ({ muted: !conv.muted }))),
@@ -704,7 +764,7 @@
       else coches.delete(p.id);
       $("[data-groupe]").hidden = pourLeGroupe || coches.size < 2;
     });
-    return el("li", {}, el("label", { class: "check-row" }, case_, el("span", {}, p.name)));
+    return el("label", { class: "ios-row" }, avatar(initiales(p.name), p.color), libelle(p.name), case_);
   }
 
   let tour = 0;
@@ -714,7 +774,7 @@
     if (!gens || celui !== tour) return;
     // Les personnes cochées restent en tête, même hors de la recherche.
     const lignes = [...Array.from(coches, ([id, name]) => ({ id, name })), ...gens.filter((p) => !coches.has(p.id))];
-    $("[data-gens]").replaceChildren(...(lignes.length ? lignes.map(personne) : [el("li", { class: "muted" }, "Personne à ce nom.")]));
+    $("[data-gens]").replaceChildren(...(lignes.length ? lignes.map(personne) : [el("p", { class: "sheet-head" }, "Personne à ce nom.")]));
   }
 
   async function valider() {
@@ -832,8 +892,7 @@
     relireConversation();
   });
 
-  ecouter($("[data-nouveau]"), "click", () => choisir(false));
-  ecouter($("[data-fermer]"), "click", () => $("[data-choisir]").close());
+  for (const b of tous("[data-nouveau]")) ecouter(b, "click", () => choisir(false));
   ecouter(choix, "submit", (e) => {
     e.preventDefault();
     valider();
@@ -845,7 +904,7 @@
   });
 
   function brancherFil() {
-    ecouter($("[data-infos]"), "click", options);
+    for (const b of tous("[data-infos]")) ecouter(b, "click", options);
     ecouter($("[data-anciens]"), "click", plusAnciens);
     ecouter($("[data-bas]"), "click", descendre);
     ecouter($("[data-cite-fermer]"), "click", () => {
@@ -882,8 +941,8 @@
     const caler = () => {
       const zoom = Number(getComputedStyle(document.getElementById("app")).getPropertyValue("--zoom")) || 1;
       const suivait = enBas();
-      racine.style.setProperty("--vue-h", `${zone.height / zoom}px`);
-      racine.style.setProperty("--vue-y", `${zone.offsetTop / zoom}px`);
+      document.getElementById("main").style.setProperty("--vue-h", `${zone.height / zoom}px`);
+      document.getElementById("main").style.setProperty("--vue-y", `${zone.offsetTop / zoom}px`);
       if (suivait) descendre();
     };
     if (zone) {

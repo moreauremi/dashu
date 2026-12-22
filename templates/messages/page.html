@@ -5,54 +5,65 @@
 {#- La messagerie (src/messagerie, frontend/js/messages.js). Le serveur donne la
     liste et la conversation ouverte en JSON (attributs data-, échappés) : la
     page s'affiche d'un coup, puis le canal en direct la tient à jour. Tout
-    texte d'un compte passe par textContent, jamais par du HTML. -#}
+    texte d'un compte passe par textContent, jamais par du HTML.
+    Composants communs : en-tête de verre, listes groupées, feuilles, « + »
+    rond (« Interface du téléphone », app.css) ; cartes et boutons au bureau. -#}
 {% if conversation == 0 %}
 {% let ios_back_href = "" %}
 {% let ios_back_label = "" %}
 {% let ios_title = "Messages" %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
+{% else %}
+<div class="ios-head">
+  <header class="mnav" data-sc>
+    <div class="mnav-l"><a class="gbtn glass" href="/messages" data-retour aria-label="Retour aux conversations">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe>
+      <h1 data-titre></h1>
+      <span data-sous-titre></span>
+    </div>
+    <div class="mnav-r"><button class="gbtn glass" type="button" data-infos aria-haspopup="dialog" aria-label="Options de la conversation">{{ crate::assets::icon("more")|safe }}</button></div>
+  </header>
+</div>
 {% endif %}
 <header class="page-head">
   <h1>Messages</h1>
+  <button class="btn btn-primary" type="button" data-nouveau>{{ crate::assets::icon("plus")|safe }}<span>Nouvelle conversation</span></button>
 </header>
 
 <div class="msg" data-msg data-moi="{{ moi }}" data-conversation="{{ conversation }}" data-reactions="{{ reactions }}" data-liste="{{ liste }}" data-ouverte="{{ ouverte }}">
-  <section class="msg-liste" aria-label="Conversations">
-    <button class="btn btn-primary" type="button" data-nouveau>{{ crate::assets::icon("plus")|safe }}<span>Nouvelle conversation</span></button>
-    <ul role="list" data-conversations></ul>
-    <p class="msg-vide" data-aucune hidden>Aucune conversation pour l'instant. Écris à quelqu'un de ton école.</p>
+  <section class="msg-liste ios-page" aria-label="Conversations">
+    <div data-conversations></div>
+    <div class="empty-state" data-aucune hidden>{{ crate::assets::icon("chat")|safe }}<p>Aucune conversation pour l'instant. Écris à quelqu'un de ton école.</p></div>
   </section>
 
   {% if conversation == 0 %}
-  <p class="msg-vide msg-choisir">Choisis une conversation.</p>
+  <div class="empty-state msg-choisir">{{ crate::assets::icon("chat")|safe }}<p>Choisis une conversation.</p></div>
   {% else %}
-  <section class="msg-fil" aria-labelledby="msg-titre">
-    <header class="msg-tete">
-      <a class="gbtn glass msg-retour" href="/messages" aria-label="Retour aux conversations">{{ crate::assets::icon("chevron-left")|safe }}</a>
-      <div class="msg-qui">
-        <h2 id="msg-titre" data-titre></h2>
-        <p class="muted" data-sous-titre></p>
-      </div>
-      <button class="gbtn glass" type="button" data-infos aria-label="Options de la conversation">{{ crate::assets::icon("more")|safe }}</button>
+  <section class="msg-fil card" aria-label="Conversation">
+    <header class="card-head">
+      <h2><b data-titre></b> <span data-sous-titre></span></h2>
+      <button class="icon-btn" type="button" data-infos aria-haspopup="dialog" aria-label="Options de la conversation">{{ crate::assets::icon("more")|safe }}</button>
     </header>
-    <p class="msg-reseau" role="status" data-reseau hidden>Hors ligne : tes messages partiront au retour du réseau.</p>
     <div class="msg-defile" data-defile tabindex="0" role="region" aria-label="Messages">
       <button class="btn" type="button" data-anciens hidden>Messages plus anciens</button>
       <ol role="list" data-messages></ol>
     </div>
     <p class="sr-only" role="status" data-annonce></p>
-    <button class="btn msg-bas" type="button" data-bas hidden>Nouveaux messages</button>
-    <p class="msg-ecrit" role="status" data-ecrit></p>
-    <p class="msg-vide" data-ferme hidden></p>
-    <form class="msg-saisie" data-saisie hx-boost="false">
+    <div class="msg-pied">
+      <button class="btn msg-bas" type="button" data-bas hidden>Nouveaux messages</button>
+      <p class="msg-note" role="status" data-reseau hidden>Hors ligne : tes messages partiront au retour du réseau.</p>
+      <p class="msg-note" role="status" data-ecrit></p>
+      <p class="msg-note msg-ferme" data-ferme hidden></p>
       <div class="msg-cite" data-cite hidden>
         <p data-cite-texte></p>
         <button class="icon-btn" type="button" data-cite-fermer aria-label="Annuler">{{ crate::assets::icon("x")|safe }}</button>
       </div>
-      <textarea name="texte" rows="1" maxlength="{{ max }}" aria-label="Ton message" placeholder="Écris un message" autocomplete="off"></textarea>
-      <button class="msg-envoi" type="submit" aria-label="Envoyer">{{ crate::assets::icon("send")|safe }}</button>
-    </form>
+      <form class="msg-saisie" data-saisie hx-boost="false">
+        <textarea class="glass" name="texte" rows="1" maxlength="{{ max }}" aria-label="Ton message" placeholder="Écris un message" autocomplete="off"></textarea>
+        <button class="btn btn-primary gbtn gbtn-big gbtn-prom msg-envoi" type="submit" aria-label="Envoyer">{{ crate::assets::icon("send")|safe }}</button>
+      </form>
+    </div>
   </section>
   {% endif %}
 
@@ -61,25 +72,24 @@
   <dialog class="sheet msg-feuille" data-actions aria-label="Actions sur le message"></dialog>
   <dialog class="sheet msg-feuille" data-options aria-label="Options de la conversation"></dialog>
   <dialog class="sheet msg-feuille" data-choisir aria-labelledby="msg-choisir-t">
-    <form class="sheet-group msg-choix" method="dialog" data-choix hx-boost="false">
-      <h2 id="msg-choisir-t" data-choix-titre>Nouvelle conversation</h2>
-      <label class="field">
-        <span class="field-label">Chercher une personne</span>
-        <input type="search" name="q" autocomplete="off" spellcheck="false" placeholder="Prénom, nom ou @nom">
-      </label>
-      <ul role="list" class="msg-gens" data-gens></ul>
-      <label class="field" data-groupe hidden>
-        <span class="field-label">Nom du groupe</span>
-        <input type="text" name="titre" maxlength="60" autocomplete="off">
-      </label>
-      <p class="hint" data-choix-aide>Une personne : conversation à deux. Plusieurs : un groupe, que chacun accepte ou non.</p>
+    <form class="sheet-group" method="dialog" data-choix hx-boost="false">
+      <p class="sheet-head"><b id="msg-choisir-t" data-choix-titre>Nouvelle conversation</b><span data-choix-aide>À plusieurs : un groupe, que chacun accepte</span></p>
+      <label class="ios-row"><span class="ios-n">Chercher</span><input type="search" name="q" autocomplete="off" spellcheck="false" placeholder="Prénom, nom ou @nom"></label>
+      <div class="msg-gens" role="group" aria-label="Personnes" data-gens></div>
+      <label class="ios-row" data-groupe hidden><span class="ios-n">Nom du groupe</span><input type="text" name="titre" maxlength="60" autocomplete="off" placeholder="Projet web"></label>
       <p class="msg-erreur" role="alert" data-choix-erreur></p>
-      <div class="space-actions">
-        <button class="btn" type="button" data-fermer>Annuler</button>
-        <button class="btn btn-primary" type="submit">Continuer</button>
-      </div>
+      <button class="ios-row ios-centre" type="submit">Continuer</button>
     </form>
+    <div class="sheet-group">
+      <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+    </div>
   </dialog>
 </div>
+{% if conversation == 0 %}
+{#- Téléphone : « + » rond au-dessus de la barre, comme dans Tâches. -#}
+<div class="bar-search bar-seul">
+  <button class="gbtn gbtn-big glass" type="button" data-nouveau aria-haspopup="dialog" aria-label="Nouvelle conversation">{{ crate::assets::icon("plus")|safe }}</button>
+</div>
+{% endif %}
 <script src="{{ crate::assets::url("js/messages.js") }}"></script>
 {% endblock %}

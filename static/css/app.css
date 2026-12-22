@@ -14631,9 +14631,12 @@ html {
 
 /* ---------------------------------------------------------------------------
  * Messagerie (templates/messages/page.html, frontend/js/messages.js).
- * Ordinateur : la liste à gauche, la conversation à droite. Téléphone : l'une
- * ou l'autre ; la conversation prend toute la zone visible, clavier déduit
- * (--vue-h et --vue-y, posées par messages.js). */
+ *
+ * Tout ce qui existe déjà est repris : .ios-head, .ios-list, .ios-row, .sheet,
+ * .bar-seul, .card, .btn, .empty-state. Ici, seulement ce qui est propre à une
+ * conversation : la bulle, la réaction, la saisie, et la place des deux volets.
+ * Téléphone : la liste ou la conversation ; celle-ci prend la zone visible,
+ * clavier déduit (--vue-h et --vue-y, posées par messages.js). */
 
 .nav-n {
   display: inline-flex;
@@ -14644,14 +14647,9 @@ html {
   margin-left: auto;
   padding: 0 6px;
   border-radius: 10px;
-  background: var(--text);
-  color: var(--bg);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.nav-n[hidden] {
-  display: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 600 12px/1 var(--font-ui);
 }
 
 /* Un message à lire : un point sur l'onglet Messages, ou sur Plus sans lui. */
@@ -14675,103 +14673,61 @@ html {
 
 .msg {
   display: grid;
-  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1fr);
   gap: 24px;
+  align-items: start;
 }
 
 .msg-liste {
   min-width: 0;
 }
 
-.msg-liste > .btn {
-  width: 100%;
-  min-height: 44px;
-}
-
-.msg-liste ul,
-.msg-defile ol,
-.msg-feuille ul {
-  margin-top: 0;
-  margin-left: 0;
+.msg-liste .ios-list {
   padding: 0;
   list-style: none;
 }
 
-.msg-liste ul {
-  margin-top: 12px;
+.msg-liste .ios-row {
+  min-height: 68px;
 }
 
-.msg-ligne {
-  display: grid;
-  gap: 2px;
-  padding: 10px 12px;
-  border-radius: var(--radius-lg);
-  color: var(--text);
-  text-decoration: none;
+.ios-list > li + li > .ios-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 20px auto 73px;
+  height: 0.7px;
+  background: var(--sep);
 }
 
-.msg-ligne[aria-current],
-a.msg-ligne:hover {
-  background: var(--surface-2);
-}
-
-.msg-l1,
-.msg-l2 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.msg-l1 b,
-.msg-apercu {
-  overflow: hidden;
-  flex: 1 1 auto;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.msg-l1 b {
-  font-weight: 500;
-}
-
-.non-lu .msg-l1 b {
+.non-lu .ios-n {
   font-weight: 700;
 }
 
-.msg-l1 time,
-.msg-l2,
-.msg-nom,
-.msg-etat,
-.msg-bulle small {
+.msg-liste .ios-d {
+  display: grid;
+  flex: none;
+  gap: 4px;
+  justify-items: end;
   color: var(--text-2);
-  font-size: 13px;
-}
-
-.msg-invite {
-  background: var(--accent-soft);
+  font: var(--f-sub);
 }
 
 .msg-boutons {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 6px 0 0;
 }
 
-.msg-boutons .btn {
-  min-height: 44px;
+.mien .msg-boutons {
+  justify-content: flex-end;
+  margin: 4px 0;
 }
 
-.msg-vide {
-  padding: 24px 12px;
-  color: var(--text-2);
-  text-align: center;
+li > .msg-boutons {
+  padding: 0 20px 14px 73px;
 }
 
-.msg-choisir {
-  align-self: center;
-}
+/* ---- La conversation */
 
 .msg-fil {
   position: relative;
@@ -14780,77 +14736,39 @@ a.msg-ligne:hover {
   min-width: 0;
   height: calc(100dvh / var(--zoom, 1) - 220px);
   min-height: 380px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
 }
 
-.msg-tete {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.msg-qui {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.msg-qui h2 {
-  overflow: hidden;
-  margin: 0;
-  font-size: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.msg-qui p {
-  margin: 0;
-  font-size: 13px;
-}
-
-.msg-tete .gbtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 22px;
+.msg-fil .card-head b {
   color: var(--text);
-  cursor: pointer;
-}
-
-.msg-tete .msg-retour {
-  display: none;
-}
-
-.msg-reseau {
-  margin: 0;
-  padding: 6px 14px;
-  background: var(--surface-2);
-  font-size: 13px;
+  font: 500 14px/1.3 var(--font-ui);
 }
 
 .msg-defile {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 12px 14px;
+  padding: 12px 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-.msg-defile > .btn:not([hidden]) {
-  display: block;
-  min-height: 44px;
+.msg-defile:focus-visible {
+  outline-offset: -2px;
+}
+
+.msg-defile > .btn {
+  display: flex;
   margin: 0 auto 12px;
+}
+
+.msg-defile ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .msg-jour,
 .msg-evenement {
-  margin: 16px 0 8px;
+  margin: 18px 0 8px;
   color: var(--text-2);
   font-size: 13px;
   text-align: center;
@@ -14868,46 +14786,50 @@ a.msg-ligne:hover {
 }
 
 .msg-m.mien {
-  flex-direction: row-reverse;
+  justify-content: flex-end;
 }
 
-.msg-avatar {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  font-size: 12px;
-}
-
-.msg-m.suite .msg-avatar {
+.msg-m.suite .avatar {
   visibility: hidden;
 }
 
 .msg-bloc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   max-width: min(78%, 560px);
   min-width: 0;
 }
 
 .mien .msg-bloc {
-  display: flex;
-  flex-direction: column;
   align-items: flex-end;
 }
 
 .msg-nom,
-.msg-etat {
-  margin: 0 4px 3px;
+.msg-etat,
+.msg-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 18px;
 }
 
+.msg-nom,
 .msg-etat {
-  margin-top: 3px;
+  padding: 2px 4px;
+}
+
+/* La bulle, et son bouton d'actions toujours au même endroit : contre elle, en haut. */
+.msg-rang {
+  position: relative;
+  max-width: 100%;
 }
 
 .msg-bulle {
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 8px 12px;
-  border-radius: var(--radius-lg);
+  padding: 8px 14px;
+  border-radius: var(--radius-xl);
   background: var(--surface-2);
+  transition: transform 150ms var(--ease);
 }
 
 .mien .msg-bulle {
@@ -14918,8 +14840,51 @@ a.msg-ligne:hover {
   opacity: 0.7;
 }
 
+.msg-bulle.presse {
+  transform: scale(0.97);
+}
+
 .msg-vise .msg-bulle {
   outline: 2px solid var(--accent);
+}
+
+.msg-bulle small {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.msg-plus {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 4px);
+}
+
+.mien .msg-plus {
+  right: calc(100% + 4px);
+  left: auto;
+}
+
+@media (hover: hover) {
+  .msg-m:not(:hover) .msg-plus:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+/* Au doigt, l'appui long sur la bulle fait le travail. Le bouton reste pour
+   VoiceOver et le clavier : invisible, il se montre s'il reçoit le focus. */
+@media (hover: none) {
+  .msg-plus:not(:focus-visible) {
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .msg-rang > .msg-bulle:has(+ .msg-plus) {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 .msg-texte,
@@ -14930,30 +14895,23 @@ a.msg-ligne:hover {
 }
 
 .msg-lien {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--text);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
 .msg-citation {
   display: grid;
   width: 100%;
-  margin-bottom: 6px;
-  padding: 4px 10px;
+  margin: 2px 0 6px;
+  padding: 0 0 0 10px;
   border: 0;
   border-left: 3px solid var(--accent);
   background: transparent;
   color: var(--text-2);
   font: inherit;
   font-size: 13px;
+  line-height: 18px;
   text-align: left;
-}
-
-button.msg-citation {
-  cursor: pointer;
 }
 
 .msg-citation span {
@@ -14965,103 +14923,42 @@ button.msg-citation {
 .msg-reactions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
   margin-top: 4px;
 }
 
-.msg-reactions button {
-  min-width: 44px;
-  min-height: 32px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
+/* ---- La saisie */
 
-.msg-reactions button[aria-pressed="true"] {
-  border-color: var(--accent);
-}
-
-.msg-plus {
-  flex: none;
-  color: var(--text-3);
-}
-
-@media (hover: hover) {
-  .msg-m:not(:hover, :focus-within) .msg-plus {
-    opacity: 0;
-  }
+.msg-pied {
+  position: relative;
+  padding: 8px 16px 14px;
 }
 
 .msg-bas {
   position: absolute;
-  bottom: 84px;
+  bottom: 100%;
   left: 50%;
-  min-height: 44px;
+  background: var(--surface);
   transform: translateX(-50%);
 }
 
-.msg-ecrit {
-  min-height: 20px;
-  margin: 0 14px;
-  color: var(--text-2);
-  font-size: 13px;
-}
-
-.msg-saisie {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 8px 14px 12px;
-}
-
-.msg-saisie[hidden],
-.msg-cite[hidden] {
+.msg-note:empty {
   display: none;
 }
 
-.msg-saisie textarea {
-  box-sizing: border-box;
-  field-sizing: content;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 44px;
-  max-height: 152px;
-  padding: 10px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 22px;
-  background: var(--bg);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 16px;
-  line-height: 22px;
-  resize: none;
+.msg-note {
+  padding: 0 4px 6px;
 }
 
-.msg-envoi {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 22px;
-  background: var(--text);
-  color: var(--bg);
-  cursor: pointer;
+.msg-ferme {
+  text-align: center;
 }
 
 .msg-cite {
   display: flex;
-  flex: 1 0 100%;
   align-items: center;
   gap: 8px;
+  margin-bottom: 6px;
   border-left: 3px solid var(--accent);
   color: var(--text-2);
   font-size: 13px;
@@ -15075,15 +14972,64 @@ button.msg-citation {
   white-space: nowrap;
 }
 
+.msg-saisie {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Le champ du site (« input[type=text] »), qui grandit avec le texte. */
+.msg-saisie textarea {
+  box-sizing: border-box;
+  field-sizing: content;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--control);
+  max-height: 150px;
+  padding: 8px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background-color: var(--field);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  resize: none;
+}
+
+.msg-envoi {
+  flex: none;
+}
+
+/* ---- Les feuilles */
+
 .msg-erreur,
-.msg-danger {
+.msg-danger .ios-n {
   color: var(--danger);
+}
+
+.sheet .msg-erreur {
+  margin: 0;
+  padding: 10px 20px;
+}
+
+.msg-erreur:empty {
+  display: none;
+}
+
+.msg-feuille ul {
+  margin-top: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .msg-emojis {
   display: flex;
   justify-content: space-around;
   padding: 6px;
+}
+
+.msg-emojis > * + * {
+  border-top: 0;
 }
 
 .msg-emojis > button {
@@ -15093,50 +15039,11 @@ button.msg-citation {
   border-radius: 24px;
   background: transparent;
   font-size: 26px;
-  cursor: pointer;
+  line-height: 1;
 }
 
 .msg-emojis > button[aria-pressed="true"] {
   background: var(--accent-soft);
-}
-
-.msg-membre,
-.msg-renommer {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 52px;
-  padding: 6px 16px;
-}
-
-.msg-membre > span:nth-child(2),
-.msg-renommer input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.msg-membre .btn,
-.msg-renommer .btn {
-  min-height: 44px;
-}
-
-.msg-choix {
-  display: grid;
-  gap: 12px;
-  padding: 18px;
-}
-
-.msg-choix > * + * {
-  border-top: 0;
-}
-
-.msg-choix h2,
-.msg-choix p {
-  margin: 0;
-}
-
-.msg-choix [hidden] {
-  display: none;
 }
 
 .msg-gens {
@@ -15144,17 +15051,137 @@ button.msg-citation {
   overflow-y: auto;
 }
 
-.msg-gens .check-row {
-  min-height: 44px;
+.msg-gens > * + * {
+  border-top: 0.5px solid var(--glass-rim);
+}
+
+.sheet .msg-gens input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
 }
 
 @media (min-width: 861px) {
-  /* Une feuille au milieu de l'écran plutôt qu'en bas. */
+  /* Au bureau : la liste est une carte de lignes, comme celle des notes. */
+  .msg-liste {
+    font: 400 14px/20px var(--font-ui);
+  }
+
+  .msg-liste .ios-list {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+
+  .msg-liste .ios-row {
+    min-height: 60px;
+    padding: 0 16px;
+    font: inherit;
+  }
+
+  .msg-liste :is(.ios-s, .ios-d) {
+    font: 400 13px/18px var(--font-ui);
+  }
+
+  .msg-liste .ios-label {
+    margin: 20px 0 10px 2px;
+    color: var(--text-2);
+    font: 400 var(--fs-meta)/1.3 var(--font-mono);
+    letter-spacing: 0.03em;
+  }
+
+  .msg-liste .ios-label:first-child {
+    margin-top: 0;
+  }
+
+  .msg-liste a.ios-row:is(:hover, [aria-current]) {
+    background: var(--surface-2);
+  }
+
+  /* Une feuille devient une boîte au milieu de l'écran, dans l'habit des menus. */
   .msg-feuille {
     inset: 0;
-    width: 420px;
+    width: 380px;
     max-height: 80dvh;
+    height: fit-content;
     margin: auto;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: var(--shadow-pop);
+    font: 400 14px/20px var(--font-ui);
+    opacity: 0;
+    transform: none;
+    transition:
+      opacity 120ms var(--ease),
+      overlay 120ms allow-discrete,
+      display 120ms allow-discrete;
+  }
+
+  .msg-feuille[open] {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .msg-feuille[open] {
+      opacity: 0;
+      transform: none;
+    }
+  }
+
+  .msg-feuille .sheet-head,
+  .msg-feuille .sheet-head b {
+    font-family: var(--font-ui);
+  }
+
+  .msg-feuille .sheet-head {
+    padding: 14px 12px 10px;
+  }
+
+  .msg-feuille .ios-row > .avatar {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+  }
+
+  .msg-feuille .sheet-group {
+    margin: 0;
+    padding: 4px;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .msg-feuille .sheet-group + .sheet-group {
+    border-top: 1px solid var(--border);
+  }
+
+  .msg-feuille .sheet-group > * + *,
+  .msg-gens > * + * {
+    border-top: 0;
+  }
+
+  .msg-feuille .ios-row {
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: var(--radius);
+    font: 400 14px/20px var(--font-ui);
+  }
+
+  .msg-feuille .ios-row:is(a, button, label):hover {
+    background: var(--surface-2);
+  }
+
+  .msg-feuille .ios-row > input:not([type="checkbox"]) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .msg-feuille .ios-centre {
+    justify-content: center;
+    font-weight: 600;
   }
 }
 
@@ -15163,43 +15190,90 @@ button.msg-citation {
     display: block;
   }
 
-  .msg:has(.msg-fil) > .msg-liste,
-  .msg-choisir {
+  .main:has(.msg-fil) .msg-liste,
+  .msg-choisir,
+  .msg-fil > .card-head {
     display: none;
   }
 
-  .msg-ligne {
-    align-content: center;
-    min-height: 60px;
-  }
-
-  .msg-fil {
+  .main:has(> .ios-head) .msg-fil {
     position: fixed;
     top: var(--vue-y, 0);
     right: 0;
     left: 0;
-    z-index: 30;
-    box-sizing: border-box;
+    z-index: 20;
     height: var(--vue-h, calc(100dvh / var(--zoom, 1)));
     min-height: 0;
-    padding-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1));
-    padding-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
-    border: 0;
-    border-radius: 0;
     background: var(--bg);
     font: var(--f-body);
   }
 
-  /* Clavier ouvert : la barre d'accueil n'est plus là. */
-  .msg-fil:has(textarea:focus) {
-    padding-bottom: 0;
+  .main:has(.msg-fil) .mnav {
+    top: var(--vue-y, 0);
   }
 
-  .msg-tete .msg-retour {
-    display: inline-flex;
+  .main:has(.msg-fil) .mnav-t {
+    max-width: calc(100vw / var(--zoom, 1) - 136px);
+  }
+
+  .msg-defile {
+    padding-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 64px);
+  }
+
+  /* Cartes du téléphone : blanches sur le papier, #1c1c1e sur le noir. */
+  .msg-bulle {
+    padding: 10px 16px;
+    border-radius: 20px;
+    background: var(--group);
+  }
+
+  .msg-jour,
+  .msg-evenement,
+  .msg-nom,
+  .msg-etat,
+  .msg-note,
+  .msg-citation {
+    font: var(--f-sub);
+  }
+
+  .msg-pied {
+    padding: 8px 16px calc(max(10px, env(safe-area-inset-bottom, 0px) / var(--zoom, 1) - 8px));
+  }
+
+  /* Clavier ouvert : la barre d'accueil n'est plus là. */
+  .msg-pied:has(textarea:focus) {
+    padding-bottom: 8px;
+  }
+
+  .msg-saisie {
+    gap: 12px;
+  }
+
+  .msg-envoi .i {
+    color: var(--on-accent);
+  }
+
+  /* Même capsule que la recherche des Notes (.sc). */
+  .msg-saisie textarea.glass {
+    min-height: 48px;
+    padding: 13px 18px;
+    border: 0;
+    border-radius: 24px;
+    background-color: var(--glass);
+    font: 400 17px/22px var(--font-sys);
+  }
+
+  .msg-boutons .btn,
+  .msg-defile > .btn,
+  .msg-bas {
+    min-height: 44px;
+  }
+
+  .msg-reactions .chip {
+    min-height: 32px;
   }
 
   .app:has(.msg-fil) > :is(.tabbar, .minibar) {
-    visibility: hidden;
+    display: none;
   }
 }
