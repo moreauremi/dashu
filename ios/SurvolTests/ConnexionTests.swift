@@ -107,12 +107,40 @@ struct DeconnexionTests {
         #expect(try ouvert.lire(.renouvellement) == "neuf")
     }
 
+    /// Après un renouvellement manqué, le retour du réseau ou de l'app lève la pause tout de suite.
+    @Test func leReveilRelanceLeRenouvellement() async throws {
+        let coffre = CoffreMemoire()
+        try dejaInstallee(coffre)
+        let transport = TransportCoupable()
+        let session = Session(
+            serveur: try #require(URL(string: "https://essai.invalid")), transport: transport, coffre: coffre,
+            cache: Cache(dossier: dossier.appending(path: "cache")), brouillons: brouillons
+        )
+        func lire() async throws { for try await _ in session.client.lire("/tasks", [:]) as AsyncThrowingStream<Lu<[Tache]>, Error> {} }
+        transport.coupe = true
+        await #expect(throws: ErreurSurvol.horsLigne) { try await lire() }
+        transport.coupe = false
+        await #expect(throws: ErreurSurvol.horsLigne) { try await lire() }
+        await session.reveiller()
+        try await lire()
+        #expect(session.etat == .connectee)
+    }
+
     @Test func leReveilEffaceLesCopiesTropVieilles() async throws {
         let cache = Cache(dossier: dossier.appending(path: "vieux"))
         try cache.ecrire(Data("{}".utf8), cle: "/tasks", date: Date())
         cache.noterContact(Date(timeIntervalSinceNow: -31 * 86_400))
         await (try session(CoffreMemoire(), cache: cache)).reveiller()
         #expect(cache.lire(cle: "/tasks") == nil)
+    }
+}
+
+private final class TransportCoupable: Transport, @unchecked Sendable {
+    private let dedans = TransportEssai()
+    var coupe = false
+    func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if coupe { throw URLError(.notConnectedToInternet) }
+        return try await dedans.envoyer(r)
     }
 }
 

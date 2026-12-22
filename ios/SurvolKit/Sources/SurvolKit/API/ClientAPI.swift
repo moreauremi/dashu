@@ -20,6 +20,11 @@ public actor ClientAPI {
     /// Dernier jeton de renouvellement reçu : plus sûr que le trousseau si celui-ci a refusé l'écriture.
     private var renouvellement: String?
     private var renouvellementEnCours: Task<String, Error>?
+    /// Le dernier renouvellement resté sans réponse utile. Sa réponse a pu se perdre après que le serveur a changé le jeton,
+    /// et le serveur n'accepte l'ancien qu'une fois de plus : on ne gaspille pas cette reprise dans le même tunnel.
+    private var renouvellementManque: (erreur: ErreurSurvol, date: Date)?
+    /// Le temps, après un échec, où aucune demande ne renvoie le jeton (un écran en fait plusieurs à la suite).
+    static let pauseApresEchec: TimeInterval = 10
     private var dernierContactNote = Date.distantPast
     /// Change à chaque fin de session. Un acteur laisse passer d'autres appels pendant un `await` : une réponse partie
     /// sous une autre génération n'écrit et n'efface plus rien (elle a pu croiser une déconnexion, ou un autre compte).
@@ -121,6 +126,7 @@ public actor ClientAPI {
     private func finirLaSession() {
         generation += 1
         renouvellementEnCours = nil
+        renouvellementManque = nil
         acces = nil
         renouvellement = nil
     }
@@ -240,6 +246,13 @@ public actor ClientAPI {
 
     // MARK: Jetons
 
+    /// Le réseau est revenu, ou l'app revient au premier plan : la prochaine demande peut renouveler le jeton. À attendre
+    /// avant de recharger les écrans : une demande partie dans le tunnel finit d'abord, ils n'héritent pas de son échec.
+    public func reseauRevenu() async {
+        if let enCours = renouvellementEnCours { _ = await enCours.result }
+        renouvellementManque = nil
+    }
+
     private func jetonValide() async throws -> String {
         if let a = acces, accesExpire.timeIntervalSince(maintenant()) > 30 { return a }
         return try await renouveler(echoue: nil)
@@ -250,6 +263,11 @@ public actor ClientAPI {
     private func renouveler(echoue: String?) async throws -> String {
         if let enCours = renouvellementEnCours { return try await enCours.value }
         if let a = acces, a != echoue, accesExpire.timeIntervalSince(maintenant()) > 30 { return a }
+        if let manque = renouvellementManque {
+            let ecoule = maintenant().timeIntervalSince(manque.date)
+            // Une horloge reculée ne prolonge pas la pause.
+            if ecoule >= 0, ecoule < Self.pauseApresEchec { throw manque.erreur }
+        }
         // Tâche à part : une annulation de l'appelant ne doit pas perdre le jeton que le serveur vient de changer.
         let depart = generation
         let tache = Task { try await self.renouvelerMaintenant(depart) }
@@ -272,13 +290,12 @@ public actor ClientAPI {
             ancien = r
         }
         do {
-            do {
-                return try await recevoir(try await demanderJetons(["sorte": "renouvellement", "jeton": ancien]), depart)
-            } catch ErreurSurvol.horsLigne {
-                guard depart == generation else { throw CancellationError() }
-                // Réponse peut-être perdue en route : on redemande tout de suite, le serveur garde 30 s de grâce.
-                return try await recevoir(try await demanderJetons(["sorte": "renouvellement", "jeton": ancien]), depart)
-            }
+            return try await recevoir(try await demanderJetons(["sorte": "renouvellement", "jeton": ancien]), depart)
+        } catch let erreur as ErreurSurvol where erreur.serveurInjoignable {
+            guard depart == generation else { throw CancellationError() }
+            // Un 502 ou un 504 peut aussi cacher une réponse perdue.
+            renouvellementManque = (erreur, maintenant())
+            throw erreur
         } catch is RefusDeGrant {
             guard depart == generation else { throw CancellationError() }
             finirLaSession()
@@ -305,6 +322,7 @@ public actor ClientAPI {
     private func appliquer(_ j: Jetons) -> String {
         acces = j.acces
         accesExpire = maintenant().addingTimeInterval(TimeInterval(j.expire_dans))
+        renouvellementManque = nil
         renouvellement = j.renouvellement
         // Écrit au trousseau avant tout usage ; le serveur a déjà changé le jeton, donc une écriture ratée se retente une fois.
         if (try? coffre.ecrire(j.renouvellement, .renouvellement)) == nil { try? coffre.ecrire(j.renouvellement, .renouvellement) }
