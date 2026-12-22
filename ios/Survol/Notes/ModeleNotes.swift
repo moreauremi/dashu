@@ -224,6 +224,8 @@ final class ModeleNotes {
         // « OK » a déjà lancé la création : elle finira seule.
         guard !prise.vide, !prise.envoi else { return }
         Task {
+            // Revenu, puis « OK », avant que cette sortie ne commence : l'envoi est déjà parti, un second ferait une note en double.
+            guard !prise.envoi, prise.creee == nil else { return }
             do {
                 if let note = try await prise.creer(), self.prise === prise {
                     // On y est revenu pendant l'envoi : la note prend la place de la page.

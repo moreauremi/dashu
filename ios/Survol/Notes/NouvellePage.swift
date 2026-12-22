@@ -19,7 +19,7 @@ final class PriseDeNote {
     @ObservationIgnored private let compte: Int
     @ObservationIgnored private let espace: String
     /// La note existe : son fichier ne doit plus se récrire, il en ferait une seconde.
-    @ObservationIgnored private var creee = false
+    @ObservationIgnored private(set) var creee: Note?
     @ObservationIgnored private let brouillons: Brouillons
     /// Le titre rempli d'avance (« Réseaux · 8 janvier ») : seul, il ne fait pas une note.
     @ObservationIgnored private let titreDonne: String
@@ -62,7 +62,7 @@ final class PriseDeNote {
         ecriture?.cancel()
         ecriture = nil
         // Ni après la déconnexion, qui vient d'effacer les brouillons.
-        guard !creee, session.etat == .connectee else { return }
+        guard creee == nil, session.etat == .connectee else { return }
         guard !vide else { return brouillons.oublier(nouvelle: cle) }
         do {
             try brouillons.garder(brouillon)
@@ -71,7 +71,9 @@ final class PriseDeNote {
     }
 
     /// Crée la note. Un échec laisse le fichier : elle repartira au réveil. `nil` : il n'y avait rien.
+    /// Déjà créée, la même revient : jamais une seconde.
     func creer() async throws -> Note? {
+        if let creee { return creee }
         guard !vide else {
             garder()
             return nil
@@ -81,9 +83,8 @@ final class PriseDeNote {
         garder()
         let essai = brouillon
         essayee = true
-        let note = try await brouillons.creer(essai, session.client)
-        creee = note != nil
-        return note
+        creee = try await brouillons.creer(essai, session.client)
+        return creee
     }
 }
 
