@@ -16,6 +16,9 @@ use dashu::messagerie::live::Preuve;
 
 const API: &str = "/messages/api";
 
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
 async fn nommer(app: &TestApp, email: &str, prenom: &str) {
     sqlx::query(
         "UPDATE users SET first_name = ?, last_name = 'Test', username = ? WHERE email = ?",
@@ -153,14 +156,7 @@ async fn compter(app: &TestApp, sql: &str) -> i64 {
         .unwrap()
 }
 
-async fn canal(
-    addr: SocketAddr,
-    client: &Client,
-    origine: &str,
-) -> Result<
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
-    StatusCode,
-> {
+async fn canal(addr: SocketAddr, client: &Client, origine: &str) -> Result<Ws, StatusCode> {
     let mut requete = format!("ws://{addr}{API}/live")
         .into_client_request()
         .unwrap();

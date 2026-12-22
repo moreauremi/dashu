@@ -934,11 +934,8 @@ pub(crate) async fn settings_update(
     let tabs = match &changes.mobile_tabs {
         Some(keys) => {
             // `encode` ignore un raccourci inconnu ; ici, on le dit.
-            let choix = || {
-                tabbar::ALL
-                    .iter()
-                    .filter(|tab| tab.permis(state.config.messagerie))
-            };
+            let messagerie = state.config.messagerie;
+            let choix = || tabbar::ALL.iter().filter(move |tab| tab.permis(messagerie));
             if let Some(unknown) = keys
                 .iter()
                 .find(|key| !choix().any(|tab| tab.key == key.as_str()))

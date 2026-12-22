@@ -14691,7 +14691,8 @@ html {
 .msg-liste ul,
 .msg-defile ol,
 .msg-feuille ul {
-  margin: 0;
+  margin-top: 0;
+  margin-left: 0;
   padding: 0;
   list-style: none;
 }
