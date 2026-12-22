@@ -592,6 +592,7 @@ async fn le_bilan_ne_nomme_plus_un_espace_que_le_compte_a_quitte() {
     let user = app.user_id(ALICE).await;
     let propre = app.space_id(ALICE, "perso").await;
     // Un espace de Bob, partagé avec Alice, au nom reconnaissable.
+    app.logged_in(BOB).await;
     app.share_space(BOB, "entreprise", ALICE).await;
     let partage = app.space_id(BOB, "entreprise").await;
     sqlx::query("UPDATE spaces SET name = 'ESPACE-SECRET-DE-BOB' WHERE id = ?")

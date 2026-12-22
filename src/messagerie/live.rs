@@ -39,10 +39,9 @@ pub const MESSAGE_MAX: usize = 1024;
 pub enum Preuve {
     /// Session du site.
     Session(Id),
-    /// Jeton de l'app. À la fusion de S1 : le revérifier par `jetons::valable`
-    /// (`tokens::authenticate` refuse les comptes d'école et ferait tomber le
-    /// canal au premier signe de vie).
-    Jeton(String),
+    /// Téléphone connecté (`app_autorisations`) : le canal vit plus longtemps
+    /// que le jeton d'accès qui l'a ouvert.
+    App(i64),
 }
 
 impl Preuve {
@@ -54,10 +53,13 @@ impl Preuve {
         }
         match self {
             Self::Session(id) => crate::auth::session::vaut_encore(state, Some(*id), user).await,
-            Self::Jeton(jeton) => matches!(
-                crate::auth::tokens::authenticate(state, jeton).await,
-                Ok(Some(proprietaire)) if proprietaire.user_id == user
-            ),
+            Self::App(autorisation) => {
+                state.config.app_ios
+                    && matches!(
+                        crate::appli::jetons::valable(state, *autorisation, user).await,
+                        Ok(Some(_))
+                    )
+            }
         }
     }
 }

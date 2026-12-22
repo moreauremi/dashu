@@ -395,7 +395,7 @@ async fn find_or_create_user(
     }
 
     let now = crate::time::now();
-    if crate::empreintes::refusee(&mut db.acquire().await?, &identity.email, now).await? {
+    if crate::empreintes::refusee(&mut *db.acquire().await?, &identity.email, now).await? {
         return Ok(None);
     }
     let id = sqlx::query!(

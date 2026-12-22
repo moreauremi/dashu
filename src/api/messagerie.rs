@@ -1,27 +1,33 @@
 //! La messagerie en JSON, une seule fois pour les deux entrées :
-//! `/messages/api` (le site : session et jeton CSRF) et `/api/v1/messaging`
-//! (l'app : jeton `Bearer`). Droits et règles : `crate::messagerie`.
+//! `/messages/api` (le site : session et jeton CSRF) et `/api/app/v1/messaging`
+//! (l'app : `appli::garde`). `/api/v1`, fermé aux comptes d'école, n'en a pas.
+//! Droits et règles : `crate::messagerie`.
 
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{FromRequestParts, Path, Query, State, WebSocketUpgrade};
-use axum::http::{HeaderMap, StatusCode, header};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::routing::{delete, get, patch, post, put};
-use axum::{Json, Router};
+use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{ApiResult, ApiUser};
 use crate::AppState;
+use crate::appli::Identite;
 use crate::auth::session::Ctx;
 use crate::messagerie::live::{self, Preuve};
 use crate::messagerie::{self, Conversation, Message, Personne};
 use crate::web::AppError;
 
 /// Qui fait la requête, et ce qui le prouve pendant la vie du canal en direct.
-pub trait Qui: FromRequestParts<AppState> + Send + 'static {
+pub(crate) trait Qui: FromRequestParts<AppState> + Send + 'static {
     fn id(&self) -> i64;
-    fn preuve(&self, state: &AppState, headers: &HeaderMap) -> Option<Preuve>;
+    fn preuve(
+        &self,
+        state: &AppState,
+        headers: &HeaderMap,
+        app: Option<&Identite>,
+    ) -> Option<Preuve>;
 }
 
 impl Qui for Ctx {
@@ -31,7 +37,12 @@ impl Qui for Ctx {
 
     /// Une page d'un autre site pourrait ouvrir un canal avec le cookie :
     /// l'origine doit être Survol.
-    fn preuve(&self, state: &AppState, headers: &HeaderMap) -> Option<Preuve> {
+    fn preuve(
+        &self,
+        state: &AppState,
+        headers: &HeaderMap,
+        _: Option<&Identite>,
+    ) -> Option<Preuve> {
         if !crate::notes::live::same_origin(headers, &state.config.base_url) {
             return None;
         }
@@ -44,37 +55,16 @@ impl Qui for ApiUser {
         self.id
     }
 
-    fn preuve(&self, _: &AppState, headers: &HeaderMap) -> Option<Preuve> {
-        let jeton = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-        Some(Preuve::Jeton(
-            jeton.strip_prefix("Bearer ")?.trim().to_string(),
-        ))
+    /// Le téléphone connecté, posé par `appli::garde` et par lui seul.
+    fn preuve(&self, _: &AppState, _: &HeaderMap, app: Option<&Identite>) -> Option<Preuve> {
+        app.map(|app| Preuve::App(app.autorisation))
     }
-}
-
-pub fn routes<Q: Qui>() -> Router<AppState> {
-    Router::new()
-        .route("/conversations", get(list::<Q>).post(open::<Q>))
-        .route("/groups", post(create_group::<Q>))
-        .route("/conversations/{id}", get(read::<Q>).patch(rename::<Q>))
-        .route("/conversations/{id}/messages", post(send::<Q>))
-        .route("/conversations/{id}/read", post(mark_read::<Q>))
-        .route("/conversations/{id}/mute", post(mute::<Q>))
-        .route("/conversations/{id}/answer", post(answer::<Q>))
-        .route("/conversations/{id}/leave", post(leave::<Q>))
-        .route("/conversations/{id}/members", post(invite::<Q>))
-        .route("/conversations/{id}/members/{user}", delete(remove::<Q>))
-        .route("/messages/{id}", patch(edit::<Q>).delete(erase::<Q>))
-        .route("/messages/{id}/reaction", put(react::<Q>))
-        .route("/people", get(people::<Q>))
-        .route("/settings", get(settings::<Q>).put(set_settings::<Q>))
-        .route("/live", get(socket::<Q>))
 }
 
 type Corps<T> = Result<Json<T>, JsonRejection>;
 
 /// `GET /conversations` : mes conversations et invitations, et la pastille.
-async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiResult<Json<Value>> {
+pub(crate) async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiResult<Json<Value>> {
     let conversations = messagerie::lister(&state, qui.id()).await?;
     let unread = messagerie::non_lus(&state.db, qui.id()).await?;
     Ok(Json(
@@ -88,7 +78,7 @@ struct Before {
 }
 
 /// `GET /conversations/{id}?before=` : 50 messages, du plus ancien au plus récent.
-async fn read<Q: Qui>(
+pub(crate) async fn read<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -107,7 +97,7 @@ struct Search {
 }
 
 /// `GET /people?q=` : à qui je peux écrire.
-async fn people<Q: Qui>(
+pub(crate) async fn people<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     query: Result<Query<Search>, QueryRejection>,
@@ -125,14 +115,17 @@ struct Settings {
     read_receipts: bool,
 }
 
-async fn settings<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiResult<Json<Settings>> {
+pub(crate) async fn settings<Q: Qui>(
+    qui: Q,
+    State(state): State<AppState>,
+) -> ApiResult<Json<Settings>> {
     messagerie::moi(&state, qui.id()).await?;
     Ok(Json(Settings {
         read_receipts: messagerie::lus_montres(&state.db, qui.id()).await?,
     }))
 }
 
-async fn set_settings<Q: Qui>(
+pub(crate) async fn set_settings<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     corps: Corps<Settings>,
@@ -143,15 +136,18 @@ async fn set_settings<Q: Qui>(
 }
 
 /// `GET /live` : le canal en direct.
-async fn socket<Q: Qui>(
+pub(crate) async fn socket<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     headers: HeaderMap,
+    app: Option<Extension<Identite>>,
     ws: WebSocketUpgrade,
 ) -> ApiResult<Response> {
     let user = qui.id();
     messagerie::moi(&state, user).await?;
-    let preuve = qui.preuve(&state, &headers).ok_or(AppError::Forbidden)?;
+    let preuve = qui
+        .preuve(&state, &headers, app.as_ref().map(|app| &app.0))
+        .ok_or(AppError::Forbidden)?;
     Ok(ws
         .max_message_size(live::MESSAGE_MAX)
         .on_upgrade(move |socket| live::suivre(socket, state, user, preuve)))
@@ -163,7 +159,7 @@ struct Open {
 }
 
 /// `POST /conversations` : la conversation avec cette personne.
-async fn open<Q: Qui>(
+pub(crate) async fn open<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     corps: Corps<Open>,
@@ -180,7 +176,7 @@ struct NewGroup {
 }
 
 /// `POST /groups` : chacun reçoit une invitation à accepter.
-async fn create_group<Q: Qui>(
+pub(crate) async fn create_group<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     corps: Corps<NewGroup>,
@@ -195,7 +191,7 @@ struct Title {
     title: String,
 }
 
-async fn rename<Q: Qui>(
+pub(crate) async fn rename<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -215,7 +211,7 @@ struct NewMessage {
 }
 
 /// `POST /conversations/{id}/messages` : le message, le même si `key` est déjà passée.
-async fn send<Q: Qui>(
+pub(crate) async fn send<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -240,7 +236,7 @@ struct ReadUpTo {
     up_to: i64,
 }
 
-async fn mark_read<Q: Qui>(
+pub(crate) async fn mark_read<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -256,7 +252,7 @@ struct Mute {
     muted: bool,
 }
 
-async fn mute<Q: Qui>(
+pub(crate) async fn mute<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -272,7 +268,7 @@ struct Answer {
     accept: bool,
 }
 
-async fn answer<Q: Qui>(
+pub(crate) async fn answer<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -283,7 +279,7 @@ async fn answer<Q: Qui>(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn leave<Q: Qui>(
+pub(crate) async fn leave<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -297,7 +293,7 @@ struct Invite {
     users: Vec<i64>,
 }
 
-async fn invite<Q: Qui>(
+pub(crate) async fn invite<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -308,7 +304,7 @@ async fn invite<Q: Qui>(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn remove<Q: Qui>(
+pub(crate) async fn remove<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path((id, user)): Path<(i64, i64)>,
@@ -322,7 +318,7 @@ struct Text {
     text: String,
 }
 
-async fn edit<Q: Qui>(
+pub(crate) async fn edit<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -334,7 +330,7 @@ async fn edit<Q: Qui>(
     ))
 }
 
-async fn erase<Q: Qui>(
+pub(crate) async fn erase<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -348,7 +344,7 @@ struct React {
     emoji: Option<String>,
 }
 
-async fn react<Q: Qui>(
+pub(crate) async fn react<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
     Path(id): Path<i64>,

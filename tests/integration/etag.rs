@@ -14,6 +14,8 @@ async fn une_page_inchangee_repond_304_et_une_page_modifiee_200() {
     let etag = page.header("etag").to_string();
     assert!(etag.starts_with("W/\""), "ETag faible attendu : {etag:?}");
     assert_eq!(page.header("cache-control"), "private, no-cache");
+    // Safari ne remontre pas la page de son cache après un changement de session.
+    assert_eq!(page.header("vary"), "cookie");
 
     let encore = alice
         .with_header("if-none-match", &etag)

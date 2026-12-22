@@ -1,18 +1,17 @@
 import SurvolKit
 import SwiftUI
 
-/// Ce que l'Accueil et la recherche ouvrent par-dessus leur liste. Un événement s'ouvre en feuille, comme dans l'Agenda.
+/// Ce que l'Accueil et la recherche ouvrent par-dessus leur liste. Un événement s'ouvre en feuille, comme dans
+/// l'Agenda ; un fichier, dans l'aperçu du système (`OuvreurFichiers`).
 enum Destination: Hashable {
     case tache(Int)
     case note(ResumeNote)
-    case fichier(Fichier)
 
     /// L'identifiant du zoom, le même sur la ligne et sur l'écran ouvert.
     var source: String {
         switch self {
         case .tache(let id): "tache-\(id)"
         case .note(let note): "note-\(note.id)"
-        case .fichier(let fichier): "fichier-\(fichier.id)"
         }
     }
 }
@@ -23,6 +22,7 @@ struct Ouvertures: ViewModifier {
     let espaces: EspaceActif
     let taches: ModeleTaches
     let agenda: ModeleAgenda
+    let notes: ModeleNotes
     @Binding var evenement: Evenement?
     let espaceDeNoms: Namespace.ID
 
@@ -43,15 +43,7 @@ struct Ouvertures: ViewModifier {
         case .tache(let id):
             TacheOuverte(id: id, modele: taches, espaces: espaces)
         case .note(let note):
-            // Lot N : remplacer par l'écran d'une note (session, espaces, note.id).
-            ApercuProvisoire(titre: note.title.isEmpty ? "Sans titre" : note.title, texte: note.excerpt, symbole: "note.text")
-        case .fichier(let fichier):
-            // Lot F : remplacer par l'aperçu d'un fichier (session, fichier).
-            ApercuProvisoire(
-                titre: fichier.name,
-                texte: Int64(fichier.size).formatted(.byteCount(style: .file)),
-                symbole: "doc"
-            )
+            NoteOuverte(resume: note, modele: notes, espaces: espaces, reveils: session.reveils)
         }
     }
 }
@@ -83,18 +75,5 @@ private struct TacheOuverte: View {
         } else {
             ContentUnavailableView("Cette tâche n’existe plus", systemImage: "checklist")
         }
-    }
-}
-
-/// Tient la place d'un écran d'un autre lot.
-private struct ApercuProvisoire: View {
-    let titre: String
-    let texte: String
-    let symbole: String
-
-    var body: some View {
-        ContentUnavailableView(titre, systemImage: symbole, description: Text(texte))
-            .background(Jeton.fond)
-            .navigationBarTitleDisplayMode(.inline)
     }
 }

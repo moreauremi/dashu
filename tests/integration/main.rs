@@ -16,6 +16,8 @@ mod api_agenda;
 mod api_contenu;
 mod api_espaces;
 mod api_outils;
+mod app_connexion;
+mod app_contrat;
 mod appareils;
 mod atelier;
 mod auth;

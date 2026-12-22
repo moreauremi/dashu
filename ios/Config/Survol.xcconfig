@@ -5,6 +5,9 @@ SURVOL_HOTE = app.survol.dev
 // Identifiant d'essai (compte Apple gratuit). dev.survol.app reste pour le compte payant.
 SURVOL_BUNDLE_ID = dev.survol.app.essai
 CODE_SIGN_STYLE = Automatic
+// Le groupe d'apps, par où l'app laisse au widget un extrait de la journée. Si Apple le refuse à un compte gratuit,
+// « SURVOL_DROITS = » (vide) dans Local.xcconfig : l'app marche pareil, le widget dit seulement « Ouvre l'app ».
+SURVOL_DROITS = Config/Groupe.entitlements
 
 // Réglages locaux, jamais versionnés (ios/README.md, § « iPhone ») :
 //   DEVELOPMENT_TEAM = <identifiant de l'équipe, 10 caractères>

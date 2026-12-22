@@ -45,7 +45,7 @@ final class Session {
         self.brouillons = brouillons
         self.menage = menage
         self.essai = essai
-        client = ClientAPI(base: serveur, transport: transport, coffre: coffre, cache: cache)
+        client = ClientAPI(base: serveur, transport: TransportTemoin(interne: transport), coffre: coffre, cache: cache)
         etat = Self.lire(coffre, menage)
     }
 
@@ -134,6 +134,7 @@ final class Session {
         relire()
         // L'app peut rester ouverte des semaines : les copies trop vieilles partent ici aussi, pas qu'au lancement.
         cache.effacerSiPerime(maintenant: Date())
+        await client.reseauRevenu()
         reveils += 1
         await client.revoquerEnAttente()
     }

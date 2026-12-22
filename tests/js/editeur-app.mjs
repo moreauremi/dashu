@@ -5,6 +5,7 @@
 //
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/editeur-app.mjs <binaire dashu> [port]
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import http from "node:http";
 import net from "node:net";
 import { demarrer } from "./serveur.mjs";
@@ -12,10 +13,30 @@ import { sql } from "./graines.mjs";
 
 const [bin, port = "3987"] = process.argv.slice(2);
 const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
-// Hors de la CI : un serveur devant dashu, le temps que la route existe.
-const cible = process.env.FACADE ? (await (await import(process.env.FACADE)).facade(Number(port))).address().port : Number(port);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const erreurs = [];
+
+/** Le jeton de l'app, obtenu comme sur un iPhone : la page du site, « Continuer », puis le code. */
+async function connecter() {
+  const verificateur = randomBytes(32).toString("base64url");
+  const defi = createHash("sha256").update(verificateur).digest("base64url");
+  // Le Chromium de test se dit Linux, que la page refuse.
+  const ctx = await s.nav.newContext({ storageState: s.etat, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X)" });
+  const page = await ctx.newPage();
+  await page.goto(`${s.base}/app/connexion?defi=${defi}&etat=etat-de-test&canal=essai`);
+  const form = await page.$$eval("form input", (champs) => Object.fromEntries(champs.map((c) => [c.name, c.value])));
+  const rendu = await ctx.request.post(`${s.base}/app/connexion`, { form: { ...form, action: "continuer" }, maxRedirects: 0 });
+  const code = new URL(rendu.headers().location).searchParams.get("code");
+  await ctx.close();
+  const jetons = await fetch(`${s.base}/app/jeton`, { method: "POST", body: JSON.stringify({ sorte: "code", code, verificateur }) });
+  return (await jetons.json()).acces;
+}
+const acces = await connecter();
+async function billet(id) {
+  const r = await fetch(`${s.base}/api/app/v1/notes/${id}/editeur`, { method: "POST", headers: { authorization: `Bearer ${acces}` } });
+  assert.equal(r.status, 200);
+  return (await r.json()).billet;
+}
 
 /** Le réseau d'un iPhone : `ok`, `coupe` (tout tombe), `muet` (rien ne passe, rien ne le dit). */
 async function reseau() {
@@ -23,7 +44,7 @@ async function reseau() {
   const etat = { mode: "ok" };
   const srv = net.createServer((a) => {
     if (etat.mode === "coupe") return a.destroy();
-    const b = net.connect(cible, "127.0.0.1");
+    const b = net.connect(Number(port), "127.0.0.1");
     const paire = { a, b, muet: etat.mode === "muet" };
     paires.add(paire);
     const relier = (x, y) => {
@@ -51,7 +72,7 @@ async function reseau() {
 /** Un iPhone : son réseau, sa page, les messages reçus par l'app. */
 async function iphone(id, { mode = "ok", attendre = true } = {}) {
   const r = await reseau();
-  const ctx = await s.nav.newContext({ viewport: { width: 390, height: 700 }, storageState: s.etat, hasTouch: true, isMobile: true });
+  const ctx = await s.nav.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true, isMobile: true });
   await ctx.addInitScript(() => {
     window.__recu = [];
     window.webkit = { messageHandlers: { survol: { postMessage: (m) => window.__recu.push(structuredClone(m)) } } };
@@ -61,7 +82,10 @@ async function iphone(id, { mode = "ok", attendre = true } = {}) {
   const page = await ctx.newPage();
   page.on("pageerror", (e) => erreurs.push(String(e)));
   if (mode !== "ok") await ctx.routeWebSocket(/\/live$/, (ws) => ws.close());
+  // Le billet part avec la première requête seulement ; ensuite, la session de l'éditeur suffit.
+  await page.setExtraHTTPHeaders({ "x-survol-billet": await billet(id) });
   const reponse = await page.goto(`${r.base}/app/notes/${id}`);
+  await page.setExtraHTTPHeaders({});
   const t = {
     r, ctx, page, reponse,
     recu: (type) => page.evaluate((x) => window.__recu.filter((m) => m.type === x), type),

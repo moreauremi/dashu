@@ -178,6 +178,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
 | `BIND_ADDR` | non | Adresse d'écoute, `0.0.0.0:3000` par défaut ; `127.0.0.1:3000` en production. |
 | `LOG_FORMAT` | non | `json` pour des logs en JSON, une ligne par événement. |
+| `APP_IOS` | non | `off` coupe l'app iPhone pour tout le monde (503) sans déconnecter personne. Vide ou `on` : ouverte aux comptes personnels, et école par école (`dashu organisation app <n°> on`). |
 | `RUST_LOG` | non | Niveau de log, `info` par défaut. |
 
 ## Comptes et connexion
@@ -324,6 +325,8 @@ Une application **multi-locataire** inscrite dans le locataire Entra de Rémi ; 
 Un compte supprimé pendant sa suspension ne peut pas se rouvrir avec la même adresse pendant 12 mois au plus après la suspension. Pour la lever avant : `dashu organisation lever-suspension <adresse>`. Un compte suspendu qui existe encore se réactive dans Réglages › Instance › Signalements. Changer de clé des notes rend ces empreintes sans effet.
 
 ### Annuaire « Mon école » (pilote)
+
+**L'app iPhone** est fermée à chaque école par défaut : `dashu organisation app <n°> on` l'ouvre, `off` la ferme et déconnecte tous ses téléphones (rouvrir n'en ranime aucun). L'app a ses propres jetons (`src/appli`, [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md)) : ils n'ouvrent ni l'API ni le connecteur Claude, qui restent refusés aux écoles.
 
 Les comptes d'une école se retrouvent dans « Mon école » (barre latérale, `/mon-ecole`) : prénom, nom, `@nom`, jamais l'adresse. Il est **fermé par défaut** : l'école signe l'avenant et les comptes existants sont prévenus 15 jours avant, puis `dashu organisation annuaire <n°> on` (et `off` pour le refermer ; fermé, `/mon-ecole` répond 404 et l'entrée disparaît). Chacun peut se retirer avec « Me montrer dans l'annuaire de mon école » (la case `trouvable`) ; la **photo** ne s'y montre que si la personne coche « Montrer ma photo dans l'annuaire de mon école » (décochée par défaut), sinon ses initiales. La page « Gérer l'école » (`/ecole`, l'administrateur) reste des nombres seulement ; l'administrateur figure dans l'annuaire comme un membre.
 
@@ -1837,6 +1840,115 @@ Ce qui reste lisible sans la clé, à dire franchement :
 - le chiffrement protège d'une copie de la base ou de ses sauvegardes seules (export, envoi hors site, erreur de manipulation), pas de qui a le disque du conteneur, ni de l'administrateur : **l'administrateur peut techniquement accéder aux notes** ; il s'engage à ne le faire que pour le support demandé ou une obligation légale.
 
 Retour à une version d'avant le chiffrement (`dashu.prev`, à la main) : elle refuse de démarrer, la base ayant une migration qu'elle ne connaît pas (0051). `dashu-update` qui échoue remet l'instantané d'avant la mise à jour avec l'ancien binaire : rien n'est perdu.
+
+### Sauvegarde hors site
+
+Les sauvegardes ci-dessus sont dans la même machine que Survol : un incendie, un vol ou une surtension emporte tout. [`dashu-horsite`](deploy/hote/dashu-horsite) en envoie chaque nuit une copie **chiffrée avant l'envoi** (restic) chez Scaleway, à Paris. Il tourne sur l'**hôte Proxmox**, pas dans le conteneur : dashu, exposé sur Internet, n'a ni la clé du stockage ni le mot de passe. `dashu-update` n'y touche jamais.
+
+| Quoi | Quand |
+| --- | --- |
+| Envoi de la dernière copie de la nuit (base, secret de session, `dashu.env`, `tunnel.env`, réglages du conteneur, fichiers envoyés), 2 Mio/s au plus, un seul passage à la fois | chaque nuit, 5 h UTC |
+| Rétention en jours réels : une par jour pendant 14 jours, une par semaine jusqu'à 28 ; puis 10 jours de versions effacées dans le seau | après chaque envoi |
+| Contrôle du dépôt et d'un dixième des données | chaque semaine |
+| Restauration d'essai : la base, la présence de tous ses fichiers, l'empreinte de 20 fichiers tirés au hasard | le 2 du mois |
+| Courriel si un envoi ou un essai échoue, si la dernière sauvegarde a plus de 36 heures, ou sans essai réussi depuis 40 jours | vérifié toutes les heures, redit une fois par jour |
+
+Le courriel part par le relais `SMTP_*` de `dashu.env`, depuis l'hôte : il part même si le conteneur est arrêté. **Si l'hôte entier est éteint ou sans Internet, aucune alerte ne part** : c'est Survol en panne qui le dira.
+
+**Durée réelle d'une donnée supprimée** : 28 jours, puis 10 dans les versions effacées, puis le passage quotidien de la purge chez Scaleway (compté 2 jours) : environ 40 jours, pour 45 promis. **La rétention ne tourne qu'avec un envoi : une panne de plus de 5 jours environ demande un ménage à la main** pour tenir la promesse. Réparer, lancer `systemctl start --no-block dashu-horsite` (il oublie ce qui a plus de 28 jours), puis, dans la console Scaleway, recréer la règle de purge avec 1 jour au lieu de 10 ; deux jours après, la remettre à 10. Si l'envoi ne peut pas repartir, la sauvegarde hors site est peut-être la seule copie : décider avant d'effacer.
+
+**À garder hors du homelab, dans l'app Mots de passe (iPhone et Mac)**, en deux fiches :
+1. « Survol, sauvegarde hors site » : le mot de passe du dépôt, le nom du seau, la clé d'accès et la clé secrète. **Sans ce mot de passe, la sauvegarde est illisible, pour tout le monde.**
+2. « Survol, clé des notes » : voir « Clé des notes ». Elle n'est **pas** dans la sauvegarde hors site, exprès : qui aurait le dépôt et son mot de passe ne pourrait pas lire les notes. Sans elle, les notes restaurées sont illisibles.
+
+#### Mise en place, écran par écran
+
+> **Ne pas installer avant l'heure.** L'étape 10 allume l'envoi de chaque nuit. La page Confidentialité en ligne promet des sauvegardes effacées en 30 jours et ne cite pas Scaleway : le premier envoi attend la publication du nouveau texte, **puis 15 jours de préavis**.
+
+Vérifié dans la documentation de Scaleway le 22 décembre 2026 ; les boutons sont cités en anglais.
+
+1. **Compte** : le créer sur `console.scaleway.com`, activer la double authentification.
+2. **Seau** : **Object Storage** › **Create bucket**. Région **Paris** ; un nom en minuscules, chiffres et tirets ; **Private** ; cocher **Enable bucket versioning** (pas **Enable object lock**). Un nouveau compte peut cocher **Activate 90-day free trial** (750 Go pendant 90 jours, puis facturation normale). L'estimateur de la page donne le prix du jour ; **Create bucket**.
+3. **Purge des versions effacées** : le seau › **Lifecycle rules** › **Create Lifecycle rule**, sur tous les objets : supprimer les versions non courantes **10 jours** après, supprimer les marqueurs sans version, abandonner les envois incomplets après 3 jours. Ne **jamais** y faire expirer la version courante : la sauvegarde serait détruite.
+4. **Un compte de machine** : **IAM & API keys** › **Applications** › **Create application**, nommé `survol-horsite`.
+5. **Ses droits** : **Policies** › **Create policy**, principal : l'application. Une règle sur le projet du seau, avec quatre droits seulement : `ObjectStorageBucketsRead`, `ObjectStorageObjectsRead`, `ObjectStorageObjectsWrite`, `ObjectStorageObjectsDelete`.
+6. **Interdire d'effacer l'historique** : **Object Storage** › **Bucket policies** › **Create bucket policy**, le seau, **policy generator**. Laisser **Maintain access to bucket** coché (tes propres droits). Une déclaration pour l'application, ressources : le seau et `*`, actions : `s3:ListBucket`, `s3:GetBucketLocation`, `s3:GetBucketVersioning`, `s3:ListBucketMultipartUploads`, `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload`, `s3:ListMultipartUploadParts`. **Pas `s3:DeleteObjectVersion`** : c'est toute la protection. Une clé volée peut masquer des objets, pas détruire leurs versions, que tu peux remettre pendant 10 jours.
+7. **La clé** : **IAM & API keys** › **API keys** › **Generate API key**, porteur : l'application ; expiration **Never** (une clé expirée arrête les sauvegardes) ; Object Storage : **Yes**, le projet du seau. Copier les deux clés dans la fiche 1 : la secrète n'est montrée qu'une fois.
+8. **Mot de passe du dépôt** : dans l'app Mots de passe, en faire générer un d'au moins 20 caractères, sans espace, dans la fiche 1.
+9. **Vérifier la fiche 2** (clé des notes) : l'installation la demande et la compare.
+10. **Installer** : console de l'**hôte Proxmox**, en root. `C` est l'empreinte du commit relu, donnée avec la livraison :
+
+```bash
+curl -fsSL "https://raw.githubusercontent.com/moreauremi/dashu/$C/deploy/hote/installer-horsite.sh" | bash -s -- --commit "$C"
+```
+
+Il demande le seau, les deux clés, le mot de passe (deux fois), l'adresse des alertes, puis la clé des notes. Ce qui est secret ne s'affiche pas : coller, puis Entrée. Ne jamais coller ces valeurs ailleurs. Les réglages vont dans `/etc/dashu-horsite` (root seul). Mettre à jour : la même commande avec un autre commit relu, sans nouvelle question.
+
+#### Vérifier que ça marche
+
+Toujours sur l'hôte. Le premier envoi peut durer des heures (45 Go : environ 6 h) ; il continue console fermée.
+
+```bash
+systemctl start --no-block dashu-horsite
+```
+
+```bash
+journalctl -u dashu-horsite -n 5
+```
+
+Quand « Envoi hors site fait » s'affiche, l'essai de restauration (il doit dire « base saine »), puis un courriel d'essai :
+
+```bash
+dashu-horsite essai
+```
+
+```bash
+dashu-horsite courriel-essai
+```
+
+`dashu-horsite etat` donne le dernier envoi ; `dashu-horsite liste`, les sauvegardes. Si la clé des notes change, une alerte part jusqu'à `dashu-horsite cle`.
+
+#### Restaurer
+
+**À côté, sans toucher à dashu**, sur l'hôte. Le dossier doit être neuf ; il reçoit la base, les fichiers et la configuration **en clair** : l'effacer ensuite.
+
+```bash
+dashu-horsite restaurer /root/survol
+```
+
+Une sauvegarde plus ancienne : la même commande suivie de l'identifiant d'une ligne `base` de `dashu-horsite liste`.
+
+**Sur une machine neuve**, après un sinistre, avec les deux fiches :
+
+1. Installer Proxmox, puis la commande de l'étape 10 : elle ouvre le dépôt existant et, sans conteneur dashu, laisse les minuteries éteintes. Puis `dashu-horsite restaurer /root/survol`.
+2. Recréer le conteneur et installer dashu (« Déploiement », 1 et 2), nommé `dashu` ; l'ancien réglage est dans `/root/survol/configuration/conteneur.conf`.
+3. Sur l'hôte, copier la sauvegarde dans le conteneur :
+
+```bash
+CT=$(pct list | awk '$NF == "dashu" {print $1}'); cd /root/survol
+pct exec $CT -- mkdir -p /var/backups/dashu /var/backups/dashu-fichiers
+for f in dashu-*.db; do pct push $CT $f /var/backups/dashu/$f; done
+for d in fichiers-*; do tar --owner=dashu:0 --group=dashu:0 -cf - $d | pct exec $CT -- tar -C /var/backups/dashu-fichiers -xf -; done
+pct push $CT configuration/dashu.env /etc/dashu/dashu.env --user root --group dashu --perms 640
+[ ! -f configuration/tunnel.env ] || pct push $CT configuration/tunnel.env /etc/dashu/tunnel.env --perms 600
+[ ! -f configuration/secret ] || pct push $CT configuration/secret /var/lib/dashu/secret --user dashu --group dashu --perms 600
+```
+
+4. Dans le conteneur (`pct enter`), remettre la clé des notes, en saisie masquée (coller, puis Entrée), puis restaurer la base et ses fichiers :
+
+```bash
+mkdir -p -m 700 /var/backups/dashu-cle; read -rs CLE; (umask 077; printf '%s\n' "$CLE" > /var/backups/dashu-cle/cle-notes-secours); unset CLE
+```
+
+```bash
+dashu-restore "$(ls /var/backups/dashu | grep '^dashu-' | tail -1)"
+```
+
+5. Reconnecter Tailscale, vérifier Survol, relancer la commande de l'étape 10 (elle rallume les minuteries), effacer `/root/survol`, et refaire la suppression des comptes supprimés depuis la sauvegarde.
+
+**Si une clé volée a masqué des objets** (le dépôt ne s'ouvre plus) : supprimer la clé dans la console, puis, avec ton propre compte, supprimer les marqueurs de suppression du seau dans les 10 jours : les versions d'avant reviennent.
+
+Tests : `bash tests/deploy/horsite.sh` (il faut `restic`, `sqlite3`, `jq`, `shellcheck`), sans réseau : un dossier tient lieu de seau.
 
 ## Sécurité
 

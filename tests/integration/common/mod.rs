@@ -391,6 +391,7 @@ impl TestApp {
             messagerie: false,
             signalement: false,
             memoire: None,
+            app_ios: true,
             from_env,
         };
         tweak(&mut config);

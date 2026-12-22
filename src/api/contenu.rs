@@ -34,12 +34,18 @@ pub fn routes() -> Router<AppState> {
         .route("/notes/{id}/download.pdf", get(note_pdf))
         .route("/files", get(list_files))
         .route("/files/uploads", post(start_upload))
-        .route("/files/uploads/{id}", put(upload_chunk))
+        .route("/files/stockage", get(storage))
+        .route(
+            "/files/uploads/{id}",
+            put(upload_chunk).delete(abandon_upload),
+        )
         .route(
             "/files/{id}",
             get(get_file).patch(update_file).delete(delete_file),
         )
         .route("/files/{id}/download", get(download_file))
+        .route("/files/{id}/thumb", get(file_thumb))
+        .route("/files/{id}/preview", get(file_preview))
         .route("/files/{id}/shares", get(list_links).post(create_link))
         .route(
             "/files/{id}/shares/{link}",
@@ -173,7 +179,7 @@ pub(crate) async fn fetch_file(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiR
 #[derive(Deserialize, Default)]
 pub(crate) struct FileListQuery {
     pub(crate) space: Option<String>,
-    /// Seulement ce dossier (pas ses sous-dossiers).
+    /// Seulement ce dossier (pas ses sous-dossiers) ; `0` : la racine, sans dossier.
     pub(crate) folder: Option<i64>,
     pub(crate) tag: Option<String>,
     /// Recherche sur le nom (accents ignorés, début de mot).
@@ -185,7 +191,7 @@ pub(crate) struct FileListQuery {
 }
 
 /// `GET /api/v1/files?space=ecole&folder=12&tag=bts&q=vlan&temporary=false&limit=50`
-async fn list_files(
+pub(crate) async fn list_files(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<FileListQuery>, QueryRejection>,
@@ -216,7 +222,7 @@ pub(crate) async fn files_list(
                    AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
                   OR (?2 = 1 AND f.expires_at IS NOT NULL AND f.user_id = ?1))
              AND (?3 IS NULL OR f.space_id = ?3)
-             AND (?4 IS NULL OR f.folder_id = ?4)
+             AND (?4 IS NULL OR f.folder_id = ?4 OR (?4 = 0 AND f.folder_id IS NULL))
              AND (?5 IS NULL OR EXISTS (
                    SELECT 1 FROM file_tags ft JOIN tags t ON t.id = ft.tag_id
                    WHERE ft.file_id = f.id AND t.name = ?5))
@@ -244,7 +250,7 @@ pub(crate) async fn files_list(
 }
 
 /// `GET /api/v1/files/{id}` : les informations d'un fichier.
-async fn get_file(
+pub(crate) async fn get_file(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -254,7 +260,7 @@ async fn get_file(
 
 /// `GET /api/v1/files/{id}/download` : le contenu, en pièce jointe, comme
 /// sur le site (jamais affiché ni exécuté).
-async fn download_file(
+pub(crate) async fn download_file(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -262,6 +268,26 @@ async fn download_file(
     let config = state.config.files.as_ref().ok_or_else(files_disabled)?;
     let (name, size, key) = stored(&state.db, &user, id).await?;
     Ok(files::attachment_response(config, &name, size, &key).await?)
+}
+
+/// `GET /api/v1/files/{id}/thumb` : la vignette de la liste (JPEG), 404 s'il
+/// n'y en a pas (le fichier n'est pas une image, ou elle se prépare encore).
+pub(crate) async fn file_thumb(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    Ok(files::derived_image(&state, user.id, id, false).await?)
+}
+
+/// `GET /api/v1/files/{id}/preview` : le grand aperçu (JPEG) d'un HEIC, d'un
+/// PDF ou d'une vidéo ; 404 s'il n'y en a pas.
+pub(crate) async fn file_preview(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    Ok(files::derived_image(&state, user.id, id, true).await?)
 }
 
 fn files_disabled() -> ApiError {
@@ -344,7 +370,7 @@ pub(crate) async fn upload_place(
 /// `POST /api/v1/files/uploads` `{"name", "size", "space"?, "folder"?, "temporary"?}` :
 /// ouvre un envoi, comme le site. Le contenu part ensuite en morceaux de
 /// 50 Mo au plus par `PUT /api/v1/files/uploads/{upload}?offset=…`.
-async fn start_upload(
+pub(crate) async fn start_upload(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewUpload>, JsonRejection>,
@@ -367,15 +393,42 @@ async fn start_upload(
     ))
 }
 
+/// `GET /api/v1/files/stockage` : `{"used", "cap", "max_upload"}` en octets,
+/// comme la jauge du site (les fichiers de Temporaire n'y comptent pas).
+pub(crate) async fn storage(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let config = state.config.files.as_ref().ok_or_else(files_disabled)?;
+    let usage = files::quota::usage(&state.db, user.id, config.default_quota_bytes).await?;
+    Ok(Json(json!({
+        "used": usage.used,
+        "cap": usage.cap,
+        "max_upload": config.max_upload_bytes,
+    })))
+}
+
+/// `DELETE /api/v1/files/uploads/{upload}` : abandonne un envoi ouvert ; sa
+/// place réservée dans le quota est rendue tout de suite (204). 404 s'il
+/// n'existe pas ou n'est pas à ce compte.
+pub(crate) async fn abandon_upload(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    files::abandon_upload(&state, user.id, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[derive(Deserialize)]
-struct ChunkQuery {
+pub(crate) struct ChunkQuery {
     offset: u64,
 }
 
 /// `PUT /api/v1/files/uploads/{upload}?offset=…` : un morceau, dans l'ordre.
 /// 200 `{"received"}` tant qu'il en manque ; 201 avec le fichier au dernier ;
 /// 409 `{"received"}` si `offset` n'est pas le nombre d'octets déjà reçus.
-async fn upload_chunk(
+pub(crate) async fn upload_chunk(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -421,7 +474,7 @@ pub(crate) struct FileChanges {
 }
 
 /// `PATCH /api/v1/files/{id}` `{"name"?, "space"?, "folder"?, "keep"?, "add_tags"?, "remove_tags"?}`
-async fn update_file(
+pub(crate) async fn update_file(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -490,7 +543,7 @@ pub(crate) async fn file_update(
 
 /// `DELETE /api/v1/files/{id}` : dans la corbeille (un fichier de
 /// Temporaire, lui, est effacé, comme sur le site).
-async fn delete_file(
+pub(crate) async fn delete_file(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -636,7 +689,7 @@ pub(crate) struct FolderListQuery {
 
 /// `GET /api/v1/folders?space=ecole` : l'arborescence (chaque dossier avec
 /// son parent ; cinq niveaux de dossiers au plus sous l'espace).
-async fn list_folders(
+pub(crate) async fn list_folders(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<FolderListQuery>, QueryRejection>,
@@ -687,7 +740,7 @@ pub(crate) struct NewFolder {
 }
 
 /// `POST /api/v1/folders` `{"name", "space"?, "parent"?}`
-async fn create_folder(
+pub(crate) async fn create_folder(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewFolder>, JsonRejection>,
@@ -732,7 +785,7 @@ pub(crate) struct FolderChanges {
 
 /// `PATCH /api/v1/folders/{id}` `{"name"?, "space"?, "parent"?}` : renomme,
 /// ou déplace avec tout son contenu.
-async fn update_folder(
+pub(crate) async fn update_folder(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -782,7 +835,7 @@ pub(crate) async fn folder_update(
 }
 
 /// `DELETE /api/v1/folders/{id}` : dans la corbeille, avec tout son contenu.
-async fn delete_folder(
+pub(crate) async fn delete_folder(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -822,7 +875,7 @@ pub(crate) struct TrashOut {
 }
 
 /// `GET /api/v1/trash` : ce que le compte voit dans la corbeille.
-async fn list_trash(
+pub(crate) async fn list_trash(
     user: ApiUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<Vec<TrashOut>>> {
@@ -847,7 +900,7 @@ pub(crate) async fn trash_list(db: &SqlitePool, user: &ApiUser) -> ApiResult<Vec
 }
 
 /// `POST /api/v1/trash/{kind}/{id}/restore` : remet l'élément à sa place.
-async fn restore(
+pub(crate) async fn restore(
     user: ApiUser,
     State(state): State<AppState>,
     Path((kind, id)): Path<(String, i64)>,

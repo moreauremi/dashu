@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Les écrans qu'on ouvre depuis Plus, par `NavigationLink(value:)` : un seul `navigationDestination`, dans `EcranPlus`.
 enum DestinationReglages: Hashable {
-    case reglages, compte, espaces, barre, licences, suppression
+    case reglages, compte, espaces, barre, rappels, licences, suppression
     /// La couleur d'un espace, par son slug.
     case couleur(String)
 }
@@ -25,16 +25,11 @@ struct LigneExterne: View {
     var body: some View {
         Link(destination: adresse) {
             HStack(spacing: 12) {
+                // Un `Label`, comme les lignes voisines : la liste aligne les icônes et les titres.
                 if let symbole {
-                    Image(systemName: symbole)
-                        .foregroundStyle(Jeton.texte)
-                        .accessibilityHidden(true)
-                }
-                VStack(alignment: .leading) {
-                    Text(titre).foregroundStyle(Jeton.texte)
-                    if let detail {
-                        Text(detail).font(.subheadline).foregroundStyle(Jeton.texte2)
-                    }
+                    Label { textes } icon: { Image(systemName: symbole).foregroundStyle(Jeton.texte) }
+                } else {
+                    textes
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right")
@@ -45,6 +40,15 @@ struct LigneExterne: View {
             .contentShape(Rectangle())
         }
         .accessibilityHint("S’ouvre dans \(ouvre)")
+    }
+
+    private var textes: some View {
+        VStack(alignment: .leading) {
+            Text(titre).foregroundStyle(Jeton.texte)
+            if let detail {
+                Text(detail).font(.subheadline).foregroundStyle(Jeton.texte2)
+            }
+        }
     }
 }
 

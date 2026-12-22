@@ -1,4 +1,4 @@
-//! La messagerie (src/messagerie, migration 0068 ; SPEC, « Messagerie »).
+//! La messagerie (src/messagerie, migration 0070 ; SPEC, « Messagerie »).
 //! Tout passe par les routes du site ; l'app a les mêmes fonctions.
 
 use std::net::SocketAddr;
@@ -551,6 +551,8 @@ async fn le_premier_message_demande_l_annuaire_ou_un_espace_commun() {
         aline.post_json(&chemin, &ecrire).await.status,
         StatusCode::NOT_FOUND
     );
+    // Un compte a ses espaces à sa première connexion.
+    app.logged_in(A2).await;
     app.share_space(A1, "ecole", A2).await;
     let c = a_deux(&app, &mut aline, A2).await;
     dire(&mut aline, c, "projet").await;
@@ -1258,6 +1260,75 @@ async fn lu_s_arrete_au_blocage_et_ne_depasse_pas_le_dernier_message() {
     assert!(evenement(&mut ws, "read").await.is_null());
     assert!(lu_par(&app, &mut aline, c, A2).await.is_null());
     assert!(lu_par(&app, &mut bruno, c, A1).await.is_null());
+}
+
+/// L'app iPhone : mêmes fonctions, et un canal qui tient au téléphone connecté,
+/// pas à une session du site.
+#[tokio::test]
+async fn l_app_d_un_compte_d_ecole_lit_ecrit_et_se_coupe() {
+    let app = ecoles().await;
+    let ecole: i64 = sqlx::query_scalar("SELECT organisation_id FROM users WHERE email = ?")
+        .bind(A1)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    dashu::appli::regler(&app.state.db, ecole, true)
+        .await
+        .unwrap();
+    let (acces, _) = crate::app_connexion::telephone(&app, A1).await;
+    let mut bruno = ouvrir(&app, A2).await;
+    let c = a_deux(&app, &mut bruno, A1).await;
+    dire(&mut bruno, c, "du site").await;
+    const APP: &str = "/api/app/v1/messaging";
+    let envoi = json!({ "text": "de l'iPhone", "key": "telephone-1" });
+    let (statut, recu) = app
+        .api(
+            Method::POST,
+            &format!("{APP}/conversations/{c}/messages"),
+            Some(envoi),
+            Some(&acces),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::OK, "{recu}");
+    assert_eq!(
+        textes(&lire(&mut bruno, c).await),
+        ["du site", "de l'iPhone"]
+    );
+
+    let addr = app.serve().await;
+    let connecter = async || {
+        let mut requete = format!("ws://{addr}{APP}/live")
+            .into_client_request()
+            .unwrap();
+        requete
+            .headers_mut()
+            .insert("authorization", format!("Bearer {acces}").parse().unwrap());
+        tokio_tungstenite::connect_async(requete).await
+    };
+    let (mut ws, _) = connecter().await.expect("canal de l'app");
+    assert_eq!(evenement(&mut ws, "ready").await["type"], "ready");
+    dire(&mut bruno, c, "en direct").await;
+    assert_eq!(
+        evenement(&mut ws, "message").await["message"]["text"],
+        "en direct"
+    );
+
+    // Revérifié au signe de vie : bon tant que le téléphone est connecté.
+    let (user, autre) = (app.user_id(A1).await, app.user_id(A2).await);
+    let autorisation: i64 =
+        sqlx::query_scalar("SELECT id FROM app_autorisations WHERE user_id = ?")
+            .bind(user)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    let preuve = Preuve::App(autorisation);
+    assert!(preuve.valable(&app.state, user).await);
+    assert!(!preuve.valable(&app.state, autre).await);
+    dashu::appli::regler(&app.state.db, ecole, false)
+        .await
+        .unwrap();
+    assert!(!preuve.valable(&app.state, user).await);
+    assert!(connecter().await.is_err());
 }
 
 #[tokio::test]

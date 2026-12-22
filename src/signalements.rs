@@ -819,7 +819,8 @@ pub(crate) struct Suivi {
 }
 
 pub(crate) async fn mes_signalements(db: &SqlitePool, moi: i64) -> AppResult<Vec<Suivi>> {
-    let lignes: Vec<(i64, i64, String, String, bool, bool, bool, bool)> = sqlx::query_as(
+    type Ligne = (i64, i64, String, String, bool, bool, bool, bool);
+    let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT s.id, s.created_at, s.libelle, s.motif, s.referent = 1, s.traite_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM signalement_decisions d
                          WHERE d.signalement_id = s.id AND d.action != 'ecole'),
@@ -922,7 +923,8 @@ pub async fn transmis(
     organisation: i64,
     lecteur: i64,
 ) -> AppResult<Vec<Transmis>> {
-    let lignes: Vec<(i64, i64, String, bool, bool, i64, bool, Option<String>)> = sqlx::query_as(
+    type Ligne = (i64, i64, String, bool, bool, i64, bool, Option<String>);
+    let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT s.id, s.ecole_prevenue_at, s.motif, s.traite_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM signalement_decisions d
                          WHERE d.signalement_id = s.id AND d.action != 'ecole'),
@@ -1234,6 +1236,10 @@ async fn appliquer(
             .rows_affected();
             if fait == 0 {
                 return Ok(Err("Ce compte ne peut pas être suspendu, ou l'est déjà."));
+            }
+            // Les téléphones du compte : leur ligne disparaît, la réactivation n'en ressuscite aucun.
+            if let Some(vise) = vise {
+                crate::appli::jetons::retirer_tout(&mut *db.acquire().await?, vise).await?;
             }
         }
         _ => return Err(AppError::NotFound),

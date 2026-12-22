@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		A0A0A0A0A0A0A0A0A0A00020 /* SurvolKit in Frameworks */ = {isa = PBXBuildFile; productRef = A0A0A0A0A0A0A0A0A0A0001F /* SurvolKit */; };
+		A0A0A0A0A0A0A0A0A0A0004B /* SurvolKit in Frameworks */ = {isa = PBXBuildFile; productRef = A0A0A0A0A0A0A0A0A0A0004A /* SurvolKit */; };
+		A0A0A0A0A0A0A0A0A0A0004C /* SurvolWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A0A0A0A0A0A0A0A0A0A00040 /* SurvolWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,7 +27,28 @@
 			remoteGlobalIDString = A0A0A0A0A0A0A0A0A0A0000A;
 			remoteInfo = Survol;
 		};
+		A0A0A0A0A0A0A0A0A0A0004D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A0A0A0A0A0A0A0A0A0A00001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A0A0A0A0A0A0A0A0A0A00045;
+			remoteInfo = SurvolWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A0A0A0A0A0A0A0A0A0A00049 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A0A0A0A0A0A0A0A0A0A0004C /* SurvolWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A0A0A0A0A0A0A0A0A0A0000D /* Survol.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Survol.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -33,11 +56,28 @@
 		A0A0A0A0A0A0A0A0A0A0000F /* SurvolUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SurvolUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A0A0A0A0A0A0A0A0A0A00013 /* Survol.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Survol.xcconfig; sourceTree = "<group>"; };
 		A0A0A0A0A0A0A0A0A0A00014 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A0A0A0A0A0A0A0A0A0A00040 /* SurvolWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SurvolWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A0A0A0A0A0A0A0A0A0A00042 /* Groupe.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Groupe.entitlements; sourceTree = "<group>"; };
+		A0A0A0A0A0A0A0A0A0A00043 /* Widget-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Widget-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A0A0A0A0A0A0A0A0A0A00044 /* Exceptions for "Survol" folder in "SurvolWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Commun/CouleurEspace.swift,
+				Systeme/GroupeApps.swift,
+			);
+			target = A0A0A0A0A0A0A0A0A0A00045 /* SurvolWidget */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		A0A0A0A0A0A0A0A0A0A00010 /* Survol */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A0A0A0A0A0A0A0A0A0A00044 /* Exceptions for "Survol" folder in "SurvolWidget" target */,
+			);
 			path = Survol;
 			sourceTree = "<group>";
 		};
@@ -49,6 +89,11 @@
 		A0A0A0A0A0A0A0A0A0A00012 /* SurvolUITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = SurvolUITests;
+			sourceTree = "<group>";
+		};
+		A0A0A0A0A0A0A0A0A0A00041 /* SurvolWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = SurvolWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -76,6 +121,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A0A0A0A0A0A0A0A0A0A00047 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A0A0A0A0A0A0A0A0A0A0004B /* SurvolKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -85,6 +138,7 @@
 				A0A0A0A0A0A0A0A0A0A00004 /* Config */,
 				A0A0A0A0A0A0A0A0A0A00010 /* Survol */,
 				A0A0A0A0A0A0A0A0A0A00011 /* SurvolTests */,
+				A0A0A0A0A0A0A0A0A0A00041 /* SurvolWidget */,
 				A0A0A0A0A0A0A0A0A0A00012 /* SurvolUITests */,
 				A0A0A0A0A0A0A0A0A0A00003 /* Products */,
 			);
@@ -95,6 +149,8 @@
 			children = (
 				A0A0A0A0A0A0A0A0A0A00013 /* Survol.xcconfig */,
 				A0A0A0A0A0A0A0A0A0A00014 /* Info.plist */,
+				A0A0A0A0A0A0A0A0A0A00042 /* Groupe.entitlements */,
+				A0A0A0A0A0A0A0A0A0A00043 /* Widget-Info.plist */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -105,6 +161,7 @@
 				A0A0A0A0A0A0A0A0A0A0000D /* Survol.app */,
 				A0A0A0A0A0A0A0A0A0A0000E /* SurvolTests.xctest */,
 				A0A0A0A0A0A0A0A0A0A0000F /* SurvolUITests.xctest */,
+				A0A0A0A0A0A0A0A0A0A00040 /* SurvolWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -119,10 +176,12 @@
 				A0A0A0A0A0A0A0A0A0A00015 /* Sources */,
 				A0A0A0A0A0A0A0A0A0A00016 /* Frameworks */,
 				A0A0A0A0A0A0A0A0A0A00017 /* Resources */,
+				A0A0A0A0A0A0A0A0A0A00049 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A0A0A0A0A0A0A0A0A0A0004E /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A0A0A0A0A0A0A0A0A0A00010 /* Survol */,
@@ -181,6 +240,29 @@
 			productReference = A0A0A0A0A0A0A0A0A0A0000F /* SurvolUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		A0A0A0A0A0A0A0A0A0A00045 /* SurvolWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A0A0A0A0A0A0A0A0A0A0004F /* Build configuration list for PBXNativeTarget "SurvolWidget" */;
+			buildPhases = (
+				A0A0A0A0A0A0A0A0A0A00046 /* Sources */,
+				A0A0A0A0A0A0A0A0A0A00047 /* Frameworks */,
+				A0A0A0A0A0A0A0A0A0A00048 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A0A0A0A0A0A0A0A0A0A00041 /* SurvolWidget */,
+			);
+			name = SurvolWidget;
+			packageProductDependencies = (
+				A0A0A0A0A0A0A0A0A0A0004A /* SurvolKit */,
+			);
+			productName = SurvolWidget;
+			productReference = A0A0A0A0A0A0A0A0A0A00040 /* SurvolWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -192,6 +274,9 @@
 				LastUpgradeCheck = 2700;
 				TargetAttributes = {
 					A0A0A0A0A0A0A0A0A0A0000A = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					A0A0A0A0A0A0A0A0A0A00045 = {
 						CreatedOnToolsVersion = 27.0;
 					};
 					A0A0A0A0A0A0A0A0A0A0000B = {
@@ -222,6 +307,7 @@
 			projectRoot = "";
 			targets = (
 				A0A0A0A0A0A0A0A0A0A0000A /* Survol */,
+				A0A0A0A0A0A0A0A0A0A00045 /* SurvolWidget */,
 				A0A0A0A0A0A0A0A0A0A0000B /* SurvolTests */,
 				A0A0A0A0A0A0A0A0A0A0000C /* SurvolUITests */,
 			);
@@ -244,6 +330,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A0A0A0A0A0A0A0A0A0A0001D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A0A0A0A0A0A0A0A0A0A00048 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -274,6 +367,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A0A0A0A0A0A0A0A0A0A00046 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -286,6 +386,11 @@
 			isa = PBXTargetDependency;
 			target = A0A0A0A0A0A0A0A0A0A0000A /* Survol */;
 			targetProxy = A0A0A0A0A0A0A0A0A0A00022 /* PBXContainerItemProxy */;
+		};
+		A0A0A0A0A0A0A0A0A0A0004E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A0A0A0A0A0A0A0A0A0A00045 /* SurvolWidget */;
+			targetProxy = A0A0A0A0A0A0A0A0A0A0004D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -340,14 +445,15 @@
 		A0A0A0A0A0A0A0A0A0A0002E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(SURVOL_DROITS)";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Survol;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1.0;
@@ -360,14 +466,15 @@
 		A0A0A0A0A0A0A0A0A0A0002F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(SURVOL_DROITS)";
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Survol;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1.0;
@@ -431,6 +538,42 @@
 			};
 			name = Release;
 		};
+		A0A0A0A0A0A0A0A0A0A00050 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(SURVOL_DROITS)";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Widget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Survol;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SURVOL_BUNDLE_ID).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		A0A0A0A0A0A0A0A0A0A00051 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = "$(SURVOL_DROITS)";
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Widget-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Survol;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(SURVOL_BUNDLE_ID).widget";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -470,6 +613,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		A0A0A0A0A0A0A0A0A0A0004F /* Build configuration list for PBXNativeTarget "SurvolWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A0A0A0A0A0A0A0A0A0A00050 /* Debug */,
+				A0A0A0A0A0A0A0A0A0A00051 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -481,6 +633,10 @@
 
 /* Begin XCSwiftPackageProductDependency section */
 		A0A0A0A0A0A0A0A0A0A0001F /* SurvolKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SurvolKit;
+		};
+		A0A0A0A0A0A0A0A0A0A0004A /* SurvolKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SurvolKit;
 		};

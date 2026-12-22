@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", title, body_md, space_id, pinned AS \"pinned!: bool\", created_at, updated_at\n           FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "query": "SELECT id AS \"id!\", title, body_md, space_id, pinned AS \"pinned!: bool\", created_at, updated_at,\n                  folder_id, revision AS \"revision!: i64\"\n           FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
   "describe": {
     "columns": [
       {
@@ -37,6 +37,16 @@
         "name": "updated_at",
         "ordinal": 6,
         "type_info": "Integer"
+      },
+      {
+        "name": "folder_id",
+        "ordinal": 7,
+        "type_info": "Integer"
+      },
+      {
+        "name": "revision!: i64",
+        "ordinal": 8,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -49,8 +59,10 @@
       false,
       false,
       false,
+      false,
+      true,
       false
     ]
   },
-  "hash": "f49b7a9ab3dcf9306112c6efa0035a729d8227648295607fdc507e9b57795a99"
+  "hash": "7b3ed707822a5aad6c755c952f1a3bf9d1375dab0edd18d4f1701c6276f0de76"
 }

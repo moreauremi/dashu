@@ -110,6 +110,7 @@ async fn run(
         signalement: false,
         // La mémoire de Claude non plus : pas de service.
         memoire: None,
+        app_ios: false,
         from_env: FromEnv {
             base_url: true,
             google: true,

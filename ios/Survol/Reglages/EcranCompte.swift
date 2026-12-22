@@ -36,17 +36,17 @@ struct EcranCompte: View {
                     Label("Supprimer mon compte", systemImage: "trash").foregroundStyle(Jeton.danger)
                 }
             } header: {
-                Text("Tes données")
+                EnTete(titre: "Tes données")
             } footer: {
                 Text("L’archive se télécharge depuis Safari, sur le site de Survol.")
             }
-            Section("Confidentialité") {
+            Section(entete: "Confidentialité") {
                 LigneExterne(titre: "Politique de confidentialité", adresse: PagesDuSite.url("/confidentialite", serveur: session.serveur))
                 LigneExterne(titre: "Conditions d’utilisation", adresse: PagesDuSite.url("/cgu", serveur: session.serveur))
                 LigneExterne(titre: "Mentions légales", adresse: PagesDuSite.url("/mentions-legales", serveur: session.serveur))
                 NavigationLink("Licences des composants", value: DestinationReglages.licences)
             }
-            Section("À propos") {
+            Section(entete: "À propos") {
                 LabeledContent("Version", value: Self.version)
                 LigneExterne(titre: "Contacter le support", detail: "support@survol.dev", adresse: Self.support, ouvre: "Mail")
             }
@@ -107,7 +107,7 @@ struct EcranLicences: View {
                     .accessibilityElement(children: .combine)
                 }
             } header: {
-                Text("Éditeur de notes")
+                EnTete(titre: "Éditeur de notes")
             } footer: {
                 Text("Survol n’embarque aucune bibliothèque tierce. L’éditeur de notes, la page que Survol affiche dans l’app, utilise ces composants libres.")
             }

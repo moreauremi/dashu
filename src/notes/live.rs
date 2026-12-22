@@ -32,10 +32,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tokio::sync::mpsc;
+use tower_sessions::Session;
 use tower_sessions::session::Id;
 
 use super::{TITLE_MAX_CHARS, normalize_newlines};
 use crate::AppState;
+use crate::appli;
 use crate::auth::session::{self, Ctx};
 use crate::time;
 use crate::web::{AppError, AppResult};
@@ -411,11 +413,19 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
     .transpose()
 }
 
-/// La session qui a ouvert le canal vaut-elle toujours ? À la fusion de S1, la
-/// session de l'éditeur de l'app s'ajoute ici (`|| appli::editeur::compte_app`,
-/// même compte), jamais dans `vaut_encore`, que la messagerie partage.
+/// La session qui a ouvert le canal vaut-elle toujours ? Une session du site,
+/// ou celle de l'éditeur de l'app iPhone : celle-ci ne se lit qu'ici, jamais
+/// dans `vaut_encore`, que la messagerie partage (elle est limitée à une note).
 async fn session_ouverte(state: &AppState, who: &Who) -> bool {
-    session::vaut_encore(state, who.session, who.user_id).await
+    if session::vaut_encore(state, who.session, who.user_id).await {
+        return true;
+    }
+    let store = Arc::new(crate::db::session_store(&state.db));
+    let session = Session::new(who.session, store, None);
+    matches!(
+        appli::editeur::compte_app(state, &session).await,
+        Ok(Some((compte, _))) if compte.user.id == who.user_id && !compte.a_lier
+    )
 }
 
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou
@@ -448,10 +458,14 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
     if socket.send(Message::Text(init)).await.is_ok() {
         let mut heartbeat = tokio::time::interval(HEARTBEAT);
         heartbeat.tick().await;
+        // Un iPhone entré dans un tunnel ne ferme rien : sans signe de vie entre
+        // deux battements, son avatar resterait sur la note plusieurs minutes.
+        let mut alive = true;
         loop {
             tokio::select! {
                 incoming = socket.recv() => {
                     let Some(Ok(message)) = incoming else { break };
+                    alive = true;
                     match message {
                         Message::Text(body) => {
                             let flow = handle(&state, note, conn, &who, body.as_str()).await;
@@ -476,6 +490,9 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                     }
                 }
                 _ = heartbeat.tick() => {
+                    if !std::mem::replace(&mut alive, false) {
+                        break;
+                    }
                     // Sans message : la page se reconnecte si elle a une autre
                     // session valable, et retrouve la note où elle en était.
                     if !session_ouverte(&state, &who).await {
@@ -638,6 +655,15 @@ async fn save(
             return Flow::Continue;
         }
         if doc == room.saved_md && title == room.saved_title {
+            // Rien à écrire (un mot tapé puis effacé), mais l'éditeur attend sa
+            // réponse : sans elle, il reste sur « Enregistrement… ».
+            room.send_all(&json!({
+                "type": "saved",
+                "version": version,
+                "revision": room.revision,
+                "title": title,
+                "at": time::hm(time::now()),
+            }));
             return Flow::Continue;
         }
         room.revision
@@ -672,11 +698,12 @@ async fn save(
             if let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) {
                 room.revision = revision;
                 room.saved_md = doc;
-                room.saved_title = title;
+                room.saved_title.clone_from(&title);
                 room.send_all(&json!({
                     "type": "saved",
                     "version": version,
                     "revision": revision,
+                    "title": title,
                     "at": time::hm(now),
                 }));
             }

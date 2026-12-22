@@ -28,13 +28,13 @@ struct EcranEspaces: View {
                     .accessibilityAddTraits(espace.slug == espaces.slug ? .isSelected : [])
                 }
             } header: {
-                Text("Espace actif")
+                EnTete(titre: "Espace actif")
             } footer: {
                 Text("C’est l’espace que montrent Tâches, Agenda et Notes.")
             }
             let miens = espaces.ouverts.filter(\.mine)
             if !miens.isEmpty {
-                Section("Couleur") {
+                Section(entete: "Couleur") {
                     ForEach(miens) { espace in
                         NavigationLink(value: DestinationReglages.couleur(espace.slug)) {
                             HStack(spacing: 12) {

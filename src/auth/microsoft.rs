@@ -794,7 +794,7 @@ pub async fn retour(
         ));
     }
     let now = crate::time::now();
-    if crate::empreintes::refusee(&mut state.db.acquire().await?, &identite.email, now).await? {
+    if crate::empreintes::refusee(&mut *state.db.acquire().await?, &identite.email, now).await? {
         return Ok(message(
             StatusCode::OK,
             crate::empreintes::TITRE,
@@ -870,6 +870,9 @@ async fn lier(
         Ok(done) if done.rows_affected() == 1 => {
             session.insert(PAR_MICROSOFT, true).await?;
             tracing::info!("compte Microsoft lié");
+            if let Some(app) = crate::appli::connexion::suite(session).await? {
+                return Ok(see_other(app));
+            }
             set_flash(session, "ok", "Compte Microsoft lié").await?;
         }
         Ok(_) => {
@@ -995,7 +998,7 @@ pub async fn creer(
     // La page « Créer ton compte » a pu s'ouvrir avant la suppression. Lu
     // hors de la transaction : une lecture avant sa première écriture la
     // ferait échouer (« database is locked ») quand toute une classe s'inscrit.
-    if crate::empreintes::refusee(&mut state.db.acquire().await?, email, now).await? {
+    if crate::empreintes::refusee(&mut *state.db.acquire().await?, email, now).await? {
         return Ok(message(
             StatusCode::OK,
             crate::empreintes::TITRE,

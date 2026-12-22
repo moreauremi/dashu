@@ -1,0 +1,9 @@
+[Unit]
+Description=Alerte si la sauvegarde hors site de Survol manque
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/dashu-horsite surveiller
+UMask=0077

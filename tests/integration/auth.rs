@@ -1,6 +1,6 @@
 //! Connexion, sessions, CSRF, anti-bruteforce, espaces.
 
-use crate::common::{ALICE, BOB, PASSWORD, TestApp};
+use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp};
 use axum::http::StatusCode;
 
 const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
@@ -37,6 +37,8 @@ async fn la_page_cgu_est_publique() {
             .body
             .contains("Revendre, louer ou prêter l'accès à ton compte.")
     );
+    // Page ouverte par l'app iPhone : aucun abonnement (règle 3.1.1 d'Apple).
+    assert!(!response.body.to_lowercase().contains("abonnement"));
     assert!(
         app.client()
             .get("/login")
@@ -285,6 +287,44 @@ async fn deconnexion() {
     let mut replay = app.client();
     replay.set_session_cookie(&cookie);
     assert_eq!(replay.get("/").await.status, StatusCode::SEE_OTHER);
+}
+
+async fn demander(client: &mut Client, jeton: &str) -> StatusCode {
+    client.csrf = Some(jeton.into());
+    client.get_fragment("/session").await.status
+}
+
+/// `GET /session` (app.js, page revue par « précédent ») : oui pour la page de
+/// la session en cours, et pour elle seule.
+#[tokio::test]
+async fn session_ne_reconnait_que_la_page_de_la_session_en_cours() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    alice.get("/").await;
+    let page_d_alice = alice.csrf.clone().expect("jeton de la page");
+    assert_eq!(
+        demander(&mut alice, &page_d_alice).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(demander(&mut alice, "").await, StatusCode::UNAUTHORIZED);
+
+    // La page d'Alice, revue pendant la session de Bob.
+    let mut bob = app.logged_in(BOB).await;
+    assert_eq!(
+        demander(&mut bob, &page_d_alice).await,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Session coupée d'un autre appareil : le cookie est toujours là.
+    sqlx::query("UPDATE users SET session_epoch = session_epoch + 1 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        demander(&mut alice, &page_d_alice).await,
+        StatusCode::UNAUTHORIZED
+    );
 }
 
 #[tokio::test]

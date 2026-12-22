@@ -6,15 +6,17 @@
 //!   * éteinte (`MESSAGERIE_ACTIVE`), hors d'une école ou hors d'une
 //!     conversation : 404, comme une adresse inconnue ;
 //!   * l'école vient du compte relu en base, jamais de la requête ; les
-//!     déclencheurs de 0068 refusent tout croisement et tout message en
+//!     déclencheurs de 0070 refusent tout croisement et tout message en
 //!     tête-à-tête entre deux comptes bloqués ;
 //!   * un refus ne dit jamais « cette personne t'a bloqué ».
 
 pub mod live;
 
 use askama::Template;
+use axum::Router;
 use axum::extract::{Path, State};
 use axum::response::Response;
+use axum::routing::{delete, get, patch, post, put};
 use serde::Serialize;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -61,7 +63,7 @@ fn refus(message: &str) -> AppError {
     AppError::BadRequest(message.into())
 }
 
-/// Un refus des déclencheurs de 0068 devient `message` ; le reste, une panne.
+/// Un refus des déclencheurs de 0070 devient `message` ; le reste, une panne.
 fn refus_ou_panne(error: sqlx::Error, message: &str) -> AppError {
     if refus_de_la_base(&error) {
         refus(message)
@@ -1384,7 +1386,7 @@ async fn sortir(state: &AppState, id: i64, user: i64, quoi: &str) -> AppResult<(
     state
         .messages
         .envoyer(user, &json!({ "type": "conversation", "conversation": id }));
-    // Dernière personne partie : le groupe n'existe plus (0068).
+    // Dernière personne partie : le groupe n'existe plus (0070).
     if let Ok(message) = un_message(&state.db, id, depart).await {
         diffuser_message(state, &message).await?;
         diffuser_changement(state, id).await?;
@@ -1624,6 +1626,32 @@ pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
 // ---------------------------------------------------------------------
 // La page
 // ---------------------------------------------------------------------
+
+/// Les routes du site. Celles de l'app s'écrivent une à une dans
+/// `appli::router` : son garde et son inventaire l'exigent. Ici et non dans
+/// `src/api`, dont chaque route est servie sous `/api/v1`.
+pub fn routes() -> Router<AppState> {
+    use crate::api::messagerie::{
+        answer, create_group, edit, erase, invite, leave, list, mark_read, mute, open, people,
+        react, read, remove, rename, send, set_settings, settings, socket,
+    };
+    Router::new()
+        .route("/conversations", get(list::<Ctx>).post(open::<Ctx>))
+        .route("/groups", post(create_group::<Ctx>))
+        .route("/conversations/{id}", get(read::<Ctx>).patch(rename::<Ctx>))
+        .route("/conversations/{id}/messages", post(send::<Ctx>))
+        .route("/conversations/{id}/read", post(mark_read::<Ctx>))
+        .route("/conversations/{id}/mute", post(mute::<Ctx>))
+        .route("/conversations/{id}/answer", post(answer::<Ctx>))
+        .route("/conversations/{id}/leave", post(leave::<Ctx>))
+        .route("/conversations/{id}/members", post(invite::<Ctx>))
+        .route("/conversations/{id}/members/{user}", delete(remove::<Ctx>))
+        .route("/messages/{id}", patch(edit::<Ctx>).delete(erase::<Ctx>))
+        .route("/messages/{id}/reaction", put(react::<Ctx>))
+        .route("/people", get(people::<Ctx>))
+        .route("/settings", get(settings::<Ctx>).put(set_settings::<Ctx>))
+        .route("/live", get(socket::<Ctx>))
+}
 
 #[derive(Template)]
 #[template(path = "messages/page.html")]

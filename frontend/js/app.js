@@ -18,6 +18,46 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
+  // --------------------------------------- Page revue par « précédent »
+
+  // Safari garde la page quittée telle quelle et la remontre sans rien
+  // demander, même après une déconnexion. Elle part donc cachée (.gelee,
+  // app.css) et ne se montre au retour que si le serveur reconnaît encore sa
+  // session, d'après le jeton CSRF de la page (GET /session). Sinon, ou sans
+  // réseau, on la recharge : la connexion, le compte du moment, ou « Pas de
+  // connexion ».
+  const racine = document.documentElement.classList;
+  const jetonDePage = () => !$(".demo-banner") && $('form[action="/logout"] [name="_csrf"]')?.value;
+  let verification = 0;
+
+  async function verifierSession() {
+    const numero = ++verification;
+    let ouverte = false;
+    try {
+      const reponse = await fetch("/session", {
+        headers: { "HX-Request": "true", "X-CSRF-Token": jetonDePage() },
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      });
+      ouverte = reponse.status === 204;
+    } catch {}
+    // Une page quittée puis revue entre-temps a sa propre vérification.
+    if (numero !== verification) return;
+    racine.toggle("gelee", !ouverte);
+    if (!ouverte) location.reload();
+  }
+
+  addEventListener("pagehide", () => jetonDePage() && racine.add("gelee"));
+  addEventListener("pageshow", (event) => {
+    if (!event.persisted || !jetonDePage()) return;
+    racine.add("gelee");
+    verifierSession();
+  });
+  // Page relue du cache HTTP : après une déconnexion, `Vary: Cookie` l'écarte
+  // déjà (src/web/headers.rs) ; reste la session expirée ou coupée d'ailleurs.
+  if (performance.getEntriesByType("navigation")[0]?.type === "back_forward" && jetonDePage())
+    verifierSession();
+
   // ---------------------------------------------------------------- Heure
 
   const parisTime = new Intl.DateTimeFormat("fr-FR", {
@@ -60,6 +100,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
 
   function onPage() {
     const app = $("#app");
+    if (location.pathname === "/login") oublierLeCompte();
 
     // Le thème choisi est porté par #app (remplacé à chaque navigation) ; on
     // le recopie sur <html>, que htmx ne touche pas.
@@ -1224,6 +1265,15 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       const list = history().filter((l) => l !== line);
       list.push(line);
       localStorage.setItem(HISTORY, JSON.stringify(list.slice(-50)));
+    } catch {}
+  }
+
+  /** Sur la page de connexion : le compte suivant ne voit ni les commandes ni
+   *  les pages parcourues par le précédent. */
+  function oublierLeCompte() {
+    try {
+      localStorage.removeItem(HISTORY);
+      sessionStorage.clear();
     } catch {}
   }
 

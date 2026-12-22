@@ -133,7 +133,7 @@ pub(crate) fn pkce_matches(verifier: &str, challenge: &str) -> bool {
 }
 
 /// Un défi PKCE bien formé : 43 caractères en base64url (empreinte SHA-256).
-fn challenge_valid(challenge: &str) -> bool {
+pub(crate) fn challenge_valid(challenge: &str) -> bool {
     challenge.len() == 43
         && challenge
             .bytes()
@@ -162,6 +162,11 @@ pub struct Pending {
 impl Pending {
     pub fn client_name(&self) -> &str {
         &self.client_name
+    }
+
+    /// Une demande oubliée ne détourne pas la connexion suivante.
+    pub(crate) fn en_cours(&self) -> bool {
+        time::now() - self.created_at < PENDING_SECONDS
     }
 }
 

@@ -129,12 +129,15 @@ jobs:
         env:
           APPAREIL: ${{ matrix.appareil }}
         run: |
-          runtime=$(xcrun simctl list runtimes available -j | jq -r \
-            '[.runtimes[] | select(.identifier | test("SimRuntime\\.iOS-"))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
-          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" --arg nom "$APPAREIL" \
-            '.devices[$rt] // [] | map(select(.name == $nom)) | first | .udid // empty')
-          if [ -z "$udid" ]; then
-            echo "::error::pas d'appareil « $APPAREIL » pour le runtime « $runtime »"
+          # Une image peut porter deux systèmes de même version, dont un réservé à un seul modèle
+          # (iOS-27-2-iPhone19-4) : on prend le plus récent où l'appareil existe.
+          read -r runtime udid < <(xcrun simctl list -j | jq -r --arg nom "$APPAREIL" \
+            '.devices as $d | [.runtimes[] | select(.isAvailable and (.identifier | test("SimRuntime\\.iOS-")))
+              | {id: .identifier, v: (.version | split(".") | map(tonumber)),
+                 udid: ([$d[.identifier][]? | select(.isAvailable and .name == $nom) | .udid] | first)}
+              | select(.udid)] | sort_by(.v) | last // empty | "\(.id) \(.udid)"') || true
+          if [ -z "${udid:-}" ]; then
+            echo "::error::pas d'appareil « $APPAREIL » dans les simulateurs iOS de l'image"
             xcrun simctl list devices available
             exit 1
           fi

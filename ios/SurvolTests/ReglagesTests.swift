@@ -93,3 +93,10 @@ struct ReglagesTests {
         #expect(EcranSuppression.pret(exige: nil, saisie: ""))
     }
 }
+
+struct OctetsTests {
+    @Test func zeroSEcritEnChiffres() {
+        #expect(0.enOctets.first == "0")
+        #expect(1_800_000.enOctets.contains("Mo") || 1_800_000.enOctets.contains("MB"))
+    }
+}

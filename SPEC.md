@@ -4388,8 +4388,8 @@ Conversations entre comptes d'une même école. **Éteinte pour tout le serveur*
 
 ## Sécurité
 
-- L'école vient du compte relu en base. Les déclencheurs de 0068 refusent un membre d'une autre école, un message à deux entre comptes bloqués et une invitation entre eux ; `organisations::CROISEMENTS` couvre les conversations au démarrage.
+- L'école vient du compte relu en base. Les déclencheurs de 0070 refusent un membre d'une autre école, un message à deux entre comptes bloqués et une invitation entre eux ; `organisations::CROISEMENTS` couvre les conversations au démarrage.
 - Les textes sont en clair dans la base (décision de Rémi). Ils ne vont ni dans les journaux, ni au connecteur Claude, ni à une IA.
 - **Canal en direct** (`/messages/api/live`, `src/messagerie/live.rs`), à côté de celui des notes : il ne fait que prévenir, les destinataires sont relus en base à chaque envoi, la session toutes les 30 secondes. Pas de minute de grâce : une page qui revient relit tout.
 - **Doublons** : l'appareil tire une clé par message ; le même envoi rejoué rend le message déjà enregistré. L'ordre est celui des numéros.
-- **Une seule API** (`src/api/messagerie.rs`) pour le site (`/messages/api`, session et CSRF) et l'app (`/api/v1/messaging`, jeton).
+- **Une seule API** (`src/api/messagerie.rs`) pour le site (`/messages/api`, session et CSRF) et l'app (`/api/app/v1/messaging`, téléphone connecté).
