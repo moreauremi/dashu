@@ -147,6 +147,10 @@ fn challenge_valid(challenge: &str) -> bool {
 /// Une autorisation en attente, gardée dans la session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Pending {
+    /// Numéro de la demande, repris par le formulaire : la page n'autorise que
+    /// l'application qu'elle montre, même si un autre onglet en demande une autre.
+    #[serde(default)]
+    numero: String,
     client_id: String,
     client_name: String,
     redirect_uri: String,
@@ -222,6 +226,7 @@ async fn load_client(state: &AppState, client_id: &str) -> AppResult<Option<Clie
 #[template(path = "oauth/authorize.html")]
 struct ConsentPage {
     csrf: String,
+    demande: String,
     client_name: String,
     redirect: String,
     email: String,
@@ -296,6 +301,7 @@ pub async fn authorize(
                 ));
             }
             let pending = Pending {
+                numero: csrf::random_token(),
                 client_id: client_id.to_string(),
                 client_name: client.name,
                 redirect_uri,
@@ -324,6 +330,7 @@ pub async fn authorize(
 
     let page = ConsentPage {
         csrf: csrf::token(&session).await?,
+        demande: pending.numero.clone(),
         redirect: redirect_label(&pending.redirect_uri),
         client_name: pending.client_name.clone(),
         email,
@@ -344,6 +351,8 @@ pub async fn authorize(
 #[derive(Deserialize)]
 pub struct DecisionForm {
     decision: String,
+    #[serde(default)]
+    demande: String,
 }
 
 /// `POST /oauth/authorize` : Autoriser ou Refuser. La demande vient de la
@@ -364,6 +373,11 @@ pub async fn decide(
     let Some((user_id, _)) = signed_in(&state, &session).await? else {
         return Ok(web::see_other("/login"));
     };
+    if form.demande != pending.numero {
+        return Err(AppError::BadRequest(
+            "Une autre autorisation a été demandée entre-temps : recommence depuis Claude.".into(),
+        ));
+    }
     let client_state = pending.state.as_deref();
     if form.decision != "allow" {
         tracing::info!(client = pending.client_name, "autorisation refusée");

@@ -53,14 +53,25 @@ fn param(location: &str, name: &str) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
+/// Le numéro de la demande que montre la page « Autoriser ».
+fn numero(page: &crate::common::TestResponse) -> String {
+    crate::common::between(&page.body, "name=\"demande\" value=\"", "\"")
+        .expect("numéro de la demande")
+        .to_string()
+}
+
 /// Un compte connecté autorise l'application : renvoie le code.
 async fn authorize(browser: &mut Client, client_id: &str, redirect: &str) -> String {
     let page = browser
         .get(&authorize_url(client_id, redirect, CHALLENGE))
         .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let demande = numero(&page);
     let back = browser
-        .post("/oauth/authorize", &[("decision", "allow")])
+        .post(
+            "/oauth/authorize",
+            &[("decision", "allow"), ("demande", &demande)],
+        )
         .await;
     assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.body);
     assert!(back.location().starts_with(redirect), "{}", back.location());
@@ -218,8 +229,12 @@ async fn de_l_enregistrement_aux_outils() {
     );
     assert!(csp.contains("frame-ancestors 'none'"));
 
+    let demande = numero(&consent);
     let back = browser
-        .post("/oauth/authorize", &[("decision", "allow")])
+        .post(
+            "/oauth/authorize",
+            &[("decision", "allow"), ("demande", &demande)],
+        )
         .await;
     assert_eq!(back.status, StatusCode::SEE_OTHER);
     let location = back.location().to_string();
@@ -263,11 +278,15 @@ async fn refuser_renvoie_une_erreur_a_claude() {
     let app = TestApp::new().await;
     let client_id = register(&app, CLAUDE_CALLBACK).await;
     let mut browser = app.logged_in(ALICE).await;
-    browser
+    let page = browser
         .get(&authorize_url(&client_id, CLAUDE_CALLBACK, CHALLENGE))
         .await;
+    let demande = numero(&page);
     let back = browser
-        .post("/oauth/authorize", &[("decision", "deny")])
+        .post(
+            "/oauth/authorize",
+            &[("decision", "deny"), ("demande", &demande)],
+        )
         .await;
     assert_eq!(back.status, StatusCode::SEE_OTHER);
     assert_eq!(
@@ -692,4 +711,36 @@ async fn changer_son_mot_de_passe_retire_les_autorisations() {
     // Les jetons créés à la main (scripts) et les autres comptes restent.
     assert_eq!(mcp_status(&app, &personnel).await, StatusCode::OK);
     assert_eq!(mcp_status(&app, &bob_access).await, StatusCode::OK);
+}
+
+/// Deux onglets : chaque page n'autorise que l'application qu'elle montre.
+#[tokio::test]
+async fn la_page_n_autorise_que_l_application_montree() {
+    let app = TestApp::new().await;
+    let premiere = register(&app, CLAUDE_CALLBACK).await;
+    let seconde = register(&app, "http://localhost:5000/cb").await;
+    let mut browser = app.logged_in(ALICE).await;
+    let page = browser
+        .get(&authorize_url(&premiere, CLAUDE_CALLBACK, CHALLENGE))
+        .await;
+    let demande = numero(&page);
+    browser
+        .get(&authorize_url(
+            &seconde,
+            "http://localhost:5000/cb",
+            CHALLENGE,
+        ))
+        .await;
+    let choix = browser
+        .post(
+            "/oauth/authorize",
+            &[("decision", "allow"), ("demande", &demande)],
+        )
+        .await;
+    assert_eq!(choix.status, StatusCode::BAD_REQUEST);
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_codes")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
 }

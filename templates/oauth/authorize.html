@@ -4,7 +4,7 @@
 {#- Page de consentement OAuth (src/oauth) : une application (Claude) demande
     l'accès au compte. Formulaire classique, sans htmx : Autoriser renvoie le
     navigateur chez l'application. La demande elle-même est dans la session ;
-    le formulaire ne porte que le choix. -#}
+    le formulaire ne porte que le choix et le numéro de la demande montrée. -#}
 <main class="auth">
   <div class="auth-card consent">
     <h1 class="wordmark wordmark-lg">{{ crate::assets::logo()|safe }}</h1>
@@ -28,6 +28,7 @@
 
     <form class="consent-actions" method="post" action="/oauth/authorize">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="demande" value="{{ demande }}">
       <button class="btn btn-primary btn-block" type="submit" name="decision" value="allow">Autoriser</button>
       <button class="btn btn-block" type="submit" name="decision" value="deny">Refuser</button>
     </form>
