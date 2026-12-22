@@ -48,7 +48,8 @@ struct EcranAgenda: View {
                 }
                 if largeur == .compact { rangeeDuBas }
             }
-            .navigationTitle("\(modele.mois.nomDuMois.capitalized) \(String(modele.mois.annee))")
+            // L'année seulement si ce n'est pas celle-ci, comme dans Notes : le titre partage sa ligne avec la pastille.
+            .navigationTitle(modele.mois.nomDuMois.capitalized + (modele.mois.annee == Paris.jour(Date()).annee ? "" : " \(modele.mois.annee)"))
             // À gauche, sur la ligne de la pastille : la grille garde sa hauteur.
             .toolbarTitleDisplayMode(.inlineLarge)
             .choixEspace(espaces)
