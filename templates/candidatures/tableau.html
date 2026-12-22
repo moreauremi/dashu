@@ -61,7 +61,7 @@
     {% if col.key == "a_envoyer" -%}
     <form class="task-add board-add" method="post" action="/candidatures">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-      <input type="text" name="organisme" maxlength="120" required autocomplete="off" placeholder="Ajouter une candidature" aria-label="Organisme de la nouvelle candidature">
+      <input type="text" name="organisme" maxlength="120" required autocomplete="off" placeholder="Organisme" aria-label="Organisme de la nouvelle candidature">
       <button class="btn" type="submit" aria-label="Ajouter la candidature">{{ crate::assets::icon("plus")|safe }}{{ crate::assets::icon("check")|safe }}</button>
     </form>
     {%- endif %}

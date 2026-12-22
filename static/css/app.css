@@ -14656,11 +14656,20 @@ html {
 
 .cand-ligne {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-height: 44px;
   padding: 8px 16px;
+}
+
+.cand-ligne form {
+  flex: none;
+}
+
+.cand-ligne .btn {
+  white-space: nowrap;
 }
 
 .cand-ligne + .cand-ligne {
@@ -14669,6 +14678,7 @@ html {
 
 .cand-ligne-texte {
   display: flex;
+  flex: 1 1 160px;
   flex-direction: column;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -14767,6 +14777,7 @@ html {
   }
 
   .board-tabs.board-4 > a {
+    white-space: nowrap;
     gap: 3px;
     padding: 0 2px;
     font-size: 13px;
@@ -14805,5 +14816,12 @@ html {
   /* « Enregistrer » reste à sa place, sinon il se colle sous la barre d'onglets. */
   .cand-save {
     position: static;
+  }
+}
+
+/* Téléphone étroit : les quatre libellés tiennent sans leur nombre (il reste dans le titre de la colonne). */
+@media (max-width: 360px) {
+  .board-tabs.board-4 .chip-count {
+    display: none;
   }
 }
