@@ -2466,7 +2466,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 ## Lot 5 — Appareils connectés (menu Compte)
 
 - La liste des sessions ouvertes du compte : appareil et navigateur (tirés du User-Agent : iPhone, Mac, Windows…), date de connexion, dernière activité ; « cet appareil » marqué. Pas d'adresse IP gardée.
-- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils.
+- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils et retire les applications autorisées (OAuth) ; les jetons créés à la main restent.
 - Sécurité : on ne voit et ne coupe que ses propres sessions ; le formulaire ne porte pas l'identifiant de session, seulement un numéro de ligne vérifié côté serveur ; jeton CSRF.
 
 ## Lot 6 — Exporter mes données (menu Données)

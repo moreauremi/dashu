@@ -666,7 +666,7 @@ async fn changement_de_mot_de_passe() {
             .follow(response)
             .await
             .body
-            .contains("Mot de passe enregistré ; les autres appareils sont déconnectés<")
+            .contains("Mot de passe enregistré ; les autres appareils sont déconnectés, et les applications autorisées")
     );
 
     assert_eq!(

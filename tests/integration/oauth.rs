@@ -666,3 +666,30 @@ async fn un_renouvellement_repete_n_a_qu_une_suite() {
     assert_eq!(body["error"], "invalid_grant", "tout est révoqué");
     assert_eq!(autorisations(&app).await, 0);
 }
+
+#[tokio::test]
+async fn changer_son_mot_de_passe_retire_les_autorisations() {
+    let app = TestApp::new().await;
+    let (client_id, access, refresh_token) = full_grant(&app, ALICE).await;
+    let (_, bob_access, _) = full_grant(&app, BOB).await;
+    let personnel = crate::common::token(&app, ALICE, "script").await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/settings/compte").await;
+    assert!(page.body.contains("applications autorisées"));
+
+    let nouveau = "un nouveau mot de passe solide";
+    let form = |actuel| [("current", actuel), ("new", nouveau), ("confirm", nouveau)];
+    // Un changement refusé ne retire rien.
+    alice.post("/settings/password", &form("faux")).await;
+    assert_eq!(mcp_status(&app, &access).await, StatusCode::OK);
+
+    alice
+        .post("/settings/password", &form(crate::common::PASSWORD))
+        .await;
+    assert_eq!(mcp_status(&app, &access).await, StatusCode::UNAUTHORIZED);
+    let (_, body) = refresh(&app, &client_id, &refresh_token).await;
+    assert_eq!(body["error"], "invalid_grant");
+    // Les jetons créés à la main (scripts) et les autres comptes restent.
+    assert_eq!(mcp_status(&app, &personnel).await, StatusCode::OK);
+    assert_eq!(mcp_status(&app, &bob_access).await, StatusCode::OK);
+}

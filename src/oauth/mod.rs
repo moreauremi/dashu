@@ -399,6 +399,22 @@ pub async fn decide(
     Ok(back_to_client(&pending.redirect_uri, &params))
 }
 
+/// Le mot de passe change : les applications autorisées doivent redemander
+/// l'accès. Leurs jetons d'accès partent avec l'autorisation (déclencheur de
+/// 0019) ; un code donné juste avant ne s'échange plus.
+pub(crate) async fn retirer_autorisations(
+    tx: &mut sqlx::SqliteConnection,
+    user: i64,
+) -> sqlx::Result<()> {
+    sqlx::query!("DELETE FROM oauth_codes WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!("DELETE FROM oauth_grants WHERE user_id = ?", user)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------
 // Réponses JSON des points d'entrée sans session
 // ---------------------------------------------------------------------

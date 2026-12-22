@@ -147,6 +147,8 @@ struct SettingsPage {
     menus: Vec<MenuEntry>,
     /// Administrateur d'une école : le menu « Gérer l'école » (`/ecole`) s'ajoute.
     ecole: bool,
+    /// Le compte a des applications autorisées et des jetons (menu Connexions).
+    connexions: bool,
     /// Écran de lancement gardé (menu Apparence).
     launch_screen: bool,
     /// Agenda et tâches : règle des tâches cochées, semaine, heures de la
@@ -370,6 +372,7 @@ async fn render(
         moment_id: 0,
         invitations: Vec::new(),
         shared: HashMap::new(),
+        connexions,
         connexions_html: String::new(),
         instance_html: String::new(),
         abonnement_html: String::new(),
@@ -719,17 +722,24 @@ pub async fn set_password(
     }
 
     let hash = password::hash(form.new).await?;
+    let mut tx = state.db.begin().await?;
     sqlx::query!(
         "UPDATE users SET password_hash = ? WHERE id = ?",
         hash,
         ctx.user.id
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    crate::oauth::retirer_autorisations(&mut tx, ctx.user.id).await?;
+    tx.commit().await?;
     // Un mot de passe changé coupe les autres appareils (Appareils
     // connectés) ; celui-ci reste connecté.
     appareils::sign_out_others(&state, ctx.user.id, &ctx.session).await?;
-    ctx.flash_ok("Mot de passe enregistré ; les autres appareils sont déconnectés")
+    ctx.flash_ok(if ctx.user.organisation_id.is_some() {
+        "Mot de passe enregistré ; les autres appareils sont déconnectés"
+    } else {
+        "Mot de passe enregistré ; les autres appareils sont déconnectés, et les applications autorisées doivent redemander l'accès"
+    })
         .await?;
     Ok(back())
 }

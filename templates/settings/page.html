@@ -161,6 +161,7 @@
           <span class="field-label">Confirmer le nouveau mot de passe</span>
           <input type="password" name="confirm" autocomplete="new-password" minlength="{{ min_password }}" required>
         </label>
+        <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les jetons créés à la main restent valables ; ils se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
         <div><button class="btn btn-primary" type="submit">{% if has_password %}Changer le mot de passe{% else %}Définir le mot de passe{% endif %}</button></div>
       </form>
     </div>
