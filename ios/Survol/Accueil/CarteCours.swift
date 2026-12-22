@@ -13,14 +13,24 @@ struct CarteCours: View {
     var noter: (() -> Void)?
     let ouvrir: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var tailleDuTexte
+
     var body: some View {
         if let noter {
-            HStack(spacing: 8) {
+            // En très grand texte, le mot passe sous le cours au lieu de le serrer.
+            let rangee = tailleDuTexte.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
+            rangee {
                 // Deux boutons dans une ligne : sans style à eux, un toucher ferait les deux.
                 carte(chevron: false).buttonStyle(.plain)
                 Button(action: noter) {
-                    Image(systemName: "note.text.badge.plus")
-                        .font(.title3)
+                    // La forme d'un petit bouton du système, dessinée ici : lui ne se touche que sur sa hauteur, moins de 44 points.
+                    Text("Note")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.tint)
+                        .fixedSize()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.fill.tertiary, in: .capsule)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(.rect)
                 }
