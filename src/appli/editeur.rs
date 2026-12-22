@@ -268,3 +268,37 @@ async fn route_ouverte(state: &AppState, editeur: &Editeur, parts: &mut Parts) -
         _ => false,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn un_billet_vit_une_minute_et_ne_sert_qu_une_fois() {
+        let billets = Billets::default();
+        let qui = |autorisation| Identite {
+            compte: 1,
+            autorisation,
+            nom: String::new(),
+        };
+        let clair = billets.donner(&qui(1), 12);
+        assert_eq!(billets.prendre(&clair).map(|b| b.note), Some(12));
+        assert!(billets.prendre(&clair).is_none());
+
+        let clair = billets.donner(&qui(1), 12);
+        for billet in billets.0.lock().unwrap().values_mut() {
+            assert_eq!(billet.fin - time::now(), BILLET_SECONDES);
+            billet.fin = time::now();
+        }
+        assert!(billets.prendre(&clair).is_none(), "périmé");
+
+        let voisin = billets.donner(&qui(2), 12);
+        let mut donnes = Vec::new();
+        for n in 0..12 {
+            donnes.push(billets.donner(&qui(1), n));
+        }
+        assert_eq!(billets.0.lock().unwrap().len(), BILLETS + 1);
+        assert!(billets.prendre(&voisin).is_some());
+        assert!(billets.prendre(&donnes[11]).is_some());
+    }
+}
