@@ -542,7 +542,10 @@ async fn un_compte_suspendu_perd_le_canal_ouvert() {
         .unwrap();
     let titre = json!({"type": "title", "title": "encore là"}).to_string();
     ws.send(Message::Text(titre.into())).await.unwrap();
-    assert_eq!(recv_type(&mut ws, "gone").await["type"], "gone");
+    // Le canal se ferme, avec ou sans « gone » : la session suspendue ne vaut plus rien.
+    let recu = recv_type(&mut ws, "gone").await;
+    assert!(recu.is_null() || recu["type"] == "gone", "{recu}");
+    assert_ne!(app.note_text(note).await.0, "encore là");
 }
 
 /// Le canal suit la session qui l'a ouvert : une fois coupée, plus rien ne

@@ -1592,8 +1592,24 @@ async fn une_classe_s_inscrit_en_meme_temps_malgre_une_empreinte() {
     }
     let avant = comptes(&p.app).await;
     let mut classe = tokio::task::JoinSet::new();
-    for mut navigateur in navigateurs {
-        classe.spawn(async move { creer(&mut navigateur, true).await });
+    for (n, mut navigateur) in navigateurs.into_iter().enumerate() {
+        // Un nom à chacun : sans lui, tous proposent « membre » et un seul l'obtient.
+        classe.spawn(async move {
+            let page = navigateur.get("/auth/microsoft/creer").await;
+            let csrf = csrf_de(&page);
+            let nom = format!("classe-{n}");
+            navigateur
+                .post_without_csrf(
+                    "/auth/microsoft/creer",
+                    &[
+                        ("_csrf", csrf.as_str()),
+                        ("username", nom.as_str()),
+                        ("adulte", "on"),
+                        ("cgu", "on"),
+                    ],
+                )
+                .await
+        });
     }
     for cree in classe.join_all().await {
         assert_eq!(cree.location(), "/", "{}: {}", cree.status, cree.body);

@@ -14276,365 +14276,6 @@ html {
   }
 }
 
-/* ---------- Accueil sur téléphone (style iOS, étape 3 de la refonte) ----------
- *
- * Mêmes widgets, mêmes fragments (/widgets/{type}), même ordre que sur
- * ordinateur : seul le CSS change, sous 861 px. Chaque widget devient une
- * section de liste groupée (intitulé en gras, puis un bloc arrondi
- * de lignes). Le mode « Modifier » garde la grille d'avant : tout ce qui suit
- * est sous .dash:not(.editing) ; dashboard.js retire d'un widget ce qui
- * dépasse de sa case à l'entrée du mode, et le recharge entier à la sortie.
- * Calendrier, Mois et Portfolio gardent leur rendu, en pleine largeur dans le
- * bloc. */
-
-@media (max-width: 860px) {
-  .dash::before {
-    display: none;
-  }
-
-  .dash:not(.editing) .bento {
-    display: block;
-  }
-
-  .dash:not(.editing) .dw {
-    display: block;
-    overflow: visible;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  /* Intitulé de section : comme .ios-label, avec le lien de la carte à droite. */
-  .dash:not(.editing) .dw .card-head {
-    min-height: 0;
-    margin: 28px 0 12px;
-    padding: 0 4px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-
-  .dash:not(.editing) .dw .card-head h2 {
-    color: var(--text);
-    font: 700 1.2em/1.25 var(--font-sys);
-    letter-spacing: 0;
-    text-transform: none;
-  }
-
-  .dash:not(.editing) .dw .card-head h2::before {
-    display: none;
-  }
-
-  /* Zone tactile de 44 px sans agrandir la ligne de l'intitulé. */
-  .dash:not(.editing) .dw .card-link {
-    margin: -13px -8px;
-    padding: 13px 8px;
-    color: var(--accent);
-    font: 400 15px/18px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash:not(.editing) .dw .card-link::after {
-    content: "›";
-    content: "›" / "";
-    font-size: 22px;
-    line-height: 18px;
-  }
-
-  .dash:not(.editing) .dw .card-link:active {
-    opacity: 0.6;
-  }
-
-  /* Le bloc arrondi : sa hauteur suit son contenu. */
-  .dash:not(.editing) .dw .widget-body {
-    flex: none;
-    min-height: 0;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    background: var(--group);
-  }
-
-  .dash:not(.editing) .dw .skeleton {
-    height: 132px;
-  }
-
-  .dash:not(.editing) .dw[data-kind="calendar"] .widget-body {
-    height: 400px;
-  }
-
-  .dash:not(.editing) .dw[data-kind="calendar"] .skeleton {
-    height: 100%;
-  }
-
-  /* Filet entre deux lignes, en retrait comme dans iOS. */
-  .dash:not(.editing) .dw .note-links li + li,
-  .dash:not(.editing) .dw .course + .course,
-  .dash:not(.editing) .dw .task + .task,
-  .dash:not(.editing) .dw .stats li + li {
-    border-top: 0;
-    background: linear-gradient(var(--border), var(--border)) no-repeat 14px 0 / calc(100% - 14px) 1px;
-  }
-
-  .dash:not(.editing) .dw .task + .task {
-    background-position: 58px 0;
-    background-size: calc(100% - 58px) 1px;
-  }
-
-  /* Listes de liens (Notes, Fichiers, Partages, Conversions) : titre, date, flèche. */
-  .dash:not(.editing) .dw .file-links {
-    columns: auto;
-  }
-
-  .dash:not(.editing) .dw .note-links a {
-    gap: 10px;
-    min-height: 48px;
-    padding: 6px 14px;
-    font: 400 17px/22px var(--font-ui);
-  }
-
-  .dash:not(.editing) .dw .note-links a:active {
-    background: var(--surface);
-  }
-
-  .dash:not(.editing) .dw .note-links .note-link-title {
-    flex: 1 1 0;
-    min-width: 0;
-    font-weight: 500;
-  }
-
-  .dash:not(.editing) .dw .note-links .row-date,
-  .dash:not(.editing) .dw .note-links .share-left,
-  .dash:not(.editing) .dw .note-links .job-status {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-    color: var(--text-2);
-    font: 400 15px/20px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash:not(.editing) .dw .note-links .space-of {
-    gap: 6px;
-    color: var(--text-2);
-    font: 400 13px/18px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash:not(.editing) .dw .note-links a::after {
-    display: block;
-    content: "›";
-    content: "›" / "";
-    color: var(--text-3);
-    font: 400 24px/1 var(--font-ui);
-    transform: none;
-  }
-
-  /* Prochain événement : titre, détail et horaire sous lui, la barre de couleur de l'agenda à gauche. */
-  .dash:not(.editing) .dw .course {
-    grid-template-columns: minmax(0, 1fr) auto;
-    min-height: 56px;
-    padding: 8px 14px 8px 17px;
-  }
-
-  .dash:not(.editing) .dw .course-main {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-
-  .dash:not(.editing) .dw .course-main strong {
-    min-width: 0;
-    font: 500 17px/22px var(--font-ui);
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    padding-right: 0;
-  }
-
-  .dash:not(.editing) .dw .course-main .muted {
-    display: block;
-    flex: none;
-    font: 400 15px/20px var(--font-ui);
-  }
-
-  .dash:not(.editing) .dw .course-meta {
-    grid-row: auto;
-    gap: 0 10px;
-    font: 400 15px/20px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash:not(.editing) .dw .course-meta .with-icon,
-  .dash:not(.editing) .dw .course-meta .pal-space {
-    display: inline-flex;
-  }
-
-  .dash:not(.editing) .dw .course .live {
-    position: static;
-    grid-area: 1 / 2 / span 2;
-    gap: 6px;
-    font: 400 13px/18px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  /* Tâches du jour : case de 44 px, titre, puis « depuis … » et l'espace. Déplacer et Supprimer sont retirés
-     (décision de Rémi, 21 déc. 2026) : ils restent dans la page Tâches. */
-  .dash:not(.editing) .dw .task {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr);
-    align-items: center;
-    gap: 0 6px;
-    min-height: 56px;
-    padding: 4px 0 4px 8px;
-  }
-
-  .dash:not(.editing) .dw .task .check {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    position: relative;
-    width: 44px;
-    height: 44px;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-  }
-
-  /* Le rond de 24 px est dessiné à part : la case entière est la zone tactile. */
-  .dash:not(.editing) .dw .task .check::before {
-    content: "";
-    position: absolute;
-    inset: 10px;
-    border: 1.5px solid var(--field-border);
-    border-radius: 50%;
-    transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
-  }
-
-  .dash:not(.editing) .dw .task .check[aria-checked="true"]::before {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-
-  .dash:not(.editing) .dw .task .check::after {
-    inset: 0;
-  }
-
-  .dash:not(.editing) .dw .task .check .i {
-    position: relative;
-    width: 14px;
-    height: 14px;
-  }
-
-  .dash:not(.editing) .dw .task-main {
-    grid-column: 2;
-    grid-row: 1;
-    min-width: 0;
-    padding-block: 4px;
-  }
-
-  .dash:not(.editing) .dw .task-title {
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    font: 400 17px/22px var(--font-ui);
-  }
-
-  .dash:not(.editing) .dw .task .live,
-  .dash:not(.editing) .dw .task .space-of {
-    display: inline-flex;
-    font: 400 15px/20px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash:not(.editing) .dw .task .space-of {
-    grid-column: 2;
-    grid-row: 2;
-    gap: 6px;
-    justify-self: start;
-    padding-bottom: 4px;
-  }
-
-  .dash:not(.editing) .dw .task-move,
-  .dash:not(.editing) .dw .task-delete {
-    display: none;
-  }
-
-  .dash:not(.editing) .dw #w-tasks .widget-count {
-    display: block;
-    margin: 0;
-    padding: 8px 16px 10px;
-    border-top: 1px solid var(--border);
-    font: 400 13px/18px var(--font-ui);
-    letter-spacing: 0;
-  }
-
-  .dash:not(.editing) .dw #w-tasks .task-space {
-    display: inline-flex;
-  }
-
-  .dash:not(.editing) .dw .task-add {
-    padding: 8px 12px;
-  }
-
-  /* Tâches, vue d'ensemble : les quatre compteurs deviennent quatre lignes. */
-  .dash:not(.editing) .dw ul.stats {
-    display: block;
-    height: auto;
-  }
-
-  .dash:not(.editing) .dw .stats li {
-    border-inline-start: 0;
-  }
-
-  .dash:not(.editing) .dw .stats a {
-    flex-direction: row;
-    align-items: center;
-    gap: 10px;
-    height: auto;
-    min-height: 48px;
-    padding: 6px 14px;
-  }
-
-  .dash:not(.editing) .dw .stats a:active {
-    background: var(--surface);
-  }
-
-  .dash:not(.editing) .dw .stats .stat-label {
-    flex: 1;
-    order: 1;
-    color: var(--text);
-    font: 400 17px/22px var(--font-ui);
-  }
-
-  .dash:not(.editing) .dw .stats .stat-n {
-    order: 2;
-    color: var(--text-2);
-    font: 400 17px/22px var(--font-ui);
-  }
-
-  .dash:not(.editing) .dw .stats a.is-late .stat-n {
-    color: var(--danger);
-  }
-
-  .dash:not(.editing) .dw .stats a::after {
-    order: 3;
-    content: "›";
-    content: "›" / "";
-    color: var(--text-3);
-    font: 400 24px/1 var(--font-ui);
-  }
-
-  /* Réglages rapides : lignes de 44 px. */
-  .dash:not(.editing) .dw .quick-facts {
-    gap: 0;
-    font: 400 15px/20px var(--font-ui);
-  }
-
-  .dash:not(.editing) .dw .quick-facts li {
-    min-height: 44px;
-  }
-}
-
 /* Candidatures (src/candidatures) : le tableau des Tâches à quatre colonnes
    (.board-4), « À relancer », la fiche. Les classes .board-* sont celles des
    Tâches et tasks.js leur sert de script ; ici seulement ce qui change. */
@@ -15276,4 +14917,363 @@ html {
 
 .app[data-motion="reduced"] .rev-bascule:checked ~ .rev-carte .rev-verso {
   display: flex;
+}
+
+/* ---------- Accueil sur téléphone (style iOS, étape 3 de la refonte) ----------
+ *
+ * Mêmes widgets, mêmes fragments (/widgets/{type}), même ordre que sur
+ * ordinateur : seul le CSS change, sous 861 px. Chaque widget devient une
+ * section de liste groupée (intitulé en gras, puis un bloc arrondi
+ * de lignes). Le mode « Modifier » garde la grille d'avant : tout ce qui suit
+ * est sous .dash:not(.editing) ; dashboard.js retire d'un widget ce qui
+ * dépasse de sa case à l'entrée du mode, et le recharge entier à la sortie.
+ * Calendrier, Mois et Portfolio gardent leur rendu, en pleine largeur dans le
+ * bloc. */
+
+@media (max-width: 860px) {
+  .dash::before {
+    display: none;
+  }
+
+  .dash:not(.editing) .bento {
+    display: block;
+  }
+
+  .dash:not(.editing) .dw {
+    display: block;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  /* Intitulé de section : comme .ios-label, avec le lien de la carte à droite. */
+  .dash:not(.editing) .dw .card-head {
+    min-height: 0;
+    margin: 28px 0 12px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .dash:not(.editing) .dw .card-head h2 {
+    color: var(--text);
+    font: 700 1.2em/1.25 var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  .dash:not(.editing) .dw .card-head h2::before {
+    display: none;
+  }
+
+  /* Zone tactile de 44 px sans agrandir la ligne de l'intitulé. */
+  .dash:not(.editing) .dw .card-link {
+    margin: -13px -8px;
+    padding: 13px 8px;
+    color: var(--accent);
+    font: 400 15px/18px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .dash:not(.editing) .dw .card-link::after {
+    content: "›";
+    content: "›" / "";
+    font-size: 22px;
+    line-height: 18px;
+  }
+
+  .dash:not(.editing) .dw .card-link:active {
+    opacity: 0.6;
+  }
+
+  /* Le bloc arrondi : sa hauteur suit son contenu. */
+  .dash:not(.editing) .dw .widget-body {
+    flex: none;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--group);
+  }
+
+  .dash:not(.editing) .dw .skeleton {
+    height: 132px;
+  }
+
+  .dash:not(.editing) .dw[data-kind="calendar"] .widget-body {
+    height: 400px;
+  }
+
+  .dash:not(.editing) .dw[data-kind="calendar"] .skeleton {
+    height: 100%;
+  }
+
+  /* Filet entre deux lignes, en retrait comme dans iOS. */
+  .dash:not(.editing) .dw .note-links li + li,
+  .dash:not(.editing) .dw .course + .course,
+  .dash:not(.editing) .dw .task + .task,
+  .dash:not(.editing) .dw .stats li + li {
+    border-top: 0;
+    background: linear-gradient(var(--border), var(--border)) no-repeat 14px 0 / calc(100% - 14px) 1px;
+  }
+
+  .dash:not(.editing) .dw .task + .task {
+    background-position: 58px 0;
+    background-size: calc(100% - 58px) 1px;
+  }
+
+  /* Listes de liens (Notes, Fichiers, Partages, Conversions) : titre, date, flèche. */
+  .dash:not(.editing) .dw .file-links {
+    columns: auto;
+  }
+
+  .dash:not(.editing) .dw .note-links a {
+    gap: 10px;
+    min-height: 48px;
+    padding: 6px 14px;
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .dash:not(.editing) .dw .note-links a:active {
+    background: var(--surface);
+  }
+
+  .dash:not(.editing) .dw .note-links .note-link-title {
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: 500;
+  }
+
+  .dash:not(.editing) .dw .note-links .row-date,
+  .dash:not(.editing) .dw .note-links .share-left,
+  .dash:not(.editing) .dw .note-links .job-status {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    color: var(--text-2);
+    font: 400 15px/20px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .dash:not(.editing) .dw .note-links .space-of {
+    gap: 6px;
+    color: var(--text-2);
+    font: 400 13px/18px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .dash:not(.editing) .dw .note-links a::after {
+    display: block;
+    content: "›";
+    content: "›" / "";
+    color: var(--text-3);
+    font: 400 24px/1 var(--font-ui);
+    transform: none;
+  }
+
+  /* Prochain événement : titre, détail et horaire sous lui, la barre de couleur de l'agenda à gauche. */
+  .dash:not(.editing) .dw .course {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-height: 56px;
+    padding: 8px 14px 8px 17px;
+  }
+
+  .dash:not(.editing) .dw .course-main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .dash:not(.editing) .dw .course-main strong {
+    min-width: 0;
+    font: 500 17px/22px var(--font-ui);
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    padding-right: 0;
+  }
+
+  .dash:not(.editing) .dw .course-main .muted {
+    display: block;
+    flex: none;
+    font: 400 15px/20px var(--font-ui);
+  }
+
+  .dash:not(.editing) .dw .course-meta {
+    grid-row: auto;
+    gap: 0 10px;
+    font: 400 15px/20px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .dash:not(.editing) .dw .course-meta .with-icon,
+  .dash:not(.editing) .dw .course-meta .pal-space {
+    display: inline-flex;
+  }
+
+  .dash:not(.editing) .dw .course .live {
+    position: static;
+    grid-area: 1 / 2 / span 2;
+    gap: 6px;
+    font: 400 13px/18px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  /* Tâches du jour : case de 44 px, titre, puis « depuis … » et l'espace. Déplacer et Supprimer sont retirés
+     (décision de Rémi, 21 déc. 2026) : ils restent dans la page Tâches. */
+  .dash:not(.editing) .dw .task {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 0 6px;
+    min-height: 56px;
+    padding: 4px 0 4px 8px;
+  }
+
+  .dash:not(.editing) .dw .task .check {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    position: relative;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+  }
+
+  /* Le rond de 24 px est dessiné à part : la case entière est la zone tactile. */
+  .dash:not(.editing) .dw .task .check::before {
+    content: "";
+    position: absolute;
+    inset: 10px;
+    border: 1.5px solid var(--field-border);
+    border-radius: 50%;
+    transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+  }
+
+  .dash:not(.editing) .dw .task .check[aria-checked="true"]::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .dash:not(.editing) .dw .task .check::after {
+    inset: 0;
+  }
+
+  .dash:not(.editing) .dw .task .check .i {
+    position: relative;
+    width: 14px;
+    height: 14px;
+  }
+
+  .dash:not(.editing) .dw .task-main {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding-block: 4px;
+  }
+
+  .dash:not(.editing) .dw .task-title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .dash:not(.editing) .dw .task .live,
+  .dash:not(.editing) .dw .task .space-of {
+    display: inline-flex;
+    font: 400 15px/20px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .dash:not(.editing) .dw .task .space-of {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 6px;
+    justify-self: start;
+    padding-bottom: 4px;
+  }
+
+  .dash:not(.editing) .dw .task-move,
+  .dash:not(.editing) .dw .task-delete {
+    display: none;
+  }
+
+  .dash:not(.editing) .dw #w-tasks .widget-count {
+    display: block;
+    margin: 0;
+    padding: 8px 16px 10px;
+    border-top: 1px solid var(--border);
+    font: 400 13px/18px var(--font-ui);
+    letter-spacing: 0;
+  }
+
+  .dash:not(.editing) .dw #w-tasks .task-space {
+    display: inline-flex;
+  }
+
+  .dash:not(.editing) .dw .task-add {
+    padding: 8px 12px;
+  }
+
+  /* Tâches, vue d'ensemble : les quatre compteurs deviennent quatre lignes. */
+  .dash:not(.editing) .dw ul.stats {
+    display: block;
+    height: auto;
+  }
+
+  .dash:not(.editing) .dw .stats li {
+    border-inline-start: 0;
+  }
+
+  .dash:not(.editing) .dw .stats a {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    height: auto;
+    min-height: 48px;
+    padding: 6px 14px;
+  }
+
+  .dash:not(.editing) .dw .stats a:active {
+    background: var(--surface);
+  }
+
+  .dash:not(.editing) .dw .stats .stat-label {
+    flex: 1;
+    order: 1;
+    color: var(--text);
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .dash:not(.editing) .dw .stats .stat-n {
+    order: 2;
+    color: var(--text-2);
+    font: 400 17px/22px var(--font-ui);
+  }
+
+  .dash:not(.editing) .dw .stats a.is-late .stat-n {
+    color: var(--danger);
+  }
+
+  .dash:not(.editing) .dw .stats a::after {
+    order: 3;
+    content: "›";
+    content: "›" / "";
+    color: var(--text-3);
+    font: 400 24px/1 var(--font-ui);
+  }
+
+  /* Réglages rapides : lignes de 44 px. */
+  .dash:not(.editing) .dw .quick-facts {
+    gap: 0;
+    font: 400 15px/20px var(--font-ui);
+  }
+
+  .dash:not(.editing) .dw .quick-facts li {
+    min-height: 44px;
+  }
 }

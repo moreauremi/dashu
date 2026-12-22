@@ -392,8 +392,11 @@ async fn moi_dit_qui_est_connecte() {
     assert_eq!(moi["ecole"], Value::Null);
     assert_eq!(moi["lecture_seule"], false);
     assert_eq!(moi["message"], Value::Null);
-    // Le Journal est coupé tant que le compte ne l'a pas activé.
-    assert_eq!(moi["modules_coupes"], json!(["journal"]));
+    // Les modules éteints par défaut sont coupés tant que le compte ne les a pas activés.
+    assert_eq!(
+        moi["modules_coupes"],
+        json!(["journal", "candidatures", "minuteur", "revisions"])
+    );
     assert_eq!(moi["version_min"], "1.0");
 
     let (_, _) = app

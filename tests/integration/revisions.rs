@@ -449,8 +449,8 @@ async fn la_cinquante_et_unieme_fiche_propose_de_continuer() {
     .unwrap();
 
     let (_, s) = api(&app, &t, Method::GET, "/revisions/seance", None).await;
-    assert_eq!(s["echues"], 60);
-    assert_eq!(s["cartes"].as_array().unwrap().len(), 50);
+    assert_eq!(s["due"], 60);
+    assert_eq!(s["cards"].as_array().unwrap().len(), 50);
 
     let encore = alice.get("/revisions/seance?fait=49").await;
     assert!(encore.body.contains(r#"name="sait""#));
@@ -657,7 +657,7 @@ async fn bob_sans_acces_a_l_espace_d_alice_recoit_404_partout() {
     let tb = token(&app, BOB, "essai").await;
     let ecole = app.space_id(ALICE, "ecole").await;
     let ecole_bob = app.space_id(BOB, "ecole").await;
-    let pa = creer_paquet(&mut alice, ecole, "Réseaux").await;
+    let pa = creer_paquet(&mut alice, ecole, "RESEAUX-SECRETS-D-ALICE").await;
     ajouter(&mut alice, pa, "QUESTION-D-ALICE", "REPONSE-D-ALICE").await;
     let ca = nombre(&app, "SELECT id FROM rev_cartes").await;
     let pb = creer_paquet(&mut bob, ecole_bob, "Maths").await;
@@ -730,7 +730,7 @@ async fn bob_sans_acces_a_l_espace_d_alice_recoit_404_partout() {
     assert_eq!(
         nombre_de(
             &app,
-            "SELECT count(*) FROM rev_paquets WHERE id = ? AND nom = 'Réseaux'",
+            "SELECT count(*) FROM rev_paquets WHERE id = ? AND nom = 'RESEAUX-SECRETS-D-ALICE'",
             pa
         )
         .await,
@@ -745,7 +745,7 @@ async fn bob_sans_acces_a_l_espace_d_alice_recoit_404_partout() {
     ] {
         let r = bob.get(adresse).await;
         assert!(
-            !r.body.contains("QUESTION-D-ALICE") && !r.body.contains("Réseaux"),
+            !r.body.contains("QUESTION-D-ALICE") && !r.body.contains("RESEAUX-SECRETS-D-ALICE"),
             "{adresse}"
         );
     }
@@ -1038,7 +1038,7 @@ async fn deplacer_un_paquet_le_partage_ou_cesse_de_le_partager() {
     );
 
     // Un nom déjà pris dans l'espace d'arrivée : refusé.
-    paquet_sql(&app, ecole, "reseaux").await;
+    paquet_sql(&app, ecole, "RéSEAUX").await;
     let r = alice
         .post(
             &format!("/revisions/paquets/{paquet}/deplacer"),
@@ -1103,7 +1103,7 @@ async fn les_limites_refusent_avec_le_nom_du_champ_et_n_ecrivent_rien() {
     let r = alice
         .post(
             "/revisions/paquets",
-            &[("nom", "RÉSEAUX"), ("space_id", &ecole.to_string())],
+            &[("nom", "RéSEAUX"), ("space_id", &ecole.to_string())],
         )
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
@@ -1286,6 +1286,7 @@ async fn l_export_du_compte_porte_revisions_csv_sans_les_fiches_des_autres() {
     carte_sql(&app, p, "=formule", "jamais répondue").await;
     progres_sql(&app, alice_id, c, 2, "2026-12-30").await;
     // Un espace de Bob qu'Alice a rejoint : ses fiches ne sont pas à elle.
+    app.logged_in(BOB).await;
     let bob_ecole = app.space_id(BOB, "ecole").await;
     app.share_space(BOB, "ecole", ALICE).await;
     let pb = paquet_sql(&app, bob_ecole, "Maths").await;

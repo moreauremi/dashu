@@ -417,6 +417,7 @@ async fn acces_croise_entre_comptes() {
 
     // Espace partagé : Alice peut travailler sur une tâche qu'on lui a ouverte,
     // et la séance reste à Alice.
+    app.logged_in(BOB).await;
     app.share_space(BOB, "entreprise", ALICE).await;
     let partagee = tache(&app, BOB, "entreprise", "TACHE-PARTAGEE").await;
     bob.post("/minuteur/arreter", &[]).await;

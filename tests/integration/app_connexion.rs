@@ -472,6 +472,8 @@ async fn une_revision_depassee_n_ecrit_rien() {
 #[tokio::test]
 async fn t03_le_jeton_d_app_ne_sert_qu_a_l_app() {
     let (app, a, _) = deux_ecoles().await;
+    // Les routes du signalement n'existent qu'avec l'interrupteur.
+    let app = app.avec_signalement();
     dashu::appli::regler(&app.state.db, a, true).await.unwrap();
     let api = routes(&source("src/api"));
     assert!(api.len() > 30, "{}", api.len());

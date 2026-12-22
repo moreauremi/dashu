@@ -207,7 +207,7 @@ async fn le_tableau_a_quatre_colonnes_et_deplace_les_cartes() {
         page.body
             .contains("data-deplacer=\"/candidatures/{id}/etape\"")
     );
-    assert!(page.body.contains("js/tasks.js"));
+    assert!(page.body.contains("/static/js/tasks."));
 
     // Le glisser (tasks.js) et le menu envoient `status`.
     let r = alice
@@ -296,6 +296,7 @@ async fn une_candidature_sans_reponse_depuis_dix_jours_remonte_et_la_relance_cre
     let page = alice.get("/candidatures").await;
     assert!(!page.body.contains("cand-relances-t"));
     // Un espace qui n'est pas au compte est refusé.
+    app.logged_in(BOB).await;
     let autre = app.space_id(BOB, "perso").await;
     let r = alice
         .post(

@@ -309,6 +309,7 @@ async fn un_blocage_vaut_dans_les_deux_sens() {
     let (id1, id2) = (app.user_id(A1).await, app.user_id(A2).await);
     app.share_space(A1, "ecole", A2).await;
     app.share_space(A2, "entreprise", A1).await;
+    app.logged_in(A3).await;
     app.share_space(A3, "ecole", A1).await;
     app.share_space(A3, "ecole", A2).await;
     // Une invitation en attente, d'A2 à A1.
@@ -458,7 +459,13 @@ async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
         ),
     ] {
         let reponse = suspendu.post(&chemin, &form).await;
-        assert_eq!(reponse.location(), "/suspendu", "{chemin}");
+        assert_eq!(
+            reponse.location(),
+            "/suspendu",
+            "{chemin} : {} {}",
+            reponse.status,
+            reponse.body.chars().take(300).collect::<String>()
+        );
     }
     assert_eq!(app.note_text(id).await.0, "Potins");
     let archive = suspendu.get("/settings/donnees/export.zip").await;
@@ -673,6 +680,7 @@ async fn un_signalement_contre_un_administrateur_va_au_seul_referent() {
 async fn sans_ecole_un_signalement_contre_l_administrateur_renvoie_dehors() {
     let app = TestApp::new().await.avec_signalement();
     let mut bob = app.logged_in(BOB).await;
+    app.logged_in(ALICE).await;
     app.share_space(ALICE, "ecole", BOB).await;
     let jeton = token(&app, BOB, "app").await;
     let id_alice = app.user_id(ALICE).await;
