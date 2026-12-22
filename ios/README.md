@@ -91,6 +91,8 @@ Pour récupérer les mises à jour : `cd ~/survol && git pull`. Dans Xcode, choi
 4. Branche l'iPhone par câble, déverrouille-le, touche « Trust » (Se fier). Active le mode développeur : Settings > Privacy & Security > Developer Mode (il n'apparaît qu'après une première connexion à Xcode ; l'iPhone redémarre).
 5. Choisis ton iPhone en haut de la fenêtre Xcode et appuie sur ▶. Si l'iPhone refuse d'ouvrir l'app (« Développeur non approuvé ») : Settings > General > VPN & Device Management > ton identifiant > Trust.
 
+Si Xcode refuse le groupe d'apps (« App Groups ») à ta Personal Team, ajoute une ligne `SURVOL_DROITS =` (rien après le signe égal) dans `Config/Local.xcconfig` : l'app marche pareil, seul le widget reste sans données.
+
 Avec le compte gratuit, l'app cesse de s'ouvrir au bout de 7 jours (relance ▶ pour la réinstaller), et il n'y a ni notifications à distance, ni TestFlight, ni App Store : cela demande le programme à 99 €.
 
 ## Si ça ne va pas

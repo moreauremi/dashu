@@ -42,6 +42,11 @@ private struct ActionsDuSysteme: ViewModifier {
                 Demandes.partagees.action = nil
                 faire(action)
             }
+            // Un widget touché. Aucun schéma n'est déclaré : seul le widget peut ouvrir l'app par là.
+            .onOpenURL { adresse in
+                guard adresse.scheme == "survol-widget" else { return }
+                Demandes.partagees.action = adresse.host().flatMap(ActionSysteme.init(rawValue:))
+            }
             .sheet(isPresented: $ajout, onDismiss: apresAjout) {
                 if let modele { FeuilleNouvelleTache(modele: modele, espaces: espaces) }
             }

@@ -1,8 +1,9 @@
 import SurvolKit
 import SwiftUI
 import UserNotifications
+import WidgetKit
 
-/// Ce que l'app pose dans l'iPhone, hors de ses écrans : les rappels. Posé d'un bloc, effacé d'un bloc.
+/// Ce que l'app pose dans l'iPhone, hors de ses écrans : les rappels et l'extrait du widget. Posé d'un bloc, effacé d'un bloc.
 @MainActor
 enum Systeme {
     /// Relit l'agenda et les tâches, puis remplace tout. Sans réseau ni copie, ce qui est déjà posé reste.
@@ -18,6 +19,13 @@ enum Systeme {
             let evenements = agenda.evenements.filter { visibles.contains($0.space) }
             let taches = lues.valeur.filter { visibles.contains($0.space) }
             poser(Rappels.programme(evenements: evenements, taches: taches, reglages: .actuels, maintenant: maintenant))
+            laisserAuWidget(ExtraitWidget(
+                evenements: evenements,
+                taches: taches,
+                couleurs: Dictionary(espaces.map { ($0.slug, $0.color) }, uniquingKeysWith: { premier, _ in premier }),
+                discret: ReglagesRappels.actuels.discret,
+                debut: Paris.jour(maintenant)
+            ))
         } catch {
             session.noter(error)
         }
@@ -29,6 +37,15 @@ enum Systeme {
         let centre = UNUserNotificationCenter.current()
         centre.removeAllPendingNotificationRequests()
         centre.removeAllDeliveredNotifications()
+        if let dossier = GroupeApps.dossier {
+            ExtraitWidget.effacer(dossier: dossier)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    private static func laisserAuWidget(_ extrait: ExtraitWidget) {
+        guard let dossier = GroupeApps.dossier, (try? extrait.ecrire(dossier: dossier)) == true else { return }
+        WidgetCenter.shared.reloadAllTimelines()
     }
 
     private static func poser(_ rappels: [Rappel]) {

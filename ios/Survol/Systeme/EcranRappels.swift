@@ -38,7 +38,7 @@ struct EcranRappels: View {
             Section {
                 Toggle("Masquer le contenu", isOn: $discret)
             } footer: {
-                Text("L’écran verrouillé affiche « Cours dans 10 min », sans la matière, la salle ni le titre des tâches.")
+                Text("L’écran verrouillé affiche « Cours dans 10 min », sans la matière, la salle ni le titre des tâches. Les widgets de l’écran verrouillé font de même.")
             }
         }
         .listStyle(.insetGrouped)
