@@ -100,6 +100,26 @@ final class EditeurWeb: PageWeb {
 
     func enregistrerEnQuittant() { enregistrerEnQuittant("return await survolEditeur.enregistrer()") }
 
+    // MARK: Les photos (`frontend/editor/pont.js`)
+
+    /// Faux sur un serveur qui ne sait pas encore les mettre dans une note.
+    func photosNatives() async -> Bool { await appeler("return survolEditeur.photosNatives?.() ?? false") }
+
+    /// Pose le repère « Envoi de… » au curseur, ou à la fin de la note.
+    func photo(_ photo: PhotoEnRoute) async -> Bool {
+        await appeler("return survolEditeur.photo(c, n)", ["c": photo.cle.uuidString, "n": photo.nom])
+    }
+
+    func photoEnvoyee(_ photo: PhotoEnRoute, fichier: Int) async -> Bool {
+        await appeler("return survolEditeur.photoEnvoyee(c, Number(f), Number(l), Number(h))", [
+            "c": photo.cle.uuidString, "f": String(fichier), "l": String(photo.place.largeur), "h": String(photo.place.hauteur),
+        ])
+    }
+
+    func photoEchouee(_ photo: PhotoEnRoute) async -> Bool {
+        await appeler("return survolEditeur.photoEchouee(c)", ["c": photo.cle.uuidString])
+    }
+
     // MARK: Écouter
 
     override func lire(_ corps: Any) {
@@ -121,7 +141,7 @@ final class EditeurWeb: PageWeb {
         case .brouillon:
             // On tape : c'est le curseur qui mène.
             prise = nil
-        case .confirme, .copie:
+        case .confirme, .copie, .photo, .image:
             break
         }
         recevoir(message)

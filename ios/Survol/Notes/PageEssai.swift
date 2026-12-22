@@ -36,6 +36,14 @@ enum PageEssai {
           ecrire() { ouvrir(true); texte.focus(); return true; },
           format() { return true; }, annuler() { return true; }, retablir() { return true; },
           async enregistrer() { return true; },
+          photosNatives() { return true; },
+          photo(cle, nom) {
+            let p = document.getElementById(cle);
+            if (!p) { p = document.createElement("p"); p.id = cle; texte.prepend(p); }
+            p.textContent = "Envoi de " + nom + "…"; return true;
+          },
+          photoEnvoyee(cle, fichier) { document.getElementById(cle).textContent = "Photo n° " + fichier; return true; },
+          photoEchouee(cle) { document.getElementById(cle).textContent = "Photo pas envoyée"; return true; },
           async terminer() { ouvrir(false); document.activeElement?.blur(); return true; },
         };
         dire({ type: "pret", version: 1, schema: 1 });

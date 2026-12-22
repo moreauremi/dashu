@@ -25,7 +25,7 @@ struct EcranNote: View {
         .animation(.easeOut(duration: 0.12), value: note.enDirect)
         .background(Jeton.fond)
         .safeAreaInset(edge: .top) { bandeau }
-        .safeAreaInset(edge: .bottom) { if note.ecriture { BarreFormat(editeur: note.editeur) } }
+        .safeAreaInset(edge: .bottom) { if note.ecriture { BarreFormat(editeur: note.editeur, photos: note.photos) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { outils }
         .toolbar(note.ecriture ? .hidden : .automatic, for: .tabBar)
@@ -33,6 +33,9 @@ struct EcranNote: View {
         .onChange(of: phase) { _, phase in
             if phase != .active { note.editeur.enregistrerEnQuittant() }
         }
+        .onChange(of: espaces.session.envois.photos(de: note.id)) { note.photos.accorder() }
+        .modifier(SelecteursDePhoto(photos: note.photos) { await note.ajouter(photos: $0) })
+        .modifier(ImageAgrandie(ouvreur: note.images.ouvreur) { note.annonce = .message($0) })
         .onChange(of: note.editeur.pairs) { avant, apres in annoncer(avant, apres) }
         .modifier(AlerteNote(annonce: $note.annonce) { oui in Task { await note.garderLeTexte(oui: oui) } })
         .confirmationDialog(
@@ -60,7 +63,7 @@ struct EcranNote: View {
                 Button("Réessayer") { Task { await note.charger() } }
             }
         } else {
-            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement)
+            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement, images: note.images)
                 .redacted(reason: note.note == nil ? .placeholder : [])
         }
     }
@@ -192,6 +195,24 @@ private struct FichierMarkdown: Transferable {
         FileRepresentation(exportedContentType: UTType(filenameExtension: "md") ?? .plainText) { note in
             SentTransferredFile(try Partage.ecrire(titre: note.titre, md: note.md))
         }
+    }
+}
+
+/// Une image de la note, en grand, dans l'aperçu du système.
+private struct ImageAgrandie: ViewModifier {
+    @Bindable var ouvreur: OuvreurFichiers
+    let dire: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .fullScreenCover(item: $ouvreur.apercu) { ouvert in
+                ApercuSysteme(url: ouvert.url) { ouvreur.apercu = nil }.ignoresSafeArea()
+            }
+            .onChange(of: ouvreur.avis?.texte) { _, texte in
+                guard let texte else { return }
+                ouvreur.avis = nil
+                dire(texte)
+            }
     }
 }
 

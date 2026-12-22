@@ -21,6 +21,16 @@ enum MessagePont: Equatable, Sendable {
     /// Le serveur vient d'enregistrer exactement ce texte.
     case confirme(titre: String, md: String)
     case copie(titre: String, md: String)
+    case photo(ActionPhoto)
+    /// Agrandir une image de la note.
+    case image(fichier: Int)
+
+    enum ActionPhoto: Equatable, Sendable {
+        /// « Image » dans le menu « / ».
+        case choisir
+        case reessayer(UUID)
+        case retirer(UUID)
+    }
 
     /// Le serveur borne un message du direct à 1 Mio, une note à 200 000 caractères.
     static let tailleMax = 1 << 20
@@ -61,6 +71,21 @@ enum MessagePont: Equatable, Sendable {
         case "confirme", "copie":
             guard let titre = texte("titre", max: 2000), let md = texte("md", max: Self.tailleMax) else { return nil }
             self = type == "copie" ? .copie(titre: titre, md: md) : .confirme(titre: titre, md: md)
+        case "photo":
+            let action = corps["action"] as? String
+            if action == "choisir" {
+                self = .photo(.choisir)
+                return
+            }
+            guard let cle = texte("cle", max: 36).flatMap(UUID.init(uuidString:)) else { return nil }
+            switch action {
+            case "reessayer": self = .photo(.reessayer(cle))
+            case "retirer": self = .photo(.retirer(cle))
+            default: return nil
+            }
+        case "image":
+            guard let fichier = corps["fichier"] as? Int, fichier > 0 else { return nil }
+            self = .image(fichier: fichier)
         default:
             return nil
         }

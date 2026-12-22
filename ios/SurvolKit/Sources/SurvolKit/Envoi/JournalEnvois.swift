@@ -4,6 +4,19 @@
 
 import Foundation
 
+/// La note qui attend cette photo, et la taille de l'image, droite, en pixels.
+public struct PlaceDansNote: Codable, Sendable, Equatable {
+    public let note: Int
+    public let largeur: Int
+    public let hauteur: Int
+
+    public init(note: Int, largeur: Int, hauteur: Int) {
+        self.note = note
+        self.largeur = largeur
+        self.hauteur = hauteur
+    }
+}
+
 public struct EnvoiEnAttente: Codable, Sendable, Identifiable, Equatable {
     public let id: UUID
     public var nom: String
@@ -18,9 +31,12 @@ public struct EnvoiEnAttente: Codable, Sendable, Identifiable, Equatable {
     public var fini: Bool?
     /// Celui qui l'a choisi : jamais envoyé depuis un autre compte.
     public var compte: Int?
+    public var place: PlaceDansNote?
+    /// Arrivé au serveur, sous ce numéro : il ne reste qu'à le poser dans sa note.
+    public var fichier: Int?
 
     public init(id: UUID = UUID(), nom: String, taille: Int, espace: String?, dossier: Int?, local: String, upload: String? = nil,
-                compte: Int? = nil) {
+                compte: Int? = nil, place: PlaceDansNote? = nil) {
         self.id = id
         self.nom = nom
         self.taille = taille
@@ -29,6 +45,7 @@ public struct EnvoiEnAttente: Codable, Sendable, Identifiable, Equatable {
         self.local = local
         self.upload = upload
         self.compte = compte
+        self.place = place
     }
 }
 
@@ -52,9 +69,9 @@ public struct JournalEnvois: Sendable {
         return (try? JSONDecoder().decode([EnvoiEnAttente].self, from: octets)) ?? []
     }
 
-    /// Ceux de ce compte qui restent à envoyer, dans l'ordre. Un envoi dont la copie a disparu est écarté.
+    /// Ceux de ce compte qui restent à envoyer, dans l'ordre. Un envoi dont la copie a disparu est écarté, sauf une photo déjà arrivée.
     public func lister(compte: Int) throws -> [EnvoiEnAttente] {
-        try lire().filter { $0.compte == compte && FileManager.default.fileExists(atPath: fichier(de: $0).path) }
+        try lire().filter { $0.compte == compte && ($0.fichier != nil || FileManager.default.fileExists(atPath: fichier(de: $0).path)) }
     }
 
     private func ecrire(_ liste: [EnvoiEnAttente]) throws {
@@ -82,7 +99,8 @@ public struct JournalEnvois: Sendable {
 
     /// Range une copie du contenu dans `envois/` et rend l'envoi à ajouter au journal. `source` est copiée (pas déplacée) :
     /// l'appelant efface la sienne. Le nom est celui que verra le serveur (`NomsFichiers.nettoye`).
-    public func ajouter(copiant source: URL, nom: String, espace: String?, dossier: Int?, compte: Int) throws -> EnvoiEnAttente {
+    public func ajouter(copiant source: URL, nom: String, espace: String?, dossier: Int?, compte: Int,
+                        place: PlaceDansNote? = nil) throws -> EnvoiEnAttente {
         let avant = try lire()
         try fichiers.preparer(fichiers.envois)
         let id = UUID()
@@ -91,7 +109,8 @@ public struct JournalEnvois: Sendable {
         try FileManager.default.copyItem(at: source, to: destination)
         fichiers.proteger(destination)
         let taille = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        let envoi = EnvoiEnAttente(id: id, nom: NomsFichiers.nettoye(nom), taille: taille, espace: espace, dossier: dossier, local: local, compte: compte)
+        let envoi = EnvoiEnAttente(id: id, nom: NomsFichiers.nettoye(nom), taille: taille, espace: espace, dossier: dossier, local: local,
+                                   compte: compte, place: place)
         try ecrire(avant + [envoi])
         return envoi
     }
@@ -100,6 +119,11 @@ public struct JournalEnvois: Sendable {
     public func retirer(_ envoi: EnvoiEnAttente) {
         try? FileManager.default.removeItem(at: fichier(de: envoi))
         changer(envoi) { $0.remove(at: $1) }
+    }
+
+    /// La photo d'une note est arrivée : sa copie part, sa ligne reste jusqu'à ce que la note l'ait.
+    public func noterFichier(_ numero: Int, pour envoi: EnvoiEnAttente) {
+        if changer(envoi, { $0[$1].fichier = numero }) { try? FileManager.default.removeItem(at: fichier(de: envoi)) }
     }
 
     /// Note l'identifiant de l'envoi ouvert chez le serveur.

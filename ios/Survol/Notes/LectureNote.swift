@@ -9,6 +9,8 @@ struct LectureNote: View {
     let ouvrirLien: (URL) -> Void
     /// Où en est la lecture : l'éditeur s'ouvre au même endroit.
     @Binding var defilement: CGFloat
+    /// Absent (aperçus) : le texte de remplacement seulement.
+    var images: ImagesDeNote?
 
     var body: some View {
         ScrollView {
@@ -20,7 +22,7 @@ struct LectureNote: View {
                     .padding(.top, 8)
                     .padding(.bottom, 12)
                 ForEach(morceaux) { morceau in
-                    if morceau.lignes.isEmpty { VueBloc(bloc: morceau.bloc) } else { Tableau(lignes: morceau.lignes) }
+                    if morceau.lignes.isEmpty { VueBloc(bloc: morceau.bloc, images: images) } else { Tableau(lignes: morceau.lignes) }
                 }
             }
             .textSelection(.enabled)
@@ -104,6 +106,7 @@ private struct Tableau: View {
 
 private struct VueBloc: View {
     let bloc: BlocNote
+    let images: ImagesDeNote?
 
     var body: some View {
         switch bloc.genre {
@@ -144,12 +147,16 @@ private struct VueBloc: View {
         case .ligne:
             // Dessinée par Tableau, avec ses voisines.
             EmptyView()
-        case .image(let description):
-            Label(description.isEmpty ? "Image" : description, systemImage: "photo")
-                .font(.callout)
-                .foregroundStyle(Jeton.texte2)
-                .accessibilityLabel(description.isEmpty ? "Image" : "Image : \(description)")
-                .padding(.bottom, 12)
+        case .image(let description, let image):
+            if let image, let images {
+                VueImageDeNote(image: image, legende: description, images: images).padding(.bottom, 12)
+            } else {
+                Label(description.isEmpty ? "Image" : description, systemImage: "photo")
+                    .font(.callout)
+                    .foregroundStyle(Jeton.texte2)
+                    .accessibilityLabel(description.isEmpty ? "Image" : "Image : \(description)")
+                    .padding(.bottom, 12)
+            }
         }
     }
 

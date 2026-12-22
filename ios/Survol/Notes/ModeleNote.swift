@@ -41,6 +41,8 @@ final class ModeleNote: Identifiable {
     @ObservationIgnored var defilement: CGFloat = -.greatestFiniteMagnitude
 
     let editeur: EditeurWeb
+    let photos: PhotosDeNote
+    let images: ImagesDeNote
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
     @ObservationIgnored private let brouillons: Brouillons
@@ -61,7 +63,13 @@ final class ModeleNote: Identifiable {
         self.espaces = espaces
         self.brouillons = brouillons
         self.ouvrirNote = ouvrirNote
-        editeur = EditeurWeb(note: id, client: session.client, serveur: session.serveur)
+        let editeur = EditeurWeb(note: id, client: session.client, serveur: session.serveur)
+        self.editeur = editeur
+        photos = PhotosDeNote(note: id, editeur: editeur, envois: session.envois)
+        images = ImagesDeNote(session: session)
+        photos.dire = { [weak self] in self?.annonce = .message($0) }
+        // Arrivée pendant la lecture : la page, qui l'a, prend la place de la copie, qui ne l'a pas.
+        photos.posee = { [weak self] in self?.passerEnDirect() }
         editeur.recevoir = { [weak self] in self?.recevoir($0) }
         editeur.echouer = { [weak self] in self?.echec($0) }
         editeur.avantDeRecharger = { [weak self] in
@@ -102,6 +110,7 @@ final class ModeleNote: Identifiable {
     func amorcer(_ note: Note) async { await montrer(note) }
 
     private func montrer(_ lue: Note) async {
+        photos.ecrit(lue.body_md)
         if note?.body_md != lue.body_md { blocs = await Self.decouper(lue.body_md) }
         note = lue
         titre = lue.title
@@ -128,6 +137,12 @@ final class ModeleNote: Identifiable {
         ecriture = true
         passerEnDirect()
         editeur.ecrire()
+    }
+
+    /// Des photos choisies ou prises ; on reprend ensuite le texte où il en était.
+    func ajouter(photos sources: [URL]) async {
+        await photos.ajouter(sources, espace: espace)
+        if ecriture { editeur.ecrire() }
     }
 
     /// La page prend la place de la lecture, au même endroit du texte.
@@ -165,13 +180,14 @@ final class ModeleNote: Identifiable {
     private func recevoir(_ message: MessagePont) {
         switch message {
         case .pret:
+            photos.pagePrete()
             if attend || ecriture { commencer() }
         case .pairs(let liste):
             // Quelqu'un est là : on montre le direct plutôt qu'une copie.
             if !liste.isEmpty, editeur.phase == .prete { passerEnDirect() }
         case .brouillon(let titre, let md, let revision):
             aEcrit = true
-            garder(titre, md, revision)
+            if garder(titre, md, revision) { photos.ecrit(md) }
         case .copie(let titre, let md):
             garder(titre, md, nil)
             Task {
@@ -181,6 +197,7 @@ final class ModeleNote: Identifiable {
         case .confirme(let titre, let md):
             // Le serveur a ce texte-là, et pas seulement « tout est enregistré » : la page le dit aussi en s'ouvrant.
             if brouillons.oublier(note: id, si: (titre, md)) { aEcrit = false }
+            photos.ecrit(md)
         case .etat(.horsLigne, _) where attend && editeur.phase == .charge:
             attend = false
             annonce = .message("Impossible d’écrire pour l’instant : Survol ne répond pas. Tu peux lire la note, et réessayer dans un moment.")
@@ -195,22 +212,33 @@ final class ModeleNote: Identifiable {
             editeur.fermer()
             annonce = .message("Vous êtes déjà 20 sur cette note. Tu peux la lire, et réessayer plus tard.")
             Task { await envoyerLeBrouillon() }
+        case .etat(.enregistre, _):
+            // Une photo refusée pendant la coupure se pose maintenant.
+            photos.accorder()
+        case .photo(let action):
+            photos.recevoir(action)
+        case .image(let fichier):
+            images.agrandir(fichier)
         case .etat, .selection:
             break
         }
     }
 
-    private func garder(_ titre: String, _ md: String, _ revision: Int?) {
+    /// Vrai : le texte est sur l'iPhone.
+    @discardableResult
+    private func garder(_ titre: String, _ md: String, _ revision: Int?) -> Bool {
         // Un message en vol ne recrée pas un fichier que la déconnexion vient d'effacer.
-        guard session.etat == .connectee else { return }
+        guard session.etat == .connectee else { return false }
         guard let compte = espaces.moi?.id else {
             annonce = .message("Ton texte ne peut pas être gardé sur cet iPhone pour l’instant. Ne ferme pas la note avant qu’elle soit enregistrée.")
-            return
+            return false
         }
         do {
             try brouillons.garder(Brouillon(compte: compte, note: id, espace: espace, titre: titre, md: md, revision: revision))
+            return true
         } catch {
             annonce = .message("L’iPhone n’a plus de place pour garder ton texte. Ne ferme pas la note avant qu’elle soit enregistrée.")
+            return false
         }
     }
 

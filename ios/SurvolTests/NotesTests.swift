@@ -17,6 +17,10 @@ struct PontTests {
             MessagePont(["type": "pairs", "liste": [["nom": "Inès", "initiales": "IN", "couleur": "teal"], ["nom": 3]]])
                 == .pairs([.init(nom: "Inès", initiales: "IN", couleur: "teal")])
         )
+        let cle = UUID()
+        #expect(MessagePont(["type": "photo", "action": "choisir"]) == .photo(.choisir))
+        #expect(MessagePont(["type": "photo", "action": "retirer", "cle": cle.uuidString]) == .photo(.retirer(cle)))
+        #expect(MessagePont(["type": "image", "fichier": 12, "legende": "x"]) == .image(fichier: 12))
         #expect(MessagePont(["type": "confirme", "titre": "T", "md": "x"]) == .confirme(titre: "T", md: "x"))
         #expect(MessagePont(["type": "brouillon", "titre": "T", "md": "x", "revision": 4]) == .brouillon(titre: "T", md: "x", revision: 4))
     }
@@ -24,6 +28,8 @@ struct PontTests {
     @Test func messagesRefuses() {
         #expect(MessagePont("pret") == nil)
         #expect(MessagePont(["type": "jeton"]) == nil)
+        #expect(MessagePont(["type": "photo", "action": "reessayer", "cle": "x"]) == nil)
+        #expect(MessagePont(["type": "image", "fichier": "../1"]) == nil)
         #expect(MessagePont(["type": "etat", "valeur": "autre", "fige": false]) == nil)
         #expect(MessagePont(["type": "brouillon", "titre": "T", "md": "x"]) == nil)
         let tropLong = String(repeating: "a", count: MessagePont.tailleMax + 1)
@@ -99,6 +105,10 @@ struct BlocsMarkdownTests {
         let blocs = lire("<script>alert(1)</script>\n\navant <b onclick=x>gras</b>\n\n![suivi](https://pirate.example/p.png)")
         #expect(!blocs.contains { $0.1.contains("<") || $0.1.contains("alert") })
         #expect(blocs.map(\.0).contains(.image("suivi")))
+    }
+
+    @Test func uneImageDuCompteSeCharge() {
+        #expect(lire("avant\n\n![Schéma](/files/12/raw#1600x1200)").map(\.0).contains(.image("Schéma", ImageDeNote("/files/12/raw#1600x1200"))))
     }
 }
 

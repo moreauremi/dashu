@@ -4,11 +4,12 @@ import Testing
 
 @testable import Survol
 
-/// La file des envois : ni perte, ni double, ni mélange de comptes.
+/// La file partagée par Fichiers et les notes : ni perte, ni double, ni mélange de comptes.
 @MainActor
 struct EnvoisTests {
     private let dossier = URL.temporaryDirectory.appending(path: UUID().uuidString)
     private let lieu = Lieu(espace: "ecole", dossier: nil)
+    private let place = PlaceDansNote(note: 7, largeur: 4, hauteur: 3)
 
     private func file(_ transport: any Transport) throws -> EnvoisEnCours {
         let session = Session(
@@ -74,6 +75,23 @@ struct EnvoisTests {
         session.envois.ouvrir(compte: 1)
         session.envois.ajouter([try photo()], dans: lieu, stockage: nil)
         try await attendre { ecran.fichiers(de: lieu, tri: .nom).count == avant + 1 }
+    }
+
+    @Test func unePhotoArriveeAttendSaNoteUneSeuleFois() async throws {
+        let envois = try file(TransportEssai())
+        var recus: [Fichier] = []
+        envois.termine = { recus.append($0) }
+        envois.ouvrir(compte: 1)
+        envois.ajouter([try photo()], dans: lieu, stockage: nil, place: place)
+        try await attendre { !recus.isEmpty }
+        let fichier = try #require(recus.first)
+        #expect(envois.photos(de: 7).map(\.etat) == [.arrivee(fichier.id)])
+        // L'app est tuée : la photo attend toujours, et ne repart pas.
+        let apres = try file(Refuse(code: nil))
+        apres.ouvrir(compte: 1)
+        #expect(apres.transferts.isEmpty)
+        apres.posee(try #require(apres.photos(de: 7).first).cle)
+        #expect(apres.photos(de: 7).isEmpty)
     }
 
     /// Dernière réponse perdue, serveur sans mémoire : ni l'app ni son prochain lancement ne renvoient ; « Réessayer », si.

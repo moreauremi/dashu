@@ -39,12 +39,29 @@ struct SourceEnvoi {
     var effacerApres = false
 }
 
+/// Une photo destinée à une note, et où elle en est.
+struct PhotoEnRoute: Equatable {
+    enum Etat: Equatable {
+        case enRoute
+        case echec(String)
+        /// Au serveur, sous ce numéro ; pas encore dans la note.
+        case arrivee(Int)
+    }
+
+    let cle: UUID
+    let nom: String
+    let place: PlaceDansNote
+    let etat: Etat
+}
+
 /// La file des envois : un à la fois, repris après une coupure ou un redémarrage (le serveur garde les octets reçus).
 /// Une seule pour toute l'app (`Session.envois`) : deux enverraient chaque fichier deux fois. Ses fichiers sont à côté des
 /// brouillons : ils survivent à une session expirée, et partent avec « Se déconnecter ».
 @Observable @MainActor
 final class EnvoisEnCours {
     private(set) var transferts: [Transfert] = []
+    /// Les photos arrivées au serveur que leur note n'a pas encore.
+    private var arrivees: [EnvoiEnAttente] = []
     var avis: Avis?
     /// Change quand toute la file est partie : un seul retour haptique pour vingt photos.
     private(set) var finis = 0
@@ -71,7 +88,8 @@ final class EnvoisEnCours {
         guard let reste = try? journal.lister(compte: compte) else { return }
         oublier()
         self.compte = compte
-        transferts = reste.map(Transfert.init)
+        transferts = reste.filter { $0.fichier == nil }.map(Transfert.init)
+        arrivees = reste.filter { $0.fichier != nil }
         lancer()
     }
 
@@ -81,6 +99,7 @@ final class EnvoisEnCours {
         actif = nil
         compte = nil
         transferts = []
+        arrivees = []
     }
 
     var enCours: Bool { transferts.contains { $0.etat == .enCours || $0.etat == .attente } }
@@ -89,12 +108,15 @@ final class EnvoisEnCours {
 
     /// Range une copie de chaque source dans `envois/`, et met l'envoi en file. Dit avant d'envoyer ce que le serveur refuserait
     /// (taille maximale, plafond du compte) quand la route `/files/stockage` le permet.
-    func ajouter(_ sources: [SourceEnvoi], dans lieu: Lieu, stockage: Stockage?) {
+    /// `place` : la note qui attend la photo. Rend ce qui est entré dans la file.
+    @discardableResult
+    func ajouter(_ sources: [SourceEnvoi], dans lieu: Lieu, stockage: Stockage?, place: PlaceDansNote? = nil) -> [EnvoiEnAttente] {
         guard let compte else {
             avis = Avis(texte: "Survol ne connaît pas encore ton compte sur cet iPhone. Réessaie dans un instant.", sorte: .echec)
-            return
+            return []
         }
         var refuses: [String] = []
+        var ajoutes: [EnvoiEnAttente] = []
         var occupe = stockage?.used ?? 0
         for s in sources {
             let acces = s.accesProtege && s.url.startAccessingSecurityScopedResource()
@@ -112,9 +134,10 @@ final class EnvoisEnCours {
                 continue
             }
             do {
-                let envoi = try journal.ajouter(copiant: s.url, nom: s.nom, espace: lieu.espace, dossier: lieu.dossier, compte: compte)
+                let envoi = try journal.ajouter(copiant: s.url, nom: s.nom, espace: lieu.espace, dossier: lieu.dossier, compte: compte, place: place)
                 occupe += taille
                 transferts.append(Transfert(envoi))
+                ajoutes.append(envoi)
             } catch {
                 refuses.append("« \(NomsFichiers.nettoye(s.nom)) » n’a pas pu être préparé. Il n’y a peut-être plus de place sur le téléphone.")
             }
@@ -123,6 +146,7 @@ final class EnvoisEnCours {
             avis = Avis(texte: refuses.count == 1 ? premier : "\(refuses.count) fichiers n’ont pas été ajoutés. \(premier)", sorte: .echec)
         }
         lancer()
+        return ajoutes
     }
 
     static func phrase(_ refus: RefusEnvoi, nom: String) -> String {
@@ -173,7 +197,41 @@ final class EnvoisEnCours {
     }
 
     /// Un fichier n'est pas encore au serveur (avant « Se déconnecter »).
-    var resteUnFichier: Bool { transferts.contains { $0.etat != .termine } }
+    var resteUnFichier: Bool { transferts.contains { $0.envoi.place == nil && $0.etat != .termine } }
+
+    // MARK: Les photos des notes
+
+    /// La photo d'une note n'est pas encore au serveur (avant « Se déconnecter »).
+    var resteUnePhoto: Bool { transferts.contains { $0.envoi.place != nil && $0.etat != .termine } }
+
+    func photos(de note: Int) -> [PhotoEnRoute] {
+        var photos: [PhotoEnRoute] = []
+        for t in transferts where t.etat != .termine {
+            guard let place = t.envoi.place, place.note == note else { continue }
+            var etat = PhotoEnRoute.Etat.enRoute
+            if case .echec(let raison) = t.etat { etat = .echec(raison) }
+            photos.append(PhotoEnRoute(cle: t.id, nom: t.envoi.nom, place: place, etat: etat))
+        }
+        for envoi in arrivees {
+            guard let place = envoi.place, place.note == note, let fichier = envoi.fichier else { continue }
+            photos.append(PhotoEnRoute(cle: envoi.id, nom: envoi.nom, place: place, etat: .arrivee(fichier)))
+        }
+        return photos
+    }
+
+    /// La note a l'image : plus rien à retenir.
+    func posee(_ cle: UUID) {
+        for envoi in arrivees where envoi.id == cle { journal.retirer(envoi) }
+        arrivees.removeAll { $0.id == cle }
+    }
+
+    func reessayer(_ cle: UUID) {
+        if let t = transferts.first(where: { $0.id == cle }) { reprendre(t) }
+    }
+
+    func retirer(_ cle: UUID) {
+        if let t = transferts.first(where: { $0.id == cle && $0.etat != .termine }) { annuler(t) } else { posee(cle) }
+    }
 
     // MARK: La file
 
@@ -193,7 +251,13 @@ final class EnvoisEnCours {
                 finPartie: { Task { @MainActor in t.envoi.fini = true; journal.noterFin(pour: t.envoi) } },
                 progression: { n in Task { @MainActor in t.envoye = max(t.envoye, n) } }
             )
-            journal.retirer(t.envoi)
+            if t.envoi.place == nil {
+                journal.retirer(t.envoi)
+            } else {
+                journal.noterFichier(fichier.id, pour: t.envoi)
+                t.envoi.fichier = fichier.id
+                arrivees.append(t.envoi)
+            }
             t.envoye = t.envoi.taille
             t.etat = .termine
             if !transferts.contains(where: { $0.etat == .attente }) { finis += 1 }

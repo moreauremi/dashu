@@ -1,7 +1,8 @@
 import Foundation
+import SurvolKit
 
 /// Une note découpée en blocs pour la lecture native. Le Markdown est lu par le système
-/// (`AttributedString`) : aucun HTML n'est interprété, aucune image n'est chargée (exigence 12).
+/// (`AttributedString`) : aucun HTML n'est interprété, et seules les images du compte se chargent (exigence 12).
 struct BlocNote: Identifiable, Equatable, Sendable {
     enum Genre: Equatable, Sendable {
         case texte
@@ -15,8 +16,8 @@ struct BlocNote: Identifiable, Equatable, Sendable {
         case separateur
         /// Une ligne d'un tableau, cellule par cellule ; la première porte les noms des colonnes.
         case ligne([AttributedString], entete: Bool)
-        /// Une image : son texte de remplacement seulement.
-        case image(String)
+        /// Son texte de remplacement, et l'image si elle est un fichier du compte ; sinon, le texte seulement.
+        case image(String, ImageDeNote? = nil)
     }
 
     let id: Int
@@ -52,8 +53,8 @@ struct BlocNote: Identifiable, Equatable, Sendable {
             for morceau in lu[plage].runs {
                 let enLigne = morceau.inlinePresentationIntent ?? []
                 if enLigne.contains(.inlineHTML) || enLigne.contains(.blockHTML) { continue }
-                if morceau.imageURL != nil {
-                    ajouter(.image(String(lu[morceau.range].characters)))
+                if let adresse = morceau.imageURL {
+                    ajouter(.image(String(lu[morceau.range].characters), ImageDeNote(adresse.absoluteString)))
                     continue
                 }
                 texte.append(lu[morceau.range])

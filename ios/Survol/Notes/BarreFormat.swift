@@ -3,9 +3,11 @@ import SwiftUI
 /// La barre de mise en forme, en verre, posée au-dessus du clavier : les commandes de l'éditeur du site.
 struct BarreFormat: View {
     let editeur: EditeurWeb
+    let photos: PhotosDeNote
 
     var body: some View {
         HStack(spacing: 8) {
+            if photos.possible { MenuPhoto(photos: photos) }
             ScrollView(.horizontal) {
                 HStack(spacing: 2) {
                     ForEach(Format.allCases) { format in
