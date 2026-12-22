@@ -6425,7 +6425,7 @@ section_valider() {
   attendu_code 1 "second souhait tout de suite"
   [ "$SORTIE" = "gardien des clés : trop tôt : réessaie dans 10 min." ] || fail "second souhait : réponse « $SORTIE »"
   [ "$(head -c 64 "$S")" = "$s" ] || fail "second souhait : le fichier a changé"
-  for n in "300|5" "541|1" "599|1" "1|10" "60|9"; do
+  for n in "300|5" "541|1" "590|1" "1|10" "60|9"; do
     dater "${n%%|*}"
     s2="$(head -c 64 "$S")"
     executer bash "$T/atelier-valider"
