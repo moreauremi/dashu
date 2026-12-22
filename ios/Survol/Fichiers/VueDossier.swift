@@ -219,7 +219,7 @@ struct VueDossier: View {
     private func menu(_ cible: Cible) -> some View {
         Button("Renommer", systemImage: "pencil") { demanderRenommage(cible) }
         Button("Déplacer…", systemImage: "folder") { aDeplacer = cible }
-        Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(cible) }
+        Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(cible) }.tint(Jeton.danger)
     }
 
     /// Les mêmes gestes pour VoiceOver (menu des actions du rotor).

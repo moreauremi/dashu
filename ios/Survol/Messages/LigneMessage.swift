@@ -165,7 +165,7 @@ struct LigneMessage: View {
         Button("Copier le texte", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
         if mien {
             if ecriture { Button("Modifier", systemImage: "pencil") { faire(.modifier, message) } }
-            Button("Supprimer", systemImage: "trash", role: .destructive) { faire(.supprimer, message) }
+            Button("Supprimer", systemImage: "trash", role: .destructive) { faire(.supprimer, message) }.tint(Jeton.danger)
         } else if signalable {
             Button("Signaler ce message", systemImage: "flag") { faire(.signaler, message) }
         }
@@ -310,6 +310,6 @@ private struct GestesEnvoi: View {
     var body: some View {
         Button("Renvoyer", systemImage: "arrow.clockwise") { faire(.renvoyer(envoi)) }
         Button("Modifier", systemImage: "pencil") { faire(.reprendre(envoi)) }
-        Button("Supprimer", systemImage: "trash", role: .destructive) { faire(.renoncer(envoi)) }
+        Button("Supprimer", systemImage: "trash", role: .destructive) { faire(.renoncer(envoi)) }.tint(Jeton.danger)
     }
 }

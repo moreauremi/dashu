@@ -119,7 +119,7 @@ struct EcranNote: View {
                 ShareLink("Partager le texte", item: entiere.body_md, subject: Text(note.titre))
                 ShareLink("Exporter en Markdown", item: FichierMarkdown(titre: note.titre, md: entiere.body_md), preview: SharePreview(note.titre))
             }
-            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await supprimer() } }
+            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await supprimer() } }.tint(Jeton.danger)
                 .disabled(espaces.lectureSeule || note.horsLigne)
         }
     }

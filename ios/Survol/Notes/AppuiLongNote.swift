@@ -22,7 +22,7 @@ struct MenuNote: View {
             subject: Text(titre), preview: SharePreview(titre)
         )
         if !modele.espaces.lectureSeule {
-            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await modele.supprimer(note.id) } }
+            Button("Supprimer", systemImage: "trash", role: .destructive) { Task { await modele.supprimer(note.id) } }.tint(Jeton.danger)
         }
     }
 }
