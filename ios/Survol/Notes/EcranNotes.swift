@@ -29,7 +29,7 @@ struct EcranNotes: View {
                 .choixEspace(espaces)
         } detail: {
             if let ouverte = modele.ouverte {
-                EcranNote(note: ouverte, espaces: espaces) { await modele.supprimer(ouverte.id) }
+                EcranNote(note: ouverte, espaces: espaces, reveils: session.reveils) { await modele.supprimer(ouverte.id) }
                     .id(ouverte.id)
             } else {
                 ContentUnavailableView("Choisis une note", systemImage: "note.text")

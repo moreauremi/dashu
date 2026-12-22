@@ -153,11 +153,11 @@ final class ModeleNotes {
     }
 
     func supprimer(_ id: Int) async {
-        if ouverte?.id == id {
-            await ouverte?.fermer()
-            ouverte = nil
-        }
         supprimee = id
+        if let ancienne = ouverte, ancienne.id == id {
+            ouverte = nil
+            await ancienne.fermer()
+        }
         do {
             try await session.client.supprimer("/notes/\(id)")
             brouillons.oublier(note: id)

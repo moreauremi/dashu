@@ -7,6 +7,7 @@ import WebKit
 struct EcranNote: View {
     @Bindable var note: ModeleNote
     let espaces: EspaceActif
+    let reveils: Int
     let supprimer: () async -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var ouvrirAdresse
@@ -27,7 +28,7 @@ struct EcranNote: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { outils }
         .toolbar(note.ecriture ? .hidden : .automatic, for: .tabBar)
-        .task { await note.charger() }
+        .task(id: reveils) { await note.charger() }
         .onChange(of: phase) { _, phase in
             if phase != .active { note.editeur.enregistrerEnQuittant() }
         }
@@ -60,7 +61,7 @@ struct EcranNote: View {
                 Button("Réessayer") { Task { await note.charger() } }
             }
         } else {
-            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: note.ouvrir, defilement: $note.defilement)
+            LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement)
                 .redacted(reason: note.note == nil ? .placeholder : [])
         }
     }

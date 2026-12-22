@@ -61,7 +61,11 @@ final class ModeleNote: Identifiable {
         editeur = EditeurWeb(note: id, client: session.client, serveur: session.serveur)
         editeur.recevoir = { [weak self] in self?.recevoir($0) }
         editeur.echouer = { [weak self] in self?.echec($0) }
-        editeur.avantDeRecharger = { [weak self] in await self?.envoyerLeBrouillon() }
+        editeur.avantDeRecharger = { [weak self] in
+            // Le temps du chargement, la lecture native revient.
+            self?.enDirect = false
+            await self?.envoyerLeBrouillon()
+        }
         editeur.ouvrirLien = { [weak self] in self?.ouvrir($0) }
     }
 
@@ -166,6 +170,9 @@ final class ModeleNote: Identifiable {
             }
         case .etat(.enregistre, _):
             brouillons.oublier(note: id)
+        case .etat(.horsLigne, _) where attend && editeur.phase == .charge:
+            attend = false
+            annonce = .message("Impossible d’écrire pour l’instant : Survol ne répond pas. Tu peux lire la note, et réessayer dans un moment.")
         case .etat(.conflit, _):
             Task { await apresConflit() }
         case .etat(.partie, _):
