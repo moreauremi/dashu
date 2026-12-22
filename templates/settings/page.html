@@ -76,6 +76,12 @@
 
 <div class="settings">
   {% if section == "compte" %}
+  <section class="card" id="signalements" aria-labelledby="s-signalements">
+    <header class="card-head"><h2 id="s-signalements">Signalements et blocages</h2></header>
+    <div class="card-body">
+      <a class="btn" href="/settings/signalements">Voir mes signalements et les personnes bloquées</a>
+    </div>
+  </section>
   <section class="card" id="profil" aria-labelledby="s-profile">
     <header class="card-head"><h2 id="s-profile">Profil</h2></header>
     <div class="card-body">
@@ -308,6 +314,7 @@
           <form method="post" action="/settings/invitations/{{ invitation.id }}/decline">
             <button class="btn" type="submit">Refuser</button>
           </form>
+          <a class="btn" href="/signaler/profil/{{ invitation.from_id }}" aria-label="Signaler ou bloquer {{ invitation.from }}">Signaler ou bloquer</a>
         </li>
         {% endfor %}
       </ul>

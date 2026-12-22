@@ -9,7 +9,8 @@
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
 {#- Page de l'administrateur d'une école (src/ecole.rs) : lecture seule, des
-    nombres et des dates, jamais une adresse ni un nom d'élève. -#}
+    nombres, des dates et des motifs de signalement, jamais une adresse, un
+    nom d'élève ni un contenu. -#}
 <header class="page-head">
   <div>
     <nav class="crumbs" aria-label="Emplacement">
@@ -67,6 +68,26 @@
       {% else %}
       <p>Pas activée : les élèves s'inscrivent par le lien d'inscription.</p>
       {% endif %}
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="e-signalements">
+    <header class="card-head"><h2 id="e-signalements">Signalements transmis</h2></header>
+    <div class="card-body">
+      {% if signalements.is_empty() %}
+      <p>Aucun signalement transmis.</p>
+      {% else %}
+      <ul class="ecole-liens" role="list">
+        {% for s in signalements %}
+        <li>
+          <strong>{{ s.motif }}</strong>
+          <span class="muted">Transmis le {{ s.date }}, {% if s.referent %}à traiter par l'école{% else if s.traite %}traité{% else %}en cours d'examen{% endif %}</span>
+          {% if s.referent %}<span>Vise un administrateur de Survol, qui ne voit pas ce signalement : ne le lui transmets pas.{% if let Some(texte) = s.texte %} Texte de l'élève : « {{ texte }} »{% endif %}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      <p class="hint">L'hébergeur de Survol examine les signalements. Ni nom ni contenu signalé ne s'affiche ici. Sauf pour un signalement qui vise un administrateur de Survol, écris à <a href="mailto:support@survol.dev">support@survol.dev</a> si l'école doit agir.</p>
     </div>
   </section>
 </div>

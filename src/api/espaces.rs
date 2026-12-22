@@ -656,6 +656,8 @@ pub(crate) struct ReceivedOut {
     icon: String,
     /// Qui invite.
     from: String,
+    /// Son numéro, pour le signaler ou le bloquer.
+    from_id: i64,
 }
 
 /// `GET /api/v1/invitations` : les invitations reçues, en attente.
@@ -679,6 +681,7 @@ pub(crate) async fn invitations_list(
             color: i.space_color,
             icon: i.space_icon,
             from: i.from,
+            from_id: i.from_id,
         })
         .collect())
 }

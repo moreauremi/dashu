@@ -62,7 +62,7 @@ pub async fn is_admin(db: &SqlitePool, user: i64) -> AppResult<bool> {
     Ok(admin.unwrap_or(false))
 }
 
-async fn require_admin(state: &AppState, ctx: &Ctx) -> AppResult<()> {
+pub(crate) async fn require_admin(state: &AppState, ctx: &Ctx) -> AppResult<()> {
     if is_admin(&state.db, ctx.user.id).await? {
         Ok(())
     } else {

@@ -286,6 +286,16 @@ async fn lookup(db: &SqlitePool, token: &str) -> AppResult<Option<Shared>> {
     }
     let token_hash = hash(token);
     let now = time::now();
+    let suspendu: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM share_links l JOIN users u ON u.id = l.user_id
+                         WHERE l.token_hash = ? AND u.suspended_at IS NOT NULL)",
+    )
+    .bind(&token_hash)
+    .fetch_one(db)
+    .await?;
+    if suspendu {
+        return Ok(None);
+    }
     // Le créateur du lien doit encore avoir accès à l'espace du fichier : un
     // fichier sorti d'un espace partagé vers l'espace privé d'un autre membre,
     // ou un membre parti, ne laisse pas de lien ouvert derrière lui.

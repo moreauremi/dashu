@@ -52,6 +52,7 @@ mod contenu;
 mod espaces;
 mod minuteur;
 mod outils;
+mod signalements;
 
 pub(crate) use agenda::{
     EventBody, NewSource, event_create, event_delete, event_update, source_add, source_remove,
@@ -97,6 +98,7 @@ pub fn router() -> Router<AppState> {
         .merge(candidatures::routes())
         .merge(espaces::routes())
         .merge(minuteur::routes())
+        .merge(signalements::routes())
         .fallback(unknown_route)
         .layer(from_fn(json_errors));
     Router::new().nest("/api/v1", v1)
@@ -357,7 +359,9 @@ impl ApiUser {
         // Ni API ni connecteur pour un compte d'organisation ou Basic : c'est
         // déjà le refus de `tokens::authenticate`, mais le jeton
         // d'environnement (`API_USER_EMAIL`) passe ailleurs.
-        if !crate::abonnement::api_permise(state, id).await? {
+        if !crate::abonnement::api_permise(state, id).await?
+            || crate::signalements::suspendu(&state.db, id).await?
+        {
             return Err(ApiError::new(
                 StatusCode::UNAUTHORIZED,
                 "jeton absent ou invalide (en-tête Authorization: Bearer …)",

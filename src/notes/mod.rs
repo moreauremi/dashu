@@ -1190,6 +1190,8 @@ struct EditPage {
     space: Option<crate::spaces::SpaceTag>,
     /// Espace de la note : une image collée y est envoyée.
     space_id: i64,
+    /// L'espace a d'autres membres : la note se signale.
+    partagee: bool,
     auteur: Option<Auteur>,
     /// Une note d'audit de 1Life (notes ou version) : « Générer l'audit »,
     /// « Exporter en Word » et le lien vers l'audit. Seulement pour un compte
@@ -1275,6 +1277,12 @@ pub async fn edit_page(
         back_label,
         space: ctx.tag_of(note.space_id),
         space_id: note.space_id,
+        partagee: sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM space_members WHERE space_id = ?)",
+        )
+        .bind(note.space_id)
+        .fetch_one(&state.db)
+        .await?,
         audit,
         word,
         auteur: auteurs(&state.db, ctx.user.id, Some(id)).await?.remove(&id),

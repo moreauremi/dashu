@@ -93,6 +93,7 @@ mod reinit;
 mod rejoindre;
 mod renommer;
 mod retour;
+mod signalements;
 mod spaces;
 mod suppression_compte;
 mod tabbar;

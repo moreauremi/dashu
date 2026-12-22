@@ -219,6 +219,9 @@ pub async fn notify(
     payload: &Payload,
     urgent: bool,
 ) -> anyhow::Result<Report> {
+    if crate::signalements::suspendu(&state.db, user).await? {
+        return Ok(Report::default());
+    }
     let subscriptions = sqlx::query!(
         r#"SELECT id AS "id!", endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?"#,
         user

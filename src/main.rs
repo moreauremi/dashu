@@ -105,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation lister    organisations, domaines, comptes
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
+  dashu organisation compte-admin <adresse> on|off   compte d'école tenu par un administrateur de Survol : ses signalements vont au référent
   dashu organisation premium <numéro> on|off   options Premium de l'école (avenant)
   dashu abonnement etat <email>   abonnement Stripe d'un compte (support)
   dashu abonnement orphelins     abonnements Stripe de comptes supprimés paiement éteint, à résilier à la main
@@ -167,6 +168,10 @@ async fn serve() -> anyhow::Result<()> {
             }
             if let Err(error) = dashu::parrainage::purger(&devices_pool, dashu::time::now()).await {
                 tracing::warn!("invitations : ménage impossible ({error})");
+            }
+            if let Err(error) = dashu::signalements::purger(&devices_pool, dashu::time::now()).await
+            {
+                tracing::warn!("signalements : ménage impossible ({error})");
             }
         }
     });

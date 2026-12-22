@@ -410,6 +410,9 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou
 /// une note rangée hors de ses espaces, ferme le canal.
 async fn has_access(db: &SqlitePool, user: i64, id: i64) -> bool {
+    if !matches!(crate::signalements::suspendu(db, user).await, Ok(false)) {
+        return false;
+    }
     sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM notes
            WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,

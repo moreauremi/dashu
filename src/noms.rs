@@ -327,6 +327,8 @@ pub async fn chercher(
           WHERE u.organisation_id IS ?1 AND u.id != ?2
             AND u.trouvable = 1 AND u.username IS NOT NULL
             AND u.username >= ?3 AND u.username <= ?4
+            AND u.suspended_at IS NULL
+            AND u.id NOT IN (SELECT autre_id FROM blocages_mutuels WHERE user_id = ?2)
             AND u.id NOT IN (SELECT user_id FROM space_members WHERE space_id = ?5)
             AND u.id NOT IN (SELECT user_id FROM space_invitations WHERE space_id = ?5)
             AND (u.organisation_id IS NULL OR EXISTS

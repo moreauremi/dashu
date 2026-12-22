@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% block title %}Bloquer {{ nom }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{% let ios_back_href = "/settings/signalements" %}
+{% let ios_back_label = "Retour aux signalements" %}
+{% let ios_title = "Bloquer" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <h1>Bloquer {{ nom }} ?</h1>
+</header>
+
+<section class="card">
+  <div class="card-body stack">
+    <ul>
+      <li>Vous ne pourrez plus vous inviter dans vos espaces, dans les deux sens.</li>
+      <li>Vous disparaissez l'un pour l'autre de l'annuaire et des recherches.</li>
+      {% if !communs.les_miens.is_empty() %}
+      <li>Cette personne sort de tes espaces : <strong>{{ communs.les_miens.join(", ") }}</strong>. Ce qu'elle y a créé reste.</li>
+      {% endif %}
+      {% if !communs.les_siens.is_empty() %}
+      <li>Tu sors de ses espaces : <strong>{{ communs.les_siens.join(", ") }}</strong>. Ce que tu y as créé y reste : copie d'abord ce dont tu as besoin.</li>
+      {% endif %}
+      {% if !communs.autres.is_empty() %}
+      <li>Vous restez ensemble dans les espaces d'autres personnes : <strong>{{ communs.autres.join(", ") }}</strong>. Tu peux les quitter depuis Réglages › Espaces.</li>
+      {% endif %}
+    </ul>
+    <p class="hint">Cette personne n'est pas prévenue. Tu peux la débloquer quand tu veux ; les espaces quittés ne reviennent pas seuls.</p>
+    <form method="post" action="/bloquer/{{ id }}">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <div class="space-actions">
+        <a class="btn" href="/settings/signalements">Annuler</a>
+        <button class="btn btn-danger" type="submit">Bloquer</button>
+      </div>
+    </form>
+    <p class="hint">Un comportement grave ? <a href="/signaler/profil/{{ id }}">Signale aussi cette personne</a>.</p>
+  </div>
+</section>
+{% endblock %}
