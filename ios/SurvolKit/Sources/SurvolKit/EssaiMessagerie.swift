@@ -23,9 +23,13 @@ struct EssaiMessagerie {
     private var fils: [Fil] = []
     private var dernier = 100
     private var lus = true
-    /// Donné d'avance : l'écran d'accord se voit en le retirant dans Réglages › Compte.
-    private var accord = true
+    /// Donné d'avance : l'écran d'accord se voit en le retirant dans Réglages › Compte, ou avec `-essai-sans-accord`.
+    private var accord = !CommandLine.arguments.contains("-essai-sans-accord")
     private var refuse = false
+    /// Aussi long qu'un vrai : il se juge en très grand texte. Les vrais mots viennent du serveur.
+    private static let texteDAccord = (1...4).map {
+        "Paragraphe d'essai numéro \($0). Il remplit la place d'un vrai texte, avec des mots ordinaires et quelques mots plus longs, comme confidentialité ou établissement."
+    }
     private var signalements: [SuiviSignalement] = []
     private var bloques: Set<Int> = []
 
@@ -39,7 +43,7 @@ struct EssaiMessagerie {
 
         switch route {
         case "GET /messaging/conversations" where !accord:
-            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: ["Premier texte d'essai.", "Second texte d'essai."], agree: "J'accepte dès maintenant", decline: refuse ? nil : "Ne pas ouvrir Messages")
+            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: Self.texteDAccord, agree: "J'accepte dès maintenant", decline: refuse ? nil : "Ne pas ouvrir Messages")
             return try json(ListeConversations(conversations: [], unread: 0, agreement: texte))
         case "PUT /messaging/agreement", "DELETE /messaging/agreement":
             // Retirer l'accord, puis refuser l'écran qui revient.
