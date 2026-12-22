@@ -7,40 +7,39 @@
 {% let ios_back_href = "/plus" %}
 {% let ios_back_label = "Retour à Plus" %}
 {% let ios_title = "Candidatures" %}
-{% let ios_sub = "" %}
+{% let ios_sub = format!("{} à envoyer", self.onglets[0].count) %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head ios-keep">
   <h1>Candidatures</h1>
 </header>
 
-<aside class="alert cand-bandeau" role="note">
-  {{ crate::assets::icon("info")|safe }}
-  <p>Tes candidatures restent <strong>à toi</strong> : aucun espace partagé ne les voit, aucune IA ne les lit. Le nom et l'e-mail d'un recruteur sont <strong>facultatifs</strong> : ne les note que si tu en as besoin ; ils s'effacent avec la candidature. <a href="/confidentialite">Confidentialité</a></p>
-</aside>
+<p class="hint cand-prive">Visibles de toi seul, jamais lues par une IA. Nom et e-mail d'un recruteur : <strong>facultatifs</strong>. <a href="/confidentialite">Confidentialité</a></p>
 
 {%- if !relances.is_empty() %}
 <section class="card cand-relances" aria-labelledby="cand-relances-t">
   <header class="card-head"><h2 id="cand-relances-t">À relancer cette semaine</h2><span class="chip-count">{{ relances.len() }}</span></header>
+  <div class="card-body">
   <ul class="cand-liste" role="list">
     {%- for c in relances %}
     <li class="cand-ligne">
       <div class="cand-ligne-texte">
         <a class="cand-nom" href="/candidatures/{{ c.id }}">{{ c.organisme }}</a>
-        <span class="hint">{% if !c.poste.is_empty() %}{{ c.poste }} · {% endif %}{% if let Some(r) = c.relance %}{{ r }}{% endif %}</span>
+        <span class="hint">{% if let Some(r) = c.relance %}{{ r }}{% endif %}</span>
       </div>
       {%- if taches && espace_relance != 0 %}
       <form method="post" action="/candidatures/{{ c.id }}/relance">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
         <input type="hidden" name="space_id" value="{{ espace_relance }}">
-        <button class="btn" type="submit">{{ crate::assets::icon("tasks")|safe }}<span>Créer la tâche</span></button>
+        <button class="btn" type="submit" aria-label="Créer la tâche : relancer {{ c.organisme }}">Créer la tâche</button>
       </form>
       {%- endif %}
     </li>
     {%- endfor %}
   </ul>
   {%- if taches && espace_relance != 0 %}
-  <p class="hint cand-relances-aide">La tâche « Relancer … » est créée dans l'espace {{ espace_relance_nom }}, pour aujourd'hui : ses membres la voient.</p>
+  <p class="hint">La tâche « Relancer … » est créée dans l'espace {{ espace_relance_nom }}, pour aujourd'hui : ses membres la voient.</p>
   {%- endif %}
+  </div>
 </section>
 {%- endif %}
 
@@ -71,11 +70,13 @@
       <li class="board-card" data-task="{{ card.id }}" data-status="{{ col.key }}">
         <div class="board-card-main">
           <a class="board-card-title" href="/candidatures/{{ card.id }}" draggable="false"><span class="task-text">{{ card.organisme }}</span></a>
+          {%- if !card.poste.is_empty() %}<span class="hint">{{ card.poste }}</span>{% endif %}
+          {%- if !card.date.is_empty() || card.relance.is_some() %}
           <p class="board-card-meta">
-            {%- if !card.poste.is_empty() %}<span>{{ card.poste }}</span>{% endif %}
             {%- if !card.date.is_empty() %}<span>{{ crate::assets::icon("clock")|safe }}{{ card.date }}</span>{% endif %}
             {%- if let Some(r) = card.relance %}<span class="board-high">{{ crate::assets::icon("alert")|safe }}{{ r }}</span>{% endif %}
           </p>
+          {%- endif %}
         </div>
         <button class="icon-btn icon-btn-sm board-grip" type="button" popovertarget="pm-card-{{ card.id }}" title="Déplacer vers… (ou glisser la carte)" aria-label="Déplacer « {{ card.organisme }} » vers une autre colonne">{{ crate::assets::icon("move")|safe }}</button>
         <div id="pm-card-{{ card.id }}" class="pop-menu" popover>

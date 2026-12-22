@@ -3,27 +3,33 @@
 {#- Une candidature (src/candidatures) : la fiche, ses fichiers joints (pris dans
     Fichiers), la tâche de relance et l'événement d'entretien. -#}
 {% block content %}
-{% let ios_back_href = "/candidatures" %}
-{% let ios_back_label = "Retour aux candidatures" %}
-{% let ios_title = "Candidature" %}
-{% let ios_sub = "" %}
-{% include "_ios_en_tete.html" %}
+{#- Téléphone : « OK » dans l'en-tête enregistre, comme la fiche d'une tâche. -#}
+<div class="ios-head">
+  <header class="mnav" data-mini data-rond>
+    <div class="mnav-l"><a class="gbtn glass" href="/candidatures" data-retour aria-label="Retour aux candidatures">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Candidature</h1></div>
+    <div class="mnav-r"><button class="gbtn gbtn-txt gbtn-prom glass" type="submit" form="cand-form">OK</button></div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
 <header class="page-head ios-keep">
   <div>
+    <a class="back-link" href="/candidatures">{{ crate::assets::icon("arrow-left")|safe }}Candidatures</a>
     <h1>{{ c.organisme }}</h1>
     {%- if !c.poste.is_empty() %}<p class="hint ios-masque">{{ c.poste }}</p>{% endif %}
   </div>
-  <nav class="btn-group" aria-label="Retour">
-    <a class="btn" href="/candidatures">{{ crate::assets::icon("chevron-left")|safe }}<span>Candidatures</span></a>
-  </nav>
 </header>
 
 {%- if let Some(r) = relance %}
 <aside class="alert alert-warn" role="status">{{ crate::assets::icon("alert")|safe }}<p>{{ r }} : une relance est à faire.</p></aside>
 {%- endif %}
 
-<form class="stack cand-form" method="post" action="/candidatures/{{ c.id }}">
+<div class="mod-pile cand-fiche">
+<form id="cand-form" class="mod-pile" method="post" action="/candidatures/{{ c.id }}">
   <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+  <section class="card" aria-labelledby="cand-offre-t">
+    <header class="card-head"><h2 id="cand-offre-t">Offre</h2></header>
+    <div class="card-body stack">
   <label class="field">
     <span class="field-label">Organisme</span>
     <input type="text" name="organisme" maxlength="120" required autocomplete="off" value="{{ c.organisme }}">
@@ -37,6 +43,11 @@
     <input type="url" name="lien" maxlength="500" autocomplete="off" inputmode="url" placeholder="https://" value="{{ c.lien }}">
     {%- if !c.lien.is_empty() %}<a class="hint" href="{{ c.lien }}" target="_blank" rel="noopener noreferrer">Ouvrir l'offre</a>{% endif %}
   </label>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="cand-suivi-t">
+    <header class="card-head"><h2 id="cand-suivi-t">Suivi</h2></header>
+    <div class="card-body stack">
   <label class="field">
     <span class="field-label">Étape</span>
     <select name="etape">
@@ -45,14 +56,17 @@
       {%- endfor %}
     </select>
   </label>
-  <div class="cand-dates">
+  <div class="task-fields">
     <label class="field"><span class="field-label">Envoyée le</span><input type="date" name="envoye_le" value="{% if let Some(d) = c.envoye_le %}{{ d }}{% endif %}"></label>
     <label class="field"><span class="field-label">Réponse le</span><input type="date" name="reponse_le" value="{% if let Some(d) = c.reponse_le %}{{ d }}{% endif %}"></label>
     <label class="field"><span class="field-label">Entretien le</span><input type="date" name="entretien_le" value="{% if let Some(d) = c.entretien_le %}{{ d }}{% endif %}"></label>
-    <label class="field"><span class="field-label">À</span><input type="time" name="entretien_a" value="{% if let Some(h) = c.entretien_a %}{{ h }}{% endif %}"></label>
+    <label class="field"><span class="field-label">Heure de l'entretien</span><input type="time" name="entretien_a" value="{% if let Some(h) = c.entretien_a %}{{ h }}{% endif %}"></label>
   </div>
-  <fieldset class="cand-contact">
-    <legend class="field-label">Contact (facultatif)</legend>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="cand-contact-t">
+    <header class="card-head"><h2 id="cand-contact-t">Contact (facultatif)</h2></header>
+    <div class="card-body stack">
     <label class="field">
       <span class="field-label">Nom</span>
       <input type="text" name="contact_nom" maxlength="120" autocomplete="off" value="{{ c.contact_nom }}">
@@ -61,20 +75,24 @@
       <span class="field-label">E-mail</span>
       <input type="email" name="contact_email" maxlength="200" autocomplete="off" value="{{ c.contact_email }}">
     </label>
-    <p class="hint">Les coordonnées d'une autre personne : ne les note que si tu en as besoin. Elles restent à toi, ne sont jamais visibles dans un espace partagé et s'effacent avec cette candidature.</p>
-  </fieldset>
-  <label class="field">
-    <span class="field-label">Note</span>
-    <textarea name="note" rows="4" maxlength="2000" autocomplete="off">{{ c.note }}</textarea>
-  </label>
+    <p class="hint">Ne les note que si tu en as besoin. Visibles de toi seul, effacées avec la candidature. <a href="/confidentialite">Confidentialité</a></p>
+    </div>
+  </section>
+  <section class="card" aria-labelledby="cand-note-t">
+    <header class="card-head"><h2 id="cand-note-t">Note</h2></header>
+    <div class="card-body stack">
+    <textarea class="task-note" name="note" rows="4" maxlength="2000" autocomplete="off" aria-labelledby="cand-note-t">{{ c.note }}</textarea>
+    </div>
+  </section>
   <div class="cand-save">
     <button class="btn btn-primary" type="submit">Enregistrer</button>
   </div>
 </form>
 
 {%- if fichiers %}
-<section class="card cand-fichiers" aria-labelledby="cand-fichiers-t">
+<section class="card" aria-labelledby="cand-fichiers-t">
   <header class="card-head"><h2 id="cand-fichiers-t">Fichiers joints</h2></header>
+  <div class="card-body stack">
   {%- if joints.is_empty() %}
   <p class="hint">Un CV, une lettre : choisis-les dans tes fichiers. Le fichier reste dans Fichiers, ici c'est un lien.</p>
   {%- else %}
@@ -84,14 +102,14 @@
       <div class="cand-ligne-texte"><a class="cand-nom" href="/files/{{ f.id }}">{{ f.nom }}</a></div>
       <form method="post" action="/candidatures/{{ c.id }}/fichiers/{{ f.id }}/retirer">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <button class="btn" type="submit" aria-label="Retirer {{ f.nom }}">{{ crate::assets::icon("x")|safe }}<span>Retirer</span></button>
+        <button class="btn" type="submit" aria-label="Retirer {{ f.nom }}">Retirer</button>
       </form>
     </li>
     {%- endfor %}
   </ul>
   {%- endif %}
   {%- if !proposes.is_empty() %}
-  <form class="cand-joindre" method="post" action="/candidatures/{{ c.id }}/fichiers">
+  <form class="cand-ligne-action" method="post" action="/candidatures/{{ c.id }}/fichiers">
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
     <label class="field">
       <span class="field-label">Joindre un fichier</span>
@@ -104,40 +122,44 @@
     <button class="btn" type="submit">{{ crate::assets::icon("paperclip")|safe }}<span>Joindre</span></button>
   </form>
   {%- endif %}
+  </div>
 </section>
 {%- endif %}
 
 {%- if taches || agenda %}
-<section class="card cand-actions" aria-labelledby="cand-actions-t">
+<section class="card" aria-labelledby="cand-actions-t">
   <header class="card-head"><h2 id="cand-actions-t">Tâche et agenda</h2></header>
+  <div class="card-body stack">
   <p class="hint">Le titre (« Relancer {{ c.organisme }} », « Entretien : {{ c.organisme }} ») est visible des membres de l'espace choisi.</p>
   {%- if taches %}
   <form class="cand-ligne-action" method="post" action="/candidatures/{{ c.id }}/relance">
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-    <label class="field"><span class="field-label">Espace de la tâche</span>
+    <label class="field"><span class="field-label">Espace de la tâche de relance</span>
       <select name="space_id">
         {%- for s in spaces %}<option value="{{ s.id }}"{% if s.id == espace_defaut %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
       </select>
     </label>
-    <button class="btn" type="submit">{{ crate::assets::icon("tasks")|safe }}<span>Créer la tâche de relance</span></button>
+    <button class="btn" type="submit">{{ crate::assets::icon("tasks")|safe }}<span>Créer la tâche</span></button>
   </form>
   {%- endif %}
   {%- if agenda && c.entretien_le.is_some() %}
   <form class="cand-ligne-action" method="post" action="/candidatures/{{ c.id }}/entretien">
     <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-    <label class="field"><span class="field-label">Espace de l'événement</span>
+    <label class="field"><span class="field-label">Espace de l'entretien</span>
       <select name="space_id">
         {%- for s in spaces %}<option value="{{ s.id }}"{% if s.id == espace_defaut %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
       </select>
     </label>
-    <button class="btn" type="submit">{{ crate::assets::icon("calendar")|safe }}<span>Ajouter l'entretien à l'agenda</span></button>
+    <button class="btn" type="submit">{{ crate::assets::icon("calendar")|safe }}<span>Ajouter à l'agenda</span></button>
   </form>
   {%- endif %}
+  </div>
 </section>
 {%- endif %}
 
-<form class="cand-supprimer" method="post" action="/candidatures/{{ c.id }}/supprimer" hx-confirm="Effacer cette candidature ? Ce sera sans retour possible.">
+<form method="post" action="/candidatures/{{ c.id }}/supprimer" hx-confirm="Effacer cette candidature ? Ce sera sans retour possible.">
   <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-  <button class="btn" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Effacer cette candidature</span></button>
+  <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Effacer cette candidature</span></button>
 </form>
+</div>
 {% endblock %}

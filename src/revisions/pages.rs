@@ -176,7 +176,14 @@ struct PaquetPage {
     space_id: i64,
     /// Peut déplacer et supprimer le paquet (son créateur, ou le propriétaire de l'espace).
     peut_gerer: bool,
+    /// « Ajouter une fiche » reste déplié après un ajout : on en saisit plusieurs à la suite.
+    ajout: bool,
     retour: String,
+}
+
+#[derive(Deserialize)]
+pub struct PaquetQuery {
+    ajout: Option<String>,
 }
 
 /// `GET /revisions/paquets/{id}`
@@ -184,6 +191,7 @@ pub async fn paquet(
     ctx: Ctx,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(query): Query<PaquetQuery>,
 ) -> AppResult<Response> {
     let base_paquet = super::paquet_de(&state.db, ctx.user.id, id).await?;
     let cartes = super::cartes_du_paquet(&state.db, ctx.user.id, id).await?;
@@ -213,6 +221,7 @@ pub async fn paquet(
         spaces: ctx.spaces.clone(),
         space_id: base_paquet.space_id,
         peut_gerer: base_paquet.gerable == 1,
+        ajout: query.ajout.is_some(),
         retour: format!("{}/revisions", base(&ctx)),
         shell: ctx.shell("revisions").await?,
     }))
@@ -278,7 +287,7 @@ pub async fn ajouter_carte(
 ) -> AppResult<Response> {
     super::ajouter_carte(&state.db, ctx.user.id, id, &form.question, &form.reponse).await?;
     ctx.flash_ok("Fiche ajoutée").await?;
-    Ok(see_other(&format!("/revisions/paquets/{id}")))
+    Ok(see_other(&format!("/revisions/paquets/{id}?ajout=1")))
 }
 
 /// `POST /revisions/cartes/{id}` : modifier une fiche.
