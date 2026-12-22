@@ -27,6 +27,11 @@ const MAX_COLUMNS: u8 = 4;
 /// entière » de chaque jour qu'il couvre, comme le fait Google Agenda : dans
 /// la grille, il remplirait des colonnes entières et la ferait commencer à 0 h.
 const LONG_EVENT_SECONDS: i64 = 24 * 3600;
+/// Dans la vue Jour, un événement de 7 h ou plus (une formation de 9 h à
+/// 17 h 30) va déjà dans le bandeau : il remplirait la page.
+const LONG_DAY_MINUTES: i64 = 7 * 60;
+/// Heures montrées au moins par la vue Jour.
+const MIN_DAY_HOURS: u32 = 6;
 
 /// Événement tel que lu en base.
 pub struct EventRow {
@@ -53,6 +58,8 @@ pub struct AllDayItem {
     pub tag_color: String,
     /// Formulaire de l'événement s'il vient de dashu, vide sinon.
     pub href: String,
+    /// Vue Jour : heures d'un événement long (voir [`long_hours`]), vide sinon.
+    pub hours: String,
 }
 
 /// Adresse du formulaire d'un événement de dashu, vide pour un cours iCal.
@@ -164,6 +171,28 @@ pub fn build_with(
     now: i64,
     (min_first, min_last): (u32, u32),
 ) -> Grid {
+    layout(dates, events, now, false, (Some(min_first), Some(min_last)))
+}
+
+/// La vue Jour, avec les règles de l'app iPhone (`Agenda.journee`) : les
+/// événements longs dans le bandeau, et les heures du premier au dernier
+/// événement. Une heure réglée par le compte passe avant celle calculée.
+pub fn build_day(
+    date: NaiveDate,
+    events: &[EventRow],
+    now: i64,
+    hours: (Option<u32>, Option<u32>),
+) -> Grid {
+    layout(&[date], events, now, true, hours)
+}
+
+fn layout(
+    dates: &[NaiveDate],
+    events: &[EventRow],
+    now: i64,
+    day_view: bool,
+    hours: (Option<u32>, Option<u32>),
+) -> Grid {
     let today = time::paris_date(now);
 
     // 1. Répartition des événements par jour.
@@ -178,7 +207,12 @@ pub fn build_with(
             .iter()
             .filter(|e| e.ends_at > day_start && e.starts_at < day_end)
         {
-            if row.all_day || row.ends_at - row.starts_at >= LONG_EVENT_SECONDS {
+            let long = if day_view {
+                clock_minutes(row) >= LONG_DAY_MINUTES
+            } else {
+                row.ends_at - row.starts_at >= LONG_EVENT_SECONDS
+            };
+            if row.all_day || long {
                 // Dans la vue d'ensemble, on garde l'espace d'origine en tête.
                 all_day.push(AllDayItem {
                     label: if row.tag.is_empty() {
@@ -189,6 +223,11 @@ pub fn build_with(
                     color: ical::subject_color(&row.title),
                     tag_color: row.tag_color.clone(),
                     href: href_of(row),
+                    hours: if day_view && !row.all_day {
+                        long_hours(row, day_start, day_end)
+                    } else {
+                        String::new()
+                    },
                 });
                 continue;
             }
@@ -213,21 +252,18 @@ pub fn build_with(
             }
         }
         timed.sort_by_key(|p| (p.start_min, std::cmp::Reverse(p.end_min)));
+        // Ce qui prend toute la journée d'abord ; hors de la vue Jour, l'ordre ne change pas.
+        all_day.sort_by_key(|item| !item.hours.is_empty());
         per_day.push((date, timed, all_day));
     }
 
     // 2. Plage horaire commune à tous les jours affichés.
     let all_timed = || per_day.iter().flat_map(|(_, timed, _)| timed.iter());
-    let first_hour = all_timed()
+    let busy = all_timed()
         .map(|p| p.start_min / 60)
         .min()
-        .unwrap_or(min_first)
-        .min(min_first);
-    let last_hour = all_timed()
-        .map(|p| p.end_min.div_ceil(60))
-        .max()
-        .unwrap_or(min_last)
-        .clamp(min_last, 24);
+        .zip(all_timed().map(|p| p.end_min.div_ceil(60)).max());
+    let (first_hour, last_hour) = hours_shown(busy, hours);
     let hours_count = last_hour - first_hour;
     let total_slots = hours_count * SLOTS_PER_HOUR;
     let to_slot =
@@ -322,6 +358,54 @@ pub fn build_with(
         is_empty,
         weekend_hidden: 0,
         weekend_href: String::new(),
+    }
+}
+
+/// Première et dernière heure de la grille. `busy` : l'heure où commence le
+/// premier événement et celle où finit le dernier. Une heure réglée tient,
+/// sauf pour un événement en dehors, qui élargit la grille. Sinon : une heure
+/// de marge, et six heures au moins.
+fn hours_shown(busy: Option<(u32, u32)>, set: (Option<u32>, Option<u32>)) -> (u32, u32) {
+    let (auto_first, auto_last) = match busy {
+        None => (DEFAULT_FIRST_HOUR, DEFAULT_LAST_HOUR),
+        Some((start, end)) => {
+            let (first, last) = (start.saturating_sub(1), (end + 1).min(24));
+            let missing = MIN_DAY_HOURS.saturating_sub(last - first);
+            let first = first.saturating_sub(missing / 2).min(24 - MIN_DAY_HOURS);
+            (first, last.max(first + MIN_DAY_HOURS))
+        }
+    };
+    let (start, end) = busy.unwrap_or((24, 0));
+    match set {
+        (Some(first), Some(last)) => (first.min(start), last.max(end)),
+        (Some(first), None) => {
+            let first = first.min(start);
+            (first, auto_last.max(first + MIN_DAY_HOURS).min(24))
+        }
+        (None, Some(last)) => {
+            let last = last.max(end);
+            (auto_first.min(last.saturating_sub(MIN_DAY_HOURS)), last)
+        }
+        (None, None) => (auto_first, auto_last),
+    }
+}
+
+/// Durée d'un événement lue sur l'horloge : un changement d'heure ne compte
+/// pas, comme dans la grille.
+fn clock_minutes(row: &EventRow) -> i64 {
+    (time::paris(row.ends_at).naive_local() - time::paris(row.starts_at).naive_local())
+        .num_minutes()
+}
+
+/// Heures d'un événement long, vues d'un jour : « 09:00 – 17:30 », « dès
+/// 09:00 » s'il continue le lendemain, « jusqu'à 17:00 » le dernier jour,
+/// rien s'il prend toute la journée.
+fn long_hours(row: &EventRow, day_start: i64, day_end: i64) -> String {
+    match (row.starts_at < day_start, row.ends_at > day_end) {
+        (false, false) => format!("{} – {}", time::hm(row.starts_at), time::hm(row.ends_at)),
+        (false, true) => format!("dès {}", time::hm(row.starts_at)),
+        (true, false) => format!("jusqu'à {}", time::hm(row.ends_at)),
+        (true, true) => String::new(),
     }
 }
 
@@ -485,7 +569,8 @@ mod tests {
                 label: "Férié".into(),
                 color: ical::subject_color("Férié"),
                 tag_color: String::new(),
-                href: String::new()
+                href: String::new(),
+                hours: String::new(),
             }]
         );
         assert!(grid.days[0].events.is_empty());
@@ -556,5 +641,134 @@ mod tests {
         let grid = build(&[date], &events, 0);
         assert!(grid.days[0].all_day.is_empty());
         assert_eq!(grid.days[0].events.len(), 1);
+    }
+
+    // --- Vue Jour : mêmes cas que LogiqueTests.swift de l'app iPhone. ---
+
+    type Hours = (Option<u32>, Option<u32>);
+    const AUTO: Hours = (None, None);
+
+    /// Un événement à l'heure de Paris, `(mois, jour, heure, minute)` de 2026.
+    fn local(title: &str, from: (u32, u32, u32, u32), to: (u32, u32, u32, u32)) -> EventRow {
+        let ts = |(month, day, hour, minute): (u32, u32, u32, u32)| {
+            chrono_tz::Europe::Paris
+                .with_ymd_and_hms(2026, month, day, hour, minute, 0)
+                .unwrap()
+                .timestamp()
+        };
+        event(title, ts(from), ts(to))
+    }
+
+    fn day_grid(month: u32, day: u32, events: &[EventRow], hours: Hours) -> Grid {
+        let date = NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+        build_day(date, events, 0, hours)
+    }
+
+    /// Première et dernière heure de la grille.
+    fn shown(grid: &Grid) -> (u32, u32) {
+        (grid.first_hour, grid.first_hour + grid.hours_count)
+    }
+
+    #[test]
+    fn jour_du_premier_au_dernier_evenement_avec_une_heure_de_marge() {
+        assert_eq!(shown(&day_grid(11, 10, &[], AUTO)), (8, 18));
+        let two = [
+            local("a", (11, 10, 10, 15), (11, 10, 11, 0)),
+            local("b", (11, 10, 14, 0), (11, 10, 16, 0)),
+        ];
+        assert_eq!(shown(&day_grid(11, 10, &two, AUTO)), (9, 17));
+        let rounded = [local("a", (11, 10, 9, 0), (11, 10, 15, 1))];
+        assert_eq!(shown(&day_grid(11, 10, &rounded, AUTO)), (8, 17));
+    }
+
+    #[test]
+    fn jour_six_heures_au_moins() {
+        let short = [local("court", (11, 10, 12, 0), (11, 10, 12, 30))];
+        assert_eq!(shown(&day_grid(11, 10, &short, AUTO)), (10, 16));
+        let early = [local("tôt", (11, 10, 0, 10), (11, 10, 1, 0))];
+        assert_eq!(shown(&day_grid(11, 10, &early, AUTO)), (0, 6));
+        let late = [local("tard", (11, 10, 23, 55), (11, 10, 23, 59))];
+        assert_eq!(shown(&day_grid(11, 10, &late, AUTO)), (18, 24));
+        // À cheval sur minuit : coupé aux bornes de chaque jour.
+        let night = [local("nuit", (11, 10, 22, 0), (11, 11, 2, 0))];
+        assert_eq!(shown(&day_grid(11, 10, &night, AUTO)), (18, 24));
+        assert_eq!(shown(&day_grid(11, 11, &night, AUTO)), (0, 6));
+    }
+
+    #[test]
+    fn jour_sept_heures_vont_dans_le_bandeau() {
+        let mut holiday = local("férié", (11, 10, 0, 0), (11, 11, 0, 0));
+        holiday.all_day = true;
+        let events = [
+            local("sept", (11, 10, 9, 0), (11, 10, 16, 0)),
+            local("presque", (11, 10, 9, 0), (11, 10, 15, 59)),
+            holiday,
+        ];
+        let grid = day_grid(11, 10, &events, AUTO);
+        let banner: Vec<_> = grid.days[0]
+            .all_day
+            .iter()
+            .map(|i| (i.label.as_str(), i.hours.as_str()))
+            .collect();
+        assert_eq!(banner, [("férié", ""), ("sept", "09:00 – 16:00")]);
+        assert_eq!(grid.days[0].events.len(), 1);
+        assert_eq!(grid.days[0].events[0].time, "09:00 – 15:59");
+
+        // La formation ne compte pas dans la plage.
+        let events = [
+            local("formation", (11, 10, 9, 0), (11, 10, 17, 30)),
+            local("rdv", (11, 10, 14, 0), (11, 10, 15, 0)),
+        ];
+        assert_eq!(shown(&day_grid(11, 10, &events[..1], AUTO)), (8, 18));
+        assert_eq!(shown(&day_grid(11, 10, &events, AUTO)), (12, 18));
+        // La semaine la garde dans sa grille.
+        let date = NaiveDate::from_ymd_opt(2026, 11, 10).unwrap();
+        let week = build(&[date], &events, 0);
+        assert_eq!(week.days[0].events.len(), 2);
+        assert_eq!(shown(&week), (8, 18));
+    }
+
+    #[test]
+    fn jour_evenement_de_plusieurs_jours_avec_ses_heures() {
+        let school = [local("école", (11, 9, 9, 0), (11, 11, 17, 0))];
+        for (day, hours) in [(9, "dès 09:00"), (10, ""), (11, "jusqu'à 17:00")] {
+            let grid = day_grid(11, day, &school, AUTO);
+            assert!(grid.days[0].events.is_empty());
+            assert_eq!(grid.days[0].all_day[0].hours, hours);
+        }
+        let evening = [local("soir", (11, 10, 14, 0), (11, 11, 0, 0))];
+        let grid = day_grid(11, 10, &evening, AUTO);
+        assert_eq!(grid.days[0].all_day[0].hours, "14:00 – 00:00");
+    }
+
+    #[test]
+    fn jour_du_changement_d_heure() {
+        // Mars : 1 h à 8 h dure 6 heures, mais en occupe 7 sur l'horloge.
+        let march = [local("mars", (3, 29, 1, 0), (3, 29, 8, 0))];
+        assert_eq!(day_grid(3, 29, &march, AUTO).days[0].all_day.len(), 1);
+        // Octobre : 1 h 30 à 7 h 30 dure 7 heures, mais en occupe 6.
+        let october = [local("octobre", (10, 25, 1, 30), (10, 25, 7, 30))];
+        let grid = day_grid(10, 25, &october, AUTO);
+        assert!(grid.days[0].all_day.is_empty());
+        assert_eq!(shown(&grid), (0, 9));
+        // Toute la journée du 29 mars : 23 heures.
+        let stage = [local("stage", (3, 28, 10, 0), (3, 30, 10, 0))];
+        assert_eq!(day_grid(3, 29, &stage, AUTO).days[0].all_day.len(), 1);
+    }
+
+    #[test]
+    fn jour_les_heures_reglees_gagnent() {
+        let course = [local("cours", (11, 10, 10, 0), (11, 10, 11, 0))];
+        let hours = |start, end| shown(&day_grid(11, 10, &course, (start, end)));
+        assert_eq!(hours(None, None), (8, 14));
+        assert_eq!(hours(Some(7), Some(20)), (7, 20));
+        // Une seule heure réglée : l'autre reste calculée.
+        assert_eq!(hours(Some(9), None), (9, 15));
+        assert_eq!(hours(None, Some(20)), (8, 20));
+        // Réglée après le cours : il élargit la grille.
+        assert_eq!(hours(Some(22), None), (10, 16));
+        // Sans événement non plus, jamais de grille vide.
+        assert_eq!(shown(&day_grid(11, 10, &[], (Some(22), None))), (22, 24));
+        assert_eq!(shown(&day_grid(11, 10, &[], (None, Some(3)))), (0, 3));
     }
 }

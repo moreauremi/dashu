@@ -18,8 +18,8 @@ use crate::organisations::{A1, B1, deux_ecoles};
 use dashu::appli::editeur::{Editeur, SESSION};
 use dashu::organisations;
 
-const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1";
-const MAC: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15";
+pub(crate) const IPHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1";
+pub(crate) const MAC: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15";
 const ETAT: &str = "etat-de-l-app-0123456789";
 /// Un second couple PKCE : l'empreinte de « a » répété 43 fois.
 const VERIFIER_2: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -35,12 +35,12 @@ fn defi(verificateur: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verificateur))
 }
 
-fn adresse(defi: &str, etat: &str, canal: &str) -> String {
+pub(crate) fn adresse(defi: &str, etat: &str, canal: &str) -> String {
     format!("/app/connexion?defi={defi}&etat={etat}&canal={canal}")
 }
 
 /// L'app ouvre la page dans le navigateur de l'iPhone.
-async fn demander(c: &mut Client) -> TestResponse {
+pub(crate) async fn demander(c: &mut Client) -> TestResponse {
     c.with_header("user-agent", IPHONE)
         .get(&adresse(DEFI, ETAT, "essai"))
         .await
@@ -53,7 +53,7 @@ fn champ(page: &TestResponse, nom: &str) -> String {
 }
 
 /// Un bouton de la page, avec les champs qu'elle porte.
-async fn toucher(c: &mut Client, page: &TestResponse, action: &str) -> TestResponse {
+pub(crate) async fn toucher(c: &mut Client, page: &TestResponse, action: &str) -> TestResponse {
     let noms = ["_csrf", "defi", "etat", "canal", "compte"];
     let valeurs = noms.map(|nom| champ(page, nom));
     let mut form: Vec<(&str, &str)> = noms
@@ -67,7 +67,7 @@ async fn toucher(c: &mut Client, page: &TestResponse, action: &str) -> TestRespo
         .await
 }
 
-fn code_de(retour: &TestResponse) -> String {
+pub(crate) fn code_de(retour: &TestResponse) -> String {
     let adresse = url::Url::parse(retour.location())
         .unwrap_or_else(|_| panic!("retour vers l'app : {} {}", retour.status, retour.body));
     assert_eq!(adresse.scheme(), "dev.survol.app");
@@ -88,7 +88,7 @@ async fn jeton(app: &TestApp, corps: Value) -> (StatusCode, Value) {
     app.api(Method::POST, "/app/jeton", Some(corps), None).await
 }
 
-async fn echanger(app: &TestApp, code: &str, verificateur: &str) -> (StatusCode, Value) {
+pub(crate) async fn echanger(app: &TestApp, code: &str, verificateur: &str) -> (StatusCode, Value) {
     jeton(
         app,
         json!({ "sorte": "code", "code": code, "verificateur": verificateur }),
@@ -96,17 +96,17 @@ async fn echanger(app: &TestApp, code: &str, verificateur: &str) -> (StatusCode,
     .await
 }
 
-async fn renouveler(app: &TestApp, ancien: &str) -> (StatusCode, Value) {
+pub(crate) async fn renouveler(app: &TestApp, ancien: &str) -> (StatusCode, Value) {
     jeton(app, json!({ "sorte": "renouvellement", "jeton": ancien })).await
 }
 
-fn refuse((statut, corps): (StatusCode, Value)) {
+pub(crate) fn refuse((statut, corps): (StatusCode, Value)) {
     assert_eq!(statut, StatusCode::BAD_REQUEST, "{corps}");
     assert_eq!(corps, json!({ "error": "invalid_grant" }));
 }
 
 /// Accès et renouvellement d'une réponse de `/app/jeton`.
-fn paire((statut, corps): (StatusCode, Value)) -> (String, String) {
+pub(crate) fn paire((statut, corps): (StatusCode, Value)) -> (String, String) {
     assert_eq!(statut, StatusCode::OK, "{corps}");
     assert_eq!(corps["expire_dans"], 3600);
     let texte = |nom: &str| corps[nom].as_str().unwrap().to_string();
@@ -114,7 +114,7 @@ fn paire((statut, corps): (StatusCode, Value)) -> (String, String) {
 }
 
 /// Un téléphone connecté pour ce navigateur déjà ouvert.
-async fn connecter(app: &TestApp, c: &mut Client) -> (String, String) {
+pub(crate) async fn connecter(app: &TestApp, c: &mut Client) -> (String, String) {
     let code = code(c).await;
     paire(echanger(app, &code, VERIFIER).await)
 }
@@ -128,18 +128,18 @@ async fn statut(app: &TestApp, methode: Method, chemin: &str, acces: &str) -> St
     app.api(methode, chemin, None, Some(acces)).await.0
 }
 
-async fn lit(app: &TestApp, acces: &str) -> StatusCode {
+pub(crate) async fn lit(app: &TestApp, acces: &str) -> StatusCode {
     statut(app, Method::GET, "/api/app/v1/tasks", acces).await
 }
 
-async fn nombre(app: &TestApp, sql: &str) -> i64 {
+pub(crate) async fn nombre(app: &TestApp, sql: &str) -> i64 {
     sqlx::query_scalar(sql)
         .fetch_one(&app.state.db)
         .await
         .unwrap()
 }
 
-async fn executer(app: &TestApp, sql: &str) {
+pub(crate) async fn executer(app: &TestApp, sql: &str) {
     sqlx::raw_sql(sql).execute(&app.state.db).await.unwrap();
 }
 
@@ -159,7 +159,12 @@ fn session_de(app: &TestApp, c: &Client) -> Session {
     Session::new(Some(id), store, None)
 }
 
-async fn ecrire_session(app: &TestApp, c: &Client, cle: &str, valeur: impl serde::Serialize) {
+pub(crate) async fn ecrire_session(
+    app: &TestApp,
+    c: &Client,
+    cle: &str,
+    valeur: impl serde::Serialize,
+) {
     let session = session_de(app, c);
     session.insert(cle, valeur).await.unwrap();
     session.save().await.unwrap();
@@ -185,7 +190,7 @@ async fn billet(app: &TestApp, acces: &str, note: i64) -> String {
     corps["billet"].as_str().unwrap().to_string()
 }
 
-async fn page_note(c: &mut Client, note: i64, billet: Option<&str>) -> TestResponse {
+pub(crate) async fn page_note(c: &mut Client, note: i64, billet: Option<&str>) -> TestResponse {
     if let Some(billet) = billet {
         c.with_header("x-survol-billet", billet);
     }
@@ -195,7 +200,7 @@ async fn page_note(c: &mut Client, note: i64, billet: Option<&str>) -> TestRespo
 }
 
 /// Une vue web de l'app, ouverte sur cette note.
-async fn editeur(app: &TestApp, acces: &str, note: i64) -> Client {
+pub(crate) async fn editeur(app: &TestApp, acces: &str, note: i64) -> Client {
     let billet = billet(app, acces, note).await;
     let mut vue = app.client();
     let r = page_note(&mut vue, note, Some(&billet)).await;
@@ -225,6 +230,7 @@ fn routes(source: &str) -> Vec<(String, Vec<Method>)> {
         let chemin = match between(bloc, "\"", "\"") {
             Some(chemin) => chemin.to_string(),
             None if bloc.trim().starts_with("portfolio::PAGE") => dashu::portfolio::PAGE.into(),
+            None if bloc.trim().starts_with("annonces::PAGE") => dashu::annonces::PAGE.into(),
             None => panic!("chemin illisible : {bloc}"),
         };
         let methodes: Vec<Method> = [
@@ -337,6 +343,7 @@ const PORTE: &[(&str, &[Method])] = &[
     ("/files/uploads/{id}", &[Method::PUT, Method::DELETE]),
     ("/files/{id}", &[Method::GET, Method::PATCH, Method::DELETE]),
     ("/files/{id}/download", &[Method::GET]),
+    ("/files/{id}/note", &[Method::POST]),
     ("/files/{id}/thumb", &[Method::GET]),
     ("/files/{id}/preview", &[Method::GET]),
     ("/folders", &[Method::GET, Method::POST]),
@@ -350,6 +357,22 @@ const PORTE: &[(&str, &[Method])] = &[
     ("/settings", &[Method::GET, Method::PATCH]),
     (
         "/settings/avatar",
+        &[Method::GET, Method::PUT, Method::DELETE],
+    ),
+    ("/compte", &[Method::GET]),
+    ("/compte/nom-utilisateur", &[Method::PUT]),
+    ("/compte/visibilite", &[Method::PATCH]),
+    ("/compte/mot-de-passe", &[Method::POST]),
+    ("/compte/suppression", &[Method::POST]),
+    ("/appareils", &[Method::GET]),
+    ("/appareils/{id}", &[Method::DELETE]),
+    ("/annonces", &[Method::GET]),
+    ("/annonces/{id}/lue", &[Method::POST]),
+    ("/reports", &[Method::GET, Method::POST]),
+    ("/reports/reasons", &[Method::GET]),
+    ("/blocks", &[Method::GET]),
+    (
+        "/blocks/{user}",
         &[Method::GET, Method::PUT, Method::DELETE],
     ),
     ("/messaging/conversations", &[Method::GET, Method::POST]),
@@ -373,6 +396,26 @@ const PORTE: &[(&str, &[Method])] = &[
     ("/messaging/messages/{id}/reaction", &[Method::PUT]),
     ("/messaging/people", &[Method::GET]),
     ("/messaging/settings", &[Method::GET, Method::PUT]),
+    ("/settings/modules/{id}", &[Method::PUT]),
+    ("/revisions/decks", &[Method::GET, Method::POST]),
+    ("/revisions/decks/{id}", &[Method::PATCH, Method::DELETE]),
+    ("/revisions/decks/{id}/cards", &[Method::GET, Method::POST]),
+    ("/revisions/cards/{id}", &[Method::PATCH, Method::DELETE]),
+    ("/revisions/cards/{id}/answer", &[Method::POST]),
+    ("/revisions/session", &[Method::GET]),
+    ("/candidatures", &[Method::GET, Method::POST]),
+    (
+        "/candidatures/{id}",
+        &[Method::GET, Method::PATCH, Method::DELETE],
+    ),
+    ("/minuteur", &[Method::GET]),
+    ("/minuteur/start", &[Method::POST]),
+    ("/minuteur/pause", &[Method::POST]),
+    ("/minuteur/resume", &[Method::POST]),
+    ("/minuteur/stop", &[Method::POST]),
+    ("/minuteur/extend", &[Method::POST]),
+    ("/minuteur/done", &[Method::POST]),
+    ("/minuteur/week", &[Method::GET]),
 ];
 
 /// N° 2 : l'inventaire. Rien ne s'ajoute par un autre chemin, et chaque route
@@ -442,6 +485,7 @@ async fn t02_chaque_route_est_servie_a_une_ecole() {
     let (app, a, _) = deux_ecoles().await;
     dashu::appli::regler(&app.state.db, a, true).await.unwrap();
     let (acces, _) = telephone(&app, A1).await;
+    allumer_modules(&app, &acces).await;
     for (chemin, methodes) in PORTE.iter().filter(|(c, _)| !c.starts_with("/app/")) {
         for methode in *methodes {
             let chemin = format!("/api/app/v1{}", remplir(chemin, "1"));
@@ -466,6 +510,74 @@ async fn t02_chaque_route_est_servie_a_une_ecole() {
         .await;
     assert_eq!(moi["ecole"], "École A", "{moi}");
     assert_eq!(moi["email"], A1);
+}
+
+/// `PUT /settings/modules/{id}` : le statut, et les modules coupés ensuite.
+async fn regler_module(app: &TestApp, acces: &str, id: &str, corps: Value) -> (StatusCode, Value) {
+    let chemin = format!("/api/app/v1/settings/modules/{id}");
+    app.api(Method::PUT, &chemin, Some(corps), Some(acces))
+        .await
+}
+
+async fn allumer_modules(app: &TestApp, acces: &str) {
+    for id in ["revisions", "candidatures", "minuteur"] {
+        let (statut, recu) = regler_module(app, acces, id, json!({ "enabled": true })).await;
+        assert_eq!(statut, StatusCode::OK, "{id} {recu}");
+    }
+}
+
+/// Un module s'allume et s'éteint depuis l'app, école comprise ; `/moi` suit ;
+/// ce qui n'est pas à régler répond 404, une école n'a jamais la Mémoire.
+#[tokio::test]
+async fn un_module_s_allume_et_s_eteint_depuis_l_app() {
+    let (app, a, _) = deux_ecoles().await;
+    dashu::appli::regler(&app.state.db, a, true).await.unwrap();
+    let (acces, _) = telephone(&app, A1).await;
+    let coupes = async || {
+        let (_, moi) = app
+            .api(Method::GET, "/api/app/v1/moi", None, Some(&acces))
+            .await;
+        moi["modules_coupes"].clone()
+    };
+    for (id, chemin) in [
+        ("revisions", "/revisions/decks"),
+        ("candidatures", "/candidatures"),
+        ("minuteur", "/minuteur"),
+    ] {
+        let chemin = format!("/api/app/v1{chemin}");
+        let contient = |liste: &Value| liste.as_array().unwrap().contains(&json!(id));
+        // Éteint tant que le compte ne l'a pas allumé.
+        assert!(contient(&coupes().await), "{id}");
+        assert_eq!(
+            statut(&app, Method::GET, &chemin, &acces).await,
+            StatusCode::NOT_FOUND
+        );
+        for allume in [true, false] {
+            let (recu, corps) = regler_module(&app, &acces, id, json!({ "enabled": allume })).await;
+            assert_eq!(recu, StatusCode::OK, "{id} {corps}");
+            assert_eq!(corps["modules_coupes"], coupes().await, "{id}");
+            assert_eq!(contient(&corps["modules_coupes"]), !allume, "{id}");
+            let attendu = if allume {
+                StatusCode::OK
+            } else {
+                StatusCode::NOT_FOUND
+            };
+            assert_eq!(
+                statut(&app, Method::GET, &chemin, &acces).await,
+                attendu,
+                "{id} {allume}"
+            );
+        }
+    }
+    let (alice, _) = telephone(&app, ALICE).await;
+    for jeton in [&acces, &alice] {
+        for id in ["memoire", "1life", "dashboard", "inconnu"] {
+            let (recu, _) = regler_module(&app, jeton, id, json!({ "enabled": true })).await;
+            assert_eq!(recu, StatusCode::NOT_FOUND, "{id}");
+        }
+    }
+    let (recu, _) = regler_module(&app, &acces, "minuteur", json!({})).await;
+    assert_eq!(recu, StatusCode::BAD_REQUEST);
 }
 
 /// Un brouillon de l'iPhone n'écrase pas une note changée ailleurs.
@@ -1436,6 +1548,29 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
         StatusCode::OK
     );
 
+    // Les modules allumés des deux côtés : c'est l'accès qui refuse, pas le module.
+    for jeton in [&chez_a, &chez_b] {
+        allumer_modules(&app, jeton).await;
+    }
+    let paquet = creer(
+        "/revisions/decks",
+        json!({ "name": "Secret", "space": "ecole" }),
+    )
+    .await["id"]
+        .clone();
+    let carte = creer(
+        &format!("/revisions/decks/{paquet}/cards"),
+        json!({ "question": "Secret", "answer": "Secret" }),
+    )
+    .await["id"]
+        .clone();
+    let candidature = creer(
+        "/candidatures",
+        json!({ "organization": "Secret", "position": "Secret" }),
+    )
+    .await["id"]
+        .clone();
+
     // Une conversation et un message, entre deux comptes de l'école B.
     dashu::annuaire::regler(&app.state.db, b, true)
         .await
@@ -1461,9 +1596,50 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
     )
     .await;
 
+    let chez_b_ligne = nombre(
+        &app,
+        &format!(
+            "SELECT a.id FROM app_autorisations a JOIN users u ON u.id = a.user_id
+              WHERE u.email = '{B1}'"
+        ),
+    )
+    .await;
+    // Signaler : la personne, le message, la conversation et la note de B.
+    let id_b1 = app.user_id(B1).await;
+    let signaler = async |genre: &str, id: String| {
+        let corps = json!({ "type": genre, "id": id.parse::<i64>().unwrap(), "reason": "haine" });
+        app.api(
+            Method::POST,
+            "/api/app/v1/reports",
+            Some(corps),
+            Some(&chez_a),
+        )
+        .await
+    };
+    for (genre, id) in [
+        ("person", id_b1.to_string()),
+        ("message", message.to_string()),
+        ("conversation", conversation.to_string()),
+        ("note", note.to_string()),
+    ] {
+        let recu = signaler(genre, id).await;
+        assert_eq!(recu.0, StatusCode::NOT_FOUND, "{genre}");
+        assert_eq!(recu, signaler(genre, "999999".into()).await, "{genre}");
+    }
+    assert_eq!(nombre(&app, "SELECT count(*) FROM signalements").await, 0);
+
+    // Une annonce d'avant l'inscription de A1 : elle ne lui est pas adressée.
+    executer(
+        &app,
+        "INSERT INTO annonces (id, titre, texte, publiee_le, fin_le, comptes)
+         VALUES (77, 'Secret', 'Secret', 1, 2, 1)",
+    )
+    .await;
+
     let mut essayees = 0;
     for (chemin, methodes) in PORTE.iter().filter(|(c, _)| c.contains('{')) {
         let messagerie = chemin.starts_with("/messaging/");
+        let module = chemin.starts_with("/revisions/") || chemin.starts_with("/candidatures/");
         // Un envoi est un numéro tiré au hasard, propre au compte.
         let (a_lui, inconnu) = match chemin.split('/').nth(1).unwrap() {
             "tasks" => (tache.to_string(), "999999"),
@@ -1474,6 +1650,14 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
             "files" => (fichier.to_string(), "999999"),
             "trash" => (corbeille.to_string(), "999999"),
             "spaces" => ("clubb".to_string(), "zzzzz"),
+            "appareils" => (format!("app-{chez_b_ligne}"), "app-999999"),
+            // Un module n'est à personne.
+            "settings" => continue,
+            "revisions" if chemin.contains("/cards/{id}") => (carte.to_string(), "999999"),
+            "revisions" => (paquet.to_string(), "999999"),
+            "candidatures" => (candidature.to_string(), "999999"),
+            "annonces" => ("77".to_string(), "999999"),
+            "blocks" => (id_b1.to_string(), "999999"),
             "messaging" if chemin.contains("/messages/{id}") => (message.to_string(), "999999"),
             "messaging" => (conversation.to_string(), "999999"),
             autre => panic!("route à essayer : {autre}"),
@@ -1486,6 +1670,10 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
                         // De quoi remplir chaque corps : c'est l'accès qui refuse.
                         return json!({ "title": "Pris", "text": "Pris", "key": "message-a",
                         "up_to": 1, "muted": true, "accept": true, "users": [1], "emoji": "👍" });
+                    }
+                    if module {
+                        return json!({ "name": "Pris", "question": "Pris", "answer": "Pris",
+                            "known": true, "position": "Pris" });
                     }
                     // Le nom d'un fichier, d'un dossier ou d'un espace ; le titre du reste.
                     json!({ "name": "Pris", "title": "Pris" })
@@ -1503,7 +1691,7 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
                     .await;
                 assert!(statut.is_client_error(), "{methode} {chemin} : {statut}");
                 assert_ne!(statut, StatusCode::METHOD_NOT_ALLOWED);
-                if messagerie {
+                if messagerie || module {
                     assert_eq!(statut, StatusCode::NOT_FOUND, "{methode} {chemin}");
                 }
                 reponses.push((statut, recu.to_string().replace(valeur, "…")));
@@ -1512,7 +1700,7 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
             essayees += 1;
         }
     }
-    assert!(essayees >= 18, "{essayees}");
+    assert!(essayees >= 26, "{essayees}");
     assert_eq!(
         app.api(
             Method::GET,

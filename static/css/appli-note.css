@@ -6,6 +6,7 @@ html {
   font: 17px/1.45 system-ui, sans-serif;
   /* Celle du système, à la taille de texte réglée sur l'iPhone. */
   font: -apple-system-body;
+  touch-action: pan-x pan-y; /* défiler, jamais zoomer */
   /* Ce que couvrent les barres de l'app ; lu aussi par l'éditeur (insets, ui.js). */
   scroll-padding: calc(env(safe-area-inset-top, 0px) + 24px) 0 calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
@@ -84,4 +85,17 @@ html {
 
 .appli-note .ed-table-bar .ed-tool {
   padding-inline: 5px;
+}
+
+/* La fiche d'un lien : des boutons de 44 px au doigt. */
+.appli-note .ed-link-card .ed-tool {
+  min-width: 44px;
+  height: 44px;
+}
+
+.appli-note .ed-link-open {
+  flex: none;
+  color: var(--accent-text);
+  font-size: 15px;
+  font-weight: 600;
 }

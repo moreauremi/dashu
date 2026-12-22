@@ -200,6 +200,7 @@ Demandé par Rémi le 13 novembre 2026 : plus d'éditeur et d'aperçu côte à c
 - [x] Menu `/` : texte, titres 1 à 3, listes à puces, numérotées et à cocher, tableau, citation, séparateur, bloc de code, lien, image, fichier, date du jour ; filtre à la frappe, `↑` `↓` `Entrée`, `Échap` le ferme. Vu dans le navigateur (instance locale), au clavier, en largeur ordinateur et téléphone, thèmes clair et sombre.
 - [x] Raccourcis Markdown pendant la frappe (`##`, `-`, `[]`, `**gras**`…), `Entrée` qui continue une liste et en sort sur une ligne vide, retour arrière qui rend un titre en texte, annuler. Vu dans le navigateur.
 - [x] Tableau : `Tab` d'une cellule à l'autre, ligne ajoutée au bout, barre pour ajouter ou retirer ligne et colonne ; un « | » tapé dans une cellule est échappé dans le Markdown. Vu dans le navigateur.
+- [x] Total d'un tableau (« Σ Total », 22 décembre 2026) : nombres français, somme exacte, aller-retour Markdown, ligne « Total » tapée à la main intacte, deux et trois personnes en direct sans boucle. `tests/js/total.mjs` (sans navigateur, dans la CI), `tests/js/editeur-tableau.mjs` et `tests/js/editeur-app.mjs` (deux iPhone, dont une coupure). Pas encore essayé sur un vrai iPhone ni avec VoiceOver.
 - [x] Lien : barre de mise en forme sur une sélection, `Ctrl+K`, recherche des notes et fichiers (`/cmd/suggest`), fiche Ouvrir / Modifier / Retirer. Case à cocher cliquée : `- [x]` dans le Markdown. Vu dans le navigateur.
 - [x] Collage : du Markdown collé devient des blocs ; une image collée part dans les fichiers de l'espace et s'affiche dans la note. Vu dans le navigateur.
 - [x] `Échap` sort de l'éditeur, puis `/` ouvre la barre de commandes (ProseMirror retenait `Échap` : corrigé). Vu dans le navigateur.
@@ -1241,6 +1242,8 @@ Contrat dans [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md) § 2 et § 3, code dans 
 - [x] Appareil retiré, mot de passe changé, compte supprimé, école fermée, « Microsoft seul », 30 jours sans usage, 90 jours pour une école : refus à la requête suivante. `APP_IOS=off` : 503, personne n'est déconnecté (`t07`, `t22`, `t19`).
 - [x] Un jeton de renouvellement copié coupe tout ; une réponse perdue est reprise une fois, dans les 24 heures (`t08`, `t14`).
 - [x] L'éditeur de notes de l'app n'ouvre que sa note et les images de son espace, sur chaque route du site (`tests/js/editeur-app.mjs`, `t10`, `t11`, `t12`, `t16`, `t17`, `t18`).
+- [ ] Compte réglé depuis l'app (nom d'utilisateur, visibilité, mot de passe, appareils, suppression ; contrat § 2.5) : code et tests écrits (`tests/integration/app_compte.rs`), **pas encore compilés ni joués**.
+- [ ] Révisions, Candidatures et Minuteur ouverts à l'app, avec leur interrupteur (`PUT /settings/modules/{id}`), et Révisions et Minuteur dans les choix de la barre du bas : écrit avec ses tests (`t02`, `t09`, `un_module_s_allume_et_s_eteint_depuis_l_app`, `un_module_entre_dans_la_barre_une_fois_allume`), **pas encore compilé**.
 - [ ] Sur un iPhone : retour vers l'app depuis Safari (CSP `form-action` d'un schéma privé dans WebKit), en-tête `X-Survol-Billet` sur la première requête de la vue web.
 
 ## Signaler et bloquer : avancement (22 décembre 2026)
@@ -1266,3 +1269,10 @@ SPEC : « Messagerie ». Migration 0070, `src/messagerie/`, `src/api/messagerie.
 - [x] Code et tests : `tests/integration/messagerie.rs` et `tests/js/messages-ios.mjs`, verts sur le PC de build avec la suite complète.
 - [ ] À voir sur un vrai iPhone : clavier et saisie, appui long, VoiceOver, émojis.
 - [ ] Avant d'allumer : avenant de l'école, information des comptes 15 jours avant, CGU et Confidentialité.
+
+## Annonces : avancement (22 décembre 2026)
+
+SPEC : « Annonces ». Migration 0072, `src/annonces.rs`.
+
+- [x] Code et tests écrits : `tests/integration/annonces.rs`. Requêtes essayées dans SQLite.
+- [ ] Compilation, clippy et suite de tests.

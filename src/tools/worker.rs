@@ -536,7 +536,8 @@ pub fn pandoc_command(
 /// avec notre gabarit et le filtre des images. `None` pour une sortie qui
 /// n'est pas un document.
 pub fn pandoc_args(to: Conversion, dir: &Path, input: &Path, output: &Path) -> Option<Vec<String>> {
-    let mut args: Vec<String> = ["--sandbox", "--from", "markdown"]
+    // Une adresse écrite telle quelle est un lien, comme dans la note.
+    let mut args: Vec<String> = ["--sandbox", "--from", "markdown+autolink_bare_uris"]
         .into_iter()
         .map(String::from)
         .collect();
@@ -966,7 +967,10 @@ mod tests {
         let (input, output) = (Path::new("/j/input.md"), Path::new("/j/output.pdf"));
         let pdf = pandoc_args(Conversion::Pdf, dir, input, output).unwrap();
         // Toujours en bac à sable, lu comme du Markdown, le fichier en dernier.
-        assert_eq!(&pdf[..3], ["--sandbox", "--from", "markdown"]);
+        assert_eq!(
+            &pdf[..3],
+            ["--sandbox", "--from", "markdown+autolink_bare_uris"]
+        );
         assert!(pdf.windows(2).any(|w| w == ["--pdf-engine", "typst"]));
         assert!(
             pdf.windows(2)
@@ -1055,6 +1059,7 @@ mod tests {
         // code, image absente, note de bas de page, accents.
         let mut sample = include_str!("../../tests/fixtures/document.md").to_string();
         sample.push_str("\nUne image distante : ![](https://dashu.dev/logo.png).\n");
+        sample.push_str("\nUne adresse nue : https://dashu.dev/nue_a.\n");
         fs::write(dir.join("input.md"), sample).unwrap();
         let tools = Tools { zscale: false };
         for (to, magic) in [
@@ -1076,6 +1081,10 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{to:?} : {e}"));
             let out = fs::read(dir.join(&spec.output)).unwrap();
             assert!(out.starts_with(magic), "{to:?}");
+            if matches!(to, Conversion::Html) {
+                let html = String::from_utf8_lossy(&out);
+                assert!(html.contains(r#"href="https://dashu.dev/nue_a""#), "{html}");
+            }
         }
         // Le PDF d'une note (bouton « Télécharger ») : le même document,
         // sous un en-tête YAML qui porte un titre plein de ponctuation, avec

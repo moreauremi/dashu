@@ -24,8 +24,9 @@
     {% if referent %}
     <div class="alert alert-warn">
       {{ crate::assets::icon("alert")|safe }}
-      <p><strong>Ton école lira ce signalement.</strong> {% if groupe %}L'administrateur de Survol ne le verra pas dans Survol.{% else %}Il vise un administrateur de Survol, qui ne le verra pas dans Survol.{% endif %} Le référent de ton école recevra la date, le motif et le texte que tu écris ici. Ton nom n'est pas transmis : écris-le dans le texte si tu veux être recontacté.</p>
-      <p>Ce que tu racontes peut suffire à te reconnaître. Rémi héberge Survol : il s'est engagé à ne pas lire ces lignes, mais il garde un accès technique au serveur. Si cela te gêne, parle directement à ton école.</p>
+      {#- Texte de src/signalements.rs, le même dans l'app. -#}
+      <p><strong>{{ avertissement.titre }}</strong> {{ avertissement.textes[0]|safe }}</p>
+      <p>{{ avertissement.textes[1]|safe }}</p>
     </div>
     {% endif %}
     <form class="stack form-narrow" method="post" action="/signaler/{{ genre }}/{{ id }}">
@@ -52,11 +53,11 @@
         <textarea name="texte" rows="4" maxlength="{{ max }}"></textarea>
       </label>
       {% if referent %}
-      <label class="check-row"><input type="checkbox" name="accord" value="1" required><span>D'accord : le référent de mon école lira mon texte</span></label>
+      <label class="check-row"><input type="checkbox" name="accord" value="1" required><span>{{ avertissement.case|safe }}</span></label>
       {% else if ecole %}
       <label class="check-row"><input type="checkbox" name="ecole" value="1"><span>Prévenir aussi mon école : elle verra la date et le motif, sans aucun nom ni extrait</span></label>
       {% endif %}
-      <p class="hint">{% if !referent %}Ton signalement est lu par l'administrateur de Survol. {% endif %}La personne concernée n'est jamais informée de qui l'a envoyé.</p>
+      <p class="hint">{% if !referent %}Ton signalement est lu par l'administrateur de Survol. {% endif %}Survol ne dit pas à la personne concernée qui a signalé.</p>
       <div class="space-actions"><button class="btn btn-primary" type="submit">Envoyer le signalement</button></div>
     </form>
     {% endif %}

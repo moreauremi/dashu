@@ -86,6 +86,7 @@ async fn seuls_les_comptes_de_la_meme_ecole_apparaissent() {
     assert_eq!(response.status, StatusCode::OK);
     let page = response.body;
     assert!(page.contains("École A"));
+    assert!(page.contains("Les personnes qui se sont retirées n'apparaissent pas."));
     for (nom, arobase) in [
         ("Bruno Deux", "@bruno.deux"),
         ("Émilie Trois", "@emilie.trois"),

@@ -5,7 +5,7 @@
 //! Rien ici ne lit `access_tokens`, et `auth::tokens` ne lit rien d'ici : un
 //! jeton d'app est refusé partout ailleurs que sous `/api/app/v1`.
 
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{SqliteConnection, SqliteExecutor, SqlitePool};
 
 use crate::AppState;
 use crate::auth::session::{Compte, compte_permis};
@@ -41,6 +41,8 @@ pub(crate) struct Autorisation {
     pub nom: String,
     cree_le: i64,
     vu_le: Option<i64>,
+    /// Dernière vraie connexion au site, pas le dernier renouvellement.
+    pub connecte_le: i64,
     session_epoch: i64,
     par_microsoft: bool,
 }
@@ -213,7 +215,7 @@ pub(super) struct Paire {
 async fn emettre(
     tx: &mut SqliteConnection,
     autorisation: i64,
-    issu_de: &str,
+    issu_de: Option<&str>,
     now: i64,
 ) -> sqlx::Result<Paire> {
     let paire = Paire {
@@ -242,6 +244,32 @@ async fn emettre(
         .execute(&mut *tx)
         .await?;
     Ok(paire)
+}
+
+/// Mot de passe changé depuis ce téléphone : une autorisation neuve à la place
+/// de l'ancienne, déjà retirée. Un nouveau numéro, pour que rien de ce qui
+/// tenait à l'ancien (jetons, billets, éditeur ouvert) ne vaille encore. Les
+/// durées ne repartent pas de zéro.
+pub(super) async fn rouvrir(
+    tx: &mut SqliteConnection,
+    ancienne: &Autorisation,
+    session_epoch: i64,
+) -> sqlx::Result<Paire> {
+    let autorisation = sqlx::query(
+        "INSERT INTO app_autorisations
+             (user_id, nom, cree_le, connecte_le, session_epoch, par_microsoft)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(ancienne.user_id)
+    .bind(&ancienne.nom)
+    .bind(ancienne.cree_le)
+    .bind(ancienne.connecte_le)
+    .bind(session_epoch)
+    .bind(ancienne.par_microsoft)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    emettre(tx, autorisation, None, time::now()).await
 }
 
 async fn couper(tx: &mut SqliteConnection, autorisation: i64) -> sqlx::Result<()> {
@@ -289,7 +317,7 @@ pub(super) async fn echanger_code(
         tracing::warn!("app iPhone : code refusé");
         return Ok(None);
     }
-    let paire = emettre(&mut tx, a.id, &empreinte, now).await?;
+    let paire = emettre(&mut tx, a.id, Some(&empreinte), now).await?;
     tx.commit().await?;
     appareils::noter_jour(state, a.user_id, now).await;
     tracing::info!("app iPhone : téléphone connecté");
@@ -350,7 +378,7 @@ pub(super) async fn renouveler(state: &AppState, presente: &str) -> AppResult<Op
             .execute(&mut *tx)
             .await?;
     }
-    let paire = emettre(&mut tx, a.id, &empreinte, now).await?;
+    let paire = emettre(&mut tx, a.id, Some(&empreinte), now).await?;
     tx.commit().await?;
     appareils::noter_jour(state, a.user_id, now).await;
     Ok(Some(paire))
@@ -382,7 +410,11 @@ pub(crate) async fn retirer_tout(db: &mut SqliteConnection, compte: i64) -> sqlx
 }
 
 /// Un téléphone de ce compte. Faux s'il n'est pas à lui, ou n'existe pas.
-pub(crate) async fn retirer(db: &SqlitePool, id: i64, compte: i64) -> sqlx::Result<bool> {
+pub(crate) async fn retirer(
+    db: impl SqliteExecutor<'_>,
+    id: i64,
+    compte: i64,
+) -> sqlx::Result<bool> {
     Ok(
         sqlx::query("DELETE FROM app_autorisations WHERE id = ? AND user_id = ?")
             .bind(id)

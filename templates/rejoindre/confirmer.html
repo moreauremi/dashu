@@ -25,6 +25,7 @@
         <span class="field-label">Confirmer le mot de passe</span>
         <input type="password" name="password2" autocomplete="new-password" minlength="12" required>
       </label>
+      {% include "_annuaire_info.html" %}
       <label class="check-row"><input type="checkbox" name="adulte" required><span>J'ai 18 ans ou plus</span></label>
       <label class="check-row"><input type="checkbox" name="cgu" required><span>J'ai lu la <a href="/confidentialite#ecole">note d'information</a> et j'accepte les <a href="/cgu">CGU de Survol</a></span></label>
       <button class="btn btn-primary btn-block" type="submit">Créer mon compte</button>

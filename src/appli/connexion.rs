@@ -20,6 +20,7 @@ use crate::auth::session::{AFTER_LOGIN, Ctx, EPOCH, SIGNED_IN_AT};
 use crate::oauth::challenge_valid;
 use crate::rejoindre::{message, prive};
 use crate::settings::appareils::device_label;
+use crate::settings::suppression::recently_signed_in;
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
 
@@ -41,6 +42,10 @@ struct Demande {
     canal: String,
     #[serde(default)]
     le: i64,
+    /// L'app veut une vraie reconnexion, avant de supprimer un compte sans mot
+    /// de passe. Rien ne s'y fie : la suppression regarde l'heure de connexion.
+    #[serde(default)]
+    reconfirmer: bool,
 }
 
 impl Demande {
@@ -83,6 +88,11 @@ pub(crate) async fn canal(session: &Session) -> AppResult<Option<String>> {
     Ok(en_cours(session).await?.map(|d| d.canal))
 }
 
+/// L'app attend une reconnexion : Microsoft doit redemander le mot de passe.
+pub(crate) async fn reconfirmer(session: &Session) -> AppResult<bool> {
+    Ok(en_cours(session).await?.is_some_and(|d| d.reconfirmer))
+}
+
 #[derive(Template)]
 #[template(path = "appli/connexion.html")]
 struct PageConnexion<'a> {
@@ -90,9 +100,11 @@ struct PageConnexion<'a> {
     email: &'a str,
     compte: i64,
     demande: &'a Demande,
+    /// Connexion trop ancienne pour confirmer : « Se reconnecter ».
+    reconnecter: bool,
 }
 
-fn page(ctx: &Ctx, demande: &Demande) -> Response {
+fn page(ctx: &Ctx, demande: &Demande, reconnecter: bool) -> Response {
     let mut response = prive(
         StatusCode::OK,
         web::html(PageConnexion {
@@ -100,6 +112,7 @@ fn page(ctx: &Ctx, demande: &Demande) -> Response {
             email: &ctx.user.email,
             compte: ctx.user.id,
             demande,
+            reconnecter,
         }),
     );
     // La réponse du formulaire repart vers l'app : la CSP doit la nommer.
@@ -186,10 +199,12 @@ pub struct Parametres {
     defi: Option<String>,
     etat: Option<String>,
     canal: Option<String>,
+    /// Présent : la session ouverte ne suffit pas, il faut se reconnecter.
+    reauth: Option<String>,
 }
 
-/// `GET /app/connexion?defi&etat&canal`, puis `/app/connexion` au retour de la
-/// connexion. La page n'est jamais sautée.
+/// `GET /app/connexion?defi&etat&canal[&reauth=1]`, puis `/app/connexion` au
+/// retour de la connexion. La page n'est jamais sautée.
 pub async fn ouvrir(
     State(state): State<AppState>,
     session: Session,
@@ -205,6 +220,7 @@ pub async fn ouvrir(
             etat: p.etat.unwrap_or_default(),
             canal: p.canal.unwrap_or_default(),
             le: 0,
+            reconfirmer: p.reauth.is_some(),
         }
         .verifiee()?
     } else {
@@ -214,7 +230,15 @@ pub async fn ouvrir(
     };
     Ok(
         match connecte(&state, &session, &mut parts, &demande).await? {
-            Ok(ctx) => page(&ctx, &demande),
+            Ok(ctx) => {
+                // Un lien ne déconnecte personne : la page propose, le bouton agit.
+                let connecte_le = session.get::<i64>(SIGNED_IN_AT).await?;
+                page(
+                    &ctx,
+                    &demande,
+                    demande.reconfirmer && !recently_signed_in(connecte_le, time::now()),
+                )
+            }
             Err(refus) => refus,
         },
     )
@@ -230,7 +254,8 @@ pub struct Accord {
     action: String,
 }
 
-/// `POST /app/connexion` : « Continuer », ou « Changer de compte ».
+/// `POST /app/connexion` : « Continuer », « Changer de compte » ou « Se
+/// reconnecter ».
 pub async fn accorder(
     State(state): State<AppState>,
     session: Session,
@@ -245,9 +270,10 @@ pub async fn accorder(
         etat: form.etat,
         canal: form.canal,
         le: 0,
+        reconfirmer: form.action == "reconnecter",
     }
     .verifiee()?;
-    if form.action == "changer" {
+    if matches!(form.action.as_str(), "changer" | "reconnecter") {
         session.flush().await?;
         crate::auth::csrf_anonyme(&session).await?;
         session.insert(DEMANDE, &demande).await?;
@@ -259,7 +285,7 @@ pub async fn accorder(
     };
     // Un autre onglet a changé de compte entre-temps : la page est remontrée.
     if form.action != "continuer" || form.compte != ctx.user.id {
-        return Ok(page(&ctx, &demande));
+        return Ok(page(&ctx, &demande, false));
     }
     let appareil = device_label(agent(&parts));
     let nom = format!(

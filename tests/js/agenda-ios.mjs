@@ -59,8 +59,9 @@ try {
   const [tp, appel] = [await place("Réseaux, TP"), await place("Appel avec")];
   assert.ok(tp.x + tp.width <= appel.x + 4 || appel.x + appel.width <= tp.x + 4, "les événements simultanés sont côte à côte");
   assert.ok(tp.y < appel.y + appel.height && appel.y < tp.y + tp.height, "…et se chevauchent dans le temps");
-  assert.deepEqual((await p.locator(".cal-allday").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).sort(), ["Entreprise · Jour férié", "École · Séminaire de trois jours"].sort());
+  assert.deepEqual((await p.locator(".cal-allday").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).sort(), ["Entreprise · Jour férié", "École · Séminaire de trois jours dès 17:00"].sort());
   assert.ok(await visible(p, ".cal-allday"), "journée entière visible");
+  assert.deepEqual(await p.locator(".cal").evaluate((e) => [e.dataset.firstHour, e.dataset.hours]), ["9", "11"], "de 9 h à 20 h : du premier au dernier événement, une heure de marge");
   assert.deepEqual(await p.locator(".cal-allday").evaluateAll((l) => l.map((e) => e.dataset.space).sort()), ["blue", "green"], "journée entière dans la couleur de son espace");
   const [titreBox, pastilleBox] = [await p.locator(".mnav-t").boundingBox(), await p.locator(".mnav .pastille").boundingBox()];
   assert.ok(titreBox.x + titreBox.width + 8 <= pastilleBox.x, "le titre ne touche pas la pastille");

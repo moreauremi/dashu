@@ -21,7 +21,7 @@ pub struct Tab {
 pub const MAX: usize = 4;
 
 /// Toutes les entrées possibles, dans l'ordre où elles s'affichent.
-pub const ALL: [Tab; 9] = [
+pub const ALL: [Tab; 11] = [
     Tab {
         key: "dashboard",
         label: "Accueil",
@@ -72,6 +72,20 @@ pub const ALL: [Tab; 9] = [
         label: "Réglages",
         icon: "settings",
         href: "/settings",
+    },
+    // Modules que le compte allume (Réglages › Modules) : éteints, ni proposés
+    // ni affichés.
+    Tab {
+        key: "revisions",
+        label: "Révisions",
+        icon: "school",
+        href: "/revisions",
+    },
+    Tab {
+        key: "minuteur",
+        label: "Minuteur",
+        icon: "clock",
+        href: "/minuteur",
     },
     // Seulement quand la messagerie est ouverte à ce compte (`Tab::permis`).
     Tab {

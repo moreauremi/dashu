@@ -195,7 +195,7 @@ fn valider(saisie: &Saisie) -> ApiResult<Valide> {
 }
 
 /// `GET /api/v1/candidatures`
-async fn list(
+pub(crate) async fn list(
     user: ApiUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<Vec<CandidatureOut>>> {
@@ -205,7 +205,7 @@ async fn list(
 }
 
 /// `GET /api/v1/candidatures/{id}`
-async fn read(
+pub(crate) async fn read(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -218,7 +218,7 @@ async fn read(
 }
 
 /// `POST /api/v1/candidatures` `{"organization": "Acme", "position": "Alternance", "stage": "sent"}`
-async fn create(
+pub(crate) async fn create(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewCandidature>, JsonRejection>,
@@ -235,7 +235,7 @@ async fn create(
 }
 
 /// `PATCH /api/v1/candidatures/{id}` `{"stage": "interview", "interview_on": "2026-12-20"}`
-async fn update(
+pub(crate) async fn update(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -258,7 +258,7 @@ async fn update(
 }
 
 /// `DELETE /api/v1/candidatures/{id}`
-async fn remove(
+pub(crate) async fn remove(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,

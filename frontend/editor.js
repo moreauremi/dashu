@@ -29,10 +29,12 @@ import { tableEditing, fixTables } from "prosemirror-tables";
 import { schema, parseMarkdown, toMarkdown, sliceToMarkdown, safeHref } from "./editor/format.js";
 import { turnInto, insertTable, insertRule, insertText, markdownShortcuts, editorKeys } from "./editor/commands.js";
 import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeViews } from "./editor/plugins.js";
+import { totaux } from "./editor/total.js";
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet } from "./editor/ui.js";
 import { startLive, liveCursors } from "./editor/live.js";
 import { mobileMode } from "./editor/mobile.js";
 import { creerPont } from "./editor/pont.js";
+import { adresses } from "./editor/adresses.js";
 
 /** Blocs du menu « / ». `hint` : le raccourci Markdown équivalent. `id` : figé, l'app iPhone le renvoie. */
 function slashItems(editLink) {
@@ -157,6 +159,7 @@ function initEditor() {
   const slash = slashMenu(blocks, page, pont?.menu);
   const plugins = [
     slash.plugin,
+    adresses(),
     markdownShortcuts(),
     tableEditing(),
     keymap(editorKeys({ save: flush, link: tools.editLink, toTitle })),
@@ -166,6 +169,7 @@ function initEditor() {
     gapCursor(),
     placeholder(),
     trailingParagraph(),
+    totaux(),
     uploads(),
     tools.plugin,
   ];

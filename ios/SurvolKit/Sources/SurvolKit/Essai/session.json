@@ -1,0 +1,34 @@
+{
+  "due": 2,
+  "new": 2,
+  "cards": [
+    {
+      "id": 1,
+      "deck": "Réseaux : le modèle OSI",
+      "question": "Combien de couches compte le modèle OSI ?",
+      "answer": "Sept, de la couche physique à la couche application.",
+      "seen_at": 1799740800
+    },
+    {
+      "id": 2,
+      "deck": "Réseaux : le modèle OSI",
+      "question": "Quel est le rôle de la couche 3 ?",
+      "answer": "L'adressage et le routage des paquets : c'est là que vit IP.",
+      "seen_at": 1799740800
+    },
+    {
+      "id": 3,
+      "deck": "Réseaux : le modèle OSI",
+      "question": "Quelle différence entre TCP et UDP ?",
+      "answer": "TCP garantit l'arrivée et l'ordre des données. UDP envoie sans vérifier, mais plus vite.",
+      "seen_at": 0
+    },
+    {
+      "id": 4,
+      "deck": "Réseaux : le modèle OSI",
+      "question": "À quoi sert ARP ?",
+      "answer": "À trouver l'adresse MAC qui correspond à une adresse IP du réseau local.",
+      "seen_at": 0
+    }
+  ]
+}

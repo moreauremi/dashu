@@ -43,12 +43,12 @@ async fn courant(state: &AppState, user: &ApiUser) -> ApiResult<Json<EtatOut>> {
 }
 
 /// `GET /api/v1/minuteur` : la séance en cours (`session`), ou `null`.
-async fn etat(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
+pub(crate) async fn etat(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
     courant(&state, &user).await
 }
 
 #[derive(Deserialize)]
-struct StartBody {
+pub(crate) struct StartBody {
     /// Une tâche du compte. Absent : une séance sans tâche.
     task_id: Option<i64>,
     /// Espace d'une séance sans tâche (`perso`, `ecole`…) ; absent : le premier.
@@ -60,7 +60,7 @@ struct StartBody {
 }
 
 /// `POST /api/v1/minuteur/start` `{"task_id"?, "space"?, "minutes"?, "break_minutes"?}`
-async fn start(
+pub(crate) async fn start(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<StartBody>, JsonRejection>,
@@ -84,7 +84,10 @@ async fn start(
 }
 
 /// `POST /api/v1/minuteur/pause` : suspend (sans effet si elle l'est déjà).
-async fn pause(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
+pub(crate) async fn pause(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<EtatOut>> {
     minuteur::pauser(&state.db, user.id, time::now())
         .await
         .map_err(api)?;
@@ -92,7 +95,10 @@ async fn pause(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<E
 }
 
 /// `POST /api/v1/minuteur/resume`
-async fn resume(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
+pub(crate) async fn resume(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<EtatOut>> {
     minuteur::reprendre(&state.db, user.id, time::now())
         .await
         .map_err(api)?;
@@ -101,7 +107,7 @@ async fn resume(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<
 
 /// `POST /api/v1/minuteur/stop` : arrête (le travail fait est gardé s'il dure
 /// au moins 60 s) ou passe la pause.
-async fn stop(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
+pub(crate) async fn stop(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
     minuteur::arreter(&state.db, user.id, time::now())
         .await
         .map_err(api)?;
@@ -109,14 +115,14 @@ async fn stop(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<Et
 }
 
 #[derive(Deserialize)]
-struct ExtendQuery {
+pub(crate) struct ExtendQuery {
     /// 5 par défaut, de 1 à 60.
     minutes: Option<i64>,
 }
 
 /// `POST /api/v1/minuteur/extend?minutes=5` : prolonge, ou reprend le travail
 /// pendant la pause.
-async fn extend(
+pub(crate) async fn extend(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<ExtendQuery>, QueryRejection>,
@@ -129,7 +135,7 @@ async fn extend(
 }
 
 /// `POST /api/v1/minuteur/done` : « Fait ? », oui. Coche la tâche de la séance.
-async fn done(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
+pub(crate) async fn done(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<EtatOut>> {
     minuteur::fait(&state.db, user.id, time::now())
         .await
         .map_err(api)?;
@@ -137,14 +143,14 @@ async fn done(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<Et
 }
 
 #[derive(Deserialize)]
-struct WeekQuery {
+pub(crate) struct WeekQuery {
     /// Un jour `AAAA-MM-JJ` de la semaine voulue ; absent : cette semaine.
     date: Option<String>,
 }
 
 /// `GET /api/v1/minuteur/week?date=` : le temps par tâche et par espace, du
 /// lundi au dimanche (heure de Paris).
-async fn week(
+pub(crate) async fn week(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<WeekQuery>, QueryRejection>,

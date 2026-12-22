@@ -186,21 +186,17 @@ pub(crate) fn month_blocks(
 
 /// Affichage de l'agenda réglé sur le compte (Réglages › Agenda et tâches).
 pub struct Prefs {
-    /// Heures montrées au moins par la grille.
-    pub hours: (u32, u32),
+    /// Heures montrées au moins par la grille ; `None` : automatique.
+    pub hours: (Option<u32>, Option<u32>),
     /// `auto`, `5` ou `7`.
     pub week: String,
 }
 
 impl Prefs {
     pub fn of(user: &crate::auth::session::User) -> Self {
-        let hour =
-            |h: Option<i64>, default: u32| h.and_then(|h| u32::try_from(h).ok()).unwrap_or(default);
+        let hour = |h: Option<i64>| h.and_then(|h| u32::try_from(h).ok());
         Prefs {
-            hours: (
-                hour(user.cal_start_hour, view::DEFAULT_FIRST_HOUR),
-                hour(user.cal_end_hour, view::DEFAULT_LAST_HOUR),
-            ),
+            hours: (hour(user.cal_start_hour), hour(user.cal_end_hour)),
             week: user.cal_week.clone(),
         }
     }
@@ -241,7 +237,11 @@ fn grid_for(
     prefs: &Prefs,
     hidden: usize,
 ) -> view::Grid {
-    let mut grid = view::build_with(dates, events, now, prefs.hours);
+    let hours = (
+        prefs.hours.0.unwrap_or(view::DEFAULT_FIRST_HOUR),
+        prefs.hours.1.unwrap_or(view::DEFAULT_LAST_HOUR),
+    );
+    let mut grid = view::build_with(dates, events, now, hours);
     if hidden > 0
         && let Some(friday) = dates.last()
     {
@@ -305,8 +305,10 @@ pub async fn page(
     // Le Mois n'a pas de grille horaire : un jour vide suffit à la page.
     let grid = if is_month {
         grid_for(&dates, &[], now, &prefs, 0)
-    } else {
+    } else if is_week {
         grid_for(&dates, &events, now, &prefs, hidden)
+    } else {
+        view::build_day(date, &events, now, prefs.hours)
     };
 
     let step = if is_week { 7 } else { 1 };

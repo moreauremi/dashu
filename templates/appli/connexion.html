@@ -7,17 +7,27 @@
 <main class="auth">
   <div class="auth-card consent">
     <h1 class="wordmark wordmark-lg">{{ crate::assets::logo()|safe }}</h1>
+    {% if reconnecter %}
+    <h2 class="consent-title">Pour confirmer, reconnecte-toi</h2>
+    <p class="muted">L'app veut vérifier que c'est bien toi. Reconnecte-toi avec le compte <strong>{{ email }}</strong>.</p>
+    <p class="hint">Continue seulement si tu viens de le demander dans l'app. Ne copie jamais l'adresse de cette page.</p>
+    {% else %}
     <h2 class="consent-title">Ouvrir Survol sur cet iPhone ?</h2>
     <p class="muted">L'app s'ouvrira avec le compte <strong>{{ email }}</strong>.</p>
     <p class="hint">Continue seulement si tu viens de toucher « Se connecter » dans l'app. Ne copie jamais l'adresse de cette page.</p>
+    {% endif %}
     <form class="consent-actions" method="post" action="/app/connexion">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <input type="hidden" name="defi" value="{{ demande.defi }}">
       <input type="hidden" name="etat" value="{{ demande.etat }}">
       <input type="hidden" name="canal" value="{{ demande.canal }}">
       <input type="hidden" name="compte" value="{{ compte }}">
+      {% if reconnecter %}
+      <button class="btn btn-primary btn-block" type="submit" name="action" value="reconnecter">Se reconnecter</button>
+      {% else %}
       <button class="btn btn-primary btn-block" type="submit" name="action" value="continuer">Continuer</button>
       <button class="btn btn-block" type="submit" name="action" value="changer">Changer de compte</button>
+      {% endif %}
     </form>
     <p class="hint">Tu pourras déconnecter cet iPhone à tout moment dans Réglages › Compte › Appareils connectés.</p>
   </div>

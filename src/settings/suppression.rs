@@ -2,9 +2,10 @@
 //! lui-même (Réglages › Données, après l'export) ou par l'administrateur
 //! (Réglages › Instance). Le compte administrateur ne se supprime pas.
 //!
-//! Sur le site seulement, jamais par l'API ni par MCP : un formulaire (jeton
-//! CSRF) et le mot de passe de celui qui agit, ou, pour un compte Google ou Microsoft sans
-//! mot de passe, une connexion de moins de dix minutes.
+//! Sur le site (un formulaire, jeton CSRF) et dans l'app iPhone
+//! (`appli::compte`, son propre compte seulement), jamais par l'API ni par MCP.
+//! Toujours avec le mot de passe de celui qui agit, ou, pour un compte Google ou
+//! Microsoft sans mot de passe, une connexion de moins de dix minutes.
 //!
 //! Ordre, pour ne rien perdre de ce qui appartient aux autres :
 //! 0. son abonnement Stripe actif est arrêté (Stripe injoignable : on
@@ -37,7 +38,7 @@ use crate::web::{self, AppError, AppResult, see_other};
 /// confirmer la suppression.
 const RECENT_SIGN_IN: i64 = 600;
 /// Page de suppression de son propre compte.
-const OWN: &str = "/settings/donnees/supprimer";
+pub(crate) const OWN: &str = "/settings/donnees/supprimer";
 
 /// Connexion assez récente pour confirmer sans mot de passe.
 pub fn recently_signed_in(at: Option<i64>, now: i64) -> bool {
@@ -45,7 +46,7 @@ pub fn recently_signed_in(at: Option<i64>, now: i64) -> bool {
 }
 
 /// Le compte à supprimer, et ce que la page en dit.
-struct Target {
+pub(crate) struct Target {
     id: i64,
     email: String,
     name: String,
@@ -54,7 +55,7 @@ struct Target {
     shared: Vec<String>,
 }
 
-async fn target(state: &AppState, id: i64) -> AppResult<Target> {
+pub(crate) async fn target(state: &AppState, id: i64) -> AppResult<Target> {
     let row = sqlx::query!(
         r#"SELECT email, first_name, last_name, is_admin AS "admin!: bool"
            FROM users WHERE id = ?"#,
@@ -105,6 +106,8 @@ struct DeletePage {
     own: bool,
     /// Le sien, et suspendu : la page dit qu'une empreinte reste.
     suspendu: bool,
+    /// Le sien, messagerie allumée : la page dit que ses messages restent.
+    messagerie: bool,
     name: String,
     shared: Vec<String>,
     refusal: Option<&'static str>,
@@ -123,6 +126,7 @@ async fn page(ctx: Ctx, state: &AppState, target: Target, own: bool) -> AppResul
         suspendu: own
             && ctx.signalement
             && crate::signalements::suspendu(&state.db, ctx.user.id).await?,
+        messagerie: own && state.config.messagerie,
         refusal: refusal(state, &target),
         action: if own {
             OWN.to_string()
@@ -199,30 +203,61 @@ pub async fn admin_delete(
     confirm(ctx, &state, id, false, form).await
 }
 
-/// Celui qui agit prouve que c'est bien lui : son mot de passe, ou une
-/// connexion récente s'il n'en a pas (compte Google ou Microsoft).
-async fn confirmed(
-    state: &AppState,
-    ctx: &Ctx,
-    password: String,
-) -> AppResult<Option<&'static str>> {
-    if ctx.user.has_password {
-        let stored =
-            sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = ?", ctx.user.id)
-                .fetch_one(&state.db)
-                .await?;
-        if !password::verify(password, stored).await {
-            return Ok(Some("Mot de passe incorrect : rien n'a été supprimé."));
-        }
-    } else {
-        let at = ctx.session.get::<i64>(SIGNED_IN_AT).await?;
-        if !recently_signed_in(at, time::now()) {
-            return Ok(Some(
-                "Reconnecte-toi (Se déconnecter, puis te connecter de nouveau avec Google ou Microsoft), puis reviens ici dans les 10 minutes : rien n'a été supprimé.",
-            ));
+/// Pourquoi rien n'a été supprimé.
+pub(crate) enum Refus {
+    /// Ce compte ne se supprime pas ([`refusal`]).
+    Compte(&'static str),
+    MotDePasse,
+    /// Compte sans mot de passe, connecté depuis trop longtemps.
+    Connexion,
+}
+
+impl Refus {
+    pub(crate) fn message(&self) -> &'static str {
+        match self {
+            Self::Compte(why) => why,
+            Self::MotDePasse => "Mot de passe incorrect : rien n'a été supprimé.",
+            Self::Connexion => {
+                "Reconnecte-toi pour confirmer, puis recommence dans les 10 minutes : rien n'a été supprimé."
+            }
         }
     }
-    Ok(None)
+}
+
+/// Celui qui agit, et de quoi prouver que c'est bien lui : son mot de passe, ou
+/// une connexion récente s'il n'en a pas (compte Google ou Microsoft).
+pub(crate) struct Acteur {
+    pub id: i64,
+    pub a_mot_de_passe: bool,
+    pub saisie: String,
+    pub connecte_le: Option<i64>,
+}
+
+/// Supprime le compte `target`, si rien ne s'y oppose et si [`Acteur`] prouve
+/// que c'est lui. Rend vrai si l'adresse reste autorisée par `dashu.env` : une
+/// connexion Google recréerait un compte vide.
+pub(crate) async fn supprimer(
+    state: &AppState,
+    acteur: Acteur,
+    target: &Target,
+) -> AppResult<Result<bool, Refus>> {
+    if let Some(why) = refusal(state, target) {
+        return Ok(Err(Refus::Compte(why)));
+    }
+    if acteur.a_mot_de_passe {
+        if !password::est_le_sien(&state.db, acteur.id, acteur.saisie).await? {
+            return Ok(Err(Refus::MotDePasse));
+        }
+    } else if !recently_signed_in(acteur.connecte_le, time::now()) {
+        return Ok(Err(Refus::Connexion));
+    }
+    delete_account(state, target.id).await?;
+    tracing::info!("compte supprimé");
+    let in_env = state.config.from_env.allowed_emails && state.config.is_allowed(&target.email);
+    if in_env {
+        tracing::warn!("compte supprimé, adresse encore autorisée dans dashu.env");
+    }
+    Ok(Ok(in_env))
 }
 
 async fn confirm(
@@ -234,28 +269,24 @@ async fn confirm(
 ) -> AppResult<Response> {
     let back = if own { OWN.to_string() } else { admin_url(id) };
     let target = target(state, id).await?;
-    let refused = match refusal(state, &target) {
-        Some(why) => Some(why),
-        None => confirmed(state, &ctx, form.password).await?,
+    let acteur = Acteur {
+        id: ctx.user.id,
+        a_mot_de_passe: ctx.user.has_password,
+        saisie: form.password,
+        connecte_le: ctx.session.get::<i64>(SIGNED_IN_AT).await?,
     };
-    if let Some(why) = refused {
-        ctx.flash_error(why).await?;
-        return Ok(see_other(&back));
-    }
-    match delete_account(state, id).await {
-        Ok(()) => {}
+    let in_env = match supprimer(state, acteur, &target).await {
+        Ok(Ok(in_env)) => in_env,
+        Ok(Err(refus)) => {
+            ctx.flash_error(refus.message()).await?;
+            return Ok(see_other(&back));
+        }
         Err(AppError::Unavailable(message)) => {
             ctx.flash_error(message).await?;
             return Ok(see_other(&back));
         }
         Err(error) => return Err(error),
-    }
-    tracing::info!("compte supprimé");
-    // Adresse dans dashu.env : une connexion Google recréerait un compte vide.
-    let in_env = state.config.from_env.allowed_emails && state.config.is_allowed(&target.email);
-    if in_env {
-        tracing::warn!("compte supprimé, adresse encore autorisée dans dashu.env");
-    }
+    };
     if own {
         let _ = ctx.session.flush().await;
         return Ok(see_other("/login?compte=supprime"));

@@ -44,6 +44,7 @@ pub fn routes() -> Router<AppState> {
             get(get_file).patch(update_file).delete(delete_file),
         )
         .route("/files/{id}/download", get(download_file))
+        .route("/files/{id}/note", post(file_to_note))
         .route("/files/{id}/thumb", get(file_thumb))
         .route("/files/{id}/preview", get(file_preview))
         .route("/files/{id}/shares", get(list_links).post(create_link))
@@ -118,6 +119,8 @@ pub(crate) struct FileOut {
     expires_at: Option<String>,
     created_at: String,
     updated_at: String,
+    /// `GET /files/{id}/thumb` répond 200 (faux tant que la vignette se prépare, et pour un type sans vignette).
+    has_thumb: bool,
 }
 
 struct FileRow {
@@ -130,6 +133,7 @@ struct FileRow {
     expires_at: Option<i64>,
     created_at: i64,
     updated_at: i64,
+    thumb: i64,
 }
 
 fn file_out(user: &ApiUser, row: FileRow, tags: Vec<String>) -> FileOut {
@@ -150,6 +154,7 @@ fn file_out(user: &ApiUser, row: FileRow, tags: Vec<String>) -> FileOut {
         expires_at: row.expires_at.map(iso),
         created_at: iso(row.created_at),
         updated_at: iso(row.updated_at),
+        has_thumb: row.thumb == 1,
     }
 }
 
@@ -158,7 +163,7 @@ fn file_out(user: &ApiUser, row: FileRow, tags: Vec<String>) -> FileOut {
 pub(crate) async fn fetch_file(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<FileOut> {
     let row = sqlx::query_as!(
         FileRow,
-        r#"SELECT id AS "id!", name, mime, size, space_id, folder_id, expires_at, created_at, updated_at
+        r#"SELECT id AS "id!", name, mime, size, space_id, folder_id, expires_at, created_at, updated_at, thumb
            FROM files WHERE id = ?2
              AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
                   OR (expires_at IS NOT NULL AND user_id = ?1))"#,
@@ -216,7 +221,7 @@ pub(crate) async fn files_list(
     let rows = sqlx::query_as!(
         FileRow,
         r#"SELECT f.id AS "id!", f.name, f.mime, f.size, f.space_id, f.folder_id, f.expires_at,
-                  f.created_at, f.updated_at
+                  f.created_at, f.updated_at, f.thumb
            FROM files f
            WHERE ((?2 = 0 AND f.expires_at IS NULL
                    AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
@@ -268,6 +273,50 @@ pub(crate) async fn download_file(
     let config = state.config.files.as_ref().ok_or_else(files_disabled)?;
     let (name, size, key) = stored(&state.db, &user, id).await?;
     Ok(files::attachment_response(config, &name, size, &key).await?)
+}
+
+#[derive(Serialize)]
+pub(crate) struct FileToNoteOut {
+    note: super::NoteOut,
+    /// Jours de garde de l'original dans la corbeille.
+    corbeille_jours: i64,
+    /// `true` : la demande était un rejeu, la note existait déjà.
+    deja_fait: bool,
+}
+
+/// `POST /api/v1/files/{id}/note` : le fichier Markdown devient une note (même
+/// espace, même dossier), l'original va à la corbeille. 201, ou 200 si la demande
+/// est rejouée (même note). 409 : fichier encore utilisé ailleurs.
+pub(crate) async fn file_to_note(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<(StatusCode, Json<FileToNoteOut>)> {
+    let (status, out) = file_en_note(&state, &user, id).await?;
+    Ok((status, Json(out)))
+}
+
+pub(crate) async fn file_en_note(
+    state: &AppState,
+    user: &ApiUser,
+    id: i64,
+) -> ApiResult<(StatusCode, FileToNoteOut)> {
+    user.ecriture()?;
+    let fait = files::en_note::en_note(state, user.who(), id).await?;
+    let note = super::fetch_note(&state.db, user, fait.note).await?;
+    let status = if fait.deja_fait {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((
+        status,
+        FileToNoteOut {
+            note,
+            corbeille_jours: fait.jours,
+            deja_fait: fait.deja_fait,
+        },
+    ))
 }
 
 /// `GET /api/v1/files/{id}/thumb` : la vignette de la liste (JPEG), 404 s'il

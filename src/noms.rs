@@ -260,14 +260,22 @@ pub async fn regler_trouvable(db: &SqlitePool, user: i64, oui: bool) -> sqlx::Re
     Ok(())
 }
 
-/// Le nom et le réglage « trouvable » d'un compte (page Profil).
-pub async fn reglages(db: &SqlitePool, user: i64) -> sqlx::Result<(Option<String>, bool)> {
-    let ligne: Option<(Option<String>, bool)> =
-        sqlx::query_as("SELECT username, trouvable FROM users WHERE id = ?")
+/// Le nom d'un compte, son réglage « trouvable », et quand il pourra changer de
+/// nom (`None` : tout de suite, voir [`choisir`]).
+pub async fn reglages(
+    db: &SqlitePool,
+    user: i64,
+) -> sqlx::Result<(Option<String>, bool, Option<i64>)> {
+    let ligne: Option<(Option<String>, bool, Option<i64>)> =
+        sqlx::query_as("SELECT username, trouvable, username_change_le FROM users WHERE id = ?")
             .bind(user)
             .fetch_optional(db)
             .await?;
-    Ok(ligne.unwrap_or((None, true)))
+    let (nom, trouvable, change_le) = ligne.unwrap_or((None, true, None));
+    let modifiable_le = change_le
+        .map(|le| le + DELAI_JOURS * 86_400)
+        .filter(|le| *le > crate::time::now());
+    Ok((nom, trouvable, modifiable_le))
 }
 
 /// Note une recherche de comptes. Faux si ce compte en a déjà fait

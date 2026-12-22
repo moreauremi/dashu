@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 
+use crate::app_connexion::telephone;
 use crate::common::{ALICE, API_TOKEN, Client, TestApp, device, fake_service, subscription};
 use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
 use dashu::messagerie::live::Preuve;
@@ -1108,12 +1109,13 @@ async fn un_signalement_ne_revient_jamais_a_l_administrateur_en_cause() {
         .await;
     assert_eq!(lisibles(&app).await, 0);
 
-    // Dans un groupe, la page ne dit pas que l'administrateur est visé.
-    let page = bruno.get(&sur_groupe).await.body;
-    assert!(page.contains("L'administrateur de Survol ne le verra pas"));
-    assert!(!page.contains("vise un administrateur"));
-    let page = bruno.get(&sur_conversation).await.body;
-    assert!(page.contains("Il vise un administrateur de Survol"));
+    // La même phrase partout.
+    for quoi in [&sur_groupe, &sur_conversation] {
+        let page = bruno.get(quoi).await.body;
+        assert!(page.contains("L'administrateur de Survol ne le verra pas"));
+        assert!(page.contains("Survol ne dit pas à la personne concernée qui a signalé."));
+        assert!(!page.contains("vise un administrateur"));
+    }
 
     // Ensuite : rien sans accord, puis au référent seul, sans extrait.
     for quoi in [&sur_message, &sur_groupe, &sur_conversation] {
@@ -1367,6 +1369,8 @@ async fn compte_supprime_signe_exporte_avant_et_paire_liberee() {
         assert!(csv.contains("Groupe Reste"));
         assert!(!csv.contains("réponse de Bruno"), "pas ceux des autres");
     }
+    let page = aline.get("/settings/donnees/supprimer").await.body;
+    assert!(page.contains("signés « Compte supprimé », 12 mois au plus"));
     supprimer_compte(&mut aline).await;
     let vue = lire(&mut bruno, c).await;
     assert_eq!(vue["title"], "Compte supprimé");
@@ -1484,4 +1488,84 @@ async fn les_anciens_messages_se_chargent_par_pages() {
     let suite = corps(&r);
     assert_eq!(suite["more"], false);
     assert_eq!(textes(&suite).last(), Some(&"m9"));
+}
+
+/// L'app signale un message et une conversation, et reçoit l'avertissement du
+/// site, mot pour mot, avant de demander l'accord.
+#[tokio::test]
+async fn l_app_signale_et_montre_l_avertissement_du_site() {
+    let app = ecoles().await;
+    sqlx::query("UPDATE organisations SET app_ouverte = 1")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (mut aline, mut bruno, mut emile) = (
+        ouvrir(&app, A1).await,
+        ouvrir(&app, A2).await,
+        ouvrir(&app, A3).await,
+    );
+    let c = a_deux(&app, &mut aline, A2).await;
+    let m = dire(&mut aline, c, "message pénible").await;
+    let g = groupe(&app, &mut aline, "Classe", &[A2, A3]).await;
+    repondre(&mut bruno, g, true).await;
+    repondre(&mut emile, g, true).await;
+    let (acces, _) = telephone(&app, A2).await;
+    let envoyer = async |genre: &str, id: i64, accord: bool| {
+        let corps = json!({ "type": genre, "id": id, "reason": "harcelement",
+                            "text": "aide", "school_reads": accord });
+        app.api(
+            Method::POST,
+            "/api/app/v1/reports",
+            Some(corps),
+            Some(&acces),
+        )
+        .await
+    };
+    assert_eq!(envoyer("message", m, false).await.0, StatusCode::CREATED);
+    assert_eq!(
+        envoyer("conversation", c, false).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(lisibles(&app).await, 2);
+
+    // Emile est le compte d'élève d'un administrateur de Survol.
+    dashu::signalements::regler_compte_admin(&app.state.db, A3, true)
+        .await
+        .unwrap();
+    let emile = app.user_id(A3).await;
+    for (genre, id, page) in [
+        ("person", emile, format!("/signaler/profil/{emile}")),
+        ("conversation", g, format!("/signaler/conversation/{g}")),
+    ] {
+        let (statut, refus) = envoyer(genre, id, false).await;
+        assert_eq!(statut, StatusCode::BAD_REQUEST, "{refus}");
+        assert!(refus["error"].as_str().unwrap().contains("référent"));
+        let page = bruno.get(&page).await.body;
+        let lu = &refus["school_reads"];
+        for texte in [
+            &lu["title"],
+            &lu["paragraphs"][0],
+            &lu["paragraphs"][1],
+            &lu["agree"],
+        ] {
+            assert!(page.contains(texte.as_str().unwrap()), "{genre} : {texte}");
+        }
+        assert_eq!(envoyer(genre, id, true).await.0, StatusCode::CREATED);
+    }
+    // Un autre refus n'a pas ce champ.
+    let corps = json!({ "type": "person", "id": emile, "reason": "inconnu" });
+    let (_, refus) = app
+        .api(
+            Method::POST,
+            "/api/app/v1/reports",
+            Some(corps),
+            Some(&acces),
+        )
+        .await;
+    assert!(refus["school_reads"].is_null(), "{refus}");
+    assert_eq!(
+        lisibles(&app).await,
+        2,
+        "rien de plus chez l'administrateur"
+    );
 }

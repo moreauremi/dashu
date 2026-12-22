@@ -87,6 +87,8 @@ pub struct Jeton {
     /// `given_name`, `family_name` (claims facultatifs d'Entra).
     pub prenom: Option<String>,
     pub nom: Option<String>,
+    /// `auth_time`, en secondes Unix (absent par défaut).
+    pub auth_time: Option<i64>,
     pub extra: Extra,
     pub cle: usize,
 }
@@ -103,6 +105,7 @@ impl Jeton {
             email: None,
             prenom: None,
             nom: None,
+            auth_time: None,
             extra: Extra {
                 tid: Some(tid.into()),
                 oid: Some(oid.into()),
@@ -127,7 +130,11 @@ impl Jeton {
             standard,
             self.extra.clone(),
         )
-        .set_nonce(Some(Nonce::new(self.nonce.clone())));
+        .set_nonce(Some(Nonce::new(self.nonce.clone())))
+        .set_auth_time(
+            self.auth_time
+                .and_then(|le| chrono::DateTime::from_timestamp(le, 0)),
+        );
         FauxIdToken::new(
             claims,
             &CLES[self.cle],

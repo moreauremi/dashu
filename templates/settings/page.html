@@ -152,12 +152,22 @@
     </div>
   </section>
 
+  {% if password_card %}
   <section class="card" aria-labelledby="s-password">
     <header class="card-head"><h2 id="s-password">Mot de passe</h2></header>
     <div class="card-body">
       {% if !has_password %}
-      <p class="hint">Ton compte n'a pas encore de mot de passe : tu te connectes avec Google. En définir un ajoute la connexion par identifiants.</p>
+      <p class="hint">Ton compte n'a pas encore de mot de passe : tu te connectes avec Google ou Microsoft. En définir un ajoute la connexion par identifiants.</p>
       {% endif %}
+      {% if !has_password && !recent %}
+      <p class="hint">Pour en définir un, reconnecte-toi d'abord : tu reviendras ici, et tu auras 10 minutes.</p>
+      {#- Sans htmx : la page de connexion se charge en entier (CSP du départ vers Microsoft). -#}
+      <form method="post" action="/settings/reconnexion" hx-boost="false">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <input type="hidden" name="page" value="mot-de-passe">
+        <button class="btn btn-primary" type="submit">Se reconnecter</button>
+      </form>
+      {% else %}
       <form class="stack form-narrow" method="post" action="/settings/password">
         {#- Champ caché : les gestionnaires de mots de passe y rattachent l'identifiant. -#}
         <input type="text" name="username" value="{{ shell.email }}" autocomplete="username" hidden>
@@ -179,8 +189,10 @@
         <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les jetons créés à la main restent valables ; ils se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
         <div><button class="btn btn-primary" type="submit">{% if has_password %}Changer le mot de passe{% else %}Définir le mot de passe{% endif %}</button></div>
       </form>
+      {% endif %}
     </div>
   </section>
+  {% endif %}
 
   {% if let Some(linked) = microsoft_linked %}
   <section class="card" aria-labelledby="s-microsoft">
@@ -499,7 +511,7 @@
               </select>
             </label>
           </div>
-          <p class="hint">Sur la page Agenda et le widget Calendrier. Un événement en dehors élargit la grille : rien n'est caché.</p>
+          <p class="hint">Sur la page Agenda et le widget Calendrier. Un événement en dehors élargit la grille : rien n'est caché. En automatique, la vue Jour se resserre autour des événements.</p>
         </fieldset>
         <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
       </form>

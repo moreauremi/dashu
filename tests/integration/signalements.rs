@@ -1,6 +1,7 @@
 //! Signaler, bloquer, suspendre (src/signalements.rs, migration 0064 ; SPEC,
 //! « Signaler et bloquer »).
 
+use crate::app_connexion::telephone;
 use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, between, note_id, token};
 use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
 use axum::http::{Method, StatusCode};
@@ -1129,4 +1130,72 @@ async fn mots_eteints_seul() {
     assert!(!dashu::mots::interdit("connard"));
     let _allume = app.avec_signalement();
     assert!(dashu::mots::interdit("connard"));
+}
+
+/// Les routes de l'app : fermées si le signalement est éteint, ouvertes en
+/// lecture seule, tenues par le débit du compte, coupées par une suspension.
+#[tokio::test]
+async fn l_app_signale_et_bloque_dans_les_memes_limites() {
+    let app = TestApp::new().await;
+    let (_, _, note) = bob_partage_avec_alice(&app).await;
+    let (acces, _) = telephone(&app, ALICE).await;
+    let id_bob = app.user_id(BOB).await;
+    let bloc = format!("/api/app/v1/blocks/{id_bob}");
+    let corps = json!({ "type": "note", "id": note, "reason": "haine" });
+    let routes = [
+        (Method::GET, "/api/app/v1/reports"),
+        (Method::POST, "/api/app/v1/reports"),
+        (Method::GET, "/api/app/v1/reports/reasons"),
+        (Method::GET, "/api/app/v1/blocks"),
+        (Method::GET, bloc.as_str()),
+        (Method::PUT, bloc.as_str()),
+        (Method::DELETE, bloc.as_str()),
+    ];
+    for (methode, chemin) in &routes {
+        let (statut, _) = app
+            .api(methode.clone(), chemin, Some(corps.clone()), Some(&acces))
+            .await;
+        assert_eq!(statut, StatusCode::NOT_FOUND, "{methode} {chemin}");
+    }
+
+    let app = app.avec_signalement();
+    sqlx::query("UPDATE users SET essai_jusqu_au = 1 WHERE email = ?")
+        .bind(ALICE)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    for (methode, chemin) in &routes {
+        let (statut, recu) = app
+            .api(methode.clone(), chemin, Some(corps.clone()), Some(&acces))
+            .await;
+        assert!(statut.is_success(), "{methode} {chemin} : {statut} {recu}");
+    }
+    assert_eq!(compter(&app, "signalements").await, 1);
+
+    let id = app.user_id(ALICE).await;
+    while app.state.debit_api.check_key(&id).is_ok() {}
+    let (statut, _) = app
+        .api(
+            Method::POST,
+            "/api/app/v1/reports",
+            Some(corps.clone()),
+            Some(&acces),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::TOO_MANY_REQUESTS);
+
+    sqlx::query(
+        "UPDATE users SET suspended_at = 1, suspension_motif = 'essai',
+                session_epoch = session_epoch + 1 WHERE email = ?",
+    )
+    .bind(ALICE)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    for (methode, chemin) in &routes {
+        let (statut, _) = app
+            .api(methode.clone(), chemin, Some(corps.clone()), Some(&acces))
+            .await;
+        assert_eq!(statut, StatusCode::UNAUTHORIZED, "{methode} {chemin}");
+    }
 }

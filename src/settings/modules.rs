@@ -189,7 +189,7 @@ pub struct Ligne {
 }
 
 /// Le module est installé sur ce serveur (même lecture que la carte Instance).
-fn installe(state: &AppState, id: &str) -> bool {
+pub(crate) fn installe(state: &AppState, id: &str) -> bool {
     let c = &state.config;
     match id {
         "files" => c.files.is_some(),

@@ -477,7 +477,9 @@ function backticks(node, side) {
 function isPlainUrl(link, parent, index) {
   if (link.attrs.title || !/^\w+:/.test(link.attrs.href)) return false;
   const content = parent.child(index);
-  if (!content.isText || content.text !== link.attrs.href) return false;
+  // Relue, l'adresse est encodée (« École » : « %C3%89cole ») et le texte ne l'est pas.
+  const { text, isText } = content;
+  if (!isText || /[\s<>]/.test(text) || (text !== link.attrs.href && tokenizer.normalizeLink(text) !== link.attrs.href)) return false;
   if (content.marks[content.marks.length - 1] !== link) return false;
   return index === parent.childCount - 1 || !link.isInSet(parent.child(index + 1).marks);
 }

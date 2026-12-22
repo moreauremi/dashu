@@ -1,0 +1,33 @@
+{% extends "layout.html" %}
+{% block title %}Annonces · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{% let ios_back_href = "/settings" %}
+{% let ios_back_label = "Retour aux réglages" %}
+{% let ios_title = "Annonces" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <h1>Annonces</h1>
+</header>
+
+<div class="settings">
+  {% if annonces.is_empty() %}<p>Aucune annonce.</p>{% endif %}
+  {% for a in annonces %}
+  <section class="card" aria-labelledby="annonce-{{ a.id }}">
+    <header class="card-head"><h2 id="annonce-{{ a.id }}">{{ a.titre }}</h2></header>
+    <div class="card-body stack">
+      <p class="hint">Publiée le {{ a.publiee() }}{% if let Some(effet) = a.effet() %}, date d'effet le {{ effet }}{% endif %}.{% if let Some(lue) = a.lue() %} Tu as touché « J'ai compris » le {{ lue }}.{% endif %}</p>
+      <p class="annonce-texte">{{ a.texte }}</p>
+      {% if let Some(lien) = a.lien %}<p><a href="{{ lien }}">Ouvrir la page</a></p>{% endif %}
+      {% if a.a_lire() %}
+      <form method="post" action="/annonces">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <input type="hidden" name="id" value="{{ a.id }}">
+        <button class="btn btn-primary" type="submit">J'ai compris</button>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

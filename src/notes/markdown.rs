@@ -13,6 +13,7 @@
 //! coloration : rien n'arrive au navigateur sans avoir été nettoyé.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use ammonia::Builder;
@@ -197,8 +198,19 @@ fn unsafe_html(
     let mut links: Vec<Option<&'static str>> = Vec::new();
     // Pour chaque image ouverte, vrai si elle est devenue un lien.
     let mut images: Vec<bool> = Vec::new();
+    // Texte libre (ni code, ni lien, ni image) : pulldown-cmark le coupe à
+    // chaque `_` ou `&`, donc au milieu d'une adresse.
+    let mut texte = String::new();
 
     for event in Parser::new_ext(markdown, options) {
+        let event = match event {
+            Event::Text(t) if code.is_none() && links.is_empty() && images.is_empty() => {
+                texte.push_str(&t);
+                continue;
+            }
+            autre => autre,
+        };
+        avec_liens(&mut events, std::mem::take(&mut texte));
         match event {
             Event::Start(Tag::CodeBlock(kind)) => {
                 let lang = match kind {
@@ -264,10 +276,99 @@ fn unsafe_html(
             other => events.push(other),
         }
     }
+    avec_liens(&mut events, texte);
 
     let mut out = String::with_capacity(markdown.len() * 3 / 2);
     html::push_html(&mut out, events.into_iter());
     out
+}
+
+/// Ajoute un texte, ses adresses écrites telles quelles en liens.
+fn avec_liens(events: &mut Vec<Event<'_>>, texte: String) {
+    let mut fait = 0;
+    for plage in adresses_nues(&texte) {
+        let url = &texte[plage.clone()];
+        let href = if url.starts_with(['w', 'W']) {
+            format!("https://{url}")
+        } else {
+            url.to_string()
+        };
+        events.push(Event::Text(texte[fait..plage.start].to_string().into()));
+        events.push(Event::Start(Tag::Link {
+            link_type: LinkType::Autolink,
+            dest_url: href.into(),
+            title: "".into(),
+            id: "".into(),
+        }));
+        events.push(Event::Text(url.to_string().into()));
+        events.push(Event::End(TagEnd::Link));
+        fait = plage.end;
+    }
+    if fait < texte.len() {
+        events.push(Event::Text(texte[fait..].to_string().into()));
+    }
+}
+
+/// Où sont les adresses `http://`, `https://` et `www.` d'un texte, sans la
+/// ponctuation ni la parenthèse qui les suivent. Les mêmes règles que
+/// `trouver` (frontend/editor/adresses.js) : cas communs dans
+/// tests/js/adresses.json.
+fn adresses_nues(texte: &str) -> Vec<Range<usize>> {
+    let hors = |c: char| c.is_whitespace() || "<>\"«»“”\u{feff}\u{fffc}".contains(c);
+    let en_trop = |url: &str, ouvrante: char, fermante: char| {
+        url.matches(fermante).count() > url.matches(ouvrante).count()
+    };
+    let mut trouvees = Vec::new();
+    let mut avant = ' ';
+    let mut fin = 0;
+    for (debut, c) in texte.char_indices() {
+        let libre = debut >= fin && !avant.is_alphanumeric() && !"_@/.:-".contains(avant);
+        avant = c;
+        if !libre {
+            continue;
+        }
+        let reste = &texte[debut..];
+        let Some(prefixe) = ["https://", "http://", "www."].into_iter().find(|p| {
+            reste
+                .get(..p.len())
+                .is_some_and(|d| d.eq_ignore_ascii_case(p))
+        }) else {
+            continue;
+        };
+        let mut url = &reste[..reste.find(hors).unwrap_or(reste.len())];
+        fin = debut + url.len();
+        // La boucle est quadratique : un texte piégé figerait la page.
+        if url.chars().count() > 2000 {
+            continue;
+        }
+        while let Some(derniere) = url.chars().next_back() {
+            let retirer = match derniere {
+                // Une parenthèse ouverte dans l'adresse en fait partie : …/Linux_(noyau).
+                ')' => en_trop(url, '(', ')'),
+                ']' => en_trop(url, '[', ']'),
+                '}' => en_trop(url, '{', '}'),
+                autre => ".,;:!?…'’*~`|".contains(autre),
+            };
+            if !retirer {
+                break;
+            }
+            url = &url[..url.len() - derniere.len_utf8()];
+        }
+        let hote = url.get(prefixe.len()..).unwrap_or("");
+        let valable = if prefixe == "www." {
+            hote.split_once('.').is_some_and(|(nom, suite)| {
+                !nom.is_empty()
+                    && nom.chars().all(|c| c.is_alphanumeric() || c == '-')
+                    && suite.starts_with(char::is_alphanumeric)
+            })
+        } else {
+            hote.starts_with(|c: char| c.is_alphanumeric() || c == '[')
+        };
+        if valable {
+            trouvees.push(debut..debut + url.len());
+        }
+    }
+    trouvees
 }
 
 /// Colore un bloc de code. Langage inconnu ou absent : texte brut échappé.
@@ -385,6 +486,69 @@ mod tests {
         assert!(!html.contains("onerror"));
         assert!(!html.contains("onclick"));
         assert!(html.contains("<b>gras</b>"));
+    }
+
+    #[test]
+    fn adresses_nues_comme_dans_l_editeur() {
+        let cas: std::collections::BTreeMap<String, Vec<String>> =
+            serde_json::from_str(include_str!("../../tests/js/adresses.json")).unwrap();
+        for (texte, attendu) in cas {
+            let trouvees: Vec<&str> = adresses_nues(&texte)
+                .into_iter()
+                .map(|plage| &texte[plage])
+                .collect();
+            assert_eq!(trouvees, attendu, "{texte}");
+        }
+    }
+
+    #[test]
+    fn adresses_nues_en_liens() {
+        let rel = r#"rel="noopener noreferrer nofollow""#;
+        let html = render("Voir (https://exemple.fr/a_b_c?d=1&e=2), www.exemple.fr.");
+        assert_eq!(
+            html.trim(),
+            format!(
+                r#"<p>Voir (<a href="https://exemple.fr/a_b_c?d=1&amp;e=2" {rel}>https://exemple.fr/a_b_c?d=1&amp;e=2</a>), <a href="https://www.exemple.fr" {rel}>www.exemple.fr</a>.</p>"#
+            )
+        );
+        // Ni dans du code, ni dans un lien, ni dans le texte d'une image.
+        for sans in [
+            "`https://a.fr`",
+            "```\nhttps://a.fr\n```",
+            "![https://a.fr](/x.png)",
+        ] {
+            assert!(!render(sans).contains("<a "), "{sans}");
+        }
+        for un in ["<https://a.fr>", "[https://a.fr](https://b.fr)"] {
+            assert_eq!(render(un).matches("<a ").count(), 1, "{un}");
+        }
+        let wiki = render_wiki("[[a|https://a.fr]]", "/n");
+        assert_eq!(wiki.matches("<a ").count(), 1, "{wiki}");
+    }
+
+    #[test]
+    fn adresses_nues_piegees() {
+        for piege in [
+            "https://a.fr/\"onmouseover=\"alert(1)",
+            "https://a.fr/&quot;onmouseover=&quot;alert(1)",
+            "https://a.fr/'onmouseover='alert(1)",
+            "https://a.fr/&lt;script&gt;alert(1)&lt;/script&gt;",
+            "https://a.fr/<script>alert(1)</script>",
+            "www.javascript:alert(1)",
+        ] {
+            let html = render(piege);
+            assert!(!html.contains("<script"), "{html}");
+            assert!(!html.contains(r#"href="javascript"#), "{html}");
+            // Le texte peut le dire, jamais une balise.
+            for balise in html.split('<').skip(1) {
+                let balise = balise.split('>').next().unwrap();
+                let hors_valeurs: String = balise.split('"').step_by(2).collect();
+                assert!(!hors_valeurs.contains("onmouseover"), "{html}");
+            }
+        }
+        // Un texte énorme reste du texte, sans figer le rendu.
+        let long = format!("https://a.fr/{}", ")".repeat(50_000));
+        assert!(!render(&long).contains("<a "));
     }
 
     #[test]

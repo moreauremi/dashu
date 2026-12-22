@@ -20,12 +20,12 @@ use askama::Template;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tower_sessions::cookie::time::Duration;
 use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
-use crate::web::{self, AppResult, csrf, see_other};
+use crate::web::{self, AppError, AppResult, csrf, see_other};
 use session::{ANONYMOUS_HOURS, sign_in};
 
 /// Un seul message, que l'email existe ou non, que le mot de passe soit faux
@@ -49,10 +49,54 @@ struct LoginPage<'a> {
     app: bool,
 }
 
+/// Reconnexion demandée par une page qui veut une connexion récente
+/// (`settings::suppression::recently_signed_in`), dans la session.
+const RECONNEXION: &str = "reconnexion";
+
+#[derive(Serialize, Deserialize)]
+struct Reconnexion {
+    /// Le compte qui l'a demandée : un autre ne revient pas sur sa page.
+    compte: i64,
+    page: String,
+}
+
+/// Une page du site ou l'app attend une vraie reconnexion : Microsoft doit
+/// redemander le mot de passe.
+pub(crate) async fn reconnexion_demandee(session: &Session) -> AppResult<bool> {
+    Ok(session.get::<Reconnexion>(RECONNEXION).await?.is_some()
+        || crate::appli::connexion::reconfirmer(session).await?)
+}
+
+#[derive(Deserialize)]
+pub struct ReconnexionForm {
+    page: String,
+}
+
+/// `POST /settings/reconnexion` : « Se reconnecter », pour un compte sans mot de
+/// passe. Ferme la session ; la connexion ramène à la page de départ.
+pub async fn reconnecter(
+    ctx: session::Ctx,
+    axum::Form(form): axum::Form<ReconnexionForm>,
+) -> AppResult<Response> {
+    let page = match form.page.as_str() {
+        "suppression" => crate::settings::suppression::OWN,
+        "mot-de-passe" => "/settings/compte",
+        _ => return Err(AppError::BadRequest("Page inconnue.".into())),
+    };
+    let demande = Reconnexion {
+        compte: ctx.user.id,
+        page: page.into(),
+    };
+    ctx.session.flush().await?;
+    csrf_anonyme(&ctx.session).await?;
+    ctx.session.insert(RECONNEXION, demande).await?;
+    Ok(see_other("/login"))
+}
+
 /// Où aller après une connexion réussie : la page de l'app iPhone si elle
 /// attend (`crate::appli::connexion`), la page « Autoriser » si une
-/// application attend une autorisation (OAuth, voir `crate::oauth`), sinon
-/// le dashboard. L'autorisation en attente est gardée dans la session, que
+/// application attend une autorisation (OAuth, voir `crate::oauth`), celle qui a
+/// demandé une reconnexion ([`reconnecter`]), sinon le dashboard. L'autorisation en attente est gardée dans la session, que
 /// la connexion conserve.
 pub async fn after_sign_in(session: &Session) -> AppResult<String> {
     // La page demandée avant la connexion (session expirée), gardée par
@@ -61,8 +105,14 @@ pub async fn after_sign_in(session: &Session) -> AppResult<String> {
         .remove::<String>(session::AFTER_LOGIN)
         .await?
         .filter(|path| crate::web::local_path(Some(path)) == path.as_str());
+    let reconnexion = session.remove::<Reconnexion>(RECONNEXION).await?;
     if let Some(app) = crate::appli::connexion::suite(session).await? {
         return Ok(app.to_string());
+    }
+    if let Some(demande) = reconnexion
+        && session.get::<i64>(session::USER_ID).await? == Some(demande.compte)
+    {
+        return Ok(demande.page);
     }
     Ok(
         if session

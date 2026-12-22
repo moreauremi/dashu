@@ -25,7 +25,7 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::auth::password;
-use crate::auth::session::{Ctx, Shell};
+use crate::auth::session::{Ctx, EPOCH, SIGNED_IN_AT, Shell};
 use crate::calendar::sync;
 use crate::registry::{self, Shown};
 use crate::spaces::{self, nom_vu_par_un_autre};
@@ -174,6 +174,10 @@ struct SettingsPage {
     storage: Option<donnees::Storage>,
     trash_days: i64,
     has_password: bool,
+    /// La carte « Mot de passe ».
+    password_card: bool,
+    /// Connexion assez récente pour poser un premier mot de passe.
+    recent: bool,
     google_linked: bool,
     google_enabled: bool,
     /// Compte d'une école qui a Microsoft : `Some(lié)`. `None` sinon.
@@ -403,6 +407,8 @@ async fn render(
         trash_count: 0,
         overview_slug: String::new(),
         has_password: ctx.user.has_password,
+        password_card: ctx.user.has_password || premier_mot_de_passe_permis(state, &ctx).await?,
+        recent: connecte_recemment(&ctx).await?,
         google_linked: ctx.user.google_linked,
         google_enabled: state.google.is_some(),
         microsoft_linked: crate::auth::microsoft::etat_liaison(state, &ctx.user).await?,
@@ -424,7 +430,8 @@ async fn render(
             page.first_name = ctx.user.first_name.clone();
             page.last_name = ctx.user.last_name.clone();
             page.parraines = crate::parrainage::compter(&state.db, ctx.user.id).await?;
-            (page.username, page.trouvable) = crate::noms::reglages(&state.db, ctx.user.id).await?;
+            (page.username, page.trouvable, _) =
+                crate::noms::reglages(&state.db, ctx.user.id).await?;
             page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
             page.messages_lus = crate::messagerie::lus_montres(&state.db, ctx.user.id).await?;
         }
@@ -442,6 +449,10 @@ async fn render(
                     tabbar::ALL
                         .iter()
                         .filter(|tab| !current.contains(tab) && tab.permis(ctx.messages.is_some()))
+                        // Un module coupé ne se propose pas.
+                        .filter(|tab| {
+                            registry::tool_of_tab(tab.key).is_none_or(|id| !ctx.tools.is_cut(id))
+                        })
                         .map(|tab| (tab, false, index(tab))),
                 )
                 .collect();
@@ -714,6 +725,51 @@ pub struct PasswordForm {
     confirm: String,
 }
 
+pub(crate) const ACTUEL_INCORRECT: &str = "Le mot de passe actuel est incorrect.";
+
+pub(crate) fn longueur_permise(nouveau: &str) -> Result<(), String> {
+    if nouveau.chars().count() < password::MIN_LENGTH {
+        return Err(format!(
+            "Le nouveau mot de passe doit faire au moins {} caractères.",
+            password::MIN_LENGTH
+        ));
+    }
+    Ok(())
+}
+
+/// Pose le mot de passe et coupe tout le reste, d'un bloc : les sessions sauf
+/// `garder`, l'app iPhone, les applications autorisées. Rend la nouvelle
+/// génération, à donner à ce qui reste connecté. Aussi pour l'app.
+pub(crate) async fn poser_mot_de_passe(
+    tx: &mut sqlx::SqliteConnection,
+    user: i64,
+    hash: &str,
+    garder: &str,
+) -> AppResult<i64> {
+    sqlx::query!(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        hash,
+        user
+    )
+    .execute(&mut *tx)
+    .await?;
+    let epoch = appareils::couper_les_autres(&mut *tx, user, garder).await?;
+    crate::oauth::retirer_autorisations(&mut *tx, user).await?;
+    Ok(epoch)
+}
+
+/// Un compte lié d'une école « Microsoft seul » ne se connecte jamais par mot de
+/// passe : il n'a pas à en poser un.
+async fn premier_mot_de_passe_permis(state: &AppState, ctx: &Ctx) -> AppResult<bool> {
+    Ok(crate::auth::microsoft::regle_seul(&state.db, ctx.user.id).await? != Some(true))
+}
+
+/// Même preuve que pour supprimer un compte sans mot de passe.
+async fn connecte_recemment(ctx: &Ctx) -> AppResult<bool> {
+    let connecte_le = ctx.session.get::<i64>(SIGNED_IN_AT).await?;
+    Ok(suppression::recently_signed_in(connecte_le, time::now()))
+}
+
 /// `POST /settings/password` : définit ou change le mot de passe.
 pub async fn set_password(
     ctx: Ctx,
@@ -724,23 +780,26 @@ pub async fn set_password(
 
     // Changer un mot de passe existant demande de le connaître : une session
     // laissée ouverte sur un poste ne suffit pas à prendre le compte.
-    if ctx.user.has_password {
-        let stored =
-            sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = ?", ctx.user.id)
-                .fetch_one(&state.db)
+    if ctx.user.has_password
+        && !password::est_le_sien(&state.db, ctx.user.id, form.current.unwrap_or_default()).await?
+    {
+        ctx.flash_error(ACTUEL_INCORRECT).await?;
+        return Ok(back());
+    }
+    if !ctx.user.has_password {
+        if !premier_mot_de_passe_permis(&state, &ctx).await? {
+            ctx.flash_error(crate::auth::microsoft::MOT_DE_PASSE_REFUSE)
                 .await?;
-        if !password::verify(form.current.unwrap_or_default(), stored).await {
-            ctx.flash_error("Le mot de passe actuel est incorrect.")
+            return Ok(back());
+        }
+        if !connecte_recemment(&ctx).await? {
+            ctx.flash_error("Reconnecte-toi pour confirmer, puis recommence dans les 10 minutes : aucun mot de passe n'a été enregistré.")
                 .await?;
             return Ok(back());
         }
     }
-    if form.new.chars().count() < password::MIN_LENGTH {
-        ctx.flash_error(format!(
-            "Le nouveau mot de passe doit faire au moins {} caractères.",
-            password::MIN_LENGTH
-        ))
-        .await?;
+    if let Err(message) = longueur_permise(&form.new) {
+        ctx.flash_error(message).await?;
         return Ok(back());
     }
     if form.new != form.confirm {
@@ -751,18 +810,11 @@ pub async fn set_password(
 
     let hash = password::hash(form.new).await?;
     let mut tx = state.db.begin().await?;
-    sqlx::query!(
-        "UPDATE users SET password_hash = ? WHERE id = ?",
-        hash,
-        ctx.user.id
-    )
-    .execute(&mut *tx)
-    .await?;
     // Un mot de passe changé coupe les autres appareils (Appareils
-    // connectés) ; celui-ci reste connecté. Tout d'un bloc, avec les
-    // applications autorisées.
-    appareils::sign_out_others(&mut tx, ctx.user.id, &ctx.session).await?;
-    crate::oauth::retirer_autorisations(&mut tx, ctx.user.id).await?;
+    // connectés) ; celui-ci reste connecté.
+    let garder = appareils::current_id(&ctx.session).unwrap_or_default();
+    let epoch = poser_mot_de_passe(&mut tx, ctx.user.id, &hash, &garder).await?;
+    ctx.session.insert(EPOCH, epoch).await?;
     tx.commit().await?;
     ctx.flash_ok(if ctx.user.organisation_id.is_some() {
         "Mot de passe enregistré ; les autres appareils sont déconnectés"

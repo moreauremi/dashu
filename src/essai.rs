@@ -54,6 +54,8 @@ pub fn ecriture_permise(chemin: &str) -> bool {
     const EXACT: &[&str] = &[
         "/space",
         "/visite",
+        // « J'ai compris » (`annonces`).
+        crate::annonces::PAGE,
         "/profile/avatar",
         "/settings/avatar",
         "/settings/avatar/delete",
@@ -64,6 +66,7 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/profil/premiere",
         "/settings/password",
         "/settings/donnees/supprimer",
+        "/settings/reconnexion",
         "/settings/display",
         "/settings/theme",
         "/settings/size",
@@ -108,6 +111,7 @@ mod tests {
             "/profil/premiere",
             "/settings/sessions/3/revoke",
             "/settings/donnees/supprimer",
+            "/settings/reconnexion",
             "/settings/sessions/app/3/revoke",
             "/app/connexion",
         ] {

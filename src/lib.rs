@@ -4,6 +4,7 @@
 //! requêtes SQL. Ce fichier assemble le tout : état partagé et routeur.
 
 pub mod abonnement;
+pub mod annonces;
 pub mod annuaire;
 pub mod api;
 pub mod appli;
@@ -123,6 +124,8 @@ pub struct AppState {
     pub memoire: Option<Arc<memoire::client::Memoire>>,
     /// Comptes dont l'export des données est en cours (un à la fois).
     pub exports: export::Running,
+    /// Tenu pendant l'envoi d'une annonce par courriel : un seul à la fois.
+    pub envoi_annonce: Arc<tokio::sync::Mutex<()>>,
     /// Appareils connectés : dernière note de chaque session.
     pub devices_seen: settings::appareils::Seen,
     /// Notifications web : clés VAPID, client des envois.
@@ -209,6 +212,7 @@ impl AppState {
             setup_code: setup::new_code().into(),
             restart: Arc::default(),
             exports: Arc::default(),
+            envoi_annonce: Arc::default(),
             devices_seen: Arc::default(),
             connexions: Arc::default(),
             debit_api: Arc::new(api::debit()),
@@ -470,6 +474,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/files/{id}/thumb", get(files::thumb))
         .route("/files/{id}/preview", get(files::preview))
         .route("/files/{id}/delete", post(files::delete))
+        .route("/files/{id}/note", post(files::to_note))
         .route("/files/{id}/move", post(files::move_to_space))
         .route("/files/{id}/keep", post(files::keep))
         .route("/files/{id}/rename", post(files::rename))
@@ -911,6 +916,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/messages/ecrire/{user}", post(messagerie::ecrire_a))
         .nest("/messages/api", messagerie::routes())
         .merge(signalements::routes(state.config.signalement))
+        // Annonces à tous les comptes, et leur page d'administration.
+        .route(annonces::PAGE, get(annonces::page).post(annonces::lue))
+        .route(
+            "/settings/instance/annonces",
+            get(annonces::admin_page).post(annonces::publier),
+        )
+        .route(
+            "/settings/instance/annonces/{id}/envoyer",
+            post(annonces::envoyer),
+        )
         .route(
             "/settings/profil/messages-lus",
             post(messagerie::enregistrer_lus),
@@ -924,6 +939,7 @@ pub fn build_router(state: AppState) -> Router {
             "/settings/password",
             post(settings::set_password).layer(login_limit()),
         )
+        .route("/settings/reconnexion", post(auth::reconnecter))
         // Réglages › Instance, pour l'administrateur
         .route(
             "/settings/instance/address",

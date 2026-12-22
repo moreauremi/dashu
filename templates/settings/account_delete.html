@@ -32,8 +32,21 @@
       {% if !shared.is_empty() %}
       <li>Ces espaces partagés disparaissent aussi pour leurs membres : {{ shared.join(", ") }}.</li>
       {% endif %}
+      {% if messagerie %}
+      <li>Tes messages restent chez les autres, signés « Compte supprimé », 12 mois au plus après leur envoi.</li>
+      {% endif %}
       <li>Si Google Agenda est relié, la permission est retirée chez Google ; les rendez-vous déjà copiés dans Google Agenda y restent.</li>
     </ul>
+    {% if own && !with_password && !recent %}
+    <p class="hint">Pour confirmer, reconnecte-toi : tu reviendras ici, et tu auras 10 minutes.</p>
+    {#- Sans htmx : la page de connexion se charge en entier (CSP du départ vers Microsoft). -#}
+    <form method="post" action="/settings/reconnexion" hx-boost="false">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <input type="hidden" name="page" value="suppression">
+      <button class="btn btn-primary" type="submit">Se reconnecter</button>
+    </form>
+    <div class="space-actions"><a class="btn" href="{{ back }}">Annuler</a></div>
+    {% else %}
     <form class="stack form-narrow" method="post" action="{{ action }}">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       {% if with_password %}
@@ -51,6 +64,7 @@
         {% endif %}
       </div>
     </form>
+    {% endif %}
     {% endif %}
   </div>
 </section>

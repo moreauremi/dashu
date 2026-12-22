@@ -184,7 +184,10 @@ jobs:
           node tests/js/sphere.mjs
       # Le Markdown de l'éditeur : les [[liens]] entre notes ne sont pas échappés.
       - name: Test JS des liens de l'éditeur
-        run: node tests/js/wikilinks.mjs
+        run: node tests/js/wikilinks.mjs && node tests/js/adresses.mjs
+      # Les totaux des tableaux : nombres français, Markdown, deux personnes en direct.
+      - name: Test JS du total des tableaux
+        run: node tests/js/total.mjs
       - name: Test JS de tirer pour rafraîchir
         run: node tests/js/tirer.mjs
       # Les tests dans un vrai navigateur (menu des notes, préchargement, tableau de

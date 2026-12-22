@@ -76,6 +76,25 @@ assert.ok(
 );
 assert.ok(sortie.startsWith("# Réseau\n\nAvant.\n\n| VLAN | Nom |"), sortie);
 assert.ok(sortie.trimEnd().endsWith("Après."), sortie);
+
+// « Ajouter un total » : la somme s'écrit, suit la frappe, et Tab au bout de la dernière ligne en ajoute une au-dessus.
+const md = () => p.$eval("textarea[name=body_md]", (t) => t.value);
+await p.click(".ed-table-bar [aria-label='Ajouter un total']");
+await p.waitForSelector(".ed-table-bar [aria-label='Retirer le total']");
+assert.match(await md(), /\| 30 \| RH \|\n\| Σ Total \| {2}\|\n\nAprès/, "aucun nombre dans la colonne : cellule vide");
+await curseur("RH", 3);
+for (let i = 0; i < 2; i++) await p.keyboard.press("Backspace");
+await p.keyboard.type("1200,5");
+assert.match(await md(), /\| 30 \| 1200,5 \|\n\| Σ Total \| 1\u00a0200,5 \|/);
+await p.keyboard.press("Tab");
+await curseur("", 4);
+await p.keyboard.type("40");
+await p.keyboard.press("Tab");
+await p.keyboard.type("0,25");
+assert.match(await md(), /\| 40 \| 0,25 \|\n\| Σ Total \| 1\u00a0200,75 \|/);
+await p.click(".ed-table-bar [aria-label='Retirer le total']");
+await p.waitForSelector(".ed-table-bar [aria-label='Ajouter un total']");
+assert.match(await md(), /\| 40 \| 0,25 \|\n\nAprès/);
 assert.deepEqual(erreurs, [], "aucune erreur JS");
 await browser.close();
 server.close();

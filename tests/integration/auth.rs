@@ -1,6 +1,8 @@
 //! Connexion, sessions, CSRF, anti-bruteforce, espaces.
 
+use crate::app_connexion::{ecrire_session, executer, nombre};
 use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp};
+use crate::microsoft;
 use axum::http::StatusCode;
 
 const BAD_CREDENTIALS: &str = "E-mail ou mot de passe incorrect.";
@@ -657,6 +659,154 @@ async fn trop_d_essais_du_mot_de_passe_actuel_bloquent_le_changement() {
             .await
             .unwrap();
     assert!(dashu::auth::password::verify(PASSWORD.to_string(), hash).await);
+}
+
+const SANS_MOT_DE_PASSE: &str = "SELECT count(*) FROM users WHERE password_hash IS NULL";
+
+/// Un premier mot de passe demande une connexion récente, comme la suppression.
+#[tokio::test]
+async fn un_premier_mot_de_passe_demande_une_connexion_recente() {
+    let app = TestApp::new().await;
+    let mut autre = app.logged_in(BOB).await;
+    let mut bob = app.logged_in(BOB).await;
+    executer(
+        &app,
+        &format!("UPDATE users SET password_hash = NULL WHERE email = '{BOB}'"),
+    )
+    .await;
+    let nouveau = "un nouveau mot de passe solide";
+    let formulaire = [("new", nouveau), ("confirm", nouveau)];
+
+    let il_y_a_onze_minutes = dashu::time::now() - 660;
+    ecrire_session(&app, &bob, "signed_in_at", il_y_a_onze_minutes).await;
+    let r = bob.post("/settings/password", &formulaire).await;
+    let page = bob.follow(r).await;
+    assert!(page.body.contains("Reconnecte-toi"), "{}", page.body);
+    assert_eq!(nombre(&app, SANS_MOT_DE_PASSE).await, 1);
+    let page = autre.get("/settings/compte").await;
+    assert_eq!(page.status, StatusCode::OK);
+
+    ecrire_session(&app, &bob, "signed_in_at", dashu::time::now()).await;
+    let r = bob.post("/settings/password", &formulaire).await;
+    let page = bob.follow(r).await;
+    assert!(page.body.contains("Mot de passe enregistré"));
+    assert_eq!(nombre(&app, SANS_MOT_DE_PASSE).await, 0);
+    let page = autre.get("/settings/compte").await;
+    assert_eq!(page.location(), "/login");
+}
+
+/// « Se reconnecter », sur les deux pages qui veulent une connexion récente :
+/// Microsoft redemande le mot de passe, et on revient à la même page.
+#[tokio::test]
+async fn se_reconnecter_ramene_a_la_page_de_depart() {
+    const BOUTON: &str = "action=\"/settings/reconnexion\"";
+    const ELEVE: &str = "eleve@ecole-a.test";
+    let p = microsoft::pilote().await;
+    let app = &p.app;
+    microsoft::inscrire(&p, "oid-2", "voisin@ecole-a.test").await;
+    let mut eleve = microsoft::inscrire(&p, "oid-1", ELEVE).await;
+    let maintenant = dashu::time::now();
+    for (page, chemin) in [
+        ("suppression", "/settings/donnees/supprimer"),
+        ("mot-de-passe", "/settings/compte"),
+    ] {
+        assert!(!eleve.get(chemin).await.body.contains(BOUTON), "{chemin}");
+        // L'heure donnée par Microsoft : ancienne, neuve, puis absente.
+        for (auth_time, encore) in [
+            (Some(maintenant - 4 * 3600), true),
+            (Some(maintenant), false),
+            (None, false),
+        ] {
+            ecrire_session(app, &eleve, "signed_in_at", maintenant - 660).await;
+            let vue = eleve.get(chemin).await;
+            assert!(vue.body.contains(BOUTON), "{}", vue.body);
+            // Sans le jeton CSRF : rien ne se ferme.
+            let r = eleve
+                .post_without_csrf("/settings/reconnexion", &[("page", page)])
+                .await;
+            assert_eq!(r.status, StatusCode::FORBIDDEN);
+            assert_eq!(eleve.get(chemin).await.status, StatusCode::OK);
+
+            let r = eleve.post("/settings/reconnexion", &[("page", page)]).await;
+            assert_eq!(r.location(), "/login", "{}", r.body);
+            let depart = microsoft::partir(&mut eleve).await;
+            assert_eq!(depart.param("prompt").as_deref(), Some("login"));
+            assert_eq!(depart.param("max_age").as_deref(), Some("0"));
+            let mut identite = microsoft::membre_a(&p, &depart, "oid-1", ELEVE);
+            identite.auth_time = auth_time;
+            let r = microsoft::revenir(&p, &mut eleve, &depart, &identite).await;
+            assert_eq!(r.location(), chemin, "{}", r.body);
+            let vue = eleve.get(chemin).await;
+            assert_eq!(vue.body.contains(BOUTON), encore, "{auth_time:?}");
+        }
+    }
+
+    // Une page inconnue : refus, la session reste.
+    let r = eleve
+        .post(
+            "/settings/reconnexion",
+            &[("page", "https://ailleurs.test")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(eleve.get("/settings/compte").await.status, StatusCode::OK);
+    // Reconnecté avec un autre compte : pas sur la page de suppression.
+    eleve
+        .post("/settings/reconnexion", &[("page", "suppression")])
+        .await;
+    let depart = microsoft::partir(&mut eleve).await;
+    let identite = microsoft::membre_a(&p, &depart, "oid-2", "voisin@ecole-a.test");
+    let r = microsoft::revenir(&p, &mut eleve, &depart, &identite).await;
+    assert_eq!(r.location(), "/", "{}", r.body);
+}
+
+/// Compte suspendu ou en lecture seule : il peut encore se supprimer, donc se
+/// reconnecter pour le confirmer.
+#[tokio::test]
+async fn se_reconnecter_reste_permis_a_un_compte_ferme() {
+    for etat in ["suspended_at = 1", "essai_jusqu_au = 1"] {
+        let app = TestApp::new().await;
+        let mut bob = app.logged_in(BOB).await;
+        executer(
+            &app,
+            &format!("UPDATE users SET password_hash = NULL, {etat} WHERE email = '{BOB}'"),
+        )
+        .await;
+        ecrire_session(&app, &bob, "signed_in_at", dashu::time::now() - 660).await;
+        let page = bob.get("/settings/donnees/supprimer").await;
+        assert!(page.body.contains("Se reconnecter"), "{etat} {}", page.body);
+        let r = bob
+            .post("/settings/reconnexion", &[("page", "suppression")])
+            .await;
+        assert_eq!(r.location(), "/login", "{etat} {}", r.body);
+    }
+}
+
+/// École « Microsoft seul », compte lié : ni carte, ni premier mot de passe.
+#[tokio::test]
+async fn microsoft_seul_ne_pose_pas_de_mot_de_passe() {
+    const CARTE: &str = "action=\"/settings/password\"";
+    let p = microsoft::pilote().await;
+    let mut eleve = microsoft::inscrire(&p, "oid-1", "eleve@ecole-a.test").await;
+    let page = eleve.get("/settings/compte").await;
+    assert!(page.body.contains(CARTE), "{}", page.body);
+
+    dashu::organisations::microsoft_seul(&p.app.state.db, p.a, true)
+        .await
+        .unwrap();
+    let page = eleve.get("/settings/compte").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains(CARTE));
+    let avant = nombre(&p.app, SANS_MOT_DE_PASSE).await;
+    let nouveau = "un nouveau mot de passe solide";
+    let r = eleve
+        .post(
+            "/settings/password",
+            &[("new", nouveau), ("confirm", nouveau)],
+        )
+        .await;
+    assert_eq!(r.location(), "/settings/compte", "{}", r.body);
+    assert_eq!(nombre(&p.app, SANS_MOT_DE_PASSE).await, avant);
 }
 
 #[tokio::test]

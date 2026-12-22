@@ -43,7 +43,7 @@ use tokio::sync::Mutex;
 use tower_sessions::Session;
 
 use super::profil_externe;
-use super::session::{self, Ctx, set_flash, sign_in};
+use super::session::{self, Ctx, dater, set_flash, sign_in};
 use crate::AppState;
 use crate::config::MicrosoftConfig;
 use crate::organisations;
@@ -224,6 +224,9 @@ struct Attente {
     organisation_id: i64,
     identite: Identite,
     cree_le: i64,
+    /// `auth_time`, si Microsoft le donne (voir `session::dater`).
+    #[serde(default)]
+    connecte_le: Option<i64>,
     /// Prénom, nom et photo (JPEG déjà relu) pour pré-remplir le profil.
     #[serde(default)]
     profil: ProfilRecu,
@@ -324,9 +327,14 @@ impl MicrosoftOidc {
 
     /// L'adresse de Microsoft vers laquelle envoyer le navigateur, et le flux
     /// à garder en session.
-    fn depart(&self, organisation_id: Option<i64>, lier: Option<i64>) -> (String, Flux) {
+    fn depart(
+        &self,
+        organisation_id: Option<i64>,
+        lier: Option<i64>,
+        reconnecter: bool,
+    ) -> (String, Flux) {
         let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
-        let (url, state, nonce) = self
+        let demande = self
             .organisations
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
@@ -338,10 +346,17 @@ impl MicrosoftOidc {
             .add_scope(Scope::new("email".into()))
             // La photo du profil, par Microsoft Graph (`/me/photo`).
             .add_scope(Scope::new("User.Read".into()))
-            .set_pkce_challenge(challenge)
-            // PC partagés des écoles : toujours choisir le compte.
-            .add_prompt(CoreAuthPrompt::SelectAccount)
-            .url();
+            .set_pkce_challenge(challenge);
+        // PC partagés des écoles : toujours choisir le compte. Pour une
+        // reconnexion demandée, Microsoft redemande aussi le mot de passe.
+        let demande = if reconnecter {
+            demande
+                .add_prompt(CoreAuthPrompt::Login)
+                .set_max_age(Duration::ZERO)
+        } else {
+            demande.add_prompt(CoreAuthPrompt::SelectAccount)
+        };
+        let (url, state, nonce) = demande.url();
         (
             url.to_string(),
             Flux {
@@ -582,7 +597,8 @@ async fn partir(
     let Some(microsoft) = &state.microsoft else {
         return Err(AppError::NotFound);
     };
-    let (url, flux) = microsoft.depart(organisation_id, lier);
+    let reconnecter = super::reconnexion_demandee(session).await?;
+    let (url, flux) = microsoft.depart(organisation_id, lier, reconnecter);
     session.insert(FLUX, flux).await?;
     Ok(see_other(&url))
 }
@@ -745,6 +761,8 @@ pub async fn retour(
         }
     };
 
+    let connecte_le = claims.auth_time().map(|le| le.timestamp());
+
     if let Some(compte) = flux.lier {
         return lier(&state, &session, &ecole, compte, &identite).await;
     }
@@ -775,6 +793,7 @@ pub async fn retour(
             tracing::warn!(error = %error, "profil Microsoft non pré-rempli");
         }
         sign_in(&state, &session, user_id).await?;
+        dater(&session, connecte_le).await?;
         session.insert(PAR_MICROSOFT, true).await?;
         tracing::info!("connexion Microsoft");
         return Ok(see_other(&super::after_sign_in(&session).await?));
@@ -809,6 +828,7 @@ pub async fn retour(
                 organisation_id: ecole.id,
                 identite,
                 cree_le: crate::time::now(),
+                connecte_le,
                 profil: microsoft.profil(&claims, &acces).await,
             },
         )
@@ -1088,6 +1108,7 @@ pub async fn creer(
 
     tracing::info!("compte créé par Microsoft");
     sign_in(&state, &session, user).await?;
+    dater(&session, attente.connecte_le).await?;
     session.insert(PAR_MICROSOFT, true).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))
 }

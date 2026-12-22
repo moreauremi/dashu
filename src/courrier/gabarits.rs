@@ -186,6 +186,38 @@ pub fn compte_active(nom: Option<&str>, ecole: &str, active_le: i64) -> Rendu {
     Rendu { objet, texte, html }
 }
 
+#[derive(Template)]
+#[template(path = "courrier/annonce.txt")]
+struct AnnonceTexte<'a> {
+    texte: &'a str,
+    lien: Option<&'a str>,
+}
+
+#[derive(Template)]
+#[template(path = "courrier/annonce.html")]
+struct AnnonceHtml<'a> {
+    objet: &'a str,
+    texte: &'a str,
+    lien: Option<&'a str>,
+}
+
+/// Une annonce de l'administrateur (`crate::annonces`), texte brut : le HTML
+/// n'en garde que les retours à la ligne. `lien` est une adresse complète.
+pub fn annonce(titre: &str, texte: &str, lien: Option<&str>) -> Rendu {
+    let objet = nettoyer(titre);
+    let html = AnnonceHtml {
+        objet: &objet,
+        texte,
+        lien,
+    }
+    .render()
+    .expect("gabarit d'annonce (HTML)");
+    let texte = AnnonceTexte { texte, lien }
+        .render()
+        .expect("gabarit d'annonce (texte)");
+    Rendu { objet, texte, html }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

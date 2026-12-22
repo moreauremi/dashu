@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", name, mime, size, space_id, folder_id, expires_at, created_at, updated_at\n           FROM files WHERE id = ?2\n             AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))\n                  OR (expires_at IS NOT NULL AND user_id = ?1))",
+  "query": "SELECT id AS \"id!\", name, mime, size, space_id, folder_id, expires_at, created_at, updated_at, thumb\n           FROM files WHERE id = ?2\n             AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))\n                  OR (expires_at IS NOT NULL AND user_id = ?1))",
   "describe": {
     "columns": [
       {
@@ -47,6 +47,11 @@
         "name": "updated_at",
         "ordinal": 8,
         "type_info": "Integer"
+      },
+      {
+        "name": "thumb",
+        "ordinal": 9,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -61,8 +66,9 @@
       true,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "0cd03558faada7020f397443438710762c4c323c6d06b8f1fa5dc8c80cbf0d0a"
+  "hash": "3e7c8a8f9fb79736772f3795ecf6009cef3e370587a99679a09a517ae4521ab2"
 }

@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "deck": 1,
+    "question": "Combien de couches compte le modèle OSI ?",
+    "answer": "Sept, de la couche physique à la couche application.",
+    "step": 0,
+    "due_on": "2027-01-13"
+  },
+  {
+    "id": 2,
+    "deck": 1,
+    "question": "Quel est le rôle de la couche 3 ?",
+    "answer": "L'adressage et le routage des paquets : c'est là que vit IP.",
+    "step": 2,
+    "due_on": "2027-01-13"
+  },
+  {
+    "id": 3,
+    "deck": 1,
+    "question": "Quelle différence entre TCP et UDP ?",
+    "answer": "TCP garantit l'arrivée et l'ordre des données. UDP envoie sans vérifier, mais plus vite.",
+    "step": null,
+    "due_on": null
+  },
+  {
+    "id": 4,
+    "deck": 1,
+    "question": "À quoi sert ARP ?",
+    "answer": "À trouver l'adresse MAC qui correspond à une adresse IP du réseau local.",
+    "step": null,
+    "due_on": null
+  },
+  {
+    "id": 5,
+    "deck": 1,
+    "question": "Quel port utilise HTTPS ?",
+    "answer": "Le port 443.",
+    "step": 4,
+    "due_on": "2027-01-24"
+  }
+]

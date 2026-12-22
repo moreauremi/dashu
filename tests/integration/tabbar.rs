@@ -192,3 +192,31 @@ async fn reglage_protege_par_csrf() {
         .await;
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
 }
+
+/// Un module se met dans la barre quand il est allumé ; éteint, il n'est ni
+/// proposé ni affiché, et son choix revient avec lui.
+#[tokio::test]
+async fn un_module_entre_dans_la_barre_une_fois_allume() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/settings/apparence").await;
+    assert!(!page.body.contains(r#"name="tab_minuteur""#));
+
+    alice
+        .post("/settings/modules/minuteur", &[("actif", "1")])
+        .await;
+    let page = alice.get("/settings/apparence").await;
+    assert!(page.body.contains(r#"name="tab_minuteur""#));
+    alice
+        .post(
+            "/settings/tabs",
+            &[("tab_notes", "on"), ("tab_minuteur", "on")],
+        )
+        .await;
+    assert_eq!(
+        tabbar(&alice.get("/notes").await.body),
+        ["Notes", "Minuteur"]
+    );
+    alice.post("/settings/modules/minuteur", &[]).await;
+    assert_eq!(tabbar(&alice.get("/notes").await.body), ["Notes"]);
+}

@@ -1,0 +1,16 @@
+{
+  "Voir https://exemple.fr/a?b=c#d ici": ["https://exemple.fr/a?b=c#d"],
+  "Fin de phrase : https://exemple.fr.": ["https://exemple.fr"],
+  "(voir https://exemple.fr/a), puis": ["https://exemple.fr/a"],
+  "https://fr.wikipedia.org/wiki/Linux_(noyau)": ["https://fr.wikipedia.org/wiki/Linux_(noyau)"],
+  "(https://fr.wikipedia.org/wiki/Linux_(noyau)).": ["https://fr.wikipedia.org/wiki/Linux_(noyau)"],
+  "« https://exemple.fr » et \"http://10.0.0.1:8080/x\"!": ["https://exemple.fr", "http://10.0.0.1:8080/x"],
+  "«https://exemple.fr/é…» “https://b.fr”": ["https://exemple.fr/é", "https://b.fr"],
+  "www.exemple.fr, WWW.Exemple.fr": ["www.exemple.fr", "WWW.Exemple.fr"],
+  "https://a.fr;https://b.fr": ["https://a.fr;https://b.fr"],
+  "http://[::1]/a] (https://a.fr": ["http://[::1]/a", "https://a.fr"],
+  "https://a.fr ! https://b.fr ? HTTPS://C.fr": ["https://a.fr", "https://b.fr", "HTTPS://C.fr"],
+  "https:// www. www.exemple xhttps://a.fr moi@www.exemple.fr ftp://a.fr javascript:alert(1)": [],
+  "éhttps://a.fr /https://b.fr hhttps://c.fr": [],
+  "https://.. http://)": []
+}

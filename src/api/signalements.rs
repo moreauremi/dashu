@@ -1,6 +1,7 @@
 //! `/api/v1/reports` et `/api/v1/blocks` : signaler et bloquer (SPEC,
 //! « Signaler et bloquer »). Mêmes fonctions que le site ; les décisions, elles,
-//! ne se prennent que sur le site.
+//! ne se prennent que sur le site. L'app les sert aussi, sous `/api/app/v1`
+//! (`crate::appli::router`).
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::{ApiError, ApiResult, ApiUser};
 use crate::AppState;
 use crate::signalements::{self, Communs, Signalement, Suivi};
+use crate::web::AppError;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -24,31 +26,49 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
+/// 404 si le signalement est éteint (`SIGNALEMENT_ACTIF`) : l'app monte ces
+/// routes d'office, l'API seulement quand il est allumé.
+fn allume(state: &AppState) -> ApiResult<()> {
+    if state.config.signalement {
+        Ok(())
+    } else {
+        Err(AppError::NotFound.into())
+    }
+}
+
 #[derive(Serialize)]
-struct Reason {
+pub(crate) struct Reason {
     id: &'static str,
     label: &'static str,
 }
 
 /// `GET /api/v1/reports/reasons` : les motifs, dans l'ordre d'affichage.
-async fn list_reasons(_user: ApiUser) -> Json<Vec<Reason>> {
-    Json(
+pub(crate) async fn list_reasons(
+    _user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<Vec<Reason>>> {
+    allume(&state)?;
+    Ok(Json(
         signalements::MOTIFS
             .iter()
             .map(|&(id, label)| Reason { id, label })
             .collect(),
-    )
+    ))
 }
 
 /// `GET /api/v1/reports` : mes signalements et leur état.
-async fn list_reports(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<Vec<Suivi>>> {
+pub(crate) async fn list_reports(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<Vec<Suivi>>> {
+    allume(&state)?;
     Ok(Json(
         signalements::mes_signalements(&state.db, user.id).await?,
     ))
 }
 
 #[derive(Deserialize)]
-struct NewReport {
+pub(crate) struct NewReport {
     /// `note`, `space`, `person`, `message` ou `conversation`.
     #[serde(rename = "type")]
     kind: String,
@@ -66,13 +86,14 @@ struct NewReport {
 }
 
 /// `POST /api/v1/reports` : 201, même si la chose était déjà signalée. Contre
-/// un administrateur de Survol : 400 sans `school_reads`, avec le texte à
-/// montrer avant de redemander.
-async fn create_report(
+/// un administrateur de Survol : 400 sans `school_reads`, avec dans
+/// `school_reads` le texte à montrer avant de redemander.
+pub(crate) async fn create_report(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewReport>, JsonRejection>,
 ) -> ApiResult<StatusCode> {
+    allume(&state)?;
     let Json(new) = payload?;
     let genre = match new.kind.as_str() {
         "note" => "note",
@@ -93,23 +114,22 @@ async fn create_report(
         ecole: new.notify_school.then(String::new),
         accord: new.school_reads.then(String::new),
     };
-    signalements::signaler(&state, user.id, genre, new.id, &form)
-        .await?
-        .map_err(ApiError::bad_request)?;
+    signalements::signaler(&state, user.id, genre, new.id, &form).await??;
     Ok(StatusCode::CREATED)
 }
 
 #[derive(Serialize)]
-struct Blocked {
+pub(crate) struct Blocked {
     id: i64,
     name: String,
 }
 
 /// `GET /api/v1/blocks` : les personnes que j'ai bloquées.
-async fn list_blocks(
+pub(crate) async fn list_blocks(
     user: ApiUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<Vec<Blocked>>> {
+    allume(&state)?;
     Ok(Json(
         signalements::bloques(&state.db, user.id)
             .await?
@@ -120,38 +140,41 @@ async fn list_blocks(
 }
 
 #[derive(Serialize)]
-struct Preview {
+pub(crate) struct Preview {
     name: String,
     spaces: Communs,
 }
 
 /// `GET /api/v1/blocks/{user}` : ce que le blocage changerait, à montrer
 /// avant de confirmer.
-async fn preview_block(
+pub(crate) async fn preview_block(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Preview>> {
+    allume(&state)?;
     let (name, spaces) = signalements::avant_blocage(&state.db, user.id, id).await?;
     Ok(Json(Preview { name, spaces }))
 }
 
 /// `PUT /api/v1/blocks/{user}`
-async fn block(
+pub(crate) async fn block(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
+    allume(&state)?;
     signalements::bloquer(&state.db, user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// `DELETE /api/v1/blocks/{user}`
-async fn unblock(
+pub(crate) async fn unblock(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
+    allume(&state)?;
     signalements::debloquer(&state.db, user.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

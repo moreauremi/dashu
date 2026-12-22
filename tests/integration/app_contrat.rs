@@ -1082,6 +1082,45 @@ async fn semer(app: &TestApp) -> (String, String) {
     )
     .await;
 
+    // Révisions : une fiche déjà vue, une neuve ; Minuteur : une séance en cours.
+    let mut c = app.logged_in(ALICE).await;
+    for id in ["revisions", "minuteur"] {
+        c.post(&format!("/settings/modules/{id}"), &[("actif", "1")])
+            .await;
+    }
+    for (chemin, corps, attendu) in [
+        (
+            "/revisions/decks",
+            json!({ "name": "Réseaux", "space": "ecole" }),
+            StatusCode::CREATED,
+        ),
+        (
+            "/revisions/decks/1/cards",
+            json!({ "question": "OSI ?", "answer": "Sept" }),
+            StatusCode::CREATED,
+        ),
+        (
+            "/revisions/decks/1/cards",
+            json!({ "question": "ARP ?", "answer": "IP vers MAC" }),
+            StatusCode::CREATED,
+        ),
+        (
+            "/revisions/cards/1/answer",
+            json!({ "known": true, "seen_at": 0 }),
+            StatusCode::OK,
+        ),
+        (
+            "/minuteur/start",
+            json!({ "task_id": 1 }),
+            StatusCode::CREATED,
+        ),
+    ] {
+        let (status, recu) = app
+            .api(Method::POST, &format!("/api/v1{chemin}"), Some(corps), T)
+            .await;
+        assert_eq!(status, attendu, "{chemin} : {recu}");
+    }
+
     (jour(-10), jour(30))
 }
 

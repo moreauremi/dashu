@@ -177,10 +177,24 @@ pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
     .fetch_optional(db)
     .await?
     .ok_or(AppError::NotFound)?;
-    let now = time::now();
     let mut tx = db.begin().await?;
-    let bin = bin_of(&mut tx, space).await?;
-    let op = next_op(&mut tx).await?;
+    file_in(&mut tx, who, id, space).await?;
+    tx.commit().await?;
+    tracing::info!("fichier mis dans la corbeille");
+    Ok(())
+}
+
+/// Le travail de [`file`] dans la transaction de l'appelant (`space` : l'espace
+/// du fichier, déjà vérifié).
+pub(crate) async fn file_in(
+    tx: &mut Transaction<'_, Sqlite>,
+    who: Who<'_>,
+    id: i64,
+    space: i64,
+) -> sqlx::Result<()> {
+    let now = time::now();
+    let bin = bin_of(tx, space).await?;
+    let op = next_op(tx).await?;
     sqlx::query!(
         "UPDATE files SET space_id = ?, trash_folder_id = folder_id, folder_id = NULL,
            deleted_at = ?, deleted_by = ?, deleted_via = ?, trash_op = ?, trash_root = 1
@@ -192,17 +206,15 @@ pub async fn file(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<()> {
         op,
         id
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
     sqlx::query!(
         "UPDATE share_links SET revoked_at = ? WHERE file_id = ? AND revoked_at IS NULL",
         now,
         id
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    tx.commit().await?;
-    tracing::info!("fichier mis dans la corbeille");
     Ok(())
 }
 

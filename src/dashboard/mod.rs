@@ -44,6 +44,8 @@ struct DashboardPage {
     catalog: Vec<&'static Kind>,
     /// Liens d'en-tête vers un outil masqué dans cet espace.
     masked: Vec<&'static str>,
+    /// Annonces de l'administrateur (voir [`crate::annonces`]).
+    annonces: Vec<crate::annonces::Annonce>,
     /// Fenêtre de profil de la première connexion (voir [`crate::profil`]).
     profil: Option<crate::profil::Fenetre>,
 }
@@ -144,6 +146,7 @@ pub async fn rendre(
         date: time::weekday_day_month(time::paris_date(now)),
         date_short: time::date_short(time::paris_date(now)),
         time: time::hm(now),
+        annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell: ctx.shell("dashboard").await?,
     };

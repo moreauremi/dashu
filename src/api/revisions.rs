@@ -90,7 +90,7 @@ fn deck_out(user: &ApiUser, p: revisions::Paquet) -> DeckOut {
 }
 
 /// The deck as this account sees it (its own counters).
-async fn read_deck(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<DeckOut> {
+pub(crate) async fn read_deck(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<DeckOut> {
     let base = revisions::paquet_de(&state.db, user.id, id).await?;
     revisions::paquets(&state.db, user.id, Some(base.space_id), aujourdhui())
         .await?
@@ -108,7 +108,7 @@ pub(crate) struct Filter {
 
 /// `GET /api/v1/revisions/decks?space=ecole`: without `space`, the decks of
 /// every space (archived ones excluded).
-async fn list_decks(
+pub(crate) async fn list_decks(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<Filter>, QueryRejection>,
@@ -126,7 +126,7 @@ pub(crate) struct NewDeck {
 }
 
 /// `POST /api/v1/revisions/decks` `{"space": "ecole", "name": "Réseaux"}`
-async fn create_deck(
+pub(crate) async fn create_deck(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewDeck>, JsonRejection>,
@@ -148,7 +148,7 @@ pub(crate) struct DeckChanges {
 }
 
 /// `PATCH /api/v1/revisions/decks/{id}` `{"name"?: "…", "space"?: "ecole"}`
-async fn update_deck(
+pub(crate) async fn update_deck(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -176,7 +176,7 @@ async fn update_deck(
 
 /// `DELETE /api/v1/revisions/decks/{id}`: permanent (its cards and every
 /// member's progress go with it).
-async fn delete_deck(
+pub(crate) async fn delete_deck(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -186,7 +186,7 @@ async fn delete_deck(
 }
 
 /// `GET /api/v1/revisions/decks/{id}/cards`
-async fn list_cards(
+pub(crate) async fn list_cards(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -203,7 +203,7 @@ pub(crate) struct NewCard {
 }
 
 /// `POST /api/v1/revisions/decks/{id}/cards` `{"question": "…", "answer": "…"}`
-async fn create_card(
+pub(crate) async fn create_card(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -223,7 +223,7 @@ pub(crate) struct CardChanges {
 }
 
 /// `PATCH /api/v1/revisions/cards/{id}` `{"question"?: "…", "answer"?: "…"}`
-async fn update_card(
+pub(crate) async fn update_card(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -243,7 +243,7 @@ async fn update_card(
 }
 
 /// `DELETE /api/v1/revisions/cards/{id}`: permanent.
-async fn delete_card(
+pub(crate) async fn delete_card(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -277,7 +277,7 @@ pub(crate) struct SessionOut {
 /// `GET /api/v1/revisions/session?space=ecole&limit=10`: without `space`,
 /// every space (archived ones excluded). The session changes nothing; only
 /// answers write.
-async fn session(
+pub(crate) async fn session(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<Filter>, QueryRejection>,
@@ -321,7 +321,7 @@ pub(crate) struct AnswerOut {
 }
 
 /// `POST /api/v1/revisions/cards/{id}/answer` `{"known": true, "seen_at": 0}`
-async fn answer(
+pub(crate) async fn answer(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,

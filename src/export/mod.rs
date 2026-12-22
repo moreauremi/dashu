@@ -360,6 +360,21 @@ async fn write<W: AsyncWrite + Unpin>(
         zip.add_bytes("messages.csv", stamp, csv.as_bytes()).await?;
     }
 
+    // Annonces : quand elles se sont affichées, « J'ai compris », le courriel.
+    let annonces = crate::annonces::traces(db, user).await?;
+    if !annonces.is_empty() {
+        let mut csv = String::from("\u{feff}annonce;publiée;affichée;j'ai compris;courriel\r\n");
+        let date = |ts: i64| time::paris(ts).format("%Y-%m-%d %H:%M").to_string();
+        for a in annonces {
+            let [vue, lue, envoye] =
+                [a.vue_le, a.lue_le, a.envoye_le].map(|ts| ts.map(date).unwrap_or_default());
+            let row = [a.titre, date(a.publiee_le), vue, lue, envoye];
+            csv.push_str(&row.map(|v| csv_field(&v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("annonces.csv", stamp, csv.as_bytes()).await?;
+    }
+
     // Candidatures : même règle que le journal. Le contact est une donnée d'un
     // tiers que le compte a saisie : elle sort avec le reste.
     let candidatures = crate::candidatures::toutes(db, user).await?;
@@ -495,6 +510,7 @@ fn readme(email: &str, now: i64) -> String {
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
+         annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
          candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
          minuteur.csv  tes séances du minuteur, si tu en as (même module éteint)\r\n\
          revisions.csv  tes fiches de révision et ta progression, si tu en as (espaces à toi, même module éteint)\r\n\

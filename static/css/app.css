@@ -7047,6 +7047,27 @@ input.note-title::placeholder {
     height: 40px;
   }
 
+  .ed-table-bar .ed-tool {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
+/* Téléphone : la barre d'un tableau tient en largeur, même en grande taille d'interface. */
+@media (pointer: coarse) and (max-width: 480px) {
+  .ed-table-bar .ed-tool:nth-child(-n + 2) span {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) and (max-width: 360px) {
+  .ed-table-bar .ed-tool span {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+
   .cmd-item {
     min-height: 44px;
   }
@@ -7184,6 +7205,36 @@ input.note-title::placeholder {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Vue Jour : le titre d'un événement long, et ses heures à droite. */
+.cal-allday:has(> .cal-allday-h) {
+  display: flex;
+  align-self: stretch;
+  gap: 8px;
+}
+
+.cal-allday-t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-allday-h {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Vue Jour, plus de six lignes dans le bandeau (le premier enfant est la date) : il défile. */
+.cal-page .cal-d1 .cal-dayhead:has(> :nth-child(8)) {
+  max-height: 224px;
+  overflow-y: auto;
+}
+
+.cal-page .cal-d1 .cal-allday {
+  flex: none;
 }
 
 /* Événement de dashu sur la journée entière : un lien vers son formulaire. */
@@ -8008,6 +8059,31 @@ ol.setup-hint {
 
 .setup-google > summary {
   cursor: pointer;
+}
+
+/* « Quitter le groupe » : ce que deviennent les messages. */
+.msg-feuille > .hint {
+  margin: 0;
+  padding: 4px 16px 8px;
+}
+
+/* Annonces de l'administrateur : bandeau de l'Accueil et /annonces */
+.annonce {
+  margin-bottom: 16px;
+}
+
+.annonce-reduite {
+  color: var(--text-3);
+  font-size: 0.875rem;
+}
+
+.annonce summary {
+  cursor: pointer;
+}
+
+.annonce-texte {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 
 /* Réglages › Instance */

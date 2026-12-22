@@ -394,6 +394,18 @@ async fn draw_avatar_color(db: &sqlx::SqlitePool, user_id: i64) -> AppResult<Str
     Ok(color.to_string())
 }
 
+/// Après [`sign_in`] par Google ou Microsoft : l'heure à laquelle la personne
+/// s'est vraiment connectée chez eux (`auth_time` du jeton vérifié), si elle y
+/// est. Une session restée ouverte chez eux ne compte pas comme une connexion.
+pub(crate) async fn dater(session: &Session, auth_time: Option<i64>) -> AppResult<()> {
+    if let Some(le) = auth_time {
+        session
+            .insert(SIGNED_IN_AT, le.min(crate::time::now()))
+            .await?;
+    }
+    Ok(())
+}
+
 /// Ouvre la session d'un utilisateur qui vient de s'authentifier.
 pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppResult<()> {
     // Nouvel identifiant de session et nouveau jeton CSRF : un identifiant

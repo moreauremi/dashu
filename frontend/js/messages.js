@@ -756,6 +756,7 @@
         !enGroupe && autre && conv.state === "open" && lien(`Bloquer ${autre.name}`, `/bloquer/${autre.id}`),
         enGroupe && quitter,
       ),
+      enGroupe && el("p", { class: "hint" }, "Tes messages restent dans le groupe. Supprime avant ceux que tu ne veux pas laisser."),
     );
   }
 

@@ -25,7 +25,7 @@ use tokio::sync::OnceCell;
 use tower_sessions::Session;
 
 use super::profil_externe;
-use super::session::{Compte, compte, set_flash, sign_in};
+use super::session::{Compte, compte, dater, set_flash, sign_in};
 use crate::AppState;
 use crate::config::GoogleConfig;
 use crate::web::{AppError, AppResult, see_other};
@@ -60,6 +60,8 @@ pub struct GoogleIdentity {
     pub prenom: Option<String>,
     pub nom: Option<String>,
     pub photo: Option<String>,
+    /// `auth_time`, si Google le donne (voir `session::dater`).
+    pub connecte_le: Option<i64>,
 }
 
 impl GoogleOidc {
@@ -178,6 +180,7 @@ impl GoogleOidc {
                     .and_then(|p| p.get(None))
                     .map(|p| p.as_str().to_owned()),
             ),
+            connecte_le: claims.auth_time().map(|le| le.timestamp()),
         })
     }
 }
@@ -298,6 +301,7 @@ pub async fn callback(
         tracing::warn!(error = %error, "profil Google non pré-rempli");
     }
     sign_in(&state, &session, user_id).await?;
+    dater(&session, identity.connecte_le).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))
 }
 
@@ -436,6 +440,7 @@ mod tests {
             prenom: None,
             nom: None,
             photo: None,
+            connecte_le: None,
         };
         let linked = |email: &'static str| {
             sqlx::query_scalar::<_, Option<String>>("SELECT google_sub FROM users WHERE email = ?")
@@ -522,6 +527,7 @@ mod tests {
             nom: Some("Martin".into()),
             // Un hôte local : refusé avant toute requête.
             photo: Some("http://127.0.0.1:9/photo.png".into()),
+            connecte_le: None,
         };
         let user = find_or_create_user(&db, &identity).await.unwrap().unwrap();
         completer_profil(&db, &http, user, &identity).await.unwrap();

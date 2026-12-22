@@ -57,7 +57,7 @@ pub(crate) struct Depart {
 }
 
 impl Depart {
-    fn param(&self, nom: &str) -> Option<String> {
+    pub(crate) fn param(&self, nom: &str) -> Option<String> {
         self.url
             .query_pairs()
             .find(|(k, _)| k == nom)
@@ -145,7 +145,7 @@ pub(crate) async fn creer(navigateur: &mut Client, cases: bool) -> TestResponse 
 }
 
 /// Connexion complète d'un nouveau membre de A : départ, retour, création.
-async fn inscrire(p: &Pilote, oid: &str, adresse: &str) -> Client {
+pub(crate) async fn inscrire(p: &Pilote, oid: &str, adresse: &str) -> Client {
     let mut navigateur = p.app.client();
     let depart = partir(&mut navigateur).await;
     let jeton = membre_a(p, &depart, oid, adresse);
@@ -228,6 +228,7 @@ async fn premiere_connexion_creation_puis_retour_par_oid() {
     let page = navigateur.get("/auth/microsoft/creer").await;
     assert!(page.body.contains("École A"), "{}", page.body);
     assert!(page.body.contains("eleve1@ecole-a.test"));
+    assert!(page.body.contains("Si ton école ouvre l'annuaire, ses inscrits y verront ton prénom, ton nom et ton @nom, jamais ton adresse ni ta photo sans ton accord."));
     // Deux liens distincts : la note d'information et les CGU.
     assert!(
         page.body

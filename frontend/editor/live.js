@@ -20,6 +20,7 @@ import { Step } from "prosemirror-transform";
 import { receiveTransaction, sendableSteps, getVersion } from "prosemirror-collab";
 
 import { schema } from "./format.js";
+import { TOTAL } from "./total.js";
 
 /** Méta que prosemirror-collab pose sur une transaction venue du serveur. */
 const REMOTE = "collab$";
@@ -350,11 +351,13 @@ export function startLive(hooks) {
    *  prosemirror-collab le retire sans rien dire, on en garde donc une copie. */
   function catchUp(steps, clientIDs) {
     const doc = view.state.doc;
-    const waiting = unconfirmed().length;
+    const waiting = unconfirmed();
     if (!apply(steps, clientIDs)) return false;
     let ours = 0;
     while (ours < clientIDs.length && clientIDs[ours] === clientID) ours += 1;
-    if (waiting - ours > unconfirmed().length) hooks.perdu?.(title.value, hooks.toMarkdown(doc));
+    // Un total se recalcule : ni une perte, ni de quoi en cacher une.
+    const written = (list) => list.filter((step) => !step.origin.getMeta(TOTAL)).length;
+    if (written(waiting.slice(ours)) > written(unconfirmed())) hooks.perdu?.(title.value, hooks.toMarkdown(doc));
     return true;
   }
 

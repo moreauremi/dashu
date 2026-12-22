@@ -3,11 +3,12 @@
     frontend/editor/pont.js, ios/ARCHITECTURE.md § 3.3). Ni menu, ni en-tête,
     ni htmx : la barre, les présents et l'état sont dessinés par l'app. La page
     ne contient pas la note : son texte arrive par le direct (/notes/{id}/live).
-    Clair ou sombre : celui de l'app, donc pas de data-theme. -#}
+    Clair ou sombre : celui de l'app, donc pas de data-theme. Sans zoom, comme
+    un écran natif : le texte suit la taille réglée sur l'iPhone. -#}
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>{{ crate::assets::APP_NAME }}</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="light dark">

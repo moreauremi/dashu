@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!\", f.name, f.mime, f.size, f.space_id, f.folder_id, f.expires_at,\n                  f.created_at, f.updated_at\n           FROM files f\n           WHERE ((?2 = 0 AND f.expires_at IS NULL\n                   AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))\n                  OR (?2 = 1 AND f.expires_at IS NOT NULL AND f.user_id = ?1))\n             AND (?3 IS NULL OR f.space_id = ?3)\n             AND (?4 IS NULL OR f.folder_id = ?4 OR (?4 = 0 AND f.folder_id IS NULL))\n             AND (?5 IS NULL OR EXISTS (\n                   SELECT 1 FROM file_tags ft JOIN tags t ON t.id = ft.tag_id\n                   WHERE ft.file_id = f.id AND t.name = ?5))\n             AND (?6 IS NULL OR f.id IN (SELECT rowid FROM files_fts WHERE files_fts MATCH ?6))\n           ORDER BY f.updated_at DESC, f.id DESC\n           LIMIT ?7",
+  "query": "SELECT f.id AS \"id!\", f.name, f.mime, f.size, f.space_id, f.folder_id, f.expires_at,\n                  f.created_at, f.updated_at, f.thumb\n           FROM files f\n           WHERE ((?2 = 0 AND f.expires_at IS NULL\n                   AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))\n                  OR (?2 = 1 AND f.expires_at IS NOT NULL AND f.user_id = ?1))\n             AND (?3 IS NULL OR f.space_id = ?3)\n             AND (?4 IS NULL OR f.folder_id = ?4 OR (?4 = 0 AND f.folder_id IS NULL))\n             AND (?5 IS NULL OR EXISTS (\n                   SELECT 1 FROM file_tags ft JOIN tags t ON t.id = ft.tag_id\n                   WHERE ft.file_id = f.id AND t.name = ?5))\n             AND (?6 IS NULL OR f.id IN (SELECT rowid FROM files_fts WHERE files_fts MATCH ?6))\n           ORDER BY f.updated_at DESC, f.id DESC\n           LIMIT ?7",
   "describe": {
     "columns": [
       {
@@ -47,6 +47,11 @@
         "name": "updated_at",
         "ordinal": 8,
         "type_info": "Integer"
+      },
+      {
+        "name": "thumb",
+        "ordinal": 9,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -61,8 +66,9 @@
       true,
       true,
       false,
+      false,
       false
     ]
   },
-  "hash": "2115af0b25c2f4b06f84ec197b23cf5081f6f6186d77363a9c2c7abfa24ae1c6"
+  "hash": "e95ed3b8b4201e1fddb5a20eadcafbb1544218530628c45b049743bc1589a11c"
 }

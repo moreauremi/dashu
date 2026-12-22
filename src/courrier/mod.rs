@@ -207,6 +207,19 @@ impl Courrier {
         }
     }
 
+    /// Reste-t-il de la place pour un envoi en nombre (`annonces`) ? Il s'arrête
+    /// aux quatre cinquièmes du plafond du jour : le reste sert aux inscriptions
+    /// et aux mots de passe oubliés.
+    pub async fn place_en_nombre(&self, db: &SqlitePool, now: i64) -> sqlx::Result<bool> {
+        let max = self.reglages.as_ref().map_or(0, |r| r.max_par_jour);
+        let envoyes: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM courrier_envois WHERE envoye_le > ?")
+                .bind(now - JOUR)
+                .fetch_one(db)
+                .await?;
+        Ok(envoyes < i64::from(max - max / 5))
+    }
+
     /// Prend une place dans les plafonds (une ligne de `courrier_envois`,
     /// écrite en une seule requête : deux envois simultanés ne dépassent pas).
     pub async fn reserver(&self, db: &SqlitePool, now: i64, a: &str) -> Result<(), Echec> {

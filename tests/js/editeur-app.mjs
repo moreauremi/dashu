@@ -252,6 +252,41 @@ try {
   assert.match((await a.dernier("copie")).md, /phrase condamnée/);
   console.log("ok : passage perdu gardé en copie");
 
+  // ---- Le total d'un tableau : deux cellules changées pendant une coupure, le total est juste et ne passe pas pour une perte
+  const idTotal = await note("Budget", "| Poste | Prix |\n| --- | --- |\n| Pain | 10 |\n| Lait | 20 |\n| Σ Total | 30 |");
+  const [t1, t2] = [await iphone(idTotal), await iphone(idTotal)];
+  await t1.commande("ecrire");
+  await t2.commande("ecrire");
+  const prix = (t, ligne, valeur) => t.page.evaluate(([l, x]) => {
+    const v = document.querySelector("#editor").pmView;
+    let n = 0;
+    v.state.doc.descendants((c, pos) => void (c.type.name === "table_cell" && n++ === 2 * l + 1 && v.dispatch(v.state.tr.insertText(x, pos + 1, pos + 1 + c.content.size))));
+  }, [ligne, valeur]);
+  t1.r.passer("coupe");
+  await t1.attendre("etat", { valeur: "hors_ligne" });
+  await prix(t1, 0, "11");
+  await prix(t2, 1, "25");
+  await t2.attendre("etat", { valeur: "enregistre" });
+  t1.r.passer("ok");
+  await Promise.all([t1.voit("Σ Total36", 20000), t2.voit("Σ Total36", 20000)]);
+  await jusqua(idTotal, (n) => n.body_md.includes("| 11 |") && n.body_md.includes("| 25 |") && n.body_md.includes("| Σ Total | 36 |"), "le total en base");
+  assert.deepEqual([...(await t1.recu("copie")), ...(await t2.recu("copie"))], []);
+  // La ligne où l'on écrivait est supprimée par l'autre : c'est une perte, que le total recalculé ne doit pas cacher.
+  t1.r.passer("coupe");
+  await t1.attendre("etat", { valeur: "hors_ligne" });
+  await prix(t1, 1, "777");
+  await t2.page.evaluate(() => {
+    const v = document.querySelector("#editor").pmView;
+    v.state.doc.descendants((l, pos) => void (l.type.name === "table_row" && l.textContent.startsWith("Lait") && v.dispatch(v.state.tr.delete(pos, pos + l.nodeSize))));
+  });
+  await t2.attendre("etat", { valeur: "enregistre" });
+  t1.r.passer("ok");
+  await t1.attendre("copie", {}, 20000);
+  assert.match((await t1.dernier("copie")).md, /\| 777 \|/);
+  await Promise.all([t1.voit("Σ Total11", 20000), t2.voit("Σ Total11", 20000)]);
+  await Promise.all([t1.fermer(), t2.fermer()]);
+  console.log("ok : total à deux");
+
   // ---- Note retirée du partage pendant l'écriture : prévenu, plus rien ne part, le texte est chez l'app
   await a.attendre("etat", { valeur: "enregistre" });
   sql(s.dir, `
@@ -307,7 +342,7 @@ try {
   await e.page.click(".ed-link-href");
   await pause(500);
   assert.equal(e.page.url(), adresse, "la page ne quitte pas sa note");
-  assert.deepEqual(await e.page.evaluate(() => window.__ouverts), ["/notes/1"], "le lien passe par l'app");
+  assert.deepEqual(await e.page.evaluate(() => window.__ouverts), [new URL("/notes/1", adresse).href], "le lien passe par l'app");
   assert.equal(await e.page.evaluate(() => window.pirate), undefined);
   assert.deepEqual(vues, []);
   // Le menu « / » n'offre pas ce que l'app ne sait pas faire.
@@ -316,6 +351,113 @@ try {
   await e.fermer();
   temoin.close();
   console.log("ok : texte hostile");
+
+  // ---- Les liens : un toucher en lecture, « Ouvrir » dans la fiche en écriture ; et la page ne se zoome pas
+  id = await note("Liens", `[web](https://exemple.fr/a) [note](/notes/12) [espace](/e/ecole/notes/12) [fichier](/files/3)\n\nhttps://nue.fr\n\n${"Ligne.\n\n".repeat(20)}[bas](https://exemple.fr/${"long/".repeat(20)})`);
+  const l = await iphone(id);
+  const origine = new URL(l.page.url()).origin;
+  const page = l.page.url();
+  const ouverts = () => l.page.evaluate(() => window.__ouverts.splice(0));
+  const lien = (nom) => l.page.locator(".ProseMirror a", { hasText: new RegExp(`^${nom}$`) });
+  for (const [nom, attendu] of [["web", "https://exemple.fr/a"], ["note", `${origine}/notes/12`], ["espace", `${origine}/e/ecole/notes/12`], ["fichier", `${origine}/files/3`], ["https://nue.fr", "https://nue.fr"]]) {
+    await lien(nom).tap();
+    assert.deepEqual(await ouverts(), [attendu], `${nom}, en lecture`);
+  }
+  await l.commande("ecrire");
+  await l.page.setViewportSize({ width: 390, height: 400 }); // le clavier est ouvert
+  const fiche = l.page.locator(".ed-link-card:popover-open");
+  for (const [nom, attendu] of [["note", `${origine}/notes/12`], ["bas", `https://exemple.fr/${"long/".repeat(20)}`]]) {
+    await lien(nom).tap();
+    await fiche.waitFor();
+    await pause(200);
+    assert.deepEqual(await ouverts(), [], "en écriture, toucher le lien ne l'ouvre pas");
+    for (const b of await fiche.locator("button").all()) {
+      const r = await b.boundingBox();
+      assert.ok(r.width >= 44 && r.height >= 44 && r.x >= 0 && r.x + r.width <= 390 && r.y >= 0 && r.y + r.height <= 400, `${nom} : ${JSON.stringify(r)}`);
+    }
+    await fiche.getByRole("button", { name: "Ouvrir" }).tap();
+    assert.deepEqual(await ouverts(), [attendu], `${nom}, par la fiche`);
+  }
+  assert.equal(l.page.url(), page);
+  assert.match(await l.reponse.text(), /maximum-scale=1, user-scalable=no/);
+  const doigts = await l.ctx.newCDPSession(l.page);
+  const pincer = (type, e) => doigts.send("Input.dispatchTouchEvent", { type, touchPoints: e ? [{ x: 200, y: 200 - e, id: 0 }, { x: 200, y: 200 + e, id: 1 }] : [] });
+  await pincer("touchStart", 40);
+  for (let e = 50; e <= 150; e += 10) await pincer("touchMove", e);
+  await pincer("touchEnd");
+  await pause(300);
+  assert.equal(await l.page.evaluate(() => visualViewport.scale), 1, "pas de zoom");
+  await l.fermer();
+  console.log("ok : liens, pas de zoom");
+
+  // ---- Les adresses écrites telles quelles : un lien en tapant et en collant, une seule fois à deux en direct
+  id = await note("Adresses", "Ancienne https://ancienne.fr/x.\n\nUn");
+  const n1 = await iphone(id);
+  const n2 = await iphone(id);
+  const depart = (await enBase(id)).body_md;
+  await n1.page.locator(".ProseMirror a").tap();
+  assert.deepEqual(await n1.page.evaluate(() => window.__ouverts.splice(0)), ["https://ancienne.fr/x"], "en lecture");
+  await n1.commande("ecrire");
+  await n2.commande("ecrire");
+  // La fiche d'une adresse nue : l'ouvrir ou la modifier, rien à retirer.
+  await pause(700); // sinon, deux touchers rapprochés choisissent un mot
+  await n1.page.locator(".ProseMirror a").tap();
+  const ficheNue = n1.page.locator(".ed-link-card:popover-open");
+  await ficheNue.waitFor();
+  assert.equal(await ficheNue.getByRole("button", { name: "Retirer le lien" }).isVisible(), false);
+  await ficheNue.getByRole("button", { name: "Ouvrir" }).tap();
+  assert.deepEqual(await n1.page.evaluate(() => window.__ouverts.splice(0)), ["https://ancienne.fr/x"]);
+  await pause(500);
+  assert.deepEqual([await n1.recu("brouillon"), (await enBase(id)).body_md], [[], depart], "lire et toucher ne changent pas la note");
+  const dernierMd = (t) => t.page.evaluate(() => document.querySelector("textarea[name=body_md]").value);
+  n2.page.on("websocket", () => assert.fail("reconnexion"));
+  await n2.page.evaluate(() => {
+    window.__etapes = [];
+    const v = document.querySelector("#editor").pmView;
+    const avant = v.props.dispatchTransaction;
+    v.setProps({ dispatchTransaction(tr) { window.__etapes.push(...tr.steps.map((x) => x.toJSON())); avant.call(this, tr); } });
+  });
+  await n1.ecrire(1, " (https://exemple.fr/a_b");
+  assert.equal(await n1.page.locator(".ed-link-card:popover-open").count(), 0, "pas de fiche pendant qu'on tape");
+  await n1.page.keyboard.type("). ");
+  await n1.page.waitForFunction(() => document.querySelector("textarea[name=body_md]").value.includes("(<https://exemple.fr/a_b>)."));
+  await n1.commande("annuler");
+  assert.match(await dernierMd(n1), /Un \(https:\/\/exemple\.fr\/a\\?_b\)\./, "annuler rend le texte");
+  await n1.commande("retablir");
+  await n1.page.evaluate(() => document.querySelector("#editor").pmView.focus());
+  await n1.page.keyboard.type("www.exemple.fr");
+  await n1.page.keyboard.press("Enter");
+  await n1.page.keyboard.type("`https://code.fr` puis ");
+  const coller = (texte) => n1.page.evaluate((x) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", x);
+    document.querySelector("#editor").pmView.dom.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  }, texte);
+  await coller("lis https://colle.fr/b, et `https://code2.fr`");
+  await n1.page.keyboard.press("Enter");
+  await n1.page.keyboard.type("``` ");
+  await n1.page.keyboard.type("https://bloc.fr ");
+  await coller("https://bloc2.fr et https://bloc3.fr");
+  await n2.voit("bloc3");
+  const voulu = "Ancienne https://ancienne.fr/x.\n\nUn (<https://exemple.fr/a_b>). [www.exemple.fr](https://www.exemple.fr)\n\n`https://code.fr` puis lis <https://colle.fr/b>, et `https://code2.fr`\n\n```\nhttps://bloc.fr https://bloc2.fr et https://bloc3.fr\n```";
+  await n1.attendre("etat", { valeur: "enregistre" });
+  assert.equal((await dernierMd(n1)).trim(), voulu);
+  assert.equal((await dernierMd(n2)).trim(), voulu);
+  await jusqua(id, (n) => n.body_md.trim() === voulu, "les adresses en base");
+  const liens = (await n2.page.evaluate(() => window.__etapes)).filter((x) => x.stepType === "addMark" && x.mark.type === "link");
+  assert.deepEqual(liens.map((x) => x.mark.attrs.href), ["https://exemple.fr/a_b", "https://exemple.fr/a_b", "https://www.exemple.fr"], "l'autre reçoit chaque lien (l'annulé, puis rétabli), il n'en ajoute aucun");
+  await Promise.all([n1.fermer(), n2.fermer()]);
+
+  // Le site : Ctrl + clic ouvre une adresse nue, et ouvrir la note ne l'enregistre pas.
+  const site = await s.nav.newContext({ viewport: { width: 1200, height: 800 }, storageState: s.etat });
+  const ps = await site.newPage();
+  await ps.addInitScript(() => (window.__ouverts = []) && (window.open = (u) => void window.__ouverts.push(String(u))));
+  await ps.goto(`${s.base}/e/perso/notes/${id}`);
+  await ps.locator(".ProseMirror a", { hasText: "ancienne.fr" }).click({ modifiers: ["ControlOrMeta"] });
+  assert.deepEqual(await ps.evaluate(() => window.__ouverts), ["https://ancienne.fr/x"]);
+  assert.equal(await ps.locator(".ProseMirror code a, .ProseMirror pre a").count(), 0);
+  await site.close();
+  console.log("ok : adresses");
 
   // ---- Les marges : 16 px comme la lecture native, même quand le prénom d'un autre arrive en bout de ligne
   id = await note("Marges", `Participants\n\n${"mot".repeat(11)}\n\n- [ ] case`);

@@ -173,6 +173,7 @@ async fn inscription_complete_par_le_faux_smtp() {
         assert_eq!(page.status, StatusCode::OK);
         assert!(page.body.contains("camille@ecole-a.test"));
         assert!(page.body.contains("name=\"password\""));
+        assert!(page.body.contains("Si ton école ouvre l'annuaire, ses inscrits y verront ton prénom, ton nom et ton @nom, jamais ton adresse ni ta photo sans ton accord."));
         // Deux liens distincts : la note d'information et les CGU.
         assert!(
             page.body

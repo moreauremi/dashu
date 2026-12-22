@@ -84,6 +84,23 @@ pub async fn verify(password: String, stored: Option<String>) -> bool {
     .unwrap_or(false)
 }
 
+/// Mot de passe redemandé à quelqu'un de déjà connecté : est-ce celui de ce
+/// compte ? Un refus va au journal, comme à la connexion.
+pub(crate) async fn est_le_sien(
+    db: &sqlx::SqlitePool,
+    user: i64,
+    saisie: String,
+) -> sqlx::Result<bool> {
+    let stored = sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = ?", user)
+        .fetch_one(db)
+        .await?;
+    let juste = verify(saisie, stored).await;
+    if !juste {
+        tracing::warn!("mot de passe redemandé : refusé");
+    }
+    Ok(juste)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

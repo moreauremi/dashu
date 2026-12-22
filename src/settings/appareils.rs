@@ -142,6 +142,12 @@ pub fn device_label(user_agent: &str) -> String {
 
 /// Un appareil de la carte.
 pub struct Device {
+    /// Un iPhone connecté par l'app (`id` : son autorisation) ; sinon un
+    /// navigateur (`id` : sa ligne de `user_sessions`).
+    pub app: bool,
+    pub id: i64,
+    pub cree_le: i64,
+    pub vu_le: i64,
     /// Où envoyer « Déconnecter ». Porte le numéro de ligne, jamais
     /// l'identifiant de session.
     pub retrait: String,
@@ -173,6 +179,10 @@ pub async fn list(
     Ok(app
         .into_iter()
         .map(|(id, nom, cree_le, vu_le)| Device {
+            app: true,
+            id,
+            cree_le,
+            vu_le,
             retrait: format!("/settings/sessions/app/{id}/revoke"),
             label: nom,
             current: false,
@@ -180,6 +190,10 @@ pub async fn list(
             seen: time::ago(vu_le, now),
         })
         .chain(rows.into_iter().map(|row| Device {
+            app: false,
+            id: row.id,
+            cree_le: row.created_at,
+            vu_le: row.last_seen_at,
             retrait: format!("/settings/sessions/{}/revoke", row.id),
             label: device_label(&row.user_agent),
             current: current == Some(row.session_id.as_str()),
@@ -194,13 +208,26 @@ pub fn current_id(session: &Session) -> Option<String> {
     session.id().map(|id| id.to_string())
 }
 
-/// Coupe toutes les sessions du compte sauf celle-ci : nouvelle génération
-/// (gardée par cette session), les sessions notées et l'app iPhone effacées.
+/// Coupe toutes les sessions du compte sauf celle-ci, qui garde la nouvelle
+/// génération.
 pub async fn sign_out_others(
     tx: &mut sqlx::SqliteConnection,
     user: i64,
     session: &Session,
 ) -> AppResult<()> {
+    let keep = current_id(session).unwrap_or_default();
+    let epoch = couper_les_autres(tx, user, &keep).await?;
+    session.insert(EPOCH, epoch).await?;
+    Ok(())
+}
+
+/// Nouvelle génération (rendue, pour ce qui reste connecté) ; les sessions
+/// notées sauf `keep` et l'app iPhone sont effacées.
+pub(crate) async fn couper_les_autres(
+    tx: &mut sqlx::SqliteConnection,
+    user: i64,
+    keep: &str,
+) -> AppResult<i64> {
     let epoch = sqlx::query_scalar!(
         r#"UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?
            RETURNING session_epoch AS "epoch!: i64""#,
@@ -208,8 +235,6 @@ pub async fn sign_out_others(
     )
     .fetch_one(&mut *tx)
     .await?;
-    session.insert(EPOCH, epoch).await?;
-    let keep = current_id(session).unwrap_or_default();
     sqlx::query!(
         "DELETE FROM sessions WHERE id IN (
              SELECT session_id FROM user_sessions WHERE user_id = ?1 AND session_id <> ?2)",
@@ -227,33 +252,31 @@ pub async fn sign_out_others(
     .await?;
     jetons::retirer_tout(&mut *tx, user).await?;
     tracing::info!("appareils : autres sessions coupées");
-    Ok(())
+    Ok(epoch)
 }
 
-/// `POST /settings/sessions/{id}/revoke` : déconnecte un appareil du compte.
-/// Une ligne d'un autre compte : 404, comme une ligne inconnue.
-pub async fn revoke(
-    ctx: Ctx,
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
-) -> AppResult<Response> {
-    let row = sqlx::query!(
+/// La session d'un navigateur noté de ce compte. Une ligne d'un autre compte :
+/// 404, comme une ligne inconnue.
+pub(crate) async fn session_notee(db: &sqlx::SqlitePool, id: i64, user: i64) -> AppResult<String> {
+    sqlx::query!(
         "SELECT session_id FROM user_sessions WHERE id = ? AND user_id = ?",
         id,
-        ctx.user.id
+        user
     )
-    .fetch_optional(&state.db)
+    .fetch_optional(db)
     .await?
-    .ok_or(AppError::NotFound)?;
-    if current_id(&ctx.session).as_deref() == Some(row.session_id.as_str()) {
-        ctx.flash_error(
-            "C'est l'appareil que tu utilises : pour le déconnecter, utilise l'icône « Se déconnecter » en bas de la barre latérale.",
-        )
-        .await?;
-        return Ok(see_other(BACK));
-    }
-    let mut tx = state.db.begin().await?;
-    sqlx::query!("DELETE FROM sessions WHERE id = ?", row.session_id)
+    .map(|row| row.session_id)
+    .ok_or(AppError::NotFound)
+}
+
+/// Déconnecte le navigateur trouvé par [`session_notee`].
+pub(crate) async fn couper_session(
+    db: &sqlx::SqlitePool,
+    id: i64,
+    session_id: &str,
+) -> AppResult<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query!("DELETE FROM sessions WHERE id = ?", session_id)
         .execute(&mut *tx)
         .await?;
     sqlx::query!("DELETE FROM user_sessions WHERE id = ?", id)
@@ -261,6 +284,24 @@ pub async fn revoke(
         .await?;
     tx.commit().await?;
     tracing::info!("appareils : une session coupée");
+    Ok(())
+}
+
+/// `POST /settings/sessions/{id}/revoke` : déconnecte un appareil du compte.
+pub async fn revoke(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    let session_id = session_notee(&state.db, id, ctx.user.id).await?;
+    if current_id(&ctx.session).as_ref() == Some(&session_id) {
+        ctx.flash_error(
+            "C'est l'appareil que tu utilises : pour le déconnecter, utilise l'icône « Se déconnecter » en bas de la barre latérale.",
+        )
+        .await?;
+        return Ok(see_other(BACK));
+    }
+    couper_session(&state.db, id, &session_id).await?;
     ctx.flash_ok("Appareil déconnecté").await?;
     Ok(see_other(BACK))
 }

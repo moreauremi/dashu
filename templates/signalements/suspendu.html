@@ -12,11 +12,12 @@
     <p><strong>Tu n'es pas d'accord ?</strong> Écris à <a href="mailto:support@survol.dev">support@survol.dev</a>, de préférence avant de supprimer ton compte : Rémi réexamine la décision et te répond sous un mois au plus. Avec un compte d'école, tu peux aussi écrire à ton école. Pour tes données, tu peux saisir la CNIL (<a href="https://www.cnil.fr" rel="noopener">cnil.fr</a>).</p>
     <a class="btn btn-primary btn-block" href="/settings/donnees/export.zip" hx-boost="false" download>Télécharger mes données</a>
     <a class="btn btn-block" href="/settings/donnees/supprimer">Supprimer mon compte…</a>
+    {% include "annonces/_bandeau.html" %}
     <form method="post" action="/logout">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
       <button class="btn btn-block" type="submit">Se déconnecter</button>
     </form>
-    <p class="muted auth-foot"><a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/cgu">CGU</a> · <a href="/mentions-legales">Mentions légales</a></p>
+    <p class="muted auth-foot"><a href="/annonces">Annonces</a> · <a href="/aide">Aide</a> · <a href="/confidentialite">Confidentialité</a> · <a href="/cgu">CGU</a> · <a href="/mentions-legales">Mentions légales</a></p>
   </div>
 </main>
 {% endblock %}

@@ -18,6 +18,7 @@ import { InputRule, inputRules, textblockTypeInputRule, wrappingInputRule, undoI
 import { undo, redo } from "prosemirror-history";
 import { goToNextCell, addRowAfter, isInTable, selectionCell, TableMap } from "prosemirror-tables";
 import { schema } from "./format.js";
+import { ligneAvantTotal } from "./total.js";
 
 const N = schema.nodes;
 const M = schema.marks;
@@ -264,6 +265,7 @@ function fenceOnEnter(state, dispatch) {
 function cellBelow(state, dispatch, view) {
   if (!isInTable(state)) return false;
   if (!dispatch) return true;
+  if (ligneAvantTotal(state, dispatch)) return true;
   const move = (s) => {
     const $cell = selectionCell(s);
     const table = $cell.node(-1);
@@ -290,6 +292,7 @@ function cellBelow(state, dispatch, view) {
 /** Tab dans un tableau : cellule suivante, nouvelle ligne au bout. */
 function nextCell(state, dispatch, view) {
   if (!isInTable(state)) return false;
+  if (ligneAvantTotal(state, dispatch, true)) return true;
   if (goToNextCell(1)(state, dispatch)) return true;
   addRowAfter(state, dispatch);
   if (view) goToNextCell(1)(view.state, view.dispatch);

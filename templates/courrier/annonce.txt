@@ -1,0 +1,5 @@
+{{ texte }}
+{% if let Some(lien) = lien %}
+{{ lien }}
+{% endif %}
+Survol : tu reçois ce message de service parce que tu as un compte Survol.

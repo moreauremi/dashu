@@ -11,6 +11,7 @@
 //! * L'accès se décide par l'espace (vue `space_access`), sauf pour Temporaire,
 //!   qui reste à son auteur (`user_id`).
 
+pub(crate) mod en_note;
 pub mod quota;
 pub mod share;
 pub mod tags;
@@ -1782,6 +1783,45 @@ pub struct DeleteForm {
     pub(crate) next: Option<String>,
 }
 
+/// `POST /files/{id}/note` : le fichier Markdown devient une note (voir
+/// [`en_note`]) ; un refus s'affiche sur la page du fichier.
+pub async fn to_note(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> AppResult<Response> {
+    match en_note::en_note(&state, crate::trash::Who::site(ctx.user.id), id).await {
+        Ok(fait) => {
+            let message = if fait.deja_fait {
+                "Ce fichier est déjà devenu une note".to_string()
+            } else {
+                format!(
+                    "Le fichier est devenu une note ; l'original reste {} jours dans la corbeille",
+                    fait.jours
+                )
+            };
+            ctx.flash_link(
+                "ok",
+                &message,
+                crate::trash::page::PLACE,
+                "Ouvrir la corbeille",
+            )
+            .await?;
+            Ok(see_other(&format!("/notes/{}", fait.note)))
+        }
+        Err(en_note::Echec::Interne(error)) => Err(error.into()),
+        Err(en_note::Echec::NotFound) => Err(AppError::NotFound),
+        Err(
+            en_note::Echec::Mauvais(message)
+            | en_note::Echec::Gros(message)
+            | en_note::Echec::Conflit(message),
+        ) => {
+            ctx.flash_error(message).await?;
+            Ok(see_other(&format!("/files/{id}")))
+        }
+    }
+}
+
 /// `POST /files/{id}/delete`
 pub async fn delete(
     ctx: Ctx,
@@ -1888,6 +1928,9 @@ struct ViewPage {
     poster: bool,
     /// Vidéo .mov d'iPhone (HEVC) : tous les navigateurs ne la lisent pas.
     quicktime: bool,
+    /// Fichier Markdown rangé : « Modifier comme une note » est proposé, avec
+    /// les jours de garde de l'original dans la corbeille.
+    note_days: Option<i64>,
     /// Texte échappé, ou HTML du Markdown nettoyé par ammonia.
     text_html: String,
     truncated: bool,
@@ -2214,6 +2257,11 @@ pub async fn view(
         show,
         poster: row.preview == 1,
         quicktime: row.mime == "video/quicktime",
+        note_days: if row.mime == "text/markdown" && row.expires_at.is_none() {
+            Some(crate::trash::days_of_space(&state.db, row.space_id).await?)
+        } else {
+            None
+        },
         text_html,
         truncated,
         icon: icon_for(&row.mime),

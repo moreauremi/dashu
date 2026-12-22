@@ -186,8 +186,18 @@ async fn les_heures_de_la_grille_ne_cachent_rien() {
             .body
             .contains("data-first-hour=\"6\" data-hours=\"14\"")
     );
-    // Retour à automatique.
+    // La vue Jour suit aussi le réglage ; le cours est le 8 décembre.
+    let day = "/calendar?view=day&date=2026-12-08";
+    let body = alice.get(day).await.body;
+    assert!(body.contains("data-first-hour=\"7\" data-hours=\"13\""));
+    // Retour à automatique : le Jour se resserre, et une journée de 7 h ou
+    // plus passe en haut avec ses heures. La Semaine ne change pas.
     save(&mut alice, "midnight", "auto", "", "").await;
+    event(&app, "Formation", monday + Duration::days(1), 9, 17).await;
+    let body = alice.get(day).await.body;
+    assert!(body.contains("data-first-hour=\"7\" data-hours=\"6\""));
+    assert!(body.contains("<span class=\"cal-allday-h\">09:00 – 17:00</span>"));
+    assert!(!alice.get(page).await.body.contains("cal-allday-h"));
     assert_eq!(
         row(&app).await,
         ("midnight".into(), "auto".into(), None, None)

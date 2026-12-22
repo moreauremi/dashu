@@ -10,7 +10,7 @@
         <a href="/calendar?view=day&amp;date={{ day.iso }}" aria-label="{{ day.label }}">
           <span class="cal-wd">{{ day.weekday }}</span><span class="cal-dn">{{ day.day }}</span>
         </a>
-        {% for item in day.all_day %}{% if item.href.is_empty() %}<span class="cal-allday ev-c{{ item.color }}"{% if !item.tag_color.is_empty() %} data-space="{{ item.tag_color }}"{% endif %} title="{{ item.label }}">{{ item.label }}</span>{% else %}<a class="cal-allday is-own ev-c{{ item.color }}"{% if !item.tag_color.is_empty() %} data-space="{{ item.tag_color }}"{% endif %} href="{{ item.href }}" title="{{ item.label }} · modifier">{{ item.label }}</a>{% endif %}{% endfor %}
+        {% for item in day.all_day %}{% if item.href.is_empty() %}<span class="cal-allday ev-c{{ item.color }}"{% if !item.tag_color.is_empty() %} data-space="{{ item.tag_color }}"{% endif %} title="{{ item.label }}">{% if item.hours.is_empty() %}{{ item.label }}{% else %}<span class="cal-allday-t">{{ item.label }}</span> <span class="cal-allday-h">{{ item.hours }}</span>{% endif %}</span>{% else %}<a class="cal-allday is-own ev-c{{ item.color }}"{% if !item.tag_color.is_empty() %} data-space="{{ item.tag_color }}"{% endif %} href="{{ item.href }}" title="{{ item.label }} · modifier">{% if item.hours.is_empty() %}{{ item.label }}{% else %}<span class="cal-allday-t">{{ item.label }}</span> <span class="cal-allday-h">{{ item.hours }}</span>{% endif %}</a>{% endif %}{% endfor %}
       </div>
       {% endfor %}
     </div>

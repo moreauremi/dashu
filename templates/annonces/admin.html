@@ -1,0 +1,82 @@
+{% extends "layout.html" %}
+{% block title %}Annonces à tous les comptes · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{% let ios_back_href = "/settings/instance" %}
+{% let ios_back_label = "Retour à l'instance" %}
+{% let ios_title = "Annonces" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <h1>Annonces à tous les comptes</h1>
+</header>
+
+<div class="settings">
+  <section class="card" aria-labelledby="annonce-nouvelle">
+    <header class="card-head"><h2 id="annonce-nouvelle">Nouvelle annonce</h2></header>
+    <div class="card-body">
+      <form class="stack form-narrow" method="post" action="/settings/instance/annonces" hx-confirm="Publier pour {{ comptes }} compte{% if comptes > 1 %}s{% endif %} ? Une annonce publiée ne se modifie plus.">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <p class="hint">Elle s'affiche en haut de l'Accueil des comptes qui existent maintenant ({{ comptes }}), jusqu'à « J'ai compris » ; elle se réduit ensuite à une ligne, jusqu'à la date d'effet. Un compte créé après la publication ne la voit pas. Aucun courriel ne part sans un second geste.</p>
+        <label class="field">
+          <span class="field-label">Titre</span>
+          <input type="text" name="titre" maxlength="{{ titre_max }}" autocomplete="off" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Texte</span>
+          <textarea name="texte" rows="10" maxlength="{{ texte_max }}" required aria-describedby="annonce-texte-aide"></textarea>
+          <span id="annonce-texte-aide" class="hint">Texte simple : ni Markdown ni HTML. Les retours à la ligne sont gardés.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Lien vers une page de Survol (facultatif)</span>
+          <input type="text" name="lien" maxlength="{{ lien_max }}" placeholder="/cgu" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </label>
+        <label class="field">
+          <span class="field-label">Date d'effet (facultatif)</span>
+          <input type="date" name="effet" min="{{ aujourd_hui }}" aria-describedby="annonce-effet-aide">
+          <span id="annonce-effet-aide" class="hint">Le jour où le changement s'applique. Un changement des CGU demande 15 jours de préavis.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Dernier jour d'affichage</span>
+          <input type="date" name="fin" min="{{ aujourd_hui }}" required aria-describedby="annonce-fin-aide">
+          <span id="annonce-fin-aide" class="hint">Pour ceux qui n'ont pas touché « J'ai compris ». Pas avant la date d'effet.</span>
+        </label>
+        <div><button class="btn btn-primary" type="submit">Publier</button></div>
+      </form>
+    </div>
+  </section>
+
+  {% for s in suivis %}
+  <section class="card" aria-labelledby="annonce-{{ s.id }}">
+    <header class="card-head"><h2 id="annonce-{{ s.id }}">{{ s.titre }}</h2></header>
+    <div class="card-body stack">
+      <p class="hint">Publiée le {{ s.publiee() }}{% if let Some(effet) = s.effet() %}, date d'effet le {{ effet }}{% endif %}, dernier jour d'affichage le {{ s.dernier_jour() }}.</p>
+      <details>
+        <summary>Lire le message</summary>
+        <p class="annonce-texte">{{ s.texte }}</p>
+        {% if let Some(lien) = s.lien %}<p><a href="{{ lien }}">{{ lien }}</a></p>{% endif %}
+      </details>
+      <ul>
+        <li>Comptes concernés à la publication : {{ s.comptes }}</li>
+        <li>Prévenus par affichage dans Survol : {{ s.affichages }}</li>
+        <li>Prévenus par courriel : {{ s.courriels }}</li>
+        <li>« J'ai compris », parmi les comptes actuels : {{ s.lues }}</li>
+        {% if s.refuses > 0 %}<li>Adresses refusées par le relais : {{ s.refuses }}</li>{% endif %}
+        {% if s.incertains > 0 %}<li>Courriels en cours, ou coupés par un arrêt du serveur (jamais renvoyés) : {{ s.incertains }}</li>{% endif %}
+        <li>Courriels à envoyer : {{ s.restants }}</li>
+      </ul>
+      {% if s.restants > 0 %}
+      {% if let Some(pourquoi) = blocage %}
+      <p class="hint">{{ pourquoi }}</p>
+      {% else %}
+      <form method="post" action="/settings/instance/annonces/{{ s.id }}/envoyer" hx-confirm="Envoyer un courriel à {{ s.restants }} personne{% if s.restants > 1 %}s{% endif %} ?">
+        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+        <button class="btn" type="submit">Envoyer le courriel à {{ s.restants }} personne{% if s.restants > 1 %}s{% endif %}</button>
+      </form>
+      <p class="hint">Un message par personne, 30 par minute au plus. Si l'envoi s'arrête, le même bouton reprend avec ceux qui ne l'ont pas reçu.</p>
+      {% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

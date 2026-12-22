@@ -42,6 +42,12 @@
         <button class="btn btn-primary" type="submit">Renommer</button>
       </form>
     </div>
+    {#- Fichier Markdown : il devient une vraie note (l'original va à la corbeille). -#}
+    {% if let Some(days) = note_days %}
+    <form method="post" action="/files/{{ id }}/note" hx-confirm="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille.">
+      <button class="btn" type="submit" title="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille">{{ crate::assets::icon("notes")|safe }}<span>Modifier comme une note</span></button>
+    </form>
+    {% endif %}
     {% if !share_html.is_empty() %}
     {#- Partager par un lien temporaire (files/_share.html, déjà rendu). -#}
     <button class="btn" type="button" popovertarget="pm-share">{{ crate::assets::icon("link")|safe }}<span>Partager</span></button>
@@ -85,6 +91,11 @@
   <div class="sheet-group">
     <p class="sheet-head"><b id="sheet-fichier-t">{{ name }}</b></p>
     {% if !share_html.is_empty() %}<button class="ios-row has-icon" type="button" popovertarget="pm-share" data-sheet-close>{{ crate::assets::icon("link")|safe }}<span class="ios-t"><span class="ios-n">Partager par un lien</span></span></button>{% endif %}
+    {% if let Some(days) = note_days %}
+    <form method="post" action="/files/{{ id }}/note" hx-confirm="Le fichier devient une note ; l'original reste {{ days }} jours dans la corbeille.">
+      <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Modifier comme une note</span></span></button>
+    </form>
+    {% endif %}
     <button class="ios-row has-icon" type="button" popovertarget="pm-rename-file" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Renommer</span></span></button>
     <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">{% if expires.is_some() %}Garder dans un dossier{% else %}Ranger ailleurs{% endif %}</span></span></button>
     {% if !conversions.is_empty() %}<button class="ios-row has-icon" type="button" data-sheet-open="sheet-convertir" aria-haspopup="dialog">{{ crate::assets::icon("convert")|safe }}<span class="ios-t"><span class="ios-n">Convertir…</span></span></button>{% endif %}

@@ -1,0 +1,28 @@
+{#- Annonces (src/annonces.rs) : haut de l'Accueil et page d'un compte suspendu.
+    Acquittée, une annonce se réduit à une ligne jusqu'à sa date d'effet.
+    Variables : annonces, csrf. -#}
+{% for a in annonces %}
+{% if a.reduite() %}
+<details class="annonce annonce-reduite">
+  <summary>{{ a.titre }}</summary>
+  <p class="annonce-texte">{{ a.texte }}</p>
+  {% if let Some(lien) = a.lien %}<p><a href="{{ lien }}">Ouvrir la page</a></p>{% endif %}
+</details>
+{% else %}
+<section class="card annonce" aria-labelledby="annonce-{{ a.id }}">
+  <header class="card-head"><h2 id="annonce-{{ a.id }}">{{ a.titre }}</h2></header>
+  <div class="card-body stack">
+    <details{% if a.courte() %} open{% endif %}>
+      <summary>Lire le message</summary>
+      <p class="annonce-texte">{{ a.texte }}</p>
+      {% if let Some(lien) = a.lien %}<p><a href="{{ lien }}">Ouvrir la page</a></p>{% endif %}
+    </details>
+    <form method="post" action="/annonces">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <input type="hidden" name="id" value="{{ a.id }}">
+      <button class="btn btn-primary" type="submit">J'ai compris</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+{% endfor %}

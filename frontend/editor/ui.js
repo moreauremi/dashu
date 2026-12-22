@@ -14,13 +14,14 @@ import { toggleMark } from "prosemirror-commands";
 import {
   isInTable,
   selectionCell,
-  addRowAfter,
   addColumnAfter,
   deleteRow,
   deleteColumn,
   deleteTable,
 } from "prosemirror-tables";
 import { schema, safeHref } from "./format.js";
+import { nueAt } from "./adresses.js";
+import { aTotal, ajouterLigne, basculerTotal, peutTotaliser } from "./total.js";
 
 const M = schema.marks;
 const SVG = "http://www.w3.org/2000/svg";
@@ -372,7 +373,7 @@ function linkAt(state) {
   if (!empty) return null;
   const has = (node) => node && M.link.isInSet(node.marks);
   const mark = has($from.nodeAfter) || has($from.nodeBefore);
-  if (!mark) return null;
+  if (!mark) return nueAt(state.selection);
   // Suites de morceaux qui portent ce lien : on garde celle du curseur.
   const start = $from.start();
   let from = null;
@@ -426,6 +427,14 @@ export function floatingTools(host) {
     key: toolsKey,
     props: {
       handleDOMEvents: {
+        click(view, event) {
+          // App iPhone, en lecture : toucher un lien l'ouvre.
+          const link = inApp() && !view.editable && event.target.closest?.("a[href]");
+          if (!link) return false;
+          event.preventDefault();
+          openHref(link.getAttribute("href"));
+          return true;
+        },
         mousedown() {
           if (tools) tools.pointer = true;
           return false;
@@ -465,7 +474,7 @@ function openHref(href) {
   // App iPhone (data-pont) : la page ne quitte jamais sa note, l'app ouvre le lien.
   const local = safe.startsWith("/") || safe.startsWith("#");
   if (local && !inApp()) window.location.assign(safe);
-  else window.open(safe, "_blank", "noopener,noreferrer");
+  else window.open(local ? new URL(safe, location.href).href : safe, "_blank", "noopener,noreferrer");
 }
 
 class Tools {
@@ -513,7 +522,13 @@ class Tools {
       if (link) this.view.dispatch(this.view.state.tr.removeMark(link.from, link.to, M.link));
       this.view.focus();
     });
+    this.unlink = unlink;
     this.card.el.append(this.cardHref, edit, unlink);
+    if (inApp()) {
+      const open = el("button", { type: "button", class: "ed-tool ed-link-open", text: "Ouvrir" });
+      open.addEventListener("click", () => this.cardHref.click());
+      this.cardHref.after(open);
+    }
 
     // --- Saisie d'un lien (adresse, ou recherche d'une note, d'un fichier)
     this.form = new Floater(host, "ed-link-form", "Ajouter un lien");
@@ -555,9 +570,11 @@ class Tools {
       });
       return button;
     };
+    this.total = tableButton("sum", "Ajouter un total", basculerTotal, "Total");
     this.table.el.append(
-      tableButton("row-add", "Ajouter une ligne", addRowAfter, "Ligne"),
+      tableButton("row-add", "Ajouter une ligne", ajouterLigne, "Ligne"),
       tableButton("col-add", "Ajouter une colonne", addColumnAfter, "Colonne"),
+      this.total,
       el("span", { class: "ed-sep", "aria-hidden": "true" }),
       tableButton("row-del", "Supprimer la ligne", deleteRow),
       tableButton("col-del", "Supprimer la colonne", deleteColumn),
@@ -578,7 +595,7 @@ class Tools {
     window.visualViewport?.addEventListener("resize", this.onScroll);
   }
 
-  update(view) {
+  update(view, prev) {
     this.view = view;
     const { state } = view;
     const focused = view.hasFocus();
@@ -617,8 +634,13 @@ class Tools {
     }
 
     // Fiche du lien sous le curseur.
-    const link = focused && !slash ? linkAt(state) : null;
+    let link = focused && !slash ? linkAt(state) : null;
+    // Adresse écrite telle quelle : pas de fiche pendant qu'on la tape.
+    if (prev && !prev.doc.eq(state.doc)) this.typing = true;
+    else if (prev && !prev.selection.eq(state.selection)) this.typing = false;
+    if (link?.nue && this.typing) link = null;
     if (link) {
+      this.unlink.hidden = Boolean(link.nue);
       const href = link.mark.attrs.href;
       this.cardHref.setAttribute("href", safeHref(href) || "#");
       this.cardHref.textContent = href.replace(/^(https?:\/\/|mailto:)/, "").replace(/\/$/, "");
@@ -636,6 +658,11 @@ class Tools {
       const rect = dom instanceof Element ? dom.getBoundingClientRect() : null;
       // À droite, au-dessus : le bout de la ligne précédente est souvent vide.
       if (rect) {
+        const table = $cell.node(-1);
+        const label = aTotal(table) ? "Retirer le total" : "Ajouter un total";
+        this.total.title = label;
+        this.total.setAttribute("aria-label", label);
+        this.total.hidden = !aTotal(table) && !peutTotaliser(table);
         const right = Math.min(rect.right, view.dom.getBoundingClientRect().right);
         this.table.place({ left: rect.left, right, top: rect.top, bottom: rect.top }, { above: true, alignRight: true });
       }

@@ -61,15 +61,57 @@ const LIMITE: &str =
     "Tu as déjà envoyé 10 signalements en 24 heures. Si c'est urgent, écris à support@survol.dev.";
 /// Signalement contre un administrateur de Survol, sans référent pour le lire.
 /// Les contacts officiels, sans autre adresse (Rémi, 22 décembre 2026).
-const RECOURS: &str = "Ce signalement vise un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
-/// Dans un groupe, l'administrateur peut n'être que membre : ne pas dire qu'il
-/// est visé.
-const RECOURS_GROUPE: &str = "L'administrateur de Survol ne peut pas lire ce signalement. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
+const RECOURS: &str = "Ce signalement ne serait pas montré à l'administrateur de Survol, et personne d'autre ne peut le recevoir ici. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
 /// Survol ne sait pas qui a modifié une note : la signaler enverrait le nom de
 /// son auteur à l'administrateur, même si c'est lui qui l'a modifiée.
 const SA_NOTE: &str = "C'est ta note : la signaler ne dit pas qui l'a modifiée. Signale plutôt la personne, depuis la page Membres de l'espace, et écris ce qu'elle a changé.";
-const ACCORD: &str = "Ce signalement vise un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
-const ACCORD_GROUPE: &str = "L'administrateur de Survol ne lira pas ce signalement : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
+const ACCORD: &str = "Ce signalement ne sera pas montré à l'administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
+/// La case à cocher (site) ou le bouton (app) qui donne cet accord.
+const ACCORD_CASE: &str = "D'accord : le référent de mon école lira mon texte";
+
+/// À lire avant de donner son accord. Le site et l'app montrent ces mots, et
+/// eux seuls : du texte à nous, sans rien de saisi.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(crate) struct Avertissement {
+    #[serde(rename = "title")]
+    titre: &'static str,
+    #[serde(rename = "paragraphs")]
+    textes: [&'static str; 2],
+    #[serde(rename = "agree")]
+    case: &'static str,
+}
+
+const AVERTISSEMENT: Avertissement = Avertissement {
+    titre: "Ton école lira ce signalement.",
+    textes: [
+        "L'administrateur de Survol ne le verra pas dans Survol. Le référent de ton école recevra la date, le motif et le texte que tu écris ici. Ton nom n'est pas transmis : écris-le dans le texte si tu veux être recontacté.",
+        "Ce que tu racontes peut suffire à te reconnaître. Rémi héberge Survol : il s'est engagé à ne pas lire ces lignes, mais il garde un accès technique au serveur. Si cela te gêne, parle directement à ton école.",
+    ],
+    case: ACCORD_CASE,
+};
+
+/// Pourquoi un signalement n'est pas parti.
+pub(crate) struct Refus {
+    pub(crate) message: String,
+    /// Il manque l'accord : ce qu'il faut lire avant de le donner.
+    pub(crate) accord: Option<Avertissement>,
+}
+
+impl From<String> for Refus {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            accord: None,
+        }
+    }
+}
+
+impl From<&str> for Refus {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
+
 const SUIVI: &str = "/settings/signalements";
 const ADMIN: &str = "/settings/instance/signalements";
 
@@ -120,10 +162,12 @@ pub async fn adresse_suspendue(db: &SqlitePool, email: &str) -> sqlx::Result<boo
 pub const SUSPENDU: &str = "/suspendu";
 /// Tout ce qu'ouvre un compte suspendu, une fois connecté : `Ctx` renvoie le
 /// reste vers [`SUSPENDU`]. Ses données restent à lui (RGPD, art. 17 et 20).
-pub const PERMIS_SUSPENDU: [&str; 3] = [
+pub const PERMIS_SUSPENDU: [&str; 5] = [
     SUSPENDU,
     "/settings/donnees/export.zip",
     "/settings/donnees/supprimer",
+    "/settings/reconnexion",
+    crate::annonces::PAGE,
 ];
 
 #[derive(Template)]
@@ -132,6 +176,7 @@ struct SuspenduPage {
     motif: String,
     /// Supprimer le compte laisse une empreinte (`empreintes`).
     empreinte: bool,
+    annonces: Vec<crate::annonces::Annonce>,
     csrf: String,
 }
 
@@ -147,6 +192,7 @@ pub async fn suspendu_page(ctx: Ctx, State(state): State<AppState>) -> AppResult
         Some(motif) => web::html(SuspenduPage {
             motif: motif.unwrap_or_default(),
             empreinte: state.config.signalement,
+            annonces: crate::annonces::bandeau(&state.db, ctx.user.id).await?,
             csrf: ctx.csrf,
         }),
         None if state.config.signalement => see_other("/"),
@@ -255,19 +301,6 @@ impl Cible {
     /// Ceux qui ne doivent pas lire ce signalement.
     fn concernes(&self) -> Vec<i64> {
         self.groupe.iter().copied().chain(self.vise).collect()
-    }
-
-    /// Un groupe ou un message de groupe.
-    fn de_groupe(&self) -> bool {
-        !self.groupe.is_empty()
-    }
-
-    fn recours(&self) -> &'static str {
-        if self.de_groupe() {
-            RECOURS_GROUPE
-        } else {
-            RECOURS
-        }
     }
 }
 
@@ -431,7 +464,7 @@ pub(crate) async fn signaler(
     genre: &str,
     id: i64,
     form: &Signalement,
-) -> AppResult<Result<(), String>> {
+) -> AppResult<Result<(), Refus>> {
     let db = &state.db;
     let cible = cible(state, moi, genre, id).await?;
     if !MOTIFS.iter().any(|m| m.0 == form.motif) {
@@ -442,23 +475,23 @@ pub(crate) async fn signaler(
         .iter()
         .any(|t| t.chars().count() > TEXTE_MAX)
     {
-        return Ok(Err(format!("{TEXTE_MAX} caractères au plus par champ.")));
+        return Ok(Err(
+            format!("{TEXTE_MAX} caractères au plus par champ.").into()
+        ));
     }
     if genre == "note" && cible.vise.is_none() {
         return Ok(Err(SA_NOTE.into()));
     }
     let pour = destinataire(db, moi, &cible).await?;
     if pour == Destinataire::Personne {
-        return Ok(Err(cible.recours().into()));
+        return Ok(Err(RECOURS.into()));
     }
     let referent = pour != Destinataire::Admin;
     if referent && form.accord.is_none() {
-        let accord = if cible.de_groupe() {
-            ACCORD_GROUPE
-        } else {
-            ACCORD
-        };
-        return Ok(Err(accord.into()));
+        return Ok(Err(Refus {
+            message: ACCORD.into(),
+            accord: Some(AVERTISSEMENT),
+        }));
     }
     // Le référent ne lit rien d'une note : le passage n'est pas gardé.
     let passage = (genre == "note" && !referent && !passage.is_empty()).then_some(passage);
@@ -573,8 +606,7 @@ struct SignalerPage {
     ecole: bool,
     /// La cible est un administrateur de Survol : le référent lira.
     referent: bool,
-    /// Dans un groupe, il peut n'être que membre : la page ne dit pas « vise ».
-    groupe: bool,
+    avertissement: Avertissement,
     /// Pas de formulaire : personne ne peut lire ce signalement, ou c'est sa
     /// propre note. Quoi faire à la place.
     recours: Option<&'static str>,
@@ -598,9 +630,9 @@ pub async fn signaler_page(
         recours: if sa_note {
             Some(SA_NOTE)
         } else {
-            (pour == Destinataire::Personne).then_some(cible.recours())
+            (pour == Destinataire::Personne).then_some(RECOURS)
         },
-        groupe: cible.de_groupe(),
+        avertissement: AVERTISSEMENT,
         membres: cible.space.filter(|_| sa_note),
         genre,
         id,
@@ -627,7 +659,7 @@ pub async fn signaler_envoi(
             Ok(see_other(SUIVI))
         }
         Err(refus) => {
-            ctx.flash_error(refus).await?;
+            ctx.flash_error(refus.message).await?;
             Ok(see_other(&format!("/signaler/{genre}/{id}")))
         }
     }

@@ -108,7 +108,10 @@ Un routeur à part, monté par `nest` sur `/api/app/v1` (les handlers et `module
 | `/tasks` et sous-tâches, `/notes`, `/calendar`, `/calendar/refresh`, `/events` | `/mcp`, Mémoire, 1Life, Portfolio, Journal |
 | `/files` (liste, stockage, contenu, vignette, aperçu, envoi et abandon d'un envoi, modification, suppression), `/folders`, `/trash` (restaurer un `espace` : refusé) | liens de partage, conversions, `/jobs`, sources d'agenda |
 | `GET /spaces`, `GET` et `PATCH /spaces/{slug}` (couleur, nom, icône de ses propres espaces), `GET …/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
-| `/settings`, `/settings/avatar`, `/moi`, `/notes/{id}/editeur` | jetons, connexions, mot de passe, export complet, instance |
+| `/revisions`, `/candidatures`, `/minuteur` : 404 tant que le compte ne les a pas allumés ; `PUT /settings/modules/{id}` | import et export CSV des fiches ; fichiers, relance et entretien d'une candidature ; Mémoire et 1Life, même par l'interrupteur |
+| `/settings`, `/settings/avatar`, `/moi`, `/notes/{id}/editeur` | jetons, connexions, export complet, instance |
+| `/compte…`, `/appareils` (§ 2.5) | premier mot de passe d'un compte qui n'en a pas, adresse e-mail |
+| `/reports`, `/blocks` (§ 6.1), `/annonces` | décider d'un signalement, publier une annonce |
 
 **Tests** (`tests/integration/app_connexion.rs`), avec les tests 10 à 24 de Nicolas :
 1. Comptes d'école ouverte, Basic paiement allumé et personnel : chacun se connecte et lit `/tasks`.
@@ -116,7 +119,7 @@ Un routeur à part, monté par `nest` sur `/api/app/v1` (les handlers et `module
 3. Jeton d'app sur **chaque** route de `/api/v1`, tirée de la même façon de `src/api/`, et sur `/mcp` (`initialize`, `tools/list`, `tools/call`) → 401. Sur `/memoire`, `/1life`, `/settings/connexions` → `/login`.
 4. Jeton personnel, jeton de Claude et `API_TOKEN` sur `/api/app/v1` → 401. Code de Claude sur `/app/jeton`, code d'app sur `/oauth/token` → refus.
 5. Compte d'école : toujours refusé par l'API, `/mcp` et `/oauth/authorize`. Les tests actuels (`organisations.rs:715`) ne changent pas dans les commits de l'app (J10).
-6. Pas d'échelle (J4) : créer un jeton, autoriser une application, changer le mot de passe, lier un compte → refus, 0 ligne de plus dans `access_tokens` et `oauth_grants`.
+6. Pas d'échelle (J4) : créer un jeton, autoriser une application, changer le mot de passe sans l'actuel, lier un compte → refus, 0 ligne de plus dans `access_tokens` et `oauth_grants`.
 7. Coupures → 401 à la requête suivante : appareil retiré, « déconnecter les autres », mot de passe changé, compte retiré, école fermée ou app coupée (l'école voisine continue), « Microsoft seul » activé après coup.
 8. Renouvellement : R0 → R1 → R2 puis R0 → tout tombe ; deux demandes en parallèle ; grâce (test 14).
 9. Deux comptes, deux écoles : même 404 pour une ressource d'autrui et une ressource inconnue.
@@ -130,6 +133,26 @@ Toute requête nouvelle sur `users` s'ajoute à `tests/requetes_comptes.txt`, av
 - **Seul `invalid_grant` déconnecte.** Réseau absent, 429, 503 et 5xx : jamais. À `invalid_grant`, l'app efface jetons et cache, mais **garde les brouillons non envoyés**, rendus seulement au même compte.
 - Le trousseau est vidé au premier lancement après une installation. Sans contact réussi depuis 30 jours, l'app efface ses copies à l'ouverture.
 - « Se déconnecter » laisse Safari connecté : l'app le dit.
+
+### 2.5 Le compte, réglé depuis l'app (`src/appli/compte.rs`)
+Sous `/api/app/v1`, y compris en **lecture seule** (extracteur `Titulaire`, à la place d'`ApiUser`). Un compte suspendu y reçoit 401 : il exporte et supprime son compte sur le site. Un mot de passe faux rend **403, jamais 401** : 401 veut dire « renouvelle le jeton ».
+
+| Route | Corps | Réponse |
+|---|---|---|
+| `GET /compte` | | `{nom_utilisateur, nom_modifiable_le, visibilite: {trouvable, photo_annuaire, messages_lus}}`. `nom_modifiable_le` : `null` = tout de suite. `photo_annuaire`, `messages_lus` : `null` = ligne à ne pas montrer |
+| `PUT /compte/nom-utilisateur` | `{nom}` | comme `GET /compte`. 400 : pris, interdit, changé il y a moins de 30 jours, 60 essais par heure |
+| `PATCH /compte/visibilite` | un ou plusieurs des trois booléens | comme `GET /compte`. 404 : réglage absent pour ce compte, rien n'est changé |
+| `POST /compte/mot-de-passe` | `{actuel, nouveau}` | `{acces, renouvellement, expire_dans}`. 400 : 12 caractères au moins ; 403 : actuel incorrect ; 409 : compte sans mot de passe |
+| `GET /appareils` | | `[{id, sorte: "telephone" ou "navigateur", nom, courant, cree_le, vu_le}]` |
+| `DELETE /appareils/{id}` | | 204. 404 : inconnu ; 409 : ce téléphone ; 429 : 10 retraits d'un coup par compte, puis un toutes les 6 minutes |
+| `POST /compte/suppression` | `{compte, mot_de_passe?}` | 204. 403 : preuve refusée, ou compte administrateur ; 409 : `compte` n'est pas celui du jeton ; 503 : à réessayer |
+
+- **Mot de passe changé** : tout est coupé, ce téléphone compris, puis il reçoit une autorisation neuve (nouveau numéro, mêmes dates). Il reste connecté et une copie de ses anciens jetons ne vaut plus rien. L'app range les jetons neufs avant toute autre requête et ne renouvelle pas pendant l'appel. Réponse perdue : `invalid_grant`, on se reconnecte.
+- **Essais de mot de passe** : comptés avec ceux de `/login` (5 par compte et par adresse IP, puis 5 par minute), 429 ensuite.
+- **Compte sans mot de passe** : la suppression demande une connexion de moins de 10 minutes (`connecte_le`, que le renouvellement ne change pas). L'app ouvre `/app/connexion?defi&etat&canal&reauth=1` ; la page montre « Se reconnecter », et c'est ce bouton, pas l'adresse, qui ferme la session du navigateur. Une connexion de moins de 10 minutes suffit : « Continuer » s'affiche alors tout de suite. Microsoft redemande le mot de passe (`prompt=login`, `max_age=0`) ; si son jeton dit quand la personne s'est connectée (`auth_time`), c'est cette heure qui compte. L'app échange le code, compare `GET /moi` au compte affiché, supprime avec le jeton neuf et retire l'ancien.
+- **Avant « Supprimer mon compte »**, l'app demande Face ID ou le code de l'iPhone.
+- **Suppression, réponse perdue** : 401 puis `invalid_grant`. Dans tous les cas, l'app efface ses données locales.
+- **Pas dans l'app** : changer d'adresse e-mail (le site ne le permet pas) et l'export (renvoi vers le site).
 
 ## 3. L'éditeur de notes (lots S1 et N)
 
@@ -290,7 +313,7 @@ La v1 n'utilise donc aucune capacité particulière. Un widget lira plus tard un
 
 **S3, avant le premier élève** (serveur) : J9, débit par compte (exigence 18), exigences 19 à 26 ; **suppression du compte depuis l'app**, école comprise : `POST /api/app/v1/compte/suppression`, mêmes gardes que `src/settings/suppression.rs:199` (mot de passe, ou `connecte_le` de moins de 10 minutes), à relire par Yasmine.
 
-**S4, avant l'App Store, pas avant l'essai de Rémi** : signaler, bloquer, suspendre (1.2) : rien n'existe dans le code. À faire une fois, pour le site et l'app. J8 (App Attest) avec le compte payant.
+**S4, avant l'App Store, pas avant l'essai de Rémi** : signaler, bloquer, suspendre (1.2) : le serveur est fait, pour le site et l'app (§ 6.1) ; reste l'écran. J8 (App Attest) avec le compte payant.
 
 **Vague 3** : écritures hors ligne, rappels locaux, widget ; notifications distantes, sans contenu.
 
@@ -311,6 +334,37 @@ Les quatre premières sont à la racine du site, les autres sous `/api/app/v1`.
 | `PATCH /tasks/{id}` | `due_date: null` retire le jour et l'heure ; `TaskOut` gagne `done_at` | S2 |
 | `PATCH /notes/{id}` | `revision` facultative : 409 si dépassée ; `NoteOut` gagne `revision`, `folder` | S2 |
 | `GET /files/{id}/thumb`, `/preview` | JPEG, 404 s'il n'existe pas | S2 |
+| `POST /files/{id}/note` | fichier `.md` → note (même espace et dossier), original en corbeille ; 201 `{note, corbeille_jours, deja_fait}`, 200 si rejouée ; 400, 403, 404, 409 (utilisé ailleurs : message), 413 ; `FileOut` gagne `has_thumb` | S2 |
+| `PUT /settings/modules/{id}` | `{enabled: bool}` → `{modules_coupes: [string]}`, la liste de `/moi` ; 404 pour un outil inconnu, réservé ou absent du serveur | modules |
+| `GET` et `POST /revisions/decks`, `PATCH` et `DELETE …/{id}` | `{id, name, space, cards, due, new, can_manage}` ; corps `{name, space}` ; supprimer et déplacer : `can_manage` seulement (403) | modules |
+| `GET` et `POST /revisions/decks/{id}/cards`, `PATCH` et `DELETE /revisions/cards/{id}` | `{id, deck, question, answer, step: 0 à 5 ou null, due_on}` ; corps `{question, answer}` | modules |
+| `GET /revisions/session?space&limit` | `{due, new, cards: [{id, deck, question, answer, seen_at}]}` ; 50 au plus, `deck` est le nom | modules |
+| `POST /revisions/cards/{id}/answer` | `{known, seen_at}` → `{recorded}` ; faux si la fiche a déjà eu une réponse depuis ce `seen_at` : renvoyer est sans effet. Une réponse compte le jour où elle arrive | modules |
+| `GET /minuteur`, `POST …/start`, `pause`, `resume`, `stop`, `extend?minutes`, `done` | → `{now, session: null ou {id, phase: work, paused ou break, title, task_id, space_id, duration_s, break_s, remaining_s, elapsed_s, phase_s, ends_at}}` ; `start` : `{task_id?, space?, minutes?, break_minutes?}`, 409 si une séance court ; `GET …/week?date` : le bilan | modules |
+| `GET` et `POST /candidatures`, `GET`, `PATCH`, `DELETE …/{id}` | comme `/api/v1` ; pas encore d'écran | modules |
+
+#### Signaler et bloquer (S4)
+Les mêmes handlers que `/api/v1` (`src/api/signalements.rs`). Tout répond **404 tant que `SIGNALEMENT_ACTIF` est éteint** : l'app cache alors l'entrée (`GET /reports/reasons` suffit pour le savoir). Permis en lecture seule. Un compte suspendu reçoit 401, comme partout.
+
+| Route | Corps → réponse |
+|---|---|
+| `GET /reports/reasons` | → `[{id, label}]`, dans l'ordre d'affichage |
+| `GET /reports` | → les signalements du compte : `[{id, target, reason, date, status}]` ; `reason`, `date` et `status` sont des textes prêts à afficher |
+| `POST /reports` | `{type, id, reason, excerpt?, text?, notify_school?, school_reads?}` → 201 sans corps, même si c'était déjà signalé |
+| `GET /blocks` | → `[{id, name}]` |
+| `GET /blocks/{user}` | → `{name, spaces: {mine: [nom], theirs: [nom], unchanged: [nom]}}`, à montrer avant de confirmer : l'autre sort de `mine`, on sort de `theirs`, `unchanged` ne bouge pas |
+| `PUT` et `DELETE /blocks/{user}` | → 204 |
+
+- `type` : `note`, `space`, `person` (numéro du compte), `message` ou `conversation`. `excerpt` ne sert que pour une note ; pour un message ou une conversation, le serveur copie lui-même l'extrait. `excerpt` et `text` : 1 000 caractères au plus. `notify_school` : prévenir aussi l'école (date et motif seulement), pour un compte d'école.
+- 404 : la chose n'existe pas **ou** le compte ne la voit pas ; ne pas faire la différence à l'écran. 400 : montrer `error` tel quel (motif absent, sa propre note, 10 signalements en 24 heures, personne pour lire ce signalement).
+- **L'accord.** Si le signalement ne peut pas aller à l'administrateur de Survol, le référent de l'école le lira. Le premier envoi répond alors 400, rien n'est enregistré, et la réponse porte ce qu'il faut montrer :
+  `{"error": "…", "school_reads": {"title": "…", "paragraphs": ["…", "…"], "agree": "…"}}`
+  L'app affiche `title`, les deux `paragraphs` et `error` **mot pour mot, en entier**, laisse modifier le texte, puis renvoie le même corps avec `"school_reads": true` seulement si la personne a coché `agree`. Case jamais cochée d'avance, accord jamais gardé pour le signalement suivant. Ne pas envoyer `true` au premier essai : l'accord serait donné sans avoir lu. Un 400 sans `school_reads` est un refus simple.
+- En haut de l'écran, comme sur le site : « Danger immédiat ? Appelle le 17 ou le 112. Harcèlement en ligne : le 3018, gratuit et confidentiel. », avec les liens `tel:`.
+- Avant l'envoi : « Ton signalement est lu par l'administrateur de Survol. Survol ne dit pas à la personne concernée qui a signalé. » Pour un message : « Une copie de ce message et de ceux qui l'entourent (3 avant, 2 après) part avec ton signalement. Le reste de la conversation n'est pas ouvert. » Pour une conversation : « Une copie des 10 derniers messages part avec ton signalement. Le reste de la conversation n'est pas ouvert. » Quand `school_reads` arrive, ces phrases disparaissent, sauf « Survol ne dit pas… » : c'est l'école qui lit, sans copie.
+
+#### Annonces
+`GET /annonces` → `{annonces: [{id, titre, texte, lien: string?, publiee_le, effet_le: date?, fin_le, lue_le: date?, a_lire, reduite}]}` ; vaut affichage, donc à n'appeler que pour les montrer. `POST /annonces/{id}/lue` → `{lue_le}`. `a_lire` : bandeau avec « J'ai compris » ; `reduite` : une ligne qui rouvre le texte ; sinon, historique. Texte brut. Permis en lecture seule.
 
 Les handlers étant partagés, les champs ajoutés apparaissent aussi dans `/api/v1` et le connecteur. L'app ignore un champ inconnu ; un champ ne change jamais de sens ni de type ; `version_min` permet de demander une mise à jour.
 

@@ -6,11 +6,14 @@
 //! * [`garde`] : seul un jeton d'app ouvre `/api/app/v1`, et il n'ouvre rien
 //!   d'autre. Les handlers sont ceux de l'API, choisis un à un : ce qui n'est
 //!   pas écrit dans [`router`] n'existe pas pour l'app.
+//! * [`compte`] : le compte réglé depuis l'app (mot de passe, appareils,
+//!   suppression…).
 //! * [`editeur`] : la session bridée de l'éditeur de notes, et sa page ([`note`]).
 //!
 //! L'app s'ouvre école par école ([`regler`]) ; `APP_IOS=off` la coupe toute
 //! entière (503, personne n'est déconnecté).
 
+mod compte;
 pub mod connexion;
 pub mod editeur;
 pub mod jetons;
@@ -22,6 +25,7 @@ use std::time::Duration;
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
@@ -34,9 +38,15 @@ use serde_json::json;
 use sqlx::SqlitePool;
 
 use crate::AppState;
-use crate::api::{self, ApiError, ApiResult, ApiUser, agenda, contenu, espaces, messagerie};
+use crate::annonces;
+use crate::api::{
+    self, ApiError, ApiResult, ApiUser, agenda, candidatures, contenu, espaces, messagerie,
+    minuteur, revisions, signalements,
+};
 use crate::auth::ratelimit;
 use crate::oauth::no_store;
+use crate::registry;
+use crate::settings::modules;
 use crate::trash::Kind;
 use jetons::Acces;
 
@@ -49,6 +59,9 @@ pub struct Porte {
     /// Jetons et codes inconnus, par adresse IP : 100 d'un coup, puis un toutes
     /// les 2 secondes. N'arrête jamais un jeton valable.
     echecs: DefaultKeyedRateLimiter<IpAddr>,
+    /// `DELETE /appareils/{id}`, par compte : 10 d'un coup, puis un toutes les
+    /// 6 minutes.
+    retraits: DefaultKeyedRateLimiter<i64>,
 }
 
 impl Default for Porte {
@@ -60,15 +73,20 @@ impl Default for Porte {
             billets: Default::default(),
             echanges: limite(600, 100),
             echecs: limite(100, 2000),
+            retraits: DefaultKeyedRateLimiter::keyed(ratelimit::quota(
+                10,
+                Duration::from_secs(360),
+            )),
         }
     }
 }
 
 impl Porte {
-    /// Oublie les adresses qui ne se sont plus présentées.
+    /// Oublie ceux qui ne se sont plus présentés.
     pub fn retain_recent(&self) {
         self.echanges.retain_recent();
         self.echecs.retain_recent();
+        self.retraits.retain_recent();
     }
 }
 
@@ -128,6 +146,7 @@ pub fn router(state: &AppState) -> Router<AppState> {
                 .delete(contenu::delete_file),
         )
         .route("/files/{id}/download", get(contenu::download_file))
+        .route("/files/{id}/note", post(contenu::file_to_note))
         .route("/files/{id}/thumb", get(contenu::file_thumb))
         .route("/files/{id}/preview", get(contenu::file_preview))
         .route(
@@ -156,6 +175,30 @@ pub fn router(state: &AppState) -> Router<AppState> {
             get(espaces::read_avatar)
                 .put(espaces::put_avatar)
                 .delete(espaces::delete_avatar),
+        )
+        // Le compte : ouvert aussi en lecture seule (`compte::Titulaire`).
+        .route("/compte", get(compte::lire))
+        .route("/compte/nom-utilisateur", put(compte::nommer))
+        .route("/compte/visibilite", patch(compte::regler_visibilite))
+        .route("/compte/mot-de-passe", post(compte::changer_mot_de_passe))
+        .route("/compte/suppression", post(compte::supprimer))
+        .route("/appareils", get(compte::lister_appareils))
+        .route("/appareils/{id}", delete(compte::retirer_appareil))
+        // Annonces de l'administrateur (`crate::annonces`).
+        .route("/annonces", get(annonces::app_liste))
+        .route("/annonces/{id}/lue", post(annonces::app_lue))
+        // Signaler et bloquer (404 tant que c'est éteint).
+        .route(
+            "/reports",
+            get(signalements::list_reports).post(signalements::create_report),
+        )
+        .route("/reports/reasons", get(signalements::list_reasons))
+        .route("/blocks", get(signalements::list_blocks))
+        .route(
+            "/blocks/{user}",
+            get(signalements::preview_block)
+                .put(signalements::block)
+                .delete(signalements::unblock),
         )
         // La messagerie (404 tant qu'elle est éteinte), comptes d'école compris.
         .route(
@@ -212,6 +255,44 @@ pub fn router(state: &AppState) -> Router<AppState> {
             "/messaging/settings",
             get(messagerie::settings::<ApiUser>).put(messagerie::set_settings::<ApiUser>),
         )
+        // Les modules que chaque compte allume lui-même : éteints, 404 (`ApiUser`).
+        .route("/settings/modules/{id}", put(regler_module))
+        .route(
+            "/revisions/decks",
+            get(revisions::list_decks).post(revisions::create_deck),
+        )
+        .route(
+            "/revisions/decks/{id}",
+            patch(revisions::update_deck).delete(revisions::delete_deck),
+        )
+        .route(
+            "/revisions/decks/{id}/cards",
+            get(revisions::list_cards).post(revisions::create_card),
+        )
+        .route(
+            "/revisions/cards/{id}",
+            patch(revisions::update_card).delete(revisions::delete_card),
+        )
+        .route("/revisions/cards/{id}/answer", post(revisions::answer))
+        .route("/revisions/session", get(revisions::session))
+        .route(
+            "/candidatures",
+            get(candidatures::list).post(candidatures::create),
+        )
+        .route(
+            "/candidatures/{id}",
+            get(candidatures::read)
+                .patch(candidatures::update)
+                .delete(candidatures::remove),
+        )
+        .route("/minuteur", get(minuteur::etat))
+        .route("/minuteur/start", post(minuteur::start))
+        .route("/minuteur/pause", post(minuteur::pause))
+        .route("/minuteur/resume", post(minuteur::resume))
+        .route("/minuteur/stop", post(minuteur::stop))
+        .route("/minuteur/extend", post(minuteur::extend))
+        .route("/minuteur/done", post(minuteur::done))
+        .route("/minuteur/week", get(minuteur::week))
         .fallback(api::unknown_route)
         // Aucune route après cette ligne : elle échapperait au garde.
         .layer(from_fn_with_state(state.clone(), garde))
@@ -295,12 +376,19 @@ async fn echanger(state: &AppState, parts: &Parts, body: &Bytes) -> ApiResult<Re
         )
             .into_response());
     };
-    Ok(Json(json!({
-        "acces": paire.acces,
-        "renouvellement": paire.renouvellement,
-        "expire_dans": jetons::ACCES_SECONDES,
-    }))
-    .into_response())
+    Ok(rendre(paire))
+}
+
+/// Deux jetons neufs, en clair une seule fois.
+fn rendre(paire: jetons::Paire) -> Response {
+    no_store(
+        Json(json!({
+            "acces": paire.acces,
+            "renouvellement": paire.renouvellement,
+            "expire_dans": jetons::ACCES_SECONDES,
+        }))
+        .into_response(),
+    )
 }
 
 /// `POST /app/revoquer` : « Se déconnecter » dans l'app. 200 que le jeton soit
@@ -332,6 +420,31 @@ async fn restaurer(
         ));
     }
     contenu::restore(user, state, Path((kind, id))).await
+}
+
+#[derive(Deserialize)]
+struct Module {
+    enabled: bool,
+}
+
+/// `PUT /settings/modules/{id}` `{"enabled": true}` : l'interrupteur de
+/// Réglages › Modules. Un outil réservé (Mémoire, 1Life) ou absent du serveur
+/// répond comme un outil inconnu.
+async fn regler_module(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    payload: Result<Json<Module>, JsonRejection>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let Json(corps) = payload?;
+    let tool = registry::get(&id)
+        .filter(|t| {
+            t.acces == registry::Acces::Tous && t.maskable && modules::installe(&state, t.id)
+        })
+        .ok_or_else(|| ApiError::not_found("module"))?;
+    registry::set_enabled(&state.db, user.id, tool, corps.enabled).await?;
+    let coupes = registry::cut(&state.db, user.id).await?;
+    Ok(Json(json!({ "modules_coupes": coupes })))
 }
 
 /// L'app est-elle ouverte aux comptes de cette école ? (Faux si elle est fermée.)

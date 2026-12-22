@@ -515,7 +515,7 @@ async fn un_compte_google_connecte_depuis_plus_de_10_minutes_est_refuse() {
     assert_eq!(r.location(), OWN);
     let page = bob.follow(r).await;
     assert!(
-        page.body.contains("Reconnecte-toi (Se déconnecter"),
+        page.body.contains("Reconnecte-toi pour confirmer"),
         "{}",
         page.body
     );

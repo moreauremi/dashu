@@ -48,14 +48,14 @@ use crate::time;
 use crate::web::AppError;
 
 pub(crate) mod agenda;
-mod candidatures;
+pub(crate) mod candidatures;
 pub(crate) mod contenu;
 pub(crate) mod espaces;
 pub(crate) mod messagerie;
-mod minuteur;
+pub(crate) mod minuteur;
 mod outils;
-mod revisions;
-mod signalements;
+pub(crate) mod revisions;
+pub(crate) mod signalements;
 
 pub(crate) use agenda::{
     EventBody, NewSource, event_create, event_delete, event_update, source_add, source_remove,
@@ -76,7 +76,7 @@ pub(crate) use outils::{fetch_job, formats, jobs, replace_original, start};
 
 const TASK_MAX_CHARS: usize = 200;
 /// Une note de plus de 200 000 caractères n'a rien à faire dans dashu.
-const BODY_MAX_CHARS: usize = 200_000;
+pub(crate) const BODY_MAX_CHARS: usize = 200_000;
 const MAX_TAGS_PER_REQUEST: usize = 20;
 /// Plus longue période d'agenda renvoyée en une fois.
 const CALENDAR_MAX_DAYS: i64 = 62;
@@ -138,6 +138,9 @@ pub struct ApiError {
     message: String,
     /// Secondes à attendre (429), rendues dans `Retry-After`.
     attente: Option<u64>,
+    /// Signalement sans accord : ce que l'app montre avant de redemander, rendu
+    /// dans `school_reads`.
+    accord: Option<crate::signalements::Avertissement>,
 }
 
 impl ApiError {
@@ -146,6 +149,7 @@ impl ApiError {
             status,
             message: message.into(),
             attente: None,
+            accord: None,
         }
     }
 
@@ -164,7 +168,7 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, message)
     }
 
-    fn not_found(what: &str) -> Self {
+    pub(crate) fn not_found(what: &str) -> Self {
         Self::new(StatusCode::NOT_FOUND, format!("{what} introuvable"))
     }
 
@@ -187,7 +191,11 @@ impl ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let mut response = (self.status, Json(json!({ "error": self.message }))).into_response();
+        let mut corps = json!({ "error": self.message });
+        if let Some(accord) = self.accord {
+            corps["school_reads"] = json!(accord);
+        }
+        let mut response = (self.status, Json(corps)).into_response();
         if let Some(attente) = self.attente {
             response
                 .headers_mut()
@@ -200,6 +208,15 @@ impl IntoResponse for ApiError {
             );
         }
         response
+    }
+}
+
+impl From<crate::signalements::Refus> for ApiError {
+    fn from(refus: crate::signalements::Refus) -> Self {
+        Self {
+            accord: refus.accord,
+            ..Self::bad_request(refus.message)
+        }
     }
 }
 
@@ -367,7 +384,15 @@ impl FromRequestParts<AppState> for ApiUser {
         } else {
             Self::load(state, id, via).await?
         };
-        if !matches!(parts.method, Method::GET | Method::HEAD) {
+        // En lecture seule, l'app garde ce que garde le site
+        // (`essai::ecriture_permise`) : acquitter une annonce, signaler, bloquer.
+        let chemin = parts.uri.path();
+        let chemin = chemin.strip_prefix("/api/app/v1").unwrap_or(chemin);
+        let permise = par_l_app
+            && (chemin == "/reports"
+                || chemin.starts_with("/annonces/")
+                || chemin.starts_with("/blocks/"));
+        if !matches!(parts.method, Method::GET | Method::HEAD) && !permise {
             user.ecriture()?;
         }
         // Les routes d'un module coupé n'existent pas (même règle que les pages).
@@ -485,7 +510,7 @@ fn same_secret(a: &[u8], b: &[u8]) -> bool {
 // ---------------------------------------------------------------------
 
 /// Instant Unix en date-heure ISO 8601 à l'heure de Paris : `2026-11-16T08:00:00+01:00`.
-fn iso(ts: i64) -> String {
+pub(crate) fn iso(ts: i64) -> String {
     time::paris(ts).to_rfc3339()
 }
 
