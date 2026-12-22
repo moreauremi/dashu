@@ -567,3 +567,34 @@ async fn une_session_coupee_ferme_le_canal() {
     assert!(recv_type(&mut lit, "steps").await.is_null());
     assert_eq!(app.state.live.open_rooms(), 1, "Alice est toujours là");
 }
+
+#[tokio::test]
+async fn un_membre_retire_qui_enregistre_ne_ferme_la_note_qu_a_lui() {
+    let (app, addr, alice, bob, note) = setup().await;
+    let mut a = open(addr, &alice, note, None).await.unwrap();
+    recv(&mut a).await;
+    let mut b = open(addr, &bob, note, None).await.unwrap();
+    recv(&mut b).await;
+    sqlx::query("DELETE FROM space_members")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    send(
+        &mut b,
+        json!({ "type": "save", "version": 0, "doc": "Écrit par Bob", "title": "Projet" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut b, "gone").await["type"], "gone");
+    assert!(recv(&mut b).await.is_null(), "le canal de Bob se ferme");
+
+    // Alice continue, et rien de Bob n'est enregistré.
+    send(
+        &mut a,
+        json!({ "type": "steps", "version": 0, "steps": [step(1)], "clientID": "a",
+                "doc": "Écrit par Alice", "title": "Projet" }),
+    )
+    .await;
+    assert_eq!(recv_type(&mut a, "saved").await["version"], 1);
+    assert_eq!(app.note_text(note).await.1, "Écrit par Alice");
+}

@@ -554,7 +554,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             match (accepted, doc) {
                 (Some(version), Some(doc)) => {
                     let title = title.unwrap_or_default();
-                    save(state, note, who, version, doc, title).await
+                    save(state, note, conn, who, version, doc, title).await
                 }
                 _ => Flow::Continue,
             }
@@ -591,7 +591,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             version,
             doc,
             title,
-        } => save(state, note, who, version, doc, title).await,
+        } => save(state, note, conn, who, version, doc, title).await,
     }
 }
 
@@ -611,6 +611,7 @@ fn gone(state: &AppState, note: i64, conn: u64) -> Flow {
 async fn save(
     state: &AppState,
     note: i64,
+    conn: u64,
     who: &Who,
     version: usize,
     doc: String,
@@ -690,12 +691,11 @@ async fn save(
                 state
                     .live
                     .close_room(note, &epoch, &json!({ "type": "conflict" }));
+                Flow::Continue
             } else {
-                state
-                    .live
-                    .close_room(note, &epoch, &json!({ "type": "gone" }));
+                // Lui seul n'y a plus accès : les autres continuent.
+                gone(state, note, conn)
             }
-            Flow::Continue
         }
         Err(error) => {
             tracing::error!(%error, "enregistrement en direct");
