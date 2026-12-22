@@ -8792,7 +8792,7 @@ ol.setup-hint {
     display: flex;
     flex-direction: column;
     align-items: center;
-    max-width: 200px;
+    max-width: min(200px, calc(100vw / var(--zoom, 1) - 136px));
     opacity: 0;
     transform: translateX(-50%);
     text-align: center;
@@ -8803,7 +8803,7 @@ ol.setup-hint {
 
   /* Avec la pastille d'espace à droite, le titre garde la place de ne pas passer dessous. */
   .mnav:not([data-rond]):has(.pastille) .mnav-t {
-    max-width: 104px;
+    max-width: 72px;
   }
 
   .mnav-t h1,
@@ -8867,9 +8867,13 @@ ol.setup-hint {
     background: var(--accent);
   }
 
+  /* Largeur : la moitié de l'écran, moins le demi-titre centré (36 px) et le reste de la pastille ; un nom long finit par « … ». */
   .pastille .lbl {
     display: inline-block;
-    margin: 0 8px;
+    max-width: calc(50vw / var(--zoom, 1) - 122px);
+    margin: 0 4px 0 7px;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transform-origin: left center;
     white-space: nowrap;
   }
@@ -8877,8 +8881,26 @@ ol.setup-hint {
   .pastille .i {
     width: 16px;
     height: 16px;
-    margin-left: 4px;
+    margin-left: 2px;
     color: var(--text-2);
+  }
+
+  /* Écran très étroit (320 px) : plus de place pour un nom, la pastille est toujours un rond. */
+  @media (max-width: 359px) {
+    .pastille {
+      width: 44px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    .pastille .lbl,
+    .pastille .i {
+      display: none;
+    }
+
+    .pastille .dot {
+      transform: none !important;
+    }
   }
 
   .mnav:is([data-sc], [data-rond]) .pastille {

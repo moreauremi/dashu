@@ -1457,7 +1457,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       // une recherche) ; dans la même page (un dossier et son parent), ils comptent.
       const vers = sansEspace(to.pathname);
       const meme = !to.search && vers !== sansEspace(location.pathname) ? quittee.split("?")[0] === vers : quittee === vers + to.search;
-      if (!meme) return;
+      // Aide : ouverte de partout, elle revient toujours d'où l'on vient.
+      if (!meme && link.dataset.retour !== "precedent") return;
       // En capture : htmx suivrait sinon le lien avant nous.
       event.preventDefault();
       event.stopImmediatePropagation();
