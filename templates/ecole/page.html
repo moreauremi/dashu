@@ -81,7 +81,7 @@
         {% for s in signalements %}
         <li>
           <strong>{{ s.motif }}</strong>
-          <span class="muted">Transmis le {{ s.date }}, {% if s.referent %}à traiter par l'école{% else if s.traite %}traité{% else %}en cours d'examen{% endif %}</span>
+          <span class="muted">Transmis le {{ s.date }}, {{ s.etat }}</span>
           {% if s.referent %}<span>Vise un administrateur de Survol, qui ne voit pas ce signalement : ne le lui transmets pas.{% if let Some(texte) = s.texte %} Texte de l'élève : « {{ texte }} »{% endif %}</span>{% endif %}
         </li>
         {% endfor %}

@@ -39,6 +39,9 @@ const LIMITE: &str =
 /// Signalement contre un administrateur de Survol, sans référent pour le lire.
 /// Les contacts officiels, sans autre adresse (Rémi, 22 décembre 2026).
 const RECOURS: &str = "Ce signalement vise un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
+/// Survol ne sait pas qui a modifié une note : la signaler enverrait le nom de
+/// son auteur à l'administrateur, même si c'est lui qui l'a modifiée.
+const SA_NOTE: &str = "C'est ta note : la signaler ne dit pas qui l'a modifiée. Signale plutôt la personne, depuis la page Membres de l'espace, et écris ce qu'elle a changé.";
 const ACCORD: &str = "Ce signalement vise un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
 const SUIVI: &str = "/settings/signalements";
 const ADMIN: &str = "/settings/instance/signalements";
@@ -122,14 +125,31 @@ pub async fn suspendu_page(ctx: Ctx, State(state): State<AppState>) -> AppResult
 
 /// Marque (ou non) un compte comme tenu par un administrateur de Survol
 /// (console).
+///
+/// Marquer cache aussi, pour toujours, les signalements qui le visent déjà
+/// (`referent = 2`) : retirer la marque ne les rend pas. Ils ne passent pas au
+/// référent, car leur auteur n'a pas donné son accord ; un signalement ouvert
+/// est clos, et son auteur peut le refaire.
 pub async fn regler_compte_admin(db: &SqlitePool, email: &str, on: bool) -> anyhow::Result<()> {
-    let fait = sqlx::query("UPDATE users SET compte_admin = ? WHERE email = ?")
-        .bind(on)
-        .bind(email.trim().to_lowercase())
-        .execute(db)
-        .await?
-        .rows_affected();
-    anyhow::ensure!(fait == 1, "aucun compte à cette adresse");
+    let mut tx = db.begin().await?;
+    let user: Option<i64> =
+        sqlx::query_scalar("UPDATE users SET compte_admin = ? WHERE email = ? RETURNING id")
+            .bind(on)
+            .bind(email.trim().to_lowercase())
+            .fetch_optional(&mut *tx)
+            .await?;
+    let user = user.ok_or_else(|| anyhow::anyhow!("aucun compte à cette adresse"))?;
+    if on {
+        sqlx::query(
+            "UPDATE signalements SET referent = 2, traite_at = coalesce(traite_at, ?)
+              WHERE vise_id = ? AND referent = 0",
+        )
+        .bind(time::now())
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -177,8 +197,8 @@ async fn nom(db: &SqlitePool, id: i64) -> AppResult<String> {
 /// Ce qui est signalé, tel que son auteur le voit.
 struct Cible {
     space: Option<i64>,
-    /// La personne en cause ; `None` pour une note écrite par l'auteur du
-    /// signalement et modifiée par d'autres.
+    /// La personne en cause ; `None` pour sa propre note, qui ne se signale
+    /// pas ([`SA_NOTE`]).
     vise: Option<i64>,
     libelle: String,
     /// Texte de la note, pour y chercher le passage. Ne sort pas d'ici.
@@ -298,7 +318,7 @@ async fn destinataire(db: &SqlitePool, moi: i64, vise: Option<i64>) -> sqlx::Res
     }
     let referents: Vec<i64> = sqlx::query_scalar(
         "SELECT r.id FROM users r JOIN users m ON m.id = ?1 AND m.organisation_id = r.organisation_id
-          WHERE r.org_admin = 1 AND r.suspended_at IS NULL AND r.id != ?1
+          WHERE r.org_admin = 1 AND r.compte_admin = 0 AND r.suspended_at IS NULL AND r.id != ?1
             AND NOT EXISTS (SELECT 1 FROM users v WHERE v.id = ?2 AND v.org_admin = 1)",
     )
     .bind(moi)
@@ -332,6 +352,9 @@ pub(crate) async fn signaler(
         .any(|t| t.chars().count() > TEXTE_MAX)
     {
         return Ok(Err(format!("{TEXTE_MAX} caractères au plus par champ.")));
+    }
+    if cible.vise.is_none() {
+        return Ok(Err(SA_NOTE.into()));
     }
     let pour = destinataire(db, moi, cible.vise).await?;
     if pour == Destinataire::Personne {
@@ -396,7 +419,11 @@ pub(crate) async fn signaler(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    tracing::info!("signalement reçu");
+    // Un signalement contre un administrateur ne se lit pas non plus dans son
+    // journal.
+    if !referent {
+        tracing::info!("signalement reçu");
+    }
     let (lecteurs, page) = match pour {
         Destinataire::Referent(referents) => (referents, "/ecole"),
         _ => (
@@ -439,8 +466,11 @@ struct SignalerPage {
     ecole: bool,
     /// La cible est un administrateur de Survol : le référent lira.
     referent: bool,
-    /// Personne ne peut lire ce signalement : où s'adresser, sans formulaire.
+    /// Pas de formulaire : personne ne peut lire ce signalement, ou c'est sa
+    /// propre note. Quoi faire à la place.
     recours: Option<&'static str>,
+    /// Page Membres de cet espace, pour signaler une personne.
+    membres: Option<i64>,
     motifs: &'static [(&'static str, &'static str)],
     max: usize,
 }
@@ -455,7 +485,12 @@ pub async fn signaler_page(
     let pour = destinataire(&state.db, ctx.user.id, cible.vise).await?;
     Ok(web::html(SignalerPage {
         referent: matches!(pour, Destinataire::Referent(_)),
-        recours: (pour == Destinataire::Personne).then_some(RECOURS),
+        recours: if cible.vise.is_none() {
+            Some(SA_NOTE)
+        } else {
+            (pour == Destinataire::Personne).then_some(RECOURS)
+        },
+        membres: cible.space.filter(|_| cible.vise.is_none()),
         genre,
         id,
         libelle: cible.libelle,
@@ -673,8 +708,10 @@ pub(crate) struct Suivi {
 }
 
 pub(crate) async fn mes_signalements(db: &SqlitePool, moi: i64) -> AppResult<Vec<Suivi>> {
-    let lignes: Vec<(i64, i64, String, String, bool, bool, bool)> = sqlx::query_as(
-        "SELECT s.id, s.created_at, s.libelle, s.motif, s.referent, s.traite_at IS NOT NULL,
+    let lignes: Vec<(i64, i64, String, String, bool, bool, bool, bool)> = sqlx::query_as(
+        "SELECT s.id, s.created_at, s.libelle, s.motif, s.referent = 1, s.traite_at IS NOT NULL,
+                EXISTS (SELECT 1 FROM signalement_decisions d
+                         WHERE d.signalement_id = s.id AND d.action != 'ecole'),
                 EXISTS (SELECT 1 FROM signalement_decisions d
                          WHERE d.signalement_id = s.id AND d.action IN ('retirer', 'suspendre'))
            FROM signalements s WHERE s.auteur_id = ? ORDER BY s.id DESC",
@@ -684,20 +721,23 @@ pub(crate) async fn mes_signalements(db: &SqlitePool, moi: i64) -> AppResult<Vec
     .await?;
     lignes
         .into_iter()
-        .map(|(id, at, libelle, motif, referent, traite, mesure)| {
-            Ok(Suivi {
-                id,
-                libelle: cle().texte(-id, &libelle)?,
-                motif: motif_label(&motif),
-                date: date(at),
-                etat: match (traite, mesure) {
-                    _ if referent => "Remis au référent de ton école",
-                    (false, _) => "Reçu, en cours d'examen",
-                    (true, true) => "Traité : une mesure a été prise",
-                    (true, false) => "Traité : aucune mesure",
-                },
-            })
-        })
+        .map(
+            |(id, at, libelle, motif, referent, traite, decide, mesure)| {
+                Ok(Suivi {
+                    id,
+                    libelle: cle().texte(-id, &libelle)?,
+                    motif: motif_label(&motif),
+                    date: date(at),
+                    etat: match (traite, decide, mesure) {
+                        _ if referent => "Remis au référent de ton école",
+                        (false, ..) => "Reçu, en cours d'examen",
+                        (_, _, true) => "Traité : une mesure a été prise",
+                        (_, true, _) => "Traité : aucune mesure",
+                        _ => "Clos sans examen : tu peux signaler de nouveau",
+                    },
+                })
+            },
+        )
         .collect()
 }
 
@@ -752,7 +792,7 @@ pub async fn suivi_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
 pub struct Transmis {
     pub date: String,
     pub motif: &'static str,
-    pub traite: bool,
+    pub etat: &'static str,
     /// Vise un administrateur de Survol : à l'école d'agir.
     pub referent: bool,
     /// Ce que l'auteur a écrit, dans ce seul cas : il en a été prévenu.
@@ -762,26 +802,42 @@ pub struct Transmis {
 /// Les signalements transmis à cette école : ni nom, ni extrait, et le texte
 /// de l'auteur seulement contre un administrateur de Survol. Celui qui
 /// vise un de ses administrateurs n'y est pas : il ne doit pas l'apprendre.
-pub async fn transmis(db: &SqlitePool, organisation: i64) -> AppResult<Vec<Transmis>> {
-    let lignes: Vec<(i64, i64, String, bool, bool, Option<String>)> = sqlx::query_as(
-        "SELECT s.id, s.ecole_prevenue_at, s.motif, s.traite_at IS NOT NULL, s.referent,
-                CASE WHEN s.referent THEN s.texte END
+/// `lecteur` : un référent qui est aussi administrateur de Survol
+/// (`compte_admin`) ne voit pas ce qui vise un administrateur.
+pub async fn transmis(
+    db: &SqlitePool,
+    organisation: i64,
+    lecteur: i64,
+) -> AppResult<Vec<Transmis>> {
+    let lignes: Vec<(i64, i64, String, bool, bool, i64, Option<String>)> = sqlx::query_as(
+        "SELECT s.id, s.ecole_prevenue_at, s.motif, s.traite_at IS NOT NULL,
+                EXISTS (SELECT 1 FROM signalement_decisions d
+                         WHERE d.signalement_id = s.id AND d.action != 'ecole'),
+                s.referent, CASE WHEN s.referent = 1 THEN s.texte END
            FROM signalements s
-          WHERE s.organisation_id = ? AND s.ecole_prevenue_at IS NOT NULL
+          WHERE s.organisation_id = ?1 AND s.ecole_prevenue_at IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.vise_id AND u.org_admin = 1)
+            AND (s.referent = 0
+                 OR NOT EXISTS (SELECT 1 FROM users l WHERE l.id = ?2 AND l.compte_admin = 1))
           ORDER BY s.id DESC",
     )
     .bind(organisation)
+    .bind(lecteur)
     .fetch_all(db)
     .await?;
     lignes
         .into_iter()
-        .map(|(id, at, motif, traite, referent, texte)| {
+        .map(|(id, at, motif, traite, decide, referent, texte)| {
             Ok(Transmis {
                 date: date(at),
                 motif: motif_label(&motif),
-                traite,
-                referent,
+                etat: match (referent, traite, decide) {
+                    (1, ..) => "à traiter par l'école",
+                    (_, false, _) => "en cours d'examen",
+                    (_, true, true) => "traité",
+                    (_, true, false) => "clos sans examen",
+                },
+                referent: referent == 1,
                 texte: texte.map(|t| cle().texte(-id, &t)).transpose()?,
             })
         })
@@ -991,9 +1047,9 @@ async fn appliquer(
     raison: &str,
 ) -> AppResult<Result<(), &'static str>> {
     let db = &state.db;
-    type Vise = (String, i64, Option<i64>, Option<i64>, Option<i64>);
-    let (genre, cible, space, vise, auteur): Vise = sqlx::query_as(
-        "SELECT cible_type, cible_id, space_id, vise_id, auteur_id
+    type Vise = (String, i64, Option<i64>, Option<i64>, Option<i64>, i64);
+    let (genre, cible, space, vise, auteur, signale_le): Vise = sqlx::query_as(
+        "SELECT cible_type, cible_id, space_id, vise_id, auteur_id, created_at
            FROM signalements_admin WHERE id = ?",
     )
     .bind(id)
@@ -1028,8 +1084,8 @@ async fn appliquer(
         }
         "retirer" => {
             let fait = match (genre.as_str(), space) {
-                ("note", Some(space)) => retirer_note(db, cible, space).await?,
-                ("espace", _) => retirer_espace(db, cible).await?,
+                ("note", Some(space)) => retirer_note(db, cible, space, signale_le).await?,
+                ("espace", _) => retirer_espace(db, cible, vise, signale_le).await?,
                 _ => false,
             };
             if !fait {
@@ -1092,14 +1148,17 @@ async fn appliquer(
 }
 
 /// Sort une note de l'espace partagé : elle va dans le Perso de son auteur.
-async fn retirer_note(db: &SqlitePool, note: i64, space: i64) -> AppResult<bool> {
+/// Une note plus récente que le signalement a repris le numéro d'une note
+/// effacée : on n'y touche pas.
+async fn retirer_note(db: &SqlitePool, note: i64, space: i64, signale_le: i64) -> AppResult<bool> {
     let trouve: Option<(i64, i64)> = sqlx::query_as(
         "SELECT n.user_id, p.id FROM notes n
            JOIN spaces p ON p.user_id = n.user_id AND p.slug = 'perso'
-          WHERE n.id = ? AND n.space_id = ? AND p.id != n.space_id",
+          WHERE n.id = ? AND n.space_id = ? AND p.id != n.space_id AND n.created_at <= ?",
     )
     .bind(note)
     .bind(space)
+    .bind(signale_le)
     .fetch_optional(db)
     .await?;
     let Some((auteur, perso)) = trouve else {
@@ -1126,7 +1185,27 @@ async fn retirer_note(db: &SqlitePool, note: i64, space: i64) -> AppResult<bool>
 
 /// L'espace redevient celui de son seul propriétaire : ni membre, ni
 /// invitation, ni lien public vers ses fichiers.
-async fn retirer_espace(db: &SqlitePool, space: i64) -> AppResult<bool> {
+///
+/// Un espace n'a pas de date de création : on exige le même propriétaire et un
+/// membre d'avant le signalement, sinon son numéro a pu être redonné.
+async fn retirer_espace(
+    db: &SqlitePool,
+    space: i64,
+    proprietaire: Option<i64>,
+    signale_le: i64,
+) -> AppResult<bool> {
+    let le_meme: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM spaces s JOIN space_members m ON m.space_id = s.id
+                         WHERE s.id = ? AND s.user_id = ? AND m.joined_at <= ?)",
+    )
+    .bind(space)
+    .bind(proprietaire)
+    .bind(signale_le)
+    .fetch_one(db)
+    .await?;
+    if !le_meme {
+        return Ok(false);
+    }
     let membres: Vec<i64> =
         sqlx::query_scalar("SELECT user_id FROM space_members WHERE space_id = ?")
             .bind(space)
@@ -1147,7 +1226,7 @@ async fn retirer_espace(db: &SqlitePool, space: i64) -> AppResult<bool> {
     for membre in &membres {
         remove_member(db, space, *membre).await?;
     }
-    Ok(!membres.is_empty())
+    Ok(true)
 }
 
 /// `POST /settings/instance/comptes/{id}/reactiver`

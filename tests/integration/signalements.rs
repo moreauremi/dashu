@@ -244,7 +244,7 @@ async fn l_ecole_ne_voit_que_ce_qui_lui_est_transmis_sans_nom() {
         .fetch_one(&app.state.db)
         .await
         .unwrap();
-    let transmis = dashu::signalements::transmis(&app.state.db, b)
+    let transmis = dashu::signalements::transmis(&app.state.db, b, 0)
         .await
         .unwrap();
     assert!(transmis.is_empty());
@@ -480,31 +480,22 @@ async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
 
 #[tokio::test]
 async fn seul_l_administrateur_decide_et_avec_une_raison() {
-    let app = TestApp::new().await;
-    let mut bob = app.logged_in(BOB).await;
-    let mut alice = app.logged_in(ALICE).await;
-    app.share_space(ALICE, "ecole", BOB).await;
-    let id_bob = app.user_id(BOB).await;
-    // Une note de Bob, signalée par Bob : personne n'est visé, rien à suspendre.
-    let id = note(&mut bob, "ecole-2", "Modifiée", "par d'autres").await;
-    signaler(&mut bob, &format!("note/{id}"), &[("motif", "danger")]).await;
-    assert_eq!(bob.get(ADMIN).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(
-        bob.post(
-            &format!("/settings/instance/comptes/{id_bob}/reactiver"),
-            &[]
-        )
-        .await
-        .status,
-        StatusCode::NOT_FOUND
-    );
-    decider(&app, &mut alice, "suspendre", "essai").await;
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut admin = app.logged_in(ALICE).await;
+    let a2 = app.user_id(A2).await;
+    signaler(&mut a1, &format!("profil/{a2}"), &[("motif", "danger")]).await;
+    assert_eq!(a1.get(ADMIN).await.status, StatusCode::NOT_FOUND);
+    let refus = a1
+        .post(&format!("/settings/instance/comptes/{a2}/reactiver"), &[])
+        .await;
+    assert_eq!(refus.status, StatusCode::NOT_FOUND);
+    // Une décision sans raison n'est pas prise, ni un retrait sans contenu.
+    decider(&app, &mut admin, "suspendre", " ").await;
+    decider(&app, &mut admin, "retirer", "essai").await;
     assert_eq!(compter(&app, "signalement_decisions").await, 0);
-    // Une décision sans raison n'est pas prise.
-    decider(&app, &mut alice, "classer", " ").await;
-    assert_eq!(compter(&app, "signalement_decisions").await, 0);
-    decider(&app, &mut alice, "classer", "Rien à signaler").await;
-    assert!(bob.get(SUIVI).await.body.contains("aucune mesure"));
+    decider(&app, &mut admin, "classer", "Rien à signaler").await;
+    assert!(a1.get(SUIVI).await.body.contains("aucune mesure"));
 }
 
 #[tokio::test]
@@ -842,4 +833,161 @@ async fn un_mot_interdit_est_refuse_dans_ce_que_les_autres_voient() {
     // Une note, elle, n'est jamais filtrée.
     let id = note(&mut bob, "ecole", "Connard", "Quel connard").await;
     assert_eq!(app.note_text(id).await.0, "Connard");
+}
+
+async fn marquer(app: &TestApp, email: &str) {
+    dashu::signalements::regler_compte_admin(&app.state.db, email, true)
+        .await
+        .unwrap();
+}
+
+/// Relecture de Yasmine, M2.
+#[tokio::test]
+async fn un_referent_marque_ne_recoit_pas_ce_qui_vise_un_administrateur() {
+    let app = ecoles().await;
+    // L'administrateur de Survol tient un compte d'élève et celui du référent.
+    marquer(&app, A3).await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut direction = app.logged_in(ADMIN_A).await;
+    let quoi = format!("profil/{}", app.user_id(A3).await);
+    let form = [("motif", "haine"), ("texte", "il insiste"), ("accord", "1")];
+    signaler(&mut a1, &quoi, &form).await;
+    assert!(direction.get("/ecole").await.body.contains("il insiste"));
+    // Marqué après coup, le référent ne le voit plus ; il n'en reçoit plus.
+    marquer(&app, ADMIN_A).await;
+    let page = direction.get("/ecole").await.body;
+    assert!(!page.contains("il insiste") && !page.contains("Propos haineux"));
+    let page = a1.get(&format!("/signaler/{quoi}")).await.body;
+    assert!(page.contains("internet-signalement.gouv.fr"));
+    signaler(&mut a1, &quoi, &form).await;
+    assert_eq!(compter(&app, "signalements").await, 1);
+}
+
+/// B1.
+#[tokio::test]
+async fn sa_propre_note_invite_a_signaler_la_personne() {
+    let app = TestApp::new().await;
+    let (_, mut bob, id) = bob_partage_avec_alice(&app).await;
+    let page = bob.get(&format!("/signaler/note/{id}")).await.body;
+    let espace = app.space_id(BOB, "ecole").await;
+    assert!(page.contains("Signale plutôt la personne"));
+    assert!(page.contains(&format!("/settings/spaces/{espace}/members")));
+    assert!(!page.contains("Envoyer le signalement"));
+    signaler(&mut bob, &format!("note/{id}"), &[("motif", "haine")]).await;
+    assert_eq!(compter(&app, "signalements").await, 0);
+}
+
+/// B4.
+#[tokio::test]
+async fn un_numero_redonne_n_est_pas_retire() {
+    let app = TestApp::new().await;
+    let (mut alice, mut bob, id) = bob_partage_avec_alice(&app).await;
+    let espace = app.space_id(BOB, "ecole").await;
+    // La note signalée est effacée ; une autre, plus récente, a son numéro.
+    signaler(&mut alice, &format!("note/{id}"), &[("motif", "haine")]).await;
+    sqlx::query("UPDATE notes SET created_at = created_at + 60 WHERE id = ?")
+        .bind(id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    decider(&app, &mut alice, "retirer", "x").await;
+    let ou: i64 = sqlx::query_scalar("SELECT space_id FROM notes WHERE id = ?")
+        .bind(id)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(ou, espace);
+    // De même pour un espace dont tous les membres sont arrivés après.
+    signaler(
+        &mut alice,
+        &format!("espace/{espace}"),
+        &[("motif", "haine")],
+    )
+    .await;
+    sqlx::query("UPDATE space_members SET joined_at = 9999999999")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    decider(&app, &mut alice, "retirer", "x").await;
+    assert_eq!(compter(&app, "space_members").await, 1);
+    assert_eq!(compter(&app, "signalement_decisions").await, 0);
+    // Le même espace, lui, se retire.
+    sqlx::query("UPDATE space_members SET joined_at = 0")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    decider(&app, &mut alice, "retirer", "x").await;
+    assert_eq!(compter(&app, "space_members").await, 0);
+    assert_eq!(bob.get("/").await.status, StatusCode::OK);
+}
+
+/// B5 : cacher, oui ; transmettre un texte sans l'accord de son auteur, non.
+#[tokio::test]
+async fn marquer_un_compte_cache_l_existant_sans_le_transmettre() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut a2 = app.logged_in(A2).await;
+    let mut admin = app.logged_in(ALICE).await;
+    let mut direction = app.logged_in(ADMIN_A).await;
+    let quoi = format!("profil/{}", app.user_id(A3).await);
+    // Un signalement transmis à l'école (motif seul), un autre non.
+    let form = [
+        ("motif", "haine"),
+        ("texte", "texte réservé"),
+        ("ecole", "1"),
+    ];
+    signaler(&mut a1, &quoi, &form).await;
+    signaler(
+        &mut a2,
+        &quoi,
+        &[("motif", "sexuel"), ("texte", "texte réservé")],
+    )
+    .await;
+    assert!(admin.get(ADMIN).await.body.contains("texte réservé"));
+    marquer(&app, A3).await;
+    dashu::signalements::regler_compte_admin(&app.state.db, A3, false)
+        .await
+        .unwrap();
+    let page = admin.get(ADMIN).await.body;
+    assert!(!page.contains("texte réservé") && !page.contains("Aline"));
+    let page = direction.get("/ecole").await.body;
+    assert!(!page.contains("texte réservé") && !page.contains("Contenu sexuel"));
+    assert!(page.contains("clos sans examen"));
+    // Clos : l'auteur le lit et peut recommencer.
+    assert!(a1.get(SUIVI).await.body.contains("Clos sans examen"));
+    signaler(&mut a1, &quoi, &form).await;
+    assert_eq!(compter(&app, "signalements").await, 3);
+}
+
+/// B3 : le journal du serveur, que lit l'administrateur. Tous les tests d'un
+/// processus écrivent dans le même journal : celui-ci se relance seul.
+#[test]
+fn le_journal_ne_dit_rien_d_un_signalement_remis_au_referent() {
+    let sortie = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "--ignored", "signalements::journal_seul"])
+        .output()
+        .unwrap();
+    let texte = String::from_utf8_lossy(&sortie.stdout);
+    assert!(sortie.status.success(), "{texte}");
+    assert!(texte.contains("1 passed"), "{texte}");
+}
+
+#[tokio::test]
+#[ignore = "lancé seul par le test précédent"]
+async fn journal_seul() {
+    let logs = crate::common::captured_logs();
+    let recus = || {
+        String::from_utf8_lossy(&logs.0.lock().unwrap())
+            .matches("signalement reçu")
+            .count()
+    };
+    let app = ecoles().await;
+    marquer(&app, A3).await;
+    let mut a1 = app.logged_in(A1).await;
+    let (a2, a3) = (app.user_id(A2).await, app.user_id(A3).await);
+    let form = [("motif", "haine"), ("accord", "1")];
+    signaler(&mut a1, &format!("profil/{a3}"), &form).await;
+    assert_eq!((compter(&app, "signalements").await, recus()), (1, 0));
+    signaler(&mut a1, &format!("profil/{a2}"), &form).await;
+    assert_eq!((compter(&app, "signalements").await, recus()), (2, 1));
 }
