@@ -84,12 +84,18 @@ pub(crate) struct Identite {
 
 pub fn router(state: &AppState) -> Router<AppState> {
     let app = Router::new()
+        .route("/moi", get(api::moi))
         .route("/tasks", get(api::list_tasks).post(api::create_task))
         .route(
             "/tasks/{id}",
             get(api::get_task)
                 .patch(api::update_task)
                 .delete(api::delete_task),
+        )
+        .route("/tasks/{id}/items", post(api::create_item))
+        .route(
+            "/tasks/{id}/items/{item}",
+            patch(api::update_item).delete(api::delete_item),
         )
         .route("/notes", get(api::list_notes).post(api::create_note))
         .route(
@@ -109,8 +115,12 @@ pub fn router(state: &AppState) -> Router<AppState> {
                 .delete(agenda::delete_event),
         )
         .route("/files", get(contenu::list_files))
+        .route("/files/stockage", get(contenu::storage))
         .route("/files/uploads", post(contenu::start_upload))
-        .route("/files/uploads/{id}", put(contenu::upload_chunk))
+        .route(
+            "/files/uploads/{id}",
+            put(contenu::upload_chunk).delete(contenu::abandon_upload),
+        )
         .route(
             "/files/{id}",
             get(contenu::get_file)
@@ -118,6 +128,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
                 .delete(contenu::delete_file),
         )
         .route("/files/{id}/download", get(contenu::download_file))
+        .route("/files/{id}/thumb", get(contenu::file_thumb))
+        .route("/files/{id}/preview", get(contenu::file_preview))
         .route(
             "/folders",
             get(contenu::list_folders).post(contenu::create_folder),
@@ -129,7 +141,10 @@ pub fn router(state: &AppState) -> Router<AppState> {
         .route("/trash", get(contenu::list_trash))
         .route("/trash/{kind}/{id}/restore", post(restaurer))
         .route("/spaces", get(espaces::list_spaces))
-        .route("/spaces/{slug}", get(espaces::read_space))
+        .route(
+            "/spaces/{slug}",
+            get(espaces::read_space).patch(espaces::update_space),
+        )
         .route("/spaces/{slug}/dashboard", get(espaces::read_dashboard))
         .route("/spaces/{slug}/tools", get(espaces::read_tools))
         .route(

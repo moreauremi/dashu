@@ -186,7 +186,7 @@ pub(crate) struct SpaceChanges {
 
 /// `PATCH /api/v1/spaces/{slug}` : les champs donnés changent, les autres
 /// restent. Le slug ne change pas quand on renomme.
-async fn update_space(
+pub(crate) async fn update_space(
     user: ApiUser,
     State(state): State<AppState>,
     Path(slug): Path<String>,

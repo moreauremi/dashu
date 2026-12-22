@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notes SET updated_at = ?1, revision = revision + 1\n             WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)\n               AND (?4 IS NULL OR revision = ?4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "779510838b3a881356d72cd77546154773156035aa9ba1bdf7ce12303cf052ee"
+}
