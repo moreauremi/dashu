@@ -24,8 +24,12 @@ minimum=$(plutil -extract MinimumOSVersion raw -o - "$plist")
 if [ "$sorte" = livree ]; then
   # TransportReseau doit s'y trouver : sinon, c'est la recherche elle-même qui ne marche plus.
   LC_ALL=C grep -rq TransportReseau "$app" || refuser "TransportReseau introuvable : le contrôle ne lit plus le binaire"
-  for nom in TransportEssai CoffreMemoire EssaiFichiers; do
+  for nom in TransportEssai CoffreMemoire EssaiFichiers EcranReunion; do
     if LC_ALL=C grep -rlq "$nom" "$app"; then refuser "« $nom » dans la version livrée"; fi
+  done
+  # L'essai du module Réunion : ni son micro ni son écoute en arrière-plan.
+  for cle in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription UIBackgroundModes; do
+    if plutil -extract "$cle" json -o - "$plist" >/dev/null 2>&1; then refuser "$cle dans la version livrée"; fi
   done
 fi
 echo "app conforme ($sorte) : hôte $hote, iOS $minimum"

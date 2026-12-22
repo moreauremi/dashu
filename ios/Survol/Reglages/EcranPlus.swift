@@ -64,6 +64,9 @@ struct EcranPlus<Ecran: View>: View {
                     }
                     LigneExterne(titre: "Aide", symbole: "info.circle", adresse: PagesDuSite.url("/aide", serveur: session.serveur))
                 }
+                #if DEBUG
+                LienReunion(session: session)
+                #endif
                 Section { BoutonDeconnexion(session: session) }
             }
             .accessibilityIdentifier("ecran-plus")
