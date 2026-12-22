@@ -3,24 +3,22 @@ import XCTest
 /// Les notes, sans serveur : la liste, la lecture, le menu « … », la recherche.
 @MainActor
 final class NotesUITests: XCTestCase {
-    private let theme = ProcessInfo.processInfo.environment["THEME"] ?? "clair"
-
     override func setUp() async throws { continueAfterFailure = false }
 
     func testListeEtNotes() {
         let app = notes()
-        garder("Notes")
+        garder("\(theme)-Notes", fond: false)
         lire(app, "Cours réseau")
-        garder("Note")
+        garder("\(theme)-Note", fond: false)
         app.swipeUp()
-        garder("Note-Bas")
+        garder("\(theme)-Note-Bas", fond: false)
         revenir(app)
         lire(app, "Idées pour le projet")
         XCTAssertTrue(app.staticTexts["Pistes"].waitForExistence(timeout: 8), "le texte de la note n'arrive pas")
-        garder("Note-Titre-Long")
+        garder("\(theme)-Note-Titre-Long", fond: false)
         revenir(app)
         lire(app, "Sans titre")
-        garder("Note-Sans-Titre")
+        garder("\(theme)-Note-Sans-Titre", fond: false)
     }
 
     func testNoteVide() {
@@ -31,7 +29,7 @@ final class NotesUITests: XCTestCase {
         champ.typeText("Note vide")
         app.alerts.buttons["Créer"].tap()
         XCTAssertTrue(app.buttons["Actions de la note"].waitForExistence(timeout: 5))
-        garder("Note-Vide")
+        garder("\(theme)-Note-Vide", fond: false)
     }
 
     func testMenuEtRecherche() {
@@ -39,7 +37,7 @@ final class NotesUITests: XCTestCase {
         lire(app, "Cours réseau")
         app.buttons["Actions de la note"].firstMatch.tap()
         XCTAssertTrue(app.buttons["Partager le texte"].waitForExistence(timeout: 5))
-        garder("Note-Menu")
+        garder("\(theme)-Note-Menu", fond: false)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8)).tap()
         revenir(app)
         let champ = app.searchFields.firstMatch
@@ -49,7 +47,7 @@ final class NotesUITests: XCTestCase {
         champ.typeText("VLAN")
         XCTAssertTrue(ligne(app, "Cours réseau").waitForExistence(timeout: 5))
         XCTAssertTrue(ligne(app, "Compte rendu").waitForNonExistence(timeout: 5), "la recherche ne trie rien")
-        garder("Notes-Recherche")
+        garder("\(theme)-Notes-Recherche", fond: false)
     }
 
     private func notes() -> XCUIApplication {
@@ -73,13 +71,5 @@ final class NotesUITests: XCTestCase {
     private func revenir(_ app: XCUIApplication) {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Notes"].waitForExistence(timeout: 5))
-    }
-
-    private func garder(_ nom: String) {
-        Thread.sleep(forTimeInterval: 1)
-        let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        capture.name = "\(theme)-\(nom)"
-        capture.lifetime = .keepAlways
-        add(capture)
     }
 }

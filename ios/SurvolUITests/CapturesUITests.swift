@@ -4,8 +4,6 @@ import XCTest
 /// et le nomme dans `THEME`) : la CI les publie (branche `captures-ios`).
 @MainActor
 final class CapturesUITests: XCTestCase {
-    private let theme = ProcessInfo.processInfo.environment["THEME"] ?? "clair"
-
     override func setUp() async throws { continueAfterFailure = false }
 
     func testEcrans() { parcourir(theme, []) }
@@ -25,7 +23,7 @@ final class CapturesUITests: XCTestCase {
 
         app = .essai(arguments)
         // La barre suit `mobile_tabs` des données d'essai ; l'Accueil est alors dans Plus.
-        for (nom, ecran) in [("Notes", "ecran-notes"), ("Fichiers", "ecran-fichiers"), ("Plus", "ecran-plus")] {
+        for (nom, ecran) in [("Notes", "ecran-notes"), ("Fichiers", "ecran-fichiers-espaces"), ("Plus", "ecran-plus")] {
             app.ouvrir(nom, ecran)
             garder("\(mode)-\(nom)")
         }
@@ -55,9 +53,15 @@ final class CapturesUITests: XCTestCase {
             garder("\(mode)-Agenda-Mois")
         }
     }
+}
+
+@MainActor
+extension XCTestCase {
+    /// Le thème du simulateur, nommé par `ios/Config/tester.sh`.
+    var theme: String { ProcessInfo.processInfo.environment["THEME"] ?? "clair" }
 
     /// Une capture, et le contrôle du thème : le bord gauche de l'écran est toujours le fond.
-    private func garder(_ nom: String, fond: Bool = true) {
+    func garder(_ nom: String, fond: Bool = true) {
         // La fin de la transition.
         Thread.sleep(forTimeInterval: 1)
         let ecran = XCUIScreen.main.screenshot()

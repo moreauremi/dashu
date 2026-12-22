@@ -84,7 +84,7 @@ struct EcranRecherche: View {
             }
             groupe("Notes", modele.notes) { note in
                 lien(.note(note)) {
-                    LigneNoteRecente(note: note, espace: nomDeLEspace(note.space), aujourdhui: aujourdhui, extrait: note.excerpt)
+                    LigneNoteRecente(note: note, espace: nomDeLEspace(note.space), aujourdhui: aujourdhui, extrait: note.apercu)
                 }
             }
             groupe("Fichiers", modele.fichiers) { fichier in
@@ -144,7 +144,7 @@ struct EcranRecherche: View {
             )
         }
         .navigationLinkIndicatorVisibility(.hidden)
-        .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
     }
 
     private func lien(_ destination: Destination, @ViewBuilder contenu: () -> some View) -> some View {

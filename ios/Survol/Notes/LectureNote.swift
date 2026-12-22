@@ -82,14 +82,22 @@ private struct Tableau: View {
             ForEach(lignes) { ligne in
                 GridRow {
                     ForEach(ligne.cellules.indices, id: \.self) { rang in
-                        Text(ligne.cellules[rang])
-                            .fontWeight(ligne.entete ? .semibold : nil)
-                            .frame(maxWidth: 280, alignment: .leading)
+                        cellule(ligne.cellules[rang]).fontWeight(ligne.entete ? .semibold : nil)
                     }
                 }
                 .accessibilityElement(children: .combine)
                 Divider().gridCellUnsizedAxes(.horizontal)
             }
+        }
+    }
+
+    /// Un texte court tient sur une ligne (une adresse ne se coupe pas) ; un long passe à la ligne.
+    @ViewBuilder
+    private func cellule(_ texte: AttributedString) -> some View {
+        if texte.characters.count <= 28 {
+            Text(texte).fixedSize()
+        } else {
+            Text(texte).frame(width: 260, alignment: .leading)
         }
     }
 }
