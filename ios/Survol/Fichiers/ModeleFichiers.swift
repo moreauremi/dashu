@@ -356,7 +356,10 @@ final class ModeleFichiers {
             await chargerDossiers()
             return true
         } catch {
-            agir { changerDossiers(avant) }
+            // Lui seul revient : un dossier créé entre-temps reste.
+            if let original = avant.first(where: { $0.id == change.id }) {
+                agir { changerDossiers(dossiers.map { $0.id == original.id ? original : $0 }) }
+            }
             signaler(error)
             return false
         }
@@ -374,7 +377,10 @@ final class ModeleFichiers {
             }
             await chargerStockage()
         } catch {
-            agir { changerDossiers(avant) }
+            agir {
+                let presents = Set(dossiers.map(\.id))
+                changerDossiers(dossiers + avant.filter { partis.contains($0.id) && !presents.contains($0.id) })
+            }
             signaler(error)
         }
     }
