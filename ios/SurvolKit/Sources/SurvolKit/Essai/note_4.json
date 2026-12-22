@@ -1,0 +1,15 @@
+{
+  "id": 4,
+  "title": "Idées pour le projet de fin d'année : une plateforme de supervision pour les petites mairies, avec alertes par SMS, tableau de bord, sauvegardes automatiques et un nom qui claque",
+  "body_md": "# Pistes\n\nUne supervision simple pour les petites mairies : alertes par SMS, tableau de bord, sauvegardes.\n\n- Zabbix ou Centreon ?\n- Qui reçoit les alertes la nuit ?\n",
+  "space": "ecole",
+  "pinned": false,
+  "tags": [
+    "projet",
+    "idees"
+  ],
+  "created_at": "2027-01-07T10:30:05+01:00",
+  "updated_at": "2027-01-11T07:12:30+01:00",
+  "revision": 1,
+  "folder": null
+}

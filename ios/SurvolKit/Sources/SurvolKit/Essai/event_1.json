@@ -1,0 +1,12 @@
+{
+  "id": 1,
+  "title": "Dentiste",
+  "location": "Cabinet du Dr Morel",
+  "start": "2027-01-13T18:15:00+01:00",
+  "end": "2027-01-13T19:00:00+01:00",
+  "all_day": false,
+  "space": "perso",
+  "google": false,
+  "google_status": "",
+  "google_error": null
+}

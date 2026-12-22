@@ -1,0 +1,26 @@
+{
+  "email": "lina.perrot@demo.survol.example",
+  "first_name": "Lina",
+  "last_name": "Perrot",
+  "has_avatar": false,
+  "theme": "system",
+  "ui_size": "normal",
+  "sidebar_floating": false,
+  "mobile_tabs": [
+    "tasks",
+    "calendar",
+    "notes",
+    "files"
+  ],
+  "moment_space": null,
+  "reduce_motion": false,
+  "launch_screen": true,
+  "note_width": "normal",
+  "note_font": "sans",
+  "spellcheck": true,
+  "done_tasks": "midnight",
+  "calendar_week": "auto",
+  "calendar_start_hour": null,
+  "calendar_end_hour": null,
+  "trash_days": 30
+}

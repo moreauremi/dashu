@@ -1,0 +1,12 @@
+{
+  "id": 3,
+  "title": "Rendez-vous avec Sofiane (point d'alternance)",
+  "location": "Cabinet Valmont",
+  "start": "2027-01-19T10:00:00+01:00",
+  "end": "2027-01-19T11:00:00+01:00",
+  "all_day": false,
+  "space": "entreprise",
+  "google": false,
+  "google_status": "",
+  "google_error": null
+}

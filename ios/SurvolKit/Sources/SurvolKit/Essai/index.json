@@ -1,0 +1,24 @@
+{
+  "jour_reference": "2027-01-13",
+  "regle_des_dates": "Chaque jour AAAA-MM-JJ et chaque instant ISO 8601 des fichiers est décalé du même nombre de jours entiers, pour que jour_reference devienne aujourd'hui ; l'heure locale reste la même et le décalage horaire (+01:00 ou +02:00) est recalculé pour Europe/Paris.",
+  "filtres": "Le transport garde ou filtre : `from` et `to` du calendrier (événements qui chevauchent la période, bornes incluses) ; `status` des tâches se lit dans tasks.json ; les autres paramètres sont ignorés.",
+  "ecritures": "Une écriture (POST, PATCH, PUT, DELETE) n'a pas de fichier : le transport répond avec la forme de l'élément de la liste (tâche, note, événement) ou 204.",
+  "routes": {
+    "GET /moi": "moi.json",
+    "GET /spaces": "spaces.json",
+    "GET /tasks": "tasks_open.json",
+    "GET /tasks?status=all": "tasks.json",
+    "GET /notes?limit=100": "notes.json",
+    "GET /notes/1": "note_1.json",
+    "GET /notes/2": "note_2.json",
+    "GET /notes/4": "note_4.json",
+    "GET /notes/7": "note_7.json",
+    "GET /calendar": "calendar.json",
+    "GET /events/1": "event_1.json",
+    "GET /events/3": "event_3.json",
+    "GET /files": "files.json",
+    "GET /folders": "folders.json",
+    "GET /settings": "settings.json",
+    "GET /spaces/perso/dashboard": "dashboard_perso.json"
+  }
+}

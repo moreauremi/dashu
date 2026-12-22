@@ -1,0 +1,256 @@
+[
+  {
+    "id": 14,
+    "title": "Rendre la clé USB au tuteur de stage",
+    "done": false,
+    "status": "todo",
+    "due_date": "2026-03-19",
+    "due_time": null,
+    "priority": "low",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "stage-1re-annee",
+    "done_at": null
+  },
+  {
+    "id": 1,
+    "title": "Rendre le dossier E5 : veille technologique",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-11",
+    "due_time": null,
+    "priority": "high",
+    "note": "Format PDF, 6 pages au plus, sources citées. À déposer sur l'espace de la classe.",
+    "items": [
+      {
+        "id": 11,
+        "title": "Rédiger la synthèse",
+        "done": true
+      },
+      {
+        "id": 12,
+        "title": "Ajouter les sources",
+        "done": true
+      },
+      {
+        "id": 13,
+        "title": "Relecture avec Cléa",
+        "done": false
+      }
+    ],
+    "repeat": null,
+    "space": "ecole",
+    "done_at": null
+  },
+  {
+    "id": 2,
+    "title": "Rapport de stage : relire la partie 3",
+    "done": false,
+    "status": "doing",
+    "due_date": "2027-01-12",
+    "due_time": null,
+    "priority": "normal",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "ecole",
+    "done_at": null
+  },
+  {
+    "id": 3,
+    "title": "Configurer le VLAN 30 sur le switch du labo",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-13",
+    "due_time": "14:00",
+    "priority": "high",
+    "note": "Ports 5 à 12. Tester avec deux postes avant la fin du TP.",
+    "items": [
+      {
+        "id": 31,
+        "title": "Créer le VLAN",
+        "done": true
+      },
+      {
+        "id": 32,
+        "title": "Affecter les ports",
+        "done": false
+      },
+      {
+        "id": 33,
+        "title": "Tester le routage inter-VLAN",
+        "done": false
+      }
+    ],
+    "repeat": null,
+    "space": "ecole",
+    "done_at": null
+  },
+  {
+    "id": 4,
+    "title": "Vérifier les journaux de sauvegarde des postes",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-13",
+    "due_time": "17:30",
+    "priority": "normal",
+    "note": "",
+    "items": [],
+    "repeat": "weekly:3",
+    "space": "entreprise",
+    "done_at": null
+  },
+  {
+    "id": 5,
+    "title": "Appeler le fournisseur pour la licence Windows Server",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-13",
+    "due_time": null,
+    "priority": "normal",
+    "note": "Demander le devis pour 2 cœurs supplémentaires.",
+    "items": [],
+    "repeat": null,
+    "space": "entreprise",
+    "done_at": null
+  },
+  {
+    "id": 6,
+    "title": "Acheter le cadeau de Tiago",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-15",
+    "due_time": null,
+    "priority": "low",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "perso",
+    "done_at": null
+  },
+  {
+    "id": 13,
+    "title": "Écrire la documentation d'installation de GLPI",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-16",
+    "due_time": null,
+    "priority": "normal",
+    "note": "À faire avec Ilyès : lui envoyer le plan avant jeudi.",
+    "items": [],
+    "repeat": null,
+    "space": "projet-gsb",
+    "done_at": null
+  },
+  {
+    "id": 7,
+    "title": "Répéter l'oral de projet : support et démonstration de dix minutes",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-17",
+    "due_time": "09:00",
+    "priority": "high",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "ecole",
+    "done_at": null
+  },
+  {
+    "id": 8,
+    "title": "Préparer la démonstration devant le jury : scénario, captures d'écran, plan B si le réseau tombe, vérifier le projecteur et le câble HDMI avant l'arrivée de tout le monde",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-18",
+    "due_time": null,
+    "priority": "high",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "ecole",
+    "done_at": null
+  },
+  {
+    "id": 12,
+    "title": "Inventaire du parc : ajouter les quatre portables",
+    "done": false,
+    "status": "todo",
+    "due_date": "2027-01-22",
+    "due_time": null,
+    "priority": "normal",
+    "note": "",
+    "items": [
+      {
+        "id": 121,
+        "title": "Relever les numéros de série",
+        "done": true
+      },
+      {
+        "id": 122,
+        "title": "Créer les fiches dans GLPI",
+        "done": true
+      },
+      {
+        "id": 123,
+        "title": "Étiqueter les machines",
+        "done": false
+      },
+      {
+        "id": 124,
+        "title": "Mettre à jour le tableau",
+        "done": false
+      },
+      {
+        "id": 125,
+        "title": "Prévenir le tuteur",
+        "done": false
+      }
+    ],
+    "repeat": "monthly:15",
+    "space": "entreprise",
+    "done_at": null
+  },
+  {
+    "id": 9,
+    "title": "Dossier d'inscription au permis",
+    "done": false,
+    "status": "todo",
+    "due_date": null,
+    "due_time": null,
+    "priority": "normal",
+    "note": "Pas pressé : photos d'identité et justificatif de domicile à scanner.",
+    "items": [],
+    "repeat": null,
+    "space": "perso",
+    "done_at": null
+  },
+  {
+    "id": 11,
+    "title": "Rendre le TP Active Directory",
+    "done": true,
+    "status": "done",
+    "due_date": "2027-01-10",
+    "due_time": null,
+    "priority": "normal",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "ecole",
+    "done_at": "2027-01-10T20:05:41+01:00"
+  },
+  {
+    "id": 10,
+    "title": "Ranger le bureau",
+    "done": true,
+    "status": "done",
+    "due_date": "2027-01-12",
+    "due_time": null,
+    "priority": "low",
+    "note": "",
+    "items": [],
+    "repeat": null,
+    "space": "perso",
+    "done_at": "2027-01-12T18:20:14+01:00"
+  }
+]

@@ -1,0 +1,52 @@
+[
+  {
+    "slug": "perso",
+    "name": "Perso",
+    "color": "orange",
+    "icon": "home",
+    "archived": false,
+    "mine": true,
+    "auto_mp4": false,
+    "auto_heic_jpeg": false
+  },
+  {
+    "slug": "ecole",
+    "name": "École",
+    "color": "blue",
+    "icon": "school",
+    "archived": false,
+    "mine": true,
+    "auto_mp4": false,
+    "auto_heic_jpeg": false
+  },
+  {
+    "slug": "entreprise",
+    "name": "Entreprise",
+    "color": "green",
+    "icon": "work",
+    "archived": false,
+    "mine": true,
+    "auto_mp4": false,
+    "auto_heic_jpeg": false
+  },
+  {
+    "slug": "projet-gsb",
+    "name": "Projet GSB",
+    "color": "violet",
+    "icon": "users",
+    "archived": false,
+    "mine": false,
+    "auto_mp4": false,
+    "auto_heic_jpeg": false
+  },
+  {
+    "slug": "stage-1re-annee",
+    "name": "Stage 1re année",
+    "color": "teal",
+    "icon": "folder",
+    "archived": true,
+    "mine": true,
+    "auto_mp4": false,
+    "auto_heic_jpeg": false
+  }
+]

@@ -1,0 +1,32 @@
+[
+  {
+    "id": 1,
+    "name": "Cours",
+    "space": "ecole",
+    "parent": null
+  },
+  {
+    "id": 2,
+    "name": "Réseaux",
+    "space": "ecole",
+    "parent": 1
+  },
+  {
+    "id": 3,
+    "name": "Systèmes",
+    "space": "ecole",
+    "parent": 1
+  },
+  {
+    "id": 4,
+    "name": "Devis",
+    "space": "entreprise",
+    "parent": null
+  },
+  {
+    "id": 5,
+    "name": "Administratif",
+    "space": "perso",
+    "parent": null
+  }
+]

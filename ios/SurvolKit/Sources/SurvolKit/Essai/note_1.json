@@ -1,0 +1,15 @@
+{
+  "id": 1,
+  "title": "Cours réseau : VLAN, trunk et routage inter-VLAN",
+  "body_md": "# Cours réseau : VLAN, trunk et routage inter-VLAN\n\nUn **VLAN** sépare des machines au niveau 2, sans changer le câblage.\n\n## À retenir\n- Un port *access* appartient à un seul VLAN.\n- Un port *trunk* transporte plusieurs VLAN (étiquette 802.1Q).\n- Sans routeur, deux VLAN ne se parlent pas.\n\n## Commandes\n```\nvlan 30\n name compta\ninterface range fa0/5-12\n switchport mode access\n switchport access vlan 30\n```\n\n| VLAN | Usage | Réseau |\n|---|---|---|\n| 10 | Direction | 192.168.10.0/24 |\n| 20 | Atelier | 192.168.20.0/24 |\n| 30 | Compta | 192.168.30.0/24 |\n\n> Le TP de mercredi se fait en binôme avec Maëlys.\n\n- [x] Relire le chapitre 3\n- [ ] Refaire le schéma du labo\n",
+  "space": "ecole",
+  "pinned": true,
+  "tags": [
+    "cours",
+    "reseau"
+  ],
+  "created_at": "2027-01-03T10:30:05+01:00",
+  "updated_at": "2027-01-13T08:12:30+01:00",
+  "revision": 4,
+  "folder": 2
+}

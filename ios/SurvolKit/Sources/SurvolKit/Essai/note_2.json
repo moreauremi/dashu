@@ -1,0 +1,14 @@
+{
+  "id": 2,
+  "title": "Compte rendu : réunion au Cabinet Valmont",
+  "body_md": "# Compte rendu : réunion au Cabinet Valmont\n\nPrésents : M. Valmont (gérant), Sofiane (tuteur), moi.\n\n## Décisions\n1. Remplacer le NAS avant fin février.\n2. Passer les postes en Windows 11, par lots de trois.\n3. Sauvegarde externe chaque nuit.\n\n## Pour moi\n- Chiffrer le devis du NAS.\n- Préparer le planning des migrations.\n",
+  "space": "entreprise",
+  "pinned": false,
+  "tags": [
+    "alternance"
+  ],
+  "created_at": "2027-01-08T10:30:05+01:00",
+  "updated_at": "2027-01-13T01:12:30+01:00",
+  "revision": 2,
+  "folder": null
+}

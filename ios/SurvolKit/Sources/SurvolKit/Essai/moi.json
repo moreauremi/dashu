@@ -1,0 +1,12 @@
+{
+  "id": 1,
+  "email": "lina.perrot@demo.survol.example",
+  "nom": "Lina Perrot",
+  "ecole": "École de démonstration",
+  "lecture_seule": false,
+  "message": null,
+  "modules_coupes": [
+    "journal"
+  ],
+  "version_min": "1.0"
+}

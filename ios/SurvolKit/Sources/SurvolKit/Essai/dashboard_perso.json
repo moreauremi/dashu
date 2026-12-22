@@ -1,0 +1,44 @@
+{
+  "space": "perso",
+  "layout": "calendar:2x3,courses:2x1,tasks:2x2,notes:2x2",
+  "widgets": [
+    {
+      "widget": "calendar",
+      "title": "Calendrier",
+      "w": 2,
+      "h": 3
+    },
+    {
+      "widget": "courses",
+      "title": "Prochain événement",
+      "w": 2,
+      "h": 1
+    },
+    {
+      "widget": "tasks",
+      "title": "Tâches du jour",
+      "w": 2,
+      "h": 2
+    },
+    {
+      "widget": "notes",
+      "title": "Notes",
+      "w": 2,
+      "h": 2
+    }
+  ],
+  "available": [
+    "calendar",
+    "courses",
+    "tasks",
+    "tasks-overview",
+    "notes",
+    "files",
+    "shares",
+    "quick-note",
+    "settings",
+    "conversions",
+    "portfolio",
+    "month"
+  ]
+}

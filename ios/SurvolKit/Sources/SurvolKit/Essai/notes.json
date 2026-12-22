@@ -1,0 +1,97 @@
+[
+  {
+    "id": 1,
+    "title": "Cours réseau : VLAN, trunk et routage inter-VLAN",
+    "space": "ecole",
+    "pinned": true,
+    "tags": [
+      "cours",
+      "reseau"
+    ],
+    "excerpt": "Cours réseau : VLAN, trunk et routage inter-VLAN Un **VLAN** sépare des machines au niveau 2, sans changer le câblage. À retenir Un port *access* appartient à un seul VLAN. Un port *trunk* transporte ",
+    "updated_at": "2027-01-13T08:12:30+01:00"
+  },
+  {
+    "id": 7,
+    "title": "",
+    "space": "entreprise",
+    "pinned": false,
+    "tags": [],
+    "excerpt": "Penser à demander à Rayan les accès au serveur de test.",
+    "updated_at": "2027-01-13T06:12:30+01:00"
+  },
+  {
+    "id": 2,
+    "title": "Compte rendu : réunion au Cabinet Valmont",
+    "space": "entreprise",
+    "pinned": false,
+    "tags": [
+      "alternance"
+    ],
+    "excerpt": "Compte rendu : réunion au Cabinet Valmont Présents : M. Valmont (gérant), Sofiane (tuteur), moi. Décisions 1. Remplacer le NAS avant fin février. 2. Passer les postes en Windows 11, par lots de trois.",
+    "updated_at": "2027-01-13T01:12:30+01:00"
+  },
+  {
+    "id": 8,
+    "title": "Documentation GLPI (brouillon avec Ilyès)",
+    "space": "projet-gsb",
+    "pinned": false,
+    "tags": [
+      "gsb"
+    ],
+    "excerpt": "Installation Prérequis : PHP 8, MariaDB.",
+    "updated_at": "2027-01-12T13:12:30+01:00"
+  },
+  {
+    "id": 3,
+    "title": "Liste de courses",
+    "space": "perso",
+    "pinned": false,
+    "tags": [],
+    "excerpt": "Café Câbles RJ45 (le lot de 10) Piles",
+    "updated_at": "2027-01-12T03:12:30+01:00"
+  },
+  {
+    "id": 4,
+    "title": "Idées pour le projet de fin d'année : une plateforme de supervision pour les petites mairies, avec alertes par SMS, tableau de bord, sauvegardes automatiques et un nom qui claque",
+    "space": "ecole",
+    "pinned": false,
+    "tags": [
+      "projet",
+      "idees"
+    ],
+    "excerpt": "Pistes Une supervision simple pour les petites mairies : alertes par SMS, tableau de bord, sauvegardes. Zabbix ou Centreon ? Qui reçoit les alertes la nuit ?",
+    "updated_at": "2027-01-11T07:12:30+01:00"
+  },
+  {
+    "id": 5,
+    "title": "Mémo PowerShell",
+    "space": "ecole",
+    "pinned": false,
+    "tags": [
+      "systemes"
+    ],
+    "excerpt": "powershell Get-ADUser -Filter * | Select Name Get-Service | Where Status -eq Running ",
+    "updated_at": "2027-01-10T01:12:30+01:00"
+  },
+  {
+    "id": 6,
+    "title": "Veille techno : le modèle Zero Trust",
+    "space": "ecole",
+    "pinned": false,
+    "tags": [
+      "veille"
+    ],
+    "excerpt": "On ne fait confiance à aucun appareil par défaut.",
+    "updated_at": "2027-01-09T05:12:30+01:00"
+  },
+  {
+    "id": 9,
+    "title": "Rapport de stage 1re année : plan",
+    "space": "stage-1re-annee",
+    "pinned": false,
+    "tags": [],
+    "excerpt": "1. Présentation de l'entreprise 2. Missions 3. Bilan",
+    "updated_at": "2026-12-06T21:12:30+01:00"
+  }
+]

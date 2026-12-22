@@ -1,0 +1,130 @@
+[
+  {
+    "id": 1,
+    "name": "Cours VLAN chapitre 3.pdf",
+    "mime": "application/pdf",
+    "size": 1843200,
+    "space": "ecole",
+    "folder": 2,
+    "tags": [
+      "cours",
+      "reseau"
+    ],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-10T16:20:03+01:00",
+    "updated_at": "2027-01-12T09:41:12+01:00"
+  },
+  {
+    "id": 2,
+    "name": "Schéma du labo réseau.png",
+    "mime": "image/png",
+    "size": 412345,
+    "space": "ecole",
+    "folder": 2,
+    "tags": [
+      "reseau"
+    ],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-09T16:20:03+01:00",
+    "updated_at": "2027-01-11T09:41:12+01:00"
+  },
+  {
+    "id": 3,
+    "name": "Rapport de stage v3.docx",
+    "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "size": 98304,
+    "space": "ecole",
+    "folder": null,
+    "tags": [],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-07T16:20:03+01:00",
+    "updated_at": "2027-01-09T09:41:12+01:00"
+  },
+  {
+    "id": 4,
+    "name": "Devis NAS Synology.xlsx",
+    "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "size": 24576,
+    "space": "entreprise",
+    "folder": 4,
+    "tags": [
+      "alternance"
+    ],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-06T16:20:03+01:00",
+    "updated_at": "2027-01-08T09:41:12+01:00"
+  },
+  {
+    "id": 5,
+    "name": "Photo baie de brassage.heic",
+    "mime": "image/heic",
+    "size": 2621440,
+    "space": "entreprise",
+    "folder": null,
+    "tags": [
+      "alternance"
+    ],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-05T16:20:03+01:00",
+    "updated_at": "2027-01-07T09:41:12+01:00"
+  },
+  {
+    "id": 6,
+    "name": "CV Lina Perrot.pdf",
+    "mime": "application/pdf",
+    "size": 156672,
+    "space": "perso",
+    "folder": 5,
+    "tags": [],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-02T16:20:03+01:00",
+    "updated_at": "2027-01-04T09:41:12+01:00"
+  },
+  {
+    "id": 7,
+    "name": "Enregistrement oral blanc.m4a",
+    "mime": "audio/mp4",
+    "size": 5242880,
+    "space": "ecole",
+    "folder": null,
+    "tags": [
+      "oral"
+    ],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2027-01-01T16:20:03+01:00",
+    "updated_at": "2027-01-03T09:41:12+01:00"
+  },
+  {
+    "id": 8,
+    "name": "Sauvegarde du projet GSB.zip",
+    "mime": "application/zip",
+    "size": 15728640,
+    "space": "projet-gsb",
+    "folder": null,
+    "tags": [],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2026-12-30T16:20:03+01:00",
+    "updated_at": "2027-01-01T09:41:12+01:00"
+  },
+  {
+    "id": 9,
+    "name": "Procès-verbal de la réunion de rentrée avec toute la promotion, version finale corrigée après relecture.pdf",
+    "mime": "application/pdf",
+    "size": 0,
+    "space": "ecole",
+    "folder": null,
+    "tags": [],
+    "temporary": false,
+    "expires_at": null,
+    "created_at": "2026-12-22T16:20:03+01:00",
+    "updated_at": "2026-12-24T09:41:12+01:00"
+  }
+]
