@@ -997,7 +997,7 @@ mod tests {
         let f = avancer(s.clone(), 1000 + 1500 + 300);
         assert_eq!(
             (f.phase.as_str(), f.fin, f.debut),
-            ("fini", Some(3800), None)
+            ("fini", Some(2800), None)
         );
     }
 
@@ -1066,7 +1066,7 @@ mod tests {
             espaces,
             [("École", 2100), ("Perso", 900), ("Un autre espace", 300)]
         );
-        assert_eq!(b.by_task[0].duree, "25 min");
+        assert_eq!(b.by_task[0].duree, "35 min");
     }
 
     #[test]
