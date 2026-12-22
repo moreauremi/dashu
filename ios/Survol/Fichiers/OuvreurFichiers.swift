@@ -82,6 +82,11 @@ final class OuvreurFichiers {
             let temporaire = try await TelechargeurFichiers.telecharger(session.client, "/files/\(fichier.id)/download") { part in
                 Task { @MainActor in self.avancer(part) }
             }
+            // Annulé ou déconnecté pendant la réception : rien ne se récrit sur l'iPhone.
+            guard !Task.isCancelled, session.etat == .connectee else {
+                try? FileManager.default.removeItem(at: temporaire)
+                throw CancellationError()
+            }
             do { try FileManager.default.moveItem(at: temporaire, to: destination) } catch {
                 try? FileManager.default.removeItem(at: temporaire)
                 throw error

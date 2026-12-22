@@ -7,7 +7,8 @@ import UIKit
 /// raccourci : les vignettes d'anciennes versions restent dans le cache ; à ranger si leur poids se remarque.
 @MainActor
 final class Vignettes {
-    private let client: ClientAPI
+    private let session: Session
+    private var client: ClientAPI { session.client }
     private let locaux: FichiersLocaux
     private let memoire = NSCache<NSString, UIImage>()
     /// Le serveur n'en a pas (encore) : on ne redemande pas à chaque passage de la ligne.
@@ -15,7 +16,7 @@ final class Vignettes {
     private var enCours: [String: Task<UIImage?, Never>] = [:]
 
     init(session: Session) {
-        client = session.client
+        self.session = session
         locaux = FichiersLocaux(cache: session.client.dossierDuCache)
     }
 
@@ -49,6 +50,8 @@ final class Vignettes {
         do {
             let recu = try await TelechargeurFichiers.telecharger(client, "/files/\(id)/thumb")
             defer { try? FileManager.default.removeItem(at: recu) }
+            // Déconnecté pendant la réception : rien ne se récrit sur l'iPhone.
+            guard session.etat == .connectee else { return nil }
             try locaux.preparer(dossier)
             try? FileManager.default.removeItem(at: destination)
             try FileManager.default.moveItem(at: recu, to: destination)
