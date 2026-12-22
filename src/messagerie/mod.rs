@@ -3,9 +3,8 @@
 //! fonctions (`crate::api::messagerie`) ; ce fichier n'a que la page.
 //!
 //! Trois règles tiennent le module :
-//!   * éteinte (`MESSAGERIE_ACTIVE`, ou l'école ne l'a pas ouverte), hors d'une
-//!     conversation, ou pour un compte personnel sans personne à qui écrire :
-//!     404, comme une adresse inconnue ;
+//!   * éteinte (`MESSAGERIE_ACTIVE`, ou l'école ne l'a pas ouverte) ou hors
+//!     d'une conversation : 404, comme une adresse inconnue ;
 //!   * l'école (ou son absence, `None`) vient du compte relu en base, jamais de
 //!     la requête ; les déclencheurs de 0070 et 0073 refusent tout croisement,
 //!     école avec école comme école avec personnel, et tout message en
@@ -14,6 +13,7 @@
 //!     accepté Messages » ([`accord`]).
 
 pub mod accord;
+pub mod demandes;
 pub mod live;
 
 use askama::Template;
@@ -492,7 +492,8 @@ const INVITATION_VISIBLE: &str = "(m.etat = 'actif' OR (m.etat = 'invite' AND NO
     (SELECT 1 FROM blocages_mutuels b WHERE b.user_id = m.user_id AND b.autre_id = m.invite_par)))";
 
 /// Mes conversations et mes invitations, la plus récente d'abord. À deux, une
-/// conversation n'apparaît qu'à partir du premier message.
+/// conversation n'apparaît qu'à partir du premier message, ou de la demande
+/// acceptée.
 pub async fn lister(state: &AppState, user: i64) -> AppResult<Vec<Resume>> {
     let ecole = moi(state, user).await?;
     let mut liste: Vec<Resume> = sqlx::query_as(&format!(
@@ -515,7 +516,8 @@ pub async fn lister(state: &AppState, user: i64) -> AppResult<Vec<Resume>> {
                     AND x.id > m.depuis_id AND x.evenement IS NULL)
            LEFT JOIN users q ON q.id = CASE m.etat WHEN 'actif' THEN d.auteur_id ELSE m.invite_par END
           WHERE m.user_id = ? AND c.organisation_id IS ? AND {INVITATION_VISIBLE}
-            AND (c.genre = 'groupe' OR d.id IS NOT NULL)
+            AND (c.genre = 'groupe'
+                 OR EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = c.id))
           ORDER BY m.etat = 'invite' DESC, c.dernier_at DESC, c.id DESC LIMIT ?"
     ))
     .bind(user)
@@ -537,16 +539,17 @@ pub async fn lister(state: &AppState, user: i64) -> AppResult<Vec<Resume>> {
 }
 
 /// La pastille : messages non lus hors conversations silencieuses, plus les
-/// invitations de groupe.
-pub async fn non_lus(db: &SqlitePool, user: i64) -> sqlx::Result<i64> {
-    sqlx::query_scalar(&format!(
+/// invitations de groupe et les demandes reçues.
+pub async fn non_lus(state: &AppState, user: i64) -> sqlx::Result<i64> {
+    let messages: i64 = sqlx::query_scalar(&format!(
         "SELECT coalesce(sum(CASE m.etat WHEN 'actif' THEN {NON_LUS} ELSE 1 END), 0)
            FROM conversation_membres m
           WHERE m.user_id = ? AND m.silencieux = 0 AND {INVITATION_VISIBLE}"
     ))
     .bind(user)
-    .fetch_one(db)
-    .await
+    .fetch_one(&state.db)
+    .await?;
+    Ok(messages + demandes::a_traiter(state, user).await?)
 }
 
 #[derive(Serialize)]
@@ -1657,6 +1660,7 @@ pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
     .bind(limite)
     .execute(db)
     .await?;
+    demandes::purger(db, now).await?;
     Ok(messages)
 }
 
@@ -1669,8 +1673,9 @@ pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
 /// `src/api`, dont chaque route est servie sous `/api/v1`.
 pub fn routes() -> Router<AppState> {
     use crate::api::messagerie::{
-        agree, answer, create_group, edit, erase, invite, leave, list, mark_read, mute, open,
-        people, react, read, remove, rename, send, set_settings, settings, socket, withdraw,
+        agree, answer, answer_request, create_group, edit, erase, invite, leave, list, mark_read,
+        mute, open, people, react, read, remove, rename, request, send, set_settings, settings,
+        socket, withdraw,
     };
     Router::new()
         .route("/conversations", get(list::<Ctx>).post(open::<Ctx>))
@@ -1686,6 +1691,8 @@ pub fn routes() -> Router<AppState> {
         .route("/messages/{id}", patch(edit::<Ctx>).delete(erase::<Ctx>))
         .route("/messages/{id}/reaction", put(react::<Ctx>))
         .route("/people", get(people::<Ctx>))
+        .route("/requests", post(request::<Ctx>))
+        .route("/requests/{id}/answer", post(answer_request::<Ctx>))
         .route("/settings", get(settings::<Ctx>).put(set_settings::<Ctx>))
         .route("/agreement", put(agree::<Ctx>).delete(withdraw::<Ctx>))
         .route("/live", get(socket::<Ctx>))
@@ -1701,6 +1708,8 @@ struct Page {
     /// Liste et conversation ouverte en JSON : la page s'affiche sans
     /// attendre une seconde requête (`frontend/js/messages.js`).
     liste: String,
+    /// Demandes par `@nom` (`demandes::Demandes`), `null` pour une école.
+    demandes: String,
     ouverte: String,
     conversation: i64,
     reactions: String,
@@ -1726,6 +1735,7 @@ async fn afficher(ctx: Ctx, state: AppState, id: Option<i64>) -> AppResult<Respo
         moi: user,
         ecole: ctx.user.organisation_id.is_some(),
         liste: serde_json::to_string(&liste)?,
+        demandes: serde_json::to_string(&demandes::lister(&state, user).await?)?,
         conversation: if ouverte.is_empty() {
             0
         } else {

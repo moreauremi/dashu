@@ -22,6 +22,13 @@
     <form method="post" action="/messages/accord">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <input type="hidden" name="version" value="{{ conditions.version }}">
+      {% if let Some(q) = conditions.question %}
+      <fieldset class="field msg-choix">
+        <legend class="field-label">{{ q.title }}</legend>
+        <label class="check-row"><input type="radio" name="demandes" value="oui"><span>{{ q.yes }}</span></label>
+        <label class="check-row"><input type="radio" name="demandes" value="non"><span>{{ q.no }}</span></label>
+      </fieldset>
+      {% endif %}
       <button class="btn btn-primary" type="submit">{{ conditions.bouton }}</button>
     </form>
     {% if let Some(refuser) = conditions.refuser %}

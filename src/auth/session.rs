@@ -761,10 +761,10 @@ impl FromRequestParts<AppState> for Ctx {
             .await
             .map_err(|e| internal(e.into()))?
         {
-            Ouverture::Absente | Ouverture::Seul { .. } | Ouverture::Retiree(_) => None,
+            Ouverture::Absente | Ouverture::Retiree(_) => None,
             _ if web::is_fragment_request(&parts.headers) => Some(0),
             Ouverture::AAccepter(_) | Ouverture::Ouverte(_) => Some(
-                crate::messagerie::non_lus(&state.db, user.id)
+                crate::messagerie::non_lus(state, user.id)
                     .await
                     .map_err(|e| internal(e.into()))?,
             ),

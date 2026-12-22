@@ -1216,9 +1216,9 @@ pub(crate) async fn roster(db: &SqlitePool, space: &Space, viewer: i64) -> AppRe
     .fetch_all(db)
     .await?;
     // Les invitations ne regardent que le propriétaire.
-    let pending: Vec<(i64, i64, String, String, String, Option<String>)> = if space.mine {
+    let pending: Vec<(i64, i64, String, Option<String>)> = if space.mine {
         sqlx::query_as(
-            "SELECT i.id, u.id, u.email, u.first_name, u.last_name, u.username
+            "SELECT i.id, u.id, u.email, u.username
                FROM space_invitations i JOIN users u ON u.id = i.user_id
                WHERE i.space_id = ? ORDER BY i.id",
         )
@@ -1233,8 +1233,10 @@ pub(crate) async fn roster(db: &SqlitePool, space: &Space, viewer: i64) -> AppRe
         members: members.into_iter().map(|m| personne(viewer, m)).collect(),
         pending: pending
             .into_iter()
-            .map(|(inv, id, email, first, last, nom)| {
-                (inv, personne(viewer, (id, email, first, last, nom)))
+            // Seulement le `@nom` tant que la personne n'a pas accepté.
+            .map(|(inv, id, email, nom)| {
+                let sans_nom = (id, email, String::new(), String::new(), nom);
+                (inv, personne(viewer, sans_nom))
             })
             .collect(),
     })

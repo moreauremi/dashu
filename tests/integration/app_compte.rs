@@ -149,14 +149,14 @@ async fn la_visibilite_suit_ce_que_l_ecole_a_ouvert() {
     assert_eq!(compte["visibilite"]["photo_annuaire"], Value::Null);
     assert_eq!(compte["visibilite"]["trouvable"], false);
 
-    // Un compte personnel n'a que « trouvable ».
+    // Un compte personnel n'a pas l'annuaire.
     let (statut, compte) = regler(&app, &alice, json!({ "trouvable": false })).await;
     assert_eq!(statut, StatusCode::OK);
     assert_eq!(
         compte["visibilite"],
-        json!({ "trouvable": false, "photo_annuaire": null, "messages_lus": null })
+        json!({ "trouvable": false, "photo_annuaire": null, "messages_lus": true })
     );
-    for absent in ["photo_annuaire", "messages_lus"] {
+    for absent in ["photo_annuaire"] {
         assert_eq!(
             regler(&app, &alice, json!({ absent: true })).await.0,
             StatusCode::NOT_FOUND,

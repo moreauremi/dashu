@@ -236,8 +236,8 @@ pub async fn regler_compte_admin(db: &SqlitePool, email: &str, on: bool) -> anyh
 // Ce qu'on voit
 // ---------------------------------------------------------------------
 
-/// `moi` voit-il déjà ce compte ? Un espace en commun, une invitation reçue
-/// de lui, une conversation, l'annuaire ouvert de son école, ou quelqu'un
+/// `moi` voit-il déjà ce compte ? Un espace en commun, une invitation ou une
+/// demande de message reçue de lui, une conversation, l'annuaire ouvert de son école, ou quelqu'un
 /// qu'il a bloqué.
 async fn visible(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<bool> {
     if moi == autre {
@@ -248,6 +248,7 @@ async fn visible(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<bool> {
                          WHERE a.user_id = ?1 AND b.user_id = ?2)
              OR EXISTS (SELECT 1 FROM space_invitations WHERE user_id = ?1 AND invited_by = ?2)
              OR EXISTS (SELECT 1 FROM blocages WHERE user_id = ?1 AND bloque_id = ?2)
+             OR EXISTS (SELECT 1 FROM message_demandes WHERE pour_id = ?1 AND de_id = ?2)
              OR EXISTS (SELECT 1 FROM conversation_membres a
                           JOIN conversation_membres b ON b.conversation_id = a.conversation_id
                          WHERE a.user_id = ?1 AND b.user_id = ?2

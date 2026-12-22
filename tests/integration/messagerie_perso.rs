@@ -91,7 +91,7 @@ async fn un_espace_commun_ouvre_la_messagerie_et_elle_continue_apres() {
     assert_eq!(ecrire_a(&app, &mut bob, CARO).await, StatusCode::NOT_FOUND);
     assert!(bob.get("/plus").await.body.contains("href=\"/messages\""));
     let page = bob.get("/messages").await.body;
-    assert!(page.contains("Écris à une personne avec qui tu partages un espace."));
+    assert!(page.contains("Écris à une personne avec qui tu partages un espace, ou"));
 
     let c = a_deux(&app, &mut bob, ALICE).await;
     dire(&mut bob, c, "avant le départ").await;
@@ -101,10 +101,10 @@ async fn un_espace_commun_ouvre_la_messagerie_et_elle_continue_apres() {
     dire(&mut bob, c, "après le départ").await;
     assert!(bob.get("/plus").await.body.contains("href=\"/messages\""));
     assert!(!gens(&mut bob).await.contains("Alice"));
-    // Caro n'a plus d'espace partagé et n'a jamais écrit : plus de messagerie.
+    // Caro n'a plus d'espace partagé : Messages reste, pour les demandes.
     let mut caro = navigateur(&app, CARO).await;
-    assert_eq!(caro.get("/messages").await.status, StatusCode::NOT_FOUND);
-    assert!(!caro.get("/plus").await.body.contains("href=\"/messages\""));
+    assert_eq!(caro.get("/messages").await.status, StatusCode::OK);
+    assert_eq!(gens(&mut caro).await, "[]");
 }
 
 #[tokio::test]
@@ -533,30 +533,24 @@ async fn apres_la_date_joignable_mais_les_conditions_d_abord() {
     assert!(!gens(&mut alice).await.contains("Caro"));
 }
 
-/// Sans espace partagé, un compte personnel peut refuser d'avance : il n'est
-/// jamais joignable, même quand un espace arrive et que la date est passée.
+/// Sans espace partagé, un compte personnel peut refuser : il n'est jamais
+/// joignable, même quand un espace arrive et que la date est passée.
 #[tokio::test]
-async fn refuser_d_avance_sans_espace_partage() {
+async fn refuser_sans_espace_partage() {
     let app = sans_reponse(personnels().await, 0).await;
     executer(&app, "DELETE FROM space_members").await;
     let mut caro = navigateur(&app, CARO).await;
-    let reglages = caro.get("/settings/compte").await.body;
-    assert!(reglages.contains("ouvrira quand tu partageras un espace"));
-    assert_eq!(caro.get("/messages").await.status, StatusCode::NOT_FOUND);
+    let page = caro.get("/messages").await.body;
+    assert!(page.contains("Ne pas ouvrir Messages"));
     let r = caro.post("/messages/retrait", &[]).await;
     assert_eq!(r.location(), "/settings/compte");
     let reglages = caro.get("/settings/compte").await.body;
     assert!(reglages.contains("Tu as choisi de ne pas ouvrir Messages"));
-    let r = caro.get(&format!("{API}/conversations")).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
 
     app.share_space(ALICE, "ecole", CARO).await;
     let mut alice = navigateur(&app, ALICE).await;
     accepter(&mut alice).await;
     assert!(!gens(&mut alice).await.contains("Caro"));
-    // Changer d'avis passe par les conditions.
-    let page = caro.get("/messages").await.body;
-    assert!(page.contains("ouvrir Messages"));
     accepter(&mut caro).await;
     assert!(gens(&mut alice).await.contains("Caro"));
 }
@@ -601,4 +595,446 @@ async fn pas_de_suspension_avant_la_date_sans_accord() {
     executer(&app, "UPDATE users SET messages_accord_le = 1").await;
     alice.post(&decision, &form).await;
     assert_eq!(compter(&app, suspendus).await, 1);
+}
+
+// ---------------------------------------------------------------------
+// Demandes par @nom (src/messagerie/demandes.rs, migration 0078)
+// ---------------------------------------------------------------------
+
+/// Bob et Caro ne partagent rien entre eux (chacun partage un espace avec
+/// Alice, pas le même) ; Caro reçoit les demandes.
+async fn sans_espace() -> TestApp {
+    let app = personnels().await;
+    executer(
+        &app,
+        &format!("UPDATE users SET messages_demandes = 1 WHERE email = '{CARO}'"),
+    )
+    .await;
+    let communs = format!(
+        "SELECT count(*) FROM space_access a JOIN space_access b ON b.space_id = a.space_id
+          WHERE a.user_id = (SELECT id FROM users WHERE email = '{BOB}')
+            AND b.user_id = (SELECT id FROM users WHERE email = '{CARO}')"
+    );
+    assert_eq!(compter(&app, &communs).await, 0, "aucun espace commun");
+    app
+}
+
+async fn demander(moi: &mut Client, nom: &str) -> crate::common::TestResponse {
+    moi.post_json(&format!("{API}/requests"), &json!({ "username": nom }))
+        .await
+}
+
+async fn repondre_demande(moi: &mut Client, id: i64, accept: bool) -> Value {
+    let r = moi
+        .post_json(
+            &format!("{API}/requests/{id}/answer"),
+            &json!({ "accept": accept }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    corps(&r)
+}
+
+/// Tout ce que l'expéditeur peut lire de ses demandes : la liste, la page et
+/// l'export, sans le nom tapé.
+async fn vu_par_l_expediteur(moi: &mut Client, nom: &str) -> Vec<String> {
+    let page = moi.get("/messages").await.body;
+    let donnees = crate::common::between(&page, "data-demandes=\"", "\"")
+        .expect("demandes de la page")
+        .to_string();
+    let mut vu = vec![liste(moi).await.to_string(), donnees];
+    let zip = moi.get("/settings/donnees/export.zip").await;
+    let fichiers = crate::export::read_zip(&zip.bytes);
+    // Sans Python l'export n'est pas comparé : permis chez soi, pas dans la CI.
+    assert!(fichiers.is_some() || std::env::var_os("CI").is_none());
+    if let Some(fichiers) = fichiers {
+        vu.extend([String::from_utf8(fichiers["messages-demandes.csv"].clone()).unwrap()]);
+    }
+    vu.iter().map(|v| v.replace(nom, "NOM")).collect()
+}
+
+/// Le cœur de la règle : dans chaque cas, la réponse et tout ce que
+/// l'expéditeur peut lire ensuite sont les mêmes, à l'octet près.
+#[tokio::test]
+async fn l_expediteur_ne_distingue_aucun_cas() {
+    let app = sans_espace().await;
+    let mut bob = navigateur(&app, BOB).await;
+    let cas = format!("UPDATE users SET {{}} WHERE email = '{CARO}'");
+    let (id_bob, id_caro) = (app.user_id(BOB).await, app.user_id(CARO).await);
+    let mut attendu: Option<(String, Vec<String>)> = None;
+    for (nom, mise_en_place, remise, arrive) in [
+        ("caro.test", String::new(), String::new(), true),
+        ("personne.ici", String::new(), String::new(), false),
+        (
+            "caro.test",
+            cas.replace("{}", "messages_demandes = 0"),
+            cas.replace("{}", "messages_demandes = 1"),
+            false,
+        ),
+        (
+            "caro.test",
+            cas.replace("{}", "messages_demandes = NULL"),
+            cas.replace("{}", "messages_demandes = 1"),
+            false,
+        ),
+        (
+            "caro.test",
+            cas.replace("{}", "trouvable = 0"),
+            cas.replace("{}", "trouvable = 1"),
+            false,
+        ),
+        (
+            "caro.test",
+            cas.replace("{}", "suspended_at = 1"),
+            cas.replace("{}", "suspended_at = NULL"),
+            false,
+        ),
+        (
+            "caro.test",
+            cas.replace("{}", "messages_retrait_le = 1"),
+            cas.replace("{}", "messages_retrait_le = NULL"),
+            false,
+        ),
+        (
+            "caro.test",
+            format!("INSERT INTO blocages VALUES ({id_caro}, {id_bob}, 1)"),
+            "DELETE FROM blocages".into(),
+            false,
+        ),
+        // Déjà demandée, sous un nom qu'elle a changé depuis.
+        (
+            "caro.test",
+            format!(
+                "INSERT INTO message_demandes (de_id, nom, pour_id, created_at, reponse)
+                 VALUES ({id_bob}, 'ancien.nom', {id_caro}, 1, 'refusee')"
+            ),
+            String::new(),
+            false,
+        ),
+        // Trop de demandes reçues.
+        (
+            "caro.test",
+            format!(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
+                 INSERT INTO message_demandes (de_id, nom, pour_id, created_at)
+                 SELECT (SELECT id FROM users WHERE email = '{ALICE}'), 'n' || i, {id_caro},
+                        4000000000 FROM n"
+            ),
+            String::new(),
+            false,
+        ),
+    ] {
+        executer(&app, "DELETE FROM message_demandes").await;
+        if !mise_en_place.is_empty() {
+            executer(&app, &mise_en_place).await;
+        }
+        let r = demander(&mut bob, &format!("@{nom}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let recue = format!(
+            "SELECT count(*) FROM message_demandes WHERE de_id = {id_bob} AND nom = '{nom}'
+                AND pour_id = {id_caro}"
+        );
+        assert_eq!(
+            compter(&app, &recue).await,
+            i64::from(arrive),
+            "{mise_en_place}"
+        );
+        // Même date partout : seule l'heure de l'essai les séparerait. Celle
+        // d'un ancien nom, expirée, n'est plus dans la liste ; on l'ôte de l'export.
+        executer(
+            &app,
+            "UPDATE message_demandes SET created_at = unixepoch() / 86400 * 86400",
+        )
+        .await;
+        executer(
+            &app,
+            "DELETE FROM message_demandes WHERE nom = 'ancien.nom'",
+        )
+        .await;
+        let mut vu = vu_par_l_expediteur(&mut bob, nom).await;
+        vu.extend([demander(&mut bob, nom).await.body.replace(nom, "NOM")]);
+        match &attendu {
+            None => attendu = Some((r.body, vu)),
+            Some((reponse, lu)) => {
+                assert_eq!(&r.body, reponse, "{mise_en_place}");
+                assert_eq!(&vu, lu, "{mise_en_place}");
+            }
+        }
+        if !remise.is_empty() {
+            executer(&app, &remise).await;
+        }
+    }
+
+    // Ce qui arrive ensuite ne se voit pas non plus.
+    executer(&app, "DELETE FROM message_demandes").await;
+    demander(&mut bob, "@caro.test").await;
+    let avant = vu_par_l_expediteur(&mut bob, "caro.test").await;
+    let mut caro = navigateur(&app, CARO).await;
+    let vue = liste(&mut caro).await;
+    assert_eq!(vue["unread"], 1);
+    let recue = &vue["requests"]["received"][0];
+    assert_eq!(recue["username"], "bob.test");
+    assert!(!vue.to_string().contains(BOB), "jamais l'adresse");
+    let id = recue["id"].as_i64().unwrap();
+    assert_eq!(
+        repondre_demande(&mut caro, id, false).await["conversation"],
+        Value::Null
+    );
+    assert_eq!(vu_par_l_expediteur(&mut bob, "caro.test").await, avant);
+    caro.post(&format!("/bloquer/{id_bob}"), &[]).await;
+    assert_eq!(vu_par_l_expediteur(&mut bob, "caro.test").await, avant);
+    executer(&app, &format!("DELETE FROM users WHERE id = {id_caro}")).await;
+    assert_eq!(vu_par_l_expediteur(&mut bob, "caro.test").await, avant);
+}
+
+#[tokio::test]
+async fn une_demande_acceptee_ouvre_une_conversation_et_rien_d_autre() {
+    let app = sans_espace().await;
+    let mut bob = navigateur(&app, BOB).await;
+    let mut caro = navigateur(&app, CARO).await;
+    demander(&mut bob, "@Caro.Test").await;
+    let id = liste(&mut caro).await["requests"]["received"][0]["id"]
+        .as_i64()
+        .unwrap();
+    // Pas à quelqu'un d'autre, ni à l'expéditeur.
+    let mut alice = navigateur(&app, ALICE).await;
+    for autre in [&mut alice, &mut bob] {
+        let r = autre
+            .post_json(
+                &format!("{API}/requests/{id}/answer"),
+                &json!({ "accept": true }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND);
+    }
+    let c = repondre_demande(&mut caro, id, true).await["conversation"]
+        .as_i64()
+        .unwrap();
+    // Visible des deux côtés avant le premier message, et la demande est finie.
+    for client in [&mut bob, &mut caro] {
+        let vue = liste(client).await;
+        assert_eq!(vue["conversations"][0]["id"], c, "{vue}");
+        assert_eq!(vue["requests"]["received"], json!([]));
+        assert_eq!(vue["requests"]["sent"], json!([]));
+    }
+    dire(&mut bob, c, "merci").await;
+    assert!(lire(&mut caro, c).await.to_string().contains("merci"));
+    // Redemander retrouve la conversation ; un groupe demande toujours un espace.
+    let r = demander(&mut bob, "@caro.test").await;
+    assert_eq!(corps(&r)["conversation"], c);
+    let users = json!([app.user_id(CARO).await]);
+    let r = bob
+        .post_json(
+            &format!("{API}/groups"),
+            &json!({ "title": "Duo", "users": users }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn deux_demandes_croisees_font_une_conversation() {
+    let app = sans_espace().await;
+    executer(&app, "UPDATE users SET messages_demandes = 1").await;
+    let mut bob = navigateur(&app, BOB).await;
+    let mut caro = navigateur(&app, CARO).await;
+    demander(&mut bob, "@caro.test").await;
+    demander(&mut caro, "@bob.test").await;
+    let id = liste(&mut caro).await["requests"]["received"][0]["id"]
+        .as_i64()
+        .unwrap();
+    repondre_demande(&mut caro, id, true).await;
+    let vue = liste(&mut bob).await;
+    assert_eq!(vue["requests"]["received"], json!([]), "{vue}");
+    assert_eq!(vue["unread"], 0);
+    assert_eq!(compter(&app, "SELECT count(*) FROM conversations").await, 1);
+}
+
+/// Ma demande refusée, ou jamais reçue, ne reste pas affichée quand l'autre me
+/// demande à son tour et que j'accepte : elle dirait ce qu'elle est devenue.
+#[tokio::test]
+async fn une_demande_croisee_ne_dit_pas_le_refus() {
+    for refusee in [true, false] {
+        let app = sans_espace().await;
+        executer(&app, "UPDATE users SET messages_demandes = 1").await;
+        let mut bob = navigateur(&app, BOB).await;
+        let mut caro = navigateur(&app, CARO).await;
+        if refusee {
+            demander(&mut bob, "@caro.test").await;
+            let vue = liste(&mut caro).await;
+            let id = vue["requests"]["received"][0]["id"].as_i64().unwrap();
+            repondre_demande(&mut caro, id, false).await;
+        } else {
+            let eteint = "UPDATE users SET messages_demandes = 0 WHERE username = 'caro.test'";
+            executer(&app, eteint).await;
+            demander(&mut bob, "@caro.test").await;
+        }
+        let r = demander(&mut caro, "@bob.test").await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let vue = liste(&mut bob).await;
+        assert_eq!(vue["requests"]["sent"].as_array().unwrap().len(), 1);
+        let id = vue["requests"]["received"][0]["id"].as_i64().unwrap();
+        repondre_demande(&mut bob, id, true).await;
+        let vue = liste(&mut bob).await;
+        assert_eq!(vue["requests"]["sent"], json!([]), "refusée : {refusee}");
+    }
+}
+
+#[tokio::test]
+async fn les_demandes_ont_des_limites_et_une_fin() {
+    let app = sans_espace().await;
+    let mut bob = navigateur(&app, BOB).await;
+    for mauvais in ["@ca", "caro test", "", "@bob.test"] {
+        let r = demander(&mut bob, mauvais).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{mauvais}");
+    }
+    demander(&mut bob, "@caro.test").await;
+    let r = demander(&mut bob, "@caro.test").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.body.contains("déjà envoyé"), "{}", r.body);
+    // Dix par jour, qu'elles arrivent ou non.
+    for n in 1..10 {
+        let r = demander(&mut bob, &format!("@inconnu{n}")).await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    }
+    let r = demander(&mut bob, "@inconnu10").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        compter(&app, "SELECT count(*) FROM message_demandes").await,
+        10
+    );
+    // Vingt en attente.
+    executer(
+        &app,
+        "UPDATE message_demandes SET created_at = created_at - 2 * 86400",
+    )
+    .await;
+    for n in 11..21 {
+        demander(&mut bob, &format!("@inconnu{n}")).await;
+    }
+    executer(
+        &app,
+        "UPDATE message_demandes SET created_at = created_at - 2 * 86400",
+    )
+    .await;
+    let r = demander(&mut bob, "@inconnu21").await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(r.body.contains("20 demandes"), "{}", r.body);
+
+    // Après 30 jours, elle ne se voit ni ne s'accepte plus ; à 60, effacée.
+    let mut caro = navigateur(&app, CARO).await;
+    let id = liste(&mut caro).await["requests"]["received"][0]["id"].clone();
+    executer(
+        &app,
+        "UPDATE message_demandes SET created_at = unixepoch() - 31 * 86400",
+    )
+    .await;
+    assert_eq!(liste(&mut caro).await["requests"]["received"], json!([]));
+    assert_eq!(liste(&mut bob).await["requests"]["sent"], json!([]));
+    let r = caro
+        .post_json(
+            &format!("{API}/requests/{id}/answer"),
+            &json!({ "accept": true }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let now = dashu::time::now();
+    dashu::messagerie::purger(&app.state.db, now).await.unwrap();
+    assert_eq!(
+        compter(&app, "SELECT count(*) FROM message_demandes").await,
+        20
+    );
+    dashu::messagerie::purger(&app.state.db, now + 30 * 86_400)
+        .await
+        .unwrap();
+    assert_eq!(
+        compter(&app, "SELECT count(*) FROM message_demandes").await,
+        0
+    );
+}
+
+/// Un compte d'école n'envoie ni ne reçoit de demande.
+#[tokio::test]
+async fn pas_de_demande_avec_une_ecole() {
+    let (app, a, _) = deux_ecoles().await;
+    dashu::messagerie::regler(&app.state.db, a, true)
+        .await
+        .unwrap();
+    let app = app.avec_messagerie().await;
+    executer(
+        &app,
+        &format!(
+            "UPDATE users SET username = 'aline.un', messages_demandes = 1 WHERE email = '{A1}'"
+        ),
+    )
+    .await;
+    executer(
+        &app,
+        &format!("UPDATE users SET username = 'bob.test' WHERE email = '{BOB}'"),
+    )
+    .await;
+    let mut aline = navigateur(&app, A1).await;
+    let r = demander(&mut aline, "@bob.test").await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert!(liste(&mut aline).await["requests"].is_null());
+    let mut bob = navigateur(&app, BOB).await;
+    let r = demander(&mut bob, "@aline.un").await;
+    assert_eq!(corps(&r)["conversation"], Value::Null);
+    let recues = "SELECT count(*) FROM message_demandes WHERE pour_id IS NOT NULL";
+    assert_eq!(compter(&app, recues).await, 0);
+}
+
+/// Éteint tant qu'on n'a pas dit oui ; la question se pose une fois.
+#[tokio::test]
+async fn recevoir_des_demandes_se_choisit() {
+    let app = sans_reponse(personnels().await, 0).await;
+    let mut caro = navigateur(&app, CARO).await;
+    let page = caro.get("/messages").await.body;
+    assert!(page.contains("Oui, par mon @nom") && page.contains("Non, seulement mes espaces"));
+    // Accepter sans répondre : la question revient dans Messages.
+    accepter(&mut caro).await;
+    let vue = liste(&mut caro).await;
+    assert_eq!(vue["requests"]["enabled"], false);
+    assert!(vue["requests"]["question"].is_object());
+    let reglage = format!("{API}/settings");
+    let r = caro
+        .json(Method::PUT, &reglage, &json!({ "requests": true }))
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    let vue = liste(&mut caro).await;
+    assert_eq!(vue["requests"]["enabled"], true);
+    assert!(vue["requests"]["question"].is_null());
+    let reglages = corps(&caro.get(&reglage).await);
+    assert_eq!(reglages["requests"], true);
+    assert_eq!(reglages["read_receipts"], true, "inchangé");
+    caro.post("/settings/profil/messages-demandes", &[]).await;
+    assert_eq!(liste(&mut caro).await["requests"]["enabled"], false);
+    // La réponse donnée sur la page d'accord compte aussi.
+    let mut bob = navigateur(&app, BOB).await;
+    let form = [("version", VERSION), ("demandes", "oui")];
+    bob.post("/messages/accord", &form).await;
+    let vue = liste(&mut bob).await;
+    assert_eq!(vue["requests"]["enabled"], true);
+    assert!(vue["requests"]["question"].is_null());
+}
+
+/// Signaler et bloquer depuis la demande, sans l'accepter ; l'inverse, non.
+#[tokio::test]
+async fn une_demande_se_signale_et_se_bloque() {
+    let app = sans_espace().await;
+    let mut bob = navigateur(&app, BOB).await;
+    let mut caro = navigateur(&app, CARO).await;
+    let (id_bob, id_caro) = (app.user_id(BOB).await, app.user_id(CARO).await);
+    let profil = format!("/signaler/profil/{id_bob}");
+    assert_eq!(caro.get(&profil).await.status, StatusCode::NOT_FOUND);
+    demander(&mut bob, "@caro.test").await;
+    assert_eq!(caro.get(&profil).await.status, StatusCode::OK);
+    caro.post(&profil, &[("motif", "harcelement")]).await;
+    assert_eq!(compter(&app, "SELECT count(*) FROM signalements").await, 1);
+    let r = bob.get(&format!("/signaler/profil/{id_caro}")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    caro.post(&format!("/bloquer/{id_bob}"), &[]).await;
+    let vue = liste(&mut caro).await;
+    assert_eq!(vue["requests"]["received"], json!([]));
+    assert_eq!(vue["unread"], 0);
 }

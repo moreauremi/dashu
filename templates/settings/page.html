@@ -138,6 +138,13 @@
         <p class="hint" id="lus-aide">Décoché, tu ne vois plus non plus si les autres ont lu les tiens. Si tu recoches, les autres voient aussi ce que tu as lu entre-temps.</p>
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
+      {% if let Some(recevoir) = messages_demandes %}
+      <form method="post" action="/settings/profil/messages-demandes" class="stack">
+        <label class="check-row"><input type="checkbox" name="demandes" value="1" aria-describedby="demandes-aide"{% if recevoir %} checked{% endif %}><span>Recevoir des demandes par @nom</span></label>
+        <p class="hint" id="demandes-aide">{{ crate::messagerie::demandes::AIDE }}{% if !trouvable %} Coche aussi « Me trouver par mon nom d'utilisateur » : sans cette case, aucune demande n'arrive.{% endif %}</p>
+        <div><button class="btn" type="submit">Enregistrer</button></div>
+      </form>
+      {% endif %}
       <form method="post" action="/messages/retrait" class="stack" hx-confirm="Fermer Messages ? Tu quittes tes groupes.">
         <p class="hint">{{ crate::messagerie::accord::RETRAIT }}</p>
         <div><button class="btn" type="submit">Fermer Messages</button></div>
@@ -147,11 +154,6 @@
         <p class="hint">Tu as choisi de ne pas ouvrir Messages : personne ne peut t'écrire ni t'y trouver.</p>
         <div><a class="btn" href="/messages">Ouvrir Messages…</a></div>
       </div>
-      {% else if messages.seul() %}
-      <form method="post" action="/messages/retrait" class="stack">
-        <p class="hint">Messages s'ouvrira quand tu partageras un espace avec quelqu'un. Tu peux refuser dès maintenant : personne ne pourra t'écrire ni t'y trouver.</p>
-        <div><button class="btn" type="submit">Ne pas ouvrir Messages</button></div>
-      </form>
       {% else %}
       <div class="stack">
         <p class="hint">Messages n'est pas ouvert chez toi. Sa page dit ce que ça change, et te laisse l'ouvrir ou non.</p>

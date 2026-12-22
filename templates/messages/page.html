@@ -31,10 +31,10 @@
   <button class="btn btn-primary" type="button" data-nouveau>{{ crate::assets::icon("plus")|safe }}<span>Nouvelle conversation</span></button>
 </header>
 
-<div class="msg" data-msg data-moi="{{ moi }}" data-conversation="{{ conversation }}" data-reactions="{{ reactions }}" data-liste="{{ liste }}" data-ouverte="{{ ouverte }}">
+<div class="msg" data-msg data-moi="{{ moi }}" data-conversation="{{ conversation }}" data-reactions="{{ reactions }}" data-liste="{{ liste }}" data-demandes="{{ demandes }}" data-ouverte="{{ ouverte }}">
   <section class="msg-liste ios-page" aria-label="Conversations">
     <div data-conversations></div>
-    <div class="empty-state" data-aucune hidden>{{ crate::assets::icon("chat")|safe }}<p>Aucune conversation pour l'instant. {% if ecole %}Écris à quelqu'un de ton école.{% else %}Écris à une personne avec qui tu partages un espace.{% endif %}</p></div>
+    <div class="empty-state" data-aucune hidden>{{ crate::assets::icon("chat")|safe }}<p>Aucune conversation pour l'instant. {% if ecole %}Écris à quelqu'un de ton école.{% else %}Écris à une personne avec qui tu partages un espace, ou envoie une demande avec son @nom.{% endif %}</p></div>
   </section>
 
   {% if conversation == 0 %}
@@ -76,6 +76,10 @@
       <p class="sheet-head"><b id="msg-choisir-t" data-choix-titre>Nouvelle conversation</b><span data-choix-aide>À plusieurs : un groupe, que chacun accepte</span></p>
       <label class="ios-row"><span class="ios-n">Chercher</span><input type="search" name="q" autocomplete="off" spellcheck="false" placeholder="Prénom, nom ou @nom"></label>
       <div class="msg-gens" role="group" aria-label="Personnes" data-gens></div>
+      <div data-demander hidden>
+        <button class="ios-row" type="button" data-demander-envoi><span class="ios-n"></span></button>
+        <p class="hint msg-aide">La personne verra ton nom et ton @nom, rien d'autre.</p>
+      </div>
       <label class="ios-row" data-groupe hidden><span class="ios-n">Nom du groupe</span><input type="text" name="titre" maxlength="60" autocomplete="off" placeholder="Projet web"></label>
       <p class="msg-erreur" role="alert" data-choix-erreur></p>
       <button class="ios-row ios-centre" type="submit">Continuer</button>

@@ -8061,6 +8061,22 @@ ol.setup-hint {
   cursor: pointer;
 }
 
+/* Demandes par @nom : les phrases sous une ligne de la liste. */
+.msg-aide {
+  margin: 0;
+  padding: 4px 16px 12px;
+}
+
+.msg-question {
+  margin-bottom: 16px;
+}
+
+.msg-choix {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
 /* « Quitter le groupe » : ce que deviennent les messages. */
 .msg-feuille > .hint {
   margin: 0;

@@ -380,6 +380,19 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    let demandes = crate::messagerie::demandes::traces(db, user).await?;
+    if !demandes.is_empty() {
+        let mut csv = String::from("\u{feff}sens;personne;date;réponse\r\n");
+        for d in &demandes {
+            let date = time::paris(d.le).format("%Y-%m-%d %H:%M").to_string();
+            let row = [&d.sens, &d.nom, &date, &d.reponse];
+            csv.push_str(&row.map(|v| csv_field(v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("messages-demandes.csv", stamp, csv.as_bytes())
+            .await?;
+    }
+
     // Messagerie : ce que le compte a écrit, jamais ce que les autres ont écrit.
     let messages = crate::messagerie::ecrits(db, user).await?;
     if !messages.is_empty() {
@@ -544,6 +557,7 @@ fn readme(email: &str, now: i64) -> String {
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
          annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
+         messages-demandes.csv  tes demandes par @nom, envoyées et reçues, et ton réglage, s'il y en a\r\n\
          messages-accord.csv  la date de ton accord à Messages, ou de ton refus, si tu as répondu\r\n\
          candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
          minuteur.csv  tes séances du minuteur, si tu en as (même module éteint)\r\n\

@@ -24,6 +24,8 @@
   const ecouter = (cible, quoi, faire) => cible.addEventListener(quoi, faire, { signal: fin.signal });
 
   let liste = JSON.parse(racine.dataset.liste || "[]");
+  /** Demandes par @nom ; `null` pour un compte d'école. */
+  let demandes = JSON.parse(racine.dataset.demandes || "null");
   let conv = racine.dataset.ouverte ? JSON.parse(racine.dataset.ouverte) : null;
 
   /** Un élément ; tout texte passe par `append`, donc jamais lu comme du HTML. */
@@ -186,6 +188,54 @@
     );
   }
 
+  /** Une demande par @nom : qui, et rien d'autre. */
+  function demandeRecue(d) {
+    const repondre = (accept) => async () => {
+      const lu = await tenter(() => api("POST", `/requests/${d.id}/answer`, { accept }));
+      if (lu?.conversation) location.assign(`/messages/${lu.conversation}`);
+      else relireListe();
+    };
+    return el(
+      "li",
+      {},
+      el("div", { class: "ios-row has-avatar" }, avatar(d.from.initials, d.from.color), libelle(`${d.from.name} (@${d.username})`, "voudrait t'écrire")),
+      el(
+        "div",
+        { class: "msg-boutons" },
+        el("button", { class: "btn btn-primary", type: "button", onclick: repondre(true) }, "Accepter"),
+        el("button", { class: "btn", type: "button", onclick: repondre(false) }, "Refuser"),
+        el("a", { class: "btn", href: `/bloquer/${d.from.id}` }, "Bloquer"),
+        el("a", { class: "btn", href: `/signaler/profil/${d.from.id}` }, "Signaler"),
+      ),
+      el("p", { class: "hint msg-aide" }, "Si tu refuses, cette personne n'en est pas prévenue."),
+    );
+  }
+
+  /** Posée une fois : sans réponse, c'est non. */
+  function poser(question) {
+    const repondre = (requests) => async () => {
+      if ((await tenter(() => api("PUT", "/settings", { requests }))) === undefined) return;
+      demandes.question = null;
+      rendreListe();
+    };
+    return el(
+      "section",
+      { class: "card msg-question", "aria-label": question.title },
+      el(
+        "div",
+        { class: "card-body stack" },
+        el("p", {}, el("strong", {}, question.title)),
+        el("p", { class: "hint" }, question.help),
+        el(
+          "div",
+          { class: "msg-boutons" },
+          el("button", { class: "btn", type: "button", onclick: repondre(true) }, question.yes),
+          el("button", { class: "btn", type: "button", onclick: repondre(false) }, question.no),
+        ),
+      ),
+    );
+  }
+
   function rendreListe() {
     const bloc = $("[data-conversations]");
     const invitations = liste.filter((c) => c.state === "invite");
@@ -193,8 +243,23 @@
     const groupe = (titre, lignes) =>
       lignes.length ? [el("h2", { class: "ios-label" }, titre), el("ul", { class: "ios-list", role: "list" }, ...lignes.map(ligneListe))] : [];
     bloc.replaceChildren(...groupe("Invitations", invitations), ...groupe("Conversations", autres));
+    const { received = [], sent = [], question, note } = demandes || {};
+    const titre = (texte) => el("h2", { class: "ios-label" }, texte);
+    if (received.length) {
+      bloc.prepend(titre("Demandes"), el("ul", { class: "ios-list", role: "list" }, ...received.map(demandeRecue)));
+    }
+    if (question) bloc.prepend(poser(question));
+    if (sent.length) {
+      const envoyee = (d) =>
+        el("li", {}, el("div", { class: "ios-row" }, libelle(`@${d.username}`, "Demande envoyée"), el("span", { class: "ios-d" }, el("time", {}, court(d.at)))));
+      bloc.append(
+        titre("Demandes envoyées"),
+        el("ul", { class: "ios-list", role: "list" }, ...sent.map(envoyee)),
+        el("p", { class: "hint msg-aide" }, note),
+      );
+    }
     window.htmx?.process(bloc);
-    $("[data-aucune]").hidden = liste.length > 0;
+    $("[data-aucune]").hidden = liste.length + received.length + sent.length > 0;
   }
 
   function pastille(n) {
@@ -213,6 +278,7 @@
       try {
         const lu = await api("GET", "/conversations");
         liste = lu.conversations;
+        demandes = lu.requests;
         rendreListe();
         pastille(lu.unread);
       } catch {
@@ -352,7 +418,8 @@
     const mien = m.author?.id === moi;
     const nom = m.author?.name || "Compte supprimé";
     if (m.event) {
-      const [lui, toi, suite] = EVENEMENTS[m.event];
+      // À deux, on n'arrive que par une demande acceptée.
+      const [lui, toi, suite] = conv.kind === "groupe" ? EVENEMENTS[m.event] : ["a accepté", "as accepté", " la demande"];
       return el("li", { class: "msg-evenement", id: `m${m.id}` }, mien ? `Tu ${toi}${suite}` : `${nom} ${lui}${suite}`);
     }
     const suite = Boolean(
@@ -795,7 +862,31 @@
     // Les personnes cochées restent en tête, même hors de la recherche.
     const lignes = [...Array.from(coches, ([id, name]) => ({ id, name })), ...gens.filter((p) => !coches.has(p.id))];
     $("[data-gens]").replaceChildren(...(lignes.length ? lignes.map(personne) : [el("p", { class: "sheet-head" }, "Personne à ce nom.")]));
+    proposerDemande();
   }
+
+  /** Un @nom tapé en entier, sans rien dire de son existence : la même ligne
+      pour tous. Comptes personnels seulement (`demandes` non nul). */
+  const ARROBE = /^@[a-z0-9._-]{3,24}$/i;
+  function proposerDemande() {
+    const q = choix.elements.q.value.trim();
+    const montre = Boolean(demandes) && !pourLeGroupe && ARROBE.test(q);
+    $("[data-demander]").hidden = !montre;
+    if (montre) $("[data-demander-envoi] .ios-n").textContent = `Envoyer une demande à ${q}`;
+  }
+  ecouter($("[data-demander-envoi]"), "click", async () => {
+    try {
+      const lu = await api("POST", "/requests", { username: choix.elements.q.value.trim() });
+      if (lu.conversation) {
+        location.assign(`/messages/${lu.conversation}`);
+        return;
+      }
+      $("[data-choisir]").close();
+      relireListe();
+    } catch (e) {
+      $("[data-choix-erreur]").textContent = e.refus ? e.message : "Pas de réseau : réessaie.";
+    }
+  });
 
   async function valider() {
     const users = [...coches.keys()];
@@ -872,6 +963,8 @@
       clearTimeout(ecrivent.get(e.user)?.minuteur);
       ecrivent.set(e.user, { nom: e.name, minuteur: setTimeout(() => finEcrit(e.user), 5000) });
       rendreEcrit();
+    } else if (e.type === "request") {
+      relireListe();
     } else if (e.type === "conversation") {
       if (ici) relireConversation();
       relireListe();

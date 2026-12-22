@@ -207,6 +207,8 @@ struct SettingsPage {
     messages_lus: bool,
     /// Où en est le compte avec Messages (`messagerie::accord`).
     messages: Ouverture,
+    /// Recevoir des demandes par `@nom` ; `None` : compte d'école.
+    messages_demandes: Option<bool>,
     /// Messagerie éteinte pour tout le serveur : « Messages, bientôt » dans la barre.
     messages_bientot: bool,
     profile_max: usize,
@@ -394,6 +396,7 @@ async fn render(
         annuaire_photo: false,
         messages_lus: true,
         messages: Ouverture::Absente,
+        messages_demandes: None,
         messages_bientot: !state.config.messagerie,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
@@ -442,6 +445,10 @@ async fn render(
             page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
             page.messages_lus = crate::messagerie::lus_montres(&state.db, ctx.user.id).await?;
             page.messages = crate::messagerie::accord::ouverture(state, ctx.user.id).await?;
+            if ctx.user.organisation_id.is_none() {
+                let recevoir = crate::messagerie::demandes::recevoir(&state.db, ctx.user.id);
+                page.messages_demandes = Some(recevoir.await? == Some(true));
+            }
         }
         "apparence" | BARRE => {
             let current: Vec<_> = tabbar::selected(ctx.user.mobile_tabs.as_deref())

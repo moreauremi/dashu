@@ -8,7 +8,7 @@ use axum::extract::{FromRequestParts, Path, Query, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Extension, Json};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{ApiError, ApiResult, ApiUser};
@@ -16,6 +16,7 @@ use crate::AppState;
 use crate::appli::Identite;
 use crate::auth::session::Ctx;
 use crate::messagerie::accord::{self, Ouverture};
+use crate::messagerie::demandes;
 use crate::messagerie::live::{self, Preuve};
 use crate::messagerie::{self, Conversation, Message, Personne};
 use crate::web::AppError;
@@ -74,7 +75,7 @@ pub(crate) async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiRe
     let unread = if ouverture.refusee() {
         0
     } else {
-        messagerie::non_lus(&state.db, qui.id()).await?
+        messagerie::non_lus(&state, qui.id()).await?
     };
     if matches!(ouverture, Ouverture::AAccepter(_) | Ouverture::Retiree(_)) {
         let conditions = accord::conditions(&state, ouverture);
@@ -83,15 +84,49 @@ pub(crate) async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiRe
         ));
     }
     let conversations = messagerie::lister(&state, qui.id()).await?;
+    let demandes = demandes::lister(&state, qui.id()).await?;
     Ok(Json(
-        json!({ "conversations": conversations, "unread": unread }),
+        json!({ "conversations": conversations, "unread": unread, "requests": demandes }),
     ))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Request {
+    username: String,
+}
+
+/// `POST /requests` `{"username"}` : demande à écrire à ce `@nom`. Toujours
+/// `{"conversation": null}`, que la demande arrive ou non ; un numéro si on
+/// pouvait déjà lui écrire.
+pub(crate) async fn request<Q: Qui>(
+    qui: Q,
+    State(state): State<AppState>,
+    corps: Corps<Request>,
+) -> ApiResult<Json<Value>> {
+    let Json(corps) = corps?;
+    let conversation = demandes::demander(&state, qui.id(), &corps.username).await?;
+    Ok(Json(json!({ "conversation": conversation })))
+}
+
+/// `POST /requests/{id}/answer` `{"accept"}` : la conversation ouverte, ou `null`
+/// après un refus.
+pub(crate) async fn answer_request<Q: Qui>(
+    qui: Q,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    corps: Corps<Answer>,
+) -> ApiResult<Json<Value>> {
+    let Json(corps) = corps?;
+    let conversation = demandes::repondre(&state, qui.id(), id, corps.accept).await?;
+    Ok(Json(json!({ "conversation": conversation })))
 }
 
 #[derive(Deserialize)]
 pub(crate) struct Agreement {
     /// La version lue.
     version: String,
+    /// La réponse à la question des demandes par `@nom`, facultative.
+    requests: Option<bool>,
 }
 
 /// `PUT /agreement` : j'accepte ces conditions. 409 si elles ont changé depuis.
@@ -107,6 +142,9 @@ pub(crate) async fn agree<Q: Qui>(
             AppError::BadRequest(message) => ApiError::new(StatusCode::CONFLICT, message),
             autre => autre.into(),
         })?;
+    if let Some(oui) = corps.requests {
+        demandes::regler(&state, qui.id(), oui).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -155,21 +193,29 @@ pub(crate) async fn people<Q: Qui>(
     ))
 }
 
-#[derive(Serialize, Deserialize)]
+/// Un champ absent ne change rien.
+#[derive(Deserialize)]
 pub(crate) struct Settings {
     /// « Lu », coupé dans les deux sens : le compte ne le montre plus et ne
     /// voit plus celui des autres.
-    read_receipts: bool,
+    read_receipts: Option<bool>,
+    /// Recevoir des demandes par `@nom` (comptes personnels).
+    requests: Option<bool>,
 }
 
 pub(crate) async fn settings<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
 ) -> ApiResult<Json<Value>> {
-    messagerie::moi(&state, qui.id()).await?;
+    // Compte d'école : pas de demandes, donc pas de réglage.
+    let requests = match messagerie::moi(&state, qui.id()).await? {
+        Some(_) => None,
+        None => Some(demandes::recevoir(&state.db, qui.id()).await? == Some(true)),
+    };
     let (accepted_at, ..) = accord::trace(&state.db, qui.id()).await?;
     Ok(Json(json!({
         "read_receipts": messagerie::lus_montres(&state.db, qui.id()).await?,
+        "requests": requests,
         "agreement": { "accepted_at": accepted_at, "withdraw": accord::RETRAIT },
     })))
 }
@@ -180,7 +226,14 @@ pub(crate) async fn set_settings<Q: Qui>(
     corps: Corps<Settings>,
 ) -> ApiResult<StatusCode> {
     let Json(corps) = corps?;
-    messagerie::regler_lus(&state, qui.id(), corps.read_receipts).await?;
+    messagerie::moi(&state, qui.id()).await?;
+    // Ce qui peut être refusé d'abord : une demande refusée ne change rien.
+    if let Some(oui) = corps.requests {
+        demandes::regler(&state, qui.id(), oui).await?;
+    }
+    if let Some(oui) = corps.read_receipts {
+        messagerie::regler_lus(&state, qui.id(), oui).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -247,11 +247,11 @@ async fn eteinte_rien_ne_se_voit_ni_ne_repond() {
 }
 
 #[tokio::test]
-async fn hors_d_une_ecole_404_sur_le_site_et_par_l_api() {
+async fn un_compte_personnel_a_messages_mais_pas_par_l_api_v1() {
     let app = ecoles().await;
     let mut alice = app.logged_in(ALICE).await;
-    assert_eq!(alice.get("/messages").await.status, StatusCode::NOT_FOUND);
-    assert!(!alice.get("/plus").await.body.contains("href=\"/messages\""));
+    assert_eq!(alice.get("/messages").await.status, StatusCode::OK);
+    assert!(alice.get("/plus").await.body.contains("href=\"/messages\""));
     let (statut, _) = app
         .api(
             Method::GET,

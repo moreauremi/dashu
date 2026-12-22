@@ -1271,6 +1271,8 @@ SPEC : « Messagerie ». Migration 0070, `src/messagerie/`, `src/api/messagerie.
 - [ ] Avant d'allumer : avenant de l'école, information des comptes 15 jours avant, CGU et Confidentialité.
 - [x] Comptes personnels, ouverture école par école, accord de chacun : code et tests écrits (migration 0073, `tests/integration/messagerie_perso.rs`).
 - [ ] Ce lot : compilation, clippy et suite de tests.
+- [x] Demandes par `@nom` : code et tests écrits (migration 0078, `src/messagerie/demandes.rs`).
+- [ ] Demandes : compilation, clippy, suite de tests, essai sur un vrai iPhone.
 
 ## Annonces : avancement (22 décembre 2026)
 

@@ -13,7 +13,10 @@ use axum::http::StatusCode;
 pub(crate) fn read_zip(bytes: &[u8]) -> Option<HashMap<String, Vec<u8>>> {
     let dir = std::env::temp_dir().join(format!("dashu-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join(format!("archive-{}.zip", bytes.len()));
+    // Un fichier par appel : deux tests en parallèle ont parfois la même taille.
+    static APPELS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let appel = APPELS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = dir.join(format!("archive-{appel}.zip"));
     std::fs::write(&path, bytes).unwrap();
     let script = r#"
 import json, sys, zipfile, base64

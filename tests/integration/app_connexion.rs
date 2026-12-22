@@ -406,6 +406,8 @@ const PORTE: &[(&str, &[Method])] = &[
     ("/messaging/messages/{id}", &[Method::PATCH, Method::DELETE]),
     ("/messaging/messages/{id}/reaction", &[Method::PUT]),
     ("/messaging/people", &[Method::GET]),
+    ("/messaging/requests", &[Method::POST]),
+    ("/messaging/requests/{id}/answer", &[Method::POST]),
     ("/messaging/settings", &[Method::GET, Method::PUT]),
     ("/settings/modules/{id}", &[Method::PUT]),
     ("/revisions/decks", &[Method::GET, Method::POST]),

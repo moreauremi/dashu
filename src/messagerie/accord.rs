@@ -19,7 +19,7 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use super::{CONTACT, INVITATION_VISIBLE, refus, sortir};
+use super::{demandes, refus, sortir};
 use crate::AppState;
 use crate::auth::session::{Ctx, Shell};
 use crate::time;
@@ -50,9 +50,6 @@ fn pour_tous(state: &AppState) -> bool {
 pub enum Ouverture {
     /// Éteinte, ou école qui ne l'a pas ouverte.
     Absente,
-    /// Compte personnel sans personne avec qui partager un espace, ni
-    /// conversation : rien ne se montre, mais il peut refuser d'avance.
-    Seul { refuse: bool },
     /// À proposer : le compte n'a pas encore répondu (son école, ou `None`).
     AAccepter(Option<i64>),
     /// Le compte a refusé, ou retiré son accord.
@@ -64,7 +61,7 @@ pub enum Ouverture {
 impl Ouverture {
     /// A refusé, ou retiré son accord (page des réglages).
     pub fn refusee(&self) -> bool {
-        matches!(self, Self::Retiree(_) | Self::Seul { refuse: true })
+        matches!(self, Self::Retiree(_))
     }
 
     pub fn ouverte(&self) -> bool {
@@ -74,44 +71,29 @@ impl Ouverture {
     pub fn absente(&self) -> bool {
         *self == Self::Absente
     }
-
-    pub fn seul(&self) -> bool {
-        matches!(self, Self::Seul { .. })
-    }
 }
 
-/// La messagerie existe dans une école qui l'a ouverte ; pour un compte
-/// personnel, s'il partage un espace avec quelqu'un ou a déjà une conversation.
-/// Ne dépend jamais de l'accord des autres : ce serait le dire.
+/// La messagerie existe dans une école qui l'a ouverte, et pour tout compte
+/// personnel : il peut toujours envoyer une demande (`demandes`).
 pub async fn ouverture(state: &AppState, user: i64) -> sqlx::Result<Ouverture> {
     if !state.config.messagerie {
         return Ok(Ouverture::Absente);
     }
-    let ligne: Option<(Option<i64>, bool, bool, bool)> = sqlx::query_as(&format!(
+    let ligne: Option<(Option<i64>, bool, bool)> = sqlx::query_as(
         "SELECT u.organisation_id, u.messages_accord_le IS NOT NULL,
-                u.messages_retrait_le IS NOT NULL,
-                CASE WHEN u.organisation_id IS NOT NULL
-                THEN EXISTS (SELECT 1 FROM organisations o
-                              WHERE o.id = u.organisation_id AND o.closed_at IS NULL
-                                AND o.messagerie_ouverte = 1)
-                ELSE EXISTS (SELECT 1 FROM conversation_membres m
-                              WHERE m.user_id = ?1 AND {INVITATION_VISIBLE})
-                  OR EXISTS (SELECT 1 FROM users u
-                              WHERE u.id IN (SELECT b.user_id FROM space_access a
-                                               JOIN space_access b ON b.space_id = a.space_id
-                                              WHERE a.user_id = ?1)
-                                AND {CONTACT}) END
-           FROM users u WHERE u.id = ?1 AND u.suspended_at IS NULL"
-    ))
+                u.messages_retrait_le IS NOT NULL
+           FROM users u LEFT JOIN organisations o ON o.id = u.organisation_id
+          WHERE u.id = ? AND u.suspended_at IS NULL
+            AND (u.organisation_id IS NULL OR (o.closed_at IS NULL AND o.messagerie_ouverte = 1))",
+    )
     .bind(user)
     .fetch_optional(&state.db)
     .await?;
     Ok(match ligne {
-        None | Some((Some(_), _, _, false)) => Ouverture::Absente,
-        Some((None, _, refuse, false)) => Ouverture::Seul { refuse },
-        Some((ecole, _, true, true)) => Ouverture::Retiree(ecole),
-        Some((ecole, false, false, true)) => Ouverture::AAccepter(ecole),
-        Some((ecole, true, false, true)) => Ouverture::Ouverte(ecole),
+        None => Ouverture::Absente,
+        Some((ecole, _, true)) => Ouverture::Retiree(ecole),
+        Some((ecole, false, false)) => Ouverture::AAccepter(ecole),
+        Some((ecole, true, false)) => Ouverture::Ouverte(ecole),
     })
 }
 
@@ -146,6 +128,9 @@ pub struct Conditions {
     /// Le bouton du refus ; `None` : déjà refusé.
     #[serde(rename = "decline")]
     pub refuser: Option<&'static str>,
+    /// La question des demandes par `@nom`, facultative ; `None` à l'école.
+    #[serde(rename = "requests")]
+    pub question: Option<demandes::Question>,
 }
 
 /// Textes d'Antoine Rousseau (23 décembre 2026).
@@ -176,6 +161,9 @@ pub fn conditions(state: &AppState, ouverture: Ouverture) -> Conditions {
     ]
     .map(String::from)
     .into();
+    if !ecole {
+        textes.extend(["Quelqu'un qui connaît ton @nom exact peut demander à t'écrire, seulement si tu l'as permis dans Réglages › Compte. Tu acceptes ou non chaque demande.".to_string()]);
+    }
     if pour_tous {
         textes.extend(["Si tu choisis de ne pas ouvrir Messages, personne ne peut t'écrire ni t'y trouver. Tu peux changer d'avis à tout moment dans Réglages › Compte.".to_string()]);
     } else {
@@ -198,6 +186,7 @@ pub fn conditions(state: &AppState, ouverture: Ouverture) -> Conditions {
             "J'accepte dès maintenant"
         },
         refuser: (!ouverture.refusee()).then_some("Ne pas ouvrir Messages"),
+        question: (!ecole).then_some(demandes::QUESTION),
     }
 }
 
@@ -223,8 +212,8 @@ pub async fn accepter(state: &AppState, user: i64, version: &str) -> AppResult<(
     Ok(())
 }
 
-/// Refuse, ou retire son accord (voir l'en-tête). Un compte personnel peut
-/// refuser d'avance, avant de partager un espace. Se relance sans risque.
+/// Refuse, ou retire son accord (voir l'en-tête). Se
+/// relance sans risque.
 pub async fn retirer(state: &AppState, user: i64) -> AppResult<()> {
     if ouverture(state, user).await? == Ouverture::Absente {
         return Err(AppError::NotFound);
@@ -302,6 +291,8 @@ pub(super) async fn page(ctx: Ctx, state: &AppState, ouverture: Ouverture) -> Ap
 pub struct AccordForm {
     #[serde(default)]
     version: String,
+    /// `oui` ou `non` : la réponse à [`demandes::QUESTION`], facultative.
+    demandes: Option<String>,
 }
 
 /// `POST /messages/accord`
@@ -311,11 +302,8 @@ pub async fn accepter_envoi(
     axum::Form(form): axum::Form<AccordForm>,
 ) -> AppResult<Response> {
     accepter(&state, ctx.user.id, &form.version).await?;
-    // Personne à qui écrire : Messages n'a pas encore de page.
-    if ouverture(&state, ctx.user.id).await?.seul() {
-        ctx.flash_ok("C'est noté : Messages s'ouvrira quand tu partageras un espace.")
-            .await?;
-        return Ok(see_other("/settings/compte"));
+    if let Some(oui) = form.demandes {
+        demandes::regler(&state, ctx.user.id, oui == "oui").await?;
     }
     Ok(see_other("/messages"))
 }

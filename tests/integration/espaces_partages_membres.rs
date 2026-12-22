@@ -1,8 +1,8 @@
 //! Espaces partagés : invitations, membres, départ (SPEC, « Espaces
 //! partagés »). Les droits du propriétaire sont vérifiés par le serveur.
 
-use crate::common::{ALICE, BOB, Client, TestApp};
-use axum::http::StatusCode;
+use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp};
+use axum::http::{Method, StatusCode};
 
 /// Nombre de lignes renvoyées par une requête SQL à un seul entier.
 async fn scalar(app: &TestApp, sql: &str) -> i64 {
@@ -545,4 +545,51 @@ async fn le_transfert_n_accepte_que_les_espaces_du_proprietaire() {
         .await,
         1
     );
+}
+
+/// Tant que la personne invitée n'a pas accepté, le propriétaire ne voit que son
+/// `@nom`, sur la page comme par l'API.
+#[tokio::test]
+async fn une_invitation_en_attente_ne_montre_que_le_nom_d_utilisateur() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    sqlx::query(
+        "UPDATE users SET first_name = 'Prénomcaché', last_name = 'Nomcaché', username = 'bob.test'
+          WHERE email = ?",
+    )
+    .bind(BOB)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    let space = app.space_id(ALICE, "ecole").await;
+    let url = format!("/settings/spaces/{space}/members");
+    alice
+        .post(
+            &format!("/settings/spaces/{space}/invitations"),
+            &[("membre", "@bob.test")],
+        )
+        .await;
+    let vues = async |alice: &mut Client| {
+        let page = alice.get(&url).await.body;
+        let (_, api) = app
+            .api(
+                Method::GET,
+                "/api/v1/spaces/ecole/members",
+                None,
+                Some(API_TOKEN),
+            )
+            .await;
+        [page, api.to_string()]
+    };
+    for vue in vues(&mut alice).await {
+        assert!(vue.contains("@bob.test"), "{vue}");
+        assert!(!vue.contains("caché"), "{vue}");
+    }
+    let inv = invitation_of(&app, BOB).await;
+    bob.post(&format!("/settings/invitations/{inv}/accept"), &[])
+        .await;
+    for vue in vues(&mut alice).await {
+        assert!(vue.contains("Prénomcaché Nomcaché"), "{vue}");
+    }
 }

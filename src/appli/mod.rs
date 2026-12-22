@@ -264,6 +264,11 @@ pub fn router(state: &AppState) -> Router<AppState> {
             put(messagerie::react::<ApiUser>),
         )
         .route("/messaging/people", get(messagerie::people::<ApiUser>))
+        .route("/messaging/requests", post(messagerie::request::<ApiUser>))
+        .route(
+            "/messaging/requests/{id}/answer",
+            post(messagerie::answer_request::<ApiUser>),
+        )
         .route(
             "/messaging/settings",
             get(messagerie::settings::<ApiUser>).put(messagerie::set_settings::<ApiUser>),

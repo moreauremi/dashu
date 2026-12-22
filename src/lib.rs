@@ -962,6 +962,10 @@ pub fn build_router(state: AppState) -> Router {
             post(annonces::envoyer),
         )
         .route(
+            "/settings/profil/messages-demandes",
+            post(messagerie::demandes::enregistrer),
+        )
+        .route(
             "/settings/profil/messages-lus",
             post(messagerie::enregistrer_lus),
         )
