@@ -120,6 +120,16 @@ try {
       assert.ok(r.pa[1] <= 390.5, `${chemin} : pastille entière ${r.pa}`);
       assert.ok(r.h[1] <= r.pa[0] + 0.5, `${chemin} : titre ${r.h} sous la pastille ${r.pa}`);
     }
+    // Rien de coupé : titre et sous-titre entiers, actions dans l'écran (une page qui défile en largeur les cacherait sans dépasser).
+    const coupes = await p.locator(".mnav-t h1, .mnav-t span").evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent));
+    assert.deepEqual(coupes, [], `${chemin} : titre coupé`);
+    const dehors = await p.locator(".ios-keep .btn").evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().right > 390).map((e) => e.textContent.trim()));
+    assert.deepEqual(dehors, [], `${chemin} : action hors de l'écran`);
+    // Un seul habit : cartes et champs comme dans Réglages, cases en interrupteurs.
+    const bruts = await p.locator("main .card-body, main .field > textarea, main .field > input[type=number], main .check-row > [type=checkbox]").evaluateAll((l) =>
+      l.filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).borderTopLeftRadius) < (e.matches(".card-body") ? 25 : 8)).map((e) => e.name || e.className));
+    assert.deepEqual(bruts, [], `${chemin} : habit du navigateur ou du bureau`);
+    assert.equal(await visible(p, "main a[href='/memoire/vault.zip'] >> visible=true"), chemin === "/memoire", `${chemin} : « Télécharger le vault » seulement sous la liste`);
     const petits = await p.locator("main input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), main select, main textarea")
       .evaluateAll((l) => l.filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.name || e.id || e.type));
     assert.deepEqual(petits, [], `${chemin} : champs à 16 px au moins`);

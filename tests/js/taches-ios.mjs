@@ -185,6 +185,19 @@ try {
   await p.tap("#sheet-tache button[type=submit]");
   await p.waitForSelector(".board-card:has-text('Appeler la banque')");
 
+  // ---- « < » d'une tâche ouverte depuis « Fait » y revient, sans nouvelle entrée d'historique
+  await p.tap(".board-tabs a >> nth=2");
+  await p.waitForFunction(() => /colonne=done/.test(location.search));
+  await p.locator(".board-card-title >> visible=true").first().tap();
+  await p.waitForSelector(".task-detail");
+  const entrees = await p.evaluate(() => history.length);
+  await p.tap(".mnav [data-retour]");
+  await p.waitForFunction(() => /colonne=done/.test(location.search), null, { timeout: 5000 });
+  await p.waitForSelector(".board-tabs");
+  assert.equal(await p.evaluate(() => history.length), entrees, "« < » est un vrai retour");
+  await p.tap(".board-tabs a >> nth=0");
+  await p.waitForSelector(".board-card:has-text('Appeler la banque') >> visible=true");
+
   // ---- Une tâche ouverte : « Détails », OK enregistre
   await p.tap(".board-card:has-text('Appeler la banque') .board-card-title");
   await p.waitForSelector(".task-detail");

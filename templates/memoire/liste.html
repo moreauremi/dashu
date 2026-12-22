@@ -68,4 +68,6 @@
   </form>
   {% endif %}
 </div>
+{#- Téléphone : le téléchargement est ici, en bas de la liste ; sur ordinateur, dans l'en-tête (_tete.html). -#}
+<a class="btn ios-seul mem-vault" href="/memoire/vault.zip" download hx-boost="false">{{ crate::assets::icon("download")|safe }}<span>Télécharger le vault</span></a>
 {% endblock %}

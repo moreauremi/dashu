@@ -8,7 +8,7 @@
 <div class="cal-page" data-vue="{% if is_month %}mois{% else if is_week %}semaine{% else %}jour{% endif %}" data-day-href="{{ day_href }}">
 <div class="ios-head">
   {#- data-sc d'office, sans sentinelle : la pastille d'espace reste un rond, le titre en deux lignes a sa place. -#}
-  <header class="mnav" data-sc>
+  <header class="mnav" data-sc data-rond>
     <div class="mnav-l"><a class="gbtn glass" href="{{ toggle_href }}" aria-label="{% if is_month %}Voir le jour{% else %}Voir le mois{% endif %}">{% if is_month %}{{ crate::assets::icon("clock")|safe }}{% else %}{{ crate::assets::icon("calendar")|safe }}{% endif %}</a></div>
     <div class="mnav-t" data-fixe><h1>{{ title_main }}</h1><span>{{ title_sub }}</span></div>
     <div class="mnav-r">{% include "_pastille_espace.html" %}</div>

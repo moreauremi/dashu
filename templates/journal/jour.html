@@ -12,7 +12,7 @@
 <header class="page-head ios-keep">
   <div>
     <h1>{% if aujourdhui %}Aujourd'hui{% else %}Journal{% endif %}</h1>
-    <p class="hint">{{ titre }}</p>
+    <p class="hint ios-masque">{{ titre }}</p>
   </div>
   <nav class="btn-group" aria-label="Changer de jour">
     {% if let Some(href) = precedent %}<a class="btn" href="{{ href }}" aria-label="Jour précédent">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}

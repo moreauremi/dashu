@@ -12326,34 +12326,35 @@ html {
     stroke-width: 2.6;
   }
 
-  .settings .card {
+  /* Ces règles servent à toute page à en-tête de verre (_ios_en_tete.html), pas seulement aux Réglages ; `:where` garde le poids de `.settings`. */
+  :is(.settings, :where(.main:has(> .ios-head))) .card {
     border: 0;
     border-radius: 0;
     background: none;
     box-shadow: none;
   }
 
-  .settings .card-head {
+  :is(.settings, :where(.main:has(> .ios-head))) .card-head {
     padding: 0 4px 10px;
     border: 0;
     background: none;
   }
 
-  .settings .card-head h2 {
+  :is(.settings, :where(.main:has(> .ios-head))) .card-head h2 {
     color: var(--text);
     font: 700 1.2em/1.25 var(--font-sys);
     letter-spacing: 0;
     text-transform: none;
   }
 
-  .settings .card-body {
+  :is(.settings, :where(.main:has(> .ios-head))) .card-body {
     border-radius: 25px;
     background: var(--group);
     font: var(--f-body);
   }
 
   /* Segmenté : celui des colonnes de Tâches (lot 2), la pastille est le bouton choisi. */
-  .settings .segmented {
+  :is(.settings, :where(.main:has(> .ios-head))) .segmented {
     display: flex;
     gap: 0;
     padding: 3px;
@@ -12361,11 +12362,11 @@ html {
     background: light-dark(rgb(60 60 67 / 0.09), rgb(255 255 255 / 0.11));
   }
 
-  .settings .segmented + .segmented {
+  :is(.settings, :where(.main:has(> .ios-head))) .segmented + .segmented {
     margin-top: 12px;
   }
 
-  .settings .segmented > button {
+  :is(.settings, :where(.main:has(> .ios-head))) .segmented > :is(button, a) {
     flex: 1;
     justify-content: center;
     gap: 6px;
@@ -12376,14 +12377,14 @@ html {
     font: 500 14px/20px var(--font-sys);
   }
 
-  .settings .segmented > [aria-pressed="true"] {
+  :is(.settings, :where(.main:has(> .ios-head))) .segmented > :is([aria-pressed="true"], [aria-current]) {
     background: light-dark(#ffffff, #48484a);
     box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
     font-weight: 600;
   }
 
   /* Interrupteurs : la case reste une vraie case, à droite de son libellé. */
-  .settings .check-row {
+  :is(.settings, :where(.main:has(> .ios-head))) .check-row:has(> [type="checkbox"]) {
     flex-direction: row-reverse;
     justify-content: space-between;
     gap: 14px;
@@ -12391,8 +12392,8 @@ html {
     font: var(--f-body);
   }
 
-  .settings .check-row input,
-  .settings .switch {
+  :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"],
+  :is(.settings, :where(.main:has(> .ios-head))) .switch {
     position: relative;
     flex: none;
     width: 51px;
@@ -12406,8 +12407,8 @@ html {
     transition: background-color 200ms;
   }
 
-  .settings .check-row input::after,
-  .settings .switch::after {
+  :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]::after,
+  :is(.settings, :where(.main:has(> .ios-head))) .switch::after {
     content: "";
     position: absolute;
     top: 2px;
@@ -12420,44 +12421,44 @@ html {
     transition: translate 200ms var(--ease);
   }
 
-  .settings .check-row input:checked,
-  .settings .switch:checked {
+  :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:checked,
+  :is(.settings, :where(.main:has(> .ios-head))) .switch:checked {
     background: var(--accent);
   }
 
-  .settings .check-row input:checked::after,
-  .settings .switch:checked::after {
+  :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:checked::after,
+  :is(.settings, :where(.main:has(> .ios-head))) .switch:checked::after {
     translate: 20px 0;
     background: light-dark(#ffffff, var(--on-accent));
   }
 
-  .settings .check-row input:focus-visible {
+  :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
   @media (forced-colors: active) {
-    .settings .check-row input,
-    .settings .switch {
+    :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"],
+    :is(.settings, :where(.main:has(> .ios-head))) .switch {
       border: 1px solid ButtonText;
     }
 
-    .settings .check-row input:checked,
-    .settings .switch:checked {
+    :is(.settings, :where(.main:has(> .ios-head))) .check-row > [type="checkbox"]:checked,
+    :is(.settings, :where(.main:has(> .ios-head))) .switch:checked {
       forced-color-adjust: none;
       background: Highlight;
     }
   }
 
-  .settings .hint,
-  .settings .field-label,
-  .settings .muted {
+  :is(.settings, :where(.main:has(> .ios-head))) .hint,
+  :is(.settings, :where(.main:has(> .ios-head))) .field-label,
+  :is(.settings, :where(.main:has(> .ios-head))) .muted {
     font: var(--f-sub);
     letter-spacing: 0;
     text-transform: none;
   }
 
-  .settings .btn {
+  :is(.settings, :where(.main:has(> .ios-head))) .btn {
     max-width: 100%;
     height: auto;
     min-height: 44px;
@@ -12469,7 +12470,7 @@ html {
     white-space: normal;
   }
 
-  .settings .btn-primary {
+  :is(.settings, :where(.main:has(> .ios-head))) .btn-primary {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
@@ -13257,20 +13258,21 @@ html {
 
   .ios-keep h1,
   .ios-keep .crumbs,
-  .ios-keep .back-link,
-  .ios-keep > div:has(> h1) {
+  .ios-keep .back-link {
     display: none;
   }
 
-  .ios-keep > .btn,
+  /* Sous le titre du bureau : client et date d'un audit, dossier des clients. */
+  .ios-keep p {
+    margin: 0 4px 12px;
+    font: var(--f-sub);
+  }
+
   .ios-keep .toolbar,
   .ios-keep .btn-group {
     display: flex;
-    flex-flow: row nowrap;
+    flex-flow: row wrap;
     gap: 8px;
-    max-width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
   }
 
   .ios-keep .btn {
@@ -13311,7 +13313,7 @@ html {
   }
 
   .ios-head + .legal {
-    padding-top: 84px;
+    padding-top: 68px;
   }
 
   /* Champs de saisie des pages sans habillage propre : 16 px au moins (sinon Safari zoome à la saisie). */
@@ -13319,9 +13321,61 @@ html {
     font-size: 16px;
   }
 
+  /* Zones de texte et nombres : l'habillage des autres champs (sur ordinateur aussi, ils sont ceux du navigateur). */
+  .field > :is(textarea:not([class]), input[type="number"]) {
+    width: 100%;
+    min-height: var(--control);
+    padding: 10px 12px;
+    border: 1px solid var(--field-border);
+    border-radius: var(--radius);
+    background: var(--field);
+  }
+
+  .field > textarea:not([class]):focus-visible {
+    border-color: var(--accent);
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .check-row > [type="radio"] {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .day-choices .check-row {
+    min-height: 44px;
+    gap: 12px;
+    font: var(--f-body);
+  }
+
+  /* Les listes et les blocs qui ne sont pas des .card prennent leur habit ; les cartes se séparent. */
+  .main:has(> .ios-head) :is(.module-card, .note-list, .client-list, .mem-note) {
+    border: 0;
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  .main:has(> .ios-head) > :is(.card, .hint) + .card,
+  .mem-vault {
+    margin-top: 28px;
+  }
+
+  .main:has(> .ios-head) > .hint {
+    margin-inline: 4px;
+    font: var(--f-sub);
+  }
+
+  /* Journal : « Enregistrer » reste à sa place, sinon il se colle sous la barre d'onglets. */
+  .journal-save {
+    position: static;
+  }
+
   /* Mémoire : les onglets (Notes, Graphe, Historique…) défilent sur une ligne, comme les filtres des Notes. */
-  .mem-tabs {
-    margin-bottom: 12px;
+  .main:has(> .ios-head) .mem-tabs {
+    margin-bottom: 16px;
   }
 
   .mem-banner {

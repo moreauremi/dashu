@@ -1453,7 +1453,11 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (!matchMedia("(max-width: 860px)").matches) return;
       const to = new URL(link.href);
-      if (sansEspace(to.pathname) + to.search !== quittee) return;
+      // Un lien sans paramètres mène aussi à la page quittée si elle en avait (la colonne « Fait », le jour de l'agenda,
+      // une recherche) ; dans la même page (un dossier et son parent), ils comptent.
+      const vers = sansEspace(to.pathname);
+      const meme = !to.search && vers !== sansEspace(location.pathname) ? quittee.split("?")[0] === vers : quittee === vers + to.search;
+      if (!meme) return;
       // En capture : htmx suivrait sinon le lien avant nous.
       event.preventDefault();
       event.stopImmediatePropagation();

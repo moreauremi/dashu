@@ -6,8 +6,8 @@
 {#- Téléphone : en-tête de verre (« < », titre centré) ; le bureau garde son .page-head. -#}
 {% let ios_back_href = "/journal" %}
 {% let ios_back_label = "Retour au journal" %}
-{% let ios_title = titre %}
-{% let ios_sub = "" %}
+{% let ios_title = "Semaine" %}
+{% let ios_sub = titre.trim_start_matches("Semaine ") %}
 {% include "_ios_en_tete.html" %}
 <header class="page-head ios-keep">
   <div>
