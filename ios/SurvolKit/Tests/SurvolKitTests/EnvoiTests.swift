@@ -150,6 +150,29 @@ final class Releves: @unchecked Sendable {
         #expect(await faux.appels.map(\.octets) == [0])
     }
 
+    /// Un serveur sans mémoire des envois finis répond 404 : l'app ne renvoie pas seule un fichier sans doute arrivé.
+    @Test func uneFinSansReponseNeRepartPasSeule() async throws {
+        let faux = FauxEnvoi(taille: 12)
+        await faux.regler(pannes: [.horsLigne, .refus(code: 404, message: "introuvable")])
+        let source = try fichierDe(octets(12))
+        let fin = Releves()
+        await #expect(throws: ErreurEnvoi.peutEtreArrive) {
+            _ = try await Televerseur(serveur: faux, morceau: 20, attentes: vite)
+                .envoyer(envoi(12), depuis: source, ouvert: { _ in }, finPartie: { fin.progres(1) }, progression: { _ in })
+        }
+        #expect(fin.tousLesProgres == [1])
+
+        await faux.regler(inconnu: true)
+        var partie = envoi(12, upload: "u2")
+        partie.fini = true
+        let relance = partie
+        await #expect(throws: ErreurEnvoi.peutEtreArrive) {
+            _ = try await Televerseur(serveur: faux, morceau: 20, attentes: vite)
+                .envoyer(relance, depuis: source, ouvert: { _ in }, progression: { _ in })
+        }
+        #expect(await faux.ouvertures.count == 1, "au lancement suivant, rien ne se rouvre")
+    }
+
     @Test func unEnvoiAbandonneRecommenceDeZero() async throws {
         let contenu = octets(12)
         let faux = FauxEnvoi(taille: 12)

@@ -14,6 +14,8 @@ public struct EnvoiEnAttente: Codable, Sendable, Identifiable, Equatable {
     public var local: String
     /// L'envoi ouvert chez le serveur, une fois ouvert.
     public var upload: String?
+    /// Le dernier morceau est parti : si le serveur ne connaît plus l'envoi, il a sans doute rangé le fichier.
+    public var fini: Bool?
     /// Celui qui l'a choisi : jamais envoyé depuis un autre compte.
     public var compte: Int?
 
@@ -85,6 +87,19 @@ public struct JournalEnvois: Sendable {
     /// Note l'identifiant de l'envoi ouvert chez le serveur.
     public func noterUpload(_ upload: String, pour envoi: EnvoiEnAttente) {
         changer(envoi) { $0[$1].upload = upload }
+    }
+
+    /// Note que le dernier morceau est parti.
+    public func noterFin(pour envoi: EnvoiEnAttente) {
+        changer(envoi) { $0[$1].fini = true }
+    }
+
+    /// La personne a choisi de tout renvoyer.
+    public func recommencer(_ envoi: EnvoiEnAttente) {
+        changer(envoi) { liste, i in
+            liste[i].fini = nil
+            liste[i].upload = nil
+        }
     }
 
     /// Faux si le journal ne se lit pas, ne s'écrit pas, ou n'a plus cette ligne : ce qu'une déconnexion a effacé ne revient pas.

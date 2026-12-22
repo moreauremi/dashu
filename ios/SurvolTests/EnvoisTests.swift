@@ -74,6 +74,49 @@ struct EnvoisTests {
         session.envois.ajouter([try photo()], dans: lieu, stockage: nil)
         try await attendre { ecran.fichiers(de: lieu, tri: .nom).count == avant + 1 }
     }
+
+    /// Dernière réponse perdue, serveur sans mémoire : ni l'app ni son prochain lancement ne renvoient ; « Réessayer », si.
+    @Test func unFichierPeutEtreArriveNeRepartQueSurDemande() async throws {
+        let compteur = Compteur()
+        let transport = FinPerdue(compteur: compteur)
+        let envois = try file(transport)
+        envois.ouvrir(compte: 1)
+        envois.ajouter([try photo()], dans: lieu, stockage: nil)
+        try await attendre { envois.transferts.first?.douteux == true }
+        let apres = try file(transport)
+        apres.ouvrir(compte: 1)
+        try await attendre { apres.transferts.first?.douteux == true }
+        #expect(await compteur.ouvertures == 1)
+        apres.reprendre(try #require(apres.transferts.first))
+        try await attendre { apres.transferts.allSatisfy { $0.etat == .termine } }
+        #expect(await compteur.ouvertures == 2)
+    }
+}
+
+private actor Compteur {
+    private(set) var ouvertures = 0
+    private var perdue = false
+
+    func ouvrir() { ouvertures += 1 }
+
+    /// Vrai la première fois.
+    func perdre() -> Bool {
+        defer { perdue = true }
+        return !perdue
+    }
+}
+
+/// Le serveur reçoit tout, mais sa première réponse à un morceau se perd.
+private struct FinPerdue: Transport {
+    let compteur: Compteur
+    let essai = TransportEssai()
+
+    func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let reponse = try await essai.envoyer(r)
+        if r.httpMethod == "POST", r.url?.path().hasSuffix("/files/uploads") == true { await compteur.ouvrir() }
+        if r.httpMethod == "PUT", await compteur.perdre() { throw URLError(.networkConnectionLost) }
+        return reponse
+    }
 }
 
 /// Donne un jeton, puis refuse tout avec ce code ; `nil` : pas de réseau.

@@ -18,6 +18,8 @@ final class Transfert: Identifiable {
     var envoi: EnvoiEnAttente
     var envoye = 0
     var etat = Etat.attente
+    /// Le fichier est peut-être déjà au serveur : « Réessayer » le renvoie en entier, c'est à la personne d'en décider.
+    var douteux = false
     @ObservationIgnored var tache: Task<Void, Never>?
     nonisolated let id: UUID
 
@@ -148,6 +150,12 @@ final class EnvoisEnCours {
         case .pause, .echec: t.etat = .attente
         case .attente, .enCours, .termine: return
         }
+        if t.douteux {
+            t.douteux = false
+            t.envoi.fini = nil
+            t.envoi.upload = nil
+            journal.recommencer(t.envoi)
+        }
         lancer()
     }
 
@@ -177,6 +185,7 @@ final class EnvoisEnCours {
             let fichier = try await televerseur.envoyer(
                 t.envoi, depuis: journal.fichier(de: t.envoi),
                 ouvert: { id in Task { @MainActor in t.envoi.upload = id; journal.noterUpload(id, pour: t.envoi) } },
+                finPartie: { Task { @MainActor in t.envoi.fini = true; journal.noterFin(pour: t.envoi) } },
                 progression: { n in Task { @MainActor in t.envoye = max(t.envoye, n) } }
             )
             journal.retirer(t.envoi)
@@ -207,6 +216,9 @@ final class EnvoisEnCours {
             // Refus du serveur (plafond, taille, droits) : à la personne de réessayer ou de fermer. La copie reste jusque-là :
             // une photo prise ici n'est peut-être nulle part ailleurs.
             t.etat = .echec(e.phrase)
+        case let e as ErreurEnvoi where e == .peutEtreArrive:
+            t.douteux = true
+            t.etat = .echec("Il est peut-être déjà dans Fichiers. Regarde avant de réessayer.")
         case let e as ErreurEnvoi where e == .fichierIllisible && !UIApplication.shared.isProtectedDataAvailable:
             t.etat = .pause("L’envoi reprendra quand l’iPhone sera déverrouillé.")
         case let e as ErreurEnvoi where e == .fichierIllisible:
