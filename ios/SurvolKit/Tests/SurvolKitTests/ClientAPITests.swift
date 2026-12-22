@@ -40,17 +40,72 @@ import Testing
         #expect(ecriture < usage)
     }
 
-    @Test func reponseDeRenouvellementPerdueEstRedemandeeTouteDeSuite() async throws {
+    private func lecture(_ api: ClientAPI, _ chemin: String = "/tasks") async -> (valeurs: [Lu<Echo>], erreur: Error?) {
+        await lireTout(api.lire(chemin, [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+    }
+
+    /// Le serveur n'accepte l'ancien jeton qu'une fois de plus : elle ne se gaspille pas dans le tunnel.
+    @Test func reponsePerduePuisReseauCoupeUneSeuleReprise() async throws {
         let serveur = FauxServeur()
         serveur.reponsesAPerdre = 1
         let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
-        let api = client(serveur, coffre: coffre, cache: cache)
-        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
-        #expect(serveur.journal.tout.contains("serveur : réponse perdue"))
-        // La 2e demande, avec le même R0, passe grâce aux 30 s de grâce du serveur : l'app n'est pas déconnectée.
-        #expect(r.erreur == nil)
+        let horloge = Horloge()
+        try cache.ecrire(Data(#"{"n":9}"#.utf8), cle: "/tasks", date: Date())
+        let api = client(serveur, coffre: coffre, cache: cache, horloge: horloge)
+        // La réponse se perd. Les demandes suivantes du même écran montrent la copie, sans rien renvoyer.
+        for _ in 0..<3 {
+            let r = await lecture(api)
+            #expect(r.erreur == nil)
+            #expect(r.valeurs.last?.valeur == Echo(n: 9))
+            #expect(r.valeurs.last?.horsLigne == true)
+        }
+        #expect(serveur.requetes == 1)
+        // Toujours dans le tunnel, plus tard : un essai pour la demande suivante, qui n'arrive pas au serveur.
+        serveur.coupe = true
+        horloge.avancer(ClientAPI.pauseApresEchec + 1)
+        #expect((await lecture(api)).valeurs.last?.horsLigne == true)
+        #expect((await lecture(api, "/notes")).erreur as? ErreurSurvol == .horsLigne)
+        #expect(serveur.requetes == 2)
+        #expect(serveur.renouvellements == 1)
+        #expect(coffre.valeur(.renouvellement) == "R0", "toujours connecté")
+        // Le réseau revient : une seule reprise pour tous les écrans.
+        serveur.coupe = false
+        serveur.delaiMs = 15
+        await api.reseauRevenu()
+        async let a = lecture(api), b = lecture(api, "/notes"), c = lecture(api, "/spaces")
+        for r in await [a, b, c] {
+            #expect(r.erreur == nil)
+            #expect(r.valeurs.last?.valeur == Echo(n: 1))
+            #expect(r.valeurs.last?.horsLigne == false)
+        }
         #expect(serveur.renouvellements == 2)
         #expect(coffre.valeur(.renouvellement) == "R2")
+    }
+
+    /// Sans signal de retour, la demande suivante réessaie quand même, une fois la pause passée.
+    @Test func laPauseFinitSeule() async throws {
+        let serveur = FauxServeur()
+        serveur.reponsesAPerdre = 1
+        let horloge = Horloge()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0", journal: serveur.journal), cache: cache, horloge: horloge)
+        #expect((await lecture(api)).erreur as? ErreurSurvol == .horsLigne)
+        horloge.avancer(ClientAPI.pauseApresEchec)
+        #expect((await lecture(api)).erreur == nil)
+    }
+
+    /// Le réseau revient pendant qu'une demande finit d'échouer : le retour l'attend, et la suivante repart.
+    @Test func leRetourDuReseauAttendLaDemandeEnRoute() async throws {
+        let serveur = FauxServeur()
+        serveur.delaiMs = 100
+        serveur.coupe = true
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0", journal: serveur.journal), cache: cache)
+        let enRoute = Task { await lecture(api) }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        await api.reseauRevenu()
+        #expect(serveur.requetes == 1, "la demande en route est finie")
+        serveur.coupe = false
+        #expect((await enRoute.value).erreur as? ErreurSurvol == .horsLigne)
+        #expect((await lecture(api)).erreur == nil)
     }
 
     @Test func unAppelAnnuleNeFaitPasPerdreLeJetonRenouvele() async throws {
@@ -106,6 +161,7 @@ import Testing
         #expect(coffre.valeur(.renouvellement) == "R0", "le trousseau n'a pas bougé")
         // Quand le serveur revient, la connexion est intacte.
         serveur.statutRenouvellement = nil
+        await api.reseauRevenu()
         let r2 = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
         #expect(r2.erreur == nil)
     }
@@ -132,6 +188,7 @@ import Testing
         await #expect(throws: ErreurSurvol.horsLigne) { let _: Echo = try await api.ecrire(.post, "/tasks", Vide()) }
         // Le réseau revient : tout repart, sans reconnexion.
         serveur.coupe = false
+        await api.reseauRevenu()
         let revenu = await lireTout(api.lire("/notes", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
         #expect(revenu.erreur == nil)
         #expect(revenu.valeurs.last?.horsLigne == false)

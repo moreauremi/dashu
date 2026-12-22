@@ -247,7 +247,7 @@ public actor ClientAPI {
   public func deconnecter() async
 }
 ```
-Les chemins sont relatifs à `/api/app/v1`. L'acteur est seul à renouveler le jeton : une demande à la fois, jamais annulée par l'écran qui l'a lancée, le nouveau jeton écrit au trousseau **avant** le premier usage ; réponse perdue → un nouvel essai tout de suite, (§ 2.2, réponse perdue). `deconnecte` ne vient que d'`invalid_grant` ; `indisponible` couvre 429 (avec `Retry-After`), 503 et 5xx. Chaque écran a un modèle `@Observable @MainActor` qui reçoit `ClientAPI`. L'argument `-essai` (Debug seulement) branche `TransportEssai`, qui sert les JSON de `Essai/` : **tous les écrans se construisent sans serveur ni compte**.
+Les chemins sont relatifs à `/api/app/v1`. L'acteur est seul à renouveler le jeton : une demande à la fois, jamais annulée par l'écran qui l'a lancée, le nouveau jeton écrit au trousseau **avant** le premier usage ; réponse perdue → **aucun renvoi dans la foulée** (le serveur n'accepte l'ancien jeton qu'une fois de plus) : l'app reste connectée sur ses copies, et réessaie au retour du réseau ou de l'app (`reseauRevenu()`), sinon à la première demande après 10 s. `deconnecte` ne vient que d'`invalid_grant` ; `indisponible` couvre 429 (avec `Retry-After`), 503 et 5xx. Chaque écran a un modèle `@Observable @MainActor` qui reçoit `ClientAPI`. L'argument `-essai` (Debug seulement) branche `TransportEssai`, qui sert les JSON de `Essai/` : **tous les écrans se construisent sans serveur ni compte**.
 
 ### 5.5 Vérifier
 - **SurvolKit** : `swift test` sur Linux, dans la CI. Le PC de Rémi joint `download.swift.org` (vérifié, archive de 1 Go), mais Swift n'y est pas installé ; l'installer sans root est à prouver.
