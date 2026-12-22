@@ -285,7 +285,8 @@ final class ModeleTaches {
         let id = vrai(id)
         let client = session.client
         if id < 0 {
-            guard let numero = withAnimation({ ajouts.supprimer(id) }) else { return }
+            let connue = withAnimation(.default) { ajouts.supprimer(id) }
+            guard let numero = connue else { return }
             Task { do { try await client.supprimer("/tasks/\(numero)") } catch { session.noter(error) } }
             return
         }
