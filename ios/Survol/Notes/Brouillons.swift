@@ -163,6 +163,7 @@ struct Brouillons: Sendable {
         // Sans place, l'envoi vaut mieux que l'abandon.
         try? garder(essai)
         let note = try await poster(texte.titre, texte.md, brouillon.espace, client)
+        await Self.retenir(note)
         oublier(nouvelle: cle)
         return note
     }
@@ -189,6 +190,10 @@ struct Brouillons: Sendable {
     @MainActor private static let ouvertes = NSMapTable<NSString, PriseDeNote>.strongToWeakObjects()
     /// Ceux qu'un envoi tient déjà : l'Accueil et Notes se réveillent ensemble.
     @MainActor private static var enVol: Set<String> = []
+
+    /// Celles qu'on vient de créer : la liste gardée sur l'iPhone ne les a pas encore. Une liste plus récente les remplace.
+    @MainActor private(set) static var creees: [(note: ResumeNote, le: Date)] = []
+    @MainActor private static func retenir(_ note: Note) { creees.append((ResumeNote(note), Date())) }
 
     @MainActor static func tenir(_ prise: PriseDeNote) { ouvertes.setObject(prise, forKey: prise.cle as NSString) }
     @MainActor static func libre(_ cle: String) -> Bool { ouvertes.object(forKey: cle as NSString) == nil && !enVol.contains(cle) }

@@ -9,8 +9,6 @@ struct CarteCours: View {
     var jour: String?
     /// « encore 35 min »
     var reste: String?
-    /// La note de ce cours se crée : le bouton attend.
-    var noteEnCours = false
     /// Prendre une note, d'un seul geste ; absent dans la recherche et pour un autre jour.
     var noter: (() -> Void)?
     let ouvrir: () -> Void
@@ -21,14 +19,12 @@ struct CarteCours: View {
                 // Deux boutons dans une ligne : sans style à eux, un toucher ferait les deux.
                 carte(chevron: false).buttonStyle(.plain)
                 Button(action: noter) {
-                    ZStack {
-                        if noteEnCours { ProgressView() } else { Image(systemName: "square.and.pencil").font(.title3) }
-                    }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(.rect)
+                    Image(systemName: "square.and.pencil")
+                        .font(.title3)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.borderless)
-                .disabled(noteEnCours)
                 .accessibilityLabel("Prendre une note sur \(evenement.nomCourt)")
             }
         } else {

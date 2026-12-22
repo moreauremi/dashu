@@ -28,6 +28,8 @@ final class ModeleNotes {
     private(set) var ouverte: ModeleNote?
     /// La page vide de « Nouvelle note », à la place de la note ouverte.
     private(set) var prise: PriseDeNote?
+    /// Celle qu'on vient de quitter, tant qu'elle s'envoie : on peut y revenir.
+    @ObservationIgnored private weak var partante: PriseDeNote?
     /// Les notes écrites ici que le serveur n'a pas encore.
     private(set) var enAttente: [Brouillon] = []
     /// La ligne que la liste croit choisie pendant qu'on écrit cette page.
@@ -137,24 +139,35 @@ final class ModeleNotes {
     /// Ce qui attendait le réseau part, puis on dit ce qui est devenu une copie.
     func envoyerLesBrouillons() async {
         guard let compte = espaces.moi?.id else { return }
+        relireEnAttente()
+        let avant = enAttente.count
         do {
             let copies = try await brouillons.envoyer(client: session.client, compte: compte, sauf: ouverte?.id)
             if let copie = copies.first { avis = Avis(texte: "Un texte écrit hors connexion est gardé dans « \(copie) ».") }
         } catch { session.noter(error) }
-        let avant = enAttente.count
         relireEnAttente()
         // Parties : elles entrent dans la liste.
-        if enAttente.count < avant { await charger() }
+        guard enAttente.count < avant else { return }
+        await charger()
+        await change()
     }
 
     // MARK: Nouvelle note
 
-    /// Ouvre la page vide, ou celle qu'on avait commencée sans réseau.
-    func prendre(_ reprise: Brouillon? = nil) {
+    /// Ouvre la page vide, ou celle qu'on avait commencée sans réseau. `titre` et `espace` : ceux d'un cours.
+    func prendre(_ reprise: Brouillon? = nil, titre: String = "", dans espace: String? = nil) {
         guard !espaces.lectureSeule, let compte = espaces.moi?.id else { return }
-        if let cle = reprise?.cle, !Brouillons.libre(cle) { return }
+        if let cle = reprise?.cle, !Brouillons.libre(cle) {
+            // Elle s'envoie encore : on y revient ; partie d'un autre écran, elle n'est pas à nous.
+            guard let partante, partante.cle == cle else { return }
+            ouvrir(nil)
+            prise = partante
+            return
+        }
         ouvrir(nil)
-        prise = PriseDeNote(session: session, compte: compte, espace: espaces.slug, brouillons: brouillons, reprise: reprise)
+        prise = PriseDeNote(
+            session: session, compte: compte, espace: espace ?? espaces.slug, brouillons: brouillons, reprise: reprise, titre: titre
+        )
     }
 
     /// « OK » ou « Mise en forme » : la note se crée, puis se lit ou s'écrit dans l'éditeur.
@@ -199,12 +212,21 @@ final class ModeleNotes {
     private func laisserLaPrise() {
         guard let prise else { return }
         self.prise = nil
+        partante = prise
         prise.garder()
         relireEnAttente()
         // « OK » a déjà lancé la création : elle finira seule.
         guard !prise.vide, !prise.envoi else { return }
         Task {
-            do { _ = try await prise.creer() } catch { session.noter(error) }
+            do {
+                if let note = try await prise.creer(), self.prise === prise {
+                    // On y est revenu pendant l'envoi : la note prend la place de la page.
+                    let nouvelle = modele(note)
+                    await nouvelle.amorcer(note)
+                    self.prise = nil
+                    ouverte = nouvelle
+                }
+            } catch { session.noter(error) }
             relireEnAttente()
             await charger()
             await change()
@@ -269,6 +291,7 @@ final class ModeleNotes {
 
     /// L'écran d'une note ouverte hors de l'onglet Notes s'en va.
     func fermer() async {
+        laisserLaPrise()
         guard let ancienne = ouverte else { return }
         ouverte = nil
         await ancienne.fermer()

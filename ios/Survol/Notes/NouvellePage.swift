@@ -21,14 +21,17 @@ final class PriseDeNote {
     /// La note existe : son fichier ne doit plus se récrire, il en ferait une seconde.
     @ObservationIgnored private var creee = false
     @ObservationIgnored private let brouillons: Brouillons
+    /// Le titre rempli d'avance (« Réseaux · 8 janvier ») : seul, il ne fait pas une note.
+    @ObservationIgnored private let titreDonne: String
     @ObservationIgnored private var essayee: Bool?
     @ObservationIgnored private var ecriture: Task<Void, Never>?
 
     /// `reprise` : un texte resté sur l'iPhone, qu'on continue.
-    init(session: Session, compte: Int, espace: String, brouillons: Brouillons, reprise: Brouillon? = nil) {
+    init(session: Session, compte: Int, espace: String, brouillons: Brouillons, reprise: Brouillon? = nil, titre titreDonne: String = "") {
         self.session = session
         cle = reprise?.cle ?? UUID().uuidString
-        titre = reprise?.titre ?? ""
+        titre = reprise?.titre ?? titreDonne
+        self.titreDonne = titreDonne
         corps = reprise?.md ?? ""
         essayee = reprise?.essayee
         self.compte = compte
@@ -37,7 +40,9 @@ final class PriseDeNote {
         Brouillons.tenir(self)
     }
 
-    var vide: Bool { TexteLibre.note(titre: titre, corps: corps) == nil }
+    var vide: Bool {
+        TexteLibre.note(titre: titre, corps: corps) == nil || (titre == titreDonne && TexteLibre.markdown(corps).isEmpty)
+    }
 
     var brouillon: Brouillon {
         Brouillon(compte: compte, note: 0, espace: espace, titre: titre, md: corps, revision: nil, cle: cle, essayee: essayee)
@@ -67,6 +72,10 @@ final class PriseDeNote {
 
     /// Crée la note. Un échec laisse le fichier : elle repartira au réveil. `nil` : il n'y avait rien.
     func creer() async throws -> Note? {
+        guard !vide else {
+            garder()
+            return nil
+        }
         envoi = true
         defer { envoi = false }
         garder()
@@ -118,7 +127,7 @@ struct EcranNouvellePage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { ok } }
-        .onAppear { champ = prise.vide ? .titre : .corps }
+        .onAppear { champ = prise.vide && prise.titre.isEmpty ? .titre : .corps }
         .onChange(of: prise.titre) { _, titre in passerAuTexte(titre) }
         .onChange(of: phase) { if phase != .active { prise.garder() } }
         .onDisappear { prise.garder() }

@@ -13,8 +13,6 @@ struct EcranAccueil: View {
     @State private var chemin: [Destination] = []
     @State private var aSupprimer: Tache?
     @State private var toutesLesTaches = false
-    /// L'événement dont la note se crée.
-    @State private var noteEnCours: String?
     @Namespace private var espaceDeNoms
 
     /// Au-delà, les tâches en retard cacheraient les notes.
@@ -62,7 +60,11 @@ struct EcranAccueil: View {
         .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes) }
         .confirmerSuppression($aSupprimer) { modele.taches.supprimer($0.id) }
         .onAppear { modele.montrerLaCopie() }
-        .task(id: Demande(espace: espaces.slug, reveils: session.reveils)) { await modele.charger() }
+        .task(id: Demande(espace: espaces.slug, reveils: session.reveils)) {
+            await modele.charger()
+            // Une note prise sur un cours sans réseau part d'ici, sans attendre qu'on ouvre l'onglet Notes.
+            await notesOuvertes.envoyerLesBrouillons()
+        }
         .sensoryFeedback(.success, trigger: modele.taches.terminees)
     }
 
@@ -175,7 +177,7 @@ struct EcranAccueil: View {
 
     private func carte(_ cours: Evenement, aujourdhui: Jour, reste: String? = nil) -> some View {
         CarteCours(
-            evenement: cours, espaces: espaces, reste: reste, noteEnCours: noteEnCours == cours.id,
+            evenement: cours, espaces: espaces, reste: reste,
             noter: espaces.lectureSeule || !cours.couvre(aujourdhui) ? nil : { noter(cours) }
         ) { evenement = cours }
             .contextMenu {
@@ -191,14 +193,8 @@ struct EcranAccueil: View {
     }
 
     private func noter(_ cours: Evenement) {
-        guard noteEnCours == nil else { return }
-        noteEnCours = cours.id
-        Task {
-            let note = await notesOuvertes.prendreUneNote(sur: cours)
-            noteEnCours = nil
-            // Autre chose s'est ouvert entre-temps : on ne pousse rien par-dessus.
-            if let note, chemin.isEmpty { chemin.append(.note(note)) }
-        }
+        guard chemin.isEmpty, let destination = notesOuvertes.prendreUneNote(sur: cours) else { return }
+        chemin.append(destination)
     }
 
     // MARK: Les tâches

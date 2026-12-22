@@ -145,6 +145,56 @@ struct NouvellePageTests {
         PriseDeNote(session: session, compte: 1, espace: "perso", brouillons: brouillons)
     }
 
+    /// Le crayon d'un cours : le titre donné ne suffit pas à faire une note.
+    @Test func leTitreDUnCoursSeulNeLaisseRien() async throws {
+        let reseau = Reseau()
+        let prise = PriseDeNote(session: session(reseau), compte: 1, espace: "ecole", brouillons: brouillons, titre: "Réseaux · 8 janvier")
+        #expect(prise.titre == "Réseaux · 8 janvier" && prise.vide)
+        prise.garder()
+        #expect(brouillons.tous.isEmpty)
+        #expect(try await prise.creer() == nil)
+        #expect(reseau.creations == 0)
+        prise.corps = "Le routage"
+        #expect(!prise.vide)
+        prise.garder()
+        #expect(brouillons.tous.first?.brouillon.titre == "Réseaux · 8 janvier")
+    }
+
+    /// Dans la même salle sans réseau, puis une fois la note partie : le crayon retrouve toujours la même.
+    @Test func leCrayonRetrouveLaMemeNote() async throws {
+        let reseau = Reseau()
+        let session = session(reseau)
+        let espaces = EspaceActif(session: session)
+        await espaces.charger()
+        let agenda = ModeleAgenda(session: session, espaces: espaces)
+        await agenda.charger(agenda.mois)
+        var cours = try #require(agenda.evenements(autourDe: agenda.jour, mois: 0...0).first { $0.event == nil && !$0.all_day && $0.space == "ecole" })
+        // Un titre à part : les brouillons de l'app d'essai sont partagés entre les tests.
+        cours.subject = "Cours \(UUID().uuidString)"
+        let notes = ModeleNotes(session: session, espaces: espaces)
+
+        reseau.coupe = true
+        #expect(notes.prendreUneNote(sur: cours) == .nouvellePage)
+        let page = try #require(notes.prise)
+        #expect(page.titre.hasPrefix(cours.subject))
+        page.corps = "Écrit sans réseau"
+        await notes.fermer()
+        #expect(notes.prise == nil)
+        #expect(notes.prendreUneNote(sur: cours) == .nouvellePage)
+        #expect(notes.prise?.corps == "Écrit sans réseau")
+        #expect(notes.prise?.cle == page.cle, "la même page, pas une seconde")
+
+        // Le réseau revient : la note se crée, une fois, et le crayon l'ouvre.
+        reseau.coupe = false
+        // La sortie de tout à l'heure finit d'abord son essai manqué.
+        for _ in 0..<200 where notes.prise?.envoi == true { try await Task.sleep(for: .milliseconds(10)) }
+        await notes.terminerLaPrise(ecrire: false)
+        let creee = try #require(notes.ouverte)
+        await notes.fermer()
+        #expect(notes.prendreUneNote(sur: cours)?.note?.id == creee.id)
+        #expect(reseau.creations == 1)
+    }
+
     @Test func unePageVideNeLaisseRien() async throws {
         let reseau = Reseau()
         let prise = page(session(reseau))

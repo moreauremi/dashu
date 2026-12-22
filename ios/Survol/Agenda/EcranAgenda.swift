@@ -9,12 +9,13 @@ struct EcranAgenda: View {
     @State private var modele: ModeleAgenda
     @State private var notes: ModeleNotes
     /// La note prise sur un cours s'ouvre ici : on revient au même jour.
-    @State private var chemin: [ResumeNote] = []
-    @State private var noteEnCours = false
+    @State private var chemin: [Destination] = []
     @State private var colonne = NavigationSplitViewColumn.detail
     @State private var feuille: Feuille?
     /// L'heure touchée dans la grille : elle reste marquée jusqu'à ce que la feuille y soit rentrée.
     @State private var ebauche: Heure?
+    /// Sa fiche se ferme d'abord : le clavier de la page ne s'ouvre pas sous une feuille.
+    @State private var aNoter: Evenement?
     @Namespace private var espaceDeNoms
     @Environment(\.horizontalSizeClass) private var largeur
     @Environment(\.teinte) private var teinte
@@ -64,8 +65,8 @@ struct EcranAgenda: View {
                 .navigationSubtitle("\(modele.jour.nomDuJour) · semaine \(modele.jour.semaine)")
                 .navigationBarTitleDisplayMode(.inline)
                 .choixEspace(espaces)
-                .navigationDestination(for: ResumeNote.self) { note in
-                    NoteOuverte(resume: note, modele: notes, espaces: espaces, reveils: session.reveils)
+                .navigationDestination(for: Destination.self) { destination in
+                    NoteOuverte(resume: destination.note, modele: notes, espaces: espaces, reveils: session.reveils)
                 }
             }
         }
@@ -76,7 +77,7 @@ struct EcranAgenda: View {
                 VueAvis(avis: $notes.avis)
             }
         }
-        .sheet(item: $feuille, onDismiss: { ebauche = nil }) { feuille in
+        .sheet(item: $feuille, onDismiss: feuilleFermee) { feuille in
             contenu(de: feuille).navigationTransition(.zoom(sourceID: feuille.id, in: espaceDeNoms))
         }
         .onAppear { modele.montrerLaCopie(modele.mois) }
@@ -104,15 +105,12 @@ struct EcranAgenda: View {
         feuille = .nouveau(debut)
     }
 
-    private func noter(_ evenement: Evenement) {
-        feuille = nil
-        guard !noteEnCours else { return }
-        noteEnCours = true
-        Task {
-            let note = await notes.prendreUneNote(sur: evenement)
-            noteEnCours = false
-            if let note, chemin.isEmpty { chemin.append(note) }
-        }
+    private func feuilleFermee() {
+        ebauche = nil
+        guard let evenement = aNoter else { return }
+        aNoter = nil
+        guard chemin.isEmpty, let destination = notes.prendreUneNote(sur: evenement) else { return }
+        chemin.append(destination)
     }
 
     private struct Demande: Equatable {
@@ -135,7 +133,7 @@ struct EcranAgenda: View {
         case .detail(let evenement):
             FicheEvenement(
                 modele: modele, espaces: espaces, evenement: evenement,
-                noter: espaces.lectureSeule ? nil : { noter(evenement) }
+                noter: espaces.lectureSeule ? nil : { aNoter = evenement; self.feuille = nil }
             ) { self.feuille = nil }
         }
     }
