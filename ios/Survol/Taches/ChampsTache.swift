@@ -9,9 +9,11 @@ struct Echeance: Equatable {
 
 struct SectionEcheance: View {
     @Binding var echeance: Echeance
+    /// Dans une feuille, l'en-tête gris du système (`EnTete`).
+    var enFeuille = false
 
     var body: some View {
-        Section("Échéance") {
+        Section {
             JoursProposes(echeance: $echeance)
             Toggle("Jour", isOn: Binding(
                 get: { echeance.jour != nil },
@@ -33,6 +35,8 @@ struct SectionEcheance: View {
                     ))
                 }
             }
+        } header: {
+            if enFeuille { Text("Échéance") } else { EnTete(titre: "Échéance") }
         }
     }
 

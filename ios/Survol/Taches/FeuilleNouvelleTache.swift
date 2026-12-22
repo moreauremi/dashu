@@ -46,7 +46,7 @@ struct FeuilleNouvelleTache: View {
                     } footer: {
                         suite
                     }
-                    SectionEcheance(echeance: $echeance)
+                    SectionEcheance(echeance: $echeance, enFeuille: true)
                     Section {
                         ChoixPriorite(priorite: $priorite)
                         ChoixDeLEspace(espaces: espaces, slug: $espace)

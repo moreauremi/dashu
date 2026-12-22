@@ -75,7 +75,7 @@ struct EcranMinuteur: View {
 
     private var depart: some View {
         Form {
-            Section("Travail") {
+            Section(entete: "Travail") {
                 Picker("Minutes de travail", selection: $minutes) {
                     ForEach(1...180, id: \.self) { Text("\($0) min").tag($0) }
                 }

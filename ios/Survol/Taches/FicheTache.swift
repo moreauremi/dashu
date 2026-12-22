@@ -63,11 +63,11 @@ struct FicheTache: View {
             if tache.id > 0 {
                 sousTaches
             } else {
-                Section("Sous-tâches") {
+                Section(entete: "Sous-tâches") {
                     Text("Tu pourras en ajouter dès que la tâche sera arrivée sur Survol.").foregroundStyle(Jeton.texte2)
                 }
             }
-            Section("Note") {
+            Section(entete: "Note") {
                 TextField("Ajouter une note", text: $note, axis: .vertical)
                     .lineLimit(4...)
                     .focused($champ, equals: .note)
@@ -141,13 +141,7 @@ struct FicheTache: View {
                     .onSubmit(ajouterSousTache)
             }
         } header: {
-            HStack {
-                Text("Sous-tâches")
-                Spacer()
-                if !tache.items.isEmpty {
-                    Text("\(tache.items.count { $0.done })/\(tache.items.count)").monospacedDigit().contentTransition(.numericText())
-                }
-            }
+            EnTete(titre: "Sous-tâches", detail: tache.items.isEmpty ? nil : "\(tache.items.count { $0.done })/\(tache.items.count)")
         }
     }
 
