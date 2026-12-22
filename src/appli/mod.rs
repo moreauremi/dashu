@@ -47,7 +47,7 @@ pub struct Porte {
     /// une école ouvre l'app derrière la même adresse.
     echanges: DefaultKeyedRateLimiter<IpAddr>,
     /// Jetons et codes inconnus, par adresse IP : 100 d'un coup, puis un toutes
-    /// les 2 secondes. Un jeton valable passe toujours.
+    /// les 2 secondes. N'arrête jamais un jeton valable.
     echecs: DefaultKeyedRateLimiter<IpAddr>,
 }
 

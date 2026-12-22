@@ -85,11 +85,11 @@ Nouveau module `src/appli/`. On garde le principe d'OAuth (code, PKCE S256, `eta
 - `connecte_le` copie `SIGNED_IN_AT` de la session (absent → 0), pas l'heure de Continuer. `session_epoch` et `par_microsoft` viennent de la session. `nom` vient du User-Agent.
 - Accès : 1 h, en mémoire. Renouvellement : trousseau `AfterFirstUnlockThisDeviceOnly`, non synchronisable, changé à chaque usage par `UPDATE … WHERE hash = ? AND utilise_le IS NULL`, dans une transaction.
 - **Réponse perdue** (tunnel, iPhone verrouillé) : R0 est repris **une fois, dans les 24 heures**, si **ni R1 ni son accès n'ont servi**. R1 est marqué remplacé, son accès effacé, et R1' est créé. Tout autre retour d'un jeton utilisé ou remplacé coupe l'autorisation. Un vol reste donc détecté : dès que l'un des deux s'en est servi, l'autre coupe tout en revenant. Les anciens sont effacés après 30 jours. L'app ne doit donc renvoyer R0 qu'une fois le réseau revenu : deux réponses perdues de suite déconnectent.
-- Débit : `/app/jeton` 600 demandes d'un coup puis 10 par seconde, par adresse IP ; jetons inconnus (là et sous `/api/app/v1`) 100 puis un toutes les 2 secondes. Un jeton valable passe toujours.
+- Débit : `/app/jeton` 600 demandes d'un coup puis 10 par seconde, par adresse IP ; jetons inconnus (là et sous `/api/app/v1`) 100 puis un toutes les 2 secondes. Ce second compteur n'arrête jamais un jeton valable ; sur `/app/jeton`, le premier compte tout le monde.
 - Durée : 30 jours sans usage. Pour une école, fin à 90 jours, **calculée à chaque requête** depuis `cree_le` et l'école actuelle (question 2).
 - Une autorisation jamais échangée n'apparaît pas dans Appareils et s'efface avec son code.
 - **Couper n'est pas refuser** :
-  - `APP_IOS=off` → **503** sur `/app/jeton` et `/api/app/v1`, lignes gardées. **C'est le retour en arrière normal** : l'ancien binaire refuse une base plus récente ;
+  - `APP_IOS=off` → **503** sur `/app/jeton` et `/api/app/v1`, lignes gardées ; les éditeurs ouverts se ferment (401). **C'est le retour en arrière normal** : l'ancien binaire refuse une base plus récente ;
   - `dashu organisation app <n> off` **supprime** les autorisations de l'école : rallumer ne ranime aucun téléphone ;
   - `dashu-restore` vide `app_jetons` et `app_autorisations` si elles existent : les téléphones se reconnectent une fois.
 - L'usage de l'app note `activite_jour` (`src/settings/appareils.rs:86`) : sinon un élève qui n'a que l'app compte comme inactif.

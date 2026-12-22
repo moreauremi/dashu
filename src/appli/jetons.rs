@@ -359,13 +359,15 @@ pub(super) async fn renouveler(state: &AppState, presente: &str) -> AppResult<Op
 /// Déconnexion demandée par l'app : tout jeton de l'autorisation suffit, même
 /// déjà utilisé ou remplacé (la réponse d'un renouvellement a pu se perdre).
 pub(super) async fn revoquer(db: &SqlitePool, presente: &str) -> sqlx::Result<()> {
-    sqlx::query(
-        "DELETE FROM app_autorisations
-          WHERE id = (SELECT autorisation_id FROM app_jetons WHERE hash = ?)",
-    )
-    .bind(hash(presente))
-    .execute(db)
-    .await?;
+    // Lu d'abord : un jeton inconnu ne prend pas le verrou d'écriture.
+    let connue: Option<i64> =
+        sqlx::query_scalar("SELECT autorisation_id FROM app_jetons WHERE hash = ?")
+            .bind(hash(presente))
+            .fetch_optional(db)
+            .await?;
+    if let Some(autorisation) = connue {
+        couper(&mut *db.acquire().await?, autorisation).await?;
+    }
     Ok(())
 }
 

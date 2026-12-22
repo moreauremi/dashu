@@ -200,13 +200,14 @@ async fn marquer(session: &Session, editeur: Editeur) -> AppResult<()> {
     Ok(())
 }
 
-/// Le compte d'une session de l'éditeur encore valable. Une session qui porte
+/// Le compte d'une session de l'éditeur encore valable. `APP_IOS=off` ferme
+/// aussi les éditeurs déjà ouverts. Une session qui porte
 /// aussi un compte du site ne vaut rien ici.
 pub(crate) async fn compte_app(
     state: &AppState,
     session: &Session,
 ) -> AppResult<Option<(Compte, Editeur)>> {
-    if session.get::<i64>(USER_ID).await?.is_some() {
+    if !state.config.app_ios || session.get::<i64>(USER_ID).await?.is_some() {
         return Ok(None);
     }
     let Some(editeur) = session.get::<Editeur>(SESSION).await? else {

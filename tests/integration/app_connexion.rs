@@ -568,6 +568,8 @@ async fn t22_couper_une_ecole_ou_toute_l_app() {
     }
     let (chez_a, renouvellement_a) = telephone(&app, A1).await;
     let (chez_b, renouvellement_b) = telephone(&app, B1).await;
+    let note = note_in(&app, B1, "perso", "Bonjour").await;
+    let vue = editeur(&app, &chez_b, note).await;
     // Couper retire les téléphones : rouvrir n'en ranime aucun.
     dashu::appli::regler(db, a, false).await.unwrap();
     assert_eq!(lit(&app, &chez_a).await, StatusCode::UNAUTHORIZED);
@@ -585,6 +587,17 @@ async fn t22_couper_une_ecole_ou_toute_l_app() {
     let (statut, corps) = renouveler(&coupee, &renouvellement_b).await;
     assert_eq!(statut, StatusCode::SERVICE_UNAVAILABLE);
     assert_ne!(corps["error"], "invalid_grant");
+    // Un éditeur déjà ouvert se ferme aussi, page et direct.
+    let mut ouvert = coupee.client();
+    ouvert.set_session_cookie(vue.session_cookie().unwrap());
+    assert_eq!(
+        page_note(&mut ouvert, note, None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        ouvert.get(&format!("/notes/{note}/live")).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     let mut c = coupee.logged_in(ALICE).await;
     assert_eq!(
         demander(&mut c).await.status,
