@@ -1,3 +1,5 @@
+// Développement et tests seulement : la version livrée n'a ni faux serveur ni coffre en mémoire (ios.yml le contrôle).
+#if DEBUG
 // Le transport du mode `-essai` (Debug seulement) : sert les JSON de `Essai/`, sans serveur ni compte.
 // Règles : `Essai/index.json`. Les jours et instants des fichiers sont décalés, heure locale de Paris conservée :
 // de jours entiers pour que le « jour de référence » devienne aujourd'hui (tâches, notes), de semaines entières
@@ -398,3 +400,4 @@ enum Decalage {
         return s
     }
 }
+#endif
