@@ -53,7 +53,7 @@ struct EcranCompte: View {
                 NavigationLink("Licences des composants", value: DestinationReglages.licences)
             }
             Section(entete: "À propos") {
-                LabeledContent("Version", value: Self.version)
+                LabeledContent("Version") { Text(Self.version).foregroundStyle(Jeton.texte2) }
                 LigneExterne(titre: "Contacter le support", detail: "support@survol.dev", adresse: Self.support, ouvre: "Mail")
             }
         }

@@ -38,7 +38,7 @@ struct SectionsCompte: View {
                 ligne("Nom d’utilisateur", valeur: compte.nom_utilisateur.map { "@\($0)" } ?? "À choisir") { nomUtilisateur = true }
                     .sheet(isPresented: $nomUtilisateur) { FeuilleNomUtilisateur(modele: modele) }
             }
-            if let email = espaces.moi?.email { LabeledContent("Adresse e-mail", value: email) }
+            if let email = espaces.moi?.email { LabeledContent("Adresse e-mail") { Text(email).foregroundStyle(Jeton.texte2) } }
         } footer: {
             Text("L’adresse e-mail ne se change pas.")
         }

@@ -115,8 +115,11 @@ struct SectionAccordMessagerie: View {
     var body: some View {
         Section {
             if let date = accord.accepted_at {
-                LabeledContent("Accord donné le", value: Date(timeIntervalSince1970: Double(date)).formatted(date: .long, time: .omitted))
-                    .foregroundStyle(Jeton.texte)
+                LabeledContent {
+                    Text(Date(timeIntervalSince1970: Double(date)).formatted(date: .long, time: .omitted)).foregroundStyle(Jeton.texte2)
+                } label: {
+                    Text("Accord donné le").foregroundStyle(Jeton.texte)
+                }
             }
             Button("Retirer mon accord", role: .destructive) { confirmer = true }
                 .foregroundStyle(Jeton.danger)
