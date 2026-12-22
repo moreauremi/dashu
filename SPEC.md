@@ -4242,3 +4242,37 @@ Décisions de Rémi du 17 décembre 2026 : un journal pour noter, chaque jour pa
 ## Laissé de côté
 
 Lien vers une note, widget, `/add journal`, rappel du soir, auto-enregistrement, statistiques, partage avec le tuteur, vue mois, bouton « effacer mes données du module », case « J'ai compris » du bandeau (demanderait du JavaScript et `npm run build` ; le bandeau reste simplement toujours visible), lien d'une preuve E5 vers un jour du journal (décision de Rémi à prendre).
+
+# Survol — Signaler et bloquer (22 décembre 2026)
+
+Exigé par l'App Store (règle 1.2), par le règlement européen sur les services numériques (art. 16 à 18) et par les écoles, dès qu'un contenu d'une autre personne s'affiche. Fait une fois, pour le site et l'app. Choix de Rémi du 20 décembre repris ici : **les signalements arrivent à l'hébergeur, pas à l'école**.
+
+## Fonctionnement
+
+- **Signaler** une note d'un espace partagé, un espace partagé (par un membre) ou une personne qu'on voit (membre d'un espace commun, annuaire de l'école, auteur d'une invitation reçue). Un motif obligatoire, un texte facultatif (1 000 caractères) et, pour une note, le passage en cause (1 000 caractères), collé par la personne. Accusé de réception tout de suite, suivi dans Réglages › Compte › Signalements et blocages.
+- **Qui reçoit.** L'administrateur de Survol, toujours (notification sans contenu). L'école est prévenue seulement si la personne le demande, ou si l'administrateur le décide (danger). Elle voit alors, dans « Gérer l'école », une date, un motif et un état : ni nom, ni extrait. Un signalement qui vise un administrateur de l'école ne s'y affiche jamais.
+- **Ce que voit l'administrateur de Survol** : le titre de la note et le passage collé, avec la mention « retrouvé dans la note » ou non ; jamais le reste de la note. Un contenu privé (espace sans membre) ne se signale pas : 404.
+- **Décider** : classer, retirer le partage, suspendre le compte, prévenir l'école. Chaque décision a sa raison et va au journal. La personne visée lit les décisions qui la touchent et leur raison, jamais qu'un signalement en est la cause ni de qui il vient.
+  - *Retirer le partage* : la note va dans le Perso de son auteur ; l'espace perd ses membres, ses invitations et ses liens publics. Rien n'est effacé.
+  - *Suspendre* : sessions, connexion (mot de passe, Google, Microsoft), API, connecteur, canal en direct, notifications et liens publics sont coupés ; la personne sort de l'annuaire et des recherches. Ses données restent. La raison s'affiche à la connexion, avec l'adresse pour contester. Réversible. Jamais pour l'administrateur de Survol.
+- **Bloquer** quelqu'un qu'on voit : plus d'invitation ni de partage dans les deux sens, disparition mutuelle de l'annuaire et des recherches. La personne n'est pas prévenue. **Espaces déjà communs** : dans un espace de l'un des deux, l'autre en sort (ce qu'il y a créé reste, comme quand on quitte un espace) ; un espace d'une troisième personne ne change pas, chacun peut le quitter. La page de confirmation nomme ces espaces avant. Débloquer ne rend pas les espaces.
+- **Un module qui partage un contenu** (un paquet de révisions, par exemple) ajoute son genre dans `signalements::cible` et, s'il se retire, dans `appliquer`. La table n'a pas à changer.
+
+## Délais, conservation, abus
+
+- Réponse visée : 24 heures, plus vite pour un danger (affiché en premier). C'est un objectif, pas une promesse affichée ; la page renvoie au 17, au 112 et au 3018 en cas d'urgence.
+- Un signalement et son journal sont effacés 12 mois après la dernière décision. Titre, passage et texte sont chiffrés dans la base avec la clé des notes. Un compte supprimé n'y laisse plus son nom.
+- 10 signalements par compte et par 24 heures ; un second signalement ouvert de la même chose rend le même accusé, sans rien créer. Le nombre de signalements ne déclenche **aucune** mesure : une personne décide.
+
+## Critères d'acceptation
+
+- [ ] Une note privée, une note d'une autre école ou un compte qu'on ne voit pas : 404, rien n'est créé. Un passage absent de la note est marqué comme tel.
+- [ ] L'auteur n'apparaît ni chez la personne visée, ni chez l'école ; l'école ne voit ni nom, ni extrait, ni signalement non transmis, ni celui d'une autre école, ni celui qui vise son administrateur.
+- [ ] Le texte signalé n'est pas lisible dans la base.
+- [ ] Un blocage vaut dans les deux sens : annuaire, photo, recherche, invitation (par adresse et par nom), invitation en attente retirée, espaces communs traités comme ci-dessus.
+- [ ] Un compte suspendu est coupé partout (session ouverte, mot de passe, jeton, lien public, canal en direct) et retrouve tout une fois réactivé.
+- [ ] Seul l'administrateur de Survol voit et décide ; onzième signalement du jour refusé ; effacement à 12 mois, jamais d'un signalement ouvert.
+
+## Hors de ce lot
+
+Signaler un fichier seul (on signale l'espace) ou la page d'un lien public (adresse de contact), filtre automatique de texte, recours dans l'app, courriel de décision, textes des CGU et de la Confidentialité (à écrire avant l'ouverture).
