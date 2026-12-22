@@ -229,7 +229,8 @@ try {
     INSERT INTO users (id, email, created_at) VALUES (900, 'autre@demo.invalid', 0);
     INSERT INTO spaces (id, user_id, slug, name, color, icon, position) VALUES (900, 900, 'autre', 'Autre', 'blue', 'home', 0);
     UPDATE notes SET space_id = 900 WHERE id = ${id};`);
-  await a.ecrire(0, " trop tard");
+  await a.ecrire(0, "");
+  await a.page.keyboard.insertText(" trop tard"); // d'un coup : au premier refus, la page se ferme
   await a.attendre("etat", { valeur: "partie" });
   assert.equal(await editable(a), "false");
   await a.brouillon("trop");
