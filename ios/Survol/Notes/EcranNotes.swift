@@ -37,7 +37,7 @@ struct EcranNotes: View {
                     EcranNote(note: ouverte, espaces: espaces, reveils: session.reveils) { await modele.supprimer(ouverte.id) }
                         .id(ouverte.id)
                 } else {
-                    ContentUnavailableView("Choisis une note", systemImage: "note.text")
+                    ContentUnavailableView("Choisis une note", systemImage: "text.book.closed")
                 }
             }
         }
@@ -141,7 +141,7 @@ struct EcranNotes: View {
                 ContentUnavailableView.search(text: modele.recherche)
             } else {
                 ContentUnavailableView {
-                    Label("Aucune note", systemImage: "note.text")
+                    Label("Aucune note", systemImage: "text.book.closed")
                 } description: {
                     Text("Écris ta première note, ou crée-en une pour ton équipe.")
                 } actions: {

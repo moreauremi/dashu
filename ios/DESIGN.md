@@ -196,7 +196,7 @@ Le site utilise Lucide (`static/icons.svg`) ; l'app utilise **SF Symbols** (déj
 
 | Site | SF Symbol | Site | SF Symbol |
 |---|---|---|---|
-| dashboard / home (Accueil) | `house` (ou `square.grid.2x2`) | notes | `note.text` (ou `doc.text`) |
+| dashboard / home (Accueil) | `house` (ou `square.grid.2x2`) | notes | `text.book.closed` (ou `doc.text`) |
 | tasks | `checklist` | calendar | `calendar` |
 | more | `ellipsis` | plus | `plus` |
 | search | `magnifyingglass` | check | `checkmark` |
