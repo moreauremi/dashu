@@ -406,28 +406,33 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
     Ok(())
 }
 
-impl FromRequestParts<AppState> for Ctx {
-    type Rejection = Response;
+/// Le compte d'une session qui vaut encore quelque chose (voir [`compte`]).
+pub struct Compte {
+    pub user: User,
+    /// « Microsoft seul » (0056) : compte pas encore lié, ouvert par mot de
+    /// passe ; il n'a droit qu'à la page de liaison.
+    pub a_lier: bool,
+}
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
-        let session = Session::from_request_parts(parts, state)
-            .await
-            .map_err(IntoResponse::into_response)?;
-
-        let internal = |e: AppError| e.into_response();
-
-        let user_id = session
-            .get::<i64>(USER_ID)
-            .await
-            .map_err(|e| internal(e.into()))?;
-        let Some(user_id) = user_id else {
-            remember_target(&session, parts).await;
-            return Err(login_redirect(parts));
-        };
-
-        let user = sqlx::query_as!(
-            User,
-            r#"SELECT id AS "id!", email, theme,
+/// Le compte connecté dans cette session, relu en base, ou `None` si elle ne
+/// vaut plus rien : personne, compte supprimé, adresse retirée de
+/// `ALLOWED_EMAILS`, organisation fermée, règle « Microsoft seul », ou
+/// génération dépassée (« Déconnecter tous les autres appareils », mot de
+/// passe changé).
+///
+/// Tout ce qui agit au nom d'une session passe par ici ([`Ctx`], OAuth, retours
+/// de Google et de Microsoft) : lire [`USER_ID`] seul ne prouve rien.
+///
+/// Elle ouvre tout le site : elle ne doit jamais reconnaître une session d'une
+/// portée plus étroite (`uid_app`, l'éditeur de l'app iPhone), qui a sa propre
+/// clé et sa propre fonction.
+pub async fn compte(state: &AppState, session: &Session) -> AppResult<Option<Compte>> {
+    let Some(user_id) = session.get::<i64>(USER_ID).await? else {
+        return Ok(None);
+    };
+    let Some(user) = sqlx::query_as!(
+        User,
+        r#"SELECT id AS "id!", email, theme,
                       password_hash IS NOT NULL AS "has_password!: bool",
                       google_sub IS NOT NULL AS "google_linked!: bool",
                       mobile_tabs, first_name, last_name, avatar_color,
@@ -446,28 +451,60 @@ impl FromRequestParts<AppState> for Ctx {
                                 WHERE o.id = users.organisation_id), 0)
                           AS "organisation_fermee!: bool"
                FROM users WHERE id = ?"#,
-            user_id
-        )
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| internal(e.into()))?;
+        user_id
+    )
+    .fetch_optional(&state.db)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let epoch = session.get::<i64>(EPOCH).await?.unwrap_or(0);
+    if user.organisation_fermee
+        || epoch != user.session_epoch
+        || !state.is_allowed(&user.email).await?
+    {
+        return Ok(None);
+    }
+    let mut a_lier = false;
+    if user.organisation_id.is_some()
+        && let Some(lie) = crate::auth::microsoft::regle_seul(&state.db, user.id).await?
+        && !session
+            .get::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
+            .await?
+            .unwrap_or(false)
+    {
+        // Compte lié : seule une session ouverte par Microsoft vaut.
+        if lie {
+            return Ok(None);
+        }
+        a_lier = true;
+    }
+    Ok(Some(Compte { user, a_lier }))
+}
 
-        // Compte supprimé, email retiré de ALLOWED_EMAILS, ou organisation
-        // fermée : la session ne vaut plus rien, même si son cookie est
-        // encore valide.
-        let allowed = match &user {
-            Some(user) => state
-                .is_allowed(&user.email)
-                .await
-                .map_err(|e| internal(e.into()))?,
-            None => false,
-        };
-        let mut user = match user {
-            Some(user) if allowed && !user.organisation_fermee => user,
-            _ => {
-                let _ = session.flush().await;
-                return Err(login_redirect(parts));
-            }
+impl FromRequestParts<AppState> for Ctx {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Response> {
+        let session = Session::from_request_parts(parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+
+        let internal = |e: AppError| e.into_response();
+
+        let user_id = session
+            .get::<i64>(USER_ID)
+            .await
+            .map_err(|e| internal(e.into()))?;
+        if user_id.is_none() {
+            remember_target(&session, parts).await;
+            return Err(login_redirect(parts));
+        }
+
+        let Some(Compte { mut user, a_lier }) = compte(state, &session).await.map_err(internal)?
+        else {
+            let _ = session.flush().await;
+            return Err(login_redirect(parts));
         };
 
         // Essai fini (compte né d'une invitation) : lecture seule. Une
@@ -483,51 +520,17 @@ impl FromRequestParts<AppState> for Ctx {
             return Err(AppError::LectureSeule.into_response());
         }
 
-        // « Microsoft seul » (0056) : une session qui n'a pas été ouverte par
-        // Microsoft ne vaut rien pour un compte lié ; un compte pas encore
-        // lié n'a que la page de liaison.
-        if user.organisation_id.is_some() {
-            let lie = crate::auth::microsoft::regle_seul(&state.db, user.id)
-                .await
-                .map_err(|e| internal(e.into()))?;
-            let par_microsoft = session
-                .get::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
-                .await
-                .map_err(|e| internal(e.into()))?
-                .unwrap_or(false);
-            match lie {
-                Some(true) if !par_microsoft => {
-                    let _ = session.flush().await;
-                    return Err(login_redirect(parts));
-                }
-                Some(false)
-                    if !par_microsoft
-                        && !crate::auth::microsoft::LIAISON_SEULE.contains(&parts.uri.path()) =>
-                {
-                    return Err(if web::is_fragment_request(&parts.headers) {
-                        (
-                            StatusCode::UNAUTHORIZED,
-                            [(HeaderName::from_static("hx-redirect"), "/microsoft/lier")],
-                        )
-                            .into_response()
-                    } else {
-                        web::see_other("/microsoft/lier")
-                    });
-                }
-                _ => {}
-            }
-        }
-
-        // Session d'une génération dépassée (« Déconnecter tous les autres
-        // appareils », mot de passe changé) : elle ne vaut plus rien.
-        let epoch = session
-            .get::<i64>(EPOCH)
-            .await
-            .map_err(|e| internal(e.into()))?
-            .unwrap_or(0);
-        if epoch != user.session_epoch {
-            let _ = session.flush().await;
-            return Err(login_redirect(parts));
+        // « Microsoft seul » : un compte pas encore lié n'a que la page de liaison.
+        if a_lier && !crate::auth::microsoft::LIAISON_SEULE.contains(&parts.uri.path()) {
+            return Err(if web::is_fragment_request(&parts.headers) {
+                (
+                    StatusCode::UNAUTHORIZED,
+                    [(HeaderName::from_static("hx-redirect"), "/microsoft/lier")],
+                )
+                    .into_response()
+            } else {
+                web::see_other("/microsoft/lier")
+            });
         }
 
         // Fond de l'avatar par défaut : tiré au hasard la première fois, puis gardé.

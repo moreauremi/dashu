@@ -26,7 +26,7 @@ use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
 use crate::web::{self, AppResult, csrf, see_other};
-use session::{ANONYMOUS_HOURS, USER_ID, sign_in};
+use session::{ANONYMOUS_HOURS, sign_in};
 
 /// Un seul message, que l'email existe ou non, que le mot de passe soit faux
 /// ou que l'adresse ne soit pas autorisée : le formulaire ne révèle rien.
@@ -85,7 +85,7 @@ pub async fn login_page(
     session: Session,
     Query(query): Query<LoginQuery>,
 ) -> AppResult<Response> {
-    if session.get::<i64>(USER_ID).await?.is_some() {
+    if session::compte(&state, &session).await?.is_some() {
         return Ok(see_other("/"));
     }
     let error = match query.e.as_deref() {

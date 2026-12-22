@@ -764,3 +764,27 @@ async fn le_depart_de_la_connexion_google() {
     // découverte vise toujours accounts.google.com (google.rs, ISSUER) : le
     // résultat dépendrait du réseau de la machine (vert dans l'atelier, rouge en CI).
 }
+
+/// `session::compte` ouvre tout le site : elle ne connaît que `uid`. Une
+/// session d'une autre portée (l'éditeur de l'app iPhone, `uid_app`) n'est
+/// personne pour elle.
+#[tokio::test]
+async fn une_session_d_une_autre_portee_n_ouvre_pas_le_site() {
+    use dashu::auth::session::compte;
+    let app = TestApp::new().await;
+    let alice = app.user_id(ALICE).await;
+    let epoch: i64 = sqlx::query_scalar("SELECT session_epoch FROM users WHERE id = ?")
+        .bind(alice)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let store = std::sync::Arc::new(dashu::db::session_store(&app.state.db));
+    let session = tower_sessions::Session::new(None, store, None);
+    session.insert("uid_app", alice).await.unwrap();
+    session.insert("epoch", epoch).await.unwrap();
+    assert!(compte(&app.state, &session).await.unwrap().is_none());
+    // Témoin : la même session, avec `uid`.
+    session.insert("uid", alice).await.unwrap();
+    let compte = compte(&app.state, &session).await.unwrap().unwrap();
+    assert_eq!(compte.user.id, alice);
+}

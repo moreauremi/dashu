@@ -1448,3 +1448,24 @@ async fn le_nom_d_utilisateur_vient_du_prenom_et_du_nom_jamais_de_l_adresse() {
         Some("membre")
     );
 }
+
+#[tokio::test]
+async fn une_session_coupee_ne_lie_pas_de_compte_microsoft() {
+    let p = pilote().await;
+    dashu::auth::set_password(&p.app.state.db, ADMIN_A, PASSWORD.into())
+        .await
+        .unwrap();
+    let mut mac = p.app.logged_in(ADMIN_A).await;
+    let mut autre = p.app.logged_in(ADMIN_A).await;
+    let depart = depart_de(&autre.post("/settings/microsoft/lier", &[]).await);
+    sqlx::query("DELETE FROM user_sessions")
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
+    mac.post("/settings/sessions/revoke-others", &[]).await;
+
+    let jeton = membre_a(&p, &depart, "oid-admin", ADMIN_A);
+    let retour = revenir(&p, &mut autre, &depart, &jeton).await;
+    assert_eq!(retour.location(), "/login?e=microsoft");
+    assert_eq!(lien_de(&p.app, ADMIN_A).await, (None, None));
+}

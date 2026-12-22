@@ -581,3 +581,42 @@ async fn un_compte_retire_ne_renouvelle_plus() {
     let (_, body) = refresh(&app, &client_id, &carol_refresh).await;
     assert_eq!(body["error"], "invalid_grant");
 }
+
+/// Ce que voit une session coupée depuis un autre appareil : la page de
+/// connexion, comme pour toutes les autres pages.
+#[tokio::test]
+async fn une_session_coupee_n_autorise_plus_d_application() {
+    let app = TestApp::new().await;
+    let client_id = register(&app, CLAUDE_CALLBACK).await;
+    let url = authorize_url(&client_id, CLAUDE_CALLBACK, CHALLENGE);
+    let mut mac = app.logged_in(ALICE).await;
+    let mut autre = app.logged_in(ALICE).await;
+    assert_eq!(autre.get(&url).await.status, StatusCode::OK);
+    // Une session qui n'a encore ouvert aucune page du compte n'est pas notée
+    // dans « Appareils connectés ».
+    sqlx::query("DELETE FROM user_sessions")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    mac.post("/settings/sessions/revoke-others", &[]).await;
+
+    // Le choix sur une page déjà ouverte, puis une nouvelle demande.
+    let choix = autre
+        .post("/oauth/authorize", &[("decision", "allow")])
+        .await;
+    assert_eq!(choix.location(), "/login", "{}", choix.status);
+    let demande = autre.get(&url).await;
+    assert_eq!(demande.location(), "/login", "{}", demande.status);
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_codes")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
+
+    // Une vraie connexion reprend la demande en attente.
+    let page = autre.get("/login").await;
+    assert!(page.body.contains("name=\"password\""), "{}", page.status);
+    let connecte = autre.login(ALICE, crate::common::PASSWORD).await;
+    assert_eq!(connecte.location(), "/oauth/authorize");
+    assert_eq!(autre.get("/oauth/authorize").await.status, StatusCode::OK);
+}

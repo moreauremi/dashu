@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 use tower_sessions::Session;
 
 use crate::AppState;
-use crate::auth::session::USER_ID;
+use crate::auth::session::{self, Compte};
 use crate::auth::tokens;
 use crate::time;
 use crate::web::{self, AppError, AppResult, csrf};
@@ -227,28 +227,16 @@ struct ConsentPage {
     email: String,
 }
 
-/// Compte connecté dans cette session, s'il est toujours autorisé.
+/// Compte connecté dans cette session, si elle vaut toujours.
 async fn signed_in(state: &AppState, session: &Session) -> AppResult<Option<(i64, String)>> {
-    let Some(id) = session.get::<i64>(USER_ID).await? else {
-        return Ok(None);
-    };
-    let Some(user) = sqlx::query!(
-        r#"SELECT email, organisation_id IS NOT NULL AS "organisation!: bool" FROM users WHERE id = ?"#,
-        id
-    )
-    .fetch_optional(&state.db)
-    .await?
-    else {
+    let Some(Compte { user, .. }) = session::compte(state, session).await? else {
         return Ok(None);
     };
     // Pas de connecteur pour un compte d'organisation : la page n'existe pas.
-    if user.organisation || !crate::abonnement::api_permise(state, id).await? {
+    if user.organisation_id.is_some() || !crate::abonnement::api_permise(state, user.id).await? {
         return Err(AppError::NotFound);
     }
-    Ok(state
-        .is_allowed(&user.email)
-        .await?
-        .then_some((id, user.email)))
+    Ok(Some((user.id, user.email)))
 }
 
 /// `GET /oauth/authorize` : vérifie la demande, la garde dans la session,

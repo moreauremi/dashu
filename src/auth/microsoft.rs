@@ -43,7 +43,7 @@ use tokio::sync::Mutex;
 use tower_sessions::Session;
 
 use super::profil_externe;
-use super::session::{Ctx, USER_ID, set_flash, sign_in};
+use super::session::{self, Ctx, set_flash, sign_in};
 use crate::AppState;
 use crate::config::MicrosoftConfig;
 use crate::organisations;
@@ -801,7 +801,7 @@ async fn lier(
     compte: i64,
     identite: &Identite,
 ) -> AppResult<Response> {
-    if session.get::<i64>(USER_ID).await? != Some(compte) {
+    if session::compte(state, session).await?.map(|c| c.user.id) != Some(compte) {
         return Ok(see_other(ECHEC));
     }
     let user: Option<(Option<i64>, String, bool)> = sqlx::query_as(
