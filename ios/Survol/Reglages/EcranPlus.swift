@@ -102,7 +102,7 @@ struct EcranPlus<Ecran: View>: View {
             if let onglet = destination?.onglet, !barre.onglets.contains(onglet) { ouvert = onglet }
         }
         .sheet(item: $ouvert) { onglet in
-            ecran(onglet).presentationDragIndicator(.visible)
+            ecran(onglet).niveauDeBase().presentationDragIndicator(.visible)
         }
         #if DEBUG
         .fullScreenCover(isPresented: $reunion) { EcranReunion(cache: session.client.dossierDuCache) }
