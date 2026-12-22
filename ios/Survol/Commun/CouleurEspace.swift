@@ -22,7 +22,7 @@ struct CouleurEspace: ShapeStyle {
         switch usage {
         case .vive: return Color(hexa: vive)
         case .texte: return Color(hexa: sombre ? fonce : clair)
-        case .bloc: return Color(hexa: vive).opacity(sombre ? 0.26 : 0.17)
+        case .bloc: return Color(hexa: vive).opacity(sombre ? 0.26 : 0.14)
         }
     }
 
