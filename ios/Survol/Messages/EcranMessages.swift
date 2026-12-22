@@ -42,6 +42,7 @@ struct EcranMessages: View {
 
     @State private var chemin: [Etape] = []
     @State private var recherche = ""
+    @State private var cherche = false
     @State private var nouvelle = false
     /// Pour les notes ouvertes depuis un message.
     @State private var notes: ModeleNotes
@@ -150,8 +151,7 @@ struct EcranMessages: View {
         .background(Jeton.fond)
         .contentMargins(.bottom, 88, for: .scrollContent)
         .refreshable { await modele.charger() }
-        .searchable(text: $recherche, prompt: "Rechercher une conversation")
-        .searchToolbarBehavior(.minimize)
+        .loupe($recherche, ouverte: $cherche, invite: "Rechercher une conversation")
         .overlay { vide }
         .bandeauHorsLigne(modele.horsLigne)
         .overlay(alignment: .bottomTrailing) {
@@ -188,6 +188,7 @@ struct EcranMessages: View {
                     Button("Signalements et blocages", systemImage: "hand.raised") { chemin = [.signalements] }
                 }
             }
+            .tint(Jeton.texte)
         }
     }
 
