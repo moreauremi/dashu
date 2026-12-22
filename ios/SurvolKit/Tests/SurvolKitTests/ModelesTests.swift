@@ -30,7 +30,7 @@ import Testing
     @Test func noteEtResume() throws {
         let r = try decoder(ResumeNote.self, #"{"id":3,"title":"Réseaux","space":"ecole","pinned":true,"tags":["vlan"],"excerpt":"Un VLAN…","updated_at":"2026-12-22T08:00:00+01:00"}"#)
         #expect(r.pinned && r.tags == ["vlan"])
-        let n = try decoder(Note.self, #"{"id":3,"title":"","body_md":"# Titre\n","space":"ecole","pinned":false,"tags":[],"created_at":"2026-12-20T10:00:00+01:00","updated_at":"2026-12-22T08:00:00+01:00","revision":4,"folder":null}"#)
+        let n = try decoder(Note.self, ##"{"id":3,"title":"","body_md":"# Titre\n","space":"ecole","pinned":false,"tags":[],"created_at":"2026-12-20T10:00:00+01:00","updated_at":"2026-12-22T08:00:00+01:00","revision":4,"folder":null}"##)
         #expect(n.title == "" && n.revision == 4 && n.folder == nil)
         let ancienne = try decoder(Note.self, #"{"id":3,"title":"t","body_md":"","space":"ecole","pinned":false,"tags":[],"created_at":"2026-12-20T10:00:00+01:00","updated_at":"2026-12-22T08:00:00+01:00"}"#)
         #expect(ancienne.revision == nil)
@@ -68,7 +68,7 @@ import Testing
     @Test func modifTacheNEnvoieQueLesChampsDonnes() throws {
         let j = try json(ModifTache(done: true))
         #expect(j.keys.sorted() == ["done"])
-        #expect(try json(ModifTache(title: "t", due_date: .valeur(Jour("2026-12-24")!), due_time: "", `repeat`: "")).keys.sorted() == ["due_date", "due_time", "repeat", "title"])
+        #expect(try json(ModifTache(title: "t", due_date: .valeur(Jour("2026-12-24")!), due_time: "", repeat: "")).keys.sorted() == ["due_date", "due_time", "repeat", "title"])
         #expect(try json(ModifTache()).isEmpty, "rien à changer : un objet vide")
     }
 
