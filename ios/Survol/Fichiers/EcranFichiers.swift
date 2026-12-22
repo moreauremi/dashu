@@ -64,13 +64,15 @@ struct EcranFichiers: View {
         List(selection: $choisi) {
             Section {
                 ForEach(espaces.ouverts) { espace in
-                    HStack(spacing: 12) {
-                        PointEspace(couleur: espace.color)
-                        Text(espace.name)
-                            .foregroundStyle(Jeton.texte)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    NavigationLink(value: espace.slug) {
+                        HStack(spacing: 12) {
+                            PointEspace(couleur: espace.color)
+                            Text(espace.name)
+                                .foregroundStyle(Jeton.texte)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(minHeight: 44)
                     }
-                    .frame(minHeight: 44)
                     .listRowInsets(.vertical, 0)
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("Ouvre les fichiers de cet espace")
