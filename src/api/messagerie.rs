@@ -61,7 +61,7 @@ impl Qui for ApiUser {
     }
 }
 
-type Corps<T> = Result<Json<T>, JsonRejection>;
+pub(crate) type Corps<T> = Result<Json<T>, JsonRejection>;
 
 /// `GET /conversations` : mes conversations et invitations, et la pastille.
 pub(crate) async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiResult<Json<Value>> {
@@ -73,7 +73,7 @@ pub(crate) async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiRe
 }
 
 #[derive(Deserialize)]
-struct Before {
+pub(crate) struct Before {
     before: Option<i64>,
 }
 
@@ -91,7 +91,7 @@ pub(crate) async fn read<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Search {
+pub(crate) struct Search {
     #[serde(default)]
     q: String,
 }
@@ -109,7 +109,7 @@ pub(crate) async fn people<Q: Qui>(
 }
 
 #[derive(Serialize, Deserialize)]
-struct Settings {
+pub(crate) struct Settings {
     /// « Lu », coupé dans les deux sens : le compte ne le montre plus et ne
     /// voit plus celui des autres.
     read_receipts: bool,
@@ -154,7 +154,7 @@ pub(crate) async fn socket<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Open {
+pub(crate) struct Open {
     user: i64,
 }
 
@@ -170,7 +170,7 @@ pub(crate) async fn open<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct NewGroup {
+pub(crate) struct NewGroup {
     title: String,
     users: Vec<i64>,
 }
@@ -187,7 +187,7 @@ pub(crate) async fn create_group<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Title {
+pub(crate) struct Title {
     title: String,
 }
 
@@ -203,7 +203,7 @@ pub(crate) async fn rename<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct NewMessage {
+pub(crate) struct NewMessage {
     text: String,
     /// Au hasard, 8 à 64 lettres, chiffres ou tirets ; la même pour un renvoi.
     key: String,
@@ -232,7 +232,7 @@ pub(crate) async fn send<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct ReadUpTo {
+pub(crate) struct ReadUpTo {
     up_to: i64,
 }
 
@@ -248,7 +248,7 @@ pub(crate) async fn mark_read<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Mute {
+pub(crate) struct Mute {
     muted: bool,
 }
 
@@ -264,7 +264,7 @@ pub(crate) async fn mute<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Answer {
+pub(crate) struct Answer {
     accept: bool,
 }
 
@@ -289,7 +289,7 @@ pub(crate) async fn leave<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Invite {
+pub(crate) struct Invite {
     users: Vec<i64>,
 }
 
@@ -314,7 +314,7 @@ pub(crate) async fn remove<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct Text {
+pub(crate) struct Text {
     text: String,
 }
 
@@ -339,7 +339,7 @@ pub(crate) async fn erase<Q: Qui>(
 }
 
 #[derive(Deserialize)]
-struct React {
+pub(crate) struct React {
     /// `null` : retire la mienne.
     emoji: Option<String>,
 }
