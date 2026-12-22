@@ -49,6 +49,7 @@ use crate::web::AppError;
 mod agenda;
 mod contenu;
 mod espaces;
+mod minuteur;
 mod outils;
 
 pub(crate) use agenda::{
@@ -93,6 +94,7 @@ pub fn router() -> Router<AppState> {
         .merge(outils::routes())
         .merge(agenda::routes())
         .merge(espaces::routes())
+        .merge(minuteur::routes())
         .fallback(unknown_route)
         .layer(from_fn(json_errors));
     Router::new().nest("/api/v1", v1)

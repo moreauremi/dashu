@@ -1,0 +1,82 @@
+{% extends "layout.html" %}
+{% block title %}Minuteur · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Minuteur de travail (src/minuteur/mod.rs) : démarrer une séance, ou le grand
+    compteur de la séance en cours. Le serveur donne le reste ; minuteur.js le
+    décompte et se recale sur /minuteur/etat. Sans JavaScript, la page reste
+    juste à chaque rechargement. -#}
+{% block content %}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Minuteur" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
+  <div>
+    <h1>Minuteur</h1>
+    <p class="hint ios-masque">Une séance à la fois. Le serveur garde l'heure : l'écran peut se verrouiller.</p>
+  </div>
+  <nav class="btn-group" aria-label="Minuteur">
+    <a class="btn" href="/minuteur/semaine">{{ crate::assets::icon("calendar")|safe }}<span>Bilan de la semaine</span></a>
+  </nav>
+</header>
+
+{% if etat == "libre" %}
+<form class="card form-card min-depart" method="post" action="/minuteur/demarrer" aria-labelledby="min-depart-titre">
+  <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+  <header class="card-head"><h2 id="min-depart-titre">Nouvelle séance</h2></header>
+  <div class="card-body stack">
+    <label class="field">
+      <span class="field-label">Tâche</span>
+      <select name="tache">
+        <option value="">Sans tâche (compté dans « {{ shell.active.name }} »)</option>
+        {% for c in choix %}
+        <option value="{{ c.id }}"{% if c.choisi %} selected{% endif %}>{{ c.titre }} · {{ c.espace }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="task-fields">
+      <label class="field">
+        <span class="field-label">Travail (minutes)</span>
+        <input type="number" name="minutes" value="{{ duree_defaut }}" min="1" max="180" inputmode="numeric" required>
+      </label>
+      <label class="field">
+        <span class="field-label">Pause (minutes)</span>
+        <input type="number" name="pause" value="{{ pause_defaut }}" min="1" max="30" inputmode="numeric" required>
+      </label>
+    </div>
+    <p class="hint">Rien n'est classé ni comparé : ce temps n'est visible que par toi. Une notification prévient à la fin si tu as déjà autorisé celles de Survol, sinon l'écran seulement.</p>
+    <button class="btn btn-primary min-go" type="submit">{{ crate::assets::icon("clock")|safe }}<span>Démarrer</span></button>
+  </div>
+</form>
+{% else %}
+<section class="card min-carte" data-minuteur data-etat="{{ etat }}" data-reste="{{ reste }}" data-source="/minuteur/etat" aria-labelledby="min-quoi">
+  <p class="min-quoi" id="min-quoi">{{ libelle }}</p>
+  <p class="min-compteur" role="timer" data-compteur>{{ affichage }}</p>
+  <progress class="min-barre" max="{{ total }}" value="{{ ecoule }}" data-barre aria-hidden="true"></progress>
+
+  {% if etat == "pause" %}
+  <p class="min-fin">Séance terminée. Souffle un peu.</p>
+  {% if fait_possible %}
+  <form class="min-fait" method="post" action="/minuteur/fait">
+    <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+    <span class="min-fait-q">Fait ?</span>
+    <button class="btn btn-primary" type="submit">{{ crate::assets::icon("check")|safe }}<span>Oui, c'est fait</span></button>
+  </form>
+  {% endif %}
+  {% endif %}
+
+  <div class="min-actions">
+    {% if etat == "travail" %}
+    <form method="post" action="/minuteur/pause"><input type="hidden" name="_csrf" value="{{ shell.csrf }}"><button class="btn min-btn" type="submit">Pause</button></form>
+    {% endif %}
+    {% if etat == "suspendu" %}
+    <form method="post" action="/minuteur/reprendre"><input type="hidden" name="_csrf" value="{{ shell.csrf }}"><button class="btn btn-primary min-btn" type="submit">Reprendre</button></form>
+    {% endif %}
+    <form method="post" action="/minuteur/prolonger"><input type="hidden" name="_csrf" value="{{ shell.csrf }}"><input type="hidden" name="minutes" value="5"><button class="btn min-btn" type="submit">{% if etat == "pause" %}Encore 5 min de travail{% else %}+ 5 min{% endif %}</button></form>
+    <form method="post" action="/minuteur/arreter"{% if etat != "pause" %} hx-confirm="Arrêter la séance ? Le temps déjà fait est gardé."{% endif %}><input type="hidden" name="_csrf" value="{{ shell.csrf }}"><button class="btn min-btn" type="submit">{% if etat == "pause" %}Passer la pause{% else %}Arrêter{% endif %}</button></form>
+  </div>
+  <p class="hint min-note">Une seule séance à la fois, sur tous tes appareils.</p>
+</section>
+{% endif %}
+<script src="{{ crate::assets::url("js/minuteur.js") }}"></script>
+{% endblock %}

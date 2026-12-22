@@ -14627,3 +14627,147 @@ html {
     min-height: 44px;
   }
 }
+
+/* Minuteur de travail (src/minuteur) : départ d'une séance, grand compteur, bilan de la semaine. */
+.min-carte {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 16px 20px;
+  text-align: center;
+}
+
+.min-quoi {
+  margin: 0;
+  max-width: 100%;
+  color: var(--text-2);
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Lisible de loin : la largeur se divise par le zoom de l'interface (--zoom). */
+.min-compteur {
+  margin: 0;
+  font-size: clamp(64px, calc(22vw / var(--zoom, 1)), 168px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.min-carte[data-etat="suspendu"] .min-compteur {
+  color: var(--text-2);
+}
+
+.min-barre,
+.min-barres progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.min-barre::-webkit-progress-bar,
+.min-barres progress::-webkit-progress-bar {
+  background: var(--border);
+}
+
+.min-barre::-webkit-progress-value,
+.min-barres progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.min-barre::-moz-progress-bar,
+.min-barres progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.min-actions,
+.min-fait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.min-fin {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.min-fait-q {
+  font-weight: 600;
+}
+
+.min-btn,
+.min-go {
+  min-height: 48px;
+  font-size: 17px;
+}
+
+.min-btn {
+  min-width: 128px;
+}
+
+.min-note {
+  margin: 0;
+}
+
+.min-bilan {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.min-barres {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  list-style: none;
+}
+
+.min-barres li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.min-barres progress {
+  grid-column: 1 / -1;
+}
+
+.min-barre-nom {
+  overflow-wrap: anywhere;
+}
+
+.min-barre-duree {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 861px) {
+  .min-bilan {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .min-depart {
+    max-width: 560px;
+  }
+}
+
+@media (max-width: 860px) {
+  .min-actions > form {
+    flex: 1 1 40%;
+  }
+
+  .min-actions .min-btn {
+    width: 100%;
+  }
+}

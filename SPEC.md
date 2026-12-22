@@ -4242,3 +4242,31 @@ Décisions de Rémi du 17 décembre 2026 : un journal pour noter, chaque jour pa
 ## Laissé de côté
 
 Lien vers une note, widget, `/add journal`, rappel du soir, auto-enregistrement, statistiques, partage avec le tuteur, vue mois, bouton « effacer mes données du module », case « J'ai compris » du bandeau (demanderait du JavaScript et `npm run build` ; le bandeau reste simplement toujours visible), lien d'une preuve E5 vers un jour du journal (décision de Rémi à prendre).
+
+# Survol — Minuteur de travail
+
+Module du 22 décembre 2026 (brief des trois modules pour les étudiants). Un minuteur de séances de travail, lancé depuis une tâche ou sans tâche, et un bilan de la semaine. Migration `0067_minuteur.sql`.
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut**, comme le Journal : chaque compte l'allume dans Réglages › Modules. Personnel, sans espace dans l'adresse (`/minuteur`) ; chaque requête filtre sur `user_id`. Aucune IA, aucun appel sortant, absent du connecteur Claude.
+- **Le serveur garde l'heure, le navigateur calcule.** Une séance est une ligne (`minuteur_seances`) : durée prévue, instant de début du segment qui court (`debut`, vide si suspendue) et secondes déjà écoulées avant ce segment (`cumul_s`). Reste = durée − cumul − (maintenant − début). Rien n'est envoyé toutes les secondes : la page affiche le reste calculé par le serveur, le navigateur le décompte avec son horloge, et se recale sur `GET /minuteur/etat` au retour d'onglet, au retour du réseau, toutes les 30 s, et dès que son horloge saute (écart entre l'horloge murale et l'horloge monotone). Le serveur ne fait jamais confiance à l'heure du navigateur : il ne la reçoit pas.
+- **Une séance à la fois par compte** (index unique partiel). Deux onglets ou deux appareils voient la même séance ; un second « Démarrer » reçoit « Une séance est déjà en cours ». Les actions sont idempotentes (deux « Pause » = une pause).
+- **Phases** : `travail` (courante ou suspendue), `pause` (la pause qui suit, durée réglée au départ), `fini`. Les passages sont calculés à la lecture (`avancer`, fonction pure) puis rangés ; une passe par minute (celle des rappels) range aussi une séance que personne n'ouvre. Une horloge qui recule ne fait rien finir ; une horloge qui saute loin en avant finit la séance **à sa durée prévue**, jamais au-delà.
+- **Temps compté** : le temps de travail réel, au plus la durée prévue. « Arrêter » sous 60 s efface la séance (un appui par erreur ne laisse pas de ligne vide). « Prolonger » ajoute 5 min (4 h au plus en tout) ; pendant la pause, il reprend le travail.
+- **Tâche** : on garde son numéro (`ON DELETE SET NULL`), son titre et son espace au départ. Une tâche supprimée pendant la séance ne l'arrête pas, et le bilan garde le titre. « Fait ? » coche la tâche par `tasks::set_status` (même chemin que partout, tâche récurrente comprise).
+- **Bilan de la semaine** (lundi à dimanche, Paris) : temps par tâche et par espace, en barres. Une séance compte dans la semaine où elle a commencé ; une séance en cours n'y est pas encore. Aucun classement, aucune série de jours, aucun objectif, rien de visible par l'école ni par un autre compte (même dans un espace partagé : la séance est à celui qui la lance).
+- **Notification de fin** : la passe des rappels (`push::remind`, chaque minute) envoie « Séance terminée » aux appareils déjà abonnés, une fois par séance et par durée (`push_sent`) ; sans abonnement, rien (jamais de demande d'autorisation). **Précision : 0 à 60 s de retard** (la passe n'est pas calée sur la séance), plus la remise du service de notification d'Apple (non garantie). L'écran, lui, tombe à la seconde. Une fin vieille de plus de 15 min n'est plus notifiée (serveur arrêté).
+- **API** `/api/v1/minuteur` pour l'app iPhone (état, démarrer, pause, reprendre, arrêter, prolonger, fait, bilan) : mêmes fonctions que le site, mêmes refus. Les champs donnent le reste en secondes et l'instant de fin : l'app peut en tirer une activité en direct plus tard.
+
+## Critères d'acceptation
+
+- [ ] Module éteint : 404 partout (pages, API), sans fuite ; allumé puis éteint, les données restent.
+- [ ] Une seule séance active par compte, même avec deux démarrages simultanés.
+- [ ] Pause / reprise / prolonger / arrêter : temps juste ; horloge reculée ou sautée : jamais plus que la durée prévue, jamais négatif ; changement d'heure : durées en secondes, semaine de Paris juste.
+- [ ] Tâche supprimée pendant la séance : la séance continue, le bilan garde le titre. Tâche d'un autre compte : 404.
+- [ ] Bilan : par tâche et par espace, rien d'un autre compte. Export du compte (`minuteur.csv`) et suppression du compte couverts.
+
+## Laissé de côté
+
+Notification calée à la seconde (minuteur serveur par séance), son de fin, rappel de reprendre après la pause, objectifs et séries (refusés), objectif de la semaine, correction du temps après coup, séances sur une tâche d'un autre espace depuis le Kanban (le lien existe seulement depuis le détail d'une tâche).
