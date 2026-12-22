@@ -262,6 +262,8 @@ private struct LigneConversation: View {
                 .font(.subheadline)
                 .foregroundStyle(Jeton.texte2)
             }
+            // Le filet part du nom : seul, le système le cale sur les initiales.
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
