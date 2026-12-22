@@ -72,6 +72,9 @@ pub struct Config {
     /// l'administrateur et les mots interdits. Éteint sans
     /// `SIGNALEMENT_ACTIF=1` : ces règles s'annoncent d'abord dans les CGU.
     pub signalement: bool,
+    /// La porte de l'app iPhone (`crate::appli`). `APP_IOS=off` la coupe : 503,
+    /// sans déconnecter personne.
+    pub app_ios: bool,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
     pub from_env: FromEnv,
@@ -944,6 +947,8 @@ impl Config {
                 .is_some_and(|v| v.trim() == "1"),
             memoire,
             files,
+            // Un interrupteur de secours : une valeur mal tapée ferme aussi.
+            app_ios: env.get("APP_IOS").is_none_or(|v| v.trim() == "on"),
             from_env,
         })
     }

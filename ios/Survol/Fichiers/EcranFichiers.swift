@@ -65,7 +65,7 @@ struct EcranFichiers: View {
                     .listRowBackground(choisi == espace.slug ? Color.accentColor.opacity(0.15) : Jeton.carte)
                 }
             } header: {
-                Text("Espaces")
+                EnTete(titre: "Espaces")
             } footer: {
                 if let stockage = modele.stockage { JaugeStockage(stockage: stockage).padding(.top, 12) }
             }

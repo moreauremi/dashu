@@ -18,7 +18,7 @@ struct EcranReglages: View {
                 }
             }
             apparence
-            Section("Espaces") {
+            Section(entete: "Espaces") {
                 NavigationLink(value: DestinationReglages.espaces) {
                     VStack(alignment: .leading) {
                         Text("Espaces").foregroundStyle(Jeton.texte)
@@ -27,6 +27,11 @@ struct EcranReglages: View {
                             .foregroundStyle(Jeton.texte2)
                     }
                     .accessibilityElement(children: .combine)
+                }
+            }
+            Section {
+                NavigationLink(value: DestinationReglages.rappels) {
+                    Label("Rappels", systemImage: "bell").foregroundStyle(Jeton.texte)
                 }
             }
             Section {
@@ -79,7 +84,7 @@ struct EcranReglages: View {
                     .accessibilityElement(children: .combine)
                 }
             } header: {
-                Text("Apparence")
+                EnTete(titre: "Apparence")
             } footer: {
                 Text("Par défaut, Survol suit le réglage clair ou sombre de ton iPhone.")
             }

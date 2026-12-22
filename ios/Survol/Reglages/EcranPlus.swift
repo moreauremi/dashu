@@ -17,7 +17,7 @@ struct EcranPlus<Ecran: View>: View {
             List {
                 Section { BoutonRecherche(session: session, espaces: espaces) }
                 Section { compte }
-                Section("Espace actif") { espaceActif }
+                Section(entete: "Espace actif") { espaceActif }
                 let autres = RaccourcisBarre.horsBarre(barre.onglets, coupes: espaces.moi?.modules_coupes ?? [])
                 if !autres.isEmpty {
                     Section {
@@ -27,7 +27,7 @@ struct EcranPlus<Ecran: View>: View {
                             }
                         }
                     } header: {
-                        Text("Écrans")
+                        EnTete(titre: "Écrans")
                     } footer: {
                         Text("Les raccourcis de la barre du bas se choisissent dans Réglages › Barre du bas.")
                     }
@@ -92,6 +92,7 @@ struct EcranPlus<Ecran: View>: View {
     private func destination(_ vers: DestinationReglages) -> some View {
         switch vers {
         case .reglages: EcranReglages(session: session, espaces: espaces, modele: reglages)
+        case .rappels: EcranRappels()
         case .compte: EcranCompte(session: session, espaces: espaces)
         case .espaces: EcranEspaces(session: session, espaces: espaces)
         case .barre: EcranBarre(espaces: espaces, modele: reglages)

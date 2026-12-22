@@ -8,7 +8,7 @@ use dashu::organisations::{self, Refusees};
 use crate::common::entra::{CLE_A, CLE_A_FAUSSE, CLE_B, CLIENT_ID, FauxEntra, Jeton, TID_A, TID_B};
 use crate::common::{Client, PASSWORD, TestApp, TestResponse, between};
 
-const ADMIN_A: &str = "direction@ecole-a.test";
+pub(crate) const ADMIN_A: &str = "direction@ecole-a.test";
 const ADMIN_B: &str = "direction@ecole-b.test";
 const RETOUR: &str = "http://localhost:3000/auth/microsoft/callback";
 const ECHEC: &str = "/login?e=microsoft";
@@ -16,17 +16,17 @@ const REFUS: &str = "/login?e=microsoft-refuse";
 /// Un locataire qui n'est celui d'aucune école.
 const TID_INCONNU: &str = "cccccccc-0000-4000-8000-00000000000c";
 
-struct Pilote {
-    app: TestApp,
+pub(crate) struct Pilote {
+    pub(crate) app: TestApp,
     faux: FauxEntra,
-    a: i64,
+    pub(crate) a: i64,
     b: i64,
     lien_a: String,
 }
 
 /// Deux écoles : A (`ecole-a.test`, locataire A, avec son lien) et B
 /// (`ecole-b.test`, locataire B).
-async fn pilote() -> Pilote {
+pub(crate) async fn pilote() -> Pilote {
     let faux = FauxEntra::demarrer().await;
     let app = TestApp::pilote_microsoft(&faux.base).await;
     let db = &app.state.db;
@@ -49,7 +49,7 @@ async fn pilote() -> Pilote {
 }
 
 /// Ce que l'adresse de Microsoft emporte.
-struct Depart {
+pub(crate) struct Depart {
     url: url::Url,
     state: String,
     nonce: String,
@@ -65,7 +65,7 @@ impl Depart {
     }
 }
 
-fn depart_de(response: &TestResponse) -> Depart {
+pub(crate) fn depart_de(response: &TestResponse) -> Depart {
     assert_eq!(response.status, StatusCode::SEE_OTHER, "{}", response.body);
     let url = url::Url::parse(response.location()).expect("adresse de Microsoft");
     let param = |nom: &str| {
@@ -82,14 +82,14 @@ fn depart_de(response: &TestResponse) -> Depart {
     }
 }
 
-fn csrf_de(page: &TestResponse) -> String {
+pub(crate) fn csrf_de(page: &TestResponse) -> String {
     between(&page.body, "name=\"_csrf\" value=\"", "\"")
         .expect("jeton CSRF")
         .to_string()
 }
 
 /// La page de connexion, puis le bouton « Se connecter avec Microsoft ».
-async fn partir(navigateur: &mut Client) -> Depart {
+pub(crate) async fn partir(navigateur: &mut Client) -> Depart {
     let page = navigateur.get("/login").await;
     assert!(
         page.body.contains("Se connecter avec Microsoft"),
@@ -107,7 +107,7 @@ async fn partir(navigateur: &mut Client) -> Depart {
 const AUTORISER: &str = "/organizations/oauth2/v2.0/authorize";
 
 /// Le retour de Microsoft avec ce jeton (un code par départ).
-async fn revenir(
+pub(crate) async fn revenir(
     p: &Pilote,
     navigateur: &mut Client,
     depart: &Depart,
@@ -124,12 +124,12 @@ async fn revenir(
 }
 
 /// Un membre de l'école A avec le nonce du départ.
-fn membre_a(p: &Pilote, depart: &Depart, oid: &str, adresse: &str) -> Jeton {
+pub(crate) fn membre_a(p: &Pilote, depart: &Depart, oid: &str, adresse: &str) -> Jeton {
     Jeton::membre(&p.faux.base, TID_A, &depart.nonce, oid, adresse)
 }
 
 /// La page « Créer ton compte », puis son envoi (avec ou sans les cases).
-async fn creer(navigateur: &mut Client, cases: bool) -> TestResponse {
+pub(crate) async fn creer(navigateur: &mut Client, cases: bool) -> TestResponse {
     let page = navigateur.get("/auth/microsoft/creer").await;
     if page.status != StatusCode::OK {
         return page;

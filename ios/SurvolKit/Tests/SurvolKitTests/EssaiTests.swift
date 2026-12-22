@@ -132,6 +132,9 @@ import FoundationNetworking
         let ok: Note = try await a.ecrire(.patch, "/notes/\(note.id)", ModifNote(body_md: "x", revision: 1))
         #expect(ok.body_md == "x")
         try await a.supprimer("/notes/\(note.id)")
+        let _: Vide = try await a.ecrire(.post, "/trash/note/\(note.id)/restore", Vide())
+        #expect(try await lire(a, "/notes/\(note.id)", [:], Note.self).title == note.title)
+        try await a.supprimer("/notes/\(note.id)")
         await #expect(throws: ErreurSurvol.refus(code: 404, message: "note introuvable")) { let _: Note = try await a.ecrire(.patch, "/notes/\(note.id)", ModifNote(title: "y")) }
 
         let e: EvenementPerso = try await a.ecrire(.post, "/events", CorpsEvenement(title: "Révisions", date: Jour("2027-01-14")!, start: Heure("14:00"), end: Heure("16:00"), space: "perso"))

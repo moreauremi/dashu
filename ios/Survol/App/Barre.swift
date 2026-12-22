@@ -21,7 +21,7 @@ enum Onglet: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .accueil: "house"
         case .taches: "checklist"
-        case .notes: "note.text"
+        case .notes: "text.book.closed"
         case .fichiers: "folder"
         case .agenda: "calendar"
         case .plus: "ellipsis"

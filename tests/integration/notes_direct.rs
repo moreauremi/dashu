@@ -15,12 +15,12 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+pub(crate) type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Ouvre le canal d'une note avec les cookies de `client`. `origin` : l'en-tête
 /// `Origin` (celui du serveur par défaut). Une poignée de main refusée rend
 /// son statut HTTP.
-async fn open(
+pub(crate) async fn open(
     addr: SocketAddr,
     client: &Client,
     note: i64,
@@ -49,7 +49,7 @@ async fn open(
 
 /// Prochain message JSON (les signes de vie sont sautés). `Null` si le canal
 /// se ferme ; échec au bout de 3 secondes.
-async fn recv(ws: &mut Ws) -> Value {
+pub(crate) async fn recv(ws: &mut Ws) -> Value {
     loop {
         let next = tokio::time::timeout(Duration::from_secs(3), ws.next())
             .await
@@ -63,7 +63,7 @@ async fn recv(ws: &mut Ws) -> Value {
 }
 
 /// Prochain message d'un type donné (les autres, comme `peers`, sont sautés).
-async fn recv_type(ws: &mut Ws, kind: &str) -> Value {
+pub(crate) async fn recv_type(ws: &mut Ws, kind: &str) -> Value {
     loop {
         let message = recv(ws).await;
         if message.is_null() || message["type"] == kind {
@@ -94,19 +94,19 @@ async fn silent(ws: &mut Ws) {
     }
 }
 
-async fn send(ws: &mut Ws, message: Value) {
+pub(crate) async fn send(ws: &mut Ws, message: Value) {
     ws.send(Message::Text(message.to_string().into()))
         .await
         .unwrap();
 }
 
 /// Une fausse étape ProseMirror (le serveur ne la lit pas).
-fn step(n: usize) -> Value {
+pub(crate) fn step(n: usize) -> Value {
     json!({ "stepType": "replace", "from": n, "to": n, "slice": { "content": [] } })
 }
 
 /// Une note dans l'espace `slug` de `owner`.
-async fn note_in(app: &TestApp, owner: &str, slug: &str, body: &str) -> i64 {
+pub(crate) async fn note_in(app: &TestApp, owner: &str, slug: &str, body: &str) -> i64 {
     let user = app.user_id(owner).await;
     let space = app.space_id(owner, slug).await;
     let id: i64 = sqlx::query_scalar(

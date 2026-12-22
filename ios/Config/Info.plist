@@ -6,7 +6,41 @@
 	<string>$(SURVOL_HOTE)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Survol utilise l’appareil photo seulement quand tu choisis « Prendre une photo », pour envoyer cette photo dans tes fichiers. Rien n’est enregistré dans Photos.</string>
+	<key>SurvolGroupe</key>
+	<string>group.$(SURVOL_BUNDLE_ID)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>fond</string>
+	</dict>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nouvelleTache</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Nouvelle tâche</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>checklist</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>nouvelleNote</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Nouvelle note</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>square.and.pencil</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>prochainCours</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Prochain cours</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>calendar</string>
+		</dict>
+	</array>
 </dict>
 </plist>

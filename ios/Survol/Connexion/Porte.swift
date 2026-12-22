@@ -4,7 +4,7 @@ import SwiftUI
 /// L'entrée de l'app : la connexion, ou la barre d'onglets. Changer de compte recrée toute la barre,
 /// donc aucun écran ne garde les données du compte précédent.
 struct Porte: View {
-    @State private var session = Session.ouvrir()
+    @State private var session = Session.partagee
     /// L'app est passée par l'arrière-plan (« background », puis « inactive », puis « active »).
     @State private var revient = false
     @Environment(\.scenePhase) private var phase
@@ -12,7 +12,7 @@ struct Porte: View {
     var body: some View {
         Group {
             switch session.etat {
-            case .connectee: RacineView(session: session)
+            case .connectee: RacineView(session: session).suiviDuSysteme(session)
             case .deconnectee: EcranConnexion(session: session)
             case .illisible: EcranVerrouille(relire: session.relire)
             }
@@ -24,6 +24,9 @@ struct Porte: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
             session.relire()
+        }
+        .onChange(of: session.etat, initial: true) { _, etat in
+            if etat == .deconnectee { Systeme.effacer() }
         }
         .onChange(of: phase) { _, phase in
             if phase == .background { revient = true }

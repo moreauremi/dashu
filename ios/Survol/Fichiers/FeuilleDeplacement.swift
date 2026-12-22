@@ -69,7 +69,7 @@ struct FeuilleDeplacement: View {
             .navigationTitle("Déplacer « \(cible.nom) »")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
             }
             .disabled(enCours)
         }

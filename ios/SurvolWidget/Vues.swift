@@ -1,0 +1,201 @@
+import SurvolKit
+import SwiftUI
+import WidgetKit
+
+struct VueProchainCours: View {
+    let moment: Moment
+    @Environment(\.widgetFamily) private var famille
+
+    var body: some View {
+        if let extrait = moment.extrait {
+            if let prochain = extrait.prochainCours(a: moment.date) {
+                contenu(prochain, extrait)
+            } else if famille.surEcranVerrouille {
+                Text("Aucun cours prévu")
+            } else {
+                Entete(titre: "Prochain cours") {
+                    Text("Aucun cours cette semaine").font(.headline)
+                }
+            }
+        } else {
+            Invitation()
+        }
+    }
+
+    @ViewBuilder
+    private func contenu(_ prochain: Agenda.ProchainCours, _ extrait: ExtraitWidget) -> some View {
+        let cours = prochain.evenement
+        let quand = prochain.etat == .enCours
+            ? "Jusqu’à \(cours.end.heure)"
+            : "\(cours.start.jour.quand(depuis: Paris.jour(moment.date)).majuscule) à \(cours.start.heure)"
+        switch famille {
+        case .accessoryInline:
+            Text(extrait.discret ? "Cours : \(quand)" : "\(cours.start.heure) \(cours.title)")
+                .privacySensitive(!extrait.discret)
+        case .accessoryRectangular:
+            VStack(alignment: .leading) {
+                Text(extrait.discret ? "Prochain cours" : cours.title).font(.headline).widgetAccentable()
+                Text(quand)
+                if !extrait.discret, !cours.location.isEmpty { Text(cours.location).foregroundStyle(.secondary) }
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .privacySensitive(!extrait.discret)
+            .accessibilityElement(children: .combine)
+        default:
+            Entete(titre: prochain.etat == .enCours ? "En ce moment" : "Prochain cours") {
+                HStack(alignment: .top, spacing: 8) {
+                    BarreEspace(couleur: extrait.couleurs[cours.space])
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(cours.title).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(quand).font(.subheadline)
+                        if !cours.location.isEmpty {
+                            Text(cours.location).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .lineLimit(1)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .privacySensitive()
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+struct VueAujourdhui: View {
+    let moment: Moment
+    @Environment(\.widgetFamily) private var famille
+
+    var body: some View {
+        if let extrait = moment.extrait {
+            let agenda = extrait.agendaDuJour(a: moment.date)
+            let taches = extrait.tachesDuJour(a: moment.date)
+            switch famille {
+            case .accessoryRectangular: verrouille(agenda, taches, extrait)
+            case .systemMedium:
+                Entete(titre: "Aujourd’hui") {
+                    HStack(alignment: .top, spacing: 16) {
+                        cours(agenda, extrait)
+                        VStack(alignment: .leading, spacing: 6) {
+                            if taches.isEmpty { Text("Aucune tâche").foregroundStyle(.secondary) }
+                            ForEach(taches.prefix(taches.count > 3 ? 2 : 3)) { tache in
+                                Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon)
+                            }
+                            if taches.count > 3 { Text("et \(taches.count - 2) autres").foregroundStyle(.secondary) }
+                        }
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .privacySensitive()
+                }
+            default:
+                Entete(titre: "Aujourd’hui") {
+                    cours(agenda, extrait).privacySensitive()
+                    Spacer(minLength: 0)
+                    Text(nombre(taches)).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            Invitation()
+        }
+    }
+
+    private func cours(_ agenda: [Evenement], _ extrait: ExtraitWidget) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if agenda.isEmpty { Text("Plus rien à l’agenda").foregroundStyle(.secondary) }
+            ForEach(agenda.prefix(2)) { evenement in
+                HStack(spacing: 6) {
+                    BarreEspace(couleur: extrait.couleurs[evenement.space])
+                    VStack(alignment: .leading) {
+                        Text(evenement.title).fontWeight(.semibold)
+                        Text(evenement.all_day ? "Toute la journée" : "\(evenement.start.heure) – \(evenement.end.heure)")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .font(.subheadline)
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func verrouille(_ agenda: [Evenement], _ taches: [Tache], _ extrait: ExtraitWidget) -> some View {
+        VStack(alignment: .leading) {
+            Text("Aujourd’hui").font(.headline).widgetAccentable()
+            if let premier = agenda.first(where: { !$0.all_day }) {
+                Text(extrait.discret ? "À l’agenda à \(premier.start.heure)" : "\(premier.start.heure) \(premier.title)")
+            } else {
+                Text("Plus rien à l’agenda")
+            }
+            Text(nombre(taches)).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .privacySensitive(!extrait.discret)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func nombre(_ taches: [Tache]) -> String {
+        switch taches.count {
+        case 0: "Aucune tâche"
+        case 1: "1 tâche"
+        default: "\(taches.count) tâches"
+        }
+    }
+}
+
+// MARK: Les morceaux
+
+private struct Entete<Contenu: View>: View {
+    let titre: String
+    @ViewBuilder let contenu: Contenu
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(titre).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            contenu
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Rien à lire : déconnecté, ou l'app n'a pas été ouverte depuis une semaine.
+private struct Invitation: View {
+    @Environment(\.widgetFamily) private var famille
+
+    var body: some View {
+        if famille.surEcranVerrouille {
+            Text("Ouvre Survol")
+        } else {
+            Entete(titre: "Survol") {
+                Text("Ouvre l’app pour voir ta journée ici.").font(.headline)
+            }
+        }
+    }
+}
+
+/// La couleur dit l'espace. Décorative : le titre est toujours écrit à côté.
+private struct BarreEspace: View {
+    let couleur: String?
+
+    var body: some View {
+        Capsule()
+            .fill(CouleurEspace(cle: couleur ?? ""))
+            .frame(width: 4)
+            .widgetAccentable()
+            .accessibilityHidden(true)
+    }
+}
+
+private extension WidgetFamily {
+    var surEcranVerrouille: Bool { self == .accessoryRectangular || self == .accessoryInline }
+}
+
+private extension String {
+    /// « demain » → « Demain ».
+    var majuscule: String { prefix(1).uppercased() + dropFirst() }
+}

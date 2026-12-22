@@ -107,7 +107,7 @@ final class EnvoisEnCours {
         }
     }
 
-    static func octets(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+    static func octets(_ n: Int) -> String { n.enOctets }
 
     // MARK: Gestes
 

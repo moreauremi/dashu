@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 pub(crate) const CLAUDE_CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
 const RESOURCE: &str = "http://localhost:3000/mcp";
 /// Exemple de la RFC 7636 (annexe B) : le secret PKCE et son empreinte.
-const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+pub(crate) const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 pub(crate) const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
 /// Enregistre une application, comme le fait Claude.
@@ -61,7 +61,7 @@ fn numero(page: &crate::common::TestResponse) -> String {
 }
 
 /// Un compte connecté autorise l'application : renvoie le code.
-async fn authorize(browser: &mut Client, client_id: &str, redirect: &str) -> String {
+pub(crate) async fn authorize(browser: &mut Client, client_id: &str, redirect: &str) -> String {
     let page = browser
         .get(&authorize_url(client_id, redirect, CHALLENGE))
         .await;
@@ -91,7 +91,7 @@ async fn token(app: &TestApp, form: &[(&str, &str)]) -> (StatusCode, Value) {
         .await
 }
 
-async fn exchange(
+pub(crate) async fn exchange(
     app: &TestApp,
     client_id: &str,
     redirect: &str,

@@ -48,8 +48,8 @@ pub fn termine(fin: Option<i64>, now: i64) -> bool {
 
 /// Les écritures qu'un compte en lecture seule garde (par chemin, sans le
 /// préfixe d'espace) : changer d'espace affiché, la visite, le profil, la
-/// photo, le mot de passe, les appareils, l'apparence, et supprimer son
-/// compte. Tout le reste d'une écriture est refusé.
+/// photo, le mot de passe, les appareils, l'app iPhone, l'apparence, et
+/// supprimer son compte. Tout le reste d'une écriture est refusé.
 pub fn ecriture_permise(chemin: &str) -> bool {
     const EXACT: &[&str] = &[
         "/space",
@@ -69,6 +69,8 @@ pub fn ecriture_permise(chemin: &str) -> bool {
         "/settings/size",
         "/settings/sidebar",
         "/settings/tabs",
+        // Connecter l'app iPhone (`appli::connexion`).
+        "/app/connexion",
         // S'abonner, gérer ou se rétracter (`abonnement`).
         "/settings/abonnement/payer",
         "/settings/abonnement/gerer",
@@ -106,6 +108,8 @@ mod tests {
             "/profil/premiere",
             "/settings/sessions/3/revoke",
             "/settings/donnees/supprimer",
+            "/settings/sessions/app/3/revoke",
+            "/app/connexion",
         ] {
             assert!(ecriture_permise(ok), "{ok}");
         }

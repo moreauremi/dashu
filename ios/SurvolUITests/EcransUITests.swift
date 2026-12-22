@@ -12,6 +12,13 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Accueil", fond: false)
         app.swipeUp()
         garder("\(theme)-Accueil-Bas", fond: false)
+        // Une note s'ouvre dans le vrai écran, et le retour rend l'Accueil.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cours réseau'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sépare des machines'")).firstMatch.waitForExistence(timeout: 10))
+        garder("\(theme)-Accueil-Note", fond: false)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Notes récentes"].waitForExistence(timeout: 5))
         app.terminate()
 
         let autre = plus()
@@ -22,6 +29,31 @@ final class EcransUITests: XCTestCase {
         champ.typeText("vlan")
         XCTAssertTrue(autre.tache("Configurer le VLAN").waitForExistence(timeout: 10))
         garder("\(theme)-Recherche", fond: false)
+        autre.swipeUp()
+        autre.buttons.matching(NSPredicate(format: "label CONTAINS '.pdf'")).firstMatch.tap()
+        XCTAssertTrue(autre.otherElements["QLPreviewControllerView"].waitForExistence(timeout: 10) || autre.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'VLAN'")).firstMatch.exists)
+        XCTAssertTrue(
+            autre.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Fichier d’essai' OR value CONTAINS 'Fichier d’essai'"))
+                .firstMatch.waitForExistence(timeout: 10), "le PDF ne s'affiche pas"
+        )
+        garder("\(theme)-Recherche-Fichier", fond: false)
+    }
+
+    /// Supprimer une note ouverte depuis l'Accueil : on revient à la liste, sans elle ; « Annuler » la rend.
+    func testSupprimerUneNoteDepuisLAccueil() {
+        let app = plus()
+        app.buttons["Accueil"].firstMatch.tap()
+        let note = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cours réseau'")).firstMatch
+        for _ in 0..<4 where !(note.exists && note.isHittable) { app.swipeUp() }
+        note.tap()
+        XCTAssertTrue(app.buttons["Actions de la note"].waitForExistence(timeout: 10))
+        app.buttons["Actions de la note"].tap()
+        app.buttons["Supprimer"].tap()
+        XCTAssertTrue(app.staticTexts["Note supprimée"].waitForExistence(timeout: 5))
+        // Sans attendre : l'avis part au bout de 5 secondes.
+        XCTAssertTrue(note.waitForNonExistence(timeout: 5), "la note est encore dans l'Accueil")
+        app.buttons["Annuler"].firstMatch.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "la note n'est pas revenue")
     }
 
     func testFichiers() {
@@ -45,6 +77,15 @@ final class EcransUITests: XCTestCase {
         barre.tap()
         XCTAssertTrue(app.navigationBars["Barre du bas"].waitForExistence(timeout: 5))
         garder("\(theme)-Barre", fond: false)
+
+        // Glisser « Notes » en tête : la vraie barre suit.
+        let onglets = app.tabBars.buttons
+        XCTAssertEqual(onglets.element(boundBy: 0).label, "Tâches")
+        let poignees = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réorganiser'"))
+        XCTAssertEqual(poignees.element(boundBy: 2).label, "Réorganiser Notes")
+        poignees.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: poignees.element(boundBy: 0), withVelocity: .slow, thenHoldForDuration: 0.3)
+        garder("\(theme)-Barre-Glissée", fond: false)
+        XCTAssertEqual(onglets.element(boundBy: 0).label, "Notes")
     }
 
     /// Exigence 23 : une feuille ouverte ne se voit pas dans le sélecteur d'apps. À regarder sur la capture.

@@ -870,6 +870,9 @@ async fn lier(
         Ok(done) if done.rows_affected() == 1 => {
             session.insert(PAR_MICROSOFT, true).await?;
             tracing::info!("compte Microsoft lié");
+            if let Some(app) = crate::appli::connexion::suite(session).await? {
+                return Ok(see_other(app));
+            }
             set_flash(session, "ok", "Compte Microsoft lié").await?;
         }
         Ok(_) => {

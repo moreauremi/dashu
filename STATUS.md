@@ -1225,6 +1225,24 @@ SPEC : « Récapitulatif du matin et modèles de notes ». Les rappels de cours 
 - [x] Modèles de notes : trois d'origine, modèles du compte, `#cours` et `#date`, page `/notes/modeles`, menu « Depuis un modèle », `/add note %modèle`. Tests `tests/integration/modeles_notes.rs`.
 - [ ] Non vu dans un navigateur : le menu « Depuis un modèle » et la page `/notes/modeles` (HTML relu et testé seulement).
 
+## Sauvegarde hors site : avancement (22 décembre 2026)
+
+- [x] `deploy/hote/dashu-horsite` (hôte Proxmox, restic) : envoi chiffré chaque nuit, 14 jours puis une par semaine jusqu'à 28 jours, contrôle chaque semaine, restauration à part, essai chaque mois, alerte par courriel. Test `tests/deploy/horsite.sh` (vrai restic, seau local).
+- [ ] À faire par Rémi : compte, seau et clé Scaleway, puis l'installation (README, « Sauvegarde hors site »). Rien n'a encore tourné contre Scaleway ni sur l'hôte.
+- [ ] **Avant l'installation** : publier le nouveau texte (Confidentialité : 45 jours au lieu de 30, Scaleway cité ; sous-traitants de la convention), puis attendre 15 jours de préavis. L'installation allume l'envoi de chaque nuit.
+- [ ] Copie en plus sur le PC : plus tard.
+
+## App iPhone, la porte du serveur : avancement (22 décembre 2026)
+
+Contrat dans [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md) § 2 et § 3, code dans `src/appli/`, tests dans `tests/integration/app_connexion.rs` (les numéros sont ceux du contrat et de sa relecture).
+
+- [x] Un compte d'école, gratuit ou personnel se connecte à l'app ; une école est fermée tant que `dashu organisation app <n°> on` n'a pas été lancé (`t01`, `la_console_ouvre_et_ferme_l_app`).
+- [x] Le jeton d'app n'ouvre que la liste écrite dans le test : chaque route de `/api/v1`, `/mcp` et les pages du site le refusent, et aucun autre jeton n'ouvre l'app (`t02`, `t03`, `t04`).
+- [x] Appareil retiré, mot de passe changé, compte supprimé, école fermée, « Microsoft seul », 30 jours sans usage, 90 jours pour une école : refus à la requête suivante. `APP_IOS=off` : 503, personne n'est déconnecté (`t07`, `t22`, `t19`).
+- [x] Un jeton de renouvellement copié coupe tout ; une réponse perdue est reprise une fois, dans les 24 heures (`t08`, `t14`).
+- [x] L'éditeur de notes de l'app n'ouvre que sa note et les images de son espace, sur chaque route du site (`tests/js/editeur-app.mjs`, `t10`, `t11`, `t12`, `t16`, `t17`, `t18`).
+- [ ] Sur un iPhone : retour vers l'app depuis Safari (CSP `form-action` d'un schéma privé dans WebKit), en-tête `X-Survol-Billet` sur la première requête de la vue web.
+
 ## Signaler et bloquer : avancement (22 décembre 2026)
 
 SPEC : « Signaler et bloquer ». Migration 0064, `src/signalements.rs`, `src/api/signalements.rs`.

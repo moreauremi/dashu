@@ -6,7 +6,7 @@
 <main class="prose legal">
   <p><a href="/">← Retour à {{ crate::assets::APP_NAME }}</a></p>
   <h1>Confidentialité</h1>
-  <p><em>Dernière mise à jour : 20 décembre 2026.</em></p>
+  <p><em>Dernière mise à jour : 22 décembre 2026.</em></p>
 
   <p>Survol est un espace de travail que j'héberge. Cette page dit simplement ce que je fais de tes données. Si quelque chose n'est pas clair, demande-moi.</p>
 
@@ -25,7 +25,7 @@
 
   <h3>Ce que ton école voit</h3>
   <ul>
-    <li>Ton école ne peut ni ouvrir ton compte ni lire ce qu'il contient. La personne qu'elle désigne a une page « Gérer l'école » qui ne montre que des <strong>nombres pour toute l'école</strong> : combien de comptes sur combien de places ; combien d'élèves, ouverts depuis plus de 30 jours, ne se sont pas servis de Survol depuis 30 jours ; si le lien d'inscription est actif et jusqu'à quand ; si la connexion Microsoft est activée et combien d'élèves s'en servent. Ces totaux sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes. Jamais un nom, une adresse ou ce que fait une personne.</li>
+    <li>Ton école ne peut ni ouvrir ton compte ni lire ce qu'il contient. La personne qu'elle désigne a une page « Gérer l'école » qui ne montre que des <strong>nombres pour toute l'école</strong> : combien de comptes sur combien de places ; combien d'élèves, ouverts depuis plus de 30 jours, ne se sont pas servis de Survol depuis 30 jours ; si le lien d'inscription est actif et jusqu'à quand ; si la connexion Microsoft est activée et combien d'élèves s'en servent. Le nombre de comptes est exact. Les totaux sur l'usage et sur la connexion Microsoft sont arrondis à 5, et cachés quand ils porteraient, eux ou le reste des élèves, sur moins de 5 personnes. Jamais un nom, une adresse ou ce que fait une personne.</li>
     <li>Elle <strong>ne voit pas</strong> tes notes, tes fichiers, tes tâches, ton agenda, ni ton nom ou ton adresse dans Survol.</li>
     <li>Elle voit seulement ce que tu choisis de partager : si tu invites un membre de l'école dans un de tes espaces, ou si tu lui donnes un lien vers un fichier.</li>
   </ul>
@@ -67,13 +67,14 @@
       <tr><td>Si tu te connectes avec Google ou Microsoft alors que ton profil n'a ni prénom, ni nom, ni photo : le prénom, le nom et la photo de profil que Google ou Microsoft donnent pour ton compte. Survol les recopie une seule fois dans ton profil ; tu peux les changer ou les retirer dans Réglages, ils ne reviennent pas. Avec Microsoft, la photo est lue avant la création du compte et gardée dans ta session en attendant. Survol ne garde pas l'adresse d'origine de la photo, et la réenregistre en petite image sans métadonnées.</td><td>Pré-remplir ton profil.</td></tr>
       <tr><td>Si tu te connectes avec le compte Microsoft de ton école : l'identifiant du locataire Microsoft de ton école (<code>tid</code>), ton identifiant chez Microsoft (<code>oid</code>), deux codes techniques, et l'adresse e-mail que Microsoft donne pour ton compte. Survol ne garde pas les jetons que Microsoft renvoie</td><td>Te connecter sans mot de passe Survol, et vérifier que c'est bien le compte de ton école.</td></tr>
       <tr><td>Ce que tu y mets : notes, tâches, dossiers, étiquettes, fichiers (et leurs aperçus), rendez-vous</td><td>C'est le service lui-même.</td></tr>
+      <tr><td>Ton Journal, si tu actives ce module : ce que tu notes sur ta période en entreprise, et le nom de ton tuteur si tu l'écris</td><td>Garder une trace de ce que tu fais. Il est à toi : ni ton école ni ton entreprise ne le voit dans Survol.</td></tr>
       <tr><td>Tes agendas : l'adresse iCal que tu donnes (par exemple celle de Pronote) et les cours qu'on y lit ; si tu connectes Google Agenda, un jeton d'accès chiffré et les rendez-vous que tu crées dans Survol, copiés vers Google</td><td>Afficher ton emploi du temps, à ta demande.</td></tr>
-      <tr><td>Tes appareils connectés : type de navigateur (User-Agent), dates de première et dernière activité. Pas ton adresse IP</td><td>Te montrer où tu es connecté et te laisser déconnecter un appareil.</td></tr>
+      <tr><td>Tes appareils connectés : type de navigateur (User-Agent), dates de première et dernière activité. Pour l'app iPhone : le type d'appareil, ces deux dates, la date de ta connexion et si elle est passée par Microsoft. Pas ton adresse IP</td><td>Te montrer où tu es connecté et te laisser déconnecter un appareil.</td></tr>
       <tr><td>Les notifications, si tu les actives : l'adresse que ton navigateur fournit et ses clés</td><td>T'envoyer les rappels.</td></tr>
       <tr><td>Les espaces partagés : qui en est membre, les invitations</td><td>Le partage avec les autres membres.</td></tr>
       <tr><td>Si tu invites quelqu'un (Réglages › Inviter quelqu'un) : l'adresse invitée et l'empreinte de son lien, <strong>effacées 14 jours après l'invitation</strong> au plus tard, ou dès que la personne s'inscrit ; si elle s'inscrit grâce à ton invitation, le lien entre vos deux comptes (qui a invité qui), gardé tant que ton compte existe. L'adresse invitée n'est lisible que par moi, qui héberge Survol, et par Brevo, qui envoie l'e-mail. Dans Survol, le lien entre les comptes n'est visible que par toi, sous forme d'un nombre sur ton profil (« Tu as parrainé N personnes ») : les autres membres ne le voient pas. En revanche, l'e-mail d'invitation dit à la personne invitée qui l'a envoyé : ton prénom, ton nom et ton @nom, tels que tu les as réglés, partent aussi chez Brevo avec cet e-mail</td><td>Envoyer l'invitation, limiter les abus (5 invitations par jour et par compte, 20 en attente), et te dire combien de personnes tu as parrainées.</td></tr>
       <tr><td>Tes liens de partage de fichiers : l'empreinte du lien (pas le lien lui-même), le fichier concerné et la date d'expiration</td><td>Laisser télécharger, sans compte, un fichier que tu as choisi de partager.</td></tr>
-      <tr><td>Les jetons d'accès (connecteur Claude, applications) : seulement leur empreinte</td><td>Laisser une application que tu as autorisée lire tes données dans Survol.</td></tr>
+      <tr><td>Les jetons d'accès (connecteur Claude, applications, app iPhone) : seulement leur empreinte</td><td>Laisser une application que tu as autorisée lire tes données dans Survol.</td></tr>
       <tr><td>Ta mémoire Claude, si cet outil t'a été ouvert : tes notes de mémoire et leur index, dans un espace à toi</td><td>Le service de mémoire, à ta demande.</td></tr>
       <tr><td>Ton adresse IP, le temps de la connexion</td><td>Bloquer les essais de mot de passe à répétition (5 par minute). Survol ne l'écrit pas dans sa base.</td></tr>
       <tr><td>Les jours où ton compte a servi (une ligne par jour, rien de ce que tu as fait)</td><td>Mesurer l'usage de Survol.</td></tr>
@@ -118,7 +119,7 @@
       <tr><td>Ton compte et tes contenus</td><td>Tant que tu as un compte.</td></tr>
       <tr><td>Ce que tu supprimes</td><td>Gardé dans la corbeille 30 jours par défaut (tu peux choisir 7, 30 ou 90 jours dans Réglages › Données), puis effacé, fichiers du disque compris.</td></tr>
       <tr><td>Fichiers temporaires</td><td>Jusqu'à la date d'expiration choisie.</td></tr>
-      <tr><td>Connexion</td><td>30 jours sans activité, puis il faut se reconnecter.</td></tr>
+      <tr><td>Connexion</td><td>30 jours sans activité, puis il faut se reconnecter. Dans l'app iPhone aussi ; avec un compte d'école, au plus tard 90 jours après la connexion.</td></tr>
       <tr><td>Agenda Google, jetons d'accès, notifications</td><td>Jusqu'à ce que tu les déconnectes, révoques ou désactives, ou que tu supprimes ton compte.</td></tr>
       <tr><td>Tes identifiants Microsoft (<code>tid</code>, <code>oid</code>)</td><td>Tant que tu as un compte : ils sont effacés avec lui.</td></tr>
       <tr><td>Sauvegardes de la base</td><td>14 jours ; 30 jours pour celles faites juste avant une mise à jour ou une restauration.</td></tr>

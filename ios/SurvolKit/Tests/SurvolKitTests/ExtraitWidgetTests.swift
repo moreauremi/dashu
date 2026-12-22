@@ -1,0 +1,66 @@
+import Foundation
+import Testing
+@testable import SurvolKit
+
+@Suite struct ExtraitWidgetTests {
+    func instant(_ s: String) -> Date { Horodatage(s)!.date }
+
+    var extrait: ExtraitWidget {
+        ExtraitWidget(
+            evenements: [
+                evenement("Hier", "2027-01-10T08:00:00+01:00", "2027-01-10T09:00:00+01:00"),
+                evenement("Maths", "2027-01-11T10:00:00+01:00", "2027-01-11T12:00:00+01:00", lieu: "B204"),
+                evenement("Club", "2027-01-11T18:00:00+01:00", "2027-01-11T19:00:00+01:00", perso: 4),
+                evenement("Anglais", "2027-01-12T08:00:00+01:00", "2027-01-12T09:00:00+01:00"),
+                evenement("Trop loin", "2027-01-18T08:00:00+01:00", "2027-01-18T09:00:00+01:00"),
+            ],
+            taches: [
+                tache(1, "Retard", jour: "2027-01-09"), tache(2, "Demain", jour: "2027-01-12"), tache(3, "Faite", jour: "2027-01-11", statut: .done),
+                tache(4, "Sans jour", jour: nil), tache(5, "Trop loin", jour: "2027-01-18"),
+            ],
+            couleurs: ["ecole": "blue"], discret: true, debut: Jour("2027-01-11")!
+        )
+    }
+
+    @Test func neGardeQueLeNecessaire() throws {
+        #expect(extrait.evenements.map(\.title) == ["Maths", "Club", "Anglais"])
+        #expect(extrait.taches.map(\.id) == [1, 2])
+        let texte = String(decoding: try JSONEncoder().encode(extrait), as: UTF8.self)
+        #expect(!texte.contains("Prof"))
+        #expect(!texte.contains("secret"), "la note d'une tâche ne sort pas de l'app")
+    }
+
+    @Test func leWidgetSuitLaJournee() {
+        let matin = instant("2027-01-11T08:00:00+01:00"), soir = instant("2027-01-11T12:00:00+01:00")
+        #expect(extrait.prochainCours(a: matin)?.evenement.title == "Maths")
+        #expect(extrait.prochainCours(a: soir)?.evenement.title == "Anglais", "Club n'est pas un cours")
+        #expect(extrait.agendaDuJour(a: matin).map(\.title) == ["Maths", "Club"])
+        #expect(extrait.agendaDuJour(a: soir).map(\.title) == ["Club"])
+        #expect(extrait.tachesDuJour(a: matin).map(\.id) == [1])
+        #expect(extrait.tachesDuJour(a: instant("2027-01-12T08:00:00+01:00")).map(\.id) == [1, 2])
+    }
+
+    @Test func lesInstantsVontJusquaLaFinDeLExtrait() {
+        let depart = instant("2027-01-11T11:00:00+01:00")
+        let instants = extrait.instants(depuis: depart)
+        #expect(instants.first == depart)
+        #expect(instants.contains(instant("2027-01-11T12:00:00+01:00")))
+        #expect(!instants.contains(instant("2027-01-11T10:00:00+01:00")), "le passé ne sert plus")
+        #expect(instants.last == instant("2027-01-18T00:00:00+01:00"))
+        #expect(extrait.perime(a: instants.last!))
+        #expect(!extrait.perime(a: instant("2027-01-17T23:59:00+01:00")))
+        let apres = instant("2027-02-01T00:00:00+01:00")
+        #expect(extrait.instants(depuis: apres) == [apres])
+    }
+
+    @Test func leFichierSEcritUneFoisPuisSEfface() throws {
+        let dossier = dossierTemporaire()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        #expect(ExtraitWidget.lire(dossier: dossier) == nil)
+        #expect(try extrait.ecrire(dossier: dossier))
+        #expect(try !extrait.ecrire(dossier: dossier), "rien n'a changé")
+        #expect(ExtraitWidget.lire(dossier: dossier) == extrait)
+        ExtraitWidget.effacer(dossier: dossier)
+        #expect(ExtraitWidget.lire(dossier: dossier) == nil)
+    }
+}

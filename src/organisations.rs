@@ -406,13 +406,14 @@ pub async fn options_premium(
 /// « Microsoft seul » (`dashu organisation microsoft-seul`) : refusé tant que
 /// l'école n'a pas de locataire.
 pub async fn microsoft_seul(db: &SqlitePool, organisation_id: i64, on: bool) -> anyhow::Result<()> {
+    let mut tx = db.begin().await?;
     let fait = sqlx::query(
         "UPDATE organisations SET microsoft_seul = ? WHERE id = ? AND (? = 0 OR entra_tid IS NOT NULL)",
     )
     .bind(on)
     .bind(organisation_id)
     .bind(on)
-    .execute(db)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if fait == 0 {
@@ -420,6 +421,18 @@ pub async fn microsoft_seul(db: &SqlitePool, organisation_id: i64, on: bool) -> 
             "aucune organisation n° {organisation_id} avec un locataire Microsoft (dashu organisation microsoft d'abord)"
         );
     }
+    if on {
+        // Les iPhone connectés par mot de passe : revenir en arrière n'en
+        // ranime aucun.
+        sqlx::query(
+            "DELETE FROM app_autorisations WHERE par_microsoft = 0
+                AND user_id IN (SELECT id FROM users WHERE organisation_id = ?)",
+        )
+        .bind(organisation_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -479,6 +492,7 @@ const USAGE: &str = "usage :
   dashu organisation annuaire <numéro> on|off
   dashu organisation compte-admin <adresse> on|off
   dashu organisation lever-suspension <adresse>
+  dashu organisation app <numéro> on|off
   dashu organisation consentement <numéro>
   dashu organisation premium <numéro> on|off";
 
@@ -671,6 +685,23 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                 "aucune suspension gardée pour cette adresse. Si le compte existe encore : Réglages › Instance › Signalements, « Réactiver »"
             );
             "Suspension levée : cette adresse peut de nouveau ouvrir un compte.\n".into()
+        }
+        ["app", id, etat @ ("on" | "off")] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let on = *etat == "on";
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = crate::appli::regler(&db, id, on).await;
+            db.close().await;
+            result?;
+            if on {
+                format!("Organisation n° {id} : l'app iPhone est ouverte à ses comptes.\n")
+            } else {
+                format!(
+                    "Organisation n° {id} : l'app iPhone est fermée, tous ses téléphones sont déconnectés.\n"
+                )
+            }
         }
         ["consentement", id] => {
             let id: i64 = id.parse().context("numéro d'organisation attendu")?;

@@ -101,6 +101,9 @@ pub async fn security_headers(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-cache"),
         );
+        // Au retour arrière, Safari remontre une page `no-cache` de son cache
+        // sans la revalider, sauf si le cookie de session a changé.
+        headers.append(header::VARY, HeaderValue::from_static("cookie"));
     }
     response
 }

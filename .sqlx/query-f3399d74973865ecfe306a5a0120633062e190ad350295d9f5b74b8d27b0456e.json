@@ -1,0 +1,44 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT u.email, u.first_name, u.last_name, o.nom AS \"ecole?\",\n                  u.password_hash IS NOT NULL AS \"a_mot_de_passe!: bool\"\n           FROM users u LEFT JOIN organisations o ON o.id = u.organisation_id\n           WHERE u.id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "email",
+        "ordinal": 0,
+        "type_info": "Text"
+      },
+      {
+        "name": "first_name",
+        "ordinal": 1,
+        "type_info": "Text"
+      },
+      {
+        "name": "last_name",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "ecole?",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "a_mot_de_passe!: bool",
+        "ordinal": 4,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f3399d74973865ecfe306a5a0120633062e190ad350295d9f5b74b8d27b0456e"
+}
