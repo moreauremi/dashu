@@ -422,11 +422,16 @@ export function floatingTools(host) {
   return { plugin, editLink };
 }
 
+/** Page de l'éditeur dans l'app iPhone (templates/appli/note.html). */
+const inApp = () => Boolean(document.querySelector("[data-pont]"));
+
 /** Ouvre un lien : dans dashu, sur place ; ailleurs, dans un nouvel onglet. */
 function openHref(href) {
   const safe = safeHref(href);
   if (!safe) return;
-  if (safe.startsWith("/") || safe.startsWith("#")) window.location.assign(safe);
+  // App iPhone (data-pont) : la page ne quitte jamais sa note, l'app ouvre le lien.
+  const local = safe.startsWith("/") || safe.startsWith("#");
+  if (local && !inApp()) window.location.assign(safe);
   else window.open(safe, "_blank", "noopener,noreferrer");
 }
 
@@ -725,7 +730,8 @@ class Tools {
     this.input.removeAttribute("aria-invalid");
     clearTimeout(this.timer);
     const q = this.input.value.trim();
-    if (looksLikeUrl(q)) {
+    // App iPhone : sa session n'ouvre que cette note, pas la recherche.
+    if (looksLikeUrl(q) || inApp()) {
       this.hits = [];
       this.active = -1;
       this.renderHits();
