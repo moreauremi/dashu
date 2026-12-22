@@ -45,16 +45,18 @@ struct LigneTache: View {
         }
     }
 
-    private var enRetard: Bool { !tache.done && tache.due_date.map { $0 < aujourdhui } == true }
+    private var enRetard: Bool { Self.enRetard(tache, aujourdhui: aujourdhui) }
+
+    nonisolated private static func enRetard(_ tache: Tache, aujourdhui: Jour) -> Bool { !tache.done && tache.due_date.map { $0 < aujourdhui } == true }
 
     private var echeance: String? { Self.echeance(tache, aujourdhui: aujourdhui, sousLeJour: sousLeJour) }
 
-    /// « demain · 14:00 », ou « 14:00 » sous le titre « Demain ».
+    /// « demain · 14:00 », ou « 14:00 » sous le titre « Demain » ; « 20 déc. » en retard, pour tenir sur une rangée.
     nonisolated static func echeance(_ tache: Tache, aujourdhui: Jour, sousLeJour: Jour?) -> String? {
         guard let jour = tache.due_date else { return nil }
         let heure = tache.due_time?.description
         if jour == sousLeJour { return heure }
-        return jour.relatif(a: aujourdhui) + (heure.map { " · \($0)" } ?? "")
+        return jour.relatif(a: aujourdhui, sansJour: enRetard(tache, aujourdhui: aujourdhui)) + (heure.map { " · \($0)" } ?? "")
     }
 
     private var sousTaches: String? {

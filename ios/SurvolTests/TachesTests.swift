@@ -45,6 +45,8 @@ struct TachesTests {
         #expect(puce(0, nil, sous: lundi) == nil)
         #expect(puce(1, "14:00", sous: lundi.ajouter(jours: 1)) == "14:00")
         #expect(puce(-1, "14:00", sous: lundi) == "hier · 14:00", "en retard, elle garde sa date")
+        #expect(puce(-3, nil, sous: lundi) == "8 janv.", "en retard, sans le jour de la semaine")
+        #expect(puce(3, nil, sous: nil) == "jeu. 14 janv.")
         #expect(puce(0, nil, sous: nil) == "aujourd’hui", "sans section du jour : la recherche, l'aperçu")
     }
 
