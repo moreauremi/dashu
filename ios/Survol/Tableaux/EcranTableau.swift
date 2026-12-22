@@ -67,6 +67,11 @@ struct EcranTableau: View {
             }
         }
         .onChange(of: phase) { _, phase in if phase != .active { page.enregistrerEnQuittant() } }
+        // Déconnecté, ou un autre compte : la page s'arrête et s'en va avec l'écran.
+        .onChange(of: modele.session.etat) {
+            page.fermer()
+            modele.ouvert = nil
+        }
         .onChange(of: page.pairs) { avant, apres in annoncer(avant, apres) }
         .confirmationDialog("Tes derniers traits ne sont pas encore enregistrés", isPresented: $perte, titleVisibility: .visible) {
             Button("Fermer et les perdre", role: .destructive) { modele.ouvert = nil }
@@ -78,15 +83,22 @@ struct EcranTableau: View {
 
     // MARK: La page
 
+    /// Jamais `self` dans ces closures : il porte la page, qui se garderait en vie elle-même, avec sa session et son direct,
+    /// après la fermeture ou la déconnexion.
     private func ecouter() {
+        let (titre, erreur, modele, id, ouvrirAdresse) = ($titre, $erreur, self.modele, tableau.id, self.ouvrirAdresse)
         page.recevoir = { message in
             switch message {
             case .titre(let donne):
-                titre = donne
-                modele.poser(donne, sur: tableau.id)
+                titre.wrappedValue = donne
+                modele.poser(donne, sur: id)
             case .lien(let adresse):
-                // Le filtre des notes : une autorisation de Survol ne s'ouvre jamais depuis le dessin d'un camarade.
-                if LienNote(adresse, serveur: modele.session.serveur) != nil { ouvrirAdresse(adresse) }
+                // La règle des notes : une autorisation de Survol ne s'ouvre jamais depuis le dessin d'un camarade.
+                if LienNote(adresse, serveur: modele.session.serveur) != nil {
+                    ouvrirAdresse(adresse)
+                } else {
+                    modele.avis = Avis(texte: "Ce lien ne s’ouvre pas depuis un tableau.", sorte: .echec)
+                }
             case .message(let texte):
                 modele.avis = Avis(texte: texte, sorte: .echec)
             default:
@@ -97,9 +109,9 @@ struct EcranTableau: View {
             modele.session.noter(echec)
             let echec = (echec as? ErreurSurvol) ?? .illisible
             switch echec {
-            case .refus(code: 403, message: _): modele.disparu(tableau.id)
-            case .refus(code: 404, message: _) where !echec.routeInconnue: modele.disparu(tableau.id)
-            default: erreur = echec
+            case .refus(code: 403, message: _): modele.disparu(id)
+            case .refus(code: 404, message: _) where !echec.routeInconnue: modele.disparu(id)
+            default: erreur.wrappedValue = echec
             }
         }
     }

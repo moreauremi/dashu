@@ -1,5 +1,6 @@
 import SurvolKit
 import Testing
+import WebKit
 
 @testable import Survol
 
@@ -48,6 +49,22 @@ struct TableauxTests {
         await modele.supprimer(premier)
         #expect(modele.tableaux.contains { $0.id == premier.id })
         #expect(modele.avis?.sorte == .echec)
+    }
+
+    /// Une page par tableau : sans cookie ni fichier d'une autre, et rien ne la garde en vie une fois l'écran parti.
+    @Test func laPageNeResteNiSurLeDisqueNiEnMemoire() async throws {
+        let modele = try await modele()
+        let serveur = modele.session.serveur
+        var page: PageTableau? = PageTableau(tableau: 1, client: modele.session.client, serveur: serveur)
+        let autre = PageTableau(tableau: 1, client: modele.session.client, serveur: serveur)
+        weak var restee = page
+        #expect(page?.web.configuration.websiteDataStore.isPersistent == false)
+        #expect(page?.web.configuration.websiteDataStore !== autre.web.configuration.websiteDataStore)
+        page?.recevoir = { _ in modele.avis = nil }
+        page?.fermer()
+        page = nil
+        for _ in 0..<100 where restee != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(restee == nil)
     }
 
     /// La page montre les textes des camarades : seule la forme prévue passe.
