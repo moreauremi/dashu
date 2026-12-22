@@ -38,6 +38,7 @@ const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
 const INIT_TIMEOUT = 10000; // connexion sans réponse : on recommence
 const MAX_SILENCE = 3; // renvois sans aucune réponse : le canal est mort
 const SAVE_TIMEOUT = 8000; // enregistrement sans réponse : idem
+const LONG_SLEEP = 20000; // app restée en arrière-plan : le canal est à refaire
 
 // ------------------------------------------------------------- Curseurs
 
@@ -136,7 +137,8 @@ function caret(peer) {
  *                  l'enregistrement classique, qui fermerait le direct des
  *                  autres ; on se reconnecte et on recale ce qui n'était pas parti
  *   onPeers(others)         les autres présents (app)
- *   sonder()                le canal ne s'ouvre plus : la note existe-t-elle encore ? (app)
+ *   sonder()                le canal est tombé : promesse de l'état si c'est
+ *                           définitif (partie, session), sinon null (app)
  *   perdu(title, markdown)  reconnexion : un passage écrit ici n'a plus de place (app)
  */
 export function startLive(hooks) {
@@ -155,6 +157,7 @@ export function startLive(hooks) {
   let titlePending = false; // titre tapé, pas encore envoyé
   let silence = 0; // renvois depuis le dernier message reçu
   let savedMd = null; // le dernier Markdown enregistré que l'on connaisse
+  let hiddenAt = Infinity;
   const timers = {};
 
   const open = () => ws && ws.readyState === WebSocket.OPEN;
@@ -210,7 +213,9 @@ export function startLive(hooks) {
     setStatus("dirty", "Reconnexion…", "hors_ligne");
     attempts += 1;
     later("retry", Math.min(MAX_RETRY_DELAY, 1000 * 2 ** (attempts - 1)), connect);
-    hooks.sonder?.();
+    hooks.sonder?.().then((etat) => {
+      if (etat && !ended && !open()) stop("Tu n'as plus accès à cette note", etat);
+    });
   }
 
   /** Lâche un canal muet sans attendre que le navigateur s'en aperçoive. */
@@ -297,8 +302,6 @@ export function startLive(hooks) {
         return;
       }
       epoch = message.epoch;
-      // Un titre déjà tapé en attendant la session n'est pas écrasé.
-      if (!dirty) title.value = message.title;
       view = hooks.ready(hooks.createState(doc, message.version, clientID));
     } else if (message.epoch === epoch) {
       // Reconnexion à la même session : les étapes manquées, puis les nôtres.
@@ -319,7 +322,6 @@ export function startLive(hooks) {
         return;
       }
       epoch = message.epoch;
-      if (document.activeElement !== title) title.value = message.title;
       view = hooks.ready(hooks.createState(doc, message.version, clientID));
       setStatus("saved", "Reconnecté");
     } else if (direct && resume(message)) {
@@ -334,6 +336,9 @@ export function startLive(hooks) {
     }
     setRevision(message.revision);
     if (!message.steps.length) savedMd = message.doc;
+    // Un titre tapé pendant l'attente ou la coupure n'est pas écrasé.
+    if (titlePending) sendTitle();
+    else if (document.activeElement !== title) title.value = message.title;
     onPeers(message.peers);
     maybeSend();
     sendCursor();
@@ -506,22 +511,31 @@ export function startLive(hooks) {
     send({ type: "cursor", cursor: { anchor, head } });
   }
 
+  // Canal coupé : le titre part à la reconnexion (onInit). Sinon les autres
+  // garderaient l'ancien, et leur prochain enregistrement le remettrait.
+  const sendTitle = () => {
+    if (!open()) return;
+    titlePending = false;
+    send({ type: "title", title: title.value });
+  };
   const onTitle = () => {
     dirty = true;
     setStatus("dirty", "Modifications en cours…");
     titlePending = true;
-    later("title", TITLE_DELAY, () => {
-      titlePending = false;
-      send({ type: "title", title: title.value });
-    });
+    later("title", TITLE_DELAY, sendTitle);
     later("save", SAVE_DELAY, saveNow);
   };
   // Retour sur l'onglet, réseau revenu : on n'attend pas le prochain essai.
   const onWake = (event) => {
-    if (ended || document.visibilityState === "hidden") return;
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (ended) return;
     // App : après une mise en veille ou un changement de réseau, le canal peut
     // sembler ouvert et ne plus l'être. On en ouvre un neuf.
-    if (direct && event.type === "online") cut();
+    if (direct && (event.type === "online" || Date.now() - hiddenAt > LONG_SLEEP)) cut();
+    hiddenAt = Infinity;
     if (ws) return;
     clearTimeout(timers.retry);
     connect();
