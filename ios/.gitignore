@@ -1,0 +1,8 @@
+# Réglages locaux (équipe de signature)
+Config/Local.xcconfig
+# Sorties de compilation et de tests
+DerivedData/
+.build/
+.swiftpm/
+*.xcresult
+xcuserdata/

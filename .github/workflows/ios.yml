@@ -1,0 +1,269 @@
+# L'app iPhone de Survol (dossier ios/) : compilation, tests, captures d'écran,
+# sans signature. Un workflow à part de ci.yml, volontairement :
+#
+# - il ne part que si ios/ (ou ce fichier) change, et ci.yml ignore les mêmes
+#   chemins (paths-ignore) : un envoi qui ne touche que l'app ne lance pas la CI
+#   du serveur, ne l'annule donc pas (concurrency) et ne retarde pas sa
+#   publication ;
+# - il tourne chez GitHub (xcode-27 : macOS 27 sur Apple Silicon ; ubuntu pour
+#   SurvolKit), jamais sur le PC de Rémi, avec son propre groupe de concurrence
+#   (ios-<ref>) ; aucune publication ni aucun déploiement ne l'attend ;
+# - aucun secret, aucune signature : tout se passe sur le simulateur. Seul le
+#   job « captures » écrit, et seulement sur la branche captures-ios.
+#
+# Gratuit et illimité sur un dépôt public (documentation des runners hébergés par
+# GitHub). Résultats : artefacts ios-captures-<appareil> (PNG) et
+# ios-resultats-<appareil> (journaux, .xcresult), et la branche captures-ios
+# (les captures, lisibles depuis l'atelier par git). Le guide : ios/README.md.
+name: iOS
+
+on:
+  push:
+    # « branches » nommé : un tag ignorerait le filtre « paths ». captures-ios
+    # n'a que des PNG : jamais de CI sur elle.
+    branches: ["**", "!captures-ios"]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  # À la main (« Run workflow »), pour essayer sans rien envoyer.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # SurvolKit sous Linux : swift.org, version fixée et somme de contrôle vérifiée
+  # (ubuntu-24.04 : les bibliothèques que demande Swift sont déjà sur l'image).
+  kit-linux:
+    name: SurvolKit sous Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SWIFT_VERSION: "6.4.4"
+      SWIFT_SHA256: A_REMPLIR
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: ios/SurvolKit
+      - name: Installer Swift
+        run: |
+          archive="swift-${SWIFT_VERSION}-RELEASE-ubuntu24.04.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://download.swift.org/swift-${SWIFT_VERSION}-release/ubuntu2404/swift-${SWIFT_VERSION}-RELEASE/$archive"
+          echo "${SWIFT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/swift"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/swift" --strip-components=1
+          echo "$RUNNER_TEMP/swift/usr/bin" >> "$GITHUB_PATH"
+      - name: Tests de SurvolKit
+        working-directory: ios/SurvolKit
+        run: |
+          swift --version
+          swift test
+
+  app:
+    name: app, ${{ matrix.appareil }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Les tailles à essayer (ios/ARCHITECTURE.md § 5.2) ; l'iPhone Duo est
+          # ici replié (la sienne, ouverte, ne s'automatise pas).
+          - appareil: iPhone 17e
+            id: iphone-17e
+          - appareil: iPhone 18 Pro Max
+            id: iphone-18-pro-max
+          - appareil: iPhone Duo
+            id: iphone-duo
+    defaults:
+      run:
+        shell: bash
+        working-directory: ios
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: ios
+
+      # Xcode 27.3 (27C47), le même build que le Mac de Rémi (ios/README.md).
+      # L'image ne le porte qu'en « Release Candidate » ; sinon la 27.2 stable,
+      # sinon l'Xcode par défaut de l'image, avec un avertissement.
+      - name: Choisir Xcode
+        run: |
+          for v in 27.3 27.2; do
+            if [ -d "/Applications/Xcode_$v.app" ]; then
+              echo "DEVELOPER_DIR=/Applications/Xcode_$v.app/Contents/Developer" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "::warning::Xcode 27.3 et 27.2 absents de l'image, Xcode par défaut"
+          ls -d /Applications/Xcode*
+
+      - name: Versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      # SurvolKit sur macOS aussi, une fois (le Linux est dans l'autre job).
+      - name: Tests de SurvolKit (macOS)
+        if: matrix.id == 'iphone-17e'
+        run: swift test --package-path SurvolKit
+
+      # Le simulateur iOS le plus récent de l'image qui porte l'appareil de la
+      # matrice, démarré une fois pour toutes, avec une barre d'état propre.
+      - name: Démarrer le simulateur
+        env:
+          APPAREIL: ${{ matrix.appareil }}
+        run: |
+          runtime=$(xcrun simctl list runtimes available -j | jq -r \
+            '[.runtimes[] | select(.identifier | test("SimRuntime\\.iOS-"))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$runtime" --arg nom "$APPAREIL" \
+            '.devices[$rt] // [] | map(select(.name == $nom)) | first | .udid // empty')
+          if [ -z "$udid" ]; then
+            echo "::error::pas d'appareil « $APPAREIL » pour le runtime « $runtime »"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "SIMULATEUR=$udid" >> "$GITHUB_ENV"
+          echo "runtime $runtime, simulateur $udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiBars 3
+
+      - name: Compiler
+        run: |
+          mkdir -p "$RUNNER_TEMP/resultats"
+          xcodebuild build-for-testing \
+            -project Survol.xcodeproj -scheme Survol \
+            -destination "platform=iOS Simulator,id=$SIMULATEUR" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee "$RUNNER_TEMP/resultats/compilation.log" | xcbeautify --renderer github-actions
+
+      # Exigence 15 : Info.plist de l'app compilée. Aucune exception ATS, une
+      # adresse de serveur qui est un nom d'hôte seul (l'app y met « https:// »),
+      # et iOS 26 au minimum.
+      - name: Contrôler Info.plist
+        run: |
+          plist="$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Survol.app/Info.plist"
+          if plutil -extract NSAppTransportSecurity raw -o - "$plist" >/dev/null 2>&1; then
+            echo "::error::NSAppTransportSecurity dans Info.plist (exigence 15)"
+            exit 1
+          fi
+          hote=$(plutil -extract SurvolHote raw -o - "$plist")
+          if ! [[ "$hote" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+            echo "::error::SurvolHote doit être un nom d'hôte seul, pas « $hote »"
+            exit 1
+          fi
+          minimum=$(plutil -extract MinimumOSVersion raw -o - "$plist")
+          if [ "$minimum" != "26.0" ]; then
+            echo "::error::MinimumOSVersion vaut « $minimum », attendu 26.0"
+            exit 1
+          fi
+          echo "Info.plist conforme : hôte $hote, iOS $minimum"
+
+      - name: Tests unitaires et d'interface sur le simulateur
+        run: |
+          xcodebuild test-without-building \
+            -project Survol.xcodeproj -scheme Survol \
+            -destination "platform=iOS Simulator,id=$SIMULATEUR" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -resultBundlePath "$RUNNER_TEMP/resultats/Survol.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/resultats/tests.log" | xcbeautify --renderer github-actions
+
+      # La fin des journaux en annotations : l'API de GitHub rend celles d'un dépôt
+      # public sans jeton (GET /repos/<dépôt>/check-runs/<id du job>/annotations),
+      # alors que le journal complet du job exige un jeton. Un agent de l'atelier
+      # lit donc la cause d'un échec sans passer par le gardien des clés.
+      - name: Annoter la cause de l'échec
+        if: failure()
+        run: |
+          for f in compilation tests; do
+            [ -s "$RUNNER_TEMP/resultats/$f.log" ] || continue
+            msg=$(tail -n 40 "$RUNNER_TEMP/resultats/$f.log" | tr -d '\r' | sed 's/%/%25/g' | awk 'BEGIN { ORS = "%0A" } { print substr($0, 1, 300) }')
+            echo "::error title=Fin du journal $f::$msg"
+          done
+
+      # Les captures sont des pièces jointes du .xcresult. Les noms lisibles
+      # viennent de manifest.json ; si sa forme change, les PNG restent publiés
+      # sous leur nom d'export, avec le manifeste.
+      - name: Extraire les captures
+        if: always()
+        run: |
+          xcresult="$RUNNER_TEMP/resultats/Survol.xcresult"
+          captures="$RUNNER_TEMP/captures"
+          [ -d "$xcresult" ] || { echo "::warning::pas de .xcresult, donc pas de captures"; exit 0; }
+          mkdir -p "$captures"
+          xcrun xcresulttool export attachments --path "$xcresult" --output-path "$captures"
+          if jq -r '.. | objects | select(has("exportedFileName")) | [.exportedFileName, (.suggestedHumanReadableName // "")] | @tsv' \
+            "$captures/manifest.json" > "$RUNNER_TEMP/noms.tsv"; then
+            while IFS=$'\t' read -r fichier nom; do
+              if [ -n "$nom" ] && [ -f "$captures/$fichier" ]; then
+                mv "$captures/$fichier" "$captures/${nom//\//_}"
+              fi
+            done < "$RUNNER_TEMP/noms.tsv"
+          else
+            echo "::warning::manifest.json illisible : captures publiées sous leur nom d'export"
+          fi
+          ls -l "$captures"
+
+      - name: Publier les captures
+        if: always()
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-captures-${{ matrix.id }}
+          path: ${{ runner.temp }}/captures
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publier les journaux et le .xcresult
+        if: always()
+        # actions/upload-artifact v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-resultats-${{ matrix.id }}
+          path: ${{ runner.temp }}/resultats
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Les captures sur la branche captures-ios, pour que l'atelier les lise (un
+  # artefact exige un jeton). Seul job qui écrit : seulement pour un envoi sur v1
+  # du dépôt lui-même, et seulement sur cette branche, réécrite à chaque fois
+  # (aucun historique : des PNG de données d'essai).
+  captures:
+    name: captures sur la branche captures-ios
+    needs: app
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/v1' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: ios-captures-*
+          path: ${{ runner.temp }}/captures
+      - name: Pousser sur captures-ios
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/captures"
+          printf 'Captures de l'\''app iPhone au commit %s (données d'\''essai, écrasées à chaque envoi sur v1).\n' "$GITHUB_SHA" > LISEZMOI.md
+          git init -q -b captures-ios
+          git config user.name "ios.yml"
+          git config user.email "noreply@github.com"
+          git add -A
+          git commit -q -m "Captures de ${GITHUB_SHA::7}"
+          entete=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$entete"
+          git -c "http.extraheader=AUTHORIZATION: basic $entete" \
+            push --force "https://github.com/${GITHUB_REPOSITORY}.git" captures-ios

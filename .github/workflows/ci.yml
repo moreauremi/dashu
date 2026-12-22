@@ -10,11 +10,31 @@ on:
   push:
     # « branches » doit être nommé dès qu'on nomme « tags », sinon les push de
     # branche ne déclenchent plus rien. Les tags ignorent paths-ignore.
-    branches: ["**"]
+    branches: ["**", "!captures-ios"]
     tags: ["v*"]
     paths-ignore:
       - "website/**"
       - ".github/workflows/pages.yml"
+      # L'app iPhone a son workflow (ios.yml) : un envoi qui ne touche qu'elle ne
+      # lance pas cette CI, donc n'annule pas celle qui tourne (concurrency).
+      # Seul Essai/ (les JSON d'essai que les tests Rust comparent à l'API) reste
+      # ici : tout le reste d'ios/SurvolKit est nommé, dossier par dossier.
+      - "ios/*.md"
+      - "ios/design/**"
+      - "ios/Config/**"
+      - "ios/Survol/**"
+      - "ios/SurvolTests/**"
+      - "ios/SurvolUITests/**"
+      - "ios/Survol.xcodeproj/**"
+      - "ios/SurvolKit/Package.swift"
+      - "ios/SurvolKit/Tests/**"
+      - "ios/SurvolKit/Sources/SurvolKit/*.swift"
+      - "ios/SurvolKit/Sources/SurvolKit/Modeles/**"
+      - "ios/SurvolKit/Sources/SurvolKit/API/**"
+      - "ios/SurvolKit/Sources/SurvolKit/Connexion/**"
+      - "ios/SurvolKit/Sources/SurvolKit/Cache/**"
+      - "ios/SurvolKit/Sources/SurvolKit/Logique/**"
+      - ".github/workflows/ios.yml"
   pull_request:
   # À la main (« Run workflow ») : pour essayer le runner du PC sans rien envoyer.
   workflow_dispatch:
@@ -81,6 +101,10 @@ jobs:
               code=false rust=false
               while IFS= read -r f; do
                 case "$f" in
+                  # L'app iPhone n'entre pas dans le binaire ; seuls les JSON
+                  # d'essai de SurvolKit concernent les tests Rust (ci-dessous).
+                  ios/SurvolKit/Sources/SurvolKit/Essai/*) ;;
+                  ios/*) ;;
                   tests/deploy/*) code=true ;;
                   tests/*) ;;
                   */*) code=true ;;
@@ -90,6 +114,8 @@ jobs:
                 # Le job `rust` ne saute que si tous les fichiers changés sont
                 # des *.md à la racine : les tests (tests/*.rs) le concernent.
                 case "$f" in
+                  ios/SurvolKit/Sources/SurvolKit/Essai/*) rust=true ;;
+                  ios/*) ;;
                   */*) rust=true ;;
                   *.md) ;;
                   *) rust=true ;;
