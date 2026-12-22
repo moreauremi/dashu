@@ -2345,7 +2345,7 @@ pub async fn thumb(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    derived_image(&ctx, &state, id, false).await
+    derived_image(&state, ctx.user.id, id, false).await
 }
 
 /// `GET /files/{id}/preview` : le grand aperçu (HEIC, PDF, image de vidéo).
@@ -2354,18 +2354,24 @@ pub async fn preview(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
-    derived_image(&ctx, &state, id, true).await
+    derived_image(&state, ctx.user.id, id, true).await
 }
 
 /// Vignette ou grand aperçu : des JPEG fabriqués par le service de
 /// conversion, donc sans risque à afficher.
-async fn derived_image(ctx: &Ctx, state: &AppState, id: i64, big: bool) -> AppResult<Response> {
+/// Aussi servie par l'API (`/files/{id}/thumb` et `/preview`), pour un compte sans session.
+pub(crate) async fn derived_image(
+    state: &AppState,
+    user: i64,
+    id: i64,
+    big: bool,
+) -> AppResult<Response> {
     let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
     let row = sqlx::query!(
         "SELECT storage_key, thumb, preview FROM files WHERE id = ?2
            AND ((expires_at IS NULL AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
            OR (expires_at IS NOT NULL AND user_id = ?1))",
-        ctx.user.id,
+        user,
         id
     )
     .fetch_optional(&state.db)

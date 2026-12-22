@@ -40,6 +40,8 @@ pub fn routes() -> Router<AppState> {
             get(get_file).patch(update_file).delete(delete_file),
         )
         .route("/files/{id}/download", get(download_file))
+        .route("/files/{id}/thumb", get(file_thumb))
+        .route("/files/{id}/preview", get(file_preview))
         .route("/files/{id}/shares", get(list_links).post(create_link))
         .route(
             "/files/{id}/shares/{link}",
@@ -262,6 +264,26 @@ async fn download_file(
     let config = state.config.files.as_ref().ok_or_else(files_disabled)?;
     let (name, size, key) = stored(&state.db, &user, id).await?;
     Ok(files::attachment_response(config, &name, size, &key).await?)
+}
+
+/// `GET /api/v1/files/{id}/thumb` : la vignette de la liste (JPEG), 404 s'il
+/// n'y en a pas (le fichier n'est pas une image, ou elle se prépare encore).
+async fn file_thumb(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    Ok(files::derived_image(&state, user.id, id, false).await?)
+}
+
+/// `GET /api/v1/files/{id}/preview` : le grand aperçu (JPEG) d'un HEIC, d'un
+/// PDF ou d'une vidéo ; 404 s'il n'y en a pas.
+async fn file_preview(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    Ok(files::derived_image(&state, user.id, id, true).await?)
 }
 
 fn files_disabled() -> ApiError {

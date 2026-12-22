@@ -1,0 +1,938 @@
+//! Lot S2 de l'app iPhone : les routes et champs que l'app ajoute à l'API
+//! (sous-tâches, `due_date: null`, `done_at`, `revision` des notes, vignettes,
+//! `GET /moi`), et le **contrat** : chaque JSON d'essai de l'app
+//! (`ios/SurvolKit/Sources/SurvolKit/Essai/`) a les mêmes champs, aux mêmes
+//! types, que la vraie réponse du serveur. Si l'un des deux change, le test échoue.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use crate::common::{ALICE, API_TOKEN, BOB, Client, TestApp, between};
+use axum::http::{Method, StatusCode};
+use dashu::time;
+use dashu::tools::{self, worker};
+use serde_json::{Value, json};
+
+const T: Option<&str> = Some(API_TOKEN);
+
+async fn creer_tache(app: &TestApp, corps: Value) -> Value {
+    let (status, tache) = app.api(Method::POST, "/api/v1/tasks", Some(corps), T).await;
+    assert_eq!(status, StatusCode::CREATED, "{tache}");
+    tache
+}
+
+async fn creer_note(app: &TestApp, corps: Value) -> Value {
+    let (status, note) = app.api(Method::POST, "/api/v1/notes", Some(corps), T).await;
+    assert_eq!(status, StatusCode::CREATED, "{note}");
+    note
+}
+
+// ---------------------------------------------------------------------
+// Sous-tâches
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn sous_taches_ajouter_modifier_supprimer() {
+    let app = TestApp::new().await;
+    let tache = creer_tache(&app, json!({ "title": "Maquette", "space": "ecole" })).await;
+    let id = tache["id"].as_i64().unwrap();
+    let items = format!("/api/v1/tasks/{id}/items");
+
+    // Ajouter : 201 et la tâche entière, dans l'ordre.
+    let (status, rendue) = app
+        .api(
+            Method::POST,
+            &items,
+            Some(json!({ "title": "  Câbler  " })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{rendue}");
+    assert_eq!(rendue["id"], id);
+    assert_eq!(rendue["items"][0]["title"], "Câbler");
+    assert_eq!(rendue["items"][0]["done"], false);
+    let (_, rendue) = app
+        .api(Method::POST, &items, Some(json!({ "title": "Tester" })), T)
+        .await;
+    let premier = rendue["items"][0]["id"].as_i64().unwrap();
+    let second = rendue["items"][1]["id"].as_i64().unwrap();
+    assert_eq!(rendue["items"][1]["title"], "Tester");
+
+    // Cocher, renommer, ne changer que l'un des deux.
+    let (status, rendue) = app
+        .api(
+            Method::PATCH,
+            &format!("{items}/{premier}"),
+            Some(json!({ "done": true })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{rendue}");
+    assert_eq!(rendue["items"][0]["done"], true);
+    assert_eq!(rendue["items"][0]["title"], "Câbler");
+    let (_, rendue) = app
+        .api(
+            Method::PATCH,
+            &format!("{items}/{second}"),
+            Some(json!({ "title": "Tester le réseau" })),
+            T,
+        )
+        .await;
+    assert_eq!(rendue["items"][1]["title"], "Tester le réseau");
+    assert_eq!(rendue["items"][1]["done"], false);
+
+    // Mêmes refus que le site : vide, trop long, 50 au plus.
+    for corps in [
+        json!({ "title": "   " }),
+        json!({ "title": "x".repeat(201) }),
+    ] {
+        let (status, refus) = app.api(Method::POST, &items, Some(corps), T).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refus}");
+    }
+    let (status, _) = app
+        .api(
+            Method::PATCH,
+            &format!("{items}/{premier}"),
+            Some(json!({ "title": "" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    for n in 3..=50 {
+        let (status, _) = app
+            .api(
+                Method::POST,
+                &items,
+                Some(json!({ "title": format!("n°{n}") })),
+                T,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED);
+    }
+    let (status, refus) = app
+        .api(Method::POST, &items, Some(json!({ "title": "de trop" })), T)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(refus["error"], "50 sous-tâches au plus.");
+
+    // Supprimer : la tâche entière ; une sous-tâche inconnue : 404.
+    let (status, rendue) = app
+        .api(Method::DELETE, &format!("{items}/{premier}"), None, T)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{rendue}");
+    assert_eq!(rendue["items"].as_array().unwrap().len(), 49);
+    let (status, _) = app
+        .api(Method::DELETE, &format!("{items}/{premier}"), None, T)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = app
+        .api(
+            Method::POST,
+            "/api/v1/tasks/999/items",
+            Some(json!({ "title": "a" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn sous_taches_d_un_autre_compte_introuvables() {
+    let app = TestApp::new().await;
+    let tache = creer_tache(&app, json!({ "title": "À moi", "space": "perso" })).await;
+    let id = tache["id"].as_i64().unwrap();
+    let (_, rendue) = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/tasks/{id}/items"),
+            Some(json!({ "title": "Privée" })),
+            T,
+        )
+        .await;
+    let item = rendue["items"][0]["id"].as_i64().unwrap();
+
+    let bob = jeton(&app, BOB).await;
+    let b = Some(bob.as_str());
+    for (methode, chemin, corps) in [
+        (
+            Method::POST,
+            format!("/api/v1/tasks/{id}/items"),
+            Some(json!({ "title": "x" })),
+        ),
+        (
+            Method::PATCH,
+            format!("/api/v1/tasks/{id}/items/{item}"),
+            Some(json!({ "done": true })),
+        ),
+        (
+            Method::DELETE,
+            format!("/api/v1/tasks/{id}/items/{item}"),
+            None,
+        ),
+    ] {
+        let (status, _) = app.api(methode, &chemin, corps, b).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{chemin}");
+    }
+    // Rien n'a bougé chez Alice.
+    let (_, intacte) = app
+        .api(Method::GET, &format!("/api/v1/tasks/{id}"), None, T)
+        .await;
+    assert_eq!(intacte["items"].as_array().unwrap().len(), 1);
+    assert_eq!(intacte["items"][0]["done"], false);
+}
+
+// ---------------------------------------------------------------------
+// due_date: null, done_at
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn retirer_le_jour_et_done_at() {
+    let app = TestApp::new().await;
+    let tache = creer_tache(
+        &app,
+        json!({ "title": "Rapport", "space": "ecole", "due_date": "2027-02-01", "due_time": "09:30" }),
+    )
+    .await;
+    let id = tache["id"].as_i64().unwrap();
+    let chemin = format!("/api/v1/tasks/{id}");
+    assert_eq!(tache["done_at"], Value::Null);
+
+    // Absent : rien ne change. Vide : toujours refusé (comme avant).
+    let (_, rendue) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "title": "Rapport final" })),
+            T,
+        )
+        .await;
+    assert_eq!(rendue["due_date"], "2027-02-01");
+    assert_eq!(rendue["due_time"], "09:30");
+    let (status, _) = app
+        .api(Method::PATCH, &chemin, Some(json!({ "due_date": "" })), T)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // `null` retire le jour et l'heure, sans toucher au reste.
+    let (status, rendue) = app
+        .api(Method::PATCH, &chemin, Some(json!({ "due_date": null })), T)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{rendue}");
+    assert_eq!(rendue["due_date"], Value::Null);
+    assert_eq!(rendue["due_time"], Value::Null);
+    assert_eq!(rendue["title"], "Rapport final");
+    // Elle reste dans la liste, sans date (la création, elle, met aujourd'hui).
+    let (_, liste) = app.api(Method::GET, "/api/v1/tasks", None, T).await;
+    assert_eq!(liste[0]["due_date"], Value::Null);
+
+    // Retirer le jour et demander une heure en même temps : refusé, rien n'est écrit.
+    let (_, daté) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "due_date": "2027-03-01" })),
+            T,
+        )
+        .await;
+    assert_eq!(daté["due_date"], "2027-03-01");
+    let (status, refus) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "due_date": null, "due_time": "10:00" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refus}");
+    let (_, intacte) = app.api(Method::GET, &chemin, None, T).await;
+    assert_eq!(intacte["due_date"], "2027-03-01");
+
+    // done_at : un instant une fois cochée, `null` une fois décochée.
+    let (_, cochée) = app
+        .api(Method::PATCH, &chemin, Some(json!({ "done": true })), T)
+        .await;
+    let instant = cochée["done_at"].as_str().expect("done_at");
+    assert!(instant.contains('T') && instant.len() >= 20, "{instant}");
+    let (_, décochée) = app
+        .api(Method::PATCH, &chemin, Some(json!({ "done": false })), T)
+        .await;
+    assert_eq!(décochée["done_at"], Value::Null);
+}
+
+// ---------------------------------------------------------------------
+// revision des notes
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn revision_d_une_note_garde_contre_les_ecritures_dépassées() {
+    let app = TestApp::new().await;
+    let note = creer_note(
+        &app,
+        json!({ "title": "Cours", "body_md": "un", "space": "ecole", "tags": ["a"] }),
+    )
+    .await;
+    let id = note["id"].as_i64().unwrap();
+    let chemin = format!("/api/v1/notes/{id}");
+    assert_eq!(note["revision"], 0);
+    assert_eq!(note["folder"], Value::Null);
+
+    // Sans revision : le comportement d'avant (et la revision monte).
+    let (status, après) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "body_md": "deux" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{après}");
+    assert_eq!(après["revision"], 1);
+
+    // Dépassée : 409, et rien n'est écrit (ni texte, ni épingle, ni tag).
+    let (status, refus) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "body_md": "trois", "pinned": true, "add_tags": ["b"], "revision": 0 })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refus}");
+    assert_eq!(
+        refus["error"],
+        "Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note"
+    );
+    let (_, intacte) = app.api(Method::GET, &chemin, None, T).await;
+    assert_eq!(intacte["body_md"], "deux");
+    assert_eq!(intacte["pinned"], false);
+    assert_eq!(intacte["tags"], json!(["a"]));
+    assert_eq!(intacte["revision"], 1);
+
+    // Même une modification sans texte (épingler) est refusée si elle est dépassée.
+    let (status, _) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "pinned": true, "revision": 0 })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // À jour : elle passe, et la revision suit.
+    let (status, ok) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "body_md": "trois", "revision": 1 })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["body_md"], "trois");
+    assert_eq!(ok["revision"], 2);
+    // La même demande rejouée est dépassée à son tour.
+    let (status, _) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "body_md": "quatre", "revision": 1 })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // `folder` se lit, et `null` le vide.
+    let (_, dossier) = app
+        .api(
+            Method::POST,
+            "/api/v1/folders",
+            Some(json!({ "name": "Réseaux", "space": "ecole" })),
+            T,
+        )
+        .await;
+    let dossier = dossier["id"].as_i64().unwrap();
+    let (_, rangée) = app
+        .api(
+            Method::PATCH,
+            &chemin,
+            Some(json!({ "folder": dossier })),
+            T,
+        )
+        .await;
+    assert_eq!(rangée["folder"], dossier);
+    let (_, lue) = app.api(Method::GET, &chemin, None, T).await;
+    assert_eq!(lue["folder"], dossier);
+}
+
+// ---------------------------------------------------------------------
+// GET /moi
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn moi_dit_qui_est_connecte() {
+    let app = TestApp::new().await;
+    let (status, moi) = app.api(Method::GET, "/api/v1/moi", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{moi}");
+
+    let (status, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
+    assert_eq!(status, StatusCode::OK, "{moi}");
+    assert_eq!(moi["id"], app.user_id(ALICE).await);
+    assert_eq!(moi["email"], ALICE);
+    assert_eq!(moi["nom"], ALICE, "profil vide : l'email");
+    assert_eq!(moi["ecole"], Value::Null);
+    assert_eq!(moi["lecture_seule"], false);
+    assert_eq!(moi["message"], Value::Null);
+    assert_eq!(moi["modules_coupes"], json!([]));
+    assert_eq!(moi["version_min"], "1.0");
+
+    let (_, _) = app
+        .api(
+            Method::PATCH,
+            "/api/v1/settings",
+            Some(json!({ "first_name": "Alice", "last_name": "Martin" })),
+            T,
+        )
+        .await;
+    sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, 'journal', 0)")
+        .bind(app.user_id(ALICE).await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (_, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
+    assert_eq!(moi["nom"], "Alice Martin");
+    assert_eq!(moi["modules_coupes"], json!(["journal"]));
+
+    // Essai fini : lecture seule, avec la raison.
+    sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE id = ?")
+        .bind(time::now() - 86_400)
+        .bind(app.user_id(ALICE).await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (status, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
+    assert_eq!(status, StatusCode::OK, "{moi}");
+    assert_eq!(moi["lecture_seule"], true);
+    assert!(moi["message"].as_str().unwrap().contains("lecture seule"));
+}
+
+// ---------------------------------------------------------------------
+// Vignettes et aperçus
+// ---------------------------------------------------------------------
+
+/// Un jeton personnel, créé dans Réglages › Connexions.
+async fn jeton(app: &TestApp, email: &str) -> String {
+    let mut client: Client = app.logged_in(email).await;
+    let reponse = client
+        .post("/settings/tokens", &[("name", "App"), ("duree", "90")])
+        .await;
+    between(
+        &reponse.body,
+        "id=\"new-token\" type=\"text\" value=\"",
+        "\"",
+    )
+    .expect("jeton affiché")
+    .to_string()
+}
+
+/// Envoie un fichier par l'API, en un seul morceau ; rend sa fiche.
+async fn envoyer(app: &TestApp, nom: &str, contenu: &[u8], place: Value) -> Value {
+    let mut corps = json!({ "name": nom, "size": contenu.len() });
+    for (k, v) in place.as_object().unwrap() {
+        corps[k] = v.clone();
+    }
+    let (status, début) = app
+        .api(Method::POST, "/api/v1/files/uploads", Some(corps), T)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{début}");
+    let (status, _, fin) = app
+        .api_bytes(
+            Method::PUT,
+            &format!(
+                "/api/v1/files/uploads/{}?offset=0",
+                début["upload"].as_str().unwrap()
+            ),
+            Some(contenu.to_vec()),
+            T,
+        )
+        .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&fin)
+    );
+    serde_json::from_slice(&fin).unwrap()
+}
+
+fn png() -> Vec<u8> {
+    let image = image::RgbImage::from_fn(64, 48, |x, _| image::Rgb([(x * 4) as u8, 120, 200]));
+    let mut octets = Vec::new();
+    image::DynamicImage::ImageRgb8(image)
+        .write_to(
+            &mut std::io::Cursor::new(&mut octets),
+            image::ImageFormat::Png,
+        )
+        .unwrap();
+    octets
+}
+
+#[tokio::test]
+async fn vignette_et_apercu_par_l_api() {
+    let app = TestApp::new().await;
+    let image = envoyer(&app, "schema.png", &png(), json!({ "space": "ecole" })).await;
+    let id = image["id"].as_i64().unwrap();
+    let texte = envoyer(&app, "notes.txt", b"bonjour", json!({ "space": "ecole" })).await;
+    let texte = texte["id"].as_i64().unwrap();
+
+    // Pas encore de vignette : 404 en JSON, comme le site.
+    let (status, refus) = app
+        .api(Method::GET, &format!("/api/v1/files/{id}/thumb"), None, T)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refus}");
+    assert!(refus["error"].is_string());
+
+    // Le service de conversion passe.
+    let job: i64 =
+        sqlx::query_scalar("SELECT id FROM jobs WHERE kind = 'thumbnail' AND file_id = ?")
+            .bind(id)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap();
+    let dossier = tools::job_dir(&app.work_dir, job);
+    std::fs::write(dossier.join("started"), "").unwrap();
+    let convertisseur = worker::Tools { zscale: false };
+    worker::process_job(&dossier, &|spec, dir, progress| {
+        convertisseur.convert(spec, dir, progress)
+    });
+    tools::collect(&app.state).await.unwrap();
+
+    let (status, entêtes, octets) = app
+        .api_bytes(Method::GET, &format!("/api/v1/files/{id}/thumb"), None, T)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(entêtes["content-type"], "image/jpeg");
+    assert_eq!(&octets[..2], [0xFF, 0xD8], "un JPEG");
+    // Le grand aperçu n'existe pas pour une petite image.
+    let (status, _) = app
+        .api(Method::GET, &format!("/api/v1/files/{id}/preview"), None, T)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // Un texte n'a pas de vignette ; un fichier inconnu non plus ; sans jeton, 401.
+    for chemin in [
+        format!("/api/v1/files/{texte}/thumb"),
+        "/api/v1/files/9999/thumb".into(),
+    ] {
+        let (status, _) = app.api(Method::GET, &chemin, None, T).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{chemin}");
+    }
+    let (status, _) = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{id}/thumb"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // Un autre compte ne voit pas la vignette d'Alice.
+    let bob = jeton(&app, BOB).await;
+    let (status, _) = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files/{id}/thumb"),
+            None,
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// ---------------------------------------------------------------------
+// Le contrat avec les JSON d'essai
+// ---------------------------------------------------------------------
+
+/// Chemin → types JSON vus à ce chemin (`$.champ`, `$[].champ`, …).
+type Forme = BTreeMap<String, BTreeSet<&'static str>>;
+
+fn forme(valeur: &Value) -> Forme {
+    fn parcourir(v: &Value, chemin: String, sortie: &mut Forme) {
+        let genre = match v {
+            Value::Null => "null",
+            Value::Bool(_) => "bool",
+            Value::Number(_) => "nombre",
+            Value::String(_) => "texte",
+            Value::Array(_) => "liste",
+            Value::Object(_) => "objet",
+        };
+        sortie.entry(chemin.clone()).or_default().insert(genre);
+        match v {
+            Value::Array(éléments) => {
+                for e in éléments {
+                    parcourir(e, format!("{chemin}[]"), sortie);
+                }
+            }
+            Value::Object(champs) => {
+                for (nom, e) in champs {
+                    parcourir(e, format!("{chemin}.{nom}"), sortie);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut sortie = Forme::new();
+    parcourir(valeur, "$".into(), &mut sortie);
+    sortie
+}
+
+/// Champs dont le jeu d'essai du serveur ne peut pas produire la valeur de la
+/// maquette : `ecole` ne se remplit que pour un compte d'école, que l'API
+/// refuse (la porte de l'app, lot S1, la rouvre). Seul le chemin est ignoré.
+const SANS_COMPARAISON: [(&str, &str); 1] = [("/moi", "$.ecole")];
+
+/// Les différences de forme entre l'essai et la réponse du serveur.
+fn ecarts(route: &str, essai: &Value, serveur: &Value) -> Vec<String> {
+    let (a, b) = (forme(essai), forme(serveur));
+    let chemins: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    chemins
+        .into_iter()
+        .filter(|c| !SANS_COMPARAISON.contains(&(route, c.as_str())))
+        .filter_map(|c| {
+            (a.get(c) != b.get(c)).then(|| {
+                format!(
+                    "{route} {c} : essai {:?}, serveur {:?}",
+                    a.get(c).map(|t| t.iter().collect::<Vec<_>>()),
+                    b.get(c).map(|t| t.iter().collect::<Vec<_>>())
+                )
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn le_contrat_voit_une_derive() {
+    let essai = json!([{ "id": 1, "titre": "a", "tags": ["x"], "fait": null }]);
+    // Identique, même avec d'autres valeurs.
+    assert!(
+        ecarts(
+            "/t",
+            &essai,
+            &json!([{ "id": 7, "titre": "b", "tags": ["y", "z"], "fait": null }])
+        )
+        .is_empty()
+    );
+    // Champ renommé, type changé, champ nul devenu texte, champ retiré, liste vide.
+    for derive in [
+        json!([{ "id": 1, "title": "a", "tags": ["x"], "fait": null }]),
+        json!([{ "id": "1", "titre": "a", "tags": ["x"], "fait": null }]),
+        json!([{ "id": 1, "titre": "a", "tags": ["x"], "fait": "oui" }]),
+        json!([{ "id": 1, "titre": "a", "tags": ["x"] }]),
+        json!([{ "id": 1, "titre": "a", "tags": [], "fait": null }]),
+        json!([{ "id": 1, "titre": "a", "tags": ["x"], "fait": null, "en_plus": true }]),
+    ] {
+        assert!(!ecarts("/t", &essai, &derive).is_empty(), "{derive}");
+    }
+}
+
+fn dossier_essai() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ios/SurvolKit/Sources/SurvolKit/Essai")
+}
+
+fn lire_json(chemin: &std::path::Path) -> Value {
+    let texte = std::fs::read_to_string(chemin).unwrap_or_else(|e| panic!("{chemin:?} : {e}"));
+    serde_json::from_str(&texte).unwrap_or_else(|e| panic!("{chemin:?} n'est pas du JSON : {e}"))
+}
+
+/// Remplit le compte d'Alice de quoi produire, pour chaque route, les mêmes
+/// variantes que le jeu d'essai (champ nul et champ rempli, liste non vide).
+/// Les numéros suivent l'ordre des JSON : notes 1 à 9, événements 1 à 3.
+async fn semer(app: &TestApp) -> (String, String) {
+    let aujourd_hui = time::paris_date(time::now());
+    let jour = |n: i64| {
+        (aujourd_hui + chrono::Duration::days(n))
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+
+    // Espaces : un rejoint (celui de Bob), un archivé.
+    app.share_space(BOB, "perso", ALICE).await;
+    let (status, stage) = app
+        .api(
+            Method::POST,
+            "/api/v1/spaces",
+            Some(json!({ "name": "Stage" })),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{stage}");
+    let slug = stage["slug"].as_str().unwrap().to_string();
+    let (status, _) = app
+        .api(
+            Method::POST,
+            &format!("/api/v1/spaces/{slug}/archive"),
+            None,
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, 'journal', 0)")
+        .bind(app.user_id(ALICE).await)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    // Tâches : en retard avec heure et sous-tâches, en cours, répétée, sans date, faite.
+    let t = creer_tache(app, json!({ "title": "A", "space": "ecole", "due_date": jour(-2), "due_time": "14:00", "note": "n", "priority": "high" })).await;
+    for (titre, fait) in [("un", true), ("deux", false)] {
+        let (_, rendue) = app
+            .api(
+                Method::POST,
+                &format!("/api/v1/tasks/{}/items", t["id"]),
+                Some(json!({ "title": titre })),
+                T,
+            )
+            .await;
+        if fait {
+            let item = rendue["items"][0]["id"].clone();
+            app.api(
+                Method::PATCH,
+                &format!("/api/v1/tasks/{}/items/{item}", t["id"]),
+                Some(json!({ "done": true })),
+                T,
+            )
+            .await;
+        }
+    }
+    let t = creer_tache(
+        app,
+        json!({ "title": "B", "space": "ecole", "due_date": jour(1) }),
+    )
+    .await;
+    app.api(
+        Method::PATCH,
+        &format!("/api/v1/tasks/{}", t["id"]),
+        Some(json!({ "status": "doing" })),
+        T,
+    )
+    .await;
+    creer_tache(
+        app,
+        json!({ "title": "C", "space": "entreprise", "due_date": jour(0), "repeat": "weekly:3" }),
+    )
+    .await;
+    let t = creer_tache(app, json!({ "title": "D", "space": "perso" })).await;
+    app.api(
+        Method::PATCH,
+        &format!("/api/v1/tasks/{}", t["id"]),
+        Some(json!({ "due_date": null })),
+        T,
+    )
+    .await;
+    let t = creer_tache(
+        app,
+        json!({ "title": "E", "space": "perso", "due_date": jour(-1) }),
+    )
+    .await;
+    app.api(
+        Method::PATCH,
+        &format!("/api/v1/tasks/{}", t["id"]),
+        Some(json!({ "done": true })),
+        T,
+    )
+    .await;
+
+    // Notes 1 à 9, dans l'ordre du jeu d'essai ; la 1 est épinglée et rangée.
+    let dossier = app
+        .api(
+            Method::POST,
+            "/api/v1/folders",
+            Some(json!({ "name": "Cours", "space": "ecole" })),
+            T,
+        )
+        .await
+        .1["id"]
+        .as_i64()
+        .unwrap();
+    let sous_dossier = app
+        .api(
+            Method::POST,
+            "/api/v1/folders",
+            Some(json!({ "name": "Réseaux", "parent": dossier })),
+            T,
+        )
+        .await
+        .1["id"]
+        .as_i64()
+        .unwrap();
+    for (n, (titre, texte, espace, tags)) in [
+        (
+            "Cours réseau",
+            "# Cours\n\n- a\n- b\n",
+            "ecole",
+            vec!["cours"],
+        ),
+        (
+            "Compte rendu",
+            "Réunion",
+            "entreprise",
+            vec!["alternance", "client"],
+        ),
+        ("Courses", "- [ ] pain", "perso", vec![]),
+        ("Un très long titre", "Idées", "ecole", vec!["projet"]),
+        ("Mémo", "```\nls\n```", "ecole", vec![]),
+        ("Veille", "Zero Trust", "ecole", vec![]),
+        ("", "Brouillon sans titre", "entreprise", vec![]),
+        ("Doc", "Installation", "perso", vec![]),
+        ("Plan", "1. Intro", "perso", vec![]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let note = creer_note(
+            app,
+            json!({ "title": titre, "body_md": texte, "space": espace, "tags": tags }),
+        )
+        .await;
+        assert_eq!(note["id"], n as i64 + 1);
+    }
+    app.api(
+        Method::PATCH,
+        "/api/v1/notes/1",
+        Some(json!({ "pinned": true, "folder": sous_dossier })),
+        T,
+    )
+    .await;
+
+    // Agenda : trois événements du site (1 à 3) et des cours d'un flux iCal.
+    for corps in [
+        json!({ "title": "Dentiste", "date": jour(1), "start": "18:15", "end": "19:00", "location": "Cabinet", "space": "perso" }),
+        json!({ "title": "Anniversaire", "date": jour(2), "all_day": true, "space": "perso" }),
+        json!({ "title": "Point d'alternance", "date": jour(3), "start": "10:00", "end": "11:00", "space": "entreprise" }),
+    ] {
+        let (status, e) = app
+            .api(Method::POST, "/api/v1/events", Some(corps), T)
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{e}");
+    }
+    let (alice, ecole) = (app.user_id(ALICE).await, app.space_id(ALICE, "ecole").await);
+    let source: i64 = sqlx::query_scalar(
+        "INSERT INTO calendar_sources (user_id, space_id, name, ical_url, created_at) VALUES (?, ?, 'Pronote', 'https://exemple.test/x.ics', 0) RETURNING id",
+    )
+    .bind(alice)
+    .bind(ecole)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    let midi = |n: i64| time::day_start(aujourd_hui + chrono::Duration::days(n)) + 12 * 3600;
+    for (n, (titre, lieu, debut, fin, journee)) in [
+        (
+            "MATHS - M. Dupont - Groupe 2",
+            "Salle 12",
+            midi(0),
+            midi(0) + 7200,
+            false,
+        ),
+        ("Réseaux", "", midi(0) + 3600, midi(0) + 9000, false),
+        (
+            "Séminaire",
+            "Centre de congrès",
+            midi(4) - 12 * 3600,
+            midi(7) - 12 * 3600,
+            true,
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::query("INSERT INTO calendar_events (source_id, uid, title, location, starts_at, ends_at, all_day) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(source)
+            .bind(format!("uid{n}"))
+            .bind(titre)
+            .bind(lieu)
+            .bind(debut)
+            .bind(fin)
+            .bind(journee)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+    }
+
+    // Fichiers : l'un rangé et étiqueté, l'autre à la racine, sans étiquette.
+    let f = envoyer(
+        app,
+        "cours.pdf",
+        b"%PDF-1.4 essai",
+        json!({ "space": "ecole", "folder": sous_dossier }),
+    )
+    .await;
+    app.api(
+        Method::PATCH,
+        &format!("/api/v1/files/{}", f["id"]),
+        Some(json!({ "add_tags": ["cours"] })),
+        T,
+    )
+    .await;
+    envoyer(
+        app,
+        "devis.xlsx",
+        b"PK essai",
+        json!({ "space": "entreprise" }),
+    )
+    .await;
+
+    (jour(-10), jour(30))
+}
+
+#[tokio::test]
+async fn les_json_d_essai_ont_la_forme_des_reponses_du_serveur() {
+    let app = TestApp::new().await;
+    let (du, au) = semer(&app).await;
+    let dossier = dossier_essai();
+    let index = lire_json(&dossier.join("index.json"));
+    let routes = index["routes"].as_object().expect("routes");
+
+    // Chaque fichier d'essai est dans l'index, et chaque entrée de l'index existe.
+    let listés: BTreeSet<String> = routes
+        .values()
+        .map(|f| f.as_str().unwrap().to_string())
+        .collect();
+    let présents: BTreeSet<String> = std::fs::read_dir(&dossier)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".json") && n != "index.json")
+        .collect();
+    assert_eq!(
+        listés, présents,
+        "index.json et le dossier ne disent pas la même chose"
+    );
+
+    let mut dérives = Vec::new();
+    for (clé, fichier) in routes {
+        let (méthode, adresse) = clé.split_once(' ').unwrap();
+        assert_eq!(
+            méthode, "GET",
+            "le contrat ne compare que des lectures : {clé}"
+        );
+        let (chemin, query) = adresse.split_once('?').unwrap_or((adresse, ""));
+        // Le calendrier se demande par période ; le transport d'essai filtre lui-même.
+        let query = if chemin == "/calendar" {
+            format!("from={du}&to={au}")
+        } else {
+            query.to_string()
+        };
+        let url = format!("/api/v1{chemin}?{query}");
+        let (status, réponse) = app.api(Method::GET, &url, None, T).await;
+        assert_eq!(status, StatusCode::OK, "{clé} : {réponse}");
+        let essai = lire_json(&dossier.join(fichier.as_str().unwrap()));
+        assert!(
+            !essai.as_array().is_some_and(Vec::is_empty),
+            "{clé} : un essai vide ne prouve rien"
+        );
+        dérives.extend(ecarts(chemin, &essai, &réponse));
+    }
+    assert!(
+        dérives.is_empty(),
+        "l'essai et le serveur ont dérivé :\n{}",
+        dérives.join("\n")
+    );
+}
