@@ -1,14 +1,15 @@
-// Tâches : les sections du téléphone, avec les règles de `section_of` (src/tasks/mod.rs).
+// Tâches : les sections de l'app. Plus fines que celles du site (`section_of`, src/tasks/mod.rs) : aujourd'hui et demain à part.
 
 import Foundation
 
 public enum SectionTaches: Int, CaseIterable, Sendable {
-    case enRetard, cetteSemaine, plusTard
+    case enRetard, aujourdhui, demain, plusTard
 
     public var titre: String {
         switch self {
         case .enRetard: return "En retard"
-        case .cetteSemaine: return "Cette semaine"
+        case .aujourdhui: return "Aujourd’hui"
+        case .demain: return "Demain"
         case .plusTard: return "Plus tard"
         }
     }
@@ -19,12 +20,12 @@ public struct GroupeTaches: Sendable, Equatable {
     public let taches: [Tache]
 }
 
-/// Avant aujourd'hui : en retard. Aujourd'hui et les 6 jours qui suivent : cette semaine. Le reste, et sans échéance : plus tard.
+/// Après demain, et sans échéance : plus tard.
 public func section(echeance: Jour?, aujourdhui: Jour) -> SectionTaches {
     guard let jour = echeance else { return .plusTard }
     let ecart = aujourdhui.jours(jusqua: jour)
     if ecart < 0 { return .enRetard }
-    return ecart < 7 ? .cetteSemaine : .plusTard
+    return ecart == 0 ? .aujourdhui : ecart == 1 ? .demain : .plusTard
 }
 
 /// Les tâches À faire et En cours rangées par section, dans l'ordre de l'API, sans les sections vides.

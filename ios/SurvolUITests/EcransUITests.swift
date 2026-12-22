@@ -179,6 +179,56 @@ final class EcransUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["3 sur 4"].waitForExistence(timeout: 5))
     }
 
+    /// Quittée en route, la séance reprend à la même fiche, du même côté.
+    func testReprendreUneSeance() {
+        let app = plus()
+        app.buttons["Révisions"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Commencer"].firstMatch.waitForExistence(timeout: 10))
+        app.buttons["Commencer"].firstMatch.tap()
+        app.buttons["Voir la réponse"].tap()
+        app.buttons["Je savais"].tap()
+        XCTAssertTrue(app.navigationBars["2 sur 4"].waitForExistence(timeout: 5))
+        app.buttons["Voir la réponse"].tap()
+        XCTAssertTrue(app.buttons["Je savais"].waitForExistence(timeout: 5))
+        app.buttons["Quitter la séance"].tap()
+        XCTAssertTrue(app.buttons["Reprendre"].firstMatch.waitForExistence(timeout: 5))
+        garder("\(theme)-Séance-Reprendre", fond: false)
+        app.buttons["Reprendre"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["2 sur 4"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Je savais"].exists, "la carte n'est plus du côté de la réponse")
+    }
+
+    /// Une date écrite dans la phrase se propose : un toucher ajoute la tâche, avec un titre propre.
+    func testUneDateTapeeSePropose() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Tâches", "ecran-taches")
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+        app.typeText("Rendre le rapport demain 14h")
+        let proposee = app.buttons["date-proposee"].firstMatch
+        XCTAssertTrue(proposee.waitForExistence(timeout: 5))
+        XCTAssertEqual(proposee.label, "Ajouter « Rendre le rapport » pour demain à 14:00")
+        garder("\(theme)-Date-Proposée", fond: false)
+        proposee.tap()
+        app.navigationBars["Nouvelle tâche"].buttons.firstMatch.tap()
+        let ajoutee = app.tache("Rendre le rapport")
+        for _ in 0..<4 where !ajoutee.waitForExistence(timeout: 1) { app.swipeUp() }
+        XCTAssertTrue(ajoutee.exists)
+    }
+
+    /// Tout ce qui est en retard part à demain, et « Annuler » le rend.
+    func testReporterLeRetard() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Tâches", "ecran-taches")
+        let reporter = app.buttons["Reporter à demain tout ce qui est en retard"].firstMatch
+        XCTAssertTrue(reporter.waitForExistence(timeout: 10))
+        reporter.tap()
+        XCTAssertTrue(reporter.waitForNonExistence(timeout: 5), "il reste du retard")
+        garder("\(theme)-Tâches-Reportées", fond: false)
+        app.buttons["Annuler"].firstMatch.tap()
+        XCTAssertTrue(reporter.waitForExistence(timeout: 5), "le retard n'est pas revenu")
+    }
+
     func testLeMinuteur() {
         let app = plus()
         app.buttons["Minuteur"].firstMatch.tap()

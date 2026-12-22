@@ -1,13 +1,19 @@
 import SurvolKit
 import SwiftUI
 
+/// Ce qui ouvre la feuille : vide, ou avec un texte déjà tapé (l'exemple de la première ouverture).
+struct DebutDAjout: Identifiable {
+    let id = UUID()
+    var texte = ""
+}
+
 /// L'ajout rapide. Retour ajoute et attend la suivante, clavier ouvert ; Retour sur une ligne vide ferme.
-/// Le jour, la priorité et l'espace restent pour la suivante.
+/// Le jour, la priorité et l'espace restent pour la suivante. Une date écrite dans la phrase se propose, sans s'imposer.
 struct FeuilleNouvelleTache: View {
     let modele: ModeleTaches
     let espaces: EspaceActif
 
-    @State private var titre = ""
+    @State private var titre: String
     @State private var echeance = Echeance(jour: Paris.jour(Date()))
     @State private var priorite = PrioriteTache.normal
     @State private var espace: String
@@ -19,10 +25,11 @@ struct FeuilleNouvelleTache: View {
     /// `TASK_MAX_CHARS` du serveur.
     private static let maximum = 200
 
-    init(modele: ModeleTaches, espaces: EspaceActif) {
+    init(modele: ModeleTaches, espaces: EspaceActif, texte: String = "") {
         self.modele = modele
         self.espaces = espaces
         _espace = State(initialValue: espaces.slug)
+        _titre = State(initialValue: texte)
     }
 
     var body: some View {
@@ -35,6 +42,7 @@ struct FeuilleNouvelleTache: View {
                             .focused($saisie)
                             .submitLabel(.next)
                             .onChange(of: titre) { _, saisi in lireLeRetour(saisi) }
+                        if let proposee { ligneProposee(proposee) }
                     } footer: {
                         suite
                     }
@@ -46,6 +54,7 @@ struct FeuilleNouvelleTache: View {
                 }
                 .listRowBackground(Jeton.carteFeuille)
             }
+            .animation(.snappy, value: proposee)
             .fondDeFeuille()
             .navigationTitle("Nouvelle tâche")
             .navigationBarTitleDisplayMode(.inline)
@@ -66,6 +75,29 @@ struct FeuilleNouvelleTache: View {
         // Un texte tapé ne part pas d'un geste de travers.
         .interactiveDismissDisabled(!propre.isEmpty)
         .onAppear { saisie = true }
+    }
+
+    /// « Rendre le TP demain 14h » : la même tâche, avec sa date et un titre propre.
+    private var proposee: DateTapee? {
+        guard pret else { return nil }
+        let maintenant = Horodatage(date: Date())
+        return DateTapee(propre, aujourdhui: maintenant.jour, maintenant: maintenant.heure)
+    }
+
+    private func ligneProposee(_ date: DateTapee) -> some View {
+        let quand = date.jour.relatif(a: Paris.jour(Date())) + ((date.heure ?? echeance.heure).map { " à \($0)" } ?? "")
+        return Button { ajouter(date) } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ajouter pour \(quand)").fontWeight(.semibold).monospacedDigit()
+                    Text(date.titre).font(.subheadline).foregroundStyle(Jeton.texte2).lineLimit(1)
+                }
+            } icon: {
+                Image(systemName: "calendar.badge.plus")
+            }
+        }
+        .accessibilityLabel("Ajouter « \(date.titre) » pour \(quand)")
+        .accessibilityIdentifier("date-proposee")
     }
 
     /// Ce que sont devenues les précédentes.
@@ -93,12 +125,15 @@ struct FeuilleNouvelleTache: View {
     }
 
     @discardableResult
-    private func ajouter() -> Bool {
+    private func ajouter(_ date: DateTapee? = nil) -> Bool {
         guard pret else { return false }
-        let nouvelle = NouvelleTache(title: propre, space: espace, due_date: echeance.jour, due_time: echeance.heure, priority: priorite)
+        let nom = date?.titre ?? propre
+        let nouvelle = NouvelleTache(
+            title: nom, space: espace, due_date: date?.jour ?? echeance.jour, due_time: date?.heure ?? echeance.heure, priority: priorite
+        )
         refusee = !modele.ajouter(nouvelle)
         guard !refusee else { return false }
-        AccessibilityNotification.Announcement("« \(propre) » ajoutée").post()
+        AccessibilityNotification.Announcement("« \(nom) » ajoutée").post()
         titre = ""
         withAnimation { ajoutees += 1 }
         return true

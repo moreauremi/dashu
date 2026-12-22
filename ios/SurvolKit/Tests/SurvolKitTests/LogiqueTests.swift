@@ -15,22 +15,22 @@ import Testing
                   all_day: entiere, space: "ecole", event: id)
     }
 
-    // MARK: Sections de tâches (mêmes cas que `sections_d_echeance` de src/tasks/mod.rs)
+    // MARK: Sections de tâches
 
     @Test func sectionsDEcheance() {
         let aujourdhui = j("2026-12-21")
         #expect(section(echeance: j("2026-12-20"), aujourdhui: aujourdhui) == .enRetard)
-        #expect(section(echeance: j("2026-12-21"), aujourdhui: aujourdhui) == .cetteSemaine)
-        #expect(section(echeance: j("2026-12-27"), aujourdhui: aujourdhui) == .cetteSemaine)
-        #expect(section(echeance: j("2026-12-28"), aujourdhui: aujourdhui) == .plusTard)
+        #expect(section(echeance: j("2026-12-21"), aujourdhui: aujourdhui) == .aujourdhui)
+        #expect(section(echeance: j("2026-12-22"), aujourdhui: aujourdhui) == .demain)
+        #expect(section(echeance: j("2026-12-23"), aujourdhui: aujourdhui) == .plusTard)
         #expect(section(echeance: nil, aujourdhui: aujourdhui) == .plusTard)
-        #expect(section(echeance: j("2026-12-31"), aujourdhui: j("2026-12-28")) == .cetteSemaine, "le calcul passe le nouvel an")
+        #expect(section(echeance: j("2027-01-01"), aujourdhui: j("2026-12-31")) == .demain, "le calcul passe le nouvel an")
     }
 
     @Test func tachesRangeesParSectionSansLesFaites() {
         let liste = [tache(1, "2026-12-30"), tache(2, "2026-12-01"), tache(3, nil, .doing), tache(4, "2026-12-01", .done), tache(5, "2026-12-22")]
         let g = sections(liste, aujourdhui: j("2026-12-21"))
-        #expect(g.map(\.section) == [.enRetard, .cetteSemaine, .plusTard])
+        #expect(g.map(\.section) == [.enRetard, .demain, .plusTard])
         #expect(g.map { $0.taches.map(\.id) } == [[2], [5], [1, 3]], "l'ordre de l'API est gardé dans chaque section ; la tâche faite n'a pas de section")
         #expect(sections([tache(1, "2026-12-30")], aujourdhui: j("2026-12-21")).map(\.section) == [.plusTard], "pas de section vide")
         #expect(sections([], aujourdhui: j("2026-12-21")).isEmpty)

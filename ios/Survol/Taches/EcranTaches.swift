@@ -9,7 +9,7 @@ struct EcranTaches: View {
     @State private var modele: ModeleTaches
     @State private var colonne = StatutTache.todo
     @State private var ouverte: Int?
-    @State private var ajout = false
+    @State private var ajout: DebutDAjout?
     @State private var aSupprimer: Tache?
     @State private var viseParUnGlisser = false
     @State private var largeurDuChoix: CGFloat = 0
@@ -43,8 +43,8 @@ struct EcranTaches: View {
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .sheet(isPresented: $ajout) {
-            FeuilleNouvelleTache(modele: modele, espaces: espaces)
+        .sheet(item: $ajout) { debut in
+            FeuilleNouvelleTache(modele: modele, espaces: espaces, texte: debut.texte)
                 .navigationTransition(.zoom(sourceID: "ajout", in: espaceDeNoms))
         }
         .confirmerSuppression($aSupprimer) { tache in
@@ -79,7 +79,7 @@ struct EcranTaches: View {
                         Section {
                             lignes(groupe.taches)
                         } header: {
-                            EnTete(titre: groupe.section.titre)
+                            enTete(groupe)
                         }
                     }
                 }
@@ -99,6 +99,29 @@ struct EcranTaches: View {
     }
 
     private var aujourdhui: Jour { Paris.jour(Date()) }
+
+    @ViewBuilder
+    private func enTete(_ groupe: ModeleTaches.Groupe) -> some View {
+        if groupe.section == .enRetard, !espaces.lectureSeule {
+            HStack(alignment: .firstTextBaseline) {
+                EnTete(titre: groupe.section.titre)
+                Button("Tout à demain") { modele.reporter(groupe.taches, au: aujourdhui.ajouter(jours: 1)) }
+                    .font(.subheadline.weight(.semibold))
+                    .textCase(nil)
+                    .fixedSize()
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                    // 44 points à toucher, sans écarter l'en-tête.
+                    .padding(.vertical, -12)
+                    .accessibilityLabel("Reporter à demain tout ce qui est en retard")
+            }
+        } else {
+            EnTete(titre: groupe.section.titre)
+        }
+    }
+
+    /// Aucune tâche nulle part, même faite : la première ouverture. Ensuite, une colonne vide est une bonne nouvelle.
+    private var premiereFois: Bool { modele.chargement == .pret && modele.taches.isEmpty && !espaces.lectureSeule }
 
     private func lignes(_ taches: [Tache]) -> some View {
         ForEach(taches) { tache in
@@ -194,8 +217,8 @@ struct EcranTaches: View {
 
     @ViewBuilder
     private var boutonPlus: some View {
-        if !espaces.lectureSeule {
-            BoutonPlus(titre: "Nouvelle tâche") { ajout = true }
+        if !espaces.lectureSeule, !premiereFois {
+            BoutonPlus(titre: "Nouvelle tâche") { ajout = DebutDAjout() }
                 .matchedTransitionSource(id: "ajout", in: espaceDeNoms)
                 .padding(.trailing)
                 .padding(.bottom, modele.avis == nil ? 12 : 76)
@@ -213,6 +236,14 @@ struct EcranTaches: View {
             } actions: {
                 Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
+        } else if premiereFois {
+            PremierPas(phrase: "Écris ce que tu as à faire. Survol le range par jour.", bouton: "Nouvelle tâche") {
+                ajout = DebutDAjout()
+            } exemple: {
+                CarteExemple(titre: "Rendre le TP demain 14h", detail: "Touche pour essayer : le jour et l’heure se comprennent.") {
+                    ajout = DebutDAjout(texte: "Rendre le TP demain 14h")
+                }
+            }
         } else if modele.chargement == .pret, modele.colonne(colonne).isEmpty {
             switch colonne {
             case .todo:
@@ -221,7 +252,7 @@ struct EcranTaches: View {
                 } description: {
                     Text(espaces.lectureSeule ? "Aucune tâche ici." : "Profites-en, ou ajoute une tâche.")
                 } actions: {
-                    if !espaces.lectureSeule { Button("Nouvelle tâche") { ajout = true } }
+                    if !espaces.lectureSeule { Button("Nouvelle tâche") { ajout = DebutDAjout() } }
                 }
             case .doing:
                 ContentUnavailableView(

@@ -164,6 +164,24 @@ final class ModeleTaches {
         )
     }
 
+    /// Tout ce qui est en retard, d'un geste ; l'heure de chacune reste. « Annuler » rend à chacune son jour.
+    func reporter(_ retard: [Tache], au jour: Jour) {
+        // Une tâche cochée à l'instant est encore dans la liste : elle ne se reporte pas.
+        let avant = retard.filter { !$0.done }.compactMap { tache in tache.due_date.map { (id: tache.id, jour: $0) } }
+        guard !avant.isEmpty else { return }
+        for tache in avant { dater(tache.id, jour) }
+        avis = Avis(
+            texte: avant.count == 1 ? "1 tâche reportée à demain" : "\(avant.count) tâches reportées à demain",
+            action: Avis.Action(titre: "Annuler") { [weak self] in
+                for tache in avant { self?.dater(tache.id, tache.jour) }
+            }
+        )
+    }
+
+    private func dater(_ id: Int, _ jour: Jour) {
+        modifier(id, ModifTache(due_date: .valeur(jour))) { $0.due_date = jour }
+    }
+
     /// Cocher termine ; décocher remet à faire.
     func basculer(_ id: Int) {
         guard let tache = tache(id) else { return }
