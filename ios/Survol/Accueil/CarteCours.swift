@@ -19,7 +19,7 @@ struct CarteCours: View {
                 // Deux boutons dans une ligne : sans style à eux, un toucher ferait les deux.
                 carte(chevron: false).buttonStyle(.plain)
                 Button(action: noter) {
-                    Image(systemName: "square.and.pencil")
+                    Image(systemName: "note.text.badge.plus")
                         .font(.title3)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(.rect)

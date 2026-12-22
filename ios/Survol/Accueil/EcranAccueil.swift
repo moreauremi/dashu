@@ -114,7 +114,6 @@ struct EcranAccueil: View {
         .safeAreaBar(edge: .top) { lectureSeule }
         .bandeauHorsLigne(modele.horsLigne)
         .bandeauAnnonces(session)
-        .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await modele.actualiser() }
     }
 
@@ -183,7 +182,7 @@ struct EcranAccueil: View {
             .contextMenu {
                 Button("Ouvrir", systemImage: "eye") { evenement = cours }
                 if !espaces.lectureSeule {
-                    Button("Prendre une note", systemImage: "square.and.pencil") { noter(cours) }
+                    Button("Prendre une note", systemImage: "note.text.badge.plus") { noter(cours) }
                 }
             } preview: {
                 ApercuEvenement(evenement: cours, espaces: espaces)

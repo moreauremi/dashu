@@ -24,7 +24,7 @@ struct PhraseDuMoment: View {
             .foregroundStyle(Jeton.texte)
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 4))
     }
 }
 
