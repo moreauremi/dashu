@@ -56,6 +56,8 @@ final class ModeleFichiers {
     @ObservationIgnored private var dossiersRecus = Date.distantPast
     /// Compte les gestes : une lecture partie avant l'un d'eux ne le défait pas.
     @ObservationIgnored private var gestes = 0
+    /// Compte les envois rangés par le serveur : une lecture partie avant l'un d'eux ne l'a pas, et se refait.
+    @ObservationIgnored private var arrives = 0
 
     init(session: Session) {
         self.session = session
@@ -109,12 +111,14 @@ final class ModeleFichiers {
     /// Les fichiers d'un lieu. Les dossiers se chargent à part (`chargerTout`), en même temps.
     func charger(_ lieu: Lieu) async {
         let depart = gestes
+        let arrivesAvant = arrives
         do {
             let flux: AsyncThrowingStream<Lu<[Fichier]>, Error> = session.client.lire("/files", requete(lieu))
             for try await lu in flux {
                 horsLigne = lu.horsLigne
-                recevoir(lu, lieu, depart)
+                if arrives == arrivesAvant { recevoir(lu, lieu, depart) } else { recues[lieu] = lu.date }
             }
+            if arrives != arrivesAvant { await charger(lieu) }
         } catch is CancellationError {
             return
         } catch {
@@ -189,7 +193,8 @@ final class ModeleFichiers {
 
     /// Un fichier que l'envoi vient de ranger : il entre dans la liste de son lieu, et la jauge se met à jour.
     private func apparu(_ fichier: Fichier) {
-        agir { ranger(fichier) }
+        arrives += 1
+        withAnimation(.snappy) { ranger(fichier) }
         Task { await chargerStockage() }
     }
 
