@@ -5,6 +5,9 @@ import SwiftUI
 enum Jeton {
     static let fond = Color("fond")
     static let carte = Color("carte")
+    /// Une feuille : le fond de l'écran en clair, un cran au-dessus du noir en sombre, et ses cartes.
+    static let feuille = Color("feuille")
+    static let carteFeuille = Color("carteFeuille")
     static let texte = Color("texte")
     static let texte2 = Color("texte2")
     static let texte3 = Color("texte3")

@@ -51,7 +51,7 @@ struct VueAvis: View {
             .padding(.trailing, 12)
             .padding(.vertical, 4)
             .frame(minHeight: 52)
-            .glassEffect(.regular, in: .rect(cornerRadius: 26))
+            .modifier(VerreLisible(forme: .rect(cornerRadius: 26)))
             .frame(maxWidth: 560)
             .padding(.horizontal)
             .padding(.bottom, 8)

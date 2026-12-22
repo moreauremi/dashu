@@ -8,7 +8,7 @@ struct BandeauHorsLigne: View {
             .font(.footnote)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .glassEffect(.regular, in: .capsule)
+            .modifier(VerreLisible(forme: .capsule))
             .accessibilityElement(children: .combine)
     }
 }
