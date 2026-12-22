@@ -147,8 +147,7 @@ private struct ActionsDuSysteme: ViewModifier {
     }
 
     private func apresAjout() {
-        // `creer` range la tâche dans son modèle : vide, la feuille a été fermée sans rien ajouter.
-        let ajoutee = modele?.taches.isEmpty == false
+        let ajoutee = (modele?.ajoutees ?? 0) > 0
         modele = nil
         guard ajoutee else { return }
         montrer(.taches)

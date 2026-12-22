@@ -60,7 +60,13 @@ struct FicheTache: View {
                     set: { valeur in modele.modifier(tache.id, ModifTache(space: valeur)) { $0.space = valeur } }
                 ))
             }
-            sousTaches
+            if tache.id > 0 {
+                sousTaches
+            } else {
+                Section("Sous-tâches") {
+                    Text("Tu pourras en ajouter dès que la tâche sera arrivée sur Survol.").foregroundStyle(Jeton.texte2)
+                }
+            }
             Section("Note") {
                 TextField("Ajouter une note", text: $note, axis: .vertical)
                     .lineLimit(4...)

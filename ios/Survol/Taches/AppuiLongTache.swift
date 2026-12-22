@@ -12,6 +12,9 @@ struct MenuTache: View {
     var body: some View {
         Button("Ouvrir", systemImage: "eye", action: ouvrir)
         if !lectureSeule {
+            if AjoutsDeTaches.deLApp.marque(tache.id) == .aReessayer {
+                Button("Réessayer", systemImage: "arrow.clockwise") { modele.reessayer(tache.id) }
+            }
             Section("Déplacer vers") {
                 ForEach(StatutTache.allCases.filter { $0 != tache.status }, id: \.self) { statut in
                     Button(statut.titre, systemImage: statut.symbole) { modele.deplacer(tache.id, vers: statut) }

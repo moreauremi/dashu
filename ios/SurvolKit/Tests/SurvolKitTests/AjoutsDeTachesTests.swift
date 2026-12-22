@@ -1,0 +1,208 @@
+import Foundation
+import Testing
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+@testable import SurvolKit
+
+/// Le vrai mode d'essai, derrière un réseau qui tombe quand on veut.
+private final class ReseauCapricieux: Transport, @unchecked Sendable {
+    enum Panne { case aucune, coupe, reponsePerdue, statut(Int) }
+
+    private let interne: TransportEssai
+    private let verrou = NSLock()
+    private var _panne = Panne.aucune
+    private var _creations = 0
+    private var _pendant: (@Sendable () async -> Void)?
+
+    init(maintenant: Date) { interne = TransportEssai(maintenant: { maintenant }) }
+
+    private func avecVerrou<T>(_ f: () -> T) -> T { verrou.lock(); defer { verrou.unlock() }; return f() }
+    var panne: Panne { get { avecVerrou { _panne } } set { avecVerrou { _panne = newValue } } }
+    /// Les `POST /tasks` partis.
+    var creations: Int { avecVerrou { _creations } }
+    /// Fait une fois, quand le serveur a créé la tâche et que l'app ne le sait pas encore.
+    func pendantLaCreation(_ f: @escaping @Sendable () async -> Void) { avecVerrou { _pendant = f } }
+
+    func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let chemin = r.url?.path, chemin.hasPrefix("/api") else { return try await interne.envoyer(r) }
+        let creation = r.httpMethod == "POST" && chemin.hasSuffix("/tasks")
+        switch panne {
+        case .coupe: throw URLError(.notConnectedToInternet)
+        case .statut(let code): return (Data(#"{"error":"title trop long"}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+        case .aucune, .reponsePerdue: break
+        }
+        let reponse = try await interne.envoyer(r)
+        guard creation else { return reponse }
+        let pendant = avecVerrou { () -> (@Sendable () async -> Void)? in
+            _creations += 1
+            defer { _pendant = nil }
+            return _pendant
+        }
+        await pendant?()
+        if case .reponsePerdue = panne { throw URLError(.networkConnectionLost) }
+        return reponse
+    }
+}
+
+@MainActor
+@Suite struct AjoutsDeTachesTests {
+    private let maintenant = Horodatage("2027-01-13T09:41:00+01:00")!.date
+    private let dossier = dossierTemporaire().appendingPathComponent("brouillons")
+    private let reseau: ReseauCapricieux
+    private let client: ClientAPI
+
+    init() {
+        let date = maintenant
+        reseau = ReseauCapricieux(maintenant: date)
+        client = ClientAPI(base: URL(string: "https://essai.test")!, transport: reseau, coffre: CoffreMemoire(renouvellement: "essai"),
+                           cache: Cache(dossier: dossierTemporaire()), maintenant: { date })
+    }
+
+    /// Un nouvel objet sur le même dossier : l'app relancée.
+    private func ouvrir(compte: Int = 1) -> AjoutsDeTaches {
+        let ajouts = AjoutsDeTaches(dossier: dossier)
+        ajouts.ouvrir(compte: compte)
+        return ajouts
+    }
+
+    private func pain(_ jour: String? = "2027-01-14") -> NouvelleTache {
+        NouvelleTache(title: "Acheter du pain", space: "perso", due_date: jour.flatMap { Jour($0) })
+    }
+
+    private func surLeServeur(_ titre: String = "Acheter du pain") async throws -> [Tache] {
+        let (valeurs, erreur) = await lireTout(client.lire("/tasks", ["status": "all"]) as AsyncThrowingStream<Lu<[Tache]>, Error>)
+        if let erreur { throw erreur }
+        return try #require(valeurs.last).valeur.filter { $0.title == titre }
+    }
+
+    @Test func sansReseauElleResteEtPartAuRetourMemeAppRelancee() async throws {
+        let ajouts = ouvrir()
+        reseau.panne = .coupe
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        #expect(id < 0)
+        #expect(await ajouts.envoyer(client) == .horsLigne)
+        #expect(ajouts.marque(id) == .enAttente)
+
+        let relancee = ouvrir()
+        #expect(relancee.entrees.map(\.tache.title) == ["Acheter du pain"])
+        reseau.panne = .aucune
+        #expect(await relancee.envoyer(client) == nil)
+        #expect(relancee.vide)
+        #expect(ouvrir().vide, "plus rien sur l'iPhone")
+        let creee = try #require(try await surLeServeur().first)
+        #expect(relancee.arrivees.map(\.tache.id) == [creee.id])
+        #expect(relancee.numeros[id] == creee.id)
+    }
+
+    @Test func uneReponsePerdueNeRepartQueSiOnLeDemande() async throws {
+        let ajouts = ouvrir()
+        reseau.panne = .reponsePerdue
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        await ajouts.envoyer(client)
+        #expect(ajouts.marque(id) == .aReessayer)
+        reseau.panne = .aucune
+        await ajouts.envoyer(client)
+        let relancee = ouvrir()
+        await relancee.envoyer(client)
+        #expect(reseau.creations == 1, "ni au retour du réseau, ni au lancement")
+        #expect(relancee.bloquees.count == 1)
+        relancee.reessayer(id)
+        await relancee.envoyer(client)
+        #expect(reseau.creations == 2)
+        #expect(relancee.vide)
+    }
+
+    @Test func modifieeEtCocheeSansReseau() async throws {
+        let ajouts = ouvrir()
+        reseau.panne = .coupe
+        try ajouts.ajouter(pain(nil))
+        let id = try #require(ajouts.entrees.first).tache.id
+        await ajouts.envoyer(client)
+        ajouts.modifier(id) {
+            $0.title = "Acheter deux pains"
+            $0.status = .done
+            $0.done = true
+        }
+        reseau.panne = .aucune
+        #expect(await ouvrir().envoyer(client) == nil)
+        let creee = try #require(try await surLeServeur("Acheter deux pains").first)
+        #expect(creee.status == .done)
+        #expect(creee.due_date == nil, "le serveur avait mis aujourd'hui")
+    }
+
+    @Test func changeePendantLEnvoiLeDernierTexteGagne() async throws {
+        let ajouts = ouvrir()
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        reseau.pendantLaCreation { await MainActor.run { ajouts.modifier(id) { $0.title = "Acheter du lait" } } }
+        #expect(await ajouts.envoyer(client) == nil)
+        #expect(try await surLeServeur("Acheter du lait").count == 1)
+        #expect(try await surLeServeur().isEmpty)
+        #expect(ajouts.vide)
+    }
+
+    @Test func supprimeePendantLEnvoiElleNeRevientPas() async throws {
+        let ajouts = ouvrir()
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        reseau.pendantLaCreation { await MainActor.run { _ = ajouts.supprimer(id) } }
+        await ajouts.envoyer(client)
+        #expect(reseau.creations == 1)
+        #expect(try await surLeServeur().isEmpty)
+        #expect(ajouts.arrivees.isEmpty)
+    }
+
+    @Test func unRefusAttendUneCorrection() async throws {
+        let ajouts = ouvrir()
+        reseau.panne = .statut(400)
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        #expect(await ajouts.envoyer(client) == .refus(code: 400, message: "title trop long"))
+        #expect(ajouts.marque(id) == .aReessayer)
+        ajouts.modifier(id) { $0.title = "Pain" }
+        #expect(ajouts.marque(id) == .enAttente)
+    }
+
+    @Test func unServeurFermePuisUneErreurInconnue() async throws {
+        let ajouts = ouvrir()
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        reseau.panne = .statut(503)
+        await ajouts.envoyer(client)
+        #expect(ajouts.marque(id) == .enAttente, "la porte était fermée : rien n'a été créé")
+        reseau.panne = .statut(502)
+        await ajouts.envoyer(client)
+        #expect(ajouts.marque(id) == .aReessayer, "la réponse a pu se perdre")
+    }
+
+    @Test func jamaisDepuisUnAutreCompteNiApresUneDeconnexion() async throws {
+        let ajouts = ouvrir()
+        reseau.panne = .coupe
+        try ajouts.ajouter(pain())
+        await ajouts.envoyer(client)
+        reseau.panne = .aucune
+        ajouts.ouvrir(compte: 2)
+        #expect(ajouts.vide)
+        await ajouts.envoyer(client)
+        #expect(reseau.creations == 0)
+        ajouts.ouvrir(compte: 1)
+        #expect(!ajouts.vide, "une session expirée ne l'a pas effacée")
+
+        try FileManager.default.removeItem(at: dossier)
+        ajouts.ouvrir(compte: 1)
+        #expect(ajouts.vide)
+        await ajouts.envoyer(client)
+        #expect(reseau.creations == 0)
+        #expect(throws: ErreurSurvol.self) { try AjoutsDeTaches(dossier: dossier).ajouter(pain()) }
+    }
+
+    /// Leur dossier est celui des brouillons : un fichier d'une autre forme s'ignore.
+    @Test func lesFichiersDesAutresSIgnorent() throws {
+        try ouvrir().ajouter(pain())
+        try Data(#"{"compte":1,"note":4}"#.utf8).write(to: dossier.appendingPathComponent("note-4.json"))
+        #expect(ouvrir().entrees.count == 1)
+    }
+}

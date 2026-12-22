@@ -6,25 +6,22 @@ import SwiftUI
 struct FeuilleNouvelleTache: View {
     let modele: ModeleTaches
     let espaces: EspaceActif
-    /// Faux quand la liste est dessous et montre la suite ; vrai quand le modèle part avec la feuille (`ActionSysteme`).
-    private let attendre: Bool
 
     @State private var titre = ""
     @State private var echeance = Echeance(jour: Paris.jour(Date()))
     @State private var priorite = PrioriteTache.normal
     @State private var espace: String
     @State private var ajoutees = 0
-    @State private var envoi = false
+    @State private var refusee = false
     @FocusState private var saisie: Bool
     @Environment(\.dismiss) private var fermer
 
     /// `TASK_MAX_CHARS` du serveur.
     private static let maximum = 200
 
-    init(modele: ModeleTaches, espaces: EspaceActif, attendre: Bool = true) {
+    init(modele: ModeleTaches, espaces: EspaceActif) {
         self.modele = modele
         self.espaces = espaces
-        self.attendre = attendre
         _espace = State(initialValue: espaces.slug)
     }
 
@@ -54,20 +51,19 @@ struct FeuilleNouvelleTache: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { quitter() }.tint(Jeton.texte).disabled(envoi)
+                    Button(role: .close) { fermer() }.tint(Jeton.texte)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Ajouter") {
-                        ajouter()
-                        quitter()
+                        if ajouter() { fermer() }
                     }
-                    .disabled(!pret || envoi)
+                    .disabled(!pret)
                 }
             }
         }
         .presentationDetents([.medium, .large])
         // Un texte tapé ne part pas d'un geste de travers.
-        .interactiveDismissDisabled(envoi || !propre.isEmpty || (attendre && ajoutees > 0))
+        .interactiveDismissDisabled(!propre.isEmpty)
         .onAppear { saisie = true }
     }
 
@@ -76,14 +72,8 @@ struct FeuilleNouvelleTache: View {
     private var suite: some View {
         if propre.count > Self.maximum {
             Text("\(Self.maximum) caractères au plus.").foregroundStyle(Jeton.danger)
-        } else if let premiere = modele.nonAjoutees.first {
-            VStack(alignment: .leading) {
-                Text(modele.nonAjoutees.count == 1 ? "« \(premiere.title) » n’est pas ajoutée." : "\(modele.nonAjoutees.count) tâches ne sont pas ajoutées.")
-                    .foregroundStyle(Jeton.danger)
-                Button("Réessayer") { modele.reessayerLesAjouts() }
-                    .font(.footnote.weight(.semibold))
-                    .frame(minHeight: 44)
-            }
+        } else if refusee {
+            Text("Elle n’a pas pu être gardée sur ton iPhone. Réessaie dans un instant.").foregroundStyle(Jeton.danger)
         } else if ajoutees > 0 {
             Text(ajoutees == 1 ? "1 tâche ajoutée" : "\(ajoutees) tâches ajoutées").contentTransition(.numericText())
         }
@@ -97,30 +87,19 @@ struct FeuilleNouvelleTache: View {
         guard saisi.contains(where: \.isNewline) else { return }
         let valide = saisi.last?.isNewline == true
         titre = saisi.split(whereSeparator: \.isNewline).joined(separator: " ")
-        guard valide, !envoi else { return }
-        if propre.isEmpty { quitter() } else { ajouter() }
+        guard valide else { return }
+        if propre.isEmpty { fermer() } else { ajouter() }
     }
 
-    private func ajouter() {
-        guard pret else { return }
-        modele.ajouter(NouvelleTache(title: propre, space: espace, due_date: echeance.jour, due_time: echeance.heure, priority: priorite))
+    @discardableResult
+    private func ajouter() -> Bool {
+        guard pret else { return false }
+        let nouvelle = NouvelleTache(title: propre, space: espace, due_date: echeance.jour, due_time: echeance.heure, priority: priorite)
+        refusee = !modele.ajouter(nouvelle)
+        guard !refusee else { return false }
         AccessibilityNotification.Announcement("« \(propre) » ajoutée").post()
         titre = ""
         withAnimation { ajoutees += 1 }
-    }
-
-    private func quitter() {
-        guard attendre, ajoutees > 0 else {
-            fermer()
-            return
-        }
-        // Un échec déjà lu n'empêche plus de fermer.
-        let connues = modele.nonAjoutees.count
-        envoi = true
-        Task {
-            await modele.finirLesEcritures()
-            envoi = false
-            if modele.nonAjoutees.count <= connues { fermer() }
-        }
+        return true
     }
 }

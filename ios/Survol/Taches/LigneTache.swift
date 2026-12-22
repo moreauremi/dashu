@@ -34,6 +34,15 @@ struct LigneTache: View {
         }
     }
 
+    /// Le serveur ne l'a pas encore (`AjoutsDeTaches`).
+    private var attente: (texte: String, symbole: String)? {
+        switch AjoutsDeTaches.deLApp.marque(tache.id) {
+        case .enAttente: ("en attente", "icloud.and.arrow.up")
+        case .aReessayer: ("à réessayer", "exclamationmark.arrow.circlepath")
+        case nil: nil
+        }
+    }
+
     private var enRetard: Bool { !tache.done && tache.due_date.map { $0 < aujourdhui } == true }
 
     private var echeance: String? {
@@ -50,8 +59,9 @@ struct LigneTache: View {
 
     @ViewBuilder
     private var puces: some View {
-        if echeance != nil || sousTaches != nil || espace != nil || tache.priority != .normal || !repetition.isEmpty {
+        if attente != nil || echeance != nil || sousTaches != nil || espace != nil || tache.priority != .normal || !repetition.isEmpty {
             ALaLigne(espacement: 6) {
+                if let attente { Puce(texte: attente.texte, symbole: attente.symbole) }
                 if let echeance {
                     Puce(texte: echeance, symbole: "clock", couleur: enRetard ? Jeton.danger : Jeton.texte2)
                 }
@@ -79,6 +89,7 @@ struct LigneTache: View {
         if !repetition.isEmpty { morceaux.append("se répète \(repetition)") }
         if let espace { morceaux.append("espace \(espace.name)") }
         morceaux.append(tache.status.titre.lowercased())
+        if let attente { morceaux.append(attente.texte) }
         return morceaux.joined(separator: ", ")
     }
 }

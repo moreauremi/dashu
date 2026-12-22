@@ -4,9 +4,11 @@ import SwiftUI
 
 extension ReponsesEnAttente {
     /// À part en mode d'essai, comme les brouillons.
-    static let deLApp = ReponsesEnAttente(
-        dossier: (ModeEssai.actif ? URL.temporaryDirectory : URL.applicationSupportDirectory).appending(path: "reponses")
-    )
+    static var deLApp: ReponsesEnAttente {
+        ReponsesEnAttente(
+            dossier: (ModeEssai.actif ? URL.temporaryDirectory : URL.applicationSupportDirectory).appending(path: "reponses")
+        )
+    }
 }
 
 /// Les paquets et la séance du jour. Les paquets et les fiches se modifient en ligne ; les réponses d'une séance se

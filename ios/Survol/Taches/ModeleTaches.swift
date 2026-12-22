@@ -17,7 +17,8 @@ final class ModeleTaches {
         var id: SectionTaches { section }
     }
 
-    private(set) var taches: [Tache] = []
+    /// La dernière liste du serveur, avec les gestes en cours.
+    private var duServeur: [Tache] = []
     private(set) var chargement = Chargement.premier
     private(set) var horsLigne = false
     var avis: Avis?
@@ -25,17 +26,20 @@ final class ModeleTaches {
     private(set) var terminees = 0
     /// Une tâche qu'on vient de cocher reste un instant à sa place, cochée, avant de partir.
     private var restantes: [Int: StatutTache] = [:]
-    /// Le serveur ne les a pas : elles attendent « Réessayer », leur texte n'est pas perdu.
-    private(set) var nonAjoutees: [NouvelleTache] = []
+    /// Combien de tâches ce modèle a ajoutées.
+    private(set) var ajoutees = 0
+    /// Arrivées par `ajouts`, mais que la liste du serveur contient déjà, ou supprimées depuis.
+    private var arriveesPassees: Set<Int> = []
 
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
+    @ObservationIgnored private let ajouts = AjoutsDeTaches.deLApp
     @ObservationIgnored private var recue = Date.distantPast
     /// Les écritures partent une par une, dans l'ordre des gestes.
     @ObservationIgnored private var file: Task<Void, Never>?
     @ObservationIgnored private var enCours: [Int: Int] = [:]
     @ObservationIgnored private var sortie: Task<Void, Never>?
-    /// Le dernier numéro provisoire, toujours négatif.
+    /// Le dernier numéro provisoire d'une sous-tâche, toujours négatif.
     @ObservationIgnored private var provisoire = 0
     @ObservationIgnored private var ecritures = 0
     /// Compte les écritures depuis le début : une liste demandée avant l'une d'elles est périmée.
@@ -48,7 +52,30 @@ final class ModeleTaches {
 
     // MARK: Lire
 
-    func tache(_ id: Int) -> Tache? { taches.first { $0.id == id } }
+    /// Celles du serveur, et celles qu'il n'a pas encore.
+    var taches: [Tache] {
+        if ajouts.entrees.isEmpty, ajouts.arrivees.isEmpty { return duServeur }
+        let connues = Set(duServeur.map(\.id)).union(arriveesPassees)
+        let crees = ajouts.numerosCrees
+        return duServeur.filter { !crees.contains($0.id) }
+            + ajouts.arrivees.map(\.tache).filter { !connues.contains($0.id) }
+            + ajouts.entrees.map(\.tache)
+    }
+
+    /// Une fiche ouverte pendant l'envoi garde son numéro provisoire : `numeros` donne le vrai.
+    func tache(_ id: Int) -> Tache? {
+        let id = vrai(id)
+        return taches.first { $0.id == id }
+    }
+
+    private func vrai(_ id: Int) -> Int { ajouts.numeros[id] ?? id }
+
+    /// Avant d'écrire sur une tâche arrivée depuis la dernière lecture : elle rejoint la liste.
+    private func accueillir(_ id: Int) {
+        guard !duServeur.contains(where: { $0.id == id }), !arriveesPassees.contains(id),
+              let arrivee = ajouts.arrivees.first(where: { $0.tache.id == id }) else { return }
+        duServeur.append(arrivee.tache)
+    }
 
     func nombre(_ statut: StatutTache) -> Int {
         taches.count { $0.status == statut && espaces.montre($0.space) }
@@ -80,12 +107,15 @@ final class ModeleTaches {
     func montrerLaCopie() {
         guard chargement == .premier, let lu: Lu<[Tache]> = session.client.enCache("/tasks", ["status": "all"]) else { return }
         recue = lu.date
-        taches = lu.valeur
+        duServeur = lu.valeur
         chargement = .pret
+        ouvrirLesAjouts()
     }
 
     func charger() async {
         let depart = version
+        let debut = Date()
+        ouvrirLesAjouts()
         do {
             let flux: AsyncThrowingStream<Lu<[Tache]>, Error> = session.client.lire("/tasks", ["status": "all"])
             for try await lu in flux {
@@ -94,11 +124,14 @@ final class ModeleTaches {
                 guard version == depart, ecritures == 0, lu.date > recue else { continue }
                 recue = lu.date
                 withAnimation(chargement == .pret ? .default : nil) {
-                    taches = lu.valeur
+                    duServeur = lu.valeur
                     chargement = .pret
+                    // Une liste demandée après leur arrivée les a, ou elles ont été supprimées ailleurs.
+                    if lu.date >= debut { arriveesPassees.formUnion(ajouts.arrivees.filter { $0.date < debut }.map(\.tache.id)) }
                 }
             }
-            if avis == nil { montrerLesNonAjoutees() }
+            // À part : tirer pour actualiser n'attend pas ces envois.
+            Task { await envoyerLesAjouts() }
         } catch is CancellationError {
             return
         } catch {
@@ -115,7 +148,8 @@ final class ModeleTaches {
     // MARK: Déplacer, cocher
 
     func deplacer(_ id: Int, vers statut: StatutTache) {
-        guard id > 0, let avant = tache(id), avant.status != statut else { return }
+        guard let avant = tache(id), avant.status != statut else { return }
+        let id = avant.id
         if statut == .done { retenir(id, dans: avant.status) }
         modifier(id, ModifTache(status: statut)) {
             $0.status = statut
@@ -132,7 +166,7 @@ final class ModeleTaches {
 
     /// Cocher termine ; décocher remet à faire.
     func basculer(_ id: Int) {
-        guard id > 0, let tache = tache(id) else { return }
+        guard let tache = tache(id) else { return }
         // Seulement la case : un balayage a déjà le retour d'iOS.
         if !tache.done { terminees += 1 }
         deplacer(id, vers: tache.done ? .todo : .done)
@@ -153,6 +187,12 @@ final class ModeleTaches {
 
     /// `localement` fait sur la copie de l'app ce que `modif` demande au serveur.
     func modifier(_ id: Int, _ modif: ModifTache, _ localement: @escaping Changement) {
+        let id = vrai(id)
+        if id < 0 {
+            withAnimation { ajouts.modifier(id, localement) }
+            Task { await envoyerLesAjouts() }
+            return
+        }
         let client = session.client
         ecrire(id, localement, appel: { try await client.ecrire(.patch, "/tasks/\(id)", modif) })
     }
@@ -195,68 +235,73 @@ final class ModeleTaches {
 
     // MARK: Créer, supprimer
 
-    /// La tâche se montre tout de suite. La valeur rendue finit quand le serveur a répondu ; un échec la range dans
-    /// `nonAjoutees`.
-    @discardableResult
-    func ajouter(_ nouvelle: NouvelleTache) -> Task<Void, Never> {
-        provisoire -= 1
-        let id = provisoire
-        version += 1
-        ecritures += 1
-        withAnimation { taches.append(Tache(locale: id, nouvelle)) }
-        let client = session.client
-        let precedente = file
-        let envoi = Task {
-            await precedente?.value
-            do {
-                var creee: Tache = try await client.ecrire(.post, "/tasks", nouvelle)
-                creee.due_date = nouvelle.due_date
-                ecritures -= 1
-                // Même place, même texte : seul le numéro change.
-                if let i = taches.firstIndex(where: { $0.id == id }) { taches[i] = creee }
-                // Sans jour, le serveur met aujourd'hui : « sans échéance » se dit après.
-                if nouvelle.due_date == nil { modifier(creee.id, ModifTache(due_date: .nul)) { $0.due_date = nil } }
-            } catch {
-                ecritures -= 1
-                session.noter(error)
-                withAnimation { taches.removeAll { $0.id == id } }
-                nonAjoutees.append(nouvelle)
-                montrerLesNonAjoutees((error as? ErreurSurvol) ?? .illisible)
-            }
-            if ecritures == 0 { await charger() }
+    /// Gardée sur l'iPhone, puis montrée, puis envoyée. Faux si elle n'a pas pu être gardée : la feuille le dit et garde le texte.
+    func ajouter(_ nouvelle: NouvelleTache) -> Bool {
+        ouvrirLesAjouts()
+        do {
+            try withAnimation { try ajouts.ajouter(nouvelle) }
+        } catch { return false }
+        ajoutees += 1
+        Task { await envoyerLesAjouts() }
+        return true
+    }
+
+    private func ouvrirLesAjouts() {
+        if let compte = espaces.moi?.id { ajouts.ouvrir(compte: compte) }
+    }
+
+    /// Aussi au retour du réseau, sans ouvrir Tâches (`RacineView`).
+    static func envoyerLesAjouts(_ session: Session, _ espaces: EspaceActif) async {
+        guard let compte = espaces.moi?.id else { return }
+        AjoutsDeTaches.deLApp.ouvrir(compte: compte)
+        if let erreur = await AjoutsDeTaches.deLApp.envoyer(session.client) { session.noter(erreur) }
+    }
+
+    private func envoyerLesAjouts() async {
+        let erreur = await ajouts.envoyer(session.client)
+        if let erreur { session.noter(erreur) }
+        if avis == nil || erreur != nil { direLesBloquees(erreur) }
+    }
+
+    func reessayer(_ id: Int? = nil) {
+        ajouts.reessayer(id)
+        Task { await envoyerLesAjouts() }
+    }
+
+    /// Celles qui attendent le réseau portent leur marque dans la liste ; celles-ci demandent un choix.
+    private func direLesBloquees(_ erreur: ErreurSurvol?) {
+        guard let premiere = ajouts.bloquees.first else { return }
+        let texte = if ajouts.bloquees.count > 1 {
+            "\(ajouts.bloquees.count) tâches ne sont peut-être pas arrivées. Regarde ta liste avant de réessayer."
+        } else if premiere.etat == .refusee {
+            "« \(premiere.tache.title) » n’est pas ajoutée. \(erreur?.phrase ?? "")"
+        } else {
+            "« \(premiere.tache.title) » est peut-être déjà ajoutée. Regarde ta liste avant de réessayer."
         }
-        file = envoi
-        return envoi
+        avis = Avis(texte: texte, sorte: .echec, action: Avis.Action(titre: "Réessayer") { [weak self] in self?.reessayer() })
     }
-
-    func reessayerLesAjouts() {
-        let aRefaire = nonAjoutees
-        nonAjoutees = []
-        for nouvelle in aRefaire { ajouter(nouvelle) }
-    }
-
-    private func montrerLesNonAjoutees(_ erreur: ErreurSurvol = .horsLigne) {
-        guard let premiere = nonAjoutees.first else { return }
-        let quoi = nonAjoutees.count == 1 ? "« \(premiere.title) » n’est pas ajoutée." : "\(nonAjoutees.count) tâches ne sont pas ajoutées."
-        avis = Avis(texte: "\(quoi) \(erreur.phrase)", sorte: .echec, action: Avis.Action(titre: "Réessayer") { [weak self] in
-            self?.reessayerLesAjouts()
-        })
-    }
-
-    /// Tout ce qui est parti a eu sa réponse.
-    func finirLesEcritures() async { await file?.value }
 
     func supprimer(_ id: Int) {
-        guard id > 0, let i = taches.firstIndex(where: { $0.id == id }) else { return }
-        let retiree = taches[i]
-        withAnimation { _ = taches.remove(at: i) }
+        let id = vrai(id)
         let client = session.client
+        if id < 0 {
+            guard let numero = withAnimation({ ajouts.supprimer(id) }) else { return }
+            Task { do { try await client.supprimer("/tasks/\(numero)") } catch { session.noter(error) } }
+            return
+        }
+        accueillir(id)
+        guard let i = duServeur.firstIndex(where: { $0.id == id }) else { return }
+        let retiree = duServeur[i]
+        withAnimation {
+            _ = duServeur.remove(at: i)
+            arriveesPassees.insert(id)
+        }
         envoyer(id, appel: {
             try await client.supprimer("/tasks/\(id)")
             return nil
         }, echec: { [weak self] in
             guard let self else { return }
-            self.taches.insert(retiree, at: min(i, self.taches.count))
+            self.duServeur.insert(retiree, at: min(i, self.duServeur.count))
         }, reessayer: { [weak self] in
             self?.supprimer(id)
         })
@@ -269,11 +314,12 @@ final class ModeleTaches {
         _ localement: @escaping Changement,
         appel: @escaping @Sendable () async throws -> Tache?
     ) {
-        guard id > 0, let i = taches.firstIndex(where: { $0.id == id }) else { return }
-        let avant = taches[i]
+        accueillir(id)
+        guard let i = duServeur.firstIndex(where: { $0.id == id }) else { return }
+        let avant = duServeur[i]
         var apres = avant
         localement(&apres)
-        withAnimation { taches[i] = apres }
+        withAnimation { duServeur[i] = apres }
         envoyer(id, appel: appel, echec: { [weak self] in
             self?.remplacer(avant)
         }, reessayer: { [weak self] in
@@ -321,8 +367,8 @@ final class ModeleTaches {
     }
 
     private func remplacer(_ tache: Tache) {
-        guard let i = taches.firstIndex(where: { $0.id == tache.id }) else { return }
-        taches[i] = tache
+        guard let i = duServeur.firstIndex(where: { $0.id == tache.id }) else { return }
+        duServeur[i] = tache
     }
 
     private func montrer(_ erreur: ErreurSurvol, reessayer: @escaping @MainActor () -> Void) {
@@ -363,4 +409,9 @@ extension PrioriteTache {
         case .high: "Haute"
         }
     }
+}
+
+extension AjoutsDeTaches {
+    /// Avec les brouillons : « Se déconnecter » efface leur dossier.
+    static let deLApp = AjoutsDeTaches(dossier: Brouillons.deLApp.dossier)
 }

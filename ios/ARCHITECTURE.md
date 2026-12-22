@@ -194,6 +194,7 @@ Cadre principal et origine vérifiés ; types et tailles bornés (1 Mio) ; messa
 - **Hors ligne en v1, en lecture** : tâches, 100 notes récentes (textes chargés en Wi-Fi), agenda du mois et du suivant, listes de fichiers.
 - **Écriture en v1** : en ligne. L'écran change tout de suite, et revient en arrière avec un message si le serveur refuse.
 - **Réponses d'une séance de révision** : gardées dans `reponses/`, un fichier par fiche (numéro de fiche, `seen_at`, su ou non ; jamais le texte), envoyées aussitôt ou au retour du réseau, au plus une fois par `seen_at`. Effacées à la déconnexion voulue seulement.
+- **Tâches ajoutées sans réseau** (`AjoutsDeTaches`) : gardées dans le dossier des brouillons, un fichier `tache-<compte>-<n>` par tâche, visibles et modifiables. Partent seules seulement si le serveur ne les a sûrement pas reçues (`ClientAPI.creer`) ; une réponse perdue attend « Réessayer », tant que `POST /tasks` n'a pas de clé d'envoi. Sous-tâches : une fois arrivées.
 - **Minuteur** : la notification de fin est locale (`Systeme`), posée à la réponse du serveur ; l'app décompte sans réseau (`Compteur`). Pas d'activité en direct.
 - **Plus tard** : une file d'écritures dans un fichier, rejouée dans l'ordre. Tâches et événements : un `PATCH` n'envoie que les champs changés, le dernier gagne. Notes : `revision` et copie. Avant cette file, `POST` devra accepter une clé d'unicité.
 

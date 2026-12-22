@@ -74,6 +74,22 @@ public struct NouvelleTache: Encodable, Sendable {
     }
 }
 
+extension NouvelleTache {
+    /// Ce qu'un `POST` sait dire d'une tâche ; le reste (`status`, sans échéance) suit par `ModifTache(complete:)`.
+    init(_ t: Tache) {
+        self.init(title: t.title, space: t.space, due_date: t.due_date, due_time: t.due_time, priority: t.priority, note: t.note, repeat: t.repeat)
+    }
+}
+
+extension ModifTache {
+    /// Tous les champs : le refaire donne le même résultat.
+    init(complete t: Tache) {
+        self.init(title: t.title, status: t.status, due_date: t.due_date.map { .valeur($0) } ?? .nul,
+                  due_time: t.due_date == nil ? nil : t.due_time?.description ?? "", priority: t.priority, note: t.note,
+                  repeat: t.repeat ?? "", space: t.space)
+    }
+}
+
 extension Tache {
     /// La tâche telle qu'elle se montre avant la réponse du serveur : un numéro négatif, jamais envoyé.
     public init(locale id: Int, _ nouvelle: NouvelleTache) {

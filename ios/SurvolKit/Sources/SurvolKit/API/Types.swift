@@ -67,6 +67,9 @@ public enum ErreurSurvol: Error, Equatable {
     case illisible
 }
 
+/// La demande est partie et la réponse n'est pas venue (`ClientAPI.creer`).
+public struct EnvoiIncertain: Error {}
+
 /// Corps vide : `{}`.
 public struct Vide: Codable, Sendable { public init() {} }
 

@@ -347,6 +347,43 @@ public actor ClientAPI {
         throw ErreurSurvol.illisible // inatteignable : la 2e tentative rend ou lève
     }
 
+    /// Crée un élément que le serveur ne sait pas reconnaître s'il le reçoit deux fois. `ErreurSurvol` : il ne l'a pas créé,
+    /// c'est sûr. `EnvoiIncertain` : il l'a peut-être ; à ne renvoyer que si la personne le demande.
+    public func creer<C: Encodable & Sendable, T: Decodable & Sendable>(_ chemin: String, _ corps: C) async throws -> T {
+        guard let octets = try? JSONEncoder().encode(corps) else { throw ErreurSurvol.illisible }
+        let depart = generation
+        var jeton = try await jetonValide()
+        for tentative in 0..<2 {
+            guard depart == generation else { throw CancellationError() }
+            let requete = try preparer("POST", chemin, [:], octets, "application/json", jeton, 20)
+            let recus: Data, rep: HTTPURLResponse
+            do {
+                (recus, rep) = try await transport.envoyer(requete)
+            } catch let erreur as URLError where Self.jamaisPartie.contains(erreur.code) {
+                throw ErreurSurvol.horsLigne
+            } catch {
+                throw EnvoiIncertain()
+            }
+            switch rep.statusCode {
+            case 401 where tentative == 0:
+                jeton = try await renouveler(echoue: jeton)
+            case 200..<300:
+                if depart == generation { noterContact() }
+                guard let valeur = try? JSONDecoder().decode(T.self, from: recus) else { throw EnvoiIncertain() }
+                return valeur
+            // 503 : la porte de l'app est fermée, avant toute écriture. Les autres 5xx peuvent cacher une réponse perdue.
+            case 500...502, 504...: throw EnvoiIncertain()
+            default: throw Self.erreur(rep.statusCode, recus)
+            }
+        }
+        throw ErreurSurvol.illisible // inatteignable : la 2e tentative rend ou lève
+    }
+
+    /// La connexion ne s'est pas ouverte : le serveur n'a rien reçu.
+    private static let jamaisPartie: Set<URLError.Code> = [
+        .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+    ]
+
     /// Seul endroit qui prépare une requête avec le jeton : c'est ici que les requêtes signées (J7) s'ajouteront.
     private func preparer(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?, _ type: String,
                           _ jeton: String, _ delai: TimeInterval) throws -> URLRequest {

@@ -43,11 +43,11 @@ struct EcranTaches: View {
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
         .sheet(isPresented: $ajout) {
-            FeuilleNouvelleTache(modele: modele, espaces: espaces, attendre: false)
+            FeuilleNouvelleTache(modele: modele, espaces: espaces)
                 .navigationTransition(.zoom(sourceID: "ajout", in: espaceDeNoms))
         }
         .confirmerSuppression($aSupprimer) { tache in
-            if ouverte == tache.id { ouverte = nil }
+            if let choisie = ouverte, modele.tache(choisie)?.id == tache.id { ouverte = nil }
             modele.supprimer(tache.id)
         }
         .onAppear { modele.montrerLaCopie() }
@@ -112,7 +112,6 @@ struct EcranTaches: View {
             .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }
             // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
             .listRowBackground(largeur == .regular && ouverte == tache.id ? Color.accentColor.opacity(0.15) : nil)
-            .selectionDisabled(tache.id < 0)
             .contextMenu {
                 MenuTache(tache: tache, modele: modele, lectureSeule: espaces.lectureSeule) {
                     ouverte = tache.id
