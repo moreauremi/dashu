@@ -1,7 +1,7 @@
 //! Signaler, bloquer, suspendre (src/signalements.rs, migration 0064 ; SPEC,
 //! « Signaler et bloquer »).
 
-use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, note_id, token};
+use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, between, note_id, token};
 use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -443,6 +443,11 @@ async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
     }
     let fragment = suspendu.get_fragment("/widgets/shares").await;
     assert_eq!(fragment.header("hx-redirect"), "/suspendu");
+    // Comme dans un navigateur : le jeton vient de la page de suppression, la
+    // seule page de l'application qu'ouvre un compte suspendu avec l'export.
+    // Sans jeton, ces POST seraient refusés (403) avant d'atteindre `Ctx`.
+    let page = suspendu.get("/settings/donnees/supprimer").await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     for (chemin, form) in [
         ("/notes".to_string(), vec![]),
         (
@@ -713,8 +718,15 @@ async fn un_compte_suspendu_se_supprime_sans_effacer_le_signalement() {
     let mut bob = app.logged_in(BOB).await;
     let page = bob.get("/settings/donnees/supprimer").await;
     assert_eq!(page.status, StatusCode::OK);
-    bob.post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+    // Le formulaire de la page porte son jeton (`_csrf`), sans htmx.
+    let jeton = between(&page.body, "name=\"_csrf\" value=\"", "\"").expect("jeton du formulaire");
+    let envoi = bob
+        .post_without_csrf(
+            "/settings/donnees/supprimer",
+            &[("_csrf", jeton), ("password", PASSWORD)],
+        )
         .await;
+    assert_eq!(envoi.status, StatusCode::SEE_OTHER, "{}", envoi.body);
     let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = ?")
         .bind(BOB)
         .fetch_one(&app.state.db)
