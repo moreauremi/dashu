@@ -31,7 +31,9 @@ struct RacineView: View {
         switch onglet {
         case .taches:
             EcranTaches(session: session, espaces: espaces)
-        case .accueil, .notes, .fichiers, .agenda, .plus:
+        case .agenda:
+            EcranAgenda(session: session, espaces: espaces)
+        case .accueil, .notes, .fichiers, .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }
     }

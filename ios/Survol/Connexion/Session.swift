@@ -55,21 +55,22 @@ final class Session {
         message = nil
         defer { connexionEnCours = false }
 
-        let demande = DemandeConnexion()
         do {
+            // Un secret PKCE et un `etat` neufs à chaque essai.
+            guard let demande = DemandeConnexion(base: serveur, canal: Self.canal) else { throw ErreurSurvol.illisible }
             let retour = try await fenetre.authenticate(
-                using: demande.adresse(serveur: serveur),
-                callback: .customScheme(DemandeConnexion.schema),
+                using: demande.url,
+                callback: .customScheme(DemandeConnexion.schemeRetour),
                 preferredBrowserSession: nil,
                 additionalHeaderFields: [:]
             )
-            try await client.connecter(code: demande.code(dans: retour), verificateur: demande.verificateur)
+            try await client.connecter(code: demande.code(retour: retour), verificateur: demande.pkce.verificateur)
             etat = .connectee
         } catch let erreur as ASWebAuthenticationSessionError where erreur.code == .canceledLogin {
             return
         } catch is CancellationError {
             return
-        } catch is DemandeConnexion.RetourRefuse {
+        } catch is ErreurConnexion {
             message = "La connexion n’a pas pu être vérifiée. Recommence depuis l’app."
         } catch ErreurSurvol.indisponible {
             message = "Survol est momentanément fermé à l’app. Réessaie dans un instant."
@@ -78,6 +79,15 @@ final class Session {
         } catch {
             message = "Impossible d’ouvrir la page de connexion. Vérifie ta connexion, puis réessaie."
         }
+    }
+
+    /// Le serveur choisit les moyens de connexion montrés selon le canal.
+    private static var canal: Canal {
+        #if DEBUG
+        .essai
+        #else
+        .store
+        #endif
     }
 
     // MARK: Se déconnecter
