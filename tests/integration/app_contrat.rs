@@ -599,14 +599,13 @@ fn ecarts(route: &str, essai: &Value, serveur: &Value) -> Vec<String> {
     chemins
         .into_iter()
         .filter(|c| !SANS_COMPARAISON.contains(&(route, c.as_str())))
-        .filter_map(|c| {
-            (a.get(c) != b.get(c)).then(|| {
-                format!(
-                    "{route} {c} : essai {:?}, serveur {:?}",
-                    a.get(c).map(|t| t.iter().collect::<Vec<_>>()),
-                    b.get(c).map(|t| t.iter().collect::<Vec<_>>())
-                )
-            })
+        .filter(|c| a.get(*c) != b.get(*c))
+        .map(|c| {
+            format!(
+                "{route} {c} : essai {:?}, serveur {:?}",
+                a.get(c).map(|t| t.iter().collect::<Vec<_>>()),
+                b.get(c).map(|t| t.iter().collect::<Vec<_>>())
+            )
         })
         .collect()
 }

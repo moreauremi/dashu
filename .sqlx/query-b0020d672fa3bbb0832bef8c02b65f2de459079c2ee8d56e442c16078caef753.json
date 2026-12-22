@@ -63,7 +63,7 @@
       "Right": 4
     },
     "nullable": [
-      false,
+      true,
       false,
       false,
       false,
