@@ -33,11 +33,6 @@ struct Trousseau: Coffre {
         guard code == errSecSuccess else { throw Erreur(code: code) }
     }
 
-    /// Le trousseau survit à la suppression de l'app : on le vide au premier lancement après une installation.
-    func vider() {
-        for e in [Entree.renouvellement, .aRevoquer] { try? ecrire(nil, e) }
-    }
-
     static func element(_ e: Entree) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
