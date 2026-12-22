@@ -36,8 +36,9 @@ struct RacineView: View {
                 .badge(nonLus(onglet))
             }
         }
-        // L'agenda garde sa rangée « Aujourd'hui, + » : la barre n'y bouge pas (DESIGN.md § 2.1).
-        .tabBarMinimizeBehavior(barre.selection == .agenda ? .never : .onScrollDown)
+        // L'agenda garde sa rangée « Aujourd'hui, + » : la barre n'y bouge pas (DESIGN.md § 2.1). Dans Plus non plus : une page
+        // courte ne défile pas, et rien n'y ferait revenir la barre réduite.
+        .tabBarMinimizeBehavior([.agenda, .plus].contains(barre.selection) ? .never : .onScrollDown)
         .preferredColorScheme(reglages.apparence.schema)
         .messagesEnDirect(messages)
         // Une seule fois : la pastille de l'espace existe dans chaque onglet.
