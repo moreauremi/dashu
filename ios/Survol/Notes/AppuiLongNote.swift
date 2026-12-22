@@ -43,7 +43,7 @@ struct ApercuNote: View {
             defilement: .constant(0)
         )
         .frame(width: 320, height: 380)
-        .background(Jeton.fond)
+        .background(Jeton.carte)
         .task {
             let flux: AsyncThrowingStream<Lu<Note>, Error> = client.lire("/notes/\(note.id)", [:])
             // La première réponse suffit : la copie de l'iPhone, sinon le serveur.

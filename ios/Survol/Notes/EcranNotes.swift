@@ -160,7 +160,7 @@ struct EcranNotes: View {
                 } description: {
                     Text(erreur)
                 } actions: {
-                    Button("Réessayer") { Task { await modele.charger() } }
+                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
                 }
             } else if modele.attend {
                 AttenteDiscrete()

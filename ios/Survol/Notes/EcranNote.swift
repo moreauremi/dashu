@@ -23,7 +23,8 @@ struct EcranNote: View {
             if !note.enDirect { lecture.transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.12), value: note.enDirect)
-        .background(Jeton.fond)
+        // Jusque sous le clavier : ses coins arrondis laissent voir ce qu'il y a derrière.
+        .background { Jeton.fond.ignoresSafeArea() }
         .safeAreaInset(edge: .top) { bandeau }
         .safeAreaInset(edge: .bottom) { if note.ecriture { BarreFormat(editeur: note.editeur, photos: note.photos) } }
         .navigationBarTitleDisplayMode(.inline)
@@ -60,7 +61,7 @@ struct EcranNote: View {
             } description: {
                 Text(erreur)
             } actions: {
-                Button("Réessayer") { Task { await note.charger() } }
+                Button("Réessayer") { Task { await note.charger() } }.buttonStyle(.plein)
             }
         } else {
             LectureNote(titre: note.titre, blocs: note.blocs, ouvrirLien: { note.ouvrir($0) }, defilement: $note.defilement, images: note.images)
