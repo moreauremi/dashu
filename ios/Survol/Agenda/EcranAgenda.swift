@@ -31,22 +31,26 @@ struct EcranAgenda: View {
 
     var body: some View {
         NavigationSplitView(preferredCompactColumn: $colonne) {
-            VueMois(modele: modele, espaces: espaces) { jour in
-                modele.allerA(jour)
-                colonne = .detail
+            VStack(spacing: 0) {
+                VueMois(modele: modele, espaces: espaces) { jour in
+                    modele.allerA(jour)
+                    colonne = .detail
+                }
+                if largeur == .compact { rangeeDuBas }
             }
             .navigationTitle("\(modele.mois.nomDuMois.capitalized) \(String(modele.mois.annee))")
             .navigationBarTitleDisplayMode(.inline)
             .choixEspace(espaces)
             .toolbar(removing: .sidebarToggle)
-            .overlay(alignment: .bottom) { if largeur == .compact { rangeeDuBas } }
         } detail: {
-            VueJour(modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms) { feuille = .detail($0) }
+            VStack(spacing: 0) {
+                VueJour(modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms) { feuille = .detail($0) }
+                rangeeDuBas.overlay(alignment: .top) { fondu }
+            }
                 .navigationTitle(modele.jour.jourEtMois)
                 .navigationSubtitle("\(modele.jour.nomDuJour) · semaine \(modele.jour.semaine)")
                 .navigationBarTitleDisplayMode(.inline)
                 .choixEspace(espaces)
-                .overlay(alignment: .bottom) { rangeeDuBas }
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
@@ -75,7 +79,7 @@ struct EcranAgenda: View {
                 FormulaireEvenement(modele: modele, espaces: espaces, evenement: nil) { self.feuille = nil }
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button(role: .close) { self.feuille = nil }
+                            Button(role: .close) { self.feuille = nil }.tint(Jeton.texte)
                         }
                     }
             }
@@ -84,6 +88,7 @@ struct EcranAgenda: View {
         }
     }
 
+    /// Sous la journée, jamais dessus : aucun horaire ne passe derrière.
     private var rangeeDuBas: some View {
         GlassEffectContainer {
             HStack {
@@ -102,6 +107,15 @@ struct EcranAgenda: View {
             }
         }
         .padding(.horizontal)
+        .padding(.top, 8)
         .padding(.bottom, modele.avis == nil ? 12 : 76)
+        .background(Jeton.fond)
+    }
+
+    private var fondu: some View {
+        LinearGradient(colors: [Jeton.fond.opacity(0), Jeton.fond], startPoint: .top, endPoint: .bottom)
+            .frame(height: 24)
+            .offset(y: -24)
+            .allowsHitTesting(false)
     }
 }
