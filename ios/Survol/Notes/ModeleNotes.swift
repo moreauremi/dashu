@@ -24,7 +24,7 @@ final class ModeleNotes {
     /// Compte les gestes : une lecture partie avant l'un d'eux ne le défait pas.
     @ObservationIgnored private var gestes = 0
     /// Une suppression en route : la ligne disparaît tout de suite, et revient si le serveur refuse.
-    private var supprimee: Int?
+    private var supprimees: Set<Int> = []
     private(set) var ouverte: ModeleNote?
 
     /// Une note a pu changer (fermée, supprimée, restaurée) : l'écran qui l'a ouverte relit sa propre liste.
@@ -42,7 +42,7 @@ final class ModeleNotes {
 
     var epinglees: [ResumeNote] { visibles.filter(\.pinned) }
     var autres: [ResumeNote] { visibles.filter { !$0.pinned } }
-    private var visibles: [ResumeNote] { notes.filter { espaces.montre($0.space) && $0.id != supprimee } }
+    private var visibles: [ResumeNote] { notes.filter { espaces.montre($0.space) && !supprimees.contains($0.id) } }
 
     private var mots: [String] { Recherche.mots(recherche) }
     /// Le serveur n'a pas encore répondu à ce qui est tapé.
@@ -247,7 +247,7 @@ final class ModeleNotes {
     }
 
     func supprimer(_ id: Int) async {
-        withAnimation(.snappy) { supprimee = id }
+        withAnimation(.snappy) { _ = supprimees.insert(id) }
         if let ancienne = ouverte, ancienne.id == id {
             ouverte = nil
             await ancienne.fermer()
@@ -260,7 +260,7 @@ final class ModeleNotes {
                 Task { await self?.restaurer(id) }
             })
         } catch { dire(error) }
-        withAnimation(.snappy) { supprimee = nil }
+        withAnimation(.snappy) { _ = supprimees.remove(id) }
         await change()
     }
 
