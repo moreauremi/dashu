@@ -5,7 +5,7 @@ import SwiftUI
 struct EcranCompte: View {
     let session: Session
     let espaces: EspaceActif
-    let photo: UIImage?
+    let reglages: ModeleReglages
 
     /// « 0.1.0 (1) » : la version et le numéro de construction de l'app.
     static var version: String {
@@ -20,6 +20,9 @@ struct EcranCompte: View {
     var body: some View {
         List {
             Section { identite }
+            SectionsCompte(session: session, espaces: espaces, reglages: reglages) { jpeg in
+                reglages.photoChangee(jpeg)
+            }
             if espaces.lectureSeule {
                 Section {
                     Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
@@ -62,7 +65,7 @@ struct EcranCompte: View {
 
     private var identite: some View {
         HStack(spacing: 12) {
-            PastilleCompte(nom: espaces.moi?.nom ?? "", photo: photo)
+            PastilleCompte(nom: espaces.moi?.nom ?? "", photo: reglages.photo)
             VStack(alignment: .leading) {
                 if let moi = espaces.moi {
                     Text(moi.nom).font(.headline).foregroundStyle(Jeton.texte)

@@ -13,13 +13,15 @@ enum TelechargeurFichiers {
     }()
 
     /// Rend le fichier reçu, dans un emplacement temporaire du système : l'appelant le déplace tout de suite.
-    static func telecharger(_ client: ClientAPI, _ chemin: String) async throws -> URL {
+    static func telecharger(
+        _ client: ClientAPI, _ chemin: String, progression: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> URL {
         var apresRefus = false
         while true {
             let requete = try await client.requeteAuthentifiee(chemin, apresRefus: apresRefus)
             let resultat: (URL, URLResponse)
             do {
-                resultat = try await session.download(for: requete)
+                resultat = try await session.download(for: requete, delegate: Suivi(progression))
             } catch is CancellationError {
                 throw CancellationError()
             } catch let e as URLError where e.code == .cancelled {
@@ -54,7 +56,18 @@ enum TelechargeurFichiers {
     }
 }
 
-private final class SansRedirection: NSObject, URLSessionTaskDelegate {
+/// Suit une tâche. Il refuse aussi les redirections : le délégué d'une tâche passe avant celui de la session.
+private final class Suivi: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let progression: @Sendable (Double) -> Void
+    /// Écrite une fois, à la création de la tâche.
+    private var observation: NSKeyValueObservation?
+
+    init(_ progression: @escaping @Sendable (Double) -> Void) { self.progression = progression }
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        observation = task.progress.observe(\.fractionCompleted) { [progression] suivi, _ in progression(suivi.fractionCompleted) }
+    }
+
     func urlSession(
         _ session: URLSession,
         task: URLSessionTask,

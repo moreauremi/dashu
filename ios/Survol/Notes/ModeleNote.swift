@@ -37,7 +37,8 @@ final class ModeleNote: Identifiable {
     private(set) var attend = false
     var annonce: Annonce?
     /// Bougé seulement par la lecture native ; très haut tant qu'elle n'a pas défilé.
-    var defilement: CGFloat = -.greatestFiniteMagnitude
+    /// Écrit à chaque image du défilement : personne ne doit se redessiner pour lui.
+    @ObservationIgnored var defilement: CGFloat = -.greatestFiniteMagnitude
 
     let editeur: EditeurWeb
     @ObservationIgnored private let session: Session
@@ -106,7 +107,7 @@ final class ModeleNote: Identifiable {
     }
 
     /// Une longue note se découpe hors du fil principal.
-    @concurrent private nonisolated static func decouper(_ markdown: String) async -> [BlocNote] { BlocNote.lire(markdown) }
+    @concurrent nonisolated static func decouper(_ markdown: String) async -> [BlocNote] { BlocNote.lire(markdown) }
 
     // MARK: Écrire
 

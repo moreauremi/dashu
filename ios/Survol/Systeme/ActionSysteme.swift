@@ -5,7 +5,7 @@ import SwiftUI
 /// Ce que l'iPhone demande de l'extérieur de l'app. La valeur est aussi le `UIApplicationShortcutItemType` de `Info.plist`.
 enum ActionSysteme: String, CaseIterable {
     case nouvelleTache, nouvelleNote, prochainCours
-    case agenda, taches
+    case agenda, taches, minuteur
 }
 
 /// L'action en attente : posée par le système, faite dès que la barre d'onglets est là.
@@ -21,7 +21,7 @@ final class Demandes {
     @ObservationIgnored fileprivate var tache: Int?
 
     enum Destination: Equatable {
-        case agenda(Jour), taches
+        case agenda(Jour), taches, minuteur
         case tache(Int)
         /// La note que l'app vient de créer : elle s'ouvre en écriture.
         case note(Note)
@@ -31,6 +31,7 @@ final class Demandes {
             case .agenda: .agenda
             case .taches, .tache: .taches
             case .note: .notes
+            case .minuteur: .minuteur
             }
         }
     }
@@ -134,6 +135,7 @@ private struct ActionsDuSysteme: ViewModifier {
         case .taches:
             montrer(Demandes.partagees.tache.map { .tache($0) } ?? .taches)
             Demandes.partagees.tache = nil
+        case .minuteur: montrer(.minuteur)
         }
     }
 

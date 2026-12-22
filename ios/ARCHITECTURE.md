@@ -108,6 +108,7 @@ Un routeur à part, monté par `nest` sur `/api/app/v1` (les handlers et `module
 | `/tasks` et sous-tâches, `/notes`, `/calendar`, `/calendar/refresh`, `/events` | `/mcp`, Mémoire, 1Life, Portfolio, Journal |
 | `/files` (liste, stockage, contenu, vignette, aperçu, envoi et abandon d'un envoi, modification, suppression), `/folders`, `/trash` (restaurer un `espace` : refusé) | liens de partage, conversions, `/jobs`, sources d'agenda |
 | `GET /spaces`, `GET` et `PATCH /spaces/{slug}` (couleur, nom, icône de ses propres espaces), `GET …/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
+| `/revisions`, `/candidatures`, `/minuteur` : 404 tant que le compte ne les a pas allumés ; `PUT /settings/modules/{id}` | import et export CSV des fiches ; fichiers, relance et entretien d'une candidature ; Mémoire et 1Life, même par l'interrupteur |
 | `/settings`, `/settings/avatar`, `/moi`, `/notes/{id}/editeur` | jetons, connexions, mot de passe, export complet, instance |
 
 **Tests** (`tests/integration/app_connexion.rs`), avec les tests 10 à 24 de Nicolas :
@@ -192,7 +193,16 @@ Cadre principal et origine vérifiés ; types et tailles bornés (1 Mio) ; messa
 - **Lecture** : le cache, puis le réseau, puis la mise à jour. Chaque écran sait la date des données et s'il est hors ligne.
 - **Hors ligne en v1, en lecture** : tâches, 100 notes récentes (textes chargés en Wi-Fi), agenda du mois et du suivant, listes de fichiers.
 - **Écriture en v1** : en ligne. L'écran change tout de suite, et revient en arrière avec un message si le serveur refuse.
+- **Réponses d'une séance de révision** : gardées dans `reponses/`, un fichier par fiche (numéro de fiche, `seen_at`, su ou non ; jamais le texte), envoyées aussitôt ou au retour du réseau, au plus une fois par `seen_at`. Effacées à la déconnexion voulue seulement.
+- **Minuteur** : la notification de fin est locale (`Systeme`), posée à la réponse du serveur ; l'app décompte sans réseau (`Compteur`). Pas d'activité en direct.
 - **Plus tard** : une file d'écritures dans un fichier, rejouée dans l'ordre. Tâches et événements : un `PATCH` n'envoie que les champs changés, le dernier gagne. Notes : `revision` et copie. Avant cette file, `POST` devra accepter une clé d'unicité.
+
+### 4.1 La messagerie (`Survol/Messages/`)
+- **Onglet** : montré seulement si `GET /messaging/conversations` répond ; un 404 (messagerie éteinte, compte sans école) le retire et efface la copie. `EspaceActif.messagerie` le dit à la barre, à Plus et aux réglages.
+- **Direct** : `ModeleMessages.vivre` tient un seul `URLSessionWebSocketTask` (`wss`, jeton dans l'en-tête) tant que l'app est à l'écran. Il ne fait que prévenir : à chaque `ready`, la liste et la conversation ouverte se relisent.
+- **Fil et envois** : `FilMessages` et `FileMessages` (SurvolKit). Un envoi à la fois ; sa clé ne change pas d'un essai à l'autre. Réseau coupé : tout attend, dans l'ordre. Refus : la personne décide.
+- **Sur l'iPhone** : la liste et la dernière page de chaque conversation dans le cache ; envois en attente et brouillons à côté de ceux des notes, effacés par « Se déconnecter » seulement.
+- **Signaler, bloquer** (contrat : § 6.1) : montrés seulement si `GET /reports/reasons` répond. `FormulaireSignalement` (SurvolKit) n'envoie `school_reads` qu'après le texte du serveur et la case cochée. Notes et espaces : encore sur le site.
 
 ## 5. Le projet
 
@@ -311,6 +321,13 @@ Les quatre premières sont à la racine du site, les autres sous `/api/app/v1`.
 | `PATCH /tasks/{id}` | `due_date: null` retire le jour et l'heure ; `TaskOut` gagne `done_at` | S2 |
 | `PATCH /notes/{id}` | `revision` facultative : 409 si dépassée ; `NoteOut` gagne `revision`, `folder` | S2 |
 | `GET /files/{id}/thumb`, `/preview` | JPEG, 404 s'il n'existe pas | S2 |
+| `PUT /settings/modules/{id}` | `{enabled: bool}` → `{modules_coupes: [string]}`, la liste de `/moi` ; 404 pour un outil inconnu, réservé ou absent du serveur | modules |
+| `GET` et `POST /revisions/decks`, `PATCH` et `DELETE …/{id}` | `{id, name, space, cards, due, new, can_manage}` ; corps `{name, space}` ; supprimer et déplacer : `can_manage` seulement (403) | modules |
+| `GET` et `POST /revisions/decks/{id}/cards`, `PATCH` et `DELETE /revisions/cards/{id}` | `{id, deck, question, answer, step: 0 à 5 ou null, due_on}` ; corps `{question, answer}` | modules |
+| `GET /revisions/session?space&limit` | `{due, new, cards: [{id, deck, question, answer, seen_at}]}` ; 50 au plus, `deck` est le nom | modules |
+| `POST /revisions/cards/{id}/answer` | `{known, seen_at}` → `{recorded}` ; faux si la fiche a déjà eu une réponse depuis ce `seen_at` : renvoyer est sans effet. Une réponse compte le jour où elle arrive | modules |
+| `GET /minuteur`, `POST …/start`, `pause`, `resume`, `stop`, `extend?minutes`, `done` | → `{now, session: null ou {id, phase: work, paused ou break, title, task_id, space_id, duration_s, break_s, remaining_s, elapsed_s, phase_s, ends_at}}` ; `start` : `{task_id?, space?, minutes?, break_minutes?}`, 409 si une séance court ; `GET …/week?date` : le bilan | modules |
+| `GET` et `POST /candidatures`, `GET`, `PATCH`, `DELETE …/{id}` | comme `/api/v1` ; écran natif dans `Survol/Candidatures` ; fichiers joints, relance et événement d'entretien : sur le site | modules |
 
 Les handlers étant partagés, les champs ajoutés apparaissent aussi dans `/api/v1` et le connecteur. L'app ignore un champ inconnu ; un champ ne change jamais de sens ni de type ; `version_min` permet de demander une mise à jour.
 

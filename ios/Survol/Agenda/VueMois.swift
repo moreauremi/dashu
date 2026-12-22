@@ -23,7 +23,6 @@ struct VueMois: View {
             }
             .padding(.vertical, 8)
             .accessibilityHidden(true)
-            if modele.horsLigne { BandeauHorsLigne().padding(.bottom, 8) }
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(-Self.etendue...Self.etendue, id: \.self) { rang in
@@ -40,6 +39,7 @@ struct VueMois: View {
                 set: { if let rang = $0 { modele.mois = repere.decale(mois: rang) } }
             ))
         }
+        .bandeauHorsLigne(modele.horsLigne)
         .background(Jeton.fond)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -146,6 +146,7 @@ struct NumeroDuJour: View {
             .background {
                 if choisi { Circle().fill(cestAujourdhui ? AnyShapeStyle(.tint) : AnyShapeStyle(Jeton.texte)) }
             }
+            .animation(.snappy, value: choisi)
     }
 
     private func couleur(_ cestAujourdhui: Bool) -> AnyShapeStyle {

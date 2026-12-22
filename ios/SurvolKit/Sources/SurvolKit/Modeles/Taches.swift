@@ -25,6 +25,13 @@ public struct SousTache: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
     public var title: String
     public var done: Bool
+
+    /// Montrée avant la réponse du serveur (numéro négatif).
+    public init(id: Int, title: String, done: Bool = false) {
+        self.id = id
+        self.title = title
+        self.done = done
+    }
 }
 
 public struct Tache: Codable, Sendable, Hashable, Identifiable {
@@ -64,6 +71,15 @@ public struct NouvelleTache: Encodable, Sendable {
         self.priority = priority
         self.note = note
         self.repeat = `repeat`
+    }
+}
+
+extension Tache {
+    /// La tâche telle qu'elle se montre avant la réponse du serveur : un numéro négatif, jamais envoyé.
+    public init(locale id: Int, _ nouvelle: NouvelleTache) {
+        self.init(id: id, title: nouvelle.title, done: false, status: .todo, due_date: nouvelle.due_date, due_time: nouvelle.due_time,
+                  priority: nouvelle.priority ?? .normal, note: nouvelle.note ?? "", items: [], repeat: nouvelle.repeat,
+                  space: nouvelle.space, done_at: nil)
     }
 }
 

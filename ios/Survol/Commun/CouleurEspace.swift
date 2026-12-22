@@ -26,6 +26,13 @@ struct CouleurEspace: ShapeStyle {
         }
     }
 
+    /// L'onglet choisi, dans la barre du bas : la couleur du texte, lisible sur les deux fonds. Dynamique, car le verre de
+    /// la barre passe du clair au sombre selon ce qui défile dessous. `nil` : couleur inconnue, la barre garde l'accent.
+    static func barre(_ cle: String?) -> Color? {
+        guard let cle, let (_, clair, fonce) = palette[cle] else { return nil }
+        return Color(uiColor: UIColor { UIColor(Color(hexa: $0.userInterfaceStyle == .dark ? fonce : clair)) })
+    }
+
     /// Vive, texte en clair, texte en sombre (`static/css/app.css`, `--orange` et suivantes).
     private static let palette: [String: (Int, Int, Int)] = [
         "orange": (0xE8641C, 0xB83C0A, 0xF0894A),

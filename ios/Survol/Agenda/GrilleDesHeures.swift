@@ -1,12 +1,13 @@
 import SurvolKit
 import SwiftUI
 
-/// Les vingt-quatre heures d'un jour, les événements à leur place, et la ligne de l'heure.
+/// Les heures utiles d'un jour (`JourneeAgenda.plage`), les événements à leur place, et la ligne de l'heure.
 struct GrilleDesHeures: View {
     let journee: JourneeAgenda
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
     let ouvrir: (Evenement) -> Void
+    let supprimer: (Evenement) -> Void
 
     @ScaledMetric(relativeTo: .caption) private var heure: CGFloat = 64
     @ScaledMetric(relativeTo: .caption) private var gouttiere: CGFloat = 52
@@ -15,32 +16,38 @@ struct GrilleDesHeures: View {
     var body: some View {
         ScrollView {
             TimelineView(.everyMinute) { instant in
-                let present = Horodatage(date: instant.date)
-                let maintenant = journee.jour == present.jour ? present.heure : nil
+                let maintenant = heureVisible(instant.date)
                 ZStack(alignment: .topLeading) {
                     lignes(maintenant)
                     blocs
                     if let maintenant { ligne(de: maintenant) }
                 }
-                .frame(height: 24 * heure, alignment: .top)
+                .frame(height: y(journee.plage.upperBound * 60), alignment: .top)
             }
             .padding(.vertical, 12)
         }
         .scrollPosition($position)
-        .onAppear { position.scrollTo(y: hauteur(premiereMinute)) }
+        // Un peu avant maintenant, sinon en haut. De nouveau quand les événements arrivent : la plage change.
+        .onChange(of: journee.plage, initial: true) {
+            // La personne a déjà fait défiler : la place est la sienne.
+            guard !position.isPositionedByUser else { return }
+            position.scrollTo(y: heureVisible(Date()).map { max(y($0.minutes - 90), 0) } ?? 0)
+        }
     }
 
-    /// La journée s'ouvre un peu avant maintenant, avant le premier événement, ou à 8 h.
-    private var premiereMinute: Int {
-        if journee.jour == Paris.jour(Date()) { return max(Horodatage(date: Date()).heure.minutes - 90, 0) }
-        return min(journee.horaires.first.map { max($0.debut - 30, 0) } ?? 480, 480)
+    /// L'heure qu'il est, si ce jour est aujourd'hui et que la grille la montre.
+    private func heureVisible(_ date: Date) -> Heure? {
+        let present = Horodatage(date: date)
+        let montrees = journee.plage.lowerBound * 60...journee.plage.upperBound * 60
+        return present.jour == journee.jour && montrees.contains(present.heure.minutes) ? present.heure : nil
     }
 
-    private func hauteur(_ minutes: Int) -> CGFloat { CGFloat(minutes) / 60 * heure }
+    /// La place, dans la grille, d'une minute comptée depuis minuit.
+    private func y(_ minutes: Int) -> CGFloat { CGFloat(minutes - journee.plage.lowerBound * 60) / 60 * heure }
 
     /// L'heure qu'il est prend la place du repère qu'elle toucherait.
     private func lignes(_ maintenant: Heure?) -> some View {
-        ForEach(0..<25, id: \.self) { h in
+        ForEach(journee.plage, id: \.self) { h in
             HStack(spacing: 8) {
                 Text(String(format: "%02d:00", h % 24))
                     .font(.caption)
@@ -51,7 +58,7 @@ struct GrilleDesHeures: View {
                 Jeton.separateur.frame(height: 1)
             }
             .frame(height: 0)
-            .offset(y: hauteur(h * 60))
+            .offset(y: y(h * 60))
         }
         .accessibilityHidden(true)
     }
@@ -62,11 +69,15 @@ struct GrilleDesHeures: View {
             let largeur = max(cadre.size.width - gauche - 12, 0)
             ForEach(journee.horaires, id: \.evenement.id) { place in
                 let colonne = largeur / CGFloat(place.colonnes)
-                let haut = max(hauteur(min(place.fin, 1440) - place.debut) - 1, 22)
-                BlocEvenement(evenement: place.evenement, espaces: espaces, compact: haut < 40) { ouvrir(place.evenement) }
+                let haut = max(y(min(place.fin, 1440)) - y(place.debut) - 1, 22)
+                BlocEvenement(evenement: place.evenement, espaces: espaces, compact: haut < 40) {
+                    ouvrir(place.evenement)
+                } supprimer: {
+                    supprimer(place.evenement)
+                }
                     .frame(width: max(colonne - 3, 0), height: haut)
                     .matchedTransitionSource(id: place.evenement.id, in: espaceDeNoms)
-                    .offset(x: gauche + colonne * CGFloat(place.colonne), y: hauteur(place.debut))
+                    .offset(x: gauche + colonne * CGFloat(place.colonne), y: y(place.debut))
             }
         }
     }
@@ -77,13 +88,15 @@ struct GrilleDesHeures: View {
             Text(maintenant.description)
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .frame(width: gouttiere, alignment: .trailing)
             Circle().frame(width: 9, height: 9).padding(.leading, 4)
             Rectangle().frame(height: 1.5)
         }
         .foregroundStyle(.tint)
         .frame(height: 0)
-        .offset(y: hauteur(maintenant.minutes))
+        .offset(y: y(maintenant.minutes))
+        .animation(.smooth, value: maintenant)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -95,7 +108,10 @@ struct BlocEvenement: View {
     let espaces: EspaceActif
     /// Une seule ligne : le titre.
     let compact: Bool
+    /// À droite du titre, dans l'en-tête du jour.
+    var heures: String?
     let ouvrir: () -> Void
+    let supprimer: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contraste
 
@@ -105,9 +121,15 @@ struct BlocEvenement: View {
         let forme = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button(action: ouvrir) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(evenement.subject)
-                    .font(.footnote.weight(.semibold))
-                    .lineLimit(compact ? 1 : 3)
+                HStack(spacing: 8) {
+                    Text(evenement.subject)
+                        .font(.footnote.weight(.semibold))
+                        .lineLimit(compact ? 1 : 3)
+                    if let heures {
+                        Spacer(minLength: 0)
+                        Text(heures).font(.caption).monospacedDigit().fixedSize()
+                    }
+                }
                 if !compact {
                     Text(precisions).font(.caption).lineLimit(2)
                 }
@@ -116,7 +138,7 @@ struct BlocEvenement: View {
             .padding(.leading, 12)
             .padding(.trailing, 6)
             .padding(.vertical, compact ? 3 : 6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: compact ? .leading : .topLeading)
             .background(CouleurEspace(cle: cle, usage: .bloc))
             .overlay(alignment: .leading) {
                 Rectangle().fill(CouleurEspace(cle: cle)).frame(width: 4)
@@ -130,6 +152,16 @@ struct BlocEvenement: View {
             .contentShape(forme)
         }
         .buttonStyle(.plain)
+        .contentShape(.contextMenuPreview, forme)
+        .contextMenu {
+            Button("Ouvrir", systemImage: "eye", action: ouvrir)
+            // Un cours importé se modifie là-bas.
+            if evenement.event != nil, !espaces.lectureSeule {
+                Button("Supprimer", systemImage: "trash", role: .destructive, action: supprimer)
+            }
+        } preview: {
+            ApercuEvenement(evenement: evenement, espaces: espaces)
+        }
         .accessibilityLabel(evenement.lecture(espaces))
     }
 
@@ -142,10 +174,25 @@ extension Evenement {
     /// « 10:00 – 12:00 », ou « Journée entière ».
     var horaire: String { all_day ? "Journée entière" : "\(start.heure) – \(end.heure)" }
 
-    /// « Développement web, de 10:00 à 12:00, Salle B12, École » : pour VoiceOver.
+    /// Le jour ou les jours, puis les heures à la ligne.
+    var quand: String {
+        let debut = start.jour
+        // La fin est exclusive : le dernier jour couvert, pas le lendemain.
+        let fin = jours().last ?? debut
+        let lesJours = debut == fin ? debut.complet : "du \(debut.complet) au \(fin.complet)"
+        return "\(lesJours)\n\(horaire)"
+    }
+
+    /// « Développement web, de 10:00 à 12:00, Salle B12, École » : pour VoiceOver. Avec les jours s'il y en a plusieurs.
     @MainActor
     func lecture(_ espaces: EspaceActif) -> String {
-        let quand = all_day ? "journée entière" : "de \(start.heure) à \(end.heure)"
+        let quand = if all_day {
+            "journée entière"
+        } else if jours().count > 1 {
+            "du \(start.jour.nomDuJour) \(start.jour.jourEtMois) à \(start.heure) au \(end.jour.nomDuJour) \(end.jour.jourEtMois) à \(end.heure)"
+        } else {
+            "de \(start.heure) à \(end.heure)"
+        }
         return [subject, quand, location, espaces.espace(space)?.name ?? ""]
             .filter { !$0.isEmpty }
             .joined(separator: ", ")

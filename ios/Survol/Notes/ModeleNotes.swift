@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Observation
 import SurvolKit
+import SwiftUI
 
 /// La liste des notes, et celle qui est ouverte.
 @Observable @MainActor
@@ -12,7 +13,16 @@ final class ModeleNotes {
     private(set) var charge = true
     private(set) var erreur: String?
     var avis: Avis?
-    var recherche = ""
+    /// Ce qui est déjà sur l'iPhone répond à chaque lettre ; le serveur complète quand la frappe s'arrête.
+    var recherche = "" { didSet { if recherche != oldValue { filtrerIci() } } }
+    /// La recherche à laquelle le serveur a répondu.
+    private var repondue: [String] = []
+    /// La dernière liste sans recherche.
+    @ObservationIgnored private var toutes: [ResumeNote] = []
+    @ObservationIgnored private var affichee: [String: String] = [:]
+    @ObservationIgnored private var recue = Date.distantPast
+    /// Compte les gestes : une lecture partie avant l'un d'eux ne le défait pas.
+    @ObservationIgnored private var gestes = 0
     /// Une suppression en route : la ligne disparaît tout de suite, et revient si le serveur refuse.
     private var supprimee: Int?
     private(set) var ouverte: ModeleNote?
@@ -34,19 +44,71 @@ final class ModeleNotes {
     var autres: [ResumeNote] { visibles.filter { !$0.pinned } }
     private var visibles: [ResumeNote] { notes.filter { espaces.montre($0.space) && $0.id != supprimee } }
 
+    private var mots: [String] { Recherche.mots(recherche) }
+    /// Le serveur n'a pas encore répondu à ce qui est tapé.
+    var attend: Bool { !mots.isEmpty && repondue != mots }
+
     // MARK: Lire
 
-    func charger() async {
-        let mots = recherche.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var query: [String: String] {
         var query = ["limit": "100"]
-        if !mots.isEmpty { query["q"] = mots }
         if espaces.slug != EspaceActif.ensemble { query["space"] = espaces.slug }
+        return query
+    }
+
+    /// La copie de l'iPhone, dès la première image de l'écran.
+    func montrerLaCopie() {
+        guard charge, let lu: Lu<[ResumeNote]> = session.client.enCache("/notes", query) else { return }
+        recevoir(lu, query, gestes)
+    }
+
+    private func recevoir(_ lu: Lu<[ResumeNote]>, _ query: [String: String], _ depart: Int) {
+        // La copie passe d'abord : elle ne défait pas un geste tout juste fait sur une liste plus récente.
+        guard lu.date > recue || query != affichee else { return }
+        recue = lu.date
+        guard depart == gestes || query != affichee else { return }
+        affichee = query
+        withAnimation(charge ? nil : .default) {
+            toutes = lu.valeur
+            if mots.isEmpty { notes = toutes } else { filtrerIci() }
+            charge = false
+        }
+    }
+
+    private func filtrerIci() {
+        let mots = self.mots
+        guard !mots.isEmpty else {
+            notes = toutes
+            return
+        }
+        notes = Recherche.completer(toutes, avec: notes).filter { Recherche.correspond(mots, [$0.title, $0.excerpt]) }
+    }
+
+    /// Le même geste sur la liste et sur ce que la recherche en montre.
+    private func changer(_ geste: (inout [ResumeNote]) -> Void) {
+        gestes += 1
+        withAnimation(.snappy) {
+            geste(&toutes)
+            geste(&notes)
+        }
+    }
+
+    func charger() async {
+        let mots = self.mots
+        let depart = gestes
+        var query = self.query
+        if !mots.isEmpty { query["q"] = mots.joined(separator: " ") }
         do {
             let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = session.client.lire("/notes", query)
             for try await lu in flux {
-                notes = lu.valeur
                 horsLigne = lu.horsLigne
-                charge = false
+                if mots.isEmpty {
+                    recevoir(lu, query, depart)
+                } else if mots == self.mots {
+                    notes = Recherche.completer(notes, avec: lu.valeur)
+                    repondue = mots
+                    charge = false
+                }
             }
             erreur = nil
         } catch is CancellationError {
@@ -55,10 +117,10 @@ final class ModeleNotes {
             session.noter(error)
             charge = false
             erreur = (error as? ErreurSurvol)?.phrase ?? "Les notes n’ont pas pu se charger."
+            repondue = mots
             // Hors connexion, la recherche se fait dans ce qui est déjà là.
             if case ErreurSurvol.horsLigne = error, !mots.isEmpty {
                 horsLigne = true
-                notes = notes.filter { "\($0.title) \($0.excerpt)".localizedStandardContains(mots) }
                 erreur = nil
             }
         }
@@ -168,14 +230,24 @@ final class ModeleNotes {
     }
 
     func epingler(_ resume: ResumeNote) async {
+        func poser(_ epinglee: Bool) {
+            changer { liste in
+                if let i = liste.firstIndex(where: { $0.id == resume.id }) { liste[i].pinned = epinglee }
+            }
+        }
+        poser(!resume.pinned)
         do {
             let _: Note = try await session.client.ecrire(.patch, "/notes/\(resume.id)", ModifNote(pinned: !resume.pinned))
             await charger()
-        } catch { dire(error) }
+            await change()
+        } catch {
+            poser(resume.pinned)
+            dire(error)
+        }
     }
 
     func supprimer(_ id: Int) async {
-        supprimee = id
+        withAnimation(.snappy) { supprimee = id }
         if let ancienne = ouverte, ancienne.id == id {
             ouverte = nil
             await ancienne.fermer()
@@ -183,12 +255,12 @@ final class ModeleNotes {
         do {
             try await session.client.supprimer("/notes/\(id)")
             brouillons.oublier(note: id)
-            notes.removeAll { $0.id == id }
+            changer { $0.removeAll { $0.id == id } }
             avis = Avis(texte: "Note supprimée", action: Avis.Action(titre: "Annuler") { [weak self] in
                 Task { await self?.restaurer(id) }
             })
         } catch { dire(error) }
-        supprimee = nil
+        withAnimation(.snappy) { supprimee = nil }
         await change()
     }
 

@@ -25,6 +25,8 @@ final class ModeleTaches {
     private(set) var terminees = 0
     /// Une tâche qu'on vient de cocher reste un instant à sa place, cochée, avant de partir.
     private var restantes: [Int: StatutTache] = [:]
+    /// Le serveur ne les a pas : elles attendent « Réessayer », leur texte n'est pas perdu.
+    private(set) var nonAjoutees: [NouvelleTache] = []
 
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
@@ -32,6 +34,9 @@ final class ModeleTaches {
     /// Les écritures partent une par une, dans l'ordre des gestes.
     @ObservationIgnored private var file: Task<Void, Never>?
     @ObservationIgnored private var enCours: [Int: Int] = [:]
+    @ObservationIgnored private var sortie: Task<Void, Never>?
+    /// Le dernier numéro provisoire, toujours négatif.
+    @ObservationIgnored private var provisoire = 0
     @ObservationIgnored private var ecritures = 0
     /// Compte les écritures depuis le début : une liste demandée avant l'une d'elles est périmée.
     @ObservationIgnored private var version = 0
@@ -71,6 +76,14 @@ final class ModeleTaches {
         (t.due_date?.numero ?? .max, t.due_time?.minutes ?? .max, t.id)
     }
 
+    /// L'écran s'ouvre rempli ; `charger` prend la suite.
+    func montrerLaCopie() {
+        guard chargement == .premier, let lu: Lu<[Tache]> = session.client.enCache("/tasks", ["status": "all"]) else { return }
+        recue = lu.date
+        taches = lu.valeur
+        chargement = .pret
+    }
+
     func charger() async {
         let depart = version
         do {
@@ -85,6 +98,7 @@ final class ModeleTaches {
                     chargement = .pret
                 }
             }
+            if avis == nil { montrerLesNonAjoutees() }
         } catch is CancellationError {
             return
         } catch {
@@ -101,11 +115,8 @@ final class ModeleTaches {
     // MARK: Déplacer, cocher
 
     func deplacer(_ id: Int, vers statut: StatutTache) {
-        guard let avant = tache(id), avant.status != statut else { return }
-        if statut == .done {
-            terminees += 1
-            retenir(id, dans: avant.status)
-        }
+        guard id > 0, let avant = tache(id), avant.status != statut else { return }
+        if statut == .done { retenir(id, dans: avant.status) }
         modifier(id, ModifTache(status: statut)) {
             $0.status = statut
             $0.done = statut == .done
@@ -121,15 +132,20 @@ final class ModeleTaches {
 
     /// Cocher termine ; décocher remet à faire.
     func basculer(_ id: Int) {
-        guard let tache = tache(id) else { return }
+        guard id > 0, let tache = tache(id) else { return }
+        // Seulement la case : un balayage a déjà le retour d'iOS.
+        if !tache.done { terminees += 1 }
         deplacer(id, vers: tache.done ? .todo : .done)
     }
 
+    /// Cochées à la suite, elles partent ensemble après la dernière : la liste ne bouge pas sous le doigt.
     private func retenir(_ id: Int, dans statut: StatutTache) {
         restantes[id] = statut
-        Task {
-            try? await Task.sleep(for: .milliseconds(600))
-            withAnimation { restantes[id] = nil }
+        sortie?.cancel()
+        sortie = Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth) { restantes = [:] }
         }
     }
 
@@ -142,6 +158,7 @@ final class ModeleTaches {
     }
 
     func cocher(_ sousTache: Int, de id: Int, _ faite: Bool) {
+        guard sousTache > 0 else { return }
         let client = session.client
         ecrire(id, { tache in
             guard let i = tache.items.firstIndex(where: { $0.id == sousTache }) else { return }
@@ -150,6 +167,7 @@ final class ModeleTaches {
     }
 
     func renommer(_ sousTache: Int, de id: Int, _ titre: String) {
+        guard sousTache > 0 else { return }
         let client = session.client
         ecrire(id, { tache in
             guard let i = tache.items.firstIndex(where: { $0.id == sousTache }) else { return }
@@ -158,6 +176,7 @@ final class ModeleTaches {
     }
 
     func retirer(_ sousTache: Int, de id: Int) {
+        guard sousTache > 0 else { return }
         let client = session.client
         ecrire(id, { tache in
             tache.items.removeAll { $0.id == sousTache }
@@ -169,32 +188,66 @@ final class ModeleTaches {
 
     func ajouterSousTache(_ titre: String, a id: Int) {
         let client = session.client
-        ecrire(id, { _ in }, appel: { try await client.ecrire(.post, "/tasks/\(id)/items", ["title": titre]) })
+        provisoire -= 1
+        let ligne = SousTache(id: provisoire, title: titre)
+        ecrire(id, { $0.items.append(ligne) }, appel: { try await client.ecrire(.post, "/tasks/\(id)/items", ["title": titre]) })
     }
 
     // MARK: Créer, supprimer
 
-    /// Rend l'erreur à montrer dans la feuille, où le texte tapé reste.
-    func creer(_ nouvelle: NouvelleTache) async -> ErreurSurvol? {
-        do {
-            let creee: Tache = try await session.client.ecrire(.post, "/tasks", nouvelle)
-            version += 1
-            withAnimation { taches.append(creee) }
-            if nouvelle.due_date == nil {
+    /// La tâche se montre tout de suite. La valeur rendue finit quand le serveur a répondu ; un échec la range dans
+    /// `nonAjoutees`.
+    @discardableResult
+    func ajouter(_ nouvelle: NouvelleTache) -> Task<Void, Never> {
+        provisoire -= 1
+        let id = provisoire
+        version += 1
+        ecritures += 1
+        withAnimation { taches.append(Tache(locale: id, nouvelle)) }
+        let client = session.client
+        let precedente = file
+        let envoi = Task {
+            await precedente?.value
+            do {
+                var creee: Tache = try await client.ecrire(.post, "/tasks", nouvelle)
+                creee.due_date = nouvelle.due_date
+                ecritures -= 1
+                // Même place, même texte : seul le numéro change.
+                if let i = taches.firstIndex(where: { $0.id == id }) { taches[i] = creee }
                 // Sans jour, le serveur met aujourd'hui : « sans échéance » se dit après.
-                modifier(creee.id, ModifTache(due_date: .nul)) { $0.due_date = nil }
-            } else {
-                Task { await charger() }
+                if nouvelle.due_date == nil { modifier(creee.id, ModifTache(due_date: .nul)) { $0.due_date = nil } }
+            } catch {
+                ecritures -= 1
+                session.noter(error)
+                withAnimation { taches.removeAll { $0.id == id } }
+                nonAjoutees.append(nouvelle)
+                montrerLesNonAjoutees((error as? ErreurSurvol) ?? .illisible)
             }
-            return nil
-        } catch {
-            session.noter(error)
-            return (error as? ErreurSurvol) ?? .illisible
+            if ecritures == 0 { await charger() }
         }
+        file = envoi
+        return envoi
     }
 
+    func reessayerLesAjouts() {
+        let aRefaire = nonAjoutees
+        nonAjoutees = []
+        for nouvelle in aRefaire { ajouter(nouvelle) }
+    }
+
+    private func montrerLesNonAjoutees(_ erreur: ErreurSurvol = .horsLigne) {
+        guard let premiere = nonAjoutees.first else { return }
+        let quoi = nonAjoutees.count == 1 ? "« \(premiere.title) » n’est pas ajoutée." : "\(nonAjoutees.count) tâches ne sont pas ajoutées."
+        avis = Avis(texte: "\(quoi) \(erreur.phrase)", sorte: .echec, action: Avis.Action(titre: "Réessayer") { [weak self] in
+            self?.reessayerLesAjouts()
+        })
+    }
+
+    /// Tout ce qui est parti a eu sa réponse.
+    func finirLesEcritures() async { await file?.value }
+
     func supprimer(_ id: Int) {
-        guard let i = taches.firstIndex(where: { $0.id == id }) else { return }
+        guard id > 0, let i = taches.firstIndex(where: { $0.id == id }) else { return }
         let retiree = taches[i]
         withAnimation { _ = taches.remove(at: i) }
         let client = session.client
@@ -216,7 +269,7 @@ final class ModeleTaches {
         _ localement: @escaping Changement,
         appel: @escaping @Sendable () async throws -> Tache?
     ) {
-        guard let i = taches.firstIndex(where: { $0.id == id }) else { return }
+        guard id > 0, let i = taches.firstIndex(where: { $0.id == id }) else { return }
         let avant = taches[i]
         var apres = avant
         localement(&apres)
@@ -251,7 +304,11 @@ final class ModeleTaches {
 
             switch resultat {
             case .success(let tache):
-                if derniere, let tache { withAnimation { remplacer(tache) } }
+                if derniere, let tache {
+                    // Une sous-tâche reçoit son vrai numéro : même texte, rien à animer.
+                    let pareille = self.tache(id)?.items.map(\.title) == tache.items.map(\.title)
+                    withAnimation(pareille ? nil : .default) { remplacer(tache) }
+                }
             case .failure(let erreur):
                 session.noter(erreur)
                 restantes[id] = nil

@@ -39,7 +39,7 @@ struct EcranNotes: View {
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .animation(.default, value: modele.avis?.id)
+        .onAppear { modele.montrerLaCopie() }
         .alert("Nouvelle note", isPresented: $nouvelle) {
             TextField("Titre", text: $titre)
             Button("Annuler", role: .cancel) { titre = "" }
@@ -76,7 +76,7 @@ struct EcranNotes: View {
     private var liste: some View {
         List(selection: Binding(get: { modele.ouverte?.id }, set: { modele.ouvrir($0) })) {
             if modele.charge {
-                ForEach(0..<3, id: \.self) { _ in LigneFactice().selectionDisabled() }
+                ForEach(0..<3, id: \.self) { _ in LigneFactice().selectionDisabled().modifier(ApresUnDelai(millisecondes: 150)) }
             } else {
                 section("Épinglées", modele.epinglees)
                 section("Toutes les notes", modele.autres)
@@ -86,10 +86,12 @@ struct EcranNotes: View {
         .accessibilityIdentifier("ecran-notes")
         .scrollContentBackground(.hidden)
         .background(Jeton.fond)
+        // La dernière ligne remonte au-dessus du bouton « + ».
+        .contentMargins(.bottom, 88, for: .scrollContent)
         .refreshable { await modele.charger() }
         .loupe($modele.recherche, ouverte: $cherche, invite: "Rechercher dans les notes")
         .overlay { vide }
-        .safeAreaInset(edge: .top) { if modele.horsLigne { BandeauHorsLigne().padding(.top, 4) } }
+        .bandeauHorsLigne(modele.horsLigne)
         .overlay(alignment: .bottomTrailing) {
             if !espaces.lectureSeule, !modele.horsLigne {
                 BoutonPlus(titre: "Nouvelle note") { nouvelle = true }.padding()
@@ -104,6 +106,11 @@ struct EcranNotes: View {
                 ForEach(notes) { note in
                     LigneNote(note: note, espace: espaces.slug == EspaceActif.ensemble ? espaces.espace(note.space) : nil)
                         .tag(note.id)
+                        .contextMenu {
+                            MenuNote(note: note, modele: modele) { modele.ouvrir(note.id) }
+                        } preview: {
+                            ApercuNote(note: note, client: session.client)
+                        }
                         .swipeActions(edge: .trailing) {
                             if !espaces.lectureSeule {
                                 Button("Supprimer", systemImage: "trash", role: .destructive) {
@@ -137,6 +144,8 @@ struct EcranNotes: View {
                 } actions: {
                     Button("Réessayer") { Task { await modele.charger() } }
                 }
+            } else if modele.attend {
+                AttenteDiscrete()
             } else if !modele.recherche.isEmpty {
                 ContentUnavailableView.search(text: modele.recherche)
             } else {
@@ -158,6 +167,8 @@ extension ResumeNote {
         var texte = excerpt
         if !title.isEmpty, texte.hasPrefix(title) { texte.removeFirst(title.count) }
         texte = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Sans marque de Markdown, rien à retirer : l'analyse coûte, et la liste défile.
+        guard texte.contains(where: { "*_`[]<>\\~&!".contains($0) }) else { return texte }
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: texte, options: options)).map { String($0.characters) } ?? texte
     }
@@ -169,13 +180,14 @@ private struct LigneNote: View {
     let espace: Espace?
 
     var body: some View {
+        let apercu = note.apercu
         VStack(alignment: .leading, spacing: 4) {
             Text(note.title.isEmpty ? "Sans titre" : note.title)
                 .font(.headline)
                 .foregroundStyle(note.title.isEmpty ? Jeton.texte2 : Jeton.texte)
                 .lineLimit(2)
-            if !note.apercu.isEmpty {
-                Text(note.apercu).font(.subheadline).foregroundStyle(Jeton.texte2).lineLimit(2)
+            if !apercu.isEmpty {
+                Text(apercu).font(.subheadline).foregroundStyle(Jeton.texte2).lineLimit(2)
             }
             HStack(spacing: 6) {
                 if let espace {

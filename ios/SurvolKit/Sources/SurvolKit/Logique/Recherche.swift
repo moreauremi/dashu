@@ -13,4 +13,10 @@ public enum Recherche {
         let texte = champs.joined(separator: "\n")
         return mots.allSatisfy { texte.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }
+
+    /// Ce que le serveur trouve en plus vient à la suite : ce qui est déjà à l'écran ne change ni de place ni de texte.
+    public static func completer<T: Identifiable>(_ ici: [T], avec serveur: [T]) -> [T] {
+        let deja = Set(ici.map(\.id))
+        return ici + serveur.filter { !deja.contains($0.id) }
+    }
 }

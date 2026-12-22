@@ -15,6 +15,7 @@ struct EcranTaches: View {
     @State private var largeurDuChoix: CGFloat = 0
     @Namespace private var espaceDeNoms
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
+    @Environment(\.horizontalSizeClass) private var largeur
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -41,25 +42,15 @@ struct EcranTaches: View {
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .animation(.default, value: modele.avis?.id)
         .sheet(isPresented: $ajout) {
-            FeuilleNouvelleTache(modele: modele, espaces: espaces)
+            FeuilleNouvelleTache(modele: modele, espaces: espaces, attendre: false)
                 .navigationTransition(.zoom(sourceID: "ajout", in: espaceDeNoms))
         }
-        .confirmationDialog(
-            "Supprimer cette tâche ?",
-            isPresented: Binding(get: { aSupprimer != nil }, set: { if !$0 { aSupprimer = nil } }),
-            titleVisibility: .visible,
-            presenting: aSupprimer
-        ) { tache in
-            Button("Supprimer", role: .destructive) {
-                if ouverte == tache.id { ouverte = nil }
-                modele.supprimer(tache.id)
-            }
-            Button("Annuler", role: .cancel) {}
-        } message: { tache in
-            Text("« \(tache.title) » sera supprimée pour de bon.")
+        .confirmerSuppression($aSupprimer) { tache in
+            if ouverte == tache.id { ouverte = nil }
+            modele.supprimer(tache.id)
         }
+        .onAppear { modele.montrerLaCopie() }
         .task(id: session.reveils) { await modele.charger() }
         .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
             guard destination?.onglet == .taches else { return }
@@ -73,7 +64,6 @@ struct EcranTaches: View {
             }
         }
         .sensoryFeedback(.success, trigger: modele.terminees)
-        .sensoryFeedback(trigger: modele.avis?.id) { _, _ in modele.avis?.sorte == .echec ? .error : nil }
     }
 
     // MARK: La liste
@@ -111,16 +101,27 @@ struct EcranTaches: View {
 
     private func lignes(_ taches: [Tache]) -> some View {
         ForEach(taches) { tache in
+            let espace = espaces.slug == EspaceActif.ensemble ? espaces.espace(tache.space) : nil
             LigneTache(
                 tache: tache,
-                espace: espaces.slug == EspaceActif.ensemble ? espaces.espace(tache.space) : nil,
+                espace: espace,
                 aujourdhui: aujourdhui,
                 cocher: espaces.lectureSeule ? nil : { modele.basculer(tache.id) }
             )
             .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
             .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }
-            .listRowBackground(ouverte == tache.id ? Color.accentColor.opacity(0.15) : Jeton.carte)
-            .contextMenu { if !espaces.lectureSeule { menu(tache) } }
+            // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
+            .listRowBackground(largeur == .regular && ouverte == tache.id ? Color.accentColor.opacity(0.15) : nil)
+            .selectionDisabled(tache.id < 0)
+            .contextMenu {
+                MenuTache(tache: tache, modele: modele, lectureSeule: espaces.lectureSeule) {
+                    ouverte = tache.id
+                } supprimer: {
+                    aSupprimer = tache
+                }
+            } preview: {
+                ApercuTache(tache: tache, espace: espace, aujourdhui: aujourdhui)
+            }
             .draggable(TacheGlissee.texte(tache.id))
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if !espaces.lectureSeule {
@@ -139,16 +140,6 @@ struct EcranTaches: View {
         }
     }
 
-    @ViewBuilder
-    private func menu(_ tache: Tache) -> some View {
-        Section("Déplacer vers") {
-            ForEach(StatutTache.allCases.filter { $0 != tache.status }, id: \.self) { statut in
-                Button(statut.titre, systemImage: statut.symbole) { modele.deplacer(tache.id, vers: statut) }
-            }
-        }
-        Button("Supprimer", systemImage: "trash", role: .destructive) { aSupprimer = tache }
-    }
-
     // MARK: Autour de la liste
 
     private var barreDuHaut: some View {
@@ -163,6 +154,7 @@ struct EcranTaches: View {
         }
         .padding(.horizontal)
         .padding(.bottom, 8)
+        .animation(.default, value: modele.horsLigne)
     }
 
     /// Le contrôle segmenté reçoit aussi une tâche glissée : l'endroit du dépôt donne la colonne.
@@ -186,7 +178,7 @@ struct EcranTaches: View {
                 .overlay {
                     if viseParUnGlisser { Capsule().strokeBorder(.tint, lineWidth: 2) }
                 }
-                .sensoryFeedback(.alignment, trigger: viseParUnGlisser)
+                .sensoryFeedback(.alignment, trigger: viseParUnGlisser) { _, vise in vise }
         }
     }
 
@@ -207,6 +199,7 @@ struct EcranTaches: View {
                 .matchedTransitionSource(id: "ajout", in: espaceDeNoms)
                 .padding(.trailing)
                 .padding(.bottom, modele.avis == nil ? 12 : 76)
+                .animation(.snappy, value: modele.avis == nil)
         }
     }
 
@@ -290,7 +283,7 @@ private struct LignesFantomes: View {
         .accessibilityLabel("Chargement")
         .task {
             try? await Task.sleep(for: .milliseconds(150))
-            visibles = true
+            withAnimation { visibles = true }
         }
     }
 }

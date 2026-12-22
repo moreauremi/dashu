@@ -139,7 +139,7 @@ struct FicheTache: View {
                 Text("Sous-tâches")
                 Spacer()
                 if !tache.items.isEmpty {
-                    Text("\(tache.items.count { $0.done })/\(tache.items.count)").monospacedDigit()
+                    Text("\(tache.items.count { $0.done })/\(tache.items.count)").monospacedDigit().contentTransition(.numericText())
                 }
             }
         }

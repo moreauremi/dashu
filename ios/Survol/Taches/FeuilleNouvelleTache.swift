@@ -1,23 +1,30 @@
 import SurvolKit
 import SwiftUI
 
-/// L'ajout rapide : un titre et Ajouter. Le reste est facultatif, et déjà rempli au plus probable.
+/// L'ajout rapide. Retour ajoute et attend la suivante, clavier ouvert ; Retour sur une ligne vide ferme.
+/// Le jour, la priorité et l'espace restent pour la suivante.
 struct FeuilleNouvelleTache: View {
     let modele: ModeleTaches
     let espaces: EspaceActif
+    /// Faux quand la liste est dessous et montre la suite ; vrai quand le modèle part avec la feuille (`ActionSysteme`).
+    private let attendre: Bool
 
     @State private var titre = ""
     @State private var echeance = Echeance(jour: Paris.jour(Date()))
     @State private var priorite = PrioriteTache.normal
     @State private var espace: String
+    @State private var ajoutees = 0
     @State private var envoi = false
-    @State private var erreur: String?
     @FocusState private var saisie: Bool
     @Environment(\.dismiss) private var fermer
 
-    init(modele: ModeleTaches, espaces: EspaceActif) {
+    /// `TASK_MAX_CHARS` du serveur.
+    private static let maximum = 200
+
+    init(modele: ModeleTaches, espaces: EspaceActif, attendre: Bool = true) {
         self.modele = modele
         self.espaces = espaces
+        self.attendre = attendre
         _espace = State(initialValue: espaces.slug)
     }
 
@@ -26,12 +33,13 @@ struct FeuilleNouvelleTache: View {
             Form {
                 Group {
                     Section {
-                        TextField("Quoi faire ?", text: $titre)
+                        // Sur plusieurs lignes, Retour n'enlève pas le clavier : on le lit dans le texte.
+                        TextField("Quoi faire ?", text: $titre, axis: .vertical)
                             .focused($saisie)
-                            .submitLabel(.done)
-                            .onSubmit(ajouter)
+                            .submitLabel(.next)
+                            .onChange(of: titre) { _, saisi in lireLeRetour(saisi) }
                     } footer: {
-                        if let erreur { Text(erreur).foregroundStyle(Jeton.danger) }
+                        suite
                     }
                     SectionEcheance(echeance: $echeance)
                     Section {
@@ -46,45 +54,73 @@ struct FeuilleNouvelleTache: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { fermer() }.tint(Jeton.texte)
+                    Button(role: .close) { quitter() }.tint(Jeton.texte).disabled(envoi)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if envoi {
-                        ProgressView().accessibilityLabel("Ajout en cours")
-                    } else {
-                        Button("Ajouter", action: ajouter).disabled(!pret)
+                    Button("Ajouter") {
+                        ajouter()
+                        quitter()
                     }
+                    .disabled(!pret || envoi)
                 }
             }
         }
         .presentationDetents([.medium, .large])
         // Un texte tapé ne part pas d'un geste de travers.
-        .interactiveDismissDisabled(envoi || pret)
+        .interactiveDismissDisabled(envoi || !propre.isEmpty || (attendre && ajoutees > 0))
         .onAppear { saisie = true }
     }
 
-    private var pret: Bool { !titre.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// Ce que sont devenues les précédentes.
+    @ViewBuilder
+    private var suite: some View {
+        if propre.count > Self.maximum {
+            Text("\(Self.maximum) caractères au plus.").foregroundStyle(Jeton.danger)
+        } else if let premiere = modele.nonAjoutees.first {
+            VStack(alignment: .leading) {
+                Text(modele.nonAjoutees.count == 1 ? "« \(premiere.title) » n’est pas ajoutée." : "\(modele.nonAjoutees.count) tâches ne sont pas ajoutées.")
+                    .foregroundStyle(Jeton.danger)
+                Button("Réessayer") { modele.reessayerLesAjouts() }
+                    .font(.footnote.weight(.semibold))
+                    .frame(minHeight: 44)
+            }
+        } else if ajoutees > 0 {
+            Text(ajoutees == 1 ? "1 tâche ajoutée" : "\(ajoutees) tâches ajoutées").contentTransition(.numericText())
+        }
+    }
+
+    private var propre: String { titre.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var pret: Bool { (1...Self.maximum).contains(propre.count) }
+
+    /// Un Retour au bout valide ; un texte collé sur plusieurs lignes tient sur une seule.
+    private func lireLeRetour(_ saisi: String) {
+        guard saisi.contains(where: \.isNewline) else { return }
+        let valide = saisi.last?.isNewline == true
+        titre = saisi.split(whereSeparator: \.isNewline).joined(separator: " ")
+        guard valide, !envoi else { return }
+        if propre.isEmpty { quitter() } else { ajouter() }
+    }
 
     private func ajouter() {
-        guard pret, !envoi else { return }
+        guard pret else { return }
+        modele.ajouter(NouvelleTache(title: propre, space: espace, due_date: echeance.jour, due_time: echeance.heure, priority: priorite))
+        AccessibilityNotification.Announcement("« \(propre) » ajoutée").post()
+        titre = ""
+        withAnimation { ajoutees += 1 }
+    }
+
+    private func quitter() {
+        guard attendre, ajoutees > 0 else {
+            fermer()
+            return
+        }
+        // Un échec déjà lu n'empêche plus de fermer.
+        let connues = modele.nonAjoutees.count
         envoi = true
-        erreur = nil
-        let nouvelle = NouvelleTache(
-            title: titre.trimmingCharacters(in: .whitespacesAndNewlines),
-            space: espace,
-            due_date: echeance.jour,
-            due_time: echeance.heure,
-            priority: priorite
-        )
         Task {
-            let echec = await modele.creer(nouvelle)
+            await modele.finirLesEcritures()
             envoi = false
-            if let echec {
-                erreur = echec.phrase
-                AccessibilityNotification.Announcement(echec.phrase).post()
-            } else {
-                fermer()
-            }
+            if modele.nonAjoutees.count <= connues { fermer() }
         }
     }
 }

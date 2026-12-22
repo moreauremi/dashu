@@ -1,7 +1,7 @@
 import Foundation
 import SurvolKit
 
-/// Signale chaque écriture réussie sur les tâches ou l'agenda : les rappels suivent sans que les écrans aient à y penser.
+/// Signale chaque écriture réussie sur les tâches, l'agenda ou le minuteur : les rappels suivent sans que les écrans aient à y penser.
 struct TransportTemoin: Transport {
     static let ecriture = Notification.Name("survol.ecriture")
     let interne: any Transport
@@ -16,6 +16,6 @@ struct TransportTemoin: Transport {
 
     static func change(_ r: URLRequest) -> Bool {
         guard let methode = r.httpMethod, methode != "GET", let chemin = r.url?.path() else { return false }
-        return ["/tasks", "/events", "/calendar"].contains { chemin.hasPrefix("/api/app/v1\($0)") }
+        return ["/tasks", "/events", "/calendar", "/minuteur", "/settings/modules"].contains { chemin.hasPrefix("/api/app/v1\($0)") }
     }
 }

@@ -41,6 +41,31 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Recherche-Fichier", fond: false)
     }
 
+    /// L'appui long de l'Accueil : le menu du système, avec un aperçu, sur une tâche puis sur une note.
+    func testAppuiLongDansLAccueil() {
+        let app = plus()
+        app.buttons["Accueil"].firstMatch.tap()
+        let tache = app.tache("Configurer le VLAN")
+        XCTAssertTrue(tache.waitForExistence(timeout: 10))
+        for _ in 0..<3 where !tache.isHittable { app.swipeUp() }
+        tache.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Ouvrir"].waitForExistence(timeout: 5), "pas de menu sur une tâche")
+        XCTAssertTrue(app.buttons["En cours"].exists)
+        garder("\(theme)-Appui-Tâche", fond: false)
+        app.buttons["Supprimer"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Supprimer cette tâche ?"].waitForExistence(timeout: 5), "la suppression ne demande rien")
+        app.buttons["Annuler"].firstMatch.tap()
+
+        let note = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cours réseau'")).firstMatch
+        for _ in 0..<4 where !(note.exists && note.isHittable) { app.swipeUp() }
+        note.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Partager le texte"].waitForExistence(timeout: 5), "pas de menu sur une note")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sépare des machines'")).firstMatch.waitForExistence(timeout: 5), "l'aperçu n'a pas le texte de la note")
+        garder("\(theme)-Appui-Note", fond: false)
+        app.buttons["Ouvrir"].tap()
+        XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10), "« Ouvrir » n'ouvre pas la note")
+    }
+
     /// Supprimer une note ouverte depuis l'Accueil : on revient à la liste, sans elle ; « Annuler » la rend.
     func testSupprimerUneNoteDepuisLAccueil() {
         let app = plus()
@@ -67,6 +92,40 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Fichiers-École", fond: false)
     }
 
+    /// Candidatures, depuis Plus : la liste par étape, une fiche, une création, un changement d'étape par le menu.
+    func testCandidatures() {
+        let app = plus()
+        let lien = app.buttons["Candidatures"].firstMatch
+        for _ in 0..<3 where !lien.isHittable { app.swipeUp() }
+        lien.tap()
+        XCTAssertTrue(app.navigationBars["Candidatures"].waitForExistence(timeout: 5))
+        let aRelancer = app.tache("Orange Cyberdéfense")
+        XCTAssertTrue(aRelancer.waitForExistence(timeout: 10), "la candidature à relancer manque")
+        garder("\(theme)-Candidatures")
+
+        aRelancer.tap()
+        XCTAssertTrue(app.navigationBars["Candidature"].waitForExistence(timeout: 5))
+        garder("\(theme)-Candidature")
+        app.navigationBars["Candidature"].buttons.firstMatch.tap()
+
+        app.buttons["Nouvelle candidature"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle candidature"].waitForExistence(timeout: 5))
+        app.textFields["Entreprise ou école"].tap()
+        app.typeText("Acme")
+        garder("\(theme)-Candidature-Ajout", fond: false)
+        app.navigationBars.buttons["Ajouter"].tap()
+        let acme = app.tache("Acme")
+        XCTAssertTrue(acme.waitForExistence(timeout: 5), "la candidature créée ne s'affiche pas")
+
+        acme.press(forDuration: 1.2)
+        // Le menu, pas le contrôle segmenté : lui n'est pas dans une liste.
+        app.collectionViews.buttons["Entretien"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Déplacée dans « Entretien »"].waitForExistence(timeout: 5))
+        XCTAssertTrue(acme.waitForNonExistence(timeout: 5), "la candidature est encore dans « À envoyer »")
+        app.segmentedControls.buttons["Entretien"].tap()
+        XCTAssertTrue(acme.waitForExistence(timeout: 5))
+    }
+
     func testPlusEtReglages() {
         let app = plus()
         garder("\(theme)-Plus", fond: false)
@@ -91,6 +150,36 @@ final class EcransUITests: XCTestCase {
         let suit = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { onglets.element(boundBy: 0).label == "Notes" } }, evaluatedWith: nil)
         wait(for: [suit], timeout: 5)
         garder("\(theme)-Barre-Suivie", fond: false)
+    }
+
+    /// Révisions depuis Plus : retourner la carte, répondre au bouton, puis en glissant.
+    func testUneSeanceDeRevision() {
+        let app = plus()
+        app.buttons["Révisions"].firstMatch.tap()
+        let commencer = app.buttons["Commencer"].firstMatch
+        XCTAssertTrue(commencer.waitForExistence(timeout: 10))
+        garder("\(theme)-Révisions", fond: false)
+        commencer.tap()
+        XCTAssertTrue(app.navigationBars["1 sur 4"].waitForExistence(timeout: 5))
+        app.buttons["Voir la réponse"].tap()
+        XCTAssertTrue(app.buttons["Je savais"].waitForExistence(timeout: 5))
+        garder("\(theme)-Séance-Réponse", fond: false)
+        app.buttons["Je savais"].tap()
+        XCTAssertTrue(app.navigationBars["2 sur 4"].waitForExistence(timeout: 5))
+        let carte = app.descendants(matching: .any)["carte"].firstMatch
+        carte.swipeLeft()
+        XCTAssertTrue(app.navigationBars["2 sur 4"].exists, "glisser sans avoir vu la réponse ne répond pas")
+        carte.tap()
+        XCTAssertTrue(app.buttons["À revoir"].waitForExistence(timeout: 5))
+        carte.swipeLeft()
+        XCTAssertTrue(app.navigationBars["3 sur 4"].waitForExistence(timeout: 5))
+    }
+
+    func testLeMinuteur() {
+        let app = plus()
+        app.buttons["Minuteur"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Démarrer"].waitForExistence(timeout: 10))
+        garder("\(theme)-Minuteur", fond: false)
     }
 
     /// Exigence 23 : une feuille ouverte ne se voit pas dans le sélecteur d'apps. À regarder sur la capture.

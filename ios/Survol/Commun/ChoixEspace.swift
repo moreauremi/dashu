@@ -36,7 +36,6 @@ private struct ChoixEspace: ViewModifier {
                 }
             }
             .sheet(isPresented: $gestion) { GestionEspaces(espaces: espaces) }
-            .sensoryFeedback(.selection, trigger: espaces.slug)
     }
 
     @ViewBuilder

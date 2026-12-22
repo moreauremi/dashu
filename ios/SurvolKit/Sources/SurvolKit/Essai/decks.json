@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "name": "Réseaux : le modèle OSI",
+    "space": "ecole",
+    "cards": 5,
+    "due": 2,
+    "new": 2,
+    "can_manage": true
+  },
+  {
+    "id": 2,
+    "name": "Anglais professionnel",
+    "space": "ecole",
+    "cards": 0,
+    "due": 0,
+    "new": 0,
+    "can_manage": false
+  }
+]

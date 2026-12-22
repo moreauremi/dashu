@@ -9,7 +9,7 @@ struct EcranEspaces: View {
         List {
             Section {
                 ForEach(espaces.ouverts) { espace in
-                    Button { espaces.slug = espace.slug } label: {
+                    Button { withAnimation(.smooth) { espaces.slug = espace.slug } } label: {
                         HStack(spacing: 12) {
                             PointEspace(couleur: espace.color)
                             VStack(alignment: .leading) {
@@ -63,7 +63,6 @@ struct EcranEspaces: View {
         .background(Jeton.fond)
         .navigationTitle("Espaces")
         .navigationBarTitleDisplayMode(.inline)
-        .sensoryFeedback(.selection, trigger: espaces.slug)
     }
 }
 
@@ -80,7 +79,7 @@ struct EcranCouleur: View {
         var id: String { cle }
     }
 
-    static let choix = [
+    nonisolated static let choix = [
         Choix(cle: "orange", nom: "Orange"),
         Choix(cle: "blue", nom: "Bleu"),
         Choix(cle: "green", nom: "Vert"),

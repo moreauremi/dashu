@@ -22,7 +22,9 @@ struct SystemeTests {
         #expect(try change("PATCH", "/api/app/v1/tasks/3"))
         #expect(try change("DELETE", "/api/app/v1/events/3"))
         #expect(try change("POST", "/api/app/v1/calendar/refresh"))
+        #expect(try change("POST", "/api/app/v1/minuteur/start"))
         #expect(try !change("GET", "/api/app/v1/tasks"))
+        #expect(try !change("GET", "/api/app/v1/minuteur"))
         #expect(try !change("POST", "/api/app/v1/notes"))
         #expect(try !change("POST", "/app/jeton"))
     }

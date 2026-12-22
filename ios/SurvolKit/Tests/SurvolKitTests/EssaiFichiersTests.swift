@@ -32,6 +32,17 @@ import FoundationNetworking
         #expect(accents.map(\.id) == [2], "accents ignorés")
     }
 
+    @Test func annulerUneSuppressionRendLeDossierEtSonContenu() async throws {
+        let a = api()
+        let avant = try await lire(a, "/files", ["space": "ecole", "folder": "2"], [Fichier].self)
+        try await a.supprimer("/folders/2")
+        #expect(try await lire(a, "/folders", [:], [Dossier].self).contains { $0.id == 2 } == false)
+        let _: Vide = try await a.ecrire(.post, "/trash/dossier/2/restore", Vide())
+        #expect(try await lire(a, "/folders", [:], [Dossier].self).contains { $0.id == 2 })
+        let apres = try await lire(a, "/files", ["space": "ecole", "folder": "2"], [Fichier].self)
+        #expect(Set(apres.map(\.id)) == Set(avant.map(\.id)))
+    }
+
     @Test func renommerDeplacerSupprimer() async throws {
         let a = api()
         let renomme: Fichier = try await a.ecrire(.patch, "/files/3", ModifFichier(name: "Rapport final"))

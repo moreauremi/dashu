@@ -12,10 +12,11 @@ struct SectionEcheance: View {
 
     var body: some View {
         Section("Échéance") {
+            JoursProposes(echeance: $echeance)
             Toggle("Jour", isOn: Binding(
                 get: { echeance.jour != nil },
                 set: { echeance = Echeance(jour: $0 ? Paris.jour(Date()) : nil, heure: nil) }
-            ))
+            ).animation())
             if let jour = echeance.jour {
                 ChampJour(titre: "Date", jour: Binding(
                     get: { echeance.jour ?? jour },
@@ -24,7 +25,7 @@ struct SectionEcheance: View {
                 Toggle("Heure", isOn: Binding(
                     get: { echeance.heure != nil },
                     set: { echeance.heure = $0 ? Self.heureProposee : nil }
-                ))
+                ).animation())
                 if let heure = echeance.heure {
                     ChampHeure(titre: "À", heure: Binding(
                         get: { echeance.heure ?? heure },
@@ -38,6 +39,47 @@ struct SectionEcheance: View {
     /// L'heure ronde qui suit maintenant, 22:00 au plus.
     private static var heureProposee: Heure? {
         Heure(heure: min(Horodatage(date: Date()).heure.heure + 1, 22), minute: 0)
+    }
+}
+
+/// Les jours les plus choisis, en un toucher. L'heure déjà mise reste.
+private struct JoursProposes: View {
+    @Binding var echeance: Echeance
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(JourPropose.liste(Paris.jour(Date()))) { propose in
+                    let choisi = echeance.jour == propose.jour
+                    Button(propose.nom) { withAnimation { echeance.jour = propose.jour } }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .tint(choisi ? Color.accentColor : Jeton.texte2)
+                        .frame(minHeight: 44)
+                        .accessibilityAddTraits(choisi ? .isSelected : [])
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+}
+
+struct JourPropose: Identifiable {
+    let nom: String
+    let jour: Jour
+    var id: Int { jour.numero }
+
+    /// Aujourd'hui, demain, puis le samedi et le lundi qui viennent s'ils sont plus loin.
+    static func liste(_ aujourdhui: Jour) -> [JourPropose] {
+        let suivants = [6, 1]
+            .map { voulu in aujourdhui.ajouter(jours: (voulu - aujourdhui.jourDeSemaine + 7) % 7) }
+            .filter { aujourdhui.jours(jusqua: $0) > 1 }
+            .sorted()
+        return [
+            JourPropose(nom: "Aujourd’hui", jour: aujourdhui),
+            JourPropose(nom: "Demain", jour: aujourdhui.ajouter(jours: 1)),
+        ] + suivants.map { JourPropose(nom: $0.nomDuJour.capitalized, jour: $0) }
     }
 }
 

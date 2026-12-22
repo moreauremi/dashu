@@ -2,7 +2,7 @@ import Foundation
 
 /// Les onglets de la barre du bas. « Plus » est toujours le dernier.
 enum Onglet: String, CaseIterable, Identifiable, Sendable {
-    case accueil, taches, notes, fichiers, agenda, plus
+    case accueil, taches, notes, fichiers, agenda, messages, revisions, minuteur, plus
 
     var id: String { rawValue }
 
@@ -13,6 +13,9 @@ enum Onglet: String, CaseIterable, Identifiable, Sendable {
         case .notes: "Notes"
         case .fichiers: "Fichiers"
         case .agenda: "Agenda"
+        case .messages: "Messages"
+        case .revisions: "Révisions"
+        case .minuteur: "Minuteur"
         case .plus: "Plus"
         }
     }
@@ -24,6 +27,9 @@ enum Onglet: String, CaseIterable, Identifiable, Sendable {
         case .notes: "text.book.closed"
         case .fichiers: "folder"
         case .agenda: "calendar"
+        case .messages: "bubble.left"
+        case .revisions: "graduationcap"
+        case .minuteur: "timer"
         case .plus: "ellipsis"
         }
     }
@@ -37,6 +43,9 @@ enum Onglet: String, CaseIterable, Identifiable, Sendable {
         case "notes": self = .notes
         case "files": self = .fichiers
         case "calendar": self = .agenda
+        case "messages": self = .messages
+        case "revisions": self = .revisions
+        case "minuteur": self = .minuteur
         default: return nil
         }
     }

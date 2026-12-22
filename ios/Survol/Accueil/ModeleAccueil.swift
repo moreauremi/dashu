@@ -78,17 +78,33 @@ final class ModeleAccueil {
         if !Task.isCancelled { await agenda.charger(mois.decale(mois: 1)) }
     }
 
+    /// La même demande que l'écran Notes : les deux partagent le cache.
+    private static func demande(_ espace: String) -> [String: String] {
+        espace == EspaceActif.ensemble ? ["limit": "100"] : ["limit": "100", "space": espace]
+    }
+
+    /// La copie de l'iPhone, avant la première image : l'Accueil s'ouvre rempli. `charger` prend la suite.
+    func montrerLaCopie() {
+        taches.montrerLaCopie()
+        let mois = Paris.jour(Date()).premierDuMois
+        agenda.montrerLaCopie(mois)
+        agenda.montrerLaCopie(mois.decale(mois: 1))
+        if parEspace[espaces.slug] == nil, let lu: Lu<[ResumeNote]> = session.client.enCache("/notes", Self.demande(espaces.slug)) {
+            parEspace[espaces.slug] = lu.valeur
+        }
+    }
+
     func chargerNotes() async {
         let espace = espaces.slug
-        // La même demande que l'écran Notes : les deux partagent le cache.
-        var query = ["limit": "100"]
-        if espace != EspaceActif.ensemble { query["space"] = espace }
         do {
-            let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = session.client.lire("/notes", query)
+            let flux: AsyncThrowingStream<Lu<[ResumeNote]>, Error> = session.client.lire("/notes", Self.demande(espace))
             for try await lu in flux {
-                parEspace[espace] = lu.valeur
                 notesHorsLigne = lu.horsLigne
                 erreurNotes = nil
+                // La première liste s'affiche d'un coup ; ensuite, une note ajoutée ou partie s'anime.
+                if parEspace[espace] != lu.valeur {
+                    withAnimation(parEspace[espace] == nil ? nil : .default) { parEspace[espace] = lu.valeur }
+                }
             }
         } catch is CancellationError {
             return

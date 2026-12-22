@@ -1,4 +1,3 @@
-import QuickLook
 import SurvolKit
 import SwiftUI
 
@@ -10,6 +9,7 @@ struct EcranFichiers: View {
 
     @State private var modele: ModeleFichiers
     @State private var choisi: String?
+    @Namespace private var espaceDeNoms
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -25,10 +25,8 @@ struct EcranFichiers: View {
         } detail: {
             NavigationStack {
                 if let choisi, espaces.espace(choisi) != nil {
-                    VueDossier(lieu: Lieu(espace: choisi, dossier: nil), session: session, espaces: espaces, modele: modele)
-                        .navigationDestination(for: Lieu.self) { lieu in
-                            VueDossier(lieu: lieu, session: session, espaces: espaces, modele: modele)
-                        }
+                    dossier(Lieu(espace: choisi, dossier: nil))
+                        .navigationDestination(for: Lieu.self) { dossier($0) }
                 } else {
                     ContentUnavailableView("Choisis un espace", systemImage: "folder")
                         .background(Jeton.fond)
@@ -38,7 +36,7 @@ struct EcranFichiers: View {
             .id(choisi)
         }
         .navigationSplitViewStyle(.balanced)
-        .quickLookPreview($modele.apercu)
+        .apercu($modele.apercu, depuis: espaceDeNoms)
         .sheet(item: $modele.presentation) { presentation in
             switch presentation {
             case .partage(let url):
@@ -47,6 +45,10 @@ struct EcranFichiers: View {
                 EnregistrerDansFichiers(url: url) { modele.presentation = nil }
             }
         }
+    }
+
+    private func dossier(_ lieu: Lieu) -> some View {
+        VueDossier(lieu: lieu, session: session, espaces: espaces, modele: modele, espaceDeNoms: espaceDeNoms)
     }
 
     private var listeDesEspaces: some View {

@@ -1,0 +1,111 @@
+import Foundation
+import SurvolKit
+import Testing
+
+@testable import Survol
+
+struct MessagesTests {
+    private let serveur = URL(string: "https://app.survol.dev")!
+
+    private func liens(_ texte: String) -> [String] {
+        LiensMessage.texte(texte, serveur: serveur).runs.compactMap { $0.link?.absoluteString }
+    }
+
+    @Test func seulesLesNotesEtLesFichiersDeSurvolSontDesLiens() {
+        #expect(liens("Voilà https://app.survol.dev/notes/12 et https://app.survol.dev/e/ecole/files/3") == [
+            "https://app.survol.dev/notes/12", "https://app.survol.dev/e/ecole/files/3",
+        ])
+        #expect(liens("https://exemple.fr/notes/12 https://app.survol.dev/app/connexion?defi=x https://app.survol.dev/settings").isEmpty)
+        #expect(liens("tel:0600000000").isEmpty)
+        let rendu = LiensMessage.texte("a https://app.survol.dev/notes/12 b https://exemple.fr", serveur: serveur)
+        #expect(String(rendu.characters) == "a Note de Survol b https://exemple.fr")
+    }
+
+    @Test func uneAdresseCoupeeParLeServeurNeSAffichePas() {
+        let debut = String(repeating: "x", count: 119) + " "
+        #expect(LiensMessage.apercu(debut + "https://app.survol.d", serveur: serveur) == debut + "…")
+        #expect(LiensMessage.apercu("https://app.survol.dev/notes/12", serveur: serveur) == "Note de Survol")
+    }
+
+    /// Le jeton reste dans l'en-tête, et ne part jamais en clair.
+    @Test func leCanalNEstOuvertQuEnChiffre() throws {
+        var requete = URLRequest(url: try #require(URL(string: "https://app.survol.dev/api/app/v1/messaging/live")))
+        requete.setValue("Bearer x", forHTTPHeaderField: "Authorization")
+        let directe = try #require(CanalDirect.enDirect(requete))
+        #expect(directe.url?.absoluteString == "wss://app.survol.dev/api/app/v1/messaging/live")
+        #expect(directe.value(forHTTPHeaderField: "Authorization") == "Bearer x")
+        requete.url = URL(string: "http://app.survol.dev/")
+        #expect(CanalDirect.enDirect(requete) == nil)
+    }
+}
+
+/// Sur les données d'essai : l'onglet s'ouvre quand le serveur a une messagerie, et un envoi arrive une seule fois.
+@MainActor
+struct ModeleMessagesTests {
+    private func session(_ transport: any Transport) throws -> Session {
+        Session(
+            serveur: try #require(URL(string: "https://essai.invalid")), transport: transport,
+            coffre: CoffreMemoire(renouvellement: "essai"),
+            cache: Cache(dossier: URL.temporaryDirectory.appending(path: UUID().uuidString)), essai: true
+        )
+    }
+
+    @Test func laMessagerieAllumeeDeverrouilleLOnglet() async throws {
+        let session = try session(TransportEssai())
+        let espaces = EspaceActif(session: session)
+        let modele = ModeleMessages(session: session, espaces: espaces)
+        #expect(espaces.coupes.contains("messages"))
+        await modele.charger()
+        #expect(!espaces.coupes.contains("messages"))
+        #expect(modele.nonLus == 3)
+        #expect(modele.invitations.count == 1)
+    }
+
+    @Test func eteinteElleNeSeMontrePas() async throws {
+        let session = try session(SansMessagerie())
+        let espaces = EspaceActif(session: session)
+        let modele = ModeleMessages(session: session, espaces: espaces)
+        await modele.charger()
+        #expect(!espaces.messagerie)
+        #expect(modele.erreur == nil)
+    }
+
+    @Test func unMessageEnvoyeEntreDansLeFilEtQuitteLaFile() async throws {
+        let session = try session(TransportEssai())
+        let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))
+        let conversation = ModeleConversation(id: 1, messages: modele)
+        modele.ouverte = conversation
+        await conversation.charger()
+        let avant = conversation.fil?.messages.count ?? 0
+        conversation.texte = "  Bonjour  "
+        await conversation.envoyer()
+        #expect(conversation.texte.isEmpty)
+        for _ in 0..<200 where !modele.file.vide { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(modele.file.vide)
+        #expect(conversation.fil?.messages.count == avant + 1)
+        #expect(conversation.fil?.messages.last?.text == "Bonjour")
+    }
+
+    @Test func modifierRendLeBrouillonDAvant() async throws {
+        let session = try session(TransportEssai())
+        let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))
+        let conversation = ModeleConversation(id: 1, messages: modele)
+        await conversation.charger()
+        conversation.texte = "à moitié"
+        conversation.modifier(try #require(conversation.fil?.messages.last))
+        #expect(conversation.texte != "à moitié")
+        conversation.annulerLaPreparation()
+        #expect(conversation.texte == "à moitié")
+    }
+}
+
+/// Un serveur dont la messagerie est éteinte : 404 partout.
+private struct SansMessagerie: Transport {
+    func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let jeton = r.url?.path() == "/app/jeton"
+        let corps = jeton ? #"{"acces":"a","renouvellement":"r","expire_dans":3600}"# : #"{"error":"introuvable"}"#
+        guard let url = r.url, let reponse = HTTPURLResponse(url: url, statusCode: jeton ? 200 : 404, httpVersion: nil, headerFields: nil)
+        else { throw URLError(.badURL) }
+        return (Data(corps.utf8), reponse)
+    }
+}

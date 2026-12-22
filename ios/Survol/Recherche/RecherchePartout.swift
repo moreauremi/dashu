@@ -1,4 +1,3 @@
-import QuickLook
 import SurvolKit
 import SwiftUI
 
@@ -12,7 +11,9 @@ struct RecherchePartout: ViewModifier {
     @Binding var evenement: Evenement?
 
     @State private var fichiers: OuvreurFichiers
+    @State private var vignettes: Vignettes
     @State private var saisie = false
+    @Namespace private var espaceDeNoms
 
     init(session: Session, espaces: EspaceActif, modele: ModeleRecherche, evenement: Binding<Evenement?>) {
         self.session = session
@@ -20,6 +21,7 @@ struct RecherchePartout: ViewModifier {
         self.modele = modele
         _evenement = evenement
         _fichiers = State(initialValue: OuvreurFichiers(session: session))
+        _vignettes = State(initialValue: Vignettes(session: session))
     }
 
     func body(content: Content) -> some View {
@@ -34,12 +36,13 @@ struct RecherchePartout: ViewModifier {
         .autocorrectionDisabled()
         .overlay(alignment: .bottom) {
             VStack(spacing: 0) {
-                if let recu = fichiers.telechargement { BandeauTelechargement(fichier: recu) { fichiers.annuler() } }
+                if fichiers.lent, let recu = fichiers.telechargement { BandeauTelechargement(fichier: recu) { fichiers.annuler() } }
                 VueAvis(avis: $fichiers.avis)
             }
             .animation(.default, value: fichiers.avis?.id)
+            .animation(.snappy, value: fichiers.lent)
         }
-        .quickLookPreview($fichiers.apercu)
+        .apercu($fichiers.apercu, depuis: espaceDeNoms)
         .task(id: Preparation(saisie: saisie, reveils: session.reveils)) { if saisie { await modele.preparer() } }
         .task(id: Demande(question: modele.question, reveils: session.reveils)) { await modele.chercher() }
     }
@@ -57,7 +60,9 @@ struct RecherchePartout: ViewModifier {
     private var resultats: some View {
         let taches = modele.tachesTrouvees
         let evenements = modele.evenementsTrouves
-        let vide = taches.isEmpty && evenements.isEmpty && modele.notes.isEmpty && modele.fichiers.isEmpty
+        let notes = modele.notes
+        let trouves = modele.fichiers
+        let vide = taches.isEmpty && evenements.isEmpty && notes.isEmpty && trouves.isEmpty
         let aujourdhui = Paris.jour(Date())
         return List {
             groupe("Tâches", taches) { ligne($0, aujourdhui) }
@@ -68,14 +73,17 @@ struct RecherchePartout: ViewModifier {
                     jour: trouve.start.jour.relatif(a: aujourdhui)
                 ) { evenement = trouve }
             }
-            groupe("Notes", modele.notes) { note in
+            groupe("Notes", notes) { note in
                 lien(.note(note)) {
                     LigneNoteRecente(note: note, espace: nomDeLEspace(note.space), aujourdhui: aujourdhui, extrait: note.apercu)
                 }
             }
-            groupe("Fichiers", modele.fichiers) { fichier in
+            groupe("Fichiers", trouves) { fichier in
                 Button { fichiers.ouvrir(fichier) } label: {
-                    LigneFichierTrouve(fichier: fichier, espace: nomDeLEspace(fichier.space))
+                    LigneFichierTrouve(
+                        fichier: fichier, espace: nomDeLEspace(fichier.space), vignettes: vignettes,
+                        progression: fichiers.telechargement?.id == fichier.id ? fichiers.progression : nil, espaceDeNoms: espaceDeNoms
+                    )
                 }
                 .accessibilityHint("Ouvre un aperçu")
             }
@@ -93,7 +101,7 @@ struct RecherchePartout: ViewModifier {
         .overlay { if vide { sansResultat } }
         .safeAreaBar(edge: .top) {
             if modele.horsLigne {
-                Label("Hors connexion : seul ce qui est déjà sur ton iPhone se cherche, sans les fichiers.", systemImage: "wifi.slash")
+                Label("Hors connexion : seul ce qui est déjà sur ton iPhone se cherche.", systemImage: "wifi.slash")
                     .font(.footnote)
                     .foregroundStyle(Jeton.texte2)
                     .padding(.horizontal)
@@ -172,14 +180,14 @@ struct RecherchePartout: ViewModifier {
 private struct LigneFichierTrouve: View {
     let fichier: Fichier
     let espace: Espace?
+    let vignettes: Vignettes
+    let progression: Double?
+    let espaceDeNoms: Namespace.ID
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: TypeFichier(mime: fichier.mime).symbole)
-                .font(.title3)
-                .foregroundStyle(Jeton.texte2)
-                .frame(minWidth: 32)
-                .accessibilityHidden(true)
+            VignetteFichier(fichier: fichier, vignettes: vignettes, progression: progression)
+                .matchedTransitionSource(id: fichier.id, in: espaceDeNoms)
             VStack(alignment: .leading, spacing: 4) {
                 Text(fichier.name).foregroundStyle(Jeton.texte)
                 HStack(spacing: 6) {

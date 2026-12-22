@@ -39,21 +39,36 @@ final class ModeleFichiers {
     private(set) var horsLigne = false
     var avis: Avis?
     /// Ouvert par QuickLook.
-    var apercu: URL?
+    var apercu: FichierOuvert?
     var presentation: Presentation?
     /// Un téléchargement en cours (le nom du fichier) ; on peut l'annuler.
-    var telechargement: Fichier? { ouvreur.telechargement }
+    var telechargement: Fichier? { ouvreur.lent ? ouvreur.telechargement : nil }
+    /// L'anneau autour de la vignette du fichier qui arrive.
+    func progression(de fichier: Fichier) -> Double? { ouvreur.telechargement?.id == fichier.id ? ouvreur.progression : nil }
 
     let envois: EnvoisEnCours
+    let vignettes: Vignettes
 
     @ObservationIgnored private let session: Session
     private let ouvreur: OuvreurFichiers
+    /// La copie de l'iPhone passe d'abord : elle ne défait ni une liste plus récente, ni un geste tout juste fait.
+    @ObservationIgnored private var recues: [Lieu: Date] = [:]
+    @ObservationIgnored private var dossiersRecus = Date.distantPast
+    /// Compte les gestes : une lecture partie avant l'un d'eux ne le défait pas.
+    @ObservationIgnored private var gestes = 0
 
     init(session: Session) {
         self.session = session
         ouvreur = OuvreurFichiers(session: session)
         envois = EnvoisEnCours(session: session)
+        vignettes = Vignettes(session: session)
         envois.termine = { [weak self] fichier in self?.apparu(fichier) }
+    }
+
+    /// Un geste de la personne, ou ce qu'il devient : il se voit tout de suite.
+    private func agir(_ geste: () -> Void) {
+        gestes += 1
+        withAnimation(.snappy, geste)
     }
 
     // MARK: Lire
@@ -64,18 +79,41 @@ final class ModeleFichiers {
 
     func chargement(de lieu: Lieu) -> Chargement { chargements[lieu] ?? .premier }
 
-    /// Les fichiers d'un lieu. Les dossiers se chargent à part (`chargerTout`), en même temps.
-    func charger(_ lieu: Lieu) async {
+    private func requete(_ lieu: Lieu) -> [String: String] {
         var requete = ["space": lieu.espace, "limit": "200"]
         if let d = lieu.dossier { requete["folder"] = String(d) }
+        return requete
+    }
+
+    /// Dès la première image de l'écran, ce que l'iPhone a déjà.
+    func montrerLaCopie(_ lieu: Lieu) {
+        if dossiers.isEmpty, let lu: Lu<[Dossier]> = session.client.enCache("/folders") {
+            dossiersRecus = lu.date
+            changerDossiers(lu.valeur)
+        }
+        if chargements[lieu] == nil, let lu: Lu<[Fichier]> = session.client.enCache("/files", requete(lieu)) { recevoir(lu, lieu, gestes) }
+    }
+
+    private func recevoir(_ lu: Lu<[Fichier]>, _ lieu: Lieu, _ depart: Int) {
+        guard lu.date > recues[lieu] ?? .distantPast else { return }
+        recues[lieu] = lu.date
+        guard depart == gestes || chargements[lieu] != .pret else { return }
+        withAnimation(chargements[lieu] == .pret ? .default : nil) {
+            // Sans `folder`, le serveur rend aussi ce qui est rangé dans les dossiers : la racine ne garde que le sien.
+            fichiers[lieu] = lieu.dossier == nil ? lu.valeur.filter { $0.folder == nil } : lu.valeur
+            if lu.valeur.count >= 200 { tronques.insert(lieu) } else { tronques.remove(lieu) }
+            chargements[lieu] = .pret
+        }
+    }
+
+    /// Les fichiers d'un lieu. Les dossiers se chargent à part (`chargerTout`), en même temps.
+    func charger(_ lieu: Lieu) async {
+        let depart = gestes
         do {
-            let flux: AsyncThrowingStream<Lu<[Fichier]>, Error> = session.client.lire("/files", requete)
+            let flux: AsyncThrowingStream<Lu<[Fichier]>, Error> = session.client.lire("/files", requete(lieu))
             for try await lu in flux {
                 horsLigne = lu.horsLigne
-                // Sans `folder`, le serveur rend aussi ce qui est rangé dans les dossiers : la racine ne garde que le sien.
-                fichiers[lieu] = lieu.dossier == nil ? lu.valeur.filter { $0.folder == nil } : lu.valeur
-                if lu.valeur.count >= 200 { tronques.insert(lieu) } else { tronques.remove(lieu) }
-                chargements[lieu] = .pret
+                recevoir(lu, lieu, depart)
             }
         } catch is CancellationError {
             return
@@ -97,11 +135,13 @@ final class ModeleFichiers {
     }
 
     func chargerDossiers() async {
+        let depart = gestes
         do {
             let flux: AsyncThrowingStream<Lu<[Dossier]>, Error> = session.client.lire("/folders", [:])
-            for try await lu in flux {
-                dossiers = lu.valeur
-                arbre = ArbreFichiers(dossiers: lu.valeur)
+            for try await lu in flux where lu.date > dossiersRecus {
+                dossiersRecus = lu.date
+                guard depart == gestes || dossiers.isEmpty else { continue }
+                withAnimation(dossiers.isEmpty ? nil : .default) { changerDossiers(lu.valeur) }
             }
         } catch is CancellationError {
             return
@@ -124,6 +164,13 @@ final class ModeleFichiers {
         }
     }
 
+    /// Dans ce que l'app a déjà lu de cet espace, à chaque lettre. `deja` : ce que la recherche montrait.
+    func trouverIci(_ texte: String, espace: String, deja: [Fichier]) -> [Fichier] {
+        let mots = Recherche.mots(texte)
+        let ici = fichiers.values.joined().filter { $0.space == espace }
+        return TriFichiers.nom.trier(Recherche.completer(ici, avec: deja).filter { Recherche.correspond(mots, [$0.name]) })
+    }
+
     /// La recherche du serveur (nom, accents ignorés) dans un espace : tout ce qu'il contient, dossiers compris.
     func chercher(_ texte: String, espace: String) async -> [Fichier]? {
         do {
@@ -142,18 +189,22 @@ final class ModeleFichiers {
 
     /// Un fichier que l'envoi vient de ranger : il entre dans la liste de son lieu, et la jauge se met à jour.
     private func apparu(_ fichier: Fichier) {
+        agir { ranger(fichier) }
+        Task { await chargerStockage() }
+    }
+
+    private func ranger(_ fichier: Fichier) {
         let lieu = Lieu(espace: fichier.space, dossier: fichier.folder)
         var liste = fichiers[lieu] ?? []
         liste.removeAll { $0.id == fichier.id }
         liste.append(fichier)
         // Un lieu qu'on n'a pas encore ouvert se charge en entier à sa première visite.
         if chargements[lieu] != nil { fichiers[lieu] = liste }
-        Task { await chargerStockage() }
     }
 
     // MARK: Ouvrir, partager, enregistrer
 
-    func ouvrir(_ fichier: Fichier) { telecharger(fichier) { self.apercu = $0 } }
+    func ouvrir(_ fichier: Fichier) { telecharger(fichier) { self.apercu = FichierOuvert(id: fichier.id, url: $0) } }
     func partager(_ fichier: Fichier) { telecharger(fichier) { self.presentation = .partage($0) } }
     func enregistrer(_ fichier: Fichier) { telecharger(fichier) { self.presentation = .enregistrement($0) } }
 
@@ -173,32 +224,66 @@ final class ModeleFichiers {
             return false
         }
         if nom == fichier.name { return true }
-        return await modifier(fichier, ModifFichier(name: nom))
+        var change = fichier
+        change.name = nom
+        return await modifier(fichier, change, ModifFichier(name: nom))
     }
 
     /// `espace` : celui d'arrivée ; `dossier` nul : sa racine.
     @discardableResult
     func deplacer(_ fichier: Fichier, vers dossier: Int?, dans espace: String) async -> Bool {
         let ailleurs = espace != fichier.space
-        return await modifier(fichier, ModifFichier(space: ailleurs ? espace : nil, folder: dossier.map { .valeur($0) } ?? .nul))
+        var change = fichier
+        change.space = espace
+        change.folder = dossier
+        return await modifier(fichier, change, ModifFichier(space: ailleurs ? espace : nil, folder: dossier.map { .valeur($0) } ?? .nul))
     }
 
-    private func modifier(_ fichier: Fichier, _ modif: ModifFichier) async -> Bool {
+    /// `change` se voit tout de suite ; un refus remet le fichier d'avant.
+    private func modifier(_ fichier: Fichier, _ change: Fichier, _ modif: ModifFichier) async -> Bool {
+        remplacer(change)
         do {
             let neuf: Fichier = try await session.client.ecrire(.patch, "/files/\(fichier.id)", modif)
-            retirer(fichier)
-            apparu(neuf)
+            remplacer(neuf)
             return true
         } catch {
+            remplacer(fichier)
             signaler(error)
             return false
         }
     }
 
+    private func remplacer(_ fichier: Fichier) {
+        agir {
+            retirer(fichier)
+            ranger(fichier)
+        }
+    }
+
+    /// Sans confirmation : « Annuler » le sort de la corbeille.
     func supprimer(_ fichier: Fichier) async {
+        agir { retirer(fichier) }
         do {
             try await session.client.supprimer("/files/\(fichier.id)")
-            retirer(fichier)
+            proposerDAnnuler("« \(fichier.name) » est dans la corbeille", "fichier", fichier.id) { $0.ranger(fichier) }
+            await chargerStockage()
+        } catch {
+            agir { ranger(fichier) }
+            signaler(error)
+        }
+    }
+
+    private func proposerDAnnuler(_ texte: String, _ genre: String, _ id: Int, remettre: @escaping @MainActor (ModeleFichiers) -> Void) {
+        avis = Avis(texte: texte, action: Avis.Action(titre: "Annuler") { [weak self] in
+            Task { await self?.restaurer(genre, id, remettre) }
+        })
+    }
+
+    private func restaurer(_ genre: String, _ id: Int, _ remettre: @MainActor (ModeleFichiers) -> Void) async {
+        do {
+            let _: Vide = try await session.client.ecrire(.post, "/trash/\(genre)/\(id)/restore", Vide())
+            agir { remettre(self) }
+            await chargerDossiers()
             await chargerStockage()
         } catch {
             signaler(error)
@@ -224,7 +309,7 @@ final class ModeleFichiers {
         do {
             let corps = NouveauDossier(name: propre, space: lieu.dossier == nil ? lieu.espace : nil, parent: lieu.dossier)
             let neuf: Dossier = try await session.client.ecrire(.post, "/folders", corps)
-            changerDossiers(dossiers + [neuf])
+            agir { changerDossiers(dossiers + [neuf]) }
             return true
         } catch {
             signaler(error)
@@ -243,39 +328,60 @@ final class ModeleFichiers {
             avis = Avis(texte: "Un dossier « \(propre) » existe déjà ici.", sorte: .echec)
             return false
         }
-        return await modifier(dossier, ModifDossier(name: propre))
+        var change = dossier
+        change.name = propre
+        return await modifier(change, ModifDossier(name: propre))
     }
 
     @discardableResult
     func deplacer(_ dossier: Dossier, vers parent: Int?, dans espace: String) async -> Bool {
         let ailleurs = espace != dossier.space
-        return await modifier(dossier, ModifDossier(space: ailleurs ? espace : nil, parent: parent.map { .valeur($0) } ?? .nul))
+        var change = dossier
+        change.space = espace
+        change.parent = parent
+        return await modifier(change, ModifDossier(space: ailleurs ? espace : nil, parent: parent.map { .valeur($0) } ?? .nul))
     }
 
-    private func modifier(_ dossier: Dossier, _ modif: ModifDossier) async -> Bool {
+    /// `change` se voit tout de suite ; un refus remet les dossiers d'avant.
+    private func modifier(_ change: Dossier, _ modif: ModifDossier) async -> Bool {
+        let avant = dossiers
+        agir { changerDossiers(dossiers.map { $0.id == change.id ? change : $0 }) }
         do {
-            let neuf: Dossier = try await session.client.ecrire(.patch, "/folders/\(dossier.id)", modif)
-            // Déplacé avec tout son contenu, éventuellement dans un autre espace : on relit tout.
-            changerDossiers(dossiers.map { $0.id == neuf.id ? neuf : $0 })
-            fichiers = [:]
-            chargements = [:]
+            let _: Dossier = try await session.client.ecrire(.patch, "/folders/\(change.id)", modif)
+            // Parti dans un autre espace, son contenu a changé d'adresse : il se relira à sa prochaine visite.
+            if avant.first(where: { $0.id == change.id })?.space != change.space { oublierLeContenu(de: change.id) }
             await chargerDossiers()
             return true
         } catch {
+            agir { changerDossiers(avant) }
             signaler(error)
             return false
         }
     }
 
+    /// Avec tout ce qu'il contient ; « Annuler » rend le tout.
     func supprimer(_ dossier: Dossier) async {
+        let avant = dossiers
+        let partis = arbre.descendants(de: dossier.id).union([dossier.id])
+        agir { changerDossiers(dossiers.filter { !partis.contains($0.id) }) }
         do {
             try await session.client.supprimer("/folders/\(dossier.id)")
-            let partis = arbre.descendants(de: dossier.id).union([dossier.id])
-            changerDossiers(dossiers.filter { !partis.contains($0.id) })
-            for lieu in fichiers.keys where lieu.dossier.map(partis.contains) == true { fichiers[lieu] = nil; chargements[lieu] = nil }
+            proposerDAnnuler("« \(dossier.name) » et son contenu sont dans la corbeille", "dossier", dossier.id) { modele in
+                modele.changerDossiers(modele.dossiers + avant.filter { partis.contains($0.id) })
+            }
             await chargerStockage()
         } catch {
+            agir { changerDossiers(avant) }
             signaler(error)
+        }
+    }
+
+    private func oublierLeContenu(de id: Int) {
+        let partis = arbre.descendants(de: id).union([id])
+        for lieu in fichiers.keys where lieu.dossier.map(partis.contains) == true {
+            fichiers[lieu] = nil
+            chargements[lieu] = nil
+            recues[lieu] = nil
         }
     }
 

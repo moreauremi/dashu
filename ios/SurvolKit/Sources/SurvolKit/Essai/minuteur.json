@@ -1,0 +1,16 @@
+{
+  "now": "2027-01-13T09:41:00+01:00",
+  "session": {
+    "id": 1,
+    "phase": "work",
+    "task_id": 1,
+    "title": "Rendre le TP réseau",
+    "space_id": 2,
+    "duration_s": 1500,
+    "break_s": 300,
+    "remaining_s": 900,
+    "elapsed_s": 600,
+    "phase_s": 1500,
+    "ends_at": "2027-01-13T09:56:00+01:00"
+  }
+}

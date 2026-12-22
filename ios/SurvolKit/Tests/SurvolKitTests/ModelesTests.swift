@@ -4,6 +4,13 @@ import Testing
 
 /// Des réponses écrites comme `src/api/` les rend vraiment (champs, nuls, formats).
 @Suite struct ModelesTests {
+    @Test func uneAnnonceSeLitSansSesChampsInutiles() throws {
+        let json = #"{"annonces":[{"id":3,"titre":"T","texte":"Bonjour","lien":null,"publiee_le":"2026-12-22T10:00:00+01:00","effet_le":null,"fin_le":"2027-01-10T00:00:00+01:00","lue_le":null,"a_lire":true,"reduite":false}]}"#
+        let liste = try JSONDecoder().decode(ListeAnnonces.self, from: Data(json.utf8))
+        #expect(liste.annonces.first?.a_lire == true)
+        #expect(liste.annonces.first?.lien == nil)
+    }
+
     func decoder<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }

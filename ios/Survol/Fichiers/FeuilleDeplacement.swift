@@ -44,7 +44,6 @@ struct FeuilleDeplacement: View {
     let espaces: EspaceActif
     @Environment(\.dismiss) private var fermer
     @ScaledMetric(relativeTo: .body) private var cran: CGFloat = 18
-    @State private var enCours = false
 
     var body: some View {
         NavigationStack {
@@ -71,7 +70,6 @@ struct FeuilleDeplacement: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
             }
-            .disabled(enCours)
         }
         .presentationDetents([.medium, .large])
     }
@@ -86,15 +84,13 @@ struct FeuilleDeplacement: View {
         let ici = espace == cible.espace && dossier == cible.parent
         let trop: Bool = if case .dossier(let d) = cible { !modele.arbre.peutDeplacer(d.id, vers: dossier) } else { false }
         Button {
+            // La liste montre déjà le résultat ; un refus la remet et le dit.
+            fermer()
             Task {
-                enCours = true
-                let reussi: Bool
                 switch cible {
-                case .fichier(let f): reussi = await modele.deplacer(f, vers: dossier, dans: espace)
-                case .dossier(let d): reussi = await modele.deplacer(d, vers: dossier, dans: espace)
+                case .fichier(let f): await modele.deplacer(f, vers: dossier, dans: espace)
+                case .dossier(let d): await modele.deplacer(d, vers: dossier, dans: espace)
                 }
-                enCours = false
-                if reussi { fermer() }
             }
         } label: {
             HStack(spacing: 10) {

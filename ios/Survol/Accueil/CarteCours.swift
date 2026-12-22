@@ -21,7 +21,7 @@ struct CarteCours: View {
                     ALaLigne(espacement: 12) {
                         detail("clock", [jour, evenement.horaire].compactMap(\.self).joined(separator: " · "))
                         if !evenement.location.isEmpty { detail("mappin", evenement.location) }
-                        if let reste { detail("hourglass", reste) }
+                        if let reste { detail("hourglass", reste).quiCompte(reste) }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

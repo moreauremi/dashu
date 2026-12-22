@@ -54,6 +54,7 @@ extension DelegueApp: UNUserNotificationCenterDelegate {
             switch sorte {
             case .cours: Demandes.partagees.agenda(jour)
             case .tache: Demandes.partagees.taches(tache)
+            case .minuteur: Demandes.partagees.action = .minuteur
             case nil: break
             }
         }

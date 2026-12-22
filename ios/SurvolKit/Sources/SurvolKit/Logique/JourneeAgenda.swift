@@ -18,13 +18,32 @@ extension Evenement {
     /// Une journée entière, ou ce qui y ressemble : certains agendas écrivent un congé « 00:00 à 23:59 », ou sur
     /// plusieurs jours, sans le dire « journée entière ». Ce n'est pas ce qui vient « ensuite ».
     public var occupeLaJournee: Bool { all_day || end.instant - start.instant >= 20 * 3600 }
+
+    /// Ses heures, vues d'un des jours qu'il couvre : « 09:00 – 17:30 », « dès 09:00 » s'il continue le lendemain,
+    /// « jusqu’à 17:00 » le dernier jour. Rien s'il prend toute la journée.
+    public func heures(le jour: Jour) -> String? {
+        guard !all_day else { return nil }
+        switch (start.jour < jour, (jours().last ?? jour) > jour) {
+        case (false, false): return "\(start.heure) – \(end.heure)"
+        case (false, true): return "dès \(start.heure)"
+        case (true, false): return "jusqu’à \(end.heure)"
+        case (true, true): return nil
+        }
+    }
+
+    /// Minutes d'horloge : un changement d'heure ne compte pas, comme dans la grille.
+    fileprivate var dureeAffichee: Int {
+        start.jour.jours(jusqua: end.jour) * 1440 + end.heure.minutes - start.heure.minutes
+    }
 }
 
-/// Les événements d'un jour : ceux de la journée entière d'abord, puis les autres par heure de début.
+/// Les événements d'un jour : l'en-tête (la journée entière, puis les longs), et les autres par heure de début.
 public struct JourneeAgenda: Sendable {
     public let jour: Jour
-    public let journeeEntiere: [Evenement]
+    public let enTete: [Evenement]
     public let horaires: [EvenementPlace]
+    /// Les heures que montre la grille, de 0 à 24.
+    public let plage: ClosedRange<Int>
 }
 
 /// Un événement horaire et sa place dans la journée : minutes depuis minuit (coupées aux bornes du jour),
@@ -42,11 +61,15 @@ public enum Agenda {
     static let colonnesMax = 4
     /// Un événement plus court qu'un quart d'heure occupe un quart d'heure pour le placement.
     static let dureeMin = 15
+    /// Dès 7 heures, un événement va dans l'en-tête : il remplirait la grille. Un jour couvert en entier en fait partie.
+    static let dureeEnTete = 7 * 60
+    static let heuresParDefaut = 8...18
+    static let heuresMin = 6
 
     public static func journee(_ jour: Jour, parmi evenements: [Evenement]) -> JourneeAgenda {
         let duJour = evenements.filter { $0.couvre(jour) }
-        let entiere = duJour.filter(\.all_day)
-        let horaires = duJour.filter { !$0.all_day }
+        let longs = duJour.filter { !$0.all_day && $0.dureeAffichee >= dureeEnTete }
+        let horaires = duJour.filter { !$0.all_day && $0.dureeAffichee < dureeEnTete }
             .map { e -> (Evenement, Int, Int) in
                 let debut = e.start.jour < jour ? 0 : e.start.heure.minutes
                 // Une fin à minuit pile du jour suivant est dans le jour suivant : elle vaut 1440.
@@ -54,7 +77,18 @@ public enum Agenda {
                 return (e, debut, max(fin, debut + dureeMin))
             }
             .sorted { ($0.1, $0.2) < ($1.1, $1.2) }
-        return JourneeAgenda(jour: jour, journeeEntiere: entiere, horaires: placer(horaires))
+        let places = placer(horaires)
+        return JourneeAgenda(jour: jour, enTete: duJour.filter(\.all_day) + longs, horaires: places, plage: plage(places))
+    }
+
+    /// Du premier au dernier événement, une heure de marge de chaque côté, à l'heure ronde ; six heures au moins.
+    private static func plage(_ horaires: [EvenementPlace]) -> ClosedRange<Int> {
+        guard let debut = horaires.map(\.debut).min(), let fin = horaires.map(\.fin).max() else { return heuresParDefaut }
+        let premiere = max(debut / 60 - 1, 0)
+        let derniere = min((fin + 59) / 60 + 1, 24)
+        let manque = max(heuresMin - (derniere - premiere), 0)
+        let depart = min(max(premiere - manque / 2, 0), 24 - heuresMin)
+        return depart...max(derniere, depart + heuresMin)
     }
 
     /// Mêmes règles que `assign_columns` (src/calendar/view.rs) : des paquets d'événements qui se chevauchent de

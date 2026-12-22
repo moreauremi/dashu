@@ -1,28 +1,28 @@
+import AuthenticationServices
 import SurvolKit
 import SwiftUI
 
-/// Supprimer le compte (App Store 5.1.1(v)) : ce qui part, une dernière confirmation, puis le serveur efface et
-/// l'iPhone aussi. La route `POST /compte/suppression` est à écrire côté serveur (lot S3).
+/// Supprimer le compte (App Store 5.1.1(v)) : ce qui part, une dernière confirmation, Face ID ou le code, puis le
+/// serveur efface et l'iPhone aussi (`ModeleCompte.supprimer`).
 struct EcranSuppression: View {
     let session: Session
-    let modele: ModeleReglages
 
+    @State private var modele: ModeleCompte
     @State private var motDePasse = ""
-    /// `a_mot_de_passe` de `GET /moi` : vrai, faux, ou `nil` tant que le serveur ne le dit pas.
-    @State private var exige: Bool?
     @State private var demande = false
     @State private var enCours = false
     @State private var refus: String?
+    @Environment(\.webAuthenticationSession) private var fenetre
 
-    /// Un compte qui a un mot de passe doit le saisir ; sans mot de passe (Microsoft), le serveur regarde la connexion.
-    static func pret(exige: Bool?, saisie: String) -> Bool {
-        exige == true ? !saisie.isEmpty : true
+    init(session: Session) {
+        self.session = session
+        _modele = State(initialValue: ModeleCompte(session: session))
     }
 
-    /// Le message du serveur dit quoi faire (mot de passe, connexion trop ancienne) : on le montre tel quel.
-    static func texte(_ erreur: ErreurSurvol) -> String {
-        if case .refus(_, let message) = erreur { return message }
-        return erreur.phrase
+    /// Un compte qui a un mot de passe doit le saisir ; `nil` : le serveur ne l'a pas encore dit.
+    static func pret(exige: Bool?, saisie: String) -> Bool {
+        guard let exige else { return false }
+        return !exige || !saisie.isEmpty
     }
 
     var body: some View {
@@ -50,19 +50,24 @@ struct EcranSuppression: View {
             } footer: {
                 Text("Avant de supprimer, garde une copie de ce qui compte : l’archive se télécharge depuis Safari. Les espaces que tu as rejoints n’y sont pas.")
             }
-            if exige != false {
-                Section {
-                    SecureField("Mot de passe", text: $motDePasse)
-                        .textContentType(.password)
-                        .submitLabel(.done)
-                } footer: {
-                    Text(exige == true
-                        ? "Entre ton mot de passe pour confirmer."
-                        : "Entre ton mot de passe pour confirmer. Si ton compte n’en a pas (connexion Microsoft), laisse ce champ vide : ta connexion doit dater de moins de 10 minutes.")
+            if let titulaire = modele.titulaire {
+                if titulaire.a_mot_de_passe {
+                    Section {
+                        SecureField("Mot de passe", text: $motDePasse)
+                            .textContentType(.password)
+                            .submitLabel(.done)
+                    } footer: {
+                        Text("Entre ton mot de passe pour confirmer.")
+                    }
+                } else {
+                    Section {} footer: {
+                        Text("Pour confirmer, la page de Survol va s’ouvrir : reconnecte-toi avec ce compte.")
+                    }
                 }
-            } else {
-                Section {} footer: {
-                    Text("Pour confirmer, ta connexion doit dater de moins de 10 minutes. Si Survol te demande de te reconnecter, déconnecte-toi, reconnecte-toi, puis reviens ici.")
+            } else if let echec = modele.echec {
+                Section {
+                    Text(echec).foregroundStyle(Jeton.texte)
+                    Button("Réessayer") { Task { await modele.chargerTitulaire() } }
                 }
             }
             Section {
@@ -73,19 +78,20 @@ struct EcranSuppression: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .disabled(enCours || modele.horsLigne || !Self.pret(exige: exige, saisie: motDePasse))
+                .disabled(enCours || !Self.pret(exige: modele.titulaire?.a_mot_de_passe, saisie: motDePasse))
                 .confirmationDialog("Supprimer ton compte pour de bon ?", isPresented: $demande, titleVisibility: .visible) {
                     Button("Supprimer mon compte", role: .destructive) { Task { await supprimer() } }
                     Button("Annuler", role: .cancel) {}
                 } message: {
                     Text("Tout est effacé tout de suite. Tu ne pourras pas revenir en arrière.")
                 }
-            } footer: {
-                if let refus {
-                    Label(refus, systemImage: "exclamationmark.circle")
-                        .foregroundStyle(Jeton.danger)
-                } else if modele.horsLigne {
-                    Text("Hors connexion : la suppression demande le réseau.")
+            }
+            if let refus {
+                Section {
+                    LigneRefus(texte: refus)
+                    if modele.sansCode {
+                        LigneExterne(titre: "Supprimer mon compte sur le site", adresse: PagesDuSite.url("/settings/donnees", serveur: session.serveur))
+                    }
                 }
             }
         }
@@ -95,14 +101,16 @@ struct EcranSuppression: View {
         .background(Jeton.fond)
         .navigationTitle("Supprimer le compte")
         .navigationBarTitleDisplayMode(.inline)
-        .task { exige = await modele.exigeUnMotDePasse() }
+        .animation(.default, value: refus)
+        .sensoryFeedback(.error, trigger: refus) { _, refus in refus != nil }
+        .onAppear { modele.amorcer() }
+        .task { await modele.chargerTitulaire() }
     }
 
     private func supprimer() async {
         enCours = true
         refus = nil
-        let erreur = await modele.supprimerLeCompte(motDePasse: motDePasse)
+        refus = await modele.supprimer(motDePasse: motDePasse) { try await session.demanderCode(fenetre, reauth: true) }
         enCours = false
-        if let erreur { refus = Self.texte(erreur) }
     }
 }

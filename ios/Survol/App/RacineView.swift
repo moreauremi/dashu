@@ -7,37 +7,52 @@ import SwiftUI
 /// (Plus › Réglages › Barre du bas) ; la sélection change avec la liste (`Barre`).
 struct RacineView: View {
     let session: Session
-    @State private var barre = Barre(cles: ModeEssai.barre ?? Barre.parDefaut)
+    @State private var barre: Barre
     @State private var espaces: EspaceActif
     @State private var reglages: ModeleReglages
+    @State private var messages: ModeleMessages
+    @State private var retouches: [Onglet: Int] = [:]
 
     init(session: Session) {
         self.session = session
         let espaces = EspaceActif(session: session)
         _espaces = State(initialValue: espaces)
-        _reglages = State(initialValue: ModeleReglages(session: session, espaces: espaces))
+        let reglages = ModeleReglages(session: session, espaces: espaces)
+        _reglages = State(initialValue: reglages)
+        _barre = State(initialValue: Barre(cles: ModeEssai.barre ?? reglages.clesDeLaBarre))
+        _messages = State(initialValue: ModeleMessages(session: session, espaces: espaces))
     }
 
     var body: some View {
-        TabView(selection: $barre.selection) {
+        TabView(selection: choix) {
             // Une place garde son identité, on y change l'onglet : sur l'iPhone Duo replié, la barre verticale d'iOS 27.3
             // mélange les icônes quand un onglet se déplace. « Plus », où ce réglage s'ouvre, garde la sienne.
             ForEach(places, id: \.id) { place in
                 let onglet = place.onglet
                 Tab(onglet.titre, systemImage: onglet.symbole, value: onglet) {
+                    // La couleur de l'espace ne teinte que la barre : l'accent reste la couleur d'action.
                     contenu(de: onglet)
+                        .tint(.accentColor)
+                        .environment(\.retouches, retouches[onglet] ?? 0)
                 }
+                .badge(nonLus(onglet))
             }
         }
+        // Fondu de la seule teinte : les onglets ne se recréent pas et gardent leur place.
+        .animation(.smooth) { $0.tint(CouleurEspace.barre(espaces.choisi?.color) ?? .accentColor) }
         // L'agenda garde sa rangée « Aujourd'hui, + » : la barre n'y bouge pas (DESIGN.md § 2.1).
         .tabBarMinimizeBehavior(barre.selection == .agenda ? .never : .onScrollDown)
         .preferredColorScheme(reglages.apparence.schema)
+        .messagesEnDirect(messages)
+        // Une seule fois : la pastille de l'espace existe dans chaque onglet.
+        .sensoryFeedback(.selection, trigger: espaces.slug)
         .actionsDuSysteme(session: session, espaces: espaces, barre: $barre)
         .task(id: session.reveils) {
             async let lesEspaces: Void = espaces.charger()
             async let lesReglages: Void = reglages.charger()
             _ = await (lesEspaces, lesReglages)
             await reglages.chargerLaPhoto()
+            await ModeleRevisions.envoyerCeQuiAttend(session, espaces)
         }
         // Pas en mode essai : la question d'iOS couvrirait les captures.
         .task { if !ModeEssai.actif { await Autorisation.demanderAuDebut() } }
@@ -49,14 +64,32 @@ struct RacineView: View {
         barre.onglets.enumerated().map { ($1 == .plus ? -1 : $0, $1) }
     }
 
+    /// Le système redit l'onglet déjà choisi quand on le retouche.
+    private var choix: Binding<Onglet> {
+        Binding(
+            get: { barre.selection },
+            set: { onglet in
+                guard onglet == barre.selection else { return barre.selection = onglet }
+                retouches[onglet, default: 0] += 1
+                // L'agenda n'a pas de haut : il revient à aujourd'hui (`surRetouche`).
+                if onglet != .agenda { Remontee.faire() }
+            }
+        )
+    }
+
     @ViewBuilder
     private func contenu(de onglet: Onglet) -> some View {
         switch onglet {
         case .plus:
-            EcranPlus(session: session, espaces: espaces, reglages: reglages, barre: barre) { ecran($0) }
+            EcranPlus(session: session, espaces: espaces, reglages: reglages, barre: barre, messagesNonLus: messages.nonLus) { ecran($0) }
         default:
             ecran(onglet)
         }
+    }
+
+    /// La pastille des messages, sur leur onglet, ou sur Plus quand ils n'y ont pas leur place.
+    private func nonLus(_ onglet: Onglet) -> Int {
+        onglet == (barre.onglets.contains(.messages) ? .messages : .plus) ? messages.nonLus : 0
     }
 
     /// L'écran racine d'un onglet. Plus l'ouvre aussi pour ceux qui n'ont pas leur place dans la barre.
@@ -73,6 +106,12 @@ struct RacineView: View {
             EcranAccueil(session: session, espaces: espaces)
         case .fichiers:
             EcranFichiers(session: session, espaces: espaces)
+        case .messages:
+            EcranMessages(modele: messages)
+        case .revisions:
+            EcranRevisions(session: session, espaces: espaces)
+        case .minuteur:
+            EcranMinuteur(session: session, espaces: espaces)
         case .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }

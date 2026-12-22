@@ -10,16 +10,25 @@ struct Porte: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        Group {
+        // Un `ZStack` : l'écran qui part et celui qui arrive se fondent l'un dans l'autre.
+        ZStack {
             switch session.etat {
-            case .connectee: RacineView(session: session).suiviDuSysteme(session)
-            case .deconnectee: EcranConnexion(session: session)
-            case .illisible: EcranVerrouille(relire: session.relire)
+            case .connectee: Connectee(session: session).transition(.opacity)
+            case .deconnectee: EcranConnexion(session: session).transition(.opacity)
+            case .illisible: EcranVerrouille(relire: session.relire).transition(.opacity)
             }
         }
+        .animation(.smooth, value: session.etat)
         .task {
-            for await chemin in NWPathMonitor() where chemin.status == .satisfied {
-                await session.reveiller()
+            var avant: NWPath?
+            for await chemin in NWPathMonitor() {
+                // Au lancement, les écrans se chargent seuls : tout redemander les ferait sauter. Ensuite, une coupure ou un
+                // autre réseau (du Wi-Fi à la 5G) a pu perdre leurs demandes.
+                let change = avant.map {
+                    $0.status != .satisfied || $0.availableInterfaces.first?.type != chemin.availableInterfaces.first?.type
+                } ?? false
+                avant = chemin
+                if chemin.status == .satisfied { await session.reveiller(recharger: change) }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
@@ -36,6 +45,12 @@ struct Porte: View {
             }
         }
     }
+}
+
+/// À part : `Porte` se redessine à chaque passage en arrière-plan, et `RacineView` lit la copie de l'iPhone à sa création.
+private struct Connectee: View {
+    let session: Session
+    var body: some View { RacineView(session: session).suiviDuSysteme(session) }
 }
 
 /// Le trousseau ne se lit pas encore : ni les données de quelqu'un, ni l'écran de connexion. Le même écran

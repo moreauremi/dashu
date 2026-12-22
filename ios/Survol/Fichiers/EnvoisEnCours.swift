@@ -41,7 +41,7 @@ struct SourceEnvoi {
 final class EnvoisEnCours {
     private(set) var transferts: [Transfert] = []
     var avis: Avis?
-    /// Change quand un fichier part pour de bon : retour haptique.
+    /// Change quand toute la file est partie : un seul retour haptique pour vingt photos.
     private(set) var finis = 0
     /// Appelé avec le fichier rangé par le serveur.
     @ObservationIgnored var termine: (Fichier) -> Void = { _ in }
@@ -155,7 +155,7 @@ final class EnvoisEnCours {
             journal.retirer(t.envoi)
             t.envoye = t.envoi.taille
             t.etat = .termine
-            finis += 1
+            if !transferts.contains(where: { $0.etat == .attente }) { finis += 1 }
             termine(fichier)
             AccessibilityNotification.Announcement("\(fichier.name) est envoyé.").post()
             Task {

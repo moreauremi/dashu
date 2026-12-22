@@ -26,10 +26,13 @@ struct VueDossier: View {
     let session: Session
     let espaces: EspaceActif
     let modele: ModeleFichiers
+    let espaceDeNoms: Namespace.ID
 
     @AppStorage("tri-fichiers") private var triBrut = TriFichiers.nom.rawValue
     @State private var recherche = ""
-    @State private var resultats: [Fichier]?
+    @State private var resultats: [Fichier] = []
+    /// La recherche à laquelle le serveur a répondu.
+    @State private var repondue = ""
     @State private var photos = false
     @State private var choixPhotos: [PhotosPickerItem] = []
     @State private var importer = false
@@ -37,15 +40,12 @@ struct VueDossier: View {
     @State private var nouveauDossier = false
     @State private var aRenommer: Cible?
     @State private var aDeplacer: Cible?
-    @State private var aSupprimer: Cible?
     @State private var saisie = ""
 
     private var tri: TriFichiers { TriFichiers(rawValue: triBrut) ?? .nom }
     private var espace: Espace? { espaces.espace(lieu.espace) }
     private var ecriture: Bool { !espaces.lectureSeule }
-    private var contenu: (dossiers: [Dossier], fichiers: [Fichier]) {
-        (modele.sousDossiers(de: lieu), modele.fichiers(de: lieu, tri: tri))
-    }
+    private typealias Contenu = (dossiers: [Dossier], fichiers: [Fichier])
 
     private var titre: String {
         lieu.dossier.flatMap { modele.arbre.dossier($0)?.name } ?? espace?.name ?? "Fichiers"
@@ -65,18 +65,20 @@ struct VueDossier: View {
                 Button("Annuler", role: .cancel) {}
             }
             .modifier(DialoguesFichiers(
-                modele: modele, espaces: espaces, aRenommer: $aRenommer, aDeplacer: $aDeplacer, aSupprimer: $aSupprimer,
-                saisie: $saisie, renommer: renommer, supprimer: supprimer
+                modele: modele, espaces: espaces, aRenommer: $aRenommer, aDeplacer: $aDeplacer,
+                saisie: $saisie, renommer: renommer
             ))
     }
 
     private var liste: some View {
-        List {
+        // Trié une fois par rendu : la liste et l'état vide s'en servent.
+        let contenu: Contenu = (modele.sousDossiers(de: lieu), modele.fichiers(de: lieu, tri: tri))
+        return List {
             if !texteRecherche.isEmpty {
                 sectionResultats
             } else {
-                sectionDossiers
-                sectionFichiers
+                sectionDossiers(contenu.dossiers)
+                sectionFichiers(contenu.fichiers)
                 if modele.chargement(de: lieu) == .premier, contenu.dossiers.isEmpty, contenu.fichiers.isEmpty {
                     LignesFantomesFichiers()
                 }
@@ -88,7 +90,8 @@ struct VueDossier: View {
         .background(Jeton.fond)
         .navigationTitle(titre)
         .navigationBarTitleDisplayMode(.large)
-        .overlay { etatVide }
+        .overlay { etatVide(contenu) }
+        .onAppear { modele.montrerLaCopie(lieu) }
         .searchable(text: $recherche, prompt: "Chercher dans « \(espace?.name ?? "cet espace") »")
         .task(id: texteRecherche) { await chercher() }
         .task(id: session.reveils) {
@@ -97,30 +100,34 @@ struct VueDossier: View {
         }
         .refreshable { await modele.chargerTout(lieu) }
         .toolbar { barreDOutils }
-        .safeAreaInset(edge: .top, spacing: 0) { bandeauDuHaut }
+        .safeAreaInset(edge: .top, spacing: 0) { lectureSeule }
+        .bandeauHorsLigne(modele.horsLigne)
         .safeAreaInset(edge: .bottom, spacing: 0) { piedDePage }
-        .animation(.default, value: modele.envois.transferts.count)
-        .animation(.default, value: modele.avis?.id)
+        .animation(.snappy, value: modele.envois.transferts.count)
+        .animation(.snappy, value: modele.telechargement?.id)
+        .animation(.default, value: triBrut)
         .sensoryFeedback(.success, trigger: modele.envois.finis)
-        .sensoryFeedback(trigger: modele.avis?.id) { _, _ in modele.avis?.sorte == .echec ? .error : nil }
     }
 
     // MARK: Les listes
 
     @ViewBuilder
-    private var sectionDossiers: some View {
-        if !contenu.dossiers.isEmpty {
+    private func sectionDossiers(_ dossiers: [Dossier]) -> some View {
+        if !dossiers.isEmpty {
             Section {
-                ForEach(contenu.dossiers) { dossier in
+                ForEach(dossiers) { dossier in
                     NavigationLink(value: Lieu(espace: lieu.espace, dossier: dossier.id)) {
                         LigneDossier(dossier: dossier, couleur: espace?.color ?? "")
                     }
                     .listRowInsets(.vertical, 0)
-                    .contextMenu { if ecriture { menu(.dossier(dossier)) } }
+                    .contextMenu {
+                        if ecriture { menu(.dossier(dossier)) }
+                    } preview: {
+                        ApercuFichier { LigneDossier(dossier: dossier, couleur: espace?.color ?? "") }
+                    }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if ecriture {
-                            // Sans le rôle « destructive » : la ligne ne part qu'après la confirmation.
-                            Button("Supprimer", systemImage: "trash") { aSupprimer = .dossier(dossier) }.tint(.red)
+                            Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(.dossier(dossier)) }
                         }
                     }
                     .accessibilityActions { if ecriture { actions(.dossier(dossier)) } }
@@ -130,10 +137,10 @@ struct VueDossier: View {
     }
 
     @ViewBuilder
-    private var sectionFichiers: some View {
-        if !contenu.fichiers.isEmpty {
+    private func sectionFichiers(_ fichiers: [Fichier]) -> some View {
+        if !fichiers.isEmpty {
             Section {
-                ForEach(contenu.fichiers) { fichier in ligne(fichier, chemin: nil) }
+                ForEach(fichiers) { fichier in ligne(fichier, chemin: nil) }
             } footer: {
                 if modele.tronques.contains(lieu) {
                     Text("Seuls les 200 fichiers les plus récents sont montrés. Utilise la recherche pour trouver les autres.")
@@ -144,7 +151,7 @@ struct VueDossier: View {
 
     @ViewBuilder
     private var sectionResultats: some View {
-        if let resultats, !resultats.isEmpty {
+        if !resultats.isEmpty {
             Section {
                 ForEach(resultats) { f in ligne(f, chemin: chemin(de: f)) }
             }
@@ -152,7 +159,12 @@ struct VueDossier: View {
     }
 
     private func ligne(_ fichier: Fichier, chemin: String?) -> some View {
-        Button { modele.ouvrir(fichier) } label: { LigneFichier(fichier: fichier, chemin: chemin) }
+        Button { modele.ouvrir(fichier) } label: {
+            LigneFichier(
+                fichier: fichier, chemin: chemin, vignettes: modele.vignettes,
+                progression: modele.progression(de: fichier), espaceDeNoms: espaceDeNoms
+            )
+        }
             .buttonStyle(.plain)
             .listRowInsets(.vertical, 0)
             .contextMenu {
@@ -163,12 +175,14 @@ struct VueDossier: View {
                     Divider()
                     menu(.fichier(fichier))
                 }
+            } preview: {
+                ApercuFichier { LigneFichier(fichier: fichier, chemin: chemin, vignettes: modele.vignettes) }
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
                 Button("Partager", systemImage: "square.and.arrow.up") { modele.partager(fichier) }.tint(.accentColor)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if ecriture { Button("Supprimer", systemImage: "trash") { aSupprimer = .fichier(fichier) }.tint(.red) }
+                if ecriture { Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(.fichier(fichier)) } }
             }
             .accessibilityActions {
                 Button("Partager") { modele.partager(fichier) }
@@ -190,7 +204,7 @@ struct VueDossier: View {
     private func menu(_ cible: Cible) -> some View {
         Button("Renommer", systemImage: "pencil") { demanderRenommage(cible) }
         Button("Déplacer…", systemImage: "folder") { aDeplacer = cible }
-        Button("Supprimer", systemImage: "trash", role: .destructive) { aSupprimer = cible }
+        Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(cible) }
     }
 
     /// Les mêmes gestes pour VoiceOver (menu des actions du rotor).
@@ -198,7 +212,7 @@ struct VueDossier: View {
     private func actions(_ cible: Cible) -> some View {
         Button("Renommer") { demanderRenommage(cible) }
         Button("Déplacer") { aDeplacer = cible }
-        Button("Supprimer") { aSupprimer = cible }
+        Button("Supprimer") { supprimer(cible) }
     }
 
     private func demanderRenommage(_ cible: Cible) {
@@ -219,25 +233,30 @@ struct VueDossier: View {
     }
 
     private func supprimer(_ cible: Cible) {
+        if case .fichier(let f) = cible { withAnimation(.snappy) { resultats.removeAll { $0.id == f.id } } }
         Task {
             switch cible {
             case .fichier(let f): await modele.supprimer(f)
             case .dossier(let d): await modele.supprimer(d)
             }
-            resultats = resultats?.filter { if case .fichier(let f) = cible { $0.id != f.id } else { true } }
         }
     }
 
     private func chercher() async {
-        guard !texteRecherche.isEmpty else {
-            resultats = nil
+        let texte = texteRecherche
+        guard !texte.isEmpty else {
+            resultats = []
+            repondue = ""
             return
         }
-        resultats = nil
-        // Une pause : on ne questionne pas le serveur à chaque lettre.
-        try? await Task.sleep(for: .milliseconds(350))
+        // Tout de suite, ce que l'app a déjà ; le serveur complète à la suite, une fois la frappe arrêtée.
+        resultats = modele.trouverIci(texte, espace: lieu.espace, deja: resultats)
+        try? await Task.sleep(for: .milliseconds(300))
         guard !Task.isCancelled else { return }
-        resultats = await modele.chercher(texteRecherche, espace: lieu.espace)
+        let duServeur = await modele.chercher(texte, espace: lieu.espace)
+        guard !Task.isCancelled else { return }
+        resultats = Recherche.completer(resultats, avec: duServeur ?? [])
+        repondue = texte
     }
 
     // MARK: Barre d'outils, bandeaux, états
@@ -279,18 +298,13 @@ struct VueDossier: View {
     }
 
     @ViewBuilder
-    private var bandeauDuHaut: some View {
-        if modele.horsLigne || espaces.lectureSeule {
-            VStack(spacing: 8) {
-                if modele.horsLigne { BandeauHorsLigne() }
-                if espaces.lectureSeule {
-                    Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
-                        .font(.footnote)
-                        .foregroundStyle(Jeton.texte2)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+    private var lectureSeule: some View {
+        if espaces.lectureSeule {
+            Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
+                .font(.footnote)
+                .foregroundStyle(Jeton.texte2)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
         }
     }
 
@@ -304,12 +318,10 @@ struct VueDossier: View {
     }
 
     @ViewBuilder
-    private var etatVide: some View {
+    private func etatVide(_ contenu: Contenu) -> some View {
         if !texteRecherche.isEmpty {
-            if let resultats, resultats.isEmpty {
-                ContentUnavailableView.search(text: texteRecherche)
-            } else if resultats == nil {
-                ProgressView().accessibilityLabel("Recherche en cours")
+            if resultats.isEmpty {
+                if repondue == texteRecherche { ContentUnavailableView.search(text: texteRecherche) } else { AttenteDiscrete() }
             }
         } else if case .echec(let erreur) = modele.chargement(de: lieu), contenu.dossiers.isEmpty, contenu.fichiers.isEmpty {
             ContentUnavailableView {
@@ -346,13 +358,12 @@ private struct SelecteursDEnvoi: ViewModifier {
                 guard !choix.isEmpty else { return }
                 choixPhotos = []
                 Task {
-                    var sources: [SourceEnvoi] = []
+                    // Une par une : chaque photo part dès qu'elle est prête, sans attendre les autres.
                     for item in choix {
                         if let f = try? await item.loadTransferable(type: FichierDePhotos.self) {
-                            sources.append(SourceEnvoi(url: f.url, nom: f.nom, effacerApres: true))
+                            envoyer([SourceEnvoi(url: f.url, nom: f.nom, effacerApres: true)])
                         }
                     }
-                    envoyer(sources)
                 }
             }
             .fileImporter(isPresented: $importer, allowedContentTypes: [.item], allowsMultipleSelection: true) { resultat in
@@ -369,16 +380,14 @@ private struct SelecteursDEnvoi: ViewModifier {
     }
 }
 
-/// Renommer (avec le nom à taper), confirmer une suppression, choisir où déplacer.
+/// Renommer (avec le nom à taper), choisir où déplacer.
 private struct DialoguesFichiers: ViewModifier {
     let modele: ModeleFichiers
     let espaces: EspaceActif
     @Binding var aRenommer: Cible?
     @Binding var aDeplacer: Cible?
-    @Binding var aSupprimer: Cible?
     @Binding var saisie: String
     let renommer: (Cible, String) -> Void
-    let supprimer: (Cible) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -388,20 +397,6 @@ private struct DialoguesFichiers: ViewModifier {
                 Button("Annuler", role: .cancel) {}
             } message: { cible in
                 if let ext = extensionConservee(cible) { Text("L’extension « \(ext) » est conservée.") }
-            }
-            .confirmationDialog(
-                "Supprimer « \(aSupprimer?.nom ?? "") » ?",
-                isPresented: Binding(get: { aSupprimer != nil }, set: { if !$0 { aSupprimer = nil } }),
-                titleVisibility: .visible,
-                presenting: aSupprimer
-            ) { cible in
-                Button("Supprimer", role: .destructive) { supprimer(cible) }
-                Button("Annuler", role: .cancel) {}
-            } message: { cible in
-                switch cible {
-                case .fichier: Text("Il ira dans la corbeille de Survol, où tu pourras le récupérer depuis le site.")
-                case .dossier: Text("Le dossier et tout ce qu’il contient iront dans la corbeille de Survol.")
-                }
             }
             .sheet(item: $aDeplacer) { cible in
                 FeuilleDeplacement(cible: cible, modele: modele, espaces: espaces)

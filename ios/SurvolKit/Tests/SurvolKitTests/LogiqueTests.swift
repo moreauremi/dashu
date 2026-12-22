@@ -118,8 +118,66 @@ import Testing
         let liste = [evt("Férié", "2026-12-25T00:00:00+01:00", "2026-12-26T00:00:00+01:00", entiere: true),
                      evt("Cours", "2026-12-25T09:00:00+01:00", "2026-12-25T10:00:00+01:00")]
         let jour = Agenda.journee(j("2026-12-25"), parmi: liste)
-        #expect(jour.journeeEntiere.map(\.title) == ["Férié"])
+        #expect(jour.enTete.map(\.title) == ["Férié"])
         #expect(jour.horaires.map(\.evenement.title) == ["Cours"])
+    }
+
+    // MARK: En-tête et heures montrées
+
+    private func jour(_ s: String, _ liste: Evenement...) -> JourneeAgenda { Agenda.journee(j(s), parmi: liste) }
+
+    @Test func heuresDuPremierAuDernierAvecUneHeureDeMarge() {
+        #expect(jour("2026-11-10").plage == 8...18, "aucun événement")
+        let deux = jour("2026-11-10", evt("a", "2026-11-10T10:15:00+01:00", "2026-11-10T11:00:00+01:00"),
+                        evt("b", "2026-11-10T14:00:00+01:00", "2026-11-10T16:00:00+01:00"))
+        #expect(deux.plage == 9...17)
+        #expect(jour("2026-11-10", evt("a", "2026-11-10T09:00:00+01:00", "2026-11-10T15:01:00+01:00")).plage == 8...17, "arrondi vers le haut")
+        #expect(jour("2026-11-10", evt("férié", "2026-11-10T00:00:00+01:00", "2026-11-11T00:00:00+01:00", entiere: true)).plage == 8...18)
+    }
+
+    @Test func sixHeuresAuMoinsDansLaJournee() {
+        #expect(jour("2026-11-10", evt("court", "2026-11-10T12:00:00+01:00", "2026-11-10T12:30:00+01:00")).plage == 10...16)
+        #expect(jour("2026-11-10", evt("tôt", "2026-11-10T00:10:00+01:00", "2026-11-10T01:00:00+01:00")).plage == 0...6)
+        #expect(jour("2026-11-10", evt("tard", "2026-11-10T23:55:00+01:00", "2026-11-10T23:59:00+01:00")).plage == 18...24)
+        let nuit = evt("nuit", "2026-11-10T22:00:00+01:00", "2026-11-11T02:00:00+01:00")
+        #expect(jour("2026-11-10", nuit).plage == 18...24)
+        #expect(jour("2026-11-11", nuit).plage == 0...6)
+    }
+
+    @Test func septHeuresVontDansLEnTete() {
+        let sept = evt("sept", "2026-11-10T09:00:00+01:00", "2026-11-10T16:00:00+01:00")
+        let presque = evt("presque", "2026-11-10T09:00:00+01:00", "2026-11-10T15:59:00+01:00")
+        let ferie = evt("férié", "2026-11-10T00:00:00+01:00", "2026-11-11T00:00:00+01:00", entiere: true)
+        let d = jour("2026-11-10", sept, presque, ferie)
+        #expect(d.enTete.map(\.title) == ["férié", "sept"])
+        #expect(d.horaires.map(\.evenement.title) == ["presque"])
+        // La formation ne compte pas dans la plage.
+        let formation = evt("formation", "2026-11-10T09:00:00+01:00", "2026-11-10T17:30:00+01:00")
+        #expect(jour("2026-11-10", formation).plage == 8...18)
+        #expect(jour("2026-11-10", formation, evt("rdv", "2026-11-10T14:00:00+01:00", "2026-11-10T15:00:00+01:00")).plage == 12...18)
+    }
+
+    @Test func plusieursJoursRestentDansLEnTeteAvecLeursHeures() {
+        let ecole = evt("école", "2026-11-09T09:00:00+01:00", "2026-11-11T17:00:00+01:00")
+        for s in ["2026-11-09", "2026-11-10", "2026-11-11"] {
+            #expect(jour(s, ecole).enTete.count == 1)
+            #expect(jour(s, ecole).horaires.isEmpty)
+        }
+        #expect(ecole.heures(le: j("2026-11-09")) == "dès 09:00")
+        #expect(ecole.heures(le: j("2026-11-10")) == nil)
+        #expect(ecole.heures(le: j("2026-11-11")) == "jusqu’à 17:00")
+        #expect(evt("soir", "2026-11-10T14:00:00+01:00", "2026-11-11T00:00:00+01:00").heures(le: j("2026-11-10")) == "14:00 – 00:00")
+        #expect(evt("férié", "2026-11-10T00:00:00+01:00", "2026-11-11T00:00:00+01:00", entiere: true).heures(le: j("2026-11-10")) == nil)
+    }
+
+    @Test func leChangementDHeureNeChangePasLesSeptHeuresAffichees() {
+        // Mars : 01:00 → 08:00 dure 6 heures, mais en occupe 7 dans la grille. Octobre : 01:30 → 07:30, 7 heures pour 6.
+        #expect(jour("2026-03-29", evt("mars", "2026-03-29T01:00:00+01:00", "2026-03-29T08:00:00+02:00")).enTete.count == 1)
+        let octobre = jour("2026-10-25", evt("octobre", "2026-10-25T01:30:00+02:00", "2026-10-25T07:30:00+01:00"))
+        #expect(octobre.enTete.isEmpty)
+        #expect(octobre.plage == 0...9)
+        // Toute la journée du 29 mars : 23 heures.
+        #expect(jour("2026-03-29", evt("stage", "2026-03-28T10:00:00+01:00", "2026-03-30T10:00:00+02:00")).enTete.count == 1)
     }
 
     // MARK: Changement d'heure
@@ -206,5 +264,15 @@ import Testing
         #expect(Recherche.correspond(mots, ["Cours reseau", "trunk et vlan"]), "chaque mot dans un champ ou l'autre")
         #expect(!Recherche.correspond(mots, ["Cours réseau"]))
         #expect(Recherche.mots("!? ").isEmpty)
+    }
+
+    @Test func leServeurCompleteSansDeplacerCeQuiEstLa() {
+        func espace(_ slug: String, _ nom: String) -> Espace {
+            Espace(slug: slug, name: nom, color: "teal", icon: "home", archived: false, mine: true, auto_mp4: false, auto_heic_jpeg: false)
+        }
+        let ici = [espace("b", "ici"), espace("a", "ici")]
+        let tout = Recherche.completer(ici, avec: [espace("a", "serveur"), espace("c", "serveur")])
+        #expect(tout.map(\.slug) == ["b", "a", "c"])
+        #expect(tout[1].name == "ici")
     }
 }

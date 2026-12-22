@@ -15,16 +15,19 @@ public enum ErreurConnexion: Error, Equatable {
 public struct DemandeConnexion: Sendable {
     public let pkce: PKCE
     public let etat: String
-    /// `GET /app/connexion?defi&etat&canal`, à ouvrir dans `ASWebAuthenticationSession`.
+    /// `GET /app/connexion?defi&etat&canal[&reauth=1]`, à ouvrir dans `ASWebAuthenticationSession`.
     public let url: URL
 
     /// Le schéma du retour, constante du serveur (`ASWebAuthenticationSession(callback: .customScheme(…))`).
     public static let schemeRetour = "dev.survol.app"
 
-    public init?(base: URL, canal: Canal) {
+    /// `reauth` : la page demande une vraie reconnexion (avant de supprimer un compte sans mot de passe).
+    public init?(base: URL, canal: Canal, reauth: Bool = false) {
         let p = PKCE()
         let etat = PKCE.aleatoire(octets: 16)
-        guard let url = ClientAPI.url(base, "/app/connexion", ["defi": p.defi, "etat": etat, "canal": canal.rawValue]) else { return nil }
+        var query = ["defi": p.defi, "etat": etat, "canal": canal.rawValue]
+        if reauth { query["reauth"] = "1" }
+        guard let url = ClientAPI.url(base, "/app/connexion", query) else { return nil }
         self.pkce = p
         self.etat = etat
         self.url = url

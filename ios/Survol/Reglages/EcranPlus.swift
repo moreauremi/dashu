@@ -8,6 +8,7 @@ struct EcranPlus<Ecran: View>: View {
     let espaces: EspaceActif
     @Bindable var reglages: ModeleReglages
     let barre: Barre
+    var messagesNonLus = 0
     /// L'écran racine d'un onglet : Plus ouvre ainsi ceux de la barre qui n'y sont pas.
     @ViewBuilder let ecran: (Onglet) -> Ecran
 
@@ -17,11 +18,12 @@ struct EcranPlus<Ecran: View>: View {
     @State private var evenement: Evenement?
     @Namespace private var espaceDeNoms
 
-    init(session: Session, espaces: EspaceActif, reglages: ModeleReglages, barre: Barre, @ViewBuilder ecran: @escaping (Onglet) -> Ecran) {
+    init(session: Session, espaces: EspaceActif, reglages: ModeleReglages, barre: Barre, messagesNonLus: Int, @ViewBuilder ecran: @escaping (Onglet) -> Ecran) {
         self.session = session
         self.espaces = espaces
         self.reglages = reglages
         self.barre = barre
+        self.messagesNonLus = messagesNonLus
         self.ecran = ecran
         let recherche = ModeleRecherche(session: session, espaces: espaces, taches: nil, agenda: nil)
         let notes = ModeleNotes(session: session, espaces: espaces)
@@ -35,12 +37,19 @@ struct EcranPlus<Ecran: View>: View {
             List {
                 Section { compte }
                 Section(entete: "Espace actif") { espaceActif }
-                let autres = RaccourcisBarre.horsBarre(barre.onglets, coupes: espaces.moi?.modules_coupes ?? [])
-                if !autres.isEmpty {
+                let autres = RaccourcisBarre.horsBarre(barre.onglets, coupes: espaces.coupes)
+                let candidatures = !espaces.coupes.contains("candidatures")
+                if !autres.isEmpty || candidatures {
                     Section {
                         ForEach(autres) { onglet in
                             Button { ouvert = onglet } label: {
                                 Label(onglet.titre, systemImage: onglet.symbole).foregroundStyle(Jeton.texte)
+                            }
+                            .badge(onglet == .messages ? messagesNonLus : 0)
+                        }
+                        if candidatures {
+                            NavigationLink(value: DestinationReglages.candidatures) {
+                                Label("Candidatures", systemImage: "briefcase").foregroundStyle(Jeton.texte)
                             }
                         }
                     } header: {
@@ -80,7 +89,6 @@ struct EcranPlus<Ecran: View>: View {
                 VueAvis(avis: $reglages.avis)
             }
         }
-        .animation(.default, value: reglages.avis?.id)
         // Le widget, un rappel ou l'icône visent un écran absent de la barre.
         .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
             if let onglet = destination?.onglet, !barre.onglets.contains(onglet) { ouvert = onglet }
@@ -128,13 +136,16 @@ struct EcranPlus<Ecran: View>: View {
     private func destination(_ vers: DestinationReglages) -> some View {
         switch vers {
         case .reglages: EcranReglages(session: session, espaces: espaces, modele: reglages)
+        case .candidatures: EcranCandidatures(session: session, espaces: espaces)
         case .rappels: EcranRappels()
-        case .compte: EcranCompte(session: session, espaces: espaces, photo: reglages.photo)
+        case .compte: EcranCompte(session: session, espaces: espaces, reglages: reglages)
         case .espaces: EcranEspaces(session: session, espaces: espaces)
+        case .modules: EcranModules(espaces: espaces, modele: reglages)
         case .barre: EcranBarre(espaces: espaces, modele: reglages)
         case .couleur(let slug): EcranCouleur(slug: slug, espaces: espaces, modele: reglages)
         case .licences: EcranLicences()
-        case .suppression: EcranSuppression(session: session, modele: reglages)
+        case .suppression: EcranSuppression(session: session)
+        case .appareils: EcranAppareils(session: session)
         }
     }
 }

@@ -14,6 +14,7 @@ enum Systeme {
             let lues: Lu<[Tache]> = try await session.client.derniere("/tasks", ["status": "all"])
             let espaces = try await session.client.espacesVisibles()
             let apercus = await Autorisation.apercus()
+            let fin = await finDeSeance(session)
             // Déconnecté pendant la lecture : on ne repose rien. Aucune attente entre ce contrôle et la pose.
             guard !Task.isCancelled, session.etat == .connectee else { return }
             let visibles = Set(espaces.map(\.slug))
@@ -22,6 +23,7 @@ enum Systeme {
             var reglages = ReglagesRappels.actuels
             reglages.discret = Self.neutre(discret: reglages.discret, apercus: apercus)
             poser(Rappels.programme(evenements: evenements, taches: taches, reglages: reglages, maintenant: maintenant))
+            poserLaFin(fin)
             laisserAuWidget(ExtraitWidget(
                 evenements: evenements,
                 taches: taches,
@@ -55,12 +57,14 @@ enum Systeme {
             categorie("cours", "Un événement commence bientôt"),
             categorie("tache", "Une tâche arrive à échéance"),
             categorie("taches", "Tu as des tâches pour aujourd’hui"),
+            categorie("minuteur", "Séance terminée"),
         ]
     }
 
     /// À la déconnexion : plus rien du compte hors de l'app.
     static func effacer() {
         Demandes.partagees.action = nil
+        fin = nil
         let centre = UNUserNotificationCenter.current()
         centre.removeAllPendingNotificationRequests()
         centre.removeAllDeliveredNotifications()
@@ -75,10 +79,43 @@ enum Systeme {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
+    // MARK: La fin de la séance du minuteur
+
+    /// La dernière posée : sans réseau, elle vaut mieux qu'une copie d'avant le geste.
+    private static var fin: Rappel?
+
+    /// Dès le geste, sans attendre `actualiser` : l'iPhone peut se verrouiller aussitôt. iOS la garde même app fermée.
+    static func poserLaFin(_ rappel: Rappel?) {
+        fin = rappel
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Rappels.idMinuteur])
+        if let rappel { ajouter([rappel]) }
+    }
+
+    /// Une séance démarrée sur l'ordinateur sonne donc ici aussi, si l'app s'est ouverte depuis.
+    private static func finDeSeance(_ session: Session) async -> Rappel? {
+        do {
+            let lu: Lu<EtatMinuteur> = try await session.client.derniere("/minuteur")
+            if lu.horsLigne, let fin { return fin }
+            return Rappels.finDeSeance(
+                lu.valeur.session.map { Compteur(seance: $0, recue: lu.date) },
+                discret: ReglagesRappels.actuels.discret, maintenant: Date()
+            )
+        } catch ErreurSurvol.refus {
+            // Le module est éteint.
+            return nil
+        } catch {
+            return fin
+        }
+    }
+
     private static func poser(_ rappels: [Rappel]) {
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        ajouter(rappels)
+    }
+
+    private static func ajouter(_ rappels: [Rappel]) {
         let centre = UNUserNotificationCenter.current()
         centre.setNotificationCategories(categories)
-        centre.removeAllPendingNotificationRequests()
         // Un instant précis, en temps universel : ni le voyage ni le changement d'heure ne le déplacent.
         var calendrier = Calendar(identifier: .gregorian)
         calendrier.timeZone = .gmt

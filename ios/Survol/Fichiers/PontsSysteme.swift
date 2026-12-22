@@ -61,25 +61,28 @@ struct AppareilPhoto: UIViewControllerRepresentable {
         init(fini: @escaping (URL?) -> Void) { self.fini = fini }
 
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            guard let image = info[.originalImage] as? UIImage, let octets = image.jpegData(compressionQuality: 0.9) else {
-                fini(nil)
-                return
-            }
+            guard let image = info[.originalImage] as? UIImage else { return fini(nil) }
+            Task { fini(await Self.ranger(image)) }
+        }
+
+        /// Hors du fil principal : une photo entière prend du temps à encoder.
+        @concurrent private nonisolated static func ranger(_ image: UIImage) async -> URL? {
+            guard let octets = image.jpegData(compressionQuality: 0.9) else { return nil }
             let dossier = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            let url = dossier.appendingPathComponent(Self.nom())
+            let url = dossier.appendingPathComponent(nom())
             do {
                 try FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
                 try octets.write(to: url, options: [.atomic, .completeFileProtectionUnlessOpen])
-                fini(url)
+                return url
             } catch {
-                fini(nil)
+                return nil
             }
         }
 
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { fini(nil) }
 
         /// « Photo 2026-12-22 10.41.07.jpg » : sans « / » ni « : », que le serveur retirerait.
-        static func nom() -> String {
+        nonisolated static func nom() -> String {
             let f = DateFormatter()
             f.locale = Locale(identifier: "en_US_POSIX")
             f.dateFormat = "yyyy-MM-dd HH.mm.ss"

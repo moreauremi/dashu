@@ -27,6 +27,11 @@ extension Etat {
     /// `nil` : la route n'est pas une route de fichiers.
     mutating func repondreFichiers(_ methode: String, _ seg: [String], _ query: [String: String], _ corps: [String: Any],
                                    longueur: Int, maintenant: Date) throws -> (Int, Data)? {
+        if methode == "POST", seg.count == 4, seg[0] == "trash", seg[3] == "restore", seg[1] != "note", let gardee = corbeille.removeValue(forKey: "\(seg[1])-\(seg[2])") {
+            fichiers += gardee.fichiers
+            dossiers += gardee.dossiers
+            return (200, Data("{}".utf8))
+        }
         guard let tete = seg.first, tete == "files" || tete == "folders" else { return nil }
         let id = seg.count > 1 ? Int(seg[1]) : nil
         let horodatage = Horodatage(date: maintenant)
@@ -71,6 +76,7 @@ extension Etat {
             return try json(fichiers[i])
         case ("DELETE", "files", 2):
             guard let id, fichiers.contains(where: { $0.id == id }) else { throw refus(404, "fichier introuvable") }
+            corbeille["fichier-\(id)"] = (fichiers.filter { $0.id == id }, [])
             fichiers.removeAll { $0.id == id }
             return (204, Data())
 
@@ -149,6 +155,7 @@ extension Etat {
         case ("DELETE", "folders", 2):
             guard let id, dossiers.contains(where: { $0.id == id }) else { throw refus(404, "dossier introuvable") }
             let tous = ArbreFichiers(dossiers: dossiers).descendants(de: id).union([id])
+            corbeille["dossier-\(id)"] = (fichiers.filter { $0.folder.map(tous.contains) == true }, dossiers.filter { tous.contains($0.id) })
             dossiers.removeAll { tous.contains($0.id) }
             fichiers.removeAll { $0.folder.map(tous.contains) == true }
             return (204, Data())

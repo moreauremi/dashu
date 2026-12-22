@@ -117,7 +117,7 @@ private struct Puce: View {
         HStack(spacing: 4) {
             if let espace { PointEspace(couleur: espace) }
             if let symbole { Image(systemName: symbole).imageScale(.small) }
-            Text(texte).monospacedDigit()
+            Text(texte).monospacedDigit().contentTransition(.numericText())
         }
         .font(.footnote)
         .foregroundStyle(couleur)

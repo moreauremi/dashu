@@ -48,30 +48,32 @@ struct EcranConnexion: View {
                     .font(.subheadline)
                     .foregroundStyle(Jeton.texte)
                     .accessibilityAddTraits(.updatesFrequently)
+                    .transition(.opacity)
             }
             Button {
                 Task { await session.seConnecter(fenetre) }
             } label: {
-                Group {
-                    if session.connexionEnCours {
-                        ProgressView().accessibilityLabel("Connexion en cours")
-                    } else {
-                        Text(session.message == nil ? "Se connecter" : "Réessayer")
+                // Le texte garde sa place sous la roue : le bouton ne change pas de taille.
+                Text(session.message == nil ? "Se connecter" : "Réessayer")
+                    .opacity(session.connexionEnCours ? 0 : 1)
+                    .overlay {
+                        if session.connexionEnCours { ProgressView().accessibilityLabel("Connexion en cours") }
                     }
-                }
-                .fontWeight(.semibold)
-                .foregroundStyle(Jeton.accentTexte)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Jeton.accentTexte)
             }
             .buttonStyle(.glassProminent)
             .buttonSizing(.flexible)
             .controlSize(.extraLarge)
             .disabled(session.connexionEnCours)
 
-            Text("La page de connexion de Survol s’ouvre dans une fenêtre sécurisée. L’app ne voit jamais ton mot de passe.")
+            Text("La page de connexion de Survol s’ouvre dans une fenêtre sécurisée du système.")
                 .font(.footnote)
                 .foregroundStyle(Jeton.texte2)
                 .multilineTextAlignment(.center)
         }
+        .animation(.smooth, value: session.message)
+        .sensoryFeedback(.error, trigger: session.message) { _, message in message != nil }
         .onChange(of: session.message) { _, message in
             if let message { AccessibilityNotification.Announcement(message).post() }
         }

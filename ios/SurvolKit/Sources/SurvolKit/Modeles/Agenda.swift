@@ -21,8 +21,17 @@ public struct Evenement: Codable, Sendable, Hashable {
 }
 
 extension Evenement: Identifiable {
-    /// Le serveur ne donne pas d'identifiant aux cours des flux : début, fin et titre les distinguent.
-    public var id: String { "\(event.map(String.init) ?? "-")|\(start)|\(end)|\(title)" }
+    /// Un événement de Survol garde le sien quand il change d'heure : il se déplace à l'écran, il n'est pas remplacé.
+    /// Le serveur n'en donne pas aux cours des flux : début, fin et titre les distinguent.
+    public var id: String { event.map { "evenement-\($0)" } ?? "\(start)|\(end)|\(title)" }
+}
+
+extension Evenement {
+    /// Ce que `GET /calendar` rendra pour cet événement.
+    public init(_ perso: EvenementPerso) {
+        self.init(title: perso.title, subject: perso.title, details: "", location: perso.location, start: perso.start, end: perso.end,
+                  all_day: perso.all_day, space: perso.space, event: perso.id)
+    }
 }
 
 /// Un événement créé dans Survol : `GET`, `POST`, `PATCH /events/{id}`.

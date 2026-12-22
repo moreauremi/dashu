@@ -54,16 +54,20 @@ struct EcranAgenda: View {
         }
         .navigationSplitViewStyle(.balanced)
         .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .animation(.default, value: modele.avis?.id)
         .sheet(item: $feuille) { feuille in
             contenu(de: feuille).navigationTransition(.zoom(sourceID: feuille.id, in: espaceDeNoms))
         }
+        .onAppear { modele.montrerLaCopie(modele.mois) }
+        .surRetouche { modele.glisserVers(Paris.jour(Date())) }
         .task(id: Demande(mois: modele.mois, reveils: session.reveils)) {
-            await modele.charger(modele.mois)
-            // Le mois suivant se lit ainsi hors connexion, et s'ouvre sans attendre.
-            if !Task.isCancelled { await modele.charger(modele.mois.decale(mois: 1)) }
+            let mois = modele.mois
+            await modele.charger(mois)
+            // Les mois voisins se lisent ainsi hors connexion, et s'ouvrent sans attendre.
+            for voisin in [1, -1] where !Task.isCancelled { await modele.charger(mois.decale(mois: voisin)) }
         }
-        .sensoryFeedback(.selection, trigger: modele.jour)
+        // Un événement enregistré à un autre jour change aussi le jour : un seul retour, celui de la réussite.
+        .sensoryFeedback(trigger: modele.jour) { _, _ in feuille == nil ? .selection : nil }
+        .sensoryFeedback(.success, trigger: modele.enregistres)
         .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
             guard case .agenda(let jour) = destination else { return }
             Demandes.partagees.destination = nil
@@ -99,7 +103,7 @@ struct EcranAgenda: View {
         GlassEffectContainer {
             HStack {
                 Button("Aujourd’hui") {
-                    modele.allerA(Paris.jour(Date()))
+                    modele.glisserVers(Paris.jour(Date()))
                 }
                 .font(.body.weight(.semibold))
                 .buttonStyle(.glass)
@@ -115,6 +119,7 @@ struct EcranAgenda: View {
         .padding(.horizontal)
         .padding(.top, 8)
         .padding(.bottom, modele.avis == nil ? 12 : 76)
+        .animation(.snappy, value: modele.avis == nil)
         .background(Jeton.fond)
     }
 

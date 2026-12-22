@@ -1,0 +1,185 @@
+import Observation
+import SurvolKit
+import SwiftUI
+
+extension ReponsesEnAttente {
+    /// À part en mode d'essai, comme les brouillons.
+    static let deLApp = ReponsesEnAttente(
+        dossier: (ModeEssai.actif ? URL.temporaryDirectory : URL.applicationSupportDirectory).appending(path: "reponses")
+    )
+}
+
+/// Les paquets et la séance du jour. Les paquets et les fiches se modifient en ligne ; les réponses d'une séance se
+/// gardent d'abord sur l'iPhone, puis partent.
+@Observable @MainActor
+final class ModeleRevisions {
+    enum Chargement: Equatable { case premier, pret, echec(ErreurSurvol) }
+
+    private(set) var chargement = Chargement.premier
+    private(set) var horsLigne = false
+    /// Les fiches à faire, sans celles dont la réponse attend le réseau.
+    private(set) var aFaire: [FicheSeance] = []
+    var avis: Avis?
+    private var tous: [Paquet] = []
+
+    @ObservationIgnored let session: Session
+    @ObservationIgnored private let espaces: EspaceActif
+    /// Une réponse plus ancienne que l'espace ou l'écriture en cours ne compte plus.
+    @ObservationIgnored private var version = 0
+    @ObservationIgnored private var envoi: Task<Void, Never>?
+    @ObservationIgnored private var encore = false
+
+    init(session: Session, espaces: EspaceActif) {
+        self.session = session
+        self.espaces = espaces
+    }
+
+    var paquets: [Paquet] { tous.filter { espaces.montre($0.space) } }
+
+    func paquet(_ id: Int) -> Paquet? { tous.first { $0.id == id } }
+
+    /// Réviser demande de savoir qui répond, et de pouvoir l'écrire.
+    var peutReviser: Bool { espaces.moi != nil && !espaces.lectureSeule }
+    var peutModifier: Bool { !horsLigne && !espaces.lectureSeule }
+
+    // MARK: Lire
+
+    /// L'écran s'ouvre rempli ; `charger` prend la suite.
+    func montrerLaCopie() {
+        guard chargement == .premier,
+              let paquets: Lu<[Paquet]> = session.client.enCache("/revisions/decks"),
+              let seance: Lu<SeanceRevisions> = session.client.enCache("/revisions/session", filtre)
+        else { return }
+        tous = paquets.valeur
+        aFaire = sansReponse(seance.valeur.cards)
+        chargement = .pret
+    }
+
+    /// La vue d'ensemble réunit tous les espaces.
+    private var filtre: [String: String] { espaces.slug == EspaceActif.ensemble ? [:] : ["space": espaces.slug] }
+
+    func charger() async {
+        version += 1
+        let depart = version
+        let enAttente = espaces.moi.map { !ReponsesEnAttente.deLApp.toutes(compte: $0.id).isEmpty } ?? false
+        var erreur = await lire(depart)
+        if enAttente {
+            // Les réponses gardées changent la séance que rend le serveur : on la relit après elles.
+            await Self.envoyerCeQuiAttend(session, espaces)
+            erreur = await lire(depart)
+        }
+        guard depart == version, !Task.isCancelled, let erreur else { return }
+        horsLigne = erreur.serveurInjoignable
+        if chargement != .pret {
+            chargement = .echec(erreur)
+        } else if erreur != .deconnecte {
+            avis = Avis(texte: erreur.phrase, sorte: .echec)
+        }
+    }
+
+    /// Les paquets et la séance ensemble : l'un n'attend pas l'autre. Rend la première erreur.
+    private func lire(_ depart: Int) async -> ErreurSurvol? {
+        async let paquets = lirePaquets(depart)
+        async let seance = lireSeance(depart)
+        let (a, b) = await (paquets, seance)
+        if a == nil, b == nil, depart == version, !Task.isCancelled { chargement = .pret }
+        return a ?? b
+    }
+
+    private func lirePaquets(_ depart: Int) async -> ErreurSurvol? {
+        await recevoir("/revisions/decks", [:], depart) { (lu: Lu<[Paquet]>) in tous = lu.valeur }
+    }
+
+    private func lireSeance(_ depart: Int) async -> ErreurSurvol? {
+        await recevoir("/revisions/session", filtre, depart) { (lu: Lu<SeanceRevisions>) in
+            horsLigne = lu.horsLigne
+            aFaire = sansReponse(lu.valeur.cards)
+        }
+    }
+
+    private func recevoir<T: Codable & Sendable>(
+        _ chemin: String, _ query: [String: String], _ depart: Int, _ ranger: (Lu<T>) -> Void
+    ) async -> ErreurSurvol? {
+        do {
+            let flux: AsyncThrowingStream<Lu<T>, Error> = session.client.lire(chemin, query)
+            for try await lu in flux where depart == version {
+                withAnimation(chargement == .pret ? .default : nil) { ranger(lu) }
+            }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            session.noter(error)
+            return (error as? ErreurSurvol) ?? .illisible
+        }
+    }
+
+    private func sansReponse(_ fiches: [FicheSeance]) -> [FicheSeance] {
+        guard let compte = espaces.moi?.id else { return fiches }
+        return ReponsesEnAttente.deLApp.restantes(fiches, compte: compte)
+    }
+
+    // MARK: Répondre
+
+    /// Gardée sur l'iPhone avant tout : la séance continue sans réseau, même si l'app est tuée.
+    func repondre(_ fiche: FicheSeance, sait: Bool) {
+        guard let compte = espaces.moi?.id else { return }
+        do {
+            try ReponsesEnAttente.deLApp.garder(ReponseFiche(compte: compte, fiche: fiche.id, seen_at: fiche.seen_at, known: sait))
+        } catch {
+            avis = Avis(texte: "Cette réponse n’a pas pu être gardée. Vérifie la place libre sur ton iPhone.", sorte: .echec)
+            return
+        }
+        aFaire.removeAll { $0.id == fiche.id }
+        envoyer()
+    }
+
+    /// Un seul envoi à la fois ; une réponse arrivée pendant ce temps part au tour suivant.
+    private func envoyer() {
+        guard envoi == nil else { encore = true; return }
+        envoi = Task {
+            repeat {
+                encore = false
+                await Self.envoyerCeQuiAttend(session, espaces)
+            } while encore
+            envoi = nil
+        }
+    }
+
+    /// Attend la fin des envois : après elle, le serveur sait tout ce qu'il peut savoir.
+    func finirLesEnvois() async { await envoi?.value }
+
+    /// Aussi au réveil de l'app (`RacineView`), sans ouvrir Révisions. Un échec garde tout pour la prochaine fois.
+    static func envoyerCeQuiAttend(_ session: Session, _ espaces: EspaceActif) async {
+        guard let compte = espaces.moi?.id else { return }
+        do { try await ReponsesEnAttente.deLApp.envoyer(client: session.client, compte: compte) } catch { session.noter(error) }
+    }
+
+    // MARK: Les paquets et leurs fiches
+
+    /// Rend l'erreur à montrer là où l'on a tapé. `nil` : fait, et la liste se relit.
+    func modifier(_ appel: @Sendable (ClientAPI) async throws -> Void) async -> ErreurSurvol? {
+        do {
+            try await appel(session.client)
+            Task { await charger() }
+            return nil
+        } catch {
+            session.noter(error)
+            return (error as? ErreurSurvol) ?? .illisible
+        }
+    }
+
+    /// Les fiches d'un paquet : la copie, puis le serveur.
+    func fiches(de paquet: Int, _ recevoir: ([Fiche]) -> Void) async -> ErreurSurvol? {
+        do {
+            let flux: AsyncThrowingStream<Lu<[Fiche]>, Error> = session.client.lire("/revisions/decks/\(paquet)/cards", [:])
+            for try await lu in flux { recevoir(lu.valeur) }
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            session.noter(error)
+            return (error as? ErreurSurvol) ?? .illisible
+        }
+    }
+}

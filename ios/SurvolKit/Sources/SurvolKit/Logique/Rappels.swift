@@ -20,7 +20,7 @@ public struct ReglagesRappels: Sendable, Hashable {
 }
 
 public struct Rappel: Sendable, Hashable, Identifiable {
-    public enum Sorte: String, Sendable { case cours, tache }
+    public enum Sorte: String, Sendable { case cours, tache, minuteur }
 
     public let id: String
     public let sorte: Sorte

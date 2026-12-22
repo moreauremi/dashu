@@ -27,6 +27,14 @@ struct TachesTests {
         #expect(TacheGlissee.id("survol-tache:abc") == nil)
     }
 
+    @Test func lesJoursProposesNeSeRepetentPas() throws {
+        func noms(_ texte: String) throws -> [String] { JourPropose.liste(try #require(Jour(texte))).map(\.nom) }
+        #expect(try noms("2027-01-13") == ["Aujourd’hui", "Demain", "Samedi", "Lundi"], "mercredi")
+        #expect(try noms("2027-01-15") == ["Aujourd’hui", "Demain", "Lundi"], "vendredi : samedi, c'est demain")
+        #expect(try noms("2027-01-17") == ["Aujourd’hui", "Demain", "Samedi"], "dimanche : lundi, c'est demain")
+        #expect(try noms("2027-01-18") == ["Aujourd’hui", "Demain", "Samedi"], "lundi")
+    }
+
     @Test func joursRelatifs() throws {
         let lundi = try #require(Jour("2027-01-11"))
         #expect(lundi.ajouter(jours: -1).relatif(a: lundi) == "hier")

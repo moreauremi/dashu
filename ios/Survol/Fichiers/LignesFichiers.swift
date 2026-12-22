@@ -23,6 +23,10 @@ extension TypeFichier {
 struct LigneFichier: View {
     let fichier: Fichier
     var chemin: String?
+    var vignettes: Vignettes?
+    var progression: Double?
+    /// Pour ouvrir l'aperçu depuis la vignette.
+    var espaceDeNoms: Namespace.ID?
 
     private var type: TypeFichier { TypeFichier(mime: fichier.mime) }
 
@@ -34,11 +38,11 @@ struct LigneFichier: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: type.symbole)
-                .font(.title3)
-                .foregroundStyle(Jeton.texte2)
-                .frame(minWidth: 32)
-                .accessibilityHidden(true)
+            if let espaceDeNoms {
+                vignette.matchedTransitionSource(id: fichier.id, in: espaceDeNoms)
+            } else {
+                vignette
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(fichier.name)
                     .font(.body)
@@ -64,19 +68,23 @@ struct LigneFichier: View {
         .accessibilityHint("Ouvre l’aperçu")
         .accessibilityAddTraits(.isButton)
     }
+
+    private var vignette: some View { VignetteFichier(fichier: fichier, vignettes: vignettes, progression: progression) }
 }
 
 /// Un dossier dans une liste ; la couleur est celle de l'espace.
 struct LigneDossier: View {
     let dossier: Dossier
     let couleur: String
+    /// La colonne des vignettes, pour que les noms s'alignent.
+    @ScaledMetric(relativeTo: .body) private var colonne: CGFloat = 36
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "folder.fill")
                 .font(.title3)
                 .foregroundStyle(CouleurEspace(cle: couleur, usage: .texte))
-                .frame(minWidth: 32)
+                .frame(minWidth: colonne)
                 .accessibilityHidden(true)
             Text(dossier.name)
                 .font(.body)
@@ -88,6 +96,18 @@ struct LigneDossier: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Dossier, \(dossier.name)")
         .accessibilityHint("Ouvre le dossier")
+    }
+}
+
+/// L'aperçu de l'appui long : la ligne, seule sur sa carte. Le contenu demanderait un téléchargement.
+struct ApercuFichier<Ligne: View>: View {
+    @ViewBuilder let ligne: Ligne
+
+    var body: some View {
+        ligne
+            .padding()
+            .frame(width: 320)
+            .background(Jeton.carte)
     }
 }
 
@@ -197,10 +217,14 @@ private struct LigneEnvoi: View {
                     .foregroundStyle(Jeton.texte)
                 if !enEchec, transfert.etat != .termine {
                     ProgressView(value: min(max(fraction, 0), 1))
+                        .animation(.smooth, value: fraction)
                         .accessibilityLabel("Envoi de \(transfert.envoi.nom)")
                 }
                 Text(etat)
                     .font(.footnote)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .animation(.smooth, value: etat)
                     .foregroundStyle(enEchec ? Jeton.danger : Jeton.texte2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -258,5 +282,6 @@ struct BandeauTelechargement: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
         .accessibilityElement(children: .contain)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

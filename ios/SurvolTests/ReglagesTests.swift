@@ -1,4 +1,6 @@
+import SurvolKit
 import Foundation
+import SurvolKit
 import SwiftUI
 import Testing
 
@@ -27,8 +29,10 @@ struct ReglagesTests {
 
     @Test func plusOuvreLesEcransQuiNeSontPasDansLaBarre() {
         let barre = Barre(cles: ["tasks", "notes"])
-        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: []) == [.accueil, .fichiers, .agenda])
-        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: ["files"]) == [.accueil, .agenda])
+        let eteints = ["revisions", "minuteur", "messages"]
+        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: eteints) == [.accueil, .fichiers, .agenda])
+        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: eteints + ["files"]) == [.accueil, .agenda])
+        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: ["revisions"]) == [.accueil, .fichiers, .agenda, .messages, .minuteur])
     }
 
     @Test func glisserUnCranSansSortirDeLaListe() {
@@ -54,7 +58,7 @@ struct ReglagesTests {
         }
         #expect(try json(CorpsReglages(theme: "dark")) == #"{"theme":"dark"}"#)
         #expect(try json(CorpsReglages(mobile_tabs: ["tasks", "notes"])) == #"{"mobile_tabs":["tasks","notes"]}"#)
-        #expect(try json(CorpsSuppression(mot_de_passe: nil)) == "{}")
+        #expect(try json(CorpsSuppression(compte: 1)) == #"{"compte":1}"#)
     }
 
     // MARK: Apparence, compte, adresses
@@ -90,7 +94,7 @@ struct ReglagesTests {
         #expect(!EcranSuppression.pret(exige: true, saisie: ""))
         #expect(EcranSuppression.pret(exige: true, saisie: "x"))
         #expect(EcranSuppression.pret(exige: false, saisie: ""))
-        #expect(EcranSuppression.pret(exige: nil, saisie: ""))
+        #expect(!EcranSuppression.pret(exige: nil, saisie: "x"), "on ne sait pas encore ce que le compte demande")
     }
 }
 

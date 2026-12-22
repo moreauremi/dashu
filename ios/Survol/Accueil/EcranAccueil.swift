@@ -10,6 +10,8 @@ struct EcranAccueil: View {
     @State private var notesOuvertes: ModeleNotes
     @State private var recherche: ModeleRecherche
     @State private var evenement: Evenement?
+    @State private var chemin: [Destination] = []
+    @State private var aSupprimer: Tache?
     @State private var toutesLesTaches = false
     @Namespace private var espaceDeNoms
 
@@ -32,7 +34,7 @@ struct EcranAccueil: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $chemin) {
             // Chaque minute : le temps restant, le cours suivant, et le jour à minuit.
             TimelineView(.everyMinute) { instant in
                 liste(maintenant: instant.date)
@@ -53,6 +55,8 @@ struct EcranAccueil: View {
             ))
         }
         .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes) }
+        .confirmerSuppression($aSupprimer) { modele.taches.supprimer($0.id) }
+        .onAppear { modele.montrerLaCopie() }
         .task(id: Demande(espace: espaces.slug, reveils: session.reveils)) { await modele.charger() }
         .sensoryFeedback(.success, trigger: modele.taches.terminees)
     }
@@ -69,13 +73,16 @@ struct EcranAccueil: View {
     private func liste(maintenant: Date) -> some View {
         let aujourdhui = Paris.jour(maintenant)
         let echec = echecPartout(aujourdhui)
+        let point = Agenda.pointCours(parmi: modele.agenda.evenements(autourDe: aujourdhui, mois: 0...1), maintenant: maintenant)
         return List {
             if echec == nil {
-                if montre("calendar") { cours(maintenant: maintenant) }
+                if montre("calendar") { cours(point, maintenant: maintenant) }
                 if montre("tasks") { taches(aujourdhui) }
                 if montre("notes") { notes(aujourdhui) }
             }
         }
+        // Un cours qui commence ou finit : les cartes changent de place, sans saut.
+        .animation(.default, value: point.enCours.map(\.id) + [point.suivant?.id ?? ""])
         .accessibilityIdentifier("ecran-accueil")
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -93,7 +100,9 @@ struct EcranAccueil: View {
                 }
             }
         }
-        .safeAreaBar(edge: .top) { bandeaux }
+        .safeAreaBar(edge: .top) { lectureSeule }
+        .bandeauHorsLigne(modele.horsLigne)
+        .bandeauAnnonces(session)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await modele.actualiser() }
     }
@@ -113,25 +122,20 @@ struct EcranAccueil: View {
     private func recharger() { Task { await modele.charger() } }
 
     @ViewBuilder
-    private var bandeaux: some View {
-        if modele.horsLigne || espaces.lectureSeule {
-            VStack(spacing: 8) {
-                if modele.horsLigne { BandeauHorsLigne() }
-                if espaces.lectureSeule {
-                    Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
-                        .font(.footnote)
-                        .foregroundStyle(Jeton.texte2)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 8)
+    private var lectureSeule: some View {
+        if espaces.lectureSeule {
+            Label(espaces.moi?.message ?? "Ton compte est en lecture seule.", systemImage: "lock")
+                .font(.footnote)
+                .foregroundStyle(Jeton.texte2)
+                .padding(.horizontal)
+                .padding(.bottom, 8)
         }
     }
 
     // MARK: L'agenda
 
     @ViewBuilder
-    private func cours(maintenant: Date) -> some View {
+    private func cours(_ point: Agenda.PointCours, maintenant: Date) -> some View {
         let aujourdhui = Paris.jour(maintenant)
         switch modele.agenda.chargement(du: aujourdhui) {
         case .enCours:
@@ -139,8 +143,6 @@ struct EcranAccueil: View {
         case .echec(let erreur):
             Section { LigneEchec(erreur: erreur, reessayer: recharger) } header: { EnTete(titre: "Ensuite") }
         case .pret:
-            let evenements = modele.agenda.evenements(autourDe: aujourdhui, mois: 0...1)
-            let point = Agenda.pointCours(parmi: evenements, maintenant: maintenant)
             if !point.enCours.isEmpty {
                 Section {
                     ForEach(point.enCours) { cours in
@@ -164,13 +166,19 @@ struct EcranAccueil: View {
                     LigneCalme("Rien d’autre de prévu dans ton agenda pour l’instant.")
                 }
             } header: {
-                EnTete(titre: "Ensuite", detail: point.suivant.map { Delai.avant($0, maintenant: maintenant) })
+                let delai = point.suivant.map { Delai.avant($0, maintenant: maintenant) }
+                EnTete(titre: "Ensuite", detail: delai).quiCompte(delai)
             }
         }
     }
 
     private func carte(_ cours: Evenement, reste: String? = nil) -> some View {
         CarteCours(evenement: cours, espaces: espaces, reste: reste) { evenement = cours }
+            .contextMenu {
+                Button("Ouvrir", systemImage: "eye") { evenement = cours }
+            } preview: {
+                ApercuEvenement(evenement: cours, espaces: espaces)
+            }
             .matchedTransitionSource(id: cours.id, in: espaceDeNoms)
             .listRowBackground(Jeton.carte)
     }
@@ -196,6 +204,7 @@ struct EcranAccueil: View {
             }
         } header: {
             EnTete(titre: "Aujourd’hui", detail: duJour.isEmpty ? nil : "\(duJour.count) tâche\(duJour.count > 1 ? "s" : "")")
+                .quiCompte(duJour.count)
         }
     }
 
@@ -209,9 +218,23 @@ struct EcranAccueil: View {
             )
         }
         .navigationLinkIndicatorVisibility(.hidden)
+        .contextMenu {
+            menu(tache)
+        } preview: {
+            ApercuTache(tache: tache, espace: nomDeLEspace(tache.space), aujourdhui: aujourdhui)
+        }
+        .accessibilityActions { menu(tache) }
         .matchedTransitionSource(id: Destination.tache(tache.id).source, in: espaceDeNoms)
         .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
         .listRowBackground(Jeton.carte)
+    }
+
+    private func menu(_ tache: Tache) -> some View {
+        MenuTache(tache: tache, modele: modele.taches, lectureSeule: espaces.lectureSeule) {
+            chemin.append(.tache(tache.id))
+        } supprimer: {
+            aSupprimer = tache
+        }
     }
 
     // MARK: Les notes
@@ -224,22 +247,39 @@ struct EcranAccueil: View {
                     NavigationLink(value: Destination.note(note)) {
                         LigneNoteRecente(note: note, espace: nomDeLEspace(note.space), aujourdhui: aujourdhui)
                     }
+                    .contextMenu {
+                        menu(note)
+                    } preview: {
+                        ApercuNote(note: note, client: session.client)
+                    }
+                    .accessibilityActions { menu(note) }
                     .matchedTransitionSource(id: Destination.note(note).source, in: espaceDeNoms)
                     .listRowBackground(Jeton.carte)
                 }
             } else if let erreur = modele.erreurNotes {
                 LigneEchec(erreur: erreur, reessayer: recharger)
             } else {
-                Fantomes(nombre: 2)
+                Fantomes(nombre: 4)
             }
         } header: {
             EnTete(titre: "Notes récentes")
         }
     }
 
+    private func menu(_ note: ResumeNote) -> some View {
+        MenuNote(note: note, modele: notesOuvertes) { chemin.append(.note(note)) }
+    }
+
     /// L'espace ne s'écrit que dans la vue d'ensemble.
     private func nomDeLEspace(_ slug: String) -> Espace? {
         espaces.slug == EspaceActif.ensemble ? espaces.espace(slug) : nil
+    }
+}
+
+extension View {
+    /// Un nombre qui baisse roule vers le suivant, au lieu d'être remplacé.
+    func quiCompte(_ valeur: some Equatable) -> some View {
+        contentTransition(.numericText(countsDown: true)).animation(.smooth, value: valeur)
     }
 }
 
@@ -257,10 +297,5 @@ struct AvisReunis: View {
             VueAvis(avis: $notes.avis)
             if let fichiers { VueAvis(avis: Bindable(fichiers).avis) }
         }
-        .animation(.default, value: taches.avis?.id)
-        .animation(.default, value: agenda.avis?.id)
-        .animation(.default, value: notes.avis?.id)
-        .animation(.default, value: fichiers?.avis?.id)
-        .sensoryFeedback(trigger: taches.avis?.id) { _, _ in taches.avis?.sorte == .echec ? .error : nil }
     }
 }
