@@ -1106,6 +1106,13 @@ async fn un_signalement_ne_revient_jamais_a_l_administrateur_en_cause() {
         .await;
     assert_eq!(lisibles(&app).await, 0);
 
+    // Dans un groupe, la page ne dit pas que l'administrateur est visé.
+    let page = bruno.get(&sur_groupe).await.body;
+    assert!(page.contains("L'administrateur de Survol ne le verra pas"));
+    assert!(!page.contains("vise un administrateur"));
+    let page = bruno.get(&sur_conversation).await.body;
+    assert!(page.contains("Il vise un administrateur de Survol"));
+
     // Ensuite : rien sans accord, puis au référent seul, sans extrait.
     for quoi in [&sur_message, &sur_groupe, &sur_conversation] {
         let avant = compter(&app, "SELECT count(*) FROM signalements").await;

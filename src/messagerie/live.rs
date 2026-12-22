@@ -39,7 +39,9 @@ pub const MESSAGE_MAX: usize = 1024;
 pub enum Preuve {
     /// Session du site.
     Session(Id),
-    /// Jeton de l'app.
+    /// Jeton de l'app. À la fusion de S1 : le revérifier par `jetons::valable`
+    /// (`tokens::authenticate` refuse les comptes d'école et ferait tomber le
+    /// canal au premier signe de vie).
     Jeton(String),
 }
 

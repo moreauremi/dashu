@@ -445,6 +445,9 @@ pub async fn compte(state: &AppState, session: &Session) -> AppResult<Option<Com
 /// La session `id` ouvre-t-elle toujours tout le site à ce compte ? Pour un
 /// canal en direct, plus long qu'une requête. Relue en base à chaque fois :
 /// celle de la requête garde en mémoire ce qu'elle a lu à l'ouverture.
+///
+/// Sert aussi à la messagerie : ne jamais y accepter une session de portée plus
+/// étroite, comme celle de l'éditeur de l'app (S1), limitée à une note.
 pub async fn vaut_encore(
     state: &AppState,
     id: Option<tower_sessions::session::Id>,

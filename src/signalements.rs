@@ -61,11 +61,15 @@ const LIMITE: &str =
     "Tu as déjà envoyé 10 signalements en 24 heures. Si c'est urgent, écris à support@survol.dev.";
 /// Signalement contre un administrateur de Survol, sans référent pour le lire.
 /// Les contacts officiels, sans autre adresse (Rémi, 22 décembre 2026).
-const RECOURS: &str = "Ce signalement vise ou concerne un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
+const RECOURS: &str = "Ce signalement vise un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
+/// Dans un groupe, l'administrateur peut n'être que membre : ne pas dire qu'il
+/// est visé.
+const RECOURS_GROUPE: &str = "L'administrateur de Survol ne peut pas lire ce signalement. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
 /// Survol ne sait pas qui a modifié une note : la signaler enverrait le nom de
 /// son auteur à l'administrateur, même si c'est lui qui l'a modifiée.
 const SA_NOTE: &str = "C'est ta note : la signaler ne dit pas qui l'a modifiée. Signale plutôt la personne, depuis la page Membres de l'espace, et écris ce qu'elle a changé.";
-const ACCORD: &str = "Ce signalement vise ou concerne un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
+const ACCORD: &str = "Ce signalement vise un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
+const ACCORD_GROUPE: &str = "L'administrateur de Survol ne lira pas ce signalement : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
 const SUIVI: &str = "/settings/signalements";
 const ADMIN: &str = "/settings/instance/signalements";
 
@@ -252,6 +256,19 @@ impl Cible {
     fn concernes(&self) -> Vec<i64> {
         self.groupe.iter().copied().chain(self.vise).collect()
     }
+
+    /// Un groupe ou un message de groupe.
+    fn de_groupe(&self) -> bool {
+        !self.groupe.is_empty()
+    }
+
+    fn recours(&self) -> &'static str {
+        if self.de_groupe() {
+            RECOURS_GROUPE
+        } else {
+            RECOURS
+        }
+    }
 }
 
 /// La cible, si `moi` la voit et qu'elle est partagée ; sinon 404.
@@ -432,11 +449,16 @@ pub(crate) async fn signaler(
     }
     let pour = destinataire(db, moi, &cible).await?;
     if pour == Destinataire::Personne {
-        return Ok(Err(RECOURS.into()));
+        return Ok(Err(cible.recours().into()));
     }
     let referent = pour != Destinataire::Admin;
     if referent && form.accord.is_none() {
-        return Ok(Err(ACCORD.into()));
+        let accord = if cible.de_groupe() {
+            ACCORD_GROUPE
+        } else {
+            ACCORD
+        };
+        return Ok(Err(accord.into()));
     }
     // Le référent ne lit rien d'une note : le passage n'est pas gardé.
     let passage = (genre == "note" && !referent && !passage.is_empty()).then_some(passage);
@@ -551,6 +573,8 @@ struct SignalerPage {
     ecole: bool,
     /// La cible est un administrateur de Survol : le référent lira.
     referent: bool,
+    /// Dans un groupe, il peut n'être que membre : la page ne dit pas « vise ».
+    groupe: bool,
     /// Pas de formulaire : personne ne peut lire ce signalement, ou c'est sa
     /// propre note. Quoi faire à la place.
     recours: Option<&'static str>,
@@ -574,8 +598,9 @@ pub async fn signaler_page(
         recours: if sa_note {
             Some(SA_NOTE)
         } else {
-            (pour == Destinataire::Personne).then_some(RECOURS)
+            (pour == Destinataire::Personne).then_some(cible.recours())
         },
+        groupe: cible.de_groupe(),
         membres: cible.space.filter(|_| sa_note),
         genre,
         id,
@@ -879,8 +904,10 @@ pub struct Transmis {
     pub date: String,
     pub motif: &'static str,
     pub etat: &'static str,
-    /// Vise un administrateur de Survol : à l'école d'agir.
+    /// L'administrateur de Survol ne le lit pas : à l'école d'agir.
     pub referent: bool,
+    /// Dans un groupe : il peut n'être que concerné, pas visé.
+    pub groupe: bool,
     /// Ce que l'auteur a écrit, dans ce seul cas : il en a été prévenu.
     pub texte: Option<String>,
 }
@@ -895,11 +922,14 @@ pub async fn transmis(
     organisation: i64,
     lecteur: i64,
 ) -> AppResult<Vec<Transmis>> {
-    let lignes: Vec<(i64, i64, String, bool, bool, i64, Option<String>)> = sqlx::query_as(
+    let lignes: Vec<(i64, i64, String, bool, bool, i64, bool, Option<String>)> = sqlx::query_as(
         "SELECT s.id, s.ecole_prevenue_at, s.motif, s.traite_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM signalement_decisions d
                          WHERE d.signalement_id = s.id AND d.action != 'ecole'),
-                s.referent, CASE WHEN s.referent = 1 THEN s.texte END
+                s.referent,
+                EXISTS (SELECT 1 FROM signalement_concernes c
+                         WHERE c.signalement_id = s.id AND c.user_id IS NOT s.vise_id),
+                CASE WHEN s.referent = 1 THEN s.texte END
            FROM signalements s
           WHERE s.organisation_id = ?1 AND s.ecole_prevenue_at IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM users u
@@ -916,7 +946,7 @@ pub async fn transmis(
     .await?;
     lignes
         .into_iter()
-        .map(|(id, at, motif, traite, decide, referent, texte)| {
+        .map(|(id, at, motif, traite, decide, referent, groupe, texte)| {
             Ok(Transmis {
                 date: date(at),
                 motif: motif_label(&motif),
@@ -927,6 +957,7 @@ pub async fn transmis(
                     (_, true, false) => "clos sans examen",
                 },
                 referent: referent == 1,
+                groupe,
                 texte: texte.map(|t| cle().texte(-id, &t)).transpose()?,
             })
         })

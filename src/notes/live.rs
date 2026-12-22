@@ -411,7 +411,9 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
     .transpose()
 }
 
-/// La session qui a ouvert le canal vaut-elle toujours ?
+/// La session qui a ouvert le canal vaut-elle toujours ? À la fusion de S1, la
+/// session de l'éditeur de l'app s'ajoute ici (`|| appli::editeur::compte_app`,
+/// même compte), jamais dans `vaut_encore`, que la messagerie partage.
 async fn session_ouverte(state: &AppState, who: &Who) -> bool {
     session::vaut_encore(state, who.session, who.user_id).await
 }
