@@ -107,13 +107,7 @@ struct EcranTableaux: View {
     @ViewBuilder
     private var etatVide: some View {
         if case .echec(let erreur) = modele.chargement {
-            ContentUnavailableView {
-                Label("Tes tableaux ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phraseDEcran)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Tes tableaux ne s’affichent pas", erreur: erreur) { await modele.charger() }
         } else if modele.chargement == .premier {
             AttenteDiscrete()
         } else if modele.tableaux.isEmpty {
