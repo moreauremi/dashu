@@ -92,6 +92,8 @@ pub async fn login_page(
         // Le visiteur a prouvé à Google que ce compte est le sien : lui dire
         // qu'il n'a pas accès ne révèle rien sur les autres adresses.
         Some("refuse") => Some("Ce compte Google n'a pas accès à Survol."),
+        // Compte suspendu puis supprimé ; l'adresse est prouvée aussi.
+        Some("adresse") => Some(crate::empreintes::REFUS),
         Some("google") => Some("La connexion avec Google n'a pas abouti. Réessaie."),
         Some("microsoft") => Some("La connexion avec Microsoft n'a pas abouti. Réessaie."),
         // Comme pour Google : le visiteur a prouvé que ce compte est le sien.

@@ -355,6 +355,15 @@ pub async fn confirmer(
         return Ok(message(StatusCode::OK, "Essai complet", COMPLET, false));
     }
     let email = verifie.email;
+    // Le jeton reçu par courriel prouve l'adresse. Il n'est pas consommé.
+    if crate::empreintes::refusee(&mut tx, &email, now).await? {
+        return Ok(message(
+            StatusCode::OK,
+            crate::empreintes::TITRE,
+            crate::empreintes::REFUS,
+            false,
+        ));
+    }
     let user = sqlx::query!(
         // `session_epoch` au hasard : voir `auth::set_password`.
         "INSERT INTO users (email, password_hash, created_at, session_epoch,

@@ -828,3 +828,39 @@ async fn les_comptes_existants_ne_sont_jamais_en_lecture_seule() {
         StatusCode::SEE_OTHER
     );
 }
+
+#[tokio::test]
+async fn une_adresse_suspendue_puis_supprimee_n_accepte_pas_d_invitation() {
+    let b = banc().await;
+    let (suspendue, autre) = ("ancien@example.test", "autre@example.test");
+    crate::empreintes::suspendu_puis_parti(&b.app, suspendue, None).await;
+    let mut alice = b.app.logged_in(ALICE).await;
+    // Qui invite n'apprend rien.
+    for adresse in [suspendue, autre] {
+        assert!(texte(&inviter(&mut alice, adresse).await).contains(NEUTRE));
+    }
+    let messages = attendre(&b.faux, 2).await;
+    let jeton = |a: &str| jeton_du(messages.iter().find(|m| m.a == [a]).unwrap());
+    let comptes = "SELECT count(*) FROM users WHERE email = 'ancien@example.test'";
+    let mut c = b.app.client();
+    let reponse = confirmer(&mut c, &jeton(suspendue), &BONS).await;
+    assert!(
+        reponse
+            .body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment"),
+        "{}",
+        reponse.body
+    );
+    // La même invitation, prise avec Google.
+    let db = &b.app.state.db;
+    let cree = parrainage::inscrire_google(db, &jeton(suspendue), suspendue, "g1").await;
+    assert!(!cree.unwrap());
+    assert_eq!(nombre(&b.app, comptes).await, 0);
+    let page = b.app.client().get("/login?e=adresse").await;
+    assert!(
+        page.body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment")
+    );
+    let cree = parrainage::inscrire_google(db, &jeton(autre), autre, "g2").await;
+    assert!(cree.unwrap());
+}

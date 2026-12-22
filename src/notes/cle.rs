@@ -25,6 +25,7 @@ use anyhow::{Context, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use sqlx::{ConnectOptions, Connection, SqliteConnection, SqlitePool};
 
@@ -36,7 +37,8 @@ const LOT: i64 = 20;
 
 pub struct CleNotes {
     cle: LessSafeKey,
-    /// Les 32 octets, seulement pour comparer deux clés (`installer`).
+    /// Les 32 octets, pour comparer deux clés (`installer`) et en dériver
+    /// d'autres ([`CleNotes::empreinte`]).
     octets: [u8; 32],
 }
 
@@ -137,6 +139,19 @@ impl CleNotes {
             )
             .map_err(|_| illisible())?;
         String::from_utf8(clair.to_vec()).map_err(|_| illisible())
+    }
+
+    /// Empreinte HMAC-SHA256 (hexadécimale) d'un texte, avec une clé dérivée de
+    /// celle des notes et réservée à `usage`.
+    pub fn empreinte(&self, usage: &str, texte: &str) -> String {
+        let maitre = hmac::Key::new(hmac::HMAC_SHA256, &self.octets);
+        let derivee = hmac::sign(&maitre, format!("dashu {usage}").as_bytes());
+        let cle = hmac::Key::new(hmac::HMAC_SHA256, derivee.as_ref());
+        hmac::sign(&cle, texte.as_bytes())
+            .as_ref()
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect()
     }
 
     /// Titre de la note `note`, sous sa forme rangée.

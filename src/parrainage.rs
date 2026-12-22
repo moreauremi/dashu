@@ -410,6 +410,15 @@ pub async fn confirmer(
     let Some((email, parrain)) = consommer(&mut tx, &form.t, now).await? else {
         return Err(AppError::NotFound);
     };
+    // Le jeton reçu par courriel prouve l'adresse. Il n'est pas consommé.
+    if crate::empreintes::refusee(&mut tx, &email, now).await? {
+        return Ok(message(
+            StatusCode::OK,
+            crate::empreintes::TITRE,
+            crate::empreintes::REFUS,
+            false,
+        ));
+    }
     let cree = sqlx::query(
         // `session_epoch` au hasard : voir `auth::set_password`.
         "INSERT INTO users (email, password_hash, created_at, session_epoch,
@@ -524,6 +533,10 @@ pub async fn inscrire_google(
     };
     // Une autre adresse chez Google : la transaction s'annule, le jeton reste.
     if adresse != email {
+        return Ok(false);
+    }
+    // La suite du retour de Google le dit à la personne (`auth::google`).
+    if crate::empreintes::refusee(&mut tx, email, now).await? {
         return Ok(false);
     }
     let cree = sqlx::query(

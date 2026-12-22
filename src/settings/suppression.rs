@@ -445,6 +445,8 @@ async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Opt
     sqlx::query!("DELETE FROM quota_changes WHERE lower(email) = ?", email)
         .execute(&mut *tx)
         .await?;
+    // Suspendu : l'empreinte de son adresse reste (`empreintes`), rien d'autre.
+    crate::empreintes::garder(&mut tx, user, &email, time::now()).await?;
     // 7. Le compte ; la cascade emporte le reste (jetons, OAuth, Google,
     // notifications, agendas, invitations, réglages). Jamais l'administrateur.
     let gone = sqlx::query!("DELETE FROM users WHERE id = ? AND is_admin = 0", user)
