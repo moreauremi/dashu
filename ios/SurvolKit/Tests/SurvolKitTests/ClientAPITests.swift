@@ -1,0 +1,264 @@
+import Foundation
+import Testing
+@testable import SurvolKit
+
+@Suite struct ClientAPITests {
+    let dossier = dossierTemporaire()
+    var cache: Cache { Cache(dossier: dossier) }
+
+    // MARK: Renouvellement
+
+    @Test func vingtAppelsEn401NeDonnentQuUnRenouvellement() async throws {
+        let serveur = FauxServeur()
+        serveur.delaiMs = 15 // les appels se chevauchent vraiment
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        // Un premier appel : un renouvellement (pas d'accès au départ), donc acces-1.
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(serveur.renouvellements == 1)
+        // Le serveur oublie les accès : 20 appels reçoivent 401 à la fois.
+        serveur.invaliderLesAcces()
+        let reussis = await withTaskGroup(of: Bool.self) { groupe -> Int in
+            for i in 0..<20 { groupe.addTask { (await lireTout(api.lire("/tasks", ["i": "\(i)"]) as AsyncThrowingStream<Lu<Echo>, Error>)).erreur == nil } }
+            var n = 0
+            for await ok in groupe where ok { n += 1 }
+            return n
+        }
+        #expect(reussis == 20)
+        #expect(serveur.renouvellements == 2, "un seul renouvellement pour les 20 appels en 401")
+        #expect(coffre.valeur(.renouvellement) == "R2")
+    }
+
+    @Test func leNouveauJetonEstAuTrousseauAvantLePremierUsage() async throws {
+        let serveur = FauxServeur()
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        let j = serveur.journal.tout
+        let ecriture = try #require(j.firstIndex(of: "coffre renouvellement = R1"))
+        let usage = try #require(j.firstIndex(of: "api acces-1 GET /api/app/v1/tasks"))
+        #expect(ecriture < usage)
+    }
+
+    @Test func reponseDeRenouvellementPerdueEstRedemandeeTouteDeSuite() async throws {
+        let serveur = FauxServeur()
+        serveur.reponsesAPerdre = 1
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(serveur.journal.tout.contains("serveur : réponse perdue"))
+        // La 2e demande, avec le même R0, passe grâce aux 30 s de grâce du serveur : l'app n'est pas déconnectée.
+        #expect(r.erreur == nil)
+        #expect(serveur.renouvellements == 2)
+        #expect(coffre.valeur(.renouvellement) == "R2")
+    }
+
+    @Test func unAppelAnnuleNeFaitPasPerdreLeJetonRenouvele() async throws {
+        let serveur = FauxServeur()
+        serveur.delaiMs = 80
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let tache = Task { try await api.ecrire(.post, "/tasks", Vide()) as Echo }
+        try await Task.sleep(nanoseconds: 20_000_000)
+        tache.cancel()
+        _ = await tache.result
+        try await Task.sleep(nanoseconds: 300_000_000)
+        #expect(serveur.renouvellements == 1)
+        #expect(coffre.valeur(.renouvellement) == "R1", "le serveur a changé le jeton : le trousseau doit avoir le nouveau")
+    }
+
+    @Test func accesExpireEstRenouveleAvantL_appel() async throws {
+        let serveur = FauxServeur()
+        serveur.expireDans = 60
+        let horloge = Horloge()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0", journal: serveur.journal), cache: cache, horloge: horloge)
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        horloge.avancer(45) // il reste 15 s : sous la marge de 30 s
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(serveur.renouvellements == 2)
+    }
+
+    // MARK: Seul invalid_grant déconnecte
+
+    @Test func invalidGrantDeconnecteEtEfface() async throws {
+        let serveur = FauxServeur(renouvellement: "autre")
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        try cache.ecrire(Data(#"{"n":9}"#.utf8), cle: "/tasks", date: Date())
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r.erreur as? ErreurSurvol == .deconnecte)
+        #expect(coffre.valeur(.renouvellement) == nil)
+        #expect(cache.lire(cle: "/tasks") == nil)
+        // Ensuite, plus aucun appel au serveur : il n'y a plus de jeton.
+        let avant = serveur.requetes
+        let r2 = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r2.erreur as? ErreurSurvol == .deconnecte)
+        #expect(serveur.requetes == avant)
+    }
+
+    @Test(arguments: [429, 500, 502, 503]) func uneIndisponibiliteNeDeconnectePasAuRenouvellement(statut: Int) async throws {
+        let serveur = FauxServeur()
+        serveur.statutRenouvellement = statut
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r.erreur as? ErreurSurvol == .indisponible("app coupée"))
+        #expect(coffre.valeur(.renouvellement) == "R0", "le trousseau n'a pas bougé")
+        // Quand le serveur revient, la connexion est intacte.
+        serveur.statutRenouvellement = nil
+        let r2 = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r2.erreur == nil)
+    }
+
+    @Test func reseauCoupeNeDeconnecteJamais() async throws {
+        let serveur = FauxServeur()
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let horloge = Horloge()
+        let api = client(serveur, coffre: coffre, cache: cache, horloge: horloge)
+        let bon = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(bon.valeurs.map(\.valeur) == [Echo(n: 1)])
+        serveur.coupe = true
+        horloge.avancer(7200) // l'accès a expiré : le renouvellement aussi tombe dans le vide
+        // Avec cache : on rend la copie, hors ligne.
+        let hors = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(hors.erreur == nil)
+        #expect(hors.valeurs.last?.horsLigne == true)
+        #expect(hors.valeurs.last?.valeur == Echo(n: 1))
+        // Sans cache : horsLigne, jamais deconnecte.
+        let sans = await lireTout(api.lire("/notes", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(sans.erreur as? ErreurSurvol == .horsLigne)
+        #expect(coffre.valeur(.renouvellement) == "R1", "le trousseau est intact")
+        // Une écriture hors ligne le dit aussi.
+        await #expect(throws: ErreurSurvol.horsLigne) { let _: Echo = try await api.ecrire(.post, "/tasks", Vide()) }
+        // Le réseau revient : tout repart, sans reconnexion.
+        serveur.coupe = false
+        let revenu = await lireTout(api.lire("/notes", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(revenu.erreur == nil)
+        #expect(revenu.valeurs.last?.horsLigne == false)
+    }
+
+    @Test func troussauIllisibleNeDeconnectePas() async throws {
+        let serveur = FauxServeur()
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        coffre.rendreIllisible(true)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r.erreur as? ErreurSurvol == .horsLigne)
+        coffre.rendreIllisible(false)
+        #expect((await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)).erreur == nil)
+    }
+
+    // MARK: Lecture avec cache
+
+    @Test func leCacheEstEmisPuisLaReponseDuServeur() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        let vieux = Date(timeIntervalSince1970: 1_700_000_000)
+        try cache.ecrire(Data(#"{"n":42}"#.utf8), cle: "/tasks?status=all", date: vieux)
+        let r = await lireTout(api.lire("/tasks", ["status": "all"]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r.valeurs.map(\.valeur) == [Echo(n: 42), Echo(n: 1)])
+        #expect(r.valeurs.first?.date == vieux)
+        #expect(r.valeurs.last?.date == Date(timeIntervalSince1970: 1_800_000_000))
+        // La réponse fraîche est gardée pour la prochaine fois.
+        #expect(cache.lire(cle: "/tasks?status=all") != nil)
+    }
+
+    @Test func uneRechercheNEstPasGardee() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        _ = await lireTout(api.lire("/notes", ["q": "vlan"]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        let fichiers = (try? FileManager.default.contentsOfDirectory(atPath: dossier.path)) ?? []
+        #expect(fichiers.allSatisfy { !$0.hasPrefix("_notes") }, "aucun fichier de recherche : \(fichiers)")
+    }
+
+    @Test func uneIndisponibiliteRendLeCache() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        serveur.statutApi = 503
+        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(r.erreur == nil)
+        #expect(r.valeurs.last?.horsLigne == true)
+    }
+
+    // MARK: Erreurs du serveur
+
+    @Test func lesErreursSontLesMessagesDuServeur() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        serveur.statutApi = 403
+        await #expect(throws: ErreurSurvol.lectureSeule("Ton essai est terminé : ton compte est en lecture seule. Tu peux exporter tes données.")) {
+            let _: Echo = try await api.ecrire(.post, "/tasks", Vide())
+        }
+        serveur.statutApi = 409
+        await #expect(throws: ErreurSurvol.conflit) { let _: Echo = try await api.ecrire(.patch, "/notes/1", Vide()) }
+        serveur.statutApi = 404
+        await #expect(throws: ErreurSurvol.refus(code: 404, message: "Ton essai est terminé : ton compte est en lecture seule. Tu peux exporter tes données.")) {
+            try await api.supprimer("/tasks/9")
+        }
+    }
+
+    @Test func uneReponseIllisibleEstIllisible() async throws {
+        let serveur = FauxServeur()
+        let api = client(serveur, coffre: CoffreEspion(renouvellement: "R0"), cache: cache)
+        let r = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<[Tache]>, Error>) // {"n":1} n'est pas une liste de tâches
+        #expect(r.erreur as? ErreurSurvol == .illisible)
+    }
+
+    // MARK: Connexion et déconnexion
+
+    @Test func connecterEchangeLeCodeEtGardeLeRenouvellement() async throws {
+        let serveur = FauxServeur()
+        let coffre = CoffreEspion(renouvellement: nil, journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        try await api.connecter(code: "bon-code", verificateur: "v")
+        #expect(coffre.valeur(.renouvellement) == "R1")
+        #expect((await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)).erreur == nil)
+        #expect(serveur.renouvellements == 1, "l'accès du code sert : pas de renouvellement de plus")
+        await #expect(throws: ErreurSurvol.refus(code: 400, message: "La connexion a expiré. Recommence.")) {
+            try await api.connecter(code: "mauvais", verificateur: "v")
+        }
+    }
+
+    @Test func deconnecterEffaceIciPuisRevoque() async throws {
+        let serveur = FauxServeur()
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        #expect(cache.lire(cle: "/tasks") != nil)
+        await api.deconnecter()
+        #expect(coffre.valeur(.renouvellement) == nil)
+        #expect(cache.lire(cle: "/tasks") == nil)
+        #expect(serveur.revocations == ["R1"])
+        #expect(coffre.valeur(.aRevoquer) == nil, "révoqué : l'entrée est vidée")
+        // Plus aucun jeton : l'app est déconnectée.
+        #expect((await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)).erreur as? ErreurSurvol == .deconnecte)
+    }
+
+    @Test func deconnecterSansReseauGardeLaRevocationPourPlusTard() async throws {
+        let serveur = FauxServeur()
+        let coffre = CoffreEspion(renouvellement: "R0", journal: serveur.journal)
+        let api = client(serveur, coffre: coffre, cache: cache)
+        _ = await lireTout(api.lire("/tasks", [:]) as AsyncThrowingStream<Lu<Echo>, Error>)
+        serveur.coupe = true
+        await api.deconnecter()
+        #expect(coffre.valeur(.renouvellement) == nil, "tout est effacé ici, même sans réseau")
+        #expect(cache.lire(cle: "/tasks") == nil)
+        #expect(coffre.valeur(.aRevoquer) == "R1", "le jeton attend d'être révoqué")
+        // 503 : la révocation reste en attente.
+        serveur.coupe = false
+        serveur.statutRevocation = 503
+        await api.revoquerEnAttente()
+        #expect(coffre.valeur(.aRevoquer) == "R1")
+        // Le serveur répond : c'est fait.
+        serveur.statutRevocation = 200
+        await api.revoquerEnAttente()
+        #expect(coffre.valeur(.aRevoquer) == nil)
+        #expect(serveur.revocations == ["R1", "R1"])
+    }
+
+    @Test func adressesEtParametres() {
+        #expect(ClientAPI.url(URL(string: "https://survol.test/")!, "/api/app/v1/notes", ["q": "a+b c", "limit": "5"])?.absoluteString
+                == "https://survol.test/api/app/v1/notes?limit=5&q=a%2Bb%20c")
+    }
+}

@@ -211,7 +211,8 @@ public actor ClientAPI {
             ancien = r
         } else {
             // Un trousseau illisible (iPhone pas encore déverrouillé) n'est pas une déconnexion.
-            guard let lu = try? coffre.lire(.renouvellement) else { throw ErreurSurvol.horsLigne }
+            let lu: String?
+            do { lu = try coffre.lire(.renouvellement) } catch { throw ErreurSurvol.horsLigne }
             guard let r = lu else { throw ErreurSurvol.deconnecte }
             ancien = r
         }

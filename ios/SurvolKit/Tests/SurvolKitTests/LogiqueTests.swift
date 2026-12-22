@@ -1,0 +1,169 @@
+import Foundation
+import Testing
+@testable import SurvolKit
+
+@Suite struct LogiqueTests {
+    func j(_ s: String) -> Jour { Jour(s)! }
+
+    func tache(_ id: Int, _ due: String?, _ statut: StatutTache = .todo) -> Tache {
+        Tache(id: id, title: "t\(id)", done: statut == .done, status: statut, due_date: due.flatMap(Jour.init), due_time: nil,
+              priority: .normal, note: "", items: [], repeat: nil, space: "perso", done_at: nil)
+    }
+
+    func evt(_ titre: String, _ debut: String, _ fin: String, entiere: Bool = false, id: Int? = nil) -> Evenement {
+        Evenement(title: titre, subject: titre, details: "", location: "", start: Horodatage(debut)!, end: Horodatage(fin)!,
+                  all_day: entiere, space: "ecole", event: id)
+    }
+
+    // MARK: Sections de tâches (mêmes cas que `sections_d_echeance` de src/tasks/mod.rs)
+
+    @Test func sectionsDEcheance() {
+        let aujourdhui = j("2026-12-21")
+        #expect(section(echeance: j("2026-12-20"), aujourdhui: aujourdhui) == .enRetard)
+        #expect(section(echeance: j("2026-12-21"), aujourdhui: aujourdhui) == .cetteSemaine)
+        #expect(section(echeance: j("2026-12-27"), aujourdhui: aujourdhui) == .cetteSemaine)
+        #expect(section(echeance: j("2026-12-28"), aujourdhui: aujourdhui) == .plusTard)
+        #expect(section(echeance: nil, aujourdhui: aujourdhui) == .plusTard)
+        #expect(section(echeance: j("2026-12-31"), aujourdhui: j("2026-12-28")) == .cetteSemaine, "le calcul passe le nouvel an")
+    }
+
+    @Test func tachesRangeesParSectionSansLesFaites() {
+        let liste = [tache(1, "2026-12-30"), tache(2, "2026-12-01"), tache(3, nil, .doing), tache(4, "2026-12-01", .done), tache(5, "2026-12-22")]
+        let g = sections(liste, aujourdhui: j("2026-12-21"))
+        #expect(g.map(\.section) == [.enRetard, .cetteSemaine, .plusTard])
+        #expect(g.map { $0.taches.map(\.id) } == [[2], [5], [1, 3]], "l'ordre de l'API est gardé dans chaque section ; la tâche faite n'a pas de section")
+        #expect(sections([tache(1, "2026-12-30")], aujourdhui: j("2026-12-21")).map(\.section) == [.plusTard], "pas de section vide")
+        #expect(sections([], aujourdhui: j("2026-12-21")).isEmpty)
+    }
+
+    // MARK: Jours d'un événement
+
+    @Test func joursCouverts() {
+        #expect(evt("a", "2026-12-22T08:00:00+01:00", "2026-12-22T10:00:00+01:00").jours() == [j("2026-12-22")])
+        #expect(evt("nuit", "2026-12-22T22:00:00+01:00", "2026-12-23T02:00:00+01:00").jours() == [j("2026-12-22"), j("2026-12-23")])
+        // Journée entière : fin exclusive à minuit du lendemain.
+        #expect(evt("férié", "2026-12-25T00:00:00+01:00", "2026-12-26T00:00:00+01:00", entiere: true).jours() == [j("2026-12-25")])
+        #expect(evt("stage", "2026-12-22T00:00:00+01:00", "2026-12-25T00:00:00+01:00", entiere: true).jours().count == 3)
+        // Fin à minuit pile : l'événement ne déborde pas sur le jour suivant.
+        #expect(evt("soir", "2026-12-22T20:00:00+01:00", "2026-12-23T00:00:00+01:00").jours() == [j("2026-12-22")])
+        #expect(evt("zéro", "2026-12-22T08:00:00+01:00", "2026-12-22T08:00:00+01:00").jours() == [j("2026-12-22")])
+    }
+
+    // MARK: Chevauchements (même algorithme que `assign_columns` du site)
+
+    @Test func evenementsSimultanesCoteACote() {
+        let liste = [
+            evt("A", "2026-11-10T08:00:00+01:00", "2026-11-10T10:00:00+01:00"),
+            evt("B", "2026-11-10T09:00:00+01:00", "2026-11-10T11:00:00+01:00"),
+            evt("C", "2026-11-10T13:00:00+01:00", "2026-11-10T14:00:00+01:00"),
+        ]
+        let p = Agenda.journee(j("2026-11-10"), parmi: liste).horaires
+        #expect(p.map { [$0.colonnes, $0.colonne] } == [[2, 0], [2, 1], [1, 0]])
+        #expect(p.map(\.debut) == [480, 540, 780])
+        #expect(p.map(\.fin) == [600, 660, 840])
+    }
+
+    @Test func quatorzeHeuresChevaucheQuatorzeHeuresTrente() {
+        let p = Agenda.journee(j("2026-11-10"), parmi: [
+            evt("long", "2026-11-10T14:00:00+01:00", "2026-11-10T16:00:00+01:00"),
+            evt("court", "2026-11-10T14:30:00+01:00", "2026-11-10T15:30:00+01:00"),
+        ]).horaires
+        #expect(p.map(\.colonnes) == [2, 2])
+        #expect(Set(p.map(\.colonne)) == [0, 1])
+    }
+
+    @Test func finContreDebutNeChevauchePas() {
+        let p = Agenda.journee(j("2026-11-10"), parmi: [
+            evt("A", "2026-11-10T08:00:00+01:00", "2026-11-10T10:00:00+01:00"),
+            evt("B", "2026-11-10T10:00:00+01:00", "2026-11-10T12:00:00+01:00"),
+        ]).horaires
+        #expect(p.map(\.colonnes) == [1, 1])
+    }
+
+    @Test func troisEnCascadeRetrouventLaPremiereColonneLibre() {
+        // A 8-12 ; B 9-10 ; C 10-11 : C reprend la colonne de B ; le paquet a 2 colonnes.
+        let p = Agenda.journee(j("2026-11-10"), parmi: [
+            evt("A", "2026-11-10T08:00:00+01:00", "2026-11-10T12:00:00+01:00"),
+            evt("B", "2026-11-10T09:00:00+01:00", "2026-11-10T10:00:00+01:00"),
+            evt("C", "2026-11-10T10:00:00+01:00", "2026-11-10T11:00:00+01:00"),
+        ]).horaires
+        #expect(p.map(\.colonne) == [0, 1, 1])
+        #expect(p.map(\.colonnes) == [2, 2, 2])
+    }
+
+    @Test func plusDeQuatreColonnesRestentQuatre() {
+        let liste = (0..<6).map { evt("e\($0)", "2026-11-10T08:00:00+01:00", "2026-11-10T09:00:00+01:00") }
+        let p = Agenda.journee(j("2026-11-10"), parmi: liste).horaires
+        #expect(p.allSatisfy { $0.colonnes == 4 && $0.colonne < 4 })
+    }
+
+    @Test func evenementCourtOccupeUnQuartDHeure() {
+        let p = Agenda.journee(j("2026-11-10"), parmi: [
+            evt("rappel", "2026-11-10T09:00:00+01:00", "2026-11-10T09:00:00+01:00"),
+            evt("réunion", "2026-11-10T09:10:00+01:00", "2026-11-10T10:00:00+01:00"),
+        ]).horaires
+        #expect(p.map(\.colonnes) == [2, 2])
+    }
+
+    @Test func evenementQuiPasseMinuitEstCoupeAuxBornes() {
+        let liste = [evt("nuit", "2026-11-10T22:00:00+01:00", "2026-11-11T02:00:00+01:00")]
+        let veille = Agenda.journee(j("2026-11-10"), parmi: liste).horaires
+        #expect((veille[0].debut, veille[0].fin) == (1320, 1440))
+        let lendemain = Agenda.journee(j("2026-11-11"), parmi: liste).horaires
+        #expect((lendemain[0].debut, lendemain[0].fin) == (0, 120))
+        #expect(Agenda.journee(j("2026-11-12"), parmi: liste).horaires.isEmpty)
+    }
+
+    @Test func journeeEntiereAPart() {
+        let liste = [evt("Férié", "2026-12-25T00:00:00+01:00", "2026-12-26T00:00:00+01:00", entiere: true),
+                     evt("Cours", "2026-12-25T09:00:00+01:00", "2026-12-25T10:00:00+01:00")]
+        let jour = Agenda.journee(j("2026-12-25"), parmi: liste)
+        #expect(jour.journeeEntiere.map(\.title) == ["Férié"])
+        #expect(jour.horaires.map(\.evenement.title) == ["Cours"])
+    }
+
+    // MARK: Changement d'heure
+
+    @Test func nuitDuChangementDHeureDEte() {
+        // 29 mars 2026 : 01:30 (+01:00) → 03:30 (+02:00) ne dure qu'une heure.
+        let e = evt("astreinte", "2026-03-29T01:30:00+01:00", "2026-03-29T03:30:00+02:00")
+        #expect(e.end.instant - e.start.instant == 3600)
+        let p = Agenda.journee(j("2026-03-29"), parmi: [e]).horaires
+        #expect((p[0].debut, p[0].fin) == (90, 210), "la grille suit l'heure du mur, comme le site")
+    }
+
+    @Test func nuitDuChangementDHeureDHiver() {
+        let e = evt("astreinte", "2026-10-25T01:30:00+02:00", "2026-10-25T03:30:00+01:00")
+        #expect(e.end.instant - e.start.instant == 3 * 3600)
+        #expect(e.jours() == [j("2026-10-25")])
+    }
+
+    // MARK: Mois, semaine, prochain cours
+
+    @Test func grilleDuMoisFait42JoursDeLundiADimanche() {
+        let g = Agenda.grilleDuMois(contenant: j("2027-01-13"))
+        #expect(g.count == 42)
+        #expect(g.first == j("2026-12-28"), "le 1er janvier 2027 est un vendredi : la grille commence au lundi 28 décembre")
+        #expect(g.last == j("2027-02-07"))
+        #expect(g.first!.jourDeSemaine == 1)
+        #expect(Agenda.grilleDuMois(contenant: j("2026-06-30")).first == j("2026-06-01"), "le 1er juin 2026 est un lundi")
+        #expect(g.first!.jours(jusqua: g.last!) < 62)
+    }
+
+    @Test func prochainCours() throws {
+        let cours = [evt("Maths", "2027-01-13T08:30:00+01:00", "2027-01-13T10:30:00+01:00"),
+                     evt("Réseaux", "2027-01-13T10:45:00+01:00", "2027-01-13T12:45:00+01:00"),
+                     evt("Dentiste", "2027-01-13T18:15:00+01:00", "2027-01-13T19:00:00+01:00", id: 1),
+                     evt("Férié", "2027-01-14T00:00:00+01:00", "2027-01-15T00:00:00+01:00", entiere: true)]
+        func a(_ iso: String) -> Date { Horodatage(iso)!.date }
+        let avant = try #require(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T08:11:00+01:00")))
+        #expect(avant.evenement.title == "Maths")
+        #expect(avant.etat == .dans(minutes: 19), "08:30 - 08:11 = 19 minutes")
+        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T08:11:30+01:00"))?.etat == .dans(minutes: 19), "arrondi à la minute supérieure")
+        let pendant = try #require(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T09:00:00+01:00")))
+        #expect(pendant.evenement.title == "Maths" && pendant.etat == .enCours)
+        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T10:30:00+01:00"))?.evenement.title == "Réseaux", "fin exclusive")
+        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00")) == nil, "le dentiste n'est pas un cours ; la journée entière non plus")
+        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00"), coursSeulement: false)?.evenement.title == "Dentiste")
+    }
+}
