@@ -30,6 +30,11 @@ struct EcranReglages: View {
                 }
             }
             Section {
+                NavigationLink(value: DestinationReglages.rappels) {
+                    Label("Rappels", systemImage: "bell").foregroundStyle(Jeton.texte)
+                }
+            }
+            Section {
                 LigneExterne(
                     titre: "Appareils connectés",
                     symbole: "iphone",

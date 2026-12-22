@@ -23,8 +23,9 @@ struct AjouterUneTache: AppIntent {
         let creee: Tache = try await RefusSiri.traduire { client in
             try await client.ecrire(.post, "/tasks", NouvelleTache(title: titre, space: espace))
         }
-        // Si l'app est ouverte, ses écrans montrent la tâche.
+        // Si l'app est ouverte, ses écrans montrent la tâche ; fermée, les rappels suivent quand même.
         await Session.partagee.reveiller()
+        await Systeme.actualiser(Session.partagee)
         return .result(dialog: "« \(creee.title) » est dans tes tâches d’aujourd’hui.")
     }
 }
@@ -51,11 +52,18 @@ struct RefusSiri: Error, CustomLocalizedStringResourceConvertible {
     static func traduire<T: Sendable>(_ appel: @Sendable (ClientAPI) async throws -> T) async throws -> T {
         let session = Session.partagee
         let connexion = RefusSiri(phrase: "Ouvre Survol et connecte-toi d’abord.")
-        guard session.etat == .connectee else { throw connexion }
+        // Lancée avant le premier déverrouillage, l'app n'a pas pu lire le trousseau : ce n'est pas une déconnexion.
+        session.relire()
+        switch session.etat {
+        case .connectee: break
+        case .deconnectee: throw connexion
+        case .illisible: throw RefusSiri(phrase: "Déverrouille ton iPhone, puis réessaie.")
+        }
         do {
             return try await appel(session.client)
         } catch let erreur as ErreurSurvol {
             session.noter(erreur)
+            if session.etat == .deconnectee { Systeme.effacer() }
             throw erreur == .deconnecte ? connexion : RefusSiri(phrase: erreur.phrase)
         }
     }

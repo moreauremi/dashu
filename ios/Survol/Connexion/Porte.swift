@@ -12,7 +12,7 @@ struct Porte: View {
     var body: some View {
         Group {
             switch session.etat {
-            case .connectee: RacineView(session: session)
+            case .connectee: RacineView(session: session).suiviDuSysteme(session)
             case .deconnectee: EcranConnexion(session: session)
             case .illisible: EcranVerrouille(relire: session.relire)
             }
@@ -26,7 +26,7 @@ struct Porte: View {
             session.relire()
         }
         .onChange(of: session.etat, initial: true) { _, etat in
-            if etat == .deconnectee { Demandes.partagees.action = nil }
+            if etat == .deconnectee { Systeme.effacer() }
         }
         .onChange(of: phase) { _, phase in
             if phase == .background { revient = true }
