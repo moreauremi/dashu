@@ -658,6 +658,7 @@ async fn save(
                 "type": "saved",
                 "version": version,
                 "revision": room.revision,
+                "title": title,
                 "at": time::hm(time::now()),
             }));
             return Flow::Continue;
@@ -694,11 +695,12 @@ async fn save(
             if let Some(room) = rooms.get_mut(&note).filter(|r| r.epoch == epoch) {
                 room.revision = revision;
                 room.saved_md = doc;
-                room.saved_title = title;
+                room.saved_title.clone_from(&title);
                 room.send_all(&json!({
                     "type": "saved",
                     "version": version,
                     "revision": revision,
+                    "title": title,
                     "at": time::hm(now),
                 }));
             }

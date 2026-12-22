@@ -1233,7 +1233,7 @@ Contrat dans [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md) § 2 et § 3, code dans 
 - [x] Le jeton d'app n'ouvre que la liste écrite dans le test : chaque route de `/api/v1`, `/mcp` et les pages du site le refusent, et aucun autre jeton n'ouvre l'app (`t02`, `t03`, `t04`).
 - [x] Appareil retiré, mot de passe changé, compte supprimé, école fermée, « Microsoft seul », 30 jours sans usage, 90 jours pour une école : refus à la requête suivante. `APP_IOS=off` : 503, personne n'est déconnecté (`t07`, `t22`, `t19`).
 - [x] Un jeton de renouvellement copié coupe tout ; une réponse perdue est reprise une fois, dans les 24 heures (`t08`, `t14`).
-- [x] L'éditeur de notes de l'app n'ouvre que sa note et les images de son espace, sur chaque route du site (`t10`, `t11`, `t12`, `t16`, `t17`, `t18`).
+- [x] L'éditeur de notes de l'app n'ouvre que sa note et les images de son espace, sur chaque route du site (`tests/js/editeur-app.mjs`, `t10`, `t11`, `t12`, `t16`, `t17`, `t18`).
 - [ ] Sur un iPhone : retour vers l'app depuis Safari (CSP `form-action` d'un schéma privé dans WebKit), en-tête `X-Survol-Billet` sur la première requête de la vue web.
 
 ## Pour la grille d'évaluation
