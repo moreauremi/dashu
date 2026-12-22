@@ -119,6 +119,8 @@ pub struct AppState {
     pub push: Arc<push::Push>,
     /// Essais de mot de passe sur `/login`, par compte et par adresse IP.
     pub connexions: Arc<auth::ratelimit::Connexions>,
+    /// Appels de l'API, par compte (voir `api::debit`).
+    pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
     /// il ne part pas.
     pub courrier: Arc<courrier::Courrier>,
@@ -183,6 +185,7 @@ impl AppState {
             exports: Arc::default(),
             devices_seen: Arc::default(),
             connexions: Arc::default(),
+            debit_api: Arc::new(api::debit()),
             push: Arc::new(push::Push::new()?),
         })
     }
@@ -216,12 +219,14 @@ pub fn build_router(state: AppState) -> Router {
     // Oublie régulièrement les adresses IP qui ne se sont plus présentées.
     let limiter = limiter_config.limiter().clone();
     let connexions = state.connexions.clone();
+    let debit_api = state.debit_api.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
             tick.tick().await;
             limiter.retain_recent();
             connexions.retain_recent();
+            debit_api.retain_recent();
         }
     });
     let login_limit = || {
