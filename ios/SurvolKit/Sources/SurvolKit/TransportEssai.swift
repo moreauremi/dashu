@@ -33,6 +33,9 @@ public actor TransportEssai: Transport {
         let corps = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
         let longueur = r.httpBody?.count ?? 0
 
+        if CommandLine.arguments.contains("-essai-ancien-serveur"), Self.recentes.contains(where: { chemin.hasPrefix($0) }) {
+            return (Data(), Self.reponse(url, 404))
+        }
         do {
             if etat == nil { etat = try Etat(dossier: dossier, maintenant: maintenant()) }
             let (code, octets) = try etat!.repondre(methode, chemin, query, corps, longueur: longueur, maintenant: maintenant())
@@ -41,6 +44,9 @@ public actor TransportEssai: Transport {
             return (Self.erreur(e.message), Self.reponse(url, e.code))
         }
     }
+
+    /// `-essai-ancien-serveur` : ces routes répondent 404, sans texte, comme un serveur d'avant elles.
+    private static let recentes = ["/compte", "/appareils", "/revisions", "/minuteur", "/candidatures", "/messaging"]
 
     private static func reponse(_ url: URL, _ code: Int) -> HTTPURLResponse {
         HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!

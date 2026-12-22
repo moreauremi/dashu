@@ -62,12 +62,15 @@ public struct RefusCompte: Error, Equatable, Sendable {
 
     init(code: Int, attente: Int?, octets: Data) {
         let message = (try? JSONDecoder().decode(ClientAPI.CorpsErreur.self, from: octets))?.error
-        self.init(code: code, message: message ?? "Survol a refusé (erreur \(code)).", attente: attente)
+        self.init(code: code, message: message ?? (code == 404 ? Self.pasEncore : "Survol a refusé (erreur \(code))."), attente: attente)
     }
 
     init(_ reponse: HTTPURLResponse, _ octets: Data) {
         self.init(code: reponse.statusCode, attente: reponse.attente, octets: octets)
     }
+
+    /// Une page que le serveur ne connaît pas : l'app est en avance sur lui.
+    static let pasEncore = "Le serveur de Survol ne propose pas encore ce réglage à l’app. Il arrivera avec sa prochaine mise à jour."
 
     /// Ce qu'on dit à la personne.
     public var phrase: String {

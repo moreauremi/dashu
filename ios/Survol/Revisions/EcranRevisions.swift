@@ -111,7 +111,7 @@ struct EcranRevisions: View {
             ContentUnavailableView {
                 Label("Tes fiches ne s’affichent pas", systemImage: "wifi.exclamationmark")
             } description: {
-                Text(erreur.phrase)
+                Text(erreur.phraseDEcran)
             } actions: {
                 Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
             }

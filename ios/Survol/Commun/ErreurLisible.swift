@@ -15,4 +15,10 @@ extension ErreurSurvol {
         case .illisible: "Survol a répondu quelque chose que l’app ne comprend pas. Mets l’app à jour, puis réessaie."
         }
     }
+
+    /// Pour un écran entier qui n'a rien à montrer : là, un 404 est une page que le serveur ne connaît pas encore.
+    var phraseDEcran: String {
+        if case .refus(code: 404, message: _) = self { return "Le serveur de Survol ne propose pas encore cet écran à l’app. Il arrivera avec sa prochaine mise à jour." }
+        return phrase
+    }
 }

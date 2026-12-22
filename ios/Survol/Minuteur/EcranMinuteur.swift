@@ -206,7 +206,7 @@ struct EcranMinuteur: View {
         ContentUnavailableView {
             Label("Le minuteur ne s’affiche pas", systemImage: "wifi.exclamationmark")
         } description: {
-            Text(erreur.phrase)
+            Text(erreur.phraseDEcran)
         } actions: {
             Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
         }

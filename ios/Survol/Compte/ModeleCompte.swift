@@ -235,6 +235,6 @@ final class ModeleCompte {
     private func dire(_ erreur: any Error) -> String {
         session.noter(erreur)
         if let refus = erreur as? RefusCompte { return refus.phrase }
-        return ((erreur as? ErreurSurvol) ?? .illisible).phrase
+        return ((erreur as? ErreurSurvol) ?? .illisible).phraseDEcran
     }
 }
