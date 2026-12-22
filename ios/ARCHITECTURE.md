@@ -106,8 +106,8 @@ Un routeur à part, monté par `nest` sur `/api/app/v1` (les handlers et `module
 | Présent dans `/api/app/v1` | Absent |
 |---|---|
 | `/tasks` et sous-tâches, `/notes`, `/calendar`, `/calendar/refresh`, `/events` | `/mcp`, Mémoire, 1Life, Portfolio, Journal |
-| `/files` (liste, contenu, vignette, envoi, modification, suppression), `/folders`, `/trash` (restaurer un `espace` : refusé) | liens de partage, conversions, `/jobs`, sources d'agenda |
-| `GET /spaces`, `GET /spaces/{slug}`, `GET …/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
+| `/files` (liste, stockage, contenu, vignette, aperçu, envoi et abandon d'un envoi, modification, suppression), `/folders`, `/trash` (restaurer un `espace` : refusé) | liens de partage, conversions, `/jobs`, sources d'agenda |
+| `GET /spaces`, `GET` et `PATCH /spaces/{slug}` (couleur, nom, icône de ses propres espaces), `GET …/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
 | `/settings`, `/settings/avatar`, `/moi`, `/notes/{id}/editeur` | jetons, connexions, mot de passe, export complet, instance |
 
 **Tests** (`tests/integration/app_connexion.rs`), avec les tests 10 à 24 de Nicolas :

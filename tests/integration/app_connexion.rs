@@ -414,6 +414,59 @@ async fn t02_les_routes_de_l_app_sont_celles_de_la_liste() {
     );
 }
 
+/// Chaque route de la liste est vraiment servie à un compte d'école : une route
+/// oubliée serait un 404 dans l'app.
+#[tokio::test]
+async fn t02_chaque_route_est_servie_a_une_ecole() {
+    let (app, a, _) = deux_ecoles().await;
+    dashu::appli::regler(&app.state.db, a, true).await.unwrap();
+    let (acces, _) = telephone(&app, A1).await;
+    for (chemin, methodes) in PORTE.iter().filter(|(c, _)| !c.starts_with("/app/")) {
+        for methode in *methodes {
+            let chemin = format!("/api/app/v1{}", remplir(chemin, "1"));
+            let (statut, corps) = app.api(methode.clone(), &chemin, None, Some(&acces)).await;
+            assert!(
+                ![
+                    StatusCode::UNAUTHORIZED,
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    StatusCode::INTERNAL_SERVER_ERROR
+                ]
+                .contains(&statut),
+                "{methode} {chemin} : {statut}"
+            );
+            assert_ne!(
+                corps["error"], "route d'API inconnue",
+                "{methode} {chemin} : {statut}"
+            );
+        }
+    }
+    let (_, moi) = app
+        .api(Method::GET, "/api/app/v1/moi", None, Some(&acces))
+        .await;
+    assert_eq!(moi["ecole"], "École A", "{moi}");
+    assert_eq!(moi["email"], A1);
+}
+
+/// Un brouillon de l'iPhone n'écrase pas une note changée ailleurs.
+#[tokio::test]
+async fn une_revision_depassee_n_ecrit_rien() {
+    let app = TestApp::new().await;
+    let (acces, _) = telephone(&app, ALICE).await;
+    let note = note_in(&app, ALICE, "perso", "Bonjour").await;
+    let chemin = format!("/api/app/v1/notes/{note}");
+    let (_, lue) = app.api(Method::GET, &chemin, None, Some(&acces)).await;
+    let modifier = async |texte: &str| {
+        let corps = json!({ "body_md": texte, "revision": lue["revision"] });
+        app.api(Method::PATCH, &chemin, Some(corps), Some(&acces))
+            .await
+            .0
+    };
+    assert!(lue["revision"].is_i64(), "{lue}");
+    assert_eq!(modifier("Du collègue").await, StatusCode::OK);
+    assert_eq!(modifier("Du brouillon").await, StatusCode::CONFLICT);
+    assert_eq!(app.note_text(note).await.1, "Du collègue");
+}
+
 /// N° 3 et 5 : le jeton d'app, même d'un compte d'école, n'ouvre ni l'API, ni
 /// `/mcp`, ni une page du site.
 #[tokio::test]
@@ -1374,12 +1427,9 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
             autre => panic!("route à essayer : {autre}"),
         };
         for methode in *methodes {
-            let corps = (*methode == Method::PATCH).then(|| {
-                if chemin.starts_with("/files") || chemin.starts_with("/folders") {
-                    json!({ "name": "Pris" })
-                } else {
-                    json!({ "title": "Pris" })
-                }
+            let corps = [Method::PATCH, Method::POST].contains(methode).then(|| {
+                // Le nom d'un fichier, d'un dossier ou d'un espace ; le titre du reste.
+                json!({ "name": "Pris", "title": "Pris" })
             });
             let mut reponses = Vec::new();
             for valeur in [a_lui.as_str(), inconnu] {
