@@ -1,6 +1,7 @@
 import Observation
 import SurvolKit
 import SwiftUI
+import UIKit
 
 /// Un envoi dans la file : en attente, en cours, en pause (réseau), raté ou fini.
 @Observable @MainActor
@@ -56,7 +57,7 @@ final class EnvoisEnCours {
         journal = JournalEnvois(fichiers: FichiersLocaux(cache: session.client.dossierDuCache))
         televerseur = Televerseur(serveur: session.client)
         // Ce qui n'avait pas fini au dernier lancement repart tout de suite.
-        transferts = journal.lister().map(Transfert.init)
+        transferts = ((try? journal.lister()) ?? []).map(Transfert.init)
         lancer()
     }
 
@@ -180,6 +181,8 @@ final class EnvoisEnCours {
             // Refus du serveur (plafond, taille, droits) : inutile de réessayer.
             journal.retirer(t.envoi)
             t.etat = .echec(e.phrase)
+        case let e as ErreurEnvoi where e == .fichierIllisible && !UIApplication.shared.isProtectedDataAvailable:
+            t.etat = .pause("L’envoi reprendra quand l’iPhone sera déverrouillé.")
         case let e as ErreurEnvoi where e == .fichierIllisible:
             journal.retirer(t.envoi)
             t.etat = .echec("Le fichier n’est plus lisible sur ce téléphone.")

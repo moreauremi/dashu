@@ -37,13 +37,21 @@ public struct JournalEnvois: Sendable {
         fichiers.envois.appendingPathComponent(envoi.local, isDirectory: false)
     }
 
-    /// Ceux qui restent à envoyer, dans l'ordre. Un envoi dont la copie a disparu est écarté.
-    public func lister() -> [EnvoiEnAttente] {
-        guard let d = try? Data(contentsOf: journal), let liste = try? JSONDecoder().decode([EnvoiEnAttente].self, from: d) else { return [] }
-        return liste.filter { FileManager.default.fileExists(atPath: fichier(de: $0).path) }
+    /// Lève si le journal existe sans pouvoir se lire (iPhone verrouillé) : ce n'est pas un journal vide, et rien ne doit
+    /// s'écrire par-dessus.
+    private func lire() throws -> [EnvoiEnAttente] {
+        guard FileManager.default.fileExists(atPath: journal.path) else { return [] }
+        let octets = try Data(contentsOf: journal)
+        // Écrit d'un bloc, il n'est jamais à moitié là ; s'il était abîmé, le garder bloquerait tout nouvel envoi.
+        return (try? JSONDecoder().decode([EnvoiEnAttente].self, from: octets)) ?? []
     }
 
-    public func ecrire(_ liste: [EnvoiEnAttente]) throws {
+    /// Ceux qui restent à envoyer, dans l'ordre. Un envoi dont la copie a disparu est écarté.
+    public func lister() throws -> [EnvoiEnAttente] {
+        try lire().filter { FileManager.default.fileExists(atPath: fichier(de: $0).path) }
+    }
+
+    private func ecrire(_ liste: [EnvoiEnAttente]) throws {
         try fichiers.preparer(fichiers.envois)
         try JSONEncoder().encode(liste).write(to: journal, options: Cache.options)
     }
@@ -51,6 +59,7 @@ public struct JournalEnvois: Sendable {
     /// Range une copie du contenu dans `envois/` et rend l'envoi à ajouter au journal. `source` est copiée (pas déplacée) :
     /// l'appelant efface la sienne. Le nom est celui que verra le serveur (`NomsFichiers.nettoye`).
     public func ajouter(copiant source: URL, nom: String, espace: String?, dossier: Int?) throws -> EnvoiEnAttente {
+        let avant = try lire()
         try fichiers.preparer(fichiers.envois)
         let id = UUID()
         let local = id.uuidString
@@ -59,21 +68,26 @@ public struct JournalEnvois: Sendable {
         fichiers.proteger(destination)
         let taille = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
         let envoi = EnvoiEnAttente(id: id, nom: NomsFichiers.nettoye(nom), taille: taille, espace: espace, dossier: dossier, local: local)
-        try ecrire(lister() + [envoi])
+        try ecrire(avant + [envoi])
         return envoi
     }
 
     /// L'envoi est fini ou abandonné : sa copie et sa ligne partent.
     public func retirer(_ envoi: EnvoiEnAttente) {
         try? FileManager.default.removeItem(at: fichier(de: envoi))
-        try? ecrire(lister().filter { $0.id != envoi.id })
+        changer(envoi) { $0.remove(at: $1) }
     }
 
     /// Note l'identifiant de l'envoi ouvert chez le serveur.
     public func noterUpload(_ upload: String, pour envoi: EnvoiEnAttente) {
-        var liste = lister()
-        guard let i = liste.firstIndex(where: { $0.id == envoi.id }) else { return }
-        liste[i].upload = upload
-        try? ecrire(liste)
+        changer(envoi) { $0[$1].upload = upload }
+    }
+
+    /// Faux si le journal ne se lit pas, ne s'écrit pas, ou n'a plus cette ligne : ce qu'une déconnexion a effacé ne revient pas.
+    @discardableResult
+    private func changer(_ envoi: EnvoiEnAttente, _ geste: (inout [EnvoiEnAttente], Int) -> Void) -> Bool {
+        guard var liste = try? lire(), let i = liste.firstIndex(where: { $0.id == envoi.id }) else { return false }
+        geste(&liste, i)
+        return (try? ecrire(liste)) != nil
     }
 }
