@@ -578,12 +578,10 @@ async fn wants(db: &SqlitePool, user: i64, kind: Kind) -> sqlx::Result<bool> {
 }
 
 async fn messages_voulus(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND notify_messages = 1)",
-    )
-    .bind(user)
-    .fetch_one(db)
-    .await
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND notify_messages = 1)")
+        .bind(user)
+        .fetch_one(db)
+        .await
 }
 
 /// Envoie en tâche de fond, si le compte veut ce type : la page qui l'a

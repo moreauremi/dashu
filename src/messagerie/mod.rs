@@ -400,9 +400,13 @@ pub async fn personnes(state: &AppState, user: i64, q: &str) -> AppResult<Vec<Pe
     let mut gens: Vec<(String, Personne)> = lignes
         .into_iter()
         .filter(|(_, first, last, username, _)| {
-            [first.as_str(), last.as_str(), username.as_deref().unwrap_or("")]
-                .iter()
-                .any(|t| fold(t).starts_with(&q))
+            [
+                first.as_str(),
+                last.as_str(),
+                username.as_deref().unwrap_or(""),
+            ]
+            .iter()
+            .any(|t| fold(t).starts_with(&q))
         })
         .map(|(id, first, last, username, color)| {
             let p = Personne::new(id, &first, &last, username.as_deref(), color);
@@ -559,16 +563,7 @@ pub async fn ouvrir(
 ) -> AppResult<Conversation> {
     let a = acces(state, user, id).await?;
     let db = &state.db;
-    type Ligne = (
-        i64,
-        String,
-        String,
-        Option<String>,
-        String,
-        bool,
-        i64,
-        bool,
-    );
+    type Ligne = (i64, String, String, Option<String>, String, bool, i64, bool);
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT u.id, u.first_name, u.last_name, u.username, u.avatar_color,
                 m.etat = 'invite', m.lu_id,
@@ -586,22 +581,18 @@ pub async fn ouvrir(
     let members: Vec<Membre> = lignes
         .into_iter()
         .enumerate()
-        .map(|(rang, (id, first, last, username, color, pending, read, _))| Membre {
-            personne: Personne::new(id, &first, &last, username.as_deref(), color),
-            pending,
-            read,
-            owner: groupe && rang == 0,
-        })
+        .map(
+            |(rang, (id, first, last, username, color, pending, read, _))| Membre {
+                personne: Personne::new(id, &first, &last, username.as_deref(), color),
+                pending,
+                read,
+                owner: groupe && rang == 0,
+            },
+        )
         .collect();
     let autre = members.iter().find(|m| m.personne.id != user);
-    let mut messages = charger(
-        db,
-        id,
-        a.depuis_id,
-        avant.unwrap_or(i64::MAX),
-        PAR_PAGE + 1,
-    )
-    .await?;
+    let mut messages =
+        charger(db, id, a.depuis_id, avant.unwrap_or(i64::MAX), PAR_PAGE + 1).await?;
     let more = messages.len() as i64 > PAR_PAGE;
     if more {
         messages.remove(0);
@@ -881,7 +872,9 @@ pub async fn envoyer(
         .fetch_optional(&state.db)
         .await?;
         let deja = deja.ok_or_else(|| refus("Clé d'envoi déjà utilisée."))?;
-        return Ok(un_message(&state.db, id, deja).await?.vu_depuis(a.depuis_id));
+        return Ok(un_message(&state.db, id, deja)
+            .await?
+            .vu_depuis(a.depuis_id));
     };
     let (minute, jour): (i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(created_at > ?2 - 60), 0), count(*) FROM messages
@@ -900,12 +893,14 @@ pub async fn envoyer(
         .execute(&mut *tx)
         .await?;
     // Répondre, c'est avoir lu.
-    sqlx::query("UPDATE conversation_membres SET lu_id = ? WHERE conversation_id = ? AND user_id = ?")
-        .bind(numero)
-        .bind(id)
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE conversation_membres SET lu_id = ? WHERE conversation_id = ? AND user_id = ?",
+    )
+    .bind(numero)
+    .bind(id)
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
     // Le tête-à-tête d'un compte supprimé ou suspendu : même refus.
     let ouvert: bool = a.groupe()
         || sqlx::query_scalar(
@@ -1204,7 +1199,9 @@ async fn inviter(
         return Err(refus("Un groupe a 30 personnes au plus."));
     }
     if invitations > INVITATIONS_JOUR {
-        return Err(refus("Beaucoup d'invitations aujourd'hui : réessaie demain."));
+        return Err(refus(
+            "Beaucoup d'invitations aujourd'hui : réessaie demain.",
+        ));
     }
     Ok(())
 }
@@ -1309,10 +1306,9 @@ async fn sortir(state: &AppState, id: i64, user: i64, quoi: &str) -> AppResult<(
         return Err(AppError::NotFound);
     }
     tx.commit().await?;
-    state.messages.envoyer(
-        user,
-        &json!({ "type": "conversation", "conversation": id }),
-    );
+    state
+        .messages
+        .envoyer(user, &json!({ "type": "conversation", "conversation": id }));
     // Dernière personne partie : le groupe n'existe plus (0068).
     if let Ok(message) = un_message(&state.db, id, depart).await {
         diffuser_message(state, &message).await?;
@@ -1323,7 +1319,9 @@ async fn sortir(state: &AppState, id: i64, user: i64, quoi: &str) -> AppResult<(
 
 pub async fn quitter(state: &AppState, user: i64, id: i64) -> AppResult<()> {
     if !acces(state, user, id).await?.groupe() {
-        return Err(refus("On ne quitte pas une conversation à deux : tu peux bloquer la personne."));
+        return Err(refus(
+            "On ne quitte pas une conversation à deux : tu peux bloquer la personne.",
+        ));
     }
     sortir(state, id, user, "parti").await
 }
@@ -1422,8 +1420,14 @@ fn transcrire(messages: &[Message], signale: Option<i64>) -> String {
 /// Un message d'un autre, dans une conversation dont on est membre ; sinon 404.
 pub async fn message_signale(state: &AppState, user: i64, id: i64) -> AppResult<Signale> {
     let (conversation, a) = message_lisible(state, user, id).await?;
-    let mut messages =
-        charger(&state.db, conversation, a.depuis_id, id + 1, EXTRAIT_AVANT + 1).await?;
+    let mut messages = charger(
+        &state.db,
+        conversation,
+        a.depuis_id,
+        id + 1,
+        EXTRAIT_AVANT + 1,
+    )
+    .await?;
     let auteur = messages.last().and_then(|m| m.author.clone());
     if auteur.as_ref().is_some_and(|p| p.id == user) {
         return Err(AppError::NotFound);
@@ -1539,7 +1543,11 @@ async fn afficher(ctx: Ctx, state: AppState, id: Option<i64>) -> AppResult<Respo
     Ok(web::html(Page {
         moi: user,
         liste: serde_json::to_string(&liste)?,
-        conversation: if ouverte.is_empty() { 0 } else { id.unwrap_or(0) },
+        conversation: if ouverte.is_empty() {
+            0
+        } else {
+            id.unwrap_or(0)
+        },
         ouverte,
         reactions: REACTIONS.join(" "),
         max: TEXTE_MAX,

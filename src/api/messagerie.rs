@@ -201,7 +201,15 @@ async fn send<Q: Qui>(
 ) -> ApiResult<Json<Message>> {
     let Json(corps) = corps?;
     Ok(Json(
-        messagerie::envoyer(&state, qui.id(), id, &corps.text, &corps.key, corps.reply_to).await?,
+        messagerie::envoyer(
+            &state,
+            qui.id(),
+            id,
+            &corps.text,
+            &corps.key,
+            corps.reply_to,
+        )
+        .await?,
     ))
 }
 
@@ -309,9 +317,7 @@ async fn erase<Q: Qui>(
     State(state): State<AppState>,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Message>> {
-    Ok(Json(
-        messagerie::supprimer(&state, qui.id(), id).await?,
-    ))
+    Ok(Json(messagerie::supprimer(&state, qui.id(), id).await?))
 }
 
 #[derive(Deserialize)]

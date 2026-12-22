@@ -1239,3 +1239,11 @@ SPEC : « Signaler et bloquer ». Migration 0064, `src/signalements.rs`, `src/ap
 - **Interventions** : une seule question posée (comment compiler, la machine n'ayant ni Rust, ni compilateur C, ni Docker). Rust et GCC ont été installés avec winget.
 - **Bugs trouvés pendant le développement** par les tests et les essais, tous corrigés : un `<input type="password">` survivait au nettoyage d'une note ; une adresse comme `/notes/abc` répondait 400 au lieu d'une page 404 ; les couleurs des matières se répartissaient mal (quatre matières sur neuf de la même teinte) ; un retour arrière sur `/notes/new` aurait recréé une note.
 - **Prix** : le nombre de jetons consommés n'est pas lisible depuis la session elle-même. Il se lit dans l'écran d'usage de l'application.
+
+## Messagerie : avancement (22 décembre 2026)
+
+SPEC : « Messagerie ». Migration 0068, `src/messagerie/`, `src/api/messagerie.rs`, `frontend/js/messages.js`. Éteinte (`MESSAGERIE_ACTIVE`).
+
+- [ ] Code et tests écrits (`tests/integration/messagerie.rs`), **pas encore compilés ni joués**.
+- [ ] L'API de l'app (`/api/v1/messaging`) refuse encore un compte d'école : elle attend le jeton d'app (migration 0063).
+- [ ] Avant d'allumer : avenant de l'école, information des comptes 15 jours avant, CGU et Confidentialité.

@@ -41,7 +41,7 @@ pub enum Preuve {
 }
 
 impl Preuve {
-    async fn valable(&self, state: &AppState, user: i64) -> bool {
+    pub async fn valable(&self, state: &AppState, user: i64) -> bool {
         // École fermée, messagerie éteinte ou compte suspendu : même refus
         // que pour une page.
         if super::moi(state, user).await.is_err() {
@@ -132,7 +132,11 @@ fn texte(message: &Value) -> Message {
 /// La vie d'une page connectée.
 pub async fn suivre(mut socket: WebSocket, state: AppState, user: i64, preuve: Preuve) {
     let (page, mut rx) = state.messages.entrer(user);
-    if socket.send(texte(&json!({ "type": "ready" }))).await.is_ok() {
+    if socket
+        .send(texte(&json!({ "type": "ready" })))
+        .await
+        .is_ok()
+    {
         let mut signe = tokio::time::interval(SIGNE_DE_VIE);
         signe.tick().await;
         let mut dernier_ecrit: Option<Instant> = None;

@@ -587,6 +587,13 @@ impl TestApp {
         addr
     }
 
+    /// Le même serveur, messagerie allumée (`MESSAGERIE_ACTIVE=1`).
+    pub fn avec_messagerie(mut self) -> Self {
+        Arc::make_mut(&mut self.state.config).messagerie = true;
+        self.router = dashu::build_router(self.state.clone());
+        self
+    }
+
     /// Nouveau navigateur, sans cookie, avec sa propre adresse IP.
     pub fn client(&self) -> Client {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -1086,6 +1093,23 @@ impl Client {
             Some(SentBody::Json(body.to_string())),
             CsrfMode::Header,
             true,
+        )
+        .await
+    }
+
+    /// Requête JSON d'une autre méthode (`PUT`, `PATCH`, `DELETE`).
+    pub async fn json(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> TestResponse {
+        self.send(
+            method,
+            path,
+            Some(SentBody::Json(body.to_string())),
+            CsrfMode::Header,
+            false,
         )
         .await
     }

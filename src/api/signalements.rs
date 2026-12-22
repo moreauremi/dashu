@@ -80,7 +80,11 @@ async fn create_report(
         "person" => "profil",
         "message" => "message",
         "conversation" => "conversation",
-        _ => return Err(ApiError::bad_request("type : note, space, person, message ou conversation")),
+        _ => {
+            return Err(ApiError::bad_request(
+                "type : note, space, person, message ou conversation",
+            ));
+        }
     };
     let form = Signalement {
         motif: new.reason,
