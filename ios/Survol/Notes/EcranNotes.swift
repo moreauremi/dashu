@@ -41,7 +41,7 @@ struct EcranNotes: View {
                 Task { await modele.creer(choisi.isEmpty ? "Nouvelle note" : choisi) }
             }
         }
-        .task(id: Demande(espace: espaces.slug, recherche: modele.recherche, reveils: session.reveils)) {
+        .task(id: Demande(espace: espaces.slug, recherche: modele.recherche, reveils: session.reveils, compte: espaces.moi?.id)) {
             // La frappe d'une recherche : une demande quand elle s'arrête.
             if !modele.recherche.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
@@ -56,6 +56,8 @@ struct EcranNotes: View {
         let espace: String
         let recherche: String
         let reveils: Int
+        /// Les brouillons ne partent qu'une fois le compte connu.
+        let compte: Int?
     }
 
     private var liste: some View {
