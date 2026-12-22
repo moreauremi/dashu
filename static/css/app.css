@@ -7515,7 +7515,8 @@ a.cal-allday.is-own:hover {
 .tab-fixe,
 .tab-soon,
 .tab-grip,
-.tab-limit {
+.tab-limit,
+.tab-lien {
   display: none;
 }
 
@@ -8393,6 +8394,16 @@ ol.setup-hint {
   :root {
     --bg: light-dark(#efede8, #000000);
     --group: light-dark(#ffffff, #1c1c1e);
+    --font-mono: var(--font-sys); /* boutons, étiquettes, compteurs : police du système */
+  }
+
+  /* Le code et le choix « Chasse fixe » des notes la gardent. */
+  code,
+  kbd,
+  pre,
+  .font-sample[data-font="mono"],
+  .app[data-note-font="mono"] .note-sheet {
+    --font-mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
   }
 
   .glass {
@@ -8808,7 +8819,7 @@ ol.setup-hint {
   }
 
   /* Avec la pastille d'espace à droite, le titre garde la place de ne pas passer dessous. */
-  .mnav:has(.pastille) .mnav-t {
+  .mnav:not([data-rond]):has(.pastille) .mnav-t {
     max-width: 104px;
   }
 
@@ -8887,22 +8898,32 @@ ol.setup-hint {
     color: var(--text-2);
   }
 
-  .mnav[data-sc] .pastille {
+  .mnav:is([data-sc], [data-rond]) .pastille {
     width: 44px;
   }
 
-  .mnav[data-sc] .pastille .lbl,
-  .mnav[data-sc] .pastille .i {
+  .mnav:is([data-sc], [data-rond]) .pastille .lbl,
+  .mnav:is([data-sc], [data-rond]) .pastille .i {
     opacity: 0;
   }
 
-  .mnav[data-sc] .pastille .dot {
+  .mnav:is([data-sc], [data-rond]) .pastille .dot {
     transform: translateX(3px);
   }
 
   /* Pendant le mouvement, l'élément garde sa largeur pleine (rognée par le clip-path). */
   .pastille.mph {
     width: max-content !important;
+  }
+
+  /* Message flash : au-dessus de la barre d'onglets, sur la largeur qu'il lui faut. */
+  .toast {
+    right: 16px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1) + 88px);
+    left: 16px;
+    width: fit-content;
+    margin-inline: auto;
+    translate: none;
   }
 
   .mnav .glass {
@@ -12418,6 +12439,103 @@ html {
     font: var(--f-body);
   }
 
+  /* Segmenté : celui des colonnes de Tâches (lot 2), la pastille est le bouton choisi. */
+  .settings .segmented {
+    display: flex;
+    gap: 0;
+    padding: 3px;
+    border-radius: 21px;
+    background: light-dark(rgb(60 60 67 / 0.09), rgb(255 255 255 / 0.11));
+  }
+
+  .settings .segmented + .segmented {
+    margin-top: 12px;
+  }
+
+  .settings .segmented > button {
+    flex: 1;
+    justify-content: center;
+    gap: 6px;
+    height: 38px;
+    padding: 0 4px;
+    border-radius: 18px;
+    color: var(--text);
+    font: 500 14px/20px var(--font-sys);
+  }
+
+  .settings .segmented > [aria-pressed="true"] {
+    background: light-dark(#ffffff, #48484a);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+    font-weight: 600;
+  }
+
+  /* Interrupteurs : la case reste une vraie case, à droite de son libellé. */
+  .settings .check-row {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 48px;
+    font: var(--f-body);
+  }
+
+  .settings .check-row input,
+  .settings .switch {
+    position: relative;
+    flex: none;
+    width: 51px;
+    height: 31px;
+    margin: 0;
+    border: 0;
+    border-radius: 16px;
+    background: light-dark(rgb(120 120 128 / 0.32), rgb(120 120 128 / 0.5));
+    -webkit-appearance: none;
+    appearance: none;
+    transition: background-color 200ms;
+  }
+
+  .settings .check-row input::after,
+  .settings .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 27px;
+    height: 27px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.25);
+    transition: translate 200ms var(--ease);
+  }
+
+  .settings .check-row input:checked,
+  .settings .switch:checked {
+    background: var(--accent);
+  }
+
+  .settings .check-row input:checked::after,
+  .settings .switch:checked::after {
+    translate: 20px 0;
+    background: light-dark(#ffffff, var(--on-accent));
+  }
+
+  .settings .check-row input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    .settings .check-row input,
+    .settings .switch {
+      border: 1px solid ButtonText;
+    }
+
+    .settings .check-row input:checked,
+    .settings .switch:checked {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+  }
+
   .settings .hint,
   .settings .field-label,
   .settings .muted {
@@ -12445,6 +12563,18 @@ html {
   }
 
   /* Barre du bas : l'aperçu, « Dans la barre » (ordre au glisser ou aux flèches), « Autres raccourcis », « Messages » grisé. */
+  .tab-lien {
+    display: flex;
+    min-height: 62px;
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  #raccourcis:not(.is-barre) .card-body,
+  #raccourcis.is-barre .card-head {
+    display: none;
+  }
+
   #raccourcis .card-body {
     padding: 0;
     background: none;
@@ -12685,51 +12815,52 @@ html {
 }
 
 /* ---------- Fichiers, téléphone (lot 3 de la refonte v14) ---------- */
+.file-chev {
+  display: none;
+}
+
 @media (max-width: 860px) {
   .main:has(.ios-head) .page-head.ios-keep,
-  .main:has(.ios-head) .page-head.files-top,
   .main:has(.ios-head) .page-head.file-view-head {
     display: block;
+    margin-bottom: 14px;
+    padding-bottom: 0;
+    border: 0;
   }
 
   .ios-keep h1,
-  .files-top .files-head,
   .file-view-head .back-link,
-  .file-view-head h1 {
+  .file-view-head h1,
+  .dropzone {
     display: none;
   }
 
-  /* Nouvelle note, Nouveau dossier, Envoyer : des capsules sur une ligne qui défile. */
-  .files-actions,
-  .file-view-actions {
-    display: flex;
-    position: relative; /* contient le champ .sr-only de « Envoyer », qui sinon élargit la page */
-    flex-flow: row nowrap;
-    gap: 8px;
-    margin: 0 -16px 16px;
-    padding: 0 16px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .files-actions .btn,
+  .ios-keep .btn,
   .file-view-actions .btn {
-    flex: none;
     height: 44px;
-    padding: 0 16px;
+    padding: 0 18px;
     border: 0;
-    border-radius: 22px;
-    background: var(--group);
-    color: var(--text);
-    font: 600 15px/20px var(--font-sys);
+    font: 600 16px/20px var(--font-sys);
     letter-spacing: 0;
     text-transform: none;
   }
 
-  .files-actions .btn-primary,
+  .ios-keep .btn-primary,
   .file-view-actions .btn-primary {
     background: var(--accent);
     color: var(--on-accent);
+  }
+
+  /* Fichier ouvert : « Télécharger » reste, les autres actions sont dans la feuille « … », qui ouvre les mêmes
+     fenêtres : celles-ci restent donc affichables, sous l'en-tête. */
+  .file-view-actions > :not(.btn-primary, [popover]) {
+    display: none;
+  }
+
+  .file-view-actions > .pop-menu {
+    top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1) + 60px) !important;
+    right: 12px !important;
+    max-width: calc(100vw / var(--zoom, 1) - 24px);
   }
 
   .file-view-title {
@@ -12748,31 +12879,23 @@ html {
     letter-spacing: 0;
   }
 
-  .quota {
-    margin-bottom: 14px;
-    font: var(--f-sub);
+  /* La jauge, discrète, passe sous la liste. */
+  .main:has(> .quota) {
+    display: flex;
+    flex-direction: column;
   }
 
-  .quota-label {
-    font: var(--f-sub);
+  .main > .quota {
+    order: 1;
+    justify-content: center;
+    margin: 18px 4px 0;
+    font: var(--f-foot);
     letter-spacing: 0;
   }
 
-  /* Le dépôt par glisser n'a pas de sens au doigt : il ne reste que le choix de l'espace d'arrivée. */
-  .dropzone {
-    margin: 0 0 14px;
-    padding: 0;
-    border: 0;
-    background: none;
-  }
-
-  .dropzone > .i,
-  .dropzone > p:not(.space-choices) {
-    display: none;
-  }
-
-  .space-choices {
-    font: var(--f-sub);
+  .main > .quota > .quota-bar {
+    flex-basis: 120px;
+    height: 4px;
   }
 
   .searchbar {
@@ -12815,18 +12938,38 @@ html {
   .file-list li + li::before {
     content: "";
     position: absolute;
-    inset: 0 0 auto 72px;
+    inset: 0 20px auto 68px;
     height: 0.7px;
     background: var(--sep);
   }
 
+  /* L'icône à gauche sur toute la hauteur, le nom puis le détail alignés à côté ; le lien couvre la ligne. */
   .file-row {
+    position: relative;
+    align-content: center;
+    gap: 1px 8px;
     min-height: 62px;
-    padding: 8px 6px 8px 16px;
+    padding: 9px 6px 9px 68px;
     font: var(--f-body);
   }
 
+  .file-row :is(.file-name, .folder-name, .note-file-name) {
+    position: static;
+    min-height: 0;
+    padding: 0;
+    font: inherit;
+  }
+
+  .file-row :is(.file-name, .folder-name, .note-file-name)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
   .file-thumb {
+    position: absolute;
+    top: calc(50% - 20px);
+    left: 16px;
     width: 40px;
     height: 40px;
     border-radius: 9px;
@@ -12838,10 +12981,31 @@ html {
   }
 
   .file-meta {
+    grid-row: 2;
     color: var(--text-2);
     font: var(--f-sub);
     letter-spacing: 0;
     white-space: normal;
+  }
+
+  .file-actions,
+  .file-chev {
+    z-index: 1; /* au-dessus du lien qui couvre la ligne */
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+
+  .file-chev {
+    display: grid;
+    padding-right: 9px;
+    color: var(--chev);
+    pointer-events: none;
+  }
+
+  .file-chev .i {
+    width: 22px;
+    height: 22px;
+    stroke-width: 2.6;
   }
 
   .file-actions .icon-btn {
@@ -13839,7 +14003,7 @@ html {
  *
  * Mêmes widgets, mêmes fragments (/widgets/{type}), même ordre que sur
  * ordinateur : seul le CSS change, sous 861 px. Chaque widget devient une
- * section de liste groupée (intitulé en petites capitales, puis un bloc arrondi
+ * section de liste groupée (intitulé en gras, puis un bloc arrondi
  * de lignes). Le mode « Modifier » garde la grille d'avant : tout ce qui suit
  * est sous .dash:not(.editing) ; dashboard.js retire d'un widget ce qui
  * dépasse de sa case à l'entrée du mode, et le recharge entier à la sortie.
@@ -13866,18 +14030,18 @@ html {
   /* Intitulé de section : comme .ios-label, avec le lien de la carte à droite. */
   .dash:not(.editing) .dw .card-head {
     min-height: 0;
-    margin: 24px 0 7px;
-    padding: 0 16px;
+    margin: 28px 0 12px;
+    padding: 0 4px;
     border: 0;
     border-radius: 0;
     background: transparent;
   }
 
   .dash:not(.editing) .dw .card-head h2 {
-    color: var(--text-2);
-    font: 400 13px/18px var(--font-ui);
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
+    color: var(--text);
+    font: 700 1.2em/1.25 var(--font-sys);
+    letter-spacing: 0;
+    text-transform: none;
   }
 
   .dash:not(.editing) .dw .card-head h2::before {

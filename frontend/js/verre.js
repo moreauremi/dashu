@@ -102,7 +102,8 @@ function deplacerPastille(onglet, avant, apres) {
 /** Pastille d'espace : capsule → rond (clip-path, sans largeur animée), à l'inverse au retour. */
 function replierPastille(nav, replie) {
   const b = $(".pastille", nav);
-  if (!b || !b.getClientRects().length || calme()) return;
+  // data-rond : la pastille est déjà un rond, page défilée ou non.
+  if (!b || !b.getClientRects().length || nav.hasAttribute("data-rond") || calme()) return;
   const dot = $(".dot", b);
   const lbl = $(".lbl", b);
   const chev = $(".i", b);

@@ -93,7 +93,7 @@ export async function fichiersDeTest(s) {
     await p.waitForTimeout(300);
   };
   const envoyer = async (nom, texte) => {
-    await p.setInputFiles("[data-upload-input]", { name: nom, mimeType: "text/plain", buffer: Buffer.from(texte) });
+    await p.setInputFiles(".page-head [data-upload-input]", { name: nom, mimeType: "text/plain", buffer: Buffer.from(texte) });
     await p.waitForSelector(`text=${nom}`, { timeout: 15000 }).catch(() => {});
     await p.waitForTimeout(700);
   };

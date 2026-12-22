@@ -258,6 +258,12 @@
     if (!(input instanceof HTMLInputElement) || !input.matches("[data-upload-input]")) return;
     addFiles(input.files);
     input.value = "";
+    input.closest("dialog")?.close(); // feuille « + » du téléphone : la file d'envoi est dessous
+  });
+  // L'espace d'arrivée choisi dans cette feuille est celui des pastilles (upload le lit là).
+  document.addEventListener("change", ({ target }) => {
+    if (!(target instanceof HTMLSelectElement) || !target.matches("[data-upload-select]")) return;
+    document.querySelector(`[data-upload-space][value="${CSS.escape(target.value)}"]`).checked = true;
   });
 
   // --- Glisser-déposer : sur les pages Fichiers et Outils, la zone de dépôt

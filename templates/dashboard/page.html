@@ -7,7 +7,7 @@
   {#- Téléphone : en-tête de verre. « Modifier » entre dans le mode d'édition, « OK » en sort (les mêmes
       attributs que les boutons du bureau, que dashboard.js écoute) ; « + » rond, en bas, ouvre le catalogue. -#}
   <div class="ios-head">
-    <header class="mnav" data-mini>
+    <header class="mnav" data-mini data-rond>
       <div class="mnav-l">
         <button class="gbtn gbtn-txt glass dash-ios-edit" type="button" data-dash-edit>Modifier</button>
         <button class="gbtn gbtn-txt gbtn-prom glass dash-ios-done" type="button" data-dash-done>OK</button>
@@ -36,7 +36,7 @@
     </div>
   </header>
 
-  <div class="dash-bar" role="toolbar" aria-label="Modifier le dashboard de {{ shell.active.name }}">
+  <div class="dash-bar" role="toolbar" aria-label="Modifier l'Accueil de {{ shell.active.name }}">
     <p class="hint">Glisse un widget par {{ crate::assets::icon("move")|safe }} pour le déplacer, et son coin pour l'agrandir. La disposition est propre à cet espace.</p>
     <span class="dash-status muted" data-dash-status role="status"></span>
     <button class="btn" type="button" data-dash-add>{{ crate::assets::icon("plus")|safe }}Ajouter un widget</button>
@@ -60,7 +60,7 @@
       <li class="dash-option" data-dash-option data-kind="{{ kind.key }}">
         <span class="space-badge">{{ crate::assets::icon(kind.icon)|safe }}</span>
         <span class="dash-option-name"><strong>{{ kind.title }}</strong><span class="muted">{{ kind.tool }}</span></span>
-        <span class="dash-option-used muted">Déjà sur le dashboard</span>
+        <span class="dash-option-used muted">Déjà sur l'Accueil</span>
         <span class="dash-sizes" role="group" aria-label="Taille de {{ kind.title }}">
           {% for (letter, label, w, h) in crate::dashboard::layout::SIZES %}
           <button class="btn" type="button" data-dash-pick data-kind="{{ kind.key }}" data-w="{{ w }}" data-h="{{ kind.clamp_h(*h) }}" title="{{ label }}" aria-label="Ajouter {{ kind.title }}, taille {{ label|lower }}">{{ letter }}</button>

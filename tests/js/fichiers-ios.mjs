@@ -27,14 +27,16 @@ try {
   // Rien ne dépasse de l'écran : ni la page, ni l'en-tête (la pastille d'espace reste entière), ni le titre sous elle.
   const tient = async (p, quoi) => {
     // Sur un téléphone, une page trop large agrandit la fenêtre d'affichage (innerWidth suit) : on compare à 390, la largeur réelle.
-    const large = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth, [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > 391 && !e.closest(".files-actions, .file-view-actions, .tabbar, .toast, dialog")).slice(0, 3).map((e) => e.className || e.tagName)]);
+    const large = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth, [...document.querySelectorAll("body *")].filter((e) => e.getBoundingClientRect().right > 391 && !e.closest(".tabbar, .toast, dialog")).slice(0, 3).map((e) => e.className || e.tagName)]);
     assert.ok(large[0] <= 390 && large[1] <= 390, `${quoi} : pas de défilement horizontal ${large}`);
+    if (await p.locator(".mnav .pastille").count()) assert.equal((await p.locator(".mnav .pastille").boundingBox()).width, 44, `${quoi} : pastille en rond`);
     const r = await p.evaluate(() => {
       const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
-      const t = box(".mnav-t h1"), pa = box(".mnav .pastille"), n = box(".mnav");
+      const t = box(".mnav-t h1"), pa = box(".mnav-r .gbtn"), n = box(".mnav");
       return { t: t && [t.left, t.right], pa: pa && [pa.left, pa.right], n: n && [n.left, n.right], w: innerWidth };
     });
     assert.ok(r.pa[1] <= r.w + 0.5 && r.pa[0] >= 0, `${quoi} : la pastille est entière ${r.pa}`);
+    assert.ok(Math.abs((r.t[0] + r.t[1]) / 2 - r.w / 2) < 1, `${quoi} : titre centré ${r.t}`);
     assert.ok(r.t[1] <= r.pa[0] + 0.5, `${quoi} : le titre ne passe pas sous la pastille ${r.t} ${r.pa}`);
   };
 
@@ -55,6 +57,25 @@ try {
   assert.ok(icone.x + icone.width <= champ.x + 0.5, "l'icône ne recouvre pas la saisie");
   assert.ok((await p.locator(".file-list > li").first().boundingBox()).height >= 44, "ligne d'au moins 44 px");
 
+  // Le détail est sous le nom, aligné avec lui (pas sous l'icône) ; la jauge est sous la liste.
+  const nom = await p.locator(".folder-name > span:last-child").first().boundingBox();
+  const detail = await p.locator(".file-meta").first().boundingBox();
+  assert.ok(Math.abs(nom.x - detail.x) < 1 && detail.y >= nom.y + nom.height - 1, `détail sous le nom : ${JSON.stringify([nom, detail])}`);
+  const liste = await p.locator(".file-list").boundingBox();
+  assert.ok((await p.locator("#quota-gauge").boundingBox()).y >= liste.y + liste.height, "jauge sous la liste");
+  assert.equal(await visible(p, ".dropzone"), false, "pas de zone de dépôt");
+
+  // « + » : la feuille envoie dans l'espace choisi.
+  await p.tap("[data-sheet-open=sheet-fichiers]");
+  await p.waitForSelector("#sheet-fichiers[open]");
+  const ecole = await p.locator("[data-upload-select] option", { hasText: "École" }).getAttribute("value");
+  await p.selectOption("[data-upload-select]", ecole);
+  const ouvert = p.waitForRequest((q) => q.method() === "POST" && q.url().includes("/files/uploads?"));
+  await p.setInputFiles("#sheet-fichiers [data-upload-input]", { name: "Été & co #1.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
+  assert.equal(new URL((await ouvert).url()).searchParams.get("space"), ecole, "l'espace choisi dans la feuille");
+  await p.waitForFunction(() => !document.querySelector("#sheet-fichiers[open]"));
+  await p.waitForFunction(() => /École\s+1 fichier/.test(document.querySelector(".file-list").innerText));
+
   // ---- Un espace, puis un dossier, puis un sous-dossier : tout s'ouvre au doigt
   await p.tap("main a.folder-name:has-text('Perso'), main a:has-text('Perso')");
   await p.waitForURL(/dossier=|espace=|files\?/);
@@ -67,10 +88,14 @@ try {
   await p.tap(".file-list a:has-text('Cours')");
   await p.waitForFunction(() => document.querySelector(".mnav-t h1")?.textContent.trim() === "Cours");
   await tient(p, "dossier Cours");
-  assert.equal(await p.locator(".files-actions .btn").first().isVisible(), true, "les actions sont visibles");
-  // Les actions restent sur une ligne (elle défile si elle est trop longue) et on peut toucher chacune.
-  const ys = await p.locator(".files-actions .btn").evaluateAll((l) => l.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect().top)));
-  assert.equal(new Set(ys).size, 1, `actions sur une ligne ${ys}`);
+  // Nouveau dossier : seconde feuille, ouverte depuis la première ; un nom à rallonge ne fait pas déborder la page.
+  await p.tap("[data-sheet-open=sheet-fichiers]");
+  await p.tap("[data-sheet-open=sheet-dossier]");
+  const long = `<b>L'été</b> & ${"très".repeat(12)}`;
+  await p.fill("#sheet-dossier input[name=name]", long.slice(0, 60));
+  await p.tap("#sheet-dossier button[type=submit]");
+  await p.waitForFunction((n) => [...document.querySelectorAll(".folder-name")].some((e) => e.innerText.trim() === n), long.slice(0, 60));
+  await tient(p, "nom long");
 
   // Le sous-dossier (défaut connu : on ne pouvait pas le parcourir au téléphone).
   await p.tap(".file-list a:has-text('Réseaux')");
@@ -89,17 +114,29 @@ try {
   await p.waitForFunction(() => document.querySelectorAll(".file-list > li").length === 1, null, { timeout: 8000 });
   assert.match(await p.locator(".file-list").innerText(), /Rapport de stage\.txt/);
 
-  // ---- Fichier ouvert : le nom en titre (tronqué sans passer sous la pastille), actions en capsules sur une ligne
+  // ---- Fichier ouvert : le nom entier en titre, les actions en feuille
   await p.fill(".searchbar input[type=search]", "");
   await p.waitForFunction(() => document.querySelectorAll(".file-list > li").length > 1, null, { timeout: 8000 });
   await p.tap(".file-list a:has-text('Rapport de stage.txt')");
   await p.waitForFunction(() => /Rapport/.test(document.querySelector(".mnav-t h1")?.textContent || ""));
-  assert.equal(await p.locator(".mnav-t h1").evaluate((e) => e.scrollWidth > e.clientWidth), true, "le long nom est tronqué par « … »");
+  assert.equal(await p.locator(".mnav-t h1").evaluate((e) => e.scrollWidth > e.clientWidth), false, "le nom tient en entier");
   await tient(p, "fichier");
   assert.equal(await visible(p, ".file-view-head h1"), false, "le titre du bureau est caché");
   assert.match(await p.locator("main").innerText(), /Brouillon du rapport\./);
-  const ys2 = await p.locator(".file-view-actions .btn").evaluateAll((l) => l.filter((e) => e.getClientRects().length).map((e) => Math.round(e.getBoundingClientRect().top)));
-  assert.equal(new Set(ys2).size, 1, `actions du fichier sur une ligne ${ys2}`);
+  // « Télécharger » seul à l'écran ; le reste dans « … », qui ouvre les mêmes fenêtres.
+  assert.deepEqual((await p.locator(".file-view-actions .btn:visible").allInnerTexts()).map((t) => t.trim()), ["Télécharger"]);
+  await p.tap("[data-sheet-open=sheet-fichier]");
+  await p.tap("#sheet-fichier [popovertarget=pm-share]");
+  await p.waitForSelector("#pm-share:popover-open");
+  await tient(p, "fenêtre Partager");
+  await p.keyboard.press("Escape");
+  await p.tap("[data-sheet-open=sheet-fichier]");
+  await p.tap("#sheet-fichier [popovertarget=pm-rename-file]");
+  const boite = await p.locator("#pm-rename-file").boundingBox();
+  assert.ok(boite.x >= 0 && boite.x + boite.width <= 390 && boite.y > 44, `fenêtre Renommer dans l'écran : ${JSON.stringify(boite)}`);
+  await p.fill("#pm-rename-file input[name=name]", "Rapport final");
+  await p.tap("#pm-rename-file button[type=submit]");
+  await p.waitForFunction(() => document.querySelector(".mnav-t h1")?.textContent.trim() === "Rapport final.txt");
   await p.close();
 
   // ---- Corbeille : en-tête de verre, « < » vers la racine

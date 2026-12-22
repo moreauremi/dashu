@@ -2,16 +2,16 @@
 {% block title %}{% if view == "dossier" || view == "temporaire" %}{% if let Some(last) = crumbs.last() %}{{ last.label }} · {% endif %}{% endif %}Fichiers · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
 {% block content %}
 {#- Téléphone : en-tête de verre (« < » vers le niveau au-dessus, le nom de l'endroit au centre, la pastille de
-    l'espace) ; les actions (Nouvelle note, Nouveau dossier, Envoyer) restent dessous, en capsules. -#}
+    l'espace en rond) ; « + » rond, en bas, ouvre la feuille des actions. -#}
 <div class="ios-head">
-  <header class="mnav" data-mini>
+  <header class="mnav" data-mini data-rond>
     <div class="mnav-l">{% if !up.is_empty() %}<a class="gbtn glass" href="{{ up }}" data-retour aria-label="Remonter d'un niveau">{{ crate::assets::icon("chevron-left")|safe }}</a>{% endif %}</div>
     <div class="mnav-t" data-fixe><h1>{% if let Some(last) = crumbs.last() %}{{ last.label }}{% endif %}</h1></div>
     <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
   </header>
   <i class="mnav-s" aria-hidden="true"></i>
 </div>
-<header class="page-head files-top">
+<header class="page-head">
   {#- Fil d'Ariane : le chemin de l'endroit montré, chaque pas cliquable
       sauf le dernier (SPEC, « Dossiers »). Sur un écran étroit, les pas du
       milieu d'un long chemin (classe crumb-mid) laissent la place à « … »
@@ -211,6 +211,8 @@
         </div>
         {% endif %}
       </div>
+      {% else %}
+      <span class="file-chev" aria-hidden="true">{{ crate::assets::icon("chevron-right")|safe }}</span>
       {% endif %}
     </li>
     {% endfor %}
@@ -293,5 +295,54 @@
   </ul>
   {% endif %}
 </div>
+
+{% if view != "temporaire" %}
+{#- Téléphone : « + » rond et sa feuille. L'espace d'arrivée choisi ici est celui des
+    pastilles du bureau (files.js, « data-upload-select »). -#}
+<div class="bar-search bar-seul">
+  <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-fichiers" aria-haspopup="dialog" aria-label="Ajouter dans {{ place }}">{{ crate::assets::icon("plus")|safe }}</button>
+</div>
+<dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t" autofocus>
+  <div class="sheet-group">
+    <p class="sheet-head"><b id="sheet-fichiers-t">Ajouter</b>{% if upload_folder.is_some() %}Dans {{ place }} · {% endif %}{{ max_size }} au plus par fichier</p>
+    {% if upload_folder.is_none() %}
+    <label class="ios-row"><span class="ios-n">Envoyer dans</span>
+      <select data-upload-select autocomplete="off">
+        {%- for space in spaces %}
+        <option value="{{ space.id }}"{% if space.id == upload_space %} selected{% endif %}>{{ space.name }}</option>
+        {%- endfor %}
+      </select>
+    </label>
+    {% endif %}
+    <label class="ios-row has-icon file-pick">{{ crate::assets::icon("upload")|safe }}<span class="ios-t"><span class="ios-n">Envoyer des fichiers</span></span><input class="sr-only" type="file" multiple data-upload-input></label>
+    {% if new_folder.is_some() %}
+    <button class="ios-row has-icon" type="button" data-sheet-open="sheet-dossier" aria-haspopup="dialog">{{ crate::assets::icon("folder")|safe }}<span class="ios-t"><span class="ios-n">Nouveau dossier</span></span></button>
+    {% endif %}
+    {% if let Some(action) = new_note %}
+    <form method="post" action="{{ action }}"><button class="ios-row has-icon" type="submit">{{ crate::assets::icon("notes")|safe }}<span class="ios-t"><span class="ios-n">Nouvelle note</span></span></button></form>
+    {% endif %}
+  </div>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% if let Some((space_id, parent)) = new_folder %}
+<dialog id="sheet-dossier" class="sheet" aria-labelledby="sheet-dossier-t">
+  <form class="sheet-group" method="post" action="/folders">
+    <p class="sheet-head"><b id="sheet-dossier-t">Nouveau dossier</b>Dans {{ place }}</p>
+    {%- if let Some(parent) = parent %}
+    <input type="hidden" name="parent_id" value="{{ parent }}">
+    {%- else %}
+    <input type="hidden" name="space_id" value="{{ space_id }}">
+    {%- endif %}
+    <label class="ios-row"><span class="ios-n">Nom</span><input type="text" name="name" maxlength="60" required autocomplete="off" enterkeyhint="done" placeholder="Cours"></label>
+    <button class="ios-row ios-centre" type="submit">Créer</button>
+  </form>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% endif %}
+{% endif %}
 {% endif %}
 {% endblock %}

@@ -3,10 +3,10 @@
 {% block content %}
 {#- Téléphone : en-tête de verre (« < » vers la page d'où l'on vient, le nom du fichier au centre). -#}
 <div class="ios-head">
-  <header class="mnav" data-mini>
+  <header class="mnav" data-mini data-rond>
     <div class="mnav-l"><a class="gbtn glass" href="{{ back }}" data-retour aria-label="{{ back_label }}">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
     <div class="mnav-t" data-fixe><h1>{{ name }}</h1></div>
-    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+    <div class="mnav-r"><button class="gbtn glass" type="button" data-sheet-open="sheet-fichier" aria-haspopup="dialog" aria-label="Actions sur « {{ name }} »">{{ crate::assets::icon("more")|safe }}</button></div>
   </header>
   <i class="mnav-s" aria-hidden="true"></i>
 </div>
@@ -79,6 +79,52 @@
     </form>
   </div>
 </header>
+
+{#- Feuille « … » du téléphone : les mêmes routes et fenêtres que les boutons du bureau. -#}
+<dialog id="sheet-fichier" class="sheet" aria-labelledby="sheet-fichier-t">
+  <div class="sheet-group">
+    <p class="sheet-head"><b id="sheet-fichier-t">{{ name }}</b></p>
+    {% if !share_html.is_empty() %}<button class="ios-row has-icon" type="button" popovertarget="pm-share" data-sheet-close>{{ crate::assets::icon("link")|safe }}<span class="ios-t"><span class="ios-n">Partager par un lien</span></span></button>{% endif %}
+    <button class="ios-row has-icon" type="button" popovertarget="pm-rename-file" data-sheet-close>{{ crate::assets::icon("pencil")|safe }}<span class="ios-t"><span class="ios-n">Renommer</span></span></button>
+    <button class="ios-row has-icon" type="button" popovertarget="picker" hx-get="{{ picker }}" hx-target="#picker-body" hx-swap="innerHTML" data-picker data-sheet-close>{{ crate::assets::icon("move")|safe }}<span class="ios-t"><span class="ios-n">{% if expires.is_some() %}Garder dans un dossier{% else %}Ranger ailleurs{% endif %}</span></span></button>
+    {% if !conversions.is_empty() %}<button class="ios-row has-icon" type="button" data-sheet-open="sheet-convertir" aria-haspopup="dialog">{{ crate::assets::icon("convert")|safe }}<span class="ios-t"><span class="ios-n">Convertir…</span></span></button>{% endif %}
+    {% if let Some(job) = replace_job %}
+    <form method="post" action="/files/jobs/{{ job }}/replace" hx-confirm="Supprimer l'original et ne garder que cette copie ?">
+      <input type="hidden" name="next" value="{{ here }}">
+      <button class="ios-row has-icon" type="submit">{{ crate::assets::icon("replace")|safe }}<span class="ios-t"><span class="ios-n">Remplacer l'original</span></span></button>
+    </form>
+    {% endif %}
+    <form method="post" action="/files/{{ id }}/delete" hx-confirm="Mettre « {{ name }} » à la corbeille ? Tu pourras l'y restaurer.">
+      <input type="hidden" name="next" value="{{ after_delete }}">
+      <button class="ios-row has-icon ios-danger" type="submit">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>
+    </form>
+  </div>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% if !conversions.is_empty() %}
+<dialog id="sheet-convertir" class="sheet" aria-labelledby="sheet-convertir-t">
+  <div class="sheet-group">
+    <p class="sheet-head"><b id="sheet-convertir-t">Convertir</b>Une copie est créée, l'original est gardé</p>
+    {% for (key, label) in conversions %}
+    <form method="post" action="/files/{{ id }}/convert">
+      <input type="hidden" name="to" value="{{ key }}">
+      <input type="hidden" name="next" value="{{ here }}">
+      {% if key == &"pages" %}
+      <label class="ios-row"><span class="ios-n">Pages à extraire</span><input type="text" name="pages" inputmode="numeric" required placeholder="2-4"></label>
+      <button class="ios-row ios-centre" type="submit">Extraire</button>
+      {% else %}
+      <button class="ios-row" type="submit"><span class="ios-t"><span class="ios-n">{{ label }}</span></span></button>
+      {% endif %}
+    </form>
+    {% endfor %}
+  </div>
+  <div class="sheet-group">
+    <button class="ios-row sheet-cancel" type="button" data-sheet-close>Annuler</button>
+  </div>
+</dialog>
+{% endif %}
 
 <section class="file-preview is-{{ show }}" aria-label="Aperçu">
   {%- if show == "image" %}
