@@ -879,6 +879,13 @@ pub async fn fermer(state: &AppState, id: i64, confirmer: bool) -> anyhow::Resul
         sqlx::query!("DELETE FROM email_tokens WHERE organisation_id = ?", id)
             .execute(&mut *tx)
             .await?;
+        // Les signalements aussi, traités ou non, avec leur journal : ils
+        // survivent aux comptes, pas à l'école. Celui qui les fait et celui
+        // qu'ils visent sont de la même école (0052).
+        sqlx::query("DELETE FROM signalements WHERE organisation_id = ?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
     }
     let comptes = sqlx::query_scalar!(

@@ -37,14 +37,11 @@ const TRAITES_MONTRES: i64 = 50;
 const LIMITE: &str =
     "Tu as déjà envoyé 10 signalements en 24 heures. Si c'est urgent, écris à support@survol.dev.";
 /// Signalement contre un administrateur de Survol, sans référent pour le lire.
-/// raccourci : numéros publics seulement, à compléter par l'adresse extérieure
-/// que Rémi choisira, avant l'ouverture.
+/// Les contacts officiels, sans autre adresse (Rémi, 22 décembre 2026).
 const RECOURS: &str = "Ce signalement vise un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
 const ACCORD: &str = "Ce signalement vise un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
 const SUIVI: &str = "/settings/signalements";
 const ADMIN: &str = "/settings/instance/signalements";
-/// Clé de session : le message montré par `/login?e=suspendu`.
-pub const SUSPENSION: &str = "suspension";
 
 /// Motifs proposés : identifiant rangé, libellé.
 pub const MOTIFS: &[(&str, &str)] = &[
@@ -80,21 +77,47 @@ pub async fn suspendu(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
     .await
 }
 
-/// Ce que lit à la connexion une personne suspendue, `None` si elle ne l'est
-/// pas. À n'appeler qu'une fois son identité prouvée.
-pub async fn message_suspension(db: &SqlitePool, email: &str) -> sqlx::Result<Option<String>> {
-    let motif: Option<Option<String>> = sqlx::query_scalar(
-        "SELECT suspension_motif FROM users WHERE email = ? AND suspended_at IS NOT NULL",
+/// Un compte suspendu porte-t-il cette adresse ? (`AppState::is_allowed`)
+pub async fn adresse_suspendue(db: &SqlitePool, email: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE email = ? AND suspended_at IS NOT NULL)",
     )
     .bind(email.trim().to_lowercase())
-    .fetch_optional(db)
+    .fetch_one(db)
+    .await
+}
+
+pub const SUSPENDU: &str = "/suspendu";
+/// Tout ce qu'ouvre un compte suspendu, une fois connecté : `Ctx` renvoie le
+/// reste vers [`SUSPENDU`]. Ses données restent à lui (RGPD, art. 17 et 20).
+pub const PERMIS_SUSPENDU: [&str; 3] = [
+    SUSPENDU,
+    "/settings/donnees/export.zip",
+    "/settings/donnees/supprimer",
+];
+
+#[derive(Template)]
+#[template(path = "signalements/suspendu.html")]
+struct SuspenduPage {
+    motif: String,
+    csrf: String,
+}
+
+/// `GET /suspendu` : la raison, l'export et la suppression du compte.
+pub async fn suspendu_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    let motif: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT suspension_motif FROM users WHERE id = ? AND suspended_at IS NOT NULL",
+    )
+    .bind(ctx.user.id)
+    .fetch_optional(&state.db)
     .await?;
-    Ok(motif.map(|m| {
-        format!(
-            "Ton compte est suspendu. Raison : « {} ». Tes données sont gardées. Pour contester ou les récupérer, écris à support@survol.dev.",
-            m.unwrap_or_default()
-        )
-    }))
+    Ok(match motif {
+        Some(motif) => web::html(SuspenduPage {
+            motif: motif.unwrap_or_default(),
+            csrf: ctx.csrf,
+        }),
+        None => see_other("/"),
+    })
 }
 
 /// Marque (ou non) un compte comme tenu par un administrateur de Survol

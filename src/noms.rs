@@ -77,12 +77,13 @@ pub fn normaliser(brut: &str) -> Option<String> {
     valide.then_some(nom)
 }
 
-/// Un nom qu'un compte a le droit de prendre : bon format, pas réservé.
+/// Un nom qu'un compte a le droit de prendre : bon format, ni réservé, ni
+/// fait d'un mot interdit.
 pub fn permis(brut: &str) -> Option<String> {
     let nom = normaliser(brut)?;
     let reserve =
         RESERVES.contains(&nom.as_str()) || nom.starts_with("survol") || nom.starts_with("dashu");
-    (!reserve).then_some(nom)
+    (!reserve && !crate::mots::interdit(&nom)).then_some(nom)
 }
 
 /// Personne n'a ce nom.

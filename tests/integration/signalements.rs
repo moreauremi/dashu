@@ -418,12 +418,51 @@ async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
         .await;
     assert_eq!(statut, StatusCode::UNAUTHORIZED);
     assert_ne!(inconnu.get(&lien).await.status, StatusCode::OK);
-    // La raison, seulement avec le bon mot de passe.
     let refus = app.client().login(BOB, "mauvais mot de passe").await;
-    assert!(!refus.body.contains("suspendu"));
-    let refus = app.client().login(BOB, PASSWORD).await;
     assert_eq!(refus.status, StatusCode::UNAUTHORIZED);
-    assert!(refus.body.contains("Propos haineux répétés"));
+    // Une nouvelle connexion ne mène qu'à la raison, à l'export et au départ.
+    let mut suspendu = app.logged_in(BOB).await;
+    let page = suspendu.get("/suspendu").await;
+    assert!(page.body.contains("Propos haineux répétés"));
+    for chemin in [
+        "/",
+        "/e/ecole/notes",
+        "/settings",
+        "/settings/donnees",
+        "/settings/compte",
+        SUIVI,
+        &format!("/notes/{id}"),
+        &format!("/notes/{id}/live"),
+        &format!("/files/{fichier}/raw"),
+    ] {
+        let page = suspendu.get(chemin).await;
+        assert_eq!(page.location(), "/suspendu", "{chemin}");
+        assert!(!page.body.contains("Potins"), "{chemin}");
+    }
+    let fragment = suspendu.get_fragment("/widgets/shares").await;
+    assert_eq!(fragment.header("hx-redirect"), "/suspendu");
+    for (chemin, form) in [
+        ("/notes".to_string(), vec![]),
+        (
+            format!("/notes/{id}"),
+            vec![("title", "Changé"), ("body_md", "x")],
+        ),
+        (
+            "/settings/tokens".into(),
+            vec![("name", "x"), ("duree", "90")],
+        ),
+        (
+            "/settings/profile".into(),
+            vec![("first_name", "X"), ("last_name", "Y")],
+        ),
+    ] {
+        let reponse = suspendu.post(&chemin, &form).await;
+        assert_eq!(reponse.location(), "/suspendu", "{chemin}");
+    }
+    assert_eq!(app.note_text(id).await.0, "Potins");
+    let archive = suspendu.get("/settings/donnees/export.zip").await;
+    assert_eq!(archive.status, StatusCode::OK);
+    assert!(!archive.bytes.is_empty());
 
     let id_bob = app.user_id(BOB).await;
     alice
@@ -657,4 +696,150 @@ async fn sans_ecole_un_signalement_contre_l_administrateur_renvoie_dehors() {
     assert_eq!(statut, StatusCode::BAD_REQUEST);
     assert!(refus["error"].as_str().unwrap().contains("3018"));
     assert_eq!(compter(&app, "signalements").await, 0);
+}
+
+#[tokio::test]
+async fn un_compte_suspendu_se_supprime_sans_effacer_le_signalement() {
+    let app = TestApp::new().await;
+    let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
+    signaler(&mut alice, &format!("note/{id}"), &[("motif", "haine")]).await;
+    decider(&app, &mut alice, "suspendre", "Propos haineux").await;
+    // Un second signalement, encore ouvert, vise Bob.
+    let form = [("motif", "harcelement"), ("texte", "et par message")];
+    signaler(&mut alice, &format!("note/{id}"), &form).await;
+    let ouverts = || dashu::signalements::ouverts(&app.state.db);
+    assert_eq!(ouverts().await.unwrap(), 1);
+
+    let mut bob = app.logged_in(BOB).await;
+    let page = bob.get("/settings/donnees/supprimer").await;
+    assert_eq!(page.status, StatusCode::OK);
+    bob.post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    let reste: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE email = ?")
+        .bind(BOB)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(reste, 0, "le compte est supprimé");
+    assert_eq!(ouverts().await.unwrap(), 1);
+    assert_eq!(compter(&app, "signalement_decisions").await, 1);
+    let page = alice.get(ADMIN).await.body;
+    assert!(page.contains("et par message") && page.contains("compte supprimé"));
+}
+
+#[tokio::test]
+async fn fermer_une_ecole_efface_ses_signalements() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut admin = app.logged_in(ALICE).await;
+    let (a2, a3) = (app.user_id(A2).await, app.user_id(A3).await);
+    signaler(&mut a1, &format!("profil/{a2}"), &[("motif", "haine")]).await;
+    decider(&app, &mut admin, "classer", "vu").await;
+    signaler(&mut a1, &format!("profil/{a3}"), &[("motif", "danger")]).await;
+    // Celui d'une autre école, qui doit rester.
+    let (a, b): (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT organisation_id FROM users WHERE email = ?),
+                (SELECT organisation_id FROM users WHERE email = ?)",
+    )
+    .bind(A1)
+    .bind(B1)
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO signalements (created_at, organisation_id, cible_type, cible_id, motif)
+         VALUES (0, ?, 'profil', 1, 'haine')",
+    )
+    .bind(b)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    // Sans confirmation, rien ne part.
+    dashu::organisations::fermer(&app.state, a, false)
+        .await
+        .unwrap();
+    assert_eq!(compter(&app, "signalements").await, 3);
+    dashu::organisations::fermer(&app.state, a, true)
+        .await
+        .unwrap();
+    let restes: Vec<i64> = sqlx::query_scalar("SELECT organisation_id FROM signalements")
+        .fetch_all(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(restes, [b]);
+    assert_eq!(compter(&app, "signalement_decisions").await, 0);
+}
+
+#[tokio::test]
+async fn la_console_marque_le_compte_d_un_administrateur() {
+    let app = ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let quoi = format!("/signaler/profil/{}", app.user_id(A3).await);
+    let avert = "il garde un accès technique au serveur";
+    assert!(!a1.get(&quoi).await.body.contains(avert));
+    let marquer = |adresse: &str, etat: &str| {
+        app.run_binary(&["organisation", "compte-admin", adresse, etat])
+    };
+    let (ok, sortie, erreur) = marquer(A3, "on");
+    assert!(ok, "{erreur}");
+    assert!(sortie.contains("va au référent"), "{sortie}");
+    assert!(a1.get(&quoi).await.body.contains(avert));
+    // Adresse inconnue ou état illisible : un échec, rien n'est marqué.
+    assert!(!marquer("personne@ecole-a.test", "on").0);
+    assert!(!marquer(A2, "peut-etre").0);
+    let marques: i64 = sqlx::query_scalar("SELECT sum(compte_admin) FROM users")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(marques, 1);
+    assert!(marquer(A3, "off").0);
+    assert!(!a1.get(&quoi).await.body.contains(avert));
+}
+
+#[tokio::test]
+async fn un_mot_interdit_est_refuse_dans_ce_que_les_autres_voient() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let lire = || async {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT first_name, username FROM users WHERE email = ?",
+        )
+        .bind(BOB)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+    };
+    let nom = |p: &'static str| [("first_name", p), ("last_name", "Nègre")];
+    bob.post("/settings/profile", &nom("Bob")).await;
+    bob.post("/settings/profile", &nom("Connard")).await;
+    assert_eq!(lire().await.0, "Bob");
+    let avant = lire().await.1;
+    bob.post("/settings/profil/nom", &[("username", "gros.connard")])
+        .await;
+    assert_eq!(lire().await.1, avant);
+
+    // Un espace à soi s'appelle comme on veut ; il faut le renommer pour inviter.
+    let espace = app.space_id(BOB, "ecole").await;
+    let form = |n: &'static str| [("name", n), ("color", "blue"), ("icon", "home")];
+    let nom_espace = || async {
+        sqlx::query_scalar::<_, String>("SELECT name FROM spaces WHERE id = ?")
+            .bind(espace)
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    let url = format!("/settings/spaces/{espace}");
+    bob.post(&url, &form("Bande de connards")).await;
+    assert_eq!(nom_espace().await, "Bande de connards");
+    let inviter = format!("{url}/invitations");
+    bob.post(&inviter, &[("membre", ALICE)]).await;
+    assert_eq!(compter(&app, "space_invitations").await, 0);
+    bob.post(&url, &form("Mairie de Puteaux")).await;
+    bob.post(&inviter, &[("membre", ALICE)]).await;
+    assert_eq!(compter(&app, "space_invitations").await, 1);
+    bob.post(&url, &form("Bande de connards")).await;
+    assert_eq!(nom_espace().await, "Mairie de Puteaux");
+    // Une note, elle, n'est jamais filtrée.
+    let id = note(&mut bob, "ecole", "Connard", "Quel connard").await;
+    assert_eq!(app.note_text(id).await.0, "Connard");
 }

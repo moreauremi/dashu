@@ -36,13 +36,16 @@ pub struct ProfileForm {
     last_name: String,
 }
 
-/// Nom nettoyé : espaces resserrés, pas de caractère de contrôle.
+/// Nom nettoyé : espaces resserrés, ni caractère de contrôle ni mot interdit.
 pub(crate) fn clean(raw: &str) -> Result<String, String> {
     let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.chars().count() > NAME_MAX_CHARS || name.chars().any(char::is_control) {
         return Err(format!(
             "Le prénom et le nom tiennent en {NAME_MAX_CHARS} caractères."
         ));
+    }
+    if crate::mots::interdit(&name) {
+        return Err(crate::mots::REFUS.into());
     }
     Ok(name)
 }

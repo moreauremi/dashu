@@ -24,6 +24,7 @@
     <div class="alert alert-warn">
       {{ crate::assets::icon("alert")|safe }}
       <p><strong>Ton école lira ce signalement.</strong> Il vise un administrateur de Survol, qui ne le verra pas dans Survol. Le référent de ton école recevra la date, le motif et le texte que tu écris ici. Ton nom n'est pas transmis : écris-le dans le texte si tu veux être recontacté.</p>
+      <p>Ce que tu racontes peut suffire à te reconnaître. Rémi héberge Survol : il s'est engagé à ne pas lire ces lignes, mais il garde un accès technique au serveur. Si cela te gêne, parle directement à ton école.</p>
     </div>
     {% endif %}
     <form class="stack form-narrow" method="post" action="/signaler/{{ genre }}/{{ id }}">
