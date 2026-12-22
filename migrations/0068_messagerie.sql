@@ -112,6 +112,26 @@ BEGIN
                         WHERE conversation_id = OLD.conversation_id AND etat = 'actif');
 END;
 
+-- Ceux qu'un signalement met en cause, visés ou non : les autres membres d'un
+-- groupe et les auteurs de l'extrait, figés à l'envoi (partir n'y change rien).
+CREATE TABLE signalement_concernes (
+    signalement_id INTEGER NOT NULL REFERENCES signalements (id) ON DELETE CASCADE,
+    user_id        INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    PRIMARY KEY (signalement_id, user_id)
+) WITHOUT ROWID;
+CREATE INDEX signalement_concernes_user ON signalement_concernes (user_id);
+
+-- La vue de 0064, qui exclut aussi un signalement dont un administrateur de
+-- Survol est l'un des concernés.
+DROP VIEW signalements_admin;
+CREATE VIEW signalements_admin AS
+    SELECT s.* FROM signalements s
+     WHERE s.referent = 0
+       AND NOT EXISTS (SELECT 1 FROM users v
+                        WHERE (v.id = s.vise_id OR v.id IN (SELECT user_id FROM signalement_concernes
+                                                             WHERE signalement_id = s.id))
+                          AND (v.is_admin = 1 OR v.compte_admin = 1));
+
 ALTER TABLE users ADD COLUMN notify_messages INTEGER NOT NULL DEFAULT 1;
 -- « Lu » : coupé, il l'est dans les deux sens (je ne montre plus, je ne vois plus).
 ALTER TABLE users ADD COLUMN messages_lus INTEGER NOT NULL DEFAULT 1;

@@ -894,18 +894,13 @@ async fn un_compte_suspendu_n_atteint_ni_les_messages_ni_leur_canal() {
     let refuse = envoyer(&mut aline, c, "pendant", "suspendu-1").await;
     assert_eq!(refuse.status, StatusCode::BAD_REQUEST);
     assert!(evenement(&mut ws, "message").await.is_null());
-    let epoch: i64 = sqlx::query_scalar("SELECT session_epoch FROM users WHERE id = ?")
-        .bind(id_bruno)
-        .fetch_one(&app.state.db)
-        .await
-        .unwrap();
     let session: String =
         sqlx::query_scalar("SELECT session_id FROM user_sessions WHERE user_id = ?")
             .bind(id_bruno)
             .fetch_one(&app.state.db)
             .await
             .unwrap();
-    let preuve = Preuve::Session { id: session, epoch };
+    let preuve = Preuve::Session(session.parse().unwrap());
     assert!(!preuve.valable(&app.state, id_bruno).await);
 
     // Sa session d'avant, puis une nouvelle : seulement /suspendu.
@@ -1103,6 +1098,14 @@ async fn un_signalement_ne_revient_jamais_a_l_administrateur_en_cause() {
         assert_eq!(lisibles(&app).await, 0, "marque : {on}");
     }
 
+    // Un message d'Emile dans ce groupe, où l'administrateur est membre sans
+    // être visé : pas chez lui non plus.
+    let insulte = dire(&mut emile, g, "insulte").await;
+    bruno
+        .post(&format!("/signaler/message/{insulte}"), &motif)
+        .await;
+    assert_eq!(lisibles(&app).await, 0);
+
     // Ensuite : rien sans accord, puis au référent seul, sans extrait.
     for quoi in [&sur_message, &sur_groupe, &sur_conversation] {
         let avant = compter(&app, "SELECT count(*) FROM signalements").await;
@@ -1124,6 +1127,148 @@ async fn un_signalement_ne_revient_jamais_a_l_administrateur_en_cause() {
         );
     }
     assert_eq!(lisibles(&app).await, 0);
+}
+
+/// Bruno signale, dans un groupe, un message d'Emile écrit juste après un mot
+/// d'Aline, qui quitte le groupe ensuite.
+#[tokio::test]
+async fn dans_l_extrait_ou_parti_l_administrateur_ne_lit_pas() {
+    for marque_avant in [true, false] {
+        let app = ecoles().await;
+        let (mut aline, mut bruno, mut emile) = (
+            ouvrir(&app, A1).await,
+            ouvrir(&app, A2).await,
+            ouvrir(&app, A3).await,
+        );
+        let g = groupe(&app, &mut bruno, "Classe", &[A1, A3]).await;
+        repondre(&mut aline, g, true).await;
+        repondre(&mut emile, g, true).await;
+        dire(&mut aline, g, "mot d'Aline").await;
+        let m = dire(&mut emile, g, "insulte").await;
+        let marquer = || dashu::signalements::regler_compte_admin(&app.state.db, A1, true);
+        let motif = [("motif", "harcelement")];
+        let signaler = format!("/signaler/message/{m}");
+        if !marque_avant {
+            // Signalé, puis elle part, puis elle est marquée.
+            bruno.post(&signaler, &motif).await;
+            assert_eq!(lisibles(&app).await, 1);
+        }
+        aline
+            .post_json(&format!("{API}/conversations/{g}/leave"), &json!(null))
+            .await;
+        marquer().await.unwrap();
+        if marque_avant {
+            // Partie et marquée ; elle n'est plus que dans l'extrait.
+            bruno.post(&signaler, &motif).await;
+            assert_eq!(compter(&app, "SELECT count(*) FROM signalements").await, 0);
+        }
+        assert_eq!(lisibles(&app).await, 0, "marquée avant : {marque_avant}");
+    }
+}
+
+#[tokio::test]
+async fn un_referent_du_groupe_ne_voit_pas_le_signalement() {
+    let app = ecoles().await;
+    let mut helene = ouvrir(&app, ADMIN_A).await;
+    let (mut bruno, mut emile) = (ouvrir(&app, A2).await, ouvrir(&app, A3).await);
+    let avec = groupe(&app, &mut bruno, "Avec elle", &[ADMIN_A, A3]).await;
+    let sans = groupe(&app, &mut bruno, "Sans elle", &[A3]).await;
+    repondre(&mut helene, avec, true).await;
+    for g in [avec, sans] {
+        repondre(&mut emile, g, true).await;
+        bruno
+            .post(
+                &format!("/signaler/conversation/{g}"),
+                &[("motif", "harcelement"), ("ecole", "1")],
+            )
+            .await;
+    }
+    let ecole: i64 = sqlx::query_scalar("SELECT organisation_id FROM users WHERE email = ?")
+        .bind(ADMIN_A)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let lecteur = app.user_id(ADMIN_A).await;
+    let vus = dashu::signalements::transmis(&app.state.db, ecole, lecteur)
+        .await
+        .unwrap_or_else(|_| panic!("signalements transmis"));
+    assert_eq!(vus.len(), 1, "seulement celui du groupe sans elle");
+}
+
+#[tokio::test]
+async fn un_invite_ne_connait_que_qui_l_invite() {
+    let app = ecoles().await;
+    let (mut aline, mut bruno, mut emile) = (
+        ouvrir(&app, A1).await,
+        ouvrir(&app, A2).await,
+        ouvrir(&app, A3).await,
+    );
+    let g = groupe(&app, &mut aline, "Classe", &[A2, A3]).await;
+    repondre(&mut bruno, g, true).await;
+    // Personne dans l'annuaire : seule la conversation fait voir quelqu'un.
+    sqlx::query("UPDATE users SET trouvable = 0")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let profil = |id: i64| format!("/signaler/profil/{id}");
+    let (id_aline, id_bruno) = (app.user_id(A1).await, app.user_id(A2).await);
+    assert_eq!(emile.get(&profil(id_aline)).await.status, StatusCode::OK);
+    assert_eq!(
+        emile.get(&profil(id_bruno)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        emile.get(&format!("/bloquer/{id_bruno}")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    repondre(&mut emile, g, true).await;
+    assert_eq!(emile.get(&profil(id_bruno)).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn lu_s_arrete_au_blocage_et_ne_depasse_pas_le_dernier_message() {
+    let app = ecoles().await;
+    let (mut aline, mut bruno) = (ouvrir(&app, A1).await, ouvrir(&app, A2).await);
+    let c = a_deux(&app, &mut aline, A2).await;
+    let m = dire(&mut aline, c, "un").await;
+    let addr = app.serve().await;
+    let mut ws = canal(addr, &aline, &format!("http://{addr}"))
+        .await
+        .unwrap();
+    assert_eq!(evenement(&mut ws, "ready").await["type"], "ready");
+    let chemin = format!("{API}/conversations/{c}/read");
+    bruno
+        .post_json(&chemin, &json!({ "up_to": 9_000_000_000_i64 }))
+        .await;
+    assert_eq!(evenement(&mut ws, "read").await["up_to"], m);
+    assert_eq!(lu_par(&app, &mut aline, c, A2).await, m);
+
+    // Bruno bloque Aline, puis lit : elle recharge et n'en voit rien.
+    let deux = dire(&mut aline, c, "deux").await;
+    let id_aline = app.user_id(A1).await;
+    bruno.post(&format!("/bloquer/{id_aline}"), &[]).await;
+    bruno.post_json(&chemin, &json!({ "up_to": deux })).await;
+    assert!(evenement(&mut ws, "read").await.is_null());
+    assert!(lu_par(&app, &mut aline, c, A2).await.is_null());
+    assert!(lu_par(&app, &mut bruno, c, A1).await.is_null());
+}
+
+#[tokio::test]
+async fn les_reactions_en_rafale_sont_freinees() {
+    let app = ecoles().await;
+    let mut aline = ouvrir(&app, A1).await;
+    let c = a_deux(&app, &mut aline, A2).await;
+    let m = dire(&mut aline, c, "un").await;
+    let chemin = format!("{API}/messages/{m}/reaction");
+    let mut refusee = false;
+    // 60 d'un coup, puis un par seconde : la marge couvre une machine lente.
+    for _ in 0..200 {
+        let r = aline
+            .json(Method::PUT, &chemin, &json!({ "emoji": "👍" }))
+            .await;
+        refusee |= r.status == StatusCode::BAD_REQUEST;
+    }
+    assert!(refusee);
 }
 
 #[tokio::test]

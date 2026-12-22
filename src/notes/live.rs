@@ -32,7 +32,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tokio::sync::mpsc;
-use tower_sessions::Session;
 use tower_sessions::session::Id;
 
 use super::{TITLE_MAX_CHARS, normalize_newlines};
@@ -412,15 +411,9 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
     .transpose()
 }
 
-/// La session qui a ouvert le canal vaut-elle toujours ? Relue en base à chaque
-/// fois : celle de la requête garde en mémoire ce qu'elle a lu à l'ouverture.
+/// La session qui a ouvert le canal vaut-elle toujours ?
 async fn session_ouverte(state: &AppState, who: &Who) -> bool {
-    let store = Arc::new(crate::db::session_store(&state.db));
-    let session = Session::new(who.session, store, None);
-    matches!(
-        session::compte(state, &session).await,
-        Ok(Some(compte)) if compte.user.id == who.user_id && !compte.a_lier
-    )
+    session::vaut_encore(state, who.session, who.user_id).await
 }
 
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou

@@ -35,10 +35,7 @@ impl Qui for Ctx {
         if !crate::notes::live::same_origin(headers, &state.config.base_url) {
             return None;
         }
-        Some(Preuve::Session {
-            id: self.session.id()?.to_string(),
-            epoch: self.user.session_epoch,
-        })
+        self.session.id().map(Preuve::Session)
     }
 }
 

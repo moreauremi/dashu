@@ -134,7 +134,7 @@
       {% if shell.messages.is_some() %}
       <form method="post" action="/settings/profil/messages-lus" class="stack">
         <label class="check-row"><input type="checkbox" name="lus" value="1" aria-describedby="lus-aide"{% if messages_lus %} checked{% endif %}><span>Montrer quand j'ai lu un message</span></label>
-        <p class="hint" id="lus-aide">Décoché, tu ne vois plus non plus si les autres ont lu les tiens.</p>
+        <p class="hint" id="lus-aide">Décoché, tu ne vois plus non plus si les autres ont lu les tiens. Si tu recoches, les autres voient aussi ce que tu as lu entre-temps.</p>
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}

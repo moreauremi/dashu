@@ -243,6 +243,7 @@ pub fn build_router(state: AppState) -> Router {
     let limiter = limiter_config.limiter().clone();
     let connexions = state.connexions.clone();
     let debit_api = state.debit_api.clone();
+    let messages = state.messages.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
@@ -250,6 +251,7 @@ pub fn build_router(state: AppState) -> Router {
             limiter.retain_recent();
             connexions.retain_recent();
             debit_api.retain_recent();
+            messages.debit.retain_recent();
         }
     });
     let login_limit = || {

@@ -171,8 +171,7 @@ pub async fn regler_compte_admin(db: &SqlitePool, email: &str, on: bool) -> anyh
             "UPDATE signalements SET referent = 2, traite_at = coalesce(traite_at, ?1)
               WHERE referent = 0
                 AND (vise_id = ?2
-                     OR (cible_type = 'conversation' AND vise_id IS NULL AND cible_id IN
-                         (SELECT conversation_id FROM conversation_membres WHERE user_id = ?2)))",
+                     OR id IN (SELECT signalement_id FROM signalement_concernes WHERE user_id = ?2))",
         )
         .bind(time::now())
         .bind(user)
@@ -202,7 +201,10 @@ async fn visible(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<bool> {
              OR EXISTS (SELECT 1 FROM conversation_membres a
                           JOIN conversation_membres b ON b.conversation_id = a.conversation_id
                          WHERE a.user_id = ?1 AND b.user_id = ?2
-                           AND a.etat IN ('actif', 'invite') AND b.etat = 'actif')
+                           AND b.etat = 'actif'
+                           -- Un invité ne connaît que la personne qui l'invite.
+                           AND (a.etat = 'actif'
+                                OR (a.etat = 'invite' AND a.invite_par = b.user_id)))
              OR EXISTS (SELECT 1 FROM users u
                           JOIN users m ON m.id = ?1 AND m.organisation_id = u.organisation_id
                           JOIN organisations o ON o.id = u.organisation_id
@@ -240,8 +242,8 @@ struct Cible {
     corps: String,
     /// Messagerie : la copie que le signalement emporte.
     extrait: Option<String>,
-    /// Un groupe entier ne vise personne en particulier : tous ses autres
-    /// membres et les auteurs de l'extrait. Vide ailleurs : c'est `vise`.
+    /// Dans un groupe : tous ses autres membres et les auteurs de l'extrait.
+    /// Vide ailleurs : c'est `vise`.
     groupe: Vec<i64>,
 }
 
@@ -493,6 +495,14 @@ pub(crate) async fn signaler(
         .bind(n)
         .execute(&mut *tx)
         .await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO signalement_concernes (signalement_id, user_id)
+         SELECT ?, id FROM users WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(n)
+    .bind(serde_json::to_string(&cible.concernes())?)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     // Un signalement contre un administrateur ne se lit pas non plus dans son
     // journal.
@@ -892,7 +902,10 @@ pub async fn transmis(
                 s.referent, CASE WHEN s.referent = 1 THEN s.texte END
            FROM signalements s
           WHERE s.organisation_id = ?1 AND s.ecole_prevenue_at IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.vise_id AND u.org_admin = 1)
+            AND NOT EXISTS (SELECT 1 FROM users u
+                             WHERE (u.id = s.vise_id OR u.id IN (SELECT user_id FROM signalement_concernes
+                                                                  WHERE signalement_id = s.id))
+                               AND u.org_admin = 1)
             AND (s.referent = 0
                  OR NOT EXISTS (SELECT 1 FROM users l WHERE l.id = ?2 AND l.compte_admin = 1))
           ORDER BY s.id DESC",
@@ -1147,7 +1160,10 @@ async fn appliquer(
                 "UPDATE signalements SET ecole_prevenue_at = ?
                   WHERE id = ? AND organisation_id IS NOT NULL AND ecole_prevenue_at IS NULL
                     AND NOT EXISTS (SELECT 1 FROM users u
-                                     WHERE u.id = signalements.vise_id AND u.org_admin = 1)",
+                                     WHERE (u.id = signalements.vise_id
+                                            OR u.id IN (SELECT user_id FROM signalement_concernes
+                                                         WHERE signalement_id = signalements.id))
+                                       AND u.org_admin = 1)",
             )
             .bind(now)
             .bind(id)

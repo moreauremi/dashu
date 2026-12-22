@@ -531,7 +531,8 @@ struct Membre {
     personne: Personne,
     /// Invité qui n'a pas encore répondu.
     pending: bool,
-    /// Lu jusqu'à ce message. `None` : l'un des deux a coupé « Lu ».
+    /// Lu jusqu'à ce message. `None` : l'un des deux a coupé « Lu », ou bloqué
+    /// l'autre dans une conversation à deux.
     read: Option<i64>,
     /// Responsable du groupe.
     owner: bool,
@@ -577,7 +578,10 @@ pub async fn ouvrir(
         "SELECT u.id, u.first_name, u.last_name, u.username, u.avatar_color,
                 m.etat = 'invite',
                 CASE WHEN u.id = ?2 OR (u.messages_lus = 1
-                          AND (SELECT messages_lus FROM users WHERE id = ?2) = 1) THEN m.lu_id END,
+                          AND (SELECT messages_lus FROM users WHERE id = ?2) = 1
+                          AND NOT (?3 AND EXISTS (SELECT 1 FROM blocages_mutuels
+                                                   WHERE user_id = ?2 AND autre_id = u.id)))
+                     THEN m.lu_id END,
                 EXISTS (SELECT 1 FROM blocages WHERE user_id = ?2 AND bloque_id = u.id)
            FROM conversation_membres m JOIN users u ON u.id = m.user_id
           WHERE m.conversation_id = ?1 AND m.etat IN ('actif', 'invite')
@@ -585,6 +589,7 @@ pub async fn ouvrir(
     )
     .bind(id)
     .bind(user)
+    .bind(!a.groupe())
     .fetch_all(db)
     .await?;
     let bloque = lignes.iter().any(|l| l.7);
@@ -635,22 +640,20 @@ pub async fn ouvrir(
 /// Marque lu jusqu'à `jusqua` (jamais en arrière, jamais au-delà du dernier).
 pub async fn lire(state: &AppState, user: i64, id: i64, jusqua: i64) -> AppResult<()> {
     let a = acces(state, user, id).await?;
-    let change = sqlx::query(
+    let lu: Option<i64> = sqlx::query_scalar(
         "UPDATE conversation_membres
             SET lu_id = min(?1, (SELECT coalesce(max(id), 0) FROM messages WHERE conversation_id = ?2))
           WHERE conversation_id = ?2 AND user_id = ?3
-            AND lu_id < min(?1, (SELECT coalesce(max(id), 0) FROM messages WHERE conversation_id = ?2))",
+            AND lu_id < min(?1, (SELECT coalesce(max(id), 0) FROM messages WHERE conversation_id = ?2))
+          RETURNING lu_id",
     )
     .bind(jusqua)
     .bind(id)
     .bind(user)
-    .execute(&state.db)
-    .await?
-    .rows_affected();
-    if change == 0 {
-        return Ok(());
-    }
-    let evenement = json!({ "type": "read", "conversation": id, "user": user, "up_to": jusqua });
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(lu) = lu else { return Ok(()) };
+    let evenement = json!({ "type": "read", "conversation": id, "user": user, "up_to": lu });
     // Mes autres pages, toujours.
     state.messages.envoyer(user, &evenement);
     // Une personne bloquée ne suit plus ce que l'autre lit.
@@ -1003,6 +1006,11 @@ async fn message_lisible(state: &AppState, user: i64, id: i64) -> AppResult<(i64
     Ok((conversation, a))
 }
 
+/// Modifier, réagir, renommer : chaque appel part à tout le groupe.
+fn freiner(state: &AppState, user: i64) -> AppResult<()> {
+    crate::auth::ratelimit::passer(&state.messages.debit, &user).map_err(|_| refus(TROP))
+}
+
 /// Relit un message changé, le diffuse et le rend.
 async fn change(state: &AppState, conversation: i64, id: i64, depuis: i64) -> AppResult<Message> {
     let message = un_message(&state.db, conversation, id).await?;
@@ -1014,6 +1022,7 @@ async fn change(state: &AppState, conversation: i64, id: i64, depuis: i64) -> Ap
 /// envoi : même refus.
 pub async fn modifier(state: &AppState, user: i64, id: i64, texte: &str) -> AppResult<Message> {
     let (conversation, a) = message_lisible(state, user, id).await?;
+    freiner(state, user)?;
     let texte = texte_valide(texte)?;
     if !ecriture_ouverte(&state.db, user, conversation, &a).await? {
         return Err(refus(REFUS));
@@ -1094,6 +1103,7 @@ pub async fn reagir(
     emoji: Option<&str>,
 ) -> AppResult<Message> {
     let (conversation, a) = message_lisible(state, user, id).await?;
+    freiner(state, user)?;
     if !ecriture_ouverte(&state.db, user, conversation, &a).await? {
         return Err(refus(REFUS));
     }
@@ -1421,6 +1431,7 @@ pub async fn retirer(state: &AppState, user: i64, id: i64, autre: i64) -> AppRes
 pub async fn renommer(state: &AppState, user: i64, id: i64, titre: &str) -> AppResult<()> {
     acces(state, user, id).await?.responsable()?;
     let titre = titre_valide(titre)?;
+    freiner(state, user)?;
     let mut tx = state.db.begin().await?;
     sqlx::query("UPDATE conversations SET titre = ? WHERE id = ?")
         .bind(titre)
@@ -1459,13 +1470,43 @@ pub struct Signale {
     /// l'entourent, ou les derniers de la conversation, jamais d'avant
     /// l'arrivée de qui signale.
     pub extrait: String,
-    /// Groupe signalé : ses autres membres, et les auteurs de l'extrait.
+    /// Dans un groupe : ses autres membres, invités compris, et les auteurs
+    /// de l'extrait. Vide à deux.
     pub groupe: Vec<i64>,
 }
 
 const EXTRAIT_AVANT: i64 = 3;
 const EXTRAIT_APRES: i64 = 2;
 const EXTRAIT_CONVERSATION: i64 = 10;
+
+/// Les autres membres d'un groupe et les auteurs de ce qui part avec le
+/// signalement ; rien pour une conversation à deux (`vise` suffit).
+async fn concernes(
+    db: &SqlitePool,
+    user: i64,
+    conversation: i64,
+    acces: &Acces,
+    extrait: &[Message],
+) -> sqlx::Result<Vec<i64>> {
+    if !acces.groupe() {
+        return Ok(Vec::new());
+    }
+    let mut ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM conversation_membres
+          WHERE conversation_id = ? AND etat IN ('actif', 'invite')",
+    )
+    .bind(conversation)
+    .fetch_all(db)
+    .await?;
+    ids.extend(
+        extrait
+            .iter()
+            .filter_map(|m| m.author.as_ref())
+            .map(|p| p.id),
+    );
+    ids.retain(|id| *id != user);
+    Ok(ids)
+}
 
 fn transcrire(messages: &[Message], signale: Option<i64>) -> String {
     messages
@@ -1517,7 +1558,7 @@ pub async fn message_signale(state: &AppState, user: i64, id: i64) -> AppResult<
             auteur.map_or_else(|| "Compte supprimé".into(), |p| p.name)
         ),
         extrait: transcrire(&messages, Some(id)),
-        groupe: Vec::new(),
+        groupe: concernes(&state.db, user, conversation, &a, &messages).await?,
     })
 }
 
@@ -1539,15 +1580,7 @@ pub async fn conversation_signalee(state: &AppState, user: i64, id: i64) -> AppR
             format!("Conversation avec {}", c.title)
         },
         extrait: transcrire(&messages[debut..], None),
-        groupe: if a.groupe() {
-            let membres = c.members.iter().map(|m| m.personne.id);
-            let auteurs = messages[debut..]
-                .iter()
-                .filter_map(|m| m.author.as_ref().map(|p| p.id));
-            membres.chain(auteurs).filter(|id| *id != user).collect()
-        } else {
-            Vec::new()
-        },
+        groupe: concernes(&state.db, user, id, &a, &messages[debut..]).await?,
     })
 }
 

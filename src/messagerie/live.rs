@@ -13,11 +13,14 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
+use governor::DefaultKeyedRateLimiter;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tower_sessions::session::Id;
 
 use crate::AppState;
+use crate::auth::ratelimit::quota;
 
 /// Signe de vie et nouvelle vérification de la session (Cloudflare coupe une
 /// connexion muette au bout de 100 secondes).
@@ -34,8 +37,8 @@ pub const MESSAGE_MAX: usize = 1024;
 
 /// Ce qui a ouvert le canal, revérifié à chaque signe de vie.
 pub enum Preuve {
-    /// Session du site : identifiant et génération (`users.session_epoch`).
-    Session { id: String, epoch: i64 },
+    /// Session du site.
+    Session(Id),
     /// Jeton de l'app.
     Jeton(String),
 }
@@ -48,17 +51,7 @@ impl Preuve {
             return false;
         }
         match self {
-            Self::Session { id, epoch } => sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = ?
-                                 WHERE s.id = ? AND datetime(s.expiry_date) > datetime('now')
-                                   AND u.session_epoch = ?)",
-            )
-            .bind(user)
-            .bind(id)
-            .bind(epoch)
-            .fetch_one(&state.db)
-            .await
-            .unwrap_or(false),
+            Self::Session(id) => crate::auth::session::vaut_encore(state, Some(*id), user).await,
             Self::Jeton(jeton) => matches!(
                 crate::auth::tokens::authenticate(state, jeton).await,
                 Ok(Some(proprietaire)) if proprietaire.user_id == user
@@ -70,10 +63,22 @@ impl Preuve {
 type Page = (u64, mpsc::Sender<Utf8Bytes>);
 
 /// Les pages ouvertes de chaque compte (dans `AppState`).
-#[derive(Default)]
 pub struct Live {
+    /// Modifications, réactions et renommages par compte : 60 d'un coup, puis
+    /// un par seconde.
+    pub debit: DefaultKeyedRateLimiter<i64>,
     comptes: Mutex<HashMap<i64, Vec<Page>>>,
     suivant: AtomicU64,
+}
+
+impl Default for Live {
+    fn default() -> Self {
+        Self {
+            debit: DefaultKeyedRateLimiter::keyed(quota(60, Duration::from_secs(1))),
+            comptes: Mutex::default(),
+            suivant: AtomicU64::default(),
+        }
+    }
 }
 
 impl Live {

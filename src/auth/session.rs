@@ -442,6 +442,22 @@ pub async fn compte(state: &AppState, session: &Session) -> AppResult<Option<Com
     compte_ouvert(state, session, false).await
 }
 
+/// La session `id` ouvre-t-elle toujours tout le site à ce compte ? Pour un
+/// canal en direct, plus long qu'une requête. Relue en base à chaque fois :
+/// celle de la requête garde en mémoire ce qu'elle a lu à l'ouverture.
+pub async fn vaut_encore(
+    state: &AppState,
+    id: Option<tower_sessions::session::Id>,
+    user: i64,
+) -> bool {
+    let store = std::sync::Arc::new(crate::db::session_store(&state.db));
+    let session = Session::new(id, store, None);
+    matches!(
+        compte(state, &session).await,
+        Ok(Some(compte)) if compte.user.id == user && !compte.a_lier
+    )
+}
+
 /// Comme [`compte`], mais `suspendu_permis` laisse passer un compte suspendu
 /// (`signalements`) : seul [`Ctx`] s'en sert, pour qu'il parte avec ses données
 /// (`PERMIS_SUSPENDU`) ; tout le reste le traite comme une session coupée.
