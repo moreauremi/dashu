@@ -86,7 +86,7 @@ struct EcranAccueil: View {
         let phrase = Agenda.phraseDuMoment(agendaLu ? point : nil, taches: tachesLues ? modele.duJour(aujourdhui).count : nil, jour: aujourdhui)
         return List {
             if echec == nil {
-                if let phrase { Section { PhraseDuMoment(texte: phrase) } }
+                if let phrase { Section { PhraseDuMoment(texte: phrase) }.listSectionMargins(.horizontal, 0) }
                 if montre("calendar") { cours(point, maintenant: maintenant) }
                 if montre("tasks") { taches(aujourdhui, soir: point.journee == .finie || Horodatage(date: maintenant).heure.heure >= Self.soir) }
                 if montre("notes") { notes(aujourdhui) }

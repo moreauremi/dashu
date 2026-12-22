@@ -22,9 +22,11 @@ struct PhraseDuMoment: View {
         Text(texte)
             .font(.title3)
             .foregroundStyle(Jeton.texte)
+            // Alignée sur le titre. La section va d'un bord à l'autre : sinon, son coin arrondi rogne la première lettre.
+            .scenePadding(.horizontal)
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
-            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 4))
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
     }
 }
 
