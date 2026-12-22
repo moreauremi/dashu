@@ -1,40 +1,111 @@
 import XCTest
 
-/// Parcourt les onglets en clair, en sombre et en très grand texte, et garde une
-/// capture de chacun : la CI les publie (branche `captures-ios`).
+/// Parcourt les écrans et garde une capture de chacun, dans le thème du simulateur (`ios/Config/tester.sh` le règle
+/// et le nomme dans `THEME`) : la CI les publie (branche `captures-ios`).
 @MainActor
 final class CapturesUITests: XCTestCase {
-    /// (nom de l'onglet, identifiant d'accessibilité de son écran : `ecran-…`). La barre suit `mobile_tabs` des
-    /// données d'essai (`settings.json` : Tâches, Agenda, Notes, Fichiers), puis « Plus » ; Accueil est dans Plus.
-    private let onglets = [
-        ("Tâches", "ecran-taches"), ("Agenda", "ecran-agenda"), ("Notes", "ecran-notes"),
-        ("Fichiers", "ecran-fichiers"), ("Plus", "ecran-plus"),
-    ]
+    private let theme = ProcessInfo.processInfo.environment["THEME"] ?? "clair"
 
-    func testClair() { parcourir("clair", []) }
+    override func setUp() async throws { continueAfterFailure = false }
 
-    func testSombre() { parcourir("sombre", ["-AppleInterfaceStyle", "Dark"]) }
+    func testEcrans() { parcourir(theme, []) }
 
     func testTresGrandTexte() {
         parcourir("grand-texte", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
     }
 
     private func parcourir(_ mode: String, _ arguments: [String]) {
+        // La connexion : l'app comme au premier lancement, sans données d'essai.
+        var app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        XCTAssertTrue(app.buttons["Se connecter"].waitForExistence(timeout: 30), "l'écran de connexion ne s'affiche pas")
+        garder("\(mode)-Connexion")
+        app.terminate()
+
+        app = .essai(arguments)
+        // La barre suit `mobile_tabs` des données d'essai ; l'Accueil est alors dans Plus.
+        for (nom, ecran) in [("Notes", "ecran-notes"), ("Fichiers", "ecran-fichiers"), ("Plus", "ecran-plus")] {
+            app.ouvrir(nom, ecran)
+            garder("\(mode)-\(nom)")
+        }
+
+        app.ouvrir("Tâches", "ecran-taches")
+        XCTAssertTrue(app.tache("Configurer le VLAN").waitForExistence(timeout: 10))
+        garder("\(mode)-Tâches")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Espace :'")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Espaces"].waitForExistence(timeout: 5))
+        garder("\(mode)-Espaces")
+        app.navigationBars["Espaces"].buttons.firstMatch.tap()
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+        garder("\(mode)-Ajout", fond: false)
+        app.navigationBars["Nouvelle tâche"].buttons.firstMatch.tap()
+        // Près du haut : en très grand texte, le milieu de la ligne passe sous la barre d'onglets.
+        app.tache("Configurer le VLAN").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.1)).tap()
+        XCTAssertTrue(app.navigationBars["Tâche"].waitForExistence(timeout: 5))
+        garder("\(mode)-Fiche")
+
+        app.ouvrir("Agenda", "ecran-agenda")
+        garder("\(mode)-Agenda")
+        // Sur un écran large, le Mois est déjà à côté du Jour.
+        let retour = app.navigationBars.buttons.matching(NSPredicate(format: "label MATCHES '.* [0-9]{4}'")).firstMatch
+        if retour.exists {
+            retour.tap()
+            garder("\(mode)-Agenda-Mois")
+        }
+    }
+
+    /// Une capture, et le contrôle du thème : le bord gauche de l'écran est toujours le fond.
+    private func garder(_ nom: String, fond: Bool = true) {
+        // La fin de la transition.
+        Thread.sleep(forTimeInterval: 1)
+        let ecran = XCUIScreen.main.screenshot()
+        let capture = XCTAttachment(screenshot: ecran)
+        capture.name = nom
+        capture.lifetime = .keepAlways
+        add(capture)
+        guard fond else { return }
+        let clarte = Self.clarteDuBord(ecran.image)
+        XCTAssertTrue(theme == "sombre" ? clarte < 0.3 : clarte > 0.7, "« \(nom) » n'est pas en \(theme) (clarté \(clarte))")
+    }
+
+    /// La luminosité moyenne, de 0 à 1, d'une fine bande à gauche, au milieu de la hauteur.
+    private static func clarteDuBord(_ image: UIImage) -> Double {
+        guard let source = image.cgImage else { return .nan }
+        let bande = CGRect(x: 2, y: source.height / 4, width: 6, height: source.height / 3)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let morceau = source.cropping(to: bande), let toile = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return .nan }
+        toile.interpolationQuality = .medium
+        toile.draw(morceau, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (0.299 * Double(pixel[0]) + 0.587 * Double(pixel[1]) + 0.114 * Double(pixel[2])) / 255
+    }
+}
+
+@MainActor
+extension XCUIApplication {
+    /// L'app lancée sur les données d'essai.
+    static func essai(_ arguments: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-essai"] + arguments
         app.launch()
+        return app
+    }
 
-        for (nom, ecran) in onglets {
-            let onglet = app.tabBars.buttons[nom]
-            XCTAssertTrue(onglet.waitForExistence(timeout: 30), "l'onglet « \(nom) » manque")
-            onglet.tap()
-            let ecranAffiche = app.descendants(matching: .any).matching(identifier: ecran).firstMatch
-            XCTAssertTrue(ecranAffiche.waitForExistence(timeout: 10), "l'écran « \(nom) » (\(ecran)) ne s'affiche pas")
+    /// Touche un onglet et attend son écran (identifiant d'accessibilité `ecran-…`).
+    func ouvrir(_ onglet: String, _ ecran: String) {
+        let bouton = tabBars.buttons[onglet]
+        XCTAssertTrue(bouton.waitForExistence(timeout: 30), "l'onglet « \(onglet) » manque")
+        bouton.tap()
+        let affiche = descendants(matching: .any).matching(identifier: ecran).firstMatch
+        XCTAssertTrue(affiche.waitForExistence(timeout: 10), "l'écran « \(onglet) » (\(ecran)) ne s'affiche pas")
+    }
 
-            let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-            capture.name = "\(mode)-\(nom)"
-            capture.lifetime = .keepAlways
-            add(capture)
-        }
+    /// La ligne d'une tâche : un seul élément, dont le libellé commence par le titre.
+    func tache(_ debut: String) -> XCUIElement {
+        buttons.matching(NSPredicate(format: "label BEGINSWITH %@", debut)).firstMatch
     }
 }

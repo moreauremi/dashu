@@ -250,7 +250,7 @@ Les chemins sont relatifs à `/api/app/v1`. L'acteur est seul à renouveler le j
 
 ### 5.5 Vérifier
 - **SurvolKit** : `swift test` sur Linux, dans la CI. Le PC de Rémi joint `download.swift.org` (vérifié, archive de 1 Go), mais Swift n'y est pas installé ; l'installer sans root est à prouver.
-- **App** : workflow séparé `ios.yml`, sans signature : compilation, tests, captures en clair, en sombre et en grand texte, sur les tailles du § 5.2 que l'image propose.
+- **App** : workflow séparé `ios.yml`, signature locale (« - », sans certificat, pour que le trousseau marche) : compilation, tests (`ios/Config/tester.sh`, le même sur le Mac), captures en clair, en sombre et en grand texte, sur les tailles du § 5.2 que l'image propose.
 - **Captures** : un artefact GitHub n'est pas lisible depuis l'atelier. Un job à part, seul à pouvoir écrire, les pousse sur une branche `captures-ios` (données inventées).
 - **CI existante** : aujourd'hui, un commit sous `ios/` reconstruit tout le serveur et peut proposer une mise en production. A0 ajoute `ios/Survol/**`, `ios/SurvolUITests/**`, `ios/Survol.xcodeproj/**` et `ios/*.md` à `paths-ignore`, et classe `ios/` hors du binaire dans le job `changements` (`Essai/` garde les tests Rust).
 - **Avant le premier envoi**, A0 fait vérifier que le suivi de la CI et la validation sur iPhone visent le workflow `CI`, pas « le dernier run de `v1` ». Sinon, un run iOS peut cacher l'état du serveur.

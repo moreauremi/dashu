@@ -1,5 +1,5 @@
 # L'app iPhone de Survol (dossier ios/) : compilation, tests, captures d'écran,
-# sans signature. Un workflow à part de ci.yml, volontairement :
+# sans compte Apple. Un workflow à part de ci.yml, volontairement :
 #
 # - il ne part que si ios/ (ou ce fichier) change, et ci.yml ignore les mêmes
 #   chemins (paths-ignore) : un envoi qui ne touche que l'app ne lance pas la CI
@@ -8,7 +8,8 @@
 # - il tourne chez GitHub (xcode-27 : macOS 27 sur Apple Silicon ; ubuntu pour
 #   SurvolKit), jamais sur le PC de Rémi, avec son propre groupe de concurrence
 #   (ios-<ref>) ; aucune publication ni aucun déploiement ne l'attend ;
-# - aucun secret, aucune signature : tout se passe sur le simulateur. Seul le
+# - aucun secret : tout se passe sur le simulateur, avec une signature locale
+#   (« - », sans certificat), sans laquelle l'app n'a pas de trousseau. Seul le
 #   job « captures » écrit, et seulement sur la branche captures-ios.
 #
 # Gratuit et illimité sur un dépôt public (documentation des runners hébergés par
@@ -149,7 +150,7 @@ jobs:
             -project Survol.xcodeproj -scheme Survol \
             -destination "platform=iOS Simulator,id=$SIMULATEUR" \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_IDENTITY=- \
             2>&1 | tee "$RUNNER_TEMP/resultats/compilation.log" | xcbeautify --renderer github-actions
 
       # Exigence 15 : Info.plist de l'app compilée. Aucune exception ATS, une
@@ -174,13 +175,10 @@ jobs:
           fi
           echo "Info.plist conforme : hôte $hote, iOS $minimum"
 
+      # Le même lanceur que sur le Mac : captures en sombre, puis tout en clair.
       - name: Tests unitaires et d'interface sur le simulateur
         run: |
-          xcodebuild test-without-building \
-            -project Survol.xcodeproj -scheme Survol \
-            -destination "platform=iOS Simulator,id=$SIMULATEUR" \
-            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            -resultBundlePath "$RUNNER_TEMP/resultats/Survol.xcresult" \
+          ./Config/tester.sh "$SIMULATEUR" "$RUNNER_TEMP/DerivedData" "$RUNNER_TEMP/resultats" \
             2>&1 | tee "$RUNNER_TEMP/resultats/tests.log" | xcbeautify --renderer github-actions
 
       # La fin des journaux en annotations : l'API de GitHub rend celles d'un dépôt
@@ -196,27 +194,32 @@ jobs:
             echo "::error title=Fin du journal $f::$msg"
           done
 
-      # Les captures sont des pièces jointes du .xcresult. Les noms lisibles
+      # Les captures sont des pièces jointes des .xcresult (un par thème). Les noms lisibles
       # viennent de manifest.json ; si sa forme change, les PNG restent publiés
       # sous leur nom d'export, avec le manifeste.
       - name: Extraire les captures
         if: always()
         run: |
-          xcresult="$RUNNER_TEMP/resultats/Survol.xcresult"
           captures="$RUNNER_TEMP/captures"
-          [ -d "$xcresult" ] || { echo "::warning::pas de .xcresult, donc pas de captures"; exit 0; }
           mkdir -p "$captures"
-          xcrun xcresulttool export attachments --path "$xcresult" --output-path "$captures"
-          if jq -r '.. | objects | select(has("exportedFileName")) | [.exportedFileName, (.suggestedHumanReadableName // "")] | @tsv' \
-            "$captures/manifest.json" > "$RUNNER_TEMP/noms.tsv"; then
-            while IFS=$'\t' read -r fichier nom; do
-              if [ -n "$nom" ] && [ -f "$captures/$fichier" ]; then
-                mv "$captures/$fichier" "$captures/${nom//\//_}"
-              fi
-            done < "$RUNNER_TEMP/noms.tsv"
-          else
-            echo "::warning::manifest.json illisible : captures publiées sous leur nom d'export"
-          fi
+          for theme in clair sombre; do
+            xcresult="$RUNNER_TEMP/resultats/Survol-$theme.xcresult"
+            [ -d "$xcresult" ] || { echo "::warning::pas de .xcresult en $theme, donc pas de captures"; continue; }
+            export="$RUNNER_TEMP/export-$theme"
+            xcrun xcresulttool export attachments --path "$xcresult" --output-path "$export"
+            if jq -r '.. | objects | select(has("exportedFileName")) | [.exportedFileName, (.suggestedHumanReadableName // "")] | @tsv' \
+              "$export/manifest.json" > "$RUNNER_TEMP/noms.tsv"; then
+              while IFS=$'\t' read -r fichier nom; do
+                if [ -n "$nom" ] && [ -f "$export/$fichier" ]; then
+                  mv "$export/$fichier" "$export/${nom//\//_}"
+                fi
+              done < "$RUNNER_TEMP/noms.tsv"
+            else
+              echo "::warning::manifest.json illisible : captures publiées sous leur nom d'export"
+            fi
+            mv "$export/manifest.json" "$export/manifest-$theme.json" || true
+            find "$export" -type f -exec mv {} "$captures/" \;
+          done
           ls -l "$captures"
 
       - name: Publier les captures
