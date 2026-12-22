@@ -64,8 +64,14 @@ try {
   // Première ouverture : la page d'accord, puis Messages.
   for (const p of [aline, bruno]) {
     await p.goto(`${s.base}/messages`);
-    await Promise.all([p.waitForNavigation(), p.click('form[action="/messages/accord"] button')]);
-    assert.equal(await p.locator('form[action="/messages/accord"]').count(), 0, "accord donné");
+    // La page peut changer par un échange htmx sans vraie navigation : on attend que le formulaire d'accord parte.
+    await p.click('form[action="/messages/accord"] button');
+    await p
+      .locator('form[action="/messages/accord"]')
+      .waitFor({ state: "detached", timeout: 10000 })
+      .catch(async () => {
+        throw new Error(`accord pas pris : ${p.url()} · ${(await p.locator("body").innerText()).slice(0, 400)}`);
+      });
   }
   const [autre] = await api(aline, "GET", "/people");
   const { id } = await api(aline, "POST", "/conversations", { user: autre.id });
