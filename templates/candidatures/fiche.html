@@ -41,8 +41,10 @@
   <label class="field">
     <span class="field-label">Lien de l'offre</span>
     <input type="url" name="lien" maxlength="500" autocomplete="off" inputmode="url" placeholder="https://" value="{{ c.lien }}">
-    {%- if !c.lien.is_empty() %}<a class="hint" href="{{ c.lien }}" target="_blank" rel="noopener noreferrer">Ouvrir l'offre</a>{% endif %}
   </label>
+  {%- if !c.lien.is_empty() %}
+  <div><a class="btn" href="{{ c.lien }}" target="_blank" rel="noopener noreferrer">Ouvrir l'offre</a></div>
+  {%- endif %}
     </div>
   </section>
   <section class="card" aria-labelledby="cand-suivi-t">
@@ -99,7 +101,7 @@
   <ul class="cand-liste" role="list">
     {%- for f in joints %}
     <li class="cand-ligne">
-      <div class="cand-ligne-texte"><a class="cand-nom" href="/files/{{ f.id }}">{{ f.nom }}</a></div>
+      <a class="cand-lien" href="/files/{{ f.id }}">{{ f.nom }}</a>
       <form method="post" action="/candidatures/{{ c.id }}/fichiers/{{ f.id }}/retirer">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
         <button class="btn" type="submit" aria-label="Retirer {{ f.nom }}">Retirer</button>

@@ -22,10 +22,9 @@
   <ul class="cand-liste" role="list">
     {%- for c in relances %}
     <li class="cand-ligne">
-      <div class="cand-ligne-texte">
-        <a class="cand-nom" href="/candidatures/{{ c.id }}">{{ c.organisme }}</a>
+      <a class="cand-lien" href="/candidatures/{{ c.id }}">{{ c.organisme }}
         <span class="hint">{% if let Some(r) = c.relance %}{{ r }}{% endif %}</span>
-      </div>
+      </a>
       {%- if taches && espace_relance != 0 %}
       <form method="post" action="/candidatures/{{ c.id }}/relance">
         <input type="hidden" name="_csrf" value="{{ shell.csrf }}">

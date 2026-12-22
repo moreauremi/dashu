@@ -46,7 +46,7 @@
 {% else %}
 <section class="card min-carte" data-minuteur data-etat="{{ etat }}" data-reste="{{ reste }}" data-source="/minuteur/etat" aria-labelledby="min-quoi">
   <p class="min-quoi" id="min-quoi">{{ libelle }}</p>
-  <p class="min-compteur" role="timer" data-compteur>{{ affichage }}</p>
+  <p class="min-compteur" role="timer" data-compteur{% if affichage.len() > 5 %} data-long{% endif %}>{{ affichage }}</p>
   <progress class="min-barre" max="{{ total }}" value="{{ ecoule }}" data-barre aria-hidden="true"></progress>
 
   {% if etat == "pause" %}

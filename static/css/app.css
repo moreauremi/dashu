@@ -14341,15 +14341,14 @@ html {
   gap: 12px;
 }
 
-.cand-ligne-texte {
+.cand-lien {
   display: flex;
   flex: 1 1 180px;
   flex-direction: column;
+  justify-content: center;
   min-width: 0;
+  min-height: 44px;
   overflow-wrap: anywhere;
-}
-
-.cand-nom {
   color: var(--text);
   text-decoration: none;
 }
@@ -14507,7 +14506,7 @@ html {
 .min-compteur {
   margin: 0;
   font-size: clamp(64px, calc(22vw / var(--zoom, 1)), 168px);
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -14613,6 +14612,10 @@ html {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .min-bilan .min-barres {
+    padding: 16px;
+  }
+
   .min-depart {
     max-width: 560px;
   }
@@ -14627,8 +14630,9 @@ html {
     font: var(--f-body);
   }
 
-  .min-carte .min-compteur {
-    font-size: calc(28vw / var(--zoom, 1));
+  /* data-long : cent minutes ou plus, six signes au lieu de cinq. */
+  .min-carte .min-compteur:not([data-long]) {
+    font-size: calc(26vw / var(--zoom, 1));
   }
 
   .min-actions {

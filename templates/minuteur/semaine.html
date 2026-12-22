@@ -16,7 +16,7 @@
   </div>
   <nav class="btn-group min-semaines" aria-label="Changer de semaine">
     <a class="btn" href="{{ precedente }}" aria-label="Semaine précédente">{{ crate::assets::icon("chevron-left")|safe }}</a>
-    <span>{{ titre.trim_start_matches("Semaine du ").replace(" au ", " – ") }}</span>
+    <span>{{ titre.trim_start_matches("Semaine du ").replace(" au ", "\u{a0}– ") }}</span>
     <a class="btn" href="{{ suivante }}" aria-label="Semaine suivante">{{ crate::assets::icon("chevron-right")|safe }}</a>
   </nav>
 </header>
