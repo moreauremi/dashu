@@ -79,18 +79,19 @@ Nouveau module `src/appli/`. On garde le principe d'OAuth (code, PKCE S256, `eta
 
 ### 2.2 Les jetons
 - Préfixe `survolapp_`, empreintes SHA-256 seules en base, migration **`0063`** (`0062` est à Mathieu ; revérifier `origin/v1` avant l'envoi) :
-  - `app_autorisations` : `id INTEGER PRIMARY KEY AUTOINCREMENT` (un numéro n'est jamais redonné), `user_id (cascade), nom, cree_le, vu_le, expire_le, connecte_le, session_epoch, par_microsoft` ;
-  - `app_jetons` : `hash, autorisation_id (cascade), sorte (code, acces, renouvellement), defi, expire_le, utilise_le, remplace_le` ; **index unique partiel : un seul renouvellement vivant par autorisation** ;
+  - `app_autorisations` : `id INTEGER PRIMARY KEY AUTOINCREMENT` (un numéro n'est jamais redonné), `user_id (cascade), nom, cree_le, vu_le, connecte_le, session_epoch, par_microsoft` ; les durées se calculent depuis `cree_le` et `vu_le` (dernier échange de jetons, un par heure d'usage) ;
+  - `app_jetons` : `hash, autorisation_id (cascade), sorte (code, acces, renouvellement), defi, issu_de, expire_le, utilise_le, remplace_le` ; **index unique partiel : un seul renouvellement vivant par autorisation** ;
   - `organisations.app_ouverte`, **0 par défaut**.
 - `connecte_le` copie `SIGNED_IN_AT` de la session (absent → 0), pas l'heure de Continuer. `session_epoch` et `par_microsoft` viennent de la session. `nom` vient du User-Agent.
 - Accès : 1 h, en mémoire. Renouvellement : trousseau `AfterFirstUnlockThisDeviceOnly`, non synchronisable, changé à chaque usage par `UPDATE … WHERE hash = ? AND utilise_le IS NULL`, dans une transaction.
-- **Grâce de 30 s**, une fois par jeton : si R0 revient et que R1 n'a jamais servi, R1 est marqué remplacé, son accès effacé, et R1' est créé. Tout autre retour d'un jeton utilisé ou remplacé coupe l'autorisation. Les anciens sont effacés après 30 jours.
+- **Réponse perdue** (tunnel, iPhone verrouillé) : R0 est repris **une fois, dans les 24 heures**, si **ni R1 ni son accès n'ont servi**. R1 est marqué remplacé, son accès effacé, et R1' est créé. Tout autre retour d'un jeton utilisé ou remplacé coupe l'autorisation. Un vol reste donc détecté : dès que l'un des deux s'en est servi, l'autre coupe tout en revenant. Les anciens sont effacés après 30 jours. L'app ne doit donc renvoyer R0 qu'une fois le réseau revenu : deux réponses perdues de suite déconnectent.
+- Débit : `/app/jeton` 600 demandes d'un coup puis 10 par seconde, par adresse IP ; jetons inconnus (là et sous `/api/app/v1`) 100 puis un toutes les 2 secondes. Un jeton valable passe toujours.
 - Durée : 30 jours sans usage. Pour une école, fin à 90 jours, **calculée à chaque requête** depuis `cree_le` et l'école actuelle (question 2).
 - Une autorisation jamais échangée n'apparaît pas dans Appareils et s'efface avec son code.
 - **Couper n'est pas refuser** :
   - `APP_IOS=off` → **503** sur `/app/jeton` et `/api/app/v1`, lignes gardées. **C'est le retour en arrière normal** : l'ancien binaire refuse une base plus récente ;
   - `dashu organisation app <n> off` **supprime** les autorisations de l'école : rallumer ne ranime aucun téléphone ;
-  - `dashu-restore` vide `app_autorisations` si la table existe.
+  - `dashu-restore` vide `app_jetons` et `app_autorisations` si elles existent : les téléphones se reconnectent une fois.
 - L'usage de l'app note `activite_jour` (`src/settings/appareils.rs:86`) : sinon un élève qui n'a que l'app compte comme inactif.
 - **J7 (requêtes signées), pas dans ce lot.** Il s'insérera dans `appli::garde` (colonne `cle` sur `app_autorisations`) et dans la méthode unique de `ClientAPI` qui prépare chaque requête.
 
@@ -106,7 +107,7 @@ Un routeur à part, monté par `nest` sur `/api/app/v1` (les handlers et `module
 |---|---|
 | `/tasks` et sous-tâches, `/notes`, `/calendar`, `/calendar/refresh`, `/events` | `/mcp`, Mémoire, 1Life, Portfolio, Journal |
 | `/files` (liste, contenu, vignette, envoi, modification, suppression), `/folders`, `/trash` (restaurer un `espace` : refusé) | liens de partage, conversions, `/jobs`, sources d'agenda |
-| `GET /spaces`, `GET /spaces/{slug}`, `/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
+| `GET /spaces`, `GET /spaces/{slug}`, `GET …/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
 | `/settings`, `/settings/avatar`, `/moi`, `/notes/{id}/editeur` | jetons, connexions, mot de passe, export complet, instance |
 
 **Tests** (`tests/integration/app_connexion.rs`), avec les tests 10 à 24 de Nicolas :
@@ -148,8 +149,8 @@ Toute requête nouvelle sur `users` s'ajoute à `tests/requetes_comptes.txt`, av
 
    Le point 2 ne rouvre pas le mélange de sessions : `uid` est contrôlé avant, un site tiers ne peut pas envoyer cet en-tête (ni lien, ni formulaire ; aucun CORS), et la session n'est jamais complétée, seulement gardée ou remplacée en entier. `sign_in` retire `uid_app` ; `Ctx` refuse une session qui porte les deux clés.
 4. **`session::compte()` ne connaît jamais `uid_app`** : OAuth, `/login`, Google et Microsoft voient un anonyme. Une fonction à part, `compte_app()`, a deux appelants seulement : `Ctx`, après le contrôle de la route, et `session_ouverte` de `live.rs`.
-5. Routes ouvertes, comparées par méthode **et** `MatchedPath`, jamais par préfixe : `GET /app/notes/{id}`, `GET /notes/{id}/live`, `POST /notes/{id}` (secours de `editor.js` en quittant la page), `GET /files/{id}/raw`, `/thumb`, `/preview`, `POST /files/uploads`, `PUT /files/uploads/{id}`. **`{id}` d'une note est celle du billet** ; les fichiers, lus ou envoyés, sont ceux de l'espace de cette note. Sinon 404.
-6. Fin après 12 h sans activité : heure gardée dans la session, contrôlée par `compte_app`, `set_expiry` reposé à chaque passage. Elle meurt aussi avec l'autorisation (numéro **et** compte relus) ; le direct le voit à l'étape suivante, ou au battement. Session morte → **401**, jamais une redirection vers `/login`.
+5. Routes ouvertes, comparées par méthode **et** `MatchedPath`, jamais par préfixe : `GET /app/notes/{id}`, `GET /notes/{id}/live`, `GET /files/{id}/raw`, `/thumb`, `/preview`. **`{id}` d'une note est celle du billet** ; les fichiers lus sont ceux de l'espace de cette note. Sinon 404. Aucune écriture par formulaire ni envoi de fichier : la page de Clara n'en fait pas, tout passe par le direct.
+6. Fin après 12 h sans activité : heure gardée dans la session, contrôlée par `compte_app`, reposée avec `set_expiry` à chaque page ou image demandée (une minute d'écart au moins). Le direct ne la repousse pas : après 12 h d'écriture sans rien recharger, l'app reprend un billet. Elle meurt aussi avec l'autorisation (numéro **et** compte relus) ; le direct le voit à l'étape suivante, ou au battement. Session morte → **401**, jamais une redirection vers `/login`.
 7. Elle n'a pas de `SIGNED_IN_AT` et n'entre pas dans `user_sessions` : l'iPhone serait listé deux fois.
 8. L'app traite un 401 et la mort du processus web par un **billet neuf et un nouveau `load(_:)`, jamais `reload()`**, deux essais au plus, puis elle revient à la lecture native. Repli si l'iPhone dément l'en-tête : échange du billet par `URLSession`, puis cookie posé par `WKHTTPCookieStore.setCookie` avant `load`.
 9. Seuls l'origine exacte de Survol et `/app/notes/` s'ouvrent dans la vue. `https` part dans Safari après un geste, `mailto` après confirmation, tout autre schéma est refusé.
@@ -246,7 +247,7 @@ public actor ClientAPI {
   public func deconnecter() async
 }
 ```
-Les chemins sont relatifs à `/api/app/v1`. L'acteur est seul à renouveler le jeton : une demande à la fois, jamais annulée par l'écran qui l'a lancée, le nouveau jeton écrit au trousseau **avant** le premier usage ; réponse perdue → un nouvel essai tout de suite, à cause des 30 s de grâce. `deconnecte` ne vient que d'`invalid_grant` ; `indisponible` couvre 429 (avec `Retry-After`), 503 et 5xx. Chaque écran a un modèle `@Observable @MainActor` qui reçoit `ClientAPI`. L'argument `-essai` (Debug seulement) branche `TransportEssai`, qui sert les JSON de `Essai/` : **tous les écrans se construisent sans serveur ni compte**.
+Les chemins sont relatifs à `/api/app/v1`. L'acteur est seul à renouveler le jeton : une demande à la fois, jamais annulée par l'écran qui l'a lancée, le nouveau jeton écrit au trousseau **avant** le premier usage ; réponse perdue → un nouvel essai tout de suite, (§ 2.2, réponse perdue). `deconnecte` ne vient que d'`invalid_grant` ; `indisponible` couvre 429 (avec `Retry-After`), 503 et 5xx. Chaque écran a un modèle `@Observable @MainActor` qui reçoit `ClientAPI`. L'argument `-essai` (Debug seulement) branche `TransportEssai`, qui sert les JSON de `Essai/` : **tous les écrans se construisent sans serveur ni compte**.
 
 ### 5.5 Vérifier
 - **SurvolKit** : `swift test` sur Linux, dans la CI. Le PC de Rémi joint `download.swift.org` (vérifié, archive de 1 Go), mais Swift n'y est pas installé ; l'installer sans root est à prouver.

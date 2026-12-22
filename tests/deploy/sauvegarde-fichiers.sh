@@ -55,4 +55,13 @@ RESTORE="$(dirname "$SCRIPT")/dashu-restore"
 [ "$(grep -c '^ *echo .*supprimés\? depuis' "$RESTORE")" -ge 2 ] ||
   fail "dashu-restore ne prévient plus qu'un compte supprimé revient"
 
+# Un iPhone retiré depuis la sauvegarde ne revit pas avec elle ; le retour à la
+# base d'avant, lui, n'oublie personne.
+grep -qx 'put_in_place "$FILE" sans-iphone' "$RESTORE" ||
+  fail "dashu-restore n'oublie plus les iPhone connectés"
+grep -qx 'put_in_place "$SAFE"' "$RESTORE" ||
+  fail "dashu-restore oublie les iPhone aussi en revenant en arrière"
+grep -q 'DELETE FROM app_jetons; DELETE FROM app_autorisations;' "$RESTORE" ||
+  fail "dashu-restore laisse des jetons sans téléphone : dashu refuserait de démarrer"
+
 echo "sauvegarde des fichiers : ok"

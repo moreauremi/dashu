@@ -57,7 +57,8 @@ put_in_place() {
   if [ "${2:-}" = sans-iphone ] &&
     [ -n "$(sqlite3 -readonly "$1" "SELECT 1 FROM sqlite_master WHERE name = 'app_autorisations'")" ]; then
     # Les jetons d'abord : ici, SQLite n'efface pas en cascade.
-    runuser -u dashu -- sqlite3 "$DB" "DELETE FROM app_jetons; DELETE FROM app_autorisations;"
+    runuser -u dashu -- sqlite3 "$DB" "DELETE FROM app_jetons; DELETE FROM app_autorisations;" ||
+      echo "Les iPhone connectés à l'app n'ont pas été oubliés : chacun peut le faire dans Réglages › Compte." >&2
   fi
   systemctl start dashu
 }
