@@ -1304,6 +1304,30 @@ pub(crate) enum Received {
     Done(i64),
 }
 
+/// Abandonne un envoi ouvert du compte : la ligne et le fichier partiel
+/// disparaissent. Aussi pour l'API.
+pub(crate) async fn abandon_upload(state: &AppState, user: i64, id: &str) -> AppResult<()> {
+    let files = state.config.files.as_ref().ok_or(AppError::NotFound)?;
+    if !is_token(id) {
+        return Err(AppError::NotFound);
+    }
+    let Some(_busy) = BusyGuard::take(&state.uploads_busy, id) else {
+        return Err(AppError::BadRequest(
+            "Un morceau de ce fichier est en cours d'envoi : réessaie dans quelques secondes."
+                .into(),
+        ));
+    };
+    let deleted = sqlx::query!("DELETE FROM uploads WHERE id = ? AND user_id = ?", id, user)
+        .execute(&state.db)
+        .await?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(AppError::NotFound);
+    }
+    let _ = tokio::fs::remove_file(part_path(&files.dir, id)).await;
+    Ok(())
+}
+
 /// Ajoute un morceau à un envoi du compte. Aussi pour l'API.
 pub(crate) async fn receive(
     state: &AppState,

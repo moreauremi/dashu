@@ -34,7 +34,11 @@ pub fn routes() -> Router<AppState> {
         .route("/notes/{id}/download.pdf", get(note_pdf))
         .route("/files", get(list_files))
         .route("/files/uploads", post(start_upload))
-        .route("/files/uploads/{id}", put(upload_chunk))
+        .route("/files/stockage", get(storage))
+        .route(
+            "/files/uploads/{id}",
+            put(upload_chunk).delete(abandon_upload),
+        )
         .route(
             "/files/{id}",
             get(get_file).patch(update_file).delete(delete_file),
@@ -175,7 +179,7 @@ pub(crate) async fn fetch_file(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiR
 #[derive(Deserialize, Default)]
 pub(crate) struct FileListQuery {
     pub(crate) space: Option<String>,
-    /// Seulement ce dossier (pas ses sous-dossiers).
+    /// Seulement ce dossier (pas ses sous-dossiers) ; `0` : la racine, sans dossier.
     pub(crate) folder: Option<i64>,
     pub(crate) tag: Option<String>,
     /// Recherche sur le nom (accents ignorés, début de mot).
@@ -218,7 +222,7 @@ pub(crate) async fn files_list(
                    AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1))
                   OR (?2 = 1 AND f.expires_at IS NOT NULL AND f.user_id = ?1))
              AND (?3 IS NULL OR f.space_id = ?3)
-             AND (?4 IS NULL OR f.folder_id = ?4)
+             AND (?4 IS NULL OR f.folder_id = ?4 OR (?4 = 0 AND f.folder_id IS NULL))
              AND (?5 IS NULL OR EXISTS (
                    SELECT 1 FROM file_tags ft JOIN tags t ON t.id = ft.tag_id
                    WHERE ft.file_id = f.id AND t.name = ?5))
@@ -387,6 +391,33 @@ async fn start_upload(
         StatusCode::CREATED,
         Json(json!({ "upload": id, "chunk_max": files::CHUNK_MAX_BYTES })),
     ))
+}
+
+/// `GET /api/v1/files/stockage` : `{"used", "cap", "max_upload"}` en octets,
+/// comme la jauge du site (les fichiers de Temporaire n'y comptent pas).
+async fn storage(
+    user: ApiUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let config = state.config.files.as_ref().ok_or_else(files_disabled)?;
+    let usage = files::quota::usage(&state.db, user.id, config.default_quota_bytes).await?;
+    Ok(Json(json!({
+        "used": usage.used,
+        "cap": usage.cap,
+        "max_upload": config.max_upload_bytes,
+    })))
+}
+
+/// `DELETE /api/v1/files/uploads/{upload}` : abandonne un envoi ouvert ; sa
+/// place réservée dans le quota est rendue tout de suite (204). 404 s'il
+/// n'existe pas ou n'est pas à ce compte.
+async fn abandon_upload(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
+    files::abandon_upload(&state, user.id, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]

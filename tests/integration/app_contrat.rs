@@ -498,6 +498,123 @@ async fn couleur_d_un_espace_et_photo_du_compte() {
 }
 
 // ---------------------------------------------------------------------
+// Fichiers : stockage, racine seule, envoi abandonné
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn stockage_racine_et_envoi_abandonne() {
+    let app = TestApp::new().await;
+    let (status, _) = app
+        .api(Method::GET, "/api/v1/files/stockage", None, None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, vide) = app
+        .api(Method::GET, "/api/v1/files/stockage", None, T)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{vide}");
+    assert_eq!(vide["used"], 0);
+    assert!(vide["cap"].as_i64().unwrap() > 0);
+    assert_eq!(vide["max_upload"], crate::common::MAX_UPLOAD);
+
+    // Un fichier à la racine de l'espace, un autre dans un dossier.
+    let (_, dossier) = app
+        .api(
+            Method::POST,
+            "/api/v1/folders",
+            Some(json!({ "name": "Cours", "space": "ecole" })),
+            T,
+        )
+        .await;
+    let dossier = dossier["id"].as_i64().unwrap();
+    envoyer(&app, "racine.txt", b"sept oc", json!({ "space": "ecole" })).await;
+    envoyer(&app, "rangé.txt", b"abc", json!({ "folder": dossier })).await;
+    let (_, plein) = app
+        .api(Method::GET, "/api/v1/files/stockage", None, T)
+        .await;
+    assert_eq!(plein["used"], 10);
+
+    let noms = |liste: &Value| -> Vec<String> {
+        liste
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (_, tout) = app.api(Method::GET, "/api/v1/files", None, T).await;
+    assert_eq!(noms(&tout).len(), 2);
+    let (_, racine) = app
+        .api(Method::GET, "/api/v1/files?space=ecole&folder=0", None, T)
+        .await;
+    assert_eq!(noms(&racine), ["racine.txt"]);
+    let (_, racines) = app
+        .api(Method::GET, "/api/v1/files?folder=0", None, T)
+        .await;
+    assert_eq!(noms(&racines), ["racine.txt"]);
+    let (_, dedans) = app
+        .api(
+            Method::GET,
+            &format!("/api/v1/files?folder={dossier}"),
+            None,
+            T,
+        )
+        .await;
+    assert_eq!(noms(&dedans), ["rangé.txt"]);
+
+    // Abandonner un envoi ouvert : la place réservée est rendue, le reste du compte intact.
+    let ouvrir = || {
+        app.api(
+            Method::POST,
+            "/api/v1/files/uploads",
+            Some(json!({ "name": "gros.bin", "size": 5000, "space": "ecole" })),
+            T,
+        )
+    };
+    let (_, debut) = ouvrir().await;
+    let id = debut["upload"].as_str().unwrap().to_string();
+    let reserves = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM uploads")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(reserves().await, 1);
+    let bob = jeton(&app, BOB).await;
+    let chemin = format!("/api/v1/files/uploads/{id}");
+    let (status, _) = app.api(Method::DELETE, &chemin, None, Some(&bob)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "pas à Bob");
+    assert_eq!(reserves().await, 1);
+    let (status, _) = app
+        .api(
+            Method::DELETE,
+            "/api/v1/files/uploads/pas-un-envoi",
+            None,
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, corps) = app.api(Method::DELETE, &chemin, None, T).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{corps}");
+    assert_eq!(reserves().await, 0);
+    let (status, _) = app.api(Method::DELETE, &chemin, None, T).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "déjà abandonné");
+    let (status, _, _) = app
+        .api_bytes(
+            Method::PUT,
+            &format!("{chemin}?offset=0"),
+            Some(vec![1; 10]),
+            T,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "plus de morceau possible");
+    // Et le fichier partiel a disparu du disque.
+    let restes: Vec<_> = std::fs::read_dir(app.files_dir.join(".envois"))
+        .map(|d| d.flatten().collect())
+        .unwrap_or_default();
+    assert!(restes.is_empty(), "{restes:?}");
+}
+
+// ---------------------------------------------------------------------
 // Vignettes et aperçus
 // ---------------------------------------------------------------------
 
