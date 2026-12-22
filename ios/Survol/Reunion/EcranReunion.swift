@@ -6,16 +6,15 @@ import SwiftUI
 
 /// L'essai du module Réunion (lot R0) : seulement dans l'app installée par Xcode. La version livrée ne le contient pas.
 /// Plein écran : tant que l'écoute dure, on ne peut pas aller ailleurs dans l'app, et le signal reste sous les yeux.
+/// `EcranPlus` pose la couverture sur sa pile, pas sur cette ligne : une ligne redessinée peut fermer la feuille « Prévenir ».
 struct LienReunion: View {
-    let session: Session
-    @State private var ouvert = false
+    @Binding var ouvert: Bool
 
     var body: some View {
         Section {
             Button { ouvert = true } label: {
                 Label("Réunion (essai)", systemImage: "waveform").foregroundStyle(Jeton.texte)
             }
-            .fullScreenCover(isPresented: $ouvert) { EcranReunion(cache: session.client.dossierDuCache) }
         }
     }
 }

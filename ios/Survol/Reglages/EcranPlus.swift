@@ -13,6 +13,9 @@ struct EcranPlus<Ecran: View>: View {
     @ViewBuilder let ecran: (Onglet) -> Ecran
 
     @State private var ouvert: Onglet?
+    #if DEBUG
+    @State private var reunion = false
+    #endif
     @State private var recherche: ModeleRecherche
     @State private var notesOuvertes: ModeleNotes
     @State private var evenement: Evenement?
@@ -65,7 +68,7 @@ struct EcranPlus<Ecran: View>: View {
                     LigneExterne(titre: "Aide", symbole: "info.circle", adresse: PagesDuSite.url("/aide", serveur: session.serveur))
                 }
                 #if DEBUG
-                LienReunion(session: session)
+                LienReunion(ouvert: $reunion)
                 #endif
                 Section { BoutonDeconnexion(session: session) }
             }
@@ -101,6 +104,9 @@ struct EcranPlus<Ecran: View>: View {
         .sheet(item: $ouvert) { onglet in
             ecran(onglet).presentationDragIndicator(.visible)
         }
+        #if DEBUG
+        .fullScreenCover(isPresented: $reunion) { EcranReunion(cache: session.client.dossierDuCache) }
+        #endif
     }
 
     // MARK: Les blocs
