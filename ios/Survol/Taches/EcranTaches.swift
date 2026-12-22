@@ -113,8 +113,8 @@ struct EcranTaches: View {
                     .fixedSize()
                     .frame(minHeight: 44)
                     .contentShape(.rect)
-                    // 44 points à toucher, sans écarter l'en-tête.
-                    .padding(.vertical, -12)
+                    // 44 points à toucher, sans écarter l'en-tête ; l'un sous l'autre, il toucherait la carte.
+                    .padding(.vertical, tailleDuTexte.isAccessibilitySize ? 0 : -12)
                     .accessibilityLabel("Reporter à demain tout ce qui est en retard")
             }
         } else {
@@ -145,7 +145,6 @@ struct EcranTaches: View {
                 sousLeJour: sousLeJour
             )
             .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
-            .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }
             // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
             .listRowBackground(largeur == .regular && ouverte == tache.id ? teinte.opacity(0.15) : nil)
             .contextMenu {
@@ -202,7 +201,7 @@ struct EcranTaches: View {
             }
         }
         if tailleDuTexte.isAccessibilitySize {
-            choix.pickerStyle(.menu)
+            choix.pickerStyle(.menu).frame(maxWidth: .infinity, alignment: .leading)
         } else {
             choix
                 .pickerStyle(.segmented)
