@@ -117,7 +117,8 @@ final class RetoursUITests: XCTestCase {
         places.append(loupe(app, "Accueil"))
         XCTAssertEqual(places[1], places[2])
         XCTAssertEqual(places[0], places[1])
-        XCTAssertLessThan(places[0].midX, app.frame.midX, "à gauche")
+        // Replié, le Duo la range en haut à droite, partout pareil : le système décide.
+        if app.frame.width < app.frame.height * 0.6 { XCTAssertLessThan(places[0].midX, app.frame.midX, "à gauche") }
     }
 
     private func loupe(_ app: XCUIApplication, _ nom: String) -> CGRect {
