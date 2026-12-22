@@ -245,6 +245,9 @@ private struct LigneEnvoi: View {
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)
         case .echec:
+            Button("Réessayer", systemImage: "arrow.clockwise") { envois.reprendre(transfert) }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
             Button("Fermer", systemImage: "xmark") { envois.fermer(transfert) }
                 .labelStyle(.iconOnly)
                 .frame(minWidth: 44, minHeight: 44)

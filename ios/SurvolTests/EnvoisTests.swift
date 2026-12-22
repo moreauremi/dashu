@@ -44,6 +44,20 @@ struct EnvoisTests {
         envois.ouvrir(compte: 1)
         #expect(envois.transferts.count == 1)
     }
+
+    /// Le refus peut être passager : la copie reste jusqu'à « Fermer », et « Réessayer » la renvoie.
+    @Test func unRefusGardeLaCopie() async throws {
+        let envois = try file(Refuse(code: 400))
+        envois.ouvrir(compte: 1)
+        envois.ajouter([try photo(), try photo()], dans: lieu, stockage: nil)
+        try await attendre { envois.transferts.allSatisfy { if case .echec = $0.etat { true } else { false } } }
+        envois.fermer(try #require(envois.transferts.first))
+        let reste = try #require(envois.transferts.first)
+        let apres = try file(TransportEssai())
+        apres.ouvrir(compte: 1)
+        #expect(apres.transferts.map(\.id) == [reste.id], "fermé : oublié ; refusé : gardé")
+        try await attendre { apres.transferts.allSatisfy { $0.etat == .termine } }
+    }
 }
 
 /// Donne un jeton, puis refuse tout avec ce code ; `nil` : pas de réseau.

@@ -142,9 +142,12 @@ final class EnvoisEnCours {
         lancer()
     }
 
+    /// Après une pause, ou un refus : le serveur a pu changer d'avis (place libérée, essai précédent enfin fini).
     func reprendre(_ t: Transfert) {
-        guard case .pause = t.etat else { return }
-        t.etat = .attente
+        switch t.etat {
+        case .pause, .echec: t.etat = .attente
+        case .attente, .enCours, .termine: return
+        }
         lancer()
     }
 
@@ -155,6 +158,7 @@ final class EnvoisEnCours {
     }
 
     func fermer(_ t: Transfert) {
+        if case .echec = t.etat { journal.retirer(t.envoi) }
         transferts.removeAll { $0.id == t.id }
     }
 
@@ -200,8 +204,8 @@ final class EnvoisEnCours {
         case let e as ErreurSurvol where e.serveurInjoignable || e == .deconnecte:
             t.etat = .pause(e == .deconnecte ? "Reconnecte-toi pour continuer l’envoi." : e.phrase + " L’envoi reprendra.")
         case let e as ErreurSurvol:
-            // Refus du serveur (plafond, taille, droits) : inutile de réessayer.
-            journal.retirer(t.envoi)
+            // Refus du serveur (plafond, taille, droits) : à la personne de réessayer ou de fermer. La copie reste jusque-là :
+            // une photo prise ici n'est peut-être nulle part ailleurs.
             t.etat = .echec(e.phrase)
         case let e as ErreurEnvoi where e == .fichierIllisible && !UIApplication.shared.isProtectedDataAvailable:
             t.etat = .pause("L’envoi reprendra quand l’iPhone sera déverrouillé.")
