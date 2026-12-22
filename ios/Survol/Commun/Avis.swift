@@ -113,15 +113,32 @@ struct BoutonPlus: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "plus")
-                .font(.system(size: 24, weight: .medium))
-                .foregroundStyle(.tint)
-                .frame(width: 56, height: 56)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel(titre)
+        Button(action: action) { SymbolePlus() }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel(titre)
+    }
+}
+
+/// Le même, quand il y a plusieurs choses à ajouter.
+struct MenuPlus<Choix: View>: View {
+    let titre: String
+    @ViewBuilder let choix: Choix
+
+    var body: some View {
+        Menu { choix } label: { SymbolePlus() }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel(titre)
+    }
+}
+
+private struct SymbolePlus: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 24, weight: .medium))
+            .foregroundStyle(.tint)
+            .frame(width: 56, height: 56)
+            .contentShape(.circle)
     }
 }

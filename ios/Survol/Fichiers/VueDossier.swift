@@ -101,7 +101,9 @@ struct VueDossier: View {
         .background(Jeton.fond)
         .navigationTitle(titre)
         .navigationBarTitleDisplayMode(.large)
+        .contentMargins(.bottom, 88, for: .scrollContent)
         .overlay { etatVide(contenu) }
+        .overlay(alignment: .bottomTrailing) { if ecriture { ajouter } }
         .onAppear { modele.montrerLaCopie(lieu) }
         .searchable(text: $recherche, prompt: "Chercher dans « \(espace?.name ?? "cet espace") »")
         .task(id: texteRecherche) { await chercher() }
@@ -292,26 +294,25 @@ struct VueDossier: View {
             }
             .tint(Jeton.texte)
         }
-        if ecriture {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button("Photos et vidéos", systemImage: "photo.on.rectangle") { photos = true }
-                    Button("Fichiers", systemImage: "folder") { importer = true }
-                    if AppareilPhoto.disponible {
-                        Button("Prendre une photo", systemImage: "camera") { appareil = true }
-                    }
-                    Divider()
-                    Button("Nouveau dossier", systemImage: "folder.badge.plus") {
-                        saisie = ""
-                        nouveauDossier = true
-                    }
-                    .disabled(!modele.arbre.peutCreer(dans: lieu.dossier))
-                } label: {
-                    Label("Ajouter", systemImage: "plus")
-                }
-                .accessibilityHint("Envoyer des photos ou des fichiers, ou créer un dossier")
+    }
+
+    /// En bas à droite, comme partout ; au-dessus du pied de page, que la zone sûre écarte.
+    private var ajouter: some View {
+        MenuPlus(titre: "Ajouter") {
+            Button("Photos et vidéos", systemImage: "photo.on.rectangle") { photos = true }
+            Button("Fichiers", systemImage: "folder") { importer = true }
+            if AppareilPhoto.disponible {
+                Button("Prendre une photo", systemImage: "camera") { appareil = true }
             }
+            Divider()
+            Button("Nouveau dossier", systemImage: "folder.badge.plus") {
+                saisie = ""
+                nouveauDossier = true
+            }
+            .disabled(!modele.arbre.peutCreer(dans: lieu.dossier))
         }
+        .accessibilityHint("Envoyer des photos ou des fichiers, ou créer un dossier")
+        .padding()
     }
 
     @ViewBuilder
