@@ -1,0 +1,37 @@
+<!doctype html>
+{#- Un tableau en plein écran (src/tableaux/pages.rs). Page à part, sans l'habillage
+    du site ni htmx : Excalidraw (frontend/tableau) ne se charge qu'ici. Son
+    contenu n'est pas dans la page : il arrive par le direct, ou par « export »
+    pour un compte en lecture seule. -#}
+<html lang="fr"{% if !shell.theme.is_empty() %} data-theme="{{ shell.theme }}"{% endif %}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>{{ titre }} · {{ crate::assets::APP_NAME }}</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark light">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="{{ crate::assets::url("css/app.css") }}">
+<link rel="stylesheet" href="{{ crate::assets::url("css/tableau.css") }}">
+<link rel="icon" href="{{ crate::assets::url("favicon.svg") }}" type="image/svg+xml">
+<link rel="manifest" href="{{ crate::assets::url("manifest.webmanifest") }}">
+</head>
+<body class="tab-page" data-accent="{{ shell.active.color }}">
+<header class="tab-tete">
+  <a class="icon-btn" href="{{ retour }}" aria-label="Retour aux tableaux">{{ crate::assets::icon("chevron-left")|safe }}</a>
+  <input class="tab-titre" type="text" value="{{ titre }}" maxlength="{{ titre_max }}" autocomplete="off" enterkeyhint="done" aria-label="Titre du tableau"{% if shell.lecture_seule %} readonly{% endif %}>
+  <span class="tab-etat" role="status">Chargement…</span>
+  <span class="tab-presents" role="group" aria-label="Personnes sur ce tableau"></span>
+  {% if !shell.lecture_seule %}
+  <button class="icon-btn" type="button" data-postit aria-label="Ajouter un post-it" title="Ajouter un post-it">{{ crate::assets::icon("postit")|safe }}</button>
+  {% if shell.has_tool("tasks") %}
+  <button class="icon-btn" type="button" data-tache aria-label="Créer une tâche avec le texte choisi" title="Créer une tâche avec le texte choisi" disabled>{{ crate::assets::icon("tasks")|safe }}</button>
+  {% endif %}
+  {% endif %}
+</header>
+<main id="tableau" class="tab-zone" data-id="{{ id }}" data-csrf="{{ shell.csrf }}" data-espace="{{ space_id }}"{% if shell.lecture_seule %} data-lecture-seule{% endif %}>
+  <noscript>Le tableau a besoin de JavaScript.</noscript>
+</main>
+<script type="module" src="{{ crate::assets::url("js/tableau.js") }}"></script>
+</body>
+</html>

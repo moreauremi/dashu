@@ -96,7 +96,7 @@ impl<'a> Who<'a> {
 
 /// L'espace corbeille d'un espace, créé à sa première suppression. Caché :
 /// slug hors de portée des noms d'espace, jamais dans `space_access`.
-async fn bin_of(tx: &mut Transaction<'_, Sqlite>, space_id: i64) -> sqlx::Result<i64> {
+pub(crate) async fn bin_of(tx: &mut Transaction<'_, Sqlite>, space_id: i64) -> sqlx::Result<i64> {
     if let Some(id) = sqlx::query_scalar!(
         r#"SELECT id AS "id!" FROM spaces WHERE trash_of = ?"#,
         space_id
@@ -216,6 +216,18 @@ pub(crate) async fn file_in(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Met un tableau (src/tableaux) dans la corbeille. 404 s'il n'est pas
+/// accessible. Rend son espace d'origine.
+pub async fn tableau(db: &SqlitePool, who: Who<'_>, id: i64) -> AppResult<i64> {
+    let space = crate::tableaux::trouver(db, who.user, id).await?.space_id;
+    let mut tx = db.begin().await?;
+    let bin = bin_of(&mut tx, space).await?;
+    crate::tableaux::jeter(&mut tx, who, id, bin).await?;
+    tx.commit().await?;
+    tracing::info!("tableau mis dans la corbeille");
+    Ok(space)
 }
 
 /// Met un dossier dans la corbeille avec tout ce qu'il contient :
@@ -368,6 +380,7 @@ pub enum Kind {
     File,
     Folder,
     Space,
+    Tableau,
 }
 
 impl Kind {
@@ -377,6 +390,7 @@ impl Kind {
         match self {
             Self::Note => Some("notes"),
             Self::File => Some("files"),
+            Self::Tableau => Some("tableaux"),
             Self::Folder | Self::Space => None,
         }
     }
@@ -396,6 +410,7 @@ impl Kind {
             "fichier" => Some(Self::File),
             "dossier" => Some(Self::Folder),
             "espace" => Some(Self::Space),
+            "tableau" => Some(Self::Tableau),
             _ => None,
         }
     }
@@ -406,6 +421,7 @@ impl Kind {
             Self::File => "fichier",
             Self::Folder => "dossier",
             Self::Space => "espace",
+            Self::Tableau => "tableau",
         }
     }
 }
@@ -533,6 +549,16 @@ pub async fn restore(db: &SqlitePool, user: i64, kind: Kind, id: i64) -> AppResu
             })
         }
         Kind::Folder => restore_folder(db, user, id).await,
+        Kind::Tableau => {
+            let (name, space_id) = crate::tableaux::reprendre(db, user, id).await?;
+            Ok(Restored {
+                name,
+                space_id,
+                folder_id: None,
+                at_root: false,
+                revoked_links: 0,
+            })
+        }
         Kind::Space => {
             let name = restore_space(db, user, id).await?;
             Ok(Restored {
@@ -698,6 +724,10 @@ pub async fn erase(state: &AppState, user: i64, kind: Kind, id: i64) -> AppResul
                 return Err(AppError::NotFound);
             }
             crate::notes::prune_orphan_tags(db, user).await?;
+            Vec::new()
+        }
+        Kind::Tableau => {
+            crate::tableaux::effacer(db, user, id).await?;
             Vec::new()
         }
         Kind::File => sqlx::query_scalar!(
@@ -872,6 +902,7 @@ pub async fn purge_at(state: &AppState, now: i64) -> AppResult<()> {
     .execute(db)
     .await?
     .rows_affected();
+    crate::tableaux::purger(db, now).await?;
     let ops = sqlx::query_scalar!(
         r#"SELECT trash_op AS "op!: i64" FROM folders
            WHERE trash_root = 1 AND trash_op IS NOT NULL AND deleted_at < ?1 - 86400 * (

@@ -476,7 +476,9 @@ pub(crate) struct ChunkQuery {
 
 /// `PUT /api/v1/files/uploads/{upload}?offset=…` : un morceau, dans l'ordre.
 /// 200 `{"received"}` tant qu'il en manque ; 201 avec le fichier au dernier ;
-/// 409 `{"received"}` si `offset` n'est pas le nombre d'octets déjà reçus.
+/// 409 `{"received"}` si `offset` n'est pas le nombre d'octets déjà reçus. Une
+/// fin redemandée dans les 24 heures rend le même 201, ou 410 si le fichier n'est
+/// plus là.
 pub(crate) async fn upload_chunk(
     user: ApiUser,
     State(state): State<AppState>,
@@ -501,6 +503,7 @@ pub(crate) async fn upload_chunk(
                 Json(fetch_file(&state.db, &user, file).await?),
             )
                 .into_response(),
+            Received::Gone => return Err(ApiError::new(StatusCode::GONE, files::GONE)),
         },
     )
 }
@@ -935,6 +938,9 @@ pub(crate) async fn trash_list(db: &SqlitePool, user: &ApiUser) -> ApiResult<Vec
     Ok(trash::page::entries(db, user.id)
         .await?
         .into_iter()
+        // Les tableaux n'existent que pour l'app iPhone : ni l'API ni le
+        // connecteur Claude n'en voient, pas même le titre.
+        .filter(|e| user.app || e.kind != Kind::Tableau)
         .map(|e| TrashOut {
             kind: e.kind.key(),
             id: e.id,
@@ -964,6 +970,7 @@ pub(crate) async fn trash_restore(
     id: i64,
 ) -> ApiResult<serde_json::Value> {
     let kind = Kind::from_key(kind)
+        .filter(|k| user.app || *k != Kind::Tableau)
         .ok_or_else(|| ApiError::bad_request("kind : note, fichier, dossier ou espace"))?;
     let name = trash::restore(db, user.id, kind, id).await?.name;
     tracing::info!(kind = kind.key(), "restauré");

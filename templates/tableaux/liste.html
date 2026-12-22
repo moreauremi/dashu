@@ -1,0 +1,66 @@
+{% extends "layout.html" %}
+{% block title %}Tableaux · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Tableaux (src/tableaux) : les tableaux blancs de l'espace, de tous les espaces
+    depuis Perso. Même moule que l'accueil de Révisions. -#}
+{% block content %}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Tableaux" %}
+{% let ios_sub = sous_titre %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
+  <div>
+    <h1>Tableaux</h1>
+    <p class="hint ios-masque">{{ sous_titre }}</p>
+  </div>
+</header>
+
+<div class="mod-pile">
+{% if tableaux.is_empty() %}
+<div class="empty-state"><p>Un tableau blanc pour dessiner un schéma ou coller des post-it, seul ou à plusieurs.</p></div>
+{% else %}
+<section class="card" aria-label="Tableaux">
+<div class="ios-list">
+  {% for t in tableaux %}
+  <div class="ios-row">
+    <a class="ios-t tableau-lien" href="/tableaux/{{ t.id }}"><span class="ios-n">{{ t.titre }}</span><span class="ios-s">Modifié {{ t.quand }}</span></a>
+    {% if let Some(space) = t.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+    {% if !shell.lecture_seule %}
+    <form method="post" action="/tableaux/{{ t.id }}/supprimer" hx-confirm="Mettre « {{ t.titre }} » dans la corbeille ?">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <button class="icon-btn" type="submit" aria-label="Supprimer « {{ t.titre }} »" title="Supprimer">{{ crate::assets::icon("trash")|safe }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+</section>
+<p class="hint">Un tableau ne s'ouvre plus ? Recharge la page ; sinon, supprime-le d'ici.</p>
+{% endif %}
+
+{% if !shell.lecture_seule %}
+<section class="card" aria-labelledby="tab-nouveau-t">
+  <header class="card-head"><h2 id="tab-nouveau-t">Nouveau tableau</h2></header>
+  <div class="card-body">
+    <form class="stack rev-form" method="post" action="/tableaux">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Titre</span>
+        <input type="text" name="titre" maxlength="200" autocomplete="off" placeholder="Schéma du réseau">
+      </label>
+      <label class="field">
+        <span class="field-label">Espace</span>
+        <select name="space_id">
+          {% for space in spaces %}
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          {% endfor %}
+        </select>
+        <span class="hint">Tous les membres d'un espace partagé lisent et modifient ses tableaux.</span>
+      </label>
+      <button class="btn btn-primary" type="submit">Créer le tableau</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+</div>
+{% endblock %}

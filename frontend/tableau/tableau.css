@@ -1,0 +1,111 @@
+/* La page d'un tableau (templates/tableaux/tableau.html) : le style
+   d'Excalidraw, puis la barre de Survol. `npm run build` en fait
+   static/css/tableau.css. */
+@import "@excalidraw/excalidraw/index.css";
+@import "./tableau-mobile.css";
+
+.tab-page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  overscroll-behavior: none;
+}
+.tab-tete {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-right) + 12px) 6px calc(env(safe-area-inset-left) + 8px);
+  border-bottom: 1px solid var(--border);
+}
+.tab-titre {
+  flex: 0 1 320px;
+  min-width: 80px;
+  height: var(--control);
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: 600 16px/1.2 var(--font-ui);
+  text-overflow: ellipsis;
+}
+.tab-titre:hover:not(:read-only) {
+  border-color: var(--field-border);
+}
+.tab-etat {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-presents {
+  display: flex;
+  flex: none;
+}
+.tab-presents .avatar + .avatar {
+  margin-left: -8px;
+}
+.tab-presents .avatar:nth-child(n + 5) {
+  display: none;
+}
+.tab-zone {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.excalidraw {
+  --ui-font: var(--font-ui);
+}
+/* La barre de Survol a déjà pris la zone sûre du haut ; dans l'app, il n'y a pas
+   de barre, et Excalidraw la prend lui-même. */
+.tab-page:not(.tab-app) .excalidraw {
+  --sat: 0px;
+}
+/* Hors du tableau de Survol : les présents (dans la barre), la bibliothèque de
+   formes en ligne, et les polices que Survol ne sert pas. */
+.excalidraw .UserList,
+.excalidraw .default-sidebar-trigger,
+.excalidraw .sidebar-trigger,
+.excalidraw [data-testid="font-family-code"],
+.excalidraw [data-testid="font-family-show-fonts"] {
+  display: none;
+}
+
+.tab-app .main-menu-trigger {
+  display: none;
+}
+
+@media (max-width: 859px) {
+  .tab-tete .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .tab-tete {
+    gap: 2px;
+  }
+  .tab-titre {
+    flex: 1 1 0;
+  }
+  /* La place manque : l'état passe sous le titre, au-dessus du tableau. */
+  .tab-etat {
+    position: absolute;
+    z-index: 5;
+    top: calc(env(safe-area-inset-top) + 57px);
+    right: 0;
+    left: 0;
+    padding: 2px 12px;
+    font-size: var(--fs-meta);
+    text-align: center;
+    pointer-events: none;
+  }
+  .tab-page:not(.tab-app) .tab-zone {
+    padding-top: 20px;
+  }
+}

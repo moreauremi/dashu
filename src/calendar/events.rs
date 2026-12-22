@@ -51,6 +51,16 @@ pub struct NewQuery {
     date: Option<String>,
 }
 
+impl EventPage {
+    /// « Réseaux, 12 janvier » : le titre d'un tableau créé depuis l'événement.
+    fn titre_du_tableau(&self) -> String {
+        match NaiveDate::parse_from_str(&self.date, "%Y-%m-%d") {
+            Ok(jour) => format!("{}, {}", self.title, time::day_month(jour)),
+            Err(_) => self.title.clone(),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub struct EventForm {
     pub(crate) title: String,

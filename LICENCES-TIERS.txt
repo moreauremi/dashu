@@ -22,7 +22,8 @@ SOMMAIRE
      1.2 ProseMirror et l'éditeur         MIT
      1.3 pdf.js 6.5.438                   Apache-2.0 (avec core-js : MIT ; OpenJPEG : BSD-2-Clause)
      1.4 Icônes Lucide 1.71.0             ISC (et MIT pour les icônes issues de Feather)
-  2. Polices : Inter 4.001, IBM Plex Mono 2.5.0 SIL OFL 1.1
+     1.5 Excalidraw 0.18.1 et React       MIT (et MIT AND Zlib, Apache-2.0, CC0-1.0, 0BSD)
+  2. Polices : Inter 4.001, IBM Plex Mono 2.5.0, Excalifont 1.000, Nunito   SIL OFL 1.1
   3. Modèle d'embeddings multilingual-e5-small  MIT
   4. Crates Rust
 
@@ -553,7 +554,150 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ==============================================================================
-2. Polices (static/fonts/)
+1.5 Excalidraw 0.18.1, React 19.3.1 et leurs dépendances (static/js/tableau.js, css/tableau.css)
+==============================================================================
+
+Auteur   : Excalidraw et contributeurs ; React : Meta Platforms, Inc. et contributeurs
+Licence  : MIT pour les deux
+URL      : https://github.com/excalidraw/excalidraw ; https://github.com/facebook/react
+Vérifié  : versions (package.json, package-lock.json) ; licence d'Excalidraw : LICENSE du dépôt amont à
+           l'étiquette v0.18.1 (commit a2ec288), « Copyright (c) 2020 Excalidraw », car le paquet npm n'a
+           pas de fichier de licence ; liste ci-dessous : paquets réellement embarqués, relevés à la
+           construction le 22 décembre 2026 (metafile d'esbuild), licence de leur package.json,
+           copyright de leur fichier de licence.
+Non vérifié : le copyright des paquets sans fichier de licence (@radix-ui) ; les deux lignes de
+           copyright de la licence zlib de pako, non relues dans le paquet.
+Modifié  : retirés à la construction (scripts/build-assets.mjs) : Mermaid, les langues autres que le
+           français et l'anglais, le découpeur de polices (woff2 et HarfBuzz en WebAssembly), la
+           police Assistant ; frontend/tableau/clavier-ios.js change le focus des zones de texte.
+           Les polices : section 2.
+
+  MIT :
+  - @babel/runtime 7.29.20 : Copyright (c) 2014-present Sebastian McKenzie and other contributors
+  - @braintree/sanitize-url 6.0.2 : Copyright (c) 2017 Braintree
+  - @excalidraw/excalidraw 0.18.1 : pas de fichier de licence dans le paquet
+  - @excalidraw/laser-pointer 1.3.1 : Copyright (c) 2023 Excalidraw
+  - @floating-ui/core 1.8.1 : Copyright (c) 2021-present Floating UI contributors
+  - @floating-ui/dom 1.8.1 : Copyright (c) 2021-present Floating UI contributors
+  - @floating-ui/react-dom 2.1.10 : Copyright (c) 2021-present Floating UI contributors
+  - @floating-ui/utils 0.2.13 : Copyright (c) 2021-present Floating UI contributors
+  - @radix-ui/primitive 1.0.0, 1.1.1 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-arrow 1.1.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-collection 1.0.1 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-compose-refs 1.0.0, 1.1.1 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-context 1.0.0, 1.1.1 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-direction 1.0.0 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-dismissable-layer 1.1.5 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-focus-guards 1.1.1 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-focus-scope 1.1.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-id 1.0.0, 1.1.0 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-popover 1.1.6 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-popper 1.2.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-portal 1.1.4 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-presence 1.0.0, 1.1.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-primitive 1.0.1, 2.0.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-roving-focus 1.0.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-slot 1.0.1, 1.1.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-tabs 1.0.2 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-use-callback-ref 1.0.0, 1.1.0 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-use-controllable-state 1.0.0, 1.1.0 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-use-escape-keydown 1.1.0 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-use-layout-effect 1.0.0, 1.1.0 : pas de fichier de licence dans le paquet
+  - @radix-ui/react-use-size 1.1.0 : pas de fichier de licence dans le paquet
+  - aria-hidden 1.2.6 : Copyright (c) 2017 Anton Korzunov
+  - canvas-roundrect-polyfill 0.0.1 : Copyright (c) 2021 Tristan Fraipont
+  - clsx 1.1.1 : Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+  - es6-promise-pool 2.5.0 : Copyright (c) 2017 Tim De Pauw <https://tmdpw.eu/>
+  - fuzzy 0.1.3 : Copyright (c) 2012 Matt York
+  - get-nonce 1.0.1 : Copyright (c) 2020 Anton Korzunov
+  - hachure-fill 0.5.2 : Copyright (c) 2023 Preet Shihn
+  - image-blob-reduce 3.0.1 : Copyright (C) 2020 by authors
+  - jotai 2.11.0 : Copyright (c) 2020-2023 Poimandres
+  - jotai-scope 0.7.2 : Copyright (c) 2023 Daishi Kato
+  - lodash.debounce 4.0.8 : LICENSE sans ligne de copyright
+  - lodash.throttle 4.1.1 : LICENSE sans ligne de copyright
+  - nanoid 3.3.3 : Copyright 2017 Andrey Sitnik <andrey@sitnik.ru>
+  - open-color 1.9.1 : Copyright (c) 2016 heeyeun
+  - path-data-parser 0.1.0 : Copyright (c) 2020 Preet Shihn
+  - perfect-freehand 1.2.0 : Copyright (c) 2021 Stephen Ruiz Ltd
+  - pica 7.1.1 : Copyright (C) 2014-2017 by Vitaly Puzrin
+  - png-chunk-text 1.0.0 : Copyright (c) 2015 Hugh Kennedy
+  - png-chunks-encode 1.0.0 : Copyright (c) 2015 Hugh Kennedy
+  - png-chunks-extract 1.0.0 : Copyright (c) 2015 Hugh Kennedy
+  - points-on-curve 0.2.0, 1.0.1 : Copyright (c) 2020 Preet Shihn
+  - points-on-path 0.2.1 : Copyright (c) 2020 Preet
+  - react 19.3.1 : Copyright (c) Meta Platforms, Inc. and affiliates.
+  - react-dom 19.3.1 : Copyright (c) Meta Platforms, Inc. and affiliates.
+  - react-remove-scroll 2.7.2 : Copyright (c) 2017 Anton Korzunov
+  - react-remove-scroll-bar 2.3.9 : Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
+  - react-style-singleton 2.2.3 : Copyright (c) 2017 Anton Korzunov
+  - roughjs 4.6.4 : Copyright (c) 2019 Preet Shihn
+  - scheduler 0.28.0 : Copyright (c) Meta Platforms, Inc. and affiliates.
+  - sliced 1.0.1 : Copyright (c) 2012 [Aaron Heckmann](aaron.heckmann+github@gmail.com)
+  - tunnel-rat 0.1.2 : Copyright (c) 2022 Poimandres
+  - use-callback-ref 1.3.3 : Copyright (c) 2017 Anton Korzunov
+  - use-sidecar 1.1.3 : Copyright (c) 2017 Anton Korzunov
+  - use-sync-external-store 1.7.0 : Copyright (c) Meta Platforms, Inc. and affiliates.
+  - zustand 4.5.7 : Copyright (c) 2019 Paul Henschel
+
+  MIT AND Zlib :
+  - pako 2.0.3 : Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
+
+  Apache-2.0 :
+  - browser-fs-access 0.29.1 : LICENSE sans ligne de copyright
+  - crc-32 0.3.0 : Copyright (C) 2014  SheetJS
+
+  CC0-1.0 :
+  - fractional-indexing 3.2.0 : LICENSE sans ligne de copyright
+
+  0BSD :
+  - tslib 2.9.1 : Copyright (c) Microsoft Corporation.
+
+--- Licence MIT ---
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--- Licence zlib (pako) ---
+
+(C) 1995-2013 Jean-loup Gailly and Mark Adler
+(C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
+
+This software is provided 'as-is', without any express or implied
+warranty. In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+
+1. The origin of this software must not be misrepresented; you must not
+  claim that you wrote the original software. If you use this software
+  in a product, an acknowledgment in the product documentation would be
+  appreciated but is not required.
+2. Altered source versions must be plainly marked as such, and must not be
+  misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+--- Apache License 2.0 : texte complet au 1.3. CC0-1.0 et 0BSD : aucune condition de reproduction. ---
+
+==============================================================================
+2. Polices (static/fonts/, static/tableau/fonts/)
 ==============================================================================
 
 Licence : SIL Open Font License 1.1 (texte plus bas, avec les copyrights).
@@ -576,6 +720,22 @@ IBM Plex Mono 2.5.0 (static/fonts/ibm-plex-mono-400.woff2 et -600.woff2) : « Co
   Le nom réservé « Plex » reste donc licite. (Les anciens fichiers, des sous-ensembles de 280 glyphes
   portant le nom « IBM Plex Mono », ont été remplacés pour cette raison.)
   Texte : LICENSE.txt du dépôt amont.
+
+Excalifont 1.000 (static/tableau/fonts/Excalifont/, 7 fichiers) : « Copyright (c) 2024 by Excalidraw. All
+  rights reserved. », suivi de « This Font Software is licensed under the SIL Open Font License, Version
+  1.1. » ; « Excalifont is a trademark of Excalidraw. » Dessin : Your Own Font Foundry (Virgil) ; Ján
+  Filípek / DizajnDesign. Aucun Reserved Font Name déclaré.
+  Vérifié le 22 décembre 2026 : ces lignes et le texte entier de l'OFL sont en tête de
+  packages/excalidraw/fonts/Excalifont/index.ts, dépôt officiel, étiquette v0.18.1 (commit a2ec288) ; la
+  page officielle https://plus.excalidraw.com/excalifont dit aussi « Released under the OFL-1.1 license ».
+  Les fichiers woff2, découpés par Excalidraw, ne portent que le copyright. Copiés sans modification du
+  paquet npm @excalidraw/excalidraw 0.18.1.
+  Texte : celui de l'OFL 1.1 ci-dessous.
+
+Nunito (static/tableau/fonts/Nunito/, 5 fichiers) : « Copyright 2014 The Nunito Project Authors
+  (https://github.com/googlefonts/nunito) ». Pas de Reserved Font Name dans la police.
+  Vérifié : copyright et adresse de l'OFL lus dans la police. Copiés sans modification du même paquet npm.
+  Texte : celui de l'OFL 1.1 ci-dessous.
 
 Logo (static/logo.svg) : lettres de Sora Bold (700, SIL OFL 1.1, © The Sora Project Authors) vectorisées ; un dessin tiré d'une police n'est
 pas une redistribution de la police (FAQ de l'OFL).

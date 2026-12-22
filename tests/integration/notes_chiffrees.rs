@@ -255,6 +255,20 @@ async fn sans_la_cle_dashu_refuse_de_demarrer() {
     let error = load(other).await.unwrap_err().to_string();
     assert!(error.contains("n'ouvre pas les notes chiffrées"), "{error}");
 
+    // Plus de note, mais un tableau (src/tableaux) : même clé, même refus.
+    let espace = app.space_id(ALICE, "perso").await;
+    let id = app.user_id(ALICE).await;
+    dashu::tableaux::creer(&app.state.db, id, espace, "Plan")
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM notes")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let error = load(missing.clone()).await.unwrap_err().to_string();
+    assert!(error.contains("clé des notes absente"), "{error}");
+    assert!(!missing.exists());
+
     // La bonne clé : dashu démarre.
     load(notes_key_file(std::path::Path::new(
         database_url.trim_start_matches("sqlite://"),

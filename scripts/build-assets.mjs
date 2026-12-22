@@ -4,6 +4,7 @@
 //   - static/js/{app,atelier,dashboard,demo,files,memoire,messages,tasks}.js
 //                              nos scripts, écrits dans frontend/js/ et serrés par esbuild
 //   - static/js/pdf.js, pdf-worker.js, pdfjs/   lecteur de PDF (pdf.js de Mozilla)
+//   - static/js/tableau.js, css/tableau.css, tableau/fonts/   Excalidraw + notre page de tableau
 //   - static/icons.svg         sprite SVG unique, icônes Lucide (licence ISC)
 //
 // Le résultat est versionné dans Git : `cargo build` et l'image Docker n'ont
@@ -11,7 +12,7 @@
 // de ces briques :  npm install && npm run build
 
 import { build } from "esbuild";
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -84,6 +85,66 @@ await copyFile(nm("pdfjs-dist", "legacy", "build", "pdf.worker.min.mjs"), out("j
 await mkdir(out("js", "pdfjs"), { recursive: true });
 for (const decoder of ["jbig2_nowasm_fallback.js", "openjpeg_nowasm_fallback.js"]) {
   await copyFile(nm("pdfjs-dist", "wasm", decoder), out("js", "pdfjs", decoder));
+}
+
+// --- Tableau blanc (Excalidraw, src/tableaux) --------------------------
+// Chargé seulement sur la page d'un tableau. Un seul fichier : build.rs change
+// le nom des fichiers, des morceaux ne se retrouveraient pas entre eux.
+//   - français seul ; Mermaid (et ses dépendances) remplacé par un module vide ;
+//   - aucune adresse extérieure : le repli des polices, chez esm.sh, devient le nôtre ;
+//   - le découpeur de polices, en WebAssembly, cède la place à polices-entieres.js ;
+//   - polices Excalifont et Nunito, demandées sous leur nom exact.
+const excalidraw = nm("@excalidraw", "excalidraw", "dist", "prod");
+const allegerExcalidraw = {
+  name: "alleger-excalidraw",
+  setup(b) {
+    b.onResolve({ filter: /^@excalidraw\/mermaid-to-excalidraw/ }, () => ({ path: "mermaid", namespace: "vide" }));
+    b.onResolve({ filter: /\/subset-(shared|worker)\.chunk/ }, () => ({ path: join(root, "frontend", "tableau", "polices-entieres.js") }));
+    // Le moteur d'esbuild (Go) ne connaît pas (?!…) : le tri des langues se fait en JavaScript.
+    b.onResolve({ filter: /\/locales\// }, (a) =>
+      /\/locales\/(fr-FR|en[-.]|percentages)/.test(a.path) ? undefined : { path: a.path, namespace: "vide" });
+    b.onLoad({ filter: /.*/, namespace: "vide" }, () => ({ contents: "export default {};" }));
+    b.onLoad({ filter: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/].*\.js$/ }, async (a) => ({
+      // Toute l'adresse, jusqu'à « /dist/prod/ », guillemets compris.
+      contents: (await readFile(a.path, "utf8")).replace(/([`"'])https:\/\/esm\.sh\/[^]{0,300}?\/dist\/prod\/\1/g, () => "`${location.origin}/static/tableau/`"),
+      loader: "js",
+    }));
+    // La police d'interface d'Excalidraw (Assistant) laisse la place à celle de Survol.
+    b.onLoad({ filter: /@excalidraw[\\/]excalidraw[\\/]dist[\\/]prod[\\/].*\.css$/ }, async (a) => ({
+      contents: (await readFile(a.path, "utf8")).replace(/@font-face\s*\{[^}]*\}/g, ""),
+      loader: "css",
+    }));
+  },
+};
+const tableau = {
+  bundle: true,
+  minify: true,
+  conditions: ["production"],
+  legalComments: "none",
+  logLevel: "info",
+  plugins: [allegerExcalidraw],
+};
+await build({
+  ...tableau,
+  entryPoints: [join(root, "frontend", "tableau", "main.jsx")],
+  outfile: out("js", "tableau.js"),
+  format: "esm",
+  jsx: "automatic",
+  target: ["es2022"],
+  define: { "process.env.NODE_ENV": '"production"', "import.meta.url": "undefined" },
+  banner: { js: "/* Excalidraw (https://github.com/excalidraw/excalidraw) et React, licence MIT. */" },
+});
+await build({ ...tableau, entryPoints: [join(root, "frontend", "tableau", "tableau.css")], outfile: out("css", "tableau.css"), target: ["safari16.4", "chrome111", "firefox128"] });
+const tableauJs = await readFile(out("js", "tableau.js"), "utf8");
+if (/esm\.sh|\/dist\/prod\//.test(tableauJs)) throw new Error("tableau.js : adresse de repli des polices encore présente");
+if (tableauJs.length > 2_000_000) throw new Error("tableau.js : trop gros, le découpeur de polices est encore là");
+if (/url\((?!["']?data:)/.test(await readFile(out("css", "tableau.css"), "utf8"))) throw new Error("tableau.css : adresse d'un fichier que Survol ne sert pas");
+await rm(out("tableau"), { recursive: true, force: true });
+for (const police of ["Excalifont", "Nunito"]) {
+  await mkdir(out("tableau", "fonts", police), { recursive: true });
+  for (const f of await readdir(join(excalidraw, "fonts", police))) {
+    if (f.endsWith(".woff2")) await copyFile(join(excalidraw, "fonts", police, f), out("tableau", "fonts", police, f));
+  }
 }
 
 // --- Sprite d'icônes --------------------------------------------------
@@ -190,6 +251,9 @@ const icons = {
   send: "arrow-up",
   // Outil « Mémoire » (src/memoire) : l'icône de l'outil réservé.
   brain: "brain",
+  // Tableaux (src/tableaux) : l'outil, et le bouton « Post-it ».
+  whiteboard: "presentation",
+  postit: "sticky-note",
   // Lecteur de PDF : zoom.
   "zoom-in": "zoom-in",
   "zoom-out": "zoom-out",

@@ -24,6 +24,7 @@
     "GET /revisions/decks": "decks.json",
     "GET /revisions/decks/1/cards": "deck_1_cards.json",
     "GET /revisions/session": "session.json",
-    "GET /minuteur": "minuteur.json"
+    "GET /minuteur": "minuteur.json",
+    "GET /tableaux": "tableaux.json"
   }
 }

@@ -59,7 +59,8 @@ sqlx fa73fe3d7487775edcfe9690f91cd10e1fc0c9b55b0a436658e02cc071ad07e5 : rappels 
 sqlx fbca9fc98fee70c999cd2842c69e6724f259ec4edcfdcd1ac221233036640ed3 : réglages de notification du compte lui-même
 sqlx fd375e0994b73ec87cb13bbff6e9e3e72f242007697dbca2e17398bfc7d56444 : invitation dans un espace : seulement un compte de la même organisation que le propriétaire (G1)
 
-dynamique src/annonces.rs 13 : annonces : un compte ne lit que ses propres dates ; la page de l'administrateur de Survol ne rend que des nombres ; l'envoi écrit à chaque compte séparément, écoles comprises (préavis des CGU), sans montrer d'adresse
+dynamique src/annonces.rs 15 : annonces : un compte ne lit que ses propres dates ; la page de l'administrateur de Survol ne rend que des nombres ; l'envoi écrit à chaque compte séparément, écoles comprises (préavis des CGU), sans montrer d'adresse
+dynamique src/api/mod.rs 3 : clés d'envoi des tâches et des notes (task_envois, note_envois) : toujours user_id = le compte du jeton ; la tâche ou la note rendue passe par space_access
 dynamique src/abonnement.rs 22 : abonnement Stripe et droits de son niveau : chaque requête porte sur un seul compte par identifiant (le connecté, celui d'un jeton ou d'un client Stripe d'un événement signé, ou l'adresse donnée en console) et sa propre ligne d'abonnement ; son organisation n'est lue que pour ses options Premium ; aucune liste de comptes lue (l'octroi unique du premier allumage écrit les autorisations des comptes personnels sans essai, sans rien en lire)
 dynamique src/auth/google.rs 7 : tests unitaires de C3 et du profil pré-rempli (base jetable)
 dynamique src/auth/profil_externe.rs 7 : profil pré-rempli par Google ou Microsoft : le compte qui vient de se connecter lui-même (id), jamais un autre ; tests sur base jetable
@@ -74,11 +75,12 @@ dynamique src/essai.rs 1 : fin d'essai du compte connecté (ou du compte de l'AP
 dynamique src/annuaire.rs 7 : annuaire « Mon école » : toujours organisation_id = l'école du compte connecté (lue par Ctx, jamais un paramètre), trouvable = 1 et nom d'utilisateur posé, jamais soi-même ; rend prénom, nom, @nom, initiales, administrateur d'école et photo présente (booléen), jamais l'adresse ; photo d'un camarade : même école, trouvable, case cochée ; ouverture de l'école (table organisations) ; case photo du compte lui-même
 dynamique src/demo/export.rs 1 : démo (feature demo), base jetable
 dynamique src/demo/seed.rs 10 : démo (feature demo), base jetable
+dynamique src/files/mod.rs 3 : envois terminés (uploads_finis) : toujours user_id = le compte qui envoie ; le fichier rendu passe par space_access
 dynamique src/files/quota.rs 1 : place utilisée et plafond du compte lui-même
 dynamique src/journal/mod.rs 6 : journal_jours, toujours filtré par user_id
 dynamique src/validation/mod.rs 3 : rappels des demandes de mise à jour : validations (demandes de l'hôte, sans compte) et push_sent (clé de rappel au nom du premier administrateur), aucune lecture de users
 dynamique src/main.rs 3 : console de sauvegarde (VACUUM INTO, integrity_check, compte des notes)
-dynamique src/notes/cle.rs 7 : console de chiffrement des notes (Rémi), aucune donnée rendue à un compte
+dynamique src/notes/cle.rs 9 : console de chiffrement des notes (Rémi) et témoin de la clé (une note ou un tableau), aucune donnée rendue à un compte
 dynamique src/notes/mod.rs 4 : auteur d'une note : users lu seulement si l'auteur est encore membre de l'espace (space_access), dans un espace auquel le compte a accès (même organisation, déclencheurs 0052) ; prénom, nom, nom d'utilisateur et couleur rendus, jamais l'adresse ; liste des notes (2 requêtes) : notes, tags et espaces accessibles au compte par space_access, aucune lecture de users ; l'espace de la note a-t-il des membres (booléen, `space_members` seule)
 dynamique src/notes/modeles.rs 1 : note_templates filtrés par user_id
 dynamique src/organisations.rs 7 : (avec le retrait des iPhone connectés par mot de passe quand une école passe à « Microsoft seul » : son organisation seulement) l'invariant CROISEMENTS lui-même ; console microsoft, microsoft-seul, consentement et premium (Rémi) : table organisations seulement ; clôture : efface les signalements de l'école fermée
@@ -99,6 +101,7 @@ dynamique src/signalements.rs 44 : signaler, bloquer, suspendre : une personne o
 dynamique src/candidatures/mod.rs 15 : candidatures personnelles (tables cand_*) : chaque lecture et écriture filtrée par user_id, aucune lecture de users ; les fichiers et espaces sont lus par space_access du compte (même organisation, déclencheurs 0052) ; la tâche de relance s'écrit dans un espace du compte
 dynamique src/minuteur/mod.rs 19 : séances personnelles (minuteur_seances) filtrées par user_id, aucune lecture de users ; tâches et espaces lus par space_access du compte ; la lecture de user_id est celle du compte lui-même, jamais rendue
 dynamique src/revisions/mod.rs 28 : paquets et fiches (rev_*) lus par space_access du compte (même organisation, déclencheurs 0052), progression filtrée par user_id, aucune lecture de users
+dynamique src/tableaux/mod.rs 15 : tableaux lus et écrits par space_access ou trash_access du compte (même organisation, déclencheurs 0052) ; users lu seulement pour le prénom et le nom de qui a supprimé un tableau d'un espace commun, et la durée de garde du propriétaire ; export : les espaces du compte lui-même
 dynamique src/appli/mod.rs 3 : app iPhone : app_ouverte de l'école d'un compte, et la console (Rémi) qui l'ouvre ou la ferme ; users lu seulement pour retirer les téléphones de cette école
 dynamique src/appli/jetons.rs 21 : app iPhone : app_autorisations et app_jetons, par empreinte de jeton, ou par numéro et compte ensemble ; users lu seulement par le ménage (téléphones d'école de plus de 90 jours), rien n'est rendu
 dynamique src/appli/editeur.rs 1 : éditeur de l'app iPhone : un fichier est-il dans l'espace de la note ouverte (booléen) ; l'accès du compte à cet espace est revérifié par la page du fichier

@@ -1278,3 +1278,23 @@ SPEC : « Annonces ». Migration 0072, `src/annonces.rs`.
 
 - [x] Code et tests écrits : `tests/integration/annonces.rs`. Requêtes essayées dans SQLite.
 - [ ] Compilation, clippy et suite de tests.
+
+## Tableaux : avancement (22 décembre 2026)
+
+SPEC : « Tableaux ». Migration 0074, `src/tableaux/`, `frontend/tableau/`. Module éteint par défaut.
+
+- [x] Règle d'envoi et de reprise de la page : `tests/js/tableau-synchro.mjs`. Requêtes essayées dans SQLite.
+- [ ] Serveur et `tests/integration/tableaux.rs` écrits, **pas encore compilés**.
+- [x] `static/css/tableau.css`, polices et icônes construites sur le PC (22 décembre 2026). `tableau.js` : 1,5 Mo, 381 Ko en brotli.
+- [x] Export PNG et SVG avec Excalifont et des accents, aucun hôte extérieur : essayés sur le PC. L'export écrit une erreur de CSP `style-src-attr` dans la console, sans effet sur l'image : la CSP reste fermée.
+- [x] Polices chargées avant d'écrire (`frontend/tableau/polices.js`) : essai dans Chromium, 4 morceaux et 69 Ko pour tout le français, 3 secondes d'attente au plus si une police ne vient pas.
+- [x] Temps de dessin mesuré sur le PC : 4,7 s pour un rectangle hachuré de 100 000 px au trait de 0,25, rien de visible à 2 000 px. D'où les bornes de 20 000 px et 0,5 ; à remesurer à ces valeurs.
+- [x] Sur le PC, avec `tableau.js` du site : 12 textes tapés dès l'ouverture sur 12 en entier ; un objet de plus de 20 000 px refusé avec son message ; une demi-seconde de gel au pire aux bornes.
+- [x] Page de l'app iPhone, sur le PC : aucun refus de CSP, polices et accents justes, pont correct, lecture seule sans canal ouvert.
+- [ ] `tableau.js` et `tableau.css` à reconstruire (menu sans « Tout effacer », texte choisi moins souvent envoyé).
+- [x] Licences : `LICENCES-TIERS.txt`, 1.5 et 2.
+- [x] `npm audit` : reste `nanoid` 3.3.3, embarqué par Excalidraw (208 octets). L'avis porte sur une taille non entière donnée par l'appelant ; Excalidraw l'appelle sans taille ou avec 40 (`random.ts`, `App.tsx`, `data/blob.ts`). À revoir à la prochaine version d'Excalidraw.
+- [ ] À voir dans un navigateur : deux personnes, coupure du réseau, lecture seule, thème sombre.
+- [ ] À voir sur un vrai iPhone : dessin au doigt, clavier d'un texte et d'un post-it.
+- [ ] Dans l'app iPhone (`src/appli/tableaux.rs`, `frontend/tableau/pont.js`) : écrit avec ses tests (`app_tableaux`, `t02`, `t09`, `t10`), **pas encore compilé**. Pont seul : `tests/js/tableau-pont.mjs`. À prouver sur un iPhone : les traits gardés après un rechargement dans la même vue web, et les zones sûres.
+- [ ] À relire avant l'ouverture : les deux phrases ajoutées à la page Confidentialité.

@@ -14740,6 +14740,13 @@ html {
   }
 }
 
+/* ---------- Tableaux (src/tableaux) ----------
+   Liste seulement : la page d'un tableau a sa feuille (frontend/tableau). */
+.tableau-lien {
+  color: inherit;
+  text-decoration: none;
+}
+
 /* ---------- Révisions (src/revisions) ----------
  *
  * Accueil, paquet, import et séance du jour. La séance est l'écran qui compte :

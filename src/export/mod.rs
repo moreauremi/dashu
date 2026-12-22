@@ -248,6 +248,23 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    // Tableaux, lus et déchiffrés un par un, module éteint ou non.
+    for t in crate::tableaux::a_exporter(db, user)
+        .await
+        .map_err(|e| anyhow::anyhow!("export des tableaux : {e:?}"))?
+    {
+        let dir = place("tableaux", t.space_id, None);
+        let path = names.unique(&format!(
+            "{dir}/{}.excalidraw",
+            clean(&t.titre, "Sans titre")
+        ));
+        let fichier = crate::tableaux::fichier(db, t.id)
+            .await
+            .map_err(|e| anyhow::anyhow!("export d'un tableau : {e:?}"))?;
+        zip.add_bytes(&path, modified(t.updated_at), fichier.as_bytes())
+            .await?;
+    }
+
     // Fichiers, lus sur le disque au fil de l'eau.
     let mut missing = Vec::new();
     if let Some(files) = &state.config.files {
@@ -531,6 +548,7 @@ fn readme(email: &str, now: i64) -> String {
          candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
          minuteur.csv  tes séances du minuteur, si tu en as (même module éteint)\r\n\
          revisions.csv  tes fiches de révision et ta progression, si tu en as (espaces à toi, même module éteint)\r\n\
+         tableaux/   tes tableaux, si tu en as (même module éteint) ; s'ouvrent sur excalidraw.com\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\

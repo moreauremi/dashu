@@ -52,7 +52,7 @@
           {%- endif %}{% endfor %}
         </div>
         {#- Messagerie éteinte : la rangée s'affiche, grisée, sans case, et le serveur n'accepte aucune valeur « messages ». Ouverte, elle est un raccourci comme les autres. -#}
-        {% if shell.messages.is_none() %}        <div class="tab-soon"><span>{{ crate::assets::icon("chat")|safe }}</span><span>Messages</span><small>bientôt</small></div>{% endif %}
+        {% if messages_bientot %}        <div class="tab-soon"><span>{{ crate::assets::icon("chat")|safe }}</span><span>Messages</span><small>bientôt</small></div>{% endif %}
       </div>
       <p class="hint tab-limit" data-tab-limit>Quatre au plus : retire-en un d'abord.</p>
       <p class="sr-only" role="status" data-tab-say></p>

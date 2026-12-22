@@ -303,6 +303,8 @@ pub struct ApiUser {
     cut: Vec<&'static str>,
     /// Essai fini (`essai`) : aucune écriture, par l'API comme par le connecteur.
     pub(crate) lecture_seule: bool,
+    /// La demande vient de l'app iPhone (`appli::garde`).
+    pub(crate) app: bool,
 }
 
 impl ApiUser {
@@ -328,7 +330,7 @@ impl ApiUser {
 
     /// Espace désigné par son identifiant court : `perso`, `ecole` ou `entreprise`.
     /// « École » (avec accent ou majuscule) est accepté aussi.
-    fn space(&self, slug: &str) -> ApiResult<&Space> {
+    pub(crate) fn space(&self, slug: &str) -> ApiResult<&Space> {
         let wanted = slug.trim().to_lowercase().replace('é', "e");
         self.spaces
             .iter()
@@ -343,14 +345,14 @@ impl ApiUser {
     }
 
     /// Filtre optionnel par espace.
-    fn space_filter(&self, slug: Option<&str>) -> ApiResult<Option<i64>> {
+    pub(crate) fn space_filter(&self, slug: Option<&str>) -> ApiResult<Option<i64>> {
         match slug.map(str::trim).filter(|s| !s.is_empty()) {
             Some(slug) => Ok(Some(self.space(slug)?.id)),
             None => Ok(None),
         }
     }
 
-    fn slug_of(&self, space_id: i64) -> String {
+    pub(crate) fn slug_of(&self, space_id: i64) -> String {
         self.spaces
             .iter()
             .find(|s| s.id == space_id)
@@ -380,20 +382,25 @@ impl FromRequestParts<AppState> for ApiUser {
         // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.
         tracing::info!("appel d'API");
         let user = if par_l_app {
-            Self::charger(state, id, via).await?
+            Self {
+                app: true,
+                ..Self::charger(state, id, via).await?
+            }
         } else {
             Self::load(state, id, via).await?
         };
         // En lecture seule, l'app garde ce que garde le site
         // (`essai::ecriture_permise`) : acquitter une annonce, signaler, bloquer,
-        // accepter ou refuser Messages.
+        // accepter ou refuser Messages ; et le billet d'un tableau, qui ne
+        // s'ouvre alors qu'en lecture.
         let chemin = parts.uri.path();
         let chemin = chemin.strip_prefix("/api/app/v1").unwrap_or(chemin);
         let permise = par_l_app
             && (chemin == "/reports"
                 || chemin == "/messaging/agreement"
                 || chemin.starts_with("/annonces/")
-                || chemin.starts_with("/blocks/"));
+                || chemin.starts_with("/blocks/")
+                || (chemin.starts_with("/tableaux/") && chemin.ends_with("/editeur")));
         if !matches!(parts.method, Method::GET | Method::HEAD) && !permise {
             user.ecriture()?;
         }
@@ -478,6 +485,7 @@ impl ApiUser {
             via,
             cut,
             lecture_seule,
+            app: false,
         })
     }
 
@@ -740,6 +748,9 @@ pub(crate) struct NewTask {
     note: Option<String>,
     /// `daily`, `weekdays`, `weekly` (ou `weekly:1,3,5`), `monthly` (ou `monthly:15`).
     repeat: Option<String>,
+    /// Clé d'envoi, tirée au hasard par l'appareil : le même envoi rejoué rend
+    /// la tâche déjà créée (table `task_envois`).
+    key: Option<String>,
 }
 
 /// Une répétition saisie, rangée sous sa forme courte ; `None` : aucune.
@@ -791,6 +802,13 @@ pub(crate) async fn task_create(
     user: &ApiUser,
     task: NewTask,
 ) -> ApiResult<TaskOut> {
+    let mut tx = state.db.begin().await?;
+    if let Some(cle) = task.key.as_deref()
+        && let Some(deja) = prendre_cle(&mut tx, "task", user.id, cle).await?
+    {
+        tx.rollback().await?;
+        return encore_la(fetch_task(&state.db, user, deja).await, "tâche");
+    }
     let title = clean_title(&task.title, TASK_MAX_CHARS, "title")?;
     if title.is_empty() {
         return Err(ApiError::bad_request("title ne peut pas être vide"));
@@ -824,10 +842,88 @@ pub(crate) async fn task_create(
         repeat,
         now
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?
     .last_insert_rowid();
+    if let Some(cle) = task.key.as_deref() {
+        noter_cle(&mut tx, "task", user.id, cle, id).await?;
+    }
+    tx.commit().await?;
     fetch_task(&state.db, user, id).await
+}
+
+/// Prend la clé d'envoi d'une création (`quoi` : `task` ou `note`, le préfixe de
+/// la table `…_envois`). `Some` : clé déjà passée, avec le numéro de ce qu'elle
+/// a créé (0, qui n'existe jamais, si c'est effacé depuis).
+///
+/// À appeler avant tout le reste : le premier envoi gagne, quel que soit le
+/// corps du second. Un refus plus bas annule la transaction et rend la clé.
+async fn prendre_cle(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    quoi: &'static str,
+    user: i64,
+    cle: &str,
+) -> ApiResult<Option<i64>> {
+    if !crate::messagerie::cle_valide(cle) {
+        return Err(ApiError::bad_request(
+            "key : 8 à 64 lettres, chiffres ou tirets",
+        ));
+    }
+    let neuve = sqlx::query(&format!(
+        "INSERT INTO {quoi}_envois (user_id, cle) VALUES (?, ?) ON CONFLICT DO NOTHING"
+    ))
+    .bind(user)
+    .bind(cle)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if neuve {
+        return Ok(None);
+    }
+    Ok(Some(
+        sqlx::query_scalar(&format!(
+            "SELECT coalesce({quoi}_id, 0) FROM {quoi}_envois WHERE user_id = ? AND cle = ?"
+        ))
+        .bind(user)
+        .bind(cle)
+        .fetch_one(&mut **tx)
+        .await?,
+    ))
+}
+
+/// Range ce que l'envoi a créé, dans la même transaction que [`prendre_cle`].
+async fn noter_cle(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    quoi: &'static str,
+    user: i64,
+    cle: &str,
+    id: i64,
+) -> ApiResult<()> {
+    sqlx::query(&format!(
+        "UPDATE {quoi}_envois SET {quoi}_id = ? WHERE user_id = ? AND cle = ?"
+    ))
+    .bind(id)
+    .bind(user)
+    .bind(cle)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Ce qu'un envoi rejoué rend : la chose telle qu'elle est maintenant, ou 410 si
+/// elle est supprimée ou dans un espace qui n'est plus accessible. Jamais
+/// recréée.
+fn encore_la<T>(lue: ApiResult<T>, quoi: &str) -> ApiResult<T> {
+    match lue {
+        Err(error) if error.status == StatusCode::NOT_FOUND => Err(ApiError::new(
+            StatusCode::GONE,
+            format!(
+                "Cette {quoi} a déjà été créée ; elle est supprimée, ou son espace ne t'est plus accessible."
+            ),
+        )),
+        lue => lue,
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -1355,6 +1451,8 @@ pub(crate) struct NewNote {
     space: String,
     #[serde(default)]
     tags: Vec<String>,
+    /// Clé d'envoi, comme celle d'une tâche (table `note_envois`).
+    key: Option<String>,
 }
 
 /// `POST /api/v1/notes` `{"title": "…", "body_md": "…", "space": "ecole", "tags": ["reseau"]}`
@@ -1375,6 +1473,13 @@ pub(crate) async fn note_create(
     user: &ApiUser,
     note: NewNote,
 ) -> ApiResult<NoteOut> {
+    let mut tx = state.db.begin().await?;
+    if let Some(cle) = note.key.as_deref()
+        && let Some(deja) = prendre_cle(&mut tx, "note", user.id, cle).await?
+    {
+        tx.rollback().await?;
+        return encore_la(fetch_note(&state.db, user, deja).await, "note");
+    }
     let title = clean_title(&note.title, notes::TITLE_MAX_CHARS, "title")?;
     let body = notes::normalize_newlines(&note.body_md);
     check_body(&body)?;
@@ -1391,7 +1496,6 @@ pub(crate) async fn note_create(
     let space = user.space(&note.space)?.id;
     let now = time::now();
 
-    let mut tx = state.db.begin().await?;
     let id = sqlx::query!(
         "INSERT INTO notes (user_id, space_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
         user.id,
@@ -1403,6 +1507,9 @@ pub(crate) async fn note_create(
     .await?
     .last_insert_rowid();
     crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
+    if let Some(cle) = note.key.as_deref() {
+        noter_cle(&mut tx, "note", user.id, cle, id).await?;
+    }
     tx.commit().await?;
     for tag in &note.tags {
         notes::attach_tag(&state.db, user.id, id, tag).await?;
@@ -1632,6 +1739,10 @@ pub(crate) struct MoiOut {
     /// Modules que le compte a coupés : leurs routes rendent 404.
     modules_coupes: Vec<&'static str>,
     version_min: &'static str,
+    /// `POST /tasks` connaît `key` : un serveur plus ancien l'ignore en silence.
+    task_keys: bool,
+    /// De même pour `POST /notes`.
+    note_keys: bool,
 }
 
 /// `GET /api/v1/moi` : qui est connecté, et ce que l'app doit savoir avant d'afficher.
@@ -1661,6 +1772,8 @@ pub(crate) async fn moi(user: ApiUser, State(state): State<AppState>) -> ApiResu
             .then(|| crate::essai::MESSAGE.to_string()),
         modules_coupes: user.cut.clone(),
         version_min: APP_VERSION_MIN,
+        task_keys: true,
+        note_keys: true,
     }))
 }
 

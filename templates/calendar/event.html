@@ -81,6 +81,13 @@
     </form>
 
     {% if let Some(id) = id %}
+    {% if shell.has_tool("tableaux") && !shell.lecture_seule %}
+    <form method="post" action="/tableaux">
+      <input type="hidden" name="titre" value="{{ self.titre_du_tableau() }}">
+      <input type="hidden" name="space_id" value="{{ space_id }}">
+      <button class="btn" type="submit">{{ crate::assets::icon("whiteboard")|safe }}Nouveau tableau</button>
+    </form>
+    {% endif %}
     <form method="post" action="/calendar/events/{{ id }}/delete" hx-confirm="Supprimer « {{ title }} » ? Cette suppression est définitive.{% if google %} Sa copie dans Google Agenda part aussi.{% endif %}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}Supprimer l'événement</button>
     </form>

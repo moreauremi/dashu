@@ -1,12 +1,13 @@
 {
   "name": "dashu-assets",
   "private": true,
-  "description": "Outillage de build des fichiers statiques de dashu (htmx, ProseMirror, pdf.js, icônes). Rien ici n'est servi tel quel : seul le contenu de static/ part dans le binaire.",
+  "description": "Outillage de build des fichiers statiques de dashu (htmx, ProseMirror, pdf.js, Excalidraw, icônes). Rien ici n'est servi tel quel : seul le contenu de static/ part dans le binaire.",
   "type": "module",
   "scripts": {
     "build": "node scripts/build-assets.mjs"
   },
   "devDependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "esbuild": "0.28.2",
     "htmx.org": "2.0.11",
     "lucide-static": "1.71.0",
@@ -25,6 +26,8 @@
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.12.4",
-    "prosemirror-view": "1.42.8"
+    "prosemirror-view": "1.42.8",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

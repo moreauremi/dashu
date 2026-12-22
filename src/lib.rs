@@ -52,6 +52,7 @@ pub mod setup;
 pub mod signalements;
 pub mod spaces;
 pub mod tabbar;
+pub mod tableaux;
 pub mod tasks;
 pub mod time;
 pub mod tools;
@@ -107,6 +108,8 @@ pub struct AppState {
     pub live: Arc<notes::live::Live>,
     /// Pages de la messagerie ouvertes, par compte (`messagerie::live`).
     pub messages: Arc<messagerie::live::Live>,
+    /// Tableaux ouverts en direct (`tableaux::live`).
+    pub tableaux: Arc<tableaux::live::Live>,
     /// Un envoi à Google Agenda à la fois : deux envois simultanés créeraient
     /// deux fois le même événement (voir `calendar::google`).
     pub google_push: Arc<tokio::sync::Mutex<()>>,
@@ -207,6 +210,7 @@ impl AppState {
             uploads_busy: Default::default(),
             live: Arc::default(),
             messages: Arc::default(),
+            tableaux: Arc::default(),
             google_push: Arc::default(),
             installed: Arc::default(),
             setup_code: setup::new_code().into(),
@@ -406,6 +410,10 @@ pub fn build_router(state: AppState) -> Router {
             get(appli::connexion::ouvrir).post(appli::connexion::accorder),
         )
         .route("/app/notes/{id}", get(appli::editeur::ouvrir))
+        .route(
+            "/app/tableaux/{id}",
+            get(appli::editeur::ouvrir_tableau).fallback(web::error::not_found),
+        )
         // Page « Autoriser Claude » (OAuth), avec la session du site
         .merge(oauth::routes_with_session())
         // Espaces
@@ -591,6 +599,31 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/minuteur/{action}",
             post(minuteur::action).fallback(web::error::not_found),
+        )
+        // Tableaux : même règle que Révisions, juste après.
+        .route(
+            "/tableaux",
+            get(tableaux::pages::liste)
+                .post(tableaux::pages::creer)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/tableaux/{id}",
+            get(tableaux::pages::tableau)
+                .post(tableaux::pages::renommer)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/tableaux/{id}/live",
+            get(tableaux::live::socket).fallback(web::error::not_found),
+        )
+        .route(
+            "/tableaux/{id}/export",
+            get(tableaux::pages::exporter).fallback(web::error::not_found),
+        )
+        .route(
+            "/tableaux/{id}/supprimer",
+            post(tableaux::pages::supprimer).fallback(web::error::not_found),
         )
         // Révisions : module que le compte allume (Réglages › Modules) ; coupé,
         // le middleware répond 404 avant ces routes. Une autre méthode répond

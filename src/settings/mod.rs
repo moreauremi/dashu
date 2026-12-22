@@ -207,6 +207,8 @@ struct SettingsPage {
     messages_lus: bool,
     /// Où en est le compte avec Messages (`messagerie::accord`).
     messages: Ouverture,
+    /// Messagerie éteinte pour tout le serveur : « Messages, bientôt » dans la barre.
+    messages_bientot: bool,
     profile_max: usize,
     /// Couleur et icône présélectionnées pour un nouvel espace.
     new_color: &'static str,
@@ -392,6 +394,7 @@ async fn render(
         annuaire_photo: false,
         messages_lus: true,
         messages: Ouverture::Absente,
+        messages_bientot: !state.config.messagerie,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
         tab_max: tabbar::MAX,

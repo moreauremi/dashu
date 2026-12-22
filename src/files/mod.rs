@@ -1088,7 +1088,9 @@ pub async fn move_to_space(
 //   2. `PUT /files/uploads/{id}?offset=…` ajoute un morceau, dans l'ordre ;
 //   3. au dernier morceau, le fichier rejoint la liste (réponse 201).
 // Un envoi en cours survit à un redémarrage de dashu ; abandonné, il est
-// effacé au bout de 24 heures (`cleanup_stale`).
+// effacé au bout de 24 heures (`cleanup_stale`). Terminé, il laisse aussi
+// longtemps le numéro du fichier (`uploads_finis`) : la réponse 201 a pu se
+// perdre, et la même fin redemandée rend le même fichier.
 
 /// Taille maximale d'un morceau, côté serveur. Le navigateur envoie des
 /// morceaux de 50 Mo, sous la limite de Cloudflare (100 Mo par requête).
@@ -1099,6 +1101,10 @@ const STALE_UPLOAD_SECONDS: i64 = 24 * 3600;
 pub const RECEIVED_HEADER: &str = "x-upload-received";
 /// En-tête de la réponse au dernier morceau : l'identifiant du fichier.
 pub const FILE_ID_HEADER: &str = "x-file-id";
+
+/// Fin redemandée d'un envoi dont le fichier n'est plus là.
+pub(crate) const GONE: &str =
+    "Ce fichier a déjà été reçu ; il est supprimé, ou son espace ne t'est plus accessible.";
 
 /// Envois dont un morceau est en train d'arriver : un seul à la fois par
 /// envoi, sinon deux morceaux pourraient s'écrire au même endroit.
@@ -1291,6 +1297,12 @@ pub async fn upload_chunk(
                 "Fichier reçu",
             )
                 .into_response(),
+            Received::Gone => (
+                StatusCode::GONE,
+                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                format!(r#"<p class="frag-error" role="alert">{GONE}</p>"#),
+            )
+                .into_response(),
         },
     )
 }
@@ -1301,8 +1313,33 @@ pub(crate) enum Received {
     OutOfOrder(u64),
     /// Morceau écrit ; octets reçus jusqu'ici.
     Partial(u64),
-    /// Dernier morceau : le fichier est rangé, avec cet identifiant.
+    /// Dernier morceau : le fichier est rangé, avec cet identifiant. Aussi pour
+    /// une fin redemandée dans les 24 heures.
     Done(i64),
+    /// Fin redemandée, mais le fichier est supprimé ou n'est plus accessible :
+    /// rien n'est recréé.
+    Gone,
+}
+
+/// Le fichier d'un envoi de ce compte déjà terminé ; 404 si l'envoi est inconnu,
+/// à un autre, ou fini depuis plus de 24 heures.
+async fn deja_fini(db: &SqlitePool, user: i64, id: &str) -> AppResult<Received> {
+    let fichier: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT f.id FROM uploads_finis e
+           LEFT JOIN files f ON f.id = e.file_id
+                AND f.space_id IN (SELECT space_id FROM space_access WHERE user_id = e.user_id)
+          WHERE e.id = ? AND e.user_id = ? AND e.fini_le >= ?",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(time::now() - STALE_UPLOAD_SECONDS)
+    .fetch_optional(db)
+    .await?;
+    match fichier {
+        None => Err(AppError::NotFound),
+        Some(None) => Ok(Received::Gone),
+        Some(Some(file_id)) => Ok(Received::Done(file_id)),
+    }
 }
 
 /// Abandonne un envoi ouvert du compte : la ligne et le fichier partiel
@@ -1342,18 +1379,22 @@ pub(crate) async fn receive(
         return Err(AppError::NotFound);
     }
     let Some(_busy) = BusyGuard::take(&state.uploads_busy, id) else {
-        return Err(AppError::BadRequest(
+        // 503 et non 400 : la première demande finit peut-être de ranger le
+        // fichier. Réessayer rendra le bon état, renvoyer tout ferait un double.
+        return Err(AppError::Unavailable(
             "Un morceau de ce fichier est déjà en cours d'envoi : attends quelques secondes et réessaie.".into(),
         ));
     };
-    let upload = sqlx::query!(
+    let Some(upload) = sqlx::query!(
         "SELECT space_id, folder_id, name, size, received, for_tools FROM uploads WHERE id = ? AND user_id = ?",
         id,
         user
     )
     .fetch_optional(&state.db)
     .await?
-    .ok_or(AppError::NotFound)?;
+    else {
+        return deja_fini(&state.db, user, id).await;
+    };
     let (size, received) = (upload.size as u64, upload.received as u64);
     if offset != received {
         return Ok(Received::OutOfOrder(received));
@@ -1533,6 +1574,15 @@ async fn finish(
         sqlx::query!("DELETE FROM uploads WHERE id = ?", id)
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "INSERT INTO uploads_finis (id, user_id, file_id, fini_le) VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(file_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await.map(|()| Ok(file_id))
     }
     .await;
@@ -1664,6 +1714,10 @@ pub async fn cleanup_stale(db: &SqlitePool, config: &FilesConfig) -> anyhow::Res
 
     let limit = now - STALE_UPLOAD_SECONDS;
     sqlx::query!("DELETE FROM uploads WHERE updated_at < ?", limit)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM uploads_finis WHERE fini_le < ?")
+        .bind(limit)
         .execute(db)
         .await?;
     let live: HashSet<String> = sqlx::query_scalar!(r#"SELECT id AS "id!" FROM uploads"#)

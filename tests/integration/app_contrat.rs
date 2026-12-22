@@ -395,7 +395,13 @@ async fn moi_dit_qui_est_connecte() {
     // Les modules éteints par défaut sont coupés tant que le compte ne les a pas activés.
     assert_eq!(
         moi["modules_coupes"],
-        json!(["journal", "candidatures", "minuteur", "revisions"])
+        json!([
+            "journal",
+            "candidatures",
+            "minuteur",
+            "revisions",
+            "tableaux"
+        ])
     );
     assert_eq!(moi["version_min"], "1.0");
 
@@ -417,7 +423,7 @@ async fn moi_dit_qui_est_connecte() {
     assert_eq!(moi["nom"], "Alice Martin");
     assert_eq!(
         moi["modules_coupes"],
-        json!(["candidatures", "minuteur", "revisions"]),
+        json!(["candidatures", "minuteur", "revisions", "tableaux"]),
         "journal activé : plus coupé"
     );
 
@@ -1084,7 +1090,7 @@ async fn semer(app: &TestApp) -> (String, String) {
 
     // Révisions : une fiche déjà vue, une neuve ; Minuteur : une séance en cours.
     let mut c = app.logged_in(ALICE).await;
-    for id in ["revisions", "minuteur"] {
+    for id in ["revisions", "minuteur", "tableaux"] {
         c.post(&format!("/settings/modules/{id}"), &[("actif", "1")])
             .await;
     }
@@ -1121,6 +1127,12 @@ async fn semer(app: &TestApp) -> (String, String) {
         assert_eq!(status, attendu, "{chemin} : {recu}");
     }
 
+    let espace = app.space_id(ALICE, "ecole").await;
+    let id = app.user_id(ALICE).await;
+    dashu::tableaux::creer(&app.state.db, id, espace, "Plan du réseau")
+        .await
+        .unwrap();
+
     (jour(-10), jour(30))
 }
 
@@ -1128,6 +1140,7 @@ async fn semer(app: &TestApp) -> (String, String) {
 async fn les_json_d_essai_ont_la_forme_des_reponses_du_serveur() {
     let app = TestApp::new().await;
     let (du, au) = semer(&app).await;
+    let (accès, _) = crate::app_connexion::telephone(&app, ALICE).await;
     let dossier = dossier_essai();
     let index = lire_json(&dossier.join("index.json"));
     let routes = index["routes"].as_object().expect("routes");
@@ -1161,8 +1174,14 @@ async fn les_json_d_essai_ont_la_forme_des_reponses_du_serveur() {
         } else {
             query.to_string()
         };
-        let url = format!("/api/v1{chemin}?{query}");
-        let (status, réponse) = app.api(Method::GET, &url, None, T).await;
+        // Les tableaux n'existent que pour l'app.
+        let (racine, jeton) = if chemin == "/tableaux" {
+            ("/api/app/v1", Some(accès.as_str()))
+        } else {
+            ("/api/v1", T)
+        };
+        let url = format!("{racine}{chemin}?{query}");
+        let (status, réponse) = app.api(Method::GET, &url, None, jeton).await;
         assert_eq!(status, StatusCode::OK, "{clé} : {réponse}");
         let essai = lire_json(&dossier.join(fichier.as_str().unwrap()));
         assert!(
@@ -1176,4 +1195,314 @@ async fn les_json_d_essai_ont_la_forme_des_reponses_du_serveur() {
         "l'essai et le serveur ont dérivé :\n{}",
         dérives.join("\n")
     );
+}
+
+// ---------------------------------------------------------------------
+// POST /tasks : la clé d'envoi
+// ---------------------------------------------------------------------
+
+async fn combien_de_taches(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM tasks")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn la_meme_cle_ne_cree_qu_une_tache() {
+    let app = TestApp::new().await;
+    let cle = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let corps = |titre: &str| json!({ "title": titre, "space": "perso", "key": cle });
+    let (_, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
+    assert_eq!(moi["task_keys"], true);
+    assert_eq!(moi["note_keys"], true);
+
+    // Un corps refusé ne retient pas la clé ; une clé mal formée est refusée.
+    let envoyer = async |corps: Value| app.api(Method::POST, "/api/v1/tasks", Some(corps), T).await;
+    assert_eq!(envoyer(corps(" ")).await.0, StatusCode::BAD_REQUEST);
+    for mauvaise in ["court", "avec espace", &"a".repeat(65)] {
+        let corps = json!({ "title": "x", "space": "perso", "key": mauvaise });
+        assert_eq!(envoyer(corps).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(combien_de_taches(&app).await, 0);
+
+    let premiere = creer_tache(&app, corps("Première")).await;
+    // La première gagne, même contre un autre texte ou un corps invalide.
+    for titre in ["Première", "Autre", " "] {
+        let rejouee = creer_tache(&app, corps(titre)).await;
+        assert_eq!(rejouee, premiere);
+    }
+    assert_eq!(combien_de_taches(&app).await, 1);
+
+    // La clé est propre au compte.
+    let bob = jeton(&app, BOB).await;
+    let (statut, a_bob) = app
+        .api(
+            Method::POST,
+            "/api/v1/tasks",
+            Some(corps("De Bob")),
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::CREATED, "{a_bob}");
+    assert_eq!(a_bob["title"], "De Bob");
+    // Sans clé, deux envois font deux tâches.
+    for _ in 0..2 {
+        creer_tache(&app, json!({ "title": "Sans clé", "space": "perso" })).await;
+    }
+    assert_eq!(combien_de_taches(&app).await, 4);
+}
+
+#[tokio::test]
+async fn deux_envois_simultanes_de_la_meme_cle_rendent_la_meme_tache() {
+    let app = TestApp::new().await;
+    let corps = json!({ "title": "Une fois", "space": "perso", "key": "simultanee" });
+    let (a, b) = tokio::join!(
+        creer_tache(&app, corps.clone()),
+        creer_tache(&app, corps.clone())
+    );
+    assert_eq!(a["id"], b["id"]);
+    assert_eq!(combien_de_taches(&app).await, 1);
+}
+
+#[tokio::test]
+async fn un_envoi_en_retard_ne_recree_pas_une_tache_partie() {
+    let app = TestApp::new().await;
+    let rejouer = async |corps: &Value| {
+        app.api(Method::POST, "/api/v1/tasks", Some(corps.clone()), T)
+            .await
+    };
+    // Supprimée entre-temps.
+    let corps = json!({ "title": "À jeter", "space": "perso", "key": "supprimee" });
+    let id = creer_tache(&app, corps.clone()).await["id"].clone();
+    app.api(Method::DELETE, &format!("/api/v1/tasks/{id}"), None, T)
+        .await;
+    let (statut, refus) = rejouer(&corps).await;
+    assert_eq!(statut, StatusCode::GONE, "{refus}");
+    assert!(refus["error"].as_str().unwrap().contains("déjà été créée"));
+    assert_eq!(combien_de_taches(&app).await, 0);
+
+    // Espace de Bob, quitté entre-temps : la tâche y reste, Alice ne la lit plus.
+    app.logged_in(BOB).await;
+    let espace = app.share_space(BOB, "ecole", ALICE).await;
+    let corps = json!({ "title": "Commune", "space": espace, "key": "espace-quitte" });
+    creer_tache(&app, corps.clone()).await;
+    sqlx::query("DELETE FROM space_members")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (statut, refus) = rejouer(&corps).await;
+    assert_eq!(statut, StatusCode::GONE, "{refus}");
+    assert_eq!(combien_de_taches(&app).await, 1);
+
+    // Espace mis à la corbeille.
+    let corps = json!({ "title": "Avec l'espace", "space": "perso", "key": "corbeille" });
+    creer_tache(&app, corps.clone()).await;
+    sqlx::query(
+        "UPDATE spaces SET deleted_at = 1
+          WHERE slug = 'perso' AND user_id = (SELECT id FROM users WHERE email = ?)",
+    )
+    .bind(ALICE)
+    .execute(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(rejouer(&corps).await.0, StatusCode::GONE);
+    assert_eq!(combien_de_taches(&app).await, 2);
+}
+
+/// La clé d'envoi d'une note : mêmes règles que celle d'une tâche, à part.
+#[tokio::test]
+async fn la_meme_cle_ne_cree_qu_une_note() {
+    let app = TestApp::new().await;
+    let cle = "7d444840-9dc0-11d1-b245-5ffdce74fad2";
+    let corps =
+        |titre: &str| json!({ "title": titre, "body_md": "Texte", "space": "perso", "key": cle });
+    let envoyer = async |corps: Value| app.api(Method::POST, "/api/v1/notes", Some(corps), T).await;
+    // Une tâche a déjà pris la même clé : les deux ne se gênent pas.
+    creer_tache(
+        &app,
+        json!({ "title": "Tâche", "space": "perso", "key": cle }),
+    )
+    .await;
+    // Un corps refusé ne retient pas la clé.
+    let vide = json!({ "title": "", "body_md": " ", "space": "perso", "key": cle });
+    assert_eq!(envoyer(vide.clone()).await.0, StatusCode::BAD_REQUEST);
+    let court = json!({ "title": "x", "space": "perso", "key": "court" });
+    assert_eq!(envoyer(court).await.0, StatusCode::BAD_REQUEST);
+
+    let (statut, premiere) = envoyer(corps("Première")).await;
+    assert_eq!(statut, StatusCode::CREATED, "{premiere}");
+    assert_eq!(premiere["title"], "Première");
+    for rejoue in [corps("Première"), corps("Autre"), vide] {
+        let (statut, note) = envoyer(rejoue).await;
+        assert_eq!(statut, StatusCode::CREATED, "{note}");
+        assert_eq!(note, premiere);
+    }
+    let combien = async || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM notes")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    let avant = combien().await;
+
+    // À la corbeille, puis effacée pour de bon : 410, et rien de recréé.
+    let chemin = format!("/api/v1/notes/{}", premiere["id"]);
+    app.api(Method::DELETE, &chemin, None, T).await;
+    let (statut, refus) = envoyer(corps("Première")).await;
+    assert_eq!(statut, StatusCode::GONE, "{refus}");
+    assert!(refus["error"].as_str().unwrap().contains("Cette note"));
+    sqlx::query("DELETE FROM notes WHERE id = ?")
+        .bind(premiere["id"].as_i64())
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(envoyer(corps("Première")).await.0, StatusCode::GONE);
+    assert_eq!(combien().await, avant - 1);
+
+    // La clé est propre au compte.
+    let bob = jeton(&app, BOB).await;
+    let (statut, a_bob) = app
+        .api(
+            Method::POST,
+            "/api/v1/notes",
+            Some(corps("De Bob")),
+            Some(&bob),
+        )
+        .await;
+    assert_eq!(statut, StatusCode::CREATED, "{a_bob}");
+    assert_eq!(a_bob["title"], "De Bob");
+}
+
+// ---------------------------------------------------------------------
+// La fin d'un envoi, redemandée
+// ---------------------------------------------------------------------
+
+/// Ouvre un envoi de `taille` octets ; rend son adresse.
+async fn ouvrir_envoi(app: &TestApp, taille: usize) -> String {
+    let corps = json!({ "name": "cours.txt", "size": taille, "space": "ecole" });
+    let (statut, envoi) = app
+        .api(Method::POST, "/api/v1/files/uploads", Some(corps), T)
+        .await;
+    assert_eq!(statut, StatusCode::CREATED, "{envoi}");
+    format!(
+        "/api/v1/files/uploads/{}",
+        envoi["upload"].as_str().unwrap()
+    )
+}
+
+async fn morceau(
+    app: &TestApp,
+    envoi: &str,
+    offset: usize,
+    octets: &[u8],
+    jeton: Option<&str>,
+) -> (StatusCode, Value) {
+    let (statut, _, corps) = app
+        .api_bytes(
+            Method::PUT,
+            &format!("{envoi}?offset={offset}"),
+            Some(octets.to_vec()),
+            jeton,
+        )
+        .await;
+    (statut, serde_json::from_slice(&corps).unwrap_or_default())
+}
+
+async fn combien_de_fichiers(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM files")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn la_fin_d_un_envoi_redemandee_rend_le_meme_fichier() {
+    let app = TestApp::new().await;
+    let envoi = ouvrir_envoi(&app, 6).await;
+    // Un corps vide avant la fin ne perd rien.
+    let (statut, recu) = morceau(&app, &envoi, 0, b"", T).await;
+    assert_eq!((statut, &recu["received"]), (StatusCode::OK, &json!(0)));
+    assert_eq!(morceau(&app, &envoi, 0, b"abc", T).await.0, StatusCode::OK);
+    let (statut, fichier) = morceau(&app, &envoi, 3, b"def", T).await;
+    assert_eq!(statut, StatusCode::CREATED, "{fichier}");
+    // La réponse s'est perdue : même demande, puis avec un corps vide.
+    for octets in [&b"def"[..], b""] {
+        let (statut, encore) = morceau(&app, &envoi, 3, octets, T).await;
+        assert_eq!(statut, StatusCode::CREATED, "{encore}");
+        assert_eq!(encore["id"], fichier["id"]);
+    }
+    assert_eq!(combien_de_fichiers(&app).await, 1);
+
+    // Un autre compte : comme un envoi inconnu.
+    let bob = jeton(&app, BOB).await;
+    let (statut, _) = morceau(&app, &envoi, 3, b"def", Some(&bob)).await;
+    assert_eq!(statut, StatusCode::NOT_FOUND);
+
+    // Fichier à la corbeille, puis effacé : 410, et rien de recréé.
+    let chemin = format!("/api/v1/files/{}", fichier["id"]);
+    app.api(Method::DELETE, &chemin, None, T).await;
+    let (statut, refus) = morceau(&app, &envoi, 3, b"def", T).await;
+    assert_eq!(statut, StatusCode::GONE, "{refus}");
+    assert!(refus["error"].as_str().unwrap().contains("déjà été reçu"));
+    sqlx::query("DELETE FROM files")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let (statut, _) = morceau(&app, &envoi, 3, b"def", T).await;
+    assert_eq!(statut, StatusCode::GONE);
+    assert_eq!(combien_de_fichiers(&app).await, 0);
+}
+
+#[tokio::test]
+async fn deux_fins_simultanees_ne_font_qu_un_fichier() {
+    let app = TestApp::new().await;
+    let envoi = ouvrir_envoi(&app, 3).await;
+    let (a, b) = tokio::join!(
+        morceau(&app, &envoi, 0, b"abc", T),
+        morceau(&app, &envoi, 0, b"abc", T)
+    );
+    // L'une range le fichier ; l'autre le retrouve, ou doit réessayer.
+    for (statut, recu) in [&a, &b] {
+        assert!(
+            [StatusCode::CREATED, StatusCode::SERVICE_UNAVAILABLE].contains(statut),
+            "{statut} {recu}"
+        );
+    }
+    let (statut, fichier) = morceau(&app, &envoi, 0, b"abc", T).await;
+    assert_eq!(statut, StatusCode::CREATED, "{fichier}");
+    for (statut, recu) in [a, b] {
+        if statut == StatusCode::CREATED {
+            assert_eq!(recu["id"], fichier["id"]);
+        }
+    }
+    assert_eq!(combien_de_fichiers(&app).await, 1);
+}
+
+#[tokio::test]
+async fn un_envoi_fini_s_oublie_apres_24_heures() {
+    let app = TestApp::new().await;
+    let envoi = ouvrir_envoi(&app, 3).await;
+    morceau(&app, &envoi, 0, b"abc", T).await;
+    let vieillir = async |secondes: i64| {
+        sqlx::query("UPDATE uploads_finis SET fini_le = ?")
+            .bind(time::now() - secondes)
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        let files = app.state.config.files.as_ref().unwrap();
+        dashu::files::cleanup_stale(&app.state.db, files)
+            .await
+            .unwrap();
+        morceau(&app, &envoi, 0, b"abc", T).await.0
+    };
+    assert_eq!(vieillir(23 * 3600).await, StatusCode::CREATED);
+    assert_eq!(vieillir(25 * 3600).await, StatusCode::NOT_FOUND);
+    let restent: i64 = sqlx::query_scalar("SELECT count(*) FROM uploads_finis")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(restent, 0);
+    // Le fichier, lui, reste.
+    assert_eq!(combien_de_fichiers(&app).await, 1);
 }

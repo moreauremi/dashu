@@ -811,13 +811,35 @@ pub async fn hits(ctx: &Ctx, state: &AppState, q: &str) -> AppResult<Vec<Hit>> {
         });
     }
 
+    let words: Vec<String> = fold(q).split_whitespace().map(str::to_string).collect();
+    // Tableaux, par leur titre : chiffré, donc déchiffré ici, sans index.
+    if !ctx.tools.is_cut("tableaux") {
+        for t in crate::tableaux::liste(&state.db, ctx.user.id, None)
+            .await?
+            .into_iter()
+            .filter(|t| {
+                let titre = fold(&t.titre);
+                words.iter().all(|w| titre.contains(w.as_str()))
+            })
+            .take(4)
+        {
+            let (slug, name) = space_of(t.space_id);
+            out.push(Hit {
+                v: t.titre,
+                help: format!("Tableau · {name}"),
+                sub: String::new(),
+                href: format!("/tableaux/{}", t.id),
+                slug,
+            });
+        }
+    }
+
     // Fichiers : chaque mot tapé doit se trouver dans le nom, accents et
     // majuscules ignorés. Les fichiers de l'onglet Outils (pas encore rangés)
     // n'y sont pas.
     if files_cut {
         return Ok(out);
     }
-    let words: Vec<String> = fold(q).split_whitespace().map(str::to_string).collect();
     let files = sqlx::query!(
         r#"SELECT id AS "id!", name, space_id FROM files
            WHERE space_id IN (SELECT space_id FROM space_access WHERE user_id = ?) AND expires_at IS NULL

@@ -59,12 +59,16 @@
         <li>Comptes concernés à la publication : {{ s.comptes }}</li>
         <li>Prévenus par affichage dans Survol : {{ s.affichages }}</li>
         <li>Prévenus par courriel : {{ s.courriels }}</li>
+        {% if s.perimee %}
+        <li>Dates par compte effacées, 12 mois après la date d'effet ou la fin de l'affichage</li>
+        {% else %}
         <li>« J'ai compris », parmi les comptes actuels : {{ s.lues }}</li>
         {% if s.refuses > 0 %}<li>Adresses refusées par le relais : {{ s.refuses }}</li>{% endif %}
         {% if s.incertains > 0 %}<li>Courriels en cours, ou coupés par un arrêt du serveur (jamais renvoyés) : {{ s.incertains }}</li>{% endif %}
         <li>Courriels à envoyer : {{ s.restants }}</li>
+        {% endif %}
       </ul>
-      {% if s.restants > 0 %}
+      {% if s.restants > 0 && !s.perimee %}
       {% if let Some(pourquoi) = blocage %}
       <p class="hint">{{ pourquoi }}</p>
       {% else %}

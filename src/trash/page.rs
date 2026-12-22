@@ -53,6 +53,7 @@ impl Entry {
             Kind::File => "file",
             Kind::Folder => "folder",
             Kind::Space => "archive",
+            Kind::Tableau => "whiteboard",
         }
     }
 
@@ -62,6 +63,7 @@ impl Entry {
             Kind::File => "Fichier",
             Kind::Folder => "Dossier",
             Kind::Space => "Espace",
+            Kind::Tableau => "Tableau",
         }
     }
 }
@@ -156,6 +158,33 @@ pub async fn entries(db: &SqlitePool, user: i64) -> AppResult<Vec<Entry>> {
             deleted_at: row.deleted_at,
             contents,
         });
+    }
+    if !cut.contains(&"tableaux") {
+        for t in crate::tableaux::jetes(db, user).await? {
+            let who = match (t.deleted_by, t.first_name) {
+                (Some(by), _) if by == user => "toi".to_string(),
+                (Some(by), Some(first)) => {
+                    nom_du_compte(db, by, &first, t.last_name.as_deref().unwrap_or("")).await?
+                }
+                _ => "un compte supprimé".to_string(),
+            };
+            out.push(Entry {
+                kind: Kind::Tableau,
+                id: t.id,
+                name: t.titre,
+                space_id: t.space_id,
+                origin: t.origin,
+                origin_color: t.color,
+                folder_id: None,
+                by: t.deleted_by,
+                who,
+                via: t.deleted_via.unwrap_or_else(|| super::VIA_SITE.to_string()),
+                deleted_at: t.deleted_at,
+                contents: String::new(),
+            });
+        }
+        // Le tri est stable : à la même seconde, l'ordre de la requête reste.
+        out.sort_by_key(|e| std::cmp::Reverse(e.deleted_at));
     }
     Ok(out)
 }
@@ -291,15 +320,19 @@ pub async fn show(ctx: Ctx, state: &AppState, kind: Option<&str>) -> AppResult<R
         },
         active: key == kind,
     };
+    let mut filters = vec![
+        filter(None, "Tout"),
+        filter(Some(Kind::Note), "Notes"),
+        filter(Some(Kind::File), "Fichiers"),
+        filter(Some(Kind::Folder), "Dossiers"),
+        filter(Some(Kind::Space), "Espaces"),
+    ];
+    if !ctx.tools.is_cut("tableaux") {
+        filters.push(filter(Some(Kind::Tableau), "Tableaux"));
+    }
     let page = TrashPage {
         rows,
-        filters: vec![
-            filter(None, "Tout"),
-            filter(Some(Kind::Note), "Notes"),
-            filter(Some(Kind::File), "Fichiers"),
-            filter(Some(Kind::Folder), "Dossiers"),
-            filter(Some(Kind::Space), "Espaces"),
-        ],
+        filters,
         here: match kind {
             Some(k) => format!("{PLACE}&type={}", k.key()),
             None => PLACE.to_string(),
@@ -382,6 +415,7 @@ pub async fn restore(
                 Kind::File => format!("/files/{id}"),
                 Kind::Folder => crate::folders::view_url(&slug, Some(id)),
                 Kind::Space => crate::spaces::url::prefixed(&slug, "/"),
+                Kind::Tableau => format!("/tableaux/{id}"),
             };
             ctx.flash_link("ok", &text, &open, "Ouvrir").await?;
         }

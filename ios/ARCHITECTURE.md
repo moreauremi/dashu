@@ -109,6 +109,7 @@ Un routeur à part, monté par `nest` sur `/api/app/v1` (les handlers et `module
 | `/files` (liste, stockage, contenu, vignette, aperçu, envoi et abandon d'un envoi, modification, suppression), `/folders`, `/trash` (restaurer un `espace` : refusé) | liens de partage, conversions, `/jobs`, sources d'agenda |
 | `GET /spaces`, `GET` et `PATCH /spaces/{slug}` (couleur, nom, icône de ses propres espaces), `GET …/dashboard`, `GET …/tools` | créer, archiver, quitter ou supprimer un espace ; membres ; invitations |
 | `/revisions`, `/candidatures`, `/minuteur` : 404 tant que le compte ne les a pas allumés ; `PUT /settings/modules/{id}` | import et export CSV des fiches ; fichiers, relance et entretien d'une candidature ; Mémoire et 1Life, même par l'interrupteur |
+| `/tableaux` et `/tableaux/{id}/editeur` (§ 3.6) : 404 tant que le compte n'a pas allumé le module. **Dans l'app seulement** : ni `/api/v1`, ni `/mcp` | import et export d'un tableau, déplacement vers un autre espace |
 | `/settings`, `/settings/avatar`, `/moi`, `/notes/{id}/editeur` | jetons, connexions, export complet, instance |
 | `/compte…`, `/appareils` (§ 2.5) | premier mot de passe d'un compte qui n'en a pas, adresse e-mail |
 | `/reports`, `/blocks` (§ 6.1), `/annonces` | décider d'un signalement, publier une annonce |
@@ -208,6 +209,36 @@ Cadre principal et origine vérifiés ; types et tailles bornés (1 Mio) ; messa
 - Coupure : `live.js` garde les étapes et reconnecte (1 à 15 s). L'app affiche « hors ligne » et range chaque `brouillon` dans un fichier.
 - Arrière-plan : `terminer()` sous `beginBackgroundTask`. Processus web tué ou 401 : § 3.2, point 8.
 - Au retour, un brouillon non confirmé part par `PATCH` avec sa `revision`. Sur 409, l'app crée une note « Titre (copie de l'iPhone) ». **Rien n'est écrasé ni perdu en silence.**
+
+### 3.6 Un tableau, dans la même zone web
+Même modèle que la note, à la lettre : § 3.2 vaut mot pour mot, avec `POST /tableaux/{id}/editeur` et `GET /app/tableaux/{id}`. La session garde **une seule cible**, une note **ou** un tableau (`appli::editeur::Cible`). Celle d'un tableau n'ouvre que `GET /app/tableaux/{id}`, `GET /tableaux/{id}/live` et `GET /tableaux/{id}/export` (ce que lit la page en lecture seule), et rien d'une note ni d'un fichier. Le direct relit à chaque envoi et toutes les 30 s la session, l'autorisation, l'espace, le module et l'essai.
+
+**Deux différences avec la note** :
+- **Lecture seule** : l'app n'a pas de lecture native d'un dessin. `POST …/editeur` reste donc permis, la page s'affiche sans outils et n'ouvre pas le direct, qui répond 403.
+- **Coupure** : on continue de dessiner. Ce qui n'est pas enregistré est gardé par la page, en mémoire, et repart au retour. Il survit à un nouveau `load(_:)` **dans la même `WKWebView`** (billet neuf, processus web tué), par le stockage local de son `WKWebsiteDataStore` non persistant : à vérifier sur un iPhone. Fermer la vue le perd : si `terminer()` rend faux, l'app prévient avant de fermer.
+
+**La vue web** : une `WKWebView` neuve par tableau, avec son propre `WKWebsiteDataStore.nonPersistent()`, jamais partagé avec une note ou un autre tableau. L'app la garde pour un billet neuf, et la **détruit, stockage compris**, à la fermeture du tableau, à la déconnexion et au changement de compte : aucun trait d'un compte ne reste pour le suivant. À `partie`, la page efface elle-même ce qu'elle gardait ; elle ne le garde que pour `session`.
+
+**Liens touchés** : les mêmes refus que pour une note (`LienNote.swift`). Une adresse de Survol qui commence par `/app/` ou `/oauth/` ne s'ouvre jamais, sous aucune écriture ; `http(s)` seulement, dans Safari, après un geste. Le tableau est écrit par d'autres : l'app refait ce contrôle, sans se fier à la page.
+
+La page n'a ni titre, ni retour, ni bouton. Même `tableau.js` que le site, plus `frontend/tableau/pont.js`. CSP de la page d'une note. Marges : `env(safe-area-inset-*)`, lues par Excalidraw ; l'app n'ajoute pas de `contentInset`.
+
+**Le pont (version 1)**
+
+| Sens | Message |
+|---|---|
+| page → app, `messageHandlers.survol` | `{type:"pret",version:1,schema:1}`, une fois le tableau affiché |
+| | `{type:"etat",valeur,fige}` : `enregistre`, `en_cours`, `hors_ligne`, `partie`, `complet` (la page réessaie seule), `session` (prendre un billet neuf), `lecture_seule`. `fige` : on ne peut pas dessiner. Peut arriver sans `pret` si l'ouverture échoue |
+| | `{type:"titre",titre}` à l'ouverture et à chaque changement, d'où qu'il vienne |
+| | `{type:"pairs",liste:[{nom,initiales,couleur}]}` |
+| | `{type:"selection",texte}` : celui des objets choisis, vide sinon ; pendant la frappe, 300 ms après la dernière lettre. Pour « Créer une tâche », par `POST /tasks` |
+| | `{type:"clavier",ouvert}` : on écrit dans un texte |
+| | `{type:"lien",url}` : lien touché, `http` ou `https` seulement ; l'app le contrôle comme celui d'une note, puis l'ouvre dans Safari |
+| | `{type:"message",texte}` : à montrer en bref (objet refusé, tableau plein) |
+| app → page, `callAsyncJavaScript` | `survolTableau.postit()` → booléen, faux si `fige` |
+| | `survolTableau.enregistrer()`, `.terminer()` → promesse d'un booléen, vrai si tout est au serveur, 8 s au plus. `terminer` ferme aussi le clavier |
+
+Mêmes gardes que pour la note : cadre principal, origine, 1 Mio au plus, type inconnu ignoré. La page n'a pas le menu d'Excalidraw : une zone web ne télécharge pas ses images.
 
 ## 4. Les données dans l'app
 - **Modèles** : `struct` `Codable, Sendable`, mêmes noms de champs que l'API. `Jour` et `Heure` sont des types à part, calculés à Paris : jamais une `Date` pour une échéance.
@@ -329,7 +360,7 @@ Les quatre premières sont à la racine du site, les autres sous `/api/app/v1`.
 | `POST /app/revoquer` | `{jeton}` → toujours 200 | S1 |
 | `GET /app/notes/{id}` | en-tête `X-Survol-Billet`, puis cookie → 200, la page, sans redirection (contenu : N ; billet et session : S1) ; 401, 403 : ordre au § 3.2, point 3 | S1, N |
 | `POST /notes/{id}/editeur` | → `{url, billet, expire_dans: 60}` ; 403 en lecture seule | S1 |
-| `GET /moi` | → `{id, email, nom, ecole: string?, lecture_seule, message: string?, modules_coupes: [string], version_min}` | S2 |
+| `GET /moi` | → `{id, email, nom, a_mot_de_passe, ecole: string?, lecture_seule, message: string?, modules_coupes: [string], version_min, task_keys, note_keys}` | S2 |
 | `POST /tasks/{id}/items`, `PATCH` et `DELETE …/items/{item}` | `{title}`, `{title?, done?}` → la tâche entière ; 50 au plus | S2 |
 | `PATCH /tasks/{id}` | `due_date: null` retire le jour et l'heure ; `TaskOut` gagne `done_at` | S2 |
 | `PATCH /notes/{id}` | `revision` facultative : 409 si dépassée ; `NoteOut` gagne `revision`, `folder` | S2 |
@@ -342,6 +373,33 @@ Les quatre premières sont à la racine du site, les autres sous `/api/app/v1`.
 | `POST /revisions/cards/{id}/answer` | `{known, seen_at}` → `{recorded}` ; faux si la fiche a déjà eu une réponse depuis ce `seen_at` : renvoyer est sans effet. Une réponse compte le jour où elle arrive | modules |
 | `GET /minuteur`, `POST …/start`, `pause`, `resume`, `stop`, `extend?minutes`, `done` | → `{now, session: null ou {id, phase: work, paused ou break, title, task_id, space_id, duration_s, break_s, remaining_s, elapsed_s, phase_s, ends_at}}` ; `start` : `{task_id?, space?, minutes?, break_minutes?}`, 409 si une séance court ; `GET …/week?date` : le bilan | modules |
 | `GET` et `POST /candidatures`, `GET`, `PATCH`, `DELETE …/{id}` | comme `/api/v1` ; pas encore d'écran | modules |
+| `GET /tableaux?space` et `POST /tableaux` | → `{id, title, space, updated_at}`, le dernier modifié d'abord ; corps `{title?, space}`, `title` rendu jamais vide (« Sans titre ») ; 400 au-delà de 50 par espace ou 200 en tout, corbeille comprise | modules |
+| `PATCH` et `DELETE /tableaux/{id}` | `{title}` → le tableau ; 204, dans la corbeille : `kind: "tableau"` dans `GET /trash`, `POST /trash/tableau/{id}/restore` | modules |
+| `POST /tableaux/{id}/editeur` | → `{url, billet, expire_dans: 60}`, permis en lecture seule (§ 3.6) | modules |
+| `GET /app/tableaux/{id}` | à la racine du site, comme `/app/notes/{id}` | modules |
+
+#### Renvoyer une tâche sans la créer deux fois
+`POST /tasks` accepte `key`, facultatif : 8 à 64 lettres sans accent, chiffres ou tirets (un UUID convient). Une clé par tâche, tirée avant le premier essai et gardée jusqu'à une réponse.
+
+- **`GET /moi` rend `task_keys: true`** quand le serveur connaît `key`. Absent, le lire comme faux : un serveur plus ancien ignore la clé et créerait un doublon.
+- **201** : la tâche. Même clé rejouée : la tâche du premier envoi, telle qu'elle est maintenant ; le corps du second envoi est ignoré, même différent ou invalide.
+- **410** : la tâche a été créée, puis supprimée, ou son espace n'est plus accessible (quitté, à la corbeille). Rien n'est recréé : retirer l'envoi de la file, ne pas réessayer.
+- **400** : clé mal formée, ou corps refusé. Après un refus du corps, la clé reste libre : corriger et renvoyer avec la même.
+- 401, 403, 429, 5xx ou coupure : comme ailleurs, garder l'envoi et sa clé.
+- La clé est propre au compte, et gardée tant que le compte existe : un envoi très en retard reste sans danger.
+
+**Une note, de même** : `POST /notes` accepte `key`, avec les mêmes règles et les mêmes codes ; `GET /moi` rend alors `note_keys: true`. Une note à la corbeille compte comme supprimée : 410, et elle revient avec son texte si on la restaure. Les tags se posent juste après la note : si la coupure tombe entre les deux, la note rejouée revient sans eux.
+
+#### Redemander la fin d'un envoi de fichier
+Si la réponse au dernier morceau se perd, **renvoyer le même `PUT /files/uploads/{upload}?offset=…`**, jamais ouvrir un nouvel envoi. Le corps peut alors être vide : le serveur sait que l'envoi est fini.
+
+- **201** et le fichier : la fin a bien eu lieu, une seule fois. Vrai pendant 24 heures.
+- **200** ou **409** `{received}` : l'envoi n'était pas fini, reprendre à `received`.
+- **503** : une demande sur ce même envoi est encore en cours (le serveur range peut-être le fichier). Attendre quelques secondes et refaire le même `PUT`.
+- **410** : le fichier a été reçu, puis supprimé, ou son espace n'est plus accessible. Rien n'est recréé : retirer l'envoi de la file.
+- **404** : envoi inconnu, abandonné, ou fini depuis plus de 24 heures. Avant de tout renvoyer, regarder si le fichier est déjà dans la liste.
+
+Un corps vide sur un envoi **pas** fini ne perd rien : le serveur rend `received`. `DELETE` sur un envoi fini répond 404 et ne touche pas au fichier.
 
 #### Signaler et bloquer (S4)
 Les mêmes handlers que `/api/v1` (`src/api/signalements.rs`). Tout répond **404 tant que `SIGNALEMENT_ACTIF` est éteint** : l'app cache alors l'entrée (`GET /reports/reasons` suffit pour le savoir). Permis en lecture seule. Un compte suspendu reçoit 401, comme partout.

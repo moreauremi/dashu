@@ -201,9 +201,19 @@ pub(crate) async fn page_note(c: &mut Client, note: i64, billet: Option<&str>) -
 
 /// Une vue web de l'app, ouverte sur cette note.
 pub(crate) async fn editeur(app: &TestApp, acces: &str, note: i64) -> Client {
-    let billet = billet(app, acces, note).await;
+    vue_web(app, acces, "notes", note).await
+}
+
+/// Une vue web de l'app, ouverte sur une note (`notes`) ou un tableau
+/// (`tableaux`).
+pub(crate) async fn vue_web(app: &TestApp, acces: &str, genre: &str, id: i64) -> Client {
+    let chemin = format!("/api/app/v1/{genre}/{id}/editeur");
+    let (statut, corps) = app.api(Method::POST, &chemin, None, Some(acces)).await;
+    assert_eq!(statut, StatusCode::OK, "{corps}");
+    assert_eq!(corps["url"], format!("/app/{genre}/{id}"));
     let mut vue = app.client();
-    let r = page_note(&mut vue, note, Some(&billet)).await;
+    vue.with_header("x-survol-billet", corps["billet"].as_str().unwrap());
+    let r = vue.get(corps["url"].as_str().unwrap()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     vue
 }
@@ -409,6 +419,9 @@ const PORTE: &[(&str, &[Method])] = &[
         "/candidatures/{id}",
         &[Method::GET, Method::PATCH, Method::DELETE],
     ),
+    ("/tableaux", &[Method::GET, Method::POST]),
+    ("/tableaux/{id}", &[Method::PATCH, Method::DELETE]),
+    ("/tableaux/{id}/editeur", &[Method::POST]),
     ("/minuteur", &[Method::GET]),
     ("/minuteur/start", &[Method::POST]),
     ("/minuteur/pause", &[Method::POST]),
@@ -521,7 +534,7 @@ async fn regler_module(app: &TestApp, acces: &str, id: &str, corps: Value) -> (S
 }
 
 async fn allumer_modules(app: &TestApp, acces: &str) {
-    for id in ["revisions", "candidatures", "minuteur"] {
+    for id in ["revisions", "candidatures", "minuteur", "tableaux"] {
         let (statut, recu) = regler_module(app, acces, id, json!({ "enabled": true })).await;
         assert_eq!(statut, StatusCode::OK, "{id} {recu}");
     }
@@ -544,6 +557,7 @@ async fn un_module_s_allume_et_s_eteint_depuis_l_app() {
         ("revisions", "/revisions/decks"),
         ("candidatures", "/candidatures"),
         ("minuteur", "/minuteur"),
+        ("tableaux", "/tableaux"),
     ] {
         let chemin = format!("/api/app/v1{chemin}");
         let contient = |liste: &Value| liste.as_array().unwrap().contains(&json!(id));
@@ -1640,10 +1654,15 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
     )
     .await;
 
+    let tableau =
+        creer("/tableaux", json!({ "title": "Secret", "space": "ecole" })).await["id"].clone();
+
     let mut essayees = 0;
     for (chemin, methodes) in PORTE.iter().filter(|(c, _)| c.contains('{')) {
         let messagerie = chemin.starts_with("/messaging/");
-        let module = chemin.starts_with("/revisions/") || chemin.starts_with("/candidatures/");
+        let module = ["/revisions/", "/candidatures/", "/tableaux/"]
+            .iter()
+            .any(|debut| chemin.starts_with(debut));
         // Un envoi est un numéro tiré au hasard, propre au compte.
         let (a_lui, inconnu) = match chemin.split('/').nth(1).unwrap() {
             "tasks" => (tache.to_string(), "999999"),
@@ -1660,6 +1679,7 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
             "revisions" if chemin.contains("/cards/{id}") => (carte.to_string(), "999999"),
             "revisions" => (paquet.to_string(), "999999"),
             "candidatures" => (candidature.to_string(), "999999"),
+            "tableaux" => (tableau.to_string(), "999999"),
             "annonces" => ("77".to_string(), "999999"),
             "blocks" => (id_b1.to_string(), "999999"),
             "messaging" if chemin.contains("/messages/{id}") => (message.to_string(), "999999"),
@@ -1676,7 +1696,7 @@ async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
                         "up_to": 1, "muted": true, "accept": true, "users": [1], "emoji": "👍" });
                     }
                     if module {
-                        return json!({ "name": "Pris", "question": "Pris", "answer": "Pris",
+                        return json!({ "name": "Pris", "title": "Pris", "question": "Pris", "answer": "Pris",
                             "known": true, "position": "Pris" });
                     }
                     // Le nom d'un fichier, d'un dossier ou d'un espace ; le titre du reste.
@@ -1841,25 +1861,51 @@ async fn t10_la_session_de_l_editeur_n_ouvre_que_sa_note() {
     let app = TestApp::new().await;
     let (acces, _) = telephone(&app, ALICE).await;
     let note = note_in(&app, ALICE, "perso", "Bonjour").await;
-    let ouvertes = [
-        "/app/notes/{id}",
-        "/notes/{id}/live",
-        "/files/{id}/raw",
-        "/files/{id}/thumb",
-        "/files/{id}/preview",
+    // Une session par vue web : d'une note, ou d'un tableau, et de rien d'autre.
+    allumer_modules(&app, &acces).await;
+    let espace = app.space_id(ALICE, "perso").await;
+    let id_alice = app.user_id(ALICE).await;
+    let tableau = dashu::tableaux::creer(&app.state.db, id_alice, espace, "Plan")
+        .await
+        .unwrap();
+    let vues: [(&str, i64, &[&str]); 2] = [
+        (
+            "notes",
+            note,
+            &[
+                "/app/notes/{id}",
+                "/notes/{id}/live",
+                "/files/{id}/raw",
+                "/files/{id}/thumb",
+                "/files/{id}/preview",
+            ],
+        ),
+        (
+            "tableaux",
+            tableau,
+            &[
+                "/app/tableaux/{id}",
+                "/tableaux/{id}/live",
+                "/tableaux/{id}/export",
+            ],
+        ),
     ];
     let client = oauth::register(&app, oauth::CLAUDE_CALLBACK).await;
     let mut site = routes(include_str!("../../src/lib.rs"));
     site.push(("/oauth/authorize".into(), vec![Method::GET, Method::POST]));
     assert!(site.len() > 200, "{}", site.len());
     let avant = app.note_text(note).await;
-    for (chemin, methodes) in site {
-        if ouvertes.contains(&chemin.as_str()) || chemin.contains("{*") {
+    let essais = site
+        .into_iter()
+        .filter(|(chemin, _)| !chemin.contains("{*"))
+        .flat_map(|route| vues.map(|vue| (route.clone(), vue)));
+    for ((chemin, methodes), (genre, id, ouvertes)) in essais {
+        if ouvertes.contains(&chemin.as_str()) {
             continue;
         }
         let adresse = match chemin.as_str() {
             "/oauth/authorize" => oauth::authorize_url(&client, oauth::CLAUDE_CALLBACK, DEFI),
-            _ => remplir(&chemin, &note.to_string()),
+            _ => remplir(&chemin, &id.to_string()),
         };
         for methode in methodes {
             // La même demande, sans aucune session : ce qui est public le reste.
@@ -1868,7 +1914,7 @@ async fn t10_la_session_de_l_editeur_n_ouvre_que_sa_note() {
             anonyme.csrf = Some(champ(&page, "_csrf"));
             // Le jeton CSRF n'est pas dans la page : même un script qui le
             // devinerait n'ouvre rien.
-            let mut vue = editeur(&app, &acces, note).await;
+            let mut vue = vue_web(&app, &acces, genre, id).await;
             vue.csrf = session_de(&app, &vue).get("csrf").await.unwrap();
             assert!(vue.csrf.is_some());
             let mut essais = Vec::new();
@@ -1876,7 +1922,7 @@ async fn t10_la_session_de_l_editeur_n_ouvre_que_sa_note() {
                 essais.push(match methode {
                     Method::GET => c.get(&adresse).await,
                     Method::DELETE => c.delete(&adresse).await,
-                    Method::PUT => c.put_chunk(&note.to_string(), 0, b"mot", true).await,
+                    Method::PUT => c.put_chunk(&id.to_string(), 0, b"mot", true).await,
                     _ => c.post(&adresse, &[]).await,
                 });
             }
@@ -1889,14 +1935,74 @@ async fn t10_la_session_de_l_editeur_n_ouvre_que_sa_note() {
                 ]
                 .contains(&recu.status)
                     || (recu.status == public.status && recu.location() == public.location()),
-                "{methode} {adresse} : {} {}",
+                "{genre} : {methode} {adresse} : {} {}",
                 recu.status,
                 recu.location()
             );
         }
     }
     assert_eq!(app.note_text(note).await, avant);
+    assert_eq!(nombre(&app, "SELECT count(*) FROM tableaux").await, 1);
     rien_de_cree(&app).await;
+}
+
+/// N° 10, messagerie allumée et accord donné : la session d'une note ou d'un
+/// tableau n'ouvre ni les conversations, ni l'accord, ni leur canal.
+#[tokio::test]
+async fn t10_la_session_de_l_editeur_n_ouvre_rien_de_la_messagerie() {
+    let app = TestApp::new().await.avec_messagerie().await;
+    let (acces, _) = telephone(&app, ALICE).await;
+    allumer_modules(&app, &acces).await;
+    let note = note_in(&app, ALICE, "perso", "Bonjour").await;
+    let espace = app.space_id(ALICE, "perso").await;
+    let id_alice = app.user_id(ALICE).await;
+    let tableau = dashu::tableaux::creer(&app.state.db, id_alice, espace, "Plan")
+        .await
+        .unwrap();
+    let mut messagerie: Vec<_> = routes(include_str!("../../src/messagerie/mod.rs"))
+        .into_iter()
+        .map(|(chemin, methodes)| (format!("/messages/api{chemin}"), methodes))
+        .collect();
+    messagerie.extend(
+        routes(include_str!("../../src/lib.rs"))
+            .into_iter()
+            .filter(|(chemin, _)| chemin.starts_with("/messages")),
+    );
+    for attendue in [
+        "/messages",
+        "/messages/accord",
+        "/messages/retrait",
+        "/messages/api/agreement",
+        "/messages/api/live",
+    ] {
+        assert!(messagerie.iter().any(|(c, _)| c == attendue), "{attendue}");
+    }
+    for (genre, id) in [("notes", note), ("tableaux", tableau)] {
+        let mut vue = vue_web(&app, &acces, genre, id).await;
+        vue.csrf = session_de(&app, &vue).get("csrf").await.unwrap();
+        assert!(vue.csrf.is_some());
+        for (chemin, methodes) in &messagerie {
+            for methode in methodes {
+                let chemin = remplir(chemin, "1");
+                let r = match *methode {
+                    Method::GET => vue.get(&chemin).await,
+                    _ => vue.json(methode.clone(), &chemin, &json!({})).await,
+                };
+                assert_eq!(
+                    r.status,
+                    StatusCode::NOT_FOUND,
+                    "{genre} : {methode} {chemin}"
+                );
+            }
+        }
+        // La vue, elle, vit toujours.
+        let page = vue.get(&format!("/app/{genre}/{id}")).await;
+        assert_eq!(page.status, StatusCode::OK);
+    }
+    let intact = "SELECT count(*) FROM users
+                   WHERE messages_accord_le = 1 AND messages_retrait_le IS NULL";
+    let comptes = nombre(&app, "SELECT count(*) FROM users").await;
+    assert_eq!(nombre(&app, intact).await, comptes);
 }
 
 /// N° 16 : une autre note, en direct ou en envoi, et les fichiers d'un autre

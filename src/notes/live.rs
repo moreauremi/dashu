@@ -32,12 +32,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tokio::sync::mpsc;
-use tower_sessions::Session;
 use tower_sessions::session::Id;
 
 use super::{TITLE_MAX_CHARS, normalize_newlines};
 use crate::AppState;
-use crate::appli;
+use crate::appli::editeur::{Cible, canal_ouvert};
 use crate::auth::session::{self, Ctx};
 use crate::time;
 use crate::web::{AppError, AppResult};
@@ -332,28 +331,31 @@ pub async fn socket(
     let note = load(&state.db, ctx.user.id, id)
         .await?
         .ok_or(AppError::NotFound)?;
-    let first = ctx.user.first_name.trim();
     let who = Who {
         user_id: ctx.user.id,
         session: ctx.session.id(),
-        // Vu par les autres : le prénom, sinon le nom ou le @nom, jamais l'adresse.
-        name: if first.is_empty() {
-            crate::spaces::nom_du_compte(
-                &state.db,
-                ctx.user.id,
-                &ctx.user.first_name,
-                &ctx.user.last_name,
-            )
-            .await?
-        } else {
-            first.to_string()
-        },
+        name: nom_vu(&state, &ctx).await?,
         initials: ctx.user.initials(),
         color: ctx.user.avatar_color.clone(),
     };
     Ok(ws
         .max_message_size(MAX_MESSAGE)
         .on_upgrade(move |socket| run(socket, state, id, who, note)))
+}
+
+/// Le nom que voient les autres sur un canal en direct : le prénom, sinon le nom
+/// ou le @nom, jamais l'adresse.
+pub(crate) async fn nom_vu(state: &AppState, ctx: &Ctx) -> AppResult<String> {
+    let user = &ctx.user;
+    let first = user.first_name.trim();
+    if first.is_empty() {
+        Ok(
+            crate::spaces::nom_du_compte(&state.db, user.id, &user.first_name, &user.last_name)
+                .await?,
+        )
+    } else {
+        Ok(first.to_string())
+    }
 }
 
 /// L'origine de la page (`Origin`) doit être dashu lui-même : l'hôte de la
@@ -414,18 +416,11 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
 }
 
 /// La session qui a ouvert le canal vaut-elle toujours ? Une session du site,
-/// ou celle de l'éditeur de l'app iPhone : celle-ci ne se lit qu'ici, jamais
-/// dans `vaut_encore`, que la messagerie partage (elle est limitée à une note).
-async fn session_ouverte(state: &AppState, who: &Who) -> bool {
-    if session::vaut_encore(state, who.session, who.user_id).await {
-        return true;
-    }
-    let store = Arc::new(crate::db::session_store(&state.db));
-    let session = Session::new(who.session, store, None);
-    matches!(
-        appli::editeur::compte_app(state, &session).await,
-        Ok(Some((compte, _))) if compte.user.id == who.user_id && !compte.a_lier
-    )
+/// ou celle de l'éditeur de l'app iPhone, si elle est limitée à cette note :
+/// jamais dans `vaut_encore`, que la messagerie partage.
+async fn session_ouverte(state: &AppState, who: &Who, note: i64) -> bool {
+    session::vaut_encore(state, who.session, who.user_id).await
+        || canal_ouvert(state, who.session, who.user_id, Cible::Note(note)).await
 }
 
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou
@@ -495,7 +490,7 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                     }
                     // Sans message : la page se reconnecte si elle a une autre
                     // session valable, et retrouve la note où elle en était.
-                    if !session_ouverte(&state, &who).await {
+                    if !session_ouverte(&state, &who, note).await {
                         break;
                     }
                     if !has_access(&state.db, who.user_id, note).await {
@@ -519,7 +514,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
         return Flow::Continue;
     };
     // Rien ne s'écrit avec une session coupée ; un curseur n'écrit rien.
-    if !matches!(message, Incoming::Cursor { .. }) && !session_ouverte(state, who).await {
+    if !matches!(message, Incoming::Cursor { .. }) && !session_ouverte(state, who, note).await {
         return Flow::Close;
     }
     match message {

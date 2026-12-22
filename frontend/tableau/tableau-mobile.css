@@ -1,0 +1,20 @@
+/* Excalidraw fixe 1.8rem sous 450 px : les variables --*-button-size n'y changent rien. */
+@media (max-width: 450px) {
+  .excalidraw.excalidraw .App-toolbar-container .ToolIcon__icon,
+  .excalidraw.excalidraw .App-bottom-bar .App-toolbar-content .ToolIcon__icon {
+    width: 44px;
+    height: 44px;
+  }
+  .excalidraw.excalidraw .App-toolbar-container .ToolIcon__icon svg {
+    width: 20px;
+    height: 20px;
+  }
+  /* À 44 px, sept outils tiennent dans 375 px : losange, ligne, image et « plus d'outils » sortent. */
+  .excalidraw .App-toolbar--mobile .ToolIcon:has([data-testid="toolbar-diamond"]),
+  .excalidraw .App-toolbar--mobile .ToolIcon:has([data-testid="toolbar-line"]),
+  .excalidraw .App-toolbar--mobile .ToolIcon:has([data-testid="toolbar-image"]),
+  .excalidraw .App-toolbar--mobile .App-toolbar__divider,
+  .excalidraw .App-toolbar--mobile .App-toolbar__extra-tools-trigger {
+    display: none;
+  }
+}

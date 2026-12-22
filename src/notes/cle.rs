@@ -74,6 +74,8 @@ pub fn installer(cle: CleNotes) -> anyhow::Result<()> {
 enum Champ {
     Titre,
     Texte,
+    TableauTitre,
+    TableauContenu,
 }
 
 impl CleNotes {
@@ -84,12 +86,13 @@ impl CleNotes {
         }
     }
 
-    fn aad(note: i64, champ: Champ) -> String {
-        let champ = match champ {
-            Champ::Titre => "titre",
-            Champ::Texte => "texte",
-        };
-        format!("dashu note {note} {champ}")
+    fn aad(id: i64, champ: Champ) -> String {
+        match champ {
+            Champ::Titre => format!("dashu note {id} titre"),
+            Champ::Texte => format!("dashu note {id} texte"),
+            Champ::TableauTitre => format!("dashu tableau {id} titre"),
+            Champ::TableauContenu => format!("dashu tableau {id} contenu"),
+        }
     }
 
     fn sceller(&self, note: i64, champ: Champ, clair: &str) -> String {
@@ -118,9 +121,12 @@ impl CleNotes {
             return Ok(String::new());
         }
         let illisible = || {
-            anyhow::anyhow!(
-                "note {note} : texte chiffré illisible (clé des notes ou données abîmées)"
-            )
+            // Le numéro d'un tableau ne va pas dans les journaux.
+            let quoi = match champ {
+                Champ::Titre | Champ::Texte => format!("note {note}"),
+                Champ::TableauTitre | Champ::TableauContenu => "tableau".to_string(),
+            };
+            anyhow::anyhow!("{quoi} : texte chiffré illisible (clé des notes ou données abîmées)")
         };
         let octets = range
             .strip_prefix(PREFIXE)
@@ -170,6 +176,24 @@ impl CleNotes {
 
     pub fn texte(&self, note: i64, range: &str) -> anyhow::Result<String> {
         self.ouvrir(note, Champ::Texte, range)
+    }
+
+    /// Titre du tableau `id` (src/tableaux), sous sa forme rangée.
+    pub fn titre_de_tableau_scelle(&self, id: i64, clair: &str) -> String {
+        self.sceller(id, Champ::TableauTitre, clair)
+    }
+
+    /// Contenu du tableau `id`, sous sa forme rangée.
+    pub fn contenu_de_tableau_scelle(&self, id: i64, clair: &str) -> String {
+        self.sceller(id, Champ::TableauContenu, clair)
+    }
+
+    pub fn titre_de_tableau(&self, id: i64, range: &str) -> anyhow::Result<String> {
+        self.ouvrir(id, Champ::TableauTitre, range)
+    }
+
+    pub fn contenu_de_tableau(&self, id: i64, range: &str) -> anyhow::Result<String> {
+        self.ouvrir(id, Champ::TableauContenu, range)
     }
 }
 
@@ -236,13 +260,47 @@ pub async fn ouvre_la_base(base: &Path, chemin: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Une note chiffrée non vide, pour vérifier la clé.
-async fn temoin(conn: &mut SqliteConnection) -> sqlx::Result<Option<(i64, String, String)>> {
-    sqlx::query_as(
+/// De quoi vérifier la clé : un numéro et ses deux textes chiffrés.
+struct Temoin {
+    id: i64,
+    champs: [(Champ, String); 2],
+}
+
+/// Une note chiffrée non vide, sinon un tableau (src/tableaux) : une base sans
+/// note mais avec des tableaux a besoin de la même clé.
+async fn temoin(conn: &mut SqliteConnection) -> sqlx::Result<Option<Temoin>> {
+    let note: Option<(i64, String, String)> = sqlx::query_as(
         "SELECT id, title, body_md FROM notes WHERE encrypted = 1 AND (title != '' OR body_md != '') LIMIT 1",
     )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some((id, titre, texte)) = note {
+        return Ok(Some(Temoin {
+            id,
+            champs: [(Champ::Titre, titre), (Champ::Texte, texte)],
+        }));
+    }
+    // Une sauvegarde d'avant 0074 n'a pas la table.
+    let tableaux: bool = sqlx::query_scalar(
+        "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'tableaux'",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !tableaux {
+        return Ok(None);
+    }
+    let tableau: Option<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, titre, contenu FROM tableaux WHERE titre != '' OR contenu != '' LIMIT 1",
+    )
     .fetch_optional(conn)
-    .await
+    .await?;
+    Ok(tableau.map(|(id, titre, contenu)| Temoin {
+        id,
+        champs: [
+            (Champ::TableauTitre, titre),
+            (Champ::TableauContenu, contenu),
+        ],
+    }))
 }
 
 /// Lit le fichier de la clé : 64 caractères hexadécimaux.
@@ -269,13 +327,12 @@ fn lire(chemin: &Path) -> anyhow::Result<CleNotes> {
     Ok(CleNotes::depuis_octets(octets))
 }
 
-fn verifier(
-    cle: &CleNotes,
-    temoin: Option<(i64, String, String)>,
-    chemin: &Path,
-) -> anyhow::Result<()> {
-    if let Some((id, title, body)) = temoin
-        && (cle.titre(id, &title).is_err() || cle.texte(id, &body).is_err())
+fn verifier(cle: &CleNotes, temoin: Option<Temoin>, chemin: &Path) -> anyhow::Result<()> {
+    if let Some(temoin) = temoin
+        && temoin
+            .champs
+            .iter()
+            .any(|(champ, range)| cle.ouvrir(temoin.id, *champ, range).is_err())
     {
         bail!(
             "la clé des notes ({}) n'ouvre pas les notes chiffrées de cette base : \
@@ -462,6 +519,13 @@ mod tests {
         // Autre note, ou autre champ : refusé.
         assert!(cle.texte(2, &range).is_err());
         assert!(cle.titre(1, &range).is_err());
+        // Un tableau de même numéro n'ouvre pas le texte d'une note, ni l'inverse.
+        assert!(cle.contenu_de_tableau(1, &range).is_err());
+        let tableau = cle.contenu_de_tableau_scelle(1, "[]");
+        assert_eq!(cle.contenu_de_tableau(1, &tableau).unwrap(), "[]");
+        let erreur = cle.titre_de_tableau(17, &tableau).unwrap_err().to_string();
+        assert!(erreur.starts_with("tableau :") && !erreur.contains("17"));
+        assert!(cle.texte(1, &tableau).is_err());
         // Nonce aléatoire : deux chiffrements du même texte diffèrent.
         assert_ne!(range, cle.texte_scelle(1, "Réseau : VLAN 10"));
         // Autre clé, texte modifié, clair sans préfixe : refusés.

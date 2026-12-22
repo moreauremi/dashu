@@ -13,7 +13,8 @@ use crate::web::{self, AppError, AppResult};
 
 /// Plus stricte que celle du site : aucune image distante (elle livrerait à
 /// l'auteur l'adresse IP et l'heure de lecture) et aucun formulaire ailleurs.
-const CSP: &str = "default-src 'none'; \
+/// La page d'un tableau (`super::tableaux`) a la même.
+pub(super) const CSP: &str = "default-src 'none'; \
     script-src 'self'; \
     style-src 'self'; \
     img-src 'self' data:; \

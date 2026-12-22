@@ -66,6 +66,28 @@ function slashItems(editLink) {
   ];
 }
 
+/** Bloc du menu « / » : crée un tableau (src/tableaux) au titre de la note, dans
+ *  son espace, et pose son lien. Le lien de la note reste si on en repart. */
+function tableauBlanc(form) {
+  return {
+    group: "Insérer",
+    id: "tableau-blanc",
+    label: "Tableau blanc",
+    desc: "Dessiner à plusieurs, avec un lien ici",
+    icon: "whiteboard",
+    keys: ["canvas", "dessin", "schema", "postit", "whiteboard"],
+    run: async (view) => {
+      const titre = form.elements.title.value.trim() || "Sans titre";
+      const body = new URLSearchParams({ titre, space_id: form.dataset.noteSpace, _csrf: form.dataset.csrf });
+      // Le serveur renvoie vers le tableau créé.
+      const r = await fetch("/tableaux", { method: "POST", body }).catch(() => null);
+      const href = r?.ok && new URL(r.url).pathname;
+      if (!href || !/^\/tableaux\/\d+$/.test(href)) return insertText(view, "(le tableau n'a pas pu être créé)");
+      view.dispatch(view.state.tr.replaceSelectionWith(schema.text(`Tableau : ${titre}`, [schema.marks.link.create({ href })]), false));
+    },
+  };
+}
+
 /** Texte collé : lu comme du Markdown (une liste collée devient une liste).
  *  Dans du code, ou avec Maj (collage sans mise en forme), du texte brut. */
 function parsePastedText(text, $context, plain) {
@@ -156,6 +178,7 @@ function initEditor() {
   const tools = floatingTools(page);
   // App iPhone : pas d'envoi de fichiers (files.js n'est pas chargé).
   const blocks = slashItems(tools.editLink).filter((item) => !pont || !["image", "fichier"].includes(item.id));
+  if ("tableaux" in form.dataset) blocks.push(tableauBlanc(form));
   const slash = slashMenu(blocks, page, pont?.menu);
   const plugins = [
     slash.plugin,

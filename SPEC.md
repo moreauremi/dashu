@@ -4410,7 +4410,49 @@ Les CGU promettent un préavis de 15 jours « dans Survol » avant un changement
 - **Publier** : Réglages › Instance › Annonces, pour l'administrateur de Survol. Titre, texte brut (3 000 caractères), lien facultatif vers une page de Survol, date d'effet facultative, dernier jour d'affichage. Une annonce publiée ne se modifie plus.
 - **Qui la voit** : les comptes qui existent à la publication, écoles, lecture seule et comptes suspendus compris. **Un compte créé ensuite ne la voit pas** : il lit les nouveaux textes à son inscription.
 - **Affichage** : en haut de l'Accueil jusqu'à « J'ai compris » ou au dernier jour ; ensuite une ligne qui rouvre le texte, jusqu'au jour d'effet compris. Toujours relisible dans Réglages › Annonces (`/annonces`).
-- **Preuve** : par compte, la date du premier affichage et celle de « J'ai compris » (dans l'export, effacées avec le compte) ; par annonce, le nombre de comptes concernés, prévenus par affichage et par courriel, gardé même si un compte part.
+- **Preuve** : par compte, la date du premier affichage et celle de « J'ai compris » (dans l'export, effacées avec le compte) ; par annonce, le nombre de comptes concernés, prévenus par affichage et par courriel, gardé même si un compte part. Les dates par compte s'effacent 12 mois après la date d'effet (ou la fin de l'affichage, sans date d'effet) ; passé ce délai, relire l'annonce n'inscrit rien et aucun courriel ne part.
 - **Courriel** : un second geste de l'administrateur, qui voit d'abord le nombre de destinataires. Un message par personne, 30 par minute au plus, arrêt aux quatre cinquièmes de `SMTP_MAX_PER_DAY` pour laisser passer inscriptions et mots de passe oubliés. Le même bouton reprend ; un message coupé par un arrêt du serveur n'est jamais renvoyé. Aucune adresse dans les journaux.
 - **App iPhone** : `GET /api/app/v1/annonces`, `POST /api/app/v1/annonces/{id}/lue`.
 - **Laissé de côté** : modifier ou retirer une annonce publiée, choisir les destinataires, programmer une date.
+
+# Survol — Tableaux (22 décembre 2026)
+
+Un tableau blanc partagé dans un espace : dessin, formes, flèches, textes, post-it. Excalidraw 0.18.1, validé par Rémi sur son iPhone. Migration `0074`, code dans `src/tableaux/` et `frontend/tableau/`.
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut**, comme Révisions, comptes d'école compris : 404 partout tant qu'il est éteint, données gardées.
+- **Droits de l'espace** (vue `space_access`) : ses membres lisent, modifient, renomment et mettent à la corbeille. Hors de l'espace, 404.
+- **Chiffré comme les notes** : titre et contenu, même clé (`src/notes/cle.rs`), numéro du tableau dans les données associées. Pas d'index : la recherche (barre de commandes, lien dans une note) déchiffre les titres. Une base sans note mais avec des tableaux refuse aussi de démarrer sans sa clé.
+- **Direct** (`/tableaux/{id}/live`) : la page envoie les objets changés, le serveur arbitre avec la règle d'Excalidraw. La version la plus haute gagne ; à égalité, le plus petit `versionNonce`. Une suppression laisse une marque tant que quelqu'un a le tableau ouvert, plus une minute. L'ordre est celui d'`index`. Deux personnes dans le même post-it : une seule version reste, la même partout.
+- **Rien ne se perd** : le serveur enregistre une seconde après un changement (cinq au-delà de 256 Kio), et au départ d'une page. La page garde ses changements jusqu'à « enregistré » et les renvoie après une coupure.
+- **Session** : celle du site (`vaut_encore`), ou celle de l'app iPhone limitée à **ce** tableau (`appli::editeur::canal_ouvert`), relue à chaque envoi et toutes les 30 secondes avec l'accès, le module et l'essai. Une session limitée à une note ou à un autre tableau n'ouvre rien.
+- **App iPhone** : le même tableau dans une zone web, avec un billet d'une minute comme l'éditeur de notes ; l'app dessine le titre, les présents et les boutons. Contrat : `ios/ARCHITECTURE.md`, § 3.6. Son API (lister, créer, renommer, corbeille) n'existe que sous `/api/app/v1`.
+- **Le serveur ne croit pas la page** : chaque objet est réécrit champ par champ (`objets.rs`). Types permis : rectangle, losange, ellipse, flèche, ligne, trait, texte, cadre. Liens `http(s)` seulement. Un objet refusé est retiré de la page, les autres passent. Ni HTML, ni SVG, ni image en base.
+- **Bornes d'un tableau** : 2 Mio et 5 000 objets ; 256 Kio par objet. Largeur, hauteur et points : 20 000 px ; position : 100 000. Trait : 0,5 au moins (Excalidraw propose 1, 2 et 4). Police et styles : ceux d'Excalidraw 0.18.1. Un objet trop grand est refusé à la fin du geste : la page le dit et remet la version d'avant.
+- **Bornes du direct** : un message porte un gros objet ou plusieurs petits (272 Kio, 500 objets, chacun une fois) ; 10 envois par seconde (60 d'un coup) ; 20 pages par tableau, dont 4 par compte, et 8 par compte en tout ; 32 messages et 4 Mio en attente par page ; 48 Mio pour tous les tableaux ouverts, comptés à chaque ajout. Si la place manque, les tableaux enregistrés que personne ne regarde la rendent. Un ajout qui ne tient plus est refusé (« plein ») ; réduire et supprimer restent possibles.
+- **Nombre** : 50 tableaux par espace et 200 par propriétaire, corbeille comprise.
+- **Pas de « Tout effacer »**, ni au menu ni au clavier : un geste viderait le tableau de tous. On efface une sélection, ou on met le tableau à la corbeille.
+- **CSP inchangée**. Excalidraw ne se charge que sur la page d'un tableau, un document à part ; aucune adresse extérieure ; polices Excalifont et Nunito servies par Survol, chargées avant qu'on puisse écrire (3 secondes au plus) : la largeur d'un texte se mesure une fois, puis vaut pour tous.
+- **Liens avec Survol** : « Tableau blanc » dans le menu « / » d'une note (crée le tableau au titre de la note et pose le lien), « Nouveau tableau » sur un événement créé dans Survol (« Réseaux, 12 janvier »), « Créer une tâche » avec le texte d'un post-it.
+
+## Critères d'acceptation
+
+- [ ] Module éteint : pages, écritures, canal, recherche et barre latérale, tout répond 404 ou se tait.
+- [ ] Un compte hors de l'espace ou d'une autre école reçoit 404 sur la page, l'export et le canal ; retiré de l'espace ou suspendu, son envoi suivant est refusé et son canal se ferme, au plus tard en 30 secondes.
+- [ ] Deux personnes sur deux objets : les deux restent. Sur le même : le même gagnant des deux côtés et en base.
+- [ ] Une page coupée retrouve tout et ne perd aucun trait ; un objet supprimé pendant ce temps ne revient pas.
+- [ ] `iframe`, `embeddable`, image, lien `javascript:` : refusés, sans fermer le canal des autres. Un message trop gros ne coupe que son auteur.
+- [ ] Tableau plein : la page le dit, et le serveur garde ce qu'il avait.
+- [ ] Lecture seule : le tableau se lit, sans outils ; toute écriture est refusée.
+- [ ] Aucun mot d'un tableau, titre compris, n'est lisible dans la base ni son journal.
+- [ ] Corbeille, restauration, effacement, purge au délai ; export du compte en `.excalidraw` ; suppression du compte.
+- [ ] Aucune requête vers un autre site, export PNG et SVG compris ; aucune erreur de CSP en dessinant.
+- [ ] Un texte tapé dès l'ouverture s'affiche en entier, chez soi et chez les autres.
+- [ ] Un objet de plus de 20 000 px est refusé avec un message, et le tableau garde sa version d'avant.
+- [ ] App iPhone : la session d'un tableau n'ouvre que lui ; module éteint, espace quitté, téléphone retiré ou compte suspendu la coupent à l'envoi suivant, au plus tard en 30 secondes.
+- [ ] Sur l'iPhone de Rémi : dessiner au doigt, écrire un texte et un post-it.
+
+## Hors de la version 1
+
+Images, page publique, historique, hors ligne, import d'un `.excalidraw`, déplacement vers un autre espace, `/api/v1` et connecteur Claude (leur corbeille ne montre pas les tableaux), export en image dans l'app iPhone, cours d'un agenda importé (ils n'ont pas de page).

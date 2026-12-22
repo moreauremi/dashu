@@ -193,6 +193,9 @@ async fn serve() -> anyhow::Result<()> {
             if let Err(error) = dashu::messagerie::purger(&devices_pool, dashu::time::now()).await {
                 tracing::warn!("messagerie : ménage impossible ({error})");
             }
+            if let Err(error) = dashu::annonces::purger(&devices_pool, dashu::time::now()).await {
+                tracing::warn!("annonces : ménage impossible ({error})");
+            }
             if let Err(error) = dashu::empreintes::purger(&devices_pool, dashu::time::now()).await {
                 tracing::warn!("empreintes : ménage impossible ({error})");
             }

@@ -72,7 +72,13 @@ async fn le_bandeau_se_reduit_apres_j_ai_compris_et_garde_la_date() {
     let page = bob.get("/").await.body;
     assert!(page.contains("annonce-reduite"));
     assert!(!page.contains("compris</button>"));
-    executer(&app, "UPDATE annonces SET effet_le = 1").await;
+    // Avant-hier, et non 1970 : 12 mois après, l'annonce ne se montre plus à
+    // personne.
+    executer(
+        &app,
+        "UPDATE annonces SET effet_le = unixepoch() - 2 * 86400",
+    )
+    .await;
     assert!(!bob.get("/").await.body.contains(TITRE));
     assert!(bob.get("/annonces").await.body.contains(TITRE));
 
@@ -333,4 +339,73 @@ async fn un_seul_envoi_a_la_fois() {
     assert!(alice.get(ADMIN).await.body.contains("Envoi commencé"));
     // Pris par la tâche de fond, qui attend 2 s entre deux personnes.
     assert!(app.state.envoi_annonce.try_lock().is_err());
+}
+
+#[tokio::test]
+async fn les_dates_s_effacent_a_12_mois_et_ne_reviennent_pas() {
+    let faux = FauxSmtp::demarrer().await;
+    let app = TestApp::with_smtp(faux.config()).await;
+    let id = publier(&app, "Texte", JAMAIS).await;
+    let mut bob = app.logged_in(BOB).await;
+    bob.get("/").await;
+    let numero = id.to_string();
+    bob.post("/annonces", &[("id", &numero)]).await;
+    envoyer_a_tous(&app.state, id, Duration::ZERO)
+        .await
+        .unwrap();
+    let lignes = "SELECT (SELECT count(*) FROM annonce_lectures)
+                       + (SELECT count(*) FROM annonce_envois)";
+    let gardees = nombre(&app, lignes).await;
+    assert!(gardees >= 3, "{gardees}");
+    let affichages = nombre(&app, "SELECT affichages FROM annonces").await;
+
+    // La date d'effet compte, même si l'affichage dure encore ; sans elle, la
+    // fin de l'affichage. Un jour avant 12 mois : rien ne part.
+    let now = dashu::time::now();
+    let an = 365 * 86_400;
+    let veille = now - an + 86_400;
+    for dates in [
+        format!("effet_le = {veille}"),
+        format!("effet_le = NULL, fin_le = {veille}"),
+    ] {
+        executer(
+            &app,
+            &format!("UPDATE annonces SET publiee_le = 1, {dates}"),
+        )
+        .await;
+        dashu::annonces::purger(&app.state.db, now).await.unwrap();
+        assert_eq!(nombre(&app, lignes).await, gardees, "{dates}");
+    }
+    executer(
+        &app,
+        &format!(
+            "UPDATE annonces SET effet_le = {}, fin_le = {}",
+            now - an - 1,
+            now + 86_400
+        ),
+    )
+    .await;
+    executer(&app, "UPDATE users SET created_at = 1").await;
+    dashu::annonces::purger(&app.state.db, now).await.unwrap();
+    assert_eq!(nombre(&app, lignes).await, 0);
+
+    // Relire, répondre ou renvoyer n'inscrit plus rien.
+    assert!(bob.get("/annonces").await.body.contains(TITRE));
+    assert!(!bob.get("/").await.body.contains(TITRE));
+    let r = bob.post("/annonces", &[("id", &numero)]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get(ADMIN).await.body;
+    assert!(page.contains("Dates par compte effacées"));
+    assert!(!page.contains("/envoyer"));
+    let r = alice.post(&format!("{ADMIN}/{id}/envoyer"), &[]).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(nombre(&app, lignes).await, 0);
+    // Les nombres restent.
+    assert_eq!(
+        nombre(&app, "SELECT affichages FROM annonces").await,
+        affichages
+    );
+    assert_eq!(nombre(&app, "SELECT courriels FROM annonces").await, 2);
+    assert_eq!(nombre(&app, "SELECT comptes FROM annonces").await, 2);
 }

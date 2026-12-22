@@ -1,0 +1,21 @@
+<!doctype html>
+{#- Un tableau dans l'app iPhone (src/appli/tableaux.rs ; le pont :
+    frontend/tableau/pont.js, ios/ARCHITECTURE.md § 3.6). Ni titre, ni retour, ni
+    bouton : l'app les dessine. Clair ou sombre : celui de l'app, donc pas de
+    data-theme. -#}
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>{{ crate::assets::APP_NAME }}</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="{{ crate::assets::url("css/app.css") }}">
+<link rel="stylesheet" href="{{ crate::assets::url("css/tableau.css") }}">
+</head>
+<body class="tab-page tab-app" data-accent="blue">
+<main id="tableau" class="tab-zone" data-id="{{ id }}" data-pont{% if lecture_seule %} data-lecture-seule{% endif %}></main>
+<script type="module" src="{{ crate::assets::url("js/tableau.js") }}"></script>
+</body>
+</html>

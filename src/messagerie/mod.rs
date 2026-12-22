@@ -918,6 +918,11 @@ fn titre_valide(titre: &str) -> AppResult<String> {
     Ok(titre)
 }
 
+/// Une clé d'envoi : 8 à 64 lettres, chiffres ou tirets. Aussi pour les tâches.
+pub(crate) fn cle_valide(cle: &str) -> bool {
+    (8..=64).contains(&cle.len()) && cle.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+}
+
 /// Envoie un message. `cle` : tirée au hasard par l'appareil ; le même envoi
 /// rejoué après une coupure rend le message déjà enregistré.
 pub async fn envoyer(
@@ -930,9 +935,7 @@ pub async fn envoyer(
 ) -> AppResult<Message> {
     let a = acces(state, user, id).await?;
     let texte = texte_valide(texte)?;
-    if !(8..=64).contains(&cle.len())
-        || !cle.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-    {
+    if !cle_valide(cle) {
         return Err(refus("Clé d'envoi invalide."));
     }
     let now = time::now();

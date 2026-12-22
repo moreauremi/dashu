@@ -278,6 +278,22 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: false,
         avant_premiere: false,
     },
+    // Tableaux blancs, par espace et partagés comme les notes (src/tableaux).
+    Tool {
+        id: "tableaux",
+        name: "Tableaux",
+        icon: "whiteboard",
+        route: "/tableaux",
+        scoped: true,
+        key: "",
+        command: "tableaux",
+        aliases: &["canvas", "whiteboard", "dessin"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
 ];
 
 /// Message montré quand on ouvre l'adresse d'un outil masqué.

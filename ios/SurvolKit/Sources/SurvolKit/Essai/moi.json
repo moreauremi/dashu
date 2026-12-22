@@ -9,5 +9,7 @@
   "modules_coupes": [
     "journal"
   ],
-  "version_min": "1.0"
+  "version_min": "1.0",
+  "task_keys": true,
+  "note_keys": true
 }

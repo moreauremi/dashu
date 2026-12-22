@@ -8,7 +8,8 @@
 //!   pas écrit dans [`router`] n'existe pas pour l'app.
 //! * [`compte`] : le compte réglé depuis l'app (mot de passe, appareils,
 //!   suppression…).
-//! * [`editeur`] : la session bridée de l'éditeur de notes, et sa page ([`note`]).
+//! * [`editeur`] : la session bridée de l'éditeur, et ses pages ([`note`],
+//!   [`tableaux`], qui porte aussi l'API des tableaux).
 //!
 //! L'app s'ouvre école par école ([`regler`]) ; `APP_IOS=off` la coupe toute
 //! entière (503, personne n'est déconnecté).
@@ -18,6 +19,7 @@ pub mod connexion;
 pub mod editeur;
 pub mod jetons;
 pub mod note;
+mod tableaux;
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -157,6 +159,13 @@ pub fn router(state: &AppState) -> Router<AppState> {
             "/folders/{id}",
             patch(contenu::update_folder).delete(contenu::delete_folder),
         )
+        // Un module que chaque compte allume : éteint, 404 (`ApiUser`).
+        .route("/tableaux", get(tableaux::lister).post(tableaux::creer))
+        .route(
+            "/tableaux/{id}",
+            patch(tableaux::renommer).delete(tableaux::supprimer),
+        )
+        .route("/tableaux/{id}/editeur", post(tableaux::demander))
         .route("/trash", get(contenu::list_trash))
         .route("/trash/{kind}/{id}/restore", post(restaurer))
         .route("/spaces", get(espaces::list_spaces))

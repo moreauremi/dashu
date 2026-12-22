@@ -12,6 +12,9 @@
 //!     et celle de « J'ai compris » ; pour l'annonce, le nombre de comptes
 //!     prévenus par affichage et par courriel, qui survit à leur suppression
 //!     (déclencheurs de 0072) ;
+//!   * ces dates par compte s'effacent 12 mois après la date d'effet (à défaut,
+//!     la fin de l'affichage) ; les nombres restent. Passé ce délai, plus rien
+//!     ne s'inscrit ni ne s'envoie ([`Annonce::perimee`]) ;
 //!   * le courriel ne part que sur un geste de l'administrateur. Une ligne
 //!     d'`annonce_envois` est prise **avant** chaque message : l'envoi reprend
 //!     là où il s'est arrêté, sans écrire deux fois à la même personne.
@@ -43,6 +46,8 @@ const TEXTE_MAX: usize = 3000;
 const LIEN_MAX: usize = 200;
 /// Un texte plus long se déplie dans le bandeau.
 const COURT: usize = 280;
+/// Les dates par compte (affichage, « J'ai compris », courriel) : 12 mois.
+const GARDE: i64 = 365 * 86_400;
 /// Republier le même texte avant ce délai (double envoi du formulaire) ne fait rien.
 const REPUBLIER: i64 = 600;
 /// Entre deux courriels : 30 par minute au plus.
@@ -71,9 +76,15 @@ impl Annonce {
         self.texte.chars().count() <= COURT
     }
 
+    /// Les dates par compte sont effacées ([`purger`]) : ne plus en écrire, ni
+    /// montrer l'annonce comme neuve.
+    fn perimee(&self) -> bool {
+        self.effet_le.unwrap_or(self.fin_le) <= time::now() - GARDE
+    }
+
     /// Dans le bandeau, avec « J'ai compris ».
     pub fn a_lire(&self) -> bool {
-        self.lue_le.is_none() && self.fin_le > time::now()
+        self.lue_le.is_none() && self.fin_le > time::now() && !self.perimee()
     }
 
     /// Acquittée : une ligne qui rouvre le texte, jour d'effet compris.
@@ -118,7 +129,10 @@ async fn du_compte(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<Annonce>> {
 
 /// Garde la date du premier affichage de celles qu'on va montrer.
 async fn noter_vues(db: &SqlitePool, user: i64, annonces: &[Annonce]) -> sqlx::Result<()> {
-    for annonce in annonces.iter().filter(|a| a.vue_le.is_none()) {
+    for annonce in annonces
+        .iter()
+        .filter(|a| a.vue_le.is_none() && !a.perimee())
+    {
         sqlx::query(
             "INSERT INTO annonce_lectures (annonce_id, user_id, vue_le) VALUES (?, ?, ?)
              ON CONFLICT DO NOTHING",
@@ -148,20 +162,41 @@ pub async fn bandeau(db: &SqlitePool, user: i64) -> sqlx::Result<Vec<Annonce>> {
 }
 
 /// « J'ai compris ». Rend la date gardée, toujours la première ; `None` si
-/// l'annonce n'existe pas pour ce compte.
+/// l'annonce n'existe pas pour ce compte, ou si ses dates sont effacées.
 async fn acquitter(db: &SqlitePool, user: i64, annonce: i64) -> sqlx::Result<Option<i64>> {
     sqlx::query_scalar(
         "INSERT INTO annonce_lectures (annonce_id, user_id, vue_le, lue_le)
          SELECT a.id, u.id, ?1, ?1 FROM annonces a JOIN users u ON u.created_at <= a.publiee_le
-          WHERE a.id = ?2 AND u.id = ?3
+          WHERE a.id = ?2 AND u.id = ?3 AND coalesce(a.effet_le, a.fin_le) > ?1 - ?4
          ON CONFLICT DO UPDATE SET lue_le = coalesce(lue_le, excluded.lue_le)
          RETURNING lue_le",
     )
     .bind(time::now())
     .bind(annonce)
     .bind(user)
+    .bind(GARDE)
     .fetch_optional(db)
     .await
+}
+
+/// Ménage : efface les dates par compte 12 mois après la date d'effet, ou
+/// après la fin de l'affichage. Les nombres de l'annonce restent.
+pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "DELETE FROM annonce_lectures WHERE annonce_id IN
+           (SELECT id FROM annonces WHERE coalesce(effet_le, fin_le) <= ?)",
+    )
+    .bind(now - GARDE)
+    .execute(db)
+    .await?;
+    sqlx::query(
+        "DELETE FROM annonce_envois WHERE annonce_id IN
+           (SELECT id FROM annonces WHERE coalesce(effet_le, fin_le) <= ?)",
+    )
+    .bind(now - GARDE)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// Ce que Survol garde du préavis d'un compte.
@@ -283,6 +318,9 @@ struct Suivi {
     incertains: i64,
     /// Comptes à qui le courriel reste à envoyer.
     restants: i64,
+    /// Les dates par compte sont effacées : les quatre nombres qui en viennent
+    /// ne valent plus rien.
+    perimee: bool,
 }
 
 impl Suivi {
@@ -330,9 +368,11 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
                 (SELECT count(*) FROM users u
                   WHERE u.created_at <= a.publiee_le
                     AND NOT EXISTS (SELECT 1 FROM annonce_envois e
-                                     WHERE e.annonce_id = a.id AND e.user_id = u.id)) AS restants
+                                     WHERE e.annonce_id = a.id AND e.user_id = u.id)) AS restants,
+                coalesce(a.effet_le, a.fin_le) <= ? AS perimee
            FROM annonces a ORDER BY a.publiee_le DESC, a.id DESC",
     )
+    .bind(time::now() - GARDE)
     .fetch_all(&state.db)
     .await?;
     let comptes = sqlx::query_scalar("SELECT count(*) FROM users")
@@ -491,10 +531,13 @@ pub async fn envoyer(
     Path(id): Path<i64>,
 ) -> AppResult<Response> {
     require_admin(&state, &ctx).await?;
-    let connue: Option<i64> = sqlx::query_scalar("SELECT id FROM annonces WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.db)
-        .await?;
+    let connue: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM annonces WHERE id = ? AND coalesce(effet_le, fin_le) > ?",
+    )
+    .bind(id)
+    .bind(time::now() - GARDE)
+    .fetch_optional(&state.db)
+    .await?;
     connue.ok_or(AppError::NotFound)?;
     let Ok(tenu) = state.envoi_annonce.clone().try_lock_owned() else {
         ctx.flash_error("Envoi déjà en cours.").await?;

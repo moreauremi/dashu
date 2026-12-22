@@ -84,8 +84,8 @@ pub(crate) struct Avertissement {
 const AVERTISSEMENT: Avertissement = Avertissement {
     titre: "Ton école lira ce signalement.",
     textes: [
-        "L'administrateur de Survol ne le verra pas dans Survol. Le référent de ton école recevra la date, le motif et le texte que tu écris ici. Ton nom n'est pas transmis : écris-le dans le texte si tu veux être recontacté.",
-        "Ce que tu racontes peut suffire à te reconnaître. Rémi héberge Survol : il s'est engagé à ne pas lire ces lignes, mais il garde un accès technique au serveur. Si cela te gêne, parle directement à ton école.",
+        "L'administrateur de Survol ne le verra pas dans Survol. Le référent de ton école recevra la date, le motif et le texte que tu écris ici. Rien du contenu signalé n'est joint : décris ce qui s'est passé. Ton nom n'est pas transmis : écris-le dans le texte si tu veux être recontacté.",
+        "Ce que tu racontes peut suffire à te reconnaître. Ce signalement est gardé 12 mois, ou jusqu'à la fin de l'essai de ton école si elle vient avant. Rémi héberge Survol : il s'est engagé à ne pas lire ces lignes, mais il garde un accès technique au serveur. Si cela te gêne, parle directement à ton école.",
     ],
     case: ACCORD_CASE,
 };

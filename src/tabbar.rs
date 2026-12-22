@@ -21,7 +21,7 @@ pub struct Tab {
 pub const MAX: usize = 4;
 
 /// Toutes les entrées possibles, dans l'ordre où elles s'affichent.
-pub const ALL: [Tab; 11] = [
+pub const ALL: [Tab; 12] = [
     Tab {
         key: "dashboard",
         label: "Accueil",
@@ -86,6 +86,12 @@ pub const ALL: [Tab; 11] = [
         label: "Minuteur",
         icon: "clock",
         href: "/minuteur",
+    },
+    Tab {
+        key: "tableaux",
+        label: "Tableaux",
+        icon: "whiteboard",
+        href: "/tableaux",
     },
     // Seulement quand la messagerie est ouverte à ce compte (`Tab::permis`).
     Tab {

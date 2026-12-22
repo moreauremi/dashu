@@ -32,6 +32,9 @@
         {% if l.tool.id == "candidatures" %}
         <p class="hint">Tes candidatures restent à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
+        {% if l.tool.id == "tableaux" %}
+        <p class="hint">Tes tableaux restent, désactivé ou non. Un tableau d'un espace partagé est lu et modifié par tous ses membres. Aucune IA ne les lit. <a href="/confidentialite">Confidentialité</a></p>
+        {% endif %}
         {% if l.tool.id == "revisions" %}
         <p class="hint">Tes fiches et ta progression restent, désactivé ou non. Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui. Aucune IA ne lit tes fiches. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}

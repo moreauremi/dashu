@@ -254,6 +254,11 @@ impl Shell {
     pub fn is_settings(&self) -> bool {
         self.nav == "settings"
     }
+
+    /// L'outil est affiché dans l'espace actif.
+    pub fn has_tool(&self, id: &str) -> bool {
+        self.tools.iter().any(|t| t.id == id)
+    }
 }
 
 impl Ctx {
