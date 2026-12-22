@@ -51,9 +51,10 @@ final class RetoursUITests: XCTestCase {
         app.buttons["OK"].tap()
         XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
         let web = app.webViews.firstMatch
+        let largeur = web.textFields["Titre de la note"].frame.width
         web.pinch(withScale: 2, velocity: 2)
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(web.textFields["Titre de la note"].frame.width, app.frame.width - 32, accuracy: 1, "la note a zoomé")
+        XCTAssertEqual(web.textFields["Titre de la note"].frame.width, largeur, accuracy: 1, "la note a zoomé")
 
         web.links["Lien refusé"].tap()
         XCTAssertTrue(app.alerts["Ce lien ne s’ouvre pas depuis une note."].waitForExistence(timeout: 5))
@@ -83,7 +84,8 @@ final class RetoursUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(titre.frame.minY, barre - 1, "le titre est sous la barre (\(quand))")
         if app.frame.width < app.frame.height {
             XCTAssertEqual(titre.frame.minX, 16, accuracy: 0.5, "la page a zoomé ou glissé (\(quand))")
-            XCTAssertEqual(titre.frame.maxX, app.frame.width - 16, accuracy: 0.5, "la page a zoomé (\(quand))")
+            // Replié, le Duo a ses onglets à droite : la page y est moins large.
+            if app.frame.width < app.frame.height * 0.6 { XCTAssertEqual(titre.frame.maxX, app.frame.width - 16, accuracy: 0.5, "la page a zoomé (\(quand))") }
         }
         XCTAssertLessThan(titre.frame.minY, barre + 40, "le titre est trop bas (\(quand))")
     }
