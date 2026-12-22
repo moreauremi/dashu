@@ -77,7 +77,7 @@ struct EcranTaches: View {
                 } else {
                     ForEach(modele.groupes(colonne, aujourdhui: aujourdhui)) { groupe in
                         Section {
-                            lignes(groupe.taches)
+                            lignes(groupe.taches, sousLeJour: jour(de: groupe.section))
                         } header: {
                             enTete(groupe)
                         }
@@ -125,14 +125,24 @@ struct EcranTaches: View {
     /// Aucune tâche nulle part, même faite : la première ouverture. Ensuite, une colonne vide est une bonne nouvelle.
     private var premiereFois: Bool { modele.chargement == .pret && modele.taches.isEmpty && !espaces.lectureSeule }
 
-    private func lignes(_ taches: [Tache]) -> some View {
+    /// Le jour que dit le titre de la section, s'il n'en dit qu'un.
+    private func jour(de section: SectionTaches) -> Jour? {
+        switch section {
+        case .aujourdhui: aujourdhui
+        case .demain: aujourdhui.ajouter(jours: 1)
+        case .enRetard, .plusTard: nil
+        }
+    }
+
+    private func lignes(_ taches: [Tache], sousLeJour: Jour? = nil) -> some View {
         ForEach(taches) { tache in
             let espace = espaces.slug == EspaceActif.ensemble ? espaces.espace(tache.space) : nil
             LigneTache(
                 tache: tache,
                 espace: espace,
                 aujourdhui: aujourdhui,
-                cocher: espaces.lectureSeule ? nil : { modele.basculer(tache.id) }
+                cocher: espaces.lectureSeule ? nil : { modele.basculer(tache.id) },
+                sousLeJour: sousLeJour
             )
             .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
             .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }

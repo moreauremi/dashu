@@ -9,6 +9,8 @@ struct LigneTache: View {
     let aujourdhui: Jour
     /// Absent en lecture seule.
     let cocher: (() -> Void)?
+    /// Le jour que dit déjà le titre de la section : la puce ne garde que l'heure. VoiceOver dit toujours tout.
+    var sousLeJour: Jour?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -45,10 +47,14 @@ struct LigneTache: View {
 
     private var enRetard: Bool { !tache.done && tache.due_date.map { $0 < aujourdhui } == true }
 
-    private var echeance: String? {
-        tache.due_date.map { jour in
-            jour.relatif(a: aujourdhui) + (tache.due_time.map { " · \($0)" } ?? "")
-        }
+    private var echeance: String? { Self.echeance(tache, aujourdhui: aujourdhui, sousLeJour: sousLeJour) }
+
+    /// « demain · 14:00 », ou « 14:00 » sous le titre « Demain ».
+    nonisolated static func echeance(_ tache: Tache, aujourdhui: Jour, sousLeJour: Jour?) -> String? {
+        guard let jour = tache.due_date else { return nil }
+        let heure = tache.due_time?.description
+        if jour == sousLeJour { return heure }
+        return jour.relatif(a: aujourdhui) + (heure.map { " · \($0)" } ?? "")
     }
 
     private var sousTaches: String? {

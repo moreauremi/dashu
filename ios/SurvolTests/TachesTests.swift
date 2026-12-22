@@ -35,6 +35,19 @@ struct TachesTests {
         #expect(try noms("2027-01-18") == ["Aujourd’hui", "Demain", "Samedi"], "lundi")
     }
 
+    @Test func laPuceNeReditPasLeJourDeLaSection() throws {
+        let lundi = try #require(Jour("2027-01-11"))
+        func puce(_ ecart: Int, _ heure: String?, sous jour: Jour?) -> String? {
+            let tache = Tache(locale: -1, NouvelleTache(title: "TP", space: "ecole", due_date: lundi.ajouter(jours: ecart), due_time: heure.flatMap { Heure($0) }))
+            return LigneTache.echeance(tache, aujourdhui: lundi, sousLeJour: jour)
+        }
+        #expect(puce(0, "14:00", sous: lundi) == "14:00")
+        #expect(puce(0, nil, sous: lundi) == nil)
+        #expect(puce(1, "14:00", sous: lundi.ajouter(jours: 1)) == "14:00")
+        #expect(puce(-1, "14:00", sous: lundi) == "hier · 14:00", "en retard, elle garde sa date")
+        #expect(puce(0, nil, sous: nil) == "aujourd’hui", "sans section du jour : la recherche, l'aperçu")
+    }
+
     @Test func joursRelatifs() throws {
         let lundi = try #require(Jour("2027-01-11"))
         #expect(lundi.ajouter(jours: -1).relatif(a: lundi) == "hier")
