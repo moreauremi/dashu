@@ -37,6 +37,8 @@ async fn la_page_cgu_est_publique() {
             .body
             .contains("Revendre, louer ou prêter l'accès à ton compte.")
     );
+    // Page ouverte par l'app iPhone : aucun abonnement (règle 3.1.1 d'Apple).
+    assert!(!response.body.to_lowercase().contains("abonnement"));
     assert!(
         app.client()
             .get("/login")
