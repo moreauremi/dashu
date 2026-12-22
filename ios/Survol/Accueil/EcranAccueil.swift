@@ -242,7 +242,9 @@ struct EcranAccueil: View {
                 tache: tache,
                 espace: nomDeLEspace(tache.space),
                 aujourdhui: aujourdhui,
-                cocher: espaces.lectureSeule ? nil : { modele.taches.basculer(tache.id) }
+                cocher: espaces.lectureSeule ? nil : { modele.taches.basculer(tache.id) },
+                // « Aujourd'hui » et « Pour demain » disent déjà le jour ; une tâche en retard garde le sien.
+                sousLeJour: tache.due_date.map { max($0, aujourdhui) }
             )
         }
         .navigationLinkIndicatorVisibility(.hidden)
