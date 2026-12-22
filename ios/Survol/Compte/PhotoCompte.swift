@@ -24,7 +24,7 @@ struct LignePhoto: View {
                 Button("Prendre une photo", systemImage: "camera") { appareil = true }
             }
             if reglages.reglages?.has_avatar == true {
-                Button("Supprimer la photo", systemImage: "trash", role: .destructive) { supprime = true }
+                Button("Supprimer la photo", systemImage: "trash", role: .destructive) { supprime = true }.tint(Jeton.danger)
             }
         } label: {
             Label("Modifier la photo", systemImage: "camera")

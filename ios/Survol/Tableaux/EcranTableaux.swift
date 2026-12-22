@@ -64,7 +64,7 @@ struct EcranTableaux: View {
                             saisie = tableau.title
                             aRenommer = tableau
                         }
-                        Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(tableau) }
+                        Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(tableau) }.tint(Jeton.danger)
                     }
                 }
                 .swipeActions(edge: .trailing) {

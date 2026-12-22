@@ -8,6 +8,7 @@ struct BoutonDeconnexion: View {
 
     var body: some View {
         Button("Se déconnecter", role: .destructive) { demande = true }
+            .foregroundStyle(Jeton.danger)
             .confirmationDialog("Se déconnecter de Survol ?", isPresented: $demande, titleVisibility: .visible) {
                 Button("Se déconnecter", role: .destructive) {
                     Task { await session.seDeconnecter() }

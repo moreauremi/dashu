@@ -119,6 +119,7 @@ struct SectionAccordMessagerie: View {
                     .foregroundStyle(Jeton.texte)
             }
             Button("Retirer mon accord", role: .destructive) { confirmer = true }
+                .foregroundStyle(Jeton.danger)
                 .disabled(envoi)
                 .confirmationDialog("Retirer ton accord ?", isPresented: $confirmer, titleVisibility: .visible) {
                     Button("Retirer mon accord", role: .destructive, action: retirer)
