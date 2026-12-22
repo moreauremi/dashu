@@ -45,6 +45,7 @@ struct EcranTableau: View {
             }
             .animation(.easeOut(duration: 0.12), value: page.phase)
             .overlay(alignment: .top) { bandeau }
+            .overlay(alignment: .topTrailing) { presents }
             .animation(.smooth, value: page.etat)
             .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
             .navigationBarTitleDisplayMode(.inline)
@@ -146,10 +147,6 @@ struct EcranTableau: View {
                 Button(role: .close) { Task { await fermer() } }.tint(Jeton.texte)
             }
         }
-        if !page.pairs.isEmpty {
-            ToolbarItem(placement: .topBarTrailing) { Presents(pairs: page.pairs, ou: "le tableau") }
-            ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        }
         if !lectureSeule {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if !modele.espaces.coupes.contains("tasks") {
@@ -158,6 +155,14 @@ struct EcranTableau: View {
                 }
                 Button("Ajouter un post-it", systemImage: "note.text.badge.plus") { page.postit() }.disabled(!peutDessiner)
             }
+        }
+    }
+
+    /// Sous la barre, pas dedans : elle repliait les outils dans « … » dès qu'un camarade arrivait. On dessine au travers.
+    @ViewBuilder
+    private var presents: some View {
+        if !page.pairs.isEmpty, phrase == nil {
+            Presents(pairs: page.pairs, ou: "le tableau").dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.top, 8).padding(.trailing, 16).allowsHitTesting(false).transition(.opacity)
         }
     }
 
