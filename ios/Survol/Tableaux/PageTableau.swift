@@ -10,6 +10,8 @@ final class PageTableau: PageWeb {
     private(set) var etat = MessageTableau.Etat.enregistre
     /// On ne peut pas dessiner en ce moment.
     private(set) var fige = false
+    /// Des traits que le serveur n'a peut-être pas. Survit à un nouveau chargement, comme eux.
+    @ObservationIgnored private(set) var aPerdre = false
     private(set) var pairs: [MessagePont.Pair] = []
     /// Le texte des objets choisis ; vide sans objet, ou sans texte.
     private(set) var selection = ""
@@ -58,12 +60,21 @@ final class PageTableau: PageWeb {
         switch message {
         case .pret(let version):
             guard version == 1 else { return abandonner(ErreurSurvol.illisible) }
+            // WebKit a pu le rallumer en chargeant la page.
+            web.scrollView.pinchGestureRecognizer?.isEnabled = false
             estPrete()
         case .etat(.partie, _):
             abandonner(ErreurSurvol.refus(code: 404, message: ""))
         case .etat(let nouveau, let fige):
             etat = nouveau
             self.fige = fige
+            switch nouveau {
+            case .enregistre: aPerdre = false
+            case .enCours: aPerdre = true
+            // Avant d'être prête, l'ouverture n'a pas abouti : il n'y a rien à perdre.
+            case .horsLigne where phase == .prete: aPerdre = true
+            default: break
+            }
             if nouveau == .session { Task { await recharger() } }
         case .pairs(let liste): pairs = liste
         case .selection(let texte): selection = texte

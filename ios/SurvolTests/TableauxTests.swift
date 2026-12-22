@@ -67,6 +67,23 @@ struct TableauxTests {
         #expect(restee == nil)
     }
 
+    /// Des traits faits hors connexion restent à perdre pendant une reprise, jusqu'à ce que la page dise « enregistré ».
+    @Test func lesTraitsHorsConnexionSeSaventPendantUneReprise() async throws {
+        let session = try await modele().session
+        let page = PageTableau(tableau: 1, client: session.client, serveur: session.serveur)
+        func etat(_ valeur: String) { page.lire(["type": "etat", "valeur": valeur, "fige": false]) }
+        etat("hors_ligne")
+        #expect(!page.aPerdre, "l'ouverture n'a pas abouti : rien à perdre")
+        page.lire(["type": "pret", "version": 1, "schema": 1])
+        etat("hors_ligne")
+        page.fermer()
+        #expect(page.aPerdre)
+        etat("lecture_seule")
+        #expect(page.aPerdre)
+        etat("enregistre")
+        #expect(!page.aPerdre)
+    }
+
     /// La page montre les textes des camarades : seule la forme prévue passe.
     @Test func lePontNeLitQueCeQuiEstPrevu() {
         #expect(MessageTableau(["type": "pret", "version": 1, "schema": 1]) == .pret(version: 1))

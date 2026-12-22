@@ -117,7 +117,10 @@ struct EcranTableau: View {
     }
 
     private func fermer() async {
-        guard page.phase == .prete, !lectureSeule else { return modele.ouvert = nil }
+        guard page.phase == .prete, !lectureSeule else {
+            if page.aPerdre { perte = true } else { modele.ouvert = nil }
+            return
+        }
         fermeture = true
         let enregistre = await page.terminer()
         fermeture = false

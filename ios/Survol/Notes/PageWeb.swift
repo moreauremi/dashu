@@ -68,6 +68,8 @@ class PageWeb: NSObject {
         essais += 1
         phase = .charge
         await avantDeRecharger()
+        // Fermée pendant l'attente : elle ne se rouvre pas.
+        guard phase == .charge else { return }
         guard essais <= 2 else { return abandonner(ErreurSurvol.horsLigne) }
         await charger()
     }
@@ -83,8 +85,10 @@ class PageWeb: NSObject {
             else { throw ErreurSurvol.illisible }
             var demande = URLRequest(url: page, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
             demande.setValue(secret, forHTTPHeaderField: "X-Survol-Billet")
+            guard phase == .charge else { return }
             web.load(demande)
         } catch {
+            guard phase == .charge else { return }
             abandonner(error)
         }
     }
