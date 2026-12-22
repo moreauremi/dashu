@@ -15,6 +15,7 @@ struct EcranPlus<Ecran: View>: View {
     var body: some View {
         NavigationStack {
             List {
+                Section { BoutonRecherche(session: session, espaces: espaces) }
                 Section { compte }
                 Section("Espace actif") { espaceActif }
                 let autres = RaccourcisBarre.horsBarre(barre.onglets, coupes: espaces.moi?.modules_coupes ?? [])

@@ -134,6 +134,15 @@ struct Etat {
         case "POST /app/revoquer":
             return (200, Data("{}".utf8))
 
+        // Recherche (`q`) : comme le serveur, en plus simple.
+        case "GET /files" where query["q"] != nil:
+            let mots = Recherche.mots(query["q"] ?? "")
+            let fichiers = try JSONDecoder().decode([Fichier].self, from: fixes[chemin] ?? Data("[]".utf8))
+            return try ok(fichiers.filter { Recherche.correspond(mots, [$0.name]) })
+        case "GET /notes" where query["q"] != nil:
+            let mots = Recherche.mots(query["q"] ?? "")
+            return try ok(resumes.filter { Recherche.correspond(mots, [$0.title, $0.excerpt, notes[$0.id]?.body_md ?? ""]) })
+
         case "GET /moi", "GET /spaces", "GET /files", "GET /folders":
             return (200, fixes[chemin] ?? Data("[]".utf8))
         case "GET /spaces/perso/dashboard":

@@ -40,24 +40,20 @@ struct RacineView: View {
     @ViewBuilder
     private func contenu(de onglet: Onglet) -> some View {
         switch onglet {
-        case .plus:
-            EcranPlus(session: session, espaces: espaces, reglages: reglages, barre: barre) { ecran($0) }
-        default:
-            ecran(onglet)
-        }
-    }
-
-    /// L'écran racine d'un onglet. Plus l'ouvre aussi pour ceux qui n'ont pas leur place dans la barre.
-    @ViewBuilder
-    private func ecran(_ onglet: Onglet) -> some View {
-        switch onglet {
+        case .notes:
+            EcranNotes(session: session, espaces: espaces)
+        case .accueil:
+            EcranAccueil(session: session, espaces: espaces)
+        case .fichiers, .plus:
         case .taches:
             EcranTaches(session: session, espaces: espaces)
         case .agenda:
             EcranAgenda(session: session, espaces: espaces)
         case .notes:
             EcranNotes(session: session, espaces: espaces)
-        case .accueil, .fichiers, .plus:
+        case .accueil:
+            EcranAccueil(session: session, espaces: espaces)
+        case .fichiers, .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }
     }
