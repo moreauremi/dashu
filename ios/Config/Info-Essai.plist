@@ -26,6 +26,8 @@
 	<dict>
 		<key>UIColorName</key>
 		<string>fond</string>
+		<key>UIImageName</key>
+		<string>logo</string>
 	</dict>
 	<key>UIApplicationShortcutItems</key>
 	<array>
@@ -49,7 +51,7 @@
 			<key>UIApplicationShortcutItemType</key>
 			<string>prochainCours</string>
 			<key>UIApplicationShortcutItemTitle</key>
-			<string>Prochain cours</string>
+			<string>Ensuite</string>
 			<key>UIApplicationShortcutItemIconSymbolName</key>
 			<string>calendar</string>
 		</dict>
