@@ -21,6 +21,10 @@ struct PontTests {
         #expect(MessagePont(["type": "photo", "action": "choisir"]) == .photo(.choisir))
         #expect(MessagePont(["type": "photo", "action": "retirer", "cle": cle.uuidString]) == .photo(.retirer(cle)))
         #expect(MessagePont(["type": "image", "fichier": 12, "legende": "x"]) == .image(fichier: 12))
+        #expect(MessagePont(["type": "menu", "genre": "blocs", "ouvert": false]) == .menu(nil))
+        let citation: [String: Any] = ["id": "citation", "titre": "Citation", "detail": "En retrait", "icone": "b-quote", "raccourci": ">", "groupe": "Blocs"]
+        #expect(MessagePont(["type": "menu", "genre": "blocs", "ouvert": true, "requete": "cit", "choix": [citation, citation, ["id": 3]]])
+            == .menu(MenuBlocs(requete: "cit", choix: [.init(id: "citation", titre: "Citation", detail: "En retrait", icone: "b-quote", groupe: "Blocs")])))
         #expect(MessagePont(["type": "confirme", "titre": "T", "md": "x"]) == .confirme(titre: "T", md: "x"))
         #expect(MessagePont(["type": "brouillon", "titre": "T", "md": "x", "revision": 4]) == .brouillon(titre: "T", md: "x", revision: 4))
     }
@@ -30,6 +34,10 @@ struct PontTests {
         #expect(MessagePont(["type": "jeton"]) == nil)
         #expect(MessagePont(["type": "photo", "action": "reessayer", "cle": "x"]) == nil)
         #expect(MessagePont(["type": "image", "fichier": "../1"]) == nil)
+        #expect(MessagePont(["type": "menu", "genre": "tableau", "ouvert": false]) == nil, "un genre inconnu s'ignore")
+        #expect(MessagePont(["type": "menu", "genre": "blocs", "ouvert": true, "requete": ""]) == nil)
+        let bloc: [String: Any] = ["id": "x", "titre": "X"]
+        #expect(MessagePont(["type": "menu", "genre": "blocs", "ouvert": true, "requete": "", "choix": Array(repeating: bloc, count: 41)]) == nil)
         #expect(MessagePont(["type": "etat", "valeur": "autre", "fige": false]) == nil)
         #expect(MessagePont(["type": "brouillon", "titre": "T", "md": "x"]) == nil)
         let tropLong = String(repeating: "a", count: MessagePont.tailleMax + 1)
@@ -81,6 +89,7 @@ struct BlocsMarkdownTests {
         #expect(blocs[5].1 == "fait")
         #expect(blocs.last?.1 == "vlan 30\n name x")
     }
+
     /// Une adresse nue se touche aussi ; dans du code, elle reste du texte.
     @Test func lesAdressesNuesSontDesLiens() throws {
         let texte = try #require(BlocNote.lire("Voir https://exemple.fr/a, [ici](https://b.fr) et `https://code.fr`.").first).texte

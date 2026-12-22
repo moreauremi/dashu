@@ -14,6 +14,8 @@ final class EditeurWeb: PageWeb {
     private(set) var annulable = false
     private(set) var retablissable = false
     private(set) var pairs: [MessagePont.Pair] = []
+    /// Le menu « / », quand la page l'ouvre.
+    private(set) var menu: MenuBlocs?
 
     /// Les messages qui portent du texte, et les fins de session : l'affaire du modèle de la note.
     @ObservationIgnored var recevoir: (MessagePont) -> Void = { _ in }
@@ -32,12 +34,14 @@ final class EditeurWeb: PageWeb {
 
     override func recharger() async {
         pairs = []
+        menu = nil
         await super.recharger()
     }
 
     override func fermer() {
         super.fermer()
         pairs = []
+        menu = nil
         prise = nil
     }
 
@@ -88,6 +92,10 @@ final class EditeurWeb: PageWeb {
     func annuler() { lancer("return survolEditeur.annuler()") }
     func retablir() { lancer("return survolEditeur.retablir()") }
 
+    /// La page efface « /mot », applique le bloc et referme le menu.
+    func choisir(_ bloc: String) { lancer("return survolEditeur.choisir(id)", ["id": bloc]) }
+    func fermerLeMenu() { lancer("return survolEditeur.fermerMenu()") }
+
     /// Passe en écriture. WebKit n'ouvre le clavier seul que dans certains cas : sinon, un toucher dans le texte l'ouvre.
     func ecrire() {
         tenirLaPlace()
@@ -128,9 +136,12 @@ final class EditeurWeb: PageWeb {
         case .pret(let version, _):
             guard version == 1 else { return abandonner(ErreurSurvol.illisible) }
             estPrete()
+            // Un serveur d'avant ne connaît pas cette commande : sa page garde son menu.
+            lancer("return survolEditeur.menusNatifs?.() ?? false")
         case .etat(let nouveau, let fige):
             etat = nouveau
             self.fige = fige
+            if fige { menu = nil }
             if nouveau == .session { Task { await recharger() } }
         case .selection(let actifs, let annuler, let retablir):
             self.actifs = actifs
@@ -138,6 +149,8 @@ final class EditeurWeb: PageWeb {
             retablissable = retablir
         case .pairs(let liste):
             pairs = liste
+        case .menu(let nouveau):
+            menu = nouveau
         case .brouillon:
             // On tape : c'est le curseur qui mène.
             prise = nil

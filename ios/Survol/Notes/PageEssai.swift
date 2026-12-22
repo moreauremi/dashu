@@ -6,10 +6,47 @@ enum PageEssai {
     /// Le compte rendu des données d'essai.
     private static let autre = 2
 
+    /// Le menu « / », avec la même forme de message que `frontend/editor/pont.js`.
+    private static let blocs = """
+    let natif = false, ouvert = false;
+    const BLOCS = [["texte", "Texte", "Un paragraphe simple", "b-text"], ["titre-1", "Titre 1", "Grand titre de partie", "b-h1"],
+      ["titre-2", "Titre 2", "Titre moyen", "b-h2"], ["titre-3", "Titre 3", "Petit titre", "b-h3"], ["puces", "Liste à puces", "Une liste simple", "b-list"],
+      ["numeros", "Liste numérotée", "Une liste avec des numéros", "b-olist"], ["taches", "Liste de tâches", "Des cases à cocher", "tasks"],
+      ["tableau", "Tableau", "Lignes et colonnes", "b-table"], ["citation", "Citation", "Un passage mis en retrait", "b-quote"],
+      ["separateur", "Séparateur", "Une ligne entre deux parties", "b-hr"], ["code", "Bloc de code", "Du code, en police fixe", "code"],
+      ["lien", "Lien", "Une adresse, une note ou un fichier", "link", "Insérer"], ["image", "Image", "Envoyer une photo dans l'espace", "image", "Insérer"],
+      ["date", "Date du jour", "Écrit la date d'aujourd'hui", "calendar", "Insérer"]];
+    const mot = () => {
+      const s = getSelection(), n = s.anchorNode;
+      if (n?.nodeType !== 3) return null;
+      const m = n.data.slice(0, s.anchorOffset).match(/(?:^|\\s)\\/([^\\s\\/]*)$/);
+      return m && { n, de: s.anchorOffset - m[1].length - 1, a: s.anchorOffset, requete: m[1] };
+    };
+    const trouves = (q) => BLOCS.filter((b) => b[1].toLowerCase().split(" ").some((d) => d.startsWith(q.toLowerCase())));
+    function fermerMenu() { const etait = ouvert; ouvert = false; if (etait) dire({ type: "menu", genre: "blocs", ouvert: false }); return etait; }
+    function suivre() {
+      const m = natif && mot();
+      if (!m) return fermerMenu();
+      ouvert = true;
+      dire({ type: "menu", genre: "blocs", ouvert: true, requete: m.requete, choix: trouves(m.requete).map(([id, titre, detail, icone, groupe]) =>
+        ({ id, titre, detail, icone, raccourci: "", groupe: groupe || "Blocs" })) });
+    }
+    function choisir(id) {
+      const m = mot(), b = BLOCS.find((b) => b[0] === id);
+      if (!ouvert || !m || !b) return false;
+      m.n.replaceData(m.de, m.a - m.de, "[" + b[1] + "] ");
+      getSelection().collapse(m.n, m.de + b[1].length + 3);
+      fermerMenu();
+      return true;
+    }
+    """
+
     static var html: String {
         let etat = CommandLine.arguments.contains("-essai-coupure") ? "hors_ligne" : "enregistre"
         // La page du serveur ajoute elle-même la marge du haut depuis décembre 2026 ; avant, non. Le titre tombe au même endroit.
         let marge = CommandLine.arguments.contains("-essai-ancienne-page") ? "0px" : "env(safe-area-inset-top)"
+        // Une page d'avant n'a pas ces trois commandes.
+        let menu = CommandLine.arguments.contains("-essai-ancienne-page") ? "" : "menusNatifs() { natif = true; return true; }, choisir, fermerMenu,"
         let suite = (1...40).map { "<p>Paragraphe \($0). Un port access appartient à un seul VLAN ; un trunk en transporte plusieurs.</p>" }.joined()
         return """
         <!doctype html><html lang="fr"><head><meta charset="utf-8">
@@ -29,11 +66,18 @@ enum PageEssai {
         <p><a href="tel:123">Lien refusé</a></p><p><a href="/notes/\(autre)">Lien vers une note</a></p>
         <p><button onclick="window.open('https://example.com/')">Ouvrir le lien</button></p>\(suite)</div>
         </div></main><script>
+        \(blocs)
         const dire = (m) => webkit.messageHandlers.survol.postMessage(m);
         const titre = document.querySelector("input"), texte = document.getElementById("editor");
+        texte.addEventListener("input", suivre);
+        texte.addEventListener("keydown", (e) => {
+          const premier = e.key === "Enter" && ouvert && trouves(mot()?.requete ?? "")[0];
+          if (premier) { e.preventDefault(); choisir(premier[0]); }
+        });
         const ouvrir = (oui) => { titre.readOnly = !oui; texte.contentEditable = oui; };
         window.survolEditeur = {
           ecrire() { ouvrir(true); texte.focus(); return true; },
+          \(menu)
           format() { return true; }, annuler() { return true; }, retablir() { return true; },
           async enregistrer() { return true; },
           photosNatives() { return \(CommandLine.arguments.contains("-essai-ancienne-page") ? "false" : "true"); },

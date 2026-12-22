@@ -24,6 +24,8 @@ enum MessagePont: Equatable, Sendable {
     case photo(ActionPhoto)
     /// Agrandir une image de la note.
     case image(fichier: Int)
+    /// Le menu « / » : ouvert avec ses choix, ou `nil` quand il se ferme.
+    case menu(MenuBlocs?)
 
     enum ActionPhoto: Equatable, Sendable {
         /// « Image » dans le menu « / ».
@@ -86,6 +88,22 @@ enum MessagePont: Equatable, Sendable {
         case "image":
             guard let fichier = corps["fichier"] as? Int, fichier > 0 else { return nil }
             self = .image(fichier: fichier)
+        case "menu":
+            // Un autre genre viendra peut-être un jour : cette version ne sait pas le dessiner.
+            guard texte("genre", max: 20) == "blocs", let ouvert = corps["ouvert"] as? Bool else { return nil }
+            guard ouvert else {
+                self = .menu(nil)
+                return
+            }
+            guard let requete = texte("requete", max: 400), let liste = corps["choix"] as? [[String: Any]], liste.count <= 40 else { return nil }
+            var vus: Set<String> = []
+            self = .menu(MenuBlocs(requete: requete, choix: liste.compactMap { choix in
+                guard let id = choix["id"] as? String, (1...40).contains(id.utf8.count), let titre = choix["titre"] as? String, !titre.isEmpty,
+                      vus.insert(id).inserted
+                else { return nil }
+                func court(_ cle: String) -> String { String((choix[cle] as? String ?? "").prefix(80)) }
+                return MenuBlocs.Choix(id: id, titre: String(titre.prefix(80)), detail: court("detail"), icone: court("icone"), groupe: court("groupe"))
+            }))
         default:
             return nil
         }

@@ -219,7 +219,7 @@ final class ModeleNote: Identifiable {
             photos.recevoir(action)
         case .image(let fichier):
             images.agrandir(fichier)
-        case .etat, .selection:
+        case .etat, .selection, .menu:
             break
         }
     }

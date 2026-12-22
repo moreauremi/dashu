@@ -92,6 +92,39 @@ final class NotesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Ajouter une photo"].waitForExistence(timeout: 3))
     }
 
+    /// « / » ouvre le menu de l'app, clavier ouvert ; taper filtre, toucher applique, et on continue d'écrire.
+    func testLeMenuDesBlocs() {
+        let app = notes()
+        ouvrirLEditeur(app)
+        Thread.sleep(forTimeInterval: 2)
+        app.typeText("/")
+        let titre = app.buttons["Titre 1"].firstMatch
+        XCTAssertTrue(titre.waitForExistence(timeout: 5), "le menu ne s'ouvre pas")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "le clavier s'est fermé")
+        garder("\(theme)-Blocs", fond: false)
+        app.typeText("cit")
+        let citation = app.buttons["Citation"].firstMatch
+        XCTAssertTrue(citation.waitForExistence(timeout: 5))
+        XCTAssertTrue(titre.waitForNonExistence(timeout: 3), "la liste n'est pas filtrée")
+        garder("\(theme)-Blocs-Filtre", fond: false)
+        citation.tap()
+        XCTAssertTrue(citation.waitForNonExistence(timeout: 3), "le menu reste ouvert")
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "choisir a fermé le clavier")
+        app.typeText("suite /zzz")
+        XCTAssertTrue(app.staticTexts["Aucun bloc ne correspond"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS '[Citation] suite'")).firstMatch.exists, "on n'écrit plus à la suite")
+        garder("\(theme)-Blocs-Vide", fond: false)
+    }
+
+    /// Une page d'avant n'envoie rien : l'app n'invente pas de menu.
+    func testUneAnciennePageGardeSonMenu() {
+        let app = notes(["-essai-ancienne-page"])
+        ouvrirLEditeur(app)
+        Thread.sleep(forTimeInterval: 2)
+        app.typeText("/")
+        XCTAssertFalse(app.buttons["Titre 1"].waitForExistence(timeout: 3))
+    }
+
     private func ouvrirLEditeur(_ app: XCUIApplication) {
         app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Cours réseau'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))

@@ -26,7 +26,7 @@ struct EcranNote: View {
         // Jusque sous le clavier : ses coins arrondis laissent voir ce qu'il y a derrière.
         .background { Jeton.fond.ignoresSafeArea() }
         .safeAreaInset(edge: .top) { bandeau }
-        .safeAreaInset(edge: .bottom) { if note.ecriture { BarreFormat(editeur: note.editeur, photos: note.photos) } }
+        .safeAreaInset(edge: .bottom) { if note.ecriture { PiedDeLEditeur(editeur: note.editeur, photos: note.photos) } }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { outils }
         .toolbar(note.ecriture ? .hidden : .automatic, for: .tabBar)

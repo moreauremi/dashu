@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// La barre de mise en forme et, au-dessus, le menu « / » quand il est ouvert. Ensemble dans la marge du bas : la page
+/// se raccourcit d'autant, et la ligne en cours reste visible.
+struct PiedDeLEditeur: View {
+    let editeur: EditeurWeb
+    let photos: PhotosDeNote
+    @Namespace private var verre
+    @Environment(\.accessibilityReduceMotion) private var sansMouvement
+
+    var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                if let menu = editeur.menu {
+                    PanneauBlocs(menu: menu, choisir: editeur.choisir, fermer: editeur.fermerLeMenu)
+                        .glassEffectID("menu", in: verre)
+                        .padding(.horizontal)
+                        .transition(.opacity)
+                }
+                BarreFormat(editeur: editeur, photos: photos).glassEffectID("barre", in: verre)
+            }
+        }
+        .animation(sansMouvement ? nil : .smooth(duration: 0.25), value: editeur.menu == nil)
+    }
+}
+
 /// La barre de mise en forme, en verre, posée au-dessus du clavier : les commandes de l'éditeur du site.
 struct BarreFormat: View {
     let editeur: EditeurWeb
