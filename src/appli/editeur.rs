@@ -250,9 +250,12 @@ pub(crate) async fn admettre(
 async fn route_ouverte(state: &AppState, editeur: &Editeur, parts: &mut Parts) -> AppResult<bool> {
     let route = parts.extensions.get::<MatchedPath>().cloned();
     let id = Path::<i64>::from_request_parts(parts, state).await;
-    let (Method::GET, Some(route), Ok(Path(id))) = (&parts.method, route, id) else {
+    let (Some(route), Ok(Path(id))) = (route, id) else {
         return Ok(false);
     };
+    if parts.method != Method::GET {
+        return Ok(false);
+    }
     Ok(match route.as_str() {
         "/app/notes/{id}" | "/notes/{id}/live" => id == editeur.note,
         // Une image de la note : un fichier de son espace.
