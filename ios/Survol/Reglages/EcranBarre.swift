@@ -23,20 +23,15 @@ struct EcranBarre: View {
                         enregistrer(liste)
                     }
                     .moveDisabled(!modele.peutEcrire)
-                Label("Plus", systemImage: Onglet.plus.symbole)
-                    .foregroundStyle(Jeton.texte2)
-                    .badge("Toujours là")
+                ligneFixe("Plus", Onglet.plus.symbole, "Toujours là")
             } header: {
-                Text("Dans la barre · \(dans.count) sur \(Barre.maximum)")
+                EnTete(titre: "Dans la barre", detail: "\(dans.count) sur \(Barre.maximum)")
             } footer: {
                 Text("Glisse une ligne pour changer l’ordre. Quatre au plus : retires-en un pour en ajouter un autre.")
             }
-            Section("Autres raccourcis") {
+            Section(entete: "Autres raccourcis") {
                 ForEach(autres, id: \.self) { cle in ligneAutre(cle) }
-                Label("Messages", systemImage: "bubble.left")
-                    .badge("bientôt")
-                    .disabled(true)
-                    .accessibilityElement(children: .combine)
+                ligneFixe("Messages", "bubble.left", "bientôt")
                     .accessibilityHint("Pas encore disponible")
             }
         }
@@ -50,6 +45,28 @@ struct EcranBarre: View {
     }
 
     // MARK: Les lignes
+
+    /// Lu avant le bouton : la poignée se dit « Réorganiser Notes », pas « Réorganiser Retirer Notes de la barre ».
+    private func nom(_ onglet: Onglet) -> some View {
+        Label {
+            Text(onglet.titre)
+        } icon: {
+            Image(systemName: onglet.symbole).accessibilityHidden(true)
+        }
+        .foregroundStyle(Jeton.texte)
+        .accessibilitySortPriority(1)
+    }
+
+    /// Une ligne sans bouton, alignée sur les autres.
+    private func ligneFixe(_ titre: String, _ symbole: String, _ etat: String) -> some View {
+        HStack {
+            Color.clear.frame(width: 44, height: 44)
+            Label(titre, systemImage: symbole)
+        }
+        .foregroundStyle(Jeton.texte2)
+        .badge(etat)
+        .accessibilityElement(children: .combine)
+    }
 
     @ViewBuilder
     private func ligneDansLaBarre(_ cle: String) -> some View {
@@ -66,7 +83,7 @@ struct EcranBarre: View {
                 .buttonStyle(.borderless)
                 .disabled(dans.count <= 1 || !modele.peutEcrire)
                 .accessibilityLabel("Retirer \(onglet.titre) de la barre")
-                Label(onglet.titre, systemImage: onglet.symbole).foregroundStyle(Jeton.texte)
+                nom(onglet)
             }
             .accessibilityAction(named: "Monter") { enregistrer(RaccourcisBarre.decaler(dans, cle, pas: -1)) }
             .accessibilityAction(named: "Descendre") { enregistrer(RaccourcisBarre.decaler(dans, cle, pas: 1)) }
@@ -88,7 +105,7 @@ struct EcranBarre: View {
                 .buttonStyle(.borderless)
                 .disabled(dans.count >= Barre.maximum || !modele.peutEcrire)
                 .accessibilityLabel("Ajouter \(onglet.titre) à la barre")
-                Label(onglet.titre, systemImage: onglet.symbole).foregroundStyle(Jeton.texte)
+                nom(onglet)
             }
         }
     }

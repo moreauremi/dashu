@@ -36,7 +36,7 @@ struct EcranAccueil: View {
             .navigationTitle("Accueil")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    BoutonRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda)
+                    BoutonRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda, teinte: Jeton.texte)
                 }
             }
             .choixEspace(espaces)
@@ -92,6 +92,7 @@ struct EcranAccueil: View {
             }
         }
         .safeAreaBar(edge: .top) { bandeaux }
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await modele.actualiser() }
     }
 

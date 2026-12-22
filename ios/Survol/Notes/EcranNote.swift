@@ -95,7 +95,7 @@ struct EcranNote: View {
                     .accessibilityHint(note.horsLigne ? "Modifier est impossible hors connexion." : "")
             }
         }
-        ToolbarItem(placement: .topBarTrailing) { menu }
+        ToolbarItem(placement: .topBarTrailing) { menu.tint(Jeton.texte) }
     }
 
     private var menu: some View {
@@ -147,7 +147,7 @@ private struct Bandeau: View {
             .font(.footnote)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .glassEffect(.regular, in: .capsule)
+            .modifier(VerreLisible(forme: .capsule))
             .padding(.horizontal)
             .padding(.top, 4)
             .accessibilityElement(children: .combine)

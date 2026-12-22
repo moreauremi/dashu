@@ -56,6 +56,15 @@ final class EcransUITests: XCTestCase {
         barre.tap()
         XCTAssertTrue(app.navigationBars["Barre du bas"].waitForExistence(timeout: 5))
         garder("\(theme)-Barre", fond: false)
+
+        // Glisser « Notes » en tête : la vraie barre suit.
+        let onglets = app.tabBars.buttons
+        XCTAssertEqual(onglets.element(boundBy: 0).label, "Tâches")
+        let poignees = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réorganiser'"))
+        XCTAssertEqual(poignees.element(boundBy: 2).label, "Réorganiser Notes")
+        poignees.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: poignees.element(boundBy: 0), withVelocity: .slow, thenHoldForDuration: 0.3)
+        garder("\(theme)-Barre-Glissée", fond: false)
+        XCTAssertEqual(onglets.element(boundBy: 0).label, "Notes")
     }
 
     /// Exigence 23 : une feuille ouverte ne se voit pas dans le sélecteur d'apps. À regarder sur la capture.

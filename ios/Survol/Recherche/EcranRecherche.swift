@@ -9,10 +9,13 @@ struct BoutonRecherche: View {
     let espaces: EspaceActif
     var taches: ModeleTaches?
     var agenda: ModeleAgenda?
+    /// En noir dans une barre d'outils ; l'accent sinon.
+    var teinte: Color?
     @State private var ouverte = false
 
     var body: some View {
         Button("Rechercher", systemImage: "magnifyingglass") { ouverte = true }
+            .tint(teinte)
             .fullScreenCover(isPresented: $ouverte) {
                 EcranRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda)
             }
@@ -49,7 +52,7 @@ struct EcranRecherche: View {
                 .navigationTitle("Rechercher")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() } }
+                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
                 }
                 .searchable(text: $modele.texte, isPresented: $saisie, prompt: "Tâches, cours, notes, fichiers")
                 .autocorrectionDisabled()
@@ -209,7 +212,11 @@ private struct LigneFichierTrouve: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "doc").foregroundStyle(Jeton.texte2).accessibilityHidden(true)
+            Image(systemName: TypeFichier(mime: fichier.mime).symbole)
+                .font(.title3)
+                .foregroundStyle(Jeton.texte2)
+                .frame(minWidth: 32)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(fichier.name).foregroundStyle(Jeton.texte)
                 HStack(spacing: 6) {
@@ -218,7 +225,7 @@ private struct LigneFichierTrouve: View {
                         Text(espace.name)
                         Text("·").accessibilityHidden(true)
                     }
-                    Text(Int64(fichier.size).formatted(.byteCount(style: .file)))
+                    Text(fichier.size.enOctets)
                 }
                 .font(.footnote)
                 .foregroundStyle(Jeton.texte2)
