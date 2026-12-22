@@ -22,11 +22,15 @@ struct EcranNotes: View {
                 .choixEspace(espaces)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
-            if let ouverte = modele.ouverte {
-                EcranNote(note: ouverte, espaces: espaces, reveils: session.reveils) { await modele.supprimer(ouverte.id) }
-                    .id(ouverte.id)
-            } else {
-                ContentUnavailableView("Choisis une note", systemImage: "note.text")
+            // La pile donne à chaque note sa propre apparition : sans elle, sur un écran étroit, le chargement
+            // de la deuxième note ouverte est annulé et ne repart pas.
+            NavigationStack {
+                if let ouverte = modele.ouverte {
+                    EcranNote(note: ouverte, espaces: espaces, reveils: session.reveils) { await modele.supprimer(ouverte.id) }
+                        .id(ouverte.id)
+                } else {
+                    ContentUnavailableView("Choisis une note", systemImage: "note.text")
+                }
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -88,7 +92,7 @@ struct EcranNotes: View {
     @ViewBuilder
     private func section(_ nom: String, _ notes: [ResumeNote]) -> some View {
         if !notes.isEmpty {
-            Section(nom) {
+            Section {
                 ForEach(notes) { note in
                     LigneNote(note: note, espace: espaces.slug == EspaceActif.ensemble ? espaces.espace(note.space) : nil)
                         .tag(note.id)
@@ -108,6 +112,8 @@ struct EcranNotes: View {
                             }
                         }
                 }
+            } header: {
+                Text(nom).font(.title3.weight(.semibold)).foregroundStyle(Jeton.texte).textCase(nil)
             }
         }
     }
@@ -138,6 +144,17 @@ struct EcranNotes: View {
     }
 }
 
+extension ResumeNote {
+    /// L'extrait du serveur, sans le titre qu'il répète souvent ni les marques du Markdown.
+    var apercu: String {
+        var texte = excerpt
+        if !title.isEmpty, texte.hasPrefix(title) { texte.removeFirst(title.count) }
+        texte = texte.trimmingCharacters(in: .whitespacesAndNewlines)
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: texte, options: options)).map { String($0.characters) } ?? texte
+    }
+}
+
 private struct LigneNote: View {
     let note: ResumeNote
     /// Dans la vue d'ensemble seulement : l'espace de la note.
@@ -149,8 +166,8 @@ private struct LigneNote: View {
                 .font(.headline)
                 .foregroundStyle(note.title.isEmpty ? Jeton.texte2 : Jeton.texte)
                 .lineLimit(2)
-            if !note.excerpt.isEmpty {
-                Text(note.excerpt).font(.subheadline).foregroundStyle(Jeton.texte2).lineLimit(2)
+            if !note.apercu.isEmpty {
+                Text(note.apercu).font(.subheadline).foregroundStyle(Jeton.texte2).lineLimit(2)
             }
             HStack(spacing: 6) {
                 if let espace {
