@@ -54,6 +54,23 @@ struct VueDossier: View {
     private var texteRecherche: String { recherche.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
+        liste
+            .modifier(SelecteursDEnvoi(
+                photos: $photos, choixPhotos: $choixPhotos, importer: $importer, appareil: $appareil,
+                envoyer: { sources in modele.envois.ajouter(sources, dans: lieu, stockage: modele.stockage) }
+            ))
+            .alert("Nouveau dossier", isPresented: $nouveauDossier) {
+                TextField("Nom du dossier", text: $saisie)
+                Button("Créer") { let nom = saisie; Task { await modele.creerDossier(nom, dans: lieu) } }
+                Button("Annuler", role: .cancel) {}
+            }
+            .modifier(DialoguesFichiers(
+                modele: modele, espaces: espaces, aRenommer: $aRenommer, aDeplacer: $aDeplacer, aSupprimer: $aSupprimer,
+                saisie: $saisie, renommer: renommer, supprimer: supprimer
+            ))
+    }
+
+    private var liste: some View {
         List {
             if !texteRecherche.isEmpty {
                 sectionResultats
@@ -86,39 +103,6 @@ struct VueDossier: View {
         .animation(.default, value: modele.avis?.id)
         .sensoryFeedback(.success, trigger: modele.envois.finis)
         .sensoryFeedback(trigger: modele.avis?.id) { _, _ in modele.avis?.sorte == .echec ? .error : nil }
-        .modifier(SelecteursDEnvoi(
-            photos: $photos, choixPhotos: $choixPhotos, importer: $importer, appareil: $appareil,
-            envoyer: { sources in modele.envois.ajouter(sources, dans: lieu, stockage: modele.stockage) }
-        ))
-        .alert("Nouveau dossier", isPresented: $nouveauDossier) {
-            TextField("Nom du dossier", text: $saisie)
-            Button("Créer") { let nom = saisie; Task { await modele.creerDossier(nom, dans: lieu) } }
-            Button("Annuler", role: .cancel) {}
-        }
-        .alert("Renommer", isPresented: Binding(get: { aRenommer != nil }, set: { if !$0 { aRenommer = nil } }), presenting: aRenommer) { cible in
-            TextField("Nom", text: $saisie)
-            Button("Renommer") { renommer(cible, saisie) }
-            Button("Annuler", role: .cancel) {}
-        } message: { cible in
-            if let ext = extensionConservee(cible) { Text("L’extension « \(ext) » est conservée.") }
-        }
-        .confirmationDialog(
-            "Supprimer « \(aSupprimer?.nom ?? "") » ?",
-            isPresented: Binding(get: { aSupprimer != nil }, set: { if !$0 { aSupprimer = nil } }),
-            titleVisibility: .visible,
-            presenting: aSupprimer
-        ) { cible in
-            Button("Supprimer", role: .destructive) { supprimer(cible) }
-            Button("Annuler", role: .cancel) {}
-        } message: { cible in
-            switch cible {
-            case .fichier: Text("Il ira dans la corbeille de Survol, où tu pourras le récupérer depuis le site.")
-            case .dossier: Text("Le dossier et tout ce qu’il contient iront dans la corbeille de Survol.")
-            }
-        }
-        .sheet(item: $aDeplacer) { cible in
-            FeuilleDeplacement(cible: cible, modele: modele, espaces: espaces)
-        }
     }
 
     // MARK: Les listes
@@ -213,13 +197,6 @@ struct VueDossier: View {
         Button("Renommer") { demanderRenommage(cible) }
         Button("Déplacer") { aDeplacer = cible }
         Button("Supprimer") { aSupprimer = cible }
-    }
-
-    /// L'extension d'un fichier ne change jamais (règle du serveur) : on le dit dans la boîte de dialogue.
-    private func extensionConservee(_ cible: Cible) -> String? {
-        guard case .fichier(let f) = cible else { return nil }
-        let ext = NomsFichiers.decouper(f.name).extension
-        return ext.isEmpty ? nil : ext
     }
 
     private func demanderRenommage(_ cible: Cible) {
@@ -386,5 +363,52 @@ private struct SelecteursDEnvoi: ViewModifier {
                 }
                 .ignoresSafeArea()
             }
+    }
+}
+
+/// Renommer (avec le nom à taper), confirmer une suppression, choisir où déplacer.
+private struct DialoguesFichiers: ViewModifier {
+    let modele: ModeleFichiers
+    let espaces: EspaceActif
+    @Binding var aRenommer: Cible?
+    @Binding var aDeplacer: Cible?
+    @Binding var aSupprimer: Cible?
+    @Binding var saisie: String
+    let renommer: (Cible, String) -> Void
+    let supprimer: (Cible) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Renommer", isPresented: Binding(get: { aRenommer != nil }, set: { if !$0 { aRenommer = nil } }), presenting: aRenommer) { cible in
+                TextField("Nom", text: $saisie)
+                Button("Renommer") { renommer(cible, saisie) }
+                Button("Annuler", role: .cancel) {}
+            } message: { cible in
+                if let ext = extensionConservee(cible) { Text("L’extension « \(ext) » est conservée.") }
+            }
+            .confirmationDialog(
+                "Supprimer « \(aSupprimer?.nom ?? "") » ?",
+                isPresented: Binding(get: { aSupprimer != nil }, set: { if !$0 { aSupprimer = nil } }),
+                titleVisibility: .visible,
+                presenting: aSupprimer
+            ) { cible in
+                Button("Supprimer", role: .destructive) { supprimer(cible) }
+                Button("Annuler", role: .cancel) {}
+            } message: { cible in
+                switch cible {
+                case .fichier: Text("Il ira dans la corbeille de Survol, où tu pourras le récupérer depuis le site.")
+                case .dossier: Text("Le dossier et tout ce qu’il contient iront dans la corbeille de Survol.")
+                }
+            }
+            .sheet(item: $aDeplacer) { cible in
+                FeuilleDeplacement(cible: cible, modele: modele, espaces: espaces)
+            }
+    }
+
+    /// L'extension d'un fichier ne change jamais (règle du serveur) : on le dit dans la boîte de dialogue.
+    private func extensionConservee(_ cible: Cible) -> String? {
+        guard case .fichier(let f) = cible else { return nil }
+        let ext = NomsFichiers.decouper(f.name).extension
+        return ext.isEmpty ? nil : ext
     }
 }
