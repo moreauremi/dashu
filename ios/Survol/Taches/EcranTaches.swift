@@ -240,13 +240,7 @@ struct EcranTaches: View {
     @ViewBuilder
     private var etatVide: some View {
         if case .echec(let erreur) = modele.chargement {
-            ContentUnavailableView {
-                Label("Tes tâches ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Tes tâches ne s’affichent pas", erreur: erreur, phrase: erreur.phrase) { await modele.charger() }
         } else if premiereFois {
             PremierPas(phrase: "Écris ce que tu as à faire. Survol le range par jour.", bouton: "Nouvelle tâche") {
                 ajout = DebutDAjout()

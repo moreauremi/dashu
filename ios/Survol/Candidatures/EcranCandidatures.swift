@@ -170,13 +170,7 @@ struct EcranCandidatures: View {
         case .premier:
             AttenteDiscrete()
         case .echec(let erreur):
-            ContentUnavailableView {
-                Label("Tes candidatures ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phraseDEcran)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Tes candidatures ne s’affichent pas", erreur: erreur) { await modele.charger() }
         case .pret:
             if premiereFois {
                 PremierPas(phrase: "Suis tes stages, tes alternances et tes écoles, de l’envoi à la réponse.", bouton: "Nouvelle candidature") {

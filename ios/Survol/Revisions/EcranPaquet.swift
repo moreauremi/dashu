@@ -104,13 +104,7 @@ struct EcranPaquet: View {
     @ViewBuilder
     private var etatVide: some View {
         if let echec, fiches == nil {
-            ContentUnavailableView {
-                Label("Ces fiches ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(echec.phrase)
-            } actions: {
-                Button("Réessayer") { Task { await charger() } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Ces fiches ne s’affichent pas", erreur: echec, phrase: echec.phrase) { await charger() }
         } else if fiches?.isEmpty == true {
             ContentUnavailableView(
                 "Aucune fiche",

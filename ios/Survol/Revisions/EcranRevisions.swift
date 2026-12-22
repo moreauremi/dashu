@@ -118,13 +118,7 @@ struct EcranRevisions: View {
     @ViewBuilder
     private var etatVide: some View {
         if case .echec(let erreur) = modele.chargement {
-            ContentUnavailableView {
-                Label("Tes fiches ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phraseDEcran)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Tes fiches ne s’affichent pas", erreur: erreur) { await modele.charger() }
         } else if premiereFois {
             PremierPas(phrase: "Une question d’un côté, la réponse de l’autre. Survol te les repose au bon moment.", bouton: "Créer un paquet") {
                 nouveau = true

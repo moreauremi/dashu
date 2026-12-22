@@ -205,12 +205,6 @@ struct EcranMinuteur: View {
     }
 
     private func echec(_ erreur: ErreurSurvol) -> some View {
-        ContentUnavailableView {
-            Label("Le minuteur ne s’affiche pas", systemImage: "wifi.exclamationmark")
-        } description: {
-            Text(erreur.phraseDEcran)
-        } actions: {
-            Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-        }
+        EchecDEcran(titre: "Le minuteur ne s’affiche pas", erreur: erreur) { await modele.charger() }
     }
 }

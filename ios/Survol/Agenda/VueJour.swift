@@ -138,14 +138,7 @@ private struct PageDuJour: View {
         let journee = modele.journee(jour)
         switch modele.chargement(du: jour) {
         case .echec(let erreur):
-            ContentUnavailableView {
-                Label("L’agenda ne s’affiche pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger(jour.premierDuMois) } }
-                    .buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "L’agenda ne s’affiche pas", erreur: erreur, phrase: erreur.phrase) { await modele.charger(jour.premierDuMois) }
         case .enCours, .pret:
             if tailleDuTexte.isAccessibilitySize {
                 liste(journee)

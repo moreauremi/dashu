@@ -194,13 +194,7 @@ struct EcranCorbeille: View {
     private var vide: some View {
         if modele.charge {
             if let erreur = modele.erreur {
-                ContentUnavailableView {
-                    Label("La corbeille ne s’affiche pas", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(erreur.phrase)
-                } actions: {
-                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-                }
+                EchecDEcran(titre: "La corbeille ne s’affiche pas", erreur: erreur, phrase: erreur.phrase) { await modele.charger() }
             } else {
                 AttenteDiscrete()
             }

@@ -165,7 +165,7 @@ struct EcranNotes: View {
             } else if modele.attend {
                 AttenteDiscrete()
             } else if !modele.recherche.isEmpty {
-                ContentUnavailableView.search(text: modele.recherche)
+                AucunResultat(texte: modele.recherche)
             } else {
                 ContentUnavailableView {
                     Label("Aucune note", systemImage: "text.book.closed")

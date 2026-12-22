@@ -339,16 +339,10 @@ struct VueDossier: View {
     private func etatVide(_ contenu: Contenu) -> some View {
         if !texteRecherche.isEmpty {
             if resultats.isEmpty {
-                if repondue == texteRecherche { ContentUnavailableView.search(text: texteRecherche) } else { AttenteDiscrete() }
+                if repondue == texteRecherche { AucunResultat(texte: texteRecherche) } else { AttenteDiscrete() }
             }
         } else if case .echec(let erreur) = modele.chargement(de: lieu), contenu.dossiers.isEmpty, contenu.fichiers.isEmpty {
-            ContentUnavailableView {
-                Label("Tes fichiers ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer") { Task { await modele.chargerTout(lieu) } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Tes fichiers ne s’affichent pas", erreur: erreur, phrase: erreur.phrase) { await modele.chargerTout(lieu) }
         } else if modele.chargement(de: lieu) == .pret, contenu.dossiers.isEmpty, contenu.fichiers.isEmpty {
             ContentUnavailableView {
                 Label(lieu.dossier == nil ? "Cet espace est vide" : "Ce dossier est vide", systemImage: "folder")

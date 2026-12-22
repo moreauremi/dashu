@@ -102,13 +102,7 @@ struct EcranAccueil: View {
         .frame(maxWidth: .infinity)
         .overlay {
             if let echec {
-                ContentUnavailableView {
-                    Label("Ta journée ne s’affiche pas", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(echec.phrase)
-                } actions: {
-                    Button("Réessayer") { recharger() }.buttonStyle(.plein)
-                }
+                EchecDEcran(titre: "Ta journée ne s’affiche pas", erreur: echec, phrase: echec.phrase) { recharger() }
             }
         }
         .safeAreaBar(edge: .top) { lectureSeule }

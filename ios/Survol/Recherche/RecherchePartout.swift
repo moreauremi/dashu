@@ -168,15 +168,9 @@ struct RecherchePartout: ViewModifier {
                 .modifier(ApresUnDelai(millisecondes: 400))
                 .accessibilityLabel("Recherche en cours")
         } else if let erreur = modele.erreur {
-            ContentUnavailableView {
-                Label("La recherche n’a pas abouti", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phrase)
-            } actions: {
-                Button("Réessayer", action: rechercher).buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "La recherche n’a pas abouti", erreur: erreur, phrase: erreur.phrase) { rechercher() }
         } else {
-            ContentUnavailableView.search(text: modele.texte)
+            AucunResultat(texte: modele.texte)
         }
     }
 

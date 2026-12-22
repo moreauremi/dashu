@@ -186,13 +186,7 @@ struct EcranConversation: View {
     private var etat: some View {
         if modele.fil == nil {
             if let erreur = modele.erreur {
-                ContentUnavailableView {
-                    Label("La conversation ne s’affiche pas", systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(erreur.phrase)
-                } actions: {
-                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-                }
+                EchecDEcran(titre: "La conversation ne s’affiche pas", erreur: erreur, phrase: erreur.phrase) { await modele.charger() }
             } else {
                 AttenteDiscrete()
             }

@@ -200,13 +200,7 @@ struct EcranMessages: View {
     @ViewBuilder
     private var vide: some View {
         if let erreur = modele.erreur, modele.charge {
-            ContentUnavailableView {
-                Label("Tes messages ne s’affichent pas", systemImage: "wifi.exclamationmark")
-            } description: {
-                Text(erreur.phraseDEcran)
-            } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
-            }
+            EchecDEcran(titre: "Tes messages ne s’affichent pas", erreur: erreur) { await modele.charger() }
         } else if !modele.charge, modele.liste.isEmpty, demandesVides {
             ContentUnavailableView(
                 "Aucun message",
@@ -216,7 +210,7 @@ struct EcranMessages: View {
                     : "Écris à quelqu’un \(modele.portee), ou demande à écrire à une personne avec son @nom exact.")
             )
         } else if !recherche.isEmpty, trouvees(modele.liste).isEmpty {
-            ContentUnavailableView.search(text: recherche)
+            AucunResultat(texte: recherche)
         }
     }
 }
