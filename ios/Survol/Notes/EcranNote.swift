@@ -141,11 +141,13 @@ private struct VueWeb: UIViewRepresentable {
     func updateUIView(_ web: WKWebView, context: Context) { editeur.laisser(enHaut: haut) }
 }
 
-private struct Bandeau: View {
+/// Ce que devient ce qu'on écrit ou dessine, sous la barre : dans une note et dans un tableau.
+struct Bandeau: View {
     let texte: String
+    var symbole = "wifi.slash"
 
     var body: some View {
-        Label(texte, systemImage: "wifi.slash")
+        Label(texte, systemImage: symbole)
             .font(.footnote)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -156,9 +158,10 @@ private struct Bandeau: View {
     }
 }
 
-/// Qui est sur la note : deux pastilles au plus, puis « +3 ».
-private struct Presents: View {
+/// Qui est sur la note ou le tableau : deux pastilles au plus, puis « +3 ».
+struct Presents: View {
     let pairs: [MessagePont.Pair]
+    var ou = "la note"
     @ScaledMetric(relativeTo: .caption) private var taille: CGFloat = 30
 
     var body: some View {
@@ -176,7 +179,7 @@ private struct Presents: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sur la note : \(pairs.map(\.nom).formatted(.list(type: .and)))")
+        .accessibilityLabel("Sur \(ou) : \(pairs.map(\.nom).formatted(.list(type: .and)))")
     }
 }
 

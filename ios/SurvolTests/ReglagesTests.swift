@@ -29,10 +29,10 @@ struct ReglagesTests {
 
     @Test func plusOuvreLesEcransQuiNeSontPasDansLaBarre() {
         let barre = Barre(cles: ["tasks", "notes"])
-        let eteints = ["revisions", "minuteur", "messages"]
+        let eteints = ["revisions", "minuteur", "messages", "tableaux"]
         #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: eteints) == [.accueil, .fichiers, .agenda])
         #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: eteints + ["files"]) == [.accueil, .agenda])
-        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: ["revisions"]) == [.accueil, .fichiers, .agenda, .messages, .minuteur])
+        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: ["revisions", "tableaux"]) == [.accueil, .fichiers, .agenda, .messages, .minuteur])
     }
 
     @Test func glisserUnCranSansSortirDeLaListe() {

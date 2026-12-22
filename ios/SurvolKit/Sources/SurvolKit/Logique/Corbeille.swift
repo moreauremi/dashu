@@ -7,7 +7,7 @@ extension ElementCorbeille {
     public var cle: String { "\(kind)-\(id)" }
 
     /// L'app ne restaure pas un espace (403) : il se retrouve sur le site.
-    public var restaurable: Bool { ["note", "fichier", "dossier"].contains(kind) }
+    public var restaurable: Bool { ["note", "fichier", "dossier", "tableau"].contains(kind) }
 
     /// Le jour où il s'efface, `jours` après la suppression (réglage `trash_days`). C'est le réglage du propriétaire de
     /// l'espace qui compte : `nil` si l'espace n'est pas à moi, ou n'est plus connu.

@@ -116,6 +116,8 @@ struct RacineView: View {
             EcranRevisions(session: session, espaces: espaces)
         case .minuteur:
             EcranMinuteur(session: session, espaces: espaces)
+        case .tableaux:
+            EcranTableaux(session: session, espaces: espaces)
         case .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }

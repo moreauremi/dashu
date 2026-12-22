@@ -258,6 +258,31 @@ final class EcransUITests: XCTestCase {
         XCTAssertTrue(reporter.waitForExistence(timeout: 5), "le retard n'est pas revenu")
     }
 
+    /// Un tableau depuis Plus : plein écran, une tâche tirée du post-it, puis la liste.
+    func testUnTableau() {
+        let app = plus()
+        let lien = app.buttons["Tableaux"].firstMatch
+        for _ in 0..<3 where !lien.isHittable { app.swipeUp() }
+        lien.tap()
+        let plan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan du réseau'")).firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        garder("\(theme)-Tableaux", fond: false)
+        plan.tap()
+        let postit = app.buttons["Ajouter un post-it"].firstMatch
+        XCTAssertTrue(postit.waitForExistence(timeout: 10))
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: postit)
+        waitForExpectations(timeout: 10)
+        postit.tap()
+        let tache = app.buttons["Créer une tâche avec le texte choisi"].firstMatch
+        expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: tache)
+        waitForExpectations(timeout: 5)
+        tache.tap()
+        XCTAssertTrue(app.staticTexts["Tâche ajoutée pour aujourd’hui"].waitForExistence(timeout: 5))
+        garder("\(theme)-Tableau", fond: false)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+    }
+
     func testLeMinuteur() {
         let app = plus()
         app.buttons["Minuteur"].firstMatch.tap()

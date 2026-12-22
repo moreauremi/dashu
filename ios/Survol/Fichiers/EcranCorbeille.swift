@@ -106,6 +106,7 @@ extension ElementCorbeille {
         switch kind {
         case "note": "text.book.closed"
         case "dossier": "folder"
+        case "tableau": Onglet.tableaux.symbole
         default: "doc"
         }
     }
@@ -114,6 +115,7 @@ extension ElementCorbeille {
         switch kind {
         case "note": "Note"
         case "dossier": "Dossier"
+        case "tableau": "Tableau"
         default: "Fichier"
         }
     }

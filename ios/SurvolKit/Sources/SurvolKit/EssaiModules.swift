@@ -29,7 +29,7 @@ extension Etat {
     private func json<T: Encodable>(_ v: T, _ code: Int = 200) throws -> (Int, Data) { (code, try JSONEncoder().encode(v)) }
 
     private func moi() throws -> Moi { try JSONDecoder().decode(Moi.self, from: fixes["/moi"] ?? Data()) }
-    private func coupes() throws -> [String] { try moi().modules_coupes }
+    func coupes() throws -> [String] { try moi().modules_coupes }
 
     private mutating func reglerModule(_ id: String, allume: Bool) throws -> (Int, Data) {
         var coupes = try coupes().filter { $0 != id }

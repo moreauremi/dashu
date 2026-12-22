@@ -193,7 +193,7 @@ final class ModeleReglages {
 enum RaccourcisBarre {
     /// Les raccourcis qui sont des écrans de l'app. Les autres clés (`new-note`, `search`, `settings`) sont des
     /// actions du site : l'app ne les met pas dans sa barre, mais ne les efface pas de ceux qui les ont choisies.
-    static let ecrans = ["dashboard", "tasks", "notes", "files", "calendar", "messages", "revisions", "minuteur"]
+    static let ecrans = ["dashboard", "tasks", "notes", "files", "calendar", "messages", "revisions", "minuteur", "tableaux"]
 
     /// Ce que montre la barre : les écrans du compte, sans module coupé. Sans aucun écran, les onglets par défaut.
     static func visibles(_ reglees: [String], coupes: [String]) -> [String] {
@@ -237,6 +237,7 @@ extension Onglet {
         case .messages: "messages"
         case .revisions: "revisions"
         case .minuteur: "minuteur"
+        case .tableaux: "tableaux"
         case .plus: nil
         }
     }

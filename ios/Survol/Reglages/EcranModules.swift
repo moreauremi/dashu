@@ -18,6 +18,7 @@ struct EcranModules: View {
         Module(cle: "revisions", nom: "Révisions", detail: "Des fiches à retourner, revues au bon moment.", symbole: "graduationcap"),
         Module(cle: "minuteur", nom: "Minuteur", detail: "Une séance de travail, puis une pause.", symbole: "timer"),
         Module(cle: "candidatures", nom: "Candidatures", detail: "Tes stages et alternances.", symbole: "briefcase"),
+        Module(cle: "tableaux", nom: "Tableaux", detail: "Un tableau blanc à plusieurs : dessins, schémas, post-it.", symbole: "pencil.and.scribble"),
     ]
 
     var body: some View {

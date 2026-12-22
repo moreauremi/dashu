@@ -101,6 +101,7 @@ struct Etat {
     var fixes: [String: Data] // spaces, moi, dashboard_perso : décalés ; seul moi change (modules)
     var modules: ModulesEssai
     var messagerie = EssaiMessagerie()
+    var tableaux = TableauxEssai()
 
     private static var encodeur: JSONEncoder { JSONEncoder() }
 
@@ -346,6 +347,7 @@ struct Etat {
             return (204, Data())
 
         default:
+            if let r = try repondreTableaux(methode, seg, query, corps, maintenant: maintenant) { return r }
             if let r = try repondreFichiers(methode, seg, query, corps, longueur: longueur, maintenant: maintenant) { return r }
             if let r = try repondreCompte(methode, chemin, corps, longueur: longueur, maintenant: maintenant) { return r }
             if let r = try repondreModules(methode, seg, query, corps, maintenant: maintenant) { return r }
@@ -365,6 +367,7 @@ struct Etat {
         }
         var elements: [ElementCorbeille] = []
         for (id, garde) in notesSupprimees { elements.append(element("note", id, garde.resume.title, garde.resume.space, garde.date)) }
+        for (id, garde) in tableaux.jetes { elements.append(element("tableau", id, garde.tableau.title, garde.tableau.space, garde.date)) }
         for (cle, garde) in corbeille {
             if let dossier = garde.dossiers.first(where: { cle == "dossier-\($0.id)" }) {
                 let contenu = garde.fichiers.isEmpty ? nil : "\(garde.fichiers.count) fichiers"
