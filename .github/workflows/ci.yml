@@ -25,6 +25,7 @@ on:
       - "ios/Survol/**"
       - "ios/SurvolTests/**"
       - "ios/SurvolUITests/**"
+      - "ios/SurvolWidget/**"
       - "ios/Survol.xcodeproj/**"
       - "ios/SurvolKit/Package.swift"
       - "ios/SurvolKit/Tests/**"
@@ -34,6 +35,7 @@ on:
       - "ios/SurvolKit/Sources/SurvolKit/Connexion/**"
       - "ios/SurvolKit/Sources/SurvolKit/Cache/**"
       - "ios/SurvolKit/Sources/SurvolKit/Logique/**"
+      - "ios/SurvolKit/Sources/SurvolKit/Envoi/**"
       - ".github/workflows/ios.yml"
   pull_request:
   # À la main (« Run workflow ») : pour essayer le runner du PC sans rien envoyer.
