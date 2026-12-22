@@ -1,3 +1,4 @@
+import SurvolKit
 import SwiftUI
 
 /// « Se déconnecter », avec sa confirmation. Pour Plus et Réglages.
@@ -20,6 +21,7 @@ struct BoutonDeconnexion: View {
     private var perdu: String {
         (session.resteUnBrouillon() ? "Une note n’est pas encore envoyée : son texte sera perdu. " : "")
             + (session.resteUnMessage() ? "Un message n’est pas encore envoyé : son texte sera perdu. " : "")
+            + (AjoutsDeTaches.deLApp.vide ? "" : "Une tâche n’est pas encore envoyée : elle sera perdue. ")
     }
 
     private var suite: String {

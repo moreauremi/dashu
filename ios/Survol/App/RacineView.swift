@@ -53,6 +53,7 @@ struct RacineView: View {
             _ = await (lesEspaces, lesReglages)
             await reglages.chargerLaPhoto()
             await ModeleRevisions.envoyerCeQuiAttend(session, espaces)
+            await ModeleTaches.envoyerLesAjouts(session, espaces)
         }
         // Pas en mode essai : la question d'iOS couvrirait les captures.
         .task { if !ModeEssai.actif { await Autorisation.demanderAuDebut() } }

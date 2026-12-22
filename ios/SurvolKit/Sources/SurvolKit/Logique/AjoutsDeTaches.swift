@@ -70,6 +70,15 @@ public final class AjoutsDeTaches {
         numeros = [:]
     }
 
+    /// La session est finie : plus rien ne se montre ni ne part, le compte suivant ne doit pas les voir. Les fichiers restent :
+    /// c'est la déconnexion qui les efface, pas une session expirée.
+    public func fermer() {
+        compte = nil
+        entrees = []
+        arrivees = []
+        numeros = [:]
+    }
+
     /// Celles que le serveur a déjà, mais incomplètes : leur version d'ici se montre à la place de la sienne.
     public var numerosCrees: Set<Int> {
         Set(entrees.compactMap(\.numero))

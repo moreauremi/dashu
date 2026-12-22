@@ -199,6 +199,17 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         #expect(throws: ErreurSurvol.self) { try AjoutsDeTaches(dossier: dossier).ajouter(pain()) }
     }
 
+    /// Session expirée, puis un autre compte se connecte : il ne voit rien avant même que le serveur ait dit qui il est.
+    @Test func laSessionFinieNeMontrePlusRien() throws {
+        let ajouts = ouvrir()
+        try ajouts.ajouter(pain())
+        ajouts.fermer()
+        #expect(ajouts.vide)
+        #expect(throws: ErreurSurvol.self) { try ajouts.ajouter(pain()) }
+        ajouts.ouvrir(compte: 1)
+        #expect(ajouts.entrees.count == 1, "le même compte la retrouve")
+    }
+
     /// Leur dossier est celui des brouillons : un fichier d'une autre forme s'ignore.
     @Test func lesFichiersDesAutresSIgnorent() throws {
         try ouvrir().ajouter(pain())

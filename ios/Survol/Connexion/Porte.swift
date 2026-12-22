@@ -1,4 +1,5 @@
 import Network
+import SurvolKit
 import SwiftUI
 
 /// L'entrée de l'app : la connexion, ou la barre d'onglets. Changer de compte recrée toute la barre,
@@ -35,7 +36,9 @@ struct Porte: View {
             session.relire()
         }
         .onChange(of: session.etat, initial: true) { _, etat in
-            if etat == .deconnectee { Systeme.effacer() }
+            guard etat == .deconnectee else { return }
+            Systeme.effacer()
+            AjoutsDeTaches.deLApp.fermer()
         }
         .onChange(of: phase) { _, phase in
             if phase == .background { revient = true }
