@@ -61,6 +61,16 @@ const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase
 const zoom = () =>
   parseFloat(getComputedStyle(document.getElementById("app") || document.body).getPropertyValue("--zoom")) || 1;
 
+/** Page de l'éditeur dans l'app iPhone (templates/appli/note.html). */
+const inApp = () => Boolean(document.querySelector("[data-pont]"));
+
+/** App iPhone : ce que ses barres couvrent, en haut et en bas de la page, avec
+ *  un peu d'air (`scroll-padding` de static/css/appli-note.css). */
+export function insets() {
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(document.documentElement);
+  return { top: parseFloat(scrollPaddingTop) || 0, bottom: parseFloat(scrollPaddingBottom) || 0 };
+}
+
 // Une seule feuille pour toutes les positions ; retirée avec l'éditeur.
 const sheet = new CSSStyleSheet();
 const rules = new Map();
@@ -103,8 +113,9 @@ class Floater {
     const z = zoom();
     const box = this.el.getBoundingClientRect();
     const vv = window.visualViewport;
-    const viewTop = vv ? vv.offsetTop : 0;
-    const viewBottom = vv ? vv.offsetTop + vv.height : innerHeight;
+    const covered = inApp() ? insets() : { top: 0, bottom: 0 };
+    const viewTop = (vv ? vv.offsetTop : 0) + covered.top;
+    const viewBottom = (vv ? vv.offsetTop + vv.height : innerHeight) - covered.bottom;
     const start = alignRight ? rect.right - box.width : rect.left;
     const left = Math.max(8, Math.min(start, innerWidth - box.width - 8));
     const over = rect.top - gap - box.height;
@@ -112,6 +123,10 @@ class Floater {
     let top = above ? over : under;
     if (above && over < viewTop + 8) top = under;
     if (!above && under + box.height > viewBottom - 8 && over > viewTop + 8) top = over;
+    // App iPhone : sélection plus haute que l'écran, le menu reste visible.
+    if (inApp() && rect.bottom > viewTop && rect.top < viewBottom) {
+      top = Math.max(viewTop + 8, Math.min(top, viewBottom - box.height - 8));
+    }
     setRule(this.el.id, `#${this.el.id} { left: ${left / z}px; top: ${top / z}px; }`);
   }
 
@@ -151,10 +166,13 @@ function filter(items, query) {
     .map((entry) => entry.item);
 }
 
-/** Plugin du menu « / ». `items` : { label, desc, icon, hint, keys, group, run(view) }. */
-export function slashMenu(items, host) {
+/** Menu « / ». `items` : { id, label, desc, icon, hint, keys, group, run(view) }.
+ *  `native(ouvert)` (app iPhone) : reçoit { query, matches }, ou null à la
+ *  fermeture, et répond vrai si l'app dessine le menu à la place de la page.
+ *  Renvoie le plugin, `choose(id)` et `close()` : vrai s'ils ont agi. */
+export function slashMenu(items, host, native) {
   let menu = null;
-  return new Plugin({
+  const plugin = new Plugin({
     key: slashKey,
     state: {
       init: () => ({ active: false }),
@@ -198,16 +216,27 @@ export function slashMenu(items, host) {
       },
     },
     view(view) {
-      menu = new SlashView(view, items, host);
+      menu = new SlashView(view, items, host, native);
       return menu;
     },
   });
+  const open = () => Boolean(menu && slashKey.getState(menu.view.state)?.active);
+  return {
+    plugin,
+    choose(id) {
+      // Parmi tous les blocs : la liste a pu changer pendant que le doigt se posait.
+      const item = items.find((entry) => entry.id === id);
+      return Boolean(item) && open() && (menu.apply(item), true);
+    },
+    close: () => open() && (menu.close(), true),
+  };
 }
 
 class SlashView {
-  constructor(view, items, host) {
+  constructor(view, items, host, native) {
     this.view = view;
     this.items = items;
+    this.native = native;
     this.pop = new Floater(host, "slash-menu", "Blocs");
     this.pop.el.setAttribute("role", "listbox");
     this.matches = [];
@@ -230,14 +259,17 @@ class SlashView {
     if (!state.active) {
       this.pop.hide();
       this.query = null;
+      this.native?.(null);
       return;
     }
-    if (state.query !== this.query) {
+    const changed = state.query !== this.query;
+    if (changed) {
       this.query = state.query;
       this.matches = filter(this.items, state.query);
       this.index = 0;
-      this.render();
     }
+    if (this.native?.({ query: this.query, matches: this.matches })) return;
+    if (changed) this.render();
     const at = view.coordsAtPos(state.from);
     this.pop.place(at);
   }
@@ -314,8 +346,11 @@ class SlashView {
 
   choose(index) {
     const item = this.matches[index];
+    if (item && slashKey.getState(this.view.state).active) this.apply(item);
+  }
+
+  apply(item) {
     const state = slashKey.getState(this.view.state);
-    if (!item || !state.active) return;
     // On efface « /texte tapé », puis la commande s'applique au bloc.
     const tr = this.view.state.tr.delete(state.from, this.view.state.selection.from);
     this.view.dispatch(tr.setMeta(slashKey, { close: true }));
@@ -324,6 +359,7 @@ class SlashView {
   }
 
   destroy() {
+    this.native?.(null);
     this.pop.el.remove();
   }
 }
@@ -421,9 +457,6 @@ export function floatingTools(host) {
   });
   return { plugin, editLink };
 }
-
-/** Page de l'éditeur dans l'app iPhone (templates/appli/note.html). */
-const inApp = () => Boolean(document.querySelector("[data-pont]"));
 
 /** Ouvre un lien : dans dashu, sur place ; ailleurs, dans un nouvel onglet. */
 function openHref(href) {
@@ -539,7 +572,8 @@ class Tools {
     this.onScroll = () => this.update(this.view);
     document.addEventListener("mouseup", this.onPointerUp);
     document.addEventListener("touchend", this.onPointerUp);
-    this.scroller = view.dom.closest("[data-note-scroll]");
+    // App iPhone : c'est la page elle-même qui défile.
+    this.scroller = inApp() ? document : view.dom.closest("[data-note-scroll]");
     this.scroller?.addEventListener("scroll", this.onScroll, { passive: true });
     window.visualViewport?.addEventListener("resize", this.onScroll);
   }

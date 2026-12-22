@@ -6,7 +6,8 @@ html {
   font: 17px/1.45 system-ui, sans-serif;
   /* Celle du système, à la taille de texte réglée sur l'iPhone. */
   font: -apple-system-body;
-  scroll-padding: 24px 0;
+  /* Ce que couvrent les barres de l'app ; lu aussi par l'éditeur (insets, ui.js). */
+  scroll-padding: calc(env(safe-area-inset-top, 0px) + 24px) 0 calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
 
 .appli-note {
@@ -17,10 +18,14 @@ html {
 
 .appli-note .editor-page {
   display: block;
+  /* Le prénom au curseur d'un autre, en bout de ligne, élargissait la page : elle glissait de côté et le texte se collait au bord. */
+  overflow-x: clip;
 }
 
 .appli-note .note-sheet {
   max-width: 44rem;
+  /* 16 px de côté : la marge de la lecture native (LectureNote.swift). */
+  padding-top: env(safe-area-inset-top, 0px);
   padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
 }
 
@@ -38,7 +43,7 @@ html {
   min-height: 60vh;
   padding-bottom: 40vh;
   font-family: inherit;
-  font-size: 1rem;
+  font-size: max(1rem, 16px); /* en dessous, iOS zoome en écrivant */
   line-height: 1.45;
 }
 
@@ -66,4 +71,17 @@ html {
   border-radius: 8px;
   color: var(--text-2);
   font-size: 0.8rem;
+}
+
+/* Écran de 320 px (affichage agrandi) : la fiche d'un lien et la barre d'un tableau tiennent en largeur. */
+.appli-note .ed-pop {
+  max-width: calc(100vw - 16px);
+}
+
+.appli-note .ed-link-href {
+  min-width: 0;
+}
+
+.appli-note .ed-table-bar .ed-tool {
+  padding-inline: 5px;
 }

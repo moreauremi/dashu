@@ -168,7 +168,13 @@ Gabarit seul (sans `layout.html`, htmx ni `app.js`) : titre, éditeur, champs qu
 | | `{type:"selection",actifs:["strong","h1",…],annuler:bool,retablir:bool}` |
 | | `{type:"pairs",liste:[{nom,initiales,couleur}]}` |
 | | `{type:"brouillon",titre,md,revision}`, au plus 1 par seconde, tant que tout n'est pas enregistré |
+| | `{type:"menu",genre:"blocs",ouvert:true,requete,choix:[{id,titre,detail,icone,raccourci,groupe}]}` à l'ouverture et à chaque changement de la requête ; `{type:"menu",genre:"blocs",ouvert:false}` à la fermeture. Seulement après `menusNatifs()` |
 | app → page, `callAsyncJavaScript` avec arguments | `survolEditeur.format("h1"\|"strong"\|"em"\|"bullet"\|"ordered"\|"task"\|"code")`, `.annuler()`, `.retablir()`, `.terminer()` (promesse tenue une fois enregistré) |
+| | `survolEditeur.menusNatifs()`, `.choisir(id)`, `.fermerMenu()` : le menu « / », ci-dessous |
+
+**Menu « / » dessiné par l'app** : elle appelle `menusNatifs()` au plus tard en recevant `pret` ; sans cet appel, la page montre le sien. La page garde la logique (ouverture, filtre, fermeture) ; `choix` arrive filtré et trié, parfois vide. `id` est figé et sans espace, `icone` est un nom de `static/icons.svg`, `detail` et `raccourci` peuvent être vides. `choisir` efface « /requête » et applique le bloc ; `fermerMenu` ferme et laisse le texte. Tous deux rendent un booléen, faux si l'`id` est inconnu ou le menu fermé. La zone web garde le focus : si elle le perd, le menu se ferme. La touche Entrée applique le premier choix.
+
+**Barres et marges** : la page ajoute elle-même `env(safe-area-inset-top)` au-dessus du titre et garde la ligne en cours entre les zones sûres du haut et du bas, au-dessus du clavier. L'app ne pose donc pas en plus un `contentInset` pour la même barre. Marge de côté : 16 px, comme `LectureNote.swift` ; les deux changent ensemble.
 
 Cadre principal et origine vérifiés ; types et tailles bornés (1 Mio) ; message inconnu ignoré ; aucun message ne lit un jeton ou un fichier.
 

@@ -34,26 +34,27 @@ import { startLive, liveCursors } from "./editor/live.js";
 import { mobileMode } from "./editor/mobile.js";
 import { creerPont } from "./editor/pont.js";
 
-/** Blocs du menu « / ». `hint` : le raccourci Markdown équivalent. */
+/** Blocs du menu « / ». `hint` : le raccourci Markdown équivalent. `id` : figé, l'app iPhone le renvoie. */
 function slashItems(editLink) {
   const block = (kind, attrs) => (view) => turnInto(view, kind, attrs);
   return [
-    { group: "Blocs", label: "Texte", desc: "Un paragraphe simple", icon: "b-text", keys: ["paragraphe", "normal", "text"], run: block("paragraph") },
-    { group: "Blocs", label: "Titre 1", desc: "Grand titre de partie", icon: "b-h1", hint: "#", keys: ["h1", "heading", "grand"], run: block("heading", { level: 1 }) },
-    { group: "Blocs", label: "Titre 2", desc: "Titre moyen", icon: "b-h2", hint: "##", keys: ["h2", "heading", "sous-titre"], run: block("heading", { level: 2 }) },
-    { group: "Blocs", label: "Titre 3", desc: "Petit titre", icon: "b-h3", hint: "###", keys: ["h3", "heading"], run: block("heading", { level: 3 }) },
-    { group: "Blocs", label: "Liste à puces", desc: "Une liste simple", icon: "b-list", hint: "-", keys: ["puces", "bullet", "ul"], run: block("bullet") },
-    { group: "Blocs", label: "Liste numérotée", desc: "Une liste avec des numéros", icon: "b-olist", hint: "1.", keys: ["numeros", "ordered", "ol"], run: block("ordered") },
-    { group: "Blocs", label: "Liste de tâches", desc: "Des cases à cocher", icon: "tasks", hint: "[]", keys: ["taches", "todo", "to-do", "cases", "cocher", "checkbox"], run: block("task") },
-    { group: "Blocs", label: "Tableau", desc: "Lignes et colonnes", icon: "b-table", keys: ["table", "grille", "colonnes"], run: (view) => insertTable(view) },
-    { group: "Blocs", label: "Citation", desc: "Un passage mis en retrait", icon: "b-quote", hint: ">", keys: ["quote", "retrait"], run: block("quote") },
-    { group: "Blocs", label: "Séparateur", desc: "Une ligne entre deux parties", icon: "b-hr", hint: "---", keys: ["ligne", "divider", "hr", "trait"], run: (view) => insertRule(view) },
-    { group: "Blocs", label: "Bloc de code", desc: "Du code, en police fixe", icon: "code", hint: "```", keys: ["programme", "snippet"], run: block("code_block") },
-    { group: "Insérer", label: "Lien", desc: "Une adresse, une note ou un fichier", icon: "link", keys: ["url", "adresse", "note", "fichier", "page"], run: (view) => editLink(view) },
-    { group: "Insérer", label: "Image", desc: "Envoyer une photo dans l'espace", icon: "image", keys: ["photo", "img", "picture"], run: (view) => pickFiles(view, "image/*") },
-    { group: "Insérer", label: "Fichier", desc: "Joindre un fichier de l'appareil", icon: "paperclip", keys: ["piece jointe", "pdf", "document", "file"], run: (view) => pickFiles(view) },
+    { group: "Blocs", id: "texte", label: "Texte", desc: "Un paragraphe simple", icon: "b-text", keys: ["paragraphe", "normal", "text"], run: block("paragraph") },
+    { group: "Blocs", id: "titre-1", label: "Titre 1", desc: "Grand titre de partie", icon: "b-h1", hint: "#", keys: ["h1", "heading", "grand"], run: block("heading", { level: 1 }) },
+    { group: "Blocs", id: "titre-2", label: "Titre 2", desc: "Titre moyen", icon: "b-h2", hint: "##", keys: ["h2", "heading", "sous-titre"], run: block("heading", { level: 2 }) },
+    { group: "Blocs", id: "titre-3", label: "Titre 3", desc: "Petit titre", icon: "b-h3", hint: "###", keys: ["h3", "heading"], run: block("heading", { level: 3 }) },
+    { group: "Blocs", id: "puces", label: "Liste à puces", desc: "Une liste simple", icon: "b-list", hint: "-", keys: ["puces", "bullet", "ul"], run: block("bullet") },
+    { group: "Blocs", id: "numeros", label: "Liste numérotée", desc: "Une liste avec des numéros", icon: "b-olist", hint: "1.", keys: ["numeros", "ordered", "ol"], run: block("ordered") },
+    { group: "Blocs", id: "taches", label: "Liste de tâches", desc: "Des cases à cocher", icon: "tasks", hint: "[]", keys: ["taches", "todo", "to-do", "cases", "cocher", "checkbox"], run: block("task") },
+    { group: "Blocs", id: "tableau", label: "Tableau", desc: "Lignes et colonnes", icon: "b-table", keys: ["table", "grille", "colonnes"], run: (view) => insertTable(view) },
+    { group: "Blocs", id: "citation", label: "Citation", desc: "Un passage mis en retrait", icon: "b-quote", hint: ">", keys: ["quote", "retrait"], run: block("quote") },
+    { group: "Blocs", id: "separateur", label: "Séparateur", desc: "Une ligne entre deux parties", icon: "b-hr", hint: "---", keys: ["ligne", "divider", "hr", "trait"], run: (view) => insertRule(view) },
+    { group: "Blocs", id: "code", label: "Bloc de code", desc: "Du code, en police fixe", icon: "code", hint: "```", keys: ["programme", "snippet"], run: block("code_block") },
+    { group: "Insérer", id: "lien", label: "Lien", desc: "Une adresse, une note ou un fichier", icon: "link", keys: ["url", "adresse", "note", "fichier", "page"], run: (view) => editLink(view) },
+    { group: "Insérer", id: "image", label: "Image", desc: "Envoyer une photo dans l'espace", icon: "image", keys: ["photo", "img", "picture"], run: (view) => pickFiles(view, "image/*") },
+    { group: "Insérer", id: "fichier", label: "Fichier", desc: "Joindre un fichier de l'appareil", icon: "paperclip", keys: ["piece jointe", "pdf", "document", "file"], run: (view) => pickFiles(view) },
     {
       group: "Insérer",
+      id: "date",
       label: "Date du jour",
       desc: "Écrit la date d'aujourd'hui",
       icon: "calendar",
@@ -101,7 +102,7 @@ function initEditor() {
   // commandes passent par le pont (frontend/editor/pont.js).
   const pont =
     "pont" in host.dataset
-      ? creerPont({ host, title, textarea, revisionField, view: () => view, live: () => live, canEdit: () => !readOnly })
+      ? creerPont({ host, title, textarea, revisionField, view: () => view, live: () => live, slash: () => slash, canEdit: () => !readOnly })
       : null;
 
   const setStatus = (state, text, etat) => {
@@ -151,9 +152,11 @@ function initEditor() {
       });
 
   const tools = floatingTools(page);
+  // App iPhone : pas d'envoi de fichiers (files.js n'est pas chargé).
+  const blocks = slashItems(tools.editLink).filter((item) => !pont || !["image", "fichier"].includes(item.id));
+  const slash = slashMenu(blocks, page, pont?.menu);
   const plugins = [
-    // App iPhone : pas d'envoi de fichiers (files.js n'est pas chargé).
-    slashMenu(slashItems(tools.editLink).filter((item) => !pont || !["Image", "Fichier"].includes(item.label)), page),
+    slash.plugin,
     markdownShortcuts(),
     tableEditing(),
     keymap(editorKeys({ save: flush, link: tools.editLink, toTitle })),
