@@ -17,7 +17,7 @@ final class EcransUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sépare des machines'")).firstMatch.waitForExistence(timeout: 10))
         garder("\(theme)-Accueil-Note", fond: false)
-        app.navigationBars.buttons.firstMatch.tap()
+        app.boutonDuHaut().tap()
         XCTAssertTrue(app.staticTexts["Notes récentes"].waitForExistence(timeout: 5))
         app.terminate()
 
@@ -79,13 +79,16 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Barre", fond: false)
 
         // Glisser « Notes » en tête : la vraie barre suit.
-        let onglets = app.tabBars.buttons
+        let onglets = app.onglets
         XCTAssertEqual(onglets.element(boundBy: 0).label, "Tâches")
         let poignees = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réorganiser'"))
         XCTAssertEqual(poignees.element(boundBy: 2).label, "Réorganiser Notes")
         poignees.element(boundBy: 2).press(forDuration: 0.6, thenDragTo: poignees.element(boundBy: 0), withVelocity: .slow, thenHoldForDuration: 0.3)
         garder("\(theme)-Barre-Glissée", fond: false)
-        XCTAssertEqual(onglets.element(boundBy: 0).label, "Notes")
+        // La barre suit quand la ligne est posée.
+        let suit = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { onglets.element(boundBy: 0).label == "Notes" } }, evaluatedWith: nil)
+        wait(for: [suit], timeout: 5)
+        garder("\(theme)-Barre-Suivie", fond: false)
     }
 
     /// Exigence 23 : une feuille ouverte ne se voit pas dans le sélecteur d'apps. À regarder sur la capture.
@@ -104,7 +107,7 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Sélecteur", fond: false)
         app.activate()
         XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].buttons.firstMatch.isHittable, "le rideau est resté")
+        XCTAssertTrue(app.boutonDuHaut("Nouvelle tâche").isHittable, "le rideau est resté")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Brouillon secret'")).firstMatch.exists, "le texte tapé est perdu")
         garder("\(theme)-Retour", fond: false)
     }

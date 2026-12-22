@@ -22,7 +22,7 @@ final class GestesUITests: XCTestCase {
     func testGlisserVersEnCours() { glisser(appui: 0.6) }
 
     /// Le menu s'est déjà ouvert : bouger le doigt le ferme et emporte la tâche.
-    func testGlisserApresLeMenu() { glisser(appui: 1.2, "Rendre le dossier E5") }
+    func testGlisserApresLeMenu() { glisser(appui: 2, "Rendre le dossier E5") }
 
     private func glisser(appui: TimeInterval, _ titre: String = "Configurer le VLAN") {
         let app = taches()
@@ -38,10 +38,11 @@ final class GestesUITests: XCTestCase {
         XCTAssertEqual(nombres(app), [avant[0] - 1, avant[1] + 1, avant[2]])
     }
 
-    func testLeGrandTitreSeReduit() {
+    func testLeGrandTitreSeReduit() throws {
         let app = taches()
         let barre = app.navigationBars["Tâches"]
         let avant = barre.frame.height
+        try XCTSkipIf(avant < 80, "iPhone Duo replié : le titre est déjà réduit")
         app.swipeUp()
         let reduit = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { barre.frame.height < avant - 20 } }, evaluatedWith: nil)
         wait(for: [reduit], timeout: 5)

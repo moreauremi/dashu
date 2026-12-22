@@ -29,17 +29,19 @@ final class CapturesUITests: XCTestCase {
         }
 
         app.ouvrir("Tâches", "ecran-taches")
-        XCTAssertTrue(app.tache("Configurer le VLAN").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tache("Rendre le dossier").waitForExistence(timeout: 10))
         garder("\(mode)-Tâches")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Espace :'")).firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Espaces"].waitForExistence(timeout: 5))
         garder("\(mode)-Espaces")
-        app.navigationBars["Espaces"].buttons.firstMatch.tap()
+        app.fermer("Espaces")
         app.buttons["Nouvelle tâche"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
         garder("\(mode)-Ajout", fond: false)
-        app.navigationBars["Nouvelle tâche"].buttons.firstMatch.tap()
-        // Près du haut : en très grand texte, le milieu de la ligne passe sous la barre d'onglets.
+        app.fermer("Nouvelle tâche")
+        // En très grand texte, sur un petit écran, la ligne commence sous la barre d'onglets.
+        let vlan = app.tache("Configurer le VLAN")
+        for _ in 0..<8 where !vlan.exists || vlan.frame.minY > app.frame.height * 0.6 { app.swipeUp(velocity: .slow) }
         app.tache("Configurer le VLAN").coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.1)).tap()
         XCTAssertTrue(app.navigationBars["Tâche"].waitForExistence(timeout: 5))
         garder("\(mode)-Fiche")
@@ -99,14 +101,43 @@ extension XCUIApplication {
         return app
     }
 
+    /// Les boutons de la barre d'onglets, dans l'ordre. L'iPhone Duo replié la met à la verticale, à droite, hors de `tabBars` :
+    /// on les reconnaît alors à leur icône.
+    var onglets: XCUIElementQuery {
+        let ailleurs = buttons.matching(NSPredicate(
+            format: "identifier IN {'house', 'checklist', 'calendar', 'text.book.closed', 'folder', 'ellipsis'} AND label IN {'Accueil', 'Tâches', 'Agenda', 'Notes', 'Fichiers', 'Plus'}"
+        ))
+        // Pas `tabBars.firstMatch` : le Duo a une barre vide.
+        for _ in 0..<60 {
+            if tabBars.buttons.firstMatch.exists { return tabBars.buttons }
+            if ailleurs.firstMatch.exists { return ailleurs }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return tabBars.buttons
+    }
+
     /// Touche un onglet et attend son écran (identifiant d'accessibilité `ecran-…`).
     func ouvrir(_ onglet: String, _ ecran: String) {
-        let bouton = tabBars.buttons[onglet]
-        XCTAssertTrue(bouton.waitForExistence(timeout: 30), "l'onglet « \(onglet) » manque")
+        var bouton = onglets.matching(NSPredicate(format: "label == %@", onglet)).firstMatch
+        if !bouton.waitForExistence(timeout: 5) {
+            // Réduite au défilement, la barre ne montre que l'onglet choisi : remonter la rend entière.
+            swipeDown()
+            bouton = onglets.matching(NSPredicate(format: "label == %@", onglet)).firstMatch
+        }
+        XCTAssertTrue(bouton.waitForExistence(timeout: 10), "l'onglet « \(onglet) » manque")
         bouton.tap()
         let affiche = descendants(matching: .any).matching(identifier: ecran).firstMatch
         XCTAssertTrue(affiche.waitForExistence(timeout: 10), "l'écran « \(onglet) » (\(ecran)) ne s'affiche pas")
     }
+
+    /// Le bouton du haut, à gauche : retour, ou fermeture d'une feuille. L'iPhone Duo replié le met dans la colonne de droite,
+    /// hors de la barre du titre.
+    func boutonDuHaut(_ titre: String? = nil) -> XCUIElement {
+        let connu = buttons.matching(NSPredicate(format: "identifier == 'BackButton' OR label IN {'Fermer', 'Annuler', 'Retour'}")).firstMatch
+        return connu.exists ? connu : (titre.map { navigationBars[$0] } ?? navigationBars.firstMatch).buttons.firstMatch
+    }
+
+    func fermer(_ feuille: String) { boutonDuHaut(feuille).tap() }
 
     /// La ligne d'une tâche : un seul élément, dont le libellé commence par le titre.
     func tache(_ debut: String) -> XCUIElement {

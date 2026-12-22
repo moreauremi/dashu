@@ -13,12 +13,13 @@ final class NotesUITests: XCTestCase {
         app.swipeUp()
         garder("\(theme)-Note-Bas", fond: false)
         revenir(app)
+        // Dans l'ordre de la liste : `lire` ne la fait défiler que vers le bas.
+        lire(app, "Sans titre")
+        garder("\(theme)-Note-Sans-Titre", fond: false)
+        revenir(app)
         lire(app, "Idées pour le projet")
         XCTAssertTrue(app.staticTexts["Pistes"].waitForExistence(timeout: 8), "le texte de la note n'arrive pas")
         garder("\(theme)-Note-Titre-Long", fond: false)
-        revenir(app)
-        lire(app, "Sans titre")
-        garder("\(theme)-Note-Sans-Titre", fond: false)
     }
 
     func testNoteVide() {
@@ -69,7 +70,7 @@ final class NotesUITests: XCTestCase {
     }
 
     private func revenir(_ app: XCUIApplication) {
-        app.navigationBars.buttons.firstMatch.tap()
+        app.boutonDuHaut().tap()
         XCTAssertTrue(app.navigationBars["Notes"].waitForExistence(timeout: 5))
     }
 }

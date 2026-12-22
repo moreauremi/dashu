@@ -215,6 +215,9 @@ jobs:
               echo "::warning::manifest.json illisible : captures publiées sous leur nom d'export"
             fi
             mv "$export/manifest.json" "$export/manifest-$theme.json" || true
+            # Un test en échec joint aussi une vidéo et des descriptions, dont le nom (« " », « : ») fait refuser tout
+            # l'artefact. Elles restent dans le .xcresult ; ici, seulement les captures.
+            find "$export" -type f ! -name '*.png' ! -name 'manifest-*.json' -delete
             find "$export" -type f -exec mv {} "$captures/" \;
           done
           ls -l "$captures"
