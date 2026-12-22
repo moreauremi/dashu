@@ -19,7 +19,9 @@ struct LectureNote: View {
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 8)
                     .padding(.bottom, 12)
-                ForEach(blocs) { VueBloc(bloc: $0) }
+                ForEach(morceaux) { morceau in
+                    if morceau.lignes.isEmpty { VueBloc(bloc: morceau.bloc) } else { Tableau(lignes: morceau.lignes) }
+                }
             }
             .textSelection(.enabled)
             .frame(maxWidth: 704, alignment: .leading)
@@ -32,6 +34,71 @@ struct LectureNote: View {
             ouvrirLien(adresse)
             return .handled
         })
+    }
+}
+
+private extension LectureNote {
+    /// Un bloc, ou un tableau entier : ses lignes se suivent et partagent leurs colonnes.
+    struct Morceau: Identifiable {
+        let bloc: BlocNote
+        var lignes: [Tableau.Ligne] = []
+        var id: Int { bloc.id }
+    }
+
+    var morceaux: [Morceau] {
+        blocs.reduce(into: []) { suite, bloc in
+            guard case .ligne(let cellules, let entete) = bloc.genre else { return suite.append(Morceau(bloc: bloc)) }
+            let ligne = Tableau.Ligne(id: bloc.id, cellules: cellules, entete: entete)
+            // Un nom de colonnes ouvre un nouveau tableau.
+            if !entete, let dernier = suite.indices.last, !suite[dernier].lignes.isEmpty {
+                suite[dernier].lignes.append(ligne)
+            } else {
+                suite.append(Morceau(bloc: bloc, lignes: [ligne]))
+            }
+        }
+    }
+}
+
+/// Un tableau : chaque colonne prend la largeur de son texte. Trop large pour l'écran, il se fait défiler de côté.
+private struct Tableau: View {
+    struct Ligne: Identifiable {
+        let id: Int
+        let cellules: [AttributedString]
+        let entete: Bool
+    }
+
+    let lignes: [Ligne]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            grille
+            ScrollView(.horizontal) { grille }.scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+        .padding(.bottom, 16)
+    }
+
+    private var grille: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 8) {
+            ForEach(lignes) { ligne in
+                GridRow {
+                    ForEach(ligne.cellules.indices, id: \.self) { rang in
+                        cellule(ligne.cellules[rang]).fontWeight(ligne.entete ? .semibold : nil)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Divider().gridCellUnsizedAxes(.horizontal)
+            }
+        }
+    }
+
+    /// Un texte court tient sur une ligne (une adresse ne se coupe pas) ; un long passe à la ligne.
+    @ViewBuilder
+    private func cellule(_ texte: AttributedString) -> some View {
+        if texte.characters.count <= 28 {
+            Text(texte).fixedSize()
+        } else {
+            Text(texte).frame(width: 260, alignment: .leading)
+        }
     }
 }
 
@@ -74,19 +141,9 @@ private struct VueBloc: View {
                 .padding(.bottom, 12)
         case .separateur:
             Divider().padding(.vertical, 12)
-        case .ligne(let cellules, let entete):
-            VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(cellules.indices, id: \.self) { rang in
-                        Text(cellules[rang])
-                            .fontWeight(entete ? .semibold : nil)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(.vertical, 8)
-                Divider()
-            }
-            .accessibilityElement(children: .combine)
+        case .ligne:
+            // Dessinée par Tableau, avec ses voisines.
+            EmptyView()
         case .image(let description):
             Label(description.isEmpty ? "Image" : description, systemImage: "photo")
                 .font(.callout)
