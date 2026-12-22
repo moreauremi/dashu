@@ -58,10 +58,14 @@ public struct Televerseur: Sendable {
 
         if let id = identifiant {
             // Reprise : où le serveur en est-il ? `nil` : cet envoi n'existe plus chez lui (abandonné après 24 h), on recommence.
-            if let recus = try await sonder(id, taille) {
-                offset = recus
-            } else {
-                identifiant = nil
+            switch try await sonder(id, taille) {
+            case .attendu(let recus)?: offset = recus
+            case .termine(let fichier)?:
+                // Tout était arrivé, seule la réponse s'était perdue : rien ne repart.
+                progression(taille)
+                return fichier
+            case .recu?: throw ErreurSurvol.illisible
+            case nil: identifiant = nil
             }
         }
         if identifiant == nil {
@@ -108,13 +112,11 @@ public struct Televerseur: Sendable {
         }
     }
 
-    /// Les octets que le serveur a reçus de cet envoi, ou `nil` s'il ne le connaît plus (404).
-    func sonder(_ id: String, _ taille: Int) async throws -> Int? {
+    /// Où en est cet envoi (`attendu`), le fichier s'il est déjà rangé (`termine`), ou `nil` si le serveur ne le connaît plus (404).
+    func sonder(_ id: String, _ taille: Int) async throws -> ReponseMorceau? {
         do {
             // Aucun `offset` ne vaut `taille + 1` côté serveur : il répond 409 avec `received`, sans lire le corps.
-            let r = try await avecReprises { try await serveur.envoyerMorceau(id, offset: taille + 1, octets: Data()) }
-            if case .attendu(let n) = r { return n }
-            throw ErreurSurvol.illisible
+            return try await avecReprises { try await serveur.envoyerMorceau(id, offset: taille + 1, octets: Data()) }
         } catch ErreurSurvol.refus(code: 404, message: _) {
             return nil
         }
