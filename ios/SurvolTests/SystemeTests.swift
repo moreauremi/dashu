@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 
 @testable import Survol
 
@@ -24,5 +25,13 @@ struct SystemeTests {
         #expect(try !change("GET", "/api/app/v1/tasks"))
         #expect(try !change("POST", "/api/app/v1/notes"))
         #expect(try !change("POST", "/app/jeton"))
+    }
+
+    /// Lire une image avant la fin du lancement rendait tous les boutons au bleu d'iOS.
+    @Test @MainActor func laCouleurDAccentEstCelleDeSurvol() throws {
+        let teinte = UIColor.tintColor
+        let clair = UITraitCollection(userInterfaceStyle: .light)
+        let voulue = try #require(UIColor(named: "AccentColor")).resolvedColor(with: clair)
+        #expect(teinte.resolvedColor(with: clair).cgColor.components == voulue.cgColor.components)
     }
 }

@@ -12,7 +12,7 @@ final class EspaceActif {
     /// raccourci : revient à Perso à chaque lancement ; le retenir demanderait de l'effacer à la déconnexion.
     var slug = EspaceActif.ensemble
 
-    @ObservationIgnored private let session: Session
+    @ObservationIgnored let session: Session
 
     init(session: Session) { self.session = session }
 

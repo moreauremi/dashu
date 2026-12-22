@@ -86,7 +86,7 @@ Dans **ta** session du Mac, pas celle de Claude. Il faut un iPhone en iOS 26 ou 
        [ -d ~/survol ] && git -C ~/survol pull || git clone https://github.com/moreauremi/dashu.git ~/survol
        open ~/survol/ios/Survol.xcodeproj
 
-2. **Ton compte.** Xcode > Settings > Apple Accounts (ou « Accounts ») > **+** > ton identifiant Apple. Ton équipe s'appelle « (Personal Team) ».
+2. **Ton compte.** Xcode > Settings > Apple Accounts (ou « Accounts ») > **+** > ton identifiant Apple. Ton équipe porte la mention « (Personal Team) » ; le nom devant peut ne pas être le tien.
 3. **L'iPhone, avant la suite** : Apple ne prépare rien pour une équipe sans appareil. Branche-le, déverrouille-le, touche « Se fier ». Choisis-le en haut de la fenêtre de Xcode, à la place du simulateur.
 4. **Le mode développeur**, sur l'iPhone : Réglages > Confidentialité et sécurité > Mode développeur (tout en bas ; il n'apparaît qu'une fois l'iPhone vu par Xcode). L'iPhone redémarre, puis demande de confirmer.
 5. **La signature.** Dans Xcode, clique sur le projet Survol (icône bleue, en haut à gauche), puis sur la cible **Survol** > Signing & Capabilities > Team : ta Personal Team. Recopie ensuite ce choix dans un fichier local, jamais envoyé, qui vaut aussi pour le widget :
@@ -95,14 +95,14 @@ Dans **ta** session du Mac, pas celle de Claude. Il faut un iPhone en iOS 26 ou 
        equipe=$(grep -m1 -oE 'DEVELOPMENT_TEAM = [A-Z0-9]{10}' Survol.xcodeproj/project.pbxproj) && echo "$equipe" > Config/Local.xcconfig && git checkout Survol.xcodeproj; cat Config/Local.xcconfig
 
    Il doit répondre `DEVELOPMENT_TEAM = ` et dix caractères. Si Xcode dit que le projet a changé sur le disque, choisis la version du disque.
-6. **Lance** avec ▶. Si le Mac demande un mot de passe pour « codesign », c'est celui de ta session : « Always Allow ».
+6. **Lance** avec ▶, après avoir vérifié que c'est bien ton iPhone qui est choisi en haut de la fenêtre : Xcode garde parfois un iPad ou un iPhone virtuel. Si le Mac demande un mot de passe pour « codesign », c'est celui de ta session : « Always Allow ».
 7. **La première fois**, l'iPhone refuse d'ouvrir l'app (« Développeur non approuvé ») : Réglages > Général > VPN et gestion de l'appareil > ton identifiant > Faire confiance. Puis ▶ encore.
 8. **Le widget** : ouvre l'app une fois et connecte-toi, puis appuie longtemps sur l'écran d'accueil > Modifier > Ajouter un widget > Survol.
 
 ### Si Xcode refuse
 Chaque ligne s'ajoute à la fin de `Config/Local.xcconfig` ; relance ensuite ▶.
 
-- **« App Groups » refusé** : `SURVOL_DROITS =` (rien après le signe égal). L'app marche pareil, le widget dit seulement d'ouvrir l'app. Peu probable : Apple l'accorde aux comptes gratuits ([tableau d'Apple](https://developer.apple.com/help/account/reference/supported-capabilities-ios)).
+- **« App Groups » refusé** : `SURVOL_DROITS =` (rien après le signe égal). L'app marche pareil, le widget dit seulement d'ouvrir l'app. Pas nécessaire avec un compte gratuit : le widget marche ainsi sur un vrai iPhone (vérifié le 22 décembre 2026) ([tableau d'Apple](https://developer.apple.com/help/account/reference/supported-capabilities-ios)).
 - **Identifiant `dev.survol.app.essai` indisponible** : `SURVOL_BUNDLE_ID = dev.survol.app.remi`.
 - **« Your team has no devices »** : l'iPhone n'est pas branché ou pas déverrouillé ; reprends à l'étape 3.
 

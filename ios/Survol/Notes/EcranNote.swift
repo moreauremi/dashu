@@ -14,8 +14,9 @@ struct EcranNote: View {
 
     var body: some View {
         ZStack {
-            VueWeb(web: note.editeur.web)
-                .ignoresSafeArea(.container, edges: .top)
+            GeometryReader { zone in
+                VueWeb(editeur: note.editeur, haut: zone.safeAreaInsets.top).ignoresSafeArea(.container, edges: .top)
+            }
                 .opacity(note.enDirect ? 1 : 0)
                 .allowsHitTesting(note.enDirect)
                 .accessibilityHidden(!note.enDirect)
@@ -133,10 +134,11 @@ struct EcranNote: View {
 
 /// La même `WKWebView` à chaque fois : elle appartient au modèle, SwiftUI ne fait que la poser.
 private struct VueWeb: UIViewRepresentable {
-    let web: WKWebView
+    let editeur: EditeurWeb
+    let haut: CGFloat
 
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ web: WKWebView, context: Context) {}
+    func makeUIView(context: Context) -> WKWebView { editeur.web }
+    func updateUIView(_ web: WKWebView, context: Context) { editeur.laisser(enHaut: haut) }
 }
 
 private struct Bandeau: View {

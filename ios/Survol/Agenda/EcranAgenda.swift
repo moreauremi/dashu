@@ -64,6 +64,12 @@ struct EcranAgenda: View {
             if !Task.isCancelled { await modele.charger(modele.mois.decale(mois: 1)) }
         }
         .sensoryFeedback(.selection, trigger: modele.jour)
+        .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
+            guard case .agenda(let jour) = destination else { return }
+            Demandes.partagees.destination = nil
+            modele.allerA(jour)
+            colonne = .detail
+        }
     }
 
     private struct Demande: Equatable {

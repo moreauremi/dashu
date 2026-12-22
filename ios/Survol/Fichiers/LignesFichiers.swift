@@ -39,7 +39,7 @@ struct LigneFichier: View {
                 .foregroundStyle(Jeton.texte2)
                 .frame(minWidth: 32)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(fichier.name)
                     .font(.body)
                     .foregroundStyle(Jeton.texte)
@@ -54,6 +54,8 @@ struct LigneFichier: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // La marge de la liste est ôtée (`VueDossier`) : une ligne tient au plus près de son texte, jamais sous 44 points.
+        .padding(.vertical, 5)
         .frame(minHeight: 44)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
@@ -81,6 +83,7 @@ struct LigneDossier: View {
                 .foregroundStyle(Jeton.texte)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(.vertical, 5)
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Dossier, \(dossier.name)")

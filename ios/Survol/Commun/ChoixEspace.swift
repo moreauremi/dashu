@@ -2,22 +2,23 @@ import SurvolKit
 import SwiftUI
 
 extension View {
-    /// La pastille de l'espace, en haut à droite, et sa feuille.
+    /// La pastille de l'espace, en haut à droite, et le menu qui s'en déroule.
     func choixEspace(_ espaces: EspaceActif) -> some View {
         modifier(ChoixEspace(espaces: espaces))
     }
 }
 
 private struct ChoixEspace: ViewModifier {
-    let espaces: EspaceActif
-    @State private var ouverte = false
+    @Bindable var espaces: EspaceActif
+    @State private var gestion = false
+    @Environment(\.colorScheme) private var theme
 
     func body(content: Content) -> some View {
         content
             .toolbar {
                 if let choisi = espaces.choisi {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { ouverte = true } label: {
+                        Menu { choix } label: {
                             HStack(spacing: 6) {
                                 PointEspace(couleur: choisi.color)
                                 Text(choisi.name).lineLimit(1)
@@ -27,57 +28,61 @@ private struct ChoixEspace: ViewModifier {
                             }
                             .foregroundStyle(Jeton.texte)
                         }
+                        // L'ordre du compte, même quand le menu s'ouvre vers le haut.
+                        .menuOrder(.fixed)
                         .accessibilityLabel("Espace : \(choisi.name)")
                         .accessibilityHint("Change d’espace")
                     }
                 }
             }
-            .sheet(isPresented: $ouverte) { FeuilleEspaces(espaces: espaces) }
+            .sheet(isPresented: $gestion) { GestionEspaces(espaces: espaces) }
             .sensoryFeedback(.selection, trigger: espaces.slug)
+    }
+
+    @ViewBuilder
+    private var choix: some View {
+        Picker("Espace", selection: $espaces.slug) {
+            ForEach(espaces.ouverts) { espace in
+                Label { Text(espace.name) } icon: { Image(uiImage: point(espace.color)) }.tag(espace.slug)
+            }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+        Divider()
+        Button("Gérer les espaces", systemImage: "slider.horizontal.3") { gestion = true }
+    }
+
+    /// Un menu du système repeint ses symboles dans sa couleur : une image « originale » garde la nôtre.
+    private func point(_ cle: String) -> UIImage {
+        var environnement = EnvironmentValues()
+        environnement.colorScheme = theme
+        let couleur = UIColor(CouleurEspace(cle: cle).resolve(in: environnement))
+        return UIImage(systemName: "circle.fill", withConfiguration: UIImage.SymbolConfiguration(scale: .small))!
+            .withTintColor(couleur, renderingMode: .alwaysOriginal)
     }
 }
 
-private struct FeuilleEspaces: View {
+/// L'écran Espaces de Plus, ouvert depuis le menu.
+private struct GestionEspaces: View {
     let espaces: EspaceActif
+    @State private var reglages: ModeleReglages
     @Environment(\.dismiss) private var fermer
+
+    init(espaces: EspaceActif) {
+        self.espaces = espaces
+        _reglages = State(initialValue: ModeleReglages(session: espaces.session, espaces: espaces))
+    }
 
     var body: some View {
         NavigationStack {
-            List(espaces.ouverts) { espace in
-                Button {
-                    espaces.slug = espace.slug
-                    fermer()
-                } label: {
-                    HStack(spacing: 12) {
-                        PastilleEspace(espace: espace)
-                        VStack(alignment: .leading) {
-                            Text(espace.name)
-                                .fontWeight(espace.slug == espaces.slug ? .semibold : .regular)
-                                .foregroundStyle(Jeton.texte)
-                            if espace.slug == EspaceActif.ensemble {
-                                Text("Tous tes espaces réunis")
-                                    .font(.footnote)
-                                    .foregroundStyle(Jeton.texte2)
-                            }
-                        }
-                        Spacer()
-                        if espace.slug == espaces.slug {
-                            Image(systemName: "checkmark")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(.tint)
-                        }
-                    }
+            EcranEspaces(session: espaces.session, espaces: espaces)
+                .navigationDestination(for: DestinationReglages.self) { vers in
+                    if case .couleur(let slug) = vers { EcranCouleur(slug: slug, espaces: espaces, modele: reglages) }
                 }
-                .listRowBackground(Jeton.carteFeuille)
-                .accessibilityAddTraits(espace.slug == espaces.slug ? .isSelected : [])
-            }
-            .fondDeFeuille()
-            .navigationTitle("Espaces")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
-            }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
+                }
         }
-        .presentationDetents([.medium, .large])
+        .overlay(alignment: .bottom) { VueAvis(avis: $reglages.avis) }
     }
 }

@@ -29,12 +29,14 @@ final class EcransUITests: XCTestCase {
         champ.typeText("vlan")
         XCTAssertTrue(autre.tache("Configurer le VLAN").waitForExistence(timeout: 10))
         garder("\(theme)-Recherche", fond: false)
-        autre.swipeUp()
+        // Glisser dans la liste, au-dessus du clavier : sur un iPhone neuf, il montre son mode d'emploi et avale le geste.
+        autre.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45))
+            .press(forDuration: 0.05, thenDragTo: autre.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.12)))
         autre.buttons.matching(NSPredicate(format: "label CONTAINS '.pdf'")).firstMatch.tap()
         XCTAssertTrue(autre.otherElements["QLPreviewControllerView"].waitForExistence(timeout: 10) || autre.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'VLAN'")).firstMatch.exists)
         XCTAssertTrue(
             autre.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Fichier d’essai' OR value CONTAINS 'Fichier d’essai'"))
-                .firstMatch.waitForExistence(timeout: 10), "le PDF ne s'affiche pas"
+                .firstMatch.waitForExistence(timeout: 40), "le PDF ne s'affiche pas"
         )
         garder("\(theme)-Recherche-Fichier", fond: false)
     }

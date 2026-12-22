@@ -52,9 +52,10 @@ struct LigneExterne: View {
     }
 }
 
-/// L'initiale du compte dans un disque. La photo viendra quand l'API saura la donner : voir le rapport du lot R.
+/// La photo du compte dans un disque, ou son initiale.
 struct PastilleCompte: View {
     let nom: String
+    var photo: UIImage?
     @ScaledMetric(relativeTo: .title2) private var taille: CGFloat = 44
 
     /// La première lettre du nom, en capitale ; `nil` sans nom.
@@ -64,7 +65,9 @@ struct PastilleCompte: View {
 
     var body: some View {
         Group {
-            if let initiale = Self.initiale(nom) {
+            if let photo {
+                Image(uiImage: photo).resizable().scaledToFill()
+            } else if let initiale = Self.initiale(nom) {
                 Text(initiale).font(.title3.weight(.semibold))
             } else {
                 Image(systemName: "person.fill")
@@ -73,6 +76,7 @@ struct PastilleCompte: View {
         .foregroundStyle(Jeton.texte)
         .frame(width: taille, height: taille)
         .background(Jeton.separateur, in: .circle)
+        .clipShape(.circle)
         .accessibilityHidden(true)
     }
 }

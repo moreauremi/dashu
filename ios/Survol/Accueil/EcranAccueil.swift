@@ -1,13 +1,14 @@
 import SurvolKit
 import SwiftUI
 
-/// Le premier écran : le prochain cours, les tâches du jour, les dernières notes.
+/// Le premier écran : ce qui vient ensuite, les tâches du jour, les dernières notes.
 struct EcranAccueil: View {
     let session: Session
     let espaces: EspaceActif
 
     @State private var modele: ModeleAccueil
     @State private var notesOuvertes: ModeleNotes
+    @State private var recherche: ModeleRecherche
     @State private var evenement: Evenement?
     @State private var toutesLesTaches = false
     @Namespace private var espaceDeNoms
@@ -20,9 +21,14 @@ struct EcranAccueil: View {
         self.espaces = espaces
         let modele = ModeleAccueil(session: session, espaces: espaces)
         let notes = ModeleNotes(session: session, espaces: espaces)
-        notes.change = { [weak modele] in await modele?.chargerNotes() }
+        let recherche = ModeleRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda)
+        notes.change = { [weak modele, weak recherche] in
+            await modele?.chargerNotes()
+            await recherche?.chercher()
+        }
         _modele = State(initialValue: modele)
         _notesOuvertes = State(initialValue: notes)
+        _recherche = State(initialValue: recherche)
     }
 
     var body: some View {
@@ -32,13 +38,9 @@ struct EcranAccueil: View {
                 liste(maintenant: instant.date)
                     .navigationSubtitle(sousTitre(Paris.jour(instant.date)))
             }
+            .modifier(RecherchePartout(session: session, espaces: espaces, modele: recherche, evenement: $evenement))
             .background(Jeton.fond)
             .navigationTitle("Accueil")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    BoutonRecherche(session: session, espaces: espaces, taches: modele.taches, agenda: modele.agenda, teinte: Jeton.texte)
-                }
-            }
             .choixEspace(espaces)
             .modifier(Ouvertures(
                 session: session,
@@ -126,16 +128,16 @@ struct EcranAccueil: View {
         }
     }
 
-    // MARK: Les cours
+    // MARK: L'agenda
 
     @ViewBuilder
     private func cours(maintenant: Date) -> some View {
         let aujourdhui = Paris.jour(maintenant)
         switch modele.agenda.chargement(du: aujourdhui) {
         case .enCours:
-            Section { Fantomes(nombre: 1) } header: { EnTete(titre: "Ton prochain cours") }
+            Section { Fantomes(nombre: 1) } header: { EnTete(titre: "Ensuite") }
         case .echec(let erreur):
-            Section { LigneEchec(erreur: erreur, reessayer: recharger) } header: { EnTete(titre: "Ton prochain cours") }
+            Section { LigneEchec(erreur: erreur, reessayer: recharger) } header: { EnTete(titre: "Ensuite") }
         case .pret:
             let evenements = modele.agenda.evenements(autourDe: aujourdhui, mois: 0...1)
             let point = Agenda.pointCours(parmi: evenements, maintenant: maintenant)
@@ -151,18 +153,18 @@ struct EcranAccueil: View {
             Section {
                 switch point.journee {
                 case .aVenir: EmptyView()
-                case .finie: LigneCalme("Tes cours sont finis pour aujourd’hui.")
-                case .sansCours: LigneCalme("Pas de cours aujourd’hui.")
+                case .finie: LigneCalme("Rien d’autre à heure fixe aujourd’hui.")
+                case .sansCours: LigneCalme("Rien à heure fixe aujourd’hui.")
                 }
                 if let suivant = point.suivant {
                     carte(suivant)
                 } else if modele.agenda.chargement(du: aujourdhui.premierDuMois.decale(mois: 1)) == .enCours {
                     Fantomes(nombre: 1)
                 } else {
-                    LigneCalme("Aucun autre cours prévu dans ton agenda pour l’instant.")
+                    LigneCalme("Rien d’autre de prévu dans ton agenda pour l’instant.")
                 }
             } header: {
-                EnTete(titre: "Ton prochain cours", detail: point.suivant.map { Delai.avant($0, maintenant: maintenant) })
+                EnTete(titre: "Ensuite", detail: point.suivant.map { Delai.avant($0, maintenant: maintenant) })
             }
         }
     }

@@ -23,7 +23,11 @@ final class EditeurWeb: NSObject {
     @ObservationIgnored let web: WKWebView
     /// Les messages qui portent du texte, et les fins de session : l'affaire du modèle de la note.
     @ObservationIgnored var recevoir: (MessagePont) -> Void = { _ in }
-    @ObservationIgnored var ouvrirLien: (LienNote) -> Void = { _ in }
+    @ObservationIgnored private var prise: NSKeyValueObservation?
+    @ObservationIgnored private var relache: Task<Void, Never>?
+    /// Le clavier est à l'écran.
+    private var clavier: Bool { web.window.map { $0.keyboardLayoutGuide.layoutFrame.height > $0.safeAreaInsets.bottom + 50 } ?? false }
+    @ObservationIgnored var ouvrirLien: (LienNote?) -> Void = { _ in }
     @ObservationIgnored var echouer: (any Error) -> Void = { _ in }
     /// Avant un nouveau chargement : le texte que la page a peut-être perdu.
     @ObservationIgnored var avantDeRecharger: () async -> Void = {}
@@ -50,11 +54,53 @@ final class EditeurWeb: NSObject {
         web.uiDelegate = self
         web.allowsLinkPreview = false
         web.allowsBackForwardNavigationGestures = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
         web.isOpaque = false
         web.backgroundColor = .clear
         #if DEBUG
         web.isInspectable = true
         #endif
+    }
+
+    /// La hauteur des barres du haut. La page est en `viewport-fit=cover` : WebKit lui laisse les marges, et la barre
+    /// cachait le titre. On les rend à la zone de défilement : le texte commence dessous, puis passe derrière.
+    func laisser(enHaut marge: CGFloat) {
+        let vue = web.scrollView
+        let avant = vue.contentInset.top
+        guard abs(marge - avant) > 0.5 else { return }
+        // En haut de la note, on y reste ; plus bas, la lecture ne bouge pas.
+        let auDebut = vue.contentOffset.y <= 0.5 - avant
+        vue.contentInset.top = marge
+        vue.verticalScrollIndicatorInsets.top = marge
+        // Pour WebKit aussi : amener le curseur à l'écran, c'est l'amener sous la barre.
+        web.obscuredContentInsets.top = marge
+        if auDebut { vue.contentOffset.y = -marge }
+    }
+
+    /// Pendant que le clavier monte, WebKit fait parfois défiler la page, et le titre repasse sous la barre. La note reste où
+    /// elle était, jusqu'à ce que le clavier soit là, ou qu'on touche ou tape.
+    private func tenirLaPlace() {
+        let vue = web.scrollView
+        let place = vue.contentOffset.y
+        let auDebut = place <= 0.5 - vue.contentInset.top
+        prise = vue.observe(\.contentOffset) { [weak self] vue, _ in
+            // UIKit ne change le défilement que sur le fil principal.
+            MainActor.assumeIsolated {
+                guard !vue.isTracking, !vue.isDragging else { self?.prise = nil; return }
+                let voulue = auDebut ? -vue.contentInset.top : place
+                if abs(vue.contentOffset.y - voulue) > 0.5 { vue.setContentOffset(CGPoint(x: 0, y: voulue), animated: false) }
+            }
+        }
+        relache?.cancel()
+        relache = Task { [weak self] in
+            // Le clavier d'abord, puis le temps que WebKit réagisse ; sans clavier (il est physique), deux secondes.
+            for _ in 0..<20 where self?.clavier == false {
+                try? await Task.sleep(for: .milliseconds(100))
+                if Task.isCancelled { return }
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            if !Task.isCancelled { self?.prise = nil }
+        }
     }
 
     // MARK: Ouvrir
@@ -80,6 +126,9 @@ final class EditeurWeb: NSObject {
 
     private func charger() async {
         phase = .charge
+        #if DEBUG
+        if ModeEssai.actif { return ouvrirLEssai() }
+        #endif
         do {
             let billet: BilletEditeur = try await client.ecrire(.post, "/notes/\(note)/editeur", Vide())
             guard let secret = billet.billet, let page = URL(string: billet.url, relativeTo: serveur)?.absoluteURL, estLaPage(page)
@@ -92,6 +141,13 @@ final class EditeurWeb: NSObject {
         }
     }
 
+    #if DEBUG
+    /// Sans serveur : une page de même structure (`PageEssai`), à l'adresse de la vraie.
+    private func ouvrirLEssai() {
+        web.loadHTMLString(PageEssai.html, baseURL: serveur.appending(path: "app/notes/\(note)"))
+    }
+    #endif
+
     private func abandonner(_ erreur: any Error) {
         fermer()
         echouer(erreur)
@@ -100,6 +156,7 @@ final class EditeurWeb: NSObject {
     func fermer() {
         phase = .fermee
         pairs = []
+        prise = nil
         web.stopLoading()
     }
 
@@ -116,6 +173,7 @@ final class EditeurWeb: NSObject {
 
     /// Passe en écriture. WebKit n'ouvre le clavier seul que dans certains cas : sinon, un toucher dans le texte l'ouvre.
     func ecrire() {
+        tenirLaPlace()
         web.becomeFirstResponder()
         lancer("return survolEditeur.ecrire()")
     }
@@ -173,7 +231,10 @@ final class EditeurWeb: NSObject {
             retablissable = retablir
         case .pairs(let liste):
             pairs = liste
-        case .brouillon, .confirme, .copie:
+        case .brouillon:
+            // On tape : c'est le curseur qui mène.
+            prise = nil
+        case .confirme, .copie:
             break
         }
         recevoir(message)
@@ -185,11 +246,18 @@ final class EditeurWeb: NSObject {
 extension EditeurWeb: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         if action.targetFrame?.isMainFrame == true, estLaPage(action.request.url) { return .allow }
-        if action.navigationType == .linkActivated { ouvrir(action.request.url) }
-        return .cancel
+        if action.navigationType == .linkActivated {
+            ouvrir(action.request.url)
+            return .cancel
+        }
+        // `window.open` : refusé ici, il n'arriverait jamais à `createWebViewWith`, qui ouvre le lien et aucune fenêtre.
+        return action.targetFrame == nil ? .allow : .cancel
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor reponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        #if DEBUG
+        if ModeEssai.actif { return .allow }
+        #endif
         switch (reponse.response as? HTTPURLResponse)?.statusCode {
         case 200: return .allow
         case 401: Task { await recharger() }
@@ -212,7 +280,7 @@ extension EditeurWeb: WKNavigationDelegate, WKUIDelegate {
     }
 
     private func ouvrir(_ adresse: URL?) {
-        if let lien = adresse.flatMap({ LienNote($0, serveur: serveur) }) { ouvrirLien(lien) }
+        ouvrirLien(adresse.flatMap { LienNote($0, serveur: serveur) })
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

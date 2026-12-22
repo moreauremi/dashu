@@ -5,6 +5,7 @@ import SwiftUI
 struct EcranCompte: View {
     let session: Session
     let espaces: EspaceActif
+    let photo: UIImage?
 
     /// « 0.1.0 (1) » : la version et le numéro de construction de l'app.
     static var version: String {
@@ -61,7 +62,7 @@ struct EcranCompte: View {
 
     private var identite: some View {
         HStack(spacing: 12) {
-            PastilleCompte(nom: espaces.moi?.nom ?? "")
+            PastilleCompte(nom: espaces.moi?.nom ?? "", photo: photo)
             VStack(alignment: .leading) {
                 if let moi = espaces.moi {
                     Text(moi.nom).font(.headline).foregroundStyle(Jeton.texte)

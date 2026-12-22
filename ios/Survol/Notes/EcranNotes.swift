@@ -8,6 +8,7 @@ struct EcranNotes: View {
     @State private var modele: ModeleNotes
     @State private var nouvelle = false
     @State private var titre = ""
+    @State private var cherche = false
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -22,11 +23,6 @@ struct EcranNotes: View {
                 // Sous les coins arrondis du clavier.
                 .containerBackground(Jeton.fond, for: .navigation)
                 .containerBackground(Jeton.fond, for: .navigationSplitView)
-                .toolbar {
-                    // Avant `choixEspace` : la loupe se range à sa droite, à part.
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                    DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
-                }
                 .choixEspace(espaces)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -52,6 +48,11 @@ struct EcranNotes: View {
                 titre = ""
                 Task { await modele.creer(choisi.isEmpty ? "Nouvelle note" : choisi) }
             }
+        }
+        .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
+            guard case .note(let creee) = destination else { return }
+            Demandes.partagees.destination = nil
+            Task { await modele.ecrire(dans: creee) }
         }
         .task(id: Demande(espace: espaces.slug, recherche: modele.recherche, reveils: session.reveils, compte: espaces.moi?.id)) {
             // La frappe d'une recherche : une demande quand elle s'arrête.
@@ -86,8 +87,7 @@ struct EcranNotes: View {
         .scrollContentBackground(.hidden)
         .background(Jeton.fond)
         .refreshable { await modele.charger() }
-        .searchable(text: $modele.recherche, prompt: "Rechercher dans les notes")
-        .searchToolbarBehavior(.minimize)
+        .loupe($modele.recherche, ouverte: $cherche, invite: "Rechercher dans les notes")
         .overlay { vide }
         .safeAreaInset(edge: .top) { if modele.horsLigne { BandeauHorsLigne().padding(.top, 4) } }
         .overlay(alignment: .bottomTrailing) {

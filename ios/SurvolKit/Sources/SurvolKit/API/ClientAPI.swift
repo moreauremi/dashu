@@ -84,6 +84,24 @@ public actor ClientAPI {
         return (code, octets)
     }
 
+    /// Des octets gardés dans le cache du compte (la photo) : ils partent avec lui à la déconnexion.
+    public nonisolated func octetsGardes(_ chemin: String) -> Data? { cache.lire(cle: Self.cle(chemin, [:]))?.octets }
+
+    /// Les mêmes, relus au serveur et gardés. 404 : il n'y en a plus, la copie s'efface.
+    public func lireOctets(_ chemin: String) async throws -> Data? {
+        let depart = generation
+        let cle = Self.cle(chemin, [:])
+        do {
+            let octets = try await appeler("GET", chemin, [:], nil)
+            guard depart == generation else { throw CancellationError() }
+            try? cache.ecrire(octets, cle: cle, date: maintenant())
+            return octets
+        } catch ErreurSurvol.refus(code: 404, message: _) {
+            cache.supprimer(cle: cle)
+            return nil
+        }
+    }
+
     /// Une requête `GET` déjà munie du jeton, pour un téléchargement que l'app fait en flux vers un fichier (`URLSession.download`) :
     /// `Transport` rend tout en mémoire, un fichier de 2 Go n'y tient pas. `apresRefus` : le serveur vient de répondre 401,
     /// on renouvelle d'abord. L'app ne garde pas cette requête.

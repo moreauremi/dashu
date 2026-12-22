@@ -61,6 +61,17 @@ struct EcranTaches: View {
             Text("« \(tache.title) » sera supprimée pour de bon.")
         }
         .task(id: session.reveils) { await modele.charger() }
+        .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
+            guard destination?.onglet == .taches else { return }
+            Demandes.partagees.destination = nil
+            ouverte = nil
+            guard case .tache(let id) = destination else { return }
+            Task {
+                if modele.tache(id) == nil { await modele.charger() }
+                // Supprimée depuis : la liste.
+                if modele.tache(id) != nil { ouverte = id }
+            }
+        }
         .sensoryFeedback(.success, trigger: modele.terminees)
         .sensoryFeedback(trigger: modele.avis?.id) { _, _ in modele.avis?.sorte == .echec ? .error : nil }
     }

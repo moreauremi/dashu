@@ -115,6 +115,7 @@ struct VueDossier: View {
                     NavigationLink(value: Lieu(espace: lieu.espace, dossier: dossier.id)) {
                         LigneDossier(dossier: dossier, couleur: espace?.color ?? "")
                     }
+                    .listRowInsets(.vertical, 0)
                     .contextMenu { if ecriture { menu(.dossier(dossier)) } }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if ecriture {
@@ -153,6 +154,7 @@ struct VueDossier: View {
     private func ligne(_ fichier: Fichier, chemin: String?) -> some View {
         Button { modele.ouvrir(fichier) } label: { LigneFichier(fichier: fichier, chemin: chemin) }
             .buttonStyle(.plain)
+            .listRowInsets(.vertical, 0)
             .contextMenu {
                 Button("Ouvrir", systemImage: "eye") { modele.ouvrir(fichier) }
                 Button("Partager", systemImage: "square.and.arrow.up") { modele.partager(fichier) }

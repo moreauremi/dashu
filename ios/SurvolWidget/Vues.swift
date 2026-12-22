@@ -11,10 +11,10 @@ struct VueProchainCours: View {
             if let prochain = extrait.prochainCours(a: moment.date) {
                 contenu(prochain, extrait)
             } else if famille.surEcranVerrouille {
-                Text("Aucun cours prévu")
+                Text("Rien à venir")
             } else {
-                Entete(titre: "Prochain cours") {
-                    Text("Aucun cours cette semaine").font(.headline)
+                Entete(titre: "Ensuite") {
+                    Text("Rien à heure fixe cette semaine").font(.headline)
                 }
             }
         } else {
@@ -25,6 +25,7 @@ struct VueProchainCours: View {
     @ViewBuilder
     private func contenu(_ prochain: Agenda.ProchainCours, _ extrait: ExtraitWidget) -> some View {
         let cours = prochain.evenement
+        let titre = prochain.etat == .enCours ? "En ce moment" : "Ensuite"
         let quand = prochain.etat == .enCours
             ? "Jusqu’à \(cours.end.heure)"
             : famille == .systemSmall && cours.start.jour == Paris.jour(moment.date)
@@ -33,11 +34,11 @@ struct VueProchainCours: View {
             : "\(cours.start.jour.quand(depuis: Paris.jour(moment.date)).majuscule) à \(cours.start.heure)"
         switch famille {
         case .accessoryInline:
-            Text(verbatim: extrait.discret ? "Cours : \(quand)" : "\(cours.start.heure) \(cours.title)")
+            Text(verbatim: extrait.discret ? (prochain.etat == .enCours ? quand : "Ensuite : \(quand)") : "\(cours.start.heure) \(cours.title)")
                 .privacySensitive(!extrait.discret)
         case .accessoryRectangular:
             VStack(alignment: .leading) {
-                Text(extrait.discret ? "Prochain cours" : cours.title).font(.headline).widgetAccentable()
+                Text(extrait.discret ? titre : cours.title).font(.headline).widgetAccentable()
                 Text(quand)
                 if !extrait.discret, !cours.location.isEmpty { Text(cours.location).foregroundStyle(.secondary) }
             }
@@ -46,7 +47,7 @@ struct VueProchainCours: View {
             .privacySensitive(!extrait.discret)
             .accessibilityElement(children: .combine)
         default:
-            Entete(titre: prochain.etat == .enCours ? "En ce moment" : "Prochain cours") {
+            Entete(titre: titre) {
                 HStack(alignment: .top, spacing: 8) {
                     BarreEspace(couleur: extrait.couleurs[cours.space])
                     VStack(alignment: .leading, spacing: 2) {
@@ -80,16 +81,19 @@ struct VueAujourdhui: View {
                 Entete(titre: "Aujourd’hui") {
                     HStack(alignment: .top, spacing: 16) {
                         cours(agenda, extrait)
-                        VStack(alignment: .leading, spacing: 6) {
-                            if taches.isEmpty { Text("Aucune tâche").foregroundStyle(.secondary) }
-                            ForEach(taches.prefix(taches.count > 3 ? 2 : 3)) { tache in
-                                Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon)
+                        // Cette moitié ouvre les tâches ; le reste, l'agenda.
+                        Link(destination: URL(string: "survol-widget://taches")!) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if taches.isEmpty { Text("Aucune tâche").foregroundStyle(.secondary) }
+                                ForEach(taches.prefix(taches.count > 3 ? 2 : 3)) { tache in
+                                    Label(tache.title, systemImage: "circle").labelStyle(.titleAndIcon)
+                                }
+                                if taches.count > 3 { Text("et \(taches.count - 2) autres").foregroundStyle(.secondary) }
                             }
-                            if taches.count > 3 { Text("et \(taches.count - 2) autres").foregroundStyle(.secondary) }
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .privacySensitive()
                 }

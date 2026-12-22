@@ -163,8 +163,11 @@ import Testing
         let pendant = try #require(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T09:00:00+01:00")))
         #expect(pendant.evenement.title == "Maths" && pendant.etat == .enCours)
         #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T10:30:00+01:00"))?.evenement.title == "Réseaux", "fin exclusive")
-        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00")) == nil, "le dentiste n'est pas un cours ; la journée entière non plus")
-        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00"), coursSeulement: false)?.evenement.title == "Dentiste")
+        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00"))?.evenement.title == "Dentiste", "tout événement compte")
+        #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T19:00:00+01:00")) == nil, "pas la journée entière")
+        let conges = [evt("Congés", "2027-01-14T00:00:00+01:00", "2027-01-14T23:59:00+01:00"),
+                      evt("Congés", "2027-01-18T08:00:00+01:00", "2027-01-22T18:00:00+01:00")]
+        #expect(Agenda.prochainCours(parmi: conges, maintenant: a("2027-01-13T19:00:00+01:00")) == nil, "un congé écrit avec des heures non plus")
     }
 
     @Test func pointCours() {
@@ -180,9 +183,10 @@ import Testing
         let pendant = a("2027-01-13T08:30:00+01:00")
         #expect(pendant.enCours.map(\.title) == ["Maths"] && pendant.suivant?.title == "Atelier", "le début compte")
         let deux = a("2027-01-13T10:15:00+01:00")
-        #expect(deux.enCours.map(\.title) == ["Maths", "Atelier"] && deux.suivant?.title == "Réseaux")
+        #expect(deux.enCours.map(\.title) == ["Maths", "Atelier"] && deux.suivant?.title == "Dentiste")
         let apres = a("2027-01-13T12:00:00+01:00")
-        #expect(apres.enCours.isEmpty && apres.journee == .finie, "fin exclusive ; le dentiste n'est pas un cours")
+        #expect(apres.enCours.isEmpty && apres.journee == .aVenir, "fin exclusive ; il reste le dentiste")
+        #expect(a("2027-01-13T19:00:00+01:00").journee == .finie)
         #expect(a("2027-01-14T09:00:00+01:00").journee == .sansCours, "en entreprise")
         #expect(a("2027-01-15T11:00:00+01:00").suivant == nil)
     }

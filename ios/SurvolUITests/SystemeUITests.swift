@@ -37,6 +37,7 @@ final class SystemeUITests: XCTestCase {
         try XCTSkipUnless(Locale.preferredLanguages.first?.hasPrefix("fr") == true, "simulateur pas en français")
         let app = XCUIApplication.essai()
         app.ouvrir("Tâches", "ecran-taches")
+        try XCTSkipIf(app.frame.width > app.frame.height * 0.6, "iPhone Duo replié : l'essai ne sait pas y rejoindre l'écran d'accueil")
         XCTAssertTrue(app.tache("Configurer le VLAN").waitForExistence(timeout: 10))
         // Une seconde de pause, puis la lecture de l'agenda, des tâches et des espaces.
         Thread.sleep(forTimeInterval: 4)
@@ -44,6 +45,40 @@ final class SystemeUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         garder("\(theme)-Icône", fond: false)
         for page in 0..<4 { poser(page) }
+    }
+
+    /// Un vrai widget touché, l'app déjà lancée sur une note ouverte : l'agenda s'ouvre, une feuille se ferme d'abord.
+    func testToucherLeWidget() throws {
+        try XCTSkipUnless(Locale.preferredLanguages.first?.hasPrefix("fr") == true, "simulateur pas en français")
+        let app = XCUIApplication.essai()
+        try XCTSkipIf(app.frame.width > app.frame.height * 0.6, "iPhone Duo replié : l'essai ne sait pas y rejoindre l'écran d'accueil")
+        app.ouvrir("Notes", "ecran-notes")
+        app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Cours réseau'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 3)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        poser(0)
+        print("ACCUEIL", accueil.debugDescription)
+        toucherLeWidget()
+        XCTAssertTrue(app.buttons["Aujourd’hui"].waitForExistence(timeout: 10), "l'agenda ne s'ouvre pas")
+        garder("\(theme)-Widget-Touche", fond: false)
+
+        app.ouvrir("Tâches", "ecran-taches")
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        toucherLeWidget()
+        XCTAssertTrue(app.buttons["Aujourd’hui"].waitForExistence(timeout: 10), "la feuille reste devant")
+        // La feuille se rouvre : l'écran sait qu'elle a été fermée.
+        app.ouvrir("Tâches", "ecran-taches")
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+    }
+
+    private func toucherLeWidget() {
+        accueil.coordinate(withNormalizedOffset: CGVector(dx: 0.27, dy: 0.17)).tap()
     }
 
     private func poser(_ page: Int) {

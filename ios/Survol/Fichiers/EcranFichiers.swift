@@ -60,6 +60,7 @@ struct EcranFichiers: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(minHeight: 44)
+                    .listRowInsets(.vertical, 0)
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("Ouvre les fichiers de cet espace")
                     .listRowBackground(choisi == espace.slug ? Color.accentColor.opacity(0.15) : Jeton.carte)

@@ -24,6 +24,8 @@ public struct Rappel: Sendable, Hashable, Identifiable {
 
     public let id: String
     public let sorte: Sorte
+    /// Le jour de l'événement ou de l'échéance : là où mène le rappel touché.
+    public let jour: Jour
     public let date: Date
     public let titre: String
     public let texte: String
@@ -40,7 +42,7 @@ public enum Rappels {
                                  maintenant: Date) -> [Rappel] {
         var rappels: [Rappel] = []
         if reglages.cours > 0 {
-            rappels += evenements.filter { !$0.all_day }.map { cours($0, avant: reglages.cours, discret: reglages.discret) }
+            rappels += evenements.filter { !$0.occupeLaJournee }.map { cours($0, avant: reglages.cours, discret: reglages.discret) }
         }
         if reglages.taches { rappels += echeances(taches, discret: reglages.discret) }
         return Array(
@@ -56,8 +58,9 @@ public enum Rappels {
         return Rappel(
             id: "cours|\(e.id)",
             sorte: .cours,
+            jour: e.start.jour,
             date: e.start.date.addingTimeInterval(TimeInterval(-60 * minutes)),
-            titre: discret ? "\(e.event == nil ? "Cours" : "Événement") dans \(delai)" : e.nomCourt,
+            titre: discret ? "Ça commence dans \(delai)" : e.nomCourt,
             texte: discret ? "" : "Dans \(delai)" + (e.location.isEmpty ? "" : " · \(e.location)")
         )
     }
@@ -75,6 +78,7 @@ public enum Rappels {
             rappels.append(Rappel(
                 id: "tache|\(tache.id)",
                 sorte: .tache,
+                jour: jour,
                 date: Paris.debut(jour, heure: heure),
                 titre: discret ? "Une tâche arrive à échéance" : tache.title,
                 texte: discret ? "" : "À faire à \(heure)"
@@ -85,6 +89,7 @@ public enum Rappels {
             rappels.append(Rappel(
                 id: "taches|\(jour)",
                 sorte: .tache,
+                jour: jour,
                 date: Paris.debut(jour, heure: heureParDefaut),
                 titre: nombre,
                 texte: discret ? "" : liste.sorted { $0.id < $1.id }.map(\.title).joined(separator: ", ")

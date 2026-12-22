@@ -30,9 +30,9 @@ struct AjouterUneTache: AppIntent {
     }
 }
 
-/// « Quel est mon prochain cours dans Survol ? »
+/// « Qu’est-ce que j’ai ensuite dans Survol ? »
 struct DireLeProchainCours: AppIntent {
-    static let title: LocalizedStringResource = "Prochain cours"
+    static let title: LocalizedStringResource = "Ensuite"
     static let supportedModes: IntentModes = .background
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresLocalDeviceAuthentication
 
@@ -83,10 +83,11 @@ struct RaccourcisSurvol: AppShortcutsProvider {
         AppShortcut(
             intent: DireLeProchainCours(),
             phrases: [
+                "Qu’est-ce que j’ai ensuite dans \(.applicationName)",
                 "Quel est mon prochain cours dans \(.applicationName)",
                 "Mon prochain cours dans \(.applicationName)",
             ],
-            shortTitle: "Prochain cours",
+            shortTitle: "Ensuite",
             systemImageName: "calendar"
         )
     }

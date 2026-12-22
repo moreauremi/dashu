@@ -13,12 +13,15 @@ enum Systeme {
             let agenda = try await session.client.agendaProche(depuis: Paris.jour(maintenant))
             let lues: Lu<[Tache]> = try await session.client.derniere("/tasks", ["status": "all"])
             let espaces = try await session.client.espacesVisibles()
+            let apercus = await Autorisation.apercus()
             // Déconnecté pendant la lecture : on ne repose rien. Aucune attente entre ce contrôle et la pose.
             guard !Task.isCancelled, session.etat == .connectee else { return }
             let visibles = Set(espaces.map(\.slug))
             let evenements = agenda.evenements.filter { visibles.contains($0.space) }
             let taches = lues.valeur.filter { visibles.contains($0.space) }
-            poser(Rappels.programme(evenements: evenements, taches: taches, reglages: .actuels, maintenant: maintenant))
+            var reglages = ReglagesRappels.actuels
+            reglages.discret = Self.neutre(discret: reglages.discret, apercus: apercus)
+            poser(Rappels.programme(evenements: evenements, taches: taches, reglages: reglages, maintenant: maintenant))
             laisserAuWidget(ExtraitWidget(
                 evenements: evenements,
                 taches: taches,
@@ -29,6 +32,30 @@ enum Systeme {
         } catch {
             session.noter(error)
         }
+    }
+
+    /// iOS cache les aperçus sur l'écran verrouillé : le vrai titre peut y être, il montre à la place le texte de la catégorie.
+    /// Il les montre toujours : « Masquer le contenu » garde le texte neutre partout (exigence 25).
+    static func neutre(discret: Bool, apercus: UNShowPreviewsSetting) -> Bool {
+        switch apercus {
+        case .whenAuthenticated, .never: false
+        case .always: discret
+        @unknown default: discret
+        }
+    }
+
+    /// Ce que dit l'écran verrouillé quand iOS cache les aperçus, sans même le titre.
+    private static var categories: Set<UNNotificationCategory> {
+        func categorie(_ nom: String, _ texte: String) -> UNNotificationCategory {
+            UNNotificationCategory(
+                identifier: nom, actions: [], intentIdentifiers: [], hiddenPreviewsBodyPlaceholder: texte, options: []
+            )
+        }
+        return [
+            categorie("cours", "Un événement commence bientôt"),
+            categorie("tache", "Une tâche arrive à échéance"),
+            categorie("taches", "Tu as des tâches pour aujourd’hui"),
+        ]
     }
 
     /// À la déconnexion : plus rien du compte hors de l'app.
@@ -50,6 +77,7 @@ enum Systeme {
 
     private static func poser(_ rappels: [Rappel]) {
         let centre = UNUserNotificationCenter.current()
+        centre.setNotificationCategories(categories)
         centre.removeAllPendingNotificationRequests()
         // Un instant précis, en temps universel : ni le voyage ni le changement d'heure ne le déplacent.
         var calendrier = Calendar(identifier: .gregorian)
@@ -60,6 +88,9 @@ enum Systeme {
             contenu.body = rappel.texte
             contenu.sound = .default
             contenu.threadIdentifier = rappel.sorte.rawValue
+            // Le début de l'identifiant : « cours », « tache » ou « taches ».
+            contenu.categoryIdentifier = String(rappel.id.prefix { $0 != "|" })
+            contenu.userInfo = ["jour": "\(rappel.jour)"]
             let quand = calendrier.dateComponents(
                 [.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: rappel.date
             )
@@ -78,6 +109,7 @@ extension ReglagesRappels {
         static let cours = "rappels.cours"
         static let taches = "rappels.taches"
         static let discret = "rappels.discret"
+        static let demandee = "rappels.demandee"
     }
 
     static var actuels: ReglagesRappels {

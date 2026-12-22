@@ -154,12 +154,17 @@ final class ModeleNotes {
     func creer(_ titre: String) async {
         do {
             let note: Note = try await session.client.ecrire(.post, "/notes", NouvelleNote(title: titre, space: espaces.slug))
-            ouvrir(nil)
-            let nouvelle = modele(note)
-            ouverte = nouvelle
-            await nouvelle.modifier()
-            await charger()
+            await ecrire(dans: note)
         } catch { dire(error) }
+    }
+
+    /// Une note qui vient d'être créée s'ouvre en écriture.
+    func ecrire(dans note: Note) async {
+        ouvrir(nil)
+        let nouvelle = modele(note)
+        ouverte = nouvelle
+        await nouvelle.modifier()
+        await charger()
     }
 
     func epingler(_ resume: ResumeNote) async {

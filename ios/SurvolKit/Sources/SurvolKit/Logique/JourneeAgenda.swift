@@ -14,6 +14,10 @@ extension Evenement {
     }
 
     public func couvre(_ jour: Jour) -> Bool { jours().contains(jour) }
+
+    /// Une journée entière, ou ce qui y ressemble : certains agendas écrivent un congé « 00:00 à 23:59 », ou sur
+    /// plusieurs jours, sans le dire « journée entière ». Ce n'est pas ce qui vient « ensuite ».
+    public var occupeLaJournee: Bool { all_day || end.instant - start.instant >= 20 * 3600 }
 }
 
 /// Les événements d'un jour : ceux de la journée entière d'abord, puis les autres par heure de début.
@@ -104,12 +108,11 @@ public enum Agenda {
         public let etat: EtatCours
     }
 
-    /// Le cours en cours, sinon le suivant : le premier événement horaire pas encore fini. Par défaut seuls les cours
-    /// d'un flux comptent (`event` absent) ; les événements créés dans Survol n'en sont pas.
-    public static func prochainCours(parmi evenements: [Evenement], maintenant: Date, coursSeulement: Bool = true) -> ProchainCours? {
+    /// Ce qui se passe, sinon ce qui vient ensuite : le premier événement horaire pas encore fini, cours ou non.
+    public static func prochainCours(parmi evenements: [Evenement], maintenant: Date) -> ProchainCours? {
         let t = Int(maintenant.timeIntervalSince1970.rounded(.down))
         let candidats = evenements
-            .filter { !$0.all_day && $0.end.instant > t && (!coursSeulement || $0.event == nil) }
+            .filter { !$0.occupeLaJournee && $0.end.instant > t }
             .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
         guard let e = candidats.first else { return nil }
         if e.start.instant <= t { return ProchainCours(evenement: e, etat: .enCours) }
@@ -123,7 +126,7 @@ public enum Agenda {
 
     public enum JourneeDeCours: Sendable, Equatable { case sansCours, aVenir, finie }
 
-    /// Ce que l'Accueil dit des cours à un instant.
+    /// Ce que l'Accueil dit de l'agenda à un instant.
     public struct PointCours: Sendable {
         /// Plusieurs si des cours se chevauchent.
         public let enCours: [Evenement]
@@ -132,12 +135,12 @@ public enum Agenda {
         public let journee: JourneeDeCours
     }
 
-    /// Les cours d'un flux seulement, comme `prochainCours`.
+    /// Tout ce qui a une heure, comme `prochainCours`.
     public static func pointCours(parmi evenements: [Evenement], maintenant: Date) -> PointCours {
         let t = Int(maintenant.timeIntervalSince1970.rounded(.down))
         let jour = Paris.jour(maintenant)
         let cours = evenements
-            .filter { !$0.all_day && $0.event == nil }
+            .filter { !$0.occupeLaJournee }
             .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
         let duJour = cours.filter { $0.couvre(jour) }
         let resteUnCours = duJour.contains(where: { $0.end.instant > t })

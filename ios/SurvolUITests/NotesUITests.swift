@@ -28,6 +28,8 @@ final class NotesUITests: XCTestCase {
         let champ = app.alerts.textFields.firstMatch
         XCTAssertTrue(champ.waitForExistence(timeout: 5))
         champ.typeText("Note vide")
+        // Le clavier monte et pousse l'alerte : attendre qu'elle soit posée, sinon le toucher tombe à côté.
+        Thread.sleep(forTimeInterval: 1.5)
         app.alerts.buttons["Créer"].tap()
         XCTAssertTrue(app.buttons["Actions de la note"].waitForExistence(timeout: 5))
         garder("\(theme)-Note-Vide", fond: false)

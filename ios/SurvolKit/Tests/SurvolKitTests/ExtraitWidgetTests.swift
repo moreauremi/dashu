@@ -33,7 +33,7 @@ import Testing
     @Test func leWidgetSuitLaJournee() {
         let matin = instant("2027-01-11T08:00:00+01:00"), soir = instant("2027-01-11T12:00:00+01:00")
         #expect(extrait.prochainCours(a: matin)?.evenement.title == "Maths")
-        #expect(extrait.prochainCours(a: soir)?.evenement.title == "Anglais", "Club n'est pas un cours")
+        #expect(extrait.prochainCours(a: soir)?.evenement.title == "Club", "un événement à soi compte aussi")
         #expect(extrait.agendaDuJour(a: matin).map(\.title) == ["Maths", "Club"])
         #expect(extrait.agendaDuJour(a: soir).map(\.title) == ["Club"])
         #expect(extrait.tachesDuJour(a: matin).map(\.id) == [1])

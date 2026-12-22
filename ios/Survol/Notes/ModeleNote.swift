@@ -259,17 +259,18 @@ final class ModeleNote: Identifiable {
     // MARK: Liens
 
     func ouvrir(_ adresse: URL) {
-        if let lien = LienNote(adresse, serveur: session.serveur) { ouvrir(lien) }
+        ouvrir(LienNote(adresse, serveur: session.serveur))
     }
 
     private(set) var courriel: URL?
     func oublierLeCourriel() { courriel = nil }
 
-    private func ouvrir(_ lien: LienNote) {
+    private func ouvrir(_ lien: LienNote?) {
         switch lien {
         case .note(let id): ouvrirNote(id)
         case .web(let adresse): UIApplication.shared.open(adresse)
         case .courriel(let adresse): courriel = adresse
+        case nil: annonce = .message("Ce lien ne s’ouvre pas depuis une note.")
         }
     }
 

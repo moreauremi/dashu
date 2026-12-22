@@ -32,9 +32,11 @@ final class CapturesUITests: XCTestCase {
         XCTAssertTrue(app.tache("Rendre le dossier").waitForExistence(timeout: 10))
         garder("\(mode)-Tâches")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Espace :'")).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Espaces"].waitForExistence(timeout: 5))
-        garder("\(mode)-Espaces")
-        app.fermer("Espaces")
+        XCTAssertTrue(app.buttons["Gérer les espaces"].waitForExistence(timeout: 5))
+        garder("\(mode)-Espaces", fond: false)
+        // Le même espace : le menu se referme, rien ne change.
+        app.buttons["Perso"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Gérer les espaces"].waitForNonExistence(timeout: 5))
         app.buttons["Nouvelle tâche"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
         garder("\(mode)-Ajout", fond: false)
@@ -102,11 +104,9 @@ extension XCUIApplication {
     }
 
     /// Les boutons de la barre d'onglets, dans l'ordre. L'iPhone Duo replié la met à la verticale, à droite, hors de `tabBars` :
-    /// on les reconnaît alors à leur icône.
+    /// ils sont alors dans une barre d'outils.
     var onglets: XCUIElementQuery {
-        let ailleurs = buttons.matching(NSPredicate(
-            format: "identifier IN {'house', 'checklist', 'calendar', 'text.book.closed', 'folder', 'ellipsis'} AND label IN {'Accueil', 'Tâches', 'Agenda', 'Notes', 'Fichiers', 'Plus'}"
-        ))
+        let ailleurs = toolbars.buttons.matching(NSPredicate(format: "label IN {'Accueil', 'Tâches', 'Agenda', 'Notes', 'Fichiers', 'Plus'}"))
         // Pas `tabBars.firstMatch` : le Duo a une barre vide.
         for _ in 0..<60 {
             if tabBars.buttons.firstMatch.exists { return tabBars.buttons }

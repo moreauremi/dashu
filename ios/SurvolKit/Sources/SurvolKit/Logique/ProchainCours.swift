@@ -1,4 +1,4 @@
-// Le prochain cours dit en une phrase (Siri, raccourci de l'icône), et la période de l'agenda à lire pour lui.
+// Ce qui vient ensuite, dit en une phrase (Siri, raccourci de l'icône), et la période de l'agenda à lire pour cela.
 
 import Foundation
 
@@ -37,7 +37,7 @@ extension Agenda {
 
     public static func phrase(parmi evenements: [Evenement], maintenant: Date) -> String {
         guard let prochain = prochainCours(parmi: evenements, maintenant: maintenant) else {
-            return "Aucun cours dans les deux prochaines semaines."
+            return "Rien à heure fixe dans les deux prochaines semaines."
         }
         let cours = prochain.evenement
         let lieu = cours.location.isEmpty ? "" : " (\(cours.location))"

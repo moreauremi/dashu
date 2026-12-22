@@ -13,6 +13,60 @@ enum ActionSysteme: String, CaseIterable {
 final class Demandes {
     static let partagees = Demandes()
     var action: ActionSysteme?
+    /// Où aller. L'écran visé la prend et l'efface dès qu'il est là ; Plus l'ouvre s'il n'est pas dans la barre.
+    var destination: Destination?
+    /// Le jour de l'événement que montrait le widget.
+    @ObservationIgnored fileprivate var jour: Jour?
+    /// La tâche du rappel touché.
+    @ObservationIgnored fileprivate var tache: Int?
+
+    enum Destination: Equatable {
+        case agenda(Jour), taches
+        case tache(Int)
+        /// La note que l'app vient de créer : elle s'ouvre en écriture.
+        case note(Note)
+
+        var onglet: Onglet {
+            switch self {
+            case .agenda: .agenda
+            case .taches, .tache: .taches
+            case .note: .notes
+            }
+        }
+    }
+
+    /// `survol-widget://agenda?jour=2026-12-22`. Aucun schéma n'est déclaré : seul le widget peut ouvrir l'app par là.
+    func recevoir(_ adresse: URL) {
+        guard adresse.scheme == "survol-widget", let action = adresse.host().flatMap(ActionSysteme.init(rawValue:)) else { return }
+        jour = URLComponents(url: adresse, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "jour" }?.value.flatMap { Jour($0) }
+        self.action = action
+    }
+
+    func agenda(_ jour: Jour?) {
+        self.jour = jour
+        action = .agenda
+    }
+
+    func taches(_ tache: Int?) {
+        self.tache = tache
+        action = .taches
+    }
+
+    /// Ce qui est ouvert par-dessus se ferme. Faux si une saisie serait perdue, ou si une question attend sa réponse.
+    static func degager() async -> Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let racine = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController else { return true }
+        var dessus = racine.presentedViewController
+        guard dessus != nil else { return true }
+        while let vue = dessus {
+            if vue.isBeingDismissed { break }
+            if vue.isModalInPresentation || vue is UIAlertController { return false }
+            dessus = vue.presentedViewController
+        }
+        await withCheckedContinuation { suite in racine.dismiss(animated: true) { suite.resume() } }
+        return true
+    }
 }
 
 extension View {
@@ -40,12 +94,11 @@ private struct ActionsDuSysteme: ViewModifier {
             .onChange(of: Demandes.partagees.action, initial: true) { _, action in
                 guard let action else { return }
                 Demandes.partagees.action = nil
-                faire(action)
+                Task { if await Demandes.degager() { faire(action) } }
             }
-            // Un widget touché. Aucun schéma n'est déclaré : seul le widget peut ouvrir l'app par là.
+            // Un widget touché.
             .onOpenURL { adresse in
-                guard adresse.scheme == "survol-widget" else { return }
-                Demandes.partagees.action = adresse.host().flatMap(ActionSysteme.init(rawValue:))
+                Demandes.partagees.recevoir(adresse)
             }
             .sheet(isPresented: $ajout, onDismiss: apresAjout) {
                 if let modele { FeuilleNouvelleTache(modele: modele, espaces: espaces) }
@@ -57,8 +110,8 @@ private struct ActionsDuSysteme: ViewModifier {
             } message: {
                 if let erreur { Text(erreur) }
             }
-            .alert("Prochain cours", isPresented: $cours) {
-                Button("Voir l’agenda") { montrer(.agenda) }
+            .alert("Ensuite", isPresented: $cours) {
+                Button("Voir l’agenda") { montrer(.agenda(Paris.jour(Date()))) }
                 Button("OK", role: .cancel) {}
             } message: {
                 Text(phrase)
@@ -75,13 +128,19 @@ private struct ActionsDuSysteme: ViewModifier {
             note = true
         case .prochainCours:
             Task { await direLeProchainCours() }
-        case .agenda: montrer(.agenda)
-        case .taches: montrer(.taches)
+        case .agenda:
+            montrer(.agenda(Demandes.partagees.jour ?? Paris.jour(Date())))
+            Demandes.partagees.jour = nil
+        case .taches:
+            montrer(Demandes.partagees.tache.map { .tache($0) } ?? .taches)
+            Demandes.partagees.tache = nil
         }
     }
 
     /// Un onglet absent de la barre s'ouvre depuis Plus : viser un onglet absent peut planter (`Barre`).
-    private func montrer(_ onglet: Onglet) {
+    private func montrer(_ destination: Demandes.Destination) {
+        Demandes.partagees.destination = destination
+        let onglet = destination.onglet
         barre.selection = barre.onglets.contains(onglet) ? onglet : .plus
     }
 
@@ -97,12 +156,11 @@ private struct ActionsDuSysteme: ViewModifier {
     private func creerLaNote() async {
         let choisi = titre.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let _: Note = try await session.client.ecrire(
+            let creee: Note = try await session.client.ecrire(
                 .post, "/notes", NouvelleNote(title: choisi.isEmpty ? "Nouvelle note" : choisi, space: espaces.slug)
             )
             titre = ""
-            montrer(.notes)
-            await session.reveiller()
+            montrer(.note(creee))
         } catch {
             session.noter(error)
             guard session.etat == .connectee else { return }

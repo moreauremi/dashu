@@ -22,7 +22,7 @@ func evenement(_ titre: String, _ debut: String, _ fin: String, lieu: String = "
         #expect(phrase("2027-01-07T08:00:00+01:00") == "Maths, lundi à 10:15 (B204).")
         #expect(phrase("2027-01-04T08:00:00+01:00") == "Maths, lundi 11/01 à 10:15 (B204).")
         #expect(phrase("2027-01-11T10:15:00+01:00") == "Maths, en ce moment, jusqu’à 12:00 (B204).")
-        #expect(phrase("2027-01-11T12:00:00+01:00") == "Aucun cours dans les deux prochaines semaines.")
+        #expect(phrase("2027-01-11T12:00:00+01:00") == "Rien à heure fixe dans les deux prochaines semaines.")
     }
 
     @Test func lesGrillesCouvrentDeuxSemaines() {

@@ -10,7 +10,7 @@ enum Apparence: String, CaseIterable, Identifiable, Sendable {
 
     var titre: String {
         switch self {
-        case .system: "Comme l’iPhone"
+        case .system: "Automatique"
         case .light: "Clair"
         case .dark: "Sombre"
         }
@@ -52,6 +52,9 @@ final class ModeleReglages {
     private(set) var echec: ErreurSurvol?
     private(set) var horsLigne = false
     var avis: Avis?
+    /// La photo du compte ; `nil` : l'initiale.
+    private(set) var photo: UIImage?
+    @ObservationIgnored private var photoLue = Date.distantPast
 
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let espaces: EspaceActif
@@ -105,6 +108,23 @@ final class ModeleReglages {
                 avis = Avis(texte: erreur.phrase, sorte: .echec)
             }
         }
+    }
+
+    /// La copie du téléphone d'abord, puis celle du serveur, au plus toutes les cinq minutes : rien ne dit qu'elle a changé.
+    func chargerLaPhoto() async {
+        guard let reglages else { return }
+        let chemin = "/settings/avatar"
+        guard reglages.has_avatar else {
+            photo = nil
+            photoLue = .distantPast
+            return
+        }
+        if photo == nil { photo = session.client.octetsGardes(chemin).flatMap(UIImage.init) }
+        guard photoLue.timeIntervalSinceNow < -300 else { return }
+        do {
+            photo = try await session.client.lireOctets(chemin).flatMap(UIImage.init)
+            photoLue = Date()
+        } catch { session.noter(error) }
     }
 
     // MARK: Écrire

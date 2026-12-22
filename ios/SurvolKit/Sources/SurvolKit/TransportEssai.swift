@@ -76,6 +76,7 @@ struct Etat {
     var calendrier: [Evenement]
     var evenements: [Int: EvenementPerso]
     var reglages: Reglages
+    let photo: Data?
     var fichiers: [Fichier]
     var dossiers: [Dossier]
     /// Envois ouverts : identifiant, fichier à créer, octets reçus.
@@ -121,6 +122,7 @@ struct Etat {
         }
         evenements = evts
         reglages = try lire("settings.json", Reglages.self)
+        photo = try? Data(contentsOf: dossier.appendingPathComponent("avatar.jpg"))
         fichiers = try lire("files.json", [Fichier].self)
         dossiers = try lire("folders.json", [Dossier].self)
         var f: [String: Data] = [:]
@@ -162,6 +164,9 @@ struct Etat {
         case "GET /spaces/perso/dashboard":
             return (200, fixes[chemin] ?? Data("{}".utf8))
         case "GET /settings": return try ok(reglages)
+        case "GET /settings/avatar":
+            guard reglages.has_avatar, let photo else { throw absent("photo") }
+            return (200, photo)
         case "PATCH /settings":
             var actuel = (try JSONSerialization.jsonObject(with: Self.encodeur.encode(reglages))) as? [String: Any] ?? [:]
             for (k, v) in corps { actuel[k] = v }

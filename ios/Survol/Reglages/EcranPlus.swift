@@ -1,3 +1,4 @@
+import SurvolKit
 import SwiftUI
 
 /// Plus, le dernier onglet : le compte, l'espace actif, les écrans qui n'ont pas leur place dans la barre,
@@ -11,11 +12,27 @@ struct EcranPlus<Ecran: View>: View {
     @ViewBuilder let ecran: (Onglet) -> Ecran
 
     @State private var ouvert: Onglet?
+    @State private var recherche: ModeleRecherche
+    @State private var notesOuvertes: ModeleNotes
+    @State private var evenement: Evenement?
+    @Namespace private var espaceDeNoms
+
+    init(session: Session, espaces: EspaceActif, reglages: ModeleReglages, barre: Barre, @ViewBuilder ecran: @escaping (Onglet) -> Ecran) {
+        self.session = session
+        self.espaces = espaces
+        self.reglages = reglages
+        self.barre = barre
+        self.ecran = ecran
+        let recherche = ModeleRecherche(session: session, espaces: espaces, taches: nil, agenda: nil)
+        let notes = ModeleNotes(session: session, espaces: espaces)
+        notes.change = { [weak recherche] in await recherche?.chercher() }
+        _recherche = State(initialValue: recherche)
+        _notesOuvertes = State(initialValue: notes)
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section { BoutonRecherche(session: session, espaces: espaces) }
                 Section { compte }
                 Section(entete: "Espace actif") { espaceActif }
                 let autres = RaccourcisBarre.horsBarre(barre.onglets, coupes: espaces.moi?.modules_coupes ?? [])
@@ -43,12 +60,31 @@ struct EcranPlus<Ecran: View>: View {
             .accessibilityIdentifier("ecran-plus")
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .modifier(RecherchePartout(session: session, espaces: espaces, modele: recherche, evenement: $evenement))
             .background(Jeton.fond)
             .navigationTitle("Plus")
             .navigationDestination(for: DestinationReglages.self) { destination($0) }
+            .modifier(Ouvertures(
+                session: session,
+                espaces: espaces,
+                taches: recherche.taches,
+                agenda: recherche.agenda,
+                notes: notesOuvertes,
+                evenement: $evenement,
+                espaceDeNoms: espaceDeNoms
+            ))
         }
-        .overlay(alignment: .bottom) { VueAvis(avis: $reglages.avis) }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                AvisReunis(taches: recherche.taches, agenda: recherche.agenda, notes: notesOuvertes)
+                VueAvis(avis: $reglages.avis)
+            }
+        }
         .animation(.default, value: reglages.avis?.id)
+        // Le widget, un rappel ou l'icône visent un écran absent de la barre.
+        .onChange(of: Demandes.partagees.destination, initial: true) { _, destination in
+            if let onglet = destination?.onglet, !barre.onglets.contains(onglet) { ouvert = onglet }
+        }
         .sheet(item: $ouvert) { onglet in
             ecran(onglet).presentationDragIndicator(.visible)
         }
@@ -59,7 +95,7 @@ struct EcranPlus<Ecran: View>: View {
     private var compte: some View {
         NavigationLink(value: DestinationReglages.compte) {
             HStack(spacing: 12) {
-                PastilleCompte(nom: espaces.moi?.nom ?? "")
+                PastilleCompte(nom: espaces.moi?.nom ?? "", photo: reglages.photo)
                 VStack(alignment: .leading) {
                     Text("Compte").font(.headline).foregroundStyle(Jeton.texte)
                     if let moi = espaces.moi {
@@ -93,7 +129,7 @@ struct EcranPlus<Ecran: View>: View {
         switch vers {
         case .reglages: EcranReglages(session: session, espaces: espaces, modele: reglages)
         case .rappels: EcranRappels()
-        case .compte: EcranCompte(session: session, espaces: espaces)
+        case .compte: EcranCompte(session: session, espaces: espaces, photo: reglages.photo)
         case .espaces: EcranEspaces(session: session, espaces: espaces)
         case .barre: EcranBarre(espaces: espaces, modele: reglages)
         case .couleur(let slug): EcranCouleur(slug: slug, espaces: espaces, modele: reglages)
