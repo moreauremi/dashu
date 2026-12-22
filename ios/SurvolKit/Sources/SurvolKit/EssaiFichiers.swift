@@ -74,6 +74,17 @@ extension Etat {
             }
             fichiers[i].updated_at = horodatage
             return try json(fichiers[i])
+        case ("POST", "files", 3) where seg[2] == "note":
+            guard let id, let f = fichiers.first(where: { $0.id == id }) else { throw refus(404, "fichier introuvable") }
+            guard f.estMarkdown else { throw refus(400, "Seul un fichier Markdown (.md) peut devenir une note.") }
+            let note = Note(id: (notes.keys.max() ?? 0) + (resumes.map(\.id).max() ?? 0) + 1, title: NomsFichiers.decouper(f.name).base,
+                            body_md: "Fichier d'essai : \(f.name)", space: f.space, pinned: false, tags: [], created_at: horodatage,
+                            updated_at: horodatage, revision: 1, folder: f.folder)
+            notes[note.id] = note
+            resumes.insert(note.resume, at: 0)
+            corbeille["fichier-\(id)"] = ([f], [], horodatage)
+            fichiers.removeAll { $0.id == id }
+            return try json(NoteDuFichier(note: note, corbeille_jours: 30, deja_fait: false), 201)
         case ("DELETE", "files", 2):
             guard let id, fichiers.contains(where: { $0.id == id }) else { throw refus(404, "fichier introuvable") }
             corbeille["fichier-\(id)"] = (fichiers.filter { $0.id == id }, [], horodatage)
@@ -176,6 +187,7 @@ extension Etat {
         case ".jpg", ".jpeg": "image/jpeg"
         case ".heic": "image/heic"
         case ".txt": "text/plain"
+        case ".md": "text/markdown"
         case ".mp4": "video/mp4"
         case ".mov": "video/quicktime"
         default: "application/octet-stream"

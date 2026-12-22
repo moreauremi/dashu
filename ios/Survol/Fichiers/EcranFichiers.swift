@@ -37,7 +37,7 @@ struct EcranFichiers: View {
             .id(choisi)
         }
         .navigationSplitViewStyle(.balanced)
-        .apercu($modele.apercu, depuis: espaceDeNoms)
+        .apercu($modele.apercu, depuis: espaceDeNoms, session: session, espaces: espaces) { modele.converti($0) }
         .sheet(item: $modele.presentation) { presentation in
             switch presentation {
             case .partage(let url):

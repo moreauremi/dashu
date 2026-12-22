@@ -180,6 +180,9 @@ struct VueDossier: View {
             .listRowInsets(.vertical, 0)
             .contextMenu {
                 Button("Ouvrir", systemImage: "eye") { modele.ouvrir(fichier) }
+                if ecriture, fichier.estMarkdown {
+                    Button("Modifier", systemImage: "square.and.pencil") { modele.ouvrir(fichier, modifier: true) }
+                }
                 Button("Partager", systemImage: "square.and.arrow.up") { modele.partager(fichier) }
                 Button("Enregistrer dans Fichiers", systemImage: "square.and.arrow.down") { modele.enregistrer(fichier) }
                 if ecriture {
@@ -196,6 +199,7 @@ struct VueDossier: View {
                 if ecriture { Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(.fichier(fichier)) } }
             }
             .accessibilityActions {
+                if ecriture, fichier.estMarkdown { Button("Modifier") { modele.ouvrir(fichier, modifier: true) } }
                 Button("Partager") { modele.partager(fichier) }
                 Button("Enregistrer dans Fichiers") { modele.enregistrer(fichier) }
                 if ecriture { actions(.fichier(fichier)) }

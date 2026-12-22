@@ -42,7 +42,13 @@ struct RecherchePartout: ViewModifier {
             .animation(.default, value: fichiers.avis?.id)
             .animation(.snappy, value: fichiers.lent)
         }
-        .apercu($fichiers.apercu, depuis: espaceDeNoms)
+        .apercu($fichiers.apercu, depuis: espaceDeNoms, session: session, espaces: espaces) { _ in
+            // Il n'est plus dans les fichiers ; la note, elle, se trouve par son titre.
+            Task {
+                await modele.preparer()
+                await modele.chercher()
+            }
+        }
         .task(id: Preparation(saisie: saisie, reveils: session.reveils)) { if saisie { await modele.preparer() } }
         .task(id: Demande(question: modele.question, reveils: session.reveils)) { await modele.chercher() }
     }

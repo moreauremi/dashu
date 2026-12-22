@@ -1,27 +1,40 @@
 import QuickLook
+import SurvolKit
 import SwiftUI
 import UIKit
 
 /// Un fichier posé sur l'iPhone, prêt pour l'aperçu.
 struct FichierOuvert: Identifiable {
-    /// Le numéro du fichier : l'aperçu s'ouvre depuis sa vignette, et y revient.
-    let id: Int
+    let fichier: Fichier
     let url: URL
+    /// Ouvert par « Modifier » : l'aperçu demande tout de suite la confirmation.
+    var modifier = false
+    /// L'aperçu s'ouvre depuis la vignette du fichier, et y revient.
+    var id: Int { fichier.id }
 }
 
 extension View {
-    /// L'aperçu du système (QuickLook), en zoom depuis la vignette marquée `matchedTransitionSource(id: fichier.id, in:)`.
-    func apercu(_ ouvert: Binding<FichierOuvert?>, depuis espaceDeNoms: Namespace.ID) -> some View {
-        fullScreenCover(item: ouvert) { fichier in
-            ApercuSysteme(url: fichier.url) { ouvert.wrappedValue = nil }
-                .ignoresSafeArea()
-                .navigationTransition(.zoom(sourceID: fichier.id, in: espaceDeNoms))
+    /// L'aperçu d'un fichier, celui du système (QuickLook) ou la lecture des notes pour du Markdown, en zoom depuis la vignette marquée `matchedTransitionSource(id: fichier.id, in:)`.
+    /// `converti` : un fichier Markdown est devenu une note, il n'est plus dans les listes.
+    func apercu(
+        _ ouvert: Binding<FichierOuvert?>, depuis espaceDeNoms: Namespace.ID,
+        session: Session, espaces: EspaceActif, converti: @escaping (Fichier) -> Void
+    ) -> some View {
+        fullScreenCover(item: ouvert) { pose in
+            Group {
+                if pose.fichier.estMarkdown {
+                    ApercuMarkdown(ouvert: pose, session: session, espaces: espaces, converti: converti) { ouvert.wrappedValue = nil }
+                } else {
+                    ApercuSysteme(url: pose.url) { ouvert.wrappedValue = nil }.ignoresSafeArea()
+                }
+            }
+            .navigationTransition(.zoom(sourceID: pose.id, in: espaceDeNoms))
         }
     }
 }
 
 /// QuickLook dans une pile : `quickLookPreview` ne sait pas s'ouvrir depuis une vue de SwiftUI.
-private struct ApercuSysteme: UIViewControllerRepresentable {
+struct ApercuSysteme: UIViewControllerRepresentable {
     let url: URL
     let fermer: () -> Void
 

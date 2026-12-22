@@ -26,7 +26,7 @@ final class OuvreurFichiers {
         locaux = FichiersLocaux(cache: session.client.dossierDuCache)
     }
 
-    func ouvrir(_ fichier: Fichier) { telecharger(fichier, echec: { self.avis = $0 }, suite: { self.apercu = FichierOuvert(id: fichier.id, url: $0) }) }
+    func ouvrir(_ fichier: Fichier) { telecharger(fichier, echec: { self.avis = $0 }, suite: { self.apercu = FichierOuvert(fichier: fichier, url: $0) }) }
 
     func annuler() {
         tache?.cancel()

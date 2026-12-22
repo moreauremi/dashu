@@ -209,7 +209,17 @@ final class ModeleFichiers {
 
     // MARK: Ouvrir, partager, enregistrer
 
-    func ouvrir(_ fichier: Fichier) { telecharger(fichier) { self.apercu = FichierOuvert(id: fichier.id, url: $0) } }
+    /// `modifier` : un fichier Markdown, à changer en note.
+    func ouvrir(_ fichier: Fichier, modifier: Bool = false) {
+        telecharger(fichier) { self.apercu = FichierOuvert(fichier: fichier, url: $0, modifier: modifier) }
+    }
+
+    /// Devenu une note, il est dans la corbeille.
+    func converti(_ fichier: Fichier) {
+        agir { retirer(fichier) }
+        Task { await chargerStockage() }
+    }
+
     func partager(_ fichier: Fichier) { telecharger(fichier) { self.presentation = .partage($0) } }
     func enregistrer(_ fichier: Fichier) { telecharger(fichier) { self.presentation = .enregistrement($0) } }
 

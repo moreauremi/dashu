@@ -17,6 +17,35 @@ public struct Fichier: Codable, Sendable, Hashable, Identifiable {
     public var updated_at: Horodatage
 }
 
+extension Fichier {
+    /// Celui que le serveur sait changer en note (`src/files/en_note.rs`) : le type et l'extension.
+    public var estMarkdown: Bool {
+        mime == "text/markdown" && [".md", ".markdown"].contains(NomsFichiers.decouper(name).extension.lowercased())
+    }
+}
+
+/// `POST /files/{id}/note` : la note, au même endroit que le fichier, qui part dans la corbeille. Rejouée, la même note.
+public struct NoteDuFichier: Codable, Sendable {
+    public let note: Note
+    public let corbeille_jours: Int
+    public let deja_fait: Bool
+}
+
+extension ClientAPI {
+    public func enNote(fichier id: Int) async throws -> NoteDuFichier {
+        let (code, octets) = try await envoyerOctets(.post, "/files/\(id)/note", [:], Data("{}".utf8), type: "application/json")
+        guard (200..<300).contains(code) else {
+            // Utilisé ailleurs : le serveur dit où, et quoi faire. `conflit` perdrait sa phrase.
+            if code == 409, let refus = try? JSONDecoder().decode(CorpsErreur.self, from: octets) {
+                throw ErreurSurvol.refus(code: code, message: refus.error)
+            }
+            throw Self.erreur(code, octets)
+        }
+        guard let fait = try? JSONDecoder().decode(NoteDuFichier.self, from: octets) else { throw ErreurSurvol.illisible }
+        return fait
+    }
+}
+
 public struct Dossier: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
     public var name: String
