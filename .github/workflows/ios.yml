@@ -38,8 +38,13 @@ concurrency:
 jobs:
   # SurvolKit sous Linux : swift.org, version fixée et somme de contrôle vérifiée
   # (ubuntu-24.04 : les bibliothèques que demande Swift sont déjà sur l'image).
+  #
+  # COUPÉ : la somme de contrôle de l'archive ubuntu24.04 n'est pas encore relevée
+  # (elle se mesure sur le PC : curl | sha256sum). Quand SWIFT_SHA256 est posé,
+  # remplacer « if: false » par rien.
   kit-linux:
     name: SurvolKit sous Linux
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
