@@ -247,13 +247,13 @@ final class ModeleTaches {
     }
 
     private func ouvrirLesAjouts() {
-        if let compte = espaces.moi?.id { ajouts.ouvrir(compte: compte) }
+        if let moi = espaces.moi { ajouts.ouvrir(compte: moi.id, cles: moi.task_keys ?? false) }
     }
 
     /// Aussi au retour du réseau, sans ouvrir Tâches (`RacineView`).
     static func envoyerLesAjouts(_ session: Session, _ espaces: EspaceActif) async {
-        guard let compte = espaces.moi?.id else { return }
-        AjoutsDeTaches.deLApp.ouvrir(compte: compte)
+        guard let moi = espaces.moi else { return }
+        AjoutsDeTaches.deLApp.ouvrir(compte: moi.id, cles: moi.task_keys ?? false)
         if let erreur = await AjoutsDeTaches.deLApp.envoyer(session.client) { session.noter(erreur) }
     }
 

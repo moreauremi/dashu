@@ -60,9 +60,9 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
     }
 
     /// Un nouvel objet sur le même dossier : l'app relancée.
-    private func ouvrir(compte: Int = 1) -> AjoutsDeTaches {
+    private func ouvrir(compte: Int = 1, cles: Bool = false) -> AjoutsDeTaches {
         let ajouts = AjoutsDeTaches(dossier: dossier)
-        ajouts.ouvrir(compte: compte)
+        ajouts.ouvrir(compte: compte, cles: cles)
         return ajouts
     }
 
@@ -113,6 +113,82 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         await relancee.envoyer(client)
         #expect(reseau.creations == 2)
         #expect(relancee.vide)
+    }
+
+    // MARK: La clé d'envoi (`task_keys`)
+
+    /// Une tâche partie dont la réponse s'est perdue, avec un serveur qui connaît les clés.
+    private func reponsePerdue() async throws -> (ajouts: AjoutsDeTaches, id: Int, creee: Tache) {
+        let ajouts = ouvrir(cles: true)
+        reseau.panne = .reponsePerdue
+        try ajouts.ajouter(pain())
+        await ajouts.envoyer(client)
+        reseau.panne = .aucune
+        let id = try #require(ajouts.entrees.first).tache.id
+        return (ajouts, id, try #require(try await surLeServeur().first))
+    }
+
+    @Test func avecUneCleElleRepartSeuleSansDoublon() async throws {
+        let (ajouts, id, creee) = try await reponsePerdue()
+        #expect(ajouts.marque(id) == .enAttente)
+        let relancee = ouvrir(cles: true)
+        #expect(await relancee.envoyer(client) == nil)
+        #expect(reseau.creations == 2)
+        #expect(try await surLeServeur().map(\.id) == [creee.id], "une seule tâche")
+        #expect(relancee.arrivees.map(\.tache.id) == [creee.id])
+        #expect(relancee.vide)
+    }
+
+    /// Le serveur rend la première version : la correction faite depuis ne doit pas se perdre.
+    @Test func corrigeeEntreDeuxEnvoisLaCorrectionPasse() async throws {
+        let (ajouts, id, creee) = try await reponsePerdue()
+        ajouts.modifier(id) { $0.title = "Acheter du lait" }
+        // Un essai qui ne part pas n'efface pas ce que le serveur a peut-être déjà.
+        reseau.panne = .coupe
+        await ajouts.envoyer(client)
+        reseau.panne = .aucune
+        #expect(await ajouts.envoyer(client) == nil)
+        #expect(try await surLeServeur("Acheter du lait").map(\.id) == [creee.id])
+        #expect(try await surLeServeur().isEmpty)
+    }
+
+    @Test func modifieeAilleursElleNEstPasDefaite() async throws {
+        let (ajouts, _, creee) = try await reponsePerdue()
+        let _: Tache = try await client.ecrire(.patch, "/tasks/\(creee.id)", ModifTache(status: .done))
+        await ajouts.envoyer(client)
+        #expect(try await surLeServeur().map(\.status) == [.done])
+    }
+
+    @Test func supprimeeAilleursElleQuitteLaFile() async throws {
+        let (ajouts, _, creee) = try await reponsePerdue()
+        try await client.supprimer("/tasks/\(creee.id)")
+        #expect(await ajouts.envoyer(client) == nil)
+        #expect(ajouts.vide)
+        #expect(ouvrir().vide)
+        #expect(try await surLeServeur().isEmpty)
+    }
+
+    /// Partie quand le serveur ignorait les clés : sa mise à jour n'y change rien.
+    @Test func partieSansCleElleAttendMemeApresLaMiseAJour() async throws {
+        let ajouts = ouvrir(cles: false)
+        reseau.panne = .reponsePerdue
+        try ajouts.ajouter(pain())
+        let id = try #require(ajouts.entrees.first).tache.id
+        await ajouts.envoyer(client)
+        reseau.panne = .aucune
+        ajouts.ouvrir(compte: 1, cles: true)
+        await ajouts.envoyer(client)
+        #expect(reseau.creations == 1)
+        #expect(ajouts.marque(id) == .aReessayer)
+    }
+
+    @Test func unServeurAncienNeDitRienDesCles() throws {
+        func moi(_ fin: String) throws -> Bool? {
+            let json = #"{"id":1,"email":"a@b","nom":"A","ecole":null,"lecture_seule":false,"message":null,"modules_coupes":[],"version_min":"1.0""# + fin + "}"
+            return try JSONDecoder().decode(Moi.self, from: Data(json.utf8)).task_keys
+        }
+        #expect(try moi("") == nil)
+        #expect(try moi(#","task_keys":true"#) == true)
     }
 
     @Test func modifieeEtCocheeSansReseau() async throws {
@@ -184,15 +260,15 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         try ajouts.ajouter(pain())
         await ajouts.envoyer(client)
         reseau.panne = .aucune
-        ajouts.ouvrir(compte: 2)
+        ajouts.ouvrir(compte: 2, cles: false)
         #expect(ajouts.vide)
         await ajouts.envoyer(client)
         #expect(reseau.creations == 0)
-        ajouts.ouvrir(compte: 1)
+        ajouts.ouvrir(compte: 1, cles: false)
         #expect(!ajouts.vide, "une session expirée ne l'a pas effacée")
 
         try FileManager.default.removeItem(at: dossier)
-        ajouts.ouvrir(compte: 1)
+        ajouts.ouvrir(compte: 1, cles: false)
         #expect(ajouts.vide)
         await ajouts.envoyer(client)
         #expect(reseau.creations == 0)
@@ -206,7 +282,7 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         ajouts.fermer()
         #expect(ajouts.vide)
         #expect(throws: ErreurSurvol.self) { try ajouts.ajouter(pain()) }
-        ajouts.ouvrir(compte: 1)
+        ajouts.ouvrir(compte: 1, cles: false)
         #expect(ajouts.entrees.count == 1, "le même compte la retrouve")
     }
 

@@ -88,6 +88,8 @@ struct Etat {
     var dossiers: [Dossier]
     /// Envois ouverts : identifiant, fichier à créer, octets reçus.
     var envois: [String: EnvoiEssai] = [:]
+    /// Clé d'envoi d'une tâche, et la tâche qu'elle a créée.
+    var cles: [String: Int] = [:]
     /// Fichiers et dossiers supprimés, par `genre-numéro` : « Annuler » les remet.
     var corbeille: [String: (fichiers: [Fichier], dossiers: [Dossier])] = [:]
     var compte = CompteEssai()
@@ -215,6 +217,10 @@ struct Etat {
             }
             return try ok(liste)
         case "POST /tasks":
+            if let deja = (corps["key"] as? String).flatMap({ cles[$0] }) {
+                guard let t = taches.first(where: { $0.id == deja }) else { throw ErreurEssai(code: 410, message: "Cette tâche a déjà été créée, puis supprimée.") }
+                return try ok(t, 201)
+            }
             guard let titre = (corps["title"] as? String)?.trimmingCharacters(in: .whitespaces), !titre.isEmpty,
                   let espace = corps["space"] as? String else { throw ErreurEssai(code: 400, message: "title et space sont obligatoires") }
             let jour = (corps["due_date"] as? String).flatMap(Jour.init) ?? aujourdhui
@@ -223,6 +229,7 @@ struct Etat {
                           priority: (corps["priority"] as? String).flatMap(PrioriteTache.init) ?? .normal,
                           note: corps["note"] as? String ?? "", items: [], repeat: corps["repeat"] as? String, space: espace, done_at: nil)
             taches.insert(t, at: 0)
+            if let cle = corps["key"] as? String { cles[cle] = t.id }
             return try ok(t, 201)
         case "PATCH /tasks/#":
             let i = try indexTache(ids[0])

@@ -9,6 +9,7 @@ public struct TacheEnAttente: EnAttente {
         /// Le serveur ne l'a pas reçue, c'est sûr : elle part seule au retour du réseau.
         case attente
         /// Partie, sans réponse : le serveur l'a peut-être. Écrit avant l'envoi, donc vrai aussi si l'app est tuée pendant.
+        /// Repart seule si elle est `protegee`.
         case partie
         case refusee
         /// Créée sous ce numéro ; il manque l'état, « sans échéance » ou ce qui a changé pendant l'envoi. Se renvoie sans risque.
@@ -19,6 +20,12 @@ public struct TacheEnAttente: EnAttente {
     /// Son numéro est négatif.
     public var tache: Tache
     public var etat: Etat
+    /// La même à chaque essai : le serveur rend la tâche déjà créée au lieu d'en créer une autre.
+    var cle = UUID().uuidString
+    /// Le serveur connaissait les clés au dernier envoi. Sinon il a ignoré la nôtre, et ne la reconnaîtra jamais.
+    var protegee = false
+    /// Ce que le serveur a peut-être reçu en premier : c'est cette version que rendra un second envoi, pas la nôtre.
+    var premiere: Tache?
 
     public var nom: String { "tache-\(compte)\(tache.id)" }
 
@@ -45,6 +52,7 @@ public final class AjoutsDeTaches {
     @ObservationIgnored private let file: FileEnAttente<TacheEnAttente>
     @ObservationIgnored private let maintenant: () -> Date
     @ObservationIgnored private var compte: Int?
+    @ObservationIgnored private var cles = false
     /// Ne remonte jamais : un numéro repris se confondrait avec une tâche encore en route.
     @ObservationIgnored private var dernier = 0
     @ObservationIgnored private var tournee: Task<ErreurSurvol?, Never>?
@@ -58,7 +66,9 @@ public final class AjoutsDeTaches {
     // MARK: Ce qu'on voit
 
     /// Rien ne se montre ni ne part avant. Le disque a le dernier mot : ce qu'une déconnexion a effacé ne revient pas.
-    public func ouvrir(compte: Int) {
+    /// `cles` : `task_keys` de `GET /moi`.
+    public func ouvrir(compte: Int, cles: Bool) {
+        self.cles = cles
         if compte == self.compte {
             if entrees.contains(where: { !file.existe($0) }) { entrees.removeAll { !file.existe($0) } }
             return
@@ -74,6 +84,7 @@ public final class AjoutsDeTaches {
     /// c'est la déconnexion qui les efface, pas une session expirée.
     public func fermer() {
         compte = nil
+        cles = false
         entrees = []
         arrivees = []
         numeros = [:]
@@ -96,7 +107,7 @@ public final class AjoutsDeTaches {
     /// Celles qui attendent « Réessayer ».
     public var bloquees: [TacheEnAttente] { entrees.filter { $0.tache.id != enRoute && Self.bloquee($0) } }
 
-    private static func bloquee(_ e: TacheEnAttente) -> Bool { e.etat == .partie || e.etat == .refusee }
+    private static func bloquee(_ e: TacheEnAttente) -> Bool { e.etat == .refusee || (e.etat == .partie && !e.protegee) }
 
     // MARK: Les gestes
 
@@ -177,9 +188,13 @@ public final class AjoutsDeTaches {
                     try await completer(id, numero, client)
                 } else {
                     // Pas de trace sur le disque, pas d'envoi : tuée pendant, l'app la renverrait.
-                    guard changer(id, { $0.etat = .partie }) else { continue }
-                    let creee: Tache = try await client.creer("/tasks", NouvelleTache(e.tache))
-                    try await arrivee(id, envoyee: e.tache, creee, compte, client)
+                    guard changer(id, {
+                        $0.etat = .partie
+                        $0.protegee = cles
+                        $0.premiere = $0.premiere ?? $0.tache
+                    }) else { continue }
+                    let creee: Tache = try await client.creer("/tasks", NouvelleTache(e.tache, cle: e.cle))
+                    try await arrivee(id, creee, compte, client)
                 }
             } catch is EnvoiIncertain {
                 return .horsLigne
@@ -188,11 +203,28 @@ public final class AjoutsDeTaches {
                 let creee = entrees.first { $0.tache.id == id }?.numero != nil
                 switch refus {
                 case .horsLigne, .indisponible, .deconnecte:
-                    if !creee { changer(id) { $0.etat = .attente } }
+                    if !creee {
+                        changer(id) {
+                            $0.etat = .attente
+                            $0.premiere = e.premiere
+                        }
+                    }
                     return refus
+                case .refus(code: 410, message: _):
+                    // Créée par un envoi précédent, puis supprimée ailleurs : elle ne revient pas.
+                    erreur = nil
+                    _ = supprimer(id)
                 default:
                     // Déjà créée : la liste du serveur la montrera telle quelle. Sinon son texte reste ici.
-                    if creee { _ = supprimer(id) } else { changer(id) { $0.etat = .refusee } }
+                    if creee {
+                        _ = supprimer(id)
+                    } else {
+                        changer(id) {
+                            $0.etat = .refusee
+                            // 400 : le texte est refusé, donc la clé n'a jamais servi. Un autre refus ne le dit pas.
+                            if case .refus(code: 400, message: _) = refus { $0.premiere = nil } else { $0.premiere = e.premiere }
+                        }
+                    }
                 }
             } catch {
                 // Session finie pendant l'envoi : l'issue est inconnue, l'état « partie » le dit déjà.
@@ -202,15 +234,16 @@ public final class AjoutsDeTaches {
         return erreur
     }
 
-    private func arrivee(_ id: Int, envoyee: Tache, _ creee: Tache, _ compte: Int, _ client: ClientAPI) async throws {
+    private func arrivee(_ id: Int, _ creee: Tache, _ compte: Int, _ client: ClientAPI) async throws {
         guard compte == self.compte else { return }
         guard let e = entrees.first(where: { $0.tache.id == id }) else {
             // Supprimée pendant qu'elle partait.
             try await client.supprimer("/tasks/\(creee.id)")
             return
         }
-        // Sans jour, le serveur met aujourd'hui ; il ne crée que « à faire ».
-        if e.tache == envoyee, envoyee.status == .todo, envoyee.due_date != nil { return finir(id, creee) }
+        // Pas changée ici depuis : la version du serveur gagne, même modifiée ailleurs entre-temps. Sans jour, il a mis
+        // aujourd'hui ; il ne crée que « à faire ».
+        if e.tache == e.premiere, e.tache.status == .todo, e.tache.due_date != nil { return finir(id, creee) }
         guard changer(id, { $0.etat = .creee(creee.id) }) else { return }
         try await completer(id, creee.id, client)
     }

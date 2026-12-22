@@ -61,6 +61,8 @@ public struct NouvelleTache: Encodable, Sendable {
     public var priority: PrioriteTache?
     public var note: String?
     public var `repeat`: String?
+    /// Clé d'envoi (§ 6.1) : un serveur plus ancien l'ignore.
+    var key: String?
 
     public init(title: String, space: String, due_date: Jour? = nil, due_time: Heure? = nil,
                 priority: PrioriteTache? = nil, note: String? = nil, `repeat`: String? = nil) {
@@ -76,8 +78,9 @@ public struct NouvelleTache: Encodable, Sendable {
 
 extension NouvelleTache {
     /// Ce qu'un `POST` sait dire d'une tâche ; le reste (`status`, sans échéance) suit par `ModifTache(complete:)`.
-    init(_ t: Tache) {
+    init(_ t: Tache, cle: String) {
         self.init(title: t.title, space: t.space, due_date: t.due_date, due_time: t.due_time, priority: t.priority, note: t.note, repeat: t.repeat)
+        key = cle
     }
 }
 

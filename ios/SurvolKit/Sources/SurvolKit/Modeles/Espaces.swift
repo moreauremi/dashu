@@ -68,4 +68,6 @@ public struct Moi: Codable, Sendable, Hashable {
     public var modules_coupes: [String]
     /// Version minimale de l'app, par exemple « 1.0 » (voir `VersionApp`).
     public var version_min: String
+    /// `POST /tasks` connaît `key`. Absent d'un serveur plus ancien : à lire comme faux.
+    public var task_keys: Bool?
 }
