@@ -733,7 +733,8 @@ pub(crate) struct Suivi {
 }
 
 pub(crate) async fn mes_signalements(db: &SqlitePool, moi: i64) -> AppResult<Vec<Suivi>> {
-    let lignes: Vec<(i64, i64, String, String, bool, bool, bool, bool)> = sqlx::query_as(
+    type Ligne = (i64, i64, String, String, bool, bool, bool, bool);
+    let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT s.id, s.created_at, s.libelle, s.motif, s.referent = 1, s.traite_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM signalement_decisions d
                          WHERE d.signalement_id = s.id AND d.action != 'ecole'),
@@ -834,7 +835,8 @@ pub async fn transmis(
     organisation: i64,
     lecteur: i64,
 ) -> AppResult<Vec<Transmis>> {
-    let lignes: Vec<(i64, i64, String, bool, bool, i64, Option<String>)> = sqlx::query_as(
+    type Ligne = (i64, i64, String, bool, bool, i64, Option<String>);
+    let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT s.id, s.ecole_prevenue_at, s.motif, s.traite_at IS NOT NULL,
                 EXISTS (SELECT 1 FROM signalement_decisions d
                          WHERE d.signalement_id = s.id AND d.action != 'ecole'),
