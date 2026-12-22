@@ -40,6 +40,8 @@ final class PageTableau: PageWeb {
     }
 
     private func oublier() {
+        etat = .enregistre
+        fige = false
         pairs = []
         selection = ""
     }

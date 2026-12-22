@@ -148,13 +148,15 @@ struct EcranTableau: View {
 
     @ViewBuilder
     private var bandeau: some View {
-        if page.phase == .prete, let phrase {
+        // Un état peut arriver sans que la page soit prête : l'ouverture n'a pas abouti, et elle réessaie seule.
+        if page.phase != .fermee, let phrase {
             Bandeau(texte: phrase.texte, symbole: phrase.symbole).transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 
     private var phrase: (texte: String, symbole: String)? {
         switch page.etat {
+        case .horsLigne where page.phase != .prete: ("Hors connexion : le tableau s’ouvrira au retour du réseau.", "wifi.slash")
         case .horsLigne: ("Hors connexion. Tes traits partiront au retour du réseau : garde ce tableau ouvert.", "wifi.slash")
         case .complet: ("Trop de monde sur ce tableau pour l’instant : il s’ouvrira dès qu’une place se libère.", "person.2")
         case .lectureSeule: (modele.espaces.moi?.message ?? "Ce tableau se lit seulement.", "lock")
