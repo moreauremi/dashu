@@ -94,7 +94,7 @@ final class ModeleNote: Identifiable {
             return
         }
         // La page se prépare pendant la lecture : « Modifier » n'attend pas, et les présents s'affichent.
-        if !horsLigne, !espaces.lectureSeule { await editeur.ouvrir() }
+        if peutModifier { await editeur.ouvrir() }
     }
 
     private func montrer(_ lue: Note) async {
@@ -110,7 +110,8 @@ final class ModeleNote: Identifiable {
 
     // MARK: Écrire
 
-    var peutModifier: Bool { !horsLigne && !espaces.lectureSeule && note != nil }
+    /// Sans compte connu, un brouillon ne pourrait pas se garder : on n'écrit pas.
+    var peutModifier: Bool { !horsLigne && !espaces.lectureSeule && espaces.moi != nil && note != nil }
 
     func modifier() async {
         attend = true
@@ -196,7 +197,12 @@ final class ModeleNote: Identifiable {
     }
 
     private func garder(_ titre: String, _ md: String, _ revision: Int?) {
-        guard let compte = espaces.moi?.id else { return }
+        // Un message en vol ne recrée pas un fichier que la déconnexion vient d'effacer.
+        guard session.etat == .connectee else { return }
+        guard let compte = espaces.moi?.id else {
+            annonce = .message("Ton texte ne peut pas être gardé sur cet iPhone pour l’instant. Ne ferme pas la note avant qu’elle soit enregistrée.")
+            return
+        }
         do {
             try brouillons.garder(Brouillon(compte: compte, note: id, espace: espace, titre: titre, md: md, revision: revision))
         } catch {

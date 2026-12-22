@@ -15,6 +15,9 @@ enum LienNote: Equatable {
         switch adresse.scheme?.lowercased() {
         case "https", "http":
             guard adresse.host() != nil else { return nil }
+            // Une autorisation ne se donne jamais depuis une note : un camarade pourrait y glisser la sienne.
+            // Seul l'hôte compte : `http` finit en `https`.
+            if adresse.host()?.lowercased() == serveur.host()?.lowercased(), Self.autorise(adresse) { return nil }
             if adresse.memeOrigine(que: serveur), let id = Self.numero(adresse.pathComponents) {
                 self = .note(id)
             } else {
@@ -25,6 +28,11 @@ enum LienNote: Equatable {
         default:
             return nil
         }
+    }
+
+    private static func autorise(_ adresse: URL) -> Bool {
+        let chemin = adresse.pathComponents.filter { $0 != "/" }
+        return chemin.contains("..") || ["app", "oauth"].contains(chemin.first?.lowercased() ?? "")
     }
 
     /// `/notes/12` ou `/e/ecole/notes/12`.
