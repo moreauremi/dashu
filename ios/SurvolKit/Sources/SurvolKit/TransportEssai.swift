@@ -15,6 +15,7 @@ public actor TransportEssai: Transport {
     private let dossier: URL
     private let maintenant: @Sendable () -> Date
     private var etat: Etat?
+    private let debut = Date()
 
     /// `dossier` : celui des JSON ; par défaut, `Essai/` du paquet.
     public init(dossier: URL? = nil, maintenant: @escaping @Sendable () -> Date = { Date() }) {
@@ -33,6 +34,8 @@ public actor TransportEssai: Transport {
         let corps = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
         let longueur = r.httpBody?.count ?? 0
 
+        // `-essai-hors-ligne` : le réseau tombe au bout de dix secondes ; l'app ne montre plus que sa copie.
+        if CommandLine.arguments.contains("-essai-hors-ligne"), Date().timeIntervalSince(debut) > 10 { throw URLError(.notConnectedToInternet) }
         if CommandLine.arguments.contains("-essai-ancien-serveur"), Self.recentes.contains(where: { chemin.hasPrefix($0) }) {
             return (Data(), Self.reponse(url, 404))
         }
