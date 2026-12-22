@@ -4310,15 +4310,17 @@ Exigé par l'App Store (règle 1.2), par le règlement européen sur les service
 - **Ce que voit l'administrateur de Survol** : le titre de la note et le passage collé, avec la mention « retrouvé dans la note » ou non ; jamais le reste de la note. Un contenu privé (espace sans membre) ne se signale pas : 404.
 - **Décider** : classer, retirer le partage, suspendre le compte, prévenir l'école. Chaque décision a sa raison et va au journal. La personne visée lit les décisions qui la touchent et leur raison, jamais qu'un signalement en est la cause ni de qui il vient.
   - *Retirer le partage* : la note va dans le Perso de son auteur ; l'espace perd ses membres, ses invitations et ses liens publics. Rien n'est effacé.
-  - *Suspendre* : sessions, connexion (mot de passe, Google, Microsoft), API, connecteur, canal en direct, notifications et liens publics sont coupés ; la personne sort de l'annuaire et des recherches. Ses données restent. La raison s'affiche à la connexion, avec l'adresse pour contester. Réversible. Jamais pour l'administrateur de Survol.
+  - *Suspendre* : sessions ouvertes, toutes les pages, API, connecteur, canal en direct, notifications et liens publics sont coupés ; la personne sort de l'annuaire et des recherches. Ses données restent à elle : après une vraie connexion (mot de passe, Google, Microsoft), elle n'ouvre que `/suspendu` (la raison, l'adresse pour contester), l'export et la suppression de son compte. Supprimer son compte n'efface pas le signalement qui le vise. Réversible. Jamais pour l'administrateur de Survol.
 - **Contre un administrateur de Survol** (décision de Rémi du 22 décembre) : ni lui ni un autre administrateur ne voit le signalement, ne connaît son auteur ou ne décide. Le **référent de l'école de l'auteur** reçoit la date, le motif et le texte de l'auteur, sans son nom. L'auteur en est prévenu avant d'envoyer et coche son accord. Le signalement est clos dans Survol dès sa remise ; l'école agit par ses propres moyens. Sans école (ou si le référent est lui-même en cause), rien n'est enregistré : la page dit où s'adresser hors de Survol. Un compte d'administrateur n'est jamais dans une école : le compte d'élève qu'il tient à côté se marque par `dashu organisation compte-admin <adresse> on`.
 - **Bloquer** quelqu'un qu'on voit : plus d'invitation ni de partage dans les deux sens, disparition mutuelle de l'annuaire et des recherches. La personne n'est pas prévenue. **Espaces déjà communs** : dans un espace de l'un des deux, l'autre en sort (ce qu'il y a créé reste, comme quand on quitte un espace) ; un espace d'une troisième personne ne change pas, chacun peut le quitter. La page de confirmation nomme ces espaces avant. Débloquer ne rend pas les espaces.
 - **Un module qui partage un contenu** (un paquet de révisions, par exemple) ajoute son genre dans `signalements::cible` et, s'il se retire, dans `appliquer`. La table n'a pas à changer.
 
+- **Mots interdits** (règle 1.2) : `mots::interdit` refuse, à la saisie, une courte liste d'insultes dans ce que d'autres voient : prénom et nom, `@nom`, nom d'un espace partagé (au renommage et à l'invitation). Une invitation n'a pas de texte libre : elle ne montre que ces noms. Mots entiers, sans accents ni casse ; un mot qui est aussi un vrai nom n'est pas dans la liste. Jamais dans les notes, sans IA. La messagerie reprendra la même fonction.
+
 ## Délais, conservation, abus
 
 - Réponse visée : 24 heures, plus vite pour un danger (affiché en premier). C'est un objectif, pas une promesse affichée ; la page renvoie au 17, au 112 et au 3018 en cas d'urgence.
-- Un signalement et son journal sont effacés 12 mois après la dernière décision. Titre, passage et texte sont chiffrés dans la base avec la clé des notes. Un compte supprimé n'y laisse plus son nom.
+- Un signalement et son journal sont effacés 12 mois après la dernière décision. Titre, passage et texte sont chiffrés dans la base avec la clé des notes. La clôture d'une école (`dashu organisation fermer`) les efface tous, ouverts compris. Un compte supprimé disparaît du signalement (auteur ou personne en cause) ; le titre signalé, qui est son nom quand c'est une personne qu'on signale, reste jusqu'à l'effacement.
 - 10 signalements par compte et par 24 heures ; un second signalement ouvert de la même chose rend le même accusé, sans rien créer. Le nombre de signalements ne déclenche **aucune** mesure : une personne décide.
 
 ## Critères d'acceptation
@@ -4328,12 +4330,14 @@ Exigé par l'App Store (règle 1.2), par le règlement européen sur les service
 - [ ] Un administrateur ne voit jamais l'auteur ni l'existence d'un signalement contre lui : page, décision, pastille, API, export. Sans accord coché, rien ne part à l'école ; sans référent, rien n'est enregistré.
 - [ ] Le texte signalé n'est pas lisible dans la base.
 - [ ] Un blocage vaut dans les deux sens : annuaire, photo, recherche, invitation (par adresse et par nom), invitation en attente retirée, espaces communs traités comme ci-dessus.
-- [ ] Un compte suspendu est coupé partout (session ouverte, mot de passe, jeton, lien public, canal en direct) et retrouve tout une fois réactivé.
+- [ ] Un compte suspendu est coupé partout (session ouverte, pages, jeton, lien public, canal en direct), sauf l'export et la suppression de son compte après une nouvelle connexion, et retrouve tout une fois réactivé. S'il supprime son compte, le signalement ouvert reste.
+- [ ] Fermer une école efface ses signalements et leur journal, pas ceux des autres.
+- [ ] Un mot interdit est refusé dans un nom, un `@nom` et un espace partagé ; les vrais noms proches passent.
 - [ ] Seul l'administrateur de Survol voit et décide ; onzième signalement du jour refusé ; effacement à 12 mois, jamais d'un signalement ouvert.
 
 ## Hors de ce lot
 
-Signaler un fichier seul (on signale l'espace) ou la page d'un lien public (adresse de contact), filtre automatique de texte, recours dans l'app, courriel de décision, textes des CGU et de la Confidentialité (à écrire avant l'ouverture).
+Signaler un fichier seul (on signale l'espace) ou la page d'un lien public (adresse de contact), filtre des noms déjà enregistrés, recours dans l'app, courriel de décision, textes des CGU et de la Confidentialité (à écrire avant l'ouverture).
 
 ---
 

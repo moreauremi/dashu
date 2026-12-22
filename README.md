@@ -310,6 +310,12 @@ Une application **multi-locataire** inscrite dans le locataire Entra de Rémi ; 
 - **Profil pré-rempli** (prénom, nom, photo ; une seule fois par compte, `profil_externe_le`) : dans l'application Entra, **Token configuration › Add optional claim › ID › `given_name`, `family_name`**, et **API permissions › Microsoft Graph › Delegated › `User.Read`** (photo par `GET https://graph.microsoft.com/v1.0/me/photo/$value` ; 404 = pas de photo). La portée `User.Read` est nouvelle : **avant de déployer**, refaire le consentement de chaque école (`dashu organisation consentement <n°>`, adresse à redonner à son administrateur), sinon une école qui interdit le consentement des utilisateurs ne peut plus se connecter. Une photo qui échoue ne bloque jamais la connexion.
 - **Tests** : `tests/integration/microsoft.rs`, contre un faux émetteur local (`common/entra.rs`, avec un faux Graph) ; l'autorité et Graph ne se lisent jamais dans l'environnement.
 
+### Avant l'ouverture à une école
+
+- [ ] **Marquer le compte d'élève de chaque administrateur de Survol** : `dashu organisation compte-admin <adresse> on`. Un compte administrateur n'est jamais dans une école ; l'administrateur qui y est aussi élève a donc un second compte. Sans cette marque, un signalement contre ce compte arrive à l'administrateur lui-même, **avec le nom de son auteur** ; avec elle, il va au référent de l'école seul. À faire dès que le compte existe, avant les autres élèves.
+- [ ] Textes de la Confidentialité et des CGU à jour (signalement, suspension, 12 mois).
+- [ ] Annuaire : avenant signé et préavis, voir ci-dessous.
+
 ### Annuaire « Mon école » (pilote)
 
 Les comptes d'une école se retrouvent dans « Mon école » (barre latérale, `/mon-ecole`) : prénom, nom, `@nom`, jamais l'adresse. Il est **fermé par défaut** : l'école signe l'avenant et les comptes existants sont prévenus 15 jours avant, puis `dashu organisation annuaire <n°> on` (et `off` pour le refermer ; fermé, `/mon-ecole` répond 404 et l'entrée disparaît). Chacun peut se retirer avec « Me montrer dans l'annuaire de mon école » (la case `trouvable`) ; la **photo** ne s'y montre que si la personne coche « Montrer ma photo dans l'annuaire de mon école » (décochée par défaut), sinon ses initiales. La page « Gérer l'école » (`/ecole`, l'administrateur) reste des nombres seulement ; l'administrateur figure dans l'annuaire comme un membre.

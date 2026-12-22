@@ -256,16 +256,8 @@ pub async fn callback(
     {
         tracing::warn!(error = %error, "invitation : compte Google non créé");
     }
-    if let Some(message) =
-        crate::signalements::message_suspension(&state.db, &identity.email).await?
-    {
-        session
-            .insert(crate::signalements::SUSPENSION, message)
-            .await?;
-        return Ok(see_other("/login?e=suspendu"));
-    }
     // Inscription fermée : même refus qu'un mauvais mot de passe.
-    if !state.is_allowed(&identity.email).await? {
+    if !state.adresse_permise(&identity.email).await? {
         tracing::warn!("connexion Google refusée : email hors de ALLOWED_EMAILS");
         return Ok(see_other("/login?e=refuse"));
     }
@@ -274,6 +266,9 @@ pub async fn callback(
     // le compte Google doit porter la même adresse que le compte dashu. On le
     // vérifie avant toute écriture, pour ne pas créer un second compte.
     if let Some(current) = session.get::<i64>(USER_ID).await? {
+        if crate::signalements::suspendu(&state.db, current).await? {
+            return Ok(see_other(crate::signalements::SUSPENDU));
+        }
         let user = sqlx::query!(
             r#"SELECT email, organisation_id IS NOT NULL AS "organisation!: bool"
                FROM users WHERE id = ?"#,

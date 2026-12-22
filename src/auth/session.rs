@@ -457,7 +457,7 @@ impl FromRequestParts<AppState> for Ctx {
         // encore valide.
         let allowed = match &user {
             Some(user) => state
-                .is_allowed(&user.email)
+                .adresse_permise(&user.email)
                 .await
                 .map_err(|e| internal(e.into()))?,
             None => false,
@@ -469,6 +469,10 @@ impl FromRequestParts<AppState> for Ctx {
                 return Err(login_redirect(parts));
             }
         };
+
+        let suspendu = crate::signalements::suspendu(&state.db, user.id)
+            .await
+            .map_err(|e| internal(e.into()))?;
 
         // Essai fini (compte né d'une invitation) : lecture seule. Une
         // écriture est refusée ici, pour tout le site, sauf celles du compte.
@@ -502,17 +506,10 @@ impl FromRequestParts<AppState> for Ctx {
                 }
                 Some(false)
                     if !par_microsoft
+                        && !suspendu
                         && !crate::auth::microsoft::LIAISON_SEULE.contains(&parts.uri.path()) =>
                 {
-                    return Err(if web::is_fragment_request(&parts.headers) {
-                        (
-                            StatusCode::UNAUTHORIZED,
-                            [(HeaderName::from_static("hx-redirect"), "/microsoft/lier")],
-                        )
-                            .into_response()
-                    } else {
-                        web::see_other("/microsoft/lier")
-                    });
+                    return Err(redirection(parts, "/microsoft/lier"));
                 }
                 _ => {}
             }
@@ -528,6 +525,11 @@ impl FromRequestParts<AppState> for Ctx {
         if epoch != user.session_epoch {
             let _ = session.flush().await;
             return Err(login_redirect(parts));
+        }
+
+        // Compte suspendu : ses données et son départ, rien d'autre.
+        if suspendu && !crate::signalements::PERMIS_SUSPENDU.contains(&parts.uri.path()) {
+            return Err(redirection(parts, crate::signalements::SUSPENDU));
         }
 
         // Fond de l'avatar par défaut : tiré au hasard la première fois, puis gardé.
@@ -723,13 +725,18 @@ async fn remember_target(session: &Session, parts: &Parts) {
 }
 
 fn login_redirect(parts: &Parts) -> Response {
+    redirection(parts, "/login")
+}
+
+/// Renvoie la page entière vers `ou`, même demandée par un fragment htmx.
+fn redirection(parts: &Parts, ou: &'static str) -> Response {
     if web::is_fragment_request(&parts.headers) {
         (
             StatusCode::UNAUTHORIZED,
-            [(HeaderName::from_static("hx-redirect"), "/login")],
+            [(HeaderName::from_static("hx-redirect"), ou)],
         )
             .into_response()
     } else {
-        web::see_other("/login")
+        web::see_other(ou)
     }
 }
