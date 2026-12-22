@@ -33,8 +33,6 @@ struct Ouvertures: ViewModifier {
             }
             .sheet(item: $evenement) { ouvert in
                 FicheEvenement(modele: agenda, espaces: espaces, evenement: ouvert) { evenement = nil }
-                    // Une feuille passe devant l'écran neutre de l'app : elle a le sien (exigence 23).
-                    .ecranNeutreHorsActif()
                     .navigationTransition(.zoom(sourceID: ouvert.id, in: espaceDeNoms))
             }
     }

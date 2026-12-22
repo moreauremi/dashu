@@ -14,8 +14,6 @@ struct BoutonRecherche: View {
         Button("Rechercher", systemImage: "magnifyingglass") { ouverte = true }
             .fullScreenCover(isPresented: $ouverte) {
                 EcranRecherche(session: session, espaces: espaces, taches: taches, agenda: agenda)
-                    // Il passe devant l'écran neutre de l'app : il a le sien (exigence 23).
-                    .ecranNeutreHorsActif()
             }
     }
 }
