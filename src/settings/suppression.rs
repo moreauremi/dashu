@@ -103,6 +103,8 @@ struct DeletePage {
     shell: Shell,
     /// Son propre compte (sinon : l'administrateur supprime celui d'un autre).
     own: bool,
+    /// Le sien, et suspendu : la page dit qu'une empreinte reste.
+    suspendu: bool,
     name: String,
     shared: Vec<String>,
     refusal: Option<&'static str>,
@@ -118,6 +120,7 @@ async fn page(ctx: Ctx, state: &AppState, target: Target, own: bool) -> AppResul
     let at = ctx.session.get::<i64>(SIGNED_IN_AT).await?;
     let page = DeletePage {
         own,
+        suspendu: own && crate::signalements::suspendu(&state.db, ctx.user.id).await?,
         refusal: refusal(state, &target),
         action: if own {
             OWN.to_string()

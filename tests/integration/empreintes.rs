@@ -171,3 +171,27 @@ async fn effacee_a_la_levee_par_la_console() {
     assert_eq!(combien(&app).await, 0);
     assert!(!refusee(&app, BOB, now).await);
 }
+
+#[tokio::test]
+async fn les_pages_previennent_un_compte_suspendu_et_lui_seul() {
+    let app = TestApp::new().await;
+    let ligne = "une empreinte de ton adresse e-mail sera gardée";
+    let mut bob = app.logged_in(BOB).await;
+    let page = bob.get("/settings/donnees/supprimer").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains(ligne));
+    assert_eq!(bob.get("/suspendu").await.location(), "/");
+
+    suspendre(&app, BOB, dashu::time::now()).await;
+    let page = bob.get("/settings/donnees/supprimer").await.body;
+    assert!(page.contains(ligne));
+    let page = bob.get("/suspendu").await.body;
+    for texte in [
+        "Survol garde une empreinte de ton adresse e-mail",
+        "au plus tard 12 mois après la suspension",
+        "te répond sous un mois au plus",
+        "cnil.fr",
+    ] {
+        assert!(page.contains(texte), "{texte}");
+    }
+}
