@@ -125,6 +125,8 @@ try {
     assert.deepEqual(coupes, [], `${chemin} : titre coupé`);
     const dehors = await p.locator(".ios-keep .btn").evaluateAll((l) => l.filter((e) => e.getBoundingClientRect().right > 390).map((e) => e.textContent.trim()));
     assert.deepEqual(dehors, [], `${chemin} : action hors de l'écran`);
+    const onglet = await p.locator(".mem-tabs [aria-current]").evaluateAll((l) => l.every((e) => e.getBoundingClientRect().right <= 390));
+    assert.ok(onglet, `${chemin} : l'onglet ouvert est à l'écran`);
     // Un seul habit : cartes et champs comme dans Réglages, cases en interrupteurs.
     const bruts = await p.locator("main .card-body, main .field > textarea, main .field > input[type=number], main .check-row > [type=checkbox]").evaluateAll((l) =>
       l.filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).borderTopLeftRadius) < (e.matches(".card-body") ? 25 : 8)).map((e) => e.name || e.className));

@@ -94,6 +94,13 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     const current = island && $(".isl-btn[aria-current]", island);
     if (current) island.scrollLeft = current.offsetLeft - (island.clientWidth - current.offsetWidth) / 2;
 
+    // Onglets de la Mémoire sur téléphone : l'onglet ouvert est amené à l'écran.
+    $$(".mem-tabs").forEach((tabs) => {
+      const tab = $("[aria-current]", tabs)?.getBoundingClientRect();
+      const box = tabs.getBoundingClientRect();
+      if (tab?.right > box.right) tabs.scrollLeft += tab.right - box.right + 16;
+    });
+
     // Réglages › Notifications : l'état de cet appareil.
     const push = $("[data-push]");
     if (push) pushState(push);

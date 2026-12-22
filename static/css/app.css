@@ -13374,7 +13374,7 @@ html {
   }
 
   /* Les listes et les blocs qui ne sont pas des .card prennent leur habit ; les cartes se séparent. */
-  .main:has(> .ios-head) :is(.module-card, .note-list, .client-list, .mem-note) {
+  .main:has(> .ios-head) :is(.module-card, .note-list, .client-list, .mem-note, .hist-carte) {
     border: 0;
     border-radius: 25px;
     background: var(--group);
@@ -13383,6 +13383,13 @@ html {
   .main:has(> .ios-head) > :is(.card, .hint) + .card,
   .mem-vault {
     margin-top: 28px;
+  }
+
+  .hist-portee .tag {
+    height: auto;
+    padding-block: 4px;
+    line-height: 1.3;
+    white-space: normal;
   }
 
   .main:has(> .ios-head) > .hint {
