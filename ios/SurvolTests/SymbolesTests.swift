@@ -11,7 +11,7 @@ struct SymbolesTests {
         #expect(PastilleEspace.symboles.count == 12, "les 12 clés de src/spaces/mod.rs")
         for nom in Array(PastilleEspace.symboles.values) + Onglet.allCases.map(\.symbole) + EcranModules.facultatifs.map(\.symbole)
             + EtapeCandidature.allCases.map(\.symbole) + ["briefcase", "paperclip", "square.stack", "circle.lefthalf.filled", "dock.rectangle", "puzzlepiece.extension",
-                "icloud.and.arrow.up", "exclamationmark.arrow.circlepath"] {
+                "icloud.and.arrow.up", "exclamationmark.arrow.circlepath", "arrow.uturn.backward", "ellipsis", "megaphone"] {
             #expect(UIImage(systemName: nom) != nil, "symbole inconnu : \(nom)")
         }
     }

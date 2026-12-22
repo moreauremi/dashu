@@ -76,7 +76,7 @@ final class EcransUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Actions de la note"].waitForExistence(timeout: 10))
         app.buttons["Actions de la note"].tap()
         app.buttons["Supprimer"].tap()
-        XCTAssertTrue(app.staticTexts["Note supprimée"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Note dans la corbeille"].waitForExistence(timeout: 5))
         // Sans attendre : l'avis part au bout de 5 secondes.
         XCTAssertTrue(note.waitForNonExistence(timeout: 5), "la note est encore dans l'Accueil")
         app.buttons["Annuler"].firstMatch.tap()

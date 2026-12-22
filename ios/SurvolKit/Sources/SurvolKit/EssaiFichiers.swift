@@ -76,7 +76,7 @@ extension Etat {
             return try json(fichiers[i])
         case ("DELETE", "files", 2):
             guard let id, fichiers.contains(where: { $0.id == id }) else { throw refus(404, "fichier introuvable") }
-            corbeille["fichier-\(id)"] = (fichiers.filter { $0.id == id }, [])
+            corbeille["fichier-\(id)"] = (fichiers.filter { $0.id == id }, [], horodatage)
             fichiers.removeAll { $0.id == id }
             return (204, Data())
 
@@ -155,7 +155,7 @@ extension Etat {
         case ("DELETE", "folders", 2):
             guard let id, dossiers.contains(where: { $0.id == id }) else { throw refus(404, "dossier introuvable") }
             let tous = ArbreFichiers(dossiers: dossiers).descendants(de: id).union([id])
-            corbeille["dossier-\(id)"] = (fichiers.filter { $0.folder.map(tous.contains) == true }, dossiers.filter { tous.contains($0.id) })
+            corbeille["dossier-\(id)"] = (fichiers.filter { $0.folder.map(tous.contains) == true }, dossiers.filter { tous.contains($0.id) }, horodatage)
             dossiers.removeAll { tous.contains($0.id) }
             fichiers.removeAll { $0.folder.map(tous.contains) == true }
             return (204, Data())

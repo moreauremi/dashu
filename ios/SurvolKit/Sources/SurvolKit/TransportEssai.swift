@@ -78,7 +78,7 @@ struct Etat {
     var resumes: [ResumeNote]
     var notes: [Int: Note]
     /// Les notes supprimées : « Annuler » les remet.
-    private var notesSupprimees: [Int: (resume: ResumeNote, note: Note?)] = [:]
+    private var notesSupprimees: [Int: (resume: ResumeNote, note: Note?, date: Horodatage)] = [:]
     var calendrier: [Evenement]
     var evenements: [Int: EvenementPerso]
     var reglages: Reglages
@@ -91,7 +91,7 @@ struct Etat {
     /// Clé d'envoi d'une tâche, et la tâche qu'elle a créée.
     var cles: [String: Int] = [:]
     /// Fichiers et dossiers supprimés, par `genre-numéro` : « Annuler » les remet.
-    var corbeille: [String: (fichiers: [Fichier], dossiers: [Dossier])] = [:]
+    var corbeille: [String: (fichiers: [Fichier], dossiers: [Dossier], date: Horodatage)] = [:]
     var compte = CompteEssai()
     var fixes: [String: Data] // spaces, moi, dashboard_perso : décalés ; seul moi change (modules)
     var modules: ModulesEssai
@@ -295,10 +295,11 @@ struct Etat {
             return try ok(note)
         case "DELETE /notes/#":
             guard let n = ids.first, let resume = resumes.first(where: { $0.id == n }) else { throw absent("note") }
-            notesSupprimees[n] = (resume, notes[n])
+            notesSupprimees[n] = (resume, notes[n], Horodatage(date: maintenant))
             notes[n] = nil
             resumes.removeAll { $0.id == n }
             return (204, Data())
+        case "GET /trash": return try ok(elementsDeLaCorbeille())
         case "POST /trash/note/#/restore":
             guard let n = ids.first, let gardee = notesSupprimees.removeValue(forKey: n) else { throw absent("note") }
             resumes.insert(gardee.resume, at: 0)
@@ -350,6 +351,25 @@ struct Etat {
     }
 
     // MARK: Aides
+
+    private func elementsDeLaCorbeille() -> [ElementCorbeille] {
+        let espaces = (try? JSONDecoder().decode([Espace].self, from: fixes["/spaces"] ?? Data())) ?? []
+        func element(_ genre: String, _ id: Int, _ nom: String, _ slug: String, _ date: Horodatage, contenu: String? = nil) -> ElementCorbeille {
+            ElementCorbeille(kind: genre, id: id, name: nom, origin: espaces.first { $0.slug == slug }?.name ?? slug,
+                             deleted_by: "toi", via: "l'app", deleted_at: date, contents: contenu)
+        }
+        var elements: [ElementCorbeille] = []
+        for (id, garde) in notesSupprimees { elements.append(element("note", id, garde.resume.title, garde.resume.space, garde.date)) }
+        for (cle, garde) in corbeille {
+            if let dossier = garde.dossiers.first(where: { cle == "dossier-\($0.id)" }) {
+                let contenu = garde.fichiers.isEmpty ? nil : "\(garde.fichiers.count) fichiers"
+                elements.append(element("dossier", dossier.id, dossier.name, dossier.space, garde.date, contenu: contenu))
+            } else if let fichier = garde.fichiers.first {
+                elements.append(element("fichier", fichier.id, fichier.name, fichier.space, garde.date))
+            }
+        }
+        return elements.sorted { ($0.deleted_at, $0.id) > ($1.deleted_at, $1.id) }
+    }
 
     private func indexTache(_ id: Int) throws -> Int {
         guard let i = taches.firstIndex(where: { $0.id == id }) else { throw absent("tâche") }

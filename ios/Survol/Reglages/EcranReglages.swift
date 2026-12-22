@@ -32,6 +32,9 @@ struct EcranReglages: View {
                 NavigationLink(value: DestinationReglages.rappels) {
                     Label("Rappels", systemImage: "bell").foregroundStyle(Jeton.texte)
                 }
+                NavigationLink(value: DestinationReglages.corbeille) {
+                    Label("Corbeille", systemImage: "trash").foregroundStyle(Jeton.texte)
+                }
             }
             Section {
                 NavigationLink(value: DestinationReglages.compte) {

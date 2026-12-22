@@ -38,6 +38,7 @@ struct VueDossier: View {
     @State private var importer = false
     @State private var appareil = false
     @State private var nouveauDossier = false
+    @State private var corbeille = false
     @State private var aRenommer: Cible?
     @State private var aDeplacer: Cible?
     @State private var saisie = ""
@@ -59,6 +60,15 @@ struct VueDossier: View {
                 photos: $photos, choixPhotos: $choixPhotos, importer: $importer, appareil: $appareil,
                 envoyer: { sources in modele.envois.ajouter(sources, dans: lieu, stockage: modele.stockage) }
             ))
+            // Ce qu'on y restaure revient dans la liste.
+            .sheet(isPresented: $corbeille, onDismiss: { Task { await modele.chargerTout(lieu) } }) {
+                NavigationStack {
+                    EcranCorbeille(session: session, espaces: espaces)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button(role: .close) { corbeille = false }.tint(Jeton.texte) }
+                        }
+                }
+            }
             .alert("Nouveau dossier", isPresented: $nouveauDossier) {
                 TextField("Nom du dossier", text: $saisie)
                 Button("Créer") { let nom = saisie; Task { await modele.creerDossier(nom, dans: lieu) } }
@@ -270,8 +280,10 @@ struct VueDossier: View {
                     Text("Date de modification").tag(TriFichiers.date.rawValue)
                     Text("Taille").tag(TriFichiers.taille.rawValue)
                 }
+                Divider()
+                Button("Corbeille", systemImage: "trash") { corbeille = true }
             } label: {
-                Label("Trier", systemImage: "arrow.up.arrow.down")
+                Label("Tri et corbeille", systemImage: "ellipsis")
             }
             .tint(Jeton.texte)
         }

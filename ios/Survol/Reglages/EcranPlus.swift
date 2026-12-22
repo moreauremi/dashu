@@ -148,6 +148,7 @@ struct EcranPlus<Ecran: View>: View {
         case .licences: EcranLicences()
         case .suppression: EcranSuppression(session: session)
         case .appareils: EcranAppareils(session: session)
+        case .corbeille: EcranCorbeille(session: session, espaces: espaces)
         }
     }
 }

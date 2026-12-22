@@ -256,7 +256,7 @@ final class ModeleNotes {
             try await session.client.supprimer("/notes/\(id)")
             brouillons.oublier(note: id)
             changer { $0.removeAll { $0.id == id } }
-            avis = Avis(texte: "Note supprimée", action: Avis.Action(titre: "Annuler") { [weak self] in
+            avis = Avis(texte: "Note dans la corbeille", action: Avis.Action(titre: "Annuler") { [weak self] in
                 Task { await self?.restaurer(id) }
             })
         } catch { dire(error) }
