@@ -173,7 +173,7 @@ final class EditeurWeb: NSObject {
             retablissable = retablir
         case .pairs(let liste):
             pairs = liste
-        case .brouillon, .copie:
+        case .brouillon, .confirme, .copie:
             break
         }
         recevoir(message)

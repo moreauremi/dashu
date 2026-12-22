@@ -35,7 +35,23 @@ struct Brouillons: Sendable {
             .write(to: dossier.appending(path: "\(nom).json"), options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
+    /// Efface le brouillon seulement si c'est ce texte. Rend faux s'il en reste un autre.
+    func oublier(note: Int, si texte: (titre: String, md: String)) -> Bool {
+        if let garde = lire(note: note), (garde.titre, garde.md) != texte { return false }
+        oublier(note: note)
+        return true
+    }
+
+    /// Sans condition : la personne a choisi, ou une copie vient d'être écrite.
     func oublier(note: Int) { try? FileManager.default.removeItem(at: dossier.appending(path: "note-\(note).json")) }
+
+    /// Le brouillon devient une copie, dans son propre fichier : la note peut se rouvrir et en écrire un autre.
+    func mettreDeCote(note: Int) throws {
+        guard var copie = lire(note: note) else { return }
+        copie.revision = nil
+        try garder(copie)
+        oublier(note: note)
+    }
 
     func lire(note: Int) -> Brouillon? { Self.lire(dossier.appending(path: "note-\(note).json")) }
 

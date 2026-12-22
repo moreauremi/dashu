@@ -18,6 +18,8 @@ enum MessagePont: Equatable, Sendable {
     case selection(actifs: Set<Format>, annuler: Bool, retablir: Bool)
     case pairs([Pair])
     case brouillon(titre: String, md: String, revision: Int)
+    /// Le serveur vient d'enregistrer exactement ce texte.
+    case confirme(titre: String, md: String)
     case copie(titre: String, md: String)
 
     /// Le serveur borne un message du direct à 1 Mio, une note à 200 000 caractères.
@@ -56,9 +58,9 @@ enum MessagePont: Equatable, Sendable {
                   let revision = corps["revision"] as? Int
             else { return nil }
             self = .brouillon(titre: titre, md: md, revision: revision)
-        case "copie":
+        case "confirme", "copie":
             guard let titre = texte("titre", max: 2000), let md = texte("md", max: Self.tailleMax) else { return nil }
-            self = .copie(titre: titre, md: md)
+            self = type == "copie" ? .copie(titre: titre, md: md) : .confirme(titre: titre, md: md)
         default:
             return nil
         }

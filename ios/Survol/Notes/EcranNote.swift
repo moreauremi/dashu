@@ -33,9 +33,7 @@ struct EcranNote: View {
             if phase != .active { note.editeur.enregistrerEnQuittant() }
         }
         .onChange(of: note.editeur.pairs) { avant, apres in annoncer(avant, apres) }
-        .modifier(AlerteNote(annonce: $note.annonce) { brouillon, oui in
-            Task { await note.garderLeTexte(brouillon, oui: oui) }
-        })
+        .modifier(AlerteNote(annonce: $note.annonce) { oui in Task { await note.garderLeTexte(oui: oui) } })
         .confirmationDialog(
             "Écrire à \(destinataire) ?",
             isPresented: Binding(get: { note.courriel != nil }, set: { if !$0 { note.oublierLeCourriel() } }),
@@ -199,7 +197,7 @@ private struct FichierMarkdown: Transferable {
 
 private struct AlerteNote: ViewModifier {
     @Binding var annonce: ModeleNote.Annonce?
-    let garderLeTexte: (Brouillon, Bool) -> Void
+    let garderLeTexte: (Bool) -> Void
 
     func body(content: Content) -> some View {
         content.alert(
@@ -209,9 +207,9 @@ private struct AlerteNote: ViewModifier {
         ) { annonce in
             switch annonce {
             case .message: Button("OK") {}
-            case .garder(let brouillon):
-                Button("Garder mon texte") { garderLeTexte(brouillon, true) }
-                Button("Abandonner", role: .destructive) { garderLeTexte(brouillon, false) }
+            case .garder:
+                Button("Garder mon texte") { garderLeTexte(true) }
+                Button("Abandonner ce texte", role: .destructive) { garderLeTexte(false) }
             }
         }
     }
@@ -219,7 +217,7 @@ private struct AlerteNote: ViewModifier {
     private var titre: String {
         switch annonce {
         case .message(let texte): texte
-        case .garder: "Tu n’as plus accès à cette note, et ton dernier texte n’est pas enregistré. Le garder dans une nouvelle note ?"
+        case .garder: "Tu n’as plus accès à cette note, et ton dernier texte n’a pas été envoyé. Garde-le dans une nouvelle note : si tu l’abandonnes, il sera perdu."
         case nil: ""
         }
     }
