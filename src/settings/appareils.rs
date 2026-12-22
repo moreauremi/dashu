@@ -179,17 +179,20 @@ pub fn current_id(session: &Session) -> Option<String> {
 
 /// Coupe toutes les sessions du compte sauf celle-ci : nouvelle génération
 /// (gardée par cette session), et les sessions notées effacées.
-pub async fn sign_out_others(state: &AppState, user: i64, session: &Session) -> AppResult<()> {
+pub async fn sign_out_others(
+    tx: &mut sqlx::SqliteConnection,
+    user: i64,
+    session: &Session,
+) -> AppResult<()> {
     let epoch = sqlx::query_scalar!(
         r#"UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?
            RETURNING session_epoch AS "epoch!: i64""#,
         user
     )
-    .fetch_one(&state.db)
+    .fetch_one(&mut *tx)
     .await?;
     session.insert(EPOCH, epoch).await?;
     let keep = current_id(session).unwrap_or_default();
-    let mut tx = state.db.begin().await?;
     sqlx::query!(
         "DELETE FROM sessions WHERE id IN (
              SELECT session_id FROM user_sessions WHERE user_id = ?1 AND session_id <> ?2)",
@@ -205,7 +208,6 @@ pub async fn sign_out_others(state: &AppState, user: i64, session: &Session) -> 
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
     tracing::info!("appareils : autres sessions coupées");
     Ok(())
 }
@@ -247,7 +249,9 @@ pub async fn revoke(
 
 /// `POST /settings/sessions/revoke-others`
 pub async fn revoke_others(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
-    sign_out_others(&state, ctx.user.id, &ctx.session).await?;
+    let mut tx = state.db.begin().await?;
+    sign_out_others(&mut tx, ctx.user.id, &ctx.session).await?;
+    tx.commit().await?;
     ctx.flash_ok("Les autres appareils sont déconnectés")
         .await?;
     Ok(see_other(BACK))
