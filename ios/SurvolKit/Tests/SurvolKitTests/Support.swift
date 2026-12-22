@@ -70,6 +70,9 @@ final class FauxServeur: Transport, @unchecked Sendable {
     private var _delaiMs = 0
     private var _reponsesAPerdre = 0
     private var _expireDans = 3600
+    private var _retenus: Set<String> = []
+    private var _arrives: Set<String> = []
+    private var _laisserPasser = false
 
     init(renouvellement: String = "R0", journal: Journal = Journal()) {
         renouvellementCourant = renouvellement
@@ -89,12 +92,29 @@ final class FauxServeur: Transport, @unchecked Sendable {
     var reponsesAPerdre: Int { get { avecVerrou { _reponsesAPerdre } } set { avecVerrou { _reponsesAPerdre = newValue } } }
     var expireDans: Int { get { avecVerrou { _expireDans } } set { avecVerrou { _expireDans = newValue } } }
 
+    /// Retient la réponse d'un chemin : le serveur a traité la demande, l'app ne le sait pas encore.
+    func retenir(_ chemin: String) { avecVerrou { _ = _retenus.insert(chemin) } }
+    func liberer(_ chemin: String) { avecVerrou { _ = _retenus.remove(chemin) } }
+    /// Les demandes déjà retenues le restent ; les suivantes passent.
+    func neRetenirQueLesPremiers() { avecVerrou { _laisserPasser = true } }
+    /// Attend qu'une demande soit arrivée sur ce chemin retenu.
+    func attendre(_ chemin: String) async throws {
+        while !avecVerrou({ _arrives.contains(chemin) }) { try await Task.sleep(nanoseconds: 1_000_000) }
+    }
+
     func invaliderLesAcces() { avecVerrou { valides.removeAll() } }
 
     func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let delai = delaiMs
         if delai > 0 { try await Task.sleep(nanoseconds: UInt64(delai) * 1_000_000) }
         let (code, corps) = try traiter(r)
+        let chemin = r.url?.path ?? ""
+        let retenue = avecVerrou { () -> Bool in
+            guard _retenus.contains(chemin), !_laisserPasser else { return false }
+            _arrives.insert(chemin)
+            return true
+        }
+        if retenue { while avecVerrou({ _retenus.contains(chemin) }) { try? await Task.sleep(nanoseconds: 1_000_000) } }
         return (Data(corps.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
     }
 

@@ -30,24 +30,35 @@ final class Session {
     @ObservationIgnored var resteUnBrouillon: () -> Bool = { false }
 
     private let coffre: any Coffre
+    private let cache: Cache
+    private let brouillons: Brouillons
+    private let menage: Menage?
     private let essai: Bool
 
-    init(serveur: URL, transport: any Transport, coffre: any Coffre, cache: Cache, essai: Bool = false) {
+    init(
+        serveur: URL, transport: any Transport, coffre: any Coffre, cache: Cache,
+        brouillons: Brouillons = .deLApp, menage: Menage? = nil, essai: Bool = false
+    ) {
         self.serveur = serveur
         self.coffre = coffre
+        self.cache = cache
+        self.brouillons = brouillons
+        self.menage = menage
         self.essai = essai
         client = ClientAPI(base: serveur, transport: transport, coffre: coffre, cache: cache)
-        etat = Self.lire(coffre)
+        etat = Self.lire(coffre, menage)
     }
 
     /// Un trousseau illisible n'est pas une déconnexion : seule une entrée vide l'est.
-    private static func lire(_ coffre: any Coffre) -> Etat {
+    /// Tant qu'un ancien jeton n'a pas pu s'effacer, on ne s'en sert pas : on relira.
+    private static func lire(_ coffre: any Coffre, _ menage: Menage?) -> Etat {
+        guard menage?.faire() != false else { return .illisible }
         do { return try coffre.lire(.renouvellement) == nil ? .deconnectee : .connectee } catch { return .illisible }
     }
 
     /// Après un trousseau illisible : au déverrouillage, au retour dans l'app, ou à la demande.
     func relire() {
-        if etat == .illisible { etat = Self.lire(coffre) }
+        if etat == .illisible { etat = Self.lire(coffre, menage) }
     }
 
     // MARK: Se connecter
@@ -76,6 +87,8 @@ final class Session {
                 additionalHeaderFields: [:]
             )
             try await client.connecter(code: demande.code(retour: retour), verificateur: demande.pkce.verificateur)
+            // Le nouveau jeton a remplacé l'ancien : il n'y a plus rien à effacer au prochain lancement.
+            menage?.connexionReussie()
             etat = .connectee
         } catch let erreur as ASWebAuthenticationSessionError where erreur.code == .canceledLogin {
             return
@@ -107,12 +120,20 @@ final class Session {
     func seDeconnecter() async {
         message = nil
         etat = .deconnectee
+        // Avant d'attendre quoi que ce soit : l'app peut être tuée pendant la révocation.
+        brouillons.effacerTout()
+        Partage.effacer()
+        menage?.effacementDemande()
         await client.deconnecter()
+        // Le trousseau a refusé, ou un autre compte s'est déjà connecté : la marque reste comme elle est.
+        if let vide = try? coffre.lire(.renouvellement) == nil, vide { menage?.effacementFait() }
     }
 
     /// Une déconnexion faite sans réseau se révoque ici, puis les écrans se rechargent.
     func reveiller() async {
         relire()
+        // L'app peut rester ouverte des semaines : les copies trop vieilles partent ici aussi, pas qu'au lancement.
+        cache.effacerSiPerime(maintenant: Date())
         reveils += 1
         await client.revoquerEnAttente()
     }
@@ -130,6 +151,7 @@ final class Session {
 extension Session {
     /// La session de l'app : le vrai serveur, ou les données d'essai avec `-essai`.
     static func ouvrir() -> Session {
+        Partage.effacer()
         let cache = Cache(dossier: Cache.dossier(racine: .applicationSupportDirectory, compte: "courant"))
         #if DEBUG
         if ModeEssai.actif {
@@ -144,13 +166,8 @@ extension Session {
         }
         #endif
         let trousseau = Trousseau()
-        // `UserDefaults` disparaît avec l'app, pas le trousseau. Téléphone encore verrouillé : on ne conclut rien.
-        if UIApplication.shared.isProtectedDataAvailable, !UserDefaults.standard.bool(forKey: "installee") {
-            trousseau.vider()
-            UserDefaults.standard.set(true, forKey: "installee")
-        }
         cache.effacerSiPerime(maintenant: Date())
-        return Session(serveur: adresseDuServeur, transport: TransportReseau(), coffre: trousseau, cache: cache)
+        return Session(serveur: adresseDuServeur, transport: TransportReseau(), coffre: trousseau, cache: cache, menage: Menage(coffre: trousseau, dossier: .applicationSupportDirectory))
     }
 
     /// Fixe, écrite à la construction (`Config/Survol.xcconfig`) : rien dans l'app ne la change (exigence 15).

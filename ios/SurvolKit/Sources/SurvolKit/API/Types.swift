@@ -18,6 +18,24 @@ public protocol Coffre: Sendable {
     func ecrire(_ jeton: String?, _ e: Entree) throws
 }
 
+extension Coffre {
+    /// Les jetons à révoquer, un par ligne : deux déconnexions sans réseau ne s'écrasent pas.
+    var aRevoquer: [String] {
+        ((try? lire(.aRevoquer)) ?? nil)?.split(separator: "\n").map(String.init) ?? []
+    }
+
+    public func mettreARevoquer(_ jeton: String) throws {
+        let attente = try lire(.aRevoquer)?.split(separator: "\n").map(String.init) ?? []
+        guard !attente.contains(jeton) else { return }
+        try ecrire((attente + [jeton]).joined(separator: "\n"), .aRevoquer)
+    }
+
+    func oublierRevoque(_ jeton: String) throws {
+        let reste = aRevoquer.filter { $0 != jeton }
+        try ecrire(reste.isEmpty ? nil : reste.joined(separator: "\n"), .aRevoquer)
+    }
+}
+
 public enum Methode: String, Sendable { case post = "POST", patch = "PATCH", put = "PUT" }
 
 public struct Lu<T: Sendable>: Sendable {
@@ -52,6 +70,7 @@ public enum ErreurSurvol: Error, Equatable {
 /// Corps vide : `{}`.
 public struct Vide: Codable, Sendable { public init() {} }
 
+#if DEBUG
 /// Coffre en mémoire : mode `-essai` et tests. Jamais en version livrée.
 public final class CoffreMemoire: Coffre, @unchecked Sendable {
     private let verrou = NSLock()
@@ -69,3 +88,4 @@ public final class CoffreMemoire: Coffre, @unchecked Sendable {
         valeurs[e] = jeton
     }
 }
+#endif
