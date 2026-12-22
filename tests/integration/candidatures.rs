@@ -461,7 +461,7 @@ async fn bob_ne_voit_ni_ne_touche_rien_d_alice() {
     assert_eq!(ids, vec![id_bob]);
     for (methode, corps) in [
         (Method::GET, None),
-        (Method::PATCH, Some(json!({ "etape": "reponse" }))),
+        (Method::PATCH, Some(json!({ "stage": "answered" }))),
         (Method::DELETE, None),
     ] {
         let (status, _) = app
@@ -639,41 +639,48 @@ async fn l_api_cree_lit_modifie_et_efface() {
     let (status, cree) = api(
         Method::POST,
         "/api/v1/candidatures".into(),
-        Some(json!({ "organisme": "Acme", "etape": "envoyee", "envoye_le": il_y_a(11) })),
+        Some(json!({ "organization": "Acme", "stage": "sent", "sent_on": il_y_a(11) })),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{cree}");
     assert_eq!(
-        (cree["etape"].as_str(), cree["a_relancer"].as_bool()),
-        (Some("envoyee"), Some(true))
+        (cree["stage"].as_str(), cree["needs_follow_up"].as_bool()),
+        (Some("sent"), Some(true))
     );
-    assert_eq!(cree["jours_sans_reponse"], 11);
+    assert_eq!(cree["days_without_answer"], 11);
+    assert_eq!(cree["organization"], "Acme");
+    // Clés et étapes en anglais : plus rien de français dans la réponse.
+    for ancienne in ["organisme", "etape", "a_relancer", "envoye_le"] {
+        assert!(cree.get(ancienne).is_none(), "{ancienne}");
+    }
     let id = cree["id"].as_i64().unwrap();
 
     // Un changement partiel : l'étape suit le glisser de l'app, la date vient d'elle.
     let (status, moins) = api(
         Method::PATCH,
         format!("/api/v1/candidatures/{id}"),
-        Some(json!({ "etape": "reponse", "note": "refus poli" })),
+        Some(json!({ "stage": "answered", "note": "refus poli" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{moins}");
     assert_eq!(
         (
-            moins["etape"].as_str(),
+            moins["stage"].as_str(),
             moins["note"].as_str(),
-            moins["a_relancer"].as_bool()
+            moins["needs_follow_up"].as_bool()
         ),
-        (Some("reponse"), Some("refus poli"), Some(false))
+        (Some("answered"), Some("refus poli"), Some(false))
     );
-    assert_eq!(moins["reponse_le"], il_y_a(0));
-    assert_eq!(moins["organisme"], "Acme");
+    assert_eq!(moins["answered_on"], il_y_a(0));
+    assert_eq!(moins["organization"], "Acme");
 
     // Les refus sont du JSON en français, avec le même contrôle que le site.
     for corps in [
-        json!({ "organisme": "" }),
-        json!({ "lien": "javascript:x" }),
-        json!({ "etape": "perdue" }),
+        json!({ "organization": "" }),
+        json!({ "link": "javascript:x" }),
+        json!({ "stage": "perdue" }),
+        // Les anciens noms français ne sont plus des étapes.
+        json!({ "stage": "envoyee" }),
     ] {
         let (status, erreur) = api(
             Method::PATCH,
