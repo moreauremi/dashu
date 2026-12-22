@@ -81,6 +81,13 @@ struct BlocsMarkdownTests {
         #expect(blocs[5].1 == "fait")
         #expect(blocs.last?.1 == "vlan 30\n name x")
     }
+    /// Une adresse nue se touche aussi ; dans du code, elle reste du texte.
+    @Test func lesAdressesNuesSontDesLiens() throws {
+        let texte = try #require(BlocNote.lire("Voir https://exemple.fr/a, [ici](https://b.fr) et `https://code.fr`.").first).texte
+        let liens = texte.runs.filter { $0.link != nil }
+        #expect(liens.map { String(texte[$0.range].characters) } == ["https://exemple.fr/a", "ici"])
+        #expect(liens.allSatisfy { $0.swiftUI.underlineStyle == .single })
+    }
 
     @Test func tableau() {
         let lignes = BlocNote.lire("| A | B |\n|---|---|\n| 1 | 2 |\n").map(\.genre)

@@ -1,5 +1,6 @@
 import Foundation
 import SurvolKit
+import SwiftUI
 
 /// Une note découpée en blocs pour la lecture native. Le Markdown est lu par le système
 /// (`AttributedString`) : aucun HTML n'est interprété, et seules les images du compte se chargent (exigence 12).
@@ -57,7 +58,10 @@ struct BlocNote: Identifiable, Equatable, Sendable {
                     ajouter(.image(String(lu[morceau.range].characters), ImageDeNote(adresse.absoluteString)))
                     continue
                 }
-                texte.append(lu[morceau.range])
+                var bout = AttributedString(lu[morceau.range])
+                // Le système reconnaît aussi les adresses nues. Souligné : la couleur seule ne se voit pas de tous.
+                if morceau.link != nil { bout.swiftUI.underlineStyle = .single }
+                texte.append(bout)
             }
             texte.presentationIntent = nil
 
