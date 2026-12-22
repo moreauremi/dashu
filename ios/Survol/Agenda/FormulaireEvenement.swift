@@ -72,7 +72,7 @@ struct FormulaireEvenement: View {
                 if envoi {
                     ProgressView().accessibilityLabel("Enregistrement en cours")
                 } else {
-                    Button(evenement == nil ? "Ajouter" : "Enregistrer", action: enregistrer).disabled(!pret)
+                    Button(evenement == nil ? "Ajouter" : "Enregistrer", action: enregistrer).buttonStyle(.plein).disabled(!pret)
                 }
             }
         }

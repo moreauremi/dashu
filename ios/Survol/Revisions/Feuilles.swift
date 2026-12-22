@@ -120,7 +120,7 @@ private struct FeuilleDeSaisie<Champs: View>: View {
                     if envoi {
                         ProgressView().accessibilityLabel("Enregistrement en cours")
                     } else {
-                        Button("Enregistrer", action: envoyer).disabled(!pret)
+                        Button("Enregistrer", action: envoyer).buttonStyle(.plein).disabled(!pret)
                     }
                 }
             }

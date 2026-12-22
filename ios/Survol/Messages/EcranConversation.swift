@@ -188,7 +188,7 @@ struct EcranConversation: View {
                 } description: {
                     Text(erreur.phrase)
                 } actions: {
-                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
                 }
             } else {
                 AttenteDiscrete()

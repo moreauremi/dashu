@@ -26,9 +26,9 @@ struct CouleurEspace: ShapeStyle {
         }
     }
 
-    /// L'onglet choisi, dans la barre du bas : la couleur du texte, lisible sur les deux fonds. Dynamique, car le verre de
-    /// la barre passe du clair au sombre selon ce qui défile dessous. `nil` : couleur inconnue, la barre garde l'accent.
-    static func barre(_ cle: String?) -> Color? {
+    /// L'accent de l'app dans cet espace (`teinteDeLEspace`) : la couleur du texte, lisible sur les deux fonds. Dynamique,
+    /// car le verre passe du clair au sombre selon ce qui défile dessous. `nil` : couleur inconnue, l'app garde son bleu.
+    static func accent(_ cle: String?) -> Color? {
         guard let cle, let (_, clair, fonce) = palette[cle] else { return nil }
         return Color(uiColor: UIColor { UIColor(Color(hexa: $0.userInterfaceStyle == .dark ? fonce : clair)) })
     }

@@ -16,6 +16,7 @@ struct EcranCandidatures: View {
     @State private var enVue = true
     @Namespace private var espaceDeNoms
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -104,7 +105,7 @@ struct EcranCandidatures: View {
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     if !espaces.lectureSeule, let suivante = candidature.stage.suivante {
                         Button(suivante.titre, systemImage: suivante.symbole) { modele.changerEtape(candidature.id, vers: suivante) }
-                            .tint(.accentColor)
+                            .tint(teinte)
                     }
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -173,7 +174,7 @@ struct EcranCandidatures: View {
             } description: {
                 Text(erreur.phraseDEcran)
             } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
         case .pret:
             if modele.candidatures.isEmpty {

@@ -130,7 +130,7 @@ private struct FeuilleAnnonce: View {
                 } label: {
                     Text("J’ai compris").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.plein)
                 .controlSize(.large)
                 .padding()
             }

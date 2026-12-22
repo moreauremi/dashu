@@ -13,6 +13,7 @@ struct EcranMinuteur: View {
     @State private var arreter = false
     @ScaledMetric(relativeTo: .largeTitle) private var corps: CGFloat = 72
     @Environment(\.accessibilityReduceMotion) private var calme
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -96,7 +97,7 @@ struct EcranMinuteur: View {
                 } label: {
                     Text("Démarrer").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.plein)
                 .disabled(espaces.lectureSeule)
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
@@ -152,7 +153,7 @@ struct EcranMinuteur: View {
             Circle().stroke(Jeton.separateur, lineWidth: 10)
             Circle()
                 .trim(from: 0, to: vue.anneau)
-                .stroke(vue.phase == .pause ? Jeton.succes : Color.accentColor, style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                .stroke(vue.phase == .pause ? Jeton.succes : teinte, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(calme ? nil : .linear(duration: 1), value: vue.anneau)
             Text(vue.texte)
@@ -199,7 +200,7 @@ struct EcranMinuteur: View {
             Text(titre).font(.headline).frame(maxWidth: .infinity, minHeight: 40)
         }
         .disabled(espaces.lectureSeule)
-        if principal { bouton.buttonStyle(.glassProminent) } else { bouton.buttonStyle(.glass) }
+        if principal { bouton.buttonStyle(.plein) } else { bouton.buttonStyle(.glass) }
     }
 
     private func echec(_ erreur: ErreurSurvol) -> some View {
@@ -208,7 +209,7 @@ struct EcranMinuteur: View {
         } description: {
             Text(erreur.phraseDEcran)
         } actions: {
-            Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+            Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
         }
     }
 }

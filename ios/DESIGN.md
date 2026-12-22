@@ -11,7 +11,7 @@ Images : `ios/design/ecrans/` (6 écrans × clair et sombre, 804×1748 = 402×87
 ## 1. Cinq principes
 
 1. **Le système décide, nous nommons.** Pas de rayon, de flou, de hauteur de barre ni de marge écrits en dur quand un composant les porte. Les chiffres de ce dossier ne servent qu'où le système ne décide pas (§4).
-2. **L'accent est la seule couleur d'action.** Les couleurs vives vont aux espaces (Perso teal, École orange, Entreprise violet), jamais aux boutons.
+2. **L'accent est la seule couleur d'action, et c'est celui de l'espace où l'on est** (Rémi, 22 décembre 2026) : `Commun/Teinte.swift`, posé une fois dans `RacineView`, avec les variantes lisibles des six couleurs. Le bleu ci-dessous (§ 6.1) sert à la connexion et quand la couleur est inconnue. Rouge : supprimer, seulement. Les couleurs vives restent aux espaces.
 3. **Le contenu n'est jamais en verre** : le verre est pour les barres, boutons flottants, feuilles et le segmenté. Les cartes sont opaques.
 4. **Un geste du système vaut mieux qu'un geste à nous** : retour par le bord gauche, tirer pour actualiser, glisser une ligne, feuille qui se ferme en descendant. On ne les intercepte pas.
 5. **Ce qui échoue se voit et se répare** : hors-ligne, erreur, suppression se disent en français simple et proposent une action (§5).

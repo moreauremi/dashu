@@ -9,6 +9,7 @@ struct EcranNotes: View {
     @State private var nouvelle = false
     @State private var titre = ""
     @State private var cherche = false
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -123,7 +124,7 @@ struct EcranNotes: View {
                                 Button(note.pinned ? "Désépingler" : "Épingler", systemImage: note.pinned ? "pin.slash" : "pin") {
                                     Task { await modele.epingler(note) }
                                 }
-                                .tint(.accentColor)
+                                .tint(teinte)
                             }
                         }
                 }

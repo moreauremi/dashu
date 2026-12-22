@@ -167,7 +167,7 @@ struct RecherchePartout: ViewModifier {
             } description: {
                 Text(erreur.phrase)
             } actions: {
-                Button("Réessayer", action: rechercher).buttonStyle(.glassProminent)
+                Button("Réessayer", action: rechercher).buttonStyle(.plein)
             }
         } else {
             ContentUnavailableView.search(text: modele.texte)

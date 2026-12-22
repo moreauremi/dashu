@@ -37,7 +37,7 @@ struct FeuilleReglage<Champs: View>: View {
                     if envoi {
                         ProgressView().accessibilityLabel("Enregistrement en cours")
                     } else {
-                        Button("Enregistrer") { Task { await envoyer() } }.disabled(!pret)
+                        Button("Enregistrer") { Task { await envoyer() } }.buttonStyle(.plein).disabled(!pret)
                     }
                 }
             }

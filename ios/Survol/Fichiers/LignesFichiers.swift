@@ -114,6 +114,7 @@ struct ApercuFichier<Ligne: View>: View {
 /// Le stockage, discret : une barre fine et une ligne de texte. Elle ne devient rouge qu'à 90 %.
 struct JaugeStockage: View {
     let stockage: Stockage
+    @Environment(\.teinte) private var teinte
 
     private var texte: String {
         "\(EnvoisEnCours.octets(stockage.used)) utilisés sur \(EnvoisEnCours.octets(stockage.cap))"
@@ -122,7 +123,7 @@ struct JaugeStockage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ProgressView(value: Double(min(stockage.used, stockage.cap)), total: Double(max(stockage.cap, 1)))
-                .tint(stockage.presquePlein ? Jeton.danger : Color.accentColor)
+                .tint(stockage.presquePlein ? Jeton.danger : teinte)
             Text(texte)
                 .font(.footnote)
                 .foregroundStyle(Jeton.texte2)

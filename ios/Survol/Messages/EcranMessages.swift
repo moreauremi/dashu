@@ -152,7 +152,7 @@ struct EcranMessages: View {
             } description: {
                 Text(erreur.phraseDEcran)
             } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
         } else if !modele.charge, modele.liste.isEmpty {
             ContentUnavailableView(
@@ -358,7 +358,7 @@ private struct FeuilleNouvelleConversation: View {
                     if envoi {
                         ProgressView().accessibilityLabel("Ouverture en cours")
                     } else {
-                        Button(choisis.count > 1 ? "Créer" : "Écrire", action: commencer).disabled(!pret)
+                        Button(choisis.count > 1 ? "Créer" : "Écrire", action: commencer).buttonStyle(.plein).disabled(!pret)
                     }
                 }
             }

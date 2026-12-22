@@ -49,6 +49,7 @@ struct FormulaireCandidature: View {
                         ProgressView().accessibilityLabel("Enregistrement en cours")
                     } else {
                         Button(candidature == nil ? "Ajouter" : "Enregistrer", action: enregistrer)
+                            .buttonStyle(.plein)
                             .disabled(!saisie.valable || saisie == avant)
                     }
                 }

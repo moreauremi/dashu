@@ -39,6 +39,7 @@ struct VueDossier: View {
     @State private var appareil = false
     @State private var nouveauDossier = false
     @State private var corbeille = false
+    @Environment(\.teinte) private var teinte
     @State private var aRenommer: Cible?
     @State private var aDeplacer: Cible?
     @State private var saisie = ""
@@ -189,7 +190,7 @@ struct VueDossier: View {
                 ApercuFichier { LigneFichier(fichier: fichier, chemin: chemin, vignettes: modele.vignettes) }
             }
             .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                Button("Partager", systemImage: "square.and.arrow.up") { modele.partager(fichier) }.tint(.accentColor)
+                Button("Partager", systemImage: "square.and.arrow.up") { modele.partager(fichier) }.tint(teinte)
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if ecriture { Button("Supprimer", systemImage: "trash", role: .destructive) { supprimer(.fichier(fichier)) } }
@@ -341,7 +342,7 @@ struct VueDossier: View {
             } description: {
                 Text(erreur.phrase)
             } actions: {
-                Button("Réessayer") { Task { await modele.chargerTout(lieu) } }.buttonStyle(.glassProminent)
+                Button("Réessayer") { Task { await modele.chargerTout(lieu) } }.buttonStyle(.plein)
             }
         } else if modele.chargement(de: lieu) == .pret, contenu.dossiers.isEmpty, contenu.fichiers.isEmpty {
             ContentUnavailableView {
@@ -349,7 +350,7 @@ struct VueDossier: View {
             } description: {
                 Text(ecriture ? "Envoie une photo ou un fichier, ou crée un dossier." : "Il n’y a rien ici.")
             } actions: {
-                if ecriture { Button("Envoyer des fichiers") { importer = true }.buttonStyle(.glassProminent) }
+                if ecriture { Button("Envoyer des fichiers") { importer = true }.buttonStyle(.plein) }
             }
         }
     }

@@ -195,7 +195,7 @@ struct EcranCorbeille: View {
                 } description: {
                     Text(erreur.phrase)
                 } actions: {
-                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+                    Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
                 }
             } else {
                 AttenteDiscrete()
@@ -218,6 +218,7 @@ private struct LigneCorbeille: View {
     let restaurer: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
+    @Environment(\.teinte) private var teinte
 
     /// En très grand texte, le bouton passe sous le nom.
     private var rangement: AnyLayout {
@@ -247,7 +248,7 @@ private struct LigneCorbeille: View {
         .listRowBackground(Jeton.carte)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if let restaurer {
-                Button("Restaurer", systemImage: "arrow.uturn.backward", action: restaurer).tint(.accentColor)
+                Button("Restaurer", systemImage: "arrow.uturn.backward", action: restaurer).tint(teinte)
             }
         }
     }

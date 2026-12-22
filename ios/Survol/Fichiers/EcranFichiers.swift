@@ -10,6 +10,7 @@ struct EcranFichiers: View {
     @State private var modele: ModeleFichiers
     @State private var choisi: String?
     @Namespace private var espaceDeNoms
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -65,7 +66,7 @@ struct EcranFichiers: View {
                     .listRowInsets(.vertical, 0)
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("Ouvre les fichiers de cet espace")
-                    .listRowBackground(choisi == espace.slug ? Color.accentColor.opacity(0.15) : Jeton.carte)
+                    .listRowBackground(choisi == espace.slug ? teinte.opacity(0.15) : Jeton.carte)
                 }
             } header: {
                 EnTete(titre: "Espaces")

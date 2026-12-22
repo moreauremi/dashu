@@ -189,7 +189,7 @@ struct LigneMessage: View {
                         .foregroundStyle(Jeton.texte)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(posee ? AnyShapeStyle(Color.accentColor.opacity(0.22)) : AnyShapeStyle(Jeton.carte), in: .capsule)
+                        .background(posee ? AnyShapeStyle(TintShapeStyle().opacity(0.22)) : AnyShapeStyle(Jeton.carte), in: .capsule)
                         .overlay { Capsule().strokeBorder(posee ? AnyShapeStyle(.tint) : AnyShapeStyle(Jeton.separateur)) }
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(.rect)
@@ -250,7 +250,7 @@ struct Bulle: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
-        .background { if mien { forme.fill(Color.accentColor.opacity(0.18)) } else { forme.fill(Jeton.carte) } }
+        .background { if mien { forme.fill(TintShapeStyle().opacity(0.18)) } else { forme.fill(Jeton.carte) } }
         .contentShape(.contextMenuPreview, forme)
     }
 

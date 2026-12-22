@@ -109,7 +109,7 @@ struct EcranPaquet: View {
             } description: {
                 Text(echec.phrase)
             } actions: {
-                Button("Réessayer") { Task { await charger() } }.buttonStyle(.glassProminent)
+                Button("Réessayer") { Task { await charger() } }.buttonStyle(.plein)
             }
         } else if fiches?.isEmpty == true {
             ContentUnavailableView(

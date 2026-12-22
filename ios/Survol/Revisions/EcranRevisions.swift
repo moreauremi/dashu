@@ -93,7 +93,7 @@ struct EcranRevisions: View {
                 Button { enSeance = true } label: {
                     Text("Commencer").fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
                 }
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.plein)
                 .disabled(!modele.peutReviser)
             }
             if espaces.lectureSeule {
@@ -113,7 +113,7 @@ struct EcranRevisions: View {
             } description: {
                 Text(erreur.phraseDEcran)
             } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
         } else if modele.chargement == .premier {
             AttenteDiscrete()

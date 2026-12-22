@@ -65,7 +65,7 @@ struct FeuilleSignalement: View {
                     if envoi {
                         ProgressView().accessibilityLabel("Envoi en cours")
                     } else {
-                        Button("Envoyer", action: envoyer).disabled(!formulaire.pret)
+                        Button("Envoyer", action: envoyer).buttonStyle(.plein).disabled(!formulaire.pret)
                     }
                 }
             }

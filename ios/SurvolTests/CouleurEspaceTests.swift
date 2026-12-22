@@ -4,24 +4,26 @@ import UIKit
 
 @testable import Survol
 
-/// La couleur de l'onglet choisi : celle de l'espace, lisible en clair comme en sombre.
+/// L'accent de l'app dans un espace : sa couleur, lisible en clair comme en sombre.
 @MainActor
 struct CouleurEspaceTests {
     @Test(arguments: EcranCouleur.choix.map(\.cle))
-    func lOngletChoisiSeLit(_ cle: String) throws {
-        let couleur = UIColor(try #require(CouleurEspace.barre(cle)))
+    func lAccentSeLit(_ cle: String) throws {
+        let couleur = UIColor(try #require(CouleurEspace.accent(cle)))
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
-            for fond in ["fond", "carte"] {
+            for fond in ["fond", "carte", "feuille", "carteFeuille"] {
                 let derriere = try #require(UIColor(named: fond)).resolvedColor(with: traits)
                 #expect(contraste(couleur.resolvedColor(with: traits), derriere) >= 4.5, "\(cle) sur \(fond)")
             }
+            let texte = try #require(UIColor(named: "accentTexte")).resolvedColor(with: traits)
+            #expect(contraste(texte, couleur.resolvedColor(with: traits)) >= 4.5, "le texte d'un bouton plein, \(cle)")
         }
     }
 
-    @Test func sansCouleurConnueLaBarreGardeLAccent() {
-        #expect(CouleurEspace.barre(nil) == nil)
-        #expect(CouleurEspace.barre("inconnue") == nil)
+    @Test func sansCouleurConnueLAppGardeSonBleu() {
+        #expect(CouleurEspace.accent(nil) == nil)
+        #expect(CouleurEspace.accent("inconnue") == nil)
     }
 
     /// Le rapport de contraste de WCAG.

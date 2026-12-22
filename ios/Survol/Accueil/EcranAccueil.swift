@@ -96,7 +96,7 @@ struct EcranAccueil: View {
                 } description: {
                     Text(echec.phrase)
                 } actions: {
-                    Button("Réessayer") { recharger() }.buttonStyle(.glassProminent)
+                    Button("Réessayer") { recharger() }.buttonStyle(.plein)
                 }
             }
         }

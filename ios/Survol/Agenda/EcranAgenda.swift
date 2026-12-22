@@ -11,6 +11,7 @@ struct EcranAgenda: View {
     @State private var feuille: Feuille?
     @Namespace private var espaceDeNoms
     @Environment(\.horizontalSizeClass) private var largeur
+    @Environment(\.teinte) private var teinte
 
     enum Feuille: Identifiable {
         case nouveau, detail(Evenement)
@@ -108,7 +109,7 @@ struct EcranAgenda: View {
                 .font(.body.weight(.semibold))
                 .buttonStyle(.glass)
                 .controlSize(.large)
-                .tint(.accentColor)
+                .tint(teinte)
                 Spacer()
                 if !espaces.lectureSeule {
                     BoutonPlus(titre: "Nouvel événement") { feuille = .nouveau }

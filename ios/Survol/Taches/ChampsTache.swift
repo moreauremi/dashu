@@ -45,6 +45,7 @@ struct SectionEcheance: View {
 /// Les jours les plus choisis, en un toucher. L'heure déjà mise reste.
 private struct JoursProposes: View {
     @Binding var echeance: Echeance
+    @Environment(\.teinte) private var teinte
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -54,7 +55,7 @@ private struct JoursProposes: View {
                     Button(propose.nom) { withAnimation { echeance.jour = propose.jour } }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
-                        .tint(choisi ? Color.accentColor : Jeton.texte2)
+                        .tint(choisi ? teinte : Jeton.texte2)
                         .frame(minHeight: 44)
                         .accessibilityAddTraits(choisi ? .isSelected : [])
                 }

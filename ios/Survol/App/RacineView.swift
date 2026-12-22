@@ -30,16 +30,12 @@ struct RacineView: View {
             ForEach(places, id: \.id) { place in
                 let onglet = place.onglet
                 Tab(onglet.titre, systemImage: onglet.symbole, value: onglet) {
-                    // La couleur de l'espace ne teinte que la barre : l'accent reste la couleur d'action.
                     contenu(de: onglet)
-                        .tint(.accentColor)
                         .environment(\.retouches, retouches[onglet] ?? 0)
                 }
                 .badge(nonLus(onglet))
             }
         }
-        // Fondu de la seule teinte : les onglets ne se recréent pas et gardent leur place.
-        .animation(.smooth) { $0.tint(CouleurEspace.barre(espaces.choisi?.color) ?? .accentColor) }
         // L'agenda garde sa rangée « Aujourd'hui, + » : la barre n'y bouge pas (DESIGN.md § 2.1).
         .tabBarMinimizeBehavior(barre.selection == .agenda ? .never : .onScrollDown)
         .preferredColorScheme(reglages.apparence.schema)
@@ -59,6 +55,8 @@ struct RacineView: View {
         .task { if !ModeEssai.actif { await Autorisation.demanderAuDebut() } }
         // Un réglage changé ici ou ailleurs, un module coupé : la liste et la sélection changent d'un seul geste.
         .onChange(of: reglages.clesDeLaBarre) { _, cles in barre.remplacer(cles: ModeEssai.barre ?? cles) }
+        // En dernier : les feuilles posées au-dessus en héritent aussi.
+        .teinteDeLEspace(espaces.choisi?.color)
     }
 
     private var places: [(id: Int, onglet: Onglet)] {

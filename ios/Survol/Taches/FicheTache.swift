@@ -84,7 +84,7 @@ struct FicheTache: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if champ != nil {
-                ToolbarItem(placement: .confirmationAction) { Button("OK") { champ = nil } }
+                ToolbarItem(placement: .confirmationAction) { Button("OK") { champ = nil }.buttonStyle(.plein) }
             }
         }
         .onChange(of: champ) { avant, _ in

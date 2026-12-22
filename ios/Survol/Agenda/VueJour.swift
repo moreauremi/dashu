@@ -134,7 +134,7 @@ private struct PageDuJour: View {
                 Text(erreur.phrase)
             } actions: {
                 Button("Réessayer") { Task { await modele.charger(jour.premierDuMois) } }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.plein)
             }
         case .enCours, .pret:
             if tailleDuTexte.isAccessibilitySize {

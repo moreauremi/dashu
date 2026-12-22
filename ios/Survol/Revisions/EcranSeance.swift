@@ -94,14 +94,14 @@ struct EcranSeance: View {
                 VStack(spacing: 12) { choix }
             }
         } else {
-            Button { retourner() } label: { libelle("Voir la réponse") }.buttonStyle(.glassProminent)
+            Button { retourner() } label: { libelle("Voir la réponse") }.buttonStyle(.plein)
         }
     }
 
     @ViewBuilder
     private var choix: some View {
         Button { repondre(sait: false, depuis: .zero) } label: { libelle("À revoir") }.buttonStyle(.glass)
-        Button { repondre(sait: true, depuis: .zero) } label: { libelle("Je savais") }.buttonStyle(.glassProminent)
+        Button { repondre(sait: true, depuis: .zero) } label: { libelle("Je savais") }.buttonStyle(.plein)
     }
 
     private func libelle(_ texte: String) -> some View {
@@ -120,7 +120,7 @@ struct EcranSeance: View {
             // Les fiches ratées, et la suite au-delà de cinquante, viennent du serveur ; le bouton a déjà sa place.
             if !modele.aFaire.isEmpty || (recherche && seance.aRevoir > 0) {
                 Button("Continuer") { withAnimation(.smooth) { seance = SeanceFiches(fiches: modele.aFaire) } }
-                    .buttonStyle(.glassProminent)
+                    .buttonStyle(.plein)
                     .disabled(modele.aFaire.isEmpty)
             }
             Button("Terminer") { fermer() }.buttonStyle(.glass)

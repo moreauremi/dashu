@@ -57,6 +57,7 @@ struct FeuilleNouvelleTache: View {
                     Button("Ajouter") {
                         if ajouter() { fermer() }
                     }
+                    .buttonStyle(.plein)
                     .disabled(!pret)
                 }
             }

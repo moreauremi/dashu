@@ -87,7 +87,7 @@ struct EcranNote: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             if note.ecriture {
-                Button("OK") { Task { await note.terminer() } }.buttonStyle(.glassProminent)
+                Button("OK") { Task { await note.terminer() } }.buttonStyle(.plein)
             } else if note.attend {
                 ProgressView().accessibilityLabel("L’éditeur s’ouvre")
             } else {

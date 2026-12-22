@@ -16,6 +16,7 @@ struct EcranTaches: View {
     @Namespace private var espaceDeNoms
     @Environment(\.dynamicTypeSize) private var tailleDuTexte
     @Environment(\.horizontalSizeClass) private var largeur
+    @Environment(\.teinte) private var teinte
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -111,7 +112,7 @@ struct EcranTaches: View {
             .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
             .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }
             // Sur un écran étroit, le fond du système : lui seul répond dès que le doigt se pose.
-            .listRowBackground(largeur == .regular && ouverte == tache.id ? Color.accentColor.opacity(0.15) : nil)
+            .listRowBackground(largeur == .regular && ouverte == tache.id ? teinte.opacity(0.15) : nil)
             .contextMenu {
                 MenuTache(tache: tache, modele: modele, lectureSeule: espaces.lectureSeule) {
                     ouverte = tache.id
@@ -126,7 +127,7 @@ struct EcranTaches: View {
                 if !espaces.lectureSeule {
                     let suivant = tache.status.suivant
                     Button(suivant.titre, systemImage: suivant.symbole) { modele.deplacer(tache.id, vers: suivant) }
-                        .tint(.accentColor)
+                        .tint(teinte)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -210,7 +211,7 @@ struct EcranTaches: View {
             } description: {
                 Text(erreur.phrase)
             } actions: {
-                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.glassProminent)
+                Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
         } else if modele.chargement == .pret, modele.colonne(colonne).isEmpty {
             switch colonne {
