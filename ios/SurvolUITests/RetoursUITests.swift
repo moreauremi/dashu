@@ -64,11 +64,31 @@ final class RetoursUITests: XCTestCase {
         web.buttons["Ouvrir le lien"].tap()
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "window.open ne mène pas à Safari")
         app.activate()
+        // Au retour, l'app est encore un instant sous son logo, qui prendrait le toucher.
+        Thread.sleep(forTimeInterval: 2)
 
         web.links["Lien vers une note"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Compte rendu'")).firstMatch.waitForExistence(timeout: 10))
         app.boutonDuHaut().tap()
         XCTAssertTrue(app.navigationBars["Notes"].waitForExistence(timeout: 5))
+    }
+
+    /// Dix fois de suite : le clavier est là, et le titre à sa place. Le défaut d'avant ne se voyait qu'une fois sur quatre.
+    func testDixOuvertures() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Notes", "ecran-notes")
+        for fois in 1...10 {
+            app.cells.containing(NSPredicate(format: "label BEGINSWITH 'Cours réseau'")).firstMatch.tap()
+            XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+            app.buttons["Modifier"].tap()
+            XCTAssertTrue(app.buttons["OK"].waitForExistence(timeout: 20))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "pas de clavier, ouverture \(fois)")
+            Thread.sleep(forTimeInterval: 1)
+            verifierLeHaut(app, false, "ouverture \(fois)")
+            app.buttons["OK"].tap()
+            XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+            app.boutonDuHaut().tap()
+        }
     }
 
     private func verifierLeHaut(_ app: XCUIApplication, _ bandeau: Bool, _ quand: String) {
