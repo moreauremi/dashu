@@ -1,0 +1,330 @@
+// L'éditeur ouvert par l'app iPhone (/app/notes/{id}, frontend/editor/pont.js) avec un faux pont, contre le vrai dashu :
+// deux iPhone qui écrivent ensemble, coupures (canal coupé, canal muet, tout le monde parti plus d'une minute), note
+// supprimée ou retirée du partage, commandes de format, texte hostile. Dure environ 3 minutes (la minute de grâce de
+// src/notes/live.rs est attendue pour de vrai).
+//
+//   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/editeur-app.mjs <binaire dashu> [port]
+import assert from "node:assert/strict";
+import http from "node:http";
+import net from "node:net";
+import { demarrer } from "./serveur.mjs";
+import { sql } from "./graines.mjs";
+
+const [bin, port = "3987"] = process.argv.slice(2);
+const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
+// Hors de la CI : un serveur devant dashu, le temps que la route existe.
+const cible = process.env.FACADE ? (await (await import(process.env.FACADE)).facade(Number(port))).address().port : Number(port);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const erreurs = [];
+
+/** Le réseau d'un iPhone : `ok`, `coupe` (tout tombe), `muet` (rien ne passe, rien ne le dit). */
+async function reseau() {
+  const paires = new Set();
+  const etat = { mode: "ok" };
+  const srv = net.createServer((a) => {
+    if (etat.mode === "coupe") return a.destroy();
+    const b = net.connect(cible, "127.0.0.1");
+    const paire = { a, b, muet: etat.mode === "muet" };
+    paires.add(paire);
+    const relier = (x, y) => {
+      x.on("data", (d) => paire.muet || y.write(d));
+      x.on("error", () => {});
+      x.on("close", () => (paires.delete(paire), y.destroy()));
+    };
+    relier(a, b);
+    relier(b, a);
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  return {
+    base: `http://127.0.0.1:${srv.address().port}`,
+    passer(mode) {
+      etat.mode = mode;
+      for (const p of paires) {
+        if (mode === "coupe") p.a.destroy();
+        if (mode === "muet") p.muet = true; // celles-ci le restent : un tunnel ne rend pas les connexions
+      }
+    },
+    arreter: () => srv.close(),
+  };
+}
+
+/** Un iPhone : son réseau, sa page, les messages reçus par l'app. */
+async function iphone(id, { mode = "ok", attendre = true } = {}) {
+  const r = await reseau();
+  const ctx = await s.nav.newContext({ viewport: { width: 390, height: 700 }, storageState: s.etat, hasTouch: true, isMobile: true });
+  await ctx.addInitScript(() => {
+    window.__recu = [];
+    window.webkit = { messageHandlers: { survol: { postMessage: (m) => window.__recu.push(structuredClone(m)) } } };
+    window.__ouverts = [];
+    window.open = (u) => void window.__ouverts.push(String(u));
+  });
+  const page = await ctx.newPage();
+  page.on("pageerror", (e) => erreurs.push(String(e)));
+  if (mode !== "ok") await ctx.routeWebSocket(/\/live$/, (ws) => ws.close());
+  const reponse = await page.goto(`${r.base}/app/notes/${id}`);
+  const t = {
+    r, ctx, page, reponse,
+    recu: (type) => page.evaluate((x) => window.__recu.filter((m) => m.type === x), type),
+    dernier: async (type) => (await t.recu(type)).at(-1),
+    attendre: (type, champs = {}, timeout = 10000) =>
+      page.waitForFunction(([x, c]) => { const m = window.__recu.filter((v) => v.type === x).at(-1); return m && Object.entries(c).every(([k, v]) => m[k] === v); }, [type, champs], { timeout }),
+    commande: (nom, ...args) => page.evaluate(([n, a]) => window.survolEditeur[n](...a), [nom, args]),
+    texte: () => page.locator(".ProseMirror").innerText(),
+    voit: (mot, timeout = 10000) => page.waitForFunction((m) => document.querySelector(".ProseMirror")?.innerText.includes(m), mot, { timeout }),
+    brouillon: (mot) => page.waitForFunction((m) => window.__recu.filter((v) => v.type === "brouillon").at(-1)?.md.includes(m), mot, { timeout: 5000 }),
+    /** Écrit à la fin du n-ième bloc. */
+    async ecrire(bloc, mots) {
+      await page.evaluate((n) => {
+        const v = document.querySelector("#editor").pmView;
+        let pos = -1;
+        for (let i = 0; i <= n; i++) pos += v.state.doc.child(i).nodeSize;
+        v.focus();
+        v.dispatch(v.state.tr.setSelection(v.state.selection.constructor.near(v.state.doc.resolve(pos), -1)));
+      }, bloc);
+      await page.keyboard.type(mots, { delay: 15 });
+    },
+    fermer: async () => (await ctx.close(), r.arreter()),
+  };
+  if (attendre) await t.attendre("pret");
+  return t;
+}
+const note = (title, body_md) => s.api("POST", "/notes", { title, body_md, space: "perso" }).then((n) => n.id);
+const enBase = (id) => s.api("GET", `/notes/${id}`);
+async function jusqua(id, test, quoi) {
+  for (let i = 0; i < 60; i++) {
+    if (test(await enBase(id))) return;
+    await pause(250);
+  }
+  assert.fail(`${quoi} : ${JSON.stringify(await enBase(id))}`);
+}
+
+try {
+  // ---- La page : vide, stricte, en lecture tant que l'app n'a pas demandé à écrire
+  let id = await note("Réseaux", "Premier paragraphe.\n\nSecond paragraphe.");
+  const a = await iphone(id);
+  const html = await a.reponse.text();
+  assert.ok(!html.includes("Premier paragraphe") && !html.includes("Réseaux"), "la page ne contient pas la note");
+  assert.doesNotMatch(html, /htmx|app\.js|csrf/i);
+  const csp = a.reponse.headers()["content-security-policy"];
+  assert.match(csp, /img-src 'self' data:;/);
+  assert.match(csp, /form-action 'self';/);
+  assert.equal(a.reponse.headers()["cache-control"], "no-store");
+  assert.deepEqual(await a.recu("pret"), [{ type: "pret", version: 1, schema: 1 }]);
+  assert.deepEqual(await a.dernier("etat"), { type: "etat", valeur: "enregistre", fige: false });
+  const editable = (t) => t.page.locator(".ProseMirror").getAttribute("contenteditable");
+  assert.equal(await editable(a), "false");
+  assert.equal(await a.commande("format", "h1"), false, "aucune commande en lecture");
+  assert.equal(await a.page.evaluate(() => document.activeElement === document.body), true, "le clavier ne s'ouvre pas tout seul");
+  assert.equal(await a.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+  // ---- Deux personnes en même temps
+  const b = await iphone(id);
+  await a.attendre("pairs");
+  assert.deepEqual(Object.keys((await a.dernier("pairs")).liste[0]).sort(), ["couleur", "initiales", "nom"]);
+  assert.equal(await a.commande("ecrire"), true);
+  assert.equal(await b.commande("ecrire"), true);
+  await Promise.all([a.ecrire(0, " alpha un deux trois"), b.ecrire(1, " bravo quatre cinq six")]);
+  await Promise.all([a.voit("bravo quatre cinq six"), b.voit("alpha un deux trois")]);
+  await b.page.waitForSelector(".live-caret");
+  assert.equal(await a.texte(), await b.texte());
+  assert.ok((await a.recu("brouillon")).every((m) => typeof m.md === "string" && Number.isInteger(m.revision)));
+  await a.attendre("etat", { valeur: "enregistre" });
+  await jusqua(id, (n) => n.body_md.includes("alpha un deux trois") && n.body_md.includes("bravo quatre cinq six"), "les deux textes en base");
+  console.log("ok : deux clients");
+
+  // ---- Format : chaque commande s'allume, se défait, et rien d'autre ne passe
+  for (const f of ["h1", "bullet", "ordered", "task"]) {
+    await a.commande("format", f);
+    assert.ok((await a.dernier("selection")).actifs.includes(f), `${f} actif`);
+    await a.commande("format", f);
+    assert.ok(!(await a.dernier("selection")).actifs.includes(f), `${f} défait`);
+  }
+  for (const f of ["strong", "em", "code"]) {
+    await a.commande("format", f);
+    assert.deepEqual((await a.dernier("selection")).actifs, [f]);
+    await a.commande("format", f);
+  }
+  for (const f of ["paragraph", "constructor", "", null, { h1: 1 }]) assert.equal(await a.commande("format", f), false);
+  await a.ecrire(0, "ZZ");
+  await a.commande("annuler");
+  assert.ok(!(await a.texte()).includes("ZZ"));
+  assert.equal((await a.dernier("selection")).retablir, true);
+  await a.commande("retablir");
+  assert.ok((await a.texte()).includes("ZZ"));
+  assert.ok(await a.page.evaluate(() => document.activeElement.classList.contains("ProseMirror")), "le clavier reste ouvert");
+  console.log("ok : format");
+
+  // ---- Terminer : clavier fermé, tout est en base quand la promesse est tenue
+  await a.ecrire(0, " fini");
+  assert.equal(await a.commande("terminer"), true);
+  assert.match((await enBase(id)).body_md, /fini/);
+  assert.equal(await editable(a), "false");
+  await a.commande("ecrire");
+
+  // ---- Coupure de 65 s pendant que l'autre écrit : chacun retrouve tout
+  a.r.passer("coupe");
+  await a.attendre("etat", { valeur: "hors_ligne" });
+  await a.ecrire(0, " tunnel");
+  await b.ecrire(1, " dehors");
+  await a.brouillon("tunnel");
+  const titre = a.page.locator(".note-title");
+  await titre.fill("Réseaux et VLAN");
+  await pause(65000);
+  a.r.passer("ok");
+  await a.voit("dehors", 20000);
+  await b.voit("tunnel");
+  await a.attendre("etat", { valeur: "enregistre" });
+  await b.page.waitForFunction(() => document.querySelector(".note-title").value === "Réseaux et VLAN", null, { timeout: 5000 });
+  assert.equal(await a.texte(), await b.texte());
+  await jusqua(id, (n) => n.title === "Réseaux et VLAN" && /tunnel/.test(n.body_md) && /dehors/.test(n.body_md), "après la coupure");
+  assert.deepEqual(await a.recu("copie"), []);
+  console.log("ok : coupure de 65 s, l'autre reste");
+
+  // ---- Les deux coupés plus d'une minute (le serveur a oublié la session) : les deux textes reviennent
+  a.r.passer("coupe");
+  b.r.passer("coupe");
+  await a.ecrire(0, " wifi-un");
+  await b.ecrire(1, " wifi-deux");
+  await pause(65000);
+  a.r.passer("ok");
+  b.r.passer("ok");
+  await Promise.all([a.voit("wifi-deux", 25000), b.voit("wifi-un", 25000)]);
+  assert.equal(await a.texte(), await b.texte());
+  await jusqua(id, (n) => /wifi-un/.test(n.body_md) && /wifi-deux/.test(n.body_md), "après la double coupure");
+  assert.deepEqual([...(await a.recu("copie")), ...(await b.recu("copie"))], []);
+  await a.ecrire(0, " encore");
+  await b.voit("encore"); // toujours en direct, pas de repli
+  console.log("ok : les deux coupés, nouvelle session");
+
+  // ---- Canal muet : rien ne dit qu'il est mort, on s'en aperçoit et on recommence
+  a.r.passer("muet");
+  a.r.passer("ok"); // les nouvelles connexions passent, l'ancienne reste muette
+  await a.ecrire(0, " muet");
+  await a.attendre("etat", { valeur: "hors_ligne" }, 15000);
+  await b.voit("muet", 20000);
+  await a.attendre("etat", { valeur: "enregistre" });
+  console.log("ok : canal muet");
+
+  // ---- Un paragraphe supprimé par l'autre pendant qu'on y écrivait hors ligne : l'app en reçoit une copie
+  a.r.passer("coupe");
+  await a.attendre("etat", { valeur: "hors_ligne" });
+  await a.ecrire(1, " phrase condamnée");
+  await b.page.evaluate(() => {
+    const v = document.querySelector("#editor").pmView;
+    const debut = v.state.doc.child(0).nodeSize;
+    v.dispatch(v.state.tr.delete(debut, debut + v.state.doc.child(1).nodeSize));
+  });
+  await pause(1500);
+  a.r.passer("ok");
+  await a.attendre("copie", {}, 20000);
+  assert.match((await a.dernier("copie")).md, /phrase condamnée/);
+  console.log("ok : passage perdu gardé en copie");
+
+  // ---- Note retirée du partage pendant l'écriture : prévenu, plus rien ne part, le texte est chez l'app
+  await a.attendre("etat", { valeur: "enregistre" });
+  sql(s.dir, `
+    INSERT INTO users (id, email, created_at) VALUES (900, 'autre@demo.invalid', 0);
+    INSERT INTO spaces (id, user_id, slug, name, color, icon, position) VALUES (900, 900, 'autre', 'Autre', 'blue', 'home', 0);
+    UPDATE notes SET space_id = 900 WHERE id = ${id};`);
+  await a.ecrire(0, " trop tard");
+  await a.attendre("etat", { valeur: "partie" });
+  assert.equal(await editable(a), "false");
+  await a.brouillon("trop");
+  assert.equal(await a.commande("ecrire"), false);
+  await Promise.all([a.fermer(), b.fermer()]);
+  console.log("ok : retirée du partage");
+
+  // ---- Note supprimée pendant une coupure : au retour, « partie », pas une reconnexion sans fin
+  id = await note("À supprimer", "Texte");
+  const c = await iphone(id);
+  await c.commande("ecrire");
+  c.r.passer("coupe");
+  await c.ecrire(0, " orphelin");
+  await s.api("DELETE", `/notes/${id}`);
+  c.r.passer("ok");
+  await c.attendre("etat", { valeur: "partie" }, 20000);
+  await c.brouillon("orphelin");
+  await c.fermer();
+  console.log("ok : supprimée");
+
+  // ---- Sans direct, la note ne s'ouvre pas en écriture : l'app garde la lecture
+  id = await note("Hors ligne", "Texte");
+  const d = await iphone(id, { mode: "sans-direct", attendre: false });
+  await d.attendre("etat", { valeur: "hors_ligne" });
+  await pause(5000);
+  assert.deepEqual(await d.recu("pret"), []);
+  assert.equal(await d.commande("ecrire"), false);
+  await d.fermer();
+
+  // ---- Texte hostile d'un camarade : aucune requête ailleurs, aucun lien ouvert par la page
+  const vues = [];
+  const temoin = http.createServer((q, r) => (vues.push(q.url), r.end()));
+  await new Promise((r) => temoin.listen(0, "127.0.0.1", r));
+  const ailleurs = `http://127.0.0.1:${temoin.address().port}`;
+  id = await note("Piège", `<script>fetch("${ailleurs}/script")</script>\n\n![x](${ailleurs}/image.png)\n\n[lien](${ailleurs}/lien) [js](javascript:alert(1)) [note](/notes/1)\n\n<img src=x onerror="window.pirate=1">`);
+  const e = await iphone(id);
+  await e.commande("ecrire");
+  const adresse = e.page.url();
+  await e.page.evaluate(() => {
+    const v = document.querySelector("#editor").pmView;
+    let pos = 0;
+    v.state.doc.descendants((n, p) => void (n.isText && n.text === "note" && (pos = p + 2)));
+    v.dispatch(v.state.tr.setSelection(v.state.selection.constructor.near(v.state.doc.resolve(pos))));
+  });
+  await e.page.click(".ed-link-href");
+  await pause(500);
+  assert.equal(e.page.url(), adresse, "la page ne quitte pas sa note");
+  assert.deepEqual(await e.page.evaluate(() => window.__ouverts), ["/notes/1"], "le lien passe par l'app");
+  assert.equal(await e.page.evaluate(() => window.pirate), undefined);
+  assert.deepEqual(vues, []);
+  // Le menu « / » n'offre pas ce que l'app ne sait pas faire.
+  await e.ecrire(0, " /ima");
+  assert.equal(await e.page.locator(".ed-pop:popover-open >> text=Image").count(), 0);
+  await e.fermer();
+  temoin.close();
+  console.log("ok : texte hostile");
+
+  // ---- Coupure longue : au bout de deux minutes, la note passe en lecture, et revient avec le réseau
+  id = await note("Longue coupure", "Texte");
+  const f = await iphone(id);
+  await f.commande("ecrire");
+  await f.page.clock.install();
+  f.r.passer("coupe");
+  await f.attendre("etat", { valeur: "hors_ligne", fige: false });
+  await f.page.clock.fastForward(121000);
+  await f.attendre("etat", { valeur: "hors_ligne", fige: true });
+  assert.equal(await editable(f), "false");
+  f.r.passer("ok");
+  await f.page.clock.runFor(20000);
+  await f.attendre("etat", { valeur: "enregistre", fige: false });
+  assert.equal(await editable(f), "true");
+  await f.fermer();
+  console.log("ok : coupure longue");
+
+  // ---- Le site : une page restée coupée plus d'une minute n'écrase pas ce qu'un autre a enregistré entre-temps
+  id = await note("Site", "Départ.");
+  const r = await reseau();
+  const ctx = await s.nav.newContext({ viewport: { width: 1200, height: 800 }, storageState: s.etat });
+  const p = await ctx.newPage();
+  await p.goto(`${r.base}/e/perso/notes/${id}`);
+  await p.waitForSelector(".ProseMirror");
+  await p.click(".ProseMirror");
+  r.passer("coupe");
+  await p.keyboard.type("Hors ligne. ");
+  await pause(63000);
+  await s.api("PATCH", `/notes/${id}`, { body_md: "Texte du collègue." });
+  r.passer("ok");
+  await p.waitForFunction(() => /Modifiée ailleurs/.test(document.querySelector("#save-status").textContent), null, { timeout: 25000 });
+  assert.equal((await enBase(id)).body_md, "Texte du collègue.");
+  await ctx.close();
+  r.arreter();
+  console.log("ok : le site n'écrase rien");
+
+  assert.deepEqual(erreurs, []);
+  console.log("editeur-app.mjs : ok");
+} catch (e) {
+  console.error(e);
+  process.exitCode = 1;
+}
+await s.arreter();
+process.exit();

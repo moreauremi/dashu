@@ -1,0 +1,68 @@
+/* L'éditeur d'une note dans l'app iPhone (templates/appli/note.html), par-dessus
+   app.css : la page défile d'elle-même (l'app pose ses barres de verre dessus),
+   avec la police et la taille de texte du téléphone, comme la lecture native. */
+
+html {
+  /* -apple-system-body suit la taille de texte réglée sur l'iPhone. */
+  font: -apple-system-body;
+  scroll-padding: 24px 0;
+}
+
+.appli-note {
+  background: light-dark(#efede8, #000000);
+  font: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.appli-note .editor-page {
+  display: block;
+}
+
+.appli-note .note-sheet {
+  max-width: 44rem;
+  padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right));
+}
+
+.appli-note input.note-title[type="text"] {
+  padding: 8px 0 4px;
+  font: inherit;
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: 1.2;
+}
+
+.appli-note .note-body.ProseMirror {
+  max-width: none;
+  min-height: 60vh;
+  padding-bottom: 40vh;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.appli-note .note-body.ProseMirror .li-check {
+  top: 0.15em;
+  width: 1.1em;
+  height: 1.1em;
+}
+
+/* La case fait 44 px au doigt, sans changer la mise en page. */
+.appli-note .li-check::before {
+  content: "";
+  position: absolute;
+  inset: -13px;
+}
+
+/* La politique de la page bloque les images d'un autre site : leur adresse
+   livrerait l'heure de lecture à qui a écrit la note. On le dit. */
+.appli-note .note-body img[src^="http"] {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 4px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 0.8rem;
+}

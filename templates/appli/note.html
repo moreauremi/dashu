@@ -1,0 +1,35 @@
+<!doctype html>
+{#- L'éditeur d'une note dans l'app iPhone (src/appli/note.rs ; le pont :
+    frontend/editor/pont.js, ios/ARCHITECTURE.md § 3.3). Ni menu, ni en-tête,
+    ni htmx : la barre, les présents et l'état sont dessinés par l'app. La page
+    ne contient pas la note : son texte arrive par le direct (/notes/{id}/live).
+    Clair ou sombre : celui de l'app, donc pas de data-theme. -#}
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{{ crate::assets::APP_NAME }}</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light dark">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="{{ crate::assets::url("css/app.css") }}">
+<link rel="stylesheet" href="{{ crate::assets::url("css/appli-note.css") }}">
+</head>
+<body class="appli-note" data-accent="blue">
+<main class="editor-page">
+  <div class="note-sheet">
+    {#- Les champs que lit frontend/editor.js. Rien ne s'envoie par ce
+        formulaire : pas de data-save-url, pas de jeton CSRF. -#}
+    <form id="note-form" class="note-form" data-live-url="/notes/{{ id }}/live">
+      <input class="note-title" type="text" name="title" maxlength="200" autocomplete="off" enterkeyhint="next" readonly
+             spellcheck="{{ spellcheck }}" autocorrect="{% if spellcheck %}on{% else %}off{% endif %}"
+             placeholder="Sans titre" aria-label="Titre de la note">
+      <textarea name="body_md" hidden></textarea>
+      <input type="hidden" name="revision">
+    </form>
+    <div id="editor" class="editor" data-pont data-icons="{{ crate::assets::url("icons.svg") }}" data-spellcheck="{% if spellcheck %}on{% else %}off{% endif %}"></div>
+  </div>
+</main>
+<script src="{{ crate::assets::url("js/editor.js") }}"></script>
+</body>
+</html>
