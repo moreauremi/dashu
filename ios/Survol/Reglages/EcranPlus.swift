@@ -92,6 +92,7 @@ struct EcranPlus<Ecran: View>: View {
     private func destination(_ vers: DestinationReglages) -> some View {
         switch vers {
         case .reglages: EcranReglages(session: session, espaces: espaces, modele: reglages)
+        case .rappels: EcranRappels()
         case .compte: EcranCompte(session: session, espaces: espaces)
         case .espaces: EcranEspaces(session: session, espaces: espaces)
         case .barre: EcranBarre(espaces: espaces, modele: reglages)
