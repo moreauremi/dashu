@@ -32,7 +32,28 @@ final class EcransUITests: XCTestCase {
         autre.swipeUp()
         autre.buttons.matching(NSPredicate(format: "label CONTAINS '.pdf'")).firstMatch.tap()
         XCTAssertTrue(autre.otherElements["QLPreviewControllerView"].waitForExistence(timeout: 10) || autre.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'VLAN'")).firstMatch.exists)
+        XCTAssertTrue(
+            autre.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Fichier d’essai' OR value CONTAINS 'Fichier d’essai'"))
+                .firstMatch.waitForExistence(timeout: 10), "le PDF ne s'affiche pas"
+        )
         garder("\(theme)-Recherche-Fichier", fond: false)
+    }
+
+    /// Supprimer une note ouverte depuis l'Accueil : on revient à la liste, sans elle ; « Annuler » la rend.
+    func testSupprimerUneNoteDepuisLAccueil() {
+        let app = plus()
+        app.buttons["Accueil"].firstMatch.tap()
+        let note = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cours réseau'")).firstMatch
+        for _ in 0..<4 where !(note.exists && note.isHittable) { app.swipeUp() }
+        note.tap()
+        XCTAssertTrue(app.buttons["Actions de la note"].waitForExistence(timeout: 10))
+        app.buttons["Actions de la note"].tap()
+        app.buttons["Supprimer"].tap()
+        XCTAssertTrue(app.staticTexts["Note supprimée"].waitForExistence(timeout: 5))
+        // Sans attendre : l'avis part au bout de 5 secondes.
+        XCTAssertTrue(note.waitForNonExistence(timeout: 5), "la note est encore dans l'Accueil")
+        app.buttons["Annuler"].firstMatch.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "la note n'est pas revenue")
     }
 
     func testFichiers() {

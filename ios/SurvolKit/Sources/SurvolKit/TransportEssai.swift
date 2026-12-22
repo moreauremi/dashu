@@ -71,6 +71,8 @@ struct Etat {
     var taches: [Tache]
     var resumes: [ResumeNote]
     var notes: [Int: Note]
+    /// Les notes supprimées : « Annuler » les remet.
+    private var notesSupprimees: [Int: (resume: ResumeNote, note: Note?)] = [:]
     var calendrier: [Evenement]
     var evenements: [Int: EvenementPerso]
     var reglages: Reglages
@@ -252,10 +254,16 @@ struct Etat {
             if let k = resumes.firstIndex(where: { $0.id == n }) { resumes[k] = Self.resume(note) } else { resumes.insert(Self.resume(note), at: 0) }
             return try ok(note)
         case "DELETE /notes/#":
-            guard let n = ids.first else { throw absent("note") }
+            guard let n = ids.first, let resume = resumes.first(where: { $0.id == n }) else { throw absent("note") }
+            notesSupprimees[n] = (resume, notes[n])
             notes[n] = nil
             resumes.removeAll { $0.id == n }
             return (204, Data())
+        case "POST /trash/note/#/restore":
+            guard let n = ids.first, let gardee = notesSupprimees.removeValue(forKey: n) else { throw absent("note") }
+            resumes.insert(gardee.resume, at: 0)
+            notes[n] = gardee.note
+            return (200, Data("{}".utf8))
         case "POST /notes/#/editeur":
             throw ErreurEssai(code: 403, message: "Mode d'essai : l'éditeur a besoin du serveur.")
 
