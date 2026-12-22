@@ -5,7 +5,14 @@ import SwiftUI
 /// rend un écran provisoire. Pour brancher un écran : remplacer la ligne de son
 /// onglet ci-dessous par sa vue racine.
 struct RacineView: View {
+    let session: Session
     @State private var barre = Barre()
+    @State private var espaces: EspaceActif
+
+    init(session: Session) {
+        self.session = session
+        _espaces = State(initialValue: EspaceActif(session: session))
+    }
 
     var body: some View {
         TabView(selection: $barre.selection) {
@@ -16,6 +23,7 @@ struct RacineView: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .task(id: session.reveils) { await espaces.charger() }
     }
 
     @ViewBuilder
@@ -28,5 +36,5 @@ struct RacineView: View {
 }
 
 #Preview {
-    RacineView()
+    RacineView(session: .ouvrir())
 }
