@@ -223,6 +223,9 @@ struct EcranConversation: View {
                 Button("Débloquer") { Task { await modele.debloquer() } }.buttonStyle(.glass)
             } else if modele.fil?.conversation.state == "gone" {
                 note("Ce compte est supprimé : la conversation se lit, sans réponse possible.")
+            } else if modele.fil?.conversation.ouverte == false {
+                // Un état que cette version de l'app ne connaît pas : on ne propose pas d'écrire.
+                note("Cette conversation se lit, sans réponse possible.")
             } else {
                 // Là dès la poussée : le bas de l'écran ne change pas de hauteur quand le fil arrive.
                 BarreSaisie(modele: modele, saisie: $saisie, serveur: serveur).disabled(modele.fil == nil)

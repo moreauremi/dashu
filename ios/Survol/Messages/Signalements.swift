@@ -125,7 +125,9 @@ struct FeuilleBlocage: View {
                 Section {
                     if let espaces = avenir?.spaces {
                         Text("Vous ne pourrez plus vous inviter dans vos espaces, dans les deux sens.")
-                        Text("Vous disparaissez l’un pour l’autre de l’annuaire et des recherches.")
+                        Text(messages.espaces.moi?.ecole == nil
+                            ? "Vous disparaissez l’un pour l’autre des recherches."
+                            : "Vous disparaissez l’un pour l’autre de l’annuaire et des recherches.")
                         if !espaces.mine.isEmpty {
                             Text("Cette personne sort de tes espaces : \(noms(espaces.mine)). Ce qu’elle y a créé reste.")
                         }

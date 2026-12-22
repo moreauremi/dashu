@@ -202,6 +202,9 @@ final class ModeleMessages {
 
     // MARK: Nouvelle conversation
 
+    /// À qui l'on peut écrire : l'école pour ses comptes, les espaces partagés pour un compte personnel.
+    var portee: String { espaces.moi?.ecole == nil ? "avec qui tu partages un espace" : "de ton école" }
+
     func personnes(_ mots: String) async throws -> [Personne] {
         var gens: [Personne] = []
         let flux: AsyncThrowingStream<Lu<[Personne]>, Error> = session.client.lire("/messaging/people", ["q": mots])

@@ -158,7 +158,7 @@ struct EcranMessages: View {
             ContentUnavailableView(
                 "Aucun message",
                 systemImage: Onglet.messages.symbole,
-                description: Text("Écris à quelqu’un de ton école, ou crée un groupe.")
+                description: Text("Écris à quelqu’un \(modele.portee), ou crée un groupe.")
             )
         } else if !recherche.isEmpty, trouvees(modele.liste).isEmpty {
             ContentUnavailableView.search(text: recherche)
@@ -344,7 +344,15 @@ private struct FeuilleNouvelleConversation: View {
                 if charge {
                     ProgressView()
                 } else if gens.isEmpty, choisis.isEmpty, erreur == nil {
-                    ContentUnavailableView("Personne à ce nom", systemImage: "person.2")
+                    // Sans rien chercher, une liste vide dit pourquoi ; avec un nom, qu'il n'y est pas.
+                    if mots.isEmpty {
+                        ContentUnavailableView(
+                            "Personne pour l’instant", systemImage: "person.2",
+                            description: Text("Tu peux écrire à quelqu’un \(modele.portee).")
+                        )
+                    } else {
+                        ContentUnavailableView("Personne à ce nom", systemImage: "person.2")
+                    }
                 }
             }
             .searchable(text: $mots, placement: .navigationBarDrawer(displayMode: .always), prompt: "Prénom, nom ou @nom")
