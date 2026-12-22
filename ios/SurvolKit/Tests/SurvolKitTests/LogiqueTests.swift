@@ -91,10 +91,31 @@ import Testing
         #expect(p.map(\.colonnes) == [2, 2, 2])
     }
 
-    @Test func plusDeQuatreColonnesRestentQuatre() {
-        let liste = (0..<6).map { evt("e\($0)", "2026-11-10T08:00:00+01:00", "2026-11-10T09:00:00+01:00") }
-        let p = Agenda.journee(j("2026-11-10"), parmi: liste).horaires
-        #expect(p.allSatisfy { $0.colonnes == 4 && $0.colonne < 4 })
+    @Test func unJourTresChargeResteLisible() {
+        func huit(_ n: Int) -> [EvenementPlace] {
+            Agenda.journee(j("2026-11-10"), parmi: (0..<n).map { evt("e\($0)", "2026-11-10T08:00:00+01:00", "2026-11-10T09:00:00+01:00") }).horaires
+        }
+        #expect(Set(huit(6).map(\.colonne)) == Set(0..<6), "six à la fois : aucun n'est caché")
+        #expect(huit(9).allSatisfy { $0.colonnes == 6 && $0.colonne < 6 && $0.largeur == 1 })
+    }
+
+    @Test func unEvenementSEtendSurLesColonnesLibres() {
+        // Trois à 8 h, puis un seul à 9 h 30 avec le plus long : il prend les deux colonnes libres.
+        let p = Agenda.journee(j("2026-11-10"), parmi: [
+            evt("long", "2026-11-10T08:00:00+01:00", "2026-11-10T11:00:00+01:00"),
+            evt("a", "2026-11-10T08:00:00+01:00", "2026-11-10T09:00:00+01:00"),
+            evt("b", "2026-11-10T08:00:00+01:00", "2026-11-10T09:00:00+01:00"),
+            evt("seul", "2026-11-10T09:30:00+01:00", "2026-11-10T10:30:00+01:00"),
+        ]).horaires
+        let seul = p.first { $0.evenement.title == "seul" }
+        let long = p.first { $0.evenement.title == "long" }
+        #expect(seul?.colonnes == 3 && seul?.colonne == 0 && seul?.largeur == 2)
+        #expect(long?.largeur == 1)
+        for x in p {
+            for y in p where x.evenement.title != y.evenement.title && x.debut < y.fin && y.debut < x.fin {
+                #expect(x.colonne + x.largeur <= y.colonne || y.colonne + y.largeur <= x.colonne, "\(x.evenement.title) couvre \(y.evenement.title)")
+            }
+        }
     }
 
     @Test func evenementCourtOccupeUnQuartDHeure() {
@@ -226,6 +247,59 @@ import Testing
         let conges = [evt("Congés", "2027-01-14T00:00:00+01:00", "2027-01-14T23:59:00+01:00"),
                       evt("Congés", "2027-01-18T08:00:00+01:00", "2027-01-22T18:00:00+01:00")]
         #expect(Agenda.prochainCours(parmi: conges, maintenant: a("2027-01-13T19:00:00+01:00")) == nil, "un congé écrit avec des heures non plus")
+    }
+
+    // MARK: L'Accueil : des journées variées
+
+    /// Mercredi 13 janvier 2027, sauf dit autrement.
+    private func phrase(_ evenements: [Evenement], a iso: String, taches: Int?) -> String? {
+        let maintenant = Horodatage(iso)!.date
+        return Agenda.phraseDuMoment(Agenda.pointCours(parmi: evenements, maintenant: maintenant), taches: taches, jour: Paris.jour(maintenant))
+    }
+
+    @Test func laPhraseDuMoment() {
+        let maths = evt("Maths", "2027-01-13T08:30:00+01:00", "2027-01-13T10:30:00+01:00")
+        let demain = evt("Réseaux", "2027-01-14T08:30:00+01:00", "2027-01-14T10:30:00+01:00")
+        let matin = "2027-01-13T08:00:00+01:00", soir = "2027-01-13T19:00:00+01:00"
+        // Le matin : la carte et les tâches parlent d'elles-mêmes.
+        #expect(phrase([maths, demain], a: matin, taches: 2) == nil)
+        #expect(phrase([maths], a: matin, taches: 0) == "Rien à faire aujourd’hui.")
+        #expect(phrase([maths], a: "2027-01-13T09:00:00+01:00", taches: 3) == nil, "pendant le cours")
+        // Le soir.
+        #expect(phrase([maths, demain], a: soir, taches: 0) == "Ta journée est finie.")
+        #expect(phrase([maths], a: soir, taches: 1) == "Plus rien à heure fixe aujourd’hui. Reste 1 tâche.")
+        #expect(phrase([maths], a: soir, taches: 12) == "Plus rien à heure fixe aujourd’hui. Reste 12 tâches.")
+        // Sans cours, en semaine puis le week-end.
+        #expect(phrase([], a: matin, taches: 0) == "Rien de prévu aujourd’hui.")
+        #expect(phrase([demain], a: matin, taches: 2) == "Rien à heure fixe aujourd’hui. 2 tâches à faire.")
+        #expect(phrase([], a: "2027-01-16T10:00:00+01:00", taches: 0) == "Rien de prévu ce samedi.")
+        #expect(phrase([], a: "2027-01-17T10:00:00+01:00", taches: 0) == "Rien de prévu ce dimanche.")
+        // Rien n'est affirmé sur des tâches pas encore lues, ni sur un agenda absent.
+        #expect(phrase([maths], a: soir, taches: nil) == "Plus rien à heure fixe aujourd’hui.")
+        #expect(phrase([], a: matin, taches: nil) == "Rien à heure fixe aujourd’hui.")
+        #expect(Agenda.phraseDuMoment(nil, taches: 0, jour: j("2027-01-13")) == "Rien à faire aujourd’hui.")
+        #expect(Agenda.phraseDuMoment(nil, taches: 4, jour: j("2027-01-13")) == nil)
+        #expect(Agenda.phraseDuMoment(nil, taches: nil, jour: j("2027-01-13")) == nil)
+    }
+
+    @Test func uneJourneeEnEntrepriseNEstPasUneJourneeVide() {
+        let entreprise = evt("En entreprise", "2027-01-13T00:00:00+01:00", "2027-01-14T00:00:00+01:00", entiere: true)
+        let point = Agenda.pointCours(parmi: [entreprise], maintenant: Horodatage("2027-01-13T09:00:00+01:00")!.date)
+        #expect(point.touteLaJournee.map(\.title) == ["En entreprise"])
+        #expect(point.enCours.isEmpty && point.suivant == nil)
+        #expect(phrase([entreprise], a: "2027-01-13T09:00:00+01:00", taches: 0) == "Rien à faire aujourd’hui.")
+        #expect(phrase([entreprise], a: "2027-01-13T09:00:00+01:00", taches: 2) == nil)
+        #expect(Agenda.pointCours(parmi: [entreprise], maintenant: Horodatage("2027-01-14T00:00:00+01:00")!.date).touteLaJournee.isEmpty, "le lendemain")
+    }
+
+    @Test func prochaineEcheanceDansLaSemaine() {
+        let vendredi = j("2027-01-15")
+        #expect(prochaineEcheance([], apres: vendredi) == nil)
+        let liste = [tache(1, "2027-01-15"), tache(2, "2027-01-18"), tache(3, "2027-01-20"), tache(4, "2027-01-16", .done), tache(5, "2027-01-18"), tache(6, nil)]
+        let lundi = prochaineEcheance(liste, apres: vendredi)
+        #expect(lundi?.jour == j("2027-01-18"), "le week-end se saute, une tâche faite ne compte pas")
+        #expect(lundi?.taches.map(\.id) == [2, 5])
+        #expect(prochaineEcheance([tache(7, "2027-01-23")], apres: vendredi) == nil, "au-delà d'une semaine")
     }
 
     @Test func pointCours() {

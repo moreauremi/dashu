@@ -13,6 +13,13 @@ public struct ResumeNote: Codable, Sendable, Hashable, Identifiable {
     public var updated_at: Horodatage
 }
 
+extension ResumeNote {
+    /// Une note qu'on vient de créer, avant que la liste la rende.
+    public init(_ note: Note) {
+        self.init(id: note.id, title: note.title, space: note.space, pinned: note.pinned, tags: note.tags, excerpt: "", updated_at: note.updated_at)
+    }
+}
+
 public struct Note: Codable, Sendable, Hashable, Identifiable {
     public let id: Int
     public var title: String

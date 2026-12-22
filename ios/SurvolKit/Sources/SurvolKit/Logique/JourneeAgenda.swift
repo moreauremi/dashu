@@ -54,11 +54,14 @@ public struct EvenementPlace: Sendable {
     public let fin: Int
     public let colonne: Int
     public let colonnes: Int
+    /// Combien de colonnes il occupe : il s'étend sur celles qui sont libres à sa droite.
+    public let largeur: Int
 }
 
 public enum Agenda {
-    /// Au plus 4 colonnes côte à côte, comme sur le site (`MAX_COLUMNS`).
-    static let colonnesMax = 4
+    /// Au plus 6 colonnes côte à côte. Le site s'arrête à 4 et superpose les suivants ; au doigt, un événement caché
+    /// sous un autre ne s'ouvre pas.
+    static let colonnesMax = 6
     /// Un événement plus court qu'un quart d'heure occupe un quart d'heure pour le placement.
     static let dureeMin = 15
     /// Dès 7 heures, un événement va dans l'en-tête : il remplirait la grille. Un jour couvert en entier en fait partie.
@@ -101,7 +104,12 @@ public enum Agenda {
 
         func fermer() {
             let n = min(max(finsDeColonnes.count, 1), colonnesMax)
-            for (e, d, f, c) in paquet { resultat.append(EvenementPlace(evenement: e, debut: d, fin: f, colonne: min(c, n - 1), colonnes: n)) }
+            for (e, d, f, c) in paquet {
+                let colonne = min(c, n - 1)
+                // La première colonne, à droite, où quelque chose se passe en même temps.
+                let bute = paquet.filter { $0.3 > c && $0.1 < f && $0.2 > d }.map { min($0.3, n - 1) }.min() ?? n
+                resultat.append(EvenementPlace(evenement: e, debut: d, fin: f, colonne: colonne, colonnes: n, largeur: max(bute - colonne, 1)))
+            }
             paquet.removeAll()
             finsDeColonnes.removeAll()
         }
@@ -167,6 +175,8 @@ public enum Agenda {
         /// Le premier qui n'a pas commencé, aujourd'hui ou un autre jour.
         public let suivant: Evenement?
         public let journee: JourneeDeCours
+        /// « En entreprise », un congé : ce qui prend la journée d'aujourd'hui.
+        public let touteLaJournee: [Evenement]
     }
 
     /// Tout ce qui a une heure, comme `prochainCours`.
@@ -181,7 +191,29 @@ public enum Agenda {
         return PointCours(
             enCours: cours.filter { $0.start.instant <= t && $0.end.instant > t },
             suivant: cours.first(where: { $0.start.instant > t }),
-            journee: duJour.isEmpty ? .sansCours : (resteUnCours ? .aVenir : .finie)
+            journee: duJour.isEmpty ? .sansCours : (resteUnCours ? .aVenir : .finie),
+            touteLaJournee: evenements.filter { $0.occupeLaJournee && $0.couvre(jour) && $0.end.instant > t }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
         )
+    }
+
+    /// Ce que l'Accueil dit quand il n'y a pas de carte à montrer ; rien quand les cartes et les tâches suffisent.
+    /// `point` absent : pas d'agenda ici, ou pas encore lu. `taches` absent : elles ne sont pas encore là.
+    public static func phraseDuMoment(_ point: PointCours?, taches: Int?, jour: Jour) -> String? {
+        let rien = taches == 0
+        // Une journée prise se voit déjà sur sa carte.
+        guard let point, point.journee != .aVenir else { return rien ? "Rien à faire aujourd’hui." : nil }
+        let reste = taches.map { $0 == 1 ? "1 tâche" : "\($0) tâches" }
+        if point.journee == .finie {
+            guard let reste else { return "Plus rien à heure fixe aujourd’hui." }
+            return rien ? "Ta journée est finie." : "Plus rien à heure fixe aujourd’hui. Reste \(reste)."
+        }
+        if !point.touteLaJournee.isEmpty { return rien ? "Rien à faire aujourd’hui." : nil }
+        guard let reste else { return "Rien à heure fixe aujourd’hui." }
+        guard rien else { return "Rien à heure fixe aujourd’hui. \(reste) à faire." }
+        return switch jour.jourDeSemaine {
+        case 6: "Rien de prévu ce samedi."
+        case 7: "Rien de prévu ce dimanche."
+        default: "Rien de prévu aujourd’hui."
+        }
     }
 }

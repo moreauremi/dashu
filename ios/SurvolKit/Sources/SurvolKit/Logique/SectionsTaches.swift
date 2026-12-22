@@ -36,3 +36,11 @@ public func sections(_ taches: [Tache], aujourdhui: Jour) -> [GroupeTaches] {
         return groupe.isEmpty ? nil : GroupeTaches(section: s, taches: groupe)
     }
 }
+
+/// Le prochain jour où quelque chose est à rendre, dans la semaine, et ses tâches ; rien si elle est vide.
+public func prochaineEcheance(_ taches: [Tache], apres aujourdhui: Jour) -> (jour: Jour, taches: [Tache])? {
+    let ouvertes = taches.filter { $0.status != .done }
+    let jours = ouvertes.compactMap(\.due_date).filter { (1...7).contains(aujourdhui.jours(jusqua: $0)) }
+    guard let jour = jours.min() else { return nil }
+    return (jour, ouvertes.filter { $0.due_date == jour }.sorted { ($0.due_time?.minutes ?? .max, $0.id) < ($1.due_time?.minutes ?? .max, $1.id) })
+}
