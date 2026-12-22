@@ -543,10 +543,10 @@ async fn t07_chaque_coupure_vaut_a_la_requete_suivante() {
 
     // Bob n'a rien perdu ; son compte supprimé ne laisse aucune ligne.
     assert_eq!(lit(&app, &autre).await, StatusCode::OK);
-    let id = app.user_id(BOB).await;
-    dashu::settings::suppression::delete_account(&app.state, id)
-        .await
-        .unwrap();
+    let r = bob
+        .post("/settings/donnees/supprimer", &[("password", PASSWORD)])
+        .await;
+    assert_eq!(r.location(), "/login?compte=supprime", "{}", r.body);
     assert_eq!(lit(&app, &autre).await, StatusCode::UNAUTHORIZED);
     for table in ["app_autorisations", "app_jetons"] {
         assert_eq!(
