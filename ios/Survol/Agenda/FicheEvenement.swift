@@ -6,6 +6,8 @@ struct FicheEvenement: View {
     let modele: ModeleAgenda
     let espaces: EspaceActif
     let evenement: Evenement
+    /// Prendre une note sur ce cours ; absent là où l'écran ne sait pas l'ouvrir, et en lecture seule.
+    var noter: (() -> Void)?
     let fermer: () -> Void
 
     @State private var modification = false
@@ -36,6 +38,9 @@ struct FicheEvenement: View {
                         }
                     } footer: {
                         if evenement.event == nil { Text("Cet événement vient d’un agenda importé : il se modifie là-bas.") }
+                    }
+                    if let noter {
+                        Section { Button("Prendre une note", systemImage: "square.and.pencil", action: noter) }
                     }
                     if modifiable != nil {
                         Section { Button("Supprimer l’événement", role: .destructive) { aSupprimer = evenement } }

@@ -14,6 +14,20 @@ struct LigneCalme: View {
     }
 }
 
+/// Ce que l'écran dit quand il n'y a rien à montrer : une phrase, sans carte autour.
+struct PhraseDuMoment: View {
+    let texte: String
+
+    var body: some View {
+        Text(texte)
+            .font(.title3)
+            .foregroundStyle(Jeton.texte)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
+    }
+}
+
 struct LigneEchec: View {
     let erreur: ErreurSurvol
     let reessayer: () -> Void

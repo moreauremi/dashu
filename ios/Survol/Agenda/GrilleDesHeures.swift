@@ -6,6 +6,8 @@ struct GrilleDesHeures: View {
     let journee: JourneeAgenda
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
+    let ebauche: Heure?
+    let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
     let supprimer: (Evenement) -> Void
 
@@ -19,6 +21,8 @@ struct GrilleDesHeures: View {
                 let maintenant = heureVisible(instant.date)
                 ZStack(alignment: .topLeading) {
                     lignes(maintenant)
+                    if let creer { place(creer) }
+                    if let ebauche { traceDe(ebauche) }
                     blocs
                     if let maintenant { ligne(de: maintenant) }
                 }
@@ -26,6 +30,7 @@ struct GrilleDesHeures: View {
             }
             .padding(.vertical, 12)
         }
+        .animation(.snappy, value: ebauche)
         .scrollPosition($position)
         // Un peu avant maintenant, sinon en haut. De nouveau quand les événements arrivent : la plage change.
         .onChange(of: journee.plage, initial: true) {
@@ -63,6 +68,32 @@ struct GrilleDesHeures: View {
         .accessibilityHidden(true)
     }
 
+    /// La place libre, sous les événements : toucher une heure y crée un événement, à la demi-heure. VoiceOver passe par « + ».
+    private func place(_ creer: @escaping (Heure) -> Void) -> some View {
+        Color.clear
+            .contentShape(.rect)
+            .onTapGesture { lieu in
+                let minutes = journee.plage.lowerBound * 60 + Int(lieu.y / heure * 60)
+                let ronde = min(max(minutes, 0) / 30 * 30, 23 * 60)
+                if let debut = Heure(heure: ronde / 60, minute: ronde % 60) { creer(debut) }
+            }
+            .accessibilityHidden(true)
+    }
+
+    /// L'heure choisie : la feuille en sort, et y revient si on annule.
+    private func traceDe(_ debut: Heure) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(.tint.opacity(0.18))
+            .strokeBorder(.tint, lineWidth: 1)
+            .frame(height: heure - 1)
+            .matchedTransitionSource(id: "nouveau-\(debut)", in: espaceDeNoms)
+            .padding(.leading, gouttiere + 12)
+            .padding(.trailing, 12)
+            .offset(y: y(debut.minutes))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
     private var blocs: some View {
         GeometryReader { cadre in
             let gauche = gouttiere + 12
@@ -75,7 +106,7 @@ struct GrilleDesHeures: View {
                 } supprimer: {
                     supprimer(place.evenement)
                 }
-                    .frame(width: max(colonne - 3, 0), height: haut)
+                    .frame(width: max(colonne * CGFloat(place.largeur) - 3, 0), height: haut)
                     .matchedTransitionSource(id: place.evenement.id, in: espaceDeNoms)
                     .offset(x: gauche + colonne * CGFloat(place.colonne), y: y(place.debut))
             }

@@ -19,7 +19,8 @@ struct FormulaireEvenement: View {
     @State private var erreur: String?
     @FocusState private var saisie: Bool
 
-    init(modele: ModeleAgenda, espaces: EspaceActif, evenement: Evenement?, termine: @escaping () -> Void) {
+    /// `debut` : l'heure touchée dans la grille.
+    init(modele: ModeleAgenda, espaces: EspaceActif, evenement: Evenement?, debut: Heure? = nil, termine: @escaping () -> Void) {
         self.modele = modele
         self.espaces = espaces
         self.evenement = evenement
@@ -29,7 +30,7 @@ struct FormulaireEvenement: View {
         let creneau = if let evenement, !evenement.all_day {
             Creneau(debut: evenement.start.heure, fin: evenement.end.heure)
         } else {
-            propose
+            debut.map(Creneau.dUneHeure) ?? propose
         }
         _titre = State(initialValue: evenement?.title ?? "")
         _lieu = State(initialValue: evenement?.location ?? "")

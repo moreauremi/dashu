@@ -6,6 +6,10 @@ struct VueJour: View {
     let modele: ModeleAgenda
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
+    /// L'heure touchée, au jour montré : un événement s'y crée.
+    let ebauche: Heure?
+    /// Absent en lecture seule.
+    let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
 
     /// Deux ans de part et d'autre d'aujourd'hui.
@@ -19,9 +23,10 @@ struct VueJour: View {
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     ForEach(-Self.etendue...Self.etendue, id: \.self) { rang in
+                        let jour = repere.ajouter(jours: rang)
                         PageDuJour(
-                            jour: repere.ajouter(jours: rang),
-                            modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms, ouvrir: ouvrir
+                            jour: jour, modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms,
+                            ebauche: jour == modele.jour ? ebauche : nil, creer: creer, ouvrir: ouvrir
                         )
                         .containerRelativeFrame(.horizontal)
                     }
@@ -112,6 +117,8 @@ private struct PageDuJour: View {
     let modele: ModeleAgenda
     let espaces: EspaceActif
     let espaceDeNoms: Namespace.ID
+    let ebauche: Heure?
+    let creer: ((Heure) -> Void)?
     let ouvrir: (Evenement) -> Void
 
     @State private var aSupprimer: Evenement?
@@ -143,7 +150,7 @@ private struct PageDuJour: View {
                 VStack(spacing: 0) {
                     entete(journee)
                     GrilleDesHeures(
-                        journee: journee, espaces: espaces, espaceDeNoms: espaceDeNoms,
+                        journee: journee, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche, creer: creer,
                         ouvrir: ouvrir, supprimer: { aSupprimer = $0 }
                     )
                     .refreshable { await modele.actualiser() }

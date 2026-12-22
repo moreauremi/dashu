@@ -7,18 +7,25 @@ struct EcranAgenda: View {
     let espaces: EspaceActif
 
     @State private var modele: ModeleAgenda
+    @State private var notes: ModeleNotes
+    /// La note prise sur un cours s'ouvre ici : on revient au même jour.
+    @State private var chemin: [ResumeNote] = []
+    @State private var noteEnCours = false
     @State private var colonne = NavigationSplitViewColumn.detail
     @State private var feuille: Feuille?
+    /// L'heure touchée dans la grille : elle reste marquée jusqu'à ce que la feuille y soit rentrée.
+    @State private var ebauche: Heure?
     @Namespace private var espaceDeNoms
     @Environment(\.horizontalSizeClass) private var largeur
     @Environment(\.teinte) private var teinte
 
     enum Feuille: Identifiable {
-        case nouveau, detail(Evenement)
+        /// L'heure touchée dans la grille ; absente avec « + ».
+        case nouveau(Heure?), detail(Evenement)
 
         var id: String {
             switch self {
-            case .nouveau: "nouveau"
+            case .nouveau(let debut): debut.map { "nouveau-\($0)" } ?? "nouveau"
             case .detail(let evenement): evenement.id
             }
         }
@@ -28,6 +35,7 @@ struct EcranAgenda: View {
         self.session = session
         self.espaces = espaces
         _modele = State(initialValue: ModeleAgenda(session: session, espaces: espaces))
+        _notes = State(initialValue: ModeleNotes(session: session, espaces: espaces))
     }
 
     var body: some View {
@@ -44,18 +52,31 @@ struct EcranAgenda: View {
             .choixEspace(espaces)
             .toolbar(removing: .sidebarToggle)
         } detail: {
-            VStack(spacing: 0) {
-                VueJour(modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms) { feuille = .detail($0) }
-                rangeeDuBas.overlay(alignment: .top) { fondu }
-            }
+            NavigationStack(path: $chemin) {
+                VStack(spacing: 0) {
+                    VueJour(
+                        modele: modele, espaces: espaces, espaceDeNoms: espaceDeNoms, ebauche: ebauche,
+                        creer: espaces.lectureSeule ? nil : { creer(a: $0) }
+                    ) { feuille = .detail($0) }
+                    rangeeDuBas.overlay(alignment: .top) { fondu }
+                }
                 .navigationTitle(modele.jour.jourEtMois)
                 .navigationSubtitle("\(modele.jour.nomDuJour) · semaine \(modele.jour.semaine)")
                 .navigationBarTitleDisplayMode(.inline)
                 .choixEspace(espaces)
+                .navigationDestination(for: ResumeNote.self) { note in
+                    NoteOuverte(resume: note, modele: notes, espaces: espaces, reveils: session.reveils)
+                }
+            }
         }
         .navigationSplitViewStyle(.balanced)
-        .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
-        .sheet(item: $feuille) { feuille in
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                VueAvis(avis: $modele.avis)
+                VueAvis(avis: $notes.avis)
+            }
+        }
+        .sheet(item: $feuille, onDismiss: { ebauche = nil }) { feuille in
             contenu(de: feuille).navigationTransition(.zoom(sourceID: feuille.id, in: espaceDeNoms))
         }
         .onAppear { modele.montrerLaCopie(modele.mois) }
@@ -73,7 +94,24 @@ struct EcranAgenda: View {
             guard case .agenda(let jour) = destination else { return }
             Demandes.partagees.destination = nil
             modele.allerA(jour)
+            chemin = []
             colonne = .detail
+        }
+    }
+
+    private func creer(a debut: Heure) {
+        ebauche = debut
+        feuille = .nouveau(debut)
+    }
+
+    private func noter(_ evenement: Evenement) {
+        feuille = nil
+        guard !noteEnCours else { return }
+        noteEnCours = true
+        Task {
+            let note = await notes.prendreUneNote(sur: evenement)
+            noteEnCours = false
+            if let note, chemin.isEmpty { chemin.append(note) }
         }
     }
 
@@ -85,9 +123,9 @@ struct EcranAgenda: View {
     @ViewBuilder
     private func contenu(de feuille: Feuille) -> some View {
         switch feuille {
-        case .nouveau:
+        case .nouveau(let debut):
             NavigationStack {
-                FormulaireEvenement(modele: modele, espaces: espaces, evenement: nil) { self.feuille = nil }
+                FormulaireEvenement(modele: modele, espaces: espaces, evenement: nil, debut: debut) { self.feuille = nil }
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button(role: .close) { self.feuille = nil }.tint(Jeton.texte)
@@ -95,7 +133,10 @@ struct EcranAgenda: View {
                     }
             }
         case .detail(let evenement):
-            FicheEvenement(modele: modele, espaces: espaces, evenement: evenement) { self.feuille = nil }
+            FicheEvenement(
+                modele: modele, espaces: espaces, evenement: evenement,
+                noter: espaces.lectureSeule ? nil : { noter(evenement) }
+            ) { self.feuille = nil }
         }
     }
 
@@ -112,17 +153,19 @@ struct EcranAgenda: View {
                 .tint(teinte)
                 Spacer()
                 if !espaces.lectureSeule {
-                    BoutonPlus(titre: "Nouvel événement") { feuille = .nouveau }
+                    BoutonPlus(titre: "Nouvel événement") { feuille = .nouveau(nil) }
                         .matchedTransitionSource(id: "nouveau", in: espaceDeNoms)
                 }
             }
         }
         .padding(.horizontal)
         .padding(.top, 8)
-        .padding(.bottom, modele.avis == nil ? 12 : 76)
-        .animation(.snappy, value: modele.avis == nil)
+        .padding(.bottom, sansAvis ? 12 : 76)
+        .animation(.snappy, value: sansAvis)
         .background(Jeton.fond)
     }
+
+    private var sansAvis: Bool { modele.avis == nil && notes.avis == nil }
 
     private var fondu: some View {
         LinearGradient(colors: [Jeton.fond.opacity(0), Jeton.fond], startPoint: .top, endPoint: .bottom)

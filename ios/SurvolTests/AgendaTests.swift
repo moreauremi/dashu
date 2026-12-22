@@ -20,6 +20,12 @@ struct AgendaTests {
         #expect(creneau.fin == (try h("23:59")))
     }
 
+    @Test func uneHeureDepuisLEndroitTouche() throws {
+        #expect(Creneau.dUneHeure(depuis: try h("14:30")).fin == (try h("15:30")))
+        #expect(Creneau.dUneHeure(depuis: try h("23:00")).fin == (try h("23:59")))
+        #expect(Creneau.dUneHeure(depuis: try h("23:00")).valable)
+    }
+
     @Test func creneauPropose() throws {
         let maintenant = try #require(Horodatage("2027-01-11T09:41:00+01:00"))
         #expect(Creneau.propose(pour: maintenant.jour, maintenant: maintenant).debut == (try h("10:00")))

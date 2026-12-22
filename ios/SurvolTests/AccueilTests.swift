@@ -42,6 +42,27 @@ struct AccueilTests {
         #expect(modele.notes.isEmpty && modele.fichiers.isEmpty)
     }
 
+    /// Deux fois « Prendre une note » sur le même cours : une seule note, dans l'espace du cours, prête à écrire.
+    @Test @MainActor func uneSeuleNoteParCours() async throws {
+        let session = Session(
+            serveur: URL(string: "https://essai.invalid")!, transport: TransportEssai(), coffre: CoffreMemoire(renouvellement: "essai"),
+            cache: Cache(dossier: URL.temporaryDirectory.appending(path: "note-\(UUID().uuidString)"))
+        )
+        let espaces = EspaceActif(session: session)
+        await espaces.charger()
+        let agenda = ModeleAgenda(session: session, espaces: espaces)
+        await agenda.charger(agenda.mois)
+        let cours = try #require(agenda.evenements(autourDe: agenda.jour, mois: 0...0).first { $0.event == nil && !$0.all_day && $0.space == "ecole" })
+
+        let notes = ModeleNotes(session: session, espaces: espaces)
+        let creee = try #require(await notes.prendreUneNote(sur: cours))
+        #expect(creee.title == "\(cours.nomCourt) · \(cours.start.jour.jourEtMois)")
+        #expect(creee.space == "ecole")
+        #expect(notes.ouverte?.id == creee.id)
+        await notes.fermer()
+        #expect(await notes.prendreUneNote(sur: cours)?.id == creee.id)
+    }
+
     /// Avec les données d'essai : l'Accueil trouve des cours, des notes, et seulement les tâches dues.
     @Test @MainActor func lAccueilSeRemplit() async {
         let cache = Cache(dossier: URL.temporaryDirectory.appending(path: "accueil-\(UUID().uuidString)"))

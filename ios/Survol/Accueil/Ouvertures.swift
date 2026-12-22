@@ -25,6 +25,8 @@ struct Ouvertures: ViewModifier {
     let notes: ModeleNotes
     @Binding var evenement: Evenement?
     let espaceDeNoms: Namespace.ID
+    /// « Prendre une note » dans la fiche d'un événement ; absent là où l'écran ne sait pas l'ouvrir.
+    var noter: ((Evenement) -> Void)?
 
     func body(content: Content) -> some View {
         content
@@ -32,7 +34,10 @@ struct Ouvertures: ViewModifier {
                 ecran(destination).navigationTransition(.zoom(sourceID: destination.source, in: espaceDeNoms))
             }
             .sheet(item: $evenement) { ouvert in
-                FicheEvenement(modele: agenda, espaces: espaces, evenement: ouvert) { evenement = nil }
+                FicheEvenement(
+                    modele: agenda, espaces: espaces, evenement: ouvert,
+                    noter: noter.map { noter in { evenement = nil; noter(ouvert) } }
+                ) { evenement = nil }
                     .navigationTransition(.zoom(sourceID: ouvert.id, in: espaceDeNoms))
             }
     }

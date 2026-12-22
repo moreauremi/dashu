@@ -9,9 +9,34 @@ struct CarteCours: View {
     var jour: String?
     /// « encore 35 min »
     var reste: String?
+    /// La note de ce cours se crée : le bouton attend.
+    var noteEnCours = false
+    /// Prendre une note, d'un seul geste ; absent dans la recherche et pour un autre jour.
+    var noter: (() -> Void)?
     let ouvrir: () -> Void
 
     var body: some View {
+        if let noter {
+            HStack(spacing: 8) {
+                // Deux boutons dans une ligne : sans style à eux, un toucher ferait les deux.
+                carte(chevron: false).buttonStyle(.plain)
+                Button(action: noter) {
+                    ZStack {
+                        if noteEnCours { ProgressView() } else { Image(systemName: "square.and.pencil").font(.title3) }
+                    }
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .disabled(noteEnCours)
+                .accessibilityLabel("Prendre une note sur \(evenement.nomCourt)")
+            }
+        } else {
+            carte(chevron: true)
+        }
+    }
+
+    private func carte(chevron: Bool) -> some View {
         Button(action: ouvrir) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -31,9 +56,11 @@ struct CarteCours: View {
                         .fill(CouleurEspace(cle: espaces.espace(evenement.space)?.color ?? ""))
                         .frame(width: 4)
                 }
-                Image(systemName: "chevron.forward")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Jeton.texte3)
+                if chevron {
+                    Image(systemName: "chevron.forward")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Jeton.texte3)
+                }
             }
             .padding(.vertical, 6)
             .contentShape(.rect)

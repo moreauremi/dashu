@@ -13,10 +13,14 @@ struct EcranAccueil: View {
     @State private var chemin: [Destination] = []
     @State private var aSupprimer: Tache?
     @State private var toutesLesTaches = false
+    /// L'événement dont la note se crée.
+    @State private var noteEnCours: String?
     @Namespace private var espaceDeNoms
 
     /// Au-delà, les tâches en retard cacheraient les notes.
-    private static let tachesMontrees = 8
+    private static let tachesMontrees = 5
+    /// À partir de cette heure, demain compte autant qu'aujourd'hui.
+    private static let soir = 18
 
     init(session: Session, espaces: EspaceActif) {
         self.session = session
@@ -51,7 +55,8 @@ struct EcranAccueil: View {
                 agenda: modele.agenda,
                 notes: notesOuvertes,
                 evenement: $evenement,
-                espaceDeNoms: espaceDeNoms
+                espaceDeNoms: espaceDeNoms,
+                noter: espaces.lectureSeule ? nil : { noter($0) }
             ))
         }
         .overlay(alignment: .bottom) { AvisReunis(taches: modele.taches, agenda: modele.agenda, notes: notesOuvertes) }
@@ -74,15 +79,19 @@ struct EcranAccueil: View {
         let aujourdhui = Paris.jour(maintenant)
         let echec = echecPartout(aujourdhui)
         let point = Agenda.pointCours(parmi: modele.agenda.evenements(autourDe: aujourdhui, mois: 0...1), maintenant: maintenant)
+        let agendaLu = montre("calendar") && modele.agenda.chargement(du: aujourdhui) == .pret
+        let tachesLues = montre("tasks") && modele.taches.chargement == .pret
+        let phrase = Agenda.phraseDuMoment(agendaLu ? point : nil, taches: tachesLues ? modele.duJour(aujourdhui).count : nil, jour: aujourdhui)
         return List {
             if echec == nil {
+                if let phrase { Section { PhraseDuMoment(texte: phrase) } }
                 if montre("calendar") { cours(point, maintenant: maintenant) }
-                if montre("tasks") { taches(aujourdhui) }
+                if montre("tasks") { taches(aujourdhui, soir: point.journee == .finie || Horodatage(date: maintenant).heure.heure >= Self.soir) }
                 if montre("notes") { notes(aujourdhui) }
             }
         }
         // Un cours qui commence ou finit : les cartes changent de place, sans saut.
-        .animation(.default, value: point.enCours.map(\.id) + [point.suivant?.id ?? ""])
+        .animation(.default, value: point.enCours.map(\.id) + [point.suivant?.id ?? "", phrase ?? ""])
         .accessibilityIdentifier("ecran-accueil")
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
@@ -146,36 +155,34 @@ struct EcranAccueil: View {
             if !point.enCours.isEmpty {
                 Section {
                     ForEach(point.enCours) { cours in
-                        carte(cours, reste: "encore \(Delai.texte(Agenda.minutes(de: maintenant, a: cours.end)))")
+                        carte(cours, aujourdhui: aujourdhui, reste: "encore \(Delai.texte(Agenda.minutes(de: maintenant, a: cours.end)))")
                     }
                 } header: {
                     EnTete(titre: "En ce moment")
                 }
             }
-            Section {
-                switch point.journee {
-                case .aVenir: EmptyView()
-                case .finie: LigneCalme("Rien d’autre à heure fixe aujourd’hui.")
-                case .sansCours: LigneCalme("Rien à heure fixe aujourd’hui.")
-                }
-                if let suivant = point.suivant {
-                    carte(suivant)
-                } else if modele.agenda.chargement(du: aujourdhui.premierDuMois.decale(mois: 1)) == .enCours {
-                    Fantomes(nombre: 1)
-                } else {
-                    LigneCalme("Rien d’autre de prévu dans ton agenda pour l’instant.")
-                }
-            } header: {
-                let delai = point.suivant.map { Delai.avant($0, maintenant: maintenant) }
-                EnTete(titre: "Ensuite", detail: delai).quiCompte(delai)
+            if !point.touteLaJournee.isEmpty {
+                Section { ForEach(point.touteLaJournee) { carte($0, aujourdhui: aujourdhui) } } header: { EnTete(titre: "Toute la journée") }
+            }
+            if let suivant = point.suivant {
+                let delai = Delai.avant(suivant, maintenant: maintenant)
+                Section { carte(suivant, aujourdhui: aujourdhui) } header: { EnTete(titre: "Ensuite", detail: delai).quiCompte(delai) }
+            } else if modele.agenda.chargement(du: aujourdhui.premierDuMois.decale(mois: 1)) == .enCours {
+                Section { Fantomes(nombre: 1) } header: { EnTete(titre: "Ensuite") }
             }
         }
     }
 
-    private func carte(_ cours: Evenement, reste: String? = nil) -> some View {
-        CarteCours(evenement: cours, espaces: espaces, reste: reste) { evenement = cours }
+    private func carte(_ cours: Evenement, aujourdhui: Jour, reste: String? = nil) -> some View {
+        CarteCours(
+            evenement: cours, espaces: espaces, reste: reste, noteEnCours: noteEnCours == cours.id,
+            noter: espaces.lectureSeule || !cours.couvre(aujourdhui) ? nil : { noter(cours) }
+        ) { evenement = cours }
             .contextMenu {
                 Button("Ouvrir", systemImage: "eye") { evenement = cours }
+                if !espaces.lectureSeule {
+                    Button("Prendre une note", systemImage: "square.and.pencil") { noter(cours) }
+                }
             } preview: {
                 ApercuEvenement(evenement: cours, espaces: espaces)
             }
@@ -183,11 +190,39 @@ struct EcranAccueil: View {
             .listRowBackground(Jeton.carte)
     }
 
+    private func noter(_ cours: Evenement) {
+        guard noteEnCours == nil else { return }
+        noteEnCours = cours.id
+        Task {
+            let note = await notesOuvertes.prendreUneNote(sur: cours)
+            noteEnCours = nil
+            // Autre chose s'est ouvert entre-temps : on ne pousse rien par-dessus.
+            if let note, chemin.isEmpty { chemin.append(.note(note)) }
+        }
+    }
+
     // MARK: Les tâches
 
-    private func taches(_ aujourdhui: Jour) -> some View {
+    /// Celles d'aujourd'hui. Le soir, ou s'il n'y en a pas, celles du prochain jour où quelque chose est à rendre.
+    @ViewBuilder
+    private func taches(_ aujourdhui: Jour, soir: Bool) -> some View {
         let duJour = modele.duJour(aujourdhui)
+        if modele.taches.chargement != .pret || !duJour.isEmpty { dAujourdhui(duJour, aujourdhui) }
+        if soir || duJour.isEmpty, modele.taches.chargement == .pret, let ensuite = modele.pourEnsuite(aujourdhui) {
+            Section {
+                ForEach(ensuite.taches.prefix(Self.tachesMontrees)) { tache in ligne(tache, aujourdhui) }
+            } header: {
+                EnTete(titre: "Pour \(ensuite.jour.relatif(a: aujourdhui))", detail: Self.nombre(ensuite.taches.count)).quiCompte(ensuite.taches.count)
+            }
+        }
+    }
+
+    private static func nombre(_ taches: Int) -> String { "\(taches) tâche\(taches > 1 ? "s" : "")" }
+
+    private func dAujourdhui(_ duJour: [Tache], _ aujourdhui: Jour) -> some View {
         let montrees = toutesLesTaches ? duJour : Array(duJour.prefix(Self.tachesMontrees))
+        let enRetard = duJour.count { tache in tache.due_date.map { $0 < aujourdhui } ?? false }
+        let detail = Self.nombre(duJour.count) + (enRetard > 0 ? ", \(enRetard) en retard" : "")
         return Section {
             switch modele.taches.chargement {
             case .premier:
@@ -195,7 +230,6 @@ struct EcranAccueil: View {
             case .echec(let erreur):
                 LigneEchec(erreur: erreur, reessayer: recharger)
             case .pret:
-                if duJour.isEmpty { LigneCalme("Rien à faire aujourd’hui.") }
                 ForEach(montrees) { tache in ligne(tache, aujourdhui) }
                 if montrees.count < duJour.count {
                     Button("Tout afficher (\(duJour.count))") { withAnimation { toutesLesTaches = true } }
@@ -203,8 +237,7 @@ struct EcranAccueil: View {
                 }
             }
         } header: {
-            EnTete(titre: "Aujourd’hui", detail: duJour.isEmpty ? nil : "\(duJour.count) tâche\(duJour.count > 1 ? "s" : "")")
-                .quiCompte(duJour.count)
+            EnTete(titre: "Aujourd’hui", detail: duJour.isEmpty ? nil : detail).quiCompte(detail)
         }
     }
 

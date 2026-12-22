@@ -35,6 +35,11 @@ final class ModeleAccueil {
             .sorted { Self.rang($0, aujourdhui) < Self.rang($1, aujourdhui) }
     }
 
+    /// Le soir, ou quand rien n'est à faire aujourd'hui : ce qui vient, dans la semaine.
+    func pourEnsuite(_ aujourdhui: Jour) -> (jour: Jour, taches: [Tache])? {
+        prochaineEcheance(taches.colonne(.todo) + taches.colonne(.doing), apres: aujourdhui)
+    }
+
     private static func rang(_ tache: Tache, _ aujourdhui: Jour) -> (Int, Int, Int) {
         (tache.due_date?.jours(jusqua: aujourdhui) ?? 0, tache.due_time?.minutes ?? .max, tache.id)
     }

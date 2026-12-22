@@ -16,6 +16,9 @@ struct Creneau: Equatable {
         return Creneau(debut: heure(debut), fin: heure(debut + 60))
     }
 
+    /// Une heure, à partir de l'endroit touché dans la grille.
+    static func dUneHeure(depuis debut: Heure) -> Creneau { Creneau(debut: debut, fin: heure(debut.minutes + 60)) }
+
     /// Bornée à 23:59.
     private static func heure(_ minutes: Int) -> Heure {
         let bornees = min(max(minutes, 0), 24 * 60 - 1)
