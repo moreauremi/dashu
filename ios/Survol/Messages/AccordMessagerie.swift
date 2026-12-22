@@ -61,7 +61,7 @@ struct VueAccord: View {
         .bandeauHorsLigne(modele.horsLigne)
     }
 
-    private func envoyer(_ reponse: @escaping () async -> String?) {
+    private func envoyer(_ reponse: @escaping @MainActor () async -> String?) {
         guard !envoi else { return }
         envoi = true
         erreur = nil
