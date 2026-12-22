@@ -442,7 +442,12 @@ async fn un_jeton_de_renouvellement_reutilise_revoque_tout() {
     let (_, body) = refresh(&app, &stranger, &new_refresh).await;
     assert_eq!(body["error"], "invalid_grant");
 
-    // L'ancien revient : il a été copié, toute l'autorisation tombe.
+    // L'ancien revient plus de 30 secondes après : il a été copié, toute
+    // l'autorisation tombe.
+    sqlx::query("UPDATE oauth_refresh_used SET used_at = used_at - 31")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let (status, body) = refresh(&app, &client_id, &first_refresh).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "invalid_grant");
@@ -619,4 +624,45 @@ async fn une_session_coupee_n_autorise_plus_d_application() {
     let connecte = autre.login(ALICE, crate::common::PASSWORD).await;
     assert_eq!(connecte.location(), "/oauth/authorize");
     assert_eq!(autre.get("/oauth/authorize").await.status, StatusCode::OK);
+}
+
+async fn autorisations(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM oauth_grants")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+/// Réponse perdue en route : dans les 30 secondes, le même jeton redonne la
+/// même suite. Après, ou si la suite a déjà servi, l'autorisation tombe.
+#[tokio::test]
+async fn un_renouvellement_repete_n_a_qu_une_suite() {
+    let app = TestApp::new().await;
+    let (client_id, _, r0) = full_grant(&app, ALICE).await;
+
+    // Deux demandes au même moment : une seule suite, pas deux branches.
+    let ((s1, a), (s2, b)) = tokio::join!(
+        refresh(&app, &client_id, &r0),
+        refresh(&app, &client_id, &r0)
+    );
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK), "{a} {b}");
+    assert_eq!(a["refresh_token"], b["refresh_token"]);
+    let r1 = a["refresh_token"].as_str().unwrap().to_string();
+    let (_, encore) = refresh(&app, &client_id, &r0).await;
+    assert_eq!(encore["refresh_token"], r1.as_str());
+    // Un autre client n'a pas droit à cette grâce.
+    let stranger = register(&app, CLAUDE_CALLBACK).await;
+    let (status, _) = refresh(&app, &stranger, &r0).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // La suite sert à son tour : l'ancien jeton n'a plus de grâce.
+    let (status, c) = refresh(&app, &client_id, &r1).await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let r2 = c["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(r2, r1);
+    let (_, body) = refresh(&app, &client_id, &r0).await;
+    assert_eq!(body["error"], "invalid_grant");
+    let (_, body) = refresh(&app, &client_id, &r2).await;
+    assert_eq!(body["error"], "invalid_grant", "tout est révoqué");
+    assert_eq!(autorisations(&app).await, 0);
 }

@@ -17,7 +17,7 @@ sqlx 263f477f753e4c6f151373be517655a44ca433a8fb847ab88c756fbeec7ffa37 : corbeill
 sqlx 2fafe28f93ee5117ad16143b7c5588063976976aeb78be475f39180d8cebc56c : console organisation fermer (Rémi) : les comptes de l'organisation fermée
 sqlx 34a07f294e3e545523f12fbda7d0a2f897cf26b722622e5f7e6198689638f87e : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
 sqlx 37e207d9f56c71b635a12fcb3882392c84cc9a30b16b20f06fbf1e02df94e186 : API_USER_EMAIL (compte de l'API d'environnement) ; ApiUser::load refuse un compte d'organisation (401)
-sqlx 472021c3edbcb02d197a8a6e250bd3b50e4eeb8ccec96e3f3dab0b1aebe85520 : rafraîchissement OAuth : un compte d'organisation n'obtient jamais d'autorisation (consentement 404), et ApiUser::load le refuse
+sqlx 52a5bf143711c779565ac0be1c254dc10c84c01b030d239e1bdd4febe023a2c3 : rafraîchissement OAuth : un compte d'organisation n'obtient jamais d'autorisation (consentement 404), et ApiUser::load le refuse
 sqlx 48652be5a0bcb634a7fdadcbeb5e14ef0e7d0a7bf988e036518e98bdbcd22540 : page Instance : administrateur d'installation seulement (jamais un compte d'école)
 sqlx 57c83b6a6482a9a0c853340568a6a3e91bdcab1a73c8bd57434f26abe8db0910 : le compte supprimé lui-même
 sqlx 5a2b30a5433452cb17a16c14da0f7bb03d5ee671cacb80bb1b13abc5eb44a10d : lien d'école : une adresse a-t-elle déjà un compte (booléen, aucune donnée rendue ; la réponse reste neutre)

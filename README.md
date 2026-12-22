@@ -464,7 +464,7 @@ C'est OAuth 2.1, tel que MCP le demande (le détail est dans [SPEC.md](SPEC.md),
 | `GET /.well-known/oauth-authorization-server` | Adresses des étapes suivantes, PKCE obligatoire (RFC 8414). |
 | `POST /oauth/register` | Claude s'enregistre (RFC 7591). Seules les adresses de retour de Claude sont acceptées : `https://claude.ai/api/mcp/auth_callback`, `https://claude.com/api/mcp/auth_callback`, et `http://localhost` ou `http://127.0.0.1` sur n'importe quel port pour Claude Code. |
 | `GET`, `POST /oauth/authorize` | La page « Autoriser », puis le retour chez Claude avec un code à usage unique (60 secondes). |
-| `POST /oauth/token` | Le code et le secret PKCE contre un jeton d'accès (1 heure, `/mcp` seulement) et un jeton de renouvellement (90 jours, changé à chaque usage ; un ancien qui revient révoque toute l'autorisation). |
+| `POST /oauth/token` | Le code et le secret PKCE contre un jeton d'accès (1 heure, `/mcp` seulement) et un jeton de renouvellement (90 jours, changé à chaque usage ; un ancien qui revient révoque toute l'autorisation, sauf le dernier pendant 30 secondes, si la réponse s'est perdue). |
 | `POST /oauth/revoke` | Claude révoque son accès en se déconnectant (RFC 7009). |
 
 `/oauth/register`, `/oauth/token` et `/oauth/revoke` ont leur propre limite par adresse IP (20 demandes d'un coup, puis une toutes les 3 secondes). Rien à configurer sur le serveur : l'adresse publique est `BASE_URL`.

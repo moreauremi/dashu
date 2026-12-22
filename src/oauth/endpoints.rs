@@ -32,6 +32,9 @@ use crate::time;
 const NAME_MAX_CHARS: usize = 100;
 /// Adresses de retour au plus par application.
 const MAX_REDIRECTS: usize = 10;
+/// Un renouvellement dont la réponse s'est perdue peut être redemandé avec le
+/// même jeton pendant 30 secondes.
+const REPLAY_SECONDS: i64 = 30;
 
 pub fn router() -> Router<AppState> {
     let config = Arc::new(
@@ -287,6 +290,10 @@ async fn token(State(state): State<AppState>, body: Bytes) -> Response {
         .await?;
         sqlx::query!("DELETE FROM oauth_grants WHERE expires_at <= ?", now)
             .execute(&state.db)
+            .await?;
+        let vieux = now - REFRESH_SECONDS;
+        sqlx::query!("DELETE FROM oauth_refresh_used WHERE used_at <= ?", vieux)
+            .execute(&state.db)
             .await
     }
     .await;
@@ -453,29 +460,16 @@ async fn refresh(state: &AppState, form: &TokenForm, now: i64) -> anyhow::Result
     };
     let presented_hash = tokens::hash(presented);
 
-    // Un ancien jeton qui revient a été copié : toute l'autorisation tombe.
-    let reused = sqlx::query_scalar!(
-        r#"SELECT id AS "id!" FROM oauth_grants WHERE previous_refresh_hash = ?"#,
-        presented_hash
-    )
-    .fetch_optional(&state.db)
-    .await?;
-    if let Some(grant_id) = reused {
-        sqlx::query!("DELETE FROM oauth_grants WHERE id = ?", grant_id)
-            .execute(&state.db)
-            .await?;
-        tracing::warn!("jeton de renouvellement réutilisé : autorisation révoquée");
-        return Ok(invalid_grant(
-            "jeton de renouvellement déjà utilisé : l'autorisation est révoquée",
-        ));
-    }
-
+    let suivant = successeur(&state.config.session_secret, presented);
+    let next_hash = tokens::hash(&suivant);
     let Some(grant) = sqlx::query!(
-        r#"SELECT g.id AS "id!", g.user_id, g.client_id, u.email, c.name AS client_name
+        r#"SELECT g.id AS "id!", g.user_id, g.client_id, g.refresh_hash, u.email,
+                  c.name AS client_name, used.used_at AS "used_at?"
            FROM oauth_grants g
            JOIN users u ON u.id = g.user_id
            JOIN oauth_clients c ON c.client_id = g.client_id
-           WHERE g.refresh_hash = ? AND g.expires_at > ?"#,
+           LEFT JOIN oauth_refresh_used used ON used.grant_id = g.id AND used.token_hash = ?1
+           WHERE (g.refresh_hash = ?1 OR used.token_hash IS NOT NULL) AND g.expires_at > ?2"#,
         presented_hash,
         now
     )
@@ -484,6 +478,20 @@ async fn refresh(state: &AppState, form: &TokenForm, now: i64) -> anyhow::Result
     else {
         return Ok(invalid_grant("jeton de renouvellement inconnu ou expiré"));
     };
+    // Un ancien jeton qui revient a été copié : toute l'autorisation tombe.
+    // Sauf si la réponse s'est perdue en route : la suite n'a pas encore servi,
+    // et l'échange date de moins de 30 secondes.
+    if let Some(used_at) = grant.used_at
+        && (grant.refresh_hash != next_hash || now - used_at > REPLAY_SECONDS)
+    {
+        sqlx::query!("DELETE FROM oauth_grants WHERE id = ?", grant.id)
+            .execute(&state.db)
+            .await?;
+        tracing::warn!("jeton de renouvellement réutilisé : autorisation révoquée");
+        return Ok(invalid_grant(
+            "jeton de renouvellement déjà utilisé : l'autorisation est révoquée",
+        ));
+    }
     if grant.client_id != client_id {
         return Ok(invalid_grant("ce jeton n'a pas été donné à ce client"));
     }
@@ -491,28 +499,54 @@ async fn refresh(state: &AppState, form: &TokenForm, now: i64) -> anyhow::Result
         return Ok(invalid_grant("ce compte n'a plus accès"));
     }
 
-    let refresh_token = tokens::generate();
-    let refresh_hash = tokens::hash(&refresh_token);
+    // La condition sur `refresh_hash` départage deux demandes simultanées :
+    // elles écrivent la même suite, une autorisation n'a jamais deux branches.
     let expires_at = now + REFRESH_SECONDS;
-    sqlx::query!(
-        "UPDATE oauth_grants SET previous_refresh_hash = refresh_hash, refresh_hash = ?,
-           last_used_at = ?, expires_at = ? WHERE id = ?",
-        refresh_hash,
+    let mut tx = state.db.begin().await?;
+    let done = sqlx::query!(
+        "UPDATE oauth_grants SET refresh_hash = ?1, last_used_at = ?2, expires_at = ?3
+          WHERE id = ?4 AND refresh_hash IN (?1, ?5)",
+        next_hash,
         now,
         expires_at,
-        grant.id
+        grant.id,
+        presented_hash
     )
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
+    if done.rows_affected() == 0 {
+        return Ok(invalid_grant("jeton de renouvellement déjà utilisé"));
+    }
+    sqlx::query!(
+        "INSERT INTO oauth_refresh_used (token_hash, grant_id, used_at) VALUES (?, ?, ?)
+         ON CONFLICT (token_hash) DO NOTHING",
+        presented_hash,
+        grant.id,
+        now
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     Ok(issue(
         state,
         grant.id,
         grant.user_id,
         &grant.client_name,
-        &refresh_token,
+        &suivant,
         now,
     )
     .await?)
+}
+
+/// Le jeton de renouvellement qui suit celui-ci. Calculé avec le secret du
+/// serveur plutôt que tiré au hasard : un échange répété redonne la même
+/// suite, sans garder aucun jeton en clair.
+fn successeur(secret: &str, token: &str) -> String {
+    use ring::hmac;
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    let tag = hmac::sign(&key, format!("oauth renouvellement {token}").as_bytes());
+    let hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    format!("{}{hex}", tokens::PREFIX)
 }
 
 // ---------------------------------------------------------------------
@@ -545,5 +579,20 @@ async fn revoke(State(state): State<AppState>, body: Bytes) -> Response {
             no_store(StatusCode::OK.into_response())
         }
         Err(error) => server_error(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_suite_d_un_jeton_depend_du_secret() {
+        let token = tokens::generate();
+        let suite = successeur("secret", &token);
+        assert!(tokens::looks_like_token(&suite));
+        assert_eq!(suite, successeur("secret", &token));
+        assert_ne!(suite, successeur("autre", &token));
+        assert_ne!(suite, successeur("secret", &suite));
     }
 }

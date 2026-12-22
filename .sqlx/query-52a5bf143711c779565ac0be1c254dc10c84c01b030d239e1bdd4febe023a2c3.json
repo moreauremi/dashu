@@ -1,0 +1,56 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.id AS \"id!\", g.user_id, g.client_id, g.refresh_hash, u.email,\n                  c.name AS client_name, used.used_at AS \"used_at?\"\n           FROM oauth_grants g\n           JOIN users u ON u.id = g.user_id\n           JOIN oauth_clients c ON c.client_id = g.client_id\n           LEFT JOIN oauth_refresh_used used ON used.grant_id = g.id AND used.token_hash = ?1\n           WHERE (g.refresh_hash = ?1 OR used.token_hash IS NOT NULL) AND g.expires_at > ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      },
+      {
+        "name": "user_id",
+        "ordinal": 1,
+        "type_info": "Integer"
+      },
+      {
+        "name": "client_id",
+        "ordinal": 2,
+        "type_info": "Text"
+      },
+      {
+        "name": "refresh_hash",
+        "ordinal": 3,
+        "type_info": "Text"
+      },
+      {
+        "name": "email",
+        "ordinal": 4,
+        "type_info": "Text"
+      },
+      {
+        "name": "client_name",
+        "ordinal": 5,
+        "type_info": "Text"
+      },
+      {
+        "name": "used_at?",
+        "ordinal": 6,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "52a5bf143711c779565ac0be1c254dc10c84c01b030d239e1bdd4febe023a2c3"
+}
