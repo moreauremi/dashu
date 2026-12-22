@@ -61,11 +61,11 @@ const LIMITE: &str =
     "Tu as déjà envoyé 10 signalements en 24 heures. Si c'est urgent, écris à support@survol.dev.";
 /// Signalement contre un administrateur de Survol, sans référent pour le lire.
 /// Les contacts officiels, sans autre adresse (Rémi, 22 décembre 2026).
-const RECOURS: &str = "Ce signalement vise un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
+const RECOURS: &str = "Ce signalement vise ou concerne un administrateur de Survol : il ne peut pas le traiter lui-même. Rien n'a été enregistré ni envoyé. Contenu illégal : internet-signalement.gouv.fr (la plateforme de la police). Harcèlement : le 3018. Danger : le 17 ou le 112.";
 /// Survol ne sait pas qui a modifié une note : la signaler enverrait le nom de
 /// son auteur à l'administrateur, même si c'est lui qui l'a modifiée.
 const SA_NOTE: &str = "C'est ta note : la signaler ne dit pas qui l'a modifiée. Signale plutôt la personne, depuis la page Membres de l'espace, et écris ce qu'elle a changé.";
-const ACCORD: &str = "Ce signalement vise un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
+const ACCORD: &str = "Ce signalement vise ou concerne un administrateur de Survol : c'est le référent de ton école qui le lira, avec ton texte. Confirme que tu es d'accord, ou n'envoie rien.";
 const SUIVI: &str = "/settings/signalements";
 const ADMIN: &str = "/settings/instance/signalements";
 
