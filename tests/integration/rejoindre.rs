@@ -1037,3 +1037,39 @@ async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
     assert_eq!(reponse.status, StatusCode::SEE_OTHER, "{}", reponse.body);
     assert_eq!(nom("lea@ecole-a.test").await.as_deref(), Some("lea.d"));
 }
+
+#[tokio::test]
+async fn une_adresse_suspendue_puis_supprimee_ne_se_reinscrit_pas() {
+    let p = pilote().await;
+    let eleve = "eleve@ecole-a.test";
+    crate::empreintes::suspendu_puis_parti(&p.app, eleve, Some(p.a)).await;
+    // La demande ne dit rien : même réponse que pour une autre adresse.
+    let refusee = demander(&p.app, &p.lien_a, "eleve+2@ecole-a.test").await;
+    let autre = demander(&p.app, &p.lien_a, "autre@ecole-a.test").await;
+    assert_eq!((refusee.status, &refusee.body), (autre.status, &autre.body));
+    let messages = attendre(&p.faux, 2).await;
+    let jeton = |a: &str| jeton_du(messages.iter().find(|m| m.a == [a]).unwrap());
+    let mut c = p.app.client();
+    let reponse = confirmer(&mut c, &jeton(eleve), &BONS).await;
+    assert!(
+        reponse
+            .body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment"),
+        "{}",
+        reponse.body
+    );
+    let comptes = "SELECT count(*) FROM users WHERE email = 'eleve@ecole-a.test'";
+    assert_eq!(nombre(&p.app, comptes).await, 0);
+    let mut c = p.app.client();
+    let reponse = confirmer(&mut c, &jeton("autre@ecole-a.test"), &BONS).await;
+    assert_eq!(reponse.location(), "/", "{}", reponse.body);
+    // Levée : le même jeton, non consommé, ouvre le compte.
+    assert!(
+        dashu::empreintes::lever(&p.app.state.db, eleve)
+            .await
+            .unwrap()
+    );
+    let mut c = p.app.client();
+    let reponse = confirmer(&mut c, &jeton(eleve), &BONS).await;
+    assert_eq!(reponse.location(), "/", "{}", reponse.body);
+}

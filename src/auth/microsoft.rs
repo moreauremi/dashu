@@ -793,6 +793,15 @@ pub async fn retour(
             true,
         ));
     }
+    let now = crate::time::now();
+    if crate::empreintes::refusee(&mut state.db.acquire().await?, &identite.email, now).await? {
+        return Ok(message(
+            StatusCode::OK,
+            crate::empreintes::TITRE,
+            crate::empreintes::REFUS,
+            false,
+        ));
+    }
     session
         .insert(
             ATTENTE,
@@ -984,6 +993,15 @@ pub async fn creer(
     let Identite { tid, oid, email } = &attente.identite;
     let now = crate::time::now();
     let mut tx = state.db.begin().await?;
+    // La page « Créer ton compte » a pu s'ouvrir avant la suppression.
+    if crate::empreintes::refusee(&mut tx, email, now).await? {
+        return Ok(message(
+            StatusCode::OK,
+            crate::empreintes::TITRE,
+            crate::empreintes::REFUS,
+            false,
+        ));
+    }
     // Écriture d'abord : la transaction prend le verrou tout de suite, deux
     // créations simultanées ne comptent pas la même dernière place. Le
     // déclencheur de 0056 refuse un `tid` qui n'est plus celui de l'école.

@@ -1534,3 +1534,39 @@ async fn la_creation_reprend_la_page_demandee() {
         "/oauth/authorize"
     );
 }
+
+#[tokio::test]
+async fn une_adresse_suspendue_puis_supprimee_n_ouvre_pas_de_compte() {
+    let p = pilote().await;
+    let eleve = "eleve@ecole-a.test";
+    // Une page « Créer ton compte » ouverte avant la suspension.
+    let mut avant = p.app.client();
+    let depart = partir(&mut avant).await;
+    let jeton = membre_a(&p, &depart, "oid-1", eleve);
+    let retour = revenir(&p, &mut avant, &depart, &jeton).await;
+    assert_eq!(retour.location(), "/auth/microsoft/creer");
+    crate::empreintes::suspendu_puis_parti(&p.app, eleve, Some(p.a)).await;
+    let comptes_avant = comptes(&p.app).await;
+    let reponse = creer(&mut avant, true).await;
+    assert!(
+        reponse
+            .body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment"),
+        "{}",
+        reponse.body
+    );
+    // Un nouveau départ : refusé dès le retour de Microsoft.
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = membre_a(&p, &depart, "oid-2", eleve);
+    let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
+    assert!(
+        retour
+            .body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment"),
+        "{}",
+        retour.body
+    );
+    assert_eq!(comptes(&p.app).await, comptes_avant);
+    inscrire(&p, "oid-3", "autre@ecole-a.test").await;
+}

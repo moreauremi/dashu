@@ -259,7 +259,7 @@ pub async fn callback(
     // Inscription fermée : même refus qu'un mauvais mot de passe.
     if !state.adresse_permise(&identity.email).await? {
         tracing::warn!("connexion Google refusée : email hors de ALLOWED_EMAILS");
-        return Ok(see_other("/login?e=refuse"));
+        return Ok(see_other(refus(&state.db, &identity.email).await?));
     }
 
     // Liaison demandée depuis les réglages par un utilisateur déjà connecté :
@@ -288,16 +288,29 @@ pub async fn callback(
         return Ok(see_other("/settings/compte"));
     }
 
-    // Compte d'organisation : même refus qu'une adresse hors liste.
+    // Compte d'organisation : même refus qu'une adresse hors liste. Adresse
+    // d'un compte suspendu puis supprimé : elle est prouvée, on le dit.
     let Some(user_id) = find_or_create_user(&state.db, &identity).await? else {
-        tracing::warn!("connexion Google refusée : compte d'organisation");
-        return Ok(see_other("/login?e=refuse"));
+        tracing::warn!("connexion Google refusée : aucun compte ouvert");
+        return Ok(see_other(refus(&state.db, &identity.email).await?));
     };
     if let Err(error) = completer_profil(&state.db, &google.http, user_id, &identity).await {
         tracing::warn!(error = %error, "profil Google non pré-rempli");
     }
     sign_in(&state, &session, user_id).await?;
     Ok(see_other(&super::after_sign_in(&session).await?))
+}
+
+/// Où mène un refus, l'adresse étant prouvée par Google.
+async fn refus(db: &sqlx::SqlitePool, email: &str) -> AppResult<&'static str> {
+    let mut db = db.acquire().await?;
+    Ok(
+        if crate::empreintes::refusee(&mut db, email, crate::time::now()).await? {
+            "/login?e=adresse"
+        } else {
+            "/login?e=refuse"
+        },
+    )
 }
 
 /// Prénom, nom et photo de Google, tant que le compte n'a rien de tout cela
@@ -339,7 +352,8 @@ const GOOGLE_ORGANISATION: &str =
 
 /// Retrouve le compte dashu d'une identité Google, ou le crée. `None` pour
 /// un compte d'organisation : un seul chemin d'authentification pour eux, le
-/// mot de passe (ni liaison par l'adresse, ni connexion par Google).
+/// mot de passe (ni liaison par l'adresse, ni connexion par Google) ; `None`
+/// aussi pour une adresse qui ne peut pas ouvrir de compte (`empreintes`).
 ///
 /// L'ordre compte : d'abord par identifiant Google (compte déjà lié), puis
 /// par email vérifié (premier passage par Google d'un compte créé avec un mot
@@ -381,6 +395,9 @@ async fn find_or_create_user(
     }
 
     let now = crate::time::now();
+    if crate::empreintes::refusee(&mut db.acquire().await?, &identity.email, now).await? {
+        return Ok(None);
+    }
     let id = sqlx::query!(
         // `session_epoch` au hasard : voir `auth::set_password`.
         "INSERT INTO users (email, google_sub, created_at, session_epoch)
@@ -449,6 +466,37 @@ mod tests {
         assert_eq!(
             linked("perso@example.test").await.unwrap().as_deref(),
             Some("g3")
+        );
+
+        // Compte suspendu puis supprimé : pas de nouveau compte, sauf pour une
+        // autre adresse.
+        crate::notes::cle::installer(crate::notes::cle::CleNotes::depuis_octets([7; 32])).unwrap();
+        let now = crate::time::now();
+        sqlx::query("UPDATE users SET suspended_at = ? WHERE email = 'perso@example.test'")
+            .bind(now)
+            .execute(&db)
+            .await
+            .unwrap();
+        let mut conn = db.acquire().await.unwrap();
+        crate::empreintes::garder(&mut conn, found.unwrap(), "perso@example.test", now)
+            .await
+            .unwrap();
+        drop(conn);
+        sqlx::query("DELETE FROM users WHERE email = 'perso@example.test'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let revenir = find_or_create_user(&db, &identity("perso@example.test", "g3")).await;
+        assert_eq!(revenir.unwrap(), None);
+        assert_eq!(
+            refus(&db, "perso@example.test").await.unwrap(),
+            "/login?e=adresse"
+        );
+        let autre = find_or_create_user(&db, &identity("autre@example.test", "g4")).await;
+        assert!(autre.unwrap().is_some());
+        assert_eq!(
+            refus(&db, "inconnu@example.test").await.unwrap(),
+            "/login?e=refuse"
         );
 
         db.close().await;

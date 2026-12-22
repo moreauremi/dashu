@@ -316,6 +316,10 @@ Une application **multi-locataire** inscrite dans le locataire Entra de Rémi ; 
 - [ ] Textes de la Confidentialité et des CGU à jour (signalement, suspension, 12 mois).
 - [ ] Annuaire : avenant signé et préavis, voir ci-dessous.
 
+### Lever la suspension d'un compte supprimé
+
+Un compte supprimé pendant sa suspension ne peut pas se rouvrir avec la même adresse pendant 12 mois au plus après la suspension. Pour la lever avant : `dashu organisation lever-suspension <adresse>`. Un compte suspendu qui existe encore se réactive dans Réglages › Instance › Signalements. Changer de clé des notes rend ces empreintes sans effet.
+
 ### Annuaire « Mon école » (pilote)
 
 Les comptes d'une école se retrouvent dans « Mon école » (barre latérale, `/mon-ecole`) : prénom, nom, `@nom`, jamais l'adresse. Il est **fermé par défaut** : l'école signe l'avenant et les comptes existants sont prévenus 15 jours avant, puis `dashu organisation annuaire <n°> on` (et `off` pour le refermer ; fermé, `/mon-ecole` répond 404 et l'entrée disparaît). Chacun peut se retirer avec « Me montrer dans l'annuaire de mon école » (la case `trouvable`) ; la **photo** ne s'y montre que si la personne coche « Montrer ma photo dans l'annuaire de mon école » (décochée par défaut), sinon ses initiales. La page « Gérer l'école » (`/ecole`, l'administrateur) reste des nombres seulement ; l'administrateur figure dans l'annuaire comme un membre.

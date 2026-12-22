@@ -60,11 +60,12 @@ sqlx fbca9fc98fee70c999cd2842c69e6724f259ec4edcfdcd1ac221233036640ed3 : réglage
 sqlx fd375e0994b73ec87cb13bbff6e9e3e72f242007697dbca2e17398bfc7d56444 : invitation dans un espace : seulement un compte de la même organisation que le propriétaire (G1)
 
 dynamique src/abonnement.rs 22 : abonnement Stripe et droits de son niveau : chaque requête porte sur un seul compte par identifiant (le connecté, celui d'un jeton ou d'un client Stripe d'un événement signé, ou l'adresse donnée en console) et sa propre ligne d'abonnement ; son organisation n'est lue que pour ses options Premium ; aucune liste de comptes lue (l'octroi unique du premier allumage écrit les autorisations des comptes personnels sans essai, sans rien en lire)
-dynamique src/auth/google.rs 5 : tests unitaires de C3 et du profil pré-rempli (base jetable)
+dynamique src/auth/google.rs 7 : tests unitaires de C3 et du profil pré-rempli (base jetable)
 dynamique src/auth/profil_externe.rs 7 : profil pré-rempli par Google ou Microsoft : le compte qui vient de se connecter lui-même (id), jamais un autre ; tests sur base jetable
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
 dynamique src/courrier/mod.rs 3 : courrier_envois (plafonds d'envoi, et rendre une place) seulement, aucune lecture de users
-dynamique src/reinit.rs 4 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé
+dynamique src/empreintes.rs 7 : empreinte d'une adresse suspendue puis supprimée : le compte supprimé lui-même, puis un booléen (cette adresse prouvée est-elle refusée, a-t-elle déjà un compte) ; aucune donnée d'un autre compte n'est rendue
+dynamique src/reinit.rs 5 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/ecole.rs 3 : page « Gérer l'école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue)
