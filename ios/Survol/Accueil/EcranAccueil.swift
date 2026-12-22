@@ -201,7 +201,7 @@ struct EcranAccueil: View {
         }
         .navigationLinkIndicatorVisibility(.hidden)
         .matchedTransitionSource(id: Destination.tache(tache.id).source, in: espaceDeNoms)
-        .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 16))
+        .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
         .listRowBackground(Jeton.carte)
     }
 

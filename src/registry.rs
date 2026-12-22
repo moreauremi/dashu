@@ -227,6 +227,57 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: false,
         avant_premiere: false,
     },
+    // Même moule que le Journal : éteint tant que le compte ne l'a pas allumé,
+    // personnel, sans espace dans l'adresse (src/candidatures).
+    Tool {
+        id: "candidatures",
+        name: "Candidatures",
+        icon: "work",
+        route: "/candidatures",
+        scoped: false,
+        key: "",
+        command: "candidatures",
+        aliases: &["stages", "offres"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
+    // Module éteint par défaut, comme le Journal : séances de travail et bilan
+    // de la semaine, personnels (src/minuteur).
+    Tool {
+        id: "minuteur",
+        name: "Minuteur",
+        icon: "clock",
+        route: "/minuteur",
+        scoped: false,
+        key: "",
+        command: "minuteur",
+        aliases: &["pomodoro", "focus"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
+    // Autre module éteint par défaut, par espace cette fois : les paquets de
+    // fiches se partagent comme les notes (src/revisions).
+    Tool {
+        id: "revisions",
+        name: "Révisions",
+        icon: "school",
+        route: "/revisions",
+        scoped: true,
+        key: "",
+        command: "revisions",
+        aliases: &["fiches", "reviser"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
 ];
 
 /// Message montré quand on ouvre l'adresse d'un outil masqué.

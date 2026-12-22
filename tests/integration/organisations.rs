@@ -676,7 +676,7 @@ async fn memoire_et_1life_fermees_aux_comptes_d_ecole() {
     assert_eq!(carol.get("/memoire").await.status, StatusCode::NOT_FOUND);
     let accueil = carol.get("/").await;
     assert!(!accueil.body.contains("href=\"/memoire\""));
-    // Un module `Tous` réglé par le compte reste à lui (le Journal).
+    // Un module `Tous` réglé par le compte reste à lui (le Journal ; le Minuteur est dans le même cas).
     sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, 'journal', 0)")
         .bind(carol_id)
         .execute(&app.state.db)

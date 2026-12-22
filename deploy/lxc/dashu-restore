@@ -96,6 +96,10 @@ echo "Sauvegarde choisie : $(basename "$FILE") ($CONTENT)"
 # Données › Supprimer mon compte, ou par l'administrateur) : ils reviennent.
 echo "Attention : les comptes supprimés depuis cette sauvegarde reviennent avec elle."
 echo "Refais leur suppression (Réglages › Instance › Comptes) juste après la restauration."
+# Même chose pour l'empreinte d'une adresse suspendue (12 mois au plus : dashu
+# efface seul les plus vieilles à son démarrage).
+echo "De même, relance « dashu organisation lever-suspension <adresse> » pour chaque suspension levée depuis,"
+echo "et « dashu organisation fermer <numéro> --confirmer » pour chaque école fermée depuis."
 
 
 # 2. Copie de la base actuelle : c'est elle qu'on restaure pour tout annuler.

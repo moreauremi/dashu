@@ -14629,6 +14629,649 @@ html {
   }
 }
 
+/* Candidatures (src/candidatures) : le tableau des Tâches à quatre colonnes
+   (.board-4), « À relancer », la fiche. Les classes .board-* sont celles des
+   Tâches et tasks.js leur sert de script ; ici seulement ce qui change. */
+.cand-bandeau {
+  margin-bottom: 16px;
+}
+
+.cand-bandeau p {
+  margin: 0;
+}
+
+.cand-relances {
+  margin-bottom: 16px;
+}
+
+.cand-relances-aide {
+  margin: 0;
+  padding: 8px 16px 12px;
+}
+
+.cand-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cand-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 16px;
+}
+
+.cand-ligne form {
+  flex: none;
+}
+
+.cand-ligne .btn {
+  white-space: nowrap;
+}
+
+.cand-ligne + .cand-ligne {
+  border-top: 1px solid var(--border);
+}
+
+.cand-ligne-texte {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cand-nom {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.cand-form,
+.cand-fichiers,
+.cand-actions {
+  max-width: 640px;
+}
+
+.cand-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.cand-contact {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.cand-contact .hint {
+  margin: 0;
+}
+
+.cand-save {
+  padding: 12px 0;
+}
+
+.cand-save .btn,
+.cand-supprimer .btn {
+  min-height: 44px;
+}
+
+.cand-fichiers,
+.cand-actions {
+  margin-top: 16px;
+}
+
+.cand-actions > .hint {
+  margin: 0;
+  padding: 8px 16px 0;
+}
+
+.cand-joindre,
+.cand-ligne-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.cand-joindre .field,
+.cand-ligne-action .field {
+  flex: 1 1 200px;
+}
+
+.cand-supprimer {
+  margin-top: 24px;
+}
+
+@media (min-width: 861px) {
+  .board-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  /* Quatre segments au lieu de trois : la pastille et ses places. */
+  .board-tabs.board-4::before {
+    width: calc((100% - 6px) / 4);
+  }
+
+  .board-tabs.board-4[data-column="envoyee"]::before {
+    left: calc(3px + (100% - 6px) / 4);
+  }
+
+  .board-tabs.board-4[data-column="entretien"]::before {
+    left: calc(3px + (100% - 6px) / 4 * 2);
+  }
+
+  .board-tabs.board-4[data-column="reponse"]::before {
+    left: calc(3px + (100% - 6px) / 4 * 3);
+  }
+
+  .board-tabs.board-4 > a {
+    white-space: nowrap;
+    gap: 3px;
+    padding: 0 2px;
+    font-size: 13px;
+  }
+
+  .board-zones.board-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .board-zones.board-4 .board-zone {
+    padding: 0 2px;
+    font-size: 13px;
+  }
+
+  /* Une colonne à la fois (les noms des étapes ne sont pas ceux des Tâches). */
+  .board.board-4[data-column="a_envoyer"] .board-col[data-status="a_envoyer"],
+  .board.board-4[data-column="envoyee"] .board-col[data-status="envoyee"],
+  .board.board-4[data-column="entretien"] .board-col[data-status="entretien"],
+  .board.board-4[data-column="reponse"] .board-col[data-status="reponse"] {
+    display: flex;
+  }
+
+  .board.board-4[data-column="a_envoyer"] ~ .board-zones [data-drop-status="a_envoyer"],
+  .board.board-4[data-column="envoyee"] ~ .board-zones [data-drop-status="envoyee"],
+  .board.board-4[data-column="entretien"] ~ .board-zones [data-drop-status="entretien"],
+  .board.board-4[data-column="reponse"] ~ .board-zones [data-drop-status="reponse"] {
+    color: var(--text-3);
+    box-shadow: none;
+  }
+
+  .cand-dates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* « Enregistrer » reste à sa place, sinon il se colle sous la barre d'onglets. */
+  .cand-save {
+    position: static;
+  }
+}
+
+/* Téléphone étroit : les quatre libellés tiennent sans leur nombre (il reste dans le titre de la colonne). */
+@media (max-width: 360px) {
+  .board-tabs.board-4 .chip-count {
+    display: none;
+  }
+}
+
+/* Minuteur de travail (src/minuteur) : départ d'une séance, grand compteur, bilan de la semaine. */
+.min-carte {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 16px 20px;
+  text-align: center;
+}
+
+.min-quoi {
+  margin: 0;
+  max-width: 100%;
+  color: var(--text-2);
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* Lisible de loin : la largeur se divise par le zoom de l'interface (--zoom). */
+.min-compteur {
+  margin: 0;
+  font-size: clamp(64px, calc(22vw / var(--zoom, 1)), 168px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.min-carte[data-etat="suspendu"] .min-compteur {
+  color: var(--text-2);
+}
+
+.min-barre,
+.min-barres progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.min-barre::-webkit-progress-bar,
+.min-barres progress::-webkit-progress-bar {
+  background: var(--border);
+}
+
+.min-barre::-webkit-progress-value,
+.min-barres progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.min-barre::-moz-progress-bar,
+.min-barres progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.min-actions,
+.min-fait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.min-fin {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.min-fait-q {
+  font-weight: 600;
+}
+
+.min-btn,
+.min-go {
+  min-height: 48px;
+  font-size: 17px;
+}
+
+.min-btn {
+  min-width: 128px;
+}
+
+.min-note {
+  margin: 0;
+}
+
+.min-bilan {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.min-barres {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  list-style: none;
+}
+
+.min-barres li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.min-barres progress {
+  grid-column: 1 / -1;
+}
+
+.min-barre-nom {
+  overflow-wrap: anywhere;
+}
+
+.min-barre-duree {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 861px) {
+  .min-bilan {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .min-depart {
+    max-width: 560px;
+  }
+}
+
+@media (max-width: 860px) {
+  .min-actions > form {
+    flex: 1 1 40%;
+  }
+
+  .min-actions .min-btn {
+    width: 100%;
+  }
+}
+
+/* ---------- Révisions (src/revisions) ----------
+ *
+ * Accueil, paquet, import et séance du jour. La séance est l'écran qui compte :
+ * une main sur un téléphone, de gros boutons en bas, une carte qui se retourne.
+ * Le retournement est du CSS seul : une case cachée (focalisable, donc le
+ * clavier marche : Espace) et son étiquette « Voir la réponse » ; aucune
+ * requête, aucun JavaScript. Mouvement réduit (système ou réglage du compte) :
+ * pas de rotation, la réponse remplace la question. Les boutons de réponse
+ * prennent la place de « Voir la réponse » : le pouce ne bouge pas. */
+.rev-jour .card-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.rev-jour-t {
+  margin: 0;
+  font: var(--f-body);
+}
+
+.rev-jour-t b {
+  margin-right: 6px;
+  font-size: 2em;
+  font-variant-numeric: tabular-nums;
+}
+
+.rev-commencer {
+  min-height: 48px;
+}
+
+.rev-nouveau,
+.rev-fiches + .card,
+.empty-state + .card {
+  margin-top: 28px;
+}
+
+.rev-form textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--field);
+  resize: vertical;
+}
+
+.rev-form textarea:focus-visible {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.rev-fiche + .rev-fiche {
+  border-top: 0.7px solid var(--sep);
+}
+
+.rev-fiche > summary {
+  list-style: none;
+}
+
+.rev-fiche > summary::-webkit-details-marker {
+  display: none;
+}
+
+.rev-fiche[open] > summary > .i:last-child {
+  rotate: 180deg;
+}
+
+.rev-fiche-corps {
+  padding: 4px 20px 16px;
+}
+
+.rev-liens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rev-seance {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 640px;
+  min-height: max(360px, calc((100dvh - 300px) / var(--zoom, 1)));
+  margin-inline: auto;
+}
+
+.rev-bascule {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+}
+
+.rev-paquet {
+  margin: 0;
+  color: var(--text-2);
+  font: var(--f-sub);
+  text-align: center;
+}
+
+.rev-carte {
+  display: flex;
+  flex: 1;
+  font: var(--f-body);
+  perspective: 1400px;
+}
+
+.rev-flip {
+  display: grid;
+  flex: 1;
+  transform-style: preserve-3d;
+  transition: transform 420ms var(--morph);
+}
+
+.rev-face {
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px 24px;
+  border-radius: 28px;
+  background: var(--group);
+  box-shadow:
+    0 0 0 0.5px var(--glass-rim),
+    0 10px 30px -18px var(--glass-sh);
+  overflow-wrap: anywhere;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.rev-recto {
+  text-align: center;
+  transition: visibility 0s linear 210ms;
+}
+
+.rev-verso {
+  background: color-mix(in oklab, var(--accent) 9%, var(--group));
+  transform: rotateY(180deg);
+  visibility: hidden;
+}
+
+.rev-texte {
+  margin: 0;
+  font-size: 1.45em;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: pre-wrap;
+}
+
+.rev-verso .rev-texte {
+  font-size: 1.2em;
+  font-weight: 500;
+}
+
+.rev-etiq {
+  margin: 0;
+  color: var(--accent-text);
+  font: var(--f-sub);
+  font-weight: 600;
+}
+
+.rev-bascule:checked ~ .rev-carte .rev-flip {
+  transform: rotateY(180deg);
+}
+
+.rev-bascule:checked ~ .rev-carte .rev-verso {
+  visibility: visible;
+}
+
+.rev-bascule:checked ~ .rev-carte .rev-recto {
+  visibility: hidden;
+}
+
+.rev-actions {
+  display: grid;
+}
+
+.rev-voir {
+  width: 100%;
+  min-height: 64px;
+  border-radius: 20px;
+  font: 600 17px/22px var(--font-sys);
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.rev-choix {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.rev-choix .btn {
+  min-height: 64px;
+  border-radius: 20px;
+  font: 600 17px/22px var(--font-sys);
+  letter-spacing: 0;
+  white-space: normal;
+}
+
+.rev-bascule:not(:checked) ~ .rev-actions .rev-choix,
+.rev-bascule:checked ~ .rev-actions .rev-voir {
+  display: none;
+}
+
+.rev-bascule:focus-visible ~ .rev-actions .rev-voir,
+.rev-bascule:focus-visible:checked ~ .rev-carte .rev-verso {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.rev-fin {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 520px;
+  margin: 12dvh auto 0;
+  text-align: center;
+}
+
+.rev-fin h2 {
+  margin: 0;
+  font-size: 1.4em;
+}
+
+.rev-fin-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.rev-fin-actions .btn {
+  min-height: 52px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rev-flip {
+    display: flex;
+    flex-direction: column;
+    transform: none !important;
+    transition: none;
+  }
+
+  .rev-face {
+    flex: 1;
+  }
+
+  .rev-recto {
+    transition: none;
+  }
+
+  .rev-verso {
+    display: none;
+    transform: none;
+    visibility: visible;
+  }
+
+  .rev-bascule:checked ~ .rev-carte .rev-recto {
+    display: none;
+  }
+
+  .rev-bascule:checked ~ .rev-carte .rev-verso {
+    display: flex;
+  }
+}
+
+.app[data-motion="reduced"] .rev-flip {
+  display: flex;
+  flex-direction: column;
+  transform: none !important;
+  transition: none;
+}
+
+.app[data-motion="reduced"] .rev-face {
+  flex: 1;
+}
+
+.app[data-motion="reduced"] .rev-recto {
+  transition: none;
+}
+
+.app[data-motion="reduced"] .rev-verso {
+  display: none;
+  transform: none;
+  visibility: visible;
+}
+
+.app[data-motion="reduced"] .rev-bascule:checked ~ .rev-carte .rev-recto {
+  display: none;
+}
+
+.app[data-motion="reduced"] .rev-bascule:checked ~ .rev-carte .rev-verso {
+  display: flex;
+}
+
 /* ---------------------------------------------------------------------------
  * Messagerie (templates/messages/page.html, frontend/js/messages.js).
  *

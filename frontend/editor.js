@@ -32,6 +32,7 @@ import { placeholder, trailingParagraph, uploads, uploadFiles, pickFiles, nodeVi
 import { slashMenu, floatingTools, setSprite, attachSheet, detachSheet } from "./editor/ui.js";
 import { startLive, liveCursors } from "./editor/live.js";
 import { mobileMode } from "./editor/mobile.js";
+import { creerPont } from "./editor/pont.js";
 
 /** Blocs du menu « / ». `hint` : le raccourci Markdown équivalent. */
 function slashItems(editLink) {
@@ -96,7 +97,15 @@ function initEditor() {
   setSprite(host.dataset.icons);
   attachSheet();
 
-  const setStatus = (state, text) => {
+  // App iPhone (templates/appli/note.html) : l'état, les présents et les
+  // commandes passent par le pont (frontend/editor/pont.js).
+  const pont =
+    "pont" in host.dataset
+      ? creerPont({ host, title, textarea, revisionField, view: () => view, live: () => live, canEdit: () => !readOnly })
+      : null;
+
+  const setStatus = (state, text, etat) => {
+    pont?.etat(state, etat);
     if (!status) return;
     status.dataset.state = state;
     status.textContent = text;
@@ -131,17 +140,20 @@ function initEditor() {
   // ordinateur, toujours modifiable. `readOnly` : lecture seule imposée par la
   // session en direct, que « Modifier » ne lève pas.
   let readOnly = false;
-  const mobile = mobileMode({
-    page,
-    title,
-    view: () => view,
-    flush,
-    canEdit: () => !readOnly,
-  });
+  const mobile = pont
+    ? pont.mode
+    : mobileMode({
+        page,
+        title,
+        view: () => view,
+        flush,
+        canEdit: () => !readOnly,
+      });
 
   const tools = floatingTools(page);
   const plugins = [
-    slashMenu(slashItems(tools.editLink), page),
+    // App iPhone : pas d'envoi de fichiers (files.js n'est pas chargé).
+    slashMenu(slashItems(tools.editLink).filter((item) => !pont || !["Image", "Fichier"].includes(item.label)), page),
     markdownShortcuts(),
     tableEditing(),
     keymap(editorKeys({ save: flush, link: tools.editLink, toTitle })),
@@ -176,6 +188,7 @@ function initEditor() {
     if (live) {
       if (tr.docChanged) textarea.value = toMarkdown(view.state.doc);
       live.afterTransaction(tr);
+      pont?.transaction(tr);
       return;
     }
     if (!tr.docChanged) return;
@@ -236,7 +249,7 @@ function initEditor() {
     mobile.refresh();
     // Note vide : on commence par le titre, sinon directement dans le texte ;
     // en lecture (téléphone), le clavier ne s'ouvre pas.
-    if (!mobile.editing()) return view;
+    if (pont || !mobile.editing()) return view;
     if (title && !title.value) title.focus();
     else view.focus();
     return view;
@@ -262,6 +275,7 @@ function initEditor() {
       peersBox: document.getElementById("live-peers"),
       setStatus,
       toMarkdown,
+      ...pont?.direct,
       buildDoc(markdown, steps) {
         let doc = docOf(markdown);
         for (const json of steps) {
@@ -276,6 +290,7 @@ function initEditor() {
       ready: (state) => {
         const shown = show(state);
         textarea.value = toMarkdown(state.doc);
+        pont?.pret();
         return shown;
       },
       fallback(unsaved) {
@@ -335,7 +350,8 @@ function initEditor() {
   // _csrf accepté par le serveur).
   function beacon() {
     if (live) {
-      if (live.leaving() || !live.unsaved()) return;
+      // Dans l'app, ce qui n'est pas parti est déjà un brouillon sur l'iPhone.
+      if (live.leaving() || !live.unsaved() || pont) return;
     } else if (!dirty) {
       return;
     }

@@ -1061,6 +1061,71 @@ async fn signaler_un_message_emporte_une_copie_et_l_administrateur_le_retire() {
     assert_eq!(vise, app.user_id(A1).await);
 }
 
+/// Combien de signalements l'administrateur de Survol peut lire.
+async fn lisibles(app: &TestApp) -> i64 {
+    compter(app, "SELECT count(*) FROM signalements_admin").await
+}
+
+#[tokio::test]
+async fn un_signalement_ne_revient_jamais_a_l_administrateur_en_cause() {
+    let app = ecoles().await;
+    let (mut aline, mut bruno, mut emile) = (
+        ouvrir(&app, A1).await,
+        ouvrir(&app, A2).await,
+        ouvrir(&app, A3).await,
+    );
+    let g = groupe(&app, &mut aline, "Classe", &[A2, A3]).await;
+    repondre(&mut bruno, g, true).await;
+    repondre(&mut emile, g, true).await;
+    let c = a_deux(&app, &mut aline, A2).await;
+    let m = dire(&mut aline, c, "message à charge").await;
+    dire(&mut emile, g, "dans le groupe").await;
+    let motif = [("motif", "harcelement")];
+    let accord = [("motif", "harcelement"), ("accord", "1"), ("texte", "aide")];
+    let (sur_message, sur_groupe, sur_conversation) = (
+        format!("/signaler/message/{m}"),
+        format!("/signaler/conversation/{g}"),
+        format!("/signaler/conversation/{c}"),
+    );
+
+    // Un groupe se signale entier, sans viser personne.
+    for quoi in [&sur_message, &sur_groupe] {
+        bruno.post(quoi, &motif).await;
+    }
+    assert_eq!(lisibles(&app).await, 2);
+
+    // Aline se révèle être le compte d'élève d'un administrateur : les deux
+    // disparaissent pour lui (referent = 2), même si la marque est retirée.
+    for on in [true, false, true] {
+        dashu::signalements::regler_compte_admin(&app.state.db, A1, on)
+            .await
+            .unwrap();
+        assert_eq!(lisibles(&app).await, 0, "marque : {on}");
+    }
+
+    // Ensuite : rien sans accord, puis au référent seul, sans extrait.
+    for quoi in [&sur_message, &sur_groupe, &sur_conversation] {
+        let avant = compter(&app, "SELECT count(*) FROM signalements").await;
+        bruno.post(quoi, &motif).await;
+        assert_eq!(
+            compter(&app, "SELECT count(*) FROM signalements").await,
+            avant,
+            "sans accord : {quoi}"
+        );
+        bruno.post(quoi, &accord).await;
+        assert_eq!(
+            compter(
+                &app,
+                "SELECT count(*) FROM signalements WHERE referent = 1 AND passage IS NULL"
+            )
+            .await,
+            avant - 1,
+            "{quoi}"
+        );
+    }
+    assert_eq!(lisibles(&app).await, 0);
+}
+
 #[tokio::test]
 async fn compte_supprime_signe_exporte_avant_et_paire_liberee() {
     let app = ecoles().await;

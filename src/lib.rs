@@ -9,6 +9,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod calendar;
+pub mod candidatures;
 pub mod commands;
 pub mod config;
 pub mod courrier;
@@ -17,6 +18,7 @@ pub mod db;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod ecole;
+pub mod empreintes;
 pub mod essai;
 pub mod export;
 pub mod files;
@@ -26,6 +28,7 @@ pub mod journal;
 pub mod mcp;
 pub mod memoire;
 pub mod messagerie;
+pub mod minuteur;
 pub mod mots;
 pub mod noms;
 pub mod notes;
@@ -41,6 +44,7 @@ pub mod registry;
 pub mod reinit;
 pub mod rejoindre;
 pub mod restart;
+pub mod revisions;
 pub mod settings;
 pub mod setup;
 pub mod signalements;
@@ -122,6 +126,10 @@ pub struct AppState {
     pub devices_seen: settings::appareils::Seen,
     /// Notifications web : clés VAPID, client des envois.
     pub push: Arc<push::Push>,
+    /// Essais de mot de passe sur `/login`, par compte et par adresse IP.
+    pub connexions: Arc<auth::ratelimit::Connexions>,
+    /// Appels de l'API, par compte (voir `api::debit`).
+    pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
     /// il ne part pas.
     pub courrier: Arc<courrier::Courrier>,
@@ -178,6 +186,9 @@ impl AppState {
             None => None,
         };
         let courrier = Arc::new(courrier::Courrier::new(config.smtp.as_ref())?);
+        if config.signalement {
+            mots::activer();
+        }
         Ok(Self {
             portfolio,
             memoire,
@@ -196,6 +207,8 @@ impl AppState {
             restart: Arc::default(),
             exports: Arc::default(),
             devices_seen: Arc::default(),
+            connexions: Arc::default(),
+            debit_api: Arc::new(api::debit()),
             push: Arc::new(push::Push::new()?),
         })
     }
@@ -217,7 +230,7 @@ pub fn build_router(state: AppState) -> Router {
         ))
         .with_signed(Key::from(state.config.session_secret.as_bytes()));
 
-    // --- Anti-bruteforce sur les routes de connexion ----------------------
+    // --- Anti-bruteforce : les formulaires sensibles, `/login` à part ------
     let limiter_config = Arc::new(
         GovernorConfigBuilder::default()
             .period(Duration::from_secs(auth::ratelimit::REFILL_SECONDS))
@@ -228,11 +241,15 @@ pub fn build_router(state: AppState) -> Router {
     );
     // Oublie régulièrement les adresses IP qui ne se sont plus présentées.
     let limiter = limiter_config.limiter().clone();
+    let connexions = state.connexions.clone();
+    let debit_api = state.debit_api.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
             tick.tick().await;
             limiter.retain_recent();
+            connexions.retain_recent();
+            debit_api.retain_recent();
         }
     });
     let login_limit = || {
@@ -259,7 +276,8 @@ pub fn build_router(state: AppState) -> Router {
     });
     let share_limit =
         || GovernorLayer::new(share_config.clone()).error_handler(files::share::too_many_requests);
-    // Lien d'inscription d'une école : tout un campus passe par la même
+    // Lien d'inscription d'une école et allers-retours chez Google et
+    // Microsoft (aucun mot de passe essayé) : tout un campus passe par la même
     // adresse IP publique, donc un compteur très large (100 d'un coup, puis
     // 2 par seconde). Le vrai frein est en base : plafonds par adresse, par
     // lien et global (voir `rejoindre`).
@@ -307,25 +325,22 @@ pub fn build_router(state: AppState) -> Router {
         .route("/setup", get(setup::page).post(setup::finish))
         .route("/setup/code", post(setup::check_code).layer(login_limit()))
         // Authentification
-        .route(
-            "/login",
-            get(auth::login_page).merge(post(auth::login).layer(login_limit())),
-        )
+        .route("/login", get(auth::login_page).post(auth::login))
         .route(
             "/auth/google",
-            get(auth::google::start).layer(login_limit()),
+            get(auth::google::start).layer(rejoindre_limit()),
         )
         .route(
             "/auth/google/callback",
-            get(auth::google::callback).layer(login_limit()),
+            get(auth::google::callback).layer(rejoindre_limit()),
         )
         .route(
             "/auth/microsoft",
-            post(auth::microsoft::depart_connexion).layer(login_limit()),
+            post(auth::microsoft::depart_connexion).layer(rejoindre_limit()),
         )
         .route(
             "/auth/microsoft/callback",
-            get(auth::microsoft::retour).layer(login_limit()),
+            get(auth::microsoft::retour).layer(rejoindre_limit()),
         )
         .route(
             "/auth/microsoft/creer",
@@ -362,7 +377,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/invitation/google",
-            post(parrainage::google).layer(login_limit()),
+            post(parrainage::google).layer(rejoindre_limit()),
         )
         // Mot de passe oublié : un lien à usage unique par courriel
         .route(
@@ -496,6 +511,122 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/journal/{jour}/supprimer",
             post(journal::delete).fallback(web::error::not_found),
+        )
+        // Candidatures : même moule que le Journal (le compte l'allume ; coupé,
+        // le middleware répond 404 avant ces routes).
+        .route(
+            "/candidatures",
+            get(candidatures::tableau)
+                .post(candidatures::ajouter)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}",
+            get(candidatures::fiche)
+                .post(candidatures::enregistrer)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/etape",
+            post(candidatures::changer_etape).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/supprimer",
+            post(candidatures::supprimer).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/relance",
+            post(candidatures::relancer).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/entretien",
+            post(candidatures::creer_evenement).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/fichiers",
+            post(candidatures::joindre).fallback(web::error::not_found),
+        )
+        .route(
+            "/candidatures/{id}/fichiers/{fichier}/retirer",
+            post(candidatures::retirer).fallback(web::error::not_found),
+        )
+        // Minuteur de travail : même règle que le Journal (module que le compte
+        // allume, 404 du middleware sinon). Les adresses fixes l'emportent sur
+        // `{action}`.
+        .route(
+            "/minuteur",
+            get(minuteur::home).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/etat",
+            get(minuteur::etat_json).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/semaine",
+            get(minuteur::semaine).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/demarrer",
+            post(minuteur::demarrer_form).fallback(web::error::not_found),
+        )
+        .route(
+            "/minuteur/{action}",
+            post(minuteur::action).fallback(web::error::not_found),
+        )
+        // Révisions : module que le compte allume (Réglages › Modules) ; coupé,
+        // le middleware répond 404 avant ces routes. Une autre méthode répond
+        // 404 aussi. Les adresses fixes l'emportent sur `{id}`.
+        .route(
+            "/revisions",
+            get(revisions::pages::home).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/seance",
+            get(revisions::pages::seance_page).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets",
+            post(revisions::pages::creer_paquet).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}",
+            get(revisions::pages::paquet)
+                .post(revisions::pages::renommer)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/deplacer",
+            post(revisions::pages::deplacer).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/supprimer",
+            post(revisions::pages::supprimer).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/cartes",
+            post(revisions::pages::ajouter_carte).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/importer",
+            get(revisions::pages::importer_page)
+                .post(revisions::pages::importer_envoi)
+                .fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/paquets/{id}/export.csv",
+            get(revisions::pages::exporter).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/cartes/{id}",
+            post(revisions::pages::modifier_carte).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/cartes/{id}/supprimer",
+            post(revisions::pages::supprimer_carte).fallback(web::error::not_found),
+        )
+        .route(
+            "/revisions/cartes/{id}/reponse",
+            post(revisions::pages::repondre_page).fallback(web::error::not_found),
         )
         // 1Life : outil réservé, 404 pour tout compte non autorisé
         .route("/1life", get(onelife::home).fallback(web::error::not_found))
@@ -764,29 +895,7 @@ pub fn build_router(state: AppState) -> Router {
             "/messages/api",
             api::messagerie::routes::<auth::session::Ctx>(),
         )
-        .route(
-            "/signaler/{genre}/{id}",
-            get(signalements::signaler_page).post(signalements::signaler_envoi),
-        )
-        .route(
-            "/bloquer/{id}",
-            get(signalements::bloquer_page).post(signalements::bloquer_envoi),
-        )
-        .route("/debloquer/{id}", post(signalements::debloquer_envoi))
-        .route("/settings/signalements", get(signalements::suivi_page))
-        .route(signalements::SUSPENDU, get(signalements::suspendu_page))
-        .route(
-            "/settings/instance/signalements",
-            get(signalements::admin_page),
-        )
-        .route(
-            "/settings/instance/signalements/{id}",
-            post(signalements::decider),
-        )
-        .route(
-            "/settings/instance/comptes/{id}/reactiver",
-            post(signalements::reactiver),
-        )
+        .merge(signalements::routes(state.config.signalement))
         .route(
             "/settings/profil/messages-lus",
             post(messagerie::enregistrer_lus),
@@ -934,7 +1043,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/static/{*path}", get(assets::serve))
         .merge(app)
         .layer(from_fn(web::error::error_pages))
-        .merge(api::router())
+        .merge(api::router(state.config.signalement))
         // Validation des mises à jour : deux routes publiques (sans session
         // ni CSRF), leurs erreurs restent du texte lisible par la page.
         .merge(

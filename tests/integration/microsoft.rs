@@ -847,7 +847,7 @@ async fn liaison_depuis_les_reglages() {
     let mut admin = p.app.logged_in(ADMIN_A).await;
     let page = admin.get("/settings/compte").await;
     assert!(
-        page.body.contains("/settings/microsoft/lier"),
+        page.body.contains("href=\"/microsoft/lier\""),
         "{}",
         page.body
     );
@@ -893,7 +893,7 @@ async fn liaison_depuis_les_reglages() {
     // Un compte sans organisation n'a ni carte ni liaison.
     let mut alice = p.app.logged_in(crate::common::ALICE).await;
     let page = alice.get("/settings/compte").await;
-    assert!(!page.body.contains("/settings/microsoft/lier"));
+    assert!(!page.body.contains("/microsoft/lier"));
     assert_eq!(
         alice.post("/settings/microsoft/lier", &[]).await.status,
         StatusCode::NOT_FOUND
@@ -1447,4 +1447,156 @@ async fn le_nom_d_utilisateur_vient_du_prenom_et_du_nom_jamais_de_l_adresse() {
         nom_de("jean.martin@ecole-a.test").await.as_deref(),
         Some("membre")
     );
+}
+
+#[tokio::test]
+async fn une_session_coupee_ne_lie_pas_de_compte_microsoft() {
+    let p = pilote().await;
+    dashu::auth::set_password(&p.app.state.db, ADMIN_A, PASSWORD.into())
+        .await
+        .unwrap();
+    let mut mac = p.app.logged_in(ADMIN_A).await;
+    let mut autre = p.app.logged_in(ADMIN_A).await;
+    let depart = depart_de(&autre.post("/settings/microsoft/lier", &[]).await);
+    sqlx::query("DELETE FROM user_sessions")
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
+    mac.post("/settings/sessions/revoke-others", &[]).await;
+
+    let jeton = membre_a(&p, &depart, "oid-admin", ADMIN_A);
+    let retour = revenir(&p, &mut autre, &depart, &jeton).await;
+    assert_eq!(retour.location(), "/login?e=microsoft");
+    assert_eq!(lien_de(&p.app, ADMIN_A).await, (None, None));
+}
+
+/// Le bouton part par une redirection : `form-action` doit nommer Microsoft,
+/// sur les pages qui ont le bouton et sur aucune autre.
+#[tokio::test]
+async fn seules_les_pages_du_bouton_partent_chez_microsoft() {
+    let p = pilote().await;
+    let db = &p.app.state.db;
+    dashu::auth::set_password(db, ADMIN_A, PASSWORD.into())
+        .await
+        .unwrap();
+    let csp = |page: &TestResponse| page.header("content-security-policy").to_string();
+    let regle = format!(
+        "form-action 'self' {} https://accounts.google.com",
+        p.faux.base
+    );
+
+    let mut admin = p.app.logged_in(ADMIN_A).await;
+    let mut visiteur = p.app.client();
+    for page in [
+        visiteur.get("/login").await,
+        visiteur.get(&format!("/rejoindre/{}", p.lien_a)).await,
+        admin.get("/microsoft/lier").await,
+    ] {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        assert!(csp(&page).contains(&regle), "{}", csp(&page));
+        assert!(csp(&page).contains("script-src 'self';"));
+    }
+    for page in [
+        admin.get("/").await,
+        admin.get("/settings/compte").await,
+        visiteur.get("/mot-de-passe-oublie").await,
+    ] {
+        assert!(!csp(&page).contains(&p.faux.base), "{}", csp(&page));
+        assert!(csp(&page).contains("form-action 'self' https://accounts.google.com"));
+    }
+    // Session expirée pendant une navigation d'htmx : la page de connexion est
+    // chargée en entier, avec sa propre CSP.
+    let page = visiteur.get_boosted("/notes").await;
+    assert_eq!(page.header("hx-redirect"), "/login");
+}
+
+/// La création reprend ce qui attendait la connexion, comme une connexion.
+#[tokio::test]
+async fn la_creation_reprend_la_page_demandee() {
+    use crate::oauth;
+    let p = pilote().await;
+    let creer_depuis = async |attente: &str, oid: &str, adresse: &str| {
+        let mut navigateur = p.app.client();
+        assert_eq!(navigateur.get(attente).await.location(), "/login");
+        let depart = partir(&mut navigateur).await;
+        let jeton = membre_a(&p, &depart, oid, adresse);
+        revenir(&p, &mut navigateur, &depart, &jeton).await;
+        creer(&mut navigateur, true).await.location().to_string()
+    };
+    assert_eq!(
+        creer_depuis("/e/ecole/notes", "oid-1", "un@ecole-a.test").await,
+        "/e/ecole/notes"
+    );
+    let client = oauth::register(&p.app, oauth::CLAUDE_CALLBACK).await;
+    let url = oauth::authorize_url(&client, oauth::CLAUDE_CALLBACK, oauth::CHALLENGE);
+    assert_eq!(
+        creer_depuis(&url, "oid-2", "deux@ecole-a.test").await,
+        "/oauth/authorize"
+    );
+}
+
+#[tokio::test]
+async fn une_adresse_suspendue_puis_supprimee_n_ouvre_pas_de_compte() {
+    let mut p = pilote().await;
+    p.app = p.app.avec_signalement();
+    let eleve = "eleve@ecole-a.test";
+    // Une page « Créer ton compte » ouverte avant la suspension.
+    let mut avant = p.app.client();
+    let depart = partir(&mut avant).await;
+    let jeton = membre_a(&p, &depart, "oid-1", eleve);
+    let retour = revenir(&p, &mut avant, &depart, &jeton).await;
+    assert_eq!(retour.location(), "/auth/microsoft/creer");
+    crate::empreintes::suspendu_puis_parti(&p.app, eleve, Some(p.a)).await;
+    let comptes_avant = comptes(&p.app).await;
+    let reponse = creer(&mut avant, true).await;
+    assert!(
+        reponse
+            .body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment"),
+        "{}",
+        reponse.body
+    );
+    // Un nouveau départ : refusé dès le retour de Microsoft.
+    let mut navigateur = p.app.client();
+    let depart = partir(&mut navigateur).await;
+    let jeton = membre_a(&p, &depart, "oid-2", eleve);
+    let retour = revenir(&p, &mut navigateur, &depart, &jeton).await;
+    assert!(
+        retour
+            .body
+            .contains("Cette adresse ne peut pas ouvrir de compte pour le moment"),
+        "{}",
+        retour.body
+    );
+    assert_eq!(comptes(&p.app).await, comptes_avant);
+    inscrire(&p, "oid-3", "autre@ecole-a.test").await;
+}
+
+/// Relecture de Yasmine, E1 : une classe entière crée ses comptes en même temps
+/// alors qu'une empreinte est gardée ; aucune création n'échoue.
+#[tokio::test]
+async fn une_classe_s_inscrit_en_meme_temps_malgre_une_empreinte() {
+    let p = pilote().await;
+    sqlx::query("INSERT INTO empreintes_suspension VALUES ('autre', 9999999999, NULL)")
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
+    let mut navigateurs = Vec::new();
+    for n in 0..12 {
+        let mut navigateur = p.app.client();
+        let depart = partir(&mut navigateur).await;
+        let adresse = format!("classe{n}@ecole-a.test");
+        let jeton = membre_a(&p, &depart, &format!("oid-classe-{n}"), &adresse);
+        revenir(&p, &mut navigateur, &depart, &jeton).await;
+        navigateurs.push(navigateur);
+    }
+    let avant = comptes(&p.app).await;
+    let mut classe = tokio::task::JoinSet::new();
+    for mut navigateur in navigateurs {
+        classe.spawn(async move { creer(&mut navigateur, true).await });
+    }
+    for cree in classe.join_all().await {
+        assert_eq!(cree.location(), "/", "{}: {}", cree.status, cree.body);
+    }
+    assert_eq!(comptes(&p.app).await, avant + 12);
 }

@@ -3,7 +3,18 @@
 //! d'un espace partagé. Jamais le contenu des notes. Un refus à la saisie,
 //! rien de plus : ni score, ni signalement, ni IA.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::commands::fold;
+
+/// Le filtre est-il en service (`SIGNALEMENT_ACTIF=1`) ? Global plutôt que
+/// passé à chaque fonction qui range un nom : un serveur n'a qu'un réglage.
+static ACTIF: AtomicBool = AtomicBool::new(false);
+
+/// Met le filtre en service (`AppState::new`), jusqu'à l'arrêt du processus.
+pub fn activer() {
+    ACTIF.store(true, Ordering::Relaxed);
+}
 
 /// Ce que lit la personne refusée.
 pub const REFUS: &str = "Ce nom contient un mot interdit : choisis-en un autre.";
@@ -68,7 +79,12 @@ const INTERDITS: &[&str] = &[
 
 /// Le texte contient-il un mot interdit ? Mots entiers seulement (tout signe
 /// qui n'est pas une lettre sépare : `jean.connard42`), sans accents ni casse.
+/// Toujours faux tant que le filtre n'est pas en service.
 pub fn interdit(texte: &str) -> bool {
+    ACTIF.load(Ordering::Relaxed) && contient(texte)
+}
+
+fn contient(texte: &str) -> bool {
     fold(texte)
         .split(|c: char| !c.is_alphabetic())
         .any(|mot| INTERDITS.contains(&mot))
@@ -89,7 +105,7 @@ mod tests {
             "les-salopes",
             "Pétasse !",
         ] {
-            assert!(interdit(texte), "{texte}");
+            assert!(contient(texte), "{texte}");
         }
     }
 
@@ -114,7 +130,7 @@ mod tests {
             "L'Allemagne nazie, révisions",
             "Concours",
         ] {
-            assert!(!interdit(texte), "{texte}");
+            assert!(!contient(texte), "{texte}");
         }
     }
 }

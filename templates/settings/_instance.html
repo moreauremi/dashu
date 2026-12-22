@@ -98,8 +98,10 @@
     </form>
     {% endif %}
 
+    {% if signalement %}
     <h3 class="instance-title">Signalements</h3>
     <div><a class="btn" href="/settings/instance/signalements">Traiter les signalements et les comptes suspendus</a></div>
+    {% endif %}
 
     <h3 class="instance-title">Comptes</h3>
     {% if accounts.is_empty() %}

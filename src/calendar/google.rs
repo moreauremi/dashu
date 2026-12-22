@@ -200,7 +200,8 @@ pub async fn finish_link(
     }
     session.remove::<Flow>(FLOW_KEY).await?;
     // Le compte qui a demandé la connexion doit être celui qui revient.
-    if session.get::<i64>(crate::auth::session::USER_ID).await? != Some(flow.user_id) {
+    let compte = crate::auth::session::compte(state, session).await?;
+    if compte.map(|c| c.user.id) != Some(flow.user_id) {
         return Ok(Some(see_other("/login")));
     }
     // Le retour de Google est un GET : l'essai a pu finir pendant la connexion.

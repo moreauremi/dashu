@@ -105,6 +105,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation lister    organisations, domaines, comptes
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
+  dashu organisation lever-suspension <adresse>   suspension d'un compte déjà supprimé : la même adresse peut se réinscrire
   dashu organisation compte-admin <adresse> on|off   compte d'école tenu par un administrateur de Survol : ses signalements vont au référent
   dashu organisation premium <numéro> on|off   options Premium de l'école (avenant)
   dashu abonnement etat <email>   abonnement Stripe d'un compte (support)
@@ -175,6 +176,9 @@ async fn serve() -> anyhow::Result<()> {
             }
             if let Err(error) = dashu::messagerie::purger(&devices_pool, dashu::time::now()).await {
                 tracing::warn!("messagerie : ménage impossible ({error})");
+            }
+            if let Err(error) = dashu::empreintes::purger(&devices_pool, dashu::time::now()).await {
+                tracing::warn!("empreintes : ménage impossible ({error})");
             }
         }
     });

@@ -36,7 +36,7 @@ struct EcranEspaces: View {
             if !miens.isEmpty {
                 Section("Couleur") {
                     ForEach(miens) { espace in
-                        NavigationLink(value: Destination.couleur(espace.slug)) {
+                        NavigationLink(value: DestinationReglages.couleur(espace.slug)) {
                             HStack(spacing: 12) {
                                 PointEspace(couleur: espace.color)
                                 Text(espace.name).foregroundStyle(Jeton.texte)

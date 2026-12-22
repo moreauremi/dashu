@@ -109,10 +109,11 @@ struct EcranTaches: View {
                 aujourdhui: aujourdhui,
                 cocher: espaces.lectureSeule ? nil : { modele.basculer(tache.id) }
             )
-            .listRowInsets(EdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 16))
+            .listRowInsets(EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 16))
+            .alignmentGuide(.listRowSeparatorLeading) { _ in 11 }
             .listRowBackground(ouverte == tache.id ? Color.accentColor.opacity(0.15) : Jeton.carte)
-            .draggable(TacheGlissee.texte(tache.id))
             .contextMenu { if !espaces.lectureSeule { menu(tache) } }
+            .draggable(TacheGlissee.texte(tache.id))
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if !espaces.lectureSeule {
                     let suivant = tache.status.suivant

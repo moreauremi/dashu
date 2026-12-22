@@ -87,7 +87,8 @@ async fn envoyer(state: &AppState, email: &str, now: i64) {
         .fetch_optional(&state.db)
         .await;
     let Ok(Some(user)) = user else { return };
-    if !matches!(state.is_allowed(email).await, Ok(true)) {
+    // Un compte suspendu aussi : il se connecte pour partir avec ses données.
+    if !matches!(state.adresse_permise(email).await, Ok(true)) {
         return;
     }
     // « Microsoft seul » : un compte lié n'a pas de mot de passe à retrouver.
@@ -209,16 +210,12 @@ pub async fn nouveau(
     .execute(&mut *tx)
     .await?;
     // Les connecteurs (Claude, applications) tiennent par leurs jetons, pas
-    // par la session : on les révoque aussi (la suppression d'une
-    // autorisation OAuth emporte ses jetons d'accès, déclencheur de 0019).
+    // par la session : on les révoque aussi.
     sqlx::query("DELETE FROM access_tokens WHERE user_id = ?")
         .bind(user)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM oauth_grants WHERE user_id = ?")
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
+    crate::oauth::retirer_autorisations(&mut tx, user).await?;
     tx.commit().await?;
 
     tracing::info!("mot de passe changé par le lien reçu par courriel");

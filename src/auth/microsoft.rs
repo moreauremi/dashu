@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow};
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use openidconnect::core::{
     CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreJsonWebKey,
@@ -43,7 +43,7 @@ use tokio::sync::Mutex;
 use tower_sessions::Session;
 
 use super::profil_externe;
-use super::session::{Ctx, USER_ID, set_flash, sign_in};
+use super::session::{self, Ctx, set_flash, sign_in};
 use crate::AppState;
 use crate::config::MicrosoftConfig;
 use crate::organisations;
@@ -556,6 +556,22 @@ async fn domaines(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<V
         .await
 }
 
+/// Une page qui porte un bouton Microsoft : son formulaire part chez Microsoft
+/// par une redirection, que la CSP doit laisser passer. Elle ne vaut que pour
+/// un document chargé en entier, pas pour une page posée par htmx.
+pub fn avec_depart(state: &AppState, mut page: Response) -> Response {
+    if let Some(microsoft) = &state.microsoft
+        && let Ok(url) = url::Url::parse(&microsoft.authority)
+        && let Ok(value) = HeaderValue::from_str(&web::headers::csp_with_form_origin(
+            &url.origin().ascii_serialization(),
+        ))
+    {
+        page.headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, value);
+    }
+    page
+}
+
 /// Part chez Microsoft : le flux va en session, le navigateur chez Microsoft.
 async fn partir(
     state: &AppState,
@@ -777,6 +793,15 @@ pub async fn retour(
             true,
         ));
     }
+    let now = crate::time::now();
+    if crate::empreintes::refusee(&mut state.db.acquire().await?, &identite.email, now).await? {
+        return Ok(message(
+            StatusCode::OK,
+            crate::empreintes::TITRE,
+            crate::empreintes::REFUS,
+            false,
+        ));
+    }
     session
         .insert(
             ATTENTE,
@@ -801,7 +826,7 @@ async fn lier(
     compte: i64,
     identite: &Identite,
 ) -> AppResult<Response> {
-    if session.get::<i64>(USER_ID).await? != Some(compte) {
+    if session::compte(state, session).await?.map(|c| c.user.id) != Some(compte) {
         return Ok(see_other(ECHEC));
     }
     if crate::signalements::suspendu(&state.db, compte).await? {
@@ -967,6 +992,17 @@ pub async fn creer(
     let nom = nom.expect("un refus du nom a déjà renvoyé la page");
     let Identite { tid, oid, email } = &attente.identite;
     let now = crate::time::now();
+    // La page « Créer ton compte » a pu s'ouvrir avant la suppression. Lu
+    // hors de la transaction : une lecture avant sa première écriture la
+    // ferait échouer (« database is locked ») quand toute une classe s'inscrit.
+    if crate::empreintes::refusee(&mut state.db.acquire().await?, email, now).await? {
+        return Ok(message(
+            StatusCode::OK,
+            crate::empreintes::TITRE,
+            crate::empreintes::REFUS,
+            false,
+        ));
+    }
     let mut tx = state.db.begin().await?;
     // Écriture d'abord : la transaction prend le verrou tout de suite, deux
     // créations simultanées ne comptent pas la même dernière place. Le
@@ -1050,7 +1086,7 @@ pub async fn creer(
     tracing::info!("compte créé par Microsoft");
     sign_in(&state, &session, user).await?;
     session.insert(PAR_MICROSOFT, true).await?;
-    Ok(see_other("/"))
+    Ok(see_other(&super::after_sign_in(&session).await?))
 }
 
 /// `GET /auth/microsoft/consentement` : retour de l'`adminconsent`. Une
@@ -1093,14 +1129,15 @@ struct LierPage<'a> {
 
 /// `GET /microsoft/lier` : sous « Microsoft seul », un compte connecté par
 /// mot de passe et pas encore lié ne voit que cette page.
-pub async fn liaison_page(ctx: Ctx) -> AppResult<Response> {
-    Ok(prive(
-        StatusCode::OK,
-        web::html(LierPage {
-            csrf: &ctx.csrf,
-            email: &ctx.user.email,
-        }),
-    ))
+///
+/// La carte « Compte Microsoft » des Réglages y mène aussi : cette page-ci est
+/// chargée en entier (voir [`avec_depart`]).
+pub async fn liaison_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    let page = web::html(LierPage {
+        csrf: &ctx.csrf,
+        email: &ctx.user.email,
+    });
+    Ok(prive(StatusCode::OK, avec_depart(&state, page)))
 }
 
 #[cfg(test)]

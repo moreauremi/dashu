@@ -478,6 +478,8 @@ pub struct Item {
 struct DetailPage {
     shell: Shell,
     id: i64,
+    /// Le Minuteur est allumé et affiché dans cet espace : le lien « Lancer une séance ».
+    minuteur: bool,
     /// Saisie refusée : le message, au-dessus du formulaire.
     error: Option<String>,
     title: String,
@@ -613,6 +615,7 @@ async fn render_detail(
         items_max: ITEMS_MAX as usize,
         spaces: ctx.spaces.clone(),
         back: format!("/e/{}/tasks", ctx.active.slug),
+        minuteur: ctx.tools.is_shown("minuteur"),
         created: time::ago(task.created_at, time::now()),
         shell: ctx.shell("tasks").await?,
     }))

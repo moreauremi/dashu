@@ -80,7 +80,7 @@
       </div>
       {% endif %}
 
-      {% if partagee %}
+      {% if signalable %}
       <a class="icon-btn" href="/signaler/note/{{ id }}" aria-label="Signaler la note" title="Signaler la note">{{ crate::assets::icon("alert")|safe }}</a>
       {% endif %}
       <form method="post" action="/notes/{{ id }}/delete" hx-confirm="Mettre cette note à la corbeille ? Tu pourras l'y restaurer.">
@@ -153,7 +153,7 @@
     {% if let Some(word) = word %}
     <a class="ios-row has-icon" href="{{ word }}" hx-boost="false" data-note-export data-sheet-close>{{ crate::assets::icon("file")|safe }}<span class="ios-t"><span class="ios-n">Exporter en Word</span></span></a>
     {% endif %}
-    {% if partagee %}
+    {% if signalable %}
     <a class="ios-row has-icon" href="/signaler/note/{{ id }}" data-sheet-close>{{ crate::assets::icon("alert")|safe }}<span class="ios-t"><span class="ios-n">Signaler la note</span></span></a>
     {% endif %}
     <button class="ios-row has-icon ios-danger" type="button" data-sheet-open="sheet-supprimer" aria-haspopup="dialog">{{ crate::assets::icon("trash")|safe }}<span class="ios-t"><span class="ios-n">Supprimer</span></span></button>

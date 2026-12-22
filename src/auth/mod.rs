@@ -26,7 +26,7 @@ use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
 use crate::web::{self, AppResult, csrf, see_other};
-use session::{ANONYMOUS_HOURS, USER_ID, sign_in};
+use session::{ANONYMOUS_HOURS, sign_in};
 
 /// Un seul message, que l'email existe ou non, que le mot de passe soit faux
 /// ou que l'adresse ne soit pas autorisée : le formulaire ne révèle rien.
@@ -85,13 +85,15 @@ pub async fn login_page(
     session: Session,
     Query(query): Query<LoginQuery>,
 ) -> AppResult<Response> {
-    if session.get::<i64>(USER_ID).await?.is_some() {
+    if session::compte(&state, &session).await?.is_some() {
         return Ok(see_other("/"));
     }
     let error = match query.e.as_deref() {
         // Le visiteur a prouvé à Google que ce compte est le sien : lui dire
         // qu'il n'a pas accès ne révèle rien sur les autres adresses.
         Some("refuse") => Some("Ce compte Google n'a pas accès à Survol."),
+        // Compte suspendu puis supprimé ; l'adresse est prouvée aussi.
+        Some("adresse") => Some(crate::empreintes::REFUS),
         Some("google") => Some("La connexion avec Google n'a pas abouti. Réessaie."),
         Some("microsoft") => Some("La connexion avec Microsoft n'a pas abouti. Réessaie."),
         // Comme pour Google : le visiteur a prouvé que ce compte est le sien.
@@ -126,16 +128,21 @@ async fn render_login(
         .get::<crate::oauth::Pending>(crate::oauth::PENDING)
         .await?
         .map(|p| p.client_name().to_string());
+    let microsoft_enabled = microsoft::bouton_connexion(state).await?;
     let page = LoginPage {
         csrf: &csrf,
         email,
         error,
         notice,
         google_enabled: state.google.is_some(),
-        microsoft_enabled: microsoft::bouton_connexion(state).await?,
+        microsoft_enabled,
         oauth_client,
     };
-    Ok((status, web::html(page)).into_response())
+    let mut response = web::html(page);
+    if microsoft_enabled {
+        response = microsoft::avec_depart(state, response);
+    }
+    Ok((status, response).into_response())
 }
 
 #[derive(Deserialize)]
@@ -148,9 +155,14 @@ pub struct LoginForm {
 pub async fn login(
     State(state): State<AppState>,
     session: Session,
+    parts: axum::http::request::Parts,
     axum::Form(form): axum::Form<LoginForm>,
 ) -> AppResult<Response> {
     let email = form.email.trim().to_lowercase();
+    let ip = ratelimit::adresse(&parts.headers, &parts.extensions);
+    if let Err(attente) = state.connexions.essai(ip, &email) {
+        return Ok(ratelimit::trop_d_essais(attente));
+    }
 
     let user = sqlx::query!(
         r#"SELECT id AS "id!", password_hash FROM users WHERE email = ?"#,
@@ -228,18 +240,24 @@ pub async fn set_password(
     let email = email.trim().to_lowercase();
     let hash = password::hash(new_password).await?;
     let now = crate::time::now();
-    sqlx::query!(
+    let mut tx = db.begin().await?;
+    let user = sqlx::query_scalar!(
         // `session_epoch` tiré au hasard : un identifiant réutilisé après une
         // suppression de compte n'ouvre pas le nouveau compte à une vieille
-        // session (voir `settings::suppression`).
-        "INSERT INTO users (email, password_hash, created_at, session_epoch)
+        // session (voir `settings::suppression`), et un mot de passe remplacé
+        // coupe les sessions ouvertes avant.
+        r#"INSERT INTO users (email, password_hash, created_at, session_epoch)
          VALUES (?, ?, ?, 1 + abs(random() % 1000000000000))
-         ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash",
+         ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash,
+                                           session_epoch = excluded.session_epoch
+         RETURNING id AS "id!""#,
         email,
         hash,
         now
     )
-    .execute(db)
+    .fetch_one(&mut *tx)
     .await?;
+    crate::oauth::retirer_autorisations(&mut tx, user).await?;
+    tx.commit().await?;
     Ok(())
 }

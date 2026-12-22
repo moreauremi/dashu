@@ -6,7 +6,10 @@
     <h1 class="wordmark wordmark-lg logo-anim">{{ crate::assets::logo()|safe }}</h1>
     <h2 class="setup-step">Ton compte est suspendu</h2>
     <p class="alert" role="status">{{ motif }}</p>
-    <p>Tes données sont gardées. Tu peux les télécharger, ou supprimer ton compte. Pour contester, écris à <a href="mailto:support@survol.dev">support@survol.dev</a>.</p>
+    {#- Texte d'Antoine Rousseau (22 déc. 2026), mot pour mot. -#}
+    <p>Tes données sont gardées. Tu peux les télécharger, ou supprimer ton compte.</p>
+    {% if empreinte %}<p><strong>Si tu supprimes ton compte maintenant</strong>, tes données sont effacées, mais Survol garde une empreinte de ton adresse e-mail. Elle ne permet pas de relire ton adresse ; elle empêche de rouvrir un compte avec elle. Elle s'efface si la suspension est levée, et au plus tard 12 mois après la suspension. Pour un compte d'école, elle s'efface aussi à la fin de l'essai.</p>{% endif %}
+    <p><strong>Tu n'es pas d'accord ?</strong> Écris à <a href="mailto:support@survol.dev">support@survol.dev</a>, de préférence avant de supprimer ton compte : Rémi réexamine la décision et te répond sous un mois au plus. Avec un compte d'école, tu peux aussi écrire à ton école. Pour tes données, tu peux saisir la CNIL (<a href="https://www.cnil.fr" rel="noopener">cnil.fr</a>).</p>
     <a class="btn btn-primary btn-block" href="/settings/donnees/export.zip" hx-boost="false" download>Télécharger mes données</a>
     <a class="btn btn-block" href="/settings/donnees/supprimer">Supprimer mon compte…</a>
     <form method="post" action="/logout">

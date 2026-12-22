@@ -483,6 +483,7 @@ const USAGE: &str = "usage :
   dashu organisation microsoft-seul <numéro> on|off
   dashu organisation annuaire <numéro> on|off
   dashu organisation compte-admin <adresse> on|off
+  dashu organisation lever-suspension <adresse>
   dashu organisation consentement <numéro>
   dashu organisation premium <numéro> on|off";
 
@@ -664,6 +665,17 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
             } else {
                 "Marque retirée : les prochains signalements qui le visent vont à l'administrateur de Survol.\n".into()
             }
+        }
+        ["lever-suspension", email] => {
+            // La clé des notes vient avec la configuration.
+            let (_, db) = crate::config::Config::load(&env).await?;
+            let result = crate::empreintes::lever(&db, email).await;
+            db.close().await;
+            anyhow::ensure!(
+                result?,
+                "aucune suspension gardée pour cette adresse. Si le compte existe encore : Réglages › Instance › Signalements, « Réactiver »"
+            );
+            "Suspension levée : cette adresse peut de nouveau ouvrir un compte.\n".into()
         }
         ["consentement", id] => {
             let id: i64 = id.parse().context("numéro d'organisation attendu")?;
@@ -891,6 +903,7 @@ pub async fn fermer(state: &AppState, id: i64, confirmer: bool) -> anyhow::Resul
             .bind(id)
             .execute(&mut *tx)
             .await?;
+        crate::empreintes::oublier_ecole(&mut tx, id).await?;
         tx.commit().await?;
     }
     let comptes = sqlx::query_scalar!(

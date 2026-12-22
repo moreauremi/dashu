@@ -32,10 +32,12 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tokio::sync::mpsc;
+use tower_sessions::Session;
+use tower_sessions::session::Id;
 
 use super::{TITLE_MAX_CHARS, normalize_newlines};
 use crate::AppState;
-use crate::auth::session::Ctx;
+use crate::auth::session::{self, Ctx};
 use crate::time;
 use crate::web::{AppError, AppResult};
 
@@ -159,6 +161,8 @@ struct Peer {
 /// Qui se connecte.
 struct Who {
     user_id: i64,
+    /// La session du navigateur : le canal ne vit pas plus longtemps qu'elle.
+    session: Option<Id>,
     name: String,
     initials: String,
     color: String,
@@ -330,6 +334,7 @@ pub async fn socket(
     let first = ctx.user.first_name.trim();
     let who = Who {
         user_id: ctx.user.id,
+        session: ctx.session.id(),
         // Vu par les autres : le prénom, sinon le nom ou le @nom, jamais l'adresse.
         name: if first.is_empty() {
             crate::spaces::nom_du_compte(
@@ -407,6 +412,17 @@ async fn load(db: &SqlitePool, user: i64, id: i64) -> AppResult<Option<Loaded>> 
     .transpose()
 }
 
+/// La session qui a ouvert le canal vaut-elle toujours ? Relue en base à chaque
+/// fois : celle de la requête garde en mémoire ce qu'elle a lu à l'ouverture.
+async fn session_ouverte(state: &AppState, who: &Who) -> bool {
+    let store = Arc::new(crate::db::session_store(&state.db));
+    let session = Session::new(who.session, store, None);
+    matches!(
+        session::compte(state, &session).await,
+        Ok(Some(compte)) if compte.user.id == who.user_id && !compte.a_lier
+    )
+}
+
 /// L'accès est revérifié en cours de route : un membre retiré de l'espace, ou
 /// une note rangée hors de ses espaces, ferme le canal.
 async fn has_access(db: &SqlitePool, user: i64, id: i64) -> bool {
@@ -465,6 +481,11 @@ async fn run(mut socket: WebSocket, state: AppState, note: i64, who: Who, loaded
                     }
                 }
                 _ = heartbeat.tick() => {
+                    // Sans message : la page se reconnecte si elle a une autre
+                    // session valable, et retrouve la note où elle en était.
+                    if !session_ouverte(&state, &who).await {
+                        break;
+                    }
                     if !has_access(&state.db, who.user_id, note).await {
                         let _ = socket.send(text(&json!({ "type": "gone" }))).await;
                         break;
@@ -485,6 +506,10 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
     let Ok(message) = serde_json::from_str::<Incoming>(body) else {
         return Flow::Continue;
     };
+    // Rien ne s'écrit avec une session coupée ; un curseur n'écrit rien.
+    if !matches!(message, Incoming::Cursor { .. }) && !session_ouverte(state, who).await {
+        return Flow::Close;
+    }
     match message {
         Incoming::Steps {
             version,
@@ -532,7 +557,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             match (accepted, doc) {
                 (Some(version), Some(doc)) => {
                     let title = title.unwrap_or_default();
-                    save(state, note, who, version, doc, title).await
+                    save(state, note, conn, who, version, doc, title).await
                 }
                 _ => Flow::Continue,
             }
@@ -569,7 +594,7 @@ async fn handle(state: &AppState, note: i64, conn: u64, who: &Who, body: &str) -
             version,
             doc,
             title,
-        } => save(state, note, who, version, doc, title).await,
+        } => save(state, note, conn, who, version, doc, title).await,
     }
 }
 
@@ -589,6 +614,7 @@ fn gone(state: &AppState, note: i64, conn: u64) -> Flow {
 async fn save(
     state: &AppState,
     note: i64,
+    conn: u64,
     who: &Who,
     version: usize,
     doc: String,
@@ -668,12 +694,11 @@ async fn save(
                 state
                     .live
                     .close_room(note, &epoch, &json!({ "type": "conflict" }));
+                Flow::Continue
             } else {
-                state
-                    .live
-                    .close_room(note, &epoch, &json!({ "type": "gone" }));
+                // Lui seul n'y a plus accès : les autres continuent.
+                gone(state, note, conn)
             }
-            Flow::Continue
         }
         Err(error) => {
             tracing::error!(%error, "enregistrement en direct");

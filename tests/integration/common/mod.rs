@@ -389,6 +389,7 @@ impl TestApp {
             smtp: None,
             stripe: None,
             messagerie: false,
+            signalement: false,
             memoire: None,
             from_env,
         };
@@ -405,6 +406,15 @@ impl TestApp {
             files_dir,
             work_dir,
         }
+    }
+
+    /// La même instance, relancée avec `SIGNALEMENT_ACTIF=1`.
+    pub fn avec_signalement(mut self) -> Self {
+        let mut config = Config::clone(&self.state.config);
+        config.signalement = true;
+        self.state = AppState::new(config, self.state.db.clone()).expect("état de test");
+        self.router = build_router(self.state.clone());
+        self
     }
 
     /// `DATABASE_URL` de la base de ce test, pour lancer le binaire dessus
@@ -587,11 +597,12 @@ impl TestApp {
         addr
     }
 
-    /// Le même serveur, messagerie allumée (`MESSAGERIE_ACTIVE=1`).
-    pub fn avec_messagerie(mut self) -> Self {
-        Arc::make_mut(&mut self.state.config).messagerie = true;
-        self.router = dashu::build_router(self.state.clone());
-        self
+    /// Le même serveur, messagerie allumée ; elle ne va pas sans le signalement.
+    pub fn avec_messagerie(self) -> Self {
+        let mut app = self.avec_signalement();
+        Arc::make_mut(&mut app.state.config).messagerie = true;
+        app.router = dashu::build_router(app.state.clone());
+        app
     }
 
     /// Nouveau navigateur, sans cookie, avec sa propre adresse IP.

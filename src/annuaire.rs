@@ -98,6 +98,7 @@ struct Liste {
     espaces: Vec<(i64, String)>,
     /// La messagerie est ouverte : « Écrire ».
     messages: bool,
+    signalement: bool,
 }
 
 async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppResult<Liste> {
@@ -187,6 +188,7 @@ async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppR
         suivante,
         espaces,
         messages: ctx.messages.is_some(),
+        signalement: ctx.signalement,
     })
 }
 

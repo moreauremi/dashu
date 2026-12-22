@@ -72,6 +72,10 @@ pub struct Config {
     /// `MESSAGERIE_ACTIVE=1` (et `SIGNALEMENT_ACTIF=1`) : aucune page, aucune
     /// route, aucun bouton.
     pub messagerie: bool,
+    /// Signaler et bloquer (`crate::signalements`), avec la suspension par
+    /// l'administrateur et les mots interdits. Éteint sans
+    /// `SIGNALEMENT_ACTIF=1` : ces règles s'annoncent d'abord dans les CGU.
+    pub signalement: bool,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
     pub from_env: FromEnv,
@@ -956,6 +960,9 @@ impl Config {
             smtp: SmtpConfig::from_env(env)?,
             stripe: StripeConfig::from_env(env)?,
             messagerie: messagerie(env),
+            signalement: env
+                .get("SIGNALEMENT_ACTIF")
+                .is_some_and(|v| v.trim() == "1"),
             memoire,
             files,
             from_env,

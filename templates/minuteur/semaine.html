@@ -1,0 +1,46 @@
+{% extends "layout.html" %}
+{% block title %}Bilan · Minuteur · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Le bilan de la semaine du minuteur (src/minuteur/mod.rs) : le temps par tâche
+    et par espace, en barres. Ni classement, ni série, ni objectif. -#}
+{% block content %}
+{% let ios_back_href = "/minuteur" %}
+{% let ios_back_label = "Retour au minuteur" %}
+{% let ios_title = "Bilan" %}
+{% let ios_sub = titre.trim_start_matches("Semaine ") %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
+  <div>
+    <a class="back-link" href="/minuteur">{{ crate::assets::icon("arrow-left")|safe }}Minuteur</a>
+    <h1>{{ titre }}</h1>
+    <p class="hint">{{ total }} de travail · {{ bilan.sessions }} séance{% if bilan.sessions > 1 %}s{% endif %}</p>
+  </div>
+  <nav class="btn-group" aria-label="Changer de semaine">
+    <a class="btn" href="{{ precedente }}" aria-label="Semaine précédente">{{ crate::assets::icon("chevron-left")|safe }}</a>
+    <a class="btn" href="{{ suivante }}" aria-label="Semaine suivante">{{ crate::assets::icon("chevron-right")|safe }}</a>
+  </nav>
+</header>
+
+{% if bilan.sessions == 0 %}
+<div class="empty-state"><p>Aucune séance cette semaine.</p><a class="btn btn-primary" href="/minuteur">Démarrer une séance</a></div>
+{% else %}
+<div class="min-bilan">
+  <section class="card" aria-labelledby="min-taches">
+    <header class="card-head"><h2 id="min-taches">Par tâche</h2></header>
+    <ul class="card-body min-barres" role="list">
+      {% for l in bilan.by_task %}
+      <li><span class="min-barre-nom">{{ l.nom }}</span><span class="min-barre-duree">{{ l.duree }}</span><progress max="{{ max_tache }}" value="{{ l.secondes }}" aria-label="{{ l.nom }} : {{ l.duree }}"></progress></li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="card" aria-labelledby="min-espaces">
+    <header class="card-head"><h2 id="min-espaces">Par espace</h2></header>
+    <ul class="card-body min-barres" role="list">
+      {% for l in bilan.by_space %}
+      <li><span class="min-barre-nom">{{ l.nom }}</span><span class="min-barre-duree">{{ l.duree }}</span><progress max="{{ max_espace }}" value="{{ l.secondes }}" aria-label="{{ l.nom }} : {{ l.duree }}"></progress></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+<p class="hint">Une séance compte dans la semaine où elle a commencé ; celle qui court n'y est pas encore. Ces temps ne sont visibles que par toi.</p>
+{% endif %}
+{% endblock %}

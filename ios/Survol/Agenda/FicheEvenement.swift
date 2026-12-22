@@ -17,32 +17,36 @@ struct FicheEvenement: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(evenement.subject).font(.title2.bold()).foregroundStyle(Jeton.texte)
-                        if !evenement.details.isEmpty {
-                            Text(evenement.details).foregroundStyle(Jeton.texte2)
+                Group {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(evenement.subject).font(.title2.bold()).foregroundStyle(Jeton.texte)
+                            if !evenement.details.isEmpty {
+                                Text(evenement.details).foregroundStyle(Jeton.texte2)
+                            }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
                     }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
-                }
-                Section {
-                    Label(quand, systemImage: "clock")
-                    if !evenement.location.isEmpty { Label(evenement.location, systemImage: "mappin") }
-                    if let espace = espaces.espace(evenement.space) {
-                        Label { Text(espace.name) } icon: { PointEspace(couleur: espace.color) }
+                    Section {
+                        Label(quand, systemImage: "clock")
+                        if !evenement.location.isEmpty { Label(evenement.location, systemImage: "mappin") }
+                        if let espace = espaces.espace(evenement.space) {
+                            Label { Text(espace.name) } icon: { PointEspace(couleur: espace.color) }
+                        }
+                    } footer: {
+                        if evenement.event == nil { Text("Cet événement vient d’un agenda importé : il se modifie là-bas.") }
                     }
-                } footer: {
-                    if evenement.event == nil { Text("Cet événement vient d’un agenda importé : il se modifie là-bas.") }
+                    if modifiable != nil {
+                        Section { Button("Supprimer l’événement", role: .destructive) { suppression = true } }
+                    }
                 }
-                if modifiable != nil {
-                    Section { Button("Supprimer l’événement", role: .destructive) { suppression = true } }
-                }
+                .listRowBackground(Jeton.carteFeuille)
             }
+            .fondDeFeuille()
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: fermer) }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: fermer).tint(Jeton.texte) }
                 if modifiable != nil {
                     ToolbarItem(placement: .primaryAction) { Button("Modifier") { modification = true } }
                 }

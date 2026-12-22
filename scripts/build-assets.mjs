@@ -46,7 +46,7 @@ await build({
 // Sans bundle (sauf app.js, qui inclut ses modules) : chaque fichier reste seul, comme il est chargé par les pages.
 // memoire.js est un module (`import()` dans app.js), les autres des scripts
 // classiques, déjà en IIFE : esbuild ne renomme rien de global.
-for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "messages", "tasks"]) {
+for (const name of ["app", "atelier", "dashboard", "demo", "files", "memoire", "messages", "minuteur", "tasks"]) {
   await build({
     entryPoints: [join(root, "frontend", "js", `${name}.js`)],
     outfile: out("js", `${name}.js`),

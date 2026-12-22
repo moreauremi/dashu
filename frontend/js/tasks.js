@@ -218,8 +218,11 @@
     card.setAttribute("aria-busy", "true"); // pas de second déplacement avant la réponse
     document.querySelector(`.board-col[data-status="${status}"] .board-cards`)?.prepend(card);
     const h = headers();
+    // Le tableau des candidatures (src/candidatures) réutilise ce script : son adresse et son message viennent de lui.
+    const tableau = card.closest(".board");
+    const adresse = (tableau?.dataset.deplacer || "/tasks/{id}/status").replace("{id}", card.dataset.task);
     try {
-      const response = await fetch(`/tasks/${card.dataset.task}/status`, {
+      const response = await fetch(adresse, {
         method: "POST",
         headers: {
           "X-CSRF-Token": h["X-CSRF-Token"] || "",
@@ -242,6 +245,6 @@
     }
     list.insertBefore(card, next?.parentElement === list ? next : null);
     card.removeAttribute("aria-busy");
-    document.dispatchEvent(new CustomEvent("dashu:erreur", { detail: "La tâche n'a pas été déplacée : réessaie." }));
+    document.dispatchEvent(new CustomEvent("dashu:erreur", { detail: tableau?.dataset.erreur || "La tâche n'a pas été déplacée : réessaie." }));
   }
 })();

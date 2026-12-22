@@ -1,0 +1,20 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO users (email, password_hash, created_at, session_epoch)\n         VALUES (?, ?, ?, 1 + abs(random() % 1000000000000))\n         ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash,\n                                           session_epoch = excluded.session_epoch\n         RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c62dc9d8c3aef31846042be516df7484b31f003add72bd4913af5ab0d8f191fe"
+}

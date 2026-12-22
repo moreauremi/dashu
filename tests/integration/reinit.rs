@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use dashu::courrier::jetons::{self, Genre};
 
 use crate::common::smtp::FauxSmtp;
-use crate::common::{ALICE, Client, PASSWORD, TestApp, TestResponse, token};
+use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, TestResponse, token};
 use crate::rejoindre::{attendre, csrf_de, jeton_du, pas_plus_de};
 
 const NOUVEAU: &str = "un autre mot de passe tout neuf";
@@ -198,4 +198,22 @@ async fn plafonds_par_adresse_dix_minutes_et_trois_par_jour() {
         .unwrap();
     demander(&app, ALICE).await;
     pas_plus_de(&faux, 3).await;
+}
+
+/// B2 : un compte suspendu garde ce chemin vers ses données, et rien d'autre.
+#[tokio::test]
+async fn un_compte_suspendu_retrouve_son_mot_de_passe_pour_partir() {
+    let (app, faux) = app().await;
+    sqlx::query("UPDATE users SET suspended_at = 1, suspension_motif = 'raison' WHERE email = ?")
+        .bind(BOB)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    demander(&app, BOB).await;
+    let jeton = jeton_du(&attendre(&faux, 1).await[0]);
+    let mut c = app.client();
+    let fait = changer(&mut c, &jeton, NOUVEAU, NOUVEAU).await;
+    assert_eq!(fait.status, StatusCode::SEE_OTHER, "{}", fait.body);
+    assert_eq!(c.get("/").await.location(), "/suspendu");
+    assert!(c.get("/suspendu").await.body.contains("raison"));
 }

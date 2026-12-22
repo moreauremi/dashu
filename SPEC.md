@@ -113,7 +113,7 @@ Deux méthodes de connexion qui mènent au même compte. Le site est exposé sur
 
 - Cookie `HttpOnly`, `Secure`, `SameSite=Lax`, durée 30 jours glissants, régénéré à la connexion.
 - Protection CSRF sur tous les formulaires et requêtes HTMX qui modifient des données (jeton dans un en-tête).
-- Rate limiting : 5 tentatives de login par minute et par IP.
+- Rate limiting : 5 tentatives de login par minute, par compte et par IP ; plafonds plus larges par compte (toutes IP) et par IP (tous comptes), pour qu'une classe derrière la même adresse se connecte.
 - En-têtes de sécurité : Content-Security-Policy stricte, `X-Content-Type-Options`, `Referrer-Policy`.
 - HTML issu du Markdown systématiquement nettoyé par ammonia.
 - Aucun secret dans le dépôt Git : fichier `.env.example` uniquement.
@@ -1023,7 +1023,7 @@ Demandé par Rémi le 16 novembre 2026, juste après les espaces partagés : voi
 
 - La connexion exige une session ouverte et l'accès à la note (son espace est dans `space_access`). Sinon : refus, sans ouvrir de canal.
 - L'**origine** de la connexion doit être dashu lui-même (en-tête `Origin` comparé à l'hôte de la requête). Une page d'un autre site, même sous `dashu.dev`, ne peut pas ouvrir de canal avec le cookie de l'utilisateur.
-- L'accès est revérifié à chaque envoi (étapes, titre, enregistrement) et toutes les 30 secondes. Un membre retiré de l'espace, une note déplacée hors de ses espaces ou une adresse retirée de `ALLOWED_EMAILS` ferment le canal.
+- L'accès est revérifié à chaque envoi (étapes, titre, enregistrement) et toutes les 30 secondes. Un membre retiré de l'espace, une note déplacée hors de ses espaces, une adresse retirée de `ALLOWED_EMAILS` ou une session coupée (déconnexion, appareil révoqué, mot de passe changé) ferment le canal.
 - Le nom et la couleur affichés à côté d'un curseur viennent du serveur (le profil du compte), jamais de ce qu'envoie la page.
 - Limites : 1 Mo par message, 1000 étapes par envoi, 20 personnes par note. Au-delà de 100 000 étapes dans une même session, tout le monde repart de la version enregistrée.
 - Les étapes reçues ne sont jamais rendues comme du HTML brut : elles passent par le schéma de l'éditeur. Un lien venu d'un autre est nettoyé comme un lien collé (`safeHref`). L'enregistrement passe par le même Markdown que d'habitude, et l'affichage par ammonia.
@@ -1212,6 +1212,7 @@ Les premiers outils couvrent l'API d'aujourd'hui. Chaque lot de « API complète
 | `oauth_clients` | client\_id, name, redirect\_uris, created\_at | Clients enregistrés. Un client jamais autorisé est effacé au bout de 24 heures |
 | `oauth_codes` | code\_hash, client\_id, user\_id, redirect\_uri, code\_challenge, expires\_at | Codes d'autorisation : 60 secondes, effacés à l'usage |
 | `oauth_grants` | id, user\_id, client\_id, refresh\_hash, previous\_refresh\_hash, created\_at, last\_used\_at, expires\_at | Une autorisation donnée à Claude. La supprimer supprime ses jetons d'accès |
+| `oauth_refresh_used` | token\_hash, grant\_id, used\_at | Les jetons de renouvellement déjà utilisés d'une autorisation (empreintes, 90 jours). Supprimer l'autorisation les emporte. |
 
 Jetons, codes et jetons de renouvellement font 32 octets aléatoires, préfixés `dashu_` pour qu'un jeton oublié dans un fichier se repère d'un coup d'œil ou d'un `grep`. La base n'en garde que l'empreinte SHA-256 : un jeton aléatoire de 256 bits n'a pas besoin d'Argon2, qui sert à ralentir la recherche d'un mot de passe facile à deviner.
 
@@ -1224,7 +1225,7 @@ Jetons, codes et jetons de renouvellement font 32 octets aléatoires, préfixés
 - **Origine.** `/mcp` accepte une requête sans en-tête `Origin`, ou venant de dashu ou de Claude ; il refuse les autres (403). Une page web ouverte dans le navigateur ne peut donc pas l'appeler. MCP l'exige.
 - **Adresses de retour : Claude seulement.** L'enregistrement est ouvert à tous, c'est ce qu'attend Claude. Mais il n'accepte que les adresses de retour de Claude : `https://claude.ai/api/mcp/auth_callback` et `https://claude.com/api/mcp/auth_callback` (à vérifier au moment de la PR), et l'adresse locale de Claude Code (`http://localhost` ou `http://127.0.0.1`, n'importe quel port). Sans cette règle, n'importe quel site pourrait s'enregistrer, montrer la page Autoriser sous un faux nom et repartir avec un accès.
 - **Autorisation stricte.** PKCE en S256 obligatoire. Adresse de retour comparée en entier à celle enregistrée. Le paramètre `resource` envoyé par Claude doit désigner `/mcp` sous `BASE_URL`. Code à usage unique, valable 60 secondes, lié au client, à l'adresse de retour et au compte. Consentement demandé à chaque nouvelle autorisation. La page ne s'affiche pas dans un cadre (`frame-ancestors 'none'`, comme tout le site) : pas de clic piégé.
-- **Jeton de renouvellement à usage unique.** Chaque renouvellement en donne un nouveau. Si un ancien jeton revient, c'est qu'il a été copié : toute l'autorisation est révoquée.
+- **Jeton de renouvellement à usage unique.** Chaque renouvellement en donne un nouveau. Si un ancien jeton revient, c'est qu'il a été copié : toute l'autorisation est révoquée. Une exception de 30 secondes pour le dernier utilisé (réponse perdue en route, deux demandes au même moment) : il redonne la même suite, tant que celle-ci n'a pas servi.
 - **Chaque jeton à sa place.** Les jetons OAuth ne valent que pour `/mcp`. Les jetons créés à la main valent pour `/mcp` et `/api/v1`. `API_TOKEN` (Hermès) ne vaut que pour `/api/v1`.
 - **Limites.** `/oauth/register` et `/oauth/token` ont leur propre limiteur par adresse IP, large comme celui des liens de partage (20 d'un coup, puis une requête toutes les 3 secondes), parce que tous les appels de claude.ai partent des mêmes adresses. `/mcp` : 60 appels d'un coup par jeton, puis un par seconde. 15 Mo par requête, de quoi envoyer un fichier de 10 Mo en base64. Pas de requêtes par lots : un tableau de messages JSON-RPC est refusé.
 - **Aucun cookie** sur `/mcp` ni sur `/oauth/token` : pas de CSRF à prévoir. À l'inverse, une session ouverte n'ouvre pas `/mcp`.
@@ -2465,7 +2466,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 ## Lot 5 — Appareils connectés (menu Compte)
 
 - La liste des sessions ouvertes du compte : appareil et navigateur (tirés du User-Agent : iPhone, Mac, Windows…), date de connexion, dernière activité ; « cet appareil » marqué. Pas d'adresse IP gardée.
-- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils.
+- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils et retire les applications autorisées (OAuth) ; les jetons créés à la main restent.
 - Sécurité : on ne voit et ne coupe que ses propres sessions ; le formulaire ne porte pas l'identifiant de session, seulement un numéro de ligne vérifié côté serveur ; jeton CSRF.
 
 ## Lot 6 — Exporter mes données (menu Données)
@@ -4243,23 +4244,83 @@ Décisions de Rémi du 17 décembre 2026 : un journal pour noter, chaque jour pa
 
 Lien vers une note, widget, `/add journal`, rappel du soir, auto-enregistrement, statistiques, partage avec le tuteur, vue mois, bouton « effacer mes données du module », case « J'ai compris » du bandeau (demanderait du JavaScript et `npm run build` ; le bandeau reste simplement toujours visible), lien d'une preuve E5 vers un jour du journal (décision de Rémi à prendre).
 
+# dashu — Candidatures
+
+Demande de Rémi du 22 décembre 2026 : un module pour suivre la recherche d'un stage, d'une alternance ou d'une école (beaucoup d'étudiants de MyDigitalSchool sont en alternance). Migration `0066`. Même moule que le Journal d'alternance.
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut** (`/candidatures`, entrée de `TOOLS`), allumé dans Réglages › Modules ; comptes d'école compris. Coupé : 404 partout (pages, API), les données restent.
+- **Personnel, sans espace** : table `cand_candidatures (user_id, …)`, chaque requête filtre sur `user_id`, un identifiant d'une autre personne répond 404. Donc **jamais visible dans un espace partagé** ; l'école n'a aucune page qui les lise.
+- **Le plus petit périmètre** : organisme, poste, lien de l'offre (http ou https seulement), étape (À envoyer, Envoyée, Entretien, Réponse), dates (envoi, entretien et heure, réponse), contact facultatif (nom, e-mail), note, jusqu'à 5 fichiers de Fichiers (CV, lettre ; un lien, pas une copie). 300 candidatures au plus par compte.
+- **Le tableau est celui des Tâches** : mêmes classes (`.board`, `.board-card`, `.board-tabs`, `.board-zones`) et même `tasks.js` (glisser, menu « Déplacer vers… », carte remise à sa place avec un message si le serveur refuse). Seul ajout : `.board-4` (quatre colonnes) et deux attributs lus par le script, `data-deplacer` (l'adresse) et `data-erreur` (le message).
+- **À relancer cette semaine** : une candidature « Envoyée » sans réponse depuis 10 jours (depuis la dernière relance prévue, sinon l'envoi) remonte au-dessus du tableau. « Créer la tâche » crée « Relancer <organisme> » pour le jour même et repousse la candidature de 10 jours. Sur la fiche, une candidature avec un jour d'entretien crée l'événement d'agenda (une heure, ou la journée).
+- **Données de tiers** (nom et e-mail d'un recruteur) : facultatives, texte d'aide sous le champ, effacées avec la candidature (`ON DELETE CASCADE`) et avec le compte, présentes dans l'export du compte (`candidatures.csv`, formules de tableur neutralisées). La tâche et l'événement créés portent seulement l'organisme et vont dans l'espace choisi ; **l'écran dit que ses membres le voient**. Aucun contact ni note n'y passe.
+- **Rien vers une IA, aucun appel sortant** (le lien est gardé, jamais ouvert par le serveur), absent du connecteur Claude. API `/api/v1/candidatures` (liste, lecture, création, `PATCH`, suppression), sans les fichiers, la relance ni l'entretien. **Clés et étapes en anglais**, comme les tâches (décision de Rémi du 22 décembre 2026) : `organization`, `position`, `link`, `stage` (`to_send`, `sent`, `interview`, `answered`), `sent_on`, `interview_on`, `interview_at`, `answered_on`, `follow_up_on`, `contact_name`, `contact_email`, `note`, `needs_follow_up`, `days_without_answer`. L'adresse, les champs des formulaires et les colonnes de la base restent en français.
+
+## Critères d'acceptation
+
+- [ ] Compte sans le module : 404 sur chaque adresse, en GET et en POST, API comprise ; rien dans le connecteur. Éteindre garde les données.
+- [ ] Un compte ne lit, n'écrit ni n'efface jamais la candidature d'un autre (pages, API, fichiers joints) ; un membre d'un espace partagé, l'autre élève et la direction de l'école ne voient rien.
+- [ ] Glisser une carte change l'étape (`POST /candidatures/{id}/etape`, champ `status`) ; une étape avancée prend la date du jour ; une étape inconnue est refusée.
+- [ ] 10 jours sans réponse : à relancer ; 9 : non. La tâche de relance sort la candidature de la liste.
+- [ ] Lien `javascript:`, e-mail invalide, date ou heure invalide, champ trop long : refusés avec le nom du champ.
+- [ ] Un fichier d'un autre compte n'est pas joignable ; retirer un lien ou effacer la candidature garde le fichier.
+- [ ] Export du compte (module éteint compris) et suppression du compte (lignes, contact, liens) testés.
+
+## Laissé de côté
+
+Type (stage, alternance, école) comme champ à part (le poste le dit), statut « refusée » ou « acceptée » (la note le dit), plusieurs contacts, rappel par notification, widget, `/add`, import d'un tableur, historique des relances, fichiers joints et relance par l'API.
+
+# Survol — Minuteur de travail
+
+Module du 22 décembre 2026 (brief des trois modules pour les étudiants). Un minuteur de séances de travail, lancé depuis une tâche ou sans tâche, et un bilan de la semaine. Migration `0067_minuteur.sql`.
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut**, comme le Journal : chaque compte l'allume dans Réglages › Modules. Personnel, sans espace dans l'adresse (`/minuteur`) ; chaque requête filtre sur `user_id`. Aucune IA, aucun appel sortant, absent du connecteur Claude.
+- **Le serveur garde l'heure, le navigateur calcule.** Une séance est une ligne (`minuteur_seances`) : durée prévue, instant de début du segment qui court (`debut`, vide si suspendue) et secondes déjà écoulées avant ce segment (`cumul_s`). Reste = durée − cumul − (maintenant − début). Rien n'est envoyé toutes les secondes : la page affiche le reste calculé par le serveur, le navigateur le décompte avec son horloge, et se recale sur `GET /minuteur/etat` au retour d'onglet, au retour du réseau, toutes les 30 s, et dès que son horloge saute (écart entre l'horloge murale et l'horloge monotone). Le serveur ne fait jamais confiance à l'heure du navigateur : il ne la reçoit pas.
+- **Une séance à la fois par compte** (index unique partiel). Deux onglets ou deux appareils voient la même séance ; un second « Démarrer » reçoit « Une séance est déjà en cours ». Les actions sont idempotentes (deux « Pause » = une pause).
+- **Phases** : `travail` (courante ou suspendue), `pause` (la pause qui suit, durée réglée au départ), `fini`. Les passages sont calculés à la lecture (`avancer`, fonction pure) puis rangés ; une passe par minute (celle des rappels) range aussi une séance que personne n'ouvre. Une horloge qui recule ne fait rien finir ; une horloge qui saute loin en avant finit la séance **à sa durée prévue**, jamais au-delà.
+- **Temps compté** : le temps de travail réel, au plus la durée prévue. « Arrêter » sous 60 s efface la séance (un appui par erreur ne laisse pas de ligne vide). « Prolonger » ajoute 5 min (4 h au plus en tout) ; pendant la pause, il reprend le travail.
+- **Tâche** : on garde son numéro (`ON DELETE SET NULL`), son titre et son espace au départ. Une tâche supprimée pendant la séance ne l'arrête pas, et le bilan garde le titre. « Fait ? » coche la tâche par `tasks::set_status` (même chemin que partout, tâche récurrente comprise).
+- **Bilan de la semaine** (lundi à dimanche, Paris) : temps par tâche et par espace, en barres. Une séance compte dans la semaine où elle a commencé ; une séance en cours n'y est pas encore. Aucun classement, aucune série de jours, aucun objectif, rien de visible par l'école ni par un autre compte (même dans un espace partagé : la séance est à celui qui la lance).
+- **Bilan et espaces quittés** (relecture de Yasmine, 22 décembre 2026) : le bilan ne nomme que les espaces que le compte lit encore (`space_access`) ; une séance rangée dans un espace supprimé ou quitté compte toujours, sous « Un autre espace » (auparavant « Espace supprimé » pour les seuls espaces supprimés).
+- **Notification de fin** : la passe des rappels (`push::remind`, chaque minute) envoie « Séance terminée » aux appareils déjà abonnés, une fois par séance et par durée (`push_sent`) ; sans abonnement, rien (jamais de demande d'autorisation). **Précision : 0 à 60 s de retard** (la passe n'est pas calée sur la séance), plus la remise du service de notification d'Apple (non garantie). L'écran, lui, tombe à la seconde. Une fin vieille de plus de 15 min n'est plus notifiée (serveur arrêté).
+- **API** `/api/v1/minuteur` pour l'app iPhone (état, démarrer, pause, reprendre, arrêter, prolonger, fait, bilan) : mêmes fonctions que le site, mêmes refus. Les champs donnent le reste en secondes et l'instant de fin : l'app peut en tirer une activité en direct plus tard.
+
+## Critères d'acceptation
+
+- [ ] Module éteint : 404 partout (pages, API), sans fuite ; allumé puis éteint, les données restent.
+- [ ] Une seule séance active par compte, même avec deux démarrages simultanés.
+- [ ] Pause / reprise / prolonger / arrêter : temps juste ; horloge reculée ou sautée : jamais plus que la durée prévue, jamais négatif ; changement d'heure : durées en secondes, semaine de Paris juste.
+- [ ] Tâche supprimée pendant la séance : la séance continue, le bilan garde le titre. Tâche d'un autre compte : 404.
+- [ ] Bilan : par tâche et par espace, rien d'un autre compte. Export du compte (`minuteur.csv`) et suppression du compte couverts.
+
+## Laissé de côté
+
+Notification calée à la seconde (minuteur serveur par séance), son de fin, rappel de reprendre après la pause, objectifs et séries (refusés), objectif de la semaine, correction du temps après coup, séances sur une tâche d'un autre espace depuis le Kanban (le lien existe seulement depuis le détail d'une tâche).
+
 # Survol — Signaler et bloquer (22 décembre 2026)
 
 Exigé par l'App Store (règle 1.2), par le règlement européen sur les services numériques (art. 16 à 18) et par les écoles, dès qu'un contenu d'une autre personne s'affiche. Fait une fois, pour le site et l'app. Choix de Rémi du 20 décembre repris ici : **les signalements arrivent à l'hébergeur, pas à l'école**.
 
 ## Fonctionnement
 
-- **Signaler** une note d'un espace partagé, un espace partagé (par un membre) ou une personne qu'on voit (membre d'un espace commun, annuaire de l'école, auteur d'une invitation reçue). Un motif obligatoire, un texte facultatif (1 000 caractères) et, pour une note, le passage en cause (1 000 caractères), collé par la personne. Accusé de réception tout de suite, suivi dans Réglages › Compte › Signalements et blocages.
+- **Signaler** une note d'un espace partagé, un espace partagé (par un membre) ou une personne qu'on voit (membre d'un espace commun, annuaire de l'école, auteur d'une invitation reçue). Un motif obligatoire, un texte facultatif (1 000 caractères) et, pour une note, le passage en cause (1 000 caractères), collé par la personne. Sa propre note ne se signale pas, car Survol ne sait pas qui l'a modifiée : la page invite à signaler la personne. **Limite connue** : la note d'un autre élève, modifiée par le compte d'un administrateur de Survol, reste signalée comme venant de cet élève ; le signalement arrive donc à l'administrateur, avec le nom de la personne qui signale, car Survol ne sait pas qui a modifié la note. Pour viser l'administrateur, il faut signaler son compte. Accusé de réception tout de suite, suivi dans Réglages › Compte › Signalements et blocages.
 - **Qui reçoit.** L'administrateur de Survol (notification sans contenu), sauf quand c'est lui qui est visé (plus bas). L'école est prévenue seulement si la personne le demande, ou si l'administrateur le décide (danger). Elle voit alors, dans « Gérer l'école », une date, un motif et un état : ni nom, ni extrait (seule exception : « Contre un administrateur de Survol », plus bas). Un signalement qui vise un administrateur de l'école ne s'y affiche jamais.
 - **Ce que voit l'administrateur de Survol** : le titre de la note et le passage collé, avec la mention « retrouvé dans la note » ou non ; jamais le reste de la note. Un contenu privé (espace sans membre) ne se signale pas : 404.
 - **Décider** : classer, retirer le partage, suspendre le compte, prévenir l'école. Chaque décision a sa raison et va au journal. La personne visée lit les décisions qui la touchent et leur raison, jamais qu'un signalement en est la cause ni de qui il vient.
   - *Retirer le partage* : la note va dans le Perso de son auteur ; l'espace perd ses membres, ses invitations et ses liens publics. Rien n'est effacé.
-  - *Suspendre* : sessions ouvertes, toutes les pages, API, connecteur, canal en direct, notifications et liens publics sont coupés ; la personne sort de l'annuaire et des recherches. Ses données restent à elle : après une vraie connexion (mot de passe, Google, Microsoft), elle n'ouvre que `/suspendu` (la raison, l'adresse pour contester), l'export et la suppression de son compte. Supprimer son compte n'efface pas le signalement qui le vise. Réversible. Jamais pour l'administrateur de Survol.
-- **Contre un administrateur de Survol** (décision de Rémi du 22 décembre) : ni lui ni un autre administrateur ne voit le signalement, ne connaît son auteur ou ne décide. Le **référent de l'école de l'auteur** reçoit la date, le motif et le texte de l'auteur, sans son nom. L'auteur en est prévenu avant d'envoyer et coche son accord. Le signalement est clos dans Survol dès sa remise ; l'école agit par ses propres moyens. Sans école (ou si le référent est lui-même en cause), rien n'est enregistré : la page dit où s'adresser hors de Survol. Un compte d'administrateur n'est jamais dans une école : le compte d'élève qu'il tient à côté se marque par `dashu organisation compte-admin <adresse> on`.
+  - *Suspendre* : sessions ouvertes, toutes les pages, API, connecteur, canal en direct, notifications et liens publics sont coupés ; la personne sort de l'annuaire et des recherches. Ses données restent à elle : après une vraie connexion (mot de passe, Google, Microsoft), ou par le lien du mot de passe oublié, elle n'ouvre que `/suspendu` (la raison, l'adresse pour contester), l'export et la suppression de son compte. Supprimer son compte n'efface pas le signalement qui le vise. Réversible. Jamais pour l'administrateur de Survol.
+- **Contre un administrateur de Survol** (décision de Rémi du 22 décembre) : ni lui ni un autre administrateur ne voit le signalement, ne connaît son auteur ou ne décide. Le **référent de l'école de l'auteur** reçoit la date, le motif et le texte de l'auteur, sans son nom. L'auteur en est prévenu avant d'envoyer et coche son accord. Le signalement est clos dans Survol dès sa remise ; l'école agit par ses propres moyens. Sans école (ou si le référent est lui-même en cause), rien n'est enregistré : la page dit où s'adresser hors de Survol. Un compte d'administrateur n'est jamais dans une école : le compte d'élève qu'il tient à côté se marque par `dashu organisation compte-admin <adresse> on`. Un compte marqué n'est jamais le référent d'un tel signalement et ne le voit pas dans « Gérer l'école ». Les signalements qui visent déjà le compte sont cachés à l'administrateur au moment de la marque, sans être remis à l'école (leur auteur n'a pas donné son accord) ; ceux qui sont ouverts sont clos, et leur auteur peut signaler de nouveau.
 - **Bloquer** quelqu'un qu'on voit : plus d'invitation ni de partage dans les deux sens, disparition mutuelle de l'annuaire et des recherches. La personne n'est pas prévenue. **Espaces déjà communs** : dans un espace de l'un des deux, l'autre en sort (ce qu'il y a créé reste, comme quand on quitte un espace) ; un espace d'une troisième personne ne change pas, chacun peut le quitter. La page de confirmation nomme ces espaces avant. Débloquer ne rend pas les espaces.
 - **Un module qui partage un contenu** (un paquet de révisions, par exemple) ajoute son genre dans `signalements::cible` et, s'il se retire, dans `appliquer`. La table n'a pas à changer.
 
+- **Pas de retour immédiat.** Un compte supprimé pendant sa suspension laisse l'empreinte de son adresse : HMAC de l'adresse canonique (sans `+alias`), avec une clé dérivée de celle des notes, la date de la suspension et le numéro de l'école. Ni l'adresse, ni le nom, ni la raison (`src/empreintes.rs`, migration 0069). Tant qu'elle est là, aucune voie n'ouvre de compte à cette adresse : lien d'école, invitation, Google, Microsoft. Le refus ne se dit qu'une fois l'adresse prouvée. Elle part à la première de ces dates : levée (`dashu organisation lever-suspension <adresse>` si le compte n'existe plus), 12 mois après la **suspension**, clôture de l'école. Un compte non suspendu ne laisse rien. Une sauvegarde restaurée ramène les empreintes de son jour : celles de plus de 12 mois repartent seules au démarrage ; les levées et les clôtures faites depuis sont à refaire, et `dashu-restore` le rappelle, comme pour les comptes supprimés.
 - **Mots interdits** (règle 1.2) : `mots::interdit` refuse, à la saisie, une courte liste d'insultes dans ce que d'autres voient : prénom et nom, `@nom`, nom d'un espace partagé (au renommage et à l'invitation). Une invitation n'a pas de texte libre : elle ne montre que ces noms. Mots entiers, sans accents ni casse ; un mot qui est aussi un vrai nom n'est pas dans la liste. Jamais dans les notes, sans IA. La messagerie reprendra la même fonction.
+
+- **Interrupteur** `SIGNALEMENT_ACTIF`, pour tout le serveur, éteint par défaut : ces règles limitent ce qu'un compte peut faire, donc les CGU les annoncent d'abord. Éteint : aucune entrée, pages et API en 404, pas de suspension, pas de mots interdits, aucune empreinte gardée à la suppression d'un compte. Restent en place, sans effet faute de données, les déclencheurs de la base, `is_allowed`, les effacements et les commandes `compte-admin` et `lever-suspension`. L'éteindre après usage ne libère personne : un compte suspendu le reste (et garde `/suspendu`), un blocage et une empreinte déjà gardée tiennent ; il faut le rallumer pour les lever.
 
 ## Délais, conservation, abus
 
@@ -4269,12 +4330,14 @@ Exigé par l'App Store (règle 1.2), par le règlement européen sur les service
 
 ## Critères d'acceptation
 
+- [ ] Éteint : 404 partout, aucune entrée, aucun mot refusé.
 - [ ] Une note privée, une note d'une autre école ou un compte qu'on ne voit pas : 404, rien n'est créé. Un passage absent de la note est marqué comme tel.
 - [ ] L'auteur n'apparaît ni chez la personne visée, ni chez l'école ; l'école ne voit ni nom, ni extrait, ni signalement non transmis, ni celui d'une autre école, ni celui qui vise son administrateur.
 - [ ] Un administrateur ne voit jamais l'auteur ni l'existence d'un signalement contre lui : page, décision, pastille, API, export. Sans accord coché, rien ne part à l'école ; sans référent, rien n'est enregistré.
 - [ ] Le texte signalé n'est pas lisible dans la base.
 - [ ] Un blocage vaut dans les deux sens : annuaire, photo, recherche, invitation (par adresse et par nom), invitation en attente retirée, espaces communs traités comme ci-dessus.
 - [ ] Un compte suspendu est coupé partout (session ouverte, pages, jeton, lien public, canal en direct), sauf l'export et la suppression de son compte après une nouvelle connexion, et retrouve tout une fois réactivé. S'il supprime son compte, le signalement ouvert reste.
+- [ ] Une adresse suspendue puis supprimée est refusée par les quatre voies, une autre est acceptée ; l'empreinte part à la levée, à 12 mois et à la clôture ; un compte non suspendu n'en laisse pas.
 - [ ] Fermer une école efface ses signalements et leur journal, pas ceux des autres.
 - [ ] Un mot interdit est refusé dans un nom, un `@nom` et un espace partagé ; les vrais noms proches passent.
 - [ ] Seul l'administrateur de Survol voit et décide ; onzième signalement du jour refusé ; effacement à 12 mois, jamais d'un signalement ouvert.
@@ -4282,6 +4345,28 @@ Exigé par l'App Store (règle 1.2), par le règlement européen sur les service
 ## Hors de ce lot
 
 Signaler un fichier seul (on signale l'espace) ou la page d'un lien public (adresse de contact), filtre des noms déjà enregistrés, recours dans l'app, courriel de décision, textes des CGU et de la Confidentialité (à écrire avant l'ouverture).
+
+---
+
+# dashu — Révisions
+
+Décision de Rémi du 17 décembre 2026 : un module de fiches de révision pour les étudiants, activable par chaque compte comme le Journal. Spec détaillée de l'équipe : note `agent-elodie-perrin-spec-module-revisions` (lots 1, 2, 3 et 5 ; le lot 4, le bouton « Fiche » de l'éditeur, est fait à part).
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut**, route `/revisions`, icône `school`. Mêmes règles que le Journal : 404 partout tant qu'il est éteint (pages et API, `module_of_path`), données gardées.
+- **Contenu dans un espace, progression personnelle** : `rev_paquets (space_id)` et `rev_cartes` suivent l'accès aux espaces (vue `space_access`, aucun rôle) ; `rev_progres (user_id, carte_id)` est lue et écrite pour le seul compte connecté. Un identifiant hors de ses espaces répond 404, comme un identifiant inconnu. Migration `0065`, une seule : `rev_cartes.note_id` est posée pour le lot 4.
+- **Intervalles fixes** 1, 3, 7, 14, 30 jours, jour de Paris (`time::paris_date`). « Je savais » monte d'une étape, « À revoir » revient à l'étape 0, due le jour même, et repasse après toutes les autres fiches de la séance. 20 nouvelles par jour, 50 fiches par séance (« Continuer ? » ensuite). Un envoi répété (double appui) n'avance la fiche qu'une fois : la réponse porte `vu`, la dernière réponse que l'écran affichait.
+- **Pas de série de jours, pas de classement, pas de rappel** : rien qui culpabilise de ne pas être venu.
+- **Séance en CSS seul** : une case cachée et son étiquette retournent la carte, sans requête ni JavaScript ; mouvement réduit (système ou réglage du compte) : pas de rotation, la réponse remplace la question.
+- **Limites** : 60 caractères le nom, 500 la question, 2 000 la réponse, 50 paquets par espace, 1 000 fiches par paquet. Les 5 000 fiches par compte ne comptent que celles que le compte a créées (`rev_cartes.created_by`, déjà en base : aucune migration en plus) dans les espaces qu'il lit encore : lire les fiches des autres membres d'un espace partagé n'use pas sa place.
+- **Qui gère un paquet** (relecture de Yasmine, 22 décembre 2026) : lire, ajouter, modifier ou supprimer une fiche et renommer le paquet restent à tous les membres de l'espace ; **supprimer ou déplacer** un paquet (avec la progression de tous) est réservé à son créateur et au propriétaire de l'espace (403 pour un autre membre, 404 hors de l'espace). Si le créateur a quitté l'espace, le propriétaire garde la main. Le site ne montre pas les boutons à qui n'a pas le droit ; l'API le dit par `can_manage` et refuse avant d'écrire quoi que ce soit.
+- **Suppression** : définitive (pas de corbeille). Suppression d'un compte : ses fiches restent dans les espaces des autres (`created_by` à NULL), sa progression part (cascade) ; ses espaces emportent paquets, fiches et progressions.
+- **Aucune IA, aucun appel sortant, absent du connecteur Claude.** API `/api/v1/revisions/{decks,cards,session}` pour l'app iPhone (chemins et clés JSON en anglais comme le reste de l'API : `name`, `known`, `seen_at`, `recorded`… ; le site et la base restent en français) ; le jeton `API_TOKEN` agit avec le compte de l'instance, comme pour les autres routes.
+
+## Laissé de côté
+
+Import par fichier, rappel, suspension d'une fiche, widget, bouton « Fiche » dans l'éditeur (lot 4), statistiques.
 
 # Survol — Messagerie (22 décembre 2026)
 
@@ -4295,7 +4380,7 @@ Conversations entre comptes d'une même école. **Éteinte pour tout le serveur*
 - **Messages** : texte brut, 2 000 signes ; réponse avec citation, une réaction par personne parmi six, modification (« modifié »), suppression pour tous (le texte quitte la base). Ni GIF ni pièce jointe. Un lien vers une note ou un fichier de Survol se touche, et son accès reste celui de Survol ; une autre adresse reste du texte.
 - **Lu, non lu, « écrit… »** : « Lu » sous mon dernier message (« Lu par 3 » dans un groupe). Une case de Réglages › Compte le coupe **dans les deux sens** : qui cache le sien ne voit plus celui des autres, à deux comme en groupe. C'est le serveur qui ne l'envoie plus, au site comme à l'app. Les messages d'une page cachée ou remontée ne sont pas marqués lus.
 - **Bloquer** : à deux, plus aucun message, modification ni réaction, dans les deux sens. Celui qui a bloqué le voit ; l'autre reçoit un refus neutre. **Dans un groupe déjà commun, rien ne change** : on peut le quitter ou signaler ; aucune notification de la personne bloquée ; aucune nouvelle invitation entre les deux.
-- **Signaler** un message (copie du message, des 3 d'avant et des 2 d'après) ou une conversation (copie des 10 derniers). La copie est chiffrée comme un signalement de note et reste si l'auteur efface. L'administrateur peut supprimer le message signalé. Contre un administrateur de Survol, aucune copie n'est gardée : le référent ne lit que le texte de l'auteur.
+- **Signaler** un message (copie du message, des 3 d'avant et des 2 d'après) ou une conversation (copie des 10 derniers). La copie est chiffrée comme un signalement de note et reste si l'auteur efface. L'administrateur peut supprimer le message signalé. Contre un administrateur de Survol, aucune copie n'est gardée : le référent ne lit que le texte de l'auteur. Un groupe signalé en entier ne vise personne : si un administrateur de Survol en est membre ou figure dans l'extrait, même règle. On ne signale pas son propre message.
 - **Compte suspendu** : ni page, ni API, ni canal ; un canal déjà ouvert ne reçoit plus rien tout de suite et tombe en 30 secondes au plus.
 - **Notifications** : nom de la personne, jamais le texte ni le nom du groupe. Une par conversation et par minute, 3 secondes après l'envoi si ce n'est pas déjà lu. Se coupent par conversation ou en tout.
 - **Garde** : 12 mois (365 jours), effacés par le ménage de chaque heure, messagerie éteinte ou non. Compte supprimé : ses messages restent, signés « Compte supprimé ». Export : `messages.csv`, ce que le compte a écrit, pas ce que les autres ont écrit.

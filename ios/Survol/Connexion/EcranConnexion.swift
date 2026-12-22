@@ -14,6 +14,8 @@ struct EcranConnexion: View {
                 VStack(spacing: 32) {
                     Spacer(minLength: 0)
                     presentation
+                    // Deux ressorts dessous, un dessus : le nom se tient au tiers haut.
+                    Spacer(minLength: 0)
                     Spacer(minLength: 0)
                     actions
                 }
@@ -35,7 +37,7 @@ struct EcranConnexion: View {
                 .font(.largeTitle.bold())
                 .foregroundStyle(Jeton.texte)
                 .accessibilityAddTraits(.isHeader)
-            Text("Tes cours, tes tâches et tes notes, au même endroit.")
+            Text("Tes cours, tes tâches et tes notes, au\u{00A0}même\u{00A0}endroit.")
                 .font(.body)
                 .foregroundStyle(Jeton.texte2)
         }

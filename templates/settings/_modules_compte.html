@@ -25,6 +25,14 @@
         </label>
         {% if l.tool.id == "journal" %}
         <p class="hint">Tes données restent, désactivé ou non. Le journal reste à toi : aucune IA ne le lit. <a href="/confidentialite">Confidentialité</a></p>
+        {% if l.tool.id == "minuteur" %}
+        <p class="hint">Tes séances restent à toi, désactivé ou non : aucune IA ne les lit, l'école ne les voit pas. <a href="/confidentialite">Confidentialité</a></p>
+        {% endif %}
+        {% if l.tool.id == "candidatures" %}
+        <p class="hint">Tes candidatures restent à toi : jamais visibles dans un espace partagé, aucune IA ne les lit, effacées avec ton compte. <a href="/confidentialite">Confidentialité</a></p>
+        {% endif %}
+        {% if l.tool.id == "revisions" %}
+        <p class="hint">Tes fiches et ta progression restent, désactivé ou non. Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui. Aucune IA ne lit tes fiches. <a href="/confidentialite">Confidentialité</a></p>
         {% endif %}
       </form>
       {% endmatch %}

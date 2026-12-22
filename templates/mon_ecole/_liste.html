@@ -25,7 +25,7 @@
     {% if liste.messages %}
     <form method="post" action="/messages/ecrire/{{ p.id }}"><button class="btn" type="submit" aria-label="Écrire à {{ p.nom }}">Écrire</button></form>
     {% endif %}
-    <a class="btn" href="/signaler/profil/{{ p.id }}" aria-label="Signaler ou bloquer {{ p.nom }}">Signaler ou bloquer</a>
+    {% if liste.signalement %}<a class="btn" href="/signaler/profil/{{ p.id }}" aria-label="Signaler ou bloquer {{ p.nom }}">Signaler ou bloquer</a>{% endif %}
   </li>
   {% endfor %}
 </ul>
