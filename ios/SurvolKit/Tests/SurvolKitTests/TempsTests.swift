@@ -102,10 +102,11 @@ import Testing
         guard let paris = TimeZone(identifier: "Europe/Paris") else { return } // pas de base de fuseaux : rien à comparer
         var t = h("2020-01-01T00:00:00Z").instant
         let fin = h("2040-01-01T00:00:00Z").instant
+        var ecarts: [Int] = []
         while t < fin {
-            let attendu = paris.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(t)))
-            #expect(Paris.decalage(instant: t) == attendu, "instant \(t)")
+            if Paris.decalage(instant: t) != paris.secondsFromGMT(for: Date(timeIntervalSince1970: TimeInterval(t))) { ecarts.append(t) }
             t += 1800
         }
+        #expect(ecarts.isEmpty, "premiers instants en désaccord : \(ecarts.prefix(3))")
     }
 }
