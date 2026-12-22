@@ -12,6 +12,13 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Accueil", fond: false)
         app.swipeUp()
         garder("\(theme)-Accueil-Bas", fond: false)
+        // Une note s'ouvre dans le vrai écran, et le retour rend l'Accueil.
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cours réseau'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["Modifier"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'sépare des machines'")).firstMatch.waitForExistence(timeout: 10))
+        garder("\(theme)-Accueil-Note", fond: false)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Notes récentes"].waitForExistence(timeout: 5))
         app.terminate()
 
         let autre = plus()
@@ -22,6 +29,10 @@ final class EcransUITests: XCTestCase {
         champ.typeText("vlan")
         XCTAssertTrue(autre.tache("Configurer le VLAN").waitForExistence(timeout: 10))
         garder("\(theme)-Recherche", fond: false)
+        autre.swipeUp()
+        autre.buttons.matching(NSPredicate(format: "label CONTAINS '.pdf'")).firstMatch.tap()
+        XCTAssertTrue(autre.otherElements["QLPreviewControllerView"].waitForExistence(timeout: 10) || autre.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'VLAN'")).firstMatch.exists)
+        garder("\(theme)-Recherche-Fichier", fond: false)
     }
 
     func testFichiers() {

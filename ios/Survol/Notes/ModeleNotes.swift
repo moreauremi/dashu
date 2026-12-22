@@ -17,6 +17,9 @@ final class ModeleNotes {
     private var supprimee: Int?
     private(set) var ouverte: ModeleNote?
 
+    /// Une note a pu changer (fermée, supprimée, restaurée) : l'écran qui l'a ouverte relit sa propre liste.
+    @ObservationIgnored var change: () async -> Void = {}
+
     @ObservationIgnored let session: Session
     @ObservationIgnored let espaces: EspaceActif
     @ObservationIgnored private let brouillons = Brouillons.deLApp
@@ -110,6 +113,21 @@ final class ModeleNotes {
         ouverte = modele(id, resume.title, resume.space, resume.pinned)
     }
 
+    /// Depuis l'Accueil ou la recherche : la note n'est pas dans cette liste, mais on sait déjà son titre.
+    func ouvrir(_ resume: ResumeNote) {
+        guard ouverte == nil else { return }
+        ouverte = modele(resume.id, resume.title, resume.space, resume.pinned)
+    }
+
+    /// L'écran d'une note ouverte hors de l'onglet Notes s'en va.
+    func fermer() async {
+        guard let ancienne = ouverte else { return }
+        ouverte = nil
+        await ancienne.fermer()
+        await envoyerLesBrouillons()
+        await change()
+    }
+
     private func modele(_ id: Int, _ titre: String, _ espace: String, _ epinglee: Bool) -> ModeleNote {
         ModeleNote(id: id, titre: titre, espace: espace, epinglee: epinglee, session: session, espaces: espaces) { [weak self] in
             self?.ouvrir($0)
@@ -166,12 +184,14 @@ final class ModeleNotes {
             })
         } catch { dire(error) }
         supprimee = nil
+        await change()
     }
 
     private func restaurer(_ id: Int) async {
         do {
             let _: Vide = try await session.client.ecrire(.post, "/trash/note/\(id)/restore", Vide())
             await charger()
+            await change()
         } catch { dire(error) }
     }
 
