@@ -69,7 +69,8 @@ pub struct Config {
     /// `STRIPE_SECRET_KEY` ou sans `PAIEMENT_ACTIF=1` : ni bouton ni webhook.
     pub stripe: Option<StripeConfig>,
     /// La messagerie (`crate::messagerie`), éteinte pour tout le serveur sans
-    /// `MESSAGERIE_ACTIVE=1` : aucune page, aucune route, aucun bouton.
+    /// `MESSAGERIE_ACTIVE=1` (et `SIGNALEMENT_ACTIF=1`) : aucune page, aucune
+    /// route, aucun bouton.
     pub messagerie: bool,
     /// Réglages de l'instance donnés par l'environnement : ils ne se changent
     /// pas depuis le site (Réglages › Instance les montre verrouillés).
@@ -129,6 +130,22 @@ impl std::fmt::Debug for PortfolioConfig {
 
 /// L'API de Stripe.
 pub const STRIPE_API: &str = "https://api.stripe.com";
+
+/// La messagerie ne s'ouvre pas sans de quoi signaler et bloquer. Une faute de
+/// réglage ne coupe pas le site : elle reste éteinte, et le journal le dit.
+fn messagerie(env: &Env) -> bool {
+    let actif = |nom: &str| env.get(nom).is_some_and(|v| v.trim() == "1");
+    if !actif("MESSAGERIE_ACTIVE") {
+        return false;
+    }
+    let ouverte = actif("SIGNALEMENT_ACTIF");
+    if !ouverte {
+        tracing::error!(
+            "messagerie éteinte : MESSAGERIE_ACTIVE=1 demande aussi SIGNALEMENT_ACTIF=1 (signaler et bloquer)"
+        );
+    }
+    ouverte
+}
 
 /// Le paiement par Stripe : la clé secrète, le secret du webhook et les six
 /// identifiants de prix (`price_…`), dans l'ordre de
@@ -938,9 +955,7 @@ impl Config {
             portfolio,
             smtp: SmtpConfig::from_env(env)?,
             stripe: StripeConfig::from_env(env)?,
-            messagerie: env
-                .get("MESSAGERIE_ACTIVE")
-                .is_some_and(|v| v.trim() == "1"),
+            messagerie: messagerie(env),
             memoire,
             files,
             from_env,
@@ -1061,5 +1076,27 @@ impl Env {
         self.get(key).with_context(|| {
             format!("variable d'environnement {key} manquante (voir .env.example)")
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pas_de_messagerie_sans_le_signalement() {
+        for (messages, signaler, ouverte) in [
+            ("1", "1", true),
+            ("1", "", false),
+            ("", "1", false),
+            ("", "", false),
+            ("oui", "1", false),
+        ] {
+            let env = Env::from_pairs([
+                ("MESSAGERIE_ACTIVE", messages),
+                ("SIGNALEMENT_ACTIF", signaler),
+            ]);
+            assert_eq!(messagerie(&env), ouverte, "{messages:?} {signaler:?}");
+        }
     }
 }

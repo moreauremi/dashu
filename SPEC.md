@@ -4285,7 +4285,7 @@ Signaler un fichier seul (on signale l'espace) ou la page d'un lien public (adre
 
 # Survol — Messagerie (22 décembre 2026)
 
-Conversations entre comptes d'une même école. **Éteinte pour tout le serveur** tant que `MESSAGERIE_ACTIVE` n'est pas `1` : 404 partout, aucune entrée, seulement « Messages, bientôt » dans le réglage de la barre du bas. À n'allumer qu'après l'avenant de l'école et l'information des comptes. Choix de Rémi du 20 décembre 2026.
+Conversations entre comptes d'une même école. **Éteinte pour tout le serveur** tant que `MESSAGERIE_ACTIVE` et `SIGNALEMENT_ACTIF` ne sont pas tous les deux à `1` (la première seule : éteinte, avec une erreur dans le journal) : 404 partout, aucune entrée, seulement « Messages, bientôt » dans le réglage de la barre du bas. À n'allumer qu'après l'avenant de l'école et l'information des comptes. Choix de Rémi du 20 décembre 2026.
 
 ## Fonctionnement
 
@@ -4293,7 +4293,7 @@ Conversations entre comptes d'une même école. **Éteinte pour tout le serveur*
 - **À deux** : une seule conversation par paire, visible de l'autre au premier message.
 - **Groupes** : 30 personnes au plus, invités compris. Chacun accepte ou refuse ; avant, il ne lit rien ; après, il ne lit que la suite. Une citation d'un message plus ancien ne lui montre pas son texte. Un refus vaut pour toujours dans ce groupe. Le responsable (le plus ancien membre) invite, retire, renomme ; s'il part, le suivant le devient. Le dernier parti emporte le groupe. Le nom d'un groupe passe par `mots::interdit` ; les messages, jamais.
 - **Messages** : texte brut, 2 000 signes ; réponse avec citation, une réaction par personne parmi six, modification (« modifié »), suppression pour tous (le texte quitte la base). Ni GIF ni pièce jointe. Un lien vers une note ou un fichier de Survol se touche, et son accès reste celui de Survol ; une autre adresse reste du texte.
-- **Lu, non lu, « écrit… »** : « Lu » sous mon dernier message (« Lu par 3 » dans un groupe). Les messages d'une page cachée ou remontée ne sont pas marqués lus.
+- **Lu, non lu, « écrit… »** : « Lu » sous mon dernier message (« Lu par 3 » dans un groupe). Une case de Réglages › Compte le coupe **dans les deux sens** : qui cache le sien ne voit plus celui des autres, à deux comme en groupe. C'est le serveur qui ne l'envoie plus, au site comme à l'app. Les messages d'une page cachée ou remontée ne sont pas marqués lus.
 - **Bloquer** : à deux, plus aucun message, modification ni réaction, dans les deux sens. Celui qui a bloqué le voit ; l'autre reçoit un refus neutre. **Dans un groupe déjà commun, rien ne change** : on peut le quitter ou signaler ; aucune notification de la personne bloquée ; aucune nouvelle invitation entre les deux.
 - **Signaler** un message (copie du message, des 3 d'avant et des 2 d'après) ou une conversation (copie des 10 derniers). La copie est chiffrée comme un signalement de note et reste si l'auteur efface. L'administrateur peut supprimer le message signalé. Contre un administrateur de Survol, aucune copie n'est gardée : le référent ne lit que le texte de l'auteur.
 - **Compte suspendu** : ni page, ni API, ni canal ; un canal déjà ouvert ne reçoit plus rien tout de suite et tombe en 30 secondes au plus.

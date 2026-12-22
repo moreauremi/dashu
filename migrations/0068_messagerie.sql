@@ -113,3 +113,5 @@ BEGIN
 END;
 
 ALTER TABLE users ADD COLUMN notify_messages INTEGER NOT NULL DEFAULT 1;
+-- « Lu » : coupé, il l'est dans les deux sens (je ne montre plus, je ne vois plus).
+ALTER TABLE users ADD COLUMN messages_lus INTEGER NOT NULL DEFAULT 1;

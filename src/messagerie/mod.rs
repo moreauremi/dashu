@@ -531,8 +531,8 @@ struct Membre {
     personne: Personne,
     /// Invité qui n'a pas encore répondu.
     pending: bool,
-    /// Lu jusqu'à ce message.
-    read: i64,
+    /// Lu jusqu'à ce message. `None` : l'un des deux a coupé « Lu ».
+    read: Option<i64>,
     /// Responsable du groupe.
     owner: bool,
 }
@@ -563,10 +563,21 @@ pub async fn ouvrir(
 ) -> AppResult<Conversation> {
     let a = acces(state, user, id).await?;
     let db = &state.db;
-    type Ligne = (i64, String, String, Option<String>, String, bool, i64, bool);
+    type Ligne = (
+        i64,
+        String,
+        String,
+        Option<String>,
+        String,
+        bool,
+        Option<i64>,
+        bool,
+    );
     let lignes: Vec<Ligne> = sqlx::query_as(
         "SELECT u.id, u.first_name, u.last_name, u.username, u.avatar_color,
-                m.etat = 'invite', m.lu_id,
+                m.etat = 'invite',
+                CASE WHEN u.id = ?2 OR (u.messages_lus = 1
+                          AND (SELECT messages_lus FROM users WHERE id = ?2) = 1) THEN m.lu_id END,
                 EXISTS (SELECT 1 FROM blocages WHERE user_id = ?2 AND bloque_id = u.id)
            FROM conversation_membres m JOIN users u ON u.id = m.user_id
           WHERE m.conversation_id = ?1 AND m.etat IN ('actif', 'invite')
@@ -640,13 +651,67 @@ pub async fn lire(state: &AppState, user: i64, id: i64, jusqua: i64) -> AppResul
         return Ok(());
     }
     let evenement = json!({ "type": "read", "conversation": id, "user": user, "up_to": jusqua });
+    // Mes autres pages, toujours.
+    state.messages.envoyer(user, &evenement);
+    // Une personne bloquée ne suit plus ce que l'autre lit.
     if ecriture_ouverte(&state.db, user, id, &a).await? {
-        diffuser(state, id, &evenement).await?;
-    } else {
-        // Une personne bloquée ne suit plus ce que l'autre lit.
-        state.messages.envoyer(user, &evenement);
+        let montre: Vec<i64> = sqlx::query_scalar(
+            "SELECT m.user_id FROM conversation_membres m JOIN users u ON u.id = m.user_id
+              WHERE m.conversation_id = ?1 AND m.user_id != ?2 AND m.etat = 'actif'
+                AND u.suspended_at IS NULL AND u.messages_lus = 1
+                AND (SELECT messages_lus FROM users WHERE id = ?2) = 1",
+        )
+        .bind(id)
+        .bind(user)
+        .fetch_all(&state.db)
+        .await?;
+        for autre in montre {
+            state.messages.envoyer(autre, &evenement);
+        }
     }
     Ok(())
+}
+
+/// « Lu » est-il montré ? Coupé, il l'est dans les deux sens : le compte ne
+/// montre plus ce qu'il lit et ne voit plus ce que les autres lisent.
+pub async fn lus_montres(db: &SqlitePool, user: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT messages_lus FROM users WHERE id = ?")
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
+pub async fn regler_lus(state: &AppState, user: i64, montrer: bool) -> AppResult<()> {
+    moi(state, user).await?;
+    sqlx::query("UPDATE users SET messages_lus = ? WHERE id = ?")
+        .bind(montrer)
+        .bind(user)
+        .execute(&state.db)
+        .await?;
+    Ok(())
+}
+
+#[derive(serde::Deserialize)]
+pub struct LusForm {
+    /// Case cochée : présente ; décochée : absente.
+    lus: Option<String>,
+}
+
+/// `POST /settings/profil/messages-lus` (Réglages › Compte)
+pub async fn enregistrer_lus(
+    ctx: Ctx,
+    State(state): State<AppState>,
+    axum::Form(form): axum::Form<LusForm>,
+) -> AppResult<Response> {
+    let montrer = form.lus.is_some();
+    regler_lus(&state, ctx.user.id, montrer).await?;
+    ctx.flash_ok(if montrer {
+        "« Lu » est montré, dans les deux sens"
+    } else {
+        "« Lu » est coupé, dans les deux sens"
+    })
+    .await?;
+    Ok(see_other("/settings/compte"))
 }
 
 // ---------------------------------------------------------------------

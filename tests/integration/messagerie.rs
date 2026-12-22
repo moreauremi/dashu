@@ -299,6 +299,81 @@ async fn une_conversation_par_paire_lue_non_lue_et_dans_l_ordre() {
     assert!(!vue.to_string().contains("@ecole-a.test"));
 }
 
+/// Ce que `moi` voit de la lecture de `autre` dans cette conversation.
+async fn lu_par(app: &TestApp, moi: &mut Client, conversation: i64, autre: &str) -> Value {
+    let id = app.user_id(autre).await;
+    lire(moi, conversation).await["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id)
+        .unwrap()["read"]
+        .clone()
+}
+
+#[tokio::test]
+async fn lu_se_coupe_dans_les_deux_sens() {
+    let app = ecoles().await;
+    let (mut aline, mut bruno, mut emile) = (
+        ouvrir(&app, A1).await,
+        ouvrir(&app, A2).await,
+        ouvrir(&app, A3).await,
+    );
+    let c = a_deux(&app, &mut aline, A2).await;
+    let g = groupe(&app, &mut aline, "Trois", &[A2, A3]).await;
+    repondre(&mut bruno, g, true).await;
+    repondre(&mut emile, g, true).await;
+    dire(&mut aline, c, "question").await;
+    let r = dire(&mut bruno, c, "réponse").await;
+    let e = dire(&mut emile, g, "coucou").await;
+    assert_eq!(lu_par(&app, &mut aline, c, A2).await, r);
+
+    // Bruno coupe le sien, par la case du site : ni montré, ni vu.
+    let coupe = bruno.post("/settings/profil/messages-lus", &[]).await;
+    assert_eq!(coupe.status, StatusCode::SEE_OTHER);
+    for conversation in [c, g] {
+        assert!(lu_par(&app, &mut aline, conversation, A2).await.is_null());
+        assert!(lu_par(&app, &mut bruno, conversation, A1).await.is_null());
+        // Il garde le sien : c'est lui qui compte ses non-lus.
+        assert!(lu_par(&app, &mut bruno, conversation, A2).await.is_i64());
+    }
+    // Entre les deux autres, rien ne change.
+    assert_eq!(lu_par(&app, &mut aline, g, A3).await, e);
+
+    // Le canal se tait aussi, dans les deux sens.
+    let addr = app.serve().await;
+    let origine = format!("http://{addr}");
+    let mut ws_aline = canal(addr, &aline, &origine).await.unwrap();
+    let mut ws_bruno = canal(addr, &bruno, &origine).await.unwrap();
+    assert_eq!(evenement(&mut ws_aline, "ready").await["type"], "ready");
+    assert_eq!(evenement(&mut ws_bruno, "ready").await["type"], "ready");
+    for qui in [&mut bruno, &mut aline] {
+        let r = qui
+            .post_json(
+                &format!("{API}/conversations/{g}/read"),
+                &json!({ "up_to": e }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT);
+    }
+    // Chacun ne reçoit que sa propre lecture.
+    let (id_aline, id_bruno) = (app.user_id(A1).await, app.user_id(A2).await);
+    assert_eq!(evenement(&mut ws_aline, "read").await["user"], id_aline);
+    assert!(evenement(&mut ws_aline, "read").await.is_null());
+    assert_eq!(evenement(&mut ws_bruno, "read").await["user"], id_bruno);
+    assert!(evenement(&mut ws_bruno, "read").await.is_null());
+
+    // Rallumé par l'API : de nouveau montré et vu.
+    let reglage = format!("{API}/settings");
+    assert_eq!(corps(&bruno.get(&reglage).await)["read_receipts"], false);
+    let r = bruno
+        .json(Method::PUT, &reglage, &json!({ "read_receipts": true }))
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert!(lu_par(&app, &mut aline, c, A2).await.is_i64());
+    assert!(lu_par(&app, &mut bruno, c, A1).await.is_i64());
+}
+
 #[tokio::test]
 async fn un_envoi_rejoue_ne_fait_pas_de_doublon() {
     let app = ecoles().await;

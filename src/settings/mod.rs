@@ -196,6 +196,8 @@ struct SettingsPage {
     trouvable: bool,
     /// « Montrer ma photo dans l'annuaire de mon école » (annuaire ouvert).
     annuaire_photo: bool,
+    /// « Montrer quand j'ai lu un message » (messagerie ouverte).
+    messages_lus: bool,
     profile_max: usize,
     /// Couleur et icône présélectionnées pour un nouvel espace.
     new_color: &'static str,
@@ -379,6 +381,7 @@ async fn render(
         username: None,
         trouvable: true,
         annuaire_photo: false,
+        messages_lus: true,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
         tab_max: tabbar::MAX,
@@ -420,6 +423,7 @@ async fn render(
             page.parraines = crate::parrainage::compter(&state.db, ctx.user.id).await?;
             (page.username, page.trouvable) = crate::noms::reglages(&state.db, ctx.user.id).await?;
             page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
+            page.messages_lus = crate::messagerie::lus_montres(&state.db, ctx.user.id).await?;
         }
         "apparence" | BARRE => {
             let current: Vec<_> = tabbar::selected(ctx.user.mobile_tabs.as_deref())

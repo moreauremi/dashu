@@ -788,6 +788,10 @@ pub fn build_router(state: AppState) -> Router {
             post(signalements::reactiver),
         )
         .route(
+            "/settings/profil/messages-lus",
+            post(messagerie::enregistrer_lus),
+        )
+        .route(
             "/settings/profil/annuaire-photo",
             post(annuaire::enregistrer_photo),
         )

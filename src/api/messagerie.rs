@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{ApiResult, ApiUser};
@@ -70,6 +70,7 @@ pub fn routes<Q: Qui>() -> Router<AppState> {
         .route("/messages/{id}", patch(edit::<Q>).delete(erase::<Q>))
         .route("/messages/{id}/reaction", put(react::<Q>))
         .route("/people", get(people::<Q>))
+        .route("/settings", get(settings::<Q>).put(set_settings::<Q>))
         .route("/live", get(socket::<Q>))
 }
 
@@ -118,6 +119,30 @@ async fn people<Q: Qui>(
     Ok(Json(
         messagerie::personnes(&state, qui.id(), &query.q).await?,
     ))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Settings {
+    /// « Lu », coupé dans les deux sens : le compte ne le montre plus et ne
+    /// voit plus celui des autres.
+    read_receipts: bool,
+}
+
+async fn settings<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiResult<Json<Settings>> {
+    messagerie::moi(&state, qui.id()).await?;
+    Ok(Json(Settings {
+        read_receipts: messagerie::lus_montres(&state.db, qui.id()).await?,
+    }))
+}
+
+async fn set_settings<Q: Qui>(
+    qui: Q,
+    State(state): State<AppState>,
+    corps: Corps<Settings>,
+) -> ApiResult<StatusCode> {
+    let Json(corps) = corps?;
+    messagerie::regler_lus(&state, qui.id(), corps.read_receipts).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /live` : le canal en direct.
