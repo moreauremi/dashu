@@ -207,14 +207,24 @@ final class ModeleConversation {
             return
         }
         annulerLaPreparation()
-        var change = modifie
+        await corriger(modifie, net)
+    }
+
+    private func corriger(_ message: Message, _ net: String) async {
+        var change = message
         change.text = net
         change.edited = true
-        let fait = await agir(change, avant: modifie) { try await $0.ecrire(.patch, "/messaging/messages/\(modifie.id)", ["text": net]) }
-        // Refusé : la correction revient dans la saisie, sauf si autre chose s'y écrit.
-        if !fait, texte.isEmpty {
-            modifier(modifie)
+        let fait = await agir(change, avant: message) { try await $0.ecrire(.patch, "/messaging/messages/\(message.id)", ["text": net]) }
+        guard !fait, messages.session.etat == .connectee else { return }
+        if visible, texte.isEmpty, modifie == nil {
+            modifier(message)
             texte = net
+        } else {
+            // La saisie sert à autre chose, ou l'écran est parti : l'avis garde la correction.
+            messages.avis = Avis(
+                texte: messages.avis?.texte ?? "Ta correction n’est pas partie.", sorte: .echec,
+                action: Avis.Action(titre: "Réessayer") { Task { await self.corriger(message, net) } }
+            )
         }
     }
 
