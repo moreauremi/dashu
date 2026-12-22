@@ -47,6 +47,27 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Barre", fond: false)
     }
 
+    /// Exigence 23 : une feuille ouverte ne se voit pas dans le sélecteur d'apps. À regarder sur la capture.
+    func testSelecteurDApps() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Tâches", "ecran-taches")
+        app.buttons["Nouvelle tâche"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+        app.typeText("Brouillon secret")
+        let ecran = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let bas = ecran.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
+        bas.press(
+            forDuration: 0.05, thenDragTo: ecran.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+            withVelocity: .slow, thenHoldForDuration: 1
+        )
+        garder("\(theme)-Sélecteur", fond: false)
+        app.activate()
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Nouvelle tâche"].buttons.firstMatch.isHittable, "le rideau est resté")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "value == 'Brouillon secret'")).firstMatch.exists, "le texte tapé est perdu")
+        garder("\(theme)-Retour", fond: false)
+    }
+
     private func plus() -> XCUIApplication {
         let app = XCUIApplication.essai()
         app.ouvrir("Plus", "ecran-plus")
