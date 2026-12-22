@@ -91,7 +91,7 @@ public struct ArbreFichiers: Sendable {
     /// Nom de dossier comme le serveur le nettoie : espaces blancs et caractères de contrôle réduits à une espace,
     /// 60 caractères au plus. Nul si rien ne reste.
     public static func nomPropre(_ brut: String) -> String? {
-        let mots = brut.map { $0.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } ? " " : String($0) }
+        let mots = brut.map { c in c.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) } ? " " : String(c) }
             .joined()
             .split(whereSeparator: { $0.isWhitespace })
             .joined(separator: " ")

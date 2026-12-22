@@ -33,6 +33,20 @@ import FoundationNetworking
         locaux.purgerOuverts() // rien à effacer : sans erreur
     }
 
+    @Test func unNouveauClientEffaceLesFichiersOuverts() throws {
+        let c = cache()
+        let locaux = FichiersLocaux(cache: c)
+        let cible = locaux.destination(id: 1, modifie: 1, nom: "a.pdf")
+        try locaux.preparer(cible.deletingLastPathComponent())
+        try Data("x".utf8).write(to: cible)
+        try locaux.preparer(locaux.envois)
+        try Data("y".utf8).write(to: locaux.envois.appendingPathComponent("garde"))
+        _ = ClientAPI(base: URL(string: "https://survol.test")!, transport: TransportScript { _ in (200, "{}") },
+                      coffre: CoffreMemoire(renouvellement: "R0"), cache: Cache(dossier: c))
+        #expect(!FileManager.default.fileExists(atPath: cible.path), "au lancement, plus rien d'ouvert la veille")
+        #expect(FileManager.default.fileExists(atPath: locaux.envois.appendingPathComponent("garde").path), "mais les envois reprennent")
+    }
+
     @Test func laDeconnexionEmporteTout() throws {
         let c = cache()
         let locaux = FichiersLocaux(cache: c)

@@ -49,17 +49,11 @@ final class ModeleFichiers {
     @ObservationIgnored private let session: Session
     @ObservationIgnored private let locaux: FichiersLocaux
     @ObservationIgnored private var tacheTelechargement: Task<Void, Never>?
-    private static var purgeFaite = false
 
     init(session: Session) {
         self.session = session
         locaux = FichiersLocaux(cache: session.client.dossierDuCache)
         envois = EnvoisEnCours(session: session)
-        // Une fois par lancement : ce qu'on avait ouvert hier ne reste pas sur le téléphone.
-        if !Self.purgeFaite {
-            Self.purgeFaite = true
-            locaux.purgerOuverts()
-        }
         envois.termine = { [weak self] fichier in self?.apparu(fichier) }
     }
 

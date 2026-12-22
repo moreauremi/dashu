@@ -30,6 +30,8 @@ public actor ClientAPI {
         self.coffre = coffre
         self.cache = cache
         self.maintenant = maintenant
+        // Une fois par lancement (le client est créé au démarrage) : les fichiers ouverts hier ne restent pas sur le téléphone.
+        FichiersLocaux(cache: cache.dossier).purgerOuverts()
     }
 
     // MARK: Lire, écrire, supprimer

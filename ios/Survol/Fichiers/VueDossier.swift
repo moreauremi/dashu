@@ -14,6 +14,7 @@ struct FichierDePhotos: Transferable {
             try FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
             let copie = dossier.appendingPathComponent(recu.file.lastPathComponent)
             try FileManager.default.copyItem(at: recu.file, to: copie)
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: copie.path)
             return FichierDePhotos(url: copie, nom: recu.file.lastPathComponent)
         }
     }
