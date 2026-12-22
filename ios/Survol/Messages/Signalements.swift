@@ -26,12 +26,6 @@ struct FeuilleSignalement: View {
                     Section {
                         Text("**Danger immédiat ?** Appelle le [17](tel:17) ou le [112](tel:112). Harcèlement en ligne : le [3018](tel:3018), gratuit et confidentiel.")
                     }
-                    if let accordDemande {
-                        Section {
-                            Text(accordDemande.title).font(.headline)
-                            ForEach(accordDemande.paragraphs, id: \.self) { Text($0) }
-                        }
-                    }
                     Section {
                         Picker("Motif", selection: $formulaire.motif) {
                             Text("Choisir…").tag("")
@@ -42,13 +36,19 @@ struct FeuilleSignalement: View {
                         Text(quiLit)
                     }
                     Section {
+                        // Juste au-dessus de la case : on ne la coche pas sans avoir le texte sous les yeux.
                         if let accordDemande {
+                            Text(accordDemande.title).font(.headline)
+                            ForEach(accordDemande.paragraphs, id: \.self) { Text($0) }
+                            if let refus = formulaire.refus?.error { Text(refus).foregroundStyle(Jeton.danger) }
                             Toggle(accordDemande.agree, isOn: $formulaire.accord)
                         } else if messages.espaces.moi?.ecole != nil {
                             Toggle("Prévenir aussi mon école : elle verra la date et le motif, sans aucun nom ni extrait", isOn: $formulaire.prevenirLEcole)
                         }
                     } footer: {
-                        if let texte = erreur ?? formulaire.refus?.error { Text(texte).foregroundStyle(Jeton.danger) }
+                        if let texte = erreur ?? (accordDemande == nil ? formulaire.refus?.error : nil) {
+                            Text(texte).foregroundStyle(Jeton.danger)
+                        }
                     }
                 }
                 .listRowBackground(Jeton.carteFeuille)
