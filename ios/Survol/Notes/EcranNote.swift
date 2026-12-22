@@ -185,10 +185,7 @@ private struct FichierMarkdown: Transferable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: UTType(filenameExtension: "md") ?? .plainText) { note in
-            let nom = note.titre.replacing(/[\/:\\\p{Cc}]/, with: " ").trimmingCharacters(in: .whitespaces).prefix(80)
-            let fichier = URL.temporaryDirectory.appending(path: "\(nom.isEmpty ? "Note" : String(nom)).md")
-            try Data(note.md.utf8).write(to: fichier, options: [.atomic, .completeFileProtectionUnlessOpen])
-            return SentTransferredFile(fichier)
+            SentTransferredFile(try Partage.ecrire(titre: note.titre, md: note.md))
         }
     }
 }
