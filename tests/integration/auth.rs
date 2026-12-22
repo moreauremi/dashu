@@ -212,7 +212,7 @@ async fn sixieme_tentative_en_une_minute_bloquee() {
         attacker.login(ALICE, PASSWORD).await.status,
         StatusCode::TOO_MANY_REQUESTS
     );
-    // … mais le blocage est par adresse IP : un autre visiteur n'est pas touché.
+    // … mais le blocage vaut pour cette adresse IP : un autre visiteur n'est pas touché.
     assert_eq!(
         app.client().login(ALICE, PASSWORD).await.status,
         StatusCode::SEE_OTHER
@@ -787,4 +787,41 @@ async fn une_session_d_une_autre_portee_n_ouvre_pas_le_site() {
     session.insert("uid", alice).await.unwrap();
     let compte = compte(&app.state, &session).await.unwrap().unwrap();
     assert_eq!(compte.user.id, alice);
+}
+
+/// Une classe derrière une seule adresse : trente comptes se connectent en
+/// moins d'une minute, et les allers-retours Google et Microsoft (aucun mot
+/// de passe n'y est essayé) ne sont pas comptés avec les mots de passe.
+#[tokio::test]
+async fn trente_comptes_derriere_la_meme_adresse() {
+    let emails: Vec<String> = (0..30).map(|n| format!("eleve{n}@ecole.test")).collect();
+    let app = TestApp::with_emails(&emails.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let classe = "198.51.100.20";
+    for email in &emails {
+        app.add_user(email).await;
+        let mut eleve = app.client();
+        eleve.ip = classe.into();
+        for route in [
+            "/auth/google",
+            "/auth/google/callback",
+            "/auth/microsoft/callback",
+        ] {
+            let r = eleve.get(route).await;
+            assert_ne!(r.status, StatusCode::TOO_MANY_REQUESTS, "{route}");
+        }
+        assert_eq!(
+            eleve.login(email, PASSWORD).await.status,
+            StatusCode::SEE_OTHER,
+            "{email}"
+        );
+    }
+    // Trente essais sur un même compte : freinés après cinq.
+    let mut curieux = app.client();
+    curieux.ip = classe.into();
+    let mut refus = 0;
+    for _ in 0..30 {
+        let r = curieux.login(ALICE, "mauvais mot de passe").await;
+        refus += usize::from(r.status == StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert!(refus >= 23, "{refus} refus sur 30");
 }

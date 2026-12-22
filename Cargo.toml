@@ -27,6 +27,8 @@ tower-sessions = { version = "0.15.0", default-features = false, features = ["ax
 tower-sessions-sqlx-store = { version = "0.15.1", default-features = false, features = ["sqlite"] }
 argon2 = "0.6.0"
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls"] }
+# Déjà tirée par tower_governor, même version : compteurs par compte.
+governor = "0.10.4"
 tower_governor = { version = "0.8.0", default-features = false, features = ["axum"] }
 rand = "0.10.3"
 

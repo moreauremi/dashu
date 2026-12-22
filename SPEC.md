@@ -113,7 +113,7 @@ Deux méthodes de connexion qui mènent au même compte. Le site est exposé sur
 
 - Cookie `HttpOnly`, `Secure`, `SameSite=Lax`, durée 30 jours glissants, régénéré à la connexion.
 - Protection CSRF sur tous les formulaires et requêtes HTMX qui modifient des données (jeton dans un en-tête).
-- Rate limiting : 5 tentatives de login par minute et par IP.
+- Rate limiting : 5 tentatives de login par minute, par compte et par IP ; plafonds plus larges par compte (toutes IP) et par IP (tous comptes), pour qu'une classe derrière la même adresse se connecte.
 - En-têtes de sécurité : Content-Security-Policy stricte, `X-Content-Type-Options`, `Referrer-Policy`.
 - HTML issu du Markdown systématiquement nettoyé par ammonia.
 - Aucun secret dans le dépôt Git : fichier `.env.example` uniquement.

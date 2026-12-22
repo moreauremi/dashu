@@ -148,9 +148,14 @@ pub struct LoginForm {
 pub async fn login(
     State(state): State<AppState>,
     session: Session,
+    parts: axum::http::request::Parts,
     axum::Form(form): axum::Form<LoginForm>,
 ) -> AppResult<Response> {
     let email = form.email.trim().to_lowercase();
+    let ip = ratelimit::adresse(&parts.headers, &parts.extensions);
+    if let Err(attente) = state.connexions.essai(ip, &email) {
+        return Ok(ratelimit::trop_d_essais(attente));
+    }
 
     let user = sqlx::query!(
         r#"SELECT id AS "id!", password_hash FROM users WHERE email = ?"#,
