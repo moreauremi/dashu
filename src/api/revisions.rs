@@ -1,5 +1,6 @@
-//! API, lot « révisions » : les paquets, les fiches et la séance du jour, pour
-//! l'app iPhone. Mêmes règles, mêmes limites et mêmes refus que les pages
+//! API, lot « révisions » : les paquets (`decks`), les fiches (`cards`) et la
+//! séance du jour (`session`), pour l'app iPhone ; chemins et clés JSON en
+//! anglais comme le reste de l'API, le site et la base restent en français. Mêmes règles, mêmes limites et mêmes refus que les pages
 //! (`crate::revisions`) ; un module coupé répond 404 (`ApiUser`), comme un
 //! identifiant interdit. Rien ici n'est dans le connecteur Claude (`/mcp`).
 
@@ -16,159 +17,157 @@ use crate::revisions::{self, PAR_SEANCE, aujourdhui};
 
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/revisions/paquets", get(list_paquets).post(create_paquet))
+        .route("/revisions/decks", get(list_decks).post(create_deck))
         .route(
-            "/revisions/paquets/{id}",
-            patch(update_paquet).delete(delete_paquet),
+            "/revisions/decks/{id}",
+            patch(update_deck).delete(delete_deck),
         )
         .route(
-            "/revisions/paquets/{id}/cartes",
-            get(list_cartes).post(create_carte),
+            "/revisions/decks/{id}/cards",
+            get(list_cards).post(create_card),
         )
         .route(
-            "/revisions/cartes/{id}",
-            patch(update_carte).delete(delete_carte),
+            "/revisions/cards/{id}",
+            patch(update_card).delete(delete_card),
         )
-        .route("/revisions/seance", get(seance))
-        .route("/revisions/cartes/{id}/reponse", post(repondre))
+        .route("/revisions/session", get(session))
+        .route("/revisions/cards/{id}/answer", post(answer))
 }
 
 #[derive(Serialize)]
-pub(crate) struct PaquetOut {
+pub(crate) struct DeckOut {
     id: i64,
-    nom: String,
-    /// Identifiant court de l'espace (`perso`, `ecole`…).
+    name: String,
+    /// Short space identifier (`perso`, `ecole`…).
     space: String,
-    /// Fiches du paquet.
-    cartes: i64,
-    /// Fiches échues pour ce compte.
-    dues: i64,
-    /// Fiches que ce compte n'a jamais répondues.
-    nouvelles: i64,
+    /// Cards in the deck.
+    cards: i64,
+    /// Cards due for this account.
+    due: i64,
+    /// Cards this account has never answered.
+    new: i64,
 }
 
 #[derive(Serialize)]
-pub(crate) struct CarteOut {
+pub(crate) struct CardOut {
     id: i64,
-    paquet: i64,
+    deck: i64,
     question: String,
-    reponse: String,
-    /// 0 : ratée à la dernière réponse ; 1 à 5 : l'intervalle atteint ;
-    /// `null` : jamais répondue par ce compte.
-    etape: Option<i64>,
-    /// `AAAA-MM-JJ`, ou `null`.
-    echeance: Option<String>,
+    answer: String,
+    /// 0: missed at the last answer; 1 to 5: the interval reached; `null`:
+    /// never answered by this account.
+    step: Option<i64>,
+    /// `YYYY-MM-DD`, or `null`.
+    due_on: Option<String>,
 }
 
-impl From<revisions::Carte> for CarteOut {
+impl From<revisions::Carte> for CardOut {
     fn from(c: revisions::Carte) -> Self {
         Self {
             id: c.id,
-            paquet: c.paquet_id,
+            deck: c.paquet_id,
             question: c.question,
-            reponse: c.reponse,
-            etape: c.etape,
-            echeance: c.echeance,
+            answer: c.reponse,
+            step: c.etape,
+            due_on: c.echeance,
         }
     }
 }
 
-fn paquet_out(user: &ApiUser, p: revisions::Paquet) -> PaquetOut {
-    PaquetOut {
+fn deck_out(user: &ApiUser, p: revisions::Paquet) -> DeckOut {
+    DeckOut {
         id: p.id,
-        nom: p.nom,
+        name: p.nom,
         space: user.slug_of(p.space_id),
-        cartes: p.total,
-        dues: p.dues,
-        nouvelles: p.nouvelles,
+        cards: p.total,
+        due: p.dues,
+        new: p.nouvelles,
     }
 }
 
-/// Le paquet tel que le compte le voit (ses compteurs à lui).
-async fn lire_paquet(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<PaquetOut> {
+/// The deck as this account sees it (its own counters).
+async fn read_deck(state: &AppState, user: &ApiUser, id: i64) -> ApiResult<DeckOut> {
     let base = revisions::paquet_de(&state.db, user.id, id).await?;
     revisions::paquets(&state.db, user.id, Some(base.space_id), aujourdhui())
         .await?
         .into_iter()
         .find(|p| p.id == id)
-        .map(|p| paquet_out(user, p))
+        .map(|p| deck_out(user, p))
         .ok_or_else(|| ApiError::not_found("paquet"))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Filtre {
+pub(crate) struct Filter {
     space: Option<String>,
     limit: Option<usize>,
 }
 
-/// `GET /api/v1/revisions/paquets?space=ecole` : sans `space`, les paquets de
-/// tous les espaces (hors archivés).
-async fn list_paquets(
+/// `GET /api/v1/revisions/decks?space=ecole`: without `space`, the decks of
+/// every space (archived ones excluded).
+async fn list_decks(
     user: ApiUser,
     State(state): State<AppState>,
-    query: Result<Query<Filtre>, QueryRejection>,
-) -> ApiResult<Json<Vec<PaquetOut>>> {
+    query: Result<Query<Filter>, QueryRejection>,
+) -> ApiResult<Json<Vec<DeckOut>>> {
     let Query(query) = query?;
     let scope = user.space_filter(query.space.as_deref())?;
-    let liste = revisions::paquets(&state.db, user.id, scope, aujourdhui()).await?;
-    Ok(Json(
-        liste.into_iter().map(|p| paquet_out(&user, p)).collect(),
-    ))
+    let list = revisions::paquets(&state.db, user.id, scope, aujourdhui()).await?;
+    Ok(Json(list.into_iter().map(|p| deck_out(&user, p)).collect()))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct NewPaquet {
+pub(crate) struct NewDeck {
     space: String,
-    nom: String,
+    name: String,
 }
 
-/// `POST /api/v1/revisions/paquets` `{"space": "ecole", "nom": "Réseaux"}`
-async fn create_paquet(
+/// `POST /api/v1/revisions/decks` `{"space": "ecole", "name": "Réseaux"}`
+async fn create_deck(
     user: ApiUser,
     State(state): State<AppState>,
-    payload: Result<Json<NewPaquet>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<PaquetOut>)> {
+    payload: Result<Json<NewDeck>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<DeckOut>)> {
     let Json(body) = payload?;
-    let espace = user.space(&body.space)?.id;
-    let id = revisions::creer_paquet(&state.db, user.id, espace, &body.nom).await?;
+    let space = user.space(&body.space)?.id;
+    let id = revisions::creer_paquet(&state.db, user.id, space, &body.name).await?;
     Ok((
         StatusCode::CREATED,
-        Json(lire_paquet(&state, &user, id).await?),
+        Json(read_deck(&state, &user, id).await?),
     ))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct PaquetChanges {
-    nom: Option<String>,
-    /// Déplacer le paquet vers cet espace : c'est ainsi qu'on le partage.
+pub(crate) struct DeckChanges {
+    name: Option<String>,
+    /// Move the deck to this space: that is how it is shared.
     space: Option<String>,
 }
 
-/// `PATCH /api/v1/revisions/paquets/{id}` `{"nom"?: "…", "space"?: "ecole"}`
-async fn update_paquet(
+/// `PATCH /api/v1/revisions/decks/{id}` `{"name"?: "…", "space"?: "ecole"}`
+async fn update_deck(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    payload: Result<Json<PaquetChanges>, JsonRejection>,
-) -> ApiResult<Json<PaquetOut>> {
+    payload: Result<Json<DeckChanges>, JsonRejection>,
+) -> ApiResult<Json<DeckOut>> {
     let Json(changes) = payload?;
-    if changes.nom.is_none() && changes.space.is_none() {
-        return Err(ApiError::bad_request("rien à changer : nom ou space"));
+    if changes.name.is_none() && changes.space.is_none() {
+        return Err(ApiError::bad_request("rien à changer : name ou space"));
     }
     revisions::paquet_de(&state.db, user.id, id).await?;
-    if let Some(nom) = changes.nom.as_deref() {
-        revisions::renommer_paquet(&state.db, user.id, id, nom).await?;
+    if let Some(name) = changes.name.as_deref() {
+        revisions::renommer_paquet(&state.db, user.id, id, name).await?;
     }
     if let Some(space) = changes.space.as_deref() {
-        let espace = user.space(space)?.id;
-        revisions::deplacer_paquet(&state.db, user.id, id, espace).await?;
+        let space = user.space(space)?.id;
+        revisions::deplacer_paquet(&state.db, user.id, id, space).await?;
     }
-    Ok(Json(lire_paquet(&state, &user, id).await?))
+    Ok(Json(read_deck(&state, &user, id).await?))
 }
 
-/// `DELETE /api/v1/revisions/paquets/{id}` : définitif (ses fiches et la
-/// progression de tous ses membres partent avec).
-async fn delete_paquet(
+/// `DELETE /api/v1/revisions/decks/{id}`: permanent (its cards and every
+/// member's progress go with it).
+async fn delete_deck(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -177,67 +176,65 @@ async fn delete_paquet(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `GET /api/v1/revisions/paquets/{id}/cartes`
-async fn list_cartes(
+/// `GET /api/v1/revisions/decks/{id}/cards`
+async fn list_cards(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> ApiResult<Json<Vec<CarteOut>>> {
+) -> ApiResult<Json<Vec<CardOut>>> {
     revisions::paquet_de(&state.db, user.id, id).await?;
-    let cartes = revisions::cartes_du_paquet(&state.db, user.id, id).await?;
-    Ok(Json(cartes.into_iter().map(CarteOut::from).collect()))
+    let cards = revisions::cartes_du_paquet(&state.db, user.id, id).await?;
+    Ok(Json(cards.into_iter().map(CardOut::from).collect()))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct NewCarte {
+pub(crate) struct NewCard {
     question: String,
-    reponse: String,
+    answer: String,
 }
 
-/// `POST /api/v1/revisions/paquets/{id}/cartes` `{"question": "…", "reponse": "…"}`
-async fn create_carte(
+/// `POST /api/v1/revisions/decks/{id}/cards` `{"question": "…", "answer": "…"}`
+async fn create_card(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    payload: Result<Json<NewCarte>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<CarteOut>)> {
+    payload: Result<Json<NewCard>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<CardOut>)> {
     let Json(body) = payload?;
-    let carte =
-        revisions::ajouter_carte(&state.db, user.id, id, &body.question, &body.reponse).await?;
-    let carte = revisions::carte_de(&state.db, user.id, carte).await?;
-    Ok((StatusCode::CREATED, Json(carte.into())))
+    let card =
+        revisions::ajouter_carte(&state.db, user.id, id, &body.question, &body.answer).await?;
+    let card = revisions::carte_de(&state.db, user.id, card).await?;
+    Ok((StatusCode::CREATED, Json(card.into())))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct CarteChanges {
+pub(crate) struct CardChanges {
     question: Option<String>,
-    reponse: Option<String>,
+    answer: Option<String>,
 }
 
-/// `PATCH /api/v1/revisions/cartes/{id}` `{"question"?: "…", "reponse"?: "…"}`
-async fn update_carte(
+/// `PATCH /api/v1/revisions/cards/{id}` `{"question"?: "…", "answer"?: "…"}`
+async fn update_card(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    payload: Result<Json<CarteChanges>, JsonRejection>,
-) -> ApiResult<Json<CarteOut>> {
+    payload: Result<Json<CardChanges>, JsonRejection>,
+) -> ApiResult<Json<CardOut>> {
     let Json(changes) = payload?;
-    if changes.question.is_none() && changes.reponse.is_none() {
-        return Err(ApiError::bad_request(
-            "rien à changer : question ou reponse",
-        ));
+    if changes.question.is_none() && changes.answer.is_none() {
+        return Err(ApiError::bad_request("rien à changer : question ou answer"));
     }
-    let carte = revisions::carte_de(&state.db, user.id, id).await?;
-    let question = changes.question.as_deref().unwrap_or(&carte.question);
-    let reponse = changes.reponse.as_deref().unwrap_or(&carte.reponse);
-    revisions::modifier_carte(&state.db, user.id, id, question, reponse).await?;
+    let card = revisions::carte_de(&state.db, user.id, id).await?;
+    let question = changes.question.as_deref().unwrap_or(&card.question);
+    let answer = changes.answer.as_deref().unwrap_or(&card.reponse);
+    revisions::modifier_carte(&state.db, user.id, id, question, answer).await?;
     Ok(Json(
         revisions::carte_de(&state.db, user.id, id).await?.into(),
     ))
 }
 
-/// `DELETE /api/v1/revisions/cartes/{id}` : définitif.
-async fn delete_carte(
+/// `DELETE /api/v1/revisions/cards/{id}`: permanent.
+async fn delete_card(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -247,89 +244,90 @@ async fn delete_carte(
 }
 
 #[derive(Serialize)]
-pub(crate) struct SeanceCarte {
+pub(crate) struct SessionCard {
     id: i64,
-    /// Nom du paquet.
-    paquet: String,
+    /// Name of the deck.
+    deck: String,
     question: String,
-    reponse: String,
-    /// À renvoyer tel quel avec la réponse : un double appui n'avance la
-    /// fiche qu'une fois.
-    vu: i64,
+    answer: String,
+    /// Send it back as is with the answer: a double tap advances the card
+    /// only once.
+    seen_at: i64,
 }
 
 #[derive(Serialize)]
-pub(crate) struct SeanceOut {
-    /// Fiches échues, et nouvelles qu'on proposera aujourd'hui (20 au plus
-    /// par jour) : ce qu'il reste à faire.
-    echues: i64,
-    nouvelles: i64,
-    /// Les prochaines fiches dans l'ordre de la séance, 50 au plus.
-    cartes: Vec<SeanceCarte>,
+pub(crate) struct SessionOut {
+    /// Due cards, and new cards that will be offered today (20 a day at
+    /// most): what is left to do.
+    due: i64,
+    new: i64,
+    /// The next cards in session order, 50 at most.
+    cards: Vec<SessionCard>,
 }
 
-/// `GET /api/v1/revisions/seance?space=ecole&limit=10` : sans `space`, tous
-/// les espaces (hors archivés). La séance ne change rien : seules les
-/// réponses écrivent.
-async fn seance(
+/// `GET /api/v1/revisions/session?space=ecole&limit=10`: without `space`,
+/// every space (archived ones excluded). The session changes nothing; only
+/// answers write.
+async fn session(
     user: ApiUser,
     State(state): State<AppState>,
-    query: Result<Query<Filtre>, QueryRejection>,
-) -> ApiResult<Json<SeanceOut>> {
+    query: Result<Query<Filter>, QueryRejection>,
+) -> ApiResult<Json<SessionOut>> {
     let Query(query) = query?;
     let scope = user.space_filter(query.space.as_deref())?;
     let s = revisions::seance(&state.db, user.id, scope, aujourdhui()).await?;
-    let limite = query.limit.unwrap_or(PAR_SEANCE).min(PAR_SEANCE);
-    Ok(Json(SeanceOut {
-        echues: s.dues,
-        nouvelles: s.nouvelles,
-        cartes: s
+    let limit = query.limit.unwrap_or(PAR_SEANCE).min(PAR_SEANCE);
+    Ok(Json(SessionOut {
+        due: s.dues,
+        new: s.nouvelles,
+        cards: s
             .file
             .into_iter()
-            .take(limite)
-            .map(|c| SeanceCarte {
+            .take(limit)
+            .map(|c| SessionCard {
                 id: c.id,
-                paquet: c.paquet,
+                deck: c.paquet,
                 question: c.question,
-                reponse: c.reponse,
-                vu: c.vu,
+                answer: c.reponse,
+                seen_at: c.vu,
             })
             .collect(),
     }))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ReponseBody {
-    /// `true` : « Je savais » ; `false` : « À revoir ».
-    sait: bool,
-    /// Le `vu` de la fiche dans la séance (0 si absent).
+pub(crate) struct AnswerBody {
+    /// `true`: "Je savais"; `false`: "À revoir".
+    known: bool,
+    /// The card's `seen_at` in the session (0 if absent).
     #[serde(default)]
-    vu: i64,
+    seen_at: i64,
 }
 
 #[derive(Serialize)]
-pub(crate) struct ReponseOut {
-    /// `false` : la fiche avait déjà été répondue depuis ce `vu`, rien n'a changé.
-    enregistree: bool,
+pub(crate) struct AnswerOut {
+    /// `false`: the card had already been answered since this `seen_at`,
+    /// nothing changed.
+    recorded: bool,
 }
 
-/// `POST /api/v1/revisions/cartes/{id}/reponse` `{"sait": true, "vu": 0}`
-async fn repondre(
+/// `POST /api/v1/revisions/cards/{id}/answer` `{"known": true, "seen_at": 0}`
+async fn answer(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    payload: Result<Json<ReponseBody>, JsonRejection>,
-) -> ApiResult<Json<ReponseOut>> {
+    payload: Result<Json<AnswerBody>, JsonRejection>,
+) -> ApiResult<Json<AnswerOut>> {
     let Json(body) = payload?;
-    let enregistree = revisions::repondre(
+    let recorded = revisions::repondre(
         &state.db,
         user.id,
         id,
-        body.sait,
-        body.vu,
+        body.known,
+        body.seen_at,
         aujourdhui(),
         crate::time::now(),
     )
     .await?;
-    Ok(Json(ReponseOut { enregistree }))
+    Ok(Json(AnswerOut { recorded }))
 }

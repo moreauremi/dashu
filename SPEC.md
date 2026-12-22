@@ -4258,7 +4258,7 @@ Décision de Rémi du 17 décembre 2026 : un module de fiches de révision pour 
 - **Séance en CSS seul** : une case cachée et son étiquette retournent la carte, sans requête ni JavaScript ; mouvement réduit (système ou réglage du compte) : pas de rotation, la réponse remplace la question.
 - **Limites** : 60 caractères le nom, 500 la question, 2 000 la réponse, 50 paquets par espace, 1 000 fiches par paquet, 5 000 par compte.
 - **Suppression** : définitive (pas de corbeille). Suppression d'un compte : ses fiches restent dans les espaces des autres (`created_by` à NULL), sa progression part (cascade) ; ses espaces emportent paquets, fiches et progressions.
-- **Aucune IA, aucun appel sortant, absent du connecteur Claude.** API `/api/v1/revisions/…` pour l'app iPhone ; le jeton `API_TOKEN` agit avec le compte de l'instance, comme pour les autres routes.
+- **Aucune IA, aucun appel sortant, absent du connecteur Claude.** API `/api/v1/revisions/{decks,cards,session}` pour l'app iPhone (chemins et clés JSON en anglais comme le reste de l'API : `name`, `known`, `seen_at`, `recorded`… ; le site et la base restent en français) ; le jeton `API_TOKEN` agit avec le compte de l'instance, comme pour les autres routes.
 
 ## Laissé de côté
 

@@ -6,6 +6,7 @@
 //! Dépôt public : textes fictifs, aucun nom de client ni d'employeur.
 
 use crate::common::{ALICE, BOB, Client, PASSWORD, TestApp, between, command_node, token};
+use crate::organisations::{A1, A2, ADMIN_A, B1, deux_ecoles};
 use axum::http::{Method, StatusCode};
 use chrono::{Duration, NaiveDate};
 use dashu::revisions::{aujourdhui, iso};
@@ -181,7 +182,7 @@ async fn api(
 }
 
 fn questions(seance: &Value) -> Vec<String> {
-    seance["cartes"]
+    seance["cards"]
         .as_array()
         .expect("cartes")
         .iter()
@@ -364,11 +365,11 @@ async fn la_seance_ordonne_les_fiches_plafonne_les_nouvelles_et_range_les_ratees
     progres_sql(&app, alice_id, a, 2, &il_y_a(1)).await;
     progres_sql(&app, alice_id, c, 3, &iso(aujourdhui() + Duration::days(1))).await;
 
-    let (status, s) = api(&app, &t, Method::GET, "/revisions/seance", None).await;
+    let (status, s) = api(&app, &t, Method::GET, "/revisions/session", None).await;
     assert_eq!(status, StatusCode::OK, "{s}");
-    assert_eq!(s["echues"], 2);
+    assert_eq!(s["due"], 2);
     // 25 nouvelles existent, 20 au plus sont proposées.
-    assert_eq!(s["nouvelles"], 20);
+    assert_eq!(s["new"], 20);
     let mut attendues: Vec<String> = vec!["QB".into(), "QA".into()];
     attendues.extend((1..=20).map(|i| format!("N{i}")));
     assert_eq!(questions(&s), attendues);
@@ -387,13 +388,13 @@ async fn la_seance_ordonne_les_fiches_plafonne_les_nouvelles_et_range_les_ratees
     // Une fiche ratée repasse après toutes les autres, nouvelles comprises.
     let suite = repondre(&mut alice, b, "0", 1000).await;
     assert!(suite.ends_with("/revisions/seance?fait=1"), "{suite}");
-    let (_, s) = api(&app, &t, Method::GET, "/revisions/seance", None).await;
+    let (_, s) = api(&app, &t, Method::GET, "/revisions/session", None).await;
     let mut attendues: Vec<String> = vec!["QA".into()];
     attendues.extend((1..=20).map(|i| format!("N{i}")));
     attendues.push("QB".into());
     assert_eq!(questions(&s), attendues);
     assert!(
-        s["cartes"].as_array().unwrap().last().unwrap()["vu"]
+        s["cards"].as_array().unwrap().last().unwrap()["seen_at"]
             .as_i64()
             .unwrap()
             > 1000
@@ -411,16 +412,16 @@ async fn la_seance_ordonne_les_fiches_plafonne_les_nouvelles_et_range_les_ratees
             &app,
             &t,
             Method::POST,
-            &format!("/revisions/cartes/{id}/reponse"),
-            Some(json!({ "sait": true, "vu": 0 })),
+            &format!("/revisions/cards/{id}/answer"),
+            Some(json!({ "known": true, "seen_at": 0 })),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{r}");
-        assert_eq!(r["enregistree"], true);
+        assert_eq!(r["recorded"], true);
     }
-    let (_, s) = api(&app, &t, Method::GET, "/revisions/seance", None).await;
-    assert_eq!(s["nouvelles"], 0);
-    assert_eq!(s["echues"], 2);
+    let (_, s) = api(&app, &t, Method::GET, "/revisions/session", None).await;
+    assert_eq!(s["new"], 0);
+    assert_eq!(s["due"], 2);
     assert_eq!(questions(&s), ["QA", "QB"]);
     let page = alice.get("/e/ecole/revisions/seance").await;
     assert!(page.body.contains("QA") && !page.body.contains("N21"));
@@ -746,33 +747,33 @@ async fn bob_sans_acces_a_l_espace_d_alice_recoit_404_partout() {
             "{adresse}"
         );
     }
-    let (_, s) = api(&app, &tb, Method::GET, "/revisions/seance", None).await;
-    assert_eq!(s["cartes"].as_array().unwrap().len(), 0);
-    let (_, l) = api(&app, &tb, Method::GET, "/revisions/paquets", None).await;
+    let (_, s) = api(&app, &tb, Method::GET, "/revisions/session", None).await;
+    assert_eq!(s["cards"].as_array().unwrap().len(), 0);
+    let (_, l) = api(&app, &tb, Method::GET, "/revisions/decks", None).await;
     assert_eq!(l.as_array().unwrap().len(), 1);
     for (methode, chemin, corps) in [
-        (Method::GET, format!("/revisions/paquets/{pa}/cartes"), None),
+        (Method::GET, format!("/revisions/decks/{pa}/cards"), None),
         (
             Method::PATCH,
-            format!("/revisions/paquets/{pa}"),
-            Some(json!({"nom": "x"})),
+            format!("/revisions/decks/{pa}"),
+            Some(json!({"name": "x"})),
         ),
-        (Method::DELETE, format!("/revisions/paquets/{pa}"), None),
+        (Method::DELETE, format!("/revisions/decks/{pa}"), None),
         (
             Method::POST,
-            format!("/revisions/paquets/{pa}/cartes"),
-            Some(json!({"question": "q", "reponse": "r"})),
+            format!("/revisions/decks/{pa}/cards"),
+            Some(json!({"question": "q", "answer": "r"})),
         ),
         (
             Method::PATCH,
-            format!("/revisions/cartes/{ca}"),
+            format!("/revisions/cards/{ca}"),
             Some(json!({"question": "x"})),
         ),
-        (Method::DELETE, format!("/revisions/cartes/{ca}"), None),
+        (Method::DELETE, format!("/revisions/cards/{ca}"), None),
         (
             Method::POST,
-            format!("/revisions/cartes/{ca}/reponse"),
-            Some(json!({"sait": true, "vu": 0})),
+            format!("/revisions/cards/{ca}/answer"),
+            Some(json!({"known": true, "seen_at": 0})),
         ),
     ] {
         let (status, _) = api(&app, &tb, methode, &chemin, corps).await;
@@ -1340,15 +1341,15 @@ async fn l_api_gere_paquets_fiches_et_seance() {
 
     // Sans jeton : 401. Espace inconnu : 400.
     let (status, _) = app
-        .api(Method::GET, "/api/v1/revisions/paquets", None, None)
+        .api(Method::GET, "/api/v1/revisions/decks", None, None)
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, e) = api(
         &app,
         &t,
         Method::POST,
-        "/revisions/paquets",
-        Some(json!({"space": "nulle", "nom": "x"})),
+        "/revisions/decks",
+        Some(json!({"space": "nulle", "name": "x"})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
@@ -1357,13 +1358,13 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::POST,
-        "/revisions/paquets",
-        Some(json!({"space": "ecole", "nom": "Réseaux"})),
+        "/revisions/decks",
+        Some(json!({"space": "ecole", "name": "Réseaux"})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{p}");
     assert_eq!(
-        (p["nom"].as_str(), p["space"].as_str(), p["cartes"].as_i64()),
+        (p["name"].as_str(), p["space"].as_str(), p["cards"].as_i64()),
         (Some("Réseaux"), Some("ecole"), Some(0))
     );
     let id = p["id"].as_i64().unwrap();
@@ -1371,8 +1372,8 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::POST,
-        "/revisions/paquets",
-        Some(json!({"space": "ecole", "nom": "réseaux"})),
+        "/revisions/decks",
+        Some(json!({"space": "ecole", "name": "réseaux"})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{e}");
@@ -1381,37 +1382,30 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::POST,
-        &format!("/revisions/paquets/{id}/cartes"),
-        Some(json!({"question": "Que fait le DNS ?", "reponse": "Il traduit les noms."})),
+        &format!("/revisions/decks/{id}/cards"),
+        Some(json!({"question": "Que fait le DNS ?", "answer": "Il traduit les noms."})),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{c}");
-    assert_eq!(c["etape"], Value::Null);
+    assert_eq!(c["step"], Value::Null);
     let carte = c["id"].as_i64().unwrap();
     let (status, e) = api(
         &app,
         &t,
         Method::POST,
-        &format!("/revisions/paquets/{id}/cartes"),
-        Some(json!({"question": "x".repeat(501), "reponse": "r"})),
+        &format!("/revisions/decks/{id}/cards"),
+        Some(json!({"question": "x".repeat(501), "answer": "r"})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(e["error"].as_str().unwrap().contains("Question"), "{e}");
 
-    let (_, l) = api(
-        &app,
-        &t,
-        Method::GET,
-        "/revisions/paquets?space=ecole",
-        None,
-    )
-    .await;
+    let (_, l) = api(&app, &t, Method::GET, "/revisions/decks?space=ecole", None).await;
     assert_eq!(
         (
-            l[0]["cartes"].as_i64(),
-            l[0]["nouvelles"].as_i64(),
-            l[0]["dues"].as_i64()
+            l[0]["cards"].as_i64(),
+            l[0]["new"].as_i64(),
+            l[0]["due"].as_i64()
         ),
         (Some(1), Some(1), Some(0))
     );
@@ -1419,23 +1413,23 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::GET,
-        "/revisions/paquets?space=entreprise",
+        "/revisions/decks?space=entreprise",
         None,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
 
     // La séance, la réponse (une seule fois), puis plus rien à revoir.
-    let (_, s) = api(&app, &t, Method::GET, "/revisions/seance?limit=1", None).await;
-    assert_eq!(s["nouvelles"], 1);
-    assert_eq!(s["cartes"][0]["id"].as_i64(), Some(carte));
-    assert_eq!(s["cartes"][0]["vu"], 0);
-    let corps = json!({"sait": true, "vu": 0});
+    let (_, s) = api(&app, &t, Method::GET, "/revisions/session?limit=1", None).await;
+    assert_eq!(s["new"], 1);
+    assert_eq!(s["cards"][0]["id"].as_i64(), Some(carte));
+    assert_eq!(s["cards"][0]["seen_at"], 0);
+    let corps = json!({"known": true, "seen_at": 0});
     let (_, r1) = api(
         &app,
         &t,
         Method::POST,
-        &format!("/revisions/cartes/{carte}/reponse"),
+        &format!("/revisions/cards/{carte}/answer"),
         Some(corps.clone()),
     )
     .await;
@@ -1443,48 +1437,45 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::POST,
-        &format!("/revisions/cartes/{carte}/reponse"),
+        &format!("/revisions/cards/{carte}/answer"),
         Some(corps),
     )
     .await;
     assert_eq!(
-        (r1["enregistree"].as_bool(), r2["enregistree"].as_bool()),
+        (r1["recorded"].as_bool(), r2["recorded"].as_bool()),
         (Some(true), Some(false))
     );
-    let (_, s) = api(&app, &t, Method::GET, "/revisions/seance", None).await;
-    assert_eq!(
-        (s["echues"].as_i64(), s["nouvelles"].as_i64()),
-        (Some(0), Some(0))
-    );
+    let (_, s) = api(&app, &t, Method::GET, "/revisions/session", None).await;
+    assert_eq!((s["due"].as_i64(), s["new"].as_i64()), (Some(0), Some(0)));
     let (_, liste) = api(
         &app,
         &t,
         Method::GET,
-        &format!("/revisions/paquets/{id}/cartes"),
+        &format!("/revisions/decks/{id}/cards"),
         None,
     )
     .await;
-    assert_eq!(liste[0]["etape"], 1);
+    assert_eq!(liste[0]["step"], 1);
 
     // Modifier, renommer, déplacer, supprimer.
     let (status, m) = api(
         &app,
         &t,
         Method::PATCH,
-        &format!("/revisions/cartes/{carte}"),
-        Some(json!({"reponse": "Noms vers adresses."})),
+        &format!("/revisions/cards/{carte}"),
+        Some(json!({"answer": "Noms vers adresses."})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{m}");
     assert_eq!(
-        (m["question"].as_str(), m["reponse"].as_str()),
+        (m["question"].as_str(), m["answer"].as_str()),
         (Some("Que fait le DNS ?"), Some("Noms vers adresses."))
     );
     let (status, _) = api(
         &app,
         &t,
         Method::PATCH,
-        &format!("/revisions/cartes/{carte}"),
+        &format!("/revisions/cards/{carte}"),
         Some(json!({})),
     )
     .await;
@@ -1493,20 +1484,20 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::PATCH,
-        &format!("/revisions/paquets/{id}"),
-        Some(json!({"nom": "Réseaux 2", "space": "entreprise"})),
+        &format!("/revisions/decks/{id}"),
+        Some(json!({"name": "Réseaux 2", "space": "entreprise"})),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{m}");
     assert_eq!(
-        (m["nom"].as_str(), m["space"].as_str()),
+        (m["name"].as_str(), m["space"].as_str()),
         (Some("Réseaux 2"), Some("entreprise"))
     );
     let (status, _) = api(
         &app,
         &t,
         Method::DELETE,
-        &format!("/revisions/cartes/{carte}"),
+        &format!("/revisions/cards/{carte}"),
         None,
     )
     .await;
@@ -1515,7 +1506,7 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::DELETE,
-        &format!("/revisions/paquets/{id}"),
+        &format!("/revisions/decks/{id}"),
         None,
     )
     .await;
@@ -1528,13 +1519,13 @@ async fn l_api_gere_paquets_fiches_et_seance() {
         &app,
         &t,
         Method::POST,
-        "/revisions/paquets",
-        Some(json!({"space": "ecole", "nom": "Garde"})),
+        "/revisions/decks",
+        Some(json!({"space": "ecole", "name": "Garde"})),
     )
     .await;
     assert!(p["id"].is_i64());
     eteindre(&mut alice).await;
-    for chemin in ["/revisions/paquets", "/revisions/seance"] {
+    for chemin in ["/revisions/decks", "/revisions/session"] {
         let (status, e) = api(&app, &t, Method::GET, chemin, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{chemin}");
         assert!(e["error"].is_string());
@@ -1546,17 +1537,139 @@ async fn l_api_gere_paquets_fiches_et_seance() {
 async fn l_api_ne_sert_pas_un_module_que_le_compte_n_a_pas_allume() {
     let app = TestApp::new().await;
     let t = token(&app, BOB, "app").await;
-    let (status, e) = api(&app, &t, Method::GET, "/revisions/paquets", None).await;
+    let (status, e) = api(&app, &t, Method::GET, "/revisions/decks", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(e["error"].is_string());
     let (status, _) = api(
         &app,
         &t,
         Method::POST,
-        "/revisions/paquets",
-        Some(json!({"space": "perso", "nom": "x"})),
+        "/revisions/decks",
+        Some(json!({"space": "perso", "name": "x"})),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(nombre(&app, "SELECT count(*) FROM rev_paquets").await, 0);
+}
+
+// ---------------------------------------------------------------------
+// Comptes d'école
+// ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn un_eleve_s_en_sert_et_ni_les_autres_eleves_ni_la_direction_n_en_voient_rien() {
+    let (app, _, _) = deux_ecoles().await;
+    let mut a1 = app.logged_in(A1).await;
+    let mut a2 = app.logged_in(A2).await;
+    let mut b1 = app.logged_in(B1).await;
+    let mut direction = app.logged_in(ADMIN_A).await;
+
+    // Éteint au départ, comme pour tout compte : 404.
+    assert_eq!(a1.get("/revisions").await.status, StatusCode::NOT_FOUND);
+
+    // A1 l'allume, crée un paquet dans son espace École et s'en sert.
+    allumer(&mut a1).await;
+    assert_eq!(a1.get("/revisions").await.status, StatusCode::OK);
+    let ecole = app.space_id(A1, "ecole").await;
+    let paquet = creer_paquet(&mut a1, ecole, "Droit du travail").await;
+    assert_eq!(
+        ajouter(&mut a1, paquet, "QUESTION-DE-A1", "REPONSE-DE-A1").await,
+        StatusCode::SEE_OTHER
+    );
+    let carte = nombre(&app, "SELECT id FROM rev_cartes").await;
+    let seance = a1.get("/revisions/seance").await;
+    assert_eq!(seance.status, StatusCode::OK);
+    assert!(seance.body.contains("QUESTION-DE-A1"));
+    repondre(&mut a1, carte, "1", 0).await;
+    assert_eq!(nombre(&app, "SELECT count(*) FROM rev_progres").await, 1);
+    let csv = a1
+        .get(&format!("/revisions/paquets/{paquet}/export.csv"))
+        .await;
+    assert_eq!(csv.status, StatusCode::OK);
+    assert!(csv.body.contains("QUESTION-DE-A1"));
+
+    // Un autre élève de la même école, un élève d'une autre école et la
+    // direction : d'abord sans le module, puis avec, 404 partout, jamais un
+    // mot du contenu.
+    for tour in ["sans le module", "avec le module"] {
+        for (client, qui) in [
+            (&mut a2, "élève de la même école"),
+            (&mut b1, "élève d'une autre école"),
+            (&mut direction, "direction"),
+        ] {
+            if tour == "avec le module" {
+                allumer(client).await;
+                assert_eq!(
+                    client.get("/revisions").await.status,
+                    StatusCode::OK,
+                    "{qui}"
+                );
+            }
+            let inconnue = client.get("/nulle-part").await;
+            for adresse in [
+                format!("/revisions/paquets/{paquet}"),
+                format!("/revisions/paquets/{paquet}/importer"),
+                format!("/revisions/paquets/{paquet}/export.csv"),
+            ] {
+                let r = client.get(&adresse).await;
+                assert_eq!(r.status, StatusCode::NOT_FOUND, "{qui} {tour} {adresse}");
+                assert_eq!(r.body, inconnue.body, "{qui} {tour} {adresse}");
+            }
+            for adresse in [
+                format!("/revisions/paquets/{paquet}"),
+                format!("/revisions/paquets/{paquet}/deplacer"),
+                format!("/revisions/paquets/{paquet}/supprimer"),
+                format!("/revisions/paquets/{paquet}/cartes"),
+                format!("/revisions/paquets/{paquet}/importer"),
+                format!("/revisions/cartes/{carte}"),
+                format!("/revisions/cartes/{carte}/supprimer"),
+                format!("/revisions/cartes/{carte}/reponse"),
+            ] {
+                let r = client
+                    .post(
+                        &adresse,
+                        &[
+                            ("nom", "Piraté"),
+                            ("question", "Q piratée"),
+                            ("reponse", "R piratée"),
+                            ("texte", "a;b"),
+                            ("space_id", &ecole.to_string()),
+                            ("sait", "1"),
+                            ("vu", "0"),
+                            ("fait", "0"),
+                        ],
+                    )
+                    .await;
+                assert_eq!(r.status, StatusCode::NOT_FOUND, "{qui} {tour} {adresse}");
+            }
+            if tour == "avec le module" {
+                for adresse in ["/revisions", "/revisions/seance"] {
+                    let r = client.get(adresse).await;
+                    assert!(
+                        !r.body.contains("QUESTION-DE-A1") && !r.body.contains("Droit du travail"),
+                        "{qui} {adresse}"
+                    );
+                }
+            }
+        }
+    }
+
+    // Rien n'a bougé chez A1, et rien n'a été créé ailleurs.
+    assert_eq!(nombre(&app, "SELECT count(*) FROM rev_paquets").await, 1);
+    assert_eq!(nombre(&app, "SELECT count(*) FROM rev_cartes").await, 1);
+    assert_eq!(nombre(&app, "SELECT count(*) FROM rev_progres").await, 1);
+
+    // La page « Gérer l'école » ne dit rien du contenu.
+    let page = direction.get("/ecole").await;
+    assert_eq!(page.status, StatusCode::OK);
+    // (la barre latérale de la direction peut nommer le module qu'elle a allumé : on ne cherche que le contenu)
+    for absent in ["QUESTION-DE-A1", "REPONSE-DE-A1", "Droit du travail"] {
+        assert!(!page.body.contains(absent), "{absent} sur /ecole");
+    }
+
+    // L'invariant des écoles tient : zéro accès croisé.
+    let croises = dashu::organisations::croisements(&app.state.db)
+        .await
+        .unwrap();
+    assert!(croises.is_empty(), "accès croisés : {croises:?}");
 }
