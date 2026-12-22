@@ -111,6 +111,7 @@ try {
   assert.match(csp, /form-action 'self';/);
   assert.equal(a.reponse.headers()["cache-control"], "no-store");
   assert.deepEqual(await a.recu("pret"), [{ type: "pret", version: 1, schema: 1 }]);
+  assert.deepEqual(await a.recu("confirme"), [], "s'ouvrir ne confirme aucun texte");
   assert.deepEqual(await a.dernier("etat"), { type: "etat", valeur: "enregistre", fige: false });
   const editable = (t) => t.page.locator(".ProseMirror").getAttribute("contenteditable");
   assert.equal(await editable(a), "false");
@@ -130,6 +131,10 @@ try {
   assert.equal(await a.texte(), await b.texte());
   assert.ok((await a.recu("brouillon")).every((m) => typeof m.md === "string" && Number.isInteger(m.revision)));
   await a.attendre("etat", { valeur: "enregistre" });
+  // Le brouillon que l'app efface est, à la lettre, celui que le serveur vient d'enregistrer.
+  const confirme = await a.dernier("confirme");
+  const brouillon = await a.dernier("brouillon");
+  assert.deepEqual([confirme.titre, confirme.md], [brouillon.titre, brouillon.md]);
   await jusqua(id, (n) => n.body_md.includes("alpha un deux trois") && n.body_md.includes("bravo quatre cinq six"), "les deux textes en base");
   console.log("ok : deux clients");
 

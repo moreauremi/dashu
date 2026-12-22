@@ -9,6 +9,7 @@
 //     selection   { actifs, annuler, retablir }
 //     pairs       { liste: [{ nom, initiales, couleur }] }
 //     brouillon   { titre, md, revision }  tant que tout n'est pas enregistré
+//     confirme    { titre, md }            le serveur a enregistré ce texte-là
 //     copie       { titre, md }            un passage perdu à la reconnexion
 //   app → page : window.survolEditeur (plus bas). Aucune commande ne lit un
 //   jeton, un fichier ou autre chose que cette note.
@@ -48,6 +49,7 @@ export function creerPont({ title, textarea, revisionField, view, live, canEdit 
   let current = "";
   let lastSelection = "";
   let draftTimer = 0;
+  let drafted = false; // l'app garde un brouillon de cette page
   let freezeTimer = 0;
 
   const editable = () => canEdit() && editing && !frozen;
@@ -59,9 +61,11 @@ export function creerPont({ title, textarea, revisionField, view, live, canEdit 
   const sendState = () => post({ type: "etat", valeur: current, fige: frozen });
   function etat(state, precise) {
     const next = precise || (state === "saved" ? "enregistre" : "en_cours");
-    if (next === "enregistre") {
-      clearTimeout(draftTimer);
-      draftTimer = 0;
+    if (next === "enregistre" && drafted) {
+      // L'app n'efface son brouillon que s'il est ce texte-là, à la lettre.
+      if (draftTimer) postDraft();
+      drafted = false;
+      post({ type: "confirme", titre: title.value, md: textarea.value });
     }
     if (next === current) return;
     current = next;
@@ -78,10 +82,16 @@ export function creerPont({ title, textarea, revisionField, view, live, canEdit 
     sendState();
   }
 
+  function postDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = 0;
+    drafted = true;
+    post({ type: "brouillon", titre: title.value, md: textarea.value, revision: Number(revisionField.value) });
+  }
   function sendDraft() {
     clearTimeout(draftTimer);
     draftTimer = 0;
-    if (view() && live()?.unsaved()) post({ type: "brouillon", titre: title.value, md: textarea.value, revision: Number(revisionField.value) });
+    if (view() && live()?.unsaved()) postDraft();
   }
   // Un au plus par seconde, et le premier tout de suite : l'app peut être tuée.
   const draft = () => {
