@@ -38,6 +38,7 @@ struct FicheCandidature: View {
         .background(Jeton.fond)
         .navigationTitle("Candidature")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .toolbar {
             if !lectureSeule {
                 ToolbarItem(placement: .primaryAction) { Button("Modifier") { modification = true } }

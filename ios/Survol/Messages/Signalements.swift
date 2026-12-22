@@ -57,6 +57,7 @@ struct FeuilleSignalement: View {
             .fondDeFeuille()
             .navigationTitle("Signaler")
             .navigationBarTitleDisplayMode(.inline)
+            .hautDePage()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { fermer() }.tint(Jeton.texte)
@@ -160,6 +161,7 @@ struct FeuilleBlocage: View {
             .fondDeFeuille()
             .navigationTitle("Bloquer \(nom) ?")
             .navigationBarTitleDisplayMode(.inline)
+            .hautDePage()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { fermer() }.tint(Jeton.texte)
@@ -257,6 +259,7 @@ struct EcranSignalements: View {
         .background(Jeton.fond)
         .navigationTitle("Signalements et blocages")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .task(id: messages.session.reveils) { await charger() }
         .refreshable { await charger() }
     }

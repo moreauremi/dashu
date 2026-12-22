@@ -46,6 +46,7 @@ struct EcranRappels: View {
         .background(Jeton.fond)
         .navigationTitle("Rappels")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .onChange(of: actif) { _, actif in
             guard actif else { return }
             Task { refusees = await Autorisation.demander() }

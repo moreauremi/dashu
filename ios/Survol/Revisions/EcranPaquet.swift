@@ -48,6 +48,7 @@ struct EcranPaquet: View {
         }
         .navigationTitle(paquet?.name ?? "Paquet")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .toolbar {
             if modele.peutModifier, let paquet {
                 ToolbarItem(placement: .topBarTrailing) {

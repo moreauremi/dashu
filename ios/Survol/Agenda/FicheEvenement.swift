@@ -48,6 +48,7 @@ struct FicheEvenement: View {
             }
             .fondDeFeuille()
             .navigationBarTitleDisplayMode(.inline)
+            .hautDePage()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: fermer).tint(Jeton.texte) }
                 if modifiable != nil {

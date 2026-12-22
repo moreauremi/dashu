@@ -82,6 +82,7 @@ struct FicheTache: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Tâche")
         .navigationBarTitleDisplayMode(.inline)
+        .hautDePage()
         .toolbar {
             if champ != nil {
                 ToolbarItem(placement: .confirmationAction) { Button("OK") { champ = nil }.buttonStyle(.plein) }
@@ -141,7 +142,7 @@ struct FicheTache: View {
                     .onSubmit(ajouterSousTache)
             }
         } header: {
-            EnTete(titre: "Sous-tâches", detail: tache.items.isEmpty ? nil : "\(tache.items.count { $0.done })/\(tache.items.count)")
+            EnTete(titre: "Sous-tâches", detail: tache.items.isEmpty ? nil : "\(tache.items.count { $0.done })/\(tache.items.count)").contentTransition(.numericText())
         }
     }
 

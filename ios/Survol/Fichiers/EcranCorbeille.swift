@@ -141,6 +141,7 @@ struct EcranCorbeille: View {
             .overlay { vide }
             .navigationTitle("Corbeille")
             .navigationBarTitleDisplayMode(.inline)
+            .hautDePage()
             .safeAreaInset(edge: .top, spacing: 0) { lectureSeule }
             .bandeauHorsLigne(modele.horsLigne)
             .overlay(alignment: .bottom) { VueAvis(avis: $modele.avis) }
