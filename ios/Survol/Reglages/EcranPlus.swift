@@ -15,6 +15,7 @@ struct EcranPlus<Ecran: View>: View {
     var body: some View {
         NavigationStack {
             List {
+                Section { BoutonRecherche(session: session, espaces: espaces) }
                 Section { compte }
                 Section("Espace actif") { espaceActif }
                 let autres = RaccourcisBarre.horsBarre(barre.onglets, coupes: espaces.moi?.modules_coupes ?? [])
@@ -32,7 +33,7 @@ struct EcranPlus<Ecran: View>: View {
                     }
                 }
                 Section {
-                    NavigationLink(value: Destination.reglages) {
+                    NavigationLink(value: DestinationReglages.reglages) {
                         Label("Réglages", systemImage: "gearshape").foregroundStyle(Jeton.texte)
                     }
                     LigneExterne(titre: "Aide", symbole: "info.circle", adresse: PagesDuSite.url("/aide", serveur: session.serveur))
@@ -44,7 +45,7 @@ struct EcranPlus<Ecran: View>: View {
             .scrollContentBackground(.hidden)
             .background(Jeton.fond)
             .navigationTitle("Plus")
-            .navigationDestination(for: Destination.self) { destination($0) }
+            .navigationDestination(for: DestinationReglages.self) { destination($0) }
         }
         .overlay(alignment: .bottom) { VueAvis(avis: $reglages.avis) }
         .animation(.default, value: reglages.avis?.id)
@@ -56,7 +57,7 @@ struct EcranPlus<Ecran: View>: View {
     // MARK: Les blocs
 
     private var compte: some View {
-        NavigationLink(value: Destination.compte) {
+        NavigationLink(value: DestinationReglages.compte) {
             HStack(spacing: 12) {
                 PastilleCompte(nom: espaces.moi?.nom ?? "")
                 VStack(alignment: .leading) {
@@ -75,7 +76,7 @@ struct EcranPlus<Ecran: View>: View {
     }
 
     private var espaceActif: some View {
-        NavigationLink(value: Destination.espaces) {
+        NavigationLink(value: DestinationReglages.espaces) {
             HStack(spacing: 12) {
                 if let choisi = espaces.choisi { PointEspace(couleur: choisi.color) }
                 VStack(alignment: .leading) {
@@ -88,7 +89,7 @@ struct EcranPlus<Ecran: View>: View {
     }
 
     @ViewBuilder
-    private func destination(_ vers: Destination) -> some View {
+    private func destination(_ vers: DestinationReglages) -> some View {
         switch vers {
         case .reglages: EcranReglages(session: session, espaces: espaces, modele: reglages)
         case .compte: EcranCompte(session: session, espaces: espaces)

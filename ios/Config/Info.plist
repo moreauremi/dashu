@@ -4,6 +4,8 @@
 <dict>
 	<key>SurvolHote</key>
 	<string>$(SURVOL_HOTE)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Survol utilise l’appareil photo seulement quand tu choisis « Prendre une photo », pour envoyer cette photo dans tes fichiers. Rien n’est enregistré dans Photos.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

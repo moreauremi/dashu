@@ -1,6 +1,7 @@
 // Le transport du mode `-essai` (Debug seulement) : sert les JSON de `Essai/`, sans serveur ni compte.
-// Règles : `Essai/index.json`. Les jours et instants des fichiers sont décalés pour que le « jour de référence »
-// devienne aujourd'hui (heure locale de Paris conservée). Les écritures répondent dans la forme de l'élément
+// Règles : `Essai/index.json`. Les jours et instants des fichiers sont décalés, heure locale de Paris conservée :
+// de jours entiers pour que le « jour de référence » devienne aujourd'hui (tâches, notes), de semaines entières
+// pour l'agenda (un cours du mercredi reste un mercredi). Les écritures répondent dans la forme de l'élément
 // et **restent en mémoire** : l'app d'essai est utilisable, jusqu'à son redémarrage.
 
 import Foundation
@@ -28,10 +29,11 @@ public actor TransportEssai: Transport {
         if chemin.hasPrefix("/api/app/v1") { chemin.removeFirst("/api/app/v1".count) }
         let query = Self.parametres(url)
         let corps = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+        let longueur = r.httpBody?.count ?? 0
 
         do {
             if etat == nil { etat = try Etat(dossier: dossier, maintenant: maintenant()) }
-            let (code, octets) = try etat!.repondre(methode, chemin, query, corps, maintenant: maintenant())
+            let (code, octets) = try etat!.repondre(methode, chemin, query, corps, longueur: longueur, maintenant: maintenant())
             return (octets, Self.reponse(url, code))
         } catch let e as ErreurEssai {
             return (Self.erreur(e.message), Self.reponse(url, e.code))
@@ -70,25 +72,36 @@ struct Etat {
     var calendrier: [Evenement]
     var evenements: [Int: EvenementPerso]
     var reglages: Reglages
-    let fixes: [String: Data] // spaces, moi, files, folders, dashboard_perso : tels quels, décalés
+    var fichiers: [Fichier]
+    var dossiers: [Dossier]
+    /// Envois ouverts : identifiant, fichier à créer, octets reçus.
+    var envois: [String: EnvoiEssai] = [:]
+    let fixes: [String: Data] // spaces, moi, dashboard_perso : tels quels, décalés
 
     private static var encodeur: JSONEncoder { JSONEncoder() }
 
     init(dossier: URL, maintenant: Date) throws {
         let index = try Self.json(dossier.appendingPathComponent("index.json")) as? [String: Any] ?? [:]
         guard let ref = (index["jour_reference"] as? String).flatMap(Jour.init) else { throw ErreurEssai(code: 500, message: "essai : index.json sans jour_reference") }
-        let decalage = ref.jours(jusqua: Paris.jour(maintenant))
+        let aujourdhui = Paris.jour(maintenant)
+        let decalage = ref.jours(jusqua: aujourdhui)
+        // La semaine de référence devient celle d'aujourd'hui.
+        let semaines = ref.lundi.jours(jusqua: aujourdhui.lundi)
 
-        func lire<T: Decodable>(_ nom: String, _ type: T.Type) throws -> T {
+        func lire<T: Decodable>(_ nom: String, _ type: T.Type, jours: Int? = nil) throws -> T {
             let brut = try Data(contentsOf: dossier.appendingPathComponent(nom))
-            let decale = try Decalage.appliquer(brut, jours: decalage)
+            let decale = try Decalage.appliquer(brut, jours: jours ?? decalage)
             return try JSONDecoder().decode(T.self, from: decale)
         }
         func brut(_ nom: String) throws -> Data {
             try Decalage.appliquer(try Data(contentsOf: dossier.appendingPathComponent(nom)), jours: decalage)
         }
 
-        taches = try lire("tasks.json", [Tache].self)
+        taches = try lire("tasks.json", [Tache].self).map { tache in
+            var tache = tache
+            tache.repeat = tache.repeat.map { Decalage.repetition($0, decalage) }
+            return tache
+        }
         resumes = try lire("notes.json", [ResumeNote].self)
         var detail: [Int: Note] = [:]
         for f in (try FileManager.default.contentsOfDirectory(atPath: dossier.path)).sorted() where f.hasPrefix("note_") && f.hasSuffix(".json") {
@@ -96,17 +109,18 @@ struct Etat {
             detail[n.id] = n
         }
         notes = detail
-        calendrier = try lire("calendar.json", [Evenement].self)
+        calendrier = try lire("calendar.json", [Evenement].self, jours: semaines)
         var evts: [Int: EvenementPerso] = [:]
         for f in (try FileManager.default.contentsOfDirectory(atPath: dossier.path)).sorted() where f.hasPrefix("event_") && f.hasSuffix(".json") {
-            let e = try lire(f, EvenementPerso.self)
+            let e = try lire(f, EvenementPerso.self, jours: semaines)
             evts[e.id] = e
         }
         evenements = evts
         reglages = try lire("settings.json", Reglages.self)
+        fichiers = try lire("files.json", [Fichier].self)
+        dossiers = try lire("folders.json", [Dossier].self)
         var f: [String: Data] = [:]
-        for (route, nom) in [("/spaces", "spaces.json"), ("/moi", "moi.json"), ("/files", "files.json"),
-                             ("/folders", "folders.json"), ("/spaces/perso/dashboard", "dashboard_perso.json")] {
+        for (route, nom) in [("/spaces", "spaces.json"), ("/moi", "moi.json"), ("/spaces/perso/dashboard", "dashboard_perso.json")] {
             f[route] = try brut(nom)
         }
         fixes = f
@@ -120,7 +134,7 @@ struct Etat {
     // MARK: Routes
 
     mutating func repondre(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: [String: Any],
-                           maintenant: Date) throws -> (Int, Data) {
+                           longueur: Int = 0, maintenant: Date) throws -> (Int, Data) {
         let seg = chemin.split(separator: "/").map(String.init)
         let aujourdhui = Paris.jour(maintenant)
         // « PATCH /tasks/# » : les numéros deviennent #, ids les garde dans l'ordre.
@@ -134,7 +148,12 @@ struct Etat {
         case "POST /app/revoquer":
             return (200, Data("{}".utf8))
 
-        case "GET /moi", "GET /spaces", "GET /files", "GET /folders":
+        // Recherche (`q`) : comme le serveur, en plus simple. Celle des fichiers est dans EssaiFichiers.
+        case "GET /notes" where query["q"] != nil:
+            let mots = Recherche.mots(query["q"] ?? "")
+            return try ok(resumes.filter { Recherche.correspond(mots, [$0.title, $0.excerpt, notes[$0.id]?.body_md ?? ""]) })
+
+        case "GET /moi", "GET /spaces":
             return (200, fixes[chemin] ?? Data("[]".utf8))
         case "GET /spaces/perso/dashboard":
             return (200, fixes[chemin] ?? Data("{}".utf8))
@@ -193,7 +212,13 @@ struct Etat {
             return try ok(taches[i])
 
         // Notes
-        case "GET /notes": return try ok(resumes)
+        case "GET /notes":
+            // Le serveur cherche dans le titre et le texte ; ici, dans le titre et l'extrait.
+            let mots = query["q"] ?? ""
+            return try ok(resumes.filter {
+                (query["space"] == nil || $0.space == query["space"])
+                    && (mots.isEmpty || "\($0.title) \($0.excerpt)".localizedStandardContains(mots))
+            })
         case "GET /notes/#":
             guard let n = ids.first, let note = notes[n] else { throw absent("note") }
             return try ok(note)
@@ -265,6 +290,7 @@ struct Etat {
             return (204, Data())
 
         default:
+            if let r = try repondreFichiers(methode, seg, query, corps, longueur: longueur, maintenant: maintenant) { return r }
             if methode == "GET" { throw absent("page") }
             throw ErreurEssai(code: 403, message: "Mode d'essai : cette action n'est pas disponible.")
         }
@@ -349,6 +375,14 @@ enum Decalage {
         if let a = v as? [Any] { return a.map { parcourir($0, jours) } }
         if let d = v as? [String: Any] { return d.mapValues { parcourir($0, jours) } }
         return v
+    }
+
+    /// « weekly:3 » suit l'échéance décalée : la tâche se répète toujours le jour où elle est due.
+    static func repetition(_ regle: String, _ jours: Int) -> String {
+        guard regle.hasPrefix("weekly:") else { return regle }
+        let decales = regle.dropFirst("weekly:".count).split(separator: ",").compactMap { Int($0) }
+            .map { (($0 - 1 + jours) % 7 + 7) % 7 + 1 }
+        return "weekly:" + decales.sorted().map(String.init).joined(separator: ",")
     }
 
     static func decaler(_ s: String, _ jours: Int) -> String {

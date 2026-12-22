@@ -14,14 +14,17 @@ struct GrilleDesHeures: View {
 
     var body: some View {
         ScrollView {
-            ZStack(alignment: .topLeading) {
-                lignes
-                blocs
-                if journee.jour == Paris.jour(Date()) { maintenant }
+            TimelineView(.everyMinute) { instant in
+                let present = Horodatage(date: instant.date)
+                let maintenant = journee.jour == present.jour ? present.heure : nil
+                ZStack(alignment: .topLeading) {
+                    lignes(maintenant)
+                    blocs
+                    if let maintenant { ligne(de: maintenant) }
+                }
+                .frame(height: 24 * heure, alignment: .top)
             }
-            .frame(height: 24 * heure, alignment: .top)
             .padding(.vertical, 12)
-            .padding(.bottom, 76)
         }
         .scrollPosition($position)
         .onAppear { position.scrollTo(y: hauteur(premiereMinute)) }
@@ -35,7 +38,8 @@ struct GrilleDesHeures: View {
 
     private func hauteur(_ minutes: Int) -> CGFloat { CGFloat(minutes) / 60 * heure }
 
-    private var lignes: some View {
+    /// L'heure qu'il est prend la place du repère qu'elle toucherait.
+    private func lignes(_ maintenant: Heure?) -> some View {
         ForEach(0..<25, id: \.self) { h in
             HStack(spacing: 8) {
                 Text(String(format: "%02d:00", h % 24))
@@ -43,6 +47,7 @@ struct GrilleDesHeures: View {
                     .monospacedDigit()
                     .foregroundStyle(Jeton.texte2)
                     .frame(width: gouttiere, alignment: .trailing)
+                    .opacity(maintenant.map { abs($0.minutes - h * 60) < 15 } == true ? 0 : 1)
                 Jeton.separateur.frame(height: 1)
             }
             .frame(height: 0)
@@ -67,22 +72,18 @@ struct GrilleDesHeures: View {
     }
 
     /// Dans l'accent, jamais en rouge. VoiceOver l'ignore : l'heure se lit déjà en haut de l'écran.
-    private var maintenant: some View {
-        TimelineView(.everyMinute) { instant in
-            let heure = Horodatage(date: instant.date).heure
-            HStack(spacing: 0) {
-                Text(heure.description)
-                    .font(.caption.weight(.semibold))
-                    .monospacedDigit()
-                    .frame(width: gouttiere, alignment: .trailing)
-                    .background(Jeton.fond)
-                Circle().frame(width: 9, height: 9).padding(.leading, 4)
-                Rectangle().frame(height: 1.5)
-            }
-            .foregroundStyle(.tint)
-            .frame(height: 0)
-            .offset(y: hauteur(heure.minutes))
+    private func ligne(de maintenant: Heure) -> some View {
+        HStack(spacing: 0) {
+            Text(maintenant.description)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .frame(width: gouttiere, alignment: .trailing)
+            Circle().frame(width: 9, height: 9).padding(.leading, 4)
+            Rectangle().frame(height: 1.5)
         }
+        .foregroundStyle(.tint)
+        .frame(height: 0)
+        .offset(y: hauteur(maintenant.minutes))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

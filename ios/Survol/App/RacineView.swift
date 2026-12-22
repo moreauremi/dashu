@@ -26,7 +26,8 @@ struct RacineView: View {
                 }
             }
         }
-        .tabBarMinimizeBehavior(.onScrollDown)
+        // L'agenda garde sa rangée « Aujourd'hui, + » : la barre n'y bouge pas (DESIGN.md § 2.1).
+        .tabBarMinimizeBehavior(barre.selection == .agenda ? .never : .onScrollDown)
         .preferredColorScheme(reglages.apparence.schema)
         .task(id: session.reveils) {
             async let lesEspaces: Void = espaces.charger()
@@ -55,11 +56,13 @@ struct RacineView: View {
             EcranTaches(session: session, espaces: espaces)
         case .agenda:
             EcranAgenda(session: session, espaces: espaces)
-        case .plus:
-            EcranPlus(session: session, espaces: espaces)
         case .notes:
             EcranNotes(session: session, espaces: espaces)
-        case .accueil, .fichiers:
+        case .accueil:
+            EcranAccueil(session: session, espaces: espaces)
+        case .fichiers:
+            EcranFichiers(session: session, espaces: espaces)
+        case .plus:
             EcranProvisoire(titre: onglet.titre, symbole: onglet.symbole)
         }
     }

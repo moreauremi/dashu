@@ -17,6 +17,7 @@ struct PontTests {
             MessagePont(["type": "pairs", "liste": [["nom": "Inès", "initiales": "IN", "couleur": "teal"], ["nom": 3]]])
                 == .pairs([.init(nom: "Inès", initiales: "IN", couleur: "teal")])
         )
+        #expect(MessagePont(["type": "confirme", "titre": "T", "md": "x"]) == .confirme(titre: "T", md: "x"))
         #expect(MessagePont(["type": "brouillon", "titre": "T", "md": "x", "revision": 4]) == .brouillon(titre: "T", md: "x", revision: 4))
     }
 
@@ -37,6 +38,15 @@ struct PontTests {
         "dev.survol.app:/retour?code=x", "itms-apps://x",
     ])
     func liensRefuses(_ adresse: String) throws {
+        #expect(LienNote(try #require(URL(string: adresse)), serveur: Self.serveur) == nil)
+    }
+
+    /// Un lien d'autorisation glissé dans une note, même écrit autrement.
+    @Test(arguments: [
+        "/app/connexion?defi=x", "https://app.survol.dev/app/notes/1", "http://app.survol.dev/app/connexion",
+        "https://APP.survol.dev/oauth/authorize", "/%61pp/connexion", "//app.survol.dev/oauth/authorize",
+    ])
+    func liensDAutorisationRefuses(_ adresse: String) throws {
         #expect(LienNote(try #require(URL(string: adresse)), serveur: Self.serveur) == nil)
     }
 
@@ -74,11 +84,121 @@ struct BlocsMarkdownTests {
         ])
     }
 
+    @Test func tableauPiege() throws {
+        let colonnes = 3000
+        let markdown = String(repeating: "| a ", count: colonnes) + "|\n" + String(repeating: "|---", count: colonnes) + "|\n"
+        guard case .ligne(let cellules, _) = try #require(BlocNote.lire(markdown).first).genre else {
+            Issue.record("pas un tableau")
+            return
+        }
+        #expect(cellules.count == BlocNote.colonnesMax)
+    }
+
     /// Exigence 12 : ni HTML, ni image distante.
     @Test func texteHostile() {
         let blocs = lire("<script>alert(1)</script>\n\navant <b onclick=x>gras</b>\n\n![suivi](https://pirate.example/p.png)")
         #expect(!blocs.contains { $0.1.contains("<") || $0.1.contains("alert") })
         #expect(blocs.map(\.0).contains(.image("suivi")))
+    }
+}
+
+/// Écrit hors connexion, app tuée, note rouverte avant que le brouillon soit parti.
+@MainActor
+struct BrouillonALaReouvertureTests {
+    private struct SansReseau: Transport {
+        func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
+    }
+
+    private let dossier = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private var brouillons: Brouillons { Brouillons(dossier: dossier.appending(path: "brouillons")) }
+    /// Ce que la première vie de l'app a laissé (`note_1.json` est à la révision 4).
+    private let ecrit = Brouillon(compte: 1, note: 1, espace: "ecole", titre: "Cours", md: "écrit dans le tunnel", revision: 4)
+
+    /// L'app relancée : rien en mémoire, seulement les fichiers.
+    private func rouvrir(_ transport: any Transport) async -> ModeleNote { await rouvrirAvecSession(transport).note }
+
+    private func rouvrirAvecSession(_ transport: any Transport) async -> (note: ModeleNote, session: Session) {
+        let session = Session(
+            serveur: URL(string: "https://essai.invalid")!, transport: transport,
+            coffre: CoffreMemoire(renouvellement: "essai"), cache: Cache(dossier: dossier.appending(path: "cache"))
+        )
+        let espaces = EspaceActif(session: session)
+        await espaces.charger()
+        let note = ModeleNote(
+            id: 1, titre: "Cours", espace: "ecole", epinglee: false, session: session, espaces: espaces, brouillons: brouillons
+        ) { _ in }
+        return (note, session)
+    }
+
+    @Test func laPageQuiSOuvreNEffaceRien() async throws {
+        try brouillons.garder(ecrit)
+        let note = await rouvrir(SansReseau())
+        note.editeur.recevoir(.pret(version: 1, schema: 1))
+        note.editeur.recevoir(.etat(.enregistre, fige: false))
+        #expect(brouillons.lire(note: 1) == ecrit)
+        // Un autre texte est enregistré : ce n'est pas celui-là.
+        note.editeur.recevoir(.confirme(titre: "Cours", md: "autre chose"))
+        #expect(brouillons.lire(note: 1) == ecrit)
+        note.editeur.recevoir(.confirme(titre: "Cours", md: ecrit.md))
+        #expect(brouillons.lire(note: 1) == nil)
+    }
+
+    /// La confirmation arrive après une frappe de plus : le brouillon garde la version la plus récente.
+    @Test func uneConfirmationEnRetardNEffacePasLaSuite() async throws {
+        let note = await rouvrir(TransportEssai())
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un", revision: 4))
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un deux", revision: 4))
+        note.editeur.recevoir(.confirme(titre: "Cours", md: "un"))
+        #expect(brouillons.lire(note: 1)?.md == "un deux")
+        note.editeur.recevoir(.confirme(titre: "Cours", md: "un deux"))
+        #expect(brouillons.lire(note: 1) == nil)
+    }
+
+    @Test func unMessageEnVolNeRecreeRienApresLaDeconnexion() async {
+        let (note, session) = await rouvrirAvecSession(TransportEssai())
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un", revision: 4))
+        #expect(brouillons.lire(note: 1) != nil)
+        await session.seDeconnecter()
+        brouillons.effacerTout()
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un deux", revision: 4))
+        #expect(brouillons.tous.isEmpty)
+    }
+
+    /// `/moi` n'a pas répondu : pas d'écriture, et un texte qui ne peut pas être gardé se dit.
+    @Test func sansCompteConnuRienNEstPromis() async {
+        let note = await rouvrir(SansReseau())
+        #expect(!note.peutModifier)
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un", revision: 4))
+        #expect(brouillons.tous.isEmpty)
+        guard case .message = note.annonce else {
+            Issue.record("l'échec n'est pas dit")
+            return
+        }
+    }
+
+    @Test func sansReseauLAncienTexteEstMisDeCote() async throws {
+        try brouillons.garder(ecrit)
+        let note = await rouvrir(SansReseau())
+        await note.charger()
+        try brouillons.garder(Brouillon(compte: 1, note: 1, espace: "ecole", titre: "Cours", md: "nouveau", revision: 5))
+        #expect(Set(brouillons.tous.map(\.brouillon.md)) == ["écrit dans le tunnel", "nouveau"])
+    }
+
+    @Test func avecLeReseauLeTexteEstDansLaNote() async throws {
+        let transport = TransportEssai()
+        var moi: Moi?
+        let client = ClientAPI(
+            base: URL(string: "https://essai.invalid")!, transport: transport,
+            coffre: CoffreMemoire(renouvellement: "essai"), cache: Cache(dossier: dossier.appending(path: "autre"))
+        )
+        let flux: AsyncThrowingStream<Lu<Moi>, Error> = client.lire("/moi", [:])
+        for try await lu in flux { moi = lu.valeur }
+        let compte = try #require(moi?.id)
+        try brouillons.garder(Brouillon(compte: compte, note: 1, espace: "ecole", titre: "Cours", md: ecrit.md, revision: 4))
+        let note = await rouvrir(transport)
+        await note.charger()
+        #expect(note.note?.body_md == ecrit.md)
+        #expect(brouillons.tous.isEmpty)
     }
 }
 
@@ -108,6 +228,14 @@ struct BrouillonsTests {
         #expect(brouillons.tous.isEmpty)
     }
 
+    @Test func misDeCoteIlNEstPasEcrase() throws {
+        try brouillons.garder(brouillon(1, revision: 4))
+        try brouillons.mettreDeCote(note: 1)
+        #expect(brouillons.lire(note: 1) == nil)
+        try brouillons.garder(brouillon(1, revision: 6))
+        #expect(brouillons.tous.map { $0.brouillon.revision ?? 0 }.sorted() == [0, 6])
+    }
+
     @Test func laBonneRevisionRemplace() async throws {
         try brouillons.garder(brouillon(1, revision: 4)) // note_1.json : revision 4
         let copies = try await brouillons.envoyer(client: client(), compte: 1)
@@ -128,8 +256,44 @@ struct BrouillonsTests {
         #expect(brouillons.tous.count == 2)
     }
 
+    @Test func lEssaiASonPropreDossier() {
+        #expect(Brouillons.pour(essai: true).dossier != Brouillons.pour(essai: false).dossier)
+    }
+
     @Test func titreDeCopieBorne() {
         #expect(Brouillons.titreDeCopie(String(repeating: "a", count: 300)).count == 200)
         #expect(Brouillons.titreDeCopie("") == "Sans titre (copie de l’iPhone)")
+    }
+}
+
+@Suite(.serialized)
+struct PartageTests {
+    @Test func lExportSEfface() throws {
+        let fichier = try Partage.ecrire(titre: "../../Library/cours : VLAN", md: "texte")
+        #expect(fichier.pathComponents.dropLast() == Partage.dossier.pathComponents[...])
+        #expect(try String(contentsOf: fichier, encoding: .utf8) == "texte")
+        Partage.effacer()
+        #expect(!FileManager.default.fileExists(atPath: Partage.dossier.path(percentEncoded: false)))
+    }
+
+    @Test func unTitreVideDonneUnNom() throws {
+        #expect(try Partage.ecrire(titre: " .. ", md: "").lastPathComponent == "Note.md")
+        Partage.effacer()
+    }
+}
+
+struct ApercuTests {
+    private func apercu(_ titre: String, _ extrait: String) throws -> String {
+        let brut = try JSONSerialization.data(withJSONObject: [
+            "id": 1, "title": titre, "space": "ecole", "pinned": false, "tags": [String](), "excerpt": extrait,
+            "updated_at": "2027-01-13T08:12:30+01:00",
+        ])
+        return try JSONDecoder().decode(ResumeNote.self, from: brut).apercu
+    }
+
+    @Test func sansTitreRepeteNiMarques() throws {
+        #expect(try apercu("Cours VLAN", "Cours VLAN Un **VLAN** sépare des *machines*") == "Un VLAN sépare des machines")
+        #expect(try apercu("", "Penser à Rayan") == "Penser à Rayan")
+        #expect(try apercu("Seul", "Seul") == "")
     }
 }

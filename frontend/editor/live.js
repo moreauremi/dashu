@@ -461,7 +461,7 @@ export function startLive(hooks) {
     clearTimeout(timers.answer);
     if (!view) return;
     const current = message.version === getVersion(view.state) && !sendableSteps(view.state);
-    savedMd = current ? hooks.toMarkdown(view.state.doc) : null;
+    savedMd = direct && current ? hooks.toMarkdown(view.state.doc) : null;
     // Le titre enregistré peut être celui d'un autre, d'avant le nôtre : on enregistrera encore.
     const sameTitle = message.title === undefined || message.title === title.value.trim();
     if (current && !titlePending && sameTitle) dirty = false;

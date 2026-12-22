@@ -23,6 +23,9 @@ struct BlocNote: Identifiable, Equatable, Sendable {
     var genre: Genre
     var texte: AttributedString
 
+    /// Au-delà, les cellules d'une ligne ne se lisent pas sur un téléphone, et un tableau piégé figerait l'ouverture.
+    static let colonnesMax = 20
+
     static func lire(_ markdown: String) -> [BlocNote] {
         let options = AttributedString.MarkdownParsingOptions(
             allowsExtendedAttributes: false,
@@ -64,7 +67,8 @@ struct BlocNote: Identifiable, Equatable, Sendable {
                     ligne = rang.identity
                     ajouter(.ligne([], entete: rang.kind == .tableHeaderRow))
                 }
-                if let dernier = blocs.indices.last, case .ligne(let cellules, let entete) = blocs[dernier].genre {
+                if let dernier = blocs.indices.last, case .ligne(let cellules, let entete) = blocs[dernier].genre,
+                   cellules.count < colonnesMax {
                     blocs[dernier].genre = .ligne(cellules + [texte], entete: entete)
                 }
                 continue

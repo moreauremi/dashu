@@ -5,6 +5,8 @@ struct SurvolApp: App {
     var body: some Scene {
         WindowGroup {
             Porte()
+                // Les interrupteurs aussi : sinon le système les met en vert.
+                .tint(.accentColor)
                 .ecranNeutreHorsActif()
         }
     }

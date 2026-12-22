@@ -37,6 +37,8 @@ struct VueJour: View {
             ))
             .accessibilityIdentifier("ecran-agenda")
         }
+        // L'en-tête et la frise ne font qu'un : pas de voile du système entre les deux.
+        .scrollEdgeEffectHidden(true, for: .top)
         .background(Jeton.fond)
     }
 }
@@ -176,8 +178,9 @@ private struct PageDuJour: View {
             .accessibilityLabel(evenement.lecture(espaces))
             .accessibilityAddTraits(.isButton)
         }
+        .listStyle(.insetGrouped)
+        .contentMargins(.horizontal, 16, for: .scrollContent)
         .scrollContentBackground(.hidden)
-        .contentMargins(.bottom, 88, for: .scrollContent)
         .overlay {
             if journee.journeeEntiere.isEmpty, journee.horaires.isEmpty {
                 if modele.chargement(du: jour) == .pret {

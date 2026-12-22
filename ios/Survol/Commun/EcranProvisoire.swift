@@ -14,6 +14,7 @@ struct EcranProvisoire: View {
     var body: some View {
         NavigationStack {
             ContentUnavailableView(titre, systemImage: symbole)
+                .background(Jeton.fond)
                 .navigationTitle(titre)
                 .accessibilityIdentifier(identifiant)
         }

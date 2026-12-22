@@ -40,8 +40,6 @@ struct VueMois: View {
                 set: { if let rang = $0 { modele.mois = repere.decale(mois: rang) } }
             ))
         }
-        // La rangée « Aujourd'hui » flotte sous la grille.
-        .padding(.bottom, 72)
         .background(Jeton.fond)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
@@ -83,27 +81,30 @@ private struct CaseDuMois: View {
     let espaces: EspaceActif
     let ouvrir: () -> Void
 
-    private static let barres = 3
+    @Environment(\.dynamicTypeSize) private var taille
+
+    /// Moins de barres quand le numéro grandit : six semaines tiennent toujours dans l'écran.
+    private var barres: Int { taille.isAccessibilitySize ? 1 : taille > .xLarge ? 2 : 3 }
 
     var body: some View {
         Button(action: ouvrir) {
             VStack(spacing: 3) {
                 NumeroDuJour(jour: jour, choisi: choisi, attenue: !duMois)
-                ForEach(Array(evenements.prefix(Self.barres).enumerated()), id: \.offset) { _, evenement in
+                ForEach(Array(evenements.prefix(barres).enumerated()), id: \.offset) { _, evenement in
                     Capsule()
                         .fill(CouleurEspace(cle: espaces.espace(evenement.space)?.color ?? ""))
                         .frame(height: 4)
+                        .padding(.horizontal, 5)
                 }
-                if evenements.count > Self.barres {
-                    Text("+\(evenements.count - Self.barres)")
+                if evenements.count > barres {
+                    Text("+\(evenements.count - barres)")
                         .font(.caption2)
                         .foregroundStyle(Jeton.texte2)
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 5)
             .padding(.top, 4)
-            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity, alignment: .top)
             .overlay(alignment: .top) { Jeton.separateur.frame(height: 1) }
             .contentShape(.rect)
         }
@@ -137,7 +138,11 @@ struct NumeroDuJour: View {
             .font(.body.weight(cestAujourdhui || choisi ? .semibold : .regular))
             .monospacedDigit()
             .foregroundStyle(couleur(cestAujourdhui))
-            .frame(width: disque, height: disque)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            // Jamais plus large que sa colonne : un septième de l'écran.
+            .frame(maxWidth: disque)
+            .frame(height: disque)
             .background {
                 if choisi { Circle().fill(cestAujourdhui ? AnyShapeStyle(.tint) : AnyShapeStyle(Jeton.texte)) }
             }

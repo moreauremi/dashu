@@ -113,6 +113,38 @@ public enum Agenda {
             .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
         guard let e = candidats.first else { return nil }
         if e.start.instant <= t { return ProchainCours(evenement: e, etat: .enCours) }
-        return ProchainCours(evenement: e, etat: .dans(minutes: (e.start.instant - t + 59) / 60))
+        return ProchainCours(evenement: e, etat: .dans(minutes: minutes(de: maintenant, a: e.start)))
+    }
+
+    /// Minutes qui restent avant `fin`, arrondies à la minute supérieure ; 0 si c'est passé.
+    public static func minutes(de maintenant: Date, a fin: Horodatage) -> Int {
+        max(0, (fin.instant - Int(maintenant.timeIntervalSince1970.rounded(.down)) + 59) / 60)
+    }
+
+    public enum JourneeDeCours: Sendable, Equatable { case sansCours, aVenir, finie }
+
+    /// Ce que l'Accueil dit des cours à un instant.
+    public struct PointCours: Sendable {
+        /// Plusieurs si des cours se chevauchent.
+        public let enCours: [Evenement]
+        /// Le premier qui n'a pas commencé, aujourd'hui ou un autre jour.
+        public let suivant: Evenement?
+        public let journee: JourneeDeCours
+    }
+
+    /// Les cours d'un flux seulement, comme `prochainCours`.
+    public static func pointCours(parmi evenements: [Evenement], maintenant: Date) -> PointCours {
+        let t = Int(maintenant.timeIntervalSince1970.rounded(.down))
+        let jour = Paris.jour(maintenant)
+        let cours = evenements
+            .filter { !$0.all_day && $0.event == nil }
+            .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        let duJour = cours.filter { $0.couvre(jour) }
+        let resteUnCours = duJour.contains(where: { $0.end.instant > t })
+        return PointCours(
+            enCours: cours.filter { $0.start.instant <= t && $0.end.instant > t },
+            suivant: cours.first(where: { $0.start.instant > t }),
+            journee: duJour.isEmpty ? .sansCours : (resteUnCours ? .aVenir : .finie)
+        )
     }
 }

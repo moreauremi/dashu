@@ -14,13 +14,20 @@ private struct EcranNeutreHorsActif: ViewModifier {
     func body(content: Content) -> some View {
         content.overlay {
             if phase != .active {
-                ZStack {
-                    Jeton.fond.ignoresSafeArea()
-                    Text("Survol")
-                        .font(.largeTitle.weight(.semibold))
-                        .foregroundStyle(Jeton.texte)
-                }
+                EcranNeutre()
             }
+        }
+    }
+}
+
+/// Le nom de l'app, et rien d'autre.
+struct EcranNeutre: View {
+    var body: some View {
+        ZStack {
+            Jeton.fond.ignoresSafeArea()
+            Text("Survol")
+                .font(.largeTitle.weight(.semibold))
+                .foregroundStyle(Jeton.texte)
         }
     }
 }

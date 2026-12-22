@@ -49,9 +49,11 @@ private struct FeuilleEspaces: View {
                     fermer()
                 } label: {
                     HStack(spacing: 12) {
-                        PointEspace(couleur: espace.color)
+                        PastilleEspace(espace: espace)
                         VStack(alignment: .leading) {
-                            Text(espace.name).foregroundStyle(Jeton.texte)
+                            Text(espace.name)
+                                .fontWeight(espace.slug == espaces.slug ? .semibold : .regular)
+                                .foregroundStyle(Jeton.texte)
                             if espace.slug == EspaceActif.ensemble {
                                 Text("Tous tes espaces réunis")
                                     .font(.footnote)
@@ -66,12 +68,14 @@ private struct FeuilleEspaces: View {
                         }
                     }
                 }
+                .listRowBackground(Jeton.carteFeuille)
                 .accessibilityAddTraits(espace.slug == espaces.slug ? .isSelected : [])
             }
+            .fondDeFeuille()
             .navigationTitle("Espaces")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { fermer() } }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { fermer() }.tint(Jeton.texte) }
             }
         }
         .presentationDetents([.medium, .large])

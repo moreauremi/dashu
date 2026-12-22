@@ -43,11 +43,12 @@ import FoundationNetworking
 
     @Test func lesDatesSontDecaleesPourQueLeJourDeReferenceSoitAujourdhui() async throws {
         let ref = Horodatage("2027-01-13T09:41:00+01:00")!.date
-        // Les fichiers parlent du 13 janvier 2027 ; ici « aujourd'hui » est le 22 décembre 2026, soit 22 jours plus tôt.
+        // Les fichiers parlent du mercredi 13 janvier 2027 ; ici « aujourd'hui » est le mardi 22 décembre 2026,
+        // soit 22 jours plus tôt, et 3 semaines plus tôt pour l'agenda.
         let aujourdhui = Horodatage("2026-12-22T09:41:00+01:00")!.date
         let a = api(TransportEssai(maintenant: { aujourdhui }), maintenant: aujourdhui)
         let evenement = try await lire(a, "/events/1", [:], EvenementPerso.self)
-        #expect(evenement.start.description == "2026-12-22T18:15:00+01:00", "même heure locale, jour décalé")
+        #expect(evenement.start.description == "2026-12-23T18:15:00+01:00", "même heure locale, même jour de la semaine")
         let sansDecalage = try await lire(api(TransportEssai(maintenant: { ref })), "/events/1", [:], EvenementPerso.self)
         #expect(sansDecalage.start.description == "2027-01-13T18:15:00+01:00", "le jour de référence : rien ne bouge")
         // Les échéances aussi, en AAAA-MM-JJ.
@@ -60,11 +61,32 @@ import FoundationNetworking
         })
     }
 
+    @Test(arguments: ["2026-12-21", "2026-12-22", "2026-12-27", "2027-07-14"])
+    func lAgendaGardeSesJoursEtLesTachesLeurRetard(jour: String) async throws {
+        let ref = Horodatage("2027-01-13T09:41:00+01:00")!.date
+        let aujourdhui = Paris.debut(Jour(jour)!, heure: Heure("09:41")!)
+        let avant = api(TransportEssai(maintenant: { ref })), apres = api(TransportEssai(maintenant: { aujourdhui }), maintenant: aujourdhui)
+        // Toute la semaine de référence se retrouve dans la semaine en cours, cours pour cours.
+        func semaine(_ a: ClientAPI, _ j: Jour) async throws -> [String] {
+            let de = j.lundi, a7 = de.ajouter(jours: 6)
+            return try await lire(a, "/calendar", ["from": de.description, "to": a7.description], [Evenement].self)
+                .map { "\($0.start.jour.jourDeSemaine) \($0.start.heure) \($0.title)" }
+        }
+        let attendue = try await semaine(avant, Jour("2027-01-13")!)
+        #expect(!attendue.isEmpty)
+        #expect(try await semaine(apres, Jour(jour)!) == attendue)
+        // Une tâche due aujourd'hui, ou en retard, le reste ; une répétition tombe le jour de l'échéance.
+        let t0 = try await lire(avant, "/tasks", ["status": "all"], [Tache].self)
+        let t1 = try await lire(apres, "/tasks", ["status": "all"], [Tache].self)
+        #expect(t0.map { $0.due_date.map { Jour("2027-01-13")!.jours(jusqua: $0) } } == t1.map { $0.due_date.map { Jour(jour)!.jours(jusqua: $0) } })
+        for t in t1 where t.repeat?.hasPrefix("weekly:") == true { #expect(t.repeat == "weekly:\(t.due_date!.jourDeSemaine)") }
+    }
+
     @Test func heureLocaleGardeeAcrossUnChangementDHeure() async throws {
-        // Du 13 janvier au 13 juillet, Paris passe de +01:00 à +02:00 : « 18:15 » reste « 18:15 ».
+        // Du 13 janvier au 14 juillet (deux mercredis), Paris passe de +01:00 à +02:00 : « 18:15 » reste « 18:15 ».
         let juillet = Horodatage("2027-07-13T09:41:00+02:00")!.date
         let a = api(TransportEssai(maintenant: { juillet }), maintenant: juillet)
-        #expect(try await lire(a, "/events/1", [:], EvenementPerso.self).start.description == "2027-07-13T18:15:00+02:00")
+        #expect(try await lire(a, "/events/1", [:], EvenementPerso.self).start.description == "2027-07-14T18:15:00+02:00")
     }
 
     @Test func leCalendrierFiltreFromEtTo() async throws {
@@ -144,10 +166,20 @@ import FoundationNetworking
         await a.deconnecter()
     }
 
+    @Test func laRechercheFiltre() async throws {
+        let a = api(TransportEssai(maintenant: { maintenant }))
+        let notes = try await lire(a, "/notes", ["q": "powershell"], [ResumeNote].self)
+        #expect(notes.contains { $0.title == "Mémo PowerShell" } && notes.count < 9)
+        #expect(try await lire(a, "/files", ["q": "schema"], [Fichier].self).map(\.name) == ["Schéma du labo réseau.png"])
+    }
+
     @Test func decalageDuTexte() {
         #expect(Decalage.decaler("2027-01-13", -22) == "2026-12-22")
         #expect(Decalage.decaler("2027-01-13T09:00:00+01:00", 182) == "2027-07-14T09:00:00+02:00")
         #expect(Decalage.decaler("Dentiste", 5) == "Dentiste")
+        #expect(Decalage.repetition("weekly:3", -22) == "weekly:2")
+        #expect(Decalage.repetition("weekly:1,7", 1) == "weekly:1,2")
+        #expect(Decalage.repetition("monthly:15", 1) == "monthly:15")
         #expect(Decalage.decaler("2027-01-13 midi", 5) == "2027-01-13 midi")
     }
 }
