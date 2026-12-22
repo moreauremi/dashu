@@ -7,8 +7,8 @@ import FoundationNetworking
 
 /// Le vrai mode d'essai, derrière un réseau qui tombe quand on veut.
 private final class ReseauCapricieux: Transport, @unchecked Sendable {
-    /// `bute` : 500, seulement pour la création de cette tâche.
-    enum Panne { case aucune, coupe, reponsePerdue, statut(Int), bute(String) }
+    /// `bute` : 500, seulement pour la création de cette tâche. `modificationsEnPanne` : 500 à chaque `PATCH`.
+    enum Panne { case aucune, coupe, reponsePerdue, statut(Int), bute(String), modificationsEnPanne }
 
     private let interne: TransportEssai
     private let verrou = NSLock()
@@ -33,7 +33,9 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         case .statut(let code): return (Data(#"{"error":"title trop long"}"#.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
         case .bute(let titre) where creation && String(decoding: r.httpBody ?? Data(), as: UTF8.self).contains(titre):
             return (Data("{}".utf8), HTTPURLResponse(url: r.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
-        case .aucune, .reponsePerdue, .bute: break
+        case .modificationsEnPanne where r.httpMethod == "PATCH":
+            return (Data("{}".utf8), HTTPURLResponse(url: r.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!)
+        case .aucune, .reponsePerdue, .bute, .modificationsEnPanne: break
         }
         let reponse = try await interne.envoyer(r)
         guard creation else { return reponse }
@@ -194,6 +196,22 @@ private final class ReseauCapricieux: Transport, @unchecked Sendable {
         await ajouts.envoyer(client)
         #expect(try await surLeServeur("Relire le cours").count == 1)
         #expect(ajouts.entrees.map(\.tache.title) == ["Acheter du pain"], "elle attend toujours, et repartira")
+    }
+
+    /// Créée, mais « sans échéance » ne passe jamais : elle attend son tour derrière les nouvelles.
+    @Test func uneMiseAJourToujoursEnEchecNeBloquePasLesNouvelles() async throws {
+        let ajouts = ouvrir(cles: true)
+        reseau.panne = .modificationsEnPanne
+        try ajouts.ajouter(pain(nil))
+        await ajouts.envoyer(client)
+        #expect(ajouts.numerosCrees.count == 1)
+        try ajouts.ajouter(NouvelleTache(title: "Relire le cours", space: "perso", due_date: Jour("2027-01-14")))
+        await ajouts.envoyer(client)
+        #expect(try await surLeServeur("Relire le cours").count == 1)
+        #expect(ajouts.entrees.map(\.tache.title) == ["Acheter du pain"])
+        reseau.panne = .aucune
+        #expect(await ajouts.envoyer(client) == nil)
+        #expect(ajouts.vide)
     }
 
     /// Le serveur est revenu à une version sans clés : il créerait un doublon. Un essai coupé entre les deux n'y change rien.

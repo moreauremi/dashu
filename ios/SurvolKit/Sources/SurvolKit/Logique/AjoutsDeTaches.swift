@@ -182,8 +182,8 @@ public final class AjoutsDeTaches {
         var erreur: ErreurSurvol?
         while compte == self.compte {
             let pretes = entrees.filter { !vues.contains($0.tache.id) && !bloquee($0) }
-            // Celles à l'issue incertaine en dernier : si le serveur bute sur l'une d'elles, les autres partent quand même.
-            guard let e = pretes.first(where: { $0.etat != .partie }) ?? pretes.first else { break }
+            // Les nouvelles d'abord : si le serveur bute sur une tâche déjà partie ou déjà créée, elles partent quand même.
+            guard let e = pretes.first(where: { $0.etat == .attente }) ?? pretes.first else { break }
             let id = e.tache.id
             vues.insert(id)
             enRoute = id
