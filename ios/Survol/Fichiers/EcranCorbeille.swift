@@ -203,7 +203,7 @@ struct EcranCorbeille: View {
             ContentUnavailableView(
                 "La corbeille est vide",
                 systemImage: "trash",
-                description: Text("Les notes, les fichiers et les dossiers supprimés restent ici avant de s’effacer.")
+                description: Text("Les notes, les fichiers et les dossiers supprimés restent ici avant de s’effacer.").foregroundStyle(Jeton.texte2)
             )
         }
     }

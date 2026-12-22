@@ -250,7 +250,7 @@ private struct MotDeConfidentialite: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Visibles de toi seul, jamais lues par une IA.")
+            Text("Visibles de toi seul, jamais lues par une IA.").foregroundStyle(Jeton.texte2)
             Link("Confidentialité", destination: PagesDuSite.url("/confidentialite", serveur: session.serveur))
                 .frame(minHeight: 44)
                 .contentShape(.rect)

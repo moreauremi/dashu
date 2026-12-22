@@ -21,7 +21,7 @@ struct EcranReglages: View {
             Section {
                 NavigationLink(value: DestinationReglages.espaces) {
                     LabeledContent {
-                        if let choisi = espaces.choisi { Text(choisi.name) }
+                        if let choisi = espaces.choisi { Text(choisi.name).foregroundStyle(Jeton.texte2) }
                     } label: {
                         Label("Espaces", systemImage: "square.stack").foregroundStyle(Jeton.texte)
                     }

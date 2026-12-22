@@ -102,7 +102,9 @@ struct FicheCandidature: View {
     @ViewBuilder
     private func date(_ titre: String, _ jour: Jour?, _ heure: Heure? = nil) -> some View {
         if let jour {
-            LabeledContent(titre, value: jour.relatif(a: Paris.jour(Date())) + (heure.map { " à \($0)" } ?? ""))
+            LabeledContent(titre) {
+                Text(jour.relatif(a: Paris.jour(Date())) + (heure.map { " à \($0)" } ?? "")).foregroundStyle(Jeton.texte2)
+            }
         }
     }
 

@@ -35,7 +35,7 @@ struct FicheEvenement: View {
                             Label { Text(espace.name) } icon: { PointEspace(couleur: espace.color) }
                         }
                     } footer: {
-                        if evenement.event == nil { Text("Cet événement vient d’un agenda importé : il se modifie là-bas.") }
+                        if evenement.event == nil { Text("Cet événement vient d’un agenda importé : il se modifie là-bas.").foregroundStyle(Jeton.texte2) }
                     }
                     if let noter {
                         Section { Button("Prendre une note", systemImage: "note.text.badge.plus", action: noter) }
