@@ -34,6 +34,25 @@ final class NotesUITests: XCTestCase {
         garder("\(theme)-Note-Vide", fond: false)
     }
 
+    /// Sans réseau, la note écrite reste dans la liste, et se rouvre avec son texte.
+    func testUneNoteSansReseau() {
+        let app = XCUIApplication.essai(["-essai-hors-ligne"])
+        app.ouvrir("Notes", "ecran-notes")
+        XCTAssertTrue(app.buttons["Nouvelle note"].firstMatch.waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 11)
+        app.buttons["Nouvelle note"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "le clavier n'est pas prêt")
+        app.typeText("Note du train\nÉcrite sans réseau")
+        app.buttons["OK"].tap()
+        let gardee = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Note du train'")).firstMatch
+        if !gardee.waitForExistence(timeout: 5) { app.boutonDuHaut().tap() }
+        XCTAssertTrue(gardee.waitForExistence(timeout: 5), "la note n'est pas dans la liste")
+        garder("\(theme)-Note-Gardée", fond: false)
+        gardee.tap()
+        let texte = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS 'Écrite sans réseau'")).firstMatch
+        XCTAssertTrue(texte.waitForExistence(timeout: 5), "la note se rouvre sans son texte")
+    }
+
     func testMenuEtRecherche() {
         let app = notes()
         lire(app, "Cours réseau")

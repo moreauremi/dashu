@@ -103,7 +103,9 @@ struct EcranTaches: View {
     @ViewBuilder
     private func enTete(_ groupe: ModeleTaches.Groupe) -> some View {
         if groupe.section == .enRetard, !espaces.lectureSeule {
-            HStack(alignment: .firstTextBaseline) {
+            // En très grand texte, l'un sous l'autre : côte à côte, le titre se couperait au milieu d'un mot.
+            let pile = tailleDuTexte.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            pile {
                 EnTete(titre: groupe.section.titre)
                 Button("Tout à demain") { modele.reporter(groupe.taches, au: aujourdhui.ajouter(jours: 1)) }
                     .font(.subheadline.weight(.semibold))

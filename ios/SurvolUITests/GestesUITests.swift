@@ -68,6 +68,38 @@ final class GestesUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars.staticTexts[voulu].waitForExistence(timeout: 5), "le \(voulu) ne s'ouvre pas")
     }
 
+    /// Toucher une heure libre ouvre le formulaire à cette heure ; annuler revient au même jour.
+    func testToucherUneHeureLibre() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        Thread.sleep(forTimeInterval: 1)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.6)).tap()
+        XCTAssertTrue(app.navigationBars["Nouvel événement"].waitForExistence(timeout: 5), "le formulaire ne s'ouvre pas")
+        garder("\(theme)-Heure-Touchée", fond: false)
+        app.boutonDuHaut("Nouvel événement").tap()
+        XCTAssertTrue(app.navigationBars["Nouvel événement"].waitForNonExistence(timeout: 5))
+        garder("\(theme)-Heure-Annulée", fond: false)
+    }
+
+    /// Depuis la fiche d'un cours : la page s'ouvre avec son titre et le clavier, puis on retrouve l'agenda.
+    func testPrendreUneNoteDepuisUnCours() {
+        let app = XCUIApplication.essai()
+        app.ouvrir("Agenda", "ecran-agenda")
+        let cours = app.buttons.matching(NSPredicate(format: "label MATCHES '.*[0-9]{2}:[0-9]{2}.*'")).firstMatch
+        XCTAssertTrue(cours.waitForExistence(timeout: 5))
+        cours.tap()
+        XCTAssertTrue(app.buttons["Prendre une note"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Prendre une note"].firstMatch.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "le clavier n'est pas prêt")
+        garder("\(theme)-Note-De-Cours-Avant", fond: false)
+        app.typeText("Premier point")
+        Thread.sleep(forTimeInterval: 1)
+        garder("\(theme)-Note-De-Cours", fond: false)
+        app.boutonDuHaut().tap()
+        XCTAssertTrue(cours.waitForExistence(timeout: 5), "l'agenda n'est pas revenu")
+        garder("\(theme)-Agenda-Revenu", fond: false)
+    }
+
     private func taches() -> XCUIApplication {
         let app = XCUIApplication.essai()
         app.ouvrir("Tâches", "ecran-taches")

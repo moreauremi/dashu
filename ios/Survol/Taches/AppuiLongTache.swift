@@ -33,30 +33,36 @@ struct ApercuTache: View {
 
     /// Au-delà, l'aperçu ne tiendrait plus à côté du menu.
     private static let sousTachesMontrees = 6
+    @Environment(\.dynamicTypeSize) private var taille
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             LigneTache(tache: tache, espace: espace, aujourdhui: aujourdhui, cocher: nil)
-            Group {
-                if !tache.note.isEmpty { Text(tache.note).foregroundStyle(Jeton.texte2).lineLimit(5) }
-                ForEach(tache.items.prefix(Self.sousTachesMontrees)) { item in
-                    Label {
-                        Text(item.title).strikethrough(item.done).lineLimit(2)
-                    } icon: {
-                        Image(systemName: item.done ? "checkmark.square.fill" : "square")
-                    }
-                    .foregroundStyle(item.done ? Jeton.texte2 : Jeton.texte)
-                }
-                if tache.items.count > Self.sousTachesMontrees {
-                    Text("et \(tache.items.count - Self.sousTachesMontrees) de plus").foregroundStyle(Jeton.texte2)
-                }
-            }
-            .font(.subheadline)
-            .padding(.leading, 11)
+            // En très grand texte, la ligne suffit : plus haut que la place laissée par le menu, l'aperçu serait coupé sur les côtés.
+            if !taille.isAccessibilitySize { details }
         }
         .padding(EdgeInsets(top: 16, leading: 6, bottom: 16, trailing: 16))
         .frame(width: 320, alignment: .leading)
         .background(Jeton.carte)
+    }
+
+    private var details: some View {
+        Group {
+            if !tache.note.isEmpty { Text(tache.note).foregroundStyle(Jeton.texte2).lineLimit(5) }
+            ForEach(tache.items.prefix(Self.sousTachesMontrees)) { item in
+                Label {
+                    Text(item.title).strikethrough(item.done).lineLimit(2)
+                } icon: {
+                    Image(systemName: item.done ? "checkmark.square.fill" : "square")
+                }
+                .foregroundStyle(item.done ? Jeton.texte2 : Jeton.texte)
+            }
+            if tache.items.count > Self.sousTachesMontrees {
+                Text("et \(tache.items.count - Self.sousTachesMontrees) de plus").foregroundStyle(Jeton.texte2)
+            }
+        }
+        .font(.subheadline)
+        .padding(.leading, 11)
     }
 }
 
