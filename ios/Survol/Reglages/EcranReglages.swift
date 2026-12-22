@@ -19,7 +19,7 @@ struct EcranReglages: View {
             }
             apparence
             Section("Espaces") {
-                NavigationLink(value: Destination.espaces) {
+                NavigationLink(value: DestinationReglages.espaces) {
                     VStack(alignment: .leading) {
                         Text("Espaces").foregroundStyle(Jeton.texte)
                         Text(espaces.choisi.map { "Actif : \($0.name)" } ?? "Choisir, couleur")
@@ -39,7 +39,7 @@ struct EcranReglages: View {
                 Text("Voir les appareils où ton compte est ouvert, et en déconnecter un, sur le site.")
             }
             Section {
-                NavigationLink(value: Destination.compte) {
+                NavigationLink(value: DestinationReglages.compte) {
                     Label("Compte et confidentialité", systemImage: "hand.raised").foregroundStyle(Jeton.texte)
                 }
             }
@@ -71,7 +71,7 @@ struct EcranReglages: View {
                 }
                 .pickerStyle(.menu)
                 .disabled(!modele.peutEcrire)
-                NavigationLink(value: Destination.barre) {
+                NavigationLink(value: DestinationReglages.barre) {
                     VStack(alignment: .leading) {
                         Text("Barre du bas").foregroundStyle(Jeton.texte)
                         Text(resumeDeLaBarre).font(.subheadline).foregroundStyle(Jeton.texte2)
