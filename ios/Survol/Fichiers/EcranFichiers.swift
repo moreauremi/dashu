@@ -39,6 +39,7 @@ struct EcranFichiers: View {
             .id(choisi)
         }
         .navigationSplitViewStyle(.balanced)
+        .onAppear { modele.ecouterLesEnvois() }
         .onChange(of: espaces.ouverts.map(\.slug), initial: true) { _, ouverts in
             guard !amorce, !ouverts.isEmpty else { return }
             amorce = true

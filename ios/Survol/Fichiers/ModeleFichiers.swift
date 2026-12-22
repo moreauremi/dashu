@@ -64,6 +64,10 @@ final class ModeleFichiers {
         ouvreur = OuvreurFichiers(session: session)
         envois = session.envois
         vignettes = Vignettes(session: session)
+    }
+
+    /// Pas dans l'`init` : SwiftUI en crée d'autres, aussitôt jetés, qui prendraient la place du vrai.
+    func ecouterLesEnvois() {
         envois.termine = { [weak self] fichier in self?.apparu(fichier) }
     }
 

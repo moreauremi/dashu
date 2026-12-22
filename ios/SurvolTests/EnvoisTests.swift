@@ -58,6 +58,22 @@ struct EnvoisTests {
         #expect(apres.transferts.map(\.id) == [reste.id], "fermé : oublié ; refusé : gardé")
         try await attendre { apres.transferts.allSatisfy { $0.etat == .termine } }
     }
+
+    /// SwiftUI crée des modèles qu'il jette aussitôt : celui de l'écran apprend quand même l'arrivée.
+    @Test func leModeleDeLEcranApprendLesArrivees() async throws {
+        let session = Session(
+            serveur: try #require(URL(string: "https://essai.invalid")), transport: TransportEssai(), coffre: CoffreMemoire(renouvellement: "essai"),
+            cache: Cache(dossier: dossier.appending(path: "cache")), essai: true
+        )
+        let ecran = ModeleFichiers(session: session)
+        ecran.ecouterLesEnvois()
+        await ecran.charger(lieu)
+        let avant = ecran.fichiers(de: lieu, tri: .nom).count
+        _ = ModeleFichiers(session: session)
+        session.envois.ouvrir(compte: 1)
+        session.envois.ajouter([try photo()], dans: lieu, stockage: nil)
+        try await attendre { ecran.fichiers(de: lieu, tri: .nom).count == avant + 1 }
+    }
 }
 
 /// Donne un jeton, puis refuse tout avec ce code ; `nil` : pas de réseau.
