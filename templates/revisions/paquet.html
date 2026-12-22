@@ -82,6 +82,7 @@
       </label>
       <button class="btn" type="submit">Renommer</button>
     </form>
+    {% if peut_gerer %}
     <form class="stack rev-form" method="post" action="/revisions/paquets/{{ id }}/deplacer">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <label class="field">
@@ -95,14 +96,19 @@
       </label>
       <button class="btn" type="submit">Déplacer</button>
     </form>
+    {% endif %}
     <div class="rev-liens">
       <a class="btn" href="/revisions/paquets/{{ id }}/importer">{{ crate::assets::icon("upload")|safe }}<span>Importer</span></a>
       <a class="btn" href="/revisions/paquets/{{ id }}/export.csv" hx-boost="false" download>{{ crate::assets::icon("download")|safe }}<span>Exporter en CSV</span></a>
     </div>
+    {% if peut_gerer %}
     <form method="post" action="/revisions/paquets/{{ id }}/supprimer" hx-confirm="Supprimer ce paquet ? Ses fiches et la progression de tous les membres seront supprimées, sans retour possible.">
       <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
       <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Supprimer le paquet</span></button>
     </form>
+    {% else %}
+    <p class="hint">Seuls le créateur du paquet et le propriétaire de l'espace peuvent le déplacer ou le supprimer.</p>
+    {% endif %}
   </div>
 </section>
 {% endblock %}

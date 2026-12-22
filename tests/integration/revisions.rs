@@ -90,16 +90,18 @@ async fn carte_sql(app: &TestApp, paquet: i64, question: &str, reponse: &str) ->
     .unwrap()
 }
 
-/// `n` fiches « <prefixe>1 » à « <prefixe>n », dans l'ordre.
-async fn cartes_en_masse(app: &TestApp, paquet: i64, n: i64, prefixe: &str) {
+/// `n` fiches « <prefixe>1 » à « <prefixe>n », dans l'ordre, créées par
+/// `auteur` (`None` : sans auteur, elles ne comptent dans la limite de personne).
+async fn cartes_en_masse(app: &TestApp, paquet: i64, n: i64, prefixe: &str, auteur: Option<i64>) {
     sqlx::query(
         "WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ?2)
          INSERT INTO rev_cartes (paquet_id, question, reponse, created_by, created_at, updated_at)
-         SELECT ?1, ?3 || i, 'réponse ' || i, NULL, 0, 0 FROM s",
+         SELECT ?1, ?3 || i, 'réponse ' || i, ?4, 0, 0 FROM s",
     )
     .bind(paquet)
     .bind(n)
     .bind(prefixe)
+    .bind(auteur)
     .execute(&app.state.db)
     .await
     .unwrap();
@@ -360,7 +362,7 @@ async fn la_seance_ordonne_les_fiches_plafonne_les_nouvelles_et_range_les_ratees
     let b = carte_sql(&app, paquet, "QB", "RB").await;
     let a = carte_sql(&app, paquet, "QA", "RA").await;
     let c = carte_sql(&app, paquet, "QC", "RC").await;
-    cartes_en_masse(&app, paquet, 25, "N").await;
+    cartes_en_masse(&app, paquet, 25, "N", None).await;
     progres_sql(&app, alice_id, b, 1, &il_y_a(3)).await;
     progres_sql(&app, alice_id, a, 2, &il_y_a(1)).await;
     progres_sql(&app, alice_id, c, 3, &iso(aujourdhui() + Duration::days(1))).await;
@@ -435,7 +437,7 @@ async fn la_cinquante_et_unieme_fiche_propose_de_continuer() {
     let t = token(&app, ALICE, "essai").await;
     let ecole = app.space_id(ALICE, "ecole").await;
     let paquet = paquet_sql(&app, ecole, "Réseaux").await;
-    cartes_en_masse(&app, paquet, 60, "F").await;
+    cartes_en_masse(&app, paquet, 60, "F", None).await;
     sqlx::query(
         "INSERT INTO rev_progres
            (user_id, carte_id, etape, echeance, premiere_vue_le, derniere_reponse_a, bonnes, ratees)
@@ -1109,7 +1111,7 @@ async fn les_limites_refusent_avec_le_nom_du_champ_et_n_ecrivent_rien() {
     assert_eq!(nombre(&app, "SELECT count(*) FROM rev_paquets").await, 1);
 
     // 1 000 fiches par paquet : la 1 001e est refusée.
-    cartes_en_masse(&app, paquet, 1000, "P").await;
+    cartes_en_masse(&app, paquet, 1000, "P", Some(app.user_id(ALICE).await)).await;
     assert_eq!(
         ajouter(&mut alice, paquet, "de trop", "oui").await,
         StatusCode::BAD_REQUEST
@@ -1124,10 +1126,10 @@ async fn les_limites_refusent_avec_le_nom_du_champ_et_n_ecrivent_rien() {
     assert!(r.body.contains("1000 fiches au plus par paquet"));
     assert_eq!(nombre(&app, "SELECT count(*) FROM rev_cartes").await, 1000);
 
-    // 5 000 fiches par compte (celles de ses espaces).
+    // 5 000 fiches par compte (celles qu'il a créées).
     for i in 0..4 {
         let p = paquet_sql(&app, ecole, &format!("Plein {i}")).await;
-        cartes_en_masse(&app, p, 1000, "Z").await;
+        cartes_en_masse(&app, p, 1000, "Z", Some(app.user_id(ALICE).await)).await;
     }
     let dernier = creer_paquet(&mut alice, ecole, "Dernier").await;
     assert_eq!(
@@ -1672,4 +1674,274 @@ async fn un_eleve_s_en_sert_et_ni_les_autres_eleves_ni_la_direction_n_en_voient_
         .await
         .unwrap();
     assert!(croises.is_empty(), "accès croisés : {croises:?}");
+}
+
+// ---------------------------------------------------------------------
+// Corrections de la relecture (Yasmine) : R1 gérer un paquet, R3 la limite
+// ---------------------------------------------------------------------
+
+/// Alice (propriétaire d'« École ») et Bob (membre) partagent l'espace.
+/// Renvoie l'identifiant de l'espace.
+async fn espace_partage(app: &TestApp, alice: &mut Client, bob: &mut Client) -> i64 {
+    allumer(alice).await;
+    allumer(bob).await;
+    app.share_space(ALICE, "ecole", BOB).await;
+    app.space_id(ALICE, "ecole").await
+}
+
+#[tokio::test]
+async fn un_membre_ne_supprime_ni_ne_deplace_le_paquet_d_un_autre() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let ecole = espace_partage(&app, &mut alice, &mut bob).await;
+    let entreprise = app.space_id(ALICE, "entreprise").await;
+    let (alice_id, bob_id) = (app.user_id(ALICE).await, app.user_id(BOB).await);
+    let pa = creer_paquet(&mut alice, ecole, "Réseaux").await;
+    ajouter(&mut alice, pa, "QA", "RA").await;
+    let ca = nombre(&app, "SELECT id FROM rev_cartes").await;
+    repondre(&mut alice, ca, "1", 0).await;
+
+    // Bob lit, ajoute, modifie et renomme : tout le monde le peut.
+    assert_eq!(
+        bob.get(&format!("/revisions/paquets/{pa}")).await.status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        ajouter(&mut bob, pa, "QB", "RB").await,
+        StatusCode::SEE_OTHER
+    );
+    let r = bob
+        .post(
+            &format!("/revisions/cartes/{ca}"),
+            &[("question", "QA bis"), ("reponse", "RA bis")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let r = bob
+        .post(&format!("/revisions/paquets/{pa}"), &[("nom", "Réseaux 2")])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+
+    // Mais il ne le supprime ni ne l'emporte : 403, rien ne bouge, et les
+    // boutons ne lui sont pas montrés (à Alice, oui).
+    let page_bob = bob.get(&format!("/revisions/paquets/{pa}")).await;
+    assert!(
+        !page_bob
+            .body
+            .contains(&format!("/revisions/paquets/{pa}/supprimer"))
+    );
+    assert!(
+        !page_bob
+            .body
+            .contains(&format!("/revisions/paquets/{pa}/deplacer"))
+    );
+    assert!(page_bob.body.contains("Seuls le créateur"));
+    let page_alice = alice.get(&format!("/revisions/paquets/{pa}")).await;
+    assert!(
+        page_alice
+            .body
+            .contains(&format!("/revisions/paquets/{pa}/supprimer"))
+    );
+    assert!(
+        page_alice
+            .body
+            .contains(&format!("/revisions/paquets/{pa}/deplacer"))
+    );
+    let r = bob
+        .post(&format!("/revisions/paquets/{pa}/supprimer"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = bob
+        .post(
+            &format!("/revisions/paquets/{pa}/deplacer"),
+            &[("space_id", &app.space_id(BOB, "perso").await.to_string())],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        nombre_de(&app, "SELECT space_id FROM rev_paquets WHERE id = ?", pa).await,
+        ecole
+    );
+    assert_eq!(nombre(&app, "SELECT count(*) FROM rev_cartes").await, 2);
+    assert_eq!(
+        nombre_de(
+            &app,
+            "SELECT count(*) FROM rev_progres WHERE user_id = ?",
+            alice_id
+        )
+        .await,
+        1
+    );
+
+    // L'API dit la même chose, sans rien appliquer à moitié.
+    let tb = token(&app, BOB, "app").await;
+    let ta = token(&app, ALICE, "app").await;
+    let (_, liste) = api(&app, &tb, Method::GET, "/revisions/decks", None).await;
+    let du_paquet = |l: &Value| {
+        l.as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["id"].as_i64() == Some(pa))
+            .map(|d| d["can_manage"].clone())
+    };
+    assert_eq!(du_paquet(&liste), Some(json!(false)));
+    let (_, liste) = api(&app, &ta, Method::GET, "/revisions/decks", None).await;
+    assert_eq!(du_paquet(&liste), Some(json!(true)));
+    let (status, _) = api(
+        &app,
+        &tb,
+        Method::PATCH,
+        &format!("/revisions/decks/{pa}"),
+        Some(json!({"name": "Piraté", "space": "perso"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        nombre_de(
+            &app,
+            "SELECT count(*) FROM rev_paquets WHERE id = ? AND nom = 'Réseaux 2'",
+            pa
+        )
+        .await,
+        1,
+        "ni renommé ni déplacé à moitié"
+    );
+    let (status, _) = api(
+        &app,
+        &tb,
+        Method::DELETE,
+        &format!("/revisions/decks/{pa}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Renommer seul reste permis à un membre.
+    let (status, _) = api(
+        &app,
+        &tb,
+        Method::PATCH,
+        &format!("/revisions/decks/{pa}"),
+        Some(json!({"name": "Réseaux 3"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Le créateur gère son propre paquet, même dans l'espace d'un autre.
+    let pb = creer_paquet(&mut bob, ecole, "Maths").await;
+    assert_eq!(
+        nombre_de(&app, "SELECT created_by FROM rev_paquets WHERE id = ?", pb).await,
+        bob_id
+    );
+    let r = bob
+        .post(
+            &format!("/revisions/paquets/{pb}/deplacer"),
+            &[("space_id", &app.space_id(BOB, "perso").await.to_string())],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let r = bob
+        .post(
+            &format!("/revisions/paquets/{pb}/deplacer"),
+            &[("space_id", &ecole.to_string())],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+
+    // Le propriétaire de l'espace garde la main sur le paquet d'un membre :
+    // il le déplace, puis, le créateur ayant quitté l'espace, le supprime.
+    let r = alice
+        .post(
+            &format!("/revisions/paquets/{pb}/deplacer"),
+            &[("space_id", &entreprise.to_string())],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    let r = alice
+        .post(
+            &format!("/revisions/paquets/{pb}/deplacer"),
+            &[("space_id", &ecole.to_string())],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    sqlx::query("DELETE FROM space_members WHERE user_id = ?")
+        .bind(bob_id)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        bob.get(&format!("/revisions/paquets/{pb}")).await.status,
+        StatusCode::NOT_FOUND
+    );
+    let r = bob
+        .post(&format!("/revisions/paquets/{pb}/supprimer"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = alice
+        .post(&format!("/revisions/paquets/{pb}/supprimer"), &[])
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(
+        nombre_de(&app, "SELECT count(*) FROM rev_paquets WHERE id = ?", pb).await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn la_limite_de_5000_fiches_ne_compte_que_les_fiches_du_compte() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let mut bob = app.logged_in(BOB).await;
+    let ecole = espace_partage(&app, &mut alice, &mut bob).await;
+    let alice_id = app.user_id(ALICE).await;
+
+    // Alice a créé 5 000 fiches dans l'espace partagé : elle est à sa limite.
+    for i in 0..5 {
+        let p = paquet_sql(&app, ecole, &format!("Plein {i}")).await;
+        cartes_en_masse(&app, p, 1000, "Z", Some(alice_id)).await;
+    }
+    let libre = creer_paquet(&mut alice, ecole, "Libre").await;
+    assert_eq!(
+        ajouter(&mut alice, libre, "de trop", "oui").await,
+        StatusCode::BAD_REQUEST
+    );
+    let r = alice
+        .post(
+            &format!("/revisions/paquets/{libre}/importer"),
+            &[("texte", "de trop;oui")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    assert!(
+        r.body.contains("5000 fiches au plus par compte"),
+        "{}",
+        r.body
+    );
+
+    // Bob lit les mêmes 5 000 fiches, mais elles ne sont pas à lui : il peut en ajouter.
+    assert_eq!(
+        ajouter(&mut bob, libre, "QB", "RB").await,
+        StatusCode::SEE_OTHER
+    );
+    let r = bob
+        .post(
+            &format!("/revisions/paquets/{libre}/importer"),
+            &[("texte", "QB2;RB2")],
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
+    assert_eq!(
+        nombre_de(
+            &app,
+            "SELECT count(*) FROM rev_cartes WHERE created_by = ?",
+            app.user_id(BOB).await
+        )
+        .await,
+        2
+    );
+    // Alice, elle, reste à sa limite.
+    assert_eq!(
+        ajouter(&mut alice, libre, "encore", "oui").await,
+        StatusCode::BAD_REQUEST
+    );
 }
