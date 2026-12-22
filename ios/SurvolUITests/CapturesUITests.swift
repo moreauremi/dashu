@@ -4,7 +4,8 @@ import XCTest
 /// capture de chacun : la CI les publie (branche `captures-ios`).
 @MainActor
 final class CapturesUITests: XCTestCase {
-    private let onglets = ["Accueil", "Tâches", "Notes", "Agenda"]
+    /// (nom de l'onglet, identifiant d'accessibilité de son écran : `ecran-…`)
+    private let onglets = [("Accueil", "ecran-accueil"), ("Tâches", "ecran-taches"), ("Notes", "ecran-notes"), ("Agenda", "ecran-agenda")]
 
     func testClair() { parcourir("clair", []) }
 
@@ -19,11 +20,12 @@ final class CapturesUITests: XCTestCase {
         app.launchArguments = ["-essai"] + arguments
         app.launch()
 
-        for nom in onglets {
+        for (nom, ecran) in onglets {
             let onglet = app.tabBars.buttons[nom]
             XCTAssertTrue(onglet.waitForExistence(timeout: 30), "l'onglet « \(nom) » manque")
             onglet.tap()
-            XCTAssertTrue(app.navigationBars[nom].waitForExistence(timeout: 10), "l'écran « \(nom) » ne s'affiche pas")
+            let ecranAffiche = app.descendants(matching: .any).matching(identifier: ecran).firstMatch
+            XCTAssertTrue(ecranAffiche.waitForExistence(timeout: 10), "l'écran « \(nom) » (\(ecran)) ne s'affiche pas")
 
             let capture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             capture.name = "\(mode)-\(nom)"
