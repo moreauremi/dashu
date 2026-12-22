@@ -1,0 +1,12 @@
+// Réglages communs, lus par le projet. Version livrée : l'adresse du serveur est
+// fixe (exigence 15 : jamais modifiable depuis l'app) ; seul le nom d'hôte est
+// ici, l'app y met « https:// » elle-même (« // » commencerait un commentaire).
+SURVOL_HOTE = app.survol.dev
+// Identifiant d'essai (compte Apple gratuit). dev.survol.app reste pour le compte payant.
+SURVOL_BUNDLE_ID = dev.survol.app.essai
+CODE_SIGN_STYLE = Automatic
+
+// Réglages locaux, jamais versionnés (ios/README.md, § « iPhone ») :
+//   DEVELOPMENT_TEAM = <identifiant de l'équipe, 10 caractères>
+//   SURVOL_BUNDLE_ID = dev.survol.app.remi   (si Apple refuse l'identifiant ci-dessus)
+#include? "Local.xcconfig"

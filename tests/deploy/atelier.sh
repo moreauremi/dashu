@@ -3247,6 +3247,13 @@ EOF
   ! grep -qE 'vars\.CI_RUNNER|pc-ci' .github/workflows/modele.yml || fail "modele.yml reste chez GitHub (setup-python 3.12 n'existe pas pour Debian)"
   grep -qE '^  workflow_dispatch:$' .github/workflows/ci.yml || fail "ci.yml : workflow_dispatch manque"
   grep -qx 'ETIQUETTE=pc-ci' deploy/pc-ci/ci-pilote || fail "ci-pilote : l'étiquette des runners a changé : CI_RUNNER et le README aussi"
+  # ios.yml : l'app iPhone, chez GitHub (macOS), séparée de la CI du serveur.
+  ! grep -qE 'vars\.CI_RUNNER|pc-ci|secrets\.|pull_request|schedule:' .github/workflows/ios.yml || fail "ios.yml : jamais sur le PC, aucun secret, ni pull_request ni schedule"
+  grep -qxF '    runs-on: xcode-27' .github/workflows/ios.yml || fail "ios.yml : runs-on: xcode-27 (la dernière version stable d'Xcode)"
+  grep -qxF '  group: ios-${{ github.ref }}' .github/workflows/ios.yml || fail "ios.yml : son propre groupe de concurrence, jamais celui de ci.yml"
+  [ "$(grep -c 'uses:' .github/workflows/ios.yml)" = "$(grep -cE 'uses: [^@ ]+@[0-9a-f]{40}$' .github/workflows/ios.yml)" ] || fail "ios.yml : chaque action épinglée par son empreinte de 40 caractères"
+  grep -qxF '      - "ios/**"' .github/workflows/ci.yml || fail "ci.yml : paths-ignore doit contenir ios/** (un envoi de l'app ne lance ni n'annule la CI du serveur)"
+  grep -qxF 'ios' .dockerignore || fail ".dockerignore : ios (le contexte de l'image ne change pas avec l'app)"
 
   # ======== README : trois gestes de Rémi (formulaire et règle Tailscale, la commande unique, l'iPhone) ; pc-root fait le reste.
   for f in '**a. Dans le navigateur du PC**' '**b. La commande unique**' '**c. Sur l'"'"'iPhone**' \
