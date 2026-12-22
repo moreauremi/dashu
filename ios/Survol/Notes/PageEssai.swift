@@ -42,7 +42,10 @@ enum PageEssai {
             if (!p) { p = document.createElement("p"); p.id = cle; texte.prepend(p); }
             p.textContent = "Envoi de " + nom + "…"; return true;
           },
-          photoEnvoyee(cle, fichier) { document.getElementById(cle).textContent = "Photo n° " + fichier; return true; },
+          photoEnvoyee(cle, fichier) { document.getElementById(cle).textContent = "Photo n° " + fichier;
+            // Enregistrée aussitôt, comme sur le serveur : l'app n'a plus à la retenir.
+            dire({ type: "confirme", titre: titre.value, md: "![](/files/" + fichier + "/raw)" }); return true;
+          },
           photoEchouee(cle) { document.getElementById(cle).textContent = "Photo pas envoyée"; return true; },
           async terminer() { ouvrir(false); document.activeElement?.blur(); return true; },
         };
