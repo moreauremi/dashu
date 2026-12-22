@@ -16,6 +16,7 @@ use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
 use crate::appli::editeur::{self, Editeur};
+use crate::messagerie::accord::Ouverture;
 use crate::registry::{self, Tool};
 use crate::spaces::{self, Space, SpaceTag, url};
 use crate::tabbar::{self, Tab};
@@ -749,11 +750,15 @@ impl FromRequestParts<AppState> for Ctx {
                 .map_err(|e| internal(e.into()))?,
             None => false,
         };
-        let messages = match user.organisation_id {
-            Some(_) if !state.config.messagerie => None,
-            None => None,
-            Some(_) if web::is_fragment_request(&parts.headers) => Some(0),
-            Some(_) => Some(
+        // L'entrée se montre aussi à qui n'a pas encore répondu : elle ouvre la
+        // page de l'accord. Refusé, elle disparaît (Réglages › Compte la rend).
+        let messages = match crate::messagerie::accord::ouverture(state, user.id)
+            .await
+            .map_err(|e| internal(e.into()))?
+        {
+            Ouverture::Absente | Ouverture::Seul { .. } | Ouverture::Retiree(_) => None,
+            _ if web::is_fragment_request(&parts.headers) => Some(0),
+            Ouverture::AAccepter(_) | Ouverture::Ouverte(_) => Some(
                 crate::messagerie::non_lus(&state.db, user.id)
                     .await
                     .map_err(|e| internal(e.into()))?,

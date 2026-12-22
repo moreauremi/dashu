@@ -38,6 +38,9 @@
           <textarea name="raison" rows="2" maxlength="{{ max }}" required aria-describedby="sig-aide-{{ f.id }}"></textarea>
           <span id="sig-aide-{{ f.id }}" class="hint">La personne en cause lit ce texte si tu retires le partage ou suspends son compte : n'y dis jamais qui a signalé.</span>
         </label>
+        {% if urgence && f.suspendable %}
+        <label class="check-row"><input type="checkbox" name="urgence" value="1"><span>Urgence (contenu illégal, attaque ou danger pour quelqu'un) : suspendre même un compte qui n'a pas accepté les conditions du 23 décembre 2026</span></label>
+        {% endif %}
         <div class="space-actions">
           {% if !f.traite %}<button class="btn" type="submit" name="action" value="classer">Classer</button>{% endif %}
           {% if f.ecole_a_prevenir %}<button class="btn" type="submit" name="action" value="ecole">Prévenir l'école</button>{% endif %}

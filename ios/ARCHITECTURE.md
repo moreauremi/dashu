@@ -366,6 +366,13 @@ Les mêmes handlers que `/api/v1` (`src/api/signalements.rs`). Tout répond **40
 #### Annonces
 `GET /annonces` → `{annonces: [{id, titre, texte, lien: string?, publiee_le, effet_le: date?, fin_le, lue_le: date?, a_lire, reduite}]}` ; vaut affichage, donc à n'appeler que pour les montrer. `POST /annonces/{id}/lue` → `{lue_le}`. `a_lire` : bandeau avec « J'ai compris » ; `reduite` : une ligne qui rouvre le texte ; sinon, historique. Texte brut. Permis en lecture seule.
 
+#### Messages : l'accord, et les comptes personnels
+- **Sans accord** : `GET /messaging/conversations` répond 200, `{"conversations": [], "unread": int, "agreement": {version, title, paragraphs: [string], agree, decline: string?}}`. Montrer les textes tels quels. `unread` peut dépasser 0 : après le 8 janvier, on peut recevoir un message avant d'avoir ouvert Messages ; toujours 0 après un refus. `decline` nul : la personne a déjà refusé ; ne pas remettre l'écran en avant. Toutes les autres routes de `/messaging` répondent 404, réglages compris.
+- `PUT /messaging/agreement` `{version}` → 204 ; 409 si les conditions ont changé (relire, montrer de nouveau). `DELETE /messaging/agreement` → 204, pour refuser comme pour retirer. Les deux sont permis en lecture seule.
+- **Avec accord** : pas d'`agreement` dans la liste ; `GET /messaging/settings` → `{read_receipts, agreement: {accepted_at: int, withdraw}}`. `accepted_at` est en secondes Unix ; `withdraw` dit ce que fait le retrait. `PUT /messaging/settings` ne change pas : `{read_receipts}`.
+- **404 sur la liste** : pas de messagerie pour ce compte (éteinte, école fermée, ou compte personnel sans espace partagé ni conversation).
+- **Aucun nouvel état** : une conversation reste `open` quand on ne partage plus d'espace, et quand l'autre retire son accord ; l'envoi rend alors un 400 à montrer tel quel.
+
 Les handlers étant partagés, les champs ajoutés apparaissent aussi dans `/api/v1` et le connecteur. L'app ignore un champ inconnu ; un champ ne change jamais de sens ni de type ; `version_min` permet de demander une mise à jour.
 
 ## 7. Risques, du plus grave au moins grave

@@ -35,8 +35,9 @@ pub const INVITATION_NEUTRE: &str =
 pub const INVITATIONS_EPUISEES: &str =
     "Tu as déjà fait 10 invitations aujourd'hui : réessaie demain.";
 
-/// Accès à un espace (propriétaire et membre) ou à une conversation (0070) qui
-/// croise deux organisations :
+/// Accès à un espace (propriétaire et membre) ou à une conversation (0070,
+/// 0073) qui croise deux organisations, ou une organisation et un compte
+/// personnel :
 /// zéro ligne attendue, au démarrage et à la fin des tests d'organisation.
 pub const CROISEMENTS: &str = "SELECT a.user_id, a.space_id FROM space_access a
   JOIN spaces s ON s.id = a.space_id
@@ -495,6 +496,7 @@ const USAGE: &str = "usage :
   dashu organisation microsoft <numéro> <tid>
   dashu organisation microsoft-seul <numéro> on|off
   dashu organisation annuaire <numéro> on|off
+  dashu organisation messagerie <numéro> on|off
   dashu organisation compte-admin <adresse> on|off
   dashu organisation lever-suspension <adresse>
   dashu organisation app <numéro> on|off
@@ -648,6 +650,23 @@ pub async fn cli(args: &[&str]) -> anyhow::Result<()> {
                 )
             } else {
                 format!("Organisation n° {id} : e-mail et mot de passe de nouveau acceptés.\n")
+            }
+        }
+        ["messagerie", id, etat @ ("on" | "off")] => {
+            let id: i64 = id.parse().context("numéro d'organisation attendu")?;
+            let on = *etat == "on";
+            let db = crate::db::connect(&url)
+                .await
+                .context("ouverture de la base")?;
+            let result = crate::messagerie::regler(&db, id, on).await;
+            db.close().await;
+            result?;
+            if on {
+                format!(
+                    "Organisation n° {id} : la messagerie est ouverte, si MESSAGERIE_ACTIVE=1. Avenant signé et préavis d'abord.\n"
+                )
+            } else {
+                format!("Organisation n° {id} : la messagerie est fermée.\n")
             }
         }
         ["annuaire", id, etat @ ("on" | "off")] => {

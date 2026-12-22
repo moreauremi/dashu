@@ -913,6 +913,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mon-ecole/inviter", post(annuaire::inviter))
         .route("/messages", get(messagerie::page))
         .route("/messages/{id}", get(messagerie::page_ouverte))
+        .route("/messages/accord", post(messagerie::accord::accepter_envoi))
+        .route("/messages/retrait", post(messagerie::accord::retirer_envoi))
         .route("/messages/ecrire/{user}", post(messagerie::ecrire_a))
         .nest("/messages/api", messagerie::routes())
         .merge(signalements::routes(state.config.signalement))

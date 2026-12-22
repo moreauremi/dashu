@@ -347,6 +347,22 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    let (accord, version, retrait) = crate::messagerie::accord::trace(db, user).await?;
+    if accord.is_some() || retrait.is_some() {
+        let date = |ts: Option<i64>| {
+            ts.map(|ts| time::paris(ts).format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default()
+        };
+        let csv = format!(
+            "\u{feff}accord;version;retrait\r\n{};{};{}\r\n",
+            date(accord),
+            version.unwrap_or_default(),
+            date(retrait)
+        );
+        zip.add_bytes("messages-accord.csv", stamp, csv.as_bytes())
+            .await?;
+    }
+
     // Messagerie : ce que le compte a écrit, jamais ce que les autres ont écrit.
     let messages = crate::messagerie::ecrits(db, user).await?;
     if !messages.is_empty() {
@@ -511,6 +527,7 @@ fn readme(email: &str, now: i64) -> String {
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
          messages.csv  les messages que tu as écrits, si tu en as ; pas ceux des autres\r\n\
          annonces.csv  les annonces de Survol que tu as reçues, avec les dates, s'il y en a\r\n\
+         messages-accord.csv  la date de ton accord à Messages, ou de ton refus, si tu as répondu\r\n\
          candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
          minuteur.csv  tes séances du minuteur, si tu en as (même module éteint)\r\n\
          revisions.csv  tes fiches de révision et ta progression, si tu en as (espaces à toi, même module éteint)\r\n\

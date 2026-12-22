@@ -130,7 +130,10 @@ async fn la_visibilite_suit_ce_que_l_ecole_a_ouvert() {
     let (_, compte) = appel(&app, &eleve, Method::GET, "/compte", None).await;
     assert_eq!(compte["visibilite"], rien);
 
-    let app = app.avec_messagerie();
+    let app = app.avec_messagerie().await;
+    dashu::messagerie::regler(&app.state.db, a, true)
+        .await
+        .unwrap();
     dashu::annuaire::regler(&app.state.db, a, true)
         .await
         .unwrap();

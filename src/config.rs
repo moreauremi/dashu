@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use anyhow::{Context, bail};
+use chrono::NaiveDate;
 use sqlx::SqlitePool;
 use sqlx::sqlite::SqliteConnectOptions;
 
@@ -72,6 +73,9 @@ pub struct Config {
     /// `MESSAGERIE_ACTIVE=1` (et `SIGNALEMENT_ACTIF=1`) : aucune page, aucune
     /// route, aucun bouton.
     pub messagerie: bool,
+    /// L'instant à partir duquel tous les comptes sont joignables dans la
+    /// messagerie, sauf refus (`MESSAGERIE_POUR_TOUS_LE`, `messagerie::accord`).
+    pub messagerie_pour_tous: i64,
     /// Signaler et bloquer (`crate::signalements`), avec la suspension par
     /// l'administrateur et les mots interdits. Éteint sans
     /// `SIGNALEMENT_ACTIF=1` : ces règles s'annoncent d'abord dans les CGU.
@@ -153,6 +157,33 @@ fn messagerie(env: &Env) -> bool {
     }
     ouverte
 }
+
+/// `MESSAGERIE_POUR_TOUS_LE` (`AAAA-MM-JJ`), le 8 janvier 2027 par défaut, et
+/// jamais plus tôt : une date passée ouvrirait la messagerie à tous sans leur
+/// accord. Une faute ne coupe pas le site et n'ouvre rien ; le journal le dit.
+fn messagerie_pour_tous(env: &Env) -> i64 {
+    let promis = NaiveDate::from_ymd_opt(2027, 1, 8).expect("date valide");
+    let date = match env.get("MESSAGERIE_POUR_TOUS_LE") {
+        None => promis,
+        Some(brut) => match brut.trim().parse::<NaiveDate>() {
+            Ok(date) if date >= promis => date,
+            Ok(_) => {
+                tracing::error!(
+                    "MESSAGERIE_POUR_TOUS_LE trop tôt : le 8 janvier 2027, date promise aux comptes, est gardé"
+                );
+                promis
+            }
+            Err(_) => {
+                tracing::error!("MESSAGERIE_POUR_TOUS_LE illisible (attendu : AAAA-MM-JJ)");
+                return JAMAIS;
+            }
+        },
+    };
+    crate::time::day_start(date)
+}
+
+/// Le 1er janvier 9999 : une date qui n'arrive pas, mais qui s'affiche.
+const JAMAIS: i64 = 253_370_764_800;
 
 /// Le paiement par Stripe : la clé secrète, le secret du webhook et les six
 /// identifiants de prix (`price_…`), dans l'ordre de
@@ -963,6 +994,7 @@ impl Config {
             smtp: SmtpConfig::from_env(env)?,
             stripe: StripeConfig::from_env(env)?,
             messagerie: messagerie(env),
+            messagerie_pour_tous: messagerie_pour_tous(env),
             signalement: env
                 .get("SIGNALEMENT_ACTIF")
                 .is_some_and(|v| v.trim() == "1"),
@@ -1094,6 +1126,23 @@ impl Env {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_messagerie_ne_s_ouvre_a_tous_qu_a_la_date_promise() {
+        let promis = crate::time::day_start(NaiveDate::from_ymd_opt(2027, 1, 8).unwrap());
+        let plus_tard = crate::time::day_start(NaiveDate::from_ymd_opt(2027, 2, 1).unwrap());
+        for (brut, attendu) in [
+            ("", promis),
+            ("2027-01-08", promis),
+            ("2027-01-07", promis),
+            ("2020-01-01", promis),
+            ("2027-02-01", plus_tard),
+            ("08/01/2027", JAMAIS),
+        ] {
+            let env = Env::from_pairs([("MESSAGERIE_POUR_TOUS_LE", brut)]);
+            assert_eq!(messagerie_pour_tous(&env), attendu, "{brut:?}");
+        }
+    }
 
     #[test]
     fn pas_de_messagerie_sans_le_signalement() {

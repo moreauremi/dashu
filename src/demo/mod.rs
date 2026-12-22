@@ -107,6 +107,7 @@ async fn run(
         smtp: None,
         stripe: None,
         messagerie: false,
+        messagerie_pour_tous: 0,
         signalement: false,
         // La mémoire de Claude non plus : pas de service.
         memoire: None,

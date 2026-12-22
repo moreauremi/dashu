@@ -106,6 +106,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
   dashu organisation app <numéro> on|off   ouvre ou ferme l'app iPhone à l'école (fermée par défaut)
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
+  dashu organisation messagerie <numéro> on|off   ouvre ou ferme la messagerie à l'école (fermée par défaut)
   dashu organisation lever-suspension <adresse>   suspension d'un compte déjà supprimé : la même adresse peut se réinscrire
   dashu organisation compte-admin <adresse> on|off   compte d'école tenu par un administrateur de Survol : ses signalements vont au référent
   dashu organisation premium <numéro> on|off   options Premium de l'école (avenant)
@@ -156,6 +157,7 @@ async fn serve() -> anyhow::Result<()> {
     // Ménage de toutes les heures : les lignes des sessions disparues
     // (appareils connectés), les jetons de courriel et les plafonds périmés.
     let devices_pool = pool.clone();
+    let messagerie_pour_tous = state.config.messagerie_pour_tous;
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(3600));
         loop {
@@ -179,6 +181,14 @@ async fn serve() -> anyhow::Result<()> {
             if let Err(error) = dashu::signalements::purger(&devices_pool, dashu::time::now()).await
             {
                 tracing::warn!("signalements : ménage impossible ({error})");
+            }
+            let menage = dashu::messagerie::accord::purger(
+                &devices_pool,
+                dashu::time::now(),
+                messagerie_pour_tous,
+            );
+            if let Err(error) = menage.await {
+                tracing::warn!("messagerie : ménage des accords impossible ({error})");
             }
             if let Err(error) = dashu::messagerie::purger(&devices_pool, dashu::time::now()).await {
                 tracing::warn!("messagerie : ménage impossible ({error})");

@@ -131,12 +131,33 @@
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
       {% endif %}
-      {% if shell.messages.is_some() %}
+      {% if !messages.absente() %}
+      {% if messages.ouverte() %}
       <form method="post" action="/settings/profil/messages-lus" class="stack">
         <label class="check-row"><input type="checkbox" name="lus" value="1" aria-describedby="lus-aide"{% if messages_lus %} checked{% endif %}><span>Montrer quand j'ai lu un message</span></label>
         <p class="hint" id="lus-aide">Décoché, tu ne vois plus non plus si les autres ont lu les tiens. Si tu recoches, les autres voient aussi ce que tu as lu entre-temps.</p>
         <div><button class="btn" type="submit">Enregistrer</button></div>
       </form>
+      <form method="post" action="/messages/retrait" class="stack" hx-confirm="Fermer Messages ? Tu quittes tes groupes.">
+        <p class="hint">{{ crate::messagerie::accord::RETRAIT }}</p>
+        <div><button class="btn" type="submit">Fermer Messages</button></div>
+      </form>
+      {% else if messages.refusee() %}
+      <div class="stack">
+        <p class="hint">Tu as choisi de ne pas ouvrir Messages : personne ne peut t'écrire ni t'y trouver.</p>
+        <div><a class="btn" href="/messages">Ouvrir Messages…</a></div>
+      </div>
+      {% else if messages.seul() %}
+      <form method="post" action="/messages/retrait" class="stack">
+        <p class="hint">Messages s'ouvrira quand tu partageras un espace avec quelqu'un. Tu peux refuser dès maintenant : personne ne pourra t'écrire ni t'y trouver.</p>
+        <div><button class="btn" type="submit">Ne pas ouvrir Messages</button></div>
+      </form>
+      {% else %}
+      <div class="stack">
+        <p class="hint">Messages n'est pas ouvert chez toi. Sa page dit ce que ça change, et te laisse l'ouvrir ou non.</p>
+        <div><a class="btn" href="/messages">Ouvrir Messages…</a></div>
+      </div>
+      {% endif %}
       {% endif %}
       {% if shell.has_ecole || annuaire_photo %}
       <form method="post" action="/settings/profil/annuaire-photo" class="stack">

@@ -392,6 +392,7 @@ const PORTE: &[(&str, &[Method])] = &[
     ("/messaging/conversations/{id}/read", &[Method::POST]),
     ("/messaging/groups", &[Method::POST]),
     ("/messaging/live", &[Method::GET]),
+    ("/messaging/agreement", &[Method::PUT, Method::DELETE]),
     ("/messaging/messages/{id}", &[Method::PATCH, Method::DELETE]),
     ("/messaging/messages/{id}/reaction", &[Method::PUT]),
     ("/messaging/people", &[Method::GET]),
@@ -1477,8 +1478,11 @@ async fn t15_l_heure_de_connexion_vient_de_la_session() {
 #[tokio::test]
 async fn t09_rien_ne_distingue_ce_qui_est_a_un_autre() {
     let (app, a, b) = deux_ecoles().await;
-    let app = app.avec_messagerie();
+    let app = app.avec_messagerie().await;
     for ecole in [a, b] {
+        dashu::messagerie::regler(&app.state.db, ecole, true)
+            .await
+            .unwrap();
         dashu::appli::regler(&app.state.db, ecole, true)
             .await
             .unwrap();

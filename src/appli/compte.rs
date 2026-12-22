@@ -104,9 +104,12 @@ async fn etat(state: &AppState, user: &User) -> ApiResult<Json<CompteOut>> {
         let montree = annuaire::photo_montree(&state.db, user.id).await?;
         visibilite.photo_annuaire =
             (montree || annuaire::ouvert(&state.db, ecole).await?).then_some(montree);
-        if state.config.messagerie {
-            visibilite.messages_lus = Some(messagerie::lus_montres(&state.db, user.id).await?);
-        }
+    }
+    if matches!(
+        messagerie::accord::ouverture(state, user.id).await?,
+        messagerie::accord::Ouverture::Ouverte(_)
+    ) {
+        visibilite.messages_lus = Some(messagerie::lus_montres(&state.db, user.id).await?);
     }
     Ok(Json(CompteOut {
         nom_utilisateur,

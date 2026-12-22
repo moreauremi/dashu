@@ -1,15 +1,19 @@
-//! Messagerie entre comptes d'une même école (SPEC, « Messagerie ») :
-//! conversations à deux et groupes. Le site et l'app passent par les mêmes
+//! Messagerie entre comptes d'une même école, ou entre comptes personnels qui
+//! partagent un espace (SPEC, « Messagerie ») : conversations à deux et groupes. Le site et l'app passent par les mêmes
 //! fonctions (`crate::api::messagerie`) ; ce fichier n'a que la page.
 //!
 //! Trois règles tiennent le module :
-//!   * éteinte (`MESSAGERIE_ACTIVE`), hors d'une école ou hors d'une
-//!     conversation : 404, comme une adresse inconnue ;
-//!   * l'école vient du compte relu en base, jamais de la requête ; les
-//!     déclencheurs de 0070 refusent tout croisement et tout message en
+//!   * éteinte (`MESSAGERIE_ACTIVE`, ou l'école ne l'a pas ouverte), hors d'une
+//!     conversation, ou pour un compte personnel sans personne à qui écrire :
+//!     404, comme une adresse inconnue ;
+//!   * l'école (ou son absence, `None`) vient du compte relu en base, jamais de
+//!     la requête ; les déclencheurs de 0070 et 0073 refusent tout croisement,
+//!     école avec école comme école avec personnel, et tout message en
 //!     tête-à-tête entre deux comptes bloqués ;
-//!   * un refus ne dit jamais « cette personne t'a bloqué ».
+//!   * un refus ne dit jamais « cette personne t'a bloqué », ni « elle n'a pas
+//!     accepté Messages » ([`accord`]).
 
+pub mod accord;
 pub mod live;
 
 use askama::Template;
@@ -29,6 +33,7 @@ use crate::push::{self, Kind, Payload};
 use crate::spaces::nom_vu_par_un_autre;
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
+use accord::Ouverture;
 
 pub const TEXTE_MAX: usize = 2_000;
 const TITRE_MAX: usize = 60;
@@ -56,6 +61,8 @@ pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "�
 
 const REFUS: &str = "Ce message n'a pas pu être envoyé.";
 const REFUS_INVITER: &str = "Une des personnes choisies ne peut pas être invitée.";
+const REFUS_GROUPE: &str =
+    "Dans un groupe, chaque personne doit partager un espace avec toutes les autres.";
 const TROP: &str = "Beaucoup de messages d'un coup : réessaie dans un moment.";
 const TROP_JOUR: &str = "Tu as ouvert beaucoup de conversations aujourd'hui : réessaie demain.";
 
@@ -72,19 +79,26 @@ fn refus_ou_panne(error: sqlx::Error, message: &str) -> AppError {
     }
 }
 
-/// Garde de toute la messagerie : l'école du compte, sinon 404.
-pub async fn moi(state: &AppState, user: i64) -> AppResult<i64> {
-    if !state.config.messagerie {
-        return Err(AppError::NotFound);
+/// Garde de toute la messagerie : l'école du compte (`None` : compte
+/// personnel), sinon 404 ; sans son accord aussi.
+pub async fn moi(state: &AppState, user: i64) -> AppResult<Option<i64>> {
+    match accord::ouverture(state, user).await? {
+        Ouverture::Ouverte(ecole) => Ok(ecole),
+        _ => Err(AppError::NotFound),
     }
-    sqlx::query_scalar(
-        "SELECT o.id FROM users u JOIN organisations o ON o.id = u.organisation_id
-          WHERE u.id = ? AND o.closed_at IS NULL AND u.suspended_at IS NULL",
-    )
-    .bind(user)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)
+}
+
+/// Ouvre ou ferme la messagerie d'une école (console). Fermée, ses
+/// conversations restent en base et ne s'ouvrent plus.
+pub async fn regler(db: &SqlitePool, organisation: i64, on: bool) -> anyhow::Result<()> {
+    let fait = sqlx::query("UPDATE organisations SET messagerie_ouverte = ? WHERE id = ?")
+        .bind(on)
+        .bind(organisation)
+        .execute(db)
+        .await?
+        .rows_affected();
+    anyhow::ensure!(fait == 1, "aucune organisation n° {organisation}");
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -333,7 +347,7 @@ async fn acces(state: &AppState, user: i64, conversation: i64) -> AppResult<Acce
                          WHERE a.conversation_id = c.id AND a.etat = 'actif') AS responsable
            FROM conversations c
            JOIN conversation_membres m ON m.conversation_id = c.id AND m.user_id = ?
-          WHERE c.id = ? AND c.organisation_id = ? AND m.etat = 'actif'",
+          WHERE c.id = ? AND c.organisation_id IS ? AND m.etat = 'actif'",
     )
     .bind(user)
     .bind(conversation)
@@ -344,10 +358,12 @@ async fn acces(state: &AppState, user: i64, conversation: i64) -> AppResult<Acce
 }
 
 /// Peut-on écrire ici ? Toujours dans un groupe ; à deux, si l'autre est
-/// encore là, pas suspendu, et qu'aucun des deux n'a bloqué l'autre. Vaut
+/// encore là, pas suspendu, a toujours donné son accord ([`accord`]), et
+/// qu'aucun des deux n'a bloqué l'autre. Vaut
 /// pour un message, une modification, une réaction et « écrit… ».
 async fn ecriture_ouverte(
-    db: &SqlitePool,
+    db: impl sqlx::SqliteExecutor<'_>,
+    state: &AppState,
     user: i64,
     conversation: i64,
     acces: &Acces,
@@ -355,12 +371,14 @@ async fn ecriture_ouverte(
     if acces.groupe() {
         return Ok(true);
     }
-    sqlx::query_scalar(
+    let accord = accord::donne(state);
+    sqlx::query_scalar(&format!(
         "SELECT EXISTS (SELECT 1 FROM conversation_membres m JOIN users u ON u.id = m.user_id
                          WHERE m.conversation_id = ?1 AND m.user_id != ?2 AND u.suspended_at IS NULL
+                           AND {accord}
                            AND NOT EXISTS (SELECT 1 FROM blocages_mutuels
-                                            WHERE user_id = ?2 AND autre_id = m.user_id))",
-    )
+                                            WHERE user_id = ?2 AND autre_id = m.user_id))"
+    ))
     .bind(conversation)
     .bind(user)
     .fetch_one(db)
@@ -368,23 +386,26 @@ async fn ecriture_ouverte(
 }
 
 /// Condition d'un premier contact, `u` étant l'autre et `?1` soi : même école
-/// ouverte, ni bloqué ni suspendu, et dans l'annuaire ou dans un espace commun.
+/// ouverte ou aucune des deux côtés, ni bloqué ni suspendu, et dans un espace
+/// commun ou, à l'école, dans l'annuaire.
 const CONTACT: &str = "u.id != ?1 AND u.suspended_at IS NULL
-    AND u.organisation_id = (SELECT o.id FROM users m JOIN organisations o ON o.id = m.organisation_id
-                              WHERE m.id = ?1 AND o.closed_at IS NULL)
+    AND u.organisation_id IS (SELECT s.organisation_id FROM users s WHERE s.id = ?1)
+    AND NOT EXISTS (SELECT 1 FROM organisations o
+                     WHERE o.id = u.organisation_id AND o.closed_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM blocages_mutuels b WHERE b.user_id = ?1 AND b.autre_id = u.id)
     AND ((u.trouvable = 1 AND u.username IS NOT NULL
           AND EXISTS (SELECT 1 FROM organisations o WHERE o.id = u.organisation_id AND o.annuaire_ecole = 1))
          OR EXISTS (SELECT 1 FROM space_access a JOIN space_access b ON b.space_id = a.space_id
                      WHERE a.user_id = ?1 AND b.user_id = u.id))";
 
-async fn contact_permis(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<bool> {
+async fn contact_permis(state: &AppState, moi: i64, autre: i64) -> sqlx::Result<bool> {
+    let accord = accord::donne(state);
     sqlx::query_scalar(&format!(
-        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ?2 AND {CONTACT})"
+        "SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = ?2 AND {accord} AND {CONTACT})"
     ))
     .bind(moi)
     .bind(autre)
-    .fetch_one(db)
+    .fetch_one(&state.db)
     .await
 }
 
@@ -392,9 +413,10 @@ async fn contact_permis(db: &SqlitePool, moi: i64, autre: i64) -> sqlx::Result<b
 pub async fn personnes(state: &AppState, user: i64, q: &str) -> AppResult<Vec<Personne>> {
     moi(state, user).await?;
     let q = fold(q.trim().trim_start_matches('@'));
+    let accord = accord::donne(state);
     let lignes: Vec<(i64, String, String, Option<String>, String)> = sqlx::query_as(&format!(
         "SELECT u.id, u.first_name, u.last_name, u.username, u.avatar_color
-           FROM users u WHERE {CONTACT}"
+           FROM users u WHERE {accord} AND {CONTACT}"
     ))
     .bind(user)
     .fetch_all(&state.db)
@@ -492,7 +514,7 @@ pub async fn lister(state: &AppState, user: i64) -> AppResult<Vec<Resume>> {
                 (SELECT max(x.id) FROM messages x WHERE x.conversation_id = c.id
                     AND x.id > m.depuis_id AND x.evenement IS NULL)
            LEFT JOIN users q ON q.id = CASE m.etat WHEN 'actif' THEN d.auteur_id ELSE m.invite_par END
-          WHERE m.user_id = ? AND c.organisation_id = ? AND {INVITATION_VISIBLE}
+          WHERE m.user_id = ? AND c.organisation_id IS ? AND {INVITATION_VISIBLE}
             AND (c.genre = 'groupe' OR d.id IS NOT NULL)
           ORDER BY m.etat = 'invite' DESC, c.dernier_at DESC, c.id DESC LIMIT ?"
     ))
@@ -659,7 +681,7 @@ pub async fn lire(state: &AppState, user: i64, id: i64, jusqua: i64) -> AppResul
     // Mes autres pages, toujours.
     state.messages.envoyer(user, &evenement);
     // Une personne bloquée ne suit plus ce que l'autre lit.
-    if ecriture_ouverte(&state.db, user, id, &a).await? {
+    if ecriture_ouverte(&state.db, state, user, id, &a).await? {
         let montre: Vec<i64> = sqlx::query_scalar(
             "SELECT m.user_id FROM conversation_membres m JOIN users u ON u.id = m.user_id
               WHERE m.conversation_id = ?1 AND m.user_id != ?2 AND m.etat = 'actif'
@@ -724,13 +746,14 @@ pub async fn enregistrer_lus(
 // ---------------------------------------------------------------------
 
 /// Membres actifs d'une conversation et début de ce qu'ils peuvent lire.
-async fn destinataires(db: &SqlitePool, conversation: i64) -> sqlx::Result<Vec<(i64, i64)>> {
-    sqlx::query_as(
+async fn destinataires(state: &AppState, conversation: i64) -> sqlx::Result<Vec<(i64, i64)>> {
+    let accord = accord::donne(state);
+    sqlx::query_as(&format!(
         "SELECT m.user_id, m.depuis_id FROM conversation_membres m JOIN users u ON u.id = m.user_id
-          WHERE m.conversation_id = ? AND m.etat = 'actif' AND u.suspended_at IS NULL",
-    )
+          WHERE m.conversation_id = ? AND m.etat = 'actif' AND u.suspended_at IS NULL AND {accord}"
+    ))
     .bind(conversation)
-    .fetch_all(db)
+    .fetch_all(&state.db)
     .await
 }
 
@@ -739,7 +762,7 @@ async fn diffuser(
     conversation: i64,
     evenement: &serde_json::Value,
 ) -> sqlx::Result<()> {
-    for (user, _) in destinataires(&state.db, conversation).await? {
+    for (user, _) in destinataires(state, conversation).await? {
         state.messages.envoyer(user, evenement);
     }
     Ok(())
@@ -747,7 +770,7 @@ async fn diffuser(
 
 /// Un message nouveau ou changé, à chaque membre tel qu'il a le droit de le voir.
 async fn diffuser_message(state: &AppState, message: &Message) -> sqlx::Result<()> {
-    for (user, depuis) in destinataires(&state.db, message.conversation).await? {
+    for (user, depuis) in destinataires(state, message.conversation).await? {
         if message.id > depuis {
             let vu = message.clone().vu_depuis(depuis);
             state
@@ -767,7 +790,7 @@ async fn diffuser_changement(state: &AppState, conversation: i64) -> sqlx::Resul
 /// « écrit… », relayé aux autres membres.
 async fn ecrit(state: &AppState, user: i64, id: i64) -> AppResult<()> {
     let a = acces(state, user, id).await?;
-    if !ecriture_ouverte(&state.db, user, id, &a).await? {
+    if !ecriture_ouverte(&state.db, state, user, id, &a).await? {
         return Ok(());
     }
     let nom: (String, String, Option<String>) =
@@ -781,7 +804,7 @@ async fn ecrit(state: &AppState, user: i64, id: i64) -> AppResult<()> {
         "user": user,
         "name": nom_vu_par_un_autre(&nom.0, &nom.1, nom.2.as_deref()),
     });
-    for (autre, _) in destinataires(&state.db, id).await? {
+    for (autre, _) in destinataires(state, id).await? {
         if autre != user {
             state.messages.envoyer(autre, &evenement);
         }
@@ -799,9 +822,11 @@ fn notifier(state: &AppState, message: &Message, groupe: bool) {
     let (state, id, conversation) = (state.clone(), message.id, message.conversation);
     tokio::spawn(async move {
         tokio::time::sleep(NOTIF_ATTENTE).await;
-        let absents: sqlx::Result<Vec<i64>> = sqlx::query_scalar(
+        let accord = accord::donne(&state);
+        let absents: sqlx::Result<Vec<i64>> = sqlx::query_scalar(&format!(
             "SELECT m.user_id FROM messages x
                JOIN conversation_membres m ON m.conversation_id = x.conversation_id
+               JOIN users u ON u.id = m.user_id AND u.suspended_at IS NULL AND {accord}
               WHERE x.id = ?1 AND x.supprime_at IS NULL
                 AND m.etat = 'actif' AND m.silencieux = 0 AND m.user_id != ?2 AND m.lu_id < x.id
                 AND NOT EXISTS (SELECT 1 FROM blocages_mutuels
@@ -810,8 +835,8 @@ fn notifier(state: &AppState, message: &Message, groupe: bool) {
                                  WHERE p.conversation_id = x.conversation_id AND p.id < x.id
                                    AND p.id > max(m.lu_id, m.depuis_id)
                                    AND p.auteur_id IS NOT m.user_id AND p.evenement IS NULL
-                                   AND p.supprime_at IS NULL AND p.created_at > x.created_at - ?3)",
-        )
+                                   AND p.supprime_at IS NULL AND p.created_at > x.created_at - ?3)"
+        ))
         .bind(id)
         .bind(auteur.id)
         .bind(NOTIF_PAUSE)
@@ -971,17 +996,8 @@ pub async fn envoyer(
     .bind(user)
     .execute(&mut *tx)
     .await?;
-    // Le tête-à-tête d'un compte supprimé ou suspendu : même refus.
-    let ouvert: bool = a.groupe()
-        || sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM conversation_membres m JOIN users u ON u.id = m.user_id
-                             WHERE m.conversation_id = ? AND m.user_id != ? AND u.suspended_at IS NULL)",
-        )
-        .bind(id)
-        .bind(user)
-        .fetch_one(&mut *tx)
-        .await?;
-    if !ouvert {
+    // Le tête-à-tête d'un compte supprimé, suspendu ou sans accord : même refus.
+    if !ecriture_ouverte(&mut *tx, state, user, id, &a).await? {
         return Err(refus(REFUS));
     }
     tx.commit().await?;
@@ -1026,7 +1042,7 @@ pub async fn modifier(state: &AppState, user: i64, id: i64, texte: &str) -> AppR
     let (conversation, a) = message_lisible(state, user, id).await?;
     freiner(state, user)?;
     let texte = texte_valide(texte)?;
-    if !ecriture_ouverte(&state.db, user, conversation, &a).await? {
+    if !ecriture_ouverte(&state.db, state, user, conversation, &a).await? {
         return Err(refus(REFUS));
     }
     let fait = sqlx::query(
@@ -1106,7 +1122,7 @@ pub async fn reagir(
 ) -> AppResult<Message> {
     let (conversation, a) = message_lisible(state, user, id).await?;
     freiner(state, user)?;
-    if !ecriture_ouverte(&state.db, user, conversation, &a).await? {
+    if !ecriture_ouverte(&state.db, state, user, conversation, &a).await? {
         return Err(refus(REFUS));
     }
     match emoji {
@@ -1143,7 +1159,7 @@ type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
 async fn creer(
     tx: &mut Tx<'_>,
     user: i64,
-    ecole: i64,
+    ecole: Option<i64>,
     titre: Option<&str>,
     paire: Option<&str>,
 ) -> AppResult<Option<i64>> {
@@ -1230,7 +1246,7 @@ pub async fn a_deux(state: &AppState, user: i64, autre: i64) -> AppResult<i64> {
     if let Some(id) = retrouver().await? {
         return Ok(id);
     }
-    if !contact_permis(&state.db, user, autre).await? {
+    if !contact_permis(state, user, autre).await? {
         return Err(AppError::NotFound);
     }
     let mut tx = state.db.begin().await?;
@@ -1256,10 +1272,28 @@ async fn inviter(
         return Err(refus("Choisis entre 1 et 29 personnes."));
     }
     for autre in personnes {
-        if !contact_permis(&state.db, user, *autre).await?
+        if !contact_permis(state, user, *autre).await?
             || !ajouter(tx, conversation, *autre, "invite", Some(user)).await?
         {
             return Err(refus(REFUS_INVITER));
+        }
+        // Sans école, un groupe ne met en relation que des personnes qui le
+        // sont déjà : chacune partage un espace avec chacune des autres.
+        let inconnu: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM conversations c
+                              JOIN conversation_membres m ON m.conversation_id = c.id
+                             WHERE c.id = ?1 AND c.organisation_id IS NULL
+                               AND m.etat IN ('actif', 'invite') AND m.user_id != ?2
+                               AND NOT EXISTS (SELECT 1 FROM space_access a
+                                                 JOIN space_access b ON b.space_id = a.space_id
+                                                WHERE a.user_id = m.user_id AND b.user_id = ?2))",
+        )
+        .bind(conversation)
+        .bind(autre)
+        .fetch_one(&mut **tx)
+        .await?;
+        if inconnu {
+            return Err(refus(REFUS_GROUPE));
         }
     }
     let (membres, invitations): (i64, i64) = sqlx::query_as(
@@ -1342,7 +1376,7 @@ pub async fn repondre(state: &AppState, user: i64, id: i64, accepte: bool) -> Ap
                 depuis_id = (SELECT coalesce(max(id), 0) FROM messages WHERE conversation_id = ?2),
                 lu_id = (SELECT coalesce(max(id), 0) FROM messages WHERE conversation_id = ?2)
           WHERE m.conversation_id = ?2 AND m.user_id = ?3 AND m.etat = 'invite' AND {INVITATION_VISIBLE}
-            AND EXISTS (SELECT 1 FROM conversations WHERE id = ?2 AND organisation_id = ?4)"
+            AND EXISTS (SELECT 1 FROM conversations WHERE id = ?2 AND organisation_id IS ?4)"
     ))
     .bind(if accepte { "actif" } else { "refus" })
     .bind(id)
@@ -1632,8 +1666,8 @@ pub async fn purger(db: &SqlitePool, now: i64) -> sqlx::Result<u64> {
 /// `src/api`, dont chaque route est servie sous `/api/v1`.
 pub fn routes() -> Router<AppState> {
     use crate::api::messagerie::{
-        answer, create_group, edit, erase, invite, leave, list, mark_read, mute, open, people,
-        react, read, remove, rename, send, set_settings, settings, socket,
+        agree, answer, create_group, edit, erase, invite, leave, list, mark_read, mute, open,
+        people, react, read, remove, rename, send, set_settings, settings, socket, withdraw,
     };
     Router::new()
         .route("/conversations", get(list::<Ctx>).post(open::<Ctx>))
@@ -1650,6 +1684,7 @@ pub fn routes() -> Router<AppState> {
         .route("/messages/{id}/reaction", put(react::<Ctx>))
         .route("/people", get(people::<Ctx>))
         .route("/settings", get(settings::<Ctx>).put(set_settings::<Ctx>))
+        .route("/agreement", put(agree::<Ctx>).delete(withdraw::<Ctx>))
         .route("/live", get(socket::<Ctx>))
 }
 
@@ -1658,6 +1693,8 @@ pub fn routes() -> Router<AppState> {
 struct Page {
     shell: Shell,
     moi: i64,
+    /// Compte d'école : la page vide parle de l'école, sinon des espaces.
+    ecole: bool,
     /// Liste et conversation ouverte en JSON : la page s'affiche sans
     /// attendre une seconde requête (`frontend/js/messages.js`).
     liste: String,
@@ -1669,6 +1706,10 @@ struct Page {
 
 async fn afficher(ctx: Ctx, state: AppState, id: Option<i64>) -> AppResult<Response> {
     let user = ctx.user.id;
+    let ouverture = accord::ouverture(&state, user).await?;
+    if matches!(ouverture, Ouverture::AAccepter(_)) || ouverture.refusee() {
+        return accord::page(ctx, &state, ouverture).await;
+    }
     let liste = lister(&state, user).await?;
     let ouverte = match id {
         // Une invitation s'ouvre depuis une notification : la page la montre
@@ -1680,6 +1721,7 @@ async fn afficher(ctx: Ctx, state: AppState, id: Option<i64>) -> AppResult<Respo
     };
     Ok(web::html(Page {
         moi: user,
+        ecole: ctx.user.organisation_id.is_some(),
         liste: serde_json::to_string(&liste)?,
         conversation: if ouverte.is_empty() {
             0
@@ -1713,10 +1755,20 @@ pub async fn ecrire_a(
     State(state): State<AppState>,
     Path(autre): Path<i64>,
 ) -> AppResult<Response> {
+    let ouverture = accord::ouverture(&state, ctx.user.id).await?;
+    if matches!(ouverture, Ouverture::AAccepter(_) | Ouverture::Retiree(_)) {
+        return Ok(see_other("/messages"));
+    }
     match a_deux(&state, ctx.user.id, autre).await {
         Ok(id) => Ok(see_other(&format!("/messages/{id}"))),
         Err(AppError::BadRequest(message)) => {
             ctx.flash_error(message).await?;
+            Ok(see_other("/mon-ecole"))
+        }
+        // Dans l'annuaire mais pas joignable : on ne dit pas pourquoi.
+        Err(AppError::NotFound) if ouverture.ouverte() => {
+            ctx.flash_error("Cette personne n'est pas joignable dans Messages.")
+                .await?;
             Ok(see_other("/mon-ecole"))
         }
         Err(error) => Err(error),

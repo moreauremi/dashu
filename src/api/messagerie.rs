@@ -11,10 +11,11 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{ApiResult, ApiUser};
+use super::{ApiError, ApiResult, ApiUser};
 use crate::AppState;
 use crate::appli::Identite;
 use crate::auth::session::Ctx;
+use crate::messagerie::accord::{self, Ouverture};
 use crate::messagerie::live::{self, Preuve};
 use crate::messagerie::{self, Conversation, Message, Personne};
 use crate::web::AppError;
@@ -64,12 +65,58 @@ impl Qui for ApiUser {
 pub(crate) type Corps<T> = Result<Json<T>, JsonRejection>;
 
 /// `GET /conversations` : mes conversations et invitations, et la pastille.
+/// Sans accord : la pastille seule (on peut déjà être joignable), et dans
+/// `agreement` ce qu'il faut lire avant d'entrer.
+/// 200 et non 404, qui retirerait l'onglet de l'app.
 pub(crate) async fn list<Q: Qui>(qui: Q, State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let ouverture = accord::ouverture(&state, qui.id()).await?;
+    // Messages fermé : pas de pastille qu'on ne pourrait pas effacer.
+    let unread = if ouverture.refusee() {
+        0
+    } else {
+        messagerie::non_lus(&state.db, qui.id()).await?
+    };
+    if matches!(ouverture, Ouverture::AAccepter(_) | Ouverture::Retiree(_)) {
+        let conditions = accord::conditions(&state, ouverture);
+        return Ok(Json(
+            json!({ "conversations": [], "unread": unread, "agreement": conditions }),
+        ));
+    }
     let conversations = messagerie::lister(&state, qui.id()).await?;
-    let unread = messagerie::non_lus(&state.db, qui.id()).await?;
     Ok(Json(
         json!({ "conversations": conversations, "unread": unread }),
     ))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct Agreement {
+    /// La version lue.
+    version: String,
+}
+
+/// `PUT /agreement` : j'accepte ces conditions. 409 si elles ont changé depuis.
+pub(crate) async fn agree<Q: Qui>(
+    qui: Q,
+    State(state): State<AppState>,
+    corps: Corps<Agreement>,
+) -> ApiResult<StatusCode> {
+    let Json(corps) = corps?;
+    accord::accepter(&state, qui.id(), &corps.version)
+        .await
+        .map_err(|refus| match refus {
+            AppError::BadRequest(message) => ApiError::new(StatusCode::CONFLICT, message),
+            autre => autre.into(),
+        })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /agreement` : je refuse, ou je retire mon accord.
+pub(crate) async fn withdraw<Q: Qui>(
+    qui: Q,
+    State(state): State<AppState>,
+) -> ApiResult<StatusCode> {
+    accord::retirer(&state, qui.id()).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
@@ -118,11 +165,13 @@ pub(crate) struct Settings {
 pub(crate) async fn settings<Q: Qui>(
     qui: Q,
     State(state): State<AppState>,
-) -> ApiResult<Json<Settings>> {
+) -> ApiResult<Json<Value>> {
     messagerie::moi(&state, qui.id()).await?;
-    Ok(Json(Settings {
-        read_receipts: messagerie::lus_montres(&state.db, qui.id()).await?,
-    }))
+    let (accepted_at, ..) = accord::trace(&state.db, qui.id()).await?;
+    Ok(Json(json!({
+        "read_receipts": messagerie::lus_montres(&state.db, qui.id()).await?,
+        "agreement": { "accepted_at": accepted_at, "withdraw": accord::RETRAIT },
+    })))
 }
 
 pub(crate) async fn set_settings<Q: Qui>(

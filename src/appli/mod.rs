@@ -243,6 +243,10 @@ pub fn router(state: &AppState) -> Router<AppState> {
         )
         .route("/messaging/live", get(messagerie::socket::<ApiUser>))
         .route(
+            "/messaging/agreement",
+            put(messagerie::agree::<ApiUser>).delete(messagerie::withdraw::<ApiUser>),
+        )
+        .route(
             "/messaging/messages/{id}",
             patch(messagerie::edit::<ApiUser>).delete(messagerie::erase::<ApiUser>),
         )

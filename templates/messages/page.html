@@ -34,7 +34,7 @@
 <div class="msg" data-msg data-moi="{{ moi }}" data-conversation="{{ conversation }}" data-reactions="{{ reactions }}" data-liste="{{ liste }}" data-ouverte="{{ ouverte }}">
   <section class="msg-liste ios-page" aria-label="Conversations">
     <div data-conversations></div>
-    <div class="empty-state" data-aucune hidden>{{ crate::assets::icon("chat")|safe }}<p>Aucune conversation pour l'instant. Écris à quelqu'un de ton école.</p></div>
+    <div class="empty-state" data-aucune hidden>{{ crate::assets::icon("chat")|safe }}<p>Aucune conversation pour l'instant. {% if ecole %}Écris à quelqu'un de ton école.{% else %}Écris à une personne avec qui tu partages un espace.{% endif %}</p></div>
   </section>
 
   {% if conversation == 0 %}

@@ -1,0 +1,35 @@
+{% extends "layout.html" %}
+{% block title %}Messages · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+{#- Première ouverture de Messages, ou après un refus (src/messagerie/accord.rs,
+    qui tient aussi le texte : l'app montre le même). -#}
+{% let ios_back_href = "" %}
+{% let ios_back_label = "" %}
+{% let ios_title = "Messages" %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head">
+  <h1>Messages</h1>
+</header>
+
+<section class="card" aria-labelledby="msg-accord">
+  <header class="card-head"><h2 id="msg-accord">{{ conditions.titre }}</h2></header>
+  <div class="card-body stack">
+    <p><a href="/cgu">Conditions d'utilisation</a> · <a href="/confidentialite">Confidentialité</a></p>
+    {% for texte in conditions.textes %}
+    <p>{{ texte }}</p>
+    {% endfor %}
+    <form method="post" action="/messages/accord">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <input type="hidden" name="version" value="{{ conditions.version }}">
+      <button class="btn btn-primary" type="submit">{{ conditions.bouton }}</button>
+    </form>
+    {% if let Some(refuser) = conditions.refuser %}
+    <form method="post" action="/messages/retrait">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <button class="btn" type="submit">{{ refuser }}</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

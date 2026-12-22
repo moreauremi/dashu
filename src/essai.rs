@@ -54,6 +54,9 @@ pub fn ecriture_permise(chemin: &str) -> bool {
     const EXACT: &[&str] = &[
         "/space",
         "/visite",
+        // Accepter ou refuser Messages (`messagerie::accord`).
+        "/messages/accord",
+        "/messages/retrait",
         // « J'ai compris » (`annonces`).
         crate::annonces::PAGE,
         "/profile/avatar",

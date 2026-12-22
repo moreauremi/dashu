@@ -385,11 +385,13 @@ impl FromRequestParts<AppState> for ApiUser {
             Self::load(state, id, via).await?
         };
         // En lecture seule, l'app garde ce que garde le site
-        // (`essai::ecriture_permise`) : acquitter une annonce, signaler, bloquer.
+        // (`essai::ecriture_permise`) : acquitter une annonce, signaler, bloquer,
+        // accepter ou refuser Messages.
         let chemin = parts.uri.path();
         let chemin = chemin.strip_prefix("/api/app/v1").unwrap_or(chemin);
         let permise = par_l_app
             && (chemin == "/reports"
+                || chemin == "/messaging/agreement"
                 || chemin.starts_with("/annonces/")
                 || chemin.starts_with("/blocks/"));
         if !matches!(parts.method, Method::GET | Method::HEAD) && !permise {

@@ -389,6 +389,7 @@ impl TestApp {
             smtp: None,
             stripe: None,
             messagerie: false,
+            messagerie_pour_tous: 0,
             signalement: false,
             memoire: None,
             app_ios: true,
@@ -407,6 +408,11 @@ impl TestApp {
             files_dir,
             work_dir,
         }
+    }
+
+    /// Le routeur refait sur l'état courant (après un changement de configuration).
+    pub fn refaire_le_routeur(&mut self) {
+        self.router = build_router(self.state.clone());
     }
 
     /// La même instance, relancée avec `SIGNALEMENT_ACTIF=1`.
@@ -599,7 +605,18 @@ impl TestApp {
     }
 
     /// Le même serveur, messagerie allumée ; elle ne va pas sans le signalement.
-    pub fn avec_messagerie(self) -> Self {
+    /// Tous les comptes ont accepté, ceux que le test créera ensuite aussi.
+    pub async fn avec_messagerie(self) -> Self {
+        for sql in [
+            "UPDATE users SET messages_accord_le = 1",
+            "CREATE TRIGGER accord_des_tests AFTER INSERT ON users
+             BEGIN UPDATE users SET messages_accord_le = 1 WHERE id = NEW.id; END",
+        ] {
+            sqlx::query(sql)
+                .execute(&self.state.db)
+                .await
+                .expect("accord des tests");
+        }
         let mut app = self.avec_signalement();
         Arc::make_mut(&mut app.state.config).messagerie = true;
         app.router = dashu::build_router(app.state.clone());

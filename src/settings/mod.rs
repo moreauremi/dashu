@@ -27,6 +27,7 @@ use crate::AppState;
 use crate::auth::password;
 use crate::auth::session::{Ctx, EPOCH, SIGNED_IN_AT, Shell};
 use crate::calendar::sync;
+use crate::messagerie::accord::Ouverture;
 use crate::registry::{self, Shown};
 use crate::spaces::{self, nom_vu_par_un_autre};
 use crate::tabbar::{self, Tab};
@@ -204,6 +205,8 @@ struct SettingsPage {
     annuaire_photo: bool,
     /// « Montrer quand j'ai lu un message » (messagerie ouverte).
     messages_lus: bool,
+    /// Où en est le compte avec Messages (`messagerie::accord`).
+    messages: Ouverture,
     profile_max: usize,
     /// Couleur et icône présélectionnées pour un nouvel espace.
     new_color: &'static str,
@@ -388,6 +391,7 @@ async fn render(
         trouvable: true,
         annuaire_photo: false,
         messages_lus: true,
+        messages: Ouverture::Absente,
         profile_max: profile::NAME_MAX_CHARS,
         tab_choices: Vec::new(),
         tab_max: tabbar::MAX,
@@ -434,6 +438,7 @@ async fn render(
                 crate::noms::reglages(&state.db, ctx.user.id).await?;
             page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
             page.messages_lus = crate::messagerie::lus_montres(&state.db, ctx.user.id).await?;
+            page.messages = crate::messagerie::accord::ouverture(state, ctx.user.id).await?;
         }
         "apparence" | BARRE => {
             let current: Vec<_> = tabbar::selected(ctx.user.mobile_tabs.as_deref())

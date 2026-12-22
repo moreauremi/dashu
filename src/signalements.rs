@@ -1141,6 +1141,8 @@ struct AdminPage {
     groupes: [(&'static str, Vec<Fiche>); 2],
     /// Comptes suspendus : numéro, nom, date.
     suspendus: Vec<(i64, String, String)>,
+    /// Avant la date promise à tous : la case « Urgence » se montre.
+    urgence: bool,
     max: usize,
 }
 
@@ -1168,6 +1170,7 @@ pub async fn admin_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Re
                 )
             })
             .collect(),
+        urgence: time::now() < state.config.messagerie_pour_tous,
         max: TEXTE_MAX,
         shell: ctx.shell("settings").await?,
     }))
@@ -1178,7 +1181,14 @@ pub struct DecisionForm {
     action: String,
     #[serde(default)]
     raison: String,
+    /// Case « Urgence » : suspendre malgré [`TROP_TOT`].
+    #[serde(default)]
+    urgence: Option<String>,
 }
+
+/// Les textes légaux promettent de ne pas suspendre avant cette date un compte
+/// d'avant le 23 décembre 2026 qui n'a pas accepté les nouvelles conditions.
+const TROP_TOT: &str = "Ce compte n'a pas accepté les conditions du 23 décembre 2026 : pas de suspension avant le 8 janvier 2027. En cas d'urgence seulement (contenu illégal, attaque ou danger pour quelqu'un), coche « Urgence ».";
 
 /// `POST /settings/instance/signalements/{id}`
 pub async fn decider(
@@ -1188,7 +1198,17 @@ pub async fn decider(
     axum::Form(form): axum::Form<DecisionForm>,
 ) -> AppResult<Response> {
     require_admin(&state, &ctx).await?;
-    match appliquer(&state, ctx.user.id, id, &form.action, form.raison.trim()).await? {
+    let urgence = form.urgence.is_some();
+    match appliquer(
+        &state,
+        ctx.user.id,
+        id,
+        &form.action,
+        form.raison.trim(),
+        urgence,
+    )
+    .await?
+    {
         Ok(()) => ctx.flash_ok(action_label(&form.action)).await?,
         Err(refus) => ctx.flash_error(refus).await?,
     }
@@ -1201,6 +1221,7 @@ async fn appliquer(
     id: i64,
     action: &str,
     raison: &str,
+    urgence: bool,
 ) -> AppResult<Result<(), &'static str>> {
     let db = &state.db;
     type Vise = (String, i64, Option<i64>, Option<i64>, Option<i64>, i64);
@@ -1253,6 +1274,12 @@ async fn appliquer(
             }
         }
         "suspendre" => {
+            if let Some(vise) = vise
+                && !urgence
+                && !messagerie::accord::conditions_en_vigueur(state, vise).await?
+            {
+                return Ok(Err(TROP_TOT));
+            }
             // `session_epoch` change : une session gardée ne se rouvre pas
             // quand le compte est réactivé.
             let fait = sqlx::query(

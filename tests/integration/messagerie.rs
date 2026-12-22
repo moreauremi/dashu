@@ -15,7 +15,7 @@ use crate::common::{ALICE, API_TOKEN, Client, TestApp, device, fake_service, sub
 use crate::organisations::{A1, A2, A3, ADMIN_A, B1, deux_ecoles};
 use dashu::messagerie::live::Preuve;
 
-const API: &str = "/messages/api";
+pub(crate) const API: &str = "/messages/api";
 
 type Ws =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
@@ -48,8 +48,11 @@ async fn ecoles() -> TestApp {
         dashu::annuaire::regler(&app.state.db, ecole, true)
             .await
             .unwrap();
+        dashu::messagerie::regler(&app.state.db, ecole, true)
+            .await
+            .unwrap();
     }
-    app.avec_messagerie()
+    app.avec_messagerie().await
 }
 
 /// Un navigateur connecté, avec son jeton CSRF.
@@ -59,12 +62,12 @@ async fn ouvrir(app: &TestApp, email: &str) -> Client {
     client
 }
 
-fn corps(reponse: &crate::common::TestResponse) -> Value {
+pub(crate) fn corps(reponse: &crate::common::TestResponse) -> Value {
     serde_json::from_str(&reponse.body)
         .unwrap_or_else(|_| panic!("JSON attendu : {} {}", reponse.status, reponse.body))
 }
 
-async fn a_deux(app: &TestApp, moi: &mut Client, autre: &str) -> i64 {
+pub(crate) async fn a_deux(app: &TestApp, moi: &mut Client, autre: &str) -> i64 {
     let user = app.user_id(autre).await;
     let r = moi
         .post_json(&format!("{API}/conversations"), &json!({ "user": user }))
@@ -73,7 +76,7 @@ async fn a_deux(app: &TestApp, moi: &mut Client, autre: &str) -> i64 {
     corps(&r)["id"].as_i64().unwrap()
 }
 
-async fn envoyer(
+pub(crate) async fn envoyer(
     moi: &mut Client,
     conversation: i64,
     texte: &str,
@@ -86,7 +89,7 @@ async fn envoyer(
     .await
 }
 
-async fn dire(moi: &mut Client, conversation: i64, texte: &str) -> i64 {
+pub(crate) async fn dire(moi: &mut Client, conversation: i64, texte: &str) -> i64 {
     // La clé vient du texte : unique dans un test, stable d'un essai à l'autre.
     let cle: String = texte.bytes().map(|o| format!("{o:02x}")).collect();
     let r = envoyer(moi, conversation, texte, &format!("{cle:0>8.64}")).await;
@@ -94,7 +97,7 @@ async fn dire(moi: &mut Client, conversation: i64, texte: &str) -> i64 {
     corps(&r)["id"].as_i64().unwrap()
 }
 
-async fn lire(moi: &mut Client, conversation: i64) -> Value {
+pub(crate) async fn lire(moi: &mut Client, conversation: i64) -> Value {
     let r = moi
         .get(&format!("{API}/conversations/{conversation}"))
         .await;
@@ -112,7 +115,7 @@ fn textes(conversation: &Value) -> Vec<&str> {
         .collect()
 }
 
-async fn liste(moi: &mut Client) -> Value {
+pub(crate) async fn liste(moi: &mut Client) -> Value {
     corps(&moi.get(&format!("{API}/conversations")).await)
 }
 
@@ -131,7 +134,7 @@ async fn groupe(app: &TestApp, moi: &mut Client, titre: &str, gens: &[&str]) -> 
     corps(&r)["id"].as_i64().unwrap()
 }
 
-async fn repondre(moi: &mut Client, conversation: i64, accept: bool) -> StatusCode {
+pub(crate) async fn repondre(moi: &mut Client, conversation: i64, accept: bool) -> StatusCode {
     moi.post_json(
         &format!("{API}/conversations/{conversation}/answer"),
         &json!({ "accept": accept }),
@@ -150,7 +153,7 @@ async fn supprimer_compte(moi: &mut Client) {
     assert_eq!(r.location(), "/login?compte=supprime", "{}", r.body);
 }
 
-async fn compter(app: &TestApp, sql: &str) -> i64 {
+pub(crate) async fn compter(app: &TestApp, sql: &str) -> i64 {
     sqlx::query_scalar(sql)
         .fetch_one(&app.state.db)
         .await
@@ -1326,6 +1329,36 @@ async fn l_app_d_un_compte_d_ecole_lit_ecrit_et_se_coupe() {
     let preuve = Preuve::App(autorisation);
     assert!(preuve.valable(&app.state, user).await);
     assert!(!preuve.valable(&app.state, autre).await);
+    for (suspendu, vaut) in [("1", false), ("NULL", true)] {
+        sqlx::query(&format!(
+            "UPDATE users SET suspended_at = {suspendu} WHERE id = ?"
+        ))
+        .bind(user)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+        assert_eq!(
+            preuve.valable(&app.state, user).await,
+            vaut,
+            "suspendu : {suspendu}"
+        );
+    }
+    let (_, renouvellement) = crate::app_connexion::telephone(&app, A1).await;
+    let retire: i64 = sqlx::query_scalar("SELECT max(id) FROM app_autorisations WHERE user_id = ?")
+        .bind(user)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let second = Preuve::App(retire);
+    assert!(second.valable(&app.state, user).await);
+    let demande = json!({ "jeton": renouvellement });
+    app.api(Method::POST, "/app/revoquer", Some(demande), None)
+        .await;
+    assert!(
+        !second.valable(&app.state, user).await,
+        "téléphone retiré : le canal ouvert se ferme"
+    );
+    assert!(preuve.valable(&app.state, user).await, "l'autre reste");
     dashu::appli::regler(&app.state.db, ecole, false)
         .await
         .unwrap();

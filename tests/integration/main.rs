@@ -61,6 +61,7 @@ mod memoire_vault;
 mod memoire_vecteurs;
 mod menu_actions;
 mod messagerie;
+mod messagerie_perso;
 mod microsoft;
 mod minuteur;
 mod modeles_notes;
