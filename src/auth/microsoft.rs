@@ -1063,7 +1063,7 @@ pub async fn creer(
     tracing::info!("compte créé par Microsoft");
     sign_in(&state, &session, user).await?;
     session.insert(PAR_MICROSOFT, true).await?;
-    Ok(see_other("/"))
+    Ok(see_other(&super::after_sign_in(&session).await?))
 }
 
 /// `GET /auth/microsoft/consentement` : retour de l'`adminconsent`. Une

@@ -1509,3 +1509,28 @@ async fn seules_les_pages_du_bouton_partent_chez_microsoft() {
     let page = visiteur.get_boosted("/notes").await;
     assert_eq!(page.header("hx-redirect"), "/login");
 }
+
+/// La création reprend ce qui attendait la connexion, comme une connexion.
+#[tokio::test]
+async fn la_creation_reprend_la_page_demandee() {
+    use crate::oauth;
+    let p = pilote().await;
+    let creer_depuis = async |attente: &str, oid: &str, adresse: &str| {
+        let mut navigateur = p.app.client();
+        assert_eq!(navigateur.get(attente).await.location(), "/login");
+        let depart = partir(&mut navigateur).await;
+        let jeton = membre_a(&p, &depart, oid, adresse);
+        revenir(&p, &mut navigateur, &depart, &jeton).await;
+        creer(&mut navigateur, true).await.location().to_string()
+    };
+    assert_eq!(
+        creer_depuis("/e/ecole/notes", "oid-1", "un@ecole-a.test").await,
+        "/e/ecole/notes"
+    );
+    let client = oauth::register(&p.app, oauth::CLAUDE_CALLBACK).await;
+    let url = oauth::authorize_url(&client, oauth::CLAUDE_CALLBACK, oauth::CHALLENGE);
+    assert_eq!(
+        creer_depuis(&url, "oid-2", "deux@ecole-a.test").await,
+        "/oauth/authorize"
+    );
+}
