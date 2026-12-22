@@ -3,7 +3,8 @@
    avec la police et la taille de texte du téléphone, comme la lecture native. */
 
 html {
-  /* -apple-system-body suit la taille de texte réglée sur l'iPhone. */
+  font: 17px/1.45 system-ui, sans-serif;
+  /* Celle du système, à la taille de texte réglée sur l'iPhone. */
   font: -apple-system-body;
   scroll-padding: 24px 0;
 }
@@ -24,7 +25,7 @@ html {
 }
 
 .appli-note input.note-title[type="text"] {
-  padding: 8px 0 4px;
+  padding: 8px 0 12px;
   font: inherit;
   font-size: 1.65rem;
   font-weight: 700;
