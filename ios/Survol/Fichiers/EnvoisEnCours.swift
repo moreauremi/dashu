@@ -1,0 +1,190 @@
+import Observation
+import SurvolKit
+import SwiftUI
+
+/// Un envoi dans la file : en attente, en cours, en pause (réseau), raté ou fini.
+@Observable @MainActor
+final class Transfert: Identifiable {
+    enum Etat: Equatable {
+        case attente, enCours
+        /// Le réseau ou le serveur manque : l'envoi reprend seul au retour (ou par « Reprendre »).
+        case pause(String)
+        /// Refus définitif : il reste affiché jusqu'à ce qu'on le ferme.
+        case echec(String)
+        case termine
+    }
+
+    var envoi: EnvoiEnAttente
+    var envoye = 0
+    var etat = Etat.attente
+    @ObservationIgnored var tache: Task<Void, Never>?
+    nonisolated let id: UUID
+
+    init(_ envoi: EnvoiEnAttente) {
+        self.envoi = envoi
+        id = envoi.id
+    }
+}
+
+/// Ce que l'on veut envoyer : un fichier déjà sur le téléphone (copie du sélecteur, appareil photo).
+struct SourceEnvoi {
+    let url: URL
+    let nom: String
+    /// `url` est celle d'un sélecteur de Fichiers : il faut en demander l'accès le temps de la copie.
+    var accesProtege = false
+    /// `url` est une copie temporaire à nous : on l'efface une fois copiée dans `envois/`.
+    var effacerApres = false
+}
+
+/// La file des envois : un à la fois, repris après une coupure ou un redémarrage (le serveur garde les octets reçus).
+@Observable @MainActor
+final class EnvoisEnCours {
+    private(set) var transferts: [Transfert] = []
+    var avis: Avis?
+    /// Change quand un fichier part pour de bon : retour haptique.
+    private(set) var finis = 0
+    /// Appelé avec le fichier rangé par le serveur.
+    @ObservationIgnored var termine: (Fichier) -> Void = { _ in }
+
+    @ObservationIgnored private let session: Session
+    @ObservationIgnored private let journal: JournalEnvois
+    @ObservationIgnored private let televerseur: Televerseur
+    @ObservationIgnored private var actif: Transfert?
+
+    init(session: Session) {
+        self.session = session
+        journal = JournalEnvois(fichiers: FichiersLocaux(cache: session.client.dossierDuCache))
+        televerseur = Televerseur(serveur: session.client)
+        // Ce qui n'avait pas fini au dernier lancement repart tout de suite.
+        transferts = journal.lister().map(Transfert.init)
+        lancer()
+    }
+
+    var enCours: Bool { transferts.contains { $0.etat == .enCours || $0.etat == .attente } }
+
+    // MARK: Ajouter
+
+    /// Range une copie de chaque source dans `envois/`, et met l'envoi en file. Dit avant d'envoyer ce que le serveur refuserait
+    /// (taille maximale, plafond du compte) quand la route `/files/stockage` le permet.
+    func ajouter(_ sources: [SourceEnvoi], dans lieu: Lieu, stockage: Stockage?) {
+        var refuses: [String] = []
+        var occupe = stockage?.used ?? 0
+        for s in sources {
+            let acces = s.accesProtege && s.url.startAccessingSecurityScopedResource()
+            defer {
+                if acces { s.url.stopAccessingSecurityScopedResource() }
+                if s.effacerApres { try? FileManager.default.removeItem(at: s.url) }
+            }
+            let taille = try? s.url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            guard let taille else {
+                refuses.append("« \(NomsFichiers.nettoye(s.nom)) » n’a pas pu être lu.")
+                continue
+            }
+            if let stockage, let refus = Stockage(used: occupe, cap: stockage.cap, max_upload: stockage.max_upload).refus(pour: taille) {
+                refuses.append(Self.phrase(refus, nom: NomsFichiers.nettoye(s.nom)))
+                continue
+            }
+            do {
+                let envoi = try journal.ajouter(copiant: s.url, nom: s.nom, espace: lieu.espace, dossier: lieu.dossier)
+                occupe += taille
+                transferts.append(Transfert(envoi))
+            } catch {
+                refuses.append("« \(NomsFichiers.nettoye(s.nom)) » n’a pas pu être préparé. Il n’y a peut-être plus de place sur le téléphone.")
+            }
+        }
+        if let premier = refuses.first {
+            avis = Avis(texte: refuses.count == 1 ? premier : "\(refuses.count) fichiers n’ont pas été ajoutés. \(premier)", sorte: .echec)
+        }
+        lancer()
+    }
+
+    static func phrase(_ refus: RefusEnvoi, nom: String) -> String {
+        switch refus {
+        case .tropGros(let max):
+            "« \(nom) » est trop gros : \(octets(max)) au plus par fichier."
+        case .espacePlein(let restant, let plafond):
+            "Pas assez de place pour « \(nom) » : il te reste \(octets(restant)) sur \(octets(plafond))."
+        }
+    }
+
+    static func octets(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+
+    // MARK: Gestes
+
+    func annuler(_ t: Transfert) {
+        t.tache?.cancel()
+        journal.retirer(t.envoi)
+        transferts.removeAll { $0.id == t.id }
+        if actif?.id == t.id { actif = nil }
+        lancer()
+    }
+
+    func reprendre(_ t: Transfert) {
+        guard case .pause = t.etat else { return }
+        t.etat = .attente
+        lancer()
+    }
+
+    /// Le réseau est revenu (ou l'app est revenue au premier plan) : tout ce qui attendait repart.
+    func reprendreTout() {
+        for t in transferts { if case .pause = t.etat { t.etat = .attente } }
+        lancer()
+    }
+
+    func fermer(_ t: Transfert) {
+        transferts.removeAll { $0.id == t.id }
+    }
+
+    // MARK: La file
+
+    private func lancer() {
+        guard actif == nil, let t = transferts.first(where: { $0.etat == .attente }) else { return }
+        actif = t
+        t.etat = .enCours
+        t.tache = Task { await executer(t) }
+    }
+
+    private func executer(_ t: Transfert) async {
+        let journal = self.journal
+        do {
+            let fichier = try await televerseur.envoyer(
+                t.envoi, depuis: journal.fichier(de: t.envoi),
+                ouvert: { id in Task { @MainActor in t.envoi.upload = id; journal.noterUpload(id, pour: t.envoi) } },
+                progression: { n in Task { @MainActor in t.envoye = max(t.envoye, n) } }
+            )
+            journal.retirer(t.envoi)
+            t.envoye = t.envoi.taille
+            t.etat = .termine
+            finis += 1
+            termine(fichier)
+            AccessibilityNotification.Announcement("\(fichier.name) est envoyé.").post()
+            Task {
+                try? await Task.sleep(for: .seconds(3))
+                fermer(t)
+            }
+        } catch is CancellationError {
+            // `annuler` a déjà tout rangé.
+        } catch {
+            classer(error, pour: t)
+        }
+        if actif?.id == t.id { actif = nil }
+        lancer()
+    }
+
+    private func classer(_ erreur: any Error, pour t: Transfert) {
+        session.noter(erreur)
+        switch erreur {
+        case let e as ErreurSurvol where e.serveurInjoignable || e == .deconnecte:
+            t.etat = .pause(e == .deconnecte ? "Reconnecte-toi pour continuer l’envoi." : e.phrase + " L’envoi reprendra.")
+        case let e as ErreurSurvol:
+            // Refus du serveur (plafond, taille, droits) : inutile de réessayer.
+            journal.retirer(t.envoi)
+            t.etat = .echec(e.phrase)
+        case let e as ErreurEnvoi where e == .fichierIllisible:
+            journal.retirer(t.envoi)
+            t.etat = .echec("Le fichier n’est plus lisible sur ce téléphone.")
+        default:
+            t.etat = .pause("L’envoi a été interrompu. Il reprendra.")
+        }
+    }
+}

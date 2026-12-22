@@ -64,6 +64,30 @@ public actor ClientAPI {
         _ = try await appeler("DELETE", chemin, [:], nil)
     }
 
+    // MARK: Octets bruts (fichiers)
+
+    /// Un corps brut (un morceau de fichier) : rend le code et le corps tels que le serveur les donne, sans en faire
+    /// une erreur. Les envois de fichiers lisent `received` dans un 409.
+    public func envoyerOctets(_ methode: Methode, _ chemin: String, _ query: [String: String], _ corps: Data,
+                              type: String) async throws -> (code: Int, corps: Data) {
+        let (code, octets) = try await appelerBrut(methode.rawValue, chemin, query, corps, type, delai: 60)
+        return (code, octets)
+    }
+
+    /// Une requête `GET` déjà munie du jeton, pour un téléchargement que l'app fait en flux vers un fichier (`URLSession.download`) :
+    /// `Transport` rend tout en mémoire, un fichier de 2 Go n'y tient pas. `apresRefus` : le serveur vient de répondre 401,
+    /// on renouvelle d'abord. L'app ne garde pas cette requête.
+    public func requeteAuthentifiee(_ chemin: String, _ query: [String: String] = [:], apresRefus: Bool = false) async throws -> URLRequest {
+        let jeton: String
+        if apresRefus { jeton = try await renouveler(echoue: acces) } else { jeton = try await jetonValide() }
+        var r = try preparer("GET", chemin, query, nil, "application/json", jeton, 60)
+        r.setValue("*/*", forHTTPHeaderField: "Accept")
+        return r
+    }
+
+    /// Le dossier du cache du compte : les fichiers ouverts et les envois y vivent, et partent avec lui à la déconnexion.
+    public nonisolated var dossierDuCache: URL { cache.dossier }
+
     // MARK: Connexion et déconnexion
 
     /// Échange le code reçu au retour de `ASWebAuthenticationSession` contre les jetons (`POST /app/jeton`).
@@ -136,34 +160,40 @@ public actor ClientAPI {
     // MARK: Appel authentifié
 
     private func appeler(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?) async throws -> Data {
+        let (code, octets) = try await appelerBrut(methode, chemin, query, corps, "application/json")
+        guard (200..<300).contains(code) else { throw Self.erreur(code, octets) }
+        return octets
+    }
+
+    /// Le code et le corps, sans interpréter les refus (sauf le 401, qui renouvelle le jeton une fois).
+    private func appelerBrut(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?,
+                             _ type: String, delai: TimeInterval = 20) async throws -> (code: Int, octets: Data) {
         var jeton = try await jetonValide()
         for tentative in 0..<2 {
-            let (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, jeton))
-            switch rep.statusCode {
-            case 200..<300:
-                noterContact()
-                return octets
-            case 401 where tentative == 0:
+            let (octets, rep) = try await envoyerBrut(try preparer(methode, chemin, query, corps, type, jeton, delai))
+            if rep.statusCode == 401, tentative == 0 {
                 jeton = try await renouveler(echoue: jeton)
-            default:
-                throw Self.erreur(rep.statusCode, octets)
+                continue
             }
+            if (200..<300).contains(rep.statusCode) { noterContact() }
+            return (rep.statusCode, octets)
         }
         throw ErreurSurvol.illisible // inatteignable : la 2e tentative rend ou lève
     }
 
     /// Seul endroit qui prépare une requête avec le jeton : c'est ici que les requêtes signées (J7) s'ajouteront.
-    private func preparer(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?, _ jeton: String) throws -> URLRequest {
+    private func preparer(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: Data?, _ type: String,
+                          _ jeton: String, _ delai: TimeInterval) throws -> URLRequest {
         guard chemin.hasPrefix("/"), let url = Self.url(racine, "/api/app/v1" + chemin, query) else { throw ErreurSurvol.illisible }
         var r = URLRequest(url: url)
         r.httpMethod = methode
-        r.timeoutInterval = 20
+        r.timeoutInterval = delai
         r.cachePolicy = .reloadIgnoringLocalCacheData
         r.setValue("Bearer \(jeton)", forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Accept")
         if let corps {
             r.httpBody = corps
-            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.setValue(type, forHTTPHeaderField: "Content-Type")
         }
         return r
     }
@@ -299,7 +329,7 @@ public actor ClientAPI {
 
 extension ErreurSurvol {
     /// Réseau coupé, 429 ou 5xx : on retombe sur le cache, sans jamais déconnecter.
-    var serveurInjoignable: Bool {
+    public var serveurInjoignable: Bool {
         switch self {
         case .horsLigne, .indisponible: return true
         default: return false

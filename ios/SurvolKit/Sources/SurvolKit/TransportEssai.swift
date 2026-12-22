@@ -28,10 +28,11 @@ public actor TransportEssai: Transport {
         if chemin.hasPrefix("/api/app/v1") { chemin.removeFirst("/api/app/v1".count) }
         let query = Self.parametres(url)
         let corps = r.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any] ?? [:]
+        let longueur = r.httpBody?.count ?? 0
 
         do {
             if etat == nil { etat = try Etat(dossier: dossier, maintenant: maintenant()) }
-            let (code, octets) = try etat!.repondre(methode, chemin, query, corps, maintenant: maintenant())
+            let (code, octets) = try etat!.repondre(methode, chemin, query, corps, longueur: longueur, maintenant: maintenant())
             return (octets, Self.reponse(url, code))
         } catch let e as ErreurEssai {
             return (Self.erreur(e.message), Self.reponse(url, e.code))
@@ -70,7 +71,11 @@ struct Etat {
     var calendrier: [Evenement]
     var evenements: [Int: EvenementPerso]
     var reglages: Reglages
-    let fixes: [String: Data] // spaces, moi, files, folders, dashboard_perso : tels quels, décalés
+    var fichiers: [Fichier]
+    var dossiers: [Dossier]
+    /// Envois ouverts : identifiant, fichier à créer, octets reçus.
+    var envois: [String: EnvoiEssai] = [:]
+    let fixes: [String: Data] // spaces, moi, dashboard_perso : tels quels, décalés
 
     private static var encodeur: JSONEncoder { JSONEncoder() }
 
@@ -104,9 +109,10 @@ struct Etat {
         }
         evenements = evts
         reglages = try lire("settings.json", Reglages.self)
+        fichiers = try lire("files.json", [Fichier].self)
+        dossiers = try lire("folders.json", [Dossier].self)
         var f: [String: Data] = [:]
-        for (route, nom) in [("/spaces", "spaces.json"), ("/moi", "moi.json"), ("/files", "files.json"),
-                             ("/folders", "folders.json"), ("/spaces/perso/dashboard", "dashboard_perso.json")] {
+        for (route, nom) in [("/spaces", "spaces.json"), ("/moi", "moi.json"), ("/spaces/perso/dashboard", "dashboard_perso.json")] {
             f[route] = try brut(nom)
         }
         fixes = f
@@ -120,7 +126,7 @@ struct Etat {
     // MARK: Routes
 
     mutating func repondre(_ methode: String, _ chemin: String, _ query: [String: String], _ corps: [String: Any],
-                           maintenant: Date) throws -> (Int, Data) {
+                           longueur: Int = 0, maintenant: Date) throws -> (Int, Data) {
         let seg = chemin.split(separator: "/").map(String.init)
         let aujourdhui = Paris.jour(maintenant)
         // « PATCH /tasks/# » : les numéros deviennent #, ids les garde dans l'ordre.
@@ -134,7 +140,7 @@ struct Etat {
         case "POST /app/revoquer":
             return (200, Data("{}".utf8))
 
-        case "GET /moi", "GET /spaces", "GET /files", "GET /folders":
+        case "GET /moi", "GET /spaces":
             return (200, fixes[chemin] ?? Data("[]".utf8))
         case "GET /spaces/perso/dashboard":
             return (200, fixes[chemin] ?? Data("{}".utf8))
@@ -265,6 +271,7 @@ struct Etat {
             return (204, Data())
 
         default:
+            if let r = try repondreFichiers(methode, seg, query, corps, longueur: longueur, maintenant: maintenant) { return r }
             if methode == "GET" { throw absent("page") }
             throw ErreurEssai(code: 403, message: "Mode d'essai : cette action n'est pas disponible.")
         }
