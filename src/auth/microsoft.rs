@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow};
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use openidconnect::core::{
     CoreAuthPrompt, CoreAuthenticationFlow, CoreClient, CoreGenderClaim, CoreJsonWebKey,
@@ -554,6 +554,22 @@ async fn domaines(db: &sqlx::SqlitePool, organisation_id: i64) -> sqlx::Result<V
         .bind(organisation_id)
         .fetch_all(db)
         .await
+}
+
+/// Une page qui porte un bouton Microsoft : son formulaire part chez Microsoft
+/// par une redirection, que la CSP doit laisser passer. Elle ne vaut que pour
+/// un document chargé en entier, pas pour une page posée par htmx.
+pub fn avec_depart(state: &AppState, mut page: Response) -> Response {
+    if let Some(microsoft) = &state.microsoft
+        && let Ok(url) = url::Url::parse(&microsoft.authority)
+        && let Ok(value) = HeaderValue::from_str(&web::headers::csp_with_form_origin(
+            &url.origin().ascii_serialization(),
+        ))
+    {
+        page.headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, value);
+    }
+    page
 }
 
 /// Part chez Microsoft : le flux va en session, le navigateur chez Microsoft.
@@ -1090,14 +1106,15 @@ struct LierPage<'a> {
 
 /// `GET /microsoft/lier` : sous « Microsoft seul », un compte connecté par
 /// mot de passe et pas encore lié ne voit que cette page.
-pub async fn liaison_page(ctx: Ctx) -> AppResult<Response> {
-    Ok(prive(
-        StatusCode::OK,
-        web::html(LierPage {
-            csrf: &ctx.csrf,
-            email: &ctx.user.email,
-        }),
-    ))
+///
+/// La carte « Compte Microsoft » des Réglages y mène aussi : cette page-ci est
+/// chargée en entier (voir [`avec_depart`]).
+pub async fn liaison_page(ctx: Ctx, State(state): State<AppState>) -> AppResult<Response> {
+    let page = web::html(LierPage {
+        csrf: &ctx.csrf,
+        email: &ctx.user.email,
+    });
+    Ok(prive(StatusCode::OK, avec_depart(&state, page)))
 }
 
 #[cfg(test)]

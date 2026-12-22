@@ -8,7 +8,7 @@
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use tower_sessions::cookie::time::Duration;
@@ -522,15 +522,7 @@ impl FromRequestParts<AppState> for Ctx {
 
         // « Microsoft seul » : un compte pas encore lié n'a que la page de liaison.
         if a_lier && !crate::auth::microsoft::LIAISON_SEULE.contains(&parts.uri.path()) {
-            return Err(if web::is_fragment_request(&parts.headers) {
-                (
-                    StatusCode::UNAUTHORIZED,
-                    [(HeaderName::from_static("hx-redirect"), "/microsoft/lier")],
-                )
-                    .into_response()
-            } else {
-                web::see_other("/microsoft/lier")
-            });
+            return Err(web::sortie(&parts.headers, "/microsoft/lier"));
         }
 
         // Fond de l'avatar par défaut : tiré au hasard la première fois, puis gardé.
@@ -726,13 +718,5 @@ async fn remember_target(session: &Session, parts: &Parts) {
 }
 
 fn login_redirect(parts: &Parts) -> Response {
-    if web::is_fragment_request(&parts.headers) {
-        (
-            StatusCode::UNAUTHORIZED,
-            [(HeaderName::from_static("hx-redirect"), "/login")],
-        )
-            .into_response()
-    } else {
-        web::see_other("/login")
-    }
+    web::sortie(&parts.headers, "/login")
 }

@@ -847,7 +847,7 @@ async fn liaison_depuis_les_reglages() {
     let mut admin = p.app.logged_in(ADMIN_A).await;
     let page = admin.get("/settings/compte").await;
     assert!(
-        page.body.contains("/settings/microsoft/lier"),
+        page.body.contains("href=\"/microsoft/lier\""),
         "{}",
         page.body
     );
@@ -893,7 +893,7 @@ async fn liaison_depuis_les_reglages() {
     // Un compte sans organisation n'a ni carte ni liaison.
     let mut alice = p.app.logged_in(crate::common::ALICE).await;
     let page = alice.get("/settings/compte").await;
-    assert!(!page.body.contains("/settings/microsoft/lier"));
+    assert!(!page.body.contains("/microsoft/lier"));
     assert_eq!(
         alice.post("/settings/microsoft/lier", &[]).await.status,
         StatusCode::NOT_FOUND
@@ -1468,4 +1468,44 @@ async fn une_session_coupee_ne_lie_pas_de_compte_microsoft() {
     let retour = revenir(&p, &mut autre, &depart, &jeton).await;
     assert_eq!(retour.location(), "/login?e=microsoft");
     assert_eq!(lien_de(&p.app, ADMIN_A).await, (None, None));
+}
+
+/// Le bouton part par une redirection : `form-action` doit nommer Microsoft,
+/// sur les pages qui ont le bouton et sur aucune autre.
+#[tokio::test]
+async fn seules_les_pages_du_bouton_partent_chez_microsoft() {
+    let p = pilote().await;
+    let db = &p.app.state.db;
+    dashu::auth::set_password(db, ADMIN_A, PASSWORD.into())
+        .await
+        .unwrap();
+    let csp = |page: &TestResponse| page.header("content-security-policy").to_string();
+    let regle = format!(
+        "form-action 'self' {} https://accounts.google.com",
+        p.faux.base
+    );
+
+    let mut admin = p.app.logged_in(ADMIN_A).await;
+    let mut visiteur = p.app.client();
+    for page in [
+        visiteur.get("/login").await,
+        visiteur.get(&format!("/rejoindre/{}", p.lien_a)).await,
+        admin.get("/microsoft/lier").await,
+    ] {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        assert!(csp(&page).contains(&regle), "{}", csp(&page));
+        assert!(csp(&page).contains("script-src 'self';"));
+    }
+    for page in [
+        admin.get("/").await,
+        admin.get("/settings/compte").await,
+        visiteur.get("/mot-de-passe-oublie").await,
+    ] {
+        assert!(!csp(&page).contains(&p.faux.base), "{}", csp(&page));
+        assert!(csp(&page).contains("form-action 'self' https://accounts.google.com"));
+    }
+    // Session expirée pendant une navigation d'htmx : la page de connexion est
+    // chargée en entier, avec sa propre CSP.
+    let page = visiteur.get_boosted("/notes").await;
+    assert_eq!(page.header("hx-redirect"), "/login");
 }

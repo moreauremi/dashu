@@ -175,11 +175,9 @@
       <p class="with-icon status-ok">{{ crate::assets::icon("check")|safe }}Ton compte Microsoft de l'école est lié : tu peux te connecter avec lui.</p>
       {% else %}
       <p class="hint">Lie ton compte Microsoft de l'école pour te connecter avec lui. Il doit porter l'adresse {{ shell.email }}.</p>
-      {#- Départ vers Microsoft : une vraie navigation, pas une requête htmx. -#}
-      <form method="post" action="/settings/microsoft/lier" hx-boost="false">
-        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <button class="btn" type="submit">{{ crate::assets::icon("link")|safe }}Lier mon compte Microsoft</button>
-      </form>
+      {#- La page de liaison, chargée en entier : elle seule a le droit de partir
+          vers Microsoft (CSP). -#}
+      <div><a class="btn" href="/microsoft/lier" hx-boost="false">{{ crate::assets::icon("link")|safe }}Lier mon compte Microsoft</a></div>
       {% endif %}
     </div>
   </section>

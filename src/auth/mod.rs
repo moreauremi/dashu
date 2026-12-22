@@ -126,16 +126,21 @@ async fn render_login(
         .get::<crate::oauth::Pending>(crate::oauth::PENDING)
         .await?
         .map(|p| p.client_name().to_string());
+    let microsoft_enabled = microsoft::bouton_connexion(state).await?;
     let page = LoginPage {
         csrf: &csrf,
         email,
         error,
         notice,
         google_enabled: state.google.is_some(),
-        microsoft_enabled: microsoft::bouton_connexion(state).await?,
+        microsoft_enabled,
         oauth_client,
     };
-    Ok((status, web::html(page)).into_response())
+    let mut response = web::html(page);
+    if microsoft_enabled {
+        response = microsoft::avec_depart(state, response);
+    }
+    Ok((status, response).into_response())
 }
 
 #[derive(Deserialize)]
