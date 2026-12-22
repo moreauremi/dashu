@@ -1,0 +1,167 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=402">
+<!-- Les 6 écrans de la démonstration (402×874 pt, iPhone actuel), clair et sombre. Dessin d'intention, pas du code de l'app :
+     les icônes de Lucide (site) tiennent la place des SF Symbols, Inter (97 %) celle de SF Pro. Données inventées.
+     Rendu : node rendre-ecrans.mjs   ·   ?s=connexion|accueil|taches|agenda|note|espaces&t=light|dark -->
+<style>
+/*FONT*/
+:root{color-scheme:light dark;--font:"SFproxy",-apple-system,system-ui,sans-serif;
+--bg:#efede8;--card:#fff;--text:#141413;--t2:#5f5b55;--t3:#77726a;--sep:#e4e1da;--fill:rgba(60,60,67,.09);--accent:#2f5fd0;--accent-t:#fff;
+--red:#d1342b;--green:#1f7a36;--orange:#b83c0a;--teal:#0a6b74;--violet:#8a3fd6;
+--dot-o:#e8641c;--dot-t:#10a3ae;--dot-v:#9b52e8;--live-t:#087a83;--live-v:#8a3fd6;
+--logo-bg:linear-gradient(#fbfaf7,#e9e6de);--logo-fg:#0B0B0F;--glass:rgba(255,255,255,.66);--glass-hi:rgba(255,255,255,.75);--glass-edge:rgba(255,255,255,.5);--pill:rgba(0,0,0,.07);--sheet:rgba(250,249,246,.82);--scrim:rgba(0,0,0,.22)}
+[data-t=dark]{--bg:#000;--card:#1c1c1e;--text:#fff;--t2:#98989f;--t3:#7c7c82;--sep:#38383a;--fill:rgba(255,255,255,.11);--accent:#7aa2ff;--accent-t:#06122e;
+--red:#ff453a;--green:#4fd16b;--orange:#f0894a;--teal:#58c6cf;--violet:#c48bff;
+--dot-o:#f0894a;--dot-t:#58c6cf;--dot-v:#c48bff;--live-t:#58c6cf;--live-v:#c48bff;
+--logo-bg:#1c1c1e;--logo-fg:#fff;--glass:rgba(58,58,60,.55);--glass-hi:rgba(70,70,72,.6);--glass-edge:rgba(255,255,255,.16);--pill:rgba(255,255,255,.14);--sheet:rgba(40,40,42,.84);--scrim:rgba(0,0,0,.5)}
+*{box-sizing:border-box;margin:0}
+html,body{width:402px;height:874px;overflow:hidden;background:var(--bg);color:var(--text);font:400 17px/1.29 var(--font);-webkit-font-smoothing:antialiased}
+#app{position:relative;width:402px;height:874px;overflow:hidden;background:var(--bg)}
+.i{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.glass{background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(190%);backdrop-filter:blur(24px) saturate(190%);box-shadow:0 6px 22px rgba(0,0,0,.14),inset 0 1px 0 var(--glass-edge),inset 0 0 0 .5px var(--glass-edge)}
+[data-t=dark] .glass{box-shadow:0 8px 26px rgba(0,0,0,.5),inset 0 1px 0 var(--glass-edge),inset 0 0 0 .5px var(--glass-edge)}
+/* barre d'état */
+.sb{position:absolute;top:0;left:0;right:0;height:54px;z-index:50;pointer-events:none}
+.sb .t{position:absolute;left:0;top:19px;width:134px;text-align:center;font:600 17px/22px var(--font)}
+.sb .isl{position:absolute;left:138px;top:11px;width:126px;height:37px;border-radius:20px;background:#000}
+.sb .r{position:absolute;right:30px;top:21px;display:flex;gap:6px;align-items:center}
+.hi{position:absolute;bottom:8px;left:134px;width:134px;height:5px;border-radius:3px;background:var(--text);z-index:90}
+/* titres, listes */
+.scroll{position:absolute;inset:0;overflow:hidden}
+.lt{position:absolute;left:20px;top:104px;font:700 34px/41px var(--font);letter-spacing:.2px}
+.sub{position:absolute;left:20px;font:400 15px/20px var(--font);color:var(--t2)}
+.sec{font:600 20px/25px var(--font);padding:0 4px;margin:0 20px 8px}
+.sec small{font:400 15px var(--font);color:var(--t2);float:right;margin-top:3px}
+.card{margin:0 16px;background:var(--card);border-radius:26px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:52px;position:relative}
+.row+.row::before{content:"";position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--sep)}
+.row .tt{flex:1;min-width:0}.row b{font-weight:400;display:block}
+.row .m{font-size:13px;line-height:18px;color:var(--t2);margin-top:1px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cb{width:24px;height:24px;border-radius:8px;border:2px solid var(--t3);flex:none;display:grid;place-items:center}
+.row .done{color:var(--t3);text-decoration:line-through}.cb.on{background:var(--accent);border-color:var(--accent);color:var(--accent-t)}.cb .i{width:16px;height:16px;stroke-width:3}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex:none}.o{--c:var(--orange);--d:var(--dot-o)}.t{--c:var(--teal);--d:var(--dot-t)}.v{--c:var(--violet);--d:var(--dot-v)}
+.dot{background:var(--d)}
+.chip{display:inline-flex;gap:5px;align-items:center;height:24px;padding:0 9px;border-radius:12px;background:var(--fill);font:500 13px/1 var(--font);color:var(--t2)}
+.chip.red{color:var(--red)}.chip .i{width:13px;height:13px}
+/* barre d'onglets */
+.tabs{position:absolute;left:16px;right:16px;bottom:21px;height:64px;border-radius:32px;display:flex;padding:4px;z-index:40}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:500 10.5px/12px var(--font);color:var(--text);border-radius:28px}
+.tab .i{width:25px;height:25px;stroke-width:1.9}.tab.on{background:var(--pill);color:var(--accent)}
+.fade{position:absolute;left:0;right:0;bottom:0;height:150px;background:linear-gradient(to top,var(--bg) 8%,color-mix(in srgb,var(--bg) 0%,transparent));z-index:30;pointer-events:none}
+/* boutons de verre */
+.gb{height:44px;min-width:44px;border-radius:22px;display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:0 14px;font:500 17px var(--font);color:var(--text)}
+.gb.c{padding:0;width:44px}.gb.p{background:var(--accent);color:var(--accent-t);-webkit-backdrop-filter:none;backdrop-filter:none}
+.pillsp{position:absolute;right:16px;top:60px;z-index:45;height:40px;padding:0 12px 0 14px;font-size:16px;font-weight:600}
+.seg{display:flex;margin:0 16px;height:38px;border-radius:19px;background:var(--fill);padding:3px;position:relative}
+.seg div{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;font:500 14.5px var(--font);color:var(--t2);z-index:1}.seg div em{font-style:normal;color:var(--t3)}
+.seg .on{color:var(--text);font-weight:600;background:var(--card);border-radius:16px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+[data-t=dark] .seg .on{background:#3a3a3c}
+.abs{position:absolute}
+/* agenda */
+.wk{display:flex;justify-content:space-between;padding:0 12px}.wk div{width:46px;text-align:center;font:600 12px var(--font);color:var(--t2)}
+.wk span{display:grid;place-items:center;width:40px;height:40px;margin:5px auto 0;border-radius:50%;font:500 20px var(--font);color:var(--text)}
+.wk .sel span{background:var(--accent);color:var(--accent-t);font-weight:600}.wk .off span{color:var(--t3)}
+.wk i{display:block;width:5px;height:5px;border-radius:50%;background:var(--t3);margin:3px auto 0}.wk .none i{visibility:hidden}
+.hr{position:absolute;left:62px;right:0;height:.5px;background:var(--sep)}.hl{position:absolute;left:12px;width:44px;text-align:right;font:500 12px var(--font);color:var(--t3);transform:translateY(-8px)}
+.ev{position:absolute;border-radius:10px;padding:6px 9px;background:color-mix(in srgb,var(--c) 17%,var(--bg));color:var(--c);overflow:hidden;font:600 14px/18px var(--font)}
+.ev::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--d)}
+.ev small{display:block;font:500 12px/16px var(--font);opacity:.92;padding-left:2px}.ev{padding-left:14px}
+[data-t=dark] .ev{background:color-mix(in srgb,var(--d) 26%,#000)}
+.now{position:absolute;left:62px;right:0;height:1.5px;background:var(--red);z-index:3}.now::before{content:"";position:absolute;left:-4px;top:-4px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+.now b{position:absolute;left:-52px;width:44px;text-align:right;top:-9px;font:600 12px var(--font);color:var(--red)}
+/* note */
+.doc{position:absolute;left:20px;right:20px;top:126px;font:400 17px/24px var(--font)}
+.doc h1{font:700 28px/34px var(--font);margin-bottom:14px}.doc h2{font:600 20px/25px var(--font);margin:20px 0 6px}.doc p{margin-bottom:4px}
+.doc ul{padding-left:22px}.doc li{margin:2px 0}
+.cur{position:relative;display:inline-block;width:0;height:20px;vertical-align:-3px;border-left:2px solid var(--c)}
+.cur i{position:absolute;left:-2px;bottom:21px;font:600 11px/1 var(--font);font-style:normal;color:#fff;background:var(--c);padding:3px 6px 3px;border-radius:5px 5px 5px 0;white-space:nowrap}
+[data-t=dark] .cur i{color:#0b0b0f}
+.cur{--c:var(--live-t)}.cur.v{--c:var(--live-v)}.cur.v i,.cur.t i{background:var(--c)}
+.selx{background:color-mix(in srgb,var(--dot-v) 28%,transparent);border-radius:3px}
+.av{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font:700 12px var(--font);color:#fff;border:2px solid var(--bg);margin-left:-8px;box-shadow:0 0 0 1.5px var(--d);background:var(--d)}
+[data-t=dark] .av{color:#0b0b0f}
+.fmt{position:absolute;left:16px;right:16px;bottom:24px;height:56px;border-radius:28px;display:flex;align-items:center;justify-content:space-around;padding:0 6px;z-index:40}
+.fmt .i{width:24px;height:24px}.fmt b{font:600 19px var(--font)}
+/* connexion */
+.lg{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center}
+.btnp{height:56px;border-radius:28px;background:var(--accent);color:var(--accent-t);font:600 17px/56px var(--font);text-align:center;margin:0 24px;width:354px}
+/* feuille */
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:70}
+.sheet{position:absolute;left:8px;right:8px;bottom:8px;height:420px;border-radius:44px;z-index:80;background:var(--sheet);-webkit-backdrop-filter:blur(40px) saturate(190%);backdrop-filter:blur(40px) saturate(190%);box-shadow:0 10px 50px rgba(0,0,0,.28),inset 0 1px 0 var(--glass-edge),inset 0 0 0 .5px var(--glass-edge)}
+.sheet .gr{position:absolute;top:8px;left:50%;margin-left:-18px;width:36px;height:5px;border-radius:3px;background:var(--t3);opacity:.5}
+.sheet h3{position:absolute;left:0;right:0;top:28px;text-align:center;font:600 17px/22px var(--font)}
+.sico{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--d);color:#fff;flex:none}[data-t=dark] .sico{color:#0b0b0f}
+.sico .i{width:20px;height:20px}
+</style>
+<svg width=0 height=0 style="position:absolute"><!--SPRITE--></svg>
+<div id=app></div>
+<script>
+const Q=new URLSearchParams(location.search),S=Q.get('s')||'accueil',T=Q.get('t')||'light';document.documentElement.dataset.t=T;
+const I=(n,c='')=>`<svg class="i ${c}" viewBox="0 0 24 24"><use href="#${n}"/></svg>`;
+const status=`<div class=sb><div class=t>9:41</div><div class=isl></div><div class=r>
+<svg width=19 height=12 viewBox="0 0 19 12" fill=currentColor><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5.5" width="3" height="6.5" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+<svg width=17 height=12 viewBox="0 0 17 12" fill=none stroke=currentColor stroke-width=2 stroke-linecap=round><path d="M1.5 4.2a10 10 0 0 1 14 0M4.2 7a6 6 0 0 1 8.6 0"/><circle cx="8.5" cy="10" r="1" fill="currentColor" stroke="none"/></svg>
+<svg width=27 height=13 viewBox="0 0 27 13" fill=none><rect x=".5" y=".5" width="23" height="12" rx="3.8" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2.6" fill="currentColor"/><path d="M25 4.5v4c.8-.3 1.5-1.1 1.5-2s-.7-1.7-1.5-2z" fill="currentColor" opacity=".5"/></svg></div></div><div class=hi></div>`;
+const tabs=a=>`<div class="tabs glass">${[['dashboard','Accueil'],['notes','Notes'],['tasks','Tâches'],['calendar','Agenda'],['more','Plus']].map(([i,l])=>`<div class="tab${l===a?' on':''}">${I(i)}${l}</div>`).join('')}</div><div class=fade></div>`;
+const sp=(c,n)=>`<div class="pillsp glass gb ${c}"><span class=dot></span>${n}${I('chevron-down','')}</div>`.replace('class="i "','class=i style="width:16px;height:16px;stroke-width:2.4"');
+const task=(t,m,on,extra='')=>`<div class=row><div class="cb${on?' on':''}">${on?I('check'):''}</div><div class=tt><b class="${on?'done':''}">${t}</b><div class=m>${m}</div></div>${extra}</div>`;
+const due=(t,red)=>`<span class="chip${red?' red':''}">${I('clock')}${t}</span>`;
+const sc=(c,n)=>`<span class="chip ${c}"><span class=dot></span>${n}</span>`;
+const V={};
+V.connexion=()=>`<div class=lg>
+<div style="margin-top:196px;width:104px;height:104px;border-radius:24px;background:var(--logo-bg);display:grid;place-items:center;box-shadow:0 12px 34px rgba(0,0,0,.16),inset 0 0 0 .5px rgba(0,0,0,.08)"><svg width=64 height=64 viewBox="0 0 256 256" style="margin-left:-4px"><path fill="var(--logo-fg)" d="M30.17 5.57C139.48 54.39 218.36 99.67 218.36 137.87C218.36 181.03 120.02 207.56 13.9 213.57C45.73 188.1 144.78 142.82 144.78 109.57C144.78 80.21 88.18 37.76 30.17 5.57Z"/></svg></div>
+<div style="font:700 34px/41px var(--font);margin-top:28px">Survol</div>
+<div style="font:400 17px/24px var(--font);color:var(--t2);text-align:center;width:290px;margin-top:8px">Tes cours, tes tâches et tes notes, au même endroit.</div>
+<div style="flex:1"></div>
+<div class=btnp>Se connecter</div>
+<div style="margin-top:18px;font:500 15px var(--font);color:var(--accent)">Utiliser un autre serveur</div>
+<div style="width:300px;text-align:center;font:400 13px/18px var(--font);color:var(--t2);margin:22px 0 58px">La page de connexion de Survol s’ouvre dans une fenêtre sécurisée. L’app ne voit jamais ton mot de passe.</div></div>`;
+V.accueil=()=>`<div class=scroll><div class=lt>Accueil</div><div class=sub style="top:146px">lundi 11 janvier</div>${sp('o','École')}
+<div class=abs style="left:0;right:0;top:186px">
+<div class=sec>Ton prochain cours<small>dans 19 min</small></div>
+<div class=card><div class=row style="padding:16px 16px 16px 20px;gap:14px"><div style="width:4px;align-self:stretch;border-radius:2px;background:var(--dot-o)"></div><div class=tt><b style="font:600 20px/25px var(--font)">Développement web</b><div class=m style="font-size:15px;line-height:21px;margin-top:3px"><span style="display:inline-flex;gap:4px;align-items:center">${I('clock')}10:00 – 12:00</span><span style="display:inline-flex;gap:4px;align-items:center;margin-left:8px">${I('map-pin')}Salle B12</span></div></div>${I('chevron-right','')}</div></div>
+<div class=sec style="margin-top:26px">Aujourd’hui<small>3 tâches</small></div>
+<div class=card>${task('Relire le dossier E5',due('17:00')+sc('o','École'),0)}${task('Rendre le TP de Debian',due('hier',1)+sc('o','École'),0)}${task('Envoyer la facture de stage',sc('v','Entreprise'),1)}</div>
+<div class=sec style="margin-top:26px">Notes récentes</div>
+<div class=card><div class=row><div class=tt><b style="font-weight:600">Cahier des charges</b><div class=m>Inès écrit en ce moment <span class=dot style="--d:var(--green);background:var(--green)"></span></div></div>${I('chevron-right')}</div><div class=row><div class=tt><b style="font-weight:600">Cours de réseaux</b><div class=m>Hier · 14:12</div></div>${I('chevron-right')}</div></div></div></div>${tabs('Accueil')}`.replaceAll('<svg class="i " viewBox="0 0 24 24"><use href="#chevron-right"/></svg>','<svg class=i viewBox="0 0 24 24" style="width:16px;height:16px;color:var(--t3);stroke-width:2.6"><use href="#chevron-right"/></svg>');
+const tasksBody=`<div class=scroll><div class=lt>Tâches</div>${sp('o','École')}
+<div class=abs style="left:0;right:0;top:152px"><div class=seg><div class=on>À faire <em>7</em></div><div>En cours <em>2</em></div><div>Fait <em>2</em></div></div>
+<div class=sec style="margin-top:22px">En retard</div>
+<div class=card>${task('Rendre le TP de Debian',due('hier',1)+sc('o','École'),0)}</div>
+<div class=sec style="margin-top:22px">Cette semaine</div>
+<div class=card>${task('Relire le dossier E5',due('aujourd’hui · 17:00')+`<span class=chip>${I('alert')}Haute</span>`+sc('o','École'),0)}${task('Préparer la soutenance',due('jeu. 14 janv.')+`<span class=chip>2/5</span>`+sc('o','École'),0)}${task('Rapport de stage : plan',due('dim. 17 janv.')+sc('v','Entreprise'),0)}</div>
+<div class=sec style="margin-top:22px">Plus tard</div>
+<div class=card>${task('Acheter le cadeau de Maman',due('sam. 23 janv.')+sc('t','Perso'),0)}</div></div></div>`;
+V.taches=()=>tasksBody+`<div class="gb c glass abs" style="right:20px;bottom:100px;width:56px;height:56px;border-radius:28px;color:var(--accent);z-index:41">${I('plus')}</div>`.replace('class="i "','class=i style="width:28px;height:28px"')+tabs('Tâches');
+V.agenda=()=>{const H=62,y=h=>(h-8)*H;let g='';for(let h=8;h<=18;h++)g+=`<div class=hr style="top:${y(h)}px"></div><div class=hl style="top:${y(h)}px">${String(h).padStart(2,'0')}:00</div>`;
+const ev=(c,a,b,t,m,l='14px',w='calc(100% - 76px)')=>`<div class="ev ${c}" style="top:${y(a)+1}px;height:${(b-a)*H-2}px;left:${l};width:${w}">${t}<small>${m}</small></div>`;
+return `<div class=scroll><div class="abs" style="left:0;right:0;top:56px;text-align:center"><div style="font:600 17px/22px var(--font)">11 janvier</div><div style="font:400 13px/16px var(--font);color:var(--t2)">lundi · semaine 2</div></div>
+<div class="gb c glass abs" style="left:16px;top:58px;z-index:45">${I('chevron-left')}</div><div class="gb c glass abs" style="right:16px;top:58px;z-index:45">${I('search')}</div>
+<div class="wk abs" style="left:0;right:0;top:112px"><div class=sel>L<span>11</span><i></i></div><div>M<span>12</span><i></i></div><div>M<span>13</span><i></i></div><div>J<span>14</span><i></i></div><div class=none>V<span>15</span><i></i></div><div class=off>S<span>16</span><i></i></div><div class="off none">D<span>17</span><i></i></div></div>
+<div class=abs style="left:0;right:0;top:206px;height:.5px;background:var(--sep)"></div>
+<div class=abs style="left:0;right:0;top:208px;height:620px;overflow:hidden"><div class=abs style="left:0;right:0;top:12px">${g}
+<div class=now style="top:${y(9+41/60)}px"><b>9:41</b></div>
+${ev('o',10,12,'Développement web','Salle B12 · 10:00 – 12:00','70px','calc(100% - 82px)')}
+${ev('t',12.25,13.25,'Déjeuner avec Léa','12:15 – 13:15','70px','calc(100% - 82px)')}
+${ev('o',14,16,'Réseaux, TP en salle','Salle B12 · 14:00 – 16:00','70px','calc(50% - 38px)')}
+${ev('v',14.5,15.5,'Point avec le tuteur','14:30 – 15:30','calc(50% + 36px)','calc(50% - 48px)')}</div></div>
+<div class="gb glass abs" style="left:20px;bottom:100px;z-index:41;color:var(--accent);font-weight:600">Aujourd’hui</div><div class="gb c glass abs" style="right:20px;bottom:100px;z-index:41;color:var(--accent);width:56px;height:56px;border-radius:28px">${I('plus')}</div></div>${tabs('Agenda')}`};
+V.note=()=>`<div class=scroll>
+<div class="gb glass abs" style="left:16px;top:58px;z-index:45;padding:0 14px 0 8px">${I('chevron-left')}Notes</div>
+<div class="abs" style="left:112px;right:112px;top:56px;text-align:center;z-index:44"><div style="font:600 16px/21px var(--font);white-space:nowrap">Cahier des charges</div><div style="font:400 12px/15px var(--font);color:var(--green);display:flex;gap:5px;align-items:center;justify-content:center"><span class=dot style="--d:var(--green);background:var(--green);width:7px;height:7px"></span>En direct</div></div>
+<div class="gb glass abs" style="right:16px;top:58px;z-index:45;padding:0 8px 0 14px;gap:0"><span class="av t" style="--d:var(--live-t);margin:0">IN</span><span class="av v" style="--d:var(--live-v)">TH</span><span style="width:10px"></span></div>
+<div class=doc><h1>Application de covoiturage étudiant</h1>
+<h2>Objectif</h2><p>Permettre aux étudiants de partager un trajet vers le campus.</p>
+<h2>Fonctions</h2><ul><li>Proposer un trajet</li><li>Réserver une place<span class="cur t"><i>Inès</i></span></li><li><span class=selx>Prévenir en cas de retard</span><span class="cur v"><i>Thomas</i></span></li></ul>
+<h2>À décider</h2><p style="display:flex;gap:10px;align-items:center"><span class=cb style="width:22px;height:22px;border-radius:7px"></span>Choix de la base de données</p><p style="display:flex;gap:10px;align-items:center"><span class="cb on" style="width:22px;height:22px;border-radius:7px">${I('check')}</span>Nom de l’application</p>
+<h2>Planning</h2><p>Maquettes cette semaine, prototype avant les vacances.</p></div></div>
+<div class="fmt glass"><b>Aa</b><b style="font-weight:800">G</b><b style="font-style:italic;font-weight:500;font-family:Georgia,serif">I</b>${I('b-list')}${I('tasks')}${I('link')}${I('image')}</div>`;
+V.espaces=()=>`<div class=abs style="inset:0">${tasksBody}</div><div class=scrim></div>
+<div class=sheet><div class=gr></div><h3>Espaces</h3><div class="gb c glass abs" style="right:16px;top:16px;width:44px;height:44px">${I('x')}</div>
+<div class=card style="margin:76px 16px 0;background:var(--card)">
+<div class="row t" style="min-height:64px"><div class="sico t">${I('home')}</div><div class=tt><b>Perso</b><div class=m>4 tâches · 12 notes</div></div></div>
+<div class="row o" style="min-height:64px"><div class="sico o">${I('school')}</div><div class=tt><b style="font-weight:600">École</b><div class=m>7 tâches · 31 notes</div></div><span style="color:var(--accent)">${I('check')}</span></div>
+<div class="row v" style="min-height:64px"><div class="sico v">${I('building')}</div><div class=tt><b>Entreprise</b><div class=m>2 tâches · 8 notes</div></div></div></div>
+<div class=card style="margin:12px 16px 0"><div class=row style="min-height:52px;color:var(--accent)">${I('plus')}<div class=tt><b>Nouvel espace</b></div></div><div class=row style="min-height:52px">${I('settings')}<div class=tt><b>Gérer les espaces</b></div></div></div></div>`;
+document.getElementById('app').innerHTML=status+V[S]();
+document.title='ok';
+</script>

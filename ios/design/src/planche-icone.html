@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><title>Planche icône</title>
+<style>
+body{margin:0;font:500 22px -apple-system,Inter,sans-serif;width:1500px;height:880px;display:grid;grid-template-columns:repeat(3,1fr)}
+.col{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px;padding:20px}
+.col.c{background:linear-gradient(160deg,#cfd8e8,#e6dfd3);color:#111}.col.s{background:linear-gradient(160deg,#1b2233,#0b0b10);color:#eee}.col.t{background:linear-gradient(160deg,#3a5f9e,#1e2f52);color:#fff}
+.ic{border-radius:22.37%;overflow:hidden;position:relative}
+.ic img{width:100%;height:100%;display:block}
+.row{display:flex;gap:26px;align-items:flex-end}
+.col.s .ic.base{background:#1c1c1e} 
+.t .tint{position:absolute;inset:0;mix-blend-mode:multiply}
+.t .ic{background:#000}
+.lbl{opacity:.75;font-size:20px}
+</style>
+<div class="col c"><div class="ic" style="width:300px;height:300px"><img src="../icone/icone-1024-clair.png"></div>
+<div class="row"><div class="ic" style="width:120px;height:120px"><img src="../icone/icone-1024-clair.png"></div><div class="ic" style="width:60px;height:60px"><img src="../icone/icone-1024-clair.png"></div><div class="ic" style="width:40px;height:40px"><img src="../icone/icone-1024-clair.png"></div><div class="ic" style="width:29px;height:29px"><img src="../icone/icone-1024-clair.png"></div></div><div class="lbl">Clair (Any)</div></div>
+<div class="col s"><div class="ic base" style="width:300px;height:300px"><img src="../icone/icone-1024-sombre.png"></div>
+<div class="row"><div class="ic base" style="width:120px;height:120px"><img src="../icone/icone-1024-sombre.png"></div><div class="ic base" style="width:60px;height:60px"><img src="../icone/icone-1024-sombre.png"></div><div class="ic base" style="width:40px;height:40px"><img src="../icone/icone-1024-sombre.png"></div><div class="ic base" style="width:29px;height:29px"><img src="../icone/icone-1024-sombre.png"></div></div><div class="lbl">Sombre (fond transparent, ici sur le fond système #1c1c1e)</div></div>
+<div class="col t"><div class="ic" style="width:300px;height:300px"><img src="../icone/icone-1024-teinte.png" style="filter:sepia(1) hue-rotate(185deg) saturate(3)"></div>
+<div class="row"><div class="ic" style="width:120px;height:120px"><img src="../icone/icone-1024-teinte.png" style="filter:sepia(1) hue-rotate(185deg) saturate(3)"></div><div class="ic" style="width:60px;height:60px"><img src="../icone/icone-1024-teinte.png" style="filter:sepia(1) hue-rotate(185deg) saturate(3)"></div><div class="ic" style="width:40px;height:40px"><img src="../icone/icone-1024-teinte.png" style="filter:sepia(1) hue-rotate(185deg) saturate(3)"></div></div><div class="lbl">Teinté (niveaux de gris ; teinte simulée)</div></div>

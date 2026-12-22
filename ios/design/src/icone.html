@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8>
+<!-- Icône de l'app : l'aile Survol (symbole figé de Camille, v3 aile n° 1) sur 1024 px. ?v=clair|sombre|teinte|apercu -->
+<style>html,body{margin:0}#i{width:1024px;height:1024px;position:relative;overflow:hidden}svg{position:absolute;inset:0}</style>
+<div id=i><svg id=s width=1024 height=1024 viewBox="0 0 1024 1024"><defs>
+<linearGradient id=gc x1=0 y1=0 x2=0 y2=1><stop offset=0 stop-color="#FBFAF7"/><stop offset=1 stop-color="#E9E6DE"/></linearGradient>
+<linearGradient id=gt x1=0 y1=0 x2=0 y2=1><stop offset=0 stop-color="#F2F2F2"/><stop offset=1 stop-color="#B8B8B8"/></linearGradient>
+</defs><rect id=bg width=1024 height=1024 /><path id=w d="M30.17 5.57C139.48 54.39 218.36 99.67 218.36 137.87C218.36 181.03 120.02 207.56 13.9 213.57C45.73 188.1 144.78 142.82 144.78 109.57C144.78 80.21 88.18 37.76 30.17 5.57Z"/></svg></div>
+<script>
+const v=new URLSearchParams(location.search).get('v')||'clair';
+const bg=document.getElementById('bg'),w=document.getElementById('w');
+// Mesure : boîte et centre de masse de l'aile (trame 4 px par unité), pour la centrer à l'œil et pas seulement à la boîte.
+const c=document.createElement('canvas');c.width=c.height=1024;const x=c.getContext('2d');x.scale(4,4);x.fill(new Path2D(w.getAttribute('d')));
+const d=x.getImageData(0,0,1024,1024).data;let n=0,sx=0,sy=0,x0=1e9,x1=-1,y0=1e9,y1=-1;
+for(let j=0;j<1024;j++)for(let i=0;i<1024;i++)if(d[(j*1024+i)*4+3]>127){n++;sx+=i;sy+=j;x0=Math.min(x0,i);x1=Math.max(x1,i);y0=Math.min(y0,j);y1=Math.max(y1,j)}
+const cx=(sx/n+(x0+x1)/2)/2/4,cy=(sy/n+(y0+y1)/2)/2/4;       // en unités du viewBox 256
+const k=590/Math.max((x1-x0)/4,(y1-y0)/4);                    // aile ≈ 590 px de large sur 1024
+w.setAttribute('transform',`translate(512 512) scale(${k}) translate(${-cx} ${-cy})`);
+if(v==='clair'){bg.setAttribute('fill','url(#gc)');w.setAttribute('fill','#0B0B0F')}
+if(v==='sombre'){bg.setAttribute('fill','none');w.setAttribute('fill','#FFFFFF')}          // fond transparent : le système met le sien
+if(v==='teinte'){bg.setAttribute('fill','#000');w.setAttribute('fill','url(#gt)')}        // niveaux de gris : le système teinte
+document.title='ok';
+</script>
