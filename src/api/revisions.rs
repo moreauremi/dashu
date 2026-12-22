@@ -46,6 +46,9 @@ pub(crate) struct DeckOut {
     due: i64,
     /// Cards this account has never answered.
     new: i64,
+    /// Whether this account may move or delete the deck (its creator, or the
+    /// owner of its space); everyone with access may read it and edit cards.
+    can_manage: bool,
 }
 
 #[derive(Serialize)]
@@ -82,6 +85,7 @@ fn deck_out(user: &ApiUser, p: revisions::Paquet) -> DeckOut {
         cards: p.total,
         due: p.dues,
         new: p.nouvelles,
+        can_manage: p.gerable == 1,
     }
 }
 
@@ -154,7 +158,12 @@ async fn update_deck(
     if changes.name.is_none() && changes.space.is_none() {
         return Err(ApiError::bad_request("rien à changer : name ou space"));
     }
-    revisions::paquet_de(&state.db, user.id, id).await?;
+    // Moving is checked before anything is written: no half-applied change.
+    if changes.space.is_some() {
+        revisions::gerer(&state.db, user.id, id).await?;
+    } else {
+        revisions::paquet_de(&state.db, user.id, id).await?;
+    }
     if let Some(name) = changes.name.as_deref() {
         revisions::renommer_paquet(&state.db, user.id, id, name).await?;
     }

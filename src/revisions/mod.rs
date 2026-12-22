@@ -160,19 +160,38 @@ pub struct PaquetBase {
     pub id: i64,
     pub space_id: i64,
     pub nom: String,
+    /// 1 : le compte peut supprimer ou déplacer le paquet (voir [`gerer`]).
+    pub gerable: i64,
 }
 
 /// Le paquet si le compte lit son espace, sinon 404.
 pub async fn paquet_de(db: &SqlitePool, user: i64, id: i64) -> AppResult<PaquetBase> {
     sqlx::query_as(
-        "SELECT id, space_id, nom FROM rev_paquets
-         WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
+        "SELECT id, space_id, nom,
+                (coalesce(created_by, 0) = ?1
+                 OR space_id IN (SELECT id FROM spaces WHERE user_id = ?1)) AS gerable
+           FROM rev_paquets
+          WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
     )
     .bind(user)
     .bind(id)
     .fetch_optional(db)
     .await?
     .ok_or(AppError::NotFound)
+}
+
+/// Le paquet, si le compte peut le supprimer ou le déplacer : son créateur ou
+/// le propriétaire de son espace (403 pour un autre membre, 404 hors de
+/// l'espace). Lire, ajouter et modifier des fiches, comme renommer le paquet,
+/// restent à tous les membres. Un créateur qui a quitté l'espace n'y lit plus
+/// rien : le propriétaire garde la main.
+pub async fn gerer(db: &SqlitePool, user: i64, id: i64) -> AppResult<PaquetBase> {
+    let paquet = paquet_de(db, user, id).await?;
+    if paquet.gerable == 1 {
+        Ok(paquet)
+    } else {
+        Err(AppError::Forbidden)
+    }
 }
 
 /// Une fiche, avec la progression du compte (jamais celle d'un autre).
@@ -231,6 +250,8 @@ pub struct Paquet {
     pub dues: i64,
     /// Fiches jamais vues par ce compte.
     pub nouvelles: i64,
+    /// 1 : le compte peut supprimer ou déplacer le paquet (voir [`gerer`]).
+    pub gerable: i64,
 }
 
 /// Les paquets de l'espace `scope`, ou de tous les espaces visibles (hors
@@ -250,7 +271,9 @@ pub async fn paquets(
                 (SELECT count(*) FROM rev_cartes c
                   WHERE c.paquet_id = p.id
                     AND NOT EXISTS (SELECT 1 FROM rev_progres g
-                                     WHERE g.carte_id = c.id AND g.user_id = ?1)) AS nouvelles
+                                     WHERE g.carte_id = c.id AND g.user_id = ?1)) AS nouvelles,
+                (coalesce(p.created_by, 0) = ?1
+                 OR p.space_id IN (SELECT id FROM spaces WHERE user_id = ?1)) AS gerable
            FROM rev_paquets p
           WHERE p.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)
             AND (?2 IS NULL AND p.space_id NOT IN (SELECT id FROM spaces WHERE archived_at IS NOT NULL)
@@ -304,9 +327,10 @@ pub async fn renommer_paquet(db: &SqlitePool, user: i64, id: i64, nom: &str) -> 
 }
 
 /// Supprime le paquet, ses fiches et la progression de tous ses membres
-/// (cascade). Définitif : la corbeille ne couvre pas les fiches.
+/// (cascade). Réservé à son créateur et au propriétaire de l'espace (`gerer`).
+/// Définitif : la corbeille ne couvre pas les fiches.
 pub async fn supprimer_paquet(db: &SqlitePool, user: i64, id: i64) -> AppResult<()> {
-    paquet_de(db, user, id).await?;
+    gerer(db, user, id).await?;
     sqlx::query("DELETE FROM rev_paquets WHERE id = ?")
         .bind(id)
         .execute(db)
@@ -316,10 +340,11 @@ pub async fn supprimer_paquet(db: &SqlitePool, user: i64, id: i64) -> AppResult<
 }
 
 /// Range le paquet dans un autre espace du compte : c'est ainsi qu'on le
-/// partage (ou qu'on cesse de le partager). Les membres de l'ancien espace qui
+/// partage (ou qu'on cesse de le partager). Réservé à son créateur et au
+/// propriétaire de l'espace (`gerer`). Les membres de l'ancien espace qui
 /// n'ont pas accès au nouveau ne le voient plus.
 pub async fn deplacer_paquet(db: &SqlitePool, user: i64, id: i64, espace: i64) -> AppResult<()> {
-    let paquet = paquet_de(db, user, id).await?;
+    let paquet = gerer(db, user, id).await?;
     acces_espace(db, user, espace).await?;
     if paquet.space_id == espace {
         return Ok(());
@@ -346,7 +371,10 @@ pub async fn deplacer_paquet(db: &SqlitePool, user: i64, id: i64, espace: i64) -
 // Fiches
 // ---------------------------------------------------------------------
 
-/// Le paquet et le compte peuvent encore recevoir `en_plus` fiches.
+/// Le paquet et le compte peuvent encore recevoir `en_plus` fiches. La limite
+/// du compte ne compte que les fiches qu'il a créées (`created_by`, déjà gardé
+/// en base) et qu'il peut encore lire : les fiches des autres membres d'un
+/// espace partagé n'usent pas sa place.
 async fn place_pour(db: &SqlitePool, user: i64, paquet: i64, en_plus: usize) -> AppResult<()> {
     let dans_paquet: i64 =
         sqlx::query_scalar("SELECT count(*) FROM rev_cartes WHERE paquet_id = ?")
@@ -361,7 +389,8 @@ async fn place_pour(db: &SqlitePool, user: i64, paquet: i64, en_plus: usize) -> 
     }
     let du_compte: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM rev_cartes c JOIN rev_paquets p ON p.id = c.paquet_id
-          WHERE p.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+          WHERE c.created_by = ?1
+            AND p.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1)",
     )
     .bind(user)
     .fetch_one(db)

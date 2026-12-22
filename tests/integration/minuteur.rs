@@ -582,3 +582,65 @@ async fn l_export_du_compte_et_sa_suppression_couvrent_le_minuteur() {
         .unwrap();
     assert_eq!(restant, 1, "seule la ligne d'Alice reste");
 }
+
+#[tokio::test]
+async fn le_bilan_ne_nomme_plus_un_espace_que_le_compte_a_quitte() {
+    use chrono::NaiveDate;
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    allumer(&mut alice).await;
+    let user = app.user_id(ALICE).await;
+    let propre = app.space_id(ALICE, "perso").await;
+    // Un espace de Bob, partagé avec Alice, au nom reconnaissable.
+    app.share_space(BOB, "entreprise", ALICE).await;
+    let partage = app.space_id(BOB, "entreprise").await;
+    sqlx::query("UPDATE spaces SET name = 'ESPACE-SECRET-DE-BOB' WHERE id = ?")
+        .bind(partage)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let lundi = dashu::time::day_start(NaiveDate::from_ymd_opt(2027, 3, 22).unwrap());
+    for (espace, debut, secondes) in [(propre, lundi + 600, 900), (partage, lundi + 7200, 1500)] {
+        sqlx::query(
+            "INSERT INTO minuteur_seances
+               (user_id, space_id, phase, duree_s, pause_s, travail_s, created_at, fin)
+             VALUES (?, ?, 'fini', 1500, 300, ?, ?, ?)",
+        )
+        .bind(user)
+        .bind(espace)
+        .bind(secondes)
+        .bind(debut)
+        .bind(debut + secondes)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    }
+
+    // Tant qu'Alice lit l'espace, son nom est dans le bilan.
+    let page = alice.get("/minuteur/semaine?date=2027-03-24").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("ESPACE-SECRET-DE-BOB"));
+
+    // Elle le quitte : le temps compte toujours, mais sous un nom neutre, sur
+    // la page comme dans l'API.
+    sqlx::query("DELETE FROM space_members WHERE user_id = ? AND space_id = ?")
+        .bind(user)
+        .bind(partage)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = alice.get("/minuteur/semaine?date=2027-03-24").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(!page.body.contains("ESPACE-SECRET-DE-BOB"));
+    assert!(page.body.contains("Un autre espace"));
+    let (status, b) = api(
+        &app,
+        Method::GET,
+        "/api/v1/minuteur/week?date=2027-03-24",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!b.to_string().contains("ESPACE-SECRET-DE-BOB"), "{b}");
+    assert_eq!(b["total_s"], 2400);
+}

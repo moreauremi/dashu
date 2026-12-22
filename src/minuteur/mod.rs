@@ -572,7 +572,9 @@ pub fn agreger(semaine: NaiveDate, rangees: &[Rangee]) -> Bilan {
             (None, true) => ("sans".to_string(), "Sans tâche"),
         };
         ajouter(&mut taches, cle, nom, *secondes);
-        let nom_espace = espace.as_deref().unwrap_or("Espace supprimé");
+        // Sans nom : espace supprimé, ou que le compte ne lit plus (il l'a
+        // quitté) : son nom ne doit pas rester dans le bilan.
+        let nom_espace = espace.as_deref().unwrap_or("Un autre espace");
         ajouter(&mut espaces, nom_espace.to_string(), nom_espace, *secondes);
     }
     Bilan {
@@ -593,7 +595,9 @@ pub async fn bilan(db: &SqlitePool, user: i64, lundi: NaiveDate) -> sqlx::Result
     let au = time::day_start(lundi + Duration::days(7));
     let rangees: Vec<Rangee> = sqlx::query_as(
         "SELECT s.task_id, s.titre, sp.name, s.travail_s
-         FROM minuteur_seances s LEFT JOIN spaces sp ON sp.id = s.space_id
+         FROM minuteur_seances s
+         LEFT JOIN spaces sp ON sp.id = s.space_id
+              AND s.space_id IN (SELECT space_id FROM space_access WHERE user_id = s.user_id)
          WHERE s.user_id = ? AND s.phase <> 'travail' AND s.created_at >= ? AND s.created_at < ?
          ORDER BY s.created_at, s.id",
     )
@@ -1060,7 +1064,7 @@ mod tests {
             .collect();
         assert_eq!(
             espaces,
-            [("École", 2100), ("Perso", 900), ("Espace supprimé", 300)]
+            [("École", 2100), ("Perso", 900), ("Un autre espace", 300)]
         );
         assert_eq!(b.by_task[0].duree, "25 min");
     }

@@ -174,6 +174,8 @@ struct PaquetPage {
     cartes: Vec<LigneCarte>,
     spaces: Vec<Space>,
     space_id: i64,
+    /// Peut déplacer et supprimer le paquet (son créateur, ou le propriétaire de l'espace).
+    peut_gerer: bool,
     retour: String,
 }
 
@@ -210,6 +212,7 @@ pub async fn paquet(
             .collect(),
         spaces: ctx.spaces.clone(),
         space_id: base_paquet.space_id,
+        peut_gerer: base_paquet.gerable == 1,
         retour: format!("{}/revisions", base(&ctx)),
         shell: ctx.shell("revisions").await?,
     }))
