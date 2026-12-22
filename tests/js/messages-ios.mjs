@@ -1,7 +1,7 @@
 // La messagerie sur téléphone, dans un vrai navigateur et contre le vrai dashu : deux élèves d'une même école.
 // La capsule de saisie est à l'écran et se touche aux trois tailles d'interface, à 390 et à 320 pt ; à deux, le nom
 // n'est pas répété au-dessus des messages ; un lien de Survol porte son nom dans la bulle, la citation et l'aperçu ;
-// un message arrive en direct ; une coupure ne perd ni ne double rien ; l'appui long ouvre les actions.
+// un message arrive en direct ; la première ouverture demande l'accord ; une coupure ne perd ni ne double rien ; l'appui long ouvre les actions.
 //
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/messages-ios.mjs <binaire dashu> [port]
 import assert from "node:assert/strict";
@@ -24,6 +24,7 @@ const s = await demarrer({
     delete env.ALLOWED_EMAILS;
     cli(["organisation", "creer", "École d'essai", "ecole.test", "direction@ecole.test"]);
     cli(["organisation", "annuaire", "1", "on"]);
+    cli(["organisation", "messagerie", "1", "on"]);
     for (const email of [ALINE, BRUNO]) cli(["set-password", email], `${MDP}\n`);
     for (const [email, prenom] of [[ALINE, "Aline"], [BRUNO, "Bruno"]])
       sql(dir, `UPDATE users SET organisation_id = 1, first_name = '${prenom}', last_name = 'Essai', username = '${prenom.toLowerCase()}.essai', launch_screen = 0, visite_vue_le = 1 WHERE email = '${email}';`);
@@ -60,8 +61,12 @@ try {
   const tel = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
   const aline = await entrer(ALINE, tel);
   const bruno = await entrer(BRUNO, { viewport: { width: 1280, height: 800 } });
-  await aline.goto(`${s.base}/messages`);
-  await bruno.goto(`${s.base}/messages`);
+  // Première ouverture : la page d'accord, puis Messages.
+  for (const p of [aline, bruno]) {
+    await p.goto(`${s.base}/messages`);
+    await Promise.all([p.waitForNavigation(), p.click('form[action="/messages/accord"] button')]);
+    assert.equal(await p.locator('form[action="/messages/accord"]').count(), 0, "accord donné");
+  }
   const [autre] = await api(aline, "GET", "/people");
   const { id } = await api(aline, "POST", "/conversations", { user: autre.id });
   let n = 0;
