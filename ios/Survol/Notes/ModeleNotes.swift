@@ -269,7 +269,12 @@ final class ModeleNotes {
             let _: Vide = try await session.client.ecrire(.post, "/trash/note/\(id)/restore", Vide())
             await charger()
             await change()
-        } catch { dire(error) }
+        } catch {
+            dire(error)
+            // Toujours dans la corbeille : l'offre reste.
+            guard (error as? ErreurSurvol)?.serveurInjoignable == true else { return }
+            avis?.action = Avis.Action(titre: "Réessayer") { [weak self] in Task { await self?.restaurer(id) } }
+        }
     }
 
     private func dire(_ erreur: any Error) {

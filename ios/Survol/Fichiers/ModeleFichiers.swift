@@ -279,7 +279,7 @@ final class ModeleFichiers {
         })
     }
 
-    private func restaurer(_ genre: String, _ id: Int, _ remettre: @MainActor (ModeleFichiers) -> Void) async {
+    private func restaurer(_ genre: String, _ id: Int, _ remettre: @escaping @MainActor (ModeleFichiers) -> Void) async {
         do {
             let _: Vide = try await session.client.ecrire(.post, "/trash/\(genre)/\(id)/restore", Vide())
             agir { remettre(self) }
@@ -287,6 +287,9 @@ final class ModeleFichiers {
             await chargerStockage()
         } catch {
             signaler(error)
+            // Toujours dans la corbeille : l'offre reste.
+            guard (error as? ErreurSurvol)?.serveurInjoignable == true else { return }
+            avis?.action = Avis.Action(titre: "Réessayer") { [weak self] in Task { await self?.restaurer(genre, id, remettre) } }
         }
     }
 
