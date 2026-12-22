@@ -4,8 +4,12 @@ import XCTest
 /// capture de chacun : la CI les publie (branche `captures-ios`).
 @MainActor
 final class CapturesUITests: XCTestCase {
-    /// (nom de l'onglet, identifiant d'accessibilité de son écran : `ecran-…`)
-    private let onglets = [("Accueil", "ecran-accueil"), ("Tâches", "ecran-taches"), ("Notes", "ecran-notes"), ("Agenda", "ecran-agenda")]
+    /// (nom de l'onglet, identifiant d'accessibilité de son écran : `ecran-…`). La barre suit `mobile_tabs` des
+    /// données d'essai (`settings.json` : Tâches, Agenda, Notes, Fichiers), puis « Plus » ; Accueil est dans Plus.
+    private let onglets = [
+        ("Tâches", "ecran-taches"), ("Agenda", "ecran-agenda"), ("Notes", "ecran-notes"),
+        ("Fichiers", "ecran-fichiers"), ("Plus", "ecran-plus"),
+    ]
 
     func testClair() { parcourir("clair", []) }
 

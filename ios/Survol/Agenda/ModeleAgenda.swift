@@ -117,7 +117,7 @@ final class ModeleAgenda {
 
     func supprimer(_ id: Int) {
         retires.insert(id)
-        Task {
+        Task { [self] in
             do {
                 try await session.client.supprimer("/events/\(id)")
                 await charger(mois)
