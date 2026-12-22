@@ -5,6 +5,7 @@
 //
 //   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/reglages-ios.mjs <binaire dashu> [port]
 import assert from "node:assert/strict";
+import { ecarts } from "./ecarts.mjs";
 import { demarrer } from "./serveur.mjs";
 
 const [bin, port = "3988"] = process.argv.slice(2);
@@ -38,7 +39,19 @@ try {
   const corps = await p.locator("main").innerText();
   assert.doesNotMatch(corps, /Journal/);
   assert.match(corps, /Compte/);
-  assert.equal(await p.locator(".ios-row .avatar, .ios-account").count(), 0, "la ligne Compte est une ligne ordinaire");
+  // La ligne « Compte » porte l'avatar du compte (40 px, rond) : l'initiale sans photo, la photo après un envoi.
+  const avatar = p.locator("a.ios-row[href='/settings/compte'] .avatar");
+  assert.deepEqual(await avatar.evaluate((e) => [e.offsetWidth, e.offsetHeight, getComputedStyle(e).borderRadius, e.textContent.trim(), !!e.querySelector("img")]), [40, 40, "50%", "C", false], "sans photo : l'initiale");
+  const envoi = (methode, corps) => fetch(`${s.base}/api/v1/settings/avatar`, { method: methode, headers: { authorization: `Bearer ${s.jeton}`, "content-type": "image/png" }, body: corps });
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  assert.equal((await envoi("PUT", png)).status, 204);
+  await p.reload();
+  assert.match(await p.locator("a.ios-row[href='/settings/compte'] .avatar img").getAttribute("src"), /^\/profile\/avatar\?v=\d+$/, "avec photo : la photo du compte");
+  assert.equal((await p.locator("a.ios-row[href='/settings/compte'] .avatar img").evaluate((e) => e.complete && e.naturalWidth)), 256, "la photo se charge");
+  assert.equal((await fetch(`${s.base}/api/v1/settings/avatar`, { method: "DELETE", headers: { authorization: `Bearer ${s.jeton}` } })).status, 204);
+  await p.addStyleTag({ content: calme });
+  // Deux cartes voisines ne se touchent jamais : au moins 12 px entre le bas de l'une et le haut de l'autre.
+  await ecarts(p, "Plus");
   assert.ok((await p.locator(".ios-row").first().boundingBox()).height >= 44, "lignes de 44 pt au moins");
   assert.equal(await visible(p, ".page-head"), false, "l'en-tête du bureau est caché");
   await tient(p, "Plus");
@@ -55,10 +68,12 @@ try {
   assert.equal(await titre(p), "Réglages");
   assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/plus");
   await tient(p, "Réglages");
+  await ecarts(p, "Réglages");
   await p.close();
   const pages = {
     compte: "Compte", apparence: "Apparence", espaces: "Espaces", modules: "Modules", agenda: "Agenda",
     notifications: "Notifications", connexions: "Connexions", donnees: "Données",
+    abonnement: "Abonnement", instance: "Instance",
   };
   for (const [chemin, attendu] of Object.entries(pages)) {
     p = await ouvrir(tel, `/settings/${chemin}`);
@@ -66,6 +81,7 @@ try {
     assert.ok(t.length > 0, `${chemin} : un titre`);
     assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings", `${chemin} : « < » vers Réglages`);
     await tient(p, chemin);
+    await ecarts(p, chemin);
     // Les champs : 16 px au moins (sinon Safari zoome à la saisie).
     const petits = await p.locator("main input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), main select, main textarea")
       .evaluateAll((l) => l.filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.name || e.id));
@@ -88,7 +104,13 @@ try {
   await p.tap("#affichage button[type=submit]");
   await p.waitForFunction(() => document.querySelector("#app").dataset.motion !== "reduced");
   const accent = (sel) => p.locator(sel).evaluate((e) => getComputedStyle(e).getPropertyValue("--accent").trim());
-  assert.notEqual(await accent("#tabbar"), await accent("#app"), "la barre garde la couleur de l'espace");
+  assert.equal(await accent("#tabbar"), await accent("#app"), "sur téléphone, Réglages a la couleur de l'espace, comme la barre");
+  assert.notEqual(await accent("#app"), await p.evaluate(() => getComputedStyle(document.body).color), "l'accent n'est pas le texte (neutre du bureau)");
+  // Un interrupteur allumé et le bouton principal de la carte prennent l'accent (une sonde le résout).
+  const fond = (sel) => p.evaluate((q) => { const e = document.querySelector(q); return getComputedStyle(e).backgroundColor; }, sel);
+  const accentRendu = await p.evaluate(() => { const e = document.createElement("i"); e.style.background = "var(--accent)"; document.querySelector("#app").append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; });
+  assert.equal(await fond("#affichage input[type=checkbox]:checked"), accentRendu, "interrupteur allumé : l'accent");
+  assert.equal(await fond("#affichage button[type=submit]"), accentRendu, "bouton principal : l'accent");
   assert.equal(await visible(p, "[data-tab-picker]"), false, "la barre se règle sur sa page");
 
   // ---- Barre du bas : sa page, ouverte depuis Apparence

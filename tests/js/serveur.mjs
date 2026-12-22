@@ -82,6 +82,7 @@ export async function demarrer({ bin, port, staticDir, racine = process.cwd(), e
 
   return {
     base,
+    jeton: JETON,
     dir,
     nav,
     api,

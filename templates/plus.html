@@ -18,7 +18,8 @@
   <button class="plus-search glass" type="button" data-cmd-open>{{ crate::assets::icon("search")|safe }}<span>Rechercher</span></button>
 
   <div class="ios-list">
-    <a class="ios-row" href="/settings/compte">
+    <a class="ios-row has-avatar" href="/settings/compte">
+      {% include "_avatar.html" %}
       <span class="ios-t"><span class="ios-n">Compte</span><span class="ios-s">{{ shell.name }} · {{ shell.email }}</span></span>
       {{ crate::assets::icon("chevron-right")|safe }}
     </a>

@@ -8554,6 +8554,18 @@ ol.setup-hint {
   left: 58px;
 }
 
+/* Rangée avec photo : l'avatar existant, agrandi à 40 px (initiale ou photo). */
+.ios-row.has-avatar {
+  min-height: 60px;
+}
+
+.ios-row > .avatar {
+  width: 40px;
+  height: 40px;
+  font: 600 16px/1 var(--font-sys);
+  letter-spacing: 0;
+}
+
 .ios-row:active {
   background: var(--press);
   transition: none;
@@ -12294,10 +12306,6 @@ html {
     height: 20px;
   }
 
-  .ios-page > .ios-list:first-of-type {
-    margin-top: 0;
-  }
-
   /* Réglages : la liste des menus, puis chaque menu en cartes (le titre de la carte passe au-dessus, comme un titre de section). */
   .settings-menu ul {
     border: 0;
@@ -12496,6 +12504,156 @@ html {
     background: var(--accent);
     border-color: var(--accent);
     color: var(--on-accent);
+  }
+
+  /* Réglages et pages à en-tête de verre, même langage que Plus : lignes de 50 px, filets de 0,7 px, marge de 20 px,
+     boutons en pilule (l'action principale de la carte dans l'accent, le reste en gris), champs pleins, choix en pilules. */
+  #app {
+    --fill: light-dark(rgb(120 120 128 / 0.12), rgb(120 120 128 / 0.24));
+  }
+
+  /* Réglages garde son accent neutre sur ordinateur ; sur téléphone il prend la couleur de l'espace, comme la barre du bas. */
+  #app[data-accent="neutral"][data-espace="orange"] { --accent: var(--orange); }
+  #app[data-accent="neutral"][data-espace="blue"] { --accent: var(--blue); }
+  #app[data-accent="neutral"][data-espace="green"] { --accent: var(--green); }
+  #app[data-accent="neutral"][data-espace="violet"] { --accent: var(--violet); }
+  #app[data-accent="neutral"][data-espace="rose"] { --accent: var(--rose); }
+  #app[data-accent="neutral"][data-espace="teal"] { --accent: var(--teal); }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .card-body {
+    padding: 16px 20px;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .card-body > p:not(.hint, .muted, .alert) {
+    font: var(--f-body);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .btn {
+    padding-inline: 20px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .btn-primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .btn-danger-outline,
+  :is(.settings, :where(.main:has(> .ios-head))) .btn-danger {
+    border: 0;
+    background: var(--fill);
+    color: var(--danger);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="hidden"], [type="color"]), select, textarea) {
+    min-height: 44px;
+    padding-inline: 14px;
+    border-color: transparent;
+    border-radius: 12px;
+    background-color: var(--fill);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) textarea {
+    padding-block: 10px;
+  }
+
+  /* Choix (Largeur, Police, Un jour sans cours…) : des pilules grises, la choisie cernée de l'accent. */
+  :is(.settings, :where(.main:has(> .ios-head))) .space-choices {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .space-choices-label {
+    flex: 1 0 100%;
+    margin: 0;
+    font: var(--f-sub);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .moment-form {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .moment-form .space-choices {
+    flex: none;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .space-choice {
+    height: 40px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .space-choice:has(input:checked) {
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 2px var(--accent);
+    font-weight: 600;
+  }
+
+  /* Listes (modules, connexions, appareils, espaces) : rangées de 50 px, filets des listes de Plus, textes en corps. */
+  :is(.settings, :where(.main:has(> .ios-head))) .tool-switches {
+    gap: 0;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .tool-switches > * + * {
+    border-top: 0.7px solid var(--sep);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .switch-row {
+    gap: 13px;
+    min-height: 50px;
+    font: var(--f-body);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .switch-row > .i {
+    width: 24px;
+    height: 24px;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .switch-row > .switch {
+    order: 3;
+    margin-left: auto;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .switch-row > span:not(.hint) {
+    flex: 1;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .source,
+  :is(.settings, :where(.main:has(> .ios-head))) .device-row,
+  :is(.settings, :where(.main:has(> .ios-head))) .space-list > li + li {
+    border-color: var(--sep);
+    border-width: 0.7px;
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .source-main strong,
+  :is(.settings, :where(.main:has(> .ios-head))) .device-name,
+  :is(.settings, :where(.main:has(> .ios-head))) .module-name {
+    font: var(--f-body);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .space-row > summary {
+    min-height: 50px;
+  }
+
+  /* Niveaux d'abonnement : des tuiles pleines, le niveau actuel cerné de l'accent. */
+  :is(.settings, :where(.main:has(> .ios-head))) .niveau {
+    border: 0;
+    border-radius: 16px;
+    background: var(--fill);
+  }
+
+  :is(.settings, :where(.main:has(> .ios-head))) .niveau.is-current {
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 
   /* Barre du bas : l'aperçu, « Dans la barre » (ordre au glisser ou aux flèches), « Autres raccourcis », « Messages » grisé. */

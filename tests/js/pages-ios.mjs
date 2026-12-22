@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { ecarts } from "./ecarts.mjs";
 import { demarrer } from "./serveur.mjs";
 import { sql } from "./graines.mjs";
 
@@ -104,6 +105,7 @@ try {
     const href = await p.locator(".mnav [data-retour]").getAttribute("href");
     if (retour) assert.equal(href, retour, `${chemin} : « < »`);
     else assert.ok(href && href.startsWith("/"), `${chemin} : « < » ${href}`);
+    await ecarts(p, chemin);
     // Ni l'ancienne barre du haut, ni le titre du bureau.
     assert.equal(await visible(p, ".app > .topbar"), false, `${chemin} : plus de barre du haut`);
     assert.equal(await visible(p, ".main .page-head h1"), false, `${chemin} : le titre du bureau est caché`);
