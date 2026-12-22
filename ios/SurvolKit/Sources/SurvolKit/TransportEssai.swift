@@ -212,7 +212,13 @@ struct Etat {
             return try ok(taches[i])
 
         // Notes
-        case "GET /notes": return try ok(resumes)
+        case "GET /notes":
+            // Le serveur cherche dans le titre et le texte ; ici, dans le titre et l'extrait.
+            let mots = query["q"] ?? ""
+            return try ok(resumes.filter {
+                (query["space"] == nil || $0.space == query["space"])
+                    && (mots.isEmpty || "\($0.title) \($0.excerpt)".localizedStandardContains(mots))
+            })
         case "GET /notes/#":
             guard let n = ids.first, let note = notes[n] else { throw absent("note") }
             return try ok(note)
