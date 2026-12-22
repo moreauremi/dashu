@@ -58,7 +58,7 @@ final class FauxServeur: Transport, @unchecked Sendable {
     let journal: Journal
     private var valides: Set<String> = []
     private var renouvellementCourant: String
-    /// Le dernier jeton consommé : accepté une seule fois tant que son successeur n'a pas servi (grâce de 30 s du serveur).
+    /// Le dernier jeton consommé : accepté une seule fois tant que son successeur n'a pas servi (la reprise du serveur).
     private var renouvellementPrecedent: String?
     private var _renouvellements = 0
     private var _requetes = 0
