@@ -18,14 +18,14 @@ const N = schema.nodes;
 const PHONE = "(max-width: 860px)";
 
 /** Ancêtre du curseur qui est un élément de liste, ou null. */
-function listItem($from) {
+export function listItem($from) {
   for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === N.list_item) return { item: $from.node(d), list: $from.node(d - 1) };
   return null;
 }
 
 /** Commande d'un bouton de la barre : celles du menu « / » et de la barre de
  *  sélection, qui se défont au second appui. */
-function runFormat(view, kind) {
+export function runFormat(view, kind) {
   const { state } = view;
   const { $from } = state.selection;
   if (kind === "strong" || kind === "em" || kind === "code") return toggleMark(schema.marks[kind])(state, view.dispatch);

@@ -167,6 +167,7 @@
           <span class="field-label">Confirmer le nouveau mot de passe</span>
           <input type="password" name="confirm" autocomplete="new-password" minlength="{{ min_password }}" required>
         </label>
+        <p class="hint">Tes autres appareils seront déconnectés.{% if connexions %} Les applications autorisées (Claude) aussi : il faudra les autoriser de nouveau. Les jetons créés à la main restent valables ; ils se révoquent dans <a href="/settings/connexions">Connexions</a>.{% endif %}</p>
         <div><button class="btn btn-primary" type="submit">{% if has_password %}Changer le mot de passe{% else %}Définir le mot de passe{% endif %}</button></div>
       </form>
     </div>
@@ -180,11 +181,9 @@
       <p class="with-icon status-ok">{{ crate::assets::icon("check")|safe }}Ton compte Microsoft de l'école est lié : tu peux te connecter avec lui.</p>
       {% else %}
       <p class="hint">Lie ton compte Microsoft de l'école pour te connecter avec lui. Il doit porter l'adresse {{ shell.email }}.</p>
-      {#- Départ vers Microsoft : une vraie navigation, pas une requête htmx. -#}
-      <form method="post" action="/settings/microsoft/lier" hx-boost="false">
-        <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
-        <button class="btn" type="submit">{{ crate::assets::icon("link")|safe }}Lier mon compte Microsoft</button>
-      </form>
+      {#- La page de liaison, chargée en entier : elle seule a le droit de partir
+          vers Microsoft (CSP). -#}
+      <div><a class="btn" href="/microsoft/lier" hx-boost="false">{{ crate::assets::icon("link")|safe }}Lier mon compte Microsoft</a></div>
       {% endif %}
     </div>
   </section>

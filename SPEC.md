@@ -113,7 +113,7 @@ Deux méthodes de connexion qui mènent au même compte. Le site est exposé sur
 
 - Cookie `HttpOnly`, `Secure`, `SameSite=Lax`, durée 30 jours glissants, régénéré à la connexion.
 - Protection CSRF sur tous les formulaires et requêtes HTMX qui modifient des données (jeton dans un en-tête).
-- Rate limiting : 5 tentatives de login par minute et par IP.
+- Rate limiting : 5 tentatives de login par minute, par compte et par IP ; plafonds plus larges par compte (toutes IP) et par IP (tous comptes), pour qu'une classe derrière la même adresse se connecte.
 - En-têtes de sécurité : Content-Security-Policy stricte, `X-Content-Type-Options`, `Referrer-Policy`.
 - HTML issu du Markdown systématiquement nettoyé par ammonia.
 - Aucun secret dans le dépôt Git : fichier `.env.example` uniquement.
@@ -1023,7 +1023,7 @@ Demandé par Rémi le 16 novembre 2026, juste après les espaces partagés : voi
 
 - La connexion exige une session ouverte et l'accès à la note (son espace est dans `space_access`). Sinon : refus, sans ouvrir de canal.
 - L'**origine** de la connexion doit être dashu lui-même (en-tête `Origin` comparé à l'hôte de la requête). Une page d'un autre site, même sous `dashu.dev`, ne peut pas ouvrir de canal avec le cookie de l'utilisateur.
-- L'accès est revérifié à chaque envoi (étapes, titre, enregistrement) et toutes les 30 secondes. Un membre retiré de l'espace, une note déplacée hors de ses espaces ou une adresse retirée de `ALLOWED_EMAILS` ferment le canal.
+- L'accès est revérifié à chaque envoi (étapes, titre, enregistrement) et toutes les 30 secondes. Un membre retiré de l'espace, une note déplacée hors de ses espaces, une adresse retirée de `ALLOWED_EMAILS` ou une session coupée (déconnexion, appareil révoqué, mot de passe changé) ferment le canal.
 - Le nom et la couleur affichés à côté d'un curseur viennent du serveur (le profil du compte), jamais de ce qu'envoie la page.
 - Limites : 1 Mo par message, 1000 étapes par envoi, 20 personnes par note. Au-delà de 100 000 étapes dans une même session, tout le monde repart de la version enregistrée.
 - Les étapes reçues ne sont jamais rendues comme du HTML brut : elles passent par le schéma de l'éditeur. Un lien venu d'un autre est nettoyé comme un lien collé (`safeHref`). L'enregistrement passe par le même Markdown que d'habitude, et l'affichage par ammonia.
@@ -1212,6 +1212,7 @@ Les premiers outils couvrent l'API d'aujourd'hui. Chaque lot de « API complète
 | `oauth_clients` | client\_id, name, redirect\_uris, created\_at | Clients enregistrés. Un client jamais autorisé est effacé au bout de 24 heures |
 | `oauth_codes` | code\_hash, client\_id, user\_id, redirect\_uri, code\_challenge, expires\_at | Codes d'autorisation : 60 secondes, effacés à l'usage |
 | `oauth_grants` | id, user\_id, client\_id, refresh\_hash, previous\_refresh\_hash, created\_at, last\_used\_at, expires\_at | Une autorisation donnée à Claude. La supprimer supprime ses jetons d'accès |
+| `oauth_refresh_used` | token\_hash, grant\_id, used\_at | Les jetons de renouvellement déjà utilisés d'une autorisation (empreintes, 90 jours). Supprimer l'autorisation les emporte. |
 
 Jetons, codes et jetons de renouvellement font 32 octets aléatoires, préfixés `dashu_` pour qu'un jeton oublié dans un fichier se repère d'un coup d'œil ou d'un `grep`. La base n'en garde que l'empreinte SHA-256 : un jeton aléatoire de 256 bits n'a pas besoin d'Argon2, qui sert à ralentir la recherche d'un mot de passe facile à deviner.
 
@@ -1224,7 +1225,7 @@ Jetons, codes et jetons de renouvellement font 32 octets aléatoires, préfixés
 - **Origine.** `/mcp` accepte une requête sans en-tête `Origin`, ou venant de dashu ou de Claude ; il refuse les autres (403). Une page web ouverte dans le navigateur ne peut donc pas l'appeler. MCP l'exige.
 - **Adresses de retour : Claude seulement.** L'enregistrement est ouvert à tous, c'est ce qu'attend Claude. Mais il n'accepte que les adresses de retour de Claude : `https://claude.ai/api/mcp/auth_callback` et `https://claude.com/api/mcp/auth_callback` (à vérifier au moment de la PR), et l'adresse locale de Claude Code (`http://localhost` ou `http://127.0.0.1`, n'importe quel port). Sans cette règle, n'importe quel site pourrait s'enregistrer, montrer la page Autoriser sous un faux nom et repartir avec un accès.
 - **Autorisation stricte.** PKCE en S256 obligatoire. Adresse de retour comparée en entier à celle enregistrée. Le paramètre `resource` envoyé par Claude doit désigner `/mcp` sous `BASE_URL`. Code à usage unique, valable 60 secondes, lié au client, à l'adresse de retour et au compte. Consentement demandé à chaque nouvelle autorisation. La page ne s'affiche pas dans un cadre (`frame-ancestors 'none'`, comme tout le site) : pas de clic piégé.
-- **Jeton de renouvellement à usage unique.** Chaque renouvellement en donne un nouveau. Si un ancien jeton revient, c'est qu'il a été copié : toute l'autorisation est révoquée.
+- **Jeton de renouvellement à usage unique.** Chaque renouvellement en donne un nouveau. Si un ancien jeton revient, c'est qu'il a été copié : toute l'autorisation est révoquée. Une exception de 30 secondes pour le dernier utilisé (réponse perdue en route, deux demandes au même moment) : il redonne la même suite, tant que celle-ci n'a pas servi.
 - **Chaque jeton à sa place.** Les jetons OAuth ne valent que pour `/mcp`. Les jetons créés à la main valent pour `/mcp` et `/api/v1`. `API_TOKEN` (Hermès) ne vaut que pour `/api/v1`.
 - **Limites.** `/oauth/register` et `/oauth/token` ont leur propre limiteur par adresse IP, large comme celui des liens de partage (20 d'un coup, puis une requête toutes les 3 secondes), parce que tous les appels de claude.ai partent des mêmes adresses. `/mcp` : 60 appels d'un coup par jeton, puis un par seconde. 15 Mo par requête, de quoi envoyer un fichier de 10 Mo en base64. Pas de requêtes par lots : un tableau de messages JSON-RPC est refusé.
 - **Aucun cookie** sur `/mcp` ni sur `/oauth/token` : pas de CSRF à prévoir. À l'inverse, une session ouverte n'ouvre pas `/mcp`.
@@ -2465,7 +2466,7 @@ Un lot à la fois, poussé sur `v1` avec ses tests, chacun utilisable seul :
 ## Lot 5 — Appareils connectés (menu Compte)
 
 - La liste des sessions ouvertes du compte : appareil et navigateur (tirés du User-Agent : iPhone, Mac, Windows…), date de connexion, dernière activité ; « cet appareil » marqué. Pas d'adresse IP gardée.
-- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils.
+- « Déconnecter » un appareil, ou « Déconnecter tous les autres ». Changer son mot de passe déconnecte aussi les autres appareils et retire les applications autorisées (OAuth) ; les jetons créés à la main restent.
 - Sécurité : on ne voit et ne coupe que ses propres sessions ; le formulaire ne porte pas l'identifiant de session, seulement un numéro de ligne vérifié côté serveur ; jeton CSRF.
 
 ## Lot 6 — Exporter mes données (menu Données)

@@ -17,7 +17,7 @@ sqlx 263f477f753e4c6f151373be517655a44ca433a8fb847ab88c756fbeec7ffa37 : corbeill
 sqlx 2fafe28f93ee5117ad16143b7c5588063976976aeb78be475f39180d8cebc56c : console organisation fermer (Rémi) : les comptes de l'organisation fermée
 sqlx 34a07f294e3e545523f12fbda7d0a2f897cf26b722622e5f7e6198689638f87e : corbeille : durée de conservation du propriétaire de l'espace, rien d'autre n'est lu
 sqlx 37e207d9f56c71b635a12fcb3882392c84cc9a30b16b20f06fbf1e02df94e186 : API_USER_EMAIL (compte de l'API d'environnement) ; ApiUser::load refuse un compte d'organisation (401)
-sqlx 472021c3edbcb02d197a8a6e250bd3b50e4eeb8ccec96e3f3dab0b1aebe85520 : rafraîchissement OAuth : un compte d'organisation n'obtient jamais d'autorisation (consentement 404), et ApiUser::load le refuse
+sqlx 52a5bf143711c779565ac0be1c254dc10c84c01b030d239e1bdd4febe023a2c3 : rafraîchissement OAuth : un compte d'organisation n'obtient jamais d'autorisation (consentement 404), et ApiUser::load le refuse
 sqlx 48652be5a0bcb634a7fdadcbeb5e14ef0e7d0a7bf988e036518e98bdbcd22540 : page Instance : administrateur d'installation seulement (jamais un compte d'école)
 sqlx 57c83b6a6482a9a0c853340568a6a3e91bdcab1a73c8bd57434f26abe8db0910 : le compte supprimé lui-même
 sqlx 5a2b30a5433452cb17a16c14da0f7bb03d5ee671cacb80bb1b13abc5eb44a10d : lien d'école : une adresse a-t-elle déjà un compte (booléen, aucune donnée rendue ; la réponse reste neutre)
@@ -25,7 +25,6 @@ sqlx 5ab97aa6e980d7b9a74a2c0ec581d2e8d300f962f56595140ff7fd922daa913c : ensure_a
 sqlx 659e6accfcc20e2fa2200c99d37af9572c83ed5f1de570e26e76fcaf15800eec : photo du compte connecté lui-même
 sqlx 69c9c6a7220bf545801e3acd3db456796138bf8c625d94005f27be71c34d588f : existence d'un compte (premier lancement), aucune donnée rendue
 sqlx 6da46b65926e13c6c14fda232f56835ba944b628fb3175540283f4833313a1d1 : connexion Google : refusée à un compte d'organisation (C3)
-sqlx 6df26fa8d0d4e3a75f870433261b41268f874b87b5891e4a3761a3f32440b417 : le compte connecté lui-même (consentement OAuth, liaison Google) : refusé à un compte d'organisation
 sqlx 6fbe60638c4453cedb0b8bb6f15a0e622d2503ad6832f9d712418bdac710b75d : console organisation creer : un administrateur d'installation existe-t-il
 sqlx 74c9e07a030879717d8775f6b2afb3f3d632402824b4452d62afc8d72aa4c1bd : confirmation par lien : comptes de l'organisation du jeton contre son plafond (compte, booléen)
 sqlx 766ef3051c3186e202b62c1b290425acee67342ac4d2d20af058b7b1dad90702 : réglages du compte de l'API lui-même
@@ -59,14 +58,13 @@ sqlx f86c5158796910157fb1ad03b1dfec4663ecc9d98fdca162f88f7bb415048c17 : partage 
 sqlx fa73fe3d7487775edcfe9690f91cd10e1fc0c9b55b0a436658e02cc071ad07e5 : rappels : chaque compte pour lui-même
 sqlx fbca9fc98fee70c999cd2842c69e6724f259ec4edcfdcd1ac221233036640ed3 : réglages de notification du compte lui-même
 sqlx fd375e0994b73ec87cb13bbff6e9e3e72f242007697dbca2e17398bfc7d56444 : invitation dans un espace : seulement un compte de la même organisation que le propriétaire (G1)
-sqlx fe8311ba6c58bb50bc9c6d795cc1fa5fd30a3434c56ba68b7c37665dd67f78d3 : le compte connecté lui-même (consentement OAuth, liaison Google) : refusé à un compte d'organisation
 
 dynamique src/abonnement.rs 22 : abonnement Stripe et droits de son niveau : chaque requête porte sur un seul compte par identifiant (le connecté, celui d'un jeton ou d'un client Stripe d'un événement signé, ou l'adresse donnée en console) et sa propre ligne d'abonnement ; son organisation n'est lue que pour ses options Premium ; aucune liste de comptes lue (l'octroi unique du premier allumage écrit les autorisations des comptes personnels sans essai, sans rien en lire)
 dynamique src/auth/google.rs 5 : tests unitaires de C3 et du profil pré-rempli (base jetable)
 dynamique src/auth/profil_externe.rs 7 : profil pré-rempli par Google ou Microsoft : le compte qui vient de se connecter lui-même (id), jamais un autre ; tests sur base jetable
 dynamique src/courrier/jetons.rs 7 : email_tokens et courrier_envois seulement, aucune lecture de users
 dynamique src/courrier/mod.rs 3 : courrier_envois (plafonds d'envoi, et rendre une place) seulement, aucune lecture de users
-dynamique src/reinit.rs 5 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé
+dynamique src/reinit.rs 4 : mot de passe oublié : numéro du compte de l'adresse demandée (rien n'est rendu à la personne, le lien part à cette boîte), mot de passe, sessions, jetons d'accès et autorisations du compte du jeton consommé
 dynamique src/dashboard/mod.rs 2 : tâches du compte, et liens de partage filtrés par space_access
 dynamique src/db.rs 1 : pragma_foreign_key_check au démarrage
 dynamique src/ecole.rs 3 : page « Gérer l'école » : son organisation seulement (organisation_id lu sur la ligne du compte, jamais l'adresse), nombres et dates seulement, aucune adresse ni nom ; liens actifs de cette école (empreinte jamais lue)

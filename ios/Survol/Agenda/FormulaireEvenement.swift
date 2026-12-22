@@ -41,26 +41,30 @@ struct FormulaireEvenement: View {
 
     var body: some View {
         Form {
-            Section {
-                TextField("Titre", text: $titre).focused($saisie)
-                TextField("Lieu", text: $lieu)
-            } footer: {
-                if let erreur { Text(erreur).foregroundStyle(Jeton.danger) }
-            }
-            Section {
-                Toggle("Journée entière", isOn: $journeeEntiere.animation())
-                ChampJour(titre: "Date", jour: $jour)
-                if !journeeEntiere {
-                    ChampHeure(titre: "Début", heure: $creneau.debut)
-                    ChampHeure(titre: "Fin", heure: $creneau.fin)
+            Group {
+                Section {
+                    TextField("Titre", text: $titre).focused($saisie)
+                    TextField("Lieu", text: $lieu)
+                } footer: {
+                    if let erreur { Text(erreur).foregroundStyle(Jeton.danger) }
                 }
-            } footer: {
-                if !journeeEntiere, !creneau.valable {
-                    Text("La fin doit venir après le début.").foregroundStyle(Jeton.danger)
+                Section {
+                    Toggle("Journée entière", isOn: $journeeEntiere.animation())
+                    ChampJour(titre: "Date", jour: $jour)
+                    if !journeeEntiere {
+                        ChampHeure(titre: "Début", heure: $creneau.debut)
+                        ChampHeure(titre: "Fin", heure: $creneau.fin)
+                    }
+                } footer: {
+                    if !journeeEntiere, !creneau.valable {
+                        Text("La fin doit venir après le début.").foregroundStyle(Jeton.danger)
+                    }
                 }
+                Section { ChoixDeLEspace(espaces: espaces, slug: $espace) }
             }
-            Section { ChoixDeLEspace(espaces: espaces, slug: $espace) }
+            .listRowBackground(Jeton.carteFeuille)
         }
+        .fondDeFeuille()
         .navigationTitle(evenement == nil ? "Nouvel événement" : "Modifier")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

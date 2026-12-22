@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO oauth_refresh_used (token_hash, grant_id, used_at) VALUES (?, ?, ?)\n         ON CONFLICT (token_hash) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7eddf1bd9235983b5b4082accec74d3ed6832489927e18303b06489090dcf3b1"
+}

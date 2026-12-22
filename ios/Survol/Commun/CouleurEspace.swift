@@ -1,3 +1,4 @@
+import SurvolKit
 import SwiftUI
 
 /// La couleur d'un espace, d'après la clé que donne le serveur (`orange`, `teal`…, `src/spaces/mod.rs`).
@@ -59,4 +60,28 @@ struct PointEspace: View {
             .frame(width: taille, height: taille)
             .accessibilityHidden(true)
     }
+}
+
+/// Le disque d'un espace, avec son icône (clés de `src/spaces/mod.rs`, `ICONS`). Décoratif, comme le point.
+struct PastilleEspace: View {
+    let espace: Espace
+    @ScaledMetric(relativeTo: .body) private var taille: CGFloat = 38
+    @Environment(\.colorScheme) private var theme
+
+    var body: some View {
+        Image(systemName: Self.symbole(espace.icon))
+            .font(.body)
+            .foregroundStyle(theme == .dark ? Color.black : .white)
+            .frame(width: taille, height: taille)
+            .background(CouleurEspace(cle: espace.color, usage: theme == .dark ? .texte : .vive), in: .circle)
+            .accessibilityHidden(true)
+    }
+
+    static func symbole(_ cle: String) -> String { symboles[cle] ?? "house" }
+
+    static let symboles = [
+        "home": "house", "building": "building.2", "work": "briefcase", "school": "graduationcap",
+        "book": "book", "code": "chevron.left.forwardslash.chevron.right", "users": "person.2",
+        "heart": "heart", "dumbbell": "dumbbell", "music": "music.note", "plane": "airplane", "folder": "folder",
+    ]
 }

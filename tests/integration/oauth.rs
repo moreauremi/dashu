@@ -53,14 +53,25 @@ fn param(location: &str, name: &str) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
+/// Le numéro de la demande que montre la page « Autoriser ».
+fn numero(page: &crate::common::TestResponse) -> String {
+    crate::common::between(&page.body, "name=\"demande\" value=\"", "\"")
+        .expect("numéro de la demande")
+        .to_string()
+}
+
 /// Un compte connecté autorise l'application : renvoie le code.
 async fn authorize(browser: &mut Client, client_id: &str, redirect: &str) -> String {
     let page = browser
         .get(&authorize_url(client_id, redirect, CHALLENGE))
         .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    let demande = numero(&page);
     let back = browser
-        .post("/oauth/authorize", &[("decision", "allow")])
+        .post(
+            "/oauth/authorize",
+            &[("decision", "allow"), ("demande", &demande)],
+        )
         .await;
     assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.body);
     assert!(back.location().starts_with(redirect), "{}", back.location());
@@ -113,7 +124,7 @@ async fn refresh(app: &TestApp, client_id: &str, refresh_token: &str) -> (Status
 }
 
 /// Statut d'un appel à `/mcp` avec ce jeton.
-async fn mcp_status(app: &TestApp, access: &str) -> StatusCode {
+pub(crate) async fn mcp_status(app: &TestApp, access: &str) -> StatusCode {
     app.api(
         Method::POST,
         "/mcp",
@@ -125,7 +136,7 @@ async fn mcp_status(app: &TestApp, access: &str) -> StatusCode {
 }
 
 /// Autorisation complète pour un compte : (client, jeton d'accès, jeton de renouvellement).
-async fn full_grant(app: &TestApp, email: &str) -> (String, String, String) {
+pub(crate) async fn full_grant(app: &TestApp, email: &str) -> (String, String, String) {
     let client_id = register(app, CLAUDE_CALLBACK).await;
     let mut browser = app.logged_in(email).await;
     let code = authorize(&mut browser, &client_id, CLAUDE_CALLBACK).await;
@@ -218,8 +229,12 @@ async fn de_l_enregistrement_aux_outils() {
     );
     assert!(csp.contains("frame-ancestors 'none'"));
 
+    let demande = numero(&consent);
     let back = browser
-        .post("/oauth/authorize", &[("decision", "allow")])
+        .post(
+            "/oauth/authorize",
+            &[("decision", "allow"), ("demande", &demande)],
+        )
         .await;
     assert_eq!(back.status, StatusCode::SEE_OTHER);
     let location = back.location().to_string();
@@ -263,11 +278,15 @@ async fn refuser_renvoie_une_erreur_a_claude() {
     let app = TestApp::new().await;
     let client_id = register(&app, CLAUDE_CALLBACK).await;
     let mut browser = app.logged_in(ALICE).await;
-    browser
+    let page = browser
         .get(&authorize_url(&client_id, CLAUDE_CALLBACK, CHALLENGE))
         .await;
+    let demande = numero(&page);
     let back = browser
-        .post("/oauth/authorize", &[("decision", "deny")])
+        .post(
+            "/oauth/authorize",
+            &[("decision", "deny"), ("demande", &demande)],
+        )
         .await;
     assert_eq!(back.status, StatusCode::SEE_OTHER);
     assert_eq!(
@@ -442,7 +461,12 @@ async fn un_jeton_de_renouvellement_reutilise_revoque_tout() {
     let (_, body) = refresh(&app, &stranger, &new_refresh).await;
     assert_eq!(body["error"], "invalid_grant");
 
-    // L'ancien revient : il a été copié, toute l'autorisation tombe.
+    // L'ancien revient plus de 30 secondes après : il a été copié, toute
+    // l'autorisation tombe.
+    sqlx::query("UPDATE oauth_refresh_used SET used_at = used_at - 31")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
     let (status, body) = refresh(&app, &client_id, &first_refresh).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"], "invalid_grant");
@@ -580,4 +604,142 @@ async fn un_compte_retire_ne_renouvelle_plus() {
     .unwrap();
     let (_, body) = refresh(&app, &client_id, &carol_refresh).await;
     assert_eq!(body["error"], "invalid_grant");
+}
+
+/// Ce que voit une session coupée depuis un autre appareil : la page de
+/// connexion, comme pour toutes les autres pages.
+#[tokio::test]
+async fn une_session_coupee_n_autorise_plus_d_application() {
+    let app = TestApp::new().await;
+    let client_id = register(&app, CLAUDE_CALLBACK).await;
+    let url = authorize_url(&client_id, CLAUDE_CALLBACK, CHALLENGE);
+    let mut mac = app.logged_in(ALICE).await;
+    let mut autre = app.logged_in(ALICE).await;
+    assert_eq!(autre.get(&url).await.status, StatusCode::OK);
+    // Même une session pas encore notée dans « Appareils connectés ».
+    sqlx::query("DELETE FROM user_sessions")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    mac.post("/settings/sessions/revoke-others", &[]).await;
+
+    // Le choix sur une page déjà ouverte, puis une nouvelle demande.
+    let choix = autre
+        .post("/oauth/authorize", &[("decision", "allow")])
+        .await;
+    assert_eq!(choix.location(), "/login", "{}", choix.status);
+    let demande = autre.get(&url).await;
+    assert_eq!(demande.location(), "/login", "{}", demande.status);
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_codes")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
+
+    // Une vraie connexion reprend la demande en attente.
+    let page = autre.get("/login").await;
+    assert!(page.body.contains("name=\"password\""), "{}", page.status);
+    let connecte = autre.login(ALICE, crate::common::PASSWORD).await;
+    assert_eq!(connecte.location(), "/oauth/authorize");
+    assert_eq!(autre.get("/oauth/authorize").await.status, StatusCode::OK);
+}
+
+async fn autorisations(app: &TestApp) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM oauth_grants")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap()
+}
+
+/// Réponse perdue en route : dans les 30 secondes, le même jeton redonne la
+/// même suite. Après, ou si la suite a déjà servi, l'autorisation tombe.
+#[tokio::test]
+async fn un_renouvellement_repete_n_a_qu_une_suite() {
+    let app = TestApp::new().await;
+    let (client_id, _, r0) = full_grant(&app, ALICE).await;
+
+    // Deux demandes au même moment : une seule suite, pas deux branches.
+    let ((s1, a), (s2, b)) = tokio::join!(
+        refresh(&app, &client_id, &r0),
+        refresh(&app, &client_id, &r0)
+    );
+    assert_eq!((s1, s2), (StatusCode::OK, StatusCode::OK), "{a} {b}");
+    assert_eq!(a["refresh_token"], b["refresh_token"]);
+    let r1 = a["refresh_token"].as_str().unwrap().to_string();
+    let (_, encore) = refresh(&app, &client_id, &r0).await;
+    assert_eq!(encore["refresh_token"], r1.as_str());
+    // Un autre client n'a pas droit à cette grâce.
+    let stranger = register(&app, CLAUDE_CALLBACK).await;
+    let (status, _) = refresh(&app, &stranger, &r0).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // La suite sert à son tour : l'ancien jeton n'a plus de grâce.
+    let (status, c) = refresh(&app, &client_id, &r1).await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let r2 = c["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(r2, r1);
+    let (_, body) = refresh(&app, &client_id, &r0).await;
+    assert_eq!(body["error"], "invalid_grant");
+    let (_, body) = refresh(&app, &client_id, &r2).await;
+    assert_eq!(body["error"], "invalid_grant", "tout est révoqué");
+    assert_eq!(autorisations(&app).await, 0);
+}
+
+#[tokio::test]
+async fn changer_son_mot_de_passe_retire_les_autorisations() {
+    let app = TestApp::new().await;
+    let (client_id, access, refresh_token) = full_grant(&app, ALICE).await;
+    let (_, bob_access, _) = full_grant(&app, BOB).await;
+    let personnel = crate::common::token(&app, ALICE, "script").await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/settings/compte").await;
+    assert!(page.body.contains("applications autorisées"));
+
+    let nouveau = "un nouveau mot de passe solide";
+    let form = |actuel| [("current", actuel), ("new", nouveau), ("confirm", nouveau)];
+    // Un changement refusé ne retire rien.
+    alice.post("/settings/password", &form("faux")).await;
+    assert_eq!(mcp_status(&app, &access).await, StatusCode::OK);
+
+    alice
+        .post("/settings/password", &form(crate::common::PASSWORD))
+        .await;
+    assert_eq!(mcp_status(&app, &access).await, StatusCode::UNAUTHORIZED);
+    let (_, body) = refresh(&app, &client_id, &refresh_token).await;
+    assert_eq!(body["error"], "invalid_grant");
+    // Les jetons créés à la main (scripts) et les autres comptes restent.
+    assert_eq!(mcp_status(&app, &personnel).await, StatusCode::OK);
+    assert_eq!(mcp_status(&app, &bob_access).await, StatusCode::OK);
+}
+
+/// Deux onglets : chaque page n'autorise que l'application qu'elle montre.
+#[tokio::test]
+async fn la_page_n_autorise_que_l_application_montree() {
+    let app = TestApp::new().await;
+    let premiere = register(&app, CLAUDE_CALLBACK).await;
+    let seconde = register(&app, "http://localhost:5000/cb").await;
+    let mut browser = app.logged_in(ALICE).await;
+    let page = browser
+        .get(&authorize_url(&premiere, CLAUDE_CALLBACK, CHALLENGE))
+        .await;
+    let demande = numero(&page);
+    browser
+        .get(&authorize_url(
+            &seconde,
+            "http://localhost:5000/cb",
+            CHALLENGE,
+        ))
+        .await;
+    let choix = browser
+        .post(
+            "/oauth/authorize",
+            &[("decision", "allow"), ("demande", &demande)],
+        )
+        .await;
+    assert_eq!(choix.status, StatusCode::BAD_REQUEST);
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM oauth_codes")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(codes, 0);
 }

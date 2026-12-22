@@ -32,7 +32,7 @@ struct EcranCompte: View {
                     symbole: "square.and.arrow.down",
                     adresse: PagesDuSite.url("/settings/donnees", serveur: session.serveur)
                 )
-                NavigationLink(value: Destination.suppression) {
+                NavigationLink(value: DestinationReglages.suppression) {
                     Label("Supprimer mon compte", systemImage: "trash").foregroundStyle(Jeton.danger)
                 }
             } header: {
@@ -44,7 +44,7 @@ struct EcranCompte: View {
                 LigneExterne(titre: "Politique de confidentialité", adresse: PagesDuSite.url("/confidentialite", serveur: session.serveur))
                 LigneExterne(titre: "Conditions d’utilisation", adresse: PagesDuSite.url("/cgu", serveur: session.serveur))
                 LigneExterne(titre: "Mentions légales", adresse: PagesDuSite.url("/mentions-legales", serveur: session.serveur))
-                NavigationLink("Licences des composants", value: Destination.licences)
+                NavigationLink("Licences des composants", value: DestinationReglages.licences)
             }
             Section("À propos") {
                 LabeledContent("Version", value: Self.version)

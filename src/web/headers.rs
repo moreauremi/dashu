@@ -43,6 +43,15 @@ pub fn csp_with_form_action(origin: &str) -> String {
     )
 }
 
+/// La même CSP, dont un formulaire peut aussi partir vers `origin` : les pages
+/// qui portent un bouton Microsoft (src/auth/microsoft.rs), et elles seules.
+pub fn csp_with_form_origin(origin: &str) -> String {
+    CSP.replace(
+        "form-action 'self'",
+        &format!("form-action 'self' {origin}"),
+    )
+}
+
 pub async fn security_headers(
     State(state): State<AppState>,
     request: Request,

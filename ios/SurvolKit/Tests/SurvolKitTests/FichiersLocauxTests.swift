@@ -96,10 +96,10 @@ final class TransportScript: Transport, @unchecked Sendable {
         var code = 200
         var corps = ""
         if r.url?.path == "/app/jeton" {
-            verrou.lock(); _jetons += 1; let n = _jetons; verrou.unlock()
+            let n = verrou.withLock { _jetons += 1; return _jetons }
             corps = #"{"acces":"a\#(n)","renouvellement":"R\#(n)","expire_dans":3600}"#
         } else {
-            verrou.lock(); _vues.append(r); verrou.unlock()
+            verrou.withLock { _vues.append(r) }
             (code, corps) = repondre(r)
         }
         return (Data(corps.utf8), HTTPURLResponse(url: r.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)

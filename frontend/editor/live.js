@@ -14,7 +14,7 @@
 //
 // Le serveur ne lit pas les étapes et sert d'arbitre (src/notes/live.rs).
 
-import { Plugin, PluginKey } from "prosemirror-state";
+import { Plugin, PluginKey, TextSelection } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import { Step } from "prosemirror-transform";
 import { receiveTransaction, sendableSteps, getVersion } from "prosemirror-collab";
@@ -34,6 +34,11 @@ const FIRST_TIMEOUT = 4000; // sans réponse : enregistrement classique
 const RESEND_DELAY = 2500; // étapes envoyées sans retour : renvoi
 const MAX_RETRY_DELAY = 15000; // reconnexion : 1 s, 2 s, 4 s… jusqu'à 15 s
 const MAX_BAD_STEPS = 3; // étapes illisibles reçues : on abandonne le direct
+// App iPhone (`direct`) : un tunnel laisse un canal ouvert mais muet.
+const INIT_TIMEOUT = 10000; // connexion sans réponse : on recommence
+const MAX_SILENCE = 3; // renvois sans aucune réponse : le canal est mort
+const SAVE_TIMEOUT = 8000; // enregistrement sans réponse : idem
+const LONG_SLEEP = 20000; // app restée en arrière-plan : le canal est à refaire
 
 // ------------------------------------------------------------- Curseurs
 
@@ -120,16 +125,24 @@ function caret(peer) {
  *   title          le champ du titre
  *   revisionField  le champ caché de la version (garde-fou classique)
  *   peersBox       où afficher les avatars des présents
- *   setStatus(state, text)  indicateur d'état
+ *   setStatus(state, text, etat)  indicateur d'état ; `etat` dit à l'app iPhone ce que
+ *                  `state` ne distingue pas (hors_ligne, conflit, partie, complet)
  *   buildDoc(markdown, steps)  document à la version donnée (lève une erreur si une étape ne s'applique pas)
  *   createState(doc, version, clientID)  état de l'éditeur avec collab
  *   ready(state)   crée la vue (ou y met l'état) et la renvoie
  *   fallback(dirty)  repli sur l'enregistrement classique
  *   readOnly()     plus d'écriture possible (conflit, plus d'accès)
  *   toMarkdown(doc)
+ *   direct         app iPhone (frontend/editor/pont.js) : jamais de repli sur
+ *                  l'enregistrement classique, qui fermerait le direct des
+ *                  autres ; on se reconnecte et on recale ce qui n'était pas parti
+ *   onPeers(others)         les autres présents (app)
+ *   sonder()                le canal est tombé : promesse de l'état si c'est
+ *                           définitif (partie, session), sinon null (app)
+ *   perdu(title, markdown)  reconnexion : un passage écrit ici n'a plus de place (app)
  */
 export function startLive(hooks) {
-  const { url, title, revisionField, setStatus } = hooks;
+  const { url, title, revisionField, setStatus, direct } = hooks;
   const clientID = randomId();
   let ws = null;
   let view = null;
@@ -142,6 +155,9 @@ export function startLive(hooks) {
   let dirty = false;
   let lastCursor = "";
   let titlePending = false; // titre tapé, pas encore envoyé
+  let silence = 0; // renvois depuis le dernier message reçu
+  let savedMd = null; // le dernier Markdown enregistré que l'on connaisse
+  let hiddenAt = Infinity;
   const timers = {};
 
   const open = () => ws && ws.readyState === WebSocket.OPEN;
@@ -159,6 +175,7 @@ export function startLive(hooks) {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     try {
       ws = new WebSocket(`${scheme}//${location.host}${url}`);
+      if (direct) later("init", INIT_TIMEOUT, cut);
     } catch {
       giveUp();
       return;
@@ -166,6 +183,7 @@ export function startLive(hooks) {
     const socket = ws;
     socket.onmessage = (event) => {
       if (socket !== ws) return;
+      silence = 0;
       let message;
       try {
         message = JSON.parse(event.data);
@@ -175,24 +193,46 @@ export function startLive(hooks) {
       receive(message);
     };
     socket.onclose = () => {
-      if (socket !== ws) return;
-      ws = null;
-      inflight = null;
-      if (ended) return;
-      // Jamais connecté : enregistrement classique.
-      if (!view) {
-        giveUp();
-        return;
-      }
-      setStatus("dirty", "Reconnexion…");
-      attempts += 1;
-      later("retry", Math.min(MAX_RETRY_DELAY, 1000 * 2 ** (attempts - 1)), connect);
+      if (socket === ws) closed();
     };
+  }
+
+  /** Le canal est fermé : nouvelle tentative, de plus en plus espacée. */
+  function closed() {
+    ws = null;
+    inflight = null;
+    silence = 0;
+    clearTimeout(timers.init);
+    clearTimeout(timers.answer);
+    if (ended) return;
+    // Jamais connecté : enregistrement classique.
+    if (!view && !direct) {
+      giveUp();
+      return;
+    }
+    setStatus("dirty", "Reconnexion…", "hors_ligne");
+    attempts += 1;
+    later("retry", Math.min(MAX_RETRY_DELAY, 1000 * 2 ** (attempts - 1)), connect);
+    hooks.sonder?.().then((etat) => {
+      if (etat && !ended && !open()) stop("Tu n'as plus accès à cette note", etat);
+    });
+  }
+
+  /** Lâche un canal muet sans attendre que le navigateur s'en aperçoive. */
+  function cut() {
+    const socket = ws;
+    if (!socket) return;
+    closed();
+    socket.close();
   }
 
   /** Plus de direct : l'éditeur enregistre comme avant (garde-fou de version). */
   function giveUp() {
     if (ended) return;
+    if (direct) {
+      stop("Modifiée ailleurs entre-temps", "conflit");
+      return;
+    }
     ended = true;
     clearTimers();
     detachGlobal();
@@ -205,13 +245,13 @@ export function startLive(hooks) {
   }
 
   /** Fin du direct sans repli : la note est en lecture seule. */
-  function stop(text) {
+  function stop(text, etat) {
     ended = true;
     clearTimers();
     detachGlobal();
     ws?.close();
     ws = null;
-    setStatus("error", text);
+    setStatus("error", text, etat);
     hooks.peersBox?.replaceChildren();
     if (view) {
       view.dispatch(view.state.tr.setMeta(cursorsKey, { peers: [] }));
@@ -237,11 +277,11 @@ export function startLive(hooks) {
       case "saved":
         return onSaved(message);
       case "conflict":
-        return stop("Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note");
+        return stop("Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note", "conflit");
       case "gone":
-        return stop("Tu n'as plus accès à cette note");
+        return stop("Tu n'as plus accès à cette note", "partie");
       case "full":
-        return giveUp();
+        return direct ? stop("Trop de monde sur la note", "complet") : giveUp();
       default:
         // « reset » : la session repart de zéro, la reconnexion s'en charge.
         return;
@@ -250,9 +290,9 @@ export function startLive(hooks) {
 
   function onInit(message) {
     clearTimeout(timers.first);
+    clearTimeout(timers.init);
     attempts = 0;
     me = message.me;
-    setRevision(message.revision);
     if (!view) {
       let doc;
       try {
@@ -262,8 +302,6 @@ export function startLive(hooks) {
         return;
       }
       epoch = message.epoch;
-      // Un titre déjà tapé en attendant la session n'est pas écrasé.
-      if (!dirty) title.value = message.title;
       view = hooks.ready(hooks.createState(doc, message.version, clientID));
     } else if (message.epoch === epoch) {
       // Reconnexion à la même session : les étapes manquées, puis les nôtres.
@@ -272,7 +310,7 @@ export function startLive(hooks) {
         giveUp();
         return;
       }
-      apply(message.steps.slice(local), message.clientIDs.slice(local));
+      if (!catchUp(message.steps.slice(local), message.clientIDs.slice(local))) return;
       setStatus(dirty ? "dirty" : "saved", dirty ? "Modifications en cours…" : "Reconnecté");
     } else if (!dirty && !sendableSteps(view.state)) {
       // Nouvelle session et rien en attente chez nous : on repart d'elle.
@@ -284,20 +322,79 @@ export function startLive(hooks) {
         return;
       }
       epoch = message.epoch;
-      if (document.activeElement !== title) title.value = message.title;
       view = hooks.ready(hooks.createState(doc, message.version, clientID));
       setStatus("saved", "Reconnecté");
+    } else if (direct && resume(message)) {
+      setStatus("dirty", "Modifications en cours…");
     } else {
       // Nouvelle session, mais des modifications n'étaient pas parties : on
       // ne peut pas les recaler. Elles s'enregistrent comme avant, avec le
-      // garde-fou de version.
+      // garde-fou de version : celle de notre dernier enregistrement. Prendre
+      // celle de la nouvelle session écraserait le travail des autres.
       giveUp();
       return;
     }
+    setRevision(message.revision);
+    if (!message.steps.length) savedMd = message.doc;
+    // Un titre tapé pendant l'attente ou la coupure n'est pas écrasé.
+    if (titlePending) sendTitle();
+    else if (document.activeElement !== title) title.value = message.title;
     onPeers(message.peers);
     maybeSend();
     sendCursor();
     if (dirty) later("save", SAVE_DELAY, saveNow);
+  }
+
+  /** Reconnexion : applique ce qui a manqué. Un passage écrit ici pendant la
+   *  coupure peut ne plus avoir de place (un autre a supprimé le paragraphe) :
+   *  prosemirror-collab le retire sans rien dire, on en garde donc une copie. */
+  function catchUp(steps, clientIDs) {
+    const doc = view.state.doc;
+    const waiting = unconfirmed().length;
+    if (!apply(steps, clientIDs)) return false;
+    let ours = 0;
+    while (ours < clientIDs.length && clientIDs[ours] === clientID) ours += 1;
+    if (waiting - ours > unconfirmed().length) hooks.perdu?.(title.value, hooks.toMarkdown(doc));
+    return true;
+  }
+
+  /** Les étapes locales pas encore confirmées, avec leur inverse. */
+  const unconfirmed = () => view.state[REMOTE].unconfirmed;
+
+  /** Nouvelle session (tout le monde était parti, ou le serveur a redémarré)
+   *  alors que des modifications n'étaient pas enregistrées : les remet
+   *  par-dessus. Rend faux si on ne peut pas le faire sans risque. */
+  function resume(message) {
+    const mine = view.state.doc;
+    const { anchor, head } = view.state.selection;
+    let base, server;
+    try {
+      base = hooks.buildDoc(message.doc, []);
+      server = hooks.buildDoc(message.doc, message.steps);
+    } catch {
+      return false;
+    }
+    const waiting = unconfirmed();
+    const confirmed = waiting.reduceRight((doc, step) => step.inverted.apply(doc).doc, mine);
+    const same = (doc) => hooks.toMarkdown(doc) === hooks.toMarkdown(mine);
+    let state;
+    if (same(server)) {
+      // Tout était arrivé.
+      state = hooks.createState(server, message.version, clientID);
+    } else {
+      state = hooks.createState(base, 0, clientID);
+      const tr = state.tr;
+      if (confirmed.eq(base)) for (const { step } of waiting) tr.step(step);
+      // Personne n'a rien écrit depuis notre dernier enregistrement.
+      else if (!message.steps.length && message.doc === savedMd) tr.replaceWith(0, base.content.size, mine.content);
+      else return false;
+      const size = tr.doc.content.size;
+      tr.setSelection(TextSelection.between(tr.doc.resolve(Math.min(anchor, size)), tr.doc.resolve(Math.min(head, size))));
+      state = state.apply(tr);
+    }
+    epoch = message.epoch;
+    view = hooks.ready(state);
+    return getVersion(state) === message.version || catchUp(message.steps, message.clientIDs);
   }
 
   function onSteps(message) {
@@ -342,6 +439,7 @@ export function startLive(hooks) {
   function onPeers(peers) {
     const others = (peers || []).filter((p) => p.id !== me);
     if (view) view.dispatch(view.state.tr.setMeta(cursorsKey, { peers: others }));
+    hooks.onPeers?.(others);
     const box = hooks.peersBox;
     if (!box) return;
     box.replaceChildren(
@@ -360,10 +458,13 @@ export function startLive(hooks) {
 
   function onSaved(message) {
     setRevision(message.revision);
+    clearTimeout(timers.answer);
     if (!view) return;
-    if (message.version === getVersion(view.state) && !sendableSteps(view.state) && !titlePending) {
-      dirty = false;
-    }
+    const current = message.version === getVersion(view.state) && !sendableSteps(view.state);
+    savedMd = direct && current ? hooks.toMarkdown(view.state.doc) : null;
+    // Le titre enregistré peut être celui d'un autre, d'avant le nôtre : on enregistrera encore.
+    const sameTitle = message.title === undefined || message.title === title.value.trim();
+    if (current && !titlePending && sameTitle) dirty = false;
     if (!dirty) setStatus("saved", `Enregistré à ${message.at}`);
   }
 
@@ -380,6 +481,11 @@ export function startLive(hooks) {
     inflight = sendable.version;
     later("resend", RESEND_DELAY, () => {
       inflight = null;
+      silence += 1;
+      if (direct && silence >= MAX_SILENCE) {
+        cut();
+        return;
+      }
       maybeSend();
     });
   }
@@ -393,6 +499,7 @@ export function startLive(hooks) {
     }
     send({ type: "save", version: getVersion(view.state), doc: hooks.toMarkdown(view.state.doc), title: title.value });
     setStatus("saving", "Enregistrement…");
+    if (direct) later("answer", SAVE_TIMEOUT, cut);
   }
 
   function sendCursor() {
@@ -404,19 +511,32 @@ export function startLive(hooks) {
     send({ type: "cursor", cursor: { anchor, head } });
   }
 
+  // Canal coupé : le titre part à la reconnexion (onInit). Sinon les autres
+  // garderaient l'ancien, et leur prochain enregistrement le remettrait.
+  const sendTitle = () => {
+    if (!open()) return;
+    titlePending = false;
+    send({ type: "title", title: title.value });
+  };
   const onTitle = () => {
     dirty = true;
     setStatus("dirty", "Modifications en cours…");
     titlePending = true;
-    later("title", TITLE_DELAY, () => {
-      titlePending = false;
-      send({ type: "title", title: title.value });
-    });
+    later("title", TITLE_DELAY, sendTitle);
     later("save", SAVE_DELAY, saveNow);
   };
   // Retour sur l'onglet, réseau revenu : on n'attend pas le prochain essai.
-  const onWake = () => {
-    if (ended || ws || document.visibilityState === "hidden") return;
+  const onWake = (event) => {
+    if (document.visibilityState === "hidden") {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (ended) return;
+    // App : après une mise en veille ou un changement de réseau, le canal peut
+    // sembler ouvert et ne plus l'être. On en ouvre un neuf.
+    if (direct && (event.type === "online" || Date.now() - hiddenAt > LONG_SLEEP)) cut();
+    hiddenAt = Infinity;
+    if (ws) return;
     clearTimeout(timers.retry);
     connect();
   };
@@ -430,7 +550,7 @@ export function startLive(hooks) {
   }
 
   timers.first = setTimeout(() => {
-    if (!view) giveUp();
+    if (!view && !direct) giveUp();
   }, FIRST_TIMEOUT);
   connect();
 

@@ -847,7 +847,7 @@ async fn liaison_depuis_les_reglages() {
     let mut admin = p.app.logged_in(ADMIN_A).await;
     let page = admin.get("/settings/compte").await;
     assert!(
-        page.body.contains("/settings/microsoft/lier"),
+        page.body.contains("href=\"/microsoft/lier\""),
         "{}",
         page.body
     );
@@ -893,7 +893,7 @@ async fn liaison_depuis_les_reglages() {
     // Un compte sans organisation n'a ni carte ni liaison.
     let mut alice = p.app.logged_in(crate::common::ALICE).await;
     let page = alice.get("/settings/compte").await;
-    assert!(!page.body.contains("/settings/microsoft/lier"));
+    assert!(!page.body.contains("/microsoft/lier"));
     assert_eq!(
         alice.post("/settings/microsoft/lier", &[]).await.status,
         StatusCode::NOT_FOUND
@@ -1446,5 +1446,91 @@ async fn le_nom_d_utilisateur_vient_du_prenom_et_du_nom_jamais_de_l_adresse() {
     assert_eq!(
         nom_de("jean.martin@ecole-a.test").await.as_deref(),
         Some("membre")
+    );
+}
+
+#[tokio::test]
+async fn une_session_coupee_ne_lie_pas_de_compte_microsoft() {
+    let p = pilote().await;
+    dashu::auth::set_password(&p.app.state.db, ADMIN_A, PASSWORD.into())
+        .await
+        .unwrap();
+    let mut mac = p.app.logged_in(ADMIN_A).await;
+    let mut autre = p.app.logged_in(ADMIN_A).await;
+    let depart = depart_de(&autre.post("/settings/microsoft/lier", &[]).await);
+    sqlx::query("DELETE FROM user_sessions")
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
+    mac.post("/settings/sessions/revoke-others", &[]).await;
+
+    let jeton = membre_a(&p, &depart, "oid-admin", ADMIN_A);
+    let retour = revenir(&p, &mut autre, &depart, &jeton).await;
+    assert_eq!(retour.location(), "/login?e=microsoft");
+    assert_eq!(lien_de(&p.app, ADMIN_A).await, (None, None));
+}
+
+/// Le bouton part par une redirection : `form-action` doit nommer Microsoft,
+/// sur les pages qui ont le bouton et sur aucune autre.
+#[tokio::test]
+async fn seules_les_pages_du_bouton_partent_chez_microsoft() {
+    let p = pilote().await;
+    let db = &p.app.state.db;
+    dashu::auth::set_password(db, ADMIN_A, PASSWORD.into())
+        .await
+        .unwrap();
+    let csp = |page: &TestResponse| page.header("content-security-policy").to_string();
+    let regle = format!(
+        "form-action 'self' {} https://accounts.google.com",
+        p.faux.base
+    );
+
+    let mut admin = p.app.logged_in(ADMIN_A).await;
+    let mut visiteur = p.app.client();
+    for page in [
+        visiteur.get("/login").await,
+        visiteur.get(&format!("/rejoindre/{}", p.lien_a)).await,
+        admin.get("/microsoft/lier").await,
+    ] {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        assert!(csp(&page).contains(&regle), "{}", csp(&page));
+        assert!(csp(&page).contains("script-src 'self';"));
+    }
+    for page in [
+        admin.get("/").await,
+        admin.get("/settings/compte").await,
+        visiteur.get("/mot-de-passe-oublie").await,
+    ] {
+        assert!(!csp(&page).contains(&p.faux.base), "{}", csp(&page));
+        assert!(csp(&page).contains("form-action 'self' https://accounts.google.com"));
+    }
+    // Session expirée pendant une navigation d'htmx : la page de connexion est
+    // chargée en entier, avec sa propre CSP.
+    let page = visiteur.get_boosted("/notes").await;
+    assert_eq!(page.header("hx-redirect"), "/login");
+}
+
+/// La création reprend ce qui attendait la connexion, comme une connexion.
+#[tokio::test]
+async fn la_creation_reprend_la_page_demandee() {
+    use crate::oauth;
+    let p = pilote().await;
+    let creer_depuis = async |attente: &str, oid: &str, adresse: &str| {
+        let mut navigateur = p.app.client();
+        assert_eq!(navigateur.get(attente).await.location(), "/login");
+        let depart = partir(&mut navigateur).await;
+        let jeton = membre_a(&p, &depart, oid, adresse);
+        revenir(&p, &mut navigateur, &depart, &jeton).await;
+        creer(&mut navigateur, true).await.location().to_string()
+    };
+    assert_eq!(
+        creer_depuis("/e/ecole/notes", "oid-1", "un@ecole-a.test").await,
+        "/e/ecole/notes"
+    );
+    let client = oauth::register(&p.app, oauth::CLAUDE_CALLBACK).await;
+    let url = oauth::authorize_url(&client, oauth::CLAUDE_CALLBACK, oauth::CHALLENGE);
+    assert_eq!(
+        creer_depuis(&url, "oid-2", "deux@ecole-a.test").await,
+        "/oauth/authorize"
     );
 }
