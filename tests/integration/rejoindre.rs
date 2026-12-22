@@ -1040,7 +1040,8 @@ async fn le_nom_d_utilisateur_se_choisit_a_la_creation() {
 
 #[tokio::test]
 async fn une_adresse_suspendue_puis_supprimee_ne_se_reinscrit_pas() {
-    let p = pilote().await;
+    let mut p = pilote().await;
+    p.app = p.app.avec_signalement();
     let eleve = "eleve@ecole-a.test";
     crate::empreintes::suspendu_puis_parti(&p.app, eleve, Some(p.a)).await;
     // La demande ne dit rien : même réponse que pour une autre adresse.

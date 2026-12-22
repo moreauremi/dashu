@@ -31,6 +31,7 @@ async fn nommer(app: &TestApp, email: &str, prenom: &str, username: &str) {
 /// Deux écoles, l'annuaire de A ouvert, chacun nommé.
 async fn ecoles() -> TestApp {
     let (app, a, _) = deux_ecoles().await;
+    let app = app.avec_signalement();
     nommer(&app, ADMIN_A, "Hélène", "helene.dir").await;
     nommer(&app, A1, "Aline", "aline.un").await;
     nommer(&app, A2, "Bruno", "bruno.deux").await;
@@ -91,7 +92,7 @@ async fn bob_partage_avec_alice(app: &TestApp) -> (Client, Client, i64) {
 
 #[tokio::test]
 async fn une_note_signalee_ne_livre_que_son_titre_et_le_passage() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
     assert!(
         alice
@@ -139,7 +140,7 @@ async fn une_note_signalee_ne_livre_que_son_titre_et_le_passage() {
 
 #[tokio::test]
 async fn un_passage_invente_est_marque() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
     let form = [("motif", "haine"), ("passage", "phrase jamais écrite")];
     signaler(&mut alice, &format!("note/{id}"), &form).await;
@@ -387,7 +388,7 @@ async fn un_blocage_vaut_dans_les_deux_sens() {
 
 #[tokio::test]
 async fn un_compte_suspendu_est_coupe_partout_puis_retrouve_tout() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (mut alice, mut bob, id) = bob_partage_avec_alice(&app).await;
     let jeton = token(&app, BOB, "essai").await;
     let fichier = bob.upload("photo.png", b"contenu").await;
@@ -500,7 +501,7 @@ async fn seul_l_administrateur_decide_et_avec_une_raison() {
 
 #[tokio::test]
 async fn dix_signalements_par_jour_puis_effacement_a_douze_mois() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let mut bob = app.logged_in(BOB).await;
     let mut alice = app.logged_in(ALICE).await;
     app.share_space(BOB, "ecole", ALICE).await;
@@ -530,7 +531,7 @@ async fn dix_signalements_par_jour_puis_effacement_a_douze_mois() {
 
 #[tokio::test]
 async fn l_api_signale_et_bloque_comme_le_site() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (_, _, id) = bob_partage_avec_alice(&app).await;
     let jeton = token(&app, ALICE, "app").await;
     let id_bob = app.user_id(BOB).await;
@@ -670,7 +671,7 @@ async fn un_signalement_contre_un_administrateur_va_au_seul_referent() {
 
 #[tokio::test]
 async fn sans_ecole_un_signalement_contre_l_administrateur_renvoie_dehors() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let mut bob = app.logged_in(BOB).await;
     app.share_space(ALICE, "ecole", BOB).await;
     let jeton = token(&app, BOB, "app").await;
@@ -691,7 +692,7 @@ async fn sans_ecole_un_signalement_contre_l_administrateur_renvoie_dehors() {
 
 #[tokio::test]
 async fn un_compte_suspendu_se_supprime_sans_effacer_le_signalement() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (mut alice, _, id) = bob_partage_avec_alice(&app).await;
     signaler(&mut alice, &format!("note/{id}"), &[("motif", "haine")]).await;
     decider(&app, &mut alice, "suspendre", "Propos haineux").await;
@@ -789,7 +790,7 @@ async fn la_console_marque_le_compte_d_un_administrateur() {
 
 #[tokio::test]
 async fn un_mot_interdit_est_refuse_dans_ce_que_les_autres_voient() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let mut bob = app.logged_in(BOB).await;
     let lire = || async {
         sqlx::query_as::<_, (String, Option<String>)>(
@@ -866,7 +867,7 @@ async fn un_referent_marque_ne_recoit_pas_ce_qui_vise_un_administrateur() {
 /// B1.
 #[tokio::test]
 async fn sa_propre_note_invite_a_signaler_la_personne() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (_, mut bob, id) = bob_partage_avec_alice(&app).await;
     let page = bob.get(&format!("/signaler/note/{id}")).await.body;
     let espace = app.space_id(BOB, "ecole").await;
@@ -880,7 +881,7 @@ async fn sa_propre_note_invite_a_signaler_la_personne() {
 /// B4.
 #[tokio::test]
 async fn un_numero_redonne_n_est_pas_retire() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let (mut alice, mut bob, id) = bob_partage_avec_alice(&app).await;
     let espace = app.space_id(BOB, "ecole").await;
     // La note signalée est effacée ; une autre, plus récente, a son numéro.
@@ -963,8 +964,13 @@ async fn marquer_un_compte_cache_l_existant_sans_le_transmettre() {
 /// processus écrivent dans le même journal : celui-ci se relance seul.
 #[test]
 fn le_journal_ne_dit_rien_d_un_signalement_remis_au_referent() {
+    lancer_seul("signalements::journal_seul");
+}
+
+/// Relance ce binaire de test pour un seul test, dans son propre processus.
+fn lancer_seul(test: &str) {
     let sortie = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "--ignored", "signalements::journal_seul"])
+        .args(["--exact", "--ignored", test])
         .output()
         .unwrap();
     let texte = String::from_utf8_lossy(&sortie.stdout);
@@ -990,4 +996,117 @@ async fn journal_seul() {
     assert_eq!((compter(&app, "signalements").await, recus()), (1, 0));
     signaler(&mut a1, &format!("profil/{a2}"), &form).await;
     assert_eq!((compter(&app, "signalements").await, recus()), (2, 1));
+}
+
+/// Éteint, comme en production par défaut : rien ne se voit, tout répond 404.
+#[tokio::test]
+async fn eteint_aucune_entree_et_404_partout() {
+    let (app, a, _) = deux_ecoles().await;
+    nommer(&app, A1, "Aline", "aline.un").await;
+    nommer(&app, A2, "Bruno", "bruno.deux").await;
+    dashu::annuaire::regler(&app.state.db, a, true)
+        .await
+        .unwrap();
+    let mut a1 = app.logged_in(A1).await;
+    let mut a2 = app.logged_in(A2).await;
+    let mut admin = app.logged_in(ALICE).await;
+    let mut direction = app.logged_in(ADMIN_A).await;
+    let (id1, id2) = (app.user_id(A1).await, app.user_id(A2).await);
+    let id = note(&mut a1, "ecole", "Exposé", "texte").await;
+    let slug = app.share_space(A1, "ecole", A2).await;
+    let espace = app.space_id(A1, "ecole").await;
+    sqlx::query("INSERT INTO space_invitations (space_id, user_id, invited_by, created_at) VALUES (?, ?, ?, 0)")
+        .bind(app.space_id(A1, "entreprise").await)
+        .bind(id2)
+        .bind(id1)
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+
+    // Aucune entrée, dans chaque page qui en a une une fois allumé.
+    let mut pages = vec![
+        direction.get("/ecole").await,
+        admin.get("/settings/instance").await,
+        admin.get("/settings/compte").await,
+    ];
+    for chemin in [
+        format!("/e/{slug}/notes/{id}"),
+        format!("/settings/spaces/{espace}/members"),
+        "/settings/espaces".into(),
+        "/settings/compte".into(),
+        "/mon-ecole".into(),
+    ] {
+        pages.push(a2.get(&chemin).await);
+    }
+    for page in pages {
+        assert_eq!(page.status, StatusCode::OK);
+        for trace in ["/signaler/", "/bloquer/", "ignalement", "Signaler"] {
+            assert!(!page.body.contains(trace), "« {trace} » affiché");
+        }
+    }
+
+    // Pages et écritures : 404, rien n'est créé.
+    for chemin in [
+        format!("/signaler/note/{id}"),
+        format!("/signaler/profil/{id1}"),
+        format!("/signaler/espace/{espace}"),
+        format!("/bloquer/{id1}"),
+    ] {
+        assert_eq!(a2.get(&chemin).await.status, StatusCode::NOT_FOUND);
+        let envoi = a2.post(&chemin, &[("motif", "haine")]).await;
+        assert_eq!(envoi.status, StatusCode::NOT_FOUND, "{chemin}");
+    }
+    for chemin in [SUIVI, "/suspendu"] {
+        assert_eq!(a2.get(chemin).await.status, StatusCode::NOT_FOUND);
+    }
+    assert_eq!(admin.get(ADMIN).await.status, StatusCode::NOT_FOUND);
+    for chemin in [
+        format!("/debloquer/{id1}"),
+        format!("{ADMIN}/1"),
+        format!("/settings/instance/comptes/{id1}/reactiver"),
+    ] {
+        let envoi = admin
+            .post(&chemin, &[("action", "classer"), ("raison", "x")])
+            .await;
+        assert_eq!(envoi.status, StatusCode::NOT_FOUND, "{chemin}");
+    }
+    let jeton = token(&app, ALICE, "app").await;
+    for (methode, chemin) in [
+        (Method::GET, "/api/v1/reports".to_string()),
+        (Method::POST, "/api/v1/reports".into()),
+        (Method::GET, "/api/v1/reports/reasons".into()),
+        (Method::GET, "/api/v1/blocks".into()),
+        (Method::GET, format!("/api/v1/blocks/{id1}")),
+        (Method::PUT, format!("/api/v1/blocks/{id1}")),
+        (Method::DELETE, format!("/api/v1/blocks/{id1}")),
+    ] {
+        let (statut, _) = app.api(methode, &chemin, None, Some(&jeton)).await;
+        assert_eq!(statut, StatusCode::NOT_FOUND, "{chemin}");
+    }
+    assert_eq!(compter(&app, "signalements").await, 0);
+    assert_eq!(compter(&app, "blocages").await, 0);
+}
+
+/// Le filtre de mots s'allume pour tout le processus : à part, lui aussi.
+#[test]
+fn eteint_aucun_mot_n_est_refuse() {
+    lancer_seul("signalements::mots_eteints_seul");
+}
+
+#[tokio::test]
+#[ignore = "lancé seul par le test précédent"]
+async fn mots_eteints_seul() {
+    let app = TestApp::new().await;
+    let mut bob = app.logged_in(BOB).await;
+    let form = [("first_name", "Connard"), ("last_name", "Test")];
+    bob.post("/settings/profile", &form).await;
+    let prenom: String = sqlx::query_scalar("SELECT first_name FROM users WHERE email = ?")
+        .bind(BOB)
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    assert_eq!(prenom, "Connard");
+    assert!(!dashu::mots::interdit("connard"));
+    let _allume = app.avec_signalement();
+    assert!(dashu::mots::interdit("connard"));
 }

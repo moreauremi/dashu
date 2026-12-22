@@ -1537,7 +1537,8 @@ async fn la_creation_reprend_la_page_demandee() {
 
 #[tokio::test]
 async fn une_adresse_suspendue_puis_supprimee_n_ouvre_pas_de_compte() {
-    let p = pilote().await;
+    let mut p = pilote().await;
+    p.app = p.app.avec_signalement();
     let eleve = "eleve@ecole-a.test";
     // Une page « Créer ton compte » ouverte avant la suspension.
     let mut avant = p.app.client();
@@ -1569,4 +1570,33 @@ async fn une_adresse_suspendue_puis_supprimee_n_ouvre_pas_de_compte() {
     );
     assert_eq!(comptes(&p.app).await, comptes_avant);
     inscrire(&p, "oid-3", "autre@ecole-a.test").await;
+}
+
+/// Relecture de Yasmine, E1 : une classe entière crée ses comptes en même temps
+/// alors qu'une empreinte est gardée ; aucune création n'échoue.
+#[tokio::test]
+async fn une_classe_s_inscrit_en_meme_temps_malgre_une_empreinte() {
+    let p = pilote().await;
+    sqlx::query("INSERT INTO empreintes_suspension VALUES ('autre', 9999999999, NULL)")
+        .execute(&p.app.state.db)
+        .await
+        .unwrap();
+    let mut navigateurs = Vec::new();
+    for n in 0..12 {
+        let mut navigateur = p.app.client();
+        let depart = partir(&mut navigateur).await;
+        let adresse = format!("classe{n}@ecole-a.test");
+        let jeton = membre_a(&p, &depart, &format!("oid-classe-{n}"), &adresse);
+        revenir(&p, &mut navigateur, &depart, &jeton).await;
+        navigateurs.push(navigateur);
+    }
+    let avant = comptes(&p.app).await;
+    let mut classe = tokio::task::JoinSet::new();
+    for mut navigateur in navigateurs {
+        classe.spawn(async move { creer(&mut navigateur, true).await });
+    }
+    for cree in classe.join_all().await {
+        assert_eq!(cree.location(), "/", "{}: {}", cree.status, cree.body);
+    }
+    assert_eq!(comptes(&p.app).await, avant + 12);
 }

@@ -34,6 +34,8 @@ pub struct EmailRow {
 #[derive(Template)]
 #[template(path = "settings/_instance.html")]
 pub struct InstanceCard {
+    /// `SIGNALEMENT_ACTIF`.
+    pub signalement: bool,
     pub base_url: String,
     pub base_url_locked: bool,
     /// Identifiant du client Google, s'il y en a un.
@@ -140,6 +142,7 @@ impl InstanceCard {
         .map(|row| (row.id, row.email))
         .collect();
         let card = Self {
+            signalement: state.config.signalement,
             accounts,
             portfolio_url,
             portfolio_token,

@@ -15,6 +15,7 @@
 use askama::Template;
 use axum::extract::{Path, State};
 use axum::response::Response;
+use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
@@ -26,6 +27,26 @@ use crate::settings::instance::require_admin;
 use crate::spaces::{nom_vu_par_un_autre, remove_member};
 use crate::time;
 use crate::web::{self, AppError, AppResult, see_other};
+
+/// Les pages du module. Éteint (`SIGNALEMENT_ACTIF`), leurs adresses n'existent
+/// pas ; `/suspendu` reste, pour un compte suspendu avant l'extinction.
+pub fn routes(actif: bool) -> axum::Router<AppState> {
+    let routes = axum::Router::new().route(SUSPENDU, get(suspendu_page));
+    if !actif {
+        return routes;
+    }
+    routes
+        .route(
+            "/signaler/{genre}/{id}",
+            get(signaler_page).post(signaler_envoi),
+        )
+        .route("/bloquer/{id}", get(bloquer_page).post(bloquer_envoi))
+        .route("/debloquer/{id}", post(debloquer_envoi))
+        .route("/settings/signalements", get(suivi_page))
+        .route("/settings/instance/signalements", get(admin_page))
+        .route("/settings/instance/signalements/{id}", post(decider))
+        .route("/settings/instance/comptes/{id}/reactiver", post(reactiver))
+}
 
 const TEXTE_MAX: usize = 1_000;
 /// Signalements par compte et par 24 heures glissantes.
@@ -103,6 +124,8 @@ pub const PERMIS_SUSPENDU: [&str; 3] = [
 #[template(path = "signalements/suspendu.html")]
 struct SuspenduPage {
     motif: String,
+    /// Supprimer le compte laisse une empreinte (`empreintes`).
+    empreinte: bool,
     csrf: String,
 }
 
@@ -117,9 +140,11 @@ pub async fn suspendu_page(ctx: Ctx, State(state): State<AppState>) -> AppResult
     Ok(match motif {
         Some(motif) => web::html(SuspenduPage {
             motif: motif.unwrap_or_default(),
+            empreinte: state.config.signalement,
             csrf: ctx.csrf,
         }),
-        None => see_other("/"),
+        None if state.config.signalement => see_other("/"),
+        None => return Err(AppError::NotFound),
     })
 }
 

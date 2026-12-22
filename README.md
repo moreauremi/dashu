@@ -168,6 +168,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `MEMOIRE_URL` | avec `MEMOIRE_TOKEN` | Outil « Mémoire » : adresse du service de la mémoire de Claude, par Tailscale (`https://memoire.<tailnet>.ts.net`, sans chemin). Voir « Mémoire de Claude ». |
 | `MEMOIRE_TOKEN` | avec `MEMOIRE_URL` | Jeton `dashu` du service (portée lecture, il commence par `mem_`). Tapé sur le serveur, jamais affiché ni journalisé. Une seule des deux variables : dashu refuse de démarrer. Sans les deux, l'outil n'existe pas. |
 | `MEMOIRE_TOKEN_SERVICE` | non | Jeton de portée `service` du service mémoire (`mem_…`). Avec lui, l'outil « Mémoire » s'ouvre à chaque compte, sur sa propre mémoire (voir « Mémoire de Claude »). Demande `MEMOIRE_URL` et `MEMOIRE_TOKEN`. Tapé sur le serveur, jamais affiché ni journalisé. |
+| `SIGNALEMENT_ACTIF` | non | `1` : signaler, bloquer, suspendre et mots interdits dans les noms. Éteint par défaut (aucune entrée, 404) : à allumer quand les CGU qui l'annoncent sont en vigueur. |
 | `SMTP_HOST` | non | Courrier : relais SMTP des courriels de dashu (vérification d'une adresse…), en STARTTLS obligatoire. Sans lui, aucun courriel ne part (l'envoi répond « SMTP non configuré »). Avec lui, `SMTP_USER`, `SMTP_PASSWORD` et `SMTP_FROM` sont obligatoires : dashu refuse de démarrer sans eux. |
 | `SMTP_PORT` | non | Port du relais, `587` par défaut. |
 | `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | avec `SMTP_HOST` | Identifiant et clé SMTP du relais (pas la clé d'API), expéditeur (`Survol <ne-pas-repondre@survol.dev>`, domaine authentifié chez le relais). Le mot de passe est tapé sur le serveur, jamais affiché ni journalisé. |
@@ -314,6 +315,7 @@ Une application **multi-locataire** inscrite dans le locataire Entra de Rémi ; 
 
 - [ ] **Marquer le compte d'élève de chaque administrateur de Survol** : `dashu organisation compte-admin <adresse> on`. Un compte administrateur n'est jamais dans une école ; l'administrateur qui y est aussi élève a donc un second compte. Sans cette marque, un signalement contre ce compte arrive à l'administrateur lui-même, **avec le nom de son auteur** ; avec elle, il va au référent de l'école seul. À faire dès que le compte existe, avant les autres élèves.
 - [ ] Textes de la Confidentialité et des CGU à jour (signalement, suspension, 12 mois).
+- [ ] `SIGNALEMENT_ACTIF=1` puis relancer, **après** ces textes et leur préavis de 15 jours. `compte-admin` se pose avant : la marque est gardée même éteint.
 - [ ] Annuaire : avenant signé et préavis, voir ci-dessous.
 
 ### Lever la suspension d'un compte supprimé

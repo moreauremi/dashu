@@ -66,7 +66,7 @@ async fn refusee(app: &TestApp, email: &str, now: i64) -> bool {
 
 #[tokio::test]
 async fn l_empreinte_ne_garde_ni_adresse_ni_nom_ni_raison() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let now = dashu::time::now();
     suspendre(&app, BOB, now).await;
     partir(&app, BOB).await;
@@ -93,7 +93,7 @@ async fn l_empreinte_ne_garde_ni_adresse_ni_nom_ni_raison() {
 
 #[tokio::test]
 async fn rien_n_est_garde_pour_un_compte_non_suspendu() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     partir(&app, BOB).await;
     assert_eq!(combien(&app).await, 0);
     assert!(!refusee(&app, BOB, dashu::time::now()).await);
@@ -101,7 +101,7 @@ async fn rien_n_est_garde_pour_un_compte_non_suspendu() {
 
 #[tokio::test]
 async fn effacee_douze_mois_apres_la_suspension() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     // Suspendu il y a onze mois, supprimé aujourd'hui.
     let now = dashu::time::now();
     let le = now - AN + 30 * 86_400;
@@ -117,7 +117,7 @@ async fn effacee_douze_mois_apres_la_suspension() {
 
 #[tokio::test]
 async fn une_suspension_de_plus_de_douze_mois_ne_laisse_rien() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     suspendre(&app, BOB, dashu::time::now() - AN - 1).await;
     partir(&app, BOB).await;
     assert_eq!(combien(&app).await, 0);
@@ -126,6 +126,7 @@ async fn une_suspension_de_plus_de_douze_mois_ne_laisse_rien() {
 #[tokio::test]
 async fn effacee_a_la_cloture_de_l_ecole_sans_en_recreer() {
     let (app, a, b) = deux_ecoles().await;
+    let app = app.avec_signalement();
     let now = dashu::time::now();
     suspendre(&app, A1, now).await;
     suspendre(&app, B1, now).await;
@@ -146,7 +147,7 @@ async fn effacee_a_la_cloture_de_l_ecole_sans_en_recreer() {
 
 #[tokio::test]
 async fn effacee_a_la_levee_par_la_console() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let now = dashu::time::now();
     suspendre(&app, BOB, now).await;
     partir(&app, BOB).await;
@@ -174,7 +175,7 @@ async fn effacee_a_la_levee_par_la_console() {
 
 #[tokio::test]
 async fn les_pages_previennent_un_compte_suspendu_et_lui_seul() {
-    let app = TestApp::new().await;
+    let app = TestApp::new().await.avec_signalement();
     let ligne = "une empreinte de ton adresse e-mail sera gardée";
     let mut bob = app.logged_in(BOB).await;
     let page = bob.get("/settings/donnees/supprimer").await;
@@ -194,4 +195,19 @@ async fn les_pages_previennent_un_compte_suspendu_et_lui_seul() {
     ] {
         assert!(page.contains(texte), "{texte}");
     }
+}
+
+/// Éteint : l'empreinte n'est pas annoncée, donc pas gardée.
+#[tokio::test]
+async fn eteint_un_compte_suspendu_part_sans_empreinte() {
+    let app = TestApp::new().await;
+    suspendre(&app, BOB, dashu::time::now()).await;
+    let mut bob = app.logged_in(BOB).await;
+    for chemin in ["/suspendu", "/settings/donnees/supprimer"] {
+        let page = bob.get(chemin).await;
+        assert_eq!(page.status, StatusCode::OK, "{chemin}");
+        assert!(!page.body.contains("empreinte de ton adresse"), "{chemin}");
+    }
+    partir(&app, BOB).await;
+    assert_eq!(combien(&app).await, 0);
 }

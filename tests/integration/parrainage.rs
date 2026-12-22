@@ -831,7 +831,8 @@ async fn les_comptes_existants_ne_sont_jamais_en_lecture_seule() {
 
 #[tokio::test]
 async fn une_adresse_suspendue_puis_supprimee_n_accepte_pas_d_invitation() {
-    let b = banc().await;
+    let mut b = banc().await;
+    b.app = b.app.avec_signalement();
     let (suspendue, autre) = ("ancien@example.test", "autre@example.test");
     crate::empreintes::suspendu_puis_parti(&b.app, suspendue, None).await;
     let mut alice = b.app.logged_in(ALICE).await;

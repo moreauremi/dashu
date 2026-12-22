@@ -328,7 +328,7 @@ async fn render(
     }
     // Toujours lues : leur nombre s'affiche sur le menu Espaces.
     let invitations = received_invitations(&state.db, ctx.user.id).await?;
-    let signalements = if admin {
+    let signalements = if admin && ctx.signalement {
         crate::signalements::ouverts(&state.db).await? as usize
     } else {
         0

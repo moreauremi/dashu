@@ -96,6 +96,7 @@ struct Liste {
     suivante: bool,
     /// Mes espaces (propriétaire, hors Perso) : de quoi inviter.
     espaces: Vec<(i64, String)>,
+    signalement: bool,
 }
 
 async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppResult<Liste> {
@@ -184,6 +185,7 @@ async fn lister(ctx: &Ctx, db: &SqlitePool, ecole: i64, form: Recherche) -> AppR
         page,
         suivante,
         espaces,
+        signalement: ctx.signalement,
     })
 }
 

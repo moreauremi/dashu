@@ -120,7 +120,9 @@ async fn page(ctx: Ctx, state: &AppState, target: Target, own: bool) -> AppResul
     let at = ctx.session.get::<i64>(SIGNED_IN_AT).await?;
     let page = DeletePage {
         own,
-        suspendu: own && crate::signalements::suspendu(&state.db, ctx.user.id).await?,
+        suspendu: own
+            && ctx.signalement
+            && crate::signalements::suspendu(&state.db, ctx.user.id).await?,
         refusal: refusal(state, &target),
         action: if own {
             OWN.to_string()
@@ -449,7 +451,10 @@ async fn erase_in_db(state: &AppState, user: i64) -> AppResult<(Vec<String>, Opt
         .execute(&mut *tx)
         .await?;
     // Suspendu : l'empreinte de son adresse reste (`empreintes`), rien d'autre.
-    crate::empreintes::garder(&mut tx, user, &email, time::now()).await?;
+    // Éteint (`SIGNALEMENT_ACTIF`), rien : la Confidentialité ne l'annonce pas.
+    if state.config.signalement {
+        crate::empreintes::garder(&mut tx, user, &email, time::now()).await?;
+    }
     // 7. Le compte ; la cascade emporte le reste (jetons, OAuth, Google,
     // notifications, agendas, invitations, réglages). Jamais l'administrateur.
     let gone = sqlx::query!("DELETE FROM users WHERE id = ? AND is_admin = 0", user)

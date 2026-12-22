@@ -992,9 +992,10 @@ pub async fn creer(
     let nom = nom.expect("un refus du nom a déjà renvoyé la page");
     let Identite { tid, oid, email } = &attente.identite;
     let now = crate::time::now();
-    let mut tx = state.db.begin().await?;
-    // La page « Créer ton compte » a pu s'ouvrir avant la suppression.
-    if crate::empreintes::refusee(&mut tx, email, now).await? {
+    // La page « Créer ton compte » a pu s'ouvrir avant la suppression. Lu
+    // hors de la transaction : une lecture avant sa première écriture la
+    // ferait échouer (« database is locked ») quand toute une classe s'inscrit.
+    if crate::empreintes::refusee(&mut state.db.acquire().await?, email, now).await? {
         return Ok(message(
             StatusCode::OK,
             crate::empreintes::TITRE,
@@ -1002,6 +1003,7 @@ pub async fn creer(
             false,
         ));
     }
+    let mut tx = state.db.begin().await?;
     // Écriture d'abord : la transaction prend le verrou tout de suite, deux
     // créations simultanées ne comptent pas la même dernière place. Le
     // déclencheur de 0056 refuse un `tid` qui n'est plus celui de l'école.

@@ -88,7 +88,8 @@ pub fn debit() -> governor::DefaultKeyedRateLimiter<i64> {
     ))
 }
 
-pub fn router() -> Router<AppState> {
+/// `signalement` : `/reports` et `/blocks` existent (`SIGNALEMENT_ACTIF`).
+pub fn router(signalement: bool) -> Router<AppState> {
     let v1 = Router::new()
         .route("/tasks", get(list_tasks).post(create_task))
         .route(
@@ -109,7 +110,11 @@ pub fn router() -> Router<AppState> {
         .merge(candidatures::routes())
         .merge(espaces::routes())
         .merge(minuteur::routes())
-        .merge(signalements::routes())
+        .merge(if signalement {
+            signalements::routes()
+        } else {
+            Router::new()
+        })
         .fallback(unknown_route)
         .layer(from_fn(json_errors));
     Router::new().nest("/api/v1", v1)

@@ -178,6 +178,8 @@ pub struct Ctx {
     /// L'annuaire « Mon école » est ouvert pour l'école de ce compte (voir
     /// `annuaire`). Faux sans école.
     pub annuaire: bool,
+    /// Signaler et bloquer sont en service (`SIGNALEMENT_ACTIF`).
+    pub signalement: bool,
 }
 
 /// Ce que le gabarit `layout.html` affiche autour de chaque page.
@@ -233,6 +235,8 @@ pub struct Shell {
     pub jobs_href: String,
     /// L'entrée « Mon école » (annuaire) de la barre latérale.
     pub has_ecole: bool,
+    /// Les entrées « Signaler » et « Bloquer » (`SIGNALEMENT_ACTIF`).
+    pub signalement: bool,
 }
 
 impl Shell {
@@ -287,6 +291,7 @@ impl Ctx {
             jobs_active: self.jobs.0,
             jobs_href: crate::tools::jobs_link(self.jobs.1, self.jobs.2, &self.all_spaces()),
             has_ecole: self.annuaire,
+            signalement: self.signalement,
         })
     }
 
@@ -711,6 +716,7 @@ impl FromRequestParts<AppState> for Ctx {
             essai,
             lecture_seule,
             annuaire,
+            signalement: state.config.signalement,
         })
     }
 }

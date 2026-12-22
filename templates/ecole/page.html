@@ -71,6 +71,7 @@
     </div>
   </section>
 
+  {% if shell.signalement %}
   <section class="card" aria-labelledby="e-signalements">
     <header class="card-head"><h2 id="e-signalements">Signalements transmis</h2></header>
     <div class="card-body">
@@ -90,5 +91,6 @@
       <p class="hint">L'hébergeur de Survol examine les signalements. Ni nom ni contenu signalé ne s'affiche ici. Sauf pour un signalement qui vise un administrateur de Survol, écris à <a href="mailto:support@survol.dev">support@survol.dev</a> si l'école doit agir.</p>
     </div>
   </section>
+  {% endif %}
 </div>
 {% endblock %}

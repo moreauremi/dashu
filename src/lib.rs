@@ -183,6 +183,9 @@ impl AppState {
             None => None,
         };
         let courrier = Arc::new(courrier::Courrier::new(config.smtp.as_ref())?);
+        if config.signalement {
+            mots::activer();
+        }
         Ok(Self {
             portfolio,
             memoire,
@@ -881,29 +884,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mon-ecole/liste", get(annuaire::fragment))
         .route("/mon-ecole/photo/{id}", get(annuaire::photo))
         .route("/mon-ecole/inviter", post(annuaire::inviter))
-        .route(
-            "/signaler/{genre}/{id}",
-            get(signalements::signaler_page).post(signalements::signaler_envoi),
-        )
-        .route(
-            "/bloquer/{id}",
-            get(signalements::bloquer_page).post(signalements::bloquer_envoi),
-        )
-        .route("/debloquer/{id}", post(signalements::debloquer_envoi))
-        .route("/settings/signalements", get(signalements::suivi_page))
-        .route(signalements::SUSPENDU, get(signalements::suspendu_page))
-        .route(
-            "/settings/instance/signalements",
-            get(signalements::admin_page),
-        )
-        .route(
-            "/settings/instance/signalements/{id}",
-            post(signalements::decider),
-        )
-        .route(
-            "/settings/instance/comptes/{id}/reactiver",
-            post(signalements::reactiver),
-        )
+        .merge(signalements::routes(state.config.signalement))
         .route(
             "/settings/profil/annuaire-photo",
             post(annuaire::enregistrer_photo),
@@ -1047,7 +1028,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/static/{*path}", get(assets::serve))
         .merge(app)
         .layer(from_fn(web::error::error_pages))
-        .merge(api::router())
+        .merge(api::router(state.config.signalement))
         // Validation des mises à jour : deux routes publiques (sans session
         // ni CSRF), leurs erreurs restent du texte lisible par la page.
         .merge(
