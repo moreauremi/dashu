@@ -13,32 +13,40 @@ use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 
 pub const MIN_LENGTH: usize = 12;
 
-/// Deux hachages à la fois au plus : Argon2 prend de la mémoire, et une vague
-/// d'inscriptions (le lien d'une école) ne doit pas en lancer des centaines
-/// ensemble sous la limite de mémoire du service.
-static HACHAGES: Semaphore = Semaphore::const_new(2);
-/// Plus grand nombre de hachages vus en même temps (test).
+/// Deux calculs à la fois au plus, hachages et vérifications ensemble : chacun
+/// prend 19 Mio, et une vague de connexions ou d'inscriptions (une classe) ne
+/// doit pas en lancer des dizaines sous la limite de mémoire du service. Les
+/// suivants attendent leur tour, sans être refusés.
+static CALCULS: Semaphore = Semaphore::const_new(2);
+/// Plus grand nombre de calculs vus en même temps (test).
 #[cfg(test)]
 static PIC: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[cfg(test)]
 static EN_COURS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Hache un mot de passe. Le résultat (« $argon2id$v=19$… ») contient
-/// l'algorithme, ses paramètres et un sel aléatoire propre à ce hachage.
-pub async fn hash(password: String) -> anyhow::Result<String> {
-    let _place = HACHAGES.acquire().await?;
-    tokio::task::spawn_blocking(move || {
+/// Lance un calcul Argon2 quand une place se libère. La place est rendue à la
+/// fin du calcul lui-même : une requête abandonnée ne l'arrête pas.
+async fn calcul<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> anyhow::Result<T> {
+    let place = CALCULS.acquire().await?;
+    Ok(tokio::task::spawn_blocking(move || {
+        let _place = place;
         #[cfg(test)]
         {
             use std::sync::atomic::Ordering::SeqCst;
             PIC.fetch_max(EN_COURS.fetch_add(1, SeqCst) + 1, SeqCst);
         }
-        let hashed = hash_blocking(&password);
+        let resultat = f();
         #[cfg(test)]
         EN_COURS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-        hashed
+        resultat
     })
-    .await?
+    .await?)
+}
+
+/// Hache un mot de passe. Le résultat (« $argon2id$v=19$… ») contient
+/// l'algorithme, ses paramètres et un sel aléatoire propre à ce hachage.
+pub async fn hash(password: String) -> anyhow::Result<String> {
+    calcul(move || hash_blocking(&password)).await?
 }
 
 fn hash_blocking(password: &str) -> anyhow::Result<String> {
@@ -59,7 +67,7 @@ static DUMMY_HASH: LazyLock<String> =
 /// factice : la réponse met le même temps, ce qui empêche de deviner quels
 /// emails ont un compte en chronométrant le formulaire.
 pub async fn verify(password: String, stored: Option<String>) -> bool {
-    tokio::task::spawn_blocking(move || {
+    calcul(move || {
         let (hash, known) = match stored.as_deref() {
             Some(hash) => (hash, true),
             None => (DUMMY_HASH.as_str(), false),
@@ -97,18 +105,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn au_plus_deux_hachages_a_la_fois() {
+    async fn au_plus_deux_calculs_a_la_fois() {
         use std::sync::atomic::Ordering::SeqCst;
+        // Des requêtes abandonnées en plein calcul gardent leur place.
+        let abandons: Vec<_> = (0..8)
+            .map(|_| tokio::spawn(verify("abandonné".into(), None)))
+            .collect();
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        abandons.iter().for_each(|tache| tache.abort());
+
+        let verifications: Vec<_> = (0..8)
+            .map(|_| tokio::spawn(verify("mauvais mot de passe".into(), None)))
+            .collect();
         let taches: Vec<_> = (0..8)
             .map(|i| tokio::spawn(hash(format!("mot de passe numéro {i}"))))
             .collect();
         for tache in taches {
             tache.await.unwrap().unwrap();
         }
+        for tache in verifications {
+            assert!(!tache.await.unwrap());
+        }
         // Le compteur est partagé par tous les tests du binaire : seuls les
-        // hachages de celui-ci le font monter, et jamais au-delà de la limite.
+        // calculs de celui-ci le font monter, et jamais au-delà de la limite.
         let pic = PIC.load(SeqCst);
-        assert!(pic <= 2, "{pic} hachages en même temps");
+        assert!(pic <= 2, "{pic} calculs en même temps");
     }
 
     #[tokio::test]

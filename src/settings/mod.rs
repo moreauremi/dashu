@@ -730,11 +730,12 @@ pub async fn set_password(
     )
     .execute(&mut *tx)
     .await?;
+    // Un mot de passe changé coupe les autres appareils (Appareils
+    // connectés) ; celui-ci reste connecté. Tout d'un bloc, avec les
+    // applications autorisées.
+    appareils::sign_out_others(&mut tx, ctx.user.id, &ctx.session).await?;
     crate::oauth::retirer_autorisations(&mut tx, ctx.user.id).await?;
     tx.commit().await?;
-    // Un mot de passe changé coupe les autres appareils (Appareils
-    // connectés) ; celui-ci reste connecté.
-    appareils::sign_out_others(&state, ctx.user.id, &ctx.session).await?;
     ctx.flash_ok(if ctx.user.organisation_id.is_some() {
         "Mot de passe enregistré ; les autres appareils sont déconnectés"
     } else {

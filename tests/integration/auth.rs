@@ -850,3 +850,29 @@ async fn set_password_deconnecte_le_compte() {
         StatusCode::SEE_OTHER
     );
 }
+
+/// Toute une classe appuie sur « Se connecter » en même temps : les
+/// vérifications attendent leur tour (deux à la fois), personne n'est refusé.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn une_classe_se_connecte_au_meme_moment() {
+    let emails: Vec<String> = (0..30).map(|n| format!("eleve{n}@ecole.test")).collect();
+    let app = TestApp::with_emails(&emails.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let mut eleves = Vec::new();
+    for email in emails {
+        app.add_user(&email).await;
+        let mut eleve = app.client();
+        eleve.ip = "198.51.100.30".into();
+        eleves.push((eleve, email));
+    }
+    let debut = std::time::Instant::now();
+    let mut classe = tokio::task::JoinSet::new();
+    for (mut eleve, email) in eleves {
+        classe.spawn(async move { eleve.login(&email, PASSWORD).await.status });
+    }
+    let statuts = classe.join_all().await;
+    let duree = debut.elapsed();
+    println!("trente connexions simultanées : {duree:?}");
+    assert_eq!(statuts, vec![StatusCode::SEE_OTHER; 30]);
+    // Large : une compilation de test calcule bien plus lentement.
+    assert!(duree < std::time::Duration::from_secs(60), "{duree:?}");
+}

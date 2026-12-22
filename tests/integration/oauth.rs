@@ -616,8 +616,7 @@ async fn une_session_coupee_n_autorise_plus_d_application() {
     let mut mac = app.logged_in(ALICE).await;
     let mut autre = app.logged_in(ALICE).await;
     assert_eq!(autre.get(&url).await.status, StatusCode::OK);
-    // Une session qui n'a encore ouvert aucune page du compte n'est pas notée
-    // dans « Appareils connectés ».
+    // Même une session pas encore notée dans « Appareils connectés ».
     sqlx::query("DELETE FROM user_sessions")
         .execute(&app.state.db)
         .await

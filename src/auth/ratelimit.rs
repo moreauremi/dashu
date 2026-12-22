@@ -53,9 +53,9 @@ pub struct Connexions {
     adresse: DefaultKeyedRateLimiter<IpAddr>,
     /// Un compte depuis une adresse IP : 5 d'un coup, puis 5 par minute.
     couple: DefaultKeyedRateLimiter<(IpAddr, String)>,
-    /// Un compte, depuis partout : 50 d'un coup, puis 5 par minute. Une seule
-    /// adresse IP n'atteint jamais ce plafond : elle ne peut pas bloquer
-    /// quelqu'un d'autre.
+    /// Un compte, depuis partout : 50 d'un coup, puis un par seconde. Chaque
+    /// adresse n'y compte que pour 5 par minute : il en faut plus de douze, en
+    /// continu, pour tenir ce plafond et bloquer quelqu'un d'autre.
     compte: DefaultKeyedRateLimiter<String>,
 }
 
@@ -65,7 +65,7 @@ impl Default for Connexions {
         Self {
             adresse: DefaultKeyedRateLimiter::keyed(quota(60, Duration::from_secs(2))),
             couple: DefaultKeyedRateLimiter::keyed(quota(BURST, recharge)),
-            compte: DefaultKeyedRateLimiter::keyed(quota(50, recharge)),
+            compte: DefaultKeyedRateLimiter::keyed(quota(50, Duration::from_secs(1))),
         }
     }
 }
