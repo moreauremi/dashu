@@ -15529,18 +15529,18 @@ li > .msg-boutons {
 
   .main:has(> .ios-head) .msg-fil {
     position: fixed;
-    top: var(--vue-y, 0);
+    top: calc(var(--vue-y, 0px) / var(--zoom, 1));
     right: 0;
     left: 0;
     z-index: 20;
-    height: var(--vue-h, calc(100dvh / var(--zoom, 1)));
+    height: calc(var(--vue-h, 100dvh) / var(--zoom, 1));
     min-height: 0;
     background: var(--bg);
     font: var(--f-body);
   }
 
   .main:has(.msg-fil) .mnav {
-    top: var(--vue-y, 0);
+    top: calc(var(--vue-y, 0px) / var(--zoom, 1));
   }
 
   .main:has(.msg-fil) .mnav-t {

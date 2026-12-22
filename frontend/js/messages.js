@@ -94,13 +94,47 @@
   const jour = format({ weekday: "long", day: "numeric", month: "long" });
   const court = format({ day: "2-digit", month: "2-digit" });
 
+  // ------------------------------------------------------------ Liens de Survol
+
+  const LIEN = /https?:\/\/[^\s<>"']+/g;
+  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?\/(notes|files)\/(\d+)$/;
+  /** Une note ou un fichier de Survol : son nom à l'écran et son adresse. */
+  function lienSurvol(adresse) {
+    if (!adresse.startsWith(`${location.origin}/`)) return null;
+    const cible = DANS_SURVOL.exec(new URL(adresse).pathname);
+    return cible && { nom: cible[1] === "notes" ? "Note de Survol" : "Fichier de Survol", href: `/${cible[1]}/${cible[2]}` };
+  }
+  /** Le texte sur une ligne (aperçu, citation), ces liens par leur nom. Le
+      serveur le coupe à 140 signes : une adresse coupée devient « … ». */
+  const enLigne = (texte) =>
+    texte.replace(LIEN, (adresse, debut) => {
+      const coupee = debut + adresse.length === texte.length && [...texte].length >= 140;
+      return coupee ? "…" : lienSurvol(adresse)?.nom || adresse;
+    });
+
+  /** Seul un lien vers une note ou un fichier de Survol se touche ; une autre
+      adresse reste du texte (pas de faux lien). L'accès est celui de Survol. */
+  function corps(texte) {
+    const p = el("p", { class: "msg-texte" });
+    let debut = 0;
+    for (const trouve of texte.matchAll(LIEN)) {
+      const survol = lienSurvol(trouve[0]);
+      if (!survol) continue;
+      p.append(texte.slice(debut, trouve.index), el("a", { class: "msg-lien", href: survol.href }, survol.nom));
+      debut = trouve.index + trouve[0].length;
+    }
+    p.append(texte.slice(debut));
+    return p;
+  }
+
   // ------------------------------------------------------------ La liste
 
   function apercu(c) {
     if (c.state === "invite") return `${c.from || "Quelqu'un"} t'invite dans ce groupe`;
     if (!c.preview) return "";
-    if (c.from_me) return `Toi : ${c.preview}`;
-    return c.kind === "groupe" ? `${c.from || "Compte supprimé"} : ${c.preview}` : c.preview;
+    const texte = enLigne(c.preview);
+    if (c.from_me) return `Toi : ${texte}`;
+    return c.kind === "groupe" ? `${c.from || "Compte supprimé"} : ${texte}` : texte;
   }
 
   const initiales = (nom) =>
@@ -214,6 +248,8 @@
   }
 
   let envoiEnCours = false;
+  let echecs = 0;
+  let nouvelEssai;
   /** Envoie ce qui attend, un à la fois : l'ordre d'écriture est gardé. */
   async function vider() {
     if (envoiEnCours) return;
@@ -228,6 +264,7 @@
           key: e.key,
           reply_to: e.reply_to?.id ?? null,
         });
+        echecs = 0;
         oublier(e.key);
         if (e.conversation === ouverte) recevoir(m);
         relireListe();
@@ -236,7 +273,13 @@
         e.etat = "echec";
         e.refus = erreur.refus ? erreur.message : null;
         // Réseau coupé : ce qui suit attend aussi, pour rester dans l'ordre.
-        if (!e.refus) for (const x of attente) if (x.etat === "attend") x.etat = "echec";
+        // Nouvel essai seul, de 3 à 30 secondes : le canal en direct peut
+        // survivre à une requête perdue, et « online » n'arrive pas toujours.
+        if (!e.refus) {
+          for (const x of attente) if (x.etat === "attend") x.etat = "echec";
+          clearTimeout(nouvelEssai);
+          nouvelEssai = setTimeout(relancer, Math.min(30000, 3000 * 2 ** echecs++));
+        }
         garder();
       }
     }
@@ -270,30 +313,6 @@
     renomme: ["a renommé", "as renommé", " le groupe"],
   };
 
-  const LIEN = /https?:\/\/[^\s<>"']+/g;
-  const DANS_SURVOL = /^(?:\/e\/[a-z0-9-]+)?\/(notes|files)\/(\d+)$/;
-  /** Seul un lien vers une note ou un fichier de Survol se touche ; une autre
-      adresse reste du texte (pas de faux lien). L'accès est celui de Survol. */
-  function corps(texte) {
-    const p = el("p", { class: "msg-texte" });
-    let debut = 0;
-    for (const trouve of texte.matchAll(LIEN)) {
-      let url;
-      try {
-        url = new URL(trouve[0]);
-      } catch {
-        continue;
-      }
-      const cible = url.origin === location.origin && DANS_SURVOL.exec(url.pathname);
-      if (!cible) continue;
-      const nom = cible[1] === "notes" ? "Note de Survol" : "Fichier de Survol";
-      p.append(texte.slice(debut, trouve.index), el("a", { class: "msg-lien", href: `/${cible[1]}/${cible[2]}` }, nom));
-      debut = trouve.index + trouve[0].length;
-    }
-    p.append(texte.slice(debut));
-    return p;
-  }
-
   function viser(id) {
     const cible = document.getElementById(`m${id}`);
     if (!cible) return dire("Ce message est plus ancien : remonte dans la conversation.");
@@ -308,7 +327,7 @@
       c.id ? "button" : "span",
       { class: "msg-citation", ...attributs },
       c.name && el("b", {}, c.name),
-      el("span", {}, c.text),
+      el("span", {}, enLigne(c.text)),
     );
   }
 
@@ -347,7 +366,7 @@
       el(
         "div",
         { class: "msg-bloc" },
-        !suite && el("p", { class: "msg-nom" }, el("b", { class: mien && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
+        !suite && el("p", { class: "msg-nom" }, el("b", { class: (mien || conv.kind !== "groupe") && "sr-only" }, mien ? "Toi" : nom), " ", el("time", {}, heure(m.at))),
         el("div", { class: "msg-rang" }, bulle(m), !m.deleted && boutonActions(m, mien ? "ton message" : `le message de ${nom}`)),
         m.reactions.length > 0 && el("div", { class: "msg-reactions" }, ...m.reactions.map((r) => reaction(m, r))),
       ),
@@ -515,7 +534,7 @@
       if (conv.more && m.id < (conv.messages[0]?.id ?? 0)) return;
       conv.messages.push(m);
       conv.messages.sort((a, b) => a.id - b.id);
-      if (!mien && !m.event) $("[data-annonce]").textContent = `${m.author?.name} : ${m.text}`;
+      if (!mien && !m.event) $("[data-annonce]").textContent = `${m.author?.name} : ${enLigne(m.text)}`;
     }
     if (mien && m.key) oublier(m.key);
     if (m.author) finEcrit(m.author.id);
@@ -583,7 +602,7 @@
     repond = quoi === "repondre" ? { id: m.id, name: m.author?.name || "Compte supprimé", text: m.text.slice(0, 140) } : null;
     modifie = quoi === "modifier" ? m : null;
     $("[data-cite]").hidden = !(repond || modifie);
-    $("[data-cite-texte]").textContent = repond ? `Réponse à ${repond.name} : ${repond.text}` : "Modifier ton message";
+    $("[data-cite-texte]").textContent = repond ? `Réponse à ${repond.name} : ${enLigne(repond.text)}` : "Modifier ton message";
     if (modifie) champ.value = m.text;
     if (repond || modifie) champ.focus();
     grandir();
@@ -865,6 +884,7 @@
   function arreter() {
     fin.abort();
     clearTimeout(reprise);
+    clearTimeout(nouvelEssai);
     clearTimeout(listeAttend);
     for (const e of ecrivent.values()) clearTimeout(e.minuteur);
     ws?.close();
@@ -939,10 +959,9 @@
     // Le fil prend cette zone (--vue-h, --vue-y) : la saisie reste au-dessus.
     const zone = window.visualViewport;
     const caler = () => {
-      const zoom = Number(getComputedStyle(document.getElementById("app")).getPropertyValue("--zoom")) || 1;
       const suivait = enBas();
-      document.getElementById("main").style.setProperty("--vue-h", `${zone.height / zoom}px`);
-      document.getElementById("main").style.setProperty("--vue-y", `${zone.offsetTop / zoom}px`);
+      document.getElementById("main").style.setProperty("--vue-h", `${zone.height}px`);
+      document.getElementById("main").style.setProperty("--vue-y", `${zone.offsetTop}px`);
       if (suivait) descendre();
     };
     if (zone) {
