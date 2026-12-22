@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Compte et confidentialité : qui est connecté, les textes que l'App Store demande (confidentialité, conditions,
+/// Compte : qui est connecté, les textes que l'App Store demande (confidentialité, conditions,
 /// licences), le support, l'export des données et la suppression du compte.
 struct EcranCompte: View {
     let session: Session
@@ -36,13 +36,15 @@ struct EcranCompte: View {
                     symbole: "square.and.arrow.down",
                     adresse: PagesDuSite.url("/settings/donnees", serveur: session.serveur)
                 )
-                NavigationLink(value: DestinationReglages.suppression) {
-                    Label("Supprimer mon compte", systemImage: "trash").foregroundStyle(Jeton.danger)
-                }
             } header: {
                 EnTete(titre: "Tes données")
             } footer: {
                 Text("L’archive se télécharge depuis Safari, sur le site de Survol.")
+            }
+            Section {
+                NavigationLink(value: DestinationReglages.suppression) {
+                    Label("Supprimer mon compte", systemImage: "trash").foregroundStyle(Jeton.danger)
+                }
             }
             Section(entete: "Confidentialité") {
                 LigneExterne(titre: "Politique de confidentialité", adresse: PagesDuSite.url("/confidentialite", serveur: session.serveur))

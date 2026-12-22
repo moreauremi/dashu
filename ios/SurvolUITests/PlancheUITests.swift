@@ -97,7 +97,7 @@ final class PlancheUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         garder("Corbeille", fond: false)
         app.boutonDuHaut().tap()
-        toucher(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Compte et confidentialité'")).firstMatch)
+        toucher(app.buttons["Compte"].firstMatch)
         attendre(app.navigationBars["Compte"])
         garder("Compte", fond: false)
         app.swipeUp()

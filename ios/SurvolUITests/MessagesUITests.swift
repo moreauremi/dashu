@@ -32,7 +32,7 @@ final class MessagesUITests: XCTestCase {
         let app = XCUIApplication.essai()
         app.ouvrir("Plus", "ecran-plus")
         toucher(app, commence("Réglages", app))
-        toucher(app, commence("Compte et confidentialité", app))
+        toucher(app, app.buttons["Compte"].firstMatch)
         XCTAssertTrue(app.navigationBars["Compte"].waitForExistence(timeout: 10))
         toucher(app, app.buttons["Retirer mon accord"].firstMatch)
         XCTAssertTrue(app.staticTexts["Texte d'essai du retrait."].waitForExistence(timeout: 5))

@@ -38,7 +38,7 @@ struct EcranReglages: View {
             }
             Section {
                 NavigationLink(value: DestinationReglages.compte) {
-                    Label("Compte et confidentialité", systemImage: "hand.raised").foregroundStyle(Jeton.texte)
+                    Label("Compte", systemImage: "hand.raised").foregroundStyle(Jeton.texte)
                 }
                 NavigationLink(value: DestinationReglages.appareils) {
                     Label("Appareils connectés", systemImage: "iphone").foregroundStyle(Jeton.texte)

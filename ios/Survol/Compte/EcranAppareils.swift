@@ -82,7 +82,7 @@ struct EcranAppareils: View {
             Label {
                 VStack(alignment: .leading) {
                     Text(appareil.nom).foregroundStyle(Jeton.texte)
-                    Text(appareil.courant ? "Cet iPhone" : "Vu le \(appareil.vu_le.jour.jourEtMois) \(String(appareil.vu_le.jour.annee))")
+                    Text(appareil.courant ? "Utilisé en ce moment" : "Vu le \(appareil.vu_le.jour.jourEtMois) \(String(appareil.vu_le.jour.annee))")
                         .font(.subheadline)
                         .foregroundStyle(Jeton.texte2)
                 }
