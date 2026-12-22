@@ -516,7 +516,9 @@ impl FromRequestParts<AppState> for Ctx {
             .map_err(|e| internal(e.into()))?
             .is_some();
         let Compte { mut user, a_lier } = if de_l_app {
-            editeur::admettre(state, &session, parts).await?
+            editeur::admettre(state, &session, parts)
+                .await
+                .map_err(internal)??
         } else {
             let user_id = session
                 .get::<i64>(USER_ID)

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
 use axum::Json;
-use axum::extract::{Extension, FromRequestParts, MatchedPath, Path, Request, State};
+use axum::extract::{Extension, FromRequestParts, MatchedPath, Path, State};
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -129,21 +129,12 @@ fn perimee() -> Response {
 /// renvoie son billet usé) ; un billet vivant remplace la session en entier.
 pub async fn ouvrir(
     State(state): State<AppState>,
+    session: Session,
     Path(id): Path<i64>,
-    request: Request,
-) -> Result<Response, Response> {
-    let refus = |e: AppError| e.into_response();
-    let (mut parts, _) = request.into_parts();
-    let session = Session::from_request_parts(&mut parts, &state)
-        .await
-        .map_err(IntoResponse::into_response)?;
-    if session
-        .get::<i64>(USER_ID)
-        .await
-        .map_err(|e| refus(e.into()))?
-        .is_some()
-    {
-        return Err(refus(AppError::Forbidden));
+    mut parts: Parts,
+) -> AppResult<Response> {
+    if session.get::<i64>(USER_ID).await?.is_some() {
+        return Err(AppError::Forbidden);
     }
     let billet = parts
         .headers
@@ -151,30 +142,30 @@ pub async fn ouvrir(
         .and_then(|v| v.to_str().ok())
         .and_then(|clair| state.porte.billets.prendre(clair));
     let ouverte = compte_app(&state, &session)
-        .await
-        .map_err(refus)?
+        .await?
         .map(|(_, editeur)| editeur)
         .filter(|editeur| editeur.note == id);
     match (ouverte, billet) {
         (Some(editeur), Some(b)) if b.autorisation != editeur.autorisation => {
-            session.flush().await.map_err(|e| refus(e.into()))?;
-            return Err(perimee());
+            session.flush().await?;
+            return Ok(perimee());
         }
         (Some(_), _) => {}
         (None, Some(b)) if b.note == id => {
             if jetons::valable(&state, b.autorisation, b.compte)
-                .await
-                .map_err(refus)?
+                .await?
                 .is_none()
             {
-                return Err(perimee());
+                return Ok(perimee());
             }
-            poser(&session, b).await.map_err(refus)?;
+            poser(&session, b).await?;
         }
-        (None, _) => return Err(perimee()),
+        (None, _) => return Ok(perimee()),
     }
-    let ctx = Ctx::from_request_parts(&mut parts, &state).await?;
-    note::page(ctx, State(state), Path(id)).await.map_err(refus)
+    match Ctx::from_request_parts(&mut parts, &state).await {
+        Ok(ctx) => note::page(ctx, State(state), Path(id)).await,
+        Err(refus) => Ok(refus),
+    }
 }
 
 async fn poser(session: &Session, b: Billet) -> AppResult<()> {
@@ -227,21 +218,18 @@ pub(crate) async fn admettre(
     state: &AppState,
     session: &Session,
     parts: &mut Parts,
-) -> Result<Compte, Response> {
-    let refus = |e: AppError| e.into_response();
-    let Some((compte, editeur)) = compte_app(state, session).await.map_err(refus)? else {
-        return Err(perimee());
+) -> AppResult<Result<Compte, Response>> {
+    let Some((compte, editeur)) = compte_app(state, session).await? else {
+        return Ok(Err(perimee()));
     };
-    if !route_ouverte(state, &editeur, parts).await.map_err(refus)? {
-        return Err(refus(AppError::NotFound));
+    if !route_ouverte(state, &editeur, parts).await? {
+        return Err(AppError::NotFound);
     }
     let now = time::now();
     if now - editeur.vu >= 60 {
-        marquer(session, Editeur { vu: now, ..editeur })
-            .await
-            .map_err(refus)?;
+        marquer(session, Editeur { vu: now, ..editeur }).await?;
     }
-    Ok(compte)
+    Ok(Ok(compte))
 }
 
 /// La méthode **et** la route en modèle, jamais un préfixe : `/notes/modeles`
