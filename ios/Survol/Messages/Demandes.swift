@@ -51,6 +51,8 @@ struct LigneDemande: View {
                 PastillePersonne(initiales: demande.from.initials, couleur: demande.from.color)
                 Text("\(Text(demande.from.name).fontWeight(.semibold)) (@\(demande.username)) voudrait t’écrire")
                     .foregroundStyle(Jeton.texte)
+                    // Dans une ligne de liste, le texte se coupait à « v… » au lieu de passer à la ligne.
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !modele.motifs.isEmpty { autres }
             }
