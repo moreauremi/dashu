@@ -22,16 +22,16 @@ final class GestesUITests: XCTestCase {
     func testGlisserVersEnCours() { glisser(appui: 0.6) }
 
     /// Le menu s'est déjà ouvert : bouger le doigt le ferme et emporte la tâche.
-    func testGlisserApresLeMenu() { glisser(appui: 2, "Rendre le dossier E5") }
+    func testGlisserApresLeMenu() { glisser(appui: 2, "Rendre le dossier E5", vitesse: .slow) }
 
-    private func glisser(appui: TimeInterval, _ titre: String = "Configurer le VLAN") {
+    private func glisser(appui: TimeInterval, _ titre: String = "Configurer le VLAN", vitesse: XCUIGestureVelocity = .default) {
         let app = taches()
         let ligne = app.tache(titre)
         let avant = nombres(app)
         ligne.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.25)).press(
             forDuration: appui,
             thenDragTo: app.segmentedControls.buttons.element(boundBy: 1).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
-            withVelocity: .default,
+            withVelocity: vitesse,
             thenHoldForDuration: 1
         )
         XCTAssertTrue(ligne.waitForNonExistence(timeout: 5), "la tâche glissée reste dans « À faire »")

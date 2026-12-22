@@ -46,6 +46,8 @@ struct Fantomes: View {
             .accessibilityLabel("Chargement")
             .accessibilityHidden(rang > 0)
             .listRowBackground(Jeton.carte)
+            // Sans identité à elles, dans une feuille, la première et la dernière restent en trou à la place des vraies lignes.
+            .id("fantome-\(rang)")
         }
     }
 }

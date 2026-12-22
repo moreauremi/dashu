@@ -54,7 +54,9 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Appui-Tâche", fond: false)
         app.buttons["Supprimer"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Supprimer cette tâche ?"].waitForExistence(timeout: 5), "la suppression ne demande rien")
-        app.buttons["Annuler"].firstMatch.tap()
+        // Une bulle, sans « Annuler » : toucher à côté la ferme.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+        XCTAssertTrue(app.staticTexts["Supprimer cette tâche ?"].waitForNonExistence(timeout: 5))
 
         let note = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cours réseau'")).firstMatch
         for _ in 0..<4 where !(note.exists && note.isHittable) { app.swipeUp() }
@@ -140,6 +142,8 @@ final class EcransUITests: XCTestCase {
         garder("\(theme)-Barre", fond: false)
 
         // Glisser « Notes » en tête : la vraie barre suit.
+        // Descendre réduit la barre à un seul bouton : remonter la rend entière.
+        app.swipeDown()
         let onglets = app.onglets
         XCTAssertEqual(onglets.element(boundBy: 0).label, "Tâches")
         let poignees = app.collectionViews.firstMatch.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réorganiser'"))

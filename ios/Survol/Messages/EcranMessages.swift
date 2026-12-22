@@ -74,7 +74,7 @@ struct EcranMessages: View {
     private var liste: some View {
         List {
             if modele.charge, modele.erreur == nil {
-                ForEach(0..<3, id: \.self) { _ in
+                ForEach(0..<3, id: \.self) { rang in
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Une personne")
                         Text("Un message en cours d’arrivée").font(.subheadline)
@@ -84,6 +84,8 @@ struct EcranMessages: View {
                     .modifier(ApresUnDelai(millisecondes: 150))
                     .accessibilityLabel("Chargement")
                     .listRowBackground(Jeton.carte)
+                    // Comme dans l'Accueil (`Fantomes`) : ouverte depuis Plus, la liste garderait un trou à leur place.
+                    .id("fantome-\(rang)")
                 }
             }
             let invitations = trouvees(modele.invitations)

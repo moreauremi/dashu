@@ -76,7 +76,7 @@ struct EcranNotes: View {
     private var liste: some View {
         List(selection: Binding(get: { modele.ouverte?.id }, set: { modele.ouvrir($0) })) {
             if modele.charge {
-                ForEach(0..<3, id: \.self) { _ in LigneFactice().selectionDisabled().modifier(ApresUnDelai(millisecondes: 150)) }
+                ForEach(0..<3, id: \.self) { LigneFactice().selectionDisabled().modifier(ApresUnDelai(millisecondes: 150)).id("fantome-\($0)") }
             } else {
                 section("Épinglées", modele.epinglees)
                 section("Toutes les notes", modele.autres)
