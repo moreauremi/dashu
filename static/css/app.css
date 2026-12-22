@@ -12570,9 +12570,17 @@ html {
     background: var(--group);
   }
 
-  #raccourcis:not(.is-barre) .card-body,
-  #raccourcis.is-barre .card-head {
+  #raccourcis:not(.is-barre) .card-body {
     display: none;
+  }
+
+  /* Le titre de la page suffit à l'œil ; celui de la carte reste pour les lecteurs d'écran. */
+  #raccourcis.is-barre .card-head {
+    position: absolute;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   #raccourcis .card-body {
@@ -13696,6 +13704,17 @@ html {
     color: var(--text);
     font: 400 17px/22px var(--font-sys);
     text-align: right;
+  }
+
+  /* Le premier champ prend le focus à l'ouverture : la ligne s'éclaire, sans cadre dans la ligne. */
+  .sheet .ios-row :is(input, select):focus {
+    border: 0;
+    box-shadow: none;
+    outline: 0;
+  }
+
+  .sheet label.ios-row:has(:focus-visible) {
+    background: var(--press);
   }
 
   .sheet .ios-row input::placeholder {

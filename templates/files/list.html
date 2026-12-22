@@ -302,7 +302,7 @@
 <div class="bar-search bar-seul">
   <button class="gbtn gbtn-big glass" type="button" data-sheet-open="sheet-fichiers" aria-haspopup="dialog" aria-label="Ajouter dans {{ place }}">{{ crate::assets::icon("plus")|safe }}</button>
 </div>
-<dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t" autofocus>
+<dialog id="sheet-fichiers" class="sheet" aria-labelledby="sheet-fichiers-t">
   <div class="sheet-group">
     <p class="sheet-head"><b id="sheet-fichiers-t">Ajouter</b>{% if upload_folder.is_some() %}Dans {{ place }} · {% endif %}{{ max_size }} au plus par fichier</p>
     {% if upload_folder.is_none() %}

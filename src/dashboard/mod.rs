@@ -36,6 +36,8 @@ struct DashboardPage {
     shell: Shell,
     greeting: &'static str,
     date: String,
+    /// « mar. 22 déc. » : sous le titre du téléphone, entre deux boutons.
+    date_short: String,
     time: String,
     widgets: Vec<Widget>,
     /// Widgets qu'on peut ajouter (tous, sauf Fichiers s'il n'est pas activé).
@@ -140,6 +142,7 @@ pub async fn rendre(
         catalog: catalog(&hidden),
         greeting,
         date: time::weekday_day_month(time::paris_date(now)),
+        date_short: time::date_short(time::paris_date(now)),
         time: time::hm(now),
         profil: crate::profil::fenetre(&state.db, &ctx, reprise).await?,
         shell: ctx.shell("dashboard").await?,

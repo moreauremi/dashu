@@ -145,6 +145,8 @@ const ECRANS = [
   ["plus", "/plus"],
   ["reglages-compte", "/settings/compte"],
   ["reglages-apparence", "/settings/apparence"],
+  ["reglages-barre", "/settings/barre"],
+  ["fichier", "/files/1"],
   ["memoire", "/memoire"],
   ["memoire-note", "/memoire/n/projet-dashu"],
   ["graphe", "/memoire/graphe"],

@@ -46,6 +46,7 @@ try {
 
   assert.equal((await p.locator(".mnav-t h1").innerText()).trim(), "Accueil");
   assert.match(await p.locator(".mnav-t span").innerText(), /\d/, "la date est sous le titre");
+  assert.equal(await p.locator(".mnav-t span").evaluate((e) => e.scrollWidth > e.clientWidth), false, "la date est entière");
   assert.equal(await visible(p, "[data-clock]"), false, "l'heure est dans la barre d'état de l'iPhone");
   // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
   // « Modifier » et le titre en dépendent.
