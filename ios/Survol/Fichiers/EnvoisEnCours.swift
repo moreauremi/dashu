@@ -66,7 +66,9 @@ final class EnvoisEnCours {
     /// Rien ne se montre ni ne part avant. Ce qui n'avait pas fini au dernier lancement repart tout de suite. Un journal
     /// illisible (iPhone verrouillé) se relit au prochain réveil.
     func ouvrir(compte: Int) {
-        guard compte != self.compte, let reste = try? journal.lister(compte: compte) else { return }
+        guard compte != self.compte else { return }
+        journal.reprendre(FichiersLocaux(cache: session.client.dossierDuCache), compte: compte)
+        guard let reste = try? journal.lister(compte: compte) else { return }
         oublier()
         self.compte = compte
         transferts = reste.map(Transfert.init)

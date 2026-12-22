@@ -30,6 +30,31 @@ import Testing
         #expect(try journal.lister(compte: 1) == [premier])
     }
 
+    /// Les envois en attente de la version 5, sans compte, dans le cache : repris une seule fois, même après une coupure au milieu.
+    @Test func laFileDeLaVersion5EstReprise() throws {
+        let (journal, _, dossier) = try preparer()
+        defer { try? FileManager.default.removeItem(at: dossier) }
+        let ancien = FichiersLocaux(cache: dossier.appendingPathComponent("cache", isDirectory: true))
+        try FileManager.default.createDirectory(at: ancien.envois, withIntermediateDirectories: true)
+        let vieux = ancien.envois.appendingPathComponent("journal.json")
+        let json = Data(#"[{"id":"8C1B1C9E-7E0B-4E0A-9E53-0D7E6E0F0A11","nom":"a","taille":1,"local":"l","upload":"u1"}]"#.utf8)
+        try json.write(to: vieux)
+        try Data("x".utf8).write(to: ancien.envois.appendingPathComponent("l"))
+
+        journal.reprendre(ancien, compte: 1)
+        let repris = try journal.lister(compte: 1)
+        #expect(repris.map(\.upload) == ["u1"])
+        #expect(!FileManager.default.fileExists(atPath: ancien.envois.path))
+
+        // Tuée entre le journal et la copie : l'ancien dossier est encore là, la ligne déjà ici.
+        let copie = journal.fichier(de: try #require(repris.first))
+        try FileManager.default.createDirectory(at: ancien.envois, withIntermediateDirectories: true)
+        try json.write(to: vieux)
+        try FileManager.default.moveItem(at: copie, to: ancien.envois.appendingPathComponent("l"))
+        journal.reprendre(ancien, compte: 1)
+        #expect(try journal.lister(compte: 1) == repris)
+    }
+
     private func preparer() throws -> (JournalEnvois, source: URL, dossier: URL) {
         let dossier = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)

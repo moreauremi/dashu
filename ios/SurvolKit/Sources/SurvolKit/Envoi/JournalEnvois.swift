@@ -62,6 +62,24 @@ public struct JournalEnvois: Sendable {
         try JSONEncoder().encode(liste).write(to: journal, options: Cache.options)
     }
 
+    /// Version 5 : la file vivait dans le cache du compte, vidé à chaque changement de compte ; ce qu'on y trouve est donc à
+    /// `compte`. Le journal d'abord, les copies ensuite : tuée entre les deux, l'app finit au lancement suivant.
+    public func reprendre(_ ancien: FichiersLocaux, compte: Int) {
+        let fm = FileManager.default
+        let avant = JournalEnvois(fichiers: ancien)
+        guard ancien.envois != fichiers.envois, fm.fileExists(atPath: avant.journal.path),
+              let vieux = try? avant.lire(), let connus = try? lire() else { return }
+        let nouveaux = vieux.filter { v in !connus.contains { $0.id == v.id } }.map { v -> EnvoiEnAttente in
+            var v = v
+            v.compte = compte
+            return v
+        }
+        guard (try? ecrire(connus + nouveaux)) != nil else { return }
+        for v in vieux { try? fm.moveItem(at: avant.fichier(de: v), to: fichier(de: v)) }
+        // Une copie qui n'a pas pu bouger garde l'ancien dossier.
+        if !vieux.contains(where: { fm.fileExists(atPath: avant.fichier(de: $0).path) }) { try? fm.removeItem(at: ancien.envois) }
+    }
+
     /// Range une copie du contenu dans `envois/` et rend l'envoi à ajouter au journal. `source` est copiée (pas déplacée) :
     /// l'appelant efface la sienne. Le nom est celui que verra le serveur (`NomsFichiers.nettoye`).
     public func ajouter(copiant source: URL, nom: String, espace: String?, dossier: Int?, compte: Int) throws -> EnvoiEnAttente {
