@@ -101,6 +101,16 @@ import Testing
         #expect(croise.last?.suite == avant.last?.suite, "sa hauteur ne change pas")
     }
 
+    @Test func laCleReemployeeParUnAutreNeCachePasMonEnvoi() {
+        var fil = FilMessages(conversation([1]))
+        fil.recevoir(message(2, cle: "cle-a"))
+        var file = FileMessages()
+        file.ajouter("Bonjour", a: 7, reponse: nil, cle: "cle-a")
+        let lignes = fil.lignes(envois: file.envois, moi: Self.moi)
+        #expect(lignes.count == 3)
+        #expect(Set(lignes.map(\.id)).count == 3)
+    }
+
     @Test func maReactionSePoseSeChangeEtSeRetire() {
         let pose = message(1).reagi("👍", par: Self.moi)
         #expect(pose.reaction(de: Self.moi) == "👍")

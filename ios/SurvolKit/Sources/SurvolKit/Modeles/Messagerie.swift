@@ -66,7 +66,8 @@ public struct Message: Codable, Sendable, Hashable, Identifiable {
     }
 
     /// La même du premier affichage d'un envoi à sa confirmation : sa ligne ne part pas pour revenir.
-    public var ligne: String { key ?? "m\(id)" }
+    /// Avec son auteur : tout le groupe voit la clé, et quelqu'un pourrait la réemployer.
+    public var ligne: String { key.map { "\(author?.id ?? 0)-\($0)" } ?? "m\(id)" }
 }
 
 /// Une ligne de la liste.

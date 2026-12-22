@@ -85,7 +85,7 @@ public struct FilMessages: Sendable, Equatable {
 
     /// Les messages, puis mes envois en attente : même forme et même identité, avant et après la confirmation.
     public func lignes(envois: [EnvoiMessage] = [], moi: Int = 0) -> [Ligne] {
-        let arrives = Set(messages.compactMap(\.key))
+        let arrives = Set(messages.filter { $0.author?.id == moi }.compactMap(\.key))
         let attente = envois.filter { !arrives.contains($0.key) }
         let enAttente = attente.enumerated().map { rang, envoi in
             Message(id: -1 - rang, conversation: envoi.conversation, author: Personne(id: moi, name: "", initials: "", color: ""),
