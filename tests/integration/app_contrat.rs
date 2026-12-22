@@ -383,7 +383,8 @@ async fn moi_dit_qui_est_connecte() {
     assert_eq!(moi["ecole"], Value::Null);
     assert_eq!(moi["lecture_seule"], false);
     assert_eq!(moi["message"], Value::Null);
-    assert_eq!(moi["modules_coupes"], json!([]));
+    // Le Journal est coupé tant que le compte ne l'a pas activé.
+    assert_eq!(moi["modules_coupes"], json!(["journal"]));
     assert_eq!(moi["version_min"], "1.0");
 
     let (_, _) = app
@@ -394,6 +395,7 @@ async fn moi_dit_qui_est_connecte() {
             T,
         )
         .await;
+    // Une ligne `tool_grants` inverse le réglage par défaut du module.
     sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, 'journal', 0)")
         .bind(app.user_id(ALICE).await)
         .execute(&app.state.db)
@@ -401,7 +403,7 @@ async fn moi_dit_qui_est_connecte() {
         .unwrap();
     let (_, moi) = app.api(Method::GET, "/api/v1/moi", None, T).await;
     assert_eq!(moi["nom"], "Alice Martin");
-    assert_eq!(moi["modules_coupes"], json!(["journal"]));
+    assert_eq!(moi["modules_coupes"], json!([]), "activé : plus coupé");
 
     // Essai fini : lecture seule, avec la raison.
     sqlx::query("UPDATE users SET essai_jusqu_au = ? WHERE id = ?")
@@ -655,6 +657,7 @@ async fn semer(app: &TestApp) -> (String, String) {
     };
 
     // Espaces : un rejoint (celui de Bob), un archivé.
+    app.logged_in(BOB).await;
     app.share_space(BOB, "perso", ALICE).await;
     let (status, stage) = app
         .api(
@@ -675,11 +678,6 @@ async fn semer(app: &TestApp) -> (String, String) {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    sqlx::query("INSERT INTO tool_grants (user_id, tool, granted_at) VALUES (?, 'journal', 0)")
-        .bind(app.user_id(ALICE).await)
-        .execute(&app.state.db)
-        .await
-        .unwrap();
 
     // Tâches : en retard avec heure et sous-tâches, en cours, répétée, sans date, faite.
     let t = creer_tache(app, json!({ "title": "A", "space": "ecole", "due_date": jour(-2), "due_time": "14:00", "note": "n", "priority": "high" })).await;
