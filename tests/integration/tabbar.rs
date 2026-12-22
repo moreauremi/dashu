@@ -95,6 +95,34 @@ async fn l_ordre_choisi_est_enregistre_puis_relu() {
     assert!(page.body.contains("data-tab-count>3</span> sur 4"));
 }
 
+/// `order` n'ajoute rien aux cases : une clé non cochée, inconnue ou répétée est ignorée, une case oubliée suit.
+/// La page « Barre du bas » du téléphone revient sur elle-même, l'ordinateur sur Apparence.
+#[tokio::test]
+async fn l_ordre_ne_remplace_pas_les_cases() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+    let page = alice.get("/settings/barre").await;
+    assert!(page.body.contains(r#"name="barre""#));
+
+    let saved = alice
+        .post(
+            "/settings/tabs",
+            &[
+                ("tab_notes", "on"),
+                ("tab_settings", "on"),
+                ("order", "settings,files, settings ,licorne"),
+                ("barre", "1"),
+            ],
+        )
+        .await;
+    assert_eq!(saved.location(), "/settings/barre");
+    let page = alice.follow(saved).await;
+    assert_eq!(tabbar(&page.body), ["Réglages", "Notes"]);
+
+    let saved = alice.post("/settings/tabs", &[("tab_notes", "on")]).await;
+    assert_eq!(saved.location(), "/settings/apparence");
+}
+
 /// « Messages » est affiché grisé (« bientôt ») mais le serveur n'en accepte aucune valeur.
 #[tokio::test]
 async fn messages_est_seulement_affiche() {

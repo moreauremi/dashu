@@ -75,8 +75,28 @@ try {
     await p.close();
   }
 
-  // ---- Barre du bas
+  // ---- Apparence : interrupteurs (de vraies cases), segmentés, onglet « Plus » dans la couleur de l'espace
   p = await ouvrir(tel, "/settings/apparence");
+  const inter = p.locator("input[name=reduce_motion]");
+  assert.deepEqual(await inter.evaluate((e) => [e.type, e.offsetWidth, e.offsetHeight]), ["checkbox", 51, 31]);
+  await p.tap(".check-row:has([name=reduce_motion])");
+  assert.equal(await inter.isChecked(), true, "le libellé bascule l'interrupteur");
+  await p.tap("#affichage button[type=submit]");
+  await p.waitForFunction(() => document.querySelector("#app").dataset.motion === "reduced");
+  assert.equal(await inter.isChecked(), true, "enregistré");
+  await p.tap(".check-row:has([name=reduce_motion])");
+  await p.tap("#affichage button[type=submit]");
+  await p.waitForFunction(() => document.querySelector("#app").dataset.motion !== "reduced");
+  const accent = (sel) => p.locator(sel).evaluate((e) => getComputedStyle(e).getPropertyValue("--accent").trim());
+  assert.notEqual(await accent("#tabbar"), await accent("#app"), "la barre garde la couleur de l'espace");
+  assert.equal(await visible(p, "[data-tab-picker]"), false, "la barre se règle sur sa page");
+
+  // ---- Barre du bas : sa page, ouverte depuis Apparence
+  await p.tap(".tab-lien");
+  await p.waitForURL(/settings\/barre$/);
+  assert.equal(await titre(p), "Barre du bas");
+  assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings/apparence");
+  await tient(p, "Barre du bas");
   const picker = "[data-tab-picker]";
   const dans = () => p.locator(`${picker} [data-tab-in] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
   const hors = () => p.locator(`${picker} [data-tab-out] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
@@ -106,6 +126,8 @@ try {
   await p.tap(`${picker} [data-key="settings"] .tab-choice`);
   assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "settings"]);
 
+  assert.equal(await p.evaluate(() => document.activeElement?.name), "tab_settings", "le focus suit la case qui change de liste");
+
   // Les flèches de la poignée : « Réglages » monte de deux crans ; une phrase l'annonce.
   const grip = p.locator(`${picker} [data-key="settings"] .tab-grip`);
   assert.ok((await grip.boundingBox()).width >= 44, "poignée de 44 pt au moins");
@@ -134,6 +156,7 @@ try {
   // Enregistrer : l'ordre est celui de la barre du bas, et la page le relit.
   await p.tap(`${picker} button[type=submit]`);
   await p.waitForSelector("text=Raccourcis enregistrés"); // la page rechargée, pas l'ancienne (même adresse)
+  assert.match(p.url(), /settings\/barre$/, "on reste sur la page de la barre");
   assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "notes"], "ordre relu après l'enregistrement");
   const barre = await p.locator("nav.tabbar .tab .lb").evaluateAll((l) => l.map((e) => e.textContent));
   assert.deepEqual(barre.slice(0, 4).map((t) => t.trim()), ["Réglages", "Accueil", "Agenda", "Notes"], "la vraie barre suit");

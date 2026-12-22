@@ -178,9 +178,10 @@
   {% let tab_base = shell.base.as_str() %}
   {% let tab_current = shell.nav %}
   {% let tab_oob = false %}
+  {% let tab_accent = shell.active.color.as_str() %}
   {% include "_tabbar.html" %}
   {#- Barre repliée (défilement de Notes, verre.js) : un rond pour l'onglet actif, un rond pour la loupe. -#}
-  <div class="minibar">
+  <div class="minibar" data-accent="{{ shell.active.color }}">
     <button class="gbtn glass" type="button" data-mb="tab" aria-label="Déplier la barre d'onglets"></button>
     <button class="gbtn glass" type="button" data-mb="search" aria-label="Rechercher">{{ crate::assets::icon("search")|safe }}</button>
   </div>

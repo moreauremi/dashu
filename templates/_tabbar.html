@@ -3,8 +3,9 @@
     ::before dans app.css, son ressort dans verre.js). Aussi renvoyée hors bande
     (hx-swap-oob) quand un outil est affiché ou masqué dans l'espace actif,
     avec la barre latérale (settings/space_tools_fragment.html). Variables :
-    tab_list, tab_base, tab_current, tab_oob. -#}
-<nav id="tabbar" class="tabbar glass" aria-label="Raccourcis"{% if tab_oob %} hx-swap-oob="true"{% endif %}>
+    tab_list, tab_base, tab_current, tab_oob, tab_accent (la couleur de l'espace,
+    y compris dans Réglages, dont la page est neutre). -#}
+<nav id="tabbar" class="tabbar glass" data-accent="{{ tab_accent }}" aria-label="Raccourcis"{% if tab_oob %} hx-swap-oob="true"{% endif %}>
   {% for tab in tab_list %}
   {% if tab.href.is_empty() %}
   <button class="tab" type="button" data-cmd-open><span class="ico">{{ crate::assets::icon(tab.icon)|safe }}</span><span class="lb">{{ tab.label }}</span></button>

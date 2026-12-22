@@ -108,6 +108,10 @@ pub const MENUS: &[Menu] = &[
     },
 ];
 
+/// « Barre du bas » : une sous-page d'Apparence pour le téléphone, hors du menu.
+const BARRE: &str = "barre";
+const BARRE_HREF: &str = "/settings/barre";
+
 /// Le menu montré par `/settings` sur ordinateur.
 const HOME: &str = "compte";
 
@@ -178,7 +182,6 @@ struct SettingsPage {
     google_pending: i64,
     sources: Vec<SourceRow>,
     min_password: usize,
-    /// Toutes les entrées possibles de la barre du téléphone, et si elles y sont.
     /// Les raccourcis de la barre dans leur ordre, puis les autres ; l'indice est celui de `tabbar::ALL`.
     tab_choices: Vec<(&'static Tab, bool, usize)>,
     tab_max: usize,
@@ -275,6 +278,9 @@ pub async fn menu_page(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> AppResult<Response> {
+    if slug == BARRE {
+        return render(ctx, &state, BARRE, false).await;
+    }
     let menu = MENUS
         .iter()
         .find(|m| m.slug == slug)
@@ -324,7 +330,7 @@ async fn render(
     let menu_label = MENUS
         .iter()
         .find(|m| m.slug == section)
-        .map_or("", |m| m.label);
+        .map_or("Barre du bas", |m| m.label);
 
     let mut page = SettingsPage {
         section,
@@ -395,7 +401,7 @@ async fn render(
             (page.username, page.trouvable) = crate::noms::reglages(&state.db, ctx.user.id).await?;
             page.annuaire_photo = crate::annuaire::photo_montree(&state.db, ctx.user.id).await?;
         }
-        "apparence" => {
+        "apparence" | BARRE => {
             let current = tabbar::selected(ctx.user.mobile_tabs.as_deref());
             page.tab_count = current.len();
             let index = |tab: &Tab| tabbar::ALL.iter().position(|t| t == tab).unwrap_or(0);
@@ -648,25 +654,13 @@ pub async fn set_tabs(
         .keys()
         .filter_map(|name| name.strip_prefix("tab_"))
         .collect();
-    let mut keys: Vec<&str> = form
-        .get("order")
-        .map(|order| order.split(',').map(str::trim).collect::<Vec<_>>())
-        .unwrap_or_default()
-        .into_iter()
+    let order = form.get("order").map_or("", String::as_str);
+    let keys: Vec<&str> = order
+        .split(',')
+        .map(str::trim)
+        .chain(tabbar::ALL.iter().map(|tab| tab.key))
         .filter(|key| checked.contains(key))
         .collect();
-    let rest: Vec<&str> = tabbar::ALL
-        .iter()
-        .map(|tab| tab.key)
-        .filter(|key| checked.contains(key) && !keys.contains(key))
-        .collect();
-    keys.extend(rest);
-    // Les identifiants inconnus ne sont pas perdus : `encode` les ignore, et refuse un choix vide.
-    keys.extend(
-        checked
-            .iter()
-            .filter(|key| !tabbar::ALL.iter().any(|t| t.key == **key)),
-    );
     match tabbar::encode(&keys) {
         Ok(value) => {
             store_tabs(&state.db, ctx.user.id, &value).await?;
@@ -674,7 +668,12 @@ pub async fn set_tabs(
         }
         Err(message) => ctx.flash_error(message).await?,
     }
-    Ok(see_other("/settings/apparence"))
+    // Le téléphone règle la barre sur sa propre page.
+    Ok(see_other(if form.contains_key("barre") {
+        BARRE_HREF
+    } else {
+        "/settings/apparence"
+    }))
 }
 
 #[derive(Deserialize)]

@@ -25,6 +25,8 @@ struct Fragment {
     /// latérale (« Nouvelle note » suit Notes).
     tabs: Vec<&'static crate::tabbar::Tab>,
     base: String,
+    /// Couleur de l'espace actif (l'onglet allumé de la barre).
+    accent: String,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +89,7 @@ pub async fn set(
             tools,
             nav,
             base: format!("/e/{}", ctx.active.slug),
+            accent: ctx.active.color.to_string(),
         }));
     }
     let verb = if shown { "affiché" } else { "masqué" };

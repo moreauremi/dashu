@@ -44,6 +44,12 @@
 {% let ios_title = "Réglages" %}
 {% let ios_sub = "" %}
 {% include "_ios_en_tete.html" %}
+{% else if section == "barre" %}
+{% let ios_back_href = "/settings/apparence" %}
+{% let ios_back_label = "Retour à Apparence" %}
+{% let ios_title = menu_label %}
+{% let ios_sub = "" %}
+{% include "_ios_en_tete.html" %}
 {% else %}
 {#- Téléphone : en-tête de verre (« < », titre centré). Le bureau garde son .page-head. -#}
 {% let ios_back_href = "/settings" %}
@@ -279,58 +285,10 @@
     </div>
   </section>
 
-  <section class="card" id="raccourcis" aria-labelledby="s-tabs">
-    <header class="card-head"><h2 id="s-tabs">Raccourcis du téléphone</h2></header>
-    <div class="card-body">
-      <p class="hint">Sur téléphone, une barre en bas de l'écran garde {{ tab_max }} raccourcis au plus. Choisis lesquels ; l'onglet « Plus » reste toujours à droite.</p>
-      <form class="tab-picker" method="post" action="/settings/tabs" data-tab-picker data-max="{{ tab_max }}">
-        {#- Téléphone : l'aperçu de la barre, « Dans la barre » (cases cochées, ordre au glisser ou aux flèches de la
-            poignée), « Autres raccourcis », et « Messages » qui s'affiche sans se choisir. Ordinateur : les mêmes cases
-            en puces (les rangées prennent `display: contents`, l'ordre de `tabbar::ALL` revient par `order`). -#}
-        <div class="tab-prev" data-tab-prev aria-hidden="true">
-          {%- for (tab, checked, _) in tab_choices %}{% if checked %}
-          <span>{{ crate::assets::icon(tab.icon)|safe }}<b>{{ tab.label }}</b></span>
-          {%- endif %}{% endfor %}
-          <span class="is-plus">{{ crate::assets::icon("more")|safe }}<b>Plus</b></span>
-        </div>
-        <input type="hidden" name="order" value="{% for (tab, checked, _) in tab_choices %}{% if checked %}{{ tab.key }},{% endif %}{% endfor %}" data-tab-order>
-        <h3 class="tab-h" id="tab-in-t">Dans la barre · <span data-tab-count>{{ tab_count }}</span> sur {{ tab_max }}</h3>
-        <div class="tab-choices">
-          <div class="tab-in" data-tab-in role="group" aria-labelledby="tab-in-t">
-            {%- for (tab, checked, n) in tab_choices %}{% if checked %}
-            <div class="tab-row" data-key="{{ tab.key }}" data-all="{{ n }}">
-              <label class="tab-choice a{{ n }}">
-                <input type="checkbox" name="tab_{{ tab.key }}" checked>
-                {{ crate::assets::icon(tab.icon)|safe }}
-                <span>{{ tab.label }}</span>
-              </label>
-              <button class="tab-grip" type="button" aria-label="Déplacer {{ tab.label }} (flèches haut et bas)">{{ crate::assets::icon("move")|safe }}</button>
-            </div>
-            {%- endif %}{% endfor %}
-          </div>
-          <div class="tab-fixe"><span>{{ crate::assets::icon("more")|safe }}</span><span>Plus</span><small>Toujours là</small></div>
-          <h3 class="tab-h" id="tab-out-t">Autres raccourcis</h3>
-          <div class="tab-out" data-tab-out role="group" aria-labelledby="tab-out-t">
-            {%- for (tab, checked, n) in tab_choices %}{% if !checked %}
-            <div class="tab-row" data-key="{{ tab.key }}" data-all="{{ n }}">
-              <label class="tab-choice a{{ n }}">
-                <input type="checkbox" name="tab_{{ tab.key }}">
-                {{ crate::assets::icon(tab.icon)|safe }}
-                <span>{{ tab.label }}</span>
-              </label>
-              <button class="tab-grip" type="button" aria-label="Déplacer {{ tab.label }} (flèches haut et bas)">{{ crate::assets::icon("move")|safe }}</button>
-            </div>
-            {%- endif %}{% endfor %}
-          </div>
-          {#- Pas encore de messagerie : la rangée s'affiche, grisée, sans case, et le serveur n'accepte aucune valeur « messages ». -#}
-          <div class="tab-soon"><span>{{ crate::assets::icon("chat")|safe }}</span><span>Messages</span><small>bientôt</small></div>
-        </div>
-        <p class="hint tab-limit" data-tab-limit>Quatre au plus : retire-en un d'abord.</p>
-        <p class="sr-only" role="status" data-tab-say></p>
-        <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
-      </form>
-    </div>
-  </section>
+  {% endif %}
+
+  {% if section == "apparence" || section == "barre" %}
+  {% include "settings/_barre.html" %}
   {% endif %}
 
   {% if section == "espaces" %}

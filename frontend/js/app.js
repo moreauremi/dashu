@@ -183,8 +183,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   }
 
   // Réglages : quatre raccourcis au plus. Une fois le maximum atteint, les
-  // cases restantes se grisent (le serveur vérifie aussi).
-  // Réglages › Apparence › Barre du bas : les cases cochées passent dans « Dans la barre » (quatre au plus, une au
+  // cases restantes se grisent (le serveur vérifie aussi). Les cases cochées passent dans « Dans la barre » (quatre au plus, une au
   // moins), leur ordre se change au glisser ou aux flèches de la poignée, l'aperçu et le champ `order` suivent.
   function tabPicker(form) {
     if (form.dataset.ready) return;
@@ -218,7 +217,8 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       const bar = rows(inside);
       const to = bar.indexOf(row) + step;
       if (to < 0 || to >= bar.length) return false;
-      inside.insertBefore(row, step < 0 ? bar[to] : bar[to].nextSibling);
+      // C'est la voisine qui bouge : la rangée tenue, retirée du DOM, perdrait la capture du pointeur et le focus.
+      inside.insertBefore(bar[to], step < 0 ? row.nextSibling : row);
       return true;
     }
     form.addEventListener("change", (event) => {
@@ -231,6 +231,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
         outside.insertBefore(row, next ?? null);
       }
       sync();
+      box.focus({ preventScroll: true }); // changer de liste a fait perdre le focus
     });
     form.addEventListener("keydown", (event) => {
       const grip = event.target instanceof Element && event.target.closest(".tab-grip");
@@ -238,7 +239,6 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       event.preventDefault();
       const row = grip.closest(".tab-row");
       if (!move(row, event.key === "ArrowUp" ? -1 : 1)) return;
-      grip.focus();
       sync();
       say(`${row.querySelector(".tab-choice span").textContent}, position ${rows(inside).indexOf(row) + 1} sur ${rows(inside).length}`);
     });

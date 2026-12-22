@@ -290,6 +290,8 @@ struct Fragment {
     nav: Vec<&'static Tool>,
     tabs: Vec<&'static crate::tabbar::Tab>,
     base: String,
+    /// Couleur de l'espace actif (l'onglet allumé de la barre).
+    accent: String,
 }
 
 #[derive(Deserialize)]
@@ -338,6 +340,7 @@ pub async fn set(
             nav: tools.visible().collect(),
             tabs,
             base: format!("/e/{}", ctx.active.slug),
+            accent: ctx.active.color.to_string(),
         }));
     }
     let verbe = if actif { "activé" } else { "coupé" };
