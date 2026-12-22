@@ -97,7 +97,10 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
         None => DEFAULT.to_vec(),
     };
     let mut tabs: Vec<&'static Tab> = Vec::new();
-    for tab in keys.iter().filter_map(|key| ALL.iter().find(|t| t.key == *key)) {
+    for tab in keys
+        .iter()
+        .filter_map(|key| ALL.iter().find(|t| t.key == *key))
+    {
         if !tabs.contains(&tab) {
             tabs.push(tab);
         }
@@ -114,7 +117,10 @@ pub fn selected(stored: Option<&str>) -> Vec<&'static Tab> {
 /// d'erreur. Un identifiant inconnu (« messages », pas encore là) est ignoré.
 pub fn encode(keys: &[&str]) -> Result<String, String> {
     let mut chosen: Vec<&str> = Vec::new();
-    for tab in keys.iter().filter_map(|key| ALL.iter().find(|t| t.key == *key)) {
+    for tab in keys
+        .iter()
+        .filter_map(|key| ALL.iter().find(|t| t.key == *key))
+    {
         if !chosen.contains(&tab.key) {
             chosen.push(tab.key);
         }

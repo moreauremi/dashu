@@ -662,7 +662,11 @@ pub async fn set_tabs(
         .collect();
     keys.extend(rest);
     // Les identifiants inconnus ne sont pas perdus : `encode` les ignore, et refuse un choix vide.
-    keys.extend(checked.iter().filter(|key| !tabbar::ALL.iter().any(|t| t.key == **key)));
+    keys.extend(
+        checked
+            .iter()
+            .filter(|key| !tabbar::ALL.iter().any(|t| t.key == **key)),
+    );
     match tabbar::encode(&keys) {
         Ok(value) => {
             store_tabs(&state.db, ctx.user.id, &value).await?;

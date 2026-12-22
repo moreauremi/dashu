@@ -1,26 +1,34 @@
 //! Accueil du téléphone (étape 3 de la refonte iOS). Les widgets restent ceux de
 //! l'ordinateur : mêmes fragments, même ordre, même cochage avec son CSRF. Le
-//! gabarit ajoute seulement le grand titre « Accueil », et le CSS (sous 861 px,
+//! gabarit ajoute l'en-tête de verre « Accueil », et le CSS (sous 861 px,
 //! hors mode « Modifier ») fait des widgets des sections de listes groupées.
 //! Le rendu lui-même se voit dans `tests/js/accueil-ios.mjs` (un vrai navigateur).
 
 use crate::common::{ALICE, TestApp, between};
 
 #[tokio::test]
-async fn le_grand_titre_et_la_date_sont_dans_le_meme_h1() {
+async fn l_en_tete_de_verre_dit_accueil_et_la_date_reste_le_titre_du_bureau() {
     let app = TestApp::new().await;
     let mut alice = app.logged_in(ALICE).await;
 
     let page = alice.get("/").await;
-    assert_eq!(page.body.matches("<h1").count(), 1, "un seul titre de page");
-    let h1 = between(&page.body, "<h1", "</h1>").expect("titre");
-    assert!(h1.contains(r#"<span class="dash-ios-title">Accueil </span>"#));
+    // Deux titres : celui du verre (téléphone) et celui du bureau, que le CSS cache sous 861 px.
+    assert_eq!(page.body.matches("<h1").count(), 2);
+    let verre =
+        between(&page.body, r#"<header class="mnav""#, "</header>").expect("en-tête de verre");
+    assert!(verre.contains("<h1>Accueil</h1>"));
+    let h1 = between(&page.body, r#"<h1 class="cap-first">"#, "</h1>").expect("titre du bureau");
     let date = between(h1, r#"<span class="dash-date">"#, "</span>").expect("date");
-    assert!(!date.trim().is_empty(), "la date reste dans le titre");
-    // La salutation, l'heure et « Modifier » sont toujours là (le CSS en cache l'heure sur téléphone).
+    assert!(
+        !date.trim().is_empty(),
+        "la date reste dans le titre du bureau"
+    );
+    // « Modifier » / « OK » du téléphone et le « + » du bas portent les attributs que dashboard.js écoute,
+    // comme les boutons du bureau.
+    assert!(verre.contains("data-dash-edit") && verre.contains("data-dash-done"));
+    assert!(page.body.contains("dash-ios-add") && page.body.contains("data-dash-add"));
     assert!(page.body.contains("data-greeting"));
     assert!(page.body.contains("data-clock"));
-    assert!(page.body.contains("data-dash-edit"));
 }
 
 /// Les widgets du téléphone sont ceux de la grille : même ordre, mêmes routes de
@@ -99,7 +107,7 @@ fn le_css_de_l_accueil_du_telephone_ne_touche_ni_le_bureau_ni_le_mode_modifier()
         }
     }
     assert_eq!(profondeur, 0, "accolades équilibrées");
-    assert_eq!(racine, [".dash-ios-title", "@media (max-width: 860px)"]);
+    assert_eq!(racine, ["@media (max-width: 860px)"]);
     assert!(regles.len() > 20);
     for regle in &regles {
         for sel in regle.split(',').map(str::trim) {

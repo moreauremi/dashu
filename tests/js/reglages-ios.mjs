@@ -1,0 +1,185 @@
+// Plus et Réglages sur téléphone (lot 3 de la refonte v14), dans un vrai navigateur et contre le vrai dashu : « Plus »
+// (cartes, ligne « Compte » ordinaire, pas de « Journal »), Réglages (racine et sous-pages : titre centré, « < », champs
+// d'au moins 16 px, rien qui dépasse), « Barre du bas » (aperçu, 4 au plus, ordre aux flèches et au glisser, enregistré,
+// « Messages » grisé et sans case), gestion des espaces, et le bureau inchangé.
+//
+//   PLAYWRIGHT_CORE=/chemin/node_modules/playwright-core node tests/js/reglages-ios.mjs <binaire dashu> [port]
+import assert from "node:assert/strict";
+import { demarrer } from "./serveur.mjs";
+
+const [bin, port = "3988"] = process.argv.slice(2);
+const s = await demarrer({ bin, port: Number(port), staticDir: new URL("../../static", import.meta.url).pathname });
+try {
+  const calme = ".splash { display: none !important; }";
+  const erreurs = [];
+  const contexte = (largeur) =>
+    s.nav.newContext({ viewport: { width: largeur, height: 844 }, storageState: s.etat, bypassCSP: true, hasTouch: largeur < 600, isMobile: largeur < 600 });
+  const ouvrir = async (ctx, chemin) => {
+    const p = await ctx.newPage();
+    p.on("pageerror", (e) => erreurs.push(String(e)));
+    await p.goto(`${s.base}${chemin}`);
+    await p.addStyleTag({ content: calme });
+    return p;
+  };
+  const visible = (p, sel) => p.locator(sel).first().isVisible();
+  const titre = async (p) => (await p.locator(".mnav-t h1").innerText()).trim();
+  // Sur un téléphone, une page trop large agrandit la fenêtre d'affichage (innerWidth suit) : on compare à 390.
+  const tient = async (p, quoi) => {
+    const [iw, sw] = await p.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
+    assert.ok(iw <= 390 && sw <= 390, `${quoi} : rien ne dépasse (${iw}, ${sw})`);
+  };
+
+  const tel = await contexte(390);
+
+  // ---- Plus : cartes et lignes, « Compte » ordinaire (nom · adresse, pas d'avatar), pas de « Journal »
+  let p = await ouvrir(tel, "/plus");
+  assert.equal(await titre(p), "Plus");
+  assert.equal(await visible(p, ".mnav [data-retour]"), false, "pas de « < » sur un onglet");
+  const corps = await p.locator("main").innerText();
+  assert.doesNotMatch(corps, /Journal/);
+  assert.match(corps, /Compte/);
+  assert.equal(await p.locator(".ios-row .avatar, .ios-account").count(), 0, "la ligne Compte est une ligne ordinaire");
+  assert.ok((await p.locator(".ios-row").first().boundingBox()).height >= 44, "lignes de 44 pt au moins");
+  assert.equal(await visible(p, ".page-head"), false, "l'en-tête du bureau est caché");
+  await tient(p, "Plus");
+  // La capsule de recherche ouvre la barre de commandes (feuille haute, « Annuler » pour la fermer).
+  await p.tap(".plus-search");
+  await p.waitForSelector("#cmdbar[open]");
+  assert.equal(await p.locator("#cmdbar .cmd-field kbd").evaluate((e) => getComputedStyle(e, "::before").content), '"Annuler"');
+  await p.tap("#cmdbar .cmd-field kbd");
+  await p.waitForFunction(() => !document.querySelector("#cmdbar[open]"));
+  await p.close();
+
+  // ---- Réglages : racine, puis chaque sous-page
+  p = await ouvrir(tel, "/settings");
+  assert.equal(await titre(p), "Réglages");
+  assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/plus");
+  await tient(p, "Réglages");
+  await p.close();
+  const pages = {
+    compte: "Compte", apparence: "Apparence", espaces: "Espaces", modules: "Modules", agenda: "Agenda",
+    notifications: "Notifications", connexions: "Connexions", donnees: "Données",
+  };
+  for (const [chemin, attendu] of Object.entries(pages)) {
+    p = await ouvrir(tel, `/settings/${chemin}`);
+    const t = await titre(p);
+    assert.ok(t.length > 0, `${chemin} : un titre`);
+    assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings", `${chemin} : « < » vers Réglages`);
+    await tient(p, chemin);
+    // Les champs : 16 px au moins (sinon Safari zoome à la saisie).
+    const petits = await p.locator("main input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), main select, main textarea")
+      .evaluateAll((l) => l.filter((e) => e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.name || e.id));
+    assert.deepEqual(petits, [], `${chemin} : champs à 16 px au moins`);
+    assert.equal(await visible(p, ".page-head h1, .settings > h1"), false, `${chemin} : le titre du bureau est caché`);
+    void attendu;
+    await p.close();
+  }
+
+  // ---- Barre du bas
+  p = await ouvrir(tel, "/settings/apparence");
+  const picker = "[data-tab-picker]";
+  const dans = () => p.locator(`${picker} [data-tab-in] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
+  const hors = () => p.locator(`${picker} [data-tab-out] .tab-row`).evaluateAll((l) => l.map((e) => e.dataset.key));
+  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "search"]);
+  assert.equal(await p.locator(`${picker} [data-tab-prev] span`).count(), 5, "l'aperçu : 4 raccourcis et « Plus »");
+  assert.match(await p.locator(`${picker} [data-tab-prev] .is-plus`).innerText(), /Plus/);
+  assert.match(await p.locator(`${picker} .tab-fixe`).innerText(), /Plus[\s\S]*Toujours là/, "« Plus » est toujours là");
+  assert.match(await p.locator(`${picker} .tab-h`).first().innerText(), /4 sur 4/);
+  // « Messages » : grisé, « bientôt », sans case ni valeur.
+  const soon = p.locator(`${picker} .tab-soon`);
+  assert.match(await soon.innerText(), /Messages[\s\S]*bientôt/);
+  assert.equal(await soon.locator("input").count(), 0, "pas de case pour « Messages »");
+  assert.equal(await p.locator(`${picker} [name="tab_messages"]`).count(), 0);
+  const couleur = (sel) => p.locator(sel).first().evaluate((e) => getComputedStyle(e).color);
+  assert.notEqual(await couleur(`${picker} .tab-soon span:nth-child(2)`), await couleur(`${picker} [data-key="notes"] .tab-choice span`), "grisé : une autre couleur que les raccourcis");
+  // Quatre au plus : les cases des autres sont désactivées et le message est visible.
+  assert.equal(await p.locator(`${picker} [data-tab-out] input:not(:disabled)`).count(), 0, "les autres cases sont désactivées à 4");
+  assert.ok(await visible(p, `${picker} [data-tab-limit]`), "« Quatre au plus »");
+  // En retirer un libère les autres ; l'aperçu et le compteur suivent.
+  await p.tap(`${picker} [data-key="search"] .tab-choice`);
+  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar"]);
+  assert.ok((await hors()).includes("search"));
+  assert.equal(await p.locator(`${picker} [data-tab-prev] span`).count(), 4);
+  assert.match(await p.locator(`${picker} .tab-h`).first().innerText(), /3 sur 4/);
+  assert.equal(await visible(p, `${picker} [data-tab-limit]`), false);
+  // En ajouter un (« Réglages ») : il arrive en bas de la barre.
+  await p.tap(`${picker} [data-key="settings"] .tab-choice`);
+  assert.deepEqual(await dans(), ["dashboard", "notes", "calendar", "settings"]);
+
+  // Les flèches de la poignée : « Réglages » monte de deux crans ; une phrase l'annonce.
+  const grip = p.locator(`${picker} [data-key="settings"] .tab-grip`);
+  assert.ok((await grip.boundingBox()).width >= 44, "poignée de 44 pt au moins");
+  await grip.focus();
+  await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("ArrowUp");
+  assert.deepEqual(await dans(), ["dashboard", "settings", "notes", "calendar"]);
+  assert.match(await p.locator(`${picker} [data-tab-say]`).innerText(), /Réglages, position 2 sur 4/);
+  assert.equal(await p.evaluate(() => document.activeElement?.classList.contains("tab-grip")), true, "le focus reste sur la poignée");
+  await p.keyboard.press("ArrowUp");
+  await p.keyboard.press("ArrowUp");
+  assert.deepEqual(await dans(), ["settings", "dashboard", "notes", "calendar"], "pas plus haut que le premier");
+
+  // Le glisser : « Agenda » (dernier) est tiré au-dessus de « Notes », avec le pointeur.
+  const g = await p.locator(`${picker} [data-key="calendar"] .tab-grip`).boundingBox();
+  const cible = await p.locator(`${picker} [data-key="notes"]`).boundingBox();
+  await p.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(g.x + g.width / 2, cible.y + 4, { steps: 8 });
+  await p.mouse.up();
+  assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "notes"]);
+  assert.equal(await p.locator(`${picker} [data-tab-order]`).inputValue(), "settings,dashboard,calendar,notes");
+  // Un glisser interrompu (pointercancel) ne laisse rien de coincé.
+  assert.equal(await p.locator(`${picker} .is-drag`).count(), 0);
+
+  // Enregistrer : l'ordre est celui de la barre du bas, et la page le relit.
+  await p.tap(`${picker} button[type=submit]`);
+  await p.waitForSelector("text=Raccourcis enregistrés"); // la page rechargée, pas l'ancienne (même adresse)
+  assert.deepEqual(await dans(), ["settings", "dashboard", "calendar", "notes"], "ordre relu après l'enregistrement");
+  const barre = await p.locator("nav.tabbar .tab .lb").evaluateAll((l) => l.map((e) => e.textContent));
+  assert.deepEqual(barre.slice(0, 4).map((t) => t.trim()), ["Réglages", "Accueil", "Agenda", "Notes"], "la vraie barre suit");
+  assert.equal(await p.locator("nav.tabbar .tab .lb").last().textContent(), "Plus", "« Plus » reste à droite");
+  await p.close();
+
+  // ---- Gestion des espaces : membres et suppression, avec en-tête de verre et retour
+  p = await ouvrir(tel, "/settings/espaces");
+  const membres = p.locator('a[href$="/members"]').first();
+  if (await membres.count()) {
+    const href = await membres.getAttribute("href");
+    await p.goto(`${s.base}${href}`);
+    assert.equal(await titre(p), "Membres");
+    assert.equal(await p.locator(".mnav [data-retour]").getAttribute("href"), "/settings/espaces");
+    await tient(p, "membres");
+    await p.goto(`${s.base}${href.replace(/members$/, "delete")}`);
+    assert.equal(await titre(p), "Supprimer l'espace");
+    await tient(p, "suppression d'un espace");
+  }
+  await p.goto(`${s.base}/settings/donnees/supprimer`);
+  assert.equal(await titre(p), "Supprimer le compte");
+  await tient(p, "suppression du compte");
+  await p.close();
+  await tel.close();
+
+  // ---- Bureau : les raccourcis restent des puces dans l'ordre de la liste, sans poignée ni aperçu ; Plus est une page simple
+  const bureau = await contexte(1280);
+  p = await ouvrir(bureau, "/settings/apparence");
+  assert.equal(await visible(p, ".mnav"), false);
+  assert.equal(await visible(p, "[data-tab-prev]"), false, "pas d'aperçu sur le bureau");
+  assert.equal(await visible(p, ".tab-grip"), false, "pas de poignée sur le bureau");
+  assert.equal(await visible(p, ".tab-soon"), false, "pas de « Messages » sur le bureau");
+  const puces = await p.locator(".tab-choice").evaluateAll((l) => l.map((e) => [Math.round(e.getBoundingClientRect().left), Math.round(e.getBoundingClientRect().top), e.textContent.trim()]));
+  const lignes = new Set(puces.map((x) => x[1])).size;
+  assert.ok(lignes <= 3, `des puces sur quelques lignes, pas une colonne : ${lignes}`);
+  // Dans l'ordre de `tabbar::ALL` quel que soit l'ordre enregistré (sur le bureau, les rangées sont `display: contents`).
+  const ordre = puces.slice().sort((a, b) => a[1] - b[1] || a[0] - b[0]).map((x) => x[2]);
+  assert.deepEqual(ordre, ["Accueil", "Tâches", "Notes", "Fichiers", "Agenda", "Nouvelle note", "Commandes", "Réglages"]);
+  await p.close();
+  p = await ouvrir(bureau, "/plus");
+  assert.equal(await visible(p, ".mnav"), false);
+  assert.equal(await visible(p, ".plus-search"), false, "pas de capsule de recherche sur le bureau");
+  await p.close();
+
+  assert.deepEqual(erreurs, [], "aucune erreur de page");
+  console.log("reglages-ios : tout est bon");
+} finally {
+  await s.arreter();
+}

@@ -8612,53 +8612,12 @@ ol.setup-hint {
   color: var(--danger);
 }
 
-.ios-account {
-  min-height: 72px;
-}
-
-.ios-account .avatar {
-  width: 48px;
-  height: 48px;
-  font-size: 17px;
-}
-
 .ios-out {
   margin-top: 35px;
 }
 
 .ios-row:focus-visible {
   outline-offset: -2px;
-}
-
-/* En-tête d'une page empilée qui n'a pas encore le verre (lots suivants) : « < Retour », puis le grand titre. */
-.ios-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 44px;
-  height: 44px;
-  margin: 0 0 0 -8px;
-  padding: 0 8px 0 2px;
-  border-radius: var(--radius);
-  color: var(--accent);
-  font: 400 17px/22px var(--font-sys);
-  text-decoration: none;
-}
-
-.ios-back .i {
-  width: 24px;
-  height: 24px;
-}
-
-.ios-back:active {
-  background: var(--press);
-}
-
-.ios-title {
-  margin: 0;
-  padding: 2px 0 10px;
-  font: 700 32px/38px var(--font-sys);
-  letter-spacing: 0;
 }
 
 /* Feuille d'actions : monte du bas de l'écran, sur un voile. <dialog> modal :
@@ -12700,10 +12659,15 @@ html {
     font: var(--f-sub);
   }
 
+  /* Grisé par la couleur (texte secondaire, icône estompée) et non par l'opacité, qui ferait passer le texte sous 4,5:1. */
   .tab-soon {
     margin-top: 24px;
     border-radius: 25px;
-    opacity: 0.5;
+    color: var(--text-2);
+  }
+
+  .tab-soon .i {
+    opacity: 0.55;
   }
 
   .tab-soon small {
@@ -13046,6 +13010,74 @@ html {
     font: var(--f-sub);
   }
 
+  /* Le catalogue : une feuille qui monte du bas, une ligne par widget, ses tailles en capsules. */
+  .dash-catalog {
+    box-sizing: border-box;
+    inset: auto 0 0;
+    width: calc(100vw / var(--zoom, 1));
+    max-width: none;
+    max-height: calc(86dvh / var(--zoom, 1));
+    margin: 0;
+    border: 0;
+    border-radius: 30px 30px 0 0;
+    background: var(--bg);
+    font: var(--f-body);
+  }
+
+  .dash-catalog .card-head {
+    align-items: center;
+    min-height: 60px;
+    padding: 0 8px 0 24px;
+    border-bottom: 0;
+  }
+
+  .dash-catalog .card-head h2 {
+    font: 700 20px/26px var(--font-sys);
+  }
+
+  .dash-catalog .card-head .icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--group);
+  }
+
+  ul.dash-options {
+    margin: 0 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    padding: 0;
+    overflow: hidden;
+    border-radius: 25px;
+    background: var(--group);
+  }
+
+  .dash-option {
+    min-height: 64px;
+    padding: 6px 14px;
+  }
+
+  .dash-option + .dash-option {
+    border-top: 0.7px solid var(--sep);
+  }
+
+  .dash-option-name strong {
+    font: 400 17px/22px var(--font-sys);
+  }
+
+  .dash-option-name .muted,
+  .dash-option-used {
+    font: var(--f-sub);
+  }
+
+  .dash-sizes .btn {
+    min-width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 22px;
+    background: color-mix(in oklab, var(--accent) 14%, transparent);
+    color: var(--accent);
+    font: 600 15px/20px var(--font-sys);
+  }
+
   /* La barre de commandes : une feuille haute, en police du système (la saisie et sa suite grisée gardent la même). */
   .cmdbar {
     width: calc((100vw - 20px) / var(--zoom, 1));
@@ -13295,6 +13327,11 @@ html {
 
   .board-card-meta .board-high {
     color: var(--text);
+  }
+
+  .board-card-meta .space-of {
+    font: var(--f-foot);
+    letter-spacing: 0;
   }
 
   .board-card-meta .space-of .dot {

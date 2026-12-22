@@ -29,7 +29,7 @@ assert.equal(genreNav(el([".minibar", "a[href]"]), "/notes", "/tasks"), "tab");
 assert.equal(genreNav(lien, "/e/perso/notes", "/notes/12?depuis=%2Fnotes"), "empile");
 assert.equal(genreNav(el(["form"]), "/e/perso/notes", "/notes/12"), "empile", "une note neuve");
 assert.equal(genreNav(el(["a[data-retour]", "a[href]"]), "/files/3", "/notes"), "retour");
-assert.equal(genreNav(el(["a.ios-back", "a[href]"]), "/settings/apparence", "/settings"), "retour");
+assert.equal(genreNav(el(["a[data-retour]", "a[href]"]), "/settings/apparence", "/settings"), "retour");
 assert.equal(genreNav(el(["form"]), "/notes/12", "/e/perso/notes"), "retour", "une note supprimée ramène à la liste");
 assert.equal(genreNav(lien, "/e/perso/notes", "/notes?seul=1"), "", "un filtre ne glisse pas");
 assert.equal(genreNav(el(["form"]), "/tasks", "/e/ecole/tasks"), "", "un formulaire de la même page ne glisse pas");

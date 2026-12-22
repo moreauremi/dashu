@@ -50,7 +50,7 @@ async fn choix_enregistre_sur_le_compte() {
         .await;
     assert_eq!(saved.status, StatusCode::SEE_OTHER);
     let page = alice.follow(saved).await;
-    // Toujours dans le même ordre, quel que soit l'ordre des cases.
+    // Sans champ `order`, l'ordre de la liste des raccourcis (comme avant).
     assert_eq!(tabbar(&page.body), ["Agenda", "Nouvelle note", "Réglages"]);
     assert!(page.body.contains("Raccourcis enregistrés"));
     // Les cases cochées reflètent le choix.
@@ -63,6 +63,69 @@ async fn choix_enregistre_sur_le_compte() {
         tabbar(&bob.get("/").await.body),
         ["Accueil", "Notes", "Agenda", "Commandes"]
     );
+}
+
+/// Lot 3 : l'ordre choisi (glisser ou flèches) est celui de la barre, et la page des réglages le relit.
+#[tokio::test]
+async fn l_ordre_choisi_est_enregistre_puis_relu() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let saved = alice
+        .post(
+            "/settings/tabs",
+            &[
+                ("tab_settings", "on"),
+                ("tab_calendar", "on"),
+                ("tab_notes", "on"),
+                ("order", "settings,notes,calendar"),
+            ],
+        )
+        .await;
+    let page = alice.follow(saved).await;
+    assert_eq!(tabbar(&page.body), ["Réglages", "Notes", "Agenda"]);
+    // La page des réglages liste « Dans la barre » dans cet ordre, puis « Plus · Toujours là ».
+    let dans = between(&page.body, "data-tab-in", "data-tab-out").expect("liste de la barre");
+    let (r, n, a) = (
+        dans.find(r#"name="tab_settings""#).expect("réglages"),
+        dans.find(r#"name="tab_notes""#).expect("notes"),
+        dans.find(r#"name="tab_calendar""#).expect("agenda"),
+    );
+    assert!(r < n && n < a, "ordre enregistré : {r} {n} {a}");
+    assert!(page.body.contains("Dans la barre · 3 sur 4"));
+}
+
+/// « Messages » est affiché grisé (« bientôt ») mais le serveur n'en accepte aucune valeur.
+#[tokio::test]
+async fn messages_est_seulement_affiche() {
+    let app = TestApp::new().await;
+    let mut alice = app.logged_in(ALICE).await;
+
+    let page = alice.get("/settings/apparence").await;
+    assert!(page.body.contains("bientôt"));
+    assert!(!page.body.contains(r#"name="tab_messages""#), "pas de case");
+
+    // Une valeur forgée est ignorée : « Notes » seule est enregistrée.
+    let saved = alice
+        .post(
+            "/settings/tabs",
+            &[
+                ("tab_notes", "on"),
+                ("tab_messages", "on"),
+                ("order", "messages,notes"),
+            ],
+        )
+        .await;
+    let page = alice.follow(saved).await;
+    assert_eq!(tabbar(&page.body), ["Notes"]);
+
+    // Seul, il ne vaut pas un choix : refusé comme un choix vide.
+    let refused = alice
+        .post("/settings/tabs", &[("tab_messages", "on")])
+        .await;
+    let page = alice.follow(refused).await;
+    assert!(page.body.contains("Choisis au moins un raccourci."));
+    assert_eq!(tabbar(&page.body), ["Notes"]);
 }
 
 #[tokio::test]

@@ -44,14 +44,18 @@ try {
   await p.addStyleTag({ content: calme });
   await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
 
-  assert.equal((await p.locator(".ios-title, .dash-ios-title").first().innerText()).trim(), "Accueil");
+  assert.equal((await p.locator(".mnav-t h1").innerText()).trim(), "Accueil");
+  assert.match(await p.locator(".mnav-t span").innerText(), /\d/, "la date est sous le titre");
   assert.equal(await visible(p, "[data-clock]"), false, "l'heure est dans la barre d'état de l'iPhone");
   // Le `.page-head` des Notes (cachée sous 861 px) ne doit pas cacher celui de l'Accueil (ni celui des autres pages) :
   // « Modifier » et le titre en dépendent.
-  assert.ok(await visible(p, ".dash-head h1"), "le titre de l'Accueil est visible");
+  assert.equal(await visible(p, ".dash-head h1"), false, "le titre du bureau est caché : l'en-tête de verre le remplace");
+  assert.ok(await visible(p, ".mnav-t h1"), "le titre de l'Accueil est visible");
   assert.ok(await visible(p, "[data-dash-edit]"), "« Modifier » est visible");
+  assert.equal(await visible(p, "[data-dash-done]"), false, "« OK » ne l'est pas hors du mode");
+  assert.equal(await visible(p, ".dash-ios-add"), false, "le « + » n'est que dans le mode");
   await p.goto(`${s.base}/e/perso/files`);
-  assert.ok(await visible(p, ".page-head h1"), "le titre d'une autre page est visible");
+  assert.ok(await visible(p, ".mnav-t h1"), "le titre d'une autre page est visible");
   await p.goto(`${s.base}/e/perso/`);
   await p.addStyleTag({ content: calme });
   await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
@@ -84,18 +88,57 @@ try {
   const faite = (await s.api("GET", "/tasks?status=done")).find((x) => x.id === aCocher.id);
   assert.ok(faite, "la tâche est cochée côté serveur");
 
-  // ---- « Modifier » : la grille d'avant (outils de disposition), « Terminé » rend les sections.
+  // ---- « Modifier » : « − », poignée, « OK » ; « + » ouvre le catalogue (une feuille) ; l'ordre se règle et s'enregistre.
   await p.tap("[data-dash-edit]");
   await p.waitForSelector(".dash.editing");
   await p.waitForFunction(() => !document.querySelector(".dw .skeleton"));
-  assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "grid");
-  assert.ok(await visible(p, ".dw-tools"));
-  assert.ok(await visible(p, "[data-dash-done]"));
+  assert.equal(await visible(p, "[data-dash-edit]"), false, "« Modifier » laisse la place à « OK »");
+  assert.ok(await visible(p, "[data-dash-done]"), "« OK »");
+  assert.ok(await visible(p, ".dash-ios-add"), "le « + »");
+  const carte = p.locator(".dw").first();
+  const moins = carte.locator('[data-dw="remove"]');
+  const m = await moins.boundingBox();
+  assert.ok(Math.abs(m.width - 28) < 1 && Math.abs(m.height - 28) < 1, `« − » rond de 28 pt : ${m.width}×${m.height}`);
+  // Sa zone tactile fait 44 pt (le ::after déborde de 8 pt) : un toucher à 7 pt du bord le rejoint.
+  assert.equal(await p.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-dw="remove"]') !== null, [m.x - 7, m.y + 14]), true, "zone tactile de 44 pt");
+  const poignee = await carte.locator('[data-dw="move"]').boundingBox();
+  assert.ok(poignee.width >= 44 && poignee.height >= 44, `poignée de 44 pt : ${poignee.width}×${poignee.height}`);
+  assert.equal(await visible(p, ".dw-size"), false, "les tailles ne sont pas sur le téléphone");
+  // Contraste : le corps d'un widget n'est plus à 0,6 d'opacité (2,6:1) ; le titre est en pleine couleur.
+  assert.equal(await p.locator(".dw .widget-body").first().evaluate((e) => getComputedStyle(e).opacity), "1");
+  assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "block");
+  const avant = await titres(p);
+  // La poignée au clavier : ↓ descend le premier widget d'un cran, et l'ordre part au serveur.
+  await carte.locator('[data-dw="move"]').focus();
+  await p.keyboard.press("ArrowDown");
+  const apres = await titres(p);
+  assert.deepEqual(apres, [avant[1], avant[0], avant[2]], "le widget a descendu d'un cran");
+  await p.waitForTimeout(600);
+  // « + » : la feuille du catalogue ; un widget déjà là n'y propose plus ses tailles.
+  await p.tap(".dash-ios-add button");
+  await p.waitForSelector(".dash-catalog[open]");
+  const feuille = await p.locator(".dash-catalog").boundingBox();
+  assert.ok(feuille.x === 0 && feuille.width === 390 && Math.round(feuille.y + feuille.height) === 844, `feuille collée en bas : ${JSON.stringify(feuille)}`);
+  const pris = await p.locator(".dash-option:not(.is-used)").count();
+  assert.ok(pris > 0, "il reste un widget à ajouter");
+  const bouton = p.locator(".dash-option:not(.is-used) [data-dash-pick]").first();
+  assert.ok((await bouton.boundingBox()).height >= 44, "tailles de 44 pt");
+  const choisi = await bouton.getAttribute("data-kind");
+  await bouton.tap();
+  await p.waitForFunction((k) => document.querySelector(`.dw[data-kind="${k}"]`), choisi);
+  assert.equal(await p.locator(".dash-catalog[open]").count(), 0, "la feuille se ferme");
+  // « − » retire un widget (le serveur garde la disposition réduite).
+  const avantRetrait = await p.locator(".dw").count();
+  await p.locator('.dw[data-kind="' + choisi + '"] [data-dw="remove"]').tap();
+  await p.waitForFunction((n) => document.querySelectorAll(".dw").length === n - 1, avantRetrait);
   await p.tap("[data-dash-done]");
   await p.waitForFunction(() => !document.querySelector(".dash.editing"));
   await p.waitForFunction(() => !document.querySelector(".dw .skeleton"));
   assert.equal(await p.locator(".bento").evaluate((e) => getComputedStyle(e).display), "block");
-  assert.deepEqual(await titres(p), ["Notes", "Tâches du jour", "Prochain événement"]);
+  assert.deepEqual(await titres(p), apres, "l'ordre choisi est gardé, le widget ajouté puis retiré a disparu");
+  await p.reload();
+  await p.waitForFunction(() => !document.querySelector(".dw .skeleton"), null, { timeout: 10000 });
+  assert.deepEqual(await titres(p), apres, "enregistré côté serveur");
   await tel.close();
 
   // ---- Bureau : la grille, l'heure et la date en titre, rien de neuf.

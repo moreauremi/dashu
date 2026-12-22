@@ -214,6 +214,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
     }
     // Une rangée de plus d'un cran : vers le haut (-1) ou le bas (+1) de « Dans la barre ».
     function move(row, step) {
+      if (!inside.contains(row)) return false; // une rangée hors de la barre ne se range pas
       const bar = rows(inside);
       const to = bar.indexOf(row) + step;
       if (to < 0 || to >= bar.length) return false;
@@ -246,6 +247,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
       if (!grip || (event.pointerType === "mouse" && event.button !== 0)) return;
       event.preventDefault();
       const row = grip.closest(".tab-row");
+      if (!inside.contains(row)) return;
       grip.setPointerCapture(event.pointerId);
       row.classList.add("is-drag");
       const over = (moveEvent) => {
@@ -1446,7 +1448,7 @@ import { initVerre, PHONE, retourGlisse, sansEspace } from "./verre.js";
   document.addEventListener(
     "click",
     (event) => {
-      const link = event.target instanceof Element && event.target.closest("a.ios-back, a[data-retour]");
+      const link = event.target instanceof Element && event.target.closest("a[data-retour]");
       if (!link || event.defaultPrevented || event.button !== 0 || quittee === null) return;
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (!matchMedia("(max-width: 860px)").matches) return;

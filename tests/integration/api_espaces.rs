@@ -646,7 +646,8 @@ async fn reglages_du_compte() {
     assert_eq!(changed["theme"], "dark");
     assert_eq!(changed["ui_size"], "large");
     assert_eq!(changed["sidebar_floating"], true);
-    assert_eq!(changed["mobile_tabs"], json!(["dashboard", "notes"]));
+    // L'ordre envoyé est celui de la barre (lot 3 : réordonnable).
+    assert_eq!(changed["mobile_tabs"], json!(["notes", "dashboard"]));
     assert_eq!(changed["moment_space"], "ecole");
 
     // Le site lit les mêmes réglages.
@@ -676,6 +677,8 @@ async fn reglages_du_compte() {
         json!({ "first_name": "x".repeat(41) }),
         json!({ "first_name": "Zoé", "mobile_tabs": [] }),
         json!({ "first_name": "Zoé", "mobile_tabs": ["licorne"] }),
+        // « Messages » n'est qu'affiché (« bientôt ») : le serveur n'en accepte pas la valeur.
+        json!({ "first_name": "Zoé", "mobile_tabs": ["messages"] }),
         json!({ "first_name": "Zoé", "mobile_tabs": ["dashboard", "notes", "files", "calendar", "search"] }),
         json!({ "first_name": "Zoé", "moment_space": "nulle-part" }),
         // Ce qui protège le compte n'existe pas ici.

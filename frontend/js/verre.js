@@ -59,7 +59,7 @@ export const sansEspace = (chemin) => chemin.replace(/^\/e\/[a-z0-9-]+(?=\/|$)/,
 export function genreNav(el, de, vers) {
   if (!el?.closest) return "";
   if (el.closest(".tabbar, .minibar")) return "tab";
-  if (el.closest("a[data-retour], a.ios-back")) return "retour";
+  if (el.closest("a[data-retour]")) return "retour";
   if (el.closest("form[action='/space']")) return "";
   if (el.closest("a.ios-row")) return "empile"; // un dossier : même chemin, autre « ?dossier= »
   if (!el.closest("a[href], form")) return "";
