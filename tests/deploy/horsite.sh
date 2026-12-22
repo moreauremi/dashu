@@ -39,8 +39,8 @@ preparer() {
   sed -e "s#^export PATH=.*#export PATH=\"$W/bin:$PATH\"#" -e "s#^ETAT=.*#ETAT=$W/etat#" -e "s#^CONF=.*#CONF=$W/conf#" \
     -e "s#^S3=.*#S3=$W/s3#" -e "s#^PROC=.*#PROC=$W/proc#" -e "s#^PVE_LXC=.*#PVE_LXC=$W/pve#" \
     -e "s#^TERMINAL=.*#TERMINAL=$W/terminal#" -e "s#^maintenant() .*#maintenant() { cat $W/maintenant; }#" \
-    "$HOTE/dashu-horsite" >"$W/dashu-horsite"
-  [ "$(diff "$HOTE/dashu-horsite" "$W/dashu-horsite" | grep -c '^>')" = 8 ] || fail "la copie testée n'a pas pris ses 8 constantes"
+    -e "s#^UID_MIN=[0-9]*#UID_MIN=$(id -u)#" "$HOTE/dashu-horsite" >"$W/dashu-horsite"
+  [ "$(diff "$HOTE/dashu-horsite" "$W/dashu-horsite" | grep -c '^>')" = 9 ] || fail "la copie testée n'a pas pris ses 9 constantes"
   printf '#!/bin/sh\necho 0\n' >"$W/bin/id"
   printf '#!/bin/sh\necho 4242\n' >"$W/bin/lxc-info"
   cat >"$W/bin/systemctl" <<FIN
@@ -59,6 +59,7 @@ fi
 [ "\$1 \$2 \$3" = "exec 101 --" ] || exit 2
 shift 3
 a=()
+[ ! -e "$W/flux" ] || [ "\$*" != "cat \$(cat "$W/flux")" ] || exec yes
 for x in "\$@"; do case "\$x" in /*) x="$W/ct\$x" ;; esac; a+=("\$x"); done
 exec "\${a[@]}"
 FIN
@@ -100,6 +101,7 @@ courriels() { wc -l <"$W/courriels" | tr -d ' '; }
 nuit() {
   local h="${1}_033000" db f contenu cle s
   db="$W/ct/var/backups/dashu/dashu-$h.db"
+  rm -rf "$db" "$W/ct/var/backups/dashu-fichiers/fichiers-$h"
   sqlite3 "$db" "CREATE TABLE users (id INTEGER PRIMARY KEY);
     CREATE TABLE files (storage_key TEXT, size INTEGER, sha256 TEXT);
     INSERT INTO users VALUES (1), (2);"
@@ -131,7 +133,7 @@ ok "shellcheck sans exclusion, chaque minuterie a son service"
 
 etape "Réglage"
 preparer
-nuit 2026-12-01 abcd1=cours cdef2=tp
+nuit 2025-12-01 abcd1=cours cdef2=tp
 refuse "pas encore réglé" passe
 refuse "pas encore réglé" surveiller
 S="$(regler)" || fail "configurer : $S"
@@ -163,7 +165,7 @@ regler >/dev/null
 
 etape "Passage"
 S="$(horsite passe)" || fail "passe : $S"
-contient "$S" "Envoi hors site fait : 2026-12-01_033000" "passe"
+contient "$S" "Envoi hors site fait : 2025-12-01_033000" "passe"
 [ ! -e "$W/execute" ] || fail "dashu.env a été exécuté"
 [ ! -e "$W/etat/base" ] || fail "la base en clair est restée sur l'hôte"
 [ "$(depot snapshots --json | jq 'length')" = 2 ] || fail "deux instantanés attendus"
@@ -172,7 +174,7 @@ if depot dump --tag base latest / | grep -qa "$CLE"; then fail "la clé des note
 ok "base et fichiers envoyés, chiffrés, sans la clé des notes"
 
 avant="$(find "$W/s3" -type f | wc -l)"
-nuit 2026-12-02 abcd1=cours cdef2=tp eeee3=nouveau
+nuit 2025-12-02 abcd1=cours cdef2=tp eeee3=nouveau
 horsite passe >/dev/null || fail "deuxième nuit"
 S="$(depot restore --tag fichiers --target "$W/verif" latest && ls "$W/verif")"
 contient "$S" ee "le nouveau fichier"
@@ -188,38 +190,72 @@ exec 8>&-
 ok "le second s'arrête"
 
 etape "Refus"
-echo "x" >>"$W/ct/var/backups/dashu/dashu-2026-12-02_033000.db"
-touch -d "2026-12-02 03:30:00 UTC" "$W/ct/var/backups/dashu/dashu-2026-12-02_033000.db"
-sed -i 's/SQLite format 3/SQLite abimee!!/' "$W/ct/var/backups/dashu/dashu-2026-12-02_033000.db"
-touch -d "2026-12-02 03:30:00 UTC" "$W/ct/var/backups/dashu/dashu-2026-12-02_033000.db"
+echo "x" >>"$W/ct/var/backups/dashu/dashu-2025-12-02_033000.db"
+touch -d "2025-12-02 03:30:00 UTC" "$W/ct/var/backups/dashu/dashu-2025-12-02_033000.db"
+sed -i 's/SQLite format 3/SQLite abimee!!/' "$W/ct/var/backups/dashu/dashu-2025-12-02_033000.db"
+touch -d "2025-12-02 03:30:00 UTC" "$W/ct/var/backups/dashu/dashu-2025-12-02_033000.db"
 refuse "la base copiée n'est pas saine" passe
-nuit 2026-12-03 abcd1=cours
-rm -r "$W/ct/var/backups/dashu-fichiers/fichiers-2026-12-03_033000"
+nuit 2025-12-03 abcd1=cours
+rm -r "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-03_033000"
 refuse "pas d'instantané des fichiers" passe
-ln -s /etc "$W/ct/var/backups/dashu-fichiers/fichiers-2026-12-03_033000"
+ln -s /etc "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-03_033000"
 refuse "lien symbolique" passe
-date -d "2026-12-05 05:00:00 UTC" +%s >"$W/maintenant"
+date -d "2025-12-05 05:00:00 UTC" +%s >"$W/maintenant"
+refuse "plus de 36 heures" passe
+# Le mtime ne compte pas : seul le nom date une copie.
+touch -d "2025-12-05 03:30:00 UTC" "$W/ct/var/backups/dashu/"*
 refuse "plus de 36 heures" passe
 touch "$W/sans-conteneur"
 refuse "introuvable" passe
 rm "$W/sans-conteneur"
 ok "base abîmée, fichiers absents, lien symbolique, sauvegarde locale vieille, conteneur absent"
-nuit 2026-12-06 abcd1=cours
+nuit 2025-12-06 abcd1=cours
 printf '%s' "${CLE//0/2}" >"$W/ct/var/lib/dashu/cle-notes"
 refuse "la clé des notes en service n'est pas celle confirmée" passe
-[ "$(cut -d' ' -f2 "$W/etat/envoye")" = 2026-12-06_033000 ] || fail "l'envoi devait quand même partir"
+[ "$(cut -d' ' -f2 "$W/etat/envoye")" = 2025-12-06_033000 ] || fail "l'envoi devait quand même partir"
 printf '%s\n' "${CLE//0/2}" >"$W/terminal"
 horsite cle >/dev/null || fail "confirmer la nouvelle clé"
 horsite passe >/dev/null || fail "après la nouvelle clé"
 ok "clé des notes changée : l'envoi part, et l'échec le dit"
 
+etape "Conteneur compromis"
+nuit 2025-12-06 abcd1=cours
+avec() { # avec <constante> <valeur> <texte attendu> <arguments…>
+  cp "$W/dashu-horsite" "$W/original"
+  sed -i "s/^$1=[0-9]*/$1=$2/" "$W/dashu-horsite"
+  refuse "${@:3}"
+  mv "$W/original" "$W/dashu-horsite"
+}
+avec PLAFOND_BASE 100 "dépasse le plafond" passe
+avec MARGE 999999999999999 "pas assez de place" passe
+[ ! -e "$W/etat/base" ] || fail "la copie a commencé malgré le refus"
+for x in /var/backups/dashu/dashu-2025-12-06_033000.db /etc/dashu/dashu.env /var/backups/dashu/secret; do
+  echo "$x" >"$W/flux"
+  refuse "$x dépasse la taille attendue" passe
+done
+echo /var/lib/dashu/cle-notes >"$W/flux"
+refuse "la clé des notes en service n'est pas celle confirmée" passe
+rm "$W/flux"
+ok "base trop grosse, disque trop plein, flux sans fin : coupés"
+
+cp "$W/ct/var/backups/dashu/dashu-2025-12-06_033000.db" "$W/ct/var/backups/dashu/dashu-2030-01-01_033000.db"
+touch -d "2025-12-06 03:30:00 UTC" "$W/ct/var/backups/dashu/dashu-2030-01-01_033000.db"
+refuse "datée du futur" passe
+mv "$W/ct/var/backups/dashu/dashu-2030-01-01_033000.db" "$W/ct/var/backups/dashu/dashu-2025-13-45_033000.db"
+refuse "date impossible" passe
+rm "$W/ct/var/backups/dashu/dashu-2025-13-45_033000.db"
+ok "un nom daté du futur, ou impossible, arrête tout"
+
+avec UID_MIN 4000000000 "n'appartient pas au conteneur" passe
+ok "un dossier qui n'est pas au conteneur est refusé"
+
 etape "Restauration"
-nuit 2026-12-07 abcd1=cours cdef2=tp
+nuit 2025-12-07 abcd1=cours cdef2=tp
 horsite passe >/dev/null
 S="$(horsite restaurer "$W/retour")" || fail "restaurer : $S"
-contient "$S" "Sauvegarde du 2026-12-07_033000 : base saine, 2 compte(s), 2 fichier(s)" "restaurer"
-cmp "$W/retour/dashu-2026-12-07_033000.db" "$W/ct/var/backups/dashu/dashu-2026-12-07_033000.db" || fail "base différente"
-diff -r "$W/retour/fichiers-2026-12-07_033000" "$W/ct/var/backups/dashu-fichiers/fichiers-2026-12-07_033000" || fail "fichiers différents"
+contient "$S" "Sauvegarde du 2025-12-07_033000 : base saine, 2 compte(s), 2 fichier(s)" "restaurer"
+cmp "$W/retour/dashu-2025-12-07_033000.db" "$W/ct/var/backups/dashu/dashu-2025-12-07_033000.db" || fail "base différente"
+diff -r "$W/retour/fichiers-2025-12-07_033000" "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-07_033000" || fail "fichiers différents"
 diff "$W/retour/configuration/dashu.env" "$W/ct/etc/dashu/dashu.env" || fail "configuration différente"
 [ "$(cat "$W/retour/configuration/secret")" = secret-de-session ] || fail "secret de session"
 refuse "existe déjà" restaurer "$W/retour"
@@ -227,28 +263,53 @@ refuse "chemin complet" restaurer relatif
 refuse "aucune sauvegarde hors site" restaurer "$W/rien" 0000000
 ID="$(depot snapshots --json --tag base | jq -r 'sort_by(.time)[0].short_id')"
 S="$(horsite restaurer "$W/ancien" "$ID")" || fail "restaurer une ancienne : $S"
-contient "$S" "Sauvegarde du 2026-12-01_033000" "ancienne sauvegarde"
+contient "$S" "Sauvegarde du 2025-12-01_033000" "ancienne sauvegarde"
 ok "la dernière et une ancienne, identiques à l'original ; rien n'est écrasé"
 
 S="$(horsite essai)" || fail "essai : $S"
 [ "$(cat "$W/etat/essaye")" = "$(cat "$W/maintenant")" ] || fail "essai non daté"
 [ ! -e "$W/etat/essai" ] || fail "l'essai laisse la base en clair"
-nuit 2026-12-08 abcd1=cours cdef2=tp
-printf 'xx' >"$W/ct/var/backups/dashu-fichiers/fichiers-2026-12-08_033000/ab/abcd1"
+nuit 2025-12-08 abcd1=cours cdef2=tp
+printf 'xx' >"$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-08_033000/ab/abcd1"
 horsite passe >/dev/null
 refuse "manquent hors site" essai
-nuit 2026-12-09 abcd1=cours cdef2=tp
-printf 'COURS' >"$W/ct/var/backups/dashu-fichiers/fichiers-2026-12-09_033000/ab/abcd1"
+# La base attend un fichier rangé ailleurs, ou remplacé par un lien.
+nuit 2025-12-08 abcd1=cours cdef2=tp
+mv "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-08_033000/ab" "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-08_033000/zz"
+horsite passe >/dev/null
+refuse "manquent hors site" essai
+nuit 2025-12-08 abcd1=cours cdef2=tp
+rm -r "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-08_033000/ab"
+ln -s cd "$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-08_033000/ab"
+horsite passe >/dev/null
+refuse "manquent hors site" essai
+# restic rend moins que demandé : jamais « tous présents ».
+nuit 2025-12-08 abcd1=cours cdef2=tp
+horsite passe >/dev/null
+cat >"$W/bin/restic" <<FIN
+#!/usr/bin/env bash
+"$(command -v restic)" "\$@" || exit
+case "\$*" in *--include-file*) find "$W/etat/essai" -name abcd1 -delete ;; esac
+FIN
+chmod +x "$W/bin/restic"
+refuse "n'a pas été restauré : abcd1" essai
+rm "$W/bin/restic"
+horsite essai >/dev/null || fail "essai après remise en ordre"
+sqlite3 "$W/ct/var/backups/dashu/dashu-2025-12-08_033000.db" "INSERT INTO files VALUES ('../../etc/passwd', 1, 'x');"
+horsite passe >/dev/null
+refuse "3 fichier(s) dans la base, dont 2 seulement de forme attendue" essai
+nuit 2025-12-09 abcd1=cours cdef2=tp
+printf 'COURS' >"$W/ct/var/backups/dashu-fichiers/fichiers-2025-12-09_033000/ab/abcd1"
 horsite passe >/dev/null
 refuse "ne correspond pas à son empreinte" essai
-ok "essai mensuel : réussi, puis fichier tronqué et fichier abîmé vus"
+ok "essai mensuel : réussi, puis fichier tronqué, déplacé, lié, non restauré, mal nommé et abîmé vus"
 
 etape "Alerte"
-nuit 2026-12-10 abcd1=cours
+nuit 2025-12-10 abcd1=cours
 horsite passe >/dev/null
 horsite surveiller || fail "surveiller sans raison"
 [ "$(courriels)" = 0 ] || fail "un courriel sans raison"
-echo $(($(date -d "2026-12-10 03:30:00 UTC" +%s) + 129600)) >"$W/maintenant"
+echo $(($(date -d "2025-12-10 03:30:00 UTC" +%s) + 129600)) >"$W/maintenant"
 horsite surveiller
 [ "$(courriels)" = 0 ] || fail "alerte à 36 heures pile"
 echo $(($(cat "$W/maintenant") + 1)) >"$W/maintenant"
@@ -274,7 +335,7 @@ rm "$W/courriel-en-panne"
 horsite surveiller >/dev/null
 [ "$(courriels)" = 3 ] || fail "un courriel raté doit être retenté"
 rm "$W/sans-conteneur" "$W/etat-systemd/dashu-horsite.service"
-nuit 2027-01-25 abcd1=cours
+nuit 2026-01-25 abcd1=cours
 horsite passe >/dev/null
 horsite surveiller >/dev/null
 contient "$(cat "$W/message")" "restauration d'essai réussie depuis plus de 40 jours" "essai trop vieux"
@@ -284,19 +345,30 @@ horsite surveiller
 ok "36 heures, échec, essai trop vieux, une fois par jour, relance si le courriel échoue"
 
 etape "Rétention"
-for i in $(seq 1 45); do
-  nuit "$(date -d "2027-01-25 +$i days" +%F)" abcd1=cours "jour$i=contenu-du-jour-$i"
+for i in $(seq 1 36); do
+  nuit "$(date -d "2026-01-25 +$i days" +%F)" abcd1=cours "jour$i=contenu-du-jour-$i"
   horsite passe >/dev/null || fail "nuit $i"
 done
 S="$(depot snapshots --json --tag base | jq -r '.[].time' | sort)"
 AGE=$((($(cat "$W/maintenant") - $(date -d "$(head -1 <<<"$S")" +%s)) / 86400))
 NB="$(wc -l <<<"$S" | tr -d ' ')"
-[[ "$NB" =~ ^1[5-8]$ ]] || fail "$NB sauvegardes gardées"
+[[ "$NB" =~ ^1[6-9]$ ]] || fail "$NB sauvegardes gardées"
 [ "$AGE" -ge 22 ] || fail "la plus vieille n'a que $AGE jours"
 [ "$AGE" -le 28 ] || fail "la plus vieille a $AGE jours"
 [ "$NB" = "$(depot snapshots --json --tag fichiers | jq length)" ] || fail "bases et fichiers dépareillés"
 S="$(depot check --read-data 2>&1)" || fail "dépôt abîmé : $S"
 ok "$NB sauvegardes, la plus vieille a $AGE jours, dépôt sain"
+# Une panne de 20 jours, puis tous les fichiers supprimés : rien ne traîne.
+nuit 2026-03-22
+S="$(horsite passe)" || fail "nuit sans aucun fichier : $S"
+for x in base fichiers; do
+  S="$(depot snapshots --json --tag "$x" | jq -r '.[].time' | sort)"
+  AGE=$((($(cat "$W/maintenant") - $(date -d "$(head -1 <<<"$S")" +%s)) / 86400))
+  [ "$AGE" -le 28 ] || fail "après la panne, la plus vieille ($x) a $AGE jours"
+  [ "$(tail -1 <<<"$S" | cut -c1-10)" = 2026-03-22 ] || fail "pas d'instantané $x du jour"
+done
+horsite essai >/dev/null || fail "essai sans aucun fichier"
+ok "après 20 jours de panne et sans aucun fichier : 28 jours au plus"
 paquet="$(find "$W/s3/survol-essai/data" -type f | head -1)"
 chmod u+w "$paquet"
 printf 'abime' | dd of="$paquet" conv=notrunc status=none
@@ -307,7 +379,7 @@ ok "un paquet abîmé dans le stockage fait échouer le contrôle"
 
 etape "Installation"
 preparer
-nuit 2026-12-01 abcd1=cours
+nuit 2025-12-01 abcd1=cours
 C=1111111111111111111111111111111111111111
 sed -e "s#^export PATH=.*#export PATH=\"$W/bin:$PATH\"#" -e "s#^RACINE=.*#RACINE=$W/hote#" \
   "$HOTE/installer-horsite.sh" >"$W/installer"

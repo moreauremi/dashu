@@ -1826,18 +1826,22 @@ Les sauvegardes ci-dessus sont dans la même machine que Survol : un incendie, u
 | Quoi | Quand |
 | --- | --- |
 | Envoi de la dernière copie de la nuit (base, secret de session, `dashu.env`, `tunnel.env`, réglages du conteneur, fichiers envoyés), 2 Mio/s au plus, un seul passage à la fois | chaque nuit, 5 h UTC |
-| Rétention : 14 jours et 4 semaines (la plus vieille a 28 jours au plus), puis 10 jours de versions effacées dans le seau | après chaque envoi |
+| Rétention en jours réels : une par jour pendant 14 jours, une par semaine jusqu'à 28 ; puis 10 jours de versions effacées dans le seau | après chaque envoi |
 | Contrôle du dépôt et d'un dixième des données | chaque semaine |
 | Restauration d'essai : la base, la présence de tous ses fichiers, l'empreinte de 20 fichiers tirés au hasard | le 2 du mois |
 | Courriel si un envoi ou un essai échoue, si la dernière sauvegarde a plus de 36 heures, ou sans essai réussi depuis 40 jours | vérifié toutes les heures, redit une fois par jour |
 
 Le courriel part par le relais `SMTP_*` de `dashu.env`, depuis l'hôte : il part même si le conteneur est arrêté. **Si l'hôte entier est éteint ou sans Internet, aucune alerte ne part** : c'est Survol en panne qui le dira.
 
+**Durée réelle d'une donnée supprimée** : 28 jours, puis 10 dans les versions effacées, puis le passage quotidien de la purge chez Scaleway (compté 2 jours) : environ 40 jours, pour 45 promis. **La rétention ne tourne qu'avec un envoi : une panne de plus de 5 jours environ demande un ménage à la main** pour tenir la promesse. Réparer, lancer `systemctl start --no-block dashu-horsite` (il oublie ce qui a plus de 28 jours), puis, dans la console Scaleway, recréer la règle de purge avec 1 jour au lieu de 10 ; deux jours après, la remettre à 10. Si l'envoi ne peut pas repartir, la sauvegarde hors site est peut-être la seule copie : décider avant d'effacer.
+
 **À garder hors du homelab, dans l'app Mots de passe (iPhone et Mac)**, en deux fiches :
 1. « Survol, sauvegarde hors site » : le mot de passe du dépôt, le nom du seau, la clé d'accès et la clé secrète. **Sans ce mot de passe, la sauvegarde est illisible, pour tout le monde.**
 2. « Survol, clé des notes » : voir « Clé des notes ». Elle n'est **pas** dans la sauvegarde hors site, exprès : qui aurait le dépôt et son mot de passe ne pourrait pas lire les notes. Sans elle, les notes restaurées sont illisibles.
 
 #### Mise en place, écran par écran
+
+> **Ne pas installer avant l'heure.** L'étape 10 allume l'envoi de chaque nuit. La page Confidentialité en ligne promet des sauvegardes effacées en 30 jours et ne cite pas Scaleway : le premier envoi attend la publication du nouveau texte, **puis 15 jours de préavis**.
 
 Vérifié dans la documentation de Scaleway le 22 décembre 2026 ; les boutons sont cités en anglais.
 

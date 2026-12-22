@@ -1227,9 +1227,9 @@ SPEC : « Récapitulatif du matin et modèles de notes ». Les rappels de cours 
 
 ## Sauvegarde hors site : avancement (22 décembre 2026)
 
-- [x] `deploy/hote/dashu-horsite` (hôte Proxmox, restic) : envoi chiffré chaque nuit, 14 jours et 4 semaines, contrôle chaque semaine, restauration à part, essai chaque mois, alerte par courriel. Test `tests/deploy/horsite.sh` (vrai restic, seau local).
+- [x] `deploy/hote/dashu-horsite` (hôte Proxmox, restic) : envoi chiffré chaque nuit, 14 jours puis une par semaine jusqu'à 28 jours, contrôle chaque semaine, restauration à part, essai chaque mois, alerte par courriel. Test `tests/deploy/horsite.sh` (vrai restic, seau local).
 - [ ] À faire par Rémi : compte, seau et clé Scaleway, puis l'installation (README, « Sauvegarde hors site »). Rien n'a encore tourné contre Scaleway ni sur l'hôte.
-- [ ] Avant le premier envoi : Scaleway dans la page « Confidentialité » et la liste des sous-traitants de la convention.
+- [ ] **Avant l'installation** : publier le nouveau texte (Confidentialité : 45 jours au lieu de 30, Scaleway cité ; sous-traitants de la convention), puis attendre 15 jours de préavis. L'installation allume l'envoi de chaque nuit.
 - [ ] Copie en plus sur le PC : plus tard.
 
 ## Pour la grille d'évaluation
