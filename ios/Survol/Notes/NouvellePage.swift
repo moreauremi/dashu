@@ -122,7 +122,7 @@ struct EcranNouvellePage: View {
         // Sous la dernière ligne, on continue le texte.
         .onTapGesture { champ = .corps }
         .scrollDismissesKeyboard(.interactively)
-        .background(Jeton.fond)
+        .background { Jeton.fond.ignoresSafeArea() }
         .safeAreaBar(edge: .bottom) { bas }
         .accessibilityIdentifier("ecran-nouvelle-note")
         .navigationBarTitleDisplayMode(.inline)
