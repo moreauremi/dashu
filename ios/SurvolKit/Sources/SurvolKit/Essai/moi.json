@@ -1,6 +1,7 @@
 {
   "id": 1,
   "email": "lina.perrot@demo.survol.example",
+  "a_mot_de_passe": true,
   "nom": "Lina Perrot",
   "ecole": "École de démonstration",
   "lecture_seule": false,

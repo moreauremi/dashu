@@ -37,6 +37,7 @@ use serde_json::json;
 use sqlx::SqlitePool;
 
 use crate::AppState;
+use crate::appli::Identite;
 use crate::auth::{ratelimit, tokens};
 use crate::calendar::ical;
 use crate::notes::cle::cle;
@@ -46,9 +47,9 @@ use crate::spaces::{self, Space};
 use crate::time;
 use crate::web::AppError;
 
-mod agenda;
-mod contenu;
-mod espaces;
+pub(crate) mod agenda;
+pub(crate) mod contenu;
+pub(crate) mod espaces;
 mod outils;
 
 pub(crate) use agenda::{
@@ -91,6 +92,12 @@ pub fn router() -> Router<AppState> {
             "/tasks/{id}",
             get(get_task).patch(update_task).delete(delete_task),
         )
+        .route("/tasks/{id}/items", post(create_item))
+        .route(
+            "/tasks/{id}/items/{item}",
+            axum::routing::patch(update_item).delete(delete_item),
+        )
+        .route("/moi", get(moi))
         .route("/notes", get(list_notes).post(create_note))
         .route(
             "/notes/{id}",
@@ -120,11 +127,22 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn new(status: StatusCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(status: StatusCode, message: impl Into<String>) -> Self {
         Self {
             status,
             message: message.into(),
             attente: None,
+        }
+    }
+
+    /// 429, avec les secondes à attendre.
+    pub(crate) fn trop_d_appels(attente: u64) -> Self {
+        Self {
+            attente: Some(attente),
+            ..Self::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!("trop d'appels : réessaie dans {attente} s"),
+            )
         }
     }
 
@@ -215,13 +233,13 @@ impl From<QueryRejection> for ApiError {
 
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
-async fn unknown_route() -> ApiError {
+pub(crate) async fn unknown_route() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "route d'API inconnue")
 }
 
 /// Middleware : les refus produits par axum lui-même (identifiant non
 /// numérique dans l'URL…) sont en texte brut ; on les remet en JSON.
-async fn json_errors(request: Request, next: Next) -> Response {
+pub(crate) async fn json_errors(request: Request, next: Next) -> Response {
     let response = next.run(request).await;
     let is_text = response
         .headers()
@@ -314,6 +332,41 @@ impl FromRequestParts<AppState> for ApiUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        // Sous `/api/app/v1`, `appli::garde` a déjà lu le jeton de l'app ;
+        // ailleurs, personne ne dépose d'identité.
+        let app = parts.extensions.get::<Identite>().cloned();
+        let par_l_app = app.is_some();
+
+        let (id, via) = if let Some(app) = app {
+            (app.compte, app.nom)
+        } else {
+            Self::du_jeton(parts, state).await?
+        };
+
+        ratelimit::passer(&state.debit_api, &id).map_err(ApiError::trop_d_appels)?;
+
+        // La trace : la méthode et la route (en modèle) viennent de la couche
+        // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.
+        tracing::info!("appel d'API");
+        let user = if par_l_app {
+            Self::charger(state, id, via).await?
+        } else {
+            Self::load(state, id, via).await?
+        };
+        if !matches!(parts.method, Method::GET | Method::HEAD) {
+            user.ecriture()?;
+        }
+        // Les routes d'un module coupé n'existent pas (même règle que les pages).
+        if let Some(module) = registry::module_of_path(parts.uri.path()) {
+            user.open(module)?;
+        }
+        Ok(user)
+    }
+}
+
+impl ApiUser {
+    /// Le compte d'un jeton personnel, ou de `API_TOKEN`, et son nom.
+    async fn du_jeton(parts: &Parts, state: &AppState) -> ApiResult<(i64, String)> {
         let refused = || {
             ApiError::new(
                 StatusCode::UNAUTHORIZED,
@@ -322,12 +375,12 @@ impl FromRequestParts<AppState> for ApiUser {
         };
         let presented = bearer(parts).ok_or_else(refused)?;
 
-        let (id, via) = if presented.starts_with(tokens::PREFIX) {
+        if presented.starts_with(tokens::PREFIX) {
             // Jeton personnel. Ceux d'une autorisation OAuth ne valent que
             // pour /mcp (SPEC, « Connecteur Claude », « Chaque jeton à sa place »).
             match tokens::authenticate(state, presented).await? {
-                Some(owner) if owner.grant_id.is_none() => (owner.user_id, owner.name),
-                _ => return Err(refused()),
+                Some(owner) if owner.grant_id.is_none() => Ok((owner.user_id, owner.name)),
+                _ => Err(refused()),
             }
         } else {
             let api = state.config.api.as_ref().ok_or_else(refused)?;
@@ -346,33 +399,10 @@ impl FromRequestParts<AppState> for ApiUser {
                     "le compte de API_USER_EMAIL n'existe pas encore : crée-le avec `dashu set-password` ou connecte-toi une fois",
                 )
             })
-            .map(|id| (id, "Hermès".to_string()))?
-        };
-
-        ratelimit::passer(&state.debit_api, &id).map_err(|attente| ApiError {
-            attente: Some(attente),
-            ..ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                format!("trop d'appels : réessaie dans {attente} s"),
-            )
-        })?;
-
-        // La trace : la méthode et la route (en modèle) viennent de la couche
-        // HTTP ; ni numéro de compte, ni chemin réel, ni nom du jeton, ni contenu.
-        tracing::info!("appel d'API");
-        let user = Self::load(state, id, via).await?;
-        if !matches!(parts.method, Method::GET | Method::HEAD) {
-            user.ecriture()?;
+            .map(|id| (id, "Hermès".to_string()))
         }
-        // Les routes d'un module coupé n'existent pas (même règle que les pages).
-        if let Some(module) = registry::module_of_path(parts.uri.path()) {
-            user.open(module)?;
-        }
-        Ok(user)
     }
-}
 
-impl ApiUser {
     /// Le compte et ses espaces, relus à chaque requête.
     pub(crate) async fn load(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
         // Ni API ni connecteur pour un compte d'organisation ou Basic : c'est
@@ -384,6 +414,12 @@ impl ApiUser {
                 "jeton absent ou invalide (en-tête Authorization: Bearer …)",
             ));
         }
+        Self::charger(state, id, via).await
+    }
+
+    /// Sans le refus des écoles et des comptes Basic : seulement pour un compte
+    /// que `appli::garde` a vérifié.
+    async fn charger(state: &AppState, id: i64, via: String) -> ApiResult<Self> {
         let mut spaces = spaces::list(&state.db, id).await?;
         if spaces.is_empty() {
             // Compte créé en ligne de commande et jamais ouvert dans le navigateur.
@@ -484,6 +520,8 @@ pub(crate) struct TaskOut {
     /// Répétition : `daily`, `weekdays`, `weekly:1,3,5`, `monthly:31`, ou `null`.
     repeat: Option<String>,
     space: String,
+    /// Instant où la tâche a été cochée, ou `null` si elle ne l'est pas.
+    done_at: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -505,6 +543,7 @@ struct TaskRow {
     note: String,
     repeat: Option<String>,
     space_id: i64,
+    done_at: Option<i64>,
 }
 
 impl TaskRow {
@@ -521,6 +560,7 @@ impl TaskRow {
             items,
             repeat: self.repeat,
             space: user.slug_of(self.space_id),
+            done_at: self.done_at.map(iso),
         }
     }
 }
@@ -533,7 +573,7 @@ pub(crate) struct TaskListQuery {
 }
 
 /// `GET /api/v1/tasks?space=ecole&status=open`
-async fn list_tasks(
+pub(crate) async fn list_tasks(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<TaskListQuery>, QueryRejection>,
@@ -566,7 +606,7 @@ pub(crate) async fn tasks_list(
     let rows = sqlx::query_as!(
         TaskRow,
         r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id
+                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id, t.done_at
            FROM tasks t
            WHERE t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?1) AND (?2 IS NULL OR t.space_id = ?2)
              AND (?3 IS NULL OR t.done = ?3) AND (?4 IS NULL OR t.doing = ?4)
@@ -614,7 +654,7 @@ async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskO
     let task = sqlx::query_as!(
         TaskRow,
         r#"SELECT t.id AS "id!", t.title, t.done AS "done!: bool", t.doing AS "doing!: bool",
-                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id
+                  t.due_date, t.due_time, t.priority, t.note, t.repeat, t.space_id, t.done_at
            FROM tasks t
            WHERE t.id = ? AND t.space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
@@ -636,7 +676,7 @@ async fn fetch_task(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<TaskO
 }
 
 /// `GET /api/v1/tasks/{id}`
-async fn get_task(
+pub(crate) async fn get_task(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -691,7 +731,7 @@ fn api_note(raw: &str) -> ApiResult<String> {
 }
 
 /// `POST /api/v1/tasks` `{"title": "…", "space": "ecole", "due_date": "2026-11-20"}`
-async fn create_task(
+pub(crate) async fn create_task(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewTask>, JsonRejection>,
@@ -764,16 +804,35 @@ pub(crate) struct TaskChanges {
     pub(crate) space: Option<String>,
 }
 
+/// Le corps d'un `PATCH` de tâche : `TaskChanges`, mais `due_date: null`
+/// (retirer le jour) se distingue d'un `due_date` absent (ne rien changer).
+/// `TaskChanges` garde `Option<String>` : le connecteur la construit tel quel.
+#[derive(Deserialize)]
+pub(crate) struct TaskPatch {
+    #[serde(default, deserialize_with = "contenu::some")]
+    due_date: Option<Option<String>>,
+    #[serde(flatten)]
+    changes: TaskChanges,
+}
+
 /// `PATCH /api/v1/tasks/{id}` `{"done": true}` (champs facultatifs : title,
-/// done ou status, due_date, due_time, priority, note, repeat, space)
-async fn update_task(
+/// done ou status, due_date, due_time, priority, note, repeat, space).
+/// `"due_date": null` retire le jour et l'heure.
+pub(crate) async fn update_task(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    payload: Result<Json<TaskChanges>, JsonRejection>,
+    payload: Result<Json<TaskPatch>, JsonRejection>,
 ) -> ApiResult<Json<TaskOut>> {
-    let Json(changes) = payload?;
-    Ok(Json(task_update(&state, &user, id, changes).await?))
+    let Json(TaskPatch {
+        due_date,
+        mut changes,
+    }) = payload?;
+    let clear_day = matches!(due_date, Some(None));
+    changes.due_date = due_date.flatten();
+    Ok(Json(
+        task_update_with(&state, &user, id, changes, clear_day).await?,
+    ))
 }
 
 pub(crate) async fn task_update(
@@ -781,6 +840,17 @@ pub(crate) async fn task_update(
     user: &ApiUser,
     id: i64,
     changes: TaskChanges,
+) -> ApiResult<TaskOut> {
+    task_update_with(state, user, id, changes, false).await
+}
+
+/// `clear_day` : retirer le jour (et donc l'heure) de la tâche.
+async fn task_update_with(
+    state: &AppState,
+    user: &ApiUser,
+    id: i64,
+    changes: TaskChanges,
+    clear_day: bool,
 ) -> ApiResult<TaskOut> {
     let title = match changes.title.as_deref() {
         Some(t) => {
@@ -837,15 +907,16 @@ pub(crate) async fn task_update(
     let repeat: Option<Option<String>> = match changes.repeat.as_deref() {
         Some(raw) => Some(api_repeat(
             raw,
-            due.as_deref().or(current.due_date.as_deref()),
+            due.as_deref()
+                .or(current.due_date.as_deref().filter(|_| !clear_day)),
         )?),
         None => None,
     };
     // Une heure demande un jour.
-    let day_after = due.clone().or(current.due_date);
+    let day_after = due.clone().or(current.due_date.filter(|_| !clear_day));
     let time_after = match &at {
         Some(t) => t.clone(),
-        None => current.due_time,
+        None => current.due_time.filter(|_| !clear_day),
     };
     if time_after.is_some() && day_after.is_none() {
         return Err(ApiError::bad_request("due_time demande un due_date"));
@@ -860,8 +931,8 @@ pub(crate) async fn task_update(
     let changed = sqlx::query!(
         "UPDATE tasks SET
            title = COALESCE(?1, title),
-           due_date = COALESCE(?2, due_date),
-           due_time = CASE WHEN ?3 THEN ?4 ELSE due_time END,
+           due_date = CASE WHEN ?11 THEN NULL ELSE COALESCE(?2, due_date) END,
+           due_time = CASE WHEN ?3 THEN ?4 WHEN ?11 THEN NULL ELSE due_time END,
            priority = COALESCE(?5, priority),
            note = COALESCE(?6, note),
            repeat = CASE WHEN ?7 THEN ?8 ELSE repeat END
@@ -875,7 +946,8 @@ pub(crate) async fn task_update(
         set_repeat,
         repeat,
         id,
-        user.id
+        user.id,
+        clear_day
     )
     .execute(&state.db)
     .await?
@@ -892,8 +964,112 @@ pub(crate) async fn task_update(
     fetch_task(&state.db, user, id).await
 }
 
+#[derive(Deserialize)]
+pub(crate) struct NewItem {
+    title: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ItemChanges {
+    title: Option<String>,
+    done: Option<bool>,
+}
+
+/// Une sous-tâche : 200 caractères au plus, jamais vide (comme sur le site).
+fn item_title(raw: &str) -> ApiResult<String> {
+    let title = clean_title(raw, crate::tasks::ITEM_MAX, "title")?;
+    if title.is_empty() {
+        return Err(ApiError::bad_request("title ne peut pas être vide"));
+    }
+    Ok(title)
+}
+
+/// `POST /api/v1/tasks/{id}/items` `{"title": "…"}` : la tâche entière.
+pub(crate) async fn create_item(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    payload: Result<Json<NewItem>, JsonRejection>,
+) -> ApiResult<(StatusCode, Json<TaskOut>)> {
+    let Json(new) = payload?;
+    let title = item_title(&new.title)?;
+    fetch_task(&state.db, &user, id).await?;
+    let count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!: i64" FROM task_items WHERE task_id = ?"#,
+        id
+    )
+    .fetch_one(&state.db)
+    .await?;
+    if count >= crate::tasks::ITEMS_MAX {
+        return Err(ApiError::bad_request(format!(
+            "{} sous-tâches au plus.",
+            crate::tasks::ITEMS_MAX
+        )));
+    }
+    sqlx::query!(
+        "INSERT INTO task_items (task_id, title, position) VALUES (?, ?, ?)",
+        id,
+        title,
+        count
+    )
+    .execute(&state.db)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(fetch_task(&state.db, &user, id).await?),
+    ))
+}
+
+/// `PATCH /api/v1/tasks/{id}/items/{item}` `{"title"?, "done"?}` : la tâche entière.
+pub(crate) async fn update_item(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path((id, item)): Path<(i64, i64)>,
+    payload: Result<Json<ItemChanges>, JsonRejection>,
+) -> ApiResult<Json<TaskOut>> {
+    let Json(changes) = payload?;
+    let title = changes.title.as_deref().map(item_title).transpose()?;
+    fetch_task(&state.db, &user, id).await?;
+    let changed = sqlx::query!(
+        "UPDATE task_items SET title = COALESCE(?1, title), done = COALESCE(?2, done)
+         WHERE id = ?3 AND task_id = ?4",
+        title,
+        changes.done,
+        item,
+        id
+    )
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if changed == 0 {
+        return Err(ApiError::not_found("sous-tâche"));
+    }
+    Ok(Json(fetch_task(&state.db, &user, id).await?))
+}
+
+/// `DELETE /api/v1/tasks/{id}/items/{item}` : la tâche entière.
+pub(crate) async fn delete_item(
+    user: ApiUser,
+    State(state): State<AppState>,
+    Path((id, item)): Path<(i64, i64)>,
+) -> ApiResult<Json<TaskOut>> {
+    fetch_task(&state.db, &user, id).await?;
+    let deleted = sqlx::query!(
+        "DELETE FROM task_items WHERE id = ? AND task_id = ?",
+        item,
+        id
+    )
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if deleted == 0 {
+        return Err(ApiError::not_found("sous-tâche"));
+    }
+    Ok(Json(fetch_task(&state.db, &user, id).await?))
+}
+
 /// `DELETE /api/v1/tasks/{id}`
-async fn delete_task(
+pub(crate) async fn delete_task(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -941,6 +1117,11 @@ pub(crate) struct NoteOut {
     space: String,
     pinned: bool,
     tags: Vec<String>,
+    /// Dossier de la note dans son espace ; `null` à la racine.
+    folder: Option<i64>,
+    /// Compteur de modifications : à renvoyer dans `PATCH` pour détecter une
+    /// modification faite ailleurs entre-temps (409).
+    revision: i64,
     created_at: String,
     updated_at: String,
 }
@@ -955,7 +1136,7 @@ pub(crate) struct NoteListQuery {
 }
 
 /// `GET /api/v1/notes?q=vlan&space=ecole&tag=reseau&limit=20`
-async fn list_notes(
+pub(crate) async fn list_notes(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<NoteListQuery>, QueryRejection>,
@@ -1086,7 +1267,8 @@ pub(crate) async fn notes_list(
 
 pub(crate) async fn fetch_note(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiResult<NoteOut> {
     let note = sqlx::query!(
-        r#"SELECT id AS "id!", title, body_md, space_id, pinned AS "pinned!: bool", created_at, updated_at
+        r#"SELECT id AS "id!", title, body_md, space_id, pinned AS "pinned!: bool", created_at, updated_at,
+                  folder_id, revision AS "revision!: i64"
            FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
         user.id
@@ -1106,13 +1288,15 @@ pub(crate) async fn fetch_note(db: &SqlitePool, user: &ApiUser, id: i64) -> ApiR
         space: user.slug_of(note.space_id),
         pinned: note.pinned,
         tags,
+        folder: note.folder_id,
+        revision: note.revision,
         created_at: iso(note.created_at),
         updated_at: iso(note.updated_at),
     })
 }
 
 /// `GET /api/v1/notes/{id}` : la note complète, avec son texte Markdown.
-async fn get_note(
+pub(crate) async fn get_note(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -1131,7 +1315,7 @@ pub(crate) struct NewNote {
 }
 
 /// `POST /api/v1/notes` `{"title": "…", "body_md": "…", "space": "ecole", "tags": ["reseau"]}`
-async fn create_note(
+pub(crate) async fn create_note(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<NewNote>, JsonRejection>,
@@ -1200,11 +1384,14 @@ pub(crate) struct NoteChanges {
     pub(crate) add_tags: Vec<String>,
     #[serde(default)]
     pub(crate) remove_tags: Vec<String>,
+    /// `revision` lue avec la note : si elle a changé depuis, rien n'est écrit
+    /// (409). Absente : la modification passe, comme avant.
+    pub(crate) revision: Option<i64>,
 }
 
 /// `PATCH /api/v1/notes/{id}` (champs facultatifs : title, body_md ou append,
 /// pinned, space, add_tags)
-async fn update_note(
+pub(crate) async fn update_note(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -1212,6 +1399,13 @@ async fn update_note(
 ) -> ApiResult<Json<NoteOut>> {
     let Json(changes) = payload?;
     Ok(Json(note_update(&state, &user, id, changes).await?))
+}
+
+fn note_conflict() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "Modifiée ailleurs entre-temps : copie tes changements, puis recharge la note",
+    )
 }
 
 pub(crate) async fn note_update(
@@ -1237,13 +1431,18 @@ pub(crate) async fn note_update(
     };
 
     let current = sqlx::query!(
-        "SELECT title, body_md, space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+        r#"SELECT title, body_md, space_id, revision AS "revision!: i64" FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)"#,
         id,
         user.id
     )
     .fetch_optional(&state.db)
     .await?
     .ok_or_else(|| ApiError::not_found("note"))?;
+    // Avant toute écriture : une note modifiée ailleurs ne reçoit rien (même
+    // règle et même message que l'enregistrement du site).
+    if changes.revision.is_some_and(|r| r != current.revision) {
+        return Err(note_conflict());
+    }
     let (current_title, current_body) = (
         cle().titre(id, &current.title)?,
         cle().texte(id, &current.body_md)?,
@@ -1272,18 +1471,26 @@ pub(crate) async fn note_update(
         let now = time::now();
         let mut tx = state.db.begin().await?;
         let touched = sqlx::query!(
-            "UPDATE notes SET updated_at = ?, revision = revision + 1
-             WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+            "UPDATE notes SET updated_at = ?1, revision = revision + 1
+             WHERE id = ?2 AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?3)
+               AND (?4 IS NULL OR revision = ?4)",
             now,
             id,
-            user.id
+            user.id,
+            changes.revision
         )
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        // Supprimée ou sortie de ses espaces depuis la lecture : rien à écrire.
+        // Modifiée ailleurs depuis la lecture (la garde de l'UPDATE tient aussi
+        // face à deux écritures simultanées), supprimée ou sortie de ses
+        // espaces : rien à écrire.
         if touched == 0 {
-            return Err(ApiError::not_found("note"));
+            return Err(if changes.revision.is_some() {
+                note_conflict()
+            } else {
+                ApiError::not_found("note")
+            });
         }
         crate::notes::cle::ecrire(&mut tx, id, &title, &body).await?;
         tx.commit().await?;
@@ -1338,7 +1545,7 @@ pub(crate) async fn note_update(
 
 /// `DELETE /api/v1/notes/{id}` : dans la corbeille (30 jours pour la
 /// restaurer, depuis le site ou par `POST /api/v1/trash/note/{id}/restore`).
-async fn delete_note(
+pub(crate) async fn delete_note(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -1354,6 +1561,64 @@ pub(crate) async fn note_delete(state: &AppState, user: &ApiUser, id: i64) -> Ap
             AppError::NotFound => ApiError::not_found("note"),
             other => other.into(),
         })
+}
+
+// ---------------------------------------------------------------------
+// Moi
+// ---------------------------------------------------------------------
+
+/// Version la plus ancienne de l'app iPhone que le serveur accepte. L'app la
+/// compare à la sienne et demande une mise à jour si elle est plus vieille.
+const APP_VERSION_MIN: &str = "1.0";
+
+#[derive(Serialize)]
+pub(crate) struct MoiOut {
+    id: i64,
+    email: String,
+    /// « Prénom Nom », ou l'email tant que le profil est vide.
+    nom: String,
+    /// Faux pour un compte Google ou Microsoft sans mot de passe : la
+    /// suppression du compte demande alors une connexion récente.
+    a_mot_de_passe: bool,
+    /// Nom de l'école d'un compte d'organisation, sinon `null`.
+    ecole: Option<String>,
+    /// Essai fini : toute écriture est refusée (403).
+    lecture_seule: bool,
+    /// À afficher en bandeau : pour l'instant, la raison de la lecture seule.
+    message: Option<String>,
+    /// Modules que le compte a coupés : leurs routes rendent 404.
+    modules_coupes: Vec<&'static str>,
+    version_min: &'static str,
+}
+
+/// `GET /api/v1/moi` : qui est connecté, et ce que l'app doit savoir avant d'afficher.
+pub(crate) async fn moi(user: ApiUser, State(state): State<AppState>) -> ApiResult<Json<MoiOut>> {
+    let row = sqlx::query!(
+        r#"SELECT u.email, u.first_name, u.last_name, o.nom AS "ecole?",
+                  u.password_hash IS NOT NULL AS "a_mot_de_passe!: bool"
+           FROM users u LEFT JOIN organisations o ON o.id = u.organisation_id
+           WHERE u.id = ?"#,
+        user.id
+    )
+    .fetch_one(&state.db)
+    .await?;
+    let name = format!("{} {}", row.first_name, row.last_name);
+    Ok(Json(MoiOut {
+        id: user.id,
+        nom: match name.trim() {
+            "" => row.email.clone(),
+            name => name.to_string(),
+        },
+        email: row.email,
+        a_mot_de_passe: row.a_mot_de_passe,
+        ecole: row.ecole,
+        lecture_seule: user.lecture_seule,
+        message: user
+            .lecture_seule
+            .then(|| crate::essai::MESSAGE.to_string()),
+        modules_coupes: user.cut.clone(),
+        version_min: APP_VERSION_MIN,
+    }))
 }
 
 // ---------------------------------------------------------------------
@@ -1391,7 +1656,7 @@ pub(crate) struct CalendarQuery {
 ///
 /// `space=perso` donne, comme dans l'application, les agendas de tous les
 /// espaces ; chaque événement garde le slug de son espace.
-async fn calendar(
+pub(crate) async fn calendar(
     user: ApiUser,
     State(state): State<AppState>,
     query: Result<Query<CalendarQuery>, QueryRejection>,
@@ -1468,7 +1733,7 @@ pub(crate) struct RefreshOut {
 }
 
 /// `POST /api/v1/calendar/refresh` : resynchronise tout de suite les flux iCal.
-async fn refresh_calendar(
+pub(crate) async fn refresh_calendar(
     user: ApiUser,
     State(state): State<AppState>,
 ) -> ApiResult<Json<RefreshOut>> {

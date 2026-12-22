@@ -8,17 +8,17 @@ use crate::common::smtp::FauxSmtp;
 use crate::common::{ALICE, Client, PASSWORD, TestApp, TestResponse, token};
 use crate::rejoindre::{attendre, csrf_de, jeton_du, pas_plus_de};
 
-const NOUVEAU: &str = "un autre mot de passe tout neuf";
+pub(crate) const NOUVEAU: &str = "un autre mot de passe tout neuf";
 const INCONNU: &str = "personne@example.test";
 
-async fn app() -> (TestApp, FauxSmtp) {
+pub(crate) async fn app() -> (TestApp, FauxSmtp) {
     let faux = FauxSmtp::demarrer().await;
     let app = TestApp::pilote(faux.config()).await;
     (app, faux)
 }
 
 /// Ouvre la page puis envoie le formulaire, avec un navigateur neuf.
-async fn demander(app: &TestApp, email: &str) -> TestResponse {
+pub(crate) async fn demander(app: &TestApp, email: &str) -> TestResponse {
     let mut c = app.client();
     let page = c.get("/mot-de-passe-oublie").await;
     assert_eq!(page.status, StatusCode::OK);
@@ -31,7 +31,7 @@ async fn demander(app: &TestApp, email: &str) -> TestResponse {
     .await
 }
 
-async fn changer(c: &mut Client, jeton: &str, p1: &str, p2: &str) -> TestResponse {
+pub(crate) async fn changer(c: &mut Client, jeton: &str, p1: &str, p2: &str) -> TestResponse {
     let page = c.get(&format!("/mot-de-passe/nouveau?t={jeton}")).await;
     if page.status != StatusCode::OK {
         return page;

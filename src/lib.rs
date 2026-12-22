@@ -6,6 +6,7 @@
 pub mod abonnement;
 pub mod annuaire;
 pub mod api;
+pub mod appli;
 pub mod assets;
 pub mod auth;
 pub mod calendar;
@@ -121,6 +122,8 @@ pub struct AppState {
     pub connexions: Arc<auth::ratelimit::Connexions>,
     /// Appels de l'API, par compte (voir `api::debit`).
     pub debit_api: Arc<governor::DefaultKeyedRateLimiter<i64>>,
+    /// L'app iPhone : billets de l'éditeur, limites par adresse IP.
+    pub porte: Arc<appli::Porte>,
     /// Les courriels (`SMTP_*`) ; sans `SMTP_HOST`, chaque envoi dit pourquoi
     /// il ne part pas.
     pub courrier: Arc<courrier::Courrier>,
@@ -186,6 +189,7 @@ impl AppState {
             devices_seen: Arc::default(),
             connexions: Arc::default(),
             debit_api: Arc::new(api::debit()),
+            porte: Arc::default(),
             push: Arc::new(push::Push::new()?),
         })
     }
@@ -220,6 +224,7 @@ pub fn build_router(state: AppState) -> Router {
     let limiter = limiter_config.limiter().clone();
     let connexions = state.connexions.clone();
     let debit_api = state.debit_api.clone();
+    let porte = state.porte.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(300));
         loop {
@@ -227,6 +232,7 @@ pub fn build_router(state: AppState) -> Router {
             limiter.retain_recent();
             connexions.retain_recent();
             debit_api.retain_recent();
+            porte.retain_recent();
         }
     });
     let login_limit = || {
@@ -365,6 +371,12 @@ pub fn build_router(state: AppState) -> Router {
             "/mot-de-passe/nouveau",
             get(reinit::nouveau_page).merge(post(reinit::nouveau).layer(login_limit())),
         )
+        // L'app iPhone : la page qui l'autorise, et son éditeur de notes
+        .route(
+            "/app/connexion",
+            get(appli::connexion::ouvrir).post(appli::connexion::accorder),
+        )
+        .route("/app/notes/{id}", get(appli::editeur::ouvrir))
         // Page « Autoriser Claude » (OAuth), avec la session du site
         .merge(oauth::routes_with_session())
         // Espaces
@@ -724,6 +736,10 @@ pub fn build_router(state: AppState) -> Router {
             post(settings::appareils::revoke),
         )
         .route(
+            "/settings/sessions/app/{id}/revoke",
+            post(settings::appareils::revoke_app),
+        )
+        .route(
             "/settings/sessions/revoke-others",
             post(settings::appareils::revoke_others),
         )
@@ -894,6 +910,8 @@ pub fn build_router(state: AppState) -> Router {
         .merge(app)
         .layer(from_fn(web::error::error_pages))
         .merge(api::router())
+        // L'app iPhone : ses jetons, et ses routes sous `/api/app/v1`.
+        .merge(appli::router(&state))
         // Validation des mises à jour : deux routes publiques (sans session
         // ni CSRF), leurs erreurs restent du texte lisible par la page.
         .merge(

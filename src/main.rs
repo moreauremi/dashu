@@ -104,6 +104,7 @@ async fn main() -> anyhow::Result<()> {
   dashu organisation creer <nom> <domaine> <adresse>   organisation du pilote et son administrateur d'école
   dashu organisation lister    organisations, domaines, comptes
   dashu organisation fermer <numéro> [--confirmer]   supprime définitivement tous ses comptes
+  dashu organisation app <numéro> on|off   ouvre ou ferme l'app iPhone à l'école (fermée par défaut)
   dashu organisation annuaire <numéro> on|off   ouvre ou ferme l'annuaire « Mon école » (fermé par défaut)
   dashu organisation premium <numéro> on|off   options Premium de l'école (avenant)
   dashu abonnement etat <email>   abonnement Stripe d'un compte (support)
@@ -164,6 +165,11 @@ async fn serve() -> anyhow::Result<()> {
                 dashu::courrier::jetons::purger(&devices_pool, dashu::time::now()).await
             {
                 tracing::warn!("courrier : ménage impossible ({error})");
+            }
+            if let Err(error) =
+                dashu::appli::jetons::purger(&devices_pool, dashu::time::now()).await
+            {
+                tracing::warn!("app iPhone : ménage impossible ({error})");
             }
             if let Err(error) = dashu::parrainage::purger(&devices_pool, dashu::time::now()).await {
                 tracing::warn!("invitations : ménage impossible ({error})");

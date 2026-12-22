@@ -140,7 +140,7 @@ fn as_form(
 }
 
 /// `POST /api/v1/events` `{"title", "date", "start"?, "end"?, "all_day"?, "location"?, "space", "google"?}`
-async fn create_event(
+pub(crate) async fn create_event(
     user: ApiUser,
     State(state): State<AppState>,
     payload: Result<Json<EventBody>, JsonRejection>,
@@ -164,7 +164,7 @@ pub(crate) async fn event_create(
 }
 
 /// `GET /api/v1/events/{id}`
-async fn get_event(
+pub(crate) async fn get_event(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -173,7 +173,7 @@ async fn get_event(
 }
 
 /// `PATCH /api/v1/events/{id}` : les champs donnés changent, les autres restent.
-async fn update_event(
+pub(crate) async fn update_event(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
@@ -199,7 +199,7 @@ pub(crate) async fn event_update(
 }
 
 /// `DELETE /api/v1/events/{id}` : supprimé pour de bon, sa copie chez Google aussi.
-async fn delete_event(
+pub(crate) async fn delete_event(
     user: ApiUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,

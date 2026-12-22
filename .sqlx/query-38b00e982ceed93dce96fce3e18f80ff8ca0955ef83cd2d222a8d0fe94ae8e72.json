@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT title, body_md, space_id FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
+  "query": "SELECT title, body_md, space_id, revision AS \"revision!: i64\" FROM notes WHERE id = ? AND space_id IN (SELECT space_id FROM space_access WHERE user_id = ?)",
   "describe": {
     "columns": [
       {
@@ -17,6 +17,11 @@
         "name": "space_id",
         "ordinal": 2,
         "type_info": "Integer"
+      },
+      {
+        "name": "revision!: i64",
+        "ordinal": 3,
+        "type_info": "Integer"
       }
     ],
     "parameters": {
@@ -25,8 +30,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "dc9095ca2183fd4b999ea2b51715a9a3aadc40694aac60944309a7e9b5b4e95f"
+  "hash": "38b00e982ceed93dce96fce3e18f80ff8ca0955ef83cd2d222a8d0fe94ae8e72"
 }

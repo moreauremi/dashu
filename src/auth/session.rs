@@ -15,6 +15,7 @@ use tower_sessions::cookie::time::Duration;
 use tower_sessions::{Expiry, Session};
 
 use crate::AppState;
+use crate::appli::editeur::{self, Editeur};
 use crate::registry::{self, Tool};
 use crate::spaces::{self, Space, SpaceTag, url};
 use crate::tabbar::{self, Tab};
@@ -391,6 +392,8 @@ pub async fn sign_in(state: &AppState, session: &Session, user_id: i64) -> AppRe
     session
         .remove::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
         .await?;
+    // Une session ne porte jamais un compte et l'éditeur de l'app à la fois.
+    session.remove::<Editeur>(editeur::SESSION).await?;
     session.insert(USER_ID, user_id).await?;
     // La génération des sessions du compte, que cette session garde.
     let epoch = sqlx::query_scalar!("SELECT session_epoch FROM users WHERE id = ?", user_id)
@@ -425,11 +428,29 @@ pub struct Compte {
 ///
 /// Elle ouvre tout le site : elle ne doit jamais reconnaître une session d'une
 /// portée plus étroite (`uid_app`, l'éditeur de l'app iPhone), qui a sa propre
-/// clé et sa propre fonction.
+/// clé et sa propre fonction (`appli::editeur::compte_app`).
 pub async fn compte(state: &AppState, session: &Session) -> AppResult<Option<Compte>> {
     let Some(user_id) = session.get::<i64>(USER_ID).await? else {
         return Ok(None);
     };
+    let epoch = session.get::<i64>(EPOCH).await?.unwrap_or(0);
+    let par_microsoft = session
+        .get::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
+        .await?
+        .unwrap_or(false);
+    compte_permis(state, user_id, epoch, par_microsoft).await
+}
+
+/// Les règles d'un compte, communes à la session du site ([`compte`]) et aux
+/// jetons de l'app iPhone (`appli::jetons`) : autorisé, organisation ouverte,
+/// génération des sessions (`epoch`), « Microsoft seul » (`par_microsoft` :
+/// connexion faite par Microsoft).
+pub(crate) async fn compte_permis(
+    state: &AppState,
+    user_id: i64,
+    epoch: i64,
+    par_microsoft: bool,
+) -> AppResult<Option<Compte>> {
     let Some(user) = sqlx::query_as!(
         User,
         r#"SELECT id AS "id!", email, theme,
@@ -458,7 +479,6 @@ pub async fn compte(state: &AppState, session: &Session) -> AppResult<Option<Com
     else {
         return Ok(None);
     };
-    let epoch = session.get::<i64>(EPOCH).await?.unwrap_or(0);
     if user.organisation_fermee
         || epoch != user.session_epoch
         || !state.is_allowed(&user.email).await?
@@ -467,11 +487,8 @@ pub async fn compte(state: &AppState, session: &Session) -> AppResult<Option<Com
     }
     let mut a_lier = false;
     if user.organisation_id.is_some()
+        && !par_microsoft
         && let Some(lie) = crate::auth::microsoft::regle_seul(&state.db, user.id).await?
-        && !session
-            .get::<bool>(crate::auth::microsoft::PAR_MICROSOFT)
-            .await?
-            .unwrap_or(false)
     {
         // Compte lié : seule une session ouverte par Microsoft vaut.
         if lie {
@@ -492,19 +509,30 @@ impl FromRequestParts<AppState> for Ctx {
 
         let internal = |e: AppError| e.into_response();
 
-        let user_id = session
-            .get::<i64>(USER_ID)
+        // L'éditeur de l'app iPhone : seulement les routes de sa note.
+        let de_l_app = session
+            .get::<Editeur>(editeur::SESSION)
             .await
-            .map_err(|e| internal(e.into()))?;
-        if user_id.is_none() {
-            remember_target(&session, parts).await;
-            return Err(login_redirect(parts));
-        }
-
-        let Some(Compte { mut user, a_lier }) = compte(state, &session).await.map_err(internal)?
-        else {
-            let _ = session.flush().await;
-            return Err(login_redirect(parts));
+            .map_err(|e| internal(e.into()))?
+            .is_some();
+        let Compte { mut user, a_lier } = if de_l_app {
+            editeur::admettre(state, &session, parts)
+                .await
+                .map_err(internal)??
+        } else {
+            let user_id = session
+                .get::<i64>(USER_ID)
+                .await
+                .map_err(|e| internal(e.into()))?;
+            if user_id.is_none() {
+                remember_target(&session, parts).await;
+                return Err(login_redirect(parts));
+            }
+            let Some(compte) = compte(state, &session).await.map_err(internal)? else {
+                let _ = session.flush().await;
+                return Err(login_redirect(parts));
+            };
+            compte
         };
 
         // Essai fini (compte né d'une invitation) : lecture seule. Une
@@ -660,8 +688,9 @@ impl FromRequestParts<AppState> for Ctx {
         };
 
         // Appareils connectés : la session de cette requête est notée (au
-        // plus toutes les cinq minutes).
-        if let Some(id) = session.id() {
+        // plus toutes les cinq minutes). Celle de l'éditeur ne l'est pas : son
+        // iPhone est déjà dans la liste.
+        if !de_l_app && let Some(id) = session.id() {
             let user_agent = parts
                 .headers
                 .get(axum::http::header::USER_AGENT)

@@ -176,6 +176,7 @@ Aucune n'est obligatoire : sans elles, l'[assistant du premier lancement](#premi
 | `BACKUP_DIR` | Docker seulement | Dossier de l'hôte où vont les sauvegardes. |
 | `BIND_ADDR` | non | Adresse d'écoute, `0.0.0.0:3000` par défaut ; `127.0.0.1:3000` en production. |
 | `LOG_FORMAT` | non | `json` pour des logs en JSON, une ligne par événement. |
+| `APP_IOS` | non | `off` coupe l'app iPhone pour tout le monde (503) sans déconnecter personne. Vide ou `on` : ouverte aux comptes personnels, et école par école (`dashu organisation app <n°> on`). |
 | `RUST_LOG` | non | Niveau de log, `info` par défaut. |
 
 ## Comptes et connexion
@@ -307,6 +308,8 @@ Une application **multi-locataire** inscrite dans le locataire Entra de Rémi ; 
 - **Tests** : `tests/integration/microsoft.rs`, contre un faux émetteur local (`common/entra.rs`, avec un faux Graph) ; l'autorité et Graph ne se lisent jamais dans l'environnement.
 
 ### Annuaire « Mon école » (pilote)
+
+**L'app iPhone** est fermée à chaque école par défaut : `dashu organisation app <n°> on` l'ouvre, `off` la ferme et déconnecte tous ses téléphones (rouvrir n'en ranime aucun). L'app a ses propres jetons (`src/appli`, [ios/ARCHITECTURE.md](ios/ARCHITECTURE.md)) : ils n'ouvrent ni l'API ni le connecteur Claude, qui restent refusés aux écoles.
 
 Les comptes d'une école se retrouvent dans « Mon école » (barre latérale, `/mon-ecole`) : prénom, nom, `@nom`, jamais l'adresse. Il est **fermé par défaut** : l'école signe l'avenant et les comptes existants sont prévenus 15 jours avant, puis `dashu organisation annuaire <n°> on` (et `off` pour le refermer ; fermé, `/mon-ecole` répond 404 et l'entrée disparaît). Chacun peut se retirer avec « Me montrer dans l'annuaire de mon école » (la case `trouvable`) ; la **photo** ne s'y montre que si la personne coche « Montrer ma photo dans l'annuaire de mon école » (décochée par défaut), sinon ses initiales. La page « Gérer l'école » (`/ecole`, l'administrateur) reste des nombres seulement ; l'administrateur figure dans l'annuaire comme un membre.
 
