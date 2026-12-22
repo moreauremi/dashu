@@ -1,0 +1,60 @@
+import Foundation
+import SurvolKit
+import Testing
+
+@testable import Survol
+
+/// La file des envois : ni perte, ni double, ni mélange de comptes.
+@MainActor
+struct EnvoisTests {
+    private let dossier = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private let lieu = Lieu(espace: "ecole", dossier: nil)
+
+    private func file(_ transport: any Transport) throws -> EnvoisEnCours {
+        let session = Session(
+            serveur: try #require(URL(string: "https://essai.invalid")), transport: transport, coffre: CoffreMemoire(renouvellement: "essai"),
+            cache: Cache(dossier: dossier.appending(path: "cache")), essai: true
+        )
+        return EnvoisEnCours(session: session, dossier: dossier.appending(path: "brouillons"))
+    }
+
+    private func photo() throws -> SourceEnvoi {
+        try FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
+        let url = dossier.appending(path: "\(UUID().uuidString).jpg")
+        try Data("photo".utf8).write(to: url)
+        return SourceEnvoi(url: url, nom: "photo.jpg")
+    }
+
+    private func attendre(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(condition())
+    }
+
+    @Test func uneSessionFinieGardeLesEnvoisDeSonCompte() throws {
+        let envois = try file(Refuse(code: nil))
+        envois.ajouter([try photo()], dans: lieu, stockage: nil)
+        #expect(envois.transferts.isEmpty, "compte inconnu : rien n'entre")
+        envois.ouvrir(compte: 1)
+        envois.ajouter([try photo()], dans: lieu, stockage: nil)
+        #expect(envois.transferts.count == 1)
+        envois.oublier()
+        #expect(envois.transferts.isEmpty)
+        envois.ouvrir(compte: 2)
+        #expect(envois.transferts.isEmpty, "un autre compte ne les voit pas")
+        envois.ouvrir(compte: 1)
+        #expect(envois.transferts.count == 1)
+    }
+}
+
+/// Donne un jeton, puis refuse tout avec ce code ; `nil` : pas de réseau.
+private struct Refuse: Transport {
+    let code: Int?
+
+    func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard let code, let url = r.url else { throw URLError(.notConnectedToInternet) }
+        let jeton = url.path() == "/app/jeton"
+        let corps = jeton ? #"{"acces":"a","renouvellement":"r","expire_dans":3600}"# : #"{"error":"refusé"}"#
+        guard let reponse = HTTPURLResponse(url: url, statusCode: jeton ? 200 : code, httpVersion: nil, headerFields: nil) else { throw URLError(.badURL) }
+        return (Data(corps.utf8), reponse)
+    }
+}

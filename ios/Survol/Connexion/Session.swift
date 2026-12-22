@@ -30,6 +30,8 @@ final class Session {
     @ObservationIgnored var resteUnBrouillon: () -> Bool = { false }
     /// La messagerie aussi : un message pas encore parti, ou à moitié écrit.
     @ObservationIgnored var resteUnMessage: () -> Bool = { false }
+    /// Les fichiers qui partent. Un écran recréé retrouve cette file : la sienne relirait le journal et enverrait tout deux fois.
+    @ObservationIgnored private(set) lazy var envois = EnvoisEnCours(session: self)
     /// La suppression du compte est partie et sa réponse s'est perdue : si le serveur ne nous connaît plus, c'est qu'il
     /// l'a faite, et tout s'efface d'ici, brouillons compris. Gardé même si l'app est tuée.
     @ObservationIgnored var suppressionEnDoute = false { didSet { menage?.douter(suppressionEnDoute) } }

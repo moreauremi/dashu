@@ -62,7 +62,7 @@ final class ModeleFichiers {
     init(session: Session) {
         self.session = session
         ouvreur = OuvreurFichiers(session: session)
-        envois = EnvoisEnCours(session: session)
+        envois = session.envois
         vignettes = Vignettes(session: session)
         envois.termine = { [weak self] fichier in self?.apparu(fichier) }
     }

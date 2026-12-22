@@ -14,8 +14,11 @@ public struct EnvoiEnAttente: Codable, Sendable, Identifiable, Equatable {
     public var local: String
     /// L'envoi ouvert chez le serveur, une fois ouvert.
     public var upload: String?
+    /// Celui qui l'a choisi : jamais envoyé depuis un autre compte.
+    public var compte: Int?
 
-    public init(id: UUID = UUID(), nom: String, taille: Int, espace: String?, dossier: Int?, local: String, upload: String? = nil) {
+    public init(id: UUID = UUID(), nom: String, taille: Int, espace: String?, dossier: Int?, local: String, upload: String? = nil,
+                compte: Int? = nil) {
         self.id = id
         self.nom = nom
         self.taille = taille
@@ -23,6 +26,7 @@ public struct EnvoiEnAttente: Codable, Sendable, Identifiable, Equatable {
         self.dossier = dossier
         self.local = local
         self.upload = upload
+        self.compte = compte
     }
 }
 
@@ -37,7 +41,7 @@ public struct JournalEnvois: Sendable {
         fichiers.envois.appendingPathComponent(envoi.local, isDirectory: false)
     }
 
-    /// Lève si le journal existe sans pouvoir se lire (iPhone verrouillé) : ce n'est pas un journal vide, et rien ne doit
+    /// Tous comptes confondus. Lève si le journal existe sans pouvoir se lire (iPhone verrouillé) : ce n'est pas un journal vide, et rien ne doit
     /// s'écrire par-dessus.
     private func lire() throws -> [EnvoiEnAttente] {
         guard FileManager.default.fileExists(atPath: journal.path) else { return [] }
@@ -46,9 +50,9 @@ public struct JournalEnvois: Sendable {
         return (try? JSONDecoder().decode([EnvoiEnAttente].self, from: octets)) ?? []
     }
 
-    /// Ceux qui restent à envoyer, dans l'ordre. Un envoi dont la copie a disparu est écarté.
-    public func lister() throws -> [EnvoiEnAttente] {
-        try lire().filter { FileManager.default.fileExists(atPath: fichier(de: $0).path) }
+    /// Ceux de ce compte qui restent à envoyer, dans l'ordre. Un envoi dont la copie a disparu est écarté.
+    public func lister(compte: Int) throws -> [EnvoiEnAttente] {
+        try lire().filter { $0.compte == compte && FileManager.default.fileExists(atPath: fichier(de: $0).path) }
     }
 
     private func ecrire(_ liste: [EnvoiEnAttente]) throws {
@@ -58,7 +62,7 @@ public struct JournalEnvois: Sendable {
 
     /// Range une copie du contenu dans `envois/` et rend l'envoi à ajouter au journal. `source` est copiée (pas déplacée) :
     /// l'appelant efface la sienne. Le nom est celui que verra le serveur (`NomsFichiers.nettoye`).
-    public func ajouter(copiant source: URL, nom: String, espace: String?, dossier: Int?) throws -> EnvoiEnAttente {
+    public func ajouter(copiant source: URL, nom: String, espace: String?, dossier: Int?, compte: Int) throws -> EnvoiEnAttente {
         let avant = try lire()
         try fichiers.preparer(fichiers.envois)
         let id = UUID()
@@ -67,7 +71,7 @@ public struct JournalEnvois: Sendable {
         try FileManager.default.copyItem(at: source, to: destination)
         fichiers.proteger(destination)
         let taille = try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        let envoi = EnvoiEnAttente(id: id, nom: NomsFichiers.nettoye(nom), taille: taille, espace: espace, dossier: dossier, local: local)
+        let envoi = EnvoiEnAttente(id: id, nom: NomsFichiers.nettoye(nom), taille: taille, espace: espace, dossier: dossier, local: local, compte: compte)
         try ecrire(avant + [envoi])
         return envoi
     }

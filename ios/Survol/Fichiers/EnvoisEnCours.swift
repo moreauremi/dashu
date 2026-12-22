@@ -38,6 +38,8 @@ struct SourceEnvoi {
 }
 
 /// La file des envois : un à la fois, repris après une coupure ou un redémarrage (le serveur garde les octets reçus).
+/// Une seule pour toute l'app (`Session.envois`) : deux enverraient chaque fichier deux fois. Ses fichiers sont à côté des
+/// brouillons : ils survivent à une session expirée, et partent avec « Se déconnecter ».
 @Observable @MainActor
 final class EnvoisEnCours {
     private(set) var transferts: [Transfert] = []
@@ -51,14 +53,30 @@ final class EnvoisEnCours {
     @ObservationIgnored private let journal: JournalEnvois
     @ObservationIgnored private let televerseur: Televerseur
     @ObservationIgnored private var actif: Transfert?
+    @ObservationIgnored private var compte: Int?
 
-    init(session: Session) {
+    init(session: Session, dossier: URL = Brouillons.deLApp.dossier) {
         self.session = session
-        journal = JournalEnvois(fichiers: FichiersLocaux(cache: session.client.dossierDuCache))
+        journal = JournalEnvois(fichiers: FichiersLocaux(cache: dossier))
         televerseur = Televerseur(serveur: session.client)
-        // Ce qui n'avait pas fini au dernier lancement repart tout de suite.
-        transferts = ((try? journal.lister()) ?? []).map(Transfert.init)
+    }
+
+    /// Rien ne se montre ni ne part avant. Ce qui n'avait pas fini au dernier lancement repart tout de suite. Un journal
+    /// illisible (iPhone verrouillé) se relit au prochain réveil.
+    func ouvrir(compte: Int) {
+        guard compte != self.compte, let reste = try? journal.lister(compte: compte) else { return }
+        oublier()
+        self.compte = compte
+        transferts = reste.map(Transfert.init)
         lancer()
+    }
+
+    /// La session est finie : plus rien ne se montre ni ne part. Les fichiers restent, sauf si « Se déconnecter » les a effacés.
+    func oublier() {
+        actif?.tache?.cancel()
+        actif = nil
+        compte = nil
+        transferts = []
     }
 
     var enCours: Bool { transferts.contains { $0.etat == .enCours || $0.etat == .attente } }
@@ -68,6 +86,10 @@ final class EnvoisEnCours {
     /// Range une copie de chaque source dans `envois/`, et met l'envoi en file. Dit avant d'envoyer ce que le serveur refuserait
     /// (taille maximale, plafond du compte) quand la route `/files/stockage` le permet.
     func ajouter(_ sources: [SourceEnvoi], dans lieu: Lieu, stockage: Stockage?) {
+        guard let compte else {
+            avis = Avis(texte: "Survol ne connaît pas encore ton compte sur cet iPhone. Réessaie dans un instant.", sorte: .echec)
+            return
+        }
         var refuses: [String] = []
         var occupe = stockage?.used ?? 0
         for s in sources {
@@ -86,7 +108,7 @@ final class EnvoisEnCours {
                 continue
             }
             do {
-                let envoi = try journal.ajouter(copiant: s.url, nom: s.nom, espace: lieu.espace, dossier: lieu.dossier)
+                let envoi = try journal.ajouter(copiant: s.url, nom: s.nom, espace: lieu.espace, dossier: lieu.dossier, compte: compte)
                 occupe += taille
                 transferts.append(Transfert(envoi))
             } catch {
@@ -139,7 +161,7 @@ final class EnvoisEnCours {
     // MARK: La file
 
     private func lancer() {
-        guard actif == nil, let t = transferts.first(where: { $0.etat == .attente }) else { return }
+        guard actif == nil, compte != nil, session.etat == .connectee, let t = transferts.first(where: { $0.etat == .attente }) else { return }
         actif = t
         t.etat = .enCours
         t.tache = Task { await executer(t) }

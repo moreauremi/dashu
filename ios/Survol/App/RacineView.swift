@@ -47,11 +47,15 @@ struct RacineView: View {
             async let lesEspaces: Void = espaces.charger()
             async let lesReglages: Void = reglages.charger()
             _ = await (lesEspaces, lesReglages)
+            if let moi = espaces.moi { session.envois.ouvrir(compte: moi.id) }
+            session.envois.reprendreTout()
             await reglages.chargerLaPhoto()
             await ModeleRevisions.envoyerCeQuiAttend(session, espaces)
             await ModeleTaches.envoyerLesAjouts(session, espaces)
             await ModeleNotes.envoyerLesNouvelles(session, espaces)
         }
+        // Sans attendre le réseau : la copie de l'iPhone dit déjà quel compte c'est.
+        .onChange(of: espaces.moi?.id, initial: true) { _, compte in if let compte { session.envois.ouvrir(compte: compte) } }
         // Pas en mode essai : la question d'iOS couvrirait les captures.
         .task { if !ModeEssai.actif { await Autorisation.demanderAuDebut() } }
         // Un réglage changé ici ou ailleurs, un module coupé : la liste et la sélection changent d'un seul geste.

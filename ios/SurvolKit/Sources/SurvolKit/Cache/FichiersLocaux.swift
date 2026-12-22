@@ -1,5 +1,6 @@
 // Les fichiers de l'utilisateur posés sur le téléphone : ceux qu'il ouvre (`ouverts/`) et ceux qu'il envoie (`envois/`).
-// Ils vivent **dans le dossier du cache du compte** : `Cache.effacer()` (déconnexion, `invalid_grant`, 30 jours sans contact)
+// Les envois vivent à côté des brouillons, que seul « Se déconnecter » efface. Les fichiers ouverts vivent
+// **dans le dossier du cache du compte** : `Cache.effacer()` (déconnexion, `invalid_grant`, 30 jours sans contact)
 // les emporte avec lui. Protection `completeUnlessOpen`, hors sauvegarde iCloud (exigence 13) ; les fichiers ouverts
 // sont en plus effacés à chaque lancement (exigence des fichiers, Yasmine).
 

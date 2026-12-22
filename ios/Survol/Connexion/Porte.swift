@@ -39,6 +39,7 @@ struct Porte: View {
             guard etat == .deconnectee else { return }
             Systeme.effacer()
             AjoutsDeTaches.deLApp.fermer()
+            session.envois.oublier()
         }
         .onChange(of: phase) { _, phase in
             if phase == .background { revient = true }
