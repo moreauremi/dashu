@@ -74,6 +74,8 @@ final class ModeleReunion {
     }
 
     private func verifier() async {
+        // Le simulateur ne transcrit pas : en démonstration, l'écran se montre prêt, mais sans langue rien ne s'écoute.
+        if ModeEssai.actif { return transcription = .prete }
         guard SpeechTranscriber.isAvailable else {
             transcription = .impossible("Cet iPhone ne sait pas transcrire sur place. Rien d’autre à faire : Survol n’envoie pas le son ailleurs.")
             return
