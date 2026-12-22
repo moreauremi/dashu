@@ -227,6 +227,23 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: false,
         avant_premiere: false,
     },
+    // Même moule que le Journal : éteint tant que le compte ne l'a pas allumé,
+    // personnel, sans espace dans l'adresse (src/candidatures).
+    Tool {
+        id: "candidatures",
+        name: "Candidatures",
+        icon: "work",
+        route: "/candidatures",
+        scoped: false,
+        key: "",
+        command: "candidatures",
+        aliases: &["stages", "offres"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
 ];
 
 /// Message montré quand on ouvre l'adresse d'un outil masqué.

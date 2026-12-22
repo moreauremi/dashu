@@ -347,6 +347,35 @@ async fn write<W: AsyncWrite + Unpin>(
             .await?;
     }
 
+    // Candidatures : même règle que le journal. Le contact est une donnée d'un
+    // tiers que le compte a saisie : elle sort avec le reste.
+    let candidatures = crate::candidatures::toutes(db, user).await?;
+    if !candidatures.is_empty() {
+        let mut csv = String::from(
+            "\u{feff}organisme;poste;lien;étape;envoyée le;entretien le;heure;réponse le;contact;e-mail du contact;note\r\n",
+        );
+        for c in &candidatures {
+            let vide = String::new();
+            let row = [
+                &c.organisme,
+                &c.poste,
+                &c.lien,
+                &c.etape,
+                c.envoye_le.as_ref().unwrap_or(&vide),
+                c.entretien_le.as_ref().unwrap_or(&vide),
+                c.entretien_a.as_ref().unwrap_or(&vide),
+                c.reponse_le.as_ref().unwrap_or(&vide),
+                &c.contact_nom,
+                &c.contact_email,
+                &c.note,
+            ];
+            csv.push_str(&row.map(|v| csv_field(v)).join(";"));
+            csv.push_str("\r\n");
+        }
+        zip.add_bytes("candidatures.csv", stamp, csv.as_bytes())
+            .await?;
+    }
+
     memoire(state, user, &mut zip, stamp, &mut missing).await?;
 
     if !missing.is_empty() {
@@ -409,6 +438,7 @@ fn readme(email: &str, now: i64) -> String {
          taches.csv  les tâches (séparateur « ; », s'ouvre dans Excel ou Numbers)\r\n\
          agenda.ics  les événements créés dans {app}, à importer dans un agenda\r\n\
          journal-alternance.csv  ton journal d'alternance, si tu en as un (même module éteint)\r\n\
+         candidatures.csv  tes candidatures, avec le contact que tu y as noté, si tu en as (même module éteint)\r\n\
          memoire.zip ta mémoire de Claude (tes notes), si tu en as une : un zip dans le zip\r\n\
          \r\n\
          Ne sont pas dans l'export : les espaces rejoints (ils appartiennent à leur\r\n\

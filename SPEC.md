@@ -4242,3 +4242,31 @@ Décisions de Rémi du 17 décembre 2026 : un journal pour noter, chaque jour pa
 ## Laissé de côté
 
 Lien vers une note, widget, `/add journal`, rappel du soir, auto-enregistrement, statistiques, partage avec le tuteur, vue mois, bouton « effacer mes données du module », case « J'ai compris » du bandeau (demanderait du JavaScript et `npm run build` ; le bandeau reste simplement toujours visible), lien d'une preuve E5 vers un jour du journal (décision de Rémi à prendre).
+
+# dashu — Candidatures
+
+Demande de Rémi du 22 décembre 2026 : un module pour suivre la recherche d'un stage, d'une alternance ou d'une école (beaucoup d'étudiants de MyDigitalSchool sont en alternance). Migration `0066`. Même moule que le Journal d'alternance.
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut** (`/candidatures`, entrée de `TOOLS`), allumé dans Réglages › Modules ; comptes d'école compris. Coupé : 404 partout (pages, API), les données restent.
+- **Personnel, sans espace** : table `cand_candidatures (user_id, …)`, chaque requête filtre sur `user_id`, un identifiant d'une autre personne répond 404. Donc **jamais visible dans un espace partagé** ; l'école n'a aucune page qui les lise.
+- **Le plus petit périmètre** : organisme, poste, lien de l'offre (http ou https seulement), étape (À envoyer, Envoyée, Entretien, Réponse), dates (envoi, entretien et heure, réponse), contact facultatif (nom, e-mail), note, jusqu'à 5 fichiers de Fichiers (CV, lettre ; un lien, pas une copie). 300 candidatures au plus par compte.
+- **Le tableau est celui des Tâches** : mêmes classes (`.board`, `.board-card`, `.board-tabs`, `.board-zones`) et même `tasks.js` (glisser, menu « Déplacer vers… », carte remise à sa place avec un message si le serveur refuse). Seul ajout : `.board-4` (quatre colonnes) et deux attributs lus par le script, `data-deplacer` (l'adresse) et `data-erreur` (le message).
+- **À relancer cette semaine** : une candidature « Envoyée » sans réponse depuis 10 jours (depuis la dernière relance prévue, sinon l'envoi) remonte au-dessus du tableau. « Créer la tâche » crée « Relancer <organisme> » pour le jour même et repousse la candidature de 10 jours. Sur la fiche, une candidature avec un jour d'entretien crée l'événement d'agenda (une heure, ou la journée).
+- **Données de tiers** (nom et e-mail d'un recruteur) : facultatives, texte d'aide sous le champ, effacées avec la candidature (`ON DELETE CASCADE`) et avec le compte, présentes dans l'export du compte (`candidatures.csv`, formules de tableur neutralisées). La tâche et l'événement créés portent seulement l'organisme et vont dans l'espace choisi ; **l'écran dit que ses membres le voient**. Aucun contact ni note n'y passe.
+- **Rien vers une IA, aucun appel sortant** (le lien est gardé, jamais ouvert par le serveur), absent du connecteur Claude. API `/api/v1/candidatures` (liste, lecture, création, `PATCH`, suppression), sans les fichiers, la relance ni l'entretien.
+
+## Critères d'acceptation
+
+- [ ] Compte sans le module : 404 sur chaque adresse, en GET et en POST, API comprise ; rien dans le connecteur. Éteindre garde les données.
+- [ ] Un compte ne lit, n'écrit ni n'efface jamais la candidature d'un autre (pages, API, fichiers joints) ; un membre d'un espace partagé, l'autre élève et la direction de l'école ne voient rien.
+- [ ] Glisser une carte change l'étape (`POST /candidatures/{id}/etape`, champ `status`) ; une étape avancée prend la date du jour ; une étape inconnue est refusée.
+- [ ] 10 jours sans réponse : à relancer ; 9 : non. La tâche de relance sort la candidature de la liste.
+- [ ] Lien `javascript:`, e-mail invalide, date ou heure invalide, champ trop long : refusés avec le nom du champ.
+- [ ] Un fichier d'un autre compte n'est pas joignable ; retirer un lien ou effacer la candidature garde le fichier.
+- [ ] Export du compte (module éteint compris) et suppression du compte (lignes, contact, liens) testés.
+
+## Laissé de côté
+
+Type (stage, alternance, école) comme champ à part (le poste le dit), statut « refusée » ou « acceptée » (la note le dit), plusieurs contacts, rappel par notification, widget, `/add`, import d'un tableur, historique des relances, fichiers joints et relance par l'API.
