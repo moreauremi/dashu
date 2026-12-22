@@ -96,6 +96,62 @@ public struct ListeConversations: Codable, Sendable, Hashable {
     public var unread: Int
     /// Présent : la messagerie attend l'accord du compte, et la liste est vide. Absent : rien à demander.
     public var agreement: AccordMessagerie?
+    /// Les demandes par `@nom` ; absent : un compte d'école, un serveur plus ancien, ou pas encore d'accord.
+    public var requests: DemandesMessages?
+}
+
+/// Recevoir des demandes ? Les mots du serveur ; sans réponse, c'est non.
+public struct QuestionDemandes: Codable, Sendable, Hashable {
+    public var title: String
+    public var help: String
+    public var yes: String
+    public var no: String
+}
+
+public struct DemandeRecue: Codable, Sendable, Hashable, Identifiable {
+    public let id: Int
+    public var from: Personne
+    /// Sans l'arobase. Toujours montré : un nom se choisit, pas un `@nom` déjà pris.
+    public var username: String
+    public var at: Int
+}
+
+public struct DemandeEnvoyee: Codable, Sendable, Hashable, Identifiable {
+    public var username: String
+    public var at: Int
+    public var id: String { username }
+}
+
+public struct DemandesMessages: Codable, Sendable, Hashable {
+    public var enabled: Bool
+    /// À poser une fois ; `nil` : déjà répondu.
+    public var question: QuestionDemandes?
+    /// À montrer après un envoi. Le serveur répond pareil si le nom n'existe pas : ne rien laisser supposer d'autre.
+    public var note: String
+    public var received: [DemandeRecue]
+    public var sent: [DemandeEnvoyee]
+
+    /// Le `@nom` d'une recherche, sans l'arobase ; `nil` tant qu'il est trop court pour en être un (3 signes). Qu'il existe
+    /// ou non ne se dit jamais.
+    public static func nom(_ saisie: String) -> String? {
+        let mot = saisie.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard mot.hasPrefix("@"), mot.count > 3, !mot.contains(where: \.isWhitespace) else { return nil }
+        return String(mot.dropFirst())
+    }
+}
+
+/// La réponse à une demande envoyée ou acceptée : la conversation à ouvrir, s'il y en a une.
+public struct SuiteDemande: Codable, Sendable { public let conversation: Int? }
+
+/// `PUT /messaging/agreement`. La réponse à la question est facultative.
+public struct CorpsAccord: Encodable, Sendable {
+    let version: String
+    let requests: Bool?
+
+    public init(version: String, requests: Bool?) {
+        self.version = version
+        self.requests = requests
+    }
 }
 
 /// À lire avant d'ouvrir sa messagerie : les mots du serveur, montrés tels quels.
@@ -107,6 +163,7 @@ public struct AccordMessagerie: Codable, Sendable, Hashable {
     /// Les textes des deux boutons ; `decline` est nul si la personne a déjà refusé.
     public var agree: String
     public var decline: String?
+    public var requests: QuestionDemandes?
 }
 
 /// L'accord déjà donné, tant qu'il peut se retirer.
@@ -187,6 +244,8 @@ public enum EvenementDirect: Decodable, Sendable, Equatable {
     case conversation(Int)
     case lu(conversation: Int, compte: Int, jusqua: Int)
     case ecrit(conversation: Int, compte: Int, nom: String)
+    /// Une demande est arrivée : la liste est à relire.
+    case demande
     /// Le serveur ferme : session finie, ou messagerie éteinte.
     case fini
 
@@ -198,6 +257,7 @@ public enum EvenementDirect: Decodable, Sendable, Equatable {
         switch type {
         case "ready": self = .pret
         case "gone": self = .fini
+        case "request": self = .demande
         case "message": self = .message(try c.decode(Message.self, forKey: .message))
         case "conversation": self = .conversation(try c.decode(Int.self, forKey: .conversation))
         case "read":

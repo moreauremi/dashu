@@ -33,6 +33,25 @@ import Testing
         #expect(String(decoding: try JSONEncoder().encode(ReglagesMessages(read_receipts: true)), as: UTF8.self) == #"{"read_receipts":true}"#)
     }
 
+    // MARK: Les demandes
+
+    @Test func unNomSeDemandeEntierEtSansSupposer() {
+        #expect(DemandesMessages.nom("@karim.b") == "karim.b")
+        #expect(DemandesMessages.nom(" @abc ") == "abc")
+        for refuse in ["", "@", "@ab", "karim.b", "@karim b"] { #expect(DemandesMessages.nom(refuse) == nil, "\(refuse)") }
+    }
+
+    @Test func lesDemandesSontFacultatives() throws {
+        func lire<T: Decodable>(_ json: String) throws -> T { try JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+        let ecole: ListeConversations = try lire(#"{"conversations":[],"unread":0,"requests":null}"#)
+        #expect(ecole.requests == nil)
+        let perso: ListeConversations = try lire(#"{"conversations":[],"unread":1,"requests":{"enabled":true,"note":"N","received":[{"id":3,"from":{"id":9,"name":"K","initials":"K","color":"teal"},"username":"k.b","at":1}],"sent":[{"username":"x.y","at":2}]}}"#)
+        #expect(perso.requests?.received.first?.username == "k.b")
+        #expect(perso.requests?.question == nil)
+        #expect(try JSONDecoder().decode(EvenementDirect.self, from: Data(#"{"type":"request"}"#.utf8)) == .demande)
+        #expect(String(decoding: try JSONEncoder().encode(CorpsAccord(version: "1", requests: nil)), as: UTF8.self) == #"{"version":"1"}"#)
+    }
+
     // MARK: Le fil
 
     @Test func unMessageArriveASaPlaceEtUneSeuleFois() {

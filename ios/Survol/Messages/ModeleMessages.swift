@@ -11,6 +11,8 @@ final class ModeleMessages {
 
     private(set) var liste: [ResumeConversation] = []
     private(set) var nonLus = 0
+    /// Les demandes par `@nom` ; `nil` : ce compte n'en a pas.
+    private(set) var demandes: DemandesMessages?
     /// Ce qu'il faut accepter avant d'utiliser la messagerie ; `nil` : elle est ouverte.
     private(set) var accord: AccordMessagerie?
     /// Rien n'est encore arrivé.
@@ -65,7 +67,7 @@ final class ModeleMessages {
         reprendreLaFile(moi)
         if charge, let lu: Lu<ListeConversations> = session.client.enCache(Self.route) {
             (liste, nonLus, accord) = (lu.valeur.conversations, lu.valeur.unread, lu.valeur.agreement)
-            (recue, charge) = (lu.date, false)
+            (demandes, recue, charge) = (lu.valeur.requests, lu.date, false)
         }
         await charger()
         await ouverte?.charger()
@@ -116,6 +118,8 @@ final class ModeleMessages {
             if lecteur == compte { relireLaListe() }
         case .ecrit(let id, let auteur, let nom):
             if ouverte?.id == id { ouverte?.ecrit(auteur, nom) }
+        case .demande:
+            relireLaListe()
         case .fini:
             break
         }
@@ -146,6 +150,7 @@ final class ModeleMessages {
                     liste = lu.valeur.conversations
                     nonLus = lu.valeur.unread
                     accord = lu.valeur.agreement
+                    demandes = lu.valeur.requests
                     charge = false
                 }
                 espaces.messagerie = true
@@ -169,6 +174,7 @@ final class ModeleMessages {
         liste = []
         nonLus = 0
         accord = nil
+        demandes = nil
         recue = .distantPast
         oublierLaCopie(Self.route)
     }
@@ -176,9 +182,10 @@ final class ModeleMessages {
     // MARK: L'accord
 
     /// Rend ce qu'il faut dire en cas d'échec. Accepter deux fois ne change rien : après une réponse perdue, on recommence.
-    func accepter(_ texte: AccordMessagerie) async -> String? {
+    /// `demandes` : la réponse à la question, si elle en a une.
+    func accepter(_ texte: AccordMessagerie, demandes: Bool? = nil) async -> String? {
         do {
-            let _: Vide = try await session.client.ecrire(.put, "/messaging/agreement", ["version": texte.version])
+            let _: Vide = try await session.client.ecrire(.put, "/messaging/agreement", CorpsAccord(version: texte.version, requests: demandes))
         } catch ErreurSurvol.conflit {
             await charger()
             return "Ce texte vient de changer. Relis-le avant d’accepter."
@@ -244,6 +251,40 @@ final class ModeleMessages {
             nonLus = max(0, nonLus - 1)
         }
         await tenter { let _: Vide = try await $0.ecrire(.post, "\(Self.route)/\(id)/answer", ["accept": accepter]) }
+        await charger()
+    }
+
+    // MARK: Les demandes par @nom
+
+    /// La conversation, si on pouvait déjà lui écrire. `nil` : la demande est partie, et rien ne dit si elle est arrivée.
+    func demander(_ nom: String) async throws -> Int? {
+        let suite: SuiteDemande = try await session.client.ecrire(.post, "/messaging/requests", ["username": nom])
+        relireLaListe()
+        return suite.conversation
+    }
+
+    /// Rend la conversation ouverte en acceptant.
+    func repondre(a demande: DemandeRecue, accepter: Bool) async -> Int? {
+        let suite: SuiteDemande? = await tenter { try await $0.ecrire(.post, "/messaging/requests/\(demande.id)/answer", ["accept": accepter]) }
+        if suite != nil {
+            withAnimation(.snappy) {
+                demandes?.received.removeAll { $0.id == demande.id }
+                nonLus = max(0, nonLus - 1)
+            }
+        }
+        // Une demande retirée ou expirée (404) s'en va aussi.
+        await charger()
+        return suite?.conversation
+    }
+
+    func recevoirDesDemandes(_ oui: Bool) async {
+        let avant = demandes
+        withAnimation(.snappy) {
+            demandes?.enabled = oui
+            demandes?.question = nil
+        }
+        let fait: Vide? = await tenter { try await $0.ecrire(.put, "/messaging/settings", ["requests": oui]) }
+        if fait == nil { withAnimation(.snappy) { demandes = avant } }
         await charger()
     }
 

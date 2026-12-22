@@ -57,7 +57,8 @@ struct ModeleMessagesTests {
         #expect(espaces.coupes.contains("messages"))
         await modele.charger()
         #expect(!espaces.coupes.contains("messages"))
-        #expect(modele.nonLus == 3)
+        #expect(modele.nonLus == 4)
+        #expect(modele.demandes?.received.count == 1)
         #expect(modele.invitations.count == 1)
     }
 
@@ -109,6 +110,29 @@ struct ModeleMessagesTests {
         #expect(modele.accord == nil)
         #expect(!modele.liste.isEmpty)
         #expect(modele.envois.first?.etat == .echec, "à la personne de dire si elle le renvoie")
+    }
+
+    @Test func uneDemandeAccepteeOuvreLaConversation() async throws {
+        let session = try session(TransportEssai())
+        let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))
+        await modele.charger()
+        let demande = try #require(modele.demandes?.received.first)
+        let conversation = await modele.repondre(a: demande, accepter: true)
+        #expect(conversation != nil)
+        #expect(modele.demandes?.received.isEmpty == true)
+        #expect(modele.nonLus == 3)
+    }
+
+    /// Un `@nom` inconnu et un vrai donnent la même réponse ; quelqu'un à qui l'on peut déjà écrire ouvre la conversation.
+    @Test func demanderNApprendRien() async throws {
+        let session = try session(TransportEssai())
+        let modele = ModeleMessages(session: session, espaces: EspaceActif(session: session))
+        await modele.charger()
+        #expect(try await modele.demander("personne.ici") == nil)
+        #expect(try await modele.demander("hugo.lambert") == 1)
+        await modele.recevoirDesDemandes(false)
+        #expect(modele.demandes?.enabled == false)
+        #expect(modele.demandes?.sent.map(\.username) == ["personne.ici"])
     }
 
     @Test func modifierRendLeBrouillonDAvant() async throws {

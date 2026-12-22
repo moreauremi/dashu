@@ -210,6 +210,8 @@ struct LigneMessage: View {
     }
 
     private func phrase(_ evenement: String) -> String {
+        // À deux, personne ne rejoint un groupe : l'autre a accepté la demande.
+        if !groupe, evenement == "rejoint" { return mien ? "Tu as accepté la demande" : "\(message.nom) a accepté ta demande" }
         let mots: (lui: String, toi: String, suite: String) = switch evenement {
         case "cree": ("a créé", "as créé", "le groupe")
         case "rejoint": ("a rejoint", "as rejoint", "le groupe")

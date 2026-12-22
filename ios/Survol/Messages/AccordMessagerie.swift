@@ -8,6 +8,8 @@ struct VueAccord: View {
 
     @State private var envoi = false
     @State private var erreur: String?
+    /// La réponse à la question facultative ; rien n'est choisi d'avance.
+    @State private var demandes: Bool?
 
     var body: some View {
         List {
@@ -22,8 +24,19 @@ struct VueAccord: View {
                 LigneExterne(titre: "Politique de confidentialité", adresse: PagesDuSite.url("/confidentialite", serveur: modele.session.serveur))
             }
             .listRowBackground(Jeton.carte)
+            if let question = accord.requests {
+                Section {
+                    choix(question.yes, true)
+                    choix(question.no, false)
+                } header: {
+                    EnTete(titre: question.title)
+                } footer: {
+                    Text(question.help)
+                }
+                .listRowBackground(Jeton.carte)
+            }
             Section {
-                Button { envoyer { await modele.accepter(accord) } } label: {
+                Button { envoyer { await modele.accepter(accord, demandes: demandes) } } label: {
                     // Le texte garde sa place pendant l'envoi : le bouton ne change pas de taille.
                     Text(accord.agree)
                         .opacity(envoi ? 0 : 1)
@@ -59,6 +72,22 @@ struct VueAccord: View {
         .contentMargins(.bottom, 88, for: .scrollContent)
         .refreshable { await modele.charger() }
         .bandeauHorsLigne(modele.horsLigne)
+    }
+
+    private func choix(_ titre: String, _ valeur: Bool) -> some View {
+        let choisi = demandes == valeur
+        return Button { demandes = choisi ? nil : valeur } label: {
+            HStack {
+                Text(titre).foregroundStyle(Jeton.texte)
+                Spacer()
+                Image(systemName: choisi ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(choisi ? AnyShapeStyle(.tint) : AnyShapeStyle(Jeton.texte3))
+                    .accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .disabled(envoi)
+        .accessibilityAddTraits(choisi ? .isSelected : [])
     }
 
     private func envoyer(_ reponse: @escaping @MainActor () async -> String?) {

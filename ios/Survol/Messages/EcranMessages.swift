@@ -102,6 +102,22 @@ struct EcranMessages: View {
                     .id("fantome-\(rang)")
                 }
             }
+            if recherche.isEmpty, let demandes = modele.demandes {
+                if let question = demandes.question, !modele.espaces.lectureSeule {
+                    SectionQuestionDemandes(question: question, modele: modele)
+                }
+                if !demandes.received.isEmpty {
+                    Section {
+                        ForEach(demandes.received) { demande in
+                            LigneDemande(demande: demande, modele: modele) { chemin = [.conversation($0)] }
+                        }
+                    } header: {
+                        EnTete(titre: "Demandes")
+                    } footer: {
+                        Text("Si tu refuses, cette personne n’en est pas prévenue.")
+                    }
+                }
+            }
             let invitations = trouvees(modele.invitations)
             if !invitations.isEmpty {
                 Section(entete: "Invitations") {
@@ -115,6 +131,15 @@ struct EcranMessages: View {
                         NavigationLink(value: Etape.conversation(conversation.id)) {
                             LigneConversation(conversation: conversation, serveur: modele.session.serveur)
                         }
+                    }
+                }
+            }
+            if recherche.isEmpty, let envoyees = modele.demandes?.sent, !envoyees.isEmpty {
+                Section(entete: "Demandes envoyées") {
+                    ForEach(envoyees) { demande in
+                        LabeledContent("@\(demande.username)", value: Date(timeIntervalSince1970: Double(demande.at)).formatted(date: .abbreviated, time: .omitted))
+                            .foregroundStyle(Jeton.texte)
+                            .listRowBackground(Jeton.carte)
                     }
                 }
             }
@@ -144,11 +169,19 @@ struct EcranMessages: View {
     @ViewBuilder
     private var reglages: some View {
         let montre = modele.espaces.lectureSeule || modele.accord != nil ? nil : modele.luMontre
-        if montre != nil || !modele.motifs.isEmpty {
+        let demandes = modele.espaces.lectureSeule ? nil : modele.demandes
+        if montre != nil || demandes != nil || !modele.motifs.isEmpty {
             Menu("Réglages des messages", systemImage: "ellipsis") {
                 if let montre {
                     Section("Coupé, tu ne vois plus non plus quand les autres ont lu.") {
                         Toggle("Dire quand j’ai lu", isOn: Binding(get: { montre }, set: { oui in Task { await modele.montrerLu(oui) } }))
+                    }
+                }
+                if let demandes {
+                    Section("Quelqu’un qui connaît ton @nom exact peut demander à t’écrire.") {
+                        Toggle("Recevoir des demandes", isOn: Binding(
+                            get: { demandes.enabled }, set: { oui in Task { await modele.recevoirDesDemandes(oui) } }
+                        ))
                     }
                 }
                 if !modele.motifs.isEmpty {
@@ -156,6 +189,11 @@ struct EcranMessages: View {
                 }
             }
         }
+    }
+
+    /// Ni question, ni demande : la place est libre pour dire qu'il n'y a rien.
+    private var demandesVides: Bool {
+        modele.demandes.map { $0.question == nil && $0.received.isEmpty && $0.sent.isEmpty } ?? true
     }
 
     @ViewBuilder
@@ -168,11 +206,13 @@ struct EcranMessages: View {
             } actions: {
                 Button("Réessayer") { Task { await modele.charger() } }.buttonStyle(.plein)
             }
-        } else if !modele.charge, modele.liste.isEmpty {
+        } else if !modele.charge, modele.liste.isEmpty, demandesVides {
             ContentUnavailableView(
                 "Aucun message",
                 systemImage: Onglet.messages.symbole,
-                description: Text("Écris à quelqu’un \(modele.portee), ou crée un groupe.")
+                description: Text(modele.demandes == nil
+                    ? "Écris à quelqu’un \(modele.portee), ou crée un groupe."
+                    : "Écris à quelqu’un \(modele.portee), ou demande à écrire à une personne avec son @nom exact.")
             )
         } else if !recherche.isEmpty, trouvees(modele.liste).isEmpty {
             ContentUnavailableView.search(text: recherche)
@@ -332,11 +372,24 @@ private struct FeuilleNouvelleConversation: View {
     @State private var charge = true
     @State private var envoi = false
     @State private var erreur: String?
+    /// Une demande vient de partir : à qui.
+    @State private var demandee: String?
     @Environment(\.dismiss) private var fermer
 
     var body: some View {
         NavigationStack {
             List {
+                // La phrase est là avant la saisie : sinon, rien ne dirait qu'un @nom suffit.
+                if modele.demandes != nil, choisis.isEmpty, mots.isEmpty || demandable != nil {
+                    Section {
+                        if let demandable {
+                            Button("Envoyer une demande à @\(demandable)", systemImage: "paperplane") { demander(demandable) }.disabled(envoi)
+                        }
+                    } footer: {
+                        Text("Pour écrire à une personne sans partager d’espace avec elle, tape son @nom exact.")
+                    }
+                    .listRowBackground(Jeton.carteFeuille)
+                }
                 if choisis.count > 1 {
                     Section {
                         TextField("Nom du groupe", text: $titre)
@@ -357,7 +410,7 @@ private struct FeuilleNouvelleConversation: View {
             .overlay {
                 if charge {
                     ProgressView()
-                } else if gens.isEmpty, choisis.isEmpty, erreur == nil {
+                } else if gens.isEmpty, choisis.isEmpty, demandable == nil, erreur == nil {
                     // Sans rien chercher, une liste vide dit pourquoi ; avec un nom, qu'il n'y est pas.
                     if mots.isEmpty {
                         ContentUnavailableView(
@@ -385,8 +438,35 @@ private struct FeuilleNouvelleConversation: View {
                 }
             }
             .task(id: mots) { await chercher() }
+            .alert("Demande envoyée", isPresented: Binding(get: { demandee != nil }, set: { if !$0 { demandee = nil } })) {
+                Button("OK") { fermer() }
+            } message: {
+                Text(modele.demandes?.note ?? "")
+            }
         }
         .interactiveDismissDisabled(envoi)
+    }
+
+    /// Le `@nom` tapé, qu'il existe ou non : l'app ne le propose ni ne le complète.
+    private var demandable: String? { modele.demandes == nil || !choisis.isEmpty ? nil : DemandesMessages.nom(mots) }
+
+    private func demander(_ nom: String) {
+        guard !envoi else { return }
+        envoi = true
+        erreur = nil
+        Task {
+            do {
+                if let conversation = try await modele.demander(nom) {
+                    fermer()
+                    ouvrir(conversation)
+                } else {
+                    demandee = nom
+                }
+            } catch {
+                dire(error)
+            }
+            envoi = false
+        }
     }
 
     private var nom: String { titre.trimmingCharacters(in: .whitespacesAndNewlines) }

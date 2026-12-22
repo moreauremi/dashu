@@ -31,6 +31,10 @@ struct EssaiMessagerie {
         "Paragraphe d'essai numéro \($0). Il remplit la place d'un vrai texte, avec des mots ordinaires et quelques mots plus longs, comme confidentialité ou établissement."
     }
     private var signalements: [SuiviSignalement] = []
+    private static let question = QuestionDemandes(title: "Question d'essai ?", help: "Aide d'essai.", yes: "Oui, d'essai", no: "Non, d'essai")
+    /// La question se voit avec `-essai-sans-accord` : ailleurs, elle a déjà sa réponse.
+    private var demandes = DemandesMessages(enabled: true, question: CommandLine.arguments.contains("-essai-sans-accord") ? EssaiMessagerie.question : nil,
+                                            note: "Note d'essai après un envoi.", received: [], sent: [])
     private var bloques: Set<Int> = []
 
     mutating func repondre(_ route: String, _ ids: [Int], _ query: [String: String], _ corps: [String: Any],
@@ -43,17 +47,18 @@ struct EssaiMessagerie {
 
         switch route {
         case "GET /messaging/conversations" where !accord:
-            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: Self.texteDAccord, agree: "J'accepte dès maintenant", decline: refuse ? nil : "Ne pas ouvrir Messages")
+            let texte = AccordMessagerie(version: "essai", title: "Titre d'essai de l'accord", paragraphs: Self.texteDAccord, agree: "J'accepte dès maintenant", decline: refuse ? nil : "Ne pas ouvrir Messages", requests: Self.question)
             return try json(ListeConversations(conversations: [], unread: 0, agreement: texte))
         case "PUT /messaging/agreement", "DELETE /messaging/agreement":
             // Retirer l'accord, puis refuser l'écran qui revient.
             refuse = route.hasPrefix("DELETE") && !accord
             accord = route.hasPrefix("PUT")
+            if let oui = corps["requests"] as? Bool { (demandes.enabled, demandes.question) = (oui, nil) }
             return fait
         case "GET /messaging/conversations":
             let liste = fils.filter { $0.etat == "invite" || $0.conversation.groupe || !$0.conversation.messages.isEmpty }
                 .map { resume($0, now) }.sorted { ($0.invitation ? 1 : 0, $0.at) > ($1.invitation ? 1 : 0, $1.at) }
-            return try json(ListeConversations(conversations: liste, unread: liste.reduce(0) { $0 + ($1.invitation ? 1 : $1.unread) }))
+            return try json(ListeConversations(conversations: liste, unread: liste.reduce(demandes.received.count) { $0 + ($1.invitation ? 1 : $1.unread) }, requests: demandes))
         case "GET /messaging/people":
             let mots = Recherche.mots(query["q"] ?? "")
             return try json(Self.gens.filter { Recherche.correspond(mots, [$0.name]) })
@@ -63,7 +68,21 @@ struct EssaiMessagerie {
             return try json(reglages)
         case "PUT /messaging/settings":
             lus = corps["read_receipts"] as? Bool ?? lus
+            if let oui = corps["requests"] as? Bool { (demandes.enabled, demandes.question) = (oui, nil) }
             return fait
+        case "POST /messaging/requests":
+            let nom = corps["username"] as? String ?? ""
+            if nom == "hugo.lambert" { return try json(SuiteDemande(conversation: 1)) }
+            guard !demandes.sent.contains(where: { $0.username == nom }) else { throw ErreurEssai(code: 400, message: "Essai : déjà demandé.") }
+            demandes.sent.insert(DemandeEnvoyee(username: nom, at: now), at: 0)
+            return try json(SuiteDemande(conversation: nil))
+        case "POST /messaging/requests/#/answer":
+            guard let i = demandes.received.firstIndex(where: { $0.id == id }) else { throw Self.absent }
+            let demande = demandes.received.remove(at: i)
+            guard corps["accept"] as? Bool == true else { return try json(SuiteDemande(conversation: nil)) }
+            let ouverte = creer("deux", demande.from.name, [demande.from])
+            nouveau(fils.count - 1, demande.from, "", now, evenement: "rejoint")
+            return try json(SuiteDemande(conversation: ouverte))
         case "POST /messaging/conversations":
             guard let autre = Self.gens.first(where: { $0.id == corps["user"] as? Int }) else { throw Self.absent }
             if let deja = fils.first(where: { !$0.conversation.groupe && $0.conversation.members.contains { $0.id == autre.id } }) {
@@ -171,9 +190,9 @@ struct EssaiMessagerie {
 
     @discardableResult
     private mutating func nouveau(_ i: Int, _ auteur: Personne, _ texte: String, _ at: Int, cle: String? = nil,
-                                  cite: CitationMessage? = nil, reactions: [ReactionMessage] = []) -> Message {
+                                  cite: CitationMessage? = nil, reactions: [ReactionMessage] = [], evenement: String? = nil) -> Message {
         dernier += 1
-        let m = Message(id: dernier, conversation: fils[i].conversation.id, author: auteur, text: texte, event: nil, key: cle,
+        let m = Message(id: dernier, conversation: fils[i].conversation.id, author: auteur, text: texte, event: evenement, key: cle,
                         reply_to: cite, reactions: reactions, at: at, edited: false, deleted: false)
         fils[i].conversation.messages.append(m)
         return m
@@ -193,6 +212,8 @@ struct EssaiMessagerie {
         _ = creer("groupe", "Projet B2", [hugo, ines])
         nouveau(1, ines, "On se retrouve à 14 h en salle 204 ?", now - 1_200, reactions: [ReactionMessage(emoji: "🎉", users: [2])])
         nouveau(1, hugo, "Ça marche. J'apporte la maquette.", now - 1_100)
+
+        demandes.received = [DemandeRecue(id: 1, from: Personne(id: 5, name: "Karim Benali", initials: "KB", color: "blue"), username: "karim.b", at: now - 600)]
 
         _ = creer("groupe", "Révisions de maths", [sacha])
         fils[2].etat = "invite"
