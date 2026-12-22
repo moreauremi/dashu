@@ -144,6 +144,13 @@ import FoundationNetworking
         await a.deconnecter()
     }
 
+    @Test func laRechercheFiltre() async throws {
+        let a = api(TransportEssai(maintenant: { maintenant }))
+        let notes = try await lire(a, "/notes", ["q": "powershell"], [ResumeNote].self)
+        #expect(notes.contains { $0.title == "Mémo PowerShell" } && notes.count < 9)
+        #expect(try await lire(a, "/files", ["q": "schema"], [Fichier].self).map(\.name) == ["Schéma du labo réseau.png"])
+    }
+
     @Test func decalageDuTexte() {
         #expect(Decalage.decaler("2027-01-13", -22) == "2026-12-22")
         #expect(Decalage.decaler("2027-01-13T09:00:00+01:00", 182) == "2027-07-14T09:00:00+02:00")

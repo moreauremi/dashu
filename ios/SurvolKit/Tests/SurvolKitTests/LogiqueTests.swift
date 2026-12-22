@@ -166,4 +166,41 @@ import Testing
         #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00")) == nil, "le dentiste n'est pas un cours ; la journée entière non plus")
         #expect(Agenda.prochainCours(parmi: cours, maintenant: a("2027-01-13T13:00:00+01:00"), coursSeulement: false)?.evenement.title == "Dentiste")
     }
+
+    @Test func pointCours() {
+        let cours = [evt("Maths", "2027-01-13T08:30:00+01:00", "2027-01-13T10:30:00+01:00"),
+                     evt("Atelier", "2027-01-13T10:00:00+01:00", "2027-01-13T12:00:00+01:00"),
+                     evt("Dentiste", "2027-01-13T18:15:00+01:00", "2027-01-13T19:00:00+01:00", id: 1),
+                     evt("Entreprise", "2027-01-14T00:00:00+01:00", "2027-01-15T00:00:00+01:00", entiere: true),
+                     evt("Réseaux", "2027-01-15T08:30:00+01:00", "2027-01-15T10:30:00+01:00")]
+        func a(_ iso: String) -> Agenda.PointCours { Agenda.pointCours(parmi: cours, maintenant: Horodatage(iso)!.date) }
+
+        let avant = a("2027-01-13T08:00:00+01:00")
+        #expect(avant.enCours.isEmpty && avant.suivant?.title == "Maths" && avant.journee == .aVenir)
+        let pendant = a("2027-01-13T08:30:00+01:00")
+        #expect(pendant.enCours.map(\.title) == ["Maths"] && pendant.suivant?.title == "Atelier", "le début compte")
+        let deux = a("2027-01-13T10:15:00+01:00")
+        #expect(deux.enCours.map(\.title) == ["Maths", "Atelier"] && deux.suivant?.title == "Réseaux")
+        let apres = a("2027-01-13T12:00:00+01:00")
+        #expect(apres.enCours.isEmpty && apres.journee == .finie, "fin exclusive ; le dentiste n'est pas un cours")
+        #expect(a("2027-01-14T09:00:00+01:00").journee == .sansCours, "en entreprise")
+        #expect(a("2027-01-15T11:00:00+01:00").suivant == nil)
+    }
+
+    @Test func minutesQuiRestent() {
+        let fin = Horodatage("2027-01-13T10:30:00+01:00")!
+        #expect(Agenda.minutes(de: Horodatage("2027-01-13T10:11:30+01:00")!.date, a: fin) == 19)
+        #expect(Agenda.minutes(de: fin.date, a: fin) == 0)
+        #expect(Agenda.minutes(de: fin.date.addingTimeInterval(600), a: fin) == 0)
+    }
+
+    // MARK: Recherche
+
+    @Test func rechercheSansAccentsNiMajuscules() {
+        let mots = Recherche.mots(" Réseau, VLAN! ")
+        #expect(mots == ["Réseau", "VLAN"])
+        #expect(Recherche.correspond(mots, ["Cours reseau", "trunk et vlan"]), "chaque mot dans un champ ou l'autre")
+        #expect(!Recherche.correspond(mots, ["Cours réseau"]))
+        #expect(Recherche.mots("!? ").isEmpty)
+    }
 }
