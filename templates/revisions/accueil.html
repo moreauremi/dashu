@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{% block title %}Révisions · {{ shell.active.name }} · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Révisions (src/revisions) : ce qu'il y a à revoir aujourd'hui, et les paquets de
+    l'espace (de tous les espaces depuis Perso). Téléphone : en-tête de verre,
+    comme le Journal ; le bureau garde son .page-head. -#}
+{% block content %}
+{% let ios_back_href = "/plus" %}
+{% let ios_back_label = "Retour à Plus" %}
+{% let ios_title = "Révisions" %}
+{% let ios_sub = sous_titre %}
+{% include "_ios_en_tete.html" %}
+<header class="page-head ios-keep">
+  <div>
+    <h1>Révisions</h1>
+    <p class="hint ios-masque">{{ sous_titre }}</p>
+  </div>
+</header>
+
+<section class="card rev-jour" aria-labelledby="rev-jour-t">
+  <div class="card-body">
+    <h2 id="rev-jour-t" class="rev-jour-t"><b>{{ a_revoir }}</b> à revoir aujourd'hui</h2>
+    {% if a_revoir > 0 %}
+    <a class="btn btn-primary rev-commencer" href="{{ shell.base }}/revisions/seance">Commencer</a>
+    {% else if !vide.is_empty() %}
+    <p class="hint">{{ vide }}</p>
+    {% endif %}
+  </div>
+</section>
+
+{% if paquets.is_empty() %}
+<div class="empty-state"><p>Crée un paquet (une matière), puis des fiches : à la main, ou en collant un fichier CSV.</p></div>
+{% else %}
+<h2 class="ios-label">Paquets</h2>
+<div class="ios-list">
+  {% for p in paquets %}
+  <a class="ios-row" href="/revisions/paquets/{{ p.id }}">
+    <span class="ios-t"><span class="ios-n">{{ p.nom }}</span><span class="ios-s">{{ p.resume }}</span></span>
+    {% if let Some(space) = p.tag %}<span class="space-of" data-accent="{{ space.color }}"><span class="dot" aria-hidden="true"></span>{{ space.name }}</span>{% endif %}
+    {{ crate::assets::icon("chevron-right")|safe }}
+  </a>
+  {% endfor %}
+</div>
+{% endif %}
+
+<section class="card rev-nouveau" aria-labelledby="rev-nouveau-t">
+  <header class="card-head"><h2 id="rev-nouveau-t">Nouveau paquet</h2></header>
+  <div class="card-body">
+    <form class="stack rev-form" method="post" action="/revisions/paquets">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Matière</span>
+        <input type="text" name="nom" maxlength="60" required autocomplete="off" placeholder="Réseaux">
+      </label>
+      <label class="field">
+        <span class="field-label">Espace</span>
+        <select name="space_id">
+          {% for space in spaces %}
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          {% endfor %}
+        </select>
+        <span class="hint">Un paquet d'un espace partagé est lu par tous ses membres ; la progression de chacun reste à lui.</span>
+      </label>
+      <button class="btn btn-primary" type="submit">Créer le paquet</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

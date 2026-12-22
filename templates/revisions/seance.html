@@ -1,0 +1,70 @@
+{% extends "layout.html" %}
+{% block title %}Séance · Révisions · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- La séance du jour (src/revisions) : une fiche à la fois, pensée pour une
+    main sur un téléphone. La carte se retourne par CSS seul (case cachée +
+    étiquette) : aucun aller-retour au serveur pour voir la réponse, aucun
+    JavaScript, et le clavier marche (Espace sur la case). Les deux boutons de
+    réponse sont grands et en bas. Pas de glissement : aucun geste caché. -#}
+{% block content %}
+<div class="ios-head">
+  <header class="mnav" data-mini data-rond>
+    <div class="mnav-l"><a class="gbtn glass" href="{{ retour }}" data-retour aria-label="Quitter la séance">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Séance</h1>{% if !sous_titre.is_empty() %}<span>{{ sous_titre }}</span>{% endif %}</div>
+    <div class="mnav-r"></div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
+<header class="page-head ios-keep">
+  <div>
+    <a class="back-link" href="{{ retour }}">{{ crate::assets::icon("arrow-left")|safe }}Révisions</a>
+    <h1>Séance</h1>
+    <p class="hint ios-masque">{{ sous_titre }}</p>
+  </div>
+</header>
+
+{% if let Some(c) = carte %}
+<form class="rev-seance" method="post" action="/revisions/cartes/{{ c.id }}/reponse">
+  <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+  <input type="hidden" name="vu" value="{{ c.vu }}">
+  <input type="hidden" name="fait" value="{{ fait }}">
+  <input class="rev-bascule" type="checkbox" id="rev-bascule" aria-label="Voir la réponse">
+  <p class="rev-paquet">{{ c.paquet }}</p>
+  <div class="rev-carte">
+    <div class="rev-flip">
+      <section class="rev-face rev-recto" aria-label="Question">
+        <p class="rev-texte">{{ c.question }}</p>
+      </section>
+      <section class="rev-face rev-verso" aria-label="Réponse">
+        <p class="rev-etiq">Réponse</p>
+        <p class="rev-texte">{{ c.reponse }}</p>
+      </section>
+    </div>
+  </div>
+  <div class="rev-actions">
+    <label class="btn btn-primary rev-voir" for="rev-bascule">Voir la réponse</label>
+    <div class="rev-choix">
+      <button class="btn rev-non" type="submit" name="sait" value="0">À revoir</button>
+      <button class="btn btn-primary rev-oui" type="submit" name="sait" value="1">Je savais</button>
+    </div>
+  </div>
+</form>
+{% else if pause %}
+<section class="rev-fin" aria-labelledby="rev-fin-t">
+  <h2 id="rev-fin-t">{{ fait }} fiches revues</h2>
+  <p class="hint">Une pause ? Il en reste, tu peux continuer ou t'arrêter là.</p>
+  <div class="rev-fin-actions">
+    <a class="btn btn-primary" href="{{ shell.base }}/revisions/seance">Continuer</a>
+    <a class="btn" href="{{ retour }}">Terminer</a>
+  </div>
+</section>
+{% else %}
+<section class="rev-fin" aria-labelledby="rev-fin-t">
+  <h2 id="rev-fin-t">{{ titre_fin }}</h2>
+  {% if !suite_fin.is_empty() %}<p class="hint">{{ suite_fin }}</p>{% endif %}
+  {% if aucun_paquet %}<p class="hint">Crée un paquet pour commencer.</p>{% endif %}
+  <div class="rev-fin-actions">
+    <a class="btn btn-primary" href="{{ retour }}">Retour aux paquets</a>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

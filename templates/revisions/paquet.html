@@ -1,0 +1,108 @@
+{% extends "layout.html" %}
+{% block title %}{{ nom }} · Révisions · {{ crate::assets::APP_NAME }}{% endblock %}
+{#- Un paquet de fiches (src/revisions) : ajout rapide, les fiches (chacune se
+    déplie pour se modifier), puis les gestes sur le paquet (renommer, déplacer
+    vers un autre espace = le partager, importer, exporter, supprimer). -#}
+{% block content %}
+<div class="ios-head">
+  <header class="mnav" data-mini data-rond>
+    <div class="mnav-l"><a class="gbtn glass" href="{{ retour }}" data-retour aria-label="Retour aux révisions">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>{{ nom }}</h1><span>{{ total }}</span></div>
+    <div class="mnav-r">{% include "_pastille_espace.html" %}</div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
+<header class="page-head ios-keep">
+  <div>
+    <a class="back-link" href="{{ retour }}">{{ crate::assets::icon("arrow-left")|safe }}Révisions</a>
+    <h1>{{ nom }}</h1>
+    <p class="hint ios-masque">{{ total }} · espace {{ espace }}</p>
+  </div>
+</header>
+
+<section class="card" aria-labelledby="rev-ajout-t">
+  <header class="card-head"><h2 id="rev-ajout-t">Ajouter une fiche</h2></header>
+  <div class="card-body">
+    <form class="stack rev-form" method="post" action="/revisions/paquets/{{ id }}/cartes">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Question</span>
+        <textarea name="question" rows="2" maxlength="500" required autocomplete="off"></textarea>
+      </label>
+      <label class="field">
+        <span class="field-label">Réponse</span>
+        <textarea name="reponse" rows="3" maxlength="2000" required autocomplete="off"></textarea>
+        <span class="hint">Pas de nom de client ni de donnée de ton entreprise.</span>
+      </label>
+      <button class="btn btn-primary" type="submit">Ajouter</button>
+    </form>
+  </div>
+</section>
+
+<h2 class="ios-label">Fiches</h2>
+{% if cartes.is_empty() %}
+<div class="empty-state"><p>Aucune fiche. Ajoute-en une ci-dessus, ou importe un fichier CSV.</p></div>
+{% else %}
+<div class="ios-list rev-fiches">
+  {% for c in cartes %}
+  <details class="rev-fiche">
+    <summary class="ios-row">
+      <span class="ios-t"><span class="ios-n">{{ c.question }}</span><span class="ios-s">{{ c.etat }}</span></span>
+      {{ crate::assets::icon("chevron-down")|safe }}
+    </summary>
+    <form class="stack rev-form rev-fiche-corps" method="post" action="/revisions/cartes/{{ c.id }}">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Question</span>
+        <textarea name="question" rows="2" maxlength="500" required autocomplete="off">{{ c.question }}</textarea>
+      </label>
+      <label class="field">
+        <span class="field-label">Réponse</span>
+        <textarea name="reponse" rows="3" maxlength="2000" required autocomplete="off">{{ c.reponse }}</textarea>
+      </label>
+      <button class="btn btn-primary" type="submit">Enregistrer</button>
+    </form>
+    <form class="rev-fiche-corps" method="post" action="/revisions/cartes/{{ c.id }}/supprimer" hx-confirm="Supprimer cette fiche ? Ce sera sans retour possible.">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <button class="btn" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Supprimer la fiche</span></button>
+    </form>
+  </details>
+  {% endfor %}
+</div>
+{% endif %}
+
+<section class="card" aria-labelledby="rev-gerer-t">
+  <header class="card-head"><h2 id="rev-gerer-t">Ce paquet</h2></header>
+  <div class="card-body stack">
+    <form class="stack rev-form" method="post" action="/revisions/paquets/{{ id }}">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Nom</span>
+        <input type="text" name="nom" value="{{ nom }}" maxlength="60" required autocomplete="off">
+      </label>
+      <button class="btn" type="submit">Renommer</button>
+    </form>
+    <form class="stack rev-form" method="post" action="/revisions/paquets/{{ id }}/deplacer">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Espace</span>
+        <select name="space_id">
+          {% for space in spaces %}
+          <option value="{{ space.id }}"{% if space.id == space_id %} selected{% endif %}>{{ space.name }}</option>
+          {% endfor %}
+        </select>
+        <span class="hint">Changer d'espace, c'est partager le paquet avec ses membres (ou cesser de le partager). Chacun garde sa propre progression, que personne d'autre ne lit.</span>
+      </label>
+      <button class="btn" type="submit">Déplacer</button>
+    </form>
+    <div class="rev-liens">
+      <a class="btn" href="/revisions/paquets/{{ id }}/importer">{{ crate::assets::icon("upload")|safe }}<span>Importer</span></a>
+      <a class="btn" href="/revisions/paquets/{{ id }}/export.csv" hx-boost="false" download>{{ crate::assets::icon("download")|safe }}<span>Exporter en CSV</span></a>
+    </div>
+    <form method="post" action="/revisions/paquets/{{ id }}/supprimer" hx-confirm="Supprimer ce paquet ? Ses fiches et la progression de tous les membres seront supprimées, sans retour possible.">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <button class="btn btn-danger-outline" type="submit">{{ crate::assets::icon("trash")|safe }}<span>Supprimer le paquet</span></button>
+    </form>
+  </div>
+</section>
+{% endblock %}

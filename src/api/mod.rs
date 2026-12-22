@@ -52,6 +52,7 @@ mod contenu;
 mod espaces;
 mod minuteur;
 mod outils;
+mod revisions;
 mod signalements;
 
 pub(crate) use agenda::{
@@ -94,6 +95,7 @@ pub fn router() -> Router<AppState> {
         .route("/calendar/refresh", post(refresh_calendar))
         .merge(contenu::routes())
         .merge(outils::routes())
+        .merge(revisions::routes())
         .merge(agenda::routes())
         .merge(candidatures::routes())
         .merge(espaces::routes())

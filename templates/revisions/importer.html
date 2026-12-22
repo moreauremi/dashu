@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block title %}Importer · {{ nom }} · Révisions · {{ crate::assets::APP_NAME }}{% endblock %}
+{% block content %}
+<div class="ios-head">
+  <header class="mnav" data-mini data-rond>
+    <div class="mnav-l"><a class="gbtn glass" href="/revisions/paquets/{{ id }}" data-retour aria-label="Retour au paquet">{{ crate::assets::icon("chevron-left")|safe }}</a></div>
+    <div class="mnav-t" data-fixe><h1>Importer</h1><span>{{ nom }}</span></div>
+    <div class="mnav-r"></div>
+  </header>
+  <i class="mnav-s" aria-hidden="true"></i>
+</div>
+<header class="page-head ios-keep">
+  <div>
+    <a class="back-link" href="/revisions/paquets/{{ id }}">{{ crate::assets::icon("arrow-left")|safe }}{{ nom }}</a>
+    <h1>Importer des fiches</h1>
+  </div>
+</header>
+
+<section class="card" aria-labelledby="rev-imp-t">
+  <header class="card-head"><h2 id="rev-imp-t">Coller des fiches</h2></header>
+  <div class="card-body">
+    {% if let Some(erreur) = erreur %}
+    <p class="alert alert-error" role="alert">{{ crate::assets::icon("alert")|safe }}<span>{{ erreur }}</span></p>
+    {% endif %}
+    <form class="stack rev-form" method="post" action="/revisions/paquets/{{ id }}/importer">
+      <input type="hidden" name="_csrf" value="{{ shell.csrf }}">
+      <label class="field">
+        <span class="field-label">Une fiche par ligne : question ; réponse</span>
+        <textarea name="texte" rows="10" autocomplete="off" spellcheck="false" placeholder="Qu'est-ce qu'un VLAN ?;Un réseau local virtuel isolé">{{ texte }}</textarea>
+        <span class="hint">Sépare la question et la réponse par « ; » ou par une tabulation (un copier-coller depuis Excel convient). Entre guillemets si le texte contient « ; » ou un retour à la ligne. La ligne « question;réponse » en tête est ignorée. 500 lignes au plus ; une ligne refusée annule tout l'envoi, une question déjà dans le paquet est ignorée. Pas de nom de client ni de donnée de ton entreprise.</span>
+      </label>
+      <button class="btn btn-primary" type="submit">Importer</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

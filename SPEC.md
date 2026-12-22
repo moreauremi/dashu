@@ -4334,3 +4334,24 @@ Exigé par l'App Store (règle 1.2), par le règlement européen sur les service
 ## Hors de ce lot
 
 Signaler un fichier seul (on signale l'espace) ou la page d'un lien public (adresse de contact), filtre automatique de texte, recours dans l'app, courriel de décision, textes des CGU et de la Confidentialité (à écrire avant l'ouverture).
+
+---
+
+# dashu — Révisions
+
+Décision de Rémi du 17 décembre 2026 : un module de fiches de révision pour les étudiants, activable par chaque compte comme le Journal. Spec détaillée de l'équipe : note `agent-elodie-perrin-spec-module-revisions` (lots 1, 2, 3 et 5 ; le lot 4, le bouton « Fiche » de l'éditeur, est fait à part).
+
+## Choix et raisons
+
+- **Module `Acces::Tous`, éteint par défaut**, route `/revisions`, icône `school`. Mêmes règles que le Journal : 404 partout tant qu'il est éteint (pages et API, `module_of_path`), données gardées.
+- **Contenu dans un espace, progression personnelle** : `rev_paquets (space_id)` et `rev_cartes` suivent l'accès aux espaces (vue `space_access`, aucun rôle) ; `rev_progres (user_id, carte_id)` est lue et écrite pour le seul compte connecté. Un identifiant hors de ses espaces répond 404, comme un identifiant inconnu. Migration `0065`, une seule : `rev_cartes.note_id` est posée pour le lot 4.
+- **Intervalles fixes** 1, 3, 7, 14, 30 jours, jour de Paris (`time::paris_date`). « Je savais » monte d'une étape, « À revoir » revient à l'étape 0, due le jour même, et repasse après toutes les autres fiches de la séance. 20 nouvelles par jour, 50 fiches par séance (« Continuer ? » ensuite). Un envoi répété (double appui) n'avance la fiche qu'une fois : la réponse porte `vu`, la dernière réponse que l'écran affichait.
+- **Pas de série de jours, pas de classement, pas de rappel** : rien qui culpabilise de ne pas être venu.
+- **Séance en CSS seul** : une case cachée et son étiquette retournent la carte, sans requête ni JavaScript ; mouvement réduit (système ou réglage du compte) : pas de rotation, la réponse remplace la question.
+- **Limites** : 60 caractères le nom, 500 la question, 2 000 la réponse, 50 paquets par espace, 1 000 fiches par paquet, 5 000 par compte.
+- **Suppression** : définitive (pas de corbeille). Suppression d'un compte : ses fiches restent dans les espaces des autres (`created_by` à NULL), sa progression part (cascade) ; ses espaces emportent paquets, fiches et progressions.
+- **Aucune IA, aucun appel sortant, absent du connecteur Claude.** API `/api/v1/revisions/{decks,cards,session}` pour l'app iPhone (chemins et clés JSON en anglais comme le reste de l'API : `name`, `known`, `seen_at`, `recorded`… ; le site et la base restent en français) ; le jeton `API_TOKEN` agit avec le compte de l'instance, comme pour les autres routes.
+
+## Laissé de côté
+
+Import par fichier, rappel, suspension d'une fiche, widget, bouton « Fiche » dans l'éditeur (lot 4), statistiques.

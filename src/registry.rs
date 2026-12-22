@@ -261,6 +261,23 @@ pub const TOOLS: &[Tool] = &[
         actif_par_defaut: false,
         avant_premiere: false,
     },
+    // Autre module éteint par défaut, par espace cette fois : les paquets de
+    // fiches se partagent comme les notes (src/revisions).
+    Tool {
+        id: "revisions",
+        name: "Révisions",
+        icon: "school",
+        route: "/revisions",
+        scoped: true,
+        key: "",
+        command: "revisions",
+        aliases: &["fiches", "reviser"],
+        default_shown: true,
+        maskable: true,
+        acces: Acces::Tous,
+        actif_par_defaut: false,
+        avant_premiere: false,
+    },
 ];
 
 /// Message montré quand on ouvre l'adresse d'un outil masqué.
