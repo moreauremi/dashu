@@ -125,7 +125,7 @@ extension Session {
             return Session(
                 serveur: URL(string: "https://essai.invalid")!,
                 transport: TransportEssai(),
-                coffre: CoffreMemoire("essai"),
+                coffre: CoffreMemoire(renouvellement: "essai"),
                 cache: Cache(dossier: dossier),
                 essai: true
             )

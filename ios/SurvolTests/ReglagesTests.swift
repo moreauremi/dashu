@@ -1,0 +1,95 @@
+import Foundation
+import SwiftUI
+import Testing
+
+@testable import Survol
+
+/// Sur le thread principal : `PastilleCompte`, `EcranCouleur` et `EcranSuppression` sont des vues.
+@MainActor
+struct ReglagesTests {
+    // MARK: La barre du bas
+
+    @Test func laBarreOublieLesModulesCoupes() {
+        #expect(RaccourcisBarre.visibles(["tasks", "notes", "calendar"], coupes: ["notes"]) == ["tasks", "calendar"])
+    }
+
+    @Test func uneListeSansEcranConnuRevientAuxOngletsParDefaut() {
+        #expect(RaccourcisBarre.visibles(["search", "new-note"], coupes: []) == Barre.parDefaut)
+        #expect(RaccourcisBarre.visibles(["notes"], coupes: ["notes"]) == ["dashboard", "tasks", "calendar"])
+    }
+
+    @Test func lesActionsDuSiteSontGardeesTantQuIlResteDeLaPlace() {
+        let anciennes = ["dashboard", "search", "settings"]
+        #expect(RaccourcisBarre.aEnregistrer(choisis: ["notes", "tasks"], anciennes: anciennes) == ["notes", "tasks", "search", "settings"])
+        #expect(RaccourcisBarre.aEnregistrer(choisis: ["notes", "tasks", "files"], anciennes: anciennes) == ["notes", "tasks", "files", "search"])
+        #expect(RaccourcisBarre.aEnregistrer(choisis: ["tasks", "notes", "files", "calendar"], anciennes: anciennes).count == Barre.maximum)
+    }
+
+    @Test func plusOuvreLesEcransQuiNeSontPasDansLaBarre() {
+        let barre = Barre(cles: ["tasks", "notes"])
+        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: []) == [.accueil, .fichiers, .agenda])
+        #expect(RaccourcisBarre.horsBarre(barre.onglets, coupes: ["files"]) == [.accueil, .agenda])
+    }
+
+    @Test func glisserUnCranSansSortirDeLaListe() {
+        let liste = ["tasks", "notes", "files"]
+        #expect(RaccourcisBarre.decaler(liste, "notes", pas: -1) == ["notes", "tasks", "files"])
+        #expect(RaccourcisBarre.decaler(liste, "notes", pas: 1) == ["tasks", "files", "notes"])
+        #expect(RaccourcisBarre.decaler(liste, "tasks", pas: -1) == liste)
+        #expect(RaccourcisBarre.decaler(liste, "files", pas: 1) == liste)
+        #expect(RaccourcisBarre.decaler(liste, "inconnu", pas: 1) == liste)
+    }
+
+    @Test(arguments: Onglet.allCases.filter { $0 != .plus })
+    func chaqueOngletRetrouveSaCle(_ onglet: Onglet) {
+        #expect(onglet.cle.flatMap(Onglet.init(cle:)) == onglet)
+        #expect(RaccourcisBarre.ecrans.contains(onglet.cle ?? ""))
+    }
+
+    // MARK: Ce qui part au serveur
+
+    @Test func seulsLesChampsChangesPartent() throws {
+        func json(_ corps: some Encodable) throws -> String {
+            String(decoding: try JSONEncoder().encode(corps), as: UTF8.self)
+        }
+        #expect(try json(CorpsReglages(theme: "dark")) == #"{"theme":"dark"}"#)
+        #expect(try json(CorpsReglages(mobile_tabs: ["tasks", "notes"])) == #"{"mobile_tabs":["tasks","notes"]}"#)
+        #expect(try json(CorpsSuppression(mot_de_passe: nil)) == "{}")
+    }
+
+    // MARK: Apparence, compte, adresses
+
+    @Test func leThemeSuitLIPhoneParDefaut() {
+        #expect(Apparence.system.schema == nil)
+        #expect(Apparence(rawValue: "dark")?.schema == .dark)
+        #expect(Apparence(rawValue: "light")?.schema == .light)
+        #expect(Apparence(rawValue: "autre") == nil)
+    }
+
+    @Test func linitialeDuCompte() {
+        #expect(PastilleCompte.initiale("élodie Martin") == "É")
+        #expect(PastilleCompte.initiale("  Lina") == "L")
+        #expect(PastilleCompte.initiale("") == nil)
+        #expect(PastilleCompte.initiale("123") == nil)
+    }
+
+    @Test func lesPagesDuSiteSontCellesDuServeur() throws {
+        let serveur = try #require(URL(string: "https://app.survol.dev"))
+        #expect(PagesDuSite.url("/cgu", serveur: serveur).absoluteString == "https://app.survol.dev/cgu")
+        #expect(PagesDuSite.url("/settings/compte#appareils", serveur: serveur).absoluteString == "https://app.survol.dev/settings/compte#appareils")
+    }
+
+    @Test func lesCouleursDEspaceOntLeurNom() {
+        #expect(EcranCouleur.nom("teal") == "Bleu-vert")
+        #expect(EcranCouleur.choix.count == 6)
+    }
+
+    // MARK: Supprimer le compte
+
+    @Test func unMotDePasseSeSaisitSeulementQuandLeCompteEnA() {
+        #expect(!EcranSuppression.pret(exige: true, saisie: ""))
+        #expect(EcranSuppression.pret(exige: true, saisie: "x"))
+        #expect(EcranSuppression.pret(exige: false, saisie: ""))
+        #expect(EcranSuppression.pret(exige: nil, saisie: ""))
+    }
+}

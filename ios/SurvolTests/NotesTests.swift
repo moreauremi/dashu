@@ -17,6 +17,7 @@ struct PontTests {
             MessagePont(["type": "pairs", "liste": [["nom": "Inès", "initiales": "IN", "couleur": "teal"], ["nom": 3]]])
                 == .pairs([.init(nom: "Inès", initiales: "IN", couleur: "teal")])
         )
+        #expect(MessagePont(["type": "confirme", "titre": "T", "md": "x"]) == .confirme(titre: "T", md: "x"))
         #expect(MessagePont(["type": "brouillon", "titre": "T", "md": "x", "revision": 4]) == .brouillon(titre: "T", md: "x", revision: 4))
     }
 
@@ -82,6 +83,79 @@ struct BlocsMarkdownTests {
     }
 }
 
+/// Écrit hors connexion, app tuée, note rouverte avant que le brouillon soit parti.
+@MainActor
+struct BrouillonALaReouvertureTests {
+    private struct SansReseau: Transport {
+        func envoyer(_ r: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
+    }
+
+    private let dossier = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    private var brouillons: Brouillons { Brouillons(dossier: dossier.appending(path: "brouillons")) }
+    /// Ce que la première vie de l'app a laissé (`note_1.json` est à la révision 4).
+    private let ecrit = Brouillon(compte: 1, note: 1, espace: "ecole", titre: "Cours", md: "écrit dans le tunnel", revision: 4)
+
+    /// L'app relancée : rien en mémoire, seulement les fichiers.
+    private func rouvrir(_ transport: any Transport) async -> ModeleNote {
+        let session = Session(
+            serveur: URL(string: "https://essai.invalid")!, transport: transport,
+            coffre: CoffreMemoire(renouvellement: "essai"), cache: Cache(dossier: dossier.appending(path: "cache"))
+        )
+        let espaces = EspaceActif(session: session)
+        await espaces.charger()
+        return ModeleNote(id: 1, titre: "Cours", espace: "ecole", epinglee: false, session: session, espaces: espaces, brouillons: brouillons) { _ in }
+    }
+
+    @Test func laPageQuiSOuvreNEffaceRien() async throws {
+        try brouillons.garder(ecrit)
+        let note = await rouvrir(SansReseau())
+        note.editeur.recevoir(.pret(version: 1, schema: 1))
+        note.editeur.recevoir(.etat(.enregistre, fige: false))
+        #expect(brouillons.lire(note: 1) == ecrit)
+        // Un autre texte est enregistré : ce n'est pas celui-là.
+        note.editeur.recevoir(.confirme(titre: "Cours", md: "autre chose"))
+        #expect(brouillons.lire(note: 1) == ecrit)
+        note.editeur.recevoir(.confirme(titre: "Cours", md: ecrit.md))
+        #expect(brouillons.lire(note: 1) == nil)
+    }
+
+    /// La confirmation arrive après une frappe de plus : le brouillon garde la version la plus récente.
+    @Test func uneConfirmationEnRetardNEffacePasLaSuite() async throws {
+        let note = await rouvrir(TransportEssai())
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un", revision: 4))
+        note.editeur.recevoir(.brouillon(titre: "Cours", md: "un deux", revision: 4))
+        note.editeur.recevoir(.confirme(titre: "Cours", md: "un"))
+        #expect(brouillons.lire(note: 1)?.md == "un deux")
+        note.editeur.recevoir(.confirme(titre: "Cours", md: "un deux"))
+        #expect(brouillons.lire(note: 1) == nil)
+    }
+
+    @Test func sansReseauLAncienTexteEstMisDeCote() async throws {
+        try brouillons.garder(ecrit)
+        let note = await rouvrir(SansReseau())
+        await note.charger()
+        try brouillons.garder(Brouillon(compte: 1, note: 1, espace: "ecole", titre: "Cours", md: "nouveau", revision: 5))
+        #expect(Set(brouillons.tous.map(\.brouillon.md)) == ["écrit dans le tunnel", "nouveau"])
+    }
+
+    @Test func avecLeReseauLeTexteEstDansLaNote() async throws {
+        let transport = TransportEssai()
+        var moi: Moi?
+        let client = ClientAPI(
+            base: URL(string: "https://essai.invalid")!, transport: transport,
+            coffre: CoffreMemoire(renouvellement: "essai"), cache: Cache(dossier: dossier.appending(path: "autre"))
+        )
+        let flux: AsyncThrowingStream<Lu<Moi>, Error> = client.lire("/moi", [:])
+        for try await lu in flux { moi = lu.valeur }
+        let compte = try #require(moi?.id)
+        try brouillons.garder(Brouillon(compte: compte, note: 1, espace: "ecole", titre: "Cours", md: ecrit.md, revision: 4))
+        let note = await rouvrir(transport)
+        await note.charger()
+        #expect(note.note?.body_md == ecrit.md)
+        #expect(brouillons.tous.isEmpty)
+    }
+}
+
 /// « Jamais de texte perdu » : ce que devient un brouillon au retour du réseau.
 struct BrouillonsTests {
     private let brouillons = Brouillons(dossier: URL.temporaryDirectory.appending(path: UUID().uuidString))
@@ -106,6 +180,14 @@ struct BrouillonsTests {
         #expect(brouillons.lire(note: 1)?.revision == 5)
         brouillons.effacerTout()
         #expect(brouillons.tous.isEmpty)
+    }
+
+    @Test func misDeCoteIlNEstPasEcrase() throws {
+        try brouillons.garder(brouillon(1, revision: 4))
+        try brouillons.mettreDeCote(note: 1)
+        #expect(brouillons.lire(note: 1) == nil)
+        try brouillons.garder(brouillon(1, revision: 6))
+        #expect(brouillons.tous.map { $0.brouillon.revision ?? 0 }.sorted() == [0, 6])
     }
 
     @Test func laBonneRevisionRemplace() async throws {

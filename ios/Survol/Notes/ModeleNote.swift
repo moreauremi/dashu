@@ -11,7 +11,7 @@ final class ModeleNote: Identifiable {
     enum Annonce: Identifiable, Equatable {
         case message(String)
         /// Plus d'accès, avec un texte jamais parti : à la personne de dire si elle le garde.
-        case garder(Brouillon)
+        case garder
 
         var id: String {
             switch self {
@@ -44,6 +44,8 @@ final class ModeleNote: Identifiable {
     @ObservationIgnored private let espaces: EspaceActif
     @ObservationIgnored private let brouillons: Brouillons
     @ObservationIgnored private let ouvrirNote: (Int) -> Void
+    /// La page ouverte a écrit un brouillon qui n'est pas encore au serveur.
+    @ObservationIgnored private var aEcrit = false
 
     /// Le titre, l'espace et l'épingle connus de la liste s'affichent avant le texte.
     init(
@@ -64,7 +66,7 @@ final class ModeleNote: Identifiable {
         editeur.avantDeRecharger = { [weak self] in
             // Le temps du chargement, la lecture native revient.
             self?.enDirect = false
-            await self?.envoyerLeBrouillon()
+            await self?.libererLeBrouillon()
         }
         editeur.ouvrirLien = { [weak self] in self?.ouvrir($0) }
     }
@@ -74,6 +76,8 @@ final class ModeleNote: Identifiable {
     func charger() async {
         // Pendant le direct, la page est plus à jour que l'API.
         guard !enDirect else { return }
+        // Un texte d'une fois précédente (app tuée, tunnel) part avant tout : la note lue ensuite le contient.
+        if editeur.phase == .fermee { await libererLeBrouillon() }
         do {
             let flux: AsyncThrowingStream<Lu<Note>, Error> = session.client.lire("/notes/\(id)", [:])
             for try await lu in flux {
@@ -161,6 +165,7 @@ final class ModeleNote: Identifiable {
             // Quelqu'un est là : on montre le direct plutôt qu'une copie.
             if !liste.isEmpty, editeur.phase == .prete { passerEnDirect() }
         case .brouillon(let titre, let md, let revision):
+            aEcrit = true
             garder(titre, md, revision)
         case .copie(let titre, let md):
             garder(titre, md, nil)
@@ -168,8 +173,9 @@ final class ModeleNote: Identifiable {
                 await envoyerLeBrouillon()
                 annonce = .message("Quelqu’un a supprimé le passage que tu écrivais hors connexion. Ton texte est gardé dans « \(Brouillons.titreDeCopie(titre)) ».")
             }
-        case .etat(.enregistre, _):
-            brouillons.oublier(note: id)
+        case .confirme(let titre, let md):
+            // Le serveur a ce texte-là, et pas seulement « tout est enregistré » : la page le dit aussi en s'ouvrant.
+            if brouillons.oublier(note: id, si: (titre, md)) { aEcrit = false }
         case .etat(.horsLigne, _) where attend && editeur.phase == .charge:
             attend = false
             annonce = .message("Impossible d’écrire pour l’instant : Survol ne répond pas. Tu peux lire la note, et réessayer dans un moment.")
@@ -178,7 +184,7 @@ final class ModeleNote: Identifiable {
         case .etat(.partie, _):
             revenirALaLecture()
             editeur.fermer()
-            annonce = brouillons.lire(note: id).map(Annonce.garder) ?? .message("Tu n’as plus accès à cette note.")
+            annonce = aEcrit ? .garder : .message("Tu n’as plus accès à cette note.")
         case .etat(.complet, _):
             revenirALaLecture()
             editeur.fermer()
@@ -221,13 +227,19 @@ final class ModeleNote: Identifiable {
         }
     }
 
+    /// Avant d'ouvrir la page : le brouillon est envoyé ou, à défaut, mis de côté. Le prochain ne l'écrasera pas.
+    private func libererLeBrouillon() async {
+        aEcrit = false
+        guard brouillons.lire(note: id) != nil else { return }
+        let copies = await envoyerLeBrouillon()
+        if let copie = copies.first { annonce = .message("Un texte écrit hors connexion est gardé dans « \(copie) ».") }
+        try? brouillons.mettreDeCote(note: id)
+    }
+
     /// Réponse à « Garder mon texte ? » : une note à soi, ou rien.
-    func garderLeTexte(_ brouillon: Brouillon, oui: Bool) async {
-        brouillons.oublier(note: id)
-        guard oui else { return }
-        var copie = brouillon
-        copie.revision = nil
-        try? brouillons.garder(copie)
+    func garderLeTexte(oui: Bool) async {
+        guard oui else { return brouillons.oublier(note: id) }
+        try? brouillons.mettreDeCote(note: id)
         await envoyerLeBrouillon()
     }
 
