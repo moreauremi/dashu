@@ -317,6 +317,140 @@ try {
   temoin.close();
   console.log("ok : texte hostile");
 
+  // ---- Les marges : 16 px comme la lecture native, même quand le prénom d'un autre arrive en bout de ligne
+  id = await note("Marges", `Participants\n\n${"mot".repeat(11)}\n\n- [ ] case`);
+  const m1 = await iphone(id);
+  const m2 = await iphone(id);
+  await m2.commande("ecrire");
+  await m2.ecrire(1, "");
+  await m1.page.waitForSelector(".live-name");
+  const marges = () => m1.page.evaluate(() => {
+    scrollTo(500, 0);
+    const gauche = (s) => document.querySelector(s).getBoundingClientRect().left;
+    return { titre: gauche(".note-title"), texte: gauche(".ProseMirror > p"), large: innerWidth, page: document.documentElement.scrollWidth, x: scrollX };
+  });
+  for (const large of [390, 402]) {
+    await m1.page.setViewportSize({ width: large, height: 700 });
+    let bout = 0; // jusqu'où est allé le prénom
+    for (let i = 0; i < 40; i++) {
+      await m2.page.keyboard.type("ii");
+      await pause(150); // une frappe plus rapide n'enverrait rien
+      bout = Math.max(bout, await m1.page.evaluate(() => document.querySelector(".live-name").getBoundingClientRect().right));
+      assert.deepEqual(await marges(), { titre: 16, texte: 16, large, page: large, x: 0 });
+    }
+    assert.ok(bout > large, `le prénom dépasse bien le bord (${bout})`);
+  }
+  await Promise.all([m1.fermer(), m2.fermer()]);
+  console.log("ok : marges");
+
+  // ---- Le menu « / » dessiné par l'app : un message par changement, la page garde la logique
+  id = await note("Menus", "Un\n\nDeux");
+  const g = await iphone(id);
+  const menuPage = g.page.locator(".slash-menu:popover-open");
+  const doc = () => g.page.evaluate(() => document.querySelector("#editor").pmView.state.doc.toString());
+  await g.commande("ecrire");
+  // Une app plus ancienne n'appelle pas menusNatifs() : le menu de la page, comme avant.
+  await g.ecrire(0, " /tit");
+  assert.equal(await menuPage.locator(".slash-item").count(), 3);
+  assert.deepEqual(await g.recu("menu"), []);
+  assert.equal(await g.commande("fermerMenu"), true);
+  assert.equal(await menuPage.count(), 0);
+  for (let i = 0; i < 5; i++) await g.page.keyboard.press("Backspace");
+
+  assert.equal(await g.commande("menusNatifs"), true);
+  await g.ecrire(0, "");
+  assert.deepEqual(await g.recu("menu"), [], "rien n'est ouvert, rien n'est dit");
+  await g.ecrire(0, " /titre");
+  assert.equal(await menuPage.count(), 0, "la page ne montre plus son menu");
+  const menus = await g.recu("menu");
+  assert.deepEqual(menus.map((m) => m.requete), ["", "t", "ti", "tit", "titr", "titre"], "un message par frappe");
+  assert.equal(menus[0].choix.length, 13);
+  for (const c of menus[0].choix) {
+    assert.deepEqual(Object.keys(c), ["id", "titre", "detail", "icone", "raccourci", "groupe"]);
+    assert.ok(Object.values(c).every((v) => typeof v === "string") && /^[a-z0-9-]+$/.test(c.id));
+  }
+  assert.equal(new Set(menus[0].choix.map((c) => c.id)).size, 13);
+  assert.deepEqual(menus.at(-1), {
+    type: "menu", genre: "blocs", ouvert: true, requete: "titre",
+    choix: [1, 2, 3].map((n) => ({ id: `titre-${n}`, titre: `Titre ${n}`, detail: ["Grand titre de partie", "Titre moyen", "Petit titre"][n - 1], icone: `b-h${n}`, raccourci: "#".repeat(n), groupe: "Blocs" })),
+  });
+  // Un id inconnu ne fait rien : ni texte, ni message, ni fermeture.
+  for (const x of ["inconnu", "image", "constructor", "", null, { id: "titre-2" }]) assert.equal(await g.commande("choisir", x), false);
+  assert.match(await doc(), /\/titre/);
+  assert.equal((await g.recu("menu")).length, 6);
+  assert.equal(await g.commande("choisir", "titre-2"), true);
+  assert.equal(await doc(), 'doc(heading("Un "), paragraph("Deux"))');
+  assert.deepEqual((await g.recu("menu")).slice(6), [{ type: "menu", genre: "blocs", ouvert: false }], "fermé, dit une fois");
+  assert.ok(await g.page.evaluate(() => document.activeElement.classList.contains("ProseMirror")), "le clavier reste ouvert");
+  await g.page.keyboard.type("ici");
+  assert.match(await doc(), /"Un ici"/, "le curseur est resté");
+  assert.equal(await g.commande("choisir", "titre-1"), false, "menu fermé");
+  assert.equal(await g.commande("fermerMenu"), false);
+  // Aucun bloc : une liste vide ; puis chaque façon de fermer le dit une fois.
+  const fermetures = {
+    fermerMenu: ["zz", () => g.commande("fermerMenu")],
+    espace: ["", () => g.page.keyboard.press("Space")],
+    "retour arrière": ["", () => g.page.keyboard.press("Backspace")],
+    "toucher ailleurs": ["ta", () => g.page.tap(".ProseMirror h2")],
+    "perte du clavier": ["ta", () => g.page.evaluate(() => document.activeElement.blur())],
+  };
+  for (const [quoi, [requete, fermer]] of Object.entries(fermetures)) {
+    const avant = (await g.recu("menu")).length;
+    await g.ecrire(1, ` /${requete}`);
+    const ouvert = await g.dernier("menu");
+    assert.deepEqual([ouvert.ouvert, ouvert.requete], [true, requete], quoi);
+    if (requete === "zz") assert.deepEqual(ouvert.choix, []);
+    await fermer();
+    await g.attendre("menu", { ouvert: false });
+    assert.equal((await g.recu("menu")).length, avant + requete.length + 2, quoi);
+  }
+  assert.match(await doc(), /\/zz .*\/ta/, "fermer laisse le texte");
+  console.log("ok : menu de l'app");
+
+  // ---- La ligne en cours ne passe jamais sous les barres de l'app ni sous le clavier
+  const cdp = await g.ctx.newCDPSession(g.page);
+  const barres = { top: 100, bottom: 60 };
+  await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { ...barres, topMax: 100, bottomMax: 60 } });
+  await g.page.evaluate(() => scrollTo(0, 0));
+  assert.ok((await g.page.locator(".note-title").boundingBox()).y >= barres.top, "le titre commence sous la barre de l'app");
+  const visible = async (quoi) => {
+    await pause(200);
+    const c = await g.page.evaluate(() => {
+      const v = document.querySelector("#editor").pmView;
+      const { top, bottom } = v.coordsAtPos(v.state.selection.head);
+      return { top, bas: visualViewport.height - bottom };
+    });
+    assert.ok(c.top >= barres.top && c.bas >= barres.bottom, `${quoi} : ${JSON.stringify(c)}`);
+  };
+  await g.ecrire(1, "");
+  for (let i = 0; i < 40; i++) await g.page.keyboard.press("Enter");
+  await g.page.keyboard.type("bas");
+  await visible("en écrivant en bas");
+  await g.page.setViewportSize({ width: 390, height: 400 });
+  await visible("le clavier s'ouvre");
+  for (let i = 0; i < 20; i++) await g.page.keyboard.press("ArrowUp");
+  await visible("en remontant");
+  // Le curseur n'était pas à l'écran : l'ouverture du clavier ne déplace pas la lecture.
+  await g.page.evaluate(() => scrollTo(0, 0));
+  await g.page.setViewportSize({ width: 390, height: 350 });
+  await pause(200);
+  assert.equal(await g.page.evaluate(() => scrollY), 0);
+  await g.page.setViewportSize({ width: 390, height: 700 });
+  // Les autres menus flottants restent entre les barres et suivent la page.
+  await g.page.evaluate(() => {
+    const v = document.querySelector("#editor").pmView;
+    v.dispatch(v.state.tr.setSelection(v.state.selection.constructor.create(v.state.doc, 1, v.state.doc.content.size - 1)));
+  });
+  const bulle = g.page.locator(".ed-bubble:popover-open");
+  for (const y of [0, 300, 9999]) {
+    await g.page.evaluate((v) => scrollTo(0, v), y);
+    await pause(200);
+    const box = await bulle.boundingBox();
+    assert.ok(box.y >= barres.top && box.y + box.height <= 700 - barres.bottom && box.x >= 0 && box.x + box.width <= 390, `${y} : ${JSON.stringify(box)}`);
+  }
+  await g.fermer();
+  console.log("ok : barres et clavier");
+
   // ---- Coupure longue : au bout de deux minutes, la note passe en lecture, et revient avec le réseau
   id = await note("Longue coupure", "Texte");
   const f = await iphone(id);
